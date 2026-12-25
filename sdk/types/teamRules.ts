@@ -9,7 +9,7 @@ import type { CoreEntry } from "./coreRoom";
 import { ID, actor, type Actor } from "./discussionIndex";
 import { shortHash } from "./itemDiscussion";
 import { QUESTION_MAX, readyQuestion } from "./itemQuestion";
-import { eachWords, parseEach, type Each } from "./ruleDays";
+import { dayAfter, eachWords, parseEach, type Each } from "./ruleDays";
 import { oneLine } from "./oneLine";
 import { parseSharedKey } from "./sharedItem";
 
@@ -31,6 +31,8 @@ export const RUNS_MAX = 100;
 export const RUNS_MS = 30 * 864e5;
 /** Of the last day more are kept, for the room to know what was done already. The room holds 2,000. */
 const RUNS_DAY_MAX = 1000;
+/** Of the runs for a finished set of tasks. */
+const SETS_MAX = 40;
 /** A task that became late longer ago than this is left alone: whoever comes back from a holiday does not set off a week of rules at once. */
 export const LATE_DAYS = 7;
 /** A Mini that has not looked for this many days cannot tell who is new: it only learns who is there. */
@@ -120,6 +122,7 @@ export interface Rule extends RuleWords {
   id: string; on: boolean;
   /** Who added it, and who changed it or switched it last, by the Portal's word. */ by: Actor; changedBy: string;
   /** It says something this Mini does not know: it is shown, and does not run here. */ newer?: true;
+  /** The first day it runs on, on the clock of whoever set it: elsewhere the day may not have begun when it was written. */ first?: string;
   pos: number; at: number; seq: number; value: unknown;
 }
 
@@ -186,12 +189,14 @@ export function cleanRule(v: { when?: unknown; does?: unknown }): RuleWords | nu
 
 export const ruleId = (id: string): string => `${RULE}${id}`;
 /** `v: 2` when it says "only with this label" or "only in this app": a Mini from before would leave that out and run it for all, so to it the rule is a newer one. */
-export const ruleValue = (r: RuleWords & { on: boolean; by: Actor; pos: number }): Record<string, unknown> => ({ v: whenLabel(r.when) || whenApp(r.when) ? 2 : 1, when: r.when, does: r.does, on: r.on, by: r.by, pos: r.pos });
+export const ruleValue = (r: RuleWords & { on: boolean; by: Actor; pos: number }, today?: string): Record<string, unknown> => ({ v: whenLabel(r.when) || whenApp(r.when) ? 2 : 1, when: r.when, does: r.does, on: r.on, by: r.by, pos: r.pos, ...(today ? firstFrom(r.when, today) : {}) });
+/** With a rule for a day that comes: the first one after `today`, the day it is set or switched on. */
+export const firstFrom = (when: When, today: string): { first?: string } => (when.on === "time" ? { first: dayAfter(when, today) } : {});
 export function parseRule(e: CoreEntry): Rule | null {
   const id = e.id.startsWith(RULE) ? e.id.slice(RULE.length) : "", v = e.value;
   if (!ID.test(id) || !isObj(v) || typeof v.v !== "number") return null;
   const by = person(v.by) ?? { id: "", name: "A teammate" }, words = v.v === 1 || (v.v === 2 && isObj(v.when) && (v.when.label || v.when.app)) ? cleanRule(v) : null;
-  const rest = { id, on: v.on === true, by, changedBy: e.by, pos: typeof v.pos === "number" && Number.isFinite(v.pos) ? v.pos : 0, at: e.at, seq: e.seq, value: v };
+  const rest = { id, on: v.on === true, by, changedBy: e.by, pos: typeof v.pos === "number" && Number.isFinite(v.pos) ? v.pos : 0, at: e.at, seq: e.seq, value: v, ...(typeof v.first === "string" && /^[12]\d{3}-\d{2}-\d{2}$/.test(v.first) ? { first: v.first } : {}) };
   // A rule with a part left out would do something else than the team said.
   return words ? { ...words, ...rest } : { when: parseWhen(v.when) ?? { on: "added" }, does: [], newer: true, ...rest };
 }
@@ -363,11 +368,12 @@ export interface Run {
   /** It ran because the task was late, due soon or standing still, and `who` had it; or because nobody took it, a day came, a goal was reached, a poll closed or somebody joined, in `who`'s Mini. They need not have done anything to set it off. */ day?: Day | "free" | "time" | "joined" | Ending;
   /** Since when nothing had happened to the task. */ since?: number;
   /** It was so before the rule was set, and whoever saved the rule had it do this once for what was there. */ asked?: true;
+  /** All tasks of a set were finished. */ set?: true;
   who: Actor; at: number; seq: number;
 }
 /** The same thing done once has the same run in every Mini that hears of it, so only the first to write it goes on. */
 export const runId = (rule: string, what: string): string => `${RUN}${shortHash(`${rule}\u0000${what}`)}`;
-export const runValue = (r: Omit<Run, "id" | "seq">): Record<string, unknown> => ({ v: 1, rule: r.rule, words: r.words, item: r.item, steps: r.steps, state: r.state, who: r.who, at: r.at, ...(r.day ? { [r.day]: true } : {}), ...(r.since ? { since: r.since } : {}), ...(r.asked ? { asked: true } : {}) });
+export const runValue = (r: Omit<Run, "id" | "seq">): Record<string, unknown> => ({ v: 1, rule: r.rule, words: r.words, item: r.item, steps: r.steps, state: r.state, who: r.who, at: r.at, ...(r.day ? { [r.day]: true } : {}), ...(r.since ? { since: r.since } : {}), ...(r.asked ? { asked: true } : {}), ...(r.set ? { set: true } : {}) });
 
 const text = (v: unknown, max = 128): string | null => (typeof v === "string" && v.length > 0 && v.length <= max ? v : null);
 function parseBack(v: unknown): Back | undefined {
@@ -397,7 +403,7 @@ export function parseRun(e: CoreEntry): Run | null {
   });
   const state = v.state === "undone" ? "undone" : v.state === "done" ? "done" : "doing";
   // Taking it back writes it again: it ran when it ran.
-  return { id: e.id, rule: v.rule, words, item: { app, key, title }, steps, state, ...(v.late === true ? { day: "late" as const } : v.soon === true ? { day: "soon" as const } : v.time === true ? { day: "time" as const } : v.joined === true ? { day: "joined" as const } : v.reached === true || v.closed === true ? { day: v.reached === true ? "reached" as const : "closed" as const } : v.still === true || v.free === true ? { day: v.still === true ? "still" as const : "free" as const, ...(typeof v.since === "number" && v.since > 0 ? { since: v.since } : {}) } : {}), ...(v.asked === true ? { asked: true as const } : {}), who, at: state === "undone" && typeof v.at === "number" && v.at <= e.at && v.at > e.at - RUNS_MS ? v.at : e.at, seq: e.seq };
+  return { id: e.id, rule: v.rule, words, item: { app, key, title }, steps, state, ...(v.late === true ? { day: "late" as const } : v.soon === true ? { day: "soon" as const } : v.time === true ? { day: "time" as const } : v.joined === true ? { day: "joined" as const } : v.reached === true || v.closed === true ? { day: v.reached === true ? "reached" as const : "closed" as const } : v.still === true || v.free === true ? { day: v.still === true ? "still" as const : "free" as const, ...(typeof v.since === "number" && v.since > 0 ? { since: v.since } : {}) } : {}), ...(v.asked === true ? { asked: true as const } : {}), ...(v.set === true ? { set: true as const } : {}), who, at: state === "undone" && typeof v.at === "number" && v.at <= e.at && v.at > e.at - RUNS_MS ? v.at : e.at, seq: e.seq };
 }
 /** Newest first. */
 export const runsOf = (entries: readonly CoreEntry[]): Run[] => entries.flatMap((e) => parseRun(e) ?? []).sort((a, b) => b.at - a.at || b.seq - a.seq);
@@ -405,7 +411,9 @@ export const runsOf = (entries: readonly CoreEntry[]): Run[] => entries.flatMap(
 export function oldRuns(entries: readonly CoreEntry[], now: number): CoreEntry[] {
   // What was done about a late task stays until the task is too late for rules, or it would be done again; about one that is due soon, until
   // it is not; about one that stood still, for as long as that can be; about a day that came, until the next one; and about a goal or a poll, for as long as rules see to one that is over; about somebody who joined, for as long as a Mini can tell that they are new. So does what was done in the last day, where a lot happens: a Mini that was away still sees to a day (teamRulesRun.ts).
-  const known = new Set(runsOf(entries).filter((r, i) => (r.day && now - r.at < (r.day === "soon" ? 3 : r.day === "joined" ? JOINED_DAYS + 1 : LATE_DAYS + 1 + (r.day === "still" || r.day === "free" ? STILL_MAX : 0)) * 864e5) || (i < RUNS_MAX - 10 && now - r.at < RUNS_MS) || (i < RUNS_DAY_MAX && now - r.at < 25 * 3600_000)).map((r) => r.id));
+  // And a set of tasks is finished once, also when one of them is opened and finished again days later.
+  const all = runsOf(entries), sets = new Set(all.filter((r) => r.set).slice(0, SETS_MAX));
+  const known = new Set(all.filter((r, i) => (sets.has(r) && now - r.at < RUNS_MS) || (r.day && now - r.at < (r.day === "soon" ? 3 : r.day === "joined" ? JOINED_DAYS + 1 : LATE_DAYS + 1 + (r.day === "still" || r.day === "free" ? STILL_MAX : 0)) * 864e5) || (i < RUNS_MAX - 10 && now - r.at < RUNS_MS) || (i < RUNS_DAY_MAX && now - r.at < 25 * 3600_000)).map((r) => r.id));
   return entries.filter((e) => !known.has(e.id)).sort((a, b) => a.at - b.at).slice(0, 40);
 }
 

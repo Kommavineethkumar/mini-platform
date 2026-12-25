@@ -222,6 +222,8 @@ export async function mount(el: HTMLElement, deps: MountDeps = {}): Promise<Remo
       const hasAuth = /(?:^|[#&])pair=/.test(env.location.hash ?? "") || !!env.storage?.some((s) => { try { return !!s.getItem(`mini.remote.client.${boot.sessionId}`); } catch { return false; } });
       await (hasAuth ? Mobile : PairEntry).preload().catch(() => {});
       render(<RemoteApp source={source} store={linkStore(boot.sessionId)} />, el);
+      // A paired phone needs the page for a new code the moment Mini closes, and by then there is nobody left to load it from.
+      if (hasAuth) void PairEntry.preload().catch(() => {});
       return source;
     }
   }

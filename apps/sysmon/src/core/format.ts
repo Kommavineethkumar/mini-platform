@@ -41,8 +41,13 @@ export function duration(ms: number): string {
   return h % 24 ? `${d} d ${h % 24} h` : `${d} d`;
 }
 
-/** `14:02:09` in the viewer's local time. */
-export function clock(t: number): string {
+/** `2:02:09 PM`, on the reader's own clock, as everywhere else in Mini. `seconds`: false for a time of day. */
+export function clock(t: number, seconds = true): string {
+  return new Date(t).toLocaleTimeString([], { hour: "numeric", minute: "2-digit", ...(seconds ? { second: "2-digit" } : {}) }).replace(/[\u2009\u202f\u00a0]/g, " ");
+}
+
+/** `14:02:09` in local time, for a widget: the worker that writes it does not know the reader's clock. */
+export function stamp(t: number): string {
   const d = new Date(t);
   const p = (n: number) => String(n).padStart(2, "0");
   return `${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;

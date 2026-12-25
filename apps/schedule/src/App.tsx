@@ -112,7 +112,7 @@ import { useBring } from "./useBring";
 import { ReadyForDialog } from "./ReadyForDialog";
 import { thingSent, type ReadyThing } from "./readyFor";
 import { NOTHING, isEmpty, summaryText } from "./cameOfIt";
-import { SHARED_EVENT_WORDS, dayToOpen, useLinkableEvent, useSharedEvent } from "./sharedEvent";
+import { SHARED_EVENT_WORDS, dayToOpen, eventGone, useLinkableEvent, useSharedEvent } from "./sharedEvent";
 import { mineId } from "@mini/sdk/linked";
 import { eventLinkKey } from "./linkedEvents";
 import { BOARD_APP } from "./stepTask";
@@ -1989,6 +1989,7 @@ export function App() {
       throw new Error(`The event was copied, but the old one could not be removed: ${explain(e)}`);
     }
     await bring.follow(bringTo(s.id, s.private, false, "").event, bringTo(s.id, toPrivate, false, "").event).catch(() => { /* it is still kept for the old copy */ });
+    if (toPrivate && source.scope.kind !== "personal") eventGone(s.id);
     if (!removed) throw new Error("The new copy was saved, but removal from the original calendar is not confirmed. It may still sync. Closing the editor does not cancel it.");
     otherDays();
     // Nothing in the calendar shows who else sees an event, so a change of that is said where everybody can read it.

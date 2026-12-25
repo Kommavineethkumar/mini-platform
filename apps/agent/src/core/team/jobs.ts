@@ -175,12 +175,12 @@ export async function stopSharing(desk: Desk, chat: SharedChat): Promise<void> {
   void clear(desk, [room]);
 }
 
-/** Take down the person's own chats whose time is over. No one sees them by then. One that can't go now goes the next time. */
-export async function endShares(desk: Desk): Promise<void> {
+/** Take down the person's own chats whose time is over. No one sees them by then. One that can't go now goes the next time. `gone` hears of each that went. */
+export async function endShares(desk: Desk, gone?: (id: string) => void): Promise<void> {
   if (desk.signal.aborted || desk.list.status !== "live" || desk.list.readOnly) return;
   for (const row of desk.list.entries()) {
     const chat = row.value as SharedChat;
-    if (row.by === desk.me.id && checkChat(row.id, chat) === null && chat.by.id === desk.me.id && isOver(chat, nowOf(desk))) await stopSharing(desk, chat).catch(() => {});
+    if (row.by === desk.me.id && checkChat(row.id, chat) === null && chat.by.id === desk.me.id && isOver(chat, nowOf(desk))) await stopSharing(desk, chat).then(() => gone?.(chat.id)).catch(() => {});
   }
 }
 

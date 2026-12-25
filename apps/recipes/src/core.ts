@@ -120,6 +120,8 @@ export interface Recipe {
   actions: string[];
   mode: Mode;
   builtin?: boolean;
+  /** The other app that saved it last (teamSteps.ts). Only the worker writes it, and the person's own save takes it away. */
+  savedBy?: `app:${string}`;
   /** A schedule that suits it, offered when making it a routine. */
   suggested?: ScheduleForm;
   createdAt?: number;
@@ -1346,6 +1348,8 @@ export interface RunInput {
   fromTeam?: string[];
   /** Set on a run that a recipe's own step asked for: what waits for this recipe is not started (chain.ts). */
   alone?: boolean;
+  /** Whose run that step is in (teamSteps.ts). */
+  startedBy?: "person" | "other" | "app";
   /** When the card this was pressed on was made: a run that began after that is the one the press was for (pressedTwice.ts). */
   since?: number;
 }
@@ -1497,7 +1501,7 @@ export type RecipesActions = {
   "recipes.events.wanted.v1": { input: Record<string, never>; output: { events: string[]; /** For the Browser: the watched pages whose words a routine uses, "*" for any the person set up. */ pageWords?: string[] } };
   /** Register a stored routine with the host again. Without an id: read Schedule again for the routines that wait for an event on it. */
   "recipes.routine.arm.v1": { input: { id?: string }; output: { armed: boolean } };
-  "recipes.routine.fire.v1": { input: { routineId: string; manual?: boolean; deferred?: boolean; scheduledFor?: number; calendarRefresh?: boolean; alone?: boolean; /** Set by the host: the files that arrived in the folder it watches (whenFire.ts `fileFacts`). */ event?: Record<string, unknown> }; output: RunRecord };
+  "recipes.routine.fire.v1": { input: { routineId: string; manual?: boolean; deferred?: boolean; scheduledFor?: number; calendarRefresh?: boolean; alone?: boolean; startedBy?: "person" | "other" | "app"; /** Set by the host: the files that arrived in the folder it watches (whenFire.ts `fileFacts`). */ event?: Record<string, unknown> }; output: RunRecord };
   "recipes.routines.list.v1": { input: Record<string, never>; output: RoutineListOutput };
   "recipes.routine.list.v1": { input: Record<string, never>; output: RoutineListOutput };
   /** Every routine at once (pauseAll.ts). `expected`: for an undo, the pause as the change left it. */
@@ -1509,7 +1513,7 @@ export type RecipesActions = {
   "recipes.routine.skip.v1": { input: { id: string; skip?: boolean; until?: number; expectedRoutine?: ExpectedRoutine }; output: { routine: Routine; undo: RecipesUndo } };
   "recipes.routine.pause.v1": { input: { id: string; expectedRoutine?: ExpectedRoutine }; output: { routine: Routine; /** Null: it was so already. */ undo?: RecipesUndo | null } };
   "recipes.routine.resume.v1": { input: { id: string; expectedRoutine?: ExpectedRoutine }; output: { routine: Routine; /** Null: it was so already. */ undo?: RecipesUndo | null } };
-  "recipes.routine.run.v1": { input: { id: string; wait?: boolean; alone?: boolean; since?: number }; output: { started: boolean; skipped?: boolean; reason?: string; record?: RunRecord } & Partial<BarResult> };
+  "recipes.routine.run.v1": { input: { id: string; wait?: boolean; alone?: boolean; startedBy?: "person" | "other" | "app"; since?: number }; output: { started: boolean; skipped?: boolean; reason?: string; record?: RunRecord } & Partial<BarResult> };
   /** Run it once more on what a kept run was for: only the person (whenAgain.ts). */
   "recipes.routine.again.v1": { input: { id: string; runId: string }; output: { record: RunRecord } };
   "recipes.routine.delete.v1": { input: { id: string; expectedRoutine?: ExpectedRoutine }; output: { deleted: boolean; undo?: RecipesUndo } };

@@ -1,5 +1,5 @@
 // What the team's "What changed" list says of a shown app (docs/design/builder-team-apps.md): after it reached the team, in words
-// that hold nothing anyone wrote, and nothing for taking something back.
+// that hold nothing anyone wrote, nothing for taking something back, and no name of an app that is not shown any more.
 import { DID_MAX } from "@mini/types/sharedItem";
 import { describe, expect, it } from "vitest";
 import { openTeamApps, type TeamApps } from "../src/core/teamApps";
@@ -8,11 +8,11 @@ import { fakeTeam } from "./fakeTeam";
 
 const page = (w: string) => ({ header: { name: "Keys", description: "", icon: "check", permissions: [] }, html: `<!doctype html><html><head><title>Keys</title></head><body><h1>${w}</h1></body></html>` }) as never;
 async function two() {
-  const team = fakeTeam(), told: string[] = [];
-  const open = async (id: string, name: string) => tellingTeam(await openTeamApps(team.person(id, name)) as TeamApps, (key, words) => told.push(`${name}, ${key.split("~")[2]}: ${words}`));
+  const team = fakeTeam(), told: string[] = [], gone: string[] = [];
+  const open = async (id: string, name: string) => tellingTeam(await openTeamApps(team.person(id, name)) as TeamApps, (key, words) => told.push(`${name}, ${key.split("~")[2]}: ${words}`), (key) => gone.push(key));
   const asha = await open("ua", "Asha"), ben = await open("ub", "Ben");
   const show = (number: number, w: string, over = {}) => asha.show({ projectId: "p1", name: "Keys", about: "", number, page: page(w), ...over });
-  return { asha, ben, show, key: asha.keyOf("p1"), told, heard: () => told.splice(0) };
+  return { asha, ben, show, key: asha.keyOf("p1"), told, gone, heard: () => told.splice(0) };
 }
 
 describe("what the team is told", () => {
@@ -27,7 +27,7 @@ describe("what the team is told", () => {
     await show(4, "Three", { other: { number: 3, page: page("Two") } }); expect(heard()).toEqual(["Asha, ua: asked which version people prefer"]);
   });
   it("tells comments, answers and picks without a word of theirs, and not when they are taken back", async () => {
-    const { asha, ben, show, key, heard } = await two();
+    const { asha, ben, show, key, gone, heard } = await two();
     await show(4, "Three", { other: { number: 3, page: page("Two") } }); heard();
     const app = ben.list()[0];
     await ben.say(app, "The door code is 4711"); await ben.answer(app, false); await ben.answer(app, true); await ben.answer(app, null);
@@ -37,8 +37,9 @@ describe("what the team is told", () => {
     const [said] = asha.comments(key);
     await asha.reply(app, said, "Moved"); await asha.setDone(said.id, true); await asha.setDone(said.id, false); await asha.setDone(said.id, true, 5);
     expect(heard()).toEqual(["Asha, ua: answered a comment", "Asha, ua: dealt with a comment"]);
-    await ben.unsay(said.id); await asha.takeBack(key);
-    expect(heard()).toEqual([]);
+    await ben.unsay(said.id); expect(gone).toEqual([]);
+    await asha.takeBack(key);
+    expect(heard()).toEqual([]); expect(gone).toEqual([key]);
   });
   it("tells of a suggestion on the app it is for once that has it, and of handing over", async () => {
     const { asha, ben, show, key, heard } = await two();

@@ -2,7 +2,7 @@
 // it, and inspect each run: when it ran, what it gathered, what failed, whether it waits for approval, and who saw it.
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
-import { Button, Disclosure, Empty, ErrorNote, Field, IconButton, MenuItem, MenuSep, Pill, Popover, Select, TimeField, useListMotion } from "@mini/kit";
+import { Button, Disclosure, Empty, ErrorNote, Field, IconButton, MenuItem, MenuSep, Pill, Popover, Select, TimeField, textPx, useListMotion } from "@mini/kit";
 import { useKeepFocus } from "./keepFocus";
 import { explain, personal, type Context } from "./core";
 import type { CheckRun, Digest, GatheredInputs, Member, ProjectCheck } from "./projectcheck";
@@ -235,7 +235,7 @@ function ScopedCheckPanel({ project }: { project: string }) {
       <p class="muted">Once a week, collects this project's overdue test tasks and stale reviews into a project update. You approve the first one.</p>
       <div class="actions">
         <Select label="Day" value={weekday} onChange={v => { setWeekday(v); invalidateReview(); }} options={DAYS.map((d, i) => ({ value: String(i), label: d }))} />
-        <TimeField label="Time" value={time} onInput={v => { setTime(v); invalidateReview(); }} />
+        <TimeField label="Time" value={time} onInput={v => { setTime(v); invalidateReview(); }} width={textPx(130)} />
         <Field label="Time zone" value={tz} onInput={v => { setTz(v); invalidateReview(); }} placeholder="Europe/Berlin" />
       </div>
       <div class="actions"><Button kind={preview ? undefined : "primary"} disabled={busy} onClick={() => {

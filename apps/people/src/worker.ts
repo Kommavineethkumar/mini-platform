@@ -600,7 +600,8 @@ const actions: WorkerActions<Actions> = {
     const [a, b] = [await contactOf(ctx, input.a), await contactOf(ctx, input.b)];
     const pair = pairKey(a.id, b.id);
     const pairs = await pairsOf(ctx);
-    if (!pairs.includes(pair)) await write(ctx, NOTSAME, [...pairs, pair].slice(-PAIRS_MAX));
+    if (input.again === true) { if (pairs.includes(pair)) await write(ctx, NOTSAME, pairs.filter((p) => p !== pair)); }
+    else if (!pairs.includes(pair)) await write(ctx, NOTSAME, [...pairs, pair].slice(-PAIRS_MAX));
     return { ok: true };
   },
 
