@@ -24,6 +24,8 @@ extend an action in the same change, and correct the row here.
 8. **Ids are kept.** A better name goes into the title and description. An action that is replaced keeps its id and still works.
 9. **Actions that only Mini or another app may call** (a scheduled tick, a feed for Schedule, the launcher) say so first in
    their description, and name the action to use instead.
+10. **Say it once where people look.** A new job that a person would ask for by name gets one line in `sdk/types/agentIdeas.ts`
+   ([agent-ideas](../design/agent-ideas.md)). Without it only those who guess will ask.
 
 ## The comparison
 

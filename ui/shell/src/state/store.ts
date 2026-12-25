@@ -253,7 +253,11 @@ export const firstRunFocusAgent = signal(false);
 /** What that choice offers: whichever of Browser, Editor and Agent can be opened here. */
 export const firstRunOffer = computed(() => firstRunChoices(launchable.value.map((a) => ({ id: a.id, name: a.manifest.name }))));
 /** What there is to do here ("Plan my week"): the goals whose apps are installed or come with Mini. The choice offers these before app names. */
-export const firstRunGoals = computed(() => (firstRunChoice.value ? goalsHere(launchable.value.map((a) => a.id), bundledApps.value.keys()) : []));
+export const firstRunGoals = computed(() => {
+  const goals = firstRunChoice.value ? goalsHere(launchable.value.map((a) => a.id), bundledApps.value.keys()) : [];
+  // Asking the Agent is one choice among goals. With no other goal to start, the apps themselves say more.
+  return goals.some((g) => g.id !== "ask") ? goals : [];
+});
 /** The choice is on screen: asked for, nothing open yet, and something to offer. It stands in for the empty pane, which steps aside. */
 export const firstRunShown = computed(() => firstRunChoice.value && layout.value.items.length === 0 && (firstRunGoals.value.length > 0 || firstRunOffer.value.length > 0));
 /** The sidebar's width when the person has not dragged it (the design's 252 px; releases before 0.2 stored 238). */

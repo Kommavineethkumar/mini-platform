@@ -6,7 +6,7 @@ import { call, type Desk, isGone, lastMap, messageOf } from "./api";
 import { dayTitle } from "./days";
 import { Editor } from "./Editor";
 import type { Exercise } from "./exercises";
-import { LeaveDialog, More, NotRead, Top, useEscape, Words } from "./parts";
+import { LeaveDialog, More, NotRead, Top, useEscape, useLinkable, Words } from "./parts";
 import { moveRows } from "@mini/kit/src/rowStops";
 import { counted } from "./sets";
 import { doneItems, type Last, type OpenItem } from "./workout";
@@ -21,6 +21,7 @@ export function useWorkout(id: string, known: WorkoutOut | undefined, stamp: num
 export function WorkoutPage({ desk, id, known, stamp, onBack }: { desk: Desk; id: string; known?: WorkoutOut; stamp: number; onBack: () => void }) {
   const { workout: w, error, gone } = useWorkout(id, known, stamp);
   useEscape(onBack);
+  useLinkable(w?.id, w?.title);
   const back = { label: "Back", go: onBack };
   if (!w) return <><Top title="Workout" back={back} />{error ? <NotRead error={error} retry={gone ? undefined : () => void desk.refresh()} /> : <Waiting class="waiting" aria-busy="true"><Skeleton width="40%" height={20} /><Skeleton width="70%" /></Waiting>}</>;
   const plan = (): void => {
@@ -56,6 +57,8 @@ export function EditWorkout({ desk, workout: w, onSaved, onBack }: { desk: Desk;
   const leave = (): void => { if (changed) setLeaving(true); else onBack(); };
   useEscape(leave);
   useUnsaved(changed);
+  useLinkable(w.id, w.title);
+  useEffect(() => { desk.typing(changed); return () => desk.typing(false); }, [changed]);
 
   async function save(): Promise<void> {
     if (open.begun) { desk.fail(new Error(`${counted(open.begun, "set")} ${open.begun === 1 ? "has" : "have"} no reps or time yet. Fill ${open.begun === 1 ? "it" : "them"} in, or clear the weight.`)); return; }

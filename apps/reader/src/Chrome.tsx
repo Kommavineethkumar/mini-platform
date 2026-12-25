@@ -382,6 +382,16 @@ export function Sidebar<H extends ResultHit>(p: SidebarProps<H>) {
     shownTab.current = tab;
     if (body.current && personActed()) settle(body.current, SETTLE_SM);
   }, [tab]);
+  // Contents opens at the chapter that is on the page, and follows it: chapter 26 of a long book is far below the first.
+  const here = useRef<HTMLButtonElement>(null), placed = useRef(false), chapter = p.chapter;
+  useLayoutEffect(() => {
+    const box = body.current, row = here.current;
+    if (tab !== "outline") { placed.current = false; return; }
+    if (!box || !row) return;
+    const at = row.getBoundingClientRect(), view = box.getBoundingClientRect(), above = at.top - view.top, below = at.bottom - view.bottom;
+    if (above < 0 || below > 0) box.scrollTop += placed.current ? (above < 0 ? above - 6 : below + 6) : above - (box.clientHeight - at.height) / 2;
+    placed.current = true;
+  }, [tab, chapter]);
   const contentsMessage = !p.textReady ? p.progress
     : p.outlineRead === "pending" ? "Checking PDF bookmarks…"
     : p.outlineRead === "unavailable" ? "Couldn’t read this PDF’s bookmarks."
@@ -426,7 +436,7 @@ export function Sidebar<H extends ResultHit>(p: SidebarProps<H>) {
             <ul class="outline" {...outlineRows.props}>
               {p.outline.map((o, i) => (
                 <li key={i} style={{ paddingLeft: `${(o.level - 1) * 12}px` }}>
-                  <button type="button" tabIndex={outlineRows.tabIndex(i)} class={p.chapter === o ? "cur" : ""} aria-current={p.chapter === o ? "location" : undefined} onClick={() => p.onPage(o.page)}><span class="t">{o.title}</span>{p.times?.[i] && <span class="n chapter-time" title="Reading time">{p.times[i]}</span>}<span class="n">{o.page}</span></button>
+                  <button type="button" ref={p.chapter === o ? here : undefined} tabIndex={outlineRows.tabIndex(i)} class={p.chapter === o ? "cur" : ""} aria-current={p.chapter === o ? "location" : undefined} onClick={() => p.onPage(o.page)}><span class="t">{o.title}</span>{p.times?.[i] && <span class="n chapter-time" title="Reading time">{p.times[i]}</span>}<span class="n">{o.page}</span></button>
                 </li>
               ))}
             </ul>

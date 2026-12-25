@@ -105,6 +105,8 @@ ones Team board uses, always in the scope of the workspace, also when the app is
   lanyard”). Save again to use yours instead."), and the second one saves. An app that
   leaves `opened` out can still put an older value back; the model is told to give it.
 - Offline, the shared records are still there, and changes go out when the Portal is back. Sharing, and stopping, need the Portal.
+  A change made offline that the Portal does not take then (a teammate changed the same field first, or the person may only look by now)
+  is said with why, and the person can copy what they wrote, as for one that is refused at once.
 - A change the Portal did not keep (it was restored from a backup, or an admin deleted the records meanwhile) stays on the
   device. The line says so and offers **Send again** and **Let them go**. Send again leaves a record alone when someone else
   changed it since.

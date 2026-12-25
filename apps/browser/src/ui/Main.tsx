@@ -308,6 +308,7 @@ import { addressSuggestions, enterPick, isCurrentTabPick, pasteAndGo, resolveCom
 import { BOOKING_ITEM, DATES_ITEM } from "../core/toolbar";
 import { PAGE_LINKS_ITEM } from "../core/toolbar";
 import { TAKE_NOTES_ITEM, VIDEO_NOTES_ITEM, VIDEO_NOTES_LABEL, VIDEO_NOTES_ROW, HIDDEN_ITEM, TYPED_ITEM, TYPED_LIST_ROW, REFRESH_ITEM, REFRESH_LABEL, REFRESH_SUB, DETAILS_ITEM, DETAILS_ROW, FOLLOW_SITE_ITEM, GROUP_BACK_ITEM, KEPT_ABOUT_ITEM, LAYOUT_ITEM, MENU_GROUPS, PACK_CHECKS_ITEM, PACK_ITEM, OFFERS_ITEM, OFFERS_LABEL, READ_ALOUD_ITEM, ANSWER_ITEM, ANSWER_LABEL, backGroup, TABLES_ITEM, TABLES_LABEL, LOGIN_OFFER_ITEM, NOTICE_ITEM, LOGIN_SAVE_ITEM, LOOK_AGAIN_CHANGES_ITEM, LOOK_AGAIN_ITEM, PART_CODE_ITEM, PLACE_ITEM, SITE_SEARCH_ITEM, popupAt, suggestionRows, toolbarState, type ToolbarInput } from "../core/toolbar";
+import { downloadsLabel } from "../core/toolbar";
 import { COLLECT_ITEM, COLLECTIONS_ITEM, COLLECT_LABEL } from "../core/toolbar";
 import { WATCHED_ITEM, WATCH_PAGE_ITEM } from "../core/toolbar";
 import { bandPressed, keyOnControl, occlusionHolders, postShell, setPageBack } from "../shell";
@@ -1508,6 +1509,14 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
   // Explicit Find closure owns its own scoped restore. Do not run a second restore from this dialog/engine effect.
   useEffect(() => { if (!pageDialog && !auth && !findOpen.current && !agentDriving) focusSurface(info?.wvId, { passive: true }); }, [pageDialog?.requestId, auth?.requestId, info?.wvId, agentDriving]);
   useEffect(() => { setPageMenu(null); }, [tab?.id]);
+  // The Downloads list hears no press on the sidebar, so it would stay open over the next page. The More menu stays: a press
+  // there says that the page changed, and never shares the new one.
+  const putDownloadsAway = () => setMenu((m) => m?.kind === "downloads" ? null : m);
+  const shownTab = useRef(tab?.id);
+  useEffect(() => {
+    if (shownTab.current && shownTab.current !== tab?.id) putDownloadsAway();
+    shownTab.current = tab?.id;
+  }, [tab?.id]);
   const askAccess = accessRequests.value;
   const tabHost = tab ? hostOf(tab.url) : "";
   const unseen = downloadsUnseen.value, busy = runningDownloads.value;
@@ -2012,7 +2021,7 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
         {placeStep && web && <IconButton icon="pin" label={placeStep.label} active={placeStep.active} onClick={pressPlace} />}
         <IconButton icon="star" label={bookmarked ? "Edit bookmark" : "Bookmark this page"} active={!!bookmarked} color={bookmarked ? "var(--accent)" : undefined} onClick={() => void toggleBookmark()} disabled={!web} />
         {(unseen > 0 || busy > 0) && <span class="tb-dl">
-          <IconButton icon="download" label={busy ? `Downloads, ${busy} in progress` : "Downloads"} active={menu?.kind === "downloads"} onClick={(e) => open("downloads", e.currentTarget as Element, 340)} />
+          <IconButton icon="download" label={downloadsLabel(busy, unseen)} active={menu?.kind === "downloads"} onClick={(e) => open("downloads", e.currentTarget as Element, 340)} />
           <span class={`tb-dot ${busy ? "busy" : ""}`} aria-hidden="true" />
         </span>}
         <IconButton icon="more" label="More" active={menu?.kind === "more"} onClick={(e) => open("more", e.currentTarget as Element, 272)} />
@@ -2572,6 +2581,7 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
   }
 
   async function openInternal(page: "history" | "bookmarks" | "readlater" | "collections" | "answers" | "updates") {
+    putDownloadsAway();
     const url = `mini://${page}`;
     // Opening the tool is not a request to bring a snoozed tab back early.
     const existing = tabs.value.tabs.find((t) => t.url === url && !t.private && !t.snoozedUntil);
@@ -2719,7 +2729,7 @@ function SitePanel({ tab, x, y, onClose, onEngine }: { tab: { id: string; url: s
           {read && "problem" in read && <div role="alert" style={{ padding: "var(--sp-1) var(--sp-2)", fontSize: "var(--fs-sm)", color: "var(--danger-ink)" }}>{read.problem}</div>}
           {logins?.map((l) => <MenuItem key={l.id} icon="key" sub={l.username} disabled={fillingLogin} onClick={() => void fill(l.id)}>{l.title}</MenuItem>)}
           <div role="status" aria-live="polite">{(fillingLogin || (listingLogins && !read)) && <div class="muted" style={{ padding: "var(--sp-1) var(--sp-2)", fontSize: "var(--fs-sm)" }}>{fillingLogin ? VAULT_WAITING : VAULT_LOOKING}</div>}</div>
-          {msg && <div style={{ padding: "var(--sp-1) var(--sp-2)", fontSize: "var(--fs-sm)", color: "var(--danger-ink)" }}>{msg}</div>}
+          {msg && <div role="alert" style={{ padding: "var(--sp-1) var(--sp-2)", fontSize: "var(--fs-sm)", color: "var(--danger-ink)" }}>{msg}</div>}
         </div>
       )}
       {!tab.private && !tab.agent && !!siteOf(tab.url) && engineList.value.filter((e) => e.available).length > 1 && (

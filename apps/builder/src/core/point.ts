@@ -285,9 +285,19 @@ export function bootPointer(win: Window, cfg: { channel: string }) {
     }
   };
 
-  const move = (e: PointerEvent) => {
+  // With the keyboard: while Point is on, the parts it can name that take no focus of their own are Tab stops too, and Enter picks.
+  // The odd "00" (a zero to the browser) tells these from the app's own.
+  const NAMED = "h1,h2,h3,h4,h5,h6,p,li,label,img,svg,[role=button]";
+  const reach = () => { for (const el of Array.from(doc.body.querySelectorAll<HTMLElement | SVGElement>(NAMED))) if (!el.hasAttribute("tabindex") && el.tabIndex < 0) el.setAttribute("tabindex", "00"); };
+  const unreach = () => { for (const el of Array.from(doc.querySelectorAll('[tabindex="00"]'))) el.removeAttribute("tabindex"); };
+  // An app draws its rows again as it is used.
+  const redrawn = new MutationObserver(reach);
+  /** The part the keyboard is on: its outline stays with it as the page scrolls to it. */
+  let held: EventTarget | null = null;
+
+  const outline = (target: EventTarget | null) => {
     if (!on) return;
-    const el = pick(e.target);
+    const el = pick(target);
     ensure();
     if (!el || !hover || !tag) { if (hover) hover.style.display = "none"; if (tag) tag.style.display = "none"; return; }
     const r = el.getBoundingClientRect();
@@ -300,26 +310,38 @@ export function bootPointer(win: Window, cfg: { channel: string }) {
     tag.style.top = `${r.top > 26 ? r.top - 24 : r.bottom + 6}px`;
     tag.style.display = "block";
   };
+  const move = (e: PointerEvent) => { held = null; outline(e.target); };
   const swallow = (e: Event) => { if (on) { e.preventDefault(); e.stopPropagation(); } };
+  const point = (target: EventTarget | null, add: boolean) => {
+    const el = pick(target);
+    if (!el) return;
+    const html = el.outerHTML.split(' tabindex="00"').join("").slice(0, 200);
+    // Its one piece of text; in a row with several, the one that was pressed.
+    const texts = (n: Element) => { const w = doc.createTreeWalker(n, 4), all: string[] = []; for (let t = w.nextNode(); t; t = w.nextNode()) { const s = (t.nodeValue || "").replace(/\s+/g, " ").trim(); if (s) all.push(s); } return all; };
+    const inEl = texts(el), inAt = inEl.length > 1 && target instanceof Element ? texts(target) : inEl;
+    post({ type: "pointed", kind: kindOf(el), text: wordsOf(el), path: pathOf(el), html, add, ...(inAt.length === 1 ? { words: inAt[0] } : {}) });
+  };
   const click = (e: MouseEvent) => {
     if (!on) return;
     e.preventDefault(); e.stopPropagation();
-    const el = pick(e.target);
-    if (!el) return;
-    const html = el.outerHTML.slice(0, 200);
-    // Its one piece of text; in a row with several, the one that was pressed.
-    const texts = (n: Element) => { const w = doc.createTreeWalker(n, 4), all: string[] = []; for (let t = w.nextNode(); t; t = w.nextNode()) { const s = (t.nodeValue || "").replace(/\s+/g, " ").trim(); if (s) all.push(s); } return all; };
-    const inEl = texts(el), inAt = inEl.length > 1 && e.target instanceof Element ? texts(e.target) : inEl;
-    post({ type: "pointed", kind: kindOf(el), text: wordsOf(el), path: pathOf(el), html, add: e.shiftKey, ...(inAt.length === 1 ? { words: inAt[0] } : {}) });
+    point(e.target, e.shiftKey);
   };
   const key = (e: KeyboardEvent) => {
-    if (on && e.key === "Escape") { e.preventDefault(); post({ type: "point-off" }); }
+    if (!on) return;
+    if (e.key === "Escape") { e.preventDefault(); post({ type: "point-off" }); return; }
+    const ours = e.target instanceof Element && e.target.getAttribute("tabindex") === "00";
+    if (e.ctrlKey || e.metaKey || e.altKey || !(e.key === "Enter" || (e.key === " " && ours)) || !pick(e.target)) return;
+    e.preventDefault(); e.stopPropagation();
+    if (!e.repeat) point(e.target, e.shiftKey);
   };
   win.addEventListener("pointermove", move, true);
   for (const t of ["pointerdown", "pointerup", "mousedown", "mouseup", "submit", "dblclick", "contextmenu"]) win.addEventListener(t, swallow, true);
   win.addEventListener("click", click, true);
   win.addEventListener("keydown", key, true);
-  win.addEventListener("scroll", () => { if (pins.length) drawPins(); if (hover) hover.style.display = "none"; if (tag) tag.style.display = "none"; }, true);
+  const hide = () => { if (hover) hover.style.display = "none"; if (tag) tag.style.display = "none"; };
+  win.addEventListener("focusin", (e) => { if (on) { held = e.target; outline(held); } }, true);
+  win.addEventListener("focusout", () => { if (held) { held = null; hide(); } }, true);
+  win.addEventListener("scroll", () => { if (pins.length) drawPins(); if (held) outline(held); else hide(); }, true);
   win.addEventListener("resize", () => { if (pins.length) drawPins(); });
   win.addEventListener("message", (e: MessageEvent) => {
     const d = e.data;
@@ -327,7 +349,8 @@ export function bootPointer(win: Window, cfg: { channel: string }) {
     if (d.type === "point") {
       on = d.on === true;
       doc.documentElement.style.cursor = on ? "crosshair" : "";
-      if (!on && hover && tag) { hover.style.display = "none"; tag.style.display = "none"; }
+      redrawn.disconnect();
+      if (on) { if (doc.body) { reach(); redrawn.observe(doc.body, { childList: true, subtree: true }); } } else { held = null; hide(); unreach(); }
     } else if (d.type === "pins" && Array.isArray(d.paths)) {
       pins = d.paths.filter((p: unknown): p is string => typeof p === "string").slice(0, 3);
       plain = d.plain === true;

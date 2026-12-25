@@ -30,7 +30,7 @@ vi.mock("./joinMe", () => {
 vi.mock("./itemDiscussions", () => { h.scope = signal<unknown>(null); return { activeTeamScope: h.scope }; });
 vi.mock("./phoneInbox", () => {
   h.said = signal<unknown[]>([]);
-  return { inboxWaiting: h.said, saidEntry: (s: { who: string }) => ({ kind: "said", who: s.who, title: "general", app: "Acme", at: 5, reply: true }), answerInbox: vi.fn(async () => ({ ok: true, say: "Cy has your reply." })) };
+  return { inboxWaiting: h.said, saidBefore: () => undefined, saidEntry: (s: { who: string }) => ({ kind: "said", who: s.who, title: "general", app: "Acme", at: 5, reply: true }), answerInbox: vi.fn(async () => ({ ok: true, say: "Cy has your reply." })) };
 });
 vi.mock("./itemThread", () => ({ answerThread: vi.fn(async () => null) }));
 

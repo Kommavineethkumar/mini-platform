@@ -76,7 +76,7 @@ export const placeForm = (zone?: string): PlaceForm => (zone ? { text: zoneName(
 /** Why the place cannot be kept as typed; null when it can. */
 export const placeProblem = (p: PlaceForm): string | null => (p.text.trim() && !p.zone ? "Choose a place from the list under “Their time”, or clear it." : null);
 
-export function TheirTimeField({ value, addresses, onValue, onEnter }: { value: PlaceForm; addresses: Detail[]; onValue: (p: PlaceForm) => void; onEnter: () => void }) {
+export function TheirTimeField({ value, addresses, onValue, onEnter, wrong }: { value: PlaceForm; /** The id of the words that say why the place cannot be kept. */ wrong?: string | undefined; addresses: Detail[]; onValue: (p: PlaceForm) => void; onEnter: () => void }) {
   const id = useFieldId("their-time"), listId = useId(), now = useMinute();
   const [open, setOpen] = useState(false);
   const [at, setAt] = useState(0);
@@ -101,7 +101,7 @@ export function TheirTimeField({ value, addresses, onValue, onEnter }: { value: 
   return (
     <div class="pp-place" data-group="place">
       <label class="lbl" for={id}>Their time</label>
-      <input ref={input} id={id} class="inp" role="combobox" aria-autocomplete="list" aria-expanded={listed} aria-controls={listed ? listId : undefined} aria-activedescendant={row ? `${listId}-${at}` : undefined} aria-describedby={hint ? `${id}-d` : undefined}
+      <input ref={input} id={id} class="inp" role="combobox" aria-autocomplete="list" aria-expanded={listed} aria-controls={listed ? listId : undefined} aria-activedescendant={row ? `${listId}-${at}` : undefined} aria-invalid={!!wrong || undefined} aria-describedby={[wrong, hint && `${id}-d`].filter(Boolean).join(" ") || undefined}
         placeholder="City or country" autocomplete="off" spellcheck={false} maxLength={80} value={value.text}
         onInput={(e) => { const text = e.currentTarget.value, zone = zoneNamed(text); onValue({ text, ...(zone ? { zone } : {}) }); setOpen(true); setAt(0); }}
         onBlur={() => setOpen(false)} onKeyDown={key} />

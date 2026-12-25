@@ -320,6 +320,26 @@ describe("the rules a team has", () => {
     // The keyboard is on the first thing to do now, not nowhere.
     expect(document.activeElement?.closest(".rules-ideas")).not.toBeNull();
   });
+  it("says that a rule cannot add a task where the board asks for more", async () => {
+    const at = portal.answers["workspaces/ws/board"] as { board: Record<string, unknown> };
+    at.board.fields = [{ id: "f", name: "Client", type: "text", required: true, hidden: false }];
+    rule("a", { does: [{ do: "task", title: "Check it", to: "none" }] }); rule("b");
+    await open();
+    expect([...must(dialog()).querySelectorAll(".rules-gone")].map((e) => e.textContent)).toEqual(["Every new task here needs Client, which a rule cannot fill in. That part does not go through."]);
+    await click(button("Add a rule"));
+    expect(dialog()?.textContent).toContain("needs Client, which a rule cannot fill in. Whoever looks after the Board can give it something to start with.");
+    await choose("What the rule does", "shelf");
+    expect(dialog()?.textContent).not.toContain("needs Client");
+  });
+  it("keeps what is chosen while the starts are gone through, until another is chosen", async () => {
+    await open(); await click(button("Add a rule"));
+    await choose("What the rule does", "shelf"); await choose("What starts the rule", "time");
+    expect(must(named<HTMLSelectElement>("What the rule does")).value).toBe("task");
+    await choose("What starts the rule", "added");
+    expect(says()).toBe("When a task is added, put it on the team shelf.");
+    await choose("What starts the rule", "time"); await choose("What the rule does", "note"); await choose("What starts the rule", "added");
+    expect(must(named<HTMLSelectElement>("What the rule does")).value).toBe("note");
+  });
   it("says when a column or a person a rule names is gone, and what a newer Mini wrote", async () => {
     rule("a", { does: [{ do: "give", to: { id: "u_zoe", name: "Zoe" } }] });
     put("rules", "rule-b", { v: 2, on: true, by: ASHA, pos: 9 });

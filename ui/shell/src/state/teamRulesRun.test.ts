@@ -6,7 +6,7 @@ import { firstFrom, ruleId, ruleValue, rulesOf, runValue, runsOf, undoable, type
 
 type Entry = { value: unknown; seq: number; by: string; at: number };
 type Task = Record<string, unknown> & { id: string; title: string; column: string; assignee: string | null; updatedAt: number; createdAt: number; commentCount: number };
-const portal = vi.hoisted(() => ({ rooms: {} as Record<string, Record<string, Entry>>, tasks: {} as Record<string, Task>, words: {} as Record<string, object[]>, members: [] as object[], inProject: null as object[] | null, seq: 0, me: "u_ben", calls: [] as string[], bodies: [] as Record<string, unknown>[], refuse: {} as Record<string, number>, down: false, before: null as (() => void) | null }));
+const portal = vi.hoisted(() => ({ rooms: {} as Record<string, Record<string, Entry>>, tasks: {} as Record<string, Task>, words: {} as Record<string, object[]>, people: [] as object[], members: [] as object[], inProject: null as object[] | null, seq: 0, me: "u_ben", calls: [] as string[], bodies: [] as Record<string, unknown>[], refuse: {} as Record<string, number>, down: false, before: null as (() => void) | null }));
 vi.mock("../api/client", async (orig) => {
   const m = await orig<typeof import("../api/client")>();
   const req = async (method: string, path: string, body?: { ops: { op: string; id: string; value?: unknown; ifSeq?: number }[] }) => {
@@ -32,7 +32,7 @@ vi.mock("../api/client", async (orig) => {
     if (no) throw new m.HostError(no, { code: no === 502 ? "upstream_error" : no === 403 ? "forbidden" : "blocked_by_dependencies", message: "This task waits for another one." } as never);
     if (path.endsWith("/members")) return { members: structuredClone((path.startsWith("projects/") && portal.inProject) || portal.members) };
     if (path.startsWith("orgs/")) return { tasks: Object.values(portal.tasks).filter((t) => t.assignee === "user:u_ben").map((t) => ({ ...t, done: t.column === "done", scope: { workspace: { id: "ws" }, project: null } })) };
-    if (method === "GET" && path.endsWith("/board")) return { board: { columns: [{ id: "todo" }, { id: "review" }, { id: "done" }] }, tasks: structuredClone(Object.values(portal.tasks)) };
+    if (method === "GET" && path.split("?")[0]?.endsWith("/board")) return { people: structuredClone(portal.people), board: { columns: [{ id: "todo" }, { id: "review" }, { id: "done" }] }, tasks: structuredClone(Object.values(portal.tasks)) };
     if (id && method === "GET") reads.push(id);
     if (!id) { const t = { commentCount: 0, assignee: null, column: "todo", ...sent, id: `new${++portal.seq}`, updatedAt: portal.seq, createdAt: Date.now() } as Task; portal.tasks[t.id] = t; return { task: t }; }
     const t = portal.tasks[id];
@@ -94,7 +94,7 @@ const REVIEW = { id: "review", name: "Review" };
 beforeEach(() => {
   vi.useFakeTimers({ now: new Date("2027-03-01T09:00:00") });
   localStorage.clear(); resetRulesForTests(); resetShelfForTests(); resetEndsForTests(); resetJoinedForTests();
-  Object.assign(portal, { members: [], inProject: null, rooms: {}, tasks: {}, words: {}, seq: 0, calls: [], bodies: [], refuse: {}, down: false, before: null, me: "u_ben" });
+  Object.assign(portal, { people: [], members: [], inProject: null, rooms: {}, tasks: {}, words: {}, seq: 0, calls: [], bodies: [], refuse: {}, down: false, before: null, me: "u_ben" });
   Object.assign(talk, { said: [], no: null }); apps.value = [];
   status.value = "online" as never; toasts.value = []; rulesSheet.value = null; contexts.value = tree();
 });
@@ -142,6 +142,18 @@ describe("when it runs", () => {
     expect(portal.bodies.map((b) => b.body)).toEqual(["Team rule: Looks good."]);
     const read = (body: string) => looksGoodNote({ id: "c", author: BEN, body, createdAt: 1 } satisfies HandoverComment);
     expect([read("Looks good."), read(String(portal.bodies[0]?.body))]).toEqual(["", undefined]);
+  });
+  it("tells nobody who has no access any more, and says so", async () => {
+    rule("r", { when: { on: "done" }, does: [{ do: "say", text: "Please look", to: PRIYA }] });
+    const say = async (id: string) => { task(id); await move(id, "done"); return [portal.bodies.at(-1)?.body, did()[0]?.[0], runs()[0]?.steps[0]?.ok]; };
+    const told = ["@{user:u_priya} Team rule: Please look", "Wrote “Please look” on it and told Priya", true];
+    portal.people = [BEN];
+    expect(await say("t1")).toEqual(["Team rule: Please look", "Wrote “Please look” on it, and told nobody: Priya is no longer here", false]);
+    // Whoever may only look is among the members, not among the board's people.
+    portal.members = [{ userId: "u_priya", name: "Priya", role: "viewer" }];
+    expect(await say("t2")).toEqual(told);
+    portal.people = [BEN, PRIYA]; portal.members = [];
+    expect(await say("t3")).toEqual(told);
   });
   it("leaves out what is so already, and says nothing when that is all", async () => {
     rule("r", { when: { on: "moved", column: REVIEW }, does: [{ do: "give", to: PRIYA }] });
@@ -778,6 +790,10 @@ describe("a goal that is reached and a poll that closes", () => {
     expect(did()).toEqual([["Added the task “Carry out: Where do we meet? At the lake” for Priya"]]);
     expect(runs()[0]).toMatchObject({ day: "closed", who: BEN, item: { app: "core", key: "poll:p1:u_priya", title: "Where do we meet?" } });
     expect(polls().over[0]?.made?.map((m) => [m.by, m.title])).toEqual([["u_ben", "Carry out: Where do we meet? At the lake"]]);
+    // Taken back, the poll offers to make a task again.
+    const [r] = runs();
+    if (r) await undoRun(activeTeamScope.value as never, r);
+    expect([Object.keys(portal.tasks), polls().over[0]?.made]).toEqual([[], undefined]);
   });
   it("hears that a poll closes by itself while Mini is open, without a further look at every place", async () => {
     rule("r", CLOSED, true, before); poll({ until: Date.now() + 3600_000 }); pick("u_zoe", 0);
@@ -1001,6 +1017,17 @@ describe("what is so already when a rule is written", () => {
     (portal.tasks.t as Task).assignee = "user:u_ben";
     await lookForLate(); await wait(1200);
     expect(runs()).toHaveLength(1);
+  });
+  it("leaves a task that somebody wrote on while the form was open: something happened to it", async () => {
+    const at = Date.now();
+    for (const id of ["quiet", "said"]) task(id, { column: "review", updatedAt: at - 5 * DAY, assignee: "user:u_priya" });
+    const words: RuleWords = { when: { on: "still", column: REVIEW, days: 3 }, does: [...SAY] }, id = idFor(words, null), found = await find(words);
+    expect(found.map((f) => f.id).sort()).toEqual(["quiet", "said"]);
+    rule(id, words);
+    // A comment does not change when the task was changed.
+    portal.words.said = [{ createdAt: at }]; (portal.tasks.said as Task).commentCount = 1;
+    await doForThese(must(activeTeamScope.value), id, found); await wait(1200);
+    expect(runs().map((r) => r.item?.key)).toEqual(["quiet"]);
   });
   it("leaves the rest when the rule is taken back, and does ten at most", async () => {
     for (let i = 0; i < 12; i++) task(`t${i}`, { column: "review", updatedAt: i + 1 });

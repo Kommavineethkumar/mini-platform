@@ -281,14 +281,16 @@ export const whenColumn = (w: When): Column | undefined => (w.on === "moved" || 
 /** The app an item has to be in, if the rule asks for one. */
 export const whenApp = (w: When): App | undefined => ("app" in w ? w.app : undefined);
 /** What a rule names that is no longer here: its column, its milestone, or somebody who has left. Null when it can do all it says. */
-export function missingIn(r: RuleWords, place: { columns: readonly Column[]; people: readonly Actor[]; milestones?: readonly Milestone[] }): string | null {
+/** What this board asks of every new task that a rule cannot say, in words. Null when there is nothing, or the rule adds none. */
+export const askedOfNew = (needs: readonly string[] | undefined): string | null => (needs?.length ? `Every new task here needs ${new Intl.ListFormat("en").format(needs)}, which a rule cannot fill in.` : null);
+export function missingIn(r: RuleWords, place: { columns: readonly Column[]; people: readonly Actor[]; milestones?: readonly Milestone[]; needs?: readonly string[] }): string | null {
   const cols = new Set(place.columns.map((c) => c.id)), who = new Set(place.people.map((p) => p.id));
   const named = [whenColumn(r.when), ...r.does.map((s) => (s.do === "move" ? s.column : undefined))].filter((c) => c !== undefined);
   const people = [whenPerson(r.when), ...r.does.map(stepPerson)].filter((p) => p !== undefined);
   const c = named.find((x) => !cols.has(x.id)), p = people.find((x) => !who.has(x.id));
   const m = whenMilestone(r.when);
   if (m && place.milestones && !place.milestones.some((x) => x.id === m.id)) return `The milestone ${m.name} is no longer here.`;
-  return c ? `${c.name} is no longer on the board.` : p ? `${p.name} is no longer here.` : null;
+  return c ? `${c.name} is no longer on the board.` : p ? `${p.name} is no longer here.` : r.does.some((s) => s.do === "task") ? askedOfNew(place.needs) : null;
 }
 /** The rule with the names its columns, people, milestone and app have now, for a list that says them. */
 export function withNames<T extends RuleWords>(r: T, place: { columns: readonly Column[]; people: readonly Actor[]; apps?: readonly App[]; milestones?: readonly Milestone[] }): T {

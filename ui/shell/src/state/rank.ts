@@ -266,13 +266,23 @@ export interface PreparedToken {
   hasSep: boolean;
   /** The other ways it may be written, tried where it is not found as typed. */
   variants?: PreparedToken[];
+  /** A word that only holds a question together ("is" in "who is online"): it may be missing from a row. */
+  small?: boolean;
 }
+
+/** Words people put between the ones that count when they ask as they would ask a person. */
+const SMALL_WORDS: ReadonlySet<string> = new Set(["a", "an", "the", "is", "are", "am", "was", "do", "does", "did", "can", "how", "i", "i'm", "im", "me", "my", "we", "our", "us", "to", "of", "for"]);
+/** "who's" asks what "who" does. */
+const ASKED_SHORT = /^(who|what|where|when)['’]s$/;
 
 const prepared = (text: string): PreparedToken => ({ text, mask: asciiMask(text), hasSep: WORD_SEP.test(text) });
 export function prepareTokens(query: string): PreparedToken[] {
-  return norm(query).split(/\s+/).filter(Boolean).map((text) => {
+  const words = norm(query).split(/\s+/).filter(Boolean).map((w) => w.replace("\u2019", "'"));
+  const asked = words.length > 1 && words.some((w) => !SMALL_WORDS.has(w));
+  return words.map((word) => {
+    const text = asked ? word.replace(ASKED_SHORT, "$1") : word;
     const variants = variantsOf(text).map(prepared);
-    return variants.length ? { ...prepared(text), variants } : prepared(text);
+    return { ...prepared(text), ...(variants.length ? { variants } : {}), ...(asked && SMALL_WORDS.has(text) ? { small: true } : {}) };
   });
 }
 
@@ -330,6 +340,7 @@ function scorePrepared(item: PaletteItem, tokens: PreparedToken[], usage?: Usage
   for (const tk of tokens) {
     let s = fieldScore(n, tk);
     if (s < KNOWN_BY && tk.variants) for (const v of tk.variants) s = Math.max(s, Math.round(fieldScore(n, v) * 0.9));
+    if (tk.small) { total += s; continue; }
     if (!s) return null;
     const abbreviated = s < KNOWN_BY && s === initials(tk.text, n.parts);
     const chance = tk.text.length <= CHANCE_LENGTH && INSIDES.has(s);

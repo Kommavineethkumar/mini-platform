@@ -1,4 +1,6 @@
 // One invoice: where it stands, the one thing to do next, the paper itself, and what was paid on it.
+import { mini } from "@mini/sdk";
+import { mineKey } from "@mini/sdk/linked";
 import { Button, ErrorNote, IconButton, LinkButton, MenuItem, MenuSep, Popover, Skeleton, useKeepFocus } from "@mini/kit";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { type InvoiceOut, minorOf, rowIn, sheetIn } from "./answers";
@@ -52,6 +54,8 @@ export function InvoicePage({ id, version, onGone, ...on }: PageActs & { id: str
   // The keyboard comes along to the page that opened.
   const there = o?.id === id;
   useEffect(() => { if (there && !document.querySelector("[aria-modal=true]")) title.current?.focus({ preventScroll: true }); }, [there]);
+  const number = there ? o.number : "";
+  useEffect(() => { mini.shared?.linkable?.(number ? { key: mineKey(id), title: number } : null); return () => mini.shared?.linkable?.(null); }, [id, number]);
   const sheet = useMemo(() => o && sheetIn(o), [o]);
 
   // Ctrl or Cmd+P prints the invoice, not the app around it.

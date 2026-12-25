@@ -1,5 +1,5 @@
 // One trip: its head, its tabs, and the menu for the trip as a whole.
-import { AsideTime, Button, EmptyPanel, IconButton, MenuItem, MenuSep, Popover, SETTLE_SM, Skeleton, Tabs, useSettle } from "@mini/kit";
+import { AsideTime, askTheAgent, Button, EmptyPanel, IconButton, MenuItem, MenuSep, Popover, SETTLE_SM, Skeleton, Tabs, useSettle } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { BookingsTab } from "./BookingsTab";
@@ -52,7 +52,7 @@ export function TripPage({ data, tab: asked, desk, sharing, onTab, onBack, onOpe
     await desk.reload();
     desk.tell("Emptied the packing list", r.undo);
   });
-  const toSchedule = () => attempt(desk, async () => { const text = await calendar.press(); if (text) desk.tell(text); });
+  const toSchedule = () => attempt(desk, async () => { const done = await calendar.press(); if (done) desk.tell(done.text, undefined, undefined, done.see); });
   /** After the person said that they do not go: what they left to the others, and the seats that are free again. */
   const left = (r: { left: number; key: string } | null, seats: readonly Seat[]) => {
     const free = seats.length ? `Free again: your seat in ${names(seats.map((s) => `“${s.title}”`))}` : "", back = () => goAfterAll(trip.id, seats, r?.key);
@@ -91,6 +91,7 @@ export function TripPage({ data, tab: asked, desk, sharing, onTab, onBack, onOpe
         <MenuSep />
       </>}
       {!fixed && <MenuItem icon="edit" onClick={pick(edit)}>Edit trip…</MenuItem>}
+      {tab !== "packing" && !shared && trip.status === "ahead" && trip.from && <MenuItem icon="agent" onClick={pick(() => void askTheAgent((ask) => mini.intents.send(ask), `Get my trip “${trip.name}” ready: tell me what is still to book, pack or do before I leave.`, (m) => desk.tell(m)))}>Ask the Agent what is left to do</MenuItem>}
       {/* Once there is something on it, the list itself has the way to add more. */}
       {tab !== "packing" && !fixed && !shared?.unread && !data.todo && (trip.status === "ahead" || trip.status === "open") && <MenuItem icon="check" onClick={pick(() => { setToDo(true); if (tab !== "plan") onTab("plan"); })}>To do before you go</MenuItem>}
       {tab !== "packing" && calendar.label && <MenuItem icon="cal" onClick={pick(() => void toSchedule())}>{calendar.label}</MenuItem>}

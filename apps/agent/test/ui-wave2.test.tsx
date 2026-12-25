@@ -2162,7 +2162,7 @@ describe("the hero card of a new chat", () => {
     expect(root.querySelector(".composer-id")!.textContent).toBe("Agent: works through 1 app");
     expect(root.querySelector(".composer-id .hero-orb canvas")).not.toBeNull();
     expect(root.querySelector(".hero-skills-h")?.textContent).toBe("Try one of these, or type your own");
-    expect(chipTexts()).toEqual(["/standup", "/review-pr", "Sum up my notes", "Make a note", "Make a plan", "What's going on here?"]);
+    expect(chipTexts()).toEqual(["/standup", "/review-pr", "Make a note", "Make a plan", "Sum up my notes"]);
     // Only skill chips carry the skill mark, and nothing is written under them.
     const chips = [...root.querySelectorAll<HTMLButtonElement>(".hero-chip")];
     expect(chips.filter((b) => b.querySelector("svg")).map((b) => b.dataset.slug)).toEqual(["standup", "review-pr"]);
@@ -2173,22 +2173,21 @@ describe("the hero card of a new chat", () => {
   });
 
   it("names a skill an app brought in plain words, after the starters", async () => {
-    const { c } = await setup({ actions: [action("notes.list.v1"), action("notes.create.v1", "local")] });
+    const { c } = await setup();
     await act(() => c.set({ skills: [{ ...skill("build-full-app"), source: "app:dev.mini.platform" }, skill("standup")] }));
     await show(c);
-    expect(chipTexts()).toEqual(["/standup", "Sum up my notes", "Make a note", "Make a plan", "What's going on here?", "Build full app"]);
+    expect(chipTexts()).toEqual(["/standup", "Make a plan", "What's going on here?", "Build full app"]);
     await act(() => btn("Build full app")!.click());
     expect(root.querySelector<HTMLTextAreaElement>("#ag-input")!.value).toBe("/build-full-app ");
   });
 
-  it("shows starter chips in a workspace with no skills and no apps, and never more than six", async () => {
+  it("shows starter chips in a workspace with no skills and no apps, and at most three of the person's own skills", async () => {
     const { c } = await setup();
     await show(c);
     expect(root.querySelector(".hero-skills-h")?.textContent).toBe("Try one of these, or type your own");
     expect(chipTexts()).toEqual(["Make a plan", "What's going on here?"]);
     await act(() => c.set({ skills: Array.from({ length: 12 }, (_, i) => skill(`skill-${i}`)) }));
-    expect(chipTexts()).toHaveLength(6);
-    expect(chipTexts().every((t) => t.startsWith("/skill-"))).toBe(true);
+    expect(chipTexts()).toEqual(["/skill-0", "/skill-1", "/skill-2", "Make a plan", "What's going on here?"]);
   });
 
   it("puts a starter that needs finishing in the composer, and does not send it", async () => {

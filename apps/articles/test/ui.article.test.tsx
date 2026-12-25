@@ -98,3 +98,35 @@ it("counts how far down a text is", () => {
   expect(progressOf({ scrollTop: 0, scrollHeight: 300, clientHeight: 400 })).toBe(1);
   expect(progressOf({ scrollTop: 50, scrollHeight: 500, clientHeight: 400 })).toBe(0.5);
 });
+
+it("keeps the keyboard in the article when the button that got the whole post is gone, and after another try", async () => {
+  await start();
+  await press(row("post:harbourledger:ledger-0"));
+  await press("Get the whole post");
+  await settle(30);
+  expect(document.activeElement).toBe(document.querySelector(".art h1"));
+  await press("Back");
+  host.now.fail.set("articles.post.get.v1", new Error("The post could not be read."));
+  await press(row("post:tidepoolnotes:limpet"));
+  host.now.fail.clear();
+  await press("Try again");
+  await settle(30);
+  expect(document.activeElement).toBe(document.querySelector(".art h1"));
+});
+
+it("goes on with the first post when the ones that came meanwhile are shown", async () => {
+  await start({ width: 1100, params: { page: "bread" }, host: (f) => {
+    const real = f.mini.call;
+    let asked = 0;
+    // One post fewer the first time the list is read: it came since.
+    f.mini.call = async (action, input) => {
+      const out = await real(action, input);
+      if (action !== "articles.posts.list.v1" || (input as { scope?: string }).scope !== "new" || asked++) return out;
+      return { ...(out as object), posts: (out as { posts: unknown[] }).posts.slice(1) };
+    };
+  } });
+  await press("New");
+  await press("Show 1 more new post");
+  await settle(30);
+  expect(document.activeElement).toBe(document.querySelector("[data-row]"));
+});

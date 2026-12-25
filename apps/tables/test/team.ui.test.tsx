@@ -356,10 +356,18 @@ describe("one table, several people", () => {
   it("opens from a teammate's link, and says so when the table is not there any more", async () => {
     lunch(); await mount();
     await act(async () => { for (const f of host.openers) f("lunch"); }); await wait(40);
-    expect(host.title).toBe("Lunch");
+    expect([host.title, host.linkable]).toEqual(["Lunch", { key: "lunch", title: "Lunch" }]);
     await act(async () => team.drop("tables", "t:lunch")); await wait();
+    expect(host.linkable).toBeNull();
     expect([root.textContent?.includes("This table is not in Flat 4 any more."), host.onShow]).toEqual([true, null]);
     await press("All tables");
     expect(root.textContent).toContain("Open a table");
+  });
+
+  it("can be linked by somebody who may only look, and a file of one's own can not", async () => {
+    lunch(); await mount("viewer"); await openFile();
+    expect(host.linkable).toBeNull();
+    await act(async () => { for (const f of host.openers) f("lunch"); }); await wait(40);
+    expect(host.linkable).toEqual({ key: "lunch", title: "Lunch" });
   });
 });

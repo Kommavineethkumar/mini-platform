@@ -14,11 +14,15 @@ import { lookedOver, looksGoodNote } from "@mini/briefs/handover";
 import { HostError, api, explain } from "../api/client";
 import { readCoreRoom, writeCoreRoom } from "./coreRooms";
 import { teamOfRow } from "./itemDiscussions";
+import { unnoteMade } from "./pollsStore";
 import { TASK_TITLE_MAX } from "./itemTask";
 import { answerThread, handQuietly, newClientId } from "./itemThread";
 import { sharedRef, type DoneItem } from "./sharedItems";
 import { dayKey } from "./starterSets";
 import { itemLink } from "@mini/types/itemLink";
+import { membersIn } from "./firstDayStore";
+import { mayTake } from "./firstDay";
+import { placeOf } from "./ruleDraft";
 import { placePath } from "./starters";
 import { contexts, toast } from "./store";
 import { openRules } from "./teamRulesOpen";
@@ -296,6 +300,17 @@ async function wasAdded(scope: CollabScope, s: Extract<Step, { do: "task" }>, { 
   return { ok: true, words: `Added the task “${title}”`, back: { kind: "task", id, at: num(t.updatedAt) } };
 }
 
+/** Whether somebody still has a place. Its board names who may change it; who may only look stands among its members, or among its
+ *  workspace's. When that cannot be read they are taken to be here: the Portal has the last word. */
+async function stillHere(scope: CollabScope, id: string): Promise<boolean> {
+  try {
+    const { people } = placeOf(await api.portal<unknown>(scope.account ?? "", "GET", `${placePath(scope)}/board?assignee=me`));
+    if (!people.length || people.some((p) => p.id === id)) return true;
+    if ((await membersIn(scope, placePath(scope))).some((m) => m.userId === id)) return true;
+    return scope.kind === "project" && (await membersIn(scope, `workspaces/${enc(bare(scope.workspaceId ?? ""))}`)).some((m) => m.userId === id && !mayTake(m));
+  } catch { return true; }
+}
+
 /** Do one step, as this person. It never throws: a step that did not go through is told, and the next one still goes. */
 async function step(scope: CollabScope, s: Step, { item, words, now, mute, day, span, again, holder, tell, made }: About): Promise<StepDone> {
   const account = scope.account ?? "", me = scope.self, isTask = item.app === TEAMBOARD_APP, task = `tasks/${enc(item.key)}`;
@@ -315,11 +330,12 @@ async function step(scope: CollabScope, s: Step, { item, words, now, mute, day, 
         return put === "there" ? { ok: true, words: "It was on the team shelf already" } : put ? { ok: true, words: "Put it on the team shelf", back: { kind: "shelf" } } : { ok: false, words: "Not put on the team shelf: it is full, or Mini could not reach your team" };
       }
       case "say": {
-        const body = saidBody(s);
+        // Somebody who may not see it any more is told nothing, and is not said to be.
+        const left = !!s.to && !(await stillHere(scope, s.to.id)), body = saidBody(left ? { text: s.text } : s);
         if (!isTask && mute) return { ok: false, words: "Nothing was written on it: it has no discussion" };
         const not = isTask ? void await api.portal(account, "POST", `${task}/comments`, { body, via: RULE_VIA }) : await answerThread({ scope, appId: item.app, key: item.key, title: item.title }, body, newClientId(), RULE_VIA);
         if (not) return { ok: false, words: `Nothing was written on it: ${lower(not)}` };
-        return { ok: true, words: `Wrote “${s.text}” on it${s.to ? ` and told ${s.to.name}` : ""}` };
+        return left ? { ok: false, words: `Wrote “${s.text}” on it, and told nobody: ${s.to?.name} is no longer here` } : { ok: true, words: `Wrote “${s.text}” on it${s.to ? ` and told ${s.to.name}` : ""}` };
       }
       case "hand": {
         if (!isTask) {
@@ -369,7 +385,7 @@ export async function undoRun(scope: CollabScope, run: Run): Promise<string> {
     if (!s.ok) continue;
     if (!s.back) { const w = Object.entries(STAYS).find(([k]) => s.words.startsWith(k)); if (w) stays.push(w[1]); continue; }
     try {
-      if (await takeBack(scope, run.item, s.back)) { back++; steps[i] = { ok: true, words: s.words }; } else stays.push("what somebody has changed since");
+      if (await takeBack(scope, run.item, s.back)) { back++; if (run.day === "closed" && s.back.kind === "task") await unnoteMade(scope, run.item.key, s.back.id).catch(() => undefined); steps[i] = { ok: true, words: s.words }; } else stays.push("what somebody has changed since");
     } catch (e) { if (crossed(e)) stays.push("what somebody has changed since"); else if (refusal(e)) stays.push("what you may no longer change"); else left = true; }
   }
   if (left && !back) return `Nothing was taken back: ${NOT_REACHED}. Try again in a moment`;

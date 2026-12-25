@@ -8,7 +8,7 @@ import { articleKey, readKey, type SharedArticle, toShare } from "../src/core/te
 import type { SavedPage } from "../src/core/types";
 import { forgetWhole } from "../src/ui/whole";
 import { createTeam } from "./teamRoom";
-import { all, button, calls, host, key, must, press, root, row, settle, start, stop } from "./ui.setup";
+import { all, button, calls, host, key, must, press, root, row, settle, start, stop, type } from "./ui.setup";
 
 const team = createTeam();
 let shown: ({ key: string; title: string } | null)[], did: unknown[][], open: ((key: string) => void) | undefined, heard: ((i: SharedInfo) => void) | undefined, talks: number;
@@ -199,6 +199,15 @@ it("opens what a teammate's link names, with the keyboard in the article, and sa
   expect([document.querySelector(".pane h1")?.textContent, document.activeElement?.tagName]).toEqual(["How rivers move", "H1"]);
   await act(async () => { open?.("a:pgone"); }); await settle(5);
   expect(document.body.textContent).toContain("This article is not on the list any more.");
+});
+
+it("a teammate's link takes nothing half written away", async () => {
+  put(RIVER);
+  await begin({ width: 1000 });
+  await press("Add"); await type("Address", "sea.example");
+  await act(async () => { open?.(articleKey(RIVER.id)); }); await settle(5);
+  expect(document.body.textContent).toContain("Finish or close what is open in Articles first.");
+  expect([document.querySelector<HTMLInputElement>('[role="dialog"] input')?.value, document.querySelector(".pane h1")]).toEqual(["sea.example", null]);
 });
 
 it("a person who may only look reads and copies, and changes nothing", async () => {

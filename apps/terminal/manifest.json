@@ -443,7 +443,7 @@
   ],
   "requires": ["host.pty"],
   "settings": [
-    {"key": "fontSize", "type": "number", "title": "Font size", "description": "In pixels, 9 to 32. Cmd+plus, Cmd+minus and Cmd+0 change it while you work (Ctrl+Shift on Windows and Linux).", "default": 13},
+    {"key": "fontSize", "type": "number", "title": "Font size", "description": "In pixels, 9 to 32, at Mini's usual text size. A larger or smaller Text size in Mini's settings changes it too. Cmd+plus, Cmd+minus and Cmd+0 change it while you work (Ctrl+Shift on Windows and Linux).", "default": 13},
     {"key": "scheme", "type": "enum", "title": "Colour scheme", "description": "mini follows Mini's light or dark theme; midnight and paper are always dark or light; contrast is a high-contrast palette. A profile can pick its own.", "options": ["mini", "midnight", "paper", "contrast"], "default": "mini"},
     {"key": "copyOnSelect", "type": "boolean", "title": "Copy on select", "description": "Copy the selection to the clipboard as soon as you release the mouse.", "default": false},
     {"key": "pasteGuard", "type": "boolean", "title": "Confirm multi-line paste", "description": "Ask before pasting several lines into a shell that would run them at once.", "default": true},

@@ -19,6 +19,8 @@ import { folderRivals } from "../core/folder-collision";
 import { UNSAVED_MOVE_NOTE } from "../core/worktree";
 import type { ChatFilter, Controller, UiState } from "./controller";
 import { pageStarters, type PageStarter } from "./composerAdd";
+import { firstIdeas } from "@mini/types";
+import { IDEAS_TITLE, IdeasNow, useIdeasNow } from "./Ideas";
 import { foreignRunWords } from "./uiState";
 import { pickRunPause, runPauseState, runPauseWords } from "./runPause";
 import { UnreadReply } from "./UnreadReply";
@@ -107,6 +109,7 @@ const LazyRecoveryBanner = lazyModule(() => import("./BotStudio").then((m) => m.
 const LazyResponsibilities = lazyModule(() => import("./BotStudio").then((m) => m.Responsibilities));
 const LazyInspector = lazyModule(() => import("./Inspector").then((m) => m.Inspector));
 const LazyMemorySheet = lazyModule(() => import("./MemorySheet").then((m) => m.MemorySheet));
+const LazyIdeasSheet = lazyModule(() => import("./Ideas").then((m) => m.IdeasSheet));
 const LazySkillsSheet = lazyModule(() => import("./SkillsSheet").then((m) => m.SkillsSheet));
 const LazySetupsSheet = lazyModule(() => import("./Setups").then((m) => m.SetupsSheet));
 const LazyHooksSheet = lazyModule(() => import("./Hooks").then((m) => m.HooksSheet));
@@ -621,6 +624,9 @@ function ChatNameEditor({ c, cv }: { c: Controller; cv: ConversationSummary }) {
 function ShortAgo({ at }: { at: number }) {
   // `ago` counts hours: the night before last is still "Yesterday" to it. By the calendar, as the list's headings are, it is a weekday.
   const said = ago(at);
+  const day = new Date(at), old = day.getFullYear() !== new Date().getFullYear() && daysBetween(at, Date.now()) > 180;
+  // "Nov 19" for a chat of the year before would read as last month's.
+  if (old) return <span title={day.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })}>{day.toLocaleDateString(undefined, { month: "short", year: "numeric" })}</span>;
   const full = said === YESTERDAY && daysBetween(at, Date.now()) > 1 ? dayLabel(at) : said;
   const short = full.replace(/ ago$/, "");
   return short === full ? <span>{full}</span> : <span title={full}>{short}<span class="visually-hidden"> ago</span></span>;
@@ -1030,24 +1036,18 @@ export function ConvList({ c, s, onTasks, tasksOpen, onNewBot, onPicked, onNewWo
 }
 
 /**
- * The prompts offered under the hero card, for what the installed apps let the agent do, what most people need first. One ending in a space is for the
- * person to finish. Starters for the page being viewed (`page`) come first and take the place of the general "Sum up this
- * web page".
+ * The prompts offered under the hero card, for what the installed apps let the agent do: a few of the ideas every place in Mini
+ * shares (@mini/types agentIdeas.ts), those the person has not used yet first. One ending in a space is for the person to finish.
+ * Starters for the page being viewed (`page`) come first.
  */
 function heroStarters(s: UiState, page: readonly PageStarter[] = []): HeroStarter[] {
-  const ids = [...new Set(s.actions.map((a) => a.id.replace(/\.v\d+$/, "")))];
-  const has = (re: RegExp) => ids.some((id) => re.test(id));
-  const out: HeroStarter[] = [...page];
-  if (has(/^notes\.(list|search)$/)) out.push({ slug: "summarize-notes", label: "Sum up my notes", prompt: "Summarise what's in my notes" });
-  if (has(/^notes\.create$/)) out.push({ slug: "quick-note", label: "Make a note", prompt: "Make a note: " });
-  if (has(/^browser\./) && !page.length) out.push({ slug: "summarize-page", label: "Sum up this web page", prompt: "Summarise the page I'm viewing in Browser" });
-  // A chore that repeats: the Agent finds the ready-made recipe.
-  if (has(/^recipes\.offer$/)) out.push({ slug: "weekly-chore", label: "Put my week in one note every Friday", prompt: "Every Friday, put my week in one note" });
-  if (has(/(^|\.)tasks?\./)) out.push({ slug: "triage-tasks", label: "Sort my tasks", prompt: "Review open tasks and suggest priorities" });
-  out.push({ slug: "draft-plan", label: "Make a plan", prompt: "Draft a step-by-step plan for " });
+  // "Sort your new receipt" says it already.
+  const skip = s.ideas?.now.some((i) => i.key.startsWith("receipt:")) ? ["sort-receipt"] : [];
+  const ideas = firstIdeas(s.actions.map((a) => a.appId ?? ""), 8, { used: s.ideas?.kept.used, skip });
+  const out: HeroStarter[] = [...page, ...ideas.map((i) => ({ slug: i.id, label: i.title, prompt: i.prompt, idea: i }))];
   out.push({ slug: "workspace-brief", label: "What's going on here?", prompt: "Give me a brief of this workspace and open apps" });
   // Last, so it never takes a place from what most people came for. It stays one "/" away as a skill.
-  if (has(/^terminal\./)) out.push({ slug: "explain-error", label: "Explain the last error", prompt: "Explain the last terminal error and suggest a fix" });
+  if (s.actions.some((a) => /^terminal\./.test(a.id))) out.push({ slug: "explain-error", label: "Explain the last error", prompt: "Explain the last terminal error and suggest a fix" });
   return out;
 }
 
@@ -1294,6 +1294,7 @@ export function Chat({ c }: { c: Controller }) {
   // frame around the conversation, its text on smoked-glass cushions (`.ag-art-thread` in agent.css).
   const hero = page === "chat" && s.ready && !conv && !noModels;
   const heroPage = usePageStarters(c, hero);
+  useIdeasNow(c, s, hero);
   const title = page === "chat" ? conv?.title || "New chat" : PAGE_TITLE[page];
   useEffect(() => {
     // The shell's top band shows this next to the app's name, for every view and not only a chat that was just opened.
@@ -1369,6 +1370,7 @@ export function Chat({ c }: { c: Controller }) {
     ...(team.door ? [{ icon: "chat", label: "Shared chats", on: page === "shared", onPick: () => togglePage("shared") }] : []),
     ...(inProject ? [playbooks] : []),
     { icon: "agent", label: "Bots", on: page === "bots", onPick: () => togglePage("bots") },
+    ...(c.ideas ? [{ icon: "sun", label: IDEAS_TITLE, on: !!s.ideas?.open, onPick: () => c.ideas.openSheet() }] : []),
     { icon: "wand", label: skillsToRead ? `Skills (${skillsToRead} to read)` : "Skills", on: s.skillsSheet.open, onPick: () => void c.openSkills() },
     { icon: "note", label: "Memory", on: s.memory.open, onPick: () => void c.openMemory() },
     ...(c.hooks ? [{ icon: "shield", label: "Your rules", on: !!s.hooksOpen, onPick: () => c.hooks.open() }] : []),
@@ -1549,10 +1551,11 @@ export function Chat({ c }: { c: Controller }) {
         {page === "chat" && conv && team.door && shares.here.length > 0 && <LazyTipLine key={`tip-${conv.id}`} c={c} scope={team.door.scope} chatId={conv.id} shares={shares.here} todo={lines} where={onPlan ? conv.activePlan?.status === "draft" ? "draft" : "plan" : "list"} onHelp={setHelped} onSee={team.see} />}
         {page === "chat" && conv && <AgentsStrip c={c} s={s} run={carryingRun} />}
         {(replay !== undefined || checkpoints) && page === "chat" && <div class="ag-above-box"><GoBackNote c={c} s={s} lab={replay !== undefined} /></div>}
-        <Composer key={convId ?? `new-${s.newChatKey}`} c={c} s={s} {...(helped && !onPlan ? { help: helped } : {})} to={conv?.bot ? botName(conv) : undefined} onTasks={() => setPage("tasks")} hero={hero ? { tagline: heroTagline(s), starters: heroStarters(s, heroPage), below: <><HeroBots c={c} s={s} onOpen={(id) => void c.open(id).catch(fail)} onAll={() => setPage("bots")} />{team.door && <LazyTeamNews key={team.door.scope.key} c={c} door={team.door} onAll={() => setPage("shared")} />}</> } : undefined} />
+        <Composer key={convId ?? `new-${s.newChatKey}`} c={c} s={s} {...(helped && !onPlan ? { help: helped } : {})} to={conv?.bot ? botName(conv) : undefined} onTasks={() => setPage("tasks")} hero={hero ? { tagline: heroTagline(s), starters: heroStarters(s, heroPage), now: <IdeasNow c={c} s={s} />, below: <><HeroBots c={c} s={s} onOpen={(id) => void c.open(id).catch(fail)} onAll={() => setPage("bots")} />{team.door && <LazyTeamNews key={team.door.scope.key} c={c} door={team.door} onAll={() => setPage("shared")} />}</> } : undefined} />
         </>}
         {s.memory.open && <LazyMemorySheet c={c} s={s} />}
         {s.skillsSheet.open && <LazySkillsSheet c={c} s={s} />}
+        {s.ideas?.open && <LazyIdeasSheet c={c} />}
         {s.setupsSheet?.open && <LazySetupsSheet c={c} s={s} />}
         {s.hooksOpen && <LazyHooksSheet c={c} s={s} />}
         {s.modelCheck && <LazyModelCheck c={c} s={s} />}

@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { PlanOut } from "./answers";
 import { call, type Desk, messageOf } from "./api";
 import { COMMON, type Exercise, nameKey, STARTERS } from "./exercises";
-import { LeaveDialog, More, Top, useEscape, Words } from "./parts";
+import { LeaveDialog, More, Top, useEscape, useLinkable, Words } from "./parts";
 import { PickExercise } from "./PickExercise";
 import { moveRows } from "@mini/kit/src/rowStops";
 import { type AnyDistance, clock, readNumber, readTime, type SetVals, shownIn, bareTime } from "./sets";
@@ -74,6 +74,8 @@ export function PlanForm({ desk, plan, onSaved, onBack }: { desk: Desk; plan: Pl
   const leave = (): void => { if (form !== first) setLeaving(true); else onBack(); };
   useEscape(leave);
   useUnsaved(form !== first);
+  useLinkable(plan.id, plan.name);
+  useEffect(() => { desk.typing(form !== first); return () => desk.typing(false); }, [form !== first]);
   useEffect(() => { if (!plan.id) box.current?.querySelector("input")?.focus(); }, []);
   const rows = (to: (r: Row[]) => Row[]): void => { setProblem({}); setForm((f) => ({ ...f, rows: to(f.rows) })); };
   const set = (key: number, part: Partial<Row>): void => rows((l) => l.map((r) => (r.key === key ? { ...r, ...part } : r)));

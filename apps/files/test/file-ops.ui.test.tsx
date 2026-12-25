@@ -410,6 +410,7 @@ it("moves a file into a folder made on the way there", async () => {
   await press(buttonIn(picker(), "Create"));
   await settle();
   expect(picker()?.querySelector('[role="alert"]')?.textContent).toContain("already exists");
+  expect(document.getElementById(field(picker(), "Folder name")?.getAttribute("aria-describedby") ?? "")?.textContent).toContain("already exists");
   await key(field(picker(), "Folder name"), { key: "Escape" });
   expect(picker()).not.toBeNull();
   expect(field(picker(), "Folder name")).toBeNull();
