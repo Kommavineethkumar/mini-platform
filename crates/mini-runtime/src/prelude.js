@@ -381,6 +381,8 @@
       e.code = "not_found";
       throw e;
     }
+    // Where the person is, for the order of a date (`monthFirst` of @mini/sdk/days); a page has it as `miniHome`.
+    if (meta.country) Object.defineProperty(g, "miniCountry", { value: meta.country, writable: false, configurable: false, enumerable: false });
     const ctx = Object.freeze({
       actor: meta.actor,
       context: meta.context,

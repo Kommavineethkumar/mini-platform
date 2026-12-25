@@ -1,5 +1,6 @@
 // The first trip, typed as one line on the empty screen. Its days and a packing list for them are made in the same press, so there is
 // something to look at right away; the list is made from the questions the packing tab asks, answered here by one choice.
+import { sayDaysOf } from "@mini/sdk/days";
 import { BusyButton, Checkbox, Chip, ChipGroup, Segmented, useFirstField } from "@mini/kit";
 import { useRef, useState } from "preact/hooks";
 import { daysBetween } from "./days";
@@ -21,14 +22,14 @@ export function FirstTrip({ today, asked, onMake }: { today: string; asked: numb
   const read = text.trim() ? readTripLine(text, today) : null, nights = read?.ok && read.from && read.to ? daysBetween(read.from, read.to) : null;
   async function save() {
     if (busy) return;
-    if (!read?.ok) { setWrong(read ? read.help : "Say where to and when, like Lisbon 3 to 7 May."); focus(); return; }
+    if (!read?.ok) { setWrong(read ? read.help : `Say where to and when, like Lisbon ${sayDaysOf(3, 7, "May")}.`); focus(); return; }
     setBusy(true);
     try { await onMake({ name: read.name, from: read.from, to: read.to, ...(packing && nights !== null ? { pack: { nights, weather } } : {}) }); } catch (e) { setWrong(explain(e)); setBusy(false); }
   }
   return (
     <form ref={form} class="tr-first" onSubmit={(e) => { e.preventDefault(); void save(); }}>
       <div class="tr-first-row">
-        <input class="inp" type="text" autocomplete="off" enterkeyhint="done" aria-label="Where to and when" placeholder="Lisbon 3 to 7 May" value={text}
+        <input class="inp" type="text" autocomplete="off" enterkeyhint="done" aria-label="Where to and when" placeholder={`Lisbon ${sayDaysOf(3, 7, "May")}`} value={text}
           aria-invalid={wrong ? true : undefined} aria-describedby="tr-first-says" onInput={(e) => put(e.currentTarget.value)} />
         <BusyButton kind="primary" type="submit" busy={busy} busyLabel="Making…">Make trip</BusyButton>
       </div>

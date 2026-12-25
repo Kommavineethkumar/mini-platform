@@ -1917,6 +1917,7 @@ async fn run_job(job: Job, limits: Limits, rt_pool: RuntimePool, mut share: Load
         // The org's published policy for this context (CONTRACT § 4), `{}` outside an org.
         "policy": env.org_policy(&context),
         "settings": settings_for(&app, env.as_ref(), &context),
+        "country": env.person_country(),
         "app": { "id": app.id, "version": app.version, "name": app.manifest.name },
     });
     let stats = Arc::new(Mutex::new(RunStats::default()));

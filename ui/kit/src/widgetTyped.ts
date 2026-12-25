@@ -23,10 +23,16 @@ export function typedDay(words: string, now = Date.now()): TypedDay | null {
 export const dayOfTime = (t: number): string => { const at = new Date(t); return `${at.getFullYear()}-${two(at.getMonth() + 1)}-${two(at.getDate())}`; };
 
 const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"], MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-/** "Fri 25 Dec", as a row's own menu says a day; with the year when it is more than half a year away. */
+/** Whether the month comes first where the person is, as the apps' own dates have it (`monthFirst` of @mini/sdk/days). Not where nothing is chosen. */
+function monthFirst(): boolean {
+  const home = (globalThis as { miniHome?: { dates: string } }).miniHome;
+  return !!home && dateOrder(home.dates) === "mdy";
+}
+/** "Fri 25 Dec" or "Fri, Dec 25", as a row's own menu says a day; with the year when it is more than half a year away. */
 export function dayWords(day: string, now = Date.now()): string {
   const [y = 0, m = 1, d = 1] = day.split("-").map(Number), at = new Date(y, m - 1, d);
-  return `${DAYS[at.getDay()]} ${d} ${MONTHS[m - 1]}${at.getTime() - now > 183 * 86_400_000 ? ` ${y}` : ""}`;
+  const year = at.getTime() - now > 183 * 86_400_000, weekday = DAYS[at.getDay()], month = MONTHS[m - 1];
+  return monthFirst() ? `${weekday}, ${month} ${d}${year ? `, ${y}` : ""}` : `${weekday} ${d} ${month}${year ? ` ${y}` : ""}`;
 }
 /** The same with how it is said when it is near: "Tomorrow, Fri 25 Dec". */
 export function dayLabel(day: string, now = Date.now()): string {

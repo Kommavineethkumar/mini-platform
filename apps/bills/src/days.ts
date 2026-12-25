@@ -3,8 +3,8 @@
 
 export type Unit = "day" | "week" | "month" | "year";
 
-import { addDays, dayOfMonth, dayParts as parts, daysBetween, daysInMonth as lastOf, isDay, lastDayOf, localDay, monthOf, MONTHS, padDay as pad } from "@mini/sdk/days";
-export { addDays, dayOfMonth, daysBetween, isDay, lastDayOf, localDay, monthOf };
+import { addDays, dayOfMonth, dayParts as parts, daysBetween, daysInMonth as lastOf, isDay, lastDayOf, localDay, monthOf, MONTHS, padDay as pad, sayDate, spokenDates } from "@mini/sdk/days";
+export { addDays, dayOfMonth, daysBetween, isDay, lastDayOf, localDay, monthOf, spokenDates };
 
 /** Months from `a` to `b`, by their names alone. */
 export const monthsBetween = (a: string, b: string): number => { const [y1, m1] = parts(a), [y2, m2] = parts(b); return (y2 - y1) * 12 + m2 - m1; };
@@ -20,15 +20,12 @@ export const addMonths = (month: string, n: number): string => monthOf(monthsOn(
 const nameOf = (month: string): string => MONTHS[Number(month.slice(5, 7)) - 1] ?? "";
 /** "March", with its year when that is not today's. */
 export const monthName = (month: string, today: string): string => (month.slice(0, 4) === today.slice(0, 4) ? nameOf(month) : `${nameOf(month)} ${month.slice(0, 4)}`);
-/** "2 Nov", with the year once it is far enough away that the day alone could be mistaken for another year's. */
+/** "2 Nov" or "Nov 2", as dates are written where the person is, with the year once it is far enough away that the day alone could be mistaken for another year's. */
 export function dateText(day: string, today: string): string {
-  const text = `${dayOfMonth(day)} ${nameOf(monthOf(day)).slice(0, 3)}`;
-  return Math.abs(daysBetween(day, today)) > 300 ? `${text} ${day.slice(0, 4)}` : text;
+  return sayDate(dayOfMonth(day), nameOf(monthOf(day)).slice(0, 3), Math.abs(daysBetween(day, today)) > 300 ? day.slice(0, 4) : undefined);
 }
-/** A sentence with its short dates written out, for a screen reader: "was due 22 December". */
-export const spokenDates = (text: string): string => text.replace(/\b(\d{1,2} )([A-Z][a-z]{2})\b/g, (all, day: string, short: string) => { const m = MONTHS.find((x) => x.startsWith(short)); return m ? day + m : all; });
 /** "2 November 2026". */
-export const fullDate = (day: string): string => `${dayOfMonth(day)} ${nameOf(monthOf(day))} ${day.slice(0, 4)}`;
+export const fullDate = (day: string): string => sayDate(dayOfMonth(day), nameOf(monthOf(day)), day.slice(0, 4));
 
 /** When a payment is: "today", "tomorrow, 25 Dec", "in 3 days, 27 Dec", and past two weeks the date alone. */
 export function whenText(day: string, today: string): string {

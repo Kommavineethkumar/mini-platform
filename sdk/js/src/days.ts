@@ -1,5 +1,5 @@
 // Shared calendar day primitives (`YYYY-MM-DD`) for Mini apps and workers (`@mini/sdk/days`).
-// Pure with no `Intl` dependency so worker bundles and views share exact calendar arithmetic.
+// Pure with no `Intl` dependency so worker bundles and views share exact calendar arithmetic, and the same words for a date.
 
 export const MONTHS = [
   "January",
@@ -17,6 +17,45 @@ export const MONTHS = [
 ] as const;
 
 export const SHORT_MONTHS = MONTHS.map((m) => m.slice(0, 3));
+
+/**
+ * The countries where Mini's English puts the month before the day ("Dec 25"). `homeOf` (@mini/types/region) is what decides it, from
+ * the engine's `Intl`, and dateOrder.test.ts holds this list to it. It is a list because a worker's `Intl` knows no country.
+ */
+const MONTH_FIRST = new Set(
+  "AF AS AX BI BQ BT CA CF CN GL GU HT IR JP KG KR LK MH MN MP NE NP PA PH PR PY SO TW UM US VI".split(" "),
+);
+
+/**
+ * Whether the month comes before the day where the person is (Settings, General, "Where you are"). A page has it from its boot script
+ * (`miniHome`) and a worker from the host (`miniCountry`), so both write a date alike. Day first where nothing is chosen.
+ */
+export function monthFirst(): boolean {
+  const here = globalThis as { miniHome?: { country?: string }; miniCountry?: string };
+  return MONTH_FIRST.has(here.miniHome?.country || here.miniCountry || "");
+}
+
+/** A date in the person's order: "25 Dec", "Fri 25 Dec 2026", or "Dec 25", "Fri, Dec 25, 2026". `month` and `weekday` as they are to be written. */
+export function sayDate(day: number, month: string, year?: number | string, weekday?: string): string {
+  if (monthFirst()) return `${weekday ? `${weekday}, ` : ""}${month} ${day}${year ? `, ${year}` : ""}`;
+  return `${weekday ? `${weekday} ` : ""}${day} ${month}${year ? ` ${year}` : ""}`;
+}
+
+/** The days from one to another in one month, said once: "14 to 21 May", "May 14 to 21, 2028". */
+export const sayDaysOf = (from: number, to: number, month: string, year?: number | string): string =>
+  monthFirst() ? `${month} ${from} to ${to}${year ? `, ${year}` : ""}` : `${from} to ${sayDate(to, month, year)}`;
+
+/** Whether words begin with a date as `sayDate` writes one: it takes "on" before it, and "today" and "in 9 days" do not. */
+export const beginsWithDate = (words: string): boolean => /^(?:\d|(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]* \d)/.test(words);
+
+/** A sentence with its short dates written out, for a screen reader: "was due 22 December", "was due December 22". */
+export function spokenDates(text: string): string {
+  const long = (short: string): string | undefined => MONTHS[SHORT_MONTHS.indexOf(short)];
+  return monthFirst()
+    ? text.replace(/\b([A-Z][a-z]{2})(?= \d{1,2}\b)/g, (all, short: string) => long(short) ?? all)
+    : text.replace(/\b(\d{1,2} )([A-Z][a-z]{2})\b/g, (all, day: string, short: string) => { const m = long(short); return m ? day + m : all; });
+}
+
 export const WEEKDAYS = [
   "Sunday",
   "Monday",

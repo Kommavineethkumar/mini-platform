@@ -1,3 +1,4 @@
+import { sayDate } from "@mini/sdk/days";
 import { mini } from "@mini/sdk";
 import { mineKey } from "@mini/sdk/linked";
 import { Button, Chip, ChipGroup, Disclosure, EmptyPanel, ErrorNote, Skeleton, ToastStack, useKeepFocus, type StackToast } from "@mini/kit";
@@ -11,8 +12,9 @@ import { counts, explain, useCountdowns } from "./useCountdowns";
 import type { Undo } from "./worker";
 
 const TITLE = "Countdowns", TOAST_MS = 8000;
-const STARTERS = ["New Year 1 January every year", "Exam 14 March", "Stopped smoking 1 January"];
-const starterName = (s: string): string => s.replace(/ \d.*/, "");
+const STARTERS = [
+  { name: "New Year", line: `New Year ${sayDate(1, "January")} every year` }, { name: "Exam", line: `Exam ${sayDate(14, "March")}` }, { name: "Stopped smoking", line: `Stopped smoking ${sayDate(1, "January")}` },
+];
 const BUSY = "Finish or close what is open in Countdowns first.";
 /** `turn`: goes up with every line another app hands over, so that the form starts again with it. */
 type Open = { row?: Row; line?: string; turn?: number };
@@ -91,7 +93,7 @@ export function App() {
         {!rows ? (error ? <EmptyPanel fill kind="error" level={2} title="Your countdowns could not be opened" body={error} action={{ label: "Try again", onClick: () => void reload() }} /> : <div class="cd-wait" aria-hidden="true"><Skeleton height={28} width="55%" />{[0, 1, 2].map((n) => <Skeleton key={n} height={64} />)}</div>)
           : rows.length === 0 ? (
             <EmptyPanel fill level={2} icon="clock" title="What are you counting to?" body="Write a day in one line and see how long until it comes, or how long it has been." action={{ label: "Add countdown", onClick: () => setOpen({}) }}>
-              <ChipGroup label="Start with one of these" class="cd-starters">{STARTERS.map((s) => <Chip key={s} icon="plus" haspopup="dialog" onClick={() => setOpen({ line: s })}>{starterName(s)}</Chip>)}</ChipGroup>
+              <ChipGroup label="Start with one of these" class="cd-starters">{STARTERS.map((s) => <Chip key={s.name} icon="plus" haspopup="dialog" onClick={() => setOpen({ line: s.line })}>{s.name}</Chip>)}</ChipGroup>
             </EmptyPanel>
           ) : <>
             <header class="cd-head"><p class="cd-sum">{summary(rows)}</p><Button kind="primary" icon="plus" haspopup="dialog" onClick={() => setOpen({})}>Add countdown</Button></header>

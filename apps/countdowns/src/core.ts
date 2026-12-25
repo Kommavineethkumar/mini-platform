@@ -1,4 +1,5 @@
 // What a countdown is, and what it says today. Pure: the worker and the view both use it.
+import { sayDate } from "@mini/sdk/days";
 import { addDays, dateText, daysBetween, isDay, isTime, localDay, momentOf, nextYearly, plural, spanText, timeText, workingDays } from "./days";
 import { readLine } from "./read";
 
@@ -24,7 +25,7 @@ export const fold = (s: string): string => s.normalize("NFD").replace(/\p{M}/gu,
 export function withFields(c: Countdown, f: Fields): Countdown {
   const all = { ...c, ...f }, name = oneLine(all.name, NAME_MAX), note = typeof all.note === "string" ? cut(all.note.trim(), NOTE_MAX).trim() : "";
   if (!name) throw problem("Give it a name, like “Exam”.");
-  if (!all.date) throw problem("Say the day too, like “Exam 14 March”.");
+  if (!all.date) throw problem(`Say the day too, like “Exam ${sayDate(14, "March")}”.`);
   if (!isDay(all.date)) throw problem("That day does not exist. Write it as 2027-03-14, from 1800 to 2199.");
   if (all.time && !isTime(all.time)) throw problem("Write the time on a 24-hour clock, like 17:00.");
   if (all.tone && !TONES.some((t) => t.id === all.tone)) throw problem(`The colour is one of ${TONES.map((t) => t.id).join(", ")}, or empty for none.`);

@@ -2,6 +2,8 @@
 // skips or repeats a day when the clocks change. Stored and sent as `YYYY-MM-DD`. A week starts on the day the person's
 // weeks do (weekOf), and on Monday for what a team counts together (mondayOf). Pure.
 
+import { sayDate } from "@mini/sdk/days";
+
 const MS = 86_400_000;
 const WEEKDAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"] as const;
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"] as const;
@@ -41,10 +43,11 @@ export const shortWeekday = (weekday: number): string => weekdayName(weekday).sl
 export const shortMonth = (day: number): string => (MONTHS[utc(day).getUTCMonth()] ?? "").slice(0, 3);
 export const dateOfMonth = (day: number): number => utc(day).getUTCDate();
 
-/** "5 January", with the year only for one of another year that is so far off that it could be meant for this one. */
-export const shortDate = (day: number, today: number): string => `${dateOfMonth(day)} ${MONTHS[utc(day).getUTCMonth()]}${yearOf(day) !== yearOf(today) && Math.abs(day - today) > 300 ? ` ${yearOf(day)}` : ""}`;
+/** "5 January" or "January 5", as dates are written where the person is, with the year only for one of another year that is so far off that it could be meant for this one. */
+export const shortDate = (day: number, today: number, weekday?: string): string =>
+  sayDate(dateOfMonth(day), MONTHS[utc(day).getUTCMonth()] ?? "", yearOf(day) !== yearOf(today) && Math.abs(day - today) > 300 ? yearOf(day) : undefined, weekday);
 /** "Thursday 24 December", and the year as above. */
-export const longDate = (day: number, today: number): string => `${weekdayName(weekdayOf(day))} ${shortDate(day, today)}`;
+export const longDate = (day: number, today: number): string => shortDate(day, today, weekdayName(weekdayOf(day)));
 
 /** "Mon, Wed and Fri" for a list of words. */
 export function wordList(words: readonly string[]): string {

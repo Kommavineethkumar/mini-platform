@@ -65,7 +65,7 @@ export function tripMarkdown(trip: Trip, c: Contents, details: boolean, today: s
     const words = [e.time, plain(e.text) + plain(whatText(e))].filter(Boolean).join(" ");
     return `- ${words}${e.kind === "item" && e.note ? `\n${under(e.note)}` : ""}`;
   };
-  if (c.todo.length) blocks.push("## To do before you go", [...c.todo].sort(byDue).map((t) => `- [${doneFor(t, trip.team?.self.id) ? "x" : " "}] ${plain(t.text)}${t.day ? ` (by ${shortDate(t.day)} ${t.day.slice(0, 4)})` : ""}`).join("\n"));
+  if (c.todo.length) blocks.push("## To do before you go", [...c.todo].sort(byDue).map((t) => `- [${doneFor(t, trip.team?.self.id) ? "x" : " "}] ${plain(t.text)}${t.day ? ` (by ${shortDate(t.day, t.day.slice(0, 4))})` : ""}`).join("\n"));
   const days = [...l.days.map((d) => ({ day: d.day, title: d.title, entries: d.entries }))];
   for (const e of l.outside) {
     const day = e.day ?? "", at = days.find((d) => d.day === day);

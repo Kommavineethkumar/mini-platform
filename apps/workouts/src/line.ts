@@ -1,6 +1,7 @@
 // The line for something already done: "ran 5 km in 28 min yesterday", "bench press 60 kg 3x8", "squat 100x5, 100x5, 90x8",
 // "pull-ups 10, 8, 8", several exercises after another. What it understood is shown before it is saved, so a likely reading
 // is made; where two are as likely, the person is told what to type. Pure.
+import { sayDate } from "@mini/sdk/days";
 import { noSuchDay, takeDay } from "./days";
 import { type Exercise, meantBy, NAME_MAX, oneLine } from "./exercises";
 import { type AnyDistance, checkSet, isWhole, type Kind, metresOf, misfit, type SetVals, type Units } from "./sets";
@@ -253,7 +254,7 @@ export function readLine(raw: string, own: readonly Exercise[], units: Units, to
   const text = raw.slice(0, LINE_MAX).replace(/[^\S\n]+/g, " ").replace(/[\p{Cc}]+/gu, "\n").trim();
   const day = takeDay(text, today);
   if ((day && day.date > today) || /\btomorrow\b/i.test(text)) return { ok: false, help: "That day is still to come. This line is for what you have done." };
-  if (!day && noSuchDay(text)) return { ok: false, help: "There is no such day. Write one like 3 December." };
+  if (!day && noSuchDay(text)) return { ok: false, help: `There is no such day. Write one like ${sayDate(3, "December")}.` };
   // A weight is kept to two decimals, so three digits after a comma are thousands: "1,000 lb".
   const line = SPOKEN.reduce((t, [re, min]) => t.replace(re, min), day?.rest ?? text).replace(/(?<![\d.,])([12]),(\d{3})(?=\s*(?:kgs?|kilos?|lbs?)\b)/gi, "$1$2")
     .replace(/(\d),(\d{1,3})(?=\s*(?:kgs?|kilos?|lbs?|kms?|k|mi|miles?|h|hours?|min)\b)/gi, "$1.$2").replace(/(\d),(5|25|75)(?=\s*[x×*]\s*\d)/g, "$1.$2").replace(/((?:@|\bat )\s*\d+),(5|25|75)\b/gi, "$1.$2")
