@@ -76,7 +76,7 @@ export type Actions = {
   "cookbook.shopping.remove.v1": { input: { ids?: string[]; ticked?: boolean; everything?: boolean }; output: Said & { removed: number; left: number } };
   "cookbook.basics.get.v1": { input: Record<string, never>; output: { items: string[] } };
   "cookbook.basics.set.v1": { input: { items: string[] }; output: Said & { items: string[] } };
-  "cookbook.undo.v1": { input: { id: string }; output: { message: string } };
+  "cookbook.undo.v1": { input: { id: string; again?: boolean }; output: { message: string; undo: Undo } };
   "cookbook.kept.list.v1": { input: KeptListInput; output: KeptList };
   "cookbook.kept.about.v1": { input: KeptAboutInput; output: KeptAbout };
   "cookbook.dates.list.v1": { input: DatesInput; output: DatesList };
@@ -554,7 +554,11 @@ export default defineWorker<Actions>({
     return { items, message: items.length ? `Always at home: ${listed(items.slice(0, 12))}.` : "Nothing is left out of shopping now.", ...undoOf(undo, "Put the list of basics back") };
   },
 
-  async "cookbook.undo.v1"(input, ctx) { await takeBack(ctx, textOf(input?.id, "id", 100)); return { message: "Undone." }; },
+  async "cookbook.undo.v1"(input, ctx) {
+    const id = textOf(input?.id, "id", 100), again = input?.again === true;
+    await takeBack(ctx, id, again);
+    return { message: again ? "Changed again." : "Undone.", undo: { action: "cookbook.undo.v1", input: { id, ...(again ? {} : { again: true }) }, title: again ? "Take the change back" : "Make the change again" } };
+  },
 
   // ---------------------------------------------------------------- the rest of Mini
 

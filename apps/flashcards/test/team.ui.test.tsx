@@ -544,6 +544,13 @@ describe("a round in one's own time", () => {
     await press("More for this round"); await press("Take it away"); expect(listed()).toBeUndefined(); expect(text()).not.toContain("in your own time");
     await press("Undo"); expect(text()).toContain("3 cards left.");
   });
+  it("has an Undo that leaves a teammate's newer round or last day alone", async () => {
+    ashasRound(); await open(); await press("Add Spanish to my decks"); await heard();
+    await press("More for this round"); await press("Change the last day"); await write("Last day to answer", "2026-12-25"); await inDialog("Save the day");
+    await change(() => team.put("decks", `o:${S}`, { ...listed(), day: today + 9 })); await press("Undo"); expect(listed()?.day).toBe(today + 9); expect(text()).toContain("The round was changed since, so it stays.");
+    await press("More for this round"); await press("Take it away");
+    await change(() => team.put("decks", `o:${S}`, { name: "Spanish", from: "asha", who: "Asha", cards: 4, tag: "tag000002", day: today + 2 })); await press("Undo"); expect(listed()).toMatchObject({ tag: "tag000002", day: today + 2 });
+  });
   it("is over after its last day: how it went is on the deck's page for a week for who took part, and nothing is asked", async () => {
     ashasRound(today - 1); await answers("me1", [0, 0]); await answers("asha", [0, 1]); await answers("cy", [0, 1]); await open(); expect(text()).not.toContain("in your own time");
     await press("Add Spanish to my decks"); await heard(); expect(text()).toContain("Round in your own time, now over"); expect(has("More for this round")).toBe(false);
@@ -670,6 +677,14 @@ describe("a live round", () => {
     h.there = true; await press("Add the live round of Spanish to my Schedule"); expect(text()).toContain("In your Schedule");
     await press("More for the live round of Spanish"); await press("Call it off"); expect(plan()).toBeUndefined(); expect(text()).not.toContain("Set by");
     await press("Undo"); expect(plan().at).toBe(new Date(2026, 11, 26, 16).getTime());
+  });
+  it("has an Undo that leaves the time a teammate set since", async () => {
+    await withDeck(); const on = (day: number) => ({ name: "Spanish", from: "asha", who: "Asha", at: new Date(2026, 11, day, 15).getTime() }), plan = () => entryOf<{ at: number; who: string }>(`t:${S}`);
+    await change(() => team.put("decks", `t:${S}`, on(26)));
+    await press("More for the live round of Spanish"); await press("Change the time"); await write("Time", "16:00"); await inDialog("Save the time");
+    await change(() => team.put("decks", `t:${S}`, on(28))); await press("Undo"); expect(plan()).toEqual(on(28)); expect(text()).toContain("The time was changed since, so it stays.");
+    await press("More for the live round of Spanish"); await press("Call it off"); expect(plan()).toBeUndefined();
+    await change(() => team.put("decks", `t:${S}`, on(29))); await press("Undo"); expect(plan()).toEqual(on(29));
   });
   it("comes before the reviews on its day, and is a line under them until then", async () => {
     await withDeck(); const on = (day: number) => ({ name: "Spanish", from: "asha", who: "Asha", at: new Date(2026, 11, day, 23, 30).getTime() }), first = () => { const all = text(); return all.indexOf("Live round") < all.indexOf("Ready to review"); };
@@ -823,6 +838,17 @@ describe("a mistake in a shared deck", () => {
     expect(document.querySelector("[role=dialog]")).toBeNull(); expect(text()).toContain("uno is back for everyone in Studio."); expect(cards()).toEqual(["dos", "uno"]);
     expect((await run<{ cards: { front: string; plan: { k: string } }[] }>("flashcards.deck.get.v1", { deck: "Spanish" })).cards.find((c) => c.front === "uno")?.plan.k).not.toBe("new");
     await press("Undo"); await heard(); expect(cards()).toEqual(["dos"]); await press("More"); expect(has("Cards taken out")).toBe(true);
+  });
+  it("puts a card back only where it is still out, and Undo leaves what a teammate wrote on it since", async () => {
+    const out = () => change(() => { team.drop(ROOM, "c:card00"); team.put(`was-${S}`, "w:card00", { was: [{ front: "uno", back: "uno back", who: "Asha", by: "Asha", from: "asha", day: dayOf(Date.now()) }], gone: true }); });
+    const card = () => team.entries(ROOM).find((e) => e.id === "c:card00")?.value;
+    await mineToo(); await out(); await press("More"); await press("Cards taken out");
+    // Asha puts it back a moment earlier, and corrects it.
+    team.state.first = () => team.put(ROOM, "c:card00", { front: "uno", back: "one", who: "Asha" });
+    await inDialog("Put back: uno"); await heard(); expect(card()).toEqual({ front: "uno", back: "one", who: "Asha" }); expect(text()).toContain("Somebody put uno back already."); expect(has("Undo")).toBe(false);
+    await out(); await press("More"); await press("Cards taken out"); await inDialog("Put back: uno"); await heard();
+    await change(() => team.put(ROOM, "c:card00", { front: "uno", back: "one", who: "Asha" })); await press("Undo"); await heard();
+    expect(card()).toEqual({ front: "uno", back: "one", who: "Asha" }); expect(text()).toContain("The card was changed since, so it stays.");
   });
   it("remembers what the person takes out themselves, also when Undo is long gone", async () => {
     await mineToo(); await press("More for dos"); await press("Delete card"); await heard();

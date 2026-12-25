@@ -86,7 +86,7 @@ export type Actions = {
   "spending.update.v1": { input: { id: string } & EntryFields; output: Omit<Saved, "undo"> & { /** Null when nothing changed. */ undo: Undo | null } };
   "spending.categories.set.v1": { input: { entries: { id: string; category: string }[] }; output: { changed: number; message: string; undo?: Undo } };
   "spending.delete.v1": { input: { id: string }; output: Saved };
-  "spending.restore.v1": { input: { id: string }; output: { entry: EntryOut; message: string } };
+  "spending.restore.v1": { input: { id: string }; output: { entry: EntryOut; message: string; /** Left out where the entry was in Spending already. */ undo?: Undo } };
   "spending.linked.v1": { input: { prefix?: string }; output: { currency: string; entries: LinkedOut[] } };
   "spending.linked.update.v1": { input: { key: string; currency?: string; amount?: number; what?: string; date?: string; remove?: boolean }; output: { result: LinkedResult } };
   "spending.setup.v1": { input: Record<string, never>; output: SetupOut };
@@ -368,7 +368,7 @@ export default defineWorker<Actions>({
       if (there) { const entry = entryOut(there, d.book); return { entry, message: `${nameOf(entry)} is in Spending already.` }; }
       d.put(e);
       const entry = entryOut(e, d.book);
-      return { entry, message: saying("Brought back", entry, e.amount, d.book) };
+      return { entry, message: saying("Brought back", entry, e.amount, d.book), undo: { action: "spending.delete.v1", input: { id }, title: `Delete ${nameOf(entry)} again` } };
     });
   },
 

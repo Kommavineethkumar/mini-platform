@@ -35,7 +35,7 @@ describe("undo from the bar", () => {
     expect((store.get(`note:${made.id}`) as Note).trashedAt).toBeUndefined();
 
     // Taking it out of Trash can be taken back too: it goes back to Trash, while it is as it came out.
-    expect(back.undo).toEqual({ action: "notes.delete.v1", input: { id: made.id, expectedUpdatedAt: 1_000_000 }, title: "Move “Standup” back to Trash" });
+    expect(back.undo).toEqual({ action: "notes.delete.v1", input: { id: made.id, expectedMark: expect.any(String), expectedUpdatedAt: 1_000_000 }, title: "Move “Standup” back to Trash" });
     vi.setSystemTime(1_000_900);
     expect(await runUndo(back, ctx)).toMatchObject({ deleted: true });
     expect((store.get(`note:${made.id}`) as Note).trashedAt).toBe(1_000_900);
