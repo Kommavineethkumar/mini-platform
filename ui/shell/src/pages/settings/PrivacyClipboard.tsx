@@ -14,7 +14,7 @@ export function ClipboardSection() {
   const on = k?.keep !== false;
   const n = shownClipboard.value.length;
   return (
-    <SettingGroup id="clipboard-history" title="Clipboard history" sub="Your last 50 copies, in memory on this computer while Mini is in front. Find them in the palette's Clipboard scope.">
+    <SettingGroup id="clipboard-history" title="Clipboard history" sub="Your last 50 copies, in memory on this computer while Mini is in front. Find them in the command bar, under Clipboard.">
       <Setting id="clipboard-keep" title="Keep clipboard history"
         sub={on ? "On. Passwords, one-time codes and keys are never kept." : "Off. Nothing new is kept."}
         help="Mini leaves out copies that look like a password or one-time code beside its cue, a private key, or a known kind of token. It can tell them only by how they look, so it may keep a password that looks like an ordinary word. Turning this off also clears the history and what is copied now."

@@ -34,7 +34,7 @@ export interface Pane {
 }
 
 export const openModels = () => {
-  try { mini.ui.openView({ app: "core", view: "settings", params: { section: "models" } } as never); } catch { mini.ui.toast("Open Settings, then Models"); }
+  try { mini.ui.openView({ app: "core", view: "settings", params: { section: "models" } } as never); } catch { mini.ui.toast("Open Settings › Agent › Models"); }
 };
 
 // ------------------------------------------------------------------ the frame
@@ -159,8 +159,8 @@ export function useModel(): Model {
 export function NoModel({ model, does }: { model: Model; does: string }) {
   const { now } = model;
   if (now.kind === "ready" || now.kind === "loading") return null;
-  const words = now.kind === "none" ? `Choose a model in Settings › Models, and it can ${does}.`
-    : now.kind === "agents" ? `Your models are coding agents, which can run commands by themselves, so Terminal does not ask them. Add another one in Settings › Models, and it can ${does}.`
+  const words = now.kind === "none" ? `Choose a model in Settings › Agent › Models, and it can ${does}.`
+    : now.kind === "agents" ? `Your models are coding agents, which can run commands by themselves, so Terminal does not ask them. Add another one in Settings › Agent › Models, and it can ${does}.`
     : now.kind === "old" ? "Asking a model from here needs a newer Mini. Everything else on this panel works." : now.why;
   return (
     <div class="say-none">
@@ -169,7 +169,7 @@ export function NoModel({ model, does }: { model: Model; does: string }) {
         // The button goes while it looks: the keyboard stays in the panel, on its field or its heading.
         (e.currentTarget as HTMLElement | null)?.closest(".say-in")?.querySelector<HTMLElement>(".say-field input, .say-head h2")?.focus({ preventScroll: true });
         model.again();
-      }}>Try again</Button> : now.kind !== "old" && <Button size="sm" onClick={openModels}>Open Settings › Models</Button>}
+      }}>Try again</Button> : now.kind !== "old" && <Button size="sm" onClick={openModels}>Open Models</Button>}
     </div>
   );
 }

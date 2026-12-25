@@ -149,7 +149,7 @@ Mini has to be open on the computer of someone who is told, or nobody looks. A t
 
 - **Bills:** give a bill that repeats a `Price page`, under `More details`. Bills has the public page looked at once a day and tells you when the price changes. Your bill keeps its amount until you press `Use new price`.
 - **Trips:** the menu of a booking with a date has `Watch its page…`, for a flight's status or a venue's page. What changed shows under the booking. For something that leaves at a set time, you can tick `Tell me at any hour in the last 4 hours before it leaves`, which can sound at night.
-- **Recipes:** set a recipe to run `When something happens`, `A page you watch changes`. It can also use what is new on the page, the price or the day, when you choose `Use what is new on the page` for one of its answers.
+- **Recipes:** in `Watched pages`, a page's own menu has `When it changes, do…`. Pick `Write it in a note`, `Add a to-do`, `Make a task on Board` or `Put its day in Schedule`, or a recipe of your own. Each shows an example of what it would write. Nothing runs until you save it, and it runs while Mini is open.
 
 ## What it can't do
 

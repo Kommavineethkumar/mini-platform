@@ -227,7 +227,7 @@ it("P69 retries only the exact reviewed save after Portal confirms it was not re
       if (saves.length === 1) throw new Error("Request dropped before reaching Portal");
     }
     if (m === "GET" && p.includes("/drafts/") && ++checks === 1) {
-      throw { status: 404, code: "not_found", message: "Organization access changed." };
+      throw { status: 404, code: "not_found", message: "Organisation access changed." };
     }
     return call(a, m, p, b);
   });
@@ -243,7 +243,7 @@ it("P69 retries only the exact reviewed save after Portal confirms it was not re
   expect(button("Retry private save")).toBeUndefined();
 
   await click("Check saved draft");
-  await vi.waitFor(() => expect(shown()).toContain("Organization access changed"));
+  await vi.waitFor(() => expect(shown()).toContain("Organisation access changed"));
   expect(button("Retry private save")).toBeUndefined();
   await click("Check saved draft");
   await vi.waitFor(() => expect(button("Retry private save")).toBeTruthy());

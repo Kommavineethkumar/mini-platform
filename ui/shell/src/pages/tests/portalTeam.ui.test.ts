@@ -283,7 +283,7 @@ describe("onboarding, managed step", () => {
   });
 });
 
-describe("Settings > Workspaces", () => {
+describe("Settings › Accounts › Workspaces", () => {
   it("offers the form for a portal with no organisation, pre-filled", async () => {
     await openSettings();
     expect(field("Team name").value).toBe("Acme");

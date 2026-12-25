@@ -79,7 +79,7 @@ export function createSwitchWatcher(d: WatcherDeps) {
       savePending(d.storage, undefined);
       // The host's own words say why (it already starts with "Mini did not switch:" when the engine would not start).
       const why = ((e as Error).message ?? "").replace(/^Mini did not switch:\s*/, "").trim();
-      d.toast(`Chromium downloaded, but Mini stayed on Built-in${why ? `: ${why}` : "."} Settings › Browser engine has "Try again".`);
+      d.toast(`Chromium downloaded, but Mini stayed on Built-in${why ? `: ${why}` : "."} Settings › Advanced › Browser engine has "Try again".`);
     } finally { busy = false; off?.(); off = undefined; }
   };
 

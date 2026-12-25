@@ -18,7 +18,7 @@ const btn = (label: string) => [...document.body.querySelectorAll("button")].fin
 const must = <T,>(v: T | null | undefined): T => { if (v == null) throw new Error("expected a block"); return v; };
 const P: BrowserPolicy = { ...NO_POLICY, org: "org_acme", blockedDomains: ["social.example"], httpsOnly: true };
 
-describe("a tab the organization's policy stopped, with Pre-mended on", () => {
+describe("a tab the organisation's policy stopped, with Pre-mended on", () => {
   it("a blocked site: what happened, what is safe and the one thing to do, with no button but Details", async () => {
     premendedOn.value = true;
     const open = vi.fn();

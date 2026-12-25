@@ -140,7 +140,7 @@ export function PaneMenu({ item, x, y, onClose }: { item: ViewItem; x: number; y
           <ChromeMenuItems item={item} onClose={onClose} />
           <PaneTouchMenuItem item={item} onClose={onClose} />
           <KeptMenuItems item={item} onClose={onClose} />
-          {ownActions && <MenuItem icon="gear" onClick={run(() => { customizing.value = item.appId; })}>Customize actions…</MenuItem>}
+          {ownActions && <MenuItem icon="gear" onClick={run(() => { customizing.value = item.appId; })}>Customise actions…</MenuItem>}
           {elsewhere && <MenuSep />}
           {elsewhere && <MenuItem icon="move" onClick={run(() => { moveDialogFor.value = item.id; })}>Move to workspace…</MenuItem>}
         </>

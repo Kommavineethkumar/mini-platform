@@ -32,11 +32,11 @@ function Row({ todo, held, dated, late, today, readOnly, busy, onTick, onOpen }:
   todo: Todo; held: Held["state"] | undefined; dated: boolean; late: boolean; today: string; readOnly: boolean; busy: boolean; onTick: (done: boolean) => void; onOpen: () => void;
 }) {
   return (
-    <li class={`todo-row${held ? " done" : ""}${held === "leaving" ? " leaving" : ""}`} data-flip-key={todo.key} data-todo={todo.key}>
+    <li dir="auto" class={`todo-row${held ? " done" : ""}${held === "leaving" ? " leaving" : ""}`} data-flip-key={todo.key} data-todo={todo.key}>
       <Checkbox checked={!!held} disabled={readOnly || busy} onChange={onTick} label={<span class="sr-only">{todo.shown}</span>} />
       <button type="button" class="todo-open" title={`Open “${todo.note}” at this line`} onClick={onOpen}>
         <span class="todo-words">{todo.shown}</span>
-        {dated && <span class="todo-where"><span class="todo-note">{todo.note}</span>{todo.due && todo.due !== today && <span class={late ? "todo-late" : undefined}>{dayWords(todo.due, today)}</span>}</span>}
+        {dated && <span class="todo-where"><span class="todo-note" dir="auto" title={todo.note}>{todo.note}</span>{todo.due && todo.due !== today && <span class={late ? "todo-late" : undefined}>{dayWords(todo.due, today)}</span>}</span>}
       </button>
       {held === "done" && <Button size="sm" kind="ghost" class="todo-undo" onClick={() => onTick(false)}>Undo<span class="sr-only">: {todo.shown}</span></Button>}
     </li>
@@ -144,7 +144,7 @@ export function TodoPage({ notes, readOnly, compact, query, setQuery, landing, m
                 <h3 id={`todos-${g.id}`} class="todo-when">{WHEN_LABEL[g.id]}</h3>
                 {g.parts.map((p) => (
                   <div key={p.key} class="todo-part">
-                    {p.note !== null && <h4 class="todo-from">{p.note}</h4>}
+                    {p.note !== null && <h4 class="todo-from" dir="auto" title={p.note}>{p.note}</h4>}
                     <ul>
                       {p.items.map((t) => <Row key={t.key} todo={t} held={held.get(t.key)?.state} busy={held.get(t.key)?.state === "leaving"} dated={g.id !== "none"} late={g.id === "overdue"} today={today} readOnly={readOnly} onTick={(done) => void onTick(t, done)} onOpen={() => openTodo(t)} />)}
                     </ul>

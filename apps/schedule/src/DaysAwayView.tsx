@@ -48,7 +48,7 @@ function Group({ name, hint, act, children }: { name: string; hint?: string | nu
   );
 }
 const Row = ({ title, sub, children }: { title: string; sub: string; children: ComponentChildren }) => (
-  <li class="away-row"><span class="away-words"><bdi class="away-title">{title}</bdi><span class="who-say">{sub}</span></span><span class="away-acts">{children}</span></li>
+  <li class="away-row"><span class="away-col"><bdi class="away-title">{title}</bdi><span class="who-say">{sub}</span></span><span class="away-acts">{children}</span></li>
 );
 
 /** What falls in the days, in three short groups, and what was looked after here. */
@@ -119,7 +119,7 @@ export function AwayList({ away, view, me, now, hour12, everyone, canAnswer, onO
         <Disclosure class="away-done" title={`Done, ${done.length}`}>
           {/* biome-ignore lint/a11y/noRedundantRoles: WebKit takes the list role off a list drawn without bullets. */}
           <ul role="list" aria-label="Done">
-            {done.map((d) => <li key={d.key} class="away-row"><span class="away-words who-say">{d.said}</span><Button type="button" size="sm" kind="ghost" disabled={off} label={`Undo: ${d.said}`} onClick={press(() => away.undo(id, d))}>Undo</Button></li>)}
+            {done.map((d) => <li key={d.key} class="away-row"><span class="away-col who-say">{d.said}</span><Button type="button" size="sm" kind="ghost" disabled={off} label={`Undo: ${d.said}`} onClick={press(() => away.undo(id, d))}>Undo</Button></li>)}
           </ul>
         </Disclosure>
       )}

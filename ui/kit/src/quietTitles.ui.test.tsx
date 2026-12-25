@@ -64,3 +64,17 @@ describe("OS tooltips while a menu is open", () => {
     expect(button.title).toBe("Lunch menu");
   });
 });
+
+describe("the second text of a menu row", () => {
+  const stacked = (title: string, sub: string) => {
+    act(() => render(<MenuItem sub={sub}>{title}</MenuItem>, root));
+    return must("button", root).classList.contains("mi-stack");
+  };
+
+  it("goes under the title when it is a sentence, or when a few words would not fit beside a long title", () => {
+    expect(stacked("Open", "It opens beside what you are doing")).toBe(true);
+    expect(stacked("Take the group apart", "The files stay shared")).toBe(true);
+    expect(stacked("Copy as text", "The files stay shared")).toBe(false);
+    expect(stacked("Everything your team shared this month", "24")).toBe(false);
+  });
+});

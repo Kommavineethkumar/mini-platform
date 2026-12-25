@@ -126,9 +126,11 @@ export function AddWork(p: AddWorkProps) {
     const to = e.key === "Home" ? 0 : e.key === "End" ? all.length - 1 : at + (e.key === "ArrowDown" ? 1 : -1);
     (to < 0 ? find.current : all[Math.min(to, all.length - 1)])?.focus();
   };
+  // Beside a list to pick from it is the other way, on the left; with nothing to pick from it is what the dialog is for.
+  const other = p.canMake && <Button kind={open.length ? undefined : "primary"} icon="plus" disabled={busy !== null} onClick={() => step(true)}>Make a new task</Button>;
   return (
     <Dialog title="Add to a task" width={480} onClose={p.onClose}
-      footer={<><Button onClick={p.onClose}>Cancel</Button><span class="grow" />{p.canMake && <Button kind={open.length ? undefined : "primary"} icon="plus" disabled={busy !== null} onClick={() => step(true)}>Make a new task</Button>}</>}>
+      footer={open.length ? <>{other}<span class="grow" /><Button onClick={p.onClose}>Cancel</Button></> : <><Button onClick={p.onClose}>Cancel</Button>{other}</>}>
       <div class="work-add">
         {thing}
         {open.length > 0 && <span class="tb-ctl dep-find">

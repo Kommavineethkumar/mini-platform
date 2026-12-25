@@ -55,8 +55,8 @@ export function DishesTab({ yours, shared, rows, side, onSide, own, acts, onShar
         : <>
           {note && <p class="muted" role="status">{note}</p>}
           {rows.length > 0 ? <TeamList rows={rows} mayWrite={shared.mayWrite} acts={acts} onShare={own > 0 ? onShare : undefined} />
-            : <EmptyPanel size="compact" icon="users" title="A cookbook for all of you" body={!shared.mayWrite ? "Nothing is in it yet." : own ? `Share the dishes you cook. Everyone in ${shared.place} can cook them, plan them and say which they would like.` : "Add a dish under Yours first. Then you can share it here."}
-              {...(shared.mayWrite && own ? { action: { label: "Share your dishes", onClick: onShare } } : {})} />}
+            : <EmptyPanel size="compact" icon="users" title="A cookbook for all of you" body={!shared.mayWrite ? "Nothing is in it yet." : own ? `Share the dishes you cook. Everyone in ${shared.place} can cook them, plan them and say which they would like.` : "Add a dish of your own first. Then you can share it here."}
+              {...(shared.mayWrite ? { action: own ? { label: "Share your dishes", onClick: onShare } : { label: "Go to your dishes", onClick: () => onSide("yours") } } : {})} />}
         </>}
     </>
   );

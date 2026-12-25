@@ -109,7 +109,7 @@ xvfb-run -a -s "-screen 0 1440x900x24" node tools/team-window.mjs --shot /tmp/te
 DISPLAY=:0 node tools/team-window.mjs --apps dev.mini.notes,dev.mini.schedule            # stays open until Ctrl+C
 ```
 
-Who is here, discussions, the team shelf and Home's team news draw nothing for a person alone, so they are easy to change without ever seeing them. This opens the real window for one person of a three-person workspace on a Portal of its own: two teammates are online, one of them in a note, with open and resolved discussions, something handed over and two things on the shelf. `--empty` gives the team with nothing shared yet, for the empty states. It is for looking, not a check, and it needs no Chrome.
+Who is here, discussions, the team shelf and Home's team news draw nothing for a person alone, so they are easy to change without ever seeing them. This opens the real window for one person of a three-person workspace on a Portal of its own: two teammates are online, one of them in a note, with open and resolved discussions, something handed over and two things on the shelf. `--empty` gives the team with nothing shared yet, for the empty states, `--alone` a team nobody else has come to yet, and `--as` what the person may do there: `org-admin` is the one who may invite people. It is for looking, not a check, and it needs no Chrome.
 
 * A machine without a screen needs `xvfb-run` and the window's packages from `SETUP.md`. `mini` built without them has no window.
 * An official app's package must be the one built into the binary: after `pnpm build` changed one, run `cargo build -p mini` again, or its install is refused with `reserved_namespace`. A shell change alone needs only `MINI_DEV_UI=ui/shell/dist` and a rebuilt shell.

@@ -320,7 +320,7 @@ describe("a failed save in Files", () => {
     await editAndSave();
     expect(card()?.dataset.failure).toBe("appReadOnly");
     expect([...(card()?.querySelectorAll(".mini-fail-acts button") ?? [])].map((x) => x.textContent)).toEqual(["Details"]);
-    expect(fact(3)).toContain("Settings › Apps");
+    expect(fact(3)).toContain("Library › Installed");
   });
 
   it("a file too large to checkpoint opens Save a copy on a press, which creates nothing by itself", async () => {

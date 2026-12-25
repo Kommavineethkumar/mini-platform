@@ -105,7 +105,7 @@ it("names each menu bar checkbox for its own app without changing which setting 
   expect(save).toHaveBeenCalledWith({ [MENUBAR_KEY]: { ...EMPTY_MENUBAR, hideStatus: ["dev.mini.schedule"] } });
 });
 
-it("the popover's Customize… opens Settings › Menu bar in the main window", () => {
+it("the popover's Customise… opens Settings › Menu bar in the main window", () => {
   const nav = vi.spyOn(store, "navigate").mockImplementation(() => {});
   glanceEnv.open("customize");
   expect(nav).toHaveBeenCalledWith("settings/menubar");
