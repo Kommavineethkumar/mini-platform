@@ -262,6 +262,11 @@ const keptIn = (target: Room, value: ScheduleEvent): ScheduleEvent => {
   return keptShared(withoutAbout(value), { workspace: target.scope.workspaceId, project: target.scope.projectId });
 };
 
+/** Whether what is written there now is only sent later. Then each part of a change is taken or refused by itself, by what others did meanwhile. */
+const sendsLater = (target: Room): boolean => target.scope.kind !== "personal" && target.status === "offline";
+/** A change that takes dates out of one event and puts them in another is not left to that: they could be there twice, or nowhere. */
+const wantsOnline = (target: Room, what: string): void => { if (sendsLater(target)) throw new Error(`You are offline. ${what} when you are back online. Nothing was changed.`); };
+
 const collabApi = (): MiniCollab | undefined => (mini as { collab?: MiniCollab }).collab;
 const explain = (e: unknown): string =>
   e instanceof CollabConflictError ? "Someone else changed this event a moment ago. Look at it again, then make your change." : e instanceof Error ? e.message : String(e);
@@ -1648,10 +1653,11 @@ export function App() {
     } catch (e) { toast(`Could not open ${appName(o.app, apps)}: ${explain(e)}`, true); }
   };
   /** "Send to…": the event as the form shows it, on the day that was opened. */
-  const sendEvent = async (s: Stored, value: ScheduleEvent, day: string) => {
-    const v = onDay(value, day);
+  const sendEvent = async (s: Stored, value: ScheduleEvent, day: string, on: string) => {
+    // Of an event on several weekdays, the one that has this day.
+    const v = perWeekday(value, on, weekStart).map((e) => onDay(e, day)).find((e) => dayKey(e.start) === day) ?? onDay(value, day);
     try {
-      await mini.intents.send({ intent: "share.text", choose: true, data: { title: v.title, text: eventText(v, hour12), back: eventBack(s.id, day) } });
+      await mini.intents.send({ intent: "share.text", choose: true, data: { title: v.title, text: eventText(v, hour12, on), back: eventBack(s.id, day) } });
     } catch (e) { toast(`Could not send the event: ${explain(e)}`, true); }
   };
 
@@ -1685,11 +1691,12 @@ export function App() {
     setNotice(null); setInfo(null); setSpoken("");
     if (roomFor(it.private) !== it.room) { setNotice("This schedule changed, so the last change was left as it is."); return; }
     if (it.room.readOnly) { setNotice("Your role can no longer change this schedule, so the last change was left as it is."); return; }
+    if ((it.made || it.noun === "weekday") && sendsLater(it.room)) { undos.current.add(it, Date.now()); setNotice("You are offline. Undo this change when you are back online."); return; }
     void takeBackAll(it).then(({ done, changed, queued, rest, error }) => {
       if (roomFor(it.private) !== it.room) return;
       for (const d of done) if (d.seq) undos.current.putBack(d.it, d.seq);
       if (done.length > 0 && !rest) {
-        const said = it.also || it.value === null ? blocksBackSaid(done.length, it.noun) : backSaid(it.day, Date.now());
+        const said = it.also || it.value === null || it.noun === "weekday" ? blocksBackSaid(done.length, it.noun) : backSaid(it.day, Date.now());
         if (typeof mini.ui.toast === "function") mini.ui.toast(said); else setSpoken(said);
       }
       if (changed > 0) setNotice(leftSaid(changed, 1 + (it.also?.length ?? 0), it.noun));
@@ -1846,6 +1853,7 @@ export function App() {
     (onlyThis.private ? ps : rs).entries.some((e) => e.id === onlyThis.id && e.seq === onlyThis.seq) ? onlyThis : null;
   /** One date of a series becomes an event by itself, and the message about it can take both back. */
   const changeOne = async (o: { room: Room; private: boolean; id: string; series: ScheduleEvent; before: number; seq: number; at: number; value: ScheduleEvent; from?: Origin | undefined; /** Set when every later date goes along: the series without them. */ rest?: ScheduleEvent }) => {
+    wantsOnline(o.room, o.rest ? "You can change this and later dates" : "You can change one date");
     const newId = crypto.randomUUID();
     const there = { event: o.id, day: dayKey(o.at) };
     // What is to be talked about that day and what came of it, and with every later date on those too.
@@ -1998,6 +2006,7 @@ export function App() {
     }
     const destination = roomFor(toPrivate);
     if (!destination) throw new Error("Your Only me events are not available right now.");
+    wantsOnline(sendsLater(source) ? source : destination, "You can change who sees it");
     if (destination.get(s.id)) throw new Error("That audience already has a copy of this event. Check both copies before moving it.");
     const written = await destination.update(s.id, value, { ifSeq: 0 });
     const delivered = destination.get(s.id);
@@ -2072,12 +2081,14 @@ export function App() {
     const changes = changeDays(days, value, on, weekStart, (id) => !!source.get(id) || !!target.get(id));
     if (source === target) {
       if (changes.length === 0) return;
+      if (changes.some((c) => !c.before || !c.after)) wantsOnline(source, "You can change the days it is on");
       const written = await writeDays(source, s.private, changes);
       if (!s.private && room.scope.kind !== "personal") keepOrigins(changes.map((c) => [c.id, c.after ? edited.from : undefined]));
       if (edited.start !== first.value.start || edited.end !== first.value.end) daysAway.added(first.id, edited);
       offerDays(source, s.private, written, savedSaid(first.value, value, Date.now(), hour12), `Saved “${value.title}”.`);
       return;
     }
+    wantsOnline(sendsLater(source) ? source : target, "You can change who sees it");
     // Copied first, as one event is, so that a refusal never leaves it nowhere.
     const changed = new Map(changes.map((c) => [c.id, c.after]));
     const after = [...days.map((d) => ({ id: d.id, value: changed.has(d.id) ? changed.get(d.id) ?? null : d.value })), ...changes.filter((c) => !c.before).map((c) => ({ id: c.id, value: c.after }))];
@@ -2100,6 +2111,7 @@ export function App() {
     reviewedDays(s, days);
     const value = keptIn(source, edited), before = laterAsOne(days, s.value, at), day = dayKey(at.start);
     if (before && on === onOfDays(days) && eventFingerprint(value) === eventFingerprint(before)) return;
+    wantsOnline(source, "You can change this and later dates");
     const newId = crypto.randomUUID(), { changes, moved } = changeLater(days, day, value, on, weekStart, newId);
     const made = new Map(changes.map((c) => [c.id, c.after]));
     /** The days whose turns, points or things to bring could not go along. */
@@ -3529,7 +3541,7 @@ export function App() {
           elsewhere={elsewhere}
           apps={apps} onOpenOrigin={openOrigin}
           doing={doingFor(editing, open.at, open.day)}
-          onSend={(value) => void sendEvent(editing, value, open.day)} onToTask={taskLine ? undefined : (value) => void eventOnTask(editing, value.title, open.day)}
+          onSend={(value, on) => void sendEvent(editing, value, open.day, on)} onToTask={taskLine ? undefined : (value) => void eventOnTask(editing, value.title, open.day)}
           onToProject={canAddToProject ? () => { if (addToProject([{ id: projectKey(editing), title: editing.value.title }])) setNotice("This event can’t go in a project."); } : undefined}
           keptThen={editing.private ? undefined : keptThen}
           manyAway={manyThen ? `${mostAwaySaid(manyThen)} on ${dayLabel(meeting.start)}.` : undefined}

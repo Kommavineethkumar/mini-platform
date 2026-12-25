@@ -51,7 +51,7 @@ import { ScheduleRows } from "./ScheduleRows";
 import { HeroOrb } from "./DitherBackdrop";
 import { chatFile, chatMarkdown, copyMarkdown, downloadMarkdown, exportFileName } from "./export";
 import { EFFORT_INFO, effortFor } from "./effort";
-import { PICKER_ACCEPT, dragHasFiles, imageFiles, imageSrc, shortName } from "./images";
+import { PICKER_ACCEPT, dragHasFiles, fileNotHanded, imageFiles, imageSrc, shortName } from "./images";
 import { OFFICE_ACCEPT, OFFICE_ATTACH, documentFiles, isTextFile } from "./officeText";
 import { isSkillFileName } from "../core/skillFile";
 import { takeSkillDrop } from "./skillDrop";
@@ -2139,6 +2139,8 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero, help }
       // Stain (labs): dropped text lands in the box as the engine puts it there; like a paste, it is not typed.
       const words = e.dataTransfer?.getData?.("text/plain");
       if (words) live.current.c.noteHandedIn?.(words);
+      // Left alone, the engine writes the file's address into the message.
+      if (fileNotHanded(e.dataTransfer)) { e.preventDefault(); live.current.c.set?.({ error: OFFICE_ATTACH.notHanded }); return; }
       if (!takes(e)) return;
       e.preventDefault();
       const pics = imageFiles(e.dataTransfer), all = documentFiles(e.dataTransfer);
@@ -2433,7 +2435,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero, help }
               const named = words ? words.split(/\r?\n/) : null, docs = documentFiles(e.clipboardData).filter((f) => !named || named.includes(f.name));
               if (docs.length) { e.preventDefault(); takeDocuments(docs); }
               else if (!words && !files.length && e.clipboardData?.files?.length) c.set?.({ error: OFFICE_ATTACH.refused });
-              else if (!words && !files.length && Array.from(e.clipboardData?.types ?? []).includes("text/uri-list")) c.set?.({ error: OFFICE_ATTACH.notHanded });
+              else if (fileNotHanded(e.clipboardData)) c.set?.({ error: OFFICE_ATTACH.notHanded });
               if (!files.length) return;
               // A copied picture has no text to paste; a copied page with pictures keeps its text in the box.
               if (!e.clipboardData?.getData("text/plain")) e.preventDefault();

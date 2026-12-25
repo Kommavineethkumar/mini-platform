@@ -50,7 +50,16 @@ it("adds one from the form as a weekly event for each day, and one Undo takes th
   expect(toast).toHaveBeenLastCalledWith("Added every Tue and Thu", "Undo");
   await undo();
   expect(kept()).toEqual([]);
-  expect(toast).toHaveBeenLastCalledWith("Undone for 2 weekdays");
+  expect(toast).toHaveBeenLastCalledWith("Undone");
+});
+
+it("sends every one of its days on, not only the one that was opened", async () => {
+  await start();
+  await open(THU);
+  await click(need(document.querySelector<HTMLElement>('[role="dialog"] [aria-haspopup="menu"][aria-label*="ore"]'), "more"), "more");
+  await click([...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((b) => b.textContent?.includes("Send to…")), "send");
+  const req = lab.sendIntent.mock.calls.at(-1)?.[0] as { data: { text: string } };
+  expect(req.data.text).toMatch(/^Thursday, February 8, 2024, .*\nRepeats every Tue and Thu$/);
 });
 
 it("chooses the days under Repeat, where the last one stays and the first moves the date", async () => {
@@ -191,12 +200,59 @@ it("says that a drag moved one of its days, and can still make it that date alon
   const was = kept();
   const block = need(root.querySelector<HTMLElement>(`button[data-event="${THU}"]`), "thursday");
   await act(async () => { block.focus(); block.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", altKey: true, bubbles: true })); await new Promise((r) => setTimeout(r, 0)); });
-  // Said once the keys rest.
-  await vi.waitFor(() => expect(button("Change only Thu, Feb 8")).toBeTruthy(), { timeout: 2000 });
+  // Said once the keys rest, the words a moment after the button beside them.
+  await vi.waitFor(() => { expect(button("Change only Thu, Feb 8")).toBeTruthy(); expect(root.textContent).toContain("Every Thursday was changed. The other days stay as they were."); }, { timeout: 2000 });
   expect(kept().find((e) => e.id === THU)?.start).toBeGreaterThan(at(25, 18, 1));
   expect(kept().find((e) => e.id === ID)?.start).toBe(at(23, 18, 1));
-  expect(root.textContent).toContain("Every Thursday was changed. The other days stay as they were.");
   expect(root.textContent).not.toContain("changed every time it repeats");
   await press("Change only Thu, Feb 8");
   expect(kept().filter((e) => e.repeat)).toEqual(was.map((e) => (e.id === THU ? { ...e, skipped: ["2024-02-08"] } : e)));
+});
+
+it("does not cut an event in two while offline, where only half of it might arrive", async () => {
+  await start();
+  const was = kept();
+  await act(async () => { Object.assign(lab.shared, { scope: { kind: "workspace", workspaceId: "w1", key: "w1", label: { workspace: "Team" } }, status: "offline" }); lab.shared.tell(); });
+  for (const which of ["This and later", "Only Thu, Feb 8"]) {
+    await open(THU);
+    await click(button(which), which);
+    await type("Starts", "20:00");
+    await press("Save");
+    expect(dialog()?.textContent).toMatch(/You are offline\. You can change (this and later dates|one date) when you are back online\. Nothing was changed\.$|Nothing was changed\./);
+    expect(kept()).toEqual(was);
+    await press("Cancel");
+  }
+  await open(THU);
+  await click(day("Friday"), "friday");
+  await press("Save");
+  expect(dialog()?.textContent).toContain("You are offline. You can change the days it is on when you are back online. Nothing was changed.");
+  expect(kept()).toEqual(was);
+  await press("Cancel"); if (dialog()) await press("Discard draft");
+  // Every time is one change of each day, which none can lose.
+  await open(THU);
+  await type("Starts", "20:00");
+  await press("Save");
+  expect(kept().map((e) => new Date(e.start).getHours())).toEqual([20, 20]);
+  await undo();
+  expect(root.textContent).toContain("You are offline. Undo this change when you are back online.");
+  expect(kept().map((e) => new Date(e.start).getHours())).toEqual([20, 20]);
+  await act(async () => { lab.shared.status = "live"; lab.shared.tell(); });
+  await undo();
+  expect(kept()).toEqual(was);
+});
+
+it("leaves this and later as it is when somebody changed one of its days since, so no date is there twice or gone", async () => {
+  await start({ until: "2024-03-31" });
+  const all = dates(at(10, 0, 4));
+  await open(THU);
+  await click(button("This and later"), "later");
+  await type("Starts", "20:00");
+  await press("Save");
+  const [, , made] = kept();
+  await act(async () => { await lab.shared.update(need(made, "the later Thursdays").id, { ...(lab.shared.get(made?.id ?? "")?.value as object), title: "Seminar" }); });
+  const now = kept();
+  await undo();
+  expect(kept()).toEqual(now);
+  expect(dates(at(10, 0, 4))).toEqual(all);
+  expect(root.textContent).toContain("That event has changed since, so it was left as it is.");
 });

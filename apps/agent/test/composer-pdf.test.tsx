@@ -303,6 +303,22 @@ describe("PDF in Reader: a PDF dropped into the box", () => {
     expect((await drop(withRow, new File(["x"], "clip.mov"))).set).toHaveBeenCalledWith({ error: OFFICE_ATTACH.refused });
   });
 
+  it("one the window is not given says what works instead, and its address is not written into the message; a dragged link still is", async () => {
+    const dropped = async (uri: string, types: string[]) => {
+      const r = await drop([], pdf), e = new Event("drop", { bubbles: true, cancelable: true });
+      r.set.mockClear();
+      Object.defineProperty(e, "dataTransfer", { value: { files: [], items: [], types, getData: (k: string) => (k === "text/uri-list" ? uri : "") } });
+      await act(() => { must(root.querySelector("textarea")).dispatchEvent(e); });
+      return { set: r.set, kept: e.defaultPrevented };
+    };
+    const file = await dropped("", ["text/uri-list", "text/html"]);
+    expect(file.set).toHaveBeenCalledWith({ error: OFFICE_ATTACH.notHanded });
+    expect(file.kept).toBe(true);
+    const link = await dropped("https://harbour.example/", ["text/uri-list", "text/html"]);
+    expect(link.set).not.toHaveBeenCalled();
+    expect(link.kept).toBe(false);
+  });
+
   it("is attached when its copy is pasted, also with its name beside it, and a file that cannot be read says so", async () => {
     let types = ["Files"];
     const paste = async (words: string, ...files: File[]) => {
