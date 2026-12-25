@@ -61,9 +61,11 @@ export function useTeamTables(team: CollabScope | undefined): TeamTables | undef
       if (name && name !== now.name) await room.update(tableKey(id), { ...now, name }, { base: now });
     },
     async takeOff(t) {
-      if (!room) throw Object.assign(new Error("not reached"), { code: "collab_offline" });
+      // Now or not at all: a removal that waited here would take it off later, after the person was told that it was not.
+      if (room?.status !== "live") throw Object.assign(new Error("not reached"), { code: "collab_offline" });
       await room.remove(tableKey(t.id));
-      const rows = await clearRows(t.id);
+      // Off the list it is off. Rows that could not be cleared are still there when it comes back.
+      const rows = await clearRows(t.id).catch(() => []);
       void clearPast(t.id);
       return async () => { if (rows.length) await putRows(t.id, rows); await list(t); };
     },

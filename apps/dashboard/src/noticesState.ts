@@ -61,10 +61,12 @@ export class Notices extends TopRoom<NoticesValue, Notice> {
     });
   }
   takeBack(n: Notice): Promise<Said> {
-    return this.change(async (r, self) => { await r.remove(seenId(n.key, self.id)); this.store.announce.value = `${nameOf(n)} no longer sees that you have seen this.`; });
+    return this.change(async (r, self) => { await r.remove(seenId(n.key, self.id)); this.store.announce.value = `${nameOf(n)} no longer sees that you have seen this.${this.later(r.status === "offline")}`; });
   }
 
   // ---------------------------------------------------------------- one's own notices
+  /** Added to what is said of a change that waits on this device. */
+  private later(waits: boolean | undefined): string { return waits ? " It is sent when Mini is back online." : ""; }
   noRoom(): string | null { return noRoomFor(noticesNow(this.rows.value ?? [], this.now()), this.me()); }
 
   put(v: { text: string; url?: string; until: number }): Promise<Said> {
@@ -85,9 +87,10 @@ export class Notices extends TopRoom<NoticesValue, Notice> {
       const next = newNotice({ ...v, rev: n.rev }, self.name), was = e.value as NoticeValue;
       if (next.text !== n.text || next.url !== n.url) next.rev = Math.max(was.rev, n.rev) + 1;
       else if (next.until === n.until) return;
-      try { await r.update(n.id, next, e.pending ? undefined : { ifSeq: n.seq }); }
+      let kept: { pending?: boolean };
+      try { kept = await r.update(n.id, next, e.pending ? undefined : { ifSeq: n.seq }); }
       catch (x) { if (codeOf(x) === "collab_conflict") return r.get(n.id) ? "You changed this notice in another window. Save again to use this one." : "This notice is no longer up, so it was not changed."; throw x; }
-      this.store.say(next.rev === n.rev ? "Your notice has a new last day." : `Your notice is changed. Everyone in ${this.place()} is asked for Got it again.`);
+      this.store.say(`${next.rev === n.rev ? "Your notice has a new last day." : `Your notice is changed. Everyone in ${this.place()} is asked for Got it again.`}${this.later(kept.pending)}`);
     });
   }
 
@@ -98,7 +101,7 @@ export class Notices extends TopRoom<NoticesValue, Notice> {
       const value = structuredClone(e.value);
       await r.remove(n.id);
       // The same words and version: whoever pressed Got it has still seen it.
-      this.offerUndo("Your notice is taken down for everyone.", (now) => now.update(n.id, value, { ifSeq: 0 }).catch((x) => { if (codeOf(x) !== "collab_conflict") throw x; }),
+      this.offerUndo(`Your notice is taken down for everyone.${this.later(r.status === "offline")}`, (now) => this.putBack(now, n.id, value),
         "Your notice is up again.", "The workspace changed, so the notice was not put back.");
     });
   }
