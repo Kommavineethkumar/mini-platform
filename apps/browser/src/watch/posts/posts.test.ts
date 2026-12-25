@@ -31,6 +31,25 @@ describe("what is new", () => {
     const moved = range(8, 1).map((p) => ({ ...p, id: `x${p.id}`, url: `https://new.example/2026/${p.id}` }));
     for (const page of [true, false]) expect(fresh([post("p9"), ...moved], range(8, 1), { page })).toEqual(["p9"]);
   });
+  it("is not a post whose address has another tracking part", () => {
+    const tagged = (n: number, tag: string, o: Partial<ParsedPost> = {}) => post(`p${n}`, { id: `p${n}${tag}`, url: `https://blog.example/p${n}${tag}`, ...o });
+    const list = (tag: string) => [3, 2, 1].map((n) => tagged(n, tag));
+    for (const [was, is] of [["", "?utm_source=rss"], ["?msclkid=1", "?msclkid=2"], ["?mkt_tok=a&_hsenc=b", ""], ["?id=7&gbraid=1", "?id=7"], ["", "?ref=home"], ["?source=rss-1", "?source=rss-2"], ["?at_medium=RSS&at_campaign=x", ""]] as const) {
+      expect(fresh(list(is), list(was)), `${was} to ${is}`).toEqual([]);
+      expect(fresh([post("p4"), ...list(is)], list(was), { page: false })).toEqual(["p4"]);
+      // One link alone, at the foot of a feed without dates: nothing else tells that it is the same.
+      expect(fresh([post("p3"), post("p2"), tagged(1, is)], [post("p3"), post("p2"), tagged(1, was)], { page: false }), `the last, ${was} to ${is}`).toEqual([]);
+    }
+    // Certainly tracking: known again under an edited headline too.
+    expect(fresh([tagged(2, "?mkt_tok=2", { title: "Better words" }), post("p1")], [tagged(2, "?mkt_tok=1"), post("p1")])).toEqual([]);
+  });
+  it("is a post that differs in a part of the address that counts", () => {
+    const job = (ref: number, title: string, o: Partial<ParsedPost> = {}) => post(`j${ref}`, { title, url: `https://jobs.example/job?ref=${ref}`, ...o });
+    expect(fresh([job(3, "Welder"), job(2, "Cook"), job(1, "Pilot")], [job(2, "Cook"), job(1, "Pilot")])).toEqual(["j3"]);
+    expect(fresh([post("b", { url: "https://a.example/?p=2" }), post("a", { url: "https://a.example/?p=1" })], [post("a", { url: "https://a.example/?p=1" })])).toEqual(["b"]);
+    // The same words at the same place, a week later.
+    expect(fresh([job(9, "Friday links", { at: NOW }), job(8, "Friday links", { at: NOW - 7 * DAY })], [job(8, "Friday links", { at: NOW - 7 * DAY })])).toEqual(["j9"]);
+  });
   it("is a headline that comes back every week", () => {
     const links = (n: number) => post(`links-${n}`, { title: "Friday links", at: NOW + n * 7 * DAY });
     expect(fresh([links(2), post("b"), post("a")], [post("b"), post("a"), links(1)], { page: false })).toEqual(["links-2"]);
