@@ -9,7 +9,7 @@ import { isPageLinksActor, type PageLinks } from "@mini/sdk/page-links";
 import { tellRoutines } from "@mini/sdk/routineEvents";
 import { eventsOf } from "./tellRoutines";
 import { assigneeUserId, bare, boardDoneColumn, dayString, findField, inOrganisation, matchesFieldFilter, resolveAssignee, resolveColumn, resolveMilestone, riskOf, serverAssignee, slimTask, standsAt, visibleFields } from "./core";
-import type { BoardData, Comment, Ctx, FieldDef, Person, Risk, SlimTask, Task } from "./core";
+import type { BoardData, Comment, Ctx, FieldDef, MyTask, Person, Risk, SlimTask, Task } from "./core";
 import { WORK_ROOM } from "./linkedWork";
 import { APP_ID, NoBoardError, boardApi, workspaceProjects } from "./portal";
 import { portfolioApi } from "./portfolio-model";
@@ -20,7 +20,7 @@ import { blockedFacts } from "./triage";
 import { carry, listToday, markTodo, mayPick, picksOn, parseKept, readCarry, todayKey, todayTasks, writeKept } from "./todayPicks";
 import { TICK, askNotes, tickInput } from "./noteTodos";
 import type { ListedToday, Planned } from "./todayPicks";
-import { dueSoonWidget, labelChoices, myOpenWidget, todayWidget, notInOrganisation, personalUnreadable } from "./widgets";
+import { dueSoonWidget, labelChoices, myOpenWidget, onProjects, todayWidget, notInOrganisation, personalUnreadable } from "./widgets";
 import type { Chosen, TaskWidget } from "./widgets";
 import { tasksScreen } from "./launcherScreen";
 import { FORMS_ROOM, entriesOf, readForms, seenBy } from "./forms";
@@ -406,6 +406,13 @@ function chosenIn(input: WidgetInput): Chosen {
   return { ...(project ? { project } : {}), ...(label ? { label } : {}) };
 }
 
+/** What this person has on the projects of a workspace, for its own board's cards (`onProjects`). None when the portal does not say in time: what is on the board is still right. */
+async function onItsProjects(ctx: WorkerCtx, data: BoardData, c: Chosen): Promise<MyTask[]> {
+  if (isPersonal(ctx) || data.board.project || !data.board.workspace) return [];
+  const rows = await soon(Promise.resolve().then(() => need(ctx).orgTasks({ assignee: "me" })), NOTES_WAIT_MS);
+  return Array.isArray(rows) ? onProjects(rows, data, bare(ctx.context.workspace), c) : [];
+}
+
 /**
  * Run a widget on the context's board, or on the board of the project that was chosen for it; outside an organisation it says so instead
  * of failing. A chosen project that is not one of this workspace's (deleted, or the person is in another workspace) is not an error: the
@@ -456,13 +463,13 @@ async function todays(ctx: WorkerCtx): Promise<{ day: string; raw: unknown; pick
 const ORG_PAGE = 500;
 const ROOM_WAIT_MS = 5_000;
 /** An answer the rest can do without: null when it is refused or takes too long. */
-async function soon<T>(asked: Promise<T>): Promise<T | null> {
+async function soon<T>(asked: Promise<T>, ms = ROOM_WAIT_MS): Promise<T | null> {
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const late = new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), ROOM_WAIT_MS); });
+  const late = new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), ms); });
   try { return await Promise.race([asked.catch(() => null), late]); } finally { clearTimeout(timer); }
 }
 
-/** A widget's whole read may take five seconds; without Notes' answer by then the tasks are shown alone. */
+/** A widget's whole read may take five seconds; without this answer by then (Notes', or what is on the projects) the board's tasks are shown alone. */
 const NOTES_WAIT_MS = 3_000;
 /** How the picked to-dos stand in their notes, asked only when one is picked on a personal board. Null: no answer, or no Notes. */
 async function pickedNotes(ctx: WorkerCtx, day: string, picks: readonly Planned[]) {
@@ -477,17 +484,17 @@ async function pickedNotes(ctx: WorkerCtx, day: string, picks: readonly Planned[
 export default defineWorker<Actions>({
   "teamboard.widget.due.v1"(input, ctx) {
     return widget(ctx, "Due soon", undefined, input, async (d, c) => {
-      const now = Date.now(), ask = { days: input?.days, limit: input?.limit, ...c };
+      const now = Date.now(), ask = { days: input?.days, limit: input?.limit, ...c }, mine = await onItsProjects(ctx, d, c);
       // Whose tasks may be ticked: asked for only when somebody is on one. Without an answer theirs have no tick box, no more.
       const named = !isPersonal(ctx) && d.can.write && dueSoonWidget(d, ask, now).items?.some((i) => !i.action);
       const meId = named ? await makeMe(ctx)("me").catch(() => "") : PERSONAL_ME.id;
-      return dueSoonWidget(d, ask, now, meId);
+      return dueSoonWidget(d, ask, now, meId, mine);
     });
   },
 
   "teamboard.widget.mine.v1"(input, ctx) {
     // a personal board is read whole: a task added there names nobody, and is this person's all the same (`mineOf`)
-    return widget(ctx, "My open tasks", isPersonal(ctx) ? undefined : "me", input, (d, c) => myOpenWidget(d, { limit: input?.limit, ...c }));
+    return widget(ctx, "My open tasks", isPersonal(ctx) ? undefined : "me", input, async (d, c) => myOpenWidget(d, { limit: input?.limit, ...c }, Date.now(), await onItsProjects(ctx, d, c)));
   },
 
   /** What "Choose what it shows…" offers for the two widgets above: the projects of this workspace. A personal board has none. */
