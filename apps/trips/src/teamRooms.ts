@@ -427,7 +427,10 @@ export class TeamTrips {
       case "collab_conflict": return refuse("A teammate changed this at the same moment. Look at it again, then try once more.", "conflict");
       case "collab_closed": return refuse("Trips was closed before this was done. Try again.", "conflict");
       case "collab_offline": return refuse(`This needs a connection to ${this.place}. Nothing was changed. Try again when you are online.`, "conflict");
-      case "collab_too_large": case "collab_invalid": return refuse("That is too long to be shared. Shorten the note and try again.", "invalid_input");
+      // What the Portal says with it when it is the room that is full, not this one change that is too long.
+      case "collab_too_large": if (Object.hasOwn((e as { detail?: object }).detail ?? {}, "maxEntries")) return refuse("There is no room left for this. Take something out first, then try again.", "conflict");
+      // falls through
+      case "collab_invalid": return refuse("That is too long to be shared. Shorten the note and try again.", "invalid_input");
       default: return e;
     }
   }
