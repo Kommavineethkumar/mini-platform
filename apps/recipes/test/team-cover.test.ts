@@ -173,6 +173,19 @@ describe("in one room", () => {
     expect(live()).toEqual(before);
     expect(kim.covers()[0]).not.toHaveProperty("who");
   });
+  it("a yes that met a lost connection is taken back alone: a teammate's yes from meanwhile stays", async () => {
+    const { net, sam, kim, lee } = await three();
+    await sam.askCover(ITEM, times, inDays(3));
+    await tick();
+    const cover = kim.covers()[0];
+    // Kim's app has not heard yet that the connection is gone.
+    net.away.add("usr_kim");
+    await expect(kim.coverFor(cover)).rejects.toThrow("Check your connection");
+    await lee.coverFor(lee.covers()[0]);
+    net.offline("usr_kim", false);
+    await tick();
+    expect(sam.covers()[0]?.who?.by).toBe("Lee");
+  });
   it("a portal that says no leaves no yes, and a viewer can’t say it", async () => {
     const { net, sam, kim } = await three();
     await sam.askCover(ITEM, times, inDays(3));

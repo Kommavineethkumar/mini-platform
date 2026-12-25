@@ -30,7 +30,7 @@ export type Actions = FileActions & {
   "habits.order.v1": { input: { ids: string[] }; output: { ids: string[]; undo: Undo | null } };
   "habits.delete.v1": { input: Which; output: { id: string; name: string; undo: Undo } };
   "habits.deleted.v1": { input: Record<string, never>; output: { habits: Deleted[] } };
-  "habits.restore.v1": { input: { id: string }; output: OneHabit };
+  "habits.restore.v1": { input: { id: string }; output: OneHabit & { undo: Undo } };
   "habits.follow.v1": { input: Record<string, never>; output: { ticked: Followed[] } };
   "habits.remind.v1": { input: Record<string, never>; output: { sent: boolean } };
   "habits.linked.items.v1": { input: { keys?: string[]; query?: string; limit?: number; unattended?: boolean }; output: { items: LinkedItem[] } };
@@ -140,10 +140,11 @@ export default defineWorker<Actions>({
   },
   async "habits.restore.v1"(input, ctx) {
     const habits = await readHabits(ctx);
-    return one(ctx, await restoreHabit(ctx, String(input?.id ?? ""), (h) => {
+    const back = await restoreHabit(ctx, String(input?.id ?? ""), (h) => {
       const same = habits.find((x) => x.name.toLowerCase() === h.name.toLowerCase());
       if (same) throw conflict(`You have another habit called ${same.name} now. Give that one another name first, then bring this one back.`);
-    }), localDay());
+    });
+    return { ...await one(ctx, back, localDay()), undo: { action: "habits.delete.v1", input: { id: back.id }, title: `Delete “${back.name}” again` } };
   },
   ...fileActions(newId, pushWidget),
   async "habits.deleted.v1"(_input, ctx) {

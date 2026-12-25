@@ -38,7 +38,7 @@ import type { SidebarEntry } from "@mini/sdk";
 import { BOARD_MADE } from "@mini/types/projectBoard";
 import { App } from "../src/App";
 import { type Note, validNote } from "../src/feedback";
-import { type BoxShape, validShape } from "../src/model";
+import { type BoxShape, type Shape, validShape } from "../src/model";
 import { besideBoard, MAX_TEAM_BOARDS, TEAM_BOARD_ELSEWHERE, TEAM_BOARD_MISSING, TEAM_FULL, TEAM_LIST_ROOM, TEAM_OFFLINE, type TeamBoardEntry } from "../src/teamBoards";
 import { closeMenus, moreRow } from "./fixtures/boardMenus";
 import { fakeCollab, fakeKv, relay, teamScope } from "./teamNet";
@@ -342,7 +342,7 @@ it("makes none while offline, or when the team has as many as it can keep", asyn
 it("shares a board of the person's own as a copy, and keeps theirs", async () => {
   const device = fakeCollab(teamScope("member" as CollabRole), net);
   const own = await device.collab.room("canvas.copy.mine", { validate: validShape, scope: "personal" });
-  await own.batch([{ op: "set", id: "me:1", value: box(50) }, { op: "set", id: "me:2", value: box(250) }]);
+  await own.batch([{ op: "set", id: "me:1", value: box(50) }, { op: "set", id: "me:2", value: { ...box(250), kind: "frame", notes: "Say it slowly" } as Shape }]);
   own.close();
   mocks.collab = device.collab;
   mocks.params = { board: "canvas.copy.mine" };
@@ -354,6 +354,7 @@ it("shares a board of the person's own as a copy, and keeps theirs", async () =>
   expect(menu).toEqual(expect.arrayContaining(["New private board", "New team board", "Share with the team"]));
   await closeMenus();
   await press(await moreRow("Share with the team", host));
+  expect(document.querySelector('[role="dialog"]')?.textContent).toContain("Yours stays on this device. Its speaker notes go along.");
   await nameIt("For everyone");
   await press(button("Share board"));
   const [board] = listed();

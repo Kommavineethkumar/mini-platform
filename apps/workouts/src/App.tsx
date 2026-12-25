@@ -7,6 +7,7 @@ import { onBroughtFiles } from "@mini/sdk/broughtFile";
 import { mineId } from "@mini/sdk/linked";
 import { asksFirstStep, Button, Dialog, EmptyPanel, ErrorNote, openedFrom, Segmented, Select, Skeleton, type StackToast, Tabs, ToastStack, UNDO_WINDOW_MS, useFirstField, useKeepFocus, useSettle, SETTLE_SM, Waiting } from "@mini/kit";
 import type { RefObject } from "preact";
+import { homeWeek } from "@mini/types/region";
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { PlanOut, WorkoutOut } from "./answers";
 import { copyText } from "@mini/kit/src/copyText";
@@ -94,6 +95,8 @@ export function App() {
       // The worker guesses from the time zone; where that says nothing, the language does. It stays a guess, so the first unit
       // the person types is the one that shows.
       if (!setup.decided) { const u = guessUnits(navigator.languages ?? [navigator.language], timeZone()); if (u.weight !== setup.weightUnit || u.distance !== setup.distanceUnit) setup = await call("workouts.setup.set.v1", { weightUnit: u.weight, distanceUnit: u.distance, guess: true }); }
+      const { first } = homeWeek();
+      if (first !== setup.weekStart) setup = await call("workouts.setup.set.v1", { weekStart: first });
       const [r, plans, exercises, current] = await Promise.all([readWorkouts(wanted.current), call("workouts.plan.list.v1", {}), call("workouts.exercise.list.v1", {}), call("workouts.current.get.v1", {})]);
       if (mine !== asked.current) return;
       setData({ setup, ...r, plans: plans.plans, exercises: exercises.exercises, current });
@@ -286,7 +289,7 @@ export function App() {
 
 const RESTS = [0, 30, 60, 90, 120, 180, 300];
 function Settings({ desk, onClose }: { desk: Desk; onClose: () => void }) {
-  const { setup } = desk, set = (to: Partial<Omit<SetupOut, "decided">>): void => { call("workouts.setup.set.v1", to).then(desk.refresh).catch(desk.fail); };
+  const { setup } = desk, set = (to: Partial<Omit<SetupOut, "decided" | "weekStart">>): void => { call("workouts.setup.set.v1", to).then(desk.refresh).catch(desk.fail); };
   const rests = RESTS.includes(setup.restSeconds) ? RESTS : [...RESTS, setup.restSeconds].sort((a, b) => a - b);
   return (
     <Dialog title="Units and rest timer" width={380} onClose={onClose} footer={<Button kind="primary" onClick={onClose}>Done</Button>}>

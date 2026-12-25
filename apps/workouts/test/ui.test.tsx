@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 // The view on the real worker and a stand-in host: what a person sees and does, from the first workout to a deleted exercise.
+import { homeOf } from "@mini/types/region";
 import { createTestHost, type TestHost } from "@mini/sdk/testing";
 import { render } from "preact";
 import { act } from "preact/test-utils";
@@ -25,6 +26,9 @@ vi.mock("@mini/sdk", async (orig) => {
   };
 });
 import { App } from "../src/App";
+
+/** Where the person is, for the first day of their week. */
+const livesIn = (country: string) => { Object.assign(globalThis, { miniHome: homeOf({ country }) }); };
 
 let host: TestHost, restore: () => void, root: HTMLElement;
 const settle = async (ms = 0): Promise<void> => { for (let i = 0; i < 6; i++) await act(async () => { await new Promise((r) => setTimeout(r, i ? 0 : ms)); }); };
@@ -56,6 +60,7 @@ const at = (): string => (document.activeElement ? nameOf(document.activeElement
 const value = (name: string): string => (control(name) as HTMLInputElement).value;
 
 beforeEach(() => {
+  livesIn("GB");
   host = createTestHost({ manifest, now: new Date(2026, 11, 23, 10), kv: { setup: { v: 1, weight: "kg", distance: "km", rest: 0 } } });
   restore = host.clock.install();
   shell.call = async (action, input) => { const out = await host.run(worker, action as keyof typeof worker, JSON.parse(JSON.stringify(input)) as never); host.clock.advance(5); return out; };
@@ -273,6 +278,14 @@ describe("looking back", () => {
     await open();
     expect(all(".week h2").map((h) => h.textContent)).toEqual(["This week1 workout", "Last week1 workout", "30 November to 6 December1 workout"]);
     expect(rows()).toEqual(["Run", "Push", "Bench press"]);
+  });
+  it("begins the week on Sunday where the person's weeks do, also in the widget", async () => {
+    livesIn("US");
+    await run("workouts.log.v1", { text: "yoga 45 min", date: "2026-12-20" });
+    await run("workouts.log.v1", { text: "swam 1 km", date: "2026-12-19" });
+    await open();
+    expect(all(".week h2").map((h) => h.textContent).slice(0, 2)).toEqual(["This week2 workouts", "Last week2 workouts"]);
+    expect(await run("workouts.widget.week.v1", {})).toMatchObject({ value: 2, subtitle: "this week" });
   });
   it("deletes with the Delete key, keeps the keyboard in the list, and brings it back", async () => {
     await open();

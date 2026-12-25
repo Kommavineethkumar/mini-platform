@@ -15,6 +15,7 @@ import { isReference } from "./brought";
 import { scrubRuns, type HintStore } from "./skillHints";
 import { deleteRefs, snapshotRefs } from "./snapshots";
 import { PRUNED_IMAGE } from "./vision";
+import { leftOut } from "./stored";
 import { workSteps } from "./work-step";
 import { readWorktreeTrust, type WorktreeTrust } from "./worktree-config";
 import type { BotPastChat, BotPastChatSummary, BotRunAdmission, BotTriggerOutput, BranchInfo, Conversation, ConversationSummary, ConvItem, DeadLetterEntry, FileRecord, KvStore, ModelMessage, Recipe, Run, RunCheckpoint, RunStatus, RunSummary, Step, StartFreshRefusal, StartFreshResult } from "./types";
@@ -266,6 +267,8 @@ export const K = {
   run: (id: string) => `run:${id}`,
   /** Held from an `agent.ask.v1` taking the run id its caller chose until that ask is over (`ownerExtras` in the worker). */
   askRun: (runId: string) => `ask-run:${runId}`,
+  /** The app that started this chat with `agent.ask.v1`, when it is not one of Mini's own (core/app-asks.ts). */
+  askedBy: (convId: string) => `asked-by:${convId}`,
   recipes: "recipes",
   /** Setup scripts of `.mini/worktree.json` the person approved, by main checkout (`WorktreeTrust`, core/worktree-config.ts). */
   worktreeTrust: "worktree-trust",
@@ -487,7 +490,7 @@ export const unsupportedAtomic = (e: unknown) => {
 /** Keys of one chat's stored data, for deleting it (DC3). */
 export const convKeys = (convId: string) => [
   K.conv(convId), K.draft(convId), K.contextDraft(convId), K.failedSend(convId), K.outbox(convId), K.botState(convId), K.botMem(convId), K.botWakes(convId), K.botUpdates(convId), K.botJobs(convId), K.botLook(convId), K.botPrecheck(convId), K.botPrecheckLast(convId), K.botRuns(convId), MEM_CHAT_KEY(convId), K.botIdem(convId), K.botRate(convId), K.botReconcile(convId),
-  K.botMail(convId), K.botMailRate(convId), K.playbookRun(convId), K.botPicture(convId), K.botHistory(convId), K.botPast(convId), K.liveCards(convId),
+  K.botMail(convId), K.botMailRate(convId), K.playbookRun(convId), K.botPicture(convId), K.botHistory(convId), K.botPast(convId), K.askedBy(convId), K.liveCards(convId),
 ];
 
 /** Out-of-band keys a run's steps hold (`out:<runId>:<stepId>` spilled outputs). */
@@ -1119,12 +1122,31 @@ export class AgentStore {
     await this.serial(key, async () => {
       for (let tries = 0; tries < 100; tries++) {
         const current = await this.kv.get<T[]>(key);
-        const next = await update(Array.isArray(current) ? current : []);
+        const next = await update(key === K.convIndex ? (await this.chatList(current)) as T[] : Array.isArray(current) ? current : []);
         // Older hosts cannot atomically maintain indexes (`swapOrSet`). Bot claims themselves never fall back.
         if (await swapOrSet(this.kv, key, current, next)) return;
       }
       throw new Error(`Could not update ${key} after concurrent changes.`);
     });
+  }
+
+  /**
+   * The chats of a stored list. One that is there and cannot be read (cut short, or kept by a newer Mini) is made again from the
+   * chats themselves: taking it for an empty one would leave every chat but the next out of the list. Throws when that cannot be
+   * done, so that nothing is written over it.
+   */
+  private async chatList(stored: unknown): Promise<ConversationSummary[]> {
+    if (Array.isArray(stored)) return stored as ConversationSummary[];
+    if (stored === undefined || stored === null) return [];
+    if (!this.kv.list) throw new Error("Your list of chats could not be read. Nothing was changed, and your chats are still kept.");
+    const prefix = K.conv(""), ids = (await this.kv.list(prefix)).map((key) => key.slice(prefix.length)), found: ConversationSummary[] = [];
+    for (let i = 0; i < ids.length; i += 20) {
+      for (const chat of await Promise.all(ids.slice(i, i + 20).map(async (id) => ((await this.isDeleted(id)) ? undefined : bareRecord(await this.rawRecord(id)))))) {
+        // One damaged chat must not keep the others out.
+        if (chat) try { found.push(convSummary(chat)); } catch { /* it stays stored */ }
+      }
+    }
+    return found.sort((a, b) => b.updatedAt - a.updatedAt).slice(0, MAX_INDEX);
   }
 
   /** One atomic value contains both the index and payloads; never fall back to non-atomic writes. */
@@ -1464,7 +1486,9 @@ export class AgentStore {
     } else {
       throw initialIndex.err;
     }
-    const list = await this.withRecoveryChats(Array.isArray(v) ? v : []);
+    const recent = await this.chatList(v);
+    if (v && !Array.isArray(v)) await this.tryCas(K.convIndex, v, recent).catch(() => undefined);
+    const list = await this.withRecoveryChats(recent);
     const digests = mutated
       ? await this.catalogDigests()
       : initialDigests.ok
@@ -1776,7 +1800,7 @@ export class AgentStore {
     }
     const records = chats.map((c) => ({ key: K.conv(c.id), expected: undefined, value: { ...storableConversation(c), [WRITE_ID]: `${globalThis.crypto.randomUUID()}:0` } }));
     for (let tries = 0; tries < 20; tries++) {
-      const list = await this.kv.get<ConversationSummary[]>(K.convIndex), now = Array.isArray(list) ? list : [];
+      const list = await this.kv.get<ConversationSummary[]>(K.convIndex), now = await this.chatList(list);
       full(now.length);
       const next = [...now, ...chats.map(convSummary)].sort((a, b) => b.updatedAt - a.updatedAt);
       if (await this.kv.compareExchangeMany([{ key: K.convIndex, expected: list, value: next }, ...records])) return;
@@ -1862,7 +1886,7 @@ export class AgentStore {
     return this.serial(K.convIndex, async () => {
       for (let tries = 0; tries < 100; tries++) {
         const current = await this.kv.get<ConversationSummary[]>(K.convIndex);
-        const list = Array.isArray(current) ? current : [];
+        const list = await this.chatList(current);
         const stored = bareRecord(await this.rawRecord(id));
         const next = stored ? await this.upsertChat(list, convSummary(stored)) : list.filter((x) => x.id !== id);
         if (JSON.stringify(next) === JSON.stringify(list) && Array.isArray(current)) return;
@@ -3163,8 +3187,9 @@ export class AgentStore {
   }
   async saveRecipe(r: Recipe): Promise<void> {
     await this.serial(K.recipes, async () => {
-      const list = await this.listRecipes();
-      await this.kv.set(K.recipes, [r, ...list.filter((x) => x.id !== r.id)].slice(0, 200));
+      const stored = await this.kv.get<unknown>(K.recipes);
+      const odd = leftOut(stored, isRecord, "Your recipes"), list = ((stored ?? []) as unknown[]).filter(isRecord);
+      await this.kv.set(K.recipes, [...[r, ...list.filter((x) => x.id !== r.id)].slice(0, 200), ...odd]);
     });
   }
 }
@@ -3192,6 +3217,9 @@ export class MemoryKv implements KvStore {
   }
   async delete(key: string): Promise<void> {
     this.data.delete(key);
+  }
+  async list(prefix: string): Promise<string[]> {
+    return [...this.data.keys()].filter((key) => key.startsWith(prefix));
   }
 }
 

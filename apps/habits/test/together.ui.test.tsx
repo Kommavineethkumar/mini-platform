@@ -19,7 +19,7 @@ vi.mock("@mini/sdk", async (orig) => {
       typed: () => ({ call: (action: string, input: unknown) => fake.call(action, input) }), cap: async (id: string, op: string, args: unknown) => (id === "actions.invoke" ? { actions: fake.actions.map((a) => ({ id: a })) } : fake.cap(op, args)),
       call: async (_action: string, input: object) => { fake.events.push(input); return fake.answer; },
       get collab() { return fake.collab; },
-      shared: { show: (item: unknown) => { fake.shown = item; }, linkable: (item: unknown) => { fake.linkable = item; }, onOpen: (fn: (key: string) => unknown) => { fake.open = fn; return () => {}; }, onInfo: (fn: (i: { available: boolean }) => void) => { fn({ available: fake.talk }); return () => {}; }, discuss: () => { fake.asked++; }, did: (words: string, item: unknown) => { fake.did.push({ words, item }); } },
+      shared: { show: (item: unknown) => { fake.shown = item; }, linkable: (item: unknown) => { fake.linkable = item; }, onOpen: (fn: (key: string) => unknown) => { fake.open = fn; return () => {}; }, onInfo: (fn: (i: { available: boolean }) => void) => { fn({ available: fake.talk }); return () => {}; }, discuss: () => { fake.asked++; }, did: (words: string, item: unknown) => { fake.did.push({ words, item }); }, gone: (item: string) => { fake.did.push({ words: "gone", item }); } },
     },
   };
 });
@@ -131,6 +131,7 @@ describe("keeping one of your own together", () => {
     expect(root.querySelector(".with")).toBeNull();
     expect(fake.shown).toBeNull();
     expect(team.entries().map((e) => e.by)).toEqual(["me1", "asha", "asha"]);
+    expect(fake.did.map((d) => d.words)).not.toContain("gone");
     await press("Undo");
     expect(mine()?.done).toEqual([TODAY]);
   });
@@ -269,7 +270,10 @@ describe("starting one together on a day", () => {
     await press("Read, "); expect(text(".with")).toContain("It starts in 4 days, so others can still join.");
     await run("habits.update.v1", { habit: "Read", from: "2026-12-25" }); await again(); expect(say("s:")).toEqual({ from: "2026-12-25" }); expect(text(".with")).toContain("It starts tomorrow, so");
     await run("habits.update.v1", { habit: "Read", from: TODAY }); await again(); expect(say("s:")).toBeUndefined(); expect(mine()?.since).toBe(TODAY); expect(text(".with")).not.toContain("It starts");
-    await press("More"); await press("Stop keeping it together"); expect(team.entries()).toEqual([]);
+    // Nobody else keeps it, so its name goes from what the team keeps.
+    const id = team.entries().find((e) => e.id.startsWith("h:"))?.id.slice(2);
+    await press("More"); await press("Stop keeping it together"); expect(team.entries()).toEqual([]); expect(fake.did.at(-1)).toEqual({ words: "gone", item: id });
+    await press("Undo"); expect(fake.did.at(-1)).toEqual({ words: "shared it again", item: { key: id, title: "A habit to keep together" } });
   });
   it("lets others join before it, and theirs starts on that day", async () => {
     starts(); await open(); expect(text(".others")).toContain("Asha starts on Monday 28 December"); await press("Keep Read too");
@@ -300,7 +304,7 @@ describe("what the team hears of", () => {
     await press("Keep it together");
     const id = team.entries().find((e) => e.id.startsWith("h:"))?.id.slice(2);
     expect(fake.did).toEqual([{ words: "shared it", item: { key: id, title: "A habit to keep together" } }]);
-    await press("Undo"); expect(fake.did).toHaveLength(1); expect(JSON.stringify(fake.did)).not.toContain("Read");
+    await press("Undo"); expect(fake.did.slice(1)).toEqual([{ words: "gone", item: id }]); expect(JSON.stringify(fake.did)).not.toContain("Read");
   });
   it("is what people agree on, never who did it, what they say, or that they are away", async () => {
     asha([TODAY]); await run("habits.add.v1", { name: "Read" }); await open(); await press("Keep Read too"); await press("Keep it too"); await press("Read, ");

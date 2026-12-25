@@ -272,7 +272,9 @@ describe("setup, the table, the launcher and the widget", () => {
     start(undefined, {});
     expect((await run("workouts.setup.get.v1", {})).decided).toBe(false);
     expect(await run("workouts.setup.set.v1", { restSeconds: 90 })).toMatchObject({ restSeconds: 90, decided: false });
-    expect(await run("workouts.setup.set.v1", { weightUnit: "lb", distanceUnit: "mi" })).toEqual({ weightUnit: "lb", distanceUnit: "mi", restSeconds: 90, decided: true });
+    expect(await run("workouts.setup.set.v1", { weightUnit: "lb", distanceUnit: "mi" })).toEqual({ weightUnit: "lb", distanceUnit: "mi", restSeconds: 90, decided: true, weekStart: 1 });
+    expect(await run("workouts.setup.set.v1", { weekStart: 7 })).toMatchObject({ weekStart: 7, weightUnit: "lb", decided: true });
+    expect(await refusal("workouts.setup.set.v1", { weekStart: 3 })).toContain("weekStart must be");
     expect(await refusal("workouts.setup.set.v1", { restSeconds: 5000 })).toContain("from 0 (off) to 900");
     expect(await refusal("workouts.setup.set.v1", { weightUnit: "stone" })).toBe("weightUnit must be kg or lb.");
   });

@@ -11,7 +11,7 @@ import { dateText, localDay, weekday } from "./days";
 import { peopleDates } from "./forSchedule";
 import { capital, comingWidget, findScreen, PAGE_ROWS } from "./glances";
 import { APP, remind } from "./remind";
-import { addPeople, changePerson, countDeleted, deletedPeople, deletePeople, full, newId, readCards, readCardsNear, readPages, readPerson, restorePeople, takeBack } from "./store";
+import { addPeople, changePerson, countDeleted, deletedPeople, deletePeople, full, newId, readCards, readCardsNear, readPages, readPerson, restorePeople, turnChange } from "./store";
 
 /** How to take a change back: one of these actions with its input (CONTRACT, "Undo from the bar"). The view's toast runs it too. */
 export interface Undo { action: string; input: Record<string, unknown>; title: string }
@@ -47,7 +47,7 @@ export type Actions = {
   "keepintouch.promise.update.v1": { input: { id: string; promise: string; text?: string; by?: string; done?: string }; output: Changed };
   "keepintouch.talk.update.v1": { input: { id: string; talk: string; date?: string; note?: string }; output: Changed };
   "keepintouch.entry.remove.v1": { input: { id: string; entry: string }; output: Changed };
-  "keepintouch.undo.v1": { input: { id: string; change: string }; output: { person: PersonRow } };
+  "keepintouch.undo.v1": { input: { id: string; change: string; again?: boolean }; output: { person: PersonRow; undo: Undo } };
   "keepintouch.person.delete.v1": { input: Which & Many; output: { deleted: Named[]; undo: Undo } };
   "keepintouch.person.restore.v1": { input: Which & Many; output: { restored: Named[]; undo: Undo } };
   "keepintouch.deleted.v1": { input: Record<string, never>; output: { people: (Named & { when: string })[] } };
@@ -232,12 +232,8 @@ export default defineWorker<Actions>({
   "keepintouch.entry.remove.v1": (input, ctx) => change(ctx, input?.id, (p) => removeEntry(p, input.entry), () => "Put it back"),
 
   async "keepintouch.undo.v1"(input, ctx) {
-    const { person } = await changePerson(ctx, input?.id, (p, changes) => {
-      const c = changes.find((x) => x.id === input.change);
-      if (!c) throw problem("That change was taken back already, or is too long ago to take back.", "not_found");
-      return takeBack(p, c.steps);
-    }, input?.change);
-    return { person: rowOf(cardOf(person), today()) };
+    const { id, change } = input ?? {}, again = input?.again === true, person = await turnChange(ctx, id, change, again);
+    return { person: rowOf(cardOf(person), today()), undo: { action: "keepintouch.undo.v1", input: { id, change, ...(again ? {} : { again: true }) }, title: again ? `Take the change to ${person.name} back` : `Make the change to ${person.name} again` } };
   },
 
   async "keepintouch.person.delete.v1"(input, ctx) {

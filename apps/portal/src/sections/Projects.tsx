@@ -146,7 +146,7 @@ function ScopedProjects({ session: s }: { session: Session }) {
         </div>} />
       <WriteUpProjects from={writable ? writeFrom : null} onClose={() => setWriteFrom(null)} input={{
         rows, filter: { scope, q: typed, workspace: s.org.workspaces.find((w) => ws && bare(w.id) === bare(ws))?.name }, manyWorkspaces,
-        tasks: tasks.data ?? null, stale: !!tasks.error, unread: { details: extra.data?.unread ?? [], rollups: summaries.data?.unread ?? [] }, today,
+        tasks: tasks.data ?? null, stale: !!tasks.error || s.offline, unread: { details: extra.data?.unread ?? [], rollups: summaries.data?.unread ?? [] }, today,
       }} />
       {s.nav.params.project && openKey?.key === s.nav.params.project && !open && <ProjectUnavailable id={s.nav.params.project} onChanged={notices.reload} />}
       {/* The tasks can still name a board the tree leaves out. */}
@@ -160,8 +160,9 @@ function ScopedProjects({ session: s }: { session: Session }) {
         {!missingTaskList && sum.mineOpen > 0 && <StatCard n={sum.mineOpen} label="Assigned to you" loading={false} />}
       </div>}
 
-      {tasks.error && <Note icon="warn" action={<Button size="sm" onClick={() => tasks.reload()}>Try again</Button>}>Task counts are not available right now: {plainError(tasks.error)}</Note>}
-      {!!extra.data?.unread.length && <Note icon="warn" action={<Button size="sm" disabled={extra.loading} onClick={() => void extra.reload()}>Retry project details</Button>}>
+      {/* "You are offline" over the page says both already. */}
+      {tasks.error && !s.offline && <Note icon="warn" action={<Button size="sm" onClick={() => tasks.reload()}>Try again</Button>}>Task counts are not available right now: {plainError(tasks.error)}</Note>}
+      {!!extra.data?.unread.length && !s.offline && <Note icon="warn" action={<Button size="sm" disabled={extra.loading} onClick={() => void extra.reload()}>Retry project details</Button>}>
         Some project details couldn’t be loaded. Project names and available details are still shown.
       </Note>}
 

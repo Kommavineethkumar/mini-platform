@@ -298,12 +298,11 @@ export class Duties extends TeamRoom<DutiesValue> {
         if (!conflict(x)) throw x;
         return r.get(id) ? `Someone just changed ${was.title}, so it was not removed.` : undefined;
       }
-      const there = (x: unknown) => { if (!conflict(x)) throw x; };
       this.offerUndo(`${was.title} is removed for everyone.${this.later({ pending: r.status === "offline" })}`, async (back, me) => {
-        await back.update(id, newDuty(value, me.name, "back"), { ifSeq: 0 }).catch(there);
+        await this.putBack(back, id, newDuty(value, me.name, "back"));
         // Turns that were handed over stay for a while by themselves; somebody may have cleared them.
-        if (turns && !back.get(turnsId(was.key))) await back.update(turnsId(was.key), newTurns(turns.turns, me.name), { ifSeq: 0 }).catch(there);
-        if (days && !back.get(daysId(was.key))) await back.update(daysId(was.key), newDays(days.days, me.name), { ifSeq: 0 }).catch(there);
+        if (turns) await this.putBack(back, turnsId(was.key), newTurns(turns.turns, me.name));
+        if (days) await this.putBack(back, daysId(was.key), newDays(days.days, me.name));
       }, `${was.title} is back.`, "The workspace changed, so the duty was not put back.");
     });
   }

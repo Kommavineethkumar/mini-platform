@@ -10,7 +10,7 @@ import { readingScreen } from "./launcherScreen";
 import { findScreen, type FindDeps } from "./findall/launcherFind";
 import { passagesForNotes, type PassagesInput, type PdfPassages } from "./findall/forNotes";
 import type { LauncherAnswer } from "@mini/types";
-import { dateItems, datesKey, DONE_ACTION, isDateId, keepsDates, patched, readDates, todayDay, writeDates } from "./dates/model";
+import { dateItems, datesKey, DONE_ACTION, isDateId, keepsDates, patched, readDates, todayDay, writeDatesOver } from "./dates/model";
 import { detailsAt } from "./cite/kept";
 import { EMPTY_LIST, keptAbout, keptItem, keptList, listsLibrary, readsLibrary, recordRow } from "./kept";
 import { EXCERPT_SOURCE, excerptsOn } from "./keptExcerpts";
@@ -320,7 +320,7 @@ export default defineWorker<ReaderActions>({
     return change(ctx, [key], ([raw]) => {
       const was = readDates(raw), next = patched(was, id, { done });
       if (!was.items.some((d) => d.id === id)) throw gone();
-      return { entries: next === was ? {} : { [key]: writeDates(next) }, deleteKeys: [], result: { done, undo: { action: DONE_ACTION, input: { id, done: !done } } } };
+      return { entries: next === was ? {} : { [key]: writeDatesOver(raw, next) }, deleteKeys: [], result: { done, undo: { action: DONE_ACTION, input: { id, done: !done } } } };
     }, "dates");
   },
 

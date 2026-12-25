@@ -379,6 +379,7 @@ const shell = () => {
     onOpen: (fn: (key: string) => unknown) => { openers.add(fn); return () => openers.delete(fn); },
     info: () => info, onInfo: (cb: (i: unknown) => void) => { hears.add(cb); cb(info); return () => hears.delete(cb); }, discuss,
     did: (words: string, i: { key: string; title: string }) => { did.push(`${words}: ${i.key} ${i.title}`); },
+    gone: (key: string) => { did.push(`gone: ${key}`); },
   });
   return {
     said, linkable, discuss, did,
@@ -404,6 +405,7 @@ it("names a recipe to Mini only while it is shared, by the title the team sees",
   await press("Stop sharing…");
   await press("Stop sharing", dialog());
   expect(m.said).toEqual([null, "digest~usr_kim Digest", null]);
+  expect(m.did.at(-1)).toBe("gone: digest~usr_kim");
 });
 
 it("names a teammate’s recipe, never the copy of it, and offers its discussion", async () => {
@@ -1628,7 +1630,7 @@ it("a run form asks the team with just the question, and shows the answers there
   const [id] = live();
   expect(net.entries.get(id ?? "")?.value).toEqual({ v: 1, kind: "ask", by: "Kim", text: "What did you finish?", on: expect.stringMatching(/^[\w-]+$/) });
   expect(JSON.stringify(net.log)).not.toMatch(/private|Team update|Write it|update/);
-  expect(m.did).toEqual([`asked the team something: ${id} What did you finish?`]);
+  expect(m.did).toEqual([`asked the team something: ${id} A question to the team`]);
   expect(words(box())).toContain("You asked Garden: “What did you finish?”Stop asking…No answers yet");
   expect(document.activeElement?.textContent).toBe("Stop asking…");
   await press("Close", sheet());
@@ -1740,7 +1742,7 @@ it("a teammate answers from the Shared tab, keeps their words when refused, chan
   await press("Send answer", dialog());
   expect(dialog()).toBeNull();
   const [key] = live();
-  expect(m.did).toEqual([`answered: ${key} What did you finish?`]);
+  expect(m.did).toEqual([`answered: ${key} A question to the team`]);
   expect(m.said.at(-1)).toBe(`${key} What did you finish?`);
   expect(words(sheet())).toContain("1 answerYou, ");
   await press("Change your answer…", sheet());

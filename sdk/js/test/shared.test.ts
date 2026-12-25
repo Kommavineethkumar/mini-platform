@@ -116,6 +116,15 @@ describe("mini.shared over the bridge", () => {
     expect(shell.fromApp.filter((m) => m.type === "shared.show").map((m) => m.item)).toEqual([{ key: "b1", title: "Launch" }]);
   });
 
+  it("says which item the person took back, by its key alone, and nothing for what is no key", async () => {
+    const { mini, shell } = await readyMini();
+    mini.shared.show({ key: "b1", title: "Launch" });
+    mini.shared.gone("b1");
+    for (const bad of ["", "a\nb", "x".repeat(2000), null, { key: "b1" }]) mini.shared.gone(bad as never);
+    await tick(5);
+    expect(shell.fromApp.filter((m) => m.type === "shared.gone").map(({ mini: _, type, ...rest }) => ({ type, ...rest }))).toEqual([{ type: "shared.gone", key: "b1" }]);
+  });
+
   it("asks only once Mini said there is a team, and forgets that with the item", async () => {
     const { mini, shell } = await readyMini();
     const heard: number[] = [];

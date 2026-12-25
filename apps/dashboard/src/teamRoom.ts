@@ -217,6 +217,14 @@ export abstract class TeamRoom<T> {
     } finally { this.busy--; this.read(r); } // the Portal's answer says who and when, and comes with no event of its own
   }
 
+  /**
+   * Put an entry back that this person took out, unless a teammate has already. The room is not told a version: while the
+   * removal still waits here, only the room knows which one it was made on, and saying "there is none" would be refused.
+   */
+  protected async putBack(r: Room<T>, id: string, value: T): Promise<void> {
+    if (!r.get(id)) await r.update(id, value).catch((x) => { if (codeOf(x) !== "collab_conflict") throw x; });
+  }
+
   /** Say what was done, with an Undo that is never made in a workspace the person has gone to since. `done` is said once it is undone. */
   protected offerUndo(said: string, back: (r: Room<T>, self: { id: string; name: string }) => Promise<unknown>, done: string, moved: string): void {
     const key = this.scope.peek()?.key;

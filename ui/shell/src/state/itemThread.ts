@@ -409,7 +409,7 @@ export async function handOver(t: Thread, to: Actor, note: string, clientId: str
     const { noted } = await say(t, handoverBody(to.id, note), clientId, (m, by) => ({ kind: "hand", seq: m.seq, at: m.at, by, to }), HANDOVER_SUBJECT, via);
     itemDid(t.item, didHandOver(to.name));
     if (noted) return { ok: true, warning: `${to.name} was told, but Mini could not show the item as with them. ${noted}` };
-    if (!(await notReached(t, [`user:${to.id}`], [])).length) { itemMoment(t.item, { m: "handed", to }); return { ok: true }; }
+    if (!(await notReached(t, [`user:${to.id}`], [])).length) { if (!via) itemMoment(t.item, { m: "handed", to }); return { ok: true }; }
     // Nobody is told an item is with someone who cannot open it.
     const id = onScreen(t).conversation;
     if (id) await changeEntry(t.item, id, { kind: "done" }).catch(() => {});

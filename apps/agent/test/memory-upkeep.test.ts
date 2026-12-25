@@ -328,7 +328,10 @@ describe("a finished task that read a web page", () => {
       expect(pageTask(t)).toBe(true);
       const { text } = retrievedBlock([{ item: t, score: 1 }], DEFAULT_MEMORY_CONFIG, new Set());
       expect(text).toContain("Read the billing page");
-      expect(text).toContain("came from a web page");
+      expect(text).toContain("its outcome came from a web page");
+      // An app whose words others can write is no web page.
+      const shared = { ...t, source: { ...t.source, web: ["your schedule"] } };
+      expect(retrievedBlock([{ item: shared, score: 1 }], DEFAULT_MEMORY_CONFIG, new Set()).text).toContain("its outcome came from words in an app that others can write");
       expect(text).not.toContain("evil.example");
     }
   });

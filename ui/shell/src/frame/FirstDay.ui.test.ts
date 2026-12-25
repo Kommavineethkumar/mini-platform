@@ -9,7 +9,7 @@ import { helpSheet, helpedElsewhere, openHelp, resetFirstDayForTests } from "../
 import { LIST_ID, doneId, doneValue, listValue } from "../state/firstSteps";
 import { lookSteps, resetStepsForTests, stepsSheet } from "../state/firstStepsStore";
 import { newHere, resetNewHereForTests } from "../state/newHereStore";
-import { apps, contexts, layout, status, toasts } from "../state/store";
+import { apps, contexts, handleEvent, layout, status, toasts } from "../state/store";
 import { resetShelfForTests } from "../state/teamShelf";
 import { FirstDayCard } from "./FirstDayCard";
 import { FirstDayDialog } from "./FirstDayDialog";
@@ -50,6 +50,15 @@ vi.mock("../api/client", async (orig) => {
       t.assignee = body?.assignee ?? null; t.updatedAt++;
       return { task: { ...t } };
     }
+    const tasks = (portal.answers["workspaces/ws/board"] as { tasks: { id: string; updatedAt: number }[] } | undefined)?.tasks ?? [];
+    if (method === "POST" && path.endsWith("/tasks")) {
+      portal.calls.push({ method, path, body });
+      if (portal.refuse === "tasks") throw new m.HostError(502, { code: "upstream_error", message: "down" } as never);
+      const made = { id: "t_new", column: "todo", due: null, updatedAt: 1, ...body };
+      tasks.push(made);
+      return { task: { ...made } };
+    }
+    if (method === "DELETE") { portal.calls.push({ method, path }); tasks.splice(tasks.findIndex((t) => path === `tasks/${t.id}`), 1); return {}; }
     return structuredClone(portal.answers[path.split("?")[0]] ?? {});
   };
   return { ...m, req, api: { ...m.api, portal: api } };
@@ -100,6 +109,20 @@ describe("when Home says it", () => {
     await again();
     expect(card()).toBeNull();
   });
+  it("is at once when they come while Home is up, and it goes when they leave again", async () => {
+    const changed = async (over: object = {}) => { await act(async () => { handleEvent({ type: "portal.invalidate", account: "acc", orgId: "org", scopes: ["members", "tree"], ...over } as never); }); await flush(); };
+    people(["u_me", "Asha"]);
+    await show();
+    people(["u_me", "Asha"], ["u_ben", "Ben"]);
+    await changed({ scopes: ["tasks"] });
+    await changed({ account: "other" });
+    expect(card()).toBeNull();
+    await changed();
+    expect(must(card()).querySelector("h2")?.textContent).toBe("Ben joined Design");
+    people(["u_me", "Asha"]);
+    await changed();
+    expect(card()).toBeNull();
+  });
   it("offers to write first steps where there are none yet, and the dialog says how far somebody is where there are", async () => {
     await joinedNow();
     await act(async () => { await lookSteps(true); });
@@ -139,7 +162,7 @@ describe("getting them started", () => {
   it("offers tasks nobody has and times, chooses nothing, and says what the press does", async () => {
     await open();
     expect(must(dialog()).textContent).toContain("Get Ben started in Design");
-    expect([...must(dialog()).querySelectorAll("input[name=first-day-task]")].map((i) => i.closest("label")?.textContent)).toEqual([expect.stringMatching(/^Ask the venueDue /), "Write the planNo due date", "No task"]);
+    expect([...must(dialog()).querySelectorAll("input[name=first-day-task]")].map((i) => i.closest("label")?.textContent)).toEqual([expect.stringMatching(/^Ask the venueDue /), "Write the planNo due date", "A new task", "No task"]);
     expect(must(dialog()).querySelectorAll("input[name=first-day-time]").length).toBeGreaterThan(2);
     expect(must(dialog()).querySelectorAll("select").length).toBe(0);
     expect((button("Leave the words") as HTMLButtonElement).disabled).toBe(true);
@@ -164,6 +187,8 @@ describe("getting them started", () => {
     const notice = must(toasts.value.find((x) => x.text === "Ben has a first task and a hello with you"));
     await act(async () => { notice.onAction?.(); }); await flush(20);
     expect([Object.keys(portal.rooms.schedule), Object.keys(portal.rooms.starters), toasts.value.some((x) => x.text === "Taken back")]).toEqual([[], [], true]);
+    // Ben is as new as before, so Home says it again.
+    expect(card()?.querySelector("h2")?.textContent).toBe("Ben joined Design");
     expect((portal.answers["workspaces/ws/board"] as { tasks: { assignee: string | null }[] }).tasks[0].assignee).toBeNull();
   });
   it("says that somebody was faster, reads the board again and keeps what was typed", async () => {
@@ -175,9 +200,37 @@ describe("getting them started", () => {
     await click(button("Give the task"));
     await flush(20);
     expect(must(dialog()).textContent).toContain("Somebody took “Write the plan” a moment ago. Choose another task.");
-    expect([writes(), must(dialog()).querySelector("textarea")?.value, must(dialog()).querySelectorAll("input[name=first-day-task]").length]).toEqual([["PATCH tasks/t1"], "Hi Ben", 2]);
+    expect([writes(), must(dialog()).querySelector("textarea")?.value, must(dialog()).querySelectorAll("input[name=first-day-task]").length]).toEqual([["PATCH tasks/t1"], "Hi Ben", 3]);
     expect(button("Leave the words")).toBeTruthy();
   });
+  it("lets a task be written where the board has none free, puts it on the board for them, and the notice takes it off again", async () => {
+    portal.answers["workspaces/ws/board"] = { doneColumn: "done", tasks: [task("t1", "Taken", "user:u_me")] };
+    await joinedNow();
+    await click(button("Get Ben started…", card()));
+    const box = () => must(dialog()).querySelector<HTMLInputElement>("input[type=text]");
+    expect([must(dialog()).querySelectorAll("input[name=first-day-task]").length, must(must(box()).closest("fieldset")).textContent]).toEqual([0, "A first taskThe board has no free task. This one goes on it with their name."]);
+    await act(async () => { const el = must(box()); el.value = "  Read   the brief "; el.dispatchEvent(new Event("input", { bubbles: true })); });
+    await click(button("Give the task"));
+    expect(portal.calls[0]).toEqual({ method: "POST", path: "workspaces/ws/tasks", body: { title: "Read the brief", assignee: "user:u_ben" } });
+    expect(portal.calls[1].body).toMatchObject({ ops: [{ value: { task: { id: "t_new", title: "Read the brief" } } }] });
+    await act(async () => { must(toasts.value.at(-1)?.onAction)(); }); await flush();
+    expect(portal.calls.map((c) => c.method)).toEqual(["POST", "POST", "DELETE", "POST"]);
+  });
+
+  it("offers a new task beside the ones on the board, and keeps it when the team could not be reached", async () => {
+    await joinedNow();
+    await click(button("Get Ben started…", card()));
+    expect(must(dialog()).querySelector("input[type=text]")).toBeNull();
+    await click(radio("A new task"));
+    const box = () => must(must(dialog()).querySelector<HTMLInputElement>("input[type=text]"));
+    await act(async () => { box().value = "Meet the client"; box().dispatchEvent(new Event("input", { bubbles: true })); });
+    portal.refuse = "tasks";
+    await click(button("Give the task"));
+    expect([box().value, radio("A new task")?.checked, must(dialog()).textContent?.includes("the task may be on the board all the same")]).toEqual(["Meet the client", true, true]);
+    await click(radio("No task"));
+    expect(must(dialog()).querySelector("input[type=text]")).toBeNull();
+  });
+
   it("leaves nothing when a part does not go through", async () => {
     await open();
     await click(radio("Write the plan"));
