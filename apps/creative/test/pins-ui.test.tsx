@@ -105,7 +105,7 @@ describe("comment pins", () => {
     const room = await open({ labsPins: true }, [{ id: "p:a", value: { t: "pin", on: { card: "c1" }, text: "Too small?", by: ana, at: 5 } }]);
     const reply = () => dialog()?.querySelector<HTMLTextAreaElement>('[aria-label="Reply"]'), send = () => [...(dialog()?.querySelectorAll("button") ?? [])].find((b) => b.textContent === "Reply");
     await act(async () => { pins()[0]?.click(); }); await settle();
-    await type(reply()!, "Not for a first try");
+    await type(reply() as HTMLTextAreaElement, "Not for a first try");
     const may = (yes: boolean) => act(async () => { room.readOnly = !yes; room.change(); });
     await may(false);
     expect(reply()?.value).toBe("Not for a first try"); expect(send()?.disabled).toBe(true);
