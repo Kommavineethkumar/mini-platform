@@ -745,7 +745,7 @@ export function statusLine(summary: RemoteSummary | null, pins: Pins = {}, pref?
   const tooltipBits = [
     name ? `${following ? "Following" : "Pinned to"} ${name}` : "Remote is ready",
     pinCount ? plural(pinCount, "pinned shortcut") : "",
-    devices ? `${plural(devices, "phone")} paired` : "",
+    devices ? `${plural(devices, "phone")} connected` : "",
   ].filter(Boolean);
   if (devices > 0 || summary?.relayConnected) {
     return { text: clip(name ? `Remote · ${name}` : "Remote · Live", STATUS_MAX_CHARS), icon: "qr", tint: "ok", tooltip: tooltipBits.join(" · ") };

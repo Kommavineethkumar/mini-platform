@@ -2733,7 +2733,7 @@
     },
     {
       "id": "agent.health.printout.v1",
-      "title": "Run health printout",
+      "title": "Check how recent agent runs went",
       "description": "Diagnostic for the owner: which health rules fired on the last runs, as ids and counts only. The first call also records health stamps for finished runs that have none.",
       "input": {
         "type": "object",
@@ -5436,6 +5436,13 @@
       "type": "boolean",
       "title": "Suggest skills for repeated tasks",
       "description": "When you ask for the same kind of task several times, offer to save it as a skill. Nothing is sent to a model until you say yes.",
+      "default": true
+    },
+    {
+      "key": "suggestIdeas",
+      "type": "boolean",
+      "title": "Suggest what to ask",
+      "description": "A new chat offers a few things to ask, such as getting ready for a trip that is near. Worked out on this device; no model is asked.",
       "default": true
     },
     {

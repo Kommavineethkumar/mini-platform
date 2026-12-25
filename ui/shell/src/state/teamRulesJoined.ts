@@ -3,7 +3,7 @@
 // Mini that notices, once for the whole team. Home's own news of who joined (firstDay.ts) is for people to act on, and goes on by itself.
 import type { CollabScope, MiniEvent } from "@mini/types";
 import { CORE_APP } from "@mini/types/coreRoom";
-import { JOINED_DAYS, runId, runsOf } from "@mini/types/teamRules";
+import { JOINED_DAYS, runId, seenTo } from "@mini/types/teamRules";
 import { readCoreRoom } from "./coreRooms";
 import { mayTake } from "./firstDay";
 import { crewChanged, membersIn } from "./firstDayStore";
@@ -60,7 +60,7 @@ async function inPlace(scope: CollabScope, more: { left: number }): Promise<void
   const due = fresh.flatMap((m) => rules.flatMap((rule) => (was?.rules.includes(known(rule)) ? [{ rule, m, what: `joined\u0000${m.userId}` }] : [])));
   let all = true;
   if (due.length) {
-    const seen = new Set(runsOf((await readCoreRoom(scope, "ruleruns"))?.entries ?? []).map((r) => r.id));
+    const seen = seenTo((await readCoreRoom(scope, "ruleruns"))?.entries ?? [], Date.now());
     for (const { rule, m, what } of due) {
       if (seen.has(runId(rule.id, what))) continue;
       const name = m.name.trim(), about = { item: { app: CORE_APP, key: `member:${m.userId}`, title: name }, words: name, tell: `${name} joined.`, holder: { id: m.userId, name }, now: null, day: "joined" as const };

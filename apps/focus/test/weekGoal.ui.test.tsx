@@ -72,6 +72,15 @@ describe("a goal for the week", () => {
     expect(stored()).toBeUndefined();
   });
 
+  it("ties what is wrong with the hours of one thing to its box", async () => {
+    host.store().set("focus.digests", [block("Spec", 100, at(3))]);
+    await mount();
+    await press("Set a goal for the week"); await press("Add Spec"); await write(".goal-thing input", "0"); await press("Save goal");
+    const box = root.querySelector<HTMLInputElement>(".goal-thing input");
+    expect(box?.getAttribute("aria-invalid")).toBe("true");
+    expect(document.getElementById(box?.getAttribute("aria-describedby") ?? "")?.textContent).toBe("Enter half an hour to 60 hours for Spec, or take it off.");
+  });
+
   it("is changed in the middle of the week, and removed, each with a way back", async () => {
     host.store().set("focus.weekGoal", { minutes: 480, things: [] });
     host.store().set("focus.digests", [block("Spec", 100, at(2))]);

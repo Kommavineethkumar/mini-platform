@@ -45,6 +45,7 @@ describe("lines", () => {
     expect(run("unique", "Milk\nmilk\nÉclair\néclair\nhttps://a.in/Xy\nhttps://a.in/xy")).toBe("Milk\nÉclair\nhttps://a.in/Xy\nhttps://a.in/xy");
   });
   it("takes the boxes of a checklist off too, and leaves brackets that are none", () => {
+    expect([run("flip", "\na\n\nb\nc\n\n"), change("b\nc\na", [{ do: "sort" }, { do: "flip" }])]).toEqual(["c\nb\n\na", "c\nb\na"]);
     expect(run("unmark", "- [ ] milk\n* [x] eggs\n☐ tea\n- [1] note\n[ ] alone")).toBe("milk\neggs\ntea\n[1] note\n[ ] alone");
   });
   it("numbers lines, and takes numbers and bullets off again", () => {

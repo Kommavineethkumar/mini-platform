@@ -48,14 +48,18 @@ function Section({ store, kind, words, title, sub, label, button, siteId, note, 
   const box = useRef<HTMLElement>(null), stops = useWordStops();
   useListMotion(box, words.map((w) => w.id));
   const add = async () => {
-    if (busy) return;
+    if (busy || !text.trim()) return;
+    const from = document.activeElement;
     const why = wordProblem(text.trim());
     setProblem(why);
     if (why) return;
     setBusy(true);
     const done = await store.addWord({ kind, text: text.trim(), ...(siteId ? { siteId } : {}) });
     setBusy(false);
-    if (done) setText("");
+    if (!done) return;
+    setText("");
+    // The button turns off with the empty field: a keyboard that is still on it goes on with the next word.
+    if (from instanceof HTMLButtonElement && (document.activeElement === from || document.activeElement === document.body)) box.current?.querySelector<HTMLElement>("input")?.focus();
   };
   const remove = (w: WordSeen, at: number) => {
     void store.removeWord(w);
@@ -69,7 +73,7 @@ function Section({ store, kind, words, title, sub, label, button, siteId, note, 
       <p class="muted">{sub}</p>
       <div class="words-add">
         <Field ariaLabel={label} placeholder={label} value={text} error={problem ?? undefined} onInput={(v) => { setText(v); setProblem(null); }} onEnter={() => void add()} />
-        <Button disabled={!text.trim() || busy} busy={busy} onClick={() => void add()}>{button}</Button>
+        <Button disabled={!text.trim()} busy={busy} onClick={() => void add()}>{button}</Button>
       </div>
       {words.length > 0 && (
         // biome-ignore lint/a11y/noRedundantRoles: a list without bullets loses its role in Safari

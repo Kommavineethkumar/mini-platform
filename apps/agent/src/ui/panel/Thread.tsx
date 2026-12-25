@@ -9,6 +9,7 @@ import { useEffect, useId, useMemo, useReducer, useRef, useState } from "preact/
 import { withoutBlock } from "../../core/compare";
 import type { Conversation, Run, Step } from "../../core/types";
 import { OtherModel, WaitWords } from "../run/ModelDown";
+import { useScrollStop } from "../keyFocus";
 import { runFailure } from "../runFailure";
 import { AfterChanges } from "../afterChanges";
 import { AppsUsed } from "../AppsUsed";
@@ -557,12 +558,14 @@ export function AllowedLine({ c, run, request }: { c: Controller; run: Run; requ
 function Asked({ at, text }: { at: number; text: string }) {
   const ref = useRef<HTMLDivElement>(null);
   useSentMotion(ref, at);
+  const words = useRef<HTMLDivElement>(null);
+  useScrollStop(words, { role: "group", label: "Your message" }, text);
   const when = new Date(at);
   return (
     <div ref={ref} class="pn-ask">
       <h2 class="visually-hidden">You said</h2>
       <time class="pn-when" dateTime={when.toISOString()} title={when.toLocaleString()}>{ago(at)}</time>
-      <div class="pn-prompt">{text}</div>
+      <div ref={words} class="pn-prompt">{text}</div>
     </div>
   );
 }

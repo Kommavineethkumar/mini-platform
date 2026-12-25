@@ -36,7 +36,7 @@ export interface UndoDue { kind: "due"; id: string; title: string; from: string 
 /** A task nobody had, taken by the person in its menu. */
 export interface UndoMine { kind: "mine"; id: string; title: string; expires: number }
 /** A deleted task. From the personal board: as it was, kept only while the bar shows, never stored. From a team's: null, the Portal keeps it. */
-export interface UndoDelete { kind: "delete"; id: string; title: string; deleted: DeletedTask | null; /** Where it came from (useArrivals.ts), put back with it. */ from?: Origin | undefined; /** It was a request (forms.ts), and this is who asked. */ asker?: string; expires: number }
+export interface UndoDelete { kind: "delete"; id: string; title: string; deleted: DeletedTask | null; /** Where it came from (useArrivals.ts), put back with it. */ from?: Origin | undefined; /** It was a request (forms.ts), and this is who asked and is told, "" when they are not on the board any more. */ asker?: string; expires: number }
 /** Tasks added in one press, from a list or from what another app sent. `updatedAt`: as they were made; one changed since stays. */
 export interface UndoAdded { kind: "added"; id: string; title: string; to: string; made: { id: string; updatedAt: number }[]; /** One line as a task (Labs, TaskLine.tsx): the time set aside for it, or why there is none. */ plan?: LinePlan; expires: number }
 /** A project set up on the personal board (projectPlan.ts). `id` is its milestone. */
@@ -74,7 +74,7 @@ export function undoLive<U extends UndoStep>(u: U | null, now: number): u is U {
 /** "Moved to Review", or "Reordered in Review" when the card stayed in its column. */
 export function undoMessage(u: Exclude<UndoStep, TimeOffer>): string {
   if (u.kind === "freed") return freedWords(u.freed);
-  if (u.kind === "delete") return u.asker ? `Turned down, ${u.asker} is told` : "Deleted";
+  if (u.kind === "delete") return u.asker ? `Turned down, ${u.asker} is told` : u.asker === "" ? "Turned down" : "Deleted";
   if (u.kind === "added") return addedWords(u);
   if (u.kind === "project") return `Added ${u.made.added.length} tasks`;
   if (u.kind === "mine") return "Assigned to you";

@@ -253,7 +253,11 @@ export const firstRunFocusAgent = signal(false);
 /** What that choice offers: whichever of Browser, Editor and Agent can be opened here. */
 export const firstRunOffer = computed(() => firstRunChoices(launchable.value.map((a) => ({ id: a.id, name: a.manifest.name }))));
 /** What there is to do here ("Plan my week"): the goals whose apps are installed or come with Mini. The choice offers these before app names. */
-export const firstRunGoals = computed(() => (firstRunChoice.value ? goalsHere(launchable.value.map((a) => a.id), bundledApps.value.keys()) : []));
+export const firstRunGoals = computed(() => {
+  const goals = firstRunChoice.value ? goalsHere(launchable.value.map((a) => a.id), bundledApps.value.keys()) : [];
+  // Asking the Agent is one choice among goals. With no other goal to start, the apps themselves say more.
+  return goals.some((g) => g.id !== "ask") ? goals : [];
+});
 /** The choice is on screen: asked for, nothing open yet, and something to offer. It stands in for the empty pane, which steps aside. */
 export const firstRunShown = computed(() => firstRunChoice.value && layout.value.items.length === 0 && (firstRunGoals.value.length > 0 || firstRunOffer.value.length > 0));
 /** The sidebar's width when the person has not dragged it (the design's 252 px; releases before 0.2 stored 238). */
@@ -986,6 +990,8 @@ export function openView(req: OpenRequest): string | null {
   }
   let viewId = req.viewId;
   let slot = req.slot;
+  /** A view opened with what an app sent it: with no room for one more pane it takes the place of a neighbour, never of the one sent from. */
+  let sheet = false;
   if (req.appId !== CORE) {
     const app = appById.value.get(req.appId);
     if (!app || !app.enabled) { toast("That app is not available in this workspace.", { icon: "warn" }); return null; }
@@ -1003,7 +1009,7 @@ export function openView(req: OpenRequest): string | null {
     }
     // A view an app opens with what it was sent (`unlisted`: a save sheet, never a destination of its own) opens beside
     // what is in front instead of replacing it, so closing it gives the space back to the app the person was in.
-    if (view.unlisted === true && slot === "pane" && !req.placement && !req.newInstance) req = { ...req, placement: "beside" };
+    if (view.unlisted === true && slot === "pane" && !req.placement && !req.newInstance) { sheet = true; req = { ...req, placement: "beside" }; }
     // A pane that arrives with the light (state/glowOpen.ts) was opened by an app, not by the person: it comes beside what they
     // are looking at, never in its place (the Agent's own chat, when that is the one pane open).
     if (req.arrive && slot === "pane" && !req.placement && !req.newInstance && req.column === undefined && req.index === undefined) req = { ...req, placement: "beside" };
@@ -1090,7 +1096,7 @@ export function openView(req: OpenRequest): string | null {
   const r = lOpen(
     layout.value,
     { appId: req.appId, viewId: viewId, slot, params: req.params, newInstance: req.newInstance || named, id: reuse ?? (isRuntimeWindow ? runtimeItemId() : undefined) },
-    { focusedId: focusedId.value, placement: req.placement ?? (req.newInstance ? "beside" : undefined), column: req.column, index: req.index, ...(req.arrive ? { full: { panes: maxPanes.value, stays: focusedId.value } } : {}) },
+    { focusedId: focusedId.value, placement: req.placement ?? (req.newInstance ? "beside" : undefined), column: req.column, index: req.index, ...(req.arrive || sheet ? { full: { panes: maxPanes.value, stays: focusedId.value } } : {}) },
   );
   if (!r.id) return null;
   // Opening a view that is already open re-focuses it; its running iframe read `init.view.params` once, so hand it the new ones.

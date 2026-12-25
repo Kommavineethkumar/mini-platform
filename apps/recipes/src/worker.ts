@@ -1,6 +1,7 @@
 // Headless Recipes actions (the host's QuickJS runtime). The views, Mini's agent, external agents and the host's
 // scheduler all go through these. Storage is `storage.kv` (per app × workspace); steps call other apps' actions
 // through the dispatcher as this app, so the person's rules apply.
+import { linkedItems, mineKey, whoAsksLinked } from "@mini/sdk/linked";
 import { defineWorker } from "@mini/sdk/worker";
 import {
   expectedProblem,
@@ -163,6 +164,10 @@ import { countOnly, isPrivateRead, personStarted, personsRoutine, saidWho } from
 import { asAsked, fromTeamIn, teamNote } from "./teamAsks";
 import { NOT_IN_YOUR_PLACE, anotherApp, changesRecipes, forAnotherApp, isTeamStep, savedByOf, startedByOf, startsAgent, startsOwn, teamSaveRefused, withoutTeam } from "./teamSteps";
 import { recipePageLinks } from "./pageLinks";
+import { scheduleWords } from "./routineWords";
+import { roomHere } from "@mini/sdk/teamCopy";
+import { TEAM_ROOM, teamList } from "./teamRecipes";
+import { resultList } from "./teamResults";
 import { isPageLinksActor } from "@mini/sdk/page-links";
 import { definitionDigest } from "@mini/sdk/runs";
 import { setRest } from "@mini/sdk/openItems";
@@ -2342,6 +2347,22 @@ export default withWholeText(defineWorker<RecipesActions>({
   /** kept.items v1: the recipes Recipes keeps, as rows for Notes' shelf (noteRuns.ts `keptList`). Read-only. */
   async "recipes.kept.list.v1"(input, ctx) {
     return keptList(await allRecipes(ctx), input);
+  },
+
+  /**
+   * What a recipe or a routine is called, for links from other apps (developer/linked-items.md): never what starts a routine but its
+   * times, since that can name a folder or a page. What the team shares is told to the person alone: no action here tells an agent of it.
+   */
+  async "recipes.linked.items.v1"(input, ctx) {
+    const who = whoAsksLinked(ctx.actor, ctx.task);
+    const [recipes, routines, team] = await Promise.all([allRecipes(ctx), listRoutinesOnly(ctx), who === "person" ? roomHere(ctx, TEAM_ROOM, () => null).then((r) => r?.entries ?? []) : []]);
+    return linkedItems(input, [
+      ...recipes.filter((r) => !r.builtin).map((r) => ({ key: mineKey(r.id), title: r.title, kind: "Recipe" })),
+      ...routines.map((r) => ({ key: mineKey(r.id), title: r.label, kind: "Routine", detail: scheduleWords(r.schedule) })),
+      ...teamList(team, "").map((t) => ({ key: t.key, title: t.opened.recipe.title, kind: "Recipe", detail: "Shared with your team" })),
+      ...resultList(team, "").map((r) => ({ key: r.key, title: r.title, kind: "Result", detail: "Shared with your team" })),
+      ...recipes.filter((r) => r.builtin).map((r) => ({ key: mineKey(r.id), title: r.title, kind: "Recipe", detail: "Ready-made" })),
+    ]);
   },
 
   /**

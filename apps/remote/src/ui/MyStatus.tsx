@@ -22,7 +22,7 @@ const UNTIL: { value: StatusUntil; label: string }[] = [
   { value: "hour", label: "For an hour" }, { value: "tomorrow", label: "Until tomorrow" }, { value: "clear", label: "Until I clear it" },
 ];
 /** It was paired with less than full access. */
-const MAY_NOT = "This phone may not do that. Pair it again with full access to set your status from it.";
+const MAY_NOT = "This phone may not do that. Connect it again with full access to set your status from it.";
 
 export function MyStatus({ digest, online, send, haptic, newId = newCmdId }: MyStatusProps) {
   const [open, setOpen] = useState(false);

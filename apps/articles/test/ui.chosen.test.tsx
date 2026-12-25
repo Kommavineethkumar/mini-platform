@@ -142,6 +142,19 @@ it("the page: add with Enter, see what a word caught, remove, undo, and the keyb
   expect(document.activeElement?.hasAttribute("data-row")).toBe(true);
 });
 
+it("a word added with its button leaves the keyboard on the field for the next one, or on the button when it was not kept", async () => {
+  await start({ params: { words: true } });
+  const field = () => must(document.querySelector<HTMLInputElement>('[aria-label="A word to leave out"]'));
+  await type("A word to leave out", "council");
+  await press("Leave out");
+  expect(calls("articles.words.add.v1")).toHaveLength(1);
+  expect([field().value, document.activeElement]).toEqual(["", field()]);
+  host.now.fail.set("articles.words.add.v1", new Error("The disk is full."));
+  await type("A word to leave out", "ferry");
+  await press("Leave out");
+  expect([field().value, document.activeElement?.textContent]).toEqual(["ferry", "Leave out"]);
+});
+
 it("says what is wrong with a word before anything is sent", async () => {
   await start({ params: { words: true } });
   await type("A word to leave out", "a");
@@ -158,7 +171,7 @@ it("a site followed for a few words: chosen from its page, and said there", asyn
   await type("A word you follow this site for", "ferry");
   await press(must(all('[aria-labelledby="words-only"] button').find((b) => b.textContent === "Add")));
   expect(calls("articles.words.add.v1")).toEqual([{ kind: "only", text: "ferry", siteId: "harbourledger" }]);
-  await key("Escape");
+  await press("Back");
   expect(text()).toContain("Only posts that mention ferry come under New.");
   expect(document.activeElement).toBe(document.querySelector(".to-words"));
   expect(row(LEDGER(0)).closest(".row")?.textContent).toContain("Has none of your words for this site");

@@ -78,6 +78,8 @@ const choose = async (what: string) => { await key("k", { ctrlKey: true }); awai
 const opened = () => layout.value.items.map((i) => [i.appId, (i.params as Record<string, unknown> | undefined)?.[SHARED_PARAM]]);
 
 beforeEach(() => {
+  // The middle of the day: "an hour ago" is still today when the tests run just after midnight.
+  vi.useFakeTimers({ toFake: ["Date"], now: new Date().setHours(12, 0, 0, 0) });
   vi.stubGlobal("fetch", vi.fn(async () => new Response("{}", { headers: { "content-type": "application/json" } })));
   Object.assign(portal, { rooms: {}, asked: [], down: false });
   localStorage.clear(); foundWords.value = []; copied = []; sent.length = 0; toasts.value = []; labBar.value = false;
@@ -88,6 +90,7 @@ beforeEach(() => {
   root = document.createElement("div"); document.body.appendChild(root); paletteOpen.value = true;
 });
 afterEach(async () => {
+  vi.useRealTimers();
   act(() => render(null, root)); root.remove(); paletteOpen.value = false;
   __resetPeopleHereForTests();
   for (const id of [...sharedViews.value.keys()]) sharedForgot(id);

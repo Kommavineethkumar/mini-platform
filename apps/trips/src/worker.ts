@@ -1,12 +1,12 @@
 import type { KeptList, KeptListInput } from "@mini/sdk/kept";
 import { type DatesInput, type DatesList, datesInRange, datesRefused, mayReadDates, parseDatesInput } from "@mini/sdk/dates";
-import { linkedItems, mineKey, whoAsksLinked, type LinkedItem } from "@mini/sdk/linked";
+import { linkedItems, whoAsksLinked, type LinkedItem } from "@mini/sdk/linked";
 import type { LauncherAnswer, WidgetChoice, WidgetData } from "@mini/types";
 import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
 import { type Also, besideChanged, besideGone, besideNew, follow, type Invoke, putOn, takeOff } from "./alongside";
 import { nextWidget, openScreen, tripChoices, type Glimpse } from "./cards";
 import {
-  compareTrips, duplicate, emptyContents, findTrip, full, isAhead, isTheirs, line, movedAlong, NAME_MAX, parseDay, parsePackLine, parsePlanLine, noteChanged, pickByName, plural, problem, rowOf, setAside, takeOut, TRIPS_MAX, turnBack, withBooking, withPack, withPlan, withTrip, written,
+  compareTrips, duplicate, emptyContents, findTrip, full, isAhead, isTheirs, line, linkKey, movedAlong, NAME_MAX, parseDay, parsePackLine, parsePlanLine, noteChanged, pickByName, plural, problem, rowOf, setAside, takeOut, TRIPS_MAX, turnBack, withBooking, withPack, withPlan, withTrip, written,
   bringsOf, FOR_MAX, forSelf, type Booking, type BookingFields, type Contents, type PackFields, type PackItem, type PlanFields, type PlanItem, type Teammate, type Trip, type TripFields, type TripRow, type TripTeam, type Todo,
 } from "./core";
 import { dateText, daysBetween, dayTitle, localDay, localTime } from "./days";
@@ -26,7 +26,7 @@ import { freeSeats, withMe, withSeats } from "./seats";
 import { leftToBook, withTaker } from "./toBook";
 import { byDue, dueNear, leftToDo, todoOut, withDoer, withDone, withTodo, type TodoOut } from "./todo";
 import { same } from "./team";
-import { addTrip, change, deleteTrip, newId, readGone, readIn, readLists, readOne, readTrips, removeList, restoreTrip, markScheduled, openTrip, writeList } from "./store";
+import { addTrip, change, deleteTrip, newId, readGone, readIn, readLists, readOne, readSeen, readTrips, removeList, restoreTrip, markScheduled, openTrip, writeList } from "./store";
 
 /** How to take a change back: one of these actions with its input (CONTRACT, "Undo from the bar"). The view's toast runs it too. */
 export interface Undo { action: string; input: Record<string, unknown>; title: string }
@@ -536,11 +536,12 @@ export default defineWorker<Actions>({
     return { icon: "map", dates: datesInRange(tripDates(trips.map((trip) => ({ trip, contents: forSelf(inside.get(trip.id) ?? emptyContents(), trip.team?.self.id) }))), range) };
   },
 
-  // By name and dates alone: the list it is shown in may be on a shared screen. A trip that a team shares is not the person's own to link.
+  // By name and dates alone: the list it is shown in may be on a shared screen.
   async "trips.linked.items.v1"(input, ctx) {
     whoAsksLinked(ctx.actor, ctx.task);
-    const day = today(), own = (await readTrips(ctx)).filter((t) => !t.team).map((t) => rowOf(t, day)).sort(compareTrips);
-    return linkedItems(input, own.map((r) => ({ key: mineKey(r.id), title: r.name, kind: "Trip", detail: r.dates ?? r.when })));
+    const day = today(), rows = (await readSeen(ctx)).map((t) => rowOf(t, day)).sort(compareTrips);
+    // Asked by keys, a trip of the person's own that they share here answers to the team's key too: "Copy link" gives that one.
+    return linkedItems(input, rows.flatMap((r) => (input?.keys && r.shared?.mine ? [linkKey(r), r.id] : [linkKey(r)]).map((key) => ({ key, title: r.name, kind: "Trip", detail: r.dates ?? r.when }))));
   },
 
   async "trips.remind.v1"(_input, ctx) {

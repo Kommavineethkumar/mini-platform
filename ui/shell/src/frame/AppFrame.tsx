@@ -20,7 +20,7 @@ import { otherPaneOf, paneIdOf } from "../state/otherWorkspaceModel";
 import { expectBesideOpen } from "../state/besideOpen";
 import { isHere, sayNoRoomBeside } from "../state/otherWorkspace";
 import { activeContext, closeViewGlided, connection, contexts, expectQuietOpen, handoffTaken, isRuntimeWindow, retargetOpenView, dragging, finishTabDrag, focused, focusView, islands, openView, openViewUndoable, pendingRequests, resolvedTheme, reviewRequestId, sidebarMode, sidebarShown, sidebarSheet, sidebarWidth, sidebarToggleStyle, layout, titles, failToast, toast } from "../state/store";
-import { startGoalFor } from "./goalCommands";
+import { startGoalFor, startIdeaFor } from "./goalCommands";
 import { answerInPlace } from "../pages/requests/route";
 import { openConnectModel } from "../state/connectModel";
 import { openRulesFor } from "../state/teamRulesOpen";
@@ -66,6 +66,7 @@ import { askShared, sharedDid, sharedForgot, sharedGone, sharedInfoOf, sharedSai
 import { linkableSaid } from "../state/linkedItems";
 import { onRenewTokens } from "../state/frameTokens";
 import { FrameToken } from "./frameToken";
+import { frameHidden } from "./focusKeeper";
 import { startFrameTimer, type FrameTimer } from "../state/frameTiming";
 import { frameIdentities, frameIdentity } from "../state/frameLru";
 import { sameContext } from "../state/contextSwitch";
@@ -340,6 +341,7 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
     keepClearShown(item.id);
     const ctx = frameById(item.id);
     if (!shown) releaseHold.current?.(); // a hidden frame has no menu open, ready or not
+    if (!shown && ref.current) frameHidden(ref.current);
     if (!ctx?.ready) return;
     if (!shown) { micBridge.release(micFrameOf(ctx), "clip"); clearLassoSelection(app.id); }
     const visible = shown && document.visibilityState === "visible";
@@ -807,6 +809,8 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
             if (inPlace) reviewRequestId.value = inPlace;
             // A goal pressed on the Dashboard's first card whose app is not here yet: added and opened as first run does it.
             else if (startGoalFor(a.id, msg.view, params)) break;
+            // The same for something the Agent can do, whose app is not here yet.
+            else if (startIdeaFor(a.id, msg.view, params)) break;
             // Round two hundred and fourteen (TRUST-SPEC.md 6.11): a link to one Trust line (a step's "Allowed by your yes"
             // mark) opens the ledger's sheet over the pane whose app the line reaches, with a split pane open, not Settings.
             else if (msg.view === "settings" && !msg.context && !msg.slot && !msg.newInstance && !msg.instance && openLedgerLinkInPane(params)) break;

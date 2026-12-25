@@ -40,6 +40,27 @@ it("does not fold while there is a table to pick", async () => {
   expect(root.querySelector('.bo-tables[aria-label="Pick a table"]')).not.toBeNull();
 });
 
+it("lets the keyboard go from the note's field to Send while the clock ticks, and back to Note when it is put away", async () => {
+  vi.useFakeTimers({ now: start });
+  try {
+    await act(() => render(
+      <BreakoutBar b={b} seat={null} people={new Map()} fills={new Map()} me={by} view="all" canRun hueOf={() => 1}
+        onView={vi.fn()} onJoin={vi.fn()} onAddTime={vi.fn()} onNote={vi.fn()} onBack={vi.fn()} />, root));
+    const named = (text: string) => [...root.querySelectorAll<HTMLButtonElement>("button")].find((x) => x.textContent === text);
+    await act(() => { named("Note")?.click(); });
+    const field = root.querySelector<HTMLInputElement>('[aria-label="Note to every table"]');
+    expect(document.activeElement).toBe(field);
+    await act(() => { if (field) { field.value = "One minute"; field.dispatchEvent(new Event("input", { bubbles: true })); } });
+    named("Send to every table")?.focus();
+    await act(() => { vi.advanceTimersByTime(3000); });
+    expect(document.activeElement).toBe(named("Send to every table"));
+    field?.focus();
+    await act(() => { field?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
+    expect(root.querySelector('[aria-label="Note to every table"]')).toBeNull();
+    expect(document.activeElement).toBe(named("Note"));
+  } finally { vi.useRealTimers(); }
+});
+
 it("gives every strip the same place, room and corners", () => {
   const css = readFileSync(resolve(__dirname, "../src/styles.css"), "utf8");
   expect(css).toMatch(/:is\(\.round-bar, \.guide-line, \.bo-bar, \.calm-band, \.plan-path, \.days, section\.warm\) \{ margin: [^;]+; padding: [^;]+; border-radius: [^;]+; \}/);

@@ -150,7 +150,7 @@ function Start({ scope, busy, act, show, error, box, shut, words, place, all }: 
           <div role="status" class="look-there">{there && <p class="look-line">{there.look.by === scope.self?.id ? "You" : there.look.byName || "A teammate"} already started a look back on this. <Button size="sm" kind="ghost" onClick={() => show(into(there, scope))}>Open it</Button></p>}</div>
         </div>
         <Select label="Closes" value={closes} disabled={busy} onChange={setCloses} options={[...times.map((c) => ({ value: c.id, label: c.label })), { value: "", label: "When I close it" }]} />
-        <p class="look-line">Everyone in {place} sees who wrote what.</p>
+        <p class="look-line" data-tells>Everyone in {place} sees who wrote what.</p>
         <ErrorNote error={error} />
       </div>
     </Dialog>
@@ -209,9 +209,10 @@ function Words({ scope, busy, act, show, error, box, shut, l, note }: Parts & { 
 // ------------------------------------------------------------------ a next step, on the board
 
 function NextForm({ scope, busy, act, show, error, box, shut, l, note, place }: Parts & { l: Looked; note: Note | null; place: string }) {
-  const id = l.look.id;
+  // The tasks there were when this came up: one that a teammate makes of the note meanwhile is said before a second one is made.
+  const id = l.look.id, [seen] = useState(() => ({ l, told: new Set<string>() }));
   const make = (title: string, who: Actor | null) => act(async () => {
-    const why = await makeNext(scope, l, note, title, who);
+    const why = await makeNext(scope, seen.l, note, title, who, seen.told);
     if (why) throw new Error(`Not made. ${why}`);
     announce(who ? `Task made for ${who.name}.` : "Task made.");
     show({ at: "one", id }, "#look-next");

@@ -999,7 +999,7 @@ export function Home({ room, state: rs, error, now, onOpen, inside, tileHere, re
         rs.readOnly ? <Empty icon="zap" title="No sessions yet" sub="Sessions your team starts show up here, for you to join." /> : (
           <section class="first-session" aria-label="No sessions yet">
             <h2>No sessions yet</h2>
-            <p class="muted">Name one above and its words pick the kind, or open one now.</p>
+            <p class="muted">Name one above, or open one of these.</p>
             {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops the list role of a list drawn without markers, so it is given back. */}
             <ul class="kinds-guide" role="list" aria-label="Kinds of session">
               {/* One press starts a session of that kind, through the same path as the form: with the title typed above,

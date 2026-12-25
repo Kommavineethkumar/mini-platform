@@ -670,4 +670,5 @@ it("calls an item's discussion what the item is called, and says it in words unt
   names = { v: 1, app: "dev.mini.notes", key: "budget", title: "Budget for the quarter" };
   await mount();
   await vi.waitFor(() => expect(text()).toContain("Ana Ruiz mentioned you in Budget for the quarter"));
+  expect([...root.querySelectorAll("button")].map(b => b.getAttribute("aria-label"))).toContain("Reply to Ana Ruiz in Budget for the quarter");
 });

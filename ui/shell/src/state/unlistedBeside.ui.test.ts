@@ -2,7 +2,7 @@
 // A view an app opens with what it was sent (`unlisted` in its manifest: a save sheet) opens beside what is in front,
 // never in its place, so closing the sheet gives the space back to the app the person was in. The apps are made up.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { apps, closeView, contexts, layout, openView } from "./store";
+import { apps, closeView, contexts, focusView, layout, openView } from "./store";
 import { columns, emptyLayout } from "./layout";
 
 vi.mock("../api/client", async (orig) => {
@@ -34,6 +34,16 @@ describe("an unlisted view", () => {
     closeView(sheet!);
     expect(shown()).toEqual(["dev.test.read/main"]);
     expect(layout.value.mode).toBe(1);
+  });
+
+  it("with no room for one more pane it takes the place of a neighbour, never of the app it was sent from", () => {
+    apps.value = [...apps.value, app("dev.test.two", "Two", [{ id: "main", title: "Two" }]), app("dev.test.three", "Three", [{ id: "main", title: "Three" }])];
+    const read = openView({ appId: "dev.test.read" });
+    openView({ appId: "dev.test.two", placement: "beside" });
+    openView({ appId: "dev.test.three", placement: "beside" });
+    focusView(read!);
+    openView({ appId: "dev.test.jot", viewId: "sheet", params: { text: "kept" } });
+    expect(shown()).toEqual(["dev.test.read/main", "dev.test.jot/sheet", "dev.test.three/main"]);
   });
 
   it("a listed view still takes the place of the app in front", () => {

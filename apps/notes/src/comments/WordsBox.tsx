@@ -67,7 +67,8 @@ export function WordsBox({ label, placeholder, verb, draft, people, busy, blocke
       <div class="nc-acts">
         {beside}
         {onCancel && <Button size="sm" kind="ghost" onClick={onCancel}>Cancel</Button>}
-        <Button size="sm" {...(quiet ? {} : { kind: "primary" as const })} disabled={!ready} title={formatShortcut("Mod+Enter")} onClick={onSend}>{busy ? "Sending…" : verb}</Button>
+        {/* It is off while it sends, and then has nothing to send: the keyboard goes to the box, as after the shortcut. */}
+        <Button size="sm" {...(quiet ? {} : { kind: "primary" as const })} disabled={!ready} title={formatShortcut("Mod+Enter")} onClick={() => { box.current?.focus({ preventScroll: true }); onSend(); }}>{busy ? "Sending…" : verb}</Button>
         {after}
       </div>
     </div>

@@ -2950,7 +2950,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
                 {draft.app?.lastReply !== undefined && (
                   <details class="bd-last">
                     <summary>Last reply</summary>
-                    <pre class="code mono ro">{draft.app.lastReply}</pre>
+                    <pre class="code mono ro" tabIndex={0} aria-label="Last reply, read only">{draft.app.lastReply}</pre>
                   </details>
                 )}
               </section>

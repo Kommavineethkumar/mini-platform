@@ -13,13 +13,13 @@ const shell = vi.hoisted(() => ({
   call: (_action: string, _input: unknown): Promise<unknown> => Promise.resolve(),
   listeners: new Map<string, Set<Listener>>(), ticks: [] as (() => void)[], setTitle: vi.fn(), view: { params: {} as Record<string, unknown> },
   settings: {} as Record<string, unknown>, cap: (_c: string, _op: string, _args: unknown): Promise<unknown> => Promise.resolve(), apps: [] as unknown,
-  handled: {} as Record<string, (input: unknown) => unknown>,
+  handled: {} as Record<string, (input: unknown) => unknown>, linkable: undefined as unknown, open: undefined as ((key: string) => void) | undefined,
 }));
 vi.mock("@mini/sdk", () => {
   const call = (action: string, input: unknown) => shell.call(action, input);
   return { mini: {
     app: { id: "dev.mini.keepintouch" }, context: { workspace: "local:ws_1" }, view: shell.view, ui: { setTitle: shell.setTitle },
-    typed: () => ({ call }), call,
+    typed: () => ({ call }), call, shared: { linkable: (i: unknown) => { shell.linkable = i; }, onOpen: (f: (key: string) => void) => { shell.open = f; return () => {}; } },
     handle: (name: string, fn: (input: unknown) => unknown) => { shell.handled[name] = fn; return () => { delete shell.handled[name]; }; },
     get settings() { return shell.settings; }, cap: (c: string, op: string, args: unknown) => shell.cap(c, op, args),
     updateSettings: async (patch: object) => { shell.settings = { ...shell.settings, ...patch }; return shell.settings; },
@@ -469,8 +469,12 @@ describe("the morning reminder", () => {
     await add("Ravi");
     await mount();
     await press("More"); await press("Remind me in the morning");
-    expect(has("Also tell me on Mondays")).toBe(false);
-    await press("Morning reminder"); await type("Time", "07:30"); await press("Also tell me on Mondays"); await press("Save");
+    // On already, as asked for; turned off, it has no time and no Mondays.
+    await press("Morning reminder"); expect(has("Also tell me on Mondays")).toBe(false);
+    await press("Morning reminder"); await type("Time", ""); await press("Save");
+    const time = document.querySelector('[role="dialog"] input[type="time"]');
+    expect([time?.getAttribute("aria-invalid"), document.getElementById(time?.getAttribute("aria-describedby") ?? "")?.textContent]).toEqual(["true", "Give a time, like 09:00."]);
+    await type("Time", "07:30"); await press("Also tell me on Mondays"); await press("Save");
     expect(dialog()).toBeNull();
     expect(plan.entries.get("morning")?.spec.at).toBe("07:30");
     expect(shell.settings).toEqual({ remind: true, remindAt: "07:30", remindHello: true });
@@ -525,5 +529,33 @@ describe("what moves", () => {
     expect(played).toContain([...page?.children ?? []].find((e) => e.textContent?.includes("Worth remembering")));
     expect(played).not.toContain(page?.querySelector(":scope > .kt-acts"));
     vi.restoreAllMocks();
+  });
+});
+
+describe("linked to something in another app", () => {
+  it("opens a person by their key, tells Mini that they can be linked, and says so when they are gone", async () => {
+    const { person: { id } } = await run("keepintouch.person.add.v1", { name: "Priya Raman" });
+    wide = true;
+    await mount(); expect(shell.linkable).toBeNull();
+    await act(async () => { shell.open?.(`mine:${id}`); }); await settle();
+    expect(document.querySelector("aside h2")?.textContent).toBe("Priya Raman");
+    expect(shell.linkable).toEqual({ key: `mine:${id}`, title: "Priya Raman" });
+    await press("Close"); expect(shell.linkable).toBeNull();
+    // A key without `mine:` is a team's, and is never looked up among the person's own.
+    for (const key of ["mine:nope", id]) { await act(async () => { shell.open?.(key); }); await settle(); expect(document.querySelector("aside")).toBeNull(); }
+    expect(document.body.textContent).toContain("That person is not there any more.");
+  });
+  it("takes nothing half written away: a line on a person's page, or an open form", async () => {
+    const { person: { id } } = await run("keepintouch.person.add.v1", { name: "Priya Raman" }), { person: { id: tomas } } = await run("keepintouch.person.add.v1", { name: "Tomas" });
+    const go = async (to: string) => { await act(async () => { shell.open?.(`mine:${to}`); }); await settle(); }, shown = () => document.querySelector("aside h2")?.textContent, BUSY = "Finish or close what is open in Keep in touch first.";
+    wide = true;
+    await mount(); await go(id);
+    const line = await type("Something worth remembering", "Got the flat");
+    await go(id); expect(document.body.textContent).not.toContain(BUSY);
+    await go(tomas); expect(document.body.textContent).toContain(BUSY);
+    expect([shown(), line.isConnected, line.value]).toEqual(["Priya Raman", true, "Got the flat"]);
+    await press("Add this note"); await go(tomas); expect(shown()).toBe("Tomas");
+    await press("Add person"); await type("Name", "Ada"); await go(id);
+    expect([shown(), dialog()?.querySelector("input")?.value]).toEqual(["Tomas", "Ada"]);
   });
 });

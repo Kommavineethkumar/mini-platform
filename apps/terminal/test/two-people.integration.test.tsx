@@ -43,11 +43,10 @@ describe.skipIf(!process.env.MINI_E2E_BINARY)("three people in one workspace", (
 
       // A changed app that writes under a teammate's name, or in place of what they shared.
       const forged = { v: 1, kind: "command", by: "Sam", at: Date.now(), command: "rm -rf /", output: "", left: 0, run: null, note: "" };
-      await changed.update(`s~forged0000~${t.of("Sam").id}`, forged);
+      await expect(changed.update(`s~forged0000~${t.of("Sam").id}`, forged)).rejects.toThrow("not_yours");
       await changed.update(`s~honest0000~${t.of("Kim").id}`, { ...forged, command: "true" });
       await has(s, "Kim's own", (x) => x.command === "true");
       for (const r of [s, k, v]) expect(r.list().map((x) => x.command)).not.toContain("rm -rf /");
-      await changed.remove(`s~forged0000~${t.of("Sam").id}`);
 
       // A reply from an older Terminal shows nowhere, and goes when who wrote it shares again.
       await changed.update(`r~old0000000~${t.of("Kim").id}`, { v: 1, kind: "reply", by: "Kim", at: Date.now(), to: first(s).key.slice(2), text: "from before" });
@@ -180,10 +179,9 @@ describe.skipIf(!process.env.MINI_E2E_BINARY)("three people in one workspace", (
       await kim.press("Close");
       await until("Kim's dialog to go", () => !dialog("Shared by Sam"));
 
-      // Only the sharer's own mark counts: one from Kim's changed app shows nowhere.
+      // Only the sharer's own mark counts: the Portal takes none from Kim's changed app.
       const mark = `w${String((tip.value as { share: string }).share).slice(1)}`;
-      await changed.update(mark, { v: 1, kind: "worked", by: "Sam", at: 1, pick: tip.id, command: `echo fixed > ${ran}` });
-      await until("the forged mark at the Portal", () => held.entries().some((e) => e.id === mark));
+      await expect(changed.update(mark, { v: 1, kind: "worked", by: "Sam", at: 1, pick: tip.id, command: `echo fixed > ${ran}` })).rejects.toThrow("not_yours");
 
       // Sam has it at his own prompt, where it waits for his Enter. Nothing is typed anywhere else.
       await sam.press(/^falseYou/);
@@ -435,8 +433,7 @@ describe.skipIf(!process.env.MINI_E2E_BINARY)("three people in one workspace", (
       const changed = await rawRoom(mk), sams = held.entries().find((e) => e.id.startsWith("t~") && e.by === t.of("Sam").id), kims = held.entries().find((e) => e.id.startsWith("t~") && e.by === t.of("Kim").id);
       if (!sams || !kims) throw new Error("no ticks");
       const forged = kims.id.replace(t.of("Kim").id, t.of("Sam").id);
-      await changed.update(forged, sams.value);
-      await until("the forged tick at the Portal", () => held.entries().some((e) => e.id === forged));
+      await expect(changed.update(forged, sams.value)).rejects.toThrow("not_yours");
       expect(said(vic, 1)).not.toContain("Sam");
       changed.close();
 

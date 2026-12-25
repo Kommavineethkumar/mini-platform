@@ -319,6 +319,21 @@ it("keeps an undo made during a slow save and checkpoints against the new disk v
   expect(disk["a.txt"]).toBe("saving this");
 });
 
+it("the notices that waited have the keyboard once they are asked for", async () => {
+  await click('.trow[title="a.txt"]');
+  replaceText("typed and kept");
+  expect(await checkpoint()).toEqual({ saved: true });
+  unmount(); await mount();
+  await vi.waitFor(() => expect(root.textContent).toContain("Restored unsaved draft"));
+  mocks.write.mockRejectedValueOnce(new Error("disk offline"));
+  await pressSave("Save");
+  await vi.waitFor(() => expect(root.querySelector(".ed-more-notices")).toBeTruthy());
+  expect(root.textContent).not.toContain("Restored unsaved draft");
+  root.querySelector<HTMLElement>(".ed-more-notices")?.focus();
+  await click(".ed-more-notices");
+  await vi.waitFor(() => expect(document.activeElement?.textContent).toBe("See changes"));
+});
+
 const goTo = async (path: string, line: number) => { await act(async () => { listeners.get("command")?.({ name: "view.params", args: { params: { path, line } } }); }); await flush(); await vi.waitFor(() => expect(cursorLine()).toBe(line)); };
 const long = (n: number) => `${Array.from({ length: n }, (_, i) => `row number ${i + 1}`).join("\n")}\n`;
 

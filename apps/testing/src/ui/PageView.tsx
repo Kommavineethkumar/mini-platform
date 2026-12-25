@@ -7,11 +7,12 @@ import { type Outcome, list } from "../core/run";
 import { secretName } from "../core/secrets";
 import type { Blank, PageRef, Req } from "../core/types";
 import type { Tests } from "../model";
-import { Mark, More, Waiting } from "./parts";
+import { Mark, More, useCame, Waiting } from "./parts";
 import { RowBar } from "./Rows";
 
 export function PageView({ m, req, page, outcome, narrow }: { m: Tests; req: Req; page: PageRef; outcome?: Outcome; narrow: boolean }) {
   const sending = m.state.sending[req.id], live = m.state.pages?.find((p) => p.id === page.check), gone = !!m.state.pages?.length && !live;
+  const came = useCame(sending !== undefined, outcome?.page && outcome, outcome?.page ? headOf(outcome.state === "passed", outcome.page.steps) : "");
   const set = (name: string, value: string) => m.change(req.id, (r) => (r.page ? { ...r, page: { ...r.page, blanks: r.page.blanks.map((b) => (b.name === name ? { ...b, value } : b)) } } : r));
   return (
     <>
@@ -23,6 +24,7 @@ export function PageView({ m, req, page, outcome, narrow }: { m: Tests; req: Req
           <MenuSep />
           <MenuItem icon="trash" danger onClick={() => { close(); m.remove(req.id); }}>Take out of this collection</MenuItem>
         </>}</More>
+        <p class="sr-only" role="status">{came}</p>
       </header>
       <RowBar m={m} />
       <section class="ts-ask" aria-label="Page check">
@@ -69,15 +71,16 @@ function NotRun({ m, why }: { m: Tests; why: string }) {
   );
 }
 
+const headOf = (ok: boolean, steps: PageStep[]): string => { const at = steps.findIndex((s) => s.state === "failed"); return ok ? "Passed" : at >= 0 ? `Failed at step ${at + 1}` : "Failed"; };
 const STATE = { passed: "Passed", failed: "Failed", skipped: "Not run" } as const;
 function PageResult({ m, outcome, said, steps }: { m: Tests; outcome: Outcome; said: string; steps: PageStep[] }) {
-  const ok = outcome.state === "passed", n = steps.filter((s) => s.state === "passed").length, at = steps.findIndex((s) => s.state === "failed");
+  const ok = outcome.state === "passed", n = steps.filter((s) => s.state === "passed").length;
   // The heading has the step already: the sentence says the reason alone.
   const why = (said || outcome.why || "").replace(/^Failed at step \d+: (.)/, (_, c: string) => c.toUpperCase());
   return (
     <section class="ts-sheet" aria-label="Result">
       <header class="ts-verdict">
-        <span class="ts-status" data-tone={ok ? "ok" : "bad"}>{ok ? "Passed" : at >= 0 ? `Failed at step ${at + 1}` : "Failed"}</span>
+        <span class="ts-status" data-tone={ok ? "ok" : "bad"}>{headOf(ok, steps)}</span>
         {outcome.ms !== undefined && <span class="ts-fact num">{sayMs(outcome.ms)}</span>}
         {ok && n > 0 && <span class="ts-fact">{n === 1 ? "1 step" : `${n} steps`}</span>}
         <span class="ts-gap" />

@@ -18,9 +18,9 @@ const APP = "dev.mini.agent", NAME_CHARS = 60, PAGE = 100, PAGES = 5;
 /** What just came may be ahead of the room it is about, so it is left alone this long. */
 export const YOUNG_MS = 20_000;
 
-export type News = "suggested" | "finished" | "wrong" | "answered" | "updated" | "asked" | "cant";
-/** Whose channel it goes in: about the person's shared chats, their questions, the chats they follow, or what they are asked to do. */
-export type About = "chats" | "questions" | "follows" | "steps";
+export type News = "suggested" | "finished" | "wrong" | "answered" | "updated" | "asked" | "cant" | "shown" | "question" | "ended";
+/** Whose channel it goes in: about the person's shared chats, their questions, the chats they follow, what they are asked to do, chats they were pointed to, or questions put to them. */
+export type About = "chats" | "questions" | "follows" | "steps" | "shown" | "asks";
 const WORDS: Record<News, string> = {
   suggested: "Suggested a message for your chat.",
   finished: "Finished a step in your chat.",
@@ -29,6 +29,9 @@ const WORDS: Record<News, string> = {
   updated: "Updated a chat you follow.",
   asked: "Asked you to take on a step of a shared chat.",
   cant: "Can't take on the step you asked for.",
+  shown: "Wants you to see a shared chat.",
+  question: "Would like you to answer a question.",
+  ended: "Says how a question you answered ended.",
 };
 const plainName = (name: string) => cleanLine(name, NAME_CHARS) || "Someone";
 /** Named so that the inbox reads as a sentence: "Ben mentioned you in chats shared by Asha". */
@@ -36,13 +39,17 @@ export const chatsOf = (name: string): string => `chats shared by ${plainName(na
 export const questionsOf = (name: string): string => `questions from ${plainName(name)}`;
 export const followsOf = (name: string): string => `chats ${plainName(name)} follows`;
 export const stepsOf = (name: string): string => `steps for ${plainName(name)}`;
+export const shownOf = (name: string): string => `chats for ${plainName(name)}`;
+export const asksFor = (name: string): string => `questions for ${plainName(name)}`;
 /**
  * Two people with one name would share a channel, and whoever writes there has read it. So each has one of their own towards the
  * other, by the order of their ids.
  */
 const callOf = (to: Person, from: Person): string => plainName(to.name) !== plainName(from.name) ? to.name : `${plainName(to.name)} (${to.id < from.id ? 1 : 2})`;
-const TITLES: Record<About, (name: string) => string> = { chats: chatsOf, questions: questionsOf, follows: followsOf, steps: stepsOf };
-const aboutOf = (news: News): About => news === "answered" ? "questions" : news === "updated" ? "follows" : news === "asked" ? "steps" : "chats";
+const TITLES: Record<About, (name: string) => string> = { chats: chatsOf, questions: questionsOf, follows: followsOf, steps: stepsOf, shown: shownOf, asks: asksFor };
+const ABOUT: Partial<Record<News, About>> = { answered: "questions", updated: "follows", asked: "steps", shown: "shown", question: "asks", ended: "asks" };
+/** Someone the list of members has no name for can be picked too, and is told as "a teammate". */
+const PICKED: readonly About[] = ["steps", "shown", "asks"];
 
 type Scope = Pick<CollabScope, "account" | "orgId" | "workspaceId" | "projectId" | "self">;
 type Api = Pick<MiniMessages, "at">;
@@ -62,7 +69,7 @@ export async function tellPerson(messages: Api | undefined, scope: Scope, to: Pe
   if (!from || !body) return true;
   try {
     const api = messages.at({ account: scope.account, org: scope.orgId });
-    const { id } = await api.create({ kind: "channel", title: TITLES[aboutOf(news)](callOf(to, scope.self)), scope: placeOf(scope), members: [], open: true, from });
+    const { id } = await api.create({ kind: "channel", title: TITLES[ABOUT[news] ?? "chats"](callOf(to, scope.self)), scope: placeOf(scope), members: [], open: true, from });
     const channel = api.open(id);
     try { await channel.send({ body, from }); } finally { channel.close(); }
     return true;
@@ -79,12 +86,12 @@ const keyIn = (body: string): string | undefined => {
  * What was dealt with in the Agent is read in the inbox too: this person's notices about `about`, up to the first one that still
  * waits. Resolves to true when a notice was too new to judge, so it is worth another look.
  */
-export async function clearTold(messages: Api | undefined, scope: Scope, about: About, names: readonly string[], waits: (key: string) => boolean, now = Date.now()): Promise<boolean> {
+export async function clearTold(messages: Api | undefined, scope: Scope, about: About, names: readonly string[], waits: (key: string, /** When the notice came. */ at: number) => boolean, now = Date.now()): Promise<boolean> {
   const me = scope.self && userAddress(scope.self.id);
   if (!messages || !scope.account || !me) return false;
   const api = messages.at({ account: scope.account, org: scope.orgId }), at = placeOf(scope);
   // Someone without a name in the list of members is asked as "a teammate".
-  const called = [...names, scope.self?.name ?? "", ...(about === "steps" ? ["a teammate"] : [])];
+  const called = [...names, scope.self?.name ?? "", ...(PICKED.includes(about) ? ["a teammate"] : [])];
   const titles = new Set(called.flatMap((n) => [n, `${plainName(n)} (1)`, `${plainName(n)} (2)`]).map(TITLES[about]));
   const all = (await api.conversations({ kind: "channel" })).filter((c) => c.open && c.unread > 0 && c.title !== undefined && titles.has(c.title) && c.scope.kind === at.kind && bare(c.scope.id) === at.id);
   let again = false;
@@ -99,7 +106,7 @@ export async function clearTold(messages: Api | undefined, scope: Scope, about: 
           if (m.mentions.includes(me)) {
             const key = keyIn(m.body), young = now - m.at < YOUNG_MS;
             // Whatever else someone wrote here by hand is theirs to read.
-            if (key === undefined || isAskKey(key) !== (about === "questions") || waits(key) || young) { held = true; again ||= young; break; }
+            if (key === undefined || isAskKey(key) !== (about === "questions" || about === "asks") || waits(key, m.at) || young) { held = true; again ||= young; break; }
           }
           read = m.seq;
         }

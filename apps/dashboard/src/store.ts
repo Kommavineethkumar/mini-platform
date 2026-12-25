@@ -745,7 +745,7 @@ export class Store {
       if (inst.ref.t === "action") { this.state(inst.id).value = { status: "ok" }; continue; }
       // What it can touch: a tile whose area was taken back is not scheduled, so nothing asks for it; what it showed stays.
       if (taken) { this.scheduler.remove(inst.id); const st = this.state(inst.id); if (st.value.busy) st.value = { ...st.value, busy: false }; continue; }
-      this.scheduler.add(inst.id, this.refreshSecOf(inst), () => this.load1(inst.id));
+      this.scheduler.add(inst.id, this.refreshSecOf(inst), () => this.load1(inst.id), inst.ref.t === "app" && !!this.host.widgetRead);
     }
     this.watchHost();
   }

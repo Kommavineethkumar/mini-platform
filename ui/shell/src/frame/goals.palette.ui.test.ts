@@ -10,7 +10,7 @@ import { api } from "../api/client";
 import { apps, contexts, firstRunChoice, layout, paletteOpen, skipOnboarding, toasts } from "../state/store";
 import { must } from "../testSupport";
 import { FirstRunChoice } from "./FirstRunChoice";
-import { GOALS_GROUP_KEY, startGoalFor, withGoals } from "./goalCommands";
+import { GOALS_GROUP_KEY, startGoalFor, startIdeaFor, withGoals } from "./goalCommands";
 import { Palette } from "./Palette";
 
 const { install, list, catalog } = vi.hoisted(() => ({ install: vi.fn(), list: { ids: [] as string[] }, catalog: vi.fn() }));
@@ -111,6 +111,13 @@ it("opens the goal although another read of the app list overtakes its own", asy
   await vi.waitFor(() => expect(open()).toEqual([["dev.mini.schedule", { startWith: "week" }]]));
 });
 
+it("opens both apps of a goal for the Dashboard's first card, the first one in front", async () => {
+  expect(startGoalFor("dev.mini.dashboard", "library", { goal: "read" })).toBe(true);
+  await flush();
+  expect(install).not.toHaveBeenCalled();
+  expect(open().map(([id]) => id)).toEqual(["dev.mini.reader", "dev.mini.notes"]);
+});
+
 it("adds and opens a goal for the Dashboard's first card, and for nobody else", async () => {
   expect(startGoalFor("dev.mini.dashboard", "library", { goal: "week" })).toBe(true);
   expect(startGoalFor("dev.mini.notes", "library", { goal: "week" })).toBe(false);
@@ -125,6 +132,19 @@ it("adds and opens a goal for the Dashboard's first card, and for nobody else", 
   expect(startGoalFor("dev.mini.dashboard", "library", { goal: "idea" })).toBe(true);
   await flush();
   expect(layout.value.items.some((i) => i.appId === "core" && i.viewId === "library")).toBe(true);
+});
+
+it("adds the app an idea needs for the Agent alone, then goes back to the Agent with it", async () => {
+  catalog.mockResolvedValue([entry("dev.mini.trips", "Trips")]);
+  list.ids = ["dev.mini.agent"];
+  apps.value = [app("dev.mini.agent", "Agent")];
+  for (const [from, view, params] of [["dev.mini.notes", "library", { idea: "set-up-trip" }], ["dev.mini.agent", "settings", { idea: "set-up-trip" }], ["dev.mini.agent", "library", { idea: "dev.mini.trips" }], ["dev.mini.agent", "library", null]] as const) expect(startIdeaFor(from, view, params)).toBe(false);
+  install.mockImplementation(async () => { list.ids = ["dev.mini.agent", "dev.mini.trips"]; return { status: "installed", app: { id: "dev.mini.trips" } }; });
+  expect(startIdeaFor("dev.mini.agent", "library", { idea: "set-up-trip" })).toBe(true);
+  await vi.waitFor(() => expect(open()).toEqual([["dev.mini.agent", { idea: "set-up-trip" }]]));
+  expect(install).toHaveBeenCalledTimes(1);
+  // Its app is here now: nothing to add, so the Library opens as asked.
+  expect(startIdeaFor("dev.mini.agent", "library", { idea: "set-up-trip" })).toBe(false);
 });
 
 it("after Skip for now offers goals in place of a blank page, and adds what one needs", async () => {

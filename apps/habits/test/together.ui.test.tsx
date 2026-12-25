@@ -5,7 +5,7 @@ import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const fake = vi.hoisted(() => ({
-  talk: true, asked: 0, did: [] as { words: string; item: unknown }[], listeners: new Map<string, Set<(e: unknown) => void>>(), shown: undefined as unknown, open: (_key: string): unknown => undefined, workspace: "w1", tick: () => {},
+  talk: true, asked: 0, did: [] as { words: string; item: unknown }[], listeners: new Map<string, Set<(e: unknown) => void>>(), shown: undefined as unknown, linkable: undefined as unknown, open: (_key: string): unknown => undefined, workspace: "w1", tick: () => {},
   call: async (_action: string, _input: unknown): Promise<unknown> => ({}), cap: async (_op: string, _args: unknown): Promise<unknown> => ({}), collab: undefined as unknown,
   actions: [] as string[], events: [] as object[], answer: { created: true } as object,
 }));
@@ -19,7 +19,7 @@ vi.mock("@mini/sdk", async (orig) => {
       typed: () => ({ call: (action: string, input: unknown) => fake.call(action, input) }), cap: async (id: string, op: string, args: unknown) => (id === "actions.invoke" ? { actions: fake.actions.map((a) => ({ id: a })) } : fake.cap(op, args)),
       call: async (_action: string, input: object) => { fake.events.push(input); return fake.answer; },
       get collab() { return fake.collab; },
-      shared: { show: (item: unknown) => { fake.shown = item; }, onOpen: (fn: (key: string) => unknown) => { fake.open = fn; return () => {}; }, onInfo: (fn: (i: { available: boolean }) => void) => { fn({ available: fake.talk }); return () => {}; }, discuss: () => { fake.asked++; }, did: (words: string, item: unknown) => { fake.did.push({ words, item }); }, gone: (item: string) => { fake.did.push({ words: "gone", item }); } },
+      shared: { show: (item: unknown) => { fake.shown = item; }, linkable: (item: unknown) => { fake.linkable = item; }, onOpen: (fn: (key: string) => unknown) => { fake.open = fn; return () => {}; }, onInfo: (fn: (i: { available: boolean }) => void) => { fn({ available: fake.talk }); return () => {}; }, discuss: () => { fake.asked++; }, did: (words: string, item: unknown) => { fake.did.push({ words, item }); }, gone: (item: string) => { fake.did.push({ words: "gone", item }); } },
     },
   };
 });
@@ -524,6 +524,26 @@ describe("keeping one that others keep", () => {
     expect(text("h1")).toBe("Read");
     act(() => { fake.open("nope"); }); await settle();
     expect(document.body.textContent).toContain("Nobody keeps that habit together any more.");
+  });
+});
+
+describe("linked to something in another app", () => {
+  it("opens the person's own habit by its key, also without a team, and names it to Mini alone", async () => {
+    team.state.scope = { ...team.team(), kind: "personal" };
+    const { habit } = await run("habits.add.v1", { name: "Read" });
+    await open(); expect(fake.linkable).toBeNull();
+    act(() => { fake.open(`mine:${habit.id}`); }); await settle();
+    expect(text("h1")).toBe("Read");
+    expect(fake.linkable).toEqual({ key: `mine:${habit.id}`, title: "Read" }); expect(fake.shown).toBeNull();
+    act(() => { fake.open("mine:nope"); }); await settle();
+    expect(document.body.textContent).toContain("That habit is not there any more.");
+  });
+  it("names one kept together as the person's own, and never opens a team's habit for a key of their own", async () => {
+    asha(); const { habit } = await run("habits.add.v1", { name: "Read" });
+    await open(); act(() => { fake.open("mine:r1"); }); await settle();
+    expect(document.body.textContent).toContain("That habit is not there any more.");
+    await press("Keep Read too"); await press("Keep it too"); act(() => { fake.open("r1"); }); await settle();
+    expect(fake.linkable).toEqual({ key: `mine:${habit.id}`, title: "Read" }); expect(fake.shown).toEqual({ key: "r1", title: "Read" });
   });
 });
 
