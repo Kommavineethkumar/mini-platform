@@ -12,7 +12,7 @@ import { useSitesSwitch } from "./sitesSwitch";
 import { useKept, type KeptKey } from "./useKept";
 
 const SITES: KeptKey<WaitingSites> = { key: SITES_KEY, parse: parseSites, pack: packSitesOver };
-const KEPT: KeptKey<KeptPage[]> = { key: KEPT_KEY, parse: (v) => parseKept(v, Date.now()), pack: packKept };
+const KEPT: KeptKey<KeptPage[]> = { key: KEPT_KEY, parse: (v) => parseKept(v, Date.now()), pack: (list, stored) => packKept(list, stored, Date.now()) };
 const NOT_SAVED = "It could not be saved on this device. Try again.";
 const SHOWN = 4;
 

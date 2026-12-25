@@ -2,7 +2,7 @@
 import { mini } from "@mini/sdk";
 import { Icon, IconButton, LinkButton } from "@mini/kit";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { addBlock, beginBlock, cleanTitle, dayOf, noteCancelled, parsePlan, PLAN_KEY, PLAN_MAX, PLAN_MIN, removeBlock, stateOf, swapBlocks, timeNotes, timesFrom, type BlockPlan, type PlannedBlock, type PlannedTask, type TimerNow } from "./blockPlan";
+import { addBlock, beginBlock, cleanTitle, dayOf, noteCancelled, packPlan, parsePlan, PLAN_KEY, PLAN_MAX, PLAN_MIN, removeBlock, stateOf, swapBlocks, timeNotes, timesFrom, type BlockPlan, type PlannedBlock, type PlannedTask, type TimerNow } from "./blockPlan";
 import { placeOf } from "./focusTasks";
 import { useKept, type KeptKey } from "./useKept";
 
@@ -10,7 +10,7 @@ const readTask = (v: unknown): PlannedTask | undefined => {
   const o = typeof v === "object" && v !== null ? (v as Record<string, unknown>) : {}, place = placeOf(o.place);
   return place && typeof o.taskId === "string" && o.taskId ? { taskId: o.taskId, place } : undefined;
 };
-const KEPT: KeptKey<BlockPlan> = { key: PLAN_KEY, parse: (v) => parsePlan(v, dayOf(Date.now()), readTask), pack: (p) => (p.blocks.length ? p : undefined) };
+const KEPT: KeptKey<BlockPlan> = { key: PLAN_KEY, parse: (v) => parsePlan(v, dayOf(Date.now()), readTask), pack: (p, stored) => packPlan(p, stored, dayOf(Date.now())) };
 const newId = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
 const nameOf = (b: PlannedBlock) => b.title || "Focus block";
 

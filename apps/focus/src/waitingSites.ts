@@ -140,8 +140,10 @@ export function parseKept(v: unknown, now: number): KeptPage[] {
   }).slice(-KEPT_MAX);
 }
 /** What is stored, without the pages whose day is over; the same value when there is none, so nothing is written. */
-export const pruneKept = (v: unknown, now: number): unknown => { const l = parseKept(v, now); return Array.isArray(v) && l.length < v.length ? packKept(l) : v; };
-export const packKept = (list: KeptPage[]): unknown => (list.length ? list : undefined);
+export const pruneKept = (v: unknown, now: number): unknown => { const l = parseKept(v, now); if (!Array.isArray(v) || l.length === v.length) return v; const odd = oddKept(v, now); return l.length + odd.length < v.length ? packKept(l, v, now) : v; };
+/** Rows of today that cannot be read here. They wait out their day like the others. */
+const oddKept = (stored: unknown, now: number): unknown[] => (Array.isArray(stored) ? stored.filter((x) => { const at = rec(x).at; return typeof at === "number" && now - at < KEPT_FOR_MS && !parseKept([x], now).length; }) : []);
+export const packKept = (list: KeptPage[], stored: unknown, now: number): unknown => { const all = [...oddKept(stored, now), ...list]; return all.length ? all : undefined; };
 
 /** A page from the Browser, or null when it is not one: `id` names the time the person reached for it, so a page that moves on to
  *  another address while it waits is still one page. */

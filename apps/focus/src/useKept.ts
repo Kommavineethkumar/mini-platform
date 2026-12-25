@@ -2,7 +2,7 @@
 // it was asked; one that could not be saved goes back to what is stored. Two Focus windows stay in step (store.ts).
 import { mini } from "@mini/sdk";
 import { useEffect, useRef, useState } from "preact/hooks";
-import { changeKey, readKey } from "./store";
+import { changeKey, NOT_READ, readKey } from "./store";
 
 /** How a key is read and written. `parse` takes anything, `pack` answers what to store in place of `stored`, `undefined` for nothing.
  *  It throws when that would lose something of the person's that could not be read. Constant. */
@@ -13,6 +13,8 @@ export interface Kept<T> {
   value: T | undefined;
   /** Change it. `fn` is pure and may run more than once; the same value back means nothing to write. True once it is saved. */
   change: (fn: (value: T) => T) => Promise<boolean>;
+  /** Why the last change was refused, when what is stored could not be read; else "". */
+  refused: () => string;
 }
 
 type Held<T> = { workspace: string; base: T; pending: ((value: T) => T)[] };
@@ -21,7 +23,7 @@ export function useKept<T>(on: boolean, workspace: string | undefined, kept: Kep
   const [held, setHeld] = useState<Held<T>>();
   const at = useRef<string>();
   at.current = on ? workspace : undefined;
-  const last = useRef<Promise<unknown>>(Promise.resolve());
+  const last = useRef<Promise<unknown>>(Promise.resolve()), why = useRef("");
 
   const settle = (ws: string, stored: { v: unknown } | undefined, fn?: (value: T) => T) => {
     if (at.current !== ws) return;
@@ -48,6 +50,7 @@ export function useKept<T>(on: boolean, workspace: string | undefined, kept: Kep
 
   const mine = on && held?.workspace === workspace ? held : undefined;
   return {
+    refused: () => why.current,
     value: mine?.pending.reduce((v, fn) => fn(v), mine.base),
     change: (fn) => {
       const ws = at.current;
@@ -56,7 +59,7 @@ export function useKept<T>(on: boolean, workspace: string | undefined, kept: Kep
       const run = last.current.then(() => changeKey(mini, kept.key, ws, (stored) => {
         const value = kept.parse(stored), next = fn(value);
         return next === value ? stored : kept.pack(next, stored);
-      })).then((v) => { settle(ws, { v }, fn); return true; }, () => { settle(ws, undefined, fn); return false; });
+      })).then((v) => { why.current = ""; settle(ws, { v }, fn); return true; }, (e: unknown) => { why.current = e instanceof Error && e.message === NOT_READ ? NOT_READ : ""; settle(ws, undefined, fn); return false; });
       last.current = run;
       return run;
     },

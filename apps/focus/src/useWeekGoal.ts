@@ -5,9 +5,9 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { actionIds } from "./focusTasks";
 import { KEPT_BLOCKS, spentOf, type Spent } from "./spentTime";
 import { useKept, type KeptKey } from "./useKept";
-import { DAYS_BACK, GOAL_KEY, HOURS_ACTION, MONDAY_TO_FRIDAY, parseGoal, weekToAsk, workDaysOf, type Goal, type WorkDays } from "./focusGoal";
+import { DAYS_BACK, GOAL_KEY, HOURS_ACTION, MONDAY_TO_FRIDAY, packGoal, parseGoal, weekToAsk, workDaysOf, type Goal, type WorkDays } from "./focusGoal";
 
-const KEPT: KeptKey<Goal | null> = { key: GOAL_KEY, parse: parseGoal, pack: (g) => g ?? undefined };
+const KEPT: KeptKey<Goal | null> = { key: GOAL_KEY, parse: parseGoal, pack: packGoal };
 
 /** `changed` names the finished blocks Focus last read, so the list is read again only when they differ. */
 export function useWeekGoal(on: boolean, workspace: string | undefined, changed: string) {
@@ -48,7 +48,7 @@ export function useWeekGoal(on: boolean, workspace: string | undefined, changed:
   const put = async (next: Goal | null, said: string): Promise<boolean> => {
     const was = goal ?? null;
     setProblem("");
-    if (!(await kept.change(() => next))) { setProblem("Your goal could not be saved on this device. Try again."); return false; }
+    if (!(await kept.change(() => next))) { setProblem(kept.refused() || "Your goal could not be saved on this device. Try again."); return false; }
     setBefore({ goal: was, said });
     return true;
   };
