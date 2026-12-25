@@ -199,7 +199,9 @@ export function useTeamSubs(workspace: string | undefined, today: string, onLost
       if (entries.length + ops.length > COLLAB_LIMITS.roomEntries) throw Object.assign(new Error(), { collabCode: "collab_too_large" });
       await r.batch(ops);
       if (all.length === 1 && one) did(one.key, one.sub, `${words} it`); else mini.shared?.did?.(`${words} ${all.length} subscriptions`);
-      return () => run(async (q) => { for (const { id } of ops) if (q.get(id)) await q.remove(id); if (all.length === 1 && one) did(one.key, one.sub, UNDID); });
+      const put = new Map(ops.map(({ id }) => [id, r.get(id)?.seq]));
+      // Whoever asked for one of them since asks for themselves.
+      return () => run(async (q) => { for (const [id, seq] of put) if (seq && q.get(id)?.seq === seq) await q.remove(id, { ifSeq: seq }); if (all.length === 1 && one) did(one.key, one.sub, UNDID); });
     }),
     endOffer: (row) => run(async (r) => {
       const { offer } = row;
@@ -210,7 +212,8 @@ export function useTeamSubs(workspace: string | undefined, today: string, onLost
       await r.remove(row.key, { ifSeq: seqOf(r, seen(row)) });
       for (const id of [pricesKey(row.key), seatsKey(row.key), trialKey(row.key), questionKey(row.key), offerKey(row.key)]) if (r.get(id)) await r.remove(id).catch(() => { /* whoever wrote it clears it away */ });
       did(row.key, row.sub, "took it off the list");
-      return () => run(async (q) => { await write(q, row.key, row.sub, q.get(row.key)?.seq ?? 0, row); did(row.key, row.sub, UNDID); if (row.offer) await again(q, row.key, row.offer); });
+      // Somebody may have put it on the list again since: theirs stays, and the person is told.
+      return () => run(async (q) => { await write(q, row.key, row.sub, 0, row); did(row.key, row.sub, UNDID); if (row.offer) await again(q, row.key, row.offer); });
     }),
     // Whoever asks for it would use it: that is said with it, and can be taken back like any other answer.
     wish: (told) => run(async (r) => {
@@ -227,7 +230,7 @@ export function useTeamSubs(workspace: string | undefined, today: string, onLost
     withdraw: (row) => run(async (r) => {
       await r.remove(row.key, { ifSeq: seqOf(r, asked(row)) });
       did(row.key, row.wish, "took it off the list");
-      return () => run(async (q) => { await q.update(row.key, row.wish, { ifSeq: q.get(row.key)?.seq ?? 0 }); did(row.key, row.wish, UNDID); });
+      return () => run(async (q) => { await q.update(row.key, row.wish, { ifSeq: 0 }); did(row.key, row.wish, UNDID); });
     }),
     start: (row, told) => run(async (r) => {
       const next = tell({ owner: { id: me.id, name: me.name } }, told, today), seq = await write(r, row.key, next, seqOf(r, asked(row)), besideOf(told));
@@ -240,7 +243,7 @@ export function useTeamSubs(workspace: string | undefined, today: string, onLost
       const seq = on ? (await r.update(id, { kind: "question", by: { id: me.id, name: me.name }, on: today }, { ifSeq: was?.seq ?? 0 })).seq : 0;
       if (!on && was) await r.remove(id, { ifSeq: was.seq });
       if (on) did(row.key, row.sub, "asked who uses it");
-      return () => run(async (p) => { if (on) await p.remove(id, { ifSeq: seq }); else if (q) await p.update(id, { kind: "question", by: q.by, on: q.on }, { ifSeq: p.get(id)?.seq ?? 0 }); });
+      return () => run(async (p) => { if (on) await p.remove(id, { ifSeq: seq }); else if (q) await p.update(id, { kind: "question", by: q.by, on: q.on }, { ifSeq: 0 }); });
     }),
     setLimit: (next) => run(async (r) => {
       const was = limit?.limit, now = r.get(LIMIT_KEY), ifSeq = now && was && sameValue(now.value, was) ? now.seq : limit?.seq ?? 0, say = (words: string) => mini.shared?.did?.(words);

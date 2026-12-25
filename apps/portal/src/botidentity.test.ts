@@ -76,6 +76,11 @@ describe("what the form sends", () => {
     expect(b.look).toEqual({ seed: "orb2", glyph: "R" });
     expect("tagline" in b).toBe(false);
   });
+  it("on a changed save, leaves out the fields a teammate may have changed meanwhile", () => {
+    expect(botInput({ ...formFromBot(styled), tagline: "New line" }, styled)).toEqual({ tagline: "New line" });
+    expect(botInput({ ...formFromBot(styled), actions: "notes.*", workspaceId: "ws_1" }, styled)).toEqual({ allowedActions: ["notes.*"], workspaceId: "ws_1" });
+    expect(botInput(formFromBot(styled), styled)).toEqual({});
+  });
   it("clears the tagline with an empty string and the look with null", () => {
     expect(botInput({ ...formFromBot(styled), tagline: "  " }, styled).tagline).toBe("");
     expect(botInput({ ...formFromBot(styled), look: null }, styled).look).toBeNull();
