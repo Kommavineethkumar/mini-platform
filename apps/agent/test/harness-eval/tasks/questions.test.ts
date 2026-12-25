@@ -31,6 +31,7 @@ const ASKS: Readonly<Record<string, number>> = {
   "a birthday, a gift and a promise": 1,
   "a chat of six messages": 2,
   "a folder into a note": 1,
+  "a folder into a table": 1,
   "a folder larger than the memory": 2,
   "a long job in a very small memory": 1,
   "a review from several apps": 3,
