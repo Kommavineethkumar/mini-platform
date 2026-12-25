@@ -39,7 +39,7 @@ function Ask({ page }: NonNullable<typeof teamTakeAsk.value>) {
   const others = (teamTakes.value[page.id] ?? []).filter((t) => !t.mine), empty = !cleanTake(text);
   const save = () => { if (!empty) void run(() => saveTake(page, text)); };
   return (
-    <Dialog title={mine ? "Edit your takeaway" : "What did you take from it?"} sub={`Everyone in ${teamPlace.value.name} sees it under the page.`} width={420} onClose={close}
+    <Dialog title={mine ? "Edit your takeaway" : "What did you take from it?"} sub={`Everyone in ${teamPlace.value.name} sees it under the page.`} width={420} typed={[text]} onClose={close}
       footer={<>
         {mine && <Button kind="danger" disabled={busy} onClick={() => void run(() => removeTake(page))}>Remove</Button>}
         <span style={{ flex: 1 }} />

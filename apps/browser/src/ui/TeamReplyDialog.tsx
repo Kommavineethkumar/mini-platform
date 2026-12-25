@@ -36,7 +36,7 @@ function Ask({ passage }: NonNullable<typeof teamReplyAsk.value>) {
   };
   const so = teamReplies.value[passage.id] ?? [], who = passage.mine ? "You" : passage.by.name || "A teammate";
   return (
-    <Dialog title={passage.mine ? "Reply about your passage" : `Reply to ${passage.by.name || "a teammate"}`} sub={`Everyone in ${teamPlace.value.name} sees it with the passage.`} width={420} onClose={close}
+    <Dialog title={passage.mine ? "Reply about your passage" : `Reply to ${passage.by.name || "a teammate"}`} sub={`Everyone in ${teamPlace.value.name} sees it with the passage.`} width={420} typed={[text]} onClose={close}
       footer={<><Button disabled={busy} onClick={close}>Cancel</Button><Button kind="primary" disabled={busy || empty} onClick={() => void send()}>Send</Button></>}>
       {/* biome-ignore lint/a11y/noStaticElementInteractions: a shortcut for Send; the button itself is in the footer */}
       <div ref={body} class="tp-ask" onKeyDown={(e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && !e.isComposing) { e.preventDefault(); void send(); } }}>

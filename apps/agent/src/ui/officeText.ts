@@ -1,21 +1,25 @@
-// PDF and Office files in the composer: which of the dropped or picked things they are, and what is said about the rest. Reading the words
+// PDF, Office and text files in the composer: which of the dropped or picked things they are, and what is said about the rest. Reading the words
 // out of one is `@mini/filetext/office`, which Mini's menu bar uses too, or `pdfWords.ts`.
 import { isOfficeName } from "@mini/filetext/office";
 import { MAX_ATTACHMENTS } from "../core/launch";
 
 export * from "@mini/filetext/office";
-export const OFFICE_ACCEPT = ".pdf,.docx,.xlsx,.pptx";
+/** Text files the reader takes too. Told by name here and by their bytes once read, so a table that is no table is refused in words. */
+const TEXT_NAMES = ["txt", "md", "csv", "tsv", "json", "log"];
+export const OFFICE_ACCEPT = [".pdf,.docx,.xlsx,.pptx", ...TEXT_NAMES.map((x) => `.${x}`)].join(",");
 
 /** Words for the composer when Office files are picked or dropped. */
 export const OFFICE_ATTACH = {
   tooMany: `A message can carry up to ${MAX_ATTACHMENTS} files.`,
-  refused: "Only pictures and PDF, Word, Excel or PowerPoint files can be attached.",
+  refused: "Only pictures and PDF, Word, Excel, PowerPoint or text files can be attached.",
 } as const;
 
 export const isPdfFile = (f: { name?: string; type?: string }): boolean => /\.pdf$/i.test(f.name ?? "") || f.type === "application/pdf";
-const readable = (f: File) => isOfficeName(f.name ?? "") || isPdfFile(f);
+/** A text file by its name: notes, tables (CSV), data and logs. */
+export const isTextFile = (f: { name?: string }): boolean => TEXT_NAMES.includes(/\.([a-z]+)$/i.exec(f.name ?? "")?.[1]?.toLowerCase() ?? "");
+const readable = (f: File) => isOfficeName(f.name ?? "") || isPdfFile(f) || isTextFile(f);
 
-/** The PDF and Office files among picked or dropped things, by name (MIME types vary between browsers). Pictures and other files are left alone. */
+/** The PDF, Office and text files among picked or dropped things, by name (MIME types vary between browsers). Pictures and other files are left alone. */
 export function documentFiles(src: { files?: ArrayLike<File> | null; items?: ArrayLike<DataTransferItem> | null } | null | undefined): File[] {
   if (!src) return [];
   const out: File[] = [];

@@ -481,3 +481,20 @@ describe("a print window that says nothing until Print is pressed, as on Linux",
     expect(document.querySelector(".invoice-print")).toBeNull();
   }, 15_000);
 });
+
+describe("sent from elsewhere while it is being changed", () => {
+  it("says so in the person's words, keeps what was typed, and saves on a second press", async () => {
+    const { invoice } = await run("invoices.create.v1", { client: "Blue Door", lines: [{ what: "Work", price: 100 }] });
+    await run("invoices.setup.save.v1", { name: "Ada Studio" });
+    await open();
+    await act(async () => { all<HTMLButtonElement>(".card button").find((b) => nameOf(b).startsWith("Blue Door"))?.click(); }); await settle();
+    await press("Edit");
+    await type("Line 1, description", "Work and travel");
+    await run("invoices.sent.v1", { id: invoice.id });
+    await press("Save changes");
+    expect(page()).toContain("2026-001 was marked as sent while you were changing it, so Blue Door may have it as it was. Press Save changes again to do it anyway.");
+    expect(page()).not.toContain("changeSent");
+    await press("Save changes");
+    expect((await run<{ lines: { what: string }[] }>("invoices.get.v1", { id: invoice.id })).lines[0]?.what).toBe("Work and travel");
+  });
+});

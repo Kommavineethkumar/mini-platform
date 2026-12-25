@@ -52,7 +52,8 @@ import { HeroOrb } from "./DitherBackdrop";
 import { chatFile, chatMarkdown, copyMarkdown, downloadMarkdown, exportFileName } from "./export";
 import { EFFORT_INFO, effortFor } from "./effort";
 import { PICKER_ACCEPT, dragHasFiles, imageFiles, imageSrc, shortName } from "./images";
-import { OFFICE_ACCEPT, OFFICE_ATTACH, documentFiles } from "./officeText";
+import { OFFICE_ACCEPT, OFFICE_ATTACH, documentFiles, isTextFile } from "./officeText";
+import { isSkillFileName } from "../core/skillFile";
 import { takeSkillDrop } from "./skillDrop";
 import { lazyModule } from "./lazy";
 import { type Door, TeamDoor } from "./team/door";
@@ -1093,7 +1094,7 @@ function AttachPicker({ c, s, sources, onPickImages, onPickDocuments, onInsert, 
                 </form>
                 {matches.map((m) => <div key={m.path} style={{ display: "contents" }}>{row("file", m.name, m.folder || "Top of the workspace", () => { void c.attach(fileSrc, m.path); close(); })}</div>)}
                 {looked && !matches.length && <p class="muted" role="status" style={{ margin: "var(--sp-05) var(--sp-15) 0", fontSize: "var(--fs-sm)" }}>{NO_FILE_FOUND}</p>}
-                {row("file", "From this computer…", "PDF, Word, Excel or PowerPoint", () => { close(); onPickDocuments(); })}
+                {row("file", "From this computer…", "PDF, Word, Excel, PowerPoint or text", () => { close(); onPickDocuments(); })}
               </>
             )}
             {view === "context" && (
@@ -1134,11 +1135,11 @@ function AttachmentChips({ c, s }: { c: Controller; s: UiState }) {
       {project && <Chip key="project-folder" icon="folder" title={`The agent builds in the folder ${project} of your workspace. A message may work for up to 30 minutes.`} removeLabel={`Stop using the folder ${project}`} onRemove={() => void c.setProjectFolder(undefined)}>{shortName(project, 32)}</Chip>}
       {s.attachments.map((a, i) => {
         const src = imageSrc(a);
-        const name = attachmentDisplayName(s.attachments, i, true);
+        const name = attachmentDisplayName(s.attachments, i, true), whole = c.attachmentCut?.(a);
         return src ? (
           <Chip key={keyOf(a)} class="img-chip" lead={<img src={src} alt={a.label} />} title={`${a.label} · image, sent with your next message`} onRemove={() => c.detach(i)}>{shortName(a.label, 32)}</Chip>
         ) : (
-          <Chip key={keyOf(a)} icon={chipIcon(a)} title={`${name} · ${a.text.length.toLocaleString()} characters, sent with your next message${a.private ? `\n${PRIVATE_CHIP}` : ""}`} {...chipLock(a)} onRemove={() => c.detach(i)}>{a.part ? `${shortName(name, 28)} · ${PART_WORDS[a.part]}` : name}</Chip>
+          <Chip key={keyOf(a)} icon={chipIcon(a)} title={`${name} · ${whole ? `only the first ${a.text.length.toLocaleString()} characters${Number.isFinite(whole) ? ` of ${whole.toLocaleString()}` : ""}` : `${a.text.length.toLocaleString()} characters`}, sent with your next message${a.private ? `\n${PRIVATE_CHIP}` : ""}`} {...chipLock(a)} onRemove={() => c.detach(i)}>{a.part ? `${shortName(name, 28)} · ${PART_WORDS[a.part]}` : whole ? `${shortName(name, 28)} · start only` : name}</Chip>
         );
       })}
     </>
@@ -2094,7 +2095,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero, help }
   const mode = modeWords(imode, s.mode);
   // Images: pasted, dropped on the composer, or picked from disk. Other files are refused in words.
   const takeImages = (files: File[], label?: string) => { if (files.length) void c.attachImageFiles?.(files, label); };
-  // PDF, Word, Excel and PowerPoint files: dropped or picked from disk, read in the window.
+  // PDF, Word, Excel, PowerPoint and text files: dropped, pasted or picked from disk, read in the window.
   const takeDocuments = (files: File[]) => { if (files.length) void c.attachDocumentFiles?.(files); };
   const box = useRef<HTMLDivElement>(null);
   // Mini's notices stay off the box and what sits on it (queued messages, notes); on the welcome page, off the box alone.
@@ -2138,7 +2139,9 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero, help }
       if (words) live.current.c.noteHandedIn?.(words);
       if (!takes(e)) return;
       e.preventDefault();
-      const pics = imageFiles(e.dataTransfer), docs = documentFiles(e.dataTransfer);
+      const pics = imageFiles(e.dataTransfer), all = documentFiles(e.dataTransfer);
+      // A Markdown file, alone or among text files, is a skill to look at, as it always was; beside a document it is one more document.
+      const docs = !pics.length && all.every(isTextFile) && all.some((f) => isSkillFileName(f.name)) ? [] : all;
       if (pics.length) live.current.takeImages(pics, "Dropped image");
       if (docs.length) live.current.takeDocuments(docs);
       // A skill file, the folder it is in, or a package of skills: shown in the Skills sheet to read, and saved only from there.
@@ -2325,7 +2328,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero, help }
         )}
         {/* Preserve the focused input as the welcome screen inserts sibling divs during startup. */}
         <div key="composer" ref={box} class={`composer${hero ? " hero" : ""}${drag ? " drag" : ""}`}>
-          {drag && <div class="drop-hint" aria-hidden="true"><Icon name="upload" size={14} />Drop images or PDF, Word, Excel or PowerPoint files to attach them, or a skill file to add it</div>}
+          {drag && <div class="drop-hint" aria-hidden="true"><Icon name="upload" size={14} />Drop images, text, or PDF, Word, Excel or PowerPoint files to attach them, or a skill file to add it</div>}
           {shades && <NowStrip c={c} s={s} quiet={porthole && !!previewRun(s, true)} />}
           {hero && <div class="composer-id"><HeroOrb />
             {/* One line at every width: beside "Review context" the line is cut with an ellipsis, so the row keeps its height. */}
@@ -2424,7 +2427,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero, help }
               if (words && flavour) c.noteClipboardStain?.(words, flavour);
               if (words) pasteCheck.check(words, e.currentTarget);
               const files = imageFiles(e.clipboardData);
-              // A copied PDF, Word, Excel or PowerPoint file is read as a dropped one is. Some computers put its name beside it as text.
+              // A copied PDF, Office or text file is read as a dropped one is. Some computers put its name beside it as text.
               const named = words ? words.split(/\r?\n/) : null, docs = documentFiles(e.clipboardData).filter((f) => !named || named.includes(f.name));
               if (docs.length) { e.preventDefault(); takeDocuments(docs); }
               else if (!words && !files.length && e.clipboardData?.files?.length) c.set?.({ error: OFFICE_ATTACH.refused });
