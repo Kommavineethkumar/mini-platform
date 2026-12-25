@@ -13,7 +13,7 @@ import { stillOn } from "../core/teamSites";
 import type { TeamReplyRow } from "../core/teamReplies";
 import type { TeamTakeRow } from "../core/teamTakes";
 import { useOcclusion } from "../tabActions";
-import { discussTeamPage, editTeamPage, markTeamPage, openTeamPages, removeTeamPage, restoreTeamPage, teamGroups, teamLinks, teamOld, teamPages, teamPagesStatus, teamPassages, teamPlace, teamReplies, teamSites, teamTakes, teamWants } from "../teamPages";
+import { discussTeamPage, editTeamPage, entriesOf, markTeamPage, openTeamPages, removeTeamPage, restoreTeamPage, teamGroups, teamLinks, teamOld, teamPages, teamPagesStatus, teamPassages, teamPlace, teamReplies, teamSites, teamTakes, teamWants } from "../teamPages";
 import { askTake } from "../teamTakes";
 import { askReply, removeReply } from "../teamReplies";
 import { newPassages, newReplies, openTeamPassage, readTeamPage, removeTeamPassage } from "../teamPassages";
@@ -91,9 +91,10 @@ export function TeamPages({ heading, viewerId, onOpen, onOpenBackground, onOpenB
     }, () => ({ text: `Marked “${cut(x)}” as ${news ? "read" : "unread"}.`, undo: () => back(), ...(news && !(takes[x.id] ?? []).some((t) => t.mine) ? { read: x } : {}) }));
   };
   const drop = async (x: TeamRow) => {
+    const all = entriesOf(x.id);
     gone.current = rows.indexOf(x);
     // Only who added a page can put it back in their own name, so only their own removal has an Undo; the other one asks first.
-    await act(() => removeTeamPage(x.id), () => (x.mine ? { text: `Removed “${cut(x)}” for everyone.`, undo: () => restoreTeamPage(x) } : null));
+    await act(() => removeTeamPage(x.id), () => (x.mine ? { text: `Removed “${cut(x)}” for everyone.`, undo: () => restoreTeamPage(x, all) } : null));
   };
   const remove = (x: TeamRow) => { if (x.mine) void drop(x); else setDropping(x); };
   const undo = async () => {
