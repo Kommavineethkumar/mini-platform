@@ -4,7 +4,6 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { EditorView } from "@codemirror/view";
-import { readFileSync } from "node:fs";
 import { App } from "../src/App";
 
 const host = vi.hoisted(() => ({ settings: {} as Record<string, unknown>, disk: {} as Record<string, string>, mtime: {} as Record<string, number>, toasts: [] as string[], kv: {} as Record<string, unknown> }));
@@ -18,7 +17,6 @@ vi.mock("@mini/sdk", () => ({ mini: {
   ui: { setTitle: () => {}, toast: (t: string) => { host.toasts.push(t); } },
   on: (event: string, cb: (data: unknown) => void) => { const set = listeners.get(event) ?? new Set(); listeners.set(event, set); set.add(cb); return () => { set.delete(cb); }; },
 } }));
-const emit = (event: string, data: unknown) => act(async () => { for (const cb of listeners.get(event) ?? []) cb(data); });
 
 // happy-dom fires "selectionchange" synchronously while CodeMirror writes the DOM selection (see reopen.test.tsx).
 const dispatchEvent = document.dispatchEvent.bind(document);
