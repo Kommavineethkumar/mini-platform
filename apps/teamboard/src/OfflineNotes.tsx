@@ -55,7 +55,7 @@ export function OfflineNote({ at, waiting, offline, cut, trying, onTry }: { at: 
   );
 }
 
-const FIELD: Record<string, string> = { title: "the title", notes: "the notes", column: "where it stands", assignee: "who has it", due: "the due date", milestoneId: "the milestone", labels: "the labels", risk: "the risk", fields: "its details" };
+export const FIELD: Record<string, string> = { title: "the title", notes: "the notes", column: "where it stands", assignee: "who has it", due: "the due date", milestoneId: "the milestone", labels: "the labels", risk: "the risk", fields: "its details" };
 /** A value the way the board shows it. */
 export function valueSaid(field: string, value: unknown, data: Pick<BoardData, "board" | "people">, milestones: readonly Milestone[], defs: readonly FieldDef[], label?: string): string {
   if (field === "fields") return Object.entries((value ?? {}) as Record<string, unknown>).map(([id, v]) => `${defs.find((d) => d.id === id)?.name ?? "Detail"}: ${plain(v, data)}`).join(", ") || "Empty";
