@@ -1,11 +1,14 @@
 // Prices and stock for the page watcher: "when it costs ₹1,000 or less", "when the price drops", "when it’s back in stock". The words
 // become a rule here, a reading becomes a price and a stock by the shop reader (../../shop/core/read.ts, docs/design/shop-prices.md),
 // and what is kept of them is a short list of the days the price moved. No model, and nothing here buys anything. Pure.
-import { currencyOf, isCurrency, moneyText } from "../../core/compareValues";
+import { priceWords } from "../../core/amountWords";
+import { currencyOf, isCurrency } from "../../core/compareValues";
 import { readShop, type Choice, type Pick, type ShopReading } from "../../shop/core/read";
 import { buyable, isSize, type StockState } from "../../shop/core/stock";
 import { clean, cut } from "./page";
 import type { Amount, PriceNews, PricePoint, ProblemCode, Reading, Rule, ShopState } from "./types";
+
+export { priceWords };
 
 export type PriceRule = Extract<Rule, { kind: "price" }>;
 export type StockRule = Extract<Rule, { kind: "stock" }>;
@@ -91,15 +94,6 @@ export function readShopRule(r: Record<string, unknown>): ShopRule | null {
   if (r.any === true) return { kind: "price", any: true };
   if (typeof r.below === "number" && r.below > 0) return { kind: "price", below: r.below, ...(typeof r.u === "string" && r.u ? { u: r.u.slice(0, 8) } : {}) };
   return { kind: "price", ...(typeof r.by === "number" && r.by > 0 && r.by < 100 ? { by: r.by } : {}) };
-}
-
-/** An amount as people write it: "₹1,00,000", "$24.99", "₹299 a month". A sign that no page explained stays that sign. */
-export function priceWords(m: { n: number; u?: string; per?: string }): string {
-  const u = m.u ?? "", per = m.per ? ` a ${m.per}` : "";
-  if (u === "INR") { try { return `${new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", minimumFractionDigits: Number.isInteger(m.n) ? 0 : 2, maximumFractionDigits: 2 }).format(m.n)}${per}`; } catch { /* below */ } }
-  if (/^[A-Z]{3}$/.test(u)) return `${moneyText(m.n, u)}${per}`;
-  const n = m.n.toLocaleString(undefined, { minimumFractionDigits: Number.isInteger(m.n) ? 0 : 2, maximumFractionDigits: 2 }), sign = u.split(" ")[0] ?? "";
-  return `${/^[a-z]/i.test(sign) && !sign.endsWith("$") ? `${n} ${sign}` : `${sign}${n}`}${per}`;
 }
 
 /** What the watch waits for, as a name: "₹1,000 or less", "Back in stock in size M". */

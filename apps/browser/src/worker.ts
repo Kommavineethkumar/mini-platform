@@ -25,14 +25,11 @@ import { hostOf, isWebUrl, normalizeWebUrl, pageTitle } from "./core/url";
 import { snoozeLink, unsnoozeLink } from "./core/snoozeLink";
 import { readRepeat } from "@mini/types/snoozeRepeat";
 import { carriesSignIn } from "@mini/types/pageAddress";
-import { readClosed } from "./core/closed";
 import { readBookmarks, type BookmarksAsk } from "./bookmarksRead";
-import { recentPagesWidget, tabsWidget } from "./widgets";
 import { pagesScreen, tabsScreen, teamScreen } from "./launcherScreen";
 import { GROUP_COLORS } from "./core/types";
 import { listPageChecks } from "./pagecheck/workerList";
 import { teamAnswer } from "./core/teamAnswer";
-import { teamWidget } from "./core/teamWidget";
 import { TEAM_PAGES_ROOM, teamUrl } from "./core/teamPages";
 import { teamRoomProblem } from "./core/teamRoom";
 import { readTeamCopy } from "./teamCopy";
@@ -48,6 +45,7 @@ import { answerActions } from "./pageAnswer/worker";
 import { watchActionsForAll } from "./watch/agents";
 import { phoneUpdates } from "./watch/phone";
 import { watchChoices } from "./watch/recipes";
+import widgetActions from "./widget-worker";
 
 interface Ctx {
   cap(capability: string, op: string, args?: Record<string, unknown>): Promise<any>;
@@ -300,6 +298,8 @@ export default {
   ...laterReadyActions,
   ...watchChoices,
   ...phoneUpdates,
+  /** What a widget reads: src/widget-worker.ts, which Mini runs on its own. Here for a Mini that does not know that file. */
+  ...widgetActions,
   "browser.checks.list.v1": (_input: unknown, ctx: Ctx) => listPageChecks(ctx),
   /**
    * Each open tab the person may share (never a private one). A tab in a project profile also carries `profile`: the project's
@@ -548,23 +548,6 @@ export default {
     if (was !== null) await showInSidebar(ctx, state, tabId, now);
     else await ctx.cap("shell.sidebar", "remove", { ids: [tabId] }).catch(() => {});
     return { undone, message: was === null ? "The page is no longer snoozed." : "The earlier time is back." };
-  },
-
-  /** The "Open tabs" widget: the same tab list the UI keeps (never private tabs), and whether a closed tab can come back. */
-  async "browser.widget.tabs.v1"(_input: unknown, ctx: Ctx) {
-    const [tabs, closed] = await Promise.all([get<TabsState>(ctx, KV.tabs), get<unknown>(ctx, KV.closed)]);
-    return tabsWidget(tabs, Date.now(), readClosed(closed).length > 0);
-  },
-
-  /** The "Recent pages" widget: the newest pages from the stored history (private tabs are never recorded there). */
-  async "browser.widget.recent.v1"(_input: unknown, ctx: Ctx) {
-    const [history, bookmarks] = await Promise.all([get<HistoryEntry[]>(ctx, KV.history), get<BookmarksState>(ctx, KV.bookmarks)]);
-    return recentPagesWidget(history, bookmarks);
-  },
-
-  /** The "Team pages" widget: what the person is still to read of the team's pages, from the copy this device keeps. */
-  async "browser.widget.team.v1"(_input: unknown, ctx: Ctx) {
-    return teamWidget(await readTeamCopy(ctx, TEAM_PAGES_ROOM, teamRoomProblem), Date.now());
   },
 
   /** "Switch to a tab" in Mini's launcher: every shared tab, or the main list alone when a part of a long one cannot be read. */

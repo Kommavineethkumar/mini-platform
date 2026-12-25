@@ -1,7 +1,7 @@
 // The team's room as this device last read it, for Mini's search and an agent: a worker can not open a room, but the SDK keeps a copy
 // of each one in the app's own storage. The copy does not say who this person is there, nor what the place is called, so the view
 // keeps that beside it when the room opens (as Chores and Bills do).
-import { collabScopeKey } from "@mini/types";
+import { collabScopeKey } from "@mini/types/collab";
 import { isObj } from "./core/teamPages";
 import type { Copied, TeamCopy } from "./core/teamAnswer";
 
