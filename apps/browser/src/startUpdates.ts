@@ -4,7 +4,6 @@
 // Never news of a private or an agent's tab.
 import { computed, signal } from "@preact/signals";
 import { backLine } from "./core/snoozeChange";
-import type { Tab } from "./core/types";
 import { pageTitle } from "./core/url";
 import { dispatch, tabs } from "./state";
 import { activate } from "./tabActions";
