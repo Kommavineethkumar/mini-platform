@@ -2025,7 +2025,7 @@ export function App() {
   const status = STATUS[rs.status] ?? STATUS_LOADING;
   const editShape = editing ? store.current.textRect(editing) : undefined;
   // The editor belongs to the board it was opened on. There it stays until it is closed, also when its card is taken away meanwhile.
-  const cardOpen = cardEdit?.room === room && !readOnly ? cardEdit : null;
+  const cardOpen = cardEdit?.room === room ? cardEdit : null;
   const lastPlace = useRef<{ x: number; y: number; w: number }>({ x: 0, y: 0, w: 0 });
   const cardEditorPlace = () => {
     const stage = stageRef.current;
@@ -3405,7 +3405,7 @@ export function App() {
       {...(boards.createForTeam ? { newTeamBoard: boards.createForTeam } : {})} goodToast={goodToast} {...(boards.share ? { shareBoard: boards.share } : {})} removed={roomBoard === copyBoard ? boards.removed : null}
       undoLanded={landed?.ask ? landed.ask.act : undoArrival} dismissLanded={() => { landed?.ask?.no(); setLanded(null); }} openLandedBack={() => { if (landed?.open) { landed.open.act(); return; } const b = landed?.back; if (b) void openBack(b); }}
       boardDock={<>{runView.layer}{filmView.node ?? boardTalk}</>}
-      cardEditor={cardOpen && !past.open ? <CardEditor key={cardOpen.id} card={cardOpen.card} style={cardEditorPlace()} onSave={saveCard}
+      cardEditor={cardOpen && !past.open ? <CardEditor key={cardOpen.id} card={cardOpen.card} style={cardEditorPlace()} onSave={saveCard} viewOnly={readOnly}
         onClose={() => { setCardEdit(null); canvasRef.current?.focus(); }} /> : null}
       madeMarks={<>
         {trailOn && <MadeMarks marks={madeHere} layer={madePinsRef} place={() => placePins(moved())} open={(project) => void openBack({ app: "builder", params: { project } })}

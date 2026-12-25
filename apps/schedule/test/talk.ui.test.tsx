@@ -311,6 +311,25 @@ it("shows a viewer the list, with nothing to press, and nothing at all when it i
   expect(talk().querySelectorAll("button, input, textarea")).toHaveLength(0);
 });
 
+it("keeps the words of someone who may only read from now on, to be copied", async () => {
+  await start();
+  await openEvent();
+  await press("Add something to talk about");
+  await fill(area(), "Budget for March");
+  lab.talk.readOnly = true;
+  await act(async () => { lab.talk.tell(); });
+  expect(area()?.value).toBe("Budget for March");
+  expect(talk().textContent).toContain("Your role can see the points here, but not change them. Copy your words if you still need them.");
+  expect(button("Add", talk())?.disabled).toBe(true);
+  await keyDown("Enter");
+  expect(lab.talk.rows).toEqual([]);
+  // And once they may write again, they can add it.
+  lab.talk.readOnly = false;
+  await act(async () => { lab.talk.tell(); });
+  await press("Add", talk());
+  expect(words()).toEqual(["Budget for March · You"]);
+});
+
 it("keeps a point that is added while the room is still opening", async () => {
   let go = () => {};
   lab.talkOpens = new Promise<void>((r) => { go = r; });

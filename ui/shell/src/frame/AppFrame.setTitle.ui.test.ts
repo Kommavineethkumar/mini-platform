@@ -10,7 +10,7 @@ import { AppFrame } from "./AppFrame";
 import { frameById } from "./bridge";
 import { api } from "../api/client";
 import * as client from "../api/client";
-import { layout, titles, winW } from "../state/store";
+import { layout, titles, toasts, winW } from "../state/store";
 
 const appId = "dev.mini.term";
 const item = { id: "t1", appId, viewId: "main", slot: "pane" as const };
@@ -46,4 +46,18 @@ it("writes titles only when the title or subtitle changes", async () => {
   stop();
   expect(writes).toBe(3);
   expect(titles.value[item.id]).toEqual({ title: "~/src", subtitle: undefined });
+});
+
+it("a notice about words that could not be sent copies them, all of them", async () => {
+  await act(async () => { render(h(AppFrame, { item, app }), root); });
+  const writeText = vi.fn(async (_text: string) => {}), words = `First\n${"word ".repeat(300)}`;
+  vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } });
+  toasts.value = [];
+  frameById(item.id)?.handler({ type: "toast", text: "2 changes you made offline could not be saved.", tone: "error", copy: words });
+  const said = toasts.value[0];
+  expect(said).toMatchObject({ action: "Copy the words", from: "Term", private: true });
+  said?.onAction?.();
+  await vi.waitFor(() => expect(toasts.value.at(-1)?.text).toBe("Copied."));
+  expect(writeText).toHaveBeenCalledWith(words);
+  toasts.value = [];
 });

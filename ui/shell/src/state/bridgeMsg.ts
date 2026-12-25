@@ -103,8 +103,9 @@ export type AppMessage =
   /** The app asks to close its own view (the frame that sent it); the shell decides (AppFrame). */
   | { type: "closeView" }
   /** `secondAction` (added 2026-12-16): a second button beside `action`, only with one and never the same label; a press is
-   *  sent back as `toast.action` with its label, exactly as `action`'s is. */
-  | { type: "toast"; text: string; action?: string; secondAction?: string; tone?: "error" }
+   *  sent back as `toast.action` with its label, exactly as `action`'s is. `copy` (2026-12-25): the person's own words, which nobody
+   *  else has any more. Without an `action`, the toast has a button that copies them. */
+  | { type: "toast"; text: string; action?: string; secondAction?: string; tone?: "error"; copy?: string }
   | { type: "focus" }
   // One of the shell's reserved global shortcuts, pressed in the frame (@mini/types/shellKeys); the name only, never the key event.
   // With "Mod+," an app that named its parts says whether the pointer points at it, and at which part (`@mini/types/pointParts`).
@@ -806,7 +807,8 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
       // A second button only beside a first, and never one the person could not tell from it (the app learns which was
       // pressed by its label alone). Otherwise it is left out and the toast shows as before.
       const secondAction = action && second && second.trim().toLowerCase() !== action.trim().toLowerCase() ? second : undefined;
-      return { type: "toast", text, action, ...(secondAction ? { secondAction } : {}), ...(d.tone === "error" ? { tone: "error" as const } : {}) };
+      return { type: "toast", text, action, ...(secondAction ? { secondAction } : {}), ...(d.tone === "error" ? { tone: "error" as const } : {}),
+        ...(!action && typeof d.copy === "string" && d.copy.trim() ? { copy: d.copy.slice(0, 60_000) } : {}) };
     }
     case "contextMenu": {
       if (!Array.isArray(d.items) || d.items.length > LIMITS.items) return null;

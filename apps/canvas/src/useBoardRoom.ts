@@ -106,7 +106,7 @@ export function useBoardRoom(host: BoardRoomHost): BoardRoomApi {
   // A new scope key is another room, and so is another board (a link to one, navigation.tsx): open it again (the old one closes itself).
   useEffect(() => {
     const c = hostRef.current.collabApi();
-    let opened: { key: string; person?: string; role: string } | undefined;
+    let opened: { key: string; person?: string } | undefined;
     let failedOpen = false;
     // A team board is a room of the place it was asked for in. Anywhere else the same name would be another, empty room.
     const teamBoard = isTeamBoard(copyBoard), onDevice = copyBoard !== null && !teamBoard;
@@ -141,7 +141,7 @@ export function useBoardRoom(host: BoardRoomHost): BoardRoomApi {
         if (gen !== openGen.current) { r.close(); return; }
         roomRef.current = r;
         const s0 = onDevice ? c.scope() : r.scope;
-        opened = { key: s0.key, person: s0.self?.id, role: s0.role };
+        opened = { key: s0.key, person: s0.self?.id };
         // Before reading: the conversion shows at once, and nothing listens yet to hear it.
         convert(r);
         h.store.current = new Layout(reread(r));
@@ -159,8 +159,9 @@ export function useBoardRoom(host: BoardRoomHost): BoardRoomApi {
     // A board that did not open while Mini was away opens by itself once it is back.
     let offBack: (() => void) | undefined;
     try { offBack = mini.onResync?.(retry); } catch { /* a host without events */ }
+    // Another role is no other room: the room follows it by itself (its `access` event), and what is being typed stays open.
     const off = c?.onScope((s) => {
-      if (!opened || roomRef.current?.status === "closed" || s.key !== opened.key || s.self?.id !== opened.person || s.role !== opened.role) void open();
+      if (!opened || roomRef.current?.status === "closed" || s.key !== opened.key || s.self?.id !== opened.person) void open();
     });
     return () => { failedOpen = false; retryOpen.current = undefined; off?.(); offBack?.(); openGen.current++; roomRef.current?.close(); roomRef.current = null;
       // A cancelled frame must not stay booked: the draw loop asks for a new one only when none is pending.

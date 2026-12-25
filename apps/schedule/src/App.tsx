@@ -2781,7 +2781,7 @@ export function App() {
   const foldsFor = (s: Stored, day: string): Fold[] => {
     const points = meeting ? talk.points(meeting) : [], left = meeting ? talk.left(meeting) : NOTHING, before = toTalkAbout && meeting ? talk.carried(meeting).length : 0, draft = `${meeting?.event}@${meeting?.day}`;
     return [
-      ...(toTalkAbout && meeting && (points.length + before > 0 || !isEmpty(left) || !talk.readOnly) ? [{ id: "talk" as const, ...talkSaid(points, left, isOver, before), ...(talk.state === "failed" ? { said: "Could not be loaded" } : {}),
+      ...(toTalkAbout && meeting && (points.length + before > 0 || !isEmpty(left) || !talk.readOnly || talk.drafts.has(draft) || talk.drafts.has(`${draft}/step`)) ? [{ id: "talk" as const, ...talkSaid(points, left, isOver, before), ...(talk.state === "failed" ? { said: "Could not be loaded" } : {}),
         // While the meeting is on, what there is to talk about is what it was opened for; and words that were typed and not added are never folded away.
         open: (points.length + before > 0 && meeting.start <= now && !isOver) || talk.drafts.has(draft) || talk.drafts.has(`${draft}/step`), body: toTalkAbout }] : []),
       ...(threadOf ? [{ id: "earlier" as const, title: "Earlier", body: threadOf, bare: true as const }] : []),

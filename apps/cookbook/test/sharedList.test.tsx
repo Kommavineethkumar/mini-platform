@@ -411,6 +411,14 @@ describe("moving one's own list", () => {
 });
 
 describe("when the list cannot be changed or reached", () => {
+  it("keeps what was being typed when its writer may only look from now on, to be copied", async () => {
+    await open(); await write("Add something to buy", "2 onions");
+    await act(async () => { team.become("viewer"); }); await settle();
+    expect((find("Add something to buy") as HTMLInputElement).value).toBe("2 onions"); expect((find("Add") as HTMLButtonElement).disabled).toBe(true);
+    expect(text()).toContain("You can only look at this list now, so this cannot be added. Copy your words if you still need them.");
+    await act(async () => { team.become("member"); }); await settle(); await press("Add");
+    expect(items()).toHaveLength(1);
+  });
   it("lets a viewer read it and offers nothing else", async () => {
     team.say(team.scope({ role: "viewer" }));
     await put(lineKey("a1"), thing("Leeks"));

@@ -7,6 +7,7 @@ import type { JSX } from "preact";
 import { stampKinSource, type Context, type Slot } from "@mini/types";
 import type { Home } from "@mini/types/homeBoot";
 import { AppIcon, Button, ErrorCard, Icon, Spinner, StatePanel, getMotion, useExit } from "@mini/kit";
+import { copyText } from "@mini/kit/src/copyText";
 import { api, entryUrlMissing, expectsEntryUrl, explain, hostUrl, type ShellApp } from "../api/client";
 import { useIconLayers } from "./launcher/tileIcon";
 import type { AppMessage } from "../state/bridgeMsg";
@@ -838,6 +839,12 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
         case "toast": {
           // Either button's press goes back to the app the same way, `toast.action` with the label pressed.
           const pressed = (action: string) => () => post(reg.ctx, { type: "command", name: "toast.action", args: { action } });
+          const words = msg.copy;
+          if (words) {
+            toast(msg.text, { from: a.manifest.name, icon: "warn", private: true, ttl: 20_000, action: "Copy the words",
+              onAction: () => void copyText(words).then((ok) => { if (ok) toast("Copied.", { icon: "copy" }); else toast("Mini could not copy that.", { icon: "warn" }); }) });
+            break;
+          }
           toast(msg.text, {
             from: a.manifest.name, action: msg.action, icon: msg.tone === "error" ? "warn" : undefined,
             onAction: msg.action ? pressed(msg.action) : undefined,

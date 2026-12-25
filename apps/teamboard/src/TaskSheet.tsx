@@ -552,11 +552,15 @@ export function TaskSheet({ talk = null, presenceRoom = null, reads, following =
     // Closed with other words in it, it is a plain box again: what was pressed is gone.
     if (!opened && !onlySteps(displayedNotes.notes)) window.setTimeout(() => document.querySelector<HTMLElement>("#ts-notes")?.focus(), 0);
   };
-  const notesBox = (
+  // Who may only read from now on is shown the notes as they are saved. What they had typed stands under them, to copy.
+  const unsavedNotes = !canEdit && !data.board.personal && notes.trim() && notes.trimEnd() !== notesBase.trimEnd() ? notes : null;
+  const notesBox = (<>
     <textarea id="ts-notes" class="inp notes" rows={notesRows(displayedNotes.notes)} aria-label={folded ? "Notes" : undefined} value={displayedNotes.notes} readOnly={!canEdit || saving} placeholder={canEdit ? "Add details or links" : "No notes"} maxLength={10000}
       onFocus={() => setNotesAs((as) => as ?? "box")} onInput={(e) => editDraft(() => setNotes((was) => keepBreaks(was, e.currentTarget.value)))}
       onCompositionStart={() => startTaskComposition("notes")} onCompositionEnd={e => finishTaskComposition("notes", keepBreaks(currentText.current.notes, e.currentTarget.value))} />
-  );
+    {unsavedNotes !== null && <><p class="muted" role="status">You can only read this board now, so these notes were not saved. Copy your words if you still need them.</p>
+      <textarea class="inp notes" rows={notesRows(unsavedNotes)} aria-label="Your notes, not saved" value={unsavedNotes} readOnly /></>}
+  </>);
   const reviewDate = reviewOverdue(displayedNotes, today) ? parseReviewDate(displayedNotes.notes) : null;
   const dirty = Object.keys(patch).length > 0;
   const canReview = !data.board.personal && !!api.readTaskReview && dirty && Object.keys(patch).every(k => k === "title" || k === "notes");
@@ -1312,17 +1316,17 @@ export function TaskSheet({ talk = null, presenceRoom = null, reads, following =
             {/* Always here: a line that comes with its words is not read out. */}
             <span class="sr-only" role="status">{postSaid === WAITS && !says.length ? "" : postSaid}</span>
             <ErrorNote error={postError} />
-            {canEdit && (
-              <div><div class="cm-new">
+            {(canEdit || !!text.trim()) && (
+              <div>{!canEdit && <p class="muted" role="status">You can only read this board now, so your comment can’t be posted. Copy your words if you still need them.</p>}<div class="cm-new">
                 <MentionBox draft={commentWords} read={() => commentDraft.current} write={(words) => { if (!postingComment.current && !currentDiscard.current) { setWords({ text: words.text, marks: words.marks }); writing.typed(words.text); } }}
-                  people={data.people} meId={meId} offer={!personal} disabled={posting} readOnly={!!discard} describedBy={[replyTo && "ts-reply-context", presenceRoom && "ts-writing", !personal && TOLD_LINE].filter(Boolean).join(" ") || undefined}
+                  people={data.people} meId={meId} offer={!personal} disabled={posting} readOnly={!!discard || !canEdit} describedBy={[replyTo && "ts-reply-context", presenceRoom && "ts-writing", !personal && TOLD_LINE].filter(Boolean).join(" ") || undefined}
                   onCompose={composeComment} onSend={() => void post()} />
-                <Button size="sm" icon="send" label="Post comment" onClick={() => void post()} disabled={!text.trim() || posting || unfinishedComment || !!discard} />
+                <Button size="sm" icon="send" label="Post comment" onClick={() => void post()} disabled={!text.trim() || posting || unfinishedComment || !!discard || !canEdit} />
               </div><CommentWriters id="ts-writing" room={presenceRoom} taskId={task.id} meId={meId} />{replyTo && <p><span id="ts-reply-context" role="status">Replying to a comment{typeof parentAuthor === "string" && parentAuthor.trim() && parentExcerpt
                 ? ` by ${parentAuthor} · “${parentExcerpt}”` : ". Parent context isn’t confirmed."}</span>{" "}
                 <button type="button" class="btn ghost sm" disabled={posting || !!discard} onClick={() => { if (!postingComment.current && !currentDiscard.current) setReplyTo(null); }}>Cancel reply</button>
-              </p>}{!personal && <ToldLine draft={commentWords} tell={replyPerson(replyTo)} quiet={quietReply} people={people} meId={meId} disabled={posting || !!discard}
-                onQuiet={(quiet) => { if (!postingComment.current && !currentDiscard.current) setQuietReply(quiet); }} />}{!personal && <details class="set-disc"><summary>Mention someone</summary><label class="muted">Mention a teammate <select class="inp sm" aria-label="Mention teammate" value=""
+              </p>}{!personal && canEdit && <ToldLine draft={commentWords} tell={replyPerson(replyTo)} quiet={quietReply} people={people} meId={meId} disabled={posting || !!discard}
+                onQuiet={(quiet) => { if (!postingComment.current && !currentDiscard.current) setQuietReply(quiet); }} />}{!personal && canEdit && <details class="set-disc"><summary>Mention someone</summary><label class="muted">Mention a teammate <select class="inp sm" aria-label="Mention teammate" value=""
                 disabled={posting || !!discard || unfinishedComment} onChange={e => chooseCommentMention(e.currentTarget)}>
                 <option value="">Choose a person…</option>{data.people.map(person => <option value={person.id}>{person.name}</option>)}
               </select></label></details>}</div>

@@ -824,6 +824,15 @@ describe("what the team is told of a change", () => {
     await ben.here("sharedcosts.payment.confirm.v1", { id: entry.id });
     expect(did(ben)).toEqual(["confirmed a payment"]);
   });
+  it("says there is no room left when the shared group is full, and that something is too long only when it is", async () => {
+    await ben.groups.iAm(flat, { id: (await ben.full(flat)).people.find((p) => p.name === "Ben")?.id ?? "" });
+    const refuse = (detail?: object) => { team.before = () => { throw Object.assign(new Error("no"), { collabCode: "collab_too_large", ...(detail ? { detail } : {}) }); }; };
+    refuse({ entries: 2000, bytes: 90_000, maxEntries: 2000, maxRoomBytes: 4_194_304 });
+    expect(await said(ben.here("sharedcosts.cost.add.v1", { group: flat, what: "Milk", amount: 2 }))).toBe("There is no room left for this. Take something out first, then try again.");
+    refuse();
+    expect(await said(ben.here("sharedcosts.cost.add.v1", { group: flat, what: "Milk", amount: 2 }))).toContain("too long to be shared");
+    team.before = null;
+  });
   it("tells nothing of a change that was refused, that is the person's own, or that waits for a connection", async () => {
     await ben.groups.iAm(flat, { id: (await ben.full(flat)).people.find((p) => p.name === "Ben")?.id ?? "" });
     team.before = () => { throw Object.assign(new Error("no"), { collabCode: "collab_forbidden" }); };

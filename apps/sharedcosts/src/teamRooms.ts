@@ -382,6 +382,8 @@ export class TeamGroups {
   /** Who changed an entry last, unless that was the person: then a teammate's change was put together with theirs. */
   private changer(r: Room, user: string | undefined): string | null { return user !== undefined && user === this.scope?.self?.id ? null : capital(this.teammate(r, user)); }
   private plain(e: unknown): unknown {
+    // The Portal says how much the room holds when it is the room that is full, not this one change that is too long.
+    if (codeOf(e) === "collab_too_large" && Object.hasOwn((e as { detail?: object }).detail ?? {}, "maxEntries")) return refuse("There is no room left for this. Take something out first, then try again.");
     switch (codeOf(e)) {
       case "collab_forbidden": return refuse(`You can look at what is shared with ${this.place}, not change it.`, "conflict");
       case "collab_conflict": return refuse("A teammate changed this at the same moment. Look at it again, then try once more.", "conflict");

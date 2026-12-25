@@ -356,6 +356,42 @@ describe("who may do what", () => {
     expect(shared.entries.size).toBe(0);
   });
 
+  it("words being written stay to be copied when their writer may only read from now on, and can be sent again after", async () => {
+    const { asha } = await two();
+    const may = (yes: boolean) => asha.do(() => { if (asha.comments) { asha.comments.readOnly = !yes; asha.comments.emit("access"); } });
+    const button = (words: string) => [...(asha.panel?.querySelectorAll("button") ?? [])].find((b) => b.textContent === words);
+    await asha.comment("the red balloon", "Is it paid for?");
+    await asha.write("Your reply", "I can ask at the shop");
+    await asha.press("Edit", asha.panel);
+    await asha.write("Your words", "Is it paid for already?");
+    await may(false);
+    expect(asha.box("Your reply").value).toBe("I can ask at the shop");
+    expect(asha.box("Your words").value).toBe("Is it paid for already?");
+    expect(asha.panel?.textContent).toContain("You can only read here now, so this can't be sent. Copy your words if you still need them.");
+    expect(button("Reply")?.disabled).toBe(true); expect(button("Save")?.disabled).toBe(true); expect(button("Resolve")).toBeUndefined();
+    await may(true);
+    expect(asha.panel?.textContent).not.toContain("You can only read here now");
+    await asha.press("Save", asha.panel); await asha.press("Reply", asha.panel);
+    expect(asha.panel?.textContent).toContain("I can ask at the shop"); expect(asha.panel?.textContent).toContain("Is it paid for already?");
+    // The same for a new comment.
+    await asha.select("bread and cheese"); await asha.key(asha.text, "N", { code: "KeyN", altKey: true, shiftKey: true }); await asha.write("Your comment", "And butter");
+    await may(false);
+    expect(asha.box("Your comment").value).toBe("And butter"); expect(button("Post comment")?.disabled).toBe(true);
+  });
+
+  it("a reply being written stays when a teammate resolves the comment, and goes out once it is opened again", async () => {
+    const { shared, asha, priya } = await two();
+    await asha.comment("the red balloon", "Is it paid for?");
+    await asha.write("Your reply", "I can ask at the shop");
+    await priya.press("1 comment");
+    await priya.do(() => priya.panel?.querySelector<HTMLElement>(".nc-head")?.click());
+    await priya.press("Resolve", priya.panel);
+    expect(asha.box("Your reply").value).toBe("I can ask at the shop");
+    expect(asha.panel?.textContent).toContain("This was resolved before you sent your reply. Copy your words if you still need them.");
+    await asha.press("Reopen", asha.panel); await asha.press("Reply", asha.panel);
+    expect([...shared.entries.values()].map((e) => (e.value as { text?: string }).text)).toContain("I can ask at the shop");
+  });
+
   it("Reply and Resolve stand on one row", async () => {
     const { asha } = await two();
     await asha.comment("the red balloon", "Is it paid for?");

@@ -537,6 +537,27 @@ describe("task sheet comments", () => {
     expect(close).not.toHaveBeenCalled();
   });
 
+  it("keeps a comment and notes that were being written when their writer may only read from then on", async () => {
+    const api = boardApi({ request: (async () => ({ comments: [], members: [] })) as PortalClient["request"] }, { account: "acct", org: "org_1", workspace: "w1" });
+    const as = (write: boolean) => act(async () => {
+      render(<TaskSheet task={task} data={{ ...data(), can: { write, delete: false, columns: false } }} meId="p" api={api} today="2026-12-03" agents={[]}
+        onClose={() => {}} onSaved={() => {}} onCommented={() => {}} onDeleted={() => {}} />, root);
+      await vi.advanceTimersByTimeAsync(20);
+    });
+    const field = (label: string) => root.querySelector<HTMLInputElement | HTMLTextAreaElement>(`[aria-label="${label}"]`), post = () => root.querySelector<HTMLButtonElement>('button[aria-label="Post comment"]');
+    const write = (el: HTMLInputElement | HTMLTextAreaElement | null, words: string) => act(() => { const box = must(el); box.value = words; box.dispatchEvent(new Event("input", { bubbles: true })); });
+    await as(true);
+    await write(field("Write a comment"), "The date moved to Friday");
+    await write(root.querySelector<HTMLTextAreaElement>("#ts-notes"), "Call the printer first");
+    await as(false);
+    expect(field("Write a comment")?.value).toBe("The date moved to Friday"); expect(post()?.disabled).toBe(true);
+    expect(root.textContent).toContain("You can only read this board now, so your comment can’t be posted. Copy your words if you still need them.");
+    expect(root.querySelector<HTMLTextAreaElement>("#ts-notes")?.value).toBe(task.notes);
+    expect(field("Your notes, not saved")?.value).toBe("Call the printer first");
+    await as(true);
+    expect(root.querySelector<HTMLTextAreaElement>("#ts-notes")?.value).toBe("Call the printer first"); expect(field("Your notes, not saved")).toBeNull(); expect(post()?.disabled).toBe(false);
+  });
+
   it("lets a teammate keep an unsent reply when closing its task sheet", async () => {
     const original: Comment = { id: "root", taskId: task.id, author: task.createdBy, via: null, body: "Teammate's comment", createdAt: 10 };
     const reply = "Unsent response to the teammate";

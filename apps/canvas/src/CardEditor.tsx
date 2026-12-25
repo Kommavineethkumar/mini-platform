@@ -33,10 +33,12 @@ export interface CardEditorProps {
   style: JSX.CSSProperties;
   /** False when the card is gone and nothing was kept: the editor then stays, with the words in it. */
   onSave(change: CardChange): boolean;
+  /** The person may only view this board from now on: what they typed stays, to be copied. */
+  viewOnly?: boolean;
   onClose(): void;
 }
 
-export function CardEditor({ card, style, onSave, onClose }: CardEditorProps) {
+export function CardEditor({ card, style, onSave, viewOnly = false, onClose }: CardEditorProps) {
   // The card as it was opened: what the person changes is judged against this, whatever arrives meanwhile.
   const [was] = useState(card);
   const [change, setChange] = useState<CardChange>({});
@@ -56,6 +58,7 @@ export function CardEditor({ card, style, onSave, onClose }: CardEditorProps) {
   }));
   const save = () => {
     const c = kept();
+    if (viewOnly && Object.keys(c).length) return;
     if (Object.keys(c).length && onSave(c) === false) setGone(true);
     else onClose();
   };
@@ -70,6 +73,9 @@ export function CardEditor({ card, style, onSave, onClose }: CardEditorProps) {
     document.addEventListener("pointerdown", away, true);
     return () => document.removeEventListener("pointerdown", away, true);
   }, []);
+
+  // With nothing typed there is nothing to keep open for.
+  useEffect(() => { if (viewOnly && !Object.keys(kept()).length) onClose(); }, [viewOnly]);
 
   const words = OFFERED[was.as].map((f) => ({ key: `${id}-${f}`, row: (
     <div key={f} class="card-edit-row">
@@ -113,9 +119,10 @@ export function CardEditor({ card, style, onSave, onClose }: CardEditorProps) {
       {(more ? rows : rows.slice(0, FIRST)).map((r) => r.row)}
       {!more && rows.length > FIRST && <Button size="sm" kind="ghost" type="button" onClick={() => setMore(true)}>More fields</Button>}
       {gone && <div class="card-edit-gone" role="alert">This card is no longer on the board, so the change was not kept. Copy what you need, then press Cancel.</div>}
+      {viewOnly && !gone && <div class="card-edit-gone" role="alert">You can only view this board now, so the change was not kept. Copy what you need, then press Cancel.</div>}
       <div class="card-edit-acts">
         <Button size="sm" kind="ghost" type="button" onClick={onClose}>Cancel</Button>
-        <Button size="sm" kind="primary" type="submit">Keep</Button>
+        <Button size="sm" kind="primary" type="submit" disabled={viewOnly}>Keep</Button>
       </div>
     </form>
   );

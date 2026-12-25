@@ -467,8 +467,8 @@ export function TalkAbout({ talk, meeting, day, over, hosts, title, people, know
   const freshSteps = (has: readonly string[], room: number) => (self ? stepsFrom(todos, { people: doers, me: { id: self.id, name: cut(self.name, NAME_MAX) }, has: [...has, ...carried.map((c) => c.step.text)], room }) : []);
   const offered = freshSteps(left.steps.map((s) => s.text), STEPS_MAX - left.steps.length);
   useEffect(() => { if (canWrite && [...left.steps, ...carried.map((c) => c.step)].some((s) => !s.task)) talk.lookForBoard(); });
-  // Lines that did not fit stay in sight, full or not.
-  const field = adding && (canAdd || (canWrite && full && !!draft));
+  // Lines that did not fit stay in sight, full or not, and so do those of someone who may only read from now on, to be copied.
+  const field = adding && (canAdd || (!closed && !!draft));
   // A point goes to its place in the list; the box to write one in, and what is said about the last press, come in where they stand.
   const read = talk.state === "ready";
   useListMotion(root, [...shownPoints, ...loose, ...carriedNow.map((c) => c.step), ...left.steps].map((p) => p.id), { ready: read, layout: editing?.id ?? "" });
@@ -702,7 +702,7 @@ export function TalkAbout({ talk, meeting, day, over, hosts, title, people, know
 
   if (talk.state === "off") return null;
   if (talk.state === "failed") return <div class="who who-failed"><p class="who-say" role="status">What to talk about could not be loaded.</p><Button size="sm" onClick={talk.retry}>Try again</Button></div>;
-  if (points.length + carried.length === 0 && isEmpty(left) && !canAdd && !canKeep) return null;
+  if (points.length + carried.length === 0 && isEmpty(left) && !canAdd && !canKeep && !field && !stepping && !deciding) return null;
   const lines = linesOf(draft);
   const offer = last && <Button size="sm" kind="ghost" icon="history" title={`From ${dayOf(last.start)}`} onClick={() => bring(last)}>Bring {pointsSaid(last.points.length)} from last time</Button>;
   const headed = points.length > 0 || adding || !isEmpty(left) || !!stepping || !!deciding;
@@ -777,7 +777,7 @@ export function TalkAbout({ talk, meeting, day, over, hosts, title, people, know
           <TextArea ariaLabel="A point to talk about" value={draft} onInput={(text) => { setProblem(null); setDraft(text); }} rows={Math.min(6, draft.split("\n").length)} placeholder="One line for each point" />
           <div class="talk-foot">
             <Button size="sm" disabled={!canAdd || lines.length === 0} onClick={() => { wanted.current = () => root.current?.querySelector<HTMLElement>(".talk-add textarea"); add(); }}>{lines.length > 1 ? `Add ${pointsSaid(lines.length)}` : "Add"}</Button>
-            <span class="who-say">Everyone here sees it, with your name.</span>
+            <span class="who-say">{canWrite ? "Everyone here sees it, with your name." : `${NO_WRITE} Copy your words if you still need them.`}</span>
           </div>
         </fieldset>
       )}

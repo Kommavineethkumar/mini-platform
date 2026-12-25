@@ -14,6 +14,8 @@ export function fakeTeam() {
   // A little while ago, one second for each change.
   let at = Date.now() - 30 * 60_000;
   const of = (name: string) => { const r = rooms.get(name) ?? new Map<string, CollabEntry<unknown>>(); rooms.set(name, r); return r; };
+  /** Who may write now, where that changed since they opened a room. */
+  const may = new Map<string, boolean>();
   const state = { status: "live", refuse: undefined as string | undefined };
   /** An entry written past Builder, as a changed copy of it could. */
   const put = (room: string, id: string, by: string, value: unknown) => { at += 1000; of(room).set(id, { id, value: structuredClone(value), by, seq: at, at }); for (const f of hear.get(room) ?? []) f(); };
@@ -38,12 +40,14 @@ export function fakeTeam() {
       if (o.presenceMs !== 0) say();
       return {
         freshPresence: () => [...around].filter(([k]) => k !== me).map(([, p]) => p), setPresence: (p: { live?: Record<string, unknown> | null }) => say(p.live),
-        capabilities: { canWrite }, get status() { return state.status; }, batch, entries: () => [...of(room).values()].filter(seen), get: (key: string) => seen(of(room).get(key)),
+        get capabilities() { return { canWrite: may.get(id) ?? canWrite }; }, get status() { return state.status; }, batch, entries: () => [...of(room).values()].filter(seen), get: (key: string) => seen(of(room).get(key)),
         update: (key: string, value: unknown) => batch([{ op: "set", id: key, value }]), remove: (key: string) => batch([{ op: "del", id: key }]),
         subscribe: (type: string, f: () => void) => { if (type !== "change" && type !== "presence") return () => {}; const all = type === "change" ? hear : hearHere, s = all.get(room) ?? new Set<() => void>(); all.set(room, s); s.add(f); return () => { s.delete(f); }; }, close: vi.fn(() => { around.delete(me); tell(room); }),
       };
     });
     return { scope: () => scope, room: open } as unknown as Pick<MiniCollab, "scope" | "room"> & { room: typeof open };
   };
-  return { rooms, state, put, person, of };
+  /** Someone becomes a viewer, or a member again, while their rooms are open. */
+  const become = (id: string, writes: boolean) => { may.set(id, writes); for (const all of hear.values()) for (const f of [...all]) f(); };
+  return { rooms, state, put, person, of, become };
 }
