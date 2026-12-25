@@ -88,6 +88,7 @@ const MAKERS: readonly (readonly [app: string, icon: string, untitled: string, a
   [FILES, "folder", "A folder", /^files\.folder\.create\.v\d+$/, (_input, output) => file(output.path, "folder")],
   // Several files at once answer with their folder; one alone with its own path.
   [FILES, "folder", "A folder", /^files\.write\.many\.v\d+$/, (_input, output) => (output.written === 0 ? [] : file(output.path, output.path === output.folder ? "folder" : "path"))],
+  ["dev.mini.tables", "grid", "A table", /^tables\.make\.v\d+$/, (_input, output) => file(output.path)],
   [EDITOR, "file", "A file", /^editor\.write\.v\d+$/, (_input, output) => file(output.path)],
   // Every card was there already: the deck is as it was.
   ["dev.mini.flashcards", "layers", "A deck", /^flashcards\.cards\.add\.v\d+$/, (input, output) => (output.added === 0 && rec(output.deck).created !== true ? [] : holds("deck", "deck")(input, output))],
