@@ -226,6 +226,7 @@ export function paletteCommands(c: Controller, s: UiState, o: { onTasks?: () => 
     out.push({ id: `tpl.${t.name}`, label: `Template: /${t.name}`, group: "Templates", icon: "doc", sub: t.description, run: () => c.set({ prefill: { text: `/${t.name} `, n: (c.state.prefill?.n ?? 0) + 1 } }) });
   }
   // Skills (SRC-21): what "/" lists, each with its description and where it comes from; picking one starts it the same way.
+  if (c.ideas) out.push({ id: "ideas", label: "What the Agent can do", group: "Workspace", icon: "sun", sub: "Things worth asking, and what each one gets you", words: "ideas help examples suggestions what can you do how", run: () => c.ideas.openSheet() });
   out.push({ id: "skills.browse", label: "Browse skills", group: "Skills", icon: "wand", sub: "Try, read, change or turn off a skill", words: "skills try gallery browse edit change customise customize reset read turn off remove delete", run: () => void c.openSkills() });
   if (c.canSaveChatSkill?.()) out.push({ id: "skills.save", label: SAVE_AS_SKILL, group: "Skills", icon: "wand", sub: "Keeps how you wanted this chat's task done, to use again", words: "save skill reuse again teach learn", run: () => void c.saveChatAsSkill() });
   for (const sk of usable(s.skills ?? [])) {

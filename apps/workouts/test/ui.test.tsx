@@ -11,12 +11,14 @@ import worker, { type Actions } from "../src/worker";
 const shell = vi.hoisted(() => ({
   call: null as null | ((action: string, input: unknown) => Promise<unknown>), said: [] as string[],
   heard: new Map<string, Set<(v: unknown) => void>>(), params: {} as Record<string, unknown>, handoff: undefined as unknown, title: [] as unknown[],
+  linkable: [] as unknown[], open: undefined as ((key: string) => void) | undefined,
 }));
 vi.mock("@mini/sdk", async (orig) => {
   const call = (action: string, input: unknown): Promise<unknown> => shell.call?.(action, input) ?? Promise.reject(new Error("No host"));
   return {
     ...await orig<typeof import("@mini/sdk")>(),
     mini: {
+      shared: { linkable: (i: unknown) => { shell.linkable.push(i); }, onOpen: (f: (key: string) => void) => { shell.open = f; return () => {}; } },
       call, typed: () => ({ call }), ui: { setTitle: (...t: unknown[]) => { shell.title = t; } },
       on: (name: string, f: (v: unknown) => void) => { const set = shell.heard.get(name) ?? new Set(); shell.heard.set(name, set.add(f)); return () => set.delete(f); },
       onViewParams: (f: (p: Record<string, unknown>, h?: unknown) => void) => { f(shell.params, shell.handoff); return () => {}; },
@@ -62,7 +64,7 @@ beforeEach(() => {
   host = createTestHost({ manifest, now: new Date(2026, 11, 23, 10), kv: { setup: { v: 1, weight: "kg", distance: "km", rest: 0 } } });
   restore = host.clock.install();
   shell.call = async (action, input) => { const out = await host.run(worker, action as keyof typeof worker, JSON.parse(JSON.stringify(input)) as never); host.clock.advance(5); return out; };
-  shell.heard.clear();
+  shell.heard.clear(); shell.linkable.length = 0;
   root = document.createElement("div");
   document.body.append(root);
 });
@@ -466,4 +468,24 @@ it("moves on to the next day at midnight while it is open", async () => {
   host.clock.advance(24 * 3_600_000);
   await fire("visibility", true);
   expect(document.querySelector(".day")?.textContent).toBe("Wed 23");
+});
+
+it("opens a workout or a plan from what it is linked to, tells Mini which one is on screen, and never loses what was typed", async () => {
+  const { workout } = await run("workouts.log.v1", { text: "ran 5 km" }), { plan } = await run("workouts.plan.save.v1", { name: "Upper body", exercises: [{ name: "Bench press" }] });
+  await open();
+  const go = async (k: string): Promise<void> => { await act(async () => { shell.open?.(k); }); await settle(); };
+  for (const k of ["mine:gone", workout.id]) { await go(k); expect(told()).toContain("That workout is not there any more."); }
+  expect(shell.linkable.filter(Boolean)).toEqual([]);
+  await go(`mine:${workout.id}`);
+  expect(document.querySelector("h1")?.textContent).toBe("Run");
+  expect(shell.linkable.at(-1)).toEqual({ key: `mine:${workout.id}`, title: "Run" });
+  await go(`mine:${plan.id}`);
+  expect(value("Name")).toBe("Upper body");
+  expect(shell.linkable.at(-1)).toEqual({ key: `mine:${plan.id}`, title: "Upper body" });
+  await type("Name", "Arms"); await go(`mine:${workout.id}`);
+  expect(told()).toContain("Finish or close what is open in Workouts first.");
+  expect(value("Name")).toBe("Arms");
+  await press("Back without saving"); await press("Discard changes");
+  expect(shell.linkable.at(-1)).toBeNull();
+  expect(control("Plans", "[role=tab]").getAttribute("aria-selected")).toBe("true");
 });

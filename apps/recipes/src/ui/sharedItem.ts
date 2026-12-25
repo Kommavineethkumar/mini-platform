@@ -1,6 +1,7 @@
 // The shared recipe or result on screen, told to Mini (`mini.shared`), which then shows who else has it open, its discussion and "Hand to a
 // teammate". Only one the team can open is ever named, by the title the team sees; anything else on screen is none.
 import { mini } from "@mini/sdk";
+import { mineId } from "@mini/sdk/linked";
 import { SHARED_PARAM } from "@mini/types/sharedItem";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { isAskKey } from "../teamAsks";
@@ -28,21 +29,30 @@ export function useSharedItem(item: OnScreen | undefined): Discuss | undefined {
   return named && info?.available ? { count: info.comments, open: () => mini.shared?.discuss() } : undefined;
 }
 
+/** What is on screen, for "Linked items": seen by this person alone, so their own recipes and routines have them too. */
+export function useLinkable(item: OnScreen | undefined): void {
+  const key = item?.waiting ? undefined : item?.key, title = item?.title;
+  useEffect(() => { mini.shared?.linkable?.(key && title ? { key, title } : null); }, [key, title]);
+  useEffect(() => () => mini.shared?.linkable?.(null), []);
+}
+
 /** What a key names, in a word. */
 const wordFor = (key: string): string => (isResultKey(key) ? "result" : isAskKey(key) ? "question" : "recipe");
 
-/** A teammate's link to a shared recipe, a result or a question. It can come before the room or the recipes have loaded, so it waits for both. */
-export function useSharedOpen({ team, ready, held, onWait, onOpen }: {
+/** A link to a shared recipe, a result or a question, or to something of the person's own (`onMine`). A shared one can come before the room or the recipes have loaded, so it waits for both. */
+export function useSharedOpen({ team, ready, held, onWait, onOpen, onMine }: {
   team: Team | null; ready: boolean;
   /** Does this view hold unsaved work? Then the recipe opens in another one. */
   held: () => boolean;
   /** Show the shared recipes meanwhile. */
-  onWait: () => void; onOpen: (key: string) => void;
+  onWait: () => void; onOpen: (key: string) => void; onMine: (id: string) => void;
 }): void {
   const [wanted, setWanted] = useState<string | null>(null);
   const holds = useRef(held);
   holds.current = held;
-  useEffect(() => mini.shared?.onOpen((key) => { if (holds.current()) openAnother({ [SHARED_PARAM]: key }); else setWanted(key); }), []);
+  const mine = useRef(onMine);
+  mine.current = onMine;
+  useEffect(() => mini.shared?.onOpen((key) => { if (holds.current()) { openAnother({ [SHARED_PARAM]: key }); return; } const id = mineId(key); if (id) mine.current(id); else setWanted(key); }), []);
   useEffect(() => {
     if (!wanted) return;
     if (team) { onWait(); return; }

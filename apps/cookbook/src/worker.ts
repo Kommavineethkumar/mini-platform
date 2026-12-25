@@ -13,7 +13,7 @@ import { shoppingWidget } from "./shoppingWidget";
 import { type Copy, readCopies, readHere } from "@mini/sdk/teamCopy";
 import { clockNow, remind } from "./remind";
 import { TEAM_DISHES, teamDishProblem, type TeamValue } from "./teamDishes";
-import { type TeamAnswer, teamAnswer, teamDates, teamSection, teamToBuy, teamTonight } from "./teamGlance";
+import { type TeamAnswer, teamAnswer, teamDates, teamLinks, teamSection, teamToBuy, teamTonight } from "./teamGlance";
 import { tripProblem, TRIPS, type TripValue } from "./trips";
 import { addDays, daysFrom, dayInWords, dayOf, isDay, WEEK } from "./days";
 
@@ -576,10 +576,12 @@ export default defineWorker<Actions>({
     return { icon: "bookmark", dates: datesInRange([...dinnerDates(inOrder(Object.values(s.meals)).map((m) => mealOut(m, s.rows, {}))), ...(team ? teamDates(team) : [])], range) };
   },
 
-  // An assistant gets the same as the person: "Find dishes" gives it every dish too.
+  // An assistant gets the same as the person: "Find dishes" and "What the team shares" give it every dish too.
   async "cookbook.linked.items.v1"(input, ctx) {
     whoAsksLinked(ctx.actor, ctx.task);
-    return linkedItems(input, [...(await read(ctx)).rows.values()].map((r) => ({ key: mineKey(r.id), title: r.name, kind: "Dish", ...(r.minutes ? { detail: minutesText(r.minutes) } : {}) })));
+    const day = today(), [{ rows }, team] = await Promise.all([read(ctx), besides(teamDishes(ctx, day))]);
+    const own = [...rows.values()].map((r) => ({ key: mineKey(r.id), title: r.name, kind: "Dish", ...(r.minutes ? { detail: minutesText(r.minutes) } : {}) }));
+    return linkedItems(input, [...own, ...(team ? teamLinks(team, day) : [])]);
   },
 
   async "cookbook.team.v1"(_input, ctx) {

@@ -1,7 +1,7 @@
 // The This week tab. In a team workspace there are two weeks: the person's own, and one that everyone there plans and cooks from.
 // One's own plan stays on this device until it is moved.
 import { mini } from "@mini/sdk";
-import { BusyButton, Button, Dialog, EmptyPanel, ErrorNote, Skeleton, Waiting } from "@mini/kit";
+import { askTheAgent, BusyButton, Button, Dialog, EmptyPanel, ErrorNote, Skeleton, Waiting } from "@mini/kit";
 import { useState } from "preact/hooks";
 import { AgainDialog } from "./AgainDialog";
 import { call, type Desk, type ToastExtra, type WeekPlan, words } from "./api";
@@ -72,8 +72,9 @@ export function WeekTab({ week, onPick, shared, side, onSide, dishes, rows, away
   async function fillOwn(): Promise<void> {
     try { const r = await call("cookbook.week.fill.v1", { from: week.from }); await desk.refresh(); desk.tell(!r.planned.length ? r.message : `Planned ${counted(r.planned.length, "dinner")}.${r.empty.length ? ` There was no other dish for ${counted(r.empty.length, "day")}.` : ""}`, r.undo); } catch (e) { desk.fail(e); }
   }
+  const ask = { label: "Ask the Agent to plan dinners", icon: "agent" as const, onSelect: () => void askTheAgent((q) => mini.intents.send(q), "plan-dinners", (m) => desk.tell(m)) };
   const own = [
-    ...(dishes.length && emptyDays(week, desk.today).length ? [{ label: "Fill the empty days", icon: "cal" as const, onSelect: () => void fillOwn() }] : []),
+    ...(dishes.length && emptyDays(week, desk.today).length ? [{ label: "Fill the empty days", icon: "cal" as const, onSelect: () => void fillOwn() }, ask] : []),
     { label: "Foods to leave out", icon: "minus" as const, onSelect: () => setLeaving(true) },
   ];
   const again = ready && shared.plan?.mayWrite && !empty ? [{ label: "Plan these again", icon: "refresh" as const, onSelect: () => setRepeating(true) }] : [];
