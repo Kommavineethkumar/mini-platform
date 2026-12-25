@@ -30,6 +30,8 @@ export interface SurfaceShown {
   acted?: SurfaceActed;
   /** A later step of the same run shows this surface again, so this copy was emptied. */
   replaced?: true;
+  /** Labs (live drawing): the model is still writing it, or never finished it. There is nothing in it yet but its id. */
+  drafting?: true;
 }
 
 /** How a wait on a surface ends, as the view reports it. */
@@ -37,13 +39,18 @@ export type SurfaceOutcome =
   | { status: "acted"; name: string; context: JsonObject; dataModel: JsonObject; sourceComponentId?: string }
   | { status: "dismissed" };
 
-export function surfaceToolSpec(): ToolSpec {
+/** For a surface that is drawn while it is written: the order that lets the person see it grow, and start on it early. */
+export const LIVE_ORDER =
+  "It is drawn while you write it, so write in this order: title, wait, surfaceId, dataModel, components. In components put \"root\" first, then the parts from top to bottom. In a part put id, component, then kind, level, variant or justify, then its words.";
+
+export function surfaceToolSpec(live = false): ToolSpec {
   return {
     name: SHOW_UI_TOOL,
     description: [
       "Show the person a small interactive surface in the chat and learn what they did with it. Use it for a form, a choice among structured options, or a short table or summary they act on. Plain text is better for everything else.",
       'wait true: the call returns {surfaceId, status:"acted", action:{name, context}, dataModel} once they press a Button, so give it one. wait false: it returns at once; end your reply, and their action arrives as their next message.',
       "To change a surface you already showed, pass its surfaceId: components you send replace the ones with the same id, dataModel replaces the data, and anything you leave out stays.",
+      ...(live ? [LIVE_ORDER] : []),
       catalogPrompt(),
     ].join("\n"),
     inputSchema: {

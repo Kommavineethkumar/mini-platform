@@ -1,0 +1,48 @@
+/* The pen that draws a surface while it is written (pen.ts). */
+.genui-sheet { position: relative; min-width: 0; overflow-x: visible; overflow-y: clip; }
+/* A sheet that grows with its rows keeps its columns where they are, during the drawing and after it. */
+.genui-sheet .tbl { table-layout: fixed; }
+.genui-sheet .tbl :is(th, td) { overflow-wrap: anywhere; }
+
+/* Not there yet: it keeps its place, and nothing can reach it. */
+.genui-sheet [data-pen="wait"] { visibility: hidden; }
+/* Being drawn: all of the lines above the pen, and the pen's own line up to it, with a soft edge like fresh ink. */
+.genui-sheet [data-pen="on"] {
+  --pen-soft: 20px;
+  -webkit-mask-image: linear-gradient(#000, #000), linear-gradient(90deg, #000 calc(var(--pen-x, 0px) - var(--pen-soft)), transparent calc(var(--pen-x, 0px) + 1px));
+  mask-image: linear-gradient(#000, #000), linear-gradient(90deg, #000 calc(var(--pen-x, 0px) - var(--pen-soft)), transparent calc(var(--pen-x, 0px) + 1px));
+  -webkit-mask-size: 100% var(--pen-y, 0px), 100% var(--pen-h, 100%);
+  mask-size: 100% var(--pen-y, 0px), 100% var(--pen-h, 100%);
+  -webkit-mask-position: 0 0, 0 var(--pen-y, 0px);
+  mask-position: 0 0, 0 var(--pen-y, 0px);
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+}
+/* Without movement: a finished part fades in where it stands. */
+.genui-sheet [data-pen="in"] { animation: genui-in var(--dur-fast, 140ms) var(--ease, ease) both; }
+@keyframes genui-in { from { opacity: 0; } }
+
+/* Buttons light up together, at the moment the whole surface is there and checked. */
+.genui-sheet [data-live] .btn { transition: opacity var(--dur-layout, 240ms) var(--ease, ease), background-color var(--dur-fast, 140ms) var(--ease, ease); }
+
+.genui-pen { position: absolute; left: 0; top: 0; width: 2px; margin-left: 1px; border-radius: 1px; background: var(--agent); opacity: 0; pointer-events: none; z-index: 1; transition: opacity 260ms var(--ease, ease); }
+.genui-pen[data-on] { opacity: 1; transition-duration: 80ms; }
+/* The lamp the pen carries. */
+.genui-pen::before { content: ""; position: absolute; left: 50%; top: 50%; width: 88px; height: 56px; transform: translate(-62%, -50%); background: radial-gradient(closest-side, var(--agent), transparent); opacity: .2; }
+.genui-pen::after { content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: 0 0 6px var(--agent); }
+.genui-pen[data-idle] { animation: genui-breathe 1.3s ease-in-out infinite; }
+@keyframes genui-breathe { 50% { opacity: .35; } }
+/* It is the person's turn: the pen goes to the first empty field and waits there for a moment. */
+.genui-pen[data-turn] { transition: transform 420ms cubic-bezier(.3, .9, .3, 1), height 420ms cubic-bezier(.3, .9, .3, 1), opacity 260ms var(--ease, ease); }
+.genui-sheet .inp[data-pen-turn] { animation: genui-turn 1.5s var(--ease, ease) both; }
+@keyframes genui-turn { 30%, 70% { box-shadow: 0 0 0 3px var(--agent-line, color-mix(in srgb, var(--agent) 30%, transparent)); } }
+
+:root[data-motion="reduced"] :is(.genui-pen, .genui-sheet .inp[data-pen-turn]) { animation: none; }
+:root[data-motion="reduced"] .genui-pen { display: none; }
+:root[data-motion-off] .genui-sheet [data-pen="in"] { animation: none; }
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-motion="full"]) :is(.genui-pen, .genui-sheet .inp[data-pen-turn]) { animation: none; }
+  :root:not([data-motion="full"]) .genui-pen { display: none; }
+}
+:root[data-frame-hidden] .genui-pen { animation-play-state: paused; }
+@media (forced-colors: active) { .genui-pen { background: Highlight; } }

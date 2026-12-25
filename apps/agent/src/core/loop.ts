@@ -174,6 +174,7 @@ import {
 import { ALLOW, pairProblem, pairQuestion, parseProjectAsk, projectRole, projectTask } from "./project-ask";
 import { askedProject, lookSummary, lookText, lookTitle } from "./project-names";
 import { actedResult, buildSurface, parseShowUi, pressedLabel, surfaceErrorText, surfaceStep, type SurfaceShown } from "./surface";
+import { SurfaceDrafts } from "./surface-draft";
 import { MAX_SUBTASK_DEPTH } from "./work";
 import { assertWorkLease, withWorkLease } from "./work-lease";
 import { echoesOwnTask, hasOwnToolWork } from "./task-echo";
@@ -1851,6 +1852,13 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
   const mailFrom = conv.bot && !isSub && p.mail ? p.mail.address(mailBot) : undefined;
   // Labs (generative UI, off by default): only a run a person started in a view has someone to look at a surface.
   const surfaceUi = opts.labsGenUi === true && !!p.surfaceAction && !isSub && !conv.bot && !workRun && !opts.triggerSource && !dryRun && !ephemeral;
+  // Labs (live drawing, off by default): a surface has its card from the first word the model writes of it (core/surface-draft.ts).
+  const drafts = surfaceUi && opts.labsLiveUi === true ? new SurfaceDrafts({
+    run, action: virtualActionId(SHOW_UI_TOOL), newId, now,
+    emit: (e) => p.emit(e),
+    tell: () => p.emit({ type: "run", run: structuredCopy(run) }),
+    cut: () => { textSeg = undefined; thinkSeg = undefined; },
+  }) : undefined;
   // Labs (Projects, off by default): the names of the person's projects, only for a chat they started in a view (core/project-names.ts).
   const lookNames = !isSub && !conv.bot && !workRun && !opts.triggerSource && !dryRun && !ephemeral && p.projectNames?.offered() ? p.projectNames : undefined;
   // The chats a team shared, only for a chat its person started in a view: what they can read there is what it reads (core/team/look.ts).
@@ -1868,7 +1876,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
   };
   const reportScope = isSub || dryRun || ephemeral ? "off" : await readScope();
   const reportOffered = reportScope === "all" || (reportScope === "bots" && !!conv.bot);
-  const virtualBase = { surface: surfaceUi, together: interaction === "act" && guard.mode !== "read" && !isSub && !opts.look && offered.filter((a) => a.sideEffect !== "none").length > 1, projects: !!lookNames, teamChats: !!teamChats, searchApps: !workRun && !dryRun && canSearchApps(offered), report: reportOffered, ask: !!p.ask, background: !!p.bgStart, delegate: !opts.restrictedRecipient && !limitedHandoff && (opts.childDepth ?? (isSub ? 1 : 0)) < 2, activate: progressive, bot: !!conv.bot, plan: interaction === "plan" && !isSub, planFirst, startPlan: !!waitingPlan, review: interaction === "review" && !isSub, handoff: handoffAllowed, requestedBotId, fanout, script: !limitedHandoff && !opts.restrictedRecipient && offered.some((a) => a.appId !== AGENT_APP_ID), ...(mailFrom ? { mail: mailFrom } : {}), ...(opts.work && !isSub && conv.botMayAssign && p.work ? { assign: true } : {}) };
+  const virtualBase = { surface: surfaceUi, liveSurface: !!drafts, together: interaction === "act" && guard.mode !== "read" && !isSub && !opts.look && offered.filter((a) => a.sideEffect !== "none").length > 1, projects: !!lookNames, teamChats: !!teamChats, searchApps: !workRun && !dryRun && canSearchApps(offered), report: reportOffered, ask: !!p.ask, background: !!p.bgStart, delegate: !opts.restrictedRecipient && !limitedHandoff && (opts.childDepth ?? (isSub ? 1 : 0)) < 2, activate: progressive, bot: !!conv.bot, plan: interaction === "plan" && !isSub, planFirst, startPlan: !!waitingPlan, review: interaction === "review" && !isSub, handoff: handoffAllowed, requestedBotId, fanout, script: !limitedHandoff && !opts.restrictedRecipient && offered.some((a) => a.appId !== AGENT_APP_ID), ...(mailFrom ? { mail: mailFrom } : {}), ...(opts.work && !isSub && conv.botMayAssign && p.work ? { assign: true } : {}) };
   const permissionRules = opts.permissionRules ?? conv.permissionRules;
   let escalationAvailable = canEscalate;
   // Spilled outputs the model may read back: this run's, the ones earlier turns of the chat showed it, and
@@ -2403,9 +2411,14 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
     const res = (content: string, isError = false): ContentBlock => ({ type: "tool_result", toolUseId: tu.id, content, ...(isError ? { isError } : {}) });
     // One card per surface: the step that showed it before, in this run, gives its copy up to the new one.
     if (prior?.own?.surface) prior.own.surface = { ...prior.own.surface, components: [], dataModel: {}, replaced: true };
-    const step: Step = { id: newId("step"), kind: "tool", action: virtualActionId(SHOW_UI_TOOL), toolUseId: tu.id, virtual: "surface", title: `${prior ? "Updated" : "Showed"}: ${shown.title}`, surface: shown, status: shown.wait ? "running" : "ok", startedAt: now() };
-    run.steps.push(step);
-    run.segments.push({ type: "step", stepId: step.id });
+    const is = { title: `${prior ? "Updated" : "Showed"}: ${shown.title}`, surface: shown, status: shown.wait ? "running" as const : "ok" as const };
+    // The card that was drawn while this call was written is the one that shows it.
+    const drawn = drafts?.claim(tu.id);
+    const step: Step = drawn ? Object.assign(drawn, is) : { id: newId("step"), kind: "tool", action: virtualActionId(SHOW_UI_TOOL), toolUseId: tu.id, virtual: "surface", ...is, startedAt: now() };
+    if (!drawn) {
+      run.steps.push(step);
+      run.segments.push({ type: "step", stepId: step.id });
+    }
     textSeg = undefined;
     thinkSeg = undefined;
     const waitFor = p.surfaceAction?.bind(p);
@@ -2891,12 +2904,16 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
     }
     if (tu.name === SHOW_UI_TOOL) {
       if (!surfaceUi) return res("Nobody is looking at this run, so nothing can be shown. Answer in plain text.", true);
+      const refused = (why: string) => {
+        drafts?.fail(tu.id);
+        return res(why, true);
+      };
       const parsed = parseShowUi(tu.input);
-      if ("error" in parsed) return res(parsed.error, true);
+      if ("error" in parsed) return refused(parsed.error);
       const prior = parsed.surfaceId ? await shownSurface(parsed.surfaceId) : undefined;
-      if (parsed.surfaceId && !prior) return res(`This chat has no surface "${parsed.surfaceId}". Leave surfaceId out to show a new one.`, true);
+      if (parsed.surfaceId && !prior) return refused(`This chat has no surface "${parsed.surfaceId}". Leave surfaceId out to show a new one.`);
       const built = buildSurface(parsed, prior?.surface.surfaceId ?? newId("ui"), prior?.surface);
-      return "errors" in built ? res(surfaceErrorText(built.errors), true) : showSurface(tu, built.shown, prior);
+      return "errors" in built ? refused(surfaceErrorText(built.errors)) : showSurface(tu, built.shown, prior);
     }
     if (tu.name === PROJECTS_LOOK) {
       if (!lookNames) return res("Projects can't be looked up in this run.", true);
@@ -3925,6 +3942,8 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
     if (isPlain(tu.input) && typeof tu.input._unparsed === "string") {
       const why = stopReason === "max_tokens" ? " The model hit max_tokens while producing the arguments." : "";
       const content = `Tool arguments were truncated or were not valid JSON.${why} Retry with concise valid JSON, or split large writes into smaller calls.`;
+      // A card that was being drawn says itself that it is drawn again.
+      if (drafts?.fail(tu.id)) return { type: "tool_result", toolUseId: tu.id, content, isError: true };
       const action = resolveTool(tools, tu.name);
       // No `action` unless a declared tool resolved: the model wrote `tu.name`, so it only ever reaches the title.
       const step: Step = { id: newId("step"), kind: "tool", ...(action ? { action: action.id } : {}), toolUseId: tu.id, title: action?.title ?? toolNameWords(tu.name), input: storable(tu.input, 4000), status: "error", error: content, startedAt: now(), endedAt: now() };
@@ -5627,6 +5646,8 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
         const goalLimit = await accountGoal("check");
         if (goalLimit && !goalLimit.continue) return await finish("stopped", goalLimit.reason);
         asm = new TurnAssembler();
+        // Whatever was being drawn and was not shown is drawn again, in the same card.
+        drafts?.failAll();
         words = board && drawsInWords(activeProvider) ? new BoardBlocks() : undefined;
         const todo = isSub ? "" : todoBlock(conv.todo);
         awaitingHandoff = limitedHandoff && !requestedBotAnswered();
@@ -5663,6 +5684,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
           thinking: opts.thinking && opts.thinking !== "off" ? opts.thinking : undefined,
           promptCacheKey: cacheKey,
           tellWaits: true as const,
+          ...(drafts ? { toolDrafts: [SHOW_UI_TOOL] } : {}),
           ...(opts.fallbackModel && !onFallback ? { maxWaitMs: QUICK_WAIT_MS } : {}),
           ...(project ? { project } : {}),
           stream: true as const,
@@ -5738,6 +5760,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
               await saveRun();
               continue;
             }
+            if (drafts?.take(chunk)) continue;
             const delta = asm.push(chunk as never);
             appendThinking(asm.lastThinking);
             appendText(words ? words.push(delta) : delta);
@@ -5781,6 +5804,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
         if (failure instanceof CostLimit) { mStep.status = "stopped"; mStep.endedAt = now(); return await finish("stopped", failure.reason, failure.detail); }
         // A reply that a new message cut off says nothing about the pictures yet.
         if (failure === undefined) { if (asm.done && !link.signal.aborted) { answeredWithout(); noteAnswered({ provider: activeProvider, model: activeModel }); } if (words) appendText(words.end()); break; }
+        if (!signal?.aborted) drafts?.failAll();
         if (!workStarted && !signal?.aborted && leavePicturesOut(failure)) continue;
         // A last word that fails is not worth a wait: the run ends the way its limit ends it.
         if (lastWords && !signal?.aborted) {
@@ -5820,6 +5844,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
         await saveRun();
       }
       steered = reply.signal.aborted && !signal?.aborted;
+      if (steered) drafts?.stop();
       turn = asm.finish();
       // The board of the moment this chat goes on from was for its first task, and that has begun.
       delete conv.boardSeed;

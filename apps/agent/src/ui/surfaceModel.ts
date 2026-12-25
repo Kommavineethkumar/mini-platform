@@ -50,8 +50,9 @@ export function createSurfaceWaits(changed: () => void = () => undefined): Surfa
 /**
  * How a step's surface is drawn. `hidden`: another step draws it (or the step has none). `waiting`: a run waits for the
  * person's action. `open`: nobody waits, and an action goes out as the person's next message. `closed`: read-only.
+ * `drawing` (Labs: live drawing): the agent is still at it, so fields can be filled in and no button works yet.
  */
-export type SurfaceMode = "hidden" | "waiting" | "open" | "closed";
+export type SurfaceMode = "hidden" | "drawing" | "waiting" | "open" | "closed";
 
 export interface SurfaceScene {
   /** The runs of the chat the step's run belongs to, oldest first; just its own run when the chat is not the open one. */
@@ -60,12 +61,19 @@ export interface SurfaceScene {
   last: boolean;
   /** A run in this view waits on the surface. */
   waiting: boolean;
+  /** Labs (live drawing): this view draws the surface while it is written, or did. */
+  live?: boolean;
+  /** Labs (live drawing): another card is drawing what replaces this surface. */
+  replacing?: boolean;
 }
 
 export function surfaceMode(step: Pick<Step, "id" | "status" | "surface">, run: Pick<Run, "status">, scene: SurfaceScene): SurfaceMode {
   const shown = step.surface;
-  if (!shown || shown.replaced || drawnSurfaceSteps(scene.runs).get(shown.surfaceId) !== step.id) return "hidden";
+  if (!shown || shown.replaced || scene.replacing || drawnSurfaceSteps(scene.runs).get(shown.surfaceId) !== step.id) return "hidden";
   const live = run.status === "running" || run.status === "waiting";
+  if (shown.drafting) return live && scene.live && step.status === "running" ? "drawing" : "closed";
+  // Between the end of the drawing and the moment it can be answered, what the person is typing in stays open.
+  if (scene.live && live && !shown.acted && !scene.waiting && (shown.wait ? step.status === "running" : hasReachableSurfaceButton(shown.components))) return "drawing";
   if (shown.wait) return live && step.status === "running" && scene.waiting ? "waiting" : "closed";
   return !shown.acted && step.status === "ok" && !live && scene.last && hasReachableSurfaceButton(shown.components) ? "open" : "closed";
 }
@@ -76,6 +84,8 @@ export function surfaceNote(step: Pick<Step, "status" | "surface">, mode: Surfac
   if (!shown || mode === "hidden") return "";
   if (mode === "waiting") return "Waiting for you.";
   if (mode === "open") return "What you choose is sent as your next message.";
+  if (mode === "drawing") return shown.drafting || shown.wait ? "" : "You can answer as soon as the agent is done.";
+  if (shown.drafting) return "The agent did not finish this card.";
   if (shown.acted) return `You pressed “${shown.acted.label ?? shown.acted.name}”.`;
   if (step.status === "stopped") return "Stopped before you chose.";
   if (step.status === "denied") return "You closed it without choosing.";
