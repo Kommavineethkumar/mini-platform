@@ -1012,7 +1012,8 @@ describe("following a teammate's chat", () => {
     await until(() => !dialog());
     await settle(30);
     expect(inbox("usr_ben")).toEqual([]);
-  });
+  // It opens the Agent five times.
+  }, 20_000);
 
   it("isn't offered on one's own chat, nor to someone who may only look, and goes when sharing stops", async () => {
     const amy = await amyShares(await agent(team.person("usr_amy", "Amy"), PLAN, RUNS));
