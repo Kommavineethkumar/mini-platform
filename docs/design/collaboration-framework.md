@@ -352,6 +352,21 @@ Mini counts what waits there (`collab.keeps`, `ui/shell/src/state/unsent.ts`): c
 sent yet", and when the connection is back while the app is still closed, a notice says that it waits and offers to open Portal.
 Opening it sends the message.
 
+### What Portal shows without a connection
+
+Portal's Home, Projects and a project's own page show the tasks, projects, counts, milestones and check-ins that were read last,
+also after Mini was closed, under the line that says that the person is offline. When the connection is back every open page is
+read again.
+
+- **What is kept:** the portal's own answers for those lists and nothing else (`KEPT` in `apps/portal/src/keptReads.ts`), in
+  Portal's own `storage.kv`, which Mini encrypts, for thirty days. An answer over 400 KB is not kept, since half a list would say
+  that the rest is gone.
+- **When it is shown:** only to a page that has nothing to show yet, and only while the host says that the portal cannot be
+  reached. A check that asks for the portal's word (`withFreshPortalReads`), approvals, access, policy and a project that is
+  copied from another never get it (`useResource`'s `portalsWord`).
+- **When it goes:** when the portal says no to that list, when the person has left the organisation, workspace or project, and
+  with the account's sign-in.
+
 ### A project's conversations
 
 A project's Home lists the channels and mail of that project that the person is in, the newest first, each with its last words, when

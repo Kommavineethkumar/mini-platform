@@ -10,7 +10,9 @@ import { type Asked, type DeviceKv, deviceFor } from "../../core/team/device";
 import { answerAsk, askTeam, closeAsk, type ListRoom, removeAsk, sweepAsks } from "../../core/team/jobs";
 import { mayRemove } from "../../core/team/prompts";
 import { type Person, whyNot } from "../../core/team/shared";
+import { calledIn, named } from "../../core/team/names";
 import type { Controller } from "../controller";
+import { useNames } from "./names";
 import { useRoom } from "./rooms";
 import { tellLater, useClearTold } from "./told";
 
@@ -33,8 +35,8 @@ export interface AskDesk {
 
 export function useTeamAsks(c: Controller, scope: CollabScope): AskDesk {
   const { room, failed } = useRoom(c.mini, ASKS_ROOM, scope.key, checkAsk);
-  const live = useCollabRoom(room);
-  const asks = useMemo(() => asksOf(live.entries), [live.entries]);
+  const live = useCollabRoom(room), names = useNames(c.mini, scope, live.entries);
+  const asks = useMemo(() => asksOf(named(live.entries, names)), [live.entries, names]);
   const me = scope.self?.id ? { id: scope.self.id, name: (scope.self.name || "Someone").trim() || "Someone" } : undefined;
   const readOnly = !scope.capabilities.canWrite || !me || (!!room && live.readOnly), up = live.status === "live";
   const device = useMemo(() => deviceFor(c.mini.kv as unknown as DeviceKv, c.mini.context?.workspace, scope.key), [c, scope.key]);
@@ -44,7 +46,7 @@ export function useTeamAsks(c: Controller, scope: CollabScope): AskDesk {
   // How many answers to each question were on screen here.
   const [seen, setSeen] = useState<Readonly<Record<string, number>>>({});
   const unseen = asks.filter((a) => a.by.id === me?.id && a.closed === undefined && a.replies.length > (seen[a.id] ?? 0));
-  useClearTold(c, scope, "questions", asks.filter((a) => a.by.id === me?.id).map((a) => a.by.name), unseen.map((a) => a.id), !!room && up && !readOnly);
+  useClearTold(c, scope, "questions", calledIn(live.entries, me?.id, names), unseen.map((a) => a.id), !!room && up && !readOnly);
   const need = () => {
     if (!room || !me) throw new ShareProblem(OFFLINE);
     return { room: room as unknown as ListRoom, me };

@@ -218,6 +218,22 @@ describe("one table, several people", () => {
     expect([row("rice").c0, host.toasts.at(-1)?.text]).toEqual(["Wild rice", "It was changed again since, so it was left as it is."]);
   });
 
+  it("leaves a row that a teammate brings back, or types in, just as Undo is pressed", async () => {
+    lunch(); await mount(); await open();
+    await act(async () => { document.querySelector(".tb-row .tb-cell")?.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true })); }); await wait();
+    await press("Remove row"); await wait(40);
+    team.state.first = () => team.put("table-lunch", "asha", "r:dal0", { o: "a", c0: "Dal", c1: "Ravi" });
+    await act(async () => host.press()); await wait(40);
+    expect([row("dal0"), host.did.at(-1)?.words]).toEqual([{ o: "a", c0: "Dal", c1: "Ravi" }, "took back a change"]);
+
+    await press("Add a row");
+    const added = team.all("table-lunch").find((e) => !["r:dal0", "r:rice", "r:cake"].includes(e.id));
+    await act(async () => { grid().focus(); });
+    team.state.first = () => team.put("table-lunch", "asha", added?.id ?? "", { ...added?.value, c0: "Soup" });
+    await key("z", grid(), { ctrlKey: true });
+    expect([rows().at(-1), rows().length]).toEqual(["Soup ", 4]);
+  });
+
   it("takes back what was done last, also when Undo is pressed before the Portal has answered", async () => {
     lunch(); await mount(); await open();
     await act(async () => { grid().focus(); });
@@ -325,6 +341,15 @@ describe("one table, several people", () => {
     expect([team.all("tables"), team.all("table-lunch"), host.toasts.at(-1)]).toEqual([[], [], { text: "Took Lunch off", action: "Undo" }]);
     expect(team.all("table-lunch-past")).toEqual([]);
     await act(async () => host.press()); await wait(40);
+    expect([team.all("tables").length, team.all("table-lunch").length]).toEqual([1, 3]);
+  });
+
+  it("offline it is not taken off, neither now nor later, and that is what is said", async () => {
+    lunch(); team.put("tables", "me1", "t:lunch", { ...LUNCH, by: { id: "me1", name: "Ben" } });
+    await mount(); await open();
+    await act(async () => team.setStatus("offline")); await wait();
+    await press("More"); await press("Take it off…"); await press("Take it off"); await wait(40);
+    expect(host.toasts.at(-1)?.text).toBe("Mini cannot reach your team just now. The table was not taken off.");
     expect([team.all("tables").length, team.all("table-lunch").length]).toEqual([1, 3]);
   });
 
