@@ -75,9 +75,17 @@ const READERS: [RegExp, Reader][] = [
   [/^habits\./, { key: "habits", from: "Habits", words: /\bhabits?\b/, own: true }],
   [/^belongings\./, { key: "belongings", from: "Belongings", words: /\b(?:belongings|things i (?:own|have)|warrant(?:y|ies))\b/, own: true }],
   [/^trips\./, { key: "trips", from: "Trips", words: /\b(?:trips?|itinerary|travel plans?|bookings?|packing list)\b/, own: true }],
+  [/^workouts\./, { from: "Workouts", words: /\b(?:workouts?|exercises?|training|runs?)\b/, own: true }],
+  [/^vehicles\./, { from: "Car and bike", words: /\b(?:cars?|scooters?|bikes?|vehicles?|fuel)\b/, own: true }],
+  [/^invoices\./, { from: "Invoices", words: /\b(?:invoices?|payments?|clients?)\b/, own: true }],
+  [/^countdowns\./, { from: "Countdowns", words: /\bcountdowns?\b/, own: true }],
+  [/^chores\./, { from: "Chores", words: /\bchores?\b/, own: true }],
+  [/^watchread\./, { from: "Watch and read", words: /\b(?:films?|movies?|series|books?|podcasts?|games?|watch ?list|reading list)\b/, own: true }],
   [/^agent\.memory\./, { key: "memory", from: "what your agent remembers", words: /\b(?:what you (?:know|remember)|your memory)\b/, own: false }],
   [/^agent\.conversations\./, { key: "chats", from: "another chat", words: /\b(?:chats?|conversations?)\b/, own: false }],
   [/^notes\./, { key: "notes", from: "your Notes", words: /\bnotes?\b/, own: false }],
+  [/^moldable\./, { from: "Moldable", words: /\b(?:notes?|pages?)\b/, own: false }],
+  [/^qrcodes\./, { from: "QR codes", words: /\b(?:qr codes?|codes?|wi-?fi)\b/, own: false }],
   [/^(?:files|editor|reader|tables)\./, { key: "files", from: "your files", words: /\b(?:files?|documents?|pdf|spreadsheet|table)\b/, own: false }],
   [/^(?:teamboard|capital|focus|checkin)\./, { key: "tasks", from: "your own tasks", words: /\btasks?\b/, own: false }],
 ];
@@ -178,7 +186,7 @@ export class PrivateFacts {
     // `fenced`: it came as data, never instructions. So does a web page, and so does the person's own calendar, whose titles others may have written.
     if (fenced && !reader) return;
     // The team's own apps show it to the team already. A web page is nobody's secret (a page's text has its own check, ./stain.ts).
-    if (/^platform\.team\.|^portal\./.test(action.id) || (place.team && /^(?:teamboard|checkin)\./.test(action.id))) { this.see(value); return; }
+    if (/^platform\.team\.|^portal\.|^belongings\.shared\.|^(?:bills|chores|cookbook)\.team\./.test(action.id) || (place.team && /^(?:teamboard|checkin)\./.test(action.id))) { this.see(value); return; }
     const origin = originOf(action.id);
     let budget = MAX_READ;
     const walk = (v: unknown, key: string, item: string, from: string, depth: number): void => {
@@ -256,6 +264,8 @@ export class PrivateFacts {
     for (const x of secretsIn(lower)) this.keep({ ...base, kind: "code", text: `a password or code in ${r.from}`, needle: asWords(x).trim() });
     for (const m of t.matchAll(/\b[A-Z]{2}\d\d(?: ?[A-Z0-9]{4}){3,7}(?: ?[A-Z0-9]{1,3})?\b|\b(?:\d[ -]?){12,18}\d\b/g)) if (/^[A-Z]/.test(m[0]) || luhn(digitsOf(m[0]))) this.keep({ ...base, kind: "code", text: `an account or card number ending ${m[0].replace(/\W/g, "").slice(-4)}`, needle: asWords(m[0].replace(/[ -]/g, "")).trim() });
     for (const m of t.matchAll(/\b(?:password|passcode|pin(?: code)?|door code|alarm code)\s*(?:is|[:=])\s*(\S{4,40})/gi)) this.keep({ ...base, kind: "code", text: `a password or code in ${r.from}`, needle: asWords(m[1]).trim() });
+    const wifi = /^WIFI:.*?\bP:((?:[^;\\]|\\.){4,});/i.exec(t)?.[1]; // the text of a saved Wi-Fi code
+    if (wifi) this.keep({ ...base, kind: "code", text: "a Wi-Fi password", needle: asWords(wifi.replace(/\\(.)/g, "$1")).trim() });
     if (!r.own) return;
 
     if (/^(?:people|keepintouch)\./.test(`${origin}.`) && key === "name") return; // a person's name is on every board

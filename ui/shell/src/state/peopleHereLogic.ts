@@ -37,8 +37,10 @@ export interface Live {
 /** Most people in `alone`: ids are short, and a heartbeat holds 4 KB in all. */
 export const ALONE_MAX = 24;
 
-/** Apps that are never named: which passwords, personal hours, money or people somebody looks at is theirs alone. */
-const UNNAMED: ReadonlySet<string> = new Set([CORE, MINI.vault, MINI.capital, MINI.spending, MINI.keepintouch, MINI.sysmon]);
+/** Apps that are never named: which passwords, personal hours, money or people somebody looks at is theirs alone. The second row
+ *  holds apps that only ever keep the person's own things, so there is nothing in them that a teammate could come to. */
+const UNNAMED: ReadonlySet<string> = new Set([CORE, MINI.vault, MINI.capital, MINI.spending, MINI.keepintouch, MINI.sysmon,
+  MINI.people, MINI.invoices, MINI.workouts, MINI.vehicles, MINI.countdowns, MINI.watchread]);
 
 /** An app teammates may hear about: one that comes with Mini, or that the team installed. An app the person added for themselves is not. */
 export function mayName(app: { id: string; scope?: { kind: string } } | undefined): boolean {
