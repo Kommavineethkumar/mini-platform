@@ -45,3 +45,22 @@ it("a search across apps finds what is in every one of them", async () => {
     expect(left.filter((n) => names.has(n))).toEqual([]);
   } finally { close(); }
 }, 60_000);
+
+// The list of an app that gives all it has was cut at 400 before anything was looked for in it, only the first 200 workouts were read,
+// and only the first five trips, groups and vehicles were looked into.
+const rows = <T,>(n: number, make: (i: number) => T): T[] => Array.from({ length: n }, (_, i) => make(i));
+it.each([
+  ["Countdowns", "countdowns.list.v1", () => ({ countdowns: [...rows(499, (i) => ({ name: `River ${i}`, day: "2026-04-10" })), { name: "Zebra launch", day: "2026-05-10" }] })],
+  ["Workouts", "workouts.recent.v1", (input) => { const from = Number(input.before ?? 0), all = [...rows(450, (i) => ({ id: `w${i}`, title: `Run ${i}`, date: "2026-03-01" })), { id: "z", title: "Zebra walk", date: "2024-03-01" }];
+    return { workouts: all.slice(from, from + 200), ...(from + 200 < all.length ? { next: String(from + 200) } : {}) }; }],
+  ["Trips", "trips.get.v1", (input) => ({ trip: { id: input.trip, name: "Trip" }, outside: [{ text: input.trip === "t19" ? "Zebra park" : "Museum" }] })],
+] as [string, string, (input: Record<string, unknown>) => unknown][])("finds the one after hundreds of others in %s", async (app, action, answer) => {
+  const w = new WholeMini({}), close = await w.open();
+  try {
+    const actions = w.actions as unknown as ActionInfo[], asked = askedApps({ question: "zebra", apps: [app] });
+    if (!asked) throw new Error("nothing asked");
+    const ask = async (a: ActionInfo, input: Record<string, unknown>) => ({ is: "ok" as const, output: a.id === action ? answer(input) : a.id === "trips.list.v1" ? { trips: rows(20, (i) => ({ id: `t${i}`, name: `Trip ${i}` })) } : {} });
+    const r = await searchApps(asked, { offered: actions, installed: actions, now: Date.UTC(2026, 2, 12, 9), ask });
+    expect(r.things[0]).toMatchObject({ title: expect.stringContaining("Zebra") });
+  } finally { close(); }
+});
