@@ -8,7 +8,6 @@
   "crates/mini-desktop/examples/smoke.rs": 2,
   "crates/mini-desktop/src/autoshared.rs": 1,
   "crates/mini-desktop/src/cap.rs": 1,
-  "crates/mini-desktop/src/native/pages.rs": 3,
   "crates/mini-host/src/api.rs": 5,
   "crates/mini-host/src/apps.rs": 1,
   "crates/mini-host/src/apps/additions.rs": 2,
