@@ -615,7 +615,7 @@ export class World extends FakePlatform {
 /** Apps this person has and keeps nothing in: they answer, and have nothing. */
 const EMPTY: ReadonlySet<string> = new Set([
   "agent.conversations.search.v1", "platform.reminder.list.v1", "browser.bookmarks.list.v1", "sharedcosts.groups.list.v1", "sharedcosts.coming.v1", "bills.team.v1", "chores.team.v1", "trips.list.v1", "belongings.search.v1", "keepintouch.people.search.v1",
-  "files.search.inside.v1", "cookbook.dishes.search.v1", "flashcards.cards.search.v1", "chores.list.v1", "habits.list.v1", "moldable.search.v1", "capital.backlog.list.v1", "recipes.find.v1", "builder.apps.list.v1",
+  "files.search.inside.v1", "cookbook.dishes.search.v1", "flashcards.cards.search.v1", "chores.list.v1", "habits.list.v1", "moldable.search.v1", "capital.backlog.list.v1", "capital.hour.list.v1", "invoices.list.v1", "countdowns.list.v1", "watchread.list.v1", "vehicles.list.v1", "workouts.recent.v1", "workouts.plan.list.v1", "qrcodes.list.v1", "recipes.find.v1", "builder.apps.list.v1",
 ]);
 
 const key = (action: string, input: Obj) => `${action} ${inputKey(input)}`;
