@@ -1233,7 +1233,10 @@ export const api = {
   historyList: (f: { since?: number; before?: number; limit?: number } = {}) => req<{ entries: { id: string; visitedAt?: number }[] }>("GET", `/api/v1/history${q(f as any)}`),
   /** `agentStorage` also deletes what agents saved for web sites (only with a clear of everything); the answer then counts the sites. */
   clearBrowsingHistory: (b: { since?: number; agentOnly?: boolean; agentStorage?: boolean } = {}) => req<{ cleared: number; agentStorage?: number }>("POST", "/api/v1/data/clear-browsing", b),
-  vaultStatus: () => req<{ initialized: boolean; locked: boolean; itemCount: number }>("GET", "/api/v1/vault/status"),
+  /** With `problem` the vault cannot be opened, and the other fields are left out; `reason` says which problem it is. */
+  vaultStatus: () => req<{ initialized: boolean; locked: boolean; itemCount: number; problem?: string; reason?: "vault_missing" | "vault_damaged" | null }>("GET", "/api/v1/vault/status"),
+  /** An empty vault in place of one that is missing or damaged. A damaged file is kept. */
+  vaultStartEmpty: () => req("POST", "/api/v1/vault/start-empty", {}),
   vaultUnlock: (passphrase?: string) => req("POST", "/api/v1/vault/unlock", { passphrase }),
   vaultItems: () => req<VaultItemMeta[]>("GET", "/api/v1/vault/items"),
   vaultCreate: (item: Record<string, unknown>) => req<VaultItemMeta>("POST", "/api/v1/vault/items", item),

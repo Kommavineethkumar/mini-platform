@@ -34,6 +34,25 @@ const type = async (el: HTMLTextAreaElement, v: string) => { await act(() => { e
 const button = (root: HTMLElement, label: string) => [...root.querySelectorAll("button")].find((b) => b.textContent?.includes(label)) as HTMLButtonElement | undefined;
 
 describe("debrief view", () => {
+  it("opens a long draft and its preview at their first line, when the button was far down", async () => {
+    const root = await mount(fake().p), shown: string[] = [];
+    // What stands above the page is what was scrolled past.
+    const rect = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) { return { top: this.classList.contains("deb-step") ? -900 : 0 } as DOMRect; });
+    const into = vi.spyOn(HTMLElement.prototype, "scrollIntoView").mockImplementation(function (this: HTMLElement, o) { shown.push(`${this.getAttribute("aria-label")} ${(o as ScrollIntoViewOptions).block}`); });
+    try {
+      await type(root.querySelector("textarea")!, TEXT);
+      await act(() => button(root, "Make a draft")!.click());
+      await flush();
+      expect(shown).toEqual(["Draft debrief start"]);
+      rect.mockReturnValue({ top: 0 } as DOMRect);
+      const project = root.querySelector<HTMLSelectElement>('select[aria-label="Project"]')!;
+      await act(() => { project.value = "prj_1"; project.dispatchEvent(new Event("change", { bubbles: true })); });
+      await flush();
+      await act(() => button(root, "Preview what will be shared")!.click());
+      // In sight already: nothing moves.
+      expect(shown).toEqual(["Draft debrief start"]);
+    } finally { rect.mockRestore(); into.mockRestore(); root.remove(); }
+  });
   it("goes from pasted text to a draft, a preview and a share, and never shows the recording as shared", async () => {
     const { p, created } = fake();
     const root = await mount(p);

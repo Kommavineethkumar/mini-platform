@@ -362,7 +362,12 @@ struct VaultHere {
 
 fn vault_here(s: &S) -> MiniResult<VaultHere> {
     let vault = s.vault()?;
-    let locked = vault.status()?["locked"] == true;
+    let status = vault.status()?;
+    // Gone: the backup brings it back (`VaultApi::import_items`).
+    if status["reason"] == "vault_missing" {
+        return Ok(VaultHere { locked: false, items: HashMap::new() });
+    }
+    let locked = status["locked"] == true;
     let items = vault.list(None)?.iter().filter_map(|i| Some((i["id"].as_str()?.to_string(), i["updatedAt"].as_i64().unwrap_or(0)))).collect();
     Ok(VaultHere { locked, items })
 }
@@ -917,6 +922,26 @@ mod tests {
         assert_eq!((&report["vault"]["restored"], &report["kv"]["restored"]), (&json!(1), &json!(1)), "{report}");
         assert_eq!(s.vault().unwrap().secret("vit_1", "password").unwrap(), "pw");
         assert_eq!(undo(&s, None).unwrap()["removed"], 3, "the note, its workspace and the password");
+    }
+
+    #[test]
+    fn a_restore_brings_a_missing_vault_back_and_one_that_fails_leaves_it_missing() {
+        let dir = tempfile::tempdir().unwrap();
+        let build = || {
+            let keys = mini_seal::osstore::KeyFileStore::new(dir.path().join("kf"));
+            crate::HostBuilder::new(dir.path().join("profile")).os_keystore(keys).port(0).ui_dir(None).build().unwrap().state
+        };
+        build().vault().unwrap().create(json!({ "name": "Mine", "kind": "note", "text": "here before" })).unwrap();
+        std::fs::remove_dir_all(dir.path().join("profile/vault")).unwrap();
+        let s = build();
+        let doc = doc_with_a_password();
+        assert_eq!(preview(&s, doc.clone(), Target::Own).unwrap()["vault"]["add"], 1);
+        s.vault().unwrap().import_items(list(&doc, "vault").to_vec(), &mut |_| Err(MiniError::internal("the disk is full"))).unwrap_err();
+        assert_eq!(s.vault().unwrap().status().unwrap()["reason"], "vault_missing");
+        restore(&s, doc, &Choice::default()).unwrap();
+        assert_eq!(s.vault().unwrap().secret("vit_1", "password").unwrap(), "pw");
+        drop(s);
+        assert_eq!(build().vault().unwrap().list(None).unwrap().len(), 1);
     }
 
     /// The profile as a kill would leave it, opened again. Its keys are in a file, so they are the same ones.

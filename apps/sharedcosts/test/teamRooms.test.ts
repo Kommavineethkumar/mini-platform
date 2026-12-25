@@ -257,7 +257,7 @@ describe("changes", () => {
     const theirs = await ben.here("sharedcosts.group.update.v1", { group: flat, budget: 1500 });
     await until(async () => (await asha.rows()).some((g) => g.budget?.amount === 1500));
     const name = await asha.here("sharedcosts.group.update.v1", { group: flat, name: "Our flat" });
-    expect(await said(asha.undo(mine.undo as Undo))).toBe("A teammate changed this since, so it was not undone.");
+    expect(await said(asha.undo(mine.undo as Undo))).toBe("Our flat was changed again since, so it was left as it is.");
     expect((await asha.rows())[0]).toMatchObject({ name: "Our flat", budget: { amount: 1500 } });
     // The last thing they did themselves can still be taken back.
     await asha.undo(name.undo as Undo);
