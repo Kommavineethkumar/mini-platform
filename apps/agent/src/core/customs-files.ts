@@ -3,7 +3,7 @@
 // Round thirty-five walled the notes a run writes into the Notes app; the hub's "Atlas's price lands in Birch's brief" had a
 // second way through: a run in Client Atlas writes the brief as a workspace file (Files' `files.write`, the Editor's
 // `editor.write`), and a later run in Client Birch, in any chat, lists or searches the workspace and reads it. Files and the
-// Editor carry no Room (they are not told which Room a window is in).
+// Editor carry no Room (they are not told which Room a window is in). A table the Agent makes (`tables.make`) is such a file too.
 //
 // So the Agent keeps where each file it wrote was written, in its own storage (`customs:files`: the path, the Room, the
 // workspace and the checkpoints that write made; nothing is added to the file or to either app). A run in a Room that writes,
@@ -64,7 +64,7 @@ const MAX_DEPTH = 5;
 
 /** Is this an action the walls cover? Only Files' own `files.*` and the Editor's own `editor.*` actions. */
 export function isFilesAction(action: { id: string; appId?: string }): boolean {
-  return (action.appId === FILES_APP && action.id.startsWith("files.")) || (action.appId === EDITOR_APP && action.id.startsWith("editor."));
+  return (action.appId === FILES_APP && action.id.startsWith("files.")) || (action.appId === EDITOR_APP && action.id.startsWith("editor.")) || (action.appId === "dev.mini.tables" && action.id === "tables.make.v1");
 }
 
 /**
@@ -299,7 +299,7 @@ export async function readFilesRooms(kv: Pick<KvStore, "get">): Promise<FileRoom
 }
 
 /** Actions that write a file's text at a path: the file is then kept in the Room of the run that wrote it. */
-const WRITES = /^(files\.(write|create|checkpoint\.restore)|editor\.write)\.v\d+$/;
+const WRITES = /^(files\.(write|create|checkpoint\.restore)|editor\.write|tables\.make)\.v\d+$/;
 const RENAME = /^files\.rename\.v\d+$/;
 const CHECKPOINT = /^files\.checkpoint\.create\.v\d+$/;
 
