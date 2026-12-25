@@ -17,7 +17,7 @@ describe("Agent release layout", () => {
   });
 
   it("centres Retry on a failed run's error", () => {
-    expect(rule(".run-failed")).toContain("align-items: center");
+    expect(rule(".run-failed-acts")).toContain("align-items: center");
   });
 
   it("stacks the run view in a narrow pane", () => {

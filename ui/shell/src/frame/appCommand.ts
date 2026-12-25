@@ -52,7 +52,7 @@ export async function notifyView(itemId: string, name: string): Promise<void> {
  */
 export async function appCommand(appId: string, name: string, args: unknown = {}, opts: { open?: boolean; timeoutMs?: number; sayIfUnheard?: boolean } = {}): Promise<unknown> {
   const app = appById.value.get(appId);
-  if (!app || !app.enabled) return null;
+  if (!app?.enabled) return null;
   const mainView = app.manifest.views[0]?.id;
   const tried = new Set<string>();
   const attempt = async (): Promise<{ done: boolean; out: unknown }> => {

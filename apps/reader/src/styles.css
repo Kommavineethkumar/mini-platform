@@ -11,6 +11,8 @@ body { overflow: hidden; background: var(--ground); -webkit-font-smoothing: anti
 .reader {
   --stage: var(--desk); --page-bg: #fff; --canvas-filter: none; --ink-read: #1a1a1a; --ink-soft: #5a5a60; --rule: rgba(0,0,0,.12); --code-bg: rgba(0,0,0,.045); --mark: rgba(255,210,0,.5); --mark-current: rgba(255,120,0,.5); --link-read: #1f5fd1;
   --lg-tint: rgba(255,255,255,.68); --lg-tint-strong: rgba(255,255,255,.88); --lg-highlight: rgba(255,255,255,.7); --lg-edge: rgba(0,0,0,.1); --lg-shadow: rgba(0,0,0,.14); --lg-ink: #1d1d1f; --lg-hover: rgba(0,0,0,.06); --lg-active: rgba(0,0,0,.1); --lg-on: rgba(0,0,0,.09);
+  /* For a finger the buttons are as tall as every other icon button, so the bar grows, and what hangs under it starts lower. */
+  --bar-more: max(0px, var(--icon-hit) - 30px);
   position: relative; display: flex; flex-direction: column; width: 100%; height: 100dvh; min-height: 0; overflow: hidden;
   background: var(--stage); color: var(--lg-ink); font-size: var(--fs-body);
 }
@@ -38,7 +40,7 @@ body { overflow: hidden; background: var(--ground); -webkit-font-smoothing: anti
 .stage:focus-visible { box-shadow: inset 0 0 0 2px var(--focus-ring); }
 /* The page view's scroll-padding is the strip its chrome covers: PageScroller lays pages out in the rest and offsets .pages by
    it, so page 1 clears the floating toolbar at the top (48 + the layout's 12 px pad = the 60 px it always had). */
-.reader[data-view="page"] .stage { scroll-padding: 48px 0 12px; }
+.reader[data-view="page"] .stage { scroll-padding: calc(48px + var(--bar-more)) 0 12px; }
 .pages { position: relative; }
 /* The hand tool: the pages pan instead of selecting text, and say so with the cursor. Links keep theirs, as a click that
    never becomes a drag still follows them. While a drag is under way (`.panning` on the pane) everything grabs. */
@@ -122,25 +124,31 @@ body { overflow: hidden; background: var(--ground); -webkit-font-smoothing: anti
 .lg-body .grp { display: flex; align-items: center; gap: var(--sp-05); }
 .lg-body .grp:nth-child(2) { margin: 0 auto; }
 .lg-body .grp:last-child { margin-left: auto; }
-.tool { display: inline-flex; align-items: center; justify-content: center; gap: var(--sp-05); min-width: 32px; height: 30px; padding: 0 var(--sp-15); border: 0; border-radius: var(--c-btn-r, 7px); background: transparent; color: var(--lg-ink); font: inherit; cursor: pointer; transition: background-color var(--t-swap, 0ms); }
+.tool { display: inline-flex; align-items: center; justify-content: center; gap: var(--sp-05); min-width: max(32px, var(--icon-hit)); height: max(30px, var(--icon-hit)); padding: 0 var(--sp-15); border: 0; border-radius: var(--c-btn-r, 7px); background: transparent; color: var(--lg-ink); font: inherit; cursor: pointer; transition: background-color var(--t-swap, 0ms); }
 .tool:hover:not(:disabled) { background: var(--lg-hover); }
 .tool:active:not(:disabled) { background: var(--lg-active); }
 .tool.on { background: var(--lg-on); }
 .tool:disabled { opacity: var(--op-disabled); }
 .tool:focus-visible, .lg input:focus-visible, .pop button:focus-visible, .side button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
-.tool.plain { min-width: 26px; height: 26px; border-radius: var(--c-btn-r, var(--r-sm)); }
+.tool.plain { min-width: max(26px, var(--icon-hit)); height: max(26px, var(--icon-hit)); border-radius: var(--c-btn-r, var(--r-sm)); }
 .tool-text { font-weight: var(--fw-semibold); font-size: var(--fs-sm); }
 .pageno { display: inline-flex; align-items: center; gap: var(--sp-1); padding: 0 var(--sp-1); font-variant-numeric: tabular-nums; }
-.pageno input { width: 3.2ch; min-width: 28px; height: 26px; box-sizing: content-box; padding: 0 var(--sp-1); border: 0; border-radius: var(--c-field-r, var(--r-sm)); background: var(--lg-hover); color: inherit; text-align: center; font: var(--fs-sm) var(--mono); }
+.pageno input { width: 3.2ch; min-width: 28px; height: max(26px, var(--icon-hit)); box-sizing: content-box; padding: 0 var(--sp-1); border: 0; border-radius: var(--c-field-r, var(--r-sm)); background: var(--lg-hover); color: inherit; text-align: center; font: var(--fs-sm) var(--mono); }
 .pageno .of { color: var(--ink-soft); white-space: nowrap; font: var(--fs-sm) var(--mono); }
 @container (max-width: 440px) { .lg-body .nav .of { display: none; } }
-@container (max-width: 560px) { .tool[aria-label^="Previous page"], .tool[aria-label^="Next page"] { min-width: 28px; } .tool { min-width: 28px; padding: 0 var(--sp-1); } }
+@container (max-width: 560px) { .tool[aria-label^="Previous page"], .tool[aria-label^="Next page"] { min-width: max(28px, var(--icon-hit)); } .tool { min-width: max(28px, var(--icon-hit)); padding: 0 var(--sp-1); } }
 /* Below 400 px the bar drops the controls that have another route, so it fits without shrinking a target or clipping:
    Previous and Next (the page field, N and P). The Zoom read-out is not drawn in the reading view at all. */
 @container (max-width: 400px) {
   .lg-body .nav .tool { display: none; }
   .lg-body .nav .of { display: inline; }
 }
+/* Buttons a finger can hit need the room of the two steps: the zoom menu and Appearance have the sizes, and so do two fingers. */
+@container (max-width: 440px) {
+  :root[data-pointer="coarse"] .lg-body .tool:is([aria-label^="Smaller "], [aria-label^="Larger "]) { display: none; }
+  @media (pointer: coarse) { :root:not([data-pointer="fine"]) .lg-body .tool:is([aria-label^="Smaller "], [aria-label^="Larger "]) { display: none; } }
+}
+@container (max-width: 310px) { .lg-body .grp { gap: 0; } .lg-body .pageno { padding: 0; } }
 /* How many pages there are has the room the two buttons left, down to a bar that is full without it. */
 @container (max-width: 360px) { .lg-body .nav .of { display: none; } }
 
@@ -148,13 +156,13 @@ body { overflow: hidden; background: var(--ground); -webkit-font-smoothing: anti
 .pop > .lg-filter { -webkit-backdrop-filter: blur(20px) saturate(180%); backdrop-filter: blur(20px) saturate(180%); }
 /* biome-ignore lint/style/noDescendingSpecificity: rule order is part of the shipped cascade; reordering was not shown cascade-neutral on this visual release */
 .pop > .lg-overlay { background: color-mix(in srgb, var(--lg-tint-strong) 10%, var(--page-bg)); }
-.pop { top: calc(54px + env(safe-area-inset-top)); right: max(10px, calc(50% - 380px)); width: min(310px, calc(100% - 20px)); }
+.pop { top: calc(54px + var(--bar-more) + env(safe-area-inset-top)); right: max(10px, calc(50% - 380px)); width: min(310px, calc(100% - 20px)); }
 .pop > .lg-body { flex-direction: column; align-items: stretch; gap: var(--sp-15); padding: var(--sp-25); }
 .pop.more { width: min(250px, calc(100% - 20px)); }
 /* The rest of the menu fades in where its More… row stood; nothing travels past the resting pointer. */
 .pop.more .fold { display: flex; flex-direction: column; align-items: stretch; gap: 1px; animation: mini-fade var(--dur-enter) var(--ease); }
-.stepper button, .segs button { height: 24px; min-width: 28px; padding: 0 var(--sp-2); border: 0; border-radius: var(--c-thumb-r, 5px); background: transparent; color: inherit; font: inherit; font-size: var(--fs-sm); font-weight: var(--fw-medium); cursor: pointer; }
-.pop.more button { display: flex; align-items: center; gap: var(--sp-2); height: 32px; padding: 0 9px; border: 0; border-radius: var(--c-row-r, 7px); background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.stepper button, .segs button { height: max(24px, var(--seg-h)); min-width: max(28px, var(--seg-h)); padding: 0 var(--sp-2); border: 0; border-radius: var(--c-thumb-r, 5px); background: transparent; color: inherit; font: inherit; font-size: var(--fs-sm); font-weight: var(--fw-medium); cursor: pointer; }
+.pop.more button { display: flex; align-items: center; gap: var(--sp-2); height: max(32px, var(--menu-row)); padding: 0 9px; border: 0; border-radius: var(--c-row-r, 7px); background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
 .stepper button:hover:not(:disabled), .segs button:hover { background: var(--lg-active); }
 .pop.more button:hover:not(:disabled) { background: var(--lg-hover); }
 .stepper button:disabled { opacity: var(--op-disabled); }
@@ -202,7 +210,7 @@ body { overflow: hidden; background: var(--ground); -webkit-font-smoothing: anti
 .lg .hint, .appearance .pop-head, .lg .more-opts > summary:not(:hover) { color: var(--ink-soft); }
 .appearance .more-opts > .pop-sec { margin-top: var(--sp-1); }
 
-.findbar { top: calc(54px + env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); width: min(calc(100% - 20px), 400px); border-radius: 9px; }
+.findbar { top: calc(54px + var(--bar-more) + env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); width: min(calc(100% - 20px), 400px); border-radius: 9px; }
 .findbar > .lg-body { flex-wrap: wrap; gap: var(--sp-15); padding: var(--sp-1) var(--sp-2); }
 .pop.more .lg-body { padding: 5px; gap: 1px; }
 /* Page view's options, and how far a search has got, on a row of their own that wraps rather than overflowing. */
@@ -210,7 +218,8 @@ body { overflow: hidden; background: var(--ground); -webkit-font-smoothing: anti
 .findbar .scan { margin: 0; }
 .findbar .opt { display: inline-flex; align-items: center; gap: var(--sp-15); cursor: pointer; }
 .findbar .searching { margin-left: auto; font-size: var(--fs-sm); color: var(--ink-soft); font-variant-numeric: tabular-nums; }
-.findbar input { flex: 1; min-width: 0; height: 26px; padding: 0 var(--sp-15); border: 0; border-radius: var(--c-field-r, var(--r-sm)); /* room for the focus ring, which ran through the first letter */ background: transparent; color: inherit; font: inherit; outline: none; }
+.findbar input::placeholder { color: var(--ink-soft); opacity: 1; }
+.findbar input { flex: 1; min-width: 0; height: max(26px, var(--icon-hit)); padding: 0 var(--sp-15); border: 0; border-radius: var(--c-field-r, var(--r-sm)); /* room for the focus ring, which ran through the first letter */ background: transparent; color: inherit; font: inherit; outline: none; }
 .findbar .count { font-size: var(--fs-sm); color: var(--ink-soft); white-space: nowrap; font-variant-numeric: tabular-nums; }
 
 /* ------------------------------------------------------------------ sidebar */
@@ -225,8 +234,10 @@ body { overflow: hidden; background: var(--ground); -webkit-font-smoothing: anti
 .side .tool { color: var(--ink); }
 .side .tool:hover:not(:disabled) { background: var(--hover); }
 .side-body { flex: 1; min-height: 0; overflow: auto; padding: var(--sp-15); }
+/* What a panel says while it has nothing to list is a line to read, not a heading. */
+.side .mini-empty-panel[data-size] .mini-empty-panel-title { color: var(--muted); font-size: var(--fs-body); font-weight: var(--fw-regular); line-height: var(--lh); letter-spacing: var(--track-body); text-wrap: pretty; font-variant-numeric: tabular-nums; }
 .outline, .results { list-style: none; margin: 0; padding: 0; }
-.outline button, .results button { display: flex; align-items: baseline; gap: var(--sp-2); width: 100%; padding: var(--sp-15) var(--sp-2); border: 0; border-radius: var(--c-row-r, var(--r-sm)); background: transparent; color: var(--ink); font: inherit; font-size: var(--fs-body); text-align: left; cursor: pointer; }
+.outline button, .results button { display: flex; align-items: baseline; gap: var(--sp-2); width: 100%; padding: max(var(--sp-15), (var(--hit-sm) - 1lh) / 2) var(--sp-2); border: 0; border-radius: var(--c-row-r, var(--r-sm)); background: transparent; color: var(--ink); font: inherit; font-size: var(--fs-body); text-align: left; cursor: pointer; }
 .outline button:hover, .results button:hover { background: var(--c-row-hov-c, var(--hover)); }
 .outline button.cur { background: var(--c-row-sel-c, var(--sel)); font-weight: var(--fw-medium); }
 .outline .t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
@@ -281,7 +292,7 @@ body { overflow: hidden; background: var(--ground); -webkit-font-smoothing: anti
 /* In a narrow pane a panel lies over the page, so it starts under the floating toolbar rather than behind it: its tabs, title
    and close button stay reachable. */
 @media (max-width: 760px) {
-  .side { top: calc(54px + env(safe-area-inset-top)); padding-top: 0; background: linear-gradient(var(--side), var(--side)), var(--ground-solid); /* the pages under it read through it under Liquid Glass */ }
+  .side { top: calc(54px + var(--bar-more) + env(safe-area-inset-top)); padding-top: 0; background: linear-gradient(var(--side), var(--side)), var(--ground-solid); /* the pages under it read through it under Liquid Glass */ }
 }
 
 /* ------------------------------------------------------------------ reflow */
@@ -298,7 +309,9 @@ body { overflow: hidden; background: var(--ground); -webkit-font-smoothing: anti
 .reflow p.small { color: var(--ink-soft); }
 .reflow .rh { font-family: var(--font-display); line-height: 1.25; margin: 1.5em 0 .5em; letter-spacing: -.005em; }
 .reflow h2.rh { font-size: 1.5em; } .reflow h3.rh { font-size: 1.25em; } .reflow h4.rh { font-size: 1.08em; }
-.reflow ul, .reflow ol { margin: 0 0 1em; padding-left: 1.4em; } .reflow li { margin: .2em 0; }
+.reflow ul, .reflow ol { margin: 0 0 1em; padding-inline-start: 1.4em; }
+.reflow ol { padding-inline-start: calc(var(--digits, 1) * 1ch + 1.2em); } /* style-ok: as wide as the list's own numbers, in the text's size */
+.reflow li { margin: .2em 0; }
 .reflow blockquote { margin: 1em 0; padding: .1em 0 .1em 1em; border-left: 3px solid var(--rule); color: var(--ink-soft); font-style: italic; }
 .reflow pre { margin: 1em 0; padding: .8em 1em; overflow: auto; border-radius: var(--r-md); background: var(--code-bg); font: .8em/1.5 var(--mono); hyphens: none; tab-size: 2; }
 .reflow pre code { font: inherit; white-space: pre; }
@@ -314,13 +327,19 @@ body { overflow: hidden; background: var(--ground); -webkit-font-smoothing: anti
 
 /* ------------------------------------------------------------------ idle / empty & status states */
 .center { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--sp-25); min-height: 100%; padding: var(--sp-8) var(--sp-6); text-align: center; color: var(--ink); max-width: 28rem; margin: 0 auto; }
-.center p { margin: 0; color: var(--muted); }
+.center p { margin: 0; max-width: 100%; color: var(--muted); overflow-wrap: anywhere; }
+.center > .mini-empty { padding: 0; }
 .center.err { color: var(--danger-ink); }
 .center .row2 { display: flex; gap: var(--sp-2); }
 .center .inp { max-width: 260px; }
 .stage .center { background: transparent; }
 .reader[data-view="reflow"] .center, .reader .center { color: var(--ink); }
-.reader .center.err > svg { color: var(--danger-ink); } /* the line above had taken the red off a PDF that did not open */
+/* Until there is a page to show, the pane is Mini's own ground, whatever paper is picked: on Light or Sepia paper in the dark theme
+   the words of an error were pale grey on white. Once there is one, words on the paper take the paper's inks. */
+.reader:is([data-status="loading"], [data-status="error"], [data-status="password"]) { --stage: var(--ground); }
+.reader:is([data-status="loading"], [data-status="error"], [data-status="password"]) .stage { background: var(--ground); }
+.reader[data-status="ready"] .stage .center { color: var(--ink-read); }
+.reader[data-status="ready"] .stage .center p { color: var(--ink-soft); }
 
 .reader[data-status="idle"] { --stage: var(--ground); color: var(--ink); }
 .reader[data-status="idle"] .stage { background: var(--ground); display: flex; flex-direction: column; justify-content: safe center; /* a page taller than the window starts at the top, or its top could not be scrolled to */ }

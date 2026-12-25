@@ -74,8 +74,8 @@ afterEach(() => {
 
 const flush = async () => { for (let i = 0; i < 6; i++) await act(async () => { await new Promise((r) => setTimeout(r, 0)); }); };
 const open = (r: ApprovalRequest) => { pendingRequests.value = [r]; reviewRequestId.value = r.id; act(() => { render(h(RequestReview, { id: r.id }), root); }); };
-const button = (t: string): HTMLButtonElement => {
-  const b = [...document.querySelectorAll<HTMLButtonElement>("button")].find((x) => x.textContent?.trim() === t);
+const button = (t: string | RegExp): HTMLButtonElement => {
+  const b = [...document.querySelectorAll<HTMLButtonElement>("button")].find((x) => { const s = x.textContent?.trim() ?? ""; return typeof t === "string" ? s === t : t.test(s); });
   if (!b) throw new Error(`missing button ${t}`);
   return b;
 };
@@ -160,8 +160,8 @@ describe("the toast after a yes on the review dialog", () => {
     await guard();
     act(() => { button("More ways to allow").click(); });
     await guard();
-    act(() => { button("Always allow…").click(); });
-    await act(async () => { button("Always allow").click(); });
+    act(() => { button("Allow for a while…").click(); });
+    await act(async () => { button(/^Allow for \d+ days$/).click(); });
     await flush();
     expect(decide).toHaveBeenCalledWith("req_a", "allow_always", expect.anything());
     expect(last()).toMatchObject({ text: "Allowed for a while. You can take it back in Settings.", icon: "check", action: "See what you've allowed" });
@@ -195,8 +195,8 @@ describe("the toast after a yes on the review dialog", () => {
     await guard();
     act(() => { button("More ways to allow").click(); });
     await guard();
-    act(() => { button("Always allow…").click(); });
-    await act(async () => { button("Always allow").click(); });
+    act(() => { button("Allow for a while…").click(); });
+    await act(async () => { button(/^Allow for \d+ days$/).click(); });
     await flush();
     await act(async () => { last().onAction?.(); });
     await flush();
@@ -217,7 +217,7 @@ describe("the toast after a yes on the review dialog", () => {
     open(req({ id: "req_b" }));
     await act(async () => { button("Don't allow").click(); });
     await flush();
-    expect(last().text).toMatch(/^Denied\. .* was told no\.$/);
+    expect(last().text).toMatch(/^Not allowed\. .* was told no\.$/);
     expect(last().action).toBeUndefined();
     expect(trust).not.toHaveBeenCalled();
   });
@@ -228,8 +228,8 @@ describe("the toast after a yes on the review dialog", () => {
     await guard();
     act(() => { button("More ways to allow").click(); });
     await guard();
-    act(() => { button("Always allow…").click(); });
-    await act(async () => { button("Always allow").click(); });
+    act(() => { button("Allow for a while…").click(); });
+    await act(async () => { button(/^Allow for \d+ days$/).click(); });
     await flush();
     expect(last()).toMatchObject({ text: "Allowed for a while. You can take it back in Settings." });
     expect(last().action).toBeUndefined();

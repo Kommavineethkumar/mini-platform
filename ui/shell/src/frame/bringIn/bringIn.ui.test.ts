@@ -217,6 +217,13 @@ describe("exports from other apps", () => {
     expect(bringInOpen.value).toBe(false);
     broughtBackup.value = null;
   });
+  it("takes a backup out of a chosen folder to Settings", async () => {
+    openBringIn({ folders: [{ name: "Old computer", inside: async () => [{ file: file("mine.minibackup", "MINIBACKUP"), path: "Old computer/mine.minibackup" }] }] });
+    await says("Backup of Mini");
+    press("Continue in Settings");
+    await vi.waitFor(() => expect(broughtBackup.value?.name).toBe("mine.minibackup"));
+    broughtBackup.value = null;
+  });
 });
 
 describe("a drop on an empty pane", () => {

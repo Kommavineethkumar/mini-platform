@@ -19,7 +19,9 @@ const CHIP_CHARS = 32;
 /** Open a thing in its app, in the workspace and project it was made in. A file is its workspace's, whichever project is open. */
 export function openMade(c: Pick<Controller, "mini">, t: MadeThing): void {
   const context = t.key.startsWith("file:") ? fileElsewhere({ context: t.place }, undefined, c.mini.context) : placeToName(t.place, c.mini.context);
-  openView(c, { app: t.app, view: t.view, slot: "pane", params: t.params, ...(context ? { context } : {}) });
+  // Notes lays out a report or a table that was written for the person, this once, instead of showing its marks.
+  const params = t.app === "dev.mini.notes" ? { ...t.params, made: "app" } : t.params;
+  openView(c, { app: t.app, view: t.view, slot: "pane", params, ...(context ? { context } : {}) });
 }
 
 /** The runs being read, by controller: two parts of one answer that need the same sub-agent's run read it once. */
@@ -73,9 +75,14 @@ export function MadeChips({ things, c }: { things: readonly MadeThing[]; c: Cont
   );
 }
 
-/** The row under a finished answer. */
-export function MadeRow({ run, c }: { run: Run; c: Controller }) {
-  return <MadeChips things={useMade(c, run, true)} c={c} />;
+/** The keys of what a list of changes made (TogetherCard.tsx): each opens from its own line there, so it gets no chip as well. */
+export function useMadeInList(c: Controller, run: Run): ReadonlySet<string> {
+  const s = c.state as UiState | undefined;
+  const runs = s?.runs, actions = s?.actions;
+  return useMemo(() => {
+    const ids = new Set(run.steps.flatMap((x) => x.together?.changes.flatMap((y) => (y.state === "made" && y.stepId ? [y.stepId] : [])) ?? []));
+    return new Set(run.steps.flatMap((x) => (ids.has(x.id) ? madeByStep(x, run, runs, actions)?.key ?? [] : [])));
+  }, [run, runs, actions]);
 }
 
 /** "Open in Board" on an opened step that made one thing. A file written by the Editor has that on its diff already. */

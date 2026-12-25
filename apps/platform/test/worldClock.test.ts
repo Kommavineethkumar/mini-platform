@@ -59,6 +59,23 @@ describe("world clock", () => {
     expect(await names()).toEqual(["Grandma", "Tokyo", "Delhi", "Paris"]);
   });
 
+  it("says how to take a change of the list back", async () => {
+    const host = createTestHost({ manifest, now: T0 });
+    type Answer = { undo?: { action: string; input: unknown } | null };
+    const run = (id: string, input: unknown) => host.run<Answer>(worker, id, input), names = () => readCities(host.kv.get("clock:cities")).map((c) => c.label);
+    const back = (a: Answer) => run(a.undo?.action ?? "", a.undo?.input);
+    for (const city of ["Tokyo", "Delhi", "Paris"]) await run("platform.clock.add.v1", { city });
+    for (const change of [["add", { city: "Asia/Kolkata", label: "Grandma" }], ["add", { city: "Paris", first: true }], ["remove", { zone: "Asia/Kolkata" }]] as const) {
+      const before = names(), done = await run(`platform.clock.${change[0]}.v1`, change[1]);
+      expect(names(), JSON.stringify(change)).not.toEqual(before);
+      await back(done);
+      expect(names()).toEqual(before);
+    }
+    expect((await run("platform.clock.add.v1", { city: "Tokyo" })).undo).toBeNull();
+    await run("platform.clock.add.v1", { city: "Asia/Kolkata", label: "Grandma" });
+    expect(await run("platform.clock.remove.v1", { zone: "Asia/Kolkata" })).not.toHaveProperty("undo");
+  });
+
   it("makes data Mini can draw, empty or not, as its preview is", () => {
     const d = worldClock([TOKYO, PARIS], T0);
     expect(checkWidgetData(d)).toBeNull();

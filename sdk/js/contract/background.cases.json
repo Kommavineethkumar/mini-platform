@@ -514,7 +514,7 @@
     "Starts its work each time Mini starts.",
     "Wakes up when you unlock Mini.",
     "Runs on a schedule.",
-    "Does nothing until you turn it on in Settings, Running."
+    "Does nothing until you turn it on in Settings › Advanced › Background tasks."
    ]
   },
   {
@@ -550,7 +550,7 @@
    "lines": [
     "Runs in the background while Mini is running (even with no window open when you keep Mini in the background).",
     "Starts its work each time Mini starts.",
-    "Does nothing until you turn it on in Settings, Running."
+    "Does nothing until you turn it on in Settings › Advanced › Background tasks."
    ]
   },
   {
@@ -576,7 +576,7 @@
       "Runs in the background while Mini is running (even with no window open when you keep Mini in the background).",
       "Runs on a schedule.",
       "May read from other apps while it works in the background, with the actions you allowed it.",
-      "Does nothing until you turn it on in Settings, Running."
+      "Does nothing until you turn it on in Settings › Advanced › Background tasks."
     ]
   }
  ]

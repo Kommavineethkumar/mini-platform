@@ -380,15 +380,23 @@ pub(super) struct Around<'a> {
     pub now: i64,
 }
 
-/// Whether `user` may write (`tomb`: take out) the entry `key`, which stands as `live`.
+/// Is the card that `key` is on gone, or going in this request?
+fn off(key: &str, around: &Around) -> bool {
+    let card = key.split(':').nth(1).unwrap_or_default();
+    (around.leaving)(card) || (around.entry)(card).is_none()
+}
+
+/// Whether `user` may write (`tomb`: take out) the entry `key`, kept as `was` (a tombstone, when it is
+/// gone).
 pub(super) fn theirs(
     p: &RoomPath,
     user: &str,
     key: &str,
-    live: Option<&CollabEntryRow>,
+    was: Option<&CollabEntryRow>,
     tomb: bool,
     around: &Around,
 ) -> bool {
+    let live = was.filter(|row| !row.tomb);
     let Some(kind) = OWN.iter().find(|o| key.starts_with(o.lead) && o.is_in(p)) else {
         return true;
     };
@@ -409,19 +417,26 @@ pub(super) fn theirs(
         return true;
     }
     let Some(row) = live else {
-        // There is nothing to take out. A card that comes back brings what was on it.
-        return tomb || kind.card;
+        if !kind.card {
+            return tomb;
+        }
+        // A card that comes back brings what went with it, not what a person took off it. While votes are hidden, the
+        // answer to a delete is the same with and without a vote.
+        return if tomb {
+            around.manages || off(key, around)
+        } else {
+            was.is_some_and(|row| Some(row.by_user.as_str()) != whose)
+        };
     };
     if !tomb {
         return false;
     }
-    // Under somebody's name and not from them: no Mini reads it as theirs.
-    if around.manages || writer != whose {
+    // Under somebody's name and not from them: no Mini reads it as theirs. A row that names nobody says nothing of this.
+    if around.manages || (writer != whose && writer != Some("")) {
         return true;
     }
     if kind.card {
-        let card = key.split(':').nth(1).unwrap_or_default();
-        return (around.leaving)(card) || (around.entry)(card).is_none();
+        return off(key, around);
     }
     kind.also
         .iter()
@@ -505,7 +520,7 @@ mod tests {
         fn may(&self, user: &str, key: &str, tomb: bool, manages: bool, leaving: &[&str]) -> bool {
             let at = |id: &str| self.1.iter().find(|e| e.key == id);
             let around = Around {
-                entry: &|id| at(id).cloned(),
+                entry: &|id| at(id).filter(|e| !e.tomb).cloned(),
                 all: &|| self.1.iter().collect(),
                 leaving: &|id| leaving.contains(&id),
                 manages,
@@ -781,9 +796,20 @@ mod tests {
                 there("dev.mini.creative", "s.s1", &on[1..]).del(ANA, key),
                 "{key} after its card"
             );
+            // It comes back when it went with the card, not when the person took it off, and never made up.
+            let once = |by: &str| {
+                let mut board = there("dev.mini.creative", "s.s1", &on[..1]);
+                let mut gone = row(key, by, 0, Value::Null);
+                gone.tomb = true;
+                board.1.push(gone);
+                board
+            };
+            assert!(once(CLEO).set(ANA, key), "{key} comes back");
+            assert!(!once(BEN).set(ANA, key), "{key} taken off");
+            let bare = there("dev.mini.creative", "s.s1", &on[..1]);
             assert!(
-                there("dev.mini.creative", "s.s1", &on[..1]).set(ANA, key),
-                "{key} comes back"
+                !bare.set(ANA, key) && !bare.del(ANA, key),
+                "{key} never there"
             );
         }
     }

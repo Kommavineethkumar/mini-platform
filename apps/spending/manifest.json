@@ -1715,6 +1715,21 @@
       "output": {
         "type": "object",
         "properties": {
+          "undo": {
+            "type": ["object", "null"],
+            "description": "How to take this change back: one of this app's own actions and its input. Null when nothing changed.",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            }
+          },
           "currency": {
             "type": "object",
             "properties": {
@@ -1775,6 +1790,21 @@
       "output": {
         "type": "object",
         "properties": {
+          "undo": {
+            "type": ["object", "null"],
+            "description": "How to take this change back: one of this app's own actions and its input. Null when nothing changed.",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            }
+          },
           "category": {
             "type": "object",
             "properties": {
@@ -2445,8 +2475,8 @@
     },
     {
       "id": "spending.launcher.month.v1",
-      "title": "Show this month in the launcher",
-      "description": "This month's spending as a screen of Mini's launcher. To read it, use spending.month.v1.",
+      "title": "Show this month in the command bar",
+      "description": "This month's spending as a screen of Mini's command bar. To read it, use spending.month.v1.",
       "input": {
         "type": "object",
         "properties": {}
@@ -2491,8 +2521,8 @@
     },
     {
       "id": "spending.launcher.find.v1",
-      "title": "Find spending in the launcher",
-      "description": "Entries that have the words, as a screen of Mini's launcher. To read them, use spending.search.v1.",
+      "title": "Find spending in the command bar",
+      "description": "Entries that have the words, as a screen of Mini's command bar. To read them, use spending.search.v1.",
       "input": {
         "type": "object",
         "properties": {

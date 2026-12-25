@@ -84,7 +84,7 @@ pub fn save_template(tx: &mut Tx<'_>, user: &User, org_key: &str, input: SaveIn)
     let name = crate::service::clean_name(&input.name, "Template name")?;
     let existing = tx.board_templates(&org.id)?;
     if existing.len() >= MAX_CUSTOM_TEMPLATES {
-        return Err(conflict(format!("An organization can keep {MAX_CUSTOM_TEMPLATES} custom templates. Delete one first.")));
+        return Err(conflict(format!("An organisation can keep {MAX_CUSTOM_TEMPLATES} custom templates. Delete one first.")));
     }
     let taken = builtin_ids().iter().filter_map(|i| builtin(i)).any(|t| t["name"].as_str().map(|n| n.eq_ignore_ascii_case(&name)).unwrap_or(false))
         || existing.iter().any(|t| t.name.eq_ignore_ascii_case(&name));

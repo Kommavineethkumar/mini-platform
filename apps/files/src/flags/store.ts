@@ -22,11 +22,13 @@ export async function loadMarks(kv: Kv, workspace: string | undefined): Promise<
 }
 
 export interface Change { path: string; was: Mark | undefined; next: Mark | undefined }
-export type Said = "done" | "changed" | "failed";
+/** "unread" is a mark that is kept but cannot be read: it is left as it is, not written over. */
+export type Said = "done" | "changed" | "failed" | "unread";
 /** One mark from what it was to what it is to be; "changed" when it is no longer what it was, and then nothing is written. */
 export async function changeMark(kv: Kv, workspace: string | undefined, { path, was, next }: Change): Promise<Said> {
   try {
     const key = markKey(path), raw = await kv.get(key, workspace), now = raw === undefined || raw === null ? undefined : readMark(key, raw);
+    if (!now && raw !== undefined && raw !== null) return "unread";
     if (!sameMark(now, was)) return "changed";
     if (kv.compareExchange) {
       const swapped = await kv.compareExchange(key, raw === null ? undefined : raw, next, workspace);
@@ -47,7 +49,7 @@ export async function changeMarks(kv: Kv, workspace: string | undefined, changes
     if (!batch || !kv.getMany || some.length <= FEW) { each(); continue; }
     try {
       const keys = some.map((c) => markKey(c.path)), raws = await kv.getMany<unknown>(keys, workspace), had = (key: string) => Object.hasOwn(raws, key) && raws[key] !== null && raws[key] !== undefined;
-      if (new Set(keys).size < keys.length || some.some((c, i) => !sameMark(had(keys[i] ?? "") ? readMark(keys[i] ?? "", raws[keys[i] ?? ""]) : undefined, c.was))) { each(); continue; }
+      if (new Set(keys).size < keys.length || some.some((c, i) => (had(keys[i] ?? "") && !readMark(keys[i] ?? "", raws[keys[i] ?? ""])) || !sameMark(had(keys[i] ?? "") ? readMark(keys[i] ?? "", raws[keys[i] ?? ""]) : undefined, c.was))) { each(); continue; }
       const entries: Record<string, unknown> = {}, gone: string[] = [];
       some.forEach((c, i) => { const key = keys[i] ?? ""; if (c.next) entries[key] = c.next; else gone.push(key); });
       if (await batch(Object.fromEntries(keys.map((key) => [key, had(key) ? { present: true, value: raws[key] } : { present: false }])), entries, gone, workspace)) for (let i = 0; i < some.length; i++) out[from + i] = "done";

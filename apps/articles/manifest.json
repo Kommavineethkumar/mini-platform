@@ -1598,8 +1598,8 @@
     },
     {
       "id": "articles.launcher.new.v1",
-      "title": "New posts in the launcher",
-      "description": "New posts by site, as a screen in Mini's launcher.",
+      "title": "New posts in the command bar",
+      "description": "New posts by site, as a screen in Mini's command bar.",
       "input": {
         "type": "object",
         "properties": {}
@@ -1620,8 +1620,8 @@
     },
     {
       "id": "articles.launcher.find.v1",
-      "title": "Find a site or saved page in the launcher",
-      "description": "The sites you follow and the pages you saved, by name, for Mini's launcher.",
+      "title": "Find a site or saved page in the command bar",
+      "description": "The sites you follow and the pages you saved, by name, for Mini's command bar.",
       "input": { "type": "object", "properties": { "query": { "type": "string" } } },
       "output": { "type": "object", "properties": { "screen": { "type": "string" } }, "required": ["screen"] },
       "sideEffect": "none",
@@ -1629,8 +1629,8 @@
     },
     {
       "id": "articles.launcher.saved.v1",
-      "title": "Saved pages in the launcher",
-      "description": "Saved pages, as a screen in Mini's launcher.",
+      "title": "Saved pages in the command bar",
+      "description": "Saved pages, as a screen in Mini's command bar.",
       "input": {
         "type": "object",
         "properties": {
@@ -2285,7 +2285,7 @@
       "key": "labsShort",
       "type": "boolean",
       "title": "Labs: The short version",
-      "description": "Adds The short version to New when three or more posts are waiting: one line for each, by site, and posts about the same thing from several sites in one line. Press a line to read the post. The lines are written with your model when you press, one post at a time, and can miss things; without a model you see each post's own first sentence. Off by default; also in Settings › Labs.",
+      "description": "Adds The short version to New when three or more posts are waiting: one line for each, by site, and posts about the same thing from several sites in one line. Press a line to read the post. The lines are written with your model when you press, one post at a time, and can miss things; without a model you see each post's own first sentence. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {

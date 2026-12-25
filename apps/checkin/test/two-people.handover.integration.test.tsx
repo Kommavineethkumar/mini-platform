@@ -76,9 +76,8 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("Asha hands over to Ben and Cara, each a
     const first = was.lines[0], second = was.lines[1];
     if (!first || !second) throw new Error("two lines were shared");
     await expect(room.update(answerId(second.id, ben.id), { kind: "answer", who: asha.id, line: second.id, n: second.n, name: "Ben", say: "have", came: "done" })).rejects.toThrow("not_yours");
-    await pa.says("Ben has not answered yet");
+    await pa.says("Ben cannot take it");
     expect(pa.root.textContent).not.toContain("Ben marked it done");
-    await pb.press(/^I can’t: “Book the room”/);
 
     await pa.press(/^Give it to someone else: “Book the room”/);
     await pa.press(/^Cara$/);
