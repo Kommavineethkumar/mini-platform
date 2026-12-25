@@ -180,7 +180,7 @@ const explain = (e: unknown): string => (e instanceof Error ? e.message : String
 /** A full or read-only disk kept nothing, and Mini's own words say so. Any other failure may have come after the event was written. */
 const couldNotSave = (e: unknown): string => {
   const said = explain(e).trim();
-  return said.startsWith("Mini could not save") ? said : `${/[.!?]$/.test(said) ? said : `${said}.`} Check the schedule before trying again.`;
+  return said.startsWith("Mini could not save") || said.endsWith("Nothing was changed.") ? said : `${/[.!?]$/.test(said) ? said : `${said}.`} Check the schedule before trying again.`;
 };
 /**
  * Every host that will open (meetingLinks keeps at most a handful), each cut to 40 characters from the front: the notes may come
