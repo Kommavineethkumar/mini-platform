@@ -6,7 +6,7 @@ import { appendWords, cellOf, createTable, isUtf8, openElsewhere, type Why, wait
 import { type Disk, isNoFolder, refusalOf, replaceFile } from "./disk";
 import { MAX_DRAFT_BYTES, type Store } from "./keep";
 import { basename } from "./policy";
-import { follow, type Followed, merge, namesApart, type PageRows, type Pause, type Said } from "./pageMerge";
+import { follow, type Followed, holds, merge, namesApart, type PageRows, type Pause, type Said } from "./pageMerge";
 
 export const PAGE_PREFIX = "tables:page:";
 /** What the page said the last time, and its table that waits to go in: apart from the link, so that a list of links stays light. */
@@ -146,6 +146,30 @@ export async function updateLink(disk: Disk, store: Store, id: string, given: { 
       return { path, at: now.when, ...said };
     }
   } catch (e) { return no(isNoFolder(e) ? "noFolder" : refusalOf(e)); }
+}
+
+/**
+ * The person moved or renamed the file and says where it is. Only a file that holds this page's rows is taken, so a wrong press changes
+ * nothing: then `path` is "" and `words` say why. Otherwise the page's table that waited goes in, as in any update.
+ */
+export async function moveLink(disk: Disk, store: Store, id: string, path: string, o: { unsaved: (path: string) => Promise<boolean>; now?: number }): Promise<Updated> {
+  const link = await linkOf(store, id), name = basename(path), no = (why: LinkWhy, words = linkWords(why, path)): Updated => ({ path: "", why, words, wait: false, since: link?.at ?? "" });
+  const state = link && !link.stopped ? read<Followed>(await store.get(ROWS_PREFIX + id)) : null;
+  if (!link || !state) return updateLink(disk, store, id, null, o);
+  if (!/\.(?:csv|tsv)$/i.test(path)) return no("format", `${name} is not a CSV file. Choose the one that followed the page.`);
+  if ((await allLinks(store)).some((l) => l.id !== id && l.path === path && !l.stopped)) return no("exists", `${name} follows another table already. Choose another file.`);
+  try {
+    const st = await disk.stat(path);
+    if (!st.exists || st.kind !== "file") return no(st.kind === "symlink" ? "link" : "gone");
+    if (st.size > PAGE_LIMITS.file) return no("tooBig");
+    const { bytes } = await disk.read(path, 0, PAGE_LIMITS.file);
+    if (bytes.includes(0) || !isUtf8(bytes)) return no("format");
+    if (!bytes.length || !holds(await (await openCsvOnly(bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf ? bytes.subarray(3) : bytes, false)).sheet(0), state)) return no("file", `${name} does not hold the rows of this table. Choose the file that followed the page.`);
+  } catch (e) { return no(isNoFolder(e) ? "noFolder" : refusalOf(e)); }
+  const { held: _h, ...rest } = link;
+  await save(store, { ...rest, path });
+  const r = await updateLink(disk, store, id, null, o);
+  return "why" in r && r.why === "none" ? { path, at: link.at, changed: 0, added: 0, gone: 0, back: 0, kept: 0 } : r;
 }
 
 /** The person stopped it: the file stays as it is, theirs. `back`: Undo. */

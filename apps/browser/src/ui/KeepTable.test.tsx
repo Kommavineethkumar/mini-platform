@@ -141,6 +141,23 @@ it("says why it is paused, and goes on when the person says that the page is rig
   expect(kv["browser.watch.table.w_tea1"]).not.toHaveProperty("held");
 });
 
+it("lets the person show where a file is that was renamed, and says when it is another one", async () => {
+  const held = { words: "Prices.csv is not where it was. It may have been moved, renamed or deleted.", wait: false, lost: true, since: 1 };
+  kv["browser.watch.table.w_tea1"] = kept({ held }).file;
+  answers["tables.files.v1"] = () => ({ files: [{ path: "Teas.csv", name: "Teas.csv", folder: "" }, { path: "May/Tea prices.csv", name: "Tea prices.csv", folder: "May" }] });
+  answers["tables.page.update.v1"] = (i) => ((i as { file: string }).file === "Teas.csv" ? { path: "", why: "file", words: "Teas.csv does not hold the rows of this table." } : { path: "May/Tea prices.csv", at: "2026-12-24 16:58", changed: 1, added: 0, gone: 0, back: 0, kept: 0 });
+  await panel(kept({ held }));
+  const pick = async (name: string) => { await press("Choose the file…"); await act(async () => { ([...document.querySelectorAll(".wl-row")].find((b) => b.textContent?.startsWith(name)) as HTMLButtonElement).click(); }); await settle(); };
+  await pick("Teas.csv");
+  expect(document.querySelector('.wt-held [role="alert"]')?.textContent).toBe("Teas.csv does not hold the rows of this table.");
+  expect(kv["browser.watch.table.w_tea1"]).toMatchObject({ path: "shop/Prices.csv", held: { lost: true } });
+  await pick("Tea prices.csv");
+  expect(sent.filter((s) => s.action === "tables.page.update.v1").at(-1)?.input).toEqual({ id: "w_tea1", file: "May/Tea prices.csv" });
+  expect(kv["browser.watch.table.w_tea1"]).toMatchObject({ path: "May/Tea prices.csv" });
+  expect(kv["browser.watch.table.w_tea1"]).not.toHaveProperty("held");
+  expect(toast.mock.calls.at(-1)?.[0]).toBe("“The tea shop” goes on in Tea prices.csv.");
+});
+
 it("puts what changed in words", () => {
   expect(saidWords({}, NOW)).toBe("Nothing has changed on the page yet.");
   expect(saidWords({ changedAt: NOW, said: { changed: 1, added: 0, gone: 2, back: 1, kept: 0 } }, NOW)).toMatch(/: 1 row changed, 2 not on the page any more, 1 back\.$/);

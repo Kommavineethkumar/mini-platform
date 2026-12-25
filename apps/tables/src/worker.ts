@@ -11,7 +11,7 @@ import { isNoFolder } from "./disk";
 import { diskOver, plainBase64 } from "./diskOver";
 import { Keep, pathKey, type Recent, readRecent, type Store } from "./keep";
 import { tablesScreen } from "./launcherScreen";
-import { linkId, type PageLink, readLink, readPage, PAGE_PREFIX, stampOf, startLink, stopLink, type Startup, type Updated, updateLink } from "./pageLink";
+import { linkId, moveLink, type PageLink, readLink, readPage, PAGE_PREFIX, stampOf, startLink, stopLink, type Startup, type Updated, updateLink } from "./pageLink";
 import { basename, folderOf, hostPath, requireTable } from "./policy";
 import { roomHere } from "@mini/sdk/teamCopy";
 import { badTable, idOf, LIST_ROOM, type TeamTable } from "./teamTables";
@@ -33,7 +33,7 @@ export type TablesActions = {
   /** A new CSV file with a page's table in it, which follows the page from then on (docs/design/page-tables.md). `id` is the caller's name for the link. */
   "tables.page.start.v1": { input: { id: string; url: string; title: string; name: string; when: string; table: PageTableIn; /** Which of its columns, by place; all when left out. */ take?: number[]; expectedWorkspace?: string }; output: Startup };
   /** The page's table as it is now. Without `table`: go on with the one that waits, `anyway` as the person says that it is right. */
-  "tables.page.update.v1": { input: { id: string; when?: string; table?: PageTableIn; anyway?: boolean; expectedWorkspace?: string }; output: Updated };
+  "tables.page.update.v1": { input: { id: string; when?: string; table?: PageTableIn; anyway?: boolean; /** Where the person says the file is now. */ file?: string; expectedWorkspace?: string }; output: Updated };
   "tables.page.state.v1": { input: { id: string }; output: { link: PageLink | null } };
   /** The file stays, and no longer follows the page. `back` takes that back. */
   "tables.page.stop.v1": { input: { id: string; back?: boolean; expectedWorkspace?: string }; output: { done: boolean } };
@@ -144,7 +144,9 @@ export default defineWorker<TablesActions>({
   async "tables.page.update.v1"(input, ctx) {
     forLog(ctx, input?.expectedWorkspace);
     const id = linkId(input?.id), store = storeOf(ctx), given = input?.table === undefined ? null : { page: readPage(input.table), when: stampOf(input.when) };
-    return updateLink(diskOf(ctx), store, id, given, { anyway: input?.anyway === true, unsaved: async (path) => !!(await new Keep(store).recent(path))?.unsaved });
+    const unsaved = async (path: string) => !!(await new Keep(store).recent(path))?.unsaved;
+    if (input?.file !== undefined) return moveLink(diskOf(ctx), store, id, requireTable(input.file), { unsaved });
+    return updateLink(diskOf(ctx), store, id, given, { anyway: input?.anyway === true, unsaved });
   },
 
   async "tables.page.state.v1"(input, ctx) {

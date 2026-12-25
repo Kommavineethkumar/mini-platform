@@ -18,7 +18,7 @@ import { clockWords, whenSaid } from "./watch/core/list";
 import { hostName, cut, watchUrl } from "./watch/core/page";
 import type { Check, PricePoint, ProblemCode, ShopState } from "./watch/core/types";
 import { forgetLog, logOf, putLogBack, type LogCtx, type LogView } from "./watch/log/log";
-import { fileName, goOn, putTableBack } from "./watch/table/link";
+import { fileName, goOn, pointAt, putTableBack } from "./watch/table/link";
 import type { ShownWatch } from "./watch/worker";
 import type { Version } from "./watch/core/history";
 import { deleteHistory, putHistoryBack, readHistory, WATCH_KV } from "./watch/store";
@@ -251,6 +251,16 @@ export async function goOnTable(w: ShownWatch, anyway: boolean): Promise<void> {
     await loadWatched();
     if (link && !link.held) quietToast(`“${nameOf(w)}” goes on.`);
   } catch { sorry("That didn’t work. Try again."); }
+}
+/** The person says where the file of a table is now. Answers why it can't be that one, or "". */
+export async function pointTable(w: ShownWatch, file: string): Promise<string> {
+  try {
+    const link = await pointAt(store, w.id, file);
+    if (typeof link === "string") return link;
+    await loadWatched();
+    if (link && !link.held) quietToast(`“${nameOf(w)}” goes on in ${fileName(link.path)}.`);
+    return "";
+  } catch { return "That didn’t work. Try again."; }
 }
 export async function setPace(w: ShownWatch, every: number): Promise<void> {
   try { await call("edit", { id: w.id, every: `${every}m` }); await loadWatched(); } catch { sorry("Couldn’t save that. Try again."); }
