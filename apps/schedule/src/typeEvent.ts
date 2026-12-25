@@ -7,6 +7,7 @@
 // zero or 13 and up is a 24-hour time), and the line says in full what it would open.
 import { DAY_OPENS, LAST_START, minuteOfInput, nextHalfHour, timeInput, type Draft } from "./form";
 import { DAY_MINUTES, LIMITS, MINUTE, REPEAT_LABEL, REPEAT_UNIT, addDays, atMinute, clock, dayFromKey, dayKey, isWeekend, minuteOfDay, rangeLabel, startOfDay, startOfWeek, type Repeat, type WeekStart } from "./model";
+import { LEAD_MIN } from "./reminders";
 
 export interface Typed {
   title: string;
@@ -301,6 +302,10 @@ export function readLine(line: string, { now, weekStart, names, dayFirst }: Read
     return false;
   };
   const keep = (words: string): string => { kept.push(words); return String.fromCharCode(KEEP + kept.length - 1); };
+
+  // "Remind me 10 minutes before": no part of the title, and its minutes are not how long the event is. "Remind me to call Sam" stays.
+  if (cut(`(?:[,;]\\s*)?(?:\\b(?:and|with)\\s+)?\\b(?:remind\\s+me|(?:a\\s+)?reminder)\\s+(?:about\\s+(?:it|this)\\s+)?(?:(?:\\d{1,3}|an?|half\\s+an)\\s*(?:${HOUR}|${MIN}|days?)\\s+)?(?:before(?:hand)?|earlier|ahead|in\\s+advance)\\s*(?=$|[,.;])`, () => CUT))
+    notes.push(`Mini reminds you ${LEAD_MIN} minutes before an event. Turn that on in More.`);
 
   // Several weekdays, or a stretch of them: the form has one day.
   const days = `(?:${WEEKDAY})s?`;

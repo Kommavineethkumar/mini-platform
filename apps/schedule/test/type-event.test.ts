@@ -23,6 +23,15 @@ describe("the lines the lab is for", () => {
     expect(form("Lunch with Sam tomorrow 12:30-1:15")).toBe("Lunch with Sam | 2024-02-08 12:30-13:15");
     expect(read("Standup every weekday 9:30 15 min")).toMatchObject({ title: "Standup", repeat: "weekdays", every: 1, start: 570, length: 15 });
   });
+  it.each(["Call the plumber today 5pm, remind me 10 minutes before", "Call the plumber 5pm with a reminder 1 hour before", "Remind me 10 min before, call the plumber 5pm", "Call the plumber 5pm and remind me beforehand"])("takes a wish to be reminded for no title and no length: %s", (line) => {
+    const t = read(line);
+    expect(t).toMatchObject({ start: 1020, length: null, notes: ["Mini reminds you 5 minutes before an event. Turn that on in More."] });
+    expect(t.title.toLowerCase()).toBe("call the plumber");
+  });
+  it("keeps a reminder that is the event itself", () => {
+    expect(read("Remind me to call Sam 5pm")).toMatchObject({ title: "Remind me to call Sam", start: 1020, notes: [] });
+    expect(read("Take the pills before lunch 1pm").title).toBe("Take the pills before lunch");
+  });
   it("makes events the app accepts", () => {
     const host = { id: "u1", name: "Rico" };
     for (const line of ["Standup every weekday 9:30 15 min", "Party Sat 23:30 for 2 hours", "Rent every month until 1 Dec", "Gym every other Tue 7am", "Launch 29 Feb noon"]) {
