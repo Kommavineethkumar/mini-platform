@@ -1242,7 +1242,7 @@ const pausedNow = (p: PauseAll) => ({ since: p.from, ...(p.until !== undefined ?
 async function listedNow(ctx: WorkerCtx) {
   const { routines, pause } = await reconciledRoutines(ctx);
   // Only the person gets what a run found in a document (readInside.ts).
-  const listed = mayReadHere(ctx.actor, ctx.task, false) ? routines : routines.map((r) => ({ ...r, history: r.history.map(withoutFound) }));
+  const mine = mayReadHere(ctx.actor, ctx.task, false), listed = routines.map(({ stands: _, ...r }) => (mine ? r : { ...r, history: r.history.map(withoutFound) }));
   return { routines: listed, ...(isPaused(pause, Date.now()) ? { paused: pausedNow(pause) } : {}) };
 }
 

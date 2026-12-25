@@ -4,7 +4,7 @@ import { categories, parseBackup, weeklyAnalytics, type Row } from "./core";
 import { dayOf } from "./todayGlanceModel";
 import { nextHourWidget, weekWidget } from "./widgets";
 import { addPart, lastImport, undoImport, type Store } from "./backupImport";
-import { asExpected, CHANGED_SINCE, putBack, restorable, undoChanged, undoDeleted, undoMade } from "./undo";
+import { asExpected, CHANGED_SINCE, putBack, restorable, shown, undoChanged, undoDeleted, undoMade } from "./undo";
 
 type Input = Record<string, unknown>;
 type Action = { input: Input; output: unknown };
@@ -130,7 +130,7 @@ async function change(ctx: WorkerCtx, c: Collection, input: Input, patch: Input)
   const id = required(input, "id");
   const row = await get(ctx, c, id, input.expectedWorkspace);
   if (!row) throw Object.assign(new Error("Record not found"), { code: "not_found" });
-  const next = { ...row, ...patch, id, updatedAt: stamp(row.updatedAt) };
+  const next = { ...shown(row), ...patch, id, updatedAt: stamp(row.updatedAt) };
   await set(ctx, c, next, input.expectedWorkspace);
   return { before: row, next };
 }
@@ -171,7 +171,7 @@ async function restore(ctx: WorkerCtx, collection: "hours" | "backlog", input: I
   const next = { ...putBack(given, stamp(cur?.updatedAt ?? given.updatedAt)), id: given.id };
   await set(ctx, collection, next, input.expectedWorkspace);
   const undo = cur ? changedBack(kind, cur, next, here(input, ctx)) : undoMade(kind, next, here(input, ctx));
-  return undo ? { [kind]: next, restored: true, undo } : { [kind]: next, restored: true };
+  return undo ? { [kind]: shown(next), restored: true, undo } : { [kind]: shown(next), restored: true };
 }
 /** An answer with its way back, when there is one. */
 const withUndo = <T extends Input>(answer: T, undo: ReturnType<typeof undoMade>) => (undo ? { ...answer, undo } : answer);
@@ -231,16 +231,16 @@ export default defineWorker<Actions>({
     if (!row) throw Object.assign(new Error("Record not found"), { code: "not_found" });
     if (row.status !== "completed") return {hour: row};
     if (row.tickedOff !== true) throw Object.assign(new Error("That hour was closed out in Capital, so it was left as it is."), { code: "conflict" });
-    const {actualActivity: _activity, output: _output, tickedOff: _ticked, ...planned} = row;
+    const {actualActivity: _activity, output: _output, tickedOff: _ticked, ...planned} = shown(row);
     const hour = {...planned, id: row.id, status: "planned", updatedAt: stamp(row.updatedAt)};
     await set(c, "hours", hour, i.expectedWorkspace);
     return withUndo({hour}, changedBack("hour", row, hour, here(i, c)));
   },
-  async "capital.hour.list.v1"(i, c) { let hours = await all(c, "hours"); if (typeof i.date === "string") hours = hours.filter(h => h.date === i.date); hours.sort((a,b) => `${b.date ?? ""} ${b.startTime ?? ""}`.localeCompare(`${a.date ?? ""} ${a.startTime ?? ""}`)); return {hours: hours.slice(0, typeof i.limit === "number" ? Math.max(1, Math.min(HOURS_MAX, i.limit)) : 200)}; },
+  async "capital.hour.list.v1"(i, c) { let hours = await all(c, "hours"); if (typeof i.date === "string") hours = hours.filter(h => h.date === i.date); hours.sort((a,b) => `${b.date ?? ""} ${b.startTime ?? ""}`.localeCompare(`${a.date ?? ""} ${a.startTime ?? ""}`)); return {hours: hours.slice(0, typeof i.limit === "number" ? Math.max(1, Math.min(HOURS_MAX, i.limit)) : 200).map(shown)}; },
   async "capital.hour.delete.v1"(i,c) { return remove(c,"hours",i); },
   async "capital.hour.restore.v1"(i,c) { return restore(c,"hours",i); },
   async "capital.backlog.add.v1"(i,c) { const minutes = Number(i.minutes); if (!Number.isInteger(minutes) || minutes < 1) throw Object.assign(new Error("Invalid minutes"), { code: "invalid_input" }); const values = {title: required(i,"title"), category: oneOf(i,"category",categories), energy: oneOf(i,"energy",energies), minutes, expectedOutput: typeof i.expectedOutput === "string" ? i.expectedOutput : "", status:"open"}, already = assists(c) ? thereAs(await all(c,"backlog"), values) : undefined; if (already) return {item: already, already: true, undo: null}; const item = await insert(c,"backlog",i,values); return withUndo({item}, undoMade("item", item, here(i,c))); },
-  async "capital.backlog.list.v1"(_i,c) { return {backlog: await all(c,"backlog")}; },
+  async "capital.backlog.list.v1"(_i,c) { return {backlog: (await all(c,"backlog")).map(shown)}; },
   async "capital.backlog.complete.v1"(i,c) { const {before, next} = await change(c,"backlog",i,{status:"completed"}); return withUndo({item: next}, changedBack("item", before, next, here(i,c))); },
   async "capital.backlog.delete.v1"(i,c) { return remove(c,"backlog",i); },
   async "capital.backlog.restore.v1"(i,c) { return restore(c,"backlog",i); },
@@ -268,7 +268,7 @@ export default defineWorker<Actions>({
       all(c, "backlog"),
       all(c, "tasks"),
     ]);
-    return { ...(meta?.value ?? {}), version: 1, exportedAt: now(), hours, backlog, tasks };
+    return { ...(meta?.value ?? {}), version: 1, exportedAt: now(), hours: hours.map(shown), backlog: backlog.map(shown), tasks };
   },
   async "capital.backup.import.v1"(i,c) { guard(i,c); const backup = parseBackup(i.backup);
     // The person's own import: it can be taken back. A call without it (an agent, a recipe) works as it always has.

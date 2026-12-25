@@ -15,7 +15,7 @@ const LOOKS: Record<string, Obj[]> = {
   "spending.month.v1": [{}], "teamboard.tasks.list.v1": [{}], "trips.list.v1": [{}], "trips.export.v1": [{}], "vehicles.list.v1": [{}], "vehicles.export.v1": [{}], "watchread.list.v1": [{}], "workouts.export.v1": [{}], "workouts.plan.list.v1": [{}],
 };
 /** When something was touched or looked at, how many are in a bin, and that a first amount settled the currency: none of it is what the person keeps. */
-const ASIDE = new Set(["now", "updatedAt", "editedBy", "deleted", "decided", "undo", "lastImport", "stands"]);
+const ASIDE = new Set(["now", "updatedAt", "editedBy", "deleted", "decided", "undo", "lastImport"]);
 const kept = (v: unknown): unknown => (Array.isArray(v) ? v.map(kept) : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).filter(([k]) => !ASIDE.has(k)).sort(([a], [b]) => (a < b ? -1 : 1)).map(([k, x]) => [k, kept(x)])) : v);
 
 /** Each app as it is now, by the action that shows it, and the files. */

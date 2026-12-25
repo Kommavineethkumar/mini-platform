@@ -27,6 +27,8 @@ export function standsAt(row: Row): unknown {
 }
 /** `given`, the record as it was before a change or a delete, as it goes back at `updatedAt`. */
 export const putBack = (given: Row, updatedAt: string): Row => ({ ...given, updatedAt, stands: { at: updatedAt, as: standsAt(given) } });
+/** A record as it is answered: without `stands`, which is for the way back alone. */
+export function shown(row: Row): Row { const { stands: _, ...rest } = row; return rest as Row; }
 /** Whether `expected`, when a way back names it, is the record as it is now. */
 export const asExpected = (expected: unknown, row: Row): boolean => expected === undefined || expected === row.updatedAt || expected === standsAt(row);
 
