@@ -101,7 +101,7 @@ export function useTrashActions(
       for (const { id, trashedAt } of reviewed) {
         if (ws !== workspace.current || ws !== mini.context?.workspace) return;
         if (typeof trashedAt !== "number" || !Number.isSafeInteger(trashedAt) || trashedAt < 0) {
-          throw new Error("Retry Trash to reload the reviewed timestamp.");
+          throw new Error("Could not tell when this note was deleted. Open Trash again, then delete it.");
         }
         const deleted = await api.remove(id, ws, true, trashedAt);
         if (deleted !== true) throw new Error("Check Trash before trying again.");

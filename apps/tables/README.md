@@ -15,6 +15,7 @@ src/disk.ts       saving over a file and to a new name, with every way that can 
 src/append.ts     rows a log adds at the end of a CSV file while no view is open
 src/asking.ts     what is asked of a sheet: one list of conditions for the table and the question, the chosen group, what is kept of it
 src/asker.ts      plain words to a question: read here first, then by the person's model when that is not sure; hostModel.ts is the model
+src/makeTable.ts   the new table Mini's Agent makes; sourceFile.ts and openSource.ts are its File column and "Open march.pdf" (docs/design/folder-facts.md)
 src/agentAnswers.ts what Mini's Agent may be told of a file, and who else is refused (worker only)
 src/answerFile.ts an answer as a CSV file of its own
 src/keep.ts       what is remembered on this device: recent files with the place left, and changes not saved
@@ -135,5 +136,7 @@ chat keeps the answer and its step. `private: true` on both keeps the run out of
 chats, and the rows go to the model for that one question only (`apps/agent/src/core/one-question.ts`). The file as saved is what counts, up to 4 MB, and at most as many cells as
 a worker's memory holds. `open` in the answer is what `desk.openAt()` takes, so a press under the Agent's answer shows it here with its rows.
 
-**The Agent cannot change a table through this app.** Do not add an action that does, or give these two a wider door, without the person's word.
+**The Agent may make a new table, and never change one** (the person's words, 25 December 2026: "Yes, new tables only"). `tables.make.v1` (`makeTable.ts`)
+writes one new CSV file with all its rows, for Mini's Agent alone; a taken name gets a number. Do not add an action that changes, adds to or removes a
+table for an agent, or give the two above a wider door, without the person's word.
 `tables.append.v1`, `tables.create.v1`, `tables.files.v1` and the `tables.page.*` actions refuse an agent, a run and every app but the Browser (`forLog` in `worker.ts`).
