@@ -138,12 +138,12 @@ export function PersonPage({ row, version, today, onTalked, onAnotherDay, onBirt
           ))}</ul>}
           <Asked on={gifting === "asked"}><AddLine keep={`gift ${row.id}`} label="A gift idea" placeholder={person.gifts.length ? "Add another" : "A book about birds"} button="Add this gift idea" onAdd={(idea) => onChange("Gift idea added", () => keep.call("keepintouch.gift.add.v1", { id: row.id, idea }))} onLeave={person.gifts.length ? undefined : endGift} /></Asked>
         </Part> : null}
-        {(!row.every || !gifts || !person.promises.length || !row.birthday) && <span ref={ask} class="kt-adds">
+        {(!row.every || !gifts || !person.promises.length || !row.birthday) && <span class="kt-adds">
           {!row.every && <Button size="sm" icon="clock" haspopup="menu" expanded={!!often} onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setOften({ x: r.left, y: r.bottom + 4 }); }}>Set how often to talk</Button>}
           {!row.every && often && <Popover x={often.x} y={often.y} width={200} label="How often you want to talk" onClose={() => setOften(null)}>
             {RHYTHMS.map((r) => <MenuItem key={r.id} onClick={talkEvery(r.id)}>{capital(r.text)}</MenuItem>)}
           </Popover>}
-          {!gifts && <Button size="sm" icon="plus" onClick={() => setGifting("asked")}>Add a gift idea</Button>}
+          {!gifts && <span ref={ask}><Button size="sm" icon="plus" onClick={() => setGifting("asked")}>Add a gift idea</Button></span>}
           {!person.promises.length && <Button size="sm" icon="plus" haspopup="dialog" onClick={() => onEntry(row, { promise: null })}>Add a promise</Button>}
           {!row.birthday && <Button size="sm" icon="plus" haspopup="dialog" onClick={() => onBirthday(row)}>Add a birthday</Button>}
         </span>}
