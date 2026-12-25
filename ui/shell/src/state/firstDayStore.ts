@@ -118,7 +118,7 @@ export async function readFirstDay(scope: CollabScope): Promise<FirstDay> {
 
 /** Why it was not done, in words. */
 export class NotDone extends Error {}
-export interface Given { to: Member; task?: { id: string; title: string; updatedAt: number }; event?: { id: string; seq: number }; hello?: { seq: number; was: unknown } }
+export interface Given { to: Member; task?: { id: string; title: string; updatedAt: number; /** It was written here, so taking it back takes it off the board. */ made?: true }; event?: { id: string; seq: number }; hello?: { seq: number; was: unknown } }
 const session = `firstday-${randomWord(12)}`;
 const write = async (scope: CollabScope, op: { op: "set"; id: string; value: unknown; ifSeq: number } | { op: "del"; id: string; ifSeq: number }): Promise<number | null> => {
   const path = teamRoomPath(scope, STARTER_APPS.event.id, "schedule", "/ops");
@@ -142,10 +142,27 @@ export const readTimes = async (scope: CollabScope): Promise<TimesRead> => {
 };
 /** The same once more, right before somebody is invited: busy times that cannot be read now are taken as they were a moment ago. */
 export const readTimesAgain = async (scope: CollabScope, was: TimesRead): Promise<TimesRead> => { const now = await readTimes(scope); return now.missing && !was.missing ? { ...was, events: now.events } : now; };
+const UNSURE = "Mini lost the connection, so the task may be on the board all the same. Look there before you try again.";
+export interface Put { id: string; title: string; updatedAt: number }
+/** Put a new task on the place's board, for somebody or for nobody yet. */
+export async function putTask(scope: CollabScope, title: string, forWho?: string): Promise<Put> {
+  const r = await api.portal<{ task?: { id?: string; updatedAt?: number } }>(scope.account ?? "", "POST", `${placePath(scope)}/tasks`, { title, ...(forWho ? { assignee: `user:${forWho}` } : {}) })
+    // The Portal does not know a second try from a second task.
+    .catch((e) => { throw e instanceof HostError && e.code !== "upstream_error" && e.code !== "timeout" ? e : new NotDone(UNSURE); });
+  if (!r?.task?.id) throw new NotDone(UNSURE);
+  return { id: r.task.id, title, updatedAt: r.task.updatedAt ?? 0 };
+}
+/** Take it off again. False when somebody has worked on it since, or it could not be taken off. */
+export async function dropTask(scope: CollabScope, put: Put, now?: Record<string, unknown>): Promise<boolean> {
+  const it = now ?? list(await get(scope, `${placePath(scope)}/board`), "tasks").find((t) => t.id === put.id);
+  if (!it) return true;
+  if (it.updatedAt !== put.updatedAt || Number(it.commentCount ?? 0) > 0) return false;
+  return api.portal(scope.account ?? "", "DELETE", `tasks/${encodeURIComponent(put.id)}`).then(() => true, (e: unknown) => e instanceof HostError && e.status === 404);
+}
 const nobody = { assignee: null, assigneeLabel: null };
 
 /** Give the task, set the event and leave the hello. Throws `NotDone` with the reason, and then nothing is left of it. */
-export async function giveFirstDay(scope: CollabScope, to: Member, pick: { task?: BoardTask; event?: unknown; words?: string }): Promise<Given> {
+export async function giveFirstDay(scope: CollabScope, to: Member, pick: { task?: BoardTask; /** The name of a task to put on the board for them. */ write?: string; event?: unknown; words?: string }): Promise<Given> {
   const me = { id: scope.self?.id ?? "", name: scope.self?.name || "A teammate" }, given: Given = { to }, at = Date.now();
   try {
     if (pick.task) {
@@ -154,6 +171,7 @@ export async function giveFirstDay(scope: CollabScope, to: Member, pick: { task?
         .catch((e) => { throw e instanceof HostError && e.status === 409 ? new NotDone(`Somebody took “${title}” a moment ago. Choose another task.`) : e; });
       given.task = { id, title, updatedAt: r?.task?.updatedAt ?? 0 };
     }
+    if (!pick.task && pick.write) given.task = { ...(await putTask(scope, pick.write, to.userId)), made: true };
     if (pick.event) given.event = await putEvent(scope, pick.event);
     const doc = (await readCoreRoom(scope, "starters"))?.entries ?? [], id = helloId(to.userId, me.id), was = doc.find((e) => e.id === id);
     const value = helloValue({ to: to.userId, byName: me.name, at, words: cleanWords(pick.words), task: given.task ? { id: given.task.id, title: given.task.title } : null, event: given.event?.id ?? null });
@@ -184,7 +202,9 @@ export async function takeBack(scope: CollabScope, given: Given): Promise<string
   const left: string[] = [], { task, event, hello, to } = given;
   if (task) {
     const now = list(await get(scope, `${placePath(scope)}/board`), "tasks").find((t) => t.id === task.id);
-    if (now && now.assignee === `user:${to.userId}`) {
+    if (now && task.made) {
+      if (!(await dropTask(scope, task, now))) left.push(`the task “${task.title}”`);
+    } else if (now && now.assignee === `user:${to.userId}`) {
       if (now.updatedAt !== task.updatedAt) left.push(`the task “${task.title}”`);
       else await api.portal(scope.account ?? "", "PATCH", `tasks/${encodeURIComponent(task.id)}`, { assignee: null, base: { assignee: `user:${to.userId}` } }).catch(() => { left.push(`the task “${task.title}”`); });
     }
