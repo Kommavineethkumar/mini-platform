@@ -6,6 +6,7 @@ export type ValueType = "price" | "number" | "rating" | "date" | "yesno" | "text
  * A value read from a page's words. `n` is there only for a plain number (no range, nothing else beside it), and `u` says what it
  * counts: two values are ranked against each other only when their `u` is the same.
  */
+export { moneyText } from "./amountWords";
 export interface Measured { type: ValueType; n?: number; u?: string }
 /** What helps to read a page's numbers: its language, the currency it states, and its site (for a sign many currencies share). */
 export interface PageWords { lang?: string; currency?: string; site?: string }
@@ -135,10 +136,6 @@ export function sameValue(a: { text: string } & Measured, b: { text: string } & 
   return a.text === b.text || (loose(a.text) !== "" && loose(a.text) === loose(b.text));
 }
 
-/** An amount in words, as this computer writes money. The page's own code is kept when it is not one the computer knows. */
-export function moneyText(n: number, currency: string): string {
-  try { return new Intl.NumberFormat(undefined, { style: "currency", currency, minimumFractionDigits: Number.isInteger(n) ? 0 : 2, maximumFractionDigits: 2 }).format(n); } catch { return `${n} ${currency}`.trim(); }
-}
 /** A day, as this computer writes one; the page's words when it is not a date. */
 export function dayText(raw: string): string {
   const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(raw);

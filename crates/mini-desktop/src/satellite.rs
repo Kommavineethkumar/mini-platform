@@ -509,6 +509,8 @@ fn launch(_launch: Launch) -> anyhow::Result<()> {
 fn launch(l: Launch) -> anyhow::Result<()> {
     imp::launch(l)
 }
+#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+pub(crate) use imp::message_box;
 
 #[cfg(any(target_os = "macos", target_os = "linux", windows))]
 mod imp {
@@ -1079,7 +1081,7 @@ mod imp {
     }
 
     /// A plain native message, for when there is no window to show one in. Always printed too.
-    pub(super) fn message_box(title: &str, text: &str) {
+    pub(crate) fn message_box(title: &str, text: &str) {
         eprintln!("mini: {text}");
         #[cfg(windows)]
         super::win_identity::message_box(title, text);

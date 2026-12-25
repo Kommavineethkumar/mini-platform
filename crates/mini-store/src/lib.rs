@@ -129,11 +129,16 @@ fn db_err(e: rusqlite::Error) -> MiniError {
         Some(rusqlite::ErrorCode::DiskFull) => MiniError::new(
             ErrorCode::Internal,
             "Mini could not save because the disk is full. Free some space and try again.",
-        ),
+        )
+        .with_detail(serde_json::json!({ "reason": "disk_full" })),
         Some(rusqlite::ErrorCode::ReadOnly) => MiniError::new(
             ErrorCode::Internal,
             "Mini could not save because its data folder is read-only.",
-        ),
+        )
+        .with_detail(serde_json::json!({ "reason": "read_only" })),
+        Some(rusqlite::ErrorCode::NotADatabase | rusqlite::ErrorCode::DatabaseCorrupt) => {
+            MiniError::new(ErrorCode::Internal, format!("storage error: {e}")).with_detail(serde_json::json!({ "reason": "database_damaged" }))
+        }
         _ => MiniError::new(ErrorCode::Internal, format!("storage error: {e}")),
     }
 }

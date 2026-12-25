@@ -1890,7 +1890,7 @@
           },
           "startPageLocked": {
             "type": "boolean",
-            "description": "true when their organization decides the start page."
+            "description": "true when their organisation decides the start page."
           }
         },
         "required": [
