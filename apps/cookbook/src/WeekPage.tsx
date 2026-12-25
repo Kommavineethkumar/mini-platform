@@ -24,6 +24,8 @@ import type { NeededMeal } from "./worker";
 
 /** Faces beside "Asha and Ben cook"; the words name everyone. */
 const FACES = 3;
+/** What the team said about a dinner, on one line: who is in, who brings what, and thanks. */
+const said = (m: Planned): string => [m.eats?.text, m.brings?.text, m.thanks?.text].filter(Boolean).join(" · ");
 
 export function WeekPage({ plan, place, more, hint, dishes, away, onWeek, desk, showList, notFor }: { plan: WeekPlan; /** Whose week it is, when it is a team's. */ place?: string; more: MoreItem[]; /** Under the heading while nothing is planned. */ hint?: ComponentChildren; dishes: DishRow[]; away: number; onWeek: (away: number) => void; desk: Desk; showList: ToastExtra; notFor?: NotFor }) {
   const { week, mayWrite, takeOn, readyAt, eat, guests, bring, left, thanks } = plan;
@@ -123,9 +125,7 @@ export function WeekPage({ plan, place, more, hint, dishes, away, onWeek, desk, 
                         {m.servings !== null && <span class="muted num">{`for ${m.servings}`}</span>}
                         {m.shoppedFor !== null && <span class="meal-shopped muted" title="Its ingredients were put on the shopping list"><Icon name="check" size={13} />{m.shoppedFor === m.servings ? "Added to shopping" : `Added to shopping for ${m.shoppedFor}`}</span>}
                         {m.cooks?.text && <span class="meal-cooks" data-mine={m.cooks.mine || undefined}><span class="faces">{m.cooks.people.slice(0, FACES).map((c) => <Avatar key={c.id} name={c.name} size={18} />)}</span><Words>{m.cooks.text}</Words></span>}
-                        {m.eats?.text && <Words class="meal-eats">{m.eats.text}</Words>}
-                        {m.brings?.text && <Words class="meal-eats">{m.brings.text}</Words>}
-                        {m.thanks?.text && <Words class="meal-eats">{m.thanks.text}</Words>}
+                        {said(m) && <Words class="meal-eats">{said(m)}</Words>}
                         {m.eats?.tooFew && <span class="meal-not"><Icon name="info" size={13} /><Words>{m.eats.tooFew}</Words></span>}
                         {m.notFor && <span class="meal-not"><Icon name="info" size={13} /><Words>{m.notFor}</Words></span>}
                       </button>

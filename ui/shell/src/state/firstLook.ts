@@ -27,7 +27,7 @@ export interface IntroApp { id: string; version: string; manifest: { name?: stri
 /** Plain one-line text: control characters become spaces, runs of space fold, and at most `max` characters (not UTF-16 units). */
 export function clampText(v: unknown, max: number): string {
   if (typeof v !== "string") return "";
-  const one = v.replace(/[\u0000-\u001f\u007f-\u009f]+/g, " ").replace(/\s+/g, " ").trim();
+  const one = v.replace(/\p{Cc}+/gu, " ").replace(/\s+/g, " ").trim();
   const cs = [...one];
   return cs.length > max ? `${cs.slice(0, max - 1).join("").trimEnd()}…` : one;
 }

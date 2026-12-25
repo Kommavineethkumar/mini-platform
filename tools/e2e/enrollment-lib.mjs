@@ -237,7 +237,7 @@ export async function runEnrollment({ shellWalk }) {
       }
       try {
         await page.screenshot({ path: join(out, "failure.png"), fullPage: true, timeout: 10000,
-          mask: [page.getByLabel("Invite link or token"), page.locator('input[type="password"]')] });
+          mask: [page.getByLabel("Invite link or code"), page.locator('input[type="password"]')] });
       } catch (err) {
         report.screenshotError = redact(err.message.split("\n")[0]);
       }

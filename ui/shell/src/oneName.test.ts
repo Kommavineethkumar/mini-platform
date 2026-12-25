@@ -23,7 +23,7 @@ const LISTS = new Set(["search.ts", "nav.ts", "appWords.ts", "widgetsFind.ts", "
 
 const TEXT = /"(?:[^"\\]|\\.)*"|`(?:[^`\\]|\\.)*`|(?<=>)[^<>{}]+(?=[<{])/g;
 
-export function retiredName(line: string): string | undefined {
+function retiredName(line: string): string | undefined {
   if (/^\s*(\/\/|\*|\/\*|\{\/\*|import )/.test(line) || LISTENS.test(line)) return undefined;
   for (const [text] of line.replace(/(^|\s)\/\/ .*$/, "").matchAll(TEXT)) {
     if (!text.slice(1, -1).includes(" ")) continue;

@@ -3,7 +3,7 @@
 import { fateOf, finds, formsOf, hitsOf, inReach, WORD_DAYS, type Chosen } from "./chosen";
 import { hash } from "./hash";
 import { fail, type Ctx } from "./net";
-import { all, change, chosenNow, get, postsOf, PREFIX, publicPost, wordsKept, type StoredPost, type StoredSite } from "./store";
+import { all, change, chosenNow, get, postsOf, PREFIX, publicPost, wordsKept, wordsToChange, type StoredPost, type StoredSite } from "./store";
 import { fold, plainText } from "./text";
 import { KEYS, LIMITS, type Post, type PostBody, type Word, type WordKind, type WordSeen } from "./types";
 import { needleOf, wordProblem, type Needle } from "./wordMatch";
@@ -110,12 +110,12 @@ export async function addWord(ctx: Ctx, input: { kind: WordKind; text: string; s
   let had: Word | undefined;
   // The word goes in before it is looked for: a check that brings posts meanwhile looks for it too (takePosts).
   await change<Word[]>(ctx, KEYS.chosen, (cur) => {
-    const words = cur ?? [];
+    const { words, rest } = wordsToChange(cur);
     // Left out everywhere is left out here.
     had = words.find((w) => w.id === id) ?? words.find((w) => w.kind === kind && w.siteId === undefined && needleOf(w.text).key === needle.key);
     if (had) return undefined;
     if (words.length >= LIMITS.words) throw fail("conflict", `You have ${LIMITS.words} words, which is the most Articles can keep. Remove one first.`);
-    return [...words, word];
+    return [...rest, ...words, word];
   });
   const sites = siteId !== undefined ? [siteId] : (await all<StoredSite>(ctx, PREFIX.site)).map((e) => e.value.id);
   if (!had) await lookFor(ctx, word, needle, sites, now);
@@ -125,8 +125,9 @@ export async function addWord(ctx: Ctx, input: { kind: WordKind; text: string; s
 export async function removeWord(ctx: Ctx, id: string): Promise<{ word: Word; sites: string[] } | null> {
   let gone: Word | undefined;
   await change<Word[]>(ctx, KEYS.chosen, (cur) => {
-    gone = (cur ?? []).find((w) => w.id === id);
-    return gone ? (cur ?? []).filter((w) => w.id !== id) : undefined;
+    const { words, rest } = wordsToChange(cur);
+    gone = words.find((w) => w.id === id);
+    return gone ? [...rest, ...words.filter((w) => w.id !== id)] : undefined;
   });
   if (!gone) return null;
   return { word: gone, sites: gone.siteId !== undefined ? [gone.siteId] : (await all<StoredSite>(ctx, PREFIX.site)).map((e) => e.value.id) };

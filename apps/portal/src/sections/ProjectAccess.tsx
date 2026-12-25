@@ -49,9 +49,15 @@ function PersonRow({ p, access, onPreview }: { p: AccessPerson; access: Access; 
   const { allowed, denied } = surfaceSummary(p, access.surfaces);
   const choices = changeChoices(p);
   return (
-    <li class="portal-row" style={{ alignItems: "flex-start", flexWrap: "wrap", padding: "var(--sp-25) 0" }}>
-      <div style={{ flex: "1 1 260px", minWidth: 0, display: "flex", flexDirection: "column", gap: "var(--sp-15)" }}>
-        <Who name={name} sub={p.orgRole ? `${p.user.email} · ${ROLE_LABEL[p.orgRole]}` : p.user.email} />
+    <li class="portal-row" style={{ alignItems: "flex-start", padding: "var(--sp-25) 0" }}>
+      <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: "var(--sp-15)" }}>
+        {/* The button stands beside the name alone, so the lines under it have the whole width. */}
+        <div style={{ display: "flex", flexWrap: "wrap", alignItems: "flex-start", gap: "var(--sp-2)" }}>
+          <div style={{ flex: "1 1 200px", minWidth: 0 }}><Who name={name} sub={p.orgRole ? `${p.user.email} · ${ROLE_LABEL[p.orgRole]}` : p.user.email} /></div>
+          {choices.length > 0
+            ? <Button size="sm" label={`Preview a change for ${name}`} onClick={onPreview}>Preview a change…</Button>
+            : <span class="muted" style={{ fontSize: "var(--fs-meta)", flex: "none" }}>Access comes from the organisation</span>}
+        </div>
         <div class="portal-chips" style={{ paddingLeft: "var(--sp-8)" }}>
           {p.reasons.map((r, i) => <span key={i} title={`${name} ${r.text}`}><Pill kind={r.kind === "project" ? "progress" : "neutral"}>{reasonLabel(r)}</Pill></span>)}
           {!p.canOpen && <Pill kind="warn">Cannot open the project</Pill>}
@@ -63,9 +69,6 @@ function PersonRow({ p, access, onPreview }: { p: AccessPerson; access: Access; 
         {denied.length > 0 && <div class="muted" style={meta}>Cannot use: {denied.join(", ")}</div>}
         {p.agents.length > 0 && <div class="muted" style={meta}>Agents: {p.agents.map((a) => a.name).join(", ")}</div>}
       </div>
-      {choices.length > 0
-        ? <Button size="sm" label={`Preview a change for ${name}`} onClick={onPreview}>Preview a change…</Button>
-        : <span class="muted" style={{ fontSize: "var(--fs-meta)", flex: "none" }}>Access comes from the organisation</span>}
     </li>
   );
 }

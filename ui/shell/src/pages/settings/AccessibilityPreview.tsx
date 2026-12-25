@@ -75,7 +75,7 @@ export function AccessibilityGroup() {
   const rareSet = shown.transparency !== "system" || shown.targets !== "default" || shown.filter !== "none" || shown.vision !== "none";
   return (
     <SettingGroup id="accessibility" title="Accessibility" sub="You see each change first. Press Apply to keep it.">
-      <div class="a11y" onKeyDown={(e) => { if (e.key === "Escape" && a11yPreview.peek()) { e.stopPropagation(); putBackPreview("asked"); } }}>
+      <form class="a11y" onSubmit={(e) => e.preventDefault()} onKeyDown={(e) => { if (e.key === "Escape" && a11yPreview.peek()) { e.stopPropagation(); putBackPreview("asked"); } }}>
         <Setting id="text-size" title="Text size" sub={sub("textSize", "Makes Mini's text smaller or larger.")} help="Small is 90 %, Large 115 % and Larger 130 % of Mini's text; rows and buttons grow with it. It is kept on this device."
           control={<Segmented<TextSize> kind="choice" label="Text size" value={shown.textSize} onChange={(v) => previewA11y({ textSize: v })} items={TEXT_SIZES.map((s) => ({ value: s.id, label: s.label }))} />} />
         <Setting id="motion" title="Motion" sub={sub("motion", "Reduced keeps fades, drops movement.")} help="Reduced keeps fades and drops movement, pulses and shimmer. Mini starts from your system's Reduce motion setting. App frames follow the preview too."
@@ -109,7 +109,7 @@ export function AccessibilityGroup() {
         </div>
 
         {p && (
-          <div class="a11y-bar" role="region" aria-label="Accessibility preview">
+          <section class="a11y-bar" aria-label="Accessibility preview">
             <div class="a11y-bar-what">
               <strong>Previewing:</strong> {describeChanges(p.from, p.draft, osReduced)}.
               <span class="a11y-bar-time"> Puts itself back in {formatCountdown(p.endsAt - now)}.</span>
@@ -124,15 +124,15 @@ export function AccessibilityGroup() {
               <Button onClick={() => putBackPreview("asked")}>Put back</Button>
               <Button kind="primary" disabled={!hasKeepable(p.from, p.draft)} onClick={() => applyA11yPreview()}>Apply</Button>
             </div>
-          </div>
+          </section>
         )}
         {putBackOpen && applied && (
-          <div class="a11y-bar a11y-bar-kept" role="region" aria-label="Accessibility kept">
+          <section class="a11y-bar a11y-bar-kept" aria-label="Accessibility kept">
             <div class="a11y-bar-what"><strong>Kept:</strong> {describeChanges(applied.from, applied.to, osReduced)}.</div>
             <div class="a11y-bar-acts"><Button onClick={() => putBackApplied()}>Put back how it was</Button></div>
-          </div>
+          </section>
         )}
-      </div>
+      </form>
     </SettingGroup>
   );
 }
