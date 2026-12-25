@@ -300,6 +300,28 @@ pub trait VaultKeySource: Send + Sync {
     }
     /// The vault moved to its own passphrase: forget anything stored for it (the file source removes `master.key`).
     fn release(&self) {}
+    /// How many of the person's things the vault had when [`holds`](Self::holds) was last told. The vault's own file cannot
+    /// say that it is gone, so this is kept somewhere else.
+    fn held(&self) -> usize {
+        0
+    }
+    /// The vault has `things` of the person's now (what Mini keeps there for itself is not counted). Told when it changes.
+    fn holds(&self, _things: usize) {}
+}
+
+/// The file is gone although it had something in it (`detail.reason` of the error).
+pub const MISSING: &str = "vault_missing";
+/// The file is there and is not a vault (`detail.reason` of the error).
+pub const DAMAGED: &str = "vault_damaged";
+
+fn missing() -> MiniError {
+    MiniError::new(ErrorCode::Conflict, "the file with your saved passwords and keys is missing").with_detail(serde_json::json!({ "reason": MISSING }))
+}
+
+/// An item Mini made to sign in to its own workspace on this computer (`PERSONAL_EMAIL` in mini-host's portal.rs), or the token
+/// that keeps it signed in to a server. The same rule as `isMinis` in apps/vault/src/minis.ts.
+pub(crate) fn minis_own(kind: &str, username: Option<&str>) -> bool {
+    kind == "portal_token" || (kind == "login" && username == Some("owner@personal.mini"))
 }
 
 fn sources() -> &'static Mutex<HashMap<PathBuf, Arc<dyn VaultKeySource>>> {
@@ -464,6 +486,8 @@ struct Inner {
     /// A version 1 vault that could not be migrated (key missing): why.
     stuck: Option<String>,
     cleaned: bool,
+    /// What [`VaultKeySource::holds`] was told last.
+    told: Option<usize>,
 }
 
 struct Shared {
@@ -745,11 +769,7 @@ impl Inner {
         self.dir.join(FILE_NAME)
     }
 
-    fn save(&self) -> MiniResult<()> {
-        let file = self
-            .file
-            .as_ref()
-            .ok_or_else(|| MiniError::internal("vault not initialized"))?;
+    fn make_dir(&self) -> MiniResult<()> {
         std::fs::create_dir_all(&self.dir)
             .map_err(|e| MiniError::internal(format!("could not create the vault folder: {e}")))?;
         #[cfg(unix)]
@@ -757,6 +777,15 @@ impl Inner {
             use std::os::unix::fs::PermissionsExt;
             let _ = std::fs::set_permissions(&self.dir, std::fs::Permissions::from_mode(0o700));
         }
+        Ok(())
+    }
+
+    fn save(&self) -> MiniResult<()> {
+        let file = self
+            .file
+            .as_ref()
+            .ok_or_else(|| MiniError::internal("vault not initialized"))?;
+        self.make_dir()?;
         let data =
             serde_json::to_vec(file).map_err(|e| MiniError::internal(e.to_string()))?;
         write_private(&self.path(), &data)
@@ -807,6 +836,18 @@ impl Inner {
         });
         self.meta = meta;
         self.meta_ready = true;
+        self.tell();
+    }
+
+    /// Say how many of the person's things are here, when that changed. Only with the list read: a locked vault does not know.
+    fn tell(&mut self) {
+        // One that does not open counts too: it is something the person saved.
+        let minis = self.meta.iter().filter(|m| minis_own(&m.kind, m.username.as_deref())).count();
+        let things = self.file.as_ref().map_or(0, |f| f.items.len()).saturating_sub(minis);
+        if self.meta_ready && self.told != Some(things) {
+            source_for(&self.dir).holds(things);
+            self.told = Some(things);
+        }
     }
 
     /// The sealer that is usable right now, if any (no migration here).
@@ -986,11 +1027,45 @@ fn matches_filter(m: &VaultItemMeta, filter: &str) -> bool {
 }
 
 
+/// `detail.reason` of an error from here.
+pub fn reason(e: &MiniError) -> Option<&str> {
+    e.detail.as_ref()?["reason"].as_str()
+}
+
 // ------------------------------------------------------------------ public API
 
 impl Vault {
-    /// Open (or prepare) the vault in `<profile_dir>/vault/`. Nothing is created on disk until first use.
+    /// Open (or prepare) the vault in `<profile_dir>/vault/`. Nothing is created on disk until first use. A vault that had
+    /// something in it and whose file is gone does not open as an empty one: the error's reason is [`MISSING`].
     pub fn open(profile_dir: &Path) -> MiniResult<Vault> {
+        Self::open_in(profile_dir, false)
+    }
+
+    /// Open an empty vault where there is none, or none that can be opened, because the person asked for it or a backup is
+    /// about to fill it. A file that cannot be read is kept beside it, under a name with `damaged` in it.
+    pub fn open_empty(profile_dir: &Path) -> MiniResult<Vault> {
+        match Self::open(profile_dir) {
+            Err(e) if reason(&e) == Some(DAMAGED) => {
+                let path = vault_dir(profile_dir).join(FILE_NAME);
+                std::fs::rename(&path, path.with_file_name(format!("{FILE_NAME}.damaged-{}", now_ms())))
+                    .map_err(|e| MiniError::internal(format!("could not keep the damaged vault: {e}")))?;
+            }
+            Err(e) if reason(&e) == Some(MISSING) => {}
+            other => return other,
+        }
+        Self::open_in(profile_dir, true)
+    }
+
+    /// [`Self::open_empty`] for good: the person knows that what was here is gone, so nothing says it again.
+    pub fn start_empty(profile_dir: &Path) -> MiniResult<Vault> {
+        let vault = Self::open_empty(profile_dir)?;
+        if !vault.status().initialized {
+            source_for(&vault_dir(profile_dir)).holds(0);
+        }
+        Ok(vault)
+    }
+
+    fn open_in(profile_dir: &Path, empty: bool) -> MiniResult<Vault> {
         let dir = vault_dir(profile_dir);
         let mut reg = lock(registry());
         reg.retain(|_, w| w.strong_count() > 0);
@@ -1001,7 +1076,7 @@ impl Vault {
         let file: Option<VaultFile> = match std::fs::read(&path) {
             Ok(bytes) => {
                 let f: VaultFile = serde_json::from_slice(&bytes)
-                    .map_err(|_| MiniError::internal("the vault file is damaged"))?;
+                    .map_err(|_| MiniError::internal("the vault file is damaged").with_detail(serde_json::json!({ "reason": DAMAGED })))?;
                 if f.version != 1 && f.version != 2 {
                     return Err(MiniError::internal(
                         "the vault file was made by a newer version of Mini",
@@ -1009,7 +1084,12 @@ impl Vault {
                 }
                 Some(f)
             }
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                if !empty && source_for(&dir).held() > 0 {
+                    return Err(missing());
+                }
+                None
+            }
             Err(e) => {
                 return Err(MiniError::internal(format!(
                     "could not read the vault: {e}"
@@ -1025,6 +1105,7 @@ impl Vault {
             meta_ready: false,
             stuck: None,
             cleaned: false,
+            told: None,
         };
         inner.sync();
         let shared = Arc::new(Shared {
@@ -1315,6 +1396,7 @@ impl Vault {
                 .cmp(&b.name.to_lowercase())
                 .then(a.id.cmp(&b.id))
         });
+        i.tell();
         Ok(meta)
     }
 
@@ -1381,6 +1463,7 @@ impl Vault {
             return Err(e);
         }
         i.meta.retain(|m| m.id != id);
+        i.tell();
         Ok(())
     }
 
@@ -1414,11 +1497,11 @@ impl Vault {
     /// An id that is already here, an item that is damaged, and one too many are left out; returns how many were added.
     pub fn import_items(&self, items: Vec<VaultItem>, write: &mut dyn FnMut(&str) -> MiniResult<()>) -> MiniResult<usize> {
         let mut i = self.inner();
-        if i.file.is_none() {
-            i.ensure_initialized()?;
-        }
-        let s = i.sealer()?;
-        let mut file = i.file.clone().ok_or_else(|| MiniError::internal("vault not initialized"))?;
+        // A vault that is not there yet is made with its items or not at all: an empty one would pass for all there was.
+        let (s, mut file) = match i.file.clone() {
+            Some(file) => (i.sealer()?, file),
+            None => (source_for(&i.dir).new_sealer().map_err(key_error)?, new_file("keyring")),
+        };
         let before = file.items.len();
         for item in items {
             if item.data.validate().is_err() || file.items.len() >= MAX_ITEMS || file.items.iter().any(|e| e.id == item.id) {
@@ -1433,13 +1516,16 @@ impl Vault {
         }
         let bytes = serde_json::to_vec(&file).map_err(|e| MiniError::internal(e.to_string()))?;
         let next = i.dir.join(NEXT_NAME);
+        i.make_dir()?;
         write_private(&next, &bytes)?;
         if let Err(e) = write(&mark_of(&bytes)) {
             let _ = std::fs::remove_file(&next);
             return Err(e);
         }
         take_place(&next, &i.path())?;
-        i.file = Some(file);
+        if i.file.replace(file).is_none() {
+            i.manual_lock = false;
+        }
         i.meta_ready = false;
         i.sync();
         Ok(added)

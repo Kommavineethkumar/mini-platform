@@ -9,8 +9,10 @@
 // something else at each look (a "related stories" block, a rotating quote) moves by itself: from then on it is left out.
 import { latestAhead } from "@mini/types/snoozeRepeat";
 import { diffParagraphs, looksSignedIn, meaningfulChanges, noiseKey, onNeverList, wordCount } from "./lookAgain";
-import { snoozeLabel } from "./snooze";
+import { snoozeLabel, WHEN_CHANGED } from "./snooze";
 import type { Tab } from "./types";
+
+export { WHEN_CHANGED };
 
 /** On a tab while it waits for its page to change. */
 export interface SnoozeChange {
@@ -220,8 +222,6 @@ function mayLook(url: string): boolean {
 /** Whether the choice is offered for a tab. The person's own "Never keep this site" and pages behind a sign-in show at the first look. */
 export const mayWait = (t: Pick<Tab, "url" | "private" | "agent" | "peek">): boolean => !t.private && !t.agent && !t.peek && mayLook(t.url);
 
-/** "When it changes": how the choice and a tab that waits are named, everywhere. */
-export const WHEN_CHANGED = "When it changes";
 /** Short, where a time would stand: "When it changes", or the time of a tab that waits for one. */
 export const snoozeSaid = (s: Pick<Tab, "snoozedUntil" | "snoozeChange">, now = Date.now()): string =>
   s.snoozeChange ? WHEN_CHANGED : s.snoozedUntil ? snoozeLabel(s.snoozedUntil, now) : "";

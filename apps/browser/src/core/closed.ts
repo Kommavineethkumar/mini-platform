@@ -6,7 +6,7 @@
 // Kin (labs.kin, ROOMS-SPEC 3.8): the record also keeps the tab's own id and the ids of the tab or row it was opened from, so a
 // pulled thread in the sidebar can bring back a relative that was closed (`takeClosed`, "Reopen") with the same id: the tabs
 // opened from it, and the room that remembers it, find it on the thread again. Ids only.
-import { isTabHome, tabName } from "./tabs";
+import { isTabHome, tabName } from "./tabName";
 import type { Tab } from "./types";
 import { isOpenedBy, type OpenedBy } from "./kinOpened";
 import { readGroupFrom, type GroupFrom } from "./groupFrom";

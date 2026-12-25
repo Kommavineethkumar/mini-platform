@@ -205,68 +205,6 @@ pub fn menu_removals(items: &[(String, bool)]) -> Vec<usize> {
     (0..items.len()).rev().filter(|i| !keep.contains(i)).collect()
 }
 
-// ------------------------------------------------------------------------------------ start-up messages
-
-/// Microsoft's page for the WebView2 Runtime.
-pub const WEBVIEW2_PAGE: &str = "https://developer.microsoft.com/microsoft-edge/webview2/";
-
-/// The WebView2 Runtime is not installed. The text is for a terminal; [`start_message`] has the window's.
-#[derive(Debug)]
-pub struct NeedsWebView2;
-
-impl std::fmt::Display for NeedsWebView2 {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(
-            f,
-            "Mini needs the Microsoft Edge WebView2 Runtime, which is not installed on this PC. \
-             Install it from {WEBVIEW2_PAGE} (the Evergreen Runtime) and start Mini again. \
-             Or run `mini serve` and open the address it prints in a browser."
-        )
-    }
-}
-
-impl std::error::Error for NeedsWebView2 {}
-
-/// The message box shown when Mini cannot start and nobody would see the text it prints.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct StartMessage {
-    pub text: String,
-    /// The page OK opens. With one the box also has Cancel.
-    pub link: Option<&'static str>,
-}
-
-/// What the host says when another Mini holds the profile (`mini-host/src/lib.rs`).
-const PROFILE_IN_USE: &str = "already in use by another Host";
-
-/// What to tell the person when Mini could not start.
-pub fn start_message(error: &anyhow::Error) -> StartMessage {
-    if error.downcast_ref::<NeedsWebView2>().is_some() {
-        return StartMessage {
-            text: "Mini cannot open yet.\n\n\
-                   It needs the Microsoft Edge WebView2 Runtime, a free part of Windows that is missing on this PC.\n\n\
-                   Choose OK to open Microsoft's download page. Get the Evergreen Runtime there, then open Mini again."
-                .into(),
-            link: Some(WEBVIEW2_PAGE),
-        };
-    }
-    let detail = format!("{error:#}");
-    if detail.contains(PROFILE_IN_USE) {
-        return StartMessage {
-            text: "Mini is already running, but it does not answer.\n\n\
-                   Press Ctrl+Shift+Esc to open Task Manager, end Mini there, then open Mini again."
-                .into(),
-            link: None,
-        };
-    }
-    StartMessage { text: format!("Mini could not open.\n\n{detail}\n\nTry again. If it keeps happening, restart this PC."), link: None }
-}
-
-/// Does a failed start get a message box? Not when Mini was started from a terminal, which shows the printed text, and not
-/// for a start nobody asked for (at sign-in, or for a standalone app, which has its own message).
-pub fn shows_start_message(alone_on_console: bool, args: &[String]) -> bool {
-    alone_on_console && !crate::background::background_flag(args.iter().cloned()) && !crate::background::for_own_apps_flag(args.iter().cloned())
-}
-
 // ------------------------------------------------------------------------------------- taskbar identity
 
 /// Mini's name for the taskbar and for notifications (`AUMID` in `packaging/windows/mini.nsi`).
@@ -407,35 +345,6 @@ mod tests {
         let page = menu(&["back", "forward", "reload", "-", "saveAs", "print", "-", "createQRCode", "readAloud", "-", "viewPageSource", "inspectElement"]);
         assert_eq!(menu_removals(&page).len(), page.len());
         assert!(menu_removals(&[]).is_empty());
-    }
-
-    #[test]
-    fn a_missing_webview2_is_said_plainly_with_the_page_to_get_it() {
-        let e = anyhow::Error::from(NeedsWebView2);
-        let m = start_message(&e);
-        assert_eq!(m.link, Some(WEBVIEW2_PAGE));
-        assert!(m.text.contains("Choose OK") && !m.text.contains("http") && !m.text.contains("mini serve"), "{}", m.text);
-        assert!(e.to_string().contains(WEBVIEW2_PAGE) && e.to_string().contains("mini serve"), "the terminal text keeps both");
-        assert!(start_message(&e.context("starting")).link.is_some());
-    }
-
-    #[test]
-    fn a_profile_in_use_says_what_to_do_and_anything_else_says_what_happened() {
-        assert!(include_str!("../../mini-host/src/lib.rs").contains(PROFILE_IN_USE), "the host's words changed");
-        let m = start_message(&anyhow::anyhow!("This Mini profile is already in use by another Host: C:\\x").context("starting the Mini host"));
-        assert!(m.text.starts_with("Mini is already running") && m.link.is_none());
-        let m = start_message(&anyhow::anyhow!("no graphics").context("opening the window"));
-        assert!(m.text.contains("opening the window: no graphics"), "{}", m.text);
-        assert!(!m.text.contains('\u{2014}'));
-    }
-
-    #[test]
-    fn only_a_start_the_person_made_and_cannot_read_gets_a_box() {
-        let args = |a: &[&str]| a.iter().map(|s| (*s).to_string()).collect::<Vec<_>>();
-        assert!(shows_start_message(true, &args(&["mini.exe"])));
-        assert!(!shows_start_message(false, &args(&["mini.exe"])));
-        assert!(!shows_start_message(true, &args(&["mini.exe", "--background"])));
-        assert!(!shows_start_message(true, &args(&["mini.exe", "--for-own-apps"])));
     }
 
     #[test]

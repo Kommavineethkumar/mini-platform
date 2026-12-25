@@ -74,7 +74,7 @@ h1, h2, h3, p { margin: 0; }
   flex: none;
 }
 .dot.unlocked { background: var(--ok); }
-.dot.unavailable, .dot.declined { background: var(--faint); }
+.dot.unavailable, .dot.declined, .dot.lost { background: var(--faint); }
 
 /* Library header & actions */
 .library {
