@@ -4,6 +4,7 @@
 // from the page in front, core/siteSearchPage.ts), or from their own visits: when several results pages of one site differ only in the
 // words of one query part, that part is where the words go. What is learned that way is worked out from history each time and stored
 // nowhere, so deleting history forgets it too. The live half is ../siteSearches.ts, the list on screen ui/SiteSearches.tsx.
+import { oddRows } from "./unread";
 import { cellText } from "./pageTables";
 import { registrableDomain } from "./prompts";
 import type { HistoryEntry } from "./types";
@@ -95,6 +96,13 @@ export function freeWord(host: string, taken: ReadonlySet<string>, name = ""): s
 const ID = /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,79}$/;
 const HOST = /^[a-z0-9._[\]:-]{1,253}$/;
 
+function readSite(x: unknown): SiteSearch | null {
+  if (!x || typeof x !== "object") return null;
+  const r = x as Record<string, unknown>;
+  const template = siteTemplate(r.template), name = siteName(r.name), word = siteWord(r.word);
+  return typeof r.id === "string" && ID.test(r.id) && template && name && word ? { id: r.id, name, word, template, ...(r.off === true ? { off: true as const } : {}) } : null;
+}
+
 /** The stored list, checked. Nothing stored yet gives the ones Mini starts with; null means it could not be read and must not be written over. */
 export function readSiteSearches(raw: unknown): SiteSearchList | null {
   if (raw === undefined || raw === null) return startingList();
@@ -103,16 +111,20 @@ export function readSiteSearches(raw: unknown): SiteSearchList | null {
   const out: SiteSearch[] = [], ids = new Set<string>(), words = new Set<string>();
   for (const x of items) {
     if (out.length >= SITE_LIMITS.items) break;
-    if (!x || typeof x !== "object") continue;
-    const r = x as Record<string, unknown>;
-    const template = siteTemplate(r.template), name = siteName(r.name), word = siteWord(r.word);
-    if (typeof r.id !== "string" || !ID.test(r.id) || ids.has(r.id) || !template || !name || !word || words.has(word)) continue;
-    ids.add(r.id); words.add(word);
-    out.push({ id: r.id, name, word, template, ...(r.off === true ? { off: true as const } : {}) });
+    const site = readSite(x);
+    if (!site || ids.has(site.id) || words.has(site.word)) continue;
+    ids.add(site.id); words.add(site.word);
+    out.push(site);
   }
   const off = Array.isArray(gone) ? gone.filter((h): h is string => typeof h === "string" && HOST.test(h)) : [];
   return { v: 1, items: out, gone: [...new Set(off)].slice(-SITE_LIMITS.gone) };
 }
+
+/** `next` as it is stored: with the rows of the stored value that cannot be read behind it, so that no change takes them away. */
+export const siteSearchesOver = (raw: unknown, next: SiteSearchList): SiteSearchList => {
+  const odd = oddRows((raw as { items?: unknown } | null | undefined)?.items, (x) => !!readSite(x), "Your site searches");
+  return odd.length ? { ...next, items: [...next.items, ...odd as SiteSearch[]] } : next;
+};
 
 /** Add a site, or put it in the place of the one with its id. A site added again may be learned again. Null when the list is full. */
 export function putSite(list: SiteSearchList, site: SiteSearch): SiteSearchList | null {

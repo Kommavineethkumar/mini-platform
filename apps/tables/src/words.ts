@@ -21,6 +21,9 @@ export function openFailure(name: string, e: unknown): string {
   }
 }
 
+/** The file is gone, but changes typed into it are not: where they are, and how they come back. */
+export const goneButKept = (name: string, changes: number): string => `${name} is not in the workspace any more. Your ${count(changes, "unsaved change")} to it ${changes === 1 ? "is" : "are"} kept. If it was moved or renamed, open it where it is now and ${changes === 1 ? "it comes" : "they come"} back.`;
+
 /** The one thing a save that failed offers. */
 export type Way = "again" | "copy" | "look" | "library";
 export interface Failure { title: string; body: string; ways: Way[] }

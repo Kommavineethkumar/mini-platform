@@ -8,7 +8,7 @@ import { mayAskTaskTime, taskTime } from "./taskTime";
 import { BLOCK_MAX, BLOCK_MIN, endAsked, endProblem, extendProblem, lengthUntil, MORE_MIN } from "./moreTime";
 import { blockOrigin, packFrom, readFrom } from "./sentIn";
 import { changeKey, readKey } from "./store";
-import { BROWSER_APP, KEPT_KEY, keptFrom, packKept, packSites, parseKept, parseSites, pruneKept, SITES_KEY, tieOpen, waitsNow, withKept, withoutKept } from "./waitingSites";
+import { BROWSER_APP, KEPT_KEY, keptFrom, packKept, packSitesOver, parseKept, parseSites, pruneKept, SITES_KEY, tieOpen, waitsNow, withKept, withoutKept } from "./waitingSites";
 import { placeOf, type TaskPlace } from "./focusTasks";
 import { taskIdOf } from "./planned";
 import { KEPT_BLOCKS } from "./spentTime";
@@ -305,7 +305,7 @@ async function sitesNow(i: Input, c: WorkerCtx) {
  onlyBrowser(c, true); guard(i,c);
  const ws = c.context.workspace, [stored, s] = await Promise.all([readKey(c, SITES_KEY, ws), get<Session>(c,"focus.session")]);
  const w = parseSites(stored), now = Date.now(), tied = tieOpen(w, s, now);
- if (tied !== w) await changeKey(c, SITES_KEY, ws, (v) => packSites(tieOpen(parseSites(v), s, now))).catch(() => {});
+ if (tied !== w) await changeKey(c, SITES_KEY, ws, (v) => packSitesOver(tieOpen(parseSites(v), s, now), v)).catch(() => {});
  // The Browser asks at every start of a block and of itself, so a kept page whose day is over goes even if Focus is never opened.
  await changeKey(c, KEPT_KEY, ws, (v) => pruneKept(v, now)).catch(() => {});
  const waits = waitsNow(tied, s, now);
@@ -316,14 +316,14 @@ async function sitesKeep(i: Input, c: WorkerCtx) {
  onlyBrowser(c, false); guard(i,c);
  const ws = c.context.workspace, now = Date.now();
  if (i.opened === true) {
-  if (typeof i.id === "string") { const id = i.id; await changeKey(c, KEPT_KEY, ws, (v) => { const l = parseKept(v, now), n = withoutKept(l, id); return n === l ? v : packKept(n); }); }
+  if (typeof i.id === "string") { const id = i.id; await changeKey(c, KEPT_KEY, ws, (v) => { const l = parseKept(v, now), n = withoutKept(l, id); return n === l ? v : packKept(n, v, now); }); }
   return { kept: false };
  }
  const page = keptFrom(i, now);
  if (!page) throw Object.assign(new Error("That is not a page Focus can keep."), { code: "invalid_input" });
  const s = await get<Session>(c,"focus.session");
  if (s?.status !== "active") return { kept: false };
- await changeKey(c, KEPT_KEY, ws, (v) => { const l = parseKept(v, now), n = withKept(l, page); return n === l ? v : packKept(n); });
+ await changeKey(c, KEPT_KEY, ws, (v) => { const l = parseKept(v, now), n = withKept(l, page); return n === l ? v : packKept(n, v, now); });
  return { kept: true };
 }
 

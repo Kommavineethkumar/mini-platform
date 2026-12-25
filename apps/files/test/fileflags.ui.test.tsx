@@ -179,6 +179,20 @@ it("the names are the person's to change, and an empty one is Files' own again",
   expect(page()?.textContent).toContain("Sign here");
 });
 
+it("names that cannot be read are not written over, and an odd one stays with the rest", async () => {
+  const newer = { v: 2, list: [{ mark: "rose", name: "Sign by Friday" }] }, odd = { teal: "Ask Ravi", amber: { en: "Waiting on them" } };
+  await mount(true, { "Plan.md": {} });
+  const say = async (words: string) => { await press(button("Names of the marks", page())); await vi.waitFor(() => expect(form()).not.toBeNull()); await type(form()?.querySelectorAll("input")[0], words); await send(); };
+  await openPage();
+  disk.fake.store.set(NAMES_KEY, newer);
+  await say("Sign here");
+  expect(disk.fake.store.get(NAMES_KEY)).toEqual(newer);
+  expect(sdk.toastError).toHaveBeenCalledWith(expect.stringContaining("could not be read. Nothing was changed"));
+  disk.fake.store.set(NAMES_KEY, { v: 1, names: odd });
+  await say("Sign now");
+  expect(disk.fake.store.get(NAMES_KEY)).toEqual({ v: 1, names: { ...odd, rose: "Sign now" } });
+});
+
 it("marks belong to their workspace, and one moved to Trash waits there", async () => {
   await mount(true, { "Plan.md": {}, "Notes.md": {} });
   await worker["files.trash.v1"]({ path: "Notes.md" }, disk.fake.ctx); await changed();

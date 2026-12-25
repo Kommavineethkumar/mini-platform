@@ -94,8 +94,10 @@ try {
 
   await check("the Browser's Library settings page shows the other rows once and leaves the tab rows to Settings > Tabs", async () => {
     await openLibrary(page);
-    await page.locator("button, [role=button], article, li, div").filter({ hasText: /^Browser\s*Mini · first party/ }).last().click();
-    await page.getByRole("button", { name: "Settings", exact: true }).last().click();
+    // The Library's Apps tab is only what can be added; an app that is here is on the Installed tab, and its page has its settings on it.
+    await page.getByRole("tab", { name: /^Installed/ }).click();
+    await page.getByRole("row", { name: /^Browser/ }).getByText("Browser", { exact: true }).click();
+    await page.getByRole("heading", { name: "Browser", exact: true }).waitFor();
     // The page is open once a row that stays there shows.
     await page.locator('[data-app-setting="searchEngine"]').first().waitFor();
     for (const key of ["sleepAfterMinutes", "maxLiveTabs", "tidyAfterDays", "autoTidy", "tabStrip", "newTabsOnTop", "newTabsInGroup"]) {

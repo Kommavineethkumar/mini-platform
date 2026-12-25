@@ -24,6 +24,9 @@ body { background: var(--ground); color: var(--ink); }
 .top-acts { display: flex; align-items: center; gap: var(--sp-2); margin-inline-start: auto; flex: none; }
 /* The name and the one thing to press stay in reach while a long workout scrolls under them. */
 .top { position: sticky; top: calc(-1 * var(--sp-3)); z-index: var(--z-sticky, 1); display: flex; align-items: center; gap: var(--sp-2); min-height: calc(var(--hit-lg) + var(--sp-4)); margin-block: calc(-1 * var(--sp-2)); padding-block: var(--sp-2); background: var(--ground); }
+/* A set that is not saved stays said while the workout scrolls, right under the name. */
+.unsaved { position: sticky; top: calc(var(--hit-lg) + var(--sp-1)); z-index: var(--z-sticky, 1); display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); padding-block: var(--sp-1); background: var(--ground); }
+.unsaved > .mini-error-note { flex: 1 1 16em; }
 .top > .ib:first-child { margin-inline-start: calc(-1 * var(--sp-15)); }
 .top-text { flex: 1; min-width: 0; }
 .top-text h1 { font-size: var(--fs-lg); letter-spacing: var(--track-title); }

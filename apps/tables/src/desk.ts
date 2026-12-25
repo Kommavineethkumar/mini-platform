@@ -4,7 +4,7 @@
 import type { Answer, FileSheet, Filter, Question, RowSort, TableFile, Work } from "@mini/tables";
 import { another, answerCsv, answerName } from "./answerFile";
 import { chosenAt, groupOf, handAfter, has, packAsk, questionOf, rowsOf, together, unpackAsk, type Asked, type AskPlace } from "./asking";
-import { fingerprint, readAll, replaceFile, same, Stopped, writeNew, type Disk, type Stamp } from "./disk";
+import { fingerprint, readAll, refusalOf, replaceFile, same, Stopped, writeNew, type Disk, type Stamp } from "./disk";
 import { Edits, type Mark, type Shape, type Typed } from "./edits";
 import { changesOf, fitsDraft, fitsMade, MAX_DRAFT_BYTES, type Draft, type Keep, type Recent, type SheetPlace } from "./keep";
 import { EMPTY, fileNameOf, type Made, newKey, type Source } from "./made";
@@ -12,7 +12,7 @@ import { answer, csvBytes, find, fits, holdsAnything, keep, type Making, newTabl
 import { filtersTo, questionTo } from "./shifted";
 import { keptBy, savedAs } from "./works";
 import { basename, folderOf, joinPath, requireTable, wrongKind } from "./policy";
-import { copyFailure, count, openFailure, saveFailure, type Failure } from "./words";
+import { copyFailure, count, goneButKept, openFailure, saveFailure, type Failure } from "./words";
 
 /** What is being said to the person about the last thing they asked. */
 export interface Talk {
@@ -254,8 +254,9 @@ export class Desk {
       f.status = "ready";
     } catch (e) {
       if (stop.signal.aborted) return; // put away: there is no one to tell
+      const kept = f.path && refusalOf(e) === "gone" ? await this.d.keep.draft(f.path).catch(() => null) : null;
       f.status = "failed";
-      f.problem = openFailure(f.name, e);
+      f.problem = kept ? goneButKept(f.name, changesOf(kept)) : openFailure(f.name, e);
     } finally { this.stops.delete(f); this.tell(); }
   }
 
@@ -312,7 +313,18 @@ export class Desk {
     if (d && d.print !== fingerprint(f.bytes)) { await this.setAside(f, d); return; }
     if (d && !f.edits.canUndo && await this.apply(f, d)) f.notice = { kind: "back", cells: f.edits.count() };
     if (waiting) { this.aside.set(f, waiting); f.notice = { kind: "aside", cells: changesOf(waiting) }; }
+    if (!d && !waiting) await this.comeAlong(f);
     this.tell();
+  }
+  /** A file that was moved or renamed with changes waiting: the very same file under another name gets them, once the old place is empty. */
+  private async comeAlong(f: OpenFile): Promise<void> {
+    for (const d of await this.d.keep.draftsOf(fingerprint(f.bytes)).catch(() => [])) {
+if (d.path === f.path || (this.find(d.path)?.status ?? "failed") !== "failed" || await this.d.disk.stat(d.path).then((st) => st.exists, () => true)) continue;
+      if (f.edits.canUndo || !(await this.apply(f, d))) continue;
+      f.notice = { kind: "back", cells: f.edits.count() };
+      if (await this.store(f)) { await this.d.keep.dropDraft(d.path).catch(() => {}); await this.d.keep.forget(d.path).catch(() => {}); }
+      return;
+    }
   }
   /** Changes typed into another version of a file, until the person says what to do with them. They are kept apart from new ones. */
   private aside = new Map<OpenFile, Draft>();

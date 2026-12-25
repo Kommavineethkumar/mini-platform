@@ -14,7 +14,7 @@ import { boxesOf, changeOwn } from "./ownEdit";
 import { useDeleted } from "./Deleted";
 import { checkinsMarkdown, ownCheckins } from "./ownCheckins";
 import { useKeepFocus } from "./keepFocus";
-import { blank, useKeptDraft } from "./keptDraft";
+import { blank, UNREAD, useKeptDraft } from "./keptDraft";
 import { healthCounts, matches, streak, timeAgo } from "./recent";
 import { useLabs } from "./labs";
 import { parseCheckin, signedBy } from "./checkinBody";
@@ -905,6 +905,7 @@ export function App() {
         applyStep("cleared", { ...wordsOf(empty), health: "on_track" }, "Your words were cleared.");
         firstBox();
       }}>Start over</LinkButton></p>}
+      {kept.unread && <p class="muted kept-draft" role="status">{UNREAD} <LinkButton onClick={() => void kept.unread?.().catch(() => {})}>Remove the old one</LinkButton></p>}
       {step && <p class="muted kept-draft"><span role="status">{step.said}</span>{!sameText(step.before, step.after) && <> <LinkButton onClick={undoStep}>Undo</LinkButton></>}{rest.length > 0
         && <span class="draft-rest"> {rest.length} more open {rest.length === 1 ? "task" : "tasks"}. <LinkButton onClick={addRest}>{rest.length === 1 ? "Add it" : "Add them"}</LinkButton></span>}</p>}
       <MovedOffer moved={movedOffer} form={form} busy={busy} onAdd={addMoved} />

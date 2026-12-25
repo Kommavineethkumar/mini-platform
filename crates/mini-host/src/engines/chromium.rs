@@ -1731,7 +1731,7 @@ impl Chromium {
             json!({ "format": "jpeg", "quality": spec.quality, "everyNthFrame": 1 })
         };
         if scrolling || self.tabs.lock().unwrap().get(id).and_then(|t| t.streaming).is_none_or(|prev| prev.quality != spec.quality || needs_cap) {
-            cdp.send("Page.startScreencast", params, Some(&session)).await?;
+            while_swapping(|| cdp.send("Page.startScreencast", params.clone(), Some(&session))).await?;
         }
         if let Some(tab) = self.tabs.lock().unwrap().get_mut(id) {
             tab.streaming = Some(spec);
@@ -1772,7 +1772,8 @@ impl Chromium {
         if need_stop {
             b.cdp.post("Page.stopScreencast", json!({}), Some(&t.session));
         }
-        let started = b.cdp.send("Page.startScreencast", sc_params, Some(&t.session)).await;
+        // Switching to a tab whose page is just swapping documents: Chrome refuses for a moment, and the tab would stay blank.
+        let started = while_swapping(|| b.cdp.send("Page.startScreencast", sc_params.clone(), Some(&t.session))).await;
         // Messages on the CDP socket are ordered: every frame of the old stream came before this reply.
         if let Some(tab) = self.tabs.lock().unwrap().get_mut(id) {
             tab.stream_started_at = Instant::now();

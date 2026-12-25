@@ -614,6 +614,27 @@ describe("Bot · create", () => {
     });
   });
 
+  it("asks before a new bot that was begun is lost to a stray Escape, and not when nothing was written", async () => {
+    const c = new Controller(stub().mini as never, INIT);
+    env.controllers.push(c);
+    await c.load();
+    let closed = 0;
+    const Host = () => { const st = useCtl(c); return <BotCreateSheet c={c} s={st} onClose={() => { closed++; }} />; };
+    await act(() => render(<Host />, env.root));
+    await settle();
+    const pressEscape = async () => { await act(async () => { (document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); }); await settle(); };
+    await pressEscape();
+    expect(closed).toBe(1);
+    await step("Identity");
+    await type("Bot name", "Scout");
+    one<HTMLElement>(".mini-sheet input")?.focus();
+    await pressEscape();
+    expect([closed, document.querySelector(".mini-dialog")?.textContent]).toEqual([1, expect.stringContaining("What you wrote for this bot will be lost.")]);
+    await act(async () => { [...document.querySelectorAll<HTMLButtonElement>(".mini-dialog button")].find((b) => b.textContent === "Discard")?.click(); });
+    await settle(60);
+    expect(closed).toBe(2);
+  });
+
   describe("where a bot is made", () => {
     const start = async () => {
       const s = stub();

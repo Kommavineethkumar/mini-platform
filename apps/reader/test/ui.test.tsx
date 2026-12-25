@@ -160,6 +160,20 @@ describe("chrome", () => {
     expect(await show(0)).toBeLessThanOrEqual(0);
     place.mockRestore(); height.mockRestore();
   });
+  it("gives the keyboard to the chapter on the page when Contents was opened with a key, and leaves it with a pointer", async () => {
+    const outline = [1, 2, 3].map((n) => ({ title: `Chapter ${n}`, page: n, level: 1, source: "pdf" as const }));
+    const button = document.body.appendChild(document.createElement("button"));
+    button.setAttribute("aria-label", "Contents and search results");
+    const matches = vi.spyOn(button, "matches");
+    for (const key of [true, false]) {
+      matches.mockReturnValue(key);
+      button.focus();
+      await act(async () => { render(<Sidebar tab="outline" onTab={noop} outline={outline} chapter={outline[1]} hits={[]} totalHits={0} query="" textReady progress="" onPage={noop} onHit={noop} onClose={noop} />, host); });
+      expect(document.activeElement?.textContent).toBe(key ? "Chapter 22" : "");
+      await act(async () => { render(null, host); });
+    }
+    button.remove();
+  });
   it("the sidebar lists contents with the current chapter marked, and search results with their pages", async () => {
     const onPage = vi.fn(), onHit = vi.fn();
     const outline = [{ title: "One", page: 1, level: 1, source: "pdf" as const }, { title: "Two", page: 4, level: 2, source: "pdf" as const }];
