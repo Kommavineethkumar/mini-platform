@@ -1,12 +1,16 @@
 // “Coming up”: what to decide, what waits to be paid, then the payments by when they come, and what is over folded away.
-import { Button, Disclosure, ListRow, listStep, useKeepFocus, useListMotion } from "@mini/kit";
+import { Button, Disclosure, EmptyPanel, Field, ListRow, listStep, useKeepFocus, useListMotion } from "@mini/kit";
 import { type ComponentChildren, Fragment, type RefObject } from "preact";
-import { useRef } from "preact/hooks";
+import { useRef, useState } from "preact/hooks";
 import { Amount, sayAmount, useMoney } from "./amounts";
 import { spokenDates } from "./days";
 import { add, type BillOut, byWhen, capital, type Decision, groups, type Overview, type PriceChange, rowAmount } from "./outlook";
 import { newPriceText } from "./PricePagePart";
+import { holds } from "./teamSubs";
 import { useRowStops } from "@mini/kit/src/rowStops";
+
+/** With this many bills, one is found by typing. */
+const SEARCH_FROM = 12;
 
 /** Rows marked paid a moment ago, as they were before: they keep their place, so nothing moves under a second press. */
 export type Held = ReadonlyMap<string, BillOut>;
@@ -86,15 +90,20 @@ export function Rows({ box, children }: { box: RefObject<HTMLDivElement>; childr
 
 export function BillList({ data, held, openId, ...on }: Acts & { data: Overview; held: Held; openId: string | null }) {
   const list = useRef<HTMLDivElement>(null), m = useMoney();
-  const shown = data.bills.map((b) => held.get(b.id) ?? b).sort(byWhen), now = new Map(data.bills.map((b) => [b.id, b]));
+  const [query, setQuery] = useState(""), looking = !!query.trim();
+  const fits = (b: BillOut) => !looking || holds(query, [b.name, b.kind, b.paidWith, b.note]);
+  const shown = data.bills.map((b) => held.get(b.id) ?? b).filter(fits).sort(byWhen), found = new Set(shown.map((b) => b.id)), now = new Map(data.bills.map((b) => [b.id, b]));
   const over = shown.filter((b) => b.group === "over"), gone = over.filter((b) => b.cancelled), amounts = shown.map(rowAmount);
   // One bill is asked about once: its row about the new price says the last day to cancel too.
-  const changes = data.priceChanges, decide = data.decisions.filter((d) => !changes.some((c) => c.id === d.id));
+  const changes = data.priceChanges.filter((c) => found.has(c.id)), decide = data.decisions.filter((d) => found.has(d.id) && !changes.some((c) => c.id === d.id));
   // A bill goes to its next date, or leaves for the ones that are over: those may be folded away, so there it is another row.
   const coming = groups(shown);
   useListMotion(list, [...(decide.length + changes.length ? ["decide"] : []), ...changes.map((c) => `price ${c.id}`), ...decide.map((d) => `decide ${d.id}`), ...coming.flatMap((g) => [g.when, ...g.bills.map((b) => b.id)]), ...over.map((b) => `over ${b.id}`)]);
   const row = (b: BillOut, of: readonly number[]) => <Row key={b.id} bill={now.get(b.id) ?? b} held={held.get(b.id)} open={b.id === openId} amounts={of} onOpen={on.onOpen} onPaid={on.onPaid} />;
-  return (
+  // biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none
+  const overRows = <ul class="bi-card" role="list">{over.map((b) => row(b, over.map((x) => x.perYear)))}</ul>;
+  const overName = gone.length === over.length ? "Cancelled" : gone.length ? "Cancelled and ended" : "Ended";
+  const rows = (
     <Rows box={list}>
       {decide.length + changes.length > 0 && (
         <section aria-labelledby="bi-decide">
@@ -110,13 +119,17 @@ export function BillList({ data, held, openId, ...on }: Acts & { data: Overview;
           <ul class="bi-card" role="list">{g.bills.map((b) => row(b, amounts))}</ul>
         </section>
       ))}
-      {over.length > 0 && (
-        <Disclosure class="bi-over" title={`${gone.length === over.length ? "Cancelled" : gone.length ? "Cancelled and ended" : "Ended"} (${over.length})`}
-          sub={gone.length > 0 && `You no longer pay ${sayAmount(m, add(gone.map((b) => b.perYear), m.cash), gone.some((b) => b.changesEachTime))} a year`}>
-          {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
-          <ul class="bi-card" role="list">{over.map((b) => row(b, over.map((x) => x.perYear)))}</ul>
-        </Disclosure>
-      )}
+      {over.length > 0 && (looking ? <section aria-labelledby="bi-over"><h2 id="bi-over" class="bi-group">{overName}</h2>{overRows}</section> : (
+        <Disclosure class="bi-over" title={`${overName} (${over.length})`}
+          sub={gone.length > 0 && `You no longer pay ${sayAmount(m, add(gone.map((b) => b.perYear), m.cash), gone.some((b) => b.changesEachTime))} a year`}>{overRows}</Disclosure>
+      ))}
     </Rows>
+  );
+  if (data.bills.length < SEARCH_FROM && !looking) return rows;
+  return (
+    <div class="bi-many">
+      <Field ariaLabel="Search your bills" type="search" icon="search" placeholder="Search" value={query} onInput={setQuery} />
+      {looking && !shown.length ? <EmptyPanel size="compact" icon="search" announce title="Nothing fits" action={{ label: "Show all bills", onClick: () => setQuery("") }} /> : rows}
+    </div>
   );
 }

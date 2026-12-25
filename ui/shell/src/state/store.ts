@@ -2393,6 +2393,8 @@ export function handleEvent(ev: MiniEvent) {
       }
       toast(text, {
         action: label,
+        // An app that tells of its own accord ("1 bill is due today") may do so while the person looks elsewhere: it waits as long as a reminder.
+        ...(ev.deliver === true && !undo ? { icon: "bell", ttl: NOTICE_MS } : {}),
         ...(ev.tone === "error" ? { icon: "warn" as const } : {}),
         // The host says which app raised it (no pane); its action is that app's own Undo only when it names one.
         ...(from ? { source: { app: from } } : {}),
@@ -2659,7 +2661,9 @@ export async function init() {
     wireRuntimes();
     // Start page (Settings › General): "restore" keeps the saved layout, otherwise open the chosen page once.
     const start = readSetting<string>(settings, "general.startPage", "restore");
-    if (!isRuntimeWindow) {
+    // Apps left side by side come back as they were: a start page would take the place of one of them. One the organisation set still opens.
+    const split = columns(layout.peek()).length > 1 && layout.peek().mode > 1 && readSetting<boolean>(settings, "general.startPageLocked", false) !== true;
+    if (!isRuntimeWindow && !split) {
       const target = startTarget(start, (id) => appById.value.has(id));
       if (target?.kind === "library") openCore("library");
       else if (target?.kind === "app") openView({ appId: target.appId });

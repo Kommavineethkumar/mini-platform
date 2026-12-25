@@ -162,7 +162,7 @@ import { LOOK_DAYS, goesBy } from "./findTime";
 import { useGravitySoon } from "./gravitySoon";
 import { LAYOUT_KEY, nowOnDay, parseLayout, planTarget, riverLab, riverTasks, taskBlock, type Reach, type RiverLayout, type RiverTask } from "./river";
 import { isTeamWorkspace } from "@mini/types/workspace";
-import { ME_KEY, readMeIds, remindersOn, withMe } from "./reminders";
+import { LEAD_MIN, REMINDER_KEY, ME_KEY, readMeIds, remindersOn, withMe } from "./reminders";
 import { CHANGED, bindJoiner, joinOccurrence, pickJoinable, type JoinAnswer } from "./joinAction";
 import { OpenFocus } from "./OpenFocus";
 import { OnTasks } from "./OnTasks";
@@ -2512,11 +2512,17 @@ export function App() {
   };
   /** "Copy a week's plan" (weekText.ts): the week on screen, or the one going on in a month that holds it. */
   const copiesWeek = stored.length > 0;
-  const hasMore = offersBusy || offersAway || offersHours || offersKept || teamAway.state === "failed" || labs.appDates || offered.length > 0 || portfolio.applies || canExport || importTo !== null || canCreate || copiesWeek || labs.shareFree || repeatShown || wentShown || stepsShown || catchShown || (labs.everyonesDay && view === "day") || fitShown || labs.workHours || restCan;
   const fitRow = fitShown && !moreAt?.fitOnLine;
   const moreGroups = useMenuGroups("schedule-more");
-  const moreRows = offered.length + [labs.appDates, unavailableTasks, portfolio.applies, canExport, importTo !== null, canCreate, copiesWeek, restCan, stepsShown, catchShown, fitRow, repeatShown, wentShown, labs.everyonesDay && view === "day",
+  const moreRows = offered.length + 1 + [labs.appDates, unavailableTasks, portfolio.applies, canExport, importTo !== null, canCreate, copiesWeek, restCan, stepsShown, catchShown, fitRow, repeatShown, wentShown, labs.everyonesDay && view === "day",
     offersAway, teamAway.state === "failed", offersKept, meets.open.length > 0, meets.state === "failed" || (meets.state === "ready" && !meets.readOnly), offersBusy, labs.shareFree, labs.workHours].filter(Boolean).length;
+  /** The person's own switch for reminders, also in Schedule's settings. */
+  const switchRemind = async () => {
+    const on = !remind;
+    try { await mini.updateSettings({ [REMINDER_KEY]: on }); } catch (e) { toast(`Could not change the reminder: ${explain(e)}`, true); return; }
+    setRemind(on);
+    toast(on ? `Mini reminds you ${LEAD_MIN} minutes before your events, while it is open.` : "Reminders are off.");
+  };
   const moreRow = (run: () => void) => {
     setMoreAt(null);
     run();
@@ -2932,7 +2938,7 @@ export function App() {
         <Segmented label="View" items={river ? RIVER_VIEWS : VIEWS} value={view} onChange={chooseView} />
         <PresenceStack peers={rs.peers} />
         <CollabStatusPill scope={scope} peers={rs.peers} status={rs.status} compact onWho={() => mini.collab.who?.()} />
-        {hasMore && <span class="more-wrap" ref={moreWrap}>
+        <span class="more-wrap" ref={moreWrap}>
           <IconButton icon="more" label="More" haspopup="menu" expanded={!!moreAt}
             title={unavailableShown.length ? `More: ${unavailableShown.map((s) => OVERLAY_LABEL[s]).join(" and ")} ${unavailableShown.length === 1 ? "is" : "are"} not available here` : undefined}
             onClick={(e) => {
@@ -2940,13 +2946,13 @@ export function App() {
               setMoreAt(moreAt ? null : { x: r.right - MORE_WIDTH, y: r.bottom + 4, fitOnLine: !!document.querySelector(".schedule-app .fit-line[data-fits]") });
             }} />
           {unavailableShown.length > 0 && <span class="more-dot" aria-hidden="true" />}
-        </span>}
+        </span>
         <Button kind={(fitShown && fit.open) || restOpen || offersNew ? undefined : "primary"} icon="plus" class="new-ev" disabled={!canCreate} title={!canCreate ? "You can see this schedule, but your role cannot change it" : "New event"} onClick={newEvent}><span class="new-ev-t">New event</span></Button>
       </header>
 
       {view !== "river" && gathered?.state.board === "access-denied" && OVERLAY_SOURCES.some((s) => shownSources[s]) &&
         <p class="muted" role="status">Schedule isn’t allowed to read dates from other apps.</p>}
-      {hasMore && moreAt && (
+      {moreAt && (
         <Popover x={moreAt.x} y={moreAt.y} width={MORE_WIDTH} label="More" onClose={() => setMoreAt(null)}>
           {/* Only the apps that are here are offered, and nothing until that is known: a row that appears and goes is noise. */}
           {offered.map((s) => {
@@ -2963,15 +2969,17 @@ export function App() {
             {offered.length > 0 && <MenuSep />}
             <MenuItem icon="flag" check={portfolio.open} onClick={() => moreRow(portfolio.toggle)}>Shared portfolio milestones</MenuItem>
           </>}
+          {(offered.length > 0 || labs.appDates || portfolio.applies) && <MenuSep />}
+          <MenuItem icon="bell" check={remind} onClick={() => moreRow(() => void switchRemind())}>{`Remind me ${LEAD_MIN} minutes before`}</MenuItem>
           {(canExport || importTo !== null || canCreate || copiesWeek) && <>
-            {(offered.length > 0 || portfolio.applies) && <MenuSep />}
+            <MenuSep />
             {canExport && <MenuItem icon="download" onClick={() => moreRow(() => (stored.some((s) => isPast(s.value, todayStart)) ? setMoving("export") : exportEvents(false)))}>Export to a calendar file</MenuItem>}
             {importTo !== null && <MenuItem icon="upload" onClick={() => moreRow(() => setMoving("import"))}>Import a calendar file</MenuItem>}
             {canCreate && <MenuItem icon="list" onClick={() => { setMoreAt(null); setOpen({ mode: "paste" }); }}>Paste a plan…</MenuItem>}
             {copiesWeek && <MenuItem icon="copy" onClick={() => moreRow(() => setCopyingWeek(true))}>Copy a week’s plan…</MenuItem>}
           </>}
           {(offersBusy || offersAway || offersHours || offersKept || teamAway.state === "failed" || labs.shareFree || repeatShown || wentShown || stepsShown || catchShown || (labs.everyonesDay && view === "day") || fitRow || labs.workHours || restCan || canCreate) && <>
-            {(offered.length > 0 || portfolio.applies || canExport || importTo !== null || canCreate || copiesWeek) && <MenuSep />}
+            <MenuSep />
             {canCreate && <MenuItem icon="agent" onClick={() => moreRow(() => void askTheAgent((ask) => mini.intents.send(ask), "plan-day", (m) => toast(m, true)))}>Ask the Agent to plan my day</MenuItem>}
             {restCan && <MenuItem icon="clock" onClick={() => { setMoreAt(null); rest.start(); }}>Running late…</MenuItem>}
             {stepsShown && <MenuItem icon="check" onClick={() => moreRow(() => setStepsOpen(true))} sub={talk.state === "ready" ? stepsSaid(nextSteps(talk.steps(), me), now) : undefined}>Your next steps…</MenuItem>}

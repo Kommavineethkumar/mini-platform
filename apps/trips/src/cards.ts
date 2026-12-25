@@ -65,8 +65,8 @@ function drawTrip(g: Glimpse | null, today: string, chosen: boolean): WidgetData
   items.unshift(...due);
   if (!items.length) items.push({ id: "none", title: "Nothing planned yet", subtitle: "Open the trip to add to it", icon: "cal", open: open("plan") });
   const days = row.status === "ahead" && row.from ? daysBetween(today, row.from) : 0;
-  // Before it starts, the figure over the list is the days to go.
-  return { kind: "list", title: row.name, ...(days > 1 ? { value: days, unit: "days", subtitle: `days until ${row.name}` } : { subtitle: facts(row.when, row.dates) }), glance, items, ...add };
+  // Before it starts, the figure over the list is the days to go. Then there is none: "Day 4 of 8" says it, and the rows are no count of anything.
+  return { kind: "list", title: row.name, ...(days > 1 ? { value: days, unit: "days", subtitle: `days until ${row.name}` } : { value: "", subtitle: facts(row.when, row.dates) }), glance, items, ...add };
 }
 
 function item(g: Glimpse, today: string, codes: boolean): LauncherItem {
