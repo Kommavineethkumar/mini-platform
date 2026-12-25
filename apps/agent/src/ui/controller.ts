@@ -118,6 +118,8 @@ import type { ControllerMail } from "./controllerMail";
 import type { ControllerWork } from "./controllerWork";
 import { HealthActions, type NoticeRead } from "./controllerHealth";
 import { SkillAddActions } from "./controllerSkillAdd";
+import { ideaUntouched } from "@mini/types";
+import { IdeaActions } from "./controllerIdeas";
 import { SkillKeepActions } from "./controllerSkillKeep";
 import { SetupActions } from "./controllerSetups";
 import { HookActions } from "./controllerHooks";
@@ -569,6 +571,8 @@ export class Controller {
   private readonly skillAdd: SkillAddActions;
   /** Read, allow, turn off and remove, from the Skills sheet (controllerSkillKeep.ts). */
   readonly skillKeep: SkillKeepActions;
+  /** What the Agent can do, and what fits today (controllerIdeas.ts). */
+  readonly ideas: IdeaActions;
   /** Setups (core/setups.ts): the saved choices for one kind of work, picked from the Mode menu's sheet or ⌘K. */
   readonly setups: SetupActions;
   /** Automatic checks (core/ready-hooks.ts): the ready-made hooks, what they did, and a project's own commands. */
@@ -872,6 +876,7 @@ export class Controller {
     };
     this.skillEdit = new SkillEditActions(skillHost);
     this.skillKeep = new SkillKeepActions(skillHost);
+    this.ideas = new IdeaActions(this, { store: platform.store, isDisposed: () => this.disposed });
     this.skillAdd = new SkillAddActions({ ...skillHost, openSkills: () => this.openSkills(), inOrg: () => !!this.mini.context?.org });
   }
 
@@ -2756,6 +2761,8 @@ export class Controller {
         // A memory row on Notes' shelf (`kept.items`): only the Memory sheet opens, at that note; nothing else is taken from it.
         const kept = keptMemoryParam(args.params);
         if (kept) { void this.openMemory(kept); return; }
+        // "What the Agent can do", or one idea of it (Home, the Dashboard, the command bar): the sheet, or the idea in the message box.
+        if (this.ideas.fromParams(args.params)) return;
         const id = (args.params as { conversationId?: unknown } | undefined)?.conversationId;
         // Stream's Manage: that bot's Bot Studio, over its chat
         const studio = (args.params as { studio?: unknown } | undefined)?.studio === true;
@@ -3990,7 +3997,7 @@ export class Controller {
    */
   private ownedUnsent(): Map<string, UnsentContent> {
     const out = new Map<string, UnsentContent>();
-    const has = (text: string, chips: ContextAttachment[]) => !!text.trim() || chips.length > 0;
+    const has = (text: string, chips: ContextAttachment[]) => (!!text.trim() && !ideaUntouched(text)) || chips.length > 0;
     const recovery = (rec: string) => {
       const route = this.reviewedDrafts.get(rec)?.original;
       return route ? { reviewedModelRoute: route } : {};

@@ -93,6 +93,7 @@ export * from "./pending";
 export * from "./laterPart";
 export * from "./scrollEdge";
 export * from "./receiptPhoto";
+export * from "./askIdea";
 export * from "./rowWindow";
 export * from "./whenBack";
 export * from "./cutTip";
