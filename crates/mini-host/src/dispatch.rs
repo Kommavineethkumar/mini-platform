@@ -582,13 +582,19 @@ pub fn evaluate_call(
                     ErrorCode::DeniedByRule,
                     format!("Agents are in read-only mode, so {id} was not run."),
                 )),
-                ("full", SideEffect::Local) => Verdict::Allow,
+                ("full", SideEffect::Local) if !types_into_a_shell(id) => Verdict::Allow,
                 _ => Verdict::Ask,
             };
             let verdict = if cap_missed && matches!(verdict, Verdict::Allow) { Verdict::Ask } else { verdict };
             Ok((verdict, None))
         }
     }
+}
+
+/// Keys typed into a shell can run any command, or say yes to a question in it, so an agent asks for it as it does for
+/// `terminal.run.v1`, in Full too. For the person's own hand it stays a local change: no confirm step, and a dry run in the pane.
+pub(crate) fn types_into_a_shell(id: &str) -> bool {
+    id == "terminal.input.v1"
 }
 
 /// The person's own ask line that makes an agent's or external agent's call ask, when one does (earned leash, TRUST-SPEC.md
@@ -3609,6 +3615,19 @@ mod tests {
         assert!(state.store.request_list(Some(RequestStatus::Pending), 10).unwrap().is_empty(), "the rule covers it");
         assert!(matches!(call(call_mode(&json!({ "mode": "ask", "mustAsk": true }))).await, Ok(InvokeResponse::Pending { .. })));
         assert!(matches!(call(call_mode(&json!({ "mode": "full", "mustAsk": true }))).await, Ok(InvokeResponse::Pending { .. })));
+    }
+
+    /// Keys typed into a shell can be a command: an agent asks in Full too, and the person's own hand does not.
+    #[test]
+    fn typing_into_a_shell_asks_an_agent_in_full_and_not_the_person() {
+        let (_dir, host) = host();
+        let state = host.state.clone();
+        state.store.setting_set("agent.mode", &json!("full")).unwrap();
+        let agent = Actor::External { agent_id: "ag-check".into(), name: "Some agent".into() };
+        let says = |actor: &Actor, id: &str| evaluate(&state, actor, id, SideEffect::Local, None, &Context::default()).unwrap();
+        assert!(matches!(says(&agent, "terminal.input.v1"), Verdict::Ask));
+        assert!(matches!(says(&agent, "terminal.clear.v1"), Verdict::Allow), "another change in Terminal stays free in Full");
+        assert!(matches!(says(&Actor::User, "terminal.input.v1"), Verdict::Allow));
     }
 
     // ---------------------------------------------------------------- a caller that stops waiting

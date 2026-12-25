@@ -128,7 +128,7 @@ export function StartProject({ like, projects = [], places: given, onClose, onCh
           </div>
         </div> : <p class="muted" style={{ margin: 0 }}>{row.name} has nothing to bring along yet.</p>}
         <div class="hint">People, comments and shared items stay behind.{held && ` ${held}`}</div>
-        {elsewhere && brings && <p style={{ margin: 0 }}>Everyone in {place.name} can see what you bring along.</p>}
+        {elsewhere && brings && <p style={{ margin: 0 }} data-tells>Everyone in {place.name} can see what you bring along.</p>}
       </>)}
       <ErrorNote error={problem} />
     </Dialog>

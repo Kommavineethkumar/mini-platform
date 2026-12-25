@@ -93,7 +93,7 @@ describe("adding", () => {
     await press("Add title");
     const imdb = "https://www.imdb.com/title/tt1375666/", box = await type(BOX, imdb);
     expect(top()?.textContent).toContain("This link does not say what it goes to."); expect(field("Title").value).toBe(""); expect(field("Notes").value).toBe(imdb);
-    await key(box, "Enter"); expect(top()?.textContent).toContain("Give the title");
+    await key(box, "Enter"); expect(top()?.textContent).toContain("Give the title"); expect(document.activeElement).toBe(field("Title"));
     await type("Title", "Inception"); await key(field("Title"), "Enter");
     expect(top()).toBeNull(); expect(rows("To watch or read")).toEqual(["Inception", "Piranesi", "Heat"]);
     await seed("Emma by Jane Austen"); await act(async () => { render(null, root); }); await mount();
@@ -107,6 +107,12 @@ describe("adding", () => {
     await type("Kind of Tampopo", "series"); await press("Add 2 titles");
     expect(rows("To watch or read")).toEqual(["Tampopo", "Stoner", "Heat"]); expect(line("Tampopo")).toBe("Series · 1985");
     await press("Undo"); expect(rows("To watch or read")).toEqual(["Heat"]); expect(text()).toContain("2 titles taken back.");
+  });
+  it("adds a pasted list with Ctrl and Enter", async () => {
+    await seed("Heat film"); await mount(); await press("Add title");
+    const box = await type(BOX, "Tampopo, 1985\nStoner book");
+    await act(async () => { box.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", ctrlKey: true, bubbles: true, cancelable: true })); }); await settle();
+    expect(top()).toBeNull(); expect(rows("To watch or read")).toEqual(["Tampopo", "Stoner", "Heat"]);
   });
   it("says where a title already is, and lets another one of that name in", async () => {
     await seed("Dune, film, 2021"); await mount(); await press("Add title");
@@ -190,7 +196,9 @@ describe("choosing", () => {
 describe("changing and deleting", () => {
   it("edits, and gives the change back", async () => {
     await seed("Dune book from Ravi"); await mount(); await press("Dune"); await press("More for Dune"); await press("Edit");
-    expect(field("Who told you").value).toBe("Ravi"); await type("Title", ""); await press("Save changes"); expect(top()?.textContent).toContain("Give the title");
+    expect(field("Who told you").value).toBe("Ravi"); await type("Title", ""); await press("Save changes"); expect(top()?.textContent).toContain("Give the title"); expect(document.activeElement).toBe(field("Title"));
+    // Again, and it is brought back again.
+    await press("Save changes"); expect(document.activeElement).toBe(field("Title"));
     await type("Title", "Dune Messiah"); await key(await type("Year", "1969"), "Enter"); expect(line("Dune Messiah")).toBe("Book · 1969 · from Ravi");
     await press("Undo"); expect(line("Dune")).toBe("Book · from Ravi");
   });

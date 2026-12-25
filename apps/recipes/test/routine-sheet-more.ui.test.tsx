@@ -90,3 +90,18 @@ it("opens More options when a save fails on a folded field", async () => {
     expect(more.open).toBe(true);
   } finally { await close(); }
 });
+
+it("reads out what is wrong with the times as soon as it is", async () => {
+  const { dialog, close } = await sheet(row({ schedule: { kind: "days", at: "09:00", days: [1] } }));
+  try {
+    const line = must([...dialog.querySelectorAll('[role="status"]')].find((el) => el.textContent?.startsWith("Next runs: ")));
+    await click(dialog.querySelector('[aria-label="Days"] [aria-label="Monday"]'));
+    // The same element as before, so that the words are a change in it and not a new line nobody hears of.
+    expect(line.isConnected).toBe(true);
+    expect(line.textContent).toMatch(/day/i);
+    expect(line.classList.contains("rc-err")).toBe(true);
+    await click(dialog.querySelector('[aria-label="Days"] [aria-label="Tuesday"]'));
+    expect(line.textContent).toMatch(/^Next runs: /);
+    expect(line.classList.contains("rc-err")).toBe(false);
+  } finally { await close(); }
+});

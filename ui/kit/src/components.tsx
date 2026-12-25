@@ -14,7 +14,7 @@ import { useQuietTitles } from "./quietTitles";
 import { menuState, popups, type FocusableLike, type PopupReason } from "./popup";
 import { groundBack, growGround, type MenuBox } from "./menuSize";
 import { createTypeahead, listStep, matchTypeahead, typeaheadChar } from "./keys";
-import { textPx } from "./textScale";
+import { textPx, textScaleNow } from "./textScale";
 import { minTopBelowTraffic } from "./trafficZone";
 import { useScrollEdges } from "./scrollEdge";
 import { getTooltipMode, useTooltip } from "./tooltip";
@@ -1193,8 +1193,24 @@ function useLeave(typed: unknown, onClose?: () => void): { leave?: () => void; q
   };
 }
 
+/**
+ * Words in the body that matter before anything is typed or pressed: who will see it, what goes along. The keyboard starts below
+ * them, so somebody who listens would never come across them. Mark them with `data-tells` and they are read out with the title.
+ */
+function useTells(ref: RefObject<HTMLElement>, id: string, sub: boolean): string | undefined {
+  // After every render: they can come later than the title, once it is known who is here.
+  useLayoutEffect(() => {
+    const box = ref.current;
+    if (!box) return;
+    const says = [...box.querySelectorAll<HTMLElement>("[data-tells]")].map((el, i) => (el.id ||= `${id}-says${i || ""}`));
+    const ids = [sub ? id : "", ...says].filter(Boolean).join(" ");
+    if (ids) box.setAttribute("aria-describedby", ids); else box.removeAttribute("aria-describedby");
+  });
+  return sub ? id : undefined;
+}
+
 /** `alert` is for a question asked before something that cannot be undone: screen readers announce it as an alert. */
-export function Dialog({ title, sub, children, footer, width = 560, onClose, typed, canEscape, mayRestore, label, alert, first, tells, class: extra }: { /** What a form holds now (its fields, in a list). Once that is not what it opened with, Escape, a press beside the dialog and the ✕ ask before it is lost. Cancel is meant, so it does not. */ typed?: unknown; /** What has the keyboard when it opens (a selector), for one whose first field is not where to start. */ first?: string; /** The id of words in the body that matter before anything is typed (who will see it). Read out with the title, since the keyboard starts below them. */ tells?: string; title?: ComponentChildren; sub?: ComponentChildren; children?: ComponentChildren; footer?: ComponentChildren; width?: number; onClose?: () => void; /** Leave Escape available to an active text input. */ canEscape?: () => boolean; /** Asked as it closes: false when the control it was opened from no longer stands for the same thing, so the keyboard does not go back to it. */ mayRestore?: () => boolean; label?: string; alert?: boolean; /** Another class beside `mini-dialog`, for a caller that places the dialog its own way (a sheet at phone widths). */ class?: string }) {
+export function Dialog({ title, sub, children, footer, width = 560, onClose, typed, canEscape, mayRestore, label, alert, first, class: extra }: { /** What a form holds now (its fields, in a list). Once that is not what it opened with, Escape, a press beside the dialog and the ✕ ask before it is lost. Cancel is meant, so it does not. */ typed?: unknown; /** What has the keyboard when it opens (a selector), for one whose first field is not where to start. */ first?: string; title?: ComponentChildren; sub?: ComponentChildren; children?: ComponentChildren; footer?: ComponentChildren; width?: number; onClose?: () => void; /** Leave Escape available to an active text input. */ canEscape?: () => boolean; /** Asked as it closes: false when the control it was opened from no longer stands for the same thing, so the keyboard does not go back to it. */ mayRestore?: () => boolean; label?: string; alert?: boolean; /** Another class beside `mini-dialog`, for a caller that places the dialog its own way (a sheet at phone widths). */ class?: string }) {
   stacksMarkThemselves();
   const ref = useRef<HTMLDivElement>(null);
   const subId = useFieldId("dlg");
@@ -1209,8 +1225,9 @@ export function Dialog({ title, sub, children, footer, width = 560, onClose, typ
   useScrollEdges(body);
   const name = label ?? (typeof title === "string" ? title : "Dialog");
   useScrollStop(body, name);
+  const described = useTells(ref, subId, Boolean(title && sub));
   // The role is written out in each branch, so what each one supports can be checked where it is set.
-  const frame = { ref, tabIndex: -1, "aria-modal": "true" as const, ...overlayName(label, title, titleId, "Dialog"), "aria-describedby": [title && sub ? subId : "", tells ?? ""].filter(Boolean).join(" ") || undefined, class: extra ? `mini-dialog ${extra}` : "mini-dialog", style: { width } };
+  const frame = { ref, tabIndex: -1, "aria-modal": "true" as const, ...overlayName(label, title, titleId, "Dialog"), "aria-describedby": described, class: extra ? `mini-dialog ${extra}` : "mini-dialog", style: { width } };
   const inner = (
     <>
       {title && (
@@ -1277,6 +1294,7 @@ export function Sheet({ title, sub, children, footer, width = 440, onClose, labe
   useScrollCue(body);
   const name = label ?? (typeof title === "string" ? title : "Details");
   useScrollStop(body, name);
+  const described = useTells(ref, subId, Boolean(title && sub));
   const scrimRef = useRef<HTMLDivElement>(null);
   useFocusScope(ref, { onEscape: onClose, trap: modal, first: start === "footer" ? FOOTER_FIRST : OVERLAY_FIRST });
   useOverlayHold("sheet");
@@ -1287,7 +1305,7 @@ export function Sheet({ title, sub, children, footer, width = 440, onClose, labe
   return (
     <>
       {scrim && <div ref={scrimRef} class="mini-sheet-scrim" aria-hidden="true" onClick={onClose} />}
-      <aside ref={ref} tabIndex={-1} role="dialog" aria-modal={modal ? "true" : undefined} {...overlayName(label, title, titleId, "Details")} aria-describedby={title && sub ? subId : undefined} class="mini-sheet" style={{ width }}>
+      <aside ref={ref} tabIndex={-1} role="dialog" aria-modal={modal ? "true" : undefined} {...overlayName(label, title, titleId, "Details")} aria-describedby={described} class="mini-sheet" style={{ width }}>
         {title && (
           <div class="dh">
             <div style={{ flex: 1, minWidth: 0, paddingTop: 1 }}><OverlayTitle id={titleId}>{title}</OverlayTitle>{sub && <div class="st" id={subId}>{sub}</div>}</div>
@@ -1375,7 +1393,10 @@ export function Popover(props: PopoverProps) {
   return <Portal><PopoverBody {...props} /></Portal>;
 }
 
-function PopoverBody({ children, x, y, width = 260, onClose, label = "Menu", up, role = "menu", modal, from, ownPlace }: PopoverProps) {
+function PopoverBody({ children, x, y, width: asked = 260, onClose, label = "Menu", up, role = "menu", modal, from, ownPlace }: PopoverProps) {
+  // A menu of rows is as much wider as its words are with larger text, so a row that fits at the usual size still does. A list or a
+  // panel keeps the width of the field it belongs to.
+  const width = role === "menu" ? Math.round(asked * Math.max(1, textScaleNow())) : asked;
   const ref = useRef<HTMLDivElement>(null);
   const rows = useRef<HTMLDivElement>(null);
   useScrollEdges(rows);
@@ -1460,7 +1481,10 @@ function PopoverBody({ children, x, y, width = 260, onClose, label = "Menu", up,
       const w = el.offsetWidth, h = el.offsetHeight;
       // The visible bottom: above an on-screen keyboard, which shrinks only the visual viewport on phones and tablets.
       const bottom = vv && vv.height > 0 ? Math.min(window.innerHeight, vv.offsetTop + vv.height) : window.innerHeight;
-      const left = Math.max(8, Math.min(x, window.innerWidth - w - 8));
+      // One that ended at its button's own end still does: what it grew goes the other way.
+      const by = width > asked ? popups()?.triggerOf(el) : null, end = by instanceof HTMLElement ? by.getBoundingClientRect() : null;
+      const x0 = end && end.width > 0 && Math.abs(x + asked - end.right) <= 16 && Math.abs(x - end.left) > 16 ? x - (w - asked) : x;
+      const left = Math.max(8, Math.min(x0, window.innerWidth - w - 8));
       const y0 = up ? y - h : y;
       // A menu whose box reaches into the corner under macOS's window buttons starts below it and scrolls its rows in the
       // height that is left (tokens.css .mini-menu-rows); the cap is dropped again when the menu is clear of the corner.

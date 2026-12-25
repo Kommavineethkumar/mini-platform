@@ -6,7 +6,7 @@ import { mini } from "@mini/sdk";
 import { Badge, Banner, Button, Chip, Dialog, EmptyPanel, ErrorCard, Icon, IconButton, IconSwapButton, inShell, isApplePlatform, Kbd, RewindScrubber, Sheet, Spinner, formatShortcut, fileNameProblem, keepLineEndings, platformKind, listStep, measureRows, rowRuns, useRowWindow, useScrollEdges, personActed, useListMotion, useMakeApp, useSettle, SETTLE_SM } from "@mini/kit";
 import type { RewindItem } from "@mini/kit";
 import { api, explain } from "./api";
-import { contentHash, fileIcon, fileTone, formatBytes, handOffPdf, isImage, isSortBy, previewOf, folderSummary, matchSummary, nameOnlyWords, sortFound, relativeTime, rowTime, SORT_CHOICES, SORT_KEY, sortEntries, unifiedDiff, type Checkpoint, type FileEntry, type Preview, type RestoreReview, type SortBy } from "./core";
+import { contentHash, fileIcon, fileTone, formatBytes, handOffPdf, isImage, isSortBy, previewOf, folderSummary, matchSummary, nameOnlyWords, sortFound, relativeTime, rowTime, SORT_CHOICES, SORT_KEY, sortListing, unifiedDiff, type Checkpoint, type FileEntry, type Preview, type RestoreReview, type SortBy } from "./core";
 import { copyText } from "./copyText";
 import { useFindInFile } from "./find/useFindInFile";
 import { useKeepPlace } from "./keepPlace";
@@ -133,6 +133,14 @@ export function middleEllipsis(text: string, max: number): string {
   if (text.length <= max) return text;
   const tail = Math.min(12, Math.floor((max - 1) / 3));
   return `${text.slice(0, max - tail - 1)}…${text.slice(text.length - tail)}`;
+}
+
+/** A long name in a row: only its middle gives way when the column is narrow, so "Screenshot 2026-12-02.png" and
+ *  "Screenshot 2026-12-03.png" can be told apart. The text itself stays whole, for reading aloud and for copying. */
+function wholeEnd(name: string) {
+  const letters = [...name];
+  if (letters.length <= 20) return name;
+  return <><span class="file-name-start">{letters.slice(0, -10).join("")}</span><span class="file-name-end">{letters.slice(-10).join("")}</span></>;
 }
 
 /** The shell title band names the open file (or folder); the app name and folder path ride along as the subtitle. Both are capped: a very long name must not run under the window's own controls. */
@@ -932,12 +940,11 @@ export function App() {
       if (target !== selectionRef.current || dirtyRef.current) void openFile(target, true);
     }),
   });
-  const tree = useTree({ workspace: mini.context?.workspace, folder: path, entries, whole: !searching && filter === "all", selection, sort: (rows) => sortBy === "name" ? rows : sortEntries(rows, sortBy), list: listRef });
+  const tree = useTree({ workspace: mini.context?.workspace, folder: path, entries, whole: !searching && filter === "all", selection, sort: (rows) => sortListing(rows, sortBy), list: listRef });
   const shown = useMemo(() => {
     if (searching) return sortFound((result?.rows ?? []).filter((row) => filter === "files" ? row.kind !== "dir" : filter === "folders" ? row.kind === "dir" : true), sortBy);
     const source = entries.filter((e) => !e.hidden || e.blocked);
-    // The host already lists a folder by name with folders first, so "name" is the listing as it came.
-    const sorted = (rows: FileEntry[]) => sortBy === "name" ? rows : sortEntries(rows, sortBy);
+    const sorted = (rows: FileEntry[]) => sortListing(rows, sortBy);
     switch (filter) {
       case "files": return sorted(entries.filter((e) => e.kind === "file" && (!e.hidden || e.blocked)));
       case "folders": return sorted(entries.filter((e) => e.kind === "dir" && (!e.hidden || e.blocked)));
@@ -2102,11 +2109,14 @@ export function App() {
         event.preventDefault();
         if (!event.repeat) openCheckpoints();
       }
-      if (event.key === "Escape" && checkpointOpen) closeCheckpoints();
+      if (event.key === "Escape" && checkpointOpen) { closeCheckpoints(); return; }
+      // Where the open file covers the list, Escape goes back to it. An edit, a field and whatever is open over the file keep the key.
+      if (event.key === "Escape" && narrow && showPreview && !edit && !event.defaultPrevented && !event.repeat && !rootRef.current?.querySelector('[aria-modal="true"]') &&
+          !(event.target instanceof Element && event.target.closest("input, textarea, select, [role=dialog], [role=menu], [contenteditable]:not([contenteditable=false])"))) { event.preventDefault(); backToFiles("list"); }
     };
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
-  }, [checkpointOpen, openCheckpoints, canFind, findFile]);
+  }, [checkpointOpen, openCheckpoints, canFind, findFile, narrow, showPreview, edit, backToFiles]);
 
   /** Hand a PDF to whichever app opens PDFs (`open.file`, then `open.pdf`): the Reader. Files never names or requires it. */
   const openInReader = async (file: string, request: number, workspace: string | undefined) => {
@@ -2429,7 +2439,7 @@ export function App() {
             return <button type="button" key={entry.path} data-flip-key={entry.path} id={rowId(index)} role="option" tabIndex={-1} aria-posinset={inSight.long ? index + 1 : undefined} aria-setsize={inSight.long ? shown.length : undefined} {...(blocked || gone ? undefined : carry.row(entry.path, picking.active ? undefined : dragging.row(entry.path)))} {...tree.item(entry.path)} aria-selected={picking.on ? picking.has(entry.path) : selected} aria-current={(picking.on || !selected) && selection === entry.path ? "true" : undefined} class={`file-row ${selected ? "selected" : selection === entry.path ? "shown-now" : ""}${picking.on ? `${blocked || gone ? "" : " pickable"}${selected && pointed ? " at-cursor" : ""}${picking.has(entry.path) ? " picked" : ""}` : ""} ${blocked ? "blocked" : ""}${dry ? " dry-mark" : ""}${adding.over === entry.path || dragging.over === entry.path ? " add-over" : ""}${sub ? " with-sub" : ""}${gone ? " gone" : ""}${mark ? " marked" : ""}`} data-dry-row={dry ? "touched" : undefined} onClick={(e) => { if (tree.press(e, entry.path)) { rowCursor(entry.path); return; } if (picking.press(e, asPick(entry), selectedRow)) { rowCursor(entry.path); return; } pointAtRow(); selectEntry(entry); }} title={blocked ? (entry as FileEntry).blockReason : fresh.title(entry.path)}>
               {tree.arrow(entry.path)}
               {picking.on && !blocked && !gone && <PickBox picked={picking.has(entry.path)} />}
-              <span class={`ficon tone-${blocked ? "blocked" : fileTone({ kind: entry.kind, name })}`} aria-hidden="true"><Icon name={blocked ? "lock" : fileIcon({ kind: entry.kind, name })} size={14}/>{fresh.dot(entry.path)}</span>{sub ? <span class="file-text"><span class="file-name">{name}</span><span class="file-sub">{sub}</span></span> : <span class={`file-name${dry?.name ? " dry-old" : ""}`}>{name}</span>}{dry?.name && <span class="dry-name" aria-hidden="true">{dry.name}</span>}{fresh.words(entry.path)}{mark}{!gone && flags.row(entry.path)}{blocked ? <Badge kind="warn">Blocked</Badge> : entry.kind === "dir" ? tree.on ? <>{flags.inside(entry.path)}{tree.meta(entry.path)}</> : !mark && (flags.inside(entry.path) ?? <span class="row-meta">Folder</span>) : <>{"mtime" in entry && relativeTime(entry.mtime) && <span class="row-meta row-date" title={`Changed ${new Date(entry.mtime as number).toLocaleString()}`}>{rowTime(entry.mtime)}</span>}{!inChanged && <span class="row-meta row-size" title={`${Number(entry.size).toLocaleString("en-US")} ${Number(entry.size) === 1 ? "byte" : "bytes"}`}>{formatBytes(entry.size)}</span>}</>}
+              <span class={`ficon tone-${blocked ? "blocked" : fileTone({ kind: entry.kind, name })}`} aria-hidden="true"><Icon name={blocked ? "lock" : fileIcon({ kind: entry.kind, name })} size={14}/>{fresh.dot(entry.path)}</span>{sub ? <span class="file-text"><span class="file-name">{wholeEnd(name)}</span><span class="file-sub">{sub}</span></span> : <span class={`file-name${dry?.name ? " dry-old" : ""}`}>{wholeEnd(name)}</span>}{dry?.name && <span class="dry-name" aria-hidden="true">{dry.name}</span>}{fresh.words(entry.path)}{mark}{!gone && flags.row(entry.path)}{blocked ? <Badge kind="warn">Blocked</Badge> : entry.kind === "dir" ? tree.on ? <>{flags.inside(entry.path)}{tree.meta(entry.path)}</> : !mark && (flags.inside(entry.path) ?? <span class="row-meta">Folder</span>) : <>{"mtime" in entry && relativeTime(entry.mtime) && <span class="row-meta row-date" title={`Changed ${new Date(entry.mtime as number).toLocaleString()}`}>{rowTime(entry.mtime)}</span>}{!inChanged && <span class="row-meta row-size" title={`${Number(entry.size).toLocaleString("en-US")} ${Number(entry.size) === 1 ? "byte" : "bytes"}`}>{formatBytes(entry.size)}</span>}</>}
             </button>;
           })])}
           {searching && !result && <p class="muted" role="status">{searchComposing ? "Finish typing to search." : "Searching files…"}</p>}

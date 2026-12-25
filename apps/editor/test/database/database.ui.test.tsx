@@ -201,3 +201,34 @@ it("styles nothing that the kit's dialogs are made of", async () => {
   const { readFileSync } = await import("node:fs"), { resolve } = await import("node:path");
   expect(readFileSync(resolve(__dirname, "../../src/database/database.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "")).not.toMatch(/\.(?:db|dh|df|mini-[\w-]+)(?![-\w])/);
 });
+
+it("sorts the column one is in from the menu, and the keyboard goes along to a row, back, and down from Find", async () => {
+  await start(); await open("shop.db");
+  await until(() => expect(list().length).toBe(3));
+  await click(byText(".db-t-row", "orders"));
+  await until(() => expect(shown().length).toBe(3));
+  const grid = () => must(root.querySelector<HTMLElement>(".db-grid"));
+  const key = (k: string, el: HTMLElement = grid()) => act(async () => { el.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true })); });
+  grid().focus();
+  await key("ArrowDown"); await key("End");
+  const sort = async (words: string) => { await click(root.querySelector('[aria-label="More for this database"]')); await click(byText('[role="menuitem"]', words, document)); };
+  await sort("Sort by total");
+  await until(() => expect(shown().map((r) => r[2])).toEqual(["9.5", "12", "80"]));
+  await sort("Sort by total, last to first");
+  await until(() => expect(shown().map((r) => r[2])).toEqual(["80", "12", "9.5"]));
+  await sort("Stop sorting");
+  await until(() => expect(shown().map((r) => r[2])).toEqual(["9.5", "80", "12"]));
+  // The grid goes when a row opens: its name has the keyboard then, and on the way back the grid.
+  grid().focus();
+  await key("ArrowDown"); await key("Enter");
+  await until(() => expect(root.querySelector(".db-title")?.textContent).toBe("order 1"));
+  expect(document.activeElement).toBe(root.querySelector(".db-title"));
+  const back = must(root.querySelector<HTMLElement>(".db-back"));
+  back.focus(); await click(back);
+  await until(() => expect(shown().length).toBe(3));
+  expect(document.activeElement).toBe(grid());
+  const find = must(root.querySelector<HTMLElement>('[aria-label="Find in orders"]'));
+  find.focus();
+  await key("ArrowDown", find);
+  expect(document.activeElement).toBe(grid());
+});

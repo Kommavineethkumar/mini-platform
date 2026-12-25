@@ -1,7 +1,7 @@
 // The This week tab. In a team workspace there are two weeks: the person's own, and one that everyone there plans and cooks from.
 // One's own plan stays on this device until it is moved.
 import { mini } from "@mini/sdk";
-import { BusyButton, Button, Dialog, EmptyPanel, ErrorNote, Skeleton, Waiting } from "@mini/kit";
+import { askTheAgent, BusyButton, Button, Dialog, EmptyPanel, ErrorNote, Skeleton, Waiting } from "@mini/kit";
 import { useState } from "preact/hooks";
 import { AgainDialog } from "./AgainDialog";
 import { call, type Desk, type ToastExtra, type WeekPlan, words } from "./api";
@@ -72,8 +72,9 @@ export function WeekTab({ week, onPick, shared, side, onSide, dishes, rows, away
   async function fillOwn(): Promise<void> {
     try { const r = await call("cookbook.week.fill.v1", { from: week.from }); await desk.refresh(); desk.tell(!r.planned.length ? r.message : `Planned ${counted(r.planned.length, "dinner")}.${r.empty.length ? ` There was no other dish for ${counted(r.empty.length, "day")}.` : ""}`, r.undo); } catch (e) { desk.fail(e); }
   }
+  const ask = { label: "Ask the Agent to plan dinners", icon: "agent" as const, onSelect: () => void askTheAgent((q) => mini.intents.send(q), "plan-dinners", (m) => desk.tell(m)) };
   const own = [
-    ...(dishes.length && emptyDays(week, desk.today).length ? [{ label: "Fill the empty days", icon: "cal" as const, onSelect: () => void fillOwn() }] : []),
+    ...(dishes.length && emptyDays(week, desk.today).length ? [{ label: "Fill the empty days", icon: "cal" as const, onSelect: () => void fillOwn() }, ask] : []),
     { label: "Foods to leave out", icon: "minus" as const, onSelect: () => setLeaving(true) },
   ];
   const again = ready && shared.plan?.mayWrite && !empty ? [{ label: "Plan these again", icon: "refresh" as const, onSelect: () => setRepeating(true) }] : [];
@@ -111,7 +112,7 @@ function MoveDialog({ meals, shared, onMove, onClose }: { meals: Planned[]; shar
   return (
     <Dialog title="Move to the shared week" width={400} onClose={onClose} footer={<><Button onClick={onClose}>Cancel</Button><BusyButton kind="primary" busy={busy} busyLabel="Moving…" disabled={!shared.live} onClick={() => void go()}>{`Move ${counted(meals.length, "dinner")}`}</BusyButton></>}>
       <div class="fields">
-        <p>{`What you planned for these days moves from your week. Everyone in ${shared.place} sees it, and each dish with its ingredients and steps.`}</p>
+        <p data-tells>{`What you planned for these days moves from your week. Everyone in ${shared.place} sees it, and each dish with its ingredients and steps.`}</p>
         <p class="muted">Your dishes stay in your cookbook, and your notes on them stay with you.</p>
         {!shared.live && <p role="status">{shared.offline ? "You are offline. Move it when you are back online." : "The shared week is still opening."}</p>}
         <ErrorNote error={error} />

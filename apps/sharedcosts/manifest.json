@@ -248,7 +248,7 @@
         },
         "shared": {
          "type": "object",
-         "description": "Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only.",
+         "description": "Only for a group shared with a workspace or project: with whom and by whom. To change it, use the “team” actions, such as sharedcosts.team.cost.add.v1.",
          "properties": {
           "with": {
            "type": "string"
@@ -464,7 +464,7 @@
      },
      "shared": {
       "type": "object",
-      "description": "Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only.",
+      "description": "Only for a group shared with a workspace or project: with whom and by whom. To change it, use the “team” actions, such as sharedcosts.team.cost.add.v1.",
       "properties": {
        "with": {
         "type": "string"
@@ -1054,7 +1054,7 @@
      },
      "shared": {
       "type": "object",
-      "description": "Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only.",
+      "description": "Only for a group shared with a workspace or project: with whom and by whom. To change it, use the “team” actions, such as sharedcosts.team.cost.add.v1.",
       "properties": {
        "with": {
         "type": "string"
@@ -1260,7 +1260,7 @@
   {
    "id": "sharedcosts.cost.add.v1",
    "title": "Add a cost",
-   "description": "Writes down something that was paid for a group. Use this when the person says who paid what. Split equally between everyone unless told otherwise. It moves no money and tells nobody. A group shared with a workspace is changed in the open app only.",
+   "description": "Writes down something that was paid for a group. Use this when the person says who paid what. Split equally between everyone unless told otherwise. It moves no money and tells nobody. For a group shared with a workspace use sharedcosts.team.cost.add.v1.",
    "input": {
     "type": "object",
     "properties": {
@@ -1681,7 +1681,7 @@
        },
        "shared": {
         "type": "object",
-        "description": "Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only.",
+        "description": "Only for a group shared with a workspace or project: with whom and by whom. To change it, use the “team” actions, such as sharedcosts.team.cost.add.v1.",
         "properties": {
          "with": {
           "type": "string"
@@ -2198,7 +2198,7 @@
        },
        "shared": {
         "type": "object",
-        "description": "Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only.",
+        "description": "Only for a group shared with a workspace or project: with whom and by whom. To change it, use the “team” actions, such as sharedcosts.team.cost.add.v1.",
         "properties": {
          "with": {
           "type": "string"
@@ -2576,7 +2576,7 @@
        },
        "shared": {
         "type": "object",
-        "description": "Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only.",
+        "description": "Only for a group shared with a workspace or project: with whom and by whom. To change it, use the “team” actions, such as sharedcosts.team.cost.add.v1.",
         "properties": {
          "with": {
           "type": "string"
@@ -2962,7 +2962,7 @@
        },
        "shared": {
         "type": "object",
-        "description": "Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only.",
+        "description": "Only for a group shared with a workspace or project: with whom and by whom. To change it, use the “team” actions, such as sharedcosts.team.cost.add.v1.",
         "properties": {
          "with": {
           "type": "string"
@@ -3344,7 +3344,7 @@
        },
        "shared": {
         "type": "object",
-        "description": "Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only.",
+        "description": "Only for a group shared with a workspace or project: with whom and by whom. To change it, use the “team” actions, such as sharedcosts.team.cost.add.v1.",
         "properties": {
          "with": {
           "type": "string"
@@ -3436,7 +3436,7 @@
   {
    "id": "sharedcosts.payment.add.v1",
    "title": "Record a payment",
-   "description": "Writes down that one person gave another money to settle. Use this when the person says someone paid someone back. It moves no money. A group shared with a workspace is changed in the open app only.",
+   "description": "Writes down that one person gave another money to settle. Use this when the person says someone paid someone back. It moves no money. For a group shared with a workspace use sharedcosts.team.payment.add.v1.",
    "input": {
     "type": "object",
     "properties": {
@@ -3750,7 +3750,7 @@
        },
        "shared": {
         "type": "object",
-        "description": "Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only.",
+        "description": "Only for a group shared with a workspace or project: with whom and by whom. To change it, use the “team” actions, such as sharedcosts.team.cost.add.v1.",
         "properties": {
          "with": {
           "type": "string"
@@ -4151,7 +4151,7 @@
        },
        "shared": {
         "type": "object",
-        "description": "Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only.",
+        "description": "Only for a group shared with a workspace or project: with whom and by whom. To change it, use the “team” actions, such as sharedcosts.team.cost.add.v1.",
         "properties": {
          "with": {
           "type": "string"
@@ -4533,7 +4533,7 @@
        },
        "shared": {
         "type": "object",
-        "description": "Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only.",
+        "description": "Only for a group shared with a workspace or project: with whom and by whom. To change it, use the “team” actions, such as sharedcosts.team.cost.add.v1.",
         "properties": {
          "with": {
           "type": "string"
@@ -4620,6 +4620,563 @@
    "preview": {
     "kind": "text",
     "template": "Confirms that a payment came"
+   }
+  },
+  {
+   "id": "sharedcosts.team.cost.add.v1",
+   "title": "Add a cost to a shared group",
+   "description": "Writes down something that was paid, in a group that a workspace or project shares. Use this when the person says who paid what and the group has “shared” in sharedcosts.groups.list.v1. Everyone in it sees the cost at once. It moves no money. For the person's own group use sharedcosts.cost.add.v1.",
+   "input": {
+    "type": "object",
+    "properties": {
+     "group": {
+      "type": "string",
+      "description": "The shared group's name or id. Without it: the only group in use."
+     },
+     "what": {
+      "type": "string",
+      "maxLength": 200,
+      "description": "What it was for, like dinner."
+     },
+     "amount": {
+      "type": [
+       "string",
+       "number"
+      ],
+      "description": "How much, above 0, like 12.5. In the group's currency unless currency says another."
+     },
+     "date": {
+      "type": "string",
+      "description": "The day, like 2026-12-03. Without it, today."
+     },
+     "paidBy": {
+      "type": "string",
+      "description": "Who paid it all, by name. “Me” is the person using Mini here. Without it, Me."
+     },
+     "paid": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "person": {
+         "type": "string"
+        },
+        "amount": {
+         "type": [
+          "string",
+          "number"
+         ],
+         "description": "What this person paid."
+        }
+       },
+       "required": [
+        "person",
+        "amount"
+       ]
+      },
+      "description": "Instead of paidBy, when several people paid. The amounts add up to the cost."
+     },
+     "for": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      },
+      "description": "The people it is split between equally, by name. Without it, everyone in the group."
+     },
+     "split": {
+      "type": "string",
+      "enum": [
+       "equally",
+       "parts",
+       "amounts",
+       "percent"
+      ],
+      "description": "How it is split. equally is the usual one; for the others give shares."
+     },
+     "shares": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "person": {
+         "type": "string"
+        },
+        "value": {
+         "type": [
+          "string",
+          "number"
+         ],
+         "description": "Their number of parts (2 for a couple), exact amount, or percent."
+        }
+       },
+       "required": [
+        "person",
+        "value"
+       ]
+      },
+      "description": "Each person's share, when split is parts, amounts or percent."
+     },
+     "items": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "what": {
+         "type": "string"
+        },
+        "amount": {
+         "type": [
+          "string",
+          "number"
+         ]
+        },
+        "for": {
+         "type": "array",
+         "items": {
+          "type": "string"
+         },
+         "description": "Who had it, by name. Without it, everyone in the group."
+        }
+       },
+       "required": [
+        "amount"
+       ]
+      },
+      "description": "A bill by who had what: each item with what it cost and who had it. What amount comes to beyond the items, like tax or a tip, is shared by how much each had. Give it alone, without for, split or shares."
+     },
+     "currency": {
+      "type": "string",
+      "description": "For a cost paid in another currency than the group's: its code, like EUR. Give rate as well; it is never looked up."
+     },
+     "rate": {
+      "type": [
+       "string",
+       "number"
+      ],
+      "description": "How much one unit of that currency is in the group's currency, like 90.5."
+     },
+     "rateOtherWay": {
+      "type": "boolean",
+      "description": "True when rate says how much of that currency one unit of the group's currency buys."
+     },
+     "note": {
+      "type": "string",
+      "maxLength": 500
+     },
+     "monthly": {
+      "type": "boolean",
+      "description": "It comes every month, like rent. Nothing is added by itself: the next one is added from it when the person says so."
+     }
+    },
+    "required": [
+     "what",
+     "amount"
+    ]
+   },
+   "output": {
+    "type": "object",
+    "properties": {
+     "message": {
+      "type": "string",
+      "description": "What was written down, in a sentence or two"
+     },
+     "place": {
+      "type": "string",
+      "description": "The workspace or project that shares the group"
+     },
+     "entry": {
+      "type": "object",
+      "description": "The cost or payment as sharedcosts.costs.list.v1 gives it",
+      "properties": {
+       "id": {
+        "type": "string"
+       },
+       "what": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "id"
+      ]
+     },
+     "group": {
+      "type": "object",
+      "description": "The group as sharedcosts.groups.list.v1 gives it",
+      "properties": {
+       "id": {
+        "type": "string"
+       },
+       "name": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "id",
+       "name"
+      ]
+     }
+    },
+    "required": [
+     "message",
+     "place",
+     "entry",
+     "group"
+    ]
+   },
+   "sideEffect": "external",
+   "handler": "ui",
+   "preview": {
+    "kind": "text",
+    "template": "Writes down {what}, {amount}, for everyone in the shared group"
+   },
+   "view": "main",
+   "timeoutMs": 60000,
+   "card": {
+    "kind": "other",
+    "undo": {
+     "state": "partly",
+     "note": "Teammates may have seen it"
+    },
+    "cost": {
+     "free": true
+    }
+   }
+  },
+  {
+   "id": "sharedcosts.team.cost.update.v1",
+   "title": "Change a cost in a shared group",
+   "description": "Changes the given fields of a cost in a group that a workspace or project shares; the rest stays. Everyone in it sees the change at once. For the person's own group use sharedcosts.cost.update.v1.",
+   "input": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "string",
+      "description": "The entry's id, from sharedcosts.costs.list.v1."
+     },
+     "what": {
+      "type": "string",
+      "maxLength": 200,
+      "description": "What it was for, like dinner."
+     },
+     "amount": {
+      "type": [
+       "string",
+       "number"
+      ],
+      "description": "How much, above 0, like 12.5. In the group's currency unless currency says another."
+     },
+     "date": {
+      "type": "string",
+      "description": "The day, like 2026-12-03. Without it, today."
+     },
+     "paidBy": {
+      "type": "string",
+      "description": "Who paid it all, by name. “Me” is the person using Mini here. Without it, Me."
+     },
+     "paid": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "person": {
+         "type": "string"
+        },
+        "amount": {
+         "type": [
+          "string",
+          "number"
+         ],
+         "description": "What this person paid."
+        }
+       },
+       "required": [
+        "person",
+        "amount"
+       ]
+      },
+      "description": "Instead of paidBy, when several people paid. The amounts add up to the cost."
+     },
+     "for": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      },
+      "description": "The people it is split between equally, by name. Without it, everyone in the group."
+     },
+     "split": {
+      "type": "string",
+      "enum": [
+       "equally",
+       "parts",
+       "amounts",
+       "percent"
+      ],
+      "description": "How it is split. equally is the usual one; for the others give shares."
+     },
+     "shares": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "person": {
+         "type": "string"
+        },
+        "value": {
+         "type": [
+          "string",
+          "number"
+         ],
+         "description": "Their number of parts (2 for a couple), exact amount, or percent."
+        }
+       },
+       "required": [
+        "person",
+        "value"
+       ]
+      },
+      "description": "Each person's share, when split is parts, amounts or percent."
+     },
+     "items": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "what": {
+         "type": "string"
+        },
+        "amount": {
+         "type": [
+          "string",
+          "number"
+         ]
+        },
+        "for": {
+         "type": "array",
+         "items": {
+          "type": "string"
+         },
+         "description": "Who had it, by name. Without it, everyone in the group."
+        }
+       },
+       "required": [
+        "amount"
+       ]
+      },
+      "description": "A bill by who had what: each item with what it cost and who had it. What amount comes to beyond the items, like tax or a tip, is shared by how much each had. Give it alone, without for, split or shares."
+     },
+     "currency": {
+      "type": "string",
+      "description": "For a cost paid in another currency than the group's: its code, like EUR. Give rate as well; it is never looked up."
+     },
+     "rate": {
+      "type": [
+       "string",
+       "number"
+      ],
+      "description": "How much one unit of that currency is in the group's currency, like 90.5."
+     },
+     "rateOtherWay": {
+      "type": "boolean",
+      "description": "True when rate says how much of that currency one unit of the group's currency buys."
+     },
+     "note": {
+      "type": "string",
+      "maxLength": 500
+     },
+     "monthly": {
+      "type": [
+       "boolean",
+       "integer"
+      ],
+      "description": "It comes every month, like rent. Nothing is added by itself: the next one is added from it when the person says so. False says that it no longer does. A number is the day of the month it comes on.",
+      "minimum": 1,
+      "maximum": 31
+     }
+    },
+    "required": [
+     "id"
+    ]
+   },
+   "output": {
+    "type": "object",
+    "properties": {
+     "message": {
+      "type": "string",
+      "description": "What was written down, in a sentence or two"
+     },
+     "place": {
+      "type": "string",
+      "description": "The workspace or project that shares the group"
+     },
+     "entry": {
+      "type": "object",
+      "description": "The cost or payment as sharedcosts.costs.list.v1 gives it",
+      "properties": {
+       "id": {
+        "type": "string"
+       },
+       "what": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "id"
+      ]
+     },
+     "group": {
+      "type": "object",
+      "description": "The group as sharedcosts.groups.list.v1 gives it",
+      "properties": {
+       "id": {
+        "type": "string"
+       },
+       "name": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "id",
+       "name"
+      ]
+     }
+    },
+    "required": [
+     "message",
+     "place",
+     "entry",
+     "group"
+    ]
+   },
+   "sideEffect": "external",
+   "handler": "ui",
+   "preview": {
+    "kind": "text",
+    "template": "Changes a cost for everyone in the shared group"
+   },
+   "view": "main",
+   "timeoutMs": 60000,
+   "card": {
+    "kind": "other",
+    "undo": {
+     "state": "partly",
+     "note": "Teammates may have seen it"
+    },
+    "cost": {
+     "free": true
+    }
+   }
+  },
+  {
+   "id": "sharedcosts.team.payment.add.v1",
+   "title": "Record a payment in a shared group",
+   "description": "Writes down that one person gave another money, in a group that a workspace or project shares. Use this when the person says someone paid someone back. Everyone in it sees it at once. It moves no money. For the person's own group use sharedcosts.payment.add.v1.",
+   "input": {
+    "type": "object",
+    "properties": {
+     "group": {
+      "type": "string",
+      "description": "The shared group's name or id. Without it: the only group in use."
+     },
+     "from": {
+      "type": "string",
+      "description": "Who paid, by name. “Me” is the person using Mini here. Without it, Me."
+     },
+     "to": {
+      "type": "string",
+      "description": "Who got the money, by name."
+     },
+     "amount": {
+      "type": [
+       "string",
+       "number"
+      ],
+      "description": "How much, in the group's currency."
+     },
+     "date": {
+      "type": "string",
+      "description": "The day, like 2026-12-03. Without it, today."
+     },
+     "note": {
+      "type": "string",
+      "maxLength": 500
+     },
+     "owed": {
+      "type": "boolean",
+      "description": "True writes it down only when exactly this is owed now, as sharedcosts.balances.v1 gives it. So nothing is written down twice."
+     }
+    },
+    "required": [
+     "to",
+     "amount"
+    ]
+   },
+   "output": {
+    "type": "object",
+    "properties": {
+     "message": {
+      "type": "string",
+      "description": "What was written down, in a sentence or two"
+     },
+     "place": {
+      "type": "string",
+      "description": "The workspace or project that shares the group"
+     },
+     "entry": {
+      "type": "object",
+      "description": "The cost or payment as sharedcosts.costs.list.v1 gives it",
+      "properties": {
+       "id": {
+        "type": "string"
+       },
+       "what": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "id"
+      ]
+     },
+     "group": {
+      "type": "object",
+      "description": "The group as sharedcosts.groups.list.v1 gives it",
+      "properties": {
+       "id": {
+        "type": "string"
+       },
+       "name": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "id",
+       "name"
+      ]
+     }
+    },
+    "required": [
+     "message",
+     "place",
+     "entry",
+     "group"
+    ]
+   },
+   "sideEffect": "external",
+   "handler": "ui",
+   "preview": {
+    "kind": "text",
+    "template": "Writes down that {from} paid {to} {amount}, for everyone in the shared group"
+   },
+   "view": "main",
+   "timeoutMs": 60000,
+   "card": {
+    "kind": "other",
+    "undo": {
+     "state": "partly",
+     "note": "Teammates may have seen it"
+    },
+    "cost": {
+     "free": true
+    }
    }
   },
   {
@@ -4911,7 +5468,7 @@
        },
        "shared": {
         "type": "object",
-        "description": "Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only.",
+        "description": "Only for a group shared with a workspace or project: with whom and by whom. To change it, use the “team” actions, such as sharedcosts.team.cost.add.v1.",
         "properties": {
          "with": {
           "type": "string"
@@ -5293,7 +5850,7 @@
        },
        "shared": {
         "type": "object",
-        "description": "Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only.",
+        "description": "Only for a group shared with a workspace or project: with whom and by whom. To change it, use the “team” actions, such as sharedcosts.team.cost.add.v1.",
         "properties": {
          "with": {
           "type": "string"
@@ -5500,7 +6057,7 @@
        },
        "shared": {
         "type": "object",
-        "description": "Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only.",
+        "description": "Only for a group shared with a workspace or project: with whom and by whom. To change it, use the “team” actions, such as sharedcosts.team.cost.add.v1.",
         "properties": {
          "with": {
           "type": "string"
@@ -5721,7 +6278,7 @@
        },
        "shared": {
         "type": "object",
-        "description": "Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only.",
+        "description": "Only for a group shared with a workspace or project: with whom and by whom. To change it, use the “team” actions, such as sharedcosts.team.cost.add.v1.",
         "properties": {
          "with": {
           "type": "string"
@@ -5908,7 +6465,7 @@
        },
        "shared": {
         "type": "object",
-        "description": "Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only.",
+        "description": "Only for a group shared with a workspace or project: with whom and by whom. To change it, use the “team” actions, such as sharedcosts.team.cost.add.v1.",
         "properties": {
          "with": {
           "type": "string"
@@ -6095,7 +6652,7 @@
        },
        "shared": {
         "type": "object",
-        "description": "Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only.",
+        "description": "Only for a group shared with a workspace or project: with whom and by whom. To change it, use the “team” actions, such as sharedcosts.team.cost.add.v1.",
         "properties": {
          "with": {
           "type": "string"
@@ -6292,7 +6849,7 @@
        },
        "shared": {
         "type": "object",
-        "description": "Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only.",
+        "description": "Only for a group shared with a workspace or project: with whom and by whom. To change it, use the “team” actions, such as sharedcosts.team.cost.add.v1.",
         "properties": {
          "with": {
           "type": "string"
@@ -6484,7 +7041,7 @@
        },
        "shared": {
         "type": "object",
-        "description": "Only for a group shared with a workspace or project: with whom and by whom. It is changed in the open app only.",
+        "description": "Only for a group shared with a workspace or project: with whom and by whom. To change it, use the “team” actions, such as sharedcosts.team.cost.add.v1.",
         "properties": {
          "with": {
           "type": "string"
@@ -7257,9 +7814,83 @@
    },
    "sideEffect": "none",
    "handler": "worker"
+  },
+  {
+   "id": "sharedcosts.linked.items.v1",
+   "title": "Name groups and costs for a link",
+   "description": "For links between items of different apps: what the groups and costs with these keys are called, or which ones a few words find. Never an amount, or who owes what. Only Mini's own linking asks this. To find out more, use sharedcosts.costs.list.v1.",
+   "input": {
+    "type": "object",
+    "properties": {
+     "keys": {
+      "type": "array",
+      "maxItems": 100,
+      "items": {
+       "type": "string",
+       "maxLength": 120
+      },
+      "description": "The items to name, by their keys. One that is gone, or that the caller may not see, is left out of the answer."
+     },
+     "query": {
+      "type": "string",
+      "maxLength": 200,
+      "description": "In place of keys: words of the item's name."
+     },
+     "limit": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 20,
+      "description": "With query: the most to answer. 8 when left out."
+     },
+     "unattended": {
+      "type": "boolean",
+      "description": "Filled in by the Agent for a run that nobody is in. Leave it out."
+     }
+    },
+    "additionalProperties": false
+   },
+   "output": {
+    "type": "object",
+    "properties": {
+     "items": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "key": {
+         "type": "string"
+        },
+        "title": {
+         "type": "string"
+        },
+        "kind": {
+         "type": "string"
+        },
+        "detail": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "key",
+        "title",
+        "kind"
+       ]
+      }
+     }
+    },
+    "required": [
+     "items"
+    ]
+   },
+   "sideEffect": "none",
+   "handler": "worker"
   }
  ],
  "provides": [
+  {
+   "id": "linked.items",
+   "version": "1.0.0"
+  },
   {
    "id": "dates.items",
    "version": "1.0.0"

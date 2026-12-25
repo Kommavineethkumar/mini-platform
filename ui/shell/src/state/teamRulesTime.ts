@@ -4,7 +4,7 @@
 import type { CollabScope } from "@mini/types";
 import { CORE_APP } from "@mini/types/coreRoom";
 import { dayAfter, dayFor, dayLong, dayShort, spanWords } from "@mini/types/ruleDays";
-import { runId, runsOf } from "@mini/types/teamRules";
+import { runId, seenTo } from "@mini/types/teamRules";
 import { readCoreRoom } from "./coreRooms";
 import { teamOfRow } from "./itemDiscussions";
 import { dayKey } from "./starterSets";
@@ -52,7 +52,7 @@ async function inPlace(scope: CollabScope, today: string, more: { left: number }
     return day && rule.when.on === "time" && (rule.first ? day >= rule.first : rule.at < new Date(`${day}T00:00`).getTime()) ? [{ rule, each: rule.when, day }] : [];
   });
   if (!due.length) return true;
-  const seen = new Set(runsOf((await readCoreRoom(scope, "ruleruns"))?.entries ?? []).map((r) => r.id));
+  const seen = seenTo((await readCoreRoom(scope, "ruleruns"))?.entries ?? [], Date.now());
   let all = true;
   for (const { rule, each, day } of due) {
     const what = `time\u0000${day}`;

@@ -12,6 +12,8 @@ const HEADINGS: [RegExp, Part][] = [
   [/^(?:the )?(?:method|directions?|instructions?|steps|preparation|procedure|how to make(?: it)?|to make|cooking (?:method|instructions?|steps))$/i, "steps"],
   [/^(?:(?:cook|chef|recipe)(?:'s|’s)? )?(?:notes?|tips?|serving suggestions?|storage|to store)$/i, "notes"],
 ];
+/** "Tip: keeps 3 days in the fridge.": a note with its heading on the same line. */
+const NOTE_LINE = /^(?:(?:cook|chef|recipe)(?:'s|’s)? )?(?:notes?|tips?|serving suggestions?|storage|to store)\s*:\s*\S/i;
 /** Headings of what follows a recipe on a page and is no part of it. */
 const AFTER = /^(?:nutrition(?:al)?(?: (?:facts?|information|info|values?))?(?: \(?per serving\)?)?|(?:\d+ )?(?:comments?|reviews?)|leave a (?:comment|reply)|did you make this(?: recipe)?\??|you (?:may|might) also like|(?:more|related) recipes?)$/i;
 /** Lines a page puts around a recipe that say nothing about the food. */
@@ -84,13 +86,20 @@ export function readWhole(text: string, title = ""): Pasted {
   const headed = lines.some((l) => headingOf(l) === "ingredients"), stepsHeaded = lines.some((l) => headingOf(l) === "steps");
   let part: Part = "top", gap = false;
 
-  for (const line of lines) {
+  /** Whether the steps are over at this line: no numbered one follows, and where they have no numbers, nothing but more such notes. */
+  const stepsOver = (from: number): boolean => {
+    const rest = lines.slice(from).map(oneLine).filter(Boolean), end = rest.findIndex((l) => headingOf(l) || AFTER.test(bare(l))), left = end < 0 ? rest : rest.slice(0, end);
+    return !left.some(numbered) && (steps.filter(numbered).length > 1 || left.every((l) => NOTE_LINE.test(bare(l))));
+  };
+
+  for (const [at, line] of lines.entries()) {
     const t = oneLine(line);
     if (!t) { gap = true; continue; }
     const heading = headingOf(t);
     if (heading) { part = heading; gap = false; continue; }
     if ((part === "steps" || part === "notes" || part === "skip") && AFTER.test(bare(t))) { part = "skip"; continue; }
     if (part === "skip") continue;
+    if (part === "steps" && NOTE_LINE.test(bare(t)) && stepsOver(at)) part = "notes";
     // "Ingredients: 2 eggs, 100 g flour" on one line.
     const inline = /^ingredients?\s*:\s*(.+)$/i.exec(bare(t));
     if (inline?.[1]) { part = "ingredients"; out.ingredients.push(...inline[1].split(/,\s*(?=[\d½⅓⅔¼¾])|;\s*/).map(tidyLine).filter(Boolean)); continue; }

@@ -5,7 +5,7 @@ import type { CollabScope, MiniEvent } from "@mini/types";
 import { CORE_APP, type CoreEntry } from "@mini/types/coreRoom";
 import { goalId, goalsOf } from "@mini/types/teamGoals";
 import { pollsOf } from "@mini/types/teamPolls";
-import { LATE_DAYS, RULE_VIA, isEnding, offFor, runId, runsOf, type Ending } from "@mini/types/teamRules";
+import { LATE_DAYS, RULE_VIA, isEnding, offFor, runId, seenTo, type Ending } from "@mini/types/teamRules";
 import { readCoreRoom } from "./coreRooms";
 import { eventIn } from "./itemDiscussions";
 import { noteMade, pollSource, taskWords } from "./pollsStore";
@@ -55,7 +55,7 @@ async function inPlace(scope: CollabScope, more: { left: number }): Promise<void
   const rules = (await rulesFor(scope)).filter((r) => isEnding(r.when.on)), waits = (on: Ending) => rules.some((r) => r.when.on === on);
   if (!rules.length) return;
   const [goals, asked, runs, entries] = await Promise.all([waits("reached") ? readCoreRoom(scope, "goals") : null, waits("closed") ? readCoreRoom(scope, "asked") : null, readCoreRoom(scope, "ruleruns"), rulesIn(scope)]);
-  const now = Date.now(), polls = pollEnds(scope, asked?.entries ?? [], now), seen = new Set(runsOf(runs?.entries ?? []).map((r) => r.id));
+  const now = Date.now(), polls = pollEnds(scope, asked?.entries ?? [], now), seen = seenTo(runs?.entries ?? [], now);
   const ends = [...goalEnds(goals?.entries ?? [], now), ...polls.over].filter((e) => now - e.at < LATE_DAYS * 864e5);
   const next = [...polls.next, ...ends.map((e) => e.at)].map((t) => t + END_SETTLE_MS).filter((t) => t > now);
   if (next.length) lookAgain(scope, Math.min(...next) - now);

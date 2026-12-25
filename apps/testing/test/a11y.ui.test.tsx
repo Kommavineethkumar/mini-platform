@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 // What a screen reader is told: every control has a name, state is in words and not only in colour, and results are announced.
 import { afterEach, expect, it } from "vitest";
+import type { PageAnswer } from "../src/core/pages";
 import { json } from "./fakeHost";
 import { type Drawn, draw } from "./uiHarness";
 
@@ -47,4 +48,40 @@ it("says a failed check in its name, and no answer as an alert", async () => {
   v = await draw(() => { throw new Error("Connection refused"); }, { before: (m) => { const r = m.fromText("localhost:3000"); if ("req" in r) m.add(r.req); } });
   await v.send();
   expect(v.box.querySelector('[role="alert"] h2')?.textContent).toBe("Nothing answered at localhost:3000");
+});
+
+const said = () => v.all('[role="status"]').map((x) => x.textContent ?? "").filter(Boolean);
+
+it("says the answer when it comes, with how many checks failed, and not one that was there before", async () => {
+  v = await draw((w) => json({ a: 1 }, w.url.endsWith("/no") ? 500 : 200), { before: (m) => {
+    for (const [at, id] of [["https://a.test/ok", "one"], ["https://a.test/no", "two"]] as const) { const r = m.fromText(at); if ("req" in r) m.add({ ...r.req, name: id, checks: [{ id, on: "status", op: "is", value: "200" }] }); }
+  } });
+  await v.send();
+  expect(said()).toEqual(["Answer: 500 Server error. 1 of 1 check failed."]);
+  await v.press(v.button(/^one/));
+  expect(said()).toEqual([]);
+  await v.send();
+  expect(said()).toEqual(["Answer: 200 OK. Every check holds."]);
+  await v.press(v.button(/^two/));
+  expect(said()).toEqual([]);
+});
+
+it("says where a request or a collection went when it is moved", async () => {
+  v = await draw(undefined, { before: (m) => m.addPractice() });
+  await v.key(v.button(/^See the teas/), "ArrowDown", { altKey: true });
+  expect(said()).toEqual(["See the teas is now 2 of 4."]);
+  await v.press(v.button("More for See the teas"));
+  await v.press(v.all('[role="menuitem"]').find((x) => v.named(x).startsWith("Move up")) as HTMLElement);
+  expect(said()).toEqual(["See the teas is now 1 of 4."]);
+});
+
+it("says how a page check went once it is over", async () => {
+  v = await draw(undefined, { before: (m) => m.addPage({ id: "c1", name: "Sign up", host: "shop.example", steps: 2, blanks: [] }) });
+  const answer = (ok: boolean): PageAnswer => ({ ok, ms: 900, said: ok ? "Passed" : "Failed at step 2: no button", steps: [{ say: "Open shop.example", state: "passed", ms: 4 }, { say: "Click Join", state: ok ? "passed" : "failed", ms: 5 }], kept: {}, picture: false });
+  v.host.runPage = async () => answer(false);
+  await v.send();
+  expect(said()).toEqual(["Failed at step 2"]);
+  v.host.runPage = async () => answer(true);
+  await v.send();
+  expect(said()).toEqual(["Passed"]);
 });

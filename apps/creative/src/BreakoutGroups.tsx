@@ -10,6 +10,7 @@ import {
   joinId, joinsOf, LIMITS, minutesText, namesText, newBreakout, peopleAt, seatsOf, seatText, startText, TABLE_COUNTS, withNote, withTopics,
   type Breakout, type BreakoutJoin, type Group, type TableFill, type TableView,
 } from "./breakout";
+import { focusLost } from "./keepFocus";
 import type { Board, Entry, Item, Person } from "./model";
 import "./breakout.css";
 
@@ -219,6 +220,16 @@ export function BreakoutBar({ b, seat, people, fills, me, view, canRun, hueOf, o
   }, [b.note?.at]);
 
   const [noting, setNoting] = useState<string | null>(null);
+  // The note's field takes the keyboard once, as it opens: the bar is drawn again every second, and must not take it back
+  // from someone on their way to Send. Sent or put away, the keyboard is on the button that opened it.
+  const noteOpen = noting !== null;
+  const noteBox = useRef<HTMLInputElement>(null);
+  const hadNote = useRef(false);
+  useLayoutEffect(() => {
+    if (noteOpen) noteBox.current?.focus();
+    else if (hadNote.current && focusLost()) ref.current?.querySelector<HTMLElement>(".bo-note-open")?.focus({ preventScroll: true });
+    hadNote.current = noteOpen;
+  }, [noteOpen]);
   // Folded to its first line on this screen; never while a table is still to be picked.
   const [away, setAway] = useState(false);
   const folded = away && !picking;
@@ -243,7 +254,7 @@ export function BreakoutBar({ b, seat, people, fills, me, view, canRun, hueOf, o
         <span class="bo-clock" role="timer" aria-label={leftText(left)} title={leftText(left)}>{clockText(left)}</span>
         {canRun && <>
           <Button size="sm" kind="ghost" icon="plus" label={`Add ${minutesText(ADD_MINUTES)}`} onClick={onAddTime}>{`${ADD_MINUTES} min`}</Button>
-          <Button size="sm" kind="ghost" icon="send" expanded={noting !== null} onClick={() => setNoting(noting === null ? "" : null)}>Note</Button>
+          <Button size="sm" kind="ghost" icon="send" class="bo-note-open" expanded={noting !== null} onClick={() => setNoting(noting === null ? "" : null)}>Note</Button>
           <Button size="sm" icon="users" onClick={onBack}>Bring everyone back</Button>
         </>}
         {!picking && <StripFold what="the tables" folded={folded} onFold={setAway} />}
@@ -258,7 +269,7 @@ export function BreakoutBar({ b, seat, people, fills, me, view, canRun, hueOf, o
       {noting !== null && (
         <form class="bo-note-form" onSubmit={sendNote}>
           <input class="inp" aria-label="Note to every table" value={noting} maxLength={LIMITS.note} placeholder="Two minutes left: pick your best one."
-            ref={(el) => el?.focus()} onInput={(e) => setNoting((e.target as HTMLInputElement).value)}
+            ref={noteBox} onInput={(e) => setNoting((e.target as HTMLInputElement).value)}
             onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); setNoting(null); } }} />
           <Button size="sm" kind="primary" type="submit" disabled={!noting.trim()}>Send to every table</Button>
         </form>

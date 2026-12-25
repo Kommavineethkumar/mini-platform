@@ -37,14 +37,14 @@ export function PairEntry({ source, error }: { source: LinkSource; error?: strin
   const change = (value: string) => { const next = normalizeCode(value, "alphanumeric", CODE_LENGTH); setCode(next); if (next) setTyping(true); };
   return (
     <main class="pair-entry">
-      <form class="pair-card" onSubmit={(e) => { e.preventDefault(); if (ready) void submit(code); }} aria-label="Pair Remote">
+      <form class="pair-card" onSubmit={(e) => { e.preventDefault(); if (ready) void submit(code); }} aria-label="Connect this phone">
         <span class="pair-logo"><Icon name="qr" size={22} /></span>
         {browserOffline || unreachable
           ? <ConnectionPill state="offline" label="This phone" />
           : <span class="pair-status muted">Not connected yet</span>}
         <h1>Connect to your Mini</h1>
-        <p class="muted">On your computer, open Remote and choose <strong>Pair a phone</strong>. Scan the code with this phone, or type it here.</p>
-        <CodeInput key={attempt} label="Pairing code" length={CODE_LENGTH} alphabet="alphanumeric" value={code} onChange={change} onComplete={(v) => void submit(v)}
+        <p class="muted">On your computer, open Remote and choose <strong>Connect a phone</strong>. Scan the code with this phone, or type it here.</p>
+        <CodeInput key={attempt} label="Code from your computer" length={CODE_LENGTH} alphabet="alphanumeric" value={code} onChange={change} onComplete={(v) => void submit(v)}
           error={message && !typing ? true : undefined} autoFocus />
         {message && <p class="field-err pair-err" role="alert"><Icon name="warn" size={14} />{message}</p>}
         <button type="submit" class="big-btn" disabled={busy || !ready}>{busy ? "Connecting…" : "Connect"}</button>

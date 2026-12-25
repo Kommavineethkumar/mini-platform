@@ -224,7 +224,7 @@ export function BringDialog(p: BringDialogProps) {
             </tbody></table>}
             {knownWords(plan.known) && <p>{knownWords(plan.known)}</p>}
             {otherWords(b, plan.add).map((w) => <p key={w} class="brg-small">{w}</p>)}
-            {!personal && adds > 0 && <p class="brg-small">Everyone on this board sees them. {p.data.can.delete ? "You can take them back afterwards." : "You cannot delete tasks here, so only someone who manages this board could take them back."}
+            {!personal && adds > 0 && <p class="brg-small" data-tells>Everyone on this board sees them. {p.data.can.delete ? "You can take them back afterwards." : "You cannot delete tasks here, so only someone who manages this board could take them back."}
               {plan.left.some((l) => l.reason === "later") && ` A team’s board takes ${TEAM_MAX} at a time.`}</p>}
           </div>
           {b.unclearDate && <div class="brg-choice">

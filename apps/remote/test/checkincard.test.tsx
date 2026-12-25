@@ -77,7 +77,7 @@ describe("the card", () => {
     expect([boxes()[0].value, said(), button("Post").disabled]).toEqual(["All of it", "Not posted. Offline.", false]);
     answer = { ok: false, error: { code: "forbidden", message: "no" } } as RemoteCommandResult;
     await press("Post");
-    expect(said()).toContain("Pair it again with full access");
+    expect(said()).toContain("Connect it again with full access");
   });
   it("never carries what was written for one project over to another", async () => {
     await show(digest()); await press("Write one"); await type(0, "For Launch");

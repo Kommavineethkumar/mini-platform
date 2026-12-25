@@ -6455,7 +6455,7 @@
     {
       "id": "bills.linked.items.v1",
       "title": "Name bills for a link",
-      "description": "For links between items of different apps: what the bills with these keys are called, or which bills a few words find. Never an amount. Only Mini's own linking asks this. To find out more, use bills.bill.v1.",
+      "description": "For links between items of different apps: what the bills with these keys are called, or which bills a few words find: the person's own, and the subscriptions of the team in front. Never an amount. Only Mini's own linking asks this. To find out more, use bills.bill.v1, or bills.team.v1 for the team's.",
       "input": {
         "type": "object",
         "properties": {

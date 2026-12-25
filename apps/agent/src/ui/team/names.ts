@@ -2,7 +2,10 @@
 import type { CollabScope, Mini } from "@mini/sdk";
 import { useEffect, useState } from "preact/hooks";
 import { type Names, namesIn } from "../../core/team/names";
+import { ShareProblem } from "../../core/team/copy";
 import type { Row } from "../../core/team/shared";
+import { type Mate, matesIn } from "../../core/team/wants";
+import { teamName } from "./rooms";
 
 const FRESH_MS = 10 * 60_000, AGAIN_MS = 60_000;
 const bareId = (id: string) => id.slice(id.lastIndexOf("/") + 1);
@@ -12,6 +15,13 @@ const held = new WeakMap<Mini, Map<string, { at: number; names: Promise<Names | 
 export const membersOf = (mini: Mini, scope: CollabScope): Promise<unknown> => scope.account
   ? mini.portal.request<unknown>(scope.account, "GET", `${scope.projectId ? `/projects/${encodeURIComponent(bareId(scope.projectId))}` : `/workspaces/${encodeURIComponent(bareId(scope.workspaceId))}`}/members`).catch(() => undefined)
   : Promise.resolve(undefined);
+
+/** Who can be asked or told, as the team is now. */
+export async function matesFor(mini: Mini, scope: CollabScope): Promise<readonly Mate[]> {
+  const people = scope.self?.id ? matesIn(await membersOf(mini, scope), scope.self.id) : null;
+  if (!people) throw new ShareProblem(`Mini couldn't get the names of the people in ${teamName(scope)}. Try again.`);
+  return people;
+}
 
 /** Kept a while, and asked again sooner when there was no answer. */
 export function namesFor(mini: Mini, scope: CollabScope, now = Date.now()): Promise<Names | undefined> {

@@ -2,6 +2,7 @@ import type { ComponentChildren, ComponentType } from "preact";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { type PtySession, mini } from "@mini/sdk";
 import { FoldedRows, Rare } from "@mini/kit/src/foldedRows";
+import { textScaleNow } from "@mini/kit/src/textScale";
 import { Banner, Button, Checkbox, Dialog, EmptyPanel, ErrorNote, Icon, IconButton, MenuItem, MenuSep, Pill, Popover, RollingTally, Spinner, listStep, useListMotion, type DeskProject } from "@mini/kit";
 import { tookOf } from "./cmdLog";
 import { cmdPill, commandAlert, commandSaid, withTimes, type CmdRun } from "./cmdStatus";
@@ -1613,7 +1614,10 @@ export function App() {
     // A theme pack arrives as tokens on the root's style (sdk `pack`), not as a theme change: follow it, then repaint.
     const followPack = () => { if (followPackGround(document.documentElement.style)) live.current.forEach((s) => { s.refreshTheme(); }); };
     followPack();
-    const packWatch = typeof MutationObserver === "undefined" ? null : new MutationObserver(followPack);
+    // Mini's text size comes the same way, and the terminal's letters follow it.
+    let scale = textScaleNow();
+    const followText = () => { if (scale === textScaleNow()) return; scale = textScaleNow(); live.current.forEach((s) => { s.apply(settingsRef.current); }); };
+    const packWatch = typeof MutationObserver === "undefined" ? null : new MutationObserver(() => { followPack(); followText(); });
     packWatch?.observe(document.documentElement, { attributes: true, attributeFilter: ["style"] });
     // The host keeps its own copy of "keep terminals after quitting", since it decides at quit with this app maybe closed.
     // While the shells are taken the host's copy waits; it is sent again once access comes back.
@@ -1941,6 +1945,16 @@ export function App() {
   });
 
   const empty = sessions !== null && sessions.length === 0;
+  // The button that starts a shell is off while it starts, which takes the keyboard from it: back on it when no shell came. And once
+  // the last session is closed there is no terminal to go to: on to the way to a new one.
+  const startedFrom = useRef<HTMLElement | null>(null);
+  useLayoutEffect(() => {
+    const now = document.activeElement, was = startedFrom.current;
+    if (busy) { startedFrom.current = now instanceof HTMLElement && now.closest(".overlay") ? now : was; return; }
+    startedFrom.current = null;
+    if (!document.hasFocus() || (now && now !== document.body)) return;
+    if (was?.isConnected) was.focus(); else if (empty) screen.current?.querySelector<HTMLElement>(".overlay button:not([disabled])")?.focus();
+  }, [busy, empty]);
   // Nothing runs in a shell that is over. `exit` is a command that never says it ended, and its clock would go on for good.
   const seen = activeId && !active?.ended ? cmdRuns[activeId] : undefined, from = active?.cmdFrom, to = active?.cmdTo;
   const run = useMemo(() => seen && withTimes(seen, { ...(from ? { cmdFrom: from } : {}), ...(to ? { cmdTo: to } : {}) }), [seen, from, to]);

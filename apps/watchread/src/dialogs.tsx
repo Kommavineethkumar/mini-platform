@@ -10,11 +10,11 @@ import type { Dates, Deleted, Details } from "./worker";
 
 export function EditDialog({ row, usual, today, onSave, onClose }: { row: Row; usual: Usual; today: string; onSave: (fields: Details & Dates) => Promise<void>; onClose: () => void }) {
   const [draft, setDraft] = useState<Draft>(() => draftOf(row)), [began, setBegan] = useState(row.began ?? ""), [ended, setEnded] = useState(row.ended ?? "");
-  const [busy, setBusy] = useState(false), [missing, setMissing] = useState(false), [error, setError] = useState("");
-  const change = (part: Partial<Draft>) => { setDraft((d) => ({ ...d, ...part })); setMissing(false); setError(""); };
+  const [busy, setBusy] = useState(false), [missing, setMissing] = useState(0), [error, setError] = useState("");
+  const change = (part: Partial<Draft>) => { setDraft((d) => ({ ...d, ...part })); setMissing(0); setError(""); };
   async function save() {
     if (busy) return;
-    if (!draft.name.trim()) { setMissing(true); return; }
+    if (!draft.name.trim()) { setMissing((n) => n + 1); return; }
     setBusy(true); setError("");
     // Notes are written on the title's page.
     const { notes: _notes, ...fields } = fieldsOf(draft);

@@ -48,7 +48,7 @@ export function previewOf(path: string, text: string, size = new TextEncoder().e
   if (imageExt.has(extension)) return { kind: "image", size, summary: `${extension.toUpperCase()} image · ${formatBytes(size)}` };
   // A PDF is not text: never decode it here (no 1 MB limit, no "binary" dead end). The Reader app reads it.
   if (extension === "pdf") return { kind: "pdf", size, summary: `PDF document · ${formatBytes(size)}`, hint: "Read it with the Reader app: reader.text.v1 or reader.outline.v1 with this path." };
-  if (size > max) return { kind: "oversize", size, summary: `Preview limited to ${formatBytes(max)}.` };
+  if (size > max) return { kind: "oversize", size, summary: tooLarge(size) };
   // The host rejects malformed UTF-8; a literal U+FFFD is valid text, not a decode failure.
   if (text.includes("\0")) return { kind: "binary", size, summary: `Binary file · ${formatBytes(size)}` };
   if (["csv", "tsv"].includes(extension)) {
@@ -174,6 +174,8 @@ export function unifiedDiff(before: string, after: string, maxLines = 600): stri
 }
 
 // Step on what is shown: 1023.95 KB and up would round to "1024.0 KB", so it reads in MB.
+/** A file over the preview's limit, in words: how large it is, not the limit. */
+export const tooLarge = (size: number) => `At ${formatBytes(size)}, it is too large to show here.`;
 export const formatBytes = (bytes: number) => bytes < 1024 ? `${bytes} B` : bytes / 1024 < 1023.95 ? `${(bytes / 1024).toFixed(1)} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`;
 
 const toneCodeExt = new Set(["ts", "tsx", "js", "jsx", "mjs", "cjs", "rs", "py", "go", "rb", "java", "kt", "swift", "c", "h", "cpp", "cs", "sh", "css", "scss", "html", "vue", "svelte", "sql"]);
@@ -267,6 +269,10 @@ export function sortEntries<T extends Pick<FileEntry, "name" | "kind" | "size" |
   });
 }
 
+/** A folder as the host lists it: folders first and by name already, but letter by letter, which puts "photo 10" before "photo 2". */
+export const sortListing = <T extends Pick<FileEntry, "name" | "kind" | "size" | "mtime">>(rows: T[], by: SortBy): T[] =>
+  by === "name" && !rows.some((row) => /\d/.test(row.name)) ? rows : sortEntries(rows, by);
+
 /** What a search found, in the order of the list: names before words, or the newest or largest first. */
 export function sortFound<T extends { path: string; kind: string; size: number; mtime?: number; snippet?: string }>(rows: readonly T[], by: SortBy): T[] {
   if (by === "name") return [...rows].sort((a, b) => Number(a.snippet !== undefined) - Number(b.snippet !== undefined));
@@ -293,6 +299,7 @@ export function relativeTime(at: number | null | undefined, now = Date.now()): s
     ? { month: "short", day: "numeric" } : { year: "numeric", month: "short", day: "numeric" });
 }
 
+const many = (n: number): string => n.toLocaleString("en-US");
 /** A quiet line under the list: how many folders and files it shows and how much the files hold, like "2 folders · 5 files · 1.2 MB". */
 export function folderSummary(rows: readonly { kind: string; size: number }[]): string {
   let folders = 0, files = 0, bytes = 0;
@@ -301,14 +308,14 @@ export function folderSummary(rows: readonly { kind: string; size: number }[]): 
     else { files++; bytes += Number.isFinite(row.size) && row.size > 0 ? row.size : 0; }
   }
   const parts: string[] = [];
-  if (folders) parts.push(`${folders} ${folders === 1 ? "folder" : "folders"}`);
-  if (files) parts.push(`${files} ${files === 1 ? "file" : "files"}`, formatBytes(bytes));
+  if (folders) parts.push(`${many(folders)} ${folders === 1 ? "folder" : "folders"}`);
+  if (files) parts.push(`${many(files)} ${files === 1 ? "file" : "files"}`, formatBytes(bytes));
   return parts.join(" · ");
 }
 
 /** The same quiet line during a search: how many matches the list shows, like "3 matches". */
 export function matchSummary(count: number): string {
-  return count > 0 ? `${count} ${count === 1 ? "match" : "matches"}` : "";
+  return count > 0 ? `${many(count)} ${count === 1 ? "match" : "matches"}` : "";
 }
 
 /** `relativeTime` where a row has little room: "2 min ago" and "3 h ago", the words the kit's own lists use, so the name keeps more of its letters. */

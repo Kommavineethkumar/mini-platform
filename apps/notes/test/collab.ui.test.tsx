@@ -1515,21 +1515,21 @@ describe("Personal isolation", () => {
     await mount(teamScope("member"));
     const pill = async (words: string) => { await click(host.querySelector(".collab-pill")); await click(byText(words)); };
     const ask = () => document.querySelector('[role="dialog"]')?.textContent ?? "";
-    await pill("Fork to Personal"); await tick();
+    await pill("Start a new personal copy"); await tick();
     await pill("Back to team");
     // Nothing of mine in it: a new copy asks nothing.
-    await pill("Fork to Personal"); await tick();
+    await pill("Start a new personal copy"); await tick();
     expect(ask()).not.toContain("Replace your personal copy?");
     await click(host.querySelector(".item"));
     await type("Private idea");
     await pill("Back to team");
-    await pill("Fork to Personal"); await tick();
+    await pill("Start a new personal copy"); await tick();
     expect(ask()).toContain("You changed a note in it.");
     expect(titles()).toEqual(["Team plan"]);
     await click(byText("Open my copy")); await tick();
     expect(titles()).toEqual(["Private idea"]);
     await pill("Back to team");
-    await pill("Fork to Personal"); await tick();
+    await pill("Start a new personal copy"); await tick();
     await click(byText("Replace it")); await tick();
     expect(titles()).toEqual(["Team plan"]);
     expect(host.querySelector(".collab-pill")?.textContent).toContain("My copy");

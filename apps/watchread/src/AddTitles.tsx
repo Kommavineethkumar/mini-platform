@@ -1,7 +1,7 @@
 // Writing down what somebody told you about. One line is taken apart as it is typed, and every part of it can be changed before it is
 // kept; many lines at once are shown one under the other. The empty page has the same box, open.
 import { BusyButton, Button, Chip, ChipGroup, Dialog, Disclosure, ErrorNote, Field, NumberField, Segmented, Select, TextArea, textPx } from "@mini/kit";
-import { useMemo, useState } from "preact/hooks";
+import { useEffect, useMemo, useState } from "preact/hooks";
 import { explain } from "./api";
 import { dateText } from "./days";
 import type { Given } from "./listFile";
@@ -34,8 +34,9 @@ function UsualField({ label, value, usual, placeholder, onInput, onEnter }: { la
 
 export interface Usual { people: readonly string[]; places: readonly string[] }
 
-/** The fields of one title, for adding it and for changing it. */
-export function TitleFieldsBox({ draft, usual, missing, autoFocus, onChange, onEnter }: { draft: Draft; usual: Usual; missing?: boolean; autoFocus?: boolean; onChange: (part: Partial<Draft>) => void; onEnter: () => void }) {
+/** The fields of one title, for adding it and for changing it. `missing`: how often it was saved without its title, which takes the keyboard then. */
+export function TitleFieldsBox({ draft, usual, missing, autoFocus, onChange, onEnter }: { draft: Draft; usual: Usual; missing?: number; autoFocus?: boolean; onChange: (part: Partial<Draft>) => void; onEnter: () => void }) {
+  useEffect(() => { if (missing) document.querySelector<HTMLElement>('input[aria-invalid="true"]')?.focus(); }, [missing]);
   return <>
     <Field label="Title" value={draft.name} onInput={(name) => onChange({ name })} error={missing ? "Give the title, like “Dune”." : undefined} onEnter={onEnter} autoFocus={autoFocus ?? false} />
     <div class="wr-field"><span class="lbl">Kind</span><Segmented kind="choice" label="Kind" value={draft.kind} onChange={(kind) => onChange({ kind })} items={KINDS.map((k) => ({ value: k, label: KIND_WORD[k].one }))} /></div>
@@ -64,7 +65,7 @@ interface AddProps { rows: readonly Row[]; usual: Usual; today: string; /** The 
 /** What the box holds, and what would be added. */
 function useAdding({ rows, usual, today, kind = "film", start = "", onAdd, onAddMany }: AddProps) {
   const [text, setText] = useState(start), [changed, setChanged] = useState<Partial<Draft>>({}), [kinds, setKinds] = useState<Record<string, Kind>>({});
-  const [busy, setBusy] = useState(false), [missing, setMissing] = useState(false), [empty, setEmpty] = useState(false), [error, setError] = useState("");
+  const [busy, setBusy] = useState(false), [missing, setMissing] = useState(0), [empty, setEmpty] = useState(false), [error, setError] = useState("");
   const lines = useMemo(() => understandLines(text, { thisYear: Number(today.slice(0, 4)), from: usual.people, where: usual.places }), [text, usual, today]);
   const shelf = useMemo(() => new Shelf(rows), [rows]);
   const alone = lines.length === 1 ? lines[0]?.got : undefined, bare = !!alone && /^https?:\/\/\S+$/i.test(alone.name), got = alone && bare ? { ...alone, name: "", notes: alone.name } : alone, draft: Draft | null = got ? { ...EMPTY, kind, ...got, ...changed } : null;
@@ -85,18 +86,18 @@ function useAdding({ rows, usual, today, kind = "film", start = "", onAdd, onAdd
     if (!lines.length) { setEmpty(true); document.querySelector<HTMLElement>(".wr-box textarea")?.focus(); return; }
     // What is here already is said beside it.
     if (draft ? twin : !fresh.length) return;
-    if (draft && !draft.name.trim()) { setMissing(true); return; }
+    if (draft && !draft.name.trim()) { setMissing((n) => n + 1); return; }
     setBusy(true); setError("");
     try { await (draft ? onAdd({ ...placed(got), ...fieldsOf(draft) }) : onAddMany(fresh)); } catch (e) { setError(explain(e)); setBusy(false); }
   }
   return {
     text, draft, many, busy, bare, error, empty, missing, twin: twin && `${twin.name} is already here: ${standsIn(twin, today)}.`, at: got && draft?.kind === (got.kind ?? kind) ? atText(got) : undefined,
     label: many.length ? (fresh.length === 1 ? "Add 1 title" : `Add ${fresh.length} titles`) : "Add title", stuck: many.length ? !fresh.length : !!twin,
-    type: (v: string) => { setText(v); setError(""); setEmpty(false); if (!v.trim()) { setChanged({}); setMissing(false); } }, change: (part: Partial<Draft>) => { setChanged((c) => ({ ...c, ...part })); setError(""); if (part.name) setMissing(false); },
+    type: (v: string) => { setText(v); setError(""); setEmpty(false); if (!v.trim()) { setChanged({}); setMissing(0); } }, change: (part: Partial<Draft>) => { setChanged((c) => ({ ...c, ...part })); setError(""); if (part.name) setMissing(0); },
     keys: (e: KeyboardEvent) => {
-      // Enter adds one title; between many it starts a new line, as in any text.
+      // Enter adds one title; between many it starts a new line, as in any text, and Ctrl or Cmd with it adds them all.
       if (!(e.target as HTMLElement).closest(".wr-box")) return enterSaves(() => void save())(e);
-      if (e.key !== "Enter" || e.shiftKey || e.isComposing || e.repeat || many.length) return;
+      if (e.key !== "Enter" || e.shiftKey || e.isComposing || e.repeat || (many.length && !e.ctrlKey && !e.metaKey)) return;
       e.preventDefault();
       void save();
     },

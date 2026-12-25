@@ -125,8 +125,9 @@ export function App() {
 
   useEffect(() => mini.on("context", (c) => { setWorkspace(c.workspace); setOnTeam(false); setSharedKey(null); }), []);
   // The thing on show is one the whole team can open, so Mini gives it a discussion and "Hand to a teammate". A person's own never is.
-  useEffect(() => { mini.shared?.show(openShared ? { key: openShared.key, title: openShared.item.name } : null); }, [openShared?.key, openShared?.item.name]);
-  useEffect(() => { mini.shared?.linkable?.(open ? { key: mineKey(open.id), title: open.name } : null); }, [open?.id, open?.name]);
+  const shownShared = openShared && { key: openShared.key, title: openShared.item.name }, linkable = open ? { key: mineKey(open.id), title: open.name } : shownShared;
+  useEffect(() => { mini.shared?.show(shownShared ?? null); }, [shownShared?.key, shownShared?.title]);
+  useEffect(() => { mini.shared?.linkable?.(linkable ?? null); }, [linkable?.key, linkable?.title]);
   useEffect(() => mini.shared?.onOpen((key) => { const id = mineId(key); if (id !== null) setWanted(id); else setSent(key); }), []);
   useEffect(() => {
     if (!wanted || !list) return;

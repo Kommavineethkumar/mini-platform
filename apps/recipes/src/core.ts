@@ -3,6 +3,7 @@
 // A recipe is a reusable task: typed inputs, optional deterministic steps (app actions with templated input),
 // and an optional prompt for Mini's agent. A routine is a recipe with saved inputs on a schedule; the host's
 // `schedule` capability fires `recipes.routine.fire.v1`, which runs the steps headless and keeps a history.
+import { saidAt } from "./saidClock";
 import { type BotLookInfo, botLookOf } from "@mini/types";
 import type { KeptList, KeptListInput } from "@mini/sdk/kept";
 import type { NoteScheduleForm, NoteScheduleView } from "@mini/sdk/runs";
@@ -1222,13 +1223,13 @@ export function describeSchedule(f: ScheduleForm): string {
     case "event": return "When something happens";
     case "minutes": return Number(f.every) === 1 ? "Every minute" : `Every ${f.every} minutes`;
     case "hours": return Number(f.every) === 1 ? "Every hour" : `Every ${f.every} hours`;
-    case "daily": return `Daily ${f.at}`;
-    case "weekdays": return `Weekdays ${f.at}`;
+    case "daily": return `Daily ${saidAt(f.at)}`;
+    case "weekdays": return `Weekdays ${saidAt(f.at)}`;
     case "cron": return `Cron ${f.cron}`;
     default: {
       const d = scheduleDays(f);
-      if (d.length === 1) return `${DAYS[d[0]]}s ${f.at}`;
-      return `${d.map((x) => DAY_SHORT[x]).join(", ")} ${f.at}`;
+      if (d.length === 1) return `${DAYS[d[0]]}s ${saidAt(f.at)}`;
+      return `${d.map((x) => DAY_SHORT[x]).join(", ")} ${saidAt(f.at)}`;
     }
   }
 }
@@ -1289,7 +1290,7 @@ export function formatWhen(ms: number, tz: number, now: number, zone?: string): 
   const at = (x: number) => (z ? zonedParts(x, z) : localParts(x, tz));
   const p = at(ms);
   const today = at(now);
-  const hm = `${pad(p.h)}:${pad(p.min)}`;
+  const hm = saidAt(`${pad(p.h)}:${pad(p.min)}`);
   if (p.y === today.y && p.m === today.m && p.d === today.d) return `Today ${hm}`;
   const tm = civilAdd(today, 1); // the next calendar day, not 24 hours on: a day the clocks go back is 25 hours long
   if (p.y === tm.y && p.m === tm.m && p.d === tm.d) return `Tomorrow ${hm}`;
@@ -1536,6 +1537,7 @@ export type RecipesActions = {
   "recipes.note.runs.v1": { input: { noteId: string }; output: { runs: RunRecord[]; schedule: NoteScheduleView | null } };
   "recipes.note.schedule.v1": { input: NoteScheduleInput; output: { schedule: NoteScheduleView | null } };
   "recipes.kept.list.v1": { input: KeptListInput; output: KeptList };
+  "recipes.linked.items.v1": { input: { keys?: string[]; query?: string; limit?: number }; output: { items: import("@mini/sdk/linked").LinkedItem[] } };
 };
 
 /** `recipes.note.run.v1`: a recipe note's text, run as the recipe it defines (noteRuns.ts). */

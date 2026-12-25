@@ -116,9 +116,12 @@ describe("a failed save in Notes with Pre-mended", () => {
     // Nothing tries again by itself.
     await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
     expect(apiMocks.update).toHaveBeenCalledTimes(1);
+    must(button("Try again")).focus();
     await act(async () => { must(button("Try again")).click(); });
     await tick();
     expect(apiMocks.update).toHaveBeenCalledTimes(2);
+    // The card is gone with its button: the keyboard is back in the text.
+    expect(document.activeElement).toBe(editor());
     expect(apiMocks.update).toHaveBeenLastCalledWith("n_1", { text: "Plan\nfirst line\nmore" }, "local:ws_1", expect.any(Number));
     expect(card()).toBeNull();
     expect(host.querySelector(".foot")?.textContent).toContain("Saved");

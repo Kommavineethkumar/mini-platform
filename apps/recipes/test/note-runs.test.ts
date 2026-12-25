@@ -191,7 +191,7 @@ describe("recipes.kept.list.v1", () => {
   it("is declared as Notes finds it: read-only, answered by the worker, and kept.items is provided", () => {
     const a = manifest.actions.find((x) => x.id === "recipes.kept.list.v1");
     expect(a).toMatchObject({ sideEffect: "none", handler: "worker" });
-    expect((manifest as { provides?: unknown }).provides).toEqual([{ id: "kept.items", version: "1.0.0", features: ["list"] }]);
+    expect((manifest as { provides?: unknown }).provides).toEqual([{ id: "kept.items", version: "1.0.0", features: ["list"] }, { id: "linked.items", version: "1.0.0" }]);
     for (const id of [RUN_ACTIONS.recipe.run, RUN_ACTIONS.recipe.stop, RUN_ACTIONS.recipe.runs]) expect(manifest.actions.some((x) => x.id === id), id).toBe(true);
     expect(manifest.actions.find((x) => x.id === RUN_ACTIONS.recipe.run)?.sideEffect).toBe(manifest.actions.find((x) => x.id === "recipes.run.v1")?.sideEffect);
   });

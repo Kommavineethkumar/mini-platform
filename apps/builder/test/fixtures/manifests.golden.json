@@ -6,7 +6,7 @@
     "version": "0.1.0",
     "publisher": {
       "id": "acme",
-      "name": "Acme"
+      "name": "Made in Builder"
     },
     "description": "A focus timer with a notes box, and a Dashboard widget that shows today's minutes.",
     "icon": "icon.svg",
@@ -187,7 +187,7 @@
     "version": "0.1.0",
     "publisher": {
       "id": "acme",
-      "name": "Acme"
+      "name": "Made in Builder"
     },
     "description": "A focus timer with a notes box, and a Dashboard widget that shows today's minutes.",
     "icon": "icon.svg",
@@ -369,7 +369,7 @@
     "version": "0.1.0",
     "publisher": {
       "id": "acme",
-      "name": "Acme"
+      "name": "Made in Builder"
     },
     "description": "A focus timer with a notes box, and a Dashboard widget that shows today's minutes.",
     "icon": "icon.svg",
@@ -538,7 +538,7 @@
     "version": "0.1.0",
     "publisher": {
       "id": "acme",
-      "name": "Acme"
+      "name": "Made in Builder"
     },
     "description": "Save snippets, find one as you type and copy it. “Copy snippet” is also an action in the command bar.",
     "icon": "icon.svg",
@@ -670,7 +670,7 @@
     "version": "0.1.0",
     "publisher": {
       "id": "acme",
-      "name": "Acme"
+      "name": "Made in Builder"
     },
     "description": "Save snippets, find one as you type and copy it. “Copy snippet” is also an action in the command bar.",
     "icon": "icon.svg",
@@ -803,7 +803,7 @@
     "version": "0.1.0",
     "publisher": {
       "id": "acme",
-      "name": "Acme"
+      "name": "Made in Builder"
     },
     "description": "Save snippets, find one as you type and copy it. “Copy snippet” is also an action in the command bar.",
     "icon": "icon.svg",
@@ -890,7 +890,7 @@
     "version": "0.1.0",
     "publisher": {
       "id": "acme",
-      "name": "Acme"
+      "name": "Made in Builder"
     },
     "description": "Checks the endpoints you list every few minutes and puts an alert in the top bar when one is down.",
     "icon": "icon.svg",
@@ -1079,7 +1079,7 @@
     "version": "0.1.0",
     "publisher": {
       "id": "acme",
-      "name": "Acme"
+      "name": "Made in Builder"
     },
     "description": "Checks the endpoints you list every few minutes and puts an alert in the top bar when one is down.",
     "icon": "icon.svg",
@@ -1269,7 +1269,7 @@
     "version": "0.1.0",
     "publisher": {
       "id": "acme",
-      "name": "Acme"
+      "name": "Made in Builder"
     },
     "description": "Checks the endpoints you list every few minutes and puts an alert in the top bar when one is down.",
     "icon": "icon.svg",
@@ -1446,7 +1446,7 @@
     "version": "0.1.0",
     "publisher": {
       "id": "acme",
-      "name": "Acme"
+      "name": "Made in Builder"
     },
     "description": "Rank sprint tickets by impact over effort, save the list to your workspace, and let the agent do the same with a skill.",
     "icon": "icon.svg",
@@ -1582,7 +1582,7 @@
     "version": "0.1.0",
     "publisher": {
       "id": "acme",
-      "name": "Acme"
+      "name": "Made in Builder"
     },
     "description": "Rank sprint tickets by impact over effort, save the list to your workspace, and let the agent do the same with a skill.",
     "icon": "icon.svg",
@@ -1718,7 +1718,7 @@
     "version": "0.1.0",
     "publisher": {
       "id": "acme",
-      "name": "Acme"
+      "name": "Made in Builder"
     },
     "description": "Rank sprint tickets by impact over effort, save the list to your workspace, and let the agent do the same with a skill.",
     "icon": "icon.svg",
@@ -1841,7 +1841,7 @@
     "version": "0.1.0",
     "publisher": {
       "id": "acme",
-      "name": "Acme"
+      "name": "Made in Builder"
     },
     "description": "A checklist with two Dashboard widgets: what is still open, and how much is done.",
     "icon": "icon.svg",
@@ -2061,7 +2061,7 @@
     "version": "0.1.0",
     "publisher": {
       "id": "acme",
-      "name": "Acme"
+      "name": "Made in Builder"
     },
     "description": "A checklist with two Dashboard widgets: what is still open, and how much is done.",
     "icon": "icon.svg",
@@ -2282,7 +2282,7 @@
     "version": "0.1.0",
     "publisher": {
       "id": "acme",
-      "name": "Acme"
+      "name": "Made in Builder"
     },
     "description": "A checklist with two Dashboard widgets: what is still open, and how much is done.",
     "icon": "icon.svg",
@@ -2490,7 +2490,7 @@
     "version": "0.1.0",
     "publisher": {
       "id": "acme",
-      "name": "Acme"
+      "name": "Made in Builder"
     },
     "description": "A support-desk skill and bot for your team: saved replies, a case log, and rules for when to hand over.",
     "icon": "icon.svg",
@@ -2605,7 +2605,7 @@
     "version": "0.1.0",
     "publisher": {
       "id": "acme",
-      "name": "Acme"
+      "name": "Made in Builder"
     },
     "description": "A support-desk skill and bot for your team: saved replies, a case log, and rules for when to hand over.",
     "icon": "icon.svg",
@@ -2733,7 +2733,7 @@
     "version": "0.1.0",
     "publisher": {
       "id": "acme",
-      "name": "Acme"
+      "name": "Made in Builder"
     },
     "description": "A support-desk skill and bot for your team: saved replies, a case log, and rules for when to hand over.",
     "icon": "icon.svg",

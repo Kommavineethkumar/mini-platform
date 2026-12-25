@@ -49,6 +49,7 @@ import type { LayoutEditConnection } from "./layoutEdit";
 import { notifyLifecycle, setLifecycle } from "./lifecycle";
 import { installSelection, selectionPlace } from "./selection";
 import { installFirstFocus } from "./firstFocus";
+import { installPaneFocus } from "./paneFocus";
 import { installHiddenFocus } from "./hiddenFocus";
 import { installChromeWatch, installDismissWatch, installGlideKeys, installRecentsListener, installRunKeys, installShellKeys, installLabKeys } from "./shellKeys";
 import { isLabKey, isRunChord, isRunKey } from "@mini/types/shellKeys";
@@ -1005,7 +1006,7 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
       // Living seams: a drop the app takes is reported by kind (drags between panes), unless the app's own `mini.seam.watch` decides.
       if (!opts.standalone && e.document?.defaultView && !stopSeamDrops) stopSeamDrops = seam.watchDrops(e.document);
       // The first key pressed in this frame reaches the field the app focused as it opened (WebKit refuses that call until then).
-      if (!opts.standalone && e.document?.defaultView && !firstFocusOn) { firstFocusOn = true; tellFocus = installHiddenFocus(e.document); tellFocus(shown); installFirstFocus(e.document); }
+      if (!opts.standalone && e.document?.defaultView && !firstFocusOn) { firstFocusOn = true; tellFocus = installHiddenFocus(e.document); tellFocus(shown); installFirstFocus(e.document); installPaneFocus(() => bridge?.post("focus"), e.document); }
       // The shell's global shortcuts (⌘K and friends) still work while keyboard focus is in this frame.
       if (!opts.standalone && e.document?.defaultView && !stopShellKeys) stopShellKeys = installShellKeys(bridge, e.document, { pointHere: () => pointRt.here() });
       // A link that opens outside Mini opens on macOS too, where the window's navigation rule cancels it as a plain link.

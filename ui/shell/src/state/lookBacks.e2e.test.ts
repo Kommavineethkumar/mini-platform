@@ -74,6 +74,7 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("one starts it, three write, one reads, 
     // Cy makes a task of it for Ben, on the real board.
     scope = await be(cy);
     l = (await now(scope)).open[0];
+    const before = l;
     const who = (await taskPeople(scope)).find((p) => p.id === ben.id) ?? null;
     expect(await makeNext(scope, l, l.notes[2], "Agree on who reviews", who)).toBeNull();
     await readNext(scope);
@@ -81,6 +82,10 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("one starts it, three write, one reads, 
     expect([l.next.length, l.next[0].ref, standsOf(l.next[0], scope)]).toEqual([1, reviews.ref, { is: "open", title: "Agree on who reviews" }]);
     const board = (await cy.call("GET", `/portal/${scope.account}/${placePath(scope)}/board`)) as { board?: { columns: { id: string }[] }; tasks: { id: string; notes?: string }[] };
     expect(board.tasks.find((x) => x.id === l.next[0].task)).toBeTruthy();
+    // Ben had the form up for the same note from before that: he hears of hers instead of making it twice.
+    scope = await be(ben);
+    expect(await makeNext(scope, before, before.notes[2], "Choose who reviews", null)).toMatch(/^A teammate has just made a task of this: “Agree on who reviews”/);
+    expect((await now(scope)).open[0].next.length).toBe(1);
 
     // Vera, who only looks, and Gia, a guest, read all of it, and can write nothing.
     for (const p of [vera, gia]) {

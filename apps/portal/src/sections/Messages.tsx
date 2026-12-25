@@ -403,7 +403,14 @@ export function Messages() {
         // Known conversations with inline messages are already up-to-date; only refetch when new or missing inline payload.
         if (!known || !m) soon();
       }));
-      offs.push(mini.on("portal.resync", (e: any) => { if (ours(e)) soon(); }));
+      offs.push(mini.on("portal.resync", (e: any) => {
+        if (!ours(e)) return;
+        // What was corrected or taken back meanwhile is not told one by one: the lines and the kept copies are read again too.
+        fetched.current.clear();
+        book.missed();
+        setChanges((n) => n + 1);
+        soon();
+      }));
       // The last line of a conversation was corrected or taken back: read it again.
       offs.push(mini.on("portal.event", (e: any) => {
         const id = e?.targetId;
@@ -718,6 +725,8 @@ export function Messages() {
       </li>
     );
   };
+  // With no conversation at all there is nothing to search or sort.
+  const nothingYet = state === "ready" && !error && !convs.length && !q.trim() && !unreadOnly && kind === "all";
   const list = (
     <section ref={listRef} class="msg-list" aria-label="Conversations">
       <div class="msg-list-head">
@@ -728,7 +737,7 @@ export function Messages() {
         {/* With nothing here yet, "Start a conversation" below is the one to press. */}
         {starts && <Button size="sm" kind={state === "ready" && !error && !convs.length ? undefined : "primary"} icon="plus" onClick={() => setCreating("dm")}>New</Button>}
       </div>
-      <div class="msg-list-tools" role="search">
+      {!nothingYet && <div class="msg-list-tools" role="search">
         <div class="msg-search-row">
           <span class="msg-search"><Icon name="search" size={14} /><input ref={searchRef} class="inp" type="search" aria-label="Search conversations and messages" title="Search titles, members and what was written" placeholder="Search" value={q} onInput={(e) => setQ((e.target as HTMLInputElement).value)} />{slash && q === "" && <SlashHint what="search conversations" within />}</span>
           {brief && <TriageMenu t={triage} bots={bots} convs={convs} kind={kind} onKind={setKind} onPlace={() => { setAttention("all"); setKind("all"); }} />}
@@ -737,7 +746,7 @@ export function Messages() {
         </div>
         {brief ? convs.length > 0 && <TriageTabs t={triage} value={attention} unread={triage.inside.filter(c => unreadOf(c, me) > 0).length} onChange={setAttention} />
           : <Segmented<KindFilter> kind="choice" label="Show" value={kind} onChange={setKind} items={[{ value: "all", label: "All" }, { value: "channel", label: "Channels" }, { value: "dm", label: "Direct" }, { value: "mail", label: "Mail" }]} />}
-      </div>
+      </div>}
       {state === "loading" && <p class="msg-note"><Spinner /> Loading your conversations</p>}
       {state === "error" && <div class="msg-note"><ErrorNote error={error} /><Button size="sm" onClick={retryInitialList}>Try again</Button></div>}
       {state === "ready" && error && !s.offline && <div class="msg-note"><ErrorNote error={error} />
