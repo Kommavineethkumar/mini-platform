@@ -7,12 +7,12 @@ import { act } from "preact/test-utils";
 const REPORT = "# My month\n\nI spent €612[^spent]. My own words.\n\n[^spent]: [Spending](mini://open?app=dev.mini.spending), as shown there. Read 24 Dec 2026, 18:05.";
 const LATER = REPORT.replace("€612", "€712").replace("18:05", "19:05");
 const note = (id: string, text: string) => ({ id, text, title: text.split("\n")[0], pinned: false, createdAt: 1, updatedAt: 1 });
-const m = vi.hoisted(() => ({ kept: new Map<string, unknown>(), openView: vi.fn(), toast: vi.fn(), toastError: vi.fn(), invoke: vi.fn(), command: new Set<(c: { name: string; args?: unknown }) => void>(), update: vi.fn(), list: vi.fn() }));
+const m = vi.hoisted(() => ({ kept: new Map<string, unknown>(), openView: vi.fn(), openItem: vi.fn(() => true), toast: vi.fn(), toastError: vi.fn(), invoke: vi.fn(), command: new Set<(c: { name: string; args?: unknown }) => void>(), update: vi.fn(), list: vi.fn() }));
 vi.mock("../src/api", () => ({ api: { list: m.list, update: m.update, remove: vi.fn(), trash: vi.fn(async () => []), revisions: vi.fn(async () => []) }, explain: String }));
 vi.mock("@mini/sdk", () => ({ mini: {
   context: { workspace: "local:ws_1" }, settings: {}, view: { params: { noteId: "n_1" }, slot: "pane" },
   on: (name: string, cb: (c: { name: string }) => void) => { if (name === "command") m.command.add(cb); return () => m.command.delete(cb); },
-  handle: () => () => {}, sidebar: { on: () => () => {} }, ui: { setTitle: vi.fn(), toast: m.toast, toastError: m.toastError, openView: m.openView }, invoke: m.invoke,
+  handle: () => () => {}, sidebar: { on: () => () => {} }, ui: { setTitle: vi.fn(), toast: m.toast, toastError: m.toastError, openView: m.openView }, invoke: m.invoke, shared: { show() {}, linkable() {}, onOpen: () => () => {}, onInfo: () => () => {}, openItem: m.openItem },
   kv: { get: async (k: string) => m.kept.get(k), set: async (k: string, v: unknown) => { m.kept.set(k, v); } }, request: async () => [],
 } }));
 import { App } from "../src/App";
@@ -66,6 +66,23 @@ it("draws each mark as a number that leads to its source and back, and opens the
   expect(document.activeElement).toBe(mark);
   await press([...(source?.querySelectorAll("button") ?? [])].find((b) => b.textContent === "Spending"));
   expect(m.openView).toHaveBeenCalledWith({ app: "dev.mini.spending", view: "main" });
+});
+it("opens the very thing a figure is from, and only in the workspace the link is for", async () => {
+  const at = (link: string) => mount(`# T\n\nRent is €900[^r].\n\n[^r]: [Rent](mini://open?app=dev.mini.bills&item=${link}) in Bills, as shown there.`);
+  const source = () => [...host.querySelectorAll<HTMLButtonElement>(".preview .md-foot li button")].find((b) => b.textContent === "Rent");
+  await at("mine%3Ar");
+  await preview();
+  expect([source()?.title, host.querySelector(".preview .md-foot li")?.textContent]).toEqual(["Open Rent in Bills", "1Rent in Bills, as shown there. Back"]);
+  await press(source());
+  expect(m.openItem).toHaveBeenCalledWith({ app: "dev.mini.bills", key: "mine:r" });
+  expect(m.openView).not.toHaveBeenCalled();
+  render(null, host);
+  m.openItem.mockClear();
+  await at("s%3A9&ws=ws_other");
+  if (!source()) await preview();
+  await press(source());
+  expect(m.openItem).not.toHaveBeenCalled();
+  expect(m.toastError).toHaveBeenCalledWith("That item is in another workspace. Switch to it, then open the link again.");
 });
 it("says what was left and what could not be read", () => {
   expect(updatedWords({ changed: [], kept: [], notRead: [] })).toBe("Everything is up to date.");

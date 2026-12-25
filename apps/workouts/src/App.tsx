@@ -4,13 +4,14 @@ import { useBrought, windowOpen } from "@mini/bring/brought";
 import type { BroughtFile } from "@mini/bring/drop";
 import { mini } from "@mini/sdk";
 import { onBroughtFiles } from "@mini/sdk/broughtFile";
+import { mineId } from "@mini/sdk/linked";
 import { asksFirstStep, Button, Dialog, EmptyPanel, ErrorNote, openedFrom, Segmented, Select, Skeleton, type StackToast, Tabs, ToastStack, UNDO_WINDOW_MS, useFirstField, useKeepFocus, useSettle, SETTLE_SM, Waiting } from "@mini/kit";
 import type { RefObject } from "preact";
 import { homeWeek } from "@mini/types/region";
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { PlanOut, WorkoutOut } from "./answers";
 import { copyText } from "@mini/kit/src/copyText";
-import { call, type CurrentOut, type Desk, type ExerciseOut, messageOf, saveFile, type SetupOut, type StartFrom, type TakeBack } from "./api";
+import { call, type CurrentOut, type Desk, type ExerciseOut, isGone, messageOf, saveFile, type SetupOut, type StartFrom, type TakeBack } from "./api";
 import { ASIDE_TEXT, asideKeys, newlyAside } from "./aside";
 import { CopiesDialog } from "./CopiesDialog";
 import { dayOf } from "./days";
@@ -171,6 +172,20 @@ export function App() {
   };
   const home = (): void => { openers.current = []; setTrail([]); setTab("workouts"); top(); focusSoon(() => column.current?.querySelector<HTMLElement>("[role=tab][aria-selected=true]")); };
 
+  // One that is linked to something in another app, once the lists are here.
+  const [linked, setLinked] = useState<string | null>(null), typed = useRef(false);
+  useEffect(() => mini.shared?.onOpen(setLinked), []);
+  useEffect(() => {
+    if (linked === null || !data) return;
+    const id = mineId(linked), plan = data.plans.find((p) => p.id === id), missing = new Error("That workout is not there any more.");
+    const to = (there: Screen): void => { openers.current = []; setTrail([there]); setTab(plan ? "plans" : "workouts"); setToasts([]); top(); };
+    setLinked(null);
+    if (typed.current || windowOpen()) fail(new Error("Finish or close what is open in Workouts first."));
+    else if (plan) to({ at: "plan", plan });
+    else if (!id) fail(missing);
+    else call("workouts.get.v1", { id }).then(() => to({ at: "workout", id }), (e) => fail(isGone(e) ? missing : e));
+  }, [linked, data]);
+
   function start(from: StartFrom): void {
     call("workouts.start.v1", from).then((current) => { setData((d) => d && { ...d, current }); openers.current = []; setTrail([{ at: "now" }]); setToasts([]); top(); void refresh(); }).catch(fail);
   }
@@ -216,7 +231,7 @@ export function App() {
     );
   }
   const desk: Desk = {
-    today, units, setup: data.setup, exercises: data.exercises, busy: work !== null, tell, fail, refresh, start, say: setSaid,
+    today, units, setup: data.setup, exercises: data.exercises, busy: work !== null, tell, fail, refresh, start, say: setSaid, typing: (on) => { typed.current = on; },
     openWorkout: (id) => go({ at: "workout", id }), openExercise: (id) => go({ at: "exercise", id }), edit: (workout) => go({ at: "edit", workout }), remove: (w) => void remove(w),
   };
   const none = data.workouts.length === 0, startMenu = (e: MouseEvent): void => { if (data.plans.length) setMenu(under(e)); else start({}); };

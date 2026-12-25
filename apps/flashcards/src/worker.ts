@@ -2,6 +2,7 @@
 // decks.ts and schedule.ts, storage in store.ts; here inputs are checked and answers put together.
 import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
 import type { KeptList, KeptListInput } from "@mini/sdk/kept";
+import { linkedItems, mineKey, whoAsksLinked, type LinkedItem } from "@mini/sdk/linked";
 import type { LauncherAnswer, WidgetChoice, WidgetData } from "@mini/types";
 import {
   addCard, allCards, ANSWER_DAYS, at, begin, type Book, byName, type Card, type CardRow, CARD_ANSWERED, CARD_GONE, cardIn, changesAt, chunkOf, cleanCards, countAnswer, type Deck, DECK_GONE, deckId, deckRow, type DeckRow, DECKS_MAX, FIRST_DECK,
@@ -20,7 +21,8 @@ import { askedSource, sourceKey, type SourceRef } from "./source";
 import type { Waiting } from "./suggest";
 import { dismiss, keep, type KeptAnswer, look, type Look, type SourceState, sourcesOf, suggest, type Suggested, takeBack, waiting } from "./suggestRun";
 import { deleteDeck, editBooks, loadDecks, readBook, restoreDeck } from "./store";
-import { bringTogether, freeName, isDay, link, looked, newsOf, type Outgoing, touched } from "./team";
+import { bringTogether, freeName, indexProblem, INDEX_ROOM, isDay, link, type Listed, looked, newsOf, type Outgoing, touched } from "./team";
+import { roomHere } from "@mini/sdk/teamCopy";
 import { weekAhead } from "./widgetWeek";
 
 const APP = "dev.mini.flashcards";
@@ -70,6 +72,7 @@ export type Actions = {
   "flashcards.team.sync.v1": { input: { deck: string; id: string; cards: ({ id: string; mine?: boolean; sent?: boolean } & Pair)[]; all?: { ids: string[]; name: string }; write: boolean }; output: Outgoing };
   "flashcards.team.looked.v1": { input: { deck: string; cards: string[] }; output: { deck: DeckName } };
   "flashcards.team.pace.v1": { input: { deck: string; by?: number }; output: { deck: DeckName } };
+  "flashcards.linked.items.v1": { input: { keys?: string[]; query?: string; limit?: number; unattended?: boolean }; output: { items: LinkedItem[] } };
   "flashcards.launcher.find.v1": { input: { query?: string }; output: LauncherAnswer };
   "flashcards.widget.due.v1": { input: { deck?: string }; output: WidgetData };
   "flashcards.widget.decks.v1": { input: { deck?: string }; output: { choices: WidgetChoice[]; none?: string } };
@@ -441,6 +444,20 @@ export default defineWorker<Actions>({
   async "flashcards.kept.list.v1"(input, ctx) {
     const t = now(), limit = perDay(ctx.settings);
     return keptList(await loadDecks(ctx), (d) => readyIn(d, t, limit), input ?? {});
+  },
+
+  // Decks, never what is on a card or who shared one: the list it is shown in may be on a shared screen. What teammates
+  // share is named to the person alone: no action here tells an agent of it.
+  async "flashcards.linked.items.v1"(input, ctx) {
+    const person = whoAsksLinked(ctx.actor, ctx.task) === "person" && input?.unattended !== true;
+    const [decks, here] = await Promise.all([loadDecks(ctx), person ? roomHere(ctx, INDEX_ROOM, indexProblem) : null]);
+    // Found by a word, a shared deck that the person has too is one deck, theirs.
+    const has = (id: string) => input?.query !== undefined && decks.some((d) => d.team?.place === here?.place && d.team?.id === id);
+    const shared = (here?.entries ?? []).flatMap((e) => (e.id.startsWith("d:") && !has(e.id.slice(2)) ? [{ id: e.id.slice(2), ...(e.value as Listed) }] : []));
+    return linkedItems(input, [
+      ...decks.sort((a, b) => b.changedAt - a.changedAt).map((d) => ({ key: mineKey(d.id), title: d.name, kind: "Deck", detail: counted(d.total, "card") })),
+      ...shared.sort(byName).map((d) => ({ key: d.id, title: d.name, kind: "Deck", detail: `${counted(d.cards, "card")}, shared with the team` })),
+    ]);
   },
 
   async "flashcards.launcher.find.v1"(input, ctx) {

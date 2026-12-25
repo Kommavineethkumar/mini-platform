@@ -430,3 +430,50 @@ it("answers the launcher's search with the groups in use, by name and by who is 
   expect([launcherSearchOf(manifest)?.action, checkLauncherScreen(out)]).toEqual(["sharedcosts.launcher.find.v1", null]);
   expect(out.items).toMatchObject([{ title: "Flat", keywords: ["Ana", "Ben"], actions: [{ do: "open", view: "main", params: { group: out.items[0]?.id } }] }]);
 });
+
+describe("sharedcosts.linked.items.v1", () => {
+  const PERSON = { kind: "app", appId: "dev.mini.platform" }, AGENT = { kind: "agent", appId: "dev.mini.agent" };
+  const ask = (input: Actions["sharedcosts.linked.items.v1"]["input"], actor: object = PERSON, at = {}) => host.run<Actions["sharedcosts.linked.items.v1"]["output"]>(worker, "sharedcosts.linked.items.v1", input, { actor: actor as never, ...at });
+  it("names a group and a cost of one's own, with the day and never an amount or who paid", async () => {
+    const id = await goa(["Ana", "Ben"]);
+    const { entry } = await run("sharedcosts.cost.add.v1", { group: id, what: "Hotel", amount: 900, paidBy: "Ana", date: "2026-12-18" });
+    const paid = await run("sharedcosts.payment.add.v1", { group: id, from: "me", to: "Ana", amount: 300 });
+    const group = { key: `mine:${id}`, title: "Goa", kind: "Group" }, hotel = { key: `mine:${entry.id}`, title: "Hotel", kind: "Cost", detail: "Friday 18 December, Goa" };
+    expect(await ask({ keys: [`mine:${id}`, `mine:${entry.id}`, `mine:${paid.entry.id}`, id, entry.id, "mine:g_gone.x"] })).toEqual({ items: [group, hotel] });
+    expect(await ask({ query: "hotel" }, AGENT)).toEqual({ items: [hotel] });
+    await run("sharedcosts.entry.delete.v1", { id: entry.id });
+    expect(await ask({ keys: [`mine:${entry.id}`] })).toEqual({ items: [] });
+    await run("sharedcosts.group.delete.v1", { group: id });
+    expect(await ask({ keys: [`mine:${id}`] })).toEqual({ items: [] });
+  });
+  it("names a group the team shares only where it is shared, and not once that has ended", async () => {
+    const scope = "w:acc//ws1", here = { context: { account: "acc", workspace: "ws1" } }, groupOf = (id: string, project = "") => ({ v: 1, id, name: "Flat", currency: "INR", people: [{ id: "p1", name: "Asha" }], months: [], changed: 1, team: { scope: project ? `j:acc//ws1/${project}` : scope, project, place: "Mini HQ", by: { id: "u1", name: "Asha" }, self: "u2" } });
+    const kept = host.kvFor("ws1");
+    kept.set("group:g_flat", groupOf("g_flat")); kept.set("group:g_plan", groupOf("g_plan", "p1"));
+    const flat = { key: "g_flat", title: "Flat", kind: "Group", detail: "Shared with Mini HQ" };
+    expect(await ask({ keys: ["g_flat", "mine:g_flat", "g_plan"] }, PERSON, here)).toEqual({ items: [flat] });
+    expect((await ask({ query: "flat" }, AGENT, { context: { ...here.context, project: "p1" } })).items.map((i) => i.key)).toEqual(["g_plan"]);
+    expect(await ask({ keys: ["g_flat"] }, PERSON, { context: { account: "acc", workspace: "ws2" } })).toEqual({ items: [] });
+    kept.set(`collab/v1/t/${scope}/group.g_flat/access-removed`, true);
+    expect(await ask({ keys: ["g_flat"] }, PERSON, here)).toEqual({ items: [] });
+  });
+  it("reads the costs of no more groups than it needs, and none that is archived", async () => {
+    const make = async (name: string, what: string): Promise<{ id: string; cost: string }> => { const id = await goa(["Ana"], name); return { id, cost: (await run("sharedcosts.cost.add.v1", { group: id, what, amount: 10 })).entry.id }; };
+    const old = await make("Old trip", "Hotel"), flat = await make("Flat", "Hotel"), hotel = await make("Hotel week", "Hotel");
+    await run("sharedcosts.group.update.v1", { group: old.id, archived: true });
+    /** The groups whose own record or costs were asked for, by one ask. */
+    const reads = async (input: Actions["sharedcosts.linked.items.v1"]["input"]): Promise<{ keys: string[]; read: string[]; costs: string[] }> => {
+      const from = host.calls.length, { items } = await ask(input), asked = host.calls.slice(from).flatMap((c) => (c.op === "getMany" ? (c.args as { keys: string[] }).keys : c.op === "list" ? ["every group:"] : []));
+      const of = (start: string): string[] => [...new Set(asked.filter((k) => k.startsWith(start)).map((k) => k.split(":")[1] ?? ""))].sort();
+      return { keys: items.map((i) => i.key), read: asked.includes("every group:") ? ["every group"] : of("group:"), costs: of("costs:") };
+    };
+    // A group's name comes first, and is enough.
+    expect(await reads({ query: "hotel", limit: 1 })).toEqual({ keys: [`mine:${hotel.id}`], read: ["every group"], costs: [] });
+    expect(await reads({ query: "hotel", limit: 2 })).toEqual({ keys: [`mine:${hotel.id}`, `mine:${hotel.cost}`], read: ["every group"], costs: [hotel.id] });
+    expect(await reads({ query: "hotel" })).toEqual({ keys: [`mine:${hotel.id}`, `mine:${hotel.cost}`, `mine:${flat.cost}`], read: ["every group"], costs: [flat.id, hotel.id].sort() });
+    expect((await reads({ query: "old trip" })).keys).toEqual([`mine:${old.id}`]);
+    // By keys only the groups they name, an archived one too.
+    expect(await reads({ keys: [`mine:${old.cost}`, `mine:${flat.id}`] })).toEqual({ keys: [`mine:${flat.id}`, `mine:${old.cost}`], read: [old.id, flat.id].sort(), costs: [old.id] });
+  });
+  it("refuses another app", async () => { await expect(ask({ query: "goa" }, { kind: "app", appId: "dev.acme.spy" })).rejects.toMatchObject({ code: "forbidden" }); });
+});

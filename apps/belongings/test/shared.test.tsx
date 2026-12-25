@@ -738,13 +738,14 @@ it("opens the thing a teammate sent, or says that it is gone", async () => {
 
 describe("linked to something in another app", () => {
   const addOwn = async (name: string) => (await host.run<{ thing: { id: string } }>(worker, "belongings.add.v1", { name })).thing.id;
-  it("opens the person's own thing from its link, and offers only that one for linking", async () => {
+  it("opens the person's own thing or the team's from its link, and offers the one on show for linking", async () => {
     team.put("u1", "i:1", drill);
     const id = await addOwn("Kettle");
     await mount();
     await does(() => shell.open?.("i:1"));
     expect(text()).toContain("Everyone in Studio sees this page.");
-    expect(shell.linkable.filter(Boolean)).toEqual([]);
+    expect(shell.linkable.at(-1)).toEqual({ key: "i:1", title: drill.name });
+    expect(shell.shown.at(-1)).toEqual({ key: "i:1", title: drill.name });
     await does(() => shell.open?.(`mine:${id}`));
     expect(text()).not.toContain("Everyone in Studio sees this page.");
     expect(shell.linkable.at(-1)).toEqual({ key: `mine:${id}`, title: "Kettle" });

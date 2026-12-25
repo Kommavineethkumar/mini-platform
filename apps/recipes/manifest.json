@@ -2850,6 +2850,76 @@
       "handler": "worker"
     },
     {
+      "id": "recipes.linked.items.v1",
+      "title": "Name recipes and routines for a link",
+      "description": "For links between items of different apps: what the recipes and routines with these keys are called, or which ones a few words find. Never a prompt, a step or a run. What a team shares is told to the person alone. Only Mini's own linking asks this. To find out more, use recipes.list.v1 or recipes.routine.list.v1.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "keys": {
+            "type": "array",
+            "maxItems": 100,
+            "items": {
+              "type": "string",
+              "maxLength": 120
+            },
+            "description": "The items to name, by their keys. One that is gone, or that the caller may not see, is left out of the answer."
+          },
+          "query": {
+            "type": "string",
+            "maxLength": 200,
+            "description": "In place of keys: words of the item's name."
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 20,
+            "description": "With query: the most to answer. 8 when left out."
+          },
+          "unattended": {
+            "type": "boolean",
+            "description": "Filled in by the Agent for a run that nobody is in. Leave it out."
+          }
+        },
+        "additionalProperties": false
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "kind": {
+                  "type": "string"
+                },
+                "detail": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "key",
+                "title",
+                "kind"
+              ]
+            }
+          }
+        },
+        "required": [
+          "items"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
       "id": "recipes.kept.list.v1",
       "title": "List what Recipes keeps",
       "description": "Lists the recipes Recipes keeps (built-in ones and your own: title and description, never a prompt, a step or a run), as rows for Notes (kept.items v1). query narrows by plain words. Read-only.",
@@ -3388,6 +3458,10 @@
       "features": [
         "list"
       ]
+    },
+    {
+      "id": "linked.items",
+      "version": "1.0.0"
     }
   ],
   "capabilities": [

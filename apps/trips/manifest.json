@@ -4283,7 +4283,7 @@
     {
       "id": "trips.linked.items.v1",
       "title": "Name trips for a link",
-      "description": "For links between items of different apps: what the person's own trips with these keys are called and when they are, or which trips a few words find. Never a booking, a place or a note, and never a trip that a team shares. Only Mini's own linking asks this. To find out more, use trips.get.v1.",
+      "description": "For links between items of different apps: what the trips with these keys are called and when they are, the person's own and the ones that teammates share here, or which trips a few words find. Never a booking, a place or a note. Only Mini's own linking asks this. To find out more, use trips.get.v1.",
       "input": {
         "type": "object",
         "properties": {

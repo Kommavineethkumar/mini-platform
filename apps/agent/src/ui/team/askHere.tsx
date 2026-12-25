@@ -21,7 +21,7 @@ export function useAskHere(c: Controller | undefined, step: { id: string }, part
   const [asking, setAsking] = useState(false), [fresh, setFresh] = useState<string>();
   if (!c || !door || !conv || !on || !door.scope.capabilities.canWrite || !door.scope.self?.id || kindRefusal(conv) || placeRefusal(conv, door.scope)
     || Object.values(c.state.runs).some((r) => r.conversationId === conv.id && !runMayShare(r))) return {};
-  const asked = Object.entries(door.asks).filter(([, a]) => a.chat === conv.id && a.step === step.id);
+  const asked = Object.entries(door.asks).filter(([, a]) => a.chat === conv.id && a.step === step.id && a.over === undefined);
   const left = parts.filter((p) => p.prompt && !asked.some(([, a]) => a.part === p.id));
   return {
     ...(left.length ? { button: <Button size="sm" kind="ghost" haspopup="dialog" onClick={() => setAsking(true)}>Ask {door.team}…</Button> } : {}),

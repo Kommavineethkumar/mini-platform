@@ -353,6 +353,28 @@ describe("the team's things, where Belongings is not open", () => {
     kv.set(`${AT}/access-removed`, true);
     expect((await find()).sections).toBeUndefined();
   });
+  const linked = async (input: object, caller: object = HERE, actor: object = { kind: "app", appId: "dev.mini.platform" }) => {
+    const out = await host.run<{ items: { key: string }[] }>(worker, "belongings.linked.items.v1", input, { ...caller, actor } as object);
+    expect(misfit(out, (manifest.actions.find((a) => a.id === "belongings.linked.items.v1")?.output ?? {}) as Schema)).toBeNull();
+    return out.items;
+  };
+  const ownCamera = async () => (await host.run<{ thing: { id: string } }>(worker, "belongings.add.v1", { name: "Camera bag" }, HERE)).thing.id;
+  it("can be linked to items of other apps by the key a teammate's link has, beside my own, and never says who has one", async () => {
+    const id = await ownCamera(), mine = { key: `mine:${id}`, title: "Camera bag", kind: "Belonging" }, camera = { key: "i:2", title: "Camera", kind: "Belonging", detail: "Shared in Studio" };
+    kept("w:x", { kind: "want", ...asha, what: "Camera stand", on: "2026-12-22", by: "2026-12-30" });
+    expect(await linked({ keys: ["i:1", "i:2", mine.key, "i:9", "mine:2", "mine:i:2", "2", id, "w:x"] })).toEqual([mine, camera, { key: "i:1", title: "Projector", kind: "Belonging", detail: "Shared in Studio · Cellar" }]);
+    expect(await linked({ query: "camera" }, HERE, { kind: "agent" })).toEqual([mine, camera]);
+    await expect(linked({ query: "camera" }, HERE, { kind: "app", appId: "dev.acme.spy" })).rejects.toMatchObject({ code: "forbidden" });
+  });
+  it("are named for a link only where they are shared, and no more once I am off the team or was not there for long", async () => {
+    const own = `mine:${await ownCamera()}`, keys = async (caller?: object) => (await linked({ keys: [own, "i:2"] }, caller)).map((i) => i.key);
+    expect(await keys()).toEqual([own, "i:2"]);
+    for (const at of [{ context: { workspace: "ws" } }, { context: { ...HERE.context, workspace: "ws2" } }, { context: { ...HERE.context, project: "p1" } }]) expect(await keys(at)).not.toContain("i:2");
+    kv.set(`me:${SCOPE}`, { v: 1, id: "u2", on: "2026-11-20", in: "Studio" });
+    expect(await keys()).toEqual([own]);
+    kv.set(`me:${SCOPE}`, { v: 1, id: "u2", on: "2026-12-20", in: "Studio" }); kv.set(`${AT}/access-removed`, true);
+    expect(await keys()).toEqual([own]); expect((await linked({ query: "camera" })).map((i) => i.key)).toEqual([own]);
+  });
 });
 
 describe("belongings.linked.items.v1", () => {

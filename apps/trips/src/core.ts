@@ -6,6 +6,7 @@
 //
 // A trip a team shares is kept in the same two values, as a copy of what the team's room holds (team.ts), with `team` on its head. The
 // person's own packing list, what was taken out, and a code marked `mine` stay between them and this computer.
+import { mineKey } from "@mini/sdk/linked";
 import { addDays, agoText, aheadText, daysBetween, isDay, isTime, rangeText } from "./days";
 
 export const TRIPS_MAX = 300;
@@ -513,6 +514,9 @@ export function rowOf(t: Trip, today: string): TripRow {
   if (today > t.to) return { ...dated, status: "past", when: `Ended ${agoText(t.to, today)}` };
   return { ...dated, status: "now", when: days === 1 ? "Today" : `Day ${daysBetween(t.from, today) + 1} of ${days}` };
 }
+
+/** What a trip is called in a link (`mini.shared`, `trips.linked.items.v1`). The person's own keeps one key, whether they share it or not; one that a teammate shares has the key that everyone has for it. */
+export const linkKey = (r: Pick<TripRow, "id" | "shared">): string => (r.shared && !r.shared.mine ? r.id : mineKey(r.id));
 
 const ORDER: Record<Status, number> = { now: 0, ahead: 1, open: 2, past: 3 };
 /** The one that is on, then the next ones by date, then those without dates, then past ones, the latest first. Trips the person is

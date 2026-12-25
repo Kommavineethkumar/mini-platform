@@ -57,6 +57,37 @@
       "handler": "worker"
     },
     {
+      "id": "canvas.linked.items.v1",
+      "title": "Name boards for a link",
+      "description": "For links between items of different apps: what the boards with these keys are called, or which boards a few words find. Never what is on one. Only Mini's own linking asks this, for the person; an assistant gets none.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "keys": { "type": "array", "maxItems": 100, "items": { "type": "string", "maxLength": 120 }, "description": "The items to name, by their keys. One that is gone, or that the caller may not see, is left out of the answer." },
+          "query": { "type": "string", "maxLength": 200, "description": "In place of keys: words of the item's name." },
+          "limit": { "type": "integer", "minimum": 1, "maximum": 20, "description": "With query: the most to answer. 8 when left out." },
+          "unattended": { "type": "boolean", "description": "Filled in by the Agent for a run that nobody is in. Leave it out." }
+        },
+        "additionalProperties": false
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": { "key": { "type": "string" }, "title": { "type": "string" }, "kind": { "type": "string" }, "detail": { "type": "string" } },
+              "required": ["key", "title", "kind"]
+            }
+          }
+        },
+        "required": ["items"]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
       "id": "canvas.liveboard.apply.v1",
       "title": "Draw a task on the board",
       "description": "Draws the Agent's plan for one task as a frame on the team board that is open, and brings the frame up to date each time it is called: steps and their connectors, ideas, things noticed, notes, and links to other tasks' frames. Shapes people made are never touched. Answers applied: false when no team board is open or the board cannot take it. Needs the Canvas view to be open.",
@@ -956,7 +987,7 @@
   ],
   "roles": ["desktop", "server"],
   "minHost": "0.1.0",
-  "provides": [{ "id": "dates.items", "version": "1.0.0" }, { "id": "kept.items", "version": "1.2.0", "features": ["list", "about"] }, { "id": "page.links", "version": "1.0.0", "features": [] }, { "id": "work.here.canvas", "version": "1.0.0" }, { "id": "work.feedback.canvas", "version": "1.12.0", "features": ["answered", "update", "ask", "screen", "made", "boards", "talk-key", "talk-board", "board"] }],
+  "provides": [{ "id": "dates.items", "version": "1.0.0" }, { "id": "linked.items", "version": "1.0.0" }, { "id": "kept.items", "version": "1.2.0", "features": ["list", "about"] }, { "id": "page.links", "version": "1.0.0", "features": [] }, { "id": "work.here.canvas", "version": "1.0.0" }, { "id": "work.feedback.canvas", "version": "1.12.0", "features": ["answered", "update", "ask", "screen", "made", "boards", "talk-key", "talk-board", "board"] }],
   "consumes": [
     { "id": "work.here.canvas", "range": "^1.0.0", "optional": true },
     { "id": "work.here.creative", "range": "^1.0.0", "optional": true },

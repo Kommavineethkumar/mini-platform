@@ -127,3 +127,27 @@ it("are nowhere else: not in a personal workspace, another one, or one I may no 
   expect(await screen()).toMatchObject({ items: [] }); expect(await widget("tonight")).toMatchObject({ kind: "empty" });
   expect(await ask()).toMatchObject({ summary: expect.stringContaining("Open Cookbook here once") });
 });
+
+const linked = async (input: object, caller: object = HERE, actor: object = { kind: "app", appId: "dev.mini.platform" }) => {
+  const out = await run<{ items: { key: string }[] }>("cookbook.linked.items.v1", { ...caller, actor }, input);
+  expect(mismatch(out, manifest.actions.find((a) => a.id === "cookbook.linked.items.v1")?.output)).toBeNull();
+  return out.items;
+};
+it("can be linked to items of other apps by the key a teammate's link has, beside my own: the dishes and nothing else", async () => {
+  const { dish } = await run<{ dish: { id: string } }>("cookbook.dish.add.v1", HERE, { name: "Dal makhani", minutes: 60 });
+  const mine = { key: `mine:${dish.id}`, title: "Dal makhani", kind: "Dish", detail: "1 hour" }, theirs = { key: "dish:dal", title: "Dal", kind: "Dish", detail: "Shared in Studio" };
+  expect(await linked({ keys: ["dish:dal", mine.key, "dish:gone", "mine:dal", "mine:dish:dal", "dal", "dinner:one", "dishes", "dinners", "shopping"] })).toEqual([mine, theirs]);
+  expect(await linked({ query: "dal" }, HERE, { kind: "agent" })).toEqual([mine, theirs]);
+  expect(await linked({ query: "leftovers" })).toEqual([]);
+  await expect(linked({ query: "dal" }, HERE, { kind: "app", appId: "dev.acme.spy" })).rejects.toMatchObject({ code: "forbidden" });
+});
+it("are named for a link only where they are shared, and no more once I am off the team or was not there for long", async () => {
+  const { dish } = await run<{ dish: { id: string } }>("cookbook.dish.add.v1", HERE, { name: "Dal makhani" }), own = `mine:${dish.id}`;
+  const keys = async (caller?: object) => (await linked({ keys: [own, "dish:dal"] }, caller)).map((i) => i.key);
+  expect(await keys()).toEqual([own, "dish:dal"]);
+  for (const place of [HOME, { context: { ...HERE.context, workspace: "ws2" } }, { context: { ...HERE.context, project: "p1" } }]) expect(await keys(place)).not.toContain("dish:dal");
+  kv.set(`me:${SCOPE}`, { v: 1, id: "u2", on: "2026-11-20", in: "Studio" });
+  expect(await keys()).toEqual([own]);
+  kv.set(`me:${SCOPE}`, { v: 1, id: "u2", on: "2026-12-20", in: "Studio" }); kv.set(`${at("dishes")}/access-removed`, true);
+  expect(await keys()).toEqual([own]); expect((await linked({ query: "dal" })).map((i) => i.key)).toEqual([own]);
+});

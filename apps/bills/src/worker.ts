@@ -23,7 +23,7 @@ import type { Look } from "./pricePage";
 import { APP, remind } from "./remind";
 import { questionsFor } from "./asking";
 import { readCopies, readHere } from "@mini/sdk/teamCopy";
-import { type TeamCopy, teamList, type TeamSubs } from "./teamGlance";
+import { type TeamCopy, teamLinks, teamList, type TeamSubs } from "./teamGlance";
 import { entryProblem, ROOM, type Value, waiting } from "./teamSubs";
 import { readWas, stepFor, turned, withStep } from "./steps";
 import { follow, putThere, readSpent, SPENT, type SpendingState, stateOf, takeAway, takeOut, writeDue, written } from "./spending";
@@ -366,8 +366,9 @@ export default defineWorker<Actions>({
   // By name and day, never an amount: the list it is shown in may be on a shared screen.
   async "bills.linked.items.v1"(input, ctx) {
     whoAsksLinked(ctx.actor, ctx.task);
-    const { bills, cash, decided } = await readAll(ctx);
-    return linkedItems(input, overview(bills, cash, decided, today()).bills.map((b) => ({ key: mineKey(b.id), title: b.name, kind: "Bill", detail: b.group === "over" ? capital(b.when) : nextText(b) })));
+    const day = today(), [{ bills, cash, decided }, team] = await Promise.all([readAll(ctx), besides(ctx, day)]);
+    const own = overview(bills, cash, decided, day).bills.map((b) => ({ key: mineKey(b.id), title: b.name, kind: "Bill", detail: b.group === "over" ? capital(b.when) : nextText(b) }));
+    return linkedItems(input, [...own, ...(team ? teamLinks(team, day) : [])]);
   },
 
   async "bills.remind.v1"(_input, ctx) {

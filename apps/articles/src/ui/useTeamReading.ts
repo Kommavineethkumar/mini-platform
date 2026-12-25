@@ -2,6 +2,7 @@
 // personal workspace there is none, and nothing is opened. Nothing goes to the team but what the person sends with Share, and
 // their own "I've read this".
 import { type CollabScope, mini } from "@mini/sdk";
+import { mineKey } from "@mini/sdk/linked";
 import { useEffect, useMemo, useState } from "preact/hooks";
 import { articleKey, lostMarks, mayTakeOff, READING_MAX, READING_ROOM, readingProblem, type ReadingOp, type ReadingValue, readKey, readReading, type ReadingEntry, type TeamArticle, toShare } from "../core/teamReading";
 import { placeName, roomWords, useTeam, useTeamRoom } from "./useTeamRoom";
@@ -74,6 +75,12 @@ export function useOnShow(item: { key: string; title: string } | null): void {
   const key = item?.key, title = item?.title;
   useEffect(() => { mini.shared?.show(key && title ? { key, title } : null); }, [key, title]);
   useEffect(() => () => { mini.shared?.show(null); }, []);
+}
+
+/** "Linked items" for a page the person saved. Nobody else sees them, so a page the team reads too goes by its own key. */
+export function useLinkable(id: string | undefined, title: string | undefined): void {
+  useEffect(() => { mini.shared?.linkable?.(id && title ? { key: mineKey(id), title } : null); }, [id, title]);
+  useEffect(() => () => { mini.shared?.linkable?.(null); }, []);
 }
 
 export interface Talk { count: number; open: () => void }
