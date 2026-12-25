@@ -22,7 +22,9 @@ const ALONE_MAX = 3;
 /** With this many things that hold every word, looking for the words one by one would only add worse ones. */
 const ENOUGH = 3;
 /** Lists inside a thing (a trip's plan, a group's costs) read for one search. */
-const INSIDE_MAX = 5;
+const INSIDE_MAX = 25;
+/** Answers read from one list, where the app gives it in parts. */
+const PAGES_MAX = 5;
 const SNIPPET = 160;
 const ROWS = 12;
 /** The most things taken from one answer. */
@@ -127,6 +129,8 @@ interface AppSource {
   read?: string;
   /** What it could not look into, in words. */
   missed?: (out: unknown) => string[];
+  /** The call for the ones after these, where one answer does not hold them all. */
+  next?: (out: unknown, input: Obj) => Obj | undefined;
   /** What is inside the things listed, where the list only names them. */
   inside?: { action: string; calls: (out: unknown) => Obj[]; rows: (out: unknown) => Row[] };
 }
@@ -207,7 +211,7 @@ export const APP_SOURCES: readonly AppSource[] = [
     rows: (o) => list(o, "entries").map((e) => ({ title: str(e.what) || str(e.category), text: said(e.amount, str(e.currency), str(e.category), str(e.note)), ...at(e.date) })) },
   { app: "dev.mini.sharedcosts", action: "sharedcosts.groups.list.v1", calls: () => [{}],
     rows: (o) => list(o, "groups").map((g) => ({ title: str(g.name), text: said(Array.isArray(g.people) ? g.people : [], str(g.state)) })),
-    inside: { action: "sharedcosts.costs.list.v1", calls: (o) => list(o, "groups").map((g) => ({ group: str(g.id), limit: 200 })), rows: (o) => list(o, "entries").map((e) => ({ title: str(e.what), text: said(isObj(o) ? str(o.name) : "", str(e.about), str(e.note)), ...at(e.date) })) } },
+    inside: { action: "sharedcosts.costs.list.v1", calls: (o) => list(o, "groups").map((g) => ({ group: str(g.id), limit: 2000 })), rows: (o) => list(o, "entries").map((e) => ({ title: str(e.what), text: said(isObj(o) ? str(o.name) : "", str(e.about), str(e.note)), ...at(e.date) })) } },
   { app: "dev.mini.trips", action: "trips.list.v1", calls: () => [{}], read: "trips.get.v1",
     rows: (o) => list(o, "trips").map((t) => ({ title: str(t.name), text: said(str(t.dates) || str(t.when), str(t.places), str(t.note)), ...at(t.from), read: { trip: str(t.id) } })),
     inside: { action: "trips.get.v1", calls: (o) => list(o, "trips").map((t) => ({ trip: str(t.id) })), rows: (o) => {
@@ -230,7 +234,7 @@ export const APP_SOURCES: readonly AppSource[] = [
     rows: (o) => list(o, "results").map((r) => ({ title: str(r.page), text: str(r.excerpt), read: { title: str(r.page) } })) },
   { app: "dev.mini.capital", action: "capital.backlog.list.v1", calls: () => [{}],
     rows: (o) => list(o, "backlog").map((b) => ({ title: str(b.title), text: said(str(b.status), str(b.expectedOutput)) })) },
-  { app: "dev.mini.capital", action: "capital.hour.list.v1", kind: "Planned hours", calls: () => [{}],
+  { app: "dev.mini.capital", action: "capital.hour.list.v1", kind: "Planned hours", calls: () => [{ limit: 2000 }],
     rows: (o) => list(o, "hours").map((h) => ({ title: str(h.intention), text: said(str(h.startTime), str(h.category), str(h.status), str(h.expectedOutput)), ...at(h.date) })) },
   { app: "dev.mini.invoices", action: "invoices.list.v1", every: true, calls: (query) => [{ query, limit: ROWS }], read: "invoices.get.v1",
     rows: (o) => list(o, "invoices").map((i) => ({ title: said(str(i.client), str(i.number)), text: said(i.total, str(i.currency), str(i.stands), str(i.due) && `due ${str(i.due)}`), ...at(i.date), read: { id: str(i.id) } })) },
@@ -245,6 +249,7 @@ export const APP_SOURCES: readonly AppSource[] = [
       return [...list(o, "works"), ...list(o, "papers")].map((w) => ({ title: str(w.what), text: said(str(v.name), str(w.text), str(w.note)), ...at(w.day ?? w.until), read: { vehicle: str(v.id) } }));
     } } },
   { app: "dev.mini.workouts", action: "workouts.recent.v1", calls: () => [{ limit: 200 }], read: "workouts.get.v1",
+    next: (o, input) => (isObj(o) && str(o.next) ? { ...input, before: str(o.next) } : undefined),
     rows: (o) => list(o, "workouts").map((w) => ({ title: str(w.title) || str(w.name), text: said(list(w, "exercises").map((e) => `${str(e.name)} ${str(e.text)}`), str(w.note)), ...at(w.date), read: { id: str(w.id) } })) },
   { app: "dev.mini.workouts", action: "workouts.plan.list.v1", kind: "Workout plans", calls: () => [{}],
     rows: (o) => list(o, "plans").map((p) => ({ title: str(p.name), text: str(p.text) })) },
@@ -343,9 +348,12 @@ export async function searchApps(asked: Asked, d: SearchDeps): Promise<Search> {
   const seen = new Map<string, Seen>();
   const missed = new Set<string>();
   const terms = [...asked.terms, ...asked.also].map((t) => t.term);
+  const fits = (r: Row): number => { const low = `${r.title} ${r.text}`.toLowerCase().normalize("NFKC"); return terms.some((t) => low.includes(t)) ? 1 : 0; };
 
   const take = (s: AppSource, a: ActionInfo, rows: Row[], terms: readonly string[]) => {
-    for (const r of rows.slice(0, FROM_ONE)) {
+    // An app that gives all it has may give more than are kept: those with a word of the question first, so that none is cut for its place in the list.
+    const kept = rows.length > FROM_ONE ? [...rows].sort((x, y) => fits(y) - fits(x)).slice(0, FROM_ONE) : rows;
+    for (const r of kept) {
       if (!r.title) continue;
       const day = r.ms === undefined ? r.at : dayLabel(r.ms, d.tz), key = `${a.appId}:${r.read ? JSON.stringify(r.read) : ""}:${r.title}:${day ?? ""}`;
       const had = seen.get(key);
@@ -370,9 +378,21 @@ export async function searchApps(asked: Asked, d: SearchDeps): Promise<Search> {
       try { take(s, a, rows(r.output), found); for (const m of s.missed?.(r.output) ?? []) missed.add(m); hear("ok"); } catch { hear("failed"); }
       return r.output;
     };
-    const outs = await Promise.all(s.calls(query, d.now, terms).map((input) => answer(a, input, s.rows)));
+    const outs = await Promise.all(s.calls(query, d.now, terms).map(async (first) => {
+      const out = await answer(a, first, s.rows);
+      let last = out;
+      for (let input = s.next?.(out, first), n = 1; input && last !== undefined; input = s.next?.(last, input), n++) {
+        if (n === PAGES_MAX) { missed.add(`the older ones in ${name}`); break; }
+        last = await answer(a, input, s.rows);
+      }
+      return out;
+    }));
     const inside = s.inside && byId.get(s.inside.action);
-    if (s.inside && inside) await Promise.all(outs.flatMap((o) => (o === undefined ? [] : s.inside!.calls(o))).slice(0, INSIDE_MAX).map((input) => answer(inside, input, s.inside!.rows)));
+    if (s.inside && inside) {
+      const calls = outs.flatMap((o) => (o === undefined ? [] : s.inside!.calls(o)));
+      if (calls.length > INSIDE_MAX) missed.add(`what is inside ${calls.length - INSIDE_MAX} of the ${calls.length} in ${name}`);
+      await Promise.all(calls.slice(0, INSIDE_MAX).map((input) => answer(inside, input, s.inside!.rows)));
+    }
   };
 
   // Everything at once: the whole question of an app that takes one, all its words of an app that wants every one of them.
