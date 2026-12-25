@@ -1179,11 +1179,12 @@ export type BridgeMessage =
   | { mini: 1; type: "team"; team: TeamLook | null }
   | { mini: 1; type: "visibility"; visible: boolean }
   // Shared items (CONTRACT § 5, "Shared items"): app → shell, which item this view shows (`null`: none) and "open its discussion" or
-  // "hand it to a teammate"; shell → app, what the team has on it. `mini.shared`. `shared.open` (app → shell) opens an item in the app it belongs to. `shared.did` (app → shell) says the person changed the item on show, or the `item` it names, with a few words or none; `whole`: that item is the whole workspace's, also when the view works in a project. An older shell ignores what an app sends.
+  // "hand it to a teammate"; shell → app, what the team has on it. `mini.shared`. `shared.open` (app → shell) opens an item in the app it belongs to. `shared.did` (app → shell) says the person changed the item on show, or the `item` it names, with a few words or none; `whole`: that item is the whole workspace's, also when the view works in a project. `shared.gone` (app → shell) says the person took back an item of theirs: it is no longer shared. An older shell ignores what an app sends.
   | { mini: 1; type: "shared.show"; item: ShownItem | null }
   | { mini: 1; type: "shared.ask"; act: SharedAsk; to?: SharedTo }
   | { mini: 1; type: "shared.open"; app: string; key: string; context?: Context }
   | { mini: 1; type: "shared.did"; words?: string; item?: SharedItem; whole?: true }
+  | { mini: 1; type: "shared.gone"; key: string }
   // app → shell, the item this view shows that can be linked to items of other apps (docs/design/item-links.md), or `null`. An older shell ignores it.
   | { mini: 1; type: "shared.linkable"; item: SharedItem | null }
   | ({ mini: 1; type: "shared.info"; key: string } & SharedInfo)
