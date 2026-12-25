@@ -25,6 +25,7 @@ import { aboutSource } from "./about/source";
 import { addToMeeting, findMeeting, startMeeting, undoAdd, type MeetingStore } from "./meeting/serve";
 import { dateOf, datedTodos, dayOf, todosIn, type DatedTodo, type Todo } from "./todos/model";
 import { rewordIn, undoReword, wordsWithDay } from "./todos/move";
+import { unread } from "./unread";
 import { TODO_NOTE_KEY, WIDGET_LINES_TEXT, WIDGET_NOTES, WIDGET_TEXT, newTodoNote, noteChoices, tickIn, todoWords, todosWidget, undoTick, undoTodo, withTodo, withoutTodo } from "./todos/widget";
 import { lineLike, oneNoteChoices, oneNoteWidget } from "./onenote/widget";
 import { mayHoldTicked, tickedSince, type TickedTodo } from "./todos/ticked";
@@ -143,8 +144,6 @@ async function listKeys(ctx: WorkerCtx, prefix = KEY_PREFIX): Promise<string[]> 
 
 /** One whose words cannot be read (cut short, or written by a newer Notes) is left out of every list, so it never hides the rest. */
 const isNote = (n: unknown): n is Note => typeof (n as Note | null | undefined)?.text === "string";
-/** What is about to be written over must have been read: what was not is left as it is, and the person is told. */
-const unread = (what: string) => Object.assign(new Error(`${what} could not be read. Nothing was changed, and what was kept is still there. An update of Notes, or a backup, may bring it back.`), { code: "conflict" });
 /** Whether a note passes a `kind` filter: any note when none was asked for. */
 const ofKind = (n: Note, kind: NoteKind | undefined): boolean => kind === undefined || kindOf(n) === kind;
 

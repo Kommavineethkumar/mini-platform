@@ -70,15 +70,22 @@ const fillsOf = (ctx: WorkerCtx, v: Vehicle) => all(ctx, `fill:${part(v.id)}:`, 
 const worksOf = (ctx: WorkerCtx, v: Vehicle) => all(ctx, `work:${part(v.id)}:`, readWork);
 const papersOf = (ctx: WorkerCtx, v: Vehicle) => all(ctx, `${PAPERS}${part(v.id)}:`, readPaper);
 
-/** Lets go of what can no longer be brought back, with everything written down about a vehicle deleted that long ago. */
+/** Lets go of what can no longer be brought back, with everything written down about a vehicle deleted that long ago. A way back without a readable day may be of today: it stays. */
 async function prune(ctx: WorkerCtx): Promise<void> {
-  const old = (await prefix(ctx, BIN)).filter(({ value }) => !(Number((value as Kept | null)?.at) > Date.now() - BIN_DAYS * DAY_MS));
+  const old = (await prefix(ctx, BIN)).filter(({ value }) => { const at = (value as Kept | null)?.at; return typeof at === "number" && at <= Date.now() - BIN_DAYS * DAY_MS; });
   const keys = old.map((e) => e.key);
   for (const { value } of old) {
     const k = value as Kept | null;
     if (k?.key?.startsWith(CAR) && !k.now && !(await get(ctx, k.key))) for (const type of ["fill:", "work:", PAPERS]) keys.push(...(await prefix(ctx, `${type}${part(k.key)}:`)).map((e) => e.key));
   }
   for (let i = 0; i < keys.length; i += 400) await ctx.cap("storage.kv", "deleteMany", { keys: keys.slice(i, i + 400) });
+}
+
+/** What a change left alone stays as it is stored, also what cannot be read here. Only the import an entry came from is let go. */
+function over(raw: unknown, was: Entry | Vehicle | undefined, now: Entry | Vehicle): Entry | Vehicle {
+  const before = { ...was } as Record<string, unknown>, out = { ...now } as Record<string, unknown>;
+  for (const [k, v] of Object.entries(raw ?? {})) if (k !== "from" && before[k] === out[k]) out[k] = v;
+  return out as unknown as Entry | Vehicle;
 }
 
 /** Writes one record, or takes it away, together with the way back. Somebody quicker is never written over. */
@@ -126,7 +133,8 @@ export default defineWorker<Actions>({
     if (!was && cars.length >= VEHICLES_MAX) throw problem(`There is room for ${VEHICLES_MAX} vehicles.`);
     const now = makeVehicle(i as Given, was, `${CAR}${newId()}`, Math.max(Date.now(), ...cars.map((c) => c.at + 1)), hereCurrency());
     if (cars.some((c) => c.id !== now.id && c.name.toLowerCase() === now.name.toLowerCase())) throw problem(`There is already a vehicle called “${now.name}”. Give this one another name.`);
-    return write(ctx, now.id, was ? await get(ctx, now.id) : null, now, now.id, now.name, was ? `Change ${now.name} back` : `Take ${now.name} away again`);
+    const raw = was ? await get(ctx, now.id) : null;
+    return write(ctx, now.id, raw, over(raw, was, now), now.id, now.name, was ? `Change ${now.name} back` : `Take ${now.name} away again`);
   },
   async "vehicles.fill.v1"(i, ctx) {
     const { v, key, raw, was } = await target<Fill>(ctx, "fill", i, readFill), fills = await fillsOf(ctx, v), day = today();
@@ -136,7 +144,7 @@ export default defineWorker<Actions>({
     const works = await worksOf(ctx, v);
     checkOdometer(now, fills, works, v, day);
     const book = bookOf(v, [...fills.filter((f) => f.id !== key), now], works, [], day), row = book.fills.find((f) => f.id === key);
-    return write(ctx, key, raw, now, v.id, `${v.name}: ${row?.text ?? ""}`, was ? "Change the fill-up back" : "Take the fill-up away again");
+    return write(ctx, key, raw, over(raw, was, now), v.id, `${v.name}: ${row?.text ?? ""}`, was ? "Change the fill-up back" : "Take the fill-up away again");
   },
   async "vehicles.work.v1"(i, ctx) {
     const { v, key, raw, was } = await target<Work>(ctx, "work", i, readWork), works = await worksOf(ctx, v), day = today();
@@ -144,7 +152,7 @@ export default defineWorker<Actions>({
     if (there) return { id: there.id, vehicle: v.id, text, already: true, undo: null };
     room(was, works, "entries of work");
     checkOdometer(now, now.odometer === undefined ? [] : await fillsOf(ctx, v), works, v, day);
-    return write(ctx, key, raw, now, v.id, text, was ? "Change the work back" : "Take the work away again");
+    return write(ctx, key, raw, over(raw, was, now), v.id, text, was ? "Change the work back" : "Take the work away again");
   },
   async "vehicles.paper.v1"(i, ctx) {
     const { v, key, raw, was } = await target<Paper>(ctx, "paper", i, readPaper), papers = await papersOf(ctx, v), day = today();
@@ -153,7 +161,7 @@ export default defineWorker<Actions>({
     const text = `${v.name}: ${now.what}, ${paperRows([now], odometer, day, v)[0]?.text ?? ""}`;
     if (there) return { id: there.id, vehicle: v.id, text, already: true, undo: null };
     room(was, papers, "papers");
-    return write(ctx, key, raw, now, v.id, text, was ? `Change ${now.what} back` : `Take ${now.what} away again`);
+    return write(ctx, key, raw, over(raw, was, now), v.id, text, was ? `Change ${now.what} back` : `Take ${now.what} away again`);
   },
   async "vehicles.list.v1"(_i, ctx) {
     const cars = await vehiclesIn(ctx), day = today();
@@ -174,6 +182,7 @@ export default defineWorker<Actions>({
   async "vehicles.restore.v1"(i, ctx) {
     const id = typeof i?.id === "string" && i.id.startsWith(BIN) ? i.id : "", kept = id ? ((await get(ctx, id)) as Kept | null) : null;
     if (!kept) throw problem("That can no longer be brought back.", "not_found");
+    if (typeof kept.key !== "string" || kept.was === undefined || kept.now === undefined) throw problem("What was there before could not be read. Nothing was changed, and what was kept is still there. An update of Car and bike may bring it back.", "conflict");
     // Taking back a vehicle just added must not take along what was written down about it since.
     if (kept.was === null && kept.key.startsWith(CAR) && (await Promise.all(["fill:", "work:", PAPERS].map((type) => prefix(ctx, `${type}${part(kept.key)}:`)))).some((e) => e.length)) throw problem("Something is written down about this vehicle now. Delete the vehicle instead.", "conflict");
     const { swapped } = await ctx.cap<{ swapped: boolean }>("storage.kv", "compareExchangeMany", {

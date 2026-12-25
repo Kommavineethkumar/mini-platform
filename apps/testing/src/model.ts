@@ -8,7 +8,7 @@ import { practiceSet } from "./core/practice";
 import { copyReq, newCollection, newReq } from "./core/request";
 import { type Deps, type Outcome, type RunResult, judge, runAll, runOne } from "./core/run";
 import { scrubReq, secretValue } from "./core/secrets";
-import { type Place, changeBook, dropCollection, loadBooks, loadCollections, loadPlace, loadValues, saveCollection, saveOrder, savePlace, savePretend, saveTable, saveValues, type Tabled } from "./core/store";
+import { type Place, changeBook, dropCollection, loadBooks, loadCollections, loadPlace, loadValues, orderKept, saveCollection, saveOrder, savePlace, savePretend, saveTable, saveValues, type Tabled } from "./core/store";
 import { type Answer, type Collection, type NamedValue, type Req, type ValueSet, type Values, newId } from "./core/types";
 import { type Lookup, lookIn } from "./core/values";
 import { readCurl, looksLikeCurl } from "./core/curl";
@@ -118,7 +118,7 @@ export class Tests {
   }
   /** While an address is being typed nothing is written: a password in it may not look like one yet. */
   hold(on: boolean): void { this.held = on; if (!on) void this.flush(); }
-  async flush(): Promise<void> { await Promise.all([...this.dirty.keys()].map((id) => this.write(id))); }
+  async flush(): Promise<void> { await Promise.all([orderKept(), ...[...this.dirty.keys()].map((id) => this.write(id))]); }
   private async write(id: string): Promise<void> {
     clearTimeout(this.dirty.get(id) || undefined);
     this.dirty.delete(id);
