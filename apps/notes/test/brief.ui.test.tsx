@@ -226,8 +226,11 @@ describe("brief screen", () => {
     const a = await mount(ada), b = await mount(ben);
     const before = portal.log.length;
     if (offline) {
+      // The line that says so was there before its words.
+      const standing = a.host.querySelectorAll('.brief > [role="status"]')[1];
+      expect(standing?.textContent).toBe("");
       ada.offline();
-      await vi.waitFor(() => expect(a.host.textContent).toContain("Offline: edits wait"));
+      await vi.waitFor(() => expect(standing?.textContent).toContain("Offline: edits wait"));
     }
     await act(() => { button(a.host, "Edit Goal").click(); });
     await type(must(a.host.querySelector<HTMLTextAreaElement>(".brief-editor textarea")), "A revised pilot plan.");
@@ -430,6 +433,7 @@ describe("brief screen", () => {
     await key(selected, "ArrowDown", { altKey: true });
     await settle();
     expect(status.textContent).toBe("Moved Goal down.");
+    await vi.waitFor(() => expect(document.activeElement).toBe(selected));
     expect(portal.log).toHaveLength(before + 1);
     expect(orderedSections(b.room()).map((s) => s.heading)).toEqual(["Risks", "Goal"]);
 
@@ -1307,7 +1311,10 @@ it("retries opening a Notes project brief without changing its shared sections",
   await vi.waitFor(() => expect(host.textContent).toContain("Synthetic brief is temporarily unavailable"));
   expect(buttons(host, "Add section")).toHaveLength(0);
   const retry = button(host, "Retry opening brief");
+  retry.focus();
   await act(() => { retry.click(); retry.click(); });
+  // Retry went with its own press.
+  expect(document.activeElement).toBe(host.querySelector(".brief-title"));
   await vi.waitFor(() => expect(buttons(host, "Edit Goal")).toHaveLength(1));
   expect(open).toHaveBeenCalledTimes(2);
   expect(host.textContent).not.toContain("Synthetic brief is temporarily unavailable");
@@ -1377,7 +1384,9 @@ it("reloads only kept brief drafts after a private device read fails", async () 
   expect(a.host.textContent).toContain("Couldn't read kept drafts on this device.");
   expect(a.host.textContent).not.toContain("Kept drafts");
   const retry = button(a.host, "Retry kept drafts");
+  retry.focus();
   await act(() => { retry.click(); retry.click(); });
+  expect(document.activeElement).toBe(a.host.querySelector(".brief-title"));
   expect(list).toHaveBeenCalledTimes(2);
   expect(buttons(a.host, "Retry kept drafts")).toHaveLength(0);
   await act(async () => { finish(); await pending; });
@@ -1429,6 +1438,7 @@ it("clears only the failed local-draft Save feedback after a confirmed retry", a
   await type(must(a.host.querySelector("textarea")), local);
   await act(() => button(b.host, "Delete Goal").click());
   await act(() => button(b.host, "Delete section").click());
+  await vi.waitFor(() => expect(b.host.querySelector('[role="status"]')?.textContent).toBe("Deleted Goal."));
   await vi.waitFor(() => expect(a.host.textContent).toContain("This section was deleted"));
   const before = portal.log.length;
   const first = put.mock.calls.length;

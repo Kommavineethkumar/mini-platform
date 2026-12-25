@@ -219,7 +219,8 @@ export function RewriteView({ tabId, article, prefs, condenser, isPrivate }: {
                 </details>
               )}
             </article>
-            <aside ref={srcEl} class="rw-src" aria-label="The original">
+            {/* biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling block must take focus so the keyboard can scroll it. */}
+            <aside ref={srcEl} class="rw-src" aria-label="The original" tabIndex={0}>
               <div class="rw-cap">The original</div>
               {article.blocks.map((b, bi) => {
                 const ss = rw.sentences.filter((s) => s.block === bi);

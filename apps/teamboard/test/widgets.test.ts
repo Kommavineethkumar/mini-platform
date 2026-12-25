@@ -39,6 +39,9 @@ describe("Board widgets", () => {
     expect(w).toMatchObject({ value: 3, subtitle: "due, 1 overdue", glance: { text: "3 due, 1 overdue", icon: "flag" } });
     expect(w.footer).toBeUndefined();
     expect(dueSoonWidget(board([task("t4", "todo", "2026-12-30")]), { days: 3 }, NOW)).toMatchObject({ kind: "empty" });
+    // two years of leftovers do not push today off the card
+    const backlog = board([task("old", "todo", "2024-11-01"), task("older", "todo", "2024-10-01"), task("slipped", "todo", "2026-11-04"), task("now", "todo", "2026-11-07"), task("next", "todo", "2026-11-09")]);
+    expect(dueSoonWidget(backlog, undefined, NOW)).toMatchObject({ subtitle: "due, 3 overdue", items: ["slipped", "now", "next", "old", "older"].map((id) => ({ id })) });
     const cut = dueSoonWidget(board([task("t4", "todo", "2026-12-30"), task("t6", "todo", "2026-12-31")]), { days: 60, limit: 1 }, NOW);
     expect(cut.items).toHaveLength(1);
     expect(cut).toMatchObject({ value: 2 }); // the card itself says "+1 more"

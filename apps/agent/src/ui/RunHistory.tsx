@@ -13,6 +13,7 @@ import type { Controller } from "./controller";
 import { downloadText } from "./export";
 import { SaveForReplay } from "./SaveForReplay";
 import { hookBy, hookDid } from "./hookWords";
+import { onToNew } from "./keyFocus";
 import { shownMasked, stepTitleMasked } from "./numbersShown";
 import { StepList } from "./parts";
 import { historyOf, type HistoryKind, type HistoryLine } from "./run/history";
@@ -112,7 +113,7 @@ export function RunHistory({ c, run }: { c: Controller; run: Run }) {
         ? <p class="muted rh-gone">You deleted the details of this run. Its answer, time and cost are still here.</p>
         : h.lines.length > 0 && (
           <>
-            {earlier > 0 && <Button size="sm" kind="ghost" onClick={() => setAll(true)}>Show {earlier} earlier</Button>}
+            {earlier > 0 && <Button size="sm" kind="ghost" onClick={(e) => { onToNew(e, ".rh", "button.rh-row", 0); setAll(true); }}>Show {earlier} earlier</Button>}
             <ol class="rh-lines">{lines.map((l) => <Line key={l.key} c={c} run={run} line={l} />)}</ol>
           </>
         )}

@@ -3,7 +3,7 @@
 import type { Question, Sheet } from "../types";
 import { keysOf, NUMBER, once, wordsOf } from "./cells";
 import { canAdd, canAverage, fits } from "./fits";
-import { calendarOf, split } from "./groups";
+import { calendarOf, everyFor, split } from "./groups";
 import { keep, values } from "./rows";
 import { isId, isLevel, isMoneyColumn, isWho, outgoing, single, splitName, spread } from "./names";
 
@@ -54,7 +54,9 @@ function make(sheet: Sheet): Question[] {
   // Money in and money out added together say little; what went out is what people look for.
   const went = outgoing(sheet), spent: Question["only"] = went && figures[0] && isMoneyColumn(sheet, figures[0].i) ? [{ column: went.col, is: "any", values: [went.value] }] : [];
   const out: Question[] = [], add = (q: Question): void => {
-    const checked = fits(sheet, q);
+    const checked = fits(sheet, q), by = checked?.by;
+    // It is offered in words ("each month"), so it stays by the month when a row more or less would call for another step.
+    if (by && sheet.columns[by.column].kind === "date") by.every ??= everyFor(sheet, by.column, keep(sheet, checked.only));
     if (checked && !out.some((o) => JSON.stringify(o) === JSON.stringify(checked))) out.push(checked);
   };
   const by = (k: { i: number; different: number }): Pick<Question, "by" | "order" | "top"> => ({ by: { column: k.i }, ...(calendarOf(sheet, k.i) ? { order: "own" } : { order: "most", ...(k.different > MANY ? { top: 10 } : {}) }) });

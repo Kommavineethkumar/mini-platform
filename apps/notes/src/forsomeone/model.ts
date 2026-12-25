@@ -66,7 +66,7 @@ export interface Choice {
 export const firstChoice = (offer: Offer): Choice => ({ notes: new Set(offer.pieces.filter((p) => p.why === "open" || p.why === "linked").map((p) => p.id)), partsOff: new Set(), ticked: false, open: true });
 
 const LINK = new RegExp(`(\`+)[\\s\\S]*?\\1|${WIKI_LINK}`, "g");
-const TAG = new RegExp(`(^|[^\\w&/#])#(${TAG_BODY})`, "g");
+const TAG = new RegExp(`(^|[^\\w&/#])#(${TAG_BODY})`, "gu");
 const PUNCTUATION = /[\s,;.·|–-]/g;
 const indent = (l: string): number => l.length - l.trimStart().length;
 

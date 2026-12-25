@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Button, Checkbox, Dialog, Empty, ErrorNote, Field, ListRow, Skeleton } from "@mini/kit";
 import type { CollabScope } from "@mini/types";
+import { SaidWhenSettled } from "../pages/common/said";
 import { GOALS_MAX, GOAL_TITLE, LINKS_MAX, cleanGoal, dueWords, farOf, farWords, inside, isLate, sameGoal, type Far, type Goal, type GoalWords, type Piece } from "../state/goals";
 import { closeGoals, dropGoal, goalsRead, goalsSheet, keepGoal, markReached, readGoals, undoGoal, type Goals, type Kept } from "../state/goalsStore";
 import { openLooks } from "../state/lookBackStore";
@@ -159,6 +160,7 @@ function Form({ words, read, rows, word, now, busy, onChange }: { words: GoalWor
     { key: "shelf", name: "On the team shelf, to have at hand", all: rows.map((r) => ({ id: r.id, title: r.title, ...(r.app ? { sub: r.app } : {}) })) },
   ];
   const total = groups.reduce((n, g) => n + g.all.length, 0), linked = words.tasks.length + words.milestones.length;
+  const fitting = groups.reduce((n, g) => n + g.all.filter(fits).length, 0);
   const set = (key: "milestones" | "tasks" | "shelf", id: string, on: boolean) => onChange({ ...words, [key]: on ? [...words[key].filter((x) => x !== id), id].slice(-LINKS_MAX) : words[key].filter((x) => x !== id) });
   return (
     <div class="goals-form">
@@ -180,7 +182,8 @@ function Form({ words, read, rows, word, now, busy, onChange }: { words: GoalWor
                 </fieldset>
               );
             })}
-            {!groups.some((g) => g.all.some(fits)) && <p role="status">Nothing here is called that.</p>}
+            {!fitting && <p>Nothing here is called that.</p>}
+            <SaidWhenSettled text={!needle ? "" : fitting ? `${fitting} found` : "Nothing here is called that."} />
           </div>
           {!wide && !needle && groups.some((g) => g.all.length > PICK_SHOWN / 2) && <Button class="goals-out" size="sm" kind="ghost" onClick={() => setWide(true)}>Show everything</Button>}
           <p role="status">{linked === 0 ? "Without work, a goal does not say how far it is." : farWords(farOf(words, read.work))}</p>

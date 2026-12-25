@@ -431,7 +431,12 @@ export function FeedbackPanel(p: FeedbackProps) {
         <p>Closing drops the unsent text kept only in this Comments panel, including drafts on other frames. Discarding these drafts won’t send them.</p>
       </Dialog>}
       <ErrorNote error={p.error ?? (accessEnded ? "Comments are no longer available here." : problem ?? p.asks?.problem)} />
-      {p.onRetryOpen && <Button size="sm" kind="ghost" onClick={() => { if (!closed.current) p.onRetryOpen?.(); }}>Retry opening comments</Button>}
+      {p.onRetryOpen && <Button size="sm" kind="ghost" onClick={(e) => {
+        if (closed.current) return;
+        // The button goes while the comments are read again: the panel's title keeps the keyboard.
+        if (document.activeElement === e.currentTarget) heading.current?.focus({ preventScroll: true });
+        p.onRetryOpen?.();
+      }}>Retry opening comments</Button>}
       {roomVisible && room && p.tagBots?.on && <BoardBotsBar key={JSON.stringify([room.scope.key, me.id])} view={p.tagBots} readOnly={readOnly} canEdit={canSend} />}
       {!room && !p.error && !accessEnded && <p class="chat-note"><Spinner /> Opening comments</p>}
       {room && state.status === "loading" && <p class="chat-note"><Spinner /> Loading comments</p>}
@@ -605,6 +610,16 @@ function SavedFeedbackComposer(p: {
     currentDiscardReview.current = text === undefined ? undefined : { text };
     paintDiscardReview(currentDiscardReview.current);
   };
+  // "Discard draft…" turns into its question and back, and discarding takes both away: the keyboard goes to what stands in
+  // their place, or to the box above them.
+  const line = useRef<HTMLDivElement>(null), pressed = useRef<"asks" | "discards" | null>(null);
+  useLayoutEffect(() => {
+    const was = pressed.current, at = document.activeElement;
+    pressed.current = null;
+    if (!was || !document.hasFocus() || (at && at !== document.body)) return;
+    (was === "asks" ? line.current?.querySelector<HTMLElement>(".fb-discard button") : line.current?.previousElementSibling?.querySelector("textarea"))?.focus({ preventScroll: true });
+  });
+  const press = (what: "asks" | "discards", e: MouseEvent) => { pressed.current = document.activeElement === e.currentTarget ? what : null; };
   const discardVisible = d.canDiscard && feedbackDraftKey(p.room, p.room.scope.self?.id ?? p.me.id, targetId, kind) === p.storageKey;
   useEffect(() => { confirmDiscard(undefined); }, [p.visible, p.storageKey, d.text]);
   useEffect(() => {
@@ -676,17 +691,18 @@ function SavedFeedbackComposer(p: {
                   : saved.kind === "reply" && saved.thread === note.thread)) d.acknowledge(id);
           });
         }} />}
-    <div class="fb-draft-line">
+    <div ref={line} class="fb-draft-line">
     {discardVisible && <div class="fb-discard" data-review={discardReview?.text === d.text ? "" : undefined}>
       {discardReview?.text === d.text ? <>
         <p>Discard this unsent draft from this device?</p>
-        <Button size="sm" kind="ghost" onClick={() => confirmDiscard(undefined)}>Keep draft</Button>
-        <Button size="sm" kind="danger" onClick={() => {
+        <Button size="sm" kind="ghost" onClick={(e) => { press("asks", e); confirmDiscard(undefined); }}>Keep draft</Button>
+        <Button size="sm" kind="danger" onClick={(e) => {
           if (currentDiscardReview.current !== discardReview || !discardVisible || discardReview?.text !== d.text) return;
+          press("discards", e);
           confirmDiscard();
           void d.discard();
         }}>Discard local copy</Button>
-      </> : <Button size="sm" kind="ghost" onClick={() => confirmDiscard(d.text)}>Discard draft…</Button>}
+      </> : <Button size="sm" kind="ghost" onClick={(e) => { press("asks", e); confirmDiscard(d.text); }}>Discard draft…</Button>}
     </div>}
     {d.cleanupFailed && !p.copyLabel && <Button size="sm" kind="ghost" onClick={d.retryCleanup}>Retry local cleanup</Button>}
     <p class="fb-draft-note" role="status">{d.confirmed ? (kind === "reply" ? "Reply sent." : "Comment sent.") : d.sending

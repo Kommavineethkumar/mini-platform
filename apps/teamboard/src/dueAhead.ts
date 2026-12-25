@@ -3,6 +3,7 @@
 //
 // A due date is a day without a time or a zone, so it is compared as a day with the reader's own today and every step from
 // one day to the next is made on the calendar: a clock change never drops or repeats one.
+import { homeDates } from "@mini/types/region";
 import type { Task } from "./core";
 import { addDays, isDay, shortDay } from "./plan";
 
@@ -13,7 +14,7 @@ export type DueOn = "past" | (string & {});
 export interface AheadDay { day: string; count: number; today: boolean; weekend: boolean; /** The first of a week, a Monday. */ week: boolean }
 export interface Ahead { past: number; days: AheadDay[]; /** Everything counted here. */ total: number }
 
-const inWords = (day: string, opts: Intl.DateTimeFormatOptions): string => new Date(`${day}T00:00:00Z`).toLocaleDateString("en-US", { ...opts, timeZone: "UTC" });
+const inWords = (day: string, opts: Intl.DateTimeFormatOptions): string => new Date(`${day}T00:00:00Z`).toLocaleDateString(homeDates() ?? "en-US", { ...opts, timeZone: "UTC" });
 const weekday = (day: string): number => new Date(`${day}T00:00:00Z`).getUTCDay();
 
 type Dated = Pick<Task, "due" | "column">;

@@ -25,6 +25,8 @@ export interface OpenView {
   app: string;
   /** What it shows; empty when the app says no more than its own name, or keeps it private. */
   title: string;
+  /** `title` is the line under the app's own name ("2 to pay"), which says little before the name. */
+  line?: boolean;
   /** Where it is, in words. */
   where: string;
   /** When it was last in front (ms). */
@@ -57,8 +59,8 @@ export function readGo(typed: string): { list: boolean; sure: boolean; rest: str
 const same = (a: string, b: string): boolean => a.trim().toLowerCase() === b.trim().toLowerCase();
 /** An app often gives its own name as its title, and what it shows as the line under it. */
 export const saysMore = (app: string, ...said: (string | undefined)[]): string => said.find((t) => t?.trim() && !same(t, app))?.trim() ?? "";
-/** "Q3 plan · Notes", or the app alone. */
-export const openName = (v: Pick<OpenView, "app" | "title">): string => (v.title ? `${v.title} · ${v.app}` : v.app);
+/** "Q3 plan · Notes", "Bills · 2 to pay", or the app alone. */
+export const openName = (v: Pick<OpenView, "app" | "title" | "line">): string => (!v.title ? v.app : v.line ? `${v.app} · ${v.title}` : `${v.title} · ${v.app}`);
 
 const row = (v: OpenView, title: string): PaletteItem => ({
   id: `${PREFIX}${v.at}:${v.id}`, kind: "view", title, sub: v.where, ...(v.icon ? { icon: v.icon } : {}),

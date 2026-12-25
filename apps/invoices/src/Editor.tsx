@@ -1,7 +1,7 @@
 // Writing an invoice: whom it is for, what for, the days, and what few invoices need folded away. The total follows while the
 // person types. What is missing about themselves is asked for here, in its place, the first time.
 import { mini } from "@mini/sdk";
-import { BusyButton, Button, Checkbox, Chip, ChipGroup, DateField, Dialog, Disclosure, ErrorNote, Field, IconButton, LinkButton, Segmented, Select, TextArea, useKeepClear, useKeepFocus } from "@mini/kit";
+import { BusyButton, Button, Checkbox, Chip, ChipGroup, DateField, Dialog, Disclosure, ErrorNote, Field, IconButton, LinkButton, Segmented, Select, TextArea, useKeepClear, useKeepFocus, useUnsaved } from "@mini/kit";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { type InvoiceOut, minorOf } from "./answers";
 import type { Content } from "./content";
@@ -47,6 +47,7 @@ export function Editor({ setup, of, onSaved, onClose, onDetails }: { setup: Setu
 
   const typed = JSON.stringify([client, address, taxNumber, lines.map(({ key: _key, ...l }) => l), code, taxes, first, second, inclusive, off, discount, date, due, number, note, mine]);
   const [opened] = useState(typed);
+  useUnsaved(typed !== opened);
   useEffect(() => { form.current?.querySelector<HTMLElement>(of?.client ? '[name="what"]' : '[name="client"]')?.focus({ preventScroll: true }); }, []);
 
   /** Setting one field clears what was said about any. */

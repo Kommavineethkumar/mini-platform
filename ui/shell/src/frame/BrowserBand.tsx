@@ -248,7 +248,8 @@ export function BandLeft({ view, fit, hidden, variant = "filled", part = "all", 
             </button>
           )}
           <button type="button" class="bb-text" aria-label={`Address: ${label}${showLock ? ", not secure" : ""}${s.title && !blank ? `, ${s.title}` : ""}. Search or type an address`} aria-expanded={open} title={[s.url, ...unsaid].filter(Boolean).join(" · ") || undefined} onClick={() => setOpen(true)}
-            onContextMenu={(e) => { e.preventDefault(); setMenu({ ...menuAt(e), key: viewTabKey }); }}>
+            onContextMenu={(e) => { e.preventDefault(); setMenu({ ...menuAt(e), key: viewTabKey }); }}
+            onKeyDown={(e) => { if (isMenuKey(e)) { e.preventDefault(); setMenu({ ...menuUnder(e), key: viewTabKey }); } }}>
             {showIndicator && <span class="bb-ic" aria-hidden="true">{indicator}</span>}
             {!iconOnly && <span class={`bb-t${blank ? " ph" : ""}`}>{label}</span>}
             {title && <><span class="bb-rule" aria-hidden="true" /><span class="bb-title">{title}</span></>}
@@ -392,10 +393,14 @@ function addressGeometry(pill: HTMLElement | null, pane?: HTMLElement | null, op
 
 /** Where a context menu opens: at the pointer, or at the element's bottom-left when it came from the keyboard (the Menu key, Shift+F10). */
 function menuAt(e: MouseEvent): { x: number; y: number } {
-  if (e.clientX !== 0 || e.clientY !== 0) return { x: e.clientX, y: e.clientY };
+  return e.clientX !== 0 || e.clientY !== 0 ? { x: e.clientX, y: e.clientY } : menuUnder(e);
+}
+function menuUnder(e: Event): { x: number; y: number } {
   const r = (e.currentTarget as Element).getBoundingClientRect();
   return { x: r.left, y: r.bottom };
 }
+/** A Mac sends no contextmenu for Shift+F10 and has no Menu key, so the address menu was out of reach there: the keys are read here. */
+const isMenuKey = (e: KeyboardEvent) => (e.key === "ContextMenu" || (e.key === "F10" && e.shiftKey)) && !e.altKey && !e.ctrlKey && !e.metaKey;
 
 /** The address bar's small menu: Paste and go, and Copy link while the bar shows the page's own address on a web page. */
 function AddressMenu({ view, at, copy, onClose, onPick }: { view: BandView; at: { x: number; y: number }; copy: boolean; onClose: () => void; onPick?: () => void }) {
@@ -580,6 +585,7 @@ function AddressPanel({ view, pill, openWidth, selectRequest, onClose }: { view:
       e.stopPropagation();
       return;
     }
+    if (!fromOtherControl && isMenuKey(e)) { e.preventDefault(); setMenu(menuUnder(e)); return; }
     const active = suggestedFor.current === currentText.current ? rows : [];
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
       if (!active.length || e.shiftKey || e.altKey || e.ctrlKey || e.metaKey) return;

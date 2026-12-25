@@ -272,10 +272,13 @@ describe("Bot Studio v2: Triggers & Handoffs", () => {
     await choose("Trigger kind", "event");
     await act(async () => { btn("Add trigger")!.click(); await new Promise((r) => setTimeout(r, 10)); });
     expect(panel("triggers").querySelector('[role="alert"]')!.textContent).toContain("event topic");
+    const why = (label: string) => document.getElementById(byLabel<HTMLInputElement>(label)!.getAttribute("aria-describedby") ?? "")?.textContent;
+    expect(why("Event topic")).toContain("event topic");
     await type(byLabel<HTMLInputElement>("Event topic")!, "teamboard.card.created");
     await type(byLabel<HTMLInputElement>("Only when it contains")!, "nonsense");
     await act(async () => { btn("Add trigger")!.click(); await new Promise((r) => setTimeout(r, 10)); });
     expect(panel("triggers").querySelector('[role="alert"]')!.textContent).toContain("not key=value");
+    expect([why("Only when it contains"), why("Event topic")]).toEqual([expect.stringContaining("not key=value"), undefined]);
     await type(byLabel<HTMLInputElement>("Only when it contains")!, "");
     await act(async () => { btn("Add trigger")!.click(); await new Promise((r) => setTimeout(r, 30)); });
     expect(stored(data, id).botTriggers).toHaveLength(1);
@@ -330,6 +333,7 @@ describe("Bot Studio v2: Playground", () => {
     await type(field<HTMLTextAreaElement>("Test prompt"), "Check the build");
     await type(field<HTMLTextAreaElement>("Sample event or webhook data (optional JSON)"), "{ nope");
     expect(p.querySelector('[role="alert"]')!.textContent).toContain("not valid JSON");
+    expect(document.getElementById(field<HTMLTextAreaElement>("Sample event or webhook data (optional JSON)").getAttribute("aria-describedby") ?? "")?.textContent).toContain("not valid JSON");
     expect(btn("Run test")!.disabled).toBe(true);
     await type(field<HTMLTextAreaElement>("Sample event or webhook data (optional JSON)"), '{"status":"failed"}');
     const spy = vi.spyOn(c, "runBotPlayground");

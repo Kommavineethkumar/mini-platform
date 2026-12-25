@@ -3,6 +3,7 @@ import { type DatesInput, type DatesList, datesInRange, datesRefused, mayReadDat
 import { linkedItems, whoAsksLinked, type LinkedItem } from "@mini/sdk/linked";
 import type { LauncherAnswer, WidgetChoice, WidgetData } from "@mini/types";
 import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
+import { isStill } from "@mini/sdk/undo";
 import { type Also, besideChanged, besideGone, besideNew, follow, type Invoke, putOn, takeOff } from "./alongside";
 import { nextWidget, openScreen, tripChoices, type Glimpse } from "./cards";
 import {
@@ -70,7 +71,7 @@ export type Actions = FileActions & {
   "trips.get.v1": { input: Which & { bookings?: boolean }; output: TripOut };
   "trips.next.v1": { input: Record<string, never>; output: NextOut };
   "trips.add.v1": { input: TripFields & StartWith; output: { trip: TripRow; with?: Record<"plan" | "bookings" | "todo" | "packing", number>; undo: Undo | null } & Already & Beside };
-  "trips.update.v1": { input: TripFields & { trip: string; movePlan?: boolean; moveOnly?: string[]; /** Its days go back on the person's Schedule: the change that this undoes took them off. */ onSchedule?: boolean }; output: { trip: TripRow; moved?: number; /** Bookings that are not on the days of the trip any more, each with its day. */ outside?: string[]; undo: Undo } & Beside };
+  "trips.update.v1": { input: TripFields & { trip: string; expected?: Record<string, unknown>; movePlan?: boolean; moveOnly?: string[]; /** Its days go back on the person's Schedule: the change that this undoes took them off. */ onSchedule?: boolean }; output: { trip: TripRow; moved?: number; /** Bookings that are not on the days of the trip any more, each with its day. */ outside?: string[]; undo: Undo } & Beside };
   "trips.duplicate.v1": { input: { trip: string; name?: string; from?: string }; output: { trip: TripRow; undo: Undo } };
   "trips.delete.v1": { input: { trip: string }; output: { deleted: { id: string; name: string }; undo: Undo } & Beside };
   "trips.restore.v1": { input: { id: string }; output: { trip: TripRow; undo: Undo } & Beside };
@@ -310,9 +311,10 @@ export default defineWorker<Actions>({
   },
 
   async "trips.update.v1"(input, ctx) {
-    const { trip: ref, movePlan, moveOnly, onSchedule, ...fields } = input ?? {}, { id } = await named(ctx, ref);
+    const { trip: ref, movePlan, moveOnly, onSchedule, expected, ...fields } = input ?? {}, { id } = await named(ctx, ref);
     if (moveOnly !== undefined && !Array.isArray(moveOnly)) throw problem("Give what to move as a list of ids.");
     const { before, after, moved, outside } = await change(ctx, id, (trip, c) => {
+      if (!isStill(expected, { name: trip.name, from: trip.from ?? "", to: trip.to ?? "", when: trip.when ?? "", places: trip.places ?? "", note: trip.note ?? "" })) throw problem(`“${trip.name}” was changed again since, so it was left as it is.`, "conflict");
       const next = withTrip(trip, fields), days = movePlan === true && trip.from && next.from ? daysBetween(trip.from, next.from) : 0;
       const r = movedAlong(c, days, moveOnly);
       const beyond = (t: Trip, x: Contents) => new Map(layOut(t, x, today()).outside.flatMap((e) => (e.kind === "booking" && e.day ? [[e.id, `${e.text}, ${dateText(e.day, today())}`] as const] : []))), had = beyond(trip, c);
@@ -320,11 +322,11 @@ export default defineWorker<Actions>({
     });
     // Only what this changed goes back, so that what is changed later stays. When it is goes as one.
     const groups = [["name"], ["from", "to", "when"], ["places"], ["note"]] as const;
-    const was = Object.fromEntries(groups.filter((g) => g.some((k) => before[k] !== after[k])).flatMap((g) => g.map((k) => [k, before[k] ?? ""])));
+    const held = (t: Trip) => Object.fromEntries(groups.filter((g) => g.some((k) => before[k] !== after[k])).flatMap((g) => g.map((k) => [k, t[k] ?? ""])));
     const apps = otherApps(ctx), person = !assists(ctx) && !after.team, followed = person ? await follow(apps, before, after, today()) : undefined;
     const back = person && !followed && onSchedule === true && isAhead(rowOf(after, today())) && await putOn(apps, after, today());
     const beside: Beside = assists(ctx) ? also(await besideChanged(apps, before, after, today())) : said(followed?.schedule ?? (back ? "Back on your Schedule too" : undefined));
-    return { trip: rowOf(after, today()), ...(moved.length ? { moved: moved.length } : {}), ...(outside.length ? { outside } : {}), ...beside, undo: { action: "trips.update.v1", input: { trip: id, ...was, ...(moved.length ? { movePlan: true, moveOnly: moved } : {}), ...(followed?.off ? { onSchedule: true } : {}) }, title: `Change “${before.name}” back` } };
+    return { trip: rowOf(after, today()), ...(moved.length ? { moved: moved.length } : {}), ...(outside.length ? { outside } : {}), ...beside, undo: { action: "trips.update.v1", input: { trip: id, ...held(before), expected: held(after), ...(moved.length ? { movePlan: true, moveOnly: moved } : {}), ...(followed?.off ? { onSchedule: true } : {}) }, title: `Change “${before.name}” back` } };
   },
 
   async "trips.duplicate.v1"(input, ctx) {

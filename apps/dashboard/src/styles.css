@@ -124,6 +124,8 @@ body { overflow: hidden; background: var(--ground); }
 .wh-r { display: inline-flex; align-items: center; gap: var(--sp-05); opacity: 0; transition: opacity var(--dash-hover) ease; }
 .w:hover .wh-r, .w:focus-within .wh-r { opacity: 1; }
 .wh-when { font-size: var(--fs-meta); font-weight: var(--fw-regular); font-variant-numeric: tabular-nums; color: inherit; margin-right: var(--sp-05); }
+/* Beside a list the tools share the narrow head with the title, so the time steps aside. */
+.wg[data-wlay="side"] .wh-when { display: none; }
 .wg-tools .ib { width: 24px; height: 24px; border-radius: var(--r-pill); color: inherit; }
 .wg-tools .ib:hover:not(:disabled) { background: var(--hover); color: var(--ink); }
 .wh-spin { display: inline-flex; margin-right: var(--sp-1); }
@@ -897,8 +899,6 @@ button.wk-open:active, .wk-task:active { background: var(--press); }
 .lc .wv { --wv-ink: var(--ink); --wv-ink-2: var(--muted); --wv-hair: var(--hair); }
 .lc .wv-main, .lc .td, .lc .dash-scroll { overflow: visible; -webkit-mask-image: none; mask-image: none; }
 .lc .wv-title, .lc .wv-sub, .lc .wv-when, .lc .wv-cap, .lc .wv-badge, .lc .li-tx > span, .lc .td-item-t, .lc .wv-table :is(th, td) { white-space: normal; overflow: visible; overflow-wrap: anywhere; -webkit-line-clamp: none; }
-/* A medium list shares its width with the count beside it: a long name takes a second line there instead of being cut to a few letters. */
-.w[data-size="m"] .wv-main .wv-title { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; overflow-wrap: anywhere; }
 .lc .wv-when { display: inline; }
 .lc .wv-table-wrap { overflow: auto visible; }
 .lc .wv-table:not(.wv) { font-size: var(--fs-body); }

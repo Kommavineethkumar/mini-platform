@@ -112,6 +112,8 @@ describe("Your sources", () => {
     const boxes = () => [...document.querySelectorAll<HTMLElement>('.gather [role="checkbox"]')];
     expect(boxes().map((b) => b.getAttribute("aria-label"))).toEqual(["Choose all from Quay", "Choose: First words…", "Choose: Second words"]);
     await press(must(boxes()[1])); expect(must(boxes()[0]).getAttribute("aria-checked")).toBe("mixed");
+    await press(must([...document.querySelectorAll<HTMLElement>(".gather-chosen button")].find((b) => b.textContent === "Clear")));
+    expect(rows()).toContain(document.activeElement);
     await press(must(boxes()[0])); expect(document.querySelector(".gather-chosen")?.textContent).toContain("2 chosen");
     // The same rows can be asked about instead: whole, to the Agent, with nothing written.
     await press(must([...document.querySelectorAll<HTMLElement>(".gather-chosen button")].find((b) => b.textContent === "Ask about these"))); await wait(20);
@@ -123,6 +125,15 @@ describe("Your sources", () => {
     expect(panel()?.textContent).toContain("Added 2 to the note.");
     await wait(300); await wait();
     expect(boxes().every((b) => (b as HTMLButtonElement).disabled)).toBe(true);
+  });
+  it("Clear and Show more go with their own press, and the keyboard stays on the list", async () => {
+    use([browser({ about: () => ({ sections: [] }), list: () => ({ sources: [{ id: "highlights", label: "Highlights" }], items: Array.from({ length: 45 }, (_, i) => ({ id: `h${i}`, source: "highlights", title: `Words ${i}`, updatedAt: 100 - i, open: { view: "main", params: { url: `https://e.example/${i}`, quote: `Words ${i}` } } })) }) })]);
+    await start(); await caret(MIDDLE); await shortcut(); await wait(30);
+    const before = rows().length, more = must([...document.querySelectorAll<HTMLElement>(".gather button")].find((b) => b.textContent === "Show more"));
+    await press(more);
+    expect(rows().length).toBeGreaterThan(before);
+    expect(more.isConnected).toBe(false);
+    expect(document.activeElement).toBe(rows()[before]);
   });
   it("a search asks the apps, and marks where the words stand", async () => {
     const found = { id: "hl-1-1", source: "highlights", title: "Second words", snippet: "Quay", match: "Your note: ask Mira", open: { view: "main", params: { url: QUAY, quote: "Second words" } } };

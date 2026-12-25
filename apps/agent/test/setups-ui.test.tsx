@@ -55,6 +55,9 @@ describe("the Setups sheet", () => {
     await act(async () => { button("Save").click(); });
     expect(setups.save).not.toHaveBeenCalled();
     expect(document.body.textContent).toContain("Most steps is a whole number from 1 to 200.");
+    // The box says that it is wrong, and why.
+    expect(steps.getAttribute("aria-invalid")).toBe("true");
+    expect(document.getElementById(steps.getAttribute("aria-describedby") ?? "")?.textContent).toContain("Most steps is a whole number");
     steps.value = "12";
     await act(async () => { button("Save").click(); });
     expect(setups.save).toHaveBeenCalledWith({ name: "Deep work", maxSteps: 12, costBudgetUsd: 2, apps: ["notes.*"] });

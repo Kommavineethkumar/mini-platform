@@ -178,6 +178,7 @@ it("works with the apps that are there, and says which one could not be read", a
   host.answers[EVENTS] = events(event("Design review", TODAY, "09:00", "10:00"));
   await press("Try again");
   expect(rows()).toHaveLength(4);
+  expect(document.activeElement?.id).toBe("fill-h");
   await act(async () => { root.querySelector(".fill-hours")?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
   await settle();
   expect(root.querySelector(".fill-hours")).toBeNull();
