@@ -299,7 +299,7 @@ function Links({ inst }: { inst: Instance }) {
   const scroller = useScrollCue<HTMLDivElement>([links.length]);
   const own = !store.fixed.value && !!store.doc.value?.items.some((i) => i.id === inst.id);
   if (!links.length) {
-    return <EmptyPanel size="compact" fill icon="link" title="No links yet." body="Add links to the apps and sites you use most."
+    return <EmptyPanel size="compact" fill icon="link" title="No links yet" body="Add links to the apps and sites you use most."
       actions={own ? <Button size="sm" kind="ghost" haspopup="dialog" onClick={() => { modal.value = { t: "settings", instance: inst }; }}>Add links</Button> : undefined} />;
   }
   return (

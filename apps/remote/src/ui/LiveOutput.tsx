@@ -25,6 +25,9 @@ const LIFECYCLE_WORDS: Record<string, string> = { sending: "Sending…", complet
 export const canSend = (ctl: RemoteCtl): boolean =>
   ctl.snapshot.apps.some((a) => a.id === AGENT_APP_ID) || ctl.snapshot.sessions.some((s) => s.kind === "terminal") || (ctl.via !== "mini" && (actionProvided(ctl.snapshot, PICTURE_KEEP) || keepsIn(ctl.snapshot).length > 0));
 
+/** How long a press of Paste waits before it says what else to do. */
+const PASTE_WAIT_MS = 1200;
+
 export function LiveOutput({ ctl }: { ctl: RemoteCtl }) {
   const sessions = [
     ...ctl.snapshot.sessions.filter(
@@ -189,14 +192,23 @@ export function LiveOutput({ ctl }: { ctl: RemoteCtl }) {
           type="button"
           class="tb-btn"
           onClick={() => {
-            if (!mayPaste) { setStatus("Paste from your clipboard into the message field."); return; }
+            const byHand = (why = "") => { setStatus(`${why}Paste from your clipboard into the message field.`); if (here) box.current?.focus(); };
+            if (!mayPaste) { byHand(); return; }
+            setStatus("");
+            // A phone may still be asking the person: say the other way, and take the words if they come.
+            const slow = setTimeout(byHand, PASTE_WAIT_MS);
             void navigator.clipboard
               .readText()
               // Beside what is typed already, where the keyboard is, never in place of it.
-              .then((v) => { const el = box.current, now = el?.value ?? "", at = el?.selectionStart ?? now.length, end = el?.selectionEnd ?? at; if (now.trim()) write(now.slice(0, at) + v + now.slice(end)); else write(v, true); })
-              .catch(() =>
-                setStatus("Paste from your clipboard into the message field."),
-              );
+              .then((v) => {
+                // Nothing on it, or a window that does not hand it over (Linux says no words then too).
+                if (!v) { byHand("No text came. "); return; }
+                setStatus("");
+                const el = box.current, now = el?.value ?? "", at = el?.selectionStart ?? now.length, end = el?.selectionEnd ?? at;
+                if (now.trim()) write(now.slice(0, at) + v + now.slice(end)); else write(v, true);
+              })
+              .catch(() => byHand())
+              .finally(() => clearTimeout(slow));
           }}
         >
           {keeps ? "Paste" : "Paste clipboard"}

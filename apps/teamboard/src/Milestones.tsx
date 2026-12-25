@@ -56,7 +56,7 @@ export function MilestoneManager({ milestones, readError, retrying, onRetry, tas
           <ErrorNote error={`${list.length ? "Showing the last confirmed milestones. " : ""}Could not load milestones: ${readError}`} />
           {onRetry && <Button size="sm" disabled={retrying} onClick={onRetry}>{retrying ? "Checking milestones…" : "Retry milestones"}</Button>}
         </div>}
-        {!readError && list.length === 0 && <EmptyPanel size="compact" icon={null} title="No milestones yet." body={canWrite ? "Add one to group tasks and see how far along they are." : undefined} />}
+        {!readError && list.length === 0 && <EmptyPanel size="compact" icon={null} title="No milestones yet" body={canWrite ? "Add one to group tasks and see how far along they are." : undefined} />}
         <ul class="ms-list">
           {list.map((m) => {
             const p = milestoneProgress(m, tasks, doneColumn);
@@ -351,7 +351,7 @@ function MilestoneForm({ milestone, missing, tasks, doneColumn, api, canWrite, o
           {milestone && (
             <div class="blockers">
               <div class="cap">Tasks on this board · {mine.length}</div>
-              {mine.length === 0 && <EmptyPanel size="compact" icon={null} title="No task on this board counts towards it yet." body="Set the milestone in a task to add it." />}
+              {mine.length === 0 && <EmptyPanel size="compact" icon={null} title="No task on this board counts towards it yet" body="Set the milestone in a task to add it." />}
               <ul class="ms-tasks">{mine.map((t) => (
                 <li key={t.id}><button type="button" class={`ms-task${t.column === doneColumn ? " done" : ""}`}
                   disabled={saving || !!confirmDelete || !!discard} onClick={() => openLinked(t)}>{t.title}</button></li>

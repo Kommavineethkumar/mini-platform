@@ -37,7 +37,7 @@ function Ask({ offer, quote, cut }: NonNullable<typeof teamPassageAsk.value>) {
     if (sorry) { setBusy(false); setError(sorry); } else teamPassageAsk.value = null;
   };
   return (
-    <Dialog title="Point this out to the team" sub={`Everyone in ${teamPlace.value.name} sees this.`} width={420} onClose={close}
+    <Dialog title="Point this out to the team" sub={`Everyone in ${teamPlace.value.name} sees this.`} width={420} typed={[say]} onClose={close}
       footer={<><Button disabled={busy} onClick={close}>Cancel</Button><Button kind="primary" disabled={busy} onClick={() => void share()}>Point out</Button></>}>
       {/* biome-ignore lint/a11y/noStaticElementInteractions: a shortcut for Point out; the button itself is in the footer */}
       <div ref={body} class="tp-ask" onKeyDown={(e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && !e.isComposing) { e.preventDefault(); void share(); } }}>

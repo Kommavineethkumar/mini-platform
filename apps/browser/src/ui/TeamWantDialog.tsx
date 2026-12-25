@@ -41,7 +41,7 @@ function Want({ words, row }: NonNullable<typeof teamWantAsk.value>) {
   useLayoutEffect(() => { body.current?.querySelector("textarea")?.focus(); }, []);
   const save = () => { if (!empty) void run(() => saveWant(text, row)); };
   return (
-    <Dialog title={row ? "Edit what you asked for" : "Ask for a page"} sub={`Everyone in ${teamPlace.value.name} sees it here, and whoever has the page can share it.`} width={400} onClose={leave}
+    <Dialog title={row ? "Edit what you asked for" : "Ask for a page"} sub={`Everyone in ${teamPlace.value.name} sees it here, and whoever has the page can share it.`} width={400} typed={[text]} onClose={leave}
       footer={<>
         {row && <Button kind="danger" disabled={busy} onClick={() => void run(() => removeWant(row))}>Remove</Button>}
         <span style={{ flex: 1 }} />
@@ -72,7 +72,7 @@ function Find({ want }: NonNullable<typeof teamFindAsk.value>) {
   const offer = typedOffer(typed, title), ready = typeof offer === "object";
   const save = () => { if (typeof offer === "string") { setError(offer); body.current?.querySelector("input")?.focus(); return; } void run(() => giveFind(want, offer)); };
   return (
-    <Dialog title="Share a page" sub={`${want.by.name || "A teammate"} is looking for it, and everyone in ${teamPlace.value.name} sees what you share.`} width={420} onClose={leave}
+    <Dialog title="Share a page" sub={`${want.by.name || "A teammate"} is looking for it, and everyone in ${teamPlace.value.name} sees what you share.`} width={420} typed={[typed, title]} onClose={leave}
       footer={<><Button disabled={busy} onClick={leave}>Cancel</Button><Button kind="primary" disabled={busy || !typed.trim()} onClick={save}>Share</Button></>}>
       <div ref={body} class="tp-ask">
         <p class="tl-page tp-small"><b dir="auto">{want.want}</b></p>

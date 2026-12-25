@@ -65,7 +65,7 @@ function Ask({ offer, row }: NonNullable<typeof teamWatchAsk.value>) {
   const save = () => { if (able) void run(() => saveTeamWatch(offer, { title, ask, every: Number(every), board: board && hasBoard }, over)); };
   const place = teamPlace.value.name;
   return (
-    <Dialog title={row ? "Edit watch" : "Watch with the team"} width={420} onClose={close}
+    <Dialog title={row ? "Edit watch" : "Watch with the team"} width={420} typed={[title, ask, every, board]} onClose={close}
       sub={row ? toldWords(row) || "Nobody is told of changes yet." : `Everyone in ${place} sees this watch and can ask to be told too.`}
       footer={<>
         {row && <Button kind="danger" disabled={busy} onClick={() => void run(() => removeTeamWatch(row.id))}>Remove</Button>}

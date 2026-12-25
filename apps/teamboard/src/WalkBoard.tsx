@@ -221,7 +221,7 @@ function PersonStop({ stop, away, personal, names, today, since, open, onMore, o
         {stop.kind === "person" && !personal && (away ? <Button size="sm" onClick={onBack}>Bring back</Button> : <Button size="sm" kind="ghost" onClick={onAway}>Mark away</Button>)}
       </div>
       {shown.length === 0
-        ? <EmptyPanel size="compact" icon={null} title="Nothing to go over on this board right now." />
+        ? <EmptyPanel size="compact" icon={null} title="Nothing to go over on this board right now" />
         : <div class="wb-secs">{shown.map((s) => {
             const key = `${stop.key} ${s.id}`;
             const list = stop[s.id];

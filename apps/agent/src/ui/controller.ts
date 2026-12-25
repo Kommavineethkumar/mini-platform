@@ -147,7 +147,7 @@ import { scheduleSuggestion } from "./bot";
 import type { PlaybookActions, SharedPlaybookSelection } from "./controllerPlaybooks";
 import { readGathered } from "./askSetReads";
 import { IMAGE_ERRORS, MAX_IMAGES, blobOf, imageAttachment, imageFromOutput, imageLabel, readImage, uniqueLabel } from "./images";
-import { OFFICE_ATTACH, isPdfFile, pdfFile, officeLabel, officeReadError, readOfficeFile } from "./officeText";
+import { OFFICE_ATTACH, isPdfFile, isTextFile, pdfFile, officeLabel, officeReadError, readOfficeFile } from "./officeText";
 import { botOwned, settledToast } from "./attention";
 import { sendReviewToEditor, toastOpenRun } from "./common";
 import { LIVE_POLL_MS, WAKE_DEBOUNCE_MS, foreignRunProgressed, needsLivePoll, nextPollDelay, viewVisible, type LiveInputs } from "./livesync";
@@ -2389,7 +2389,7 @@ export class Controller {
     }
   }
 
-  /** How long an attachment's text was before it was cut to fit, when it was cut. */
+  /** How long an attachment's text was before it was cut to fit, when it was cut. `Infinity`: longer than was read. */
   attachmentCut(a: ContextAttachment): number | undefined {
     return this.cutAttachments.get(a);
   }
@@ -2431,7 +2431,7 @@ export class Controller {
   }
 
   /**
-   * PDF, Word, Excel and PowerPoint files the person dropped or picked: the words are read here, in the window, and each file
+   * PDF, Word, Excel, PowerPoint and text files the person dropped, pasted or picked: the words are read here, in the window, and each file
    * is added as a chip of untrusted text. What cannot be read (empty, too big, protected, damaged, too many) is said in
    * the composer by file name; the rest are still attached.
    */
@@ -2451,19 +2451,23 @@ export class Controller {
           errors.push(OFFICE_ATTACH.tooMany);
           break;
         }
+        // The reader that tells a file by its bytes, with sentences of its own for what it refuses.
+        const byBytes = isPdfFile(f) || isTextFile(f);
         try {
-          const doc = isPdfFile(f) ? { label: officeLabel(f.name), cutFrom: undefined, ...(await (await import("./pdfWords")).readPdfWords(f, ATTACH_MAX_CHARS)) } : await readOfficeFile(f, ATTACH_MAX_CHARS);
+          const doc = byBytes ? { label: officeLabel(f.name), cutFrom: undefined, ...(await (await import("./pdfWords")).readPdfWords(f, ATTACH_MAX_CHARS)) } : await readOfficeFile(f, ATTACH_MAX_CHARS);
           if (!read.current()) break;
           if (full(doc.label)) {
             errors.push(OFFICE_ATTACH.tooMany);
             break;
           }
           const a: ContextAttachment = { kind: "file", label: doc.label, text: doc.text, untrusted: true };
-          if (doc.cutFrom) this.cutAttachments.set(a, doc.cutFrom);
+          // A PDF or a text file is read only as far as it goes along, so how long it is stays unknown.
+          const whole = doc.cutFrom ?? ("cut" in doc && doc.cut ? Infinity : undefined);
+          if (whole) this.cutAttachments.set(a, whole);
           this.set({ attachments: [...this.state.attachments.filter((x) => !(x.kind === "file" && x.label === doc.label)), a] });
           added++;
         } catch (e) {
-          errors.push(`${officeLabel(f.name)}: ${isPdfFile(f) ? errMessage(e) : officeReadError(e)}`);
+          errors.push(`${officeLabel(f.name)}: ${byBytes ? errMessage(e) : officeReadError(e)}`);
         }
       }
     } finally {

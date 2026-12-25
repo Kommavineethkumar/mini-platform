@@ -45,7 +45,7 @@ function Form({ from }: { from: Partial<Asked> }) {
     if (why) setProblem(why); else close();
   };
   return (
-    <Dialog title="Get one thing from a page" sub="Mini reads the page for you and brings back only that." width={440} onClose={close} class="pa-dialog"
+    <Dialog title="Get one thing from a page" sub="Mini reads the page for you and brings back only that." width={440} typed={[url, ask]} onClose={close} class="pa-dialog"
       footer={<><Button onClick={close}>Cancel</Button><Button kind="primary" onClick={() => void start()}>Get it</Button></>}>
       <div ref={box} class="pa-form">
         {given ? <PageRow url={given} title={from.title} />

@@ -9,7 +9,8 @@
 //
 // To add something to the window: a button gets a name here and a place in ROW or MENU, anything longer than a line is a fold.
 import { REPEAT_LABEL, REPEAT_UNIT } from "./model";
-import type { Draft } from "./form";
+import { weekdaysOf, type Draft } from "./form";
+import { everySaid } from "./onDays";
 
 /** Every button about the event as a whole. */
 export type ActId = "notes" | "sharedNotes" | "agent" | "followUp" | "makeTasks" | "sendLeft" | "focus" | "links" | "board" | "recipe" | "makeApp" | "away" | "duplicate" | "send" | "toTask" | "toProject" | QuestionId;
@@ -56,7 +57,7 @@ export function extrasSaid(d: Draft, o: { notesInSight: boolean; oneDate: boolea
   const unit = REPEAT_UNIT[d.repeat], every = Number(d.every) || 1;
   const names = d.people.split(",").map((n) => n.trim()).filter(Boolean), more = names.length - NAMES;
   const said = [
-    d.repeat !== "none" && (unit && every > 1 ? `Every ${every} ${unit}s` : REPEAT_LABEL[d.repeat]),
+    d.repeat !== "none" && (weekdaysOf(d).length > 1 ? everySaid(weekdaysOf(d), every) : unit && every > 1 ? `Every ${every} ${unit}s` : REPEAT_LABEL[d.repeat]),
     names.length > 0 && `${names.slice(0, NAMES).join(", ")}${more > 0 ? ` and ${more} more` : ""}`,
     d.link.trim() && "join link", d.live && "live session", !o.notesInSight && d.notes.trim() && "notes",
   ].filter((x): x is string => typeof x === "string" && !!x).join(" · ");

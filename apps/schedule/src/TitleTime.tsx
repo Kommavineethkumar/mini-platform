@@ -16,7 +16,7 @@ export interface FromTitle { fields: Partial<Draft>; label: string }
 function timeIn(draft: Draft, line: string, now: number, weekStart: WeekStart, hour12: boolean): { fields: Partial<Draft>; said: string } | null {
   // An all-day event has no times to fill in, and its days are often what its title is about.
   if (draft.lastDay !== undefined) return null;
-  const read = readTyped(line, { now, weekStart, names: [], dayFirst: localeDayFirst() });
+  const read = readTyped(line, { now, weekStart, names: [], dayFirst: localeDayFirst(), several: true });
   if (read.day === null || !read.title.trim() || read.title.trim() === line || read.notes.length) return null;
   const to = typedDraft(draft, read), often = repeatSaid(read, now);
   // "Friday plan" on a Friday that was picked already says nothing new, and the time that was picked stays.
@@ -24,7 +24,7 @@ function timeIn(draft: Draft, line: string, now: number, weekStart: WeekStart, h
   // "Friday plan" is "Plan" then, not "plan".
   const title = /^\p{Lu}/u.test(line) ? to.title.replace(/^\p{Ll}/u, (c) => c.toLocaleUpperCase()) : to.title;
   const fields: Partial<Draft> = { title, date: to.date, start: to.start, end: to.end, ...(to.lastDay === undefined ? {} : { lastDay: to.lastDay }),
-    ...(read.repeat === "none" ? {} : { repeat: to.repeat, every: to.every, until: to.until }) };
+    ...(read.repeat === "none" ? {} : { repeat: to.repeat, on: to.on, every: to.every, until: to.until }) };
   const said = whenOf(to, now, hour12);
   return said ? { fields, said: `${said}${often && `, ${often.charAt(0).toLowerCase()}${often.slice(1)}`}` } : null;
 }

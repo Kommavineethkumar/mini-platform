@@ -22,7 +22,7 @@ const m = vi.hoisted(() => {
     listeners: new Map<string, Set<(v: unknown) => void>>(),
     kv: new Map<string, unknown>(),
     missingRemote: false,
-    widgetFails: false,
+    widgetFails: false, widgetData: undefined as unknown,
   };
   const emit = (event: string, v: unknown) => state.listeners.get(event)?.forEach((cb) => cb(v));
   const mini = {
@@ -45,6 +45,7 @@ const m = vi.hoisted(() => {
       if (method === "POST" && path === "/api/v1/remote/act") {
         state.acts.push(body);
         if (body.op === "read_widget" && state.widgetFails) return { ok: false, error: { code: "unavailable", message: "The app is not running." } };
+        if (body.op === "read_widget" && state.widgetData) return { ok: true, widget: { status: "ok", data: state.widgetData } };
         if (body.op === "read_widget") return { ok: true, widget: { status: "ok", data: { kind: "metric", title: "Pinned notes", value: 7, unit: "notes", caption: "Pinned this week" } } };
         return { ok: true, status: "ok", output: {} };
       }
@@ -172,6 +173,13 @@ describe("desktop Touch Bar and Control Deck", () => {
     expect(acts("read_widget")).toEqual([{ op: "read_widget", appId: "dev.mini.notes", widgetId: "pinned" }]);
     expect(host.querySelector(".w-value")?.textContent).toContain("7");
     expect(m.mini.handle).toHaveBeenCalledWith("remote.focus.v1", expect.any(Function));
+  });
+
+  it("a card says its figure with the words that belong to it", async () => {
+    m.state.widgetData = { kind: "list", title: "Next hour", value: 25, subtitle: "min to go", items: [{ title: "Write the report" }] };
+    await mountDesktop();
+    expect(host.querySelector(".widget-head")?.textContent).toBe("Next hour25 min to go");
+    m.state.widgetData = undefined;
   });
 
   it("says what the bar is for, and offers a phone in words until one is paired", async () => {

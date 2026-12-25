@@ -308,6 +308,17 @@ it("ignores a cancelled read's late error instead of clearing the replacement re
 });
 
 
+it("what Reader said of the page goes when Reader opens it after all", async () => {
+  const read = pending();
+  await startReader();
+  await act(async () => { read.finish({ ...result("Short fixture"), words: 2, blocks: [] }); });
+  expect(root.textContent).toContain("This page doesn't look like an article");
+  vi.mocked(fetchArticle).mockResolvedValueOnce(result("The article after all"));
+  await startReader();
+  await articleVisible("The article after all");
+  expect(root.textContent).not.toContain("doesn't look like an article");
+});
+
 it.each([
   ["background", "rejected"],
   ["background", "not an article"],

@@ -36,7 +36,7 @@ function Ask({ site, nearby, row }: NonNullable<typeof teamSiteAsk.value>) {
   const now = Date.now(), name = siteName(site), others: TeamSiteRow[] = row ? [] : notesOn(teamSites.value, site, now), empty = !cleanSiteNote(text);
   const save = () => { if (!empty) void run(() => saveSiteNote(site, text, lasts === "same" ? row?.until : untilOf(lasts, Date.now()), row)); };
   return (
-    <Dialog title={row ? "Edit note" : "Note about this site"} sub={`Everyone in ${teamPlace.value.name} sees it when they open ${name}.`} width={420} onClose={close}
+    <Dialog title={row ? "Edit note" : "Note about this site"} sub={`Everyone in ${teamPlace.value.name} sees it when they open ${name}.`} width={420} typed={[text, lasts]} onClose={close}
       footer={<>
         {row && <Button kind="danger" disabled={busy} onClick={() => void run(() => removeSiteNote(row.id))}>Remove</Button>}
         <span style={{ flex: 1 }} />

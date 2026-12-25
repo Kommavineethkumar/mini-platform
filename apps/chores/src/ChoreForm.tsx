@@ -23,9 +23,12 @@ export function ChoreForm({ form, row, sub, parts: had, places, names = [], toda
   const [notes, setNotes] = useState(from.notes ?? "");
   const [months, setMonths] = useState<number[]>(from.months ?? []);
   const [parts, setParts] = useState(had ?? "");
-  const kept = useKeptForm(mini, form, name.trim(), { name, every, unit, last, date, place, notes, months, parts }, (v) => {
-    setName(v.name); setEvery(v.every); setUnit(v.unit); setLast(v.last); setDate(v.date); setPlace(v.place); setNotes(v.notes); setMonths(v.months); setParts(v.parts);
-  });
+  const [day] = useState(today);
+  const kept = useKeptForm(mini, form, name.trim(), { name, every, unit, last, date, place, notes, months, parts, day }, (v) => {
+    // "Today" was the day it was typed on, which can be a while ago.
+    const then = v.last === "today" && v.day !== day;
+    setName(v.name); setEvery(v.every); setUnit(v.unit); setLast(then ? "date" : v.last); setDate(then ? v.day : v.date); setPlace(v.place); setNotes(v.notes); setMonths(v.months); setParts(v.parts);
+  }, {}, ["date", "day"]);
   const [start] = useState({ name, rhythm: `${every} ${unit}`, place, notes, months, parts });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(""), [nameError, setNameError] = useState("");
