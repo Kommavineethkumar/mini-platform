@@ -3,7 +3,7 @@ import { ID, actor } from "@mini/types/discussionIndex";
 import * as MINI from "@mini/types/appIds";
 import { MONTH_END, dayAfter, dayLong, dayOfWeek, dayPlus, dayShort, nth, parseEach, weekday, type Each } from "@mini/types/ruleDays";
 import { QUESTION_MAX, readyQuestion } from "@mini/types/itemQuestion";
-import { ASK_DAYS_MAX, DAYS_MAX, LABEL_MAX, SAY_MAX, STEPS_MAX, STILL_MAX, TITLE_MAX, cleanRule, clock, hasLabel, ruleLine, startsWithTask, stepPerson, stepsFor, forNobody, isStanding, whenApp, whenColumn, whenLabel, whenMilestone, whenPerson, type Actor, type App, type Column, type Do, type For, type Milestone, type On, type RuleWords } from "@mini/types/teamRules";
+import { ASK_DAYS_MAX, DAYS_MAX, LABEL_MAX, SAY_MAX, STEPS_MAX, STILL_MAX, TITLE_MAX, cleanRule, clock, hasLabel, ruleLine, startsWithTask, stepPerson, stepsFor, aboutTeam, forNobody, isStanding, whenApp, whenColumn, whenLabel, whenMilestone, whenPerson, type Actor, type App, type Column, type Do, type For, type Milestone, type On, type RuleWords } from "@mini/types/teamRules";
 
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 /** What a rule can name: the board's columns, the one finished tasks are in, the people a task can be given to, the apps whose items a team shares, and its milestones, the open ones first. */
@@ -77,7 +77,7 @@ export function choices(place: Place, was: RuleWords | null): Place {
 export function ruleOf(d: Draft, place: Place): RuleWords | null {
   const col = (id: string) => place.columns.find((c) => c.id === id), who = (id: string) => place.people.find((p) => p.id === id);
   const on = d.on === "moved" ? { on: d.on, column: col(d.column) } : isStanding(d.on) ? { on: d.on, column: col(d.column), days: Number(d.still) } : d.on === "given" || d.on === "handed" ? { on: d.on, ...(d.who ? { to: who(d.who) ?? {} } : {}) } : { on: d.on };
-  const when = d.on === "time" ? { on: d.on, ...eachOf(d) } : d.on === "all" ? (d.milestone ? { on: d.on, milestone: place.milestones?.find((m) => m.id === d.milestone) } : { on: d.on, label: d.label }) : startsWithTask(d.on) ? { ...on, ...(d.label ? { label: d.label } : {}) } : { ...on, ...(d.app ? { app: place.apps?.find((a) => a.id === d.app) ?? {} } : {}) };
+  const when = d.on === "time" ? { on: d.on, ...eachOf(d) } : d.on === "all" ? (d.milestone ? { on: d.on, milestone: place.milestones?.find((m) => m.id === d.milestone) } : { on: d.on, label: d.label }) : startsWithTask(d.on) ? { ...on, ...(d.label ? { label: d.label } : {}) } : aboutTeam(d.on) ? on : { ...on, ...(d.app ? { app: place.apps?.find((a) => a.id === d.app) ?? {} } : {}) };
   const does = d.steps.map((s) => {
     if (s.do === "task") return { do: s.do, title: s.title, to: (s.for === "none" || s.for === "who" ? s.for : who(s.for)) as For | undefined, ...(s.days ? { days: Number(s.days) } : {}) };
     if (s.do === "say") return { do: s.do, text: s.text, ...(s.to ? { to: who(s.to) ?? {} } : {}) };
@@ -188,7 +188,10 @@ export function ideas(place: Place, rules: readonly RuleWords[] = []): { title: 
     { title: "Keep what is finished at hand", sub: "When a task is finished, put it on the team shelf", draft: first({ do: "shelf" }, { on: "done" }) },
     { title: "Hear how the week went", sub: "Every Friday, ask everybody one question", draft: first({ do: "ask", text: "How did this week go?", answers: ["Well", "So so", "It was hard"] }, { on: "time", day: { ...DAYS, week: "5" } }) },
     { title: "Never miss a new task", sub: "When a task is added, tell whoever sorts them", draft: first({ do: "say", to: CHOOSE, text: "Who takes this one?" }, { on: "added" }) },
+    { title: "Help somebody new to start", sub: "When somebody joins, add a first task for them", draft: first({ do: "task", title: "Read how we work", for: "who" }, { on: "joined" }) },
     { title: "Carry out what is decided", sub: "When something is decided in a discussion, add a task for it", draft: first({ do: "task", title: "Carry out", for: "who" }, { on: "decided" }) },
+    { title: "Do what a poll says", sub: "When a poll closes, add a task for whoever asked", draft: first({ do: "task", title: "Carry out", for: "who" }, { on: "closed" }) },
+    { title: "Learn from a goal", sub: "When a goal is reached, start a look back with everybody", draft: first({ do: "look" }, { on: "reached" }) },
     { title: "Get ready in time", sub: "When a task is due soon, tell whoever waits for it", draft: first({ do: "say", to: CHOOSE, text: "This is due soon. Is anything in the way?" }, { on: "soon" }) },
     { title: "Notice what is late", sub: "When a task is late, tell whoever looks after the plan", draft: first({ do: "say", to: CHOOSE, text: "This is late. What does it need?" }, { on: "late" }) },
     ...(place.milestones?.length ? [{ title: "Learn from a milestone", sub: "When all of its tasks are finished, start a look back with everybody", draft: first({ do: "look" }, { on: "all", milestone: place.milestones[0]?.id ?? "" }) }] : []),

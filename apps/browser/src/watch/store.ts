@@ -6,7 +6,7 @@ import { readPartRef } from "../core/pagePart";
 import { readTableRef } from "./table/ref";
 import { mended } from "./core/cadence";
 import { fitEvents } from "./core/eventRoom";
-import { fit, joined, unpack, withCheck, type Costs, type History, type Version } from "./core/history";
+import { keepFitting, joined, unpack, withCheck, type Costs, type History, type Version } from "./core/history";
 import { ruleOf, readRule } from "./core/rule";
 import { addPoint, readPoints } from "./core/shop";
 import type { EventDraft, Settled } from "./core/step";
@@ -135,7 +135,7 @@ async function nextHistory(ctx: StoreCtx, before: Watch, s: Settled, costs: Cost
   // For the Browser's own use of a check nobody looks at a history.
   if (before.tell === "off" || (s.watch.lastChangeAt !== s.check.at && !costs.moved)) return null;
   const [have, memory] = await Promise.all([readHistory(ctx, before.id), readMemory(ctx, before.id)]), next = withCheck(have, before, s, memory, costs);
-  return next && fit(next, s.check.at);
+  return next && keepFitting(next, s.check.at);
 }
 
 /** How a page has changed, as an Undo needs it. */
@@ -153,7 +153,7 @@ export async function deleteHistory(ctx: StoreCtx, id: string): Promise<KeptHist
 /** The Undo of it, with what was kept meanwhile. */
 export async function putHistoryBack(ctx: StoreCtx, id: string, was: KeptHistory): Promise<void> {
   const now = Date.now(), [versions, checks, prices] = await Promise.all([readHistory(ctx, id), readChecks(ctx, id), readPrices(ctx, id)]);
-  const all = fit(joined(was.versions, versions), now), set = (key: string, value: unknown) => ctx.cap("storage.kv", "set", { key, value });
+  const all = keepFitting(joined(was.versions, versions), now), set = (key: string, value: unknown) => ctx.cap("storage.kv", "set", { key, value });
   if (all?.versions.length) await set(WATCH_KV.history(id), all);
   if (was.checks.length) await set(WATCH_KV.checks(id), [...was.checks, ...checks].slice(-CHECKS_KEPT));
   if (was.prices.length) await set(WATCH_KV.prices(id), readPoints([...was.prices, ...prices]));

@@ -64,7 +64,7 @@ import { SentAt } from "./SentAt";
 import { TURN_RAIL_MAX, TURN_RAIL_PANE_MIN, TurnRail, longEnoughForRail } from "./TurnRail";
 import { chatDays, YESTERDAY } from "./chatDays";
 import { foundWords } from "./foundWords";
-import { pinChat, useThreadPlace } from "./chatPlace";
+import { pinChat, useThreadPlace, WENT_THERE } from "./chatPlace";
 import { CheckpointPicker } from "./Checkpoints";
 import { GoBack } from "./GoBack";
 import { GoBackNote } from "./Replay";
@@ -376,6 +376,9 @@ export function HeaderMore({ items, color, attention }: { items: readonly BarIte
   );
 }
 
+/** How long after a press, a key or a turn of the wheel a scroll is still taken for the person's. */
+const HANDS_OFF_MS = 1000;
+
 /** Keep the thread pinned to the bottom while new content streams in, unless the person scrolled up. A message of their own
  *  (`sent` counts them, in the chat `chatId`) brings it back down, so what they just sent is on screen. */
 export function useStickToBottom(dep: unknown, chatId: string | undefined, sent: number) {
@@ -393,11 +396,15 @@ export function useStickToBottom(dep: unknown, chatId: string | undefined, sent:
     el.current = node;
     if (!node) return;
     pinned.current = true;
-    // The height when the last scroll was told, and the least since then.
-    let raf = 0, last = node.scrollHeight, low = last;
+    // The height when the last scroll was told, and the least since then; how high the thread and its view were when last looked at.
+    let raf = 0, last = node.scrollHeight, low = last, high = last, box = node.clientHeight;
+    const look = () => { high = node.scrollHeight; box = node.clientHeight; };
+    // When the person last touched anything here, whether they hold on (a scroll bar), and when a move of the browser's own was let go by.
+    let touched = Number.NEGATIVE_INFINITY, held = false, excused = Number.NEGATIVE_INFINITY;
     const pinNow = () => {
       raf = 0;
       if (pinned.current) toEnd(node);
+      look();
     };
     const schedulePin = () => {
       low = Math.min(low, node.scrollHeight);
@@ -406,15 +413,29 @@ export function useStickToBottom(dep: unknown, chatId: string | undefined, sent:
       else pinNow();
     };
     // A thread that got shorter (an approval card goes once it is answered) scrolls by itself, and may have grown again by the time that
-    // is told. It was at its end then, so it is not a person who went up. Nor is it when the thread grew before its own last move down
-    // was told (a question that comes right after a message was sent): it stands no higher than it did.
-    const on = () => {
-      const foot = node.scrollTop + node.clientHeight, end = node.scrollHeight - foot < 80;
-      if (!end && pinned.current && ((low < last && low - foot < 80) || (top.current > 0 && node.scrollTop >= top.current))) schedulePin();
+    // is told. It was at its end then, so it is not a person who went up. When both happen in one go, or the line under the chat goes
+    // away, nothing tells that it was shorter: the view just went up while the sizes changed and nobody touched anything. Nor is it a
+    // person when the thread grew before its own last move down was told (a question that comes right after a message was sent): it
+    // stands no higher than it did.
+    const on = (e: Event) => {
+      const now = performance.now(), foot = node.scrollTop + node.clientHeight, end = node.scrollHeight - foot < 80;
+      const told = (low < last && low - foot < 80) || (top.current > 0 && node.scrollTop >= top.current);
+      const byItself = told || ((node.scrollHeight !== high || node.clientHeight !== box) && !held && now - touched > HANDS_OFF_MS && now - excused > HANDS_OFF_MS);
+      if (!end && pinned.current && byItself && (e as CustomEvent).detail !== WENT_THERE) { if (!told) excused = now; schedulePin(); }
       else pinned.current = end;
       last = low = node.scrollHeight;
       top.current = node.scrollTop;
+      look();
     };
+    const touch = (e: Event) => {
+      touched = performance.now();
+      if (e.type === "pointerdown") held = true;
+      else if (e.type === "pointerup" || e.type === "pointercancel" || (e.type === "pointermove" && !(e as PointerEvent).buttons)) held = false;
+    };
+    const moved = (e: Event) => { if (held) touch(e); };
+    const hands = ["wheel", "touchmove", "keydown", "pointerdown", "pointerup", "pointercancel"] as const;
+    for (const h of hands) document.addEventListener(h, touch, { passive: true, capture: true });
+    document.addEventListener("pointermove", moved, { passive: true, capture: true });
     node.addEventListener("scroll", on, { passive: true });
     // Follow thread growth once per frame via ResizeObserver on direct children (avoids synchronous reflow on every DOM charData mutation).
     const ro = typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(schedulePin);
@@ -436,6 +457,8 @@ export function useStickToBottom(dep: unknown, chatId: string | undefined, sent:
     detach.current = () => {
       if (raf && typeof cancelAnimationFrame === "function") cancelAnimationFrame(raf);
       node.removeEventListener("scroll", on);
+      for (const h of hands) document.removeEventListener(h, touch, { capture: true });
+      document.removeEventListener("pointermove", moved, { capture: true });
       ro?.disconnect();
       mo?.disconnect();
     };
@@ -1343,15 +1366,17 @@ export function Chat({ c }: { c: Controller }) {
     ...(pause ? [{ icon: runPauseWords[pause.kind].icon, label: runPauseWords[pause.kind].label, onPick: () => pickRunPause(c, pause) }] : []),
     ...(!listOpen ? [{ icon: "list", label: "Tasks", on: page === "tasks", onPick: () => togglePage("tasks") }] : []),
     ...(team.door?.scope.capabilities.canWrite && page === "chat" && conv?.items.length && !kindRefusal(conv) ? [{ icon: "share", label: `Share with ${team.door.team}…`, onPick: () => team.door?.share(conv.id) }] : []),
-    ...(team.door ? [{ icon: "chat", label: "Shared chats", on: page === "shared", onPick: () => togglePage("shared") }, { icon: "pin", label: "Team prompts", onPick: () => team.door?.prompts() }, { icon: "doc", label: "Team guidelines", onPick: () => team.door?.guide() }] : []),
+    ...(team.door ? [{ icon: "chat", label: "Shared chats", on: page === "shared", onPick: () => togglePage("shared") }] : []),
     ...(inProject ? [playbooks] : []),
     { icon: "agent", label: "Bots", on: page === "bots", onPick: () => togglePage("bots") },
     { icon: "wand", label: skillsToRead ? `Skills (${skillsToRead} to read)` : "Skills", on: s.skillsSheet.open, onPick: () => void c.openSkills() },
     { icon: "note", label: "Memory", on: s.memory.open, onPick: () => void c.openMemory() },
     ...(c.hooks ? [{ icon: "shield", label: "Your rules", on: !!s.hooksOpen, onPick: () => c.hooks.open() }] : []),
-    ...(page === "chat" && conv ? [{ icon: "beside", label: "Side question", on: asideOpen, onPick: () => { setLookOpen(false); setAsideOpen((v) => !v); } }] : []),
+    ...(page === "chat" && conv ? [{ icon: "beside", label: "Side question", on: asideOpen, extra: !!team.door, onPick: () => { setLookOpen(false); setAsideOpen((v) => !v); } }] : []),
     ...(page === "chat" && conv?.items.length && checkpoints ? [{ icon: "history", label: "Go back", on: !!s.checkpointsOpen, onPick: () => c.toggleCheckpoints() }] : []),
-    ...(replay !== undefined && page === "chat" && conv ? [{ icon: "history", label: "Replay", on: !!scrubbing, disabled: replay, onPick: () => setScrub(scrubbing ? null : { convId: conv.id }) }] : []),
+    ...(replay !== undefined && page === "chat" && conv ? [{ icon: "history", label: "Replay", on: !!scrubbing, disabled: replay, extra: !!team.door, onPick: () => setScrub(scrubbing ? null : { convId: conv.id }) }] : []),
+    // In a team the menu would go past ten rows: what is set once waits behind More….
+    ...(team.door ? [{ icon: "pin", label: "Team prompts", extra: true, onPick: () => team.door?.prompts() }, { icon: "doc", label: "Team guidelines", extra: true, onPick: () => team.door?.guide() }] : []),
     ...(inProject ? [] : [{ ...playbooks, extra: true }]),
     { icon: "mail", label: "Bot mail", on: page === "mail", extra: true, onPick: () => togglePage("mail") },
     { icon: "kanban", label: "Bot work", on: page === "work", extra: true, onPick: () => togglePage("work") },
@@ -1484,10 +1509,10 @@ export function Chat({ c }: { c: Controller }) {
                       ...(i === conv.items.length - 1 && !conv.mailOf && !scrubbing ? { next: (r: Run, reply: string) => <AnswerNext c={c} run={r} reply={reply} chat={conv} itemId={it.id} sources={keptSources(r, runWasPrivate)} /> } : {}),
                     } : {})}
                     {...(v2 ? { menu: (r: Run, reply: string) => <MessageMenu c={c} itemId={it.id} text={reply} what="answer" run={r} onRoutine={makeRoutine(c, conv, r)} keepSteps={() => keepSteps(c, conv, r)} notes={{ id: conv.id, title: conv.title }} sources={keptSources(r, runWasPrivate)} board={runMayShare(r)} {...(forkBlock(s, conv) ? { forkBlocked: forkBlock(s, conv) } : {})}
-                      {...(i === conv.items.length - 1 && typeof c.canRegenerate === "function" && c.canRegenerate(it.runId) ? { onRegenerate: () => void c.regenerateAnswer(it.runId).catch(fail) } : {})} /> } : {})} />
+                      /> } : {})}
+                    {...(v2 && rewindable(conv, it.runId) && !onlyInGroups(s.runs[it.runId]?.steps ?? [], rewindable(conv, it.runId)!.files) ? { undo: (listed: boolean) => <Rewind c={c} cp={rewindable(conv, it.runId)!} listed={listed} locked={!!s.sessions[conv.id]?.running}
+                      {...(change?.runId === it.runId ? { see: <SeeChanges c={c} s={s} conv={conv} change={change} receipt />, after: <CheckAgain c={c} conv={conv} change={change} /> } : {})} /> } : {})} />
                     {!conv.mailOf && !scrubbing && underAnswer(s.runs[it.runId], i === conv.items.length - 1 && !s.session.running, conv.items[i - 1]?.kind === "user" ? (conv.items[i - 1] as { text: string }).text : "")}
-                    {v2 && rewindable(conv, it.runId) && !onlyInGroups(s.runs[it.runId]?.steps ?? [], rewindable(conv, it.runId)!.files) && <Rewind c={c} cp={rewindable(conv, it.runId)!} locked={!!s.sessions[conv.id]?.running}
-                      {...(change?.runId === it.runId ? { see: <SeeChanges c={c} s={s} conv={conv} change={change} receipt />, after: <CheckAgain c={c} conv={conv} change={change} /> } : {})} />}
                     <PageAfter run={it.runId} />
                     <UseAnswer c={c} s={s} runIds={[it.runId]} />
                   </div>

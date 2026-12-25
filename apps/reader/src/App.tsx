@@ -1958,12 +1958,17 @@ export function App() {
         reviews={labs.on.reviewMarks && isTeamWorkspace(mini.context) && client ? <ReviewsHere client={client} onOpen={(r) => void openReview(r)} /> : undefined} />;
     }
     if (s.status === "loading") return <div class="center" role="status"><Spinner size={18} /><p>Opening {s.name}…</p></div>;
-    if (s.status === "error") return <div class="center err" role="alert">
-      <Icon name="warn" size={22} /><p>{s.error}</p>
-      {session.fileMissing() && <Button kind="primary" onClick={() => home.find(s.path)}>Find it</Button>}
-      {session.canRetryWorkspaceRead(s.generation) && <Button onClick={() => retryOpening(s.generation)}>Retry opening PDF</Button>}
-      <Button onClick={(event) => backFromOpenError(s.generation, event.currentTarget === rootRef.current?.ownerDocument.activeElement)}>Back</Button>
-    </div>;
+    if (s.status === "error") {
+      // The first sentence says what happened, and the rest what to do about it.
+      const [, what = s.error, then] = /^(.+?[.!?])\s+(.+)$/s.exec(s.error) ?? [];
+      return <div class="center err" role="alert">
+        <EmptyState icon="warn" title={<>{what} </>} sub={then} action={<>
+          {session.fileMissing() && <Button kind="primary" onClick={() => home.find(s.path)}>Find it</Button>}
+          {session.canRetryWorkspaceRead(s.generation) && <Button onClick={() => retryOpening(s.generation)}>Retry opening PDF</Button>}
+          <Button onClick={(event) => backFromOpenError(s.generation, event.currentTarget === rootRef.current?.ownerDocument.activeElement)}>Back</Button>
+        </>} />
+      </div>;
+    }
     if (s.status === "password") {
       const current = () => session.state.generation === s.generation && session.state.status === "password";
       return <PasswordForm key={s.generation} name={s.name} retry={s.passwordRetry}

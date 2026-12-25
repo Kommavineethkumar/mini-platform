@@ -47,7 +47,7 @@ const talk = (key: string, title: string, decided: string[] = []) => put("items"
   app: CANVAS, view: "main", key, title, conversation: `c_${key}`, count: 2, lastSeq: 2, lastAt: Date.now() - 2 * HOUR, lastBy: "u_priya", lastByName: "Priya",
   ...(decided.length ? { decided: decided.map((text, i) => ({ id: `m${i}`, seq: i + 1, text, by: "u_priya", byName: "Priya", at: 1 })) } : {}),
 });
-const changed = (key: string, title: string) => put("activity", activityId(CANVAS, key, "u_priya"), { app: CANVAS, view: "main", key, title, by: "u_priya", byName: "Priya", did: ["added a card"] }, Date.now() - HOUR);
+const changed = (key: string, title: string, at = Date.now() - HOUR) => put("activity", activityId(CANVAS, key, "u_priya"), { app: CANVAS, view: "main", key, title, by: "u_priya", byName: "Priya", did: ["added a card"] }, at);
 const has = (key: string, title: string) => act(() => {
   const ev = { type: "portal.collab.presence", account: "acc", orgId: "org", mine: false, scope: { kind: "workspace", workspaceId: "acc/ws", projectId: null }, target: { kind: "collab", id: "core/people" }, data: { session: "s1", peer: { id: "u_priya", name: "Priya", live: { v: 1, app: CANVAS, view: "main", key, title, since: Date.now() } } } };
   for (const t of [...eventTaps]) t(ev as never);
@@ -333,7 +333,7 @@ describe("what the team did, asked for in words", () => {
   });
 
   it("shows the first ones, and the rest when asked", async () => {
-    for (let i = 0; i < 12; i++) changed(`k${i}`, `Item ${i}`);
+    for (let i = 0; i < 12; i++) changed(`k${i}`, `Item ${i}`, Date.now()); // an hour ago is yesterday just after midnight
     await show(); await search("what did the team change today");
     expect(titles().filter((t) => t.startsWith("Item "))).toHaveLength(8);
     await pick("Show 4 more"); await key("Enter");

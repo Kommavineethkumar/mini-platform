@@ -5,6 +5,7 @@
 import type { SidebarEntry } from "@mini/sdk";
 import { boardOf } from "./duplicate";
 import type { BoardEntry, PlacesKv } from "./place";
+import { leftOut, listIn } from "./stored";
 
 export const boardsKey = (workspace: string): string => `mini.canvas.boards.v1:${encodeURIComponent(workspace)}`;
 /** How the room of a team board starts (teamBoards.ts), and its row's id with it. */
@@ -28,10 +29,11 @@ export const isOwnBoard = (id: unknown): id is string => boardOf({ board: id }) 
 /** One line of at most TITLE_MAX; a cut leaves no half of an emoji and no space at the end, so cleaning twice changes nothing. */
 export const cleanTitle = (t: string): string => t.replace(/\s+/g, " ").trim().slice(0, TITLE_MAX).replace(/[\uD800-\uDBFF]$/, "").trim();
 
+const isRow = (v: unknown): v is OwnBoard => { const b = v as Partial<OwnBoard> | null; return !!b && isOwnBoard(b.id) && typeof b.title === "string" && typeof b.at === "number" && Number.isFinite(b.at); };
 function readList(v: unknown): OwnBoard[] {
   const out: OwnBoard[] = [];
-  for (const b of Array.isArray(v) ? (v as Partial<OwnBoard>[]) : []) {
-    if (!b || !isOwnBoard(b.id) || typeof b.title !== "string" || typeof b.at !== "number" || !Number.isFinite(b.at) || out.some((o) => o.id === b.id)) continue;
+  for (const b of Array.isArray(v) ? (v as unknown[]) : []) {
+    if (!isRow(b) || out.some((o) => o.id === b.id)) continue;
     out.push({ id: b.id, title: cleanTitle(b.title) || "Board", at: b.at });
   }
   return out.slice(0, MAX_BOARDS);
@@ -76,8 +78,10 @@ export async function updateBoards(kv: PlacesKv, workspace: string, change: (b: 
   for (let i = 0; i < 4; i++) {
     const raw = await kv.get(key, workspace), was = readBoards(raw), next = change(was);
     if (next === was) return was;
-    if (!kv.compareExchange) { await kv.set(key, next, workspace); return next; }
-    if (await kv.compareExchange(key, raw, next, workspace)) return next;
+    // Without its row a board cannot be opened again: one that could not be read stays on the list.
+    const all = { ...next, boards: [...next.boards, ...leftOut(listIn(raw, "boards"), isRow, "Your boards")] };
+    if (!kv.compareExchange) { await kv.set(key, all, workspace); return next; }
+    if (await kv.compareExchange(key, raw, all, workspace)) return next;
   }
   throw new Error("Another Canvas pane kept changing the boards. Try again.");
 }
