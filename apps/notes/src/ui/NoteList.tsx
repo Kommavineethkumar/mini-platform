@@ -224,9 +224,10 @@ export function NoteListItems({ inTrash, trashError, shown, hits, query, setQuer
   const byTitle = !inTrash && !query.trim() && sortBy() === "title";
   // One Tab stop for the whole list: the row last on, else the row that took its place, else the open note's.
   const [, redraw] = useState(0);
-  // The rows say how long ago, so they are looked at again each minute. No timer while the frame is parked.
+  // The rows say how long ago, all by this one clock. It moves once a minute, so typing costs no row anything. No timer while the frame is parked.
+  const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
-    const tick = () => redraw((n) => n + 1);
+    const tick = () => setNow(Date.now());
     if (typeof mini.activeInterval === "function") return mini.activeInterval(tick, 60_000, { resume: "always" });
     const id = setInterval(tick, 60_000);
     return () => clearInterval(id);
@@ -277,7 +278,7 @@ export function NoteListItems({ inTrash, trashError, shown, hits, query, setQuer
             {(s.label || byTitle) && <h2 class="sec" data-flip-key={`sec:${s.label || "Notes"}`}>{s.color && <i class="mini-project-dot" style={{ background: s.color }} aria-hidden="true" />}<span class={s.color ? "sec-project" : undefined}>{s.label || "Notes"}</span>{byTitle && i === 0 && <span class="sec-order">Sorted by title</span>}</h2>}
             <ul class="rows" aria-label={s.label || (inTrash ? "Deleted notes" : "Notes")}>
               {s.items.map((n) => (
-                <li key={n.id} class={pick ? "pickable" : undefined} data-picked={pick?.has(n.id) ? "" : undefined}><NoteRow note={n} picked={pick?.has(n.id)} query={query} selected={(sel.kind === "note" || sel.kind === "trash") && sel.id === n.id} inTrash={inTrash} tabStop={n.id === ids[stopAt]} peer={!inTrash ? peerByNote.get(n.id) : undefined} changed={!inTrash && changedSince.has(n.id)} asked={inTrash ? undefined : askedToRead?.get(n.id)} back={inTrash ? undefined : backDays?.get(n.id)} onPick={pickRow} />{pick?.box(n)}</li>
+                <li key={n.id} class={pick ? "pickable" : undefined} data-picked={pick?.has(n.id) ? "" : undefined}><NoteRow note={n} now={now} picked={pick?.has(n.id)} query={query} selected={(sel.kind === "note" || sel.kind === "trash") && sel.id === n.id} inTrash={inTrash} tabStop={n.id === ids[stopAt]} peer={!inTrash ? peerByNote.get(n.id) : undefined} changed={!inTrash && changedSince.has(n.id)} asked={inTrash ? undefined : askedToRead?.get(n.id)} back={inTrash ? undefined : backDays?.get(n.id)} onPick={pickRow} />{pick?.box(n)}</li>
               ))}
             </ul>
           </div>
