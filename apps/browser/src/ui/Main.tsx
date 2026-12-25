@@ -1509,6 +1509,12 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
   // Explicit Find closure owns its own scoped restore. Do not run a second restore from this dialog/engine effect.
   useEffect(() => { if (!pageDialog && !auth && !findOpen.current && !agentDriving) focusSurface(info?.wvId, { passive: true }); }, [pageDialog?.requestId, auth?.requestId, info?.wvId, agentDriving]);
   useEffect(() => { setPageMenu(null); }, [tab?.id]);
+  // A list opened from the sidebar (Downloads, say) hears no press on the sidebar, so it would stay open over the next page.
+  const shownTab = useRef(tab?.id);
+  useEffect(() => {
+    if (shownTab.current && shownTab.current !== tab?.id) setMenu(null);
+    shownTab.current = tab?.id;
+  }, [tab?.id]);
   const askAccess = accessRequests.value;
   const tabHost = tab ? hostOf(tab.url) : "";
   const unseen = downloadsUnseen.value, busy = runningDownloads.value;
@@ -2573,6 +2579,7 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
   }
 
   async function openInternal(page: "history" | "bookmarks" | "readlater" | "collections" | "answers" | "updates") {
+    setMenu(null);
     const url = `mini://${page}`;
     // Opening the tool is not a request to bring a snoozed tab back early.
     const existing = tabs.value.tabs.find((t) => t.url === url && !t.private && !t.snoozedUntil);
