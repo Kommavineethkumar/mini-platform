@@ -240,7 +240,7 @@ function Sheet({ capture, ended, busy, handoff, setHeading }: {
     : preview.text && asText
     ? <><div class="notes capture-preview capture-text"><Markdown text={preview.text} readOnly /></div>{preview.cut && <span class="muted capture-count">{count(preview.length)}</span>}</>
     : preview.text
-    ? <blockquote class="capture-preview">{preview.text}{preview.cut && <span class="muted capture-count">{count(preview.length)}</span>}</blockquote>
+    ? <blockquote class="capture-preview" dir="auto">{preview.text}{preview.cut && <span class="muted capture-count">{count(preview.length)}</span>}</blockquote>
     : <div class="capture-preview capture-bookmark"><span>{capture.title || hostOf(capture.url)}</span><span class="muted capture-url">{capture.url ?? (capture.doc ? docWhere(capture.doc) : "")}</span></div>;
   // Under a picture the title and address would only say again what is over it.
   const previewBox = <>{pictureBox}{(!pictureBox || preview.text) && textBox}</>;
@@ -343,7 +343,7 @@ function Sheet({ capture, ended, busy, handoff, setHeading }: {
         <h1 ref={capture.title ? undefined : setHeading} tabIndex={capture.title ? undefined : -1}>Save to Notes</h1>
         {from && <div class="muted capture-sm capture-from">{back && capture.fromApp
           ? <LinkButton size="inline" tone="muted" underline="always" onClick={() => { mini.ui.openView({ app: capture.fromApp ?? "", view: back.view, params: back.params }); }}>{from}</LinkButton> : from}</div>}
-        {capture.title && <h2 ref={setHeading} class="capture-title" tabIndex={-1}>{capture.title}</h2>}
+        {capture.title && <h2 ref={setHeading} class="capture-title" dir="auto" tabIndex={-1}>{capture.title}</h2>}
       </header>
 
       {notice && <div class="capture-notice">{notice}</div>}

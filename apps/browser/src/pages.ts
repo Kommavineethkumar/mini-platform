@@ -1318,7 +1318,7 @@ export function ensurePage(tab: Tab): Promise<void> {
   return p;
 }
 
-const GRANT_HINT = "Mini hasn't allowed the Browser to show web pages. Open Settings, then Apps, then Browser, and allow “Show web pages”.";
+const GRANT_HINT = "Mini hasn't allowed the Browser to show web pages. Open Library › Installed › Browser and allow “Show web pages”.";
 
 async function createNative(tab: Tab, target: Target = targetFor(tab), replacing?: PageInfo, optsEngine?: string | null): Promise<CreateOutcome> {
   const epoch = epochOf(tab.id);
@@ -2361,7 +2361,7 @@ export async function inspectTab(tabId: string, opts: InspectOptions = {}): Prom
     // lock), and the inspector opens once the person says yes. Locked by the organization or declined: a plain sentence.
     if (reasonOf(e) !== "developer_mode_off") throw e;
     const r = await mini.ui.askDeveloperMode();
-    if (!r.enabled) throw new MiniApiError("forbidden", r.reason === "locked" ? "Your organization has turned developer mode off, so pages cannot be inspected." : "Developer mode stays off, so the page was not inspected.");
+    if (!r.enabled) throw new MiniApiError("forbidden", r.reason === "locked" ? "Your organisation has turned developer mode off, so pages cannot be inspected." : "Developer mode stays off, so the page was not inspected.");
     try { await wv.inspect(id, opts); inspectedTabs.add(tabId); }
     catch (e2) {
       if (String((e2 as { code?: unknown }).code) === "unsupported") throw new MiniApiError("unsupported_role", "This engine has no web inspector.");
@@ -2653,13 +2653,15 @@ export async function control(tabId: string, op: "back" | "forward" | "reload" |
       return;
     }
     const pending = beginLoad(info.wvId);
-    setPage(tabId, { loading: true, loadStart: Date.now(), progress: undefined });
+    // The note of a page that did not open goes with that page, and comes back when there is nowhere to go.
+    const { failed, failedEngine } = info;
+    setPage(tabId, { loading: true, loadStart: Date.now(), progress: undefined, failed: undefined, failedEngine: undefined });
     const loadVer = loads.begin(tabId);
     let result: NavigationResult | undefined;
     try { result = await wv[op](info.wvId); }
     catch (e) {
       endLoad(info.wvId, pending);
-      if (pages.value[tabId]?.wvId === info.wvId && loadVersion.get(info.wvId) === version) setPage(tabId, { loading: info.loading, loadStart: info.loadStart, progress: info.progress });
+      if (pages.value[tabId]?.wvId === info.wvId && loadVersion.get(info.wvId) === version) setPage(tabId, { loading: info.loading, loadStart: info.loadStart, progress: info.progress, failed, failedEngine });
       throw e;
     }
     if (result && pages.value[tabId]?.wvId === info.wvId && loads.loadVersion.get(tabId) === loadVer && loads.accepts(tabId, result.loadVersion)) {
@@ -2669,6 +2671,7 @@ export async function control(tabId: string, op: "back" | "forward" | "reload" |
     }
     if ((op === "back" || op === "forward") && result?.navigated === false) {
       endLoad(info.wvId, pending);
+      if (failed && pages.value[tabId]?.wvId === info.wvId && loadVersion.get(info.wvId) === version) setPage(tabId, { failed, failedEngine });
       const res = await Promise.resolve().then(() => wv.list()).catch(() => undefined);
       const hostIdle = res?.webviews ? res.webviews.find((p) => p.id === info.wvId)?.loading === false : true;
       if (pages.value[tabId]?.wvId === info.wvId && loadVersion.get(info.wvId) === version && !pendingLoads.has(info.wvId) && hostIdle) setPage(tabId, { loading: false, progress: undefined });

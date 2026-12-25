@@ -4,7 +4,7 @@
 import type { CollabScope } from "@mini/types";
 import { CORE_APP } from "@mini/types/coreRoom";
 import { dayAfter, dayFor, dayLong, dayShort, spanWords } from "@mini/types/ruleDays";
-import { runId, runsOf } from "@mini/types/teamRules";
+import { runId, seenTo } from "@mini/types/teamRules";
 import { readCoreRoom } from "./coreRooms";
 import { teamOfRow } from "./itemDiscussions";
 import { dayKey } from "./starterSets";
@@ -21,7 +21,7 @@ function lookedOn(day: string): Set<string> {
   try { const v = JSON.parse(localStorage.getItem(LOOKED) ?? "null") as { day?: unknown; at?: unknown } | null; return new Set(v?.day === day && Array.isArray(v.at) ? v.at.filter((k) => typeof k === "string") : []); } catch { return new Set(); }
 }
 /** Every workspace and project of a team that this person is in and may change things in. */
-function* places(): Generator<CollabScope> {
+export function* places(): Generator<CollabScope> {
   for (const a of contexts.peek()?.accounts ?? []) for (const o of a.orgs) for (const w of o.workspaces) for (const projectId of [null, ...w.projects.map((p) => p.id)]) {
     const s = teamOfRow({ account: a.id, org: o.id, note: { workspaceId: w.id, projectId } as never });
     if (s?.self && s.capabilities.canWrite) yield s;
@@ -48,11 +48,11 @@ export async function lookForDays(): Promise<void> {
 async function inPlace(scope: CollabScope, today: string, more: { left: number }): Promise<boolean> {
   const due = (await rulesFor(scope)).flatMap((rule) => {
     const day = rule.when.on === "time" ? dayFor(rule.when, today) : null;
-    // A rule is for the days after it was set, or switched on.
-    return day && rule.when.on === "time" && rule.at < new Date(`${day}T00:00`).getTime() ? [{ rule, each: rule.when, day }] : [];
+    // A rule is for the days after it was set, or switched on, by the clock of whoever did: where it is still the day before, this is not one of them. A rule from an older Mini does not say which day that is.
+    return day && rule.when.on === "time" && (rule.first ? day >= rule.first : rule.at < new Date(`${day}T00:00`).getTime()) ? [{ rule, each: rule.when, day }] : [];
   });
   if (!due.length) return true;
-  const seen = new Set(runsOf((await readCoreRoom(scope, "ruleruns"))?.entries ?? []).map((r) => r.id));
+  const seen = seenTo((await readCoreRoom(scope, "ruleruns"))?.entries ?? [], Date.now());
   let all = true;
   for (const { rule, each, day } of due) {
     const what = `time\u0000${day}`;

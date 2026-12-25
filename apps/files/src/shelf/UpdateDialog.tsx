@@ -40,7 +40,7 @@ export function UpdateDialog({ title, file, team, action, says, note: start, dra
     footer={<><Button onClick={() => onClose(note)}>Cancel</Button><Button kind="primary" disabled={!ready} onClick={send}>{action}</Button></>}>
     <div class="shelf-share">
       <div class="shelf-note-field"><Field label="What changed (optional)" value={note} placeholder="New dates on page 2" onInput={(text) => setNote(text.slice(0, NOTE_MAX))} onEnter={send} hint={left <= 20 ? `${plural(left, "character")} left` : undefined} /></div>
-      <p class="shelf-says">Everyone who can open {team} will see the new version and what you write here. {says}</p>
+      <p class="shelf-says" data-tells>Everyone who can open {team} will see the new version and what you write here. {says}</p>
       {error ? <Banner tone="danger" role="alert" action={<Button size="sm" onClick={() => setTurn((n) => n + 1)}>Try again</Button>}>{error}</Banner>
         : !review ? <div class="shelf-wait" role="status"><Spinner /><p>Comparing…</p></div>
           : review.now && changes ? <ChangesView file={file} before={review.now} after={review.next} changes={changes} />

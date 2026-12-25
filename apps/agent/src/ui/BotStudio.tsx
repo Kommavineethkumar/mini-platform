@@ -75,13 +75,13 @@ function IdentityFields({ cfg, onChange, idPrefix, editing }: FieldProps & { edi
 
 /** How much the bot may do. Full access is offered under Behaviour (with a warning), and always shown on a bot that has it. */
 function ModeField({ cfg, onChange, idPrefix, allowFull }: FieldProps & { allowFull?: boolean }) {
-  const full = { value: "full" as Mode, label: "Full access", sub: allowFull ? "Acts without asking first. Mini still asks before anything external or destructive." : "Set outside the Studio. Pick another to make it stricter." };
+  const full = { value: "full" as Mode, label: "Make changes in Mini", sub: allowFull ? "Goes ahead inside Mini. Still asks before anything leaves Mini or is deleted." : "Set outside the Studio. Pick another to make it stricter." };
   const modes = cfg.mode === "full" || allowFull ? [...MODE_CHOICES, full] : MODE_CHOICES;
   return (
     <fieldset class="bs-group">
       <legend class="lbl">How much it may do</legend>
       {modes.map((m) => <Radio name={`${idPrefix}-mode`} checked={cfg.mode === m.value} onChange={() => onChange({ mode: m.value })} label={m.label} sub={m.sub} />)}
-      {cfg.mode === "full" && <div class="bs-badge warn" role="status"><Icon name="warn" size={12} />Full access: this bot changes things without asking you first.</div>}
+      {cfg.mode === "full" && <div class="bs-badge warn" role="status"><Icon name="warn" size={12} />This bot changes things in Mini without asking you first.</div>}
     </fieldset>
   );
 }
@@ -103,7 +103,7 @@ function ModelSelect({ label, saved, options, hint, onChange }: { label: string;
 function ModelField({ s, cfg, onChange }: FieldProps) {
   return (
     <ModelSelect label="Model" saved={cfg.model} options={botModelOptions(s)} onChange={(v) => onChange({ model: v })}
-      hint={s.models.length ? "A model for this bot only; your chats keep theirs." : "No models yet: add one in Settings › Models."} />
+      hint={s.models.length ? "A model for this bot only; your chats keep theirs." : "No models yet: add one in Settings › Agent › Models."} />
   );
 }
 
@@ -476,7 +476,7 @@ function TriggerRow({ c, t, conv, busy, edit }: { c: Controller; t: BotTrigger; 
             t.fireCount ? `fired ${t.fireCount}×` : "",
           ].filter(Boolean).join(" · ")}</span>
         </span>
-        <Toggle on={t.enabled} label={`${t.enabled ? "Disable" : "Enable"} trigger: ${t.label}`} disabled={busy} onChange={(on) => edit((list) => list.map((x) => (x.id === t.id ? { ...x, enabled: on } : x)))} />
+        <Toggle on={t.enabled} label={`${t.enabled ? "Turn off" : "Turn on"} trigger: ${t.label}`} disabled={busy} onChange={(on) => edit((list) => list.map((x) => (x.id === t.id ? { ...x, enabled: on } : x)))} />
         <IconButton icon="trash" label={`Delete trigger: ${t.label}`} disabled={busy} onClick={() => edit((list) => list.filter((x) => x.id !== t.id))} />
       </div>
       {t.kind === "schedule" && <NextRuns hint={t.scheduleHint} timeZone={t.timeZone} />}
@@ -1387,9 +1387,9 @@ export function RecoveryBanner({ c, s, conv }: { c: Controller; s: UiState; conv
             </>
           )}
           {requests.length > 0 && (
-            <div class="br-requests" role="group" aria-label="Approval requests still open on the host">
+            <div class="br-requests" role="group" aria-label="Requests still open">
               <div class="br-body">
-                It stopped while {requests.length === 1 ? "an action was" : `${requests.length} actions were`} waiting for approval, and the host never confirmed {requests.length === 1 ? "that request" : "those requests"} withdrawn. Someone may still approve {requests.length === 1 ? "it" : "them"} and the action run, even after the hold is released. Answer or withdraw each one on the host first.
+                It stopped while {requests.length === 1 ? "an action was" : `${requests.length} actions were`} waiting for approval, and Mini never confirmed {requests.length === 1 ? "that request" : "those requests"} withdrawn. Someone may still approve {requests.length === 1 ? "it" : "them"} and the action run, even after the hold is released. Answer or withdraw each one in Requests first.
               </div>
               {requests.map((r) => (
                 <label class="br-check" key={r}>

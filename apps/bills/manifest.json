@@ -6074,8 +6074,8 @@
     },
     {
       "id": "bills.restore.v1",
-      "title": "Take back the last change to a bill",
-      "description": "Puts a bill back as it was before its last change, or brings back one that was deleted.",
+      "title": "Take back a change to a bill",
+      "description": "Puts a bill back as it was before one of its last eight changes, newest first, or brings back one that was deleted. It is refused when the bill was changed again since.",
       "input": {
         "type": "object",
         "properties": {
@@ -6086,6 +6086,10 @@
           "change": {
             "type": "integer",
             "description": "The number of the change, from the answer that made it"
+          },
+          "again": {
+            "type": "boolean",
+            "description": "Make the change again after it was taken back. Only as the undo of that take-back gives it"
           }
         },
         "required": [
@@ -6107,6 +6111,26 @@
           "spending": {
             "type": "string",
             "description": "What became of the entries written into Spending, when the change touched any."
+          },
+          "undo": {
+            "type": "object",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "action",
+              "input",
+              "title"
+            ],
+            "description": "How to take this back: run this action with this input"
           }
         },
         "required": [
@@ -6119,7 +6143,7 @@
       "handler": "worker",
       "preview": {
         "kind": "text",
-        "template": "Puts the bill back as it was before its last change"
+        "template": "Puts the bill back as it was before the change"
       }
     },
     {
@@ -6143,6 +6167,21 @@
       "output": {
         "type": "object",
         "properties": {
+          "undo": {
+            "type": ["object", "null"],
+            "description": "How to take this change back: one of this app's own actions and its input. Null when nothing changed.",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            }
+          },
           "currency": {
             "type": "object",
             "properties": {
@@ -6976,8 +7015,8 @@
     },
     {
       "id": "bills.launcher.upcoming.v1",
-      "title": "Show the bills in the launcher",
-      "description": "The bills as a screen of Mini's launcher, the next ones first. To read them, use bills.upcoming.v1.",
+      "title": "Show the bills in the command bar",
+      "description": "The bills as a screen of Mini's command bar, the next ones first. To read them, use bills.upcoming.v1.",
       "input": {
         "type": "object",
         "properties": {}
@@ -7261,8 +7300,8 @@
     },
     {
       "id": "bills.launcher.find.v1",
-      "title": "Find a bill in the launcher",
-      "description": "The bills as a screen of Mini's launcher, opened first and marked paid second. To read them, use bills.list.v1.",
+      "title": "Find a bill in the command bar",
+      "description": "The bills as a screen of Mini's command bar, opened first and marked paid second. To read them, use bills.list.v1.",
       "input": {
         "type": "object",
         "properties": {

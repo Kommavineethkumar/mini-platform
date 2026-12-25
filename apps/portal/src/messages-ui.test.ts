@@ -860,7 +860,7 @@ describe("a thread", () => {
     await open(/^Mail: Launch notes/);
     const note = must(root.querySelector('.msg-notice[role="note"]'), "notice");
     expect(note.textContent).toContain("Portal");
-    expect(note.textContent).toContain("Not delivered to user:zed@other.example (their organization does not accept mail from yours).");
+    expect(note.textContent).toContain("Not delivered to user:zed@other.example (their organisation does not accept mail from yours).");
     expect([...root.querySelectorAll(".msg-who")].map((e) => e.textContent)).toEqual(["You", "zed@other.example"]);
     const remote = must(root.querySelector('[data-id="c3-m2"] .msg-meta'));
     expect(remote.textContent?.split("@other.example").length).toBe(2);
@@ -2240,22 +2240,26 @@ it("does not present no unread as confirmed when the conversation list refresh f
   expect(world.calls.map(([name]) => name)).toEqual(["conversations", "inbox", "conversations", "inbox"]);
 });
 
-it.each(["no parsed rows", "unknown member count"] as const)(
-  "describes unavailable unread evidence without asserting nothing is unread: %s", async initial => {
-    world.convs = initial === "no parsed rows" ? [] : [{ ...world.convs[2], last: undefined, mine: [], head: 1 }];
-    await mount();
-    const calls = world.calls.slice();
-    const unread = must(button(/^Unread$/));
-    await act(() => unread.click());
-    const expected = initial === "no parsed rows"
-      ? "No conversations loaded to check for unread messages."
-      : "Unread counts are unavailable for some matching conversations.";
-    expect(root.textContent).toContain(expected);
-    expect(root.textContent).not.toContain("No unread in the loaded");
-    expect(root.textContent).not.toContain("No conversations yet");
-    expect(world.calls).toEqual(calls);
-  },
-);
+it("offers nothing to search or sort while there is no conversation", async () => {
+  world.convs = [];
+  await mount();
+  expect(root.textContent).toContain("No conversations yet");
+  expect(button(/^Unread$/)).toBeFalsy();
+  expect(root.querySelector('input[type="search"]')).toBeNull();
+  expect(root.textContent).not.toContain("No unread in the loaded");
+});
+
+it("describes unavailable unread evidence without asserting nothing is unread: unknown member count", async () => {
+  world.convs = [{ ...world.convs[2], last: undefined, mine: [], head: 1 }];
+  await mount();
+  const calls = world.calls.slice();
+  const unread = must(button(/^Unread$/));
+  await act(() => unread.click());
+  expect(root.textContent).toContain("Unread counts are unavailable for some matching conversations.");
+  expect(root.textContent).not.toContain("No unread in the loaded");
+  expect(root.textContent).not.toContain("No conversations yet");
+  expect(world.calls).toEqual(calls);
+});
 
 it("retires the local Unread selection on exact actor replacement in the same mounted Messages", async () => {
   const seed = world.convs[2];

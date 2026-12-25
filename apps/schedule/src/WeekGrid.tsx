@@ -468,6 +468,8 @@ export function WeekGrid({ days, entries: events, toNow, overlays, marks, onOpen
           {task && size === "md" && <span class="ev-meta task-said">{task.words}</span>}
           {size === "md" && !ghost && <span class="ev-meta">{[status === "live" ? "Live now" : null, leading ? YOU_LEAD : null, cant ? CANT : null, coming, solo && people === 1 ? null : `${v.host.name}${people > 1 ? ` + ${people - 1}` : ""}`, ...marks].filter(Boolean).join(" · ")}</span>}
         </button>
+        {/* A short event, or one beside another, has no room for its hours, and they are what a drag is about. */}
+        {dragging && (size === "xs" || b.columns > 1) && <span class="drag-time" aria-hidden="true">{time}</span>}
         {!locked && !ghost && !b.continuesAfter && (
           <div
             class="ev-grip"

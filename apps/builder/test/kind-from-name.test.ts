@@ -9,7 +9,7 @@ it.each([
   ["url", ["Website", "Shop link"]],
   ["long", ["Notes", "Description"]],
   ["file", ["Photo", "Photo of the plant"]],
-  ["yesno", ["Paid?", "Needs shade?", "Is indoor", "Paid"]],
+  ["yesno", ["Paid?", "Needs shade?", "Is indoor", "Paid", "Returned", "Signed"]],
   ["text", ["", "Name", "Last name", "Phone number", "Order number", "Date palm", "Updates", "Where from?", "What is it?", "Page", "Weight", "Amount", "Next step", "Message", "Linked to", "Has"]],
 ] as const)("reads %s from the name", (kind, names) => {
   for (const n of names) expect(kindFromName(n), n).toBe(kind);

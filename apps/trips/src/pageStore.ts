@@ -4,7 +4,7 @@ import type { WorkerCtx } from "@mini/sdk/worker";
 import type { Found, Look, Watcher } from "./browserWatch";
 import { problem, type Booking } from "./core";
 import { daysBetween, localDay } from "./days";
-import { type BookingPage, cardId, holdsCode, inLastHours, leavesAt, newTimes, type News, pageName, paceOf, type PageState, pageUrl, readPage, siteOf, withChanges, withoutNews } from "./pages";
+import { type BookingPage, cardId, holdsCode, inLastHours, isWatched, leavesAt, newTimes, type News, pageName, paceOf, type PageState, pageUrl, readPage, siteOf, withChanges, withoutNews } from "./pages";
 import { isOver } from "./plan";
 import { allTrips, getMany, readIn, rewrite } from "./store";
 
@@ -87,7 +87,7 @@ export async function keepPages(ctx: WorkerCtx, watcher: Watcher | null, now = D
     const id = was.booking, b = bookings.get(id), pace = b ? paceOf(b, now) : null;
     if (!b && was.gone && daysBetween(was.gone, today) > GONE_DAYS) { await erase(ctx, id); continue; }
     let p: BookingPage | null = looks && was.told ? await edit(ctx, id, (x) => (x.told ? seen(x, looks.get(id)) : x)) : was;
-    const wanted = b && pace && p?.state !== "ended" ? { key: id, name: pageName(b), every: pace.every, until: pace.stop } : null;
+    const wanted = b && pace && p && isWatched(p) ? { key: id, name: pageName(b), every: pace.every, until: pace.stop } : null;
     if (p && watcher) {
       const told = wanted ? JSON.stringify([p.url, wanted.name, wanted.every, wanted.until]) : undefined;
       if (told !== p.told) {
@@ -165,24 +165,32 @@ export async function pagesFor(ctx: WorkerCtx, watcher: Watcher | null, of: read
 
 /**
  * Links a booking to a page, in place of the one it had; without an address it takes that away. Says what it had. `anyHour`: the tick
- * for a flight, train or bus. Left out, the same page keeps what it had, and another one begins without it.
+ * for a flight, train or bus. Left out, the same page keeps what it had, and another one begins without it. Without `watch` only the
+ * address is kept, as the way back to the page: nothing looks at it, and one that was watched is let go.
  */
-export async function linkPage(ctx: WorkerCtx, watcher: Watcher | null, b: Booking, typed: unknown, anyHour?: boolean): Promise<{ page?: PageOut; was: string; hadAnyHour: boolean }> {
-  const key = PAGE + b.id, old = readPage((await getMany(ctx, [key]))[key]), now = Date.now(), was = old?.url ?? "", hadAnyHour = !!old?.anyHour;
+export async function linkPage(ctx: WorkerCtx, watcher: Watcher | null, b: Booking, typed: unknown, anyHour?: boolean, watch = true): Promise<{ page?: PageOut; was: string; hadAnyHour: boolean; /** Whether the one it had was looked at. */ watched: boolean }> {
+  const key = PAGE + b.id, old = readPage((await getMany(ctx, [key]))[key]), now = Date.now(), was = old?.url ?? "", hadAnyHour = !!old?.anyHour, watched = !!old && isWatched(old);
   if (typed === "") {
     await erase(ctx, b.id);
     await putAway(ctx, old?.cards);
     if (old?.told) await watcher?.drop(b.id);
     await keepPages(ctx, watcher, now);
-    return { was, hadAnyHour };
+    return { was, hadAnyHour, watched };
   }
   const url = pageUrl(typed);
+  if (!watch) {
+    await rewrite(ctx, [key], () => ({ [key]: { v: 1, booking: b.id, url, since: now, state: "link" } satisfies BookingPage }));
+    await putAway(ctx, old?.cards);
+    if (old?.told) await watcher?.drop(b.id);
+    const [page] = await pagesFor(ctx, watcher, [b]);
+    return { ...(page ? { page } : {}), was, hadAnyHour, watched };
+  }
   if (!watcher) throw problem("Mini’s Browser is needed to watch a page.", "conflict");
   if (!b.from) throw problem("Give the booking its day first, so that Mini knows how long to watch the page.");
   if (isOver(b, localDay(now)) || !paceOf(b, now)) throw problem("This booking is over, so there is nothing left to watch.");
-  if (!old && (await readPages(ctx)).length >= PAGES_MAX) throw problem(`Trips watches at most ${PAGES_MAX} pages. Stop watching one first.`, "conflict");
+  if (!watched && (await readPages(ctx)).filter(isWatched).length >= PAGES_MAX) throw problem(`Trips watches at most ${PAGES_MAX} pages. Stop watching one first.`, "conflict");
   // What was found on another page, or before the watch ended, is not news of this one.
-  if (!old || old.url !== url || old.state === "ended") {
+  if (!old || old.url !== url || !watched) {
     await putAway(ctx, old?.cards);
     if (old?.told) await watcher.drop(b.id);
     await rewrite(ctx, [key], () => ({ [key]: { v: 1, booking: b.id, url, since: now, state: "waiting" } satisfies BookingPage }));
@@ -190,10 +198,10 @@ export async function linkPage(ctx: WorkerCtx, watcher: Watcher | null, b: Booki
   const any = (anyHour ?? (old?.url === url && hadAnyHour)) && leavesAt(b) !== null;
   await edit(ctx, b.id, ({ anyHour: _was, ...p }) => (any ? { ...p, anyHour: true } : p));
   const { refused } = await keepPages(ctx, watcher, now, b.id);
-  if (refused.has(b.id)) { if (!old) await erase(ctx, b.id); throw refused.get(b.id); }
+  if (refused.has(b.id)) { if (!old) await erase(ctx, b.id); else if (!watched) await rewrite(ctx, [key], () => ({ [key]: old })); throw refused.get(b.id); }
   // The Browser looked at a new page right away: one that asks for a sign-in says so while the person is still there.
   const [page] = await pagesFor(ctx, watcher, [b]);
-  return { ...(page ? { page } : {}), was, hadAnyHour };
+  return { ...(page ? { page } : {}), was, hadAnyHour, watched };
 }
 /** The person has seen what changed. */
 export const newsSeen = async (ctx: WorkerCtx, booking: string): Promise<void> => {

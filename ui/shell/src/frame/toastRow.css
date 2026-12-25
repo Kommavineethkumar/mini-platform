@@ -1,10 +1,10 @@
 /* A notice is there for a few seconds and its words nowhere else, so with large text in a narrow window it grows rather than ending
    in the middle (the kit cuts it at two or three lines). */
-.toasts .mini-toast .tt { -webkit-line-clamp: 5; }
+.toasts .mini-toast :is(.tt, .tl) { -webkit-line-clamp: 5; }
 /* A notice with one short action (the shell's own stack, `.toasts`): the button sits beside the text, level with it and with
    the close mark, instead of on a line of its own under two lines of text. When the text and the button do not fit side by
-   side (a long label, a narrow window) it still drops below, as the kit draws it. Notices with more actions keep the kit's row. */
-.toasts .mini-toast.acts:not(:has(> .td)):not(:has(.ta > :nth-child(2))) .tt { flex: 1 1 170px; }
+   side (a long label, a narrow window, larger text) it still drops below, as the kit draws it. Notices with more actions keep the kit's row. */
+.toasts .mini-toast.acts:not(:has(> .td)):not(:has(.ta > :nth-child(2))) .tt { flex: 1 1 calc(170px * var(--text-scale, 1)); }
 .toasts .mini-toast.acts:not(:has(> .td)):not(:has(.ta > :nth-child(2))) .ta { order: 0; width: auto; margin-inline-start: auto; }
 /* The close mark has its own corner beside that one button, so it never falls onto a line of its own under the text. */
 .toasts .mini-toast.acts:not(:has(> .td)):not(:has(.ta > :nth-child(2))):has(> .tx) { padding-inline-end: calc(var(--hit-sm) + var(--sp-35)); }

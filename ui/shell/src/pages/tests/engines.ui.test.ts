@@ -43,7 +43,7 @@ function mockApi(list: EngineInfo[], extra: Partial<Record<string, unknown>> = {
   vi.spyOn(api, "capAs").mockResolvedValue({ value: null } as never);
 }
 
-describe("Settings › Browser engine", () => {
+describe("Settings › Advanced › Browser engine", () => {
   const page = (toast = vi.fn()) => ({ toast, navigate: vi.fn(), openApp: vi.fn(), params: {} });
 
   it("shows the engine in use, each engine's size, version and features, and the ask option", async () => {

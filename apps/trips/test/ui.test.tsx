@@ -586,7 +586,7 @@ describe("the morning reminder", () => {
   it("is turned on from the trips' own menu", async () => {
     await tuscany();
     await mount();
-    await press("More"); await press("Remind me in the morning"); await press("Morning reminder");
+    await press("More"); await press("Remind me in the morning");
     await type("Time", ""); await save();
     const time = document.querySelector('[role="dialog"] input[type="time"]');
     expect([time?.getAttribute("aria-invalid"), document.getElementById(time?.getAttribute("aria-describedby") ?? "")?.textContent]).toEqual(["true", "Give a time, like 09:00."]);

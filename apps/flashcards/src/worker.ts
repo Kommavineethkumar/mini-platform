@@ -8,6 +8,7 @@ import {
   findCards, learnMore, loadAhead, nameProblem, newDeck, nextText, nextUp, type Pair, pairKey, pairProblem, perDay, pickDeck, planAdd, readyCards, readyIn, Refusal,
   removeCard, replaceCard, returnCard, tidy, tidyName,
 } from "./decks";
+import { keepCut, putCutBack, roomForCut } from "./cut";
 import { capital, counted, dateText } from "./days";
 import { addPart, cardsIn, imports, PART_MAX, takeBackImport } from "./importRun";
 import { findScreen } from "./glances";
@@ -29,6 +30,8 @@ const IDS_MAX = 2 * ADD_MAX;
 
 interface DeckName { id: string; name: string }
 export interface Undo { action: string; input: Record<string, unknown>; title: string }
+/** What of a card an undo puts back, only while the card still reads as it was left. */
+type Sides = Partial<Pick<Card, "front" | "back">> & { paused?: boolean };
 export interface FoundCard { id: string; deck: string; deckName: string; front: string; back: string; paused: boolean; comesBack: string; source?: SourceRef }
 
 export type Actions = {
@@ -46,12 +49,12 @@ export type Actions = {
   "flashcards.suggested.undo.v1": { input: { id: string }; output: { id: string; stayed: number } };
   "flashcards.sources.check.v1": { input: { deck: string }; output: { sources: SourceState[] } };
   "flashcards.review.days.v1": { input: { deck?: string; days?: number }; output: { days: { date: string; cards: number; minutes: number }[] } };
-  "flashcards.cards.update.v1": { input: { deck: string; card: string; front?: string; back?: string; paused?: boolean }; output: { card: Card } };
-  "flashcards.cards.move.v1": { input: { deck: string; cards: string[]; to: string }; output: { deck: DeckName; cards: string[] } };
-  "flashcards.cards.delete.v1": { input: { deck: string; cards: string[]; emptyDeckToo?: boolean }; output: { removed: Card[]; deckRemoved: boolean } };
-  "flashcards.cards.restore.v1": { input: { deck: string; cards: Card[] }; output: { restored: number } };
+  "flashcards.cards.update.v1": { input: { deck: string; card: string; front?: string; back?: string; paused?: boolean; expected?: Sides }; output: { card: Card; undo: Undo | null } };
+  "flashcards.cards.move.v1": { input: { deck: string; cards: string[]; to: string }; output: { deck: DeckName; cards: string[]; undo: Undo } };
+  "flashcards.cards.delete.v1": { input: { deck: string; cards: string[]; emptyDeckToo?: boolean }; output: { removed: Card[]; deckRemoved: boolean; undo?: Undo } };
+  "flashcards.cards.restore.v1": { input: { deck: string; cards?: Card[]; kept?: string }; output: { restored: number } };
   "flashcards.deck.get.v1": { input: { deck: string }; output: { deck: DeckRow; cards: CardRow[] } };
-  "flashcards.deck.rename.v1": { input: { deck: string; name: string }; output: { deck: DeckName; before: string } };
+  "flashcards.deck.rename.v1": { input: { deck: string; name: string; expected?: string }; output: { deck: DeckName; before: string; undo: Undo | null } };
   "flashcards.deck.delete.v1": { input: { deck: string }; output: { deck: DeckName; cards: number; undo: Undo } };
   "flashcards.deck.restore.v1": { input: { deck: string }; output: { deck: DeckName } };
   "flashcards.review.list.v1": { input: { deck?: string }; output: { cards: Item[] } };
@@ -214,12 +217,20 @@ export default defineWorker<Actions>({
     const { id } = await deckOf(ctx, input.deck);
     const cardId = text(input.card);
     return editBooks(ctx, [{ id, chunks: chunksOf([cardId]) }], (books) => {
-      const book = oneBook(books);
-      const { paused, ...was } = cardIn(book, cardId);
-      const next = { ...was, front: input.front === undefined ? was.front : tidy(input.front), back: input.back === undefined ? was.back : tidy(input.back) };
+      const book = oneBook(books), had = cardIn(book, cardId), { paused = false, ...was } = had;
+      const left = input.expected;
+      if (left && ((left.front ?? had.front) !== had.front || (left.back ?? had.back) !== had.back || (left.paused ?? paused) !== paused)) throw new Refusal("This card was changed since, so it was left as it is.", "conflict");
+      const next = { ...was, front: input.front === undefined ? was.front : tidy(input.front), back: input.back === undefined ? was.back : tidy(input.back) }, pause = input.paused ?? paused;
       const problem = pairProblem(next);
       if (problem) throw new Refusal(problem);
-      return { card: replaceCard(book, { ...next, ...((input.paused ?? paused) ? { paused: true } : {}) }) };
+      const card = replaceCard(book, { ...next, ...(pause ? { paused: true } : {}) }), before: Sides = {}, now: Sides = {};
+      if (card.front !== had.front) { before.front = had.front; now.front = card.front; }
+      if (card.back !== had.back) { before.back = had.back; now.back = card.back; }
+      if (pause !== paused) { before.paused = paused; now.paused = pause; }
+      const words = "front" in before || "back" in before;
+      const undo: Undo | null = !Object.keys(before).length ? null
+        : { action: "flashcards.cards.update.v1", input: { deck: id, card: cardId, ...before, expected: now }, title: words ? "Change the card back" : pause ? "Show the card again" : "Pause the card again" };
+      return { card, undo };
     });
   },
 
@@ -229,26 +240,30 @@ export default defineWorker<Actions>({
     const ids = idsOf(input.cards);
     return editBooks(ctx, [{ id: from.id, chunks: chunksOf(ids) }, { id: to.id }], ([a, b]) => {
       const source = oneBook(a ? [a] : []), target = oneBook(b ? [b] : []);
-      return { deck: named(to), cards: ids.map((id) => addCard(target, removeCard(source, id)).id) };
+      const cards = ids.map((id) => addCard(target, removeCard(source, id)).id);
+      return { deck: named(to), cards, undo: { action: "flashcards.cards.move.v1", input: { deck: to.id, cards, to: from.id }, title: `Move ${counted(cards.length, "card")} back to ${from.name}` } };
     });
   },
 
   async "flashcards.cards.delete.v1"(input, ctx) {
-    const { id } = await deckOf(ctx, input.deck);
-    const ids = idsOf(input.cards);
-    const done = await editBooks(ctx, [{ id, chunks: chunksOf(ids) }], (books) => {
+    const { id, name } = await deckOf(ctx, input.deck);
+    const ids = idsOf(input.cards), kept = await roomForCut(ctx);
+    const done = await editBooks(ctx, [{ id, chunks: chunksOf(ids) }], (books, beside) => {
       const book = oneBook(books);
       const here = new Set(allCards(book).map((c) => c.id));
       const wanted = ids.filter((c) => here.has(c));
       if (!wanted.length) throw new Refusal(ids.length === 1 ? CARD_GONE : "Those cards are no longer in this deck.", "not_found");
-      return { removed: wanted.map((c) => removeCard(book, c)), empty: book.deck.total === 0 };
-    });
-    const deckRemoved = input.emptyDeckToo === true && done.empty;
-    if (deckRemoved) await deleteDeck(ctx, id);
-    return { removed: done.removed, deckRemoved };
+      const removed = wanted.map((c) => removeCard(book, c)), deckToo = input.emptyDeckToo === true && book.deck.total === 0;
+      return { removed, deckToo, back: keepCut(beside, kept, { deck: id, cards: removed, deckToo }) };
+    }, [kept]);
+    if (done.deckToo) await deleteDeck(ctx, id);
+    const undo: Undo = { action: "flashcards.cards.restore.v1", input: { deck: id, kept: done.back }, title: `Put ${counted(done.removed.length, "card")} back in ${name}` };
+    return { removed: done.removed, deckRemoved: done.deckToo, ...(done.back ? { undo } : {}) };
   },
 
   async "flashcards.cards.restore.v1"(input, ctx) {
+    // By the id a delete answered with, whoever may delete may put back. Cards that come with the ask are taken from the person only.
+    if (input.kept !== undefined) return { restored: await putCutBack(ctx, input.kept) };
     onlyThePerson(ctx);
     const { id } = await deckOf(ctx, input.deck);
     const cards = cleanCards({ cards: input.cards });
@@ -268,12 +283,13 @@ export default defineWorker<Actions>({
     const name = tidyName(input.name);
     const problem = nameProblem(name);
     if (problem) throw new Refusal(problem);
+    if (input.expected !== undefined && input.expected !== deck.name) throw new Refusal("This deck was renamed since, so its name was left as it is.", "conflict");
     if (decks.some((d) => d.id !== deck.id && byName(d, { name }) === 0)) throw new Refusal(`You already have a deck called “${name}”.`, "conflict");
     return editBooks(ctx, [{ id: deck.id, chunks: () => [] }], (books) => {
       const book = oneBook(books), before = book.deck.name;
       if (before !== name) touched(book.deck);
       book.deck.name = name;
-      return { deck: { id: deck.id, name }, before };
+      return { deck: { id: deck.id, name }, before, undo: before === name ? null : { action: "flashcards.deck.rename.v1", input: { deck: deck.id, name: before, expected: name }, title: `Call it ${before} again` } };
     });
   },
 

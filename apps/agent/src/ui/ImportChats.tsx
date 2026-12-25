@@ -157,7 +157,7 @@ export function ImportChatsDialog({ c, brought, onClose }: { c: Controller; /** 
           {fresh.length > 0 && <Pick chats={fresh} picked={picked} onPick={setPicked} />}
           {over && <p class="ag-imp-over" role="alert">{over}</p>}
           <ul class="ag-imp-notes">
-            {fresh.length > 0 && <li>Like every chat, each one is deleted 30 days after you last used it, or when you chose in Settings, Privacy. Today counts as used.</li>}
+            {fresh.length > 0 && <li>Like every chat, each one is deleted 30 days after you last used it, or when you chose in Settings › Privacy and security. Today counts as used.</li>}
             {known > 0 && fresh.length > 0 && <li>{`${chatsWord(known)} ${known === 1 ? "is" : "are"} here already.`}</li>}
             {fresh.length > 0 && <li>What was said comes along. Pictures, files, voice, steps of tools and other versions of a message do not.</li>}
             {found.shortened > 0 && <li>{`${chatsWord(found.shortened)} ${found.shortened === 1 ? "is" : "are"} very long, so only the newer part comes along.`}</li>}

@@ -66,8 +66,7 @@ export function SharedDish({ id, servings, shared, eaters, desk, onCook, onBack 
         <Button onClick={() => void keep()}>Save to your dishes</Button>
         <More label="More" items={[{ label: "Copy as text", icon: "copy", onSelect: () => void copy(textOfDish(dish), `Copied ${dish.name}.`) }]} />
       </Top>
-      <p class="muted">{`Planned for ${dayInWords(there.date, desk.today)}`}</p>
-      <About dish={dish} copy={copy} />
+      <About dish={dish} first={`Planned for ${dayInWords(there.date, desk.today)}`} copy={copy} />
       <NotFor lines={eaters?.dinner(shared?.all.find((d) => d.id === id)) ?? []} />
       <DishBody dish={dish} saved={planned} asked={asked} onAsked={setAsked} short={there.short ? "They are too long to share. Ask whoever planned it." : ""} />
     </>

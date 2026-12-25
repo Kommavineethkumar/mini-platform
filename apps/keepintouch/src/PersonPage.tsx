@@ -1,10 +1,10 @@
 // One person: when you last talked, what is worth remembering, their dates, gift ideas, how to reach them, and every talk. Beside
 // the list where there is room (App.tsx), else in a sheet over it.
-import { Button, EmptyPanel, Field, Icon, IconButton, ListRow, Skeleton, useDelayed, useKeepFocus, useListMotion } from "@mini/kit";
+import { Button, EmptyPanel, Field, Icon, IconButton, ListRow, MenuItem, Popover, Skeleton, useDelayed, useKeepFocus, useListMotion } from "@mini/kit";
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { birthdayText, byText, leapText, otherDateText, talkFacts, type Gift, type Note, type PersonRow, type Promised, type Talk } from "./core";
-import { dateText, fullDate } from "./days";
+import { dateText, everyText, fullDate, RHYTHMS, type Every } from "./days";
 import { Asked } from "./FormDialog";
 import { capital } from "./glances";
 import { useOpensRest, useReadIn } from "./motion";
@@ -76,6 +76,9 @@ export function PersonPage({ row, version, today, onTalked, onAnotherDay, onBirt
   const [all, setAll] = useState(false);
   /** The line for the first gift idea: asked for just now, or there because words wait in it. */
   const [gifting, setGifting] = useState<false | "asked" | "kept">(() => unsent.has(`gift ${row.id}`) && "kept"), ask = useRef<HTMLSpanElement>(null);
+  /** Where the choice of how often to talk is open. Without one, nobody is brought up under Say hello. */
+  const [often, setOften] = useState<{ x: number; y: number } | null>(null);
+  const talkEvery = (every: Every) => () => { setOften(null); void onChange(`Talk to ${row.name} ${everyText(every)}`, () => keep.call("keepintouch.person.update.v1", { id: row.id, every })).catch((e) => onSay(explain(e), false)); };
   /** The empty line for a gift idea goes, and the keyboard is back on the button that asked for it. */
   const endGift = () => { setGifting(false); requestAnimationFrame(() => ask.current?.querySelector("button")?.focus()); };
   // A new version means the records changed, so they are read again.
@@ -135,8 +138,12 @@ export function PersonPage({ row, version, today, onTalked, onAnotherDay, onBirt
           ))}</ul>}
           <Asked on={gifting === "asked"}><AddLine keep={`gift ${row.id}`} label="A gift idea" placeholder={person.gifts.length ? "Add another" : "A book about birds"} button="Add this gift idea" onAdd={(idea) => onChange("Gift idea added", () => keep.call("keepintouch.gift.add.v1", { id: row.id, idea }))} onLeave={person.gifts.length ? undefined : endGift} /></Asked>
         </Part> : null}
-        {(!gifts || !person.promises.length || !row.birthday) && <span ref={ask} class="kt-adds">
-          {!gifts && <Button size="sm" icon="plus" onClick={() => setGifting("asked")}>Add a gift idea</Button>}
+        {(!row.every || !gifts || !person.promises.length || !row.birthday) && <span class="kt-adds">
+          {!row.every && <Button size="sm" icon="clock" haspopup="menu" expanded={!!often} onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setOften({ x: r.left, y: r.bottom + 4 }); }}>Set how often to talk</Button>}
+          {!row.every && often && <Popover x={often.x} y={often.y} width={200} label="How often you want to talk" onClose={() => setOften(null)}>
+            {RHYTHMS.map((r) => <MenuItem key={r.id} onClick={talkEvery(r.id)}>{capital(r.text)}</MenuItem>)}
+          </Popover>}
+          {!gifts && <span ref={ask}><Button size="sm" icon="plus" onClick={() => setGifting("asked")}>Add a gift idea</Button></span>}
           {!person.promises.length && <Button size="sm" icon="plus" haspopup="dialog" onClick={() => onEntry(row, { promise: null })}>Add a promise</Button>}
           {!row.birthday && <Button size="sm" icon="plus" haspopup="dialog" onClick={() => onBirthday(row)}>Add a birthday</Button>}
         </span>}

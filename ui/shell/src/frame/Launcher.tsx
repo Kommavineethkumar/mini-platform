@@ -200,7 +200,7 @@ export function Launcher() {
   };
 
   const dragOptions: ArrangeOption[] = drag ? arrangeOptionsFor(launcherApps.value.find((a) => a.id === drag.appId) ?? ({ manifest: { name: "", views: [] } } as never)) : [];
-  const pinGap = drag && drag.over && typeof drag.over !== "string" ? drag.over.pinIndex : null;
+  const pinGap = drag?.over && typeof drag.over !== "string" ? drag.over.pinIndex : null;
   const tile: Parameters<typeof Group>[0]["tile"] = (r, group, index, count) => {
     const isArranging = arranging === r.app.id && arrGroup === group;
     const lifted = drag?.appId === r.app.id && drag.from === group;
@@ -277,7 +277,7 @@ export function Launcher() {
             role="combobox" aria-expanded={shown > 0} aria-controls="lc-body" aria-autocomplete="list" />
           {q.trim() && <span class="lc-count num" aria-hidden="true">{`${g.results?.length ?? 0} of ${installed}`}</span>}
         </div>
-        <div class="lc-body" id="lc-body" role="region" aria-label={g.results ? "Matching apps" : "Apps"}>
+        <section class="lc-body" id="lc-body" aria-label={g.results ? "Matching apps" : "Apps"}>
           {g.results ? (
             g.results.length ? <Group id="results" title="Results" rows={g.results} tile={tile} />
               : <div class="lc-empty">Nothing matches "{q.trim()}".<Button size="sm" onClick={() => { close(); openCore("library"); }}>Find it in the Library</Button></div>
@@ -290,7 +290,7 @@ export function Launcher() {
               <Group id="all" title="All apps" rows={g.all} tile={tile} />
             </>
           )}
-        </div>
+        </section>
         <div class="lc-foot">
           <Button size="sm" kind="ghost" onClick={() => { close(); openCore("library"); }}>Library</Button>
           <Button size="sm" kind="ghost" onClick={() => { close(); openCore("library", "installed"); }}>Manage apps</Button>

@@ -1,5 +1,9 @@
+import { homeOf } from "@mini/types/region";
 import { describe, expect, it } from "vitest";
 import { KEPT_BLOCKS, shownRows, spentOf, weekBefore, weekOf, weekSaid, weekStart, weekText, type Spent } from "../src/spentTime";
+
+// Weeks begin on Monday where these are read, whatever this computer says.
+Object.assign(globalThis, { miniHome: homeOf({ country: "GB" }) });
 
 // Wednesday 3 June 2026, 12:00. That week began on Monday 1 June.
 const NOW = new Date(2026, 5, 3, 12).getTime(), day = (d: number, h = 9) => new Date(2026, 5, d, h).getTime();
@@ -30,6 +34,15 @@ describe("minutes by task", () => {
 });
 
 describe("the week", () => {
+  it("begins on Sunday for someone whose weeks do, as in Schedule", () => {
+    const home = globalThis as { miniHome?: unknown }, was = home.miniHome;
+    home.miniHome = homeOf({ country: "US" });
+    try {
+      expect(new Date(weekStart(new Date(2026, 5, 3, 12).getTime())).toDateString()).toBe("Sun May 31 2026");
+      expect(new Date(weekStart(new Date(2026, 4, 31, 12).getTime())).toDateString()).toBe("Sun May 31 2026");
+      expect(new Date(weekStart(new Date(2026, 5, 3, 12).getTime(), 1)).toDateString()).toBe("Sun May 24 2026");
+    } finally { home.miniHome = was; }
+  });
   it("begins on Monday, over a clock change too", () => {
     expect(new Date(weekStart(NOW)).toDateString()).toBe("Mon Jun 01 2026");
     expect(new Date(weekStart(new Date(2026, 5, 7, 23).getTime())).toDateString()).toBe("Mon Jun 01 2026");

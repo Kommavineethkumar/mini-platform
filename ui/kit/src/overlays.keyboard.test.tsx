@@ -231,6 +231,12 @@ describe("a dialog that opens while its form is still being read", () => {
     draw(<Note read />); await settle();
     expect(at()?.id).toBe("ok");
     draw(null);
+    // "Ask a poll" comes with an empty list: that is what to do there, not Close.
+    const List = ({ read }: { read: boolean }) => <Dialog label="T" onClose={() => {}} footer={<><button type="button" id="ok">Close</button>{read && <button type="button" class="btn primary" id="ask">Ask</button>}</>}>{read ? <p>Nothing yet.</p> : <Skeleton />}</Dialog>;
+    draw(<List read={false} />);
+    draw(<List read />); await settle();
+    expect(at()?.id).toBe("ask");
+    draw(null);
     vi.mocked(document.hasFocus).mockReturnValue(false);
     draw(<Form read={false} />);
     draw(<Form read />); await settle();

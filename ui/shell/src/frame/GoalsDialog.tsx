@@ -81,9 +81,9 @@ function Sheet({ scope, at }: { scope: CollabScope; at?: string }) {
   );
   return (
     <Dialog class="goals" title={`Goals in ${place}`} sub={`What this ${word} is working toward, by the work that is finished.`} width={620} onClose={busy ? undefined : closeGoals} footer={<>
-      <Button class="goals-aside" kind="ghost" disabled={busy} onClick={() => { closeGoals(); openWeek(scope); }}>How the week went…</Button>
+      <Button class="goals-aside flush" kind="ghost" disabled={busy} onClick={() => { closeGoals(); openWeek(scope); }}>How the week went…</Button>
       <Button onClick={closeGoals} disabled={busy}>Close</Button>
-      {may && read && !failed && <Button kind="primary" icon="plus" disabled={busy || full} title={full ? `${GOALS_MAX} goals are the most at one time` : undefined} onClick={() => edit(null)}>Add a goal</Button>}
+      {may && read && !failed && !!(read.open.length || read.reached.length) && <Button kind="primary" icon="plus" disabled={busy || full} title={full ? `${GOALS_MAX} goals are the most at one time` : undefined} onClick={() => edit(null)}>Add a goal</Button>}
     </>}>
       {!read ? (failed
         ? <Empty icon="warn" title={`Mini could not read this ${word}`} sub="Check your connection, then try again." action={<Button onClick={() => setTurn(turn + 1)}>Try again</Button>} />
@@ -94,7 +94,8 @@ function Sheet({ scope, at }: { scope: CollabScope; at?: string }) {
             <One key={g.id} goal={g} far={farOf(g, read.work)} rows={rowsOf(scope).filter((r) => g.shelf.includes(r.id))} scope={scope} now={now} may={may} busy={busy} open={open === g.id} onOpen={(on) => setOpen(on ? g.id : null)}
               onChange={() => edit(g)} onReached={() => void act(() => markReached(scope, g, true), `“${g.title}” is reached`, "")} />
           ))}</ul>
-        ) : <Empty icon="flag" title={read.reached.length ? "No goal is open" : "No goals yet"} sub={may ? "Say what you want to get done, and link the tasks that get you there." : `Someone who can change this ${word} can add one.`} />}
+        ) : <Empty icon="flag" title={read.reached.length ? "No goal is open" : "No goals yet"} sub={may ? "Say what you want to get done, and link the tasks that get you there." : `Someone who can change this ${word} can add one.`}
+          action={may && !read.reached.length ? <Button kind="primary" icon="plus" disabled={busy} onClick={() => edit(null)}>Add a goal</Button> : undefined} />}
         {full && may && <p class="goals-far">{GOALS_MAX} goals are the most at one time.</p>}
         {read.reached.length > 0 && (
           <section class="goals-reached" aria-labelledby="goals-reached">

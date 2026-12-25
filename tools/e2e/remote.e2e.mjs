@@ -15,7 +15,7 @@ try {
 
   await check("with nothing open it says there is no app to control, and still offers the prompt box and system controls", async () => {
     await frame.getByText("No app to control yet. Open one in Mini.").waitFor({ timeout: 20000 });
-    for (const n of ["Do Not Disturb", "Presenting", "Send to desktop", "Paste clipboard", "Pair a phone"]) await frame.getByRole("button", { name: n }).waitFor();
+    for (const n of ["Do Not Disturb", "Presenting", "Send to desktop", "Paste clipboard", "Connect a phone"]) await frame.getByRole("button", { name: n }).waitFor();
     await snap(page, "remote-empty");
   });
 
@@ -69,11 +69,11 @@ try {
     await frame.waitForFunction(() => !/Follow Active App/.test(document.body.textContent), null, { timeout: 8000 });
   });
 
-  await check("Pair a phone opens the pairing dialog with scope and duration, and it closes again", async () => {
-    await frame.getByRole("button", { name: "Pair a phone" }).click();
+  await check("Connect a phone opens the pairing dialog with scope and duration, and it closes again", async () => {
+    await frame.getByRole("button", { name: "Connect a phone" }).click();
     await frame.getByText("See and control Mini from your phone, and send things to it.").waitFor({ timeout: 10000 });
     await frame.getByLabel("What this phone may do").waitFor();
-    assert.match(await body(), /Pair on this network/);
+    assert.match(await body(), /Connect on this network/);
     assert.match(await body(), /No ph/);
     await snap(page, "remote-pair");
     await frame.getByLabel("What this phone may do").press("Escape");
@@ -81,10 +81,10 @@ try {
   });
 
   await check("a direct pairing link: the dialog names the way it is connected, and a phone pairs with it, is told when a code is wrong, and is told when it is disconnected", async () => {
-    await frame.getByRole("button", { name: "Pair a phone" }).click();
-    await frame.getByRole("button", { name: "Pair on this network" }).click();
+    await frame.getByRole("button", { name: "Connect a phone" }).click();
+    await frame.getByRole("button", { name: "Connect on this network" }).click();
     await frame.getByText(/Expires in/).waitFor({ timeout: 15000 });
-    const info = await frame.evaluate(() => ({ link: document.querySelector('input[aria-label="Pairing link"]').value, code: document.querySelector(".pair-code .code").textContent.trim() }));
+    const info = await frame.evaluate(() => ({ link: document.querySelector('input[aria-label="Link for the phone"]').value, code: document.querySelector(".pair-code .code").textContent.trim() }));
     assert.match(await body(), /Direct link/);
     assert.match(await body(), /Works on the same Wi-Fi/);
     assert.match(info.code, /^[A-Z0-9]{4}-?[A-Z0-9]{4}$/);
@@ -122,7 +122,7 @@ try {
       await snap(phone, "remote-phone-revoked");
     } finally { await phone.close(); }
     await frame.getByRole("button", { name: "Stop sharing" }).click();
-    await frame.getByRole("button", { name: "Pair on this network" }).waitFor({ timeout: 15000 });
+    await frame.getByRole("button", { name: "Connect on this network" }).waitFor({ timeout: 15000 });
     await frame.getByLabel("What this phone may do").press("Escape");
   });
 

@@ -111,7 +111,7 @@ export interface BuildTogetherProps {
 /** Builder's answers, in plain words for the sheet. */
 const REFUSED: Record<"busy" | "off" | "refused", string> = {
   busy: "Your Builder is busy with another build. Try again when it is done.",
-  off: "Build together is off in your Builder. Turn it on in Settings › Labs, then try again.",
+  off: "Build together is off in your Builder. Turn it on in Settings › Advanced › Labs, then try again.",
   refused: "Builder could not take this ask. Nothing changed.",
 };
 

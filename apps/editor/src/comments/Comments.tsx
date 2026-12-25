@@ -117,7 +117,7 @@ function Composer({ desk, snap }: { desk: Desk; snap: Snap }) {
         <Lines text={anchor.quote} cut={anchor.cut} label={`${where} as teammates will see ${anchor.to > anchor.line ? "them" : "it"}`} />
         {anchor.below.length > 0 && <Lines dim text={anchor.below.join("\n")} />}
       </div>
-      <p class="ed-cm-note">Teammates in {snap.team} will see your comment, this file's path (<bdi>{c.path}</bdi>){c.suggest === null ? " and these lines" : ", these lines and the lines you suggest"}.</p>
+      <p class="ed-cm-note" data-tells>Teammates in {snap.team} will see your comment, this file's path (<bdi>{c.path}</bdi>){c.suggest === null ? " and these lines" : ", these lines and the lines you suggest"}.</p>
       {c.secret && <p class="ed-cm-warn" role="alert">One of these lines looks like it holds a password or a key. Teammates would see it.</p>}
       <Writing desk={desk} snap={snap} kind="new" of={c.path} label="Your comment" value={c.text} onInput={(t) => desk.typeCompose(t)} verb="Post comment" busy={snap.busy} onSend={() => void desk.post()} onCancel={() => desk.cancelCompose(true)} placeholder={send.alone ? "Write a comment, if you like" : "Write a comment"} blocked={snap.full || send.stops} optional={send.alone}>
         <Suggesting value={c.suggest} anchor={anchor} onInput={(t) => desk.typeSuggest(t)} />

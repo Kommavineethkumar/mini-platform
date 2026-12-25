@@ -215,7 +215,7 @@ impl HostEnv for HostEnvImpl {
             let registration: crate::acp_registration::Registration = serde_json::from_value(row)
                 .map_err(|_| MiniError::internal("Invalid local model registration."))?;
             if !registration.allow_turns {
-                return Err(MiniError::invalid("Enable this runtime for model use in Settings → Models."));
+                return Err(MiniError::invalid("Enable this runtime for model use in Settings › Agent › Models."));
             }
             // Claude Code's login is on this computer, not in a workspace, so every organisation's list counts.
             let accounts = if registration.protocol() == crate::acp_registration::Protocol::Claude {
@@ -285,7 +285,7 @@ impl HostEnv for HostEnvImpl {
             }
             args["onlyTo"] = serde_json::json!(servers.as_slice());
         }
-        if self.lend.as_ref().is_some_and(|l| l.covers(&actor, &app_id, &capability, &op)) {
+        if self.lend.as_ref().is_some_and(|l| l.covers(&actor, &app_id, &capability, &op, &args)) {
             return Box::pin(async move { caps::call_lent(&state, actor, app_id, context, &capability, &op, args).await });
         }
         Box::pin(async move { caps::call(&state, actor, app_id, Some(context), &capability, &op, args).await })

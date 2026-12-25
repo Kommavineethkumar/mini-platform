@@ -307,7 +307,7 @@ describe("a failed save in Notes with Pre-mended", () => {
     apiMocks.update.mockRejectedValueOnce(fail("capability_not_granted", "storage.kv not granted"));
     await type("Plan\nx");
     const c = shownCard();
-    expect(c.textContent).toContain("allow storage for Notes in Settings › Apps");
+    expect(c.textContent).toContain("allow storage for Notes in Library › Installed");
     expect(c.querySelectorAll("button").length).toBeLessThanOrEqual(1); // only Details
     expect(button("Try again")).toBeUndefined();
   });

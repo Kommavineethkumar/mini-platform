@@ -29,7 +29,7 @@ describe("planFromPrompt (offline)", () => {
     const bp = (s: string) => planFromPrompt(s).blueprint;
     expect(bp("A support bot with a persona and handoff rules")).toBe("botpack");
     expect(bp("Monitor uptime of status.example.org and alert me")).toBe("watch");
-    expect(bp("Copy a snippet from the command palette")).toBe("quick");
+    expect(bp("Copy a snippet from the command bar")).toBe("quick");
     expect(bp("Rank backlog tickets")).toBe("triage");
     expect(bp("Pomodoro timer")).toBe("focus");
     expect(bp("something else entirely")).toBe("live");
@@ -110,7 +110,7 @@ describe("applyPlan", () => {
 
   it("keeps the person's publisher, but never Mini's", () => {
     expect(applyPlan(planFromPrompt(PROMPT), { publisherId: "globex", publisherName: "Globex" })).toMatchObject({ publisherId: "globex", id: "com.globex.releasechecklisttracker" });
-    expect(applyPlan(planFromPrompt(PROMPT), { publisherId: "dev.mini", publisherName: "Mini" })).toMatchObject({ publisherId: "acme", publisherName: "Acme" });
+    expect(applyPlan(planFromPrompt(PROMPT), { publisherId: "dev.mini", publisherName: "Mini" })).toMatchObject({ publisherId: "acme", publisherName: "Made in Builder" });
   });
 
   it("a tailored draft survives storage, and Reset file goes back to the tailored file", () => {

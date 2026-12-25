@@ -177,11 +177,23 @@ export async function dropPoll(scope: CollabScope, key: string): Promise<{ undo:
 
 /** What a task made of a closed poll is called to start with: the question with its answer, when one is in front. */
 export function taskWords(c: Counted): string { const won = winnerOf(c.tally); return won === null ? c.poll.question.text : `${c.poll.question.text} ${c.poll.question.answers[won]}`; }
+/** What stands in a task or a note made of it: the question, and what people picked, as numbers. */
+export const pollSource = (c: Counted): string => `From the poll “${c.poll.question.text}”. ${outcomeWords(c.poll.question, c.tally)}`;
+/** Keep with a poll that a task was made of it. False when that did not arrive. */
+export async function noteMade(scope: CollabScope, poll: Pick<Poll, "id">, task: { id: string; title: string }): Promise<boolean> {
+  try { return !!scope.self && !!(await writeAsked(scope, [{ op: "set", id: madeKey(poll.id, scope.self.id, randomWord(10)), value: madeValue({ task: task.id, title: task.title }) }])).size; } catch { return false; }
+}
+/** The task this person made of a poll is taken back: the poll offers to make one again. */
+export async function unnoteMade(scope: CollabScope, poll: string, task: string): Promise<void> {
+  const c = pollsOf((await entriesNow(scope))?.values() ?? [], Date.now()), it = [...c.open, ...c.over].find((x) => x.poll.key === poll);
+  const mine = (it?.made ?? []).filter((m) => m.task === task && m.by === scope.self?.id);
+  if (mine.length) await writeAsked(scope, mine.map((m) => ({ op: "del", id: m.key })));
+}
 /** Make a task of what came out, and keep that it came from here. Null when it is made, else why not. */
 export async function makeOfPoll(scope: CollabScope, c: Counted, title: string, to: Actor | null): Promise<string | null> {
-  const made = await makeTask(scope, { title, to, notes: `From the poll “${c.poll.question.text}”. ${outcomeWords(c.poll.question, c.tally)}` });
+  const made = await makeTask(scope, { title, to, notes: pollSource(c) });
   if ("why" in made) return made.why;
-  try { if (scope.self && (await writeAsked(scope, [{ op: "set", id: madeKey(c.poll.id, scope.self.id, randomWord(10)), value: madeValue({ task: made.id, title }) }])).size) return null; } catch { /* said below */ }
+  if (await noteMade(scope, c.poll, { id: made.id, title })) return null;
   // It is on the board: saying "not made" would make somebody do it twice.
   toast("The task is on the board, but this poll could not note it.", { icon: "warn" });
   return null;

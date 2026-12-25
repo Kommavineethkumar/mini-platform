@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { AutoChunkSentinel, Chip, ChipGroup, Icon, LinkButton, listStep, useAutoChunk } from "@mini/kit";
+import type { ComponentChildren } from "preact";
 import { categoryName, type Row } from "./core";
 import { categoryCounts, filterHours, groupByDay, highlight, hourLines, isoDay, weekSummary } from "./history";
+import { focusSoon } from "./focusSoon";
 import { clockWord } from "./planTimes";
 import "./history.css";
 
@@ -17,7 +19,10 @@ function Marked({ text, query }: { text: string; query: string }) {
 }
 
 /** Past hours, searchable ("/" focuses the field, Escape clears it), filtered by category and grouped by day. */
-export function HistoryList({ hours, today = isoDay(new Date()), onExport }: { hours: Row[]; today?: string; onExport?: (rows: Row[]) => void }) {
+export function HistoryList({ hours, today = isoDay(new Date()), onExport, change }: { hours: Row[]; today?: string; onExport?: (rows: Row[]) => void;
+  /** The form that puts a closed hour right, in the place of its row. */ change?: (hour: Row, close: () => void) => ComponentChildren }) {
+  const [changing, setChanging] = useState("");
+  const closeForm = (id: string) => { setChanging(""); focusSoon(() => document.querySelector<HTMLElement>(`[data-change="${id}"]`)); };
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState<string | null>(null);
   const [open, setOpen] = useState<Record<string, boolean>>({});
@@ -82,7 +87,7 @@ export function HistoryList({ hours, today = isoDay(new Date()), onExport }: { h
       return <section key={g.day} class="ch-hist-group" aria-label={g.label}>
       <h3 class="ch-hist-day">{g.label}<span class="ch-hist-day-count"><span class="sr-only">, </span>{g.hours.length}<span class="sr-only">{g.hours.length === 1 ? " hour" : " hours"}</span></span>
         <button type="button" class="ch-hist-toggle" tabIndex={g.day === stop ? 0 : -1} onFocus={() => setAt(g.day)} onKeyDown={(e) => onDayKey(e, i)} aria-expanded={expanded} aria-controls={listId} aria-label={`${expanded ? "Collapse" : "Expand"} ${g.label}`} onClick={() => setOpen({ ...open, [g.day]: !expanded })}>{expanded ? "Collapse" : "Expand"}</button></h3>
-      <div id={listId} hidden={!expanded}>{expanded && g.hours.map((h) => <article key={String(h.id)}><strong>{clockWord(h.startTime)} · <Marked text={String(h.intention ?? "")} query={query} /></strong>{typeof h.category === "string" && h.category ? <span class="ch-hist-cat">{categoryName(h.category)}</span> : null}{h.status === "planned" ? <span class="ch-hist-cat">{g.day < today ? "Not closed out" : "Planned"}</span> : null}{hourLines(h, query).map((l) => <p key={l.name}>{l.name !== "Output" && `${l.name}: `}<Marked text={l.text} query={query} /></p>)}</article>)}</div>
+      <div id={listId} hidden={!expanded}>{expanded && g.hours.map((h) => change && changing === h.id ? <div key={String(h.id)}>{change(h, () => closeForm(String(h.id)))}</div> : <article key={String(h.id)}>{change && h.status === "completed" && <button type="button" class="row-extra ch-hist-change" data-change={String(h.id)} aria-label={`Change ${String(h.intention ?? "this hour")}`} onClick={() => setChanging(String(h.id))}>Change</button>}<strong>{clockWord(h.startTime)} · <Marked text={String(h.intention ?? "")} query={query} /></strong>{typeof h.category === "string" && h.category ? <span class="ch-hist-cat">{categoryName(h.category)}</span> : null}{h.status === "planned" ? <span class="ch-hist-cat">{g.day < today ? "Not closed out" : "Planned"}</span> : null}{hourLines(h, query).map((l) => <p key={l.name}>{l.name !== "Output" && `${l.name}: `}<Marked text={l.text} query={query} /></p>)}</article>)}</div>
     </section>;
     })}
     <AutoChunkSentinel enabled={chunk.hasMore} onReach={chunk.loadMore} />

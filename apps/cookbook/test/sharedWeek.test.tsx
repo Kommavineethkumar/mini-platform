@@ -353,7 +353,7 @@ describe("thanks to whoever cooked", () => {
   it("is also said and taken back from today's dinner, not from one to come or one's own", async () => {
     await cooked(TODAY, "asha"); await dinner("a2", "Pie", { date: "2026-12-25" }); await put(cookKey("a2", "asha"), { name: "Asha" }); await dinner("a3", "Soup"); await put(cookKey("a3", "me1"), { name: "Ben" }, "me1"); await open();
     for (const name of ["Pie", "Soup"]) { await press(`More for ${name}`); expect(has("Say thanks")).toBe(false); await key("Escape"); }
-    await press("More for Dal"); await press("Say thanks"); expect(meals()[0]).toBe("Thursday: Dal, Asha cooks, You are in, You say thanks");
+    await press("More for Dal"); await press("Say thanks"); expect(meals()[0]).toBe("Thursday: Dal, Asha cooks, You are in · You say thanks");
     await press("More for Dal"); await press("Take back your thanks"); expect(meals()[0]).toBe("Thursday: Dal, Asha cooks, You are in"); expect(ids()).not.toContain(thanksKey("a1", "me1"));
   });
   it("is read by a viewer and not said", async () => {
@@ -371,7 +371,7 @@ describe("bringing something", () => {
     expect(has("Bread")).toBe(false); expect(has("Bring nothing")).toBe(false);
     await press("Save"); expect(text()).toContain("Say what you bring, like “salad”.");
     await press("Salad"); expect(nameOf(document.activeElement as Element)).toBe("You bring"); await press("Save");
-    expect(text()).toContain("You bring salad to Dal, today."); expect(meals()).toEqual(["Thursday: Dal, Asha cooks, You are in, You bring salad, Kim brings bread"]);
+    expect(text()).toContain("You bring salad to Dal, today."); expect(meals()).toEqual(["Thursday: Dal, Asha cooks, You are in · You bring salad, Kim brings bread"]);
     expect(team.all("dinners").find((e) => e.id === bringKey("a1", "me1"))?.value).toEqual({ name: "Ben", date: TODAY, what: "salad" });
     await press("Undo"); expect(meals()).toEqual(["Thursday: Dal, Asha cooks, Kim brings bread"]); expect(ids()).not.toContain(eatKey("a1", "me1"));
   });
@@ -730,7 +730,7 @@ describe("the morning reminder", () => {
     expect(mini.entries.size).toBe(0);
     await ask();
     expect(dialog()?.textContent).toContain("when you cook a shared dinner or bring something to it, and when nobody cooks it yet");
-    await toggle(); await write("Time", "07:30"); await press("Save");
+    await write("Time", "07:30"); await press("Save");
     expect(dialog()).toBeNull(); expect(text()).toMatch(/Reminder on, at 0?7:30/);
     expect(h.settings).toEqual({ remind: true, remindAt: "07:30" }); expect(mini.entries.get("morning")).toMatchObject({ action: "cookbook.remind.v1", spec: { at: "07:30" } });
     await press("Yours"); await press("More");
@@ -747,7 +747,7 @@ describe("the morning reminder", () => {
   });
   it("stays off, and says why, when Mini does not allow it", async () => {
     h.host.revoke("schedule");
-    await open(); await ask(); await toggle();
+    await open(); await ask();
     const time = (): HTMLInputElement | null => document.querySelector('[role="dialog"] input[type="time"]'), had = time()?.value ?? "";
     await write("Time", ""); await press("Save");
     expect([time()?.getAttribute("aria-invalid"), time()?.getAttribute("aria-describedby")]).toEqual(["true", "remind-says"]);

@@ -194,7 +194,7 @@ export function useShelf(needs: ShelfNeeds): Shelf {
   useEffect(() => {
     if (!ask) return;
     setAsk(undefined);
-    if (!on) mini.ui.toast("Shared files is off. Turn it on in Settings › Labs.");
+    if (!on) mini.ui.toast("Shared files is off. Turn it on in Settings › Advanced › Labs.");
     else if (!team) mini.ui.toast("Shared files needs a team workspace. This one is only yours.");
     else if ("shelf" in ask) setOpen({ of, kind: "shelf" });
     else if (readOnly) mini.ui.toast(`You can look at the files shared in ${name}, but not add one.`);
@@ -219,7 +219,7 @@ export function useShelf(needs: ShelfNeeds): Shelf {
     if (on && team && busyWith) { mini.ui.toast("Finish or close this first. The shared file opens after that."); return; }
     setSent(undefined);
     if (sent.key) lately.current = { key: sent.key, until: Date.now() + SWITCH_MS };
-    if (!on) mini.ui.toast("Shared files is off. Turn it on in Settings › Labs.");
+    if (!on) mini.ui.toast("Shared files is off. Turn it on in Settings › Advanced › Labs.");
     else if (!team) mini.ui.toast("Shared files needs a team workspace. This one is only yours.");
     else if (!sent.key) mini.ui.toast("That link doesn't lead to a shared file.");
     else setOpen({ of, kind: "shelf", pick: sent.key, sent: sent.turn });
@@ -255,7 +255,7 @@ export function useShelf(needs: ShelfNeeds): Shelf {
     const { sent } = words;
     if (!sent) return null;
     const personal = scopeNow()?.kind === "personal";
-    const closed = !on ? { says: "Shared files is off, so nothing was shared. Turn it on in Settings › Labs, then come back here.", label: "Open Labs", open: () => mini.ui.openView({ app: "core", view: "settings", params: { section: "labs", row: "lab-sharedfiles" } }) }
+    const closed = !on ? { says: "Shared files is off, so nothing was shared. Turn it on in Settings › Advanced › Labs, then come back here.", label: "Open Labs", open: () => mini.ui.openView({ app: "core", view: "settings", params: { section: "labs", row: "lab-sharedfiles" } }) }
       : !team ? { says: personal ? "This workspace is only yours, so nothing was shared. Go to a team workspace and send it from there." : "Shared files can't be opened here right now, so nothing was shared." }
         : readOnly ? { says: `You can look at the files shared in ${name}, but not add one. Nothing was shared.` } : undefined;
     return <ShareDialog key={sent.id} path="" workspace={needs.workspace} team={name || "your team"} scopeKey={readOnly ? undefined : scopeKey} files={files} draft={false} wait={wait} share={share} onClose={words.done}
@@ -352,7 +352,7 @@ export function useShelf(needs: ShelfNeeds): Shelf {
       if (onShow.current) did.current = { file: file.id, words: back === undefined ? "updated the file" : "brought back an earlier version" };
       return back === undefined ? "Updated. Teammates see the new version now." : `Version ${back} is back, as version ${done.version}.`;
     },
-    stop: async (file) => { await stopSharing(desk(), file); asks.forget(file.id); mini.ui.toast(`Stopped sharing ${file.name}`); },
+    stop: async (file) => { await stopSharing(desk(), file); sharedApi()?.gone?.(file.id); asks.forget(file.id); mini.ui.toast(`Stopped sharing ${file.name}`); },
     asks,
     needed: {
       isNew: (need) => newNeeds.some((n) => n.ask.id === need.ask.id), look: lookAtNeeds,

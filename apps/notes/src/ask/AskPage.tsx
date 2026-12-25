@@ -134,7 +134,7 @@ export function AskPage({ asked, typed, setTyped, compact, busy, notice, landing
             {busy && same ? <Button key="stop" icon="stop" onClick={stop}>Stop</Button>
               : <Button key="ask" type="submit" kind={asked && same ? undefined : "primary"} disabled={!typed.trim()}>{asked && same ? "Ask again" : "Ask"}</Button>}
           </form>
-          {!asked && <p class="ask-about">Your question, and the lines of your notes that may answer it, go to the model you chose in Settings › Models. Nothing in your notes changes.</p>}
+          {!asked && <p class="ask-about">Your question, and the lines of your notes that may answer it, go to the model you chose in Settings › Agent › Models. Nothing in your notes changes.</p>}
           {asked && !same && <p class="ask-about">Below is what was found for “{asked.q}”.</p>}
           {asked && asked.also.length > 0 && <p class="ask-about">Also looked for: {asked.also.join(", ")}</p>}
           {working && <p class="ask-working"><Spinner label="" color="currentColor" />{working}</p>}

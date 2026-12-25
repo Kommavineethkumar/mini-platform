@@ -19,7 +19,7 @@ const MOST = 200, PART = 40_000, WAIT_MS = 5000;
 interface Place { key: string; name: string; me: string | undefined; workspace: string }
 /** The team in front, or why there is nothing to read, in words. */
 function placeOf(ctx: UiHandlerCtx): Place | string {
-  if (!labSwitchOn("labsShelf")) return "Shared files is off, so nothing was looked at. The person can turn it on in Settings › Labs.";
+  if (!labSwitchOn("labsShelf")) return "Shared files is off, so nothing was looked at. The person can turn it on in Settings › Advanced › Labs.";
   const here = mini.context, scope = scopeNow();
   if (!here || ctx.context.workspace !== here.workspace || ctx.context.project !== here.project) return "Files shows another workspace now, so nothing was looked at.";
   if (!scope || scope.kind === "personal") return "This workspace is only the person's own, so there are no shared files. They are there in a team workspace.";

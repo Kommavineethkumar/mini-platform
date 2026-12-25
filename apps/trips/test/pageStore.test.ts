@@ -44,6 +44,26 @@ describe("a booking linked to its page", () => {
     expect(web.watches.size).toBe(0);
     expect(plan.entries.size).toBe(0);
   });
+  it("can keep only the way back: nothing looks at it, a watch from there and its end go back to it", async () => {
+    const only = (url = URL) => run("trips.page.set.v1", { trip, item, url, watch: false }), kept = { item, url: URL, site: "flights.example.com", state: "link" };
+    web.here = false;
+    expect((await only()).page).toEqual(kept);
+    web.here = true;
+    expect([web.watches.size, plan.entries.size]).toEqual([0, 0]);
+    const watched = await link();
+    expect(watched.page).toMatchObject({ state: "waiting", every: 720 });
+    await undo(watched.undo);
+    expect(await page()).toEqual(kept);
+    expect([web.watches.size, plan.entries.size]).toEqual([0, 0]);
+    await link();
+    const stopped = await only();
+    expect(stopped.page).toEqual(kept);
+    expect(web.watches.size).toBe(0);
+    await undo(stopped.undo);
+    expect(await page()).toMatchObject({ state: "waiting", every: 720 });
+    // A page Mini could not open by itself is no way back either.
+    await expect(only("https://localhost/x")).rejects.toThrow("everyone can open");
+  });
   it("is looked at more often as the day comes near, and not after it", async () => {
     await link();
     const seen: number[] = [];

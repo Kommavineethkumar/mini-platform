@@ -555,7 +555,11 @@ export function App() {
     onDone={place.list && (() => { place.list?.kept(); close(true); })} />;
   else if (place.at === "same") page = <SamePeople pairs={pairs} people={all} back={back} onDone={(last) => (last ? openPerson(last) : close())}
     onMerge={async (keep, drop, result) => { const r = await call("people.merge.v1", { keep: keep.id, drop: drop.id, result }); if (left.current.person === drop.id) left.current = { ...left.current, person: keep.id }; await load(); say(`Merged into ${shownName(r.contact)}`, { change: r.change }); }}
-    onApart={async (a, b) => { await call("people.notsame.v1", { a: a.id, b: b.id }); await load(); }} />;
+    onApart={async (a, b) => {
+      const pair = { a: a.id, b: b.id }, names = [...new Set([a, b].map(shownName))];
+      await call("people.notsame.v1", pair); await load();
+      say(`Kept as two people: ${names.join(" and ")}`, { actions: [{ label: "Undo", run: async () => { try { await call("people.notsame.v1", { ...pair, again: true }); await load(); } catch (e) { say(explain(e), { kind: "danger" }); } } }] });
+    }} />;
   else if (place.at === "complete") page = <ToComplete people={all} onPick={pickLack} back={back} />;
   else if (contact) page = <PersonPage key={contact.id} contact={contact} today={today} tags={tags.map((t) => t.tag)} back={back}
     form={forms[contact.id] ?? null} onForm={(f) => setForms((was) => { const { [contact.id]: _gone, ...rest } = was; return f ? { ...rest, [contact.id]: f } : rest; })}

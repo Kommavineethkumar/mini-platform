@@ -10,7 +10,7 @@ import { useAction, useLoad, useWatch } from "../common/hooks";
 import { plural } from "../common/format";
 import { Code, ConfirmDialog, Loading } from "../common/ui";
 import type { PageProps } from "../common/shell";
-import { DEMO_COMMAND, accountStatus, roleWord, canChangeSessions, signOutElsewhereError, signedOutElsewhereText, connectBody, connectDoneText, connectLabel, connectedToDemo, demoConnectInitial, normalisePortalUrl, parseInvite, PASSWORD_MIN, passwordChangedText, validateConnect, validatePasswordChange, joinFrom, type ConnectForm } from "./accountsLogic";
+import { DEMO_COMMAND, accountStatus, roleWord, canChangeSessions, signOutElsewhereError, signedOutElsewhereText, connectBody, connectDoneText, connectLabel, connectedToDemo, demoConnectInitial, inviteFields, normalisePortalUrl, parseInvite, PASSWORD_MIN, passwordChangedText, validateConnect, validatePasswordChange, joinFrom, type ConnectForm } from "./accountsLogic";
 import { MemberSharing } from "./MemberSharing";
 import { MoreOptions, SectionHead, Setting, SettingGroup } from "./SettingsUi";
 import { DOOR_CONTINUE, DoorButtons, DoorPanel, LobbyPanel, doorApplies, useDoorGate, useLobby } from "./Door";
@@ -346,7 +346,7 @@ export function ConnectFields({ c, onSubmit }: { c: ReturnType<typeof useConnect
       onCompositionStart={() => { c.composing.current = true; }}
       onCompositionEnd={() => { c.composing.current = false; }}>
       <Segmented<ConnectForm["mode"]> label="How to connect" value={f.mode} onChange={(m) => set({ mode: m })} items={[{ value: "signin", label: "Sign in" }, { value: "invite", label: "I have an invite" }, { value: "create", label: "Create an account" }, { value: "recover", label: "Recover account" }]} />
-      {f.mode === "invite" && <Field label="Invite link or token" name="invite" invalid={c.atFault.includes("invite")} describedBy={CONNECT_ERROR_ID} onEnter={go} value={f.invite} onInput={(v) => { const p = parseInvite(v); set({ invite: v, ...(p?.portalUrl ? { portal: p.portalUrl } : {}) }); }} placeholder="https://acme.mini.host/invite/…" error={errs.invite} mono autoFocus />}
+      {f.mode === "invite" && <Field label="Invite link or code" name="invite" invalid={c.atFault.includes("invite")} describedBy={CONNECT_ERROR_ID} onEnter={go} value={f.invite} onInput={(v) => set(inviteFields(v))} placeholder="https://acme.mini.host/invite/…" error={errs.invite} mono autoFocus />}
       <Field label="Portal address" name="portal" invalid={c.atFault.includes("portal")} describedBy={CONNECT_ERROR_ID} onEnter={go} value={f.portal} onInput={(v) => set({ portal: v })} placeholder="acme.mini.host" error={errs.portal} mono autoFocus={f.mode !== "invite"}
         hint={inv?.portalUrl ? "Taken from your invite link." : normalisePortalUrl(f.portal) ? `Mini connects to ${normalisePortalUrl(f.portal)}` : undefined} />
       {f.mode === "invite" && !labDoor.value && <InviteCardView invite={inv} portal={f.portal} />}
@@ -354,10 +354,10 @@ export function ConnectFields({ c, onSubmit }: { c: ReturnType<typeof useConnect
       <Field label="Email" name="email" invalid={c.atFault.includes("email")} describedBy={CONNECT_ERROR_ID} type="email" onEnter={go} value={f.email} onInput={(v) => set({ email: v })} error={errs.email} />
       <Field label={f.mode === "signin" ? "Password" : "Choose a password"} name="password" invalid={c.atFault.includes("password")} describedBy={CONNECT_ERROR_ID} type="password" value={f.password} onInput={(v) => set({ password: v })} onEnter={go} error={errs.password}
         hint={<span style={{ display: "inline-flex", gap: 5, alignItems: "center" }}><Icon name="lock" size={12} />Mini keeps you signed in. Your sign-in is sealed on this computer.</span>} />
-      {f.mode === "signin" && <div class="hint" data-testid="forgot-password">Forgot your local portal password? Ask the server operator to verify your identity and issue a one-time recovery code, then choose Recover account. For single sign-on, contact your identity provider.</div>}
+      {f.mode === "signin" && <div class="hint" data-testid="forgot-password">Forgot your password? Ask whoever runs your organisation's portal for a recovery code, then choose Recover account. A work account's password is reset where you sign in to work.</div>}
       {f.mode === "recover" && <Field label="One-time recovery code" name="recoveryCode" type="password" value={f.recoveryCode ?? ""} onInput={(v) => set({ recoveryCode: v })} onEnter={go} error={errs.recoveryCode} hint="The operator gives this to you privately. It expires in 15 minutes. If sign-in fails after a reset, sign in with your new password instead of retrying the code." />}
       {f.mode === "create" && <Field label="Setup code (optional)" name="setupCode" type="password" value={f.setupCode ?? ""} onInput={(v) => set({ setupCode: v })} onEnter={go}
-        hint="Creating the first operator account? Enter the setup code printed in the terminal where the portal started (it works once and expires after 24 hours). For open sign-up, leave this blank. If sign-up is closed, ask for an invite." />}
+        hint="Only the first account on a new portal needs it. It is printed in the terminal where the portal started, and works once within 24 hours. If sign-up is closed, ask for an invite." />}
       {c.busy && <ConnectProgress onCancel={c.cancel} />}
       <ErrorNote id={CONNECT_ERROR_ID} error={c.error} />
       {c.error && c.detail && <details class="muted set-disc" style={{ fontSize: "var(--fs-meta)" }}><summary>Technical detail</summary><span class="mono" style={{ overflowWrap: "anywhere" }}>{c.detail}</span></details>}

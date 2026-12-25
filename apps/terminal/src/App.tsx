@@ -1,10 +1,10 @@
 import type { ComponentChildren, ComponentType } from "preact";
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { type PtySession, mini } from "@mini/sdk";
 import { FoldedRows, Rare } from "@mini/kit/src/foldedRows";
 import { Banner, Button, Checkbox, Dialog, EmptyPanel, ErrorNote, Icon, IconButton, MenuItem, MenuSep, Pill, Popover, RollingTally, Spinner, listStep, useListMotion, type DeskProject } from "@mini/kit";
 import { tookOf } from "./cmdLog";
-import { cmdPill, commandAlert, commandSaid, type CmdRun } from "./cmdStatus";
+import { cmdPill, commandAlert, commandSaid, withTimes, type CmdRun } from "./cmdStatus";
 import { PTY_CAP, cameBack, libraryTarget, nextTaken, ptyTakenBanner, wentAway, type AccessWord, type Held } from "./accessTaken";
 import type { FindState } from "./FindBar";
 import { CommandHistory, HISTORY_KEY, HistoryFeed } from "./history";
@@ -126,7 +126,7 @@ const sameSessions = (a: SessionView[], b: SessionView[]) =>
 function explain(e: unknown): string {
   const code = (e as { code?: string })?.code;
   const msg = (e as { message?: string })?.message ?? String(e);
-  if (code === "capability_not_granted" || code === "capability_not_declared") return "Terminal is not allowed to run shells. Allow “Run shell sessions” for Terminal in Settings › Apps.";
+  if (code === "capability_not_granted" || code === "capability_not_declared") return "Terminal is not allowed to run shells. Allow “Run shell sessions” for Terminal in Library › Installed.";
   if (code === "unsupported_role") return "This Mini host cannot run terminals (it needs to run on your computer).";
   if (code === "network_error") return "Can't reach Mini right now. Is it still running?";
   return msg;
@@ -524,8 +524,8 @@ export function App() {
     onListErrors: () => commandLabs.current?.toggleErrors(),
     onCwd: (cwd, id) => { repeat.current?.moved(id, cwd); metaRefresh(); },
     onTitle: () => metaRefresh(),
-    onCommandStart: (id) => { tries.ran(); noteSteps.current?.started(id); runTime.current?.started(id); repeat.current?.began(id); lastRuns.current?.started(id); values.current?.started(id); servers.current?.started(id); same.started(id); cmdRunsRef.current = { ...cmdRunsRef.current, [id]: { since: Date.now() } }; setCmdRuns(cmdRunsRef.current); saveLayout(); },
-    onCommandDone: (exitCode, id) => {
+    onCommandStart: (id, readBack) => { tries.ran(); noteSteps.current?.started(id); runTime.current?.started(id); repeat.current?.began(id); lastRuns.current?.started(id); values.current?.started(id); servers.current?.started(id); same.started(id); cmdRunsRef.current = { ...cmdRunsRef.current, [id]: { since: Date.now(), ...(readBack ? { readBack: "start" as const } : {}) } }; setCmdRuns(cmdRunsRef.current); saveLayout(); },
+    onCommandDone: (exitCode, id, readBack) => {
       lastRuns.current?.ended(id);
       values.current?.ended(id);
       servers.current?.ended(id, exitCode);
@@ -533,12 +533,14 @@ export function App() {
       repeat.current?.ended(id, exitCode);
       const watched = lookingRef.current && (activeRef.current === id || !!everywhere.current?.watches(id));
       everywhere.current?.ended(id);
-      const run = cmdRunsRef.current[id], now = Date.now();
-      if (run && run.took === undefined) {
+      const s = sessionsRef.current.find((x) => x.id === id), was = cmdRunsRef.current[id], now = Date.now();
+      // One that was running when this window opened: the host knows since when.
+      const timed = was && was.took === undefined ? withTimes(was, s) : undefined;
+      const run = timed && (readBack || timed.readBack) ? { ...timed, readBack: "end" as const } : timed;
+      if (run) {
         cmdRunsRef.current = { ...cmdRunsRef.current, [id]: { ...run, took: tookOf(live.current.get(id)?.last?.entry) ?? now - run.since, exit: exitCode } };
         setCmdRuns(cmdRunsRef.current);
         // A long command that finished while you were elsewhere (another session, or away from Terminal). Agents alert on their own.
-        const s = sessionsRef.current.find((x) => x.id === id);
         const alert = s?.agent ? null : commandAlert(run, exitCode, now, watched, atWork.current.titleOf(id) ?? s?.title ?? "Terminal", id);
         if (alert) void mini.activities.trigger(alert.name, alert.data, alert.fallback).catch(() => {});
       }
@@ -1950,7 +1952,8 @@ export function App() {
     if (was?.isConnected) was.focus(); else if (empty) screen.current?.querySelector<HTMLElement>(".overlay button:not([disabled])")?.focus();
   }, [busy, empty]);
   // Nothing runs in a shell that is over. `exit` is a command that never says it ended, and its clock would go on for good.
-  const run = activeId && !active?.ended ? cmdRuns[activeId] : undefined;
+  const seen = activeId && !active?.ended ? cmdRuns[activeId] : undefined, from = active?.cmdFrom, to = active?.cmdTo;
+  const run = useMemo(() => seen && withTimes(seen, { ...(from ? { cmdFrom: from } : {}), ...(to ? { cmdTo: to } : {}) }), [seen, from, to]);
   // A command that ends says so, for the session in front only, and never for one that had ended before it came to the front.
   const [cmdSaid, setCmdSaid] = useState("");
   const running = useRef<{ id: string; since: number } | null>(null);
@@ -2050,7 +2053,7 @@ export function App() {
     showStart: () => { if (activeId) showTerminal(activeId); showLast(); },
   });
   runCard.current = about;
-  const timed = run ? timing.pill(run, Math.max(clock, run.since), compact) : null, pillTip = pill && `${pill.tip}. ${timed ? `${timed.tip}. ` : ""}${about.on ? "See more about it" : "Show where it started"}`;
+  const timed = run && !run.readBack ? timing.pill(run, Math.max(clock, run.since), compact) : null, pillTip = pill && `${pill.tip}. ${timed ? `${timed.tip}. ` : ""}${about.on ? "See more about it" : "Show where it started"}`;
   // Broadcast is a warning, so its mark stays. On a phone's width the open tab needs the room of these, and they wait in More.
   const folded = !!tab?.broadcast && (width <= 480 || mini.view.slot === "dock");
   const actions = (

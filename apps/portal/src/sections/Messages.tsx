@@ -695,7 +695,8 @@ export function Messages() {
     const line = mine ? unsentWords(mine) : c.head !== head ? "" : brief && sent ? lastLine(asRead(lastWords(sent)), names, me) : mail ? `${whoText(mail.from, names, me)}: ${previewText(mail.preview, names)}` : lastLine(message && asRead(message), names, me);
     const remote = c.members.some((a) => addressParts(a)?.host);
     const place = distinctPlaces.get(c.id);
-    // The app goes before the last words, so the item's own name has the line above to itself.
+    // The app goes before the last words, so the item's own name has the line above to itself. Not beside "Your reply": the two
+    // left no room for the words that wait for it.
     const app = about && <><span class="msg-row-app">{about.app}</span>{" · "}</>;
     return (
       <li key={c.id}>
@@ -709,7 +710,7 @@ export function Messages() {
               <span class="msg-row-time num">{c.head > 0 ? (brief ? shortWhen : when)(c.lastAt) : ""}</span>
             </span>
             {place && <small class="msg-row-place muted ell" title={place}>{place}</small>}
-            {chip ? <span class="brief-sub"><TurnChip turn={chip.kind}>{chip.words}</TurnChip><span class="msg-row-line ell">{mine ? DRAFT : app}{c.kind === "dm" && line.startsWith(`${title}: `) ? line.slice(title.length + 2) : line}</span></span>
+            {chip ? <span class="brief-sub"><TurnChip turn={chip.kind}>{chip.words}</TurnChip><span class="msg-row-line ell">{mine && DRAFT}{c.kind === "dm" && line.startsWith(`${title}: `) ? line.slice(title.length + 2) : line}</span></span>
               : <span class="msg-row-line ell">{mine ? DRAFT : app}{line || (head > 0 ? " " : "No messages yet")}</span>}
           </span>
           {unread > 0 && <Badge kind="progress">{unread}</Badge>}
@@ -721,6 +722,8 @@ export function Messages() {
   // The rows a search or a filter left changed without a word for someone who does not see them.
   const foundWords = state !== "ready" || error || finding.failed || !(filtering || kind !== "all") ? ""
     : [displayed.length && plural(displayed.length, "conversation"), written.length && plural(written.length, "message")].filter(Boolean).join(" and ");
+  // With no conversation at all there is nothing to search or sort.
+  const nothingYet = state === "ready" && !error && !convs.length && !q.trim() && !unreadOnly && kind === "all";
   const list = (
     <section ref={listRef} class="msg-list" aria-label="Conversations">
       <div class="msg-list-head">
@@ -731,7 +734,7 @@ export function Messages() {
         {/* With nothing here yet, "Start a conversation" below is the one to press. */}
         {starts && <Button size="sm" kind={state === "ready" && !error && !convs.length ? undefined : "primary"} icon="plus" onClick={() => setCreating("dm")}>New</Button>}
       </div>
-      <div class="msg-list-tools" role="search">
+      {!nothingYet && <div class="msg-list-tools" role="search">
         <div class="msg-search-row">
           <span class="msg-search"><Icon name="search" size={14} /><input ref={searchRef} class="inp" type="search" aria-label="Search conversations and messages" title="Search titles, members and what was written" placeholder="Search" value={q} onInput={(e) => setQ((e.target as HTMLInputElement).value)} />{slash && q === "" && <SlashHint what="search conversations" within />}</span>
           {brief && <TriageMenu t={triage} bots={bots} convs={convs} kind={kind} onKind={setKind} onPlace={() => { setAttention("all"); setKind("all"); }} />}
@@ -740,7 +743,7 @@ export function Messages() {
         </div>
         {brief ? convs.length > 0 && <TriageTabs t={triage} value={attention} unread={triage.inside.filter(c => unreadOf(c, me) > 0).length} onChange={setAttention} />
           : <Segmented<KindFilter> kind="choice" label="Show" value={kind} onChange={setKind} items={[{ value: "all", label: "All" }, { value: "channel", label: "Channels" }, { value: "dm", label: "Direct" }, { value: "mail", label: "Mail" }]} />}
-      </div>
+      </div>}
       <SaysFound text={foundWords ? `${foundWords} found` : state === "ready" && !error && !finding.failed && !displayed.length && !written.length && (convs.length || unreadOnly) ? noneWords : ""} />
       {state === "loading" && <p class="msg-note"><Spinner /> Loading your conversations</p>}
       {state === "error" && <div class="msg-note"><ErrorNote error={error} /><Button size="sm" onClick={retryInitialList}>Try again</Button></div>}

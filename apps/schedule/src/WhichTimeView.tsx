@@ -402,7 +402,7 @@ export function WhichTimeDialog({ which, tally, made, me, now, hour12, busyThen,
         {problem && <ErrorNote error={problem} />}
         {t.pending && which.offline && <p class="which-say">Not sent yet. It goes out when you are back online.</p>}
         {canChoose && which.offline && !t.pending && <p class="which-say">You are offline. Choose a time when you are back online.</p>}
-        <p class="which-say">{which.readOnly ? `${NO_WRITE} ` : canAnswer ? `Everyone here can see what you answer. If ${t.asker.name} chooses a time you said works, you count as coming, and can still change that. ` : ""}Times are in your own time zone.</p>
+        <p class="which-say" data-tells>{which.readOnly ? `${NO_WRITE} ` : canAnswer ? `Everyone here can see what you answer. If ${t.asker.name} chooses a time you said works, you count as coming, and can still change that. ` : ""}Times are in your own time zone.</p>
         <p class="sr-only" role="status">{news}</p>
       </div>
     </Dialog>

@@ -374,7 +374,7 @@ export function NoteEditor({
           ) : (
             <EmptyPanel fill icon="note" level={2}
               title={readOnly ? (notes?.length ? "Pick a note to read" : room?.status === "offline" ? "No cached notes to show" : "No notes here yet") : "Capture a thought"}
-              body={readOnly ? "Notes in this space are view only." : "Open a note from the list, or start from a template."}
+              body={readOnly ? (notes?.length ? "Or find one with Search." : "What your team writes shows up here.") : "Open a note from the list, or start from a template."}
               actions={!readOnly && (<>
                 <Button kind="primary" icon="plus" onClick={() => void startNew()}>New note<Kbd>{formatShortcut("Mod+N")}</Kbd></Button>
                 <StartFromMenu startFrom={startFrom} startKind={startKind} onImport={notes?.length ? files.pick : undefined} templates={templates.menu} />
@@ -451,7 +451,7 @@ export function NoteEditor({
             {find && find.open > 0 && <FindBar find={find} taRef={taRef} previewRef={previewRef} mode={mode} draft={draft} text={previewDraft} fixed={locked || readOnly || !!conflict} composition={composition} />}
             <div class={`note-and-comments${comments?.shown ? " open" : ""}`}>
             <div class={`panes mode-${mode}`} data-mini-region="editor/body" data-mini-region-label="Note text">
-              {showWrite && <textarea ref={taRef} class="body" aria-label="Note text" value={draft} disabled={locked} readOnly={readOnly} aria-readonly={readOnly ? "true" : undefined} placeholder="Start writing. The first line becomes the title, and [] starts a to-do." spellcheck onClick={openLinkInWrite}
+              {showWrite && <textarea ref={taRef} class="body" aria-label="Note text" aria-keyshortcuts="Alt+Shift+ArrowUp Alt+Shift+ArrowDown" value={draft} disabled={locked} readOnly={readOnly} aria-readonly={readOnly ? "true" : undefined} placeholder="Start writing. The first line becomes the title, and [] starts a to-do." spellcheck onClick={openLinkInWrite}
                 onCompositionStart={e => {
                   if (readOnlyRef.current) return;
                   composition.current = e.currentTarget;

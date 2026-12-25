@@ -445,10 +445,10 @@ describe("when there is no sound", () => {
     // The text is there to read, and what stands in the place of Play is the way to a voice.
     expect(root.querySelector(".rd-text")?.textContent).toContain("We ship Friday.");
     expect(button("Play")).toBeUndefined();
-    expect([...root.querySelectorAll("button.primary")].map((b) => b.textContent?.trim())).toEqual(["Open Settings › Models"]);
+    expect([...root.querySelectorAll("button.primary")].map((b) => b.textContent?.trim())).toEqual(["Open Models"]);
     await key(" ");
     expect(voice.said).toEqual([]);
-    await click("Open Settings › Models");
+    await click("Open Models");
     expect(h.opened).toEqual([{ app: "core", view: "settings", params: { section: "models" } }]);
     // One was added there: Play is back as soon as the person is.
     speakers = [{ id: "openai", kind: "openai", name: "OpenAI", model: "tts" }];
@@ -460,7 +460,7 @@ describe("when there is no sound", () => {
     hasTts = false; packs = { supported: true, items: [{ id: "w", role: "transcribe", name: "Listen", detail: "", bytes: 1, licence: "", state: "available" }] };
     await mount(); await act(async () => { must(root.querySelectorAll<HTMLElement>('[role="tab"]')[1]).click(); }); await flush();
     expect(root.querySelector("textarea")).toBeNull();
-    expect(button("Open Settings › Models")).toBeTruthy();
+    expect(button("Open Models")).toBeTruthy();
     packs.items.push({ id: "k", role: "speak", name: "Speak", detail: "", bytes: 1, licence: "", state: "available" });
     await act(async () => { must(root.querySelectorAll<HTMLElement>('[role="tab"]')[0]).click(); }); await flush();
     // Reading is not among the things that are ready here.
@@ -492,7 +492,7 @@ describe("the start screen", () => {
   const tab = async () => { await act(async () => { must(root.querySelectorAll<HTMLElement>('[role="tab"]')[1]).click(); }); await flush(); };
   it("is one press from a first look at Voice, and reads what is pasted at once", async () => {
     await mount({ engineLabel: "No voice model" });
-    expect([...root.querySelectorAll("button.primary")].map((b) => b.textContent?.trim())).toEqual(["Open Settings › Models"]);
+    expect([...root.querySelectorAll("button.primary")].map((b) => b.textContent?.trim())).toEqual(["Open Models"]);
     await act(async () => { must([...root.querySelectorAll<HTMLElement>(".starter")].find((b) => b.textContent?.includes("Read something aloud"))).click(); }); await flush();
     const box = must(root.querySelector<HTMLTextAreaElement>('textarea[aria-label="Text to read aloud"]'));
     expect(must([...root.querySelectorAll<HTMLButtonElement>("button.primary")][0]).disabled).toBe(true);

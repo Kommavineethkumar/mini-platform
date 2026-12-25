@@ -469,7 +469,7 @@ export function RadioChoices<T extends string | number>({ label, items, value, o
 }
 
 /**
- * "Always allow…" (spec 5.9): one sentence with the place and an end, and two chips. Where: the request's own place (the
+ * "Allow for a while…" (spec 5.9): one sentence with the place and an end, and two chips. Where: the request's own place (the
  * default) or a parent folder or domain the host accepts. Until: 1, 7, 30 or 90 days, never longer than the risk allows.
  * `onConfirm` gets the end and, when the person picked a parent, that parent (sent as `whereValue`).
  */
@@ -500,7 +500,7 @@ export function ScopeSheet({ card, offer, action, place, isSite, busy, onConfirm
   const sentence = `${sentenceFor({ decision: "allow", who, ...said })}, until ${until} (${days} ${days === 1 ? "day" : "days"}).`;
   const parent = places.length && where !== places[0] ? where : undefined;
   return (
-    <div class="ac-sheet" ref={ref} role="group" aria-label="Always allow">
+    <div class="ac-sheet" ref={ref} role="group" aria-label="Allow for a while">
       <div class="ac-sentence" aria-live="polite">{sentence}</div>
       {places.length > 1 && (
         <RadioChoices label="Where" class="ac-chips" itemClass="ac-chip" value={where} onChange={setWhere}
@@ -514,10 +514,10 @@ export function ScopeSheet({ card, offer, action, place, isSite, busy, onConfirm
       {external && card.who.name && card.who.name !== "external agents" && (
         <div class="muted ac-who-note" style={{ fontSize: "var(--fs-sm)" }}>This covers every connected agent, not only {card.who.name}.</div>
       )}
-      <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>It ends by itself and never renews. You can take it back any time in Settings, Agent and access.</div>
+      <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>It ends by itself and never renews. You can take it back any time in Settings › Agent › Access.</div>
       <div class="ac-sheet-row">
         <Button onClick={onCancel} disabled={busy}>Back</Button>
-        <Button kind="primary" disabled={busy} onClick={() => onConfirm(ms, parent)}>Always allow</Button>
+        <Button kind="primary" disabled={busy} onClick={() => onConfirm(ms, parent)}>{`Allow for ${days} ${days === 1 ? "day" : "days"}`}</Button>
       </div>
     </div>
   );

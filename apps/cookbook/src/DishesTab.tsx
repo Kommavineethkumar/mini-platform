@@ -55,8 +55,8 @@ export function DishesTab({ yours, shared, rows, side, onSide, own, acts, onShar
         : <>
           {note && <p class="muted" role="status">{note}</p>}
           {rows.length > 0 ? <TeamList rows={rows} mayWrite={shared.mayWrite} acts={acts} onShare={own > 0 ? onShare : undefined} />
-            : <EmptyPanel size="compact" icon="users" title="A cookbook for all of you" body={!shared.mayWrite ? "Nothing is in it yet." : own ? `Share the dishes you cook. Everyone in ${shared.place} can cook them, plan them and say which they would like.` : "Add a dish under Yours first. Then you can share it here."}
-              {...(shared.mayWrite && own ? { action: { label: "Share your dishes", onClick: onShare } } : {})} />}
+            : <EmptyPanel size="compact" icon="users" title="A cookbook for all of you" body={!shared.mayWrite ? "Nothing is in it yet." : own ? `Share the dishes you cook. Everyone in ${shared.place} can cook them, plan them and say which they would like.` : "Add a dish of your own first. Then you can share it here."}
+              {...(shared.mayWrite ? { action: own ? { label: "Share your dishes", onClick: onShare } : { label: "Go to your dishes", onClick: () => onSide("yours") } } : {})} />}
         </>}
     </>
   );
@@ -116,7 +116,7 @@ export function ShareDishesDialog({ dishes, one, shared, rows, desk, onDone, onC
     <Dialog title={again ? `Share your newest ${one.name}` : one ? `Share ${one.name}` : "Share your dishes"} width={440} typed={[...chosen].sort()} onClose={onClose}
       footer={<><Button onClick={onClose}>Cancel</Button><BusyButton kind="primary" busy={busy} busyLabel="Sharing…" disabled={!shared.live} onClick={() => void go()}>{one || !chosen.size ? "Share" : `Share ${counted(chosen.size, "dish", "dishes")}`}</BusyButton></>}>
       <div class="fields">
-        <p>{`Everyone in ${shared.place} sees ${one ? "this dish as it is now, with its" : "the dishes you choose as they are now, with their"} ingredients and steps.${again ? " It takes the place of the one you shared before." : ""}`}</p>
+        <p data-tells>{`Everyone in ${shared.place} sees ${one ? "this dish as it is now, with its" : "the dishes you choose as they are now, with their"} ingredients and steps.${again ? " It takes the place of the one you shared before." : ""}`}</p>
         <p class="muted">Your notes and tags stay with you.</p>
         {!one && dishes.length >= SEARCH_FROM && <Field icon="search" type="search" ariaLabel="Search your dishes" placeholder="Search your dishes" value={query} onInput={setQuery} />}
         {!one && (

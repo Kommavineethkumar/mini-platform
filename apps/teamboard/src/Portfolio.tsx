@@ -329,8 +329,8 @@ function PortfolioTable({ data, rows, lead, selected, onSelect, detailPhase }: {
     title={detailPhase === "checking" ? "Checking shared commitments…" : detailPhase === "unavailable"
       ? "Could not confirm current shared commitments." : "Nothing is shared into this portfolio yet."} />;
   return (
-    <div class="pf-table-wrap" {...fade} onKeyDown={onKeyDown as never}>
-      <table class="tv pf-table">
+    <div class="pf-table-wrap" {...fade}>
+      <table class="tv pf-table" onKeyDown={onKeyDown as never}>
         <caption class="tb-sr">Shared commitments across {data.projects.length} projects, with waits and risks. Use the up and down arrow keys to move between rows.</caption>
         <thead>
           <tr>

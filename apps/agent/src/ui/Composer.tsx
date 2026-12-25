@@ -13,7 +13,7 @@ import { listStep } from "@mini/kit/src/keys";
 import { BotFaceOf } from "./BotFace";
 import type { ComponentChildren, RefObject } from "preact";
 import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { expandSlashTemplate, heldSkill, isStarterSkill, skillByPlainName, slashSuggestions, starterSkillFits, usable, type SlashSuggestion } from "../core/skills";
+import { expandSlashTemplate, heldSkill, isAppSkill, isStarterSkill, skillByPlainName, slashSuggestions, starterSkillFits, usable, type SlashSuggestion } from "../core/skills";
 import type { BotProposal } from "../core/bot-offer";
 import type { TeamBotOffer } from "../core/team-bot-offer";
 import { withSkill } from "../core/paletteSkills";
@@ -140,7 +140,7 @@ function Menu({ children, onClose, opener, label, align = "left", width = 280, b
 /** How much the agent asks before it changes anything. The ids are the stored `Mode` values; the words are what a person reads. */
 export const MODE_INFO: Record<Mode, { label: string; sub: string }> = {
   ask: { label: "Ask first", sub: "Asks before changing anything" },
-  full: { label: "Make changes in Mini", sub: "Changes Mini data; asks for external and destructive" },
+  full: { label: "Make changes in Mini", sub: "Goes ahead inside Mini. Still asks before anything leaves Mini or is deleted" },
   read: { label: "Look only", sub: "Only reads; never changes anything" },
 };
 
@@ -229,7 +229,7 @@ function ModePicker({ c, s, hero }: { c: Controller; s: UiState; hero?: boolean 
           {INTERACTION_MODES.map((m) => row(imode === m, () => c.setInteractionMode(m), m === "act" ? ACT_ROW : IMODE_INFO[m].label, IMODE_INFO[m].sub, IMODE_INFO[m].icon))}
           <div class="menu-head">How much it asks</div>
           {(["ask", "full", "read"] as Mode[]).map((m) => row(s.mode === m, () => c.setMode(m), MODE_INFO[m].label, MODE_INFO[m].sub))}
-          <div class="s muted" style={{ fontSize: "var(--fs-sm)", padding: "var(--sp-15) var(--sp-2)" }}>Mini's own agent mode setting and your rules come first. Vibe goes on without asking only when that setting is Full.</div>
+          <div class="s muted" style={{ fontSize: "var(--fs-sm)", padding: "var(--sp-15) var(--sp-2)" }}>Settings › Agent › Access and your rules come first. Vibe goes on without asking only when “Make changes in Mini” is chosen there.</div>
           </>}
           {!hero && <>
             <div class="menu-head">Options</div>
@@ -2267,15 +2267,15 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero, help }
     const add = (slug: string, text: string, title: string | undefined, skill: boolean, run: () => void) => {
       if (heroChips.length < HERO_CHIPS && !heroChips.some((x) => x.slug === slug)) heroChips.push({ slug, text, title, skill, run });
     };
-    // A skill Mini ships is named in plain words ("Draft reply") with no mark, like the starters; the person's own keep the
+    // A skill Mini or an app ships is named in plain words ("Draft reply") with no mark, like the starters; the person's own keep the
     // `/name` they gave them, and the mark.
-    const addSkill = (sk: SkillInfo) => add(sk.name, isStarterSkill(sk) ? plainSkillName(sk.name) : `/${sk.name}`, sk.description || undefined, !isStarterSkill(sk), () => offer(`/${sk.name} `));
+    const addSkill = (sk: SkillInfo) => add(sk.name, isAppSkill(sk) ? plainSkillName(sk.name) : `/${sk.name}`, sk.description || undefined, !isAppSkill(sk), () => offer(`/${sk.name} `));
     const skills = usable(s.skills ?? []);
     // The skills Mini ships wait behind the plain starters, so a growing set never pushes the starters off the screen.
     // They stay one "/" away, and fill any chip the starters leave free, when this Mini has the apps they read.
-    for (const sk of skills) if (!isStarterSkill(sk)) addSkill(sk);
+    for (const sk of skills) if (!isAppSkill(sk)) addSkill(sk);
     for (const st of hero.starters) add(st.slug, starterLabel(st), st.prompt.trim(), false, () => (st.tab ? sendPage(st.tab, st.read) : st.prompt.endsWith(" ") ? offer(st.prompt) : sendText(st.prompt)));
-    for (const sk of skills) if (isStarterSkill(sk) && starterSkillFits(sk, s.actions ?? [])) addSkill(sk);
+    for (const sk of skills) if (isAppSkill(sk) && (!isStarterSkill(sk) || starterSkillFits(sk, s.actions ?? []))) addSkill(sk);
   }
   return (
     <div ref={wrap} class={`composer-wrap${hero ? " hero" : ""}`} data-mini-region="composer" data-mini-region-label="Message box">

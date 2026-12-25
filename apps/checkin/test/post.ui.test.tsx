@@ -32,6 +32,12 @@ it("does not post an empty check-in: it asks for a line and brings the keyboard 
   expect(root.textContent).not.toContain(ASK);
 });
 
+it("counts the words of a list, not its dashes", async () => {
+  await mount(App);
+  await type("Completed", "- Order flour\n- Print 200 menus");
+  expect(root.querySelector(".composer-foot")?.textContent).toContain("5 words");
+});
+
 it("takes a check-in that only says how it is going, once somebody chose that", async () => {
   await mount(App);
   await click("Post check-in");

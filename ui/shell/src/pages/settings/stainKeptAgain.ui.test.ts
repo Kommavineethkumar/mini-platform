@@ -74,7 +74,7 @@ const openFromLabs = async () => {
   await flush();
 };
 
-describe("What Mini kept from web pages from Settings › Labs, as the view comes back (Labs Stain)", () => {
+describe("What Mini kept from web pages from Settings › Advanced › Labs, as the view comes back (Labs Stain)", () => {
   it("shown again, it marks a note moved to Trash and then restored, keeping the keyboard and opening nothing", async () => {
     await openFromLabs();
     expect(words()).toEqual(["Open note “Ferry refund”", "Open refund.md"]);

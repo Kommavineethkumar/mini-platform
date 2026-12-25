@@ -333,7 +333,7 @@ describe("one invoice", () => {
     expect(saved).toEqual(["2026-001 Tern.html"]);
     expect(told()).toContain("Open the file in a browser to print it or save a PDF.");
   });
-  it("copies the text for an e-mail", async () => {
+  it("copies the text for an email", async () => {
     const id = await sent("Tern", "2026-12-20", 1500), copied: string[] = [];
     Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async (t: string) => { copied.push(t); } } });
     await open({ invoice: id });
@@ -398,7 +398,8 @@ describe("an invoice that went out without a name", () => {
 });
 
 describe("a print window that says nothing until Print is pressed, as on Linux", () => {
-  const begin = async (): Promise<string[]> => {
+  const begin = async (computer = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/605.1.15"): Promise<string[]> => {
+    vi.spyOn(navigator, "userAgent", "get").mockReturnValue(computer);
     const { invoice } = await run("invoices.create.v1", { client: "Tern", lines: [{ what: "Poster", price: 5 }] }), saved: string[] = [];
     URL.createObjectURL = () => "blob:x"; URL.revokeObjectURL = () => {};
     vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) { saved.push(this.download); });
@@ -413,6 +414,9 @@ describe("a print window that says nothing until Print is pressed, as on Linux",
     expect(document.querySelector(".invoice-print")?.shadowRoot?.textContent).toContain("Poster");
     window.dispatchEvent(new Event("focus")); window.dispatchEvent(new Event("beforeprint")); window.dispatchEvent(new Event("afterprint"));
     expect(document.querySelector(".invoice-print")).toBeNull();
+  });
+  it("goes only by what the print itself says on other computers", async () => {
+    expect(await begin("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15")).toHaveLength(1);
   });
   it("puts the paper away a while after the window was cancelled", async () => {
     await begin();

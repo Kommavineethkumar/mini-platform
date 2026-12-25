@@ -6,7 +6,7 @@ import { RULES_MAX, cleanRule, ruleId, ruleValue, rulesOf, stepPerson, whenMiles
 import { readCoreRoom, writeCoreRoom } from "./coreRooms";
 import { NotKept, whyNotKept } from "./firstStepsStore";
 import { teamOfRow } from "./itemDiscussions";
-import type { Place } from "./ruleDraft";
+import { todayKey, type Place } from "./ruleDraft";
 import { contexts, toast } from "./store";
 import { forgetRules, freeId, rulesSession, sameRule } from "./teamRulesStore";
 
@@ -24,7 +24,7 @@ export function fitHere(r: RuleWords, here: Place, have: readonly RuleWords[], w
   };
   const who = (a: Actor): Actor => { const it = here.people.find((p) => p.id === a.id); if (!it) no(`${a.name} is not in this ${word}.`); return it ?? a; };
   const mark = (m: Milestone): Milestone => { const it = here.milestones?.find((x) => x.id === m.id || x.name.toLowerCase() === m.name.toLowerCase()); if (!it) no(`There is no milestone ${m.name} here.`); return it ?? m; }, m = whenMilestone(r.when);
-  const to = whenPerson(r.when), when = (m ? { on: "all", milestone: mark(m) } : r.when.on === "moved" || r.when.on === "still" ? { ...r.when, column: col(r.when.column, false) } : to ? { ...r.when, to: who(to) } : r.when) as When;
+  const to = whenPerson(r.when), when = (m ? { on: "all", milestone: mark(m) } : r.when.on === "moved" || r.when.on === "still" || r.when.on === "free" ? { ...r.when, column: col(r.when.column, false) } : to ? { ...r.when, to: who(to) } : r.when) as When;
   const does = r.does.map((s): Step => { const p = stepPerson(s); return s.do === "move" ? { ...s, column: col(s.column, true) } : p ? ({ ...s, to: who(p) } as Step) : s; });
   const words = cleanRule({ when, does });
   if (words && have.some((x) => sameRule(x, words))) no("It is here already.");
@@ -63,7 +63,7 @@ export async function takeRules(scope: CollabScope, all: readonly RuleWords[]): 
     if (!add.length) throw new NotKept(HAVE_THESE);
     if (rules.length + add.length > RULES_MAX) throw new NotKept(`${RULES_MAX} rules are the most in one place, and there are ${rules.length} here. Choose fewer.`);
     const by = { id: scope.self?.id ?? "", name: scope.self?.name || "A teammate" }, pos = Math.max(0, ...rules.map((r) => r.pos)), ids = add.map((w) => ruleId(freeId(entries, w)));
-    const r = await writeCoreRoom(scope, "rules", rulesSession, add.map((w, i) => ({ op: "set" as const, id: ids[i] ?? "", value: ruleValue({ ...w, on: true, by, pos: pos + i + 1 }), ifSeq: 0 })));
+    const r = await writeCoreRoom(scope, "rules", rulesSession, add.map((w, i) => ({ op: "set" as const, id: ids[i] ?? "", value: ruleValue({ ...w, on: true, by, pos: pos + i + 1 }, todayKey()), ifSeq: 0 })));
     const made = (r?.applied ?? []).flatMap((a) => { const id = ids[a.i]; return id ? [{ id, seq: a.seq }] : []; });
     if (!made.length) throw new NotKept(r ? HAVE_THESE : "That was not kept. Try again.");
     return { n: made.length, undo: () => putOut(scope, made) };

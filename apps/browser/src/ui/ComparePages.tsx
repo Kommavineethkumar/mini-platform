@@ -32,8 +32,8 @@ export function ComparePages({ tab }: { tab: Tab }) {
   useEffect(() => (on ? watchComparisons() : undefined), [on]);
   if (!on) {
     return (
-      <Inside><Empty icon="columns" level={1} title="Comparing pages is off" sub="Turn on “Compare pages” in Settings › Labs to use it. What you compared before is still here."
-        action={<Button onClick={() => mini.ui.openView({ app: "core", view: "settings", params: { section: "labs", row: "lab-comparepages" } })}>Open Settings › Labs</Button>} /></Inside>
+      <Inside><Empty icon="columns" level={1} title="Comparing pages is off" sub="Turn on “Compare pages” in Settings › Advanced › Labs to use it. What you compared before is still here."
+        action={<Button onClick={() => mini.ui.openView({ app: "core", view: "settings", params: { section: "labs", row: "lab-comparepages" } })}>Open Labs</Button>} /></Inside>
     );
   }
   if (!compareLoaded.value) return <Inside><span role="status" class="muted">Opening…</span></Inside>;

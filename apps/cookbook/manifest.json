@@ -37,9 +37,10 @@
     },
     {
       "id": "actions.invoke",
-      "reason": "Put your week or your shopping list in a note, when you press for it",
+      "reason": "Put your week or your shopping list in a note, and start a timer for a step while you cook, when you press for it",
       "actions": [
-        "notes.create.v1"
+        "notes.create.v1",
+        "platform.timer.start.v1"
       ]
     },
     {
@@ -3186,6 +3187,10 @@
         "properties": {
           "id": {
             "type": "string"
+          },
+          "again": {
+            "type": "boolean",
+            "description": "Make the change again after it was taken back. Only as the undo of that take-back gives it"
           }
         },
         "required": [
@@ -3197,6 +3202,26 @@
         "properties": {
           "message": {
             "type": "string"
+          },
+          "undo": {
+            "type": "object",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "action",
+              "input",
+              "title"
+            ],
+            "description": "How to take this back: run this action with this input"
           }
         },
         "required": [
@@ -3618,8 +3643,8 @@
     },
     {
       "id": "cookbook.launcher.dishes.v1",
-      "title": "Find a dish in the launcher",
-      "description": "The screen behind the launcher's “Find a dish”.",
+      "title": "Find a dish in the command bar",
+      "description": "The screen behind the command bar's “Find a dish”.",
       "input": {
         "type": "object",
         "properties": {

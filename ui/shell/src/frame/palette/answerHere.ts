@@ -147,7 +147,7 @@ export const noteOf = (t: Turn): string => `# ${t.q.replace(/\s+/g, " ").trim().
 
 /** The whole exchange, for the Agent to go on from. `max` in characters: the oldest words go first. */
 export function exchangeText(asked: Asked, turns: readonly Turn[], max = 20_000): string {
-  const head = "A quick exchange in the launcher. The answers were written by an AI model without tools.";
+  const head = "A quick exchange in the command bar. The answers were written by an AI model without tools.";
   const parts = turns.map((t, i) => `Question: ${i === 0 && asked.selection ? askWithSelection(t.q, asked.selection) : t.q}${i === 0 && asked.things?.length ? `\nAbout: ${asked.things.map(nameOf).join(", ")}` : ""}${t.a.trim() ? `\n\nAnswer: ${t.a.trim()}` : ""}`);
   let left = max - head.length - 2;
   const kept: string[] = [];

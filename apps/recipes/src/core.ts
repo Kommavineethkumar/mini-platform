@@ -3,6 +3,7 @@
 // A recipe is a reusable task: typed inputs, optional deterministic steps (app actions with templated input),
 // and an optional prompt for Mini's agent. A routine is a recipe with saved inputs on a schedule; the host's
 // `schedule` capability fires `recipes.routine.fire.v1`, which runs the steps headless and keeps a history.
+import { saidAt } from "./saidClock";
 import { type BotLookInfo, botLookOf } from "@mini/types";
 import type { KeptList, KeptListInput } from "@mini/sdk/kept";
 import type { NoteScheduleForm, NoteScheduleView } from "@mini/sdk/runs";
@@ -119,6 +120,8 @@ export interface Recipe {
   actions: string[];
   mode: Mode;
   builtin?: boolean;
+  /** The other app that saved it last (teamSteps.ts). Only the worker writes it, and the person's own save takes it away. */
+  savedBy?: `app:${string}`;
   /** A schedule that suits it, offered when making it a routine. */
   suggested?: ScheduleForm;
   createdAt?: number;
@@ -389,9 +392,9 @@ export function nameApps(actions: readonly { appId?: unknown; appName?: unknown 
 export const appInfo = (id: string) => APP_INFO[id] ?? (NAMED.has(id) ? { name: NAMED.get(id) as string, icon: "box" } : undefined) ?? { name: id.split(".").pop() ?? id, icon: "box" };
 
 export const MODE_INFO: Record<Mode, { label: string; sub: string }> = {
-  read: { label: "Read", sub: "Only reads; changes nothing." },
-  ask: { label: "Ask", sub: "Changes inside Mini go ahead; sending data out or deleting waits for your OK, and steps skip it." },
-  full: { label: "Full", sub: "Everything the recipe lists, within your rules." },
+  read: { label: "Look only", sub: "Only reads; changes nothing." },
+  ask: { label: "Make changes in Mini", sub: "Changes inside Mini go ahead; sending data out or deleting waits for your OK, and steps skip it." },
+  full: { label: "Run every step", sub: "Everything the recipe lists, within your rules." },
 };
 
 // ---------------------------------------------------------------- built-in recipes
@@ -843,7 +846,7 @@ export function mayRun(mode: Mode, side: SideEffect | undefined): boolean {
 /** The mode a step of this side effect needs. */
 export function modeNeeded(side: SideEffect | undefined): string {
   const s = side ?? "external";
-  return s === "none" ? "Read, Ask or Full" : s === "local" ? "Ask or Full" : "Full";
+  return s === "none" ? "“Look only”" : s === "local" ? "“Make changes in Mini”" : "“Run every step”";
 }
 
 /** Why a step that asks first did not run: nobody said yes to it for this run. */
@@ -858,10 +861,11 @@ export const noResult = (step: string, failed: boolean): string => `- ${step}: t
 /** The indexes of a recipe's steps that ask first. */
 export const askSteps = (recipe: Pick<Recipe, "steps">): number[] => recipe.steps.flatMap((s, i) => (s.ask ? [i] : []));
 
-/** Why the recipe's mode keeps a step from running, in plain words ("external steps need Full mode"). */
+/** Why the recipe's mode keeps a step from running, in plain words ("a step that sends something out needs “Run every step”"). */
 export function gateReason(side: SideEffect | undefined): string {
   const s = side ?? "external";
-  return `${s === "none" ? "read-only" : s} steps need ${modeNeeded(s)} mode`;
+  const does = { none: "only reads", local: "changes something", external: "sends something out", destructive: "deletes or replaces something" }[s];
+  return `a step that ${does} needs ${modeNeeded(s)}`;
 }
 
 /** What a step is called in a summary: its label, or the action without its app prefix and version. */
@@ -1219,13 +1223,13 @@ export function describeSchedule(f: ScheduleForm): string {
     case "event": return "When something happens";
     case "minutes": return Number(f.every) === 1 ? "Every minute" : `Every ${f.every} minutes`;
     case "hours": return Number(f.every) === 1 ? "Every hour" : `Every ${f.every} hours`;
-    case "daily": return `Daily ${f.at}`;
-    case "weekdays": return `Weekdays ${f.at}`;
+    case "daily": return `Daily ${saidAt(f.at)}`;
+    case "weekdays": return `Weekdays ${saidAt(f.at)}`;
     case "cron": return `Cron ${f.cron}`;
     default: {
       const d = scheduleDays(f);
-      if (d.length === 1) return `${DAYS[d[0]]}s ${f.at}`;
-      return `${d.map((x) => DAY_SHORT[x]).join(", ")} ${f.at}`;
+      if (d.length === 1) return `${DAYS[d[0]]}s ${saidAt(f.at)}`;
+      return `${d.map((x) => DAY_SHORT[x]).join(", ")} ${saidAt(f.at)}`;
     }
   }
 }
@@ -1286,7 +1290,7 @@ export function formatWhen(ms: number, tz: number, now: number, zone?: string): 
   const at = (x: number) => (z ? zonedParts(x, z) : localParts(x, tz));
   const p = at(ms);
   const today = at(now);
-  const hm = `${pad(p.h)}:${pad(p.min)}`;
+  const hm = saidAt(`${pad(p.h)}:${pad(p.min)}`);
   if (p.y === today.y && p.m === today.m && p.d === today.d) return `Today ${hm}`;
   const tm = civilAdd(today, 1); // the next calendar day, not 24 hours on: a day the clocks go back is 25 hours long
   if (p.y === tm.y && p.m === tm.m && p.d === tm.d) return `Tomorrow ${hm}`;
@@ -1344,6 +1348,8 @@ export interface RunInput {
   fromTeam?: string[];
   /** Set on a run that a recipe's own step asked for: what waits for this recipe is not started (chain.ts). */
   alone?: boolean;
+  /** Whose run that step is in (teamSteps.ts). */
+  startedBy?: "person" | "other" | "app";
   /** When the card this was pressed on was made: a run that began after that is the one the press was for (pressedTwice.ts). */
   since?: number;
 }
@@ -1495,7 +1501,7 @@ export type RecipesActions = {
   "recipes.events.wanted.v1": { input: Record<string, never>; output: { events: string[]; /** For the Browser: the watched pages whose words a routine uses, "*" for any the person set up. */ pageWords?: string[] } };
   /** Register a stored routine with the host again. Without an id: read Schedule again for the routines that wait for an event on it. */
   "recipes.routine.arm.v1": { input: { id?: string }; output: { armed: boolean } };
-  "recipes.routine.fire.v1": { input: { routineId: string; manual?: boolean; deferred?: boolean; scheduledFor?: number; calendarRefresh?: boolean; alone?: boolean; /** Set by the host: the files that arrived in the folder it watches (whenFire.ts `fileFacts`). */ event?: Record<string, unknown> }; output: RunRecord };
+  "recipes.routine.fire.v1": { input: { routineId: string; manual?: boolean; deferred?: boolean; scheduledFor?: number; calendarRefresh?: boolean; alone?: boolean; startedBy?: "person" | "other" | "app"; /** Set by the host: the files that arrived in the folder it watches (whenFire.ts `fileFacts`). */ event?: Record<string, unknown> }; output: RunRecord };
   "recipes.routines.list.v1": { input: Record<string, never>; output: RoutineListOutput };
   "recipes.routine.list.v1": { input: Record<string, never>; output: RoutineListOutput };
   /** Every routine at once (pauseAll.ts). `expected`: for an undo, the pause as the change left it. */
@@ -1507,7 +1513,7 @@ export type RecipesActions = {
   "recipes.routine.skip.v1": { input: { id: string; skip?: boolean; until?: number; expectedRoutine?: ExpectedRoutine }; output: { routine: Routine; undo: RecipesUndo } };
   "recipes.routine.pause.v1": { input: { id: string; expectedRoutine?: ExpectedRoutine }; output: { routine: Routine; /** Null: it was so already. */ undo?: RecipesUndo | null } };
   "recipes.routine.resume.v1": { input: { id: string; expectedRoutine?: ExpectedRoutine }; output: { routine: Routine; /** Null: it was so already. */ undo?: RecipesUndo | null } };
-  "recipes.routine.run.v1": { input: { id: string; wait?: boolean; alone?: boolean; since?: number }; output: { started: boolean; skipped?: boolean; reason?: string; record?: RunRecord } & Partial<BarResult> };
+  "recipes.routine.run.v1": { input: { id: string; wait?: boolean; alone?: boolean; startedBy?: "person" | "other" | "app"; since?: number }; output: { started: boolean; skipped?: boolean; reason?: string; record?: RunRecord } & Partial<BarResult> };
   /** Run it once more on what a kept run was for: only the person (whenAgain.ts). */
   "recipes.routine.again.v1": { input: { id: string; runId: string }; output: { record: RunRecord } };
   "recipes.routine.delete.v1": { input: { id: string; expectedRoutine?: ExpectedRoutine }; output: { deleted: boolean; undo?: RecipesUndo } };
@@ -1701,7 +1707,7 @@ export interface BotInfo { id: string; title: string; role: string; mode: string
 
 /** Why a Bot cannot be triggered right now, or null. */
 export function botUnavailable(b: Pick<BotInfo, "enabled" | "paused" | "circuitState">): string | null {
-  if (!b.enabled) return "Disabled";
+  if (!b.enabled) return "Turned off";
   if (b.paused) return "Paused";
   if (/open|trip/i.test(b.circuitState)) return "Stopped after repeated failures"; // the shared words: apps/agent/src/core/bot-standing-words.ts
   return null;
