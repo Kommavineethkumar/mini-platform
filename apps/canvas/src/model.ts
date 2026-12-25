@@ -109,6 +109,12 @@ export interface BoxShape {
   /** Set on a rectangle that is a card of code from the Editor (codemap/look.ts): what kind of card. Its words are the shape's `text`. A build that does not know the field draws them on a plain rectangle. */
   code?: unknown;
   /**
+   * Set on a rectangle that is a web page (Labs: "Web pages on a board", pages/page.ts): `{v: 1, wide?}`, how wide the page is laid out. Its
+   * address is the shape's `source` and its words the page's title and site. How it looks, where it is scrolled to and who is signed in
+   * are on this device alone. Read strictly (`pageOf`). A build that does not know the field draws a box with those words, which opens.
+   */
+  page?: unknown;
+  /**
    * Set on a frame that is a timeline (Time on the board, Labs, timeline.ts), and only on a frame: `{ v: 1, from, by, count, w? }`, the days its
    * columns cover, and how wide the frame was when they were laid out. A thing in it is dated by where it stands, and no date is written anywhere else. It is the board's: everyone sees
    * its ruler, and a copy of the frame carries it. Read strictly (`timelineOf`): one that does not read is no timeline and the rest of
@@ -297,7 +303,7 @@ function validEnd(e: unknown): boolean {
 }
 
 /** What only a box stores. On a connector these are refused: left there, one would be read as geometry or a fill. */
-const BOX_ONLY: ReadonlySet<string> = new Set(["x", "y", "w", "h", "rot", "fill", "mind", "skip", "clip", "notInApp", "madeIn", "sketched", "talk", "review", "notes", "card", "source", "timeline", "thing", "code"]);
+const BOX_ONLY: ReadonlySet<string> = new Set(["x", "y", "w", "h", "rot", "fill", "mind", "skip", "clip", "notInApp", "madeIn", "sketched", "talk", "review", "notes", "card", "source", "timeline", "thing", "code", "page"]);
 
 /**
  * A connector is checked field by field. A box's field on one is refused; a key this build does not know is let
@@ -339,8 +345,8 @@ export function validShape(id: string, value: unknown): string | null {
   if (s.clip !== undefined && typeof s.clip !== "boolean") return "clip is true or false";
   if (s.notInApp !== undefined && !validNotInApp(s.notInApp)) return "the not-in-the-app mark is {at}";
   if (s.madeIn !== undefined && (s.kind !== "frame" || !validMadeIn(s.madeIn))) return "the made mark is {app, name, at}, on a frame";
-  // `source` (shapeSource.ts), `thing` (things.ts), `sketched`, `talk`, `review` and `timeline` are not refused here: one that does not
-  // read (`sourceOf`, `thingOf`, `readSketched`, `frameTalkKey`, `frameReviewKey`, `timelineOf`) is read as none, and the rest stands.
+  // `source` (shapeSource.ts), `thing` (things.ts), `page` (pages/page.ts), `sketched`, `talk`, `review` and `timeline` are not refused here: one that does not
+  // read (`sourceOf`, `thingOf`, `pageOf`, `readSketched`, `frameTalkKey`, `frameReviewKey`, `timelineOf`) is read as none, and the rest stands.
   if (s.notes !== undefined && (s.kind !== "frame" || typeof s.notes !== "string" || s.notes.length > MAX_TEXT)) return "the speaker notes are text, on a frame";
   return null;
 }

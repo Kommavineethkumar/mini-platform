@@ -1,0 +1,27 @@
+/* The bar above the page the person is at on a board (PageBar.tsx). The board places it as it paints (useBoardPages.tsx `painted`). It
+   is as wide as its page and lies above it, never over it: a working page is a view of the system's and would cover it. */
+.canvas-app .page-bar {
+  position: absolute; left: 0; top: 0; z-index: 3; box-sizing: border-box; display: flex; align-items: center; gap: var(--sp-1); min-width: 220px; height: 34px;
+  padding: 0 var(--sp-1) 0 var(--sp-3); overflow: hidden; border-radius: var(--r-lg); background: var(--mat-thin, var(--pop)); box-shadow: var(--pill-shadow);
+  -webkit-backdrop-filter: var(--mat-thin-filter); backdrop-filter: var(--mat-thin-filter); color: var(--muted); font-size: var(--fs-sm);
+  animation: canvas-page-bar var(--dur-layout) var(--ease) backwards;
+} /* style-ok: with the colour bar, above .fb-pins (2) and below .toast-wrap (10) */
+@keyframes canvas-page-bar { from { opacity: 0; } }
+.canvas-app .page-bar:has(> .page-steps) { padding-left: var(--sp-1); }
+.canvas-app .page-steps { display: inline-flex; flex: none; }
+.canvas-app .page-name { display: flex; flex: 1; align-items: baseline; gap: var(--sp-2); min-width: 0; white-space: nowrap; }
+.canvas-app .page-name > b { flex: 0 1 auto; min-width: 0; overflow: hidden; color: var(--ink); font-weight: 500; text-overflow: ellipsis; }
+.canvas-app .page-address { flex: 1 1 0; min-width: 3rem; overflow: hidden; text-overflow: ellipsis; }
+.canvas-app .page-said { overflow: hidden; color: var(--ink); text-overflow: ellipsis; }
+.canvas-app .page-bar .btn { flex: none; }
+/* Opening: a thread of the accent runs along the bottom of the bar, where the page will be. */
+.canvas-app .page-opening { position: absolute; right: 0; bottom: 0; left: 0; height: 2px; overflow: hidden; }
+.canvas-app .page-opening::before { content: ""; position: absolute; inset: 0; width: 30%; border-radius: 1px; background: var(--accent); animation: canvas-page-opening 1.1s ease-in-out infinite; }
+@keyframes canvas-page-opening { from { transform: translateX(-100%); } to { transform: translateX(340%); } }
+/* In a page the board's own floating things make way. */
+.canvas-app[data-in-page] :is(.sel-float, .colour-bar, .canvas-overview, .board-dock) { visibility: hidden; }
+:root[data-motion="reduced"] .canvas-app .page-bar, :root[data-frame-hidden] .canvas-app .page-bar { animation: none; }
+:root[data-motion="reduced"] .canvas-app .page-opening::before, :root[data-frame-hidden] .canvas-app .page-opening::before { width: 100%; animation: none; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .canvas-app .page-bar { animation: none; } :root:not([data-motion="full"]) .canvas-app .page-opening::before { width: 100%; animation: none; } }
+@media print { .canvas-app .page-bar { display: none; } }
+@media (forced-colors: active) { .canvas-app .page-bar { border: 1px solid CanvasText; } }

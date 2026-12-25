@@ -155,6 +155,7 @@ export type LabId =
   | "blockplan"
   | "boardkits"
   | "boardmap"
+  | "boardpages"
   | "boardtalk"
   | "boardthings"
   | "boardtime"
@@ -1278,6 +1279,13 @@ export const LABS: readonly Lab[] = [
     sentence: "Put a task, a note, an event or a file on a board as a card that shows how it is now, more of it when you make it larger, and opens the real thing. On a board other people can open, only tasks from its own Board can be added.",
     where: "Canvas, the shapes menu; or drag a row from the sidebar onto a board",
     switch: { kind: "app", app: CANVAS_APP, key: "labsThings" },
+  },
+  {
+    id: "boardpages",
+    name: "Web pages on a board",
+    sentence: "Put web pages on a board and move between them like a map: pictures from far away, and the page itself once you are close. Double-click one to step into it, press Escape to step back. Hundreds stay light, the pictures stay on this device, and nobody you share a board with sees your pages.",
+    where: "Canvas, paste web addresses or drag a tab onto a board",
+    switch: { kind: "app", app: CANVAS_APP, key: "labsPages" },
   },
   // Not from the hub's ranking: a reference of an agent's background task shown as a card in chat.
   {
