@@ -8,6 +8,8 @@ vi.mock("@mini/sdk", async (orig) => ({ ...(await orig<typeof import("@mini/sdk"
   get: async (k: string) => saved.get(k), set: async (k: string, v: unknown) => { saved.set(k, structuredClone(v)); }, delete: async (k: string) => { saved.delete(k); }, list: async () => [...saved.keys()],
 } } }));
 import { KEEP_FORM_MS } from "@mini/kit/src/keptForm";
+import { LendDialog } from "../src/dialogs";
+import type { ThingRow } from "../src/rows";
 import { TellDialog } from "../src/SharedDialogs";
 import { ThingForm } from "../src/ThingForm";
 const settle = (ms = 0) => act(async () => { await new Promise((r) => setTimeout(r, ms)); });
@@ -72,4 +74,15 @@ it("has back what was typed about a shared thing, in that list only", async () =
   expect(field("What is it").value).toBe("");
   await tell("p1");
   expect(field("What is it").value).toBe("Projector");
+});
+
+it("has back who a thing was being lent to, for that thing only", async () => {
+  const lend = (id: string) => draw(<LendDialog row={{ id, name: "Drill", canReturn: false, underWarranty: false, photos: 0 } satisfies ThingRow} today="2026-12-25" onSave={async () => {}} onClose={() => {}} />);
+  await lend("t1");
+  await type("Who has it", "Ravi");
+  await settle(KEEP_FORM_MS + 50);
+  await lend("t2");
+  expect(field("Who has it").value).toBe("");
+  await lend("t1");
+  expect(field("Who has it").value).toBe("Ravi");
 });

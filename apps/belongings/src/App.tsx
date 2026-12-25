@@ -343,6 +343,12 @@ export function App() {
   const shownPage = page || sharedPage, shownName = open?.name ?? openShared?.item.name ?? "";
   const searching = rows.length >= SEARCH_FROM || !!query;
 
+  const leftLoan = (form: string) => {
+    if (!form.startsWith("lend:")) return null;
+    const row = rows.find((r) => r.id === form.slice(5) && !r.gone);
+    return row ? { title: `You were ${row.lent ? "changing the loan of" : "lending"} “${row.name}”`, goOn: () => setDialog({ kind: "lend", row }) } : "gone" as const;
+  };
+
   return (
     <main ref={all} class="mini-root belongings" data-beside={wide && shownPage ? "" : undefined} data-page-scroll>
       <h1 class="sr-only">{TITLE}</h1>
@@ -351,7 +357,7 @@ export function App() {
           {team && <Segmented label="Whose things" value={teamTab ? "team" : "mine"} onChange={(v) => setOnTeam(v === "team")} items={[{ value: "mine", label: "Yours" }, { value: "team", label: <span class="bl-tab">{team}{forMe > 0 && <><Badge>{forMe}</Badge><span class="sr-only"> for you</span></>}</span> }]} />}
           {error && <ErrorNote error={error} />}
           {!teamTab && <LeftForm key={workspace} host={mini} what="a thing" busy={!!dialog} nameOf={(id) => rows.find((r) => r.id === id)?.name}
-            onGoOn={(id) => { const row = rows.find((r) => r.id === id); setDialog(row ? { kind: "edit", row } : { kind: "add" }); }} />}
+            onGoOn={(id) => { const row = rows.find((r) => r.id === id); setDialog(row ? { kind: "edit", row } : { kind: "add" }); }} other={leftLoan} />}
           {teamTab && shared.can && <LeftForm key={shared.key} host={mini} list={shared.key} what="a shared thing" busy={!!dialog} nameOf={(key) => shared.rowOf(key)?.item.name}
             onGoOn={(key) => { const row = key ? shared.rowOf(key) : undefined; setDialog(row ? { kind: "retell", shared: row } : { kind: "tell" }); }} />}
           {teamTab ? <SharedList shared={shared} today={today} openKey={wide ? sharedKey : null} {...onShared} /> : rows.length === 0 ? (
