@@ -36,6 +36,11 @@ export const chatsOf = (name: string): string => `chats shared by ${plainName(na
 export const questionsOf = (name: string): string => `questions from ${plainName(name)}`;
 export const followsOf = (name: string): string => `chats ${plainName(name)} follows`;
 export const stepsOf = (name: string): string => `steps for ${plainName(name)}`;
+/**
+ * Two people with one name would share a channel, and whoever writes there has read it. So each has one of their own towards the
+ * other, by the order of their ids.
+ */
+const callOf = (to: Person, from: Person): string => plainName(to.name) !== plainName(from.name) ? to.name : `${plainName(to.name)} (${to.id < from.id ? 1 : 2})`;
 const TITLES: Record<About, (name: string) => string> = { chats: chatsOf, questions: questionsOf, follows: followsOf, steps: stepsOf };
 const aboutOf = (news: News): About => news === "answered" ? "questions" : news === "updated" ? "follows" : news === "asked" ? "steps" : "chats";
 
@@ -57,7 +62,7 @@ export async function tellPerson(messages: Api | undefined, scope: Scope, to: Pe
   if (!from || !body) return true;
   try {
     const api = messages.at({ account: scope.account, org: scope.orgId });
-    const { id } = await api.create({ kind: "channel", title: TITLES[aboutOf(news)](to.name), scope: placeOf(scope), members: [], open: true, from });
+    const { id } = await api.create({ kind: "channel", title: TITLES[aboutOf(news)](callOf(to, scope.self)), scope: placeOf(scope), members: [], open: true, from });
     const channel = api.open(id);
     try { await channel.send({ body, from }); } finally { channel.close(); }
     return true;
@@ -78,7 +83,9 @@ export async function clearTold(messages: Api | undefined, scope: Scope, about: 
   const me = scope.self && userAddress(scope.self.id);
   if (!messages || !scope.account || !me) return false;
   const api = messages.at({ account: scope.account, org: scope.orgId }), at = placeOf(scope);
-  const titles = new Set([...names, scope.self?.name ?? ""].map(TITLES[about]));
+  // Someone without a name in the list of members is asked as "a teammate".
+  const called = [...names, scope.self?.name ?? "", ...(about === "steps" ? ["a teammate"] : [])];
+  const titles = new Set(called.flatMap((n) => [n, `${plainName(n)} (1)`, `${plainName(n)} (2)`]).map(TITLES[about]));
   const all = (await api.conversations({ kind: "channel" })).filter((c) => c.open && c.unread > 0 && c.title !== undefined && titles.has(c.title) && c.scope.kind === at.kind && bare(c.scope.id) === at.id);
   let again = false;
   for (const c of all) {
