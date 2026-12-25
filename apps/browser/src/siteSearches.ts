@@ -6,7 +6,7 @@
 // gets the kept list alone, and deleting history deletes them. Only the person changes the list; no agent action reads or writes it.
 import { signal } from "@preact/signals";
 import { historyFor } from "./core/identity";
-import { learnSites, readSiteSearches, siteHost, startingList, withLearned, type SiteSearch, type SiteSearchList } from "./core/siteSearch";
+import { learnSites, readSiteSearches, siteHost, siteSearchesOver, startingList, withLearned, type SiteSearch, type SiteSearchList } from "./core/siteSearch";
 import { DESCRIPTION_WAIT_MS, fetchDescriptionScript, readDescription, readPageFacts, siteFromPage, siteSearchScript, takeDescriptionScript } from "./core/siteSearchPage";
 import { TAB_WRITE_ATTEMPTS, tabWriter } from "./core/tabStore";
 import { KV, type HistoryEntry, type Tab } from "./core/types";
@@ -54,7 +54,7 @@ export function changeSiteSearches(fn: (s: SiteSearchList) => SiteSearchList | n
       if (!cur) throw new Error("The saved list of site searches could not be read.");
       const next = fn(cur);
       if (!next) return false;
-      if (!await write(KV.siteSearches, raw, next)) continue;
+      if (!await write(KV.siteSearches, raw, siteSearchesOver(raw, next))) continue;
       same();
       siteSearches.value = next;
       return true;

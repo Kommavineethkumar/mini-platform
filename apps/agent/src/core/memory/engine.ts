@@ -23,7 +23,7 @@ import { IMPORT_MAX_CHARS } from "./limits";
 import { SENSITIVE_WORD, firstSensitiveSite } from "./sensitiveHosts";
 import { foodNotes } from "./foods";
 import { renderTree, treeEntries, type MemoryFile, type TreeNames } from "./files";
-import { commitTree, diffHead, mergeLogs, prune, readHistory, withChanges, type Commit, type History } from "./history";
+import { commitTree, diffHead, mergeLogs, isHistory, prune, readHistory, withChanges, type Commit, type History } from "./history";
 import { pageValid, writePage, type ScopedPage } from "./onepager";
 import { screen, webRisk } from "./safety";
 import { usableNote } from "./notebook";
@@ -241,13 +241,14 @@ export class MemoryEngine {
     await this.scrub(l, shard, flags, hist);
   }
 
-  /** A scope's commit history, or nothing when it has none or cannot be read just now (it is then left as it is). */
+  /** A scope's commit history, or nothing when it has none or cannot be read, now or at all (it is then left as it is). */
   private async loadHist(l: Loc): Promise<History | undefined> {
     const key = histKey(l);
     const store = this.storeOf(l);
     if (!key || !store) return undefined;
     try {
-      return readHistory(await store.get(key));
+      const raw = await store.get(key);
+      return raw === undefined || raw === null || isHistory(raw) ? readHistory(raw) : undefined;
     } catch {
       return undefined;
     }

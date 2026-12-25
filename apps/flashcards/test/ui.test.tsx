@@ -11,7 +11,7 @@ const VIEW = { actor: { kind: "app" as const, appId: "dev.mini.flashcards" } };
 const h = vi.hoisted(() => ({
   host: null as unknown as TestHost, titles: [] as string[], settings: {} as Record<string, unknown>, params: {} as Record<string, unknown>,
   listeners: new Map<string, Set<(e: unknown) => void>>(), refuse: null as string | null, copied: "",
-  sent: [] as unknown[], handoff: undefined as unknown, reply: { ok: true, status: "opened" } as unknown,
+  sent: [] as unknown[], drafts: new Map<string, unknown>(), handoff: undefined as unknown, reply: { ok: true, status: "opened" } as unknown,
 }));
 vi.mock("@mini/sdk", () => {
   const call = async (action: string, input: unknown) => {
@@ -23,6 +23,11 @@ vi.mock("@mini/sdk", () => {
     call, typed: () => ({ call }), on, get settings() { return h.settings; },
     onViewParams: (fn: (p: unknown, handoff?: unknown) => void) => { fn(h.params, h.handoff); return on("params", fn); },
     intents: { send: async (o: unknown) => { h.sent.push(o); return h.reply; } },
+    kv: {
+      get: async (key: string, ws?: string) => h.drafts.get(`${ws}/${key}`),
+      set: async (key: string, value: unknown, ws?: string) => { h.drafts.set(`${ws}/${key}`, structuredClone(value)); },
+      delete: async (key: string, ws?: string) => { h.drafts.delete(`${ws}/${key}`); },
+    },
     updateSettings: async (patch: object) => { h.settings = { ...h.settings, ...patch }; return h.settings; },
     ui: { setTitle: (_name: string, state: string) => h.titles.push(state) },
   } };
@@ -40,7 +45,7 @@ const add = (deck: string, words: string[], extra = {}) => h.host.run(worker, "f
 
 beforeEach(() => {
   h.host = createTestHost({ manifest, now: START }); restore = h.host.clock.install();
-  Object.assign(h, { titles: [], settings: {}, params: {}, refuse: null, copied: "", sent: [], handoff: undefined, reply: { ok: true, status: "opened" } }); h.listeners.clear();
+  Object.assign(h, { titles: [], settings: {}, params: {}, refuse: null, copied: "", sent: [], handoff: undefined, reply: { ok: true, status: "opened" } }); h.listeners.clear(); h.drafts.clear();
   Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async (t: string) => { h.copied = t; } } });
 });
 afterEach(async () => { await act(async () => { render(null, root); }); restore(); });
@@ -400,6 +405,35 @@ describe("what changes elsewhere", () => {
     h.host.kv.clear();
     await emit("context", { workspace: "local:other" });
     expect(document.querySelector("h1")?.textContent).toBe("Make your first deck");
+  });
+  it("a card half written is still there after Mini closed, in its own workspace, until it is added", async () => {
+    await add("Spanish", ["uno"]);
+    await open(); await press("Add cards");
+    await write("Front", "dos"); await write("Back", "tw");
+    await emit("lifecycle", { state: "discarding" });
+    await act(async () => { render(null, root); });
+    expect([...h.drafts.keys()]).toEqual(["undefined/draft:adding"]);
+
+    await open();
+    expect(text()).toContain("The card you were writing is still here, under Add cards.");
+    await emit("context", { workspace: "local:other" });
+    await press("Add cards");
+    expect((find("Front") as HTMLInputElement).value).toBe("");
+    await emit("context", { workspace: undefined });
+    await press("Add cards");
+    expect([(find("Front") as HTMLInputElement).value, (find("Back") as HTMLInputElement).value]).toEqual(["dos", "tw"]);
+    await write("Back", "two"); await press("Add card");
+    expect((await deck("Spanish")).map((c) => c.back)).toContain("two");
+    await emit("lifecycle", { state: "discarding" });
+    expect(h.drafts.size).toBe(0);
+  });
+  it("a list not added yet comes back too", async () => {
+    await add("Spanish", ["uno"]);
+    h.drafts.set("undefined/draft:adding", { list: "dos - two", both: true, front: 7 });
+    await open();
+    expect(text()).toContain("The list you had not added yet is still here");
+    await press("Add cards"); await press("Paste a list");
+    expect((find("Your list, one card on each line") as HTMLInputElement).value).toBe("dos - two");
   });
   it("a deck deleted elsewhere says so, with the way back", async () => {
     await add("Spanish", ["uno"]); await add("French", ["un"]);

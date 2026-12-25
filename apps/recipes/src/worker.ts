@@ -179,10 +179,10 @@ import { LIST_OUTPUT_MAX, keepListRuns, readListPart } from "./listRuns";
 import { notInList, stopsInside } from "./runsAnother";
 import { LIST_RAN, begins, ended, mayRunAgain, nothingLeft } from "./listRest";
 import type { SidebarEntry, WidgetData } from "@mini/types";
-import { canRead } from "./stored";
+import { canRead, filled } from "./stored";
 
 /** What is stored under a key, or null when it is not there or cannot be read (stored.ts): one damaged value takes nothing else along. */
-const readable = <T>(key: string, v: T | null | undefined): T | null => (canRead(key, v) ? v ?? null : null);
+const readable = <T>(key: string, v: T | null | undefined): T | null => (v === undefined || v === null || !canRead(key, v) ? null : filled(key, v));
 const kv = {
   async get<T>(ctx: WorkerCtx, key: string): Promise<T | null> {
     const r = await ctx.cap<{ value?: T | null }>("storage.kv", "get", { key });

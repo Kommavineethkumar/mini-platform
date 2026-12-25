@@ -6,7 +6,8 @@ import { onBroughtFiles } from "@mini/sdk/broughtFile";
 import { mineId, mineKey } from "@mini/sdk/linked";
 import { startWithOf } from "@mini/sdk/startWith";
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
-import { AddView, type Draft, EMPTY_DRAFT } from "./AddView";
+import { AddView, EMPTY_DRAFT } from "./AddView";
+import { DraftBox, halfWritten } from "./keepDraft";
 import { call, takeBack, words } from "./api";
 import { counted } from "./days";
 import { DECK_GONE, type DeckRow, perDay } from "./decks";
@@ -66,7 +67,13 @@ export function App() {
   const [files, setFiles] = useState<{ way: "import" | "export"; deck?: string; brought?: BroughtFile[] } | null>(null);
   /** The deck the person was just in, or "" after another screen: the list of decks puts the focus there. Null when the app opens. */
   const [lastDeck, setLastDeck] = useState<string | null>(null);
-  const draft = useRef<Draft>(EMPTY_DRAFT);
+  const [draft] = useState(() => new DraftBox());
+  const bringBack = async () => {
+    const kept = await draft.open(workspace.current);
+    if (!kept) return;
+    setPage((p) => (p.at === "add" ? { ...p, turn: ++ids } : p));
+    tell(kept.list.trim() ? "The list you had not added yet is still here, under Add cards, Paste a list." : "The card you were writing is still here, under Add cards.");
+  };
   /** Handed over by another app. It waits here for the decks to be read, and for an answer when a card is half written. */
   const [sent, setSent] = useState<Sent | null>(null);
   /** Cards that wait to be checked, by their source. */
@@ -118,16 +125,19 @@ export function App() {
 
   useEffect(() => {
     void refresh();
+    void bringBack();
     let timer: ReturnType<typeof setTimeout> | undefined;
     const soon = () => { clearTimeout(timer); timer = setTimeout(() => void refresh(), 120); };
     const offs = [
       mini.on("storage.changed", (e) => { if (typeof e.key === "string" && /^(?:deck|suggest):/.test(e.key)) soon(); }),
       mini.on("events.lagged", soon),
+      // Mini closes this view, or itself: what is typed is written at once.
+      mini.on("lifecycle", ({ state }) => { if (state === "discarding") draft.keep(); }),
       mini.on("context", (c) => {
         if (c.workspace === workspace.current) return;
         // Another workspace has its own decks: nothing of the last one stays on screen.
         workspace.current = c.workspace;
-        draft.current = EMPTY_DRAFT;
+        void bringBack();
         setLibrary(null); setLastDeck(null); setToasts([]); setSent(null); setKeeping([]); setWaiting([]); go({ at: "decks" }); void refresh();
       }),
       mini.on("visibility", (visible) => { if (visible) soon(); }),
@@ -250,15 +260,14 @@ export function App() {
   const usual = () => { const all = own(); return (all.find((d) => d.id === draft.current.deck) ?? all.find((d) => d.id === lastDeck) ?? all.find((d) => d.id === library?.latest) ?? all[0])?.id ?? ""; };
   const add = (deck: string, how: "one" | "list" = "one", from?: string) => go({ at: "add", deck, how, from, first: !own().length });
 
-  /** Something the person typed. A text that was handed over and left as it came is not. */
-  const halfWritten = [draft.current.front, draft.current.back, draft.current.list].some((s) => s.trim() && s !== draft.current.sent);
+  const typing = halfWritten(draft.current);
   const take = (given: Sent) => {
     const deck = usual(), list = "list" in given;
     draft.current = { ...EMPTY_DRAFT, deck, ...(list ? { list: given.list, sent: given.list } : { back: given.back, sent: given.back, page: given.page }) };
     setSent(null);
     go({ at: "add", deck, how: list ? "list" : "one", turn: ++ids });
   };
-  useEffect(() => { if (sent && library && !halfWritten) take(sent); }, [sent, library]);
+  useEffect(() => { if (sent && library && !typing) take(sent); }, [sent, library]);
 
   return (
     <main class="flashcards mini-root">
@@ -308,7 +317,7 @@ export function App() {
         setAskingLimit(false);
         await refresh();
       }} />}
-      {sent && library && halfWritten && (
+      {sent && library && typing && (
         <Dialog title="Use the new text?" sub="The card you were writing is not added yet. The new text takes its place." width={380} onClose={() => setSent(null)}
           footer={<><Button onClick={() => setSent(null)}>Keep mine</Button><Button kind="primary" onClick={() => take(sent)}>Use the new text</Button></>} />
       )}

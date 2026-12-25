@@ -3,6 +3,7 @@
 // counts finished blocks, by the minutes really focused, so a pause never counts. It never looks back at an earlier week to judge it.
 import { dayOf, sameName, taskIdOf } from "./planned";
 import { KEPT_BLOCKS, NO_TITLE, weekStart, type Spent } from "./spentTime";
+import { NOT_READ } from "./store";
 
 /** The `storage.kv` key that holds the goal. */
 export const GOAL_KEY = "focus.weekGoal";
@@ -38,6 +39,16 @@ export function parseGoal(v: unknown): Goal | null {
   const seen = new Set<string>();
   const things = (Array.isArray(o?.things) ? o.things : []).map(thingOf).filter((t): t is Thing => !!t && !seen.has(t.key) && !!seen.add(t.key));
   return { minutes, things: things.slice(0, THINGS_MAX) };
+}
+
+/** What to store in place of `stored`. A thing in it that cannot be read stays with the goal; a goal that cannot be read is never written over. */
+export function packGoal(goal: Goal | null, stored: unknown): unknown {
+  const was = parseGoal(stored);
+  if (!was && stored !== undefined && stored !== null) throw new Error(NOT_READ);
+  if (!goal) return undefined;
+  const things = rec(stored)?.things, known = new Set([...(was?.things ?? []), ...goal.things].map((t) => t.key));
+  const odd = (Array.isArray(things) ? things : []).filter((x) => x !== null && !known.has(String(rec(x)?.key)));
+  return odd.length ? { ...goal, things: [...goal.things, ...odd] } : goal;
 }
 
 // ------------------------------------------------------------------ the days the person works
