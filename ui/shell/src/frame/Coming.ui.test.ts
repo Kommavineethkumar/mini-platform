@@ -48,6 +48,13 @@ vi.mock("../api/client", async (orig) => {
       t.assignee = body?.assignee ?? null; t.updatedAt++;
       return { task: { ...t } };
     }
+    const tasks = (portal.answers["workspaces/ws/board"] as { tasks: { id: string; updatedAt: number }[] } | undefined)?.tasks ?? [];
+    if (method === "POST" && path.endsWith("/tasks")) {
+      const made = { id: "t_new", column: "todo", due: null, updatedAt: 1, ...body };
+      portal.calls.push({ method, path, body }); tasks.push(made);
+      return { task: { ...made } };
+    }
+    if (method === "DELETE") { portal.calls.push({ method, path }); tasks.splice(tasks.findIndex((t) => path === `tasks/${t.id}`), 1); return {}; }
     return structuredClone(portal.answers[path.split("?")[0]] ?? {});
   };
   return { ...m, req, api: { ...m.api, portal: api } };
@@ -170,6 +177,24 @@ describe("getting it ready", () => {
     await act(async () => { openComing(); }); await flush(20);
     await click(must(dialog()).querySelector<HTMLElement>("[aria-label='Take out what is ready for Priya']")); await flush(20);
     expect([rows().length, toasts.value.some((t) => t.text === "Nothing is kept for Priya any more")]).toEqual([1, true]);
+  });
+  it("lets a task be written for them, which goes off the board again when it is not kept or is taken back", async () => {
+    portal.answers["workspaces/ws/board"] = { board: { id: "b", columns: [{ id: "todo" }, { id: "done" }] }, tasks: [task("t3", "Hers", "user:u_me")] };
+    const board = () => (portal.answers["workspaces/ws/board"] as { tasks: { id: string }[] }).tasks.map((t) => t.id);
+    await open("priya@a.test");
+    expect(said()).toContain("The board has no free task. This one goes on it, and stays free until they take it.");
+    await fill(field("Their name"), "Priya");
+    const box = () => must(must(dialog()).querySelector<HTMLInputElement>("[aria-label='What is the task']"));
+    await fill(box(), " Read  the brief");
+    portal.refuse = "starters";
+    await click(button("Keep it ready")); await flush(20);
+    expect([!!must(dialog()).querySelector("[role=alert]"), box().value, board()]).toEqual([true, " Read  the brief", ["t3"]]);
+    portal.refuse = ""; portal.calls = [];
+    await click(button("Keep it ready")); await flush(20);
+    expect(portal.calls[0]).toEqual({ method: "POST", path: "workspaces/ws/tasks", body: { title: "Read the brief" } });
+    expect(Object.values(portal.rooms.starters)).toMatchObject([{ value: { name: "Priya", task: { id: "t_new", title: "Read the brief" } } }]);
+    await act(async () => { must(toasts.value.at(-1)).onAction?.(); }); await flush(20);
+    expect([portal.rooms.starters, board(), toasts.value.at(-1)?.text]).toEqual([{}, ["t3"], "It is as it was"]);
   });
   it("says when it did not go through and keeps what was typed", async () => {
     await open("priya@a.test");

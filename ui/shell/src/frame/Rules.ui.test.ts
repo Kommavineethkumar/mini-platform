@@ -6,6 +6,7 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { ruleId, ruleValue, runValue, type RuleWords } from "@mini/types/teamRules";
 import { apps, contexts, status, toasts } from "../state/store";
+import { goalsSheet } from "../state/goalsStore";
 import { looksSheet } from "../state/lookBackStore";
 import { pollsSheet } from "../state/pollsStore";
 import { openRules, openRulesFor, rulesHeard, rulesSheet } from "../state/teamRulesOpen";
@@ -92,6 +93,52 @@ describe("a day that comes", () => {
     expect(dialog()?.querySelector("[data-run] h3 button")).toBeNull();
     expect(dialog()?.textContent).toContain("It ran in Asha’s Mini");
     expect(button("Open the task")).toBeDefined();
+  });
+});
+
+describe("somebody who joins", () => {
+  it("is offered with first tasks for them, and named in what the rule did", async () => {
+    await open(); await click(button("Add a rule"));
+    await choose("What starts the rule", "joined");
+    expect(named("In which app")).toBeUndefined(); expect(named("Which tasks")).toBeUndefined();
+    expect(offered("What the rule does")).toEqual(["Add a task", "Start a note", "Put a time on the Schedule"]);
+    expect(offered("For")).toEqual(["Nobody yet", "Whoever joined", "Ben (you)", "Priya"]);
+    expect(dialog()?.querySelector(".rules-hint")?.textContent).toContain("from now on");
+    await type("Name of the new task", "Read how we work"); await choose("For", "who");
+    expect(says()).toBe("When somebody joins, add a task “Read how we work” for whoever joined.");
+    await click(button("Save rule"));
+    expect(kept()[0]).toMatchObject({ when: { on: "joined" } });
+    expect(toasts.value[0]?.text).toBe("The rule is on, for whoever joins from now on");
+  });
+  it("is no link in what a rule did, which says in whose Mini", async () => {
+    rule("r"); put("ruleruns", "run-1", runValue({ rule: "r", words: "w", item: { app: "core", key: "member:u_zoe", title: "Zoe" }, steps: [], state: "done", day: "joined", who: ASHA, at: Date.now() })); await open(true);
+    expect(button("Zoe")).toBeUndefined();
+    expect(dialog()?.textContent).toContain("Zoe"); expect(dialog()?.textContent).toMatch(/Mini/);
+  });
+});
+
+describe("a goal that is reached and a poll that closes", () => {
+  it("are offered with what goes with them, for whoever asked", async () => {
+    await open(); await click(button("Add a rule"));
+    await choose("What starts the rule", "closed");
+    expect(named("In which app")).toBeUndefined(); expect(named("Which tasks")).toBeUndefined();
+    expect(offered("What the rule does")).toEqual(["Add a task", "Start a note", "Put a time on the Schedule"]);
+    expect(offered("For")).toEqual(["Nobody yet", "Whoever asked", "Ben (you)", "Priya"]);
+    expect(dialog()?.querySelector(".rules-hint")?.textContent).toContain("A poll nobody answered is left alone");
+    await type("Name of the new task", "Carry out"); await choose("For", "who");
+    expect(says()).toBe("When a poll closes, add a task “Carry out” for whoever asked.");
+    await click(button("Save rule"));
+    expect(kept()[0]).toMatchObject({ when: { on: "closed" } });
+    expect(toasts.value[0]?.text).toBe("The rule is on, for polls that close from now on");
+  });
+  it("open from what a rule did", async () => {
+    const ran = (id: string, day: "closed" | "reached", key: string, title: string) => put("ruleruns", id, runValue({ rule: "r", words: "w", item: { app: "core", key, title }, steps: [], state: "done", day, who: ASHA, at: Date.now() }));
+    rule("r"); ran("run-1", "closed", "poll:p1:u_asha", "Where do we meet?"); ran("run-2", "reached", "goal:g1", "Launch"); await open(true);
+    expect(dialog()?.textContent).toContain("It ran in Asha’s Mini");
+    await click(button("Where do we meet?"));
+    expect([rulesSheet.value, pollsSheet.value]).toMatchObject([null, { at: "poll:p1:u_asha" }]);
+    await open(true); await click(button("Launch"));
+    expect(goalsSheet.value).toMatchObject({ at: "g1" });
   });
 });
 
@@ -451,6 +498,13 @@ describe("what is so already", () => {
     await act(async () => { rulesHeard.value++; }); await flush(400);
     await click([...must(dialog()).querySelectorAll<HTMLElement>("[role=radio], [role=tab], .mini-seg button")].find((b) => b.textContent === "What they did"));
     expect(dialog()?.textContent).toContain("It was there before the rule. You had the rule see to it");
+  });
+  it("can be asked for in a rule that is there already, with nothing else changed", async () => {
+    fill([late("t1", "Launch page")]); rule("r", { when: { on: "late" }, does: [{ do: "say", text: "What does it need?" }] }); await open();
+    await click(button("Change")); await flush();
+    expect(must(button("Save rule")).hasAttribute("disabled")).toBe(true);
+    await click(tick()?.querySelector("input")); await click(button("Save rule")); await flush(30);
+    expect(Object.values(portal.rooms.ruleruns ?? {}).map((e) => e.value)).toMatchObject([{ asked: true, item: { key: "t1" } }]);
   });
   it("is not offered for a start nobody is at, and a tick does not stay for another start", async () => {
     fill([late("t1", "Launch page")]); await start();

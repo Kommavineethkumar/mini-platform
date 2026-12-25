@@ -29,6 +29,9 @@ export function notesOf(doc: Doc, id: ShapeId | null | undefined): string {
   return s && isBox(s) && s.kind === "frame" && typeof s.notes === "string" ? s.notes : "";
 }
 
+/** Whether any frame has notes: a copy or a file of the board then carries them too, and says so. */
+export const hasNotes = (doc: Doc): boolean => [...doc.keys()].some((id) => notesOf(doc, id).trim() !== "");
+
 /** Notes as they are kept: line endings made plain, spaces at the end of each line and blank lines at either end gone, and no longer than `NOTES_MAX`. */
 export function cleanNotes(text: string): string {
   const lines = text.replace(/\r\n?/g, "\n").split("\n").map((l) => l.replace(/\s+$/, ""));

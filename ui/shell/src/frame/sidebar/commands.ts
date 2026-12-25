@@ -14,7 +14,7 @@ import { activeContext, appById, contexts, focusView, focused, hiddenFrames, lay
 import { columns, type ViewItem } from "../../state/layout";
 import { discarding, mountedFrames, parked } from "../../state/frames";
 import { isNoHandler, orderFrames, saysNoHandler } from "../../state/uiFrames";
-import { appName, hideOptimistically, isSynthetic, snoozeOptimistically } from "../../state/sidebar";
+import { appName, hideOptimistically, isSynthetic, showKept, snoozeOptimistically } from "../../state/sidebar";
 import type { SbEntry } from "../../state/sidebarModel";
 import { opensPlace as goesToPlace, placeOf } from "../../state/places";
 import { labGravity } from "../../state/labSignals";
@@ -246,7 +246,12 @@ export async function sidebarCommand(e: SbEntry, cmd: SidebarCmd, extra: Record<
     if (res.error) return no(res.error.message ?? `${app.manifest.name} could not do that.`, { private: true });
     if (cmd === "activate" || opensPlace) openAnother(e.appId, mainView, res.output);
     // A hidden view that keeps its row ("Discard your changes?") is asking something: it comes to the front, so the person can answer.
-    if (cmd === "close" && hiddenHome?.id === next.ctx.itemId && (res.output as { closed?: unknown } | null | undefined)?.closed === false) openView({ appId: e.appId, viewId: hiddenHome.viewId, back: hiddenHome.id });
+    // Not every row names its view (a Terminal session is the app's, whichever view shows it), so it goes by the one that answered.
+    if (cmd === "close" && (res.output as { closed?: unknown } | null | undefined)?.closed === false) {
+      showKept(e);
+      const asks = parked.value.find((p) => p.item.id === next.ctx.itemId)?.item;
+      if (asks) openView({ appId: e.appId, viewId: asks.viewId, back: asks.id });
+    }
     return res.output ?? null;
   }
   if (cmd === "activate" || tried.size) return null;
