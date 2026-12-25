@@ -12,8 +12,8 @@ export const OFFICE_ACCEPT = [".pdf,.docx,.xlsx,.pptx", ...TEXT_NAMES.map((x) =>
 export const OFFICE_ATTACH = {
   tooMany: `A message can carry up to ${MAX_ATTACHMENTS} files.`,
   refused: "Only pictures and PDF, Word, Excel, PowerPoint or text files can be attached.",
-  /** Linux windows get a copied file's place and not the file. */
-  notHanded: "A copied file can't be pasted here on this computer. Press Add, then Attach files, or drag it onto the message box.",
+  /** Linux windows get where a copied or dragged file is, and not the file. */
+  notHanded: "A file can't be pasted or dropped here on this computer. Press Add, then Attach files.",
 } as const;
 
 export const isPdfFile = (f: { name?: string; type?: string }): boolean => /\.pdf$/i.test(f.name ?? "") || f.type === "application/pdf";
