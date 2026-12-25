@@ -7,7 +7,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 import { ASKS_ROOM } from "../src/core/team/asks";
 import { GUIDE_ID, GUIDE_ROOM, type Guide } from "../src/core/team/guide";
 import { NEXT_ROOM } from "../src/core/team/next";
-import { type Part, PARTS_ROOM } from "../src/core/team/parts";
+import { type Part, partId, PARTS_ROOM } from "../src/core/team/parts";
 import { PROMPTS_ROOM, type TeamPrompt } from "../src/core/team/prompts";
 import { CHATS_ROOM, type SharedChat } from "../src/core/team/shared";
 import { WANTS_ROOM } from "../src/core/team/wants";
@@ -377,7 +377,7 @@ describe("going on with a teammate's chat", () => {
     await opens();
     await until(() => pane()?.textContent?.includes("Ben says an answer here isn't right."));
     expect(button("It's right", pane())).toBeUndefined();
-    expect(button("Take back", pane())).toBeUndefined();
+    expect(button("Take back: Book the hall", pane())).toBeUndefined();
     await press("Show it", pane());
     expect((document.activeElement as HTMLElement | null)?.dataset.turn).toBe("1");
     await press("Continue in my own chat", pane());
@@ -442,7 +442,7 @@ describe("going on with a teammate's chat", () => {
       const cy = await agent(team.person("usr_cy", "Cy"));
       await opens();
       await until(() => line().includes("Amy asked Ben"));
-      expect(button("I can't", pane())).toBeUndefined();
+      expect(button("I can't do this: Book the hall", pane())).toBeUndefined();
       expect(button(take, pane())).toBeDefined();
       expect(row()).not.toContain("Asks you");
       await cy.hide();
@@ -470,10 +470,10 @@ describe("going on with a teammate's chat", () => {
       await amy.hide();
       const ben = await agent(team.person("usr_ben", "Ben"));
       await opens();
-      await until(() => button("I can't", pane())?.disabled === false);
-      await press("I can't", pane());
+      await until(() => button("I can't do this: Book the hall", pane())?.disabled === false);
+      await press("I can't do this: Book the hall", pane());
       await until(() => line().includes("You can't do this"));
-      expect(button("I can't", pane())).toBeUndefined();
+      expect(button("I can't do this: Book the hall", pane())).toBeUndefined();
       await until(() => inbox("usr_ben").length === 0 && inbox("usr_amy").length === 1);
       expect(inbox("usr_amy")[0]).toMatch(/^user:usr_ben in chats shared by Amy: @\{user:usr_amy\} Can't take on the step you asked for\.\n/);
       await ben.hide();
@@ -492,8 +492,8 @@ describe("going on with a teammate's chat", () => {
       await until(() => mine()?.includes("You asked Cy"));
       expect(button("Tell my agent that Cy is on this: Book the hall")).toBeUndefined();
       await opens();
-      await until(() => button("Take back", pane())?.disabled === false);
-      await press("Take back", pane());
+      await until(() => button("Take back: Book the hall", pane())?.disabled === false);
+      await press("Take back: Book the hall", pane());
       await until(() => team.held(WANTS_ROOM).length === 0);
     });
 
@@ -529,6 +529,50 @@ describe("going on with a teammate's chat", () => {
       await until(() => line().includes("Ben is on this"));
       await doneNow(amy);
       await until(() => team.held(PARTS_ROOM).length === 0);
+    });
+
+    it("lets go of a line that was taken in the moment an update without it went out", async () => {
+      const amy = await shareWith();
+      await opens();
+      await doneNow(amy);
+      const chat = list()[0]?.id ?? "", put = (text: string, is: string) => { const id = partId(chat, text); team.put(PARTS_ROOM, id, { v: 1, id, by: { id: "usr_ben", name: "Ben" }, at: AT, is }, "usr_ben"); };
+      put("Book the hall", "on");
+      put("Send the invites", "on");
+      put("Pick the day", "done");
+      await amy.hide();
+      await amy.show();
+      await opens();
+      await until(() => team.held(PARTS_ROOM).length === 2);
+      await settle(20);
+      expect(team.held(PARTS_ROOM).map((e) => e.id).sort()).toEqual([partId(chat, "Pick the day"), partId(chat, "Send the invites")].sort());
+    });
+
+    it("keeps the keyboard at the line once Ben is asked, and doesn't ask again by itself", async () => {
+      await shareWith();
+      await opens();
+      await amyAsks();
+      expect(document.activeElement?.getAttribute("aria-label")).toBe("Take back: Book the hall");
+      await press("Take back: Book the hall", pane());
+      await until(() => button(ask, pane())?.disabled === false);
+      // Ben takes it while she picks whom to ask, then gives it back.
+      await press(ask, pane());
+      await until(() => dialog()?.querySelector("select"));
+      const id = partId(list()[0]?.id ?? "", "Book the hall");
+      team.put(PARTS_ROOM, id, { v: 1, id, by: { id: "usr_ben", name: "Ben" }, at: AT, is: "on" }, "usr_ben");
+      await until(() => !dialog() && line().includes("Ben is on this"));
+      await press("Clear: Book the hall", pane());
+      await until(() => button(ask, pane()));
+      await settle(4);
+      expect(dialog()).toBeNull();
+    });
+
+    it("calls Ben what the list of members does, whatever his Mini wrote", async () => {
+      const amy = await shareWith();
+      const id = partId(list()[0]?.id ?? "", "Book the hall");
+      team.put(PARTS_ROOM, id, { v: 1, id, by: { id: "usr_ben", name: "Cy" }, at: AT, is: "on" }, "usr_ben");
+      await opens();
+      await until(() => line().includes("Ben is on this"));
+      expect(amy.c.state.conv).toBeDefined();
     });
 
     it("says so when the names can't be read, and when there is nobody to ask", async () => {
@@ -933,6 +977,14 @@ describe("following a teammate's chat", () => {
     await pickMore("Shared chats");
     await until(() => document.querySelector(".tc-row")?.textContent?.includes("Updated"));
     await settle(130);
+    expect(inbox("usr_ben")).toHaveLength(1);
+    // Nor on the next visit, when the list has no mark for it any more.
+    await ben.hide();
+    await ben.show();
+    await pickMore("Shared chats");
+    await until(() => document.querySelector(".tc-row"));
+    await settle(130);
+    expect(document.querySelector(".tc-row")?.textContent).not.toContain("Updated");
     expect(inbox("usr_ben")).toHaveLength(1);
     const there = vi.spyOn(document, "hasFocus").mockReturnValue(false);
     await act(async () => { document.querySelector<HTMLElement>(".tc-row")?.click(); });
