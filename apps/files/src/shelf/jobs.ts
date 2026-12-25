@@ -83,8 +83,18 @@ async function abandon(desk: Desk, copy: string) {
   if (desk.list.status !== "closed") void clear(desk, [room]);
 }
 
-export async function shareFile(desk: Desk, file: Bytes, why: string, onPart?: (done: number, of: number) => void): Promise<SharedFile> {
+/** Another window of this person shared this very file since the dialog here opened, which then says nothing of it. */
+async function notYet(desk: Desk, path: string): Promise<void> {
+  const mine = await desk.device.read("mine").catch((): Record<string, { path: string }> => ({}));
+  if (desk.list.entries().some((row) => checkFile(row.id, row.value) === null && (row.value as SharedFile).by.id === desk.me.id && mine[row.id]?.path === path))
+    throw new ShelfProblem("You share this file already. Close this and open it again to update what is shared.");
+}
+
+/** `again`: the person was told that they share this file already, and shares another copy. */
+export async function shareFile(desk: Desk, file: Bytes, why: string, onPart?: (done: number, of: number) => void, again = false): Promise<SharedFile> {
   must(desk);
+  const twice = !!file.path && !again;
+  if (twice) await notYet(desk, file.path);
   if (!file.bytes.length || file.bytes.length > MAX_SHARED_BYTES) throw new ShelfProblem("This file's size changed. Close this and share it again.");
   const print = await sha256(file.bytes), copy = await send(desk, file.bytes, onPart);
   const id = newToken(), at = (desk.now ?? Date.now)();
@@ -93,6 +103,7 @@ export async function shareFile(desk: Desk, file: Bytes, why: string, onPart?: (
     at, updatedAt: at, version: 1, sha256: print, pieces: piecesFor(file.bytes.length), copy,
   };
   try {
+    if (twice) await notYet(desk, file.path);
     must(desk);
     if (checkFile(id, value) !== null) throw new ShelfProblem("This file can't be shared.");
     // Noted first: once it is on the list Files may be closed at any moment, and without this it could never be updated from here.

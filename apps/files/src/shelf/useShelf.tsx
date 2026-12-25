@@ -367,7 +367,7 @@ export function useShelf(needs: ShelfNeeds): Shelf {
     signal.addEventListener("abort", end);
     visitEnds.addEventListener("abort", end);
     try {
-      const shared = await shareFile(desk(stop.signal), file, why, onPart);
+      const shared = await shareFile(desk(stop.signal), file, why, onPart, !!sharedFrom(file.path));
       // It is shared either way. Only its group can still go wrong.
       return { ...shared, astray: placing && !await placing.put(shared.id).then(() => true, () => false) ? placing.name : undefined };
     }
