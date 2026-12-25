@@ -36,7 +36,7 @@ import { TakenNote } from "./Taken";
 import { blockIdAt, blockOrdinal, DocRefs, placeSeams, readerCite, readerPlace, SEAM_CITE, SEAM_GONE, seamTarget, selectionSpot } from "./seams";
 import { JumpBackButton, useJumpBack } from "./useJumpBack";
 import { usePlaces } from "./usePlaces";
-import { type SelectedPages, pagesWords, selectedPages, selectionOn, selectParagraph, selectWholeWords } from "./selectionPages";
+import { type SelectedPages, extendLine, pagesWords, selectedPages, selectionOn, selectParagraph, selectWholeWords } from "./selectionPages";
 import { arrivalQuote, useArrival } from "./useArrival";
 import { dropLeftRow, useOpenPdfs } from "./useOpenPdfs";
 import { bookmarkWords } from "./bookmarks";
@@ -1852,6 +1852,7 @@ export function App() {
       if (!id) {
         const step = stepComment.current && matchCommentKey(e, { ready: session.state.status === "ready", typing: isTyping(e.target), view: ui.current.view(), presenting: layers.current.presenting });
         if (step) { e.preventDefault(); stepComment.current?.(step === "prevComment"); }
+        else if (e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey && (e.key === "ArrowDown" || e.key === "ArrowUp") && !isTyping(e.target) && selectionText() && extendLine(scroller.current, e.key === "ArrowDown")) e.preventDefault();
         return;
       }
       if (id === "escape" && e.repeat) return;

@@ -125,3 +125,25 @@ export function selectParagraph(stage: HTMLElement | null, top = 0): boolean {
   if (above < 0) stage.scrollTop += above; else if (below > 0) stage.scrollTop += Math.min(below + 16, above);
   return true;
 }
+
+/** Shift and the up or down arrow on a drawn page: its lines are laid out one by one, so the browser finds no line above or below.
+ *  The selection ends at the end of the next line, or of the one before. False where the browser does it, as in the reading view. */
+export function extendLine(stage: HTMLElement | null, down: boolean): boolean {
+  const selection = stage?.ownerDocument.getSelection(), at = selection?.focusNode, anchor = selection?.anchorNode;
+  if (!stage || !selection || !anchor || !at || !elementOf(at)?.closest(".textLayer")) return false;
+  const lines: { top: number; bottom: number; last: Text }[] = [];
+  let here = -1;
+  for (const t of [...stage.querySelectorAll(".page .textLayer")].flatMap(textsOf)) {
+    const box = t.parentElement?.getBoundingClientRect(), line = lines[lines.length - 1];
+    if (!box) continue;
+    if (line && box.top < line.bottom && box.bottom > line.top && Math.abs(box.top - line.top) < box.height / 2) line.last = t;
+    else lines.push({ top: box.top, bottom: box.bottom, last: t });
+    if (t === at || at.contains(t) || at.compareDocumentPosition(t) & 2) here = lines.length - 1;
+  }
+  const to = lines[here + (down ? 1 : -1)];
+  if (!to) return true;
+  selection.setBaseAndExtent(anchor, selection.anchorOffset, to.last, to.last.data.length);
+  const pane = stage.getBoundingClientRect();
+  if (to.bottom > pane.bottom) stage.scrollTop += to.bottom - pane.bottom + 16; else if (to.top < pane.top) stage.scrollTop += to.top - pane.top - 16;
+  return true;
+}

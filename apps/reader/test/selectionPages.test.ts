@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 // The words selected in the open PDF and the pages they run over (selectionPages.ts), and how the Reader cites them.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { pagesWords, rangeText, selectedPages, selectionOn, selectParagraph, selectWholeWords, wholeWords } from "../src/selectionPages";
+import { extendLine, pagesWords, rangeText, selectedPages, selectionOn, selectParagraph, selectWholeWords, wholeWords } from "../src/selectionPages";
 import { citation } from "../src/reading/queries";
 import { passageSource } from "../src/notesHandoff";
 import { modelOf, must } from "./labs-kit";
@@ -132,5 +132,23 @@ describe("selectParagraph", () => {
     while (selectParagraph(stage, 60) && taken.length < 9) taken.push(String(window.getSelection()).replace(/\n/g, " "));
     rect.mockRestore();
     expect(taken.map((t) => t.replace(/\s+/g, ""))).toEqual(["Title", "Firstline,stillitandthenext.", "Asecondoneovertwo.", "Othercolumn."]);
+  });
+  it("on a drawn page, Shift with up or down goes line by line, and the reading view is left to the browser", () => {
+    const rect = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) { return this.dataset.at ? new DOMRect(0, Number(this.dataset.at), 90, 12) : new DOMRect(0, 0, 400, 600); });
+    stage.innerHTML = '<div class="page" data-page="1"><div class="textLayer"><span data-at="100">one</span><br><span data-at="120">two</span><span data-at="121">more</span><br><span data-at="140">three</span></div></div>';
+    const said = () => String(window.getSelection()).replace(/\s+/g, " ").trim();
+    selectParagraph(stage);
+    const one = must(stage.querySelector("span")?.firstChild);
+    window.getSelection()?.setBaseAndExtent(one, 0, one, 2);
+    expect(extendLine(stage, true)).toBe(true);
+    expect(said().replace(/ /g, "")).toBe("onetwomore");
+    extendLine(stage, true); extendLine(stage, true);
+    expect(said().replace(/ /g, "")).toBe("onetwomorethree");
+    extendLine(stage, false); extendLine(stage, false);
+    expect(said()).toBe("one");
+    rect.mockRestore();
+    stage.innerHTML = '<p data-block-id="b">One</p>';
+    selectParagraph(stage);
+    expect(extendLine(stage, true)).toBe(false);
   });
 });
