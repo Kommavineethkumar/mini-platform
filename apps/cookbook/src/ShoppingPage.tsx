@@ -48,6 +48,7 @@ export function ShoppingPage({ shop, desk, more, top, empty, basics }: { shop: S
     try { const r = await work(); await desk.refresh(); desk.tell(r.message, r.undo); return true; } catch (e) { desk.fail(e); await desk.refresh(); return false; }
   }
   async function add(): Promise<void> {
+    if (!mayWrite) return;
     if (!text.trim()) { entry.current?.focus(); return; }
     // What is typed while this one is on its way stays.
     if (await run(() => shop.add(text))) setText((now) => (now === text ? "" : now));
@@ -119,11 +120,13 @@ export function ShoppingPage({ shop, desk, more, top, empty, basics }: { shop: S
         {menu.length > 0 && <More label="More" items={menu} />}
       </header>
       {top}
-      {mayWrite && <form class="add-line" onSubmit={(e) => { e.preventDefault(); void add(); }}>
+      {/* What was being typed stays for someone who may only look from now on, to copy it. */}
+      {!mayWrite && text.trim() && <p class="small" role="status">You can only look at this list now, so this cannot be added. Copy your words if you still need them.</p>}
+      {(mayWrite || text.trim()) && <form class="add-line" onSubmit={(e) => { e.preventDefault(); void add(); }}>
         {several ? <textarea ref={entry} class="inp" rows={Math.min(LINES_SHOWN, text.split("\n").length)} enterkeyhint="done" maxLength={TYPED_MAX} aria-label="Add something to buy" value={text} onInput={(e) => setText(e.currentTarget.value)} onPaste={paste}
           onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing && !e.repeat) { e.preventDefault(); void add(); } }} />
         : <input ref={entry} class="inp" type="text" autocomplete="off" enterkeyhint="done" maxLength={400} aria-label="Add something to buy" placeholder="Add something, like 2 onions" value={text} onInput={(e) => setText(e.currentTarget.value)} onPaste={paste} />}
-        <Button kind="primary" type="submit">Add</Button>
+        <Button kind="primary" type="submit" disabled={!mayWrite}>Add</Button>
       </form>}
       {!items.length && empty}
       {/* biome-ignore lint/a11y/noStaticElementInteractions: the arrow keys move between the boxes inside; nothing here is pressed */}
