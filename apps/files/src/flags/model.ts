@@ -30,6 +30,14 @@ export function readNames(value: unknown): Names {
   return out;
 }
 
+export const NAMES_UNREAD = "The names you gave your marks could not be read. Nothing was changed, and what was kept is still there. An update of Mini, or a backup, may bring them back.";
+/** What to store in place of `was`. A name in it that this Files does not know stays; throws `NAMES_UNREAD` when none of it can be read. */
+export function namesOver(was: unknown, names: Names): { v: 1; names: Record<string, unknown> } {
+  const held = was === undefined || was === null ? {} : (was as { names?: unknown }).names;
+  if (!held || typeof held !== "object" || Array.isArray(held)) throw new Error(NAMES_UNREAD);
+  return { v: 1, names: { ...Object.fromEntries(Object.entries(held).filter(([id, name]) => !isMarkId(id) || typeof name !== "string")), ...names } };
+}
+
 export interface Draft { mark: MarkId; words?: string; day?: string }
 export interface Mark extends Draft { path: string; kind: "file" | "dir"; /** When it was marked. */ at: number; /** How big the file was when last seen, to know it again. */ size?: number }
 
