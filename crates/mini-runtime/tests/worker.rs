@@ -35,6 +35,8 @@ struct FakeEnv {
     cap_calls: Mutex<Vec<(Actor, String, String, String)>>,
     /// What `HostEnv::app_settings` returns (the person's saved settings); `None` = trait default.
     saved_settings: Mutex<Option<Value>>,
+    /// What `HostEnv::person_country` returns.
+    country: Mutex<Option<String>>,
     /// `(app, widget, data)` of every `ctx.widgets.update` (AK19).
     pushed: Mutex<Vec<(String, String, Value)>>,
     nested: Mutex<Option<NestedWorker>>,
@@ -97,6 +99,9 @@ impl HostEnv for FakeEnv {
     }
     fn vault_secret(&self, _: &str, _: &str) -> MiniResult<String> {
         Err(MiniError::forbidden("no vault in tests"))
+    }
+    fn person_country(&self) -> Option<String> {
+        self.country.lock().unwrap().clone()
     }
     fn app_settings(&self, _: &str, _: &Context) -> MiniResult<Value> {
         Ok(self
@@ -465,6 +470,25 @@ async fn ctx_settings_merge_saved_values_over_defaults() {
         .await
         .unwrap();
     assert_eq!(out["unit"], "cm");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_worker_is_told_the_country_at_each_call() {
+    let a = app(
+        r#"export default { async "calc.where.v1"() { const said = globalThis.miniCountry ?? null; try { globalThis.miniCountry = "XX"; } catch {} return { said, after: globalThis.miniCountry ?? null }; } };"#,
+        json!([action("calc.where.v1")]),
+    );
+    let exec = QuickJsExecutor::new(Limits::default());
+    let env = Arc::new(FakeEnv::default());
+    // Nothing chosen: there is no such name.
+    let out = run(&exec, &a, "calc.where.v1", json!({}), env.clone()).await.unwrap();
+    assert_eq!(out["said"], Value::Null);
+    // Chosen while Mini runs: the next call has it, and a worker cannot change it.
+    for country in ["US", "IN"] {
+        *env.country.lock().unwrap() = Some(country.to_owned());
+        let out = run(&exec, &a, "calc.where.v1", json!({}), env.clone()).await.unwrap();
+        assert_eq!(out, json!({ "said": country, "after": country }));
+    }
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

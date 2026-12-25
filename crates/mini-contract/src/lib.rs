@@ -2237,6 +2237,12 @@ pub trait HostEnv: Send + Sync {
         Ok(Value::Null)
     }
 
+    /// The country the person chose in Settings, General, "Where you are" (`general.region`), like `IN`. Workers read it
+    /// as `miniCountry` and write dates in its order, as the app's page does. `None` where nothing is chosen.
+    fn person_country(&self) -> Option<String> {
+        None
+    }
+
     /// The published org policy that applies in `context`: `{<area>: {<key>: value}}`, `{}` outside an
     /// org or when nothing is published (CONTRACT § 4 "Org policy"). Providers read their keys from it
     /// (`models.*`); workers expose it as `ctx.policy`.

@@ -2,6 +2,7 @@
 // change never skips or repeats one. Months are `YYYY-MM`. Words are English, like the rest of the app. Pure.
 import {
   addDays,
+  beginsWithDate,
   dayOfMonth,
   daySerial,
   daysInMonth as daysInYearMonth,
@@ -10,6 +11,7 @@ import {
   MONTHS,
   monthOf,
   padDay,
+  sayDate,
   weekdayOf,
 } from "@mini/sdk/days";
 
@@ -32,7 +34,7 @@ export function makeDay(year: number, month: number, day: number): string | null
 export const isDay = (v: unknown): v is string => isCalendarDay(v) && Number(v.slice(0, 4)) >= FIRST_YEAR;
 export const isMonth = (v: unknown): v is string => typeof v === "string" && isDay(`${v}-01`);
 
-export { addDays, daySerial as dayCount, dayOfMonth as dayNumber, monthOf };
+export { addDays, beginsWithDate, daySerial as dayCount, dayOfMonth as dayNumber, monthOf };
 
 export function addMonths(month: string, by: number): string {
   const n = Number(month.slice(0, 4)) * 12 + Number(month.slice(5, 7)) - 1 + by;
@@ -47,18 +49,22 @@ export function monthName(month: string, today: string): string {
   return month.slice(0, 4) === today.slice(0, 4) ? monthTitle(month).slice(0, -5) : monthTitle(month);
 }
 
+/** "3 December" or "December 3", as dates are written where the person is, with its year when it is another one. */
+const dayAndMonth = (day: string, today: string, weekday?: string): string =>
+  sayDate(dayOfMonth(day), MONTHS[Number(day.slice(5, 7)) - 1] ?? "", day.slice(0, 4) === today.slice(0, 4) ? undefined : day.slice(0, 4), weekday);
+
 /** "Today", "Yesterday", "Thursday 3 December", or with the year when it is another one. */
 export function dayTitle(day: string, today: string): string {
   if (day === today) return "Today";
   if (day === addDays(today, -1)) return "Yesterday";
-  return `${weekdayOf(day)} ${dayOfMonth(day)} ${monthName(monthOf(day), today)}`;
+  return dayAndMonth(day, today, weekdayOf(day));
 }
 
 /** "today", "yesterday" or "3 December": a day inside a sentence. */
 export function dayInWords(day: string, today: string): string {
   if (day === today) return "today";
   if (day === addDays(today, -1)) return "yesterday";
-  return `${dayOfMonth(day)} ${monthName(monthOf(day), today)}`;
+  return dayAndMonth(day, today);
 }
 
 /** The month (1 to 12) an English name or its usual short form means, or null. */

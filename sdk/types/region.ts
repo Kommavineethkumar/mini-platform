@@ -5,8 +5,8 @@
 // Mini's words are English everywhere, so its days and months are too: a page writes a date with English names in the person's own
 // order. An engine set to Japanese would otherwise put "金" between English words, and one left at American English would show
 // someone in Berlin "3/5" and "2:00 PM". `installHome` (homeBoot.ts) makes that the engine's default, so everything written without naming a
-// locale (`toLocaleTimeString([])`, `new Intl.DateTimeFormat(undefined, …)`) follows by itself. Worker code is not touched: its
-// `Intl` is English only.
+// locale (`toLocaleTimeString([])`, `new Intl.DateTimeFormat(undefined, …)`) follows by itself. A worker's `Intl` is English only and
+// stays so: it is told the country alone (`miniCountry`), for the order of the dates it writes (`sayDate`, @mini/sdk/days).
 import { currencyIn, currencyOf, guessCurrency, timesUsual } from "./currencies";
 import type { Home } from "./homeBoot";
 

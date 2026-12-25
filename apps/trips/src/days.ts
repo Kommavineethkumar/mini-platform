@@ -1,7 +1,7 @@
 // Calendar days as `YYYY-MM-DD`, times as `HH:MM`, and the plain words for them. Pure. A day is counted by its calendar place, never
 // by hours, so a clock change neither skips nor repeats one. The words are written here, not by Intl: the worker's runtime has none.
 
-import { addDays, dayParts as parts, daySerial as serial, daysBetween, isDay, localDay, MONTHS, padDay as pad, SHORT_MONTHS as SHORT, weekdayOf } from "@mini/sdk/days";
+import { addDays, dayParts as parts, daySerial as serial, daysBetween, isDay, localDay, MONTHS, padDay as pad, sayDate, sayDaysOf, SHORT_MONTHS as SHORT, weekdayOf } from "@mini/sdk/days";
 export { addDays, daysBetween, isDay, localDay, MONTHS };
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"] as const;
 /** The person's own time of day at `at`, as `HH:MM`. */
@@ -24,22 +24,22 @@ export function addYears(day: string, n: number): string {
 
 /** Whether a date needs its year said, seen from `today`. */
 const farOff = (day: string, today: string): boolean => Math.abs(daysBetween(day, today)) > 300;
-export const shortDate = (day: string): string => { const [, m, d] = parts(day); return `${d} ${SHORT[m - 1]}`; };
+/** "14 May" or "May 14", as dates are written where the person is. */
+export const shortDate = (day: string, year?: string, weekday?: string): string => { const [, m, d] = parts(day); return sayDate(d, SHORT[m - 1] ?? "", year, weekday); };
 
 /** "14 May", with the year once the day alone could be mistaken for another year's. */
-export const dateText = (day: string, today: string): string => (farOff(day, today) ? `${shortDate(day)} ${day.slice(0, 4)}` : shortDate(day));
+export const dateText = (day: string, today: string): string => shortDate(day, farOff(day, today) ? day.slice(0, 4) : undefined);
 /** "Friday 14 May": how a day's heading is said. */
-export const dayName = (day: string): string => { const [, m, d] = parts(day); return `${weekdayOf(day)} ${d} ${MONTHS[m - 1]}`; };
+export const dayName = (day: string): string => { const [, m, d] = parts(day); return sayDate(d, MONTHS[m - 1] ?? "", undefined, weekdayOf(day)); };
 /** "Fri 14 May". */
-export const dayTitle = (day: string): string => `${WEEKDAYS[(serial(day) + 4) % 7]} ${shortDate(day)}`;
+export const dayTitle = (day: string): string => shortDate(day, undefined, WEEKDAYS[(serial(day) + 4) % 7]);
 
 /** "14 to 21 May", "28 May to 3 June 2028", "14 May": the months in full, the year only when it is far off. */
 export function rangeText(from: string, to: string, today: string): string {
   const [y1, m1, d1] = parts(from), [y2, m2, d2] = parts(to);
-  const year = y1 !== y2 || farOff(from, today) ? ` ${y2}` : "";
-  if (from === to) return `${d2} ${MONTHS[m2 - 1]}${year}`;
-  const first = y1 !== y2 ? `${d1} ${MONTHS[m1 - 1]} ${y1}` : m1 !== m2 ? `${d1} ${MONTHS[m1 - 1]}` : `${d1}`;
-  return `${first} to ${d2} ${MONTHS[m2 - 1]}${year}`;
+  const year = y1 !== y2 || farOff(from, today) ? y2 : undefined, month = MONTHS[m2 - 1] ?? "", last = sayDate(d2, month, year);
+  if (from === to) return last;
+  return y1 === y2 && m1 === m2 ? sayDaysOf(d1, d2, month, year) : `${sayDate(d1, MONTHS[m1 - 1] ?? "", y1 === y2 ? undefined : y1)} to ${last}`;
 }
 
 const count = (n: number, one: string): string => `${n} ${one}${n === 1 ? "" : "s"}`;

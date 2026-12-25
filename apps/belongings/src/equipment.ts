@@ -9,7 +9,7 @@
 // "looks after it" are the team's agreement, shown and kept to here, not a lock.
 import { CARE_DUE, CARE_MAX, type Care, careDue, caresNow, isOften, nextCare } from "./care";
 import { CHECK_KEY, type Check, checkOf, lastSeen, looker, lostText, type Seen, toLook } from "./check";
-import { addDays, dateText, daysBetween, isDay } from "./days";
+import { addDays, dateSpan, dateText, daysBetween, isDay } from "./days";
 import { NEEDS, type Offer, offerIsOver, offerOf } from "./keeper";
 import { isThumb } from "./photos";
 import { askedBack, askedBackText, type Recall, recallIsOver, recallOf } from "./recall";
@@ -273,8 +273,8 @@ export const sameItem = (a: Item, b: Item): boolean => JSON.stringify(inOrder(a)
 const SOON_DAYS = 14;
 /** "3 Jan", "3 to 5 Jan", "30 Dec to 2 Jan". */
 export function spanText({ from, to }: Pick<Booking, "from" | "to">, today: string): string {
-  const last = dateText(to, today);
-  return from === to ? last : `${from.slice(0, 7) === to.slice(0, 7) ? Number(from.slice(8)) : dateText(from, today)} to ${last}`;
+  if (from === to) return dateText(to, today);
+  return from.slice(0, 7) === to.slice(0, 7) ? dateSpan(from, to, today) : `${dateText(from, today)} to ${dateText(to, today)}`;
 }
 /** What is wrong with it and who said so: "Ben, 3 Dec: The lamp is gone". Empty while it works. */
 export const faultText = (item: Item, me: Pick<Person, "id">, today: string): string =>
