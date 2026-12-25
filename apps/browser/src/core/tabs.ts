@@ -5,7 +5,7 @@ import { addPlace, dropStaleGiven, forgetPlace, forgetSpot, givePlace, isGivenPl
 import { momentOf, readRepeat, type SnoozeRepeat } from "@mini/types/snoozeRepeat";
 import { awake, returnsAt, sameSnoozeState, snoozeStateFor, snoozeStateOf, type SnoozeState } from "./snooze";
 import { isSnoozeBack, isSnoozeChange, type SnoozeBack } from "./snoozeChange";
-import { openSetNow, restoreSets, runSets, skipNext, SETS_MAX } from "./pageSets";
+import { inSet, openSetNow, restoreSets, runSets, skipNext, SETS_MAX } from "./pageSets";
 import { GROUP_COLORS, type Group, type PageSet, type Tab, type TabsState } from "./types";
 import { historyTitle } from "./history";
 import { MAX_GROUP_NAME, suggestGroupNameFor } from "./groupName";
@@ -274,7 +274,7 @@ const isControl = (v: unknown): v is "agent" | "person" => v === "agent" || v ==
 const OPTIONAL: { [K in keyof Tab]?: (v: unknown) => boolean } = {
   name: (v) => str(v) && v !== "" && tabName(v) === v,
   group: strOrNull, control: isControl, paused: bool, sleeping: bool, zoom: num, muted: bool, muteAsk: num, openedAt: num,
-  parentId: strOrNull, openedBy: isOpenedBy, forkedFrom: (v) => str(v) && !!v, snoozedUntil: numOrNull, snoozeRepeat: (v) => readRepeat(v) !== null, snoozeDay: (v) => str(v) && momentOf(v, "12:00") !== null, snoozeChange: isSnoozeChange, snoozeBack: isSnoozeBack, snoozeSpot: isSpot, run: isRun, profile: str, engine: strOrNull, home: isTabHome, given: isGivenPlace,
+  parentId: strOrNull, openedBy: isOpenedBy, forkedFrom: (v) => str(v) && !!v, snoozedUntil: numOrNull, snoozeRepeat: (v) => readRepeat(v) !== null, snoozeDay: (v) => str(v) && momentOf(v, "12:00") !== null, snoozeChange: isSnoozeChange, snoozeBack: isSnoozeBack, backAt: num, snoozeSpot: isSpot, run: isRun, profile: str, engine: strOrNull, home: isTabHome, given: isGivenPlace,
 };
 
 const optionalFields = Object.entries(OPTIONAL) as [keyof Tab, (v: unknown) => boolean][];
@@ -420,7 +420,7 @@ export type TabAction =
   /** Tabs that waited for a change (`since` names the wait): back with a reason, or away until their latest day like any other. */
   | { type: "snoozeChanged"; items: readonly { id: string; since: number; back?: SnoozeBack }[]; now: number }
   /** The person has seen why a tab is back, or its page is at the place it was left at. */
-  | { type: "snoozeSeen"; id: string; what: "snoozeBack" | "snoozeSpot" }
+  | { type: "snoozeSeen"; id: string; what: "snoozeBack" | "backAt" | "snoozeSpot" }
   /** Sidebar drag: `groupId` string = into that group (made when missing), null = out of any group, undefined = unchanged; `order` = index in the tab list. */
   | { type: "moveTo"; id: string; groupId?: string | null; order?: number; name?: string; autoNamed?: true; now?: number }
   | { type: "closePrivate" }
@@ -1129,7 +1129,7 @@ function reduce(s: TabsState, a: TabAction): TabsState {
         if (!back || (back > a.now && back === x.snoozedUntil)) continue;
         if (!next) next = s.tabs.slice();
         // Not due: only its time moved, because the person's clock did (a trip, or a change of the clocks).
-        next[i] = back > a.now ? { ...x, snoozedUntil: back } : { ...x, ...awake(x), ...(x.snoozeChange ? { snoozeBack: { why: "date", at: a.now } } : {}), lastActive: a.now };
+        next[i] = back > a.now ? { ...x, snoozedUntil: back } : { ...x, ...awake(x), ...(x.snoozeChange ? { snoozeBack: { why: "date", at: a.now } } : inSet(s, x) ? {} : { backAt: a.now }), lastActive: a.now };
       }
       if (!next) return s;
       shareIndex(s.tabs, next);

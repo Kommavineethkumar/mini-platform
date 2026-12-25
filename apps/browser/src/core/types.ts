@@ -66,6 +66,8 @@ export interface Tab {
   snoozeChange?: SnoozeChange;
   /** Why a tab that waited for a change is back, and what changed. Gone once the person has put the line away or snoozes the tab again. */
   snoozeBack?: SnoozeBack;
+  /** When the tab last came back from Snooze by the clock. News on the new tab page until the tab is looked at (startUpdates.ts). */
+  backAt?: number;
   /** Where the person was on the page when it was snoozed, to be there again when it is back (snoozeSpot.ts). */
   snoozeSpot?: Spot;
   /**

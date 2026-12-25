@@ -164,6 +164,9 @@ function place(s: TabsState, set: PageSet, now: number, until: number | null, re
 export const setTabs = (s: TabsState, set: PageSet): Tab[] =>
   set.pages.flatMap((p) => { const t = find(s, p.id); return t && t.group === set.id && !t.snoozedUntil && canBeInSet(t) ? [t] : []; });
 
+/** One of a set's own tabs: the set speaks for it. */
+export const inSet = (s: TabsState, t: Tab): boolean => (s.sets ?? []).some((set) => set.id === t.group && set.pages.some((p) => p.id === t.id));
+
 /** It opened, and nobody has looked at any of its pages since. A group whose tabs were closed was dealt with. */
 const untouched = (s: TabsState, set: PageSet): boolean => {
   const open = setTabs(s, set), at = set.opened?.at;
