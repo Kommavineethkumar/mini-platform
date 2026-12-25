@@ -5,6 +5,7 @@
 // What is kept (kv `BRING_KEY`, one small list per workspace on this device) is each line with the meeting it is for, where
 // it came from, and, once it is in a note, which note and exactly how it reads there. The last is what lets Undo take away
 // that line and nothing else, and a second press add nothing.
+import { oddRows } from "../unread";
 import { scanLines } from "../core";
 import { agendaLines, meetingOf } from "./model";
 import { isMeetingKey, isTime, sameMeeting, type Meeting } from "./record";
@@ -100,7 +101,11 @@ export function bringList(stored: unknown): Bring[] {
       && (b.noteId === undefined || (typeof b.noteId === "string" && /^n_[a-z0-9]{1,40}$/.test(b.noteId)));
   });
 }
-export const storedBring = (lines: readonly Bring[]): { lines: readonly Bring[] } => ({ lines });
+/** The list as it is stored in place of `was`. A line in it that cannot be read stays until its meeting is long over. */
+export function storedBring(lines: readonly Bring[], was: unknown, now: number): { lines: unknown[] } {
+  const odd = oddRows((was ?? undefined) && (rec(was)?.lines ?? "none"), (r) => bringList({ lines: [r] }).length > 0, "What you wanted to bring up in meetings");
+  return { lines: [...lines, ...odd.filter((r) => { const end = rec(r)?.end; return !isTime(end) || end + KEEP_DAYS * DAY > now; })] };
+}
 
 /** The lines of this very meeting, in the order they were added. */
 export const forMeeting = (all: readonly Bring[], m: Meeting): Bring[] => all.filter((b) => sameMeeting(b, m)).sort((a, b) => a.at - b.at);

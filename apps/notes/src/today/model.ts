@@ -1,6 +1,7 @@
 // A note for today (labs): which note is a day's note, the neighbours to walk to, and moving the open to-dos of an earlier
 // day into today's note. Pure logic over text and dates; reading and saving are in useToday.tsx.
 import { TASK_LINE, extractActionItemLines, scanLines, titleOf, type Note } from "../core";
+import { unread } from "../unread";
 
 /** What is kept per workspace (kv `DAY_KEY`): each day's note by its date, and the day "Not now" was pressed on. */
 export const DAY_KEY = "today.notes";
@@ -13,6 +14,12 @@ export function dayBook(stored: unknown): DayBook {
   const notes: Record<string, string> = {};
   if (s.notes && typeof s.notes === "object") for (const [day, id] of Object.entries(s.notes)) if (DAY.test(day) && typeof id === "string" && id) notes[day] = id;
   return { notes, ...(typeof s.later === "string" && DAY.test(s.later) ? { later: s.later } : {}) };
+}
+/** What to store in place of `stored`: a day whose note cannot be read stays among the others. */
+export function dayBookOver(stored: unknown, next: DayBook): DayBook {
+  const s = (stored ?? {}) as { notes?: unknown; later?: unknown }, had = s.notes ?? {};
+  if (typeof s !== "object" || typeof had !== "object" || Array.isArray(had) || (stored && s.notes === undefined && s.later === undefined)) throw unread("The notes of your days");
+  return { ...next, notes: { ...(had as Record<string, string>), ...next.notes } };
 }
 
 const pad = (n: number) => String(n).padStart(2, "0");

@@ -6,7 +6,7 @@ import type { WorkerCtx } from "@mini/sdk/worker";
 import { TABLES_KEY, TABLES_LAB, tableFor, tablesOf, type TableRecord } from "../readtable/index";
 import { readingTableIn, rowOf } from "../readtable/model";
 import { agentsOnlyRead, isTrashed, titleOf, type Note } from "../core";
-import { BESIDE_KEY, BESIDE_UNDO_KEY, addPassage, notebookFor, notebooksOf, readingOf, takeOut, undoRecordOf, withNotebook, type Notebook } from "./model";
+import { BESIDE_KEY, BESIDE_UNDO_KEY, addPassage, notebookFor, notebooksOf, notebooksOver, readingOf, takeOut, undoRecordOf, withNotebook, type Notebook } from "./model";
 
 export interface BesideNote { id: string; title: string; /** Who else reads it: a team's or a project's name. */ team?: string }
 export interface BesideFindOutput {
@@ -96,7 +96,8 @@ export async function addBeside(input: { reading?: unknown; text?: unknown } | u
 }
 
 async function remember(ctx: WorkerCtx, n: Notebook): Promise<void> {
-  await ctx.cap("storage.kv", "set", { key: BESIDE_KEY, value: withNotebook(notebooksOf(await readKey(ctx, BESIDE_KEY)), JSON.parse(JSON.stringify(n)) as Notebook) });
+  const stored = await readKey(ctx, BESIDE_KEY);
+  await ctx.cap("storage.kv", "set", { key: BESIDE_KEY, value: notebooksOver(stored, withNotebook(notebooksOf(stored), JSON.parse(JSON.stringify(n)) as Notebook)) });
 }
 
 /** Takes the last add back out, only while it still reads as it was put in. */
