@@ -3,6 +3,7 @@ import { Button, DateField, Dialog, EmptyPanel, ErrorNote, Icon, Pill, Sheet } f
 import { dayString, daysUntil, explain } from "./core";
 import type { Milestone, Task } from "./core";
 import type { BoardApi, MilestonePatch } from "./portal";
+import { newerValues } from "@mini/types/newerValues";
 import { isDay, milestoneProgress, orderMilestones, shortDay } from "./plan";
 import { focusOnMount, ProgressMark } from "./parts";
 
@@ -215,17 +216,27 @@ function MilestoneForm({ milestone, missing, tasks, doneColumn, api, canWrite, o
       ...(status !== initial.status ? { status } : {}),
     };
   };
-  const conflicts = (patch: MilestonePatch) => {
+  // What the portal said a teammate had saved, until the board itself shows it.
+  const [newer, setNewer] = useState<Partial<Milestone>>({});
+  useLayoutEffect(() => setNewer({}), [milestone]);
+  const conflicts = (patch: MilestonePatch, now: Partial<Milestone> = newer) => {
     if (!milestone) return [];
-    const initial = initialDraft.current;
+    const initial = initialDraft.current, latest = { ...milestone, ...now };
     const changed = (field: string, submitted: string | null | undefined, original: string | null, latest: string | null) =>
       submitted !== undefined && original !== latest && submitted !== latest ? { field, submitted, original, latest } : null;
     return [
-      changed("title", patch.title, initial.title.trim(), milestone.title),
-      changed("description", patch.description, initial.description, milestone.description ?? ""),
-      changed("target date", patch.dueDate, initial.due || null, milestone.dueDate ?? null),
-      changed("status", patch.status, initial.status, milestone.status),
+      changed("title", patch.title, initial.title.trim(), latest.title),
+      changed("description", patch.description, initial.description, latest.description ?? ""),
+      changed("target date", patch.dueDate, initial.due || null, latest.dueDate ?? null),
+      changed("status", patch.status, initial.status, latest.status),
     ].filter(row => row !== null);
+  };
+  // Saving again after the comparison uses the draft, over the values that were shown and no newer ones.
+  const compared = useRef("");
+  const compare = (rows: ReturnType<typeof conflicts>) => {
+    compared.current = JSON.stringify(rows.map(row => [row.field, row.latest]));
+    setError(null);
+    setComparing(true);
   };
   const comparison = comparing && canWrite ? conflicts(changes(draft)) : [];
   const fieldValue = (value: string | null, field: string) => value || (field === "target date" ? "No target date" : "Empty");
@@ -237,16 +248,24 @@ function MilestoneForm({ milestone, missing, tasks, doneColumn, api, canWrite, o
     const submitted = currentDraft.current;
     if (!active.current || !canWrite || targetMissing.current || composing.current || !canSave(submitted) || operation.current) return;
     const patch = changes(submitted);
-    if (conflicts(patch).length) {
-      setError(null);
-      setComparing(true);
+    const met = conflicts(patch);
+    if (met.length && compared.current !== JSON.stringify(met.map(row => [row.field, row.latest]))) {
+      compare(met);
       return;
     }
+    const shown = (field: string, first: string | null) => { const row = met.find(r => r.field === field); return row ? row.latest : first; };
+    const initial = initialDraft.current;
+    const base = {
+      ...(patch.title !== undefined ? { title: shown("title", initial.title) } : {}),
+      ...(patch.description !== undefined ? { description: shown("description", initial.description) } : {}),
+      ...(patch.dueDate !== undefined ? { dueDate: shown("target date", initial.due || null) } : {}),
+      ...(patch.status !== undefined ? { status: shown("status", initial.status) } : {}),
+    } as MilestonePatch;
     const { title, description, due } = submitted;
     begin();
     try {
       if (milestone) {
-        const saved = await api.updateMilestone(milestone.id, patch);
+        const saved = await api.updateMilestone(milestone.id, patch, base);
         // Confirm only submitted fields. Personal boards keep description whitespace; Portal trims it.
         const savedDescription = patch.description === undefined || saved?.description === patch.description ||
           saved?.description === patch.description.replace(/^\p{White_Space}+|\p{White_Space}+$/gu, "");
@@ -268,7 +287,11 @@ function MilestoneForm({ milestone, missing, tasks, doneColumn, api, canWrite, o
         }
       }
       if (!targetMissing.current && operation.current === "write") finish();
-    } catch (e) { if (active.current) setError(explain(e)); } finally { end(); }
+    } catch (e) {
+      const now = newerValues(e) as Partial<Milestone> | null, rows = now ? conflicts(patch, { ...newer, ...now }) : [];
+      if (active.current && now && rows.length) { setNewer(was => ({ ...was, ...now })); compare(rows); }
+      else if (active.current) setError(explain(e));
+    } finally { end(); }
   };
   const remove = async () => {
     if (!active.current || !canWrite || !milestone || targetMissing.current || !confirmDelete || operation.current !== confirmDelete.token) return;
@@ -330,7 +353,7 @@ function MilestoneForm({ milestone, missing, tasks, doneColumn, api, canWrite, o
               onCompositionEnd={(e) => finishComposition("description", e.currentTarget.value)} />
           </div>
           <ErrorNote error={error ?? (comparison.length
-            ? `Milestone changed since you opened it: ${comparison.map(row => row.field).join(", ")}. Your draft is still here.` : null)} />
+            ? `Milestone changed since you opened it: ${comparison.map(row => row.field).join(", ")}. Your draft is still here. Save again to use it instead.` : null)} />
           {comparison.length > 0 && <section aria-label="Conflicting milestone fields">
             {comparison.map(row => <div key={row.field}>
               <div class="cap">{row.field}</div>

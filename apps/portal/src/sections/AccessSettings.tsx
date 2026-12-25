@@ -1,11 +1,13 @@
 import { useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, KV, Pill, Radio, Section, TextArea } from "@mini/kit";
+import { newerValues } from "@mini/types/newerValues";
+import { NewerNote, SAVED_FIRST } from "../newer";
 import * as api from "../portal";
 import { Async, Note, run, say, useBusy, useResource } from "../kitx";
 import { Reveal } from "../moves";
 import { useSession } from "../session";
 import { bare, fmtTime } from "../util";
-import { JOIN_MODES, accessBody, accessDirty, draftFromAccess, joinModeLabel, validateAccess, type AccessDraft } from "../access";
+import { JOIN_MODES, accessChange, accessDirty, type AccessBody, draftFromAccess, joinModeLabel, validateAccess, type AccessDraft } from "../access";
 import type { OrgAccess } from "../types";
 
 type Loaded = { access: OrgAccess; canEdit: boolean };
@@ -44,6 +46,8 @@ function AccessForm({ access, onSaved }: { access: OrgAccess; onSaved: (v: Loade
     setD(draft.current);
   }, [access, savedFields]);
   const errors = useMemo(() => validateAccess(d), [d]);
+  // What the edits are compared with: the settings as read, or a teammate's newer ones once they were shown.
+  const [met, setMet] = useState<Partial<AccessBody>>({});
   const dirty = accessDirty(d, access);
   const set = <K extends keyof AccessDraft>(k: K, v: AccessDraft[K]) => {
     if (saving.current) return;
@@ -63,8 +67,14 @@ function AccessForm({ access, onSaved }: { access: OrgAccess; onSaved: (v: Loade
     try {
       await wrap(async () => {
         let next: Loaded | undefined;
-        await run({ done: "Access settings saved" }, async () => (next = await api.putOrgAccess(org, accessBody(current))));
-        if (next) onSaved(next);
+        const { body, base } = accessChange(current, { ...access, ...met });
+        await run({ done: "Access settings saved", fail: e => {
+          const now = newerValues(e) as Partial<AccessBody> | null;
+          if (!now) return undefined;
+          setMet(was => ({ ...was, ...now }));
+          return SAVED_FIRST;
+        } }, async () => (next = await api.putOrgAccess(org, body, base)));
+        if (next) { setMet({}); onSaved(next); }
       });
     } finally { saving.current = false; }
   };
@@ -72,6 +82,7 @@ function AccessForm({ access, onSaved }: { access: OrgAccess; onSaved: (v: Loade
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 22 }}>
       <Section title="Joining" sub="who can become a member" right={<Button disabled={busy || !dirty} onClick={save}>Save access settings</Button>}>
+        <NewerNote rows={[...(met.joinMode ? [{ label: "Joining", now: joinModeLabel(met.joinMode) }] : []), ...(met.allowedDomains ? [{ label: "Allowed email domains", now: met.allowedDomains.join(", ") || "none" }] : [])]} />
         <fieldset disabled={busy} aria-label="How people join" style={{ border: 0, padding: 0, margin: 0, minWidth: 0, display: "flex", flexDirection: "column", gap: "var(--sp-25)" }}>
           {JOIN_MODES.map((m) => <Radio key={m.value} name="join-mode" checked={d.joinMode === m.value} onChange={() => set("joinMode", m.value)} label={m.label} sub={m.sub} />)}
         </fieldset>

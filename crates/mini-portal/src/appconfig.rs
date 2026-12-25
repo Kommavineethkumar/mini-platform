@@ -9,7 +9,7 @@
 use crate::boardcfg;
 use crate::model::*;
 use crate::perm::{self, Perm, Target};
-use crate::service::{audit, find_org, orgs, packages};
+use crate::service::{audit, find_org, orgs, packages, still_as_shown};
 use crate::store::Tx;
 use mini_contract::{new_id, now_ms, MiniError, MiniResult};
 use serde::{Deserialize, Serialize};
@@ -443,6 +443,9 @@ pub fn list_apps(tx: &mut Tx<'_>, user: &User, org_key: &str) -> MiniResult<Valu
 pub struct PutIn {
     /// `key: value` sets the key at this level; `key: null` clears it (the key is inherited again).
     pub values: Map<String, Value>,
+    /// `key: value` as the sender saw it at this level, inherited ones included ([`still_as_shown`]).
+    #[serde(default)]
+    pub base: Option<Value>,
 }
 
 /// Where a write lands.
@@ -490,8 +493,24 @@ pub fn resolve_level(tx: &mut Tx<'_>, user: &User, level: Level, id: &str) -> Mi
 pub fn put_config(tx: &mut Tx<'_>, user: &User, app_id: &str, level: Level, id: &str, input: PutIn) -> MiniResult<Value> {
     let scope = resolve_level(tx, user, level, id)?;
     let schema = app_schema(tx, user, &scope.org_id, app_id)?;
+    check_shown(tx, &schema, &scope, &input)?;
     let (_changed, _) = write_level(tx, user, &schema, &scope, level, input.values, true)?;
     config_json(tx, user, &schema, &scope.org_id, scope.workspace_id.as_deref(), scope.project_id.as_deref())
+}
+
+/// Refuses a write to a key that a teammate has changed since the sender read it. Values are compared in their normal form, since what was
+/// read may be a default that leaves out what a stored value spells out.
+fn check_shown(tx: &mut Tx<'_>, schema: &AppSchema, scope: &ScopeIds, input: &PutIn) -> MiniResult<()> {
+    let Some(shown) = input.base.as_ref().and_then(Value::as_object) else { return Ok(()) };
+    let layers = load_layers(tx, &scope.org_id, &schema.app_id, scope.workspace_id.as_deref(), scope.project_id.as_deref())?;
+    let now = merge(&schema.defs, &layers).values;
+    let normal = |key: &str, v: &Value| -> Value {
+        let Some(def) = schema.defs.iter().find(|d| d.key == key) else { return v.clone() };
+        validate_value(def, v).and_then(|v| normalize_setting(&schema.app_id, key, v, None)).unwrap_or_else(|_| v.clone())
+    };
+    let base: Map<String, Value> = shown.iter().map(|(k, v)| (k.clone(), normal(k, v))).collect();
+    let fields = input.values.iter().map(|(k, v)| (k.as_str(), Some(normal(k, v)), now.get(k).map_or(Value::Null, |v| normal(k, v))));
+    still_as_shown(Some(&Value::Object(base)), "these settings", fields)
 }
 
 /// Validates and stores `patch` at `level`. Returns the keys that changed and the stored row.

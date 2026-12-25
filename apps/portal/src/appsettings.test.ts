@@ -239,7 +239,7 @@ describe("Portal app settings form", () => {
       await act(() => button("Reset").click());
       await vi.waitFor(() => expect(button("Try again")).toBeTruthy());
       expect(field(3)).toBeNull();
-      expect(ui.put.mock.calls).toEqual([["org", "org_fixture", "dev.example.app", { message: null }]]);
+      expect(ui.put.mock.calls).toEqual([["org", "org_fixture", "dev.example.app", { message: null }, { message: "Before" }]]);
       await act(() => button("Try again").click());
       await act(async () => { recover(refreshed); await delayedRead; });
       await vi.waitFor(() => expect(field(3)?.value).toBe("Inherited notice"));
@@ -259,7 +259,7 @@ describe("Portal app settings form", () => {
     ui.put.mockReturnValue(gate);
     await act(() => { field(3).value = "Only in the old org"; field(3).dispatchEvent(new Event("input", { bubbles:true })); });
     await act(() => button("Save for Fixture org").click());
-    expect(ui.put.mock.calls).toEqual([["org", "org_fixture", "dev.example.app", { message:"Only in the old org" }]]);
+    expect(ui.put.mock.calls).toEqual([["org", "org_fixture", "dev.example.app", { message:"Only in the old org" }, { message:"Before" }]]);
     ui.org = "org_other";
     await draw();
     await vi.waitFor(() => expect(ui.config).toHaveBeenCalledWith("org_other", "dev.example.app", {}));
@@ -421,7 +421,18 @@ describe("Portal app settings form", () => {
       expect(field(3).disabled).toBe(true);
       expect(field(10).disabled).toBe(true);
       expect(button("Use this code").disabled).toBe(true);
-      expect(ui.put.mock.calls).toEqual([["org", "org_fixture", "dev.example.app", { message:"Save this exact message" }]]);
+      expect(ui.put.mock.calls).toEqual([["org", "org_fixture", "dev.example.app", { message:"Save this exact message" }, { message:"Before" }]]);
     } finally { await act(async () => { release(); await gate; }); }
+  });
+
+  it("keeps an edit when a teammate saved the setting first, shows their value, and saves on the second press", async () => {
+    await mount(true);
+    ui.put.mockRejectedValueOnce(new PortalError("conflict", "Changed", 409, { reason: "field_conflict", field: "message", current: "Theirs", conflicts: { message: "Theirs" } })).mockResolvedValue({});
+    await act(() => { field(3).value = "Mine"; field(3).dispatchEvent(new Event("input", { bubbles: true })); });
+    await act(async () => button("Save for Fixture org").click());
+    await vi.waitFor(() => expect(root.textContent).toContain("A teammate changed this first. Now: Theirs."));
+    expect(field(3).value).toBe("Mine");
+    await act(async () => button("Save for Fixture org").click());
+    expect(ui.put.mock.calls.map(call => call.slice(3))).toEqual([[{ message: "Mine" }, { message: "Before" }], [{ message: "Mine" }, { message: "Theirs" }]]);
   });
 });

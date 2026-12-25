@@ -1,6 +1,7 @@
 // Kicking off a project: what is read and written (kickOff.ts has the rules). What it is for and by when are the project's own in the
 // Portal, where its page and the welcome show them. The first meeting is an ordinary event in its Schedule. One entry in the core room
 // `starters` says that it happened, for everybody's Home. All of it or none: what was done before a part that fails is taken back.
+import { newerValues } from "@mini/types/newerValues";
 import { computed, signal } from "@preact/signals";
 import type { CollabScope, MiniEvent } from "@mini/types";
 import { api } from "../api/client";
@@ -44,7 +45,12 @@ export async function readKick(scope: CollabScope): Promise<KickRead> {
 }
 
 type Facts = { aim: string; due: string | null };
-const patch = (scope: CollabScope, was: Facts, next: Facts) => api.portal<unknown>(scope.account ?? "", "PATCH", placePath(scope), { ...(was.aim !== next.aim ? { description: next.aim } : {}), ...(was.due !== next.due ? { targetDate: next.due } : {}) });
+const SINCE = "A teammate changed what this project is for, or its date, while this was open. Look at it again.";
+/** Only what differs, and what it was (`base`): the Portal refuses it when a teammate has changed that since. An older one saves it. */
+const patch = (scope: CollabScope, was: Facts, next: Facts) => {
+  const only = (f: Facts) => ({ ...(was.aim !== next.aim ? { description: f.aim } : {}), ...(was.due !== next.due ? { targetDate: f.due } : {}) });
+  return api.portal<unknown>(scope.account ?? "", "PATCH", placePath(scope), { ...only(next), base: only(was) }).catch((e: unknown) => { throw newerValues(e) ? new NotKept(SINCE) : e; });
+};
 const differ = (a: Facts, b: Facts): boolean => a.aim !== b.aim || a.due !== b.due;
 
 export interface Kicked { was: Facts; next: Facts; event: { id: string; seq: number } | null; seq: number; old: unknown }
@@ -52,7 +58,7 @@ export interface Kicked { was: Facts; next: Facts; event: { id: string; seq: num
 export async function kickOff(scope: CollabScope, read: KickRead, next: Facts, event: unknown | null): Promise<Kicked> {
   const was: Facts = { aim: read.about.aim, due: read.about.due }, done: Partial<Kicked> = {};
   try {
-    if (differ(await about(scope), was)) throw new NotKept("A teammate changed what this project is for, or its date, while this was open. Look at it again.");
+    if (differ(await about(scope), was)) throw new NotKept(SINCE);
     if (differ(was, next)) { await patch(scope, was, next); done.was = was; }
     if (event) done.event = await putEvent(scope, event);
     const old = (await entries(scope)).find((e) => e.id === KICK_ID);
@@ -76,7 +82,7 @@ export async function undoKick(scope: CollabScope, k: Kicked): Promise<void> {
   try {
     const r = await writeCoreRoom(scope, "starters", session, [k.old ? { op: "set", id: KICK_ID, value: k.old, ifSeq: k.seq } : { op: "del", id: KICK_ID, ifSeq: k.seq }]);
     if (!r?.applied.length) { toast("A teammate kicked it off again since, so it stays"); return; }
-    if (differ(k.was, k.next)) { if (differ(await about(scope), k.next)) stays.push("what the project is for"); else await patch(scope, k.next, k.was); }
+    if (differ(k.was, k.next)) { if (differ(await about(scope), k.next)) stays.push("what the project is for"); else await patch(scope, k.next, k.was).catch((e: unknown) => { if (e instanceof NotKept) stays.push("what the project is for"); else throw e; }); }
     if (k.event && !(await dropEvent(scope, k.event))) stays.push("the meeting in Schedule");
     toast(stays.length ? `Taken back, except ${stays.join(" and ")}: someone has changed it since` : "Taken back", stays.length ? { ttl: 10_000 } : {});
   } catch { toast("Mini cannot reach your team right now, so not all of it was taken back. Try again when you are connected.", { icon: "warn" }); }

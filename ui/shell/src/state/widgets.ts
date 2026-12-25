@@ -6,6 +6,7 @@
 // besides a clock that keeps "Updated 14 min ago" honest.
 import { batch, computed, effect, signal, untracked, type Signal } from "@preact/signals";
 import { PLACEMENT_LABEL, type MiniEvent, type WidgetState } from "@mini/types";
+import { newerValues } from "@mini/types/newerValues";
 import { api, explain, HostError } from "../api/client";
 import { sameContext } from "./contextSwitch";
 import { GLANCE_WIDGETS_MAX } from "./glanceModel";
@@ -468,11 +469,17 @@ async function addToTeam(r: PlaceRequest): Promise<void> {
   const t = teamTarget.value;
   if (!t?.canEdit) throw new Error("Only an administrator can change the team layout.");
   const path = `orgs/${encodeURIComponent(t.org)}/apps/${DASHBOARD_APP}/config`;
-  const cur = await api.portal<{ values?: { layout?: Partial<Layout> } }>(t.account, "GET", path);
-  const items = Array.isArray(cur.values?.layout?.items) ? cur.values.layout.items : [];
   const ref = teamLayoutRef(r.widget.appId, r.widget.widget);
-  if (items.some((i) => (typeof i === "string" ? i : i.widget) === ref)) return;
-  await api.portal(t.account, "PUT", path, { values: { layout: { items: [...items, { widget: ref, size: r.size }] } } });
+  // Another administrator may add one between the read and the write: it is read again and this one goes after theirs.
+  for (let again = 2; ; again--) {
+    const cur = await api.portal<{ values?: { layout?: Partial<Layout> } }>(t.account, "GET", path);
+    const items = Array.isArray(cur.values?.layout?.items) ? cur.values.layout.items : [];
+    if (items.some((i) => (typeof i === "string" ? i : i.widget) === ref)) return;
+    try {
+      await api.portal(t.account, "PUT", path, { values: { layout: { items: [...items, { widget: ref, size: r.size }] } }, base: { layout: cur.values?.layout ?? null } });
+      return;
+    } catch (e) { if (!newerValues(e) || !again) throw e; }
+  }
 }
 
 /**

@@ -4,6 +4,7 @@ import { act } from "preact/test-utils";
 import { describe, expect, it, vi } from "vitest";
 import { DEFAULT_ACCESS, accessBody, accessDirty, draftFromAccess, parseDomains, validateAccess } from "./access";
 import { putOrgAccess } from "./portal";
+import { PortalError } from "./host";
 import type { OrgAccess } from "./types";
 
 import { AccessSettings } from "./sections/AccessSettings";
@@ -78,7 +79,33 @@ it("validates the latest domain before saving joining settings, even before repa
     expect(write).not.toHaveBeenCalled();
     expect(root.textContent).toContain("public mail provider");
     await act(() => { type("research.example"); save.click(); save.click(); });
-    expect(write).toHaveBeenCalledExactlyOnceWith("fixture-org", { ...saved, allowedDomains: ["research.example"] });
+    expect(write).toHaveBeenCalledExactlyOnceWith("fixture-org", { allowedDomains: ["research.example"] }, { allowedDomains: saved.allowedDomains });
+  } finally {
+    await act(() => render(null, root));
+    root.remove();
+    load.mockReset();
+    write.mockReset();
+  }
+});
+
+it("keeps the typed domains when a teammate saved others first, shows theirs, and saves on the second press", async () => {
+  const root = document.body.appendChild(document.createElement("div"));
+  load.mockResolvedValue({ access: saved, canEdit: true });
+  write.mockRejectedValueOnce(new PortalError("conflict", "Changed", 409, { reason: "field_conflict", field: "allowedDomains", current: ["theirs.example"], conflicts: { allowedDomains: ["theirs.example"] } }))
+    .mockResolvedValue({ access: { ...saved, allowedDomains: ["mine.example"] }, canEdit: true });
+  try {
+    await act(() => render(h(AccessSettings, {}), root));
+    await vi.waitFor(() => expect(root.querySelector("textarea")).not.toBeNull());
+    const domains = root.querySelector("textarea");
+    if (!domains) throw new Error("Missing access domain field");
+    const save = () => act(async () => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Save access settings")?.click());
+    await act(() => { domains.value = "mine.example"; domains.dispatchEvent(new Event("input", { bubbles: true })); });
+    await save();
+    await vi.waitFor(() => expect(root.textContent).toContain("Allowed email domains: theirs.example"));
+    expect(domains.value).toBe("mine.example");
+    await save();
+    expect(write.mock.calls).toEqual([["fixture-org", { allowedDomains: ["mine.example"] }, { allowedDomains: saved.allowedDomains }], ["fixture-org", { allowedDomains: ["mine.example"] }, { allowedDomains: ["theirs.example"] }]]);
+    await vi.waitFor(() => expect(root.textContent).not.toContain("theirs.example"));
   } finally {
     await act(() => render(null, root));
     root.remove();

@@ -1,6 +1,7 @@
 // The admin's board settings: fields, columns and card fields, with a live preview of a card. Saved at the level the admin picks.
 import { useMemo, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
+import { newerValues } from "@mini/types/newerValues";
 import { AskLeave, Button, Checkbox, Dialog, EmptyPanel, ErrorNote, Icon, IconButton, MenuItem, MenuSep, NumberField, Pill, Popover, Select, Sheet, useListMotion } from "@mini/kit";
 import { FIELD_TYPES, NEW_ID, OPTION_COLORS, cardFieldDefs, cleanSetup, colorHue, explain, fieldTypeIcon, fieldTypeLabel, moveEntry, sampleValue, setupProblems, slugId, templateName, visibleFields } from "./core";
 import type { BoardData, Column, FieldDef, FieldOption, FieldType, SettingsLevel } from "./core";
@@ -16,6 +17,11 @@ const SOURCE_WORDS: Record<string, string> = {
   workspace: "this workspace's setup",
   project: "this project's own setup",
 };
+
+const LEVELS = ["default", "org", "workspace", "project"];
+const SETUP_WORDS = { columns: "Columns", fields: "Fields", cardFields: "Card fields", reviewWorkflow: "The review workflow" };
+type SetupKey = keyof typeof SETUP_WORDS;
+const SETUP_KEYS = Object.keys(SETUP_WORDS) as SetupKey[];
 
 /** The dot each column wears on the board: by its place, and green for the last one, where finished work goes. */
 const COLUMN_HUES = ["var(--faint)", "var(--progress)", "var(--private)", "var(--agent)", "var(--warn)"];
@@ -37,7 +43,8 @@ export function BoardSettings({ api, data, today, onClose, onSaved }: { api: Boa
   };
   const [reviewEnabled, setReviewEnabled] = useState(!!board.reviewWorkflow);
   const [exactReviewDraft, setExactReviewDraft] = useState<boolean>();
-  const [originalRule] = useState(board.reviewWorkflow);
+  // What a save is made from: the setup as this sheet opened, or a teammate's newer one once the person has been shown it.
+  const [originalRule, setOriginalRule] = useState(board.reviewWorkflow);
   const reviewRevision = originalRule?.revision ?? "none";
   const [reviewColumn, setReviewColumn] = useState(board.reviewWorkflow?.reviewColumn ?? "");
   const [doneColumn, setDoneColumn] = useState(board.reviewWorkflow?.doneColumn ?? "");
@@ -46,7 +53,13 @@ export function BoardSettings({ api, data, today, onClose, onSaved }: { api: Boa
   const latestFields = useRef(fields);
   const [cardFields, paintCardFields] = useState<string[]>(board.cardFields ?? []);
   const latestCardFields = useRef(cardFields);
-  const [originalSetup] = useState(() => cleanSetup({ columns: board.columns, fields: board.fields ?? [], cardFields: board.cardFields ?? [] }));
+  const setupOf = (b: Pick<BoardData["board"], "columns" | "fields" | "cardFields">) => cleanSetup({ columns: b.columns, fields: b.fields ?? [], cardFields: b.cardFields ?? [] });
+  const [originalSetup, setOriginalSetup] = useState(() => setupOf(board));
+  // A teammate's newer setup as it was last shown, and what the board had then: the portal says it before the board has read it.
+  const [met, setMet] = useState<Partial<Record<SetupKey, { from: string; now: unknown }>>>({});
+  const [newer, setNewer] = useState<SetupKey[]>([]);
+  const onBoard = { ...setupOf(board), reviewWorkflow: board.reviewWorkflow ?? null };
+  const latest = <K extends SetupKey>(key: K) => { const m = met[key]; /* A setting the board lacks is undefined, as `m` is. */ return (m && m.from === JSON.stringify(onBoard[key]) ? m.now : onBoard[key]) as (typeof onBoard)[K]; };
   const [editing, setEditing] = useState<{ index: number; def: FieldDef } | null>(null);
   const [picking, setPicking] = useState(false);
   const [saveTpl, setSaveTpl] = useState(false);
@@ -103,13 +116,13 @@ export function BoardSettings({ api, data, today, onClose, onSaved }: { api: Boa
     (!sameRule(draftRule, originalRule) && !sameRule(draftRule, board.reviewWorkflow)));
   const ruleChanged = hasReviewSetting && projectReviewDirty;
   const hiddenReviewDraft = !hasReviewSetting && projectReviewDirty;
-  const ruleConflict = ruleChanged && (!sameRule(originalRule, board.reviewWorkflow) ||
-    originalRule?.revision !== board.reviewWorkflow?.revision);
+  const latestRule = latest("reviewWorkflow");
+  const ruleConflict = ruleChanged && (!sameRule(originalRule, latestRule) || originalRule?.revision !== latestRule?.revision);
   const effectiveRule = ruleChanged ? draftRule : board.reviewWorkflow;
   const reviewInvalid = hasReviewSetting && !!effectiveRule && (effectiveRule.reviewColumn === effectiveRule.doneColumn ||
     !columns.some((c) => c.id === effectiveRule.reviewColumn) || !columns.some((c) => c.id === effectiveRule.doneColumn) || !effectiveRule.reviewerId);
   const clean = cleanSetup(draft);
-  const latestSetup = cleanSetup({ columns: board.columns, fields: board.fields ?? [], cardFields: board.cardFields ?? [] });
+  const latestSetup = { columns: latest("columns"), fields: latest("fields"), cardFields: latest("cardFields") };
   const setupKeys = ["columns", "fields", "cardFields"] as const;
   const different = (a: unknown, b: unknown) => JSON.stringify(a) !== JSON.stringify(b);
   const changes = setupKeys.filter(key => different(clean[key], originalSetup[key]) && different(clean[key], latestSetup[key]));
@@ -136,16 +149,9 @@ export function BoardSettings({ api, data, today, onClose, onSaved }: { api: Boa
   const save = async () => {
     if (closed.current || columnComposition.current !== undefined || !layoutCurrent() || !levelAllowed || selectedLevel.current !== level || discardReview.current || hiddenReviewDraft ||
         !dirty || problems.length || reviewInvalid || savingNow.current) return;
-    if (ruleConflict) {
-      setError("The review workflow changed since you opened settings. Your draft is still here. Reopen settings to review the current workflow before saving.");
-      return;
-    }
-    const conflicting = changes.find(key => different(originalSetup[key], latestSetup[key]));
-    if (conflicting) {
-      const label = { columns: "Columns", fields: "Fields", cardFields: "Card fields" }[conflicting];
-      setError(`${label} changed since you opened settings. Your draft is still here. Reopen settings to review the latest setup before saving.`);
-      return;
-    }
+    const moved: Partial<Record<SetupKey, unknown>> = ruleConflict ? { reviewWorkflow: latestRule } : {};
+    for (const key of changes) if (different(originalSetup[key], latestSetup[key])) moved[key] = latestSetup[key];
+    if (Object.keys(moved).length) { showNewer(moved); return; }
     savingNow.current = true;
     setSaving(true); setError(null);
     try {
@@ -159,12 +165,39 @@ export function BoardSettings({ api, data, today, onClose, onSaved }: { api: Boa
         } : null;
         if (reviewEnabled) values.columns = changes.includes("columns") ? clean.columns : latestSetup.columns;
       }
-      await api.putConfig(targetOf(board, level), values);
+      // The screen shows what the board follows. Saved for a level above where that was set, nothing here says what that level had.
+      const base: Record<string, unknown> = {};
+      for (const key of SETUP_KEYS) {
+        if (!(key in values) || LEVELS.indexOf(board.sources?.[key] ?? "default") > LEVELS.indexOf(level)) continue;
+        base[key] = key === "reviewWorkflow" ? originalRule ?? null : changes.includes(key) ? originalSetup[key] : latestSetup[key];
+      }
+      await api.putConfig(targetOf(board, level), values, base);
       mini.ui.toast("Board settings saved");
       onSaved();
       leave();
-    } catch (e) { setError(explain(e)); setSaving(false); }
-    finally { savingNow.current = false; }
+    } catch (e) {
+      const now = newerValues(e);
+      if (now) showNewer(now); else setError(explain(e));
+      setSaving(false);
+    } finally { savingNow.current = false; }
+  };
+  /** A teammate saved these first. The draft stays, theirs is shown, and the next save is made from theirs. */
+  const showNewer = (now: Partial<Record<SetupKey, unknown>>) => {
+    setError(null);
+    const keys = SETUP_KEYS.filter(key => key in now);
+    setNewer(keys);
+    setMet(was => ({ ...was, ...Object.fromEntries(keys.map(key => [key, { from: JSON.stringify(onBoard[key]), now: now[key] }])) }));
+    setOriginalSetup(was => ({ ...was, ...Object.fromEntries(keys.filter(key => key !== "reviewWorkflow").map(key => [key, now[key]])) }));
+    if (keys.includes("reviewWorkflow")) setOriginalRule((now.reviewWorkflow ?? undefined) as typeof originalRule);
+  };
+  const newerWords = (key: SetupKey, now: unknown): string => {
+    if (key === "reviewWorkflow") {
+      const rule = now as BoardData["board"]["reviewWorkflow"];
+      const column = (id: string) => [...originalSetup.columns, ...columns].find(c => c.id === id)?.name ?? "another column";
+      return rule ? `${data.people.find(p => p.id === rule.reviewerId)?.name ?? "Another teammate"} reviews, from ${column(rule.reviewColumn)} to ${column(rule.doneColumn)}` : "no review";
+    }
+    const names = (Array.isArray(now) ? now : []).map(v => typeof v === "string" ? [...originalSetup.fields, ...fields].find(f => f.id === v)?.name ?? v : String((v as { name?: unknown })?.name ?? ""));
+    return names.join(", ") || "none";
   };
   const close = () => {
     if (closed.current || savingNow.current || !layoutCurrent()) return;
@@ -323,6 +356,10 @@ export function BoardSettings({ api, data, today, onClose, onSaved }: { api: Boa
 
           {problems.length > 0 && <ul class="bs-problems" role="alert">{problems.map((p) => <li key={p}>{p}</li>)}</ul>}
           <ErrorNote error={error} />
+          {newer.length > 0 && <div class="bs-problems" role="alert">
+            {newer.map(key => <div key={key}>{SETUP_WORDS[key]} changed since you opened settings. Now: <b>{newerWords(key, met[key]?.now)}</b></div>)}
+            <div>Nothing was saved, and your draft is still here. Save again to use it instead.</div>
+          </div>}
         </fieldset>
         {rowMenu && (() => {
           if (rowMenu.kind === "field") {
