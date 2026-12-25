@@ -2,7 +2,7 @@
 //!
 //! glibc keeps what a thread frees for the next time that thread asks, so a Mini that does some background work on many threads
 //! every few minutes ends up holding far more than it uses: after days of watched pages, 100 of its 230 MB were free.
-//! The scheduler's minute loop calls this after its runs. macOS and Windows give freed memory back by themselves.
+//! The scheduler's minute loop calls this after its runs. Only for glibc: other systems were not measured.
 
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
