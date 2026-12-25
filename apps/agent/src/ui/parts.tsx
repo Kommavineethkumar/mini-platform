@@ -64,6 +64,7 @@ import { AppsUsed, Dot, useAppsUsed } from "./AppsUsed";
 import { PlanCard, type PlanActions } from "./PlanCard";
 import { ReviewCard, type ReviewFixOutcome } from "./PlanReviewCards";
 import { exploreCounts, familySummary, groupSegments, groupSteps, isScript, stepFamily, stepsSpan, truncationLabel, type StepGroup } from "./run/model";
+import { onToNew } from "./keyFocus";
 import { LiveDur, RunClock, isLiveRun } from "./run/RunClock";
 import { useFlowedText } from "./flow";
 import { retryWords, runSummaryLine, stepCount } from "./run/summary";
@@ -940,9 +941,10 @@ export function ScriptSteps({ step, steps, c, compact, marks }: { step: Step; st
               const at = all ? i : start + i, s = made[at];
               return s
                 ? <StepRow key={s.id} step={{ ...s, title: line }} compact={compact} c={c} mark={marks?.get(s.id)} />
-                : <div key={at} class="script-next" title={shown(line)}>{shown(line)}</div>;
+                : <div key={at} class="script-next" tabIndex={-1} title={shown(line)}>{shown(line)}</div>;
             })}
-            {!all && listed.length > LIST_ROWS && <button type="button" class="script-all" onClick={() => setAll(true)}>Show all {listed.length}</button>}
+            {/* The button goes with its press: the keyboard goes on to the first line that came. */}
+            {!all && listed.length > LIST_ROWS && <button type="button" class="script-all" onClick={(e) => { onToNew(e, ".explore-body", ":scope > :is(.step, .script-next)", start > 0 ? (reads.length === 1 ? 1 : 0) : undefined); setAll(true); }}>Show all {listed.length}</button>}
           </QuietLiveSteps.Provider>
         </div>
       )}

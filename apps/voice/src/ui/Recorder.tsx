@@ -2,8 +2,9 @@
 // stores the physical key (`KeyM`), so it does not move with the keyboard layout. Flow VOI-08 (settings.html#flow=VOI-08): a new
 // chord is not kept on the key press; it shows how macOS, Windows and Linux say it, and Save keeps it, with a line saying how to
 // try it. Cancel (or Esc) leaves the old one.
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { Button, Kbd } from "@mini/kit";
+import { useKeepFocus } from "@mini/kit/src/keepFocus";
 import { DEFAULT_SHORTCUT, detectPlatform, judge, platformLabels, recordKey, savedShortcutLine, serialize, shortcutLabel } from "@mini/sdk/shortcut";
 
 type Note = { kind: "warn" | "err" | "ok"; text: string };
@@ -55,11 +56,14 @@ export function ShortcutRecorder({ value, onChange }: { value: string; onChange:
     window.addEventListener("keydown", esc, true);
     return () => window.removeEventListener("keydown", esc, true);
   }, [draft]);
+  // Cancel goes with its own press, and Save turns off while it saves: the keyboard stays in this row.
+  const row = useRef<HTMLDivElement>(null);
+  useKeepFocus(row, () => row.current?.querySelector<HTMLElement>("button"));
   const reads = draft ? platformLabels(draft) : null;
 
   return (
     <div class="recorder">
-      <div class="rec-row">
+      <div ref={row} class="rec-row">
         {rec ? <span class="rec-wait">Press keys…</span> : <Kbd>{shortcutLabel(draft ?? value, platform)}</Kbd>}
         {draft ? (
           <>
@@ -73,6 +77,7 @@ export function ShortcutRecorder({ value, onChange }: { value: string; onChange:
           </>
         )}
       </div>
+      <div class="sr-only" role="status">{draft ? `${shortcutLabel(draft, platform)}. Press Save to keep it, or Esc to keep your old shortcut.` : ""}</div>
       {rec && <div class="rec-hint" role="status" aria-live="polite">Hold {platform === "mac" ? "⌘, ⌥, ⌃ or ⇧" : "Ctrl, Alt or Shift"} and press one more key. Esc cancels.</div>}
       {reads && (
         <fieldset class="rec-platforms" aria-label="How each platform says it">

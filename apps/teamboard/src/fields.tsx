@@ -1,5 +1,5 @@
 // Controls and read-outs for the board's custom fields. One control per field type; the same file draws the chips on cards.
-import { useRef, useState } from "preact/hooks";
+import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Checkbox, Chip, Icon, NumberField } from "@mini/kit";
 import { DateOrNone } from "./DateOrNone";
 import { pickName } from "./boardPeople";
@@ -29,10 +29,24 @@ interface ControlProps {
   errorId?: string;
 }
 
-/** The edit control for a field. Empty is `undefined`. */
+/** The edit control for a field. Empty is `undefined`. What the field is for was only in a tooltip over its name: it is read out with the control. */
 export function FieldControl(p: ControlProps) {
+  const about = p.def.description?.trim(), id = `${p.id}-about`, words = useRef<HTMLSpanElement>(null);
+  const saidWith = [p.invalid && p.errorId, about && id].filter(Boolean).join(" ") || undefined;
+  // The kit's number, date and tick boxes take no words of their own while nothing is wrong.
+  useLayoutEffect(() => {
+    if (saidWith && ["number", "date", "checkbox"].includes(p.def.type)) words.current?.previousElementSibling?.querySelector("input")?.setAttribute("aria-describedby", saidWith);
+  });
+  return <>
+    <Control {...p} saidWith={saidWith} />
+    {about && <span ref={words} id={id} hidden>{about}</span>}
+  </>;
+}
+
+/** `saidWith`: the ids of the words that are read out with the control. */
+function Control(p: ControlProps & { saidWith: string | undefined }) {
   const { def, value, onChange, disabled, id } = p;
-  const wrong = { "aria-invalid": p.invalid, "aria-describedby": p.invalid ? p.errorId : undefined };
+  const wrong = { "aria-invalid": p.invalid, "aria-describedby": p.saidWith };
   switch (def.type) {
     case "text":
       return <input id={id} class="inp" value={typeof value === "string" ? value : ""} maxLength={200} disabled={disabled} {...wrong} onInput={(e) => onChange((e.target as HTMLInputElement).value || undefined)} />;
@@ -40,7 +54,7 @@ export function FieldControl(p: ControlProps) {
       return <textarea id={id} class="inp notes" rows={3} maxLength={10000} value={typeof value === "string" ? value : ""} disabled={disabled} {...wrong} onInput={(e) => onChange((e.target as HTMLTextAreaElement).value || undefined)} />;
     case "number":
       return (
-        <NumberField ariaLabel={def.name} step={0.01} min={def.min} max={def.max} value={typeof value === "number" ? value : null} disabled={disabled} invalid={p.invalid} describedBy={p.errorId}
+        <NumberField ariaLabel={def.name} step={0.01} min={def.min} max={def.max} value={typeof value === "number" ? value : null} disabled={disabled} invalid={p.invalid} describedBy={p.saidWith}
           placeholder={def.min !== undefined && def.max !== undefined ? `${def.min} to ${def.max}` : undefined}
           onInput={(n) => onChange(n === null || Number.isNaN(n) ? undefined : n)} />
       );
@@ -63,7 +77,7 @@ export function FieldControl(p: ControlProps) {
     case "date":
       return (
         <div class="due-row">
-          <DateOrNone ariaLabel={def.name} value={typeof value === "string" ? value : ""} disabled={disabled} invalid={p.invalid} describedBy={p.errorId} min="1970-01-01" max="2200-12-31" onInput={(v) => onChange(v || undefined)} />
+          <DateOrNone ariaLabel={def.name} value={typeof value === "string" ? value : ""} disabled={disabled} invalid={p.invalid} describedBy={p.saidWith} min="1970-01-01" max="2200-12-31" onInput={(v) => onChange(v || undefined)} />
           {value && !disabled && <button type="button" class="btn ghost sm" onClick={() => onChange(undefined)}>Clear</button>}
         </div>
       );

@@ -308,3 +308,12 @@ describe("Do this every week?", () => {
     expect(weekly()).toBeNull();
   });
 });
+
+it("says what another way to group gives", async () => {
+  await mount(FILES);
+  await open();
+  const said = sheet()?.querySelector('.sr-only[role="status"]');
+  expect(said?.textContent).toMatch(/^3 folders\. /);
+  await press(buttonIn(sheet(), "By name")); await settle();
+  expect(said?.textContent).toBe("No clear groups by name");
+});

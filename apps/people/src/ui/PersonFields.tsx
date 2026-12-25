@@ -100,7 +100,7 @@ export function PersonFields({ form, onForm, tags, onSave, withAbout, refused }:
             }} />
         </div>
       ))}
-      <Button size="sm" kind="ghost" icon="plus" class="pp-set-add" onClick={() => { set({ [key]: [...form[key], { value: "" }] }); focusIn(key, ".pp-set-main input"); }}>{form[key].length ? `Another ${one.toLowerCase()}` : `Add ${/^[aeiou]/i.test(one) ? "an" : "a"} ${one.toLowerCase()}`}</Button>
+      <Button size="sm" kind="ghost" icon="plus" class="pp-set-add" onClick={() => { set({ [key]: [...form[key], { value: "" }] }); /* An address is a textarea: with "input" alone the keyboard stayed on the button. */ focusIn(key, ".pp-set-main .inp"); }}>{form[key].length ? `Another ${one.toLowerCase()}` : `Add ${/^[aeiou]/i.test(one) ? "an" : "a"} ${one.toLowerCase()}`}</Button>
     </fieldset>
     );
   };

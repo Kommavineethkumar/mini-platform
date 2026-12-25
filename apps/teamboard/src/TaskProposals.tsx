@@ -327,7 +327,11 @@ export function TaskProposals({ id, actor, tools, writable, receiptStore, onClos
     </>}>
     <div aria-busy={busy}>
       {error && <p role="alert">{error}{supportsReceipts === undefined && items.length > 0 ? " Showing the last confirmed picks; refresh before comparing." : ""}</p>}
-      {notice && <p role="status">{notice}</p>}
+      {notice && <p>{notice}</p>}
+      {/* Always here: each of these lines comes with its words, which is not read out. */}
+      <span class="sr-only" role="status">{notice ?? (a && b && a.createdBy.id === b.createdBy.id ? "Choose proposals from two different people."
+        : preview ? `The comparison is below. ${openConflicts ? "Choose a value for each conflict before applying." : "There are no conflicts."}`
+          : !busy && !error && items.length === 0 ? "No current proposals for this task." : "")}</span>
       {pending && <p>
         <Button disabled={busy} onClick={() => void reconcile(pending)}>Check this exact merge</Button>{" "}
         {absent && <Button disabled={busy} onClick={() => void dismiss(pending)}>Dismiss local merge check</Button>}

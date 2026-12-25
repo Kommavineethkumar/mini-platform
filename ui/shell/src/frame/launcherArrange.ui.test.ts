@@ -67,6 +67,12 @@ it("Alt+Shift+ArrowRight reorders a pin, announces it, and keeps focus on it", a
   expect(launcher.pinned.value).toEqual(["b", "c", "a"]); expect(politeText.value).toBe("Alpha is already last.");
 });
 
+it("the tips under More… name the keys that move a pin, beside the drag", () => {
+  const more = [...root.querySelectorAll<HTMLButtonElement>(".lc-foot button")].find((b) => b.textContent?.startsWith("More"));
+  act(() => { more?.click(); });
+  expect(root.querySelector(".lc-foot")?.textContent).toMatch(/Drag a tile to arrange it.*←.*→ move a pin/);
+});
+
 it("Return still opens the first result", () => {
   const input = root.querySelector<HTMLInputElement>('input[role="combobox"]')!;
   key(input, "Enter");

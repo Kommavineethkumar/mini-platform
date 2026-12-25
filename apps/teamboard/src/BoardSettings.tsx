@@ -122,6 +122,8 @@ export function BoardSettings({ api, data, today, onClose, onSaved }: { api: Boa
     setRowMenu((m) => m?.kind === kind && m.id === id ? null : { kind, id, x: Math.max(8, r.right - 220), y: r.bottom + 4 });
   };
   const closeRowMenu = () => setRowMenu(null);
+  const [placed, setPlaced] = useState("");
+  const sayPlace = (name: string, place: number, of: number) => setPlaced(`${name} is ${place} of ${of} now.`);
   // Remove takes the row's own menu button with it: the keyboard goes to the next row's.
   const focusAfter = useFocusAfter();
   const rowLists = { column: useRef<HTMLUListElement>(null), field: useRef<HTMLUListElement>(null) };
@@ -275,7 +277,8 @@ export function BoardSettings({ api, data, today, onClose, onSaved }: { api: Boa
 
           <section class="bs-sec">
             <div class="bs-title"><h3 class="bs-h">Shown on cards</h3></div>
-            <div class="bs-card-pick">
+            {/* biome-ignore lint/a11y/useSemanticElements: the title above already names it on the page */}
+            <div class="bs-card-pick" role="group" aria-label="Shown on cards">
               {[0, 1].map((slot) => (
                 <Select<string> key={slot} label={slot === 0 ? "First" : "Second"} value={cardFields[slot] ?? ""} width={200}
                   onChange={(v) => setCardFields((c) => { const next = c.slice(0, 2); next[slot] = v; return next.filter(Boolean).filter((x, k, a) => a.indexOf(x) === k); })}
@@ -324,6 +327,8 @@ export function BoardSettings({ api, data, today, onClose, onSaved }: { api: Boa
           {problems.length > 0 && <ul class="bs-problems" role="alert">{problems.map((p) => <li key={p}>{p}</li>)}</ul>}
           <ErrorNote error={error} />
         </fieldset>
+        {/* Move up and Move down give the keyboard back to the row's button, and where the row went was not said. */}
+        <span class="sr-only" role="status">{placed}</span>
         {rowMenu && (() => {
           if (rowMenu.kind === "field") {
             const i = fields.findIndex((f) => f.id === rowMenu.id);
@@ -331,8 +336,8 @@ export function BoardSettings({ api, data, today, onClose, onSaved }: { api: Boa
             if (!f) return null;
             return (
               <Popover x={rowMenu.x} y={rowMenu.y} width={220} label={`${f.name || "Field"} actions`} onClose={closeRowMenu}>
-                <MenuItem icon="up" disabled={saving || i === 0} onClick={() => { closeRowMenu(); setFields((fs) => moveEntry(fs, i, -1)); }}>Move up</MenuItem>
-                <MenuItem icon="down" disabled={saving || i === fields.length - 1} onClick={() => { closeRowMenu(); setFields((fs) => moveEntry(fs, i, 1)); }}>Move down</MenuItem>
+                <MenuItem icon="up" disabled={saving || i === 0} onClick={() => { closeRowMenu(); setFields((fs) => moveEntry(fs, i, -1)); sayPlace(f.name || "Field", i, fields.length); }}>Move up</MenuItem>
+                <MenuItem icon="down" disabled={saving || i === fields.length - 1} onClick={() => { closeRowMenu(); setFields((fs) => moveEntry(fs, i, 1)); sayPlace(f.name || "Field", i + 2, fields.length); }}>Move down</MenuItem>
                 <MenuItem icon={f.hidden ? "eye" : "eyeoff"} disabled={saving}
                   onClick={() => { closeRowMenu(); setFields((fs) => fs.map((x, k) => (k === i ? { ...x, hidden: !x.hidden } : x))); }}>{f.hidden ? "Show again" : "Hide on cards and sheet"}</MenuItem>
                 <MenuSep />
@@ -346,8 +351,8 @@ export function BoardSettings({ api, data, today, onClose, onSaved }: { api: Boa
           const n = tasksIn(c.id);
           return (
             <Popover x={rowMenu.x} y={rowMenu.y} width={220} label={`${c.name || "Column"} actions`} onClose={closeRowMenu}>
-              <MenuItem icon="up" disabled={saving || i === 0} onClick={() => { closeRowMenu(); setColumns((cs) => moveEntry(cs, i, -1)); }}>Move up</MenuItem>
-              <MenuItem icon="down" disabled={saving || i === columns.length - 1} onClick={() => { closeRowMenu(); setColumns((cs) => moveEntry(cs, i, 1)); }}>Move down</MenuItem>
+              <MenuItem icon="up" disabled={saving || i === 0} onClick={() => { closeRowMenu(); setColumns((cs) => moveEntry(cs, i, -1)); sayPlace(c.name || "Column", i, columns.length); }}>Move up</MenuItem>
+              <MenuItem icon="down" disabled={saving || i === columns.length - 1} onClick={() => { closeRowMenu(); setColumns((cs) => moveEntry(cs, i, 1)); sayPlace(c.name || "Column", i + 2, columns.length); }}>Move down</MenuItem>
               <MenuSep />
               <MenuItem icon="trash" danger disabled={saving || columns.length <= 1 || n > 0} sub={n > 0 ? n === 1 ? "Move its task out first" : `Move its ${n} tasks out first` : undefined}
                 onClick={() => { closeRowMenu(); setColumns((cs) => cs.filter((_, k) => k !== i)); focusRow("column", i); }}>Remove column</MenuItem>
@@ -521,7 +526,7 @@ function FieldEditor({ def, isNew, others, onCancel, onDone }: { def: FieldDef; 
         <Checkbox checked={!!d.hidden} onChange={(v) => set({ hidden: v })} label="Hidden" sub="Not shown on the board or in tasks. Values are kept." />
       </details>
       {d.hidden && d.required && <Pill kind="warn" icon="warn">A hidden field is not asked for, even when required.</Pill>}
-      {dismissHint && <p class="muted" role="status">Choose {isNew ? "Add field" : "Done"} to keep these field edits or Cancel to discard them.</p>}
+      {dismissHint && <p class="muted" role="alert">Choose {isNew ? "Add field" : "Done"} to keep these field edits or Cancel to discard them.</p>}
     </Dialog>
   );
 }

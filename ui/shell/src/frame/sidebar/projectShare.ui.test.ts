@@ -116,6 +116,7 @@ describe("sharing in a team's project", () => {
     await settle();
     await share(note);
     expect($(".pj-give-text")?.textContent).toBe("Launch list\n- posters");
+    expect([$(".pj-give-text")?.getAttribute("tabindex"), $(".pj-give-text")?.getAttribute("aria-label")]).toEqual(["0", "What is shared"]);
     await press(button("Share"));
     expect(server.map((s) => s.content)).toEqual(["Launch list\n- posters"]);
     vi.mocked(api.invoke).mockResolvedValue({ status: "ok", output: { note: { id: "n", title: "Launch list", text: "Launch list\n- flyers" } }, invocation: "i" } as never);
@@ -140,6 +141,7 @@ describe("sharing in a team's project", () => {
     expect(openUrl).toHaveBeenCalledWith("https://venue.test/", B);
     await press(minutes?.querySelector(".sb-r"));
     expect($(".pj-read-sheet pre")?.textContent).toBe("<b>We agreed</b>");
+    expect([$(".pj-read-sheet pre")?.getAttribute("tabindex"), $(".pj-read-sheet pre")?.getAttribute("aria-label")]).toEqual(["0", "Minutes"]);
     await press(venue?.querySelector('[aria-label^="Keep Venue"]'));
     expect(currentProject.value?.items.map((i) => i.url)).toEqual(["https://venue.test/"]);
     expect(sent()).toEqual([]);

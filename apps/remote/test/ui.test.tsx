@@ -193,6 +193,16 @@ describe("desktop Touch Bar and Control Deck", () => {
     expect(byLabel("What the agent may do").textContent).toBe("Look onlyAsk firstMake changes");
   });
 
+  it("sets what the agent may do with the arrow keys, from one Tab stop", async () => {
+    await mountDesktop();
+    const choices = () => [...byLabel("What the agent may do").querySelectorAll<HTMLElement>('[role="radio"]')];
+    expect(choices().map((c) => c.tabIndex)).toEqual([-1, 0, -1]);
+    const press = async (key: string) => { await act(async () => { byLabel("What the agent may do").querySelector('[aria-checked="true"]')!.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true })); }); await flush(); };
+    await press("ArrowLeft");
+    expect(acts("set_agent_mode")).toEqual([{ op: "set_agent_mode", mode: "read" }]);
+    expect(choices().map((c) => c.getAttribute("aria-checked"))).toEqual(["true", "false", "false"]);
+  });
+
   it("switches the focused app from the App Switcher and back to Follow Active", async () => {
     await mountDesktop();
     await click(host.querySelector(".app-pill")!);

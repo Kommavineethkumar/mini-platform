@@ -381,6 +381,9 @@ function bootRuntime(win: Window & { __mb?: unknown }, config: BootConfig, makeQ
           const rows = Array.from(data, ([key, value]) => ({ key, value })).filter((r) => r.key.startsWith(prefix));
           return { entries: rows.slice(0, Number(args.limit ?? rows.length)) };
         }
+        // What Mini answers for more than one `getPrefix` holds: without these a preview would show the first 2,000 records as all of them.
+        if (op === "list") return { keys: Array.from(data.keys()).filter((k) => k.startsWith(String(args.prefix ?? ""))).sort() };
+        if (op === "getMany") return { values: Object.fromEntries(((args.keys ?? []) as string[]).filter((k) => data.has(k)).map((k) => [k, data.get(k)])) };
         if (op === "setMany") for (const [k, v] of Object.entries((args.entries ?? {}) as object)) data.set(k, v);
         if (op === "deleteMany") for (const k of (args.keys ?? []) as string[]) data.delete(k);
         return { ok: true };

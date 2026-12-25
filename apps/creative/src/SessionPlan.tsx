@@ -1,7 +1,7 @@
 // Session plan (Labs, hostPlan.ts): the path of steps under the live bar, what the host presses to move the room along,
 // and the small dialog where the host lays the steps out.
 import type { JSX } from "preact";
-import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Dialog, Field, Icon, IconButton, MenuItem, MenuSep, Popover, Select, useLiveSession } from "@mini/kit";
 import { mini, type LiveSession } from "@mini/sdk";
 import {
@@ -204,12 +204,25 @@ function PlanEditor({ kind, steps, fresh = false, onSave, onClose }: {
   const problems = draft.map((s) => (stepNameOk(s.name.trim()) ? null : s.name.trim() === "" ? "Give the step a name." : `Keep it under ${PLAN_LIMITS.name} characters, on one line.`));
   const ok = draft.length > 0 && problems.every((p) => p === null);
   const set = (i: number, patch: Partial<PlanStep>): void => setDraft((d) => d.map((s, j) => (j === i ? { ...s, ...patch } : s)));
-  const swap = (i: number, j: number): void => setDraft((d) => {
-    if (j < 0 || j >= d.length) return d;
-    const n = [...d];
-    [n[i], n[j]] = [n[j] as PlanStep, n[i] as PlanStep];
-    return n;
-  });
+  const swap = (i: number, j: number): void => {
+    if (j < 0 || j >= draft.length) return;
+    movedTo.current = { row: j, up: j < i };
+    setDraft((d) => {
+      const n = [...d];
+      [n[i], n[j]] = [n[j] as PlanStep, n[i] as PlanStep];
+      return n;
+    });
+  };
+  // The keyboard goes with the step that moved: it stayed on the row, so a second press moved the other step back.
+  const rows = useRef<HTMLOListElement>(null), movedTo = useRef<{ row: number; up: boolean } | null>(null);
+  useLayoutEffect(() => {
+    const m = movedTo.current;
+    movedTo.current = null;
+    if (!m) return;
+    const [up, down] = rows.current?.children[m.row]?.querySelectorAll<HTMLButtonElement>(".plan-row-acts button") ?? [];
+    const to = m.up ? [up, down] : [down, up];
+    to.find((b) => b && !b.disabled)?.focus();
+  }, [draft]);
   const laneOptions = [{ value: NO_LANE, label: "No lane" }, ...LANES[kind].map((l) => ({ value: l.id, label: l.title }))];
   const minuteOptions = STEP_MINUTES.map((m) => ({ value: String(m), label: `${m} min` }));
   return (
@@ -223,7 +236,7 @@ function PlanEditor({ kind, steps, fresh = false, onSave, onClose }: {
           <Button kind="primary" disabled={!ok} onClick={() => onSave(draft.map((s) => ({ ...s, name: s.name.trim() })))}>{fresh ? "Save the plan" : "Save"}</Button>
         </>
       )}>
-      <ol class="plan-rows">
+      <ol ref={rows} class="plan-rows">
         {draft.map((s, i) => (
           <li key={i} class="plan-row">
             <span class="plan-row-n" aria-hidden="true">{i + 1}</span>

@@ -290,3 +290,17 @@ it("says how far the reading is, and lets go of everything when it closes", asyn
   // What was held in memory is let go with the view.
   expect(work.disposed).toBe(before + 1);
 });
+
+it("says which photo the arrows went to, and what a number key picked", async () => {
+  await mount(); await open();
+  await press(button("Choose the good ones")); await settle();
+  const said = view()?.querySelector('[role="status"]');
+  await key("ArrowRight");
+  expect(said?.textContent).toBe("Photo, 2 of 5. 7 to go.");
+  await key("ArrowRight");
+  expect(said?.textContent).toBe("3 photos of the same moment, 3 of 5. 7 to go.");
+  await key("2");
+  expect(said?.textContent).toBe("Photo 2 picked. 7 to go.");
+  await key("2");
+  expect(said?.textContent).toBe("Photo 2 not picked. 7 to go.");
+});

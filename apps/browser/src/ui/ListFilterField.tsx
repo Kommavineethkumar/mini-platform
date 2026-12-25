@@ -41,7 +41,8 @@ export function ListFilterField({ value, onInput, label, placeholder, count }: {
           if (e.key !== "Escape" || !value || e.isComposing || e.keyCode === 229) return;
           e.preventDefault(); e.stopPropagation(); onInput("");
         }} />
-      {count && <span class="lff-count" aria-live="polite">{count}</span>}
+      {/* Always here: a live region that arrives together with its words is often not read out. */}
+      <span class={count ? "lff-count" : "sr-only"} aria-live="polite">{count}</span>
       {!value && <span class="lff-key" aria-hidden="true">/</span>}
     </div>
   );
