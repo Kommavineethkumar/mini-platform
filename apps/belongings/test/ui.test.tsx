@@ -307,6 +307,15 @@ describe("one thing", () => {
     expect(top()?.textContent).toContain("Lent before");
     expect(top()?.textContent).toContain("1 Dec to 24 December 2026");
   });
+  it("says on its page that a loan was due back, once that day is over", async () => {
+    const { thing } = await run("belongings.add.v1", { name: "Tent" });
+    await run("belongings.lend.v1", { id: thing.id, to: "Ana", since: "2026-12-05", back: "2026-12-19" });
+    await mount({ thing: thing.id });
+    expect(top()?.textContent).toContain("Lent to Ana since 5 Dec, was due back 19 Dec");
+    await run("belongings.lend.v1", { id: thing.id, to: "Ana", back: "2026-12-24", change: true });
+    await act(async () => render(null, root)); await mount({ thing: thing.id });
+    expect(top()?.textContent).toContain("since 5 Dec, due back today");
+  });
   it("copies the serial number with one press", async () => {
     const writeText = vi.fn(async () => {});
     vi.stubGlobal("navigator", { ...navigator, languages: ["en"], language: "en", clipboard: { writeText } });
