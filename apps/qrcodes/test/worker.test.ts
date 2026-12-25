@@ -68,7 +68,7 @@ describe("saving", () => {
   });
   it("deletes, brings back, and undoes a save", async () => {
     const { code, undo } = await run("qrcodes.save.v1", { name: "Menu", text: "https://example.com" });
-    await host.run(worker, undo.action, undo.input);
+    await host.run(worker, undo?.action ?? "none", undo?.input);
     expect((await run("qrcodes.list.v1", {})).codes).toEqual([]);
     expect(await run("qrcodes.restore.v1", { id: code.id })).toEqual({ code });
     const gone = await run("qrcodes.delete.v1", { name: "menu" });
@@ -105,6 +105,29 @@ describe("saving", () => {
     await run("qrcodes.list.v1", {});
     expect(kept()).toEqual([]);
   });
+  it("takes several changes back, the last one first, and each one once", async () => {
+    const { code } = await run("qrcodes.save.v1", { name: "Guest", ...wifi }), text = async () => (await run("qrcodes.make.v1", { id: code.id })).text;
+    const a = await run("qrcodes.change.v1", { id: code.id, password: "first one" }), b = await run("qrcodes.change.v1", { id: code.id, password: "second one" }), gone = await run("qrcodes.delete.v1", { id: code.id });
+    const back = (u: { action: string; input: Record<string, unknown> }) => host.run(worker, u.action, u.input);
+    await expect(back(b.undo)).rejects.toMatchObject({ message: "This code was changed again since. Take that back first." });
+    await back(gone.undo);
+    expect(await text()).toContain("second one");
+    await back(b.undo);
+    expect(await text()).toContain("first one");
+    const c = await run("qrcodes.change.v1", { id: code.id, password: "third one" });
+    await expect(back(b.undo)).rejects.toMatchObject({ code: "not_found" });
+    await back(c.undo);
+    await back(a.undo);
+    expect(await text()).toContain("correct horse");
+    expect(kept()).toEqual([`code:${code.id}`]);
+  });
+  it("saves the same once when an assistant asks twice, and twice when a person does", async () => {
+    const input = { text: "https://example.com" }, ask = () => host.run(worker, "qrcodes.save.v1", input, { actor: { kind: "agent", runId: "r1", appId: "dev.mini.agent" }, task: "r1" } as never);
+    expect(await ask()).not.toHaveProperty("already");
+    expect(await ask()).toMatchObject({ code: { name: "example.com" }, already: true, undo: null });
+    await run("qrcodes.save.v1", input);
+    expect((await run("qrcodes.list.v1", {})).codes).toHaveLength(2);
+  });
   it("leaves junk in storage alone", async () => {
     for (const [i, v] of [null, 5, "x", { id: "a" }].entries()) host.kv.set(`code:${i}`, v);
     expect(await run("qrcodes.list.v1", {})).toEqual({ summary: "0 saved codes", codes: [] });
@@ -129,4 +152,15 @@ describe("the rest of Mini", () => {
     for (const a of found.items.flatMap((i) => i.actions as LauncherAction[])) expect(launcherActionAllowed(manifest, a)).toBe(true);
     expect(JSON.stringify([widget, found])).not.toContain("horse");
   });
+});
+
+it("a deleted code whose day cannot be read is not thrown away early", async () => {
+  const { code } = await run("qrcodes.save.v1", { name: "Wi-Fi", ...wifi });
+  await run("qrcodes.delete.v1", { id: code.id });
+  host.kv.set(`bin:${code.id}`, { ...(host.kv.get(`bin:${code.id}`) as object), at: null });
+  const other = (await run("qrcodes.save.v1", { name: "Menu", kind: "text", text: "Soup" })).code;
+  await run("qrcodes.delete.v1", { id: other.id });
+  expect(kept()).toContain(`bin:${code.id}`);
+  await run("qrcodes.restore.v1", { id: code.id });
+  expect((await run("qrcodes.list.v1", {})).codes.map((c) => c.name)).toContain("Wi-Fi");
 });

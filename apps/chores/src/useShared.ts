@@ -1,6 +1,6 @@
 // The shared chores of the team workspace or project in front (shared.ts has the rules), and every change to them. In a personal
 // workspace nothing is opened.
-import type { CollabScope } from "@mini/sdk";
+import type { CollabRoom, CollabScope } from "@mini/sdk";
 import { useEffect, useMemo, useRef } from "preact/hooks";
 import { nameTaken, newChore, parseLater, parseNote, parsePast, problem, putOffTo, withFields, type ChoreFields, type PutOffBy } from "./core";
 import {
@@ -79,12 +79,16 @@ const plain = (e: unknown): Error => {
   return e instanceof Error ? e : new Error("That did not work. Try again.");
 };
 
+/** What was taken off the list lately, the newest first. */
+export const goneOf = (entries: readonly SharedEntry[]): Shared["gone"] =>
+  entries.flatMap((e) => { const f = e.value as FactsValue; return keyOf(e.id)?.kind === "c" && f.gone ? [{ id: e.id.slice(2), name: f.name, on: f.gone }] : []; }).sort((a, b) => (a.on < b.on ? 1 : -1));
+
 /** Undefined in a personal workspace. `today` is "" until the page knows the day. */
 export function useShared(team: CollabScope | undefined, today: string): Shared | undefined {
   const { room, rs, unopened } = useTeamRoom<SharedValue>(ROOM, team?.key, entryProblem);
   const entries = rs.entries as readonly SharedEntry[], meId = team?.self?.id;
   const list = useMemo(() => (room && today && rs.status !== "loading" ? readShared(entries, meId, today) : null), [room, entries, meId, today, rs.status]);
-  const gone = useMemo(() => entries.flatMap((e) => { const f = e.value as FactsValue; return keyOf(e.id)?.kind === "c" && f.gone ? [{ id: e.id.slice(2), name: f.name, on: f.gone }] : []; }).sort((a, b) => (a.on < b.on ? 1 : -1)), [entries]);
+  const gone = useMemo(() => goneOf(entries), [entries]);
 
   const away = useMemo(() => (today ? awayOf(entries, meId, today) : undefined), [entries, meId, today]);
 
@@ -104,6 +108,32 @@ export function useShared(team: CollabScope | undefined, today: string): Shared 
 
   if (!team?.self) return undefined;
   const me = { id: team.self.id, name: myName(team.self.name) };
+  return {
+    place: placeName(team), me, list, entries, gone,
+    mayWrite: !!room && !rs.readOnly && rs.status !== "access-removed" && rs.status !== "closed",
+    live: rs.status === "live", offline: rs.status === "offline", unreachable: unopened,
+    ...(away ? { away } : {}), takesTurns: !!list?.some((c) => c.line.some((p) => p.id === me.id)),
+    ...sharedChanges({ room, me, list, entries, gone, today }),
+  };
+}
+
+/** What a change is made to: the page's room and what was read from it, or those an agent's request opened (teamAction.ts). */
+export interface ChangesOn {
+  /** An agent did it, not a hand on this page: nothing is said of it as what the person does here. */
+  quiet?: boolean;
+  room: ChoresRoom | undefined;
+  me: Person;
+  list: readonly SharedChore[] | null;
+  entries: readonly SharedEntry[];
+  gone: Shared["gone"];
+  today: string;
+}
+export type ChoresRoom = Pick<CollabRoom<SharedValue, never>, "batch" | "get" | "entries">;
+export type SharedChanges = Omit<Shared, "place" | "me" | "list" | "entries" | "gone" | "mayWrite" | "live" | "offline" | "unreachable" | "away" | "takesTurns">;
+
+/** Every change to the shared chores. Each goes to the room first, and answers with the way back. */
+export function sharedChanges({ quiet, room, me, list, entries, gone, today }: ChangesOn): SharedChanges {
+  const say: typeof told = quiet ? () => {} : told;
   const run = async (ops: SharedOp[]) => {
     if (!room) throw problem("The shared chores are still opening. Try again in a moment.");
     try { await room.batch(ops); } catch (e) { throw plain(e); }
@@ -148,10 +178,6 @@ export function useShared(team: CollabScope | undefined, today: string): Shared 
   const noteOf = (c: SharedChore, day: string) => c.history.find((h) => h.mine && h.day === day)?.note ?? "";
 
   return {
-    place: placeName(team), me, list, entries, gone,
-    mayWrite: !!room && !rs.readOnly && rs.status !== "access-removed" && rs.status !== "closed",
-    live: rs.status === "live", offline: rs.status === "offline", unreachable: unopened,
-    ...(away ? { away } : {}), takesTurns: !!list?.some((c) => c.line.some((p) => p.id === me.id)),
     setAway: (to) => {
       const at = awayId(me.id), times = awayTimes(now(at) as AwayValue | undefined, to, today);
       return times.length ? put(at, { name: me.name, times }) : take(at);
@@ -162,7 +188,7 @@ export function useShared(team: CollabScope | undefined, today: string): Shared 
       checkRoom((list?.length ?? 0) + gone.length);
       const parts = readParts(fields.parts ?? "");
       await run([{ op: "set", id: factsId(chore.id), value: { ...factsOf(chore), ...(parts.length ? { parts } : {}) } }]);
-      told(chore.id, "", "added a chore");
+      say(chore.id, "", "added a chore");
       return { id: chore.id, name: chore.name, back: takeBack([chore.id]) };
     },
     async addMany(all) {
@@ -173,7 +199,7 @@ export function useShared(team: CollabScope | undefined, today: string): Shared 
       for (const c of made) taken(c.name);
       checkRoom((list?.length ?? 0) + gone.length, made.length);
       await run(made.map((c) => ({ op: "set", id: factsId(c.id), value: factsOf(c) })));
-      told("", "", made.length === 1 ? "added a chore" : `added ${made.length} chores`);
+      say("", "", made.length === 1 ? "added a chore" : `added ${made.length} chores`);
       const ids = made.map((c) => c.id);
       return { ids, back: takeBack(ids) };
     },
@@ -184,25 +210,25 @@ export function useShared(team: CollabScope | undefined, today: string): Shared 
       const cur = now(factsId(c.chore.id)) as FactsValue | undefined;
       if (fields.rhythm !== undefined && cur && (cur.every !== c.facts.every || cur.unit !== c.facts.unit)) throw problem(FIRST, "conflict");
       const back = await change(c.chore.id, (f) => { const had = typed ?? f.parts; return { ...unknownOf(f), ...factsOf(next), log: f.log, ...(had?.length ? { parts: had } : {}), ...(f.putOff ? { putOff: f.putOff } : {}), ...(f.gone ? { gone: f.gone } : {}) }; }, c.facts);
-      told(c.chore.id, "changed it", "changed a chore");
+      say(c.chore.id, "changed it", "changed a chore");
       return back;
     },
     putOff: async (c, by) => {
       const to = by && (typeof by === "string" ? putOffTo(c.row, by, today) : parseLater(c.chore, by.to, today));
       const back = await change(c.chore.id, ({ putOff: _was, ...f }) => (to ? { ...f, putOff: { to, from: c.round || null } } : f));
-      told(c.chore.id, to ? "put it off" : "put it back on its usual day", to ? "put a chore off" : "put a chore back on its usual day");
+      say(c.chore.id, to ? "put it off" : "put it back on its usual day", to ? "put a chore off" : "put a chore back on its usual day");
       return back;
     },
     pause: async (c, yes) => {
       const back = await change(c.chore.id, ({ paused: _p, pausedBy: _b, ...f }) => (yes ? { ...f, paused: true, pausedBy: { ...me, day: today } } : f));
-      told(c.chore.id, yes ? "paused it" : "turned it on again", yes ? "paused a chore" : "turned a chore on again");
+      say(c.chore.id, yes ? "paused it" : "turned it on again", yes ? "paused a chore" : "turned a chore on again");
       return back;
     },
     done: async (c, when = today, words = "") => {
       const note = parseNote(words), on = parsePast(when, today), id = doneId(c.chore.id, on, me.id), was = day(id);
       // Done on a day before the last one: the parts ticked since are not of that time.
       await run(doneOps(entries, c.chore.id, on, me, note || noteOf(c, on), on === today || on > c.round ? partners(c, me.id) : was?.with));
-      told(c.chore.id, "did it", "did a chore");
+      say(c.chore.id, "did it", "did a chore");
       return () => run([was === undefined ? { op: "del", id } : { op: "set", id, value: was }]);
     },
     tick: async (c, part, yes) => {
@@ -218,14 +244,14 @@ export function useShared(team: CollabScope | undefined, today: string): Shared 
         // Two people may tick the last two parts at once, each before they saw the other's. Whoever's tick came last finishes it for both.
         const seen = newest(), last = room?.entries().filter((e) => { const k = keyOf(e.id); return k?.kind === "p" && k.chore === c.chore.id; }).sort((a, b) => b.seq - a.seq)[0];
         if (seen?.round !== at.round || last?.id !== id || !seen.parts.every((p) => p.by.length)) {
-          told(c.chore.id, "did a part of it", "did a part of a chore");
+          say(c.chore.id, "did a part of it", "did a part of a chore");
           return undefined;
         }
         at = seen;
       }
       const doneAt = doneId(c.chore.id, today, me.id), had = day(doneAt);
       await run([{ op: "set", id, value }, ...doneOps(entries, c.chore.id, today, me, noteOf(c, today), partners(at, me.id))]);
-      told(c.chore.id, "did it", "did a chore");
+      say(c.chore.id, "did it", "did a chore");
       return () => run([was === undefined ? { op: "del", id } : { op: "set", id, value: was }, had === undefined ? { op: "del", id: doneAt } : { op: "set", id: doneAt, value: had }]);
     },
     changeDone: async (c, of, to) => {
@@ -240,7 +266,7 @@ export function useShared(team: CollabScope | undefined, today: string): Shared 
     },
     async join(c) {
       const back = await put(turnId(c.chore.id, me.id), { name: me.name, since: Date.now() });
-      told(c.chore.id, "takes turns now", "takes turns on a chore now");
+      say(c.chore.id, "takes turns now", "takes turns on a chore now");
       return back;
     },
     leave: (c) => take(turnId(c.chore.id, me.id)),
@@ -249,7 +275,7 @@ export function useShared(team: CollabScope | undefined, today: string): Shared 
       if (!mine) throw problem("You do not take turns on this one.");
       const { ask: _asked, ...rest } = mine;
       const back = await put(id, { ...rest, name: me.name, to: { id: to.id, name: to.name, round: c.round, at: Date.now() } });
-      told(c.chore.id, "passed the turn on", "passed a turn on");
+      say(c.chore.id, "passed the turn on", "passed a turn on");
       return back;
     },
     askForHand: async (c, words) => {
@@ -257,7 +283,7 @@ export function useShared(team: CollabScope | undefined, today: string): Shared 
       if (!mine) throw problem("You do not take turns on this one.");
       const { ask: _asked, ...rest } = mine, note = words === null ? "" : parseNote(words);
       const back = await put(id, words === null ? rest : { ...rest, name: me.name, ask: { round: c.round, ...(note ? { note } : {}) } });
-      if (words !== null) told(c.chore.id, "asks for a hand", "asks for a hand with a chore");
+      if (words !== null) say(c.chore.id, "asks for a hand", "asks for a hand with a chore");
       return back;
     },
     help: async (c, yes) => {
@@ -267,7 +293,7 @@ export function useShared(team: CollabScope | undefined, today: string): Shared 
       const at = room ? readShared(room.entries() as SharedEntry[], me.id, today).find((x) => x.chore.id === c.chore.id) : c;
       if (!at?.asks) throw problem(at?.helps ? `${at.turn?.name} does it already.` : "Nobody asks for a hand with this any more.", "conflict");
       const back = await put(id, { name: me.name, for: at.asks.by.id, round: at.round });
-      told(c.chore.id, "does it this time", "does a chore for someone");
+      say(c.chore.id, "does it this time", "does a chore for someone");
       return back;
     },
     onIt: async (c, yes) => {
@@ -277,7 +303,7 @@ export function useShared(team: CollabScope | undefined, today: string): Shared 
       const at = (room && readShared(room.entries() as SharedEntry[], me.id, today).find((x) => x.chore.id === c.chore.id)) || c;
       if (at.on && at.on.id !== me.id) throw problem(`${at.on.name} is on it already.`, "conflict");
       const back = await put(id, { name: me.name, day: today, round: at.round });
-      told(c.chore.id, "is on it", "is on a chore");
+      say(c.chore.id, "is on it", "is on a chore");
       return back;
     },
     leaveNote: async (c, words) => {
@@ -286,14 +312,14 @@ export function useShared(team: CollabScope | undefined, today: string): Shared 
       const note = parseNote(words);
       if (!note) throw problem("Write what the next person should know.");
       const back = await put(id, { name: me.name, day: today, note });
-      told(c.chore.id, "left a note for next time", "left a note on a chore");
+      say(c.chore.id, "left a note for next time", "left a note on a chore");
       return back;
     },
     thank: (c, day) => put(thanksId(c.chore.id, day, me.id), { name: me.name }),
     async takeOff(c) {
       const back = await change(c.chore.id, (f) => ({ ...f, gone: today }));
       // Not on its own page: there is nothing left to open there.
-      told(c.chore.id, "", "took a chore off the list");
+      say(c.chore.id, "", "took a chore off the list");
       return back;
     },
     bringBack: async (id) => { checkRoom(list?.length ?? 0); await change(id, ({ gone: _g, ...f }) => f); },

@@ -72,6 +72,15 @@ describe("linking a bill to its note and its event", () => {
     expect(JSON.stringify([...kv])).not.toMatch(/Rent/);
     expect((kv.get("linked-items") as any).pairs).toEqual([[expect.any(String), BILLS, "mine:b1", NOTES, "mine:n1", expect.any(Number)]]);
   });
+  it("a link that cannot be read stays with the others, and links that cannot be read are left alone", async () => {
+    const odd = { from: [BILLS, "mine:b2"], to: [NOTES, "mine:n1"] }, newer = { v: 2, links: [odd] };
+    kv.set("linked-items", { v: 1, pairs: [odd] });
+    await link({ item: RENT, to: [{ app: NOTES, id: "n1" }] });
+    expect((kv.get("linked-items") as { pairs: unknown[] }).pairs).toEqual([expect.arrayContaining([BILLS, "mine:b1"]), odd]);
+    kv.set("linked-items", newer);
+    await expect(link({ item: RENT, to: [{ app: NOTES, id: "n1" }] })).rejects.toThrow("could not be read. Nothing was changed");
+    expect(kv.get("linked-items")).toEqual(newer);
+  });
   it("links twice without a second link, whichever end it starts from", async () => {
     await link({ item: RENT, to: [{ app: NOTES, id: "n1" }] });
     const again = await link({ item: { app: NOTES, id: "n1" }, to: [RENT, RENT] });

@@ -10,6 +10,7 @@ import worker from "../src/worker";
 import type { UnderWay } from "../src/workout";
 import { mismatch } from "./schema";
 
+const AGENT = { actor: { kind: "agent", runId: "r1", appId: "dev.mini.agent" }, task: "r1" } as never;
 let host: TestHost, restore: () => void;
 const start = (now = new Date(2026, 11, 23, 10), kv: Record<string, unknown> = { setup: { v: 1, weight: "kg", distance: "km", rest: 0 } }): void => {
   host = createTestHost({ manifest, now, kv });
@@ -31,7 +32,7 @@ const refusal = async <K extends keyof Actions & string>(action: K, input: unkno
   expect(JSON.stringify([...host.kv])).toBe(before);
   return message;
 };
-const undo = async (u: { action: string; input: Record<string, unknown> } | undefined): Promise<unknown> => { if (!u) throw new Error("no undo"); return run(u.action as keyof Actions, u.input as never); };
+const undo = async (u: { action: string; input: Record<string, unknown> } | null | undefined): Promise<unknown> => { if (!u) throw new Error("no undo"); return run(u.action as keyof Actions, u.input as never); };
 const log = async (text: string): Promise<string> => (await run("workouts.log.v1", { text })).workout.id;
 const recent = async (): Promise<string[]> => (await run("workouts.recent.v1", {})).workouts.map((w) => `${w.date.slice(5)} ${w.title}: ${w.exercises.map((e) => e.text).join("; ")}`);
 const kg = (weight: number, reps: number) => ({ weight, weightUnit: "kg" as const, reps });
@@ -363,6 +364,15 @@ describe("setup, the table, the launcher and the widget", () => {
     expect(host.calls.filter((c) => JSON.stringify(c).includes("2025-"))).toEqual([]);
     expect((await run("workouts.exercise.history.v1", { id: "squat" })).count).toBe(1680);
   });
+});
+
+it("writes the same workout down once when an assistant asks twice, and twice when a person does", async () => {
+  const input = { text: "ran 5 km in 28 min" }, ask = (): Promise<unknown> => worker["workouts.log.v1"](input, host.ctxFor(AGENT)) as Promise<unknown>;
+  expect(await ask()).not.toHaveProperty("already");
+  expect(await ask()).toMatchObject({ message: "That workout is written down already.", already: true, undo: null });
+  expect((await run("workouts.recent.v1", {})).workouts).toHaveLength(1);
+  await run("workouts.log.v1", input);
+  expect((await run("workouts.recent.v1", {})).workouts).toHaveLength(2);
 });
 
 describe("workouts.linked.items.v1", () => {

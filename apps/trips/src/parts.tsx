@@ -148,15 +148,22 @@ export function useOpened(on = true): boolean {
 }
 
 /** Saving from a form: one at a time, and a problem stays in the form, beside what was typed. `wrong` is for the field that the
- *  problem is about, when that field is empty; the note takes `errorId`. */
+ *  problem is about, when that field is empty: it takes the focus, so the next key fills it in. The note takes `errorId`. */
 export function useSaving(work: () => Promise<void>): { busy: boolean; error: string; errorId: string; wrong: (value: string) => { invalid: boolean; describedBy: string }; save: () => void } {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const going = useRef(false), errorId = useFieldId("tr-error");
+  /** How often it could not be saved: the same problem twice brings the focus back twice. */
+  const [failed, setFailed] = useState(0);
+  useEffect(() => {
+    if (!failed) return;
+    const field = document.querySelector<HTMLElement>(`[aria-invalid="true"][aria-describedby~="${errorId}"]`);
+    (field?.matches("input, textarea, select, [tabindex]") ? field : field?.querySelector<HTMLElement>("input, [tabindex]"))?.focus();
+  }, [failed]);
   const save = async () => {
     if (going.current) return;
     going.current = true; setBusy(true); setError("");
-    try { await work(); } catch (e) { setError(explain(e)); setBusy(false); }
+    try { await work(); } catch (e) { setError(explain(e)); setBusy(false); setFailed((n) => n + 1); }
     going.current = false;
   };
   return { busy, error, errorId, wrong: (value) => ({ invalid: !!error && !value.trim(), describedBy: errorId }), save: () => void save() };

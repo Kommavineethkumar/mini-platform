@@ -96,7 +96,7 @@ describe("handing a call on", () => {
     await M.openInTests(first());
     expect(M.noTests.peek()).toBe(true);
     M.getTests();
-    expect(ui.openView).toHaveBeenCalledWith({ app: "core", view: "library", params: { appId: "dev.mini.testing" } });
+    expect(ui.openView).toHaveBeenCalledWith({ app: "core", view: "library", params: { tab: "apps", show: "dev.mini.testing" } });
     h.invoke = async () => { throw { code: "request_denied" }; };
     await M.openInTests(first());
     expect([M.noTests.peek(), ui.toastError.mock.calls.length]).toEqual([false, 1]);

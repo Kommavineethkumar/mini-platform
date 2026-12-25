@@ -11,6 +11,7 @@ import { MAX_TEXT } from "../core";
 import { addedText } from "../capture/add";
 import { MAX_SELECTION, kept, parseCapture, type Capture } from "../capture/capture";
 import { citesOf } from "../sources/parse";
+import { oddRows } from "../unread";
 
 export const BESIDE_KEY = "beside:notes";
 /** What the last add put in, so its Undo takes out exactly that. */
@@ -78,6 +79,9 @@ export const notebookFor = (all: readonly Notebook[], key: string, home?: Home):
 export const withoutNotebook = (all: readonly Notebook[], key: string, home: Home): Notebook[] => all.filter((n) => n.key !== key || !lives(n, home));
 export const withNotebook = (all: readonly Notebook[], n: Notebook): Notebook[] =>
   [n, ...withoutNotebook(all, n.key, { room: !!n.room, ...(n.project ? { project: n.project } : {}) })].slice(0, MOST);
+
+/** What to store in place of `stored`. A choice in it that cannot be read stays; throws when none of them can be. */
+export const notebooksOver = (stored: unknown, next: readonly Notebook[]): unknown[] => [...next, ...oddRows(stored, (r) => notebooksOf([r]).length > 0, "The notes you chose for pages and PDFs")];
 
 // ---------------------------------------------------------------- the words
 

@@ -240,16 +240,22 @@ export function stuckNote(reason: string, title: (action: string) => string | un
 const INTENT = /^(?:ok(?:ay)?[,.]?\s+|sure[,.]?\s+|now\s+|first[,.]?\s+|next[,.]?\s+)*(?:let me|i['’]ll|i will|i am going to|i['’]m going to|i['’]m now going to|i need to|i['’]ll now)\b(?!\s+(?:not|never|no longer|always)\b)/i;
 const TO_THE_PERSON = /^(?:let me know|i['’]ll (?:be|wait|need)|i will (?:be|wait|need))\b/i;
 
+/** What Mini does later by itself, once a step has set it: a word to the person at a time, or when something happens. */
+const LATER = /^(?:ok(?:ay)?[,.]?\s+|and\s+)*(?:i['’]ll|i will|i am going to|i['’]m going to)\s+(?:also\s+|then\s+)?(?:remind|tell|notify|ping|nudge|alert|wake|message)\s+you\b|^(?:i['’]ll|i will)\s+(?:also\s+|then\s+)?let you know\b/i;
+const SETS_LATER = /\.(?:reminder\.(?:set|list)|routine\.(?:create|update|resume|list))\./;
+
 /**
  * True when a reply's last sentence announces something the model is about to do ("Let me do that now.") instead of
  * reporting what happened. Nothing runs after a reply ends, so such a reply is a promise nobody keeps. A question, or
  * a sentence addressed to the person ("Let me know…", "I'll wait…"), is not one.
+ * Nor is "I'll remind you at ten" once a step of this run (`steps`) set or read that reminder: Mini keeps that one.
  */
-export function promisesAction(text: string): boolean {
+export function promisesAction(text: string, steps: readonly Step[] = []): boolean {
   const trimmed = text.trim();
   if (!trimmed || /\?\s*$/.test(trimmed)) return false;
   const sentences = trimmed.split(/(?<=[.!:…])\s+|\n+/).map((part) => part.trim()).filter(Boolean);
   const last = sentences[sentences.length - 1] ?? "";
+  if (LATER.test(last) && steps.some((s) => s.status === "ok" && !s.simulated && !s.blocked && !s.takenBack && SETS_LATER.test(s.action ?? ""))) return false;
   return INTENT.test(last) && !TO_THE_PERSON.test(last);
 }
 
