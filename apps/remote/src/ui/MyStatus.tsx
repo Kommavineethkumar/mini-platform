@@ -1,6 +1,6 @@
 // "Your status" on the paired phone: what the person's team sees of how things are with them. One button until it is pressed, as on the
 // computer (ui/shell/src/frame/MyStatus.tsx). Only on a paired phone. The computer writes it. The pure part is ../mystatus.ts.
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useRef } from "preact/hooks";
 import { Button, Chip, ChipGroup, Field, Select, useMakesRoom } from "@mini/kit";
 import { MYSTATUS_TEXT_MAX, type StatusDigest, type StatusPress, type StatusUntil, type StatusWire } from "../mystatus";
 import type { RemoteCommandResult } from "../protocol";

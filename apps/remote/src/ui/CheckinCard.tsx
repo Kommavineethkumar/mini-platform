@@ -1,6 +1,6 @@
 // "Check-in" on the paired phone: a check-in for the project that is in front on the computer, started from the person's own tasks. One
 // row until it is pressed. Only on a paired phone. The computer drafts and posts. The pure part is ../checkinpad.ts.
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useRef } from "preact/hooks";
 import { Button, Segmented, TextArea } from "@mini/kit";
 import { CHECKIN_TEXT_MAX, HEALTHS, PARTS, saysNothing, type CheckinDigest, type CheckinWire, type Health, type Words } from "../checkinpad";
 import type { RemoteCommandResult } from "../protocol";

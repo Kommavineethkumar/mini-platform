@@ -28,6 +28,7 @@ import { BotCreate } from "./bots/Create";
 import { errText } from "./bots/actions";
 import { useChangeCheck } from "./bots/useChangeCheck";
 import { Confirm } from "./bots/Confirm";
+import { type AskFirst, useAskFirst } from "./bots/useAskFirst";
 import { useKeepFocus } from "./keyFocus";
 import { LoadFailed } from "./bots/LoadFailed";
 import { BLANK_TEMPLATE, templateSeed } from "./bots/draft";
@@ -1147,7 +1148,7 @@ function MemoryTab({ c, s, conv }: { c: Controller; s: UiState; conv: Conversati
   return <div class="bs-card"><MemoryInspector c={c} conv={conv} running={!!s.sessions[conv.id]?.running} /></div>;
 }
 
-function StudioPanels({ c, s, conv, tab, onTab, reload }: { c: Controller; s: UiState; conv: Conversation; tab: BotStudioTab; onTab: (t: BotStudioTab) => void; reload: () => void }) {
+function StudioPanels({ c, s, conv, tab, onTab, reload, hold }: { hold: AskFirst["hold"]; c: Controller; s: UiState; conv: Conversation; tab: BotStudioTab; onTab: (t: BotStudioTab) => void; reload: () => void }) {
   // Profile and Behaviour are always there; the heavier tabs mount when first opened and keep what was typed in them.
   const [seen, setSeen] = useState<BotStudioTab[]>([tab]);
   useEffect(() => { setSeen((v) => (v.includes(tab) ? v : [...v, tab])); }, [tab]);
@@ -1160,6 +1161,8 @@ function StudioPanels({ c, s, conv, tab, onTab, reload }: { c: Controller; s: Ui
   // Which tabs hold changes that are not saved yet, so the strip can say so from any tab; the changes stay in their tabs.
   const [unsaved, setUnsaved] = useState<Partial<Record<BotStudioTab, boolean>>>({});
   const mark = (t: BotStudioTab) => (on: boolean) => setUnsaved((u) => (!!u[t] === on ? u : { ...u, [t]: on }));
+  const waits = Object.values(unsaved).some(Boolean);
+  useEffect(() => { hold(waits); return () => hold(false); }, [waits]);
   const items = STUDIO_TABS.map((t) => ({ value: t.value, label: unsaved[t.value] ? <>{t.label}<span class="bs-tab-mark" aria-hidden="true">•</span><span class="visually-hidden">, unsaved changes</span></> : t.label }));
   // The panels stay mounted (each keeps what was typed in it); the one picked settles into place.
   const panels = useRef<Partial<Record<BotStudioTab, HTMLDivElement | null>>>({});
@@ -1181,13 +1184,14 @@ function StudioPanels({ c, s, conv, tab, onTab, reload }: { c: Controller; s: Ui
 }
 
 /** The master-detail Studio: every bot and the templates on the left, the picked bot (or a new one) on the right. */
-function BotStudioShell({ c, s, botId, tab, given, onSelect, onTab }: { c: Controller; s: UiState; botId: string | undefined; tab: BotStudioTab; given?: Conversation; onSelect: (id: string | undefined) => void; onTab: (t: BotStudioTab) => void }) {
+function BotStudioShell({ c, s, botId, tab, given, onSelect, onTab, ask }: { /** Looks after what is not saved yet. */ ask: AskFirst; c: Controller; s: UiState; botId: string | undefined; tab: BotStudioTab; given?: Conversation; onSelect: (id: string | undefined) => void; onTab: (t: BotStudioTab) => void }) {
   const bots = s.convs.filter((x) => x.bot);
   const { conv, missing, unavailable, reload, retry } = useBot(c, s, botId, given);
   const [bp, setBp] = useState(BLANK_TEMPLATE);
   // Without a bot picked the Studio opens on the fleet; a template, a ready-made bot or "New bot" swaps it for the create flow.
   const [home, setHome] = useState(true);
-  const startNew = (id: string) => { setBp(id); setHome(false); onSelect(undefined); };
+  // A template picked while a new bot is being made only fills in its form.
+  const startNew = (id: string) => (!botId && !home ? setBp(id) : ask.leave(() => { setBp(id); setHome(false); onSelect(undefined); }));
   const goHome = () => { setHome(true); onSelect(undefined); };
   // Another bot, the fleet or the create flow picked: the right side settles into place.
   const main = useRef<HTMLDivElement>(null);
@@ -1204,7 +1208,7 @@ function BotStudioShell({ c, s, botId, tab, given, onSelect, onTab }: { c: Contr
   return (
     <div class="bs-studio">
       <nav class="bs-sidebar" aria-label="Bots and templates" data-bot={botId ? "" : undefined}>
-        <button type="button" class="bsx-home" aria-pressed={!botId && home} onClick={goHome}><Icon name="grid" size={14} /><span>Fleet home</span></button>
+        <button type="button" class="bsx-home" aria-pressed={!botId && home} onClick={() => ask.leave(goHome)}><Icon name="grid" size={14} /><span>Fleet home</span></button>
         <div class="bs-side-head"><span class="lbl">Bots</span><Button size="sm" icon="plus" onClick={() => startNew(BLANK_TEMPLATE)}>New bot</Button></div>
         {bots.length ? (
           <ul ref={list} class="bs-bots">
@@ -1212,7 +1216,7 @@ function BotStudioShell({ c, s, botId, tab, given, onSelect, onTab }: { c: Contr
               const t = botHealthTone(s, b);
               return (
                 <li key={b.id}>
-                  <button type="button" class="bs-bot" aria-current={b.id === botId ? "true" : undefined} onClick={() => onSelect(b.id)}>
+                  <button type="button" class="bs-bot" aria-current={b.id === botId ? "true" : undefined} onClick={() => { if (b.id !== botId) ask.leave(() => onSelect(b.id)); }}>
                     <BotFace s={s} bot={b} size="md" />
                     <span class="bs-bot-text"><b title={b.title}>{b.title}</b><span>{b.botRole || "Assistant"}</span></span>
                     <span class={`bs-dot ${t.tone}`} role="img" aria-label={t.label} title={t.label} />
@@ -1233,8 +1237,8 @@ function BotStudioShell({ c, s, botId, tab, given, onSelect, onTab }: { c: Contr
         </div>
       </nav>
       <div ref={main} class="bs-main">
-        {!botId ? (home ? <FleetHome c={c} s={s} onSelect={onSelect} onStart={startNew} /> : <div class="bs-panel"><BotCreate c={c} s={s} template={bp} onTemplate={setBp} onCreated={onSelect} onCancel={goHome} /></div>)
-          : conv ? <StudioPanels key={conv.id} c={c} s={s} conv={conv} tab={tab} onTab={onTab} reload={reload} />
+        {!botId ? (home ? <FleetHome c={c} s={s} onSelect={onSelect} onStart={startNew} /> : <div class="bs-panel"><BotCreate c={c} s={s} template={bp} onTemplate={setBp} hold={ask.hold} onCreated={onSelect} onCancel={goHome} /></div>)
+          : conv ? <StudioPanels key={conv.id} c={c} s={s} conv={conv} tab={tab} onTab={onTab} reload={reload} hold={ask.hold} />
             : unavailable ? <div class="bs-panel"><LoadFailed what="this bot" reason="" onRetry={retry} /></div>
             : missing ? <div class="muted bs-panel" role="status">This bot no longer exists. Pick another, or start a new one.</div>
               : <div class="muted bs-panel" role="status"><Spinner size={12} /> Loading…</div>}
@@ -1244,15 +1248,17 @@ function BotStudioShell({ c, s, botId, tab, given, onSelect, onTab }: { c: Contr
 }
 
 const STUDIO_WIDTH = 1040;
+const NOT_SAVED = "What you changed here will be lost.";
 
 /** "Bot settings": the Studio, opened on the chat's bot and its Behaviour tab. */
 export function BotSettingsSheet({ c, s, conv, onClose }: { c: Controller; s: UiState; conv: Conversation; onClose: () => void }) {
   const [botId, setBotId] = useState<string | undefined>(conv.id);
   const [tab, setTab] = useState<BotStudioTab>("builder");
+  const ask = useAskFirst(NOT_SAVED), leave = () => ask.leave(onClose);
   return (
-    <Sheet title="Bot settings" sub={conv.title} label="Bot settings" width={STUDIO_WIDTH} onClose={onClose} scrim footer={<Button onClick={onClose}>Close</Button>}>
-      <BotStudioShell c={c} s={s} botId={botId} tab={tab} given={conv} onSelect={(id) => { setBotId(id); if (id) setTab("overview"); }} onTab={setTab} />
-    </Sheet>
+    <><Sheet title="Bot settings" sub={conv.title} label="Bot settings" width={STUDIO_WIDTH} onClose={leave} scrim footer={<Button onClick={leave}>Close</Button>}>
+      <BotStudioShell ask={ask} c={c} s={s} botId={botId} tab={tab} given={conv} onSelect={(id) => { setBotId(id); if (id) setTab("overview"); }} onTab={setTab} />
+    </Sheet>{ask.question}</>
   );
 }
 
@@ -1274,13 +1280,14 @@ export function BotStudioModal({ c, s }: { c: Controller; s: UiState }) {
       if (studioOwner === token) { studioOwner = undefined; [...studioWaiting].forEach((f) => f()); }
     };
   }, []);
+  const ask = useAskFirst(NOT_SAVED);
   if (studioOwner !== token || !s.studioOpen) return null;
-  const close = () => c.closeBotStudio();
+  const close = () => ask.leave(() => c.closeBotStudio());
   const title = s.convs.find((x) => x.id === s.studioBotId)?.title;
   return (
-    <Sheet title={s.studioBotId ? "Bot settings" : "Bots"} sub={title ?? "Your bots, and templates to start from"} label={s.studioBotId ? "Bot settings" : "Bots"} width={STUDIO_WIDTH} onClose={close} scrim footer={<Button onClick={close}>Close</Button>}>
-      <BotStudioShell c={c} s={s} botId={s.studioBotId} tab={s.studioTab} onSelect={(id) => c.openBotStudio(id)} onTab={(t) => c.set({ studioTab: t })} />
-    </Sheet>
+    <><Sheet title={s.studioBotId ? "Bot settings" : "Bots"} sub={title ?? "Your bots, and templates to start from"} label={s.studioBotId ? "Bot settings" : "Bots"} width={STUDIO_WIDTH} onClose={close} scrim footer={<Button onClick={close}>Close</Button>}>
+      <BotStudioShell ask={ask} c={c} s={s} botId={s.studioBotId} tab={s.studioTab} onSelect={(id) => c.openBotStudio(id)} onTab={(t) => c.set({ studioTab: t })} />
+    </Sheet>{ask.question}</>
   );
 }
 

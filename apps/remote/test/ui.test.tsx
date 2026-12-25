@@ -1326,7 +1326,7 @@ describe("declutter: moved controls stay reachable", () => {
 
     it("keeps what is being written while another tab is looked at", async () => {
       await phone(snapshot());
-      const box = () => must<HTMLTextAreaElement>(".live-output textarea, textarea");
+      const box = () => must("textarea") as unknown as HTMLInputElement;
       await type(box(), "Summarise this for");
       await click(must('.m-tabs button[aria-selected="false"]'));
       expect(host.querySelector("textarea")).toBeNull();
