@@ -161,6 +161,7 @@ function TableList({ s, lists, now, onGo }: { s: DbSession; lists: { main: DbTab
       <ul>{main.map(row)}</ul>
       {views.length > 0 && <><h3 class="db-t-h">Views</h3><ul>{views.map(row)}</ul></>}
       {inside.length > 0 && <><button type="button" class="db-t-more" aria-expanded={open || !!typed} onClick={() => setOpen(!open)}><Icon name={open || typed ? "down" : "right"} size={12} />More</button>{(open || !!typed) && <ul>{inside.map(row)}</ul>}</>}
+      {many && <span class="sr-only" role="status">{typed && !main.length && !views.length && !inside.length ? "No table is called that." : ""}</span>}
       {typed && !main.length && !views.length && !inside.length && <p class="db-sub db-t-none">No table is called that.</p>}
       {s.tables?.more && <p class="db-sub db-t-none">Only the first 1,000 tables are listed.</p>}
     </>

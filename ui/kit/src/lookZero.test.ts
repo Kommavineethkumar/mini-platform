@@ -31,6 +31,9 @@ const ADDED_RULES: readonly string[] = [
   '.wg-body:has(+ .wv-state) .wv-s:has(.wv-acts) .wv-metric > .wv-cap, .wg-body:has(+ .wv-state) .wv-s:has(.wv-acts) .wv-progress:has(> .wv-ptext) > .wv-ring{display: none;}',
   // A small widget card with a button leaves its first row out while a state line stands under it (widgets.css).
   ".wg-body:has(+ .wv-state) .wv-s:has(.wv-acts) :is(.wv-first, .wv-when){display: none;}",
+  // A widget card with rows beside its summary keeps its tools in the summary's head, off the first row (widgets.css).
+  '.wg[data-split][data-wlay="side"] > .wg-tools{top: var(--sp-4);right: auto;inset-inline-end: calc(100% - var(--wg-glass-w, 42%) + var(--sp-1));color: var(--wg-ink-3);}',
+  '.wg[data-split][data-wlay="side"]:has(> .wg-tools):is(:hover, :focus-within) .wg-hd{padding-inline-end: 52px;}',
   // A page's picture that turns from before to now, in the Editor and the Agent (pageShot.css).
   ".mini-pageshot{position: relative;display: block;width: 100%;max-height: 300px;padding: 0;border: 0;border-radius: var(--r-md);overflow: hidden;background: var(--fill);cursor: pointer;}",
   '.mini-pageshot::after{content: "";position: absolute;inset: 0;border-radius: inherit;box-shadow: inset 0 0 0 var(--bw) var(--hair);}',

@@ -3,6 +3,7 @@
 import { useEffect, useState } from "preact/hooks";
 import { Avatar, Button, Dialog, Empty, Field, IconButton, Skeleton } from "@mini/kit";
 import type { CollabScope } from "@mini/types";
+import { SaidWhenSettled } from "../pages/common/said";
 import { covered, endMeans, findGuests, guestSummary, placeWords, type Guest, type Stay } from "../state/guests";
 import { closeGuests, endStays, guestsSheet, readGuests } from "../state/guestsStore";
 import { askConfirm } from "../state/store";
@@ -42,7 +43,8 @@ function Guests({ scope }: { scope: CollabScope }) {
         {guests.length > LONG && <Field ariaLabel="Find a guest or a place" placeholder="Find a guest or a place" icon="search" value={q} onInput={setQ} />}
         {found.slice(0, SHOWN).map((g) => <GuestCard key={g.id} g={g} onEnd={(ends) => end(g, ends)} />)}
         {found.length > SHOWN && <p class="who-sees-note">And {found.length - SHOWN} more. Type a name to find somebody.</p>}
-        {!found.length && <p class="who-sees-note" role="status">No guest or place here is called “{q.trim()}”.</p>}
+        <SaidWhenSettled text={!q.trim() ? "" : found.length ? `${found.length} found` : `No guest or place here is called “${q.trim()}”.`} />
+        {!found.length && <p class="who-sees-note">No guest or place here is called “{q.trim()}”.</p>}
       </>}
     </Dialog>
   );

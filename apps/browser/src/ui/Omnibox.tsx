@@ -360,8 +360,17 @@ function TabOmnibox({ tab, engineBadge, apiRef, canCommit, onGo, onBeside, onAsk
     if (c?.kind === "open") onBackground(c.url);
   };
 
+  /** The field's own menu, at the pointer or under the field. */
+  const openMenu = (at?: { x: number; y: number }) => {
+    const r = input.current?.getBoundingClientRect();
+    held.current = true;
+    clearTimeout(menuTimer.current);
+    setMenu(at ?? { x: r?.left ?? 0, y: r?.bottom ?? 0 });
+  };
   const onKey = (e: KeyboardEvent) => {
     if (e.defaultPrevented || composing.current || e.isComposing || e.keyCode === 229) return;
+    // A Mac sends no contextmenu for Shift+F10 and has no Menu key, so Paste and go was out of reach there.
+    if (e.key === "F10" && e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey) { e.preventDefault(); openMenu(); return; }
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
       // Only plain arrows navigate visible options; leave text editing and system shortcuts to the field.
       if (!open || suggestionsDismissed.current || e.shiftKey || e.altKey || e.ctrlKey || e.metaKey) return;
@@ -445,10 +454,7 @@ function TabOmnibox({ tab, engineBadge, apiRef, canCommit, onGo, onBeside, onAsk
           onContextMenu={(e) => {
             if (!focused || composing.current) return; // an unfocused field keeps the native menu
             e.preventDefault();
-            const at = e.clientX === 0 && e.clientY === 0 ? e.currentTarget.getBoundingClientRect() : undefined;
-            held.current = true;
-            clearTimeout(menuTimer.current);
-            setMenu(at ? { x: at.left, y: at.bottom } : { x: e.clientX, y: e.clientY });
+            openMenu(e.clientX === 0 && e.clientY === 0 ? undefined : { x: e.clientX, y: e.clientY });
           }} />
         {tab?.private && !focused && <Chip tone="private" size="sm" class="omni-tag">Private</Chip>}
         {/* Labs, Ask from where it asked: what this tab's task allows, as a mark that opens site information. */}

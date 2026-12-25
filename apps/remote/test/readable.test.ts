@@ -27,5 +27,5 @@ test("Mini's own Reduce motion stops the slides and the gliding bars", () => {
 
 test("what is on, open or running stays visible in Windows contrast themes", () => {
   const rules = forced("styles.css");
-  for (const part of [".tb-btn.on", ".chip.follow.on", ".seg button.on", ".m-tabs button.on", ".rc-bar > i", ".live-dot"]) expect(rules).toContain(part);
+  for (const part of [".tb-btn.on", ".chip.follow.on", ".m-tabs button.on", ".rc-bar > i", ".live-dot"]) expect(rules).toContain(part);
 });

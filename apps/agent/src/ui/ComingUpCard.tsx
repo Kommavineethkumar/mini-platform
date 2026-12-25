@@ -9,6 +9,7 @@ import type { Run } from "../core/types";
 import { clock as clockWords } from "./bots/lookWords";
 import { openView } from "./common";
 import type { Controller } from "./controller";
+import { onToNew } from "./keyFocus";
 
 /** Rows before "Show all": a normal week fits, and a full one does not push the chat away. */
 export const ROWS = 8;
@@ -71,7 +72,7 @@ export function ComingUpCard({ run, c }: { run: Pick<Run, "steps">; c: Controlle
           <ul>{g.rows.map((r, i) => <Row key={i} item={r.item} {...(r.was ? { was: r.was } : {})} c={c} />)}</ul>
         </div>
       ))}
-      {!all && count > ROWS + 1 && <div><Button size="sm" onClick={() => setAll(true)}>{`Show ${count - ROWS} more`}</Button></div>}
+      {!all && count > ROWS + 1 && <div><Button size="sm" onClick={(e) => { onToNew(e, ".ag-coming", "li button"); setAll(true); }}>{`Show ${count - ROWS} more`}</Button></div>}
       {got.more && (all || count <= ROWS + 1) ? <div class="muted">{`${got.more} more after that. Ask for later days to see them.`}</div> : null}
       {got.timeZone && <div class="muted">{`Times are on your clock (${zoneWords(got.timeZone)}).`}</div>}
       {missing.map((m) => <div key={m.app} class="ag-coming-missing"><Icon name="warn" size={13} color="var(--warn-ink)" /><span>{`${m.app}: ${m.why}.`}</span></div>)}

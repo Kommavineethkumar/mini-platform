@@ -145,6 +145,7 @@ describe("choosing a task", () => {
     offers = true; tasks = [];
     await press(button("Try again"));
     await until(() => expect(text(panel())).toContain("There are no open tasks on this board. Type a title to make one."));
+    expect(panel()?.querySelector('[role="status"]')?.textContent).toContain("There are no open tasks"); // read out too
     mocks.call.mockRejectedValueOnce(new Error("offline"));
     await key({ key: "Escape" }, panel()?.querySelector("input") as Element); await shortcut();
     await until(() => expect(text(panel())).toContain("Board did not say which tasks there are."));
