@@ -410,7 +410,8 @@ export function boardApi(c: PortalClient, ctx: Ctx) {
     /** Milestones of the board's project, or of its workspace. `doneTasks` counts tasks in the last column. */
     milestones: () => c.request<{ milestones: Milestone[] }>("GET", `${base()}/milestones`).then((r) => r.milestones ?? []),
     createMilestone: (m: MilestoneIn) => c.request<{ milestone: Milestone }>("POST", `${base()}/milestones`, m).then((r) => r?.milestone),
-    updateMilestone: (id: string, p: MilestonePatch) => c.request<{ milestone: Milestone }>("PATCH", `/milestones/${enc(id)}`, p).then((r) => r.milestone),
+    /** `base`: what was shown in the fields of `p`; one that a teammate changed since is refused (`newerValues`). */
+    updateMilestone: (id: string, p: MilestonePatch, base?: MilestonePatch) => c.request<{ milestone: Milestone }>("PATCH", `/milestones/${enc(id)}`, base ? { ...p, base } : p).then((r) => r.milestone),
     deleteMilestone: (id: string) => c.request("DELETE", `/milestones/${enc(id)}`),
     /** Makes `dependsOnTaskId` a blocker of `id`. A loop is refused with `400 invalid_input` (`detail.reason: "dependency_cycle"`). */
     addDependency: (id: string, dependsOnTaskId: string) => c.request<{ task: Task }>("POST", `/tasks/${enc(id)}/dependencies`, { dependsOnTaskId }).then((r) => r.task),
@@ -455,8 +456,8 @@ export function boardApi(c: PortalClient, ctx: Ctx) {
     taskDecisions: (taskId: string) => c.request<{ decisions: WorkDecision[] }>("GET", `/tasks/${enc(taskId)}/decisions`).then((r) => r.decisions),
     /** The board's effective setup (`values`), where each key comes from (`sources`) and what each level stores (`layers`). */
     config: () => c.request<{ values: Record<string, unknown>; sources: Record<string, string>; layers: Record<string, Record<string, unknown>> }>("GET", `${base()}/apps/${APP_ID}/config`),
-    /** Writes (or, with `null`, clears) settings at one level. Unchanged keys are no-ops. */
-    putConfig: (t: LevelTarget, values: Record<string, unknown>) => c.request("PUT", levelPath(ctx, t), { values }),
+    /** Writes (or, with `null`, clears) settings at one level. Unchanged keys are no-ops. `base`: the values shown for them; a key that a teammate changed since is refused (`newerValues`). */
+    putConfig: (t: LevelTarget, values: Record<string, unknown>, base?: Record<string, unknown>) => c.request("PUT", levelPath(ctx, t), { values, ...(base ? { base } : {}) }),
     templates: () => c.request<{ templates: Template[] }>("GET", `/orgs/${enc(orgOf(ctx))}/board-templates`).then((r) => r.templates),
     saveTemplate: (name: string, description: string | undefined, from: { workspaceId?: string; projectId?: string }) =>
       c.request<{ template: Template }>("POST", `/orgs/${enc(orgOf(ctx))}/board-templates`, { name, description, ...from }).then((r) => r.template),
