@@ -25,7 +25,8 @@ export function useReminder(): [Reminder, (next: Reminder) => Promise<void>] {
 }
 
 export function RemindDialog({ was, onSave, onClose }: { was: Reminder; onSave: (next: Reminder) => Promise<void>; onClose: () => void }) {
-  const [on, setOn] = useState(was.on);
+  // They pressed "Remind me", so the switch is on already and Save is all that is left. One that is set opens as it is, to change or turn off.
+  const [on, setOn] = useState(true);
   const [at, setAt] = useState(was.at);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");

@@ -495,12 +495,14 @@ describe("a habit that ticks itself", () => {
 });
 
 describe("the evening reminder", () => {
-  it("is off until it is turned on, and turned off again", async () => {
+  it("is off until it is saved, with the switch on already, and turned off again", async () => {
     await run("habits.add.v1", { name: "Read" });
     await open();
     expect(plan.entries.size).toBe(0);
+    await press("More"); await press("Remind me in the evening"); await press("Cancel");
+    expect(plan.entries.size).toBe(0);
     await press("More"); await press("Remind me in the evening");
-    await press("Evening reminder"); await type("Time", "21:30"); await press("Save");
+    await type("Time", "21:30"); await press("Save");
     expect(plan.entries.get("evening")?.spec.at).toBe("21:30");
     expect(fake.settings).toEqual({ remind: true, remindAt: "21:30" });
     expect(document.body.textContent).toContain("Reminder on, at");

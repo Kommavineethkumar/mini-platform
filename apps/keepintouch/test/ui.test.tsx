@@ -121,6 +121,8 @@ describe("first run", () => {
     await key(await type("Birthday: year, if you know it", "1987"), "Enter");
     expect(dialog()).toBeNull();
     expect(group("Coming up")).toContain("Ravi Menon's birthday");
+    // A name in Arabic stays one piece, and "'s birthday" stands after it.
+    expect([...document.querySelectorAll(".mini-lr-title bdi")].map((b) => b.textContent)).toContain("Ravi Menon");
     expect(group("Coming up")).toContain("Saturday, in 9 days · turns 40");
     expect(button("Ravi Menon's birthday, Saturday 2 Jan, turns 40")).toBeTruthy();
     expect(shell.setTitle).toHaveBeenLastCalledWith("Keep in touch", "1 coming up");

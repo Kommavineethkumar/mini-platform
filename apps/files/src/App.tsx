@@ -209,6 +209,9 @@ export function App() {
   const [path, setPath] = useState(() => { if (tidyFirst) return "folder" in tidyFirst ? tidyFirst.folder : ""; try { return normalizePath(initial?.path ?? initial?.folder ?? ""); } catch { return ""; } });
   const [entries, setEntries] = useState<FileEntry[]>([]);
   const [selection, setSelection] = useState<string | null>(null);
+  // The rows say how long ago: looked at again each minute, and when the view is shown again.
+  const [, lookAgain] = useState(0), dated = entries.length > 0;
+  useEffect(() => dated ? mini.activeInterval?.(() => lookAgain((n) => n + 1), 60_000, { resume: "always" }) : undefined, [dated]);
   // The file Files opened by itself on start. Until the person picks something this view is at home: no row (openPlaces.ts).
   const [autoFile, setAutoFile] = useState<string | null>(null);
   const [preview, setPreview] = useState<Preview | null>(null);

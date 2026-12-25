@@ -1,5 +1,5 @@
 import "@mini/kit";
-import { AutoChunkSentinel, Banner, Button, Chip, ChipGroup, Disclosure, EmptyPanel, Icon, IconButton, IconSwapButton, Kbd, MenuItem, MenuSep, Popover, ProgressRing, Range, inShell, listStep, useAutoChunk, useListMotion } from "@mini/kit";
+import { AutoChunkSentinel, Banner, Button, Chip, ChipGroup, Disclosure, EmptyPanel, Icon, IconButton, IconSwapButton, Kbd, MenuItem, MenuSep, Popover, ProgressRing, Range, inShell, listStep, useAutoChunk, useListMotion, useUnsaved } from "@mini/kit";
 import { mini, type VaultItemMeta } from "@mini/sdk";
 import { onBroughtFile } from "@mini/sdk/broughtFile";
 import { render } from "preact";
@@ -851,6 +851,7 @@ export function App() {
     }
   };
   const tidyStops = [".tidy-back", ".tidy-row .btn", ".tidy-card"];
+  useUnsaved(formOpen && holdsTyped(form));
   const card = formOpen ? "form" : panel;
   const wasCard = useRef(card);
   useEffect(() => {
