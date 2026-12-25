@@ -10,7 +10,8 @@ assert.ok(Number.isFinite(rate) && rate >= 1, "Expected a CPU slowdown factor of
 const t = await setup();
 const APP = "dev.mini.browser";
 const open = async () => {
-  const o = await t.open(APP, { w: 1100, h: 700 });
+  // In Mini's own window the sidebar lists the tabs, so by itself the Browser shows no strip while there is only one.
+  const o = await t.open(APP, { w: 1100, h: 700, settings: { tabStrip: "always" } });
   if (rate > 1) {
     const cdp = await o.page.context().newCDPSession(o.frame);
     await cdp.send("Emulation.setCPUThrottlingRate", { rate });
@@ -23,7 +24,7 @@ const invoke = async (action, input = {}) => {
   return { status: r.status, body: await r.json() };
 };
 // biome-ignore lint/performance/useDomNodeTextContent: the tab text is compared as rendered (line breaks between its parts become "/")
-const tabs = (frame) => frame.evaluate(() => [...document.querySelectorAll("[role=tab]")].map((e) => ({ title: e.title, text: e.innerText.replace(/\n/g, "/"), selected: e.getAttribute("aria-selected") === "true" })));
+const tabs = (frame) => frame.evaluate(() => [...document.querySelectorAll("[role=tab][data-tab-id]")].map((e) => ({ text: e.innerText.replace(/\n/g, "/"), selected: e.getAttribute("aria-selected") === "true" })));
 const iframes = (frame) => frame.evaluate(() => [...document.querySelectorAll("iframe")].map((i) => i.src));
 // Click first and let focus finish: focusing swaps the short display text for the full address, which a same-instant fill would race.
 const go = async (frame, text) => { const a = frame.getByLabel("Address and search"); await a.click(); await frame.waitForTimeout(150); await a.fill(text); await a.press("Enter"); };
@@ -39,14 +40,16 @@ try {
   await check("new tab page: address bar, top sites, search engines, empty tab strip entry", async () => {
     await frame.getByRole("button", { name: "Open Wikipedia" }).waitFor();
     assert.equal(await frame.getByLabel("Address and search").inputValue(), "");
+    await frame.getByRole("button", { name: "Search with: Web" }).click();
     for (const n of ["Web", "GitHub", "MDN", "Wikipedia"]) await frame.getByRole("radio", { name: n, exact: true }).waitFor();
+    await page.keyboard.press("Escape");
     assert.deepEqual((await tabs(frame)).map((x) => x.text), ["New tab"]);
     assert.equal(await frame.getByRole("button", { name: "Back", exact: true }).isDisabled(), true);
     await snap(page, "browser-newtab");
   });
 
   await check("downloads panel shows its empty state", async () => {
-    await frame.getByRole("button", { name: "Downloads", exact: true }).click();
+    await menu(frame, "Downloads");
     await frame.getByText("No downloads yet").waitFor();
     await frame.getByText("Files you download show up here.").waitFor();
     await page.keyboard.press("Escape");
@@ -65,9 +68,9 @@ try {
     await go(frame, "example.com"); await settle(frame);
     assert.deepEqual(await iframes(frame), ["https://example.com/"]);
     const ts = await tabs(frame);
-    assert.equal(ts.length, 1); assert.match(ts[0].text, /example\.com/); assert.equal(ts[0].title, "https://example.com/");
+    assert.equal(ts.length, 1); assert.match(ts[0].text, /example\.com/); assert.equal(await frame.getByLabel("Address and search").getAttribute("title"), "https://example.com/");
     await frame.getByRole("button", { name: "Connection is secure. Site information" }).waitFor();
-    await frame.getByText("Preview mode: pages open in a frame").waitFor();
+    await frame.getByText("Some sites may not open fully here, and pages can't be read or searched.").waitFor();
   });
 
   await check("typing plain words searches the web engine", async () => {
@@ -89,7 +92,7 @@ try {
     let ts = await tabs(frame);
     assert.equal(ts.length, 2); assert.equal(ts.filter((x) => x.selected).length, 1); assert.equal(ts[1].selected, true);
     await go(frame, "example.org"); await settle(frame, 400);
-    await frame.locator("[role=tab]").first().click(); await settle(frame, 300);
+    await frame.locator("[role=tab][data-tab-id]").first().click(); await settle(frame, 300);
     assert.equal((await tabs(frame))[0].selected, true);
     await frame.getByRole("button", { name: /^Close example\.org/ }).click(); await settle(frame, 400);
     assert.equal((await tabs(frame)).length, 1);
@@ -137,7 +140,7 @@ try {
     await frame.getByRole("button", { name: "Clear history" }).click();
     const chooseEverything = async () => {
       await frame.getByRole("group", { name: "Delete history from" }).getByRole("button", { name: "Everything" }).click();
-      await frame.getByText(/^Delete all history \([1-9]\d* pages?\)\?$/).waitFor();
+      await frame.getByText(/^Delete all history \([1-9]\d* pages?\)\?/).waitFor();
     };
     await chooseEverything();
     await frame.getByRole("button", { name: "Cancel" }).click(); await settle(frame, 300);
@@ -197,6 +200,7 @@ try {
 
   await check("search-engine chips on the start page search that site", async () => {
     await newTab(frame);
+    await frame.getByRole("button", { name: "Search with: Web" }).click();
     await frame.getByRole("radio", { name: "GitHub", exact: true }).click();
     const q = frame.getByRole("textbox", { name: "Search or enter address" });
     await q.fill("preact"); await q.press("Enter"); await settle(frame);
@@ -244,7 +248,8 @@ try {
   await check("find in page and reader mode say plainly when the preview frame cannot be read", async () => {
     await menu(frame, "Find in page");
     await frame.getByLabel("Find in page").waitFor();
-    await frame.getByRole("button", { name: "Reader mode", exact: true }).click();
+    await frame.getByRole("button", { name: "Close find" }).click();
+    await menu(frame, "Reader mode");
     await frame.getByText("This page can't be read in the browser preview").first().waitFor();
     await page.keyboard.press("Escape"); await settle(frame, 300);
   });
@@ -274,22 +279,22 @@ try {
   });
 
   await check("tabs and bookmarks survive closing and reopening the app", async () => {
-    await go(frame, "persist.example"); await settle(frame, 800);
+    await newTab(frame); await go(frame, "persist.example"); await settle(frame, 800);
     await page.close();
     ({ page, frame } = await open());
     await settle(frame, 800);
     const ts = await tabs(frame);
-    assert.ok(ts.some((x) => /New tab/.test(x.text)), JSON.stringify(ts));
+    assert.ok(ts.some((x) => /persist\.example/.test(x.text)), JSON.stringify(ts));
     assert.ok((await tabs(frame)).length >= 2, JSON.stringify(ts));
     const r = await invoke("browser.bookmarks.list.v1");
     assert.ok(r.body.output.bookmarks.some((b) => b.url === "https://en.wikipedia.org/"));
-    assert.ok(!ts.some((x) => /private-site/.test(x.text + x.title)), "private tab must not be restored");
+    assert.ok(!ts.some((x) => /private-site/.test(x.text)), "private tab must not be restored");
   });
 
   await check("Back and Forward walk the tab's own history: A, B, C, back twice shows A with Forward on; a new page from A drops B and C; Reload keeps the place", async () => {
     const back = frame.getByRole("button", { name: "Back", exact: true }), fwd = frame.getByRole("button", { name: "Forward", exact: true });
     const addr = frame.getByLabel("Address and search");
-    const here = async () => ({ url: await addr.inputValue(), sel: (await tabs(frame)).find((x) => x.selected)?.title ?? "", back: !(await back.isDisabled()), fwd: !(await fwd.isDisabled()) });
+    const here = async () => ({ url: await addr.inputValue(), sel: (await tabs(frame)).find((x) => x.selected)?.text ?? "", back: !(await back.isDisabled()), fwd: !(await fwd.isDisabled()) });
     await newTab(frame);
     assert.equal(await back.isDisabled(), true); assert.equal(await fwd.isDisabled(), true);
     for (const h of ["trail-a.example", "trail-b.example", "trail-c.example"]) { await go(frame, h); await settle(frame, 500); }

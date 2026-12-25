@@ -55,7 +55,8 @@ try {
     await editor.waitFor();
     const says = await editor.getByRole("textbox").evaluateAll((all) => all.map((x) => x.value));
     assert.deepEqual(says, ["How to book a room", "Open hall.example", "Press “Book” for “Garden room”", "Type your name in “Your name”", "Type your password in “Password”", "Press “Request this booking”"]);
-    assert.doesNotMatch(await frame.evaluate(() => document.documentElement.innerHTML), /Rosa Marsh|hunter2|session=abc/);
+    // The address field has the open page's own address, as it should; nothing else may.
+    assert.doesNotMatch(await frame.evaluate(() => { const all = document.documentElement.cloneNode(true); for (const x of all.querySelectorAll("[aria-label='Address and search']")) x.remove(); return all.innerHTML; }), /Rosa Marsh|hunter2|session=abc/);
     await snap(page, "guide-editor-light");
     await page.close();
   });

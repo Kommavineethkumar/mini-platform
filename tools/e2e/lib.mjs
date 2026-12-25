@@ -225,7 +225,20 @@ export async function setup({ packageDir, chrome = [] } = {}) {
     const page = await owner.newPage({ viewport: { width: w + 40, height: h + 160 }, deviceScaleFactor: dsf });
     page.setDefaultTimeout(8000);
     onPage?.(page); // before the first request, so a check can watch everything the view asks the host for
-    page.on("console", (m) => { if (m.type() === "error" || m.type() === "warning") errors.push(`[${app}] ${m.type()}: ${m.text()}`); });
+    // The Browser's new tab page asks the Dashboard for its widgets and shows none when no Dashboard is installed, as in most scripts.
+    // Chrome writes that one refusal to the console by itself; it is the only message left out, before or after the answer is seen here.
+    let noDashboard = 0;
+    const missing = `[${app}] error: Failed to load resource: the server responded with a status of 404 (Not Found)`;
+    page.on("response", (r) => {
+      if (r.status() !== 404 || !r.url().endsWith("/api/v1/actions/invoke") || !r.request().postData()?.includes('"dashboard.widgets.read.v1"')) return;
+      const said = errors.indexOf(missing);
+      if (said >= 0) errors.splice(said, 1); else noDashboard++;
+    });
+    page.on("console", (m) => {
+      if (m.type() !== "error" && m.type() !== "warning") return;
+      const line = `[${app}] ${m.type()}: ${m.text()}`;
+      if (line === missing && noDashboard > 0) noDashboard--; else errors.push(line);
+    });
     page.on("pageerror", (e) => errors.push(`[${app}] pageerror: ${e.message}`));
     if (shell) return { page, frame: await openInShell(page, host.url, app, shell, view) };
     // The real host serves no fake shell: borrow the dev host's page (same bridge handshake) for it, pointed at the real workspace.
