@@ -22,7 +22,7 @@ const m = vi.hoisted(() => {
     listeners: new Map<string, Set<(v: unknown) => void>>(),
     kv: new Map<string, unknown>(),
     missingRemote: false,
-    widgetFails: false,
+    widgetFails: false, widgetData: undefined as unknown,
   };
   const emit = (event: string, v: unknown) => state.listeners.get(event)?.forEach((cb) => cb(v));
   const mini = {

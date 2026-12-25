@@ -1,6 +1,6 @@
 // Every form in a window over the page: Escape closes it while nothing was typed, and asks first once something was.
 import { signal } from "@preact/signals";
-import { h, render, type VNode } from "preact";
+import { h, render, type ComponentChildren } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
@@ -49,12 +49,12 @@ afterEach(() => { act(() => render(null, root)); root.remove(); document.querySe
 
 const settle = async () => { for (let i = 0; i < 3; i++) await act(async () => { await new Promise((r) => setTimeout(r, 5)); }); };
 const dialogs = () => [...document.querySelectorAll<HTMLElement>('[role="dialog"]')];
-const escape = async () => { await act(async () => { document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); }); await settle(); };
+const pressEscape = async () => { await act(async () => { document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); }); await settle(); };
 const press = async (name: string) => { await act(async () => { [...document.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent === name)?.click(); }); await settle(); };
 const question = () => dialogs().some((d) => d.textContent?.includes("Leave without saving?"));
 
 const closed = vi.fn();
-const FORMS: [name: string, form: () => VNode][] = [
+const FORMS: [name: string, form: () => ComponentChildren][] = [
   ["Add to team reading list", () => h(TeamPageDialog, {})],
   ["Share group with the team", () => h(TeamGroupDialog, {})],
   ["Point this out to the team", () => h(TeamPassageDialog, {})],
@@ -76,7 +76,7 @@ it.each(FORMS)("%s: Escape closes it untouched, and asks once words were typed i
   const gone = () => (name === "Add bookmark" ? closed.mock.calls.length > 0 : dialogs().length === 0);
   await show();
   expect(dialogs()).toHaveLength(1);
-  await escape();
+  await pressEscape();
   expect(question()).toBe(false);
   expect(gone()).toBe(true);
   await show();
@@ -89,7 +89,7 @@ it.each(FORMS)("%s: Escape closes it untouched, and asks once words were typed i
     const box = boxes()[i];
     await act(async () => { box.focus(); box.value = `${box.value} and more`; box.dispatchEvent(new Event("input", { bubbles: true })); });
     await settle();
-    await escape();
+    await pressEscape();
     expect(question()).toBe(true);
     expect(gone()).toBe(false);
     await press("Keep editing");

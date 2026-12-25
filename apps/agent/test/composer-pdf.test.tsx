@@ -304,13 +304,14 @@ describe("PDF in Reader: a PDF dropped into the box", () => {
   });
 
   it("is attached when its copy is pasted, also with its name beside it, and a file that cannot be read says so", async () => {
+    let types = ["Files"];
     const paste = async (words: string, ...files: File[]) => {
       const r = await drop([], pdf);
       // The box takes a paste once the chat's draft was read.
       await act(async () => { await new Promise((done) => setTimeout(done, 0)); });
       r.attachDocumentFiles.mockClear();
       const e = new Event("paste", { bubbles: true, cancelable: true });
-      Object.defineProperty(e, "clipboardData", { value: { files, items: [], types: ["Files"], getData: (k: string) => (k === "text/plain" ? words : "") } });
+      Object.defineProperty(e, "clipboardData", { value: { files, items: [], types, getData: (k: string) => (k === "text/plain" ? words : "") } });
       await act(() => { must(root.querySelector("textarea")).dispatchEvent(e); });
       return r;
     };
@@ -318,5 +319,10 @@ describe("PDF in Reader: a PDF dropped into the box", () => {
     expect((await paste("report.pdf", pdf)).attachDocumentFiles).toHaveBeenCalledWith([pdf]);
     expect((await paste("Words copied with a file of them", pdf)).attachDocumentFiles).not.toHaveBeenCalled();
     expect((await paste("", new File(["x"], "clip.mov"))).set).toHaveBeenCalledWith({ error: OFFICE_ATTACH.refused });
+    // A Linux window gets only where the copied file is, so the paste would do nothing at all.
+    expect((await paste("")).set).not.toHaveBeenCalled();
+    types = ["text/uri-list"];
+    expect((await paste("")).set).toHaveBeenCalledWith({ error: OFFICE_ATTACH.notHanded });
+    expect((await paste("/home/ada/costs.csv")).set).not.toHaveBeenCalled();
   });
 });

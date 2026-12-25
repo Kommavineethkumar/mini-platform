@@ -126,14 +126,19 @@ describe("AGT-03 · Add to this message", () => {
     expect(btnStarting("Attach files…")).toBeTruthy();
   });
 
-  it("without a file reader or a screenshot, leaves Attach files out and opens the image picker at once", async () => {
+  it("without a file reader or a screenshot, Attach files opens this computer's picker and Add an image its own, at once", async () => {
     const { c } = stub({ sources: sources.slice(0, 1) });
     await show(c, base());
     const click = vi.spyOn(HTMLInputElement.prototype, "click").mockImplementation(() => {});
     await act(() => { press("Add"); });
-    expect([...root.querySelectorAll('[role="menu"] .mrow .l')].map((x) => x.textContent)).toEqual(["Add context", "Add an image"]);
+    expect([...root.querySelectorAll('[role="menu"] .mrow .l')].map((x) => x.textContent)).toEqual(["Attach files…", "Add context", "Add an image"]);
+    const opened = () => (click.mock.contexts.at(-1) as HTMLInputElement).accept;
     await act(() => { press("Add an image"); });
-    expect(click).toHaveBeenCalled();
+    expect(opened()).toContain("image/");
+    expect(root.querySelector('[role="menu"]')).toBeNull();
+    await act(() => { press("Add"); });
+    await act(() => { press("Attach files…"); });
+    expect(opened()).toContain(".pdf");
     expect(root.querySelector('[role="menu"]')).toBeNull();
   });
 });

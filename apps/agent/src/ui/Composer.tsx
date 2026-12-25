@@ -992,7 +992,7 @@ function ProjectFolders({ c, current, onDone }: { c: Controller; current?: strin
 /**
  * "+ Add", headed "Add to this message" (AGT-03): three rows, each opening what it holds, and "From your work" (yourwork/): the last
  * errors in Terminal, what changed since the last commit and the file in front in the Editor, each only while it is there.
- * - Attach files…: a file by its path, when an installed app can read files.
+ * - Attach files…: a file by its path when an installed app can read files, and always one from this computer.
  * - Add context: what the installed apps can read now (this page, the terminal), and a mention or a "/" command.
  * - Add an image: from disk (or paste or drop one), or a Browser screenshot when Browser can take one.
  * With a coding agent chosen (Claude Code, Codex) there is one more: the project folder it builds in.
@@ -1067,7 +1067,9 @@ function AttachPicker({ c, s, sources, onPickImages, onPickDocuments, onInsert, 
           <div ref={body} style={{ display: "contents" }}>
             {view === "main" && (
               <>
-                {fileSrc && row("file", "Attach files…", "A file by name or path, or a PDF, Word, Excel or PowerPoint file", () => setView("files"))}
+                {/* No installed app reads files by name: what is on this computer can still be chosen. */}
+                {fileSrc ? row("file", "Attach files…", "A file by name or path, or a PDF, Word, Excel or PowerPoint file", () => setView("files"))
+                  : row("file", "Attach files…", "PDF, Word, Excel, PowerPoint or text, from this computer", () => { close(); onPickDocuments(); })}
                 {(context.length > 0 || onInsert) && row("doc", "Add context", contextSub.charAt(0).toUpperCase() + contextSub.slice(1), () => setView("context"))}
                 {besideNew.length > 0 && row("doc", "What's beside this", besideNew.slice(0, 3).map((r) => `${r.what}: ${r.label}`).join(", ") + (besideNew.length > 3 ? ` and ${besideNew.length - 3} more` : ""), () => { close(); void c.attachAllBeside(); })}
                 {row("upload", "Add an image", shots.length ? "From disk or a Browser screenshot; or paste or drop one" : "PNG, JPEG, HEIC, WebP or GIF; or paste or drop one", () => {
@@ -2431,6 +2433,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero, help }
               const named = words ? words.split(/\r?\n/) : null, docs = documentFiles(e.clipboardData).filter((f) => !named || named.includes(f.name));
               if (docs.length) { e.preventDefault(); takeDocuments(docs); }
               else if (!words && !files.length && e.clipboardData?.files?.length) c.set?.({ error: OFFICE_ATTACH.refused });
+              else if (!words && !files.length && Array.from(e.clipboardData?.types ?? []).includes("text/uri-list")) c.set?.({ error: OFFICE_ATTACH.notHanded });
               if (!files.length) return;
               // A copied picture has no text to paste; a copied page with pictures keeps its text in the box.
               if (!e.clipboardData?.getData("text/plain")) e.preventDefault();
