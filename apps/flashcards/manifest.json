@@ -2048,6 +2048,10 @@
           "kept": {
             "type": "string",
             "description": "The id in the undo of Delete flashcards."
+          },
+          "again": {
+            "type": "boolean",
+            "description": "Delete those of kept again after they were put back, while nobody changed them. Only as the undo of that gives it."
           }
         },
         "required": [
@@ -2060,6 +2064,26 @@
           "restored": {
             "type": "integer",
             "minimum": 0
+          },
+          "removed": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "How many were deleted again."
+          },
+          "undo": {
+            "type": "object",
+            "description": "How to take this back: this action with this input.",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            }
           }
         },
         "required": [
@@ -2590,6 +2614,10 @@
           "deck": {
             "type": "string",
             "description": "The id of the deleted deck."
+          },
+          "again": {
+            "type": "string",
+            "description": "Deletes the deck again after it was brought back, while nobody used it. Only as the undo of that gives it."
           }
         },
         "required": [
@@ -2613,6 +2641,21 @@
               "id",
               "name"
             ]
+          },
+          "undo": {
+            "type": "object",
+            "description": "How to take this back: this action with this input.",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            }
           }
         },
         "required": [
