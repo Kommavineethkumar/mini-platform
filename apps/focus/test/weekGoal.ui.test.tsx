@@ -1,9 +1,13 @@
 // @vitest-environment happy-dom
 // A goal for the week: setting it, the line, the opened week, the way back, and its place beside what else stands under the timer.
+import { homeOf } from "@mini/types/region";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { host } from "./labHost";
+
+// Weeks begin on Monday where these are read, whatever this computer says.
+Object.assign(globalThis, { miniHome: homeOf({ country: "GB" }) });
 
 vi.mock("@mini/sdk", async () => ({ mini: (await import("./labHost")).host.mini }));
 const { App } = await import("../src/App");
@@ -66,6 +70,15 @@ describe("a goal for the week", () => {
     expect(root.querySelector(".goal-form [role=alert]")?.textContent).toBe("Enter 1 to 60 hours.");
     expect(root.querySelector<HTMLInputElement>(HOURS)?.value).toBe("0");
     expect(stored()).toBeUndefined();
+  });
+
+  it("ties what is wrong with the hours of one thing to its box", async () => {
+    host.store().set("focus.digests", [block("Spec", 100, at(3))]);
+    await mount();
+    await press("Set a goal for the week"); await press("Add Spec"); await write(".goal-thing input", "0"); await press("Save goal");
+    const box = root.querySelector<HTMLInputElement>(".goal-thing input");
+    expect(box?.getAttribute("aria-invalid")).toBe("true");
+    expect(document.getElementById(box?.getAttribute("aria-describedby") ?? "")?.textContent).toBe("Enter half an hour to 60 hours for Spec, or take it off.");
   });
 
   it("is changed in the middle of the week, and removed, each with a way back", async () => {

@@ -1,6 +1,6 @@
 // Adding is one line, read as it is typed and shown before it is saved. Changing one shows its fields. The options are the same in both.
 import { BusyButton, Button, Checkbox, Chip, ChipGroup, DateField, Dialog, Disclosure, ErrorNote, Field, TextArea, TimeField, useFieldId } from "@mini/kit";
-import { useMemo, useState } from "preact/hooks";
+import { useEffect, useMemo, useState } from "preact/hooks";
 import { newCountdown, NOTE_MAX, rowOf, TONES, type Fields, type Row, type Tone } from "./core";
 import { fullDate, localDay } from "./days";
 import { readLine } from "./read";
@@ -18,7 +18,7 @@ function preview(fields: Fields): string {
   } catch { return ""; }
 }
 
-export function CountdownForm({ row, line: startLine = "", onSave, onDelete, onClose }: { row?: Row; line?: string; onSave: (f: Fields) => Promise<void>; onDelete?: () => Promise<void>; onClose: () => void }) {
+export function CountdownForm({ row, line: startLine = "", onTyped, onSave, onDelete, onClose }: { row?: Row; line?: string; /** Whether it holds something that is not saved. */ onTyped?: (on: boolean) => void; onSave: (f: Fields) => Promise<void>; onDelete?: () => Promise<void>; onClose: () => void }) {
   const [line, setLine] = useState(startLine), [name, setName] = useState(row?.name ?? "");
   const [date, setDate] = useState(row?.date ?? ""), [time, setTime] = useState(row?.time ?? "");
   // What the person set by hand counts more than what the line says.
@@ -32,6 +32,9 @@ export function CountdownForm({ row, line: startLine = "", onSave, onDelete, onC
   const up = set.up ?? (!!said && (said < today || (said === today && !!read?.up)));
   const fields: Fields = { name: row ? name : read?.name ?? "", date: row ? date : said, time: row ? time : read?.time ?? "", yearly, weekdays, up: up && !yearly, note, tone };
   const shown = fields.name ? preview(fields) : "", other = read?.other && !yearly ? (swapped ? read.date : read.other) : "";
+
+  const typed = [line, name, date, time, set, note, tone], holds = JSON.stringify(typed), [first] = useState(holds);
+  useEffect(() => { onTyped?.(holds !== first); return () => onTyped?.(false); }, [holds !== first]);
 
   async function run(work: () => Promise<void>) {
     if (busy) return;
@@ -53,7 +56,7 @@ export function CountdownForm({ row, line: startLine = "", onSave, onDelete, onC
       </ChipGroup></div>
   </>;
   return (
-    <Dialog title={row ? "Change countdown" : "Add countdown"} width={440} typed={[line, name, date, time, set, note, tone]} onClose={onClose} footer={<>
+    <Dialog title={row ? "Change countdown" : "Add countdown"} width={440} typed={typed} onClose={onClose} footer={<>
       {onDelete && <span class="cd-foot-start"><Button kind="danger" disabled={busy} onClick={() => void run(onDelete)}>Delete</Button></span>}
       <Button onClick={onClose}>Cancel</Button>
       <BusyButton kind="primary" busy={busy} busyLabel="Saving…" onClick={save}>{row ? "Save changes" : "Add"}</BusyButton>

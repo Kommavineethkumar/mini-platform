@@ -392,7 +392,11 @@ button.cd-main:hover .cd-line { color: var(--ink); text-decoration: underline; t
 .w[data-size="m"] .greet { gap: var(--sp-15); }
 .w[data-size="m"] .g-hello { font-size: var(--fs-lg); }
 /* Beside the way back to what was open there is no room for a date that can be read: "Th…" says nothing. */
-@container (max-width: 420px) { .greet .g-top:has(> :nth-child(3)) .g-date { display: none; } }
+@container (max-width: 820px) { .greet .g-top:has(> :nth-child(3)) .g-date { display: none; } }
+/* One line at every width: a second one pushed the greeting out of the top of its row. */
+.greet .g-top:has(> .g-back) { flex-wrap: nowrap; }
+.greet .g-top:has(> .g-back) > .g-hello { flex: none; max-width: 60%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@container (max-width: 560px) { .greet .g-back-s { display: none; } }
 /* The greeting across a narrow grid has the same one row, so it keeps to a line for each: hello and the date, the box, one idea. */
 @container (max-width: 640px) {
   .w[data-size="xl"] .greet { gap: var(--sp-15); }

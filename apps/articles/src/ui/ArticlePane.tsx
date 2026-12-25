@@ -191,6 +191,8 @@ export function ArticlePane({ store, state, reading, beside, tight, from, next, 
     } catch (e) { setNotWhole(noConnection(e) ? "There is no connection right now. Try again later." : explain(e)); }
     finally { setFetching(false); }
   };
+  /** The button goes with what it brought: the keyboard goes to the top of the text, unless the person has gone on meanwhile. */
+  const toText = () => { requestAnimationFrame(() => { if (!document.activeElement || document.activeElement === document.body) title.current?.focus({ preventScroll: true }); }); };
   // A post found on its site's page is only a headline here, so its text is fetched without asking. Once: after that there is a button.
   const bare = got?.short === "bare";
   useLayoutEffect(() => { if (bare) void getWhole(); }, [bare]);
@@ -250,7 +252,7 @@ export function ArticlePane({ store, state, reading, beside, tight, from, next, 
             <p class="art-by">{by && !(plays && by === source) && <span dir="auto">{by}</span>}{plays && episodeText(plays) && <span>{episodeText(plays)}</span>}{plays?.seconds !== undefined && <span>{lengthText(plays.seconds)}</span>}{words > 0 && !got?.short && !plays && <span>{plural(readingMinutes(words), "minute")}</span>}</p>
             {team && shared && <TeamLine team={team} a={shared} />}
           </header>
-          {error && <div class="art-error"><ErrorNote error={error} /><Button onClick={() => void load()}>Try again</Button></div>}
+          {error && <div class="art-error"><ErrorNote error={error} /><Button onClick={() => { load(); toText(); }}>Try again</Button></div>}
           {!got && !error && slow && <ArticleSkeleton />}
           {got && plays && <PlaysPart plays={plays} blocks={got.blocks} pageId={keptAt} onPlay={play} />}
           {got && !plays && (
@@ -262,7 +264,7 @@ export function ArticlePane({ store, state, reading, beside, tight, from, next, 
             <aside class="short">
               <p>{WHY[got.short]}</p>
               {notWhole && <ErrorNote error={notWhole} />}
-              <BusyButton icon="download" busy={fetching} busyLabel="Getting the page…" onClick={() => void getWhole()}>Get the whole post</BusyButton>
+              <BusyButton icon="download" busy={fetching} busyLabel="Getting the page…" onClick={() => void getWhole().then(toText)}>Get the whole post</BusyButton>
             </aside>
           )}
           {got && team && shared && <TeamRead store={store} team={team} a={shared} />}

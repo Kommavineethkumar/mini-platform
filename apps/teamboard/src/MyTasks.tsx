@@ -195,7 +195,7 @@ export function MyTasks({ ctx }: { ctx: Ctx }) {
         <WhereChoice every={every} />
         <span class="grow" />
         <IconButton icon="refresh" label="Refresh my tasks" onClick={refresh} />
-        <IconButton icon="kanban" label="Open the board" onClick={() => mini.ui.openView({ view: "main" })} />
+        <Button size="sm" kind="ghost" icon="kanban" title="Open the board" onClick={() => mini.ui.openView({ view: "main" })}>Board</Button>
         {!everywhere && <HandMenu onHand={canHand ? () => setHanding("over") : undefined} onBack={mayLookBack(kept, meId, everyones) ? () => setHanding("back") : undefined} />}
       </div>
       {quickAddUser && (

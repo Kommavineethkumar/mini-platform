@@ -5,7 +5,7 @@ import { fits } from "../fits";
 import { canBeLatest, orderOf } from "../groups";
 import { ALIKE, COMMON, MEMBERS, PEOPLE, QUIET, ROW, ROW_OF, SPENDING } from "../lexicon";
 import { plain } from "../line";
-import { isMoneyColumn, isPieces, outgoing, single, splitName } from "../names";
+import { isMoneyColumn, isPieces, outgoing, qualityOf, single, splitName } from "../names";
 import { keep } from "../rows";
 import { figureStep, stepOf } from "../say";
 import { DAY } from "../show";
@@ -32,6 +32,16 @@ export function settle(draft: Draft): void {
     const ref = line.ref(m[0], "col"), raw = single(line.raws[line.marks.indexOf(m[0])]?.toLowerCase() ?? "");
     return ref?.part || (draft.measure?.of !== "rows" && draft.measure?.of !== "different" && (PEOPLE.has(raw) || MEMBERS.has(raw)) && draft.only.length) ? ";" : null;
   });
+  // "Unpaid orders from Leeds", where each row has an order number of its own: those rows.
+  else if (draft.only.length && !draft.by && !draft.pick && !draft.compare) line.take("C\\d+", (m) => {
+    const raw = line.raws[line.marks.indexOf(m[0])]?.toLowerCase() ?? "";
+    const counted = raw.endsWith("s") && !line.ref(m[0], "col")?.doubt ? draft.counted(m[0]) : null;
+    if (!counted) return null;
+    // "Suppliers in Leeds": each of them once, though they have many rows.
+    if (counted.of !== "rows") draft.doubt = true;
+    draft.measure ??= counted;
+    return ";";
+  });
   // "Started since 2020", "due this week": the word that says which date.
   for (const { filter } of draft.only) if (draft.kind(filter.column) === "date") {
     const names = splitName(sheet.columns[filter.column].name).map(single).filter((w) => w.length > 2 && !/^(date|day|time)$/.test(w));
@@ -41,6 +51,8 @@ export function settle(draft: Draft): void {
   line.take("C\\d+", (m) => { const cols = line.ref(m[0], "col")?.cols ?? [], used = [draft.by?.column, draft.measure && "column" in draft.measure ? draft.measure.column : undefined]; return cols.length === 1 && used.includes(cols[0]) ? ";" : null; });
 
   const of = draft.measure && "column" in draft.measure ? draft.measure.column : null, rich = sheet.columns.some((_, i) => isMoneyColumn(sheet, i)), counts = !draft.measure || draft.measure.of === "rows" || draft.measure.of === "different", money = of !== null && !counts ? isMoneyColumn(sheet, of) : rich;
+  // Groups are drawn as bars anyway, so "as a chart" asks for nothing more. A line or a pie is not what comes, and stays named.
+  if (draft.by) line.take("(?:(?:bar|column|as|in|on|with|make|draw|plot|a|an) )*(?:chart|graph|plot|bars)(?: of)?", () => ";");
   if (draft.by) line.take("(?:break|broken|split|breakdown)(?: down)?", () => ";");
   if (counts && rich) line.take("(?:ordered|purchased)", () => ";");
   if (draft.measure && money) line.take(`(${SPEND}|money|amount)`, (m) => {
@@ -106,7 +118,9 @@ export function finish(draft: Draft, typed: string): Reading {
     // "Expenses in January against February": which rows were named by what goes out or comes in, so it is their money.
     const whole = draft.share || draft.compare || draft.mean, went = outgoing(sheet), f = whole || (draft.by && draft.order) ? draft.figure(false) : null;
     if (!whole || !f?.sure || !draft.only.some((o) => o.filter.column === went?.col)) draft.doubt = true;
-    draft.measure = f ? { of: "sum", column: f.col } : { of: "rows" };
+    // The best student has the best marks, not the most absences.
+    const good = draft.by && draft.order && !draft.share && /\b(best|worst|top)\b/.test(draft.typed) ? qualityOf(sheet) : null;
+    draft.measure = good !== null ? { of: "average", column: good } : f ? { of: "sum", column: f.col } : { of: "rows" };
   }
   // "Paid" was said, in a table that knows what is paid, and has come to nothing.
   const said = plain(typed);

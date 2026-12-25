@@ -106,6 +106,10 @@ it("keeps a folder, makes a new one from it with other words, and Undo takes tha
   expect(field("What to call “2026”")?.value).toBe("Year");
   expect(sheet()?.textContent).toContain("Keeps 2 folders and 2 files");
   expect(sheet()?.textContent).toContain("4 files, not kept");
+  await type("What to call “Harbour cafe”", "Year");
+  const wrong = field("What to call “Harbour cafe”");
+  expect(wrong?.getAttribute("aria-invalid")).toBe("true");
+  expect(document.getElementById(wrong?.getAttribute("aria-describedby") ?? "")?.textContent?.trim()).toBeTruthy();
   await type("What to call “Harbour cafe”", "Client");
   await type("Name of the layout", "Client project");
   await press(button("Keep layout"));

@@ -83,3 +83,18 @@ describe("the widget and the launcher", () => {
     expect(none).toMatchObject({ items: [] });
   });
 });
+
+describe("countdowns.linked.items.v1", () => {
+  const PERSON = { kind: "app", appId: "dev.mini.platform" }, AGENT = { kind: "agent", appId: "dev.mini.agent" };
+  const ask = (input: Actions["countdowns.linked.items.v1"]["input"], actor: object = PERSON) => host.run<Actions["countdowns.linked.items.v1"]["output"]>(worker, "countdowns.linked.items.v1", input, { actor: actor as never });
+  it("names one by its key or by words, with its day, and never its note", async () => {
+    const { countdown: c } = await run("countdowns.add.v1", { text: "Exam 14 March", note: "Room 4" });
+    await run("countdowns.add.v1", { text: "Wedding 6 June 2027" });
+    const row = { key: `mine:${c.id}`, title: "Exam", kind: "Countdown", detail: "Sunday 14 March 2027" };
+    expect(await ask({ keys: [`mine:${c.id}`, c.id, "mine:gone"] })).toEqual({ items: [row] });
+    expect(await ask({ query: "exam" }, AGENT)).toEqual({ items: [row] });
+    await run("countdowns.delete.v1", { id: c.id });
+    expect(await ask({ keys: [`mine:${c.id}`] })).toEqual({ items: [] });
+  });
+  it("refuses another app", async () => { await expect(ask({ query: "exam" }, { kind: "app", appId: "dev.acme.spy" })).rejects.toMatchObject({ code: "forbidden" }); });
+});

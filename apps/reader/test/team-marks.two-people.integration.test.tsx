@@ -73,12 +73,10 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("a highlight, its note and a reply reach
     expect(document.activeElement?.querySelector(".note-new")).toBeTruthy();
     expect(look.entries().filter((e) => e.by === t.of("Ben").id).map((e) => e.id.split(":")[0])).toEqual(["reply"]); // his looking left nothing
 
-    // Ben writes in Asha's name, straight to the Portal: nobody is shown it.
+    // The Portal takes no highlight from Ben in Asha's name.
     const real = look.entries().find((e) => e.id.startsWith("mark:"));
     if (!real) throw new Error("no highlight");
-    await look.update(real.id.replace(/x[a-z0-9]{10}$/, `x${"0".repeat(10)}`), { ...real.value, quote: "Forged words" });
-    await until("the forged entry on the Portal", () => look.entries().some((e) => e.value.quote === "Forged words"));
-    await new Promise((r) => setTimeout(r, 1200));
+    await expect(look.update(real.id.replace(/x[a-z0-9]{10}$/, `x${"0".repeat(10)}`), { ...real.value, quote: "Forged words" })).rejects.toThrow("not_yours");
     for (const p of [asha, vic]) expect(p.root.textContent).not.toContain("Forged words");
 
     await asha.press("Stop sharing…");

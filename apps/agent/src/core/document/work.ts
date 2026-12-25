@@ -19,10 +19,14 @@ export interface Worked {
   how: string;
   /** The apps it rests on, by the actions that were read. */
   from: string[];
+  /** What it is about, one for each thing that was used: the ids round the value, the nearest first. Left out when that is not known, or are many. */
+  things?: Thing[];
   /** For facts worked out from this one: a number, or an amount in each currency. */
   sums?: Map<string, number>;
   as?: FactAs;
 }
+/** Something in an app's answer, by the ids it could be known by there. */
+export interface Thing { action: string; ids: string[] }
 export interface Trouble { name: string; why: string }
 /** What the calls answered, by `readKey`: the output, or why there is none. */
 export type Answers = ReadonlyMap<string, { output: unknown } | { why: string }>;
@@ -44,6 +48,23 @@ export function at(value: unknown, path: string): unknown {
   }
   return v;
 }
+
+/** More things than a source line could name are not looked up. */
+const MOST_THINGS = 12;
+const idOf = (v: unknown): string[] => (rec(v) ? [own(v, "id"), own(v, "key")].flatMap((x) => (typeof x === "string" && x.length <= 110 && x ? [x] : typeof x === "number" ? [String(x)] : [])) : []);
+/** The ids of what stands round a path, the nearest first. Past a list with no number there is no one thing. */
+function idsRound(output: unknown, path: string): string[] {
+  const all = steps(path), out: string[] = [];
+  for (let n = 0; n <= all.length; n++) {
+    const v = n ? at(output, all.slice(0, n).join(".")) : output;
+    if (Array.isArray(v) && !/^\d+$/.test(all[n] ?? "")) break;
+    out.unshift(...idOf(v));
+  }
+  return out;
+}
+/** The thing that was asked for by its id: `{ id }`, `{ tripId }`. */
+const idsAsked = (input: Rec): string[] => Object.entries(input).flatMap(([k, v]) => (/^id$|Id$/.test(k) && typeof v === "string" && v && v.length <= 110 ? [v] : []));
+const thingsOf = (action: string, ids: string[][]): { things?: Thing[] } => (ids.length && ids.length <= MOST_THINGS && ids.every((x) => x.length) ? { things: ids.map((x) => ({ action, ids: [...new Set(x)] })) } : {});
 
 /** The names a caller could have meant, where a path stops leading anywhere. */
 function fieldsAt(value: unknown, path: string): string {
@@ -140,14 +161,14 @@ function fromRows(f: RowsFact, output: unknown, tell: Tell): Worked | string {
   const one = f.where.length === 1 ? f.where[0]?.is : undefined, name = typeof one === "string" && /^\p{L}[^\d]*$/u.test(one) ? plain(one, 40) : "";
   const tests = f.where.map(said).join("; "), only = name ? `, only ${name}` : tests ? `, only where ${tests}` : "";
   const base = { name: f.name, from: [f.read.action], ...(f.as ? { as: f.as } : {}) };
-  const partial = cut(output);
+  const partial = cut(output), round = [...idsRound(output, f.rows), ...idsAsked(f.read.input)], about = (used: unknown[]) => thingsOf(f.read.action, used.map((r) => [...idOf(r), ...round]));
   if (f.sort) { const by = f.sort.replace(/^-/, ""), way = f.sort.startsWith("-") ? -1 : 1; rows = [...rows].sort((a, b) => way * inOrder(at(a, by), at(b, by))); }
   if (f.calc === "list" || f.calc === "table") {
     const most = f.most ?? MOST_ROWS, kept = rows.slice(0, most), left = rows.length - kept.length;
-    return { ...base, text: "", block: blockOf(f, kept, output, tell.tz), how: `${kept.length} listed${only}${left ? `, ${left} more not shown` : ""}${partial ? "; the app has more than it answered with" : ""}` };
+    return { ...base, ...about(kept), text: "", block: blockOf(f, kept, output, tell.tz), how: `${kept.length} listed${only}${left ? `, ${left} more not shown` : ""}${partial ? "; the app has more than it answered with" : ""}` };
   }
   if (partial) return `${partial}, so ${f.calc === "count" ? "the count" : `the ${f.calc}`} would be wrong. Ask for all of them (a higher limit, or a shorter time), or use a total the app gives itself.`;
-  if (f.calc === "count") return { ...base, text: shown(rows.length, "number", tell) ?? "0", sums: new Map([["", rows.length]]), how: `${rows.length} of ${got.length} counted${only}` };
+  if (f.calc === "count") return { ...base, ...about(rows), text: shown(rows.length, "number", tell) ?? "0", sums: new Map([["", rows.length]]), how: `${rows.length} of ${got.length} counted${only}` };
   const by = new Map<string, number[]>();
   let without = 0;
   for (const row of rows) {
@@ -162,7 +183,7 @@ function fromRows(f: RowsFact, output: unknown, tell: Tell): Worked | string {
   const sums = by.size ? new Map([...by].map(([code, ns]) => [code, work(ns)])) : new Map([[f.as === "money" ? currencyOf(f, output) ?? "" : "", 0]]);
   const used = rows.length - without;
   const how = { sum: `${used} ${f.as === "money" ? "amount" : "number"}${used === 1 ? "" : "s added up"}`, average: `average of ${used}`, min: `lowest of ${used}`, max: `highest of ${used}` }[f.calc];
-  return { ...base, text: sumsText(sums, f.as, tell.tz), sums, how: `${how}${only}${without ? `, ${without} had none` : ""}` };
+  return { ...base, ...about(rows.filter((r) => numberOf(at(r, f.field ?? "")) !== undefined)), text: sumsText(sums, f.as, tell.tz), sums, how: `${how}${only}${without ? `, ${without} had none` : ""}` };
 }
 
 /** A figure must not be cut out of a longer one: “12” is not in “€612.40”. */
@@ -200,20 +221,21 @@ function workOne(f: Fact, answers: Answers, done: ReadonlyMap<string, Worked>, t
     }));
     if ([...sums.values()].some((n) => !Number.isFinite(n))) return `${f.calc === "share" ? names[1] : names[0]} is 0, so there is no ${f.calc}.`;
     const how = { sum: names.join(" plus "), difference: names.join(" minus "), average: `average of ${names.join(", ")}`, share: `${names[0]} as a share of ${names[1]}`, change: `from ${names[0]} to ${names[1]}` }[f.calc];
-    return { name: f.name, text: sumsText(sums, as, tell.tz), sums, how, from, ...(as ? { as } : {}) };
+    const things = ps.flatMap((p) => p.things ?? []);
+    return { name: f.name, text: sumsText(sums, as, tell.tz), sums, how, from, ...(as ? { as } : {}), ...(ps.every((p) => p.things) && things.length <= MOST_THINGS ? { things } : {}) };
   }
   const answer = answers.get(readKey(f.read));
   if (!answer) return `${f.read.action} was not read.`;
   if ("why" in answer) return answer.why;
   const { output } = answer, base = { name: f.name, from: [f.read.action], ...(f.as ? { as: f.as } : {}) };
   if (f.kind === "rows") return fromRows(f, output, tell);
-  if (f.kind === "quote") return holds(textsOf(output, []).join("\n"), f.quote) ? { ...base, text: plain(f.quote, 600), how: "in these words" } : `the words “${plain(f.quote, 80)}” are not in the answer of ${f.read.action}. Copy them exactly.`;
+  if (f.kind === "quote") return holds(textsOf(output, []).join("\n"), f.quote) ? { ...base, ...thingsOf(f.read.action, [idsAsked(f.read.input)]), text: plain(f.quote, 600), how: "in these words" } : `the words “${plain(f.quote, 80)}” are not in the answer of ${f.read.action}. Copy them exactly.`;
   const v = at(output, f.value);
   if (v === undefined || v === null || v === "") return v === undefined ? `there is no “${f.value}” in the answer of ${f.read.action}.${fieldsAt(output, f.value)}` : `“${f.value}” is empty in ${f.read.action}.`;
   const currency = f.as === "money" ? currencyOf(f, output) : undefined, n = f.as && !["text", "date", "time"].includes(f.as) ? numberOf(v) ?? v : v;
   const text = shown(n, f.as, { currency, tz: tell.tz });
   if (text === undefined) return Array.isArray(v) || rec(v) ? `“${f.value}” holds more than one value. Use rows for a list, or a longer path.${fieldsAt(output, f.value)}` : `“${f.value}” is ${JSON.stringify(v)?.slice(0, 60)}, which is not ${f.as === "money" ? "an amount" : `a ${f.as}`}.`;
-  return { ...base, text, how: "as shown there", ...(typeof n === "number" ? { sums: new Map([[currency ?? "", n]]) } : {}) };
+  return { ...base, ...thingsOf(f.read.action, [[...idsRound(output, f.value), ...idsAsked(f.read.input)]]), text, how: "as shown there", ...(typeof n === "number" ? { sums: new Map([[currency ?? "", n]]) } : {}) };
 }
 
 /** Every fact, in order. */

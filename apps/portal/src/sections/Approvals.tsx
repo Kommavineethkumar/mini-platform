@@ -159,7 +159,8 @@ export function Approvals() {
           <div class="pt-queue-head">
             {/* The line below says the count in words, so the head does not show it a second time. */}
             <PageHead title="Approvals" />
-            <p class="muted pt-queue-count">{waitingLine(counts, projectRows ? "known" : project.error ? "failed" : "checking", tab === "waiting" ? kind : undefined)}</p>
+            {/* The empty list below says it when nothing waits. */}
+            {(totalWaiting(counts) > 0 || !projectRows) && <p class="muted pt-queue-count">{waitingLine(counts, projectRows ? "known" : project.error ? "failed" : "checking", tab === "waiting" ? kind : undefined)}</p>}
             {((walks && tab === "waiting") || (kind === "devices" && deviceList.length > 0) || (kind === "project" && projectList.length > 0)) &&
               <QueueKeys yes={kind === "agent" ? "Allow once" : "Approve"} no={kind === "agent" ? "Don’t allow" : kind === "listings" ? "Send back" : "Deny"} />}
           </div>

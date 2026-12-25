@@ -12,12 +12,12 @@
 //   mini.shared.onOpen((key) => { const id = mineId(key); if (id) openBill(id); });
 //
 // Everything here is pure, so a worker, a view and the tests share one copy. The parsers keep only what the spec names.
-import { LINKS_APP } from "@mini/types/linkedItem";
+import { LINKS_APP, meansKey } from "@mini/types/linkedItem";
 import { parseSharedKey } from "@mini/types/sharedItem";
 import { keptLine } from "./kept";
 import { isRecord } from "./protocol";
 
-export { MINE, mineId, mineKey } from "@mini/types/linkedItem";
+export { MINE, meansKey, mineId, mineKey } from "@mini/types/linkedItem";
 
 export const LINKED_INTERFACE = "linked.items";
 export const LINKED_LIMITS = { keys: 100, found: 20, title: 120, kind: 24, detail: 120, query: 200 } as const;
@@ -72,7 +72,7 @@ export function linkedItems(raw: unknown, items: Iterable<LinkedItem>): { items:
   const ask = parseLinkedAsk(raw), out: LinkedItem[] = [];
   const keys = "keys" in ask ? new Set(ask.keys) : null;
   for (const item of items) {
-    if (keys ? !keys.has(item.key) : !("query" in ask && hasWords(ask.query, `${item.title} ${item.kind} ${item.detail ?? ""}`))) continue;
+    if (keys ? !keys.has(item.key) && ![...keys].some((k) => meansKey(k, item.key)) : !("query" in ask && hasWords(ask.query, `${item.title} ${item.kind} ${item.detail ?? ""}`))) continue;
     const clean = parseLinkedItem(item);
     if (clean) out.push(clean);
     if (out.length >= (keys ? keys.size : "limit" in ask ? ask.limit : 0)) break;

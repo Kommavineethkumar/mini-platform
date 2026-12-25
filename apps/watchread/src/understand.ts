@@ -118,6 +118,8 @@ function takeEnd(s: string, kind: boolean, known: Known): [string, Facts] | null
 }
 
 const MARK = /^\s*(?:[-*•–—]\s+|\d{1,3}[.)]\s+|\[[ xX]?\]\s*)/;
+/** “The Covenant of Water” - Abraham Verghese: a title in quotes is over where they close, so a name after a dash, a comma or “by” made it. */
+const QUOTED = /^[“"«](.+?)[”"»]\s*(?:[–—-]|,|by\s)\s*(\p{Lu}[^\s,]*(?: \p{Lu}[^\s,]*){1,3})(?=$|\s*[,(])/u;
 const unquote = (s: string): string => s.replace(/^[“"«‘'](.+)[”"»’']$/u, "$1");
 
 export function understand(line: string, known: Known): Understood {
@@ -132,6 +134,9 @@ export function understand(line: string, known: Known): Understood {
   if (said && !(s && fold(said.name).includes(fold(s)))) s = `${said.name}${s ? `, ${s.replace(/^[\s,]+/, "")}` : ""}`;
   const linked: Facts = said ? { ...(said.kind ? { kind: said.kind } : {}), ...(said.year ? { year: said.year } : {}) } : {};
   const all = s;
+  const quoted = QUOTED.exec(s);
+  // “Ted Lasso” - Apple TV+ says where it is, which is read further down.
+  if (quoted?.[1] && quoted[2] && !readPiece(quoted[2], true, known)) { keep({ by: quoted[2] }); s = `“${quoted[1]}”${s.slice(quoted[0].length)}`; }
   const first = KIND_FIRST.exec(s);
   if (first?.[1] && first[2]) { keep(readPiece(first[1], true, known) ?? {}); s = first[2]; }
 

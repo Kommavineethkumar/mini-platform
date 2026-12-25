@@ -112,7 +112,7 @@ import { useBring } from "./useBring";
 import { ReadyForDialog } from "./ReadyForDialog";
 import { thingSent, type ReadyThing } from "./readyFor";
 import { NOTHING, isEmpty, summaryText } from "./cameOfIt";
-import { SHARED_EVENT_WORDS, dayToOpen, useLinkableEvent, useSharedEvent } from "./sharedEvent";
+import { SHARED_EVENT_WORDS, dayToOpen, eventGone, useLinkableEvent, useSharedEvent } from "./sharedEvent";
 import { mineId } from "@mini/sdk/linked";
 import { eventLinkKey } from "./linkedEvents";
 import { BOARD_APP } from "./stepTask";
@@ -612,7 +612,8 @@ export function App() {
         roomContext.current = context;
         setOpenFailure(null);
         setRoom(r);
-        try { mini.ui.setTitle("Schedule", r.scope.label.project ?? r.scope.label.workspace); } catch { /* a host without titles */ }
+        // Mini's own bar already says that this is Personal.
+        try { mini.ui.setTitle("Schedule", r.scope.label.project ?? (r.scope.kind === "personal" ? undefined : r.scope.label.workspace)); } catch { /* a host without titles */ }
         // In a personal workspace everything is already only yours: there is nothing to keep apart.
         if (r.scope.kind === "personal") {
           if (privatePromise) void privatePromise.then((res) => { if (res.ok) res.room.close(); });
@@ -1988,6 +1989,7 @@ export function App() {
       throw new Error(`The event was copied, but the old one could not be removed: ${explain(e)}`);
     }
     await bring.follow(bringTo(s.id, s.private, false, "").event, bringTo(s.id, toPrivate, false, "").event).catch(() => { /* it is still kept for the old copy */ });
+    if (toPrivate && source.scope.kind !== "personal") eventGone(s.id);
     if (!removed) throw new Error("The new copy was saved, but removal from the original calendar is not confirmed. It may still sync. Closing the editor does not cancel it.");
     otherDays();
     // Nothing in the calendar shows who else sees an event, so a change of that is said where everybody can read it.
@@ -3283,7 +3285,7 @@ export function App() {
           answers={replies.state === "off" ? "none" : replies.state === "failed" ? "missing" : replies.state === "opening" ? "opening" : "read"}
           declined={(o) => whoOf(o)?.mine?.answer === "no"} offline={rs.status === "offline"} hours={hours ?? undefined} hoursWords={hoursWords} now={now} hour12={hour12} onClose={() => setWentOpen(false)} />
       )}
-      <CalendarImport open={moving === "import"} files={brought} onClose={() => { setMoving(null); setBrought(null); }} to={importTo} roomFor={roomFor} host={me} othersSeeBusy={busyShown} back={importBack}
+      <CalendarImport open={moving === "import"} files={brought} onClose={() => { setMoving(null); setBrought(null); }} to={importTo} roomFor={roomFor} host={me} othersSeeBusy={busyShown} back={importBack} show={(day) => { portfolio.close(); setAnchor(startOfDay(day)); }}
         held={(isPrivate) => (isPrivate ? ps : rs).entries.length} explain={explain} say={(text, wrong) => { setNotice(wrong ? text : null); setInfo(wrong ? null : text); }} />
       {moving === "export" && <ExportDialog all={stored.length} coming={stored.filter((s) => !isPast(s.value, todayStart)).length} onExport={exportEvents} onClose={() => setMoving(null)} />}
       {open?.mode === "line" && labs.typeEvent && (

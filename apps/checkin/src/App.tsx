@@ -944,7 +944,7 @@ export function App() {
       {firstCheckin && personal(ctx) && <p class="muted kept-draft">{ONLY_YOU}</p>}
       {!personal(ctx) && !sharedFeed && !share && <p class="muted kept-draft">{ONLY_YOU_HERE}</p>}
       <div class="actions composer-foot">
-      {(() => { const n = [form.done, form.next, form.blockers, ...(form.answers ?? []).map(a => a.text)].join(" ").split(/\s+/).filter(Boolean).length; return n > 0 && <span class="muted">{n} {n === 1 ? "word" : "words"}</span>; })()}
+      {(() => { const n = [form.done, form.next, form.blockers, ...(form.answers ?? []).map(a => a.text)].join(" ").split(/\s+/).filter(w => /[\p{L}\p{N}]/u.test(w)).length; return n > 0 && <span class="muted">{n} {n === 1 ? "word" : "words"}</span>; })()}
       <Select<Health> label="How is it going?" value={health} onChange={v => { draftRevision.current++; healthTouched.current = true; setHealth(v); }} options={(["on_track", "at_risk", "off_track"] as Health[]).map(value => ({ value, label: healthLabel(value) }))} />
       {!personal(ctx) && ctx.org && mayShareHere(mini) && <Checkbox checked={share} onChange={setShare} label="Also share with my organisation" />}
       <Button kind="primary" class="post-checkin" disabled={busy || !!heldCheckin} onClick={() => {

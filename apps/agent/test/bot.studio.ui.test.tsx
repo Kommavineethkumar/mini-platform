@@ -492,6 +492,7 @@ describe("Bot · create", () => {
       await settle(60);
       expect(asked.filter((a) => a.op === "complete")).toHaveLength(1);
       expect(one(".bot-create-proposal")?.textContent).toContain("Read the notes. Report what changed.");
+      expect(document.querySelector<HTMLElement>('.bot-create-proposal-text[role="group"][aria-label="The proposed text"]')?.tabIndex).toBe(0); // it scrolls
       expect(ctl<HTMLTextAreaElement>("Instructions").value).toBe("Mine.");
       await click(button("Discard"));
       expect(one(".bot-create-proposal")).toBeNull();

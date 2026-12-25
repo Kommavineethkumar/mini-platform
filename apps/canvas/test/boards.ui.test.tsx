@@ -11,12 +11,14 @@ const mocks = vi.hoisted(() => ({
   rows: new Map<string, SidebarEntry>(), commands: [] as ((c: { name: string; args?: unknown }) => void)[],
   handlers: new Map<string, (args: { id: string; action?: string }) => unknown>(),
   set: vi.fn(async (_entries: unknown[]) => 0),
+  linkable: [] as unknown[], open: undefined as ((key: string) => unknown) | undefined,
 }));
 vi.mock("@mini/sdk", async (actual) => ({
   ...(await actual<typeof import("@mini/sdk")>()),
   mini: {
     get collab() { return mocks.collab; }, get kv() { return mocks.kv; }, get messages() { return undefined; }, get context() { return { workspace: mocks.workspace }; },
     settings: {}, view: { params: {}, instance: "v1" }, visible: true,
+    shared: { show: () => {}, linkable: (item: unknown) => { mocks.linkable.push(item); }, onOpen: (cb: (key: string) => unknown) => { mocks.open = cb; return () => { mocks.open = undefined; }; } },
     on: (name: string, fn: (c: { name: string; args?: unknown }) => void) => { if (name === "command") mocks.commands.push(fn); return () => { mocks.commands = mocks.commands.filter((f) => f !== fn); }; },
     ui: { setTitle: vi.fn(), toast: (t: string) => mocks.toast(t), openView: vi.fn() },
     sidebar: {
@@ -32,6 +34,7 @@ import { App } from "../src/App";
 import { validShape, type BoxShape as Shape } from "../src/model";
 import { moreRow } from "./fixtures/boardMenus";
 import { boardsKey, type Boards } from "../src/boards";
+import { OWN_BOARD_GONE } from "../src/sharedBoard";
 
 const must = <T,>(v: T | undefined | null, what = "value"): T => {
   if (v == null) throw new Error(`missing ${what}`);
@@ -251,4 +254,25 @@ it("goes to a board the launcher found while Canvas is open, an empty one too, a
   expect(active()).toEqual(["My space"]);
   await found(id);
   expect(active()).toEqual(["Board 2"]);
+});
+
+it("names the board on screen for links to other apps, opens one by its key, and says so for one that is gone or a team's", async () => {
+  const send = async (key: string) => { await act(async () => { mocks.open?.(key); }); await settle(); };
+  expect(mocks.linkable.at(-1)).toEqual({ key: "mine:canvas", title: "Personal canvas" });
+  await command("create", { id: "" });
+  await typeName("Launch plan");
+  const { id } = own("Launch plan"), LAUNCH = { key: `mine:${id}`, title: "Launch plan" };
+  expect(mocks.linkable.at(-1)).toEqual(LAUNCH);
+  await send("mine:canvas");
+  expect(active()).toEqual(["My space"]);
+  await send(`mine:${id}`); // still empty, and it opens all the same
+  expect(active()).toEqual(["Launch plan"]);
+  expect(host.textContent).not.toContain(OWN_BOARD_GONE);
+  await command("action", { id, action: "delete" });
+  await send(`mine:${id}`);
+  expect(host.textContent).toContain(OWN_BOARD_GONE);
+  expect(active()).toEqual(["My space"]);
+  await send("mine:canvas.team.launch1");
+  expect(host.textContent).toContain(OWN_BOARD_GONE);
+  expect(mocks.linkable.at(-1)).toEqual({ key: "mine:canvas", title: "Personal canvas" });
 });

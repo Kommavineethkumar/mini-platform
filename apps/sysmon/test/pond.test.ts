@@ -56,7 +56,7 @@ describe("a calm pond", () => {
   it("says what each part is using in a plain sentence, with what it is", () => {
     const web = pick(p.creatures, (c) => c.id === "webview");
     expect(web.sentence).toBe("Web pages are using 180 MB of memory and 5.5% of one processor core, across 2 processes. Within what Mini expects.");
-    expect(web.about).toMatch(/pages Mini shows/);
+    expect(web.about).toMatch(/apps and pages you have open/);
     const host = pick(p.creatures, (c) => c.id === "host");
     expect(host.sentence.startsWith("Mini is using 60 MB of memory and 3.1% of one processor core.")).toBe(true);
   });

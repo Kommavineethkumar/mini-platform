@@ -9,6 +9,7 @@ import manifest from "../manifest.json";
 import worker from "../src/worker";
 
 const shell = vi.hoisted(() => ({
+  linkable: [] as unknown[], open: undefined as ((key: string) => void) | undefined,
   handled: {} as Record<string, (input: unknown) => unknown>,
   call: null as null | ((action: string, input: unknown) => Promise<unknown>),
   heard: new Map<string, Set<(v: unknown) => void>>(), params: {} as Record<string, unknown>, title: [] as unknown[], opened: [] as unknown[], ticks: new Set<() => void>(), apps: [] as { id: string; enabled?: boolean }[],
@@ -19,6 +20,7 @@ vi.mock("@mini/sdk", async (orig) => {
   return {
     ...await orig<typeof import("@mini/sdk")>(),
     mini: {
+      shared: { show: () => {}, did: () => {}, linkable: (i: unknown) => { shell.linkable.push(i); }, onOpen: (f: (key: string) => void) => { shell.open = f; return () => {}; } },
       handle: (name: string, fn: (input: unknown) => unknown) => { shell.handled[name] = fn; return () => { delete shell.handled[name]; }; }, call, typed: () => ({ call }), request: () => Promise.resolve(shell.apps), ui: { setTitle: (...t: unknown[]) => { shell.title = t; }, openView: (v: unknown) => { shell.opened.push(v); } }, app: { id: "dev.mini.sharedcosts" }, get view() { return { id: "main", slot: "pane", params: shell.params }; },
       on, onResync: (f: () => void) => on("resync", f), onActive: (f: (v: unknown) => void) => on("active", f), activeInterval: (f: () => void) => { shell.ticks.add(f); return () => shell.ticks.delete(f); },
     },
@@ -64,7 +66,7 @@ beforeEach(() => {
   host = createTestHost({ manifest, now: new Date(2026, 11, 20, 10), actions: spending.actions });
   restore = host.clock.install();
   shell.call = async (action, input) => { const out = await host.run(worker, action as keyof typeof worker, input as never); host.clock.advance(10); return out; };
-  shell.heard.clear();
+  shell.heard.clear(); shell.linkable.length = 0;
   shell.ticks.clear();
   root = document.createElement("div");
   document.body.append(root);
@@ -137,7 +139,11 @@ describe("first run", () => {
     await open();
     expect(page()).toContain("Mini is locked.");
     shell.call = works;
+    const lay = vi.spyOn(HTMLElement.prototype, "getClientRects").mockReturnValue([{}] as unknown as DOMRectList);
     await press("Try again");
+    // The button went with the message: the keyboard goes on in what came in its place.
+    expect(document.activeElement === document.body ? "nothing" : document.activeElement?.closest("main")?.tagName).toBe("MAIN");
+    lay.mockRestore();
     expect(page()).toContain("Who paid, and who owes whom?");
   });
 });
@@ -1046,5 +1052,43 @@ describe("to a screen reader (a11y)", () => {
     expect(spoken("alert")).toEqual(["Write what it was for, like dinner."]);
     expect(spoken("status")).toEqual([]);
     expect(all('.mini-dialog [role="alert"]').filter((n) => n.textContent)).toHaveLength(1);
+  });
+});
+
+describe("linked to something in another app", () => {
+  it("opens a group or a cost of one's own from its link, tells Mini which one is on screen, and never loses what was typed", async () => {
+    const id = await goa(), home = await goa(["Dan"], "Home"), { entry } = await run("cost.add", { group: id, what: "Hotel", amount: 900 }) as { entry: { id: string } };
+    await open();
+    const go = async (key: string): Promise<void> => { await act(async () => { shell.open?.(key); }); await settle(); };
+    for (const key of ["mine:g_gone", "mine:g_gone.x"]) { await go(key); expect(told()).toContain("That group is not there any more."); }
+    await go(`mine:${id}.gone`); expect(told()).toContain("That cost is not there any more.");
+    // A bare key is one of the team's: it never opens the person's own.
+    await go(id);
+    expect(shell.linkable.filter(Boolean)).toEqual([]);
+    await go(`mine:${home}`);
+    expect(shell.linkable.at(-1)).toEqual({ key: `mine:${home}`, title: "Home" });
+    await go(`mine:${entry.id}`);
+    expect(document.querySelector(".mini-dialog")?.textContent).toContain("Edit cost");
+    expect(shell.linkable.at(-1)).toEqual({ key: `mine:${entry.id}`, title: "Hotel" });
+    await go(`mine:${home}`);
+    expect(told()).toContain("Finish or close what is open in Shared costs first.");
+    await press("Cancel");
+    expect(shell.linkable.at(-1)).toEqual({ key: `mine:${id}`, title: "Goa" });
+  });
+  it("opens nothing over what was begun while the cost was read", async () => {
+    const id = await goa(), home = await goa(["Dan"], "Home"), { entry } = await run("cost.add", { group: id, what: "Hotel", amount: 900 }) as { entry: { id: string } };
+    await open();
+    await act(async () => { shell.open?.(`mine:${home}`); }); await settle();
+    const { call } = shell;
+    let read = (): void => {};
+    const held = new Promise<void>((done) => { read = done; });
+    shell.call = async (action, input) => { if (action === "sharedcosts.costs.list.v1") await held; return call?.(action, input); };
+    await act(async () => { shell.open?.(`mine:${entry.id}`); });
+    await press(/^Add (a |the first )?cost$/);
+    await type(/What/, "Milk");
+    read(); await settle();
+    expect(told()).toContain("Finish or close what is open in Shared costs first.");
+    expect((control(/What/, "input") as HTMLInputElement).value).toBe("Milk");
+    expect(shell.linkable.at(-1)).toEqual({ key: `mine:${home}`, title: "Home" });
   });
 });

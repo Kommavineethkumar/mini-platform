@@ -3,7 +3,7 @@
 // seen to once by each rule, whoever has it by then, and so is one time it stands still.
 // A task nobody takes is the team's: the first Mini that is open then, of anybody who may change things there, sees to it, as for a day that comes.
 import type { AccountNode, CollabScope, OrgNode } from "@mini/types";
-import { dayTasks, daySince, freeTasks, labelFits, lastTouched, runId, runsOf, stillFrom, stillNow, stillTasks, type Day, type DueDay, type LateTask, type Rule, type Standing, type StillTask, type TaskAt } from "@mini/types/teamRules";
+import { dayTasks, daySince, freeTasks, labelFits, lastTouched, notForIt, runId, runsOf, seenTo, stillFrom, stillNow, stillTasks, type Day, type DueDay, type LateTask, type Rule, type Standing, type StillTask, type TaskAt } from "@mini/types/teamRules";
 import { api } from "../api/client";
 import { readCoreRoom } from "./coreRooms";
 import { bare, TEAMBOARD_APP } from "./inboxLogic";
@@ -60,11 +60,11 @@ async function eachPlace<T extends TaskAt>(day: Day, all: T[], a: AccountNode, o
   }
 }
 async function inPlace(day: DueDay, scope: CollabScope, rules: Rule[], tasks: LateTask[], me: string, more: { left: number }): Promise<void> {
-  const seen = new Set(runsOf((await readCoreRoom(scope, "ruleruns"))?.entries ?? []).map((r) => r.id));
+  const seen = seenTo((await readCoreRoom(scope, "ruleruns"))?.entries ?? [], Date.now());
   for (const t of tasks) {
     const what = `${day}\u0000${t.id}\u0000${t.due}`;
     // A rule is for what becomes late, or due soon, after it was set, or switched on.
-    const open = rules.filter((r) => r.at <= daySince(day, t.due) && !seen.has(runId(r.id, what)));
+    const open = rules.filter((r) => !notForIt(r, t.labels) && r.at <= daySince(day, t.due) && !seen.has(runId(r.id, what)));
     const now = open.length && more.left > 0 ? await readTask(scope.account ?? "", t.id) : null;
     if (!now || now.done || now.due !== t.due || now.assignee !== me) continue;
     const about = { item: { app: TEAMBOARD_APP, key: now.id, title: now.title }, words: now.title, now, day };
@@ -77,15 +77,15 @@ const words = new Map<string, number>();
 const READ_AT_ONCE = 30;
 /** `me`: who has them, or null for tasks nobody has. */
 async function standing(on: Standing, scope: CollabScope, rules: Rule[], tasks: StillTask[], me: string | null, more: { left: number }): Promise<void> {
-  const runs = runsOf((await readCoreRoom(scope, "ruleruns"))?.entries ?? []), seen = new Set(runs.map((r) => r.id)), t0 = Date.now();
+  const entries = (await readCoreRoom(scope, "ruleruns"))?.entries ?? [], t0 = Date.now(), runs = runsOf(entries), seen = seenTo(entries, t0);
   let reads = 0;
-  const waits = (r: Rule, column: string): number | null => (r.when.on === on && "days" in r.when && r.when.column.id === column ? r.when.days : null);
+  const waits = (r: Rule, { column, labels }: StillTask): number | null => (r.when.on === on && !notForIt(r, labels) && "days" in r.when && r.when.column.id === column ? r.when.days : null);
   for (const t of tasks) {
     const changed = lastTouched(t.at, runs, t.id), key = `${t.id} ${t.at} ${t.comments}`, what = (last: number) => `${on}\u0000${t.id}\u0000${last}`;
     // Which rules it is time for, when this is the last that happened to it. A rule is for what comes to stand still after it was set, or switched on.
-    const due = (last: number) => rules.filter((r) => { const days = waits(r, t.column); return days !== null && stillNow(last, days, t0) && r.at <= stillFrom(last, days) && !seen.has(runId(r.id, what(last))); });
+    const due = (last: number) => rules.filter((r) => { const days = waits(r, t); return days !== null && stillNow(last, days, t0) && r.at <= stillFrom(last, days) && !seen.has(runId(r.id, what(last))); });
     const known = t.comments ? words.get(key) : 0;
-    if (more.left <= 0 || (known !== undefined ? !due(Math.max(changed, known)).length : reads >= READ_AT_ONCE || !rules.some((r) => { const days = waits(r, t.column); return days !== null && stillFrom(changed, days) <= t0; }))) continue;
+    if (more.left <= 0 || (known !== undefined ? !due(Math.max(changed, known)).length : reads >= READ_AT_ONCE || !rules.some((r) => { const days = waits(r, t); return days !== null && stillFrom(changed, days) <= t0; }))) continue;
     reads++;
     const now = await readTask(scope.account ?? "", t.id);
     if (!now || now.done || now.updatedAt !== t.at || now.column !== t.column || now.assignee !== me || now.bot || now.words) continue;

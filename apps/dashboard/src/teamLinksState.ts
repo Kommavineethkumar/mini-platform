@@ -125,8 +125,8 @@ export class TeamLinks extends TeamRoom<LinksValue> {
     return this.change(async (r, { name }) => {
       this.removed.value = null;
       const { back: _, ...value } = gone.value;
-      try { await r.update(linkId(gone.key), { ...value, name: newTitle(value.title, name).name, back: true }, { ifSeq: 0 }); }
-      catch (e) { if (codeOf(e) === "collab_conflict") return; this.removed.value = gone; throw e; }
+      try { await this.putBack(r, linkId(gone.key), { ...value, name: newTitle(value.title, name).name, back: true }); }
+      catch (e) { this.removed.value = gone; throw e; }
     });
   }
 

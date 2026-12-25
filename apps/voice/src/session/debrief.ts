@@ -232,7 +232,7 @@ export class DebriefSession {
   }
 
   private fromText(text: string) {
-    const draft = buildDraft({ id: this.p.newId(), transcript: text, today: localDay(this.p.now()) });
+    const draft = buildDraft({ id: this.p.newId(), transcript: text, today: localDay(this.p.now()), said: this.p.now() });
     if (!draft.excerpts.length) { this.drop(); this.set({ phase: "failed", draft: null, error: { kind: "empty", message: "Nothing was heard. Try again a little closer to the microphone, or type it." } }); return; }
     this.set({ phase: "draft", error: null, draft: this.toTeam(draft), preview: null, sent: 0 });
   }

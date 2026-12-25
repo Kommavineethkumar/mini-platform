@@ -108,6 +108,12 @@ describe("adding", () => {
     expect(rows("To watch or read")).toEqual(["Tampopo", "Stoner", "Heat"]); expect(line("Tampopo")).toBe("Series · 1985");
     await press("Undo"); expect(rows("To watch or read")).toEqual(["Heat"]); expect(text()).toContain("2 titles taken back.");
   });
+  it("adds a pasted list with Ctrl and Enter", async () => {
+    await seed("Heat film"); await mount(); await press("Add title");
+    const box = await type(BOX, "Tampopo, 1985\nStoner book");
+    await act(async () => { box.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", ctrlKey: true, bubbles: true, cancelable: true })); }); await settle();
+    expect(top()).toBeNull(); expect(rows("To watch or read")).toEqual(["Tampopo", "Stoner", "Heat"]);
+  });
   it("says where a title already is, and lets another one of that name in", async () => {
     await seed("Dune, film, 2021"); await mount(); await press("Add title");
     await key(await type(BOX, "dune film"), "Enter");

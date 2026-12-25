@@ -11,9 +11,9 @@ import { type FileActions, fileActions } from "./fileActions";
 import { doneScreen, dueWidget, findScreen } from "./glances";
 import { choreDates } from "./forSchedule";
 import { remind } from "./remind";
-import { entryProblem, ROOM, type SharedValue, waitingFor } from "./shared";
+import { entryProblem, MOVED, ROOM, type SharedValue, waitingFor } from "./shared";
 import { readCopies, readHere } from "@mini/sdk/teamCopy";
-import { type TeamChores, type TeamCopy, teamDates, teamList } from "./teamGlance";
+import { type TeamChores, type TeamCopy, teamDates, teamLinks, teamList } from "./teamGlance";
 
 /** How to take a change back: one of these actions with its input (CONTRACT, "Undo from the bar"). The view's toast runs it too. */
 export interface Undo { action: string; input: Record<string, unknown>; title: string }
@@ -278,11 +278,14 @@ export default defineWorker<Actions>({
     return { icon: "check", dates: datesInRange([...choreDates(own.map((c) => rowOf(c, day)), day), ...(team && team !== "none" ? teamDates(team, day) : [])], range) };
   },
 
-  // The person's own chores only: a shared one is not theirs alone to name.
+  // One's own that went to the team answers to its old key too, so that a link made before goes on leading to it.
   async "chores.linked.items.v1"(input, ctx) {
     whoAsksLinked(ctx.actor, ctx.task);
-    const day = today(), rows = (await readAll(ctx)).map((c) => rowOf(c, day)).sort(compareRows);
-    return linkedItems(input, rows.map((r) => ({ key: mineKey(r.id), title: r.name, kind: "Chore", detail: capital(r.when) })));
+    const day = today(), [all, copy, moved] = await Promise.all([readAll(ctx), besides(ctx, day), input?.keys ? prefix(ctx, MOVED) : []]);
+    const own = all.map((c) => rowOf(c, day)).sort(compareRows).map((r) => ({ key: mineKey(r.id), title: r.name, kind: "Chore", detail: capital(r.when) }));
+    const team = copy ? teamLinks(copy, day) : [];
+    const old = moved.flatMap((m) => { const id = m.key.slice(MOVED.length), to = team.find((t) => t.key === m.value); return to && !all.some((c) => c.id === id) ? [{ ...to, key: mineKey(id) }] : []; });
+    return linkedItems(input, [...own, ...team, ...old]);
   },
 
   async "chores.remind.v1"(_input, ctx) {

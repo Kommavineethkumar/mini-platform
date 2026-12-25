@@ -146,6 +146,7 @@ button.wv-tick[data-busy], button.wv-tick:active { color: var(--raised); backgro
 .wv-add input { flex: 1; min-width: 0; min-height: 26px; padding: 0; border: 0; outline: 0; background: none; color: var(--wv-ink); font: inherit; font-size: var(--fs-sm); text-overflow: ellipsis; }
 .wv-add input::placeholder { color: var(--wv-ink-2); opacity: 1; }
 /* What the box made of the words, on a line of its own under them: the day that was read, or the first of several lines. */
+.wv-add-rest { flex: none; padding-inline-end: var(--sp-1); color: var(--wv-ink-2); font-size: var(--fs-meta); }
 .wv-addbox { display: flex; flex-direction: column; min-width: 0; }
 .wv-add:is([data-day], [data-many]) { flex-wrap: wrap; row-gap: 0; padding-block: var(--sp-05); border-radius: var(--r-lg); }
 .wv-add-more { flex: 1 0 100%; display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-1) var(--sp-15); min-width: 0; padding-inline-start: var(--sp-5); padding-block-end: var(--sp-05); font-size: var(--fs-meta); }

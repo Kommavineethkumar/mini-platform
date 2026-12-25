@@ -402,7 +402,7 @@ export function WhichTimeDialog({ which, tally, made, me, now, hour12, busyThen,
         {problem && <ErrorNote error={problem} />}
         {t.pending && which.offline && <p class="which-say">Not sent yet. It goes out when you are back online.</p>}
         {canChoose && which.offline && !t.pending && <p class="which-say">You are offline. Choose a time when you are back online.</p>}
-        <p class="which-say">{which.readOnly ? `${NO_WRITE} ` : canAnswer ? `Everyone here can see what you answer. If ${t.asker.name} chooses a time you said works, you count as coming, and can still change that. ` : ""}Times are in your own time zone.</p>
+        <p class="which-say" data-tells>{which.readOnly ? `${NO_WRITE} ` : canAnswer ? `Everyone here can see what you answer. If ${t.asker.name} chooses a time you said works, you count as coming, and can still change that. ` : ""}Times are in your own time zone.</p>
         <p class="sr-only" role="status">{news}</p>
       </div>
     </Dialog>
@@ -457,6 +457,9 @@ export function AskTimesDialog({ draft, chosen, me, known, audience, stored, sha
     return first.map(rowOf);
   });
   const [tried, setTried] = useState(false);
+  // Asked with something wrong: the keyboard goes to the first field that is, which says why.
+  const form = useRef<HTMLFormElement>(null), [refused, setRefused] = useState(0);
+  useLayoutEffect(() => { if (refused) form.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus(); }, [refused]);
   const [asking, setAsking] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
   const alive = useRef(true);
@@ -491,7 +494,7 @@ export function AskTimesDialog({ draft, chosen, me, known, audience, stored, sha
     if (asking) return;
     setTried(true);
     setFailure(null);
-    if (titleProblem || problems.some(Boolean)) return;
+    if (titleProblem || problems.some(Boolean)) { setRefused((n) => n + 1); return; }
     const value: TimeQuestion = {
       title: title.trim(), kind: draft.kind, people: invited, length, starts: at.filter((s) => s !== null).sort((a, b) => a - b), name: nameOf(me.name),
       ...(draft.notes.trim() ? { notes: draft.notes.trim() } : {}), ...(draft.link.trim() ? { link: draft.link.trim() } : {}), ...(draft.live ? { live: true } : {}),
@@ -511,7 +514,7 @@ export function AskTimesDialog({ draft, chosen, me, known, audience, stored, sha
         <span class="grow" />
         <Button kind="primary" disabled={asking} onClick={() => void ask()}>{asking ? "Asking…" : "Ask"}</Button>
       </>}>
-      <form class="event-form which-form" onSubmit={(e) => { e.preventDefault(); void ask(); }}>
+      <form ref={form} class="event-form which-form" onSubmit={(e) => { e.preventDefault(); void ask(); }}>
         <Field label="Title" value={title} onInput={(v) => { setTitle(v); setFailure(null); }} placeholder="What is it?" error={tried ? titleProblem : undefined} disabled={asking} />
         <Field label="People" value={names} onInput={(v) => { setNames(v); setFailure(null); }} placeholder="Names, separated by commas"
           hint={invited.length ? "They can answer in Schedule" : "Leave this empty to ask everyone here"} disabled={asking}

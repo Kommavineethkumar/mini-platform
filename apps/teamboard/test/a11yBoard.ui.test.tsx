@@ -92,6 +92,14 @@ describe("the parts of a card", () => {
     await show(<FieldControl def={{ id: "n", name: "Team", type: "text" }} value="" onChange={() => {}} people={[]} agents={[]} id="f" invalid errorId="why" />);
     expect(root.querySelector("input")?.getAttribute("aria-describedby")).toBe("why");
   });
+
+  it.each(["number", "date", "agent", "tags"] as const)("ties what is wrong to a %s field too, which keeps its own name", async (type) => {
+    await show(<><label for="f">Area</label><FieldControl def={{ id: "n", name: "Area", type }} value={undefined} onChange={() => {}} people={[]} agents={[]} id="f" invalid errorId="why" /></>);
+    const input = must(root.querySelector("input"));
+    expect(input.getAttribute("aria-invalid")).toBe("true");
+    expect(input.getAttribute("aria-describedby")).toBe("why");
+    expect(input.getAttribute("aria-label") ?? words(root.querySelector("label"))).toMatch(/^Area/);
+  });
 });
 
 it("the table names each row by its task", async () => {

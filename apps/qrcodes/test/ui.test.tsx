@@ -149,6 +149,12 @@ describe("saved codes", () => {
     await act(async () => send("params", { text: "hello", new: true })); await settle();
     expect(field("Link or text").value).toBe("hello");
   });
+  it("makes a code of a link or a text that another app sends", async () => {
+    await mount({ intent: "share.url", from: "dev.mini.browser", data: { url: "https://example.com/menu", title: "Menu" } });
+    expect(field("Link or text").value).toBe("https://example.com/menu"); expect(root.querySelector(".qr-out svg")).not.toBeNull();
+    await act(async () => send("params", { intent: "share.text", from: "dev.mini.notes", data: { text: "Table 4\n" } })); await settle();
+    expect(field("Link or text").value).toBe("Table 4");
+  });
   it("shows a code saved somewhere else, without losing what is being typed", async () => {
     await mount(); await type("Link or text", "half");
     await host.run(worker, "qrcodes.save.v1", { name: "Menu", text: "x" });

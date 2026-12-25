@@ -280,6 +280,11 @@ describe("Palette · bar", () => {
       const out = leadWithApp(g, { appId: "me", title: "In Me", score: () => 50 });
       expect(out.map((x) => [x.title, x.items.map((i) => i.id)])).toEqual([["In Me", ["launch:me/x", "action:b"]], ["Commands", ["launch:other/x"]]]);
     });
+    it("does not lead with a row that takes any words: what was found stays first", () => {
+      const verb = { id: "typed:quick", kind: "typed" as const, title: "Save a quick note: “paint”", data: { action: { id: "notes.new.v1", appId: "me" } } };
+      const g = [{ kind: "note" as const, title: "Notes", items: [{ id: "n1", kind: "note" as const, title: "Buy paint" }] }, { kind: "typed" as const, title: "With what you typed", items: [verb] }];
+      expect(leadWithApp(g, { appId: "me", title: "In Me", score: () => 50 })).toBe(g);
+    });
     it("leaves the groups alone when another row beats the app's best by more than the boost", () => {
       const g = groups();
       expect(leadWithApp(g, { appId: "me", title: "In Me", score: (i) => (i.id === "action:a" ? 50 + BAR_BOOST + 1 : 50) })).toBe(g);

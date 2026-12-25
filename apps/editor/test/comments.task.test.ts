@@ -2,6 +2,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { problemWith, taskKey, threadsOf, type Thread } from "../src/comments/model";
 import { type BoardRead, commentLink, MAKING_MS, makeTask, MAY_OPEN, notesFor, type Outcome, readBoard, taskLink, type TaskRoom, titleOf, whoOptions } from "../src/comments/task";
 import { FakeRoom, Shared } from "./fakeComments";
+import { createCollabRoom } from "../../../sdk/js/src/collab";
+import { fakeCollabHost, fakePortal, teamScope as memberOf } from "../../../sdk/js/test/harness";
 
 vi.mock("@mini/sdk", () => ({ mini: {} }));
 const T = "abcdef0123456789", ADA = { id: "u-ada", name: "Ada Park" }, SAM = { id: "u-sam", name: "Sam Reyes" };
@@ -84,5 +86,25 @@ describe("making it once", () => {
     expect((await go(room, { current: () => false })).is).toBe("gone");
     expect(create).not.toHaveBeenCalled();
     expect(kept()).toBeUndefined();
+  });
+});
+
+describe("when the connection goes just as it is pressed", () => {
+  it("makes no task, and leaves the one a teammate made meanwhile", async () => {
+    const portal = fakePortal(), h = fakeCollabHost(memberOf("member"), { request: portal.request }), create = vi.fn();
+    portal.set(`t.${T}`, value);
+    const open = () => createCollabRoom(h.host, "comments", { validate: problemWith, presenceMs: 0 });
+    const mine = await open(), theirs = { t: "task", on: T, title: "Round this up", by: SAM, at: 2_000, state: "made", task: "task_sam" };
+    portal.up = false;
+    expect(await makeTask({ room: mine as unknown as TaskRoom, thread: T, by: ADA, input: { title: "Round this up", notes: "n" }, read: async () => ({ tasks: new Map() }), create, current: () => true })).toMatchObject({ is: "refused", why: expect.stringContaining("offline") });
+    expect(create).not.toHaveBeenCalled();
+    portal.up = true;
+    portal.set(taskKey(T), theirs);
+    mine.close();
+    // The next look at the room sends what still waited here.
+    const again = await open();
+    await new Promise((r) => setTimeout(r, 30));
+    expect(portal.entries[taskKey(T)]).toMatchObject({ value: theirs, by: "usr_other" });
+    again.close();
   });
 });
