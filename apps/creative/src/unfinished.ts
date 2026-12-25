@@ -2,7 +2,8 @@
 // again when the person comes back to the session, and also after Creative was closed. Kept in this app's own storage on this
 // device (`mini.kv`), under the workspace or project and the person who wrote them, and never sent anywhere: someone else who
 // signs in here does not see them. They are forgotten once added or cancelled, when the session is no longer on the list, and
-// after 30 days without a change.
+// after 30 days without a change. What this version cannot read is not forgotten: it stays as it is, and is copied to a place
+// of its own (`ASIDE_PREFIX`) before new words are written there.
 import type { Kv } from "@mini/sdk";
 import { LIMITS, validItem, type Card, type Item } from "./model";
 
@@ -20,6 +21,7 @@ export const unfinishedIn = (...kept: readonly ReadonlyMap<string, unknown>[]): 
   new Set(kept.flatMap((m) => [...m.keys()].map(sessionOf)));
 
 export const UNFINISHED_PREFIX = "creative.unfinished.v1:";
+export const ASIDE_PREFIX = "creative.unfinished.aside:";
 /** Words nobody has touched for this long are let go of. */
 export const KEEP_FOR_MS = 30 * 86_400_000;
 /** How long after the first new letter the words are written; typing on does not put it off. */
@@ -44,18 +46,28 @@ function sessionIn(o: Owner, key: string): string | null {
   } catch { return null; }
 }
 
-/** A stored value read strictly: only words within a card's limit, and edits of a card this version can read. */
-function readWords(value: unknown): (Words & { at: number }) | null {
-  if (typeof value !== "object" || value === null) return null;
+/** A stored value read strictly: only words within a card's limit, and edits of a card this version can read. `odd`: something in
+ *  it is not in `words`. */
+function readWords(value: unknown): { words: (Words & { at: number }) | null; odd: boolean } {
+  if (value === null || value === undefined) return { words: null, odd: false };
   const v = value as { at?: unknown; lanes?: unknown; edits?: unknown };
-  if (typeof v.at !== "number" || !Number.isFinite(v.at)) return null;
-  const entries = (o: unknown): [string, unknown][] => (typeof o === "object" && o !== null ? Object.entries(o) : []);
-  const lanes = entries(v.lanes).flatMap(([lane, text]): [string, string][] => (typeof text === "string" && text.trim() !== "" ? [[lane, text.slice(0, LIMITS.text)]] : []));
+  if (typeof value !== "object" || typeof v.at !== "number" || !Number.isFinite(v.at)) return { words: null, odd: true };
+  let odd = false;
+  const entries = (o: unknown): [string, unknown][] => {
+    if (typeof o === "object" && o !== null) return Object.entries(o);
+    if (o !== undefined && o !== null) odd = true;
+    return [];
+  };
+  const lanes = entries(v.lanes).flatMap(([lane, text]): [string, string][] => {
+    if (typeof text !== "string" || text.length > LIMITS.text) odd = true;
+    return typeof text === "string" && text.trim() !== "" ? [[lane, text.slice(0, LIMITS.text)]] : [];
+  });
   const edits = entries(v.edits).flatMap(([id, e]): [string, CardDraft][] => {
     const { base, text, aside } = (typeof e === "object" && e !== null ? e : {}) as { base?: Item; text?: unknown; aside?: unknown };
-    return typeof text === "string" && validItem(id, base) === null && base?.t === "card" && text !== base.text ? [[id, keptEdit({ base, text, aside: aside === true })]] : [];
+    if (typeof text !== "string" || validItem(id, base) !== null || base?.t !== "card") { odd = true; return []; }
+    return text !== base.text ? [[id, keptEdit({ base, text, aside: aside === true })]] : [];
   });
-  return lanes.length + edits.length > 0 ? { at: v.at, lanes: Object.fromEntries(lanes), edits: Object.fromEntries(edits) } : null;
+  return { words: lanes.length + edits.length > 0 ? { at: v.at, lanes: Object.fromEntries(lanes), edits: Object.fromEntries(edits) } : null, odd };
 }
 
 /** A map that says when something in it is set or taken out. */
@@ -78,6 +90,8 @@ export class UnfinishedCards {
   private owner: Owner | null = null;
   /** What storage holds for each session, to tell a change from a redraw. Null until it has been read: nothing is written before. */
   private stored: Map<string, string> | null = null;
+  /** What storage holds for a session and could not be read, or only in part, as it is. */
+  private unread = new Map<string, unknown>();
   private due = new Set<string>();
   private timer: ReturnType<typeof setTimeout> | undefined;
   private writes: Promise<unknown> = Promise.resolve();
@@ -91,7 +105,7 @@ export class UnfinishedCards {
   open(owner: Owner | null): Promise<void> | null {
     this.flush();
     const turn = ++this.turn;
-    this.owner = owner; this.stored = null; this.tidied = false; this.due.clear();
+    this.owner = owner; this.stored = null; this.unread = new Map(); this.tidied = false; this.due.clear();
     Map.prototype.clear.call(this.unsent); Map.prototype.clear.call(this.unsaved);
     const kv = owner ? this.store() : undefined;
     return owner && kv ? this.read(owner, kv, turn) : null;
@@ -104,8 +118,9 @@ export class UnfinishedCards {
       if (turn !== this.turn) return;
       this.stored = new Map();
       for (const [i, { key, session }] of keys.entries()) {
-        const words = readWords(values[i]);
-        if (!words || this.clock() - words.at > KEEP_FOR_MS) { this.write(() => kv.delete(key, owner.workspace)); continue; }
+        const { words, odd } = readWords(values[i]);
+        if (odd) this.unread.set(session, values[i]);
+        if (!words || this.clock() - words.at > KEEP_FOR_MS) { if (!odd) this.write(() => kv.delete(key, owner.workspace)); continue; }
         this.stored.set(session, JSON.stringify({ lanes: words.lanes, edits: words.edits }));
         // Words typed before the read came back win.
         for (const [lane, text] of Object.entries(words.lanes)) { const at = unsentKey(session, lane); if (!this.unsent.has(at)) this.unsent.put(at, text); }
@@ -142,7 +157,7 @@ export class UnfinishedCards {
   flush(): void {
     clearTimeout(this.timer);
     this.timer = undefined;
-    const { owner, stored } = this, kv = this.store();
+    const { owner, stored, unread } = this, kv = this.store();
     if (!owner || !stored || !kv) return;
     for (const session of this.due) {
       const now = this.wordsOf(session), was = stored.get(session), key = unfinishedKey(owner, session);
@@ -150,8 +165,12 @@ export class UnfinishedCards {
       if (now === undefined) stored.delete(session); else stored.set(session, now);
       // Not kept this time: the next change tries again.
       const missed = () => { if (stored.get(session) !== now) return; if (was === undefined) stored.delete(session); else stored.set(session, was); };
-      if (now === undefined) this.write(() => kv.delete(key, owner.workspace), missed);
-      else { const value = { at: this.clock(), ...(JSON.parse(now) as Words) }; this.write(() => kv.set(key, value, owner.workspace), missed); }
+      const at = this.clock(), run = now === undefined ? () => kv.delete(key, owner.workspace) : () => kv.set(key, { at, ...(JSON.parse(now) as Words) }, owner.workspace);
+      this.write(async () => {
+        // The copy comes first: without it nothing is written over what could not be read.
+        if (unread.has(session)) { await kv.set(`${ASIDE_PREFIX}${key.slice(UNFINISHED_PREFIX.length)}:${at}`, unread.get(session), owner.workspace); unread.delete(session); }
+        await run();
+      }, missed);
     }
     this.due.clear();
   }

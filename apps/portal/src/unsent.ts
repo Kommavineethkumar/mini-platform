@@ -22,6 +22,14 @@ export const joined = (a: Written, b: Written): Written => ({ draft: [a.draft, b
 /** One line for the list. */
 export const unsentWords = (w: Written): string => w.draft.trim().replace(/\s+/g, " ").slice(0, 160) || w.items.map(i => i.label).join(", ") || w.subject.trim();
 
+/** Whether nothing of `v` is lost when `w`, what was read of it, is written in its place. */
+function wholly(v: unknown, w: Unsent | null): boolean {
+  const r = v as Partial<Unsent> | null | undefined;
+  if (r === null || r === undefined) return true;
+  // Read as nothing: that is right only for words that are there and empty.
+  if (!w) return typeof r === "object" && typeof r.draft === "string" && !r.draft.trim() && Array.isArray(r.items) && !r.items.length && !r.subject;
+  return (r.subject === undefined || typeof r.subject === "string") && (r.to === undefined || !!w.to);
+}
 function read(v: unknown): Unsent | null {
   const r = v as Partial<Unsent> | null;
   if (!r || typeof r !== "object" || typeof r.draft !== "string" || typeof r.at !== "number" || !Array.isArray(r.picked) || !Array.isArray(r.items)) return null;
@@ -37,6 +45,11 @@ export class UnsentBook {
   private subs = new Set<() => void>();
   private shown: ReadonlyMap<string, Unsent> = new Map();
   private prefix: string;
+  private aside: string;
+  /** As they were stored, by conversation: words this version cannot read, or only in part. They stay where they are, and are
+   *  copied to a place of their own before anything is written there. */
+  private unread = new Map<string, unknown>();
+  private moving = new Set<string>();
   /** A sent message that is being changed, by its conversation, with its words so far: kept while the page is open. */
   readonly begun = new Map<string, { id: string; draft: string }>();
   /** Settles once what was kept before is here, or could not be read. */
@@ -44,15 +57,18 @@ export class UnsentBook {
 
   constructor(who: string, private workspace: string | undefined) {
     this.prefix = `unsent/${encodeURIComponent(who)}/`;
+    this.aside = `unsent-aside/${encodeURIComponent(who)}/`;
     this.ready = this.load();
   }
   private async load() {
     try {
       const kept = (await mini.kv.getPrefix?.<unknown>(this.prefix, undefined, this.workspace)) ?? [];
-      const all = kept.map(({ key, value }) => ({ key, id: key.slice(this.prefix.length), w: read(value) })).sort((a, b) => (b.w?.at ?? 0) - (a.w?.at ?? 0));
+      const all = kept.map(({ key, value }) => ({ key, id: key.slice(this.prefix.length), value, w: read(value) })).sort((a, b) => (b.w?.at ?? 0) - (a.w?.at ?? 0));
       const old = Date.now() - DAYS;
-      all.forEach(({ key, id, w }, i) => {
-        if (!w || w.at < old || i >= MOST) void this.put(key);
+      all.forEach(({ key, id, value, w }, i) => {
+        const whole = wholly(value, w);
+        if (!whole) this.unread.set(id, value);
+        if (!w || w.at < old || i >= MOST) { if (whole) void this.put(key); }
         // Written here since the page opened: that is newer.
         else if (!this.held.has(id) && !this.due.has(id)) this.held.set(id, w);
       });
@@ -66,7 +82,20 @@ export class UnsentBook {
   private write(id: string) {
     clearTimeout(this.due.get(id));
     this.due.delete(id);
+    if (this.unread.has(id)) { void this.setAside(id); return; }
     void this.put(this.prefix + id, this.held.get(id));
+  }
+
+  /** Copies what could not be read, then writes what stands there now. Without the copy nothing is written over it. */
+  private async setAside(id: string) {
+    if (this.moving.has(id)) return;
+    this.moving.add(id);
+    try {
+      await mini.kv.set(`${this.aside}${id}/${Date.now()}`, this.unread.get(id), this.workspace);
+      this.unread.delete(id);
+    } catch { /* the next change tries again; until then the new words stand while the page does */ }
+    this.moving.delete(id);
+    if (!this.unread.has(id)) this.write(id);
   }
 
   of(id: string): Unsent | undefined { return this.held.get(id); }

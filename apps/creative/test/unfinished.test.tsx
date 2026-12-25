@@ -5,7 +5,7 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "../src/App";
-import { KEEP_AFTER_MS, KEEP_FOR_MS, ownerOf, UnfinishedCards, unfinishedKey, unsentKey, UNFINISHED_PREFIX, type UnfinishedKv } from "../src/unfinished";
+import { KEEP_AFTER_MS, KEEP_FOR_MS, ownerOf, ASIDE_PREFIX, UnfinishedCards, unfinishedKey, unsentKey, UNFINISHED_PREFIX, type UnfinishedKv } from "../src/unfinished";
 
 type Scope = { kind: string; key: string; workspaceId: string; label: { workspace: string }; role: string; capabilities: object; self?: { id: string; name: string } };
 const fx = vi.hoisted(() => ({ rooms: new Map<string, unknown>(), scope: undefined as unknown, onScope: new Set<(s: unknown) => void>(), kv: new Map<string, unknown>(), kvUp: true }));
@@ -183,7 +183,7 @@ describe("the words kept on this device", () => {
     expect(at("x1")).toBe(1000);
   });
 
-  it("go after 30 days without a change, and when they cannot be read", async () => {
+  it("go after 30 days without a change, and stay when they cannot be read", async () => {
     const words = (when: number) => ({ at: when, lanes: { ideas: "Old" }, edits: {} });
     fx.kv.set(unfinishedKey(owner, "old"), words(0));
     fx.kv.set(unfinishedKey(owner, "new"), words(1000));
@@ -192,7 +192,31 @@ describe("the words kept on this device", () => {
     await cards.open(owner);
     await Promise.resolve();
     expect([...cards.unsent.keys()]).toEqual([unsentKey("new", "ideas")]);
-    await vi.waitFor(() => expect(keptKeys()).toEqual([unfinishedKey(owner, "new")]));
+    await vi.waitFor(() => expect(keptKeys()).not.toContain(unfinishedKey(owner, "old")));
+    await new Promise((r) => setTimeout(r, 5));
+    expect(keptKeys()).toEqual([unfinishedKey(owner, "new"), unfinishedKey(owner, "bad")]);
+  });
+
+  it("that cannot be read, or only in part, are copied before new words are written there, and not written over without the copy", async () => {
+    const bad = { at: 1000, lanes: { ideas: 4 }, edits: {} }, part = { at: 1000, lanes: { ideas: "Read", later: { rich: "Not read" } }, edits: {} };
+    fx.kv.set(unfinishedKey(owner, "bad"), bad).set(unfinishedKey(owner, "part"), part);
+    const aside = () => [...fx.kv].filter(([k]) => k.startsWith(ASIDE_PREFIX)).map(([, v]) => v);
+    let full = true;
+    const store: UnfinishedKv = { ...kv, set: async (k, v) => { if (full) throw new Error("The disk is full"); fx.kv.set(k, v); } };
+    const cards = new UnfinishedCards(() => store, () => 2000);
+    await cards.open(owner);
+    const say = async (session: string, text: string) => { cards.unsent.set(unsentKey(session, "ideas"), text); cards.flush(); await new Promise((r) => setTimeout(r, 5)); };
+    await say("bad", "New");
+    expect([fx.kv.get(unfinishedKey(owner, "bad")), aside()]).toEqual([bad, []]);
+    full = false;
+    await say("bad", "New words");
+    expect(aside()).toEqual([bad]);
+    expect(fx.kv.get(unfinishedKey(owner, "bad"))).toMatchObject({ lanes: { ideas: "New words" } });
+    // Finished with the words that were read: the rest is still in the copy.
+    cards.unsent.delete(unsentKey("part", "ideas"));
+    await new Promise((r) => setTimeout(r, 5));
+    expect(aside()).toEqual([bad, part]);
+    expect(fx.kv.has(unfinishedKey(owner, "part"))).toBe(false);
   });
 
   it("belong to nobody when the workspace does not say who is signed in", () => {
