@@ -8,8 +8,9 @@ import type { Content } from "./content";
 import { currencyOf } from "@mini/types/currencies";
 import { addDays, dayOf, daysBetween, isDay } from "./days";
 import { currencyOptions } from "./dialogs";
-import { NAME_MAX, WHAT_MAX } from "./invoice";
+import { LINES_MAX, NAME_MAX, WHAT_MAX } from "./invoice";
 import { inField, readAmount, readQuantity, readRate, type Said, toDecimal } from "./money";
+import { isSeveral, type PastedLine, readPasted } from "./pasted";
 import { api, messageOf, w } from "./shared";
 import { sumsOf } from "./sums";
 import type { Added, ClientOut, SetupOut } from "./worker";
@@ -29,11 +30,13 @@ const short = (s: string): string => { const all = [...s]; return all.length > 2
 const partsIn = (r: Said): number => ("value" in r ? r.value : 0);
 const rateText = (t: { name: string; rate: number }): Rate => ({ name: t.name, rate: String(t.rate) });
 
-export function Editor({ setup, of, onSaved, onClose, onDetails }: { setup: SetupOut; /** The one that is changed; a new one without it. */ of?: InvoiceOut; onSaved: (r: Added) => void; onClose: () => void; onDetails: () => void }) {
+export function Editor({ setup, of, sent = [], onSaved, onClose, onDetails }: { setup: SetupOut; /** The one that is changed; a new one without it. */ of?: InvoiceOut; /** The first lines of a new one, from another app. */ sent?: PastedLine[]; onSaved: (r: Added) => void; onClose: () => void; onDetails: () => void }) {
   const today = dayOf(new Date()), startTaxes = of?.taxes ?? setup.taxes, startCode = of?.currency ?? setup.currency.code;
   const [client, setClient] = useState(of?.client ?? ""), [address, setAddress] = useState(of?.clientAddress ?? ""), [taxNumber, setTaxNumber] = useState(of?.clientTaxNumber ?? "");
   const keys = useRef(0), blank = (): LineText => ({ key: ++keys.current, what: "", quantity: "1", price: "" });
-  const [lines, setLines] = useState<LineText[]>(() => (of?.lines.length ? of.lines.map((l) => ({ key: ++keys.current, what: l.what, quantity: String(l.quantity), price: inField(minorOf(l.price, startCode), startCode) })) : [blank()]));
+  const [lines, setLines] = useState<LineText[]>(() => (of?.lines.length ? of.lines.map((l) => ({ key: ++keys.current, what: l.what, quantity: String(l.quantity), price: inField(minorOf(l.price, startCode), startCode) })) : sent.length ? sent.map((l) => ({ ...blank(), ...l })) : [blank()]));
+  /** The lines as they were before several were pasted at once. */
+  const [before, setBefore] = useState<{ lines: LineText[]; count: number } | null>(null);
   const [removed, setRemoved] = useState<{ line: LineText; at: number } | null>(null);
   const [code, setCode] = useState(startCode), [taxes, setTaxes] = useState<Taxes>(startTaxes.length > 1 ? "two" : startTaxes.length ? "one" : "none");
   const [first, setFirst] = useState<Rate>(startTaxes[0] ? rateText(startTaxes[0]) : BLANK_RATE), [second, setSecond] = useState<Rate>(startTaxes[1] ? rateText(startTaxes[1]) : BLANK_RATE), [inclusive, setInclusive] = useState(of?.pricesIncludeTax ?? setup.pricesIncludeTax);
@@ -91,7 +94,27 @@ export function Editor({ setup, of, onSaved, onClose, onDetails }: { setup: Setu
   /** A line with words or a price in it can be put back where it stood, until another one is removed. */
   function removeLine(l: LineText, at: number): void {
     put(setLines)(lines.length === 1 ? [blank()] : lines.filter((x) => x !== l));
+    setBefore(null);
     if (!isEmpty(l)) setRemoved({ line: l, at });
+  }
+  /** Several lines on the clipboard, or a row of a table, are several lines here too. They take the place of an empty one. */
+  function pasteLines(e: ClipboardEvent, l: LineText, at: number): void {
+    const text = e.clipboardData?.getData("text/plain") ?? "", box = e.target as HTMLInputElement;
+    if (box.name !== "what" || !isSeveral(text)) return;
+    const read = readPasted(text, code), room = LINES_MAX - lines.length + (isEmpty(l) ? 1 : 0), added = read.slice(0, Math.max(0, room)).map((x) => ({ ...blank(), ...x }));
+    if (!added.length) return;
+    e.preventDefault();
+    put(setLines)([...lines.slice(0, isEmpty(l) ? at : at + 1), ...added, ...lines.slice(at + 1)]);
+    setRemoved(null); setBefore({ lines, count: added.length });
+    // On to the first price that is still missing, else to the last of them.
+    const next = added.find((x) => !x.price), i = (isEmpty(l) ? at : at + 1) + (next ? added.indexOf(next) : added.length - 1);
+    requestAnimationFrame(() => form.current?.querySelectorAll<HTMLElement>(`[name="${next ? "price" : "what"}"]`)[i]?.focus());
+  }
+  function takeOut(): void {
+    if (!before) return;
+    put(setLines)(before.lines);
+    setBefore(null);
+    requestAnimationFrame(() => [...(form.current?.querySelectorAll<HTMLElement>('[name="what"]') ?? [])].pop()?.focus());
   }
   function putBack(): void {
     if (!removed) return;
@@ -216,7 +239,7 @@ export function Editor({ setup, of, onSaved, onClose, onDetails }: { setup: Setu
             <div class="line line-head" aria-hidden="true"><span>Description</span><span>Quantity</span><span>{`Price (${symbol})`}</span><span>Amount</span><span /></div>
             {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
             <ul role="list">{lines.map((l, i) => (
-              <li key={l.key} class="line" onKeyDown={(e) => lineKey(e, i)}>
+              <li key={l.key} class="line" onKeyDown={(e) => lineKey(e, i)} onPaste={(e) => pasteLines(e, l, i)}>
                 <Field ariaLabel={`Line ${i + 1}, description`} name="what" value={l.what} onInput={(v) => setLine(l.key, { what: v.slice(0, WHAT_MAX) })} placeholder={i === 0 ? "Logo design, June rent, 3 lessons" : undefined} error={err(`what ${l.key}`)} />
                 <Field ariaLabel={`Line ${i + 1}, quantity`} value={l.quantity} onInput={(v) => setLine(l.key, { quantity: v })} error={err(`quantity ${l.key}`)} />
                 <Field ariaLabel={`Line ${i + 1}, price of one in ${codeName}`} name="price" value={l.price} onInput={(v) => setLine(l.key, { price: v })} placeholder="Price" error={err(`price ${l.key}`)} />
@@ -228,6 +251,8 @@ export function Editor({ setup, of, onSaved, onClose, onDetails }: { setup: Setu
           <div class="line-acts">
             <Button icon="plus" onClick={addLine}>Add line</Button>
             {removed && <Button kind="ghost" icon="undo" onClick={putBack}>{removed.line.what.trim() ? `Put back “${short(removed.line.what.trim())}”` : "Put the line back"}</Button>}
+            {before && <Button kind="ghost" icon="undo" onClick={takeOut}>{before.count === 1 ? "Take out the pasted line" : `Take out the ${before.count} pasted lines`}</Button>}
+            <span class="sr-only" role="status">{before ? `${before.count} ${before.count === 1 ? "line" : "lines"} added` : ""}</span>
           </div>
         </section>
 

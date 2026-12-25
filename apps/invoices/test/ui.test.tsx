@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import manifest from "../manifest.json";
 import worker from "../src/worker";
 
-const shell = vi.hoisted(() => ({ linkable: [] as unknown[], open: undefined as ((key: string) => void) | undefined, call: null as null | ((action: string, input: unknown) => Promise<unknown>), heard: new Map<string, Set<(v: unknown) => void>>(), params: {} as Record<string, unknown>, ask: null as null | ((p: Record<string, unknown>) => void), title: [] as unknown[], place: { workspace: "local:dev" } as Record<string, string> }));
+const shell = vi.hoisted(() => ({ linkable: [] as unknown[], intents: [] as unknown[], answer: { ok: true } as object, open: undefined as ((key: string) => void) | undefined, call: null as null | ((action: string, input: unknown) => Promise<unknown>), heard: new Map<string, Set<(v: unknown) => void>>(), params: {} as Record<string, unknown>, ask: null as null | ((p: Record<string, unknown>) => void), title: [] as unknown[], place: { workspace: "local:dev" } as Record<string, string> }));
 vi.mock("@mini/sdk", async (orig) => {
   const call = (action: string, input: unknown): Promise<unknown> => shell.call?.(action, input) ?? Promise.reject(new Error("No host"));
   return {
@@ -16,6 +16,7 @@ vi.mock("@mini/sdk", async (orig) => {
       app: { id: "dev.mini.invoices" }, get context() { return shell.place; }, call, typed: () => ({ call }), ui: { setTitle: (...t: unknown[]) => { shell.title = t; } }, activeInterval: () => () => {},
       shared: { linkable: (i: unknown) => { shell.linkable.push(i); }, onOpen: (f: (key: string) => void) => { shell.open = f; return () => {}; } },
       on: (name: string, f: (v: unknown) => void) => { const set = shell.heard.get(name) ?? new Set(); shell.heard.set(name, set.add(f)); return () => set.delete(f); },
+      intents: { send: (i: unknown) => { shell.intents.push(i); return Promise.resolve(shell.answer); } },
       onViewParams: (f: (p: Record<string, unknown>) => void) => { shell.ask = f; f(shell.params); return () => {}; },
     },
   };
@@ -57,7 +58,7 @@ beforeEach(() => {
   vi.spyOn(navigator, "language", "get").mockReturnValue("en-US");
   vi.spyOn(HTMLElement.prototype, "getClientRects").mockReturnValue([{}] as unknown as DOMRectList);
   shell.call = async (action, input) => { const out = await host.run(worker, action as keyof typeof worker, input as never); host.clock.advance(10); return out; };
-  shell.heard.clear(); shell.linkable.length = 0;
+  shell.heard.clear(); shell.linkable.length = 0; shell.intents.length = 0; shell.answer = { ok: true };
   root = document.createElement("div");
   document.body.append(root);
 });
@@ -496,5 +497,75 @@ describe("sent from elsewhere while it is being changed", () => {
     expect(page()).not.toContain("changeSent");
     await press("Save changes");
     expect((await run<{ lines: { what: string }[] }>("invoices.get.v1", { id: invoice.id })).lines[0]?.what).toBe("Work and travel");
+  });
+});
+
+describe("a freelancer's week", () => {
+  const paste = async (text: string): Promise<void> => {
+    const e = new Event("paste", { bubbles: true, cancelable: true });
+    Object.assign(e, { clipboardData: { getData: () => text } });
+    await act(async () => { document.activeElement?.dispatchEvent(e); });
+    await settle();
+  };
+  const boxes = (): string[][] => all("li.line").map((li) => [...li.querySelectorAll<HTMLInputElement>("input")].map((i) => i.value));
+
+  it("makes several lines of what is pasted at once, goes on to the price that is missing, and takes them out again", async () => {
+    await open({ new: true });
+    await type("Client", "Blue Door");
+    control("Line 1, description").focus();
+    await paste("- Logo design: 400\n- Flyers 3 x 80\n- Two rounds of changes");
+    expect(boxes()).toEqual([["Logo design", "1", "400"], ["Flyers", "3", "80"], ["Two rounds of changes", "1", ""]]);
+    expect(at()).toBe("Line 3, price of one in euros");
+    expect(page()).toContain("€640.00");
+    expect(document.querySelector('[role="status"]')?.textContent).toBe("3 lines added");
+    await press("Take out the 3 pasted lines");
+    expect(boxes()).toEqual([["", "1", ""]]);
+    expect(at()).toBe("Line 1, description");
+  });
+
+  it("puts pasted lines after a line that is written, and leaves one line of words to the box", async () => {
+    await open({ new: true });
+    await type("Line 1, description", "Menu"); await type("Line 1, price of one in euros", "90");
+    control("Line 1, description").focus();
+    await paste("Hosting for a year");
+    expect(boxes()).toEqual([["Menu", "1", "90"]]);
+    await paste("Hosting\t12\t5\t60\nDomain\t1\t11\t11");
+    expect(boxes()).toEqual([["Menu", "1", "90"], ["Hosting", "12", "5"], ["Domain", "1", "11"]]);
+    await press("Save invoice");
+    expect(paper()).toContain("€161.00");
+  });
+
+  it("starts an invoice from words another app hands over, and never over one that is being written", async () => {
+    await open({ intent: "share.text", data: { title: "Acme", text: "Agreed on Friday.\nLogo design: 400\nFlyers 3 x 80" } });
+    expect(boxes()).toEqual([["Logo design", "1", "400"], ["Flyers", "3", "80"]]);
+    expect(at()).toBe("Client");
+    await act(async () => { shell.ask?.({ intent: "share.text", data: { text: "Something else" } }); });
+    await settle();
+    expect(told()).toContain("Finish or close what is open in Invoices first");
+    expect(boxes()).toHaveLength(2);
+    await press("Cancel");
+    await act(async () => { shell.ask?.({ intent: "share.text", data: { title: "Workshop with Acme", text: "Tuesday, 2 to 4 PM" } }); });
+    await settle();
+    expect(boxes()).toEqual([["Workshop with Acme", "1", ""]]);
+  });
+
+  it("hands the due day to Schedule without the amount, and says so when Schedule is not here", async () => {
+    const id = await sent("Blue Door", "2026-12-18", 400);
+    await open({ invoice: id });
+    await press(/^More for/); await press("Put the due day in Schedule");
+    expect(shell.intents).toEqual([{ intent: "create.event", data: { title: "Invoice 2026-001 is due: Blue Door", start: "2027-01-01", back: { view: "main", params: { invoice: id } } } }]);
+    shell.answer = { ok: false, status: "none" };
+    await press(/^More for/); await press("Put the due day in Schedule");
+    expect(told()).toContain("Schedule is not here.");
+  });
+
+  it("offers no due day for a draft, or one that has passed", async () => {
+    const { invoice } = await run("invoices.create.v1", { client: "Blue Door", lines: [{ what: "Work", price: 4 }] }), late = await sent("Late Ltd", "2026-10-01", 50);
+    for (const id of [invoice.id, late]) {
+      await open({ invoice: id });
+      await press(/^More for/);
+      expect(all(".mini-menu button").map(nameOf)).not.toContain("Put the due day in Schedule");
+      await act(async () => { render(null, root); });
+    }
   });
 });

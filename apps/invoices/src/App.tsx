@@ -7,6 +7,7 @@ import { asksFirstStep, Button, EmptyPanel, ErrorNote, SearchField, IconButton, 
 import { useEffect, useRef, useState } from "preact/hooks";
 import { type InvoiceOut, minorOf, type RowOut, sheetIn } from "./answers";
 import { copyText } from "@mini/kit/src/copyText";
+import { type PastedLine, sentLines } from "./pasted";
 import { ClientsDialog, DetailsDialog, type Payable, PaymentDialog, SentDialog, YearDialog } from "./dialogs";
 import { Editor } from "./Editor";
 import { InvoiceList } from "./InvoiceList";
@@ -14,6 +15,7 @@ import { InvoicePage } from "./InvoicePage";
 import { paperHtml, paperName, paperPage } from "./paper";
 import { clearPrint, pagesFor, printPaper } from "./print";
 import { api, type Desk, messageOf, saveFile, w } from "./shared";
+import { toSchedule } from "./toSchedule";
 import { STEP, useInvoices } from "./useInvoices";
 import { invoiceText, reminderText, overdueSum, waitingText } from "./words";
 import type { Changed, Did } from "./worker";
@@ -27,7 +29,7 @@ const TOAST_MS = 8000;
 const FIND_FROM = 6;
 const FIND_MS = 160;
 
-type Place = { at: "list" } | { at: "one"; id: string } | { at: "form"; of?: InvoiceOut };
+type Place = { at: "list" } | { at: "one"; id: string } | { at: "form"; of?: InvoiceOut; /** Lines another app handed over, and which hand-over it was. */ sent?: PastedLine[]; turn?: number };
 type Open = { kind: "details" } | { kind: "clients" } | { kind: "year" } | { kind: "pay"; of: Payable } | { kind: "sent"; of: InvoiceOut };
 type Also = { label: string; run: () => void };
 
@@ -41,6 +43,7 @@ export function App() {
   // Opened from the launcher or the widget. What is being written stays: only an open form can hold words that are nowhere else.
   useEffect(() => mini.onViewParams((p) => {
     if (asksFirstStep(p)) wantFirst.current = true;
+    if (sentLines(p, "EUR")) { setSent(p); return; }
     setPlace((now) => (now.at === "form" ? now : typeof p.invoice === "string" ? { at: "one", id: p.invoice } : p.new === true ? { at: "form" } : now));
   }), []);
   useEffect(() => { if (wantFirst.current && shown) { wantFirst.current = false; if (!shown.setup.invoices) setPlace({ at: "form" }); } }, [shown]);
@@ -104,6 +107,16 @@ export function App() {
     else api.call("invoices.get.v1", { id }).then(() => toOne(id), (e: unknown) => desk.fail((e as { code?: string }).code === "not_found" ? missing : e));
   }, [linked, shown]);
 
+  // Words another app hands over with "Make an invoice" (pasted.ts), once it is known in which currency they are read.
+  const [handOver, setSent] = useState<Record<string, unknown> | null>(null);
+  useEffect(() => {
+    if (!handOver || !shown) return;
+    setSent(null);
+    if (place.at === "form" || dialog) { desk.fail(new Error("Finish or close what is open in Invoices first, then send it again.")); return; }
+    setPlace({ at: "form", sent: sentLines(handOver, shown.setup.currency.code) ?? [], turn: ++toastId.current });
+    page.current?.scrollTo?.(0, 0);
+  }, [handOver, shown]);
+
   // ---------------------------------------------------------------- one invoice
   const markSent = (o: Pick<InvoiceOut, "id">, sent: boolean): Promise<void> => attempt(() => api.call("invoices.sent.v1", { id: o.id, sent }));
   const handed = (o: InvoiceOut): void => { api.call("invoices.handed.v1", { id: o.id }).catch(desk.fail); };
@@ -138,9 +151,9 @@ export function App() {
     <main ref={page} class="page mini-root" data-page-scroll aria-busy={!shown && !error}>
       <h1 class="sr-only">{TITLE}</h1>
       {!list || !setup ? <div class="column">{error ? <EmptyPanel kind="error" title="Your invoices could not be read" body={error} action={{ label: "Try again", onClick: () => { cameFrom.current = ""; void reload(); } }} /> : <><Skeleton height={34} /><Skeleton height={48} /><Skeleton height={48} /></>}</div>
-        : place.at === "form" ? <Editor key={place.of?.id ?? "new"} setup={setup} of={place.of} onDetails={() => setDialog({ kind: "details" })} onClose={() => (place.of ? toOne(place.of.id) : toList())}
+        : place.at === "form" ? <Editor key={place.of?.id ?? `new ${place.turn ?? ""}`} setup={setup} of={place.of} sent={place.sent} onDetails={() => setDialog({ kind: "details" })} onClose={() => (place.of ? toOne(place.of.id) : toList())}
             onSaved={(r) => { if (r.undo) desk.did({ ...r, undo: r.undo }); else desk.say(r.message); toOne(r.invoice.id); void reload(); }} />
-        : place.at === "one" ? <InvoicePage id={place.id} version={shown.version} onGone={() => toList()} onBack={() => toList(place.id)} onPrint={(o, logo) => void print(o, logo)} onCopyText={(o) => void copy(o)} onRemind={(o) => void remind(o)} onSent={(o, sent) => void markSent(o, sent)}
+        : place.at === "one" ? <InvoicePage id={place.id} version={shown.version} onGone={() => toList()} onBack={() => toList(place.id)} onPrint={(o, logo) => void print(o, logo)} onCopyText={(o) => void copy(o)} onSchedule={(o) => { toSchedule(o, inTeam).catch(desk.fail); }} onRemind={(o) => void remind(o)} onSent={(o, sent) => void markSent(o, sent)}
             onPaid={(of) => setDialog({ kind: "pay", of })} onUnpay={(o, payment) => void attempt(() => api.call("invoices.payment.remove.v1", { id: o.id, payment }))} onEdit={(of) => (of.sentOn ? setDialog({ kind: "sent", of }) : toForm(of))}
             onAgain={(o, corrected) => void again(o, corrected)} onCancel={(o) => void attempt(() => api.call("invoices.cancel.v1", { id: o.id }))} onDelete={(o) => void attempt(() => api.call("invoices.delete.v1", { id: o.id }), () => toList())} onDetails={() => setDialog({ kind: "details" })} />
         : (
