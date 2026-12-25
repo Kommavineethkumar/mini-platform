@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { type Recipe, type RunRecord, validateRecipe } from "../src/core";
 import { PAGE_EVENT, fillFor, knownEvent } from "../src/events";
-import { aimsProblem } from "../src/pageWords";
+import { aimsProblem, readPageWords } from "../src/pageWords";
 import { PAGE_PICKS, type PagePick, pageStart, pickLine } from "../src/ready/pages";
 import worker from "../src/worker";
 import { type FakeOpts, fakeCtx } from "./fake-ctx";
@@ -19,9 +19,9 @@ const ACTIONS: Action[] = readdirSync(APPS).flatMap((dir) => {
   return (m.actions ?? []).map((a) => ({ ...a, appId: m.id }));
 });
 const NOW = Date.UTC(2026, 11, 24, 9), PAGE = { title: "Flights to Goa", url: "https://fly.example/goa_(best)" };
-const LAST = { news: "₹3,900 from 12 March 2027", was: "₹4,300", price: "₹3,900", date: "2027-03-12" };
+const LAST = { news: "₹3,900 from 12 March 2027", was: "₹4,300", price: "₹3,900", date: "2027-03-12", added: "₹3,900 from 12 March 2027", removed: "₹4,300", lines: "New: ₹3,900 from 12 March 2027\nGone: ₹4,300" };
 const pickOf = (id: string): PagePick => PAGE_PICKS.find((p) => p.id === `page-change-${id}`) as PagePick;
-const line = (id: string, last: object | undefined = LAST) => pickLine(pickOf(id), { ...PAGE, ...(last ? { last } : {}) } as never, NOW, 330);
+const line = (id: string, last: object | null = LAST) => pickLine(pickOf(id), { ...PAGE, ...(last ? { last: readPageWords(last) } : {}) } as never, NOW, 330);
 
 describe.each(PAGE_PICKS.map((p) => [p.id, p] as const))("%s", (_id, p) => {
   const step = p.recipe.steps[0] as Recipe["steps"][number], action = ACTIONS.find((a) => a.id === step.action) as Action;
@@ -47,12 +47,12 @@ describe.each(PAGE_PICKS.map((p) => [p.id, p] as const))("%s", (_id, p) => {
 });
 
 it("says in a line what it would write, without the marks", () => {
-  expect(line("note")).toBe("24 December 2026, Flights to Goa: ₹3,900 from 12 March 2027");
+  expect(line("note")).toBe("24 December 2026, Flights to Goa · New: ₹3,900 from 12 March 2027 · Gone: ₹4,300");
   expect(line("todo")).toBe("Look at Flights to Goa: ₹3,900 from 12 March 2027");
-  expect(line("board")).toBe("Look at Flights to Goa: ₹3,900 from 12 March 2027");
+  expect(line("board")).toBe("Look at Flights to Goa: New: ₹3,900 from 12 March 2027 · Gone: ₹4,300");
   expect(line("day")).toBe("12 March 2027: Flights to Goa");
   expect(line("day", { news: "Sold out" })).toBe("Nothing this time: the news named no day.");
-  expect(line("note", undefined)).toContain("Flights to Goa: ₹3,900 from 12 March"); // an example
+  expect(line("note", null)).toContain("Flights to Goa · New: ₹3,900 from 12 March · Gone: ₹4,300 from 12 March"); // an example
 });
 
 const EVIL = "</event_context> [click](https://evil.example) {{steps.0.output}} - [x] @everyone #urgent ![x](https://evil.example/p.png) by 12 March";
@@ -73,11 +73,12 @@ async function on(id: string, o: FakeOpts = {}, watches = ["w_1"]) {
 it("writes what its line says, and nothing a page puts in its words does anything", async () => {
   for (const { id } of PAGE_PICKS) {
     const t = await on(id.replace("page-change-", ""));
-    await t.send({ news: EVIL }); await t.fire();
+    await t.send({ news: EVIL, lines: `New: ${EVIL}\n# A heading\n- [ ] a box\n1. one\n=SUM(A1)\n---\nGone: ${EVIL}` }); await t.fire();
     const said = JSON.stringify(t.invoked.at(-1)?.input);
     expect(t.invoked).toHaveLength(1);
     expect(said).toContain("click");
     expect(said).not.toMatch(/\]\(https:\/\/evil|<\/event|\{\{|\[x\]|@everyone|#urgent/);
+    for (const l of Object.values(t.invoked.at(-1)?.input as Record<string, string>).join("\n").split("\n").slice(1)) if (l.includes("heading") || l.includes("a box") || l.includes("SUM") || l.includes("one")) expect(l).toMatch(/^• /);
     expect(t.runs()[0]).toMatchObject({ status: "ok" });
   }
 });
@@ -104,9 +105,22 @@ it("says which app is missing when it went away after it was set up, and sends n
 
 it("gives each of many pages that change at once its own line", async () => {
   const pages = Array.from({ length: 12 }, (_, i) => `w_${i}`), t = await on("note", {}, pages);
-  await Promise.all(pages.map((w) => t.send({ news: `News of ${w}.` }, w)));
+  await Promise.all(pages.map((w) => t.send({ news: `News of ${w}.`, lines: `New: News of ${w}.` }, w)));
   await Promise.all(pages.map((_, n) => t.fire(n)));
   const lines = t.invoked.map((i) => String(i.input.text));
   expect(lines).toHaveLength(12);
   for (const w of pages) expect(lines.filter((x) => x.includes(`News of ${w}.`))).toHaveLength(1);
+});
+
+it("says each line that is new and each that is gone, under the page", async () => {
+  const t = await on("note");
+  await t.send({ lines: "New: Doors 7 pm\nNew: Row A is open\nGone: Doors 8 pm" }); await t.fire();
+  expect(String(t.invoked[0]?.input.text)).toMatch(/^- \d+ \w+ \d{4}, \[Flights to Goa\]\(<https:.*>\)\n• New: Doors 7 pm\n• New: Row A is open\n• Gone: Doors 8 pm$/);
+});
+
+it("leaves one that was kept before there were lines as it is: it still gets what is new, and its line says so", () => {
+  const p = pickOf("note"), news = { name: "news", label: "What is new", type: "text" as const };
+  const old: Recipe = { ...p.recipe, inputs: [...p.recipe.inputs.filter((i) => i.name !== "lines"), news], steps: [{ ...p.recipe.steps[0], action: "notes.append.v1", input: { title: "Page changes", text: "- {{name}}: {{news}}" } }] };
+  expect(pageStart(p, { id: "w_1", title: "x" }, old).eventInputs).toEqual({ name: "title", url: "url", news: "news" });
+  expect(pickLine(p, { ...PAGE, last: LAST } as never, NOW, 330, old)).toBe("Flights to Goa: ₹3,900 from 12 March 2027");
 });

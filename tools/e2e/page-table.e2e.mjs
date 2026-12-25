@@ -3,7 +3,7 @@
 // A check of a page asks the public web, which a test must not lean on (link.test.ts has it), so the page is a made-up one in a second tab
 // of the same Chrome, and the look at it is done here with the Browser's own reader. Everything after that goes through the host.
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -169,6 +169,39 @@ try {
     await snap(page, "page-table-kept");
     await d.getByRole("button", { name: "Go on with the page as it is now" }).click();
     await d.getByText(/^Paused/).waitFor({ state: "detached" });
+    await page.close();
+  });
+
+  await check("a file that was renamed is shown to Mini from the panel, and the table goes on in it", async () => {
+    const moved = "Money for May.csv";
+    renameSync(disk(FILE), disk(moved)); writeFileSync(disk("Cities.csv"), "City,Country\r\nOslo,Norway\r\n");
+    const gone = await look(html(but((r) => { r[0][1] = "83.30"; }), ["Currency", "We pay", "They pay", "Day"]));
+    assert.equal(gone.why, "gone");
+    await kv("set", { key: `browser.watch.table.${watch.id}`, value: { v: 1, path: FILE, key: ["Currency"], since: 1, zone: "UTC", at: Date.now(), held: { words: gone.words, wait: false, lost: true, since: Date.now(), told: true } } });
+    const { page, frame } = await open();
+    // The check before left Watched pages open, in a tab that comes back.
+    if (!(await frame.locator(".wp-row").waitFor({ timeout: 3000 }).then(() => true, () => false))) {
+      await frame.getByRole("button", { name: "More", exact: true }).first().click();
+      const all = frame.getByRole("menuitem", { name: "More…", exact: true });
+      await frame.waitForTimeout(1200); if (await all.count()) await all.click();
+      const lists = frame.getByRole("menuitem", { name: "Your lists" });
+      if (await lists.count()) await lists.click();
+      await frame.getByRole("menuitem", { name: "Watched pages" }).click();
+    }
+    await frame.locator(".wp-row").getByRole("button", { name: /^See why/ }).click();
+    const d = frame.getByRole("dialog", { name: "Table kept up to date" }), list = frame.getByRole("dialog", { name: "Choose the file" });
+    await d.getByRole("button", { name: "Choose the file…" }).click();
+    await list.getByRole("button", { name: moved }).waitFor();
+    await snap(page, "page-table-lost");
+    await list.getByRole("button", { name: "Cities.csv" }).click();
+    await d.getByText("Cities.csv does not hold the rows of this table.").waitFor();
+    await d.getByRole("button", { name: "Choose the file…" }).click();
+    await list.getByRole("button", { name: moved }).click();
+    await d.getByText(moved).waitFor();
+    const { value } = await kv("get", { key: `browser.watch.table.${watch.id}` });
+    assert.equal(value.path, moved); assert.ok(!value.held?.lost, JSON.stringify(value));
+    assert.ok(text(moved).includes("for the trip, in May or June"));
+    renameSync(disk(moved), disk(FILE));
     await page.close();
   });
 

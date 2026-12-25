@@ -1087,6 +1087,8 @@ const UPDATE_PREFIX = "update:";
 export const MORE_UPDATES_ID = "updates:more";
 /** "Mark as seen" in the menu of a watched page's row. */
 export const UPDATE_SEEN_ACTION = "updateSeen";
+/** "Mark all as seen" there, while there is more than one: every page that changed, also those with an open tab. */
+export const UPDATES_ALL_SEEN_ACTION = "updatesAllSeen";
 /** What Mini lists the rows under, in the layouts that have a heading for them. */
 const UPDATES_GROUP = { id: "updates", title: "Page updates" };
 /** At most this many rows. */
@@ -1115,7 +1117,7 @@ export function updateEntries(others: readonly PageUpdate[], env: { icons?: Read
       id: `${UPDATE_PREFIX}${u.id}`, kind: "item", private: true, title: updateTitle(u), subtitle: updateWhat(u),
       icon: validIcon(real) ? real : fallbackIcon(u.url, { title: u.title }),
       group: UPDATES_GROUP, openedAt: u.at, lastActiveAt: u.at, order, state: { unread: true },
-      actions: [{ id: UPDATE_SEEN_ACTION, label: "Mark as seen" }],
+      actions: [{ id: UPDATE_SEEN_ACTION, label: "Mark as seen" }, ...(others.length > 1 ? [{ id: UPDATES_ALL_SEEN_ACTION, label: "Mark all as seen" }] : [])],
     };
   });
   const left = others.length - rows.length;

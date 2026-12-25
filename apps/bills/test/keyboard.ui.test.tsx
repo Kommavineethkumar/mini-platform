@@ -140,3 +140,20 @@ it("stays in Bills when the line for the first bills is put away", async () => {
   // The nearest thing left under the line: the ways to look at the bills.
   expect(here()).toBe("Coming up");
 });
+
+it("puts the line for more bills away with Escape while it is empty, and keeps what is typed in it", async () => {
+  await mount();
+  const line = () => document.querySelector<HTMLInputElement>(".bi-line input");
+  const type = (v: string) => act(async () => { const el = line(); if (el) { el.value = v; el.dispatchEvent(new Event("input", { bubbles: true })); } });
+  await key(line() ?? document.body, "Escape");
+  expect(line()).not.toBeNull(); // the empty screen has nothing to go back to
+  await type("Rent 900");
+  await press("Add");
+  await type("Mus");
+  await key(line() ?? document.body, "Escape");
+  expect(line()?.value).toBe("Mus");
+  await type("");
+  await key(line() ?? document.body, "Escape");
+  expect(line()).toBeNull();
+  expect(here()).toBe("Coming up");
+});

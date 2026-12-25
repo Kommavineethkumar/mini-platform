@@ -54,3 +54,8 @@
 .wd-allow li { display: flex; align-items: flex-start; gap: var(--sp-2); }
 .wd-allow li > :first-child { flex: none; margin-top: var(--sp-05); color: var(--muted); }
 @media (forced-colors: active) { .wd-allow { border: 1px solid CanvasText; } }
+.wt-page { display: flex; align-items: center; gap: var(--sp-25); min-width: 0; }
+.wt-page > div { display: flex; flex-direction: column; min-width: 0; }
+.wt-page b { font-weight: var(--fw-semibold); }
+.wt-page :is(b, .muted) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wt-page .muted { font-size: var(--fs-sm); }

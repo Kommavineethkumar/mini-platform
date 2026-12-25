@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { dayOf } from "@mini/types/snoozeRepeat";
 import worker from "./worker";
 import { KV, type BookmarksState, type HistoryEntry, type TabsState } from "./core/types";
+import { restoreTabs } from "./core/tabs";
 
 const must = <T,>(v: T | null | undefined, what = "value"): T => { if (v == null) throw new Error(`missing ${what}`); return v; };
 
@@ -288,8 +289,9 @@ describe("browser.snooze.wake.v1", () => {
     const c = wctx({ [KV.tabs]: base(Date.now() - 1000, Date.now() + 3_600_000) }, [{ id: "s", kind: "tab", title: "Slow read", icon: "data:image/png;base64,REAL", snoozedUntil: 1 }]);
     const out = await worker["browser.snooze.wake.v1"]({}, c);
     expect(out).toEqual({ woken: 1 });
-    const saved = c.kv.get(KV.tabs) as TabsState;
-    expect(must(saved.tabs.find((t) => t.id === "s"), "tab s").snoozedUntil).toBeNull();
+    const saved = c.kv.get(KV.tabs) as TabsState, back = must(restoreTabs(saved, "shared").tabs.find((t) => t.id === "s"), "tab s");
+    expect(back.snoozedUntil).toBeNull();
+    expect(back.backAt).toBe(back.lastActive); // what the next view goes by, to name it on the new tab page
     expect(must(saved.tabs.find((t) => t.id === "t"), "tab t").snoozedUntil).toBeGreaterThan(Date.now());
     const up = must(c.calls.find((x) => x.cap === "shell.sidebar" && x.op === "upsert"), "sidebar upsert");
     expect(up.args.entries[0]).toMatchObject({ id: "s", icon: "data:image/png;base64,REAL" });
