@@ -46,6 +46,12 @@ const NUM_SPACED = String.raw`\d{1,3}(?: \d{3})+(?:[.,]\d{1,2})?(?![\d])|${NUM}`
 const BEFORE = new RegExp(`[$£₹₩¥₪฿₦₨৳]|^Rs|^(?:${RUPEE_BEFORE})$`, "u");
 const LANG_BEFORE = /^(?:en|nl|ga|mt|hi|ta|te|ml|kn|mr|bn|gu|zh|ja|ko|th)\b/i;
 const MANY = new RegExp(`^\\s?(lakhs?|lacs?|crores?|cr|${MANY_WORDS})(?![\\p{L}\\p{M}\\p{N}])`, "iu");
+/** "₹85 L", "₹90K": the short forms, for rupees only. Behind a space an L is a size or litres unless the number is a small one: "₹499 L". */
+const SHORT = /^(?:([LK])|\s(L)(?=\s*(?:$|[-–—/*+,;)|]|to\b|onwards?\b|per\b)))(?![\p{L}\p{M}\p{N}])/u;
+/** "1 crore 20 lakh": the second part of one amount. */
+const AND_LAKH = new RegExp(`^\\s(\\d{1,2}(?:\\.\\d{1,2})?)\\s?(?:lakhs?|lacs?|L|${longest(LAKH)})(?![\\p{L}\\p{M}\\p{N}])`, "iu");
+/** "₹5.49 - 8.99 Lakh": the word behind the second number is meant for both. */
+const RANGE = new RegExp(`^\\s?(?:[-–—]|to)\\s?(?:₹|Rs\\.?)?\\s?(\\d{1,3}(?:\\.\\d{1,2})?)(\\s?(?:lakhs?|lacs?|crores?|cr|${MANY_WORDS})|L)(?![\\p{L}\\p{M}\\p{N}])(?!\\s(?:sold|people|buyers|users|views|ratings|reviews|orders|customers|downloads|kms?|litres?)(?![\\p{L}]))`, "iu");
 const EACH: Record<string, string> = {
   month: "month", mo: "month", mth: "month", monat: "month", mtl: "month", monatlich: "month", mois: "month", mes: "month", mese: "month", maand: "month", "mês": "month", monthly: "month", ...Object.fromEntries(Object.entries(EACH_NATIVE).map(([w, unit]) => [nativeSpelling(w), unit])),
   year: "year", yr: "year", annum: "year", jahr: "year", "jährlich": "year", an: "year", "año": "year", anno: "year", jaar: "year", ano: "year", yearly: "year", annually: "year",
@@ -60,6 +66,7 @@ const UNIT_WORDS = new RegExp(`^\\s*\\)?\\s*(?:\\/|${PER_NATIVE})\\s*(?:\\d+(?:[
 /** "মাসে ৳299", "மாதத்திற்கு ₹299": how often it is paid stands first in most languages of India. */
 const PAID_BEFORE = new RegExp(`(?<![\\p{L}\\p{M}])(${longest(Object.keys(EACH_NATIVE).join("|"))})\\s*:?\\s*$`, "u");
 
+const isRupee = (sign: string, u: string): boolean => u === "INR" || /^(?:₹|Rs)/.test(sign);
 interface Found { n: number; u: string; from: number; to: number; many?: true }
 
 /** The amounts in a line, in order. `page` settles signs that many countries share and the marks in a number. */
@@ -99,12 +106,25 @@ export function amounts(raw: string, page: PageWords = {}): Found[] {
     if (u === null || n === null) continue;
     let to = Math.max(end, pick.to), by = 1, many: true | undefined;
     const word = MANY.exec(line.slice(to));
-    if (word) { by = IS_CRORE.test(word[1] ?? "") ? 1e7 : 1e5; to += word[0].length; many = true; }
+    let more = 0;
+    if (word) {
+      by = IS_CRORE.test(word[1] ?? "") ? 1e7 : 1e5; to += word[0].length; many = true;
+      const rest = by === 1e7 ? AND_LAKH.exec(line.slice(to)) : null;
+      if (rest) { const from = to; more = Number(rest[1]) * 1e5; to += rest[0].length; for (const x of nums) if (x.from >= from && x.to <= to) x.taken = true; }
+    } else if (pick === right && isRupee(sign, u) && n < 1000 && !/,/.test(pick.s)) {
+      const short = SHORT.exec(line.slice(to)), span = short ? null : RANGE.exec(line.slice(to));
+      if (short && (short[1] || n < 100)) { by = short[1] === "K" ? 1e3 : 1e5; to += short[0].length; many = true; }
+      if (span) {
+        // "₹85 - 1.2 Cr" is 85 lakh to anyone who reads it, but the page did not say so: no price is better than ₹85.
+        if (n > Number(span[1])) continue;
+        by = IS_CRORE.test((span[2] ?? "").trim()) ? 1e7 : 1e5; many = true;
+      }
+    }
     // "499/-", "49.–", "30,–": the marks that say "and no more".
     to += /^(?:\/-|[.,]?[-–—]{1,2}(?=\s|$|[)*.,;$€£¥₹]))/.exec(line.slice(to))?.[0].length ?? 0;
     // "₹2,999 M" or "$5 million" is not a price anybody pays in a shop.
     if (/^\s?(?:million|billion|mio|bn|mrd)\b/i.test(line.slice(to))) continue;
-    out.push({ n: Math.round(n * by * 100) / 100, u, from: Math.min(at, pick.from), to, ...(many ? { many } : {}) });
+    out.push({ n: Math.round((n * by + more) * 100) / 100, u, from: Math.min(at, pick.from), to, ...(many ? { many } : {}) });
   }
   return out.sort((a, b) => a.from - b.from);
 }
