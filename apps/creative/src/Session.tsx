@@ -1463,6 +1463,12 @@ const LaneColumn = memo(function LaneColumn({ view, laneOptions, laneKeys, reado
   // rather than one card that stops mid-list. `more`: a group of this list is on the board already.
   const [offer, setOffer] = useState<{ lines: string[]; cut: boolean; more?: boolean } | null>(null);
   const pasting = useRef(false);
+  // The cards of one group come above the field and push it down, and what is left of the list waits in it: it stays in sight,
+  // in the middle, clear of the message about the cards that were added.
+  const waits = !!offer?.more;
+  useLayoutEffect(() => {
+    if (waits && document.activeElement === field()) form.current?.scrollIntoView?.({ block: "center" });
+  }, [waits, visibleCards.length]);
   // What the field holds now, for an Undo pressed later; nothing once the lane has gone.
   const textNow = useRef<{ text: string } | null>(null);
   useLayoutEffect(() => { textNow.current = { text }; return () => { textNow.current = null; }; }, [text]);
@@ -1575,6 +1581,7 @@ const LaneColumn = memo(function LaneColumn({ view, laneOptions, laneKeys, reado
     const added = inLane.find((c) => !before.has(c.id));
     if (!added) return;
     wrote.current = false;
+    if (waits) return;
     const node = [...(list.current?.children ?? [])].find((n) => (n as HTMLElement).dataset.card === added.id);
     node?.scrollIntoView?.({ block: "nearest", behavior: motionLevel() === "full" ? "smooth" : "auto" });
   }, [inLane]);
