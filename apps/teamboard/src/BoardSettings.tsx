@@ -56,10 +56,10 @@ export function BoardSettings({ api, data, today, onClose, onSaved }: { api: Boa
   const setupOf = (b: Pick<BoardData["board"], "columns" | "fields" | "cardFields">) => cleanSetup({ columns: b.columns, fields: b.fields ?? [], cardFields: b.cardFields ?? [] });
   const [originalSetup, setOriginalSetup] = useState(() => setupOf(board));
   // A teammate's newer setup as it was last shown, and what the board had then: the portal says it before the board has read it.
-  const [met, setMet] = useState<Partial<Record<SetupKey, { then: string; now: unknown }>>>({});
+  const [met, setMet] = useState<Partial<Record<SetupKey, { from: string; now: unknown }>>>({});
   const [newer, setNewer] = useState<SetupKey[]>([]);
   const onBoard = { ...setupOf(board), reviewWorkflow: board.reviewWorkflow ?? null };
-  const latest = <K extends SetupKey>(key: K) => { const m = met[key]; return (m && m.then === JSON.stringify(onBoard[key]) ? m.now : onBoard[key]) as (typeof onBoard)[K]; };
+  const latest = <K extends SetupKey>(key: K) => { const m = met[key]; /* A setting the board lacks is undefined, as `m` is. */ return (m && m.from === JSON.stringify(onBoard[key]) ? m.now : onBoard[key]) as (typeof onBoard)[K]; };
   const [editing, setEditing] = useState<{ index: number; def: FieldDef } | null>(null);
   const [picking, setPicking] = useState(false);
   const [saveTpl, setSaveTpl] = useState(false);
@@ -186,7 +186,7 @@ export function BoardSettings({ api, data, today, onClose, onSaved }: { api: Boa
     setError(null);
     const keys = SETUP_KEYS.filter(key => key in now);
     setNewer(keys);
-    setMet(was => ({ ...was, ...Object.fromEntries(keys.map(key => [key, { then: JSON.stringify(onBoard[key]), now: now[key] }])) }));
+    setMet(was => ({ ...was, ...Object.fromEntries(keys.map(key => [key, { from: JSON.stringify(onBoard[key]), now: now[key] }])) }));
     setOriginalSetup(was => ({ ...was, ...Object.fromEntries(keys.filter(key => key !== "reviewWorkflow").map(key => [key, now[key]])) }));
     if (keys.includes("reviewWorkflow")) setOriginalRule((now.reviewWorkflow ?? undefined) as typeof originalRule);
   };
