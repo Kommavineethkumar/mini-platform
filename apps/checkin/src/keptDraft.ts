@@ -36,17 +36,26 @@ export function readDraft(v: unknown): KeptDraft | null {
   return blank(draft) ? null : draft;
 }
 
+/** Something is stored, and it is neither a draft nor an empty form: a newer Check-ins wrote it, or it is damaged. */
+const isUnread = (v: unknown): boolean => {
+  if (v === null || v === undefined) return false;
+  const d = v as Record<string, unknown>;
+  return !readDraft(v) && ![d.done, d.next, d.blockers].every((x) => typeof x === "string");
+};
+
 /** What a draft holds, to tell a change from a redraw. An empty form is no draft. */
 const textOf = (d: Words, health: Health) => blank(d) ? null : JSON.stringify([d.done, d.next, d.blockers, health, answersText(d.answers), ...(d.asking?.length ? [d.asking] : [])]);
 
 /**
  * Keeps the check-in form. `restore` puts a kept draft back and says whether it did: words typed before the read came back win,
  * and are kept instead. `from` is when the draft put back in the form was written, until it is posted, emptied or let go.
+ * `unread` is there while a draft is stored that cannot be read: nothing is written over it until the person lets it go with this.
  */
-export function useKeptDraft(o: { ctx: Context; /** Null until it is known whose draft it is: nothing is read or written before that. */ owner: string | null; kv: DraftKv | undefined; form: Words; health: Health; restore: (draft: KeptDraft) => boolean }): { from: number | null } {
+export function useKeptDraft(o: { ctx: Context; /** Null until it is known whose draft it is: nothing is read or written before that. */ owner: string | null; kv: DraftKv | undefined; form: Words; health: Health; restore: (draft: KeptDraft) => boolean }): { from: number | null; unread: (() => Promise<void>) | null } {
   const { ctx, form, health } = o;
   const kv = o.owner === null ? undefined : o.kv, at = o.owner === null ? "" : draftKey(ctx, o.owner), workspace = ctx.workspace;
   const [from, setFrom] = useState<number | null>(null);
+  const [unread, setUnread] = useState("");
   const restore = useRef(o.restore);
   restore.current = o.restore;
   /** The key whose stored draft has been read, and what it holds. Nothing is written over one that has not been read. */
@@ -57,11 +66,12 @@ export function useKeptDraft(o: { ctx: Context; /** Null until it is known whose
   const flush = useCallback(() => { const p = pending.current; drop(); p?.write(); }, []);
 
   useEffect(() => {
-    setFrom(null);
+    setFrom(null); setUnread("");
     if (!kv) return;
     let live = true;
     void kv.get<unknown>(at, workspace).then((value) => {
       if (!live) return;
+      if (isUnread(value)) { setUnread(at); return; }
       const draft = readDraft(value);
       stored.current = draft && textOf(draft, draft.health);
       if (draft && restore.current(draft)) setFrom(draft.at);
@@ -95,5 +105,9 @@ export function useKeptDraft(o: { ctx: Context; /** Null until it is known whose
     window.addEventListener("pagehide", flush);
     return () => { document.removeEventListener("visibilitychange", hidden); window.removeEventListener("pagehide", flush); };
   }, [flush]);
-  return { from };
+  const letGo = async () => { if (!kv) return; await kv.delete(at, workspace); stored.current = null; setUnread(""); setRead(at); };
+  return { from, unread: unread && unread === at ? letGo : null };
 }
+
+/** Said over the boxes while a kept draft cannot be read. */
+export const UNREAD = "What you wrote here before could not be read. Nothing was changed, and it is still there, but what you write now is not kept if you close Check-ins.";
