@@ -270,7 +270,10 @@ export function PublishMenu(p: PublishMenuProps) {
     p.keep(next);
     p.install?.(next.name || "Your app", base64, { appId: next.id });
     close();
-    say({ id: "publish", text: "Sent to Mini's install review.", sub: "Mini shows what it can use before anything is added." });
+    // An app that reaches nothing outside itself has no review to press through: Mini adds it at once.
+    say(next.app && !asksSentence(appCapabilities(next.app))
+      ? { id: "publish", text: `Adding ${next.name || "your app"} to your Mini.` }
+      : { id: "publish", text: "Sent to Mini's install review.", sub: "Mini shows what it can use before anything is added." });
     void waitForInstall(next, ctl.signal);
   };
 
