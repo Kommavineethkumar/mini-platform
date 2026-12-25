@@ -162,6 +162,17 @@ it("does not write over somebody who was first", async () => {
   expect(inPage("Lead from here")).toBeDefined();
 });
 
+it("the keyboard goes back to the button the round was started from", async () => {
+  await mount(App);
+  const start = must(button("Go round together"), "the button");
+  start.focus();
+  await tap(start);
+  expect(document.activeElement).toBe(inPage("Next"));
+  await press("Escape");
+  expect(page()).toBeNull();
+  expect(document.activeElement).toBe(button("Go round together"));
+});
+
 it("two who start in the same moment are in one round", async () => {
   await mount(App);
   round.update.mockImplementationOnce(async () => { round.put("round", theirs(), "u1", NOW); throw Object.assign(new Error("Changed"), { collabCode: "collab_conflict" }); });
