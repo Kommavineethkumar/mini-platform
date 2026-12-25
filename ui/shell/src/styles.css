@@ -577,6 +577,8 @@ a.btn { text-decoration: none; }
 .set-layout > nav:has(.set-hits) .set-search-f { flex: none; }
 .set-layout > nav .sec { letter-spacing: .01em; }
 .set-layout > nav .row { min-height: max(32px, var(--row)); border-radius: var(--c-row-r, var(--r-md)); cursor: default; }
+/* A long name goes on under itself, so larger text in a narrow window never cuts it ("Devices and remote a…"). */
+.set-layout > nav .row > .t { white-space: normal; overflow: visible; line-height: 1.3; }
 .set-layout > nav .row:hover:not([aria-current]) { background: var(--c-row-hov-c, var(--hover)) !important; }
 /* D-07: the selected section's label is text, and every dark accent is under 4.5:1 on the selected fill, so it uses the ink colour; the icon keeps the accent (non-text, 3:1 is enough). */
 /* biome-ignore lint/complexity/noImportantStyles: !important here overrides inline or higher-specificity styles; this release keeps the shipped cascade and removing it was not shown visually neutral */
