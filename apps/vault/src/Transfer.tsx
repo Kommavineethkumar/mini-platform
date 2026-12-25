@@ -222,7 +222,7 @@ export function ImportCard({ items, file, waitsFor, busyRef, hideSignal, create,
       </>}
       {plan.extrasInNotes > 0 && <p class="transfer-text">{`${count(plan.extrasInNotes, "login has", "logins have")} extra addresses, sign-in names or fields. Vault keeps them in the login's notes.`}</p>}
       {plan.leftBehind.length > 0 && <p class="transfer-text">{`${kindsWord(plan.leftBehind)} do not come along.`}</p>}
-      <p class="transfer-note">Mini never hands saved passwords back to Vault, so a login counts as already in your vault when its site and username match.</p>
+      {items.length > 0 && <p class="transfer-note">A login counts as already in your vault when its site and username match.</p>}
       <div class="form-actions">
         <Button kind="ghost" onClick={() => setStage({ step: "choose" })}>Choose another file</Button>
         {adds > 0 && <Button kind="primary" onClick={() => void run(plan)}>{`Add ${plan.logins.length && plan.notes.length ? count(adds, "item", "items") : itemWords(plan.logins.length, plan.notes.length)}`}</Button>}
@@ -242,7 +242,7 @@ export function ImportCard({ items, file, waitsFor, busyRef, hideSignal, create,
       {stage.outcome.withoutTotp.length > 0 && <p class="transfer-text">{count(stage.outcome.withoutTotp.length, "login was", "logins were")} saved without a 2FA setup key, because Mini could not read the key in the file: {stage.outcome.withoutTotp.slice(0, 10).join(", ")}{stage.outcome.withoutTotp.length > 10 ? " and more" : ""}.</p>}
       {stage.outcome.added > 0 && (last?.logins ?? 0) > 0 && <p class="transfer-text">{stage.reused > 0
         ? `${stage.reused} of the added logins share a password with another one. They are marked “Reused password” in the list while Vault stays open.`
-        : "None of the added logins share a password with each other."} Mini never hands saved passwords back to Vault, so logins saved earlier are not checked.</p>}
+        : "None of the added logins share a password with each other."}{items.length > stage.outcome.added && " Logins you saved earlier are not checked, because Vault can't read their passwords."}</p>}
       <Banner tone="warn" role="note" icon="warn" title="Delete the file yourself">It still holds your passwords, and anyone who opens it can read them. Mini can't delete it from here. Check the import first, then delete the file and empty the trash.</Banner>
       <div class="form-actions">
         {last && stage.outcome.added > 0 && <Button kind="ghost" onClick={() => void askBack()}>Take them back</Button>}
