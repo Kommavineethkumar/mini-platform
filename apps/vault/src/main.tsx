@@ -55,6 +55,8 @@ const MENU_WIDTH = 220;
 const droppedNote = (name: string, why: "locked" | "away", inSettings: boolean) => `${inSettings ? `If you did not save the new password for ${name} in Settings, it is gone` : `The new password for ${name} was not saved`}: ${why === "locked" ? "the vault was locked" : "Vault was hidden for more than 30 minutes"}, so Vault dropped it. If the site already accepted it, set another one there with “Forgot password”.`;
 // The generator folds away by default; whether the person left it open is remembered on this device. Storage can throw
 // in a sandboxed frame, so both ways are guarded.
+/** How the list is ordered, and nothing about what is in it. */
+const SORT_KEY = "vault.sort";
 const GEN_OPEN_KEY = "vault.generatorOpen";
 function readGenOpen(): boolean {
   try { return localStorage.getItem(GEN_OPEN_KEY) === "1"; } catch { return false; }
@@ -411,6 +413,10 @@ export function App() {
   const generatedStore = useRef(newGeneratedStore()).current;
   const request = useRef(0);
   const [sort, setSort] = useState<Sort>("name");
+  // The order the person chose stays. Until it is read the list is by name, and a choice made meanwhile wins.
+  const sorted = useRef(false);
+  useEffect(() => { void Promise.resolve().then(() => mini.kv.get(SORT_KEY)).then((v) => { if (!sorted.current && SORTS.some(([s]) => s === v)) setSort(v as Sort); }).catch(() => { /* by name */ }); }, []);
+  const chooseSort = (value: Sort) => { sorted.current = true; setSort(value); void Promise.resolve().then(() => mini.kv.set(SORT_KEY, value)).catch(() => { /* by name the next time */ }); };
   // What Mini keeps for itself is shown apart (minis.ts): the counts, the filters and the empty vault are about the person's things.
   const { own, minis } = useMemo(() => splitMinis(vault.items), [vault.items]);
   const items = useMemo(() => sortItems(filterItems(own, query, filter), sort), [own, query, filter, sort]);
@@ -1017,7 +1023,7 @@ export function App() {
           {vault.status === "unlocked" && <>
             {own.length > 1 && <>
               <MenuSep />
-              {SORTS.map(([value, label]) => <MenuItem key={value} check={sort === value} onClick={() => { setMenuAt(null); setSort(value); setSaid(`Sorted by ${label.toLowerCase()}.`); }}>{`Sort: ${label.toLowerCase()}`}</MenuItem>)}
+              {SORTS.map(([value, label]) => <MenuItem key={value} check={sort === value} onClick={() => { setMenuAt(null); chooseSort(value); setSaid(`Sorted by ${label.toLowerCase()}.`); }}>{`Sort: ${label.toLowerCase()}`}</MenuItem>)}
             </>}
             <MenuSep />
             {hasItems && <MenuItem icon="wand" onClick={() => { setMenuAt(null); openPanel("tidy"); }}>Tidy up…</MenuItem>}
