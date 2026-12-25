@@ -137,7 +137,7 @@ export function RemoteApp({ source, store, mini, slot, settings }: RemoteAppProp
     if (!mini?.status) return;
     try {
       const p = devices > 0
-        ? mini.status.set({ icon: "qr", text: String(devices), tooltip: `${devices} phone${devices === 1 ? "" : "s"} paired with Remote`, tint: "ok" })
+        ? mini.status.set({ icon: "qr", text: String(devices), tooltip: `${devices} phone${devices === 1 ? "" : "s"} connected with Remote`, tint: "ok" })
         : mini.status.clear();
       void Promise.resolve(p).catch(() => {});
     } catch { /* older host */ }
