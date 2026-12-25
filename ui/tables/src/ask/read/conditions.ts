@@ -1,10 +1,10 @@
 // Which rows: what is said of a column, a value on its own, a limit on a number.
 import type { Sheet } from "../../types";
-import { keysOf, wordsOf } from "../cells";
+import { keysOf, NUMBER, wordsOf } from "../cells";
 import { canAdd } from "../fits";
 import { COMMON } from "../lexicon";
 import { plain } from "../line";
-import { isId, isLevel } from "../names";
+import { isId, isLevel, isRowNumber } from "../names";
 import { stepOf } from "../say";
 import { namedInPart } from "../vocabulary";
 import type { Draft } from "./draft";
@@ -128,6 +128,14 @@ export function limitPatterns(draft: Draft, shape: (cmp: string) => string[]): v
       col = draft.col(c, (i) => draft.kind(i) === "number");
       // More than ten of something is a count of rows, not a cell that holds over ten.
       if (col === null) return null;
+      // "Orders over 500" are orders that come to more than 500, and not those numbered from 501 on.
+      if (!bare && isRowNumber(draft.sheet, col) && /[^s]s$/i.test(line.raws[line.marks.indexOf(c)] ?? "")) {
+        const main = draft.onlyFigure() ?? draft.figure(money), span = main && limits(a.n, b?.n ?? a.n, stepOf(draft.sheet, main.col));
+        if (main && span && parts(draft.sheet, main.col, span)) {
+          if (!main.sure || parts(draft.sheet, col, limits(a.n, b?.n ?? a.n, 1))) draft.doubt = true;
+          col = main.col;
+        }
+      }
     } else {
       if (/^(rows?|entries|records?|times?|days?|weeks?|months?|years?)$/.test(draft.next(marks[marks.length - 1])) || new RegExp(`^(${ROWS})$`).test(draft.next(marks[marks.length - 1]))) return null;
       // "At least 2 lunches" is a number of rows too.
@@ -203,6 +211,13 @@ export function readValues(draft: Draft): void {
   if (line.has("F (?:, )?or(?: \\S+){0,2} F")) draft.doubt = true;
 }
 
+/** Whether a span keeps some of a column's numbers and leaves others out. */
+function parts(sheet: Sheet, col: number, { from = Number.NEGATIVE_INFINITY, to = Number.POSITIVE_INFINITY }: { from?: number; to?: number }): boolean {
+  const { key, state } = keysOf(sheet, col);
+  let kept = false, left = false;
+  for (let r = 0; r < sheet.rows; r++) if (state[r] === NUMBER) { if (key[r] >= from && key[r] <= to) kept = true; else left = true; }
+  return kept && left;
+}
 /** Whether a column has a cell with this text in it. */
 const valueInside = (sheet: Sheet, col: number, text: string): boolean => {
   const t = text.toLowerCase();
