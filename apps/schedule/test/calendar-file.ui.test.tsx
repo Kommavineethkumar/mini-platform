@@ -176,7 +176,7 @@ it("offers no export while there is nothing to export, and no import where this 
   mock.kind = "personal";
   await start();
   await openMore();
-  expect([...document.querySelectorAll('[role="menu"] [role="menuitem"]')].map((b) => b.textContent?.trim())).toEqual(["Import a calendar file", "Paste a plan…"]);
+  expect([...document.querySelectorAll('[role="menu"] [role="menuitem"]')].map((b) => b.textContent?.trim())).toEqual(["Remind me 5 minutes before", "Import a calendar file", "Paste a plan…"]);
 });
 
 it("shows the same review for a calendar file the person brought into Mini, and adds nothing by itself", async () => {
