@@ -1,7 +1,7 @@
 // The person's own rules, at the top of "Your rules" (Hooks.tsx): a box to write one in plain words, what Mini will do about it
 // before it is saved, and each rule with its switch and when it was last used. The parts Mini checks can be set by hand too,
 // which is how a rule in any language gets a check (docs/dev/SIMPLE_FIRST.md: closed until somebody wants it).
-import { Button, Checkbox, Chip, ErrorNote, Field, Icon, IconButton, Segmented, Select, SettingRow, TextArea, Toggle, ago, textPx } from "@mini/kit";
+import { Button, Checkbox, Chip, ErrorNote, Field, Icon, IconButton, Segmented, Select, SettingRow, TextArea, Toggle, ago, textPx, useFieldId } from "@mini/kit";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { AGENT_APP_ID } from "../core/types";
 import { isAddress, withoutAddress } from "../core/person-rule-people";
@@ -54,6 +54,7 @@ function CheckParts({ onBad, value, onChange, apps, disabled }: { /** A part can
   const badMoney = value?.kind === "pay" && !!over.trim() && !moneyOf(over);
   useEffect(() => onBad(bad || badMoney), [bad, badMoney]);
   const chosen = value?.apps ?? [];
+  const id = useFieldId("rule");
   const whom = value?.kind === "send" || value?.kind === "book";
   return (
     <div class="yr-parts">
@@ -68,10 +69,10 @@ function CheckParts({ onBad, value, onChange, apps, disabled }: { /** A part can
             {DAY_LABEL.map((d, i) => { const on = !!w?.days?.includes(i); return <Chip key={d} size="sm" pressed={on} label={DAY_NAME[i]} onClick={() => setWhen({ days: on ? w?.days?.filter((x) => x !== i) : [...(w?.days ?? []), i].sort() })}>{d}</Chip>; })}
           </div>
           <div class="hk-row">
-            <Field label="From" width={120} value={from} placeholder="Start of day" invalid={bad} onInput={(v) => { setFrom(v); setWhen({ from: typedClock(v) }); }} />
-            <Field label="To" width={120} value={to} placeholder="End of day" invalid={bad} onInput={(v) => { setTo(v); setWhen({ to: typedClock(v) || undefined }); }} />
+            <Field label="From" width={120} value={from} placeholder="Start of day" invalid={bad} describedBy={`${id}-time`} onInput={(v) => { setFrom(v); setWhen({ from: typedClock(v) }); }} />
+            <Field label="To" width={120} value={to} placeholder="End of day" invalid={bad} describedBy={`${id}-time`} onInput={(v) => { setTo(v); setWhen({ to: typedClock(v) || undefined }); }} />
           </div>
-          {bad && <div class="muted" role="status" style={small}>Write two different times, like 9:30 am or 18:00.</div>}
+          <div id={`${id}-time`} class={bad ? "muted" : "visually-hidden"} role="status" style={small}>{bad && "Write two different times, like 9:30 am or 18:00."}</div>
           {w && <Segmented kind="choice" label="Which times these are" value={w.only ? "only" : "not"} onChange={(v) => setWhen({ only: v === "only" ? true : undefined })} items={[{ value: "not", label: "Not at these times" }, { value: "only", label: "Only at these times" }]} />}
         </fieldset>
         {whom && <>
@@ -79,8 +80,8 @@ function CheckParts({ onBad, value, onChange, apps, disabled }: { /** A part can
             onInput={(v) => { setPeople(v); const p = list(v); set({ people: p, ...(p ? {} : { othersOnly: undefined }) }); }} />
           {value.people && <Checkbox size="sm" checked={!!value.othersOnly} onChange={(on) => set({ othersOnly: on ? true : undefined })} label="Everyone but them" />}
         </>}
-        {value.kind === "pay" && <Field label="Only above this amount" value={over} disabled={disabled} placeholder="$50" hint="With its currency. Mini asks you when a price is in another one." onInput={(v) => { setOver(v); const m = moneyOf(v); if (m || !v.trim()) set({ over: m?.over, cur: m?.cur }); }} />}
-        {value.kind === "pay" && badMoney && <div class="muted" role="status" style={small}>Write an amount, like $50 or 50 EUR.</div>}
+        {value.kind === "pay" && <Field label="Only above this amount" invalid={badMoney} describedBy={`${id}-money`} value={over} disabled={disabled} placeholder="$50" hint="With its currency. Mini asks you when a price is in another one." onInput={(v) => { setOver(v); const m = moneyOf(v); if (m || !v.trim()) set({ over: m?.over, cur: m?.cur }); }} />}
+        {value.kind === "pay" && <div id={`${id}-money`} class={badMoney ? "muted" : "visually-hidden"} role="status" style={small}>{badMoney && "Write an amount, like $50 or 50 EUR."}</div>}
         <div>
           <Select label="In this app" value="" placeholder="Any app" disabled={disabled} options={[{ value: "", label: chosen.length ? "Add another app" : "Any app" }, ...apps.filter((a) => !chosen.some((x) => x.id === a.id)).map((a) => ({ value: a.id, label: a.name }))]}
             onChange={(id) => { const a = apps.find((x) => x.id === id); if (a) set({ apps: [...chosen, a].slice(0, RULE_LIMITS.names) }); }} />

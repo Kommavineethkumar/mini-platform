@@ -4,6 +4,7 @@
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Avatar, Button, Dialog, Empty, ErrorNote, Field, Skeleton, TextArea, markWords } from "@mini/kit";
 import type { CollabScope } from "@mini/types";
+import { SaidWhenSettled } from "../pages/common/said";
 import { LINE_MAX, NOTE_MAX, fieldOf, findMates, hoursSaid, minuteOf, myZone, nowSaid, sameSaid, saysNothing, teammates, zoneName, type About, type Hours, type Said, type Teammate } from "../state/aboutPeople";
 import { aboutFailed, aboutOf, abouts, closeTeam, crew, keepAbout, lastSaid, lookAbout, teamSheet, undoAbout } from "../state/aboutStore";
 import { peopleHere } from "../state/peopleHere";
@@ -69,7 +70,8 @@ function Mates({ scope, people, all, me, who, onMeet }: { scope: CollabScope; pe
     <ul class="meet-team-list" ref={list} aria-label="Your teammates">
       {shown.map((m) => <Mate key={m.id} m={m} scope={scope} now={now} open={open === m.id} asks={aboutWords(topicsOf(topics, m.id))} onOpen={() => setOpen(open === m.id ? null : m.id)} onMeet={onMeet} />)}
     </ul>
-    {!found.length && <p class="meet-team-none" role="status">Nobody here goes by “{cut(q.trim(), 40)}”.</p>}
+    <SaidWhenSettled text={!q.trim() ? "" : found.length ? `${found.length} found` : `Nobody here goes by “${cut(q.trim(), 40)}”.`} />
+    {!found.length && <p class="meet-team-none">Nobody here goes by “{cut(q.trim(), 40)}”.</p>}
     {found.length > shown.length && <p class="meet-team-none">And {found.length - shown.length} more. Type a name to find them.</p>}
   </>;
 }

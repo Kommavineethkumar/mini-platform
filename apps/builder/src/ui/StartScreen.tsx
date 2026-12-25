@@ -576,6 +576,8 @@ function YourApps({ onMakeFrom, apps, recent, openId, onContinue, onOpenApp, onN
           <>
             <Segmented kind="choice" label="Sort apps" value={order} onChange={setOrder}
               items={[{ value: "recent", label: "Recent" }, { value: "name", label: "A–Z" }]} />
+            {/* The list changes under the search field, so the count is said: before, nothing was read out as it got shorter. */}
+            <span class="sr-only" role="status">{query.trim() && list ? (list.length ? `${list.length} of ${all?.length} apps` : `No apps match “${query.trim()}”.`) : ""}</span>
             <AppsSearch value={query} onInput={setQuery} count={all?.length} onPick={() => { const first = list?.[0]; if (first) open(first.id); }} />
           </>
         )}
@@ -587,7 +589,7 @@ function YourApps({ onMakeFrom, apps, recent, openId, onContinue, onOpenApp, onN
           <Skeleton height={56} />
         </div>
       ) : groups.length === 0 ? (
-        <p class="bd-apps-empty muted" role="status">
+        <p class="bd-apps-empty muted">
           No apps match “{query.trim()}”. <Button kind="ghost" size="sm" onClick={() => setQuery("")}>Clear search</Button>
           {onMakeFrom && <Button kind="ghost" size="sm" icon="plus" onClick={() => onMakeFrom(query.trim())}>Make “{query.trim()}”</Button>}
         </p>

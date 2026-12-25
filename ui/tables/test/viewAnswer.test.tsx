@@ -253,6 +253,17 @@ it("says the conditions on the rows as a line whose parts can be changed and tak
   expect(onOnly).toHaveBeenLastCalledWith([{ column: 1, is: "any", values: ["Food", "Home"] }, only[1]]);
 });
 
+it("says that a range is the wrong way round, in words that were on the page before", async () => {
+  const sheet = spending(), onOnly = vi.fn();
+  act(() => render(<Conditions sheet={sheet} only={[{ column: 3, is: "between", from: 5, to: 9 }]} onOnly={onOnly} />, root));
+  press(root.querySelector(".tb-word"));
+  await wait();
+  const line = document.querySelector('.tb-panel [role="status"]'), from = document.querySelector(".tb-panel input") as HTMLInputElement;
+  expect(line?.textContent).toMatch(/^The column runs from/);
+  act(() => { from.value = "50"; from.dispatchEvent(new Event("input", { bubbles: true })); });
+  expect([line?.isConnected, line?.textContent]).toEqual([true, "The first one has to be the smaller one."]);
+});
+
 it("writes an answer out as a table, with the total only where it is asked for", () => {
   const sheet = spending(), a = answer(sheet, byCategory);
   expect(answerTable(sheet, a)).toEqual([["Category", "Amount added up"], ["Travel", "$18.00"], ["Food", "$10.50"], ["Home", "–"], ["All together", "$28.50"]]);

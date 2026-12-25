@@ -67,6 +67,8 @@ export function EntryTalk({ u, talk, visible, onNotice, stands }: { u: Update; t
     const failed = await talk.send(u.id, draft);
     busy.current = false;
     setProblem(failed);
+    // With Ctrl+Enter the keyboard stays in the box, and only the empty box said that it went.
+    if (!failed) setHeard(talk.offline ? "Your reply goes out when you are back online" : "Reply sent");
   };
   const remove = async (reply: string) => {
     setProblem(null);

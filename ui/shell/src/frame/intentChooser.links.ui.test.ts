@@ -97,6 +97,21 @@ it("asks which app when two can open it, and Always use this is remembered for w
   expect(settings.value["intents.defaults"]).toEqual({ "open.url:web": preview.id });
 });
 
+it("lets the keyboard read an address too long for its box, and its arrow keys do not change the app", async () => {
+  installed = [browser, preview];
+  const url = `https://harbourline.example/tickets?note=${"a".repeat(600)}`;
+  const asked = open("r1", url);
+  await vi.waitFor(() => expect(root.querySelector(".ic-url")?.textContent).toBe(url));
+  const address = root.querySelector<HTMLElement>(".ic-url");
+  expect(address?.tabIndex).toBe(0);
+  address?.focus();
+  act(() => { address?.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true })); });
+  expect(document.activeElement).toBe(address);
+  expect(root.querySelectorAll('[role="option"]')[0]?.getAttribute("aria-selected")).toBe("true");
+  act(() => { [...root.querySelectorAll("button")].find((b) => b.textContent === "Cancel")?.click(); });
+  await asked;
+});
+
 it("with choose: true it asks even when one app can open it, shows the whole address, and Cancel opens nothing", async () => {
   installed = [browser];
   settings.value = { "intents.defaults": { "open.url:web": browser.id } };

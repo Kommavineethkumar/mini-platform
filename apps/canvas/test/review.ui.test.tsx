@@ -652,3 +652,33 @@ it("keeps a refused shape label until Retry or Escape", async () => {
   expect(field.getAttribute("aria-describedby")).toBeNull();
   expect(onWrite).toHaveBeenCalledTimes(3);
 });
+
+it("gives the keyboard back to a shape's text when the button that saves it leaves", async () => {
+  const onWrite = vi.fn().mockReturnValueOnce(false).mockReturnValue(true);
+  const { el } = mount({ selection: [T], onWrite });
+  const field = input(el, "Text");
+  await typeIn(field, "Review label");
+  await blur(field);
+  const retry = [...el.querySelectorAll("button")].find(b => b.textContent === "Retry text edit");
+  retry?.focus();
+  await act(() => retry?.click());
+  expect(retry?.isConnected).toBe(false);
+  expect(document.activeElement).toBe(field);
+});
+
+it("gives the keyboard back to the comment box once a pinned comment is sent, or says why it was not", async () => {
+  const { el, room } = mount();
+  const box = input(el, "Comment on this rectangle");
+  const send = [...el.querySelectorAll("button")].find(b => b.textContent === "Comment") as HTMLButtonElement;
+  await typeIn(box, "Make this the primary button");
+  send.focus();
+  await act(async () => { send.click(); });
+  expect(box.value).toBe("");
+  expect(document.activeElement).toBe(box);
+  vi.mocked(room.update).mockRejectedValueOnce(new Error("The room refused the comment"));
+  await typeIn(box, "And this one");
+  await key(box, "Enter");
+  const why = el.querySelector(`[id="${box.getAttribute("aria-describedby")}"]`);
+  expect(why?.textContent).toContain("The room refused the comment");
+  expect(document.activeElement).toBe(box);
+});

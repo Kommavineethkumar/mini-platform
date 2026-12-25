@@ -1304,7 +1304,8 @@ describe("persistent goal controls", () => {
     await draw();
     const card = byLabel("Goal", root)!;
     expect(card.textContent).toContain("Tests pass");
-    expect(card.querySelector('[title="18 tests passed"]')).toBeTruthy();
+    // On a press, and not only for a pointer that rests on the word.
+    expect([...card.querySelectorAll("details")].find((d) => d.querySelector("summary")?.textContent === "Evidence")?.textContent).toContain("18 tests passed");
     expect(card.textContent).toContain("2 / 20");
     await click(btn("Pause", card));
     await vi.waitFor(async () => expect((await c.store.getConversation("conv_1"))?.goal?.status).toBe("paused"));

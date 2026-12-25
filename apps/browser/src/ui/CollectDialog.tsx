@@ -11,6 +11,7 @@ import { activeTab } from "../state";
 import { useOcclusion } from "../tabActions";
 import { SiteTile } from "./common";
 import { CollectionPicker, useCollectionChoice } from "./CollectionPicker";
+import { Scrolls } from "./Scrolls";
 import "./Collections.css";
 
 export function CollectDialog() {
@@ -65,7 +66,7 @@ function Sheet({ what }: { what: Collecting }) {
       {selected && <Segmented kind="choice" label="What to add" value={part} onChange={setPart} items={[{ value: "page", label: "The page" }, { value: "words", label: "Selected words" }]} />}
       <div class={`collect-what ${card.kind}`}>
         {card.words
-          ? <blockquote class="collect-words" dir="auto">{card.words}</blockquote>
+          ? <Scrolls as="blockquote" class="collect-words" label="The words you chose" of={card.words}>{card.words}</Scrolls>
           : <span class="collect-pic" data-waiting={picture === undefined ? "" : undefined}>{picture ? <img src={picture.data} alt={card.kind === "picture" ? "The picture you chose" : ""} draggable={false} /> : picture === null && <SiteTile url={card.url} title={card.title} size={22} />}</span>}
         <span class="collect-text">
           <strong dir="auto">{cardName(card)}</strong>

@@ -1776,6 +1776,16 @@ describe("address gestures", () => {
       expect(labels()).toEqual(["Paste and go", "Copy link"]);
     });
 
+    it("opens with Shift+F10, which a Mac turns into no right-click", async () => {
+      publish("b1");
+      await key(must(q(".bb-text")), { key: "F10", shiftKey: true });
+      expect(labels()).toEqual(["Paste and go", "Copy link"]);
+      await act(async () => { document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
+      await key(openField(), { key: "F10", shiftKey: true });
+      expect(labels()).toEqual(["Paste and go", "Copy link"]);
+      expect(q('[data-testid="band-address"]')).not.toBeNull();
+    });
+
     it("has only Paste and go on a page that is not on the web", () => {
       publish("b1", state({ url: "mini://newtab", text: "", web: false }));
       rightClick(must(q(".bb-text")));

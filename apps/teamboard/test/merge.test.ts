@@ -57,7 +57,9 @@ it("does not submit compared edits if the board becomes read-only while keeping 
   };
   try {
     await show(true);
+    const said = root.querySelector('.sr-only[role="status"]');
     await vi.waitFor(() => expect(root.querySelectorAll("select")[0]?.options.length).toBe(3));
+    expect(said?.textContent).toBe("");
     const [first, second] = root.querySelectorAll("select");
     if (!first || !second) throw new Error("Missing proposal selectors");
     await act(() => {
@@ -66,6 +68,7 @@ it("does not submit compared edits if the board becomes read-only while keeping 
     });
     await act(() => button("Compare").click());
     await vi.waitFor(() => expect(button("Apply compared edits").disabled).toBe(false));
+    expect(said?.textContent).toBe("The comparison is below. There are no conflicts.");
     await act(() => button("Apply compared edits").click());
     expect(receiptStore.save).toHaveBeenCalledTimes(1);
     await show(false);
@@ -194,13 +197,13 @@ it.each([
     await act(() => render(h(TaskProposals, { id: "task", actor: writable ? "editor" : "reader", tools, writable,
       receiptStore: null, onClose() {}, onApplied() {} }), root));
     await vi.waitFor(() => expect(root.querySelector('option[value="selected"]')).not.toBeNull());
-    expect(feedback()).toBeUndefined();
+    expect(feedback()).toBe("");
     await select(0, first.id);
     await select(1, selected.id);
     await act(() => button("Compare").click());
     await vi.waitFor(() => expect(root.textContent).toContain("Older proposal notes"));
     await act(() => button("Refresh proposals").click());
-    expect(feedback()).toBeUndefined();
+    expect(feedback()).toBe("");
     expect(root.querySelector('option[value="selected"]')).not.toBeNull();
     expect(button("Compare").disabled).toBe(true);
     await act(async () => { release(); await held; });
@@ -212,7 +215,7 @@ it.each([
     expect(tools.preview.mock.calls).toEqual([["task", first.id, selected.id]]);
     if (writable) {
       await select(1, replacement.id);
-      expect(feedback()).toBeUndefined();
+      expect(feedback()).toBe("");
       await act(() => button("Compare").click());
       await vi.waitFor(() => expect(root.textContent).toContain("Replacement proposal notes"));
       expect(tools.preview.mock.calls).toEqual([["task", first.id, selected.id], ["task", first.id, replacement.id]]);

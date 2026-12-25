@@ -377,6 +377,7 @@ it("forgetting a note goes to the next one, and leaving an edit goes back to Edi
   await settle();
   await press(byLabel("Edit: Note b"));
   expect(at().tagName).toBe("INPUT");
+  expect(at().getAttribute("aria-label")).toBe("Change this note");
   await press(button("Cancel"));
   expect(at()).toBe(byLabel("Edit: Note b"));
   // Escape leaves the change first, and the sheet stays; only the next one closes it.
@@ -436,6 +437,28 @@ it("the words of a message to a bot that was not confirmed can be scrolled with 
   await act(() => render(<RecoveryBanner c={{} as never} s={{ conv, sessions: {}, failedSend: { id: "q", text: "Book the room" } } as never} conv={conv as never} />, root));
   const quote = byLabel("Your message to Scout");
   expect([quote.tagName, quote.tabIndex]).toEqual(["BLOCKQUOTE", 0]);
+});
+
+it("a check in a bot's chat that is settled hands the keyboard to the message box", async () => {
+  const conv = { id: "b", title: "Scout", bot: {}, items: [] };
+  const Host = () => {
+    const [kept, set] = useState(true);
+    const c = { restoreFailedSend: async () => set(false) };
+    return <><RecoveryBanner c={c as never} s={{ conv, sessions: {}, ...(kept ? { failedSend: { id: "q", text: "Book the room" } } : {}) } as never} conv={conv as never} /><textarea id="ag-input" /></>;
+  };
+  await act(() => render(<Host />, root));
+  await press(button("Restore to composer"));
+  expect(at()).toBe(box());
+});
+
+it("a memory search says how many notes it found", async () => {
+  const now = Date.now() - 1000;
+  const items = ["tea", "teapot", "coffee", "milk"].map((id) => ({ id, type: "fact", text: id, scope: "workspace", author: "person", source: { kind: "sheet", at: now }, chats: [], origin: {}, createdAt: now, updatedAt: now, validFrom: now, uses: 0, importance: 3, status: "active", pinned: false }) as unknown as MemoryItem);
+  const c = { mini: { settings: {}, updateSettings: async () => {} } };
+  await act(() => render(<MemorySheet c={c as unknown as Controller} s={{ memory: { open: true, loading: false, items, files: [], commits: [], personWide: true, ctx: {} }, convs: [] } as unknown as UiState} />, root));
+  const find = byLabel("Find a remembered item") as HTMLInputElement;
+  await act(async () => { find.value = "tea"; find.dispatchEvent(new Event("input", { bubbles: true })); });
+  expect([...document.querySelectorAll('[role="status"]')].map((x) => x.textContent)).toContain("2 notes found");
 });
 
 describe("the Changes pane", () => {

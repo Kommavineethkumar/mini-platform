@@ -181,7 +181,7 @@ export function TodayView({page, loaded = true, dryMark = null, span = "day", se
    <form class="plan-form" onSubmit={e=>{e.preventDefault();void plan();}}>
     <IntentionField value={intention} onInput={words=>{setPlanned("");setIntention(words);}} tasks={boardTasks} today={day}/>
     <TimeField label="Start time" required value={time} onInput={setPickedTime}/>
-    <InTheWay words={way} open={wayOut} onUse={at=>{if(typed) setIntention(typed.words); setPickedTime(at);}}/>
+    <InTheWay words={way} open={wayOut} onUse={at=>{document.querySelector<HTMLElement>(".plan-form input[type=time]")?.focus(); /* The button goes with the time it changes. */ if(typed) setIntention(typed.words); setPickedTime(at);}}/>
     <MoreOptions hasValue={expectedOutput !== "" || category !== USUAL_CATEGORY || mode !== "human" || date !== day}>
      {label("What will be done by the end?",<input value={expectedOutput} onInput={e=>setExpected(e.currentTarget.value)}/>)}
      {label("Category",<select value={category} onChange={e=>setCategory(e.currentTarget.value)}>{categories.map(c=><option key={c} value={c}>{categoryName(c)}</option>)}</select>)}

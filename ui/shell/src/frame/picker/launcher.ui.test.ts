@@ -196,6 +196,8 @@ describe("the Actions menu", () => {
     expect(titles(menu)).toContain("Give it your own word…");
     await type("hide");
     expect(titles(menu)).toEqual(["Hide from the command bar"]);
+    await type("zzzz"); // a search that finds nothing is read out, not only shown
+    await vi.waitFor(() => expect(menu.querySelector('[role="status"]')?.textContent).toBe("No action matches."), 2000);
     await key("Escape");
     expect(root.querySelector(".lp-actions")).toBeNull();
     expect(paletteOpen.value).toBe(true);
@@ -216,6 +218,8 @@ describe("the Actions menu", () => {
     await type("search my shelf"); await modK(); await type("alias"); await key("Enter");
     await type("two words"); await key("Enter"); await flush();
     expect(shown()!.querySelector('[role="alert"]')!.textContent).toMatch(/one word/i);
+    const said = shown()!.querySelector("[data-field] input")!.getAttribute("aria-describedby");
+    expect(document.getElementById(said ?? "")?.textContent).toMatch(/one word/i); // the field says it too, when it is come back to
     expect(saved).toEqual([]);
   });
 

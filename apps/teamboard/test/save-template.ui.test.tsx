@@ -177,7 +177,7 @@ it.each(dismissGestures)("keeps the exact dirty template draft through %s", asyn
   await act(() => { set(name, title); set(description, details); });
   await act(() => dismissTemplate(gesture));
   expect(onClose).not.toHaveBeenCalled();
-  expect(root.querySelector('[role="status"]')?.textContent).toBe("Save the template or choose Cancel to discard this draft.");
+  expect(root.querySelector('[role="alert"]')?.textContent).toBe("Save the template or choose Cancel to discard this draft.");
   expect(root.querySelector("#tpl-name")).toBe(name);
   expect(root.querySelector("#tpl-desc")).toBe(description);
   expect([name.value, description.value]).toEqual([title, details]);
