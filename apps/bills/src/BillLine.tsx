@@ -8,7 +8,7 @@ import type { BillInput } from "./core";
 import { STARTERS } from "./starters";
 import { explain } from "./useBills";
 
-/** `asked` goes up each time Mini asks for the first step. `onClose`: there are bills by now, and the line can go. */
+/** `asked` goes up each time Mini asks for the first step. `onClose`: there are bills by now, and the line can go: also with Escape, while nothing is typed in it. */
 export function BillLine({ today, asked, onAdd, onClose }: { today: string; asked: number; onAdd: (bill: BillInput) => Promise<void>; onClose?: () => void }) {
   const m = useMoney(), form = useRef<HTMLFormElement>(null), busy = useRef(false);
   const [text, setText] = useState(""), [wrong, setWrong] = useState("");
@@ -26,7 +26,8 @@ export function BillLine({ today, asked, onAdd, onClose }: { today: string; aske
     <form ref={form} class="bi-line" onSubmit={(e) => { e.preventDefault(); void save(); }}>
       <div class="bi-line-row">
         <input class="inp" type="text" autocomplete="off" enterkeyhint="done" aria-label="A bill in one line" placeholder={onClose ? "Another one" : example} value={text}
-          aria-invalid={wrong ? true : undefined} aria-describedby="bi-line-says" onInput={(e) => put(e.currentTarget.value)} />
+          aria-invalid={wrong ? true : undefined} aria-describedby="bi-line-says" onInput={(e) => put(e.currentTarget.value)}
+          onKeyDown={(e) => { if (e.key === "Escape" && onClose && !text && !e.isComposing) { e.preventDefault(); onClose(); } }} />
         <Button kind={onClose ? "" : "primary"} type="submit">Add</Button>
         {onClose && <IconButton icon="x" label="Close the line" onClick={onClose} />}
       </div>

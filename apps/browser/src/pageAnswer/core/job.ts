@@ -11,7 +11,7 @@ export function saidBy(j: Job, end: PageJobEnd, at: number): Job {
   const { problem: _p, needs: _n, stopping: _s, seen: _seen, was: _w, visitor: _v, ...rest } = j;
   const page: JobPage | undefined = j.on && { url: j.on.url, title: end.title?.trim() || j.on.title }, before = end.was ?? j.said;
   return {
-    ...rest, state: "done", endedAt: at, answer: answerWords(end.said), said: end.said, ...(page ? { on: page, pages: [page], cited: true as const } : {}),
+    ...rest, state: "done", endedAt: at, readAt: at, answer: answerWords(end.said), said: end.said, ...(page ? { on: page, pages: [page], cited: true as const } : {}),
     ...(end.visitor ? { visitor: true as const } : {}),
     ...(before?.says === "found" && !sameAnswer(before, end.said) ? { was: answerWords(before) } : {}),
   };

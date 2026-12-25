@@ -172,6 +172,19 @@ describe("the Answers page", () => {
     expect(calls("browser.watch.remove.v1")).toEqual([{ id: "w1" }, { id: "w2" }]);
     expect((await stored()).map((j) => j.id)).toEqual(["a"]);
   });
+  it("copies the answer with its page, address and when it was read", async () => {
+    const write = vi.fn(async (_text: string) => {}), had = Object.getOwnPropertyDescriptor(navigator, "clipboard"), ui = mini.ui, own = Object.getOwnPropertyDescriptor(mini, "ui");
+    Object.defineProperty(navigator, "clipboard", { value: { writeText: write }, configurable: true });
+    try {
+      const at = new Date(2026, 11, 25, 9, 5).getTime(), toast = vi.fn();
+      Object.defineProperty(mini, "ui", { value: { ...ui, toast }, configurable: true });
+      await seed(row("a", { readAt: at }));
+      await strip();
+      await press("Copy");
+      expect(write).toHaveBeenCalledWith(`£8.50\n\nBaths: ${URL_}\nRead ${new Date(at).toLocaleString([], { dateStyle: "long", timeStyle: "short" })}`);
+      expect(toast).toHaveBeenCalledWith("Answer copied with its page and time");
+    } finally { if (had) Object.defineProperty(navigator, "clipboard", had); else Reflect.deleteProperty(navigator, "clipboard"); if (own) Object.defineProperty(mini, "ui", own); else Reflect.deleteProperty(mini, "ui"); }
+  });
   it("offers a one-off again on a schedule", async () => {
     await seed(row("a"));
     await page();

@@ -746,6 +746,18 @@ it("says a typed password is easy to guess once the field is left, never repeats
   expect(mock.create).toHaveBeenCalledWith(expect.objectContaining({ password: "Summer2026" }));
 });
 
+it("says a password is easy to guess only when the press that left the field is over, so that the button does not move away under it", async () => {
+  await act(async () => render(<App />, host)); await flush();
+  await act(async () => press("New item"));
+  const note = () => host.querySelector(".easy-note")?.textContent;
+  await fill("Site", "netflix.com"); await fill("Password", "Summer2026");
+  await act(async () => { window.dispatchEvent(new Event("pointerdown")); });
+  await leaveField("Password");
+  expect(note()).toBe("");
+  await act(async () => { window.dispatchEvent(new Event("pointerup")); await new Promise((r) => setTimeout(r, 5)); });
+  expect(note()).toMatch(/^Easy to guess: /);
+});
+
 it("checks an older passphrase here, forgets it when Vault is hidden, and stores nothing", async () => {
   await act(async () => render(<App />, host)); await flush();
   await act(async () => { clickOn("#vault-gen-btn"); });

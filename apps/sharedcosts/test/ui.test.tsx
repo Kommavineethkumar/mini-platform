@@ -1108,3 +1108,20 @@ describe("linked to something in another app", () => {
     expect(shell.linkable.at(-1)).toEqual({ key: `mine:${home}`, title: "Home" });
   });
 });
+
+describe("a list that could not be read again", () => {
+  it("stays, says so and tries again at once", async () => {
+    await goa();
+    await open();
+    const { call } = shell, changed = async () => { await act(async () => { for (const f of shell.heard.get("storage.changed") ?? []) f({ appId: "dev.mini.sharedcosts", workspace: "local:dev", key: "month:2026-12" }); await new Promise((r) => setTimeout(r, 120)); }); };
+    shell.call = () => Promise.reject(new Error("Mini did not answer."));
+    await changed();
+    expect(page()).toContain("Mini did not answer.");
+    expect(page()).toContain("Goa");
+    shell.call = call;
+    await press("Try again");
+    expect(page()).not.toContain("Mini did not answer.");
+    expect(page()).toContain("Goa");
+    expect(document.activeElement).not.toBe(document.body);
+  });
+});
