@@ -11,7 +11,7 @@ import { Group } from "./DebriefParts";
 import { useKeepFocus } from "@mini/kit/src/keepFocus";
 import { ListenButton, ListenNotes, Read } from "./Listening";
 import { SpeakBox } from "./SpeakBox";
-import { tell } from "./tell";
+import { tell, tookBack } from "./tell";
 import { ToBoard } from "./ToBoard";
 import type { Speech } from "./useDictation";
 import type { HandoffsView } from "./useHandoffs";
@@ -193,7 +193,7 @@ export function HandoffPage({ v, people, listen, speech, at, handoff: h, point, 
         {h.mine && v.canWrite && <div class="ho-foot" data-flip-key="foot"><Button kind="ghost" onClick={() => setStopping(true)}>Stop sharing</Button></div>}
       </article>
       {toBoard && <ToBoard h={h} team={team} board={v.board} people={people} onClose={(done = "") => { setToBoard(false); setSaid(done); }} />}
-      {stopping && <TakeAway title={`Stop sharing “${h.title}”?`} keep="Keep sharing" go="Stop sharing" onClose={() => setStopping(false)} run={() => team.stop(h.key)} onDone={() => onBack(team.status() === "offline" ? `“${h.title}” stops being shared when you are back online.` : `You stopped sharing “${h.title}”.`)}>It goes away for everyone in {team.name}, with its answers and who took which task.{h.tasks.some((t) => t.taken?.onBoard?.id && !t.taken.onBoard.gone) && " Tasks on the Board stay there."}</TakeAway>}
+      {stopping && <TakeAway title={`Stop sharing “${h.title}”?`} keep="Keep sharing" go="Stop sharing" onClose={() => setStopping(false)} run={async () => { await team.stop(h.key); tookBack(h.key); }} onDone={() => onBack(team.status() === "offline" ? `“${h.title}” stops being shared when you are back online.` : `You stopped sharing “${h.title}”.`)}>It goes away for everyone in {team.name}, with its answers and who took which task.{h.tasks.some((t) => t.taken?.onBoard?.id && !t.taken.onBoard.gone) && " Tasks on the Board stay there."}</TakeAway>}
     </div>
   );
 }

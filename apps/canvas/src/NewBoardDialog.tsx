@@ -12,6 +12,8 @@ export interface NewBoardAsk {
   title: string; given: string;
   /** The workspace or project. */
   where: string;
+  /** The board to share has speaker notes, which so far only whoever presents it reads. */
+  notes?: boolean;
 }
 
 export function NewBoardDialog({ ask, busy, onMake, onClose }: { ask: NewBoardAsk; busy: boolean; onMake: (title: string, team: boolean) => void; onClose: () => void }) {
@@ -21,7 +23,7 @@ export function NewBoardDialog({ ask, busy, onMake, onClose }: { ask: NewBoardAs
   const make = () => { if (!busy) onMake(title.trim() || ask.given, team); };
   return (
     <Dialog title={share ? "Share with the team" : "New board"} width={400} onClose={onClose} first="input" class="canvas-new-board"
-      {...(share ? { sub: `Everyone in ${ask.where} gets a copy to work on together. Yours stays on this device.` } : {})}
+      {...(share ? { sub: `Everyone in ${ask.where} gets a copy to work on together. Yours stays on this device.${ask.notes ? " Its speaker notes go along." : ""}` } : {})}
       footer={<><Button kind="ghost" onClick={onClose}>Cancel</Button><Button kind="primary" disabled={busy} onClick={make}>{share ? "Share board" : "Make board"}</Button></>}>
       <Field label="Name" value={title} placeholder={ask.given} onInput={(t) => setTitle(t.slice(0, TITLE_MAX))} onEnter={make} />
       {!share && <div class="new-board-who">

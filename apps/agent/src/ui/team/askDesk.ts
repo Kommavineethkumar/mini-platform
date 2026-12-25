@@ -72,7 +72,7 @@ export function useTeamAsks(c: Controller, scope: CollabScope): AskDesk {
       if (await answerAsk(at.room, at.me, a.id, said, visit.current.signal)) tellLater(c, scope, a.by, "answered", a.id);
     },
     close: async (a) => { const at = need(); await closeAsk(at.room, at.me, a.id, visit.current.signal); await forget([a.id]).catch(() => {}); },
-    remove: async (a) => { const at = need(); await removeAsk(at.room, at.me, scope.role, a.id, visit.current.signal); await forget([a.id]).catch(() => {}); },
+    remove: async (a) => { const at = need(); await removeAsk(at.room, at.me, scope.role, a.id, visit.current.signal); c.mini.shared?.gone?.(a.id); await forget([a.id]).catch(() => {}); },
   };
 }
 
