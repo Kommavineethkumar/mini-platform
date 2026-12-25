@@ -36,17 +36,21 @@ export const pageShape = (l: Link, at: { x: number; y: number }, parent: { id: s
   return source ? { kind: "rect", parent: parent as BoxShape["parent"], x: at.x, y: at.y, w: size.w, h: size.h, rot: 0, fill: "neutral", stroke: "none", text: linkText(l.url, source.title), source, page: { v: 1 } } : null;
 };
 
+/** The board is seen whole at its smallest zoom, a tenth, in a window of a usual size: many pages come in with smaller cards, so that they fit. */
+export const smaller = (w: number, h: number, /** What is as tall however small the cards are. */ kept = 0): number => Math.max(.35, Math.min(1, 8600 / Math.max(1, w), Math.max(1, 5600 - kept) / Math.max(1, h)));
+
 /** How many come in at once. */
 export const PAGES_MAX = 300;
 const COLUMNS = 4;
 /** A page per link, in rows of up to four, as shapes a paste puts down (boardClipboard.ts `pasteOps`). */
 export function pageCards(links: readonly Link[]): CopiedShapes {
   const doc = new Map<ShapeId, Shape>(), top: ShapeId[] = [], cols = links.length <= COLUMNS ? Math.min(links.length, 2) : Math.max(COLUMNS, Math.ceil(Math.sqrt(links.length)));
+  const dx = PAGE_CARD.w + PAGE_CARD.apart, dy = PAGE_CARD.h + PAGE_CARD.over, by = smaller(cols * dx, Math.ceil(links.length / Math.max(1, cols)) * dy), size = { w: Math.round(PAGE_CARD.w * by), h: Math.round(PAGE_CARD.h * by) };
   let pos: string | null = null;
   for (const l of links) {
     const i = top.length, id: ShapeId = `c:${i + 1}`;
     pos = between(pos, null);
-    const s = pageShape(l, { x: (i % cols) * (PAGE_CARD.w + PAGE_CARD.apart), y: Math.floor(i / cols) * (PAGE_CARD.h + PAGE_CARD.over) }, { id: "root", pos });
+    const s = pageShape(l, { x: Math.round((i % cols) * dx * by), y: Math.round(Math.floor(i / cols) * dy * by) }, { id: "root", pos }, size);
     if (s) { doc.set(id, s); top.push(id); }
   }
   return { doc, top };

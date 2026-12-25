@@ -658,7 +658,8 @@ function drawShapeBody(g: CanvasRenderingContext2D, s: BoxShape, m: Mat, pal: Pa
   // A timeline (Labs, timelineDraw.ts): its ruler, its columns and today, on the frame and under what stands on it.
   if (s.timeline !== undefined && maxPx >= 40) drawTimeline(g, s, exact, pal, zoom, penOf(g, line, plain));
   // While a frame is being named, the field stands where its name is drawn.
-  if (s.kind === "frame" && zoom >= FRAME_NAME_ZOOM && !editing) {
+  // Rows of web pages (Labs) are read by their names from as far away as the board goes, where the row is wide enough for one.
+  if (s.kind === "frame" && (zoom >= FRAME_NAME_ZOOM || (pagesNow !== null && s.w * zoom >= 160)) && !editing) {
     g.fillStyle = pal.muted;
     g.font = `${FRAME_LABEL.size / zoom}px ${pal.font}`;
     g.textBaseline = "bottom";

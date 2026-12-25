@@ -11,14 +11,19 @@ import { makeSeam } from "@mini/sdk/seam";
 
 const mocks = vi.hoisted(() => ({
   collab: undefined as unknown, kv: undefined as unknown, toast: vi.fn(), title: vi.fn(), seam: undefined as unknown,
-  listeners: new Map<string, (data: unknown) => void>(), params: {} as Record<string, unknown>,
+  listeners: new Map<string, (data: unknown) => void>(), heard: new Map<string, Set<(data: unknown) => void>>(), params: {} as Record<string, unknown>,
 }));
 vi.mock("@mini/sdk", async (actual) => ({
   ...(await actual<typeof import("@mini/sdk")>()),
   mini: {
     get collab() { return mocks.collab; }, get kv() { return mocks.kv; }, get messages() { return undefined; }, get context() { return { workspace: "local:ws_1" }; },
     get seam() { return mocks.seam; }, get view() { return { params: mocks.params }; }, settings: {},
-    on: (event: string, cb: (data: unknown) => void) => { mocks.listeners.set(event, cb); return () => { mocks.listeners.delete(event); }; },
+    // Every listener hears it, as in Mini.
+    on: (event: string, cb: (data: unknown) => void) => {
+      const all = mocks.heard.get(event) ?? new Set(); all.add(cb); mocks.heard.set(event, all);
+      mocks.listeners.set(event, (d) => { for (const f of [...all]) f(d); });
+      return () => { all.delete(cb); };
+    },
     ui: { setTitle: mocks.title, toast: (t: string) => mocks.toast(t), openView: vi.fn() },
     activeInterval: () => () => {},
   },
@@ -116,7 +121,7 @@ describe("Go to where it came from, in the Canvas", () => {
   const handBack = async (place: unknown) => { await act(async () => { mocks.listeners.get("command")?.({ name: "view.params", args: { ...(place as object), params: place } }); }); await tick(60); };
 
   beforeEach(async () => {
-    mocks.toast.mockReset(); mocks.title.mockReset(); mocks.listeners.clear(); mocks.params = {};
+    mocks.toast.mockReset(); mocks.title.mockReset(); mocks.listeners.clear(); mocks.heard.clear(); mocks.params = {};
     mocks.seam = makeSeam(() => {}, () => 0, () => document);
     const f = fakeCollab(SCOPE);
     roomKv = f.kv;

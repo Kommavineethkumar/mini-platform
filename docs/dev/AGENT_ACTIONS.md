@@ -82,7 +82,7 @@ the view out of sight when the app is closed. Three rules keep it honest, as in 
 | Voice | Speak, listen | Speed, voice and language | open |
 | Mini's settings | Theme, accent, density, motion, contrast, transparency, start page, reopening, Do Not Disturb with an end | Text size, which each device keeps: the agent opens its row in the launcher. Security, privacy, spending and what an agent may do stay with the person | stays |
 | Portal | Admin steps stay with people | A project's status and dates; search the organisation's documents | open |
-| Canvas | Draws on its own live board | List boards, read one as text, add a note to one. Refused on purpose today | needs a decision |
+| Canvas | Draws on its own live board; asks the person to lay out a site, their open tabs, a project or pages it found (Labs, `canvas.pages.lay.v1`: it hears only that they were asked) | List boards, read one as text, add a note to one. Refused on purpose today | needs a decision |
 | Creative | None | Start a session, add an idea. Refused on purpose today | needs a decision |
 | Builder | Make an app, ask for a change | Rename; publishing stays with the person | open |
 | Moldable | Pages, search, scripts | Rename and delete a page; writing a page loses its pin | open |

@@ -10,6 +10,7 @@ import { contextNow } from "./boardTasks";
 import { COORDS, type CanvasOp } from "./collab";
 import { newClientId, type DocOp, type ShapeId } from "./model";
 import { addOps, fresh, layOut, memoKey, moved, offerWords, readMemo, remember, type Memo } from "./projectBoard";
+import { pagesLab } from "./pages/useBoardPages";
 import type { Layout } from "./spatial";
 import type { ThingPlace } from "./things";
 
@@ -29,7 +30,12 @@ const listening = new Set<(w: BoardWord | null) => void>();
 export const watchProjectBoard = (m: LabCommandSource): (() => void) =>
   m.on("command", (c) => { if (c?.name !== BOARD_TOLD) return; told = parseBoardWord(c.args); for (const fn of [...listening]) fn(told); });
 
+/** Labs "Web pages on a board": the pages of a project are pages there. */
+const pagesHere = (): boolean => { try { return pagesLab(mini.settings); } catch { return false; } };
+
 export interface ProjectBoardHost {
+  /** These are the person's own pages from now on: they are opened for their picture. */
+  mine?: (urls: readonly string[]) => void;
   kv: Kv | undefined;
   /** The person's own board on screen once it can be changed: null on a shared one, while it opens, view only, presenting or an earlier version. */
   board: string | null;
@@ -63,7 +69,8 @@ export function useProjectBoard(host: ProjectBoardHost): ProjectOffer | null {
       if (!lay || !kv) throw new Error("Canvas could not read that project.");
       const client = newClientId();
       let n = 0;
-      const { doc, memo: kept } = layOut(lay, () => `${client}:${++n}` as ShapeId, placeNow());
+      const { doc, memo: kept } = layOut(lay, () => `${client}:${++n}` as ShapeId, placeNow(), pagesHere());
+      if (pagesHere()) live.current.mine?.(lay.things.flatMap((t) => (t.url ? [t.url] : [])));
       const ops = [...doc].map(([id, value]): CanvasOp => ({ op: "set", id, value }));
       return { board: await make(lay.name, [{ op: "arr", key: COORDS, value: { relativeAfter: 0 } }, ...ops], (board) => kv.set(memoKey(board), kept)) };
     });

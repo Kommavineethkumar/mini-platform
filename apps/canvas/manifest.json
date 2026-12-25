@@ -22,7 +22,7 @@
     { "id": "storage.kv", "reason": "Keep your canvas, and the changes you make offline, on this device" },
     { "id": "collab.messages", "reason": "Chat with the people on a shared canvas and mention them" },
     { "id": "portal.api", "reason": "Publish a workshop's decision and its follow-up tasks to your team's Teamboard, and list the people of this workspace or project so you can ask one of them to look at a comment and see who changed the board" },
-    { "id": "actions.invoke", "reason": "Make a note of the canvas in Notes when you press Make the note. Make a task on your team's Board from a sticky, a shape or a frame when you ask for it, list the people you can give it to, give a task nobody has to the person you pick in What came of this board, and show everyone on the canvas where those tasks, the ones a shape was added to and a workshop's follow-ups stand. Labs, off unless you turn them on: Cards from your other apps (list your tasks, notes, events and files so you can put them on a board, and read the ones that are on it again to show how they are now; when you make a card larger, also what is inside: a note's words, the first rows of a table, a picture, the start of a text file, a task's notes, who is invited to an event; and move a task to another column of its Board when you choose one on its card. Only a card's title is kept on the board: the rest stays in memory while the card is there, and never goes to the Agent), Boards as notes, tables and files (keep a frame or a board as a note in Notes, or through Files as a table, a picture or slides in your workspace, when you ask for it; read that note or file again to say what changed, a table's text through the Editor where Files is older; and change it when you bring both up to date; list or search your notes and table files when you choose Lay out a note or table, and read the one you pick), Tag a bot on the board (list your bots and ask the one you tag in a comment to answer in its thread), Review round (ask Mini's agent, in read and plan mode, to draw a frame's next version from its comments), and Comments to the Agent (read how the Agent's run for a comment you sent is going, and its answer). Also the live board: when someone edits a task the Agent has drawn on the team board, tell the Agent of the edit, and pass on what you type, drop or choose for it on a chat's own board, pause and stop included. And Time on the board (ask Schedule for open times, add an Only me event for a shape when you choose a time, take it back on Undo, read when the shapes you planned are planned, read when the team's events made from shapes are, and read when the meetings that have a frame on the canvas are). And code you put here from the Editor: ask the Editor whether it still reads so, and how the files of a map stand now when you press See what changed" },
+    { "id": "actions.invoke", "reason": "Make a note of the canvas in Notes when you press Make the note. Make a task on your team's Board from a sticky, a shape or a frame when you ask for it, list the people you can give it to, give a task nobody has to the person you pick in What came of this board, and show everyone on the canvas where those tasks, the ones a shape was added to and a workshop's follow-ups stand. Labs, off unless you turn them on: Cards from your other apps (list your tasks, notes, events and files so you can put them on a board, and read the ones that are on it again to show how they are now; when you make a card larger, also what is inside: a note's words, the first rows of a table, a picture, the start of a text file, a task's notes, who is invited to an event; and move a task to another column of its Board when you choose one on its card. Only a card's title is kept on the board: the rest stays in memory while the card is there, and never goes to the Agent), Boards as notes, tables and files (keep a frame or a board as a note in Notes, or through Files as a table, a picture or slides in your workspace, when you ask for it; read that note or file again to say what changed, a table's text through the Editor where Files is older; and change it when you bring both up to date; list or search your notes and table files when you choose Lay out a note or table, and read the one you pick), Tag a bot on the board (list your bots and ask the one you tag in a comment to answer in its thread), Review round (ask Mini's agent, in read and plan mode, to draw a frame's next version from its comments), and Comments to the Agent (read how the Agent's run for a comment you sent is going, and its answer). Web pages on a board (list your open tabs when you choose to lay them out, never a private one, to show you the rows they come to). Also the live board: when someone edits a task the Agent has drawn on the team board, tell the Agent of the edit, and pass on what you type, drop or choose for it on a chat's own board, pause and stop included. And Time on the board (ask Schedule for open times, add an Only me event for a shape when you choose a time, take it back on Undo, read when the shapes you planned are planned, read when the team's events made from shapes are, and read when the meetings that have a frame on the canvas are). And code you put here from the Editor: ask the Editor whether it still reads so, and how the files of a map stand now when you press See what changed" },
     { "id": "model", "reason": "Labs, off unless you turn it on: Describe a diagram (your description, or the labels of the shapes you selected, goes to the model you chose in Settings › Agent › Models, which writes the diagram), and Talk to the board (what you type there, with the words of your notes, goes to the same model, which answers and may move, reword or add notes)" },
     { "id": "shell.views", "reason": "Open Builder or Creative when you choose Make an app from this or Start a session about this, with the words of the shapes you selected, and open the session or app a board came from, or a task made from the canvas on the Board, or a meeting that has a frame there in Schedule. Open the task, note, event, file or other thing a card on your board stands for, in its own app. Open the page, PDF, note or chat a shape came from, and open Notes or the Agent with the words you chose when you press Write up as a note or Ask the Agent about this. Open Board when you choose Add to a task, with a title and a link back to the board. Open Schedule on the day of a time you set aside for a shape, or its form to pick one or to make an event for everyone from a shape. Also hand your canvas comments to the Agent (Labs: Comments to the Agent)" },
     { "id": "host.webview", "reason": "Labs, off unless you turn it on: Web pages on a board. Open the pages you put on your board in place, as you are signed in to them, and take the picture each one shows from far away with nobody signed in. Those pictures stay on this device, and neither they nor the pages go to the Agent or to the people you share a board with" },
@@ -254,6 +254,100 @@
       "input": { "type": "object", "properties": { "task": { "type": "string", "pattern": "^[A-Za-z0-9._:-]{1,64}$", "maxLength": 64 }, "board": { "type": "object", "properties": { "ws": { "type": "string" }, "prj": { "type": "string" }, "session": { "type": "string", "maxLength": 200 } } } } },
       "output": { "type": "object", "properties": { "frames": { "type": "array", "items": { "type": "object", "properties": { "task": { "type": "string" }, "title": { "type": "string" }, "status": { "type": "string" }, "outline": { "type": "string" } }, "required": ["task", "title", "status", "outline"] } } }, "required": ["frames"] },
       "sideEffect": "none",
+      "handler": "ui"
+    },
+    {
+      "id": "canvas.pages.lay.v1",
+      "title": "Lay out web pages on a board",
+      "description": "Lays web pages out on a Canvas board in named rows, each as a picture the person can go into. Use this when the person asks to lay out, spread out or map a site, their open tabs, a project or pages you found. Say what they asked for; Canvas finds the tabs or the site's pages itself, shows them to the person and puts them down when they press Lay out. You hear that they were asked, not what they had open. To draw your own work use canvas.board.draw.v1.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "what": {
+            "type": "string",
+            "enum": [
+              "tabs",
+              "site",
+              "project",
+              "pages"
+            ],
+            "description": "tabs: what the person has open. site: the pages of one site. project: a project of theirs. pages: the ones you give in rows."
+          },
+          "site": {
+            "type": "string",
+            "maxLength": 2048,
+            "description": "With site: its address, such as docs.example.com, as the person named it."
+          },
+          "project": {
+            "type": "string",
+            "maxLength": 60,
+            "description": "With project: its name. Left out: the one Mini is in."
+          },
+          "title": {
+            "type": "string",
+            "maxLength": 60,
+            "description": "What a new board is called."
+          },
+          "rows": {
+            "type": "array",
+            "maxItems": 24,
+            "description": "With pages: the rows, in order.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "maxLength": 60
+                },
+                "pages": {
+                  "type": "array",
+                  "maxItems": 300,
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "url": {
+                        "type": "string",
+                        "maxLength": 2048
+                      },
+                      "title": {
+                        "type": "string",
+                        "maxLength": 120
+                      }
+                    },
+                    "required": [
+                      "url"
+                    ]
+                  }
+                }
+              },
+              "required": [
+                "name",
+                "pages"
+              ]
+            }
+          }
+        },
+        "required": [
+          "what"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "asked": {
+            "type": "boolean",
+            "description": "Whether the person is being asked now."
+          },
+          "note": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "asked",
+          "note"
+        ]
+      },
+      "sideEffect": "local",
       "handler": "ui"
     },
     {
@@ -898,7 +992,7 @@
       "key": "labsPages",
       "type": "boolean",
       "title": "Labs: Web pages on a board",
-      "description": "Paste or drop web addresses, or drag a tab onto the board, and each becomes the page itself: a picture of it from far away, and the working page once you are close. Double-click a page to step into it and press Escape to step back to where you were. Hundreds fit on one board, since only the page you are at is open and the last few stay ready. The first picture of a page is taken with nobody signed in; the page you open is the one you are signed in to. Pictures stay on this device. On a board other people can open, each person opens the pages for themselves and nobody sees another's. Off by default; also in Settings › Advanced › Labs.",
+      "description": "Paste or drop web addresses, or drag a tab onto the board, and each becomes the page itself: a picture of it from far away, and the working page once you are close. Double-click a page to step into it and press Escape to step back to where you were. Lay out pages… in More puts your open tabs, a site or a project down in named rows, and you can ask the Agent for it. Hundreds fit on one board, since only the page you are at is open and the last few stay ready. The first picture of a page is taken with nobody signed in; the page you open is the one you are signed in to. Pictures stay on this device. On a board other people can open, each person opens the pages for themselves and nobody sees another's. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {

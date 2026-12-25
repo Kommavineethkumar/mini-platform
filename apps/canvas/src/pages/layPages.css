@@ -1,0 +1,7 @@
+/* "Lay out pages" (LayPages.tsx): the rows it comes to, each with a tick, the names of its first pages and how many there are. */
+.lay-pages .lay-rows { display: flex; flex-direction: column; gap: var(--sp-05); max-height: 40vh; margin: var(--sp-3) 0 0; padding: 0 var(--sp-3) 0 0; overflow-y: auto; list-style: none; }
+.lay-pages .lay-rows > li { display: flex; align-items: flex-start; gap: var(--sp-2); min-width: 0; }
+.lay-pages .lay-rows > li > :first-child { flex: 1; min-width: 0; }
+.lay-pages .lay-count { flex: none; padding-top: var(--sp-1); color: var(--muted); font-variant-numeric: tabular-nums; }
+.lay-pages .lay-note { margin: var(--sp-3) 0 0; color: var(--muted); }
+.lay-pages .mini-pline { margin-top: var(--sp-3); }

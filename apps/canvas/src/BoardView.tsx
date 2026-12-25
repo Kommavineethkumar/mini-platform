@@ -135,6 +135,8 @@ export interface BoardViewProps {
   copies?: import("./useCopies").Copies;
   /** "Lay out a note or table…" (useLayOut.tsx, Labs): its row in More and its dialog. */
   layOut?: import("./useLayOut").LayOutParts;
+  /** "Lay out pages…" (Labs, pages/useLayPages.tsx). */
+  layPages?: import("./pages/useLayPages").LayPagesParts;
   /** Cards of other apps' things (useThings.tsx): their names as they are now, opening one, and adding more. */
   things?: Pick<import("./useThings").Things, "name" | "row" | "rows" | "add" | "picker" | "notice">;
   thingsNow?: { current: import("./thingDraw").ThingsNow | null };
@@ -911,6 +913,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
   if (selection.length) moreRest.unshift(...starting);
   if (p.boardFiles?.open) { const bring = p.boardFiles.open; moreRest.push({ label: "Import a board…", icon: "folder", run: () => bring() }); }
   if (p.layOut?.row) moreRest.push(p.layOut.row);
+  if (p.layPages?.row) moreRest.push(p.layPages.row);
   // One row for both: what is selected, or the whole board when nothing is. The words beside it say which.
   if (p.addToTask && room && !nav.presenting) { const add = p.addToTask, what = selection.length > 0 ? "selection" : "board"; moreRest.push({ label: ADD_WORK_LABEL, icon: ADD_WORK_ICON, sub: what === "board" ? "This board" : "Selection", run: () => add(what) }); }
   if (p.outcomes && !outcomesFirst) moreRest.push(p.outcomes.row);
@@ -1341,6 +1344,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
       {p.tasks?.dialog}
       {p.copies?.dialog}
       {p.layOut?.dialog}
+      {p.layPages?.dialog}
       {p.saveFiles?.dialog}
       {p.stands?.menu}
       {p.plan?.panel}
