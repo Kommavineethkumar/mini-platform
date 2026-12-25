@@ -10,7 +10,7 @@ type Meta = { id: string; kind: string; name: string; site?: string; username?: 
 const mock = vi.hoisted(() => ({
   items: [] as Meta[], locked: false, listFails: false, slot: "sidebar-panel", params: undefined as unknown,
   cap: vi.fn(), send: vi.fn(), openView: vi.fn(), setTitle: vi.fn(), create: vi.fn(), status: vi.fn(), remove: vi.fn(),
-  handlers: {} as Record<string, (value?: unknown) => void>,
+  handlers: {} as Record<string, (value?: unknown) => void>, kv: {} as Record<string, unknown>,
 }));
 vi.mock("@mini/sdk", () => ({ mini: {
   ready: () => Promise.resolve(),
@@ -19,6 +19,7 @@ vi.mock("@mini/sdk", () => ({ mini: {
   ui: { setTitle: (...a: unknown[]) => mock.setTitle(...a), openView: (...a: unknown[]) => mock.openView(...a) },
   intents: { send: (...a: unknown[]) => mock.send(...a) },
   cap: (...a: unknown[]) => mock.cap(...a),
+  kv: { get: async (k: string) => mock.kv[k] ?? null, set: async (k: string, v: unknown) => { mock.kv[k] = v; }, delete: async (k: string) => { delete mock.kv[k]; } },
   vault: {
     listStatus: async () => { if (mock.listFails) throw new Error("no answer"); return { locked: mock.locked, items: mock.locked ? [] : mock.items }; },
     status: () => mock.status(),
@@ -53,7 +54,7 @@ beforeEach(() => {
   localStorage.clear();
   clip = ""; notes = {};
   vi.stubGlobal("navigator", { clipboard: { writeText: async (t: string) => { clip = t; } } });
-  Object.assign(mock, { locked: false, listFails: false, slot: "sidebar-panel", params: undefined, handlers: {} });
+  Object.assign(mock, { locked: false, listFails: false, slot: "sidebar-panel", params: undefined, handlers: {}, kv: {} });
   mock.items = [
     { id: "v1", kind: "login", name: "Pear Mail", site: "https://pear.example/login", username: "ava", hasTotp: false, updatedAt: Date.now() - 430 * 86_400_000 },
     { id: "v2", kind: "login", name: "Garden", site: "garden.example", username: "ava", hasTotp: false, updatedAt: Date.now() },
@@ -557,6 +558,20 @@ it("sorts from the More menu, and shows the logins not changed in a year when th
   mock.items = mock.items.slice(1);
   await start();
   expect(text()).not.toContain("Not changed in a year");
+});
+
+it("keeps the order that was chosen for the next time", async () => {
+  await start();
+  const first = () => host.querySelector(".item strong")?.textContent;
+  await press("More"); await press("Sort: recently changed");
+  expect(first()).not.toBe("Pear Mail");
+  act(() => render(null, host));
+  await start();
+  expect(first()).not.toBe("Pear Mail");
+  await press("More"); await press("Sort: name");
+  act(() => render(null, host));
+  await start();
+  expect(first()).toBe("Pear Mail");
 });
 
 it("opens Mini's own Vault page to edit an item", async () => {

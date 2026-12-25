@@ -635,3 +635,21 @@ describe("a shop in the wrong category", () => {
     expect(told()).not.toContain("more like it");
   });
 });
+
+describe("a list that could not be read again", () => {
+  it("stays, says so and tries again at once", async () => {
+    await run("spending.add.v1", { amount: 4, category: "Food", note: "Green tea" });
+    await open();
+    const { call } = shell, changed = async () => { await act(async () => { for (const f of shell.heard.get("storage.changed") ?? []) f({ appId: "dev.mini.spending", workspace: "local:dev", key: "month:2026-12" }); await new Promise((r) => setTimeout(r, 120)); }); };
+    shell.call = () => Promise.reject(new Error("Mini did not answer."));
+    await changed();
+    expect(page()).toContain("Mini did not answer.");
+    expect(page()).toContain("Green tea");
+    shell.call = call;
+    await press("Try again");
+    await act(async () => { await new Promise((r) => setTimeout(r, 5)); });
+    expect(page()).not.toContain("Mini did not answer.");
+    expect(page()).toContain("Green tea");
+    expect(document.activeElement).not.toBe(document.body);
+  });
+});
