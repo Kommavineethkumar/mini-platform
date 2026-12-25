@@ -143,6 +143,16 @@ export class Keep {
     if (kind === "now") this.known.set(key, raw ?? undefined);
     return readDraft(raw, path);
   }
+  /** Changes typed into a file with exactly these bytes, whatever it is called: the same file may have another name by now. */
+  async draftsOf(print: string): Promise<Draft[]> {
+    const rows = await this.store.getPrefix(DRAFT_PREFIX.now, 200, this.workspace);
+    return rows.flatMap((r) => {
+      const path = rec(r.value)?.path, d = typeof path === "string" ? readDraft(r.value, path) : null;
+      if (d?.print !== print) return [];
+      this.known.set(DRAFT_PREFIX.now + pathKey(d.path), r.value); // so that dropping them later is measured from here
+      return [d];
+    });
+  }
   /** The changes kept for each file as this window last read or wrote them. Anything else there is another window's. */
   private known = new Map<string, unknown>();
   /** What was sent last, for a write that landed although its answer was lost. */

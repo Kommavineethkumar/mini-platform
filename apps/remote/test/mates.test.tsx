@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MATES_MAX, MATES_STATUS, MATES_TEXT_MAX, hereSays, matesCommand, matesItem, parseMatesDigest, parseMatesWire, type Mate, type MatesDigest, type MatesWire } from "../src/mates";
 import { normalizeSnapshot } from "../src/model";
 import type { RemoteCommandResult } from "../src/protocol";
+import { Kept, KeptWords } from "../src/ui/kept";
 import { Mates } from "../src/ui/Mates";
 
 const ben: Mate = { id: "m-1", name: "Ben", line: "Launch plan in Canvas", here: true }, priya: Mate = { id: "m-2", name: "Priya", line: "Back on Monday" }, cy: Mate = { id: "m-3", name: "Cy", line: "" };
@@ -89,6 +90,24 @@ describe("the card", () => {
     expect([root.querySelector("textarea"), names()]).toEqual([null, ["Cy"]]);
     await press("Cy");
     expect(root.querySelector("textarea")?.value).toBe("Hi");
+  });
+  it("keeps the words while another tab is on show, and lets go of them once when they went meanwhile", async () => {
+    const kept = new KeptWords(), team = (over: Partial<MatesDigest> = {}) => digest({ read: "all", ...over });
+    const on = (d: MatesDigest) => act(async () => { render(<Kept.Provider value={kept}><Mates digest={d} online send={send} newId={() => `c${++n}`} /></Kept.Provider>, root); });
+    const away = () => act(async () => { render(null, root); });
+    await on(team()); await press("Write to someone");
+    // The answer to the look comes while the card is away: it is no answer to what is being written.
+    await press("Ben"); await type("Can you look at"); await away();
+    const looked = { cmd: "c1", ok: true, say: "" };
+    await on(team({ last: looked }));
+    expect(root.querySelector("textarea")?.value).toBe("Can you look at");
+    await type("Can you look at the plan?"); await press("Send"); await away();
+    const went = { cmd: "c2", ok: true, say: "Sent to Ben." };
+    await on(team({ last: went }));
+    expect([root.querySelector("textarea"), said()]).toEqual([null, "Sent to Ben."]);
+    await press("Write to someone"); await on(team({ last: { cmd: "c3", ok: true, say: "" } })); await press("Ben"); await type("One more"); await away();
+    await on(team({ last: { cmd: "c3", ok: true, say: "" } }));
+    expect(root.querySelector("textarea")?.value).toBe("One more");
   });
   it("reads the people again each time it is opened, with those it knows on screen", async () => {
     await show(digest({ people: [ben, priya, cy], read: "all" }));

@@ -362,6 +362,23 @@ describe("ReaderSession", () => {
     await expect(s.ensureModel()).resolves.toBeNull();
   });
 
+  it.each([
+    ["", "This file is empty."],
+    ["<!DOCTYPE html><html>Sign in</html>", "This file is a web page, not a PDF."],
+    ["%PDF-1.7\nhalf of it", "This PDF could not be opened."],
+  ])("says what a file that is no PDF is (%j), and opens it again once a good copy is in its place", async (content, said) => {
+    h.files.set(`${WORKSPACE}/bad.pdf`, Buffer.from(content).toString("base64"));
+    h.openPdf.mockRejectedValueOnce(new Error("Invalid PDF structure."));
+    const s = new ReaderSession();
+    await s.openPath("bad.pdf");
+    expect(s.state.error.startsWith(said)).toBe(true);
+    expect(s.state.error).toContain("Get bad.pdf again, then open it.");
+    expect(s.fileMissing()).toBe(false);
+    h.files.set(`${WORKSPACE}/bad.pdf`, fixture("structured-fixture.pdf"));
+    h.openPdf.mockImplementationOnce(() => openFixture("structured-fixture.pdf"));
+    expect((await s.retryWorkspaceRead(s.state.generation))?.status).toBe("ready");
+  });
+
   it("opening another document drops the first one's work: waiters get null, and no stale state lands", async () => {
     h.files.set(`${WORKSPACE}/a.pdf`, fixture("structured-fixture.pdf"));
     h.files.set(`${WORKSPACE}/b.pdf`, fixture("two-column-fixture.pdf"));
