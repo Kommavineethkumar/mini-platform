@@ -2,7 +2,7 @@
 // What a team's rules do, against a small stand-in for the Portal: when one runs and when it does not, once for each thing done, what
 // it writes, and taking it back. teamRules.e2e.test.ts does the same with several people on the real Portal.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { firstFrom, ruleId, ruleValue, rulesOf, runsOf, undoable, type RuleWords } from "@mini/types/teamRules";
+import { firstFrom, ruleId, ruleValue, rulesOf, runValue, runsOf, undoable, type RuleWords, type Run } from "@mini/types/teamRules";
 
 type Entry = { value: unknown; seq: number; by: string; at: number };
 type Task = Record<string, unknown> & { id: string; title: string; column: string; assignee: string | null; updatedAt: number; createdAt: number; commentCount: number };
@@ -33,6 +33,7 @@ vi.mock("../api/client", async (orig) => {
     if (path.endsWith("/members")) return { members: structuredClone((path.startsWith("projects/") && portal.inProject) || portal.members) };
     if (path.startsWith("orgs/")) return { tasks: Object.values(portal.tasks).filter((t) => t.assignee === "user:u_ben").map((t) => ({ ...t, done: t.column === "done", scope: { workspace: { id: "ws" }, project: null } })) };
     if (method === "GET" && path.endsWith("/board")) return { board: { columns: [{ id: "todo" }, { id: "review" }, { id: "done" }] }, tasks: structuredClone(Object.values(portal.tasks)) };
+    if (id && method === "GET") reads.push(id);
     if (!id) { const t = { commentCount: 0, assignee: null, column: "todo", ...sent, id: `new${++portal.seq}`, updatedAt: portal.seq, createdAt: Date.now() } as Task; portal.tasks[t.id] = t; return { task: t }; }
     const t = portal.tasks[id];
     if (!t) throw new m.HostError(404, { code: "not_found", message: "gone" } as never);
@@ -48,6 +49,7 @@ vi.mock("../api/client", async (orig) => {
 });
 
 // The discussion of an item that is no task: itemThread's own tests and teamRules.e2e.test.ts have the real one.
+const reads = vi.hoisted(() => [] as string[]);
 const talk = vi.hoisted(() => ({ said: [] as string[], no: null as string | null }));
 vi.mock("./itemThread", async (orig) => ({
   ...(await orig<typeof import("./itemThread")>()),
@@ -239,8 +241,67 @@ describe("once", () => {
     const all = await Promise.all(Array.from({ length: 25 }, (_, i) => runRule(scope, r, `x${i}`, about(`t${i}`))));
     expect(all.filter(Boolean)).toHaveLength(20);
     await wait(61_000);
-    await Promise.all(Array.from({ length: 19 }, () => runRule(scope, r, "same", about("same"))));
+    await Promise.all(Array.from({ length: 19 }, () => runRule(scope, r, "same", about("same"), true)));
     expect(await runRule(scope, r, "other", about("other"))).toBe(true);
+  });
+});
+
+describe("a run that was left half done", () => {
+  const TWO: RuleWords = { when: { on: "done" }, does: [{ do: "task", title: "Check it", to: PRIYA }, { do: "say", text: "Please look" }] };
+  const about = { item: { app: "dev.mini.teamboard", key: "t1", title: "Launch page" }, words: "Launch page", now: null }, scope = () => activeTeamScope.value as never;
+  const go = (again = true) => { const [r] = rulesOf(Object.entries(portal.rooms.rules ?? {}).map(([id, e]) => ({ id, ...e }))); if (!r) throw new Error("no rule"); return runRule(scope(), r, "x", about, again); };
+  /** As it was when Mini was closed, by Priya, `min` minutes ago. */
+  const left = (o: Partial<Run>, min = 6) => { const [r] = runs(); if (!r) throw new Error("no run"); portal.rooms.ruleruns = { [r.id]: { value: runValue({ ...r, state: "doing", who: PRIYA, at: Date.now() - min * 60_000, ...o }), seq: ++portal.seq, by: "u_priya", at: Date.now() - min * 60_000 } }; };
+  beforeEach(async () => { rule("r", TWO); task("t1", { title: "Launch page" }); await go(); });
+  it("goes on where it stopped, and does nothing twice", async () => {
+    const [first] = runs()[0]?.steps ?? [];
+    left({ steps: first ? [first] : [], next: 1 });
+    portal.calls = [];
+    expect(await go()).toBe(true);
+    expect(portal.calls).toEqual(["COMMENT tasks/t1/comments"]);
+    expect(runs()[0]).toMatchObject({ state: "done", who: BEN });
+    expect(did()).toEqual([["Added the task “Check it: Launch page” for Priya", "Wrote “Please look” on it"]]);
+    expect(await go()).toBe(false);
+  });
+  it("finds the task it had added, though nothing says so", async () => {
+    Object.assign(Object.values(portal.tasks).find((t) => t.title.startsWith("Check it")) as object, { createdAt: Date.now() - 6 * 60_000 + 500 });
+    left({ steps: [] }); portal.calls = [];
+    expect(await go()).toBe(true);
+    expect(portal.calls).toEqual(["COMMENT tasks/t1/comments"]);
+    expect(did()).toEqual([["Added the task “Check it: Launch page”", "Wrote “Please look” on it"]]);
+  });
+  it("is left alone while its Mini may still be at it, and when the rule says something else by now", async () => {
+    left({ steps: [] }, 1); portal.calls = [];
+    expect(await go()).toBe(false);
+    // What this person did stays written down until it is known.
+    await expect(go(false)).rejects.toThrow();
+    left({ steps: [], words: "When a task is finished, put it on the team shelf" });
+    expect(await go()).toBe(false);
+    expect(portal.calls).toEqual([]);
+  });
+});
+
+describe("what somebody says of a task's look", () => {
+  const GOOD: RuleWords = { when: { on: "good" }, does: [{ do: "shelf" }] }, CHANGES: RuleWords = { when: { on: "changes" }, does: [{ do: "say", text: "Back to work" }] };
+  const add = (id: string, body: string) => { portal.words.t1 = [...(portal.words.t1 ?? []), { id, body, createdAt: ++portal.seq }]; };
+  const says = async (body: string, o: object = {}) => { const id = `c${++portal.seq}`; add(id, body); heard(ev("task.commented", "t1", { commentId: id, ...o })); await settle(); };
+  beforeEach(() => { task("t1"); });
+  it("starts a rule, from the board or the inbox, by the words both write", async () => {
+    rule("g", GOOD); rule("c", CHANGES);
+    await says("Looks good to me as far as I can tell"); await says("Shall we wait?");
+    expect(runs()).toEqual([]);
+    await says("Looks good. @{u_priya}");
+    expect(did()).toEqual([["Put it on the team shelf"]]);
+    await says("Not finished yet. @{u_priya}\nThe last page is empty.");
+    expect(did()[0]).toEqual(["Wrote “Back to work” on it"]);
+  });
+  it("is found among other words, and is not a bot's, nor for a rule about another app", async () => {
+    rule("g", GOOD); rule("n", { ...GOOD, when: { on: "good", app: { id: "dev.mini.notes", name: "Notes" } } });
+    await says("Looks good.", { from: "bot:x" });
+    expect(runs()).toEqual([]);
+    add("first", "Looks good. @{u_priya}");
+    heard(ev("task.commented", "t1", { commentId: "first" })); await says("Thanks for this!");
+    expect(runs().map((r) => r.rule)).toEqual(["g"]);
   });
 });
 
@@ -469,6 +530,15 @@ describe("a task that is late", () => {
     vi.setSystemTime(new Date("2027-03-04T09:00:00")); (portal.tasks.t1 as Task).due = "2027-03-03";
     await look();
     expect(portal.calls.filter((c) => c.includes("t1/"))).toHaveLength(2);
+  });
+  it("is not even read when it has not the label, or has already all that the rule gives", async () => {
+    rule("a", { ...LATE, when: { on: "late", label: "Client" } }, true, before); rule("b", { when: { on: "late" }, does: [{ do: "label", label: "Late" }] }, true, before);
+    task("t1", { due: "2027-02-28", assignee: "user:u_ben", labels: ["late"] }); reads.length = 0;
+    await look();
+    expect(reads).toEqual([]);
+    task("t1", { due: "2027-02-28", assignee: "user:u_ben", labels: ["client", "late"] });
+    await look();
+    expect(did()).toEqual([["Wrote “What does it need?” on it and told Priya"]]);
   });
   it("is seen to the day before it is due too, and once it is late by the other rule", async () => {
     rule("s", { when: { on: "soon" }, does: [{ do: "say", text: "Is anything in the way?" }] }, true, before); rule("r", LATE, true, before);
