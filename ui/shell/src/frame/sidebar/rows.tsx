@@ -178,6 +178,10 @@ const FAR_ICON = { width: 16, height: 16 };
 
 /** News an app says of something that is not open (the Browser's watched pages that changed) goes once it is looked at: there is nothing to put away. */
 const maySnooze = (e: SbEntry): boolean => !(e.kind === "item" && e.state?.unread);
+/** A row that waits under Later: its moon and its menu change when it comes back, with the time it has filled in, and it goes on waiting. */
+export const waits = (e: SbEntry): boolean => !!e.snoozedUntil && e.snoozedUntil > now.value;
+export const CHANGE_TIME = "Change when it comes back";
+
 /** An entry row: a button (activate), hover buttons (snooze, close) and its children (lineage). */
 function EntryRowImpl({ node, level = 0, onMenu, snooze: lists, meta, metaLabel, dim, back, pane, sibs = "root", kinKey }: EntryRowProps) {
   const snooze = lists && maySnooze(node.entry);
@@ -264,7 +268,7 @@ function EntryRowImpl({ node, level = 0, onMenu, snooze: lists, meta, metaLabel,
           {whole && <span class="sb-right">{meta}{v.pane && <PaneGlyph pane={v.pane} />}{away && <WindowGlyph />}<Meta v={v} run={live?.phase} /></span>}
         </button>
         {whole && <span class="sb-hov">
-          {snooze && <button type="button" class="sb-x" data-rest="hover" aria-label={`Snooze ${e.title}`} title="Snooze" onClick={(ev) => { const r = (ev.currentTarget as HTMLElement).getBoundingClientRect(); onMenu({ e, x: r.left, y: r.bottom + 4, snooze: true }); }}><Moon size={12} /></button>}
+          {snooze && <button type="button" class="sb-x" data-rest="hover" aria-label={waits(e) ? `Change when ${e.title} comes back` : `Snooze ${e.title}`} title={waits(e) ? CHANGE_TIME : "Snooze"} onClick={(ev) => { const r = (ev.currentTarget as HTMLElement).getBoundingClientRect(); onMenu({ e, x: r.left, y: r.bottom + 4, snooze: true, pick: waits(e) }); }}><Moon size={12} /></button>}
           {closable && <button type="button" class="sb-x" data-rest="hover" aria-label={`Close ${e.title}`} title="Close" onClick={() => void closeRow(e)}><Icon name="x" size={12} /></button>}
           {!closable && !snooze && (e.actions?.length ?? 0) > 0 && <button type="button" class="sb-x" aria-label={`More for ${e.title}`} title="More" onClick={(ev) => { const r = (ev.currentTarget as HTMLElement).getBoundingClientRect(); openMenu(r.left, r.bottom + 4); }}><Icon name="more" size={12} /></button>}
         </span>}
@@ -589,7 +593,7 @@ function OneEntryMenu({ m, onClose, onSnooze, snooze }: EntryMenuProps) {
       {liveCard && <MenuItem icon="eye" onClick={() => { onClose(); void editLiveCard(e); }}>Live card…</MenuItem>}
       {liveCard && (isFollowed(e) || liveCardsShown.value) && <MenuItem icon="pin" onClick={() => { onClose(); if (isFollowed(e)) stopFollowing(); else followCard(e); }}>{isFollowed(e) ? "Stop following its card" : "Follow its card in the top bar"}</MenuItem>}
       {liveCard && (isFloated(e) || mayFloat(e)) && <MenuItem icon="pip" onClick={() => { onClose(); if (isFloated(e)) stopFloating(); else void floatCard(e); }}>{isFloated(e) ? "Close its card's window" : "Open its card in a window"}</MenuItem>}
-      {canSnooze && <><MenuSep /><MenuItem icon="clock" onClick={() => { onClose(); onSnooze({ ...m, snooze: true }); }}>Snooze…</MenuItem></>}
+      {canSnooze && <><MenuSep /><MenuItem icon="clock" onClick={() => { onClose(); onSnooze({ ...m, snooze: true, pick: waits(e) }); }}>{waits(e) ? `${CHANGE_TIME}…` : "Snooze…"}</MenuItem></>}
       {folded ? <><MenuSep /><MenuItem icon="more" onClick={() => { keepPlace(); showMore(); }}>{MORE_LABEL}</MenuItem></> : <>
         {(takersLate > 0 || appActs.length > 0) && <MenuSep />}
         {takersLate > 0 && takerRows}
