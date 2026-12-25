@@ -81,10 +81,11 @@ export function TellDialog({ form, team, item, picture, own, cover, start, wante
 }
 
 /** `what`: what was searched for in vain. */
-export function WantDialog({ team, what, today, onSave, onClose }: { team: string; what: string; today: string; onSave: (what: string, by: string) => Promise<void>; onClose: () => void }) {
+export function WantDialog({ form, team, what, today, onSave, onClose }: { /** Which form it is, for what was typed in it when Mini closes. */ form?: string; team: string; what: string; today: string; onSave: (what: string, by: string) => Promise<void>; onClose: () => void }) {
   const [name, setName] = useState(what), [by, setBy] = useState(addDays(today, WANT_DAYS)), nameOk = !!name.trim() && name.trim().length <= NAME_MAX;
+  const kept = useKeptForm(mini, form, name.trim(), { name, by }, (v) => { setName(v.name); setBy(v.by); }, { name: "" }, ["by"]);
   return (
-    <Form title="Ask who has a thing" sub={`Everyone in ${team} sees what you look for. Whoever has one can share it.`} yes="Ask everyone" typed={[name, by]} onSave={() => onSave(name, by)} onClose={onClose}
+    <Form kept={kept} title="Ask who has a thing" sub={`Everyone in ${team} sees what you look for. Whoever has one can share it.`} yes="Ask everyone" typed={[name, by]} onSave={() => onSave(name, by)} onClose={onClose}
       check={() => (!name.trim() ? "Say what you look for, like “Label printer”." : name.trim().length > NAME_MAX ? `Shorten the name to ${NAME_MAX} characters.` : !isDay(by) ? "Pick the last day you need it by." : by < today ? "Pick today or a later day."
         : by > addDays(today, WANT_MAX_DAYS) ? `Pick a day in the next ${WANT_MAX_DAYS} days.` : "")}>
       {(save, wrong) => <>
@@ -105,12 +106,13 @@ export function DayDialog({ item, today, onSave, onClose }: { item: Item; today:
 }
 
 /** `rows`: all that the team shares, for what goes with it. */
-export function BookDialog({ row, rows, me, today, onSave, onClose }: { row: Row; rows: readonly Row[]; me: Me; today: string; onSave: (all: Row[], from: string, to: string) => Promise<void>; onClose: () => void }) {
+export function BookDialog({ form, row, rows, me, today, onSave, onClose }: { /** Which form it is, for what was typed in it when Mini closes. */ form?: string; row: Row; rows: readonly Row[]; me: Me; today: string; onSave: (all: Row[], from: string, to: string) => Promise<void>; onClose: () => void }) {
   const { item } = row, days = booked(item, today), back = item.holder?.id !== me.id ? item.holder?.back : undefined;
   const [[from, to], setDays] = useState(() => { const day = firstFree(item, me, today); return [day, day]; });
   const all = bookableOf(together(row, rows), me), [too, setToo] = useState(false), picked = too ? all : [row];
+  const kept = useKeptForm(mini, form, "", { from, to, too }, (v) => { setDays([v.from, v.to]); setToo(v.too); }, {}, ["from", "to"]);
   return (
-    <Form title="Book days" sub={`${item.name}. Everyone sees that you have it then.`} yes="Book it" typed={[from, to, too]} onSave={() => onSave(picked, from, to)} onClose={onClose} check={() => bookAllProblem(picked, from, to, me, today)}>
+    <Form kept={kept} title="Book days" sub={`${item.name}. Everyone sees that you have it then.`} yes="Book it" typed={[from, to, too]} onSave={() => onSave(picked, from, to)} onClose={onClose} check={() => bookAllProblem(picked, from, to, me, today)}>
       {(_save, wrong) => <>
         <div class="bl-pair">
           <DateField label="From" {...wrong} value={from} min={today} onInput={(day) => setDays([day, to && to >= day ? to : day])} />
@@ -183,10 +185,11 @@ export function GoesDialog({ row, rows, onSave, onClose }: { row: Row; rows: rea
   );
 }
 
-export function BrokenDialog({ row, me, team, onSave, onClose }: { row: Row; me: Me; team: string; onSave: (note: string) => Promise<void>; onClose: () => void }) {
+export function BrokenDialog({ form, row, me, team, onSave, onClose }: { /** Which form it is, for what was typed in it when Mini closes. */ form?: string; row: Row; me: Me; team: string; onSave: (note: string) => Promise<void>; onClose: () => void }) {
   const [note, setNote] = useState(""), { item } = row;
+  const kept = useKeptForm(mini, form, "", { note }, (v) => setNote(v.note));
   return (
-    <Form title="It does not work" sub={`${item.name}. ${item.owner.id === me.id ? `Everyone in ${team} sees it, so nobody takes it.` : `${item.owner.name} looks after it and sees this first. Nobody else takes it until it works again.`}`} yes="Tell the team" typed={[note]} onSave={() => onSave(note)} onClose={onClose}
+    <Form kept={kept} title="It does not work" sub={`${item.name}. ${item.owner.id === me.id ? `Everyone in ${team} sees it, so nobody takes it.` : `${item.owner.name} looks after it and sees this first. Nobody else takes it until it works again.`}`} yes="Tell the team" typed={[note]} onSave={() => onSave(note)} onClose={onClose}
       check={() => (note.trim().length > FAULT_MAX ? `Shorten it to ${FAULT_MAX} characters.` : "")}>
       {(save, wrong) => <Field label="What is wrong (optional)" {...wrong} value={note} onInput={setNote} placeholder="The lamp does not come on" onEnter={save} autoFocus />}
     </Form>
@@ -194,10 +197,11 @@ export function BrokenDialog({ row, me, team, onSave, onClose }: { row: Row; me:
 }
 
 /** `onEnd`: it needs no regular care any more. */
-export function CareDialog({ item, care, me, today, onSave, onEnd, onClose }: { item: Item; care?: Care; me: Me; today: string; onSave: (told: CareTold) => Promise<void>; onEnd: () => void; onClose: () => void }) {
+export function CareDialog({ form, item, care, me, today, onSave, onEnd, onClose }: { /** Which form it is, for what was typed in it when Mini closes. */ form?: string; item: Item; care?: Care; me: Me; today: string; onSave: (told: CareTold) => Promise<void>; onEnd: () => void; onClose: () => void }) {
   const [what, setWhat] = useState(care?.what ?? ""), [every, setEvery] = useState(care?.every ?? "3m"), [on, setOn] = useState(care?.on ?? today), told = { what, every, on }, wordsOk = !!what.trim() && what.trim().length <= CARE_MAX;
+  const kept = useKeptForm(mini, form, "", told, (v) => { setWhat(v.what); setEvery(v.every); setOn(v.on); }, {}, care ? [] : ["on"]);
   return (
-    <Form title="Regular care" sub={`${item.name}. Everyone sees when it was last done, and anyone can say that it is done.`} yes="Save" typed={[what, every, on]} onSave={() => onSave(told)} onClose={onClose} check={() => careProblem(told, today)}>
+    <Form kept={kept} title="Regular care" sub={`${item.name}. Everyone sees when it was last done, and anyone can say that it is done.`} yes="Save" typed={[what, every, on]} onSave={() => onSave(told)} onClose={onClose} check={() => careProblem(told, today)}>
       {(save, wrong) => <>
         <Field label="What it needs" {...(wordsOk ? {} : wrong)} value={what} onInput={setWhat} placeholder="Clean the filter" onEnter={save} autoFocus />
         <Select label="How often" value={every} onChange={(v) => { if (isOften(v)) setEvery(v); }} options={Object.entries(OFTEN).map(([value, [words]]) => ({ value, label: words.charAt(0).toUpperCase() + words.slice(1) }))} />
@@ -208,11 +212,12 @@ export function CareDialog({ item, care, me, today, onSave, onEnd, onClose }: { 
   );
 }
 
-export function AskDialog({ row, onSave, onClose }: { row: Row; onSave: (note: string) => Promise<void>; onClose: () => void }) {
+export function AskDialog({ form, row, onSave, onClose }: { /** Which form it is, for what was typed in it when Mini closes. */ form?: string; row: Row; onSave: (note: string) => Promise<void>; onClose: () => void }) {
   const [note, setNote] = useState("");
   const { item } = row, whom = askWhom(item).name;
+  const kept = useKeptForm(mini, form, "", { note }, (v) => setNote(v.note));
   return (
-    <Form title="Ask for it" sub={`${item.name}. ${whom} sees your ask here in Belongings.`} yes="Ask for it" typed={[note]} onSave={() => onSave(note)} onClose={onClose} check={() => (note.trim().length > ASK_MAX ? `Shorten it to ${ASK_MAX} characters.` : "")}>
+    <Form kept={kept} title="Ask for it" sub={`${item.name}. ${whom} sees your ask here in Belongings.`} yes="Ask for it" typed={[note]} onSave={() => onSave(note)} onClose={onClose} check={() => (note.trim().length > ASK_MAX ? `Shorten it to ${ASK_MAX} characters.` : "")}>
       {(save, wrong) => <Field label="When or what for (optional)" {...wrong} value={note} onInput={setNote} placeholder="Friday's demo" onEnter={save} autoFocus />}
     </Form>
   );

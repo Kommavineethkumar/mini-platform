@@ -10,7 +10,8 @@ vi.mock("@mini/sdk", async (orig) => ({ ...(await orig<typeof import("@mini/sdk"
 import { KEEP_FORM_MS } from "@mini/kit/src/keptForm";
 import { LendDialog } from "../src/dialogs";
 import type { ThingRow } from "../src/rows";
-import { TellDialog } from "../src/SharedDialogs";
+import type { Me, Row } from "../src/equipment";
+import { AskDialog, BookDialog, BrokenDialog, CareDialog, TellDialog, WantDialog } from "../src/SharedDialogs";
 import { ThingForm } from "../src/ThingForm";
 const settle = (ms = 0) => act(async () => { await new Promise((r) => setTimeout(r, ms)); });
 const field = (label: string) => {
@@ -87,4 +88,20 @@ it("has back who a thing was being lent to, for that thing only", async () => {
   await lend("t1", "2027-01-08"); // two weeks later it was still lent on the day it was written down
   await press("Lend it");
   expect(onSave.mock.calls[0]?.[0]).toMatchObject({ to: "Ravi", since: "2026-12-25" });
+});
+
+it("has back the days of a booking, a word with an ask, a fault, regular care and what was looked for", async () => {
+  const me: Me = { id: "u2", name: "Ben", manages: false }, row: Row = { key: "i:1", seq: 1, item: { kind: "item", name: "Projector", owner: { id: "u1", name: "Asha" } }, asks: [] };
+  const got: unknown[] = [], onSave = async (...v: unknown[]) => { got.push(v); }, rest = { onSave, onClose: () => {} };
+  const forms = (today: string): [Parameters<typeof render>[0], string, string, string][] => [
+    [<BookDialog form="book:i:1@p" row={row} rows={[row]} me={me} today={today} {...rest} />, "Until", "2027-01-20", "Book it"],
+    [<AskDialog form="ask:i:1@p" row={row} {...rest} />, "When or what for", "Friday's demo", "Ask for it"],
+    [<BrokenDialog form="broken:i:1@p" row={row} me={me} team="Studio" {...rest} />, "What is wrong", "The lamp is dark", "Tell the team"],
+    [<CareDialog form="care:i:1@p" item={row.item} me={me} today={today} onEnd={() => {}} {...rest} />, "What it needs", "Clean the lens", "Save"],
+    [<WantDialog form="want@p" team="Studio" what="" today={today} {...rest} />, "What do you need", "Label printer", "Ask everyone"],
+  ];
+  for (const [form, label, value] of forms("2026-12-25")) { await draw(form); await type(label, value); await settle(KEEP_FORM_MS + 50); }
+  expect(saved.size).toBe(5);
+  for (const [form, label, value, yes] of forms("2026-12-26")) { await draw(form); expect(field(label).value).toBe(value); await press(yes); }
+  expect(got).toEqual([[[row], "2026-12-25", "2027-01-20"], ["Friday's demo"], ["The lamp is dark"], [{ what: "Clean the lens", every: "3m", on: "2026-12-25" }], ["Label printer", "2027-01-01"]]);
 });

@@ -8,7 +8,7 @@ vi.mock("@mini/sdk", async (orig) => ({ ...(await orig<typeof import("@mini/sdk"
   get: async (k: string) => saved.get(k), set: async (k: string, v: unknown) => { saved.set(k, structuredClone(v)); }, delete: async (k: string) => { saved.delete(k); }, list: async () => [...saved.keys()],
 } } }));
 import { KEEP_FORM_MS } from "@mini/kit/src/keptForm";
-import { PromiseDialog, SaidDialog, TalkDialog } from "../src/FormDialog";
+import { GiftDialog, PromiseDialog, SaidDialog, TalkDialog } from "../src/FormDialog";
 import { PersonForm } from "../src/PersonForm";
 const settle = (ms = 0) => act(async () => { await new Promise((r) => setTimeout(r, ms)); });
 const field = (label: string) => {
@@ -67,4 +67,17 @@ it("notes a talk on the day it was written about, a week later too", async () =>
   await draw(talk("2026-12-25")); await type("What was said", "The new job"); await settle(KEEP_FORM_MS + 50);
   await draw(talk("2027-01-01")); await press("Save talk");
   expect(onSave.mock.calls.map(([v]) => v.date)).toEqual(["2026-12-25", "2026-12-24"]);
+});
+
+it("has back a change to a gift idea, for that idea only", async () => {
+  await act(async () => { document.body.replaceChildren(); }); saved.clear();
+  const draw = async (form: Parameters<typeof render>[0]) => { await act(async () => { render(form, document.body.appendChild(document.createElement("div"))); }); await settle(20); };
+  const onSave = vi.fn(async (_v: { idea: string; given: string }) => {});
+  const gift = (id: string, idea: string) => <GiftDialog form={`entry p1 ${id}`} name="Maya" gift={{ id, idea }} today="2026-12-25" onSave={onSave} onClose={() => {}} />;
+  await draw(gift("g1", "Scarf")); await type("Gift idea", "Red scarf"); await type("Given on", "2026-12-24"); await settle(KEEP_FORM_MS + 50);
+  await draw(gift("g2", "Teapot"));
+  expect(field("Gift idea").value).toBe("Teapot");
+  await draw(gift("g1", "Scarf"));
+  await press("Save changes");
+  expect(onSave.mock.calls[0]?.[0]).toEqual({ idea: "Red scarf", given: "2026-12-24" });
 });
