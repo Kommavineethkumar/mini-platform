@@ -21,7 +21,7 @@ vi.mock("@mini/sdk", async (orig) => {
     mini: {
       call, typed: () => ({ call }), cap: (...a: unknown[]) => shell.cap?.(...a), request: () => Promise.resolve(shell.apps), ui: { setTitle: () => {}, openView: () => {} }, app: { id: "dev.mini.sharedcosts" }, get view() { return { id: "main", slot: "pane", params: shell.params }; }, get collab() { return shell.collab; },
       on: (name: string, f: (v: unknown) => void) => { if (name === "intent") shell.sent = f; return () => {}; }, onResync: off, onActive: (f: (v: boolean) => void) => { f(true); return () => {}; }, activeInterval: off,
-      shared: { show: (i: unknown) => { shell.shown.push(i); }, did: (words: string) => { shell.did.push(words); }, onOpen: (f: (key: string) => void) => { shell.opener = f; return () => {}; } },
+      shared: { show: (i: unknown) => { shell.shown.push(i); }, did: (words: string) => { shell.did.push(words); }, gone: (key: string) => { shell.did.push(`gone ${key}`); }, onOpen: (f: (key: string) => void) => { shell.opener = f; return () => {}; } },
     },
   };
 });
@@ -95,6 +95,7 @@ describe("whoever shares", () => {
     await says("The group is yours alone again");
     await press("Stop sharing");
     await says("Flat is yours alone again.");
+    expect(shell.did).toEqual(["shared it", `gone ${flat}`]);
     expect(document.querySelector(".head .shared")?.textContent).toBe("Only you can see this group.");
     expect(shell.shown.at(-1)).toBeNull();
     await press("More");

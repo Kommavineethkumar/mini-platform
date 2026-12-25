@@ -29,7 +29,7 @@ async function begin(o: { scope?: CollabScope | null; width?: number; params?: u
       const call = f.mini.call;
       Object.assign(f.mini, {
         collab: team.collab, context: { workspace: "acc/ws" },
-        shared: { info: () => QUIET, onInfo: (cb: (i: SharedInfo) => void) => { heard = cb; cb(QUIET); return () => { heard = undefined; }; }, discuss: () => { talks += 1; }, show: (i: (typeof shown)[number]) => { shown.push(i); }, did: (...a: unknown[]) => { did.push(a); }, onOpen: (cb: (key: string) => void) => { open = cb; return () => { open = undefined; }; } },
+        shared: { info: () => QUIET, onInfo: (cb: (i: SharedInfo) => void) => { heard = cb; cb(QUIET); return () => { heard = undefined; }; }, discuss: () => { talks += 1; }, show: (i: (typeof shown)[number]) => { shown.push(i); }, did: (...a: unknown[]) => { did.push(a); }, gone: (key: string) => { did.push(["gone", key]); }, onOpen: (cb: (key: string) => void) => { open = cb; return () => { open = undefined; }; } },
         // As the real worker does: a saved copy's id is made from its address.
         call: async (action: string, input: { url?: string }) => {
           const out = await call(action, input) as { page: SavedPage };
@@ -175,7 +175,7 @@ it("opens the post itself when the person follows its site, and the arrows go th
 });
 
 it("lets the sharer take one off with Undo, and nobody else but who runs the place", async () => {
-  put(RIVER); put(by("https://a.example/mine", "Mine", "", { id: "me1", name: "Ben" }));
+  const own = by("https://a.example/mine", "Mine", "", { id: "me1", name: "Ben" }); put(RIVER); put(own);
   await begin();
   await toList();
   await press("More for How rivers move");
@@ -185,8 +185,10 @@ it("lets the sharer take one off with Undo, and nobody else but who runs the pla
   await press("More for Mine");
   await press(must(item("Take off the list")));
   expect(text(".marks .row-title")).toEqual(["How rivers move"]);
-  expect(did).toEqual([["took an article off", { key: "reading", title: "Reading list" }]]);
+  // What the team keeps lets go of its name, and has it again with Undo.
+  expect(did.splice(0)).toEqual([["gone", articleKey(own.id)]]);
   await undo();
+  expect(did).toEqual([["put an article back", { key: articleKey(own.id), title: "Mine" }]]);
   expect(text(".marks .row-title").sort()).toEqual(["How rivers move", "Mine"]);
 });
 

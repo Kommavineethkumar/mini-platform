@@ -37,7 +37,7 @@ export interface CommandPart {
  * A typed line as simple commands: split on `;`, `&&`, `||`, `&`, `|` and new lines outside quotes, with each `$( )` or
  * backtick body taken out as a command of its own (its place left as one word, `$SUB`), so a listing inside one is seen.
  */
-export function commandParts(data: string): { parts: CommandPart[]; substituted: CommandPart[][] } {
+export function commandParts(data: string, inside = 0): { parts: CommandPart[]; substituted: CommandPart[][] } {
   const substituted: CommandPart[][] = [];
   const parts: CommandPart[] = [];
   let word = "";
@@ -82,7 +82,10 @@ export function commandParts(data: string): { parts: CommandPart[]; substituted:
           depth--;
         }
       }
-      substituted.push(commandParts(data.slice(start, j)).parts);
+      const body = data.slice(start, j);
+      // Deeper than anybody writes: what is left is read flat, so that it is neither lost nor endless.
+      const inner = inside < 20 ? commandParts(body, inside + 1) : commandParts(body.replace(/\$\(|[`()]/g, "\n"), 0);
+      substituted.push(inner.parts, ...inner.substituted);
       // An unclosed one is the rest of the line: still read, so nothing slips past.
       word += "$SUB";
       inWord = true;
