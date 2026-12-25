@@ -1,5 +1,6 @@
 // Pure logic of the Team board: types, ids, filters, ordering, due dates and the worker's views of a task.
 // No DOM and no host calls in here, so the UI, the worker and the tests share it.
+import { homeDates } from "@mini/types/region";
 import { addressParts, parseAddress, userAddress, type Address, type TaskAssignee } from "@mini/types";
 import { isTeamWorkspace } from "@mini/types/workspace";
 
@@ -436,8 +437,8 @@ export function dueInfo(due: string | null | undefined, today: string): { label:
   if (diff === 1) return { label: "Due tomorrow", tone: "soon" };
   const [y, m, d] = due.split("-").map(Number);
   const date = new Date(Date.UTC(y, m - 1, d));
-  if (diff < 7) return { label: `Due ${date.toLocaleDateString("en-US", { weekday: "short", timeZone: "UTC" })}`, tone: "soon" };
-  return { label: `Due ${date.toLocaleDateString("en-US", { month: "short", day: "numeric", ...(diff > 300 ? { year: "numeric" } : {}), timeZone: "UTC" })}`, tone: "later" };
+  if (diff < 7) return { label: `Due ${date.toLocaleDateString(homeDates() ?? "en-US", { weekday: "short", timeZone: "UTC" })}`, tone: "soon" };
+  return { label: `Due ${date.toLocaleDateString(homeDates() ?? "en-US", { month: "short", day: "numeric", ...(diff > 300 ? { year: "numeric" } : {}), timeZone: "UTC" })}`, tone: "later" };
 }
 
 // ---------------------------------------------------------------- what agents see

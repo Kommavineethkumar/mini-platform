@@ -324,6 +324,11 @@ export class ReaderSession {
     return this.state.status === "ready" && this.inThisWorkspace() ? this.stamp : null;
   }
 
+  /** For a PDF from the computer: the page it opens at when it is opened again, or 0 when that is the first. No list can show it, as it has no path. */
+  comesBackAt(): number {
+    return this.filePlace && this.state.status === "ready" && this.state.page > 1 ? this.state.page : 0;
+  }
+
   /** What the open PDF is known by in this device's storage, without its name: its place in this workspace, or for one from the
    *  computer its bytes. "" for a review, another workspace's PDF, or where the browser cannot say. */
   fileId(): Promise<string> {

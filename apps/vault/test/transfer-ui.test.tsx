@@ -121,7 +121,7 @@ it("marks logins that reuse a password, and never shows or logs the password", a
   await press("Add 3 logins");
   const report = cardText();
   expect(report).toContain("2 of the added logins share a password with another one");
-  expect(report).toContain("Mini never hands saved passwords back");
+  expect(report).toContain("Logins you saved earlier are not checked");
   await press("Done");
   const marked = [...host.querySelectorAll(".item")].filter(row => row.textContent?.includes("Reused password")).map(row => row.querySelector("strong")?.textContent);
   expect(marked).toEqual(["Mail", "Shop"]);

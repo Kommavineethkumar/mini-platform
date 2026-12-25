@@ -6,6 +6,7 @@ import { Button, Dialog, ErrorNote, Field, Pill, ProgressLine, Segmented, Select
 import { api, type DataProtectionStatus, type RecoveryDoc, type RetentionClass } from "../../api/client";
 import { clearBrowsingHistory } from "../../state/historyCleared";
 import { labRecall } from "../../state/labs";
+import { protection } from "../../state/lock";
 import { BROWSED_CLEAR_NOTE, browsedClearedLine } from "../../state/recallBrowsingCleared";
 import { useAction, useLoad } from "../common/hooks";
 import { ConfirmDialog, ErrorState, Loading } from "../common/ui";
@@ -42,6 +43,10 @@ const SOURCE: Record<string, string> = { org_max: "Your organisation limits this
 export function Privacy(props: PageProps) {
   const st = useLoad(() => api.dpStatus(), []);
   const s = st.data;
+  // Locked or opened somewhere else (the lock screen over this page, the command bar): read again, or this page would go on
+  // saying that Mini is locked, with a way to erase the data beside it.
+  const elsewhere = protection.value?.state;
+  useEffect(() => { if (elsewhere && s && s.state !== elsewhere) void st.reload(); }, [elsewhere, s?.state]);
   return (
     <>
       <SectionHead title="Privacy and data" sub="Encrypted on this computer. Only Mini can open it." />

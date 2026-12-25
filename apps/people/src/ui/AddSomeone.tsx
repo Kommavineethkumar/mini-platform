@@ -16,7 +16,7 @@ import { ListOffer, useList } from "./ListOffer";
 import { Face, NewPhoto, type PagePhotoProps } from "./Photo";
 import { TypedText } from "./TypedText";
 import { explain } from "../client";
-import { KIND_WORD, shownName } from "./words";
+import { KIND_WORD, listSaid, shownName } from "./words";
 
 /** What was typed and not kept yet. The app holds it, so looking at someone else on the way loses nothing. */
 export interface Adding { text: string; fixes: Fixes; form: Form | null; /** Small already, and kept with the card. */ photo?: string }
@@ -81,12 +81,15 @@ export function AddSomeone({ adding, onAdding, people, today, tags, onSave, onOp
     try { await onFill(here.next); } catch (e) { setError(explain(e)); setBusy(false); }
   };
 
+  const long = !form && text.length > LIMITS.about ? text.length >= LIST_TEXT ? TOO_LONG : ONE_CARD : "";
   const foot = (
     <div class="pp-add-foot">
+        {/* These lines come with their words while the person types, so none of them was read out. */}
+        <span class="sr-only" role="status">{[list && listSaid(list), long, here && `${here.name} is here already.${here.next ? " This has something new." : ""}`].filter(Boolean).join(" ")}</span>
         {list && <ListOffer found={list} text={text} today={today} onLook={onList} />}
-        {!form && text.length > LIMITS.about && <p class="pp-quiet" role="status">{text.length >= LIST_TEXT ? TOO_LONG : ONE_CARD}</p>}
+        {long && <p class="pp-quiet">{long}</p>}
         {here && (
-          <div class="pp-here" role="status">
+          <div class="pp-here">
             <Face name={here.name} size={24} photo={people.find((c) => c.id === here.id)?.photo} />
             <span class="pp-here-said">{here.next ? <><bdi>{here.name}</bdi> is here already. This has something new.</> : <><bdi>{here.name}</bdi> is here already.</>}</span>
             <Button size="sm" onClick={() => onOpen(here.id)}>Open</Button>

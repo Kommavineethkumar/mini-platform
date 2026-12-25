@@ -23,6 +23,7 @@ import { ariaKeyShortcuts, platformKind, shortcutTitle, spokenKeys } from "./pla
 import { DEFAULT_CHUNK_INITIAL, useAutoChunk } from "./chunk";
 import { RollingTally } from "./roll";
 import { stacksMarkThemselves } from "./toastsBehind";
+import { useUnsaved } from "./unsaved";
 
 type Kind = "ok" | "agent" | "warn" | "danger" | "progress" | "neutral" | "private" | "ink";
 const KIND: Record<Kind, [string, string]> = {
@@ -1184,6 +1185,7 @@ function useLeave(typed: unknown, onClose?: () => void): { leave?: () => void; q
   const now = typed === undefined || typed === null || typed === false ? "" : JSON.stringify(typed);
   const [opened] = useState(now), [asking, setAsking] = useState(false), live = useRef({ now, onClose });
   live.current = { now, onClose };
+  useUnsaved(!!onClose && now !== opened);
   if (!onClose) return { question: null };
   return {
     leave: () => { if (live.current.now === opened) live.current.onClose?.(); else setAsking(true); },

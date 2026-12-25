@@ -224,6 +224,16 @@ describe("Keep this", () => {
     expect(document.activeElement).toBe(button("Keep this"));
   });
 
+  it("keeps the keyboard when there is no more to add before it, so Escape still closes it", async () => {
+    await upTo(PAGE, 1); await click("Keep this");
+    must(button("Add the sentence before")).focus(); await click("Add the sentence before");
+    expect(button("Add the sentence before")).toBeUndefined();
+    await flush();
+    expect(root.querySelector(".rd-keep")?.contains(document.activeElement)).toBe(true);
+    await key("Escape", must(document.activeElement));
+    expect(root.querySelector(".rd-keep")).toBeNull();
+  });
+
   it("offers the day a sentence names, takes the one before along, and leads back to that place here", async () => {
     await upTo(PAGE, 2);
     await key("k");
@@ -393,6 +403,21 @@ describe("up next", () => {
     expect(texts()).toHaveLength(2);
   });
 
+  it("the last one taken off, and a Cancel, leave the keyboard on the text that is open, and both are said", async () => {
+    await mount(); await arrive(NOTE); await arrive(NEXT(1));
+    const said = () => root.querySelector('.reader > .sr-only[role="status"]')?.textContent;
+    expect(said()).toContain("Text 1");
+    await click("Show");
+    must(button("Remove “Text 1”")).focus(); await click("Remove “Text 1”");
+    expect(rows()).toEqual([]);
+    expect(said()).toBe("Removed Text 1.");
+    expect(document.activeElement).toBe(button("Play"));
+    await click("More");
+    await act(async () => { must([...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((m) => m.textContent?.includes("Read another text next"))).click(); }); await flush();
+    must(button("Cancel")).focus(); await click("Cancel");
+    expect(document.activeElement).toBe(button("Play"));
+  });
+
   it("takes a typed text too, holds ten, and is still there after Close and a restart", async () => {
     await mount(); await arrive(NOTE); await click("More");
     await act(async () => { must([...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((m) => m.textContent?.includes("Read another text next"))).click(); }); await flush();
@@ -504,6 +529,17 @@ describe("the start screen", () => {
     await click("Close");
     await click("Remove “Launch plan”");
     expect([...h.kv.keys()].filter((k) => k.startsWith("voice.read."))).toEqual([]);
+  });
+
+  it("keeps the keyboard on the page when Close or a Remove goes with its own press", async () => {
+    await mount(); await arrive(NOTE); await click("Play");
+    await act(async () => { await voice.end(); }); await flush();
+    must(button("Close")).focus(); await click("Close");
+    const box = must(root.querySelector('textarea[aria-label="Text to read aloud"]'));
+    expect(document.activeElement).toBe(box);
+    must(button("Remove “Launch plan”")).focus(); await click("Remove “Launch plan”");
+    await flush();
+    expect(document.activeElement).toBe(box);
   });
 
   it("says when a kept text is gone", async () => {

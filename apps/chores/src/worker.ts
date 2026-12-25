@@ -2,6 +2,7 @@ import { type DatesInput, type DatesList, datesInRange, datesRefused, mayReadDat
 import { linkedItems, mineKey, whoAsksLinked, type LinkedItem } from "@mini/sdk/linked";
 import type { LauncherAnswer, WidgetData } from "@mini/types";
 import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
+import { isStill } from "@mini/sdk/undo";
 import {
   changeEntry, CHORES_MAX, compareRows, findByName, lastSentence, markDone, nameTaken, newChore, parseLater, parseNote, parsePast, problem, putOffTo, readChore, reminderText, removeEntry, rowOf, summaryText, withFields,
   type Chore, type ChoreFields, type ChoreRow, type PutOff, type PutOffBy,
@@ -32,7 +33,7 @@ export type Actions = FileActions & {
   "chores.done.v1": { input: Which & { date?: string; note?: string }; output: MayChange & { date: string; already: boolean } };
   "chores.add.v1": { input: AddInput; output: Changed };
   "chores.addmany.v1": { input: { chores: AddInput[] }; output: { added: ChoreRow[]; skipped: string[]; undo?: Undo } };
-  "chores.update.v1": { input: ChoreFields & { id: string; paused?: boolean }; output: Changed };
+  "chores.update.v1": { input: ChoreFields & { id: string; paused?: boolean; expected?: Record<string, unknown> }; output: Changed };
   "chores.putoff.v1": { input: Which & { by?: PutOffBy; to?: string; clear?: boolean; /** The undo's: what it was put off to before, and what it is put off to now. */ back?: { was: PutOff | null; now: string | null } }; output: MayChange };
   "chores.entry.update.v1": { input: { id: string; date: string; to?: string; note?: string }; output: Changed };
   "chores.entry.remove.v1": { input: { id: string; date: string }; output: Changed };
@@ -197,7 +198,7 @@ export default defineWorker<Actions>({
   },
 
   async "chores.update.v1"(input, ctx) {
-    const day = today(), { id, paused, ...fields } = input ?? {};
+    const day = today(), { id, paused, expected, ...fields } = input ?? {};
     if (typeof id !== "string") throw problem("Say which chore to change.");
     if (paused !== undefined && typeof paused !== "boolean") throw problem("“paused” is true or false.");
     if (fields.name !== undefined) {
@@ -206,13 +207,15 @@ export default defineWorker<Actions>({
       const { name } = withFields(chore, { name: fields.name });
       if (nameTaken(all, name, id)) throw problem(`You already have a chore called “${name}”.`, "conflict");
     }
+    /** What this changes, as it stands in `c`. */
+    const held = (c: Chore) => Object.fromEntries(Object.entries({ name: c.name, rhythm: `${c.every} ${c.unit}`, place: c.place ?? "", notes: c.notes ?? "", months: c.months ?? [], paused: c.paused ?? false }).filter(([k]) => input[k as keyof typeof input] !== undefined));
     const { before, after } = await change(ctx, id, (c) => {
+      if (!isStill(expected, held(c))) throw problem(`“${c.name}” was changed again since, so it was left as it is.`, "conflict");
       const next = withFields(c, fields);
       if (paused === true) next.paused = true; else if (paused === false) delete next.paused;
       return next;
     });
-    const was = { name: before.name, rhythm: `${before.every} ${before.unit}`, place: before.place ?? "", notes: before.notes ?? "", months: before.months ?? [], paused: before.paused ?? false };
-    return { chore: rowOf(after, day), undo: { action: "chores.update.v1", input: { id, ...Object.fromEntries(Object.entries(was).filter(([k]) => input[k as keyof typeof was] !== undefined)) }, title: `Change “${before.name}” back` } };
+    return { chore: rowOf(after, day), undo: { action: "chores.update.v1", input: { id, ...held(before), expected: held(after) }, title: `Change “${before.name}” back` } };
   },
 
   async "chores.putoff.v1"(input, ctx) {

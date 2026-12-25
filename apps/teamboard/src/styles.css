@@ -470,7 +470,9 @@ ul.plain { margin: 0; padding-left: 18px; font-size: var(--fs-body); display: fl
 :root[data-motion="reduced"] .tb-undo-bar { animation: none; display: none; }
 
 /* ---------------------------------------------------------------- table view */
-.tv-wrap { flex: 1; min-height: 0; overflow: auto; padding: var(--sp-2) var(--sp-4) var(--sp-5); }
+.tv-wrap { flex: 1; min-height: 0; overflow: auto; padding: 0 var(--sp-4) var(--sp-5); }
+/* The room above scrolls away with the rows: as padding, it left a strip over the headings where rows went on showing. */
+.tv-wrap::before { content: ""; display: block; height: var(--sp-2); }
 .tv-add { max-width: 420px; margin: var(--sp-2) 0 var(--sp-3); }
 .tv { width: 100%; border-collapse: separate; border-spacing: 0; font-size: var(--fs-body); }
 .tv th { position: sticky; top: 0; z-index: 1; background: var(--ground); text-align: left; height: 32px; padding: 0 var(--sp-25); border-bottom: 1px solid var(--hair); white-space: nowrap; }
@@ -506,7 +508,7 @@ ul.plain { margin: 0; padding-left: 18px; font-size: var(--fs-body); display: fl
 /* In the line of words under a title the date is a word among them, so it keeps only its colour. */
 .tv-sub .due:is(.overdue, .today) { background: none; }
 @media (max-width: 640px) {
-  .tv-wrap { padding: var(--sp-1) var(--sp-3) var(--sp-4); }
+  .tv-wrap { padding: 0 var(--sp-3) var(--sp-4); }
   .tv-c-assignee, .tv-c-field, .tv-c-ms { display: none; }
   .tv-c-title { width: auto; }
   .tv-sub { display: block; }

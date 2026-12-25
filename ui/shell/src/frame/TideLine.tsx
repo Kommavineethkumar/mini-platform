@@ -383,8 +383,7 @@ export function TideLine() {
   const after = (index: number) => {
     requestAnimationFrame(() => {
       const rows = tray.current?.querySelectorAll<HTMLElement>(".tide-item");
-      if (!rows?.length) return;
-      (rows[Math.min(index, rows.length - 1)] ?? tray.current)?.focus();
+      (rows?.[Math.min(index, rows.length - 1)] ?? tray.current)?.focus();
     });
   };
   const run = (g: TideGroup, index: number) => {

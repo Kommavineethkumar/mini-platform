@@ -2099,9 +2099,10 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero, help }
   const box = useRef<HTMLDivElement>(null);
   // Mini's notices stay off the box and what sits on it (queued messages, notes); on the welcome page, off the box alone.
   useKeepClear(c.mini?.ui, () => (hero ? box.current : box.current?.closest<HTMLElement>(".composer-inner") ?? null));
-  // A notice, a queued message or a chip that goes away with the keyboard on it hands it to the message box.
+  // A notice, a queued message or a chip that goes away with the keyboard on it hands it to the message box. So do Stop once
+  // the run has ended, the budget question once it is answered, and a Retry that worked.
   const wrap = useRef<HTMLDivElement>(null);
-  useKeepFocus(wrap, () => ta.current, { only: ".queue, .ensemble-badge, .chips" });
+  useKeepFocus(wrap, () => ta.current, { only: ".queue, .ensemble-badge, .chips, .send.stop, .req[role=alertdialog], .ag-slash-unknown" });
   // Queued messages and attachments the person adds, moves or takes away. They are followed from boxes that stay, so the
   // first one, which brings its row with it, is seen to arrive too. The last one takes its row along and the box closes over
   // the place, so it leaves no picture behind (`whileAny`).
@@ -2256,7 +2257,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero, help }
           <Button size="sm" kind="ghost" disabled={!!s.attaching || tabRead} onClick={retryTabs}>Try again</Button>
         </div>
         : <ErrorNote error={s.error} />)}
-      {s.info && <div class="muted" role="status" style={{ fontSize: "var(--fs-sm)" }}>{s.info}</div>}
+      {s.info && <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>{s.info}</div>}
       {mic && dict.error && <div class="muted" role="alert" style={{ fontSize: "var(--fs-sm)" }}>{dict.error}</div>}
       {mic && !dict.error && dict.note && !dict.listening && <div class="muted ag-dict-note" role="status">{dict.note}</div>}
     </>
@@ -2303,6 +2304,9 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero, help }
     <div ref={wrap} class={`composer-wrap${hero ? " hero" : ""}`} data-mini-region="composer" data-mini-region-label="Message box">
       <ScheduleRows c={c} schedules={s.schedules} chatId={convId} />
       <div class="composer-inner">
+        {/* Always here: a line that comes with its words in it is not read out. */}
+        <span class="visually-hidden" role="status">{s.info}</span>
+        <span class="visually-hidden" role="status">{s.attachments.length > 0 && attachedLine(s.attachments)}</span>
         {!convId && !compact && !to && !running && !s.contextReview && c.mini?.context?.account && c.mini.context.project &&
           typeof c.reviewCurrentProjectDraft === "function" && <ProjectDraftChoice c={c} />}
         {/* AGT-18: in a chat the summary card sits in the thread; a new chat has no thread yet, so it sits here. */}
@@ -2503,7 +2507,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero, help }
         </div>
         {pasteCheck.line}
         {tabReading && <p class="muted" role="status" style={{ margin: "var(--sp-05) var(--sp-15) 0", fontSize: "var(--fs-sm)" }}>Reading that tab…{tabSlow && " Waiting for you to say yes in the Browser."}{tabSlow && <>{" "}<Button size="sm" kind="ghost" onClick={() => openView(c, { app: "dev.mini.browser", view: "main", slot: "pane" })}>Open the Browser</Button></>}</p>}
-        {s.attachments.length > 0 && <p class="muted ag-attached-total" role="status" title={TOKEN_NOTE} style={{ fontSize: "var(--fs-sm)" }}>{attachedLine(s.attachments)}</p>}
+        {s.attachments.length > 0 && <p class="muted ag-attached-total" title={TOKEN_NOTE} style={{ fontSize: "var(--fs-sm)" }}>{attachedLine(s.attachments)}</p>}
         {shades && !hero && <ContextStrip s={s} />}
         {hero && !noModels && c.ideas?.on !== false && (
           <div class="hero-skills">

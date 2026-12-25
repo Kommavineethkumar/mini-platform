@@ -84,8 +84,13 @@ describe("the card", () => {
     show({ ...output, late: [], couldNotRead: [], days, more: 3 });
     expect(root.querySelectorAll("li")).toHaveLength(ROWS);
     const more = [...root.querySelectorAll("button")].find((b) => b.textContent === "Show 5 more");
+    document.body.append(root); more?.focus();
     act(() => more?.click());
     expect(root.querySelectorAll("li")).toHaveLength(ROWS + 5);
+    // The button went with its press: the keyboard goes on to the first row it brought.
+    vi.runOnlyPendingTimers();
+    expect(document.activeElement).toBe(root.querySelectorAll("li")[ROWS]?.querySelector("button"));
+    root.remove();
     expect(root.textContent).toContain("3 more after that");
   });
   it("is not there for nothing, for an answer cut short in storage, or before one", () => {

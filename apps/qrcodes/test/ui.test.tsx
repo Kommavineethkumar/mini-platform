@@ -58,6 +58,7 @@ describe("making a code", () => {
     expect(plain).toBeTruthy();
     await press("Make it a link");
     expect(field("Link or text").value).toBe("https://example.com");
+    expect(document.activeElement).toBe(field("Link or text"));
     expect(code()?.innerHTML).not.toBe(plain);
     expect(host.kv.size).toBe(0);
   });
@@ -115,6 +116,7 @@ describe("saved codes", () => {
     await press("Close", top() ?? document);
     await press("Delete Menu");
     expect(rows()).toEqual([]); expect(text()).toContain("Deleted: Menu");
+    expect(document.activeElement).toBe(field("Link or text"));
     await press("Undo"); expect(rows()).toHaveLength(1);
   });
   it("changes a saved code, then gives back what stood in the form", async () => {
@@ -141,6 +143,15 @@ describe("saved codes", () => {
     for (const name of ["A", "B", "C"]) await host.run(worker, "qrcodes.save.v1", { name, text: name });
     await mount(); await press("Delete B");
     expect(root.querySelector("ul")?.contains(document.activeElement)).toBe(true);
+  });
+  it("says how many codes a search left", async () => {
+    for (const name of ["Menu A", "Menu B", "C", "D", "E", "F", "G", "H"]) await host.run(worker, "qrcodes.save.v1", { name, text: name });
+    await mount();
+    const said = root.querySelector('section > .sr-only[role="status"]'), box = root.querySelector<HTMLInputElement>('[aria-label="Search your codes"]') as HTMLInputElement;
+    const look = async (q: string) => { await act(async () => { box.value = q; box.dispatchEvent(new Event("input", { bubbles: true })); }); };
+    expect(said?.textContent).toBe("");
+    await look("menu"); expect(said?.textContent).toBe("2 saved codes");
+    await look("zzz"); expect(said?.textContent).toBe("Nothing fits.");
   });
   it("opens what the launcher or a widget names", async () => {
     const { code: made } = await host.run<{ code: { id: string } }>(worker, "qrcodes.save.v1", { name: "Menu", text: "https://example.com" });

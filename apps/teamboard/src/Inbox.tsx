@@ -19,7 +19,7 @@ import { bare, explain as explainPortal, inOrganisation } from "./core";
 import type { Ctx } from "./core";
 import { apiFor, viewClient } from "./api";
 import { loadBots } from "./bots";
-import { ConversationMark, MailHistoryTime, Words, exactMailTime, when } from "./inboxParts";
+import { ConversationMark, MailHistoryTime, SaysFound, Words, exactMailTime, when } from "./inboxParts";
 import { boardAdd, boardDesk } from "./inboxBots";
 import { useWrites, type Writes } from "./inboxWho";
 import { INBOX_LAB, boardLab } from "./labs";
@@ -316,6 +316,17 @@ function InboxBody({ ctx, id, me }: { ctx: Ctx; id: MessagesIdentity; me: Addres
     finally { refreshRetry.current = false; setRetryingRefresh(false); }
   };
 
+
+  /** "Try again" goes with the trouble it was for, and took the keyboard with it: that stays on the button, or goes on to the search. */
+  const retryBy = async (event: MouseEvent, again: () => Promise<void>) => {
+    const button = event.currentTarget as HTMLButtonElement, doc = button.ownerDocument;
+    const held = doc.activeElement === button;
+    await again();
+    if (held) requestAnimationFrame(() => {
+      if (!doc.hasFocus() || (doc.activeElement && doc.activeElement !== doc.body)) return;
+      [button, searchRef.current, listRef.current?.querySelector<HTMLElement>("button:not(:disabled)")].find((el) => el?.isConnected && !el.closest("[hidden]"))?.focus();
+    });
+  };
 
   // The last line of each channel and DM, fetched again only when its head moves.
   const [previews, setPreviews] = useState<Record<string, Message | undefined>>({});
@@ -644,17 +655,18 @@ function InboxBody({ ctx, id, me }: { ctx: Ctx; id: MessagesIdentity; me: Addres
         {brief && convs.length > 0 && <TriageTabs t={triage} value={attention} unread={convs.length ? triage.inside.filter(c => unreadOf(c, me) > 0).length : 0} drafts={draftRows.size} onChange={setAttention} />}
         {!brief && (kind !== "all" || new Set(convs.map((c) => c.kind)).size > 1) && <Segmented<KindFilter> kind="choice" label="Show" value={kind} onChange={setKind} items={[{ value: "all", label: "All" }, { value: "channel", label: "Channels" }, { value: "dm", label: "Direct" }, { value: "mail", label: "Mail" }]} />}
       </search>
+      <SaysFound text={state !== "ready" || error || !filtersActive ? "" : shown.length ? `${shown.length} conversation${shown.length === 1 ? "" : "s"} found` : filterEmpty} />
       {state === "loading" && <p class="tb-in-note"><Spinner /> Loading your conversations</p>}
-      {state === "error" && <div class="tb-in-note"><ErrorNote error={error?.message ?? ""} /><Button size="sm" onClick={() => { setState("loading"); void load(); }}>Try again</Button></div>}
+      {state === "error" && <div class="tb-in-note"><ErrorNote error={error?.message ?? ""} /><Button size="sm" onClick={event => void retryBy(event, () => { setState("loading"); return load(); })}>Try again</Button></div>}
       {state === "ready" && error && <div class="tb-in-note"><ErrorNote error={error.message} />
-        <Button size="sm" disabled={retryingRefresh} onClick={() => void retryRefresh()}>{retryingRefresh ? "Retrying…" : "Try again"}</Button>
+        <Button size="sm" disabled={retryingRefresh} onClick={event => void retryBy(event, retryRefresh)}>{retryingRefresh ? "Retrying…" : "Try again"}</Button>
       </div>}
       {state === "ready" && !shown.length && (
         error?.source === "conversations"
           ? <p class="tb-in-note">The current conversation list can’t be confirmed.</p>
           : draftsOnly || unreadOnly || convs.length
           ? <div class="tb-in-note">
-            <span role="status">{filterEmpty}</span>
+            <span>{filterEmpty}</span>
             {canClearFilters && <Button size="sm" onClick={clearFilters}>Clear filters</Button>}
           </div>
           : !writes.start ? <Empty icon="mail" title="No conversations yet" sub="Conversations a teammate adds you to are listed here. You can read them as a guest, but not write." />
@@ -1221,6 +1233,15 @@ function RecipientPicker({ r, label, id, hint, locked, inputRef }: { r: Recipien
   const [focused, setFocused] = useState(false);
   const options = !disabled && focused && r.text.trim() ? suggest(r.people.filter((p) => !r.chips.some((c) => c.address === p.address)), r.text) : [];
   const listId = `${id}-list`;
+  // Somebody picked left the box empty and nothing was said: a wrong pick was only seen.
+  const [said, setSaid] = useState("");
+  const had = useRef(r.chips);
+  useEffect(() => {
+    const was = had.current, now = r.chips;
+    had.current = now;
+    const came = now.filter((c) => !was.some((x) => x.address === c.address)), went = was.filter((c) => !now.some((x) => x.address === c.address));
+    if (came[0]) setSaid(`${came[0].label} added`); else if (went[0]) setSaid(went.length === 1 ? `${went[0].label} removed` : "");
+  }, [r.chips]);
   const labelCounts = new Map<string, number>();
   for (const chip of r.chips) labelCounts.set(chip.label, (labelCounts.get(chip.label) ?? 0) + 1);
   useEffect(() => () => { r.composing.current = false; }, [r.composing]);
@@ -1277,6 +1298,7 @@ function RecipientPicker({ r, label, id, hint, locked, inputRef }: { r: Recipien
           ))}
         </div>
       )}
+      <span class="sr-only" role="status">{said}</span>
       <div id={`${id}-hint`} class="hint">{r.error ? <span role="alert" class="tb-in-error">{r.error}</span> : hint}</div>
     </div>
   );

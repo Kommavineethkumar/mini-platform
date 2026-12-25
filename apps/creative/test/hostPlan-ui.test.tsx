@@ -128,6 +128,19 @@ describe("session plan", () => {
     expect(room.update).toHaveBeenCalledWith(PLAN_ID, expect.objectContaining({ t: "plan", now: -1, steps: usualSteps("brainstorm") }));
   });
 
+  it("the keyboard goes with a step that is moved, so a second press moves the same one", async () => {
+    await open({ labsHostPlan: true }, [], running(true));
+    await act(() => { button("Plan the steps")?.click(); });
+    const names = () => [...document.body.querySelectorAll<HTMLInputElement>(".plan-editor input")].map((i) => i.value);
+    const move = (label: string) => act(() => { const b = document.body.querySelector<HTMLButtonElement>(`.plan-editor [aria-label="${label}"]`); b?.focus(); b?.click(); });
+    const at = () => document.activeElement?.getAttribute("aria-label");
+    await move("Move step 3 up");
+    expect(at()).toBe("Move step 2 up");
+    await act(() => { (document.activeElement as HTMLElement).click(); });
+    expect(names()).toEqual(["Decide", "Write ideas", "Pick a shortlist"]);
+    expect(at()).toBe("Move step 1 down"); // it cannot go further up
+  });
+
   it("offers nothing to plan to someone who is not running the session", async () => {
     await open({ labsHostPlan: true }, [], running(false));
     expect(path()).toBeNull();
