@@ -38,6 +38,8 @@ export type Back = () => Promise<void>;
 export interface Equipment {
   /** "Studio", or the project's name. Undefined in a personal workspace: then there is nothing to share with. */
   team?: string;
+  /** Whose list it is, for what is typed about it. */
+  key: string;
   me: Me; rows: Row[];
   /** What the list is doing instead of showing: nothing to say once it can be read. */
   state: "ready" | "opening" | "slow" | "offline" | "removed";
@@ -234,7 +236,7 @@ export function useEquipment(workspace: string | undefined, today: string, onLos
 
   return {
     ...(scope ? { team: placeName(scope) } : {}),
-    me, rows, viewOnly, can, stale: here && rs.status === "offline",
+    key: scope?.key ?? "", me, rows, viewOnly, can, stale: here && rs.status === "offline",
     state: unopened ? "offline" : here && rs.status === "access-removed" ? "removed" : waits ? (slow ? "slow" : "opening") : "ready",
     rowOf: (key) => rows.find((r) => r.key === key),
     share,

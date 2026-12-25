@@ -2,6 +2,8 @@
 import { BusyButton, Button, DateField, Dialog, Disclosure, ErrorNote, Field, ListRow, Select, SettingRow, Skeleton, TimeField, Toggle, useFieldId, useKeepFocus, useListMotion } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { copyText } from "@mini/kit/src/copyText";
+import { TypedBack, useKeptForm } from "@mini/kit/src/keptForm";
+import { mini } from "@mini/sdk";
 import { belongings, explain, saveFile } from "./api";
 import { CURRENCIES } from "@mini/types/currencies";
 import { fullDate, monthText } from "./days";
@@ -19,6 +21,7 @@ export function LendDialog({ row, today, onSave, onClose }: { row: ThingRow; tod
   const [back, setBack] = useState(row.lent?.back ?? "");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(""), errorId = useFieldId("bl-error");
+  const kept = useKeptForm(mini, `lend:${row.id}`, row.name, { to, since, back }, (v) => { setTo(v.to); setSince(v.since); setBack(v.back); }, {}, row.lent ? [] : ["since"]);
   async function save() {
     if (busy) return;
     setBusy(true); setError("");
@@ -28,6 +31,7 @@ export function LendDialog({ row, today, onSave, onClose }: { row: ThingRow; tod
     <Dialog title={row.lent ? "Change the loan" : "Lend it"} sub={row.name} width={400} typed={[to, since, back]} onClose={onClose}
       footer={<><Button onClick={onClose}>Cancel</Button><BusyButton kind="primary" busy={busy} busyLabel="Saving…" onClick={() => void save()}>{row.lent ? "Save changes" : "Lend it"}</BusyButton></>}>
       <form class="bl-form" onSubmit={(e) => { e.preventDefault(); void save(); }} onKeyDown={enterSaves(() => void save())}>
+        <TypedBack kept={kept} />
         <Field label="Who has it" invalid={!!error && !to.trim()} describedBy={errorId} value={to} onInput={setTo} placeholder="Ana" onEnter={() => void save()} autoFocus />
         <div class="bl-pair">
           <DateField label="Since" value={since} max={today} onInput={setSince} />

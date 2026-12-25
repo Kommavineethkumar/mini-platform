@@ -18,8 +18,8 @@ const field = (label: string) => {
 const type = async (label: string, v: string) => { await act(async () => { const el = field(label); el.value = v; el.dispatchEvent(new Event("input", { bubbles: true })); }); };
 const press = async (name: string) => { await act(async () => { [...document.querySelectorAll<HTMLElement>("[role=dialog] button")].filter((b) => b.textContent?.startsWith(name)).at(-1)?.click(); }); await settle(); };
 /** Draws the form in a page of its own: what was on the last page never got to tidy up. */
-async function open(onSave = vi.fn(async () => {})) {
-  await act(async () => { render(<ChoreForm form="add" places={[]} today="2026-12-25" onSave={onSave} onClose={() => {}} />, document.body.appendChild(document.createElement("div"))); });
+async function open(onSave = vi.fn(async () => {}), today = "2026-12-25") {
+  await act(async () => { render(<ChoreForm form="add" places={[]} today={today} onSave={onSave} onClose={() => {}} />, document.body.appendChild(document.createElement("div"))); });
   await settle();
   return onSave;
 }
@@ -36,4 +36,15 @@ it("has back what was typed in it, and saves that", async () => {
   expect([field("What needs doing").value, field("Notes").value]).toEqual(["Clean the oven", "With soda"]);
   await press("Add chore");
   expect((onSave.mock.calls as unknown[][])[0]?.[0]).toMatchObject({ name: "Clean the oven", notes: "With soda" });
+});
+
+it("still means the day it was typed on by “Today”, a week later", async () => {
+  await act(async () => { document.body.replaceChildren(); }); saved.clear();
+  await open();
+  await type("What needs doing", "Wash the van");
+  await press("Today");
+  await settle(KEEP_FORM_MS + 50);
+  const onSave = await open(undefined, "2027-01-01");
+  await press("Add chore");
+  expect((onSave.mock.calls as unknown[][])[0]?.[0]).toMatchObject({ name: "Wash the van", lastDone: "2026-12-25" });
 });

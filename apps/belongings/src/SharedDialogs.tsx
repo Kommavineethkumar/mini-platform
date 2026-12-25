@@ -1,5 +1,7 @@
 // The forms of a shared thing: what the team sees of it, the day it is back, and asking for it.
 import { BusyButton, Button, Checkbox, DateField, Dialog, ErrorNote, Field, SearchField, IconButton, LinkButton, Radio, Select, TextArea } from "@mini/kit";
+import { type KeptForm, TypedBack, useKeptForm } from "@mini/kit/src/keptForm";
+import { mini } from "@mini/sdk";
 import type { ComponentChildren } from "preact";
 import { useState } from "preact/hooks";
 import { explain } from "./api";
@@ -16,7 +18,7 @@ import { bookableOf, bookAllProblem, choices, TOGETHER_MAX, together } from "./t
 
 type Wrong = { invalid?: boolean; describedBy?: string };
 /** A small form that stays open, with what was typed, until its change is made. */
-function Form({ title, sub, yes, typed, check, onSave, onClose, children }: { title: string; sub?: string; yes: string; /** All that it holds, for the dialog to ask before it is lost. */ typed?: unknown[]; check?: () => string; onSave: () => Promise<void>; onClose: () => void; children: (save: () => void, /** For the field that is wrong, until it is right. */ wrong: Wrong) => ComponentChildren }) {
+function Form({ kept, title, sub, yes, typed, check, onSave, onClose, children }: { /** For a form whose words are kept (kit keptForm). */ kept?: KeptForm; title: string; sub?: string; yes: string; /** All that it holds, for the dialog to ask before it is lost. */ typed?: unknown[]; check?: () => string; onSave: () => Promise<void>; onClose: () => void; children: (save: () => void, /** For the field that is wrong, until it is right. */ wrong: Wrong) => ComponentChildren }) {
   const [busy, setBusy] = useState(false), [error, setError] = useState("");
   async function save() {
     if (busy) return;
@@ -29,7 +31,7 @@ function Form({ title, sub, yes, typed, check, onSave, onClose, children }: { ti
   return (
     <Dialog title={title} {...(sub ? { sub } : {})} width={420} typed={typed} onClose={onClose}
       footer={<><Button onClick={onClose}>Cancel</Button><BusyButton kind="primary" busy={busy} busyLabel="Saving…" onClick={() => void save()}>{yes}</BusyButton></>}>
-      <form class="bl-form" onSubmit={(e) => { e.preventDefault(); void save(); }}>{children(() => void save(), error && check?.() ? { invalid: true, describedBy: "form-says" } : {})}<ErrorNote id="form-says" error={error} /></form>
+      <form class="bl-form" onSubmit={(e) => { e.preventDefault(); void save(); }}>{kept && <TypedBack kept={kept} />}{children(() => void save(), error && check?.() ? { invalid: true, describedBy: "form-says" } : {})}<ErrorNote id="form-says" error={error} /></form>
     </Dialog>
   );
 }
@@ -55,12 +57,13 @@ function PictureField({ team, own, url, onChange }: { team: string; own?: string
 }
 
 /** `own`: it comes from the person's own list, so say what stays behind. `cover`: its small picture there. */
-export function TellDialog({ team, item, picture, own, cover, start, wanted, onSave, onClose }: { team: string; item?: Item; picture?: string; own?: boolean; /** Who is told that there is one now. */ wanted?: string; cover?: string; start?: { name: string; place?: string }; onSave: (told: Told) => Promise<void>; onClose: () => void }) {
+export function TellDialog({ form, team, item, picture, own, cover, start, wanted, onSave, onClose }: { /** Which form it is, for what was typed in it when Mini closes. */ form?: string; team: string; item?: Item; picture?: string; own?: boolean; /** Who is told that there is one now. */ wanted?: string; cover?: string; start?: { name: string; place?: string }; onSave: (told: Told) => Promise<void>; onClose: () => void }) {
   const [name, setName] = useState(item?.name ?? start?.name ?? ""), [place, setPlace] = useState(item?.place ?? start?.place ?? ""), [about, setAbout] = useState(item?.about ?? "");
   const [ask, setAsk] = useState(item ? !!item.ask : !!own), [shown, setShown] = useState(picture ?? "");
+  const kept = useKeptForm(mini, form, name.trim(), { name, place, about, ask, shown }, (v) => { setName(v.name); setPlace(v.place); setAbout(v.about); setAsk(v.ask); setShown(v.shown); });
   const over = (what: string, v: string, max: number) => (v.trim().length > max ? `Shorten the ${what} to ${max} characters.` : "");
   return (
-    <Form title={item ? `Change what ${team} sees` : own ? `Share with ${team}` : "Add a shared thing"} sub={own ? `Everyone in ${team} sees only what is on this form. The price, serial number, notes and ${cover ? "other photos" : "photos"} stay with you.` : wanted ? `${wanted} is told that you have one. Everyone in ${team} sees it, and who has it.` : `Everyone in ${team} sees it, and who has it.`}
+    <Form kept={kept} title={item ? `Change what ${team} sees` : own ? `Share with ${team}` : "Add a shared thing"} sub={own ? `Everyone in ${team} sees only what is on this form. The price, serial number, notes and ${cover ? "other photos" : "photos"} stay with you.` : wanted ? `${wanted} is told that you have one. Everyone in ${team} sees it, and who has it.` : `Everyone in ${team} sees it, and who has it.`}
       yes={item ? "Save changes" : own ? "Share it" : "Add it"} typed={[name, place, about, ask, shown]} onSave={() => onSave({ name, place, about, ask, picture: shown })} onClose={onClose}
       check={() => (!name.trim() ? "Give it a name, like “Projector”." : over("name", name, NAME_MAX) || over("place", place, PLACE_MAX) || over("last field", about, ABOUT_MAX))}>
       {(save, wrong) => <>
