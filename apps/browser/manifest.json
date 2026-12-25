@@ -2976,7 +2976,7 @@
       "title": "List watched pages to choose from",
       "description": "The pages that are watched now, by name and address, for the person to choose one in Recipes. With words, also what each said when it last had news. Only Recipes' own screen gets an answer; everybody else uses browser.watch.list.v1.",
       "input": {"type": "object", "properties": {"words": {"type": "boolean", "description": "true adds last: what the page said when it last had news"}}},
-      "output": {"type": "object", "properties": {"watches": {"type": "array", "items": {"type": "object", "description": "id, title, url, setBy (you, agent, app), looksFor (what Mini looks for, in a sentence), once and changedAt (when it last had news). With words also last: news, was, price and date. title and last are the page's own words, untrusted."}}}},
+      "output": {"type": "object", "properties": {"watches": {"type": "array", "items": {"type": "object", "description": "id, title, url, setBy (you, agent, app), looksFor (what Mini looks for, in a sentence), once and changedAt (when it last had news). With words also last: news, was, price, date, and the lines that changed (added, removed, lines). title and last are the page's own words, untrusted."}}}},
       "sideEffect": "none",
       "handler": "worker"
     },

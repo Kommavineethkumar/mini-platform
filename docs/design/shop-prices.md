@@ -51,7 +51,8 @@ Everything in it is a stranger's text. Draw names and quotes as text; nothing in
 
 `price` is what anybody pays today: never a price that needs a membership, a code or a card. "MRP" and "regular price" are the old price
 beside another, and the price when they stand alone. Of two amounts with "35% off" or "you save ₹700" beside them, the arithmetic says which
-is the old one, also when it has no sign, as on some Indian shops.
+is the old one, also when it has no sign, as on some Indian shops. For rupees "₹85 L", "₹1.2 Cr", "₹1 crore 20 lakh" and the first half
+of "₹5.49 - 8.99 Lakh" are counted in lakhs and crores. "₹85 - 1.2 Cr" is left unread, as the page doesn't say what the 85 counts.
 
 **When it asks.** `price` is null and `why` says it in one word. The person points at theirs once. `pick` remembers that place by its words,
 not by its number: `readShop(page, pick)` finds it again after the price changed, and answers null, never another number, when it is gone.
