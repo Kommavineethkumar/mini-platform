@@ -993,7 +993,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
 
   // The people of this workspace, and of Keep in touch, by name (palette/people.ts); "task for Sam: …" is one of the rows below.
   const people = usePeople({ on: scope === "all" && !only && !locked && !showsLock(protection.value) && !scopedOn && !reelFocus && !pasted, standalone, q, actions, context: contexts.value?.active, session: session.seq, before: keepSelected });
-  // A web link in the field, alone or after what to do with it ("snooze https://… friday").
+  // A web link in the field, alone, after what to do with it ("snooze https://… friday") or in a message that was pasted.
   const webLink = useMemo(() => (scope === "all" && !locked && !reelFocus ? readLink(q) : null), [q, scope, locked, reelFocus]);
   // A sentence that asks to make something ("lunch with Sam tomorrow 1pm"), read on this device; rows of their own (palette/quickAdd.ts).
   // Several things at once, or lines pasted from a message, sorted into the apps they belong in (palette/sortOpen.tsx).
@@ -1274,13 +1274,17 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     // So does a Mini link: the field holds a place to go.
     // So does a web address, which used to be offered only as words to ask about or search for.
     // With it stands the best thing to do with the page without opening it (palette/linkChoices.ts); the rest are in its Actions.
-    const pastedLead: PaletteGroup[] = webLink
-      ? [{ kind: "web", key: ADDRESS_GROUP_KEY, title: "Address", items: linkRows(webLink, actions, Date.now(), usage) }]
+    // Words that say what to make, or that Mini reads as something else, come before a link that stands among them.
+    const linkGroup: PaletteGroup | null = webLink && !(webLink.amongWords && (linkItem || pastedRow)) ? { kind: "web", key: ADDRESS_GROUP_KEY, title: webLink.amongWords ? "Link in this text" : "Address", items: linkRows(webLink, actions, Date.now(), usage) } : null;
+    const linkLater = !!webLink?.amongWords && quick.length > 0;
+    const pastedLead: PaletteGroup[] = linkGroup && !linkLater
+      ? [linkGroup]
       : linkItem
       ? [{ kind: linkItem.kind, key: LINK_GROUP_KEY, title: LINK_GROUP_TITLE, items: [linkItem] }]
       : pastedRow ? [{ kind: pastedRow.kind, key: PASTED_GROUP_KEY, title: "From a pasted line", items: [pastedRow] }] : [];
     const at = gs.findIndex((g) => g.kind !== "calc" && g.kind !== "quicklink");
-    const out = !lead.length ? [...pastedLead, ...gs] : [...pastedLead, ...(at < 0 ? [...gs, ...lead] : [...gs.slice(0, at), ...lead, ...gs.slice(at)])];
+    const laid = !lead.length ? [...pastedLead, ...gs] : [...pastedLead, ...(at < 0 ? [...gs, ...lead] : [...gs.slice(0, at), ...lead, ...gs.slice(at)])];
+    const out = linkGroup && linkLater ? [...laid.slice(0, 1), linkGroup, ...laid.slice(1)] : laid;
     // Opened from the toast's Undo: that undo leads, so it is the row the bar opens on.
     const asked = undoAsk !== null ? out.findIndex((g) => g.key === UNDO_GROUP_KEY && g.items[0]?.id === `${UNDO_PREFIX}${undoAsk}`) : -1;
     const first = asked > 0 ? out[asked] : undefined;
@@ -1293,7 +1297,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     const rest = ordered.map((g) => ({ ...g, items: g.items.filter((i) => i.id !== kinItem.id) })).filter((g) => g.items.length);
     const kinGroup: PaletteGroup = { kind: kinItem.kind, key: KIN_FOCUS_GROUP_KEY, title: "From the sidebar", items: [kinItem] };
     return first ? [rest[0] ?? first, kinGroup, ...rest.slice(1)] : [kinGroup, ...rest];
-  }, [ranked, q, ownLead, paneApp, usage, reelFocus, pastedRow, linkItem, webLink, actions, undoAsk, scopedOn, installedApps, wsName, all, scope, locked, standalone, only, placeMiss, offers]);
+  }, [ranked, q, ownLead, paneApp, usage, reelFocus, pastedRow, linkItem, webLink, quick, actions, undoAsk, scopedOn, installedApps, wsName, all, scope, locked, standalone, only, placeMiss, offers]);
 
   const askedFor = standalone || locked || only ? null : paletteRow.value;
   // What is open already, by its name, and what "new" can make here (palette/nowNew.ts).
@@ -2598,6 +2602,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
       {cur.id === BROWSE_ROW_ID && <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>Opens the Agent's skills so you can try one.</div>}
       {isAnswerRow(cur) && <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>{answerSays(askedOf(cur))} <Kbd>{formatShortcut(ANSWER_KEY)}</Kbd> does this from any row.</div>}
       {cur.kind === "agent" && !isAnswerRow(cur) && !isSkillRow(cur) && cur.id !== BROWSE_ROW_ID && <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>{cur.id === "sel:ask" ? "Opens the agent beside your current view and hands it the selected text." : "Opens the agent beside your current view and hands it this text."}</div>}
+      {cur.id === ADDRESS_ID && <div class="muted mono" style={{ fontSize: "var(--fs-meta)", wordBreak: "break-all" }}>{(cur.data as { url: string }).url}</div>}
       {cur.kind === "web" && <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>{cur.id === SEL_OPEN_ID || cur.id === ADDRESS_ID ? `Opens this address in the Browser. Nothing opens until you press ${enterWord()}.` : cur.id.startsWith("sel:") ? `Opens a web search for the selected text in the Browser. Nothing is searched until you press ${enterWord()}.` : `Opens a web search for what you typed in the Browser. Nothing is searched until you press ${enterWord()}.`}</div>}
       {cur.id === SEL_FIND_ID && <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>Puts the selected text in the field and searches your tabs, notes, files and more for it, as if you had typed it. Nothing runs.</div>}
       {cur.kind === "calc" && <div class="pal-calc"><div class="muted pal-calc-of">{cur.sub}</div><div class="num" aria-hidden="true">{(cur.data as CalcResult).display}</div><div class="muted" style={{ fontSize: "var(--fs-sm)" }}>Press {enterWord()} to copy {(cur.data as CalcResult).copy}.</div></div>}
