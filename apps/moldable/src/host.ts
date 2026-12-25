@@ -82,7 +82,7 @@ export async function makeServices(): Promise<Services> {
       } catch { return null; }
     },
     onWhere: (f) => mini.collab.onScope(f),
-    open: async () => (await import("./teamBook")).openTeamBook(mini.collab, { kv: mini.kv, workspace: mini.context?.workspace, did: (words, item) => mini.shared.did(words, item) }),
+    open: async () => (await import("./teamBook")).openTeamBook(mini.collab, { kv: mini.kv, workspace: mini.context?.workspace, did: (words, item) => mini.shared.did(words, item), gone: (page) => mini.shared.gone?.(page) }),
     openViews: async () => (await import("./teamViews")).openTeamViews(mini.collab),
     openValue: async (key) => (await import("./teamValue")).openTeamValue(mini.collab, key),
     openPins: async () => (await import("./teamPins")).openTeamPins(mini.collab),

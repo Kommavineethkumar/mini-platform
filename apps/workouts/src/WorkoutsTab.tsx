@@ -3,14 +3,14 @@ import { Button, Chip, EmptyPanel, LinkButton, ListRow, useListMotion } from "@m
 import { useEffect, useRef } from "preact/hooks";
 import { underTitle, type WorkoutOut } from "./answers";
 import type { Desk } from "./api";
-import { dayTitle, mondayOf, weekdayShort, weekTitle } from "./days";
+import { dayTitle, weekdayShort, weekOf, weekTitle } from "./days";
 import { STARTERS } from "./exercises";
 import { More, Words } from "./parts";
 import { moveRows } from "@mini/kit/src/rowStops";
 import { counted } from "./sets";
 
 export function WorkoutsTab({ desk, workouts, more, onMore, newest, onStart, onImport }: { desk: Desk; workouts: readonly WorkoutOut[]; more: boolean; onMore: () => void; newest: string | null; onStart: () => void; onImport: () => void }) {
-  const box = useRef<HTMLDivElement>(null), { today } = desk;
+  const box = useRef<HTMLDivElement>(null), { today } = desk, { weekStart } = desk.setup;
   useListMotion(box, workouts.map((w) => w.id));
   useEffect(() => { if (newest) box.current?.querySelector(`[data-workout="${CSS.escape(newest)}"]`)?.scrollIntoView?.({ block: "nearest" }); }, [newest, workouts]);
   if (!workouts.length) {
@@ -20,15 +20,15 @@ export function WorkoutsTab({ desk, workouts, more, onMore, newest, onStart, onI
       </EmptyPanel>
     );
   }
-  const weeks: { monday: string; list: WorkoutOut[] }[] = [];
-  for (const w of workouts) { const monday = mondayOf(w.date), last = weeks[weeks.length - 1]; if (last?.monday === monday) last.list.push(w); else weeks.push({ monday, list: [w] }); }
+  const weeks: { from: string; list: WorkoutOut[] }[] = [];
+  for (const w of workouts) { const from = weekOf(w.date, weekStart), last = weeks[weeks.length - 1]; if (last?.from === from) last.list.push(w); else weeks.push({ from, list: [w] }); }
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: the arrow keys move between the buttons inside, from week to week too
     <div ref={box} class="weeks" onKeyDown={moveRows}>
-      {weeks.map(({ monday, list }, n) => (
-        <section key={monday} class="week">
+      {weeks.map(({ from, list }, n) => (
+        <section key={from} class="week">
           {/* The oldest week shown may go on in what is not read yet. */}
-          <h2>{weekTitle(monday, today)}{!(more && n === weeks.length - 1) && <span class="muted num">{counted(list.length, "workout")}</span>}</h2>
+          <h2>{weekTitle(from, today, weekStart)}{!(more && n === weeks.length - 1) && <span class="muted num">{counted(list.length, "workout")}</span>}</h2>
           {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
           <ul role="list" class="rows">
             {list.map((w) => (
