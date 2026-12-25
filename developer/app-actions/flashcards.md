@@ -18,7 +18,6 @@ Learn words, names and facts with cards that come back when it is time. Make car
 | [Read a flashcard deck](#read-a-flashcard-deck) | Returns a deck with all its cards and when each comes back. | Reads |
 | [List the flashcards to review now](#list-the-flashcards-to-review-now) | Returns the cards that are ready now, with both sides. | Reads |
 | [See the last import of flashcards](#see-the-last-import-of-flashcards) | Tells which file was imported last and how many cards it added, or that there is none to take back. | Reads |
-| [Name decks for a link](#name-decks-for-a-link) | For links between items of different apps: what the decks with these keys are called, or which decks a few words find. | Reads |
 | [Add flashcards](#add-flashcards) | Adds 1 to 200 cards to a deck at once, and makes the deck when there is none with that name. | Changes |
 | [Make flashcards from a note, an article or a PDF](#make-flashcards-from-a-note-an-article-or-a-pdf) | Suggests 1 to 100 cards made from one source: a note, a web page or article, or a PDF. | Changes |
 | [Discard suggested flashcards](#discard-suggested-flashcards) | Takes the suggested cards from one source away before they were checked. | Changes |
@@ -475,37 +474,6 @@ It takes nothing.
 | `last.name` | string |  |
 | `last.at` | integer |  |
 | `last.cards` | integer | At least 0. |
-
-## Name decks for a link
-
-`flashcards.linked.items.v1`
-
-For links between items of different apps: what the decks with these keys are called, or which decks a few words find. Those that a team shares are named to the person alone. Never what is on a card. Only Mini's own linking asks this. To find out more, use flashcards.decks.list.v1.
-
-**Changes nothing. Nobody is asked.**
-
-```js
-const out = await ctx.invoke("flashcards.linked.items.v1", {});
-```
-
-**What it takes**
-
-| Field | Type | What it is |
-| --- | --- | --- |
-| `keys` | list of strings | The items to name, by their keys. One that is gone, or that the caller may not see, is left out of the answer. At most 100. |
-| `query` | string | In place of keys: words of the item's name. At most 200 characters. |
-| `limit` | integer | With query: the most to answer. 8 when left out. 1 to 20. |
-| `unattended` | boolean | Filled in by the Agent for a run that nobody is in. Leave it out. |
-
-**What comes back**
-
-| Field | Type | What it is |
-| --- | --- | --- |
-| `items` | list of objects |  |
-| `items[].key` | string |  |
-| `items[].title` | string |  |
-| `items[].kind` | string |  |
-| `items[].detail` | string |  |
 
 ## Add flashcards
 

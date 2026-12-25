@@ -10,7 +10,7 @@ The plan, the bookings and the packing list of each trip, together in one place.
 | [Open a trip](#open-a-trip) | Gives one trip: its plan day by day, ideas without a day, its bookings, among them what is still to book (“open”), its packing list, and what to do before it (“todo”); for a trip the person's team shares also who booked or will book what and for whom, who brings what for everyone, who does what before it, who wants which ideas, who sits out what, how each of them gets there or home and, until it has dates, which ones were suggested and whom they suit. | Reads |
 | [Read the next trip](#read-the-next-trip) | Gives the trip that is on or comes next as text: what is still to do before it, its plan from today on, and what is still to pack. | Reads |
 | [List saved packing lists](#list-saved-packing-lists) | Lists the packing lists the person saved as their own, and earlier trips whose packing list can be used again. | Reads |
-| [Name trips for a link](#name-trips-for-a-link) | For links between items of different apps: what the trips with these keys are called and when they are, the person's own and the ones that teammates share here, or which trips a few words find. | Reads |
+| [Name trips for a link](#name-trips-for-a-link) | For links between items of different apps: what the person's own trips with these keys are called and when they are, or which trips a few words find. | Reads |
 | [Export a trip](#export-a-trip) | Returns one trip as a file: ics for a calendar, with everything that has a day, which trips.import.v1 reads back; or md, a text with the plan, ideas, bookings and packing list. | Reads |
 | [Check a calendar file before importing](#check-a-calendar-file-before-importing) | Says what importing a calendar file (.ics) from an airline, a hotel, a travel planner or a calendar would add to a trip, what is already there and what is left out and why. | Reads |
 | [See the last import](#see-the-last-import) | The last file that was imported and can still be taken back, or null. | Reads |
@@ -355,7 +355,7 @@ It takes nothing.
 
 `trips.linked.items.v1`
 
-For links between items of different apps: what the trips with these keys are called and when they are, the person's own and the ones that teammates share here, or which trips a few words find. Never a booking, a place or a note. Only Mini's own linking asks this. To find out more, use trips.get.v1.
+For links between items of different apps: what the person's own trips with these keys are called and when they are, or which trips a few words find. Never a booking, a place or a note, and never a trip that a team shares. Only Mini's own linking asks this. To find out more, use trips.get.v1.
 
 **Changes nothing. Nobody is asked.**
 
@@ -584,7 +584,6 @@ const out = await ctx.invoke("trips.update.v1", { trip: "…" });
 | `movePlan` | boolean | True to move everything along by as many days as the first day moves: the plan, what is still to book and what to do before it. What is booked keeps its dates. |
 | `moveOnly` | list of strings | With movePlan, the ids of the only things to move. Left out: everything that can move. |
 | `onSchedule` | boolean | For an undo: its days go back on their Schedule, which the change took them off. |
-| `expected` | object | For Undo only: what the change left. If it was changed again since, nothing happens. |
 
 **What comes back**
 
@@ -615,7 +614,6 @@ const out = await ctx.invoke("trips.update.v1", { trip: "…" });
 | `also[].input` | object |  |
 | `schedule` | string | What became of the trip's days on the person's Schedule, when they stood there. |
 | `undo` | object | How to take this back: run this action with this input. |
-| `outside` | list of strings | Bookings that are not on the days of the trip any more, each with its day: what is booked keeps its dates. Tell the person, since only they or the company can move those. |
 
 ## Duplicate a trip
 
@@ -706,7 +704,6 @@ const out = await ctx.invoke("trips.restore.v1", { id: "<its id>" });
 | `also[].action` | string |  |
 | `also[].input` | object |  |
 | `schedule` | string | What became of the trip's days on the person's Schedule, when they stood there. |
-| `undo` | object | How to take this back: run this action with this input. |
 
 ## Add to a trip's plan
 
@@ -1066,7 +1063,7 @@ const out = await ctx.invoke("trips.packing.tick.v1", {});
 | --- | --- | --- |
 | `trip` | string | The trip's id or name, or enough words of the name to fit only one. Left out: the trip that is on, else the next one. |
 | `item` | string | One thing's id or name. |
-| `items` | list of strings | Several, by name or id. |
+| `items` | list of strings | Several, by id. |
 | `all` | boolean | Everything on the list. |
 | `packed` | boolean | True (the default) for packed, false to take the tick away. |
 
@@ -1079,7 +1076,6 @@ const out = await ctx.invoke("trips.packing.tick.v1", {});
 | `progress.packed` | integer |  |
 | `progress.total` | integer |  |
 | `undo` | object or null | How to take this back: run this action with this input. |
-| `missing` | list of strings | What was asked for and fits nothing on the list. |
 
 ## Start a packing list
 
@@ -1168,14 +1164,12 @@ const out = await ctx.invoke("trips.putback.v1", { trip: "…", key: "…" });
 | --- | --- | --- |
 | `trip` (needed) | string | The trip's id or name, or enough words of the name to fit only one. |
 | `key` (needed) | string | From the undo of the change. |
-| `again` | boolean | Make the change again after it was taken back. Only as the undo of that take-back gives it. |
 
 **What comes back**
 
 | Field | Type | What it is |
 | --- | --- | --- |
 | `trip` | string |  |
-| `undo` | object | How to take this back: run this action with this input. |
 
 ## Import a calendar file
 

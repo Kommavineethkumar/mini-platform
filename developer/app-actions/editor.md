@@ -6,10 +6,10 @@ A small code editor for your workspace folder: file tree, tabs, quick open, find
 
 | Action | What it does | |
 | --- | --- | --- |
-| [Show a file in the Editor](#show-a-file-in-the-editor) | Shows the person a workspace file in the Editor, at a line if you give one. | Reads |
-| [Read a file with its checksum](#read-a-file-with-its-checksum) | Returns the exact text of a workspace file (up to 1 MB by default) with its sha256. | Reads |
+| [Open a file in the editor](#open-a-file-in-the-editor) | Shows a workspace file in the Editor view (open the view first), optionally at a line. | Reads |
+| [Read a workspace file](#read-a-workspace-file) | Returns the text of a file inside the workspace folder (up to 1 MB by default). | Reads |
 | [List the files open in the editor](#list-the-files-open-in-the-editor) | The workspace files the Editor has open in this workspace (from its remembered tabs; never draft text), the one in front first. | Reads |
-| [Write a file only if it has not changed](#write-a-file-only-if-it-has-not-changed) | Creates or replaces a text file. | Changes |
+| [Write a workspace file](#write-a-workspace-file) | Creates or replaces a text file inside the workspace folder. | Changes |
 | [Put a file back as it was before a write](#put-a-file-back-as-it-was-before-a-write) | Puts back the text a file held before you wrote over it, from the copy the Editor keeps on this device for 10 minutes. | Changes |
 | [Change words on a page in its code](#change-words-on-a-page-in-its-code) | Finds the one place in the workspace's files where words that a page shows are written as a whole piece, and writes other words there. | Changes |
 | [Change how part of a page looks in its style sheet](#change-how-part-of-a-page-looks-in-its-style-sheet) | Finds the one rule with this selector in the workspace's style sheets and writes new values for its colours, text size, room and corners. | Changes |
@@ -17,11 +17,11 @@ A small code editor for your workspace folder: file tree, tabs, quick open, find
 
 **You can hand things to it** without naming the app, with `mini.intents.send` ([how](../integrating.md#intents-send-to)): `open.file` (Open in Editor), `show.changes` (Show changes), `open.places` (Open the places in a text), `find.text` (Find in files), `commit.message` (Use as commit message), `share.text` (Edit as a draft) and `open.url` (Open in Editor).
 
-## Show a file in the Editor
+## Open a file in the editor
 
 `editor.open.v1`
 
-Shows the person a workspace file in the Editor, at a line if you give one. To read a file yourself, use files.read.v1.
+Shows a workspace file in the Editor view (open the view first), optionally at a line.
 
 **Changes nothing. Nobody is asked.** Answered by the app's own screen, so it needs a Mini window; Mini opens the screen out of sight when it is not open.
 
@@ -57,11 +57,11 @@ const out = await ctx.invoke("editor.open.v1", { path: "todo.md" });
 | `path` | string |  |
 | `review` | "shown", "duplicate" |  |
 
-## Read a file with its checksum
+## Read a workspace file
 
 `editor.read.v1`
 
-Returns the exact text of a workspace file (up to 1 MB by default) with its sha256. Use this only before a guarded editor.write.v1; to just read a file, use files.read.v1.
+Returns the text of a file inside the workspace folder (up to 1 MB by default).
 
 **Changes nothing. Nobody is asked.**
 
@@ -114,11 +114,11 @@ const out = await ctx.invoke("editor.files.recent.v1", {});
 | `files[].line` | integer |  |
 | `files[].exists` | boolean |  |
 
-## Write a file only if it has not changed
+## Write a workspace file
 
 `editor.write.v1`
 
-Creates or replaces a text file. With expectedSha256 from editor.read.v1 it writes only while the file still holds the text you read. Use this when someone may be editing the same file; otherwise use files.write.v1, which keeps the version before.
+Creates or replaces a text file inside the workspace folder. With expectedSha256, only replaces a file that still holds the text read.
 
 **Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.**
 

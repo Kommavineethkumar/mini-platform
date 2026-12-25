@@ -13,7 +13,6 @@ Keep a few things you want to do regularly, tick them when they are done, and se
 | [Export the habits](#export-the-habits) | Returns every habit with all its days as a CSV file, one row for each day and one column for each habit, which habits.import.v1 reads back exactly. | Reads |
 | [Check a file of habits before importing](#check-a-file-of-habits-before-importing) | Says what importing a CSV file from Habits, Loop Habit Tracker or another tracker would add, and what is left out and why. | Reads |
 | [See the last import](#see-the-last-import) | The last file that was imported and can still be taken back, when there is one. | Reads |
-| [Name habits for a link](#name-habits-for-a-link) | For links between items of different apps: what the habits with these keys are called and how often they are, or which habits a few words find. | Reads |
 | [Add a habit](#add-a-habit) | Use this when someone wants to start keeping a habit. | Changes |
 | [Change a habit](#change-a-habit) | Use this to rename a habit, change how often it is due, pause it now or from a later day and start it again, or stop tracking it. | Changes |
 | [Mark a habit done](#mark-a-habit-done) | Use this when someone did a habit today or on an earlier day, or to correct a tick. | Changes |
@@ -70,7 +69,7 @@ It takes nothing.
 | `habits[].status` | "active", "paused", "stopped", "later" |  |
 | `habits[].today` | object |  |
 | `habits[].today.due` | boolean |  |
-| `habits[].today.state` | "done", "partly", "open", "notdone", "skipped", "paused", "off", "unread" |  |
+| `habits[].today.state` | "done", "partly", "open", "notdone", "skipped", "paused", "off" |  |
 | `habits[].today.amount` | integer |  |
 | `habits[].week` | object |  |
 | `habits[].week.done` | integer |  |
@@ -85,7 +84,7 @@ It takes nothing.
 | `habits[].last30.text` | string |  |
 | `habits[].recent` | list of objects | The last 7 days, today last. |
 | `habits[].recent[].date` | string |  |
-| `habits[].recent[].state` | "done", "partly", "open", "notdone", "skipped", "paused", "off", "unread" |  |
+| `habits[].recent[].state` | "done", "partly", "open", "notdone", "skipped", "paused", "off" |  |
 | `habits[].recent[].amount` | integer |  |
 | `habits[].note` | string | Where it stands today, in one line. |
 | `notToday` | list of objects | Not due today, paused, or starting later. |
@@ -109,7 +108,7 @@ It takes nothing.
 | `notToday[].status` | "active", "paused", "stopped", "later" |  |
 | `notToday[].today` | object |  |
 | `notToday[].today.due` | boolean |  |
-| `notToday[].today.state` | "done", "partly", "open", "notdone", "skipped", "paused", "off", "unread" |  |
+| `notToday[].today.state` | "done", "partly", "open", "notdone", "skipped", "paused", "off" |  |
 | `notToday[].today.amount` | integer |  |
 | `notToday[].week` | object |  |
 | `notToday[].week.done` | integer |  |
@@ -124,7 +123,7 @@ It takes nothing.
 | `notToday[].last30.text` | string |  |
 | `notToday[].recent` | list of objects | The last 7 days, today last. |
 | `notToday[].recent[].date` | string |  |
-| `notToday[].recent[].state` | "done", "partly", "open", "notdone", "skipped", "paused", "off", "unread" |  |
+| `notToday[].recent[].state` | "done", "partly", "open", "notdone", "skipped", "paused", "off" |  |
 | `notToday[].recent[].amount` | integer |  |
 | `notToday[].note` | string | Where it stands today, in one line. |
 
@@ -168,7 +167,7 @@ It takes nothing.
 | `habits[].status` | "active", "paused", "stopped", "later" |  |
 | `habits[].today` | object |  |
 | `habits[].today.due` | boolean |  |
-| `habits[].today.state` | "done", "partly", "open", "notdone", "skipped", "paused", "off", "unread" |  |
+| `habits[].today.state` | "done", "partly", "open", "notdone", "skipped", "paused", "off" |  |
 | `habits[].today.amount` | integer |  |
 | `habits[].week` | object |  |
 | `habits[].week.done` | integer |  |
@@ -183,7 +182,7 @@ It takes nothing.
 | `habits[].last30.text` | string |  |
 | `habits[].recent` | list of objects | The last 7 days, today last. |
 | `habits[].recent[].date` | string |  |
-| `habits[].recent[].state` | "done", "partly", "open", "notdone", "skipped", "paused", "off", "unread" |  |
+| `habits[].recent[].state` | "done", "partly", "open", "notdone", "skipped", "paused", "off" |  |
 | `habits[].recent[].amount` | integer |  |
 | `habits[].note` | string | Where it stands today, in one line. |
 | `deleted` | integer | How many deleted habits can still be brought back. |
@@ -208,7 +207,7 @@ It takes nothing.
 | `stopped[].status` | "active", "paused", "stopped", "later" |  |
 | `stopped[].today` | object |  |
 | `stopped[].today.due` | boolean |  |
-| `stopped[].today.state` | "done", "partly", "open", "notdone", "skipped", "paused", "off", "unread" |  |
+| `stopped[].today.state` | "done", "partly", "open", "notdone", "skipped", "paused", "off" |  |
 | `stopped[].today.amount` | integer |  |
 | `stopped[].week` | object |  |
 | `stopped[].week.done` | integer |  |
@@ -223,7 +222,7 @@ It takes nothing.
 | `stopped[].last30.text` | string |  |
 | `stopped[].recent` | list of objects | The last 7 days, today last. |
 | `stopped[].recent[].date` | string |  |
-| `stopped[].recent[].state` | "done", "partly", "open", "notdone", "skipped", "paused", "off", "unread" |  |
+| `stopped[].recent[].state` | "done", "partly", "open", "notdone", "skipped", "paused", "off" |  |
 | `stopped[].recent[].amount` | integer |  |
 | `stopped[].note` | string | Where it stands today, in one line. |
 
@@ -272,7 +271,7 @@ const out = await ctx.invoke("habits.history.v1", {});
 | `habit.status` | "active", "paused", "stopped", "later" |  |
 | `habit.today` | object |  |
 | `habit.today.due` | boolean |  |
-| `habit.today.state` | "done", "partly", "open", "notdone", "skipped", "paused", "off", "unread" |  |
+| `habit.today.state` | "done", "partly", "open", "notdone", "skipped", "paused", "off" |  |
 | `habit.today.amount` | integer |  |
 | `habit.week` | object |  |
 | `habit.week.done` | integer |  |
@@ -287,7 +286,7 @@ const out = await ctx.invoke("habits.history.v1", {});
 | `habit.last30.text` | string |  |
 | `habit.recent` | list of objects | The last 7 days, today last. |
 | `habit.recent[].date` | string |  |
-| `habit.recent[].state` | "done", "partly", "open", "notdone", "skipped", "paused", "off", "unread" |  |
+| `habit.recent[].state` | "done", "partly", "open", "notdone", "skipped", "paused", "off" |  |
 | `habit.recent[].amount` | integer |  |
 | `habit.note` | string | Where it stands today, in one line. |
 | `best` | object |  |
@@ -298,7 +297,7 @@ const out = await ctx.invoke("habits.history.v1", {});
 | `to` | string |  |
 | `days` | list of objects | Oldest first. |
 | `days[].date` | string |  |
-| `days[].state` | "done", "partly", "open", "notdone", "skipped", "paused", "off", "unread" |  |
+| `days[].state` | "done", "partly", "open", "notdone", "skipped", "paused", "off" |  |
 | `days[].amount` | integer |  |
 | `more` | boolean | There is more before these weeks. |
 | `text` | string |  |
@@ -414,37 +413,6 @@ It takes nothing.
 | `last.what` | string |  |
 | `last.at` | integer |  |
 
-## Name habits for a link
-
-`habits.linked.items.v1`
-
-For links between items of different apps: what the habits with these keys are called and how often they are, or which habits a few words find. Those that people keep together in a team workspace or project are named to the person alone. Never how it goes, or who keeps one. Only Mini's own linking asks this. To find out more, use habits.list.v1.
-
-**Changes nothing. Nobody is asked.**
-
-```js
-const out = await ctx.invoke("habits.linked.items.v1", {});
-```
-
-**What it takes**
-
-| Field | Type | What it is |
-| --- | --- | --- |
-| `keys` | list of strings | The items to name, by their keys. One that is gone, or that the caller may not see, is left out of the answer. At most 100. |
-| `query` | string | In place of keys: words of the item's name. At most 200 characters. |
-| `limit` | integer | With query: the most to answer. 8 when left out. 1 to 20. |
-| `unattended` | boolean | Filled in by the Agent for a run that nobody is in. Leave it out. |
-
-**What comes back**
-
-| Field | Type | What it is |
-| --- | --- | --- |
-| `items` | list of objects |  |
-| `items[].key` | string |  |
-| `items[].title` | string |  |
-| `items[].kind` | string |  |
-| `items[].detail` | string |  |
-
 ## Add a habit
 
 `habits.add.v1`
@@ -498,7 +466,7 @@ const out = await ctx.invoke("habits.add.v1", { name: "Trip" });
 | `habit.status` | "active", "paused", "stopped", "later" |  |
 | `habit.today` | object |  |
 | `habit.today.due` | boolean |  |
-| `habit.today.state` | "done", "partly", "open", "notdone", "skipped", "paused", "off", "unread" |  |
+| `habit.today.state` | "done", "partly", "open", "notdone", "skipped", "paused", "off" |  |
 | `habit.today.amount` | integer |  |
 | `habit.week` | object |  |
 | `habit.week.done` | integer |  |
@@ -513,7 +481,7 @@ const out = await ctx.invoke("habits.add.v1", { name: "Trip" });
 | `habit.last30.text` | string |  |
 | `habit.recent` | list of objects | The last 7 days, today last. |
 | `habit.recent[].date` | string |  |
-| `habit.recent[].state` | "done", "partly", "open", "notdone", "skipped", "paused", "off", "unread" |  |
+| `habit.recent[].state` | "done", "partly", "open", "notdone", "skipped", "paused", "off" |  |
 | `habit.recent[].amount` | integer |  |
 | `habit.note` | string | Where it stands today, in one line. |
 
@@ -549,13 +517,6 @@ const out = await ctx.invoke("habits.update.v1", {});
 | `pausedUntil` | string | Pauses it up to this day, the first one it counts again, as YYYY-MM-DD. |
 | `pausedFrom` | string or null | The first day off, for a pause that starts later, as YYYY-MM-DD. With pausedUntil when it has an end. Left out, a pause starts today. null calls off a pause that has not begun. |
 | `stopped` | boolean | true stops tracking it and keeps its history; false takes it up again. |
-| `expected` | object | For Undo only: what the change left. If it was changed again since, nothing happens. |
-| `expected.name` | string |  |
-| `expected.from` | integer |  |
-| `expected.plan` | list |  |
-| `expected.ticksWith` | list |  |
-| `expected.stopped` | boolean |  |
-| `expected.pauses` | list |  |
 
 **What comes back**
 
@@ -582,7 +543,7 @@ const out = await ctx.invoke("habits.update.v1", {});
 | `habit.status` | "active", "paused", "stopped", "later" |  |
 | `habit.today` | object |  |
 | `habit.today.due` | boolean |  |
-| `habit.today.state` | "done", "partly", "open", "notdone", "skipped", "paused", "off", "unread" |  |
+| `habit.today.state` | "done", "partly", "open", "notdone", "skipped", "paused", "off" |  |
 | `habit.today.amount` | integer |  |
 | `habit.week` | object |  |
 | `habit.week.done` | integer |  |
@@ -597,7 +558,7 @@ const out = await ctx.invoke("habits.update.v1", {});
 | `habit.last30.text` | string |  |
 | `habit.recent` | list of objects | The last 7 days, today last. |
 | `habit.recent[].date` | string |  |
-| `habit.recent[].state` | "done", "partly", "open", "notdone", "skipped", "paused", "off", "unread" |  |
+| `habit.recent[].state` | "done", "partly", "open", "notdone", "skipped", "paused", "off" |  |
 | `habit.recent[].amount` | integer |  |
 | `habit.note` | string | Where it stands today, in one line. |
 | `undo` | object or null | How to take this change back: one of Habits' own actions and its input. Null when it was so already. |
@@ -651,7 +612,7 @@ const out = await ctx.invoke("habits.tick.v1", {});
 | `habit.status` | "active", "paused", "stopped", "later" |  |
 | `habit.today` | object |  |
 | `habit.today.due` | boolean |  |
-| `habit.today.state` | "done", "partly", "open", "notdone", "skipped", "paused", "off", "unread" |  |
+| `habit.today.state` | "done", "partly", "open", "notdone", "skipped", "paused", "off" |  |
 | `habit.today.amount` | integer |  |
 | `habit.week` | object |  |
 | `habit.week.done` | integer |  |
@@ -666,7 +627,7 @@ const out = await ctx.invoke("habits.tick.v1", {});
 | `habit.last30.text` | string |  |
 | `habit.recent` | list of objects | The last 7 days, today last. |
 | `habit.recent[].date` | string |  |
-| `habit.recent[].state` | "done", "partly", "open", "notdone", "skipped", "paused", "off", "unread" |  |
+| `habit.recent[].state` | "done", "partly", "open", "notdone", "skipped", "paused", "off" |  |
 | `habit.recent[].amount` | integer |  |
 | `habit.note` | string | Where it stands today, in one line. |
 | `undo` | object or null | How to take this change back: one of Habits' own actions and its input. Null when it was so already. |
@@ -717,7 +678,7 @@ const out = await ctx.invoke("habits.skip.v1", {});
 | `habit.status` | "active", "paused", "stopped", "later" |  |
 | `habit.today` | object |  |
 | `habit.today.due` | boolean |  |
-| `habit.today.state` | "done", "partly", "open", "notdone", "skipped", "paused", "off", "unread" |  |
+| `habit.today.state` | "done", "partly", "open", "notdone", "skipped", "paused", "off" |  |
 | `habit.today.amount` | integer |  |
 | `habit.week` | object |  |
 | `habit.week.done` | integer |  |
@@ -732,7 +693,7 @@ const out = await ctx.invoke("habits.skip.v1", {});
 | `habit.last30.text` | string |  |
 | `habit.recent` | list of objects | The last 7 days, today last. |
 | `habit.recent[].date` | string |  |
-| `habit.recent[].state` | "done", "partly", "open", "notdone", "skipped", "paused", "off", "unread" |  |
+| `habit.recent[].state` | "done", "partly", "open", "notdone", "skipped", "paused", "off" |  |
 | `habit.recent[].amount` | integer |  |
 | `habit.note` | string | Where it stands today, in one line. |
 | `undo` | object or null | How to take this change back: one of Habits' own actions and its input. Null when it was so already. |
@@ -805,7 +766,7 @@ const out = await ctx.invoke("habits.restore.v1", { id: "<its id>" });
 | `habit.status` | "active", "paused", "stopped", "later" |  |
 | `habit.today` | object |  |
 | `habit.today.due` | boolean |  |
-| `habit.today.state` | "done", "partly", "open", "notdone", "skipped", "paused", "off", "unread" |  |
+| `habit.today.state` | "done", "partly", "open", "notdone", "skipped", "paused", "off" |  |
 | `habit.today.amount` | integer |  |
 | `habit.week` | object |  |
 | `habit.week.done` | integer |  |
@@ -820,10 +781,9 @@ const out = await ctx.invoke("habits.restore.v1", { id: "<its id>" });
 | `habit.last30.text` | string |  |
 | `habit.recent` | list of objects | The last 7 days, today last. |
 | `habit.recent[].date` | string |  |
-| `habit.recent[].state` | "done", "partly", "open", "notdone", "skipped", "paused", "off", "unread" |  |
+| `habit.recent[].state` | "done", "partly", "open", "notdone", "skipped", "paused", "off" |  |
 | `habit.recent[].amount` | integer |  |
 | `habit.note` | string | Where it stands today, in one line. |
-| `undo` | object | How to take this back: run this action with this input. |
 
 ## Turn the evening reminder for habits on or off
 

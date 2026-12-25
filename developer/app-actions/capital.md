@@ -50,30 +50,7 @@ const out = await ctx.invoke("capital.hour.list.v1", {});
 | `limit` | integer | The most hours to list, 200 when left out. 1 to 5000. |
 | `expectedWorkspace` | string | Leave out unless you were given it: the workspace that must still be active, or the action is refused. |
 
-**What comes back**
-
-| Field | Type | What it is |
-| --- | --- | --- |
-| `hours` | list of objects |  |
-| `hours[].id` | string |  |
-| `hours[].date` | string | YYYY-MM-DD. |
-| `hours[].startTime` | string | HH:MM. |
-| `hours[].intention` | string | What the hour is for. |
-| `hours[].category` | string |  |
-| `hours[].workMode` | string |  |
-| `hours[].expectedOutput` | string |  |
-| `hours[].status` | string | planned or completed. |
-| `hours[].actualActivity` | string | Once it is done: what was done. |
-| `hours[].output` | string |  |
-| `hours[].score` | integer | 1 to 5. |
-| `hours[].focus` | integer | 1 to 5. |
-| `hours[].energy` | string |  |
-| `hours[].interruptions` | integer |  |
-| `hours[].notes` | string |  |
-| `hours[].followUp` | string |  |
-| `hours[].tickedOff` | boolean | Done with one tick, with no ratings. |
-| `hours[].createdAt` | string |  |
-| `hours[].updatedAt` | string |  |
+**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call <its id>`.
 
 ## List backlog items
 
@@ -93,20 +70,7 @@ const out = await ctx.invoke("capital.backlog.list.v1", {});
 | --- | --- | --- |
 | `expectedWorkspace` | string | Leave out unless you were given it: the workspace that must still be active, or the action is refused. |
 
-**What comes back**
-
-| Field | Type | What it is |
-| --- | --- | --- |
-| `backlog` | list of objects |  |
-| `backlog[].id` | string |  |
-| `backlog[].title` | string |  |
-| `backlog[].category` | string |  |
-| `backlog[].energy` | string |  |
-| `backlog[].minutes` | integer |  |
-| `backlog[].expectedOutput` | string |  |
-| `backlog[].status` | string | open or completed. |
-| `backlog[].createdAt` | string |  |
-| `backlog[].updatedAt` | string |  |
+**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call <its id>`.
 
 ## List tasks saved for the Agent
 
@@ -126,18 +90,7 @@ const out = await ctx.invoke("capital.task.list.v1", {});
 | --- | --- | --- |
 | `expectedWorkspace` | string | Leave out unless you were given it: the workspace that must still be active, or the action is refused. |
 
-**What comes back**
-
-| Field | Type | What it is |
-| --- | --- | --- |
-| `tasks` | list of objects |  |
-| `tasks[].id` | string |  |
-| `tasks[].title` | string |  |
-| `tasks[].instructions` | string |  |
-| `tasks[].status` | string |  |
-| `tasks[].statusMessage` | string |  |
-| `tasks[].createdAt` | string |  |
-| `tasks[].updatedAt` | string |  |
+**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call <its id>`.
 
 ## Sum up a week of finished hours
 
@@ -158,34 +111,7 @@ const out = await ctx.invoke("capital.analytics.weekly.v1", {});
 | `date` | string | The last of the seven days, as YYYY-MM-DD. Today when left out. |
 | `expectedWorkspace` | string | Leave out unless you were given it: the workspace that must still be active, or the action is refused. |
 
-**What comes back**
-
-| Field | Type | What it is |
-| --- | --- | --- |
-| `count` | integer | Finished hours in the seven days. |
-| `categoryCounts` | object |  |
-| `categoryCounts.Learning` | integer |  |
-| `categoryCounts.Artifact Creation` | integer |  |
-| `categoryCounts.Opportunity Development` | integer |  |
-| `categoryCounts.Automation & Leverage` | integer |  |
-| `categoryCounts.Work & Domain Depth` | integer |  |
-| `categoryCounts.Reflection & Optimization` | integer |  |
-| `averageValue` | number or null | 1 to 5, or null when none was rated. |
-| `outputCount` | integer | Hours that came to something written down. |
-| `interruptions` | integer |  |
-| `modes` | object |  |
-| `modes.human` | integer |  |
-| `modes.agent` | integer |  |
-| `modes.oversight` | integer |  |
-| `timeBands` | object |  |
-| `timeBands.morning` | integer |  |
-| `timeBands.afternoon` | integer |  |
-| `timeBands.evening` | integer |  |
-| `days` | list of objects |  |
-| `days[].date` | string | YYYY-MM-DD. |
-| `days[].hours` | integer |  |
-| `days[].leverage` | number |  |
-| `recommendation` | string |  |
+**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call <its id>`.
 
 ## Export a backup
 
@@ -205,15 +131,7 @@ const out = await ctx.invoke("capital.backup.export.v1", {});
 | --- | --- | --- |
 | `expectedWorkspace` | string | Leave out unless you were given it: the workspace that must still be active, or the action is refused. |
 
-**What comes back**
-
-| Field | Type | What it is |
-| --- | --- | --- |
-| `version` | integer |  |
-| `exportedAt` | string |  |
-| `hours` | list of objects |  |
-| `backlog` | list of objects |  |
-| `tasks` | list of objects |  |
+**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call <its id>`.
 
 ## Read the last backup import
 
@@ -233,11 +151,7 @@ const out = await ctx.invoke("capital.backup.last.v1", {});
 | --- | --- | --- |
 | `expectedWorkspace` | string | Leave out unless you were given it: the workspace that must still be active, or the action is refused. |
 
-**What comes back**
-
-| Field | Type | What it is |
-| --- | --- | --- |
-| `last` | object or null |  |
+**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call <its id>`.
 
 ## Plan an hour
 
@@ -264,32 +178,7 @@ const out = await ctx.invoke("capital.hour.plan.v1", { intention: "…", categor
 | `once` | boolean | Leave it out when the same intention is planned within that hour already. A widget sends it, so a second press on its card plans nothing. |
 | `expectedWorkspace` | string | Leave out unless you were given it: the workspace that must still be active, or the action is refused. |
 
-**What comes back**
-
-| Field | Type | What it is |
-| --- | --- | --- |
-| `hour` | object | The hour as it is now. |
-| `hour.id` | string |  |
-| `hour.date` | string | YYYY-MM-DD. |
-| `hour.startTime` | string | HH:MM. |
-| `hour.intention` | string | What the hour is for. |
-| `hour.category` | string |  |
-| `hour.workMode` | string |  |
-| `hour.expectedOutput` | string |  |
-| `hour.status` | string | planned or completed. |
-| `hour.actualActivity` | string | Once it is done: what was done. |
-| `hour.output` | string |  |
-| `hour.score` | integer | 1 to 5. |
-| `hour.focus` | integer | 1 to 5. |
-| `hour.energy` | string |  |
-| `hour.interruptions` | integer |  |
-| `hour.notes` | string |  |
-| `hour.followUp` | string |  |
-| `hour.tickedOff` | boolean | Done with one tick, with no ratings. |
-| `hour.createdAt` | string |  |
-| `hour.updatedAt` | string |  |
-| `already` | boolean | It was there already, so nothing was added. |
-| `undo` | object or null | How to take this back. Null or left out when nothing changed. |
+**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call <its id>`.
 
 ## Change a planned hour
 
@@ -316,31 +205,7 @@ const out = await ctx.invoke("capital.hour.update.v1", { id: "<its id>" });
 | `expectedOutput` | string | What should exist when the hour is over. Empty text clears it. |
 | `expectedWorkspace` | string | Leave out unless you were given it: the workspace that must still be active, or the action is refused. |
 
-**What comes back**
-
-| Field | Type | What it is |
-| --- | --- | --- |
-| `hour` | object | The hour as it is now. |
-| `hour.id` | string |  |
-| `hour.date` | string | YYYY-MM-DD. |
-| `hour.startTime` | string | HH:MM. |
-| `hour.intention` | string | What the hour is for. |
-| `hour.category` | string |  |
-| `hour.workMode` | string |  |
-| `hour.expectedOutput` | string |  |
-| `hour.status` | string | planned or completed. |
-| `hour.actualActivity` | string | Once it is done: what was done. |
-| `hour.output` | string |  |
-| `hour.score` | integer | 1 to 5. |
-| `hour.focus` | integer | 1 to 5. |
-| `hour.energy` | string |  |
-| `hour.interruptions` | integer |  |
-| `hour.notes` | string |  |
-| `hour.followUp` | string |  |
-| `hour.tickedOff` | boolean | Done with one tick, with no ratings. |
-| `hour.createdAt` | string |  |
-| `hour.updatedAt` | string |  |
-| `undo` | object or null | How to take this back. Null or left out when nothing changed. |
+**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call <its id>`.
 
 ## Close an hour
 
@@ -369,31 +234,7 @@ const out = await ctx.invoke("capital.hour.close.v1", { id: "<its id>", actualAc
 | `followUp` | string | What to do next, if anything. |
 | `expectedWorkspace` | string | Leave out unless you were given it: the workspace that must still be active, or the action is refused. |
 
-**What comes back**
-
-| Field | Type | What it is |
-| --- | --- | --- |
-| `hour` | object | The hour as it is now. |
-| `hour.id` | string |  |
-| `hour.date` | string | YYYY-MM-DD. |
-| `hour.startTime` | string | HH:MM. |
-| `hour.intention` | string | What the hour is for. |
-| `hour.category` | string |  |
-| `hour.workMode` | string |  |
-| `hour.expectedOutput` | string |  |
-| `hour.status` | string | planned or completed. |
-| `hour.actualActivity` | string | Once it is done: what was done. |
-| `hour.output` | string |  |
-| `hour.score` | integer | 1 to 5. |
-| `hour.focus` | integer | 1 to 5. |
-| `hour.energy` | string |  |
-| `hour.interruptions` | integer |  |
-| `hour.notes` | string |  |
-| `hour.followUp` | string |  |
-| `hour.tickedOff` | boolean | Done with one tick, with no ratings. |
-| `hour.createdAt` | string |  |
-| `hour.updatedAt` | string |  |
-| `undo` | object or null | How to take this back. Null or left out when nothing changed. |
+**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call <its id>`.
 
 ## Tick an hour off
 
@@ -414,31 +255,7 @@ const out = await ctx.invoke("capital.hour.done.v1", { id: "<its id>" });
 | `id` (needed) | string | The hour's id, from capital.hour.list.v1. |
 | `expectedWorkspace` | string | Leave out unless you were given it: the workspace that must still be active, or the action is refused. |
 
-**What comes back**
-
-| Field | Type | What it is |
-| --- | --- | --- |
-| `hour` | object | The hour as it is now. |
-| `hour.id` | string |  |
-| `hour.date` | string | YYYY-MM-DD. |
-| `hour.startTime` | string | HH:MM. |
-| `hour.intention` | string | What the hour is for. |
-| `hour.category` | string |  |
-| `hour.workMode` | string |  |
-| `hour.expectedOutput` | string |  |
-| `hour.status` | string | planned or completed. |
-| `hour.actualActivity` | string | Once it is done: what was done. |
-| `hour.output` | string |  |
-| `hour.score` | integer | 1 to 5. |
-| `hour.focus` | integer | 1 to 5. |
-| `hour.energy` | string |  |
-| `hour.interruptions` | integer |  |
-| `hour.notes` | string |  |
-| `hour.followUp` | string |  |
-| `hour.tickedOff` | boolean | Done with one tick, with no ratings. |
-| `hour.createdAt` | string |  |
-| `hour.updatedAt` | string |  |
-| `undo` | object or null | How to take this back. Null or left out when nothing changed. |
+**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call <its id>`.
 
 ## Take back a ticked-off hour
 
@@ -459,31 +276,7 @@ const out = await ctx.invoke("capital.hour.reopen.v1", { id: "<its id>" });
 | `id` (needed) | string | The hour's id, from capital.hour.list.v1. |
 | `expectedWorkspace` | string | Leave out unless you were given it: the workspace that must still be active, or the action is refused. |
 
-**What comes back**
-
-| Field | Type | What it is |
-| --- | --- | --- |
-| `hour` | object | The hour as it is now. |
-| `hour.id` | string |  |
-| `hour.date` | string | YYYY-MM-DD. |
-| `hour.startTime` | string | HH:MM. |
-| `hour.intention` | string | What the hour is for. |
-| `hour.category` | string |  |
-| `hour.workMode` | string |  |
-| `hour.expectedOutput` | string |  |
-| `hour.status` | string | planned or completed. |
-| `hour.actualActivity` | string | Once it is done: what was done. |
-| `hour.output` | string |  |
-| `hour.score` | integer | 1 to 5. |
-| `hour.focus` | integer | 1 to 5. |
-| `hour.energy` | string |  |
-| `hour.interruptions` | integer |  |
-| `hour.notes` | string |  |
-| `hour.followUp` | string |  |
-| `hour.tickedOff` | boolean | Done with one tick, with no ratings. |
-| `hour.createdAt` | string |  |
-| `hour.updatedAt` | string |  |
-| `undo` | object or null | How to take this back. Null or left out when nothing changed. |
+**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call <its id>`.
 
 ## Add a backlog item
 
@@ -508,22 +301,7 @@ const out = await ctx.invoke("capital.backlog.add.v1", { title: "Call the plumbe
 | `expectedOutput` | string | What should exist when it is done, if they said. |
 | `expectedWorkspace` | string | Leave out unless you were given it: the workspace that must still be active, or the action is refused. |
 
-**What comes back**
-
-| Field | Type | What it is |
-| --- | --- | --- |
-| `item` | object | The item as it is now. |
-| `item.id` | string |  |
-| `item.title` | string |  |
-| `item.category` | string |  |
-| `item.energy` | string |  |
-| `item.minutes` | integer |  |
-| `item.expectedOutput` | string |  |
-| `item.status` | string | open or completed. |
-| `item.createdAt` | string |  |
-| `item.updatedAt` | string |  |
-| `already` | boolean | It was there already, so nothing was added. |
-| `undo` | object or null | How to take this back. Null or left out when nothing changed. |
+**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call <its id>`.
 
 ## Complete a backlog item
 
@@ -544,21 +322,7 @@ const out = await ctx.invoke("capital.backlog.complete.v1", { id: "<its id>" });
 | `id` (needed) | string | The backlog item's id, from capital.backlog.list.v1. |
 | `expectedWorkspace` | string | Leave out unless you were given it: the workspace that must still be active, or the action is refused. |
 
-**What comes back**
-
-| Field | Type | What it is |
-| --- | --- | --- |
-| `item` | object | The item as it is now. |
-| `item.id` | string |  |
-| `item.title` | string |  |
-| `item.category` | string |  |
-| `item.energy` | string |  |
-| `item.minutes` | integer |  |
-| `item.expectedOutput` | string |  |
-| `item.status` | string | open or completed. |
-| `item.createdAt` | string |  |
-| `item.updatedAt` | string |  |
-| `undo` | object or null | How to take this back. Null or left out when nothing changed. |
+**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call <its id>`.
 
 ## Save a task to hand to the Agent later (does not start it)
 
@@ -580,18 +344,7 @@ const out = await ctx.invoke("capital.task.queue.v1", { title: "Call the plumber
 | `instructions` | string | What the Agent should do, in full. |
 | `expectedWorkspace` | string | Leave out unless you were given it: the workspace that must still be active, or the action is refused. |
 
-**What comes back**
-
-| Field | Type | What it is |
-| --- | --- | --- |
-| `task` | object | The task as it is now. |
-| `task.id` | string |  |
-| `task.title` | string |  |
-| `task.instructions` | string |  |
-| `task.status` | string |  |
-| `task.statusMessage` | string |  |
-| `task.createdAt` | string |  |
-| `task.updatedAt` | string |  |
+**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call <its id>`.
 
 ## Change where a saved Agent task stands
 
@@ -614,18 +367,7 @@ const out = await ctx.invoke("capital.task.update.v1", { id: "<its id>", status:
 | `statusMessage` | string | A line about it, such as what came out or what is missing. |
 | `expectedWorkspace` | string | Leave out unless you were given it: the workspace that must still be active, or the action is refused. |
 
-**What comes back**
-
-| Field | Type | What it is |
-| --- | --- | --- |
-| `task` | object | The task as it is now. |
-| `task.id` | string |  |
-| `task.title` | string |  |
-| `task.instructions` | string |  |
-| `task.status` | string |  |
-| `task.statusMessage` | string |  |
-| `task.createdAt` | string |  |
-| `task.updatedAt` | string |  |
+**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call <its id>`.
 
 ## Import a backup
 
@@ -648,19 +390,7 @@ const out = await ctx.invoke("capital.backup.import.v1", { backup: {} });
 | `name` | string | The name of the file, shown beside the way to take the import back. |
 | `expectedWorkspace` | string | Leave out unless you were given it: the workspace that must still be active, or the action is refused. |
 
-**What comes back**
-
-| Field | Type | What it is |
-| --- | --- | --- |
-| `imported` | object | How many were added. |
-| `imported.hours` | integer |  |
-| `imported.backlog` | integer |  |
-| `imported.tasks` | integer |  |
-| `skipped` | object | How many were there already. |
-| `skipped.hours` | integer |  |
-| `skipped.backlog` | integer |  |
-| `skipped.tasks` | integer |  |
-| `undo` | object or null | How to take this back. Null or left out when nothing changed. |
+**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call <its id>`.
 
 ## Take back an imported backup
 
@@ -681,14 +411,7 @@ const out = await ctx.invoke("capital.backup.undo.v1", { id: "<its id>" });
 | `id` (needed) | string | The import, from capital.backup.last.v1. |
 | `expectedWorkspace` | string | Leave out unless you were given it: the workspace that must still be active, or the action is refused. |
 
-**What comes back**
-
-| Field | Type | What it is |
-| --- | --- | --- |
-| `restored` | boolean |  |
-| `removed` | integer |  |
-| `kept` | integer | Changed since, so they stay. |
-| `message` | string |  |
+**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call <its id>`.
 
 ## Delete one planned hour
 
@@ -710,12 +433,7 @@ const out = await ctx.invoke("capital.hour.delete.v1", { id: "<its id>" });
 | `expectedWorkspace` | string | Leave out unless you were given it: the workspace that must still be active, or the action is refused. |
 | `expectedUpdatedAt` | string | The updatedAt the record had when this was read; the change is refused if it changed since. |
 
-**What comes back**
-
-| Field | Type | What it is |
-| --- | --- | --- |
-| `deleted` | boolean | False when it was gone already. |
-| `undo` | object or null | How to take this back. Null or left out when nothing changed. |
+**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call <its id>`.
 
 ## Put an hour back
 
@@ -737,32 +455,7 @@ const out = await ctx.invoke("capital.hour.restore.v1", { hour: {} });
 | `expectedUpdatedAt` | string | When given, the record must still have this updatedAt and is put back as given; when left out, nothing may have its place yet. |
 | `expectedWorkspace` | string | Leave out unless you were given it: the workspace that must still be active, or the action is refused. |
 
-**What comes back**
-
-| Field | Type | What it is |
-| --- | --- | --- |
-| `hour` | object | The hour as it is now. |
-| `hour.id` | string |  |
-| `hour.date` | string | YYYY-MM-DD. |
-| `hour.startTime` | string | HH:MM. |
-| `hour.intention` | string | What the hour is for. |
-| `hour.category` | string |  |
-| `hour.workMode` | string |  |
-| `hour.expectedOutput` | string |  |
-| `hour.status` | string | planned or completed. |
-| `hour.actualActivity` | string | Once it is done: what was done. |
-| `hour.output` | string |  |
-| `hour.score` | integer | 1 to 5. |
-| `hour.focus` | integer | 1 to 5. |
-| `hour.energy` | string |  |
-| `hour.interruptions` | integer |  |
-| `hour.notes` | string |  |
-| `hour.followUp` | string |  |
-| `hour.tickedOff` | boolean | Done with one tick, with no ratings. |
-| `hour.createdAt` | string |  |
-| `hour.updatedAt` | string |  |
-| `restored` | boolean | False when it was there already. |
-| `undo` | object or null | How to take this back. Null or left out when nothing changed. |
+**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call <its id>`.
 
 ## Delete a backlog item
 
@@ -784,12 +477,7 @@ const out = await ctx.invoke("capital.backlog.delete.v1", { id: "<its id>" });
 | `expectedWorkspace` | string | Leave out unless you were given it: the workspace that must still be active, or the action is refused. |
 | `expectedUpdatedAt` | string | The updatedAt the record had when this was read; the change is refused if it changed since. |
 
-**What comes back**
-
-| Field | Type | What it is |
-| --- | --- | --- |
-| `deleted` | boolean | False when it was gone already. |
-| `undo` | object or null | How to take this back. Null or left out when nothing changed. |
+**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call <its id>`.
 
 ## Put a backlog item back
 
@@ -811,22 +499,7 @@ const out = await ctx.invoke("capital.backlog.restore.v1", { item: {} });
 | `expectedUpdatedAt` | string | When given, the record must still have this updatedAt and is put back as given; when left out, nothing may have its place yet. |
 | `expectedWorkspace` | string | Leave out unless you were given it: the workspace that must still be active, or the action is refused. |
 
-**What comes back**
-
-| Field | Type | What it is |
-| --- | --- | --- |
-| `item` | object | The item as it is now. |
-| `item.id` | string |  |
-| `item.title` | string |  |
-| `item.category` | string |  |
-| `item.energy` | string |  |
-| `item.minutes` | integer |  |
-| `item.expectedOutput` | string |  |
-| `item.status` | string | open or completed. |
-| `item.createdAt` | string |  |
-| `item.updatedAt` | string |  |
-| `restored` | boolean | False when it was there already. |
-| `undo` | object or null | How to take this back. Null or left out when nothing changed. |
+**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call <its id>`.
 
 ## Change a backlog item
 
@@ -853,21 +526,7 @@ const out = await ctx.invoke("capital.backlog.update.v1", { id: "<its id>" });
 | `expectedOutput` | string | What should exist when it is done. |
 | `status` | "open", "completed" | open puts it back on the backlog; completed marks it done. |
 
-**What comes back**
-
-| Field | Type | What it is |
-| --- | --- | --- |
-| `item` | object | The item as it is now. |
-| `item.id` | string |  |
-| `item.title` | string |  |
-| `item.category` | string |  |
-| `item.energy` | string |  |
-| `item.minutes` | integer |  |
-| `item.expectedOutput` | string |  |
-| `item.status` | string | open or completed. |
-| `item.createdAt` | string |  |
-| `item.updatedAt` | string |  |
-| `undo` | object or null | How to take this back. Null or left out when nothing changed. |
+**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call <its id>`.
 
 ## Share to Board
 

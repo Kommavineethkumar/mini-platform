@@ -10,10 +10,8 @@ Makes a QR code from a link, some text, your Wi-Fi, a contact or a UPI payment. 
 | [List saved QR codes](#list-saved-qr-codes) | Lists the QR codes the person saved, newest first. | Reads |
 | [Save a QR code](#save-a-qr-code) | Keeps a QR code under a name on this computer, so it can be shown again. | Changes |
 | [Change a saved QR code](#change-a-saved-qr-code) | Changes a saved QR code, such as a new Wi-Fi password or another name, and keeps the rest as it was. | Changes |
-| [Bring back a QR code](#bring-back-a-qr-code) | Brings back a QR code deleted within the last day, or puts one back as it was before its last change; then the change before that one can be taken back. | Changes |
+| [Bring back a QR code](#bring-back-a-qr-code) | Brings back a QR code deleted within the last day, or puts one back as it was before its last change. | Changes |
 | [Delete a saved QR code](#delete-a-saved-qr-code) | Deletes a saved QR code. | Deletes |
-
-**You can hand things to it** without naming the app, with `mini.intents.send` ([how](../integrating.md#intents-send-to)): `share.url` (Make a QR code) and `share.text` (Make a QR code).
 
 ## Draw a QR code
 
@@ -127,13 +125,12 @@ const out = await ctx.invoke("qrcodes.save.v1", {});
 
 | Field | Type | What it is |
 | --- | --- | --- |
-| `already` | boolean | It was there already, so nothing was added. undo is null then. |
 | `code` | object |  |
 | `code.id` | string |  |
 | `code.name` | string |  |
 | `code.kind` | "text", "wifi", "contact", "phone", "email", "sms", "upi" |  |
 | `code.detail` | string | Like “Wi-Fi · Home”. A Wi-Fi password is never in it. |
-| `undo` | object or null | How to take this change back: one of this app's own actions and its input, with what it does in words. |
+| `undo` | object | How to take this change back: one of this app's own actions and its input, with what it does in words. |
 
 ## Change a saved QR code
 
@@ -185,7 +182,7 @@ const out = await ctx.invoke("qrcodes.change.v1", { id: "<its id>" });
 
 `qrcodes.restore.v1`
 
-Brings back a QR code deleted within the last day, or puts one back as it was before its last change; then the change before that one can be taken back.
+Brings back a QR code deleted within the last day, or puts one back as it was before its last change.
 
 **Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.**
 
@@ -198,7 +195,6 @@ const out = await ctx.invoke("qrcodes.restore.v1", { id: "<its id>" });
 | Field | Type | What it is |
 | --- | --- | --- |
 | `id` (needed) | string | Its id, from the answer of the delete or the change. |
-| `change` | string | Which change or delete to take back, from its undo; the last one when left out. |
 
 **What comes back**
 

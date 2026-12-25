@@ -11,7 +11,6 @@ Write an invoice in a minute, print it or save it as a PDF, and see who still ha
 | [See the details for invoices](#see-the-details-for-invoices) | Returns the person's name, address and how to pay them, the next number, the usual tax and currency, and the clients that are kept. | Reads |
 | [Read a logo](#read-a-logo) | Returns the picture behind the logo of an invoice, for drawing it. | Reads |
 | [Add up a year of invoices](#add-up-a-year-of-invoices) | Returns what was invoiced or paid in a year, before tax, each tax and in all, for each currency by itself. | Reads |
-| [Name invoices for a link](#name-invoices-for-a-link) | For links between items of different apps: what the invoices with these keys are called, or which invoices a few words find. | Reads |
 | [Make a draft invoice](#make-a-draft-invoice) | Writes a new invoice as a draft, with the next number. | Changes |
 | [Change an invoice](#change-an-invoice) | Changes a draft: only what stands in “set”. | Changes |
 | [Mark an invoice as sent](#mark-an-invoice-as-sent) | Notes that the person sent an invoice themselves. | Changes |
@@ -273,37 +272,6 @@ const out = await ctx.invoke("invoices.year.v1", {});
 | `file.name` | string |  |
 | `file.text` | string |  |
 
-## Name invoices for a link
-
-`invoices.linked.items.v1`
-
-For links between items of different apps: what the invoices with these keys are called, or which invoices a few words find. Never an amount. Only Mini's own linking asks this. To find out more, use invoices.get.v1.
-
-**Changes nothing. Nobody is asked.**
-
-```js
-const out = await ctx.invoke("invoices.linked.items.v1", {});
-```
-
-**What it takes**
-
-| Field | Type | What it is |
-| --- | --- | --- |
-| `keys` | list of strings | The items to name, by their keys. One that is gone, or that the caller may not see, is left out of the answer. At most 100. |
-| `query` | string | In place of keys: words of the item's name. At most 200 characters. |
-| `limit` | integer | With query: the most to answer. 8 when left out. 1 to 20. |
-| `unattended` | boolean | Filled in by the Agent for a run that nobody is in. Leave it out. |
-
-**What comes back**
-
-| Field | Type | What it is |
-| --- | --- | --- |
-| `items` | list of objects |  |
-| `items[].key` | string |  |
-| `items[].title` | string |  |
-| `items[].kind` | string |  |
-| `items[].detail` | string |  |
-
 ## Make a draft invoice
 
 `invoices.create.v1`
@@ -343,7 +311,6 @@ const out = await ctx.invoke("invoices.create.v1", {});
 
 | Field | Type | What it is |
 | --- | --- | --- |
-| `already` | boolean | It was there already, so nothing was added. undo is null then. |
 | `invoice` | object |  |
 | `invoice.id` | string |  |
 | `invoice.number` | string |  |
@@ -397,7 +364,7 @@ const out = await ctx.invoke("invoices.create.v1", {});
 | `invoice.text` | string | The whole invoice as plain text, for an email. |
 | `message` | string |  |
 | `detail` | string | One more sentence, like what happens to its number. |
-| `undo` | object or null | How to take this change back: Mini offers it on the person's press. |
+| `undo` | object | How to take this change back: Mini offers it on the person's press. |
 
 ## Change an invoice
 
@@ -929,15 +896,14 @@ Takes back one of the last changes, by the token its answer gave. Refused once t
 **Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.**
 
 ```js
-const out = await ctx.invoke("invoices.undo.v1", {});
+const out = await ctx.invoke("invoices.undo.v1", { token: "…" });
 ```
 
 **What it takes**
 
 | Field | Type | What it is |
 | --- | --- | --- |
-| `change` | string | Which change, from its answer. |
-| `token` | string |  |
+| `token` (needed) | string |  |
 
 **What comes back**
 

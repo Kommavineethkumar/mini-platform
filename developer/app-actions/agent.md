@@ -10,7 +10,7 @@ Mini's built-in agent. Chat with it, and it uses your installed apps' actions to
 | [Bot run ledger](#bot-run-ledger) | Lists a bot's recent runs (newest first: what fired it, how it ended, steps, tokens, escalation, handoffs) with its health and telemetry (success, average and p95 run time, average tokens, escalations) and when its schedule triggers fire next. | Reads |
 | [Export bots as a pack](#export-bots-as-a-pack) | Exports bots as a portable .bot.json pack (mini.bot-pack/v2): settings, triggers, handoffs between them (by slug), test cases and optionally their working memory. | Reads |
 | [Export an agent chat as Markdown](#export-an-agent-chat-as-markdown) | Returns a chat as Markdown text: its title and day, each turn under who said it, each run's actions as one short line, and the names of what was attached (never their contents). | Reads |
-| [Get one agent run](#get-one-agent-run) | The status of a run and, once it has finished, the plain text of its answer (so Voice can speak it) and the files it wrote; an app that is not Mini's own gets them for a chat it started, and else only how the run stands. | Reads |
+| [Get one agent run](#get-one-agent-run) | The status of a run and, once it has finished, the plain text of its answer (so Voice can speak it) and the files it wrote. | Reads |
 | [List agent runs](#list-agent-runs) | Recent runs of Mini's agent with status, step count and tokens. | Reads |
 | [List agent conversations](#list-agent-conversations) | Conversations with Mini's agent, newest first. | Reads |
 | [Search agent conversations](#search-agent-conversations) | Full-text search of conversations with Mini's agent: every word in the title or the messages. | Reads |
@@ -37,7 +37,7 @@ Mini's built-in agent. Chat with it, and it uses your installed apps' actions to
 | [Import a bot pack](#import-a-bot-pack) | Imports a .bot.json pack (mini.bot-pack/v2, or a Builder v1 pack or bot). | Changes |
 | [Hand several sub-tasks to fresh agents](#hand-several-sub-tasks-to-fresh-agents) | Runs 2 to 4 self-contained sub-tasks, each with a clean context, and returns every report. | Changes |
 | [Fork an agent chat](#fork-an-agent-chat) | Copies a chat, up to one of its items or whole, into a new chat in the same project. | Changes |
-| [Steer the agent's run](#steer-the-agents-run) | Sends a new message to a running task, which takes it at its next step as if the person had typed it, so another app may not send one. | Changes |
+| [Steer the agent's run](#steer-the-agents-run) | Sends a new message to a running task, which takes it at its next step as if the person had typed it. | Changes |
 | [Send board edits to a run](#send-board-edits-to-a-run) | Live board: tells a running task what people changed on its Canvas board. | Changes |
 | [Remember something](#remember-something) | Saves one short item to the agent's memory: a fact, a preference, a procedure (how the person likes something done) or an episode. | Changes |
 | [Forget something](#forget-something) | Removes an item (or a remembered task) from the agent's memory, by id or by its words. | Changes |
@@ -278,7 +278,7 @@ const out = await ctx.invoke("agent.chat.export.v1", { conversationId: "<its id>
 
 `agent.run.get.v1`
 
-The status of a run and, once it has finished, the plain text of its answer (so Voice can speak it) and the files it wrote; an app that is not Mini's own gets them for a chat it started, and else only how the run stands. While it runs: its status, step count and, with card, its progress.
+The status of a run and, once it has finished, the plain text of its answer (so Voice can speak it) and the files it wrote. While it runs: its status, step count and, with card, its progress.
 
 **Changes nothing. Nobody is asked.**
 
@@ -379,7 +379,7 @@ const out = await ctx.invoke("agent.conversations.list.v1", {});
 
 `agent.conversations.search.v1`
 
-Full-text search of conversations with Mini's agent: every word in the title or the messages. Title hits first, then newest first. Each hit has a preview snippet showing the matched words (left out for an app that is not Mini's own). Give since and/or until to look only at chats last updated in a window of dates; with a window and no words every chat in it is listed. When Mini's own agent calls this it is a look back at the person's earlier chats: never a bot, mail, task, private or Room chat, never the chat it is in, at most 10 hits, and the words come back as untrusted data.
+Full-text search of conversations with Mini's agent: every word in the title or the messages. Title hits first, then newest first. Each hit has a preview snippet showing the matched words. Give since and/or until to look only at chats last updated in a window of dates; with a window and no words every chat in it is listed. When Mini's own agent calls this it is a look back at the person's earlier chats: never a bot, mail, task, private or Room chat, never the chat it is in, at most 10 hits, and the words come back as untrusted data.
 
 **Changes nothing. Nobody is asked.**
 
@@ -950,7 +950,7 @@ const out = await ctx.invoke("agent.ask.v1", { prompt: "…" });
 | --- | --- | --- |
 | `prompt` (needed) | string | What the agent should do or answer. |
 | `maxSteps` | integer | Most tool calls before it stops. Defaults to the app setting. 1 to 100. |
-| `conversationId` | string | Continue an existing conversation. An app that is not Mini's own may continue only one that it started. |
+| `conversationId` | string | Continue an existing conversation. |
 | `model` | string | Model id from model/models. Defaults to the app setting. |
 | `mode` | "ask", "read", "full" | A stricter mode than the person's setting for this run (a looser one is ignored). |
 | `live` | boolean | For the person's own window only: keep the answer readable while it is written (agent.run.get.v1 with live). Ignored for any other caller. |
@@ -958,7 +958,6 @@ const out = await ctx.invoke("agent.ask.v1", { prompt: "…" });
 | `interactionMode` | "act", "plan", "review" | act (default) does the task; plan writes a plan and changes nothing; review reports findings and changes nothing. |
 | `dryRun` | boolean | Write and send nothing: the answer says what the run would have done. |
 | `triggerSource` | string | What started the run when it was not a person (a trigger id, webhook, heartbeat). At most 200 characters. |
-| `startedBy` | "app" | Set by Recipes when another app started the recipe: the run then goes without the team's actions and private content, as that app's own ask does. |
 | `fallbackModel` | string | Backup model for when the run's model is busy or down. Used only when it is from the same AI service or is the backup chosen in Settings; else that one. |
 | `handoffDepth` | integer | How many bot-to-bot handoffs led to this run. 0 to 8. |
 | `attachments` | list of objects | Files for this turn. Only the owner's own caller may pass them. At most 6, 6 MiB in all once decoded. Images (PNG, JPEG, WebP, GIF) up to 4 MiB each; plain text (text/*, JSON, XML, YAML, TOML, CSV) up to 256 KiB each, of which the model sees the first 40,000 characters. PDF is not supported. The model is told the content is untrusted data. At most 6. |
@@ -1408,7 +1407,7 @@ const out = await ctx.invoke("agent.chat.fork.v1", { conversationId: "<its id>" 
 
 `agent.run.steer.v1`
 
-Sends a new message to a running task, which takes it at its next step as if the person had typed it, so another app may not send one. A pause or steer still waiting is kept. Pass an id to make a retried call deliver once.
+Sends a new message to a running task, which takes it at its next step as if the person had typed it. A pause or steer still waiting is kept. Pass an id to make a retried call deliver once.
 
 **Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.**
 

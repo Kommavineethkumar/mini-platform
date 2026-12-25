@@ -13,7 +13,7 @@ Remembers what you own: where it is, its serial number and warranty, and who bor
 | [List all belongings](#list-all-belongings) | Everything the Belongings view shows at once: all things, how many are lent or under warranty, and the places. | Reads |
 | [List deleted belongings](#list-deleted-belongings) | Lists the things and photos deleted in the last 30 days, which can still be brought back. | Reads |
 | [See the last import of belongings](#see-the-last-import-of-belongings) | Tells which file was imported last and how many things it added, or that there is none to take back. | Reads |
-| [Name belongings for a link](#name-belongings-for-a-link) | For links between items of different apps: what the things with these keys are called and where they are kept, or which things a few words find: the person's own, and what the team in front shares. | Reads |
+| [Name belongings for a link](#name-belongings-for-a-link) | For links between items of different apps: what the person's things with these keys are called and where they are kept, or which things a few words find. | Reads |
 | [See what the team shares](#see-what-the-team-shares) | Lists the things the team in front shares, like a projector, a camera or test phones: who has each one and until when, whether one does not work, where it is kept, who looks after it, who booked it for which days and who asked for it. | Reads |
 | [Add a belonging](#add-a-belonging) | Writes down something the person owns. | Changes |
 | [Change a belonging](#change-a-belonging) | Changes what is written down about one thing, like where it is kept or its serial number. | Changes |
@@ -314,7 +314,7 @@ It takes nothing.
 
 `belongings.linked.items.v1`
 
-For links between items of different apps: what the things with these keys are called and where they are kept, or which things a few words find: the person's own, and what the team in front shares. Never a price, a serial number or who has a thing. Only Mini's own linking asks this. To find out more, use belongings.get.v1, or belongings.shared.v1 for the team's.
+For links between items of different apps: what the person's things with these keys are called and where they are kept, or which things a few words find. Never a price or a serial number, and never what a team shares. Only Mini's own linking asks this. To find out more, use belongings.get.v1.
 
 **Changes nothing. Nobody is asked.**
 
@@ -491,7 +491,6 @@ const out = await ctx.invoke("belongings.update.v1", { id: "<its id>" });
 | `warrantyMonths` | integer | How long the warranty is, in months from the day it was bought: 24 for 2 years. Needs “bought”. 0 to 600. |
 | `warrantyUntil` | string | Or the last day itself, YYYY-MM-DD. |
 | `notes` | string | Anything else worth knowing. At most 4000 characters. |
-| `expected` | object | For Undo only: what the change left. If it was changed again since, nothing happens. |
 
 **What comes back**
 
@@ -545,7 +544,6 @@ const out = await ctx.invoke("belongings.lend.v1", { to: "…" });
 | `since` | string | The day it was lent: YYYY-MM-DD, “today” (the default) or “yesterday”. |
 | `back` | string | The day it should be back, YYYY-MM-DD. |
 | `change` | boolean | Correct the loan it has now. |
-| `expected` | object | For Undo only: what the change left. If it was changed again since, nothing happens. |
 
 **What comes back**
 
@@ -597,7 +595,6 @@ const out = await ctx.invoke("belongings.returned.v1", {});
 | `name` | string | Its name, or enough words of its name, maker and model to fit only one, like “bosch washing”. At most 200 characters. |
 | `on` | string | The day it came back: YYYY-MM-DD, “today” (the default) or “yesterday”. |
 | `mistake` | boolean | It was never lent: takes the loan away without keeping it. |
-| `loan` | object | For Undo only: the loan that was shown. If it was lent out again since, nothing happens. |
 
 **What comes back**
 
@@ -851,7 +848,6 @@ const out = await ctx.invoke("belongings.restore.v1", { id: "<its id>" });
 | Field | Type | What it is |
 | --- | --- | --- |
 | `name` | string |  |
-| `undo` | object | How to take this back: run this action with this input. |
 
 ## Import a list of belongings
 

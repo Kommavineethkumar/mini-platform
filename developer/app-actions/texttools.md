@@ -10,8 +10,6 @@ Tidy, sort, count, compare and change a longer text, and see the result at once.
 | [Count the words in a text](#count-the-words-in-a-text) | Counts words, characters, sentences and lines, says how long the text takes to read, and names its longest words. | Reads |
 | [Compare two texts](#compare-two-texts) | Says which words were added and which were taken away between two texts. | Reads |
 
-**You can hand things to it** without naming the app, with `mini.intents.send` ([how](../integrating.md#intents-send-to)): `share.text` (Tidy or change this text).
-
 ## Change a text in steps
 
 `texttools.change.v1`
@@ -30,7 +28,7 @@ const out = await ctx.invoke("texttools.change.v1", { text: "Call the plumber", 
 | --- | --- | --- |
 | `text` (needed) | string | The text to change. At most 200000 characters. |
 | `steps` (needed) | list of objects | What to do, in order. At most 20. |
-| `steps[].do` | "spaces", "blank", "join", "straight", "curly", "sort", "flip", "unique", "number", "unmark", "comma", "split", "keep", "sentence", "title", "upper", "lower", "replace" | spaces: takes out extra spaces and spare empty lines. blank: removes empty lines. join: joins lines a PDF or an email broke, and keeps paragraphs and lists. straight, curly: quote marks. sort: lines A to Z. flip: last line first, so Z to A after sort. unique: removes repeated lines, whatever their capitals. number: numbers the lines. unmark: takes numbers, bullets and boxes to tick off the lines. comma: lines to one comma list. split: a comma list to lines. keep: only lines with the words in find. sentence, title, upper, lower: capital letters; links stay as they are. replace: every find becomes with. |
+| `steps[].do` | "spaces", "blank", "join", "straight", "curly", "sort", "unique", "number", "unmark", "comma", "split", "keep", "sentence", "title", "upper", "lower", "replace" | spaces: takes out extra spaces and spare empty lines. blank: removes empty lines. join: joins lines a PDF or an email broke, and keeps paragraphs and lists. straight, curly: quote marks. sort: lines A to Z. unique: removes repeated lines, whatever their capitals. number: numbers the lines. unmark: takes numbers, bullets and boxes to tick off the lines. comma: lines to one comma list. split: a comma list to lines. keep: only lines with the words in find. sentence, title, upper, lower: capital letters; links stay as they are. replace: every find becomes with. |
 | `steps[].find` | string | For keep and replace: the plain words to look for. Capitals do not count. At most 500 characters. |
 | `steps[].with` | string | For replace: what comes in their place. Empty takes them away. At most 500 characters. |
 | `steps[].wholeWords` | boolean | For keep and replace: only where it is a whole word, so that “art” does not match “start”. |

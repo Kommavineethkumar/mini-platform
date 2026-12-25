@@ -10,7 +10,7 @@ Remembers when you last did the things that come round again, and says what is d
 | [See the shared chores](#see-the-shared-chores) | Lists the chores the team in front shares: when each is due, whose turn it is, who did it last and who is away. | Reads |
 | [See when a chore was last done](#see-when-a-chore-was-last-done) | Says when one chore was last done, when it is next due, and the dates before with their notes. | Reads |
 | [List deleted chores](#list-deleted-chores) | Lists the chores that were deleted and can still be brought back. | Reads |
-| [Name chores for a link](#name-chores-for-a-link) | For links between items of different apps: what the chores with these keys are called, or which chores a few words find: the person's own, and the ones the team in front shares. | Reads |
+| [Name chores for a link](#name-chores-for-a-link) | For links between items of different apps: what the person's own chores with these keys are called and when they are due, or which chores a few words find. | Reads |
 | [Export the chores](#export-the-chores) | Returns every chore as a file: csv for a spreadsheet, with every day it was done, which chores.import.v1 reads back exactly, or ics for a calendar, with each chore once on the day it is due next. | Reads |
 | [Check a list of chores before importing](#check-a-list-of-chores-before-importing) | Says what importing a CSV file would add, which chores are already here and which rows are left out and why. | Reads |
 | [See the last import](#see-the-last-import) | The last file that was imported and can still be taken back, when there is one. | Reads |
@@ -25,8 +25,6 @@ Remembers when you last did the things that come round again, and says what is d
 | [Import a list of chores](#import-a-list-of-chores) | Adds the chores of a CSV file that Chores made, or of any list with a name and how often, and when it was last done and where when it has them. | Changes |
 | [Take back an import](#take-back-an-import) | Removes the chores one import added. | Changes |
 | [Turn the morning reminder for chores on or off](#turn-the-morning-reminder-for-chores-on-or-off) | Turns Chores' own morning reminder on or off, and sets its time. | Changes |
-| [Change a shared chore](#change-a-shared-chore) | Changes a chore the team shares, for the person: mark it done, put it off, say they are doing it now, ask for help or offer it, pass their turn on, take turns, leave a note, or say which days they are away. | Sends |
-| [Add a shared chore](#add-a-shared-chore) | Adds a chore to the list that the team in front shares, like “take out the bins” every week. | Sends |
 | [Delete a chore](#delete-a-chore) | Deletes a chore with its history. | Deletes |
 
 **It answers `dates.items`**: its dates, which Schedule shows ([how](../dates-items.md)).
@@ -84,7 +82,7 @@ const out = await ctx.invoke("chores.list.v1", {});
 
 `chores.team.v1`
 
-Lists the chores the team in front shares: when each is due, whose turn it is, who did it last and who is away. Use this when the person asks whose turn it is, what is due for the team or who did something last. It is read from the copy on this computer, so give the day in “readOn” when it is not today. To change one, use “chores.team.change.v1”. The person's own chores are in “chores.list.v1”.
+Lists the chores the team in front shares: when each is due, whose turn it is, who did it last and who is away. Use this when the person asks whose turn it is, what is due for the team or who did something last. It is read from the copy on this computer, so give the day in “readOn” when it is not today. It changes nothing: a shared chore is marked done in Chores itself. The person's own chores are in “chores.list.v1”.
 
 **Changes nothing. Nobody is asked.**
 
@@ -213,7 +211,7 @@ It takes nothing.
 
 `chores.linked.items.v1`
 
-For links between items of different apps: what the chores with these keys are called, or which chores a few words find: the person's own, and the ones the team in front shares. Only Mini's own linking asks this. To find out more, use chores.last.v1, or chores.team.v1 for the team's.
+For links between items of different apps: what the person's own chores with these keys are called and when they are due, or which chores a few words find. Never a shared chore of the team. Only Mini's own linking asks this. To find out more, use chores.last.v1.
 
 **Changes nothing. Nobody is asked.**
 
@@ -508,7 +506,6 @@ const out = await ctx.invoke("chores.update.v1", { id: "<its id>" });
 | `notes` | string | Part number, how to do it. At most 4000 characters. |
 | `months` | list of integers | Only in these months, 1 (January) to 12. Empty or left out: all year. |
 | `paused` | boolean | True: it is never due until it is turned on again. |
-| `expected` | object | For Undo only: what the change left. If it was changed again since, nothing happens. |
 
 **What comes back**
 
@@ -790,138 +787,6 @@ const out = await ctx.invoke("chores.reminder.set.v1", { on: true });
 | `time` | string | The time it is set to, like 09:00, also while it is off. |
 | `message` | string |  |
 | `undo` | object or null | How to take this change back: one of Chores' own actions and its input, with what it does. Null when it was so already. |
-
-## Change a shared chore
-
-`chores.team.change.v1`
-
-Changes a chore the team shares, for the person: mark it done, put it off, say they are doing it now, ask for help or offer it, pass their turn on, take turns, leave a note, or say which days they are away. Use this when the chore is in “chores.team.v1”. Everyone in the workspace or project sees it at once. For the person's own chores use “chores.done.v1” and “chores.putoff.v1”.
-
-**Something leaves the computer, or a service or other people are reached. The person is not asked when your app calls it, unless they made a rule; an agent asks first.** Answered by the app's own screen, so it needs a Mini window; Mini opens the screen out of sight when it is not open.
-
-```js
-const out = await ctx.invoke("chores.team.change.v1", { do: "done" });
-```
-
-**What it takes**
-
-| Field | Type | What it is |
-| --- | --- | --- |
-| `do` (needed) | "done", "not-done", "put-off", "not-put-off", "on-it", "not-on-it", "ask-for-help", "stop-asking", "help", "stop-helping", "leave-note", "remove-note", "join", "leave", "pass-turn", "away", "not-away" | Each “not-”, “stop-” or “remove-” takes back the person's own word. “away” and “not-away” are for all chores, so they need no name. |
-| `name` | string | The chore's name, or enough words of it to fit only one. At most 200 characters. |
-| `key` | string | The chore's key from “chores.team.v1”, in place of the name. At most 40 characters. |
-| `date` | string | For done and not-done: the day, YYYY-MM-DD, or “today” or “yesterday”. Left out: today. For put-off, in place of “by”: a day after today, YYYY-MM-DD. At most 10 characters. |
-| `note` | string | For done, ask-for-help and leave-note: the person's own words, which the team reads. At most 300 characters. |
-| `by` | "few-days", "week", "month" | For put-off: how long. A few days is three. |
-| `person` | string | For pass-turn: who gets it, one of those who take turns. At most 200 characters. |
-| `from` | string | For away: the first day away, YYYY-MM-DD. Left out: today. At most 10 characters. |
-| `until` | string | For away: the day they are back, YYYY-MM-DD. At most 10 characters. |
-
-**What comes back**
-
-| Field | Type | What it is |
-| --- | --- | --- |
-| `message` | string | What was changed, in a sentence or two. |
-| `place` | string | The workspace or project that shares the chore. |
-| `chore` | object |  |
-| `chore.key` | string |  |
-| `chore.name` | string |  |
-| `chore.status` | "due", "soon", "later", "paused" |  |
-| `chore.pausedBy` | string | Who paused it, “You” for the person. It is due for nobody until someone turns it on again. |
-| `chore.when` | string | In words, like “due 3 days ago”. |
-| `chore.howOften` | string | Like “every week”. |
-| `chore.due` | string | The day it is next due, YYYY-MM-DD. |
-| `chore.lastDone` | string | YYYY-MM-DD. |
-| `chore.lastDoneBy` | list of strings | “You” for the person. |
-| `chore.turn` | string | Whose turn it is, “You” for the person. Missing when nobody takes turns on it or all of them are away. |
-| `chore.onItNow` | string | Who has begun with it today, “You” for the person, so nobody else needs to. |
-| `chore.asksForHand` | object | Whoever has the turn asks someone else to do it this time, and nobody has offered yet. |
-| `chore.asksForHand.name` | string |  |
-| `chore.asksForHand.note` | string | Their own words with it. |
-| `chore.doneFor` | string | Who asked, when “turn” does it for them this time. |
-| `chore.notesForNext` | list of objects | What people left for whoever does it next. |
-| `chore.notesForNext[].name` | string | Who wrote it, “You” for the person. |
-| `chore.notesForNext[].note` | string | Their own words. |
-| `chore.takeTurns` | list of strings | Everyone who takes turns, whoever is next first. |
-| `chore.next` | list of objects | Whose turn it is the next times it is due, if it is done on each of these days. |
-| `chore.next[].day` | string | YYYY-MM-DD. |
-| `chore.next[].who` | string | “You” for the person. |
-| `chore.away` | list of objects | Those who take turns but are away now. |
-| `chore.away[].name` | string |  |
-| `chore.away[].back` | string | The day they are back, YYYY-MM-DD. |
-| `chore.parts` | list of objects | What it takes, for a chore that several people do together. |
-| `chore.parts[].name` | string |  |
-| `chore.parts[].doneBy` | list of strings | Who did it this time, “You” for the person. Missing while nobody has. |
-| `chore.place` | string | Like Kitchen. |
-| `chore.notes` | string |  |
-| `untrusted` | object |  |
-| `untrusted.source` | string |  |
-| `untrusted.notice` | string |  |
-
-## Add a shared chore
-
-`chores.team.add.v1`
-
-Adds a chore to the list that the team in front shares, like “take out the bins” every week. Use this when the person says it is for everyone in the team, the flat or the family. Everyone in the workspace or project sees it at once, and nobody takes turns on it until they join. For a chore of the person's own use “chores.add.v1”.
-
-**Something leaves the computer, or a service or other people are reached. The person is not asked when your app calls it, unless they made a rule; an agent asks first.** Answered by the app's own screen, so it needs a Mini window; Mini opens the screen out of sight when it is not open.
-
-```js
-const out = await ctx.invoke("chores.team.add.v1", { name: "Trip", rhythm: "…" });
-```
-
-**What it takes**
-
-| Field | Type | What it is |
-| --- | --- | --- |
-| `name` (needed) | string | What needs doing, like “Change the water filter”. At most 200 characters. |
-| `rhythm` (needed) | string | How often, like “every 3 months”, “every 2 weeks”, “weekly” or “yearly”. At most 40 characters. |
-| `place` | string | A place or group, like Kitchen or Car. At most 200 characters. |
-| `notes` | string | Part number, how to do it. At most 4000 characters. |
-| `months` | list of integers | Only in these months, 1 (January) to 12. Empty or left out: all year. |
-| `lastDone` | string | The day it was last done as YYYY-MM-DD, or “today” or “yesterday”. Left out or “unknown”: it is due as “not done yet”. |
-| `parts` | list of strings | What it takes, when several people do it together, each a few words. At most 12. |
-
-**What comes back**
-
-| Field | Type | What it is |
-| --- | --- | --- |
-| `message` | string | What was changed, in a sentence or two. |
-| `place` | string | The workspace or project that shares the chore. |
-| `chore` | object |  |
-| `chore.key` | string |  |
-| `chore.name` | string |  |
-| `chore.status` | "due", "soon", "later", "paused" |  |
-| `chore.pausedBy` | string | Who paused it, “You” for the person. It is due for nobody until someone turns it on again. |
-| `chore.when` | string | In words, like “due 3 days ago”. |
-| `chore.howOften` | string | Like “every week”. |
-| `chore.due` | string | The day it is next due, YYYY-MM-DD. |
-| `chore.lastDone` | string | YYYY-MM-DD. |
-| `chore.lastDoneBy` | list of strings | “You” for the person. |
-| `chore.turn` | string | Whose turn it is, “You” for the person. Missing when nobody takes turns on it or all of them are away. |
-| `chore.onItNow` | string | Who has begun with it today, “You” for the person, so nobody else needs to. |
-| `chore.asksForHand` | object | Whoever has the turn asks someone else to do it this time, and nobody has offered yet. |
-| `chore.asksForHand.name` | string |  |
-| `chore.asksForHand.note` | string | Their own words with it. |
-| `chore.doneFor` | string | Who asked, when “turn” does it for them this time. |
-| `chore.notesForNext` | list of objects | What people left for whoever does it next. |
-| `chore.notesForNext[].name` | string | Who wrote it, “You” for the person. |
-| `chore.notesForNext[].note` | string | Their own words. |
-| `chore.takeTurns` | list of strings | Everyone who takes turns, whoever is next first. |
-| `chore.next` | list of objects | Whose turn it is the next times it is due, if it is done on each of these days. |
-| `chore.next[].day` | string | YYYY-MM-DD. |
-| `chore.next[].who` | string | “You” for the person. |
-| `chore.away` | list of objects | Those who take turns but are away now. |
-| `chore.away[].name` | string |  |
-| `chore.away[].back` | string | The day they are back, YYYY-MM-DD. |
-| `chore.parts` | list of objects | What it takes, for a chore that several people do together. |
-| `chore.parts[].name` | string |  |
-| `chore.parts[].doneBy` | list of strings | Who did it this time, “You” for the person. Missing while nobody has. |
-| `chore.place` | string | Like Kitchen. |
-| `chore.notes` | string |  |
-| `untrusted` | object |  |
-| `untrusted.source` | string |  |
-| `untrusted.notice` | string |  |
 
 ## Delete a chore
 

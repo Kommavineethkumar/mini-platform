@@ -679,7 +679,6 @@ const out = await ctx.invoke("schedule.event.undo.v1", { id: "<its id>", version
 | `also` | list of objects | The other blocks of the same day plan. |
 | `also[].id` | string |  |
 | `also[].version` | number |  |
-| `again` | boolean | Make the change again after it was taken back. Only as the undo of that take-back gives it. |
 
 **What comes back**
 
@@ -687,7 +686,6 @@ const out = await ctx.invoke("schedule.event.undo.v1", { id: "<its id>", version
 | --- | --- | --- |
 | `removed` | boolean |  |
 | `message` | string |  |
-| `undo` | object | How to take this back: run this action with this input. |
 | `leftCount` | number | How many blocks of a day plan stayed, because they were changed since. |
 | `text` | string |  |
 
@@ -773,7 +771,7 @@ const out = await ctx.invoke("schedule.day.save.v1", {});
 | `blocks[].start` | string | HH:mm. |
 | `blocks[].end` | string | HH:mm. |
 | `removed` | number | How many were taken off. |
-| `undo` | object | How to take this back: run this action with this input. |
+| `undo` | object | How to take the whole plan back. |
 | `reminders` | string | off when no card will appear before a block starts. |
 
 ## Free the time of a task that is done

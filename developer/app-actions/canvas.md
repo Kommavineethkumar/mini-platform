@@ -7,7 +7,6 @@ A shared board for sketching with your team: rectangles, ellipses, text and fram
 | Action | What it does | |
 | --- | --- | --- |
 | [Pages your boards link to](#pages-your-boards-link-to) | Which of your boards name a web page, for the Browser's count of what links to the page in front. | Reads |
-| [Name boards for a link](#name-boards-for-a-link) | For links between items of different apps: what the boards with these keys are called, or which boards a few words find. | Reads |
 | [List the board kits](#list-the-board-kits) | The board kits on this device, and the id of the one that boards are drawn with now (null: Mini's own). | Reads |
 | [Read the tasks on the board](#read-the-tasks-on-the-board) | Reads the task frames on the team board that is open back as text: each task's title, status and an outline of its flow, people's shapes included, each line saying who wrote it. | Reads |
 | [Read your board](#read-your-board) | Your own drawing on a board as text, each line saying who wrote it, and what people changed that you have not answered. | Reads |
@@ -43,37 +42,6 @@ It takes nothing.
 | --- | --- | --- |
 | `items` | list of objects |  |
 | `more` | boolean |  |
-
-## Name boards for a link
-
-`canvas.linked.items.v1`
-
-For links between items of different apps: what the boards with these keys are called, or which boards a few words find. Never what is on one. Only Mini's own linking asks this, for the person; an assistant gets none.
-
-**Changes nothing. Nobody is asked.**
-
-```js
-const out = await ctx.invoke("canvas.linked.items.v1", {});
-```
-
-**What it takes**
-
-| Field | Type | What it is |
-| --- | --- | --- |
-| `keys` | list of strings | The items to name, by their keys. One that is gone, or that the caller may not see, is left out of the answer. At most 100. |
-| `query` | string | In place of keys: words of the item's name. At most 200 characters. |
-| `limit` | integer | With query: the most to answer. 8 when left out. 1 to 20. |
-| `unattended` | boolean | Filled in by the Agent for a run that nobody is in. Leave it out. |
-
-**What comes back**
-
-| Field | Type | What it is |
-| --- | --- | --- |
-| `items` | list of objects |  |
-| `items[].key` | string |  |
-| `items[].title` | string |  |
-| `items[].kind` | string |  |
-| `items[].detail` | string |  |
 
 ## List the board kits
 
