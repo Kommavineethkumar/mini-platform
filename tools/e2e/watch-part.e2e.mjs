@@ -26,7 +26,7 @@ const site = { rate: "84.91", news: 1, order: "In transit", redesign: false };
 const CSS = `<style>body{font:16px/1.5 system-ui;margin:0;color:#1d2433;background:#f6f7f9}header{padding:14px 40px;background:#fff;border-bottom:1px solid #e3e6ec}main{max-width:760px;margin:24px auto;display:grid;gap:18px}section{background:#fff;border:1px solid #e3e6ec;border-radius:12px;padding:16px 24px}h2{font-size:18px;margin:0 0 8px}td,th{text-align:left;padding:6px 28px 6px 0}.v{font-size:28px}</style>`;
 const news = () => `<section><h2>News</h2><p>Story ${site.news} is about the harbour and has nothing to do with rates.</p><p>The ferry runs every day of the week until the end of March.</p></section>`;
 const rate = () => (site.redesign ? `<section class="k7"><div><h2>Exchange rate</h2><p>One dollar: <b>${site.rate}</b></p></div></section>` : `<section id="rates-41877"><h2>Exchange rate</h2><div class="rate"><span>One dollar:</span> <b class="v">${site.rate}</b></div></section>`);
-const orders = () => `<section><h2>Orders</h2><table><tr><th>Order</th><th>Item</th><th>Status</th></tr>${site.redesign ? "<tr><td>Order 90114</td><td>Kettle</td><td>Packed</td></tr>" : ""}<tr><td>Order 48213</td><td>Oak desk</td><td>Delivered</td></tr><tr><td>Order 48377</td><td>Lamp</td><td class="s">${site.order}</td></tr></table></section>`;
+const orders = () => site.noOrders ? "" : `<section><h2>Orders</h2><table><tr><th>Order</th><th>Item</th><th>Status</th></tr>${site.redesign ? "<tr><td>Order 90114</td><td>Kettle</td><td>Packed</td></tr>" : ""}<tr><td>Order 48213</td><td>Oak desk</td><td>Delivered</td></tr><tr><td>Order 48377</td><td>Lamp</td><td class="s">${site.order}</td></tr></table></section>`;
 const html = () => `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Harbour Exchange</title>${CSS}</head><body><header><b>Harbour Exchange</b></header><main>${site.redesign ? `<section><h2>Winter sale</h2><p>Half price until Sunday.</p></section>${rate()}${orders()}${news()}` : `${news()}${rate()}${orders()}`}</main></body></html>`;
 const srv = createServer((q, s) => { if (q.url !== "/today") { s.writeHead(204); return s.end(); } s.writeHead(200, { "content-type": "text/html; charset=utf-8" }); s.end(html()); });
 await new Promise((ok) => srv.listen(Number(port), ip, ok));
@@ -147,6 +147,19 @@ try {
     await go(); await more("Watch a part of this page…"); await bar.waitFor(); await page.waitForTimeout(300);
     await page.keyboard.press("Escape"); await bar.waitFor({ state: "detached" });
     assert.equal((await watches()).length, before);
+  });
+  await step("a part that is gone can give way to the whole page, from its row in Watched pages, with Undo", async () => {
+    const [w] = await watches(); site.noOrders = true;
+    assert.equal((await look(w.id)).problem, "part_gone");
+    await more("Watched pages");
+    const row = frame.getByRole("button", { name: /^More for / }).first(), one = async () => (await watches())[0];
+    await row.waitFor(); await row.click(); await shot("07-part-gone");
+    await frame.getByRole("menuitem", { name: "Watch the whole page" }).click();
+    await until("the whole page is watched", async () => !(await one()).part);
+    await shot("08-whole-page");
+    await page.getByRole("button", { name: "Undo" }).or(frame.getByRole("button", { name: "Undo" })).last().click();
+    await until("the part is back", async () => !!(await one()).part);
+    site.noOrders = false; await go();
   });
   if (SHOTS) {
     await more("Watch a part of this page…"); await bar.waitFor(); await press((p) => p.locator("section b"));
