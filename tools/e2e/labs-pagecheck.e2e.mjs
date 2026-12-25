@@ -112,7 +112,14 @@ try {
   /** Each part builds on the one before, so the first that fails ends the run. */
   const step = async (name, fn) => { let ok = false; await check(name, async () => { try { await fn(); ok = true; } catch (e) { await shot("failed-here"); throw e; } }); if (!ok) throw new Error("the parts after it were not run"); };
   const bar = frame.locator(".pc-bar"), dock = frame.locator(".pc-dock"), said = async () => (await frame.locator(".pc-said").textContent()) ?? "";
+  /** The bar shows at once and says that it is getting ready; what is done on the page counts from when it says Recording. By then the page also has its new height. */
+  const recording = async () => {
+    await frame.locator('.pc-bar[aria-label="Recording a page check"]').waitFor();
+    await until("the page to have its new height", () => canvas().evaluate((c) => Math.abs(c.height / devicePixelRatio - c.getBoundingClientRect().height) < 2));
+  };
   const steps = () => frame.locator(".pc-say").allTextContents();
+  // The Browser's own list: in Mini's window the sidebar has the tabs, and the Browser draws no strip of its own to count.
+  const tabCount = async () => (await act("browser.tabs.list.v1", {})).output.tabs.length;
 
   await step("off, nothing of it is there, and the actions say so", async () => {
     await go(`${base}/join`);
@@ -131,7 +138,7 @@ try {
 
   await step("a sign-up is recorded as sentences, the password as a place for it", async () => {
     await dock.getByRole("button", { name: "Record a page check" }).click();
-    await bar.waitFor();
+    await recording();
     await press("/join", (p) => p.locator("#em")); await page.keyboard.type("ada@example.com", { delay: 25 });
     await until("the field being typed in is named", async () => /Typing in Email/.test(await bar.textContent()));
     await press("/join", (p) => p.locator("#pw")); await page.keyboard.type("correct-horse", { delay: 25 });
@@ -178,9 +185,10 @@ try {
     await dock.getByRole("button", { name: "Go on" }).click();
   };
   await step("it runs again in a tab of its own, waits for the password, and passes in one sentence", async () => {
-    const before = signups.length;
+    const before = signups.length, tabsBefore = await tabCount();
     await dock.getByRole("button", { name: "Run", exact: true }).click();
     await dock.getByText(/Type your password on the page/).waitFor({ timeout: 25000 });
+    assert.equal(await tabCount(), tabsBefore + 1, "the run has a tab of its own");
     await shot("07-your-turn");
     await typePassword();
     await until("a result", async () => /^Passed in/.test(await said()), 30000);
@@ -257,7 +265,7 @@ try {
   await step("a list with a question of the page's own: Remove, Continue, one row fewer; recorded and run without the person", async () => {
     await dock.getByRole("button", { name: "Close", exact: true }).click();
     await go(`${base}/people`);
-    await more("Record a page check"); await bar.waitFor(); await frame.waitForTimeout(1500); // the page has its new height
+    await more("Record a page check"); await recording();
     await press("/people", (p) => p.locator("li button").nth(1));
     await frame.getByRole("dialog").getByRole("button", { name: "Continue" }).click();
     await until("the answer is a step", async () => /Remove Bob\?/.test(await bar.textContent()));
@@ -289,14 +297,14 @@ try {
 
   await step("run in this tab: the page in front is used, and stays", async () => {
     await back();
-    const before = await frame.locator("[role=tab]").count();
+    const before = await tabCount();
     await rowMenu("People", "Run in this tab");
     await frame.waitForTimeout(600);
-    assert.equal(await frame.locator("[role=tab]").count(), before, "no tab was opened");
+    assert.equal(await tabCount(), before, "no tab was opened");
     await passed();
     await shot("17-this-tab");
     assert.match(await said(), /^Passed in .*, 4 steps$/);
-    assert.equal(await frame.locator("[role=tab]").count(), before, "and none was closed");
+    assert.equal(await tabCount(), before, "and none was closed");
   });
 
   await step("a second value gets a name, both are asked for, and a run uses both", async () => {

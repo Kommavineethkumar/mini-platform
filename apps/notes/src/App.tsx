@@ -748,7 +748,11 @@ export function App() {
       if (roomRef.current || typeof key !== "string" || !key.startsWith(KEY_PREFIX) || (ws && ws !== workspace.current)) return;
       if ("id" in s && key === KEY_PREFIX + s.id) {
         window.clearTimeout(followOpen);
-        followOpen = window.setTimeout(() => { void readOpenNote(s.id); }, 300);
+        followOpen = window.setTimeout(() => {
+          // Deleting the open note is such a change too: a note no longer open here is not read again.
+          const open = selRef.current;
+          if ("id" in open && open.id === s.id) void readOpenNote(s.id);
+        }, 300);
         return;
       }
       window.clearTimeout(follow);

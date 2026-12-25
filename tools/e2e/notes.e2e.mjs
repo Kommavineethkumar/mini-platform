@@ -60,20 +60,26 @@ try {
 
   await check("editing an existing note updates it in place", async () => {
     await frame.click('.item:has-text("Groceries")');
+    // A row opens its note once the list has been read again; letters typed before that belong to the note still open.
+    await frame.waitForFunction(() => document.querySelector("textarea.body")?.value === "Groceries\nmilk, eggs, bread");
     await frame.fill("textarea.body", "Groceries\nmilk, eggs, bread, tea");
     await frame.waitForSelector("text=Saved");
     const res = await (await fetch(`${t.host.url}/api/v1/actions/invoke`, { method: "POST", headers: { Authorization: `Bearer ${t.host.shellToken}`, "content-type": "application/json" }, body: JSON.stringify({ action: "notes.search.v1", input: { query: "tea" } }) })).json();
     assert.equal(res.output.notes.length, 1);
+    assert.equal(res.output.notes[0].title, "Groceries");
     await snap(page, "notes-edit-light");
   });
 
   await check("delete asks first, then removes the note", async () => {
-    await frame.click('button[aria-label="Delete note"]');
+    // Deleting is the last row of the open note's menu.
+    await frame.getByRole("button", { name: "More", exact: true }).click();
+    await frame.getByRole("menuitem", { name: "Delete note" }).click();
     await frame.waitForSelector('[role="dialog"]');
     await snap(page, "notes-delete-dialog-light");
     // (Chrome can drop the next real mouse event after a screenshot of a backdrop-filter overlay; dispatch the click directly.)
     await frame.locator('[role="dialog"] button.danger').dispatchEvent("click");
     await frame.waitForFunction(() => document.querySelectorAll(".item").length === 3);
+    assert.equal(await frame.locator('.item:has-text("Groceries")').count(), 0);
   });
 
   await check("dark theme is applied through the bridge", async () => {
