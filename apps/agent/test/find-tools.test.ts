@@ -30,6 +30,8 @@ const ASKED: [string, string[]][] = [
   ["search for a file by name", ["files.search.v1"]],
   ["read all the documents in a folder", ["files.folder.read.v1"]],
   ["read the PDF and Word files in my Invoices folder", ["files.folder.read.v1"]],
+  ["make a table", ["tables.make.v1"]],
+  ["put the facts into a new table", ["tables.make.v1"]],
   ["read a file", ["files.read.v1", "editor.read.v1"]],
   ["write a file", ["files.write.v1", "editor.write.v1"]],
   ["move a file to another folder", ["files.move.v1"]],

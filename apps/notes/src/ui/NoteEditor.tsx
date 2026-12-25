@@ -368,7 +368,7 @@ export function NoteEditor({
             <Button size="sm" kind="danger" icon="trash" onClick={() => trashed && setConfirmPurge({ kind: "one", id: trashed.id, title: trashed.title, trashedAt: trashed.trashedAt })} disabled={!trashed || purging}>Delete permanently</Button>
           </div>
           {failed}
-          {compact && trashError !== null && <div class="pad"><ErrorNote error={trashError} /><Button size="sm" icon="refresh" onClick={() => void loadTrash()}>Retry Trash</Button></div>}
+          {compact && trashError !== null && <div class="pad"><ErrorNote error={trashError} /><Button size="sm" icon="refresh" onClick={() => void loadTrash()}>Open Trash again</Button></div>}
           {trashed ? (
             <div key={trashed.id} class="preview solo" role="document" aria-label={`Deleted note: ${trashed.title}`} tabIndex={0}><Markdown note text={trashed.text} readOnly pictures={pictures.draw} /></div>
           ) : <div class="center"><span class="muted">This note is no longer in Trash.</span></div>}

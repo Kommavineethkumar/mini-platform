@@ -44,7 +44,7 @@ export function FilesTab({ ws, file, line, held, mapOn, onMapOn, onOpen, inspect
       <FileTree ws={ws} selected={file?.path} held={held} onSelect={pick} />
       <div class="sf-viewer">
         {mapOn ? (map ? <ViewHost spec={map} onInspect={(v) => pick((v as { path: string }).path)} /> : <p class="sf-muted" role="status">Measuring files…</p>)
-          : file ? <FileSource file={file} line={line} inspect={inspect} /> : <Empty icon="file" title="Choose a file to read it." />}
+          : file ? <FileSource file={file} line={line} inspect={inspect} /> : <Empty icon="file" title="Choose a file to read it" />}
       </div>
     </div>
   );
