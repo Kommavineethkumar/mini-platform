@@ -142,6 +142,7 @@
     "permissions": {
       "actions.invoke": {},
       "collab.messages": {},
+      "host.webview": {},
       "model": {},
       "portal.api": {},
       "shell.sidebar": {

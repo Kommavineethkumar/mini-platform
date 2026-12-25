@@ -35,6 +35,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   besthours: "Shows the hours and days when most of your focus blocks ran.",
   blockersstay: "Lists what is still in everyone's way, and since when.",
   blockplan: "Lines up a few focus blocks with breaks and shows when each would end.",
+  boardpages: "Web pages laid out on a board, working once you are close.",
   boardtalk: "Ask about your notes, or have them sorted, from a small face on the board.",
   boardthings: "Tasks, notes, events and files on a board, as they are now.",
   boardtime: "Plan time, team events and timelines on a board, and open one for a meeting.",

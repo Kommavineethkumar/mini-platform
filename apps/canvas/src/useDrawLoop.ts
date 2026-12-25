@@ -13,6 +13,7 @@ import { connectorBetween, reattachOps } from "./connectorOps";
 import { copyInHand } from "./leaveCopy";
 import { tellGlide } from "./glideSignal";
 import type { ThingsNow } from "./thingDraw";
+import type { PagesNow } from "./pages/pageDraw";
 import { isLocked } from "./layerFlags";
 import { groupNow, groupPatches } from "./groupResize";
 import { fingerOf, hoverOf, shapeUnder } from "./handleHover";
@@ -90,6 +91,8 @@ export interface DrawLoopHost {
   sourcePinsRef?: { current: HTMLDivElement | null };
   /** Things of other apps (useThings.tsx): how each card's thing is now. */
   thingsRef?: { current: ThingsNow | null };
+  /** The web pages on the board: their pictures (pages/useBoardPages.tsx). */
+  pagesRef?: { current: (() => PagesNow) | null };
   /** The marks of meetings above their frames (MeetingBoard.tsx): placed on the top-left corner, clear of the frame's name. */
   meetingPinsRef?: { current: HTMLDivElement | null };
   /** Where a frame stands (FrameState.tsx): on the line of the frame's name, after it. `marked`: the frames that have one. */
@@ -839,10 +842,12 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
       ...(group.box ? { groupBox: group.box } : {}),
       ...(!flat && m.kind === "idle" && shapeUnder(mode) && !host.plain?.() ? { under: shapeUnder(mode) } : {}),
     };
+    const pages = host.pagesRef?.current?.() ?? null;
+    if (pages) scene.pages = pages;
     draw(g, scene, shown(), { w, h, dpr }, palette.current);
     host.afterPaint?.();
     // Still under way: paint again at the next frame. Once all of it has finished, no more frames are asked for.
-    if (settling.size || lighted?.size || haloed.easing || fadingIn.size || gone.length || guides.alpha !== undefined || glidingNow || growingNow.size || inFlight.easing || readout?.alpha !== undefined || look.easing || group.easing || fit?.easing || held.easing || flowing.easing || lighting.easing || docking.easing || counting.easing || focusEasing || findEasing) invalidate();
+    if (pages?.moving || settling.size || lighted?.size || haloed.easing || fadingIn.size || gone.length || guides.alpha !== undefined || glidingNow || growingNow.size || inFlight.easing || readout?.alpha !== undefined || look.easing || group.easing || fit?.easing || held.easing || flowing.easing || lighting.easing || docking.easing || counting.easing || focusEasing || findEasing) invalidate();
   };
   // The frame runs the latest render's paint, whichever render asked for it.
   const paintRef = useRef(paint);

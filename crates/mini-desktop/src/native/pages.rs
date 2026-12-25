@@ -568,8 +568,11 @@ impl Native {
             }
         });
 
+        // Whole pages the person reads and uses, in the Browser and on a board in Canvas: they get what a browser's page gets.
+        #[cfg(any(target_os = "macos", target_os = "linux"))]
+        let whole_page = app_id == mini_contract::app_ids::BROWSER || app_id == mini_contract::app_ids::CANVAS;
         #[cfg(target_os = "macos")]
-        let builder = if app_id == mini_contract::app_ids::BROWSER {
+        let builder = if whole_page {
             builder.with_user_agent(SAFARI_USER_AGENT).with_initialization_script_for_main_only(SAFARI_NAVIGATOR, false)
         } else {
             builder
@@ -659,15 +662,15 @@ impl Native {
             tracing::warn!(%error, "Could not observe presses in embedded frames");
         }
         #[cfg(target_os = "macos")]
-        if app_id == mini_contract::app_ids::BROWSER {
+        if whole_page {
             crate::macos::configure_browser_page(&view.webview(), SAFARI_USER_AGENT);
         }
         #[cfg(target_os = "macos")]
         container.fit(&view.webview());
-        // A page that did not open (no internet, no such address): the Browser says so in its own words, with Try again, over
+        // A page that did not open (no internet, no such address): the Browser and Canvas say so in their own words, with Try again, over
         // WebKit's own error text. Another app's page keeps WebKit's, since that app may not say anything itself.
         #[cfg(target_os = "linux")]
-        if app_id == mini_contract::app_ids::BROWSER {
+        if whole_page {
             let (em, reg, id) = (em.clone(), reg.clone(), id.to_string());
             crate::auto_gtk::on_not_opened(&view, move |url, error| {
                 reg.set_loading(&id, false);

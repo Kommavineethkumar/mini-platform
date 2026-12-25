@@ -138,6 +138,8 @@ export interface BoardViewProps {
   /** Cards of other apps' things (useThings.tsx): their names as they are now, opening one, and adding more. */
   things?: Pick<import("./useThings").Things, "name" | "row" | "rows" | "add" | "picker" | "notice">;
   thingsNow?: { current: import("./thingDraw").ThingsNow | null };
+  /** The web pages on the board (pages/useBoardPages.tsx): the bar above the one the person is at. */
+  pages?: import("./pages/useBoardPages").BoardPages;
   /** Where frames stand (FrameState.tsx): the row of a frame's menu, the menu of its mark, and the list in Comments. */
   stands?: Omit<import("./FrameState").FrameStates, "marks">;
   /** Asking a teammate to look (useAsks.ts), and what the board has to say since you last looked (SinceLine.tsx). */
@@ -1049,7 +1051,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
   }, [holding]);
 
   return (
-    <div class="canvas-app mini-root" data-tool={tool} data-readonly={readOnly ? "" : undefined} data-annotating={annotating.current.picking ? "" : undefined} data-presenting={nav.presenting ? "" : undefined}>
+    <div class="canvas-app mini-root" data-tool={tool} data-readonly={readOnly ? "" : undefined} data-annotating={annotating.current.picking ? "" : undefined} data-presenting={nav.presenting ? "" : undefined} data-in-page={p.pages?.inside ? "" : undefined}>
       <header ref={barRef} class="bar" data-narrow={narrow ? "" : undefined} data-mini-region="toolbar" data-mini-region-label="Toolbar" onMouseDown={(e) => keepBoardKeys(e, canvasRef.current)}>
         {!readOnly && <Segmented label="Tool" items={tabs.map((t) => ({ value: t.value, label: (
           <span class="tool-tab" title={`${t.label} (${t.key.toUpperCase()})`}><ToolIcon tool={t.value} /><span class="tool-name">{t.label}</span></span>
@@ -1189,6 +1191,7 @@ export function BoardView(p: BoardViewProps): JSX.Element {
               composeFor={composeFor} onComposeClose={() => setComposeFor(null)} describe={describeShape} picture={pictureOf} vp={vp}
               stageWidth={() => stageRef.current?.clientWidth ?? 0} pinsRef={annotPinsRef} placePins={() => placePins(moved())} onError={setToast} />
           )}
+          {p.pages?.node}
           {p.boardDock}
           {p.cardEditor}
           {editing && editShape && (
