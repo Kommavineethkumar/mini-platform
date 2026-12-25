@@ -49,6 +49,11 @@ export function VisualStudio({
   const [showCode, setShowCode] = useState(false);
   const [codeFile, setCodeFile] = useState(0);
   const drag = useRef<string | null>(null);
+  /** A block is picked up. It carries its id: the web view on Linux ends a drag that carries nothing, so its drop never comes. */
+  const hold = (e: DragEvent, id: string) => {
+    drag.current = id;
+    e.dataTransfer?.setData("text/mini-block-id", id);
+  };
   const viewport = useRef<HTMLDivElement>(null);
   const center = useRef<HTMLDivElement>(null);
   const panCleanup = useRef<() => void>(() => {});
@@ -280,9 +285,7 @@ export function VisualStudio({
                 <button type="button"
                   draggable
                   aria-pressed={selected === b.id}
-                  onDragStart={() => {
-                    drag.current = b.id;
-                  }}
+                  onDragStart={(e) => hold(e, b.id)}
                   onDragOver={(e) => e.preventDefault()}
                   onDrop={(e) => {
                     e.preventDefault();
@@ -465,9 +468,7 @@ export function VisualStudio({
                       borderColor: selected === b.id ? b.color : undefined,
                     }}
                     draggable={!pan}
-                    onDragStart={() => {
-                      drag.current = b.id;
-                    }}
+                    onDragStart={(e) => hold(e, b.id)}
                     onDragOver={(e) => e.preventDefault()}
                     onDrop={(e) => {
                       e.stopPropagation();
