@@ -26,6 +26,7 @@ import { fitHere, placesNear, rulesNear, takeRules } from "./ruleElsewhere";
 import { lookForFree, lookForLate } from "./teamRulesLate";
 import { lookForDays } from "./teamRulesTime";
 import { lookForEnds, resetEndsForTests } from "./teamRulesEnds";
+import { lookForJoined } from "./teamRulesJoined";
 import { keepGoal, markReached, readGoals } from "./goalsStore";
 import { happened, heard, resetRulesForTests, undoRun } from "./teamRulesRun";
 import { ruleMayStart } from "./teamRulesOpen";
@@ -173,6 +174,17 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("one sets a rule, another's work sets it
     expect((await readRules(scope)).runs.filter((r) => r.day === "closed" || r.day === "reached").map((r) => [r.day, r.who.id, r.steps[0]?.words]).sort()).toEqual([["closed", ben.id, "Added the task “Carry out: Lunch on Friday? Yes” for Asha"], ["reached", ben.id, "Started a look back on “Open the shop”"]]);
     expect((await board(asha)).tasks.filter((x) => x.title === "Carry out: Lunch on Friday? Yes").map((x) => x.assignee)).toEqual([`user:${asha.id}`]);
     expect(pollsOf((await readCoreRoom(scope, "asked"))?.entries ?? [], Date.now()).over.find((c) => c.poll.id === "lunch")?.made).toHaveLength(1);
+    for (const r of (await readRules(scope)).rules.slice(1)) await dropRule(scope, r);
+
+    // Vera may only look, until Asha lets her work here: then she is new, and Ben's Mini gets her a first task, once.
+    await keepRule(scope, { when: { on: "joined" }, does: [{ do: "task", title: "Read how we work", to: "who" }] }, null);
+    const letVera = (role: string) => asha.call("POST", `${at(asha)}/members`, { userId: vera.id, role }), first1 = async () => (await board(asha)).tasks.filter((x) => x.title.startsWith("Read how we work")).map((x) => [x.title, x.assignee]);
+    await lookForJoined();
+    expect(await first1()).toEqual([]);
+    await letVera("member"); await new Promise((r) => setTimeout(r, 400));
+    await lookForJoined(); await lookForJoined();
+    expect(await first1()).toEqual([["Read how we work: Vera", `user:${vera.id}`]]);
+    await letVera("viewer");
     for (const r of (await readRules(scope)).rules.slice(1)) await dropRule(scope, r);
 
     // One rule gives a finished task to Asha, another follows tasks given to her: the first does not set off the second, in anybody's Mini.
