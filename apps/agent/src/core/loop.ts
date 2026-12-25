@@ -118,7 +118,7 @@ import { ModelStreamError, TurnAssembler, addUsage, agentPlanReport, agentToolRe
 import { repairToolName } from "./tool-repair";
 import { PROJECT_SILENCE_MS, projectFor } from "./project-folder";
 import { limitsNote } from "./apps-used";
-import { PROGRESSIVE_TOOL_THRESHOLD,actionNamespace, activateToolNamespaces, buildTools, filterActions, initialActiveTools, isConnectAction, laterTools, matchesAllowedAction, parseModelKey, namespacesOf, progressiveCatalog, refreshTools, resolveTool, sanitizeToolName, type ToolMap } from "./tools";
+import { PROGRESSIVE_TOOL_THRESHOLD,actionNamespace, activateToolNamespaces, buildTools, filterActions, initialActiveTools, isConnectAction, laterTools, letGoOfTools, matchesAllowedAction, parseModelKey, namespacesOf, progressiveCatalog, refreshTools, resolveTool, sanitizeToolName, type ToolMap } from "./tools";
 import { AGENT_APP_ID, MAX_PROVENANCE_EXCERPT } from "./types";
 import { oldResults } from "./old-results";
 import { checkChange, checkedWords, checkFile, checkNote, settleChecks } from "./change-held";
@@ -184,6 +184,7 @@ import { CARD_NOTE, COMING_UP, comingUpOf } from "./coming-up";
 import {
   ACTIVATE_TOOLS,
   FIND_TOOLS,
+  LOOKS_AGAIN,
   ASK_TOOL,
   CHANGE_TOGETHER,
   BOT_MEMORY_TOOLS,
@@ -1934,7 +1935,9 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
   let goalCompletionChecked = false;
   /** The run's changes that were denied, failed or left unknown and never went through afterwards. */
   const openChangeSteps = (): Step[] => unresolvedSteps(run.steps, (id) => offered.find((a) => a.id === id)?.sideEffect === "none");
-  const openChanges = (): string[] => unresolvedLabels(openChangeSteps());
+  /** The document the model asked for last, while no try at it went as far as saving a note: no step of the run says so. */
+  let unwritten: string | undefined;
+  const openChanges = (): string[] => [...unresolvedLabels(openChangeSteps()), ...(unwritten ? [unwritten] : [])];
   /** What a met criterion may point at: the latest step of the tool the model named that went through in this run. */
   const goalProof = (name: string): GoalProof | string => {
     const id = allTools.byName.get(name)?.id ?? offered.find((a) => a.id === name)?.id;
@@ -2253,7 +2256,10 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
       const failed = openChanges();
       if (failed.length) {
         run.unresolved = failed;
-        run.segments.push({ type: "notice", kind: "info", text: unresolvedNotice(failed) });
+        // What came of each change of a list is on the list's own card, so the notice names only the rest.
+        const listed = new Set(run.steps.flatMap((s) => s.together?.changes.flatMap((x) => x.stepId ?? []) ?? []));
+        const rest = listed.size ? [...unresolvedLabels(openChangeSteps().filter((s) => !listed.has(s.id))), ...(unwritten ? [unwritten] : [])] : failed;
+        if (rest.length) run.segments.push({ type: "notice", kind: "info", text: unresolvedNotice(rest) });
       }
     }
     if (run.comparing) settleComparison(run, compared ?? textsFromHistory(conv?.history ?? [], run.prompt, run.comparing));
@@ -3807,6 +3813,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
     const told = (words: string) => (orders ? wrapUntrusted(doc.id, { web: false, envelope: false, source: "the apps the facts were read from", flagged: orders === "flagged", reasons: [], notice: "" }, words) : words);
     if (doc.id === DOCUMENT_WRITE) {
       const made = await prepareDocument(input, reader, { said, ...(record ? { before: record } : {}), asked: askedByPerson(run, conv!, opts, { sub: isSub, driven: goalDriven }) });
+      unwritten = "error" in made ? `${doc.title} (failed: a fact in it could not be used)` : undefined;
       if ("error" in made) return no(made.error);
       if (signal?.aborted) return no("Stopped by the person.");
       const { result, output } = await call(made.save.action, made.save.input, tu.id), note = (output as { id?: unknown } | undefined)?.id;
@@ -4588,7 +4595,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
           step.customs = ns;
         } else customsBorder(ns, store ? `${storesWords(ns)} from ${ns.roomName ?? "another room"}` : term ? `${ns.count === 1 ? "a terminal session" : `${ns.count} terminal sessions`} from ${ns.roomName ?? "another room"}` : pane ? `${panesWords(ns)} you put in ${ns.roomName ?? "another room"}` : file ? `${ns.count === 1 ? "a workspace file" : `${ns.count} workspace files`} from ${ns.roomName ?? "another room"}` : `${ns.count === 1 ? "a note" : `${ns.count} notes`} in Notes from ${ns.roomName ?? "another room"}`);
       }
-      if (!simulated && !web.web) guard.facts.record(action, input, cleanOutput.output, placeNow());
+      if (!simulated) guard.facts.record(action, input, cleanOutput.output, placeNow(), web.web);
       // Labs (Stain): a value copied from a page into Mini earlier, read back from Mini now, is marked again; and a write into
       // Mini that carries marked values is remembered, so they come back marked in a later run.
       if (carry && !simulated) {
@@ -4837,6 +4844,11 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
       const r = await compactConversation(pricedPlatform, conv!, { writer: await easyModel(), provider: activeProvider, model: activeModel, window: windowNow(), overhead, focus, auto: true, reason, keep: old?.keep, turn: turnStart, ...(within ? { within, byMark, said: run.segments.flatMap((s) => (s.type === "steer" ? [s.text] : [])) } : {}), ...(conv!.tune?.own?.length ? { own: conv!.tune.own } : {}), hooks: opts.hooks, files, parts: breakdownParts(), signal, now: now(), newId });
       changed = !!r;
       if (r) noteKept();
+      // With what a summary took out go the tools only it had loaded: find_tools brings one back.
+      if (r?.summarized && progressive && letGoOfTools(offered, allTools, tools, activeActionIds, activatedNamespaces, conv!.history)) {
+        specs = makeSpecs();
+        overhead = estimateTokens([], systemNow(), specs);
+      }
       mStep.status = "ok";
       mStep.summary = r ? (r.summarized ? `${r.replaced} messages summarised${r.writer ? ` by ${r.writer}` : ""}` : `${r.shrunk} old results shortened`) : "Nothing to summarise";
       if (r) {
@@ -6316,7 +6328,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
         if (result?.type === "tool_result" && result.isError !== true && SELF_NOTE_TOOLS.has(u.name)) return;
         const poll = childPolls.get(u.id);
         if (poll && progress.stall.inheritPoll(poll)) return;
-        if (!dialogBlocked.has(u.id) && result?.type === "tool_result") progress.noteToolCall(action?.id ?? u.name, u.input, result.isError === true || unfinishedChildren.has(u.id), { result: stallResults.has(u.id) ? stallResults.get(u.id) : result.content, info: action });
+        if (!dialogBlocked.has(u.id) && result?.type === "tool_result") progress.noteToolCall(action?.id ?? u.name, u.input, result.isError === true || unfinishedChildren.has(u.id), { result: stallResults.has(u.id) ? stallResults.get(u.id) : result.content, info: action ?? (LOOKS_AGAIN.has(u.name) ? { sideEffect: "none" } : undefined) });
       });
       unfinishedChildren.clear();
       childPolls.clear();

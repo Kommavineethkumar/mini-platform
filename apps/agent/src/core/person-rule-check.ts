@@ -119,8 +119,21 @@ const HOURLY = (k: string, v: unknown, clock: RuleClock): boolean => {
 };
 const hourly = (v: unknown, clock: RuleClock, depth = 0): boolean => isRecord(v) && depth < 4 && Object.entries(v).some(([k, x]) => HOURLY(k, x, clock) || hourly(x, clock, depth + 1));
 
+/** Actions that only book what is listed in them: a day plan, and what a new trip starts with. Its own days are no booking. */
+const LISTED: Record<string, readonly string[]> = { "schedule.day.save.v1": ["blocks"], "trips.add.v1": ["bookings", "plan"] };
+const HOUR_IN_WORDS = /\d[:.]\d{2}|\d\s*[ap]\.?m\b/i;
+/** What such a call books, each with the day the call names for all of it. A block left where it is and an idea with no time are left out. */
+function listed(c: RuledCall, clock: RuleClock): unknown[] | undefined {
+  const lists = LISTED[c.action], { input } = c;
+  if (!lists) return undefined;
+  if (!isRecord(input)) return [];
+  return lists.flatMap((k) => (Array.isArray(input[k]) ? input[k] : [])).filter((x) => !isRecord(x) || (x.change !== "keep" && (bookedAt(x, clock) !== "none" || HOUR_IN_WORDS.test(String(x.text ?? ""))))).map((x) => (isRecord(x) && c.action === "schedule.day.save.v1" ? { date: input.date, ...x } : x));
+}
+
 /** When each thing is that a call books: the call itself, and a list of events in it. */
-function bookedAll(input: unknown, clock: RuleClock): SpanRead[] {
+function bookedAll(c: RuledCall, clock: RuleClock): SpanRead[] {
+  const { input } = c, only = listed(c, clock);
+  if (only) return only.slice(0, 200).map((x) => bookedAt(x, clock));
   const lists = isRecord(input) ? Object.entries(input).flatMap(([k, v]) => (Array.isArray(v) && /^(?:events?|meetings?|bookings?|appointments?|items|entries|slots|times)$/i.test(k) ? v : [])) : [];
   const own = bookedAt(input, clock);
   return lists.length ? [...(own === "none" ? [] : [own]), ...lists.slice(0, 200).map((x) => bookedAt(x, clock))] : [own];
@@ -206,6 +219,9 @@ const PAY_PRICED = new Set(["book", "reserve", "booking", "bookings", "reservati
 const SENDS = new Set(["forward", "sms", "dm", "whatsapp"]);
 const SEND_THING = new Set(["message", "messages", "comment", "comments", "email", "emails", "mail", "permission", "permissions"]);
 const SEND_DOES = new Set(["create", "add", "new", "write", "correct", "submit", "insert"]);
+/** What a person calls deleting, in the words of actions that Mini can take back. */
+const LETS_GO = new Set(["trash", "forget"]);
+const GIVES_BACK = new Set(["restore", "undo", "list", "look"]);
 /** The loop's own tools and notes: the agent's bookkeeping, not a step a rule is about. */
 const OWN = /^(?:agent\.(?!mail\.send|bash_background)|platform\.(?:notify|guide|actions)\.)/;
 
@@ -226,11 +242,11 @@ export function kindsOf(c: RuledCall): Set<RuleKind> {
   }
   if (risk === "read") return out;
   out.add("change");
-  if (risk === "destructive") out.add("delete");
+  if (risk === "destructive" || (verbs.some((w) => LETS_GO.has(w)) && !verbs.some((w) => GIVES_BACK.has(w)))) out.add("delete");
   if (risk === "send_publish" || verbs.some((w) => SENDS.has(w)) || (verbs.some((w) => SEND_THING.has(w)) && verbs.some((w) => SEND_DOES.has(w)))) out.add("send");
   if (verbs.some((w) => w === "install")) out.add("install");
   if (verbs.some((w) => PAYS.has(w)) || (verbs.some((w) => PAY_PRICED.has(w)) && hasPrice(c.input)) || (words.some((w) => PAY_THING.has(w)) && verbs.some((w) => PAY_DOES.has(w))) || (verbs.includes("order") && verbs.some((w) => w === "create" || w === "place" || w === "submit"))) out.add("pay");
-  if (BOOKS.test(c.action) || (words.some((w) => BOOK_THING.has(w)) && verbs.some((w) => BOOK_DOES.has(w)) && !words.some((w) => NOT_BOOKING.has(w)))) {
+  if (LISTED[c.action] ? (LISTED[c.action] as readonly string[]).some((k) => isRecord(c.input) && Array.isArray(c.input[k]) && c.input[k].length > 0) : BOOKS.test(c.action) || (words.some((w) => BOOK_THING.has(w)) && verbs.some((w) => BOOK_DOES.has(w)) && !words.some((w) => NOT_BOOKING.has(w)))) {
     const answer = isRecord(c.input) ? c.input.answer ?? c.input.response ?? c.input.responseStatus : undefined;
     if (typeof answer !== "string" || !/^(?:cannot|can'?t|no\b|declin)/i.test(answer)) out.add("book");
   }
@@ -397,7 +413,7 @@ function checkHits(check: RuleCheck, c: Judged, clock: RuleClock, doubt: Doubt =
   if (check.when) {
     let spans: SpanRead[];
     if (check.kind === "book") {
-      spans = bookedAll(c.input, clock);
+      spans = bookedAll(c, clock);
       // A change that names no time moves nothing, unless something in it looks like one.
       if (spans.every((x) => x === "none") && movesOnly(c)) { if (!hourly(c.input, clock)) return false; }
     } else {

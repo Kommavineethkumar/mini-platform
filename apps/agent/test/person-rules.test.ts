@@ -112,6 +112,25 @@ describe("what code holds a step to", () => {
     expect(judge("Never book before 10", "platform.team.meeting.answer.v1", { start: "2026-01-09T09:00", answer: "Cannot come" }, { sideEffect: "external" })).toBeUndefined();
     expect(judge("Never book before 10", "platform.team.meeting.answer.v1", { start: "2026-01-09T09:00", answer: "Coming" }, { sideEffect: "external" })).toBe("stop");
   });
+  it("a day plan and what a new trip starts with, by what is listed in them", () => {
+    const early = "Never book before 10", free = "No meetings on Fridays", SAVE = "schedule.day.save.v1", TRIP = "trips.add.v1", block = (start: string, more = {}) => ({ title: "Write", start, minutes: 60, ...more });
+    expect(judge(early, SAVE, { date: "2026-01-07", blocks: [block("10:00"), block("09:00")] })).toBe("stop");
+    expect(judge(early, SAVE, { date: "2026-01-07", blocks: [block("10:00"), block("09:00", { id: "b", change: "keep" })] })).toBeUndefined();
+    expect(judge(early, SAVE, { remove: ["b"] })).toBeUndefined();
+    expect(judge(free, SAVE, { date: "2026-01-09", blocks: [block("11:00")] })).toBe("stop");
+    expect(judge(free, SAVE, { date: "2026-01-08", blocks: [block("11:00")] })).toBeUndefined();
+    const trip = { name: "Goa", from: "2026-01-09", to: "2026-01-12" };
+    expect(judge(early, TRIP, { ...trip, bookings: [{ type: "train", title: "To Goa", from: "2026-01-09", fromTime: "06:10" }] })).toBe("stop");
+    expect(judge(early, TRIP, { ...trip, plan: [{ text: "Old town", day: "2026-01-10", time: "09:00" }] })).toBe("stop");
+    expect(judge(early, TRIP, { ...trip, plan: [{ text: "9:00 Old town" }] })).toBe("ask");
+    // Its days alone, and an idea with no time, book nothing.
+    for (const x of [{}, { plan: [{ text: "Old town" }] }, { plan: [{ text: "Old town", day: "2026-01-10" }] }]) expect(judge(early, TRIP, { ...trip, ...x })).toBeUndefined();
+    expect(judge(free, TRIP, trip)).toBeUndefined();
+  });
+  it("what goes to Trash or is forgotten is deleted, and what comes back is not", () => {
+    for (const id of ["files.trash.v1", "reader.forget.v1", "tables.forget.v1", "invoices.client.forget.v1"]) expect(judge("Never delete anything", id, { id: "x" }), id).toBe("stop");
+    for (const id of ["files.trash.restore.v1", "bills.restore.v1", "terminal.clear.v1"]) expect(judge("Never delete anything", id, { id: "x" }), id).toBeUndefined();
+  });
   it("sending goes by the clock now, or by when it is set to go", () => {
     const send = (now: number, input: object = { to: "a@example.com", text: "hi" }) => judge("Never send messages after 9pm", "mail.send.v1", input, { sideEffect: "external", now });
     expect(send(Date.UTC(2026, 0, 6, 21, 5))).toBe("stop");

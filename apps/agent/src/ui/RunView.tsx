@@ -557,7 +557,7 @@ function RunDetails({ c, runId }: Parameters<typeof RunView>[0]) {
   }, [visibleTrigger]);
 
   if (!runId) return <Empty icon="list" title="No run selected" sub="Open a run from a chat to inspect it." />;
-  if (readFailed) return <div ref={retryRegion} tabIndex={-1} role="region" aria-label="Saved run details" style={{ padding: "var(--sp-6)" }}>
+  if (readFailed) return <section ref={retryRegion} tabIndex={-1} aria-label="Saved run details" style={{ padding: "var(--sp-6)" }}>
     {readIssue === "retrying" ? <p class="muted" role="status">Checking saved run details…</p>
       : <ErrorNote error="Could not read this run. Checking again will not restart it." />}
     <Button size="sm" disabled={readIssue === "retrying"} busy={readIssue === "retrying"} onClick={event => {
@@ -566,11 +566,11 @@ function RunDetails({ c, runId }: Parameters<typeof RunView>[0]) {
       if (region && event.currentTarget === region.ownerDocument.activeElement) region.focus({ preventScroll: true });
       retryRead.current();
     }}>Retry run details</Button>
-  </div>;
+  </section>;
   if (run === undefined || (run && run.id !== runId)) return <div style={{ padding: "var(--sp-6)", display: "flex", flexDirection: "column", gap: "var(--sp-25)" }}><Skeleton width="50%" height={18} /><Skeleton /><Skeleton width="70%" /></div>;
-  if (run === null) return <div ref={node => { recoveredHeading.current = node; }} tabIndex={-1} role="region" aria-label="This run is gone">
+  if (run === null) return <section ref={node => { recoveredHeading.current = node; }} tabIndex={-1} aria-label="This run is gone">
     <Empty icon="list" title="This run is gone" sub="It may have been deleted with its chat." />
-  </div>;
+  </section>;
   // Whose run this is (when its chat is a bot this view lists) and who started it, in words.
   const bot = s.convs.find((x) => x.id === run.conversationId && x.bot);
   const startedBy = runStartedBy(run, { triggers: visibleTrigger?.list, convs: s.convs });
@@ -798,7 +798,7 @@ function RunDetails({ c, runId }: Parameters<typeof RunView>[0]) {
           <Button size="sm" busy={shownActivity.retrying} onClick={event => retryActivity.current(event.currentTarget instanceof HTMLButtonElement ? event.currentTarget : undefined)}>Retry run activity</Button>
         </div>}
         {(events.length > 0 || shownActivity?.checked) && (
-          <div ref={activityRegion} role="region" aria-label="Run activity" tabIndex={-1} style={{ display: "flex", flexDirection: "column", gap: "var(--sp-15)" }}>
+          <section ref={activityRegion} aria-label="Run activity" tabIndex={-1} style={{ display: "flex", flexDirection: "column", gap: "var(--sp-15)" }}>
             {events.length === 0 && <p class="muted">No activity was returned for this run.</p>}
             {events.slice(0, 8).map((e) => (
               <div style={{ display: "flex", gap: "var(--sp-2)", fontSize: "var(--fs-sm)" }}>
@@ -808,7 +808,7 @@ function RunDetails({ c, runId }: Parameters<typeof RunView>[0]) {
               </div>
             ))}
             {events.length > 0 && <LinkButton style={{ alignSelf: "flex-start" }} onClick={() => openView(c, { app: "core", view: "activity", params: { task: run.id } })}>Open in Activity</LinkButton>}
-          </div>
+          </section>
         )}
       </aside>
     </div>

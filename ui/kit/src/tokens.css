@@ -441,6 +441,9 @@ button, input, textarea, select {
 .btn{min-height:var(--hit);min-width:var(--hit);padding:0 12px;border-radius:var(--c-btn-r, var(--r-md));border:0;background:var(--c-btn-c, var(--pill));background-image:var(--btn-sheen);box-shadow:var(--c-btn-sh, var(--pill-shadow));font-size:var(--fs-body);font-weight:500;display:inline-flex;align-items:center;justify-content:center;gap:6px;white-space:nowrap;flex:none;color:var(--ink);letter-spacing:var(--track-body)}
 .btn.primary{background:var(--fill-sheen),var(--accent-fill);color:var(--on-accent);box-shadow:var(--fill-shadow)}
 .btn.ghost{background:transparent;box-shadow:none}
+/* A quiet button that starts a line: its words line up with the text above it. */
+.btn.ghost.flush{margin-inline-start:-12px}
+.btn.ghost.sm.flush{margin-inline-start:-9px}
 .btn.danger{background:var(--danger-wash);color:var(--danger-ink);box-shadow:none}
 .btn.sm{min-height:var(--hit-sm);min-width:var(--hit-sm);padding:0 9px;font-size:var(--fs-sm);border-radius:var(--c-btn-r, var(--r-sm))}
 .btn.lg{min-height:var(--hit-lg);min-width:var(--hit-lg);padding:0 16px;font-size:var(--fs-body);border-radius:var(--c-btn-r, var(--r-md))}
@@ -942,7 +945,8 @@ html.mini-inactive .mini-subnav-items > .row[aria-current] > .mini-subnav-ic { c
 .mini-shimmer { background: linear-gradient(90deg, var(--sh-a, var(--muted)) 0%, var(--sh-a, var(--muted)) 40%, var(--sh-b, var(--ink)) 50%, var(--sh-a, var(--muted)) 60%, var(--sh-a, var(--muted)) 100%);
   background-size: 250% 100%; -webkit-background-clip: text; background-clip: text; color: transparent; animation: mini-shimmer 2.4s var(--ease-linear) infinite; }
 @keyframes mini-shimmer { from { background-position: 100% 0 } to { background-position: -150% 0 } }
-.mini-attn { border-radius: inherit; animation: mini-attn 1.8s var(--ease) infinite; }
+/* Calls a few times, then stands still: on a glass surface each frame paints the glass again, for as long as something waits. */
+.mini-attn { border-radius: inherit; animation: mini-attn 1.8s var(--ease) 3; }
 @keyframes mini-attn { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--agent) 55%, transparent) } 70%, 100% { box-shadow: 0 0 0 7px color-mix(in srgb, var(--agent) 0%, transparent) } }
 .mini-pline { position: relative; height: 2px; border-radius: 2px; background: var(--hair2); overflow: hidden; flex: none; }
 .mini-pline > i { position: absolute; left: 0; top: 0; bottom: 0; width: 100%; border-radius: inherit; background: var(--c, var(--agent)); transform-origin: left center; transform: scaleX(var(--v, 0)); transition: transform var(--dur-layout) var(--ease); }

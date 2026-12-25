@@ -568,10 +568,10 @@ export function LibraryPage(props: PageProps) {
           {tab !== "installed" && (scopeOptions.length > 2 || scope !== "all") && <Select width={190} ariaLabel="Library scope" value={scope} onChange={setScope}
             options={scopeUnavailable ? [...scopeOptions, { value: scope, label: "Organisation unavailable" }] : scopeOptions} />}
           {/* A pill search: "/" jumps to it from anywhere on the page, Esc or the × clears it (the box keeps focus). */}
-          <div ref={searchBox} class="lib-search" onKeyDown={(ev) => { if (ev.key === "Escape" && query) { ev.preventDefault(); ev.stopPropagation(); setQuery(""); } }}>
+          <div ref={searchBox} role="search" class="lib-search" onKeyDown={(ev) => { if (ev.key === "Escape" && query) { ev.preventDefault(); ev.stopPropagation(); setQuery(""); } }}>
             <Field width={240} icon="search" value={query} onInput={setQuery} placeholder={tab === "apps" && appsTotal > 1 ? `Search ${appsTotal} apps` : tab === "installed" ? "Search installed apps" : tab === "updates" ? "Search updates" : "Search library"} ariaLabel="Search library"
               trailing={query ? <button type="button" class="lib-search-x" aria-label="Clear search" title="Clear search (Esc)" onClick={() => { setQuery(""); searchBox.current?.querySelector("input")?.focus(); }}><Icon name="x" size={13} /></button>
-                : <kbd class="lib-search-key" aria-hidden="true" title="Press / to search">/</kbd>} />
+                : <span aria-hidden="true" title="Press / to search"><kbd class="lib-search-key">/</kbd></span>} />
           </div>
           <LibraryMenu installFile={() => setFileDlg(true)} publish={() => setPublishDlg(true)} sources={() => setSourcesDlg(true)}
             listings={() => setListings({})} developer={() => props.navigate("settings", { section: "developer" })} />

@@ -12,7 +12,7 @@ export function DiffView({ rows, note, label, signs = { add: "Added", del: "Remo
   // The number columns are as wide as the longest number here, so a short file does not lose a third of a narrow window to them.
   const digits = useMemo(() => String(shown.reduce((most, r) => (r.kind === "gap" ? most : Math.max(most, r.a ?? 0, r.b ?? 0)), 0)).length, [rows]);
   return (
-    <div class="diff" role="region" aria-label={label} tabIndex={0} style={{ "--digits": Math.max(2, digits) }}>
+    <section class="diff" aria-label={label} tabIndex={0} style={{ "--digits": Math.max(2, digits) }}>
       {shown.map((r, i) => {
         if (r.kind === "gap") return <div key={i} class="dr gap"><span>{r.count.toLocaleString()} unchanged {r.count === 1 ? "line" : "lines"}</span></div>;
         const part = parts.get(i);
@@ -29,6 +29,6 @@ export function DiffView({ rows, note, label, signs = { add: "Added", del: "Remo
       })}
       {rows.length > MAX_ROWS && <div class="dr gap"><span>Only the first {MAX_ROWS.toLocaleString()} rows are shown.</span></div>}
       {note && <div class="dr gap"><span>{note}</span></div>}
-    </div>
+    </section>
   );
 }

@@ -12,7 +12,7 @@ import { TYPE_NAMES, whenText } from "./plan";
 import type { BookingOut } from "./worker";
 
 /** What is to be kept. `item`: a booking that is there already and takes the page's day and time. */
-export interface Keep { trip: { id: string } | { name: string; from?: string; to?: string }; items: { key: number; values: Partial<BookingValues>; item?: string }[]; /** The page to go on looking at, for the first of them. */ watch?: string }
+export interface Keep { trip: { id: string } | { name: string; from?: string; to?: string }; items: { key: number; values: Partial<BookingValues>; item?: string }[]; /** The page they were read on: the way back to it. */ link?: string; /** The page to go on looking at, for the first of them. */ watch?: string }
 interface Asked {
   page: unknown; today: string; trips: readonly TripRow[];
   /** The bookings of a trip, to see what is there already, and whether pages can be watched. */
@@ -75,7 +75,7 @@ function Check({ page, trip: likely, known, can, trips, today, onSave, onOpen, o
     <Checkbox checked={watch} onChange={setWatch} label={`Watch this page on ${site}`} sub="Trips tells you when a time, gate or status on it changes, and looks more often as the day comes near. A page behind a sign-in cannot be watched." />
     {watch && code && <p class="tr-page-code"><Icon name="warn" size={16} /><span>This address has your booking code in it. A page without the code is safer.</span></p>}
   </div>;
-  const watched = watch && page.url ? { watch: page.url } : {};
+  const watched = page.url ? { link: page.url, ...(watch ? { watch: page.url } : {}) } : {};
 
   if (only) {
     const was = find(only, known, target), off = only.off ? "The page says that this booking is cancelled." : "";

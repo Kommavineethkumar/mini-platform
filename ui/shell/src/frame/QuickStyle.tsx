@@ -255,7 +255,7 @@ export function QuickStylePanel() {
       off?.("blur" as never); // "blur": the manager leaves focus alone
       if (why === "blur" || why === "hidden") return;
       const a = document.activeElement;
-      if (prev && prev.isConnected && (!a || a === document.body || el?.contains(a) || !a.isConnected)) prev.focus({ preventScroll: true });
+      if (prev?.isConnected && (!a || a === document.body || el?.contains(a) || !a.isConnected)) prev.focus({ preventScroll: true });
     };
   }, []);
   useFocusScope(ref, {
