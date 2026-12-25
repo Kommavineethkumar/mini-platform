@@ -148,6 +148,25 @@ describe("the start screen", () => {
     expect(host.text("from desk.csv")).toBe(CSV);
     expect([cell("0:0")?.value, line()]).toEqual(["pear", ""]);
   });
+
+  it("says how to open a file that the window hears of and is not given, as on Linux", async () => {
+    const letGo = async (held: Partial<Record<string, string>>) => {
+      const at = root.querySelector(".tables"), e = new Event("ondrop" in root ? "drop" : "Drop", { bubbles: true, cancelable: true });
+      await act(async () => { at?.dispatchEvent(Object.assign(e, { dataTransfer: { types: Object.keys(held), files: [], getData: (type: string) => held[type] ?? "" } })); });
+      return e.defaultPrevented;
+    };
+    await mount();
+    expect(await letGo({ "text/uri-list": "", "text/html": "" })).toBe(true);
+    expect(host.toasts).toEqual([{ text: "Linux doesn't hand Tables a dropped file. Press the button to open a file from this computer.", error: true }]);
+    expect(button("From this computer")).toBeTruthy();
+    // A link and words are no file: nothing is said, and they go where they would.
+    expect([await letGo({ "text/uri-list": "https://mini.test" }), await letGo({ "text/uri-list": "", "text/plain": "a" }), await letGo({ "text/plain": "a" })]).toEqual([false, false, false]);
+    expect(host.toasts).toHaveLength(1);
+    // With a table open the button is a step away.
+    await open("money/a.csv");
+    await letGo({ "text/uri-list": "" });
+    expect(host.toasts.at(-1)?.text).toMatch(/^Linux doesn't hand Tables a dropped file\. Press .+O, then the button to open a file from this computer\.$/);
+  });
 });
 
 describe("one table", () => {
