@@ -4,12 +4,13 @@
 import { useMemo, useRef, useState } from "preact/hooks";
 import { Button, Chip, ChipGroup, LinkButton, Pill, Segmented, SegBar, Stat } from "@mini/kit";
 import * as api from "../portal";
-import { mini, plainError } from "../host";
+import { appsAt, mini, plainError } from "../host";
 import { ImportProjectDialog } from "./ProjectMove";
 import { EmptyState, LoadingRows, MoreMenu, Note, Page, QuietSelect, SearchBox, toast, useDebounced, useResource, PageHead } from "../kitx";
 import { useChoice } from "../choice";
 import { emptyBoardRow } from "../emptyBoard";
 import { Fold } from "../fold";
+import { appsIn } from "../itemDiscussions";
 import { useSession, type Session } from "../session";
 import { HEALTH_KIND, HEALTH_LABEL, STATUS_KIND, STATUS_LABEL, boardContext, dueText, filterRows, isClosed, isoDay, rollupProjects, scopeCounts, sortRows, summaryMap, tasksOf, totals, type ProjectRow, type RowScope, type RowSort } from "../projects";
 import { bare, fmtDate, plural } from "../util";
@@ -30,10 +31,20 @@ export const TEAMBOARD_APP = "dev.mini.teamboard";
 /**
  * Open the Team board for a project (or a workspace's own board), or for one task. The board opens in the project's
  * own workspace (owner decision 2): the shell switches there first when the person is somewhere else.
+ * A new team often does not have the board yet: it says so by name, with the way to get it.
  */
-export function openBoard(s: Session, where: { workspaceId: string; projectId?: string | null; task?: string; name?: string }) {
+export async function openBoard(s: Session, where: { workspaceId: string; projectId?: string | null; task?: string; name?: string }) {
   try {
     const context = boardContext(s.account, s.org.id, where.workspaceId, where.projectId);
+    // Not known (an older Mini, a host that does not answer): opened as before, and Mini says what it says.
+    const apps = await appsAt(context).then(appsIn, () => null), board = apps?.get(TEAMBOARD_APP);
+    if (apps && !board?.on) {
+      // Its settings page is only for an app that is here; one that is not shows among those to get.
+      const params = board ? { appId: TEAMBOARD_APP } : { tab: "apps", show: TEAMBOARD_APP };
+      toast(board ? "The Board app is turned off here." : "The Board app is not installed yet.", "error",
+        { label: board ? "Show it in the Library" : "Get Board", run: () => mini.ui.openView({ app: "core", view: "library", params }) });
+      return;
+    }
     mini.ui.openView({ app: TEAMBOARD_APP, view: "main", context, params: { account: s.account, org: bare(s.org.id), workspace: bare(where.workspaceId), project: where.projectId ? bare(where.projectId) : undefined, task: where.task } });
   } catch {
     toast("Board could not be opened. Check that it is installed for this workspace.", "error");
