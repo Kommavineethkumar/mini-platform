@@ -54,6 +54,7 @@ over, and the page's own list is read.
 | It looks new, but | Not told, because |
 | --- | --- |
 | The headline was edited, or the order is another | The id or the address is known |
+| Only the tracking part of the address is another ("?utm_source=rss") | That part does not count. One that may also be the post itself, as "?ref=4711", does not count only when the headline is the same, and not of another day |
 | The address is another | The headline is the same, on the list once, and the old address left the list. When half of what looks new is like that, the site was rebuilt, and that holds for all of them |
 | It was away and came back | It is remembered |
 | An old post shows up at the end of the list | It is older than the oldest one listed before, or, without dates, it stands under all known ones while something above went away |
