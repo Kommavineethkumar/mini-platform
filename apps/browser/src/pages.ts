@@ -2653,13 +2653,15 @@ export async function control(tabId: string, op: "back" | "forward" | "reload" |
       return;
     }
     const pending = beginLoad(info.wvId);
-    setPage(tabId, { loading: true, loadStart: Date.now(), progress: undefined });
+    // The note of a page that did not open goes with that page, and comes back when there is nowhere to go.
+    const { failed, failedEngine } = info;
+    setPage(tabId, { loading: true, loadStart: Date.now(), progress: undefined, failed: undefined, failedEngine: undefined });
     const loadVer = loads.begin(tabId);
     let result: NavigationResult | undefined;
     try { result = await wv[op](info.wvId); }
     catch (e) {
       endLoad(info.wvId, pending);
-      if (pages.value[tabId]?.wvId === info.wvId && loadVersion.get(info.wvId) === version) setPage(tabId, { loading: info.loading, loadStart: info.loadStart, progress: info.progress });
+      if (pages.value[tabId]?.wvId === info.wvId && loadVersion.get(info.wvId) === version) setPage(tabId, { loading: info.loading, loadStart: info.loadStart, progress: info.progress, failed, failedEngine });
       throw e;
     }
     if (result && pages.value[tabId]?.wvId === info.wvId && loads.loadVersion.get(tabId) === loadVer && loads.accepts(tabId, result.loadVersion)) {
@@ -2669,6 +2671,7 @@ export async function control(tabId: string, op: "back" | "forward" | "reload" |
     }
     if ((op === "back" || op === "forward") && result?.navigated === false) {
       endLoad(info.wvId, pending);
+      if (failed && pages.value[tabId]?.wvId === info.wvId && loadVersion.get(info.wvId) === version) setPage(tabId, { failed, failedEngine });
       const res = await Promise.resolve().then(() => wv.list()).catch(() => undefined);
       const hostIdle = res?.webviews ? res.webviews.find((p) => p.id === info.wvId)?.loading === false : true;
       if (pages.value[tabId]?.wvId === info.wvId && loadVersion.get(info.wvId) === version && !pendingLoads.has(info.wvId) && hostIdle) setPage(tabId, { loading: false, progress: undefined });

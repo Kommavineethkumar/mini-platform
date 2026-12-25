@@ -396,7 +396,7 @@ function Reader({ c, host, chat, again, found, now, back, onUpdate, onOpenChat, 
     {writing && <SuggestDialog host={host} chat={chat} onClose={() => setWriting(false)} onDone={() => { setWriting(false); try { c.mini.ui.toast(`${chat.by.name} can see your suggestion`); } catch { /* outside the shell */ } }} />}
     {asking && <Dialog title="Stop sharing this chat?" sub={chat.title} width={440} onClose={() => setAsking(false)}
       footer={<><Button onClick={() => setAsking(false)}>Cancel</Button><Button kind="danger" disabled={!online} onClick={() => void stop()}>Stop sharing</Button></>}>
-      <p class="tc-says">{mine ? "Teammates can no longer open it here. Your own chat stays as it is." : `${chat.by.name} shared this. No one can open it here after that. ${chat.by.name} keeps their own chat.`}</p>
+      <p class="tc-says" data-tells>{mine ? "Teammates can no longer open it here. Your own chat stays as it is." : `${chat.by.name} shared this. No one can open it here after that. ${chat.by.name} keeps their own chat.`}</p>
     </Dialog>}
   </>;
 }

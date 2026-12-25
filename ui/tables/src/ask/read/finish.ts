@@ -32,6 +32,13 @@ export function settle(draft: Draft): void {
     const ref = line.ref(m[0], "col"), raw = single(line.raws[line.marks.indexOf(m[0])]?.toLowerCase() ?? "");
     return ref?.part || (draft.measure?.of !== "rows" && draft.measure?.of !== "different" && (PEOPLE.has(raw) || MEMBERS.has(raw)) && draft.only.length) ? ";" : null;
   });
+  // "Unpaid orders from Leeds", where each row has an order number of its own: those rows.
+  else if (draft.only.length && !draft.by && !draft.pick && !draft.compare) line.take("C\\d+", (m) => {
+    const raw = line.raws[line.marks.indexOf(m[0])]?.toLowerCase() ?? "";
+    if (!raw.endsWith("s") || !(ROW.has(single(raw)) || ROW_OF.has(single(raw))) || draft.counted(m[0])?.of !== "rows") return null;
+    draft.measure ??= { of: "rows" };
+    return ";";
+  });
   // "Started since 2020", "due this week": the word that says which date.
   for (const { filter } of draft.only) if (draft.kind(filter.column) === "date") {
     const names = splitName(sheet.columns[filter.column].name).map(single).filter((w) => w.length > 2 && !/^(date|day|time)$/.test(w));
@@ -41,6 +48,8 @@ export function settle(draft: Draft): void {
   line.take("C\\d+", (m) => { const cols = line.ref(m[0], "col")?.cols ?? [], used = [draft.by?.column, draft.measure && "column" in draft.measure ? draft.measure.column : undefined]; return cols.length === 1 && used.includes(cols[0]) ? ";" : null; });
 
   const of = draft.measure && "column" in draft.measure ? draft.measure.column : null, rich = sheet.columns.some((_, i) => isMoneyColumn(sheet, i)), counts = !draft.measure || draft.measure.of === "rows" || draft.measure.of === "different", money = of !== null && !counts ? isMoneyColumn(sheet, of) : rich;
+  // Groups are drawn as bars anyway, so "as a chart" asks for nothing more. A line or a pie is not what comes, and stays named.
+  if (draft.by) line.take("(?:(?:bar|column|as|in|on|with|make|draw|plot|a|an) )*(?:chart|graph|plot|bars)(?: of)?", () => ";");
   if (draft.by) line.take("(?:break|broken|split|breakdown)(?: down)?", () => ";");
   if (counts && rich) line.take("(?:ordered|purchased)", () => ";");
   if (draft.measure && money) line.take(`(${SPEND}|money|amount)`, (m) => {

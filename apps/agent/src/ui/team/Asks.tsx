@@ -78,7 +78,7 @@ export function AskPane({ c, door, desk, ask, when, back, onOpenChat }: { c: Con
         ? <Checkbox key={i} checked={picks.includes(i)} label={x} onChange={() => pick(i)} /> : <Radio key={i} name={`ask-${ask.id}`} checked={picks.includes(i)} label={x} onChange={() => pick(i)} />)}</fieldset>}
       <TextArea label={ask.choices ? "Anything to add" : "Your answer"} rows={3} value={text} disabled={busy} onInput={(v) => setText(v.slice(0, ANSWER_CHARS))} />
       <div class="tc-send"><Button type="submit" kind="primary" disabled={busy || !live || same || (!text.trim() && !picks.length)}>{busy ? "Sending…" : said ? "Change answer" : "Send answer"}</Button>
-        <p class="tc-says">{ask.by.name} {said ? "" : "is told in their inbox, and "}decides what to tell their agent. Everyone in {door.team} can read your answer.</p></div>
+        <p class="tc-says" data-tells>{ask.by.name} {said ? "" : "is told in their inbox, and "}decides what to tell their agent. Everyone in {door.team} can read your answer.</p></div>
     </form>}
     <div ref={room} class="ag-room">{ask.replies.length > 0 ? <section class="tc-stood" aria-label="Answers"><h3>{ask.replies.length === 1 ? "Answer" : "Answers"}</h3>
       <ul ref={list} class="tc-tips">{ask.replies.map((r) => <li key={r.id} data-flip-key={r.id} class="tc-tip">

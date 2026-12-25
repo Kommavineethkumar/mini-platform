@@ -46,11 +46,11 @@ it("opens the pairing dialog on its first choice, stays in it as sharing starts,
   const opener = must(".tb-btn.pair");
   await press(opener);
   await vi.waitFor(() => expect(document.activeElement?.getAttribute("aria-label")).toBe("What this phone may do"));
-  await press(button("Pair on this network"));
+  await press(button("Connect on this network"));
   await vi.waitFor(() => expect(document.querySelector(".pair-live")).not.toBeNull());
   expect(inside(".pair-live")).toBe(true);
   await pressEscape();
-  expect(document.querySelector('[aria-label="Pair a phone"][role="dialog"]')).toBeNull();
+  expect(document.querySelector('[aria-label="Connect a phone"][role="dialog"]')).toBeNull();
   expect(document.activeElement).toBe(must(".tb-btn.pair"));
 });
 

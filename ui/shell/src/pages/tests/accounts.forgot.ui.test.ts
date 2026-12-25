@@ -21,7 +21,7 @@ describe("forgotten portal password", () => {
   it("shows what a person can do under the password in sign-in mode, in plain words", async () => {
     await open();
     const el = line();
-    expect(el?.textContent).toBe("Forgot your local portal password? Ask the server operator to verify your identity and issue a one-time recovery code, then choose Recover account. For single sign-on, contact your identity provider.");
+    expect(el?.textContent).toBe("Forgot your password? Ask whoever runs your organisation's portal for a recovery code, then choose Recover account. A work account's password is reset where you sign in to work.");
     expect(el?.textContent).not.toMatch(/!/);
     const pw = document.querySelector('input[name="password"]');
     expect(pw && el && (pw.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING)).toBeTruthy();

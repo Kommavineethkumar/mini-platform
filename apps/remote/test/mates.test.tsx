@@ -120,7 +120,7 @@ describe("the card", () => {
     answer = { ok: false, status: "denied", error: { code: "forbidden", message: "x" } } as RemoteCommandResult;
     await show(digest());
     await press("Write to someone");
-    expect(said()).toContain("Pair it again with full access");
+    expect(said()).toContain("Connect it again with full access");
     await press("Ben");
     const esc = () => act(async () => { root.querySelector("section")?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
     await esc();

@@ -232,7 +232,7 @@ export function Detail({ host, file, groups, told, now, back }: { host: ShelfHos
     <Comments key={file.id} file={file} scopeKey={host.scopeKey} me={host.me} mayWrite={{ role: !host.readOnly, online }} talk={talk} now={now} />
     {asking === "stop" && <Dialog title="Stop sharing this file?" sub={file.name} onClose={() => setAsking(undefined)}
       footer={<><Button onClick={() => setAsking(undefined)}>Cancel</Button><Button kind="danger" disabled={!online} onClick={() => { setAsking(undefined); void run("stop", async () => { await host.stop(file); groups.forget(file.id); }); }}>Stop sharing</Button></>}>
-      <p class="shelf-says">{mine ? "Teammates can no longer open this copy, and its comments go with it. Copies they already saved stay with them. Your own file stays where it is."
+      <p class="shelf-says" data-tells>{mine ? "Teammates can no longer open this copy, and its comments go with it. Copies they already saved stay with them. Your own file stays where it is."
         : `${file.by.name} shared this. No one can open this copy after that, and its comments go with it. Copies people already saved stay with them, and ${file.by.name} keeps the original file.`}{info.comments > 0 && " What was said in its discussion stays."}</p>
     </Dialog>}
     {asking === "group" && !host.readOnly && <MoveDialog file={file.name} team={host.team} groups={groups.groups} now={group} online={groups.online && online} move={move} onClose={() => setAsking(undefined)} />}

@@ -25,7 +25,8 @@ export function useReminder(): [Reminder, (next: Reminder) => Promise<void>] {
 }
 
 export function RemindDialog({ was, onSave, onClose }: { was: Reminder; onSave: (next: Reminder) => Promise<void>; onClose: () => void }) {
-  const [on, setOn] = useState(was.on);
+  // They pressed "Remind me", so the switch is on already and Save is all that is left. One that is set opens as it is, to change or turn off.
+  const [on, setOn] = useState(true);
   const [at, setAt] = useState(was.at);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -40,7 +41,7 @@ export function RemindDialog({ was, onSave, onClose }: { was: Reminder; onSave: 
       footer={<><Button onClick={onClose}>Cancel</Button><BusyButton kind="primary" busy={busy} busyLabel="Saving…" onClick={() => void save()}>Save</BusyButton></>}>
       <form class="bi-form" onSubmit={(e) => e.preventDefault()} onKeyDown={(e) => { if (e.key === "Enter" && e.target instanceof HTMLInputElement) { e.preventDefault(); void save(); } }}>
         <div>
-          <SettingRow first title="Morning reminder" sub="Says how many bills are to pay, and when a free trial or a last day to cancel is near, also for a team subscription you look after. Nothing on other days. Only while Mini is open." control={<Toggle on={on} onChange={setOn} label="Morning reminder" />} />
+          <SettingRow first title="Morning reminder" sub="On a day when a bill is to pay, or a free trial or a last day to cancel is near, also for a team subscription you look after. Only while Mini is open." control={<Toggle on={on} onChange={setOn} label="Morning reminder" />} />
           {on && <SettingRow title="Time" control={<TimeField ariaLabel="Time" value={at} onInput={setAt} width={textPx(130)} />} />}
         </div>
         <ErrorNote error={error} />

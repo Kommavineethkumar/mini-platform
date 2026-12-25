@@ -79,12 +79,12 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("Ben brings Asha’s blocker to their me
     const point = await until("the words on Asha’s computer", () => talk.entries().find(e => e.value.text === words));
     expect([point.value.event, point.by]).toEqual(["plan", ben.id]);
 
-    // One put under Ben’s name by somebody else is nobody’s word, and Ben’s own is gone for everyone when Ben takes it back.
+    // Nobody else puts one under Ben’s name, and Ben’s own is gone for everyone when Ben takes it back.
     const room = await a.collab.room<RoomValue>(ROOM, { scope: "team" }), key = wayKey(asha.id, "waiting on api keys");
     const kept = await until("Ben’s entry", () => room.get(meetId(key, ben.id)));
     await pb.press(/^Take back that “Waiting on API keys”/);
     for (const p of [pa, pb, pv]) await until("taken back", () => !p.root.textContent?.includes("Planning"));
-    await room.update(meetId(key, ben.id), kept.value);
+    await expect(room.update(meetId(key, ben.id), kept.value)).rejects.toThrow("not_yours");
     await new Promise(r => setTimeout(r, 400));
     expect(pv.root.textContent).not.toContain("Planning");
 

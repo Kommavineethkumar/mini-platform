@@ -68,7 +68,7 @@ function ScopedTeamBots({ s }: { s: ReturnType<typeof useSession> }) {
             <>
               <PageHead icon="zap" title="Team bots" sub="Ready-made agent roles your organisation publishes. Add one to your own agent in a click."
                 right={canPublish && bots.length > 0 ? <Button kind="primary" icon="plus" onClick={() => setEditing({ bot: null })}>New team bot</Button> : undefined} />
-              {!canPublish && <Note icon="lock">Developers, admins and owners publish team bots. You can add any of them to your agent.</Note>}
+              {!canPublish && <Note icon="lock">Developers, admins and owners publish team bots.</Note>}
               {bots.length > 0 && <div class="portal-toolbar"><SearchBox value={q} onInput={setQ} placeholder="Search bots" page /></div>}
               {bots.length === 0 ? (
                 <EmptyState icon="zap" title="No team bots yet" sub={canPublish ? "Publish a role your team keeps repeating: a release manager, a triager, a weekly summariser." : "When someone publishes a bot for your team it appears here."}
