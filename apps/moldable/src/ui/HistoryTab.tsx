@@ -32,7 +32,7 @@ export function HistoryTab({ ws, path, active, inspect }: { ws: Workspace; path?
   return (
     <div class="sf-history">
       <p class="sf-muted">{path ? `Changes to ${path}` : "Changes in the whole workspace"}{state.commits.length >= 200 ? " (latest 200)." : `: ${state.commits.length} ${state.commits.length === 1 ? "commit" : "commits"}.`}</p>
-      {spec && state.commits.length ? <ViewHost spec={spec} onInspect={inspect} /> : <Empty icon="history" title="No commits." />}
+      {spec && state.commits.length ? <ViewHost spec={spec} onInspect={inspect} /> : <Empty icon="history" title="No commits yet" />}
     </div>
   );
 }
