@@ -4,6 +4,7 @@
 //
 // The picks are the person's own: they stay in `storage.kv` on this device, per board and per day, and never go on the board.
 import { assignedUserId, bare, boardDoneColumn, daysUntil, isBotTask } from "./core";
+import { cannotRead } from "./boardParts";
 import type { BoardData, Column, Ctx, Task } from "./core";
 import { readPicked, standing, todoTask } from "./noteTodos";
 import type { NotesSaid, PickedTodo } from "./noteTodos";
@@ -103,16 +104,42 @@ export function leftOver(k: Kept, today: string, open: (id: string) => boolean):
 /** "Not finished yesterday", or the day it was when the last plan is older. */
 export const leftOverWords = (day: string, today: string): string => `Not finished ${day === addDays(today, -1) ? "yesterday" : `on ${dayLabel(day, { weekday: "long" })}`}`;
 
+const matters = (day: string, today: string): boolean => isDay(day) && day >= addDays(today, -KEEP_DAYS) && day <= addDays(today, KEEP_DAYS + 1);
+/**
+ * What to store in place of `raw`: a pick or a day in it that cannot be read stays with the rest. Throws when none of it can be
+ * and it is about a day that still matters; later it is in nobody's way.
+ */
+function keptOver(raw: unknown, next: Kept, today: string): unknown {
+  if (raw === undefined || raw === null) return next;
+  const o = record(raw), stored = o?.v === 1 ? record(o.days) : null, was = parseKept(raw, today), days: Record<string, unknown> = { ...next.days };
+  if (!stored) {
+    if ((JSON.stringify(raw).match(/\d{4}-\d\d-\d\d/g) ?? []).some((day) => matters(day, today))) throw cannotRead("What you picked for today");
+    return next;
+  }
+  for (const [day, value] of Object.entries(stored)) {
+    if (!matters(day, today) || value === null) continue;
+    const picks = record(value)?.picks, now = next.days[day];
+    if (!Array.isArray(picks)) {
+      if (now && JSON.stringify(now) !== JSON.stringify(was.days[day])) throw cannotRead("What you picked for that day");
+      days[day] = value;
+      continue;
+    }
+    const known = new Set(picksOn(was, day).map((p) => p.id)), odd = picks.filter((p) => p !== null && !known.has(String(record(p)?.id)));
+    if (odd.length) days[day] = { ...now, picks: [...(now?.picks ?? []), ...odd] };
+  }
+  return { v: 1, days };
+}
+
 /** One change over what is stored now. A write of another window in between is kept: the change is made again on top of it. */
 export async function writeKept(store: KvStore, key: string, today: string, edit: (k: Kept) => Kept): Promise<Kept> {
   for (let attempt = 0; attempt < 6; attempt++) {
-    const raw = await store.get(key), next = edit(parseKept(raw, today));
-    if (JSON.stringify(raw ?? null) === JSON.stringify(next)) return next;
+    const raw = await store.get(key), next = edit(parseKept(raw, today)), all = keptOver(raw, next, today);
+    if (JSON.stringify(raw ?? null) === JSON.stringify(all)) return next;
     if (store.compareExchange) {
-      try { if (await store.compareExchange(key, raw ?? undefined, next)) return next; continue; }
+      try { if (await store.compareExchange(key, raw ?? undefined, all)) return next; continue; }
       catch (e) { if ((e as { code?: unknown })?.code !== "unsupported") throw e; }
     }
-    await store.set(key, next);
+    await store.set(key, all);
     return next;
   }
   throw new Error("The picks kept changing in another window.");

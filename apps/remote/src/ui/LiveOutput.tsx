@@ -8,6 +8,7 @@ import { keepsIn } from "../keep";
 import { KeepRow, KeepSaid, KeepSlot, useKeep } from "./KeepAs";
 import { PhotoButton, PhotoSaid, usePhotoSend } from "./SendPhoto";
 import type { RemoteCtl } from "./state";
+import { useKept } from "./kept";
 
 /** The action that hands words to the Agent. */
 const ASK = "agent.ask.v1";
@@ -45,8 +46,8 @@ export function LiveOutput({ ctl }: { ctl: RemoteCtl }) {
       ];
     }),
   ];
-  const [target, setTarget] = useState("");
-  const [text, setText] = useState("");
+  const [target, setTarget] = useKept("prompt:to", "");
+  const [text, setText] = useKept("prompt", "");
   const [armed, setArmed] = useState("");
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState("");

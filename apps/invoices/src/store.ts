@@ -150,8 +150,9 @@ export class Draft {
     }
   }
 
-  put(inv: Invoice): Invoice {
-    const kept = { ...inv, rev: this.rev }, key = YEAR + yearOf(inv.date);
+  /** `rev`: its own number again, for one that is as it was then. No number is given twice, so the change before can be taken back next. */
+  put(inv: Invoice, rev = this.rev): Invoice {
+    const kept = { ...inv, rev }, key = YEAR + yearOf(inv.date);
     this.unlist(inv.id);
     const rows = this.years.get(key) ?? [];
     if (rows.length >= YEAR_MAX) throw refuse(`${yearOf(inv.date)} is full: a year holds up to ${YEAR_MAX} invoices.`, "conflict");

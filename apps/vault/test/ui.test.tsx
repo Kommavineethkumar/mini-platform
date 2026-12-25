@@ -771,3 +771,21 @@ it("opens the item that was open again when the person comes back, and not one t
   await act(async () => press("Refresh")); await flush();
   expect(host.querySelector(".detail")).toBeNull();
 });
+
+it("shows a login another app saved in the open list, keeps the open item, and reads nothing while it is hidden", async () => {
+  mock.items = [{ id: "v1", kind: "login", name: "Mail", site: "https://mail.example", username: "ana", hasTotp: false }];
+  await act(async () => render(<App />, host)); await flush();
+  await act(async () => clickOn(".item"));
+  mock.items = [...mock.items, { id: "v2", kind: "login", name: "Shop", site: "https://shop.example", username: "ana", hasTotp: false }];
+  const saved = async (key: string) => { await act(async () => mock.handlers["storage.changed"]?.({ key })); await flush(); };
+  await saved("last-import");
+  expect(host.textContent).not.toContain("Shop");
+  await saved("login-saved");
+  expect([...host.querySelectorAll(".item")].map(i => i.textContent).join()).toContain("Shop");
+  expect(host.querySelector(".detail h3")?.textContent).toBe("Mail");
+  await act(async () => mock.handlers.visibility?.(false)); await flush();
+  const reads = mock.listStatus.mock.calls.length;
+  await saved("login-saved");
+  expect(mock.listStatus).toHaveBeenCalledTimes(reads);
+  expect(host.textContent).not.toContain("Shop");
+});

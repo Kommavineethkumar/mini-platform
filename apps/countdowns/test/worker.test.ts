@@ -7,6 +7,7 @@ import manifest from "../manifest.json";
 import worker, { type Actions } from "../src/worker";
 import { misfit, type Schema } from "./schema";
 
+const AGENT = { actor: { kind: "agent", runId: "r1", appId: "dev.mini.agent" }, task: "r1" } as never;
 let host: ReturnType<typeof createTestHost>, restore: () => void;
 beforeEach(() => { host = createTestHost({ manifest, now: new Date(2026, 11, 24, 10) }); restore = host.clock.install(); });
 afterEach(() => restore());
@@ -16,7 +17,7 @@ async function run<K extends keyof Actions>(action: K, input: Actions[K]["input"
   expect(misfit(out, manifest.actions.find((a) => a.id === action)?.output as Schema), action).toBeNull();
   return out;
 }
-const undo = (u: { action: string; input: Record<string, unknown> }) => host.run(worker, u.action, u.input);
+const undo = (u: { action: string; input: Record<string, unknown> } | null) => host.run(worker, u?.action ?? "none", u?.input ?? {});
 const names = async () => (await run("countdowns.list.v1", {})).countdowns.map((c) => c.name);
 
 it("has a manifest that describes exactly its actions, with previews that hold", () => {
@@ -82,6 +83,15 @@ describe("the widget and the launcher", () => {
     expect(some).toMatchObject({ items: [{ title: "Exam", subtitle: "80 days · Sunday 14 March 2027" }] });
     expect(none).toMatchObject({ items: [] });
   });
+});
+
+it("adds the same once when an assistant asks twice, and twice when a person does", async () => {
+  const input = { name: "Goa", date: "2027-04-10" }, ask = (): Promise<unknown> => worker["countdowns.add.v1"](input, host.ctxFor(AGENT)) as Promise<unknown>;
+  expect(await ask()).not.toHaveProperty("already");
+  expect(await ask()).toMatchObject({ countdown: { name: "Goa" }, already: true, undo: null });
+  expect(await names()).toEqual(["Goa"]);
+  expect(await run("countdowns.add.v1", input)).not.toHaveProperty("already");
+  expect(await names()).toEqual(["Goa", "Goa"]);
 });
 
 describe("countdowns.linked.items.v1", () => {
