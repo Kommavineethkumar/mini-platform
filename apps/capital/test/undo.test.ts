@@ -143,6 +143,31 @@ describe("a closed hour's way back", () => {
     expect(store.get(`capital.hours.${made.hour.id}`)).toMatchObject({status: "completed", actualActivity: "Wrote it", score: 5});
   });
 
+  it("takes several changes back, the last one first, and refuses once a new one came", async () => {
+    const {store, run, back} = fake(), now = () => store.get(`capital.hours.${made.hour.id}`) as Record<string, unknown>;
+    const made = await run("capital.hour.plan.v1", plan), id = made.hour.id;
+    const later = await run("capital.hour.update.v1", {id, startTime: "15:00"}), renamed = await run("capital.hour.update.v1", {id, intention: "Write it all"}), done = await run("capital.hour.done.v1", {id}), again = await run("capital.hour.reopen.v1", {id});
+    await expect(back(done)).rejects.toThrow(CHANGED_SINCE);
+    await back(again);
+    expect(now()).toMatchObject({status: "completed"});
+    await back(done);
+    await back(renamed);
+    expect(now()).toMatchObject({status: "planned", startTime: "15:00", intention: "Write the Q3 summary"});
+    await run("capital.hour.update.v1", {id, expectedOutput: "A page"});
+    await expect(back(later)).rejects.toThrow(CHANGED_SINCE);
+  });
+
+  it("makes the same once when an assistant asks twice, and twice when the person does", async () => {
+    const {ctx, store, run} = fake(), item = {title: "Blog", category: "Learning", energy: "Low", minutes: 30};
+    ctx.actor = {kind: "agent", runId: "r1", appId: "dev.mini.agent"} as never;
+    for (const _ of [1, 2]) { await run("capital.hour.plan.v1", plan); await run("capital.backlog.add.v1", item); }
+    expect(store.size).toBe(2);
+    expect(await run("capital.backlog.add.v1", item)).toMatchObject({already: true, undo: null});
+    ctx.actor = {kind: "user"} as never;
+    await run("capital.hour.plan.v1", plan); await run("capital.backlog.add.v1", item);
+    expect(store.size).toBe(4);
+  });
+
   it("refuses when the hour changed after the close, and when it is gone", async () => {
     const {run, back} = fake();
     const made = await run("capital.hour.plan.v1", plan);
