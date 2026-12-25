@@ -129,7 +129,7 @@ describe("asking", () => {
     expect(complete.mock.calls[0]?.[0]).toEqual({ provider: "p", model: "nano", system: "S", messages: [{ role: "user", content: "U" }], maxTokens: THRESHOLDS.bgDiagnoseOutTokens, thinking: "off", stream: true });
   });
 
-  it("reads the organization's refusals as refused, thrown or streamed", async () => {
+  it("reads the organisation's refusals as refused, thrown or streamed", async () => {
     const refusals = [{ code: "denied_by_rule", message: "no", detail: { policy: "models.allowedProviders" } }, { code: "forbidden", message: "no", detail: { reason: "budget_exceeded" } }];
     for (const error of refusals) {
       expect(isPolicyRefusal(error)).toBe(true);

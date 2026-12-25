@@ -294,8 +294,7 @@ export function AwayDialog({ away, me, known, place, change, days, now, onShared
   return (
     <Dialog title={form ? (form.of ? "Change your days away" : "Say you are away") : "Your days away"} width={440} typed={changed} onClose={close}
       footer={form ? <>
-        {away.mine.length > 0 ? <Button kind="ghost" icon="left" disabled={working} onClick={() => { setForm(null); setProblem(null); wanted.current = ".away-add"; }}>Your days away</Button> : <Button disabled={working} onClick={close}>Cancel</Button>}
-        <span class="grow" />
+        {away.mine.length > 0 ? <><Button kind="ghost" icon="left" disabled={working} onClick={() => { setForm(null); setProblem(null); wanted.current = ".away-add"; }}>Your days away</Button><span class="grow" /></> : <><span class="grow" /><Button disabled={working} onClick={close}>Cancel</Button></>}
         <Button kind="primary" class="away-share" disabled={working || away.offline || away.readOnly} onClick={share}>{form.of ? `Save for everyone in ${place}` : `Share with everyone in ${place}`}</Button>
       </> : <>
         <Button kind="ghost" icon="plus" class="away-add" disabled={working || away.readOnly} onClick={() => open()}>Add days away</Button>

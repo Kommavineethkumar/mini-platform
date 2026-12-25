@@ -179,6 +179,23 @@ it("says so when a search could not be kept", async () => {
   expect(panel()?.querySelector(".finder-kept")).toBeNull();
 });
 
+it("leaves kept searches it cannot read as they are", async () => {
+  const keep = async () => {
+    await press(button("Keep search"));
+    await act(() => { document.body.querySelector<HTMLFormElement>('[role="dialog"] form')?.requestSubmit(); });
+    await settle(60);
+  };
+  sdk.saved.set("fixture:files:searches", { v: 2, searches: { a: "Taxes 2025" } });
+  await mount(); await open(); await type("pdf"); await keep();
+  expect(sdk.saved.get("fixture:files:searches")).toEqual({ v: 2, searches: { a: "Taxes 2025" } });
+  expect(sdk.toastError).toHaveBeenCalledWith(expect.stringContaining("could not be read. Nothing was changed"));
+  // One search in the list that cannot be read stays beside the new one.
+  const odd = { id: "a", title: "Taxes 2025" };
+  sdk.saved.set("fixture:files:searches", { v: 1, items: [odd] });
+  await press(document.body.querySelector<HTMLElement>('[role="dialog"] button[data-cancel]')); await keep();
+  expect(sdk.saved.get("fixture:files:searches")).toMatchObject({ items: [{ text: "pdf" }, odd] });
+});
+
 it("can be stopped, and says what it had looked at", async () => {
   await mount();
   let letGo = () => {};

@@ -37,7 +37,14 @@ export function readSets(x: unknown): PointSet[] {
     return [{ id: o.id, name, lines, at: o.at }];
   }).sort((a, b) => b.at - a.at).slice(0, SETS_MAX);
 }
-export const writeSets = (sets: readonly PointSet[]): unknown => ({ v: 1, sets });
+/** What to store in place of `stored`. A set that cannot be read here stays with the rest; when none can, it throws, so none is lost. */
+export function writeSets(sets: readonly PointSet[], stored?: unknown): unknown {
+  const r = rec(stored);
+  if (stored !== undefined && stored !== null && (r?.v !== 1 || !Array.isArray(r.sets))) throw new Error(SETS_NOT_READ);
+  const rows: unknown[] = Array.isArray(r?.sets) ? r.sets : [], read = new Set<unknown>([...readSets(stored), ...sets].map((s) => s.id));
+  return { v: 1, sets: [...sets, ...rows.filter((s) => !read.has(rec(s)?.id))] };
+}
+export const SETS_NOT_READ = "Your sets of points could not be read. Nothing was changed, and what was kept is still there. An update of Schedule, or a backup, may bring them back.";
 
 /** The lines of a set: one line each, none twice, as many as fit. */
 export function linesKept(lines: readonly string[]): string[] {

@@ -1,7 +1,7 @@
 // How a watched page's history is kept and told: which versions stay, how large they get, and the words for what changed.
 import { describe, expect, it } from "vitest";
 import { changesOf, changesSay, priceChange } from "./changes";
-import { fit, HISTORY_BYTES, HISTORY_DAYS, joined, pack, unpack, type Version, VERSIONS_KEPT } from "./history";
+import { keepFitting, HISTORY_BYTES, HISTORY_DAYS, joined, pack, unpack, type Version, VERSIONS_KEPT } from "./history";
 import { DAY, HOUR, MEMORY_CHARS, type Watch } from "./types";
 
 const NOW = Date.UTC(2026, 11, 24, 12), any = { rule: { kind: "change" } } as Watch;
@@ -25,7 +25,7 @@ describe("what is kept", () => {
     let list: Version[] = [];
     // A page that changes every hour for a quarter of a year.
     const hours = 90 * 24;
-    for (let i = 0; i < hours; i++) { const h = fit([...list, v(NOW - (hours - i) * HOUR, ["Tide table", `High water at mark ${i}`])], NOW - (hours - i) * HOUR); list = unpack(h); }
+    for (let i = 0; i < hours; i++) { const h = keepFitting([...list, v(NOW - (hours - i) * HOUR, ["Tide table", `High water at mark ${i}`])], NOW - (hours - i) * HOUR); list = unpack(h); }
     expect(list).toHaveLength(VERSIONS_KEPT);
     expect(list[0]).toMatchObject({ at: NOW - hours * HOUR, base: true });
     expect(list.slice(-20).map((x) => NOW - x.at)).toEqual(Array.from({ length: 20 }, (_, i) => (20 - i) * HOUR));
@@ -36,22 +36,22 @@ describe("what is kept", () => {
   });
   it("drops what is older than a year, but never the last change", () => {
     const old = [v(NOW - 500 * DAY, ["a"]), v(NOW - 450 * DAY, ["b"]), v(NOW - 400 * DAY, ["c"])];
-    expect(unpack(fit([...old, v(NOW - 10 * DAY, ["d"]), v(NOW, ["e"])], NOW)).map((x) => x.lines[0])).toEqual(["d", "e"]);
-    expect(unpack(fit(old, NOW)).map((x) => [x.lines[0], x.base])).toEqual([["b", true], ["c", undefined]]);
+    expect(unpack(keepFitting([...old, v(NOW - 10 * DAY, ["d"]), v(NOW, ["e"])], NOW)).map((x) => x.lines[0])).toEqual(["d", "e"]);
+    expect(unpack(keepFitting(old, NOW)).map((x) => [x.lines[0], x.base])).toEqual([["b", true], ["c", undefined]]);
     expect(HISTORY_DAYS).toBeGreaterThanOrEqual(366);
   });
   it("stays within its room when every version is another long page, and within one stored value in any script", () => {
     const page = (i: number, letter: string) => Array.from({ length: 300 }, (_, k) => `${i} ${k} ${letter.repeat(180)}`);
     let list: Version[] = [];
-    for (let i = 0; i < 30; i++) { const h = fit([...list, v(NOW - (30 - i) * DAY, page(i, "ж"))], NOW); expect(size(h)).toBeLessThanOrEqual(HISTORY_BYTES); list = unpack(h); }
+    for (let i = 0; i < 30; i++) { const h = keepFitting([...list, v(NOW - (30 - i) * DAY, page(i, "ж"))], NOW); expect(size(h)).toBeLessThanOrEqual(HISTORY_BYTES); list = unpack(h); }
     expect(list.length).toBeGreaterThanOrEqual(3);
     expect(list.at(-1)?.at).toBe(NOW - DAY);
     const longest = (c: string) => Array.from({ length: MEMORY_CHARS / 100 }, (_, i) => `${i} `.padEnd(100, c));
-    const two = fit([v(NOW - DAY, longest("字")), v(NOW, longest("水"))], NOW);
+    const two = keepFitting([v(NOW - DAY, longest("字")), v(NOW, longest("水"))], NOW);
     expect(unpack(two)).toHaveLength(2);
     expect(size(two)).toBeLessThan(1_048_576);
     // Nothing that fits: no history rather than a check that cannot be saved.
-    expect(fit([v(1, Array.from({ length: 120_000 }, (_, i) => String.fromCodePoint(0x4e00 + i))), v(2, ["a".repeat(900_000)])], NOW)).toBeNull();
+    expect(keepFitting([v(1, Array.from({ length: 120_000 }, (_, i) => String.fromCodePoint(0x4e00 + i))), v(2, ["a".repeat(900_000)])], NOW)).toBeNull();
   });
   it("puts two histories of one page together", () => {
     const a = [v(1, ["a"], { base: true }), v(2, ["b"])], b = [v(2, ["b"], { base: true }), v(5, ["c"], { told: true })];

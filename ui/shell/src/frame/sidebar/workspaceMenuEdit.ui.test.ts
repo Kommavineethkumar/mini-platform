@@ -120,3 +120,16 @@ describe("renaming and removing from the workspace menu", () => {
     expect(item("Remove this workspace…")).toBeUndefined();
   });
 });
+
+describe("a team's account in the workspace menu", () => {
+  const heads = (status?: string) => {
+    contexts.value = { local: host.local, accounts: [{ ...TEAM, ...(status ? { status } : {}) }], active: { workspace: "ws-b" } } as never;
+    menu();
+    return document.body.textContent ?? "";
+  };
+  it("says how it is only when something is wrong with it", () => {
+    for (const fine of [undefined, "online", "connected"]) expect(heads(fine)).not.toMatch(/online|connected/i);
+    expect(heads("offline")).toContain("Offline");
+    expect(heads("signed_out")).toContain("Signed out");
+  });
+});

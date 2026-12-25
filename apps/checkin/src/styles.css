@@ -392,12 +392,16 @@ details.entry > :is(p, .stack, .btn) { margin: var(--sp-2) 0 0; }
 .who-lines { display: flex; flex-direction: column; gap: var(--sp-3); min-width: 0; }
 /* While both are only offers, they share a line. */
 .who-lines:not(:has(.who-line, .days-edit, .asks-edit, .days-undo)) { flex-flow: row wrap; gap: var(--sp-1) var(--sp-4); }
+/* Being changed, each is a card of its own with its name on top: loose on the page, the two ran into each other and nothing said what the days were for. */
+.who-lines :is(.days-edit, .asks-edit) { box-sizing: border-box; padding: var(--sp-4); background: var(--raised); border-radius: var(--r-xl); box-shadow: var(--card-shadow); }
+.who-lines .line-title { margin: 0; font-size: var(--fs-lead); font-weight: var(--fw-semibold); color: var(--ink); }
 .days-undo { margin: 0; }
 .days > .days-change { align-self: flex-start; }
 .days-row, .days-acts, .days-undo { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-05) var(--sp-3); min-width: 0; }
 .days-row > .who-line { flex: 0 1 auto; min-width: 0; }
 .days-row > .days-acts { padding-inline-start: var(--sp-1); }
 .days-edit { margin: 0; padding: 0; border: 0; display: flex; flex-direction: column; align-items: stretch; gap: var(--sp-3); min-width: 0; max-width: 100%; }
+.days-edit > p { margin: 0; }
 /* The field asks for its own width, and a time box with none of its own shrinks to nothing: the time could not be read. */
 .days-edit input[type="time"] { min-width: calc(132px * var(--text-scale)); }
 .days .who-body p { color: var(--ink2, var(--ink)); }

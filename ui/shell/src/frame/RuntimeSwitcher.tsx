@@ -110,20 +110,25 @@ export function RuntimeSwitcher() {
     else if ((e.key === "a" || e.key === "A") && p && !e.metaKey && !e.ctrlKey && !e.altKey) { e.preventDefault(); if (p.views.length) attach(p); }
   };
 
+  const pick = (e: MouseEvent) => {
+    const id = (e.target as Element).closest<HTMLElement>('[role="option"][data-window]')?.dataset.window;
+    if (id) setSelected(id === runtimeBus().self ? null : id);
+  };
+
   const canDetach = !!f && f.slot !== "sidebar-panel" && (!isRuntimeWindow || mine.length > 1);
   const canMerge = peers.some((p) => p.views.length > 0);
   return (
     <Dialog title="Windows" label="Windows" width={520} onClose={() => closeRuntimeSwitcher()}>
       <div class="rsw">
-        <div class="rsw-list" ref={list} role="listbox" tabIndex={0} aria-label="Open windows" aria-activedescendant={`rsw-row-${row}`} onKeyDown={onKey}>
-          <div class="rsw-row" id="rsw-row-0" role="option" aria-selected={row === 0} data-window={runtimeBus().self} onClick={() => setSelected(null)}>
+        <div class="rsw-list" ref={list} role="listbox" tabIndex={0} aria-label="Open windows" aria-activedescendant={`rsw-row-${row}`} onKeyDown={onKey} onClick={pick}>
+          <div class="rsw-row" id="rsw-row-0" role="option" aria-selected={row === 0} data-window={runtimeBus().self}>
             <Thumb views={mine} />
             <span class="who"><b>{selfTitle}</b><small>{holds(mine, selfTitle)}</small></span>
             <span class="here">This window</span>
             <Button size="sm" kind="ghost" icon="x" onClick={closeSelf}>Close window</Button>
           </div>
           {peers.map((p, i) => (
-            <div class="rsw-row" key={p.windowId} id={`rsw-row-${i + 1}`} role="option" aria-selected={row === i + 1} data-window={p.windowId} onClick={() => setSelected(p.windowId)}>
+            <div class="rsw-row" key={p.windowId} id={`rsw-row-${i + 1}`} role="option" aria-selected={row === i + 1} data-window={p.windowId}>
               <Thumb views={p.views} />
               <span class="who"><b>{p.title}{p.hidden ? " (hidden)" : ""}</b><small>{holds(p.views, p.title)}</small></span>
               <Button size="sm" onClick={() => focus(p)}>{p.hidden ? "Show" : "Go to it"}</Button>

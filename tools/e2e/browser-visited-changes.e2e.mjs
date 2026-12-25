@@ -93,7 +93,7 @@ try {
     await page.getByRole("button", { name: /^Reload/ }).first().click(); await page.waitForTimeout(6000);
     assert.equal(await chip.count(), 0, "no change can be shown: the earlier text was deleted");
   });
-  await check("Settings › Labs has no row for it", async () => {
+  await check("Settings › Advanced › Labs has no row for it", async () => {
     const s = await t.browser.newPage({ viewport: { width: 1280, height: 900 } });
     await s.goto(t.host.url); await s.waitForTimeout(1500);
     await s.getByRole("button", { name: "Skip for now" }).click({ timeout: 1500 }).catch(() => {});

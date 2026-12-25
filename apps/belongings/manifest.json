@@ -3169,8 +3169,8 @@
     },
     {
       "id": "belongings.launcher.find.v1",
-      "title": "Find a belonging in the launcher",
-      "description": "The list the launcher searches in.",
+      "title": "Find a belonging in the command bar",
+      "description": "The list the command bar searches in.",
       "input": {
         "type": "object",
         "properties": {
