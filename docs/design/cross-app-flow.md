@@ -548,6 +548,16 @@ source it holds (`quote`, `quotes`, or `bare` when no words were kept).
 
 "Put on the board" is `answerBoard` above, from one point on. On a board other people see, a PDF's path stays on this device as always.
 
+### Web pages, laid out on a board
+
+Labs, Canvas's `labsPages`, off by default ([canvas-pages](canvas-pages.md)).
+
+| Comes in | When | What is kept | What is left out | Tests |
+|---|---|---|---|---|
+| Browser, `browser.tabs.list.v1` | "Lay out pages…" with Open tabs shown, by the person's own choice or after the Agent asked for it | the address and title of the tabs in the rows they leave ticked, on the shapes, once they press Lay out | private tabs (the Browser never lists them), the Agent's tabs, snoozed ones | `apps/canvas/test/layPages.test.ts`, `layPages.ui.test.tsx` |
+| the window, `project.board.ask` | the same dialog with A project, on the press | nothing here: the window lays the project out as its own menu does | Canvas hears only whether it could | `ui/shell/src/frame/projectBoardFrames.ui.test.ts` |
+| any caller, `canvas.pages.lay.v1` | the person asked an agent to lay pages out | the request, for a minute, until a view in sight shows it | the caller hears that the person was asked, and nothing else | `apps/canvas/test/layPages.ui.test.tsx` |
+
 ### Cards from your other apps, on a board
 
 Labs, Canvas's `labsThings`, off by default ([canvas-things](canvas-things.md)). Canvas asks these apps only to list what can be added

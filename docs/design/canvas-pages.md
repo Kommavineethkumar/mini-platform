@@ -41,6 +41,29 @@ A page is laid out 1280 pixels wide whatever its card's size, by the page's own 
 | Pictures in memory | 160 × 100 for every page, 640 × 400 for up to 40 in sight, and 4 as sharp as the page |
 | Pictures on the device | 160 × 100 and 640 × 400 for the last 600 pages |
 
+## Laid out in rows
+
+"Lay out pages…" (More, the command menu, or by asking the Agent) puts many pages down at once. A small dialog says what: the open tabs, a
+site, or a project. It shows the rows that come of it, each with a tick and its count, and nothing is on a board until the person presses
+"Lay out". Then the rows slide out of one pile to their places beside what is there, the view goes to them, and one Undo takes them all off.
+
+- **Rows are frames with names**, so they move, fold, present and export like any frame, and a name is still read from far away.
+- **Open tabs** (`tabRows`): a row for each tab group, then for each site with two tabs or more, then "Other tabs". The Browser never lists a
+  private tab; the Agent's own tabs and snoozed ones are left out.
+- **A site** (`siteMap.ts`, `siteRows`): Mini opens it once in a private page, signed in to nothing, that can reach nothing on the person's own
+  network, and reads the links of that page and the site's own list of pages. Rows go by the first part of the address, "Start here" first.
+- **A project**: the window does what "Lay out on a board" in the project's menu does; Canvas says which and hears only whether it could. With
+  pages on boards, the project's tabs are pages in a frame under the rest.
+- **All of it in view.** The board's smallest zoom is a tenth, so many pages come in with smaller cards, and the names of the rows are drawn
+  from that far too, which other frames' are not.
+- **At most 300 pages at a time.** When there are more, every row keeps its share, and the dialog says how many are left out.
+- **On a board other people can open** the pages go on a new board of the person's own, and the dialog says so.
+
+**The Agent** has one action for it, `canvas.pages.lay.v1`. It says what the person asked for: `tabs`, `site`, `project`, or `pages` with rows
+it found itself. Canvas reads the tabs, the site or the project itself, after the person sees the dialog, and the answer is only "asked": no
+title, no address, no count, and not whether they pressed. The dialog names who asked. It gives the Agent nothing to read that it could not
+read before, and no way to put a page on a board without the person.
+
 ## What stays private
 
 - **On the board**: the address (cleaned as every address on a board is, `parseSource`), a title, and `page: { v: 1 }`. Nothing about how the page looked, where it was
@@ -62,4 +85,5 @@ A page is laid out 1280 pixels wide whatever its card's size, by the page's own 
 - It is the built-in engine. A person who browses with another engine in Mini is signed out here until they sign in once.
 - A page partly out of view is its picture. On a Mac pages have a container that could cut them; that has not been tried.
 
-Tests: `apps/canvas/test/pages.test.ts`.
+Tests: `apps/canvas/test/pages.test.ts`, `pages.ui.test.tsx`, `layPages.test.ts`, `layPages.ui.test.tsx`; the window's part of a project in
+`ui/shell/src/frame/projectBoardFrames.ui.test.ts`.

@@ -36,7 +36,7 @@ import { ACTION_DID, parseActionDid, type ActionDid } from "@mini/types/actionDi
 import { FIRST_DONE, parseFirstDone, type FirstDoneMessage } from "@mini/types/firstDone";
 import { ENV_PROPOSED, envProposalOf, type EnvProposal } from "@mini/types/projectEnv";
 import { NAMES_ASKED, PAIR_ASKED } from "@mini/types/projectNames";
-import { BOARD_MADE, parseBoardId } from "@mini/types/projectBoard";
+import { BOARD_ASK, BOARD_MADE, parseBoardId } from "@mini/types/projectBoard";
 import { CONTACT_ASKED, type ContactAsk, parseContactAsk } from "@mini/types/contactPick";
 import { PLACE_ASKED, PLACE_COPIED, PLACE_SHOW, PLACE_UNDONE, type PlaceAsk, type PlaceCopied, isPlaceId, parsePlaceAsk, parsePlaceCopied, parsePlaceUndone } from "@mini/types/placeCopy";
 import { CARRY_SAID, PICK_ASKED, parsePick, parsePickItems, type PickAsk, type PickItem } from "@mini/types/projectPick";
@@ -191,6 +191,7 @@ export type AppMessage =
   | { type: "project.ask"; id: string; chat: string; project: string; workspace?: string; allow?: true }
   /** Projects (labs): the person made a board in Canvas; it joins the project the window is in (frame/projectBoardFrames.ts). */
   | { type: "project.board.made"; board: string }
+  | { type: "project.board.ask"; name?: string }
   /** Projects (labs): the person pressed "Add to project…" in an app, on these things of its own (frame/projectPickFrames.ts). */
   | ({ type: "project.pick" } & PickAsk)
   /** The person pressed "Choose from People" in an app: opens the shell's own list of their contacts (frame/contactPickFrames.ts). */
@@ -641,6 +642,7 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
       const p = envProposalOf(d);
       return p ? { type: ENV_PROPOSED, ...p } : null;
     }
+    case BOARD_ASK: return { type: BOARD_ASK, ...(typeof d.name === "string" && d.name.trim() ? { name: d.name.trim().slice(0, 120) } : {}) }; // the same: "Lay out pages…" in Canvas
     case BOARD_MADE: { // Projects (labs): read only from a Canvas frame, with the lab on, in a project (frame/projectBoardFrames.ts)
       const board = parseBoardId(d);
       return board ? { type: BOARD_MADE, board } : null;

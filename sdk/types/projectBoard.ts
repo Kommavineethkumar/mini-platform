@@ -1,10 +1,12 @@
 // A project laid out on a board (Labs: Projects, core setting `labs.projects`; docs/design/projects.md, "On a board"). Mini's window and
-// Canvas say three things to each other, and both read them here. Pure.
+// Canvas say four things to each other, and both read them here. Pure.
 //
 // - The person presses "Lay out on a board": the window hands one Canvas view the project's name, what it is for and the things in it, and
 //   Canvas answers with the board it made (`BOARD_LAY`).
 // - While that board is the one open in a Canvas view, the window tells that view what is in that one project (`BOARD_TOLD`), and `{}` as
 //   soon as it isn't, or someone else may be looking, or the lab is off.
+// - The person asks for it in Canvas ("Lay out pages…"): Canvas asks the window (`BOARD_ASK`), which does what its own press does and
+//   answers whether it did (`BOARD_ASKED`).
 // - The person makes a board in Canvas: it says which one (`BOARD_MADE`), so a window that is in a project can put it there.
 //
 // Never in any of them: the project's environment, another project, a private or hidden row, or what the team was given.
@@ -16,6 +18,10 @@ export const BOARD_LAY = "project.board.lay";
 export const BOARD_TOLD = "labs.project.board";
 /** A Canvas view says which board the person just made in it: `{board}`. */
 export const BOARD_MADE = "project.board.made";
+/** Canvas asks the window, on the person's press there, to lay out a project as above: `{name?}`, and without a name the one Mini is in. */
+export const BOARD_ASK = "project.board.ask";
+/** The window's answer to that view, as a command: `{ok}`. Whether there is such a project, and what it is called, is not said. */
+export const BOARD_ASKED = "labs.project.board.asked";
 export const BOARD_MAX = { things: 300, name: 60, title: 120, about: 600, id: 2048, url: 2048 } as const;
 
 export type BoardThingKind = "tab" | "task" | "session" | "chat" | "item";
