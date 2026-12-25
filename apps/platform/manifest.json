@@ -1799,6 +1799,317 @@
       "handler": "worker"
     },
     {
+      "id": "platform.settings.get.v1",
+      "title": "Read everyday settings",
+      "description": "Use this when they ask how Mini is set up: light or dark, accent colour, density, motion, contrast, transparency, the page Mini opens on, whether windows come back, and whether Do Not Disturb is on and until when. startPages lists the pages Mini can open on. Other settings are not read here.",
+      "input": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "settings": {
+            "type": "object",
+            "description": "The settings as they are now.",
+            "properties": {
+              "theme": {
+                "type": "string"
+              },
+              "accent": {
+                "type": "string"
+              },
+              "density": {
+                "type": "string"
+              },
+              "motion": {
+                "type": "string"
+              },
+              "contrast": {
+                "type": "string"
+              },
+              "transparency": {
+                "type": "string"
+              },
+              "startPage": {
+                "type": "string"
+              },
+              "reopen": {
+                "type": "boolean"
+              },
+              "doNotDisturb": {
+                "type": "object",
+                "required": [
+                  "on",
+                  "until"
+                ],
+                "properties": {
+                  "on": {
+                    "type": "boolean"
+                  },
+                  "until": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "description": "When it ends, in UTC. null when it is off, or on with no end."
+                  }
+                }
+              }
+            },
+            "required": [
+              "theme",
+              "accent",
+              "density",
+              "motion",
+              "contrast",
+              "transparency",
+              "startPage",
+              "reopen",
+              "doNotDisturb"
+            ]
+          },
+          "startPages": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "value": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "value",
+                "title"
+              ]
+            }
+          },
+          "startPageLocked": {
+            "type": "boolean",
+            "description": "true when their organization decides the start page."
+          }
+        },
+        "required": [
+          "settings",
+          "startPages",
+          "startPageLocked"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "platform.settings.set.v1",
+      "title": "Change everyday settings",
+      "description": "Use this when they say “turn on dark mode”, “switch to the light theme”, “make everything more compact”, “less motion”, “do not disturb me for an hour” or “open on my notes”. Give only what they asked to change; the rest stays. It takes effect at once in every window. Do Not Disturb holds back every alert that is not urgent, so give its end and say it in your answer. Text size is kept on each device: open it for them with platform.launcher.open.v1 and the row command:setting.text-size. Settings on security, privacy, spending and what you may do are theirs to change in Settings.",
+      "input": {
+        "type": "object",
+        "additionalProperties": false,
+        "minProperties": 1,
+        "properties": {
+          "theme": {
+            "type": "string",
+            "enum": [
+              "system",
+              "light",
+              "dark"
+            ],
+            "description": "Dark mode is dark. system follows the computer."
+          },
+          "accent": {
+            "type": "string",
+            "enum": [
+              "system",
+              "blue",
+              "violet",
+              "pink",
+              "red",
+              "orange",
+              "green",
+              "graphite"
+            ],
+            "description": "The colour of buttons and the selection."
+          },
+          "density": {
+            "type": "string",
+            "enum": [
+              "comfortable",
+              "compact"
+            ],
+            "description": "compact fits more on the screen."
+          },
+          "motion": {
+            "type": "string",
+            "enum": [
+              "system",
+              "full",
+              "reduced",
+              "off"
+            ],
+            "description": "How much Mini moves. reduced keeps fades and drops movement."
+          },
+          "contrast": {
+            "type": "string",
+            "enum": [
+              "system",
+              "more"
+            ],
+            "description": "more draws stronger borders and text."
+          },
+          "transparency": {
+            "type": "string",
+            "enum": [
+              "system",
+              "reduced",
+              "full"
+            ],
+            "description": "reduced turns glass solid."
+          },
+          "startPage": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "What Mini shows when it opens: the name of an app, or Where I left off, Library or New tab."
+          },
+          "reopen": {
+            "type": "boolean",
+            "description": "Whether Mini brings back the windows and tabs that were open."
+          },
+          "doNotDisturb": {
+            "type": "object",
+            "required": [
+              "on"
+            ],
+            "additionalProperties": false,
+            "description": "Turned on, give one of minutes, until and noEnd.",
+            "properties": {
+              "on": {
+                "type": "boolean"
+              },
+              "minutes": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 10080,
+                "description": "For this long from now, such as 60."
+              },
+              "until": {
+                "type": "string",
+                "maxLength": 35,
+                "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}(:[0-9]{2}([.][0-9]{1,3})?)?(Z|[+-][0-9]{2}:[0-9]{2})$",
+                "description": "Until this date and time with its offset from UTC, within a week, such as \"2026-03-14T17:00+05:30\"."
+              },
+              "noEnd": {
+                "type": "boolean",
+                "description": "true only when they want it on until they turn it off."
+              }
+            }
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "settings": {
+            "type": "object",
+            "description": "The settings as they are now.",
+            "properties": {
+              "theme": {
+                "type": "string"
+              },
+              "accent": {
+                "type": "string"
+              },
+              "density": {
+                "type": "string"
+              },
+              "motion": {
+                "type": "string"
+              },
+              "contrast": {
+                "type": "string"
+              },
+              "transparency": {
+                "type": "string"
+              },
+              "startPage": {
+                "type": "string"
+              },
+              "reopen": {
+                "type": "boolean"
+              },
+              "doNotDisturb": {
+                "type": "object",
+                "required": [
+                  "on",
+                  "until"
+                ],
+                "properties": {
+                  "on": {
+                    "type": "boolean"
+                  },
+                  "until": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "description": "When it ends, in UTC. null when it is off, or on with no end."
+                  }
+                }
+              }
+            },
+            "required": [
+              "theme",
+              "accent",
+              "density",
+              "motion",
+              "contrast",
+              "transparency",
+              "startPage",
+              "reopen",
+              "doNotDisturb"
+            ]
+          },
+          "changed": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The names of the settings that changed. Empty when they were already so."
+          },
+          "undo": {
+            "type": "object",
+            "description": "How to take this change back: one of this app's own actions and its input, with what it does in a line.",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "action",
+              "input",
+              "title"
+            ]
+          }
+        },
+        "required": [
+          "settings",
+          "changed"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
       "id": "platform.reminder.set.v1",
       "title": "Set a reminder",
       "description": "Shows the person a notification with your text on a timer while Mini is open: once at a moment (at) or in a while (inMinutes), every so often (every) or once a day at a time (daily), on every day or only on some days of the week (days). One for a moment can come again every month or year (repeats). Use this when they say “remind me tomorrow”, “in an hour” or “every Monday”. Give one of at, inMinutes, every and daily. Give the same id again to change it. The same words for the same time are one reminder: asked for twice, the answer is the one that is there. For work an agent should redo on a timer, a bot or a routine fits better.",
@@ -10416,6 +10727,10 @@
     {
       "id": "shell.launcher",
       "reason": "Add a command to your command bar, pin, hide or rename things there, open it, and show you a list to pick from, when you ask an agent to"
+    },
+    {
+      "id": "shell.settings",
+      "reason": "Turn on dark mode or Do Not Disturb, or change how Mini looks and where it opens, when you ask an agent to"
     },
     {
       "id": "portal.api",

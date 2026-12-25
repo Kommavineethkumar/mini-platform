@@ -117,6 +117,8 @@ export function trimHistory(hist: History, bytes = HIST_BYTES): void {
   }
 }
 
+/** Whether a stored value is a history at all. One that is not, cut short or from a newer Mini, is left as it is. */
+export const isHistory = (raw: unknown): boolean => typeof raw === "object" && raw !== null && Array.isArray((raw as Partial<History>).commits);
 /** A stored value read back as a history, or an empty one when it is not one. */
 export function readHistory(raw: unknown): History {
   if (!raw || typeof raw !== "object") return emptyHistory();

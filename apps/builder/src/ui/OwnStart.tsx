@@ -2,11 +2,12 @@
 // and makes the app at once, with no model. The fields are the same rows as in the Fields panel (FieldRows.tsx).
 import { Button, Field, Icon, IconButton, settle, SETTLE_SM } from "@mini/kit";
 import type { ComponentChildren } from "preact";
-import { useLayoutEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { MAX_NAME } from "../core/draftCreate";
 import { type FieldRow, rowProblem, usedRows } from "../core/fieldRows";
 import { firstRows, ownList } from "../core/ownList";
 import type { OwnApp } from "../core/ready/own";
+import { listWords, readListWords } from "../core/typedWords";
 import { FieldRows } from "./FieldRows";
 
 export interface OwnStartProps {
@@ -14,6 +15,8 @@ export interface OwnStartProps {
   onMake: (app: OwnApp) => Promise<void>;
   /** No model: this way in is as clear as the others. */
   prominent: boolean;
+  /** Where a form that is not finished is kept (core/typedWords.ts). Absent: it goes with Start. */
+  words?: { get: () => string | undefined; set: (text: string) => void };
 }
 
 export function useOwnStart(p: OwnStartProps | undefined): { entry: ComponentChildren; step: ComponentChildren } {
@@ -29,13 +32,16 @@ export function useOwnStart(p: OwnStartProps | undefined): { entry: ComponentChi
         {button}
       </div>
     ) : <div class="bd-sheet-in">{button}</div>,
-    step: open && <OwnStart onMake={p.onMake} onClose={() => { setOpen(false); setTimeout(() => entry.current?.querySelector("button")?.focus({ preventScroll: true }), 0); }} />,
+    step: open && <OwnStart onMake={p.onMake} words={p.words} onClose={() => { setOpen(false); setTimeout(() => entry.current?.querySelector("button")?.focus({ preventScroll: true }), 0); }} />,
   };
 }
 
-function OwnStart({ onMake, onClose }: { onMake: OwnStartProps["onMake"]; onClose: () => void }) {
-  const [said, setSaid] = useState("");
-  const [rows, setRows] = useState<readonly FieldRow[]>(firstRows);
+function OwnStart({ onMake, onClose, words }: Pick<OwnStartProps, "onMake" | "words"> & { onClose: () => void }) {
+  const [was] = useState(() => readListWords(words?.get()));
+  const [said, setSaid] = useState(was?.said ?? "");
+  const [rows, setRows] = useState<readonly FieldRow[]>(() => was?.rows ?? firstRows());
+  const made = useRef(false);
+  useEffect(() => { if (!made.current) words?.set(listWords(said, rows, firstRows())); }, [said, rows]);
   const [tried, setTried] = useState(false);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState("");
@@ -50,9 +56,14 @@ function OwnStart({ onMake, onClose }: { onMake: OwnStartProps["onMake"]; onClos
   const make = async () => {
     setTried(true);
     if (!said.trim()) { root.current?.querySelector<HTMLElement>("input")?.focus(); return; }
-    if (used.length === 0 || rows.some((r) => rowProblem(r, rows))) return;
+    if (used.length === 0 || rows.some((r) => rowProblem(r, rows))) {
+      // The line that needs something takes the keyboard.
+      const wrong = rows.findIndex((r) => rowProblem(r, rows));
+      root.current?.querySelectorAll<HTMLElement>('input[aria-label^="Name of field"]')[Math.max(0, wrong)]?.focus();
+      return;
+    }
     setBusy(true);
-    try { await onMake(ownList(said, rows)); } catch (e) { setProblem(e instanceof Error ? e.message : String(e)); setBusy(false); }
+    try { await onMake(ownList(said, rows)); made.current = true; words?.set(""); } catch (e) { setProblem(e instanceof Error ? e.message : String(e)); setBusy(false); }
   };
   return (
     <section ref={root} class="bd-ready bd-own" aria-labelledby="bd-own-h"

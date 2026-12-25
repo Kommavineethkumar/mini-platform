@@ -13,6 +13,7 @@ import { ORIGINS_KEY } from "./core/seed";
 import { ASKS_KEY } from "./core/ask";
 import { canvasShelf } from "./core/kitShelf";
 import { CHAT_WIDTH_KEY } from "./core/chatWidth";
+import { type TypedBook, TYPED_KEY } from "./core/typedWords";
 import { START_PREFS_KEY, type StartPrefs } from "./core/startPrefs";
 import { TRAIL_BOOK_KEY } from "./core/trail";
 import { TOGETHER_CREDITS_KEY, TOGETHER_KEY } from "./core/together";
@@ -192,6 +193,7 @@ async function boot() {
       onViewParams: (f: (params: unknown) => void | Promise<void>) => mini.onViewParams((params) => f(params)),
       handoffsSeen: { get: () => mini.kv.get(HANDOFF_SEEN_KEY), set: (ids: string[]) => mini.kv.set(HANDOFF_SEEN_KEY, ids) },
       startPrefs: { get: () => mini.kv.get(START_PREFS_KEY), set: (prefs: StartPrefs) => mini.kv.set(START_PREFS_KEY, prefs) },
+      typedWords: { get: () => mini.kv.get(TYPED_KEY), set: (book: TypedBook) => mini.kv.set(TYPED_KEY, book) },
       chatWidth: { kept: chatWidth, set: (width: number | null) => mini.kv.set(CHAT_WIDTH_KEY, width) },
       // Trail (Labs, core/trail.ts): the path each app made from a hand-off came by, kept on this device.
       trails: { get: () => mini.kv.get(TRAIL_BOOK_KEY), set: (book: TrailEntry[]) => mini.kv.set(TRAIL_BOOK_KEY, book) },

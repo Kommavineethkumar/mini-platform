@@ -207,6 +207,7 @@
       "output": {
         "type": "object",
         "properties": {
+          "already": {"type": "boolean", "description": "It was there already, so nothing was added. undo is null then."},
           "countdown": {
             "type": "object",
             "properties": {
@@ -294,7 +295,7 @@
             ]
           },
           "undo": {
-            "type": "object",
+            "type": ["object", "null"],
             "description": "How to take this change back: one of this app's own actions and its input, with what it does in a line.",
             "properties": {
               "action": {

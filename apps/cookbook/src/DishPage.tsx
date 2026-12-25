@@ -5,6 +5,7 @@ import type { DishOut } from "./answers";
 import { call, copyText, type Desk, linesOf, words } from "./api";
 import { dishText, LIMITS, minutesText } from "./dish";
 import { Dots, More, Top, useEscape, Words } from "./parts";
+import { useCook } from "./unfinished";
 
 /** A web address without what every one begins with. */
 const shortLink = (url: string): string => url.replace(/^https?:\/\/(www\.)?/, "").replace(/\/$/, "");
@@ -50,6 +51,7 @@ export function DishPage({ id, name, servings, stamp, desk, onBack }: { id: stri
   /** For how many the person asked, or null for as many as the dish is saved for. */
   const [asked, setAsked] = useState<number | null>(servings ?? null);
   const valid = asked !== null && Number.isInteger(asked) && asked >= 1 && asked <= LIMITS.serves ? asked : undefined;
+  const cook = useCook(id, desk.today);
   useEscape(onBack);
 
   useEffect(() => {
@@ -72,7 +74,7 @@ export function DishPage({ id, name, servings, stamp, desk, onBack }: { id: stri
   return (
     <>
       <Top title={dish.name} back={{ label: "All dishes", go: onBack }}>
-        {(dish.steps.length > 0 || dish.ingredients.length > 0) && <Button kind="primary" onClick={() => desk.cook(id, valid)}>Cook</Button>}
+        {(dish.steps.length > 0 || dish.ingredients.length > 0) && <Button kind="primary" onClick={() => desk.cook(id, valid)}>{cook}</Button>}
         <Button onClick={() => desk.planDish({ id, name: dish.name, serves: dish.servings })}>Plan</Button>
         <More label="More" items={[
           { label: "Add to shopping", icon: "plus", sub: other ? `For ${dish.servings}` : undefined, onSelect: () => void desk.shopFor(dish, valid) },

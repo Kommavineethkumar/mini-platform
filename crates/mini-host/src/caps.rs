@@ -12,7 +12,7 @@ use mini_contract::{
 use serde_json::{json, Value};
 use std::sync::Arc;
 
-const BUILTIN: &[&str] = &["actions.invoke", "shell.views", "activity.read", "portal.api", "browser.data", "skills.write", crate::launcher::CAPABILITY];
+const BUILTIN: &[&str] = &["actions.invoke", "shell.views", "activity.read", "portal.api", "browser.data", "skills.write", crate::launcher::CAPABILITY, crate::everyday::CAPABILITY];
 const CAP_WAIT_MS: u64 = 120_000;
 pub(crate) const OPEN_HERE_EVENT: &str = "view.open.here";
 
@@ -46,6 +46,7 @@ fn builtin_side_effect(cap: &str, op: &str) -> SideEffect {
         ("portal.api", _) => SideEffect::External,
         ("skills.write", _) => SideEffect::Local,
         (crate::launcher::CAPABILITY, "update") => SideEffect::Local,
+        (crate::everyday::CAPABILITY, "set") => SideEffect::Local,
         // the target action's own class is applied by the dispatcher
         ("actions.invoke", _) => SideEffect::None,
         _ => SideEffect::None,
@@ -293,6 +294,7 @@ async fn call_as(
         "notify" if call.op == "dnd" => notify_dnd(state, &app),
         "skills.write" => skills_write(state, &app, call).await,
         crate::launcher::CAPABILITY => crate::launcher::call(state, &app, &call, relay_session),
+        crate::everyday::CAPABILITY => crate::everyday::call(state, &app, &call),
         "browser.data" => Err(MiniError::new(
             ErrorCode::UnsupportedRole,
             "browser.data is reserved for the first-party Browser app and is not available yet.",
