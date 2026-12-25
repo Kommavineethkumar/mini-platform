@@ -108,7 +108,8 @@ it("offers the same for a draft kept from last time whose file is gone", async (
   await act(async () => { render(<App />, root); });
   await vi.waitFor(() => expect(root.textContent).toContain(GONE), { timeout: 5000 });
   expect(root.textContent).not.toContain("could not be opened as text");
-  await press("Put the file back");
+  expect([...root.querySelectorAll("button")].filter((b) => b.textContent === "Save a copy")).toHaveLength(1); // the toolbar says Save, which puts it back
+  await press("Save");
   expect(host.disk["notes.txt"]).toBe("one\nmine");
   expect(root.textContent).not.toContain("Recovered your draft");
 });

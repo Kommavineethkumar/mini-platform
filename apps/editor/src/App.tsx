@@ -3240,7 +3240,7 @@ export function App() {
           {tab && <>{!shell && <span class="crumb">/</span>}<span class="path" title={tab.draft ? tab.name : tab.path}>{crumbs.length > 1 && <span class="dirs"><bdi>{crumbs.slice(0, -1).map((c, i) => <Fragment key={i}><span class="dir">{c}</span><span class="sep"> ›{i < crumbs.length - 2 ? " " : ""}</span></Fragment>)}</bdi></span>}<b><FileName name={crumbs[crumbs.length - 1] ?? ""} /></b></span></>}
           {comments && tab && !compact && <LazyCommentPeople desk={comments} />}
           {!tab && <span style={{ flex: 1 }} />}
-          {dirtyTab && <Button size="sm" kind="primary" onClick={() => void save()} disabled={saving.has(tab.path)}>{saving.has(tab.path) ? "Saving…" : tab.unavailable ? "Save a copy" : "Save"}</Button>}
+          {dirtyTab && <Button size="sm" kind="primary" onClick={() => void save()} disabled={saving.has(tab.path)}>{saving.has(tab.path) ? "Saving…" : tab.unavailable && !tab.missing ? "Save a copy" : "Save"}</Button>}
           {isText && modes.length > 1 && <Segmented label="View" items={modes} value={both ? "both" : shown} onChange={pickMode} />}
           {showEditor && <IconButton icon="agent" label="Ask the Agent about the selection" haspopup="menu" expanded={!!askMenu} color="var(--agent-ink)"
             onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setAskMenu((m) => (m ? null : { x: Math.max(8, r.right - 330), y: r.bottom + 6 })); }} />}
