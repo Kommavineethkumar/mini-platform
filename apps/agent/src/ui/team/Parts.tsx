@@ -78,7 +78,7 @@ function DoneDialog({ host, chat, part, text, onClose }: { host: TeamHost; chat:
     footer={<><Button onClick={onClose}>Cancel</Button><Button kind="primary" disabled={sending || !live} onClick={() => void go()}>{sending ? "Telling…" : `Tell ${chat.by.name}`}</Button></>}>
     <div class="tc-share">
       <TextArea label="What came of it (optional)" rows={4} value={note} disabled={sending} onInput={(v) => setNote(cutTo(v, NOTE_CHARS))} placeholder="What did you find or decide?" />
-      <p class="tc-says">{chat.by.name} is told in their inbox, and can put this in their own chat, so their agent knows. Everyone in {host.team} can read it.</p>
+      <p class="tc-says" data-tells>{chat.by.name} is told in their inbox, and can put this in their own chat, so their agent knows. Everyone in {host.team} can read it.</p>
       {!live && !sending && <p class="tc-note" role="status">Connecting to {host.team}…</p>}
       {error && <Banner tone="danger" role="alert">{error}</Banner>}
     </div>
@@ -113,7 +113,7 @@ function AskDialog({ host, chat, text, onSent, onClose }: { host: TeamHost; chat
           : !mates.length ? <EmptyPanel size="compact" icon="users" title="Nobody to ask yet" body={`Nobody else in ${host.team} can take this on. People who can only look aren't listed.`} />
             : <>
               <Select label="Who" value={pick} disabled={sending} onChange={setPick} options={[{ value: "", label: "Pick a teammate" }, ...mates.map((m) => ({ value: m.person.id, label: m.label }))]} />
-              <p class="tc-says">They are told in their inbox, and take it on or say that they can't. Everyone in {host.team} can see whom you asked. Your agent does nothing by it.</p>
+              <p class="tc-says" data-tells>They are told in their inbox, and take it on or say that they can't. Everyone in {host.team} can see whom you asked. Your agent does nothing by it.</p>
             </>}
       {!host.wantsLive && !sending && <p class="tc-note" role="status">Connecting to {host.team}…</p>}
       {error && <Banner tone="danger" role="alert">{error}</Banner>}

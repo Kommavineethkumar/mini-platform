@@ -123,9 +123,10 @@ export function PrintDialog({ page, pages, state, onPrint, onCancel, onClose, on
             onInput={(v) => { if (!composingNow.current) { setText(v); setKind("range"); } }} />
         </div>
       </div>
-      {picked !== null && picked.length > PRINT_WARN_PAGES && (
+      {/* There before it has words, so a range typed longer is warned about aloud too. */}
+      <div role="status" style={{ display: "contents" }}>{picked !== null && picked.length > PRINT_WARN_PAGES && (
         <div class="print-warn"><Icon name="warn" size={14} /><span>Printing {picked.length} pages can take a while and use a lot of memory.</span></div>
-      )}
+      )}</div>
     </>;
     footer = <>
       <Button kind="ghost" onClick={close}>Cancel</Button>

@@ -10,6 +10,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hook
 import { Icon } from "./components";
 import { useExit } from "./exit";
 import { focusFree, focusNear, focusPlace, type FocusPlace } from "./focusPlace";
+import { useFootClear } from "./keepClear";
 import { BusyButton } from "./pending";
 import { ariaKeyShortcuts } from "./platform";
 import { IN_FRONT, markBehind, stacksMarkThemselves } from "./toastsBehind";
@@ -124,6 +125,8 @@ export function ToastStack({ items, onDismiss, max = 3, label = "Notifications",
   const order = [...items].reverse(); // newest first = front
   const latest = useRef({ order, heights });
   latest.current = { order, heights };
+  // In an app's view: Mini's own notice rests above this one, never over its Undo.
+  useFootClear(() => (order[0] && refs.current.get(String(order[0].id))) ?? null);
   // scrollHeight forces layout, so it is read only when the toasts or their content change (`contentKey`) or a card
   // resizes (the observer: a width, density or text-scale change, a folded toast opening out). Without an observer,
   // on every render.

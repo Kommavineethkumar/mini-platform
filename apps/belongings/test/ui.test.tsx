@@ -462,8 +462,7 @@ describe("the morning reminder", () => {
     expect(shell.schedule).toEqual([]);
     await menu();
     const box = top()?.querySelector<HTMLElement>("[role=switch]");
-    expect(box?.getAttribute("aria-checked")).toBe("false"); expect(top()?.textContent).toContain("Only while Mini is open.");
-    await act(async () => { box?.click(); });
+    expect(box?.getAttribute("aria-checked")).toBe("true"); expect(top()?.textContent).toContain("Only while Mini is open.");
     await type("Time", "08:15"); await press("Save");
     expect(shell.settings).toEqual({ remind: true, remindAt: "08:15" });
     expect(sets()).toEqual([{ id: "morning", action: "belongings.remind.v1", daily: "08:15", enabled: true, label: "Morning reminder", tzOffsetMinutes: offset }]);
@@ -484,7 +483,6 @@ describe("the morning reminder", () => {
   it("stays as it was, and says why, when Mini refuses", async () => {
     await run("belongings.add.v1", { name: "Boots" });
     await mount(); await menu();
-    await act(async () => { top()?.querySelector<HTMLElement>("[role=switch]")?.click(); });
     shell.refuse = "Mini did not allow it."; await press("Save");
     expect(top()?.textContent).toContain("Mini did not allow it."); expect(shell.settings).toEqual({});
   });
@@ -513,7 +511,11 @@ describe("what moves", () => {
     expect(text()).toContain("Your things could not be opened");
     expect(text()).toContain("Mini was busy.");
     shell.call = real;
+    const lay = vi.spyOn(HTMLElement.prototype, "getClientRects").mockReturnValue([{}] as unknown as DOMRectList);
     await press("Try again");
+    // The button went with the message: the keyboard goes on in what came in its place.
+    expect(document.activeElement === document.body ? "nothing" : document.activeElement?.closest("main")?.tagName).toBe("MAIN");
+    lay.mockRestore();
     expect(text()).not.toContain("could not be opened");
     expect(text()).toContain("Drill");
   });

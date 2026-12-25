@@ -228,7 +228,7 @@ function Times({ form, onChange }: { form: ScheduleForm; onChange: (f: ScheduleF
   const now = JSON.stringify(s.form), was = useRef(now);
   useLayoutEffect(() => { if (was.current !== now) { was.current = now; onChange(s.form); } }, [now]);
   const wrong = validateSchedule(s.form);
-  return <><ScheduleFields s={s} />{wrong && <div class="rc-err">{wrong}</div>}</>;
+  return <><ScheduleFields s={s} /><div role="status" class={wrong ? "rc-err" : "sr-only"}>{wrong}</div></>;
 }
 
 /** A recipe gone through with what is there now. It only reads. */

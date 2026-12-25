@@ -286,8 +286,10 @@ describe("PrintDialog: choosing", () => {
     await show({ pages: 200 });
     await type("1-100");
     expect(text()).not.toContain("can take a while");
+    const said = dialog().querySelector('[role="status"]'); // there already, so what comes into it is said
     await type("1-101");
     expect(text()).toContain("Printing 101 pages can take a while");
+    expect(said?.textContent).toBe(warn);
     await click(radios()[1]);
     expect(text()).not.toContain("can take a while");
   });

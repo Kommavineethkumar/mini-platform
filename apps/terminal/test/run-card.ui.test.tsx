@@ -174,7 +174,10 @@ it("follows its run to the end, and closes when another command starts", async (
   await shown();
   expect(card()?.textContent).toMatch(/Running/);
   expect(names()).toEqual(["Show where it started"]);
+  const news = card()?.querySelector('[role="status"]');
+  expect(news?.textContent).toBe("");
   await feed(end());
+  expect(news?.textContent).toBe("Done");
   expect(card()?.textContent).toContain("Done");
   expect(names()).toContain("Open in Tables");
   expect(document.activeElement).toBe(button("Open in Tables"));

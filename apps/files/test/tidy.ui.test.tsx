@@ -148,6 +148,10 @@ it("shows every folder and file first, leaves out what is unticked or taken, mov
   const type = (value: string) => act(() => { field.value = value; field.dispatchEvent(new Event("input", { bubbles: true })); });
   await type("");
   expect(go()?.disabled).toBe(true);
+  // What is wrong with the name is said with its field.
+  const wrong = document.getElementById(field.getAttribute("aria-describedby") ?? "");
+  expect(wrong?.className).toBe("tidy-wrong");
+  expect(wrong?.textContent?.trim()).toBeTruthy();
   await type("Meetings");
   await act(() => { field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })); });
   await press(go());

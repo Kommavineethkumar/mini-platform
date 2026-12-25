@@ -66,6 +66,7 @@ import { askShared, sharedDid, sharedForgot, sharedGone, sharedInfoOf, sharedSai
 import { linkableSaid } from "../state/linkedItems";
 import { onRenewTokens } from "../state/frameTokens";
 import { FrameToken } from "./frameToken";
+import { frameHidden } from "./focusKeeper";
 import { startFrameTimer, type FrameTimer } from "../state/frameTiming";
 import { frameIdentities, frameIdentity } from "../state/frameLru";
 import { sameContext } from "../state/contextSwitch";
@@ -340,6 +341,7 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
     keepClearShown(item.id);
     const ctx = frameById(item.id);
     if (!shown) releaseHold.current?.(); // a hidden frame has no menu open, ready or not
+    if (!shown && ref.current) frameHidden(ref.current);
     if (!ctx?.ready) return;
     if (!shown) { micBridge.release(micFrameOf(ctx), "clip"); clearLassoSelection(app.id); }
     const visible = shown && document.visibilityState === "visible";

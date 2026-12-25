@@ -257,14 +257,14 @@ function TickBtn({ a, title, act }: { a: WgAction; title: string; act?: WgAction
 const isTick = (a?: WgAction): a is WgAction => a?.icon === "check";
 
 /** The widget's own buttons and its box, under whatever it shows. A preview draws the buttons as words, so a gallery card says what it can do. */
-function Acts({ d, act, small }: { d: WgData; act?: WgActions; small?: boolean }) {
+function Acts({ d, act, small, more = 0 }: { d: WgData; act?: WgActions; small?: boolean; /** Rows the card had no room for, when nothing else counts them. */ more?: number }) {
   const list = (d.actions ?? []).slice(0, small ? 1 : 3);
   const add = !small && act?.run ? d.add : undefined;
   if (!list.length && !add) return null;
   return (
     <div class="wv-acts">
       {list.length > 0 && <div class="wv-acts-row">{list.map((a) => <ActionBtn key={`${a.id}-${a.label}`} a={a} act={act} />)}</div>}
-      {add && <AddBox add={add} act={act} />}
+      {add && <AddBox add={add} act={act} rest={more > 0 ? `+${wgNumber(more)} more` : undefined} />}
     </div>
   );
 }
@@ -714,7 +714,7 @@ export function WidgetSummary({ data: d, size, now = Date.now(), live = false }:
   );
 }
 
-/** The headline of the other pane says how many there are in all, so rows left out are not missed when "+1 more" has no room. */
+/** The headline of the other pane says how many there are in all, so when "+1 more" has no room under them it stands in the box. */
 const headlineCounts = (d: WgData): boolean => d.kind !== "progress" && (d.value === undefined || (valueCount(d) ?? -1) >= (d.items?.length ?? 0));
 
 /** The solid pane of a split card: what the glass pane summarized, in rows. */
@@ -735,7 +735,8 @@ export function WidgetDetail(p: WidgetBodyProps & { size: WgSize }) {
     scale: fit.scale, width: fit.width, height: fit.height, below: fit.below, measure: textWidth(fit),
   });
   const max = p.rows ?? plan.max;
-  const list = <ListView d={d} act={p.act} max={max} now={now} form={p.rows === undefined ? plan.form : undefined} under={plan.under} wraps={p.rows === undefined ? plan.wraps : undefined} count={!plan.footer && (plan.more || p.rows !== undefined || !headlineCounts(d))} />;
+  const counts = !plan.footer && (plan.more || p.rows !== undefined || !headlineCounts(d));
+  const list = <ListView d={d} act={p.act} max={max} now={now} form={p.rows === undefined ? plan.form : undefined} under={plan.under} wraps={p.rows === undefined ? plan.wraps : undefined} count={counts} />;
   let body: ComponentChildren;
   switch (d.kind) {
     case "list": case "timeline": body = list; break;
@@ -763,7 +764,7 @@ export function WidgetDetail(p: WidgetBodyProps & { size: WgSize }) {
   return (
     <Wv kind={d.kind} look="wv-detail" at={box}>
       <div class="wv-main">{body}</div>
-      {SPLIT_KINDS.has(d.kind) && <Acts d={d} act={p.act} />}
+      {SPLIT_KINDS.has(d.kind) && <Acts d={d} act={p.act} more={listed > 0 && d.kind !== "table" && !counts && !plan.footer ? wholeCount(d) - Math.min(max, listed) : 0} />}
       {SPLIT_KINDS.has(d.kind) && plan.footer && <Footer d={d} act={p.act} more={listed > 0 && !(p.size === "m" && headlineCounts(d)) ? (d.kind === "table" ? listed : wholeCount(d)) - Math.min(max, listed) : 0} />}
     </Wv>
   );

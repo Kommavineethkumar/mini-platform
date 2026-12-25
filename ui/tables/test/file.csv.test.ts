@@ -78,6 +78,14 @@ describe("reading a CSV", () => {
     expect(s.columns.map((c) => c.adds)).toEqual([false, true]);
   });
 
+  it("knows invoice numbers in a short list and in any order, and leaves amounts and counts under the same name", async () => {
+    const adds = async (name: string, cells: readonly (number | string)[]): Promise<boolean> => (await sheetOf(`${name},Client\n${cells.map((c) => `${c},Acme`).join("\n")}\n`)).columns[0].adds;
+    for (const cells of [[301, 302, 303], [306, 305, 304, 302, 301], [1042, 1007, 1019, 1033]]) expect(await adds("Invoice", cells)).toBe(false);
+    expect(await adds("Purchase order", [5001, 5004, 5002])).toBe(false);
+    // Money, the same number twice, a few tickets each, numbers far apart, and another name.
+    for (const [name, cells] of [["Invoice", ["$301", "$302", "$303"]], ["Invoice", [301, 301, 302]], ["Ticket", [2, 3, 4, 1]], ["Invoice", [120, 950, 2300]], ["Total", [301, 302, 303]]] as const) expect(await adds(name, cells)).toBe(true);
+  });
+
   it("opens the first 200,000 rows and 200 columns and says so", async () => {
     const s = await sheetOf(`a,b\n${"x,1\n".repeat(200_003)}`);
     expect([s.rows, s.whole]).toEqual([200_000, false]);
