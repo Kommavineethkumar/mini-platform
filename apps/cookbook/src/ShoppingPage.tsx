@@ -115,8 +115,8 @@ export function ShoppingPage({ shop, desk, more, top, empty, basics }: { shop: S
           {/* There from the start: the first tick must not push the list down under the pointer. */}
           {(list.ticked > 0 || yours > 0 || (list.left > 0 && mayWrite)) && <p class="muted ticks-line">{[youGet(yours, list.left), list.ticked ? `${list.ticked} ticked` : ""].filter(Boolean).join(", ") || "Tick what you have."}{mayWrite && list.ticked > 0 && <LinkButton onClick={() => clear({ ticked: true })}>Clear ticked</LinkButton>}</p>}
         </div>
-        {list.left > 0 && <Button icon="copy" onClick={() => void copy()}>Copy list</Button>}
-        {menu.length > 0 && <More label="More" items={menu} />}
+        {(list.left > 0 || menu.length > 0) && <span class="top-acts">{list.left > 0 && <Button icon="copy" onClick={() => void copy()}>Copy list</Button>}
+          {menu.length > 0 && <More label="More" items={menu} />}</span>}
       </header>
       {top}
       {mayWrite && <form class="add-line" onSubmit={(e) => { e.preventDefault(); void add(); }}>

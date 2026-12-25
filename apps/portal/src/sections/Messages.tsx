@@ -403,7 +403,14 @@ export function Messages() {
         // Known conversations with inline messages are already up-to-date; only refetch when new or missing inline payload.
         if (!known || !m) soon();
       }));
-      offs.push(mini.on("portal.resync", (e: any) => { if (ours(e)) soon(); }));
+      offs.push(mini.on("portal.resync", (e: any) => {
+        if (!ours(e)) return;
+        // What was corrected or taken back meanwhile is not told one by one: the lines and the kept copies are read again too.
+        fetched.current.clear();
+        book.missed();
+        setChanges((n) => n + 1);
+        soon();
+      }));
       // The last line of a conversation was corrected or taken back: read it again.
       offs.push(mini.on("portal.event", (e: any) => {
         const id = e?.targetId;

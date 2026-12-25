@@ -80,6 +80,8 @@ export function createTeam() {
   return {
     collab, state, scope,
     say: (s: CollabScope) => { state.scope = s; for (const cb of [...heard]) cb(s); },
+    /** How many rooms are open now. */
+    open: () => rooms.size,
     all: (name: string) => [...at(`${KEY}#${name}`).values()],
     put: (name: string, by: string, id: string, value: unknown) => apply(`${KEY}#${name}`, { op: "set", id, value }, by),
     drop: (name: string, id: string, by = "asha") => apply(`${KEY}#${name}`, { op: "del", id }, by),

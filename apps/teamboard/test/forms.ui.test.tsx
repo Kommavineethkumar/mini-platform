@@ -27,7 +27,7 @@ const ANA = { id: "ana", name: "Ana" }, ASHA = { id: "asha", name: "Asha" }, PRI
 const FORMS = "board.forms", REQUESTS = "board.requests", ID = "form.design-1", SHARED: Ctx = { account: "acct", org: "acct/org_1", workspace: "acct/ws_1", project: "acct/prj_1" };
 const DESIGN: FormEntry = { v: 1, name: "Design request", about: "For anything that needs a designer", asks: [{ id: "q1", kind: "line", label: "What do you need?", need: true }, { id: "q2", kind: "choice", label: "How big?", need: true, choices: ["Small", "Large"] }, { id: "q3", kind: "text", label: "What is it for?" }], give: PRIYA, by: ASHA, at: 5 };
 const root = document.body.appendChild(document.createElement("div"));
-let net = teamNet(), portal = followNet(), me = ANA, canWrite = true, mayDelete = false, gone: Task[] = [], tasks: Task[] = [], fields: unknown[] = [], failing: Error | null = null;
+let net = teamNet(), portal = followNet(), me = ANA, canWrite = true, mayDelete = false, gone: Task[] = [], tasks: Task[] = [], fields: unknown[] = [], failing: Error | null = null, left: typeof ANA | null = null;
 const open: { close(): void }[] = [];
 const task = (id: string, o: Partial<Task> = {}): Task => ({
   id, title: `Task ${id}`, order: 1, boardId: "b1", workspaceId: "ws_1", projectId: "prj_1", column: "todo", notes: "", assignee: null, assigneeLabel: null, due: null, labels: [], fields: {},
@@ -35,14 +35,14 @@ const task = (id: string, o: Partial<Task> = {}): Task => ({
 });
 
 beforeEach(() => {
-  net = teamNet(); portal = followNet(); me = ANA; canWrite = true; mayDelete = false; gone = []; failing = null; fields = []; h.command.clear(); h.shared.clear(); h.params = undefined;
+  net = teamNet(); portal = followNet(); me = ANA; canWrite = true; mayDelete = false; gone = []; failing = null; left = null; fields = []; h.command.clear(); h.shared.clear(); h.params = undefined;
   tasks = [task("a")];
   h.collab = device(net, teamScope(ANA)); h.messages = portal.api("ana");
   h.request.mockImplementation(async (_a: string, method: string, path: string, body?: Record<string, unknown>) => {
     if (method === "GET" && path.endsWith("/board")) return {
       board: { id: "b1", orgId: "org_1", workspaceId: "ws_1", projectId: "prj_1", workspace: { id: "ws_1", name: "Team" }, project: { id: "prj_1", name: "Launch" }, onboarded: true, fields,
         columns: [{ id: "todo", name: "To do" }, { id: "doing", name: "Doing" }, { id: "done", name: "Done" }], doneColumn: "done" },
-      tasks, people: [ANA, ASHA, PRIYA].map((p) => ({ ...p, email: `${p.id}@x.test`, role: "member" })), can: { write: canWrite, delete: mayDelete, restore: true, columns: false },
+      tasks, people: [ANA, ASHA, PRIYA].filter((p) => p !== left).map((p) => ({ ...p, email: `${p.id}@x.test`, role: "member" })), can: { write: canWrite, delete: mayDelete, restore: true, columns: false },
     };
     const review = /tasks\/([^/]+)\/deletion-review$/.exec(path)?.[1], back = /tasks\/([^/]+)\/restore$/.exec(path)?.[1];
     if (review && method === "GET") return { taskId: review, title: tasks.find((t) => t.id === review)?.title, commentCount: 0, reviewedDeletion: "a".repeat(64) };
@@ -342,6 +342,19 @@ it("takes that back when the task comes back, and says so to whoever asked", asy
   await vi.waitFor(() => expect(portal.bodies[1]).toMatch(/^@\{user:ana\}: It is back on the board\.\nmini:/));
   expect(net.stored(REQUESTS)["no:n1"]).toBeUndefined();
   expect(await mineNow()).toMatch(/A logo.*To do/);
+});
+
+it("does not say that somebody is told who is not on the board any more", async () => {
+  await asksPriya();
+  left = ANA; await as(PRIYA); await press(root.querySelector('[data-task="n1"]')); await vi.waitFor(() => expect(button("Turn down")).toBeTruthy());
+  await press(button("Turn down"));
+  await vi.waitFor(() => expect(document.body.textContent).toContain("Turn down this request?"));
+  expect(document.body.textContent).not.toContain("Ana is told");
+  await press([...document.querySelectorAll("button")].filter((b) => b.textContent === "Turn down").pop());
+  expect(root.querySelector('[data-task="n1"]')).toBeNull();
+  expect(document.body.textContent).toContain("Turned down");
+  expect(document.body.textContent).not.toContain("Ana is told");
+  expect(portal.bodies).toEqual([]);
 });
 
 it("deletes a request of one's own, and a task nobody asked for with a form, as before", async () => {

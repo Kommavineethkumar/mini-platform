@@ -949,7 +949,7 @@ export function App() {
       {(() => { const n = [form.done, form.next, form.blockers, ...(form.answers ?? []).map(a => a.text)].join(" ").split(/\s+/).filter(w => /[\p{L}\p{N}]/u.test(w)).length; return n > 0 && <span class="muted">{n} {n === 1 ? "word" : "words"}</span>; })()}
       <Select<Health> label="How is it going?" value={health} onChange={v => { draftRevision.current++; healthTouched.current = true; setHealth(v); }} options={(["on_track", "at_risk", "off_track"] as Health[]).map(value => ({ value, label: healthLabel(value) }))} />
       {!personal(ctx) && ctx.org && mayShareHere(mini) && <Checkbox checked={share} onChange={setShare} label="Also share with my organisation" />}
-      <Button kind="primary" class="post-checkin" disabled={busy || !!heldCheckin} onClick={() => {
+      <div class="post-end"><Button kind="primary" class="post-checkin" disabled={busy || !!heldCheckin} onClick={() => {
         if (posting.current || activeContext.current !== ctx || composingDraft.current.size > 0) return;
         // Like a change to one, a check-in says something: an empty one would only tell everyone "None". A health somebody chose is something.
         if (blank(currentForm.current) && !healthTouched.current) { setAskWords(true); firstBox(); return; }
@@ -1030,7 +1030,7 @@ export function App() {
             if (isCurrent()) { setPostError(explain(e)); throw e; }
           } finally { posting.current = false; }
         }).finally(() => setSending(false));
-      }}>{sending ? "Posting…" : "Post check-in"}</Button><span class="muted post-hint"><Kbd>{formatShortcut("Mod+Enter")}</Kbd> to post</span></div>
+      }}>{sending ? "Posting…" : "Post check-in"}</Button><span class="muted post-hint"><Kbd>{formatShortcut("Mod+Enter")}</Kbd> to post</span></div></div>
       {askNow && <p class="muted">{ASK_WORDS}</p>}
       {/* What a press did comes on the page with its words, which is not read out: these two lines are always here. */}
       <span class="sr-only" role="status">{gathered && `${gathered.items.length || "No"} ${gathered.items.length === 1 ? "thing" : "things"} to pick from, above the boxes.`}</span>

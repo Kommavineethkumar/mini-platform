@@ -1,0 +1,24 @@
+/* What fits today (two rows at most) and the sheet of ideas (ui/Ideas.tsx). */
+.ag-now { list-style: none; margin: 0 0 var(--sp-4); padding: 0; display: flex; flex-direction: column; gap: var(--sp-15); }
+.ag-now-row { display: flex; align-items: center; gap: var(--sp-1); padding-right: var(--sp-1); border-radius: var(--r-md); background: var(--hero-chip, var(--raised)); box-shadow: inset 0 0 0 1px var(--hair); }
+.ag-now-go { flex: 1; min-width: 0; min-height: 36px; display: flex; align-items: center; gap: var(--sp-2); padding: 0 var(--sp-1) 0 var(--sp-25); border: 0; border-radius: inherit; background: none; color: var(--ink); font: inherit; font-size: var(--fs-body); text-align: start; }
+.ag-now-go > svg { flex: none; color: var(--agent); }
+.ag-now-title { flex: none; max-width: 80%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ag-now-when { flex: 0 1 auto; min-width: 0; margin-inline-start: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: var(--fs-sm); }
+.ag-now-row:hover { box-shadow: inset 0 0 0 1px var(--hair3); }
+
+/* The side panel: the hero's chips on the panel's own ground. */
+.ag-panel-ideas { --hero-chip: var(--fill2); }
+.ag-panel-ideas .hero-chips { justify-content: center; }
+
+.ag-ideas { list-style: none; margin: 0; padding: 0; }
+.ag-idea { width: 100%; display: flex; align-items: flex-start; gap: var(--sp-25); padding: var(--sp-2); border: 0; border-radius: var(--r-md); background: none; color: var(--ink); font: inherit; font-size: var(--fs-body); text-align: start; }
+.ag-idea:hover { background: var(--hover); }
+.ag-idea > svg { flex: none; margin-top: 2px; /* style-ok: the icon sits on the first line of text */ color: var(--muted); }
+.ag-idea-text { min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.ag-idea-text > .muted { font-size: var(--fs-sm); }
+.ag-idea-group + .ag-idea-group { margin-top: var(--sp-3); }
+.ag-idea-group h3 { margin: 0; padding: 0 var(--sp-2) var(--sp-05); font-size: var(--fs-sm); font-weight: 600; color: var(--muted); }
+
+@media (pointer: coarse) { .ag-now-go { min-height: 44px; } }
+@media (forced-colors: active) { .ag-now-row { border: 1px solid CanvasText; } }

@@ -193,7 +193,7 @@ interface Outcomes { decided?: readonly Decision[]; tasks?: readonly TaskFrom[];
 
 function Body({ t, item, hand, ...out }: { t: Thread | null; item: DiscussedItem; hand: boolean } & Outcomes) {
   const again = () => void openThread(item);
-  if (!t || t.status === "loading") return <div class="db"><StatePanel kind="loading" title="Loading the discussion" rows={4} /></div>;
+  if (!t || t.status === "loading" || t.reading && t.away && !t.messages.length) return <div class="db"><StatePanel kind="loading" title="Loading the discussion" rows={4} /></div>;
   if (t.status === "outside") return <div class="db"><Empty icon="chat" title="You are not in this discussion yet" sub="You can read it once a teammate mentions you here." /></div>;
   const off = isAway(item.scope);
   if (t.status === "failed" || t.away && !t.messages.length && !off) return <div class="db"><StatePanel kind="error" title="Mini cannot load this discussion" message={t.error} action={{ label: "Try again", onClick: again }} /></div>;

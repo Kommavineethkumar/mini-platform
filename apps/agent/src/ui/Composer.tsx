@@ -18,6 +18,7 @@ import type { BotProposal } from "../core/bot-offer";
 import type { TeamBotOffer } from "../core/team-bot-offer";
 import { withSkill } from "../core/paletteSkills";
 import { SKILL_INPUT_CHARS } from "../core/skillSteps";
+import { ideaUntouched, type AgentIdea } from "@mini/types";
 import { leftOutLine } from "../core/skillFromChat";
 import { SAVE_AS_SKILL } from "./MessageMenu";
 import { bringable } from "../core/chatBring";
@@ -1358,16 +1359,20 @@ export interface HeroStarter {
   slug: string; prompt: string; label?: string;
   /** A starter for one open tab: pressing it reads that page and sends it as the message's attachment (`Controller.sendPage`). */
   tab?: { id: string; title: string };
+  /** One of the shared ideas (@mini/types agentIdeas.ts): counted when it is used, and it may ask for a photo. */
+  idea?: AgentIdea;
   /** With `tab`: read the tab's captions rather than its page (a video). */
   read?: "captions";
 }
 /** What the hero card of a new chat says about the agent, and the prompts offered under it. */
 /** What the screen with no chat open adds to the composer: its line, its starters, and anything it offers under them. */
-export interface ComposerHero { tagline: string; starters: HeroStarter[]; below?: ComponentChildren }
-/** How many chips fit under the hero card: the person's skills first, then starters. Built-in commands stay behind "/" in the box. Few, so a new person reads them all. */
+export interface ComposerHero { tagline: string; starters: HeroStarter[]; /** What fits today, over the starters. */ now?: ComponentChildren; below?: ComponentChildren }
+/** How many chips stand under the hero card: a few of the person's own skills, then starters. Built-in commands stay behind "/" in the box. Few, so a new person reads them all. */
 /** How long a request to start or stop dictating stays fresh, in milliseconds. */
 const DICTATE_ASK_MS = 1500;
-const HERO_CHIPS = 6;
+const HERO_CHIPS = 5;
+/** The person's own skills among them, so there is always room for something they do not know yet. All of them are one "/" away. */
+const HERO_OWN = 3;
 /** A starter's chip in plain words: its label, or its prompt without the trailing space or colon. */
 /** `draft-reply` as words for a button: "Draft reply". */
 export const plainSkillName = (name: string): string => {
@@ -1464,6 +1469,8 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero, help }
   const holdPrefill = useRef<(at: number) => void>();
   const picker = useRef<HTMLInputElement>(null);
   const docPicker = useRef<HTMLInputElement>(null);
+  /** "Sort a receipt": one picker for a photo or a PDF. */
+  const receiptPicker = useRef<HTMLInputElement>(null);
   const dragDepth = useRef(0);
   const running = s.session.running;
   // The open chat's run belongs to another view (started in the side panel, then opened here): shown as running, with a
@@ -1579,6 +1586,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero, help }
       const focusDraft = retry && retry.button.ownerDocument.activeElement === retry.button;
       let existing = edits.current !== editAtLoad ? el?.value ?? "" : el?.value || draft;
       if (pre?.instead && (existing === pre.instead || existing.endsWith(`\n\n${pre.instead}`))) existing = existing.slice(0, -pre.instead.length).trimEnd();
+      if (pre && !pre.skill && ideaUntouched(existing)) existing = "";
       if (pre) {
         // A skill started from a palette (SRC-21) leads the draft, as "/" puts it. Otherwise the draft is kept before the
         // hand-off's words, never replaced by them; a draft that already holds them (a restored message) is not doubled.
@@ -2078,7 +2086,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero, help }
    *  (a bare `/name `, or a starter's own words) is not a draft, so the new chip replaces it. */
   const offer = (prefix: string) => {
     const draft = text.trim();
-    const untouched = !draft || /^\/\S+$/.test(draft) || !!hero?.starters.some((st) => st.prompt.trim() === draft);
+    const untouched = !draft || ideaUntouched(draft) || /^\/\S+$/.test(draft) || !!hero?.starters.some((st) => st.prompt.trim() === draft);
     if (untouched) fill(prefix);
     else if (!draft.startsWith(prefix.trim())) fill(`${prefix.trimEnd()} ${draft}`);
   };
@@ -2254,6 +2262,17 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero, help }
       {mic && !dict.error && dict.note && !dict.listening && <div class="muted ag-dict-note" role="status">{dict.note}</div>}
     </>
   );
+  const takeChosen = (e: { currentTarget: HTMLInputElement }) => {
+    // Every chosen file goes to the reader, so a PDF or an older .doc is refused in words, not silently skipped.
+    const el = e.currentTarget, chosen = Array.from(el.files ?? []);
+    el.value = "";
+    const pics = imageFiles({ files: chosen });
+    takeImages(pics, "Image");
+    takeDocuments(chosen.filter((f) => !pics.includes(f)));
+  };
+  // "Sort a receipt" on the sheet of ideas: its words are in the box by now, and the picker opens once.
+  const asksPhoto = !!s.ideas?.pick;
+  useEffect(() => { if (asksPhoto) { c.ideas.picked(); receiptPicker.current?.click(); } }, [asksPhoto]);
   const pickImages = () => picker.current?.click();
   const pickDocuments = () => docPicker.current?.click();
   // "Review context" is there only while a draft is typed and nothing runs. In the compact composer it sits at the right
@@ -2273,8 +2292,12 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero, help }
     const skills = usable(s.skills ?? []);
     // The skills Mini ships wait behind the plain starters, so a growing set never pushes the starters off the screen.
     // They stay one "/" away, and fill any chip the starters leave free, when this Mini has the apps they read.
-    for (const sk of skills) if (!isAppSkill(sk)) addSkill(sk);
-    for (const st of hero.starters) add(st.slug, starterLabel(st), st.prompt.trim(), false, () => (st.tab ? sendPage(st.tab, st.read) : st.prompt.endsWith(" ") ? offer(st.prompt) : sendText(st.prompt)));
+    for (const sk of skills.filter((k) => !isAppSkill(k)).slice(0, HERO_OWN)) addSkill(sk);
+    for (const st of hero.starters) add(st.slug, starterLabel(st), st.prompt.trim(), false, () => {
+      if (st.idea) c.ideas?.count(st.idea.id);
+      if (st.idea?.file) { offer(st.prompt); receiptPicker.current?.click(); return; }
+      return st.tab ? sendPage(st.tab, st.read) : st.prompt.endsWith(" ") ? offer(st.prompt) : sendText(st.prompt);
+    });
     for (const sk of skills) if (isAppSkill(sk) && (!isStarterSkill(sk) || starterSkillFits(sk, s.actions ?? []))) addSkill(sk);
   }
   return (
@@ -2449,13 +2472,8 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero, help }
           {asked && <LazyAskedLine key={asked.scope.key} c={c} scope={asked.scope} text={text} held={s.attachments.flatMap((a) => a.kind === "chat" && a.refId?.startsWith(SHARED_REF) ? [a.refId.slice(SHARED_REF.length)] : [])} onSee={asked.see} />}
           <input ref={picker} type="file" accept={PICKER_ACCEPT} multiple hidden aria-hidden="true" tabIndex={-1} class="visually-hidden" data-image-picker
             onChange={(e) => { const el = e.currentTarget; takeImages(imageFiles({ files: el.files }), "Image"); el.value = ""; }} />
-          <input ref={docPicker} type="file" accept={OFFICE_ACCEPT} multiple hidden aria-hidden="true" tabIndex={-1} class="visually-hidden" data-office-picker
-            onChange={(e) => {
-              // Every chosen file goes to the reader, so a PDF or an older .doc is refused in words, not silently skipped.
-              const el = e.currentTarget; const chosen = Array.from(el.files ?? []); el.value = "";
-              const pics = imageFiles({ files: chosen }); takeImages(pics, "Image");
-              takeDocuments(chosen.filter((f) => !pics.includes(f)));
-            }} />
+          <input ref={docPicker} type="file" accept={OFFICE_ACCEPT} multiple hidden aria-hidden="true" tabIndex={-1} class="visually-hidden" data-office-picker onChange={takeChosen} />
+          <input ref={receiptPicker} type="file" accept={`${PICKER_ACCEPT},.pdf`} hidden aria-hidden="true" tabIndex={-1} class="visually-hidden" data-receipt-picker onChange={takeChosen} />
           <div class="bar" style={{ rowGap: "var(--sp-1)" }} data-mini-region="composer/toolbar" data-mini-region-label="Message box toolbar">
             {!compact && !hero && <AttachPicker c={c} s={s} sources={sources} onPickImages={pickImages} onPickDocuments={pickDocuments} onInsert={insert} {...(canCompare ? { onCompare: openCompare } : {})} />}
             {mic && dict.listening ? <Listening d={dict} /> : <>
@@ -2491,13 +2509,15 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero, help }
         {tabReading && <p class="muted" role="status" style={{ margin: "var(--sp-05) var(--sp-15) 0", fontSize: "var(--fs-sm)" }}>Reading that tab…{tabSlow && " Waiting for you to say yes in the Browser."}{tabSlow && <>{" "}<Button size="sm" kind="ghost" onClick={() => openView(c, { app: "dev.mini.browser", view: "main", slot: "pane" })}>Open the Browser</Button></>}</p>}
         {s.attachments.length > 0 && <p class="muted ag-attached-total" title={TOKEN_NOTE} style={{ fontSize: "var(--fs-sm)" }}>{attachedLine(s.attachments)}</p>}
         {shades && !hero && <ContextStrip s={s} />}
-        {hero && !noModels && (
+        {hero && !noModels && c.ideas?.on !== false && (
           <div class="hero-skills">
+            {hero.now}
             <div class="hero-skills-h">Try one of these, or type your own</div>
             <div class="hero-chips">
               {heroChips.map((chip) => (
                 <button type="button" key={chip.slug} class="hero-chip" data-slug={chip.slug} title={chip.title} onClick={chip.run}>{chip.skill && <Chevrons />}{chip.text}</button>
               ))}
+              {c.ideas && <button type="button" class="hero-more" aria-haspopup="dialog" onClick={() => c.ideas.openSheet()}><Icon name="more" size={14} />More ideas</button>}
             </div>
           </div>
         )}

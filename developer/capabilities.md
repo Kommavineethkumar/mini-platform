@@ -516,6 +516,19 @@ The person's launcher (Mod+K): what they gave an alias, pinned or hid, and the c
 
 The changes and the shapes are in [Commands and screens in the launcher](launcher.md#what-the-person-changed-and-the-agent).
 
+## shell.settings
+
+A short list of the person's everyday settings: theme, accent colour, density, motion, contrast, transparency, where Mini opens, whether windows come back, and Do Not Disturb. Reserved for Mini's own apps, so that an agent can turn on dark mode or Do Not Disturb when the person asks. Any other app gets `forbidden`.
+
+```json
+{ "id": "shell.settings", "reason": "Turn on dark mode or Do Not Disturb when you ask an agent to" }
+```
+
+- **`get`** answers `{settings, startPages, startPageLocked}`. **`set`** takes any of the settings and answers `{before, settings}`: all of them are changed, or none.
+- **Nothing else can be reached.** Security, privacy, spending and what an agent may do are not in the list.
+
+Your app needs none of this to look right: the kit follows the person's theme, accent, density and motion by itself.
+
 ## portal.api and browser.data
 
 `portal.api` proxies requests to the person's connected portal as them. `browser.data` reads browser history and bookmarks. Both are reserved for first-party apps (the Portal app, Team board, the Browser) or granted by an administrator's rule; the portal's package scan flags `portal.api`. Third-party apps should not plan around them. A first-party reader that asks the same GET again and again (a tree walked a folder at a time) may pass `maxAgeMs` (up to 60000) to `portal.api/request`: the host then answers again with what it got for the same app, account, context and path no longer ago than that, and drops it on any write to that portal (HOST_API). `portal.api/peopleHere` tells such an app's worker which teammates have Mini open in the workspace or project it works in.

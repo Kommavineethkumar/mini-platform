@@ -260,3 +260,8 @@ it("renames with F2 and moves to Trash with Delete from the list, and leaves bot
   await key("Delete");
   expect(list().querySelectorAll('[role="option"]')).toHaveLength(rows);
 });
+
+it("lists numbered files in the order a person counts", async () => {
+  await mount({ "photo 10.md": "x", "photo 2.md": "x", "photo 1.md": "x", "Week 10/a.md": "x", "Week 9/a.md": "x" });
+  expect([...list().querySelectorAll<HTMLElement>('[role="option"]')].map((row) => row.getAttribute("title"))).toEqual(["Week 9", "Week 10", "photo 1.md", "photo 2.md", "photo 10.md"]);
+});
