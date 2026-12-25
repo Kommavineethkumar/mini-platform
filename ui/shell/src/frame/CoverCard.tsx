@@ -10,18 +10,20 @@ import { addedSince, amBack, awayNow, backs, coverCame, coverTitle, covering, go
 import { teamPlace } from "../state/homeTeamStore";
 import { STARTER_APPS } from "../state/starterApps";
 import { dayFromKey } from "../state/starterSets";
-import { connection, eventTaps } from "../state/store";
+import { connection } from "../state/store";
 import { statusClock, statusScope } from "../state/teamStatus";
 import { statusWords, untilWords } from "../state/teamStatusLogic";
 import { openWord, wordsIn } from "../state/teamWordsStore";
 import { canWriteTo, writeTo } from "../state/whoToAskStore";
 import { focusFrontView } from "./focusReturn";
 import { keepHomeFocus } from "./NextThingCard";
+import { useHomeTaps } from "./useHomeTaps";
 import "./cover.css";
 
 /** `quiet`: names and words are held back, because Mini is locked or the person is presenting. */
 export function CoverCard({ quiet }: { quiet: boolean }) {
   const place = teamPlace(), online = connection.value === "online", mine = awayNow.value, said = backs.value, all = covering.value;
+  useHomeTaps(place, coverCame);
   const whom = all.map((a) => `${a.id}@${a.status.day}`).join();
   useEffect(() => { void lookCover(); }, [place, online, whom]);
   // A note that is being written stays up when the other is back meanwhile, or names somebody else: it can still be kept for them.
@@ -29,7 +31,6 @@ export function CoverCard({ quiet }: { quiet: boolean }) {
   const over = writing.filter((w) => w.at === at && !all.some((a) => a.id === w.a.id)).map((w) => w.a);
   const write = (a: Covering, on: boolean) => setWriting((now) => [...now.filter((w) => w.a.id !== a.id), ...(on ? [{ at, a }] : [])]);
   useEffect(() => { setWriting([]); }, [at]);
-  useEffect(() => { eventTaps.add(coverCame); return () => { eventTaps.delete(coverCame); }; }, []);
   if (quiet) return null;
   return <>
     {mine && <Mine />}

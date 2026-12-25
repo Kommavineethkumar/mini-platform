@@ -101,14 +101,15 @@ describe("MetricExplainer pulse strip", () => {
     expect(pills.map((p) => p.textContent)).toEqual([expect.stringContaining("Needs you2"), expect.stringContaining("Activity3")]);
     const needs = pills[0];
     expect(needs.getAttribute("aria-expanded")).toBe("false");
-    await act(() => { needs.click(); });
+    await act(() => { needs.focus(); needs.click(); });
     expect(needs.getAttribute("aria-expanded")).toBe("true");
     const region = strip.querySelector<HTMLElement>('section[aria-label="Needs you breakdown"]')!;
     expect(region.hidden).toBe(false);
     expect(region.textContent).toContain("Approvals");
     expect(region.textContent).toContain("Questions");
     expect(region.textContent).toContain("High risk");
-    await act(() => { region.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
+    // The breakdown is words only, so the pill still has the keyboard.
+    await act(() => { document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
     expect(needs.getAttribute("aria-expanded")).toBe("false");
     expect(region.hidden).toBe(true);
     expect(document.activeElement).toBe(needs);
