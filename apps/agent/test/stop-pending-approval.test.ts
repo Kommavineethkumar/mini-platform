@@ -182,7 +182,7 @@ describe("an approval answered without the action's result", () => {
     const held = await p.store.get<BotClaim>("conv-lock:bot");
     expect(held).toBeDefined();
     expect(held!.sealed).toBeUndefined();
-    expect(p.events.some((e) => e.type === "island" && /did not say whether it ran/.test(e.text))).toBe(true);
+    expect(p.events.some((e) => e.type === "island" && /could not tell whether it ran/.test(e.text))).toBe(true);
   });
 
   it("the same answer in an ordinary chat is not invoked again either", async () => {
@@ -208,7 +208,7 @@ describe("an approval answered without the action's result", () => {
     const out = await runTurn(p, { conversationId: "bot", text: "delete it", signal: ac.signal, options: opts() });
     expect(p.invocations).toHaveLength(1);
     const step = toolStep(out)!;
-    expect(step).toMatchObject({ status: "stopped", error: expect.stringMatching(/did not say whether it ran, so it may have/) });
+    expect(step).toMatchObject({ status: "stopped", error: expect.stringMatching(/could not tell whether it ran, so it may have/) });
     expect(step.error).not.toMatch(/before it ran|someone may still approve/);
     expect(out.botOutcomeUnknown).toBe(true);
     const held = await p.store.get<BotClaim>("conv-lock:bot");
@@ -221,7 +221,7 @@ describe("an approval answered without the action's result", () => {
     await botChat(p);
     const out = await runTurn(p, { conversationId: "bot", text: "delete it", signal: ac.signal, options: opts() });
     expect(p.invocations).toHaveLength(1);
-    expect(toolStep(out)).toMatchObject({ status: "stopped", error: expect.stringMatching(/before it ran: the host had not run it, and Mini did not/) });
+    expect(toolStep(out)).toMatchObject({ status: "stopped", error: expect.stringMatching(/before it ran\. Mini did not run it/) });
     expect(out.botOutcomeUnknown).toBeUndefined();
     expect((await p.store.get<BotClaim>("conv-lock:bot"))?.unresolvedRequests).toBeUndefined();
   });

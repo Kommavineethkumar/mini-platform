@@ -185,7 +185,7 @@ function AddProfileReview({ account, onClose, onMade }: { account?: string; onCl
   return (
     <Dialog title="Add a project profile" sub="A project profile keeps its own sign-ins, site data and history, apart from your personal profile." width={460} onClose={close}
       footer={<Button disabled={busy} onClick={close}>Close</Button>}>
-      {!account && <p class="muted">Sign in to your organization to make profiles for its projects.</p>}
+      {!account && <p class="muted">Sign in to your organisation to make profiles for its projects.</p>}
       {account && choices === null && <p ref={loadingStatus} role="status" tabIndex={-1} class="muted" onBlur={e => {
         if (e.relatedTarget instanceof Element && e.relatedTarget !== document.body) retryFocus.current = undefined;
       }}>Loading your projects…</p>}

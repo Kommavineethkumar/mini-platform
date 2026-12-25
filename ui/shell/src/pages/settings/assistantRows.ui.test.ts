@@ -67,10 +67,10 @@ describe("the row", () => {
   it("shows one button and More, with the other steps in the menu and Remove last", async () => {
     await mount(h(Page, null));
     expect(buttons("acp_1")).toEqual(["Refresh", "More for Claude Code"]);
-    expect(buttons("acp_2")).toEqual(["Enable in Agent", "More for Pi"]);
+    expect(buttons("acp_2")).toEqual(["Turn on in Agent", "More for Pi"]);
     await press(named(row("acp_1"), "More for Claude Code"), "More");
-    expect(items().map((i) => i.textContent)).toEqual(["Disable in Agent", "Sign in", "Remove"]);
-    await press(items()[0], "Disable in Agent");
+    expect(items().map((i) => i.textContent)).toEqual(["Turn off in Agent", "Sign in", "Remove"]);
+    await press(items()[0], "Turn off in Agent");
     expect(api.setAcpTurns).toHaveBeenCalledWith("acp_1", false);
   });
 

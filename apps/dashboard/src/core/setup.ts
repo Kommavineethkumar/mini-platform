@@ -109,7 +109,7 @@ export function pulseMetrics(doc: Doc, pulse: PulseData | null, now: number): Pu
     const failed = today.filter((a) => a.result === "denied" || a.result === "error").length;
     out.push({
       id: "activity", label: "Activity", value: n, status: failed ? "warn" : agents ? "agent" : "neutral",
-      parts: n ? [...parts([["You", n - agents], ["Agents", agents]], n, true), ...parts([["Denied or failed", failed]], n)] : [],
+      parts: n ? [...parts([["You", n - agents], ["Agents", agents]], n, true), ...parts([["Not allowed or failed", failed]], n)] : [],
       note: act.length >= ACTIVITY_CAP ? `Since midnight, from the latest ${ACTIVITY_CAP} events.` : "Since midnight.",
     });
   } else {

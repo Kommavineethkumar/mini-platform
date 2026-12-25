@@ -391,9 +391,9 @@ export function nameApps(actions: readonly { appId?: unknown; appName?: unknown 
 export const appInfo = (id: string) => APP_INFO[id] ?? (NAMED.has(id) ? { name: NAMED.get(id) as string, icon: "box" } : undefined) ?? { name: id.split(".").pop() ?? id, icon: "box" };
 
 export const MODE_INFO: Record<Mode, { label: string; sub: string }> = {
-  read: { label: "Read", sub: "Only reads; changes nothing." },
-  ask: { label: "Ask", sub: "Changes inside Mini go ahead; sending data out or deleting waits for your OK, and steps skip it." },
-  full: { label: "Full", sub: "Everything the recipe lists, within your rules." },
+  read: { label: "Look only", sub: "Only reads; changes nothing." },
+  ask: { label: "Make changes in Mini", sub: "Changes inside Mini go ahead; sending data out or deleting waits for your OK, and steps skip it." },
+  full: { label: "Run every step", sub: "Everything the recipe lists, within your rules." },
 };
 
 // ---------------------------------------------------------------- built-in recipes
@@ -845,7 +845,7 @@ export function mayRun(mode: Mode, side: SideEffect | undefined): boolean {
 /** The mode a step of this side effect needs. */
 export function modeNeeded(side: SideEffect | undefined): string {
   const s = side ?? "external";
-  return s === "none" ? "Read, Ask or Full" : s === "local" ? "Ask or Full" : "Full";
+  return s === "none" ? "“Look only”" : s === "local" ? "“Make changes in Mini”" : "“Run every step”";
 }
 
 /** Why a step that asks first did not run: nobody said yes to it for this run. */
@@ -860,10 +860,11 @@ export const noResult = (step: string, failed: boolean): string => `- ${step}: t
 /** The indexes of a recipe's steps that ask first. */
 export const askSteps = (recipe: Pick<Recipe, "steps">): number[] => recipe.steps.flatMap((s, i) => (s.ask ? [i] : []));
 
-/** Why the recipe's mode keeps a step from running, in plain words ("external steps need Full mode"). */
+/** Why the recipe's mode keeps a step from running, in plain words ("a step that sends something out needs “Run every step”"). */
 export function gateReason(side: SideEffect | undefined): string {
   const s = side ?? "external";
-  return `${s === "none" ? "read-only" : s} steps need ${modeNeeded(s)} mode`;
+  const does = { none: "only reads", local: "changes something", external: "sends something out", destructive: "deletes or replaces something" }[s];
+  return `a step that ${does} needs ${modeNeeded(s)}`;
 }
 
 /** What a step is called in a summary: its label, or the action without its app prefix and version. */
@@ -1703,7 +1704,7 @@ export interface BotInfo { id: string; title: string; role: string; mode: string
 
 /** Why a Bot cannot be triggered right now, or null. */
 export function botUnavailable(b: Pick<BotInfo, "enabled" | "paused" | "circuitState">): string | null {
-  if (!b.enabled) return "Disabled";
+  if (!b.enabled) return "Turned off";
   if (b.paused) return "Paused";
   if (/open|trip/i.test(b.circuitState)) return "Stopped after repeated failures"; // the shared words: apps/agent/src/core/bot-standing-words.ts
   return null;

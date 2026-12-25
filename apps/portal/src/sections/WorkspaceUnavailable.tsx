@@ -9,7 +9,7 @@ import { NoticeCard } from "./AccessNotices";
 
 export function WorkspaceUnavailable({ id, onChanged }: { id: string; onChanged?: () => void }) {
   const res = useResource(async () => {
-    try { await api.projects(id); return { notice: null, message: "This workspace isn’t in your current list." }; }
+    try { await api.withFreshPortalReads(() => api.projects(id)); return { notice: null, message: "This workspace isn’t in your current list." }; }
     catch (e) {
       const error = toPortalError(e);
       // Only the portal's own refusal says anything about access.

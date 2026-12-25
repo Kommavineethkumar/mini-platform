@@ -50,7 +50,7 @@ async function syncHost(env: CheckEnv, c: ProjectCheck, persist = true): Promise
     if (persist) await saveCheck(env, c);
     return undefined;
   } catch (e) {
-    return `The host schedule was not updated: ${message(e)}`;
+    return `The schedule was not updated: ${message(e)}`;
   }
 }
 

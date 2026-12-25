@@ -724,8 +724,8 @@
     },
     {
       "id": "countdowns.launcher.find.v1",
-      "title": "Find a countdown in the launcher",
-      "description": "Countdowns as a screen of Mini's launcher. To read them, use countdowns.list.v1.",
+      "title": "Find a countdown in the command bar",
+      "description": "Countdowns as a screen of Mini's command bar. To read them, use countdowns.list.v1.",
       "input": {
         "type": "object",
         "properties": {

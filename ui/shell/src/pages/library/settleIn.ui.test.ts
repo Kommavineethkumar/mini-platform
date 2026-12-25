@@ -114,7 +114,7 @@ describe("the step", () => {
     await press("work");
     expect(turn).toHaveBeenLastCalledWith(ID, "enable");
     expect(isOn("work")).toBe(true);
-    expect(row("work")?.textContent).toContain("Settings › Background tasks");
+    expect(row("work")?.textContent).toContain("Settings › Advanced › Background tasks");
     await press("work");
     expect(turn).toHaveBeenLastCalledWith(ID, "disable");
     expect(isOn("work")).toBe(false);
@@ -160,7 +160,7 @@ describe("the step", () => {
     expect(pinnedNow.value).toEqual([DASHBOARD_APP]);
   });
   it.each(["work", "widget", "search"])("stays off and says why when Mini refuses %s", async (kind) => {
-    vi.spyOn(api, "runningAct").mockRejectedValue(new Error("Your organization does not allow it."));
+    vi.spyOn(api, "runningAct").mockRejectedValue(new Error("Your organisation does not allow it."));
     await show();
     invoke.mockResolvedValue({ status: "denied", error: { message: "Not allowed here." } });
     vi.mocked(api.coreSettings).mockRejectedValue(new Error("offline"));

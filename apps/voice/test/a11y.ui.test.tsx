@@ -50,7 +50,7 @@ describe("Voice", () => {
       return [...root.querySelectorAll(".btn.primary")].map((b) => b.textContent);
     };
     expect(await box("No voice model")).toEqual(["Make a draft"]);
-    expect(root.textContent).toContain("To say it instead, Voice needs a speech model. Add one in Settings › Models.");
+    expect(root.textContent).toContain("To say it instead, Voice needs a speech model. Add one in Settings › Agent › Models.");
     expect(await box("On this device")).toEqual(["Record a debrief"]);
     expect(root.textContent).not.toContain("needs a speech model");
   });

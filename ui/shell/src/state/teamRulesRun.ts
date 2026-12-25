@@ -87,7 +87,7 @@ export async function rulesFor(scope: CollabScope | null | undefined): Promise<R
   return offHere(scope) || offFor(entries, scope.self.id) ? [] : rulesOf(entries).filter((r) => r.on && !r.newer);
 }
 /** What a rule acts on: the item, what its new tasks are named after, and how the task is now when it is one. */
-interface About { item: RunItem; /** The item itself, or the line that was decided about it. */ words: string; now: TaskDid["now"] | null; /** It has no discussion, so nothing can be written on it. */ mute?: true; /** It is late, due soon or standing still, or a day came: nobody did anything. */ day?: Run["day"]; since?: number; /** What a look back is about, when that is not the item. */ span?: string; /** When it comes round again: a question asked now is over by then. */ again?: number }
+interface About { item: RunItem; /** The item itself, or the line that was decided about it. */ words: string; now: TaskDid["now"] | null; /** It has no discussion, so nothing can be written on it. */ mute?: true; /** It is late, due soon or standing still, or a day came: nobody did anything. */ day?: Run["day"]; since?: number; /** Whoever saved the rule had it do this for what was there already, */ asked?: true; /** and this person has it. */ holder?: Actor; /** What a look back is about, when that is not the item. */ span?: string; /** When it comes round again: a question asked now is over by then. */ again?: number; /** Where it came from, for what is made of it. */ tell?: string; /** Told of a task that was added. */ made?: (task: { id: string; title: string }) => Promise<unknown> }
 /** Do what one rule says, if nobody has yet, and say whether it was done now. `what` names what started it, the same in each Mini that hears of it. */
 export async function runRule(scope: CollabScope, rule: Rule, what: string, about: About, again = false): Promise<boolean> {
   const steps = rule.does.filter((s) => !needless(s, about.now)), { now } = about;
@@ -195,7 +195,7 @@ export function resumeRules(): void {
 
 let lately: number[] = [], warned = 0;
 /** Begin a run, if nobody has. Null when it was begun already, was done a moment ago (unless it may run `again`), or too much is going on. */
-async function once(scope: CollabScope, rule: Rule, what: string, { item, day, since }: About, again: boolean): Promise<Run | null> {
+async function once(scope: CollabScope, rule: Rule, what: string, { item, day, since, asked }: About, again: boolean): Promise<Run | null> {
   const now = Date.now(), me = scope.self;
   lately = lately.filter((t) => now - t < 60_000);
   if (!me) return null;
@@ -209,7 +209,7 @@ async function once(scope: CollabScope, rule: Rule, what: string, { item, day, s
   try {
     const entries = (await readCoreRoom(scope, "ruleruns"))?.entries ?? [];
     if (!again && runsOf(entries).some((r) => r.rule === rule.id && r.item.app === item.app && r.item.key === item.key && now - r.at < APART_MS)) return null;
-    const id = runId(rule.id, what), run: Omit<Run, "id" | "seq"> = { rule: rule.id, words: ruleWords(rule), item, steps: [], state: "doing", who: { id: me.id, name: me.name || "A teammate" }, at: now, ...(day ? { day } : {}), ...(since ? { since } : {}) };
+    const id = runId(rule.id, what), run: Omit<Run, "id" | "seq"> = { rule: rule.id, words: ruleWords(rule), item, steps: [], state: "doing", who: { id: me.id, name: me.name || "A teammate" }, at: now, ...(day ? { day } : {}), ...(since ? { since } : {}), ...(asked ? { asked } : {}) };
     const r = await writeCoreRoom(scope, "ruleruns", rulesSession, [{ op: "set", id, value: runValue(run), ifSeq: 0 }, ...oldRuns(entries, now).map((e) => ({ op: "del" as const, id: e.id, ifSeq: e.seq }))]);
     const mine = r?.applied.find((a) => a.i === 0);
     if (!mine) return null;
@@ -269,14 +269,15 @@ async function relabel(account: string, id: string, to: (has: string[]) => strin
 }
 
 /** Do one step, as this person. It never throws: a step that did not go through is told, and the next one still goes. */
-async function step(scope: CollabScope, s: Step, { item, words, now, mute, day, span, again }: About): Promise<StepDone> {
+async function step(scope: CollabScope, s: Step, { item, words, now, mute, day, span, again, holder, tell, made }: About): Promise<StepDone> {
   const account = scope.account ?? "", me = scope.self, isTask = item.app === TEAMBOARD_APP, task = `tasks/${enc(item.key)}`;
   try {
     switch (s.do) {
       case "task": {
-        const title = madeTitle(s.title, words, TASK_TITLE_MAX), to = s.to === "who" ? me : s.to === "none" ? null : s.to;
-        const r = await api.portal<{ task?: { id?: unknown; updatedAt?: unknown } }>(account, "POST", `${placePath(scope)}/tasks`, { title, via: RULE_VIA, ...(day === "time" || (isTask && words === item.title) ? {} : { notes: fromWords(scope, item) }), ...(to ? { assignee: `user:${to.id}` } : {}), ...(s.days !== undefined ? { due: dayIn(s.days) } : {}) });
+        const title = madeTitle(s.title, words, TASK_TITLE_MAX), to = s.to === "who" ? holder ?? me : s.to === "none" ? null : s.to;
+        const r = await api.portal<{ task?: { id?: unknown; updatedAt?: unknown } }>(account, "POST", `${placePath(scope)}/tasks`, { title, via: RULE_VIA, ...(tell ? { notes: tell } : day === "time" || (isTask && words === item.title) ? {} : { notes: fromWords(scope, item) }), ...(to ? { assignee: `user:${to.id}` } : {}), ...(s.days !== undefined ? { due: dayIn(s.days) } : {}) });
         const id = str(r?.task?.id);
+        if (id) await made?.({ id, title });
         return { ok: true, words: `Added the task “${title}”${to ? ` for ${to.name || "you"}` : ""}`, ...(id ? { back: { kind: "task", id, at: num(r?.task?.updatedAt) } } : {}) };
       }
       case "shelf": {
@@ -323,7 +324,7 @@ async function step(scope: CollabScope, s: Step, { item, words, now, mute, day, 
       }
       case "look": return await startLookBack(scope, span ?? words);
       case "ask": return await askEverybody(scope, s, again);
-      case "note": return await startNote(scope, s, item, words);
+      case "note": return await startNote(scope, s, item, words, tell);
       case "event": return await startEvent(scope, s, item, words);
     }
   } catch (e) {

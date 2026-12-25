@@ -398,7 +398,7 @@
        },
        "text": {
         "type": "string",
-        "description": "The whole invoice as plain text, for an e-mail"
+        "description": "The whole invoice as plain text, for an email"
        }
       },
       "required": [
@@ -688,7 +688,7 @@
   {
    "id": "invoices.get.v1",
    "title": "Read an invoice",
-   "description": "Returns one invoice with its lines, sums and payments, and as plain text for an e-mail. Use this to answer about one invoice or to write to the client about it.",
+   "description": "Returns one invoice with its lines, sums and payments, and as plain text for an email. Use this to answer about one invoice or to write to the client about it.",
    "input": {
     "type": "object",
     "properties": {
@@ -936,7 +936,7 @@
      },
      "text": {
       "type": "string",
-      "description": "The whole invoice as plain text, for an e-mail"
+      "description": "The whole invoice as plain text, for an email"
      }
     },
     "required": [
@@ -1349,7 +1349,7 @@
        },
        "text": {
         "type": "string",
-        "description": "The whole invoice as plain text, for an e-mail"
+        "description": "The whole invoice as plain text, for an email"
        }
       },
       "required": [
@@ -1682,7 +1682,7 @@
        },
        "text": {
         "type": "string",
-        "description": "The whole invoice as plain text, for an e-mail"
+        "description": "The whole invoice as plain text, for an email"
        }
       },
       "required": [
@@ -2018,7 +2018,7 @@
        },
        "text": {
         "type": "string",
-        "description": "The whole invoice as plain text, for an e-mail"
+        "description": "The whole invoice as plain text, for an email"
        }
       },
       "required": [
@@ -2350,7 +2350,7 @@
        },
        "text": {
         "type": "string",
-        "description": "The whole invoice as plain text, for an e-mail"
+        "description": "The whole invoice as plain text, for an email"
        }
       },
       "required": [
@@ -2678,7 +2678,7 @@
        },
        "text": {
         "type": "string",
-        "description": "The whole invoice as plain text, for an e-mail"
+        "description": "The whole invoice as plain text, for an email"
        }
       },
       "required": [
@@ -3003,7 +3003,7 @@
        },
        "text": {
         "type": "string",
-        "description": "The whole invoice as plain text, for an e-mail"
+        "description": "The whole invoice as plain text, for an email"
        }
       },
       "required": [
@@ -3875,8 +3875,8 @@
   },
   {
    "id": "invoices.launcher.find.v1",
-   "title": "Find an invoice in the launcher",
-   "description": "Invoices as a screen of Mini's launcher. To read them, use invoices.list.v1.",
+   "title": "Find an invoice in the command bar",
+   "description": "Invoices as a screen of Mini's command bar. To read them, use invoices.list.v1.",
    "input": {
     "type": "object",
     "properties": {

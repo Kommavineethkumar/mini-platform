@@ -1,9 +1,5 @@
 /* A note for today (labs): the way in above the notes list, and the strip over a day's note. */
-/* To-dos and Today are one short list: a row apart, as the notes under them. */
-.notes .todo-way:has(+ .day-way) { padding-bottom: 1px; }
-.notes .day-way { flex: none; padding: 0 var(--sp-15) var(--sp-05); }
 .notes .day-way .rail-row { min-height: 30px; padding: 0 var(--sp-25); }
-.notes .day-way + .tags, .notes .day-way + .pad { margin-top: var(--sp-1); }
 .notes .day-said { margin: var(--sp-05) var(--sp-25) var(--sp-1); font-size: var(--fs-sm); line-height: var(--lh); color: var(--muted); }
 .notes .day-strip { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-05) var(--sp-15); min-height: 36px; padding: var(--sp-05) var(--sp-35); border-bottom: 1px solid var(--hair); font-size: var(--fs-sm); color: var(--muted); }
 /* In a narrow pane the buttons are on a line of their own, so that line needs the strip's air above and below it. */

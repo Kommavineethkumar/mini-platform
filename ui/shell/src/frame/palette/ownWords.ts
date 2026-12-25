@@ -15,7 +15,7 @@ import { MORE_KINDS } from "./moreKinds";
 import { pickUpItems } from "./pickUp";
 
 export const OWN_WORD_TITLE = "Your own word";
-export const WORD_HELP = `One short word, at most ${LAUNCHER_ALIAS_MAX} letters. Type it in the launcher and this comes first. Leave it empty to take it off.`;
+export const WORD_HELP = `One short word, at most ${LAUNCHER_ALIAS_MAX} letters. Type it in the command bar and this comes first. Leave it empty to take it off.`;
 const NOT_A_WORD = `Use one word with no spaces, at most ${LAUNCHER_ALIAS_MAX} letters.`;
 
 const HITS: ReadonlySet<string> = new Set(["tab", "bookmark", "teampage", "history", "recent", "chat", "note", "file", "task", "recipe", "bot", ...MORE_KINDS]);
@@ -71,7 +71,7 @@ export interface WordMenu { words: Words; change: (c: LauncherChange) => Promise
 
 /** "Give it your own word…", and once it has one, a way to change it and one to take it off. */
 export function wordActions(title: string, f: WordFor, d: WordMenu): RowAction[] {
-  const section = "Your launcher", now = "row" in f ? d.words.aliases[f.row] : wordOfHit(d.words.found, f.hit, f.ws);
+  const section = "Your command bar", now = "row" in f ? d.words.aliases[f.row] : wordOfHit(d.words.found, f.hit, f.ws);
   const put = async (word: string | null): Promise<string | null> => ("row" in f ? d.change({ do: "alias", row: f.row, alias: word }) : setFoundWord(f.hit, f.ws, word));
   const wordNow = () => ("row" in f ? d.aliasNow(f.row) : wordOfHit(foundWords.peek(), f.hit, f.ws)) ?? null;
   const keep = async (word: string | null): Promise<string | null> => {

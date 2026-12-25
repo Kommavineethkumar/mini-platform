@@ -2,7 +2,7 @@
 // external agents and this app's own UI all go through the same code. Storage is `storage.kv`, one key per note.
 import { defineWorker, indexedDocumentList, indexedSearchKeys } from "@mini/sdk/worker";
 import type { DocumentFacet, DocumentOrder, WorkerActions, WorkerCtx } from "@mini/sdk/worker";
-import { APP_ID, KEY_PREFIX, LISTED, LISTED_MOST, byAgent, stampWriter, type NoteSource, type NotesActions, type Note, type NoteKind, NOTE_KINDS, kindOf, optionalKind, withKind, safeUrl, REV_PREFIX, type Revision, type SearchHit, captureText, clampLimit, isTrashed, liveNotes, noteOrder, trashOrder, trashedNotes, pinnedWidget, recentWidget, recentEntries, RECENT_WINDOW, newId, recordRevision, requireId, requireRevisionId, requireText, revisionView, searchNotes, searchRanker, sidebarEntries, sortNotes, titleOf, view, words, AGENTS_ONLY_READ, CHANGED_SINCE, changedSince, agentsOnlyRead, fromPerson, withAgentAccess, type AgentAccess, undoCreate, undoLook, undoRestore, undoText, undoTrash, type UndoHint } from "./core";
+import { APP_ID, KEY_PREFIX, LISTED, LISTED_MOST, byAgent, stampWriter, type NoteSource, type NotesActions, type Note, type NoteKind, NOTE_KINDS, kindOf, optionalKind, withKind, safeUrl, REV_PREFIX, type Revision, type SearchHit, captureText, clampLimit, isTrashed, liveNotes, noteOrder, trashOrder, trashedNotes, pinnedWidget, recentWidget, recentEntries, RECENT_WINDOW, newId, recordRevision, requireId, requireRevisionId, requireText, revisionView, searchNotes, searchRanker, sidebarEntries, sortNotes, titleOf, view, words, AGENTS_ONLY_READ, CHANGED_SINCE, changedSince, agentsOnlyRead, fromPerson, withAgentAccess, type AgentAccess, undoCreate, undoLook, undoRestore, undoText, undoTrash } from "./core";
 import { withWholeText } from "@mini/sdk/wholeText";
 import { morePlaceStates, placesKey, placeStateOf, spotKey } from "./place";
 import { heldKey } from "./baton";
@@ -34,7 +34,8 @@ import { MEETING_KEY } from "./meeting/record";
 import { teamMeetingId } from "./meeting/team";
 import { openAnswer, openAsk, openTodos, type OpenTodo } from "./todos/list";
 import { appendAsk, appendPut, foldName, foldedTitle, newRunningNote, notYetIn } from "./append";
-import { NOTE_GONE, ONLY_READ, addedLines, linesHint, markOf, takeOut, undoAppend } from "./appendUndo";
+import { NOTE_GONE, ONLY_READ, addedLines, linesHint, takeOut, undoAppend } from "./appendUndo";
+import { markOf } from "./mark";
 import { copiedText, copyAsk } from "./copyNote";
 import { type UnchangedNote, unchangedAnswer, unchangedAsk, unchangedIn } from "./unchanged";
 import { backupAsk, backupPage } from "./backup";
@@ -140,7 +141,10 @@ async function listKeys(ctx: WorkerCtx, prefix = KEY_PREFIX): Promise<string[]> 
   return r.keys.filter((k): k is string => typeof k === "string");
 }
 
-const isNote = (n: unknown): n is Note => !!n;
+/** One whose words cannot be read (cut short, or written by a newer Notes) is left out of every list, so it never hides the rest. */
+const isNote = (n: unknown): n is Note => typeof (n as Note | null | undefined)?.text === "string";
+/** What is about to be written over must have been read: what was not is left as it is, and the person is told. */
+const unread = (what: string) => Object.assign(new Error(`${what} could not be read. Nothing was changed, and what was kept is still there. An update of Notes, or a backup, may bring it back.`), { code: "conflict" });
 /** Whether a note passes a `kind` filter: any note when none was asked for. */
 const ofKind = (n: Note, kind: NoteKind | undefined): boolean => kind === undefined || kindOf(n) === kind;
 
@@ -186,7 +190,9 @@ async function eachWindow(read: ReturnType<typeof manyReader>, { keys, have }: O
 const kv = {
   get: async (ctx: WorkerCtx, id: string, expectedWorkspace?: string): Promise<Note | null> => {
     const r = await ctx.cap<{ value?: Note | null }>("storage.kv", expectedWorkspace === undefined ? "get" : "getGuarded", { key: KEY_PREFIX + id, expectedWorkspace });
-    return r?.value ?? null;
+    const note = r?.value ?? null;
+    if (note !== null && !isNote(note)) throw unread("That note");
+    return note;
   },
   set: (ctx: WorkerCtx, n: Note, expectedWorkspace?: string) => ctx.cap("storage.kv", expectedWorkspace === undefined ? "set" : "setGuarded", { key: KEY_PREFIX + n.id, value: n, expectedWorkspace }),
 };
@@ -225,7 +231,7 @@ async function indexedLive(ctx: WorkerCtx, order: DocumentOrder, limit: number, 
   const notes: Note[] = [];
   for (const row of rows) {
     const n = got.get(row.key) as Note | undefined;
-    if (!n || n.id !== row.key.slice(KEY_PREFIX.length) || isTrashed(n)
+    if (!isNote(n) || n.id !== row.key.slice(KEY_PREFIX.length) || isTrashed(n)
         || n.pinned !== row.pinned || n.updatedAt !== row.updatedAt || !ofKind(n, kind)) return undefined;
     notes.push(n);
   }
@@ -379,9 +385,12 @@ async function search(ctx: WorkerCtx, query: string, limit: number, kind?: NoteK
 
 /** Each note's earlier versions: one key per note, a bounded list, guarded like the note itself. */
 const revs = {
+  stored: async (ctx: WorkerCtx, id: string, expectedWorkspace?: string): Promise<unknown> =>
+    (await ctx.cap<{ value?: unknown }>("storage.kv", expectedWorkspace === undefined ? "get" : "getGuarded", { key: REV_PREFIX + id, expectedWorkspace }))?.value ?? null,
+  /** Those that can be read. `keep` writes on what is stored, so one that cannot be read stays among them. */
   get: async (ctx: WorkerCtx, id: string, expectedWorkspace?: string): Promise<Revision[]> => {
-    const r = await ctx.cap<{ value?: Revision[] | null }>("storage.kv", expectedWorkspace === undefined ? "get" : "getGuarded", { key: REV_PREFIX + id, expectedWorkspace });
-    return Array.isArray(r?.value) ? r.value : [];
+    const list = await revs.stored(ctx, id, expectedWorkspace);
+    return Array.isArray(list) ? list.filter((r): r is Revision => typeof r?.id === "string" && typeof r.text === "string") : [];
   },
   set: (ctx: WorkerCtx, id: string, list: Revision[], expectedWorkspace?: string) => ctx.cap("storage.kv", expectedWorkspace === undefined ? "set" : "setGuarded", { key: REV_PREFIX + id, value: list, expectedWorkspace }),
   /**
@@ -391,7 +400,8 @@ const revs = {
    */
   async keep(ctx: WorkerCtx, prev: Note, nextText: string, expectedWorkspace?: string, force = false, always = false): Promise<Revision[] | null> {
     try {
-      const list = await revs.get(ctx, prev.id, expectedWorkspace);
+      const list = await revs.stored(ctx, prev.id, expectedWorkspace) ?? [];
+      if (!Array.isArray(list)) throw unread("The earlier versions of this note");
       const next = recordRevision(list, prev, nextText, Date.now(), { force: force || always });
       if (next) await revs.set(ctx, prev.id, next, expectedWorkspace);
       return next ?? list;
@@ -600,8 +610,6 @@ async function swapNote(ctx: WorkerCtx, was: Note | null, n: Note, expectedWorks
     return r?.swapped === true;
   } catch (e) { if (!unsupported(e)) throw e; await kv.set(ctx, n, expectedWorkspace); return true; }
 }
-/** An undo that also knows the note by its words, so it still fits once what came after was taken back. */
-const marked = (undo: UndoHint, text: string): UndoHint => ({ ...undo, input: { ...undo.input, expectedMark: markOf(text) } });
 type CreatedNote = NotesActions["notes.create.v1"]["output"];
 // region create
 /** Makes a note. `id`: one agreed on with others that may be making it too (`idTogether`); null when one of them already has. */
@@ -638,7 +646,7 @@ async function createNote(input: NotesActions["notes.create.v1"]["input"], ctx: 
   // With a sum of its words: a line added since and taken out again leaves it the note that was made, and it can still go.
   const undo = undoCreate(note);
   // In a team's place Notes shows the team's notes, and this one is not among them: whoever reads the answer is told where it went.
-  return { id: note.id, note: view(note), undo: marked(undo, note.text), ...(isTeamWorkspace(ctx.context) ? { message: OWN_NOTE } : {}) };
+  return { id: note.id, note: view(note), undo: { ...undo, input: { ...undo.input, expectedMark: markOf(note.text) } }, ...(isTeamWorkspace(ctx.context) ? { message: OWN_NOTE } : {}) };
 }
 // endregion
 
@@ -854,7 +862,7 @@ const worker: WorkerActions<NotesActions> = withWholeText(defineWorker<NotesActi
       const left = takeOut(cur.text, added, cur.updatedAt === added.updatedAt);
       if ("why" in left) throw Object.assign(new Error(left.why), { code: "conflict" });
       try {
-        const { note, undo } = await worker["notes.update.v1"]({ id, text: left.text, expectedUpdatedAt: cur.updatedAt, ...(input.expectedWorkspace === undefined ? {} : { expectedWorkspace: input.expectedWorkspace }) }, ctx);
+        const { note, undo } = await worker["notes.update.v1"]({ id, text: left.text, expectedUpdatedAt: cur.updatedAt, ...(input.expectedWorkspace === undefined ? {} : { expectedWorkspace: input.expectedWorkspace }), keepVersion: true }, ctx);
         return { note, removed: true, ...(undo ? { undo } : {}) };
       } catch (e) {
         if ((e as Error)?.message !== CHANGED_SINCE || attempt === APPEND_ATTEMPTS) throw e;
@@ -916,10 +924,10 @@ const worker: WorkerActions<NotesActions> = withWholeText(defineWorker<NotesActi
       if (cur.pinned && !next.pinned) await forgetSpot(ctx, id);
       await publishSidebar(ctx);
       // A change to the text alone can be taken back from the bar, when a kept version holds the text before it.
-      // A pin or another kind alone can be taken back too.
+      // So can a pin or another kind alone.
       if (next.text === cur.text && !remark) return { note: view(next), undo: undoLook(cur, next) };
       const undo = kept && next.pinned === cur.pinned && !rekind && !remark ? undoText(kept, cur.text, next) : null;
-      if (undo) return { note: view(next), undo: marked(undo, next.text) };
+      if (undo) return { note: view(next), undo };
     }
     return { note: view(next) };
   },
@@ -1047,9 +1055,10 @@ const worker: WorkerActions<NotesActions> = withWholeText(defineWorker<NotesActi
     if (!cur) throw Object.assign(new Error("That note is no longer here."), { code: "not_found" });
     if (isTrashed(cur)) throw inTrash(IN_TRASH);
     const left = withoutTodo(cur.text, input);
-    if (left.bare) await worker["notes.delete.v1"]({ id, expectedUpdatedAt: cur.updatedAt, expectedWorkspace: input.expectedWorkspace }, ctx);
-    else await worker["notes.update.v1"]({ id, text: left.text, expectedUpdatedAt: cur.updatedAt, expectedWorkspace: input.expectedWorkspace }, ctx);
-    return { removed: true };
+    const { undo } = left.bare
+      ? await worker["notes.delete.v1"]({ id, expectedUpdatedAt: cur.updatedAt, expectedWorkspace: input.expectedWorkspace }, ctx)
+      : await worker["notes.update.v1"]({ id, text: left.text, expectedUpdatedAt: cur.updatedAt, expectedWorkspace: input.expectedWorkspace, keepVersion: true }, ctx);
+    return { removed: true, ...(undo ? { undo } : {}) };
   },
 
   async "notes.launcher.search.v1"(input, ctx) {
@@ -1072,8 +1081,7 @@ const worker: WorkerActions<NotesActions> = withWholeText(defineWorker<NotesActi
     if (!cur) throw noNote(id);
     mayChange(cur, ctx);
     if (isTrashed(cur)) throw inTrash(IN_TRASH);
-    // The note may be as the change left it again, once what came after was taken back: then it is known by its words (`expectedMark`).
-    if (input.expectedUpdatedAt !== undefined && input.expectedUpdatedAt !== cur.updatedAt && (typeof input.expectedMark !== "string" || markOf(cur.text) !== input.expectedMark)) throw changedSince();
+    if (input.expectedUpdatedAt !== undefined && input.expectedUpdatedAt !== cur.updatedAt && (input.expectedMark === undefined || markOf(cur.text) !== input.expectedMark)) throw changedSince();
     const rev = (await revs.get(ctx, id, input.expectedWorkspace)).find((r) => r.id === revisionId);
     if (!rev) throw Object.assign(new Error("That revision is no longer kept. Notes keeps the last 10 versions of each note."), { code: "not_found" });
     if (rev.text === cur.text) return { note: view(cur), restored: false };
@@ -1084,7 +1092,7 @@ const worker: WorkerActions<NotesActions> = withWholeText(defineWorker<NotesActi
     ctx.log("restored revision", id, revisionId);
     await publishSidebar(ctx);
     const undo = kept ? undoText(kept, cur.text, next) : null;
-    return undo ? { note: view(next), restored: true, undo: marked(undo, next.text) } : { note: view(next), restored: true };
+    return undo ? { note: view(next), restored: true, undo } : { note: view(next), restored: true };
   },
 
   async "notes.delete.v1"(input, ctx) {
@@ -1159,7 +1167,7 @@ const worker: WorkerActions<NotesActions> = withWholeText(defineWorker<NotesActi
     }
     ctx.log("restored", id);
     await publishSidebar(ctx);
-    return { note: view(next), restored: true, undo: marked(undoRestore(next), next.text) };
+    return { note: view(next), restored: true, undo: undoRestore(next) };
   },
 
   async "notes.trash.list.v1"(input, ctx) {

@@ -102,6 +102,7 @@ import type { Checks } from "../core/team/checks";
 import type { SharedChat, SharedCopy } from "../core/team/shared";
 import { readChatWithRuns } from "../core/recall";
 import { dropAnswer, dropChatAnswers, keepAnswer, keptWords, readKeptAnswers, type KeptAnswer } from "../core/kept-answers";
+import { leftOut } from "../core/stored";
 import { BUILTIN_TEMPLATES, UI_SLASH_COMMANDS, parseGoalCommand, savedPrompt, savedPromptOf } from "../core/templates";
 import { stableStringify } from "../core/stall";
 import { CHAT_PRESETS, type ChatMode } from "../core/chat-mode";
@@ -154,7 +155,8 @@ import type { ChangeSetActionResult, ChangeSetDeps } from "./changeSetActions";
 import type { Address, GitDiff, GitMerged, GitStatus } from "@mini/types";
 import { reviewRequest } from "./askBridge";
 import { actionMessage, type SurfaceActed, type SurfaceShown } from "../core/surface";
-import { keptChange, noteGroupUndone, putGroupBack, type TogetherChange } from "../core/together";
+import { keptChange, noteGroupUndone, putGroupBack, type MadeChange, type TogetherChange } from "../core/together";
+import { leaveOff } from "../core/together-run";
 import { createSurfaceWaits } from "./surfaceModel";
 import { readOnDisk, worldAt, type DiskRead, type WorldAt, type WorldCache, type WorldCut } from "../core/replay-world";
 import { ghostRewind, ghostShownText, type GhostSent } from "../core/replay-ghost";
@@ -255,6 +257,7 @@ const ADMITTED_SEND = "A run had already started on this message, so it may have
 
 /** The person's own prompt templates (this app's storage for the person). */
 const TEMPLATES_KEY = "ui:promptTemplates";
+const isPrompt = (t: unknown): t is PromptTemplate => !!t && typeof (t as PromptTemplate).name === "string" && typeof (t as PromptTemplate).body === "string";
 /** The answers the person kept (core/kept-answers.ts). */
 const KEPT_ANSWERS_KEY = "ui:keptAnswers";
 const MAX_TEMPLATES = 50;
@@ -1458,7 +1461,7 @@ export class Controller {
 
   private unavailableModelMessage(): string {
     if (!this.state.modelsLoaded) return "Mini is still checking available models.";
-    return this.state.modelsError ? "Could not check available models. Retry the model check." : "Add a model in Settings › Models first.";
+    return this.state.modelsError ? "Could not check available models. Retry the model check." : "Add a model in Settings › Agent › Models first.";
   }
 
   private windowsLearning = false;
@@ -5080,11 +5083,11 @@ export class Controller {
   async compact(focus = ""): Promise<void> {
     const conv = this.state.conv;
     if (!conv) {
-      this.set({ error: "There is nothing to summarize yet." });
+      this.set({ error: "There is nothing to summarise yet." });
       return;
     }
     if (this.state.session.running) {
-      this.set({ error: "Wait for the agent to finish before summarizing the chat." });
+      this.set({ error: "Wait for the agent to finish before summarising the chat." });
       return;
     }
     if (!this.state.models.length) {
@@ -5098,10 +5101,10 @@ export class Controller {
       const { compactChat } = await loadEngine(), cfg = readSettings(this.mini.settings);
       const r = await this.store.withBotLock(conv.id, () => compactChat(this.platform, { conversationId: conv.id, provider: pm.provider, model: pm.model, contextWindow: this.window(), focus: focus || undefined, ...easyOptions(cfg), modelPrices: cfg.modelPrices }));
       this.set({
-        info: !r ? "Nothing to summarize yet." : r.replaced ? `Summarized ${r.replaced} earlier message${r.replaced === 1 ? "" : "s"}${r.writer ? ` with ${this.state.models.find((m) => m.id === r.writer)?.name ?? r.writer}` : ""}.` : `Shortened ${r.shrunk} old tool result${r.shrunk === 1 ? "" : "s"}.`,
+        info: !r ? "Nothing to summarise yet." : r.replaced ? `Summarised ${r.replaced} earlier message${r.replaced === 1 ? "" : "s"}${r.writer ? ` with ${this.state.models.find((m) => m.id === r.writer)?.name ?? r.writer}` : ""}.` : `Shortened ${r.shrunk} old tool result${r.shrunk === 1 ? "" : "s"}.`,
       });
     } catch (e) {
-      this.set({ error: `Could not summarize the chat: ${errMessage(e)}` });
+      this.set({ error: `Could not summarise the chat: ${errMessage(e)}` });
     } finally {
       this.set({ compacting: false });
     }
@@ -8286,13 +8289,18 @@ export class Controller {
       const files = (conv.checkpoints ?? []).flatMap((x) => x.files);
       // One that was under way when Mini closed may or may not be there.
       for (const x of together.changes) if (x.state === "making") x.state = "unknown";
-      const back: TogetherChange[] = [];
+      const back: TogetherChange[] = [], loaded = new Map<number, MadeChange>();
       await putGroupBack({
         p: this.byPress(), together, task: `together:${stepId}`,
         ctx: conv.projectId ? { workspace: conv.projectWorkspace, project: conv.projectId } : undefined,
-        load: (i) => keptChange(this.store.kv, together.changes[i], next.steps, files),
+        load: async (i) => {
+          const made = await keptChange(this.store.kv, together.changes[i], next.steps, files);
+          if (made) loaded.set(i, made);
+          return made;
+        },
         onBack: (i) => {
-          const change = together.changes[i];
+          const change = together.changes[i], made = loaded.get(i);
+          if (made) leaveOff(next, made);
           back.push(change);
           const step = next.steps.find((x) => x.id === change.stepId);
           if (step) step.takenBack = true;
@@ -9349,12 +9357,22 @@ export class Controller {
     const context = this.memoryContext();
     try {
       const list = await this.mini.kv.get<PromptTemplate[]>(TEMPLATES_KEY);
-      if (Array.isArray(list)) this.set({ templates: list.filter((t) => t && typeof t.name === "string" && typeof t.body === "string") });
+      if (Array.isArray(list)) this.set({ templates: list.filter(isPrompt) });
     } catch { /* Built-ins remain available. */ }
     const result = await loadFileCommands(this.platform, { mode: this.state.mode, task: "Load slash commands", scope: context, rules: withWorkspaceRules(this.state.conv?.permissionRules, await readWorkspaceRules(this.platform.store)) });
     if (generation !== this.templateLoad || this.disposed) return;
     this.set({ templates: [...result.commands, ...this.state.templates.filter(t => !t.id.startsWith("file:") && !result.commands.some(c => c.name === t.name))] });
     if (result.warnings.length) this.note(result.warnings.join("\n"));
+  }
+
+  /**
+   * Changes the saved prompts as they are stored now. The list on screen can lack some: it may not have loaded, and a "/" command
+   * file hides a prompt of its name.
+   */
+  private async changePrompts(change: (list: PromptTemplate[]) => PromptTemplate[]): Promise<void> {
+    const stored = await this.mini.kv.get<unknown>(TEMPLATES_KEY);
+    const odd = leftOut(stored, isPrompt, "Your saved prompts");
+    await this.mini.kv.set(TEMPLATES_KEY, [...change(((stored ?? []) as unknown[]).filter(isPrompt)), ...odd]);
   }
 
   /** Save one of the person's prompt templates; one with the same name is replaced. */
@@ -9367,7 +9385,7 @@ export class Controller {
     const others = this.state.templates.filter((t) => t.name !== name);
     if (others.length >= MAX_TEMPLATES) throw new Error(`You can keep at most ${MAX_TEMPLATES} templates; delete one first.`);
     const templates = [next, ...others];
-    await this.mini.kv.set(TEMPLATES_KEY, templates.filter(t => !t.id.startsWith("file:")));
+    await this.changePrompts((list) => [next, ...list.filter((t) => t.name !== name)]);
     this.set({ templates });
   }
 
@@ -9390,7 +9408,9 @@ export class Controller {
     this.offerUndo("Removed from saved prompts", async () => {
       if (this.state.templates.some((t) => t.name === was.name)) throw new Error("Another prompt has that name now, so this one was not put back.");
       const templates = [...this.state.templates.slice(0, at), was, ...this.state.templates.slice(at)];
-      await this.mini.kv.set(TEMPLATES_KEY, templates.filter((t) => !t.id.startsWith("file:")));
+      // Back before the one it stood before, or last.
+      const after = this.state.templates.slice(at).find((t) => !t.id.startsWith("file:"))?.id;
+      await this.changePrompts((list) => { const i = list.findIndex((t) => t.id === after); return i < 0 ? [...list, was] : [...list.slice(0, i), was, ...list.slice(i)]; });
       this.set({ templates });
     });
   }
@@ -9412,9 +9432,11 @@ export class Controller {
   /** One change at a time, each on the list as stored now: another window of the Agent may have changed it. */
   private changeKeptAnswers(change: (list: KeptAnswer[]) => KeptAnswer[]): Promise<void> {
     const work = this.keptWork.catch(() => {}).then(async () => {
-      const was = readKeptAnswers(await this.mini.kv.get<unknown>(KEPT_ANSWERS_KEY));
+      const stored = await this.mini.kv.get<unknown>(KEPT_ANSWERS_KEY);
+      const odd = leftOut(stored, (row) => readKeptAnswers([row]).length > 0, "Your kept answers");
+      const was = readKeptAnswers(stored);
       const next = change(was);
-      if (next.length !== was.length) await this.mini.kv.set(KEPT_ANSWERS_KEY, next);
+      if (next.length !== was.length) await this.mini.kv.set(KEPT_ANSWERS_KEY, [...next, ...odd]);
       this.set({ keptAnswers: next });
     });
     this.keptWork = work;
@@ -9453,7 +9475,7 @@ export class Controller {
   async deleteTemplate(id: string): Promise<void> {
     const templates = this.state.templates.filter((t) => t.id !== id);
     if (templates.length === this.state.templates.length) return;
-    await this.mini.kv.set(TEMPLATES_KEY, templates.filter(t => !t.id.startsWith("file:")));
+    await this.changePrompts((list) => list.filter((t) => t.id !== id));
     this.set({ templates });
   }
 

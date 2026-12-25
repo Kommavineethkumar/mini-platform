@@ -7215,7 +7215,7 @@
   },
   {
    "id": "sharedcosts.launcher.balances.v1",
-   "title": "Who owes whom, for the launcher",
+   "title": "Who owes whom, for the command bar",
    "description": "The groups in use as a launcher screen.",
    "input": {
     "type": "object",
@@ -7230,8 +7230,8 @@
   },
   {
    "id": "sharedcosts.launcher.find.v1",
-   "title": "Find a group in the launcher",
-   "description": "The groups in use by name and by who is in them, for Mini's launcher.",
+   "title": "Find a group in the command bar",
+   "description": "The groups in use by name and by who is in them, for Mini's command bar.",
    "input": {
     "type": "object",
     "properties": {

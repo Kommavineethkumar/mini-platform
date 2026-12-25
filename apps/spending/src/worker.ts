@@ -86,13 +86,13 @@ export type Actions = {
   "spending.update.v1": { input: { id: string } & EntryFields; output: Omit<Saved, "undo"> & { /** Null when nothing changed. */ undo: Undo | null } };
   "spending.categories.set.v1": { input: { entries: { id: string; category: string }[] }; output: { changed: number; message: string; undo?: Undo } };
   "spending.delete.v1": { input: { id: string }; output: Saved };
-  "spending.restore.v1": { input: { id: string }; output: { entry: EntryOut; message: string } };
+  "spending.restore.v1": { input: { id: string }; output: { entry: EntryOut; message: string; /** Left out where the entry was in Spending already. */ undo?: Undo } };
   "spending.linked.v1": { input: { prefix?: string }; output: { currency: string; entries: LinkedOut[] } };
   "spending.linked.update.v1": { input: { key: string; currency?: string; amount?: number; what?: string; date?: string; remove?: boolean }; output: { result: LinkedResult } };
   "spending.setup.v1": { input: Record<string, never>; output: SetupOut };
   "spending.limit.set.v1": { input: { limit: number | null; category?: string }; output: { limit: number | null; category?: string; message: string; undo: Undo } };
-  "spending.currency.set.v1": { input: { currency: string }; output: { currency: CurrencyOut } };
-  "spending.category.save.v1": { input: { category?: string; name?: string; hidden?: boolean }; output: { category: CategorySetup } };
+  "spending.currency.set.v1": { input: { currency: string }; output: { currency: CurrencyOut; undo: Undo | null } };
+  "spending.category.save.v1": { input: { category?: string; name?: string; hidden?: boolean }; output: { category: CategorySetup; undo: Undo | null } };
   "spending.export.v1": { input: { month?: string }; output: { name: string; csv: string; rows: number } };
   "spending.import.preview.v1": { input: FilesInput; output: PreviewOut };
   "spending.import.v1": { input: FilesInput; output: { id: string; added: number; alreadyHere: number; leftOut: number; months: string[]; message: string; undo?: Undo } };
@@ -368,7 +368,7 @@ export default defineWorker<Actions>({
       if (there) { const entry = entryOut(there, d.book); return { entry, message: `${nameOf(entry)} is in Spending already.` }; }
       d.put(e);
       const entry = entryOut(e, d.book);
-      return { entry, message: saying("Brought back", entry, e.amount, d.book) };
+      return { entry, message: saying("Brought back", entry, e.amount, d.book), undo: { action: "spending.delete.v1", input: { id }, title: `Delete ${nameOf(entry)} again` } };
     });
   },
 
@@ -431,7 +431,11 @@ export default defineWorker<Actions>({
   async "spending.currency.set.v1"(input, ctx) {
     const code = typeof input?.currency === "string" ? input.currency.trim().toUpperCase() : "";
     if (!isCurrency(code)) throw refuse("currency must be a three-letter code in use today, like INR, EUR or USD.");
-    return change(ctx, [], (d) => { d.book = withCurrency(d.book, code); return { currency: currencyOut(d.book) }; });
+    return change(ctx, [], (d) => {
+      const was = d.book.cash.code;
+      d.book = withCurrency(d.book, code);
+      return { currency: currencyOut(d.book), undo: was === code ? null : { action: "spending.currency.set.v1", input: { currency: was }, title: `Back to ${currencyOf(was).name}` } };
+    });
   },
 
   async "spending.category.save.v1"(input, ctx) {
@@ -449,7 +453,9 @@ export default defineWorker<Actions>({
       if (input?.hidden === true) next.hidden = true;
       if (input?.hidden === false) delete next.hidden;
       d.book = { ...d.book, categories: was ? d.book.categories.map((c) => (c.id === was.id ? next : c)) : withNew(d.book.categories, [next]) };
-      return { category: categorySetup(next, d.book.cash) };
+      const undo = !was ? { input: { category: next.name, hidden: true }, title: `Hide “${next.name}” again` } : was.name === next.name && !!was.hidden === !!next.hidden ? null
+        : { input: { category: next.name, name: was.name, hidden: !!was.hidden }, title: `Put the category “${was.name}” back as it was` };
+      return { category: categorySetup(next, d.book.cash), undo: undo && { action: "spending.category.save.v1", ...undo } };
     });
   },
 

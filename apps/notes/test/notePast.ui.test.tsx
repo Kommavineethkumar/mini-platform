@@ -146,6 +146,20 @@ describe("a team note somebody deleted", () => {
     await act(async () => { mocks.on.command?.({ name: "toast.action", args: { action: "Undo" } }); });
     await saved(net, PLAN);
     await vi.waitFor(() => expect(live(net)).toEqual([]));
+    expect(host.querySelectorAll(".item")).toHaveLength(1);
+  });
+
+  it("offline, Undo brings it back before its removal was ever sent, and it stays for everyone", async () => {
+    const { net, device } = await open();
+    device.offline();
+    await del(); await press("Delete"); await tick(60);
+    expect(mini.ui.toast).toHaveBeenLastCalledWith("Note deleted", "Undo");
+    await act(async () => { mocks.on.command?.({ name: "toast.action", args: { action: "Undo" } }); });
+    await tick(60);
+    expect(host.querySelectorAll(".item")).toHaveLength(1);
+    await act(async () => { device.back(); });
+    await tick(100);
+    expect(net.text("n_a")).toBe(PLAN);
   });
 
   it("is not deleted when no copy could be kept", async () => {

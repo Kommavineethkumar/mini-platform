@@ -74,7 +74,7 @@ const alwaysActive = (a: ActionInfo) => (a.appId === AGENT_APP_ID && OWN_TOOLS.h
 const isPlatformGuide = (a: ActionInfo) => a.appId === PLATFORM_APP_ID && a.id === PLATFORM_GUIDE_ACTION;
 /** A Platform tools action an allowlist must name even when it only reads. The guide is documentation and stays open. */
 const platformGated = (a: ActionInfo) => a.appId === PLATFORM_APP_ID && !isPlatformGuide(a);
-export const PLATFORM_HINT = "Platform tools holds Mini's own abilities (web requests, running a program, git, storage, AI models, reminders, notifications, the activity log, the launcher).";
+export const PLATFORM_HINT = "Platform tools holds Mini's own abilities (web requests, running a program, git, storage, AI models, reminders, notifications, the activity log, the command bar).";
 
 export interface ToolFilter {
   mode: Mode;
@@ -163,6 +163,20 @@ export function initialActiveTools(offered: ActionInfo[], allTools: ToolMap, his
       nameOf: new Map([...allTools.nameOf].filter(([id]) => activeActionIds.has(id))),
     },
   };
+}
+
+/**
+ * Lets go of the tools whose loading and use a summary took out of the history, in place: as the next message of the chat would. Kept,
+ * they would stand in front of the whole prompt for the rest of the run, and leave with the next one, so the cache is made twice.
+ */
+export function letGoOfTools(offered: ActionInfo[], allTools: ToolMap, tools: ToolMap, activeActionIds: Set<string>, activatedNamespaces: Set<string>, history: readonly ModelMessage[]): boolean {
+  const next = initialActiveTools(offered, allTools, history, true);
+  if (next.activeActionIds.size === activeActionIds.size) return false;
+  Object.assign(tools, next.tools);
+  activeActionIds.clear();
+  for (const id of next.activeActionIds) activeActionIds.add(id);
+  activatedNamespaces.clear();
+  return true;
 }
 
 /** What a run may load on the way: every tool that is not there from the start. The same list whatever was loaded so far. */

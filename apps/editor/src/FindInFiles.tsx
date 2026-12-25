@@ -179,7 +179,7 @@ export function FindInFiles({ initial = "", memory, run, replace, desk, held, on
   let row = 0;
   return (
     <>
-      <div class="qo-scrim" onClick={dismiss} />
+      <div class="qo-scrim" aria-hidden="true" onClick={dismiss} />
       <div ref={root} class="qo fif" role="dialog" aria-label="Find in files" onKeyDown={key}>
         <div class="qo-in">
           {busy ? <Spinner size={14} color="var(--muted)" /> : <Icon name="search" size={14} />}

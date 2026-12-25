@@ -9,7 +9,7 @@ import { helpSheet, helpedElsewhere, openHelp, resetFirstDayForTests } from "../
 import { LIST_ID, doneId, doneValue, listValue } from "../state/firstSteps";
 import { lookSteps, resetStepsForTests, stepsSheet } from "../state/firstStepsStore";
 import { newHere, resetNewHereForTests } from "../state/newHereStore";
-import { apps, contexts, layout, status, toasts } from "../state/store";
+import { apps, contexts, handleEvent, layout, status, toasts } from "../state/store";
 import { resetShelfForTests } from "../state/teamShelf";
 import { FirstDayCard } from "./FirstDayCard";
 import { FirstDayDialog } from "./FirstDayDialog";
@@ -98,6 +98,20 @@ describe("when Home says it", () => {
     expect(card()).not.toBeNull();
     await click(button("Not now", card()));
     await again();
+    expect(card()).toBeNull();
+  });
+  it("is at once when they come while Home is up, and it goes when they leave again", async () => {
+    const changed = async (over: object = {}) => { await act(async () => { handleEvent({ type: "portal.invalidate", account: "acc", orgId: "org", scopes: ["members", "tree"], ...over } as never); }); await flush(); };
+    people(["u_me", "Asha"]);
+    await show();
+    people(["u_me", "Asha"], ["u_ben", "Ben"]);
+    await changed({ scopes: ["tasks"] });
+    await changed({ account: "other" });
+    expect(card()).toBeNull();
+    await changed();
+    expect(must(card()).querySelector("h2")?.textContent).toBe("Ben joined Design");
+    people(["u_me", "Asha"]);
+    await changed();
     expect(card()).toBeNull();
   });
   it("offers to write first steps where there are none yet, and the dialog says how far somebody is where there are", async () => {
