@@ -93,3 +93,32 @@ it("makes a to-do of a line that starts with [] and a space, once: undone, the b
   expect(await space("Shop\nfour words")).toBe(false);
   expect(await space("Shop\n[]")).toBe(true);
 });
+
+it("moves a line, or a part by its heading, with Alt+Shift and an arrow, and says so", async () => {
+  await open();
+  const put = async (value: string, at: number) => { await act(async () => { box().value = value; box().dispatchEvent(new InputEvent("input", { bubbles: true })); }); caret(at); };
+  const arrow = async (key: "ArrowUp" | "ArrowDown") => {
+    const e = new KeyboardEvent("keydown", { key, altKey: true, shiftKey: true, bubbles: true, cancelable: true });
+    await act(async () => { box().dispatchEvent(e); });
+    return e.defaultPrevented;
+  };
+  await put("Shop\n1. milk\n2. tea", 17);
+  expect(await arrow("ArrowUp")).toBe(true);
+  expect(box().value).toBe("Shop\n1. tea\n2. milk");
+  expect(said()).toContain("Moved up.");
+  await arrow("ArrowUp");
+  expect(box().value).toBe("Shop\n1. tea\n2. milk");
+  expect(said()).toContain("This cannot go further up.");
+  await put("Shop\n## One\na\n## Two\nb", 7);
+  await arrow("ArrowDown");
+  expect(box().value).toBe("Shop\n## Two\nb\n## One\na");
+  expect(said()).toContain("“One” moved down.");
+});
+
+it("takes away a number typed after the one the list put there", async () => {
+  await open();
+  await act(async () => { box().value = "Shop\n1. milk\n2. 2."; box().dispatchEvent(new InputEvent("input", { bubbles: true })); });
+  caret(box().value.length);
+  await act(async () => { box().dispatchEvent(new KeyboardEvent("keydown", { key: " ", bubbles: true, cancelable: true })); });
+  expect(box().value).toBe("Shop\n1. milk\n2. ");
+});
