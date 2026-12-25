@@ -4,6 +4,7 @@ import type { ComponentChildren } from "preact";
 import { assigneeName, dueInfo, labelKind } from "./core";
 import type { Column, FieldDef, Milestone, Person, Task } from "./core";
 import { useDrawn, useSameProps } from "./drawn";
+import { useViewPlace } from "@mini/kit/src/viewPlace";
 import { sortTasks } from "./table";
 import type { Sort } from "./table";
 import { AssigneeMark, BlockedPill, NoMatches, RiskPills } from "./parts";
@@ -48,6 +49,7 @@ export function TableView(p: {
   const body = useRef<HTMLTableSectionElement>(null);
   useListMotion(body, rows.map((t) => t.id), { view: p.view });
   const wrap = useRef<HTMLDivElement>(null);
+  useViewPlace(wrap, p.view ?? "", p.filtered);
   // A long table draws a part of itself.
   const drawn = useDrawn(rows, { scroller: wrap, guessPx: 38, keep: p.selected, itemOf: (el) => el.closest<HTMLElement>("tr[data-flip-key]")?.dataset.flipKey });
   const same = useSameProps(p);
