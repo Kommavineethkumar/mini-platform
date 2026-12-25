@@ -18,12 +18,12 @@ export function Ingredients({ dish }: { dish: DishOut }) {
   );
 }
 
-/** What it takes and where it came from. */
-export function About({ dish, copy }: { dish: DishOut; copy: (text: string, done: string) => Promise<void> }) {
-  if (!dish.minutes && !dish.tags.length && !dish.source) return null;
+/** What it takes and where it came from. `first`: what is said before that, on the same line. */
+export function About({ dish, first = "", copy }: { dish: DishOut; first?: string; copy: (text: string, done: string) => Promise<void> }) {
+  if (!first && !dish.minutes && !dish.tags.length && !dish.source) return null;
   return (
     <div class="about muted">
-      {(dish.minutes || dish.tags.length > 0) && <p><Dots text={[dish.minutes ? minutesText(dish.minutes) : "", dish.tags.join(", ")].filter(Boolean).join(" · ")} /></p>}
+      {(first || dish.minutes || dish.tags.length > 0) && <p><Dots text={[first, dish.minutes ? minutesText(dish.minutes) : "", dish.tags.join(", ")].filter(Boolean).join(" · ")} /></p>}
       {dish.source && (
         <p class="from"><span>From</span> <a href={dish.source} target="_blank" rel="noopener noreferrer" title={dish.source}>{shortLink(dish.source)}</a>
           <IconButton icon="copy" size={14} label="Copy the link" onClick={() => void copy(dish.source ?? "", "Copied the link.")} /></p>

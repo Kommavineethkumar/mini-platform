@@ -94,7 +94,7 @@ export type Actions = FileActions & {
   "trips.linked.items.v1": { input: { keys?: string[]; query?: string; limit?: number }; output: { items: LinkedItem[] } };
   "trips.remind.v1": { input: Record<string, never>; output: { sent: boolean } };
   "trips.pages.list.v1": { input: { /** Left out: only whether pages can be watched. */ trip?: string }; output: { /** Whether this Mini can watch a page. */ can: boolean; pages: PageOut[] } };
-  "trips.page.set.v1": { input: { trip: string; item: string; url: string; /** For a flight, train or bus: a notice may come at any hour in the last 4 hours before it leaves. */ anyHour?: boolean }; output: { page?: PageOut; undo: Undo } };
+  "trips.page.set.v1": { input: { trip: string; item: string; url: string; /** For a flight, train or bus: a notice may come at any hour in the last 4 hours before it leaves. */ anyHour?: boolean; /** False: only the address is kept, as the way back to the page. */ watch?: boolean }; output: { page?: PageOut; undo: Undo } };
   "trips.page.seen.v1": { input: { trip: string; item: string }; output: { seen: boolean } };
   "trips.pages.keep.v1": { input: { event?: unknown }; output: { pages: number } };
   "trips.widget.next.v1": { input: { trip?: string }; output: WidgetData };
@@ -562,8 +562,8 @@ export default defineWorker<Actions>({
   },
   async "trips.page.set.v1"(input, ctx) {
     onlyPerson(ctx);
-    const { id } = await named(ctx, input?.trip), b = pick((await readOne(ctx, id)).bookings, input.item, "booking", (x) => x.title), { page, was, hadAnyHour } = await linkPage(ctx, await watcherOf(ctx), b, input.url, typeof input.anyHour === "boolean" ? input.anyHour : undefined);
-    return { ...(page ? { page } : {}), undo: { action: "trips.page.set.v1", input: { trip: id, item: b.id, url: was, ...(was ? { anyHour: hadAnyHour } : {}) }, title: was ? "Watch the page again" : "Stop watching the page" } };
+    const { id } = await named(ctx, input?.trip), b = pick((await readOne(ctx, id)).bookings, input.item, "booking", (x) => x.title), { page, was, hadAnyHour, watched } = await linkPage(ctx, await watcherOf(ctx), b, input.url, typeof input.anyHour === "boolean" ? input.anyHour : undefined, input.watch !== false);
+    return { ...(page ? { page } : {}), undo: { action: "trips.page.set.v1", input: { trip: id, item: b.id, url: was, ...(watched ? { anyHour: hadAnyHour } : was ? { watch: false } : {}) }, title: watched ? "Watch the page again" : was ? "Keep the link to the page again" : "Take the page off" } };
   },
   async "trips.page.seen.v1"(input, ctx) {
     onlyPerson(ctx);

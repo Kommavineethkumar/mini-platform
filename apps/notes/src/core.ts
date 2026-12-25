@@ -161,7 +161,7 @@ export const undoRestore = (n: Pick<Note, "id" | "text" | "updatedAt">): UndoHin
  * the note is still as the change left it, or is so again because what came after was taken back too. Null when no kept version holds that text (an edit inside a burst keeps none).
  */
 export function undoText(revs: readonly Revision[], before: string, after: Pick<Note, "id" | "text" | "updatedAt">): UndoHint | null {
-  const rev = [...revs].reverse().find((r) => r.text === before);
+  const rev = [...revs].reverse().find((r) => r?.text === before);
   if (!rev || before === after.text) return null;
   return { action: "notes.revisions.restore.v1", input: { id: after.id, revisionId: rev.id, expectedUpdatedAt: after.updatedAt, expectedMark: markOf(after.text) }, title: `Put back “${titleOf(before)}” as it was` };
 }

@@ -427,6 +427,16 @@ export function hideOptimistically(e: SbEntry) {
   }, 1500);
   closing.set(key, { timeout, openedAt: e.openedAt });
 }
+/** The app kept the row ("Stop the command and close?"): it is back at once, not with the app's next word on its rows. */
+export function showKept(e: SbEntry) {
+  const key = keyOf(e);
+  clearTimeout(closing.get(key)?.timeout);
+  closing.delete(key);
+  if (!hidden.peek().has(key)) return;
+  const next = new Set(hidden.peek());
+  next.delete(key);
+  hidden.value = next;
+}
 export function snoozeOptimistically(e: SbEntry, until: number) { snoozed.value = { ...snoozed.value, [keyOf(e)]: until }; }
 export const isSynthetic = (e: SbEntry) => e.id.startsWith("pty:") && !sidebarEntries.value.some((x) => x.appId === e.appId && x.id === e.id);
 

@@ -5,7 +5,7 @@
 //   MINI_E2E_BINARY=/path/to/mini pnpm --filter @mini/shell exec vitest run src/state/teamRules.e2e.test.ts
 import { expect, it, vi } from "vitest";
 import type { ContextsTree, MiniEvent } from "@mini/types";
-import { pollsOf } from "@mini/types/teamPolls";
+import { pollKey, pollPickId, pollPickValue, pollsOf, pollValue } from "@mini/types/teamPolls";
 import { team, until } from "../../../../tools/e2e/two-people";
 
 type Call = (method: string, path: string, body?: unknown) => Promise<unknown>;
@@ -25,6 +25,8 @@ import { apps, connection, contexts, toasts } from "./store";
 import { fitHere, placesNear, rulesNear, takeRules } from "./ruleElsewhere";
 import { lookForFree, lookForLate } from "./teamRulesLate";
 import { lookForDays } from "./teamRulesTime";
+import { lookForEnds, resetEndsForTests } from "./teamRulesEnds";
+import { keepGoal, markReached, readGoals } from "./goalsStore";
 import { happened, heard, resetRulesForTests, undoRun } from "./teamRulesRun";
 import { ruleMayStart } from "./teamRulesOpen";
 import { dropRule, keepRule, readRules, rulesForMe, turnRule } from "./teamRulesStore";
@@ -150,6 +152,27 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("one sets a rule, another's work sets it
     // The question is one everybody can answer, asked as Ben by a rule.
     expect(pollsOf((await readCoreRoom(scope, "asked"))?.entries ?? [], Date.now()).open.map((c) => [c.poll.by, c.poll.via, c.poll.question.text])).toEqual([[ben.id, "Team rule", "Ready for the week?"]]);
     expect((await board(asha)).tasks.filter((x) => x.title.startsWith("Plan the week"))).toHaveLength(1);
+    for (const r of (await readRules(scope)).rules.slice(1)) await dropRule(scope, r);
+
+    // Asha's poll closes and Ben says a goal is reached: his Mini adds what comes of the poll for her, and one look back for all.
+    await keepRule(scope, { when: { on: "closed" }, does: [{ do: "task", title: "Carry out", to: "who" }] }, null);
+    await keepRule(scope, { when: { on: "reached" }, does: [{ do: "look" }] }, null);
+    const lunch = { question: { text: "Lunch on Friday?", answers: ["Yes", "No"], several: false }, byName: "Asha", asked: Date.now() }, inAsked = (p: typeof asha) => (coreRoomPath(scope, "asked", "/ops") ?? "").replace("/api/v1", "").replaceAll(ben.account, p.account);
+    const asAsker = (value: object) => asha.call("POST", inAsked(asha), { session: "a", ops: [{ op: "set", id: pollKey("lunch", asha.id), value }] });
+    expect(await asAsker(pollValue(lunch))).toMatchObject({ rejected: [] });
+    const lunchPoll = pollsOf((await readCoreRoom(scope, "asked"))?.entries ?? [], Date.now()).open.find((c) => c.poll.id === "lunch")?.poll;
+    if (!lunchPoll) throw new Error("no poll");
+    expect(await ben.call("POST", inAsked(ben), { session: "b", ops: [{ op: "set", id: pollPickId(lunchPoll, ben.id), value: pollPickValue(lunchPoll, [0]) }] })).toMatchObject({ rejected: [] });
+    expect(await asAsker(pollValue({ ...lunch, closed: { people: 1 } }))).toMatchObject({ rejected: [] });
+    await keepGoal(scope, { title: "Open the shop", tasks: [], milestones: [], shelf: [] }, null);
+    const [aim] = (await readGoals(scope)).open;
+    if (!aim) throw new Error("no goal");
+    await markReached(scope, aim, true);
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + 60_000 });
+    try { await lookForEnds(); await lookForEnds(); } finally { vi.useRealTimers(); resetEndsForTests(); }
+    expect((await readRules(scope)).runs.filter((r) => r.day === "closed" || r.day === "reached").map((r) => [r.day, r.who.id, r.steps[0]?.words]).sort()).toEqual([["closed", ben.id, "Added the task “Carry out: Lunch on Friday? Yes” for Asha"], ["reached", ben.id, "Started a look back on “Open the shop”"]]);
+    expect((await board(asha)).tasks.filter((x) => x.title === "Carry out: Lunch on Friday? Yes").map((x) => x.assignee)).toEqual([`user:${asha.id}`]);
+    expect(pollsOf((await readCoreRoom(scope, "asked"))?.entries ?? [], Date.now()).over.find((c) => c.poll.id === "lunch")?.made).toHaveLength(1);
     for (const r of (await readRules(scope)).rules.slice(1)) await dropRule(scope, r);
 
     // One rule gives a finished task to Asha, another follows tasks given to her: the first does not set off the second, in anybody's Mini.

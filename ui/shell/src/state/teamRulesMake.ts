@@ -37,9 +37,9 @@ async function link(scope: CollabScope, item: RunItem, work: Work): Promise<{ id
 }
 
 /** Start a note that has its name and says what it is about. */
-export async function startNote(scope: CollabScope, s: Extract<Step, { do: "note" }>, item: RunItem, words: string): Promise<StepDone> {
+export async function startNote(scope: CollabScope, s: Extract<Step, { do: "note" }>, item: RunItem, words: string, tell?: string): Promise<StepDone> {
   if (!starterAppHere(STARTER_APPS.note.id)) return { ok: false, words: "No note was started: Notes is not on in your Mini" };
-  const title = madeTitle(s.title, words, NAME_MAX), entry = noteEntry({ kind: "note", id: "rule", title, text: `${title}\n\n${words === item.title ? "" : `About ${item.title}\n\n`}` }, Date.now());
+  const title = madeTitle(s.title, words, NAME_MAX), entry = noteEntry({ kind: "note", id: "rule", title, text: `${title}\n\n${tell ? `${tell}\n\n` : words === item.title ? "" : `About ${item.title}\n\n`}` }, Date.now());
   const seq = await send(scope, STARTER_APPS.note.id, ROOM.note, { op: "set", ...entry, ifSeq: 0 });
   if (seq === null) return { ok: false, words: "No note was started: Notes did not take it" };
   const to = await link(scope, item, { from: "notes", title, back: { noteId: entry.id } });
