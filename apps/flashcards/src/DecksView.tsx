@@ -16,7 +16,7 @@ import { laterRound } from "./RoundPlans";
 import type { TeamDecks } from "./useTeamDecks";
 
 const about = (d: DeckRow, team: TeamDecks | undefined) => {
-  const id = d.team?.id, by = id && team?.dayFor(id), asked = (id && team?.askedOf(id)) || 0, open = (id && team?.openOf(id)) || 0;
+  const id = d.team?.id, by = d.own ? { day: d.own.by } : id && team?.dayFor(id), asked = (id && team?.askedOf(id)) || 0, open = (id && team?.openOf(id)) || 0;
   return [counted(d.cards, "card"), d.paused ? `${grouped(d.paused)} paused` : "", d.team ? `With ${d.team.where}` : "", id && team ? laterRound(team, id) : "", by ? `Know it by ${dayWords(by.day, dayOf(Date.now()))}` : "", asked ? `${counted(asked, "card")} to check` : "", open ? `${counted(open, "card")} ${open === 1 ? "needs" : "need"} an answer` : "", d.team?.news ? `${[d.team.news.added && `${grouped(d.team.news.added)} added`, d.team.news.changed && `${grouped(d.team.news.changed)} changed`].filter(Boolean).join(", ")} since you looked` : ""].filter(Boolean);
 };
 

@@ -37,6 +37,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .cd-two > * { flex: 1 1 130px; min-width: 0; }
 .cd-reads { display: flex; flex-direction: column; gap: var(--sp-05); margin-top: calc(-1 * var(--sp-2)); color: var(--muted); overflow-wrap: anywhere; }
 .cd-reads .cd-name { color: var(--ink); font-size: inherit; }
+.cd-remind { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-3); }
 .cd-checks { display: flex; flex-direction: column; gap: var(--sp-25); }
 .cd-field { display: flex; flex-direction: column; gap: var(--sp-15); }
 .cd-label { color: var(--muted); font-size: var(--fs-sm); }

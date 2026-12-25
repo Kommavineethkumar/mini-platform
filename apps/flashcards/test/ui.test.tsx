@@ -464,6 +464,17 @@ describe("handed over by another app", () => {
     const found = await h.host.run<{ cards: object[] }>(worker, "flashcards.cards.search.v1", { query: "Mitochondrion" });
     expect(found.cards).toMatchObject([{ deckName: "Biology", back: "Makes energy for the cell." }]);
   });
+  it("a passage of a PDF makes a card that leads back to its page, until other words take its place", async () => {
+    const passage = { intent: "share.text", from: "dev.mini.reader", data: { text: "> Recall rose to 74 percent, the best of all.\n\n[Memory, p. 2]", title: "Memory, p. 2", back: { view: "main", params: { path: "memory.pdf", page: 2 } } } };
+    await open(passage);
+    expect(value("Back")).toBe("Recall rose to 74 percent, the best of all."); expect(text()).toContain("The card leads back to the PDF.");
+    await write("Front", "Testing over four days"); await press("Add card");
+    const [card] = await deck("My cards");
+    expect(card).toMatchObject({ source: { kind: "document", path: "memory.pdf", page: 2, quote: "Recall rose to 74 percent, the best of all." } });
+    await emit("params", { ...passage, data: { ...passage.data, text: "> Another passage." } });
+    await write("Back", ""); await write("Back", "My own words"); await write("Front", "Mine"); await press("Add card");
+    expect((await deck("My cards")).find((c) => c.front === "Mine")).not.toHaveProperty("source");
+  });
   it("a list opens where a list is pasted, with its cards in sight", async () => {
     await open(given("das Brot - bread\nder Käse - cheese"));
     expect(text()).toContain("2 cards to add."); expect(value("Your list, one card on each line")).toContain("das Brot");
@@ -512,5 +523,31 @@ describe("asking the Agent", () => {
     await h.host.run(worker, "flashcards.cards.delete.v1", { deck: "Spanish", cards: cards.map((c) => c.id) });
     await open({ deck: decks[0]?.id }); await press(ASK);
     expect(JSON.stringify(h.sent)).toContain("in the deck “Spanish”");
+  });
+});
+
+describe("a day to know a deck of one's own by", () => {
+  it("is set from More, gives as many new cards a day as it takes, and can be changed and taken back", async () => {
+    await add("Exam", Array.from({ length: 40 }, (_, i) => `w${i}`));
+    await open({ deck: (await h.host.run<{ decks: { id: string }[] }>(worker, "flashcards.decks.list.v1", {})).decks[0]?.id });
+    expect(has("Review 10 cards")).toBe(true);
+    await press("More"); await press("Set a day to know it by");
+    await write("Know it by", "2026-12-25"); await press("Set the day");
+    expect(text()).toContain("Know it by tomorrow: 20 new cards a day."); expect(text()).toContain("Know it by tomorrow. 40 cards left to begin, 20 a day.");
+    expect(has("Review 20 cards")).toBe(true);
+    await press("More for this day"); await press("Change the day"); await write("Know it by", "2027-01-20"); await press("Save the day");
+    expect(text()).toContain("40 cards left to begin: your 10 a day get you there."); expect(has("Review 10 cards")).toBe(true);
+    await press("All decks"); expect(text()).toMatch(/40 cards · ,? ?Know it by Wed, Jan 20/); await press(/^Exam/);
+    await press("More for this day"); await press("Take the day back"); expect(text()).not.toContain("left to begin");
+    await press("Undo"); expect(text()).toContain("Know it by Wed, Jan 20");
+  });
+  it("is not asked for in the past, and is gone once it is over", async () => {
+    await add("Exam", ["a", "b"]);
+    const { decks: [d] } = await h.host.run<{ decks: { id: string }[] }>(worker, "flashcards.decks.list.v1", {});
+    await expect(h.host.run(worker, "flashcards.deck.day.v1", { deck: "Exam", day: "2026-12-23" })).rejects.toThrow("still to come");
+    await expect(h.host.run(worker, "flashcards.deck.day.v1", { deck: "Exam", day: "2026-02-30" })).rejects.toThrow("Choose a day");
+    await h.host.run(worker, "flashcards.deck.day.v1", { deck: "Exam", day: "2026-12-26" }); h.host.clock.advance(3 * 86_400_000);
+    await open({ deck: d?.id }); expect(text()).not.toContain("Know it by");
+    await press("More"); expect(has("Set a day to know it by")).toBe(true);
   });
 });
