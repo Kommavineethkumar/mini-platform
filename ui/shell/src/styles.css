@@ -200,8 +200,10 @@ a.btn { text-decoration: none; }
 .island-card .isl-act { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--sp-15); }
 .isl-tools { display: inline-flex; align-items: center; gap: var(--sp-15); }
 .island-card .isl-act[data-stale] { opacity: .6; }
-.island-card .isl-body { flex-basis: 100%; font-size: var(--fs-sm); padding: 0 0 var(--sp-05) 22px; }
-.island-card .isl-kv { flex-basis: 100%; display: flex; justify-content: space-between; gap: var(--sp-3); font-size: var(--fs-sm); padding: 0 0 0 22px; }
+/* Under the row's words, past its icon. */
+.island-card :is(.isl-body, .isl-kv) { flex-basis: 100%; font-size: var(--fs-sm); padding-left: 22px; }
+.island-card .isl-body { padding-bottom: var(--sp-05); }
+.island-card .isl-kv { display: flex; justify-content: space-between; gap: var(--sp-3); }
 .isl-run { display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-sm); min-height: max(30px, var(--hit)); margin: 0 -6px; padding: 0 var(--sp-15) !important; border-radius: var(--r-md); transition: background-color var(--dur-fast) var(--ease); }
 .isl-run:hover { background: var(--hover) !important; }
 .isl-need { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--sp-2); padding: var(--sp-15) var(--sp-15) var(--sp-15) var(--sp-25); border-radius: var(--r-lg); background: var(--agent-wash); font-size: var(--fs-sm); }
