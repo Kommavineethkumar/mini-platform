@@ -70,7 +70,7 @@ export class LiveSurfaces {
   /** The run as it now stands: a surface that passed the check takes the place of its drawing, one that will not come goes still. */
   sync(run: Run): void {
     const ended = run.status !== "running" && run.status !== "waiting";
-    for (const step of run.steps) {
+    for (const step of run.steps ?? []) {
       if (!step.surface) continue;
       // The card stands from the moment the call begins, before there is a word to draw.
       const live = this.byStep.get(step.id) ?? (step.surface.drafting && step.status === "running" && !ended ? this.open(step.id) : undefined);

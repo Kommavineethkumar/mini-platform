@@ -960,7 +960,7 @@ button.bot-working-open:hover { background: var(--wash); }
 .surface-drawn .q { min-height: calc(1em * var(--lh-tight)); }
 /* The button for slides comes when the drawing is done: it finds its place without making the title's line taller. */
 .surface-drawn .surface-save { margin-block: calc(var(--sp-15) * -1); }
-.surface-foot { min-height: var(--btn-h-sm, 26px); }
+.surface-foot { min-height: var(--hit-sm); }
 .surface-note { color: var(--muted); font-size: var(--fs-sm); }
 .surface-card[data-unfinished] .surface-drawn { opacity: .6; }
 /* A receipt to check before it is saved (ReceiptCard.tsx): a row for each entry, the values to look at open under it. */
