@@ -9,7 +9,7 @@ import {
   findCards, learnMore, loadAhead, newADay, nameProblem, newDeck, nextText, nextUp, type Pair, pairKey, pairProblem, perDay, pickDeck, planAdd, readyCards, readyIn, Refusal,
   removeCard, replaceCard, returnCard, tidy, tidyName,
 } from "./decks";
-import { keepCut, putCutBack, roomForCut } from "./cut";
+import { cutAgain, keepCut, putCutBack, roomForCut } from "./cut";
 import { capital, counted, dateText } from "./days";
 import { addPart, cardsIn, imports, PART_MAX, takeBackImport } from "./importRun";
 import { findScreen } from "./glances";
@@ -54,12 +54,12 @@ export type Actions = {
   "flashcards.cards.update.v1": { input: { deck: string; card: string; front?: string; back?: string; paused?: boolean; expected?: Sides }; output: { card: Card; undo: Undo | null } };
   "flashcards.cards.move.v1": { input: { deck: string; cards: string[]; to: string }; output: { deck: DeckName; cards: string[]; undo: Undo } };
   "flashcards.cards.delete.v1": { input: { deck: string; cards: string[]; emptyDeckToo?: boolean }; output: { removed: Card[]; deckRemoved: boolean; undo?: Undo } };
-  "flashcards.cards.restore.v1": { input: { deck: string; cards?: Card[]; kept?: string }; output: { restored: number } };
+  "flashcards.cards.restore.v1": { input: { deck: string; cards?: Card[]; kept?: string; again?: boolean }; output: { restored: number; removed?: number; undo?: Undo } };
   "flashcards.deck.get.v1": { input: { deck: string }; output: { deck: DeckRow; cards: CardRow[] } };
   "flashcards.deck.rename.v1": { input: { deck: string; name: string; expected?: string }; output: { deck: DeckName; before: string; undo: Undo | null } };
   "flashcards.deck.day.v1": { input: { deck: string; day: string; expected?: string }; output: { deck: DeckName; day: string; perDay: number; undo: Undo | null } };
   "flashcards.deck.delete.v1": { input: { deck: string }; output: { deck: DeckName; cards: number; undo: Undo } };
-  "flashcards.deck.restore.v1": { input: { deck: string }; output: { deck: DeckName } };
+  "flashcards.deck.restore.v1": { input: { deck: string; again?: string }; output: { deck: DeckName; undo: Undo } };
   "flashcards.review.list.v1": { input: { deck?: string }; output: { cards: Item[] } };
   "flashcards.review.answer.v1": { input: { deck: string; card: string; answer: Answer; reps: number }; output: { card: Card } };
   "flashcards.review.undo.v1": { input: { deck: string; card: string; before: Plan; after: Plan }; output: { card: Card } };
@@ -268,7 +268,17 @@ export default defineWorker<Actions>({
 
   async "flashcards.cards.restore.v1"(input, ctx) {
     // By the id a delete answered with, whoever may delete may put back. Cards that come with the ask are taken from the person only.
-    if (input.kept !== undefined) return { restored: await putCutBack(ctx, input.kept) };
+    // `again` takes that putting back back: it deletes the same cards, while they are as they came back.
+    if (input.kept !== undefined) {
+      const action = "flashcards.cards.restore.v1", kept = input.kept;
+      if (input.again === true) {
+        const { deck, name, removed, back } = await cutAgain(ctx, kept);
+        return { restored: 0, removed, ...(back ? { undo: { action, input: { deck, kept: back }, title: `Put ${counted(removed, "card")} back in ${name}` } } : {}) };
+      }
+      const { deck, restored } = await putCutBack(ctx, kept);
+      return { restored, undo: { action, input: { deck, kept, again: true }, title: `Delete ${counted(restored, "card")} again` } };
+    }
+    if (input.again !== undefined) throw new Refusal("There is nothing to delete again.");
     onlyThePerson(ctx);
     const { id } = await deckOf(ctx, input.deck);
     const cards = cleanCards({ cards: input.cards });
@@ -320,7 +330,13 @@ export default defineWorker<Actions>({
   },
 
   async "flashcards.deck.restore.v1"(input, ctx) {
-    return { deck: named(await restoreDeck(ctx, text(input.deck))) };
+    const id = text(input.deck), action = "flashcards.deck.restore.v1";
+    if (input.again !== undefined) {
+      const deck = named(await deleteDeck(ctx, id, false, text(input.again)));
+      return { deck, undo: { action, input: { deck: id }, title: `Bring back ${deck.name}` } };
+    }
+    const { deck, again } = await restoreDeck(ctx, id);
+    return { deck: named(deck), undo: { action, input: { deck: id, again }, title: `Delete ${deck.name} again` } };
   },
 
   async "flashcards.review.list.v1"(input, ctx) {
