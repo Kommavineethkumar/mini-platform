@@ -96,6 +96,13 @@ describe("the first invoice", () => {
     expect(page()).toContain("From Rowan & Reed.");
     expect(page()).not.toContain("Your name or business");
   });
+  it("counts an emptied quantity as one in the total, as it is saved", async () => {
+    await open({ new: true });
+    await type("Client", "A"); await type("Line 1, description", "Design"); await type("Line 1, price of one in euros", "500"); await type("Line 1, quantity", "");
+    expect(document.querySelector(".total b")?.textContent).toBe("€500.00");
+    await submit();
+    expect(paper()).toContain("Total (EUR)€500.00");
+  });
   it("can be saved with nothing about the person, and says what is missing where it matters", async () => {
     await open({ new: true });
     await type("Client", "A"); await type("Line 1, description", "x"); await type("Line 1, price of one in euros", "5");

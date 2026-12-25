@@ -46,6 +46,20 @@ function separatorOf(text: string): string {
   return all.find((d) => readCells(top.join("\n"), d).some((l) => usable(columnsOf(l.cells)))) ?? all[0] ?? ",";
 }
 
+/**
+ * Whether the quotation mark at `at` opens a cell. One that never closes, or that closes rows further on in the middle of a cell,
+ * is a stray mark in the text (`"THE GRILL,12.50`): taken as an opening one, it would swallow every row up to the next mark.
+ */
+function opensCell(text: string, at: number, between: string): boolean {
+  let end = text.indexOf('"', at + 1);
+  while (end >= 0 && text.charAt(end + 1) === '"') end = text.indexOf('"', end + 2);
+  if (end < 0) return false;
+  const row = text.indexOf("\n", at);
+  if (row < 0 || end < row) return true;
+  const after = /^[ \r]*(.?)/s.exec(text.slice(end + 1, end + 40))?.[1] ?? "";
+  return !after || after === "\n" || after === between;
+}
+
 /** Splits a CSV text into rows of cells (RFC 4180 quotes). Blank rows are dropped. */
 function readCells(text: string, between: string): Line[] {
   const out: Line[] = [];
@@ -63,7 +77,7 @@ function readCells(text: string, between: string): Line[] {
       if (c !== '"') cell += c;
       else if (text.charAt(i + 1) === '"') { cell += '"'; i++; }
       else quoted = false;
-    } else if (c === '"' && !cell.trim()) { quoted = true; cell = ""; }
+    } else if (c === '"' && !cell.trim() && opensCell(text, i, between)) { quoted = true; cell = ""; }
     else if (c === between) { cells.push(cell); cell = ""; }
     else if (c === "\n") { endRow(); from = line; }
     else cell += c;
