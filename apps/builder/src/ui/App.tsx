@@ -2465,7 +2465,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     return (
       <div ref={onScreen} class={`bd bd-at-start${embedded ? " embedded" : ""}`}>
         <StartScreen key={startKey} initial={arrival?.prefill ?? host.prefill}
-          words={{ get: () => startTyped.current.get(startKey), set: (t) => { startTyped.current.set(startKey, t); if (!arrival) keptWords.put(START_WORDS, t); }, kept: arrival ? undefined : keptWords.of(START_WORDS) }}
+          words={{ get: () => startTyped.current.get(startKey), set: (t) => { startTyped.current.set(startKey, t); if (!arrival) keptWords.put(START_WORDS, t); }, kept: arrival ? undefined : keptWords.before(START_WORDS) }}
           listWords={{ get: () => keptWords.of(LIST_WORDS), set: (t) => keptWords.put(LIST_WORDS, t) }} recent={hasRecentWork(draft) && (running || !draft.wanted || draft.app) ? activeTitle : undefined} openId={draft.app && draft.projectId} model={modelStatus}
           {...(arrival?.seed && !arrival.quiet ? { seed: {
             offers: seedOffers(arrival.seed.seed),
@@ -2648,7 +2648,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
               ...(offeredNote && lastTurn ? { offer: { note: offeredNote, onKeep: () => keepNotes([...(draft.notes ?? []), offeredNote]), onSkip: () => setNotesSkipped(lastTurn.id) } } : {}),
             } } : {})}
             {...(fillAsk && fillAsk.project === draft.projectId && fillAsk.key !== filledKey.current ? { fill: fillAsk } : {})} onFilled={(key) => { filledKey.current = key; }}
-            words={{ get: () => typed.current.get(chatKey) ?? "", set: (t) => { typed.current.set(chatKey, t); if (draft.projectId) keptWords.put(draft.projectId, t); }, kept: draft.projectId ? keptWords.of(draft.projectId) : undefined }}
+            words={{ get: () => typed.current.get(chatKey) ?? "", set: (t) => { typed.current.set(chatKey, t); if (draft.projectId) keptWords.put(draft.projectId, t); }, kept: draft.projectId ? keptWords.before(draft.projectId) : undefined }}
             {...(askLab && draft.app && host.model ? { ask: {
               asked, ...(answering ? { answering } : {}), ...(askProblem ? { problem: askProblem } : {}),
               onAsk: (q: string) => { void askQuestion(q); }, onStop: stopAsking,

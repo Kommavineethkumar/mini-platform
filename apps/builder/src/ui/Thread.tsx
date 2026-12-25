@@ -470,7 +470,7 @@ export function handIn(text: string, ask: string): string {
 
 /** The chat beside the app (build plan §2 Thread): each ask, what came of it, and the box for the next one. */
 export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, onShowChanges, published, canGoTo, onGoTo, onFix, onAllow, onNotNow, suggestions = FOLLOW_UPS, ideas, pins, onUnpin, onAnother, notes, rules, fill: fillAsk, onFilled, words, origin, top, ask, lineUp, question: planQuestion, where, stopped, unsent, docked = false, apart = false }: ThreadProps) {
-  const [text, setText] = useState(() => words?.get() ?? "");
+  const [text, setText] = useState(() => words?.get() || words?.kept || "");
   const wordsRef = useRef(words);
   wordsRef.current = words;
   useEffect(() => { wordsRef.current?.set(text); }, [text]);

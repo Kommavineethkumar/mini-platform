@@ -178,7 +178,7 @@ function StarterCards({ onPick, titled, aria, ideas = [], onIdea }: { onPick: (e
 export function StartScreen(p: StartScreenProps) {
   const { initial = "", recent, model, onSend, onContinue, onChooseModel, onOpenPermissions } = p;
   const noModel = model?.access === "none";
-  const [text, setText] = useState(() => p.words?.get() ?? initial);
+  const [text, setText] = useState(() => p.words?.get() ?? (initial || p.words?.kept || ""));
   const words = useRef(p.words);
   words.current = p.words;
   useEffect(() => { words.current?.set(text); }, [text]);
