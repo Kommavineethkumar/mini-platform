@@ -43,8 +43,9 @@ a.mini-lr-main, a.mini-lr-main:is(:hover, :visited) { color: inherit; }
 
 .mini-lr-lead { display: flex; flex: none; align-items: center; justify-content: center; color: var(--muted); }
 .mini-lr-body { display: flex; flex: 1; flex-direction: column; min-width: 0; }
+.mini-lr-title, .mini-lr-sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* A name in Arabic or Hebrew reads its own way, and still begins where the other rows begin. */
-.mini-lr-title, .mini-lr-sub { overflow: hidden; text-align: -webkit-match-parent; text-align: match-parent; text-overflow: ellipsis; white-space: nowrap; }
+.mini-lr :is(.mini-lr-title, .mini-lr-sub) { text-align: -webkit-match-parent; text-align: match-parent; }
 .mini-lr[data-two] .mini-lr-title { font-weight: var(--fw-medium); }
 .mini-lr-sub { color: var(--muted); font-size: var(--fs-sm); }
 .mini-lr-meta { flex: none; max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
