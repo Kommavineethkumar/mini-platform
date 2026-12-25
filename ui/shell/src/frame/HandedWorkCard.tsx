@@ -8,17 +8,18 @@ import { countOf, countWords, overTitle, rowsOf, type Over } from "../state/hand
 import { gotOver, handed, handedCame, lookHanded, openHandedRow } from "../state/handWorkStore";
 import { teamPlace } from "../state/homeTeamStore";
 import { STARTER_APPS } from "../state/starterApps";
-import { connection, eventTaps } from "../state/store";
+import { connection } from "../state/store";
 import { openWord, wordsIn } from "../state/teamWordsStore";
 import { focusFrontView } from "./focusReturn";
 import { keepHomeFocus } from "./NextThingCard";
+import { useHomeTaps } from "./useHomeTaps";
 import "./handWork.css";
 
 /** `quiet`: titles are held back, because Mini is locked or the person is presenting. */
 export function HandedWorkCard({ quiet }: { quiet: boolean }) {
   const place = teamPlace(), online = connection.value === "online", it = handed.value;
+  useHomeTaps(place, handedCame);
   useEffect(() => { void lookHanded(); }, [place, online]);
-  useEffect(() => { eventTaps.add(handedCame); return () => { eventTaps.delete(handedCame); }; }, []);
   if (!it || quiet) return null;
   return <>{it.overs.map((o) => <Handed key={o.id} scope={it.scope} over={o} />)}</>;
 }
