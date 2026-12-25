@@ -62,7 +62,8 @@ The rest of the page is as if it were not there. It is not a change, it is not s
   fills it in, so the page is opened. A part that is still not there is looked for down the page, a screen at a time, up to twelve.
   A page out of sight is told that it was scrolled. What a page adds only once it is drawn on a screen (an `IntersectionObserver`) does
   not come there, and the person is told at the first look that Mini can't watch that part.
-* **`edit`** with another `part`, or `null` for the whole page, starts from a first look. Another `url` drops the part.
+* **`edit`** with another `part`, or `null` for the whole page, starts from a first look. Another `url` drops the part. In Watched pages, a row whose part is
+  gone has **Watch the whole page** in its menu, with Undo.
 * A stored part that can't be read back drops the watch. It never turns into a watch on the whole page.
 
 The person starts it with **Watch a part of this page…** in the Browser's More menu (under More for this page), or **Watch this part of the page…** in a page's
@@ -182,7 +183,8 @@ calls: the person, the Browser and other apps get the watcher's own answers, an 
 | Nothing from a private tab | The Agent sends its own tab along, so a page it opened in an Incognito tab is refused like one of the person's |
 | It says what it cannot do | A page that turns out to need a sign-in, or is not there, leaves no watch behind; the answer has the reason in a sentence |
 
-For an agent, `list` also has the last three things each watch found, on the person's clock, and takes `query` and `days`. A watch for one moment
+For an agent, `list` also has the last three things each watch found, on the person's clock, and takes `query` and `days`. One that cannot be checked
+now has the reason (`problem`), `since` and what the person can do about it (`fix`), in the same words as the list. A watch for one moment
 (tickets, a price, stock) tells right away unless the person says otherwise; one for any change waits for the summary.
 
 What is left to the model: to ask which page when several fit, what would count when the words could mean two things, and which watch

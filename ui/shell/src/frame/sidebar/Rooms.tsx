@@ -429,7 +429,7 @@ function Later({ onMenu }: { onMenu: (m: MenuAt) => void }) {
         <Moon size={13} /><span class="grow">Later</span><span class="sb-meta num">{items.length}</span>
       </button>
       {open && items.map((l) => (
-        <EntryRow key={keyOf(l.entry)} node={{ entry: l.entry, children: [] }} onMenu={onMenu} dim sibs="later" {...laterMeta(l)} />
+        <EntryRow key={keyOf(l.entry)} node={{ entry: l.entry, children: [] }} onMenu={onMenu} snooze dim sibs="later" {...laterMeta(l)} />
       ))}
     </div>
   );

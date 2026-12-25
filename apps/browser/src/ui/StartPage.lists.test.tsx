@@ -18,7 +18,7 @@ const S = await import("../state");
 const P = await import("./Pages");
 const { closedList } = await import("../tabActions");
 const { readLater } = await import("../readLater");
-const { noteReturned, putStartUpdates, resetStartUpdates } = await import("../startUpdates");
+const { putStartUpdates, resetStartUpdates } = await import("../startUpdates");
 const { START_UPDATES_MAX, START_UPDATES_SETTLE_MS } = await import("./StartUpdates");
 
 let root: HTMLElement;
@@ -167,11 +167,10 @@ describe("what is new", () => {
     expect(root.querySelector(".start-late")).toBeNull();
   });
 
-  it("names a page that is back from Snooze until it is looked at", async () => {
+  it("names a page that came back while no Browser was open, until it is looked at", async () => {
     const at = Date.now();
-    const tab = (id: string, extra: object = {}) => ({ id, url: `https://${id}.example/`, title: `Tab ${id}`, pinned: false, private: false, agent: false, sleeping: true, lastActive: at, ...extra });
+    const tab = (id: string, extra: object = {}) => ({ id, url: `https://${id}.example/`, title: `Tab ${id}`, pinned: false, private: false, agent: false, sleeping: true, lastActive: at, backAt: at, ...extra });
     S.tabs.value = { tabs: [tab("back"), tab("secret", { private: true })] as never, groups: [], activeId: null, rev: 1 };
-    noteReturned(S.tabs.value.tabs, at);
     await draw();
     expect(fresh()).toEqual(["Tab back"]);
     expect(root.querySelector(".start-new")?.textContent).toContain("Back from Snooze");
@@ -191,10 +190,10 @@ describe("what is new", () => {
 
   it("lets go of a returned page that is cleared", async () => {
     const at = Date.now();
-    S.tabs.value = { tabs: [{ id: "back", url: "https://back.example/", title: "Tab back", pinned: false, private: false, agent: false, sleeping: true, lastActive: at }] as never, groups: [], activeId: null, rev: 1 };
-    noteReturned(S.tabs.value.tabs, at);
+    S.tabs.value = { tabs: [{ id: "back", url: "https://back.example/", title: "Tab back", pinned: false, private: false, agent: false, sleeping: true, lastActive: at, backAt: at }] as never, groups: [], activeId: null, rev: 1 };
+    store.set("browser.tabs", structuredClone(S.tabs.value));
     await draw();
-    await act(async () => { button("Clear Tab back from this list").click(); });
+    await act(async () => { button("Clear Tab back from this list").click(); await new Promise((done) => setTimeout(done, 20)); });
     expect(root.querySelector(".start-new")).toBeNull();
     expect(S.tabs.value.tabs).toHaveLength(1);
   });

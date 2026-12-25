@@ -9,7 +9,7 @@ import { GROUPS, endsSoon, groupOf, inOrder, lineOf, sentence, wants, whenSaid, 
 import { troubleOf, type Fix } from "../watch/core/trouble";
 import { MINUTE } from "../watch/core/types";
 import type { ShownWatch } from "../watch/worker";
-import { askWatch, checkNow, followWatch, hasLog, HISTORY_LABEL, historyShown, keepWatch, loadNoticesOutside, loadWatched, noticesOutside, openModels, openNoticeSettings, openPermissions, pauseAll, pauseWatch, removeWatch, removeWatches, setRightAway, watched, watchedStatus, WATCHED_LABEL } from "../watchPages";
+import { askWatch, checkNow, followWatch, hasLog, HISTORY_LABEL, historyShown, keepWatch, loadNoticesOutside, loadWatched, noticesOutside, openModels, openNoticeSettings, openPermissions, pauseAll, pauseWatch, removeWatch, removeWatches, setRightAway, watched, watchedStatus, watchWholePage, WATCHED_LABEL } from "../watchPages";
 import { canStartRecipe, openRecipesFor } from "../watchRecipe";
 import { loadWatchOffers, setWatchOffersOn, watchOffersOn } from "../watchOffer";
 import { Found, Popup, SiteTile, anchorBelow } from "./common";
@@ -142,6 +142,7 @@ export function WatchedPages({ onOpen, onOpenBackground }: { onOpen(w: ShownWatc
       )}
       {menu && menuRow && (
         <Popup x={menu.x} y={menu.y} width={ROW_MENU_WIDTH} label="Page actions" onClose={closeMenu}>
+          {menuRow.part && menuRow.problem?.code === "part_gone" && groupOf(menuRow) === "trouble" && <MenuItem icon="eye" onClick={pick(() => void act(menuRow, () => watchWholePage(menuRow)))}>Watch the whole page</MenuItem>}
           {menuRow.rule.kind !== "answer" && <MenuItem icon="edit" shortcut="E" onClick={() => { const w = menuRow; closeMenu(); askWatch({ url: w.url, title: w.title, watch: w }); }}>{menuRow.table ? "Table in Tables…" : "Edit…"}</MenuItem>}
           {actOf(menuRow, now, onOpen)?.label !== HISTORY_LABEL && <MenuItem icon="history" onClick={() => { const { id } = menuRow; setMenu(null); historyShown.value = id; }}>{HISTORY_LABEL}</MenuItem>}
           {!menuRow.table && <MenuItem icon="list" onClick={pick(() => setLog(menuRow.id))}>{kept ? "Log…" : "Keep a log…"}</MenuItem>}

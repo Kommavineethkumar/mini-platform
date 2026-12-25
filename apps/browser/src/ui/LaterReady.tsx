@@ -25,6 +25,13 @@ export function LaterReadyOffer() {
   return <Button size="sm" kind="ghost" icon="clock" onClick={() => { laterReadyAsk.value = true; }}>Have a few ready each morning…</Button>;
 }
 
+/** With too few pages to choose from: how many more it takes. An empty list says how to save the first one instead. */
+export function LaterReadyNeeds() {
+  const waiting = readLater.value.items.filter(isWaiting).length, more = READY_OFFER_FROM - waiting;
+  if (!laterReadyLoaded.value || laterReady.value || !waiting || more <= 0) return null;
+  return <p class="muted">{`Save ${more} more ${more === 1 ? "page" : "pages"} and Mini can have a few ready for you each morning.`}</p>;
+}
+
 export function LaterReadyList({ onOpen, onMark, onSaid, onProblem, menu, menuOf }: {
   onOpen(x: LaterItem): void; onMark(x: LaterItem): void;
   /** Say what was done, with the way back. */ onSaid(text: string, undo: () => Promise<unknown>): void;

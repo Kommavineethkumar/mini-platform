@@ -7,7 +7,7 @@ import type { BillOut } from "./outlook";
 import { inTheirs, pageAddress, type PlanPrice, priceKey, readPrice, siteOf, webPage } from "./pricePage";
 
 export const PAGE_INTENT = "create.bill";
-const NAME_MAX = 60, PRICES_MAX = 24, SAID_MAX = 40, TRIAL_MAX = 366;
+const NAME_MAX = 60, PRICES_MAX = 24, SAID_MAX = 40, TRIAL_MAX = 366, /** Days ahead that a next payment may be. */ FAR = 3660;
 
 /** A price without a period: what is due on a bill or an invoice. */
 export interface Due { amount: number; currency: string; guessed?: true }
@@ -38,7 +38,7 @@ export function readPageBill(params: unknown, today: string): PageBill | null {
   const prices = (Array.isArray(data.prices) ? data.prices : []).slice(0, 60).flatMap((p) => { const ok = readPrice(p); if (!ok || ok.intro || seen.has(priceKey(ok))) return []; seen.add(priceKey(ok)); return [ok]; }).slice(0, PRICES_MAX);
   const owed = isObj(data.due) ? readPrice({ ...data.due, plan: "", every: 1, unit: "month" }) : null, t = isObj(data.trial) ? data.trial : {};
   const days = Number.isInteger(t.days) && (t.days as number) > 0 && (t.days as number) <= TRIAL_MAX ? (t.days as number) : 0, months = Number.isInteger(t.months) && (t.months as number) > 0 && (t.months as number) <= 12 ? (t.months as number) : 0, until = isDay(t.until) && t.until >= today ? t.until : "";
-  const next = isDay(data.next) && data.next >= today && data.next <= addDays(today, 3660) ? data.next : until, said = line(data.said, SAID_MAX);
+  const next = isDay(data.next) && data.next >= today && data.next <= addDays(today, FAR) ? data.next : until, said = line(data.said, SAID_MAX);
   // A number that long is a customer, an account or a card, and no name.
   const name = line(data.title, 200).replace(/\S*\d{5,}\S*/g, " ").replace(/\s+/g, " ").trim().slice(0, NAME_MAX).trim(), site = url ? siteOf(url) : "";
   const at = url && data.open === true && prices.length ? pageAddress(url) : null;
@@ -47,6 +47,13 @@ export function readPageBill(params: unknown, today: string): PageBill | null {
     name, site, prices, ...(url ? { url } : {}), ...(!prices.length && owed ? { due: { amount: owed.amount, currency: owed.currency, ...(owed.guessed ? { guessed: true as const } : {}) } } : {}),
     ...(next ? { next } : said ? { said } : {}), ...(until ? { trial: { until } } : days ? { trial: { days } } : months ? { trial: { months } } : {}), ...(at && "url" in at ? { watch: at.url } : {}),
   };
+}
+
+/** The days that "5/1/2027" can be, the day first and the month first, of those still to come. None when it is no such date. */
+export function daysSaid(said: string | undefined, today: string): string[] {
+  const [, a = "", b = "", y = ""] = /^(\d{1,2})[./-](\d{1,2})[./-](\d{4}|\d{2})$/.exec(said ?? "") ?? [], year = y.length === 2 ? `20${y}` : y;
+  const day = (m: string, d: string): string => `${year}-${m.padStart(2, "0")}-${d.padStart(2, "0")}`;
+  return [...new Set([day(b, a), day(a, b)])].filter((d) => isDay(d) && d >= today && d <= addDays(today, FAR));
 }
 
 /** "30 days", "1 month", and the day it is over for someone who begins today. Null when none is offered. */

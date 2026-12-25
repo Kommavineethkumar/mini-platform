@@ -55,10 +55,26 @@ describe("the way in", () => {
   it("is offered once there is something to choose from", async () => {
     await put(LIST.slice(0, 3), null);
     await show();
-    expect(root.textContent).not.toContain("ready each morning");
+    expect(root.textContent).not.toContain("Have a few ready each morning");
     await act(async () => { await mini.kv.set(KV.readLater, { v: 1, items: LIST }); await loadReadLater(); });
     await press("Have a few ready each morning…");
     expect(laterReadyAsk.value).toBe(true);
+  });
+  it("says how many more pages it takes while there are too few, and nothing on an empty list or once it is on", async () => {
+    const says = () => /Save \d more pages? and Mini can have a few ready for you each morning\./.exec(root.textContent ?? "")?.[0];
+    await put(LIST.slice(0, 1), null);
+    await show();
+    expect(says()).toBe("Save 3 more pages and Mini can have a few ready for you each morning.");
+    const now = (items: LaterItem[]) => act(async () => { await mini.kv.set(KV.readLater, { v: 1, items }); await loadReadLater(); });
+    // A page that was read is not one to choose from.
+    await now([...LIST.slice(0, 3), item("done", 5, { readAt: NOW })]);
+    expect(says()).toBe("Save 1 more page and Mini can have a few ready for you each morning.");
+    await now(LIST);
+    expect(says()).toBeUndefined();
+    await now([]);
+    expect(says()).toBeUndefined();
+    await put(LIST.slice(0, 2), plan());
+    expect(says()).toBeUndefined();
   });
   it("asks the time and how many, with choices already made, and is kept in one press", async () => {
     await put(LIST, null);

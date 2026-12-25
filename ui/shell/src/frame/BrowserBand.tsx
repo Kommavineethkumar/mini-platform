@@ -926,7 +926,7 @@ export function BandRight({ view, fit, hidden, pane }: { view: BandView; fit: Ba
         {tip}
       </div>
       {at && (
-        <Popover x={at.x} y={at.y} width={260} label="More" onClose={close}>
+        <Popover x={at.x} y={at.y} width={284} label="More" onClose={close}>
           {forwardInMenu && <MenuItem icon="right" onClick={() => { close(); press(view, "forward"); }}>Forward</MenuItem>}
           {reloadInMenu && <MenuItem icon={s.loading ? "x" : "refresh"} onClick={() => { close(); press(view, s.loading ? "stop" : "reload"); }}>{s.loading ? "Stop loading" : "Reload"}</MenuItem>}
           {page.length > 0 && <div class="sec-title bb-sec">This page</div>}

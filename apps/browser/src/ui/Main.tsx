@@ -56,7 +56,6 @@ import { signedAsk, startSigned } from "../signedWatch";
 import { closeRewrite, openRewrite, rewriteFor } from "../rewrite";
 import { cancelDownload, downloads, downloadsUnseen, dismissToast, forgetAnswer, forgetSiteAnswers, prompts, queuePrompt, permissionSiteKey, sitePerms, toasts } from "../live";
 import { activeTab, backByThisView, bm, bookmarks, dispatch, history, homeUrl, instanceId, mutateBookmarks, ready, readSavedPublicTab, refreshTabs, searchChoice, settings, tabs, takeOpenedSets, uid, wakeSnoozed } from "../state";
-import { noteReturned } from "../startUpdates";
 import { dropWakeScheduleIfIdle, handleSidebarCommand, registerSidebarCommands, startSidebarPublisher } from "../sidebar";
 import { activate, closedCount, closedList, closeTab, copyAndToast, loadClosed, newTab, openFolderAsGroup, openTab, openToolTab, reopenClosedGroup, reopenClosedTab, reopenClosedWindow, switchableTabs } from "../tabActions";
 import { elementView } from "../elementView";
@@ -901,7 +900,6 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
       await refreshTabs();
       // However many come back together (a computer that was asleep, a Monday morning), it is one notice.
       const now = Date.now(), back = await wakeSnoozed(now), mine = backByThisView(back, now);
-      noteReturned(back); // the new tab page names them until they are looked at
       if (mine.length) mini.ui.toast(backWords(mine.map(titleOf)));
       saySetsReady(takeOpenedSets());
       loadAhead(back);
@@ -2273,7 +2271,7 @@ export function Main({ say }: Attributes & { say?: HandoffMeta["say"] }) {
 
       <SnoozeAsk onError={(e) => setNote((e as Error).message)} />
       {menu?.kind === "more" && (
-        <Popup label="More" x={menu.x} y={menu.y} width={272} onClose={() => setMenu(null)}>
+        <Popup label="More" x={menu.x} y={menu.y} width={284} onClose={() => setMenu(null)}>
           <MenuItem icon="plus" shortcut={formatShortcut("Mod+T")} onClick={() => { setMenu(null); openBlank(false); }}>New tab</MenuItem>
           <MenuItem icon="eyeoff" shortcut={formatShortcut("Mod+Shift+N")} onClick={() => { setMenu(null); runCommand("browser.newPrivateTab"); }}>New private tab</MenuItem>
           <MenuSep />
