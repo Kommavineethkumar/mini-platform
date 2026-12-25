@@ -2,6 +2,7 @@ import type { ComponentChildren, ComponentType } from "preact";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { type PtySession, mini } from "@mini/sdk";
 import { FoldedRows, Rare } from "@mini/kit/src/foldedRows";
+import { textScaleNow } from "@mini/kit/src/textScale";
 import { Banner, Button, Checkbox, Dialog, EmptyPanel, ErrorNote, Icon, IconButton, MenuItem, MenuSep, Pill, Popover, RollingTally, Spinner, listStep, useListMotion, type DeskProject } from "@mini/kit";
 import { tookOf } from "./cmdLog";
 import { cmdPill, commandAlert, commandSaid, withTimes, type CmdRun } from "./cmdStatus";
@@ -1624,7 +1625,10 @@ export function App() {
     // A theme pack arrives as tokens on the root's style (sdk `pack`), not as a theme change: follow it, then repaint.
     const followPack = () => { if (followPackGround(document.documentElement.style)) live.current.forEach((s) => { s.refreshTheme(); }); };
     followPack();
-    const packWatch = typeof MutationObserver === "undefined" ? null : new MutationObserver(followPack);
+    // Mini's text size comes the same way, and the terminal's letters follow it.
+    let scale = textScaleNow();
+    const followText = () => { if (scale === textScaleNow()) return; scale = textScaleNow(); live.current.forEach((s) => { s.apply(settingsRef.current); }); };
+    const packWatch = typeof MutationObserver === "undefined" ? null : new MutationObserver(() => { followPack(); followText(); });
     packWatch?.observe(document.documentElement, { attributes: true, attributeFilter: ["style"] });
     // The host keeps its own copy of "keep terminals after quitting", since it decides at quit with this app maybe closed.
     // While the shells are taken the host's copy waits; it is sent again once access comes back.

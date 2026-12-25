@@ -185,7 +185,8 @@ export async function openInTests(c: Call): Promise<void> {
   }
   mini.ui.toast("Add the headers, sign-in and body before you send it.");
 }
-export const getTests = (): void => { mini.ui.openView({ app: "core", view: "library", params: { appId: TESTS_APP } }); };
+/** Tests among the apps to get. Its settings page (`appId`) is only for an app that is here. */
+export const getTests = (): void => { mini.ui.openView({ app: "core", view: "library", params: { tab: "apps", show: TESTS_APP } }); };
 const care = (c: Call): string => (cover(c.url).hid ? " It holds a key, so take care where you paste it." : "");
 export const copyAddress = (c: Call): Promise<boolean> => copyAndToast(c.url, `Address copied.${care(c)}`, "Couldn't copy the address");
 export const copyCurl = (c: Call): Promise<boolean> => copyAndToast(curlOf(c.method, c.url), `Copied without headers, sign-in or body.${care(c)}`, "Couldn't copy the command");

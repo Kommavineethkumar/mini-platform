@@ -116,6 +116,8 @@ const ADDED_RULES: readonly string[] = [
   ".wv-add-more{flex: 1 0 100%;display: flex;align-items: center;flex-wrap: wrap;gap: var(--sp-1) var(--sp-15);min-width: 0;padding-inline-start: var(--sp-5);padding-block-end: var(--sp-05);font-size: var(--fs-meta);}",
   ".wv-add-few{flex: 1 0 100%;display: -webkit-box;-webkit-box-orient: vertical;-webkit-line-clamp: 2;line-clamp: 2;min-width: 0;box-sizing: border-box;margin-block-end: var(--sp-1);padding-inline-start: var(--sp-5);overflow: hidden;font-size: var(--fs-meta);text-wrap: pretty;overflow-wrap: anywhere;}",
   ".wv-add-q{flex: 1 1 0;min-height: 26px;display: flex;align-items: center;color: var(--wv-ink);font-size: var(--fs-sm);}",
+  // How many rows a card had no room for, at the end of the line that adds one.
+  ".wv-add-rest{flex: none;padding-inline-end: var(--sp-1);color: var(--wv-ink-2);font-size: var(--fs-meta);}",
   ".wv-day{flex: none;display: inline-flex;align-items: center;gap: var(--sp-1);min-height: 20px;padding: 0 var(--sp-2);border: 0;border-radius: var(--r-pill);background: var(--fill2);color: var(--wv-ink-2);font: inherit;font-variant-numeric: tabular-nums;white-space: nowrap;}",
   ".wv-day:hover{color: var(--wv-ink);}",
   ".wv-day:focus-visible{outline: 2px solid var(--focus-ring, var(--accent));outline-offset: -1px;}",
