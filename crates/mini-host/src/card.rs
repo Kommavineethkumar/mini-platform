@@ -486,8 +486,15 @@ fn label_of(def: Option<&ActionDef>, key: &str) -> String {
 }
 
 /// "2026-12-29" as "29 Dec 2026", so a day reads the same to everyone; anything else as it is.
-fn day_words(s: &str) -> String {
+pub(crate) fn day_words(s: &str) -> String {
     const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+    // A moment with no zone, which is the person's own: "2026-12-29T09:00" is "29 Dec 2026, 09:00".
+    if let Some((day, time)) = s.split_once('T').filter(|(_, t)| matches!(t.len(), 5 | 8) && t.bytes().enumerate().all(|(i, b)| if i % 3 == 2 { b == b':' } else { b.is_ascii_digit() })) {
+        let shown = day_words(day);
+        if shown != day {
+            return format!("{shown}, {}", &time[..5]);
+        }
+    }
     // A moment in UTC: "2026-12-29T09:00Z" is "29 Dec 2026, 09:00 UTC".
     if let Some((day, time)) = s.strip_suffix('Z').and_then(|t| t.split_once('T')) {
         let (shown, hm) = (day_words(day), time.get(..5));
@@ -792,6 +799,12 @@ pub struct CardInputs<'a> {
     pub known: Option<&'a Known>,
 }
 
+/// A note's first line without its heading marks: "# Lisbon plan" is called "Lisbon plan".
+fn no_marks(s: &str) -> &str {
+    let rest = s.trim_start_matches('#');
+    if rest.len() < s.len() && rest.starts_with(' ') && !rest.trim().is_empty() { rest.trim() } else { s }
+}
+
 /// The card for a request (spec 5.2). `None` for a question, and for a harness's own permission ask (spec step 10).
 pub fn build(r: &ApprovalRequest, inp: &CardInputs<'_>) -> Option<ApprovalCard> {
     if r.kind == RequestKind::Question || (r.kind == RequestKind::Action && r.action.is_none() && r.capability.is_none()) {
@@ -812,7 +825,7 @@ pub fn build(r: &ApprovalRequest, inp: &CardInputs<'_>) -> Option<ApprovalCard> 
     let subject = subject_of(input, inp.known);
     // "Delete a note: 'Old ideas'": the action's title and the one thing it is about.
     let titled = |t: &str| match subject.names.as_slice() {
-        [one] => format!("{t}: '{}'", middle_ellipsis(one, SUBJECT_MAX)),
+        [one] => format!("{t}: '{}'", middle_ellipsis(no_marks(one), SUBJECT_MAX)),
         _ => t.to_string(),
     };
 
@@ -844,7 +857,7 @@ pub fn build(r: &ApprovalRequest, inp: &CardInputs<'_>) -> Option<ApprovalCard> 
             if let Some(first) = to.first() {
                 let more = if to.len() > 1 { format!(" +{} others", to.len() - 1) } else { String::new() };
                 let outside = to.iter().filter(|a| !own.inside(a)).count();
-                let sub = (outside > 0).then_some("Outside your organization");
+                let sub = (outside > 0).then_some("Outside your organisation");
                 where_ = cell(&format!("{app} · {}{more}", middle_ellipsis(first, 32)), sub, false, 60);
                 title = Some(format!("Send {} to {}{more}", if noun == "email" { "an email" } else { "a message" }, first));
                 if outside > 0 {
@@ -1609,7 +1622,7 @@ mod tests {
         InstalledApp {
             id: format!("dev.test.{}", name.to_lowercase()),
             version: "1.0.0".into(),
-            manifest,
+            manifest: manifest.into(),
             scope: Scope { kind: ScopeKind::User, id: None },
             enabled: true,
             required: false,
@@ -1835,7 +1848,7 @@ mod tests {
         assert_eq!((c.kind, c.risk, c.undo.state), (ActionKind::Send, Risk::High, UndoState::No), "{c:?}");
         assert_eq!(c.title, "Send an email to accounts@northwind.example");
         assert_eq!((c.what.text.as_str(), c.r#where.text.as_str()), ("Send 1 email, 5 words", "Mail · accounts@northwind.example"));
-        assert_eq!(c.r#where.sub.as_deref(), Some("Outside your organization"));
+        assert_eq!(c.r#where.sub.as_deref(), Some("Outside your organisation"));
         assert_eq!(c.undo.sub.as_deref(), Some("It leaves your computer"));
         assert!(c.flags.contains(&CardFlag::OutsideOrg));
         assert_eq!(ids(&c), OD);

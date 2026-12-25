@@ -3,7 +3,7 @@
 import { describe, expect, it } from "vitest";
 import { asCard, cardOfText, cardShows, cardText, deleteWords, deletedWords, openLabel, separateWords, surfaceRefusal, textOfCard } from "../src/surface";
 
-describe("One surface on the Team board", () => {
+describe("One surface in Board", () => {
   it("a note's first line with words is the card's title, and the lines below it are its notes, as written", () => {
     expect(cardOfText("Plan\nfirst line")).toEqual({ title: "Plan", notes: "first line" });
     expect(cardOfText("Plan")).toEqual({ title: "Plan", notes: "" });

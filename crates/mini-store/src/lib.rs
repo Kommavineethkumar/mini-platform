@@ -22,8 +22,8 @@ pub use app_update::PROBATION_NS;
 mod sealed;
 pub use docs_index::{DocsBuild, DocsFallback, DocsPrewarm, DocsSearch, NOTE_PREFIX};
 pub use protect::Protection;
-pub use restore::{RestoreDone, RestoreInput, RestoreOptions, RestoreRow, RestoreTable, RowState, WayBackSize, VAULT_MARK};
-pub use restore_undo::{UndoDone, UndoRecord, UNDO_KEEP_MS, UNDO_MAX_BYTES, UNDO_NS};
+pub use restore::{RestoreDone, RestoreInput, RestoreOptions, RestoreRow, RestoreSetting, RestoredFile, RestoreTable, RowState, WayBackSize, VAULT_MARK};
+pub use restore_undo::{UndoDone, UndoOutside, UndoRecord, UNDO_KEEP_MS, UNDO_MAX_BYTES, UNDO_NS};
 pub use sealed::{HistoryActor, HistoryEntry, HistoryQuery, SealColumn, SealSource, UnplacedVisit};
 
 use mini_contract::{
@@ -751,6 +751,8 @@ pub struct Store {
     /// Non-zero `(protection.write_epoch() + 1)` when `count_unsealed()` observed 0 unsealed rows across all 6 columns
     /// while all four protection domains were actively sealing. Cleared on any external commit or lifecycle transition.
     pub(crate) all_sealed_clean_epoch: AtomicU64,
+    /// The last [`Store::app_list`] and the `app_revision` it was read at: reading it again parses every app's manifest.
+    apps: Mutex<Option<(u64, Vec<InstalledApp>)>>,
 }
 
 impl Store {
@@ -820,6 +822,7 @@ impl Store {
             kv_mcp_revision: AtomicU64::new(0),
             leash_revision: AtomicU64::new(0),
             history_places: AtomicBool::new(false),
+            apps: Mutex::new(None),
             kv_cache: kv_cache::KvCache::default(),
             all_sealed_clean_epoch: AtomicU64::new(0),
         }
@@ -1491,7 +1494,7 @@ impl Store {
         Ok(InstalledApp {
             id,
             version,
-            manifest,
+            manifest: manifest.into(),
             scope: scope_from(&sk, sid)?,
             enabled: enabled == "1",
             required: required == "1",
@@ -1742,6 +1745,13 @@ impl Store {
     }
 
     pub fn app_list(&self) -> MiniResult<Vec<InstalledApp>> {
+        // Taken before the read: a write during it moves the revision on, and the next call reads again.
+        let rev = self.app_revision();
+        if let Some((at, list)) = &*self.apps.lock().unwrap_or_else(|e| e.into_inner()) {
+            if *at == rev {
+                return Ok(list.clone());
+            }
+        }
         let raw = {
             let conn = self.reader();
             let mut st = conn
@@ -1752,7 +1762,9 @@ impl Store {
             let rows = st.query_map([], Self::app_from_row).map_err(db_err)?;
             rows.collect::<Result<Vec<_>, _>>().map_err(db_err)?
         };
-        raw.into_iter().map(Self::finish_app).collect()
+        let list: Vec<InstalledApp> = raw.into_iter().map(Self::finish_app).collect::<MiniResult<_>>()?;
+        *self.apps.lock().unwrap_or_else(|e| e.into_inner()) = Some((rev, list.clone()));
+        Ok(list)
     }
 
     pub fn apps_by_id(&self, id: &str) -> MiniResult<Vec<InstalledApp>> {
@@ -4795,7 +4807,7 @@ mod tests {
         let mut app = InstalledApp {
             id: "dev.test.notes".into(),
             version: "1.0.0".into(),
-            manifest: manifest(),
+            manifest: manifest().into(),
             scope: Scope {
                 kind: ScopeKind::User,
                 id: None,
@@ -4818,6 +4830,10 @@ mod tests {
         assert!(s
             .app_set_enabled("dev.test.notes", &app.scope, false)
             .unwrap());
+        // The list is kept between two writes, and read again after one.
+        let list = s.app_list().unwrap();
+        assert_eq!(list.iter().filter(|a| a.enabled).count(), 1);
+        assert!(Arc::ptr_eq(&list[0].manifest, &s.app_list().unwrap()[0].manifest));
         assert!(
             !s.app_get("dev.test.notes", &app.scope)
                 .unwrap()
@@ -4829,7 +4845,7 @@ mod tests {
                 .unwrap()
                 .unwrap()
                 .manifest,
-            manifest()
+            manifest().into()
         );
         assert!(s.app_delete("dev.test.notes", &app.scope).unwrap());
         assert_eq!(s.app_list().unwrap().len(), 1);
@@ -4841,7 +4857,7 @@ mod tests {
         let previous = InstalledApp {
             id: "dev.test.notes".into(),
             version: "1.0.0".into(),
-            manifest: manifest(),
+            manifest: manifest().into(),
             scope: Scope {
                 kind: ScopeKind::User,
                 id: None,
@@ -4916,7 +4932,7 @@ mod tests {
     #[test]
     fn rollback_compare_and_swap_consumes_probation_and_invalidates_caches() {
         let (_dir, s) = store();
-        let previous = InstalledApp { id: "dev.test.notes".into(), version: "1".into(), manifest: manifest(), scope: Scope { kind: ScopeKind::User, id: None }, enabled: true, required: false, source: "file".into(), sha256: "old".into(), installed_at: 1, dir: "/old".into() };
+        let previous = InstalledApp { id: "dev.test.notes".into(), version: "1".into(), manifest: manifest().into(), scope: Scope { kind: ScopeKind::User, id: None }, enabled: true, required: false, source: "file".into(), sha256: "old".into(), installed_at: 1, dir: "/old".into() };
         let failed = InstalledApp { version: "2".into(), sha256: "new".into(), installed_at: 2, ..previous.clone() };
         let record = json!({"previous": previous});
         s.app_install(&failed, &[], Some(("core:update-probation", "key", &record))).unwrap();
@@ -4936,7 +4952,7 @@ mod tests {
         let previous = InstalledApp {
             id: "dev.test.notes".into(),
             version: "1.0.0".into(),
-            manifest: manifest(),
+            manifest: manifest().into(),
             scope: Scope {
                 kind: ScopeKind::User,
                 id: None,

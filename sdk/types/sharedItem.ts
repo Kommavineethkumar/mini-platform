@@ -54,6 +54,11 @@ export interface SharedInfo {
 /** What an app may ask Mini to open for its item. */
 export type SharedAsk = "discuss" | "handOver";
 export const SHARED_ASKS: readonly SharedAsk[] = ["discuss", "handOver"];
+/**
+ * Whom an app would hand its item to, for an app that keeps who does what itself: that teammate is chosen already when the hand-over
+ * opens. Only somebody Mini finds in the team under this name with this id is, and nothing is sent before the person presses.
+ */
+export interface SharedTo { id: string; name: string }
 
 // biome-ignore lint/suspicious/noControlCharactersInRegex: control characters are what it looks for
 const CONTROL = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/;
@@ -90,6 +95,14 @@ export function parseShownItem(raw: unknown): ShownItem | null {
   if (!item) return null;
   const { discussion, ownPresence } = raw as { discussion?: unknown; ownPresence?: unknown };
   return { ...item, ...(discussion === false || discussion === "handOver" ? { discussion } : {}), ...(typeof ownPresence === "boolean" ? { ownPresence } : {}) };
+}
+
+/** Whom an app would hand its item to, or undefined when that does not read as one person. */
+export function parseSharedTo(raw: unknown): SharedTo | undefined {
+  if (!raw || typeof raw !== "object") return undefined;
+  const { id, name } = raw as { id?: unknown; name?: unknown };
+  const to = parseSharedItem({ key: id, title: name });
+  return to ? { id: to.key, name: to.title } : undefined;
 }
 
 /** The key in view params Mini opened the app with, or null when they are not exactly that. */

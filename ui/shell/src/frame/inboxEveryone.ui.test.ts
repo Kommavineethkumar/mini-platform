@@ -71,6 +71,16 @@ it("lists what waits in every place of the team, the newest first, and the bell 
   expect(panel().textContent).not.toContain("No notifications yet");
 });
 
+it("asks whoever set a team rule off as well, in the name of the rule", async () => {
+  poll("ws", "a", "How did this week go?", { via: "Team rule" }, "u_me");
+  put("ws", lookKey("b", "u_me"), lookValue({ about: "The launch", byName: "Ben", asked: Date.now() - 120_000, via: "Team rule" }), "u_me", Date.now() - 120_000);
+  await start();
+  expect(rows().map((r) => words(r).slice(0, 2))).toEqual([["A team rule asks everyone", "How did this week go?"], ["A team rule asks how it went", "The launch"]]);
+  expect(bell()).toBe("Inbox, 2 unread");
+  await click(button("Tuesday", rows()[0]));
+  expect(rows()).toHaveLength(1);
+});
+
 it("answers a poll in the row, which goes and can be undone", async () => {
   poll("ws", "a", "Which day?");
   await start();

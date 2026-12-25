@@ -52,7 +52,7 @@ export function changesWidget(s: GitStatus, now = Date.now()): WidgetData {
 /** Why there is nothing to say, in a sentence, or null when it is worth another try. */
 export function noChanges(e: unknown, now = Date.now()): WidgetData | null {
   const x = e as { code?: string; message?: string; detail?: { reason?: string } } | null, said = x?.message ?? String(e);
-  const text = x?.detail?.reason === "no_workspace_folder" || /no folder is available/i.test(said) ? "No workspace folder yet. Choose one in Settings, under Workspaces."
+  const text = x?.detail?.reason === "no_workspace_folder" || /no folder is available/i.test(said) ? "No workspace folder yet. Choose one in Settings › Accounts › Workspaces."
     : x?.detail?.reason === "not_a_repository" || /not (?:inside )?a git repository/i.test(said) ? "This folder is not kept in git, so there is nothing to commit."
     : /reaches outside/i.test(said) ? "This folder is part of a larger git repository that begins above it, so its changes can't be read here."
     : /git is not installed/i.test(said) ? "Git is not installed on this computer."

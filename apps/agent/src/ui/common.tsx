@@ -1,6 +1,7 @@
 // Small shared pieces of the Agent UI with no other UI imports: the state hook, opening views, formatting, the checklist.
 // `parts.tsx`, `Composer.tsx` and `AskCard.tsx` build on these (and `parts.tsx` re-exports them for older imports).
 import { Avatar, Icon, LinkButton, Pill, SETTLE_SM, useUnfold } from "@mini/kit";
+import { createContext } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { ChangeSet } from "../core/change-set";
 import { REF_ICON } from "../core/sources";
@@ -277,13 +278,16 @@ export function checklistOverBox(items: readonly TodoItem[], run: Pick<Run, "tod
   return { folded: run.status !== "running" && run.status !== "waiting" };
 }
 
-export interface ChecklistHelp { on: ReadonlyMap<string, Helper>; /** Puts words for the agent in the message box. */ tell: (text: string, name: string) => void }
-function HelpLine({ item, help }: { item: TodoItem; help: ChecklistHelp }) {
+export interface ChecklistHelp { on: ReadonlyMap<string, Helper>; /** Puts words for the agent in the message box. */ tell: (text: string, name: string) => void; /** Opens the shared chat, where someone else can be asked. */ see: (chat: string) => void }
+/** The same, for the steps of the open chat's plan. */
+export const PlanHelp = createContext<ChecklistHelp | undefined>(undefined);
+export function HelpLine({ item, help }: { item: Pick<TodoItem, "text" | "status">; help: ChecklistHelp }) {
   const who = item.status === "done" ? undefined : help.on.get(item.text);
   if (!who) return null;
   return <span class="todo-help">
-    <Avatar name={who.name} size={16} /><span>{who.name} {who.is === "done" ? "did this" : "is on this"}</span>
+    <Avatar name={who.name} size={16} /><span>{who.is === "asked" ? `You asked ${who.name}` : `${who.name} ${who.is === "done" ? "did this" : who.is === "no" ? "can't do this" : "is on this"}`}</span>
     {who.is === "on" && <LinkButton size="sm" label={`Tell my agent that ${who.name} is on this: ${item.text}`} title="Puts it in your message box. You send it." onClick={() => help.tell(item.text, who.name)}>Tell my agent</LinkButton>}
+    {who.is === "no" && <LinkButton size="sm" label={`Ask someone else to do this: ${item.text}`} title="Opens the shared chat, where you pick someone" onClick={() => help.see(who.chat)}>Ask someone else…</LinkButton>}
   </span>;
 }
 
@@ -296,7 +300,7 @@ function HelpLine({ item, help }: { item: TodoItem; help: ChecklistHelp }) {
  * along the way and puts one line under the list; one row of `plan.rows` per item, in order.
  */
 /** `folded`: shown as its one line (Chat and Vibe, core/chat-mode.ts; a finished one, `checklistOverBox`); the person's own click wins from then on. */
-/** `help`: the lines teammates took on, in a chat its owner shared (team/TipLine.tsx). */
+/** `help`: the lines teammates took on or were asked for, in a chat its owner shared (team/TipLine.tsx). */
 export function TodoList({ items, expanded, folded, plan, help }: { items: TodoItem[]; expanded?: boolean; folded?: boolean; plan?: PlanActual | null; help?: ChecklistHelp }) {
   const [chosen, setChosen] = useState<boolean | undefined>(undefined);
   const open = chosen ?? !folded;

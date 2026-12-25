@@ -70,7 +70,7 @@ export function Examples(p: SurfaceProps & { onOpenSurface?(s: SurfaceId): void 
             onInput={(e) => setQuery(e.currentTarget.value)}
             onKeyDown={(e) => { if (e.key === "Escape") setQuery(""); }} />
           {query ? <button type="button" class="sf-search-clear" aria-label="Clear search" title="Clear search" onClick={() => { setQuery(""); search.current?.focus(); }}><Icon name="x" size={12} /></button>
-            : <kbd aria-hidden="true">/</kbd>}
+            : <span aria-hidden="true"><kbd>/</kbd></span>}
         </label>
       </div>
       <div class="sf-scroll">
@@ -91,7 +91,7 @@ export function Examples(p: SurfaceProps & { onOpenSurface?(s: SurfaceId): void 
             {shown.map((r) => (
               <tr key={r.name} data-flip-key={r.name} aria-current={r.name === current ? "true" : undefined}>
                 <td><StatusPill status={r.status} /></td>
-                <td>{r.name}{r.error && <div class="sf-error-text">{r.error}</div>}</td>
+                <td>{r.name}{r.after.length > 0 && <div class="sf-after">Runs after {r.after.join(", ")}</div>}{r.error && <div class="sf-error-text">{r.error}</div>}</td>
                 <td class="sf-num">{r.ms === undefined ? "" : `${Math.round(r.ms)} ms`}</td>
                 <td>{r.after.join(", ")}</td>
                 <td>{pageOf.get(r.origin ?? "")}</td>

@@ -1,4 +1,5 @@
 // The bookings, with what is needed at a counter: the code large, and one press to copy it, the address or the phone number.
+import { written } from "./core";
 import { Avatar, Button, Chip, Disclosure, EmptyPanel, Icon, IconButton, MenuItem, Popover, useKeepFocus, useListMotion } from "@mini/kit";
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
@@ -7,6 +8,7 @@ import { CopyButton, dots, TypeIcon } from "./parts";
 import type { TripCosts } from "./costs";
 import { ToSchedule } from "./dialogs";
 import { LinkPage, openPage, PageLine, type Pages } from "./PagePart";
+import { isWatched } from "./pages";
 import type { PageOut } from "./pageStore";
 import { bookingEvent, TYPE_NAMES, type TripEvent } from "./plan";
 import { names, type Someone } from "./people";
@@ -84,9 +86,9 @@ export function BookingsTab({ data, desk, pages, costs, show: asked, onShown }: 
     await desk.reload();
     // Its row is gone from what is still to book: the keyboard goes along to its card.
     if (was?.open && !r.booking.open) setPicked(r.booking.id);
-    desk.tell(`${was ? "Saved" : "Added"}: ${r.booking.title}`, r.undo, r.booking.when);
+    desk.tell(`${was ? "Saved" : "Added"}: ${r.booking.title}`, r.undo ?? undefined, r.booking.when);
   };
-  const toBook = async (title: string) => { await trips.call("trips.booking.add.v1", { trip: trip.id, title, type: typeOf(title) ?? "other", bookedBy: "" }); await desk.reload(); };
+  const toBook = async (title: string) => { await trips.call("trips.booking.add.v1", { trip: trip.id, title: written(title.trim()), type: typeOf(title) ?? "other", bookedBy: "" }); await desk.reload(); };
   const take = (b: BookingOut, willBook: string, instead = false) => attempt(desk, async () => {
     try {
       const r = await trips.call("trips.booking.update.v1", { trip: trip.id, item: b.id, willBook, instead });
@@ -144,8 +146,10 @@ export function BookingsTab({ data, desk, pages, costs, show: asked, onShown }: 
       {timed && <MenuItem icon="cal" onClick={() => { setMenu(null); setEvent(timed); }}>Add to Schedule…</MenuItem>}
       {page ? <>
         <MenuItem icon="globe" onClick={() => { setMenu(null); openPage(page.url); }}>Open its page</MenuItem>
-        {pages.can && page.state !== "ended" && at.from && !at.over && <MenuItem icon="edit" onClick={() => { setMenu(null); setLinking(at); }}>How it is watched…</MenuItem>}
-        {page.state !== "ended" && !at.over && <MenuItem icon="eyeoff" onClick={() => { setMenu(null); pages.stop(at); }}>Stop watching its page</MenuItem>}
+        {pages.can && page.state === "link" && at.from && !at.over && !at.open && <MenuItem icon="eye" onClick={() => { setMenu(null); setLinking(at); }}>Watch its page…</MenuItem>}
+        {page.state === "link" && <MenuItem icon="x" onClick={() => { setMenu(null); pages.remove(at); }}>Remove the link to its page</MenuItem>}
+        {pages.can && isWatched(page) && at.from && !at.over && <MenuItem icon="edit" onClick={() => { setMenu(null); setLinking(at); }}>How it is watched…</MenuItem>}
+        {isWatched(page) && !at.over && <MenuItem icon="eyeoff" onClick={() => { setMenu(null); pages.stop(at, page.url); }}>Stop watching its page</MenuItem>}
       </> : pages.can && at.from && !at.over && !at.open && <MenuItem icon="eye" onClick={() => { setMenu(null); setLinking(at); }}>Watch its page…</MenuItem>}
       {costs && !at.open && <MenuItem icon="plus" onClick={() => { setMenu(null); costs.add(at); }}>Add its cost…</MenuItem>}
       {(!isMine(at) ? at.freeSeats !== 0 : (at.for ? at.for.length > 1 : !!trip.shared?.going.length)) && <MenuItem icon={isMine(at) ? "x" : "check"} onClick={() => { setMenu(null); void forMe(at, !isMine(at)); }}>{isMine(at) ? "It is not for me" : at.freeSeats ? "Take a free seat" : "It is for me too"}</MenuItem>}

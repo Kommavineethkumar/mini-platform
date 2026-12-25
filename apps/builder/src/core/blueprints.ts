@@ -82,10 +82,10 @@ const quick: Blueprint = {
   icon: "zap",
   surfaces: ["main", "command"],
   offers: ["main", "command", "skill"],
-  highlights: ["“Copy snippet” action in the command palette", "Uses the system clipboard from a click, no permission", "Remembers your snippets"],
+  highlights: ["“Copy snippet” action in the command bar", "Uses the system clipboard from a click, no permission", "Remembers your snippets"],
   draft: {
     id: "com.acme.quick", name: "Quick commands", version: "0.1.0",
-    description: "Save snippets, find one as you type and copy it. “Copy snippet” is also an action in the command palette.",
+    description: "Save snippets, find one as you type and copy it. “Copy snippet” is also an action in the command bar.",
     publisherId: "acme", publisherName: "Acme", surfaces: [],
     capabilities: [{ id: "storage.kv", reason: "Keep your snippets." }],
     files: { view: quickView, styles: quickStyles, worker: quickWorker, skill: quickSkill, bot: "" },
@@ -298,7 +298,7 @@ function widgetsOf(b: Blueprint): { id: string; title: string }[] {
 export function tailoredFiles(b: Blueprint, t: Tailor | undefined): Files {
   const f = { ...b.draft.files };
   if (!t) return f;
-  const ns = (s: string) => (t.ns === b.ns ? s : s.replace(new RegExp("([\"'`])" + esc(b.ns) + "\\.", "g"), `$1${t.ns}.`));
+  const ns = (s: string) => (t.ns === b.ns ? s : s.replace(new RegExp(`(["'\`])${esc(b.ns)}\\.`, "g"), `$1${t.ns}.`));
   f.view = ns(f.view).replace(/mini\.ui\.setTitle\("[^"]*"\)/, `mini.ui.setTitle(${JSON.stringify(t.title)})`);
   f.worker = ns(f.worker);
   for (const w of widgetsOf(b)) {
@@ -311,7 +311,7 @@ export function tailoredFiles(b: Blueprint, t: Tailor | undefined): Files {
       const pack = JSON.parse(f.bot) as { bots?: { id?: string; title?: string; skills?: string[] }[] };
       const bot = pack.bots?.[0];
       if (bot) { bot.id = `${t.slug}-bot`; bot.title = `${t.title} bot`; bot.skills = [t.slug]; }
-      f.bot = JSON.stringify(pack, null, 2) + "\n";
+      f.bot = `${JSON.stringify(pack, null, 2)}\n`;
     } catch { /* the template is ours and parses; a broken one is left as it is */ }
   }
   return f;
@@ -321,7 +321,7 @@ export function tailoredFiles(b: Blueprint, t: Tailor | undefined): Files {
 function tailorPart(p: ManifestPart, b: Blueprint, d: Draft): ManifestPart {
   const t = d.tailor!;
   const walk = (v: unknown): unknown => {
-    if (typeof v === "string") return t.ns !== b.ns && v.startsWith(b.ns + ".") ? t.ns + v.slice(b.ns.length) : v;
+    if (typeof v === "string") return t.ns !== b.ns && v.startsWith(`${b.ns}.`) ? t.ns + v.slice(b.ns.length) : v;
     if (Array.isArray(v)) return v.map(walk);
     if (v && typeof v === "object") return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, walk(x)]));
     return v;

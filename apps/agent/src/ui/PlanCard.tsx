@@ -7,6 +7,7 @@ import { checkWords, stepsNotDone } from "../core/plan-check";
 import { stableStringify } from "../core/stall";
 import { PLAN_CHOICES, planMark, planQuestion, planStep } from "../core/team/planAsk";
 import type { Mode, PlanArtifact, PlanStep } from "../core/types";
+import { type ChecklistHelp, HelpLine } from "./common";
 import type { Controller } from "./controller";
 import { PathName } from "./PathName";
 import { useAskHere } from "./team/askHere";
@@ -53,6 +54,8 @@ export interface PlanCardProps {
   busy?: boolean;
   /** Changes are already made without asking in this chat, so there is no such choice to offer. */
   noAsk?: boolean;
+  /** The steps teammates took on, in a chat its owner shared. */
+  help?: ChecklistHelp;
   /** With it, a team can be asked what they think of a plan that isn't started. */
   c?: Controller;
 }
@@ -64,7 +67,8 @@ export function PlanCard(props: PlanCardProps) {
   return <Card key={revision} {...props} />;
 }
 
-function Card({ plan, actions = {}, busy, noAsk, c }: PlanCardProps) {
+function Card({ plan, actions = {}, busy, noAsk, help, c }: PlanCardProps) {
+  const taken = [...new Set(plan.steps.flatMap((step) => { const who = help?.on.get(step.text); return who && (who.is === "on" || who.is === "done") ? who.name : []; }))].join(" and ");
   const [sent, setSent] = useState("");
   const [checking, setChecking] = useState(false);
   const [unconfirmed, setUnconfirmed] = useState("");
@@ -158,6 +162,7 @@ function Card({ plan, actions = {}, busy, noAsk, c }: PlanCardProps) {
               {draft ? <span class="num plan-n" aria-hidden="true">{i + 1}.</span> : <Mark step={s} />}
               <div class="plan-step-body">
                 <div>{s.text}{s.stop && s.status !== "done" && <span class="muted"> · Checks with you</span>}{!draft && <span class="visually-hidden"> ({s.outcome === "partly" ? "partly done" : SPOKEN[s.status] ?? "to do"})</span>}</div>
+                {help && <HelpLine item={s} help={help} />}
                 {(s.note || (s.outcome && s.outcome !== "done")) && <div class="plan-note">{NOTE_LEAD[s.outcome ?? "done"]}{s.note}</div>}
                 {s.doubt && <div class="plan-doubt"><Icon name="warn" size={12} /><span>The agent says this is done, but {s.doubt.charAt(0).toLowerCase() + s.doubt.slice(1)} Check it.</span></div>}
               </div>
@@ -204,7 +209,7 @@ function Card({ plan, actions = {}, busy, noAsk, c }: PlanCardProps) {
               {onDrop && <MenuItem icon="x" onClick={() => { setMenu(undefined); void decide(() => onDrop(plan), "Not used. Nothing was changed.", "change"); }}>Not now</MenuItem>}
             </Popover>
           )}
-          {actions.start && <span class="plan-note">{plan.before?.length ? "Nothing more changes until you start it." : "Nothing changes until you start it."}</span>}
+          {actions.start && <span class="plan-note">{plan.before?.length ? "Nothing more changes until you start it." : "Nothing changes until you start it."}{taken && ` Start does every step, also what ${taken} took on.`}</span>}
         </div>
       )}
       {team.below}

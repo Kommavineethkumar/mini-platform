@@ -44,7 +44,7 @@ export function HyperMap() {
     if (!lit || catalog) return;
     let live = true;
     void loadCommands().then((m) => {
-      if (live) setCatalog(buildCatalog(m.PALETTE_COMMANDS, (n) => Object.prototype.hasOwnProperty.call(m.COMMANDS, n), launcherApps.peek().map((a) => ({ id: a.id, name: a.manifest.name }))));
+      if (live) setCatalog(buildCatalog(m.PALETTE_COMMANDS, (n) => Object.hasOwn(m.COMMANDS, n), launcherApps.peek().map((a) => ({ id: a.id, name: a.manifest.name }))));
     }, () => {});
     return () => { live = false; };
   }, [lit, catalog]);
@@ -79,7 +79,7 @@ export function HyperMap() {
           </div>
         </div>
       ))}
-      {!labels.length && <div class="hm-empty" aria-hidden="true">No Hyper shortcuts yet. Record one in Settings › Shortcuts.</div>}
+      {!labels.length && <div class="hm-empty" aria-hidden="true">No Hyper shortcuts yet. Record one in Settings › General › Shortcuts.</div>}
     </div>
   );
 }

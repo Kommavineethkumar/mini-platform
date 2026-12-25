@@ -73,5 +73,5 @@ it("is not offered to someone whose access is view only, since Board would refus
   await press(host.querySelector('.editor .bar [aria-label="More"]'));
   const rows = [...document.querySelectorAll('[role="menuitem"]')].map((b) => b.textContent ?? "");
   expect(rows.some((r) => r.startsWith("Add to a task…"))).toBe(false);
-  expect(rows).toContain("Open Team board");
+  expect(rows).toContain("Open Board");
 });

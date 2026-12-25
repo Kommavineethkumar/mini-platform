@@ -3,7 +3,7 @@ import { afterEach, beforeEach, expect, it } from "vitest";
 import type { CopyRoom, OpenRoom } from "../src/core/team/copy";
 import { type DeviceKv, deviceFor } from "../src/core/team/device";
 import { clearParts, type Desk, finishPart, givePart, type ListRoom, shareChat, stopSharing, suggest, sweepParts, takePart } from "../src/core/team/jobs";
-import { checkPart, helpersOf, leaveIt, type Part, partId, PARTS_ROOM, partsOf, staleParts } from "../src/core/team/parts";
+import { checkPart, type Helper, helpersOf, leaveIt, type Part, partId, PARTS_ROOM, partsOf, staleParts } from "../src/core/team/parts";
 import { chatRows, CHATS_ROOM, checkChat, newToken, type Row, type SharedChat } from "../src/core/team/shared";
 import { checkTip, TIPS_ROOM, WAITING_EACH } from "../src/core/team/tips";
 import { type Person, teamRooms } from "./teamRooms";
@@ -116,14 +116,20 @@ it("tells the owner when it is done, once, and stays theirs when that can't be t
 });
 
 it("tells which line of the owner's own checklist someone is on, by the words the team has", () => {
-  const part = (name: string, is: Part["is"]) => ({ by: { id: name, name }, is }) as Part, asked: string[] = [];
+  const part = (name: string, is: Helper["is"]) => ({ name, is }), asked: string[] = [];
   const at = (chat: string, text: string) => { asked.push(text); return text === HALL ? part("Ben", chat === "two" ? "on" : "done") : text === "Tell Mia" ? part("Vic", "done") : undefined; };
   const key = "sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123456789", list = [{ text: HALL, status: "pending" }, { text: "Tell Mia", status: "done" }, { text: " ", status: "pending" }, { text: `Try ${key}`, status: "blocked" }];
-  expect([...helpersOf(list, ["one", "two"], at)]).toEqual([[HALL, { name: "Ben", is: "on" }]]);
+  expect([...helpersOf(list, ["one", "two"], at)]).toEqual([[HALL, { name: "Ben", is: "on", chat: "two" }]]);
   expect(helpersOf(list, ["one"], at).get(HALL)?.is).toBe("done");
+  // Someone who was asked is said before someone who can't, and neither before one who has it.
+  const said = (chat: string) => chat === "one" ? part("Vic", "no") : chat === "two" ? part("Ben", "asked") : part("Mia", "done");
+  expect(helpersOf(list, ["one", "two"], said).get(HALL)).toEqual({ name: "Ben", is: "asked", chat: "two" });
+  expect(helpersOf(list, ["one", "two", "six"], said).get(HALL)?.name).toBe("Mia");
   expect(helpersOf(list, [], at).size).toBe(0);
   expect(asked.join()).not.toContain(key);
   expect(leaveIt(HALL, "Ben")).toBe("Ben is doing “Book the hall” on the checklist. Leave that part to Ben and go on with the rest.");
+  expect(leaveIt(HALL, "Ben", "plan")).toBe("Ben is doing “Book the hall” in the plan. Leave that part to Ben and go on with the rest.");
+  expect(leaveIt(HALL, "Ben", "draft")).toBe("Ben is doing “Book the hall”. Take that step out of the plan and show me the plan again. Don't start it yet.");
 });
 
 it("goes with the chat, from the owner's device and from their own", async () => {

@@ -1,4 +1,5 @@
 // Pure note logic shared by the worker (headless actions) and the UI. Imports types only: it is bundled into worker.js.
+import { NOTE_LINE } from "./facts/footnotes";
 import type { LauncherAnswer } from "@mini/types";
 import type { DatedTodo } from "./todos/model";
 import type { TickedTodo } from "./todos/ticked";
@@ -81,7 +82,7 @@ export const LISTED = 200;
 export const LISTED_MOST = 2000;
 
 export type NotesActions = {
-  "notes.create.v1": { input: { text: string; pinned?: boolean; kind?: NoteKind; expectedWorkspace?: string; url?: string; sourceTitle?: string; app?: string; kinFrom?: string; kinPage?: string; back?: { view: string; params: Record<string, unknown> }; forkOf?: string; kinSource?: NoteSource }; output: { id: string; note: NoteView; undo?: UndoHint; /** Where it went, when a team’s place is open. */ message?: string } };
+  "notes.create.v1": { input: { text: string; pinned?: boolean; kind?: NoteKind; expectedWorkspace?: string; url?: string; sourceTitle?: string; app?: string; kinFrom?: string; kinPage?: string; back?: { view: string; params: Record<string, unknown> }; forkOf?: string; kinSource?: NoteSource }; output: { id: string; note: NoteView; /** This chat had made it already, so nothing was added. */ already?: true; undo?: UndoHint | null; /** Where it went, when a team’s place is open. */ message?: string } };
   "notes.list.v1": { input: { pinned?: boolean; kind?: NoteKind; limit?: number; total?: boolean } | undefined; output: { notes: NoteView[]; total?: number } };
   "notes.search.v1": { input: { query: string; kind?: NoteKind; limit?: number }; output: { notes: SearchHit[] } };
   "notes.get.v1": { input: { id: string; expectedWorkspace?: string }; output: { note: NoteView } };
@@ -159,7 +160,7 @@ export const undoRestore = (n: Pick<Note, "id" | "text" | "updatedAt">): UndoHin
  * the note is still as the change left it. Null when no kept version holds that text (an edit inside a burst keeps none).
  */
 export function undoText(revs: readonly Revision[], before: string, after: Pick<Note, "id" | "text" | "updatedAt">): UndoHint | null {
-  const rev = [...revs].reverse().find((r) => r.text === before);
+  const rev = [...revs].reverse().find((r) => r?.text === before);
   if (!rev || before === after.text) return null;
   return { action: "notes.revisions.restore.v1", input: { id: after.id, revisionId: rev.id, expectedUpdatedAt: after.updatedAt }, title: `Put back “${titleOf(before)}” as it was` };
 }
@@ -383,7 +384,7 @@ export function previewOf(text: string, max = 110): string {
   return flatten(text, max);
 }
 
-/** `previewOf`, stopping after the first line at which `enough` is content with the plain text so far. */
+/** `previewOf` (what stands behind a figure is drawn under the note, so it is no part of it), stopping after the first line at which `enough` is content with the plain text so far. */
 function flatten(text: string, max: number, enough?: (soFar: string) => boolean): string {
   const first = text.search(/\S/);
   // Pictures above the title: the text after it starts under the title's own line.
@@ -394,7 +395,7 @@ function flatten(text: string, max: number, enough?: (soFar: string) => boolean)
   for (let at = end + 1; at < text.length;) {
     const next = text.indexOf("\n", at);
     const stop = next < 0 ? text.length : next;
-    const raw = text.slice(at, stop), line = isPictureLine(raw) || CODE_FENCE.test(raw) ? "" : plainLine(raw), isItem = LIST_LINE.test(raw);
+    const raw = text.slice(at, stop), line = isPictureLine(raw) || CODE_FENCE.test(raw) || NOTE_LINE.test(raw.trimEnd()) ? "" : plainLine(raw), isItem = LIST_LINE.test(raw);
     if (line) {
       // A heading runs into what is under it otherwise: "Before we go: Book the hotel".
       preview = joinPlain(heading && /[\p{L}\p{N})]$/u.test(preview) ? `${preview}:` : preview, line, item && isItem);

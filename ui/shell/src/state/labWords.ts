@@ -167,7 +167,7 @@ export const LAB_WORDS: Readonly<Record<string, readonly string[]>> = {
   focusdim: ["Focus dims the world", "Focus block", "Dim other panes", "One pane lit", "Hold notifications"],
   focusframe: ["Focus a frame", "Isolate a frame"],
   focusgoal: ["A focus goal for the week", "Focus goal", "Weekly goal", "Hours to focus this week", "Am I on track this week", "Focus target"],
-  focustasks: ["Start from your tasks", "Focus on a task", "Team board tasks in focus", "Tasks due soon", "Open task after focus", "What to work on"],
+  focustasks: ["Start from your tasks", "Focus on a task", "Board tasks in focus", "Tasks due soon", "Open task after focus", "What to work on"],
   foldercheckpoint: ["Keep a folder as it is now", "Keep a folder", "Folder checkpoint", "Folder snapshot", "Folder backup", "Put a folder back", "Restore a folder", "What changed in a folder", "Undo an agent's changes"],
   foldernote: ["A folder's own notes", "Folder notes", "README", "About this folder"],
   foldersetup: ["Start a folder the way you always do", "Folder template", "Project folder structure", "New project folder", "Copy folder structure"],

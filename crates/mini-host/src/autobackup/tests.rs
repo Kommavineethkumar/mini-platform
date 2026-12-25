@@ -268,6 +268,24 @@ fn a_damaged_vault_stops_the_backups_and_the_earlier_ones_stay() {
     assert_eq!(std::fs::read(profile.join("vault/vault.json.enc")).unwrap(), damaged, "and the file is as it was");
 }
 
+#[test]
+fn it_holds_the_look_the_settings_the_skills_and_the_pictures_too() {
+    let f = Fx::new();
+    let s = f.state();
+    s.store.setting_set("appearance.mode", &json!("dark")).unwrap();
+    s.store.setting_set("remote.enabled", &json!(true)).unwrap();
+    let skill = f.dir.path().join("profile/skills/triage");
+    std::fs::create_dir_all(&skill).unwrap();
+    std::fs::write(skill.join("SKILL.md"), "---\nname: triage\ndescription: Sort the mail\n---\n\nRead it first.\n").unwrap();
+    let f = f.on(json!({}));
+    assert!(made(f.auto.look()));
+    let doc = f.open(&f.names()[0], &BackupSecret::Passphrase("correct horse battery"));
+    let keys: Vec<&str> = doc["settings"].as_array().unwrap().iter().filter_map(|r| r["key"].as_str()).collect();
+    assert!(keys.contains(&"appearance.mode") && !keys.contains(&"remote.enabled"), "{keys:?}");
+    assert_eq!(doc["skills"].as_array().map(Vec::len), Some(1));
+    assert!(doc["installed"].is_array(), "{doc}");
+}
+
 // ---------------------------------------------------------------- the folder
 
 #[test]

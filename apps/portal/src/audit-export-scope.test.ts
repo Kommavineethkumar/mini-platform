@@ -21,7 +21,7 @@ afterEach(() => { render(null, root); fixture.link = {}; vi.resetAllMocks(); });
 const paint = () => act(async () => { render(h(Audit, {}), root); });
 const button = (label: string) => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === label)!;
 
-it("never downloads or copies an old account's export after switching accounts on the same organization ID", async () => {
+it("never downloads or copies an old account's export after switching accounts on the same organisation ID", async () => {
   fixture.account = "first";
   const row = { id: "reviewed-event", action: "fixture.account.first", at: Date.now(), actorKind: "system", targetKind: "fixture", targetId: "one" };
   fixture.list.mockImplementation(async () => fixture.account === "first" ? [row] : []);

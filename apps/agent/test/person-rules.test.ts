@@ -7,7 +7,7 @@ import { bookedAt, judgeCall, kindsOf, namesPerson } from "../src/core/person-ru
 import { soundsLikeRule } from "../src/core/person-rule-cue";
 import { checkWords, readRule } from "../src/core/person-rule-words";
 import { RULES_UNREADABLE } from "../src/core/person-rule-run";
-import { changeRules, loadRules, loadUses, readCheck, readRules, RULE_LIMITS, RULES_KEY, rulesBlock, rulesNamed, type PersonRule, type RuleCheck } from "../src/core/person-rules";
+import { changeRules, loadRules, loadUses, readCheck, readRules, RULE_LIMITS, RULES_KEY, rulesBlock, rulesNamed, type PersonRule } from "../src/core/person-rules";
 import { RunGuard } from "../src/core/guard";
 import { MemoryKv } from "../src/core/store";
 import type { ActionInfo } from "../src/core/types";
@@ -15,7 +15,6 @@ import { FakePlatform, action, done, opts, text, tool } from "./fake";
 
 const APPS = [{ id: "dev.mini.notes", name: "Notes" }, { id: "dev.mini.bills", name: "Bills" }, { id: "dev.mini.mail", name: "Mail" }];
 const said = (t: string) => { const r = readRule(t, APPS); return r.is === "check" ? checkWords(r.check) : r.is; };
-const checkOf = (t: string): RuleCheck => { const r = readRule(t, APPS); if (r.is !== "check") throw new Error(`${t}: ${r.is}`); return r.check; };
 const rule = (t: string, id = "r1", more: Partial<PersonRule> = {}): PersonRule => { const r = readRule(t, APPS); return { id, text: t, on: true, at: 1, ...(r.is === "check" ? { check: r.check } : {}), ...more }; };
 /** Tuesday 6 January 2026, 14:00 on the person's clock (UTC in these tests). */
 const NOW = Date.UTC(2026, 0, 6, 14, 0);

@@ -140,7 +140,10 @@ async function listKeys(ctx: WorkerCtx, prefix = KEY_PREFIX): Promise<string[]> 
   return r.keys.filter((k): k is string => typeof k === "string");
 }
 
-const isNote = (n: unknown): n is Note => !!n;
+/** One whose words cannot be read (cut short, or written by a newer Notes) is left out of every list, so it never hides the rest. */
+const isNote = (n: unknown): n is Note => typeof (n as Note | null | undefined)?.text === "string";
+/** What is about to be written over must have been read: what was not is left as it is, and the person is told. */
+const unread = (what: string) => Object.assign(new Error(`${what} could not be read. Nothing was changed, and what was kept is still there. An update of Notes, or a backup, may bring it back.`), { code: "conflict" });
 /** Whether a note passes a `kind` filter: any note when none was asked for. */
 const ofKind = (n: Note, kind: NoteKind | undefined): boolean => kind === undefined || kindOf(n) === kind;
 
@@ -186,7 +189,9 @@ async function eachWindow(read: ReturnType<typeof manyReader>, { keys, have }: O
 const kv = {
   get: async (ctx: WorkerCtx, id: string, expectedWorkspace?: string): Promise<Note | null> => {
     const r = await ctx.cap<{ value?: Note | null }>("storage.kv", expectedWorkspace === undefined ? "get" : "getGuarded", { key: KEY_PREFIX + id, expectedWorkspace });
-    return r?.value ?? null;
+    const note = r?.value ?? null;
+    if (note !== null && !isNote(note)) throw unread("That note");
+    return note;
   },
   set: (ctx: WorkerCtx, n: Note, expectedWorkspace?: string) => ctx.cap("storage.kv", expectedWorkspace === undefined ? "set" : "setGuarded", { key: KEY_PREFIX + n.id, value: n, expectedWorkspace }),
 };
@@ -225,11 +230,21 @@ async function indexedLive(ctx: WorkerCtx, order: DocumentOrder, limit: number, 
   const notes: Note[] = [];
   for (const row of rows) {
     const n = got.get(row.key) as Note | undefined;
-    if (!n || n.id !== row.key.slice(KEY_PREFIX.length) || isTrashed(n)
+    if (!isNote(n) || n.id !== row.key.slice(KEY_PREFIX.length) || isTrashed(n)
         || n.pinned !== row.pinned || n.updatedAt !== row.updatedAt || !ofKind(n, kind)) return undefined;
     notes.push(n);
   }
   return { notes, total: page.total };
+}
+
+/** How long a chat's own note stands in for the same one asked for again. A job that writes the same words every day still gets its note. */
+const SAME_NOTE_MS = 12 * 60 * 60 * 1000;
+/** The note this chat made a while ago with exactly these words, still as it was made. Looked for among the notes changed last; when they cannot be read, a second note is the lesser harm. */
+async function madeAlready(ctx: WorkerCtx, text: string, kind: NoteKind, by: NoteSource, now: number): Promise<Note | undefined> {
+  try {
+    const { notes } = (await indexedLive(ctx, "updated", 30, false)) ?? (await newestLive(ctx, 30, false));
+    return notes.find((n) => n.text === text && kindOf(n) === kind && n.madeBy?.id === by.id && n.madeBy.appId === by.appId && now - n.createdAt < SAME_NOTE_MS);
+  } catch (e) { ctx.log("same note not looked for", String((e as Error)?.message ?? e)); return undefined; }
 }
 
 /**
@@ -369,9 +384,12 @@ async function search(ctx: WorkerCtx, query: string, limit: number, kind?: NoteK
 
 /** Each note's earlier versions: one key per note, a bounded list, guarded like the note itself. */
 const revs = {
+  stored: async (ctx: WorkerCtx, id: string, expectedWorkspace?: string): Promise<unknown> =>
+    (await ctx.cap<{ value?: unknown }>("storage.kv", expectedWorkspace === undefined ? "get" : "getGuarded", { key: REV_PREFIX + id, expectedWorkspace }))?.value ?? null,
+  /** Those that can be read. `keep` writes on what is stored, so one that cannot be read stays among them. */
   get: async (ctx: WorkerCtx, id: string, expectedWorkspace?: string): Promise<Revision[]> => {
-    const r = await ctx.cap<{ value?: Revision[] | null }>("storage.kv", expectedWorkspace === undefined ? "get" : "getGuarded", { key: REV_PREFIX + id, expectedWorkspace });
-    return Array.isArray(r?.value) ? r.value : [];
+    const list = await revs.stored(ctx, id, expectedWorkspace);
+    return Array.isArray(list) ? list.filter((r): r is Revision => typeof r?.id === "string" && typeof r.text === "string") : [];
   },
   set: (ctx: WorkerCtx, id: string, list: Revision[], expectedWorkspace?: string) => ctx.cap("storage.kv", expectedWorkspace === undefined ? "set" : "setGuarded", { key: REV_PREFIX + id, value: list, expectedWorkspace }),
   /**
@@ -381,7 +399,8 @@ const revs = {
    */
   async keep(ctx: WorkerCtx, prev: Note, nextText: string, expectedWorkspace?: string, force = false, always = false): Promise<Revision[] | null> {
     try {
-      const list = await revs.get(ctx, prev.id, expectedWorkspace);
+      const list = await revs.stored(ctx, prev.id, expectedWorkspace) ?? [];
+      if (!Array.isArray(list)) throw unread("The earlier versions of this note");
       const next = recordRevision(list, prev, nextText, Date.now(), { force: force || always });
       if (next) await revs.set(ctx, prev.id, next, expectedWorkspace);
       return next ?? list;
@@ -610,6 +629,9 @@ async function createNote(input: NotesActions["notes.create.v1"]["input"], ctx: 
   // What it is: the kind asked for; else a copy is what its original is; else a capture that names a web page (its
   // `url`, or the Browser tab it was saved from) is a clip; else a plain note, which stores no `kind` at all.
   const kind = asked ?? (original ? kindOf(original) : source || /^https?:/i.test(safeUrl(input.url) ?? "") ? "clip" : "note");
+  // The same note asked for again in the same chat: one is enough, and it stays as it is.
+  const there = id === undefined && madeBy && !forkedFrom ? await madeAlready(ctx, text, kind, madeBy, now) : undefined;
+  if (there) return { id: there.id, note: view(there), already: true, undo: null };
   const note = withKind<Note>({ id: id ?? newId(now), text, pinned: input.pinned === true, createdAt: now, updatedAt: now, ...(source ? { source } : {}), ...(madeBy ? { madeBy } : {}), ...(forkedFrom ? { forkedFrom } : {}) }, kind);
   // "Kept about this": a note jotted in Notes' own panel about a chat cites that chat (about/source.ts).
   if (!note.source) { const about = aboutSource((input as { aboutChat?: unknown })?.aboutChat, ctx.actor); if (about) note.source = about; }
@@ -853,7 +875,8 @@ const worker: WorkerActions<NotesActions> = withWholeText(defineWorker<NotesActi
     const cur = await kv.get(ctx, requireId(input?.id), input.expectedWorkspace);
     if (!cur) throw noNote(input.id);
     if (isTrashed(cur)) throw inTrash("That note is in Trash, so it can't be copied. Restore it first.");
-    return worker["notes.create.v1"]({ text: copiedText(cur.text, ask), kind: kindOf(cur), ...(input.expectedWorkspace === undefined ? {} : { expectedWorkspace: input.expectedWorkspace }) }, ctx);
+    const made = await worker["notes.create.v1"]({ text: copiedText(cur.text, ask), kind: kindOf(cur), ...(input.expectedWorkspace === undefined ? {} : { expectedWorkspace: input.expectedWorkspace }) }, ctx);
+    return { id: made.id, note: made.note, ...(made.undo ? { undo: made.undo } : {}) };
   },
   /** The notes nobody has changed for a while, the longest first (unchanged.ts). The whole library, a window at a time; read only. */
   async "notes.unchanged.v1"(input, ctx) {

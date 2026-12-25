@@ -347,3 +347,19 @@ it("an answer reads under its question at a glance, in the Round-up and in the g
   expect(round.querySelector("h3:last-of-type")?.getAttribute("dir")).toBe("auto");
   expect(document.body.textContent).not.toContain("# Check-in");
 });
+
+it("closes the change of them once its writer may only look, unless something new is written in it", async () => {
+  const lose = () => inRoom(() => { room.readOnly = true; room.say("access", {}); });
+  await ask([help]);
+  await mount(App);
+  await unfold();
+  await click("Change questions");
+  expect(inputs()).toHaveLength(1);
+  await lose();
+  expect(inputs()).toHaveLength(0);
+  await inRoom(() => { room.readOnly = false; room.say("access", {}); });
+  await click("Change questions");
+  await put(must(inputs()[0], "first"), "What did you learn?");
+  await lose();
+  expect(inputs()[0]?.value).toBe("What did you learn?");
+});

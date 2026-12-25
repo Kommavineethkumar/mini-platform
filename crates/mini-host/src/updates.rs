@@ -758,7 +758,7 @@ async fn recover_rollout_version(state: &S, account: &str, current: &InstalledAp
     let dir = apps::unpack(state, &pkg)?;
     let mut previous = installed.clone();
     previous.version = version.to_string();
-    previous.manifest = pkg.manifest;
+    previous.manifest = pkg.manifest.into();
     previous.sha256 = pkg.sha256;
     previous.dir = dir;
     if let Err(why) = start_check(&previous) {
@@ -1616,7 +1616,7 @@ mod tests {
         }
         let mut old = state.store.app_get(&ids[0], &user).unwrap().unwrap();
         old.version = "0.0.1".into();
-        old.manifest.version = "0.0.1".into();
+        std::sync::Arc::make_mut(&mut old.manifest).version = "0.0.1".into();
         state.store.app_upsert(&old).unwrap();
         ids
     }
@@ -1672,7 +1672,7 @@ mod tests {
         seed(&state, &ctx);
         let user = Scope { kind: mini_contract::ScopeKind::User, id: None };
         let mut old = state.store.app_get(&ids[0], &user).unwrap().unwrap();
-        old.manifest.capabilities.retain(|c| AUTO_GRANTED.contains(&c.id.as_str()));
+        std::sync::Arc::make_mut(&mut old.manifest).capabilities.retain(|c| AUTO_GRANTED.contains(&c.id.as_str()));
         state.store.app_upsert(&old).unwrap();
         out.push(json!(prepared_entries(&state, &ctx, None).await.unwrap()));
         out.push(mask(list(&state, &ctx).await.unwrap()));
@@ -1967,7 +1967,7 @@ mod tests {
         assert_eq!(offered(list(&state, &ctx).await.unwrap()), vec![json!(id)]);
         let mut app = state.store.app_get(&id, &user).unwrap().unwrap();
         app.version = current.as_str().unwrap().into();
-        app.manifest.version = app.version.clone();
+        std::sync::Arc::make_mut(&mut app.manifest).version = app.version.clone();
         state.store.app_upsert(&app).unwrap();
         assert_eq!(state_of(prepared_entries(&state, &ctx, None).await.unwrap(), &id), (json!(true), current, json!(false)));
         assert!(offered(list(&state, &ctx).await.unwrap()).is_empty());
@@ -1995,7 +1995,7 @@ mod tests {
         }
         let mut old = state.store.app_get(PACK, &user).unwrap().unwrap();
         old.version = "0.0.1".into();
-        old.manifest.version = "0.0.1".into();
+        std::sync::Arc::make_mut(&mut old.manifest).version = "0.0.1".into();
         state.store.app_upsert(&old).unwrap();
         set_person_policy(&state, PACK, Policy::AutoSafe).unwrap();
 
@@ -2057,7 +2057,7 @@ mod tests {
         std::fs::write(old_dir.join(".sha256"), "").unwrap();
         std::fs::create_dir_all(&new_dir).unwrap();
         let mut prev = InstalledApp { id: "example".into(), version: "1".into(), manifest: Default::default(), scope: scope.clone(), enabled: true, required: false, source: "portal:account".into(), sha256: String::new(), installed_at: 0, dir: old_dir.clone() };
-        prev.manifest.capabilities.push(mini_contract::CapabilityRequest { id: "host.process".into(), reason: String::new(), constraints: Map::new() });
+        std::sync::Arc::make_mut(&mut prev.manifest).capabilities.push(mini_contract::CapabilityRequest { id: "host.process".into(), reason: String::new(), constraints: Map::new() });
         let mut current = prev.clone();
         current.version = "2".into();
         current.dir = new_dir;

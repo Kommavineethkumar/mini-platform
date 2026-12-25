@@ -985,6 +985,7 @@
       "output": {
         "type": "object",
         "properties": {
+          "already": {"type": "boolean", "description": "It was there already, so nothing was added. undo is null then."},
           "person": {
             "type": "object",
             "properties": {
@@ -1050,7 +1051,7 @@
             ]
           },
           "undo": {
-            "type": "object",
+            "type": ["object", "null"],
             "description": "How to take this change back: one of this app's own actions and its input, with what it does in a line.",
             "properties": {
               "action": {
@@ -1113,6 +1114,7 @@
       "output": {
         "type": "object",
         "properties": {
+          "already": {"type": "boolean", "description": "It was there already, so nothing was added. undo is null then."},
           "person": {
             "type": "object",
             "properties": {
@@ -1178,7 +1180,7 @@
             ]
           },
           "undo": {
-            "type": "object",
+            "type": ["object", "null"],
             "description": "How to take this change back: one of this app's own actions and its input, with what it does in a line.",
             "properties": {
               "action": {
@@ -1809,6 +1811,7 @@
       "output": {
         "type": "object",
         "properties": {
+          "already": {"type": "boolean", "description": "It was there already, so nothing was added. undo is null then."},
           "person": {
             "type": "object",
             "properties": {
@@ -1874,7 +1877,7 @@
             ]
           },
           "undo": {
-            "type": "object",
+            "type": ["object", "null"],
             "description": "How to take this change back: one of this app's own actions and its input, with what it does in a line.",
             "properties": {
               "action": {
@@ -3459,8 +3462,8 @@
     },
     {
       "id": "keepintouch.launcher.find.v1",
-      "title": "Find a person in the launcher",
-      "description": "People as a screen of Mini's launcher. To find someone, use keepintouch.people.search.v1. Phone numbers and email addresses are only on it for the person themselves.",
+      "title": "Find a person in the command bar",
+      "description": "People as a screen of Mini's command bar. To find someone, use keepintouch.people.search.v1. Phone numbers and email addresses are only on it for the person themselves.",
       "input": {
         "type": "object",
         "properties": {

@@ -204,7 +204,7 @@ function NeedsYou({ inst, state, preview }: { inst: Instance; state: WState; pre
     {!data.ok && (data.reason === "forbidden"
       ? <EmptyPanel size="compact" fill icon={null} title="Dashboard can't list your waiting requests yet. Open Requests to see them." action={{ label: "Open Requests", onClick: () => openRequests() }} />
       : <div class="failed" role="alert"><span class="e-ic bad"><Icon name="warn" size={16} /></span><div class="e-tx">{data.message}</div><button type="button" class="btn sm" onClick={() => store.refresh(inst.id)}>Retry</button></div>)}
-    {!count && data.ok && <EmptyPanel size="compact" fill icon="check" title="All clear. No requests to decide." />}
+    {!count && data.ok && <EmptyPanel size="compact" fill icon="check" title="No requests to decide" />}
     {count > 0 && <div class="wv-main dash-scroll" ref={inboxScroller} onFocusIn={() => setKeysHint(true)}
       onFocusOut={(e) => { if (!(e.relatedTarget instanceof Node && e.currentTarget.contains(e.relatedTarget))) setKeysHint(false); }}><ul class="list ny" role="list">
       {requests.map((r, i) => <li class={`li ny-i${selected === i ? " inbox-selected" : ""}`} key={r.id} aria-current={selected === i ? "true" : undefined} onClick={() => setSelected(i)} onFocusIn={() => setSelected(i)}>
@@ -222,7 +222,7 @@ function NeedsYou({ inst, state, preview }: { inst: Instance; state: WState; pre
     </ul></div>}
     <p class="sr" role="status">{said}</p>
     {count > 0 && keysHint && <p class="muted org-note">j/k or ↑/↓ select · a allow once at low risk · d don't allow · Enter/o open</p>}
-    {!inline.on && requests.length > 0 && <p class="muted org-note ny-note" role="note">{inline.lockedByOrg ? "Your organization asks you to decide requests in Requests, where you see the whole request." : "You chose to decide requests in Requests."}</p>}
+    {!inline.on && requests.length > 0 && <p class="muted org-note ny-note" role="note">{inline.lockedByOrg ? "Your organisation asks you to decide requests in Requests, where you see the whole request." : "You chose to decide requests in Requests."}</p>}
     {(data.ok || data.reason !== "forbidden") && <div class="wv-foot"><LinkButton tone="muted" trailingIcon="right" onClick={() => openRequests()}>Open Requests</LinkButton></div>}
   </div>;
 }

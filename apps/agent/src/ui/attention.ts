@@ -30,7 +30,8 @@ export const botOwned = (chat: { bot?: boolean; mailOf?: string; workOf?: string
 /** The toast for a run that just settled, or undefined when the person needs no telling. */
 export function settledToast(run: Run, ctx: SettleContext): SettledToast | undefined {
   if (ctx.visible || ctx.bot || run.parentRunId) return undefined;
-  if (run.status === "waiting" && ctx.was === "running") return { text: `${run.title} needs you.`, error: false, runId: run.id };
+  // A step that waits on a request has the shell's own toast, with the answer on it: a second one would only say that again.
+  if (run.status === "waiting" && ctx.was === "running") return run.steps?.some((s) => s.status === "waiting" && s.request) ? undefined : { text: `${run.title} needs you.`, error: false, runId: run.id };
   if (ctx.was !== "running" && ctx.was !== "waiting") return undefined;
   if (run.status === "error") return { text: `${run.title} failed. Open it to see why.`, error: true, runId: run.id };
   if (run.status === "stopped") return { text: `${run.title} stopped.`, error: false, runId: run.id };

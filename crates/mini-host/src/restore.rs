@@ -8,6 +8,11 @@
 //! * `POST /data/restore/undo` takes the last restore back (the list is kept by `mini_store::restore_undo`).
 //! * `GET /data/backup` says when a backup was last made and which restore can be undone.
 //!
+//! Beside the data of apps a file can hold settings, the list of installed apps, the person's own skills and the pictures Mini
+//! keeps for apps (`backup/carried.rs`, `backup/pictures.rs`). Settings here stay; on a Mini that is still as it was
+//! installed the backup's come over. Apps are only named: the person installs them, each with its own review. The workspace
+//! the backup was made in can come into the one the person is in (`backup/place.rs`).
+//!
 //! App data is kept in the shape of a data version (Task 13, ruling 29). An app whose data in the backup is in another
 //! shape than its data here is left out, because no version could read the mix; so is one whose data is being moved to a
 //! new version right now. The answer names it with a reason a person can act on.
@@ -15,6 +20,8 @@
 //! Who: as for a backup (`backup.rs`). The CLI's approval is bound to the file and to the choices.
 
 use crate::auth::Caller;
+use crate::backup::place::{self, Place, Target};
+use crate::backup::{carried, pictures};
 use crate::backup::{app_of, as_backup_secret, blocking, file_bytes, kv_len, secret_of, section_digest, this_computer, Secret, DOC_FORMAT, DOC_VERSION, LAST_AT, MAX_UPLOAD, SECTIONS};
 use crate::dataapi::{release_gate, Gate};
 use crate::error::{forbidden, ApiError, ApiResult};
@@ -25,7 +32,7 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use mini_contract::{now_ms, ActivityEvent, ApprovalRequest, ErrorCode, Event, MiniError, MiniResult, ScopeKind};
 use mini_seal::backup;
-use mini_store::{HistoryEntry, LocalWorkspace, RestoreDone, RestoreInput, RestoreOptions, RestoreRow, RestoreTable, RowState, UndoRecord, UNDO_KEEP_MS, UNDO_MAX_BYTES};
+use mini_store::{HistoryEntry, LocalWorkspace, RestoreDone, RestoreInput, RestoreOptions, RestoreRow, RestoreTable, RestoredFile, RowState, UndoRecord, UNDO_KEEP_MS, UNDO_MAX_BYTES};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
@@ -54,6 +61,7 @@ struct Choice {
     sections: Option<BTreeSet<String>>,
     newer_wins: bool,
     without_way_back: bool,
+    into: Target,
 }
 
 impl Choice {
@@ -80,7 +88,7 @@ impl Choice {
             None if b["whenDifferent"].is_null() => false,
             _ => return Err(ApiError(MiniError::invalid("`whenDifferent` is \"keep\" or \"newer\"."))),
         };
-        Ok(Choice { apps: names("apps")?, sections, newer_wins, without_way_back: b["withoutWayBack"] == true })
+        Ok(Choice { apps: names("apps")?, sections, newer_wins, without_way_back: b["withoutWayBack"] == true, into: into_of(b)? })
     }
 
     fn section(&self, name: &str) -> bool {
@@ -100,11 +108,26 @@ impl Choice {
     fn summary(&self) -> String {
         let what = if self.newer_wins { "adds to what is here, and replaces what is older here with the backup's newer copy" } else { "adds to what is here and replaces nothing" };
         let end = if self.without_way_back { ". It may not be possible to undo this" } else { "" };
-        format!("Restore your data from a Mini backup ({what}){end}")
+        let place = match self.into {
+            Target::Own => "",
+            Target::Here => ". It goes into the workspace you are in",
+            Target::Auto => ". On a new Mini it goes into the workspace you are in",
+        };
+        format!("Restore your data from a Mini backup ({what}){place}{end}")
     }
 
     fn bind(&self, file: &str) -> Value {
-        json!({ "restore": file, "apps": self.apps, "sections": self.sections, "newer": self.newer_wins, "withoutWayBack": self.without_way_back })
+        json!({ "restore": file, "apps": self.apps, "sections": self.sections, "newer": self.newer_wins, "withoutWayBack": self.without_way_back, "into": format!("{:?}", self.into) })
+    }
+}
+
+fn into_of(b: &Value) -> Result<Target, ApiError> {
+    match b["into"].as_str() {
+        None if b["into"].is_null() => Ok(Target::Own),
+        Some("own") => Ok(Target::Own),
+        Some("here") => Ok(Target::Here),
+        Some("auto") => Ok(Target::Auto),
+        _ => Err(ApiError(MiniError::invalid("`into` is \"own\", \"here\" or \"auto\"."))),
     }
 }
 
@@ -127,10 +150,13 @@ fn group_of(namespace: &str) -> Group<'_> {
 // ---------------------------------------------------------------- opening the file
 
 /// Open and check. Blocking (Argon2id for a passphrase). A wrong secret, a damaged file or a newer one ends here.
-fn open(s: &S, bytes: &[u8], secret: &Secret) -> MiniResult<Value> {
+fn open(s: &S, bytes: Vec<u8>, secret: &Secret) -> MiniResult<Value> {
     ready(s)?;
-    let plain = backup::open(bytes, &as_backup_secret(secret)).map_err(map)?;
+    let plain = backup::open(&bytes, &as_backup_secret(secret)).map_err(map)?;
+    // Each step lets go of the one before it: the file, its text and its values would be several times the backup's size together.
+    drop(bytes);
     let doc: Value = serde_json::from_slice(&plain).map_err(|_| MiniError::new(ErrorCode::InvalidInput, "This backup opened but its contents are not readable. It may be damaged.").with_detail(json!({ "reason": "bad_backup" })))?;
+    drop(plain);
     check_doc(&doc)?;
     Ok(doc)
 }
@@ -153,7 +179,7 @@ fn check_doc(doc: &Value) -> MiniResult<()> {
     }
     match doc["version"].as_u64() {
         Some(v) if v > DOC_VERSION => return Err(MiniError::new(ErrorCode::InvalidInput, "This backup was made by a newer version of Mini. Update Mini to restore it.").with_detail(json!({ "reason": "backup_too_new" }))),
-        Some(2) if !doc["workspaces"].is_array() => return Err(bad_backup("the local workspaces section is missing or is not a list")),
+        Some(2..) if !doc["workspaces"].is_array() => return Err(bad_backup("the local workspaces section is missing or is not a list")),
         Some(1..=DOC_VERSION) => {}
         _ => return Err(bad_backup("no supported document version")),
     }
@@ -256,7 +282,7 @@ struct Names {
 
 impl Names {
     fn new(s: &S, doc: &Value) -> Names {
-        let here = s.store.app_list().unwrap_or_default().into_iter().map(|a| (a.id, a.manifest.name)).collect();
+        let here = s.store.app_list().unwrap_or_default().into_iter().map(|a| (a.id, a.manifest.name.clone())).collect();
         let file = doc["appNames"]
             .as_object()
             .into_iter()
@@ -347,11 +373,12 @@ fn vault_locked(message: &str) -> MiniError {
 
 // ---------------------------------------------------------------- preview
 
-async fn preview_route(State(s): State<S>, c: Caller, Json(b): Json<Value>) -> ApiResult<axum::response::Response> {
+async fn preview_route(State(s): State<S>, c: Caller, Json(mut b): Json<Value>) -> ApiResult<axum::response::Response> {
     use axum::response::IntoResponse;
-    let bytes = file_bytes(&b)?;
+    let bytes = file_bytes(&mut b)?;
     // Header first: a file that is not a backup (or too new) should not raise an approval.
     backup::inspect(&bytes).map_err(|e| ApiError(map(e)))?;
+    let into = into_of(&b)?;
     let bind = json!({ "look": file_mark(&bytes) });
     let via = match release_gate(&s, &c, &b, "data.restore.preview", "Look inside a Mini backup (names of apps and workspaces, and counts; nothing is restored)", "Look inside a backup", bind, false).await? {
         Gate::Pending(r) => return Ok(r),
@@ -359,7 +386,7 @@ async fn preview_route(State(s): State<S>, c: Caller, Json(b): Json<Value>) -> A
     };
     let secret = secret_of(&b)?;
     let st = s.clone();
-    let seen = blocking(move || preview(&st, &open(&st, &bytes, &secret)?)).await?;
+    let seen = blocking(move || preview(&st, open(&st, bytes, &secret)?, into)).await?;
     if via.is_some() {
         s.log(&c.actor, None, "data.restore.preview", Some("data.restore.preview"), "Looked inside a backup", "ok", json!({ "via": via }), None, None);
     }
@@ -378,10 +405,37 @@ struct Counts {
     here_newer: usize,
 }
 
+/// Put the backup's main workspace into the one here, when that was chosen. Answers what there was to choose.
+fn placed(s: &S, doc: &mut Value, into: Target) -> MiniResult<(Place, bool)> {
+    let place = place::place(s, doc)?;
+    let here = place.here(into);
+    if let (true, Some(from), Some(to)) = (here, &place.from, &place.to) {
+        place::bring_into(doc, &from.id, &to.id)?;
+    }
+    Ok((place, here))
+}
+
+/// The rows that name a picture which gets a new name here, with that name in them.
+fn renamed_rows(rows: &[RestoreRow<'_>], plan: &pictures::Plan<'_>) -> Vec<(usize, Value)> {
+    if plan.renamed() == 0 {
+        return vec![];
+    }
+    rows.iter().enumerate().filter_map(|(i, r)| Some((i, plan.with_new_names(r.namespace, r.value)?))).collect()
+}
+
 /// Count, without writing anything.
-fn preview(s: &S, doc: &Value) -> MiniResult<Value> {
+fn preview(s: &S, mut doc: Value, into: Target) -> MiniResult<Value> {
+    let (place, here) = placed(s, &mut doc, into)?;
+    let doc = &doc;
     let names = Names::new(s, doc);
-    let sorted = crate::apps::migrate::steady(s, |moving| rows_of(s, doc, &names, moving))?;
+    let mut sorted = crate::apps::migrate::steady(s, |moving| rows_of(s, doc, &names, moving))?;
+    let workspaces = workspaces_of(doc, &sorted.rows, true)?;
+    let plan = pictures::Plan::new(s, list(doc, "files"), &workspaces)?;
+    let renamed = renamed_rows(&sorted.rows, &plan);
+    for (i, value) in &renamed {
+        sorted.rows[*i].value = value;
+    }
+    let seeded = |ns: &str| here && place.untouched && place.to.as_ref().is_some_and(|w| pictures::workspace_of(ns) == Some(&w.id));
     let (states, size) = s.store.restore_compare(&sorted.rows)?;
     let mut apps: BTreeMap<&str, Counts> = BTreeMap::new();
     for (row, state) in sorted.rows.iter().zip(&states) {
@@ -394,6 +448,8 @@ fn preview(s: &S, doc: &Value) -> MiniResult<Value> {
         match state {
             RowState::Missing => n.add += 1,
             RowState::Same => n.same += 1,
+            // An app put it there when it was opened: nothing of the person's to ask about.
+            _ if seeded(row.namespace) => n.add += 1,
             RowState::BackupNewer => n.backup_newer += 1,
             RowState::HereNewer => n.here_newer += 1,
         }
@@ -419,7 +475,11 @@ fn preview(s: &S, doc: &Value) -> MiniResult<Value> {
         listed += (ids.len() - here) * 40;
         Ok(json!({ "add": ids.len() - here, "here": here }))
     };
-    let workspaces = workspaces_of(doc, &sorted.rows, true)?;
+    let mut values = Vec::new();
+    let settings = carried::settings_of(s, list(doc, "settings"), &mut values)?;
+    let settings = s.store.restore_compare_settings(&settings)?;
+    let of = |state: RowState| settings.iter().filter(|x| **x == state).count();
+    let skills = carried::skills_of(s, list(doc, "skills"));
     let mut seen = json!({
         "madeAt": doc["createdAt"].as_i64(),
         "apps": apps,
@@ -429,6 +489,13 @@ fn preview(s: &S, doc: &Value) -> MiniResult<Value> {
         "requests": count(RestoreTable::Requests, ids("requests"))?,
         "history": count(RestoreTable::History, ids("history"))?,
         "vault": null,
+        "settings": { "add": of(RowState::Missing), "same": of(RowState::Same), "differ": of(RowState::HereNewer), "replace": place.untouched },
+        "skills": { "add": skills.add.len(), "here": skills.same, "differ": skills.kept },
+        "pictures": { "add": plan.count(), "here": plan.same, "renamed": plan.renamed(), "bytes": plan.bytes, "noFolder": plan.no_folder, "skipped": plan.skipped },
+        "missingApps": carried::missing_apps(s, list(doc, "installed"))?,
+        "place": if place.possible() {
+            json!({ "from": place.from.as_ref().map(|w| &w.name), "to": place.to.as_ref().map(|w| &w.name), "best": if place.untouched || place.again { "here" } else { "own" }, "into": if here { "here" } else { "own" }, "untouched": place.untouched })
+        } else { Value::Null },
     });
     // The one thing named besides apps: the person has to switch to these to find what came back.
     seen["workspaces"]["names"] = new_workspaces(s, &workspaces)?.into_iter().map(|(_, name)| name).collect();
@@ -448,9 +515,9 @@ fn preview(s: &S, doc: &Value) -> MiniResult<Value> {
 
 // ---------------------------------------------------------------- restore
 
-async fn restore_route(State(s): State<S>, c: Caller, Json(b): Json<Value>) -> ApiResult<axum::response::Response> {
+async fn restore_route(State(s): State<S>, c: Caller, Json(mut b): Json<Value>) -> ApiResult<axum::response::Response> {
     use axum::response::IntoResponse;
-    let bytes = file_bytes(&b)?;
+    let bytes = file_bytes(&mut b)?;
     backup::inspect(&bytes).map_err(|e| ApiError(map(e)))?;
     let choice = Choice::of(&b)?;
     let bind = choice.bind(&file_mark(&bytes));
@@ -460,15 +527,17 @@ async fn restore_route(State(s): State<S>, c: Caller, Json(b): Json<Value>) -> A
     };
     let secret = secret_of(&b)?;
     let st = s.clone();
-    let report = blocking(move || restore(&st, &open(&st, &bytes, &secret)?, &choice)).await?;
+    let report = blocking(move || restore(&st, open(&st, bytes, &secret)?, &choice)).await?;
     s.log(&c.actor, None, "data.restore", Some("data.restore"), "Restored data from a backup", "ok", json!({ "via": via, "report": report }), None, None);
-    s.emit(Event::new("data.restored", json!({ "report": report })));
+    s.emit(Event::new("data.restored", json!({ "report": report, "deviceLook": report["settings"]["deviceLook"] == true })));
     Ok(Json(json!({ "restored": report })).into_response())
 }
 
 /// Write the chosen parts. Blocking. All of it but the vault goes in one transaction with its way back, and the vault goes
 /// with that transaction or not at all (`VaultApi::import_items`).
-fn restore(s: &S, doc: &Value, choice: &Choice) -> MiniResult<Value> {
+fn restore(s: &S, mut doc: Value, choice: &Choice) -> MiniResult<Value> {
+    let (place, here) = placed(s, &mut doc, choice.into)?;
+    let doc = &doc;
     // The vault is a file of its own, so what could stop it is checked before anything is written.
     let vault: Vec<&Value> = if choice.section("vault") { list(doc, "vault").iter().collect() } else { vec![] };
     let vault_total = vault.len();
@@ -494,6 +563,18 @@ fn restore(s: &S, doc: &Value, choice: &Choice) -> MiniResult<Value> {
         rows.retain(|r| choice.row(&group_of(r.namespace)));
         let all = choice.apps.is_none() && choice.section("workspaces");
         let workspaces = workspaces_of(doc, &rows, all)?;
+        let mut plan = pictures::Plan::new(s, if choice.section("files") { list(doc, "files") } else { &[] }, &workspaces)?;
+        let renamed = renamed_rows(&rows, &plan);
+        for (i, value) in &renamed {
+            rows[*i].value = value;
+        }
+        let remembered = if here { place::remembered(&place) } else { None };
+        if let Some((from, to)) = &remembered {
+            rows.push(RestoreRow { namespace: place::NS, key: from, value: to, updated_at: now_ms() });
+        }
+        let mut values = Vec::new();
+        let settings = if choice.section("settings") { carried::settings_of(s, list(doc, "settings"), &mut values)? } else { vec![] };
+        let skills = if choice.section("skills") { carried::skills_of(s, list(doc, "skills")) } else { carried::Skills::default() };
         let versions: BTreeMap<&str, u32> = rows
             .iter()
             .filter_map(|r| app_of(r.namespace))
@@ -503,10 +584,19 @@ fn restore(s: &S, doc: &Value, choice: &Choice) -> MiniResult<Value> {
             .collect::<MiniResult<_>>()?;
         let options = RestoreOptions {
             newer_wins: choice.newer_wins,
+            untouched: place.to.as_ref().filter(|_| here && place.untouched).map(|w| w.id.clone()),
+            settings_win: place.untouched,
             without_way_back: choice.without_way_back,
             about: json!({ "madeAt": doc["createdAt"].as_i64(), "versions": versions }),
             now: now_ms(),
         };
+        // The disk comes first: when it is full nothing else has happened yet, and what was written is named in the same way back.
+        let written = plan.write()?;
+        let skill_files: Vec<RestoredFile> = skills
+            .add
+            .iter()
+            .map(|(name, text)| RestoredFile { path: carried::skill_file(s, name).to_string_lossy().into_owned(), sha256: hex::encode(Sha256::digest(text)) })
+            .collect();
         let input = RestoreInput {
             workspaces,
             activity: parsed::<ActivityEvent>(doc, "activity", choice),
@@ -515,13 +605,30 @@ fn restore(s: &S, doc: &Value, choice: &Choice) -> MiniResult<Value> {
             vault: vault.iter().filter_map(|i| Some((i["id"].as_str()?.to_string(), i["updatedAt"].as_i64()?))).collect(),
             vault_mark: String::new(),
             kv: rows,
+            files: written.files.iter().chain(&skill_files).cloned().collect(),
+            folders: written.folders.clone(),
+            settings,
         };
         let total = |section: &str| if choice.section(section) { list(doc, section).len() } else { 0 };
         let workspace_total = input.workspaces.len();
         let new_here = new_workspaces(s, &input.workspaces)?;
-        let (done, vault_done) = apply(s, input, &options, vault)?;
-        let of = |state: RowState| done.kv.iter().filter(|k| **k == state).count();
-        let replaced = if choice.newer_wins { of(RowState::BackupNewer) } else { 0 };
+        let settings_named: Vec<(Option<String>, String)> = input.settings.iter().map(|x| (x.app.map(String::from), x.key.to_string())).collect();
+        let owners: Vec<&str> = input.kv.iter().map(|r| r.namespace).collect();
+        // Pictures that were just written go again when nothing else is written after them.
+        let (done, vault_done) = apply(s, input, &options, vault, || written.take_back())?;
+        let skills_added = skills.add.iter().filter(|(name, text)| crate::skills::add_own(s, name, text).is_ok()).count();
+        let seeded = |i: usize| options.untouched.as_deref().is_some_and(|ws| pictures::workspace_of(owners[i]) == Some(ws));
+        let of = |state: RowState| done.kv.iter().enumerate().filter(|(i, k)| **k == state && owners[*i] != place::NS).count();
+        let replaced = done.kv.iter().enumerate().filter(|(i, k)| match k {
+            RowState::BackupNewer => choice.newer_wins || seeded(*i),
+            RowState::HereNewer => seeded(*i),
+            _ => false,
+        }).count();
+        let total_kv = owners.iter().filter(|ns| **ns != place::NS).count();
+        let wrote = |state: &RowState| *state == RowState::Missing || *state == RowState::HereNewer && options.settings_win;
+        let changed: Vec<_> = settings_named.into_iter().zip(&done.settings).filter(|(_, state)| wrote(state)).map(|(name, _)| name).collect();
+        carried::announce(s, &changed)?;
+        let same_settings = done.settings.iter().filter(|x| **x == RowState::Same).count();
         let added = of(RowState::Missing);
         let part = |restored: usize, total: usize| json!({ "restored": restored, "skipped": total.saturating_sub(restored) });
         let left_out: Vec<Value> = left_out
@@ -533,7 +640,7 @@ fn restore(s: &S, doc: &Value, choice: &Choice) -> MiniResult<Value> {
             "workspaces": { "restored": done.workspaces, "skipped": workspace_total - done.workspaces, "names": new_here.iter().map(|(_, name)| name).collect::<Vec<_>>(), "ids": new_here.iter().map(|(id, _)| id).collect::<Vec<_>>() },
             "kv": {
                 "restored": added + replaced,
-                "skipped": done.kv.len() - added - replaced,
+                "skipped": total_kv - added - replaced,
                 "added": added, "replaced": replaced,
                 "same": of(RowState::Same),
                 "kept": of(RowState::HereNewer) + of(RowState::BackupNewer) - replaced,
@@ -542,6 +649,11 @@ fn restore(s: &S, doc: &Value, choice: &Choice) -> MiniResult<Value> {
             "activity": part(done.activity, total("activity")),
             "requests": part(done.requests, total("requests")),
             "history": part(done.history, total("history")),
+            "settings": { "deviceLook": carried::device_look(&changed), "restored": changed.len(), "same": same_settings, "kept": done.settings.len() - changed.len() - same_settings },
+            "skills": { "restored": skills_added, "kept": skills.kept },
+            "pictures": { "restored": written.files.len(), "same": plan.same, "renamed": plan.renamed(), "noFolder": plan.no_folder, "skipped": plan.skipped },
+            "missingApps": if choice.apps.is_none() { carried::missing_apps(s, list(doc, "installed"))? } else { vec![] },
+            "into": if here { place.to.as_ref().map(|w| json!({ "id": w.id, "name": w.name })) } else { None },
             "undo": done.undo,
             "vault": vault_done,
         }))
@@ -563,25 +675,30 @@ fn restore(s: &S, doc: &Value, choice: &Choice) -> MiniResult<Value> {
     Ok(report)
 }
 
-/// Write the rows and the vault items: both or neither. Returns how many items were added.
-fn apply(s: &S, mut input: RestoreInput<'_>, options: &RestoreOptions, vault: Vec<&Value>) -> MiniResult<(RestoreDone, usize)> {
-    if vault.is_empty() {
-        return Ok((s.store.restore_apply(input, options)?, 0));
-    }
+/// Write the rows and the vault items: both or neither. Returns how many items were added. `nothing_written` runs when the
+/// database has none of it.
+fn apply(s: &S, mut input: RestoreInput<'_>, options: &RestoreOptions, vault: Vec<&Value>, nothing_written: impl FnOnce()) -> MiniResult<(RestoreDone, usize)> {
     let mut done = None;
-    let added = s.vault()?.import_items(vault.into_iter().cloned().collect(), &mut |mark| {
+    let mut write = |mark: &str| {
         let mut input = std::mem::take(&mut input);
         input.vault_mark = mark.into();
         done = Some(s.store.restore_apply(input, options)?);
         // On disk before the vault follows, so that a power cut does not leave the vault ahead.
         let _ = s.store.checkpoint();
         Ok(())
-    });
-    if done.is_some() {
-        // With the items in, or with an error that says they are not: no file has to follow at the next start.
-        let _ = s.store.setting_delete(mini_store::VAULT_MARK);
-    }
-    Ok((done.ok_or_else(|| added.as_ref().err().cloned().unwrap_or_else(|| MiniError::internal("the restore wrote nothing")))?, added?))
+    };
+    let added = if vault.is_empty() {
+        write("").map(|()| 0)
+    } else {
+        s.vault().and_then(|into| into.import_items(vault.into_iter().cloned().collect(), &mut write))
+    };
+    let Some(done) = done else {
+        nothing_written();
+        return Err(added.err().unwrap_or_else(|| MiniError::internal("the restore wrote nothing")));
+    };
+    // With the items in, or with an error that says they are not: no file has to follow at the next start.
+    let _ = s.store.setting_delete(mini_store::VAULT_MARK);
+    Ok((done, added?))
 }
 
 /// A section's rows as their type. One that cannot be read is skipped, like one that is here already.
@@ -618,7 +735,7 @@ async fn undo_route(State(s): State<S>, c: Caller, Json(b): Json<Value>) -> ApiR
     let st = s.clone();
     let report = blocking(move || undo(&st, asked.as_deref())).await?;
     s.log(&c.actor, None, "data.restore.undo", Some("data.restore.undo"), "Undid a restore from a backup", "ok", json!({ "via": via, "report": report }), None, None);
-    s.emit(Event::new("data.restored", json!({ "report": report, "undone": true })));
+    s.emit(Event::new("data.restored", json!({ "report": report, "undone": true, "deviceLook": report["deviceLook"] == true })));
     Ok(Json(json!({ "undone": report })).into_response())
 }
 
@@ -630,7 +747,8 @@ fn undo(s: &S, asked: Option<&str>) -> MiniResult<Value> {
     if asked.is_some_and(|id| id != record.id) {
         return Err(nothing("That restore was already undone, or another one came after it."));
     }
-    let added = s.store.restore_undo_vault(&record)?;
+    let outside = s.store.restore_undo_outside(&record)?;
+    let added = outside.vault;
     let versions = record.about["versions"].as_object().cloned().unwrap_or_default();
     let active = s.current_context()?.workspace;
     let with_installs: HashSet<String> = s.store.app_list()?.into_iter().filter(|a| a.scope.kind == ScopeKind::Workspace).filter_map(|a| a.scope.id).collect();
@@ -663,11 +781,35 @@ fn undo(s: &S, asked: Option<&str>) -> MiniResult<Value> {
                 }
             }
         }
+        // Pictures and skills that are still as they were written, then the folders that hold nothing else.
+        let mut places: BTreeSet<std::path::PathBuf> = BTreeSet::new();
+        let own_skills = s.profile.join("skills");
+        for f in &outside.files {
+            let path = std::path::Path::new(&f.path);
+            match pictures::remove_unchanged(f, pictures::LARGEST) {
+                Some(true) => {
+                    removed += 1;
+                    places.extend(path.parent().filter(|p| p.starts_with(&own_skills)).map(std::path::Path::to_path_buf));
+                }
+                Some(false) => changed += 1,
+                None => {}
+            }
+        }
+        for dir in places {
+            let _ = std::fs::remove_dir(dir);
+        }
+        for (ws, folder) in &outside.folders {
+            let same = s.store.workspace_get(ws)?.is_some_and(|w| w.folder.as_deref() == Some(folder));
+            if same && pictures::remove_empty(std::path::Path::new(folder)) {
+                s.store.workspace_update(ws, None, Some(None))?;
+            }
+        }
         let done = s.store.restore_undo(&record, &|ns| app_of(ns).is_some_and(|id| moved.contains(id)), &|ws| ws == active || with_installs.contains(ws))?;
-        Ok(json!({ "at": record.at, "removed": done.removed + removed, "putBack": done.put_back, "changed": done.changed + changed, "workspacesKept": done.workspaces_kept }))
+        Ok(json!({ "at": record.at, "removed": done.removed + removed, "putBack": done.put_back, "changed": done.changed + changed, "workspacesKept": done.workspaces_kept, "deviceLook": carried::device_look(&outside.settings) }))
     });
     s.forget_cached_workspaces();
     let report = done?;
+    carried::announce(s, &outside.settings)?;
     s.emit(Event::new("contexts.changed", json!({})));
     let _ = s.store.checkpoint();
     Ok(report)
@@ -738,11 +880,11 @@ mod tests {
             entry("app:a.tasks:local:ws_1", "t1", json!("z")),
         ]));
         check_doc(&doc).unwrap();
-        let seen = preview(&s, &doc).unwrap();
+        let seen = preview(&s, doc.clone(), Target::Own).unwrap();
         assert_eq!(seen["leftOut"][0]["name"], "Notes");
         assert_eq!((&seen["leftOut"][0]["entries"], &seen["leftOut"][0]["reason"]), (&json!(2), &json!("backup_newer")));
         assert_eq!(seen["apps"].as_array().unwrap().len(), 1, "{seen}");
-        let report = restore(&s, &doc, &Choice::default()).unwrap();
+        let report = restore(&s, doc.clone(), &Choice::default()).unwrap();
         assert_eq!(report["kv"]["appsLeftOut"][0]["appId"], "a.notes");
         assert!(s.store.kv_get(NOTES, "n1").unwrap().is_none());
         assert!(s.store.kv_get("app:a.tasks:local:ws_1", "t1").unwrap().is_some());
@@ -766,12 +908,12 @@ mod tests {
         // A file where the vault's folder goes: nothing can be written there.
         std::fs::write(dir.path().join("vault"), b"").unwrap();
         let doc = doc_with_a_password();
-        assert!(restore(&s, &doc, &Choice::default()).is_err());
+        assert!(restore(&s, doc.clone(), &Choice::default()).is_err());
         assert!(s.store.kv_get(NOTES, "n1").unwrap().is_none(), "all of it or nothing");
         assert!(s.store.restore_undo_records(now_ms()).unwrap().is_empty());
 
         std::fs::remove_file(dir.path().join("vault")).unwrap();
-        let report = restore(&s, &doc, &Choice::default()).unwrap();
+        let report = restore(&s, doc.clone(), &Choice::default()).unwrap();
         assert_eq!((&report["vault"]["restored"], &report["kv"]["restored"]), (&json!(1), &json!(1)), "{report}");
         assert_eq!(s.vault().unwrap().secret("vit_1", "password").unwrap(), "pw");
         assert_eq!(undo(&s, None).unwrap()["removed"], 3, "the note, its workspace and the password");
@@ -826,10 +968,10 @@ mod tests {
         let doc = doc(json!([entry(NOTES, "n1", json!("x"))]));
         {
             let _hold = crate::apps::migrate::Hold::new(&s, "a.notes");
-            assert_eq!(preview(&s, &doc).unwrap()["leftOut"][0]["reason"], "updating");
-            assert_eq!(restore(&s, &doc, &Choice::default()).unwrap()["undo"], Value::Null);
+            assert_eq!(preview(&s, doc.clone(), Target::Own).unwrap()["leftOut"][0]["reason"], "updating");
+            assert_eq!(restore(&s, doc.clone(), &Choice::default()).unwrap()["undo"], Value::Null);
         }
-        restore(&s, &doc, &Choice::default()).unwrap();
+        restore(&s, doc.clone(), &Choice::default()).unwrap();
         {
             let _hold = crate::apps::migrate::Hold::new(&s, "a.notes");
             assert!(crate::apps::migrate::is_updating(&undo(&s, None).unwrap_err()));
@@ -841,7 +983,7 @@ mod tests {
     fn an_undo_leaves_an_app_alone_once_its_data_has_moved_to_another_version() {
         let (_dir, s) = host();
         let doc = doc(json!([entry(NOTES, "n1", json!("x")), entry("app:a.tasks:local:ws_1", "t1", json!("z"))]));
-        restore(&s, &doc, &Choice::default()).unwrap();
+        restore(&s, doc.clone(), &Choice::default()).unwrap();
         crate::apps::migrate::set_recorded(&s, "a.notes", 1).unwrap();
         let done = undo(&s, None).unwrap();
         assert_eq!((&done["removed"], &done["changed"], &done["workspacesKept"]), (&json!(1), &json!(1), &json!(1)), "{done}");
@@ -860,8 +1002,8 @@ mod tests {
             kv.push(entry(TEAM, &kept, json!("x")));
         }
         let doc = doc(json!(kv));
-        assert_eq!(preview(&s, &doc).unwrap()["apps"][0]["add"], 6);
-        restore(&s, &doc, &Choice::default()).unwrap();
+        assert_eq!(preview(&s, doc.clone(), Target::Own).unwrap()["apps"][0]["add"], 6);
+        restore(&s, doc.clone(), &Choice::default()).unwrap();
         for k in queue {
             assert!(s.store.kv_get(TEAM, &format!("{room}/{k}")).unwrap().is_none(), "{k}");
         }
@@ -878,9 +1020,9 @@ mod tests {
             .collect();
         kv.push(entry("core:sidebar", "fine", json!([])));
         let doc = doc(json!(kv));
-        let seen = preview(&s, &doc).unwrap();
+        let seen = preview(&s, doc.clone(), Target::Own).unwrap();
         assert_eq!((&seen["apps"][0]["id"], &seen["apps"][0]["add"]), (&json!(MINI), &json!(1)), "{seen}");
-        restore(&s, &doc, &Choice { newer_wins: true, ..Default::default() }).unwrap();
+        restore(&s, doc.clone(), &Choice { newer_wins: true, ..Default::default() }).unwrap();
         for ns in ["core:mcp", "core:trust-use", "core:models", mini_store::UNDO_NS, mini_store::PROBATION_NS, crate::receipts::NS, crate::apps::migrate::DATA_VERSION_NS, crate::apps::migrate::JOURNAL_NS] {
             assert!(s.store.kv_get(ns, "planted").unwrap().is_none(), "{ns}");
         }

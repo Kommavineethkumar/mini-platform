@@ -76,6 +76,8 @@ export function selectWholeWords(stage: HTMLElement | null): void {
   if (!stage || !selection?.rangeCount || selection.isCollapsed) return;
   const r = selection.getRangeAt(0), whole = wholeWords(r);
   if (!stage.contains(r.commonAncestorContainer) || (whole.startOffset === r.startOffset && whole.endOffset === r.endOffset)) return;
-  selection.removeAllRanges();
-  selection.addRange(whole);
+  // Drawn from its end to its start, it stays so: Shift and an arrow go on from the end the person moved.
+  const back = selection.anchorNode === r.endContainer && selection.anchorOffset === r.endOffset;
+  const start = [whole.startContainer, whole.startOffset] as const, end = [whole.endContainer, whole.endOffset] as const;
+  if (back) selection.setBaseAndExtent(...end, ...start); else selection.setBaseAndExtent(...start, ...end);
 }

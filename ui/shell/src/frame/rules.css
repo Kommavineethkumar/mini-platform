@@ -27,13 +27,13 @@
 .rules-form legend { padding: 0 0 var(--sp-2); font-size: var(--fs-body); font-weight: var(--fw-semibold); }
 .rules-then ol { display: flex; flex-direction: column; gap: var(--sp-3); margin: 0; padding: 0; list-style: none; }
 .rules-then li { display: flex; flex-direction: column; gap: var(--sp-2); }
+.rules-then .idisc-answers { gap: var(--sp-15); }
 .rules-then li + li { padding-block-start: var(--sp-3); border-block-start: var(--bw) solid var(--hair); }
 .rules-kind { display: flex; align-items: center; gap: var(--sp-2); }
 .rules-kind > :first-child { flex: 1; min-width: 0; }
 .rules-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-3); }
 .rules-says { margin: var(--sp-5) 0 var(--sp-2); padding: var(--sp-3) var(--sp-35); border-radius: var(--r-md); background: var(--wash); font-size: var(--fs-body); line-height: var(--lh); overflow-wrap: anywhere; }
 .rules-hint { margin: 0; color: var(--muted); font-size: var(--fs-sm); line-height: var(--lh); }
-.rules-out { align-self: flex-start; }
-.rules-from { margin-left: calc(var(--sp-2) * -1); }
+.rules-out { align-self: flex-start; margin-inline-start: calc(var(--sp-2) * -1); }
 @media (max-width: 480px) { .rules-pair { grid-template-columns: minmax(0, 1fr); } }
 @media (forced-colors: active) { .rules-one, .rules-says { border: var(--bw) solid CanvasText; } }

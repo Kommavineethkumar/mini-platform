@@ -53,6 +53,7 @@ pub mod recovery;
 pub mod release_decision;
 pub mod release_decision_http;
 pub mod relay;
+mod data_folder;
 mod invite_page;
 pub mod review_page;
 pub mod scale;
@@ -181,7 +182,7 @@ fn invite_links_need_an_http_origin() {
 
 /// Opens the store and blob dir under `data_dir`.
 pub fn open_state(data_dir: &std::path::Path, public_url: Option<String>, closed: Option<bool>) -> anyhow::Result<PortalState> {
-    std::fs::create_dir_all(data_dir).with_context(|| format!("cannot create {}", data_dir.display()))?;
+    data_folder::prepare(data_dir).with_context(|| format!("cannot create {}", data_dir.display()))?;
     let blobs = data_dir.join("blobs");
     std::fs::create_dir_all(&blobs).with_context(|| format!("cannot create {}", blobs.display()))?;
     let readers = std::env::var("MINI_PORTAL_DB_READERS")

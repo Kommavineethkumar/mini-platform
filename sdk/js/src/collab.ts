@@ -103,6 +103,9 @@ export interface CollabRoom<T, A> {
   readonly status: CollabStatus;
   /** Set on a fork: where it was copied from. */
   readonly origin: CollabOrigin | undefined;
+  /** What the portal says it does for this room beyond storing it, once it has answered. Empty with an older portal, or before
+   *  the first answer; always empty for a personal room. */
+  readonly features?: readonly string[];
 
   get(id: string): CollabEntry<T> | undefined;
   entries(): CollabEntry<T>[];
@@ -286,6 +289,7 @@ export type CollabDriverEvent =
 
 export interface CollabDriver {
   readonly roomGeneration?: string;
+  readonly features?: readonly string[];
   load(since?: number): Promise<CollabLoadResult>;
   /** Capture the room generation before these changes join the asynchronous send chain. */
   pinGeneration?(ops: WireOp[]): void;
@@ -453,7 +457,8 @@ export function personalDriver(host: RelayHost, ctx: CollabDriverContext): Colla
       if ("tomb" in e && e.at < cutoff) { delete r.doc.entries[id]; void store.drop("e", id).catch(() => {}); }
     }
     origin = isRecord(r.meta?.origin) ? (r.meta?.origin as unknown as CollabOrigin) : undefined;
-    return (doc = r.doc);
+    doc = r.doc;
+    return doc;
   };
   const meta = (d: Pick<CollabDoc<unknown, unknown>, "head">) => ({ v: 1, head: d.head, ...(origin ? { origin } : {}) });
   const relay = (payload: WireLocal) => host.post?.("collab.local", { room: ctx.room, scopeKey: relayKey, payload });
@@ -737,6 +742,7 @@ export function teamDriver(host: CollabHost, ctx: CollabDriverContext): CollabDr
   // A first offline open and legacy queue rows can target only a room with no recorded deletion.
   const initialGeneration = "initial";
   let roomGeneration: string | undefined;
+  let features: readonly string[] = [];
   // Unlike roomGeneration, this never comes from KV, a POST receipt or the initial fallback.
   // Only a live Portal load can establish support for the strict one-shot generation guard.
   let loadedGeneration: string | undefined;
@@ -1241,7 +1247,8 @@ export function teamDriver(host: CollabHost, ctx: CollabDriverContext): CollabDr
     if (force) catchUpRequested = true;
     if (catchingUp) return catchingUp;
     if (!online || (covered >= head && !catchUpRequested)) return Promise.resolve();
-    return (catchingUp = fillGap());
+    catchingUp = fillGap();
+    return catchingUp;
   }
   async function fillGap(): Promise<void> {
     try {
@@ -1433,6 +1440,7 @@ export function teamDriver(host: CollabHost, ctx: CollabDriverContext): CollabDr
 
   return {
     get roomGeneration() { return roomGeneration; },
+    get features() { return features; },
     load: async function load(since = 0): Promise<CollabLoadResult> {
       loadedGeneration = undefined;
       await prepare();
@@ -1456,6 +1464,7 @@ export function teamDriver(host: CollabHost, ctx: CollabDriverContext): CollabDr
         const ops = Array.isArray(r?.ops) ? r.ops.filter(validOp) : undefined;
         const doc = raw ? normalizeDoc(raw, room) : undefined;
         if (recheckingAccess && !doc) { schedule(); return denied; }
+        if (isRecord(r)) features = Array.isArray(r.features) ? r.features.filter((f): f is string => typeof f === "string") : [];
         const next = typeof r.roomGeneration === "string" ? r.roomGeneration : undefined;
         const q = await loadDrafts(next);
         if (version !== accessVersion) return denied;
@@ -2388,6 +2397,7 @@ export async function createCollabRoom<T = unknown, A = unknown>(host: CollabHos
     get readOnly() { return !roomCaps().canWrite; },
     get status() { return status; },
     get origin() { return origin; },
+    get features() { return driver.features ?? []; },
 
     get: entryOf,
     removedBy(id) { const r = canRead() ? doc.entries[id] : undefined; return r && "tomb" in r && !entryOf(id) ? { by: r.by, at: r.at } : undefined; },

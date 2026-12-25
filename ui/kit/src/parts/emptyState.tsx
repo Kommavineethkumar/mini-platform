@@ -25,7 +25,7 @@
 // there is one again, so it never falls to <body>.
 //
 // CSS in parts/emptyState.css (.mini-empty-panel*), imported here like widgets.tsx imports widgets.css.
-import { ComponentChildren, Fragment, JSX } from "preact";
+import { type ComponentChildren, Fragment, type JSX } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Icon, Spinner, useFieldId } from "../components";
 import type { IconName, IconOf } from "../icons";

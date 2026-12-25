@@ -35,7 +35,6 @@ function memKv(init: [string, unknown][] = []) {
 }
 const settle = async () => { for (let i = 0; i < 6; i++) await act(async () => { await new Promise((r) => setTimeout(r, 0)); }); };
 const btn = (text: string) => [...root.querySelectorAll("button")].find((b) => b.textContent?.trim() === text);
-const card = () => root.querySelector<HTMLElement>("section.mk-setup");
 
 async function mount(h: HostApi, kv: ReturnType<typeof memKv>["kv"], doc?: Doc, inOrg = false) {
   if (doc) await kv.set(DOC_KEY, doc);
@@ -104,7 +103,7 @@ describe("MetricExplainer pulse strip", () => {
     expect(needs.getAttribute("aria-expanded")).toBe("false");
     await act(() => { needs.click(); });
     expect(needs.getAttribute("aria-expanded")).toBe("true");
-    const region = strip.querySelector<HTMLElement>('[role="region"][aria-label="Needs you breakdown"]')!;
+    const region = strip.querySelector<HTMLElement>('section[aria-label="Needs you breakdown"]')!;
     expect(region.hidden).toBe(false);
     expect(region.textContent).toContain("Approvals");
     expect(region.textContent).toContain("Questions");
@@ -115,9 +114,9 @@ describe("MetricExplainer pulse strip", () => {
     expect(document.activeElement).toBe(needs);
     // Activity's breakdown names who acted today and what was refused
     await act(() => { pills[1].click(); });
-    const actRegion = strip.querySelector<HTMLElement>('[role="region"][aria-label="Activity breakdown"]')!;
+    const actRegion = strip.querySelector<HTMLElement>('section[aria-label="Activity breakdown"]')!;
     expect(actRegion.textContent).toContain("Agents");
-    expect(actRegion.textContent).toContain("Denied or failed");
+    expect(actRegion.textContent).toContain("Not allowed or failed");
     await act(() => { s.editing.value = true; });
     const editingPills = [...root.querySelectorAll<HTMLButtonElement>('[aria-label="Workspace pulse"] button.mk-metric-pill')];
     expect(editingPills.map((p) => p.textContent)).toEqual([expect.stringContaining("Needs you2"), expect.stringContaining("Widgets2"), expect.stringContaining("Activity3")]);

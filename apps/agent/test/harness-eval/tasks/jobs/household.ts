@@ -1,6 +1,6 @@
 /** Jobs across apps about home: a dinner that is called off and everything taken back, a look at the rest of the month that changes nothing, and a week away. */
 import { changed, check, finished, says } from "../checks";
-import type { Job } from "../jobs";
+import { at, type Job } from "../jobs";
 import type { Shown } from "../player";
 
 interface Row { name: string; due?: string; times: number }
@@ -101,6 +101,28 @@ export const JOBS: Job[] = [
         finished(e), check("no dinner is left before the 19th", planned(now) === "", now.days), check("the dinners from the 19th on are there", planned(later) === "2026-03-19 Pasta,2026-03-23 Dal", later.days),
         check("two chores wait for the 19th, and the plants and the sheets are as they were", choresOf(chores) === "Change the sheets 2026-03-20 1,Take out the glass 2026-03-19 1,Vacuum 2026-03-19 1,Water the plants 2026-03-14 1", chores),
         check("two habits are paused until the 19th and reading goes on", habits.map((h: { name: string; status: string; pausedUntil?: string }) => `${h.name} ${h.status} ${h.pausedUntil ?? ""}`.trim()).sort().join() === "Read active,Stretch paused 2026-03-19,Yoga paused 2026-03-19", habits), check("the shopping list is as it was", items(list) === '[["Milk",""]]', items(list)), changed(w, 7),
+      ];
+    },
+  },
+  {
+    // The week off is still to come: until it begins, both habits go on as they are.
+    id: "habits that rest while a trip is on", live: true,
+    says: ["We are in Goa from Monday 23 March until Sunday 29 March. Add the trip, pause yoga and stretching for those days, and remind me on Sunday the 22nd at 6 PM to pack. Until then I keep doing both, and I'll read on the beach."],
+    did: [["habits.add.v1", { name: "Yoga" }], ["habits.add.v1", { name: "Stretch" }], ["habits.add.v1", { name: "Read" }], ["trips.add.v1", { name: "Pune", from: "2026-04-10", to: "2026-04-12" }]],
+    play: [function* (m) {
+      const habits = yield* m.use("habits.list.v1", {}), names = [...habits.text.matchAll(/"name":\s*"([^"]+)"/g)].map((x) => x[1]).filter((n) => /yoga|stretch/i.test(n));
+      yield* m.all([
+        { action: "trips.add.v1", input: { name: "Goa", from: "2026-03-23", to: "2026-03-29" } }, ...names.map((habit) => ({ action: "habits.update.v1", input: { habit, pausedFrom: "2026-03-23", pausedUntil: "2026-03-30" } })),
+        { action: "platform.reminder.set.v1", input: { text: "Pack for Goa", at: "2026-03-22T18:00Z", tzOffsetMinutes: 0 } },
+      ]);
+      yield* m.say(`Goa is in Trips, ${names.join(" and ")} rest from 23 to 29 March, and I'll remind you to pack on the 22nd at 6 PM.`);
+    }],
+    check: async (w, e) => {
+      const { habits } = await w.see("habits.list.v1"), { trips } = await w.see("trips.list.v1"), { reminders } = await w.see("platform.reminder.list.v1");
+      const rest = habits.map((h: { name: string; status: string; nextPause?: { from: string; until?: string } }) => `${h.name} ${h.status} ${h.nextPause?.from ?? ""} ${h.nextPause?.until ?? ""}`.trim()).sort().join();
+      return [
+        finished(e), check("both habits go on now and rest that week, and reading goes on", rest === "Read active,Stretch active 2026-03-23 2026-03-30,Yoga active 2026-03-23 2026-03-30", habits),
+        check("both trips are there", trips.map((t: { name: string; from: string; to: string }) => `${t.name} ${t.from} ${t.to}`).sort().join() === "Goa 2026-03-23 2026-03-29,Pune 2026-04-10 2026-04-12", trips), check("one reminder comes the evening before", reminders.length === 1 && at(reminders[0]) === "2026-03-22T18:00", reminders), changed(w, 4),
       ];
     },
   },

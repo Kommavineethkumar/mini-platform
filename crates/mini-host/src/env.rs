@@ -215,7 +215,7 @@ impl HostEnv for HostEnvImpl {
             let registration: crate::acp_registration::Registration = serde_json::from_value(row)
                 .map_err(|_| MiniError::internal("Invalid local model registration."))?;
             if !registration.allow_turns {
-                return Err(MiniError::invalid("Enable this runtime for model use in Settings → Models."));
+                return Err(MiniError::invalid("Enable this runtime for model use in Settings › Agent › Models."));
             }
             // Claude Code's login is on this computer, not in a workspace, so every organisation's list counts.
             let accounts = if registration.protocol() == crate::acp_registration::Protocol::Claude {
@@ -338,22 +338,37 @@ pub(crate) fn known_downloads_dir() -> Option<PathBuf> {
 /// Like [`list_actions`], plus the "connect" action of every MCP server that is set up but not started. Only the
 /// Agent app asks for these (see `McpHub::connect_actions`); everything else lists without them.
 pub fn list_actions_with_connect(state: &S, ctx: &Context) -> MiniResult<Vec<ActionInfo>> {
-    let mut out = list_actions(state, ctx)?;
+    let mut out = list_actions(state, ctx, Wanted::default())?;
     out.extend(state.mcp.connect_actions(state));
     Ok(out)
 }
 
-pub fn list_actions(state: &S, ctx: &Context) -> MiniResult<Vec<ActionInfo>> {
+/// Which actions a caller asks for. The whole list with every action's schema is a couple of megabytes, so a caller that only
+/// needs to know whether an action or an app is there names it (`GET /actions?ids=a,b&apps=c`). Neither named: every action.
+#[derive(Default)]
+pub struct Wanted<'a> {
+    pub ids: Option<&'a str>,
+    pub apps: Option<&'a str>,
+}
+
+impl Wanted<'_> {
+    fn has(&self, app: &str, id: &str) -> bool {
+        let named = |list: Option<&str>, it: &str| list.is_some_and(|l| l.split(',').any(|x| x == it));
+        (self.ids.is_none() && self.apps.is_none()) || named(self.ids, id) || named(self.apps, app)
+    }
+}
+
+pub fn list_actions(state: &S, ctx: &Context, wanted: Wanted<'_>) -> MiniResult<Vec<ActionInfo>> {
     let mut out = Vec::new();
     for app in apps::visible_apps(state, ctx)? {
         if !app.enabled {
             continue;
         }
-        for def in &app.manifest.actions {
+        for def in app.manifest.actions.iter().filter(|a| wanted.has(&app.id, &a.id)) {
             out.push(ActionInfo { app_id: app.id.clone(), app_name: app.manifest.name.clone(), def: def.clone() });
         }
     }
-    out.extend(state.mcp.actions(state));
+    out.extend(state.mcp.actions(state).into_iter().filter(|a| wanted.has(&a.app_id, &a.def.id)));
     Ok(out)
 }
 
@@ -392,7 +407,7 @@ impl ActionGateway for HostGateway {
         let state = self.state.clone();
         Box::pin(async move {
             let ctx = state.current_context()?;
-            let actions = list_actions(&state, &ctx)?;
+            let actions = list_actions(&state, &ctx, Wanted::default())?;
             if actor.is_agentic() { crate::app_limits::offered(&state, actions) } else { Ok(actions) }
         })
     }
