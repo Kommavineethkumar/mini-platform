@@ -2,11 +2,11 @@
 // What a team's rules do, against a small stand-in for the Portal: when one runs and when it does not, once for each thing done, what
 // it writes, and taking it back. teamRules.e2e.test.ts does the same with several people on the real Portal.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ruleId, ruleValue, rulesOf, runsOf, undoable, type RuleWords } from "@mini/types/teamRules";
+import { firstFrom, ruleId, ruleValue, rulesOf, runsOf, undoable, type RuleWords } from "@mini/types/teamRules";
 
 type Entry = { value: unknown; seq: number; by: string; at: number };
 type Task = Record<string, unknown> & { id: string; title: string; column: string; assignee: string | null; updatedAt: number; createdAt: number; commentCount: number };
-const portal = vi.hoisted(() => ({ rooms: {} as Record<string, Record<string, Entry>>, tasks: {} as Record<string, Task>, words: {} as Record<string, object[]>, members: [] as object[], seq: 0, me: "u_ben", calls: [] as string[], bodies: [] as Record<string, unknown>[], refuse: {} as Record<string, number>, down: false, before: null as (() => void) | null }));
+const portal = vi.hoisted(() => ({ rooms: {} as Record<string, Record<string, Entry>>, tasks: {} as Record<string, Task>, words: {} as Record<string, object[]>, members: [] as object[], inProject: null as object[] | null, seq: 0, me: "u_ben", calls: [] as string[], bodies: [] as Record<string, unknown>[], refuse: {} as Record<string, number>, down: false, before: null as (() => void) | null }));
 vi.mock("../api/client", async (orig) => {
   const m = await orig<typeof import("../api/client")>();
   const req = async (method: string, path: string, body?: { ops: { op: string; id: string; value?: unknown; ifSeq?: number }[] }) => {
@@ -30,7 +30,7 @@ vi.mock("../api/client", async (orig) => {
     if (method !== "GET") { portal.calls.push(`${what} ${path}`); portal.bodies.push(sent ?? {}); }
     const no = portal.down ? 502 : portal.refuse[what];
     if (no) throw new m.HostError(no, { code: no === 502 ? "upstream_error" : no === 403 ? "forbidden" : "blocked_by_dependencies", message: "This task waits for another one." } as never);
-    if (path.endsWith("/members")) return { members: structuredClone(portal.members) };
+    if (path.endsWith("/members")) return { members: structuredClone((path.startsWith("projects/") && portal.inProject) || portal.members) };
     if (path.startsWith("orgs/")) return { tasks: Object.values(portal.tasks).filter((t) => t.assignee === "user:u_ben").map((t) => ({ ...t, done: t.column === "done", scope: { workspace: { id: "ws" }, project: null } })) };
     if (method === "GET" && path.endsWith("/board")) return { board: { columns: [{ id: "todo" }, { id: "review" }, { id: "done" }] }, tasks: structuredClone(Object.values(portal.tasks)) };
     if (!id) { const t = { commentCount: 0, assignee: null, column: "todo", ...sent, id: `new${++portal.seq}`, updatedAt: portal.seq, createdAt: Date.now() } as Task; portal.tasks[t.id] = t; return { task: t }; }
@@ -48,11 +48,11 @@ vi.mock("../api/client", async (orig) => {
 });
 
 // The discussion of an item that is no task: itemThread's own tests and teamRules.e2e.test.ts have the real one.
-const talk = vi.hoisted(() => ({ said: [] as string[], no: null as string | null, during: null as (() => void) | null }));
+const talk = vi.hoisted(() => ({ said: [] as string[], no: null as string | null }));
 vi.mock("./itemThread", async (orig) => ({
   ...(await orig<typeof import("./itemThread")>()),
   answerThread: async (i: { key: string }, text: string, _id: string, via?: string) => { if (!talk.no) talk.said.push(`${i.key}: ${text} (${via})`); return talk.no; },
-  handQuietly: async (i: { key: string }, to: { id: string }, note: string, _id: string, via?: string) => { talk.during?.(); if (talk.no) return { ok: false, message: talk.no }; talk.said.push(`${i.key} to ${to.id}: ${note} (${via})`); return { ok: true }; },
+  handQuietly: async (i: { key: string }, to: { id: string }, note: string, _id: string, via?: string) => { if (talk.no) return { ok: false, message: talk.no }; talk.said.push(`${i.key} to ${to.id}: ${note} (${via})`); return { ok: true }; },
 }));
 
 import { looksGoodNote, type HandoverComment } from "@mini/briefs/handover";
@@ -92,8 +92,8 @@ const REVIEW = { id: "review", name: "Review" };
 beforeEach(() => {
   vi.useFakeTimers({ now: new Date("2027-03-01T09:00:00") });
   localStorage.clear(); resetRulesForTests(); resetShelfForTests(); resetEndsForTests(); resetJoinedForTests();
-  Object.assign(portal, { members: [], rooms: {}, tasks: {}, words: {}, seq: 0, calls: [], bodies: [], refuse: {}, down: false, before: null, me: "u_ben" });
-  Object.assign(talk, { said: [], no: null, during: null }); apps.value = [];
+  Object.assign(portal, { members: [], inProject: null, rooms: {}, tasks: {}, words: {}, seq: 0, calls: [], bodies: [], refuse: {}, down: false, before: null, me: "u_ben" });
+  Object.assign(talk, { said: [], no: null }); apps.value = [];
   status.value = "online" as never; toasts.value = []; rulesSheet.value = null; contexts.value = tree();
 });
 afterEach(() => { vi.useRealTimers(); });
@@ -539,6 +539,17 @@ describe("a day that comes", () => {
     await look();
     expect(portal.bodies).toHaveLength(1);
   });
+  it("does not start where that day has yet to begin for whoever wrote it, but a teammate's Mini is already there", async () => {
+    // Priya writes it on Sunday evening, her time. Here it is Monday already.
+    rule("r", PLAN, true, before);
+    const e = portal.rooms.rules?.[ruleId("r")];
+    if (!e) throw new Error("no rule");
+    e.value = { ...(e.value as object), ...firstFrom(PLAN.when, "2027-03-01") }; forgetRules();
+    await look();
+    expect(portal.bodies).toEqual([]);
+    at("2027-03-08"); await look();
+    expect(portal.bodies.map((b) => b.title)).toEqual(["Plan the week: Mar 8"]);
+  });
   it("starts a look back on the time behind the team", async () => {
     rule("r", { when: { on: "time", each: "week", day: 1 }, does: [{ do: "look" }] }, true, before);
     await look();
@@ -632,15 +643,24 @@ describe("somebody who joins", () => {
     portal.rooms.rules = { ...portal.rooms.rules, "off-u_ben": { value: { v: 1, off: true }, seq: ++portal.seq, by: "u_ben", at: Date.now() } }; forgetRules(); await look();
     expect(runs()).toEqual([]);
   });
+  it("is about who was added to the place itself: the rest of the workspace is not new in a project that has lost its only other person", async () => {
+    crew("Ben", "Priya", "Zoe"); portal.inProject = portal.members.slice(0, 2); rule("r", JOINED, true, 5);
+    const at = { ...(activeTeamScope.value as object), kind: "project", projectId: "acc/p1", key: "acc|org|p1" } as never;
+    const inIt = async () => { const p = lookForJoined(at); await wait(1200); await p; };
+    await inIt(); portal.inProject = portal.members.slice(0, 1); await inIt();
+    expect(made()).toEqual([]);
+    portal.inProject = [...portal.inProject, portal.members[2] ?? {}]; await inIt();
+    expect(made()).toEqual([["Read how we work: Zoe", "user:u_zoe"]]);
+  });
   it("is heard from who is in a place, and from such a rule, and looks a moment later", async () => {
     const heardOf = (id: string, value: object) => ({ type: "portal.collab.ops", account: "acc", orgId: "org", scope: { kind: "workspace", workspaceId: "acc/ws", projectId: null }, target: { kind: "collab", id: "core/rules" }, data: { head: 9, ops: [{ op: "set", id, value, seq: 9, by: "u_ben", at: 1 }] } }) as never;
     const members = { type: "portal.invalidate", account: "acc", orgId: "org", scopes: ["members"] } as never;
     expect([members, { type: "portal.invalidate", account: "acc", scopes: ["tasks"] } as never, heardOf("rule-1", { when: { on: "joined" } }), heardOf("rule-1", { when: { on: "done" } }), ev("task.moved", "t1")].map(mayJoin)).toEqual([true, false, true, false, false]);
     crew("Ben"); rule("r", JOINED, true, 5);
-    joinHeard(heardOf("rule-1", { when: { on: "joined" } })); await wait(JOIN_SETTLE_MS + 1000);
-    crew("Ben", "Zoe"); joinHeard(members); joinHeard(members); await wait(JOIN_SETTLE_MS - 1000);
+    joinHeard(heardOf("rule-1", { when: { on: "joined" } })); await wait(JOIN_SETTLE_MS + 11_000);
+    crew("Ben", "Zoe"); joinHeard(members); joinHeard({ ...(members as object), workspaceIds: ["ws2"], projectIds: [] } as never); joinHeard(members); await wait(JOIN_SETTLE_MS - 1000);
     expect(made()).toEqual([]);
-    await wait(3000);
+    await wait(13_000);
     expect(made()).toEqual([["Read how we work: Zoe", "user:u_zoe"]]);
   });
 });
@@ -843,7 +863,6 @@ describe("about any item", () => {
   });
   it("does not start from its own hand-over, and says so where there is no discussion", async () => {
     rule("g", { when: { on: "good" }, does: [{ do: "hand", to: PRIYA }] }); rule("h", { when: { on: "handed" }, does: [{ do: "say", text: "Yours now" }] });
-    talk.during = () => happened(note(), { m: "handed", to: PRIYA });
     await act({ m: "good" });
     expect(talk.said).toEqual(["n1 to u_priya: a team rule passed this on. (Team rule)"]);
     await act({ m: "good" }, { key: "c1", appId: "dev.mini.canvas", discussion: false });
