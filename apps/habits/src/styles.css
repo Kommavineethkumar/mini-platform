@@ -54,6 +54,7 @@ html, body, #app { height: 100%; margin: 0; }
 /* Part of an amount: the ring fills round as it is ticked up. */
 .tick[data-state="partly"] { box-shadow: none; background: radial-gradient(closest-side, var(--tick-in) 0 calc(100% - 4px), transparent calc(100% - 3px)), conic-gradient(var(--ok-fill) var(--part, 0%), var(--hair2) 0); }
 .tick[data-state="done"], .tick[data-state="done"]:hover { background: var(--ok-fill); color: var(--on-accent); box-shadow: none; }
+.tick[data-state="unread"] { box-shadow: none; border: 1px dashed var(--ctl-line); color: var(--warn); }
 .tick[data-state="skipped"] { color: var(--muted); box-shadow: inset 0 0 0 1px var(--hair3); background: var(--fill); }
 .dash { display: block; width: 45%; min-width: 8px; height: 2px; border-radius: var(--r-2xs); background: currentColor; }
 .tick .dash { width: 14px; }
@@ -65,6 +66,7 @@ html, body, #app { height: 100%; margin: 0; }
 .mark[data-state="notdone"], .mark[data-state="open"] { box-shadow: inset 0 0 0 var(--bw-md) var(--ctl-line); }
 .mark[data-state="skipped"] { box-shadow: inset 0 0 0 1px var(--hair3); background: var(--fill); }
 .mark[data-state="off"]::before { content: ""; width: 4px; height: 4px; border-radius: var(--r-round); background: var(--ctl-line); }
+.mark[data-state="unread"] { border: 1px dashed var(--ctl-line); }
 .menu-head { padding: var(--sp-1) var(--sp-2); color: var(--muted); font-size: var(--fs-sm); }
 
 /* ------------------------------------------------------------ first run, and the rest */
@@ -114,6 +116,7 @@ button.cell:is([data-state="off"], [data-state="open"], [data-state="notdone"]):
 .cell[data-state="notdone"], .cell[data-state="open"] { box-shadow: inset 0 0 0 1px var(--ctl-line); color: var(--ink2); }
 .cell[data-state="skipped"], .cell[data-state="paused"] { background: var(--fill2); }
 .cell[data-state="skipped"] { text-decoration: line-through; }
+.cell[data-state="unread"] { border: 1px dashed var(--ctl-line); }
 .cell[data-today] { outline: var(--bw-strong) solid var(--ink); outline-offset: 1px; }
 .cell:focus-visible { outline: var(--bw-strong) solid var(--focus-ring); outline-offset: 1px; }
 .legend { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--sp-1) var(--sp-3); color: var(--muted); font-size: var(--fs-sm); }

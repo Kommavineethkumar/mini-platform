@@ -3,10 +3,15 @@
 // shows it as if it were saved, marked, and it goes out the next time the board is read. Every change goes with what the task was
 // before it, so it never takes the place of a newer one a teammate made: that part is not sent, and the person is told and picks.
 //
+// A comment waits the same way, behind the ones of its task that wait already. The comments of a task that were read before are in
+// keptTalk.ts.
+//
 // Only what is safe to say later is kept. Moving to Done where a review is asked for, deleting, approving and the board's own
 // settings need the Portal's answer at that moment, so they fail as they always did.
 import { addressParts, type TaskAssignee } from "@mini/types";
-import { moveLocal, type AssigneeIn, type BoardData, type Milestone, type Person, type Task } from "./core";
+import { moveLocal, type AssigneeIn, type BoardData, type Comment, type Milestone, type Person, type Task } from "./core";
+import { keptTalk, type ReadTalk } from "./keptTalk";
+import { EMPTY, type Draft } from "./mentionPick";
 import type { KvStore } from "./personal";
 import type { BoardApi, MoveArgs, NewTask, TaskPatch } from "./portal";
 
@@ -22,13 +27,17 @@ const SAVE_MS = 15_000, SAVE_MAX = 900_000, SAME_MS = 5 * 60_000;
 const LEASE_MS = 45_000;
 /** A change the Portal fails on this often, while it answers everything else, is one it cannot take. */
 const TRIES = 5;
+/** Clocks of two machines differ a little: a comment this much older than the first try can still be that one. */
+const SKEW_MS = 60_000;
 
 export interface AddOp { kind: "add"; id: string; at: number; input: NewTask; /** It went out and no answer came: one like it, made after the newest task the board had then, is this one. */ after?: number; tries?: number }
 export interface ChangeOp { kind: "change"; id: string; at: number; title: string; patch: TaskPatch; base: Partial<Task>; tries?: number }
 export type Op = AddOp | ChangeOp;
+/** A comment that waits. `words` is what stood in the box, to go back there. `tried`: when it first went out, so it may be there already. */
+export interface SayOp { id: string; at: number; task: string; title: string; body: string; words: Draft; parent?: string; tried?: number; tries?: number }
 /** What was not taken. `field` is set where a teammate changed the same thing first: `theirs` is what it is now. */
-export interface Refusal { id: string; at: number; title: string; why: string; task?: string; field?: string; mine?: unknown; theirs?: unknown; mineLabel?: string; add?: NewTask; patch?: TaskPatch }
-interface Kept { v: 1; ops: Op[]; refused: Refusal[]; lease?: { by: string; until: number } }
+export interface Refusal { id: string; at: number; title: string; why: string; task?: string; field?: string; mine?: unknown; theirs?: unknown; mineLabel?: string; add?: NewTask; patch?: TaskPatch; say?: SayOp }
+interface Kept { v: 1; ops: Op[]; refused: Refusal[]; says?: SayOp[]; lease?: { by: string; until: number } }
 interface Snapshot { v: 1; at: number; data: BoardData; milestones?: Milestone[]; me?: Me; /** Finished tasks left out, so that it fits. */ cut?: number }
 type Me = { id: string; name: string };
 
@@ -50,12 +59,27 @@ export interface OfflineBoard {
   remember(me: Me): void;
   /** The Portal's id of a task that was made here, once it is sent. */
   sentAs(id: string): string | undefined;
+  /** The comments of a task: the Portal's, or without a connection the ones read last here, with when that was. */
+  comments(id: string): Promise<ReadTalk>;
+  /** Says something on a task. Null when it waits here. */
+  say(task: Pick<Task, "id" | "title">, words: Draft, body: string, parent?: string): Promise<Comment | null>;
+  /** Takes a comment that waits back, to write on. Null when it is on its way or gone. */
+  unsay(id: string): Promise<Draft | null>;
   /** Send my words after all, over a teammate's. */
   useMine(id: string): Promise<void>;
   dismiss(id: string): Promise<void>;
   close(): void;
 }
-export interface OfflineNow { offline: boolean; waiting: ReadonlySet<string>; refused: readonly Refusal[] }
+export interface OfflineNow {
+  offline: boolean;
+  /** Tasks with a change that waits. */
+  waiting: ReadonlySet<string>;
+  refused: readonly Refusal[];
+  says: readonly SayOp[];
+  /** Tasks with anything that waits, comments too, and how many things that is. */
+  marked: ReadonlySet<string>; count: number;
+}
+export const NOTHING_WAITS: OfflineNow = { offline: false, waiting: new Set(), refused: [], says: [], marked: new Set(), count: 0 };
 
 const codeOf = (e: unknown) => (e as { code?: unknown } | null)?.code;
 /** The Portal was not reached, or its answer was lost. Anything else is an answer. */
@@ -161,8 +185,10 @@ function keptOf(raw: unknown): Kept {
   if (!isObj(raw) || raw.v !== 1 || !Array.isArray(raw.ops) || !Array.isArray(raw.refused)) return { v: 1, ops: [], refused: [] };
   const ops = raw.ops.filter((o): o is Op => isObj(o) && typeof o.id === "string" && typeof o.at === "number" && (o.kind === "add" ? isObj(o.input) && typeof o.input.title === "string" : o.kind === "change" && isObj(o.patch) && isObj(o.base)));
   const refused = raw.refused.filter((r): r is Refusal => isObj(r) && typeof r.id === "string" && typeof r.title === "string" && typeof r.why === "string");
+  const says = Array.isArray(raw.says) ? raw.says.flatMap((s): SayOp[] => (isObj(s) && typeof s.id === "string" && typeof s.task === "string" && typeof s.title === "string" && typeof s.body === "string"
+    ? [{ ...(s as unknown as SayOp), words: isObj(s.words) && typeof s.words.text === "string" && Array.isArray(s.words.marks) ? s.words as unknown as Draft : { ...EMPTY, text: s.body } }] : [])) : [];
   const l = raw.lease;
-  return { v: 1, ops, refused, ...(isObj(l) && typeof l.by === "string" && typeof l.until === "number" ? { lease: { by: l.by, until: l.until } } : {}) };
+  return { v: 1, ops, refused, ...(says.length ? { says } : {}), ...(isObj(l) && typeof l.by === "string" && typeof l.until === "number" ? { lease: { by: l.by, until: l.until } } : {}) };
 }
 function snapshotOf(raw: unknown): Snapshot | null {
   if (!isObj(raw) || raw.v !== 1 || typeof raw.at !== "number" || !isObj(raw.data)) return null;
@@ -204,12 +230,17 @@ export function offlineBoard(inner: BoardApi, o: OfflineOptions): OfflineBoard {
   const sent = new Map<string, string>();
   /** A save that hangs: its change is kept, and is not sent a second time before this one ended. */
   const hanging = new Map<string, { op: string; saved: Promise<Task | null> }>();
+  /** The same for a comment, and the one that is being sent. */
+  const saying = new Map<string, Promise<Comment | null>>();
+  let onItsWay: string | undefined;
+  const talk = keptTalk(o.store, `${o.key}/comments`, clock);
   const listeners = new Set<() => void>();
-  let state: OfflineNow = { offline: false, waiting: new Set(), refused: [] };
+  const NO_SAYS: SayOp[] = [];
+  let state: OfflineNow = NOTHING_WAITS;
   const tell = () => {
-    const ids = kept.ops.map((op) => op.id);
-    if (state.offline === offline && state.refused === kept.refused && ids.length === state.waiting.size && ids.every((id) => state.waiting.has(id))) return;
-    state = { offline, waiting: new Set(ids), refused: kept.refused };
+    const ids = kept.ops.map((op) => op.id), says = kept.says ?? NO_SAYS;
+    if (state.offline === offline && state.refused === kept.refused && (state.says === says || (!says.length && !state.says.length)) && ids.length === state.waiting.size && ids.every((id) => state.waiting.has(id))) return;
+    state = { offline, waiting: new Set(ids), refused: kept.refused, says, marked: new Set([...ids, ...says.map((s) => s.task)]), count: ids.length + says.length };
     for (const fn of listeners) fn();
   };
 
@@ -226,7 +257,7 @@ export function offlineBoard(inner: BoardApi, o: OfflineOptions): OfflineBoard {
       for (let i = 0; ; i++) {
         const raw = await o.store.get(o.key), words = JSON.stringify(raw ?? null), was = words === keptAs ? kept : keptOf(raw), next = fn(was);
         if (next !== was) {
-          const value = next.ops.length || next.refused.length || next.lease ? next : { v: 1 as const, ops: [], refused: [] };
+          const value = next.ops.length || next.refused.length || next.lease || next.says?.length ? next : { v: 1 as const, ops: [], refused: [] };
           const swapped = swaps ? await o.store.compareExchange!(o.key, raw ?? undefined, value).catch((e: unknown) => { if (codeOf(e) !== "unsupported") throw e; swaps = false; }) : undefined;
           if (!swaps) await o.store.set(o.key, value);
           else if (!swapped) { if (i < 30) continue; throw new Error("The board's waiting changes kept changing: try again."); }
@@ -245,7 +276,7 @@ export function offlineBoard(inner: BoardApi, o: OfflineOptions): OfflineBoard {
     timer = undefined;
     if (!last) return;
     let fits: Snapshot | null, words: string;
-    try { const { at: _at, ...rest } = last; words = JSON.stringify(rest); if (words === savedAs && last.at - savedAt < SAME_MS) return; fits = fitting({ ...last, ...(me ? { me } : {}) }); }
+    try { const { at: _at, ...rest } = last; words = JSON.stringify([rest, me?.id]); if (words === savedAs && last.at - savedAt < SAME_MS) return; fits = fitting({ ...last, ...(me ? { me } : {}) }); }
     catch { return; } // nothing that can be written down
     if (!fits) return;
     savedAs = words; savedAt = last.at;
@@ -257,7 +288,7 @@ export function offlineBoard(inner: BoardApi, o: OfflineOptions): OfflineBoard {
     const wait = wrote + SAVE_MS - clock();
     if (wait <= 0) { wrote = clock(); save(); } else timer = setTimeout(() => { wrote = clock(); save(); }, wait);
   };
-  const forget = () => { last = null; stored = Promise.resolve(null); savedAs = ""; clearTimeout(timer); timer = undefined; void o.store.delete?.(boardKey).catch(() => {}); };
+  const forget = () => { last = null; stored = Promise.resolve(null); savedAs = ""; clearTimeout(timer); timer = undefined; void o.store.delete?.(boardKey).catch(() => {}); talk.forget(); };
   const lastRead = async (): Promise<Snapshot | null> => {
     if (!last) {
       stored ??= o.store.get(boardKey).then(snapshotOf, () => null);
@@ -280,6 +311,8 @@ export function offlineBoard(inner: BoardApi, o: OfflineOptions): OfflineBoard {
       const now = k.ops.find((x) => x.id === op.id);
       if (!now) return k;
       const others = k.ops.filter((x) => x !== now);
+      // What was said on a task that was only here is said on the Portal's from now on.
+      if (now.kind === "add" && k.says?.some((s) => s.task === op.id)) k = { ...k, says: k.says.map((s) => (s.task === op.id ? { ...s, task: t.id } : s)) };
       if (JSON.stringify(now) === JSON.stringify(went)) return { ...k, ops: others };
       // It was changed again while it was on its way: what differs from what was sent goes next, from there.
       const was = went.kind === "add" ? went.input as unknown as Partial<Task>
@@ -333,10 +366,48 @@ export function offlineBoard(inner: BoardApi, o: OfflineOptions): OfflineBoard {
       return true;
     }
   }
+  /** One comment that waited. True when it is settled; throws what `notNow` says, to stop. */
+  async function sendSay(s: SayOp, claimed: Set<string>): Promise<boolean> {
+    const settled = (refusal?: string) => change((k) => {
+      const { says, ...rest } = k, left = (says ?? []).filter((x) => x.id !== s.id);
+      return { ...rest, ...(left.length ? { says: left } : {}), ...(refusal ? { refused: [...k.refused, { id: newId(), at: clock(), title: s.title, why: refusal, task: s.task, say: s }].slice(-50) } : {}) };
+    });
+    if (onlyHere(s.task)) {
+      if (kept.ops.some((op) => op.id === s.task)) return false;
+      await settled("The task it was written on was not sent.");
+      return true;
+    }
+    const hung = saying.get(s.id), said = await hung;
+    saying.delete(s.id);
+    if (said) { claimed.add(said.id); await settled(); return true; }
+    onItsWay = s.id;
+    try {
+      if (!kept.says?.some((x) => x.id === s.id)) return true; // taken back meanwhile
+      if (s.tried !== undefined) {
+        const since = s.tried - SKEW_MS, there = (await inner.comments(s.task)).find((c) => !c.from && c.author.id === me?.id && c.body === s.body && (c.thread?.parentId ?? undefined) === s.parent && c.createdAt >= since && !claimed.has(c.id));
+        if (there) { claimed.add(there.id); await settled(); return true; }
+      } else {
+        // Written down before it goes: Mini may close before the answer is here.
+        const tried = clock();
+        await change((k) => ({ ...k, says: k.says?.map((x) => (x.id === s.id ? { ...x, tried } : x)) }));
+      }
+      claimed.add((await inner.addComment(s.task, s.body, undefined, s.parent)).id);
+      await settled();
+      return true;
+    } catch (e) {
+      if (notNow(e)) {
+        if (notReached(e) && (s.tries ?? 0) + 1 >= TRIES) { await settled("The portal failed on this comment several times."); return true; }
+        await change((k) => ({ ...k, says: k.says?.map((x) => (x.id === s.id ? { ...x, tries: (x.tries ?? 0) + 1 } : x)) }));
+        throw e;
+      }
+      await settled(codeOf(e) === "not_found" ? "The task is no longer on this board, or the comment it answers is gone." : trimmed(String((e as { message?: unknown } | null)?.message ?? "")) || "The portal did not take it.");
+      return true;
+    } finally { onItsWay = undefined; }
+  }
   let sending = false;
   /** How many were settled. Only one view sends at a time, and only once it knows who is asking. */
   async function sendAll(fresh: BoardData, hold: string | undefined): Promise<number> {
-    if (sending || !kept.ops.some((op) => op.id !== hold)) return 0;
+    if (sending || (!kept.says && !kept.ops.some((op) => op.id !== hold))) return 0;
     sending = true;
     let n = 0;
     const before = kept.refused.length;
@@ -347,6 +418,7 @@ export function offlineBoard(inner: BoardApi, o: OfflineOptions): OfflineBoard {
       if (!mine) return 0;
       const claimed = new Set<string>();
       for (const op of [...kept.ops]) if (op.id !== hold && await send(op, fresh, claimed)) n++;
+      for (const s of [...kept.says ?? []]) if (await sendSay(s, claimed)) n++;
     } catch { /* the rest waits for the next read */ }
     finally {
       sending = false;
@@ -360,7 +432,7 @@ export function offlineBoard(inner: BoardApi, o: OfflineOptions): OfflineBoard {
   // ---- keeping a change
   const review = (column: string | undefined, d: BoardData | undefined) => column !== undefined && column === d?.board.reviewWorkflow?.doneColumn;
   const canKeep = async (p: TaskPatch) => { const s = await lastRead(); return !!s && !broken && !p.reviewedRevision && !review(p.column, s.data); };
-  const slow = <T extends Task>(p: Promise<T>): Promise<T> => {
+  const slow = <T,>(p: Promise<T>): Promise<T> => {
     let t: ReturnType<typeof setTimeout>;
     return Promise.race([p, new Promise<never>((_, no) => { t = setTimeout(() => no(Object.assign(new Error("The portal has not answered yet."), { code: "timeout", hanging: true })), o.slowMs ?? SLOW_MS); })]).finally(() => clearTimeout(t));
   };
@@ -397,7 +469,10 @@ export function offlineBoard(inner: BoardApi, o: OfflineOptions): OfflineBoard {
       return { ...k, ops: op ? k.ops.flatMap((x) => (x === op ? (next ? [next] : []) : [x])) : next ? [...k.ops, next] : k.ops };
     }, e, was);
   };
-  const drop = (id: string) => change((k) => ({ ...k, ops: k.ops.filter((x) => x.id !== id) }));
+  const drop = (id: string) => change(({ says, ...k }) => {
+    const left = says?.filter((s) => s.task !== id);
+    return { ...k, ops: k.ops.filter((x) => x.id !== id), ...(left?.length ? { says: left } : {}) };
+  });
 
   /** Through to the Portal when it is there and nothing of this task waits; else kept here. */
   const save1 = async (id: string, patch: TaskPatch, through: () => Promise<Task>): Promise<Task> => {
@@ -491,6 +566,42 @@ export function offlineBoard(inner: BoardApi, o: OfflineOptions): OfflineBoard {
     return overlay(last!.data, kept.ops, me);
   }
 
+  const comments = async (id: string): Promise<ReadTalk> => {
+    if (onlyHere(id)) return { rows: [] };
+    try {
+      if (offline) throw Object.assign(new Error("You are offline."), { code: "network_error" });
+      const rows = await slow(inner.comments(id));
+      void talk.keep(id, rows);
+      return { rows };
+    } catch (e) {
+      if (!notReached(e)) { if (codeOf(e) === "forbidden" || codeOf(e) === "not_found") void talk.keep(id, null); throw e; }
+      const was = await talk.read(id);
+      if (!was) throw e;
+      return was;
+    }
+  };
+  const say: OfflineBoard["say"] = async (t, words, body, parent) => {
+    if (!known) await reload();
+    const task = sent.get(t.id) ?? t.id, id = newId(), at = clock();
+    if (onlyHere(task) && !kept.ops.some((op) => op.id === task)) throw gone();
+    const wait = (more: Partial<SayOp>, e: unknown) => change((k) => ({ ...k, says: [...k.says ?? [], { id, at, task, title: t.title, body, words, ...(parent ? { parent } : {}), ...more }] })).catch(() => { broken = true; throw e; });
+    if (!broken && (offline || onlyHere(task) || kept.says?.some((s) => s.task === task))) {
+      await wait({}, later());
+      if (!offline) o.wake?.();
+      return null;
+    }
+    const p = inner.addComment(task, body, undefined, parent);
+    try { return await slow(p); }
+    catch (e) {
+      if (!notReached(e)) throw e;
+      if (broken) { if ((e as { hanging?: unknown }).hanging) return p; throw e; }
+      if ((e as { hanging?: unknown }).hanging) { saying.set(id, p.catch(() => null)); void p.then(() => o.wake?.(), () => {}); }
+      went();
+      await wait({ tried: at }, e);
+      return null;
+    }
+  };
+
   let shownLast: { s: Snapshot; ops: readonly Op[]; me: Me | undefined; is: LastBoard } | undefined;
   const lastBoard = async (): Promise<LastBoard | null> => {
     if (!known) await reload();
@@ -512,9 +623,21 @@ export function offlineBoard(inner: BoardApi, o: OfflineOptions): OfflineBoard {
     subscribe: (fn) => { listeners.add(fn); return () => { listeners.delete(fn); }; },
     remember: (who) => { me = who; saveSoon(); },
     sentAs: (id) => sent.get(id),
+    comments, say,
+    unsay: async (id) => {
+      const s = kept.says?.find((x) => x.id === id);
+      if (!s || onItsWay === id || saying.has(id)) return null;
+      await change(({ says, ...k }) => { const left = says?.filter((x) => x.id !== id); return { ...k, ...(left?.length ? { says: left } : {}) }; });
+      return s.words;
+    },
     useMine: async (id) => {
       const r = kept.refused.find((x) => x.id === id);
       if (!r) return;
+      if (r.say) {
+        const { tries: _t, ...again } = r.say;
+        await change((k) => ({ ...k, says: [...k.says ?? [], again], refused: k.refused.filter((x) => x.id !== id) }));
+        return;
+      }
       if (r.add) await api.createTask(r.add);
       else if (r.task && r.field) await api.updateTask(r.task, { [r.field]: r.mine, ...(r.mineLabel ? { assigneeLabel: r.mineLabel } : {}), base: { [r.field]: r.theirs } } as TaskPatch);
       else if (r.task && r.patch) await api.updateTask(r.task, r.patch);

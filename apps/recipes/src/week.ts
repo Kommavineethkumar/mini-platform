@@ -2,6 +2,7 @@
 // device's own time, worked out from what the Routines tab already holds. The times come from core.ts `nextRuns`, so each
 // routine keeps its own time zone and daylight saving rules; here they are only sorted into days. Pure: reads nothing,
 // changes nothing.
+import { saidAt } from "./saidClock";
 import { afterWords } from "./chainWords";
 import { recordWhen } from "./recordStart";
 import { type Routine, type RunRecord, type ScheduleForm, describeSchedule, effectiveZone, eventChoice, localParts, nextRuns, runsFrom, validZone, wallToInstant, zonedParts } from "./core";
@@ -58,7 +59,7 @@ const pad = (n: number) => String(n).padStart(2, "0");
 /** The device's clock: its zone when it can tell, else its fixed offset from UTC. */
 export interface Clock { zone?: string; tz: number }
 const partsAt = (c: Clock, ms: number) => (validZone(c.zone) ? zonedParts(ms, c.zone) : localParts(ms, c.tz));
-export const clockTime = (c: Clock, ms: number): string => { const p = partsAt(c, ms); return `${pad(p.h)}:${pad(p.min)}`; };
+export const clockTime = (c: Clock, ms: number): string => { const p = partsAt(c, ms); return saidAt(`${pad(p.h)}:${pad(p.min)}`); };
 
 /** When each of `n` calendar days from today starts, and when the last one ends: days of 23 and 25 hours included. */
 export function dayStarts(c: Clock, now: number, n = 7): number[] {
@@ -87,7 +88,7 @@ function ownClock(f: ScheduleForm, at: number, c: Clock): string | undefined {
   const zone = effectiveZone(f);
   if (!zone || zone === c.zone) return undefined;
   const p = zonedParts(at, zone);
-  const there = `${pad(p.h)}:${pad(p.min)}`;
+  const there = saidAt(`${pad(p.h)}:${pad(p.min)}`);
   if (there === clockTime(c, at)) return undefined;
   return `${there} in ${(zone.split("/").pop() ?? zone).replace(/_/g, " ")}`;
 }

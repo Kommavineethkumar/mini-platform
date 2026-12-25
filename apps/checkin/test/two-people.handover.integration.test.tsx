@@ -71,15 +71,13 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("Asha hands over to Ben and Cara, each a
     const listed = await until("what Cara can ask for", async () => { const o = await c.call("checkin.handovers.list.v1", {}) as HandList; return o.handovers[0]?.lines[1]?.state === "nobody" ? o : null; });
     expect(listed.handovers).toEqual([{ name: "Asha", back: expect.stringMatching(/^\d{4}-\d\d-\d\d$/), lines: [{ text: "In my way: Waiting on API keys", state: "has", who: "Ben" }, { text: "Book the room", state: "nobody" }] }]);
 
-    // An answer that somebody else writes over Ben’s is nobody’s word: Ben is asked again, and Asha is not told that it is done.
+    // Nobody writes an answer over Ben’s: the Portal refuses it.
     const room = await c.collab.room<HandValue>(ROOM, { scope: "team" }), kept = await until("the handover", () => room.get(handoverId(asha.id))), was = kept.value as HandoverValue;
     const first = was.lines[0], second = was.lines[1];
     if (!first || !second) throw new Error("two lines were shared");
-    await room.update(answerId(second.id, ben.id), { kind: "answer", who: asha.id, line: second.id, n: second.n, name: "Ben", say: "have", came: "done" });
-    await until("Cara’s entry on Asha’s computer", async () => (await a.collab.room<HandValue>(ROOM, { scope: "team" })).get(answerId(second.id, ben.id))?.by === cara.id);
-    await pa.says("Ben has not answered yet");
+    await expect(room.update(answerId(second.id, ben.id), { kind: "answer", who: asha.id, line: second.id, n: second.n, name: "Ben", say: "have", came: "done" })).rejects.toThrow("not_yours");
+    await pa.says("Ben cannot take it");
     expect(pa.root.textContent).not.toContain("Ben marked it done");
-    await pb.press(/^I can’t: “Book the room”/);
 
     await pa.press(/^Give it to someone else: “Book the room”/);
     await pa.press(/^Cara$/);

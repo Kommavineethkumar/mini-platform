@@ -76,7 +76,7 @@ export function PlanDialog({ day, dish, weeks, side, dishes, desk, onClose }: { 
             {!day && <Select label="Day" value={date} options={daysFrom(desk.today, DAYS).map((d) => ({ value: d, label: dayTitle(d) }))} onChange={setDate} />}
             <div ref={people}><NumberField label="For how many" value={servings} min={1} max={LIMITS.serves} steppers invalid={!!error} describedBy={`${id}-error`} onInput={(n) => { setServings(n); setError(""); }} /></div>
             {pickedClash && <p role="status">{`${pickedClash}.`}</p>}
-            {place && !team && <p class="muted">{`Everyone in ${place} sees this dish as it is now, with its ingredients and steps. Your notes stay with you.`}</p>}
+            {place && !team && <p class="muted" data-tells>{`Everyone in ${place} sees this dish as it is now, with its ingredients and steps. Your notes stay with you.`}</p>}
           </>
         ) : (
           <>
