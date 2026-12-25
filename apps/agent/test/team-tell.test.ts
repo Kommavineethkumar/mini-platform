@@ -80,4 +80,23 @@ describe("reading what was dealt with", () => {
     await clear(ASHA, waiting());
     expect(inbox(ASHA)).toEqual([]);
   });
+  it("keeps two people with one name apart, so telling the other leaves one's own notices alone", async () => {
+    const SAM = { id: "u_sam1", name: "Sam" }, TOO = { id: "u_sam2", name: "Sam" };
+    await tellPerson(as(BEN), at(BEN), SAM, "suggested", CHAT);
+    await tellPerson(as(TOO), at(TOO), SAM, "suggested", OTHER);
+    await tellPerson(as(SAM), at(SAM), TOO, "suggested", CHAT);
+    expect(inbox(SAM)).toHaveLength(2);
+    expect(inbox(TOO)).toHaveLength(1);
+    await clear(SAM, waiting());
+    expect(inbox(SAM)).toEqual([]);
+    expect(inbox(TOO)).toHaveLength(1);
+    await clear(TOO, waiting());
+    expect(inbox(TOO)).toEqual([]);
+  });
+  it("finds what was sent to someone the list of members has no name for", async () => {
+    await tellPerson(as(BEN), at(BEN), { id: ASHA.id, name: "a teammate" }, "asked", CHAT);
+    expect(inbox(ASHA)).toHaveLength(1);
+    await clearTold(as(ASHA), at(ASHA), "steps", [], waiting(), later);
+    expect(inbox(ASHA)).toEqual([]);
+  });
 });

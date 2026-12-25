@@ -1,6 +1,6 @@
 // What the actions answer with: workouts, exercises and plans as another app, the Agent, the launcher and the widget read them. Pure.
 import type { LauncherAnswer, LauncherItem, WidgetData } from "@mini/types";
-import { dayInWords, dayTitle, mondayOf, onDay, shortDate } from "./days";
+import { dayInWords, dayTitle, onDay, shortDate, weekOf } from "./days";
 import type { Exercise } from "./exercises";
 import { type Kind, type SetVals, setsText, type Units } from "./sets";
 import { nameIn, type Plan, someOf, type Target, targetText, titleOf, type Workout } from "./workout";
@@ -30,7 +30,7 @@ export function savedWords(verb: string, w: WorkoutOut, today: string): string {
   return `${verb} ${w.title}${one}${w.date === today ? "" : `, ${dayInWords(w.date, today)}`}.`;
 }
 
-export const thisWeek = (workouts: readonly WorkoutOut[], today: string): WorkoutOut[] => workouts.filter((w) => w.date >= mondayOf(today) && w.date <= today);
+export const thisWeek = (workouts: readonly WorkoutOut[], today: string, first: number): WorkoutOut[] => workouts.filter((w) => w.date >= weekOf(today, first) && w.date <= today);
 
 export function recentText(workouts: readonly WorkoutOut[], today: string): string {
   if (!workouts.length) return "Nothing is written down yet.";
@@ -42,9 +42,9 @@ export function recentText(workouts: readonly WorkoutOut[], today: string): stri
 const ROWS = 6;
 const APP = "dev.mini.workouts";
 /** This week's workouts, or the last one before it. No counting of what is missing. */
-export function weekWidget(recent: readonly WorkoutOut[], underWay: string | null, today: string): WidgetData {
+export function weekWidget(recent: readonly WorkoutOut[], underWay: string | null, today: string, first: number): WidgetData {
   const title = "Workouts", add = { id: "workouts.log.v1", label: "Write down a workout", field: "text", placeholder: "ran 5 km in 28 min", done: "Written down" };
-  const week = thisWeek(recent, today), shown = week.length ? week.slice(0, ROWS) : recent.slice(0, 1), last = recent[0];
+  const week = thisWeek(recent, today, first), shown = week.length ? week.slice(0, ROWS) : recent.slice(0, 1), last = recent[0];
   const actions = underWay === null ? {} : { footer: { text: `${underWay} is under way`, open: { app: APP, view: "main", params: { current: true } } } };
   if (!last) return { kind: "empty", title, add, glance: { text: underWay === null ? "No workouts yet" : "Under way", icon: "history" }, empty: { text: underWay === null ? "No workouts yet. Write down the first one here." : `${underWay} is under way.`.slice(0, 120) } };
   return {

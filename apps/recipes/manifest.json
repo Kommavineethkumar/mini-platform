@@ -342,6 +342,11 @@
             "type": "boolean",
             "description": "Do not start the routines that wait for this one. Recipes sets it itself for a run that another recipe's step asks for."
           },
+          "startedBy": {
+            "type": "string",
+            "enum": ["person", "other", "app"],
+            "description": "Whose run a recipe's step that asks for this one is in. Recipes writes it itself, and takes it from nobody else."
+          },
           "headless": {
             "type": "boolean",
             "description": "Run the agent part in the background instead of handing it to the Agent view"
@@ -791,6 +796,11 @@
           "alone": {
             "type": "boolean",
             "description": "Do not start the routines that wait for this one. Recipes sets it itself for a run that another recipe's step asks for."
+          },
+          "startedBy": {
+            "type": "string",
+            "enum": ["person", "other", "app"],
+            "description": "Whose run a recipe's step that asks for this one is in. Recipes writes it itself, and takes it from nobody else."
           },
           "manual": {
             "type": "boolean",
@@ -2312,6 +2322,11 @@
           "alone": {
             "type": "boolean",
             "description": "Do not start the routines that wait for this one. Recipes sets it itself for a run that another recipe's step asks for."
+          },
+          "startedBy": {
+            "type": "string",
+            "enum": ["person", "other", "app"],
+            "description": "Whose run a recipe's step that asks for this one is in. Recipes writes it itself, and takes it from nobody else."
           },
           "wait": {
             "type": "boolean",
