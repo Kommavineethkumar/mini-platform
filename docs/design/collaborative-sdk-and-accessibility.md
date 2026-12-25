@@ -541,7 +541,7 @@ One component (`CollabStatusPill`), two homes: the shell top band (always, for t
 
 Meaning is carried by icon shape, words and border style; colour only reinforces. Compact mode (pane < 360 px) hides the text visually but keeps it as the accessible name.
 
-Markup: a `<button class="collab-pill" aria-haspopup="dialog" aria-expanded>` whose accessible name is the full sentence ("Team workspace Design review, you can edit as member, 3 people here"). It is **not** a live region; changes are announced through `announce` (§ 6.3) so the pill does not chatter. The popover (`role="dialog"`, `useFocusScope` with trap and restore) contains: scope and role in words, what the role allows, people here (a `ul`, each "Asha, manager, editing Card 7"), "Switch to my personal copy" / "Back to team", "Fork to Personal", and for read-only roles who to ask.
+Markup: a `<button class="collab-pill" aria-haspopup="dialog" aria-expanded>` whose accessible name is the full sentence ("Team workspace Design review, you can edit as member, 3 people here"). It is **not** a live region; changes are announced through `announce` (§ 6.3) so the pill does not chatter. The popover (`role="dialog"`, `useFocusScope` with trap and restore) contains: scope and role in words, what the role allows, people here (a `ul`, each "Asha, manager, editing Card 7"), "Switch to my personal copy" / "Back to team", "Start a new personal copy", and for read-only roles who to ask.
 
 ### 7.2 Read-only in apps
 
