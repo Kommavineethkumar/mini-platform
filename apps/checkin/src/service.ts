@@ -192,7 +192,13 @@ export async function milestones(client: Client, c: Context): Promise<Milestone[
   return (await client.request<{ milestones: Milestone[] }>("GET", `${base(c)}/milestones`)).milestones.filter(m => m.status !== "closed");
 }
 /** The sign-offs this person keeps for themselves. A shared project has its own (signoffs.ts). */
-export async function signs(client: Client, c: Context, id: string): Promise<Signoff[]> { return (await client.get<Signoff[]>(key(c, `signoffs:${id}`))) ?? []; }
+export async function signs(client: Client, c: Context, id: string): Promise<Signoff[]> { return readSigns(await client.get(key(c, `signoffs:${id}`))) ?? []; }
+/** As they are stored, null for none. A list that cannot be read throws: shown as an empty one, the next tick would write over it. */
+export function readSigns(value: unknown): Signoff[] | null {
+  if (value === undefined || value === null) return null;
+  if (!Array.isArray(value) || !value.every(s => s && typeof s.id === "string" && typeof s.title === "string")) throw new Error("The saved sign-offs could not be read. Nothing was changed, and what was kept is still there.");
+  return value;
+}
 export async function snapshot(client: Client, c: Context, kind: "note" | "report", title: string, content: string) {
   const org = bare(c.org), workspaceId = bare(c.workspace), projectId = bare(c.project);
   if (personal(c) || !org || !workspaceId || (c.project && !projectId)) throw new Error("Choose a workspace or project before sharing a snapshot.");

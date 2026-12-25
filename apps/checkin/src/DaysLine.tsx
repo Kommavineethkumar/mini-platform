@@ -1,7 +1,7 @@
 // "Check-in days": one quiet line under Recent check-ins in a shared project. On a check-in day it says what is the person's own to
 // do and who has checked in; on others, when the next one is. It opens to the names, who agreed on the days, and the change of
 // them. See useCheckinDays.ts.
-import { useRef, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { Button, Checkbox, Chip, ChipGroup, ErrorNote, Field, Icon, LinkButton, useFieldId, useMakesRoom } from "@mini/kit";
 import { todayHere, untilWords, type Off } from "./away";
 import { dayName, daysWords, isTime, nextWords, planIn, REMIND_BEFORE, samePlan, timeWords, zoneName, type Plan } from "./checkinDays";
@@ -30,6 +30,8 @@ export function DaysLine({ days, told, onWrite }: { days: CheckinDays; told?: bo
   const latest = useRef(0);
   latest.current = plan?.seq ?? 0;
   useMakesRoom(root, draft ? "edit" : undo ? "undo" : open && plan ? "open" : "", ":scope > :is(.who-body, .days-edit, .days-undo)");
+  // Whoever may only look by now has nothing to choose any more.
+  useEffect(() => { if (days.ready && !canWrite) setDraft(null); }, [days.ready, canWrite]);
   if (!days.ready || (!plan && !canWrite)) return null;
 
   const run = async (go: () => Promise<string | null>): Promise<boolean> => {
@@ -66,6 +68,7 @@ export function DaysLine({ days, told, onWrite }: { days: CheckinDays; told?: bo
   };
   const putBack = async () => { if (undo && await run(() => days.save(undo, 0))) { setUndo(null); focusOn(".who-line", true); } };
   const editor = draft && <fieldset class="days-edit" aria-label="Choose check-in days" onKeyDown={e => { if (e.key === "Escape" && !e.isComposing) { e.stopPropagation(); close(); } }}>
+    <p class="line-title">Check-in days</p>
     {plan && plan.seq !== draft.seen && <p role="status">{plan.by} changed this while you were choosing. It is {agreement(plan, zone, now)} now.</p>}
     <ChipGroup label="Days">{WEEK.map(d => {
       const on = draft.days.includes(d);
