@@ -15,6 +15,7 @@ import { useSession, type Session } from "../session";
 import { bare } from "../util";
 import { isWaiting, type NeedItem } from "../whatNeedsMe";
 import { handed, handedWords, mayDecideTask, mayWriteMessages, mayWriteTasks, mentioned, readable, readersOf, replyBody, replyProblem } from "../answerHere";
+import { noticeTitle } from "../inboxFilter";
 import { begin, checkAnswer, finish, sendAnswer, setAnswer, takeTask, useAnswer } from "@mini/briefs/answer-store";
 import { Actions, Done, SayBox, answerKey, busy, holds, meOf, useFollow, useKeep, useMarkRead, type Draw } from "./answerParts";
 import { commentPorts, namesOf } from "./answerPorts";
@@ -35,6 +36,8 @@ export interface RowProps {
   refresh: () => void;
   /** The task is finished: the page's own list of tasks says so, one task read alone does not. */
   done?: boolean;
+  /** The row's own name for what it is about; a discussion's title is written for Mini and not for people. */
+  about?: string | null;
   children: Draw;
 }
 
@@ -61,12 +64,12 @@ export function AnswerHere(p: RowProps): ComponentChildren {
   return <>{p.children({})}</>;
 }
 
-const replyLabel = (n: OrgNotification) => `Reply to ${n.sender}${n.title ? ` in ${n.title}` : ""}`;
+const replyLabel = (n: OrgNotification, about: string | null = noticeTitle(n)) => `Reply to ${n.sender}${about ? ` in ${about}` : ""}`;
 const REPLIED = "Your reply was sent, but Mini could not mark this item as read.";
 
 // ---------------------------------------------------------------- a mention in a task comment
 
-function CommentReply({ it, n, s, mark, keep, asks, quiet, children }: RowProps & { n: Extract<OrgNotification, { kind: "task" }>; s: Session; /** What the box asks for, when it is not just a reply. */ asks?: string; /** Another answer comes first. */ quiet?: boolean }) {
+function CommentReply({ it, n, s, about, mark, keep, asks, quiet, children }: RowProps & { n: Extract<OrgNotification, { kind: "task" }>; s: Session; /** What the box asks for, when it is not just a reply. */ asks?: string; /** Another answer comes first. */ quiet?: boolean }) {
   const id = answerKey(s, `reply:${n.taskId}:${n.commentId}`), me = s.me.user.id;
   const a = useAnswer(id, n.createdAt), { at, pressed } = useFollow(a);
   const ports = commentPorts(s.account, n.taskId);
@@ -84,7 +87,7 @@ function CommentReply({ it, n, s, mark, keep, asks, quiet, children }: RowProps 
     void sendAnswer(id, ports, me, { body, parentId: n.commentId, known: here.known });
   };
   return <>{children({
-    actions: isWaiting(it) || holds(a) ? <Actions at={at}>{!a.open && <Button size="sm" kind={quiet ? "ghost" : undefined} label={replyLabel(n)} onClick={open}>Reply</Button>}</Actions> : undefined,
+    actions: isWaiting(it) || holds(a) ? <Actions at={at}>{!a.open && <Button size="sm" kind={quiet ? "ghost" : undefined} label={replyLabel(n, about)} onClick={open}>Reply</Button>}</Actions> : undefined,
     panel: a.open === "reply" && <SayBox id={id} a={a} title={`Reply to ${n.sender}`} label={asks ?? `Reply to ${to?.name ?? n.sender}`} send="Send reply"
       wait={!here} problem={replyProblem(body)} onSend={send} onCheck={() => { pressed(); void checkAnswer(id, ports, me); }} onClose={close}
       tells={here ? `${to ? `${to.name} is told.` : "Nobody is told: Mini cannot tell who wrote this."} Everyone on the board can read it.`
@@ -131,7 +134,7 @@ async function sendMessage(id: string, s: Session, n: Extract<OrgNotification, {
   } catch (e) { end(() => notSent(e)); }
 }
 
-function MessageReply({ it, n, s, mark, keep, children }: RowProps & { n: Extract<OrgNotification, { kind: "message" }>; s: Session }) {
+function MessageReply({ it, n, s, about, mark, keep, children }: RowProps & { n: Extract<OrgNotification, { kind: "message" }>; s: Session }) {
   const id = answerKey(s, `message:${n.conversationId}:${n.messageId}`);
   const a = useAnswer(id, n.createdAt), { at, pressed } = useFollow(a);
   const read = useResource(() => readMessage(s, n), [id], a.open !== "reply", []);
@@ -142,7 +145,7 @@ function MessageReply({ it, n, s, mark, keep, children }: RowProps & { n: Extrac
   if (a.phase === "done") return <>{children({ actions: a.fresh || !n.readAt ? <Actions at={at}><Done>Replied</Done></Actions> : undefined })}</>;
   const where = read.data, names = namesOf(s);
   return <>{children({
-    actions: isWaiting(it) || holds(a) ? <Actions at={at}>{!a.open && <Button size="sm" label={replyLabel(n)} onClick={open}>Reply</Button>}</Actions> : undefined,
+    actions: isWaiting(it) || holds(a) ? <Actions at={at}>{!a.open && <Button size="sm" label={replyLabel(n, about)} onClick={open}>Reply</Button>}</Actions> : undefined,
     panel: a.open === "reply" && <SayBox id={id} a={a} title={`Reply to ${n.sender}`} label={`Reply to ${n.sender}`} send="Send reply" wait={!where?.may}
       onSend={() => { pressed(); void sendMessage(id, s, n, a.text.trim()); }} onCheck={() => {}} onClose={close}
       tells={where ? (where.may ? where.reads : "You can read this conversation but not write in it.")

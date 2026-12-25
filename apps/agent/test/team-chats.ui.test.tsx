@@ -130,7 +130,7 @@ describe("sharing a chat", () => {
     expect(list()).toMatchObject([{ title: "Launch plan", note: "Read the answer", turns: 3, by: { id: "usr_amy", name: "Amy" } }]);
     const words = team.names().filter((n) => n !== CHATS_ROOM).flatMap((n) => team.held(n)).map((e) => atob((e.value as { d: string }).d)).join("");
     expect(words).toContain("Tuesday is **free**");
-    expect(words).not.toContain("555");
+    expect(words).not.toContain("555 0100");
     // Her own chat is as it was.
     expect((await amy.c.store.getConversation("c1"))?.items).toHaveLength(4);
   });

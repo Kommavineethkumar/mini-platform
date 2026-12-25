@@ -8,7 +8,7 @@ const amountText = (h: HabitView): string => (h.amount > 1 ? `${h.today.amount} 
 
 /** Rows with their days drawn: more than any card shows at once. */
 const STRIPS = 20;
-const MARK: Record<DayState, WidgetDayMark> = { done: "done", partly: "partly", notdone: "missed", open: "today", skipped: "off", paused: "off", off: "off" };
+const MARK: Record<DayState, WidgetDayMark> = { done: "done", partly: "partly", notdone: "missed", open: "today", skipped: "off", paused: "off", unread: "off", off: "off" };
 /** Whether anything was done on a day before today. Until then there is nothing to look back on, and a row of misses helps nobody. */
 const begun = (marks: readonly WidgetDayMark[]): boolean => marks.slice(0, -1).some((m) => m === "done" || m === "partly");
 const stillOpen = (marks: readonly WidgetDayMark[]): string => (["today", "partly"].includes(marks[marks.length - 1] ?? "") ? ", today still open" : "");
@@ -57,15 +57,15 @@ export function todayWidget(due: readonly HabitView[], t: Tally, today: string, 
     return {
       id: h.id, title: h.name, ...(sub && !skipped ? { subtitle: sub } : {}), ...(done ? { badge: "Done", tint: "ok" as const } : skipped ? { badge: "Skipped" } : {}), ...(strip ? { days: strip } : {}),
       open: { app: APP, view: "main", params: { habit: h.id } },
-      ...(isOver(h) ? {} : { action: tickButton(h, today) }), more: [otherButton(h, today)],
+      ...(isOver(h) || h.today.state === "unread" ? {} : { action: tickButton(h, today) }), ...(h.today.state === "unread" ? {} : { more: [otherButton(h, today)] }),
     };
   });
   const left = t.total - t.done;
   // A small card has no rows, so it shows one strip for all of them.
   const all = allDays(active);
-  const rows = { title, items, ...(all ? { days: all } : {}), glance: { text: !t.total ? "Skipped" : left ? `${t.done} of ${t.total}` : "All done", icon: "check", ...(t.total && !left ? { tint: "ok" as const } : {}) } };
+  const rows = { title, items, ...(all ? { days: all } : {}), glance: { text: !t.total ? (t.skipped ? "Skipped" : "Could not be read") : left ? `${t.done} of ${t.total}` : "All done", icon: "check", ...(t.total && !left ? { tint: "ok" as const } : {}) } };
   // With everything skipped there is nothing to count, so there is no ring.
-  if (!t.total) return { kind: "list", subtitle: `${items.length === 1 ? "habit" : "habits"}, skipped`, ...rows };
+  if (!t.total) return { kind: "list", subtitle: t.skipped ? `${items.length === 1 ? "habit" : "habits"}, skipped` : t.text, ...rows };
   return { kind: "progress", progress: { value: t.done, max: t.total, label: left ? `${left} left today` : "All done today" }, ...rows };
 }
 

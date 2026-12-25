@@ -136,10 +136,10 @@ describe("the pad", () => {
     expect(sent).toEqual([]);
   });
 
-  it("Unpair takes the cursor away and unpairs", async () => {
+  it("Disconnect takes the cursor away and unpairs", async () => {
     const unpair = vi.fn();
     await show({ v: 1, last: null }, true, unpair);
-    await act(async () => { [...root.querySelectorAll("button")].find((b) => b.textContent?.includes("Unpair"))?.click(); });
+    await act(async () => { [...root.querySelectorAll("button")].find((b) => b.textContent?.includes("Disconnect"))?.click(); });
     expect(sent.at(-1)?.kind).toBe("leave");
     expect(unpair).toHaveBeenCalledTimes(1);
   });

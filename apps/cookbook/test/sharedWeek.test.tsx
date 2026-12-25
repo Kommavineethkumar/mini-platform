@@ -730,7 +730,7 @@ describe("the morning reminder", () => {
     expect(mini.entries.size).toBe(0);
     await ask();
     expect(dialog()?.textContent).toContain("when you cook a shared dinner or bring something to it, and when nobody cooks it yet");
-    await toggle(); await write("Time", "07:30"); await press("Save");
+    await write("Time", "07:30"); await press("Save");
     expect(dialog()).toBeNull(); expect(text()).toMatch(/Reminder on, at 0?7:30/);
     expect(h.settings).toEqual({ remind: true, remindAt: "07:30" }); expect(mini.entries.get("morning")).toMatchObject({ action: "cookbook.remind.v1", spec: { at: "07:30" } });
     await press("Yours"); await press("More");
@@ -747,7 +747,7 @@ describe("the morning reminder", () => {
   });
   it("stays off, and says why, when Mini does not allow it", async () => {
     h.host.revoke("schedule");
-    await open(); await ask(); await toggle();
+    await open(); await ask();
     const time = (): HTMLInputElement | null => document.querySelector('[role="dialog"] input[type="time"]'), had = time()?.value ?? "";
     await write("Time", ""); await press("Save");
     expect([time()?.getAttribute("aria-invalid"), time()?.getAttribute("aria-describedby")]).toEqual(["true", "remind-says"]);

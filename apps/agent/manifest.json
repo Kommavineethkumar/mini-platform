@@ -2733,7 +2733,7 @@
     },
     {
       "id": "agent.health.printout.v1",
-      "title": "Run health printout",
+      "title": "Check how recent agent runs went",
       "description": "Diagnostic for the owner: which health rules fired on the last runs, as ids and counts only. The first call also records health stamps for finished runs that have none.",
       "input": {
         "type": "object",

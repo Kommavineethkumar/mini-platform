@@ -68,6 +68,11 @@ describe("palette ranking", () => {
     const r = rankItems([it_("s", "setting", "Notes"), it_("a", "app", "Notes")], "notes");
     expect(r.map((x) => x.id)).toEqual(["a", "s"]);
   });
+  it("of actions that fit equally, puts the one that opens something first", () => {
+    const act = (id: string, title: string, handler: string, required: string[] = []): PaletteItem => ({ id, kind: "action", title, data: { id, handler, input: { type: "object", required } } });
+    const all = [act("a", "Move a file or folder to Trash", "worker", ["path"]), act("b", "List Trash", "worker"), act("c", "Open Trash", "ui"), act("d", "Keep in Trash", "ui", ["id"])];
+    expect(rankItems(all, "trash").map((i) => i.id)).toEqual(["c", "a", "b", "d"]);
+  });
   it("groups for display", () => {
     expect(groupByKind(rankItems(items, "")).map((g) => g.title)).toEqual(["Actions", "Apps", "Views", "Settings"]);
   });

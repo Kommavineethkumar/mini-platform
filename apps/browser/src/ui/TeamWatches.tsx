@@ -89,7 +89,7 @@ function DropWatch({ row, onClose, onDrop }: { row: TeamWatchRow; onClose(): voi
   return (
     <Dialog alert title="Stop watching this page for everyone?" width={380} onClose={onClose}
       footer={<><Button onClick={onClose}>Keep it</Button><Button kind="danger" onClick={onDrop}>Remove</Button></>}>
-      <p>{`Nobody is told of changes on “${teamPageName(row)}” any more${others ? `, also not ${others === 1 ? row.others[0]?.name || "your teammate" : `the ${others} others who asked`}` : ""}. Tasks on the Board stay.`}</p>
+      <p data-tells>{`Nobody is told of changes on “${teamPageName(row)}” any more${others ? `, also not ${others === 1 ? row.others[0]?.name || "your teammate" : `the ${others} others who asked`}` : ""}. Tasks on the Board stay.`}</p>
     </Dialog>
   );
 }

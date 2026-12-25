@@ -275,8 +275,8 @@ function DecisionRecordView({ task, api, meId, people, tasks, draftDirty, maySub
                 {!v.current && <VersionBody v={v} />}
                 {v.status === "suggested" && v.canDecide && (
                   <div class="t-labels">
-                    {!v.stale && <Button size="sm" kind="primary" icon="check" disabled={busy || unavailable} onClick={() => void act(() => api.decideDecision(task.id, v.version, "approve"))}>Approve</Button>}
-                    <Button size="sm" disabled={busy || unavailable} onClick={() => void act(() => api.decideDecision(task.id, v.version, "decline"))}>Decline</Button>
+                    {!v.stale && <Button size="sm" kind="primary" icon="check" label={`Approve version ${v.version}`} disabled={busy || unavailable} onClick={() => void act(() => api.decideDecision(task.id, v.version, "approve"))}>Approve</Button>}
+                    <Button size="sm" label={`Decline version ${v.version}`} disabled={busy || unavailable} onClick={() => void act(() => api.decideDecision(task.id, v.version, "decline"))}>Decline</Button>
                     {binding && exactScope && <Button size="sm" disabled={busy || unavailable || ownImpact?.state === "waiting"}
                       onClick={() => void previewImpact(exactScope, binding)}>Preview affected work</Button>}
                   </div>

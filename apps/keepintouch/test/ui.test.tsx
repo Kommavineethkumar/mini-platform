@@ -469,7 +469,8 @@ describe("the morning reminder", () => {
     await add("Ravi");
     await mount();
     await press("More"); await press("Remind me in the morning");
-    expect(has("Also tell me on Mondays")).toBe(false);
+    // On already, as asked for; turned off, it has no time and no Mondays.
+    await press("Morning reminder"); expect(has("Also tell me on Mondays")).toBe(false);
     await press("Morning reminder"); await type("Time", ""); await press("Save");
     const time = document.querySelector('[role="dialog"] input[type="time"]');
     expect([time?.getAttribute("aria-invalid"), document.getElementById(time?.getAttribute("aria-describedby") ?? "")?.textContent]).toEqual(["true", "Give a time, like 09:00."]);
