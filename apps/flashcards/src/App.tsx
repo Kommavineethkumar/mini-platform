@@ -263,7 +263,7 @@ export function App() {
   const typing = halfWritten(draft.current);
   const take = (given: Sent) => {
     const deck = usual(), list = "list" in given;
-    draft.current = { ...EMPTY_DRAFT, deck, ...(list ? { list: given.list, sent: given.list } : { back: given.back, sent: given.back, page: given.page }) };
+    draft.current = { ...EMPTY_DRAFT, deck, ...(list ? { list: given.list, sent: given.list } : { back: given.back, sent: given.back, page: given.page, from: given.from }) };
     setSent(null);
     go({ at: "add", deck, how: list ? "list" : "one", turn: ++ids });
   };

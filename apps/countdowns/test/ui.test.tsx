@@ -11,13 +11,15 @@ type Listener = (v: unknown) => void;
 const shell = vi.hoisted(() => ({
   call: (_action: string, _input: unknown): Promise<unknown> => Promise.resolve(),
   listeners: new Map<string, Set<Listener>>(), ticks: [] as (() => void)[], setTitle: vi.fn(), view: { params: {} as Record<string, unknown> },
-  linkable: [] as unknown[], open: undefined as ((key: string) => void) | undefined,
+  linkable: [] as unknown[], sent: [] as unknown[], reply: { ok: true, status: "opened" } as unknown, open: undefined as ((key: string) => void) | undefined,
 }));
 vi.mock("@mini/sdk", () => {
   const call = (action: string, input: unknown) => shell.call(action, input);
   return { mini: {
     app: { id: "dev.mini.countdowns" }, context: { workspace: "local:ws_1" }, view: shell.view, ui: { setTitle: shell.setTitle }, typed: () => ({ call }), call,
     shared: { linkable: (i: unknown) => { shell.linkable.push(i); }, onOpen: (f: (key: string) => void) => { shell.open = f; return () => {}; } },
+    intents: { send: async (o: unknown) => { shell.sent.push(o); return shell.reply; } },
+    onViewParams: (fn: Listener) => { fn(shell.view.params); const set = shell.listeners.get("params") ?? new Set(); shell.listeners.set("params", set.add(fn)); return () => set.delete(fn); },
     on: (name: string, fn: Listener) => { const set = shell.listeners.get(name) ?? new Set(); shell.listeners.set(name, set.add(fn)); return () => set.delete(fn); },
     activeInterval: (fn: () => void) => { shell.ticks.push(fn); return () => {}; },
   } };
@@ -51,7 +53,7 @@ beforeEach(() => {
   host = createTestHost({ manifest, now: new Date(2026, 11, 24, 10) });
   restore = host.clock.install();
   shell.call = (action, input) => host.run(worker, action, input);
-  shell.listeners.clear(); shell.ticks.length = 0; shell.setTitle.mockClear(); shell.view.params = {}; shell.linkable.length = 0;
+  shell.listeners.clear(); shell.ticks.length = 0; shell.setTitle.mockClear(); shell.view.params = {}; shell.linkable.length = 0; shell.sent.length = 0; shell.reply = { ok: true, status: "opened" };
   root = document.createElement("div"); document.body.append(root);
 });
 afterEach(async () => { await act(async () => { render(null, root); }); root.remove(); document.body.replaceChildren(); restore(); });
@@ -139,4 +141,24 @@ it("opens one from what it is linked to, tells Mini which one is open, and never
   expect(shell.linkable.at(-1)).toBeNull();
   for (const key of ["mine:gone", a.id]) { await go(key); expect(dialog()).toBeNull(); }
   expect(document.body.textContent).toContain("That countdown is not there any more.");
+});
+
+const given = (words: string, title = "Course guide, p. 3") => ({ intent: "share.text", from: "dev.mini.reader", data: { text: words, title } });
+it("takes a day from words that another app sends, and adds it only when Add is pressed", async () => {
+  shell.view.params = given("> Come early. The final exam for this course is on 12 March 2027 at 9 am.\n\n[Course guide, p. 3]"); await mount();
+  expect(dialog()?.querySelector("input")?.value).toBe("The final exam for this course 12 March 2027 9 am");
+  expect((await host.run<{ countdowns: unknown[] }>(worker, "countdowns.list.v1", {})).countdowns).toEqual([]);
+  await primary(); expect(text()).toContain("The final exam for this courseFriday 12 March 2027, 9 am".slice(0, 30));
+  // Something half written stays.
+  await press("Add countdown"); await type(LINE, "Trip 3 May");
+  await act(async () => { for (const fn of shell.listeners.get("params") ?? []) fn(given("Essay due 5 February")); }); await settle();
+  expect(dialog()?.querySelector("input")?.value).toBe("Trip 3 May"); expect(document.body.textContent).toContain("Finish or close what is open");
+});
+it("hands a day to Schedule, as it is in the form, and says when Schedule is not here", async () => {
+  const { countdown } = await add("Exam 12 March 2027 9 am"); await add("Stopped smoking 1 Jan 2024"); await mount();
+  await press("Exam"); shell.reply = { ok: false, status: "none" }; await press("Add to Schedule"); expect(dialog()?.textContent).toContain("Schedule is not here.");
+  shell.reply = { ok: true, status: "opened" }; await press("Add to Schedule");
+  expect(shell.sent.at(-1)).toEqual({ intent: "create.event", data: { title: "Exam", start: "2027-03-12T09:00", back: { view: "main", params: { countdown: countdown.id } } } });
+  expect(dialog()).toBeNull();
+  await press("Stopped smoking"); expect(buttons().map(nameOf)).not.toContain("Add to Schedule");
 });
