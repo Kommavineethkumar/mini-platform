@@ -55,9 +55,9 @@ const RULE = /^\s{0,3}([-*_=])(?:\s*\1){2,}\s*$/;
 const QUOTE = /^\s{0,3}(?:>\s?)+(.*)$/;
 const ITEM = /^(\s*)([-*+]|\d{1,9}[.)])\s+(.*)$/;
 const TABLE_RULE = /^\s*\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)*\|?\s*$/;
-const ONLY_TAGS = /^\s*(?:#[A-Za-z][\w/-]*[\s,]*)+$/;
+const ONLY_TAGS = /^\s*(?:#\p{L}[\p{L}\p{M}\p{N}_/-]*[\s,]*)+$/u;
 /** Tags at the end of a line file the note and say nothing in it. */
-const LAST_TAGS = /(?:\s+#[A-Za-z][\w/-]*)+\s*$/;
+const LAST_TAGS = /(?:\s+#\p{L}[\p{L}\p{M}\p{N}_/-]*)+\s*$/u;
 const cells = (row: string): string[] => row.trim().replace(/^\|/, "").replace(/\|$/, "").split(/(?<!\\)\|/).map((s) => s.trim().replace(/\\\|/g, "|"));
 const depthOf = (indent: string): number => Math.min(3, Math.floor(indent.replace(/\t/g, "  ").length / 2));
 
