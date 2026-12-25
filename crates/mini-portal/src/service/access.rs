@@ -92,6 +92,8 @@ pub fn put(tx: &mut Tx<'_>, user: &User, org_key: &str, body: Value) -> MiniResu
     let obj = body.as_object().ok_or_else(|| MiniError::invalid("Send a JSON object."))?;
     let old = tx.org_access(&org.id)?;
     let mut cfg = old.as_ref().map(|r| r.config.clone()).filter(Value::is_object).unwrap_or_else(default_config);
+    // `base`: what the sender saw in the keys it changes.
+    super::still_as_shown(obj.get("base"), "how people join", ["joinMode", "allowedDomains", "ssoProvider"].map(|k| (k, obj.get(k).cloned(), cfg[k].clone())))?;
     let mut changed: Vec<&str> = Vec::new();
     if let Some(m) = obj.get("joinMode") {
         let m = m.as_str().unwrap_or_default();

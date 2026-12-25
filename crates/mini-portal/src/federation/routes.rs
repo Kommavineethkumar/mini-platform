@@ -8,7 +8,7 @@ use super::policy;
 use super::sign::{self, Refusal};
 use super::wire::{with_host, Delivery, Receipt};
 use super::{coded, inbox, Cache, PolicyRow, INBOX, WELL_KNOWN};
-use crate::http::{ApiError, Auth, JsonIn, PortalState};
+use crate::http::{ApiError, Auth, JsonIn, PortalState, SeenVersion, Q};
 use crate::model::*;
 use crate::perm::{self, Perm, Target};
 use crate::ratelimit::Class;
@@ -250,13 +250,19 @@ async fn get_org(State(s): State<PortalState>, Auth(c): Auth, Path(org): Path<St
 }
 
 /// `PUT /orgs/{org}/federation {enabled, allow, deny}`: org owners and admins.
-async fn put_org(State(s): State<PortalState>, Auth(c): Auth, Path(org): Path<String>, JsonIn(b): JsonIn<PolicyIn>) -> Result<Json<Value>, ApiError> {
+/// `?expectedUpdatedAt=`: the `updatedAt` of the policy that was changed (0 when none was saved yet).
+async fn put_org(State(s): State<PortalState>, Auth(c): Auth, Path(org): Path<String>, Q(q): Q<SeenVersion>, JsonIn(b): JsonIn<PolicyIn>) -> Result<Json<Value>, ApiError> {
     let portal = portal_json(&s);
     let v = s
         .store
         .write(move |tx| {
             let o = find_org(tx, &org)?;
             perm::require(tx, &c.user, Perm::ManageOrg, &Target::Org(o.id.clone()))?;
+            if let Some(seen) = q.expected_updated_at {
+                let now = tx.fed_policy(&o.id)?.map(|r| r.updated_at);
+                let current = policy_json(tx, &c.user, &o)?["policy"].take();
+                crate::service::still_that_version(seen, now, "these settings", "policy", || current)?;
+            }
             let mut org_id = |slug: &str| Ok(tx.org_by_slug(slug)?.map(|o| o.id));
             let (allow, deny) = (policy::parse_list("allow", &b.allow, &mut org_id)?, policy::parse_list("deny", &b.deny, &mut org_id)?);
             let p = policy::OrgPolicy { enabled: b.enabled, allow, deny };

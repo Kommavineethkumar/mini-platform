@@ -460,6 +460,9 @@ pub struct ColumnIn {
 #[derive(Debug, Clone, Deserialize)]
 pub struct ColumnsIn {
     pub columns: Vec<ColumnIn>,
+    /// `{columns}` as the sender saw them ([`crate::service::still_as_shown`]).
+    #[serde(default)]
+    pub base: Option<Value>,
 }
 
 /// Query string of the list endpoints.
@@ -863,6 +866,8 @@ pub fn put_columns(
         )));
     }
     let (board, _) = ensure_board(tx, &sc)?;
+    let wanted: Vec<Value> = input.columns.iter().map(|c| json!({"id": c.id.as_deref().unwrap_or_default(), "name": c.name.trim()})).collect();
+    crate::service::still_as_shown(input.base.as_ref(), "the columns", [("columns", Some(json!(wanted)), json!(board.columns))])?;
     let mut next: Vec<Column> = Vec::new();
     for c in &input.columns {
         let name = clean_short(&c.name, 40, "Column name")?;
