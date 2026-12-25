@@ -39,7 +39,7 @@ export function ShareTrip({ trip, bookings, toDo, sharing, onDone, onClose }: { 
   return (
     <Dialog title={`Share “${trip.name}” with ${sharing.place}`} width={440} onClose={onClose} footer={<><Button onClick={onClose}>Cancel</Button><BusyButton kind="primary" busy={busy} busyLabel="Sharing…" onClick={save}>Share trip</BusyButton></>}>
       <div class="tr-form">
-        <p>{`Everyone in ${sharing.place} sees ${toDo ? "the plan, what to do before you go and the bookings" : "the plan and the bookings"}, with their notes. Everyone who can edit there can add to them and change them.`}</p>
+        <p data-tells>{`Everyone in ${sharing.place} sees ${toDo ? "the plan, what to do before you go and the bookings" : "the plan and the bookings"}, with their notes. Everyone who can edit there can add to them and change them.`}</p>
         <p>Your packing list stays yours alone. You can stop sharing whenever you like.</p>
         {has && <Checkbox checked={codes} onChange={setCodes} label="Share booking codes and phone numbers too" />}
         {has && <p class="hint">{codes ? "With a code, someone can often change or cancel a booking." : "The others see that you have the code, not the code itself."}</p>}

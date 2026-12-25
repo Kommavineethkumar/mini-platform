@@ -121,7 +121,7 @@ export function AskSheet({ reads: r, title, announce, onClose }: { reads: Reads;
           {day && <Button size="sm" kind="ghost" onClick={() => setDay("")}>No day</Button>}
         </div>
         {past && <p class="reads-hint reads-why" role="alert">Choose today or a later day.</p>}
-        <p class="reads-hint">Each person gets one message in their inbox. They answer in Notes, with “Ask people to read this” on in their Settings › Advanced › Labs. Someone who can only view these notes is told too, but can't answer here.</p>
+        <p class="reads-hint" data-tells>Each person gets one message in their inbox. They answer in Notes, with “Ask people to read this” on in their Settings › Advanced › Labs. Someone who can only view these notes is told too, but can't answer here.</p>
       </div>
     </Sheet></Portal>
   );

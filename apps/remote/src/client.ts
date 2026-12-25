@@ -452,7 +452,7 @@ async function readBody(r: Response): Promise<unknown> {
 
 function httpError(r: Response, body: unknown): HttpError {
   const e = isObj(body) && isObj(body.error) ? body.error : isObj(body) ? body : {};
-  const msg = typeof e.message === "string" ? e.message : r.status === 401 ? "This phone is no longer paired." : `Request failed (${r.status})`;
+  const msg = typeof e.message === "string" ? e.message : r.status === 401 ? "This phone is no longer connected." : `Request failed (${r.status})`;
   return new HttpError(r.status, msg, typeof e.code === "string" ? e.code : r.status === 401 ? "unauthorized" : "error");
 }
 
@@ -484,7 +484,7 @@ export function createLinkSource(boot: RemoteBootstrapMeta, env: LinkEnv = defau
   const visible = () => env.document?.visibilityState !== "hidden";
 
   const authed = async (method: string, path: string, body?: unknown): Promise<unknown> => {
-    if (!saved) throw new HttpError(401, "This phone is not paired yet.", "unauthorized");
+    if (!saved) throw new HttpError(401, "This phone is not connected yet.", "unauthorized");
     const controller=new AbortController();
     const timeout=setTimeout(()=>controller.abort(),35_000);
     try {
@@ -637,7 +637,7 @@ export function createLinkSource(boot: RemoteBootstrapMeta, env: LinkEnv = defau
     try { env.history?.replaceState(null, "", stripPairCode(env.location)); } catch { /* sandboxed */ }
     if (!r.ok) throw httpError(r, data);
     const res = data as PairExchangeResponse;
-    if (!isObj(res) || typeof res.clientToken !== "string") throw new Error("The pairing answer was not understood.");
+    if (!isObj(res) || typeof res.clientToken !== "string") throw new Error("The answer from your computer was not understood.");
     saved = { clientToken: res.clientToken, deviceId: String(res.deviceId ?? "") };
     saveClient(env, boot.sessionId, saved);
     if (isObj(res.snapshot)) publish(res.snapshot);
@@ -659,7 +659,7 @@ export function createLinkSource(boot: RemoteBootstrapMeta, env: LinkEnv = defau
     },
     async refresh() { if (saved && (await resync()) && !es) connect(); },
     async pair(code) {
-      if (!code.trim()) throw new Error("Enter the pairing code shown in Mini.");
+      if (!code.trim()) throw new Error("Enter the code shown in Mini.");
       await exchange(code);
     },
     forget() { unpaired(); },

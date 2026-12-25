@@ -183,6 +183,12 @@ export const pollSource = (c: Counted): string => `From the poll “${c.poll.que
 export async function noteMade(scope: CollabScope, poll: Pick<Poll, "id">, task: { id: string; title: string }): Promise<boolean> {
   try { return !!scope.self && !!(await writeAsked(scope, [{ op: "set", id: madeKey(poll.id, scope.self.id, randomWord(10)), value: madeValue({ task: task.id, title: task.title }) }])).size; } catch { return false; }
 }
+/** The task this person made of a poll is taken back: the poll offers to make one again. */
+export async function unnoteMade(scope: CollabScope, poll: string, task: string): Promise<void> {
+  const c = pollsOf((await entriesNow(scope))?.values() ?? [], Date.now()), it = [...c.open, ...c.over].find((x) => x.poll.key === poll);
+  const mine = (it?.made ?? []).filter((m) => m.task === task && m.by === scope.self?.id);
+  if (mine.length) await writeAsked(scope, mine.map((m) => ({ op: "del", id: m.key })));
+}
 /** Make a task of what came out, and keep that it came from here. Null when it is made, else why not. */
 export async function makeOfPoll(scope: CollabScope, c: Counted, title: string, to: Actor | null): Promise<string | null> {
   const made = await makeTask(scope, { title, to, notes: pollSource(c) });
