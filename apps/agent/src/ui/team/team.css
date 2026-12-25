@@ -116,7 +116,8 @@ button.tc-tipline-text:hover { color: var(--ink); }
 .tc-row-text { display: flex; flex: 1; flex-direction: column; gap: 1px; min-width: 0; }
 .tc-row-text > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tc-row-text > strong { display: -webkit-box; font-weight: var(--fw-medium); overflow-wrap: anywhere; white-space: normal; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
-.tc-row-text > small { color: var(--muted); font-size: var(--fs-meta); }
+/* What a row asks of someone is its last word, so it goes on a line of its own before it is cut. */
+.tc-row-text > small { color: var(--muted); font-size: var(--fs-meta); overflow-wrap: anywhere; white-space: normal; }
 .tc-row-note { color: var(--ink2); font-size: var(--fs-sm); }
 .tc-row-text > .tc-row-hit { display: -webkit-box; color: var(--ink2); font-size: var(--fs-sm); overflow-wrap: anywhere; white-space: normal; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 .tc-row-hit mark { background: none; color: var(--ink); font-weight: var(--fw-semibold); }
