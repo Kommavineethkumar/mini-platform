@@ -12,6 +12,8 @@ vi.mock("./CorePage", () => ({ CorePage: () => null }));
 vi.mock("./layer/FrameLayer", () => ({ FrameSlot: () => null }));
 const appId = "dev.mini.browser";
 const tab = { appId, tabId: "tab", title: "Example", url: "https://example.test", sourceInstance: "a" };
+// A window that loses its focus ends a drag on a Mac and on Windows; Linux has its own way (state/tabDrag.ui.test.ts).
+const onMac = () => vi.spyOn(navigator, "platform", "get").mockReturnValue("MacIntel");
 let root: HTMLElement;
 beforeEach(() => {
   root = document.createElement("div"); document.body.append(root);
@@ -44,12 +46,14 @@ describe("Panes tab drop interaction", () => {
     show(); expect(root.querySelector('[data-tab-drop="New window"]')).not.toBeNull(); expect(root.textContent).not.toContain("Left split");
   });
   it.each(["blur", "dragend", "drop", "Escape"])("releases native-page occlusion on %s", async (event) => {
+    if (event === "blur") onMac();
     show();
     window.dispatchEvent(event === "Escape" ? new KeyboardEvent("keydown", { key: "Escape" }) : new Event(event));
     await Promise.resolve();
     expect(tabDrag.value).toBeNull(); expect(occlusionReasons.value).not.toContain("browser-tab-drag");
   });
   it("sidebar drags carry the tab payload alongside URL text", () => {
+    onMac();
     const data = new Map<string, string>();
     const ev = { dataTransfer: { setData: (k: string, v: string) => data.set(k, v) } } as unknown as DragEvent;
     startDrag({ id: tab.tabId, appId, kind: "tab", title: tab.title, url: tab.url, ownerInstance: "a" }, ev);

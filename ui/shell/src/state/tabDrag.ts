@@ -1,4 +1,5 @@
 import { signal } from "@preact/signals";
+import { platformKind } from "@mini/kit";
 import type { BrowserTabDrag } from "@mini/types";
 import { occlude } from "./occlusion";
 
@@ -21,12 +22,17 @@ export function setTabDrag(tab: BrowserTabDrag | null, ended?: () => void) {
   const clear = () => setTabDrag(null);
   const drop = () => queueMicrotask(clear);
   const key = (e: KeyboardEvent) => { if (e.key === "Escape") clear(); };
-  window.addEventListener("blur", clear);
+  // On Linux every drag takes the window's focus as it begins, so "blur" says nothing there. No pointer moves while something is
+  // dragged: one that does, with no button held, says it is over.
+  const moved = (e: PointerEvent) => { if (!e.buttons) clear(); };
+  if (platformKind() === "linux") window.addEventListener("pointermove", moved);
+  else window.addEventListener("blur", clear);
   window.addEventListener("dragend", drop);
   window.addEventListener("drop", drop);
   window.addEventListener("keydown", key, true);
   unlisten = () => {
     window.removeEventListener("blur", clear);
+    window.removeEventListener("pointermove", moved);
     window.removeEventListener("dragend", drop);
     window.removeEventListener("drop", drop);
     window.removeEventListener("keydown", key, true);
