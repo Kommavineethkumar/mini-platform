@@ -1,6 +1,6 @@
 // What the page menu needs to know about a right-click in a page the built-in engine draws. The engine names the link and the picture;
 // the words that are selected, and the place of a menu asked for by key, are read from the page.
-import { capturePageActionSource, isCurrentPageActionSource, readPageSelection } from "./integrations";
+import { capturePageActionSource, isCurrentPageActionSource } from "./integrations";
 import { evalIn } from "./pages";
 import { tabs } from "./state";
 import type { PageMenu } from "./ui/PageContextMenu";
@@ -26,12 +26,29 @@ export async function keyPoint(tabId: string): Promise<{ x: number; y: number }>
   return spot && Number.isFinite(spot.x) && Number.isFinite(spot.y) ? spot : START;
 }
 
+/**
+ * The words that are selected where the right-click was: in the frame that has the focus, however deep, else in the page itself. Each
+ * frame keeps a selection of its own, so the words of another one are never given. A frame of another site can't be read: no words.
+ */
+export const WORDS_SCRIPT = `(function(){
+var d=document,a;
+for(var i=0;i<20;i++){
+a=d.activeElement;
+while(a&&a.shadowRoot&&a.shadowRoot.activeElement)a=a.shadowRoot.activeElement;
+if(!a||!/^i?frame$/i.test(a.tagName))break;
+try{d=a.contentDocument}catch(e){d=null}
+if(!d)return "";
+}
+var s=d.getSelection&&d.getSelection();
+return String(s||"").trim().slice(0,4000);
+})()`;
+
 /** The menu for the right-click `e` in the page of `tabId`, drawn over `rect`; null when the page or the tab changed meanwhile. */
 export async function nativePageMenu(tabId: string, e: WebviewEvent, rect: Pick<DOMRect, "left" | "top" | "width" | "height"> | null): Promise<PageMenu | null> {
   const source = capturePageActionSource(tabId);
   if (!rect || !source || source.wvId !== e.id || tabs.peek().activeId !== tabId) return null;
   const pointed = typeof e.x === "number" && typeof e.y === "number" ? { x: e.x, y: e.y } : null;
-  const [words, at] = await Promise.all([e.selected ? soon(readPageSelection(tabId), "") : "", pointed ?? keyPoint(tabId)]);
+  const [words, at] = await Promise.all([e.selected ? soon(evalIn<string>(tabId, WORDS_SCRIPT), "") : "", pointed ?? keyPoint(tabId)]);
   if (tabs.peek().activeId !== tabId || !isCurrentPageActionSource(source)) return null;
   return {
     tabId, source, pageX: at.x, pageY: at.y,
