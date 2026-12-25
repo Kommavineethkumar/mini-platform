@@ -53,6 +53,15 @@ it("adds one from the form as a weekly event for each day, and one Undo takes th
   expect(toast).toHaveBeenLastCalledWith("Undone");
 });
 
+it("sends every one of its days on, not only the one that was opened", async () => {
+  await start();
+  await open(THU);
+  await click(need(document.querySelector<HTMLElement>('[role="dialog"] [aria-haspopup="menu"][aria-label*="ore"]'), "more"), "more");
+  await click([...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((b) => b.textContent?.includes("Send to…")), "send");
+  const req = lab.sendIntent.mock.calls.at(-1)?.[0] as { data: { text: string } };
+  expect(req.data.text).toMatch(/^Thursday, February 8, 2024, .*\nRepeats every Tue and Thu$/);
+});
+
 it("chooses the days under Repeat, where the last one stays and the first moves the date", async () => {
   await empty();
   await press("New event");

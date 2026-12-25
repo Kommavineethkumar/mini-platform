@@ -145,7 +145,7 @@ export interface EventDialogProps {
   /** What it was made from can go beside a meeting that is there already ("Have things ready", Labs): asks which, with the form as it is. */
   onReadyThere?: ((draft: Draft) => void) | undefined;
   /** "Send to…": the event as the form shows it, to an app the person picks. */
-  onSend?: ((value: ScheduleEvent) => void) | undefined;
+  onSend?: ((value: ScheduleEvent, /** Its weekdays when it is on several (onDays.ts). */ on: string) => void) | undefined;
   /** "Add to a task…": a link to the event, by its name in the form. */
   onToTask?: ((value: ScheduleEvent) => void) | undefined;
   /** "Add to project…" (Labs): Mini asks which project of the sidebar, in its own picker. */
@@ -534,7 +534,7 @@ export function EventDialog({ mode, initial: stored, linksTogether, host, known,
     ...others.acts,
     ...(days?.act ? { away: days.act } : {}),
     ...(onDuplicate ? { duplicate: { icon: "copy", label: "Duplicate", run: duplicate } } : {}),
-    ...(onSend && sendable ? { send: { icon: "send", label: "Send to…", run: () => onSend(sendable) } } : {}),
+    ...(onSend && sendable ? { send: { icon: "send", label: "Send to…", run: () => onSend(sendable, draft.on ?? "") } } : {}),
     ...(onToTask && sendable ? { toTask: { icon: TASK_LINK_ICON, label: TASK_LINK_LABEL, run: () => onToTask(sendable) } } : {}),
     ...(onToProject ? { toProject: { icon: "folder", label: ADD_TO_PROJECT, run: onToProject } } : {}),
     ...(doing?.focus ? { focus: { icon: "clock", label: "Focus on this", sub: doing.focus.hint, off: doing.focus.off, run: () => void startFocus() } } : {}),

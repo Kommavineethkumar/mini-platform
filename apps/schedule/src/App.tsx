@@ -1653,10 +1653,11 @@ export function App() {
     } catch (e) { toast(`Could not open ${appName(o.app, apps)}: ${explain(e)}`, true); }
   };
   /** "Send to…": the event as the form shows it, on the day that was opened. */
-  const sendEvent = async (s: Stored, value: ScheduleEvent, day: string) => {
-    const v = onDay(value, day);
+  const sendEvent = async (s: Stored, value: ScheduleEvent, day: string, on: string) => {
+    // Of an event on several weekdays, the one that has this day.
+    const v = perWeekday(value, on, weekStart).map((e) => onDay(e, day)).find((e) => dayKey(e.start) === day) ?? onDay(value, day);
     try {
-      await mini.intents.send({ intent: "share.text", choose: true, data: { title: v.title, text: eventText(v, hour12), back: eventBack(s.id, day) } });
+      await mini.intents.send({ intent: "share.text", choose: true, data: { title: v.title, text: eventText(v, hour12, on), back: eventBack(s.id, day) } });
     } catch (e) { toast(`Could not send the event: ${explain(e)}`, true); }
   };
 
@@ -3540,7 +3541,7 @@ export function App() {
           elsewhere={elsewhere}
           apps={apps} onOpenOrigin={openOrigin}
           doing={doingFor(editing, open.at, open.day)}
-          onSend={(value) => void sendEvent(editing, value, open.day)} onToTask={taskLine ? undefined : (value) => void eventOnTask(editing, value.title, open.day)}
+          onSend={(value, on) => void sendEvent(editing, value, open.day, on)} onToTask={taskLine ? undefined : (value) => void eventOnTask(editing, value.title, open.day)}
           onToProject={canAddToProject ? () => { if (addToProject([{ id: projectKey(editing), title: editing.value.title }])) setNotice("This event can’t go in a project."); } : undefined}
           keptThen={editing.private ? undefined : keptThen}
           manyAway={manyThen ? `${mostAwaySaid(manyThen)} on ${dayLabel(meeting.start)}.` : undefined}

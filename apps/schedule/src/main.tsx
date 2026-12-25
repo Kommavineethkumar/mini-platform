@@ -65,7 +65,7 @@ mini.handle(RESTORE_ACTION, (input: unknown, ctx) => runRestore(input, ctx.actor
 const say: Say = (text, undo) => mini.ui.toast(text, undo ? UNDO : undefined);
 mini.handle(TYPE_ACTION, (input: unknown, ctx) => {
   const line = (input as { line?: unknown } | null)?.line;
-  return addTyped(new TypedLine(typeof line === "string" ? line : "", localeWeekStart()), (e) => `${addedWords(e, Date.now(), localeHour12())} ${typeof line === "string" ? remindNote(line) : ""}`.trim(), say)
+  return addTyped(new TypedLine(typeof line === "string" ? line : "", localeWeekStart()), (e, others) => `${addedWords(e, Date.now(), localeHour12(), others)} ${typeof line === "string" ? remindNote(line) : ""}`.trim(), say)
     .then((made) => (isPerson(ctx.actor, ctx.task) ? withWayBack(made, true) : made));
 });
 mini.on("command", (cmd: { name: string; args?: unknown }) => {

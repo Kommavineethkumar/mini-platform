@@ -4,9 +4,11 @@
 // what to add, and the words stay in the box. What was added is said in full, day and time, with Undo, so a guess is never hidden.
 import { eventOf, newDraft } from "./form";
 import { MINUTE, addDays, dayFromKey, eventProblem, rangeLabel, repeatSaid, startOfDay, type Person, type ScheduleEvent, type WeekStart } from "./model";
+import { everySaid } from "./onDays";
 import { clean } from "./reminders";
 import { NO_DAY, ONE_DAY, daySaid, readLine, typedDraft } from "./typeEvent";
 import { EXAMPLE } from "./typedLine";
+import { onOfDays, perWeekday } from "./weekdays";
 
 export const UNDO = "Undo";
 const LINE_MAX = 500;
@@ -19,11 +21,14 @@ export class TypedLine {
   constructor(readonly line: string, readonly weekStart: WeekStart = 1) {}
 }
 
-/** The event a line says, or one plain sentence for what is missing. A name after "with" stays in the title: nobody is invited. */
-export function eventFromLine(typed: TypedLine, now: number, me: Person): { value: ScheduleEvent } | { message: string } {
+/**
+ * The event a line says, or one plain sentence for what is missing. A name after "with" stays in the title: nobody is invited.
+ * `others` are its other weekdays when it is on several ("Class every Tue and Thu 5pm"), each kept beside it (weekdays.ts).
+ */
+export function eventFromLine(typed: TypedLine, now: number, me: Person): { value: ScheduleEvent; others?: ScheduleEvent[] } | { message: string } {
   const line = clean(typed.line, LINE_MAX);
   if (!line) return { message: `Type what and when, like “${EXAMPLE}”.` };
-  const t = readLine(line, { now, weekStart: typed.weekStart, names: [] });
+  const t = readLine(line, { now, weekStart: typed.weekStart, names: [], several: true });
   if (t.notes.some((n) => n.startsWith(ONE_DAY))) return { message: "Add one day at a time, or use New event in Schedule." };
   // Nothing here says whether "5/3" is in March or in May, and today would be a guess.
   if (!t.dayNamed && DATE_IN_FIGURES.test(t.title)) return { message: "Write the day with its month in words, like 5 March." };
@@ -34,13 +39,15 @@ export function eventFromLine(typed: TypedLine, now: number, me: Person): { valu
   if (!value) return { message: "That time could not be read. Try it another way." };
   if (value.start < now - (now % MINUTE)) return { message: "That time has already passed." };
   if (value.start >= addDays(startOfDay(now), YEAR_DAYS)) return { message: "Pick a day within the next year." };
-  const problem = eventProblem(value);
-  return problem ? { message: problem } : { value };
+  const [first = value, ...others] = perWeekday(value, t.on ?? "", typed.weekStart);
+  const problem = eventProblem(first);
+  return problem ? { message: problem } : { value: first, ...(others.length ? { others } : {}) };
 }
 
 /** "Added for Fri, Dec 25, 1 – 2 PM. Only you see it." No title: a notice may show where others look. */
-export function addedWords(e: Pick<ScheduleEvent, "start" | "end" | "repeat" | "every" | "until">, now: number, hour12: boolean): string {
-  const repeats = repeatSaid(e as ScheduleEvent)?.replace("Repeats ", "");
+export function addedWords(e: Pick<ScheduleEvent, "start" | "end" | "repeat" | "every" | "until">, now: number, hour12: boolean, others: readonly ScheduleEvent[] = []): string {
+  const repeats = others.length ? everySaid(onOfDays([{ value: e as ScheduleEvent }, ...others.map((value) => ({ value }))]), e.every ?? 1).replace("Every", "every")
+    : repeatSaid(e as ScheduleEvent)?.replace("Repeats ", "");
   const until = e.until ? dayFromKey(e.until) : null;
   return `Added for ${daySaid(startOfDay(e.start), now)}, ${rangeLabel(e.start, e.end, hour12)}${repeats ? `, ${repeats}` : ""}${until === null ? "" : ` until ${daySaid(until, now)}`}. Only you see it.`;
 }
