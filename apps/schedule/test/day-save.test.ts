@@ -53,7 +53,7 @@ describe("saving a day plan", () => {
       const answer = await putBackAsked(undo?.input, null, asRoom(room), kept);
       expect(now(room)).toEqual(["A 9:00 Report", "B 11:00 Old", ...(touched ? ["new1 10:00 Call the bank first"] : [])]);
       expect(room.get("B")?.value).toEqual(own().B);
-      expect(answer).toEqual(touched ? { removed: true, leftCount: 1, text: "1 block was changed since, so it was left as it is. The rest is as it was before the plan." } : { removed: true });
+      expect(answer).toEqual(touched ? { removed: true, leftCount: 1, text: "1 block was changed since, so it was left as it is. The rest is as it was before the plan.", undo: expect.anything() } : { removed: true, undo: expect.anything() });
     }
   });
 

@@ -143,7 +143,7 @@ function HomeContent({ needs }: InboxLayoutProps) {
   const skills = useResource(() => api.skills(org), [org], false, ["policy"]);
   const currentSkills = skills.loading || skills.error ? undefined : skills.data;
   // Older Portals have no skills route; transient errors can be checked again.
-  const skillReadFailed = !!skills.error && skills.error.status !== 404 && !isForbidden(skills.error);
+  const skillReadFailed = !!skills.error && !s.offline && skills.error.status !== 404 && !isForbidden(skills.error);
   const skillScope = JSON.stringify([s.account, s.me.user.id, org]);
   const skillRetry = useRef({ scope: skillScope, pending: false });
   if (skillRetry.current.scope !== skillScope) skillRetry.current = { scope: skillScope, pending: false };

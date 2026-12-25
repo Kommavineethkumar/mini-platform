@@ -39,18 +39,6 @@
 .vi-host:not([data-mode="rest"]) .vi-mic:hover { background: color-mix(in srgb, var(--danger) 30%, transparent); }
 .vi-host:not([data-mode="rest"]) .vi-mic .rec { background: var(--danger); }
 
-/* The built-in island's extras: the other visible activities (icons) and an opened row's detail. */
-.island .isl-more { display: inline-flex; align-items: center; gap: var(--sp-1); margin-left: var(--sp-05); color: var(--muted); }
-.island .isl-dot { display: inline-flex; }
-.island .isl-n { font-size: var(--fs-meta); font-weight: var(--fw-medium); font-variant-numeric: tabular-nums; }
-.island-slot { flex: none; }
-/* A long title keeps the whole first line; its buttons then sit under it, at the end. */
-.island-card .isl-act { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--sp-15); }
-.isl-tools { display: inline-flex; align-items: center; gap: var(--sp-15); }
-.island-card .isl-act[data-stale] { opacity: .6; }
-.island-card .isl-body { flex-basis: 100%; font-size: var(--fs-sm); padding: 0 0 var(--sp-05) 22px; }
-.island-card .isl-kv { flex-basis: 100%; display: flex; justify-content: space-between; gap: var(--sp-3); font-size: var(--fs-sm); padding: 0 0 0 22px; }
-
 /* The voice rim (VOI-01, frame/voice/VoiceRim.tsx): a thin listening light inside the window's edge while Voice listens. Under the
    island and its scrim, over the panes; never takes the pointer. It fades in, breathes at the listening pace, and is still under
    Reduce Motion. The colour is the kit's listening colour, the same one the Ambient rim (Labs) uses for a pane that listens. */
