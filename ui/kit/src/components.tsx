@@ -14,7 +14,7 @@ import { useQuietTitles } from "./quietTitles";
 import { menuState, popups, type FocusableLike, type PopupReason } from "./popup";
 import { groundBack, growGround, type MenuBox } from "./menuSize";
 import { createTypeahead, listStep, matchTypeahead, typeaheadChar } from "./keys";
-import { textPx } from "./textScale";
+import { textPx, textScaleNow } from "./textScale";
 import { minTopBelowTraffic } from "./trafficZone";
 import { useScrollEdges } from "./scrollEdge";
 import { getTooltipMode, useTooltip } from "./tooltip";
@@ -1393,7 +1393,10 @@ export function Popover(props: PopoverProps) {
   return <Portal><PopoverBody {...props} /></Portal>;
 }
 
-function PopoverBody({ children, x, y, width = 260, onClose, label = "Menu", up, role = "menu", modal, from, ownPlace }: PopoverProps) {
+function PopoverBody({ children, x, y, width: asked = 260, onClose, label = "Menu", up, role = "menu", modal, from, ownPlace }: PopoverProps) {
+  // A menu of rows is as much wider as its words are with larger text, so a row that fits at the usual size still does. A list or a
+  // panel keeps the width of the field it belongs to.
+  const width = role === "menu" ? Math.round(asked * Math.max(1, textScaleNow())) : asked;
   const ref = useRef<HTMLDivElement>(null);
   const rows = useRef<HTMLDivElement>(null);
   useScrollEdges(rows);
@@ -1478,7 +1481,10 @@ function PopoverBody({ children, x, y, width = 260, onClose, label = "Menu", up,
       const w = el.offsetWidth, h = el.offsetHeight;
       // The visible bottom: above an on-screen keyboard, which shrinks only the visual viewport on phones and tablets.
       const bottom = vv && vv.height > 0 ? Math.min(window.innerHeight, vv.offsetTop + vv.height) : window.innerHeight;
-      const left = Math.max(8, Math.min(x, window.innerWidth - w - 8));
+      // One that ended at its button's own end still does: what it grew goes the other way.
+      const by = width > asked ? popups()?.triggerOf(el) : null, end = by instanceof HTMLElement ? by.getBoundingClientRect() : null;
+      const x0 = end && end.width > 0 && Math.abs(x + asked - end.right) <= 16 && Math.abs(x - end.left) > 16 ? x - (w - asked) : x;
+      const left = Math.max(8, Math.min(x0, window.innerWidth - w - 8));
       const y0 = up ? y - h : y;
       // A menu whose box reaches into the corner under macOS's window buttons starts below it and scrolls its rows in the
       // height that is left (tokens.css .mini-menu-rows); the cap is dropped again when the menu is clear of the corner.
