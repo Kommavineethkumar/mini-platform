@@ -273,7 +273,7 @@ it.each(["composition starts", "partial input rendered"] as const)(
       if (moment === "partial input rendered") await act(async () => results()?.click());
       expect(add).not.toHaveBeenCalled();
       expect(results()).toBeNull();
-      expect(root.textContent).not.toContain("No other task matches.");
+      expect(root.textContent).not.toContain("No other task matches");
 
       await act(() => {
         search.value = "設計レビュー";

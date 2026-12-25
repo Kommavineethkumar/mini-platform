@@ -316,7 +316,7 @@ describe("task sheet comments", () => {
     await mountReply(request)();
     const comments = () => root.querySelector(".comments")?.textContent;
     const draft = "  My unsent message  ";
-    expect(comments()).toContain("No comments yet.");
+    expect(comments()).toContain("No comments yet");
     await act(() => {
       input().value = draft;
       input().dispatchEvent(new Event("input", { bubbles: true }));
@@ -325,12 +325,12 @@ describe("task sheet comments", () => {
     next = () => new Promise<Results>((_resolve, reject) => { refuse = reject; });
     await refresh();
     expect(reads(request)).toBe(2);
-    expect.soft(comments()).not.toContain("No comments yet.");
+    expect.soft(comments()).not.toContain("No comments yet");
     expect.soft(comments()).toContain("Checking comments…");
 
     await act(async () => { refuse(new Error("The connection timed out.")); await vi.advanceTimersByTimeAsync(0); });
     expect(comments()).toContain("Could not load comments.");
-    expect.soft(comments()).not.toContain("No comments yet.");
+    expect.soft(comments()).not.toContain("No comments yet");
     expect.soft(comments()).not.toContain("Showing the last loaded comments.");
     expect(input().value).toBe(draft);
 
@@ -341,13 +341,13 @@ describe("task sheet comments", () => {
     expect(retry).toBeDefined();
     await act(async () => { retry?.click(); await vi.advanceTimersByTimeAsync(0); });
     expect(reads(request)).toBe(3);
-    expect.soft(comments()).not.toContain("No comments yet.");
+    expect.soft(comments()).not.toContain("No comments yet");
     expect.soft(comments()).toContain("Checking comments…");
 
     const teammate = { ...earlier, id: "first", body: "Sam's first comment on this task" };
     await act(async () => { finish({ comments: [teammate] }); await vi.advanceTimersByTimeAsync(0); });
     expect(root.querySelector(".cm-body")?.textContent).toBe(teammate.body);
-    expect(comments()).not.toContain("No comments yet.");
+    expect(comments()).not.toContain("No comments yet");
     expect(comments()).not.toContain("Checking comments…");
     expect(input().value).toBe(draft);
     expect(request.mock.calls.filter(([, path]) => path.endsWith("/comments")))
@@ -361,7 +361,7 @@ describe("task sheet comments", () => {
     const request = vi.fn(async (_method: string, path: string) =>
       path.endsWith("/comments") ? next() : { members: [] });
     await mountReply(request)();
-    expect(root.textContent).toContain("No comments yet.");
+    expect(root.textContent).toContain("No comments yet");
     let finishEarlier!: (rows: Results) => void;
     let finishCurrent!: (rows: Results) => void;
     next = () => new Promise<Results>(resolve => { finishEarlier = resolve; });
@@ -369,10 +369,10 @@ describe("task sheet comments", () => {
     next = () => new Promise<Results>(resolve => { finishCurrent = resolve; });
     await refresh();
     await act(async () => { finishEarlier({ comments: [] }); await vi.advanceTimersByTimeAsync(0); });
-    expect.soft(root.textContent).not.toContain("No comments yet.");
+    expect.soft(root.textContent).not.toContain("No comments yet");
     expect.soft(root.textContent).toContain("Checking comments…");
     await act(async () => { finishCurrent({ comments: [] }); await vi.advanceTimersByTimeAsync(0); });
-    expect(root.textContent).toContain("No comments yet.");
+    expect(root.textContent).toContain("No comments yet");
     expect(root.textContent).not.toContain("Checking comments…");
     expect(reads(request)).toBe(3);
     expect(request.mock.calls.every(([method]) => method === "GET")).toBe(true);
@@ -846,7 +846,7 @@ describe("task sheet comments", () => {
     });
     await burst();
     expect(root.textContent).toContain(original.body);
-    expect(root.textContent).not.toContain("No comments yet.");
+    expect(root.textContent).not.toContain("No comments yet");
     const retry = must([...root.querySelectorAll("button")].find(el => el.textContent?.trim() === "Retry comments"));
     await act(async () => { retry.click(); await vi.advanceTimersByTimeAsync(0); });
     expect(root.textContent).toContain(original.body);

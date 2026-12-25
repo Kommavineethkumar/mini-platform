@@ -274,7 +274,7 @@ it("a link to an app has a title to edit and no address", async () => {
 it("a viewer opens links and is offered nothing else", async () => {
   scope = scopeOf("w1", false);
   await mount();
-  expect(tile().textContent).toContain("No team links yet.Members of the team can add them.");
+  expect(tile().textContent).toContain("No team links yetMembers of the team can add them.");
   await now(() => three());
   expect(shown()).toHaveLength(3);
   expect(tile().querySelectorAll(".wg-body button")).toHaveLength(3);

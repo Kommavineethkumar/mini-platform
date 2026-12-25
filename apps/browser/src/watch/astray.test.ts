@@ -79,11 +79,11 @@ describe("a page opened out of sight", () => {
   it("is given time while it is bare or says that it is loading, and is not read before", async () => {
     fast(10);
     const m = heldBack(undefined), cap = m.cap, menu = Array.from({ length: 30 }, (_, i) => `Menu ${i}`).join("\n"), at = Date.now();
-    for (const until of [["", TEXT], ["Loading…", TEXT], [`${menu}\nLoading…`, `${menu}\n${TEXT}`]] as const) {
+    for (const until of [["", TEXT], ["Shop\nHome\nAbout us\nImprint", TEXT], ["Loading…", TEXT], [`${menu}\nLoading…`, `${menu}\n${TEXT}`]] as const) {
       const from = Date.now(), slow = async (c: string, op: string, args: any) => { const r: any = await cap(c, op, args); return op === "eval" && r.result ? { result: { ...r.result, text: until[Date.now() - from < 6_000 ? 0 : 1] } } : r; };
       expect(await loadPage({ cap: slow }, PAGE)).toMatchObject({ ok: true, reading: { lines: expect.arrayContaining(["Sold out"]) } });
     }
-    expect(Date.now() - at).toBeLessThan(60_000);
+    expect(Date.now() - at).toBeLessThan(80_000);
   });
   it("that never gets further is read as it stands when it is a page all the same", async () => {
     fast(20);

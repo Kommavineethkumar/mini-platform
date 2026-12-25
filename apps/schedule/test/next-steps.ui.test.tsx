@@ -68,7 +68,7 @@ it("says so when nothing waits, and is not in the menu with the switch off", asy
   lab.shared.rows = lab.shared.rows.map((r) => ({ ...r, value: { ...(r.value as object), host: asha } }));
   await start();
   await openList();
-  expect(document.querySelector(".next-steps")?.textContent).toContain("Nothing waits for you.");
+  expect(document.querySelector(".next-steps")?.textContent).toContain("Nothing waits for you");
   await setLabs({});
   await settle();
   expect(document.querySelector(".next-steps")).toBeNull();

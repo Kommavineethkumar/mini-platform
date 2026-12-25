@@ -64,7 +64,7 @@ export function NextStepsDialog({ talk, me, now, onOpenEvent, onClose }: { talk:
       <div ref={root} class="next-steps">
         {talk.state === "failed" ? <><p class="who-say" role="status">What came of your meetings could not be loaded.</p><Button size="sm" onClick={talk.retry}>Try again</Button></>
           : talk.state !== "ready" ? <p class="who-say" role="status"><Spinner /> Reading what came of your meetings…</p>
-          : none ? <EmptyPanel size="compact" icon={null} title="Nothing waits for you." body="Next steps written down in a meeting come here when they are yours." />
+          : none ? <EmptyPanel size="compact" icon={null} title="Nothing waits for you" body="Next steps written down in a meeting come here when they are yours." />
           : <>{list("For you", found.mine, false)}{list("From others", found.others, true)}</>}
         {talk.state === "ready" && found.onBoard > 0 && <p class="who-say">{found.onBoard === 1 ? "1 more of yours is" : `${found.onBoard} more of yours are`} on the Board.</p>}
         {problem && <ErrorNote error={problem} />}
