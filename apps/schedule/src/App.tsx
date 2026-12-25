@@ -1505,7 +1505,7 @@ export function App() {
     setNotice(null);
     const beside = daysOfEvent((o.private ? ps : rs).entries.filter((e) => eventProblem(e.value) === null).map((e) => ({ id: e.id, value: e.value, private: o.private, row: e })),
       { id: entry.id, value: entry.value, private: o.private, row: entry }).map((d) => d.row);
-    if (beside.some((e) => source?.get(e.id)?.pending)) { setNotice("Wait for the latest event to be confirmed, then open it again."); return; }
+    if (beside.some((e) => e.id !== entry.id && source?.get(e.id)?.pending)) { setNotice("Wait for the latest event to be confirmed, then open it again."); return; }
     const watch = timingWatch.current;
     const viewSeries = o.repeating && o.readOnly && room.readOnly && !oneOff(current.value);
     const identity = watch?.room === source && source === room && !o.private &&
@@ -1907,16 +1907,13 @@ export function App() {
     if (roomContext.current !== scheduleContext()) throw new Error("This workspace changed. Reopen the event in the current schedule.");
     const target = roomFor(visibility === "me" && chooseVisibility);
     if (!target) throw new Error("Your Only me events are not available right now.");
-    const value = keptIn(target, request.about ? { ...made, about: request.about } : made);
+    const asked = keptIn(target, request.about ? { ...made, about: request.about } : made);
+    // Monday to Friday, or all seven, is one event with a repeat of its own.
+    const value = perWeekday(asked, on, weekStart)[0] ?? asked;
     const first = createAttempts.current.get(request);
     if (first && first !== target) throw new Error("The event may already be saved for the original audience. Check it there before changing who can see it.");
     const awaitingSync = "The event is queued for syncing and has not been confirmed.";
-    const [, ...others] = perWeekday(value, on, weekStart);
-    if (others.length > 0) { await saveNewDays(request, target, value, on); return; }
-    // Monday to Friday, or all seven, is one event with a repeat of its own.
-    await saveNewOne(request, target, perWeekday(value, on, weekStart)[0] ?? value, made, visibility, awaitingSync);
-  };
-  const saveNewOne = async (request: NewEvent, target: Room, value: ScheduleEvent, made: ScheduleEvent, visibility: Visibility, awaitingSync: string) => {
+    if (perWeekday(asked, on, weekStart).length > 1) { await saveNewDays(request, target, asked, on); return; }
     const existing = target.get(request.id);
     if (existing) {
       if (existing.pending) throw new Error(awaitingSync);
