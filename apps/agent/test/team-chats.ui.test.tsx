@@ -7,7 +7,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 import { ASKS_ROOM } from "../src/core/team/asks";
 import { GUIDE_ID, GUIDE_ROOM, type Guide } from "../src/core/team/guide";
 import { NEXT_ROOM } from "../src/core/team/next";
-import { type Part, PARTS_ROOM } from "../src/core/team/parts";
+import { type Part, partId, PARTS_ROOM } from "../src/core/team/parts";
 import { PROMPTS_ROOM, type TeamPrompt } from "../src/core/team/prompts";
 import { CHATS_ROOM, type SharedChat } from "../src/core/team/shared";
 import { WANTS_ROOM } from "../src/core/team/wants";
@@ -501,6 +501,21 @@ describe("going on with a teammate's chat", () => {
       await until(() => button("Take back", pane())?.disabled === false);
       await press("Take back", pane());
       await until(() => team.held(WANTS_ROOM).length === 0);
+    });
+
+    it("does not come back with the question whom to ask once a teammate took the line on and gave it back", async () => {
+      await shareWith();
+      await opens();
+      await until(() => button(ask, pane())?.disabled === false);
+      await press(ask, pane());
+      await until(() => dialog()?.querySelector("select"));
+      const id = partId(list()[0]?.id ?? "", "Book the hall");
+      await act(() => team.put(PARTS_ROOM, id, { v: 1, id, by: { id: "usr_ben", name: "Ben" }, at: Date.now(), is: "on" }, "usr_ben"));
+      await until(() => !dialog() && line().includes("Ben is on this"));
+      await press("Clear", pane());
+      await until(() => button(ask, pane()));
+      await settle(4);
+      expect(dialog()).toBeNull();
     });
 
     const doneNow = async (amy: Awaited<ReturnType<typeof shareWith>>) => {

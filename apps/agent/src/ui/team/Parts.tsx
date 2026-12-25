@@ -19,6 +19,8 @@ export function PartLine({ host, chat, item, mine, now, onStart, onError }: Part
   const [asking, setAsking] = useState(false);
   const box = useRef<HTMLSpanElement>(null), moved = useRef(false);
   const part = host.part(chat, item.text), own = !!part && part.by.id === host.me?.id, off = busy || !host.partsLive;
+  // Someone took it on while the owner was picking whom to ask: that question is over, and does not come back when they give it back.
+  useLayoutEffect(() => { if (part) setAsking(false); }, [!part]);
   // The button that was pressed is gone, so the keyboard goes to what took its place.
   useLayoutEffect(() => {
     if (!moved.current || busy) return;
