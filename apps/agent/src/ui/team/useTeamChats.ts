@@ -414,9 +414,10 @@ export function useTeamChats(c: Controller, scope: CollabScope | undefined, show
         const done = await updateChat(desk(stop.signal), replaces.id, parcel);
         setNoted((n) => n + 1);
         // Whoever was asked for a line that is done, gone or worded another way by now has nothing left to answer, and nobody is on it.
+        // As the rooms are now, not as they were when the update began: someone may have said "done" since.
         const left = new Set((parcel.stands ?? []).flatMap((i) => i.state === "done" ? [] : [wantId(replaces.id, i.text)]));
         if (done && wantsReady) void hush(wantDesk(), partsIn(wantDesk().entries(), replaces.id).filter((id) => !left.has(id))).catch(() => {});
-        if (done && partsReady) void hush(partDesk(), partsIn([...parts.values()].filter((p) => p.is === "on"), replaces.id).filter((id) => !left.has(id))).catch(() => {});
+        if (done && partsReady) void hush(partDesk(), partsIn(partDesk().entries().filter((r) => (r.value as Part).is === "on"), replaces.id).filter((id) => !left.has(id))).catch(() => {});
         // Another name or note is no news to read. Nobody waits for this: the update is saved.
         if (done && done.copy !== replaces.copy) void (async () => {
           const people = watchReady ? watchers.get(done.id) : watchersOf(await rowsNow(open, WATCH_ROOM, checkWatch, scopeKey, ends) ?? [], [done]).get(done.id);
