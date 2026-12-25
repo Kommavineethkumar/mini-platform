@@ -2,6 +2,7 @@ import type { ComponentChildren, ComponentType } from "preact";
 import type { OpenTaskDraft, ReadOpenTaskDraft } from "./TaskSheet";
 import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { MAKE_APP_LABEL, mini } from "@mini/sdk";
+import { mineId } from "@mini/sdk/linked";
 import { openTeamRules } from "./ViaPill";
 import { SHOW_TASK, shownId } from "@mini/sdk/showItem";
 import { tellFirstDone } from "@mini/sdk/firstDone";
@@ -25,6 +26,7 @@ import { completionPending, type PendingCompletion } from "./completionPending";
 import { BoardCollaboration, BoardMentions, useBoardPresence } from "./Collaboration";
 import { CardFaces, OpenBy, useOpenTasksBy } from "./presence";
 import { boardDoneColumn, reviewMoveReason } from "./core";
+import { taskLinkKey } from "./linkedTasks";
 import { AssigneeMark, BlockedPill, BotRun, MilestoneBadge, NoMatches, ProgressMark, RiskPills, WorkPill } from "./parts";
 import { CardField, FieldControl } from "./fields";
 import { onSidebarActivate, syncSidebar } from "./sidebar";
@@ -852,8 +854,9 @@ export function Board({ ctx }: { ctx: Ctx }) {
     else if (personal && projectParam(args)) setProjectOpen(true);
     else { const sent = readWork(args, (args as { redelivered?: unknown } | undefined)?.redelivered !== true); if (sent) { wantWork.current = sent; setWantTick((n) => n + 1); } }
   }), [personal]);
-  // A task or a request form a teammate linked to: Mini opened this board where the link says the task is, and gives only its key.
-  useEffect(() => mini.shared?.onOpen((key) => { const id = taskOfKey(key), form = formOfKey(key); if (id) queueOpen(id, "open"); else if (form) setFormsOpen({ start: form }); else unfound(); }), []);
+  // A task that was linked to, or a request form a teammate linked to: Mini opened this board where the link says it is, and gives only its
+  // key. A person's own and a team's have keys of their own, and one is never taken for the other.
+  useEffect(() => mini.shared?.onOpen((key) => { const id = personal ? mineId(key) : taskOfKey(key), form = formOfKey(key); if (id) queueOpen(id, "open"); else if (form) setFormsOpen({ start: form }); else unfound(); }), [personal]);
   const boardContext = (project: string | undefined) => ({ account: ctx.account, org: bare(ctx.org), workspace: ctx.workspace, ...(project ? { project } : {}) });
   const unfound = () => mini.ui.toastError("That task was not found on this board. It may be on another board, or deleted.");
   const missing = (id: string) => { unfound(); openRows.current?.forget(id); };
@@ -1139,6 +1142,9 @@ export function Board({ ctx }: { ctx: Ctx }) {
   // Not before it is known who I am: a task of mine has its row already.
   const openRow = open && data && meId ? shownTask(open, data.board, meId) : null;
   useEffect(() => openRows.current?.show(openRow), [openRow?.id, openRow?.title, openRow?.subtitle, openRow?.mine]);
+  // Linked to items of other apps, by this person alone.
+  useEffect(() => { mini.shared?.linkable?.(open ? { key: taskLinkKey(open.id, personal), title: open.title } : null); }, [open?.id, open?.title, personal]);
+  useEffect(() => () => mini.shared?.linkable?.(null), []);
   // An Agent beside the board can offer the open task (CONTRACT § 5, `beside.item`): its id and title, never its words.
   useEffect(() => { try { return mini.ui?.besideItem?.(open && { kind: "task", id: open.id, title: open.title }); } catch { return undefined; /* not hosted */ } }, [open?.id, open?.title]);
 

@@ -364,3 +364,20 @@ describe("setup, the table, the launcher and the widget", () => {
     expect((await run("workouts.exercise.history.v1", { id: "squat" })).count).toBe(1680);
   });
 });
+
+describe("workouts.linked.items.v1", () => {
+  const PERSON = { kind: "app", appId: "dev.mini.platform" }, AGENT = { kind: "agent", appId: "dev.mini.agent" };
+  const ask = (input: Actions["workouts.linked.items.v1"]["input"], actor: object = PERSON) => host.run<Actions["workouts.linked.items.v1"]["output"]>(worker, "workouts.linked.items.v1", input, { actor: actor as never });
+  it("names a workout by its title and day and a plan by its name, and nothing of what was done", async () => {
+    const { workout: w } = await run("workouts.log.v1", { text: "ran 5 km in 28 min", date: "2025-03-04", note: "Knee hurt" }), { plan } = await run("workouts.plan.save.v1", { name: "Upper body", exercises: [{ name: "Bench press", sets: 3 }] });
+    await log("bench press 60x8");
+    const ran = { key: `mine:${w.id}`, title: "Run", kind: "Workout", detail: "Tuesday 4 March 2025" }, upper = { key: `mine:${plan.id}`, title: "Upper body", kind: "Workout plan" };
+    expect(await ask({ keys: [`mine:${w.id}`, w.id, "mine:gone", `mine:${plan.id}`] })).toEqual({ items: [upper, ran] });
+    expect(await ask({ query: "run" }, AGENT)).toEqual({ items: [ran] });
+    expect(await ask({ query: "upper" })).toEqual({ items: [upper] });
+    await run("workouts.delete.v1", { id: w.id });
+    await run("workouts.plan.delete.v1", { id: plan.id });
+    expect(await ask({ keys: [`mine:${w.id}`, `mine:${plan.id}`] })).toEqual({ items: [] });
+  });
+  it("refuses another app", async () => { await expect(ask({ query: "run" }, { kind: "app", appId: "dev.acme.spy" })).rejects.toMatchObject({ code: "forbidden" }); });
+});

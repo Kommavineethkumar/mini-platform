@@ -5,9 +5,10 @@
 // only the open app changes it, there first (`TeamWriter`), and everything that reads groups finds the copy here. What a person's own
 // group says about Spending stands apart for a shared one, in `mine:<id>`, and is put back in when the group is read.
 import type { WorkerCtx } from "@mini/sdk/worker";
+import { collabScopeKey } from "@mini/types";
 import { isDay, monthOf, MONTHS } from "./days";
 import { andWords, type Cost, ENTRIES_MAX, type Entry, find, type Group, type GroupPart, isPayment, newestFirst, readEntry, readGroup, readMonth, readSpent, sumsOf, unreadParts, unreadRows } from "./group";
-import { changesFrom, same, TEAM_ENTRIES_MAX, type Whole } from "./team";
+import { changesFrom, LIST_ROOM, roomOf, same, TEAM_ENTRIES_MAX, type Whole } from "./team";
 
 const GROUP = "group:";
 const groupKey = (id: string): string => GROUP + id;
@@ -49,15 +50,26 @@ export const getMany = async (ctx: WorkerCtx, keys: string[]): Promise<Values> =
 const swap = async (ctx: WorkerCtx, checks: Values, entries: Values, deleteKeys: string[]): Promise<boolean> =>
   (await ctx.cap<{ swapped?: boolean }>("storage.kv", "compareExchangeMany", { checks, entries, deleteKeys })).swapped === true;
 
-/** Every group that is not deleted, the ones changed last first. What a project shares is listed in that project alone. */
-export async function listGroups(ctx: WorkerCtx): Promise<Group[]> {
-  const all = (await allGroups(ctx)).filter((g) => !g.deleted && (!g.team || g.team.project === (ctx.context?.project ?? ""))), shared = all.filter((g) => g.team).map((g) => mineKey(g.id));
+/** Every group that is not deleted, or those of `ids`, the ones changed last first. What a project shares is listed in that project alone. */
+export async function listGroups(ctx: WorkerCtx, ids?: readonly string[]): Promise<Group[]> {
+  const all = (await allGroups(ctx, ids)).filter((g) => !g.deleted && (!g.team || g.team.project === (ctx.context?.project ?? ""))), shared = all.filter((g) => g.team).map((g) => mineKey(g.id));
   const mine = shared.length ? await getMany(ctx, shared) : {};
   return all.map((g) => (g.team ? withMine({ group: g, entries: [] }, readMine(mine[mineKey(g.id)])).group : g));
 }
 
-export async function allGroups(ctx: WorkerCtx): Promise<Group[]> {
-  const { keys = [] } = await ctx.cap<{ keys?: string[] }>("storage.kv", "list", { prefix: GROUP });
+/** Of `groups`, those that the workspace or project in front shares with the person still: a copy may stay here for a moment after that ended. */
+export async function teamHere(ctx: WorkerCtx, groups: readonly Group[]): Promise<Group[]> {
+  const { account, org, workspace, project } = ctx.context;
+  if (!account) return [];
+  const scope = collabScopeKey(project ? "project" : "workspace", { account, ...(org ? { orgId: org } : {}), workspaceId: workspace, ...(project ? { projectId: project } : {}) });
+  const its = groups.filter((g) => g.team?.scope === scope), shut = (room: string): string => `collab/v1/t/${scope}/${room}/access-removed`;
+  if (!its.length) return [];
+  const values = await getMany(ctx, [shut(LIST_ROOM), ...its.map((g) => shut(roomOf(g.id)))]);
+  return values[shut(LIST_ROOM)] === true ? [] : its.filter((g) => values[shut(roomOf(g.id))] !== true);
+}
+
+export async function allGroups(ctx: WorkerCtx, ids?: readonly string[]): Promise<Group[]> {
+  const { keys = [] } = ids ? { keys: ids.map(groupKey) } : await ctx.cap<{ keys?: string[] }>("storage.kv", "list", { prefix: GROUP });
   const values = keys.length ? await getMany(ctx, keys.slice(0, 500)) : {};
   return Object.values(values).flatMap((v) => readGroup(v) ?? []).sort((a, b) => b.changed - a.changed);
 }

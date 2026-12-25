@@ -3,7 +3,7 @@
 // as a web page that stands alone (every character of the note escaped, nothing loaded, nothing run). A `.md` file comes in
 // as a plain note, or is skipped with a reason a person can read. Nothing here touches storage or the disk.
 import { MAX_TEXT, TAG_BODY, TASK_LINE, WIKI_LINK, extractTags, safeUrl, titleOf, type Note } from "./core";
-import { appOfLink, footnotesOf, type Footnotes } from "./facts/footnotes";
+import { footnotesOf, placeOfLink, type Footnotes } from "./facts/footnotes";
 import { pictureName, picturePath, pictureRow } from "./pictures/model";
 
 export type ExportFormat = "markdown" | "html";
@@ -134,8 +134,8 @@ function inline(text: string): string {
       const image = m[0].startsWith("!"), path = image ? picturePath(m[6]) : null;
       if (path) { out += pictureSlot(m[5], path); continue; }
       if (image) out += "!";
-      // The app a fact is from can't be opened from a file.
-      if (appOfLink(m[6]) && m[5]) { out += escapeHtml(m[5]); continue; }
+      // The app a fact is from, or the thing in it, can't be opened from a file.
+      if (placeOfLink(m[6]) && m[5]) { out += escapeHtml(m[5]); continue; }
       const url = safeUrl(m[6]);
       const label = inline(m[5] || (m[6] ?? ""));
       // A link whose address is not http(s) or mailto is shown as its words, never as something to press.

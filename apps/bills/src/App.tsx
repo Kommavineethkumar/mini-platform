@@ -359,7 +359,8 @@ export function App() {
 
   const all = list?.bills ?? [], open = onTeam ? undefined : all.find((b) => b.id === openId), running = all.some((b) => b.group !== "over");
   // For "Linked items" alone: nobody else hears of the person's own bill.
-  useEffect(() => { mini.shared?.linkable?.(open ? { key: mineKey(open.id), title: open.name } : null); }, [open?.id, open?.name]);
+  const linkable = open ? { key: mineKey(open.id), title: open.name } : shownSub;
+  useEffect(() => { mini.shared?.linkable?.(linkable ?? null); }, [linkable?.key, linkable?.title]);
   const close = () => { const id = onTeam ? openSubKey : openId; if (onTeam) setSubOpen(null); else setOpenId(null); if (id) requestAnimationFrame(() => focusRow(id)); };
   const pick = (run: () => unknown) => () => { setMenu(null); setMore(null); void run(); };
   const openMore = (e: MouseEvent) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMore({ x: r.right - 250, y: r.bottom + 4 }); };

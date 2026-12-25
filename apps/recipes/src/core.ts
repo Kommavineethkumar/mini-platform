@@ -1537,6 +1537,7 @@ export type RecipesActions = {
   "recipes.note.runs.v1": { input: { noteId: string }; output: { runs: RunRecord[]; schedule: NoteScheduleView | null } };
   "recipes.note.schedule.v1": { input: NoteScheduleInput; output: { schedule: NoteScheduleView | null } };
   "recipes.kept.list.v1": { input: KeptListInput; output: KeptList };
+  "recipes.linked.items.v1": { input: { keys?: string[]; query?: string; limit?: number }; output: { items: import("@mini/sdk/linked").LinkedItem[] } };
 };
 
 /** `recipes.note.run.v1`: a recipe note's text, run as the recipe it defines (noteRuns.ts). */

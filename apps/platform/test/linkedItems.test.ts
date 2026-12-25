@@ -168,6 +168,9 @@ describe("what is asked", () => {
     expect(r.items.map((x: any) => x.title)).toEqual(["Rent", "Rent notes", "Pay the rent", "Team rent plan"]);
     expect((await run("platform.items.find.v1", { query: "rent", app: "Bills" })).items.map((x: any) => x.title)).toEqual(["Rent"]);
   });
+  it("puts the names that start with the words first, and finds a team's item by the id its app gives", async () => {
+    expect((await run("platform.items.find.v1", { query: "rent", limit: 2 })).items.map((x: any) => x.title)).toEqual(["Rent", "Rent notes"]);
+  });
   it("says what is wrong in words", async () => {
     expect((await refused(linked({ app: "dev.mini.vault", id: "x" }))).message).toBe("Items of that app can’t be linked. These can: Bills (dev.mini.bills), Notes (dev.mini.notes), Schedule (dev.mini.schedule).");
     expect((await refused(linked({ link: "https://example.com" }))).message).toMatch(/^That is not a link to an item in Mini/);

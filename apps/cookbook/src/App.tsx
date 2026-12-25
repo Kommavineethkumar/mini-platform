@@ -288,9 +288,11 @@ export function App() {
     takeOff: (d) => void change(async () => { const r = await pot?.takeOff(d); if (screen.at === "team dish") leave(); return r as Done; }),
   };
   const row = (id: string): DishRow | undefined => data?.dishes.find((d) => d.id === id);
-  // One of the team's is not the person's to link by this key, so only their own dish is named.
+  // Of what the team shares only a dish is named, never a dinner or the shopping list.
   const own = screen.at === "dish" || screen.at === "cook" ? row(screen.id) : undefined;
-  useEffect(() => { mini.shared?.linkable?.(own ? { key: mineKey(own.id), title: own.name } : null); }, [own?.id, own?.name]);
+  const teams = screen.at === "team dish" || (screen.at === "cook shared" && screen.from === "team dish") ? teamRows.find((d) => d.id === screen.id) : undefined;
+  const linkable = own ? { key: mineKey(own.id), title: own.name } : teams && { key: `dish:${teams.id}`, title: teams.name };
+  useEffect(() => { mini.shared?.linkable?.(linkable ?? null); }, [linkable?.key, linkable?.title]);
 
   // Another place, dish or step settles under the tabs, and so does the list once the first dish is in it.
   const panel = useRef<HTMLDivElement>(null);

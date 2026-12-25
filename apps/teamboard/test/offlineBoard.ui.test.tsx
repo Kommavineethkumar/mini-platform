@@ -125,13 +125,17 @@ it("shows the comments read last without a connection, keeps what is written, an
   expect(document.body.textContent).not.toMatch(/Retry|could not be reached/i);
   const box = must(document.querySelector<HTMLTextAreaElement>(".cm-new textarea, .cm-new input"));
   const write = async (words: string) => { await act(async () => { box.focus(); box.value = words; box.dispatchEvent(new Event("input", { bubbles: true })); }); await settle(); };
+  const heard = () => [...document.querySelectorAll('.comments > .sr-only[role="status"]')].map((e) => e.textContent).join("|");
+  expect(heard()).toBe("");
   await write("Thr"); await press("Post comment");
+  expect(heard()).toBe("Not sent yet. It goes out when you are online.");
   expect(must(document.querySelector(".offline-says b")).textContent).toBe("Asha");
   expect(sheet()).toContain("Not sent. It goes out when you are online");
   expect(box.value).toBe("");
   await write("ee now"); await press("Edit: Thr");
   expect(box.value).toBe("Thr ee now");
   expect(sheet()).not.toContain("Not sent.");
+  expect(heard()).toBe("");
   await write("Three now"); await press("Post comment");
   await vi.waitFor(() => expect(keeps).toHaveBeenLastCalledWith("tasks", 1));
   tasksOf.up = true;
