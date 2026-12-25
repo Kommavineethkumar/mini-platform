@@ -7,9 +7,9 @@ import type { MiniEvent } from "@mini/types";
 import { teamPlace } from "../state/homeTeamStore";
 import { canInvite, inviteOffer, lookInvites, noInviteNow, openInvite } from "../state/inviteStore";
 import { placeName } from "../state/starters";
-import { eventTaps } from "../state/store";
 import { alone } from "../state/teamSize";
 import { keepHomeFocus } from "./NextThingCard";
+import { useHomeTaps } from "./useHomeTaps";
 import "./nextThing.css";
 
 const came = (ev: MiniEvent): void => { const e = ev as unknown as Record<string, unknown>; if (ev.type === "portal.event" && typeof e.action === "string" && e.action.startsWith("invite.")) void lookInvites(); };
@@ -17,8 +17,8 @@ const came = (ev: MiniEvent): void => { const e = ev as unknown as Record<string
 /** `quiet`: Mini is locked, or the person is presenting. */
 export function InviteCard({ quiet }: { quiet: boolean }) {
   const place = teamPlace(), can = canInvite.value, by = alone.value, scope = inviteOffer.value;
+  useHomeTaps(place, came);
   useEffect(() => { void lookInvites(); }, [place, can, by]);
-  useEffect(() => { eventTaps.add(came); return () => { eventTaps.delete(came); }; }, []);
   if (!scope || quiet) return null;
   return (
     <section class="next-thing invite-offer" aria-labelledby="invite-title" aria-describedby="invite-because">

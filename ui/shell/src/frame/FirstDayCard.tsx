@@ -10,16 +10,17 @@ import { lookAbout, notSaidYet, openTeam } from "../state/aboutStore";
 import { crewCame, helpedElsewhere, joined, lookWhoJoined, openHelp, settled } from "../state/firstDayStore";
 import { teamPlace } from "../state/homeTeamStore";
 import { placeName } from "../state/starters";
-import { connection, eventTaps } from "../state/store";
+import { connection } from "../state/store";
 import { keepHomeFocus } from "./NextThingCard";
+import { useHomeTaps } from "./useHomeTaps";
 import "./nextThing.css";
 import "./firstDay.css";
 
 /** `quiet`: names are held back, because Mini is locked or the person is presenting. */
 export function FirstDayCard({ quiet }: { quiet: boolean }) {
   const place = teamPlace(), online = connection.value === "online", it = joined.value;
+  useHomeTaps(place, helpedElsewhere, crewCame);
   useEffect(() => { void lookWhoJoined(); }, [place, online]);
-  useEffect(() => { for (const t of [helpedElsewhere, crewCame]) eventTaps.add(t); return () => { for (const t of [helpedElsewhere, crewCame]) eventTaps.delete(t); }; }, []);
   const up = !!it;
   useEffect(() => { if (up) void lookAbout(); }, [up, place, online]);
   if (!it || quiet) return null;

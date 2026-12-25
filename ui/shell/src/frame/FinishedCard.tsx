@@ -4,20 +4,21 @@ import { useEffect, useState } from "preact/hooks";
 import { Button, Icon, ago, markWords } from "@mini/kit";
 import { teamPlace } from "../state/homeTeamStore";
 import { openStory, placeName } from "../state/starters";
-import { connection, eventTaps } from "../state/store";
+import { connection } from "../state/store";
 import { openWord, wordsIn } from "../state/teamWordsStore";
 import { mayWrite, openLooks } from "../state/lookBackStore";
 import { countWords } from "../state/wrapUp";
 import { finished, gotFinished, lookWrap, mayWrap, notYet, openWrap, ready, wrapCame } from "../state/wrapUpStore";
 import { keepHomeFocus } from "./NextThingCard";
+import { useHomeTaps } from "./useHomeTaps";
 import "./nextThing.css";
 import "./wrapUp.css";
 
 /** `quiet`: words and titles are held back, because Mini is locked or the person is presenting. */
 export function FinishedCard({ quiet }: { quiet: boolean }) {
   const place = teamPlace(), online = connection.value === "online", it = finished.value;
+  useHomeTaps(place, wrapCame);
   useEffect(() => { void lookWrap(); }, [place, online]);
-  useEffect(() => { eventTaps.add(wrapCame); return () => { eventTaps.delete(wrapCame); }; }, []);
   const [all, setAll] = useState(false);
   if (!it || quiet) return null;
   const { said } = it.facts, name = placeName(it.scope), long = (said?.body.length ?? 0) > 280;

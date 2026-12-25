@@ -10,9 +10,10 @@ import { addToSteps, missedHere, openMissing, putMissingAway } from "../state/st
 import { teamPlace } from "../state/homeTeamStore";
 import { newHere } from "../state/newHereStore";
 import { placeName, starterAppHere } from "../state/starters";
-import { connection, eventTaps } from "../state/store";
+import { connection } from "../state/store";
 import { focusFrontView } from "./focusReturn";
 import { keepHomeFocus } from "./NextThingCard";
+import { useHomeTaps } from "./useHomeTaps";
 import "./newHere.css";
 import "./nextThing.css";
 import "./firstSteps.css";
@@ -20,9 +21,9 @@ import "./firstSteps.css";
 /** `quiet`: what the team wrote is held back, because Mini is locked or the person is presenting. */
 export function FirstStepsCard({ quiet }: { quiet: boolean }) {
   const place = teamPlace(), online = connection.value === "online", greeted = newHere.value?.scope.key, read = stepsRead.value, it = mySteps.value;
+  useHomeTaps(place, stepsChanged);
   useEffect(() => { void lookSteps(); }, [place, online]);
   useEffect(() => { welcomeSteps(); }, [greeted, read]);
-  useEffect(() => { eventTaps.add(stepsChanged); return () => { eventTaps.delete(stepsChanged); }; }, []);
   if (quiet) return null;
   if (!it) return <Missed />;
   const { scope, list: { steps, by }, done, n } = it, all = n === steps.length, tells = tellsTeam(scope) && by.id !== scope.self?.id;

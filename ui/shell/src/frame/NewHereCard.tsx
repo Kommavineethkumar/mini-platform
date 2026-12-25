@@ -10,7 +10,7 @@ import type { Thing } from "../state/newHere";
 import { crewCameHere, gotIt, helloCame, joinThem, lookIfNew, newHere, openThing, takeThing } from "../state/newHereStore";
 import { STARTER_APPS } from "../state/starterApps";
 import { openStarters, openStory, placeName, starterOffer } from "../state/starters";
-import { appById, connection, eventTaps } from "../state/store";
+import { appById, connection } from "../state/store";
 import { aboutOf, abouts, lookAbout, notSaidYet, openTeam } from "../state/aboutStore";
 import { aboutWords, topicsOf } from "../state/whoToAsk";
 import { explained } from "../state/teamWords";
@@ -23,13 +23,14 @@ import { focusFrontView } from "./focusReturn";
 import { since } from "./KickOffCard";
 import { LookOnly } from "./LookOnly";
 import { keepHomeFocus } from "./NextThingCard";
+import { useHomeTaps } from "./useHomeTaps";
 import "./newHere.css";
 
 /** `quiet`: titles are held back, because Mini is locked or the person is presenting. */
 export function NewHereCard({ quiet }: { quiet: boolean }) {
   const place = teamPlace(), online = connection.value === "online", it = newHere.value;
+  useHomeTaps(place, helloCame, crewCameHere);
   useEffect(() => { void lookIfNew(); }, [place, online]);
-  useEffect(() => { for (const t of [helloCame, crewCameHere]) eventTaps.add(t); return () => { for (const t of [helloCame, crewCameHere]) eventTaps.delete(t); }; }, []);
   const up = !!it;
   useEffect(() => { if (up) { void lookAsk(); void lookAbout(); } }, [up, place, online]);
   if (!it || quiet) return null;

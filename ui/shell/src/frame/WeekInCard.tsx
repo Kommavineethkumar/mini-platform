@@ -5,17 +5,18 @@ import { Button } from "@mini/kit";
 import { openHelp } from "../state/firstDayStore";
 import { teamPlace } from "../state/homeTeamStore";
 import { placeName } from "../state/starters";
-import { connection, eventTaps } from "../state/store";
+import { connection } from "../state/store";
 import { gotWeek, lookWeek, weekCame, weekIn } from "../state/weekInStore";
 import { keepHomeFocus } from "./NextThingCard";
+import { useHomeTaps } from "./useHomeTaps";
 import "./nextThing.css";
 import "./weekIn.css";
 
 /** `quiet`: names are held back, because Mini is locked or the person is presenting. */
 export function WeekInCard({ quiet }: { quiet: boolean }) {
   const place = teamPlace(), online = connection.value === "online", it = weekIn.value;
+  useHomeTaps(place, weekCame);
   useEffect(() => { void lookWeek(); }, [place, online]);
-  useEffect(() => { eventTaps.add(weekCame); return () => { eventTaps.delete(weekCame); }; }, []);
   if (!it || quiet) return null;
   return (
     <section class="next-thing week-in" aria-labelledby="week-in-title" aria-describedby="week-in-because">
