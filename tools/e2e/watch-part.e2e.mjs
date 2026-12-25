@@ -159,7 +159,7 @@ try {
     await frame.getByRole("menuitem", { name: "Watch the whole page" }).click();
     await until("the whole page is watched", async () => !(await one()).part);
     await shot("08-whole-page");
-    await page.getByRole("button", { name: "Undo" }).last().click();
+    await frame.getByRole("button", { name: "Undo" }).last().click();
     await until("the part is back", async () => !!(await one()).part);
     site.noOrders = false; await go();
   });
