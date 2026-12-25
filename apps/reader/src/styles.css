@@ -293,6 +293,9 @@ body { overflow: hidden; background: var(--ground); -webkit-font-smoothing: anti
    and close button stay reachable. */
 @media (max-width: 760px) {
   .side { top: calc(54px + var(--bar-more) + env(safe-area-inset-top)); padding-top: 0; background: linear-gradient(var(--side), var(--side)), var(--ground-solid); /* the pages under it read through it under Liquid Glass */ }
+  /* The find bar hangs under the toolbar, over the same corner: the panel starts below it, and lower still below its two switches. */
+  .reader:has(> .findbar) > .side { top: calc(54px + var(--bar-more) + max(26px, var(--icon-hit)) + 18px + env(safe-area-inset-top)); }
+  .reader:has(> .findbar .opts) > .side { top: calc(54px + var(--bar-more) + max(26px, var(--icon-hit)) + 50px + env(safe-area-inset-top)); }
 }
 
 /* ------------------------------------------------------------------ reflow */
