@@ -17,11 +17,11 @@ const kv: DraftKv = {
   delete: async (key) => { store.delete(key); },
 };
 const host = document.createElement("div");
-let form: Words, setForm: (w: Words) => void, from: number | null;
+let form: Words, setForm: (w: Words) => void, from: number | null, unread: (() => Promise<void>) | null;
 function Probe({ ctx, owner = "" }: { ctx: Context; owner?: string | null }) {
   const [words, paint] = useState<Words>(none), [health, setHealth] = useState<Health>("on_track");
   form = words; setForm = paint;
-  from = useKeptDraft({ ctx, owner, kv, form: words, health, restore: (d) => { if (!blank(form)) return false; paint({ done: d.done, next: d.next, blockers: d.blockers }); setHealth(d.health); return true; } }).from;
+  ({ from, unread } = useKeptDraft({ ctx, owner, kv, form: words, health, restore: (d) => { if (!blank(form)) return false; paint({ done: d.done, next: d.next, blockers: d.blockers }); setHealth(d.health); return true; } }));
   return null;
 }
 const settle = async (ms = 0) => { await act(async () => { await vi.advanceTimersByTimeAsync(ms); }); };
@@ -105,4 +105,31 @@ it("reads only a real draft", () => {
   expect(readDraft({ done: "x" })).toBeNull();
   expect(readDraft({ done: " ", next: "", blockers: "" })).toBeNull();
   expect(readDraft({ done: "x", next: "", blockers: "", health: "odd" })).toEqual({ done: "x", next: "", blockers: "", health: "on_track", at: 0 });
+});
+
+it("leaves a draft that cannot be read as it is until the person lets it go, and then keeps what they type", async () => {
+  const newer = { v: 2, parts: [{ under: "Completed", text: "The whole of Monday" }] };
+  store.set(draftKey(one), newer);
+  await show(one);
+  expect([form.done, from]).toEqual(["", null]);
+  await type({ done: "Tuesday" });
+  await settle(KEEP_AFTER_MS);
+  expect(store.get(draftKey(one))).toEqual(newer);
+  await type(none); // posted, or emptied
+  await settle();
+  expect(store.get(draftKey(one))).toEqual(newer);
+  await type({ done: "Wednesday" });
+  await act(async () => { await unread?.(); });
+  await settle(KEEP_AFTER_MS);
+  expect(unread).toBeNull();
+  expect((store.get(draftKey(one)) as KeptDraft).done).toBe("Wednesday");
+});
+
+it("a stored form with no words in it stands in nobody's way", async () => {
+  store.set(draftKey(one), { ...none, health: "on_track", at: 1 });
+  await show(one);
+  expect(unread).toBeNull();
+  await type({ done: "Tuesday" });
+  await settle(KEEP_AFTER_MS);
+  expect((store.get(draftKey(one)) as KeptDraft).done).toBe("Tuesday");
 });
