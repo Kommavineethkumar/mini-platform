@@ -3147,13 +3147,14 @@
    "input": {
     "type": "object",
     "properties": {
+     "change": {
+      "type": "string",
+      "description": "Which change, from its answer."
+     },
      "token": {
       "type": "string"
      }
-    },
-    "required": [
-     "token"
-    ]
+    }
    },
    "output": {
     "type": "object",
