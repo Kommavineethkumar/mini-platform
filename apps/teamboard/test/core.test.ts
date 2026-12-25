@@ -1,4 +1,6 @@
+import { type Home, homeOf } from "@mini/types/region";
 import { describe, expect, it } from "vitest";
+import { shortDay } from "../src/plan";
 import {
   agentNames, applyFilter, assigneeFromValue, assigneeInValue, assigneeKind, assigneeName, assigneeValue, bare, isAssignedTo, isBotTask, dayString, dueInfo, explain, groupByColumn, inOrganisation, indexFromY,
   labelKind, moveLocal, parseLabels, resolveAssignee, resolveColumn, scopeBase, serverAssignee, slimTask,
@@ -153,6 +155,15 @@ describe("assignees and labels", () => {
 
 describe("due dates", () => {
   const today = "2026-11-18"; // a Wednesday
+  it("writes a due date in the person's own order", () => {
+    const g = globalThis as { miniHome?: Home }, today = "2026-11-18";
+    try {
+      g.miniHome = homeOf({ country: "IN" });
+      expect([dueInfo("2026-12-25", today)?.label, dueInfo("2027-12-25", today)?.label, shortDay("2026-12-25")]).toEqual(["Due 25 Dec", "Due 25 Dec 2027", "25 Dec"]);
+      g.miniHome = homeOf({ country: "US" });
+      expect(dueInfo("2026-12-25", today)?.label).toBe("Due Dec 25");
+    } finally { delete g.miniHome; }
+  });
   it("words relative dates", () => {
     expect(dueInfo("2026-11-18", today)).toEqual({ label: "Due today", tone: "today" });
     expect(dueInfo("2026-11-19", today)).toEqual({ label: "Due tomorrow", tone: "soon" });

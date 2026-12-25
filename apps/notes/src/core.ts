@@ -428,7 +428,7 @@ function picturesSay(text: string, max: number): string {
 /** Distinct inline `#tags` in a note (not Markdown headings, which need a space after `#`), lowercased, in order of first use. */
 export function tagsOf(text: string, max = 3): string[] {
   const out: string[] = [];
-  for (const m of text.matchAll(/(?:^|[\s(])#([\p{L}\p{N}][\p{L}\p{N}_-]{0,23})/gu)) {
+  for (const m of text.matchAll(/(?:^|[\s(])#([\p{L}\p{N}][\p{L}\p{M}\p{N}_-]{0,23})/gu)) {
     const tag = m[1].toLowerCase();
     if (!/^\p{N}+$/u.test(tag) && !out.includes(tag)) out.push(tag);
     if (out.length >= max) break;
@@ -1201,9 +1201,9 @@ export function uncovered(line: string): string {
     return whole.slice(0, at) + uncovered(label) + filler(whole.length - at - label.length);
   });
 }
-/** A tag starts a word: `#plan`, `#work/q3`. Not `# Heading` (a space follows), not `a#b`, `&#39;` or a URL's `#fragment`. */
-export const TAG_BODY = "[A-Za-z][\\w/-]*";
-const TAG = new RegExp(`(^|[^\\w&/#])#(${TAG_BODY})`, "g");
+/** A tag starts a word, in any script: `#plan`, `#work/q3`, `#घर`. Needs the `u` flag. Not `# Heading` (a space follows), not `a#b`, `&#39;` or a URL's `#fragment`. */
+export const TAG_BODY = "\\p{L}[\\p{L}\\p{M}\\p{N}_/-]*";
+const TAG = new RegExp(`(^|[^\\w&/#])#(${TAG_BODY})`, "gu");
 
 /** The `#tags` of a note, lower-cased, each once, in the order they first appear. Code, `[[links]]` and addresses are skipped, as in the preview. */
 export function extractTags(markdown: string): string[] {

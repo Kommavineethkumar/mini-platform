@@ -72,7 +72,7 @@ describe("the widget and the launcher", () => {
     for (const t of ["A 1 Feb", "B 1 Jan", "C 1 March", "D 1 April", "Stopped smoking 1 Jan"]) await run("countdowns.add.v1", { text: t });
     const w = await run("countdowns.widget.next.v1", {});
     expect(checkWidgetData(w)).toBeNull();
-    expect(w).toMatchObject({ subtitle: "coming up", items: [{ title: "8 days · B", subtitle: "Friday 1 January 2027", private: true }, { title: "39 days · A" }, { title: "67 days · C" }], footer: { text: "1 more" }, glance: { text: "Next: 8 days" } });
+    expect(w).toMatchObject({ subtitle: "coming up", items: [{ title: "8 days · B", subtitle: "Friday 1 January 2027", private: true }, { title: "39 days · A" }, { title: "67 days · C" }], value: 4, footer: { text: "All countdowns" }, glance: { text: "Next: 8 days" } });
   });
   it("finds a countdown by its name or note", async () => {
     await run("countdowns.add.v1", { text: "Exam 14 March", note: "Room 4" });

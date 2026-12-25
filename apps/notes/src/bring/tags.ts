@@ -2,7 +2,7 @@
 // with its parts between slashes (`#work/plans`). Pure.
 import { TAG_BODY, extractTags } from "../core";
 
-const TAG = new RegExp(`^${TAG_BODY}$`);
+const TAG = new RegExp(`^${TAG_BODY}$`, "u");
 
 /** A tag as another tool wrote it (`"#tax"`, `Home Office`) as a Notes tag, or null when Notes could not read it back as one. */
 export function noteTag(raw: string): string | null {

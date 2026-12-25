@@ -7,6 +7,8 @@
 // time is never copied into the app: it is read from Schedule each time, so it cannot go out of date.
 
 const DAY = 86_400_000;
+/** The order of a date where the person is (`homeDates` of @mini/types/region, which this file does not import). */
+const home = (): string | undefined => (globalThis as { miniHome?: { dates: string } }).miniHome?.dates;
 /** `YYYY-MM-DD` on this device's calendar. */
 export function dayString(d: Date): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
@@ -20,7 +22,7 @@ function daysUntil(day: string, today: string): number | null {
   const to = utcDay(day), from = utcDay(today);
   return to === null || from === null ? null : Math.round((to - from) / DAY);
 }
-const dayLabel = (day: string, opts: Intl.DateTimeFormatOptions): string => new Date(utcDay(day) ?? 0).toLocaleDateString("en-US", { ...opts, timeZone: "UTC" });
+const dayLabel = (day: string, opts: Intl.DateTimeFormatOptions): string => new Date(utcDay(day) ?? 0).toLocaleDateString(home() ?? "en-US", { ...opts, timeZone: "UTC" });
 
 export const SCHEDULE_APP = "dev.mini.schedule";
 export const OPEN_TIME = "schedule.time.open.v1";

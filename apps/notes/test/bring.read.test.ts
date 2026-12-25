@@ -201,8 +201,8 @@ describe("hostile files", () => {
   it("makes no tag Notes could not read back", async () => {
     const r = await readNotes([zip("a.zip", [["日本/a.md", "# A"], ["1. Work & play/Q3 (new)/b.md", "# B"], ["Über/c.md", "# C"], ["Top/d.md", "# D"]])]);
     const ready = prepare(r, true);
-    for (const n of ready.notes) if (n.title !== "D") expect(extractTags(n.note.text)).toEqual([]);
-    expect(ready.folders).toEqual({ example: "Top", without: 3 });
+    expect(ready.notes.map((n) => [n.title, extractTags(n.note.text)])).toEqual([["A", ["日本"]], ["B", []], ["C", ["über"]], ["D", ["top"]]]);
+    expect(ready.folders).toEqual({ example: "日本", without: 1 });
   });
   it("never shows a picture as text", async () => {
     expect((await readNotes([file("p.png", PNG)])).behind.pictures).toBe(1);

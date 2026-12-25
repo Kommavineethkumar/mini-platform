@@ -3,6 +3,7 @@
 //
 // It only takes off what it is sure of: a mark at the start, and "@name" or a date at the end. Anything it cannot read for
 // certain ("5/3", a name nobody here has) stays in the title, with a word about it. What it took off can be put back.
+import { homeDates } from "@mini/types/region";
 import type { Person } from "./core";
 import { parseDay } from "@mini/briefs/day";
 
@@ -66,7 +67,7 @@ const twoDays = (words: string): boolean => /^\d{1,2}\/\d{1,2}(\/\d{2,4})?$/.tes
 /** "Fri, Mar 13", with the year when it is another one. */
 export function dayWords(day: string, today: string): string {
   const [y, m, d] = day.split("-").map(Number);
-  return new Date(Date.UTC(y ?? 0, (m ?? 1) - 1, d ?? 1)).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", timeZone: "UTC", ...(day.slice(0, 4) !== today.slice(0, 4) ? { year: "numeric" } : {}) });
+  return new Date(Date.UTC(y ?? 0, (m ?? 1) - 1, d ?? 1)).toLocaleDateString(homeDates() ?? "en-US", { weekday: "short", month: "short", day: "numeric", timeZone: "UTC", ...(day.slice(0, 4) !== today.slice(0, 4) ? { year: "numeric" } : {}) });
 }
 
 // ---------------------------------------------------------------- what stands at the end of a line

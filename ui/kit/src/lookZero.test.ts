@@ -18,6 +18,8 @@ const GOLDEN = join(here, "lookGolden.json");
  * contains `var(--c-`, and a rule has the same entry whether or not it carries its hooks.
  */
 const ADDED_RULES: readonly string[] = [
+  // A name in Arabic or Hebrew begins where the other rows of a list begin (parts/listRow.css).
+  ".mini-lr :is(.mini-lr-title, .mini-lr-sub){text-align: -webkit-match-parent;text-align: match-parent;}",
   // A menu's line with no row on one of its sides: the rows beside it are held back from somebody who may not use them.
   ".mi-sep + .mi-sep, .mini-menu-rows > .mi-sep:first-child, .mini-menu-rows > .mi-sep:last-child{display: none;}",
   // A small widget card with a state line: the line's first words, a short button, and a ring beside its label (widgets.css).
