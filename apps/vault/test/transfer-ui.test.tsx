@@ -158,7 +158,7 @@ it("marks a login typed into the form with a password another new login already 
 
 it("refuses a 50 MB file without reading it, and a file that is not a password export without saving anything", async () => {
   await start();
-  await press("Bring in passwords from a browser");
+  await press("Import passwords from a browser");
   const read = await pick("name,url,username,password\n", "passwords.csv", 50 * 1024 * 1024);
   expect(read).not.toHaveBeenCalled();
   expect(alertText()).toBe("This file is too large to import (over 10 MB). A password export is usually much smaller.");
@@ -189,7 +189,7 @@ it("when the import is stopped part way, says how many were added and how many w
     return created;
   });
   await start();
-  await press("Bring in passwords from a browser");
+  await press("Import passwords from a browser");
   await pick(file);
   await press("Add 4 logins");
   const report = cardText();
@@ -204,7 +204,7 @@ it("when the import is stopped part way, says how many were added and how many w
 
 it("drops a file that is waiting for review when the app is hidden", async () => {
   await start();
-  await press("Bring in passwords from a browser");
+  await press("Import passwords from a browser");
   await pick(file);
   expect(button("Add 4 logins")).toBeDefined();
   await act(async () => mock.handlers.visibility?.(false));
@@ -301,7 +301,7 @@ it("takes back what an import added: at once, with a question first, and never k
 
 it("offers the last import later from the import window, and leaves what changed since", async () => {
   await start();
-  await press("Bring in passwords from a browser");
+  await press("Import passwords from a browser");
   await pick(file);
   await press("Add 4 logins");
   await press("Done");
@@ -327,7 +327,7 @@ it("offers the last import later from the import window, and leaves what changed
 
 it("keeps the way back when taking back stops part way", async () => {
   await start();
-  await press("Bring in passwords from a browser");
+  await press("Import passwords from a browser");
   await pick(file);
   await press("Add 4 logins");
   let n = 0;
@@ -345,7 +345,7 @@ it("keeps the way back when taking back stops part way", async () => {
 
 it("reads Bitwarden's JSON with its secure notes, and turns away the encrypted one in plain words", async () => {
   await start();
-  await press("Bring in passwords from a browser");
+  await press("Import passwords from a browser");
   await pick(JSON.stringify({ encrypted: true, passwordProtected: true, data: "2.x" }), "bitwarden.json");
   expect(alertText()).toContain("This Bitwarden file is encrypted");
   await pick(JSON.stringify({ encrypted: false, folders: [{ id: "f", name: "Home" }], items: [

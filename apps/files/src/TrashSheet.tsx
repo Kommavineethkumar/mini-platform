@@ -111,7 +111,7 @@ export function TrashSheet({ onClose, onRestored }: { onClose: () => void; onRes
       {items === undefined && <p role="status">Reading Trash…</p>}
       {error && <p class="error-note" role="alert">{error}</p>}
       <section ref={list} tabIndex={-1} class="checkpoint-list" aria-label="Items in Trash">
-        {(count > FIND_FROM || !!query) && <SearchField value={query} onInput={setQuery} label="Find in Trash" placeholder="Find in Trash…" width="100%" />}
+        {(count > FIND_FROM || !!query) && <SearchField value={query} onInput={setQuery} label="Find in Trash" placeholder="Find in Trash" width="100%" />}
         <ul ref={rows} class="checkpoint-rows">{found?.map((item, index) => <li key={item.id} data-flip-key={item.id} class="checkpoint-card trash-card">
           <button type="button" class="checkpoint-main" aria-expanded={looking === item.id} onClick={() => setLooking(looking === item.id ? undefined : item.id)}>
             <Icon name={fileIcon({ kind: item.kind === "dir" ? "dir" : "file", name: item.name })} /><span>

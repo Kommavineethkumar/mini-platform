@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { isStill } from "../src/undo";
+import { isStill, leftAs } from "../src/undo";
 
 it("holds while the fields that a change left are as it left them", () => {
   const now = { name: "The flat", people: ["Asha"], rule: { times: 3, every: "week" }, note: "" };
@@ -16,4 +16,12 @@ it("takes what is not there as empty, and asks nothing when there is nothing to 
   expect(isStill({ due: "" }, {})).toBe(false);
   expect(isStill(undefined, { name: "Flat" })).toBe(true);
   expect(isStill("name", { name: "Flat" })).toBe(false);
+});
+it("keeps a long text or a list as a short mark, which still tells whether it was changed", () => {
+  const now = { name: "Legs", note: "A long note. ".repeat(300), exercises: [{ id: "squat", sets: [{ reps: 5, weight: 60 }] }] }, left = leftAs(now);
+  expect(left.name).toBe("Legs");
+  expect(JSON.stringify(left).length).toBeLessThan(120);
+  expect(isStill(JSON.parse(JSON.stringify(left)), now)).toBe(true);
+  expect(isStill(left, { ...now, note: `${now.note}!` })).toBe(false);
+  expect(isStill(left, { ...now, exercises: [{ id: "squat", sets: [{ reps: 6, weight: 60 }] }] })).toBe(false);
 });
