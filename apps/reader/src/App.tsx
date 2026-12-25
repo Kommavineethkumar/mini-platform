@@ -36,7 +36,7 @@ import { TakenNote } from "./Taken";
 import { blockIdAt, blockOrdinal, DocRefs, placeSeams, readerCite, readerPlace, SEAM_CITE, SEAM_GONE, seamTarget, selectionSpot } from "./seams";
 import { JumpBackButton, useJumpBack } from "./useJumpBack";
 import { usePlaces } from "./usePlaces";
-import { type SelectedPages, pagesWords, selectedPages, selectionOn, selectWholeWords } from "./selectionPages";
+import { type SelectedPages, pagesWords, selectedPages, selectionOn, selectParagraph, selectWholeWords } from "./selectionPages";
 import { arrivalQuote, useArrival } from "./useArrival";
 import { dropLeftRow, useOpenPdfs } from "./useOpenPdfs";
 import { bookmarkWords } from "./bookmarks";
@@ -1820,6 +1820,8 @@ export function App() {
     toggleSidebar: () => { const L = layers.current; L.sidebar = !L.sidebar; setSidebar(L.sidebar); },
     find: () => ui.current.focusFind(),
     present: () => present("key"),
+    // The bar lies over the top of the page.
+    selectText: () => { if (selectParagraph(scroller.current, 60)) scroller.current?.focus({ preventScroll: true }); },
     bookmark: () => void bookmarks.toggle(),
     print: openPrint,
     properties: openProperties,
@@ -1845,7 +1847,7 @@ export function App() {
         return;
       }
       if (layers.current.properties || layers.current.shortcuts) return;
-      const id = matchKey(e, { ready: session.state.status === "ready", typing: isTyping(e.target), view: ui.current.view(), presenting: layers.current.presenting });
+      const id = matchKey(e, { ready: session.state.status === "ready", typing: isTyping(e.target), view: ui.current.view(), presenting: layers.current.presenting, selecting: !!selectionText() });
       if (!id) {
         const step = stepComment.current && matchCommentKey(e, { ready: session.state.status === "ready", typing: isTyping(e.target), view: ui.current.view(), presenting: layers.current.presenting });
         if (step) { e.preventDefault(); stepComment.current?.(step === "prevComment"); }
