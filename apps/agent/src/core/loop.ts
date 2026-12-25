@@ -1653,7 +1653,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
   let botStateText = await botStatePrompt();
   // What it brought its person by itself, for the turns after it (a look itself is told apart, in its question).
   const jobsText = async () => (carries ? jobsBlock(await readBotJobs(p.store, conv!.id).catch(() => [])) : "");
-  const broughtText = conv.bot && !isSub && !opts.look && !workRun ? broughtBlock(await readBotUpdates(p.store, conv.id).catch(() => []), now()) : "";
+  const broughtText = conv.bot && !isSub && !opts.look && !workRun ? broughtBlock(await readBotUpdates(p.store, conv.id).catch(() => []), now(), opts.tzOffsetMinutes) : "";
   // Memory (D16): the chat's scopes, the core block for the system prompt and the per-turn recall (MEM3). A chat with memory
   // off neither reads nor writes it.
   const memoryActive = memoryOn;
@@ -2947,7 +2947,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
       const whose = new Map<string, string>();
       let kept = 0;
       const answers: Search = await searchApps(asked, {
-        offered, installed: actions, now: now(),
+        offered, installed: actions, now: now(), tz: opts.tzOffsetMinutes,
         ask: async (a, input) => {
           const r = await askQuietly(a, input);
           if (r.is !== "ok") return r;

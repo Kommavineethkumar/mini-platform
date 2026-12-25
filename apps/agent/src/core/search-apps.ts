@@ -8,6 +8,7 @@
 // The person's own search over the same apps is the shell's (ui/shell/src/state/crossSearch.ts); this one takes a question instead
 // of the words of a title, and leaves out what only the person may see. Everything here is pure but the calls it is handed.
 import { parseSource } from "@mini/sdk";
+import { dayLabel } from "./memory/digest";
 import { stem, words } from "./memory/text";
 import { AGENT_APP_ID, type ActionInfo, type Source, type ToolSpec } from "./types";
 import { SEARCH_APPS } from "./virtual-names";
@@ -107,7 +108,7 @@ const said = (...parts: unknown[]): string => parts.flat().map((p) => (typeof p 
 
 /** One thing an app has. `text` is what may be shown of it, `at` when it last changed or takes place. */
 export interface Row {
-  title: string; text: string; at?: string; read?: Obj; source?: unknown;
+  title: string; text: string; at?: string; /** A moment, in ms: its day is the person's (`SearchDeps.tz`). */ ms?: number; read?: Obj; source?: unknown;
   /** The action that reads this one, where it is not the source's own. */
   by?: string;
   /** A long text whose words were looked for: those that are somewhere in it, near `text` or not. */
@@ -130,11 +131,11 @@ interface AppSource {
   inside?: { action: string; calls: (out: unknown) => Obj[]; rows: (out: unknown) => Row[] };
 }
 
-const day = (v: unknown): string | undefined => {
-  if (typeof v === "string") return /^\d{4}-\d{2}-\d{2}/.exec(v)?.[0];
-  return typeof v === "number" && v > 0 && v < 8.64e15 ? new Date(v).toISOString().slice(0, 10) : undefined;
+const at = (v: unknown): { at?: string; ms?: number } => {
+  if (typeof v === "number") return v > 0 && v < 8.64e15 ? { ms: v } : {};
+  const d = typeof v === "string" ? /^\d{4}-\d{2}-\d{2}/.exec(v)?.[0] : undefined;
+  return d ? { at: d } : {};
 };
-const at = (v: unknown): { at?: string } => { const d = day(v); return d ? { at: d } : {}; };
 const firstLine = (s: string): string => s.split("\n").find((l) => l.trim())?.trim() ?? "";
 const plusDays = (now: number, n: number): string => new Date(now + n * 86_400_000).toISOString().slice(0, 10);
 
@@ -309,7 +310,7 @@ function sourcesFor(offered: readonly ActionInfo[]): { s: AppSource; a: ActionIn
 export const searchedBy = (offered: readonly ActionInfo[]): string[] => sourcesFor(offered).map(({ a }) => a.id);
 export const canSearchApps = (offered: readonly ActionInfo[]): boolean => sourcesFor(offered).length > 1;
 
-export interface SearchDeps { offered: readonly ActionInfo[]; installed: readonly ActionInfo[]; ask: AskApp; now: number }
+export interface SearchDeps { offered: readonly ActionInfo[]; installed: readonly ActionInfo[]; ask: AskApp; now: number; /** Minutes east of UTC where the person is. */ tz?: number }
 
 export async function searchApps(asked: Asked, d: SearchDeps): Promise<Search> {
   const byId = new Map(d.offered.map((a) => [a.id, a]));
@@ -326,7 +327,7 @@ export async function searchApps(asked: Asked, d: SearchDeps): Promise<Search> {
   const take = (s: AppSource, a: ActionInfo, rows: Row[], terms: readonly string[]) => {
     for (const r of rows.slice(0, FROM_ONE)) {
       if (!r.title) continue;
-      const key = `${a.appId}:${r.read ? JSON.stringify(r.read) : ""}:${r.title}:${r.at ?? ""}`;
+      const day = r.ms === undefined ? r.at : dayLabel(r.ms, d.tz), key = `${a.appId}:${r.read ? JSON.stringify(r.read) : ""}:${r.title}:${day ?? ""}`;
       const had = seen.get(key);
       if (had) {
         for (const t of terms) had.via.add(t);
@@ -334,9 +335,9 @@ export async function searchApps(asked: Asked, d: SearchDeps): Promise<Search> {
         if (r.has) { had.text = r.text; had.has = r.has; }
         continue;
       }
-      const { read, by = s.read, ...rest } = r;
+      const { read, by = s.read, ms: _, at: _at, ...rest } = r;
       const readWith = read && by && byId.has(by) ? by : undefined;
-      seen.set(key, { ...rest, ...(readWith ? { read, readWith } : {}), app: nameOf(s, a), action: a.id, via: new Set(terms) });
+      seen.set(key, { ...rest, ...(day ? { at: day } : {}), ...(readWith ? { read, readWith } : {}), app: nameOf(s, a), action: a.id, via: new Set(terms) });
     }
   };
   const run = async ({ s, a }: { s: AppSource; a: ActionInfo }, query: string, found: readonly string[]) => {

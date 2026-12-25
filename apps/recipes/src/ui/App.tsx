@@ -387,6 +387,15 @@ export function App() {
   const near = useMemo(() => (searching && !shown.length && !shownStarts.length ? findRecipes(d.recipes ?? [], q, NEAR_MAX).map((x) => x.recipe) : []), [d.recipes, q, shown, shownStarts]);
   const gallery = useRef<GalleryHandle | null>(null);
 
+  // The search and the tabs stay in sight while the page scrolls, so what they bring is read from its top, not from the middle.
+  const scroller = useRef<HTMLElement>(null), looked = useRef(`${tab} ${q.trim()}`);
+  useLayoutEffect(() => {
+    const now = `${tab} ${q.trim()}`;
+    if (looked.current === now) return;
+    looked.current = now;
+    if (scroller.current) scroller.current.scrollTop = 0;
+  }, [tab, q]);
+
   // The button that clears a search goes away with it: typing goes on in the search field.
   const clearSearch = () => { setQ(""); barRef.current?.querySelector<HTMLInputElement>("input")?.focus({ preventScroll: true }); };
 
@@ -457,7 +466,7 @@ export function App() {
 
   return (
     <div ref={rootRef} class={`rc mini-root${embedded ? " embedded" : ""}${compact ? " compact" : ""}${dryRun ? " dry" : ""}`}>
-      <main class="rc-scroll" {...files.drop}>
+      <main ref={scroller} class="rc-scroll" {...files.drop}>
         {/* In Mini's shell the page's name is on the window's band only: here it is the heading a screen reader lands on. */}
         {embedded && <h1 class="sr-only">{TAB_TITLE[tab]}</h1>}
         <div class="sr-only" role="status">{found}</div>
