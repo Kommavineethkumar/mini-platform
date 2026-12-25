@@ -16,6 +16,7 @@ import type { PageProps } from "../common/shell";
 import { RowMenu, SectionHead, Setting, SettingGroup } from "./SettingsUi";
 import { SettingsNone } from "./SettingsNone";
 import { tildePath } from "./pathWords";
+import { McpSignInDialog, reasonOf } from "./McpSignIn";
 import { McpTools } from "./McpTools";
 import { commandWarnings, missingKeys, openAddress, readPaste, withKeys, type McpKey } from "./mcpPaste";
 import { EFFECT_TEXT, MCP_PRESETS, STATUS_META, bodyOf, consentLines, consentText, draftOfServer, emptyMcpDraft, envWithToken, presetDraft, presetProblems, primaryAction, toolsLine, validateMcp, type McpDraft, type McpPreset, type McpPresetId, type McpServer } from "./mcpServersModel";
@@ -28,6 +29,7 @@ export function McpServers(props: PageProps) {
   const [editing, setEditing] = useState<{ editing: boolean; draft: McpDraft } | undefined>();
   const [consent, setConsent] = useState<McpServer | undefined>();
   const [looking, setLooking] = useState<string | undefined>();
+  const [signingIn, setSigningIn] = useState<string | undefined>();
   const canLimit = list.data?.canLimit === true;
   const servers = list.data?.servers ?? [];
   // A server added settles into the table, and one removed lets the others close up.
@@ -43,7 +45,13 @@ export function McpServers(props: PageProps) {
     keepFix("mcp.server", labPremended.value ? scopeOf(contexts.value?.active) : undefined, { setEnabled }));
 
   const run = async (s: McpServer, action: "start" | "stop" | "enable" | "disable") => {
-    const r = await act.run(() => api.mcpAction(s.name, action));
+    const r = await act.run(() => api.mcpAction(s.name, action).catch((e: unknown) => {
+      // It answers only to people who signed in: that is the next step, not a fault.
+      if (action !== "start" || reasonOf(e) !== "needs_sign_in") throw e;
+      setSigningIn(s.name);
+      return null;
+    }));
+    if (r === null) return void list.reload();
     // Just allowed: what it can do is the next thing to know, and the place to turn a part of it off.
     if (r && action === "start" && !s.consented) setLooking(s.name);
     else if (r) props.toast(action === "start" ? `${s.name} started` : action === "stop" ? `${s.name} stopped` : action === "enable" ? `${s.name} is on` : `${s.name} is off`);
@@ -54,8 +62,17 @@ export function McpServers(props: PageProps) {
     if (s.enabled && s.waiting) return setLooking(s.name);
     const p = primaryAction(s);
     if (!p) return;
-    if (p.action === "start" && !s.consented) setConsent(s); else void run(s, p.action);
+    if (p.action === "sign-in") setSigningIn(s.name);
+    else if (p.action === "start" && !s.consented) setConsent(s); else void run(s, p.action);
   };
+  const signOut = (s: McpServer) => askConfirm({
+    title: `Sign out of ${s.name}?`, body: "The agent can't use its tools until you sign in again. What it already did there stays.", confirm: "Sign out",
+    run: async () => {
+      const r = await act.run(() => api.mcpSignOut(s.name));
+      if (r) props.toast(r.told === false ? `Signed out here, but ${s.name} could not be told. Remove Mini on its own page too.` : `Signed out of ${s.name}`);
+      void list.reload();
+    },
+  });
 
   return (
     <>
@@ -73,16 +90,18 @@ export function McpServers(props: PageProps) {
               columns={[
                 { key: "n", title: "Name", render: (s) => <span><b style={{ fontWeight: "var(--fw-semibold)" }}>{s.name}</b><span class="muted mono" style={{ display: "block", fontSize: "var(--fs-meta)" }}>{s.transport === "stdio" ? [s.command, ...(s.args ?? [])].join(" ") : s.url}</span></span> },
                 { key: "t", title: "What it can do", render: (s) => (s.tools.length ? <Button size="sm" kind="ghost" class="mcp-what" label={`${toolsLine(s)}, ${s.name}`} onClick={() => setLooking(s.name)}>{toolsLine(s)}</Button> : <span class="muted">Not known yet</span>) },
-                { key: "s", title: "Status", render: (s) => <span><Pill kind={STATUS_META[s.status].pill}>{STATUS_META[s.status].text}</Pill>{s.error && <span style={{ display: "block", fontSize: "var(--fs-sm)", color: "var(--danger-ink)" }}>{s.error}</span>}</span> },
+                { key: "s", title: "Status", render: (s) => <span><Pill kind={STATUS_META[s.status].pill}>{STATUS_META[s.status].text}</Pill>{s.error && <span style={{ display: "block", fontSize: "var(--fs-sm)", color: "var(--danger-ink)" }}>{s.error}</span>}{primaryAction(s)?.label === "Give more access" && <span class="muted" style={{ display: "block", fontSize: "var(--fs-sm)" }}>One of its tools wants more</span>}</span> },
                 { key: "a", title: "", width: 150, align: "right", render: (s) => { const p = s.enabled && s.waiting ? { label: "Look at changes" } : primaryAction(s); return p ? <Button size="sm" disabled={act.busy} onClick={() => press(s)}>{p.label}</Button> : null; } },
                 { key: "m", title: "", width: 44, align: "right", render: (s) => (
                   <RowMenu label={`Server ${s.name}`} items={[
-                    ...(s.enabled && s.waiting && s.status === "running" ? [{ text: "Stop", icon: "stop", run: () => void run(s, "stop") }] : []),
+                    ...(s.enabled && s.status === "running" && (s.waiting || primaryAction(s)?.action !== "stop") ? [{ text: "Stop", icon: "stop", run: () => void run(s, "stop") }] : []),
                     { text: "Edit", icon: "edit", run: () => setEditing({ editing: true, draft: draftOfServer(s) }) },
+                    ...(s.enabled && s.signIn?.state === "in" && !s.signIn.wants ? [{ text: "Sign in again", icon: "key", run: () => setSigningIn(s.name) }] : []),
+                    ...(s.signIn?.state === "in" ? [{ text: "Sign out…", icon: "logout", run: () => signOut(s) }] : []),
                     ...(s.enabled ? [{ text: "Turn off", icon: "pause", run: () => void run(s, "disable") }] : []),
                     { text: "Remove…", icon: "trash", danger: true, run: () => askConfirm({
                       title: `Remove ${s.name}?`,
-                      body: "Mini stops it and forgets its settings. The agent loses its tools until you add it again. A key you gave it stays in your Vault.",
+                      body: "Mini stops it and forgets its settings. The agent loses its tools until you add it again. A key you gave it stays in your Vault." + (s.signIn?.state === "in" ? " Mini also signs out of it." : ""),
                       confirm: "Remove", danger: true,
                       run: async () => { const ok = await act.run(() => api.mcpDelete(s.name)); if (ok !== undefined) props.toast(`${s.name} removed`); void list.reload(); },
                     }) },
@@ -109,6 +128,14 @@ export function McpServers(props: PageProps) {
           </ul>
         </Dialog>
       )}
+      {signingIn && <McpSignInDialog name={signingIn} onClose={() => { setSigningIn(undefined); void list.reload(); }}
+        onOpenVault={() => { setSigningIn(undefined); props.navigate("settings", { section: "vault" }); }}
+        onDone={() => {
+          const s = servers.find((x) => x.name === signingIn), first = !s?.tools.length;
+          setSigningIn(undefined);
+          // Signed in to be used: it starts, and the first time what it can do is shown.
+          void act.run(() => api.mcpAction(signingIn, "start")).then((r) => { if (r && first) setLooking(signingIn); else if (r) props.toast(`Signed in to ${signingIn}`); void list.reload(); });
+        }} />}
       {shown && <McpTools server={shown} toast={props.toast} onClose={() => setLooking(undefined)} onChanged={() => void list.reload()} />}
       {editing && <ServerDialog {...editing} canLimit={canLimit} others={servers.map((s) => s.name)} onClose={() => setEditing(undefined)}
         onOpenVault={() => { setEditing(undefined); props.navigate("settings", { section: "vault" }); }}

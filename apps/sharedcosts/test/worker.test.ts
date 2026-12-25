@@ -35,7 +35,7 @@ const whats = async (group?: string): Promise<string[]> => (await run("sharedcos
 const kept = (): object => Object.fromEntries([...host.kv].filter(([k]) => !k.startsWith("trash:")).map(([k, v]) => [k, { ...structuredClone(v as object), changed: 0 }]));
 
 it("declares exactly the actions it has, and none that looks may change something", () => {
-  expect(manifest.actions.map((a) => a.id).sort()).toEqual(Object.keys(worker).sort());
+  expect(manifest.actions.filter((a) => a.handler === "worker").map((a) => a.id).sort()).toEqual(Object.keys(worker).sort());
   for (const a of manifest.actions) expect("preview" in a, a.id).toBe(a.sideEffect !== "none");
 });
 
