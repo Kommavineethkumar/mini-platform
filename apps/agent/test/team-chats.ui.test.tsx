@@ -1768,9 +1768,70 @@ describe("asking the team what the agent asked", () => {
     const line = () => document.querySelector<HTMLElement>(".tc-tipline");
     await until(() => line()?.textContent?.includes("Ben answered: Wednesday"));
     await press("Use", line());
-    await until(() => document.querySelector<HTMLTextAreaElement>("#ag-input")?.value === "Wednesday" && !line());
+    await until(() => document.querySelector<HTMLTextAreaElement>("#ag-input")?.value === "Wednesday" && !line()?.textContent?.includes("answered: "));
     expect(asks().find((a) => a.id === id)?.closed).toBeGreaterThan(0);
+    // Whether she says how it ended is up to her.
+    await until(() => line()?.textContent?.includes("Tell Ben how this ended?"));
+    await press("Don't say how it ended", line());
+    await until(() => !line());
+    expect(asks()).toHaveLength(2);
   });
+
+  it("tells those who answered how it ended, only when Amy says so and in the words she picks", async () => {
+    const amy = await amyAsks(), line = () => document.querySelector<HTMLElement>(".tc-tipline");
+    await press("Ask", dialog());
+    await until(() => asks().length === 1);
+    const id = asks()[0]?.id ?? "", r = (c: string) => `r${c.repeat(24)}`;
+    const says = (c: string, by: { id: string; name: string }, o: object) => act(async () => { team.put(ASKS_ROOM, r(c), { v: 1, id: r(c), ask: id, by, at: Date.now(), ...o }, by.id); });
+    await says("b", { id: "usr_ben", name: "Ben" }, { picks: [1], text: "Mornings only" });
+    await says("c", { id: "usr_cy", name: "Cy" }, { picks: [0] });
+    await until(() => button("Use the answer from Ben", card()));
+    await press("Use the answer from Ben", card());
+    expect(line()).toBeNull();
+    await act(async () => { amy.c.set({ runs: { ...amy.c.state.runs, r9: waits(DAY, { status: "ok" }, { status: "running" }) } }); });
+    await until(() => line()?.textContent?.includes("Tell Ben and Cy how this ended? Which day suits the launch?"));
+    expect(asks()).toHaveLength(3);
+    await press("Tell them…", line());
+    const box = (name: string) => [...dialog()?.querySelectorAll<HTMLLabelElement>("label") ?? []].find((l) => l.textContent?.startsWith(name))?.querySelector("input");
+    // The answer she used is ticked, and she can change that.
+    expect([box("Ben: Wednesday. Mornings only")?.checked, box("Cy: Tuesday")?.checked, box("None of these")?.checked]).toEqual([true, false, false]);
+    await act(async () => { box("None of these")?.click(); });
+    expect(box("Ben")?.checked).toBe(false);
+    await act(async () => { box("Ben")?.click(); });
+    expect(box("None of these")?.checked).toBe(false);
+    await type(dialog()?.querySelector("textarea") as never, "We start at nine");
+    expect(dialog()?.textContent).toContain("Ben and Cy are told in their inboxes. Everyone in Design can read this for a week");
+    expect(inbox("usr_ben")).toEqual([]);
+    await press("Tell them", dialog());
+    await until(() => !dialog() && !line());
+    expect(asks().at(-1)).toMatchObject({ ask: id, by: { id: "usr_amy" }, used: [r("b")], text: "We start at nine" });
+    await until(() => inbox("usr_ben").length === 1 && inbox("usr_cy").length === 1);
+    expect(inbox("usr_ben")[0]).toBe(`user:usr_amy in questions for Ben: @{user:usr_ben} Says how a question you answered ended.\nmini://open?app=dev.mini.agent&item=${id}&ws=ws_1`);
+    expect(net.everything()).not.toMatch(/launch|Wednesday|nine/i);
+    expect(team.everything()).not.toMatch(/Plan the launch|"c1"|st1|req_1/);
+    // She can put it another way, which nobody is told of again.
+    await act(async () => { amy.link(id); });
+    await until(() => pane()?.textContent?.includes("You went with the answer from Ben."));
+    await press("Change how it ended…", pane());
+    await type(dialog()?.querySelector("textarea") as never, "We start at ten");
+    await press("Change it", dialog());
+    await until(() => !dialog() && pane()?.textContent?.includes("We start at ten"));
+    expect(asks()).toHaveLength(4);
+    await amy.hide();
+
+    const ben = await agent(team.person("usr_ben", "Ben"));
+    await pickMore("Shared chats");
+    await until(() => document.querySelector(".tc-row"));
+    expect(document.querySelector(".tc-row")?.textContent).toContain("Went with your answer");
+    await settle(130);
+    expect(inbox("usr_ben")).toHaveLength(1);
+    await act(async () => { document.querySelector<HTMLElement>(".tc-row")?.click(); });
+    await until(() => pane()?.textContent?.includes("Amy went with your answer."));
+    expect(pane()?.textContent).toContain("We start at ten");
+    expect(button("Change how it ended…", pane())).toBeUndefined();
+    await until(() => inbox("usr_ben").length === 0);
+    await ben.hide();
+  }, 20_000);
 
   it("is taken down by Amy with its answers, and says so to a reader", async () => {
     const amy = await amyAsks();

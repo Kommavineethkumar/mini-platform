@@ -30,7 +30,7 @@ describe("telling", () => {
     ]);
   });
   it("mentions one person, whatever they are called", () => {
-    for (const news of ["suggested", "finished", "wrong", "answered", "shown", "question"] as News[]) expect(tellText({ id: "u_asha", name: "@{user:u_ben}" }, news, CHAT, at(BEN))?.match(/@/g)).toHaveLength(1);
+    for (const news of ["suggested", "finished", "wrong", "answered", "shown", "question", "ended"] as News[]) expect(tellText({ id: "u_asha", name: "@{user:u_ben}" }, news, CHAT, at(BEN))?.match(/@/g)).toHaveLength(1);
     expect(chatsOf(" ")).toBe("chats shared by Someone");
     expect([...questionsOf("x".repeat(500))].length).toBeLessThan(100);
   });
