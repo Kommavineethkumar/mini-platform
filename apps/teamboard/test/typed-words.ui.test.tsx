@@ -48,7 +48,7 @@ beforeEach(async () => {
     if (method === "PATCH") {
       if (body?.base && body.notes !== undefined && body.base.notes !== stored.notes) throw Object.assign(new Error("A teammate changed notes."), { code: "conflict", status: 409, detail: { reason: "field_conflict", field: "notes", current: stored.notes } });
       stored = { ...stored, ...(body?.notes === undefined ? {} : { notes: body.notes }), updatedAt: stored.updatedAt + 1 };
-      return structuredClone(stored);
+      return { task: structuredClone(stored) };
     }
     throw new Error(`Unexpected fixture request: ${method} ${path}`);
   });
@@ -65,6 +65,7 @@ it("says which task has words that were not saved, and puts them back in it", as
   expect(document.body.textContent).toContain("Your unsaved words are back");
   await press("Save");
   await vi.waitFor(() => expect(stored.notes).toBe("Three bags, strong"));
+  await vi.waitFor(() => expect(notes()).toBeNull());
   await vi.waitFor(() => expect(typedKeys()).toEqual([]));
   await crash(); await start();
   expect(root.textContent).not.toContain("not saved yet");
