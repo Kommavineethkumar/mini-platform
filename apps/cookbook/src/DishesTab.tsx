@@ -1,6 +1,6 @@
 // The Dishes tab. In a team workspace there are two cookbooks: the person's own, and one that everyone there adds dishes to. One's
 // own dishes stay on this device until they are shared, and a shared one is a copy: one's own keeps its notes and its tags.
-import { Avatar, BusyButton, Button, Checkbox, Dialog, EmptyPanel, ErrorNote, Field, ListRow, Skeleton, useAutoChunk, useListMotion, Waiting } from "@mini/kit";
+import { Avatar, BusyButton, Button, Checkbox, Dialog, EmptyPanel, ErrorNote, SearchField, ListRow, Skeleton, useAutoChunk, useListMotion, Waiting } from "@mini/kit";
 import type { ComponentChildren } from "preact";
 import { useMemo, useRef, useState } from "preact/hooks";
 import { aboutRow } from "./answers";
@@ -76,7 +76,7 @@ function TeamList({ rows, mayWrite, acts, onShare, look }: { look?: Look; rows: 
         <h1>{query.trim() ? `${counted(found.length, "dish", "dishes")} found` : counted(rows.length, "dish", "dishes")}</h1>
         {mayWrite && onShare && <Button kind="primary" icon="share" onClick={onShare}>Share your dishes</Button>}
       </header>
-      {(rows.length >= SEARCH_FROM || query) && <div class="finders" ref={search}><Field icon="search" type="search" ariaLabel="Search by name or ingredient" placeholder="Search by name or ingredient" value={query} onInput={setQuery} /></div>}
+      {(rows.length >= SEARCH_FROM || query) && <div class="finders" ref={search}><SearchField label="Search by name or ingredient" value={query} onInput={setQuery} /></div>}
       {/* Nothing found is said by the panel below. */}
       <p class="sr-only" role="status">{query.trim() && found.length > 0 ? `${counted(found.length, "dish", "dishes")} found` : ""}</p>
       {found.length === 0 && <EmptyPanel size="compact" announce title="No dish has all of these" secondary={{ label: "Show all dishes", onClick: () => { setQuery(""); search.current?.querySelector("input")?.focus(); } }} />}
@@ -122,7 +122,7 @@ export function ShareDishesDialog({ dishes, one, shared, rows, desk, onDone, onC
       <div class="fields">
         <p data-tells>{`Everyone in ${shared.place} sees ${one ? "this dish as it is now, with its" : "the dishes you choose as they are now, with their"} ingredients and steps.${again ? " It takes the place of the one you shared before." : ""}`}</p>
         <p class="muted">Your notes and tags stay with you.</p>
-        {!one && dishes.length >= SEARCH_FROM && <Field icon="search" type="search" ariaLabel="Search your dishes" placeholder="Search your dishes" value={query} onInput={setQuery} />}
+        {!one && dishes.length >= SEARCH_FROM && <SearchField label="Search your dishes" value={query} onInput={setQuery} />}
         {!one && (
           // biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none
           <ul class="ticks options" role="list" aria-label="Your dishes">

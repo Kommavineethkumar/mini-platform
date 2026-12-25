@@ -1,6 +1,6 @@
 // How new posts of a site are said, and where they open (docs/design/new-posts.md). Apart from posts.ts, so that a screen that only names
 // them does not load what reads feeds. Pure.
-import { cut } from "../core/page";
+import { cut } from "../core/text";
 import type { PostsFound } from "../core/types";
 
 /** Posts named in what the person is told. The rest is a number. */

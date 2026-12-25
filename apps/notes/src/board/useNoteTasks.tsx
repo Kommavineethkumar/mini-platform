@@ -14,9 +14,9 @@ import { boardKey } from "./send";
 import { boardDeps, boardMe, placeNow } from "./useBoardSend";
 import { FinishOnBoard, useLineTasks } from "./useLineTasks";
 
-export function useNoteTasks({ noteId, text, draft, mode, taRef, fixed, flush, tick, sheet }: {
+export function useNoteTasks({ noteId, createdAt, text, draft, mode, taRef, fixed, flush, tick, sheet }: {
   /** The open note, or null for one that cannot be on a task here. */
-  noteId: string | null; text: string; draft: string; mode: Mode; taRef: Ref<HTMLTextAreaElement | null>;
+  noteId: string | null; createdAt: number | undefined; text: string; draft: string; mode: Mode; taRef: Ref<HTMLTextAreaElement | null>;
   /** The note cannot be changed now. */
   fixed: boolean; flush: () => Promise<boolean>; tick: (todo: Todo, done: boolean) => Promise<string | null>;
   /** Opens "Add to-dos to Board". Absent without Board, or with nothing open in the note. */
@@ -33,7 +33,7 @@ export function useNoteTasks({ noteId, text, draft, mode, taRef, fixed, flush, t
     const here = () => placeNow() === place && now.current.noteId === id;
     if (!await flush()) { mini.ui.toastError("What you typed could not be saved first, so nothing was added."); return; }
     if (!here()) return;
-    const got = await makeOne(boardDeps(at), { noteId: id, board: boardKey(at), personal, me: boardMe(personal), today: dayOf(new Date()), text: now.current.draft, line, words });
+    const got = await makeOne(boardDeps(at), { noteId: id, board: boardKey(at), personal, me: boardMe(personal), today: dayOf(new Date()), made: createdAt ? dayOf(new Date(createdAt)) : undefined, text: now.current.draft, line, words });
     if (!here()) return;
     if (got.is === "failed") mini.ui.toastError(`Not added. ${got.why}`);
     else if (got.is === "look") sheet?.();

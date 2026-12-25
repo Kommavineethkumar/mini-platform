@@ -1,6 +1,6 @@
 // What the team shares: what waits for this person, what they have now, and everything there is. A row opens its thing; where one press
 // is all it needs, the press is in the row.
-import { Button, EmptyPanel, Field, Icon, IconButton, ListRow, MenuItem, Popover, ProgressLine, Skeleton, useAutoChunk, useListMotion } from "@mini/kit";
+import { Button, EmptyPanel, SearchField, Icon, IconButton, ListRow, MenuItem, Popover, ProgressLine, Skeleton, useAutoChunk, useListMotion } from "@mini/kit";
 import type { ComponentChildren } from "preact";
 import { useMemo, useRef, useState } from "preact/hooks";
 import { dueText } from "./care";
@@ -124,7 +124,7 @@ export function SharedList({ shared, today, openKey, onOpen, onAdd, onTake, onBa
         : <IconButton icon="bell" label="Remind me in the morning" haspopup="dialog" onClick={onRemind} />}</header>
     <TeamNote shared={shared} />
     {shared.check && <CheckNote check={shared.check} rows={rows} shared={shared} today={today} left={onlyLeft} onLeft={setLeft} onEnd={onEndCheck} />}
-    {(rows.length >= SEARCH_FROM || looking) && <div class="bl-filters"><Field ariaLabel={`Search what ${team} shares`} type="search" icon="search" placeholder="Search" value={query} onInput={setQuery} /></div>}
+    {(rows.length >= SEARCH_FROM || looking) && <div class="bl-filters"><SearchField label={`Search what ${team} shares`} placeholder="Search" value={query} onInput={setQuery} /></div>}
     {/* Nothing found is said by the panel below. */}
     <p class="sr-only" role="status">{looking && shown.length > 0 ? `${shown.length} ${shown.length === 1 ? "thing" : "things"} found` : ""}</p>
     {looking && shown.length === 0 ? <EmptyPanel size="compact" icon="search" announce title={onlyLeft && !query.trim() ? "All of it was found" : "Nothing fits"} action={{ label: "Show all things", onClick: () => { setQuery(""); setLeft(false); } }}

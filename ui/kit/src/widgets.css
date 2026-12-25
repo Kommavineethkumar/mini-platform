@@ -81,7 +81,7 @@
 .wg[data-split] .wg-tools { color: var(--wg-solid-ink-2); }
 /* Beside a list the tools stand at the end of the summary's own head: over the rows, they lay on the first row's words and its More. */
 .wg[data-split][data-wlay="side"] > .wg-tools { top: var(--sp-4); right: auto; inset-inline-end: calc(100% - var(--wg-glass-w, 42%) + var(--sp-1)); color: var(--wg-ink-3); }
-.wg[data-split][data-wlay="side"]:has(> .wg-tools):is(:hover, :focus-within) .wg-hd { padding-inline-end: 52px; }
+.wg[data-split][data-wlay="side"]:has(> .wg-tools):is(:hover, :focus-within) .wg-hd { padding-inline-end: 52px; } /* style-ok: the width of the two tools, as in the rule for a card without a list */
 
 /* ---------------------------------------------------------------- bodies (one vocabulary, both renderers) */
 .wv { --wv-ink: var(--wg-ink, var(--ink)); --wv-ink-2: var(--wg-ink-3, var(--muted)); --wv-hair: var(--wg-hair, var(--hair)); flex: 1; min-height: 0; min-width: 0; display: flex; flex-direction: column; color: var(--wv-ink); font-size: calc(12.5px * var(--text-scale, 1)); }

@@ -1,18 +1,12 @@
 //! `vault` capability for apps: manage metadata, fill a login into a webview, and (host-internal) use a secret.
 //! Apps never receive a secret from here.
 use crate::util::*;
-use crate::vault::Vault;
+use crate::vault::{minis_own, Vault};
 use mini_contract::*;
 use rand::{seq::SliceRandom, Rng};
 use serde_json::{json, Value};
 
 pub struct VaultCap;
-
-/// An item Mini made to sign in to its own workspace on this computer (`PERSONAL_EMAIL` in mini-host's portal.rs), or the token
-/// that keeps it signed in to a server. The same rule as `isMinis` in apps/vault/src/minis.ts.
-fn minis_own(kind: &str, username: Option<&str>) -> bool {
-    kind == "portal_token" || (kind == "login" && username == Some("owner@personal.mini"))
-}
 
 fn vault_item_id(args: &Value) -> MiniResult<String> {
     let field = if args.get("id").is_some() { "id" } else { "itemId" };
