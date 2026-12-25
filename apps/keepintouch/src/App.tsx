@@ -5,6 +5,7 @@ import { onBroughtFiles } from "@mini/sdk/broughtFile";
 import { mineId, mineKey } from "@mini/sdk/linked";
 import { onStartWith } from "@mini/sdk/startWith";
 import { Avatar, Button, Chip, ChipGroup, EmptyPanel, ErrorNote, SearchField, IconButton, MenuItem, MenuSep, Popover, SETTLE_SM, Sheet, Skeleton, ToastStack, useKeepFocus, useListMotion, useSettle, type StackToast } from "@mini/kit";
+import { useBesidePlace } from "@mini/kit/src/besidePlace";
 import { useWide } from "@mini/kit/src/useWide";
 import type { ComponentChildren } from "preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
@@ -121,7 +122,8 @@ export function App() {
   const all = useRef<HTMLElement>(null), first = useRef<HTMLDivElement>(null);
   // On what is there from the first render: the lists are not.
   useKeepFocus(all);
-  useListMotion(all, wide && open ? ["list", "beside"] : ["list"], { selector: ":scope > :is(.kt-main, .kt-beside)", ready: !!home });
+  useBesidePlace(all, ".kt-main", wide ? open?.id : null);
+  useListMotion(all, wide && open ? ["list", "beside"] : ["list"], { selector: ":scope > :is(.kt-main, .kt-beside)", aside: true, ready: !!home });
   useListMotion(first, NONE, { view: people.length ? "" : "none", ready: !!home });
   useListMotion(lists, [...comingKeys(coming), ...passed.map((p) => `passed ${p.id}`), ...promises.map((o) => `promise ${o.promise}`), ...hello.map((r) => `hello ${r.id}`), ...found.map((r) => `all ${r.id}`)], { view: `${query}|${here}` });
 

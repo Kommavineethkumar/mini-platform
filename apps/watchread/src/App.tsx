@@ -4,6 +4,7 @@ import { mini } from "@mini/sdk";
 import { onBroughtFiles } from "@mini/sdk/broughtFile";
 import { onStartWith } from "@mini/sdk/startWith";
 import { Button, Chip, ChipGroup, EmptyPanel, ErrorNote, SearchField, IconButton, MenuItem, Popover, Segmented, Select, SETTLE_SM, Sheet, Skeleton, type StackToast, ToastStack, useKeepFocus, useListMotion, useSettle } from "@mini/kit";
+import { useBesidePlace } from "@mini/kit/src/besidePlace";
 import { useWide } from "@mini/kit/src/useWide";
 import type { ComponentChildren } from "preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
@@ -100,7 +101,8 @@ export function App() {
   useEffect(() => { if (list) mini.ui.setTitle(TITLE, rows.length ? list.summary : undefined); }, [list]);
   useEffect(() => setPicked(null), [key]);
   useKeepFocus(all);
-  useListMotion(all, wide && open ? ["list", "beside"] : ["list"], { selector: ":scope > :is(.wr-main, .wr-beside)", ready: !!list });
+  useBesidePlace(all, ".wr-main", wide ? open?.id : null);
+  useListMotion(all, wide && open ? ["list", "beside"] : ["list"], { selector: ":scope > :is(.wr-main, .wr-beside)", aside: true, ready: !!list });
 
   /** In a wide pane the page opens after the whole list, so a title opened with the keyboard takes it along; Escape brings it back. */
   const openTitle = (id: string, keyboard: boolean) => { goAlong.current = keyboard; setOpenId(id); if (keyboard && id === openId) beside.current?.focus(); };
