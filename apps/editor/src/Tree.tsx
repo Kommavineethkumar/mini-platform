@@ -172,7 +172,9 @@ export const Tree = memo(function Tree(p: Props) {
   // The tree is one Tab stop however many files it lists: the row last focused, else the open file's, else the first.
   const { root = "", place } = p;
   const [at, setAt] = useState<string | null>(place?.at ?? null), was = useRef(p.active);
-  useEffect(() => { if (was.current !== p.active) { was.current = p.active; setAt(null); } }, [p.active]);
+  /** The open file changed: its row is brought into sight once it is drawn (its folder may still be read), unless the person scrolls first. */
+  const show = useRef<string | null>(null);
+  useEffect(() => { if (was.current !== p.active) { was.current = p.active; show.current = p.active; setAt(null); } }, [p.active]);
   if (place) place.at = at;
   const first = p.dirs[root]?.entries?.[0]?.name;
   const stop = [at, p.active].find((path) => path !== null && drawn(path, p)) ?? (first && join(root, first));
@@ -193,6 +195,12 @@ export const Tree = memo(function Tree(p: Props) {
     next.current = undefined;
     if (document.activeElement !== row) row.focus({ preventScroll: !to.scroll });
   });
+  useEffect(() => {
+    const row = show.current && !next.current ? rowOf(show.current) : null;
+    if (!row) return;
+    show.current = null;
+    row.scrollIntoView?.({ block: "nearest" });
+  });
   const onKey = (e: JSX.TargetedKeyboardEvent<HTMLDivElement>) => {
     const path = treeKey(e, p);
     if (path === undefined) return;
@@ -200,6 +208,6 @@ export const Tree = memo(function Tree(p: Props) {
     if (row) row.focus();
     else { next.current = { path, scroll: true }; setAt(path); }
   };
-  return <div ref={box} class="tree" role="tree" aria-label={p.label ?? "Files"} onKeyDown={onKey}
+  return <div ref={box} class="tree" role="tree" aria-label={p.label ?? "Files"} onKeyDown={onKey} onWheel={() => { show.current = null; }}
     onFocusIn={e => { const path = (e.target as HTMLElement).dataset.path; if (path) setAt(path); }} data-mini-region="file-tree/list" data-mini-region-label="File list"><Level dir={root} depth={0} at={0} p={{ ...p, keep: p.keep ?? place?.seek, stop, win, sizes }} /></div>;
 });
