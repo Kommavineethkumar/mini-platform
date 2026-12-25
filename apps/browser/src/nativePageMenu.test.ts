@@ -4,10 +4,12 @@ import { beforeEach, expect, it, vi } from "vitest";
 import type { WebviewEvent } from "./webview";
 
 const h = vi.hoisted(() => ({ evalIn: vi.fn(), words: vi.fn(), active: "t1", same: true }));
-vi.mock("./pages", () => ({ evalIn: h.evalIn }));
+vi.mock("./pages", () => ({ evalIn: (tab: string, script: string) => (script === WORDS ? h.words(tab) : h.evalIn(tab, script)) }));
 vi.mock("./state", () => ({ tabs: { peek: () => ({ activeId: h.active }) } }));
-vi.mock("./integrations", () => ({ capturePageActionSource: (tabId: string) => ({ tabId, wvId: "wv1" }), isCurrentPageActionSource: () => h.same, readPageSelection: h.words }));
-import { KEY_POINT_SCRIPT, nativePageMenu } from "./nativePageMenu";
+vi.mock("./integrations", () => ({ capturePageActionSource: (tabId: string) => ({ tabId, wvId: "wv1" }), isCurrentPageActionSource: () => h.same }));
+import { KEY_POINT_SCRIPT, WORDS_SCRIPT, nativePageMenu } from "./nativePageMenu";
+
+const WORDS = WORDS_SCRIPT;
 
 const rect = { left: 100, top: 50, width: 400, height: 300 };
 const ev = (more: Partial<WebviewEvent>): WebviewEvent => ({ type: "webview.event", id: "wv1", event: "contextMenu", vw: 800, vh: 600, ...more });
@@ -51,4 +53,24 @@ it("finds the place of the focused control in the page", () => {
   b.focus();
   expect(run()).toEqual({ x: 32, y: 32 });
   b.remove();
+});
+
+it("reads the words selected in the frame that has the focus, and never those of another one", () => {
+  const run = () => new Function(`return ${WORDS_SCRIPT}`)() as unknown;
+  const says = (words: string, active: unknown = null) => ({ activeElement: active, getSelection: () => words });
+  const frame = (contentDocument: unknown) => ({ tagName: "IFRAME", contentDocument });
+  const focus = (el: unknown) => vi.spyOn(document, "activeElement", "get").mockReturnValue(el as Element);
+  vi.spyOn(document, "getSelection").mockReturnValue(" words of the page " as unknown as Selection);
+  focus(document.body);
+  expect(run()).toBe("words of the page");
+  focus(frame(says("in the frame")));
+  expect(run()).toBe("in the frame");
+  focus(frame(says("outer", frame(says("the inner one")))));
+  expect(run()).toBe("the inner one");
+  focus({ tagName: "X-BOX", shadowRoot: { activeElement: frame(says("in a box")) } });
+  expect(run()).toBe("in a box");
+  // Another site's frame: not the page's own words, which the person did not right-click.
+  focus(frame(null));
+  expect(run()).toBe("");
+  vi.restoreAllMocks();
 });

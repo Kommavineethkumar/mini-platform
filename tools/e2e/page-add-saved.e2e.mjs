@@ -23,11 +23,14 @@ if (!process.env.MINI_DEV_UI || ![CHROMIUM, APP, ...APPS].every((a) => existsSyn
 const day = (n) => new Date(Date.now() + n * 86_400_000).toISOString().slice(0, 10);
 const said = (n) => new Date(Date.now() + n * 86_400_000).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
 const doc = (title, body, data) => `<!doctype html><html lang="en"><head><title>${title}</title>${data ? `<script type="application/ld+json">${JSON.stringify({ "@context": "https://schema.org", ...data })}</script>` : ""}<style>body{font:16px/1.5 system-ui;margin:0 auto;max-width:760px;padding:24px}</style></head><body><main>${body}</main></body></html>`;
+const EITHER = new Date().getFullYear() + 1;
 const PAGES = {
   "/flight": doc("Your trip", `<h1>Your trip is booked</h1><p>Leaves ${said(30)}, 09:40</p><p>Booking code HX7K2P</p>`, { "@type": "FlightReservation", reservationNumber: "HX7K2P", reservationFor: { "@type": "Flight", flightNumber: "121", airline: { name: "Harbour Air", iataCode: "HB" }, departureAirport: { name: "Leeds", iataCode: "LBA" }, arrivalAirport: { name: "Lisbon", iataCode: "LIS" }, departureTime: `${day(30)}T09:40:00+00:00`, arrivalTime: `${day(30)}T12:35:00+00:00` } }),
   "/calendar": doc("School calendar", `<h1>Spring term</h1><ul><li>${said(20)}: Term begins</li><li>${said(41)}: Sports day, 10:00</li></ul>`),
   "/event": doc("Spring workshop · Harbour Hall", `<h1>Spring workshop</h1><p>${said(24)}, 10:00 to 12:00</p><p>A morning of bread and butter.</p>`, { "@type": "Event", name: "Spring workshop", startDate: `${day(24)}T10:00`, endDate: `${day(24)}T12:00`, location: { "@type": "Place", name: "Harbour Hall", address: "1 Quay Street, Leeds" } }),
   "/plan": doc("Your plan · Harbour Radio", `<meta property="og:site_name" content="Harbour Radio"><h1>Your plan</h1><p>Harbour Radio Plus</p><p>$12.00 / month</p><p>Next payment: ${said(11)}</p>`),
+  // The day first or the month first: the page does not say.
+  "/either": doc("Your membership · Quay Pool", `<meta property="og:site_name" content="Quay Pool"><h1>Your membership</h1><p>$30.00 / month</p><p>Next payment: 5/1/${EITHER}</p>`),
 };
 
 const TITLES = Object.fromEntries(Object.entries(PAGES).map(([p, html]) => [p, /<title>(.*?)<\/title>/.exec(html)[1]]));
@@ -138,6 +141,12 @@ try {
     await again.getByRole("button", { name: "Add bill" }).click(); await again.getByText(/You already have a bill called/).waitFor(); assert.equal((await kept()).length, 1);
     await again.getByRole("button", { name: "Open it" }).click(); await page.waitForTimeout(1000); await snap(page, "saved-bill-open");
     await leadsBack("/calendar", async () => { await front("Bills"); await inApp("bills").getByRole("button", { name: "Open hall.example" }).click(); }, "/plan", "Your plan · Harbour Radio");
+  });
+  await check("a bill whose day can be read two ways: both are offered, and the picked one is saved", async () => {
+    await add("/either"); const d = await dialog("bills"); await d.getByText(`The page says 5/1/${EITHER}. Choose the day it means.`).waitFor();
+    await d.getByRole("button", { name: `1 May ${EITHER}` }).waitFor(); await snap(page, "saved-either");
+    await d.getByRole("button", { name: `5 January ${EITHER}` }).click(); await snap(page, "saved-either-picked"); await d.getByRole("button", { name: "Add bill" }).click(); await page.waitForTimeout(1500); await nothing("bills");
+    assert.equal((await act("bills.list.v1")).bills.find((b) => b.name === "Quay Pool")?.next, `${EITHER}-01-05`);
   });
   await check("dates: Cancel keeps nothing; the ticked one is saved, and the next time it is said to be there", async () => {
     const f = () => inApp("schedule");

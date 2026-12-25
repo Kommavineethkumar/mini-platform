@@ -143,6 +143,29 @@ describe("a pause", () => {
     t.host.fault = undefined;
     expect(await t.start({ id: "w_rates2", table: { columns: ["A"], rows: [] } })).toMatchObject({ path: "", why: "rows" });
   });
+  it("goes on in the file the person points at after a move, with what they wrote in it, and in no other", async () => {
+    const t = setup();
+    await t.start();
+    t.host.put("Rates.csv", (t.text() ?? "").replace("Currency,Rate,Name", "Note,Currency,Rate,Name").replace(/^(USD|GBP|JPY|CHF|INR),/gm, "for $1,$1,").replace("0.8301", "0.9000"));
+    const moved = t.host.files.get("Rates.csv")?.bytes ?? new Uint8Array(), point = (file: string) => t.run("tables.page.update.v1", { id: "w_rates1", file });
+    t.host.files.delete("Rates.csv");
+    t.host.put("Capitals.csv", "Currency,Name,City\nSEK,Krona,Stockholm\nNOK,Krone,Oslo\n"); t.host.put("Codes.csv", "Currency,Page\nUSD,1\nGBP,2\nJPY,3\nCHF,4\nINR,5\n"); t.host.put("Book.xlsx", "x");
+    t.host.files.set("money/My rates.csv", { bytes: moved, mtime: 50 });
+    expect(await t.update(rates((r) => { r[0][1] = "1.2000"; r[1][1] = "0.8400"; }))).toMatchObject({ why: "gone" });
+    const before = ["Capitals.csv", "Codes.csv"].map((f) => t.text(f));
+    for (const f of ["Capitals.csv", "Codes.csv", "Book.xlsx", "Nowhere.csv"]) expect(await point(f)).toMatchObject({ path: "", wait: false, words: expect.stringContaining(f) });
+    expect([["Capitals.csv", "Codes.csv"].map((f) => t.text(f)), await t.link()]).toMatchObject([before, { path: "Rates.csv", held: { why: "gone" } }]);
+    // What waited goes in, and their note and their own figure stay.
+    expect(await point("money/My rates.csv")).toMatchObject({ path: "money/My rates.csv", changed: 1, kept: 1 });
+    expect(t.text("money/My rates.csv")).toContain("for USD,USD,1.2000,US dollar,");
+    expect(t.text("money/My rates.csv")).toContain('for GBP,GBP,0.9000,"Pound, sterling",');
+    expect((await t.link()).held).toBeUndefined();
+    expect(await t.update(rates((r) => { r[0][1] = "1.3000"; r[1][1] = "0.8400"; }), "2026-12-26 08:00")).toMatchObject({ path: "money/My rates.csv", changed: 1 });
+    expect(t.host.names()).toEqual(["Book.xlsx", "Capitals.csv", "Codes.csv", "money/My rates.csv"]);
+    // One file follows one table.
+    expect(await t.start({ id: "w_rates2" })).toMatchObject({ path: "Rates.csv" });
+    expect(await point("Rates.csv")).toMatchObject({ path: "", words: "Rates.csv follows another table already. Choose another file." });
+  });
   it("stops, and comes back by Undo", async () => {
     const t = setup(), next = rates((r) => { r[0][1] = "2"; });
     await t.start();

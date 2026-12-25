@@ -1,12 +1,12 @@
 // Adding a bill, and changing one. A name chooses the kind; what few people need waits under "More details", open when something is
 // filled in there. Only what was changed is sent, so a price or a date nobody touched keeps its history.
-import { Banner, BusyButton, Button, Checkbox, DateField, Dialog, Disclosure, ErrorNote, Field, NumberField, Segmented, Select, SettingRow, TextArea, Toggle, textPx } from "@mini/kit";
+import { Banner, BusyButton, Button, Checkbox, Chip, ChipGroup, DateField, Dialog, Disclosure, ErrorNote, Field, NumberField, Segmented, Select, SettingRow, TextArea, Toggle, textPx } from "@mini/kit";
 import { useRef, useState } from "preact/hooks";
 import { sayAmount, typedAmount, useMoney } from "./amounts";
 import { type BillInput, hasCardNumber, NOTE_MAX, type PriceInput } from "./core";
 import { currencyOf } from "@mini/types/currencies";
 import { dayOfMonth, fullDate, isDay, lastDayOf, localDay, monthOf, rhythmText, type Unit } from "./days";
-import { alreadyHere, isTheirs, pageAmount, type PageBill, trialFrom } from "./fromPage";
+import { alreadyHere, daysSaid, isTheirs, pageAmount, type PageBill, trialFrom } from "./fromPage";
 import { guessKind, type Kind, KINDS } from "./kinds";
 import { readMoney, toDecimal } from "@mini/sdk/money";
 import type { BillOut } from "./outlook";
@@ -117,7 +117,9 @@ export function BillForm({ bill, page, bills = [], spending, watches, onOpen, on
   }
   const amountSays = !read1 ? "" : !isTheirs(read1, code) ? `The page says ${sayThere(pageAmount(read1), read1.currency)}. Type what you pay in ${currencyOf(code).name}.`
     : amount !== own(read1) ? "" : [read1.guessed && "The page says only “$”, so check that it is your dollar.", chosen?.tax === "without" && "Tax comes on top of this."].filter(Boolean).join(" ");
-  const nextSays = !page || once ? "" : page.said && !next ? `The page says ${page.said}. Choose the day it means.` : !next && !trial ? "The page does not say it." : "";
+  const nextSays = !page ? "" : page.said && !next ? `The page says ${page.said}. Choose the day it means.` : !next && !trial && !once ? "The page does not say it." : "";
+  /** They stay beside the day that was picked, so the other one is a press away. */
+  const meant = daysSaid(page?.said, localDay(Date.now()));
   const watch = page?.watch, follows = !!watch && !!watches && !!chosen && isTheirs(chosen, code) && priced && amount === own(chosen) && rhythm === `${chosen.every} ${chosen.unit}`;
   const intoWords = !spending.there ? "Spending is not here now, so payments wait." : !spending.ready ? spending.why
     : `${bill?.intoSpending ? `Since ${fullDate(bill.intoSpending)}` : "From today"}, on the day it is paid.${varies ? " The amount is an estimate until you type what it came to." : ""}`;
@@ -145,6 +147,9 @@ export function BillForm({ bill, page, bills = [], spending, watches, onOpen, on
           <Select label="How often" value={often} onChange={(v) => { put(setOften)(v); if (v === "once") { setMine(true); setVaries(false); } }} options={[...USUAL.map((u) => ({ value: u as Often, label: WORDS[u] ?? u })), { value: "other", label: "Something else" }]} />
           <DateField label={once ? "Due on" : trial ? "First payment" : "Next payment"} value={next} onInput={put(setNext)} error={err("next")} hint={nextSays || undefined} />
         </div>
+        {meant.length > 0 && <ChipGroup label={`Days that ${page?.said} can mean`}>
+          {meant.map((d) => <Chip key={d} pressed={next === d} onClick={() => put(setNext)(d)}>{fullDate(d)}</Chip>)}
+        </ChipGroup>}
         {often === "other" && (
           <fieldset class="bi-field">
             <legend class="lbl">Every</legend>

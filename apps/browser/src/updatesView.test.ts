@@ -39,7 +39,7 @@ const B = await import("./sidebar");
 const { startUpdates } = await import("./startUpdates");
 const { UPDATES_KV } = await import("./watch/updates");
 const { WATCH_KV } = await import("./watch/store");
-const { MORE_UPDATES_ID, UPDATE_SEEN_ACTION } = await import("./core/sidebar");
+const { MORE_UPDATES_ID, UPDATE_SEEN_ACTION, UPDATES_ALL_SEEN_ACTION } = await import("./core/sidebar");
 
 let now = 1_800_000_000_000;
 const watch = (id: string, over: Partial<Watch> = {}): Watch => ({
@@ -152,5 +152,18 @@ describe("the sidebar", () => {
     await B.handleSidebarCommand("sidebar.action", { id: MORE_UPDATES_ID, action: UPDATE_SEEN_ACTION });
     expect(seen().sort()).toEqual(["a", "b", "c", "d"]);
     expect(B.currentEntries()).toEqual([]);
+  });
+  it("marks all of them from any row, open tabs too, and Undo makes them new again without naming a page", async () => {
+    watches(watch("a"), watch("b"), watch("c")); open([tab("t", "https://a.example/page")], null);
+    await U.loadUpdates(); cap.mockClear();
+    await B.handleSidebarCommand("sidebar.action", { id: "update:b", action: UPDATES_ALL_SEEN_ACTION });
+    expect(seen().sort()).toEqual(["a", "b", "c"]);
+    expect(U.placedUpdates.value.tabs.size + U.placedUpdates.value.others.length).toBe(0);
+    const [said] = cap.mock.calls.filter(([c, op]) => c === "notify" && op === "toast").map((x) => x[2] as Record<string, unknown>);
+    expect(said).toEqual({ text: "Marked 3 page updates as seen.", action: "Undo", undo: { action: "browser.watch.seen.v1", input: { ids: expect.arrayContaining(["a", "b", "c"]), seen: false } } });
+    // What the button runs, in the worker.
+    const { setSeen } = await import("./watch/updates");
+    await setSeen({ cap } as never, ["a", "b", "c"], false); await U.loadUpdates();
+    expect(U.pageUpdates.value.map((u) => u.id).sort()).toEqual(["a", "b", "c"]);
   });
 });

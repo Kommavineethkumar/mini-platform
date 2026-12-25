@@ -62,7 +62,8 @@ The rest of the page is as if it were not there. It is not a change, it is not s
   fills it in, so the page is opened. A part that is still not there is looked for down the page, a screen at a time, up to twelve.
   A page out of sight is told that it was scrolled. What a page adds only once it is drawn on a screen (an `IntersectionObserver`) does
   not come there, and the person is told at the first look that Mini can't watch that part.
-* **`edit`** with another `part`, or `null` for the whole page, starts from a first look. Another `url` drops the part.
+* **`edit`** with another `part`, or `null` for the whole page, starts from a first look. Another `url` drops the part. In Watched pages, a row whose part is
+  gone has **Watch the whole page** in its menu, with Undo.
 * A stored part that can't be read back drops the watch. It never turns into a watch on the whole page.
 
 The person starts it with **Watch a part of this page…** in the Browser's More menu (under More for this page), or **Watch this part of the page…** in a page's
@@ -182,7 +183,8 @@ calls: the person, the Browser and other apps get the watcher's own answers, an 
 | Nothing from a private tab | The Agent sends its own tab along, so a page it opened in an Incognito tab is refused like one of the person's |
 | It says what it cannot do | A page that turns out to need a sign-in, or is not there, leaves no watch behind; the answer has the reason in a sentence |
 
-For an agent, `list` also has the last three things each watch found, on the person's clock, and takes `query` and `days`. A watch for one moment
+For an agent, `list` also has the last three things each watch found, on the person's clock, and takes `query` and `days`. One that cannot be checked
+now has the reason (`problem`), `since` and what the person can do about it (`fix`), in the same words as the list. A watch for one moment
 (tickets, a price, stock) tells right away unless the person says otherwise; one for any change waits for the summary.
 
 What is left to the model: to ask which page when several fit, what would count when the words could mean two things, and which watch
@@ -242,10 +244,15 @@ other words beside them.
 **A failure is never a change.** A failed check remembers nothing of what came, so the page is still compared with the last time it was
 really read, and what happened meanwhile is found at the next good check.
 
-**The next try.** What may pass comes again after 20 minutes, then 40, then further and further apart up to a day. A site that gives no
-answer at all is first asked at the watch's own pace for a day, since that may be the connection. What will not pass is
+**The next try.** What may pass comes again after 20 minutes, then 40, then further apart the longer the page is down: a sixth of that time, never
+closer than the watch's own pace or an hour, whichever is less, and never further apart than three hours. So news is late by a sixth of the
+time a site was down, three hours at most, and a site that stays down is asked eight times a day. A watch that looks once a day or less is
+tried like this through the first day and then once a day. A site that gives no
+answer at all is first asked at the watch's own pace for a day (every hour, for a slower watch), since that may be the connection. On the
+battery the tries are an hour apart at least. A site that says it is asked too often is left alone for longer each time, up to a day. What will not pass is
 looked at once more (after 20 minutes, a check for people after an hour), and from then on once a day. `blocked` asks the policy once an hour
-and never the site. Without a connection it is every 15 minutes. `Retry-After` is kept to.
+and never the site. Without a connection it is every 15 minutes, and after
+a day every hour: two dead sites and nothing else to ask look the same. `Retry-After` is kept to.
 
 **The notice.** At the second look for what will not pass; for the rest after four checks' time, at least 3 hours and at most a day. One
 notice names every page that is due one, and there is at most one an hour over all watches. The same trouble is said once more after a week

@@ -72,6 +72,7 @@ describe("the line", () => {
     "walk 5 km in 1:05 hours": "Walk: 5 km in 1 h 5 min",
     "ran 21 km in 1:45:30 h": "Run: 21 km in 1 h 45 min 30 s",
     "plank 3x45 s": "Plank: 45 s, 45 s, 45 s",
+    "plank 45s x 3": "Plank: 45 s, 45 s, 45 s",
     "yoga 40m": "Yoga: 40 min",
     "sun salutations 10 min": "Sun salutations*: 10 min",
   }));

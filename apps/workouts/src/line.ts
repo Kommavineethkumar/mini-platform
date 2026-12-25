@@ -139,6 +139,8 @@ function setsIn(list: readonly Token[], going: Going, units: Units, kind: Kind |
       if (isWeight(a)) { setWeight(a); reps.push({ n: b.n, of: 1 }); }
       else if (isWeight(b)) { setWeight(b); reps.push({ n: a.n, of: 1 }); }
       else if (!plain(b)) timed.push({ t: b, of: a.n });
+      // "Plank 60 s x 3", "run 400 m x 4": what each one was, and how many.
+      else if (!plain(a)) timed.push({ t: a, of: b.n });
       else if (!own && !loose.length && !chains.some((x) => x.of.some(isWeight)) && !going.waiting && kind !== "reps" && !c.sets && (going.weightFirst || a.n > MANY_SETS || !Number.isInteger(a.n))) { setWeight(a); going.weightFirst = true; reps.push({ n: b.n, of: 1 }); }
       else if (kind === "reps" && a.n > MANY_SETS) reps.push({ n: a.n, of: b.n });
       else reps.push({ n: b.n, of: a.n });

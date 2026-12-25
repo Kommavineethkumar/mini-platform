@@ -20,6 +20,19 @@ export const NO_POLICY: BrowserPolicy = { org: null, httpsOnly: false, downloads
 
 const list = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string").map((x) => x.trim().toLowerCase()).filter(Boolean) : []);
 
+/**
+ * An entry of the block list as the name an address is compared with. A site pasted with its `https://` or a dot at its end, or with
+ * letters like ü (an address spells those `xn--…`), named no address at all, and the site stayed open without a word. Only the block
+ * list is read this way: an entry of the agent's list that names nothing goes on allowing nothing.
+ */
+function blockedSite(entry: string): string {
+  const [, any = "", site = ""] = /^(?:https?:\/\/)?(\*\.)?(.*)$/.exec(entry) ?? [];
+  try {
+    const u = new URL(`https://${site}`), name = u.hostname.replace(/\.$/, "");
+    return name && (!u.port || u.port === "80") ? any + name : entry; // another port says more than a site does
+  } catch { return entry; }
+}
+
 /** `GET /api/v1/policy` -> what the Browser reads from it. A key the org has not published is not enforced. */
 export function parsePolicy(info: { org?: string | null; policy?: Record<string, Record<string, unknown>> } | null | undefined): BrowserPolicy {
   const p = info?.policy ?? {};
@@ -30,7 +43,7 @@ export function parsePolicy(info: { org?: string | null; policy?: Record<string,
     httpsOnly: b.httpsOnly === true,
     // Outside an org, and for an org that has not decided, a download is the person's own business (as before this existed).
     downloads: d === "ask" || d === "block" || d === "allow" ? d : "allow",
-    blockedDomains: list(b.blockedDomains),
+    blockedDomains: [...new Set(list(b.blockedDomains).map(blockedSite))],
     agentDomains: list(p.agent?.domains),
     ...(p.data?.allowExport === false ? { keepsPages: true as const } : {}),
   };

@@ -82,6 +82,26 @@ describe("Pick a time…", () => {
     expect(dialog()).toBeNull();
   });
 
+  it("changes when a row under Later comes back, in one press and without waking it", () => {
+    const back = new Date(2026, 11, 14, 9, 0).getTime();
+    for (const lay of ["day", "thread"] as const) {
+      vi.mocked(sidebarCommand).mockClear();
+      sidebarEntries.value = [entry("Tax form", { snoozedUntil: back })];
+      sidebarLayout.value = lay; folded.value = new Set(["open:thread:later"]);
+      act(() => render(h(Sidebar, { sheet: true }), root));
+      const later = root.querySelector<HTMLButtonElement>('.th-pill[aria-label^="Later"]');
+      if (later?.getAttribute("aria-expanded") === "false") act(() => later.click());
+      act(() => must(root.querySelector<HTMLButtonElement>('button[aria-label="Change when Tax form comes back"]'), `the button in ${lay}`).click());
+      // The time it has is filled in, and there is no menu of choices to go through first.
+      expect(items()).toHaveLength(0);
+      expect([field("Date").value, field("Time").value]).toEqual(["2026-12-14", "09:00"]);
+      type(field("Time"), "16:30");
+      submit();
+      expect(sidebarCommand).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: "Tax form" }), "snooze", { until: new Date(2026, 11, 14, 16, 30).getTime() });
+      act(() => render(null, root));
+    }
+  });
+
   it("refuses a time that has passed with a plain line, and snoozes once it is later", () => {
     const e = entry("Pricing");
     const onClose = vi.fn();
