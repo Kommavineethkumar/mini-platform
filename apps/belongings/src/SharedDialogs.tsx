@@ -83,7 +83,7 @@ export function TellDialog({ form, team, item, picture, own, cover, start, wante
 /** `what`: what was searched for in vain. */
 export function WantDialog({ form, team, what, today, onSave, onClose }: { /** Which form it is, for what was typed in it when Mini closes. */ form?: string; team: string; what: string; today: string; onSave: (what: string, by: string) => Promise<void>; onClose: () => void }) {
   const [name, setName] = useState(what), [by, setBy] = useState(addDays(today, WANT_DAYS)), nameOk = !!name.trim() && name.trim().length <= NAME_MAX;
-  const kept = useKeptForm(mini, form, name.trim(), { name, by }, (v) => { setName(v.name); setBy(v.by); }, { name: "" }, ["by"]);
+  const kept = useKeptForm(mini, form, name.trim(), { name, by }, (v) => { setName(v.name); setBy(v.by >= today ? v.by : by); }, { name: "" }, ["by"]);
   return (
     <Form kept={kept} title="Ask who has a thing" sub={`Everyone in ${team} sees what you look for. Whoever has one can share it.`} yes="Ask everyone" typed={[name, by]} onSave={() => onSave(name, by)} onClose={onClose}
       check={() => (!name.trim() ? "Say what you look for, like “Label printer”." : name.trim().length > NAME_MAX ? `Shorten the name to ${NAME_MAX} characters.` : !isDay(by) ? "Pick the last day you need it by." : by < today ? "Pick today or a later day."
@@ -110,7 +110,10 @@ export function BookDialog({ form, row, rows, me, today, onSave, onClose }: { /*
   const { item } = row, days = booked(item, today), back = item.holder?.id !== me.id ? item.holder?.back : undefined;
   const [[from, to], setDays] = useState(() => { const day = firstFree(item, me, today); return [day, day]; });
   const all = bookableOf(together(row, rows), me), [too, setToo] = useState(false), picked = too ? all : [row];
-  const kept = useKeptForm(mini, form, "", { from, to, too }, (v) => { setDays([v.from, v.to]); setToo(v.too); }, {}, ["from", "to"]);
+  const kept = useKeptForm(mini, form, "", { from, to, too }, (v) => {
+    // Days that went by meanwhile can't be booked any more: it begins at the first free one then.
+    setDays(v.from >= today ? [v.from, v.to] : [from, v.to > from ? v.to : from]); setToo(v.too);
+  }, {}, ["from", "to"]);
   return (
     <Form kept={kept} title="Book days" sub={`${item.name}. Everyone sees that you have it then.`} yes="Book it" typed={[from, to, too]} onSave={() => onSave(picked, from, to)} onClose={onClose} check={() => bookAllProblem(picked, from, to, me, today)}>
       {(_save, wrong) => <>

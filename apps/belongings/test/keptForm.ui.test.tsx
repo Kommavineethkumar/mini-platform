@@ -105,3 +105,13 @@ it("has back the days of a booking, a word with an ask, a fault, regular care an
   for (const [form, label, value, yes] of forms("2026-12-26")) { await draw(form); expect(field(label).value).toBe(value); await press(yes); }
   expect(got).toEqual([[[row], "2026-12-26", "2027-01-20"], ["Friday's demo"], ["The lamp is dark"], [{ what: "Clean the lens", every: "3m", on: "2026-12-25" }], ["Label printer", "2027-01-01"]]);
 });
+
+it("books from the first free day when the days of a booking went by meanwhile", async () => {
+  const me: Me = { id: "u2", name: "Ben", manages: false }, row: Row = { key: "i:1", seq: 1, item: { kind: "item", name: "Projector", owner: { id: "u1", name: "Asha" } }, asks: [] };
+  const book = (today: string) => draw(<BookDialog form="book:i:1@p" row={row} rows={[row]} me={me} today={today} onSave={async () => {}} onClose={() => {}} />);
+  await book("2026-12-25"); await type("Until", "2027-01-20"); await settle(KEEP_FORM_MS + 50);
+  await book("2027-01-10");
+  expect([field("From").value, field("Until").value]).toEqual(["2027-01-11", "2027-01-20"]);
+  await book("2027-02-01");
+  expect([field("From").value, field("Until").value]).toEqual(["2027-02-02", "2027-02-02"]);
+});
