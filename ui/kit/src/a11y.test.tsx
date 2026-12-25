@@ -50,6 +50,12 @@ describe("Sheet", () => {
     expect(root.querySelector(".mini-sheet")).toBeNull();
     expect(document.activeElement).toBe(opener);
   });
+  it("a dialog reads out who will see what is typed, which stands above its first field", () => {
+    mount(<Dialog title="Ask" sub="For the team" tells="seen" onClose={() => undefined}><p id="seen">Everyone here sees it.</p><input id="name" /></Dialog>);
+    const ids = must(root.querySelector(".mini-dialog")?.getAttribute("aria-describedby")).split(" ");
+    expect(ids.map((id) => document.getElementById(id)?.textContent)).toEqual(["For the team", "Everyone here sees it."]);
+    expect(document.activeElement?.id).toBe("name");
+  });
   it("leaves the keyboard on a newer control that took it before the panel closed", () => {
     mount(<><button type="button" id="newer">Newer</button><Host modal={false} /></>);
     const opener = must(root.querySelector<HTMLButtonElement>("#opener"));

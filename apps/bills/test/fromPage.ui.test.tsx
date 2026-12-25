@@ -60,7 +60,7 @@ describe("a page that says one price", () => {
     await save();
     expect(await bills()).toMatchObject([{ name: "Music", amount: 119, howOften: "every month", next: "2027-01-05", fromPage: { url: PAGE } }]);
     await press("Music"); await press("Open music.example");
-    expect(shell.sent).toEqual([{ intent: "open.url", data: { url: PAGE } }]);
+    expect(shell.sent).toEqual([{ intent: "open.url", data: { url: PAGE, again: true } }]);
     await press("Remove this link");
     expect((await bills())[0]?.fromPage).toBeUndefined();
   });

@@ -245,8 +245,7 @@ export function KeptDialog({ kept, place, weekStart, now, hour12, onShared, onCl
   return (
     <Dialog title={form ? (form.of ? "Change this time" : "Keep a time free of meetings") : "Time without meetings"} width={460} typed={changed} onClose={close}
       footer={form ? <>
-        {kept.times.length > 0 ? <Button kind="ghost" icon="left" disabled={working} onClick={() => { setForm(null); setProblem(null); wanted.current = ".kept-change, .kept-add"; }}>All times</Button> : <Button disabled={working} onClick={close}>Cancel</Button>}
-        <span class="grow" />
+        {kept.times.length > 0 ? <><Button kind="ghost" icon="left" disabled={working} onClick={() => { setForm(null); setProblem(null); wanted.current = ".kept-change, .kept-add"; }}>All times</Button><span class="grow" /></> : <><span class="grow" /><Button disabled={working} onClick={close}>Cancel</Button></>}
         <Button kind="primary" class="away-share" disabled={working || cannot} onClick={share}>Save for everyone in {place}</Button>
       </> : <>
         {!kept.readOnly && <Button kind="ghost" icon="plus" class="kept-add" disabled={working || cannot || full} onClick={() => open()}>Add a time</Button>}

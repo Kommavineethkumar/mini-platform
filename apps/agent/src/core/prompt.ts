@@ -12,9 +12,9 @@ import { sanitizeToolName } from "./tools";
 import { CAPABILITY_GUIDE, PLATFORM_GUIDE_ACTION, guideToolMatches } from "@mini/types";
 
 const MODE_TEXT: Record<Mode, string> = {
-  ask: "Ask mode: actions that change anything may need the person's approval; Mini asks them for you.",
-  full: "Full mode: you may change data inside Mini without asking; external and destructive actions still need approval.",
-  read: "Read mode. Use the available read-only tools to answer the request. Once a lookup succeeds, use its result. Do not change data. If a change is requested, explain how to make it.",
+  ask: "Ask first: changes may need the person's approval; Mini asks them for you.",
+  full: "Make changes in Mini: you may change data inside Mini without asking; external and destructive actions still need approval.",
+  read: "Look only. Use the available read-only tools to answer the request. Once a lookup succeeds, use its result. Do not change data. If a change is requested, explain how to make it.",
 };
 
 export interface PromptExtras {
@@ -105,9 +105,9 @@ const askGuide = (ids: readonly string[]): string[] => (ids.includes(PLATFORM_GU
 function launcherRules(ids: readonly string[]): string[] {
   const rules: string[] = [];
   if (ids.includes("platform.launcher.update.v1")) {
-    rules.push(`- The launcher is the box Mod+K opens. To add a command, pin, hide or give an alias, call ${sanitizeToolName("platform.launcher.get.v1")} for the row ids, then ${sanitizeToolName("platform.launcher.update.v1")} with only the changes asked for. A command can ask you something, run one action, open an app, open an address, or do 2 to 8 of these as steps; use {input} for what the person will type. Say that Mini asks them the first time they use it. "Open the launcher at" something is ${sanitizeToolName("platform.launcher.open.v1")}: it shows the row and runs nothing.`);
+    rules.push(`- The command bar is the box Mod+K opens. To add a command, pin, hide or give an alias, call ${sanitizeToolName("platform.launcher.get.v1")} for the row ids, then ${sanitizeToolName("platform.launcher.update.v1")} with only the changes asked for. A command can ask you something, run one action, open an app, open an address, or do 2 to 8 of these as steps; use {input} for what the person will type. Say that Mini asks them the first time they use it. "Open the command bar at" something is ${sanitizeToolName("platform.launcher.open.v1")}: it shows the row and runs nothing.`);
   }
-  if (ids.includes("platform.launcher.show.v1")) rules.push(`- When the person asks for options to act on ("give me three ways to…"), ${sanitizeToolName("platform.launcher.show.v1")} shows them as a list in the launcher, each with what a press does. Nothing runs until they press a row, and you are not told which. Say in a line that the list is there; do not show one they did not ask for.`);
+  if (ids.includes("platform.launcher.show.v1")) rules.push(`- When the person asks for options to act on ("give me three ways to…"), ${sanitizeToolName("platform.launcher.show.v1")} shows them as a list in the command bar, each with what a press does. Nothing runs until they press a row, and you are not told which. Say in a line that the list is there; do not show one they did not ask for.`);
   return rules;
 }
 
@@ -557,6 +557,6 @@ const shortAddress = (s: string) => s.replace(/^\s*https?:\/\/(?:www\.)?(?=[^\s/
 export function stepTitle(a: { title?: string; id: string } | undefined, actionId: string, input: unknown): string {
   const base = a?.title || actionId;
   const i = input as Record<string, unknown> | undefined;
-  const hint = i && typeof i === "object" ? (i.url ?? i.title ?? i.path ?? i.query ?? i.q ?? i.name ?? i.command) : undefined;
+  const hint = i && typeof i === "object" ? (i.url ?? i.title ?? i.path ?? i.query ?? i.q ?? i.name ?? i.command ?? i.what) : undefined;
   return typeof hint === "string" && hint.trim() ? `${base} · ${oneLine(shortAddress(hint), 60)}` : base;
 }

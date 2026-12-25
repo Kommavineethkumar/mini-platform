@@ -25,6 +25,8 @@ export interface ThreadCard {
    * agent ID (agent/dev.mini.agent)"), `agent` the identity, `outside` an agent outside the server's workspace fence.
    */
   agentId?: ThreadAgentId;
+  /** The host's line when the call would show others something only the person sees now (docs/design/agent-private-facts.md). */
+  private?: string;
 }
 export interface ThreadAgentId { text: string; agent: string; outside?: true }
 
@@ -33,6 +35,8 @@ const CELL_MAX = 40;
 const TITLE_MAX = 60;
 /** The longest the Agent ID sentence is shown: the host's words fit well inside it. */
 const AGENT_ID_MAX = 160;
+/** The longest that line is shown: up to three facts and who would see them. */
+const PRIVATE_MAX = 400;
 const RISKS: readonly CardRisk[] = ["low", "medium", "high"];
 const UNDO_STATES: readonly CardUndoState[] = ["undoable", "partly", "no", "readonly"];
 const RISK_CLASSES: readonly RiskClass[] = ["read", "write_local", "write_external", "send_publish", "destructive", "credential"];
@@ -104,6 +108,7 @@ export function threadCardOf(request: unknown): ThreadCard | undefined {
     undo: { text: u.unknown === true ? "Can't be undone" : undoCell.text, state },
     ...(RISK_CLASSES.includes(c.riskClass as RiskClass) ? { riskClass: c.riskClass as RiskClass } : {}),
     ...(agentId ? { agentId } : {}),
+    ...(typeof c.private === "string" && c.private.trim() ? { private: shown(c.private, PRIVATE_MAX) } : {}),
   };
 }
 

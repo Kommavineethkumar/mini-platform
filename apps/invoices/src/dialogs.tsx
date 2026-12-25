@@ -83,7 +83,7 @@ export function DetailsDialog({ setup, desk, onClose }: { setup: SetupOut; desk:
       <form class="fields" onSubmit={(e) => { e.preventDefault(); save(); }}>
         <ErrorNote error={error} />
         <Field label="Your name or business" value={now.name} onInput={put("name")} autoFocus />
-        <TextArea label="Address" value={now.address} onInput={put("address")} rows={3} hint="An e-mail address or phone number can stand here too." />
+        <TextArea label="Address" value={now.address} onInput={put("address")} rows={3} hint="An email address or phone number can stand here too." />
         <TextArea label="How to pay you" value={now.howToPay} onInput={put("howToPay")} rows={3} placeholder="Bank account, UPI or a payment link" />
         <div class="pair">
           <Field label="Tax number, if you have one" value={now.taxNumber} onInput={put("taxNumber")} />

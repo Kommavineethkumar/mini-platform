@@ -310,6 +310,6 @@ describe("what stops on the way is said, and nothing is lost", () => {
     vi.mocked(api.policyIn).mockResolvedValue({ org: "org", policy: { data: { allowExport: false } } } as never);
     await press("Move to Personal");
     expect(invoke).not.toHaveBeenCalled();
-    expect(said().text).toBe("Your organization keeps its pages in its own workspaces, so nothing was moved.");
+    expect(said().text).toBe("Your organisation keeps its pages in its own workspaces, so nothing was moved.");
   });
 });

@@ -1993,6 +1993,13 @@
               "input",
               "title"
             ]
+          },
+          "outside": {
+            "type": "array",
+            "description": "Bookings that are not on the days of the trip any more, each with its day: what is booked keeps its dates. Tell the person, since only they or the company can move those",
+            "items": {
+              "type": "string"
+            }
           }
         },
         "required": [
@@ -2395,6 +2402,26 @@
           "schedule": {
             "type": "string",
             "description": "What became of the trip's days on the person's Schedule, when they stood there"
+          },
+          "undo": {
+            "type": "object",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "action",
+              "input",
+              "title"
+            ],
+            "description": "How to take this back: run this action with this input"
           }
         },
         "required": [
@@ -3557,7 +3584,7 @@
           },
           "items": {
             "type": "array",
-            "description": "Several, by id",
+            "description": "Several, by name or id",
             "items": {
               "type": "string"
             }
@@ -3619,6 +3646,13 @@
               "input",
               "title"
             ]
+          },
+          "missing": {
+            "type": "array",
+            "description": "What was asked for and fits nothing on the list",
+            "items": {
+              "type": "string"
+            }
           }
         },
         "required": [
@@ -4071,6 +4105,10 @@
           "key": {
             "type": "string",
             "description": "From the undo of the change"
+          },
+          "again": {
+            "type": "boolean",
+            "description": "Make the change again after it was taken back. Only as the undo of that take-back gives it"
           }
         },
         "required": [
@@ -4083,6 +4121,26 @@
         "properties": {
           "trip": {
             "type": "string"
+          },
+          "undo": {
+            "type": "object",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "action",
+              "input",
+              "title"
+            ],
+            "description": "How to take this back: run this action with this input"
           }
         },
         "required": [
@@ -4703,7 +4761,8 @@
                     "ok",
                     "signin",
                     "failed",
-                    "ended"
+                    "ended",
+                    "link"
                   ]
                 },
                 "checked": {
@@ -4791,7 +4850,7 @@
     {
       "id": "trips.page.set.v1",
       "title": "Watch the page of a booking",
-      "description": "Links a booking to its public page, like a flight's status, which Mini then looks at until the booking is over. An empty address stops it. Only the person can, in Trips itself: agents and other apps are refused.",
+      "description": "Links a booking to its public page, like a flight's status, which Mini then looks at until the booking is over. With watch off it only keeps the address, as the way back to the page. An empty address takes it away. Only the person can, in Trips itself: agents and other apps are refused.",
       "input": {
         "type": "object",
         "properties": {
@@ -4805,12 +4864,16 @@
           },
           "url": {
             "type": "string",
-            "description": "The page's address, or an empty text to stop",
+            "description": "The page's address, or an empty text to take it away",
             "maxLength": 2000
           },
           "anyHour": {
             "type": "boolean",
             "description": "For a flight, train or bus: tell the person of a change at any hour in the last 4 hours before it leaves, also in their quiet hours and Do Not Disturb. Off unless they choose it"
+          },
+          "watch": {
+            "type": "boolean",
+            "description": "False: only keep the address, and do not look at the page"
           }
         },
         "required": [
@@ -4842,7 +4905,8 @@
                   "ok",
                   "signin",
                   "failed",
-                  "ended"
+                  "ended",
+                  "link"
                 ]
               },
               "checked": {
@@ -5037,8 +5101,8 @@
     },
     {
       "id": "trips.launcher.open.v1",
-      "title": "Show the trips in the launcher",
-      "description": "The screen behind “Open a trip” in the launcher.",
+      "title": "Show the trips in the command bar",
+      "description": "The screen behind “Open a trip” in the command bar.",
       "input": {
         "type": "object",
         "properties": {

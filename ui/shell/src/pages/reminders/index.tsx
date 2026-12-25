@@ -14,6 +14,7 @@ import { REMINDERS_APP, REMINDER_LIST, REMINDER_REMOVE, REMINDER_RESTORE, REMIND
 import { useApps } from "../common/data";
 import { plural } from "../common/format";
 import { useLoad, useNow, useRowMotion } from "../common/hooks";
+import { SaidWhenSettled } from "../common/said";
 import { STOPS_FROM, useRowStops } from "../common/rowStops";
 import type { PageProps } from "../common/shell";
 import { Body, ErrorState, Loading, Page } from "../common/ui";
@@ -131,6 +132,7 @@ function RemindersList({ at = "", asked, onTimes }: { at?: string; asked?: unkno
     row.scrollIntoView?.({ block: "nearest" });
     row.focus({ preventScroll: true });
   }, [found, at, asked]);
+  const readsAs = read ? previewOf(read) : typed.trim() ? "Say what it is and when." : "Write it as you would say it, with a time.";
 
   return (
     <Page>
@@ -141,7 +143,9 @@ function RemindersList({ at = "", asked, onTimes }: { at?: string; asked?: unkno
             <input ref={field} class="inp" type="text" aria-label="New reminder" aria-describedby="rem-said" placeholder="Call mum at 5pm" autocomplete="off" value={typed} onInput={(e) => setTyped(e.currentTarget.value)} />
             <Button kind="primary" type="submit" disabled={!read || read.ask || busy}>Add</Button>
           </div>
-          <div id="rem-said" class="rem-said muted" role="status">{read ? previewOf(read) : typed.trim() ? "Say what it is and when." : "Write it as you would say it, with a time."}</div>
+          <div id="rem-said" class="rem-said muted">{readsAs}</div>
+          {/* Heard once the typing stops, not again for each letter. */}
+          <SaidWhenSettled text={typed.trim() ? readsAs : ""} />
         </form>
         <TimerStarts />
         <StopwatchCard />

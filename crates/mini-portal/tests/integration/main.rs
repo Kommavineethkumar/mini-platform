@@ -27,6 +27,7 @@ mod checkin_snapshot_client;
 mod collab;
 mod company;
 mod compute_pool;
+mod data_folder;
 mod deleted_tasks;
 mod deliverable;
 mod devices_policy;

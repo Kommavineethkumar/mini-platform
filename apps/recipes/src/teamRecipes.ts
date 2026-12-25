@@ -181,14 +181,14 @@ export async function openTeamRecipes(collab: Pick<MiniCollab, "scope" | "room">
   };
   const tidy = async () => { const shared = new Set(list().map((t) => t.key)); for (const id of [...spent(room.entries(), me, shared), ...spentCover(room.entries(), me, shared)]) await room.remove(id).catch(() => undefined); };
   const connected = () => { if (room.status !== "live") throw new Error("You are not connected. Try again once you are back online, so that you both see the same."); };
-  /** Written for good, or not at all: what would wait for a connection is taken back. `ifSeq`: only over what was read. */
+  /** Written for good, or not at all: what would wait for a connection is taken back, and only that, not what a teammate wrote meanwhile. `ifSeq`: only over what was read. */
   const now = async (id: string, value: Value, ifSeq?: number) => {
     connected();
     const before = room.get(id);
     await tried(async () => {
       const e = await room.update(id, value, ifSeq === undefined ? undefined : { ifSeq });
       if (!e.pending) return;
-      await (before?.by === me ? room.update(id, before.value) : room.remove(id)).catch(() => undefined);
+      await (before?.by === me ? room.update(id, before.value, { ifSeq: before.seq }) : room.remove(id, { ifSeq: before?.seq ?? 0 })).catch(() => undefined);
       throw new Error("not stored");
     });
   };

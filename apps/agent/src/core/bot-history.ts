@@ -128,7 +128,7 @@ export function versionChangesLine(changed: readonly string[]): string {
 }
 
 /** A setting's value as lines a person reads, each one standing alone so a list can say which ones came and went. */
-const MODE_WORDS: Record<string, string> = { ask: "Asks before acting", full: "Full access", read: "Read only" };
+const MODE_WORDS: Record<string, string> = { ask: "Ask first", full: "Make changes in Mini", read: "Look only" };
 const one = (v: string | undefined): string[] => (v?.trim() ? [v] : []);
 const lookLines = (look: BotIdentity["look"]): string[] => [
   ...(look?.glyph ? [`Drawn as “${look.glyph}”`] : []),

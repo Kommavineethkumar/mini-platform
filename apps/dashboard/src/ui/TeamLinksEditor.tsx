@@ -58,7 +58,7 @@ export function TeamLinksEditor({ add }: { /** Start at the box for a new link. 
 
   const close = () => {
     const g = team.removed.peek();
-    if (g) store.say(`${g.title} is removed for everyone.`, "check", undefined, () => {
+    if (g) store.say(`${g.title} is removed for everyone.${team.offline.peek() ? " It is sent when Mini is back online." : ""}`, "check", undefined, () => {
       const release = team.hold();
       void team.undo().then((why) => { release(); store.say(why ?? `${g.title} is back.`, why ? "warn" : "check"); });
     });

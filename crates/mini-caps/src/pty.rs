@@ -73,6 +73,10 @@ pub struct Meta {
     pub bells: u64,
     /// When output last arrived (ms since the epoch).
     pub last_output_at: i64,
+    /// When the last command the shell reported started, and when it ended (ms since the epoch). A window that opens on
+    /// a session later reads both here: the replayed marks do not say when. The end is `None` while it runs.
+    pub command_started_at: Option<i64>,
+    pub command_ended_at: Option<i64>,
     /// How many commands the shell has reported finished (OSC 133;D). A caller that typed a command compares this with
     /// the count it saw before, which tells a new finish from the previous command's leftover exit code.
     pub commands_ended: u64,
@@ -241,11 +245,16 @@ impl Meta {
         }
         if ev.command_start && !self.command_running {
             self.command_running = true;
+            self.command_started_at = Some(now);
+            self.command_ended_at = None;
             changed = true;
         }
         if let Some(code) = ev.command_end {
             self.commands_ended += 1;
             changed = true;
+            if self.command_running {
+                self.command_ended_at = Some(now);
+            }
             if self.command_running || self.last_exit_code != code {
                 self.command_running = false;
                 self.last_exit_code = code;
@@ -254,6 +263,7 @@ impl Meta {
         }
         if ev.prompt && self.command_running {
             self.command_running = false;
+            self.command_ended_at = Some(now);
             changed = true;
         }
         changed
@@ -764,6 +774,8 @@ impl Session {
             "oscTitle": m.title,
             "lastExitCode": m.last_exit_code,
             "commandRunning": m.command_running,
+            "commandStartedAt": m.command_started_at,
+            "commandEndedAt": m.command_ended_at,
             "commandsEnded": m.commands_ended,
             "shellIntegration": m.integrated,
             // The running command's text (shell integration names it) and the agent it started; null otherwise.
@@ -2154,6 +2166,27 @@ mod meta_tests {
         assert_eq!(m.bells, 2);
         assert_eq!(osc7_path("file:///tmp/a%2Fb"), Some("/tmp/a/b".into()));
         assert_eq!(osc7_path("http://x/y"), None);
+    }
+
+    #[test]
+    fn meta_says_when_the_last_command_ran() {
+        let start = OscEvents { command_start: true, ..Default::default() };
+        let end = OscEvents { command_end: Some(Some(0)), ..Default::default() };
+        let mut m = Meta::default();
+        m.apply(&end, 5); // an end with nothing run (the first prompt) is no command
+        assert_eq!((m.command_started_at, m.command_ended_at), (None, None));
+        m.apply(&start, 10);
+        m.apply(&OscEvents::default(), 15); // its output does not move the start
+        assert_eq!((m.command_started_at, m.command_ended_at), (Some(10), None));
+        m.apply(&end, 20);
+        m.apply(&end, 25); // an empty Enter reports the old code again
+        assert_eq!((m.command_started_at, m.command_ended_at), (Some(10), Some(20)));
+        m.apply(&start, 30);
+        assert_eq!((m.command_started_at, m.command_ended_at), (Some(30), None));
+        // A start and an end in one chunk of output: both count, and nothing is left running.
+        m.apply(&end, 40);
+        m.apply(&OscEvents { command_start: true, command_end: Some(Some(1)), ..Default::default() }, 50);
+        assert_eq!((m.command_started_at, m.command_ended_at, m.command_running), (Some(50), Some(50), false));
     }
 
     #[test]
