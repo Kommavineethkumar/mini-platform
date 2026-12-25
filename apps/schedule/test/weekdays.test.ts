@@ -12,7 +12,7 @@ const base: ScheduleEvent = { title: "Study", kind: "review", start: at(2, 6, 17
 const ID = "0b8f7a52-1111-4222-8333-123456789abc";
 const keep = (values: ScheduleEvent[], id = ID): DayKept[] => { const ids = idsFor(id, values, () => false); return values.map((value, i) => ({ id: ids[i] as string, seq: i + 1, value })); };
 const dates = (values: ScheduleEvent[], until = at(3, 1, 0)) => expandEvents(values.map((value, i) => ({ id: `e${i}`, value, private: false, readOnly: false })), { start: at(1, 1, 0), end: until }).map((o) => o.day).sort();
-const after = (days: DayKept[], changes: Change[]): DayKept[] => {
+const applied = (days: DayKept[], changes: Change[]): DayKept[] => {
   const rows = new Map(days.map((d) => [d.id, d]));
   for (const c of changes) { if (c.after) rows.set(c.id, { id: c.id, seq: 9, value: c.after }); else rows.delete(c.id); }
   return [...rows.values()];
@@ -125,7 +125,7 @@ describe("every time", () => {
   });
 
   it("changes the title and the time on both days, each from its own first date", () => {
-    const now = after(days, changeDays(days, edited({ title: "Lab", start: at(2, 6, 19), end: at(2, 6, 20, 30) }), "24", 1, none));
+    const now = applied(days, changeDays(days, edited({ title: "Lab", start: at(2, 6, 19), end: at(2, 6, 20, 30) }), "24", 1, none));
     expect(now.map((d) => [d.id, d.value.title, d.value.start, d.value.end, d.value.count])).toEqual([[ID, "Lab", at(2, 6, 19), at(2, 6, 20, 30), 4], [`${ID}-th`, "Lab", at(2, 8, 19), at(2, 8, 20, 30), 4]]);
     expect(daysOfEvent(now.map((d) => ({ ...d, private: false })), { ...(now[0] as DayKept), private: false })).toHaveLength(2);
   });
@@ -133,22 +133,22 @@ describe("every time", () => {
   it("keeps the dates that were taken out of a day, and one that was moved by itself stays out", () => {
     const [tue, thu] = days as [DayKept, DayKept];
     const cut = [tue, { ...thu, value: skipDay(thu.value, "2024-02-15") as ScheduleEvent }];
-    const now = values(after(cut, changeDays(cut, edited({ title: "Lab" }), "24", 1, none)));
+    const now = values(applied(cut, changeDays(cut, edited({ title: "Lab" }), "24", 1, none)));
     expect(dates(now)).toEqual(["2024-02-06", "2024-02-08", "2024-02-13", "2024-02-20", "2024-02-22", "2024-02-27", "2024-02-29"]);
   });
 
   it("adds a day, takes one out, and shares the times out again", () => {
-    const more = after(days, changeDays(days, edited(), "245", 1, none));
+    const more = applied(days, changeDays(days, edited(), "245", 1, none));
     expect(more.map((d) => [d.id, d.value.count])).toEqual([[ID, 3], [`${ID}-th`, 3], [`${ID}-fr`, 2]]);
     expect(dates(values(more))).toHaveLength(8);
     // Without Thursday; then without Tuesday, where the form has put the date on Thursday.
-    expect(after(days, changeDays(days, edited(), "2", 1, none)).map((d) => [d.id, d.value.count])).toEqual([[ID, 8]]);
-    const thu = after(days, changeDays(days, edited({ start: at(2, 8, 17), end: at(2, 8, 18) }), "4", 1, none));
+    expect(applied(days, changeDays(days, edited(), "2", 1, none)).map((d) => [d.id, d.value.count])).toEqual([[ID, 8]]);
+    const thu = applied(days, changeDays(days, edited({ start: at(2, 8, 17), end: at(2, 8, 18) }), "4", 1, none));
     expect(thu.map((d) => [d.id, d.value.start, d.value.count])).toEqual([[`${ID}-th`, at(2, 8, 17), 8]]);
   });
 
   it("moves the event of a day when another comes in its place, so what is kept beside it goes along", () => {
-    const now = after(days, changeDays(days, edited({ start: at(2, 7, 17), end: at(2, 7, 18) }), "34", 1, none));
+    const now = applied(days, changeDays(days, edited({ start: at(2, 7, 17), end: at(2, 7, 18) }), "34", 1, none));
     expect(now.map((d) => [d.id, d.value.start])).toEqual([[ID, at(2, 7, 17)], [`${ID}-th`, at(2, 8, 17)]]);
     // What stands on that id already is somebody's, so a new day gets another one.
     const added = changeDays(days, edited(), "245", 1, (id) => id === `${ID}-fr`).find((c) => !c.before);
@@ -157,23 +157,23 @@ describe("every time", () => {
   });
 
   it("makes one event of several, and several of one", () => {
-    const once = after(days, changeDays(days, { ...base, repeat: undefined }, "", 1, none));
+    const once = applied(days, changeDays(days, { ...base, repeat: undefined }, "", 1, none));
     expect(once).toHaveLength(1);
     expect(dates(values(once))).toEqual(["2024-02-06"]);
     const [tue, thu] = days as [DayKept, DayKept];
     const cut = [tue, { ...thu, value: skipDay(thu.value, "2024-02-15") as ScheduleEvent }];
-    const daily = after(cut, changeDays(cut, { ...base, repeat: "daily" }, "", 1, none));
+    const daily = applied(cut, changeDays(cut, { ...base, repeat: "daily" }, "", 1, none));
     expect(daily.map((d) => [d.id, d.value.repeat, d.value.skipped])).toEqual([[ID, "daily", ["2024-02-15"]]]);
     const alone = keep([{ ...base, skipped: ["2024-02-13"] }]);
-    const two = after(alone, changeDays(alone, { ...base, skipped: ["2024-02-13"] }, "24", 1, none));
+    const two = applied(alone, changeDays(alone, { ...base, skipped: ["2024-02-13"] }, "24", 1, none));
     expect(two.map((d) => [d.id, d.value.skipped])).toEqual([[ID, ["2024-02-13"]], [`${ID}-th`, undefined]]);
   });
 
   it("deletes a day that would begin after the new last one", () => {
     const { count: _count, ...rest } = edited();
     const open = keep(perWeekday(base, "24", 1));
-    expect(after(open, changeDays(open, { ...rest, until: "2024-02-07" }, "24", 1, none)).map((d) => d.id)).toEqual([ID]);
-    const ends = after(open, changeDays(open, { ...rest, until: "2024-02-15" }, "24", 1, none));
+    expect(applied(open, changeDays(open, { ...rest, until: "2024-02-07" }, "24", 1, none)).map((d) => d.id)).toEqual([ID]);
+    const ends = applied(open, changeDays(open, { ...rest, until: "2024-02-15" }, "24", 1, none));
     expect(dates(values(ends))).toEqual(["2024-02-06", "2024-02-08", "2024-02-13", "2024-02-15"]);
   });
 });
@@ -183,10 +183,10 @@ describe("one date and every later one", () => {
   const before = ["2024-02-06", "2024-02-08", "2024-02-13"];
 
   it("deletes from that date on, whichever of its days it is", () => {
-    expect(dates(values(after(days, deleteLater(days, "2024-02-15"))))).toEqual(before);
-    expect(dates(values(after(days, deleteLater(days, "2024-02-13"))))).toEqual(before.slice(0, 2));
+    expect(dates(values(applied(days, deleteLater(days, "2024-02-15"))))).toEqual(before);
+    expect(dates(values(applied(days, deleteLater(days, "2024-02-13"))))).toEqual(before.slice(0, 2));
     // Before the first Thursday nothing of Thursday is left, so that one goes.
-    expect(after(days, deleteLater(days, "2024-02-08")).map((d) => d.id)).toEqual([ID]);
+    expect(applied(days, deleteLater(days, "2024-02-08")).map((d) => d.id)).toEqual([ID]);
     expect([hasBefore(days, "2024-02-06"), hasBefore(days, "2024-02-08")]).toEqual([false, true]);
   });
 
@@ -197,7 +197,7 @@ describe("one date and every later one", () => {
     expect(from).toMatchObject({ start: span.start, count: 6 });
     expect(timesLeft(days, "2024-02-15")).toBe(6);
     const { changes, moved } = changeLater(days, "2024-02-15", { ...(from as ScheduleEvent), title: "Lab" }, "24", 1, "new-event-id");
-    const now = after(days, changes);
+    const now = applied(days, changes);
     expect(dates(values(now), at(4, 1, 0))).toEqual(all);
     expect(now.filter((d) => d.value.title === "Lab").map((d) => [d.id, d.value.start, d.value.count])).toEqual([["new-event-id", at(2, 15, 17), 3], ["new-event-id-tu", at(2, 20, 17), 3]]);
     expect(moved.map((m) => [m.from.id, m.at, m.to])).toEqual([[ID, at(2, 20, 17), "new-event-id-tu"], [`${ID}-th`, at(2, 15, 17), "new-event-id"]]);
@@ -207,7 +207,7 @@ describe("one date and every later one", () => {
     const [tue, thu] = days as [DayKept, DayKept];
     const cut = [{ ...tue, value: skipDay(tue.value, "2024-02-27") as ScheduleEvent }, thu];
     const from = laterAsOne(cut, thu.value, { start: at(2, 15, 17), end: at(2, 15, 18) }) as ScheduleEvent;
-    const now = after(cut, changeLater(cut, "2024-02-15", from, "24", 1, "new-event-id").changes);
+    const now = applied(cut, changeLater(cut, "2024-02-15", from, "24", 1, "new-event-id").changes);
     expect(dates(values(now), at(4, 1, 0))).toEqual(dates(values(cut), at(4, 1, 0)));
     const over = [{ ...tue, value: { ...tue.value, count: 1 } }, thu];
     expect(deleteLater(over, "2024-02-15").map((c) => c.id)).toEqual([thu.id]);

@@ -116,7 +116,7 @@ export function changeDays(days: readonly DayKept[], edited: ScheduleEvent, on: 
     if (!same(after, day.value)) changes.push({ id: day.id, before: day.value, after, ifSeq: day.seq });
   }
   const ids = idsFor(first.id, [first.value, ...isNew], taken).slice(1);
-  isNew.forEach((value, i) => changes.push({ id: ids[i] ?? crypto.randomUUID(), before: null, after: value, ifSeq: 0 }));
+  for (const [i, value] of isNew.entries()) changes.push({ id: ids[i] ?? crypto.randomUUID(), before: null, after: value, ifSeq: 0 });
   for (const d of left) changes.push({ id: d.id, before: d.value, after: null, ifSeq: d.seq });
   return changes;
 }
@@ -169,6 +169,6 @@ export function changeLater(days: readonly DayKept[], from: string, edited: Sche
   });
   return {
     changes: [...cuts.map(endDay), ...added],
-    moved: cuts.map((c) => { const i = values.findIndex((v) => ofDay(v) === c); return { from: c.day, at: atMinute(c.next, minuteOfDay(c.day.value.start)), to: ids[i < 0 ? 0 : i] ?? id }; }),
+    moved: cuts.map((c) => { const i = values.findIndex((v) => ofDay(v) === c); return { from: c.day, at: atMinute(c.next, minuteOfDay(c.day.value.start)), to: ids[Math.max(0, i)] ?? id }; }),
   };
 }
