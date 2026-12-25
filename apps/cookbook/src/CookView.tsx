@@ -8,17 +8,21 @@ import { useSettled } from "./motion";
 import { useTimers } from "./neighbours";
 import { StepTimers } from "./StepTimers";
 import { Top, useEscape, Words } from "./parts";
-
-/** Where the person is with a dish today, so that looking something up elsewhere in the app loses nothing. */
-interface Place { day: string; ticked: ReadonlySet<number>; step: number; all: boolean; /** When the timers started from a step are up, by step and minutes. */ timers: Readonly<Record<number, Readonly<Record<number, number>>>> }
-const places = new Map<string, Place>();
+import { type Place, placeOf, readKept, setPlaceOf } from "./unfinished";
 
 /** `given`: a dish that is not in the person's cookbook, as it was when they began. It stays, also when a teammate takes it off meanwhile. */
 export function CookView({ id, name, servings, given, today, onBack }: { id: string; name: string; servings?: number; given?: DishOut; today: string; onBack: () => void }) {
   const [dish, setDish] = useState<DishOut | null>(given ?? null), [error, setError] = useState("");
-  const kept = places.get(id);
-  const [place, setPlace] = useState<Place>(kept?.day === today ? kept : { day: today, ticked: new Set(), step: 0, all: false, timers: {} });
-  const set = (patch: Partial<Place>): void => setPlace((was) => { const next = { ...was, ...patch }; places.set(id, next); return next; });
+  // The place is kept, so that looking something up elsewhere or closing Mini loses nothing.
+  const [place, setPlace] = useState<Place>(() => placeOf(id, today) ?? { day: today, ticked: new Set(), step: 0, all: false, timers: {} });
+  const now = useRef(place);
+  const put = (next: Place): void => { now.current = next; setPlace(next); setPlaceOf(id, next, today); };
+  const set = (patch: Partial<Place>): void => put({ ...now.current, ...patch });
+  useEffect(() => {
+    let live = true;
+    void readKept(today).then(() => { const kept = placeOf(id, today); if (live && kept && kept !== now.current) { now.current = kept; setPlace(kept); } });
+    return () => { live = false; };
+  }, []);
   const text = useRef<HTMLElement>(null), canTime = useTimers();
   useEscape(onBack);
   useEffect(() => {
@@ -54,10 +58,10 @@ export function CookView({ id, name, servings, given, today, onBack }: { id: str
   const toTick = dish.ingredients.filter((i) => !i.heading).length, ticked = [...place.ticked].filter((n) => dish.ingredients[n] && !dish.ingredients[n]?.heading).length;
   const tick = (n: number, on: boolean): void => { const next = new Set(place.ticked); if (on) next.add(n); else next.delete(n); set({ ticked: next }); };
   const timers = (n: number) => canTime && <StepTimers key={n} step={steps[n] ?? ""} name={steps.length > 1 ? `${name || dish.name}, step ${n + 1}` : name || dish.name} ends={place.timers[n] ?? {}}
-    onStart={(minutes, at) => setPlace((was) => { const next = { ...was, timers: { ...was.timers, [n]: { ...was.timers[n], [minutes]: at } } }; places.set(id, next); return next; })} />;
+    onStart={(minutes, at) => set({ timers: { ...now.current.timers, [n]: { ...now.current.timers[n], [minutes]: at } } })} />;
   const last = step === steps.length - 1;
   /** Done with it: the ticks and the step are not kept for the next time. */
-  const finish = (): void => { places.delete(id); onBack(); };
+  const finish = (): void => { setPlaceOf(id, null, today); onBack(); };
   return (
     <>
       {top}

@@ -51,3 +51,37 @@ describe.each([["cut short", CUT], ["from a newer version", NEWER]])("a value %s
     expect((await run("recipes.list.v1", {})).recipes.map((r: Any) => r.id)).not.toContain(recipes[0].id);
   });
 });
+
+describe("a value that has its id but is broken inside", () => {
+  const whole = async (id: string) => { await run("recipes.save.v1", { recipe: recipe(id, "Tea") }); return fake.store.get(`recipe:${id}`) as Any; };
+  it.each([["steps", { s1: { action: "x" } }], ["steps", [null]], ["inputs", [null]], ["inputs", {}], ["title", undefined], ["prompt", { text: "Make tea" }], ["apps", { a: 1 }]])("a recipe whose %s is %j takes no other along, and is not written over", async (field, value) => {
+    await run("recipes.save.v1", { recipe: recipe("coffee", "Coffee") });
+    const broken = { ...await whole("tea"), [field]: value };
+    fake.store.set("recipe:tea", broken);
+    expect((await run("recipes.list.v1", {})).recipes.map((r: Any) => r.title)).toContain("Coffee");
+    await run("recipes.find.v1", { want: "coffee" });
+    expect(JSON.stringify(await run("recipes.launcher.recipes.v1", {}))).toContain("Coffee");
+    await run("recipes.widget.recipes.v1", {});
+    await expect(run("recipes.save.v1", { recipe: recipe("tea", "Tea") })).rejects.toThrow("could not be read. Nothing was changed");
+    expect(fake.store.get("recipe:tea")).toEqual(broken);
+  });
+  it.each(["steps", "inputs", "prompt", "apps"])("a recipe without its %s is still there, and takes no other along", async (field) => {
+    await run("recipes.save.v1", { recipe: recipe("coffee", "Coffee") });
+    const { [field]: _none, ...rest } = await whole("tea");
+    fake.store.set("recipe:tea", rest);
+    expect((await run("recipes.list.v1", {})).recipes.map((r: Any) => r.title)).toEqual(expect.arrayContaining(["Coffee", "Tea"]));
+    await run("recipes.find.v1", { want: "coffee" });
+    expect(JSON.stringify(await run("recipes.launcher.recipes.v1", {}))).toContain("Coffee");
+    await run("recipes.widget.recipes.v1", {});
+    expect(fake.store.get("recipe:tea")).toEqual(rest);
+  });
+  it("a routine without its times takes no other along, and stays", async () => {
+    await run("recipes.save.v1", { recipe: recipe("coffee", "Coffee") });
+    const good = await routine("coffee", "Morning coffee"), { schedule: _none, ...broken } = { ...(fake.store.get(`routine:${good.id}`) as Any), id: "tea" };
+    fake.store.set("routine:tea", broken);
+    expect(JSON.stringify(await run("recipes.widget.next.v1", {}))).toContain("Morning coffee");
+    expect(JSON.stringify(await run("recipes.launcher.routines.v1", {}))).toContain("Morning coffee");
+    expect((await run("recipes.routines.list.v1", {})).routines.map((r: Any) => r.id)).toEqual([good.id]);
+    expect(fake.store.get("routine:tea")).toEqual(broken);
+  });
+});

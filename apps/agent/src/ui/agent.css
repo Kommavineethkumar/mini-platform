@@ -2930,6 +2930,8 @@ button.cmp-quote:hover { background: var(--hover); color: var(--ink); }
 .ag-held { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-05) var(--sp-15); padding: var(--sp-05) var(--sp-05) var(--sp-15); font-size: var(--fs-meta); color: var(--ink2); }
 .ag-held > span { flex: 1 1 200px; min-width: 0; }
 .ag-held > svg { flex: none; }
+/* The two go together, on a line of their own when the box is narrow. */
+.ag-held-acts { display: flex; gap: var(--sp-05); margin-left: auto; }
 
 /* Windows contrast themes take fills and shadows away. At the end of the file, so each edge comes after its block's own `border: 0`. */
 @media (forced-colors: active) {

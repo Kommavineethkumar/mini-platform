@@ -5994,7 +5994,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
         // task undone while reading as if it were under way. One nudge: make the call, or say what was not done.
         const skippedBot = awaitingHandoff && requestedBotId && guard.mode === "read" &&
           run.steps.length === 1 && !/[?？؟]/u.test(turn.text);
-        if (!promiseNudged && specs.length > 0 && (turn.stopReason ?? "end_turn") === "end_turn" && (skippedBot || (!jobKept && promisesAction(turn.text)))) {
+        if (!promiseNudged && specs.length > 0 && (turn.stopReason ?? "end_turn") === "end_turn" && (skippedBot || (!jobKept && promisesAction(turn.text, run.steps)))) {
           promiseNudged = true;
           if (skippedBot) {
             // A discarded draft can otherwise contradict the bot's report in every later turn.

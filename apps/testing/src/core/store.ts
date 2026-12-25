@@ -15,20 +15,50 @@ export const NO_VALUES: Values = { sets: [], active: "" };
 
 const get = async <T>(cap: Cap, key: string): Promise<T | undefined> => (await cap<{ value?: T | null }>("storage.kv", "get", { key }))?.value ?? undefined;
 const put = (cap: Cap, key: string, value: unknown): Promise<unknown> => cap("storage.kv", "set", { key, value });
+/** What is stored and cannot be read, cut short or written by a newer version, is left as it is, and the person is told. */
+async function notOver(cap: Cap, key: string, reads: (was: unknown) => boolean, what: string): Promise<void> {
+  const was = await get<unknown>(cap, key);
+  if (was !== undefined && !reads(was)) throw Object.assign(new Error(`${what} could not be read. Nothing was changed, and what was kept is still there. An update of Mini, or a backup, may bring them back.`), { code: "conflict" });
+}
 const drop = (cap: Cap, key: string): Promise<unknown> => cap("storage.kv", "delete", { key });
 
+/** The ids in the person's order. When that list cannot be read, every collection that is there, so none is lost with it. */
+async function orderIn(cap: Cap): Promise<string[]> {
+  const index = await get<Partial<Index>>(cap, KEYS.index);
+  if (index === undefined) return [];
+  if (Array.isArray(index?.order)) return index.order.filter((id) => typeof id === "string");
+  return ((await cap<{ keys?: string[] }>("storage.kv", "list", { prefix: KEYS.set }))?.keys ?? []).map((k) => k.slice(KEYS.set.length));
+}
+const readCollection = (c: Collection | null | undefined): c is Collection => !!c && Array.isArray(c.requests);
+async function recordsOf(cap: Cap, ids: readonly string[]): Promise<Map<string, Collection>> {
+  if (!ids.length) return new Map();
+  const r = await cap<{ values?: Record<string, Collection> }>("storage.kv", "getMany", { keys: ids.map((id) => KEYS.set + id) });
+  return new Map(ids.flatMap((id) => { const c = r?.values?.[KEYS.set + id]; return c === undefined || c === null ? [] : [[id, c]]; }));
+}
 export async function loadCollections(cap: Cap): Promise<Collection[]> {
-  const index = await get<Index>(cap, KEYS.index), order = Array.isArray(index?.order) ? index.order : [];
-  if (!order.length) return [];
-  const r = await cap<{ values?: Record<string, Collection> }>("storage.kv", "getMany", { keys: order.map((id) => KEYS.set + id) });
-  return order.flatMap((id) => { const c = r?.values?.[KEYS.set + id]; return c && Array.isArray(c.requests) ? [c] : []; });
+  const order = await orderIn(cap), there = await recordsOf(cap, order);
+  return order.flatMap((id) => { const c = there.get(id); return readCollection(c) ? [c] : []; });
 }
 export const saveCollection = (cap: Cap, c: Collection): Promise<unknown> => put(cap, KEYS.set + c.id, scrubCollection(c));
-export const saveOrder = (cap: Cap, order: string[]): Promise<unknown> => put(cap, KEYS.index, { v: 1, order } satisfies Index);
+let ordering: Promise<unknown> = Promise.resolve();
+/** Resolves once every order given so far is kept, or could not be. */
+export const orderKept = (): Promise<unknown> => ordering;
+/** Keeps the order, one after another. A collection that is there and cannot be read stays in the list, after the others. */
+export function saveOrder(cap: Cap, order: string[]): Promise<unknown> {
+  const run = ordering.then(async () => {
+    const rest = (await orderIn(cap)).filter((id) => !order.includes(id)), there = await recordsOf(cap, rest);
+    return put(cap, KEYS.index, { v: 1, order: [...order, ...rest.filter((id) => there.has(id) && !readCollection(there.get(id)))] } satisfies Index);
+  });
+  ordering = run.catch(() => {});
+  return run;
+}
 export async function dropCollection(cap: Cap, id: string): Promise<void> { await drop(cap, KEYS.set + id); await drop(cap, KEYS.book + id); await drop(cap, KEYS.table + id); await drop(cap, KEYS.watch + id); await drop(cap, KEYS.pretend + id); }
 
 export async function loadValues(cap: Cap): Promise<Values> { const v = await get<Values>(cap, KEYS.values); return v && Array.isArray(v.sets) ? v : NO_VALUES; }
-export const saveValues = (cap: Cap, v: Values): Promise<unknown> => put(cap, KEYS.values, { ...v, sets: v.sets.map(scrubSet) });
+export async function saveValues(cap: Cap, v: Values): Promise<unknown> {
+  await notOver(cap, KEYS.values, (was) => Array.isArray((was as Partial<Values>).sets), "Your values");
+  return put(cap, KEYS.values, { ...v, sets: v.sets.map(scrubSet) });
+}
 
 export async function loadBook(cap: Cap, id: string): Promise<Book> { const b = await get<Book>(cap, KEYS.book + id); return b && Array.isArray(b.runs) ? { runs: b.runs, last: b.last ?? {} } : EMPTY_BOOK; }
 export async function loadBooks(cap: Cap, ids: string[]): Promise<Record<string, Book>> {
@@ -63,7 +93,10 @@ export async function loadPretends(cap: Cap, ids: string[]): Promise<Record<stri
   const r = await cap<{ values?: Record<string, unknown> }>("storage.kv", "getMany", { keys: ids.map((id) => KEYS.pretend + id) });
   return Object.fromEntries(ids.flatMap((id) => { const p = readPretend(r?.values?.[KEYS.pretend + id]); return p ? [[id, p]] : []; }));
 }
-export const savePretend = (cap: Cap, id: string, p: Pretend): Promise<unknown> => put(cap, KEYS.pretend + id, { ...p, answers: p.answers.map((g) => coverGiven(g).given) });
+export async function savePretend(cap: Cap, id: string, p: Pretend): Promise<unknown> {
+  await notOver(cap, KEYS.pretend + id, (was) => readPretend(was) !== undefined && readPretend(was) !== null, "The made-up answers");
+  return put(cap, KEYS.pretend + id, { ...p, answers: p.answers.map((g) => coverGiven(g).given) });
+}
 
 const watchIn = (w: Watch | null | undefined): w is Watch => !!w && typeof w.every === "number" && Array.isArray(w.quiet) && !!w.last;
 export async function loadWatches(cap: Cap, ids: string[]): Promise<Record<string, Watch>> {
