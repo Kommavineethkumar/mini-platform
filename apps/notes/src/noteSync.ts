@@ -154,7 +154,9 @@ export function createNoteSync(deps: NoteSyncDeps) {
       off = !r ? [] : [
         // The room refused a write made on an older version (a save that raced a teammate's, or a queued offline edit).
         r.subscribe("conflict", (c) => {
-          if (deps.open() === c.id) follow(c.id, { refused: true, by: deps.by(), offline: r.status !== "live" });
+          // A delete made offline. One that is refused at once leaves the note open, and says so there.
+          if (!c.mine && c.theirs.value && deps.open() !== c.id) deps.notice(`“${titleOf(c.theirs.value.text)}” was not deleted, because it was changed after you deleted it. Look at it, and delete it again if you still want to.`);
+          else if (deps.open() === c.id) follow(c.id, { refused: true, by: deps.by(), offline: r.status !== "live" });
           else refusedElsewhere(r, c.mine, c.theirs, c.id);
         }),
         // Another room under the same name: nothing here was made on what it holds.
