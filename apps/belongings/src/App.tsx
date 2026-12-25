@@ -5,7 +5,7 @@ import { mineId, mineKey } from "@mini/sdk/linked";
 import { onStartWith } from "@mini/sdk/startWith";
 import { Badge, Button, Chip, ChipGroup, EmptyPanel, ErrorNote, SearchField, IconButton, MenuItem, pickReceipt, Popover, Segmented, Select, Sheet, SETTLE_SM, Skeleton, ToastStack, useKeepFocus, useListMotion, useSettle, type StackToast, textPx } from "@mini/kit";
 import { useBesidePlace } from "@mini/kit/src/besidePlace";
-import { LeftForm } from "@mini/kit/src/keptForm";
+import { formIn, LeftForm } from "@mini/kit/src/keptForm";
 import { useWide } from "@mini/kit/src/useWide";
 import type { ComponentChildren } from "preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
@@ -309,7 +309,7 @@ export function App() {
     : dialog.kind === "lend" ? <LendDialog row={dialog.row} today={today} onSave={(loan) => lend(dialog.row, loan)} onClose={close} />
     : dialog.kind === "import" ? <ImportDialog rows={rows} brought={dialog.brought} today={today} currency={currency} onSay={(words, undo) => { if (!undo) setToasts([]); say(words, undo); }} reload={reload} onClose={close} />
     : dialog.kind === "export" ? <ExportDialog count={rows.length} today={today} currency={currency} onSay={say} onClose={close} />
-    : dialog.kind === "tell" ? <TellDialog team={team ?? ""} own={!!dialog.thing} cover={cover} {...(dialog.thing ? { start: dialog.thing } : {})} onClose={close} onSave={async (told) => {
+    : dialog.kind === "tell" ? <TellDialog form={dialog.thing ? undefined : formIn("add", shared.key)} team={team ?? ""} own={!!dialog.thing} cover={cover} {...(dialog.thing ? { start: dialog.thing } : {})} onClose={close} onSave={async (told) => {
       const { key, back } = await shared.share(told, dialog.thing?.id);
       close(); tell(`${dialog.thing ? "Shared" : "Added"}: ${told.name.trim()}`, back, () => openTeams(key, true));
     }} />
@@ -318,7 +318,7 @@ export function App() {
       const { key, back } = await shared.answer(dialog.want, told);
       close(); tell(`Added for ${dialog.want.want.name}: ${told.name.trim()}`, back, () => openTeams(key, true));
     }} />
-    : dialog.kind === "retell" ? <TellDialog team={team ?? ""} item={dialog.shared.item} {...(dialog.shared.picture ? { picture: dialog.shared.picture } : {})} onSave={(told) => kept(shared.change(dialog.shared, told), `Saved: ${told.name.trim()}`)} onClose={close} />
+    : dialog.kind === "retell" ? <TellDialog form={formIn(`edit:${dialog.shared.key}`, shared.key)} team={team ?? ""} item={dialog.shared.item} {...(dialog.shared.picture ? { picture: dialog.shared.picture } : {})} onSave={(told) => kept(shared.change(dialog.shared, told), `Saved: ${told.name.trim()}`)} onClose={close} />
     : dialog.kind === "day" ? <DayDialog item={dialog.shared.item} today={today} onSave={(day) => kept(shared.dueBack(dialog.shared, day), `${day ? "The team sees when it is back" : "The day is taken away"}: ${named(dialog.shared)}`)} onClose={close} />
     : dialog.kind === "book" ? <BookDialog row={shared.rowOf(dialog.shared.key) ?? dialog.shared} rows={shared.rows} me={me} today={today} onClose={close} onSave={async (all, from, to) => {
       const { done, back } = await shared.bookAll(all, from, to);
@@ -352,6 +352,8 @@ export function App() {
           {error && <ErrorNote error={error} />}
           {!teamTab && <LeftForm key={workspace} host={mini} what="a thing" busy={!!dialog} nameOf={(id) => rows.find((r) => r.id === id)?.name}
             onGoOn={(id) => { const row = rows.find((r) => r.id === id); setDialog(row ? { kind: "edit", row } : { kind: "add" }); }} />}
+          {teamTab && shared.can && <LeftForm key={shared.key} host={mini} list={shared.key} what="a shared thing" busy={!!dialog} nameOf={(key) => shared.rowOf(key)?.item.name}
+            onGoOn={(key) => { const row = key ? shared.rowOf(key) : undefined; setDialog(row ? { kind: "retell", shared: row } : { kind: "tell" }); }} />}
           {teamTab ? <SharedList shared={shared} today={today} openKey={wide ? sharedKey : null} {...onShared} /> : rows.length === 0 ? (
             <EmptyPanel fill level={2} icon="box" title="What do you own, and where is it?" body="Write a thing down once. Years later you still find its serial number, its warranty and who borrowed it.">
               <FirstThing today={today} onAdd={addFirst} onMore={(start) => setDialog({ kind: "add", start })} onExample={() => addFirst(exampleThing(today))} onImport={() => setDialog({ kind: "import" })} />

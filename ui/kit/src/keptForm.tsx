@@ -92,31 +92,74 @@ export function TypedBack({ kept, also }: { kept: KeptForm; /** What could not b
   return kept.back ? <p class="hint" role="status">What you typed is back.{also ? ` ${also}` : ""} <LinkButton size="inline" onClick={kept.startOver}>Start over</LinkButton></p> : null;
 }
 
+/** The form of a list that others share: its words come back in that list only. */
+export const formIn = (form: string, list: string): string => `${form}@${list}`;
+const short = (s: string): string => (s.length > 60 ? `${s.slice(0, 59)}…` : s);
+
+interface LeftFormProps {
+  host: FormHost; /** "a chore", for one without a name yet. */ what: string;
+  /** The shared list on show (`formIn`), or left out for the person's own. */ list?: string;
+  /** A form or another dialog is open, and with that the line has been answered. */ busy: boolean;
+  nameOf: (id: string) => string | undefined; onGoOn: (id?: string) => void;
+  /** For forms that are neither "add" nor "edit:<id>": what to say of one, "gone" when what it was about is not there, null when it is not known here. */
+  other?: (form: string) => { title: string; goOn: () => void } | "gone" | null;
+}
 /**
  * Says at the app's start that a form was open when Mini closed: "You were adding “Clean the oven”". The forms are "add" and "edit:<id>";
  * `nameOf` finds what an edit was about, and one that is gone is not brought up. Not now leaves it be: the words come back only when
- * that form is opened again. `busy`: a form or another dialog is open, and with that the line has been answered.
+ * that form is opened again.
  */
-export function LeftForm({ host, what, busy, nameOf, onGoOn }: { host: FormHost; /** "a chore", for one without a name yet. */ what: string; busy: boolean; nameOf: (id: string) => string | undefined; onGoOn: (id?: string) => void }) {
-  const [left, setLeft] = useState<Kept | null>(null), [store] = useState(() => storeOf(host)), find = useRef(nameOf);
-  find.current = nameOf;
+export function LeftForm({ host, what, list = "", busy, nameOf, onGoOn, other }: LeftFormProps) {
+  const [left, setLeft] = useState<Kept | null>(null), [store] = useState(() => storeOf(host));
+  const about = (k: Pick<Kept, "form" | "name">): { title: string; goOn: () => void } | "gone" | null => {
+    const cut = k.form.indexOf("@"), form = cut < 0 ? k.form : k.form.slice(0, cut);
+    if ((cut < 0 ? "" : k.form.slice(cut + 1)) !== list) return null;
+    if (form === "add") return { title: `You were adding ${k.name ? `“${short(k.name)}”` : what}`, goOn: () => onGoOn() };
+    if (!form.startsWith("edit:")) return other?.(form) ?? null;
+    const id = form.slice(5), name = nameOf(id);
+    return name === undefined ? "gone" : { title: `You were changing “${short(name)}”`, goOn: () => onGoOn(id) };
+  };
+  const live = useRef(about);
+  live.current = about;
   useEffect(() => {
     if (!store) return;
     let on = true;
     void (async () => {
       const all: Kept[] = [];
       for (const form of await store.forms()) {
-        const k = await store.get(form), id = idOf(form);
-        if (!k || Date.now() - k.at >= MAX_AGE || (id && find.current(id) === undefined)) void store.delete(form).catch(() => {}); else if (!k.quiet) all.push(k);
+        const k = await store.get(form), old = !k || Date.now() - k.at >= MAX_AGE, says = old ? "gone" : live.current(k);
+        if (says === "gone") void store.delete(form).catch(() => {}); else if (says && k && !k.quiet) all.push(k);
       }
       if (on) setLeft(all.sort((a, b) => b.at - a.at)[0] ?? null);
     })().catch(() => {});
     return () => { on = false; };
   }, [store]);
   useEffect(() => { if (busy) setLeft(null); }, [busy]);
-  if (!left || busy) return null;
-  const id = idOf(left.form), name = id ? nameOf(id) : left.name;
-  return <Banner icon="history" title={`You were ${id ? "changing" : "adding"} ${name ? `“${name.length > 60 ? `${name.slice(0, 59)}…` : name}”` : what}`}
-    onDismiss={() => { void store?.set({ ...left, quiet: true }).catch(() => {}); setLeft(null); }} dismissLabel="Not now" action={<Button size="sm" onClick={() => onGoOn(id)}>Go on</Button>} />;
+  const says = left && !busy ? about(left) : null;
+  if (!left || !says || says === "gone") return null;
+  return <Banner icon="history" title={says.title} onDismiss={() => { void store?.set({ ...left, quiet: true }).catch(() => {}); setLeft(null); }} dismissLabel="Not now"
+    action={<Button size="sm" onClick={() => { setLeft(null); says.goOn(); }}>Go on</Button>} />;
 }
-const idOf = (form: string): string | undefined => (form.startsWith("edit:") ? form.slice(5) : undefined);
+
+/** Lines of an app that are kept without a form of their own, by name: written a moment after each pause, gone once they are empty. */
+export function keptLines(host: FormHost) {
+  const waiting = new Map<string, ReturnType<typeof setTimeout>>();
+  let line: Promise<unknown> = Promise.resolve();
+  const write = (store: ReturnType<typeof storeOf>, form: string, text: string) => { line = line.then(() => (text ? store?.set({ form, name: "", at: Date.now(), values: { text } }) : store?.delete(form))).catch(() => {}); };
+  return {
+    keep(form: string, text: string): void {
+      const store = storeOf(host);
+      clearTimeout(waiting.get(form)); waiting.delete(form);
+      if (text.trim()) waiting.set(form, setTimeout(() => { waiting.delete(form); write(store, form, text); }, KEEP_FORM_MS)); else write(store, form, "");
+    },
+    /** What was kept, by name, for the names that `mine` knows. */
+    async read(mine: (form: string) => boolean): Promise<Map<string, string>> {
+      const store = storeOf(host), all = new Map<string, string>();
+      for (const form of store ? (await store.forms().catch(() => [])).filter(mine) : []) {
+        const k = await store?.get(form).catch(() => null), text = k?.values.text;
+        if (typeof text === "string" && k && Date.now() - k.at < MAX_AGE) all.set(form, text);
+      }
+      return all;
+    },
+  };
+}

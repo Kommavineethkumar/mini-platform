@@ -3,7 +3,7 @@ import { render } from "preact";
 import { useState } from "preact/hooks";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { type FormHost, KEEP_FORM_MS, LeftForm, TypedBack, useKeptForm } from "./keptForm";
+import { type FormHost, formIn, KEEP_FORM_MS, keptLines, LeftForm, TypedBack, useKeptForm } from "./keptForm";
 
 let saved: Map<string, unknown>, root: HTMLElement;
 const host: FormHost = { context: { workspace: "w1" }, kv: {
@@ -59,8 +59,9 @@ describe("LeftForm", () => {
     crash(); await show(<Line on={on} />);
     expect(root.textContent).toContain("You were adding “Clean the oven”");
     await press("Go on");
-    expect(on).toHaveBeenCalledWith(undefined);
-    await press("Not now");
+    expect(on).toHaveBeenCalledOnce();
+    expect(root.textContent).toBe("");
+    crash(); await show(<Line />); await press("Not now");
     expect(root.textContent).toBe("");
     crash(); await show(<Line />);
     expect(root.textContent).toBe("");
@@ -73,5 +74,26 @@ describe("LeftForm", () => {
     crash(); await show(<Line />);
     expect(root.textContent).toContain("You were changing “Oven”");
     expect([...saved.keys()]).toEqual(["typed.form.edit:1"]);
+  });
+  it("tells a shared list's forms from the person's own", async () => {
+    await show(<Form form={formIn("add", "p1")} />); await type("Wash the van"); await settle(KEEP_FORM_MS);
+    crash(); await show(<Line />);
+    expect(root.textContent).toBe("");
+    crash(); await show(<LeftForm host={host} what="a chore" list="p2" busy={false} nameOf={() => undefined} onGoOn={() => {}} />);
+    expect(root.textContent).toBe("");
+    crash(); await show(<LeftForm host={host} what="a chore" list="p1" busy={false} nameOf={() => undefined} onGoOn={() => {}} />);
+    expect(root.textContent).toContain("You were adding “Wash the van”");
+  });
+  it("brings up other forms in the app's own words, and leaves alone what it does not know", async () => {
+    const lines = keptLines(host);
+    lines.keep("note 7", "Likes rye"); lines.keep("note 8", "Moved"); lines.keep("odd", "x"); await settle(KEEP_FORM_MS);
+    const on = vi.fn();
+    await show(<LeftForm host={host} what="someone" busy={false} nameOf={() => undefined} onGoOn={() => {}} other={(f) => (f === "note 7" ? { title: "You were writing about Maya", goOn: on } : f === "note 8" ? "gone" : null)} />);
+    expect(root.textContent).toContain("You were writing about Maya");
+    await press("Go on");
+    expect(on).toHaveBeenCalledOnce();
+    expect([...(await lines.read((f) => f !== "odd"))]).toEqual([["note 7", "Likes rye"]]);
+    lines.keep("note 7", ""); await settle();
+    expect([...saved.keys()]).toEqual(["typed.form.odd"]);
   });
 });

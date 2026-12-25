@@ -21,7 +21,7 @@ import type { Contact } from "./incoming";
 import { comingKeys, ComingList, EveryoneList, HelloList, moveRows, PassedList, PromiseList, type Held } from "./PeopleList";
 import { PersonForm, type FormValues } from "./PersonForm";
 import { PersonMenu, type MenuAsk, type MenuAt } from "./PersonMenu";
-import { PersonPage } from "./PersonPage";
+import { PersonPage, readUnsent } from "./PersonPage";
 import { clock, RemindDialog, useReminder } from "./RemindDialog";
 import { addToSchedule, useSchedule } from "./schedule";
 import { explain, keep, saveFile, useInside, usePeople } from "./usePeople";
@@ -209,15 +209,33 @@ export function App() {
   }
   function entryDialog(row: PersonRow, entry: Entry) {
     const { id, name } = row, close = () => setDialog(null);
-    const common = (entryId: string, what: string) => ({ name, today, onClose: close, onRemove: () => change(`${what} removed`, () => keep.call("keepintouch.entry.remove.v1", { id, entry: entryId })) });
+    const common = (entryId: string, what: string) => ({ form: `entry ${id} ${entryId}`, name, today, onClose: close, onRemove: () => change(`${what} removed`, () => keep.call("keepintouch.entry.remove.v1", { id, entry: entryId })) });
     if ("note" in entry) return <NoteDialog note={entry.note} {...common(entry.note.id, "Note")} onSave={(text) => change("Note changed", () => keep.call("keepintouch.note.update.v1", { id, note: entry.note.id, text }))} />;
     if ("gift" in entry) return <GiftDialog gift={entry.gift} {...common(entry.gift.id, "Gift idea")} onSave={(v) => change("Gift idea changed", () => keep.call("keepintouch.gift.update.v1", { id, gift: entry.gift.id, ...v }))} />;
     if ("promise" in entry) {
       const { promise } = entry;
       return promise ? <PromiseDialog promise={promise} {...common(promise.id, "Promise")} onSave={(v) => change("Promise changed", () => keep.call("keepintouch.promise.update.v1", { id, promise: promise.id, ...v }))} />
-        : <PromiseDialog name={name} today={today} onClose={close} onSave={(v) => change("Promise added", () => keep.call("keepintouch.promise.add.v1", { id, ...v }))} />;
+        : <PromiseDialog form={`promise ${id}`} name={name} today={today} onClose={close} onSave={(v) => change("Promise added", () => keep.call("keepintouch.promise.add.v1", { id, ...v }))} />;
     }
     return <TalkDialog talk={entry.talk} {...common(entry.talk.id, "Talk")} onSave={(v) => change("Talk changed", () => keep.call("keepintouch.talk.update.v1", { id, talk: entry.talk.id, ...v }))} />;
+  }
+
+  /** What was being written about somebody when Mini closed, and the way back to it: a small window, or a line on their page. */
+  function leftOff(form: string) {
+    const [kind, id, entryId] = form.split(" "), row = people.find((p) => p.id === id);
+    if (!row) return "gone";
+    return { title: `You were writing about ${row.name}`, goOn: () => {
+      if (kind === "talk") { setDialog({ kind: "another-day", row }); return; }
+      if (kind === "said") { setDialog({ kind: "said", row }); return; }
+      setOpenId(row.id);
+      if (kind === "promise") setDialog({ kind: "entry", row, entry: { promise: null } });
+      if (kind === "entry") void attempt(async () => {
+        const { person: p } = await keep.call("keepintouch.person.get.v1", { id: row.id, talks: 1000 });
+        const by = <T extends { id: string }>(all: readonly T[]) => all.find((e) => e.id === entryId), talk = by(p.talks), note = by(p.notes), gift = by(p.gifts), promise = by(p.promises);
+        const entry = talk ? { talk } : note ? { note } : gift ? { gift } : promise ? { promise } : null;
+        if (entry) setDialog({ kind: "entry", row, entry });
+      });
+    } } as const;
   }
 
   async function addAll(all: Contact[], step: (done: number) => void) {
@@ -244,11 +262,12 @@ export function App() {
 
   const close = () => { const id = openId; setOpenId(null); if (id) requestAnimationFrame(() => focusRow(id)); };
   const page = open && <PersonPage key={open.id} row={open} version={version} today={today} onTalked={talked} onAnotherDay={(row) => setDialog({ kind: "another-day", row })} onBirthday={(row) => edit(row, true)} onMenu={setMenu} onChange={change} onEntry={(row, entry) => setDialog({ kind: "entry", row, entry })} onSay={(text, ok) => (ok ? say(text) : failed(new Error(text)))} />;
+  useEffect(() => { void readUnsent(); }, []);
   const names = useMemo(() => people.map((p) => p.name), [people]);
   const dialogs = dialog && (
     dialog.kind === "add" || dialog.kind === "edit" ? <PersonForm {...(dialog.kind === "edit" ? { person: dialog.person, toBirthday: dialog.birthday } : { start: dialog.name })} known={circles.map((c) => c.name)} names={names} today={today} onSave={(v) => savePerson(v, dialog.kind === "edit" ? dialog.person : undefined)} onClose={() => setDialog(null)} />
-    : dialog.kind === "another-day" ? <TalkDialog name={dialog.row.name} today={today} onSave={(v) => change(`Talk noted: ${dialog.row.name}`, () => keep.call("keepintouch.talked.v1", { id: dialog.row.id, ...v }))} onClose={() => setDialog(null)} />
-    : dialog.kind === "said" ? <SaidDialog name={dialog.row.name} onSave={(note) => change(`Talk noted: ${dialog.row.name}`, () => keep.call("keepintouch.talked.v1", { id: dialog.row.id, date: today, note }))} onClose={() => setDialog(null)} />
+    : dialog.kind === "another-day" ? <TalkDialog form={`talk ${dialog.row.id}`} name={dialog.row.name} today={today} onSave={(v) => change(`Talk noted: ${dialog.row.name}`, () => keep.call("keepintouch.talked.v1", { id: dialog.row.id, ...v }))} onClose={() => setDialog(null)} />
+    : dialog.kind === "said" ? <SaidDialog form={`said ${dialog.row.id}`} name={dialog.row.name} onSave={(note) => change(`Talk noted: ${dialog.row.name}`, () => keep.call("keepintouch.talked.v1", { id: dialog.row.id, date: today, note }))} onClose={() => setDialog(null)} />
     : dialog.kind === "entry" ? entryDialog(dialog.row, dialog.entry)
     : dialog.kind === "import" ? <ImportDialog names={new Set(names.map(fold))} circles={circles.map((c) => c.name)} today={today} onAdd={addAll} brought={dialog.brought} onClose={() => setDialog(null)} />
     : dialog.kind === "plan" ? <PlanDialog name={dialog.row.name} today={today} onClose={() => setDialog(null)} onSave={async (v) => { await addToSchedule({ title: `Talk to ${dialog.row.name}`, ...v }); setDialog(null); say(`Added to Schedule: ${dateText(v.date, today)}, ${clock(v.time)}`); }} />
@@ -265,7 +284,7 @@ export function App() {
       {!home ? (error ? <div class="kt-main"><EmptyPanel fill kind="error" level={2} title="Your people could not be opened" body={error} action={{ label: "Try again", onClick: () => void reload() }} /></div> : <div class="kt-main" aria-hidden="true"><Skeleton height={28} width="55%" /><Skeleton height={30} />{[0, 1, 2, 3].map((n) => <Skeleton key={n} height={44} />)}</div>)
         : <div ref={first} class="kt-main" onClickCapture={(e) => { along.current = e.detail === 0; }}>
           {error && <ErrorNote error={error} />}
-          <LeftForm key={mini.context?.workspace} host={mini} what="someone" busy={!!dialog} nameOf={(id) => people.find((p) => p.id === id)?.name}
+          <LeftForm key={mini.context?.workspace} host={mini} what="someone" busy={!!dialog} other={leftOff} nameOf={(id) => people.find((p) => p.id === id)?.name}
             onGoOn={(id) => { const row = people.find((p) => p.id === id); if (row) edit(row); else setDialog({ kind: "add" }); }} />
           {people.length === 0 ? (
             <EmptyPanel fill level={2} icon="users" title="Who do you want to keep in touch with?" body="Type their names, and you see whose turn it is. It stays on this device, and nothing is sent to anyone.">
