@@ -158,12 +158,14 @@ body { overflow: hidden; background: var(--ground); -webkit-font-smoothing: anti
 .pop > .lg-overlay { background: color-mix(in srgb, var(--lg-tint-strong) 10%, var(--page-bg)); }
 .pop { top: calc(54px + var(--bar-more) + env(safe-area-inset-top)); right: max(10px, calc(50% - 380px)); width: min(310px, calc(100% - 20px)); }
 .pop > .lg-body { flex-direction: column; align-items: stretch; gap: var(--sp-15); padding: var(--sp-25); }
-.pop.more { width: min(250px, calc(100% - 20px)); }
+/* As wide as its longest row at every text size; one that still has to wrap gets the height of its lines. */
+.pop.more { width: min(max(250px, calc(var(--fs-body) * 19.5)), calc(100% - 20px)); }
 /* The rest of the menu fades in where its More… row stood; nothing travels past the resting pointer. */
 .pop.more .fold { display: flex; flex-direction: column; align-items: stretch; gap: 1px; animation: mini-fade var(--dur-enter) var(--ease); }
 .stepper button, .segs button { height: max(24px, var(--seg-h)); min-width: max(28px, var(--seg-h)); padding: 0 var(--sp-2); border: 0; border-radius: var(--c-thumb-r, 5px); background: transparent; color: inherit; font: inherit; font-size: var(--fs-sm); font-weight: var(--fw-medium); cursor: pointer; }
-.pop.more button { display: flex; align-items: center; gap: var(--sp-2); height: max(32px, var(--menu-row)); padding: 0 9px; border: 0; border-radius: var(--c-row-r, 7px); background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.pop.more button { display: flex; align-items: center; gap: var(--sp-2); min-height: max(32px, var(--menu-row)); padding: 3px 9px; border: 0; border-radius: var(--c-row-r, 7px); background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
 .stepper button:hover:not(:disabled), .segs button:hover { background: var(--lg-active); }
+.pop.more button > svg { flex: none; }
 .pop.more button:hover:not(:disabled) { background: var(--lg-hover); }
 .stepper button:disabled { opacity: var(--op-disabled); }
 .pop.more button:disabled { opacity: var(--op-disabled); }
