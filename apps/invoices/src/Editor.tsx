@@ -45,6 +45,10 @@ export function Editor({ setup, of, onSaved, onClose, onDetails }: { setup: Setu
   useKeepFocus(box);
   useKeepClear(mini.ui, () => bar.current);
 
+  const rates = taxes === "none" ? [] : taxes === "one" ? [first] : [first, second];
+  /** What the invoice says, in the parts that are kept together: another currency or tax goes with every amount it is for. */
+  const parts: Record<string, unknown> = { client, clientAddress: address, clientTaxNumber: taxNumber, lines: lines.filter((l) => !isEmpty(l)).map(({ key: _key, ...l }) => l), discount: discount.trim() && [off, discount], taxes: rates, inclusive, date, due, note, code };
+  const [asOpened] = useState(parts);
   const typed = JSON.stringify([client, address, taxNumber, lines.map(({ key: _key, ...l }) => l), code, taxes, first, second, inclusive, off, discount, date, due, number, note, mine]);
   const [opened] = useState(typed);
   useUnsaved(typed !== opened);
@@ -53,7 +57,6 @@ export function Editor({ setup, of, onSaved, onClose, onDetails }: { setup: Setu
   /** Setting one field clears what was said about any. */
   const put = <T,>(set: (v: T) => void) => (v: T): void => { setWrong(null); setError(""); set(v); };
   const err = (at: string): string | undefined => (wrong?.at === at ? wrong.text : undefined);
-  const rates = taxes === "none" ? [] : taxes === "one" ? [first] : [first, second];
 
   const sums = useMemo(() => {
     const cut = off === "percent" ? partsIn(readRate(discount)) : partsIn(readAmount(discount, code));
@@ -142,6 +145,16 @@ export function Editor({ setup, of, onSaved, onClose, onDetails }: { setup: Setu
       taxes: rates.map((t) => ({ name: t.name, rate: partsIn(readRate(t.rate)) / 1000 })), pricesIncludeTax: inclusive, date, due, note, currency: code, ...(number.trim() === (of?.number ?? setup.nextNumber) ? {} : { number }),
     };
   }
+  /** Only what was changed here: what another window or the Agent changed meanwhile stays. */
+  function changes(c: Content): Content {
+    const same = (k: string): boolean => JSON.stringify(parts[k]) === JSON.stringify(asOpened[k]), money = !same("code");
+    const { lines: l, discountPercent, discountAmount, taxes: t, pricesIncludeTax, currency, date: day, due: until, client: who, clientAddress, clientTaxNumber, note: said, number: called } = c;
+    return {
+      ...(same("client") ? {} : { client: who }), ...(same("client") && same("clientAddress") ? {} : { clientAddress }), ...(same("client") && same("clientTaxNumber") ? {} : { clientTaxNumber }),
+      ...(money ? { currency } : {}), ...(money || !same("lines") ? { lines: l } : {}), ...(money || !same("discount") ? { discountPercent, discountAmount } : {}),
+      ...(same("taxes") ? {} : { taxes: t }), ...(same("inclusive") ? {} : { pricesIncludeTax }), ...(same("date") && same("due") ? {} : { date: day, due: until }), ...(same("note") ? {} : { note: said }), ...(called === undefined ? {} : { number: called }),
+    };
+  }
   async function save(): Promise<void> {
     if (busy) return;
     const content = check();
@@ -155,7 +168,7 @@ export function Editor({ setup, of, onSaved, onClose, onDetails }: { setup: Setu
     try {
       const told = Object.fromEntries(Object.entries(mine).filter(([k, v]) => v.trim() !== me[k as keyof Mine]));
       if (asks && Object.keys(told).length) await api.call("invoices.setup.save.v1", told);
-      onSaved(await (of ? api.call("invoices.update.v1", { id: of.id, set: content, ...(of.sentOn ? { changeSent: true } : {}) }) : api.call("invoices.create.v1", content)));
+      onSaved(await (of ? api.call("invoices.update.v1", { id: of.id, set: changes(content), ...(of.sentOn ? { changeSent: true } : {}) }) : api.call("invoices.create.v1", content)));
     } catch (e) { setError(messageOf(e)); setBusy(false); }
   }
   const leave = (): void => { if (typed === opened) onClose(); else setLeaving(true); };

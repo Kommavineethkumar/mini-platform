@@ -81,6 +81,21 @@ export function CostForm({ desk, group: g, entry, start, groups, onGroup, onSave
     ...(payer === SEVERAL ? { paid: listed(paid).map((s) => ({ person: s.person, amount: s.value })) } : { paidBy: payer }),
     ...(split === "items" ? { items: items.map((i) => ({ what: i.what, amount: i.amount, for: group.people.flatMap((p) => (i.whose.has(p.id) ? [p.id] : [])) })) } : split === "equally" ? { split, for: [...among] } : { split, shares: listed(shares[split]) }),
   };
+  /** The same in the parts that are kept together. A box that is empty is as it was. */
+  const parts = {
+    what: [what], date: [date], note: [note], monthly: [monthly], currency: [currency], amount: [amount, currency === home ? "" : rate, currency !== home && flipped], paid: [payer, payer === SEVERAL && filled(paid)],
+    split: [split, split === "items" ? items.map((i) => [i.what, i.amount, [...i.whose].sort()]) : split === "equally" ? [...among].sort() : filled(shares[split]).sort()],
+  };
+  const [asOpened] = useState(parts);
+  /** Of a cost there is already, only what was changed here: what another window or the Agent changed meanwhile stays. Another currency is for every amount. */
+  function changes(): CostFields {
+    const all = JSON.stringify(parts.currency) !== JSON.stringify(asOpened.currency), is = (k: keyof typeof parts): boolean => (all && k !== "note") || JSON.stringify(parts[k]) !== JSON.stringify(asOpened[k]);
+    return {
+      ...(is("what") ? { what } : {}), ...(is("date") ? { date } : {}), ...(is("note") ? { note } : {}), ...(is("monthly") ? { monthly } : {}),
+      ...(is("amount") ? { amount, ...(currency === home ? {} : { rate, rateOtherWay: flipped }) } : {}), ...(all ? { currency } : {}),
+      ...(is("paid") ? { paid: fields.paid, paidBy: fields.paidBy } : {}), ...(is("split") ? { split: fields.split, for: fields.for, shares: fields.shares, items: fields.items } : {}),
+    };
+  }
   // What the cost is called has no part in the sums, so they show before it is typed.
   const tried = costFrom({ ...fields, what: what.trim() || "Cost" }, group, desk.today, { id: "", at: 0 });
   const cost: Cost | null = "ok" in tried ? tried.ok : null, effects = cost ? effectsOf(cost, home) : [];
@@ -96,7 +111,7 @@ export function CostForm({ desk, group: g, entry, start, groups, onGroup, onSave
       return;
     }
     if (!begin()) return;
-    try { await onSave(fields); } catch (e) { setProblem({ at: "all", help: messageOf(e) }); end(); }
+    try { await onSave(entry ? changes() : fields); } catch (e) { setProblem({ at: "all", help: messageOf(e) }); end(); }
   }
 
   const symbol = currencyOf(currency).symbol, marks = (at: Place) => (problem?.at === at ? { invalid: true, describedBy: "cost-says" } : {});

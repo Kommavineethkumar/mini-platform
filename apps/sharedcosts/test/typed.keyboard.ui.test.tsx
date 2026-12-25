@@ -103,3 +103,37 @@ describe.each(FORMS)("%s", (_name, sets, form) => {
     expect(changed).toBe(sets);
   }, EVERY_BOX_MS);
 });
+
+describe("saving sends only what was changed, so what was changed elsewhere meanwhile stays", () => {
+  /** What saving sends after one box, found by how its name starts, was changed. */
+  async function sent(form: (onSave: (f: object) => Promise<void>) => Form, name: string, last = false): Promise<object> {
+    const onSave = vi.fn(async (_: object) => {});
+    await show(form(onSave));
+    const named = controls().filter((e) => nameOf(e).startsWith(name));
+    await change((last ? named.pop() : named[0]) as HTMLInputElement);
+    await press(all("button").find((b) => b.textContent === "Save") as HTMLElement);
+    return JSON.parse(JSON.stringify(onSave.mock.calls[0]?.[0] ?? null));
+  }
+  const equal = { ...cost, currency: "INR", rate: undefined, split: "equally", amount: 90, paid: [{ person: "Ana", amount: 90 }], shares: people.map((p) => ({ person: p.name, value: 1 })) } as unknown as EntryOut;
+  const paid = { id: "p", kind: "payment", from: "Ana", to: "Me", amount: 40, date: "2026-12-20", currency: "INR" } as unknown as EntryOut;
+  const editCost = (entry: EntryOut) => (onSave: (f: object) => Promise<void>): Form => (onClose) => <CostForm desk={desk} group={group} entry={entry} onSave={onSave} onClose={onClose} />;
+  it("a cost: its words, its amount, who paid and who it is for go apart", async () => {
+    expect(await sent(editCost(equal), "What for")).toEqual({ what: "Taxi7" });
+    expect(await sent(editCost(equal), "Amount")).toEqual({ amount: "907" });
+    expect(await sent(editCost(equal), "Me")).toEqual({ paidBy: "p0" });
+    expect(await sent(editCost(equal), "Ben", true)).toEqual({ split: "equally", for: ["p0", "p1"] });
+  });
+  it("another currency goes with every amount", async () => {
+    const onSave = vi.fn(async (_: object) => {});
+    await show(editCost({ ...equal, currency: "EUR", rate: 90 } as unknown as EntryOut)(onSave));
+    const box = controls().find((e) => nameOf(e).startsWith("Currency")) as HTMLInputElement;
+    await act(async () => { box.value = "INR"; box.dispatchEvent(new Event("change", { bubbles: true })); });
+    await press(all("button").find((b) => b.textContent === "Save") as HTMLElement);
+    expect(onSave.mock.calls[0]?.[0]).toMatchObject({ what: "Taxi", amount: "90", currency: "INR", paidBy: "p1", split: "equally", for: ["p0", "p1", "p2"] });
+  });
+  it("a payment", async () => {
+    const form = (onSave: (f: object) => Promise<void>): Form => (onClose) => <PaymentForm desk={desk} group={group} entry={paid} onSave={onSave} onClose={onClose} />;
+    expect(await sent(form, "Note")).toEqual({ note: "7" });
+    expect(await sent(form, "Amount")).toEqual({ amount: "407" });
+  });
+});
