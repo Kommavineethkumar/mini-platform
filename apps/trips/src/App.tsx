@@ -206,7 +206,7 @@ export function App() {
     open(r.trip.id);
     desk.tell(`Added: ${r.trip.name}`, r.undo ?? undefined, list ? `With ${plural(list.added, "thing")} to pack, on the Packing tab.` : undefined);
   }
-  if (!waiting) drawn.current = place && trip ? <TripPage key={place.trip} data={trip} tab={place.tab} desk={desk} sharing={sharing} onImport={() => setImporting({ trip: place.trip })} onTab={(tab) => setPlace({ ...place, tab })} onBack={() => setPlace(null)} onOpen={open} />
+  if (!waiting) drawn.current = place && trip ? <TripPage key={place.trip} data={trip} tab={place.tab} at={place.at} desk={desk} sharing={sharing} onImport={() => setImporting({ trip: place.trip })} onTab={(tab) => setPlace({ ...place, tab })} onBack={() => setPlace(null)} onOpen={open} />
     : <><ErrorNote error={error} /><TripsPage list={list} column={column} past={past} onPast={setPast} onOpen={(id, tab) => { down.current = page.current?.scrollTop ?? 0; open(id, tab); }} first={first} onFirst={makeFirst} onAdd={() => setAdding(true)} onImport={() => setImporting({})} onAsk={() => void askTheAgent((ask) => mini.intents.send(ask), "set-up-trip", fail)} onMore={(e) => setMenu(under(e, MENU))} /></>;
   return (
     <main ref={page} class="mini-root trips" data-page-scroll>
@@ -229,7 +229,7 @@ export function App() {
       }} />}
       {importing && <ImportTrip brought={importing.brought} trip={importing.trip} desk={desk} onTakenBack={() => drop(imported.current)} onOpen={(id) => { if (id !== place?.trip) open(id); }} onClose={() => setImporting(null)} />}
       {reminding && <RemindDialog was={reminder} onClose={() => setReminding(false)} onSave={async (next) => { await setReminder(next); setReminding(false); say({ text: next.on ? `Reminder on, at ${clock(next.at)}` : "Reminder off" }); }} />}
-      {offered && list && <PageBooking key={offered.n} page={offered.page} today={list.today} trips={mine} onClose={() => settled({})} onOpen={(id) => { settled({ trip: id, tab: "bookings" }); open(id, "bookings"); }}
+      {offered && list && <PageBooking key={offered.n} page={offered.page} today={list.today} trips={mine} onClose={() => settled({})} onOpen={(id, booking) => { settled({ trip: id, tab: "bookings" }); setPlace({ trip: id, tab: "bookings", at: { booking } }); }}
         read={async (id) => (await trips.call("trips.get.v1", { trip: id, bookings: true })).bookings} canWatch={async () => (await trips.call("trips.pages.list.v1", {})).can} onSave={(k) => keepFromPage(k, offered.n)} />}
       {arrived && list && (into
         ? <PasteBooking key={arrived.n} trip={into} trips={mine} text={arrived.text} onClose={() => settled({})} onSave={async (v, to) => {
