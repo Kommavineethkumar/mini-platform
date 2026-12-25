@@ -65,6 +65,11 @@ describe("a page opened out of sight", () => {
     expect(await loadPage(m, PAGE, { blocked: no })).toMatchObject({ ok: true });
     expect(m.opened[0].stayOut).toEqual({ ownNetwork: true, sites: ["blocked.example", "*.worse.example"] });
   });
+  it("is held to a site the list names as a whole address, and is opened", async () => {
+    const m = heldBack(undefined, TEXT), no = blockedFor({ policy: { browser: { blockedDomains: ["https://blocked.example/", "münchen.example"] } } }, { kind: "person" });
+    expect(await loadPage(m, PAGE, { blocked: no })).toMatchObject({ ok: true });
+    expect(m.opened[0].stayOut).toEqual({ ownNetwork: true, sites: ["blocked.example", "xn--mnchen-3ya.example"] });
+  });
   it("of a watch an agent set up may go only where the organisation lets an agent act, and a person's anywhere", async () => {
     const policy = { browser: { httpsOnly: true }, agent: { domains: ["shop.example", "*.docs.example"] } };
     for (const [kind, held] of [["agent", { only: ["shop.example", "*.docs.example"], httpsOnly: true }], ["person", { httpsOnly: true }]] as const) {
