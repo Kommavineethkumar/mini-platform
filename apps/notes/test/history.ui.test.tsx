@@ -90,7 +90,7 @@ describe("Notes history", () => {
       await tick();
       const panel = host.querySelector('[aria-label="Note history"]');
       await vi.waitFor(() => expect(panel?.textContent).toContain(error));
-      expect(panel?.textContent).not.toContain("No earlier versions yet.");
+      expect(panel?.textContent).not.toContain("No earlier versions yet");
       const reads = apiMocks.revisions.mock.calls.length;
       const retry = button(/^Retry history$/);
       expect(retry).toBeDefined();

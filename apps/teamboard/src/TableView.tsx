@@ -145,7 +145,7 @@ export function TableView(p: {
           {drawn.gap > 0 && !drawn.foot && gap}
         </tbody>
       </table>
-      {rows.length === 0 && (p.filtered && p.total > 0 ? p.noMatches ?? <NoMatches /> : <EmptyPanel size="compact" icon={null} title="No tasks yet." />)}
+      {rows.length === 0 && (p.filtered && p.total > 0 ? p.noMatches ?? <NoMatches /> : <EmptyPanel size="compact" icon={null} title="No tasks yet" />)}
     </div>
   );
 }
