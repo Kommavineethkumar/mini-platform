@@ -46,7 +46,7 @@ it("offers notes for what is on now, after Join, says what comes along, and open
   const b = button("Take notes, Standup");
   await act(async () => { b?.click(); b?.click(); await new Promise((r) => setTimeout(r, 5)); });
   expect(asked("notes.meeting.start.v1")).toEqual([expect.objectContaining({ key: "w@2024-02-07", title: "Standup", start: on(7, 10), carry: true, expectedWorkspace: "team:first" })]);
-  expect(lab.openView.mock.calls).toEqual([[{ app: "dev.mini.notes", view: "main", params: { noteId: "n_new" } }]]);
+  expect(lab.openView.mock.calls).toEqual([[{ app: "dev.mini.notes", view: "main", params: { noteId: "n_new", write: true } }]]);
   expect(words(standup())).toEqual(["I’ll be late", "Join", "Open notes"]);
   expect(standup()?.querySelector(".card-said")).toBeNull();
 });
@@ -73,7 +73,7 @@ it("answers Notes on the reminder card from the open schedule, for the day it wa
   hear({ id: "meeting-reminder", action: "notes.w.2024-02-07" });
   await wait(60);
   expect(asked("notes.meeting.start.v1")).toEqual([expect.objectContaining({ key: "w@2024-02-07", series: "w", start: on(7, 10), people: ["Asha"], carry: true })]);
-  expect(lab.openView).toHaveBeenCalledWith({ app: "dev.mini.notes", view: "main", params: { noteId: "n_new" } });
+  expect(lab.openView).toHaveBeenCalledWith({ app: "dev.mini.notes", view: "main", params: { noteId: "n_new", write: true } });
   hear({ id: "meeting-reminder", action: "notes.gone.2024-02-07" });
   await wait(60);
   expect(say.mock.calls).toEqual([["This event is not on your schedule any more."]]);

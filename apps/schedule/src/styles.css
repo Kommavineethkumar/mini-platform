@@ -234,6 +234,10 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 
 /* ---------------------------------------------------------------- dialog (rendered inside .schedule-app) */
 .event-form { display: flex; flex-direction: column; gap: var(--sp-3); }
+/* The day and time the title says (TitleTime.tsx), close under it. With nothing to offer it takes no room, and the form's gap is given back. */
+.event-form .title-time { margin-top: calc(-1 * var(--sp-15)); }
+.event-form .title-time:empty { margin-top: 0; margin-bottom: calc(-1 * var(--sp-3)); }
+.event-form .title-time .btn { max-width: 100%; }
 .event-form .kind-row { display: flex; flex-direction: column; gap: var(--sp-1); }
 .event-form .kind-row > .mini-seg { align-self: flex-start; max-width: 100%; }
 /* Choices too wide for one row (a narrow window, large text) stand in two, all of them in sight. The kit's sliding mark knows one row

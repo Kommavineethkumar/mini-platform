@@ -114,6 +114,7 @@ import { buildSystemItems, buildTilingItems, formatRelativeTime, type SystemComm
 import { RECALL_CLUE, RECALL_PREFIX, isRecallRow, isRecallThingRow, recallClueItems, recallHereCommand, recallPaletteItems, recallRowForget, recallThingItems, recallThingRowNotIt } from "./recallCommands";
 import { intentTilePaletteItems } from "./intentTileCommands";
 import { labPaletteItems } from "./labsPalette";
+import { settingPlaceItems } from "./settingPlaces";
 import { RecallNarrowHint } from "./RecallNarrowHint";
 import "./recallClue.css";
 import { RecallForgotLine, RecallRowForgetButton, alreadyGoneLine, forgetFromPalette, isRecallForgetKey, undoPaletteForget, type PaletteForgot } from "./recallPaletteForget";
@@ -1161,7 +1162,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     // Intent tiling (labs.intenttile): "Arrange for …" when the words read as an arrangement; none with the lab off.
     if (scope === "all" && !locked && !standalone) extra.push(...intentTilePaletteItems(query));
     // Labs by name: a row opens its switch in Settings › Labs (labsPalette.ts). The floating palette cannot name a row, so not there.
-    if (scope === "all" && !locked && !standalone) extra.push(...labPaletteItems(query));
+    if (scope === "all" && !locked && !standalone) extra.push(...settingPlaceItems(query), ...labPaletteItems(query)); // and settings by theirs (settingPlaces.ts)
     if (scope === "all" && !locked && query) extra.push(...sort.last);
     if ((scope === "all" && !calm) || scope === "snippets") {
       for (const snippet of [...BUILTIN_SNIPPETS, ...snippets]) {
