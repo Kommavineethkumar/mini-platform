@@ -209,9 +209,10 @@ function Words({ scope, busy, act, show, error, box, shut, l, note }: Parts & { 
 // ------------------------------------------------------------------ a next step, on the board
 
 function NextForm({ scope, busy, act, show, error, box, shut, l, note, place }: Parts & { l: Looked; note: Note | null; place: string }) {
-  const id = l.look.id;
+  // The tasks there were when this came up: one that a teammate makes of the note meanwhile is said before a second one is made.
+  const id = l.look.id, [seen] = useState(() => ({ l, told: new Set<string>() }));
   const make = (title: string, who: Actor | null) => act(async () => {
-    const why = await makeNext(scope, l, note, title, who);
+    const why = await makeNext(scope, seen.l, note, title, who, seen.told);
     if (why) throw new Error(`Not made. ${why}`);
     announce(who ? `Task made for ${who.name}.` : "Task made.");
     show({ at: "one", id }, "#look-next");

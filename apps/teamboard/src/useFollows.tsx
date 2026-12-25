@@ -34,6 +34,8 @@ export interface Follows {
   follow: (task: string, on: boolean) => void;
   /** Something this person changed is saved: its followers are told. */
   hear: (h: Heard) => void;
+  /** Somebody of this board who can be told of a task. One who has left it hears nothing. */
+  reaches: (person: string) => boolean;
   /** A task is gone, and so is who followed it. */
   forget: (task: string) => void;
 }
@@ -103,6 +105,8 @@ export function useFollows({ on, ctx, meId, tasks, people, board, isGone, canWri
     });
   }, []);
 
+  const reaches = (person: string): boolean => writable && !!messagesApi() && !!userAddress(person) && person !== meId && people.some((p) => p.id === person);
+
   const follow = useCallback((task: string, follows: boolean) => {
     const room = here.current, person = live.current.meId, entry = followOf(task, person, Date.now());
     if (!room || !entry) return;
@@ -122,7 +126,7 @@ export function useFollows({ on, ctx, meId, tasks, people, board, isGone, canWri
   const mine = useMemo(() => (ids ? new Map(ids.split("\n").map((id) => [id, "You follow this"] as const)) : NOBODY), [ids]);
   return {
     by, mine, only: picked && mine.size ? mine : null, can: writable && !!meId && !!messagesApi(), open: writable,
-    toggleOnly: () => setPicked((v) => !(v && mine.size)), clear: () => setPicked(false), follow, hear, forget,
+    toggleOnly: () => setPicked((v) => !(v && mine.size)), clear: () => setPicked(false), follow, hear, reaches, forget,
   };
 }
 
