@@ -16,6 +16,14 @@ describe("days of the calendar", () => {
   });
 });
 
+describe("passed", () => {
+  it("finds the days of the last week, the latest first, with the age somebody has now", () => {
+    const people = [person("Asha", born(12, 23, 1986)), person("Tom", born(12, 18)), person("Early", born(12, 17)), person("Today", born(12, 25)), person("Bea", { dates: [{ label: "Turns the page", month: 12, day: 20 }] })];
+    expect(passed(people, "2026-12-25", 7).map((c) => [c.id, c.day, c.inDays, c.label])).toEqual([["Asha", "2026-12-23", -2, "Turned 40"], ["Bea", "2026-12-20", -5, "Turns the page"], ["Tom", "2026-12-18", -7, "Birthday"]]);
+    expect(passed([person("Eve", born(12, 30, 1990))], "2027-01-02", 7).map((c) => [c.day, c.label])).toEqual([["2026-12-30", "Turned 36"]]);
+  });
+});
+
 describe("coming", () => {
   const of = (people: Contact[], today = "2026-12-24", within = 30) => coming(people, today, within).map((c) => [c.id, c.day, c.inDays, c.label]);
   it("finds birthdays, over the new year too, with an age only when the year is known", () => {

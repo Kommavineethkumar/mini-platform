@@ -1,0 +1,39 @@
+// @vitest-environment happy-dom
+// Mini closed while this form was open: opened again, it has everything that was typed, also what waits under "More details".
+import { render } from "preact";
+import { act } from "preact/test-utils";
+import { expect, it, vi } from "vitest";
+const saved = vi.hoisted(() => new Map<string, unknown>());
+vi.mock("@mini/sdk", async (orig) => ({ ...(await orig<typeof import("@mini/sdk")>()), mini: { typed: () => ({ call: async () => ({}) }), context: { workspace: "w1" }, settings: {}, on: () => () => {}, kv: {
+  get: async (k: string) => saved.get(k), set: async (k: string, v: unknown) => { saved.set(k, structuredClone(v)); }, delete: async (k: string) => { saved.delete(k); }, list: async () => [...saved.keys()],
+} } }));
+import { KEEP_FORM_MS } from "@mini/kit/src/keptForm";
+import { ChoreForm } from "../src/ChoreForm";
+const settle = (ms = 0) => act(async () => { await new Promise((r) => setTimeout(r, ms)); });
+const field = (label: string) => {
+  const el = [...document.querySelectorAll<HTMLInputElement>("[role=dialog] :is(input, textarea)")].filter((i) => [...(i.labels ?? [])].some((l) => l.textContent?.startsWith(label))).at(-1);
+  if (!el) throw new Error(`No field “${label}”`);
+  return el;
+};
+const type = async (label: string, v: string) => { await act(async () => { const el = field(label); el.value = v; el.dispatchEvent(new Event("input", { bubbles: true })); }); };
+const press = async (name: string) => { await act(async () => { [...document.querySelectorAll<HTMLElement>("[role=dialog] button")].filter((b) => b.textContent?.startsWith(name)).at(-1)?.click(); }); await settle(); };
+/** Draws the form in a page of its own: what was on the last page never got to tidy up. */
+async function open(onSave = vi.fn(async () => {})) {
+  await act(async () => { render(<ChoreForm form="add" places={[]} today="2026-12-25" onSave={onSave} onClose={() => {}} />, document.body.appendChild(document.createElement("div"))); });
+  await settle();
+  return onSave;
+}
+
+it("has back what was typed in it, and saves that", async () => {
+  await open();
+  await type("What needs doing", "Clean the oven");
+  await press("More details");
+  await type("Notes", "With soda");
+  await settle(KEEP_FORM_MS + 50);
+  expect(saved.size).toBe(1);
+  const onSave = await open();
+  expect(document.body.textContent).toContain("What you typed is back.");
+  expect([field("What needs doing").value, field("Notes").value]).toEqual(["Clean the oven", "With soda"]);
+  await press("Add chore");
+  expect((onSave.mock.calls as unknown[][])[0]?.[0]).toMatchObject({ name: "Clean the oven", notes: "With soda" });
+});

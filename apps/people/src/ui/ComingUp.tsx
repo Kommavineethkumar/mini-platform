@@ -20,7 +20,7 @@ export function SoonSaid({ list }: { list: Coming[] }) {
   if (!c) return null;
   const more = list.length - 1;
   // The sentence keeps its own direction, so a name from another script stands in it and does not turn it round.
-  return <span dir="ltr"><bdi>{c.name}</bdi>: <bdi>{`${c.label.charAt(0).toLocaleLowerCase()}${c.label.slice(1)}`}</bdi>{` ${howSoon(c.inDays)}${more ? `, and ${more} more` : ""}`}</span>;
+  return <span dir="ltr"><bdi>{c.name}</bdi>: <bdi>{`${c.label.charAt(0).toLocaleLowerCase()}${c.label.slice(1)}`}</bdi>{`${c.inDays < 0 ? "," : ""} ${howSoon(c.inDays)}${more ? `, and ${more} more` : ""}`}</span>;
 }
 
 type Shown = { photoOf: (id: string) => string | undefined; onOpen: (id: string) => void };
