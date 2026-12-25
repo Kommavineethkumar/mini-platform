@@ -1,0 +1,1 @@
+patch: What teammates did in a shared chat stays when you open Mini on a second device without a connection. Names there are the ones in your workspace's list of members, and the keyboard stays at the line you asked someone to take on.

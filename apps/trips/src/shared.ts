@@ -31,6 +31,11 @@ export function did(id: string, words: string): void {
   if (id === shown) mini.shared?.did(words);
   else soon = { id, words, at: Date.now() };
 }
+/** It is no longer shared: Mini lets go of its name in what it keeps for the team. */
+export function gone(id: string): void {
+  if (soon?.id === id) soon = null;
+  mini.shared?.gone?.(id);
+}
 
 /** The actions that change what a team sees of a trip. The packing list is the person's own, so those run where they always do. */
 const CHANGES = /^trips\.(plan|booking|todo)\.|^trips\.(update|remove|putback)\./;

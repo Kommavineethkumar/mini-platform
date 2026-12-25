@@ -26,6 +26,7 @@ const ALONGSIDE = [
   ["Memory eval", ["test/memory-eval"]],
   ["Harness eval", ["test/harness-eval/harness-eval.test.ts", "test/harness-eval/not-exercised.test.ts"]],
   ["Long work", ["test/harness-eval/long-work.test.ts"]],
+  ["A whole day", ["test/harness-eval/day/day.test.ts", "test/harness-eval/day/back-and-forth.test.ts"]],
 ];
 
 const sum = (tasks, of) => tasks.reduce((n, t) => n + t[of], 0);
