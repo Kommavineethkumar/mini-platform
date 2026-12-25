@@ -72,6 +72,7 @@ import { findSaid } from "./saidFound";
 import { SaidFound } from "./SaidLines";
 import { eventsWord, weekWords, type Goes } from "./repeatWeek";
 import { homeDates } from "@mini/types/region";
+import { REMIND_ASK, useRemindOffer } from "./remindOffer";
 import { StartLine, readsEnglish } from "./StartLine";
 import { WeekBlocksPanel } from "./WeekBlocksPanel";
 import { blockEvents, firstChoice, ghostsOf, namesSaid, type BlocksChoice } from "./weekBlocks";
@@ -714,6 +715,7 @@ export function App() {
         .catch(() => { /* the check could not be changed; reminders stay as they were */ });
     } catch { /* not hosted yet */ }
   }, [remind, selfId, scopeKey, !!room]);
+  const remindOffer = useRemindOffer(remind, { done: (text) => toast(text), failed: setNotice });
 
   // Who the person is on a shared schedule, kept on this device for the worker (openTime.ts), which is not told: the open times it
   // offers go by the events they are on.
@@ -1905,6 +1907,7 @@ export function App() {
     if (target.scope.kind !== "personal") keepOrigin(request.id, made.from);
     if (saved?.pending) throw new Error(awaitingSync);
     daysAway.added(request.id, value);
+    remindOffer.made(value);
     if (request.follows && labs.bring) await bringAlong(request.follows, bringTo(request.id, visibility === "me" && chooseVisibility, false, "").event);
     // A copy is shown where it is: a search it does not match would leave it out.
     if (request.copied) { portfolio.close(); setAnchor(startOfDay(value.start)); if (q && !matches(value, q)) setQuery(""); }
@@ -2550,6 +2553,9 @@ export function App() {
       body: `${movedDateSaid(moved, now, hour12)}${movedClash ? ` “${cut(movedClash.value.title, 60)}” is at the new time already.` : ""}`,
       action: to ? <Button size="sm" onClick={() => void settleMoved(moved, to)}>Move it to {whenSaid(to, now, hour12)}</Button> : <Button size="sm" onClick={() => openKept(moved.event)}>Open it</Button>,
       dismiss: () => void settleMoved(moved, null) });
+  }
+  if (remindOffer.asking) {
+    banners.push({ key: "remind", role: "status", body: REMIND_ASK, action: <Button size="sm" onClick={() => void remindOffer.turnOn()}>Remind me</Button>, dismiss: remindOffer.no });
   }
   const bannerKeys = banners.map((b) => b.key).join(" ");
   const banner = (bannerPick?.keys === bannerKeys && banners.find((b) => b.key === bannerPick.key)) || banners[0];
@@ -3298,6 +3304,7 @@ export function App() {
         <EventDialog
           key={open.id}
           mode="new" initial={open.draft} blank={open.blank} host={me} known={known} audienceOf={audienceOf} chooseVisibility={chooseVisibility} readOnly={false} hour12={hour12}
+          titleReads={readsEnglish(homeDates()) ? weekStart : undefined}
           onSave={(value, visibility) => saveNew(open, value, visibility)}
           away={awayFor(open.id, false, me)}
           openLinks={openMeetingLinks}
