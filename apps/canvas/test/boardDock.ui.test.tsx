@@ -70,6 +70,19 @@ describe("the agent's pill", () => {
     show(props()); act(() => { box().focus(); }); type("half a");
     pointer("pointerdown", document.body); expect(state()).not.toBe("open"); expect(box().value).toBe("half a");
   });
+  it("words longer than their box can be scrolled with the keyboard; short ones are no Tab stop", () => {
+    const all = vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockReturnValue(900);
+    const seen = vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(200);
+    try {
+      show(props());
+      const words = need(stage.querySelector<HTMLElement>(".dock-bubble"));
+      expect([words.tabIndex, words.getAttribute("aria-label")]).toEqual([0, "What it said"]);
+      act(() => { words.focus(); }); expect(state()).toBe("open");
+      all.mockReturnValue(40);
+      show(props({ saying: { key: "2", text: "Done.", kind: "say" } }));
+      expect(stage.querySelector(".dock-bubble")?.hasAttribute("tabindex")).toBe(false);
+    } finally { all.mockRestore(); seen.mockRestore(); }
+  });
   it("a picked card opens it only where that is asked for", () => {
     const about = { title: "Readers", clear: vi.fn() };
     show(props({ about })); expect(state()).toBe("say");

@@ -17,6 +17,8 @@ const LEVEL_ICON: Partial<Record<Level, string>> = { [ERROR]: "danger", [WARNING
 const TONE: Record<Level, string> = { 0: "other", [DEBUG]: "debug", [INFO]: "info", [WARNING]: "warning", [ERROR]: "error" };
 /** Rows an unfolded entry takes at most. */
 const MOST_ROWS = 3000;
+/** Letters of an unfolded entry said to a screen reader; Copy takes all of it. */
+const TOLD = 2000;
 
 /** A long line in pieces that fit. The letters are all as wide as each other. */
 function fold(line: string, wide: number, out: string[], cont: boolean[]): void {
@@ -134,7 +136,7 @@ export function LogRowsView({ s, label, find, onOpen, onCopy, onFind, onChange, 
       for (const ref of refsIn(text)) {
         const path = find(ref);
         if (!path) continue;
-        bits.push(text.slice(at, ref.start), <button key={ref.start} type="button" class="lg-ref" tabIndex={-1} title={`Open ${path} at line ${ref.line}`} onClick={(e) => { e.stopPropagation(); onOpen(path, ref.line, ref.column); }}>{text.slice(ref.start, ref.end)}</button>);
+        bits.push(text.slice(at, ref.start), <button key={ref.start} type="button" class="lg-ref" tabIndex={of.id === sel ? 0 : -1} title={`Open ${path} at line ${ref.line}`} onClick={(e) => { e.stopPropagation(); onOpen(path, ref.line, ref.column); }}>{text.slice(ref.start, ref.end)}</button>);
         at = ref.end;
       }
       // biome-ignore lint/a11y/useKeyWithClickEvents: the keys are the list's own
@@ -162,7 +164,9 @@ export function LogRowsView({ s, label, find, onOpen, onCopy, onFind, onChange, 
       </div>);
   }
 
-  return <div ref={box} class="lg-box" role="tree" aria-label={label} aria-multiselectable="true" tabIndex={0} aria-activedescendant={sel !== null && rows.has(sel) ? `lg-row-${sel}` : undefined}
+  // The lines of an unfolded entry are no rows of the tree, so a screen reader is told them when the entry is the one it is on.
+  const under = opened.find((o) => o.id === sel), told = under ? under.lines.map((l, i) => (i && !under.cont[i] ? `\n${l}` : l)).join("").slice(0, TOLD) : "";
+  return <><span class="sr-only" role="status">{told}</span><div ref={box} class="lg-box" role="tree" aria-label={label} aria-multiselectable="true" tabIndex={0} aria-activedescendant={sel !== null && rows.has(sel) ? `lg-row-${sel}` : undefined}
     onFocus={() => { if (s.sel === null && rows.length) { s.sel = rows.id(Math.max(0, Math.min(rows.length - 1, what(Math.ceil(s.place.row + win.page)).row))); onChange(); } }}
     onKeyDown={(e) => {
       if (e.isComposing) return;
@@ -172,13 +176,14 @@ export function LogRowsView({ s, label, find, onOpen, onCopy, onFind, onChange, 
       if (e.altKey || (mod && !/^(?:Home|End)$/.test(e.key))) return;
       const to = { ArrowUp: row - 1, ArrowDown: row + 1, PageUp: row - win.page, PageDown: row + win.page, Home: 0, End: rows.length - 1 }[e.key];
       if (to !== undefined) { e.preventDefault(); go(to, e.shiftKey); return; }
-      if (sel === null) return;
+      // A place in a file, in the lines of the entry: Enter opens that.
+      if (sel === null || (e.target !== e.currentTarget && (e.key === "Enter" || e.key === " "))) return;
       if (e.key === "ArrowRight" || e.key === "ArrowLeft" || e.key === "Enter" || e.key === " ") { e.preventDefault(); if (folds(sel, file.show(sel))) toggle(sel, e.key === "ArrowRight" ? true : e.key === "ArrowLeft" ? false : undefined); }
       else if (e.key === "/") { e.preventDefault(); onFind(); }
     }}>
     <span ref={probe} class="lg-probe" aria-hidden="true" /><span ref={letter} class="lg-letter" aria-hidden="true">00000000000000000000</span>
     <div class="lg-in" role="none" style={{ height: win.height }}>{drawn}</div>
-  </div>;
+  </div></>;
 }
 
 function cutTo(s: LogSession, message: string, room: number): { text: string; ranges: [number, number][] } {

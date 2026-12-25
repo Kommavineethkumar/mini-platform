@@ -7,13 +7,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import manifest from "../manifest.json";
 import worker from "../src/worker";
 
-const h = vi.hoisted(() => ({ host: null as unknown as TestHost, params: {} as unknown, copied: "", title: "" as string | undefined, refuse: false }));
+const h = vi.hoisted(() => ({ host: null as unknown as TestHost, params: {} as unknown, copied: "", title: "" as string | undefined, refuse: false, sent: [] as unknown[], params$: (_p: unknown): void => {} }));
 vi.mock("@mini/sdk", () => {
   const call = async (action: string, input: unknown) => {
     if (h.refuse) throw new Error("Mini is not answering. Try again in a moment.");
     return JSON.parse(JSON.stringify(await h.host.run(worker, action, input, { actor: { kind: "app" as const, appId: "dev.mini.texttools" } })));
   };
-  return { mini: { call, typed: () => ({ call }), onViewParams: (fn: (p: unknown) => void) => { fn(h.params); return () => {}; }, ui: { setTitle: (_: string, state?: string) => { h.title = state; } } } };
+  return { mini: { call, typed: () => ({ call }), onViewParams: (fn: (p: unknown) => void) => { fn(h.params); h.params$ = fn; return () => {}; }, intents: { send: async (r: unknown) => { h.sent.push(r); return { ok: true, status: "opened" }; } }, ui: { toastError: () => {}, setTitle: (_: string, state?: string) => { h.title = state; } } } };
 });
 import { App } from "../src/App";
 
@@ -40,6 +40,22 @@ const write = async (name: string, value: string) => { const e = find<HTMLTextAr
 const result = () => find<HTMLTextAreaElement>("Result").value;
 const page = () => document.body.textContent ?? "";
 const pick = async (group: string, item: string) => { await press(group); await press(item); };
+
+describe("texts from and for other apps", () => {
+  it("takes a text that another app sends, and gives back the one that was here", async () => {
+    await open({ intent: "share.text", from: "dev.mini.notes", data: { text: "b\na", title: "List" } });
+    expect(find<HTMLTextAreaElement>("Your text").value).toBe("b\na");
+    await pick("Lines", "Sort A to Z");
+    await act(async () => h.params$({ intent: "share.text", from: "dev.mini.notes", data: { text: "another" } })); await settle();
+    expect(find<HTMLTextAreaElement>("Your text").value).toBe("another"); expect(has("Take off Sort A to Z")).toBe(false);
+    await press("Undo"); expect(result()).toBe("a\nb");
+  });
+  it("sends the result to the app the person picks, named by its first line", async () => {
+    h.sent = [];
+    await open(); await write("Your text", "b\na"); await pick("Lines", "Sort A to Z"); await press("Send to…");
+    expect(h.sent).toEqual([{ intent: "share.text", choose: true, data: { text: "a\nb", title: "a" } }]);
+  });
+});
 
 describe("changing a text", () => {
   it("offers an example the first time, which shows a result at once", async () => {

@@ -605,6 +605,7 @@ export function Grid({ path, name, view, link, onRefuse }: { path: string; name:
           <MenuSep />
           <MenuItem icon="up" onClick={act(() => setLook({ sort: { col: a.c, dir: 1 } }))}>{`Sort ${way(a.c, true)}`}</MenuItem>
           <MenuItem icon="down" onClick={act(() => setLook({ sort: { col: a.c, dir: -1 } }))}>{`Sort ${way(a.c, false)}`}</MenuItem>
+          <MenuItem icon="columns" onClick={act(() => { ws[a.c] = fitCol(t, a.c, font(), 5_000); paint(); })}>Fit column to its text</MenuItem>
           <MenuItem check={L.header} onClick={act(() => setLook({ header: !L.header }))}>First row is the header</MenuItem>
           {delRows || delCols ? <MenuSep /> : null}
           {delRows && <MenuItem icon="trash" danger onClick={act(removeRows)}>{rowsSel === 1 ? "Delete row" : `Delete ${rowsSel.toLocaleString()} rows`}</MenuItem>}

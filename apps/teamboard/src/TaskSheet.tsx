@@ -291,9 +291,14 @@ export function TaskSheet({ talk = null, presenceRoom = null, reads, following =
   });
   const [, paintSteps] = useState(0);
   useLayoutEffect(() => {
-    // The personal board's sheet follows its notes only: a bot may have written there since the last step was ticked.
-    if (data.board.personal && sheet.open && !savingTask.current && !steps.ahead(task) && !composingTaskText.current.has("notes") &&
+    if (!data.board.personal || !sheet.open || savingTask.current) return;
+    // The person's own task changes elsewhere too: ticked done on the Dashboard, moved in Schedule, or its notes written by a bot.
+    // What is untouched here follows; an edit under way stays.
+    if (!steps.ahead(task) && !composingTaskText.current.has("notes") &&
         currentText.current.notes === notesReview.current && task.notes !== notesReview.current) { notesReview.current = task.notes; setNotes(task.notes); }
+    if (currentColumn.current === columnReview.current && task.column !== columnReview.current) { columnReview.current = task.column; setColumn(task.column); }
+    const newDue = task.due ?? "";
+    if (currentDue.current === dueReview.current && newDue !== dueReview.current) { dueReview.current = newDue; setDue(newDue); }
   }, [task]);
   useLayoutEffect(() => {
     const review = titleReview.current;

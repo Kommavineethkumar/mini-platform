@@ -263,6 +263,17 @@ describe("TaskGraphCard as node boxes", () => {
     expect(box("apply").textContent).toContain("Waiting on your decision: “Review the change”.");
   });
 
+  it("lets the keyboard into a long result, whose arrow keys scroll it and stay in it", () => {
+    const g = graphOf(VISION);
+    Object.assign(need(g.nodes[0], "the first step"), { status: "done", result: "Row\n".repeat(200) });
+    show(<TaskGraphCard graph={g} />);
+    const result = need(box("read").querySelector<HTMLElement>('[role="group"][aria-label="Result of Read data"]'), "the result");
+    expect(result.tabIndex).toBe(0);
+    act(() => result.focus());
+    key(result, "ArrowRight");
+    expect(document.activeElement).toBe(result);
+  });
+
   it("is one tab stop, and the arrow keys move between boxes", () => {
     show(<TaskGraphCard graph={graphOf(DIAMOND)} />);
     // A plain wait is said once, as the Waits line.

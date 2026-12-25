@@ -20,7 +20,7 @@ A team's [request forms](request-forms.md) put a label on what they bring in, so
 
 What does not go together is not offered: only a task has a column or a label, and a hand-over does not hand over again.
 
-It has no name to type: the rule in words is its name, with the names columns and people have now. A rule whose column, person or milestone is gone says so. Up to 20 in one place.
+It has no name to type: the rule in words is its name, with the names columns and people have now. A rule whose column, person or milestone is gone says so, and so does one that adds tasks on a board where every new task needs a field that the board does not fill in: a rule cannot know what to put there. Up to 20 in one place.
 
 A rule cannot finish a task. Only a person can say that work is done, and the Portal refuses it.
 
@@ -28,7 +28,7 @@ A rule cannot finish a task. Only a person can say that work is done, and the Po
 
 ## What it may do
 
-A rule runs **in the Mini of the person who did what starts it, as them**. The Portal checks each step as it checks a press of theirs, so a rule can never open, change or show what they could not. It acts only in the place the work was done in, so nothing is shown to somebody who could not see it there. There is no account of its own with more rights.
+A rule runs **in the Mini of the person who did what starts it, as them**. The Portal checks each step as it checks a press of theirs, so a rule can never open, change or show what they could not. A comment names only somebody who still has the place, and the history says when it told nobody. It acts only in the place the work was done in, so nothing is shown to somebody who could not see it there. There is no account of its own with more rights.
 
 The words of a comment are the team's, not theirs, so it starts with "Team rule:" on the board and in every inbox (`saidBody`). It answers nothing for them: a rule that writes "Looks good." is no review, and what a teammate asked them there stays unread. In the discussion of a note or a page it is the same, and a hand-over says that a team rule passed it on. A task that a rule gives to somebody, or adds for them, reads "Ben via Team rule" in their inbox, since Ben did not choose them; the Portal keeps that with the notification (`via`).
 
@@ -63,7 +63,7 @@ The words of a comment are the team's, not theirs, so it starts with "Team rule:
 
 - The person who set it off reads a notice with **Undo** and **Show rules**.
 - **What they did** lists the last 100 runs of a month (more are remembered for a day, so that nothing is done twice): the item, each step and whether it went through, who set it off, and when. Everybody in the place can read it. Your own can be taken back there.
-- Undo deletes the task, note or event it added unless somebody has touched it, gives the task back to the person or bot that had it, moves it back, takes off the label and the day it set, takes out the look back while nobody has written in it and the question while nobody has answered, and takes it off the shelf if the rule put it there and nobody wrote a line on it. What was written and who an item was handed to stay, because they were read. So does a move out of the finished column: that a task is finished is for a person to say. When Mini cannot reach the team, what is left can be taken back later.
+- Undo deletes the task, note or event it added unless somebody has touched it, gives the task back to the person or bot that had it, moves it back, takes off the label and the day it set, takes out the look back while nobody has written in it and the question while nobody has answered, and takes it off the shelf if the rule put it there and nobody wrote a line on it. A task it had made of a poll is no longer listed there, so one can be made again. What was written and who an item was handed to stay, because they were read. So does a move out of the finished column: that a task is finished is for a person to say. When Mini cannot reach the team, what is left can be taken back later.
 - Each rule has a switch, for everybody. **Run these rules for what I do** is a person's own switch. Only their own word counts for it, the Portal lets nobody else change it, and this device remembers it too.
 - Each rule says who added it, and who changed or switched it last by the Portal's word.
 - Whoever may only look, and guests, read the rules and what they did, and have no controls.

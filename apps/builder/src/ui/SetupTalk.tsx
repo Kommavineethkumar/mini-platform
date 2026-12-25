@@ -100,7 +100,8 @@ export function SetupTalk({ draft, ask, onCreate, onClose, preview }: {
           <span class="grow" />
           <button type="button" class="btn sm" onClick={close} disabled={creating}>Use the form instead</button>
         </div>
-        <ol class="st-log" ref={log} role="log" aria-live="polite" aria-label="Conversation">
+        {/* biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling block must take focus so the keyboard can scroll it. */}
+        <ol class="st-log" ref={log} role="log" aria-live="polite" aria-label="Conversation" tabIndex={0}>
           {talk.lines.map((l, i) => (
             <li key={i} class={`st-l ${l.who}`}><span class="sr">{l.who === "builder" ? "Builder: " : "You: "}</span>{l.text}</li>
           ))}

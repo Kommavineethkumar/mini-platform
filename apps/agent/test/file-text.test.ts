@@ -72,7 +72,7 @@ describe("a file attached with Files installed", () => {
   });
 
   it("puts only the name of one with no text on the message, says what it is, and tells the person", async () => {
-    for (const [path, what] of [["pic.png", "PNG image · 3 B"], ["bad.bin", "Binary file"], ["huge.txt", "Preview limited to"]] as const) {
+    for (const [path, what] of [["pic.png", "PNG image · 3 B"], ["bad.bin", "Binary file"], ["huge.txt", "it is too large to show here"]] as const) {
       const { chip, c } = await attached(path);
       expect(chip.text).toMatch(/^\(No text was read from this file\. /);
       expect(chip.text).toContain(what);

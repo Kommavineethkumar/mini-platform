@@ -141,7 +141,7 @@ export function PlanTab({ data, desk, pages, toDo, onToDo, onBooking, onDates }:
           <MenuItem icon="trash" danger onClick={ask(() => void remove(at))}>Delete</MenuItem>
         </Popover>
       ))}
-      {event && <ToSchedule event={event} onClose={() => setEvent(null)} onAdded={() => { setEvent(null); desk.tell(`Added to Schedule: ${event.title}`); }} />}
+      {event && <ToSchedule event={event} onClose={() => setEvent(null)} onAdded={(see) => { setEvent(null); desk.tell(`Added to Schedule: ${event.title}`, undefined, undefined, see); }} />}
       {editing && <ItemForm entry={editing} days={days} today={today} onClose={() => setEditing(null)} onSave={async (fields) => {
         const r = await trips.call("trips.plan.update.v1", { trip: trip.id, item: editing.id, ...fields }, trips.reading(`p.${editing.id}`, editing));
         setEditing(null);

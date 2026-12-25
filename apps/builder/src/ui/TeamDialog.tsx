@@ -155,7 +155,7 @@ export function TeamDialog({ name, team, number, shown, behind, since = "", app,
           {whichAnswered}
           {ask}
           {which}
-          <p class="muted small">{forApp ? `Others in ${team} can try it too. ` : ""}It isn't added to anyone's Mini, and nobody sees what you kept in it or your chat with Builder. Words and examples written into the app itself go along, so check them first.</p>
+          <p class="muted small" data-tells>{forApp ? `Others in ${team} can try it too. ` : ""}It isn't added to anyone's Mini, and nobody sees what you kept in it or your chat with Builder. Words and examples written into the app itself go along, so check them first.</p>
           {!canWrite && <p class="muted small">You can only look at what {team} has. <LinkButton onClick={() => mini.collab.who?.({ ask: true })}>Ask for access…</LinkButton></p>}
         </div>
       </Dialog>

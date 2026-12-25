@@ -82,7 +82,8 @@ describe("glanceOf", () => {
     expect(glanceOf({ start: at(5, 9, 30), end: at(5, 10) }, now).text).toBe("Next in 30 min");
     expect(glanceOf({ start: at(5, 12), end: at(5, 13) }, now).text).toBe("Next in 3 h");
     expect(glanceOf({ start: at(6, 10), end: at(6, 11) }, now).text).toBe("Next tomorrow");
-    expect(glanceOf({ start: at(8, 10), end: at(8, 11) }, now).text).toBe("Next thu");
+    expect(glanceOf({ start: at(8, 10), end: at(8, 11) }, now).text).toBe("Next on Thursday");
+    expect(glanceOf({ start: at(5, 10) + 14 * 86_400_000, end: at(5, 11) + 14 * 86_400_000 }, now).text).toMatch(/^Next on \d+ [A-Z][a-z]{2}$/);
   });
 });
 

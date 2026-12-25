@@ -884,6 +884,27 @@ it.each([
   } finally { await dismiss(); list.mockRestore(); fill.mockRestore(); pages.value = previous; }
 });
 
+it("says at once in Site information why a saved login was not filled", async () => {
+  const { pages } = await import("../pages");
+  await call("toolbar.commit", { text: "https://login-fixture.invalid/", row: null, alt: false, meta: false });
+  const id = must(tabs.value.activeId);
+  const previous = pages.peek();
+  const list = vi.spyOn(mini.vault, "list").mockResolvedValue([{ id: "7", title: "Fixture login" }] as never);
+  const fill = vi.spyOn(mini.vault, "fill").mockRejectedValue(new Error("The sign-in form is gone."));
+  const popup = () => document.querySelector('[role="menu"][aria-label="Site information"]');
+  try {
+    await act(() => { pages.value = { ...previous, [id]: { ...previous[id], wvId: "fixture-only" } }; });
+    await call("toolbar.item", { id: "site" });
+    const row = () => [...(popup()?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? [])].find((r) => r.textContent?.includes("Fixture login"));
+    await vi.waitFor(() => expect(row()).toBeTruthy());
+    await act(async () => { must(row()).click(); });
+    await vi.waitFor(() => expect(popup()?.querySelector('[role="alert"]')?.textContent).toBe("The sign-in form is gone."));
+  } finally {
+    await act(() => { document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
+    list.mockRestore(); fill.mockRestore(); pages.value = previous;
+  }
+});
+
 it("Site information says it waits while Vault asks to list (CR SEC2), and asks nothing when Vault's status says it is empty", async () => {
   const { pages } = await import("../pages");
   await call("toolbar.commit", { text: "https://login-fixture.invalid/", row: null, alt: false, meta: false });

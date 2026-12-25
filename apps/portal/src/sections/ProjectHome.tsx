@@ -277,7 +277,7 @@ function Pinned({ row, list, pinned, pinsKnown, checking, unavailable, onChanged
                     <span class="muted ell" style={{ display: "block", fontSize: "var(--fs-meta)" }}>{snapshotLabel(m.kind)} · {m.authorName ?? s.nameOf(m.authorId)} · {ago(m.createdAt)}</span>
                   </span>
                 </button>
-                {mayPin(m) && <Button size="sm" kind="ghost" disabled={busy} onClick={() => void setPin(m.id, false)}>Unpin</Button>}
+                {mayPin(m) && <Button size="sm" kind="ghost" disabled={busy} label={`Unpin ${m.title}`} onClick={() => void setPin(m.id, false)}>Unpin</Button>}
               </li>
             ))}
           </Rows>

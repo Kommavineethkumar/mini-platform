@@ -6,8 +6,10 @@ import { Sidebar } from "./ui/Sidebar";
 import { api, explain } from "./ui/api";
 import { watchRunStop } from "./ui/runStop";
 import { watchPointParts } from "./pointParts";
+import { ownClock, sayTimesWith } from "./saidClock";
 import "./ui/styles.css";
 
+sayTimesWith(ownClock);
 // Before `mini.ready()`: a press on Stop can open Recipes, and the command comes right after the view is ready.
 watchRunStop(mini, api.stopRun, (text) => mini.ui.toast(text));
 const root = document.getElementById("app")!;

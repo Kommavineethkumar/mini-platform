@@ -144,6 +144,8 @@ it("skips and names what waits, what needs a review and what someone changed, an
   expect(saves).toMatchObject([["c", { column: "doing", workflowRevision: "r1" }]]);
   expect(words()[0]).toBe("Nothing was changed. 1 already was. 3 were not.");
   expect(notes()).toEqual(["“Task a” waits for “Sign”.", "“Task b” was changed a moment ago, so it was left as it is.", "“Task c” waits for “Pay”."]);
+  // A long list of these scrolls in its box: the keyboard can reach it.
+  expect(bar()?.querySelector<HTMLElement>('.sel-notes[aria-label="Not changed"]')?.tabIndex).toBe(0);
   expect([document.querySelector('[role="dialog"]'), h.toastError.mock.calls.length]).toEqual([null, 0]);
   await key("Escape", document.body);
   expect([picked(), words().length]).toEqual(["", 1]);

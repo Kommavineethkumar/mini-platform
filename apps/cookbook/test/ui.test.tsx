@@ -414,7 +414,11 @@ it("says when the cookbook cannot be read, and tries again", async () => {
   await open();
   expect(text()).toContain("Your cookbook could not be read");
   h.refuse = null;
+  const lay = vi.spyOn(HTMLElement.prototype, "getClientRects").mockReturnValue([{}] as unknown as DOMRectList);
   await press("Try again");
+  // The button went with the message: the keyboard goes on in what came in its place.
+  expect(document.activeElement === document.body ? "nothing" : document.activeElement?.closest("main")?.tagName).toBe("MAIN");
+  lay.mockRestore();
   expect(h1()).toBe("What is for dinner this week?");
 });
 

@@ -221,7 +221,7 @@ try {
 
   await step("a second room is saved, the cards are drawn as screens, and a two-finger swipe moves between the rooms and wraps", async () => {
     await openApp("Remote");
-    await frameWith('button[aria-label="Pair a phone"]');
+    await frameWith('button[aria-label="Connect a phone"]');
     await page.waitForTimeout(800);
     await openSheet();
     await sheet().getByRole("button", { name: "Save this screen" }).click();
@@ -276,11 +276,11 @@ try {
   await step("a phone pairs over a direct link; with the labs off it has no Capture tab and no Pocket button", async () => {
     await page.setViewportSize(WIDE);
     await openApp("Remote");
-    const remote = await frameWith('button[aria-label="Pair a phone"]');
-    await remote.getByRole("button", { name: "Pair a phone" }).click();
-    await remote.getByRole("button", { name: "Pair on this network" }).click();
+    const remote = await frameWith('button[aria-label="Connect a phone"]');
+    await remote.getByRole("button", { name: "Connect a phone" }).click();
+    await remote.getByRole("button", { name: "Connect on this network" }).click();
     await remote.getByText(/Expires in/).waitFor({ timeout: 15000 });
-    const info = await remote.evaluate(() => ({ link: document.querySelector('input[aria-label="Pairing link"]').value, code: document.querySelector(".pair-code .code").textContent.trim() }));
+    const info = await remote.evaluate(() => ({ link: document.querySelector('input[aria-label="Link for the phone"]').value, code: document.querySelector(".pair-code .code").textContent.trim() }));
     const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 });
     // Headless Chrome has a speech recogniser that crashes the tab when asked whether it works on the device, so the
     // phone here has none and the capture is typed (what the tab offers on a phone that cannot recognise speech).
