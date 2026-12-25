@@ -170,6 +170,8 @@ pub const DEFAULT_PORT: u16 = 7410;
 pub struct HostBuilder {
     pub profile_dir: PathBuf,
     pub port: u16,
+    /// Nobody chose the port: come back on the one this profile first had, `<profile>/port` (default true).
+    pub keep_port: bool,
     pub dev: bool,
     pub role: String,
     pub capabilities: Vec<Arc<dyn Capability>>,
@@ -219,6 +221,7 @@ impl HostBuilder {
         Self {
             profile_dir: profile_dir.into(),
             port: DEFAULT_PORT,
+            keep_port: true,
             dev: false,
             role: "server".into(),
             capabilities: Vec::new(),
@@ -246,8 +249,10 @@ impl HostBuilder {
         self.personal_portal = yes;
         self
     }
+    /// A port the caller chose. Without this call the profile keeps the port it first had.
     pub fn port(mut self, port: u16) -> Self {
         self.port = port;
+        self.keep_port = false;
         self
     }
     pub fn dev(mut self, dev: bool) -> Self {
@@ -504,7 +509,7 @@ impl HostBuilder {
         if let Some(environments) = &environments {
             environments.attach(state.clone());
         }
-        Ok(Host { state, profile_lock, port: self.port, extra: self.extra_routes, routes_with: self.routes_with.take(), write_runtime: self.write_runtime_file, services, engines, environments })
+        Ok(Host { state, profile_lock, port: self.port, keep_port: self.keep_port, extra: self.extra_routes, routes_with: self.routes_with.take(), write_runtime: self.write_runtime_file, services, engines, environments })
     }
 }
 
@@ -548,6 +553,7 @@ pub struct Host {
     environments: Option<Arc<environments::Manager>>,
     profile_lock: ProfileLock,
     port: u16,
+    keep_port: bool,
     extra: Option<axum::Router>,
     routes_with: Option<RoutesWith>,
     write_runtime: bool,
@@ -569,7 +575,7 @@ impl Host {
     pub async fn serve(self) -> anyhow::Result<RunningHost> {
         // Background, bounded, best-effort: a GUI launch sees the PATH and keys from the login shell.
         shell_env::start();
-        let listener = bind(self.port).await?;
+        let listener = if self.keep_port { bind_home(&self.state.profile, self.port).await? } else { bind(self.port).await? };
         let addr = listener.local_addr()?;
         let state = self.state;
         state.set_port(addr.port());
@@ -995,6 +1001,27 @@ async fn bind(port: u16) -> anyhow::Result<tokio::net::TcpListener> {
         }
     }
     Err(anyhow::anyhow!("ports {port}–{} are all in use: {:?}", port.saturating_add(19), last))
+}
+
+/// The port this profile's window is at home on. The window keeps things on its own address (the apps left open, the text
+/// size, how the sidebar was left), so an address with another port starts as if Mini were new. The first port a profile
+/// got is remembered and tried first; when something else has it once, the next start is home again.
+async fn bind_home(profile: &std::path::Path, port: u16) -> anyhow::Result<tokio::net::TcpListener> {
+    let file = profile.join("port");
+    let home = std::fs::read_to_string(&file).ok().and_then(|s| s.trim().parse::<u16>().ok()).filter(|p| *p >= 1024);
+    if let Some(home) = home {
+        match tokio::net::TcpListener::bind(("127.0.0.1", home)).await {
+            Ok(l) => return Ok(l),
+            Err(e) => tracing::warn!(port = home, error = %e, "Mini's usual port is taken; starting on another one this time"),
+        }
+    }
+    let l = bind(port).await?;
+    if home.is_none() {
+        if let Err(e) = std::fs::write(&file, l.local_addr()?.port().to_string()) {
+            tracing::warn!(error = %e, "could not remember Mini's port");
+        }
+    }
+    Ok(l)
 }
 
 fn restrict_dir(p: &std::path::Path) {

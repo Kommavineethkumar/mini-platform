@@ -1,11 +1,12 @@
 import type { LauncherAnswer, WidgetData } from "@mini/types";
 import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
+import { isStill } from "@mini/sdk/undo";
 import { addDays, dateText, isDay, localDay } from "./days";
 import { findScreen, placeKey, underwayWidget } from "./glances";
 import type { Given } from "./listFile";
 import { compareRows, pickOne, type Row, rowOf, search, STATE_WORD, summaryText, type Wanted, type Year, yearsOf } from "./rows";
 import {
-  fieldsBack, findByName, KINDS, type Length, type Move, moveTo, newTitle, nextOne, problem, quoted, readTitle, Shelf, type State, STATES, type Title, type TitleFields, TITLES_MAX, type Verdict, withFields,
+  asGiven, fieldsBack, findByName, KINDS, type Length, type Move, moveTo, newTitle, nextOne, problem, quoted, readTitle, Shelf, type State, STATES, type Title, type TitleFields, TITLES_MAX, type Verdict, withFields,
 } from "./title";
 import { understandLines } from "./understand";
 
@@ -28,7 +29,7 @@ export type Actions = {
   "watchread.pick.v1": { input: Omit<Wanted, "state" | "year"> & { not?: string[] }; output: { title: Row | null; of: number } };
   "watchread.move.v1": { input: Which & { to: State; on?: string; stopped?: boolean; verdict?: Verdict | ""; notes?: string }; output: Changed };
   "watchread.next.v1": { input: Which & { season?: boolean; /** For a button: the place it showed. */ at?: string }; output: Changed };
-  "watchread.update.v1": { input: Details & Dates & { id: string }; output: Changed };
+  "watchread.update.v1": { input: Details & Dates & { id: string; expected?: Record<string, unknown> }; output: Changed };
   "watchread.delete.v1": { input: Which & { ids?: string[] }; output: { names: string[]; undo: Undo } };
   "watchread.deleted.v1": { input: Record<string, never>; output: { deleted: Deleted[] } };
   "watchread.restore.v1": { input: { ids: string[] }; output: { names: string[] } };
@@ -105,7 +106,7 @@ async function idOf(ctx: WorkerCtx, i: Which | undefined): Promise<string> {
 
 function changed(before: Title, after: Title, words: string): Changed {
   const input = fieldsBack(after, before);
-  return { title: rowOf(after, today()), undo: Object.keys(input).length ? { action: "watchread.update.v1", input: { id: after.id, ...input }, title: words } : null };
+  return { title: rowOf(after, today()), undo: Object.keys(input).length ? { action: "watchread.update.v1", input: { id: after.id, ...input, expected: asGiven(after, Object.keys(input)) }, title: words } : null };
 }
 
 /** Adds what is not there yet, and says what was. */
@@ -192,8 +193,11 @@ export default defineWorker<Actions>({
   },
 
   async "watchread.update.v1"(input, ctx) {
-    const { id, ...fields } = input ?? {};
-    const { before, after } = await change(ctx, String(id), (t) => withFields(t, fields, today()));
+    const { id, expected, ...fields } = input ?? {};
+    const { before, after } = await change(ctx, String(id), (t) => {
+      if (!isStill(expected, asGiven(t, Object.keys(expected ?? {})))) throw problem(`${quoted(t.name)} was changed again since, so it was left as it is.`, "conflict");
+      return withFields(t, fields, today());
+    });
     return changed(before, after, `Change ${quoted(before.name)} back`);
   },
 

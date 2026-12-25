@@ -26,6 +26,9 @@ extend an action in the same change, and correct the row here.
    their description, and name the action to use instead.
 10. **Say it once where people look.** A new job that a person would ask for by name gets one line in `sdk/types/agentIdeas.ts`
    ([agent-ideas](../design/agent-ideas.md)). Without it only those who guess will ask.
+11. **An undo never writes over what came after it.** When `undo` puts old values back, it holds only the fields that the change
+   touched, and `expected` with what the change left in them. The action answers a `conflict` when they are not so any more
+   (`isStill` in `sdk/js/src/undo.ts`). Add the app to `changed-since.test.ts` and `taken-back.test.ts` in the Agent's score.
 
 ## Changing what a team shares
 

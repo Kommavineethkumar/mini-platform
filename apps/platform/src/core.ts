@@ -156,7 +156,7 @@ export function bounded(value: unknown, fallback: number, min: number, max: numb
 const ID_RE = /^[A-Za-z0-9._-]{1,40}$/;
 /** A reminder id: the one given, or a new one from the clock. */
 export function reminderId(id: unknown, now: number): string {
-  if (id == null || id === "") return `r${now.toString(36)}`;
+  if (id == null || id === "") return `r${now.toString(36)}${Math.random().toString(36).slice(2, 6)}`; // two may be set in the same moment
   if (typeof id !== "string" || !ID_RE.test(id)) throw invalid("A reminder id is 1 to 40 letters, digits, dots, dashes or underscores.");
   return id;
 }

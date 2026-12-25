@@ -40,6 +40,7 @@ describe("words a person would try first", () => {
     ["password", "accounts", "Password"], ["sound", "notifications", "Play a sound when an agent finishes"], ["phone", "relay", "Remote access"],
     ["api key", "models", "Connect an AI service"], ["delete history", "privacy", "Delete browsing data"], ["startup", "general", "Start Mini at login"], ["homepage", "general", "Start page"],
     ["backup", "privacy", "Make a backup"], ["notifications off", "notifications", "Show notifications on this computer"], ["update", "about", "Updates"], ["mouse", "shortcuts", "Gestures"],
+    ["date format", "general", "Date format"], ["24 hour", "general", "24-hour clock"], ["week starts", "general", "Week starts on"],
     ["shortcuts", "shortcuts", undefined], ["privacy", "privacy", undefined], ["history", "privacy", undefined],
   ] as const)("%s opens %s", (q, section, name) => {
     const [first] = searchSettings(all, q);
@@ -50,7 +51,7 @@ describe("words a person would try first", () => {
   });
   it.each([
     ["default browser", "cannot be your computer's default browser", ["Default engine for new tabs"]], ["search engine", "Browser's own settings", []], ["pdf", "Browser's own settings", []],
-    ["incognito", "New private tab", []], ["ad blocker", "no ad blocker", [undefined]], ["camera", "no camera setting", []], ["date format", "the way your computer does", []], ["24 hour", "the way your computer does", []],
+    ["incognito", "New private tab", []], ["ad blocker", "no ad blocker", [undefined]], ["camera", "no camera setting", []],
     ["scroll", "no scroll setting", ["Gestures"]], ["cursor", "your computer's own settings", ["Cursor"]], ["spell check", "no spell check setting", [undefined]], ["print", "choose Print in Browser's menu", []],
     ["full screen", "The window's own button", ["Sidebar"]],
   ] as const)("answers %s in a line, with only what comes closest", (q, say, rows) => {

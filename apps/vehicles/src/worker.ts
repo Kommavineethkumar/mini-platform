@@ -208,6 +208,6 @@ export default defineWorker<Actions>({
     const glance = { icon: "cal", text: near ? `${near} due or soon` : "Nothing due soon" };
     if (!next.length) return { kind: "empty", title: "Runs out next", glance, empty: { text: cars.length ? "Nothing with a last day yet. Add the insurance or the next service in Car and bike." : "Nothing here yet. Open Car and bike to add your car, scooter or bike." } };
     const items: WidgetItem[] = next.slice(0, WIDGET_ROWS).map((c) => ({ id: c.id, title: cars.length > 1 ? `${c.name}: ${c.what}` : c.what, subtitle: `${c.state === "over" ? "Overdue · " : ""}${c.text}`, icon: c.state === "later" ? "cal" : "warn", open: { app: "dev.mini.vehicles", view: "main", params: { vehicle: c.vehicle } } }));
-    return { kind: "list", title: "Runs out next", subtitle: "coming up", glance, items, ...(next.length > WIDGET_ROWS ? { footer: { text: `${next.length - WIDGET_ROWS} more`, open: { app: "dev.mini.vehicles", view: "main" } } } : {}) };
+    return { kind: "list", title: "Runs out next", value: next.length, subtitle: "coming up", glance, items, ...(next.length > WIDGET_ROWS ? { footer: { text: "Open Car and bike", open: { app: "dev.mini.vehicles", view: "main" } } } : {}) };
   },
 });

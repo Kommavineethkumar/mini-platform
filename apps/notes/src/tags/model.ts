@@ -2,11 +2,10 @@
 // library with how often it is used. No host here.
 //
 // A tag is what `extractTags` (core.ts) reads, with three kinds left out so that a rewrite never touches them: a "#" inside a link
-// or an address, one that belongs to a path or a host name, and a word that goes on in letters the tag rule does not know (`#café`
-// is read as "caf" there; changing it would leave "é" behind).
+// or an address, one that belongs to a path or a host name, and one straight after a letter (`é#x`).
 import { TAG_BODY, WIKI_LINK, extractWikiLinks, scanLines, titleOf, type Note } from "../core";
 
-const TAG = new RegExp(`(^|[^\\w&/#])#(${TAG_BODY})`, "g");
+const TAG = new RegExp(`(^|[^\\w&/#])#(${TAG_BODY})`, "gu");
 /** What the preview draws as code or as a link, in its own order (markdown.tsx `INLINE`): nothing in there is a tag. */
 const COVERED = new RegExp(`(\`+)[\\s\\S]*?\\1|${WIKI_LINK}|!?\\[[^\\]\\n]*\\]\\([^)\\s]+\\)|https?:\\/\\/[^\\s<>\\]]+`, "g");
 const WORDY = /[\p{L}\p{M}\p{N}]/u;
@@ -103,8 +102,8 @@ export function readName(typed: string): { name: string } | { error: string } {
   const name = typed.trim().replace(/^#+\s*/, "").replace(/\s+/g, "-").replace(/[/-]+$/, "");
   if (!name) return { error: "" };
   if (name.length > NAME_MOST) return { error: `A tag has at most ${NAME_MOST} characters.` };
-  if (/[^\w/-]/.test(name)) return { error: "A tag uses the letters A to Z, numbers, hyphens, underscores and slashes." };
-  if (!/^[A-Za-z]/.test(name)) return { error: "A tag starts with a letter from A to Z." };
+  if (/[^\p{L}\p{M}\p{N}_/-]/u.test(name)) return { error: "A tag uses letters, numbers, hyphens, underscores and slashes." };
+  if (!/^\p{L}/u.test(name)) return { error: "A tag starts with a letter." };
   return { name };
 }
 

@@ -9,6 +9,9 @@ import { ROW_IDS, SECTION_KEYWORDS } from "../pages/settings/search";
 import { labRowId } from "../pages/settings/Labs";
 
 describe("labs", () => {
+  it("names keys as they are on this keyboard, never as the code writes them", () => {
+    expect(LABS.filter((lab) => /\bMod\+/.test(`${lab.sentence} ${lab.where}`)).map((lab) => lab.id)).toEqual([]);
+  });
   it("only skips the Stain read when a settled inventory confirms the Agent is absent", async () => {
     const stain = LABS.find((lab) => lab.id === "stain");
     if (!stain) throw new Error("Stain lab missing");

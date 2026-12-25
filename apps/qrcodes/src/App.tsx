@@ -1,5 +1,5 @@
 import { mini } from "@mini/sdk";
-import { Button, BusyButton, Dialog, encodeQr, ErrorNote, Field, IconButton, ListRow, type QrCode, type StackToast, ToastStack, useKeepFocus } from "@mini/kit";
+import { Button, BusyButton, Dialog, encodeQr, ErrorNote, Field, SearchField, IconButton, ListRow, type QrCode, type StackToast, ToastStack, useKeepFocus } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { codes, explain } from "./api";
 import { type CodeRow, countText, fieldsFor, givenText, KIND_ICONS, NAME_MAX, nameFor, search } from "./core";
@@ -100,7 +100,7 @@ export function App() {
         <ErrorNote error={error} />
         <section ref={list} aria-labelledby="qr-saved" hidden={!count}>
           <h2 id="qr-saved" class="qr-group">Saved</h2>
-          {(count >= SEARCH_FROM || query) && <div class="qr-search"><Field ariaLabel="Search your codes" type="search" icon="search" placeholder="Search" value={query} onInput={setQuery} /></div>}
+          {(count >= SEARCH_FROM || query) && <div class="qr-search"><SearchField label="Search your codes" placeholder="Search" value={query} onInput={setQuery} /></div>}
           <p class="sr-only" role="status">{!query ? "" : shown.length ? countText(shown.length) : "Nothing fits."}</p>
           {shown.length === 0 && <p class="qr-note">Nothing fits. <Button size="sm" kind="ghost" onClick={() => setQuery("")}>Show all codes</Button></p>}
           {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
