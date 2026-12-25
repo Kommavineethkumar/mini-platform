@@ -1,6 +1,6 @@
 // The screen with no table open: the files opened here lately, the table files found in the workspace, and a way to open one from
 // this computer. It says what to do when there is nothing to choose from.
-import { ago, Button, Empty, Icon, LinkButton, Skeleton, Spinner, useDelayed, useKeepFocus } from "@mini/kit";
+import { ago, Button, Empty, Icon, LinkButton, platformKind, Skeleton, Spinner, useDelayed, useKeepFocus } from "@mini/kit";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { Place } from "./api";
 import { FindFile } from "./FindFile";
@@ -91,10 +91,12 @@ export function Start({ place, turn, taken, onOpen, onPick, onNew, onPaste, onMa
         <p class="start-example">No table at hand? <LinkButton size="inline" onClick={onExample}>Try an example</LinkButton></p>
       </>} /></div>;
   }
+  // On Linux the window is not given a file that is dropped on it (App.tsx `mayBeUngiven`).
+  const drops = platformKind() !== "linux";
   return (
     <div class="start" ref={box}>
       <header class="start-head">
-        <div><h1>Open a table</h1><p>CSV and Excel files. You can also drop one here.</p></div>
+        <div><h1>Open a table</h1><p>CSV and Excel files.{drops && " You can also drop one here."}</p></div>
         <div class="start-ways"><Button onClick={onNew} icon="plus">New table</Button><Button onClick={onPaste}>Paste cells</Button><Button onClick={onPick}>From this computer</Button></div>
       </header>
       {total >= FILTER_FROM && <FindFile words={words} onWords={setWords} list=".start" />}

@@ -164,13 +164,21 @@ describe("the schedule", () => {
   });
   it("tries again sooner after a failure, then less and less, and does what the site asks", () => {
     const w = { every: 60 };
-    expect([1, 2, 3, 4, 9].map((n) => nextAfterFail(w, n, "slow", 0) / MINUTE)).toEqual([20, 40, 120, 240, 1440]);
-    expect([1, 2, 3, 26, 27, 40].map((n) => nextAfterFail(w, n, "offline", 0) / MINUTE)).toEqual([20, 40, 60, 60, 120, 1440]); // no answer at all may be the connection: a day at its own pace
+    /** Minutes to the next try when a page has been down for this many hours. */
+    const downHours = (hours: number, p: "slow" | "offline" | "no_connection", every = 60, power?: "battery") => nextAfterFail({ every }, 9, p, hours * HOUR, { since: 0, power }) / MINUTE - hours * 60;
+    expect([1, 2].map((n) => nextAfterFail(w, n, "slow", 0) / MINUTE)).toEqual([20, 40]);
+    expect([1, 6, 12, 18, 23, 24, 700].map((h) => downHours(h, "slow"))).toEqual([60, 60, 120, 180, 180, 180, 180]); // a sixth of the time it is down
+    expect([1, 3, 6, 24].map((h) => downHours(h, "slow", 15))).toEqual([15, 30, 60, 180]);
+    expect([1, 23, 24, 700].map((h) => downHours(h, "offline"))).toEqual([60, 60, 180, 180]); // no answer at all may be the connection: a day at its own pace
+    expect([1, 12, 23, 24, 700].map((h) => downHours(h, "slow", 1440))).toEqual([60, 120, 180, 1440, 1440]); // a daily one is tried through its first day only
+    expect([1, 12].map((h) => downHours(h, "offline", 15, "battery"))).toEqual([60, 60]);
+    expect([1, 23, 24, 700].map((h) => downHours(h, "no_connection"))).toEqual([15, 15, 60, 60]);
+    expect([1, 3, 5, 9].map((n) => nextAfterFail(w, n, "slow_down", 0) / MINUTE)).toEqual([60, 240, 960, 960]); // it asked for fewer
     expect([1, 2, 3].map((n) => nextAfterFail(w, n, "gone", 0) / MINUTE)).toEqual([20, 1440, 1440]); // once more to be sure, then once a day
-    expect(nextAfterFail(w, 7, "gone", 0, 0, 1)).toBe(20 * MINUTE); // sure of this one, not of what came before it
+    expect(nextAfterFail(w, 7, "gone", 0, { n: 1 })).toBe(20 * MINUTE); // sure of this one, not of what came before it
     expect([nextAfterFail(w, 9, "no_connection", 0), nextAfterFail(w, 9, "blocked", 0)]).toEqual([15 * MINUTE, HOUR]);
-    expect(nextAfterFail(w, 1, "slow_down", 0, 3 * DAY)).toBe(3 * DAY);
-    expect(nextAfterFail({ every: 10080 }, 9, "offline", 0)).toBe(7 * DAY);
+    expect(nextAfterFail(w, 1, "slow_down", 0, { retryAfter: 3 * DAY })).toBe(3 * DAY);
+    expect([downHours(24, "offline", 10080), nextAfterFail({ every: 10080 }, 9, "gone", 0)]).toEqual([1440, 7 * DAY]);
     expect([retryAfterMs("120", 0), retryAfterMs(undefined, 0), retryAfterMs("nonsense", 0)]).toEqual([120_000, 0, 0]);
   });
   it("wakes the computer only while something is watched", () => {

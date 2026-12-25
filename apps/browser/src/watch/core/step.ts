@@ -26,12 +26,12 @@ export const about = (w: Watch): WatchEvent["watch"] => ({ id: w.id, url: w.url,
 export const due = (w: Watch, at: number): number | null => (w.status === "on" ? at : null);
 
 /** The page could not be read, or not be judged. Nothing it said is remembered, so nothing that happened meanwhile is lost. */
-export function failed(w: Watch, code: ProblemCode, o: { now: number; ms: number; retryAfter?: number; to?: string }): Settled {
+export function failed(w: Watch, code: ProblemCode, o: { now: number; ms: number; retryAfter?: number; to?: string; power?: Power }): Settled {
   // No connection says nothing about the page, so it is no failure of the page's.
   const fails = w.fails + (code === "no_connection" ? 0 : 1), same = w.problem?.code === code ? w.problem : undefined, n = (same?.n ?? 0) + 1;
   const tell = code !== "no_connection" && !w.problem?.told && fails >= (lasting(code) ? TROUBLE_AFTER - 1 : TROUBLE_AFTER);
   const watch: Watch = {
-    ...w, fails, lastAt: o.now, nextAt: due(w, nextAfterFail(w, fails, code, o.now, o.retryAfter, n)),
+    ...w, fails, lastAt: o.now, nextAt: due(w, nextAfterFail(w, fails, code, o.now, { retryAfter: o.retryAfter, n, since: w.problem?.first, power: o.power })),
     problem: { code, since: same?.since ?? o.now, n, first: w.problem?.first ?? o.now, at: o.now, ...(o.to ? { to: o.to } : {}), ...(tell || w.problem?.told ? { told: true as const } : {}) },
   };
   return { watch, check: { at: o.now, result: "failed", problem: code, ms: o.ms }, events: tell && w.tell !== "off" ? [{ kind: "trouble", at: o.now, watch: about(w), problem: code }] : [] };
