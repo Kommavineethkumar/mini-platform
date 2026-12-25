@@ -338,11 +338,6 @@ textarea { resize: vertical; min-height: 64px; }
 .sys { display: flex; flex-wrap: wrap; gap: var(--sp-15); align-items: center; }
 .sys-label { flex-basis: 100%; margin-top: var(--sp-1); font-size: var(--fs-sm); }
 .sys.compact { flex-wrap: nowrap; flex: none; }
-.seg { display: inline-flex; padding: var(--sp-05); border-radius: var(--c-seg-r, var(--r-lg)); background: var(--c-seg-c, var(--fill2)); gap: var(--sp-05); flex: none; }
-.seg button { border: 0; background: none; height: var(--icon-hit); padding: 0 var(--sp-25); border-radius: var(--c-thumb-r, var(--r-md)); font-size: var(--fs-sm); }
-@media (hover: hover) { .seg button:not(.on):hover { background: var(--hover); } }
-.seg button:not(.on):active { background: var(--press); }
-.seg button.on { background: var(--tb-pill); box-shadow: var(--c-thumb-sh, var(--pill-shadow)); font-weight: var(--fw-semibold); }
 .actv { display: flex; flex-direction: column; gap: var(--sp-15); min-width: 0; }
 .actv.compact { flex-direction: row; align-items: center; flex: none; padding: var(--sp-05) var(--sp-1); border-radius: var(--r-xl); background: var(--fill); }
 .actv.compact .bar { width: 40px; }
@@ -675,8 +670,8 @@ fieldset.rc-panel { padding: 0; background: none; }
 
 /* Windows contrast themes take fills and shadows away, and here they were the only sign of what is on, open or running. */
 @media (forced-colors: active) {
-  .tb-btn, .tb-pill, .chip[role="option"], .sl-chip, .big-btn, .seg button, .pocket-k, .pocket-stop, .pocket-opt { border: 1px solid ButtonText; }
-  .tb-btn.on, .tb-btn.follow-toggle.on, .tb-pill.on, .chip.on, .chip.follow.on, .sl-chip.on, .seg button.on, .pocket-opt[aria-pressed="true"], .tb-btn.rc-stop, .tb-btn.pp-next:not(:disabled) { forced-color-adjust: none; border-color: Highlight; background: Highlight; color: HighlightText; }
+  .tb-btn, .tb-pill, .chip[role="option"], .sl-chip, .big-btn, .pocket-k, .pocket-stop, .pocket-opt { border: 1px solid ButtonText; }
+  .tb-btn.on, .tb-btn.follow-toggle.on, .tb-pill.on, .chip.on, .chip.follow.on, .sl-chip.on, .pocket-opt[aria-pressed="true"], .tb-btn.rc-stop, .tb-btn.pp-next:not(:disabled) { forced-color-adjust: none; border-color: Highlight; background: Highlight; color: HighlightText; }
   .m-tabs button.on { border-top: 3px solid Highlight; }
   .panel, .notice, .rh-pad, .rc-card, .pp-notes, .sl-item, .actv { border: 1px solid CanvasText; }
   .tb, .modal, .pair-card, .ms-group, .deck-sec, .stepper button { border: 1px solid CanvasText; }

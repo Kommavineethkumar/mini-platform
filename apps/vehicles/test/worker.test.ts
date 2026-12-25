@@ -163,7 +163,7 @@ describe("the widget", () => {
     await add("Activa");
     for (let i = 1; i <= 9; i++) await run("vehicles.paper.v1", { vehicle: "Activa", what: `Paper ${i}`, until: `2027-0${i}-01` });
     const w = await widget();
-    expect([w.items?.length, w.items?.[0]?.title, w.items?.[1]?.title, w.footer?.text]).toEqual([8, "Swift: Insurance", "Activa: Paper 1", "2 more"]);
+    expect([w.items?.length, w.items?.[0]?.title, w.items?.[1]?.title, (w as { value?: number }).value]).toEqual([8, "Swift: Insurance", "Activa: Paper 1", 10]);
   });
 });
 

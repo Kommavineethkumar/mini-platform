@@ -2,6 +2,7 @@
 // the same rules. The rules themselves are in the pure modules beside this file; storage is in store.ts.
 import { type LinkedItem, linkedItems, mineKey, parseLinkedAsk, whoAsksLinked } from "@mini/sdk/linked";
 import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
+import { isStill } from "@mini/sdk/undo";
 import type { LauncherAnswer, WidgetData } from "@mini/types";
 import {
   type CurrencyOut, currencyOut, type EntryOut, entryOut, type MonthOut, monthOut, findScreen, monthScreen, monthWidget, nameOf, previousMonth, savedWords, sayIn,
@@ -84,14 +85,14 @@ export type Actions = {
   "spending.month.v1": { input: { month?: string; limit?: number }; output: MonthOut };
   "spending.overview.v1": { input: { month?: string }; output: OverviewOut };
   "spending.search.v1": { input: { query: string; limit?: number }; output: { entries: EntryOut[]; count: number; total: number; currency: string; more: number } };
-  "spending.update.v1": { input: { id: string } & EntryFields; output: Omit<Saved, "undo"> & { /** Null when nothing changed. */ undo: Undo | null } };
+  "spending.update.v1": { input: { id: string; expected?: Record<string, unknown> } & EntryFields; output: Omit<Saved, "undo"> & { /** Null when nothing changed. */ undo: Undo | null } };
   "spending.categories.set.v1": { input: { entries: { id: string; category: string }[] }; output: { changed: number; message: string; undo?: Undo } };
   "spending.delete.v1": { input: { id: string }; output: Saved };
   "spending.restore.v1": { input: { id: string }; output: { entry: EntryOut; message: string; /** Left out where the entry was in Spending already. */ undo?: Undo } };
   "spending.linked.v1": { input: { prefix?: string }; output: { currency: string; entries: LinkedOut[] } };
   "spending.linked.update.v1": { input: { key: string; currency?: string; amount?: number; what?: string; date?: string; remove?: boolean }; output: { result: LinkedResult } };
   "spending.setup.v1": { input: Record<string, never>; output: SetupOut };
-  "spending.limit.set.v1": { input: { limit: number | null; category?: string }; output: { limit: number | null; category?: string; message: string; undo: Undo } };
+  "spending.limit.set.v1": { input: { limit: number | null; category?: string; expected?: Record<string, unknown> }; output: { limit: number | null; category?: string; message: string; undo: Undo } };
   "spending.currency.set.v1": { input: { currency: string }; output: { currency: CurrencyOut; undo: Undo | null } };
   "spending.category.save.v1": { input: { category?: string; name?: string; hidden?: boolean }; output: { category: CategorySetup; undo: Undo | null } };
   "spending.export.v1": { input: { month?: string }; output: { name: string; csv: string; rows: number } };
@@ -299,6 +300,9 @@ export default defineWorker<Actions>({
     const id = needId(input?.id);
     const move = input.date !== undefined && isDay(input.date) ? [monthOf(input.date)] : [];
     return onEntry(ctx, id, move, (d, was) => {
+      /** Its fields as `spending.update.v1` takes them. */
+      const fieldsOf = (x: Entry): EntryFields => { const o = entryOut(x, d.book); return { amount: o.amount, what: o.what, category: o.category, date: o.date, moneyBack: o.moneyBack, note: o.note ?? "" }; }, all = fieldsOf(was);
+      if (!isStill(input.expected, all)) throw refuse(`${nameOf(entryOut(was, d.book))} was changed again since, so it was left as it is.`, "conflict");
       const e = applyFields(was, input, d.book, true);
       // An imported entry that was edited is the person's own: undoing the import leaves it. What its row said is kept, so the
       // same file does not bring it in again.
@@ -306,10 +310,9 @@ export default defineWorker<Actions>({
       d.take(was);
       d.put(e);
       const before = entryOut(was, d.book), entry = entryOut(e, d.book);
-      const all: EntryFields = { amount: before.amount, what: before.what, category: before.category, date: before.date, moneyBack: before.moneyBack, note: before.note ?? "" };
       // Only what this changed, so what else is changed later stays.
-      const now: EntryFields = { ...entry, note: entry.note ?? "" }, back = Object.fromEntries(Object.entries(all).filter(([k, v]) => now[k as keyof EntryFields] !== v));
-      return { entry, message: saying("Saved", entry, e.amount, d.book), undo: !Object.keys(back).length ? null : { action: "spending.update.v1", input: { id, ...back }, title: `Put ${nameOf(before)} back as it was` } };
+      const now = fieldsOf(e), only = (f: EntryFields) => Object.fromEntries(Object.entries(f).filter(([k]) => now[k as keyof EntryFields] !== all[k as keyof EntryFields])), back = only(all);
+      return { entry, message: saying("Saved", entry, e.amount, d.book), undo: !Object.keys(back).length ? null : { action: "spending.update.v1", input: { id, ...back, expected: only(now) }, title: `Put ${nameOf(before)} back as it was` } };
     });
   },
 
@@ -417,13 +420,16 @@ export default defineWorker<Actions>({
       const limit = input.limit === null ? null : amountOf(input.limit, d.book.cash);
       const say = limit === null ? "No limit" : `A limit of ${plainMoney(limit, d.book.cash)} a month`;
       // The limit there was before, to go back to.
-      const undo = (was: number | null | undefined, name?: string): Undo => ({ action: "spending.limit.set.v1", input: { limit: was ? toDecimal(was, d.book.cash) : null, ...(name ? { category: name } : {}) }, title: `Put back the limit${name ? ` for ${name}` : ""}` });
+      const undo = (was: number | null | undefined, name?: string): Undo => ({ action: "spending.limit.set.v1", input: { limit: was ? toDecimal(was, d.book.cash) : null, ...(name ? { category: name } : {}), expected: { limit: input.limit } }, title: `Put back the limit${name ? ` for ${name}` : ""}` });
+      const asLeft = (now: number | null | undefined) => { if (!isStill(input.expected, { limit: now ? toDecimal(now, d.book.cash) : null })) throw refuse("The limit was changed again since, so it was left as it is.", "conflict"); };
       if (input.category === undefined) {
         const was = d.book.limit;
+        asLeft(was);
         d.book = { ...d.book, limit };
         return { limit: input.limit, message: `${say}.`, undo: undo(was) };
       }
       const cat = categoryOf(input.category, d.book), was = d.book.categories.find((c) => c.id === cat)?.limit;
+      asLeft(was);
       d.book = { ...d.book, categories: d.book.categories.map((c) => { if (c.id !== cat) return c; const { limit: _was, ...rest } = c; return limit === null ? rest : { ...rest, limit }; }) };
       const category = categoryName(d.book, cat);
       return { limit: input.limit, category, message: `${say} for ${category}.`, undo: undo(was, category) };

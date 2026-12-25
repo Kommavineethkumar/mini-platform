@@ -214,6 +214,38 @@ describe("debrief draft, calm by default", () => {
     root.remove();
   });
 
+  it("the keyboard goes to the step a press led to, never to its Share or to the page", async () => {
+    const { p } = fake({ members: async () => [] });
+    const root = await mount(p);
+    const push = async (label: string) => { const b = must([...root.querySelectorAll("button")].find((x) => x.textContent?.trim() === label)); b.focus(); await act(() => b.click()); await flush(); };
+    const at = () => document.activeElement?.getAttribute("aria-label") ?? document.activeElement?.textContent;
+    await type(must(root.querySelector("textarea")), TEXT);
+    await push("Make a draft from this text");
+    expect(at()).toBe("Draft debrief");
+    const project = must(root.querySelector<HTMLSelectElement>('select[aria-label="Project"]'));
+    await act(() => { project.value = "prj_1"; project.dispatchEvent(new Event("change", { bubbles: true })); });
+    await flush();
+    await push("Preview what will be shared");
+    expect(at()).toBe("Preview");
+    await push("Back to the draft");
+    expect(at()).toBe("Draft debrief");
+    await push("Discard draft");
+    expect(at()).toBe("Undo");
+    root.remove();
+  });
+
+  it("replacing a name says so, and goes back to the first box", async () => {
+    const { root } = await draft();
+    await act(() => head(root).click());
+    const box = (label: string) => must(root.querySelector<HTMLInputElement>(`[aria-label="${label}"]`));
+    for (const [label, v] of [["Heard as", "Priya"], ["Should be", "Pria"]] as const) await act(() => { box(label).value = v; box(label).dispatchEvent(new Event("input", { bubbles: true })); });
+    must(button(root, "Replace everywhere")).focus();
+    await act(() => { must(root.querySelector("form.deb-fix")).dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
+    expect(document.activeElement).toBe(box("Heard as"));
+    expect(must(root.querySelector('.deb-fix + [role="status"]')).textContent).toBe("“Priya” is now “Pria”.");
+    root.remove();
+  });
+
   it("reaches the name fix and the transcript switch through More options", async () => {
     const { root } = await draft();
     for (const label of ["Heard as", "Should be"]) expect(shown(root.querySelector(`[aria-label="${label}"]`))).toBe(false);

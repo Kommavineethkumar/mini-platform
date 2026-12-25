@@ -96,7 +96,7 @@ export function Debrief({ platform, handoffs: v, messages: said, asked, onAsked,
   const [s, st] = useSession(platform);
   const [pasted, setPasted] = useState("");
   const [projects, setProjects] = useState<Project[] | null>(null);
-  const [rename, setRename] = useState({ from: "", to: "" });
+  const [rename, setRename] = useState({ from: "", to: "" }), [renamed, setRenamed] = useState("");
   const [more, setMore] = useState(false);
   const d = st.draft;
   const none = projects?.length === 0;
@@ -181,8 +181,20 @@ export function Debrief({ platform, handoffs: v, messages: said, asked, onAsked,
     stepWas.current = step;
     if (root.current && step !== "page" && personActed()) settle(root.current, SETTLE_SM);
   }, [step]);
-  // The page went and left the draft it was opened over: the keyboard goes back into it.
   const draftEl = useRef<HTMLElement>(null);
+  // A press that ends a step takes its own button away. The keyboard goes to the step that came, never to a button in it: from
+  // Preview it landed on Share, past the words to check, where a key still held down shared them.
+  const inside = useRef(false);
+  useEffect(() => {
+    const on = (e: FocusEvent) => { inside.current = !!root.current?.contains(e.target as Node); };
+    document.addEventListener("focusin", on);
+    return () => document.removeEventListener("focusin", on);
+  }, []);
+  useLayoutEffect(() => {
+    if (step === "page" || step === "capturing" || !inside.current || (document.activeElement && document.activeElement !== document.body)) return;
+    (root.current?.querySelector<HTMLElement>(".deb-undo button") ?? root.current?.querySelector<HTMLElement>(".deb-step"))?.focus({ preventScroll: true });
+  }, [step]);
+  // The page went and left the draft it was opened over: the keyboard goes back into it.
   useEffect(() => { if (left && drafting) draftEl.current?.focus(); }, [left]);
   useEffect(() => setLeft(null), [d?.id]);
   const own = st.preview?.handoff ? v?.list.filter((h) => h.mine) ?? [] : [], oldest = own.length >= KEEP_MOST ? own[own.length - 1] : undefined;
@@ -264,7 +276,7 @@ export function Debrief({ platform, handoffs: v, messages: said, asked, onAsked,
         </section>
       )}
 
-      {st.phase === "transcribing" && <section class="vcard"><div class="state-row"><Spinner size={14} /><span>Working on your debrief…</span></div></section>}
+      {st.phase === "transcribing" && <section class="vcard deb-step" tabIndex={-1} aria-label="Making your draft"><div class="state-row"><Spinner size={14} /><span>Working on your debrief…</span></div></section>}
 
       {st.error && st.error.kind !== "taken" && (
         <Banner tone={st.error.kind === "unsupported" ? "warn" : "danger"} role="alert"
@@ -279,9 +291,9 @@ export function Debrief({ platform, handoffs: v, messages: said, asked, onAsked,
       {resting && (
         <>
           {st.phase === "published" && published && <Banner tone={waits ? "info" : "ok"} icon={waits ? "clock" : undefined} role="note">{sharedSaid(published, waits)} The recording and draft are gone.</Banner>}
-          {st.phase === "cancelled" && <p class="deb-said muted">{discarded(went)}{st.canUndo && <> <LinkButton size="inline" onClick={() => { s.undoCancel(); setLeft(null); requestAnimationFrame(() => draftEl.current?.focus()); }}>Undo</LinkButton></>}</p>}
+          {st.phase === "cancelled" && <p class="deb-said deb-undo muted">{discarded(went)}{st.canUndo && <> <LinkButton size="inline" onClick={() => { s.undoCancel(); setLeft(null); requestAnimationFrame(() => draftEl.current?.focus()); }}>Undo</LinkButton></>}</p>}
           {sentDraft && st.phase === "idle" && !pasted && <p class="deb-said muted" role="note">That draft is no longer here. What you sent is in the app you sent it to.</p>}
-          <section class="vcard">
+          <section class="vcard deb-step" tabIndex={-1} aria-label="Write a debrief">
             <div>
               <h2 class="title">Write a debrief</h2>
               <p class="sub">Say or type what happened. Voice sorts it into a summary, open questions and tasks. You check every line, then {team ? <>share it with <span dir="auto">{team.name}</span> or send it to another app.</> : apps ? "keep it as a note and tasks, or send it to another app." : "send it to another app or a team project."}</p>
@@ -305,7 +317,7 @@ export function Debrief({ platform, handoffs: v, messages: said, asked, onAsked,
       {!listFirst && list}
 
       {d && st.phase === "draft" && (
-        <section ref={draftEl} tabIndex={-1} class="vcard deb-draft" aria-label="Draft debrief">
+        <section ref={draftEl} tabIndex={-1} class="vcard deb-step deb-draft" aria-label="Draft debrief">
           <h2 class="sr-only">Draft debrief</h2>
           {fromBefore}
           <Field label="Title" value={d.title} onInput={(v) => s.setTitle(v)} />
@@ -349,11 +361,12 @@ export function Debrief({ platform, handoffs: v, messages: said, asked, onAsked,
               )}
 
               <Group title="Fix a name">
-                <form class="deb-fix" onSubmit={(e) => { e.preventDefault(); if (rename.from.trim() && rename.to.trim()) { s.renameTerm(rename.from, rename.to); setRename({ from: "", to: "" }); } }}>
+                <form class="deb-fix" onSubmit={(e) => { e.preventDefault(); if (rename.from.trim() && rename.to.trim()) { s.renameTerm(rename.from, rename.to); setRenamed(`“${rename.from.trim()}” is now “${rename.to.trim()}”.`); setRename({ from: "", to: "" }); /* Its button turns off with the boxes empty. */ e.currentTarget.querySelector("input")?.focus(); } }}>
                   <input class="inp" aria-label="Heard as" placeholder="Heard as" value={rename.from} onInput={(e) => setRename({ ...rename, from: (e.target as HTMLInputElement).value })} />
                   <input class="inp" aria-label="Should be" placeholder="Should be" value={rename.to} onInput={(e) => setRename({ ...rename, to: (e.target as HTMLInputElement).value })} />
                   <Button type="submit" disabled={!rename.from.trim() || !rename.to.trim()}>Replace everywhere</Button>
                 </form>
+                <div class="sr-only" role="status">{renamed}</div>
               </Group>
 
               <SettingRow title="Include the transcript" sub="Adds the checked lines above to what is sent, word for word." control={<Toggle label="Include the transcript in what is sent" on={d.keepTranscript} onChange={(v: boolean) => s.setKeepTranscript(v)} />} />
@@ -384,7 +397,7 @@ export function Debrief({ platform, handoffs: v, messages: said, asked, onAsked,
       )}
 
       {st.preview && ["previewing", "publishing", "publish_failed"].includes(st.phase) && (
-        <section ref={draftEl} tabIndex={-1} class="vcard" aria-label="Preview">
+        <section ref={draftEl} tabIndex={-1} class="vcard deb-step" aria-label="Preview">
           <div>
             <h2 class="title">{st.preview.handoff ? `Exactly what everyone in ${st.preview.project.name} will see` : `Exactly what ${st.preview.project.name} will receive`}</h2>
             <p class="sub">{st.preview.transcriptIncluded ? "The transcript text is included." : "The transcript is not included."} The recording is never shared.{st.preview.handoff && " Your name goes with it."}</p>

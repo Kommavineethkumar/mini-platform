@@ -1,6 +1,6 @@
 // What a person's own chores and the shared ones both draw: one chore beside the list or over it, the search above it, and the
 // messages that take a change back.
-import { Chip, EmptyPanel, Field, IconButton, markActed, Select, Sheet, ToastStack, useKeepFocus, useListMotion, type StackToast, textPx } from "@mini/kit";
+import { Chip, EmptyPanel, SearchField, IconButton, markActed, Select, Sheet, ToastStack, useKeepFocus, useListMotion, type StackToast, textPx } from "@mini/kit";
 import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Beside } from "./Beside";
@@ -86,7 +86,7 @@ export function FilteredList({ rows, places, added, above, held, openId, ...on }
   return (
     <>
       {(search || turns || places.length > 1) && <div class="ch-filters">
-        {search && <Field ariaLabel="Search chores" type="search" icon="search" placeholder="Search" value={query} onInput={setQuery} />}
+        {search && <SearchField label="Search chores" placeholder="Search" value={query} onInput={setQuery} />}
         {turns && <Chip pressed={mineOnly} onClick={() => setMineOnly(!mineOnly)}>Your turns</Chip>}
         {places.length > 1 && <Select ariaLabel="Place" width={textPx(140)} value={here} onChange={setPlace} options={[{ value: "", label: "All places" }, ...places.map((p) => ({ value: p, label: p }))]} />}
       </div>}

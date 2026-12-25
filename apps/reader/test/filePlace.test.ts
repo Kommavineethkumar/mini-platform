@@ -92,3 +92,13 @@ it("keeps what another window saved meanwhile, and only so many files", async ()
   expect(kept().map((k) => k.id)).toEqual([id(7), id(999)]);
   expect(readFiles([{ id: "x", page: 1, pages: 1, at: 1 }, { id: id(1), page: 9, pages: 3, at: 1 }, null])).toEqual([]);
 });
+
+it("can say on closing which page opening it again comes back to, and nothing for one left at its start", async () => {
+  const s = new ReaderSession();
+  await s.openFile(file("the manual"));
+  expect(s.comesBackAt()).toBe(0);
+  s.goto(9);
+  expect(s.comesBackAt()).toBe(9);
+  s.close();
+  expect(s.comesBackAt()).toBe(0);
+});

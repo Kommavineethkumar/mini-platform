@@ -1,7 +1,7 @@
 // @vitest-environment node
 // Make an app from a spreadsheet (core/fromSheet.ts, core/keptRows.ts): what a sheet becomes, its rows as records, and their way into
 // the installed app, once. docs/design/builder-from-sheet.md
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { rowTaker } from "../src/core/app/bring";
 import { kvRecordStore, RECORD_LIMITS, recordActions, recordTools, recordWorkerConfig, tablesOf } from "../src/core/app/records";
 import { appOf, askWith, kindsFor, nameFrom, NOT_SET, pastedSheet, planSheet, rowsOf, rowWords, type SheetPlan } from "../src/core/fromSheet";
@@ -122,7 +122,11 @@ describe("the rows", () => {
     for (const text of files) expect(text).not.toMatch(/Schraube/);
   });
   it("show in the preview as the app keeps records", () => {
-    const seed = previewRows(html, holdRows(partsOf(rows) ?? [], spec.main, "x", "sheet-12345678"));
+    const held = holdRows(partsOf(rows) ?? [], spec.main, "x", "sheet-12345678");
+    const seed = previewRows(html, held);
+    vi.useFakeTimers({ now: Date.now() + 5_000 });
+    expect(previewRows(html, held), "the same rows a while later").toEqual(seed);
+    vi.useRealTimers();
     expect(Object.keys(seed)).toHaveLength(24);
     expect(Object.values(seed)[0]).toMatchObject({ artikel: "Schraube M0", id: "row0" });
     // A change to the app since: a field that is gone is left out, and with the list gone nothing shows.

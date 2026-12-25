@@ -62,9 +62,9 @@ const FILES: Record<string, string> = { "Contracts/Lease.md": "# Lease\n", "Cont
 const settle = async (ms = 0) => { for (let i = 0; i < 6; i++) await act(async () => { await new Promise((done) => setTimeout(done, ms / 6)); }); };
 const tell = async (event: string, value: unknown) => { await act(async () => { for (const fn of sdk.listeners.get(event) ?? []) fn(value); }); await settle(); };
 const changed = async () => { await tell("storage.changed", { key: markKey("x"), workspace: "fixture" }); await settle(150); };
-async function mount(on = true, marks: Record<string, object> = {}) {
+async function mount(on = true, marks: Record<string, object> = {}, files = FILES) {
   sdk.settings = on ? { labsFlags: true } : {};
-  disk.fake = fakeCtx(FILES);
+  disk.fake = fakeCtx(files);
   (disk.fake.ctx as { settings: unknown }).settings = sdk.settings;
   for (const [path, mark] of Object.entries(marks)) disk.fake.store.set(markKey(path), { path, kind: "file", mark: "rose", at: 1, ...mark });
   await act(() => render(<App />, root));
@@ -153,6 +153,18 @@ it("the page: by day and by mark, one mark at a time, Done with Undo, and back",
   expect(root.querySelector(".preview-title h2")?.textContent).toBe("Bill.csv"); expect(page()).not.toBeNull();
   await act(() => { page()?.querySelector("button")?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); }); await settle(20);
   expect(page()).toBeNull(); expect(document.activeElement?.getAttribute("aria-label")).toBe("More");
+});
+
+it("the button for more marks goes with the last of them, and the keyboard goes on to the first it brought", async () => {
+  const old = Array.from({ length: 205 }, (_, i) => `Old/${i}.md`);
+  await mount(true, Object.fromEntries(old.map((path) => [path, {}])), Object.fromEntries(old.map((path) => [path, "x"])));
+  await openPage();
+  const more = button("Show 5 more", page());
+  more?.focus();
+  await act(() => { more?.click(); }); await settle(20);
+  const rows = page()?.querySelectorAll(".flag-open");
+  expect(rows).toHaveLength(205);
+  expect(document.activeElement).toBe(rows?.[200]);
 });
 
 it("a file that went elsewhere is said, found by its name and size, and that can be taken back", async () => {

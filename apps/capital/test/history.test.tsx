@@ -78,10 +78,12 @@ describe("HistoryList", () => {
     if (!input) throw new Error("no search");
     await act(() => { document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "/", bubbles: true })); });
     expect(document.activeElement).toBe(input);
+    const said = host.querySelector('[role="status"]');
+    expect(said?.textContent).toBe("");
     await act(() => { input.value = "chapter"; input.dispatchEvent(new Event("input", { bubbles: true })); });
     expect(host.querySelectorAll("article")).toHaveLength(1);
     expect(host.querySelector("mark")?.textContent).toBe("chapter");
-    expect(host.querySelector('[role="status"]')?.textContent).toBe("1 of 4 hours");
+    expect(said?.textContent).toBe("1 of 4 hours");
     await act(() => { input.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
     expect(input.value).toBe("");
     expect(host.querySelectorAll("article")).toHaveLength(4);

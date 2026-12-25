@@ -1,6 +1,6 @@
 // The costs and payments in their days. The whole list is one stop for Tab: the arrow keys move from entry to entry, Enter opens
 // one, Delete deletes it (with an undo).
-import { Button, EmptyPanel, Field, Icon, ListRow, listStep, MenuItem, Popover, useKeepFocus, useListMotion } from "@mini/kit";
+import { Button, EmptyPanel, SearchField, Icon, ListRow, listStep, MenuItem, Popover, useKeepFocus, useListMotion } from "@mini/kit";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { dayName, dayTitle } from "./days";
 import { useChanged } from "./motion";
@@ -74,7 +74,7 @@ export function EntryList({ desk, group: g, newest, fixed, onOpen, onRemove, onS
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: the arrow keys move between the buttons inside; nothing here is pressed
     <div ref={box} class="days" onKeyDown={onKeyDown}>
-      {(rows.length >= SEARCH_FROM || query) && <Field ariaLabel="Search costs" type="search" icon="search" placeholder="Search" value={query} onInput={setQuery} />}
+      {(rows.length >= SEARCH_FROM || query) && <SearchField label="Search costs" placeholder="Search" value={query} onInput={setQuery} />}
       {/* Always there, so that a screen reader hears it change. */}
       <p class={comesTo ? "found muted" : "sr-only"} role="status">{comesTo}</p>
       {!found.length && <EmptyPanel size="compact" icon="search" announce title={`Nothing found for “${query.trim()}”`} action={{ label: "Show all", onClick: () => setQuery("") }} />}

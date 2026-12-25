@@ -712,7 +712,8 @@ function Stage({ live, ask, log, turnNo, meId, canStop, onStop, benchName, pins,
       )}
       {repeated.size > 0 && <p id={groupedFeedbackId} class="tg-note muted">Feedback is grouped when parts have the same type and label.</p>}
       {rows.length > 0 && (
-        <ol class="tg-sketch" aria-label={current?.app ? `Sketch of ${current.app}` : "Sketch of the app"} aria-describedby={repeated.size ? groupedFeedbackId : undefined}>
+        // With no part to press in it, the sketch itself takes focus so the keyboard can scroll it.
+        <ol class="tg-sketch" tabIndex={onPart ? undefined : 0} aria-label={current?.app ? `Sketch of ${current.app}` : "Sketch of the app"} aria-describedby={repeated.size ? groupedFeedbackId : undefined}>
           {rows.map((r) => {
             // With reduced motion nothing is new or gone to the eye: parts are simply there, and gone ones are not drawn at all.
             if (!full && r.state === "gone") return null;

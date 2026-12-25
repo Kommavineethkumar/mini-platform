@@ -116,6 +116,16 @@ it("keeps the draft editable with no workspace folder and cancels Save without w
   assertDraft("keep me", "Selection");
 });
 
+it("takes the keyboard to the button that sets up a folder, and lets nothing under it take Tab", async () => {
+  vi.mocked(mini.fs.list).mockRejectedValueOnce({ code: "forbidden", message: "no folder is available for this app" });
+  await open({});
+  await vi.waitFor(() => expect(document.activeElement?.closest(".ed-blocker")).toBeTruthy());
+  expect(document.activeElement?.textContent).toBe("Set up a folder");
+  const under = [...root.querySelectorAll("button")].filter((b) => !b.closest(".ed-blocker") && b.tabIndex >= 0);
+  expect(under.length).toBeGreaterThan(0);
+  expect(under.filter((b) => !b.closest("[inert]"))).toEqual([]);
+});
+
 it("retains the draft and reports a create conflict without overwriting the file", async () => {
   vi.mocked(mini.cap).mockRejectedValueOnce(new Error("File already exists"));
   await open({ draft: { text: "keep me", title: "Selection" } });

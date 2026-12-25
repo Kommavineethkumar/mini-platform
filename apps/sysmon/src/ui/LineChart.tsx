@@ -126,7 +126,8 @@ export function LineChart({ times, series, format, floor, axisEnd = niceMax, lab
   return (
     <div class="lc" ref={wrap} onPointerEnter={cacheRect} onPointerLeave={() => { rectRef.current = null; clearHover(); }}>
       {/* biome-ignore lint/a11y/noNoninteractiveElementToInteractiveRole: the arrows, Home and End step through the samples, so it is a slider, not a still image. */}
-      <svg viewBox={`0 0 ${w} ${height}`} width={w} height={height} role="slider" tabIndex={0} aria-label={`${label}. Use the arrow keys to read each sample.`}
+      {/* biome-ignore lint/a11y/useFocusableInteractive: it takes focus; an SVG element needs the attribute in lower case, which the check does not read. */}
+      <svg viewBox={`0 0 ${w} ${height}`} width={w} height={height} role="slider" tabindex={0} aria-label={`${label}. Use the arrow keys to read each sample.`}
         aria-valuemin={0} aria-valuemax={100} aria-valuenow={stop?.pct ?? 100} aria-valuetext={stop?.text ?? "Latest sample"}
         onPointerMove={(e) => move(e.clientX)} onKeyDown={key as never} onBlur={clearHover}>
         {grid.map((g, i) => (

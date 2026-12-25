@@ -274,6 +274,7 @@ export function SkillsSheet({ c, s }: { c: Controller; s: UiState }) {
       <WaitingSkills c={c} skills={waiting} read={sheet.read} busy={busy} />
       {waiting.length > 0 && skills.length > 0 && <div class="skill-head">Ready to use</div>}
       {skills.length > FIRST_ROWS && <Field label="Filter skills" value={filter} onInput={(v: string) => setFilter(v)} placeholder="Type a name or a word" />}
+      <span class="visually-hidden" role="status">{q ? `${found.length} skill${found.length === 1 ? "" : "s"} found` : ""}</span>
       {sheet.loading && !skills.length ? (
         <div style={{ display: "flex", justifyContent: "center", padding: "var(--sp-6)" }}><Spinner size={16} /></div>
       ) : !skills.length && !waiting.length && !off.length ? (
