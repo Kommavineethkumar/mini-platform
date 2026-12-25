@@ -278,7 +278,7 @@ describe("task sheet comments", () => {
     await act(() => post.click());
     expect(request.mock.calls.filter(c => c[0] === "POST")).toEqual([["POST", "/tasks/t1/comments", { body, via: undefined, parentId: first.id }]]);
     await act(async () => { await vi.advanceTimersByTimeAsync(20); });
-    expect(went?.textContent).toBe("Comment posted");
+    expect(went?.textContent).toBe("Reply posted");
   });
 
   const sharedTask: Task = { ...task, projectId: "p1" };
