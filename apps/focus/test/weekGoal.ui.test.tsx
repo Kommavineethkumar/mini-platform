@@ -1,9 +1,13 @@
 // @vitest-environment happy-dom
 // A goal for the week: setting it, the line, the opened week, the way back, and its place beside what else stands under the timer.
+import { homeOf } from "@mini/types/region";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { host } from "./labHost";
+
+// Weeks begin on Monday where these are read, whatever this computer says.
+Object.assign(globalThis, { miniHome: homeOf({ country: "GB" }) });
 
 vi.mock("@mini/sdk", async () => ({ mini: (await import("./labHost")).host.mini }));
 const { App } = await import("../src/App");

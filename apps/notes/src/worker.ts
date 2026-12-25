@@ -34,7 +34,8 @@ import { MEETING_KEY } from "./meeting/record";
 import { teamMeetingId } from "./meeting/team";
 import { openAnswer, openAsk, openTodos, type OpenTodo } from "./todos/list";
 import { appendAsk, appendPut, foldName, foldedTitle, newRunningNote, notYetIn } from "./append";
-import { NOTE_GONE, ONLY_READ, addedLines, linesHint, markOf, takeOut, undoAppend } from "./appendUndo";
+import { NOTE_GONE, ONLY_READ, addedLines, linesHint, takeOut, undoAppend } from "./appendUndo";
+import { markOf } from "./mark";
 import { copiedText, copyAsk } from "./copyNote";
 import { type UnchangedNote, unchangedAnswer, unchangedAsk, unchangedIn } from "./unchanged";
 import { backupAsk, backupPage } from "./backup";
@@ -861,7 +862,7 @@ const worker: WorkerActions<NotesActions> = withWholeText(defineWorker<NotesActi
       const left = takeOut(cur.text, added, cur.updatedAt === added.updatedAt);
       if ("why" in left) throw Object.assign(new Error(left.why), { code: "conflict" });
       try {
-        const { note, undo } = await worker["notes.update.v1"]({ id, text: left.text, expectedUpdatedAt: cur.updatedAt, ...(input.expectedWorkspace === undefined ? {} : { expectedWorkspace: input.expectedWorkspace }) }, ctx);
+        const { note, undo } = await worker["notes.update.v1"]({ id, text: left.text, expectedUpdatedAt: cur.updatedAt, ...(input.expectedWorkspace === undefined ? {} : { expectedWorkspace: input.expectedWorkspace }), keepVersion: true }, ctx);
         return { note, removed: true, ...(undo ? { undo } : {}) };
       } catch (e) {
         if ((e as Error)?.message !== CHANGED_SINCE || attempt === APPEND_ATTEMPTS) throw e;
@@ -1052,9 +1053,10 @@ const worker: WorkerActions<NotesActions> = withWholeText(defineWorker<NotesActi
     if (!cur) throw Object.assign(new Error("That note is no longer here."), { code: "not_found" });
     if (isTrashed(cur)) throw inTrash(IN_TRASH);
     const left = withoutTodo(cur.text, input);
-    if (left.bare) await worker["notes.delete.v1"]({ id, expectedUpdatedAt: cur.updatedAt, expectedWorkspace: input.expectedWorkspace }, ctx);
-    else await worker["notes.update.v1"]({ id, text: left.text, expectedUpdatedAt: cur.updatedAt, expectedWorkspace: input.expectedWorkspace }, ctx);
-    return { removed: true };
+    const { undo } = left.bare
+      ? await worker["notes.delete.v1"]({ id, expectedUpdatedAt: cur.updatedAt, expectedWorkspace: input.expectedWorkspace }, ctx)
+      : await worker["notes.update.v1"]({ id, text: left.text, expectedUpdatedAt: cur.updatedAt, expectedWorkspace: input.expectedWorkspace, keepVersion: true }, ctx);
+    return { removed: true, ...(undo ? { undo } : {}) };
   },
 
   async "notes.launcher.search.v1"(input, ctx) {
@@ -1077,7 +1079,7 @@ const worker: WorkerActions<NotesActions> = withWholeText(defineWorker<NotesActi
     if (!cur) throw noNote(id);
     mayChange(cur, ctx);
     if (isTrashed(cur)) throw inTrash(IN_TRASH);
-    if (input.expectedUpdatedAt !== undefined && input.expectedUpdatedAt !== cur.updatedAt) throw changedSince();
+    if (input.expectedUpdatedAt !== undefined && input.expectedUpdatedAt !== cur.updatedAt && (input.expectedMark === undefined || markOf(cur.text) !== input.expectedMark)) throw changedSince();
     const rev = (await revs.get(ctx, id, input.expectedWorkspace)).find((r) => r.id === revisionId);
     if (!rev) throw Object.assign(new Error("That revision is no longer kept. Notes keeps the last 10 versions of each note."), { code: "not_found" });
     if (rev.text === cur.text) return { note: view(cur), restored: false };

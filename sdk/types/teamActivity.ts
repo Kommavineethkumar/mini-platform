@@ -15,6 +15,7 @@ export const DID_KEPT = 2;
 /** What Mini itself says was done, beside what apps say (`mini.shared.did`). */
 export const DID_SHELF = "put it on the team shelf";
 export const DID_ITS_DISCUSSION = "resolved its discussion";
+export const DID_STOPPED = "stopped sharing it";
 export const didHandOver = (to: string): string => parseDid(`handed it to ${to}`) ?? "handed it over";
 
 /** What one person last did to one item. */
@@ -35,6 +36,13 @@ export interface ActivityEntry extends SharedItem {
 export const activityId = (app: string, key: string, person: string): string => shortHash(`${app}\u0000${key}\u0000${person}`);
 
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
+
+/**
+ * What stands in the room where a person took an item of theirs back (`mini.shared.gone`), under the item's `discussionEntryId`: every
+ * line about it with a lower `seq` counts no more. It says neither which item nor what it was called.
+ */
+export const TAKEN_BACK = { v: 1, taken: true } as const;
+export const isTakenBack = (value: unknown): boolean => isObj(value) && value.v === 1 && value.taken === true;
 
 /** An entry as a teammate wrote it, or null when any part that matters is not usable. */
 export function parseActivity(e: CoreEntry): ActivityEntry | null {

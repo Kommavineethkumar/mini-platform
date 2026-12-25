@@ -17,7 +17,7 @@ export interface TeamHost {
   /** When the person last read what was said about each of their apps, by its key, kept on this device. */
   teamSeen?: { get(): Promise<unknown>; set(v: Record<string, number>): Promise<void> };
   /** `mini.shared`. Absent outside Mini. */
-  shared?: Pick<MiniShared, "show" | "onOpen"> & Partial<Pick<MiniShared, "handOver" | "onInfo" | "did">>;
+  shared?: Pick<MiniShared, "show" | "onOpen"> & Partial<Pick<MiniShared, "handOver" | "onInfo" | "did" | "gone">>;
 }
 
 /** How long something that was just done waits for its app to be the one on screen. */
@@ -99,7 +99,7 @@ export function useTeamApps(host: TeamHost, open: string | undefined, viewing: s
     const wait = setTimeout(() => {
       void Promise.all([host.teamApps?.() ?? null, host.teamSeen?.get().catch(() => null)]).then(([opened, kept]) => {
         if (gone) { opened?.close(); return; }
-        const told = opened && tellingTeam(opened, tell);
+        const told = opened && tellingTeam(opened, tell, (k) => { if (soon.current?.key === k) soon.current = undefined; host.shared?.gone?.(k); });
         mine = opened;
         // What was read while this was on its way stays read.
         setSeen((now) => ({ ...readSeen(kept), ...now }));
