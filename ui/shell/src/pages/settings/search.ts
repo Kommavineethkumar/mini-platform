@@ -26,6 +26,8 @@ const labWords = (() => {
   const words = (ids: readonly string[]) => ids.flatMap((id) => LAB_WORDS[id] ?? []);
   return { first: words([...Object.keys(LAB_WORDS).filter((id) => !known.has(id)), ...front]), then: words(rest) };
 })();
+/** A lab's word -> the first of its words, which is the name on its row or close to it. */
+const LAB_SAYS: ReadonlyMap<string, string> = new Map(Object.values(LAB_WORDS).flatMap((list) => list.map((w) => [w, list[0]] as const)));
 const lowered = (words: Readonly<Record<string, string>>) => Object.fromEntries(Object.entries(words).map(([w, row]) => [w.toLowerCase(), row]));
 
 export interface SettingsHit { value: string; label: string; icon: string; match?: string; /** The row to scroll to and light up once the section is open. */ row?: string; score: number }
@@ -182,10 +184,13 @@ export function searchSettings(sections: readonly SearchableSection[], q: string
     // An experiment's name is often an everyday word ("Pair"), so the settings that mean it come before the experiment.
     const share = s.value === "labs" ? 0.7 : 0.9;
     const same = (k: string) => k.toLowerCase() === query.toLowerCase();
+    // The name on the row it opens has the words typed, so a person sees why it is here: "Your own templates" for "template", not "Welcome home".
+    const says = (k: string) => ((s.value === "labs" ? LAB_SAYS.get(k) : NAME_NOW.get(k)) ?? k).toLowerCase().includes(query.toLowerCase());
     for (const k of kws) {
       const sc = Math.round(score(k) * share);
       // As good as another one, but the very words typed ("run tests"): those are the ones meant.
-      if (sc > best.score || (sc > 0 && sc === best.score && same(k) && !!best.match && !same(best.match))) best = { score: sc, match: k };
+      const tie = sc > 0 && sc === best.score && best.match;
+      if (sc > best.score || (tie && !same(tie) && (same(k) || (says(k) && !says(tie))))) best = { score: sc, match: k };
     }
     // A nav word that names no row ("history") only says why the section is here, so it is not shown as if it were a setting.
     const navOnly = best.match && !(s.keywords ?? SECTION_KEYWORDS[s.value] ?? []).includes(best.match) && !ROW_IDS[s.value]?.[best.match.toLowerCase()];

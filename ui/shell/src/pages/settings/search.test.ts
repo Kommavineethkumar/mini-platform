@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { LAB_WORDS } from "../../state/labWords";
 import { sectionEntries } from "./nav";
 import { closeness, markRange, nearSettings, noSettingFor, ROW_IDS, SECTION_KEYWORDS, searchSettings, slips, stepIndex } from "./search";
 
@@ -15,6 +16,10 @@ const SECTIONS = [
 ];
 
 describe("searchSettings", () => {
+  it("opens the experiment whose own name has the word, before one that only leads to it", () => {
+    const [hit] = searchSettings([{ value: "labs", label: "Labs", icon: "zap" }], "template");
+    expect(LAB_WORDS[hit?.row?.replace("lab-", "") ?? ""]?.[0]).toMatch(/template/i);
+  });
   it("opens the setting itself, not a button or an experiment that shares its word", () => {
     const all = [...SECTIONS, { value: "relay", label: "Use Mini remotely", icon: "link" }, { value: "labs", label: "Labs", icon: "zap" }];
     expect(searchSettings(all, "remote access")[0]).toMatchObject({ value: "relay", row: "relay-status" });
