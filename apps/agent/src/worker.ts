@@ -571,8 +571,7 @@ async function caller(ctx: WorkerCtx): Promise<{ engine: MemoryEngine; c: Caller
   // The person's own sheet always works; everyone else (the agent, another app, a bot) stops where the person turned memory off here.
   if (who.author !== "person" && !(await memoryEnabled(platform.store, { project: mctx.project }))) throw invalid("Memory is off here.");
   // Where the person's day ends, for the daily digests: the zone their device last reported, else this runtime's.
-  const deviceTz = await store.kv.get<number>(DEVICE_TZ_KEY).catch(() => undefined);
-  const tz = typeof deviceTz === "number" ? deviceTz : -new Date().getTimezoneOffset();
+  const tz = await personOffsetMinutes(store.kv);
   return { engine: new MemoryEngine({ kv: platform.store, person: platform.personStore, config: cfg.memoryConfig, tz }), c: { who, ctx: mctx } };
 }
 
@@ -764,6 +763,7 @@ async function askTurn(ctx: WorkerCtx, input: AskInput, o: AskInternal, progress
       if (ctx.widgets) void runsNow(undefined, ctx).then((d) => ctx.widgets?.update("runs", d)).catch(() => undefined);
     },
     options: {
+      tzOffsetMinutes: await personOffsetMinutes(platform.store),
       control,
       ...(live ? { saveWords: true } : {}),
       cause: o.cause,
@@ -1042,6 +1042,7 @@ async function runDelegate(ctx: WorkerCtx, input: DelegateInput): Promise<Delega
     onRun: (run) => control.bind(run.id),
     text: task,
     options: {
+      tzOffsetMinutes: await personOffsetMinutes(platform.store),
       control,
       childDepth: parentRun ? 1 : 0,
       childRootRunId: parentRun || undefined,
@@ -1866,6 +1867,7 @@ async function headlessBotRun(ctx: WorkerCtx, bot: Conversation, chatId: string,
     mustExist: true,
     signal: ac.signal,
     options: {
+      tzOffsetMinutes: await personOffsetMinutes(platform.store),
       memoryConfig: cfg.memoryConfig,
       context: { workspace: ctx.context?.workspace, project: ctx.context?.project, org: ctx.context?.org, ...(await backgroundRoomFields(platform.store)) },
       // every work run is held to Ask, whatever the bot or the settings say (the loop holds its chat to it too)
@@ -2653,6 +2655,7 @@ export default {
     const used = await ctx.cap("model", "models", {}).then((m) => modelFor(asModels(m), provider, modelId)).catch(() => undefined), contextWindow = used?.contextWindow;
     const stepCap = conv.botMaxSteps ? clampInt(conv.botMaxSteps, 1, 200, 100) : Math.min(100, cfg.maxSteps);
     const baseOpts: Partial<RunOptions> = {
+      tzOffsetMinutes: await personOffsetMinutes(platform.store),
       mode: effectiveMode(cfg.mode, undefined, conv),
       provider,
       model: modelId,
@@ -3358,7 +3361,10 @@ async function documentHost(ctx: WorkerCtx): Promise<DocumentHost> {
   };
 }
 
-/** Minutes east of UTC where the person is: the zone their views last reported, else this runtime's. */
+/**
+ * Minutes east of UTC where the person is: the zone their views last reported, else this runtime's. Every run that no window started
+ * takes it too: without it a bot that runs at five in the morning in India would take today for yesterday.
+ */
 async function personOffsetMinutes(kv: { get<T>(key: string): Promise<T | undefined> }): Promise<number> {
   const v = await kv.get<unknown>(DEVICE_TZ_KEY).catch(() => undefined);
   return typeof v === "number" && Number.isFinite(v) ? v : -new Date().getTimezoneOffset();

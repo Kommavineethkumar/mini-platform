@@ -2,6 +2,7 @@
 // stays stable and cacheable) and, per turn, the few items that match the message, added to the model's copy of the latest
 // user message and never saved in the chat. Both are fenced and labelled as data, and both are budgeted in tokens.
 import type { MemoryConfig } from "./config";
+import { dayLabel as day } from "./digest";
 import { tokenEstimate } from "./text";
 import { pageTask, readFrom, unconfirmed } from "./upkeep";
 import type { MemoryContext, MemoryItem, ScopeKind } from "./types";
@@ -11,13 +12,12 @@ const ORDER: ScopeKind[] = ["person", "workspace", "project", "chat"];
 /** A closing tag inside a note cannot end the fence. */
 const fence = (s: string) => s.replace(/<\/?\s*memory/gi, "<\\memory");
 
-const day = (t: number) => new Date(t).toISOString().slice(0, 10);
 
-/** One item as the model reads it. */
-export function line(i: MemoryItem): string {
+/** One item as the model reads it. `tz`: minutes east of UTC where the person is. */
+export function line(i: MemoryItem, tz = 0): string {
   // The outcome of a task that read a page may be the page's words: said to exist, and read only when it is asked for.
   const outcome = !i.detail ? "" : pageTask(i) ? ` → (its outcome came from ${readFrom(i)}; agent.memory.recall.v1 has it)` : ` → ${i.detail}`;
-  const body = i.type === "episode" ? `${i.text}${outcome} (${day(i.createdAt)})` : i.text;
+  const body = i.type === "episode" ? `${i.text}${outcome} (${day(i.createdAt, tz)})` : i.text;
   return `- [${i.type}${i.scope === "person" ? "" : ` · ${i.scope}`}${unconfirmed(i) ? ` · ${UNCONFIRMED}` : ""}${i.conflictWith?.length ? ` · ${DISPUTED}` : ""}] ${fence(body)}`;
 }
 
@@ -72,7 +72,7 @@ export function coreBlock(items: MemoryItem[], cfg: MemoryConfig, canWrite: bool
 }
 
 /** The per-turn block: what matched the message, within `cfg.retrievalTokens` and `cfg.retrievalK`. */
-export function retrievedBlock(hits: { item: MemoryItem; score: number }[], cfg: MemoryConfig, skip: Set<string>): Injected {
+export function retrievedBlock(hits: { item: MemoryItem; score: number }[], cfg: MemoryConfig, skip: Set<string>, tz = 0): Injected {
   const lines: string[] = [];
   const ids: string[] = [];
   let used = 40;
@@ -83,7 +83,7 @@ export function retrievedBlock(hits: { item: MemoryItem; score: number }[], cfg:
       omitted++;
       continue;
     }
-    const l = line(h.item);
+    const l = line(h.item, tz);
     const cost = tokenEstimate(l);
     if (used + cost > cfg.retrievalTokens) {
       omitted++;
@@ -124,14 +124,14 @@ export interface PublicItem {
 }
 
 /** An item as an action returns it: no origin, chat links or internals. */
-export function publicItem(i: MemoryItem, ctx?: MemoryContext): PublicItem {
+export function publicItem(i: MemoryItem, ctx?: MemoryContext, tz = 0): PublicItem {
   void ctx;
   return {
-    id: i.id, type: i.type, scope: i.scope, text: i.text, ...(i.detail ? { detail: i.detail } : {}), status: i.status, pinned: i.pinned, by: i.author, when: day(i.createdAt),
+    id: i.id, type: i.type, scope: i.scope, text: i.text, ...(i.detail ? { detail: i.detail } : {}), status: i.status, pinned: i.pinned, by: i.author, when: day(i.createdAt, tz),
     source: { kind: i.source.kind, ...(i.source.runId ? { runId: i.source.runId } : {}), ...(i.source.chatId ? { chatId: i.source.chatId } : {}), ...(i.source.web?.length ? { sites: i.source.web } : {}) },
-    ...(i.why ? { why: i.why } : {}), ...(unconfirmed(i) || pageTask(i) ? { unconfirmed: true as const } : {}), ...(i.conflictWith?.length ? { conflictsWith: i.conflictWith } : {}), ...(i.type === "episode" && i.expiresAt ? { keptUntil: day(i.expiresAt) } : {}),
+    ...(i.why ? { why: i.why } : {}), ...(unconfirmed(i) || pageTask(i) ? { unconfirmed: true as const } : {}), ...(i.conflictWith?.length ? { conflictsWith: i.conflictWith } : {}), ...(i.type === "episode" && i.expiresAt ? { keptUntil: day(i.expiresAt, tz) } : {}),
     ...(i.aliases?.length ? { aliases: i.aliases } : {}), ...(i.about ? { about: { kind: i.about.kind, name: i.about.name } } : {}),
-    ...(i.digest ? { digest: { period: i.digest.period, from: day(i.digest.from), to: day(i.digest.to - 1) } } : {}),
+    ...(i.digest ? { digest: { period: i.digest.period, from: day(i.digest.from, tz), to: day(i.digest.to - 1, tz) } } : {}),
   };
 }
 
