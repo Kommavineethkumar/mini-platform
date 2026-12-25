@@ -144,6 +144,6 @@ export function placeToWrite(text: string): number {
   if (!head) return text.length;
   const from = head.index + head[0].length, next = /^#{1,6} /m.exec(text.slice(from + 1));
   const said = text.slice(from, next ? from + 1 + next.index : text.length).trimEnd().length;
-  // Nothing there yet: past the empty line that keeps the heading apart.
-  return said ? from + said : Math.min(text.length, from + 2);
+  // Nothing there yet: the first of the two empty lines, so that one is left before the next heading.
+  return from + (said || Math.min(1, text.length - from));
 }

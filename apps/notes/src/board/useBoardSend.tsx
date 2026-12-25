@@ -59,7 +59,7 @@ export function useBoardSend({ sel, note, draft, text, count, readOnly, workspac
   /** Open to-dos in the note. */
   count: number; readOnly: boolean; workspace: Ref<string | undefined>;
   flush: () => Promise<boolean>; tick: (todo: Todo, done: boolean) => Promise<string | null>;
-}): { start?: () => void; words: string; sheet: ComponentChildren } {
+}): { /** `button`: the one pressed, where it stays on screen. */ start?: (button?: HTMLElement) => void; /** Whether Board is here to add to; null while that is not known. */ here: boolean | null; words: string; sheet: ComponentChildren } {
   const noteId = sel.kind === "note" ? sel.id : null;
   const decisions = useMemo(() => (noteId ? decisionLines(text).length : 0), [noteId, text]), any = count + decisions > 0;
   const here = useBoardHere(noteId !== null && any, workspace.current);
@@ -75,10 +75,13 @@ export function useBoardSend({ sel, note, draft, text, count, readOnly, workspac
     const known = here || (here === false && (any || !(extractActionItemLines(draft).length + decisionLines(draft).length)));
     if (known && noteId && takeBoardAsk(noteId) && here) setOpen({ noteId, place: placeNow() });
   }, [asks, here, noteId, any]);
-  const close = () => { setOpen(null); setTimeout(focusMore, 0); };
+  // Closed, the keyboard is back on the button that opened it, or on More when a row of that menu did.
+  const from = useRef<HTMLElement | null>(null);
+  const close = () => { setOpen(null); setTimeout(() => { const b = from.current; from.current = null; if (b?.isConnected) b.focus({ preventScroll: true }); else focusMore(); }, 0); };
   return {
     words: boardWords(count > 0, decisions > 0),
-    start: here && noteId ? () => setOpen({ noteId, place: placeNow() }) : undefined,
+    here: any ? here : null,
+    start: here && noteId ? (button) => { from.current = button ?? null; setOpen({ noteId, place: placeNow() }); } : undefined,
     sheet: open && !gone && <Portal><Opened key={open.noteId} noteId={open.noteId} place={open.place} note={note} draft={draft} readOnly={readOnly} workspace={workspace} flush={flush} tick={tick} onClose={close} /></Portal>,
   };
 }
