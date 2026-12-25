@@ -41,7 +41,7 @@ function notes(r: ThingRow, today: string): string[] {
   const when = (day: string) => `${fullDate(day)}, ${aheadText(day, today)}`;
   if (r.gone) return [`Sold or gone since ${fullDate(r.gone)}`];
   return [
-    r.lent && `Lent to ${r.lent.to} since ${dateText(r.lent.since, today)}${r.lent.back ? `, back by ${dateText(r.lent.back, today)}` : ""}`,
+    r.lent && `Lent to ${r.lent.to} since ${dateText(r.lent.since, today)}${!r.lent.back ? "" : r.lent.back < today ? `, was due back ${dateText(r.lent.back, today)}` : r.lent.back === today ? ", due back today" : `, back by ${dateText(r.lent.back, today)}`}`,
     near(r.returnUntil, RETURN_DAYS) && `Return by ${when(r.returnUntil)}`,
     near(r.warrantyUntil, WARRANTY_DAYS) && `Warranty ends ${when(r.warrantyUntil)}`,
   ].filter((s): s is string => !!s);
