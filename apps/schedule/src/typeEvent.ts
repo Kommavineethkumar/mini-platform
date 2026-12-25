@@ -62,6 +62,12 @@ const ON = "(?:\\b(?:on|starting|beginning|from)\\s+)*";
 /** Not the start of a possessive or a longer word: "Friday's plan" is a title. */
 const WORD_END = "(?![\\w'’])";
 const HOUR = "h|hrs?|hours?", MIN = "mins?|minutes?";
+/** "Remind me 10 minutes before": no part of the title, and its minutes are not how long the event is. "Remind me to call Sam" stays. */
+const REMIND = `(?:[,;]\\s*)?(?:\\b(?:and|with)\\s+)?\\b(?:remind\\s+me|(?:a\\s+)?reminder)\\s+(?:about\\s+(?:it|this)\\s+)?(?:(?:\\d{1,3}|an?|half\\s+an)\\s*(?:${HOUR}|${MIN}|days?)\\s+)?(?:before(?:hand)?|earlier|ahead|in\\s+advance)\\s*(?=$|[,.;])`;
+/** Said wherever a line is read, so that a wish to be reminded is never dropped in silence. */
+const REMIND_NOTE = `Mini reminds you ${LEAD_MIN} minutes before an event. Turn that on in More.`;
+/** What to add about a wish to be reminded that a line had, or "". */
+export const remindNote = (line: string): string => (new RegExp(REMIND, "i").test(line) ? REMIND_NOTE : "");
 const UNITS = `(?!\\s*-?\\s*(?:${HOUR}|${MIN}|m|days?|weeks?|months?|people|guests?|pages?|items?)\\b)`;
 const TIME = "(?:(\\d{1,2})(?:([:.])(\\d{2}))?(?:\\s*([ap])\\.?m\\b\\.?)?|(noon|midday|midnight)\\b)(?![\\d:%]|[.,]\\d)";
 const BEFORE = "(?<![\\w:.,/$€£#+-])";
@@ -303,9 +309,7 @@ export function readLine(line: string, { now, weekStart, names, dayFirst }: Read
   };
   const keep = (words: string): string => { kept.push(words); return String.fromCharCode(KEEP + kept.length - 1); };
 
-  // "Remind me 10 minutes before": no part of the title, and its minutes are not how long the event is. "Remind me to call Sam" stays.
-  if (cut(`(?:[,;]\\s*)?(?:\\b(?:and|with)\\s+)?\\b(?:remind\\s+me|(?:a\\s+)?reminder)\\s+(?:about\\s+(?:it|this)\\s+)?(?:(?:\\d{1,3}|an?|half\\s+an)\\s*(?:${HOUR}|${MIN}|days?)\\s+)?(?:before(?:hand)?|earlier|ahead|in\\s+advance)\\s*(?=$|[,.;])`, () => CUT))
-    notes.push(`Mini reminds you ${LEAD_MIN} minutes before an event. Turn that on in More.`);
+  if (cut(REMIND, () => CUT)) notes.push(REMIND_NOTE);
 
   // Several weekdays, or a stretch of them: the form has one day.
   const days = `(?:${WEEKDAY})s?`;
