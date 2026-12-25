@@ -35,30 +35,17 @@ export function putStartUpdates(from: string, rows: readonly StartUpdate[]): voi
   lists.value = rows.length ? { ...rest, [from]: rows } : rest;
 }
 
-/** Pages that came back from Snooze while this view was open, with when they did. */
-const returned = signal<Readonly<Record<string, number>>>({});
-
-/** Snoozed tabs are back (state.ts `wakeSnoozed`). Each is news until it is looked at, closed or snoozed again. */
-export function noteReturned(back: readonly Pick<Tab, "id" | "private" | "agent">[], now = Date.now()): void {
-  const news = back.filter((t) => !t.private && !t.agent);
-  if (news.length) returned.value = { ...returned.peek(), ...Object.fromEntries(news.map((t) => [t.id, now])) };
-}
-
-const letGo = (id: string) => { const { [id]: _was, ...rest } = returned.peek(); returned.value = rest; };
-
-const backRows = computed<StartUpdate[]>(() => {
-  const when = returned.value;
-  return tabs.value.tabs.flatMap((t) => {
-    // A page that waited for a change says so on its tab: it is news here also when it came back with no view open, and with what is new.
-    const waited = t.snoozeBack, at = when[t.id] ?? waited?.at;
-    if (at === undefined || t.snoozedUntil || t.lastActive > at || t.private || t.agent) return [];
-    return [{
-      id: t.id, kind: "back" as const, url: t.url, title: pageTitle(t), at,
-      ...(waited ? { what: backLine(waited) } : {}),
-      open: () => activate(t.id), dismiss: () => { letGo(t.id); if (waited) void dispatch({ type: "snoozeSeen", id: t.id, what: "snoozeBack" }); },
-    }];
-  });
-});
+/** Pages back from Snooze. When they came back is on the tab itself, so they are news also when no Browser view was open at the time. */
+const backRows = computed<StartUpdate[]>(() => tabs.value.tabs.flatMap((t) => {
+  // A page that waited for a change says what is new on it.
+  const waited = t.snoozeBack, at = waited?.at ?? t.backAt;
+  if (at === undefined || t.snoozedUntil || t.lastActive > at || t.private || t.agent) return [];
+  return [{
+    id: t.id, kind: "back" as const, url: t.url, title: pageTitle(t), at,
+    ...(waited ? { what: backLine(waited) } : {}),
+    open: () => activate(t.id), dismiss: () => dispatch({ type: "snoozeSeen", id: t.id, what: waited ? "snoozeBack" : "backAt" }),
+  }];
+}));
 
 export type StartNews = StartUpdate & { /** Its name among all of them, new again when the news is. */ key: string };
 
@@ -69,4 +56,4 @@ export const startUpdates = computed<StartNews[]>(() =>
     .sort((a, b) => b.at - a.at));
 
 /** Tests: start again. */
-export function resetStartUpdates(): void { lists.value = {}; returned.value = {}; }
+export function resetStartUpdates(): void { lists.value = {}; }
