@@ -74,6 +74,8 @@ import { eventsWord, weekWords, type Goes } from "./repeatWeek";
 import { homeDates } from "@mini/types/region";
 import { REMIND_ASK, useRemindOffer } from "./remindOffer";
 import { StartLine, readsEnglish } from "./StartLine";
+import { begunId, begunNow, isBegun } from "./begun";
+import type { BegunMarks } from "./useSharedNotes";
 import { useTeammates, withTeam } from "./teammates";
 import { WeekBlocksPanel } from "./WeekBlocksPanel";
 import { blockEvents, firstChoice, ghostsOf, namesSaid, type BlocksChoice } from "./weekBlocks";
@@ -962,8 +964,10 @@ export function App() {
     for (const e of stored) for (const p of [e.value.host, ...e.value.attendees]) if (!people.has(p.id)) people.set(p.id, p);
     return [...people.values()];
   }, [rs.peers, stored]);
+  // An event that is only looked at asks for nobody: its people are asked about once their field is there to fill in.
+  const [naming, setNaming] = useState(false);
   // While an event is written, the names on it may be anybody in the team, also somebody who has never opened the schedule.
-  const team = useTeammates(!!room && room.scope.kind !== "personal" && (open?.mode === "new" || open?.mode === "edit"));
+  const team = useTeammates(!!room && room.scope.kind !== "personal" && (open?.mode === "new" || (open?.mode === "edit" && naming)));
   const nameable = useMemo(() => withTeam(known, team), [known, team]);
 
   // Ask which time suits (whichTime.ts): what is offered and answered before there is an event, in a room beside the shared schedule.
@@ -2667,6 +2671,15 @@ export function App() {
     const meeting = meetingId(s.id, s.private, s.value, day), source = s.private ? privateRoom : room;
     return meeting ? { meeting, current: () => roomFor(s.private) === source, facts: () => meetingFacts(meeting, source?.get(s.id)?.value ?? s.value, day, me, hour12) } : undefined;
   };
+  /** The shared notes that were begun, for every Schedule of the team (begun.ts). */
+  const begun: BegunMarks = {
+    has: (key) => isBegun(talk.kept.entries, key),
+    leave: (key) => {
+      if (talk.readOnly) return;
+      // Refused, a teammate's mark is there already, or the notes are opened all the same.
+      try { const { mine, self } = talk.kept.at(); mine.update(begunId(key), begunNow(self.name, Date.now()), { ifSeq: 0 }).catch(() => {}); } catch { /* another place by now */ }
+    },
+  };
   /** Time set aside for a task, with nobody else on it, is no meeting. */
   const ownPlan = (s: Stored) => (s.private || scope.kind === "personal") && !!s.value.about && s.value.attendees.length === 0;
   /** The event that is open, as other apps know it (EventKnown.tsx). */
@@ -2674,7 +2687,7 @@ export function App() {
     const use = notesUse(s, day), value = onDay(s.value, day);
     const team = scope.kind !== "personal", mine = s.private || !team, own = ownPlan(s), others = mine && s.value.about ? [] : othersWith(s.value, me);
     return use ? {
-      use, own, shared: !s.private && team, me, recipe: { title: s.value.title, onlyMe: mine },
+      use, own, shared: !s.private && team, me, begun: s.private ? undefined : begun, recipe: { title: s.value.title, onlyMe: mine },
       seed: () => (use.current() ? eventSeed(s.id, (s.private ? privateRoom : room)?.get(s.id)?.value ?? s.value, day, me, hour12) : null),
       topics: s.private ? null : () => talk.points({ event: s.id, day }).filter((p) => !p.done).map((p) => p.text),
       agent: own || others.length === 0 ? null : { when: whenWords(value, hour12), end: value.end },
@@ -2699,7 +2712,7 @@ export function App() {
     const toJoin = (o.value.link || o.value.live) && <JoinActions occ={o} joining={joining} onJoin={(x) => void join(x)} onJoinLink={joinLink} />;
     const focus = startFocus(o.value, o.private, o.value);
     const s = offersNotes(o) && stored.find((e) => e.private === o.private && e.id === o.eventId), use = s ? notesUse(s, o.day) : undefined;
-    return use ? <StripNotes key={use.meeting.key} own={!!s && ownPlan(s)} title={o.value.title} me={me}
+    return use ? <StripNotes key={use.meeting.key} own={!!s && ownPlan(s)} title={o.value.title} me={me} begun={begun}
       points={s && !s.private && scope.kind !== "personal" ? () => talk.points({ event: s.id, day: o.day }).filter((p) => !p.done).map((p) => p.text) : null} join={<>{toJoin}{focus}</>} {...use} /> : (toJoin || focus) && <span class="card-acts">{toJoin}{focus}</span>;
   };
   /** "Have things ready" (Labs, bring.ts) for the event that is open: this person's own list, whoever else is on the event. */
@@ -3367,7 +3380,7 @@ export function App() {
       {open?.mode === "edit" && editing && (
         <EventDialog
           key={`${editing.private ? "me:" : ""}${editing.id}`}
-          mode="edit" initial={draftOf(withFrom(editing), editing.private ? "me" : "everyone")} host={editing.value.host} known={nameable} team={editing.private ? undefined : team}
+          mode="edit" initial={draftOf(withFrom(editing), editing.private ? "me" : "everyone")} host={editing.value.host} known={nameable} team={editing.private ? undefined : team} onNaming={() => setNaming(true)}
           audienceOf={audienceOf} chooseVisibility={chooseVisibility} readOnly={editing.readOnly} hour12={hour12}
           base={editing.value} occurrence={occurrenceDay} savedTiming={savedTiming()} selectedOccurrence={selectedSeriesTime()}
           sharedEvent={!editing.private && scope.kind !== "personal"}

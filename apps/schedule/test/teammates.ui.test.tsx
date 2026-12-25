@@ -4,7 +4,7 @@
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { button, buttons, field, lab, me, press, root, setUp, tearDown, type } from "./labsHarness";
+import { button, buttons, click, field, lab, me, press, root, row, setUp, tearDown, type } from "./labsHarness";
 
 vi.mock("@mini/sdk", async (load) => (await import("./labsHarness")).sdkMock(await load<object>()));
 vi.mock("@mini/kit", async (load) => (await import("./labsHarness")).kitMock(await load<object>()));
@@ -68,6 +68,18 @@ it("moves a teammate and a time from the title in the same press, and never some
   expect(button("Add Ben")).toBeTruthy();
   await type("Title", "Lunch with Dana");
   expect(document.querySelector(".title-time")?.textContent).toBe("");
+});
+
+it("asks who is here for an event that is there already only once its People field is open", async () => {
+  lab.shared.rows = [row("a", { title: "Workshop", start: new Date(2024, 1, 6, 9).getTime(), end: new Date(2024, 1, 6, 10).getTime() })];
+  const asks = () => lab.call.mock.calls.filter(([a]) => a === "teamboard.project.people.v1").length;
+  await start();
+  await click(root.querySelector<HTMLElement>("button[data-event]"), "Workshop");
+  expect(asks()).toBe(0);
+  await more();
+  await vi.waitFor(() => expect(people()).toEqual(["Ben", "Cara Lindqvist"]));
+  await press("Add Ben"); await press("Save");
+  expect(attendees()).toEqual([BEN]);
 });
 
 it("asks nobody and offers nobody where the Board does not say who is here", async () => {

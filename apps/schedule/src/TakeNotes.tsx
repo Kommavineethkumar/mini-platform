@@ -7,15 +7,15 @@ import { Button } from "@mini/kit";
 import { bringSaid, comesSaid } from "./meetingNotes";
 import type { Person } from "./model";
 import { useMeetingNotes, type MeetingNotesUse } from "./useMeetingNotes";
-import { useSharedNotes } from "./useSharedNotes";
+import { useSharedNotes, type BegunMarks } from "./useSharedNotes";
 
 /**
  * The foot of a card in Up next: Join, when there is a call, and the notes beside it. What comes along from last time is said under
  * them. `own`: time the person set aside for something of their own is no meeting, so there notes that exist are opened and none are offered.
  * `points`: what is open under What to talk about, for an event the team sees; null for one that only this person does.
  */
-export function StripNotes({ title, join, own, me, points, ...use }: MeetingNotesUse & { title: string; join: ComponentChildren; own: boolean; me: Person; points: (() => string[]) | null }) {
-  const shared = useSharedNotes(own || !points ? null : use, me, points ?? (() => []));
+export function StripNotes({ title, join, own, me, points, begun, ...use }: MeetingNotesUse & { title: string; join: ComponentChildren; own: boolean; me: Person; points: (() => string[]) | null; begun: BegunMarks }) {
+  const shared = useSharedNotes(own || !points ? null : use, me, points ?? (() => []), begun);
   const { found: known, busy, failure, press } = useMeetingNotes(use);
   const saysId = useId();
   const found = own && !known?.note ? null : known;

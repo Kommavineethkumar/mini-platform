@@ -49,6 +49,8 @@ export interface EventDialogProps {
   known: Person[];
   /** The people of this place, to offer under People (teammates.tsx). */
   team?: Person[] | undefined;
+  /** The People field is on screen to be filled in. */
+  onNaming?: (() => void) | undefined;
   /** Who will be able to see it for each choice, in words ("Everyone in Acme · Design" or "Only you, on this device"). */
   audienceOf: (v: Visibility) => string;
   /** Whether there is a choice to make. In a personal workspace everything is only yours already, so there is none. */
@@ -188,7 +190,7 @@ const linksSaid = (r: OpenedLinks, name: string): string | null =>
 
 const DAY_WORDS: Intl.DateTimeFormatOptions = { weekday: "short", month: "short", day: "numeric" };
 
-export function EventDialog({ mode, initial: stored, linksTogether, host, known, team = [], audienceOf, chooseVisibility, readOnly, hour12, titleReads, base: whole, occurrence, occurrenceAt, onSaveOne, onSaveLater, onDuplicate, savedTiming, selectedOccurrence, sharedEvent, preserveProjectClockDates, onSave, onDelete, onClose, openLinks, who, folds = [], away, onlyMeNote, finder, alongside, elsewhere, alsoThen, keptThen, manyAway, early, blank, meeting = null, onTasks, landed, onAskTimes, about, said, several, sent = false, apps = null, onOpenOrigin, onReadyThere, doing, onToProject, onSend, onToTask }: EventDialogProps) {
+export function EventDialog({ mode, initial: stored, linksTogether, host, known, team = [], onNaming, audienceOf, chooseVisibility, readOnly, hour12, titleReads, base: whole, occurrence, occurrenceAt, onSaveOne, onSaveLater, onDuplicate, savedTiming, selectedOccurrence, sharedEvent, preserveProjectClockDates, onSave, onDelete, onClose, openLinks, who, folds = [], away, onlyMeNote, finder, alongside, elsewhere, alsoThen, keptThen, manyAway, early, blank, meeting = null, onTasks, landed, onAskTimes, about, said, several, sent = false, apps = null, onOpenOrigin, onReadyThere, doing, onToProject, onSend, onToTask }: EventDialogProps) {
   // A series can be changed whole, or only on the date that was opened: then the form is that of a single event on that date
   // (`initial` and `base` are its), kept where the series is. Or from that date on: then it is that of a series starting there.
   const [which, setWhich] = useState<Which>("all");
@@ -216,6 +218,7 @@ export function EventDialog({ mode, initial: stored, linksTogether, host, known,
   // The notes of what another app sent stay where they were shown first, also once they are empty.
   const [notesUp] = useState(() => sent && !!stored.notes.trim());
   const [moreOpen, setMoreOpen] = useState(() => opensMore(stored, { notesInSight: notesUp, meeting: mode === "edit" && !!whole && whole.attendees.length > 0, readOnly }));
+  useEffect(() => { if (moreOpen && !readOnly) onNaming?.(); }, [moreOpen, readOnly]);
   const [busy, setBusy] = useState<"save" | "delete" | null>(null);
   const [confirming, setConfirming] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);

@@ -64,6 +64,17 @@ it("opens the notes the team has begun together, and not a page of one's own bes
   expect(asked("notes.meeting.start.v1")).toEqual([]);
 });
 
+it("opens them as soon as a teammate has begun them, before Notes here has heard", async () => {
+  lab.actions = [...lab.actions, { id: "notes.meeting.team.v1" }];
+  const own = lab.call.getMockImplementation();
+  lab.call.mockImplementation(async (action, input) => (action === "notes.meeting.team.v1" ? { team: true } : own?.(action, input)));
+  await start();
+  const standup = () => cards().find((c) => c.textContent?.includes("Standup"));
+  expect(words(standup())).toContain("Take notes");
+  await act(async () => { lab.talk.write([{ op: "set", id: "s~w@2024-02-07", value: { name: "Asha", at: Date.now() } }], asha.id); });
+  expect(words(standup())).toEqual(["I’ll be late", "Join", "Open shared notes"]);
+});
+
 it("keeps Take notes while nobody has begun shared ones", async () => {
   lab.actions = [...lab.actions, { id: "notes.meeting.team.v1" }];
   const own = lab.call.getMockImplementation();
