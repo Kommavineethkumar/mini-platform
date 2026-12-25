@@ -7,7 +7,7 @@ import { DashError, asDashError, whyNotRead, withoutTail, type ActivityRow, type
 import { ACTIVITY_CAP, INVOKE_CAP, heard, libraryTarget, pressRefused, refusedAccess, stoppedPart, takenIn, takenLine, tileNeeds, type AccessWord, type FollowedCap, type Taken, type TakenRecord } from "./core/accessTaken";
 import { applyMap } from "./core/mapping";
 import { normalizeWidgetData, emptyData, nothingChanged, undoAnswer } from "./core/data";
-import { DOC_KEY, MAX_ITEMS, addInstance, appKey, defaultDoc, dropUnusedCustoms, newCustom, placeFromCatalog, reconcilePristine, removeInstance, sanitizeDoc, setInput, setOrder, setSize, setTileStyle, uid, upsertCustom, toTop } from "./core/doc";
+import { DOC_KEY, MAX_ITEMS, addInstance, appKey, defaultDoc, dropUnusedCustoms, newCustom, oddTiles, placeFromCatalog, reconcilePristine, removeInstance, sanitizeDoc, setInput, setOrder, setSize, setTileStyle, uid, upsertCustom, withOddTiles, toTop, type OddTiles } from "./core/doc";
 import { NotYet, firstAnswer, stillComing } from "./core/firstAnswer";
 import type { Cols } from "./core/grid";
 import { NO_HISTORY, back, carry, forget, forward, record, sameLayout, type History, type Step } from "./core/history";
@@ -238,6 +238,7 @@ export class Store {
     if (epoch !== this.epoch) return;
     if (!docRes.ok) { this.loadError.value = asDashError(docRes.error).message; return; }
     let stored: Doc | null = sanitizeDoc(docRes.value);
+    this.odd = oddTiles(docRes.value);
     // Something is stored and it is no dashboard here: cut short, or made by a newer Mini. It is not written over by the usual one.
     this.unread = !stored && docRes.value !== undefined && docRes.value !== null ? workspace : null;
     if (this.unread !== null) this.say(UNREAD, "warn");
@@ -414,8 +415,9 @@ export class Store {
     const ws = this.loadedWorkspace, epoch = this.epoch, mine = this.doc.peek();
     const busy = () => this.fixed.peek() || this.workspace() !== ws || this.epoch !== epoch || this.pending.has(ws) || this.saveTimer !== null || this.doc.peek() !== mine;
     if (!mine || busy()) return;
-    const there = sanitizeDoc(await this.kv.get(DOC_KEY, ws).catch(() => null));
+    const raw = await this.kv.get(DOC_KEY, ws).catch(() => null), there = sanitizeDoc(raw);
     if (!there || busy()) return;
+    this.odd = oddTiles(raw);
     if (this.fromTeam) { await this.load(); return; } // made their own in the other view
     // A tile added here that was not in storage yet is still this view's to keep: what was read may be from before it was written.
     const kept = mine.items.filter((i) => this.unseen.has(i.id) && !there.items.some((x) => x.id === i.id)).slice(0, Math.max(0, MAX_ITEMS - there.items.length));
@@ -430,6 +432,8 @@ export class Store {
   /** The workspace whose stored dashboard could not be read: nothing is saved there until the person resets it. */
   private unread: string | null = null;
   private toldUnread = false;
+  /** The tiles of the stored dashboard that this version cannot show. Each save stores them again. */
+  private odd: OddTiles | null = null;
   /** Tiles added in this view that no read of the stored dashboard has shown yet. */
   private unseen = new Set<string>();
   /** Write now (also on hide), one write at a time, last one wins. */
@@ -439,12 +443,12 @@ export class Store {
     // The team's dashboard is not the person's own until they change something; a fixed one never is.
     if (!doc || this.fixed.value || (this.fromTeam && !doc.edited)) return this.saving;
     if (this.unread === this.loadedWorkspace) { if (doc.edited && !this.toldUnread) { this.toldUnread = true; this.say(UNREAD, "warn"); } return this.saving; }
-    const workspace = this.loadedWorkspace;
+    const workspace = this.loadedWorkspace, { odd } = this;
     this.pending.set(workspace, doc);
     this.saving = this.saving.then(async () => {
       if (this.workspace() !== workspace || this.pending.get(workspace) !== doc) return;
       try {
-        await this.kv.set(DOC_KEY, doc, workspace);
+        await this.kv.set(DOC_KEY, odd ? withOddTiles(doc, odd) : doc, workspace);
         if (this.pending.get(workspace) === doc) this.pending.delete(workspace);
       } catch (e) { this.say(`Couldn't save your dashboard: ${asDashError(e).message}`, "warn"); }
     });

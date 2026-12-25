@@ -6,7 +6,7 @@ import { filesDiskUntouched, filesSaveFailureCard, filesSaveFailureKind, UNVERIF
 
 const host = (code: string, message: string) => Object.assign(new Error(message), { code });
 const worker = (message: string) => host("worker_error", message);
-const card = (error: unknown, checkpoint = false, disk?: "same" | "unsure") => filesSaveFailureCard({ name: "notes.md", error, checkpoint, disk });
+const card = (error: unknown, checkpoint = false, disk?: "same" | "unsure" | "gone" | "noFolder") => filesSaveFailureCard({ name: "notes.md", error, checkpoint, disk });
 
 describe("which kind of failed save", () => {
   it.each([
@@ -50,6 +50,15 @@ describe("what is safe", () => {
     expect(c.safe).toBe("Your edits are still open here. Files did not write anything to notes.md.");
     expect(c.happened).toContain("changed on disk, or was moved or removed, since you opened it");
     expect(c.action).toBe("compare");
+  });
+
+  it("a file that is not there any more is not one to compare with: a copy keeps the edits", () => {
+    const stale = worker("The file changed since you opened it. Review the current file before saving again.");
+    const gone = card(stale, false, "gone");
+    expect(gone.kind).toBe("gone");
+    expect(gone.happened).toBe("notes.md was moved, renamed or removed, so there was nothing to save into.");
+    expect(gone.action).toBe("copy");
+    expect(card(stale, false, "noFolder").action).toBe("copyText");
   });
 
   it("a full disk says the old version is still there only when the file was read again and is it", () => {

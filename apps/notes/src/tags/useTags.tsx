@@ -14,6 +14,7 @@ import type { NotesRefs, Sel } from "../ui/types";
 import { runWrites, type JobEnd, type Write } from "./job";
 import { readLibrary, readNotes, type NotesKv } from "./library";
 import { entryOf, renamedBy, tagRows, type Change, type Entry, type Library } from "./model";
+import { pairsOf, pairsOver } from "./nearly";
 import type { TagsPageProps } from "./TagsPage";
 import "./tags.css";
 
@@ -219,9 +220,9 @@ export function useTags(
   const keepApart = async (change: (pairs: string[]) => string[]) => {
     const at = workspace.current;
     try {
-      const pairs = [...new Set(change(pairsOf(await mini.kv.get(APART_KEY, at))))];
-      await mini.kv.set(APART_KEY, { pairs }, at);
-      if (at === workspace.current) setApart({ ws: at, pairs });
+      const next = pairsOver(await mini.kv.get(APART_KEY, at), change);
+      await mini.kv.set(APART_KEY, next, at);
+      if (at === workspace.current) setApart({ ws: at, pairs: pairsOf(next) });
       return null;
     } catch (e) { return explain(e); }
   };
@@ -262,7 +263,3 @@ export function useTags(
 
 const NONE: Library = new Map();
 const UNREAD: Reading = { state: "reading", done: 0, total: 0 };
-const pairsOf = (v: unknown): string[] => {
-  const pairs = (v as { pairs?: unknown } | null | undefined)?.pairs;
-  return Array.isArray(pairs) ? pairs.filter((p): p is string => typeof p === "string") : [];
-};

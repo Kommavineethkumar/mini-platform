@@ -67,3 +67,11 @@ it("names the weekday for the night before last, not Yesterday", async () => {
   expect(read()).toEqual(["# Last 7 days", "Trip"]);
   expect(status("Trip")?.textContent).toBe(new Date(2026, 11, 22).toLocaleDateString(undefined, { weekday: "long" }));
 });
+
+it("gives a chat of an earlier year its year, so it is not taken for last month's", async () => {
+  const last = new Date(new Date().getFullYear() - 1, 0, 19, 12).getTime();
+  await show([{ id: "a", title: "Trip", updatedAt: last }]);
+  const said = status("Trip")?.querySelector("span");
+  expect(said?.textContent).toBe(new Date(last).toLocaleDateString(undefined, { month: "short", year: "numeric" }));
+  expect(said?.title).toBe(new Date(last).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" }));
+});
