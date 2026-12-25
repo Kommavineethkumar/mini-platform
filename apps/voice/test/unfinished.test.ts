@@ -26,6 +26,8 @@ describe("what is kept of an unfinished debrief", () => {
   it("comes back as it was left: every line, what was taken out, and what was made already", () => {
     const d = draft();
     expect(readDebrief(stored({ draft: d }))).toEqual({ draft: d });
+    expect(readDebrief(stored({ draft: { ...d, said: 5 } }))).toEqual({ draft: { ...d, said: 5 } });
+    expect(readDebrief(stored({ draft: { ...d, said: "now" } }))).toEqual({ draft: d });
     const w = must(readDebrief(stored({ draft: d, made: { note: "n1", tasks: [["t1", "task_1"]] } })));
     expect(madeOf(w)).toEqual({ draft: "d1", note: "n1", tasks: new Map([["t1", "task_1"]]) });
     // An excerpt that does not say whether it was ticked stays out of what is sent.

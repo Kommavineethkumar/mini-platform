@@ -1,7 +1,7 @@
-// "210 MB less than at 13:02, mostly Web pages": what the memory did since a moment, so a person who closed a tab or an app sees
+// "210 MB less than at 1:02 PM, mostly Web pages": what the memory did since a moment, so a person who closed a tab or an app sees
 // what it gave back without remembering two numbers. The moment is the oldest reading this view knows (the host's own short
 // history reaches back before the page was opened), or the one the person started from. Nothing is stored. Pure.
-import { appName, bytes } from "./format";
+import { appName, bytes, clock } from "./format";
 import type { Point } from "./model";
 import type { MetricsSnapshot } from "./types";
 
@@ -30,10 +30,9 @@ function nameOf(id: string, names: ReadonlyMap<string, string>): string | null {
   return !app ? null : kind === "engine" ? app : kind === "service" ? `${app} helper` : null;
 }
 
-const pad = (n: number) => String(n).padStart(2, "0");
-/** `at 13:02`, or with the day when it was not today. */
+/** `at 1:02 PM`, or with the day when it was not today. */
 export function moment(t: number, now: number): string {
-  const d = new Date(t), time = `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  const d = new Date(t), time = clock(t, false);
   return d.toDateString() === new Date(now).toDateString() ? `at ${time}` : `on ${d.toLocaleDateString(undefined, { weekday: "long" })} at ${time}`;
 }
 

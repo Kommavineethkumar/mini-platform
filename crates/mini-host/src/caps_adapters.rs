@@ -1,7 +1,7 @@
 //! Adapters from the host's JSON-shaped seams to `mini_caps` (feature `caps`, on by default).
 
 use crate::backends::{PtyApi, PtyAttachment, PtyAttachmentFrom, PtyFlow, PtyInput, PtyResume, VaultApi};
-use mini_caps::vault::{NewVaultItem, Vault, VaultItem, VaultItemPatch};
+use mini_caps::vault::{NewVaultItem, Vault, VaultItemPatch};
 use mini_contract::{MiniError, MiniResult};
 use serde_json::Value;
 use std::path::Path;
@@ -60,9 +60,73 @@ impl VaultApi for CapsVault {
     fn export_all(&self) -> MiniResult<Vec<Value>> {
         self.0.export_all()?.iter().map(to_json).collect()
     }
-    fn import_item(&self, item: Value) -> MiniResult<bool> {
-        let item: VaultItem = serde_json::from_value(item).map_err(bad_item)?;
-        self.0.import_item(item)
+    fn import_items(&self, items: Vec<Value>, write: &mut dyn FnMut(&str) -> MiniResult<()>) -> MiniResult<usize> {
+        // An item that cannot be read is left out, like one that cannot be added.
+        self.0.import_items(items.into_iter().filter_map(|i| serde_json::from_value(i).ok()).collect(), write)
+    }
+}
+
+/// A vault file that is there and cannot be opened. Every use says so. Taking it for "no vault" would leave the passwords
+/// out of each backup without a word, until no backup has them.
+struct ClosedVault(MiniError);
+
+impl ClosedVault {
+    fn no<T>(&self) -> MiniResult<T> {
+        Err(self.0.clone())
+    }
+}
+
+impl VaultApi for ClosedVault {
+    fn status(&self) -> MiniResult<Value> {
+        Ok(serde_json::json!({ "available": false, "problem": self.0.message }))
+    }
+    fn unlock(&self, _: Option<&str>) -> MiniResult<Value> {
+        self.no()
+    }
+    fn lock(&self) -> MiniResult<()> {
+        self.no()
+    }
+    fn list(&self, _: Option<&str>) -> MiniResult<Vec<Value>> {
+        self.no()
+    }
+    fn create(&self, _: Value) -> MiniResult<Value> {
+        self.no()
+    }
+    fn update(&self, _: &str, _: Value) -> MiniResult<Value> {
+        self.no()
+    }
+    fn delete(&self, _: &str) -> MiniResult<()> {
+        self.no()
+    }
+    fn reveal(&self, _: &str) -> MiniResult<Value> {
+        self.no()
+    }
+    fn secret(&self, _: &str, _: &str) -> MiniResult<String> {
+        self.no()
+    }
+    fn export_all(&self) -> MiniResult<Vec<Value>> {
+        self.no()
+    }
+    fn import_items(&self, _: Vec<Value>, _: &mut dyn FnMut(&str) -> MiniResult<()>) -> MiniResult<usize> {
+        self.no()
+    }
+}
+
+/// A restore writes the database and the vault together. When Mini stopped between the two, bring the vault up to the
+/// database, before anything opens it.
+pub fn finish_restore(store: &mini_store::Store, profile_dir: &Path) {
+    // Without an answer nothing is decided: the file stays for the next start.
+    let Ok(mark) = store.setting_get(mini_store::VAULT_MARK) else { return };
+    match mini_caps::vault::finish_import(profile_dir, mark.as_ref().and_then(Value::as_str)) {
+        Ok(true) => tracing::info!("finished a restore that was cut off: its passwords and keys are in the vault now"),
+        Ok(false) => {}
+        Err(e) => {
+            tracing::warn!(error = %e.message, "a restore that was cut off could not be finished; it is tried again at the next start");
+            return;
+        }
+    }
+    if mark.is_some() {
+        let _ = store.setting_delete(mini_store::VAULT_MARK);
     }
 }
 
@@ -71,7 +135,10 @@ pub fn open_vault(profile_dir: &Path) -> Option<Arc<dyn VaultApi>> {
         Ok(v) => Some(Arc::new(CapsVault(v))),
         Err(e) => {
             tracing::warn!(error = %e.message, "vault unavailable");
-            None
+            Some(Arc::new(ClosedVault(MiniError::internal(format!(
+                "Mini could not open your saved passwords and keys: {}. The file is as it was, in the folder vault of Mini's own folder.",
+                e.message
+            )))))
         }
     }
 }

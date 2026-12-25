@@ -169,7 +169,7 @@
               "required": ["id", "date", "name", "title", "note", "exercises", "text"]
             }
           },
-          "thisWeek": {"type": "integer", "description": "How many of these are from this week, Monday to today"},
+          "thisWeek": {"type": "integer", "description": "How many of these are from this week, up to today"},
           "next": {"type": "string", "description": "Give it as before to go on"},
           "text": {"type": "string"}
         },
@@ -1273,9 +1273,10 @@
           "weightUnit": {"type": "string", "enum": ["kg", "lb"]},
           "distanceUnit": {"type": "string", "enum": ["km", "mi"]},
           "restSeconds": {"type": "integer"},
-          "decided": {"type": "boolean"}
+          "decided": {"type": "boolean"},
+          "weekStart": {"type": "integer", "description": "The day their weeks begin on, 1 for Monday to 7 for Sunday"}
         },
-        "required": ["weightUnit", "distanceUnit", "restSeconds", "decided"]
+        "required": ["weightUnit", "distanceUnit", "restSeconds", "decided", "weekStart"]
       },
       "sideEffect": "none",
       "handler": "worker"
@@ -1290,7 +1291,8 @@
           "weightUnit": {"type": "string", "enum": ["kg", "lb"]},
           "distanceUnit": {"type": "string", "enum": ["km", "mi"]},
           "restSeconds": {"type": "integer", "minimum": 0, "maximum": 900, "description": "0 turns it off"},
-          "guess": {"type": "boolean", "description": "true: the units are worked out and not the person's own words, so the first unit they type takes their place"}
+          "guess": {"type": "boolean", "description": "true: the units are worked out and not the person's own words, so the first unit they type takes their place"},
+          "weekStart": {"type": "integer", "enum": [1, 6, 7], "description": "The day their weeks begin on: 1 Monday, 6 Saturday, 7 Sunday"}
         }
       },
       "output": {
@@ -1299,9 +1301,10 @@
           "weightUnit": {"type": "string", "enum": ["kg", "lb"]},
           "distanceUnit": {"type": "string", "enum": ["km", "mi"]},
           "restSeconds": {"type": "integer"},
-          "decided": {"type": "boolean"}
+          "decided": {"type": "boolean"},
+          "weekStart": {"type": "integer", "description": "The day their weeks begin on, 1 for Monday to 7 for Sunday"}
         },
-        "required": ["weightUnit", "distanceUnit", "restSeconds", "decided"]
+        "required": ["weightUnit", "distanceUnit", "restSeconds", "decided", "weekStart"]
       },
       "sideEffect": "local",
       "handler": "worker",

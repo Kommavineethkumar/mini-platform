@@ -6,13 +6,14 @@ import { appChoices, appsOf, askChoices, askDays, askWrong, choices, dayChoices,
 
 const PRIYA = { id: "u_priya", name: "Priya" }, BEN = { id: "u_ben", name: "Ben" }, REVIEW = { id: "review", name: "Review" };
 const entry = (id: string, value: unknown, by = "u_ben", at = 1000, seq = 1) => ({ id, value, by, at, seq });
+const MON = { each: "week" as const, day: 1 };
 const rule = (r: Partial<RuleWords> = {}): RuleWords => ({ when: { on: "done" }, does: [{ do: "shelf" }], ...r });
 const LAUNCH = { id: "m1", name: "Launch" };
 const NOTES = { id: "dev.mini.notes", name: "Notes" };
 const place = { columns: [{ id: "todo", name: "To do" }, REVIEW, { id: "done", name: "Done" }], done: "done", people: [PRIYA, BEN] };
 
 describe("a day that comes", () => {
-  const MON: Each = { each: "week", day: 1 }, TWO: Each = { each: "two", from: "2026-12-28" }, LAST: Each = { each: "month", day: 31 };
+  const TWO: Each = { each: "two", from: "2026-12-28" }, LAST: Each = { each: "month", day: 31 };
   it("knows its days", () => {
     expect(["2026-12-28", "2026-12-29", "2027-01-04"].map((d) => isDay(MON, d))).toEqual([true, false, true]);
     expect(["2026-12-14", "2026-12-28", "2027-01-04", "2027-01-11", "2027-03-22"].map((d) => isDay(TWO, d))).toEqual([false, true, false, true, true]);
@@ -103,6 +104,25 @@ describe("somebody who joins", () => {
     expect(runsOf([run("run-j", 0, { day: "joined" })])[0]?.day).toBe("joined");
     const goes = oldRuns(all, now).map((e) => e.id);
     expect([goes.includes("run-j"), goes.includes("run-k")]).toEqual([false, true]);
+  });
+});
+
+describe("the first day of a rule for a day that comes", () => {
+  const r: RuleWords = { when: { on: "time", ...MON }, does: [{ do: "look" }] }, value = (x: RuleWords) => ruleValue({ ...x, on: true, by: BEN, pos: 1 }, "2027-03-01");
+  it("is the first one after it was set, and nothing else has one", () => {
+    expect(parseRule(entry(ruleId("r"), value(r)))?.first).toBe("2027-03-08");
+    expect(value(rule())).not.toHaveProperty("first");
+    expect(parseRule(entry(ruleId("r"), { ...value(r), first: "soon" }))).not.toHaveProperty("first");
+  });
+});
+
+describe("a set of tasks that was finished", () => {
+  it("is remembered in a busy team, for a month", () => {
+    const now = 1e12, run = (id: string, days: number, more: object) => entry(id, runValue({ rule: "r", words: "w", item: { app: "a", key: "t", title: "T" }, steps: [], state: "done", who: BEN, at: now - days * 864e5, ...more }), "u_ben", now - days * 864e5);
+    const all = [...Array.from({ length: 2 * RUNS_MAX }, (_, i) => run(`run-t${i}`, 2, {})), run("run-s", 20, { set: true }), run("run-u", 31, { set: true })];
+    expect(runsOf([run("run-s", 0, { set: true })])[0]?.set).toBe(true);
+    const goes = oldRuns(all, now).map((e) => e.id);
+    expect([goes.includes("run-s"), goes.includes("run-u")]).toEqual([false, true]);
   });
 });
 

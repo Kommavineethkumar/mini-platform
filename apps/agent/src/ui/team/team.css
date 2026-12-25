@@ -20,6 +20,11 @@
 .tc-pick { display: flex; flex-direction: column; gap: var(--sp-1); }
 .tc-pick-head { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); min-height: var(--hit-sm); }
 .tc-pick-head h3 { margin: 0; font-size: var(--fs-body); font-weight: var(--fw-semibold); font-variant-numeric: tabular-nums; }
+/* "Tell someone": the names as chips, and what telling them does. */
+.tc-telling { display: flex; flex-direction: column; gap: var(--sp-2); outline: none; }
+.tc-telling h3 { margin: 0; font-size: var(--fs-body); font-weight: var(--fw-semibold); }
+.tc-tell { display: flex; flex-direction: column; gap: var(--sp-2); }
+.tc-tell > .tc-says:empty { display: none; }
 .tc-choices { margin: 0; padding: 0; list-style: none; }
 .tc-choice { display: flex; flex-direction: column; gap: var(--sp-1); padding: var(--sp-25) 0; border-top: 1px solid var(--hair); content-visibility: auto; contain-intrinsic-size: auto 6rem; }
 .tc-words { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-1); min-width: 0; padding-inline-start: calc(var(--sp-4) + var(--sp-2)); font-size: var(--fs-sm); }

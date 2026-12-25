@@ -943,6 +943,24 @@ mod keyring_mode {
         assert!(!tmp.path().join("vault/master.key").exists(), "removed once the new file is safely written");
     }
 
+    /// The key of another folder, or one that is damaged, opens nothing. That is no reason to call every password damaged.
+    #[test]
+    fn a_version_1_vault_whose_key_does_not_fit_is_left_as_it_is() {
+        let tmp = tempfile::tempdir().unwrap();
+        let old_key = write_v1_key_vault(tmp.path(), &[("vit_a", login_body("vit_a", "old.example", "old-secret-one-55"))]);
+        let (file, key) = (tmp.path().join("vault/vault.json.enc"), tmp.path().join("vault/master.key"));
+        let before = std::fs::read(&file).unwrap();
+        std::fs::write(&key, hex::encode([1u8; 32])).unwrap();
+        let _src = with_source(tmp.path());
+        let v = Vault::open(tmp.path()).unwrap();
+        assert!(v.status().locked);
+        assert!(v.secret("vit_a", "password").is_err());
+        assert!(std::fs::read(&file).unwrap() == before && key.exists(), "nothing was written over or removed");
+        drop(v);
+        std::fs::write(&key, hex::encode(&old_key)).unwrap();
+        assert_eq!(Vault::open(tmp.path()).unwrap().secret("vit_a", "password").unwrap(), "old-secret-one-55");
+    }
+
     #[test]
     fn a_stray_master_key_next_to_a_keyring_vault_is_removed() {
         let tmp = tempfile::tempdir().unwrap();
@@ -1045,6 +1063,47 @@ mod keyring_mode {
             assert!(!w.import_item(again).unwrap());
         }
         assert_eq!(w.secret(&id, "password").unwrap(), "reseal-secret-8");
+    }
+
+    /// Items from a backup go in together with what is written elsewhere: both, or neither, wherever it stops.
+    #[test]
+    fn imported_items_follow_what_was_written_with_them_or_go() {
+        let from = tempfile::tempdir().unwrap();
+        let _s = with_source(from.path());
+        let v = Vault::open(from.path()).unwrap();
+        for n in 0..3 {
+            v.create(login(&format!("s{n}.example"), "u", "import-secret-4")).unwrap();
+        }
+        let items = || v.export_all().unwrap();
+
+        let tmp = tempfile::tempdir().unwrap();
+        let _s2 = with_source(tmp.path());
+        let w = Vault::open(tmp.path()).unwrap();
+        w.create(login("mine.example", "u", "mine")).unwrap();
+        let next = tmp.path().join("vault/vault.json.enc.next");
+        let before = std::fs::read(tmp.path().join("vault/vault.json.enc")).unwrap();
+        let no = || MiniError::internal("the database is full");
+        assert!(w.import_items(items(), &mut |_| Err(no())).is_err());
+        assert_eq!((w.list(None).len(), next.exists()), (1, false), "refused elsewhere: nothing here");
+
+        // Stopped after the write: the file is there and the vault is still the one from before.
+        let mut cut = (String::new(), Vec::new());
+        let added = w.import_items(items(), &mut |mark| {
+            assert_eq!(std::fs::read(tmp.path().join("vault/vault.json.enc")).unwrap(), before);
+            cut = (mark.to_string(), std::fs::read(&next).unwrap());
+            Ok(())
+        });
+        assert_eq!((added.unwrap(), w.list(None).len(), next.exists()), (3, 4, false));
+        let after = std::fs::read(tmp.path().join("vault/vault.json.enc")).unwrap();
+        drop(w);
+        for (mark, finished) in [(None, false), (Some("another one"), false), (Some(cut.0.as_str()), true)] {
+            std::fs::write(tmp.path().join("vault/vault.json.enc"), &before).unwrap();
+            std::fs::write(&next, &cut.1).unwrap();
+            assert_eq!(finish_import(tmp.path(), mark).unwrap(), finished);
+            assert!(!next.exists());
+            assert_eq!(std::fs::read(tmp.path().join("vault/vault.json.enc")).unwrap(), if finished { after.clone() } else { before.clone() });
+        }
+        assert!(!finish_import(tmp.path(), Some(&cut.0)).unwrap(), "nothing to finish");
     }
 }
 

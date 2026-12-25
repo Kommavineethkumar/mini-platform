@@ -162,6 +162,23 @@ export async function retitleDiscussion(v: Pick<SharedView, "scope" | "appId" | 
   if (r?.applied[0]) putWritten(v.scope, next, r.applied[0].seq);
 }
 
+/** What a discussion's item is called once its owner has taken it back (state/takenBack.ts). What people said stays theirs. */
+export const NO_LONGER_SHARED = "Something no longer shared";
+/** Take the item's name off its line in the index. Shared again, it gets its name back when it is opened (state/titleFollow.ts). */
+export async function untitleDiscussion(scope: CollabScope, id: string): Promise<void> {
+  for (let i = 0; i < TRIES; i++) {
+    if (i || indexes.peek().get(scope.key)?.status !== "ready") await readAgain(scope);
+    const index = indexes.peek().get(scope.key), e = index?.entries.get(id);
+    if (index?.status !== "ready") throw new Error("out of reach");
+    if (!e || e.title === NO_LONGER_SHARED) return;
+    const next = { ...e, title: NO_LONGER_SHARED };
+    const r = await writeCoreRoom(scope, "items", session, [{ op: "set", id, value: entryValue(next), ifSeq: e.seq }]);
+    if (r?.applied[0]) putWritten(scope, next, r.applied[0].seq);
+    if (!r?.rejected.length) return;
+  }
+  throw new Error("still changing");
+}
+
 const TRIES = 4;
 /** The oldest settled lines leave the index (discussionsTidy.ts), if there are any. Whether some did. */
 const tidy = (scope: CollabScope, full: boolean): Promise<boolean> => import("./discussionsTidy").then((m) => m.tidyIndex(scope, session, full)).catch(() => false);

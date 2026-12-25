@@ -1,7 +1,7 @@
 // "Keep a note and the tasks": a debrief of one's own ends as one note and as tasks with the day they name, in one press. What goes is
 // what the draft shows and "Send to…" would hand over (core/debrief.ts `leaving`). Each part is made once, also when a press is repeated.
 import { firstLine, whenIn, type When } from "@mini/sdk/write-down";
-import { debriefMarkdown, leaving, type Draft } from "./debrief";
+import { debriefMarkdown, leaving, type Draft, type Line } from "./debrief";
 
 /** The day a task names, without its time: a task is due on a day. */
 export function dueOf(text: string, now: number): When | undefined {
@@ -12,6 +12,9 @@ export function dueOf(text: string, now: number): When | undefined {
   if (!whenIn(firstLine(text).replace(/\b\d{1,2}[:.]\d{2}\b|\b(?:at\s+)?\d{1,2}\s*[ap]\.?m\b|\bat\s+\d{1,2}\b|\bnoon\b/gi, " "), now)) return undefined;
   return { start: when.start.slice(0, 10), said: day.toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" }) };
 }
+
+/** The same for a line of a draft: a day in what was said goes by when it was said, one in a line written since by today. */
+export const dueIn = (d: Pick<Draft, "said">, line: Pick<Line, "text" | "from">, now: number): When | undefined => dueOf(line.text, line.from === null ? now : d.said ?? now);
 
 export interface KeepTask { id: string; title: string; notes: string; due?: string }
 export interface KeepPlan { note: string; tasks: KeepTask[] }
@@ -24,7 +27,7 @@ export function keepPlan(d: Draft, now: number): KeepPlan | null {
   return {
     // The boxes to tick are on the Board, so the note lists the tasks and does not ask for a second tick.
     note: `${title}\n\n${text.replace(/^- \[ \] /gm, "- ")}`,
-    tasks: l.tasks.map((t) => { const due = dueOf(t.text, now); return { id: t.id, title: t.text, notes: `From the debrief “${title}”.`, ...(due ? { due: due.start } : {}) }; }),
+    tasks: l.tasks.map((t) => { const due = dueIn(d, t, now); return { id: t.id, title: t.text, notes: `From the debrief “${title}”.`, ...(due ? { due: due.start } : {}) }; }),
   };
 }
 

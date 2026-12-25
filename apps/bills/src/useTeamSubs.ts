@@ -99,6 +99,8 @@ const again = async (r: Room, key: string, offer: Offer): Promise<void> => { if 
 /** Puts a change in the team's "What changed" list, under the name of the subscription. Everybody there reads it: what was done, never an amount or a note. */
 const did = (key: string, sub: Sub | Wish, words: string): void => { mini.shared?.did?.(words, { key, title: sub.name }); };
 const UNDID = "undid that";
+/** Somebody took back what was theirs: Mini lets go of its name there too. What somebody else takes off the list is told by its name. */
+const tookBack = (key: string): void => { mini.shared?.gone?.(key); };
 
 /** `onLost`: a change that was on its way when the connection dropped, and was then refused. */
 export function useTeamSubs(workspace: string | undefined, today: string, onLost: () => void): TeamSubs {
@@ -166,7 +168,7 @@ export function useTeamSubs(workspace: string | undefined, today: string, onLost
       if (entries.length >= COLLAB_LIMITS.roomEntries) throw Object.assign(new Error(), { collabCode: "collab_too_large" });
       const key = subKey(bill ?? newId()), value = tell({ owner: { id: me.id, name: me.name } }, told, today), seq = await write(r, key, value, r.get(key)?.seq ?? 0, besideOf(told));
       did(key, value, "shared it");
-      return { key, back: () => run(async (q) => { await q.remove(key, { ifSeq: seq }); for (const id of [seatsKey(key), trialKey(key)]) if (q.get(id)) await q.remove(id).catch(() => { /* cleared away the next time */ }); did(key, value, UNDID); }) };
+      return { key, back: () => run(async (q) => { await q.remove(key, { ifSeq: seq }); for (const id of [seatsKey(key), trialKey(key)]) if (q.get(id)) await q.remove(id).catch(() => { /* cleared away the next time */ }); tookBack(key); }) };
     }),
     // Someone may have decided about it while its words were being typed: that is no reason to type them again.
     change: (row, told) => {
@@ -211,7 +213,7 @@ export function useTeamSubs(workspace: string | undefined, today: string, onLost
     stop: (row) => run(async (r) => {
       await r.remove(row.key, { ifSeq: seqOf(r, seen(row)) });
       for (const id of [pricesKey(row.key), seatsKey(row.key), trialKey(row.key), questionKey(row.key), offerKey(row.key)]) if (r.get(id)) await r.remove(id).catch(() => { /* whoever wrote it clears it away */ });
-      did(row.key, row.sub, "took it off the list");
+      if (row.sub.owner.id === me.id) tookBack(row.key); else did(row.key, row.sub, "took it off the list");
       // Somebody may have put it on the list again since: theirs stays, and the person is told.
       return () => run(async (q) => { await write(q, row.key, row.sub, 0, row); did(row.key, row.sub, UNDID); if (row.offer) await again(q, row.key, row.offer); });
     }),
@@ -222,14 +224,14 @@ export function useTeamSubs(workspace: string | undefined, today: string, onLost
       let seq = 0;
       await r.batch([{ op: "set", id: key, value, ifSeq: 0 }, { op: "set", id: uses, value: { kind: "use", name: me.name, uses: true } }], { onApplied: (i, n) => { if (i === 0) seq = n; } });
       did(key, value, "asked for it");
-      return { key, back: () => run(async (q) => { await q.remove(key, { ifSeq: seq }); did(key, value, UNDID); await q.remove(uses).catch(() => { /* cleared away the next time */ }); }) };
+      return { key, back: () => run(async (q) => { await q.remove(key, { ifSeq: seq }); tookBack(key); await q.remove(uses).catch(() => { /* cleared away the next time */ }); }) };
     }),
     rewish: (row, told) => put(asked(row), ask(row.wish, told), "changed what it says"),
     refuse: (row) => put(asked(row), refused(row.wish, me, today), "said not now"),
     wishAgain: (row) => put(asked(row), askedAgain(row.wish, today), "asked for it again"),
     withdraw: (row) => run(async (r) => {
       await r.remove(row.key, { ifSeq: seqOf(r, asked(row)) });
-      did(row.key, row.wish, "took it off the list");
+      if (row.wish.by.id === me.id) tookBack(row.key); else did(row.key, row.wish, "took it off the list");
       return () => run(async (q) => { await q.update(row.key, row.wish, { ifSeq: 0 }); did(row.key, row.wish, UNDID); });
     }),
     start: (row, told) => run(async (r) => {
