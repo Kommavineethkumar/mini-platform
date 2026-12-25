@@ -273,6 +273,12 @@ export function taskParam(p: unknown): string | undefined {
   return v;
 }
 
+/** The project whose board that task is on, when a card on the Dashboard shows it beside another board's: `{ task, project }`. */
+export function taskProjectParam(p: unknown): string | undefined {
+  const v = p && typeof p === "object" ? (p as { project?: unknown }).project : undefined;
+  return typeof v === "string" && /^[A-Za-z0-9_-]{1,80}$/.test(v) ? v : undefined;
+}
+
 /** `{ startWith: "project" }` (the shell's list of things to start): the personal board's "Set up a project". */
 export const projectParam = (p: unknown): boolean => !!p && typeof p === "object" && (p as { startWith?: unknown }).startWith === "project";
 /** The task a shared item's key names (`task:<id>`), or undefined. Whether it is there, and the reader's to see, the board says. */
@@ -814,11 +820,11 @@ export function Board({ ctx }: { ctx: Ctx }) {
 
   // A task named in view params opens after its board loads.
   const initialTask = taskParam(mini.view.params);
-  type Wanted = { id: string; row?: RowKind | undefined; epoch: number; /** The board was read again for it, or could not be. */ reread?: "read" | "failed" };
-  const wanted = useRef<Wanted | undefined>(initialTask ? { id: initialTask, epoch: openEpoch.current } : undefined);
+  type Wanted = { id: string; row?: RowKind | undefined; /** Its board, when that was said. */ project?: string | undefined; epoch: number; /** The board was read again for it, or could not be. */ reread?: "read" | "failed" };
+  const wanted = useRef<Wanted | undefined>(initialTask ? { id: initialTask, project: taskProjectParam(mini.view.params), epoch: openEpoch.current } : undefined);
   const wantNew = useRef(newTaskParam(mini.view.params));
-  const queueOpen = (id: string, row?: Wanted["row"]) => {
-    wanted.current = { id, row, epoch: ++openEpoch.current };
+  const queueOpen = (id: string, row?: Wanted["row"], project?: string) => {
+    wanted.current = { id, row, project, epoch: ++openEpoch.current };
     setWantTick((n) => n + 1);
   };
   const queueNew = () => { wantNew.current = true; setWantTick((n) => n + 1); };
@@ -854,7 +860,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
     if (milestonesParam(args)) { wantMilestones.current = true; setWantTick((n) => n + 1); return; }
     const t = taskParam(args);
     const form = formParam(args);
-    if (t) queueOpen(t);
+    if (t) queueOpen(t, undefined, taskProjectParam(args));
     else if (form) setFormsOpen({ start: form });
     else if (newTaskParam(args)) queueNew();
     else if (personal && projectParam(args)) setProjectOpen(true);
@@ -952,7 +958,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
   }, [data, wantTick]);
   useEffect(() => {
     if (!data || !wanted.current) return;
-    const { id, row, epoch, reread } = wanted.current;
+    const { id, row, project, epoch, reread } = wanted.current;
     wanted.current = undefined;
     const current = () => openEpoch.current === epoch;
     const mayLeave = () => openIdNow.current === id || !sheetHeld();
@@ -961,6 +967,11 @@ export function Board({ ctx }: { ctx: Ctx }) {
       if (mayLeave()) setOpenId(id);
       // The sheet here has a draft. A new view has nothing open, so it takes the task and does not ask again.
       else mini.ui.openView({ view: "main", params: { task: id }, newInstance: true });
+      return;
+    }
+    // Said to be on a project's board: this view, which was opened for the task, goes on to that one.
+    if (project && !personal && project !== bare(ctx.project)) {
+      if (mayLeave()) mini.ui.openView({ view: "main", params: { task: id, project }, context: boardContext(project) }); else refuseLeave();
       return;
     }
     // This board may have been read before the task was added somewhere else in Mini, so it is read again before saying so.

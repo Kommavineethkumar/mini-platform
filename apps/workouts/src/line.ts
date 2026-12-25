@@ -266,6 +266,8 @@ export function readLine(raw: string, own: readonly Exercise[], units: Units, to
     before = [];
     if (names.length || !last) groups.push({ names, parts: [p] }); else last.parts.push(p);
   }
+  // "P90X": a number in a name, and none of how much. Without an exercise the workout would not be kept.
+  if (!groups.length) return { ok: false, help: howMuch(units) };
   if (groups.some((g) => !g.names.length)) return { ok: false, help: `Say what it was, like ${exampleIn(units)}.` };
   try {
     const items: LineItem[] = [], notes = [...before];

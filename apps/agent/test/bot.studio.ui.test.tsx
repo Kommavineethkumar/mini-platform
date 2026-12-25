@@ -845,7 +845,7 @@ describe("Bot · entry", () => {
       await vi.waitFor(() => expect(c.state.convs.length).toBeGreaterThan(0));
       await settle(60);
       await click(filter("Bots"));
-      expect(listNote()?.textContent).toContain("No bots yet.");
+      expect(listNote()?.textContent).toContain("No bots yet");
       const actions = [...(listNote()?.querySelectorAll<HTMLButtonElement>("button") ?? [])].map((b) => b.textContent?.trim());
       expect(actions).toEqual(["New bot", "Show all chats"]);
       await click(listNote()?.querySelector<HTMLButtonElement>("button"));

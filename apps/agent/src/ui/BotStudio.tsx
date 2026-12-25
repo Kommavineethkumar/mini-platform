@@ -337,7 +337,7 @@ function BuilderTab({ c, s, conv, onSaved, onDirty }: { c: Controller; s: UiStat
           <fieldset class="bs-group">
             <legend class="lbl">Skills</legend>
             {skills.length ? <div class="bs-scopes">{skills.map((k) => <Checkbox key={k.name} checked={picked.includes(k.name)} onChange={(on) => toggleSkill(k.name, on)} label={<span class="bs-scope"><Icon name="puzzle" size={14} /><span>/{k.name}</span></span>} sub={k.sub} />)}</div>
-              : <EmptyPanel size="inline" icon={null} title="No skills installed yet." />}
+              : <EmptyPanel size="inline" icon={null} title="No skills installed yet" />}
             <div class="hint">{picked.length ? "The bot loads only these skills." : "None ticked: every skill the Agent has."}</div>
           </fieldset>
         </section>
@@ -523,7 +523,7 @@ function TriggersCard({ c, conv, list, busy, edit }: { c: Controller; conv: Conv
       <div class="bs-card-title">Event, webhook, check-in &amp; @mention triggers</div>
       {others.length ? others.map((t) => (
         <TriggerRow key={t.id} c={c} t={t} conv={conv} busy={busy} edit={edit} />
-      )) : <EmptyPanel size="compact" icon={null} title="No triggers yet." body={<>Add one so {conv.title} reacts to events, webhooks, a regular check-in or an @mention.</>} />}
+      )) : <EmptyPanel size="compact" icon={null} title="No triggers yet" body={<>Add one so {conv.title} reacts to events, webhooks, a regular check-in or an @mention.</>} />}
       <fieldset class="bs-group bs-add" data-flip-key="add">
         <legend class="lbl">Add a trigger</legend>
         <div class="bs-fields">
@@ -553,7 +553,7 @@ function SchedulesCard({ c, conv, list, busy, edit }: { c: Controller; conv: Con
       <div class="bs-card-title">Schedules</div>
       {schedules.length
         ? schedules.map((t) => <TriggerRow key={t.id} c={c} t={t} conv={conv} busy={busy} edit={edit} />)
-        : <EmptyPanel size="compact" icon={null} title="No schedules yet." body={<>Create one so {conv.title} checks in on its own.</>} />}
+        : <EmptyPanel size="compact" icon={null} title="No schedules yet" body={<>Create one so {conv.title} checks in on its own.</>} />}
     </section>
   );
 }
@@ -601,7 +601,7 @@ function WakeupsCard({ c, conv }: { c: Controller; conv: Conversation }) {
           </span>
           <IconButton icon="trash" label={`Cancel the wake-up at ${new Date(w.at).toLocaleString()}`} onClick={() => void cancel(w.id)} />
         </div>
-      )) : <EmptyPanel size="compact" icon={null} title="No wake-ups waiting." body={<>{conv.title} can set its own next run while it works. It runs under the same rules and limits as its schedules.</>} />}
+      )) : <EmptyPanel size="compact" icon={null} title="No wake-ups waiting" body={<>{conv.title} can set its own next run while it works. It runs under the same rules and limits as its schedules.</>} />}
       {error && <div role="alert" class="bs-error">{error}</div>}
     </section>
   );
@@ -649,7 +649,7 @@ function HandoffsCard({ s, conv, list, busy, edit }: { s: UiState; conv: Convers
           </span>
           <IconButton icon="trash" label={`Delete handoff to ${nameOf(r)}`} disabled={busy} onClick={() => edit((now) => now.filter((x) => x.id !== r.id))} />
         </div>
-      )) : <EmptyPanel size="compact" icon={null} title="No handoffs yet." body={<>{conv.title} keeps its work to itself.</>} />}
+      )) : <EmptyPanel size="compact" icon={null} title="No handoffs yet" body={<>{conv.title} keeps its work to itself.</>} />}
       {others.length ? (
         <fieldset class="bs-group bs-add" data-flip-key="add">
           <legend class="lbl">Add a handoff</legend>
@@ -1227,7 +1227,7 @@ function BotStudioShell({ c, s, botId, tab, given, onSelect, onTab, ask }: { /**
               );
             })}
           </ul>
-        ) : <EmptyPanel size="compact" icon={null} title="No bots yet." body="Start from a template below." />}
+        ) : <EmptyPanel size="compact" icon={null} title="No bots yet" body="Start from a template below." />}
         <div class="lbl bs-tpl-lbl" id="bs-tpl-lbl">Template gallery</div>
         <div class="bs-templates" role="group" aria-labelledby="bs-tpl-lbl">
           {ALL_BLUEPRINTS.map((b) => (

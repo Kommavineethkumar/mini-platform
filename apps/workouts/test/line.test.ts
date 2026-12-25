@@ -99,6 +99,8 @@ describe("the line", () => {
     "ran 5 km in 28 min 31 feb": "? There is no such day. Write one like 3 December.",
     "ran 5 km in 28 min feb 30": "? There is no such day. Write one like 3 December.",
     "leg day": "? Add how much, like bench press 60 kg 3x8 or ran 5 km in 28 min.",
+    P90X: "? Add how much, like bench press 60 kg 3x8 or ran 5 km in 28 min.",
+    "=SUM(1)": "? Add how much, like bench press 60 kg 3x8 or ran 5 km in 28 min.",
     "60 kg 3x8": "? Say what it was, like ran 5 km in 28 min.",
     "bench 60": "? Say how many reps, like 60 kg 3x8.",
     "bench 60 kg": "? Say how many reps, like 60 kg 3x8.",

@@ -59,6 +59,27 @@ describe("Needs you follows the inline approvals choice", () => {
   });
 });
 
+describe("Needs you in a team", () => {
+  const portal = { appId: "dev.mini.portal", appName: "Portal", id: "projects", title: "Projects", action: "portal.widget.projects.v1", sizes: ["m"], defaultSize: "m", refreshSec: 60, placements: ["dashboard"] };
+  it("leads to what teammates sent, which is in Portal, also with no request to decide", async () => {
+    const h = host({ widgets: async () => ({ decls: [portal], source: "widgets" }) as never });
+    const s = new Store({ host: h, kv, inOrg: () => true }); await s.load();
+    draw(s, []);
+    expect(root.textContent).toContain("No requests to decide");
+    [...root.querySelectorAll("button")].find((b) => b.textContent?.trim() === "From your team")!.click();
+    expect(h.openView).toHaveBeenCalledWith(expect.objectContaining({ app: "dev.mini.portal", view: "main" }));
+    s.dispose();
+  });
+  it("not in a personal workspace, nor without Portal", async () => {
+    for (const [decls, org] of [[[portal], false], [[], true]] as const) {
+      const s = new Store({ host: host({ widgets: async () => ({ decls, source: "widgets" }) as never }), kv, inOrg: () => org }); await s.load();
+      draw(s, []);
+      expect(buttons()).toEqual(["Open Requests"]);
+      s.dispose();
+    }
+  });
+});
+
 describe("Needs you shows a title only, so no yes at medium or high risk (TRUST-SPEC.md 5.11)", () => {
   it.each(["medium", "high"] as const)("at %s risk offers Don't allow and Open, and no Allow once", async (risk) => {
     const h = host();

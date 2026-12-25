@@ -18,11 +18,11 @@ export interface FirstTriesDeps {
 }
 
 export function useFirstTries(d: FirstTriesDeps) {
-  const [open, setOpenState] = useState(false);
+  const [open, setOpen] = useState(false);
   const [picked, setPicked] = useState<FirstTry | null>(null);
-  const now = useRef({ open: false, ours: false });
-  const setOpen = (next: boolean) => { now.current.open = next; setOpenState(next); };
-  const done = () => { if (!now.current.open) return; setOpen(false); d.save("done"); };
+  /** `offered`: until the first command, also while the strip is out of the way. */
+  const now = useRef({ offered: false, ours: false });
+  const done = () => { if (!now.current.offered) return; now.current.offered = false; setOpen(false); d.save("done"); };
   /** What the press itself sends is not the person typing. */
   const quietly = (send: () => void) => { now.current.ours = true; try { send(); } finally { now.current.ours = false; } };
   const pick = (t: FirstTry) => {
@@ -34,10 +34,10 @@ export function useFirstTries(d: FirstTriesDeps) {
     async begin(used: boolean) {
       let kept: unknown;
       try { kept = await d.read(); } catch { return; }
-      if (offerFirstTries(kept, used)) { setOpen(true); d.save("open"); }
+      if (offerFirstTries(kept, used)) { now.current.offered = true; setOpen(true); d.save("open"); }
     },
     typed(data: string) {
-      if (!now.current.open || now.current.ours) return;
+      if (!now.current.offered || now.current.ours) return;
       if (pressedEnter(data)) done();
       else if (typedByPerson(data)) setOpen(false); // not marked: a stray key is not a first command
     },

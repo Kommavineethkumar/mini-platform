@@ -13,7 +13,7 @@ import type { Entry } from "./worker";
 import { chores, explain } from "./useChores";
 
 const SHOWN = 12;
-const ALL = 4000;
+export const ALL = 4000;
 
 export interface ChorePageProps { row: ChoreRow; today: string; version: number; onDone: (row: ChoreRow) => void; onDoneOn: (row: ChoreRow) => void; onResume: (row: ChoreRow) => void; onMenu: (at: MenuAt) => void; onEntry: (row: ChoreRow, entry: Entry) => void }
 

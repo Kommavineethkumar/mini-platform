@@ -268,7 +268,7 @@ function PlanTab({ c, s, conv }: { c: Controller; s: UiState; conv?: Conversatio
     return (
       <>
         {graphId ? empty("Saved plan details aren’t available here.")
-          : <EmptyPanel size="compact" icon="list" announce title="No plan in this chat." body="Switch to Plan and the agent looks things over without changing anything, then proposes steps for you to approve."
+          : <EmptyPanel size="compact" icon="list" announce title="No plan in this chat" body="Switch to Plan and the agent looks things over without changing anything, then proposes steps for you to approve."
               secondary={s.interactionMode === "plan" ? undefined : { label: "Switch to Plan", onClick: () => c.setInteractionMode("plan") }} />}
         {savedProgress}
       </>
