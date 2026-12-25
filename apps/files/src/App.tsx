@@ -6,7 +6,7 @@ import { mini } from "@mini/sdk";
 import { Badge, Banner, Button, Chip, Dialog, EmptyPanel, ErrorCard, Icon, IconButton, IconSwapButton, inShell, isApplePlatform, Kbd, RewindScrubber, Sheet, Spinner, formatShortcut, fileNameProblem, keepLineEndings, platformKind, listStep, measureRows, rowRuns, useRowWindow, useScrollEdges, personActed, useListMotion, useMakeApp, useSettle, SETTLE_SM } from "@mini/kit";
 import type { RewindItem } from "@mini/kit";
 import { api, explain } from "./api";
-import { contentHash, fileIcon, fileTone, formatBytes, handOffPdf, isImage, isSortBy, previewOf, folderSummary, matchSummary, nameOnlyWords, sortFound, relativeTime, rowTime, SORT_CHOICES, SORT_KEY, sortEntries, unifiedDiff, type Checkpoint, type FileEntry, type Preview, type RestoreReview, type SortBy } from "./core";
+import { contentHash, fileIcon, fileTone, formatBytes, handOffPdf, isImage, isSortBy, previewOf, folderSummary, matchSummary, nameOnlyWords, sortFound, relativeTime, rowTime, SORT_CHOICES, SORT_KEY, sortListing, unifiedDiff, type Checkpoint, type FileEntry, type Preview, type RestoreReview, type SortBy } from "./core";
 import { copyText } from "./copyText";
 import { useFindInFile } from "./find/useFindInFile";
 import { useKeepPlace } from "./keepPlace";
@@ -940,12 +940,11 @@ export function App() {
       if (target !== selectionRef.current || dirtyRef.current) void openFile(target, true);
     }),
   });
-  const tree = useTree({ workspace: mini.context?.workspace, folder: path, entries, whole: !searching && filter === "all", selection, sort: (rows) => sortBy === "name" ? rows : sortEntries(rows, sortBy), list: listRef });
+  const tree = useTree({ workspace: mini.context?.workspace, folder: path, entries, whole: !searching && filter === "all", selection, sort: (rows) => sortListing(rows, sortBy), list: listRef });
   const shown = useMemo(() => {
     if (searching) return sortFound((result?.rows ?? []).filter((row) => filter === "files" ? row.kind !== "dir" : filter === "folders" ? row.kind === "dir" : true), sortBy);
     const source = entries.filter((e) => !e.hidden || e.blocked);
-    // The host already lists a folder by name with folders first, so "name" is the listing as it came.
-    const sorted = (rows: FileEntry[]) => sortBy === "name" ? rows : sortEntries(rows, sortBy);
+    const sorted = (rows: FileEntry[]) => sortListing(rows, sortBy);
     switch (filter) {
       case "files": return sorted(entries.filter((e) => e.kind === "file" && (!e.hidden || e.blocked)));
       case "folders": return sorted(entries.filter((e) => e.kind === "dir" && (!e.hidden || e.blocked)));
@@ -2471,7 +2470,12 @@ export function App() {
           }}>Retry search</Button>
         </div>}
       </section>
-      <section ref={previewPane} tabIndex={-1} class={`preview-column ${narrow && !showPreview ? "hidden-narrow" : ""}`} aria-label="File preview" data-mini-region="preview" data-mini-region-label="Preview">
+      <section ref={previewPane} tabIndex={-1} class={`preview-column ${narrow && !showPreview ? "hidden-narrow" : ""}`} aria-label="File preview" data-mini-region="preview" data-mini-region-label="Preview"
+        onKeyDown={(e) => {
+          // Where the file covers the list, Escape goes back to it. An edit, a search and a menu keep the key.
+          if (e.key !== "Escape" || !narrow || !showPreview || edit || e.defaultPrevented || e.isComposing || e.repeat || (e.target instanceof Element && e.target.closest("input, textarea, select, [role=dialog], [role=menu]"))) return;
+          e.preventDefault(); backToFiles("list");
+        }}>
         <div class="preview-head" data-mini-region="preview/header" data-mini-region-label="Preview header">{narrow && <IconButton icon="left" label="Back to files" onClick={() => backToFiles("list")} />}<div class="preview-title"><span class="ficon" aria-hidden="true"><Icon name={selection ? fileIcon({ kind: "file", name: selection }) : "eye"} size={14}/></span><h2 title={selection || undefined}>{selection ? basename(selection) : "Preview"}</h2>{selection && <span class="preview-path" hidden={parent(selection) === path || !parent(selection) || undefined}>{parent(selection)}{parent(selection) && <span class="sr-only">/</span>}<span class="sr-only">{basename(selection)}</span></span>}{selection && <IconSwapButton key={pathCopyPreview} icon="copy" activeIcon="check" label="Copy path" activeLabel="Copied path" size={14} onClick={copyPath} />}</div><span class="toolbar-grow" />{selection && rawText(preview) !== undefined && <>{edit ? <><Button size="sm" onClick={cancelEdit}>Cancel</Button><Button size="sm" kind="primary" disabled={savingFile || renamingFile.current || !!pendingNav} title={`Save (${formatShortcut("Mod+S")})`} onClick={() => void saveEdit()}>{savingFile ? "Saving file…" : "Save file"}</Button></> : <Button size="sm" onClick={startEdit}>Edit</Button>}</>}{selection && <MoreMenu label={`More for ${basename(selection)}`} menuLabel="File actions" {...fileMenu(selection)} />}</div>
         {!foreign && !changed.gone && flags.line(selection)}
         {!checkpointOpen && restoreNotice}

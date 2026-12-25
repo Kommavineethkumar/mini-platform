@@ -7,6 +7,10 @@ it("counts folders and files and adds up the file sizes", () => {
   expect(folderSummary([{ kind: "file", size: 10 }])).toMatch(/^1 file · 10 B$/);
 });
 
+it("writes thousands so that they can be read", () => {
+  expect(folderSummary(Array.from({ length: 5000 }, () => ({ kind: "file", size: 1 })))).toMatch(/^5,000 files · /);
+});
+
 it("says nothing for an empty list", () => {
   expect(folderSummary([])).toBe("");
 });
