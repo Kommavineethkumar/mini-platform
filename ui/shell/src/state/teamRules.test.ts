@@ -88,6 +88,24 @@ describe("a goal that is reached and a poll that closes", () => {
   });
 });
 
+describe("somebody who joins", () => {
+  const does = [{ do: "task" as const, title: "Read how we work", to: "who" as const }], r: RuleWords = { when: { on: "joined" }, does };
+  it("starts first tasks, a note or a time, for them, and has no label or app", () => {
+    expect(ruleWords(r)).toBe("When somebody joins, add a task “Read how we work” for whoever joined");
+    expect(cleanRule(r)).toEqual(r);
+    expect([{ when: { on: "joined" }, does: [{ do: "look" }] }, { when: { on: "joined", label: "x" }, does }, { when: { on: "joined", app: NOTES }, does }].map(cleanRule)).toEqual([null, null, null]);
+    expect(ruleOf(draftOf(r), place)).toEqual(r);
+    expect(ruleOf(withOn({ ...newDraft(), app: NOTES.id, steps: [{ ...newStep(), title: "Read how we work", for: "who" }] }, "joined"), place)).toEqual(r);
+  });
+  it("is remembered for longer than a look may be ago, also in a busy team", () => {
+    const now = 1e12, run = (id: string, days: number, more: object) => entry(id, runValue({ rule: "r", words: "w", item: { app: "core", key: "member:u", title: "Zoe" }, steps: [], state: "done", who: BEN, at: now - days * 864e5, ...more }), "u_ben", now - days * 864e5);
+    const all = [...Array.from({ length: 2 * RUNS_MAX }, (_, i) => run(`run-t${i}`, 2, {})), run("run-j", 20, { day: "joined" }), run("run-k", 30, { day: "joined" })];
+    expect(runsOf([run("run-j", 0, { day: "joined" })])[0]?.day).toBe("joined");
+    const goes = oldRuns(all, now).map((e) => e.id);
+    expect([goes.includes("run-j"), goes.includes("run-k")]).toEqual([false, true]);
+  });
+});
+
 describe("in words", () => {
   it("says what starts a rule and each thing it does", () => {
     expect(ruleWords(rule())).toBe("When a task is finished, put it on the team shelf");

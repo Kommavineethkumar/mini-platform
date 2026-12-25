@@ -164,6 +164,16 @@ it("Undo keeps what others did meanwhile, and never makes a second one", async (
   expect(sheet().querySelector('[role="alert"]')).toBeNull();
 });
 
+it("offline, the toast after a removal says that it waits", async () => {
+  three();
+  await mount();
+  await now(() => { room.status = "offline"; room.say("status"); });
+  await press("Edit links"); await press("Remove Rota"); await press("Done");
+  expect(root.querySelector(".mini-toast")?.textContent).toContain("Rota is removed for everyone. It is sent when Mini is back online.");
+  await press("Undo");
+  expect(room.get("link.a")?.value).toMatchObject({ title: "Rota" });
+});
+
 it("closing the sheet after a removal leaves the Undo in the toast", async () => {
   three();
   await mount();

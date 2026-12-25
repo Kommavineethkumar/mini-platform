@@ -2,7 +2,7 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { InstalledApp } from "@mini/types";
-import { entries, kinOnlyRow, sidebarEntries } from "./sidebar";
+import { entries, kinOnlyRow, listedOnce, sidebarEntries } from "./sidebar";
 import { apps } from "./store";
 import { labKin } from "./labSignals";
 import type { SbEntry } from "./sidebarModel";
@@ -43,5 +43,13 @@ describe("found and made rows and the Kin switch", () => {
     expect(kinOnlyRow({ ...found, from: [{ rel: "found", id: "c1" }, { rel: "cites", id: "n2" }] } as SbEntry)).toBe(false);
     expect(kinOnlyRow({ ...found, id: "n9" })).toBe(false);
     expect(kinOnlyRow(chat)).toBe(false);
+  });
+  it("lists a note a chat made once, as the row its own app has for it, save where the links are drawn", () => {
+    const made: SbEntry = { ...found, id: "found:r1:f0", title: "Buy a gift", from: [{ rel: "made", id: "c1" }] };
+    const note: SbEntry = { appId: "dev.mini.notes", id: "n1", kind: "item", title: "Buy a gift" };
+    expect(listedOnce([chat, made, found, note], "thread").map((e) => e.id)).toEqual(["c1", "found:r1:0", "n1"]);
+    expect(listedOnce([chat, made, note], "rooms")).toHaveLength(3);
+    const plain = [chat, note];
+    expect(listedOnce(plain, "thread")).toBe(plain);
   });
 });
