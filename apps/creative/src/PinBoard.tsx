@@ -465,7 +465,7 @@ function PinsOn({ session, lanesRef, me: sessionMe, peers, readonly = false, ope
           onClose={() => { setDraft(null); setWriting(null); }}>
           <div class="pin-thread">
             <p class="pin-on muted">{onText(draft.on, layer)}</p>
-            <Composer people={people} me={me} first placeholder="Write a comment. Type @ to mention someone."
+            <Composer people={people} me={me} first placeholder="Write a comment. Type @ to mention someone." stopped={canWrite ? null : ONLY_VIEW}
               onWriting={(w) => setWriting(w ? "new" : null)} onSend={create} onCancel={() => setDraft(null)} />
           </div>
         </Popover>
@@ -631,7 +631,7 @@ function ThreadView({ t, me, people, hueOf, canWrite, layer, others, writers, on
         ))}
       </ol>
       {writers.length > 0 && <p class="pin-writing muted" aria-live="polite"><span class="pin-typing" aria-hidden="true"><i /><i /><i /></span>{`${writers.map((w) => w.name).join(" and ")} ${writers.length === 1 ? "is" : "are"} replying`}</p>}
-      {canWrite && !t.done && <Composer people={people} me={me} placeholder="Reply. Type @ to mention someone." onWriting={onWriting} onSend={onReply} />}
+      <Composer people={people} me={me} placeholder="Reply. Type @ to mention someone." stopped={!canWrite ? ONLY_VIEW : t.done ? "This was resolved before you sent your reply." : null} onWriting={onWriting} onSend={onReply} />
       <ErrorNote error={problem} />
       {(others.length > 0 || (canWrite && t.mineAlone)) && (
         <div class="pin-thread-foot">
@@ -643,8 +643,11 @@ function ThreadView({ t, me, people, hueOf, canWrite, layer, others, writers, on
   );
 }
 
-function Composer({ people, me, placeholder, first = false, onWriting, onSend, onCancel }: {
-  people: readonly PinPerson[]; me: PinPerson; placeholder: string; first?: boolean; onWriting: (w: boolean) => void;
+const ONLY_VIEW = "You can only view this session now, so this can't be sent.";
+
+/** `stopped`: why nothing can be sent now. Words that were being written then stay, to be copied; without any there is no box. */
+function Composer({ people, me, placeholder, first = false, stopped = null, onWriting, onSend, onCancel }: {
+  people: readonly PinPerson[]; me: PinPerson; placeholder: string; first?: boolean; stopped?: string | null; onWriting: (w: boolean) => void;
   onSend: (text: string, to: PinPerson[]) => Promise<string | null>; onCancel?: () => void;
 }) {
   const [text, setText] = useState("");
@@ -674,7 +677,7 @@ function Composer({ people, me, placeholder, first = false, onWriting, onSend, o
   };
   const send = async () => {
     const words = text.trim();
-    if (!words || sending) return;
+    if (!words || sending || stopped) return;
     if (words.length > PIN_LIMITS.text) { setProblem(`Keep a comment under ${PIN_LIMITS.text} characters.`); return; }
     setSending(true);
     const problemNow = await onSend(words, mentionsIn(words, picked));
@@ -683,6 +686,7 @@ function Composer({ people, me, placeholder, first = false, onWriting, onSend, o
     if (problemNow === null) { setText(""); setPicked([]); tell(false); }
   };
   const listId = useMemo(() => `pin-people-${Math.random().toString(36).slice(2, 8)}`, []);
+  if (stopped && !text.trim()) return null;
   return (
     <form class="pin-compose" onSubmit={(e) => { e.preventDefault(); void send(); }}>
       <textarea ref={field} class="inp" rows={first ? 2 : 1} value={text} placeholder={placeholder} aria-label={first ? "Comment" : "Reply"}
@@ -714,9 +718,10 @@ function Composer({ people, me, placeholder, first = false, onWriting, onSend, o
         </div>
       )}
       <ErrorNote error={problem} />
+      {stopped && <p class="answer-note muted" role="status">{stopped} Copy your words if you still need them.</p>}
       <div class="pin-compose-foot">
         <span class="grow" />
-        <button type="submit" class="btn sm primary" disabled={!text.trim() || sending}>{first ? "Pin comment" : "Reply"}</button>
+        <button type="submit" class="btn sm primary" disabled={!text.trim() || sending || !!stopped}>{first ? "Pin comment" : "Reply"}</button>
       </div>
     </form>
   );
