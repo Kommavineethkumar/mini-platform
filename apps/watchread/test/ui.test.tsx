@@ -224,7 +224,7 @@ describe("files", () => {
     await press("More"); await press("Import a list"); expect(top()?.textContent).toContain("Last time: 2 titles from goodreads.csv, today."); await press("Take them back"); expect(rows("To watch or read")).toEqual(["Dune"]);
   });
   it("copies the list as text", async () => {
-    await seed("Dune book from Ravi"); await mount(); await press("More"); await press("Take your list out");
+    await seed("Dune book from Ravi"); await mount(); await press("More"); await press("Export your list");
     const writeText = vi.fn(async (_t: string) => {}); vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } });
     await press("Copy as text"); expect(writeText).toHaveBeenCalledWith("To watch or read\nDune, book, from Ravi"); expect(top()?.textContent).toContain("Copied");
   });
