@@ -550,7 +550,7 @@ export function App() {
   if (place.at === "add" || first) page = <AddSomeone key={sent.box} note={sent.note} adding={adding} onAdding={setAdding} people={all} today={today} tags={tags.map((t) => t.tag)} onSave={add} onOpen={openPerson} onFill={fill} back={back}
     onList={(list) => lookOver(list, () => setAdding(({ photo }) => ({ ...NOTHING_TYPED, ...(photo ? { photo } : {}) })))}
     picture={{ over: dropping === "picture", busy: drawing > 0, onFiles: (files) => void addPhoto(files), onRemove: () => setAdding(({ photo: _gone, ...was }) => was) }}
-    first={first ? { ways: <><Button kind="ghost" onClick={choose}>Import a contacts file</Button>{inTouch && <Button kind="ghost" onClick={() => void bringIn()}>Bring in from Keep in touch</Button>}</> } : undefined} />;
+    first={first ? { ways: <><Button kind="ghost" onClick={choose}>Import a contacts file</Button>{inTouch && <Button kind="ghost" onClick={() => void bringIn()}>Import from Keep in touch</Button>}</> } : undefined} />;
   else if (place.at === "import") page = <ImportLook key={place.fileName} fileName={place.fileName} read={place.read} plan={place.plan} there={place.there} list={place.list?.count} back={back} onImport={(a, f) => importAll(place.fileName, a, f, place.list?.kept)} onClose={() => close()} onOther={choose}
     onDone={place.list && (() => { place.list?.kept(); close(true); })} />;
   else if (place.at === "same") page = <SamePeople pairs={pairs} people={all} back={back} onDone={(last) => (last ? openPerson(last) : close())}
@@ -634,7 +634,7 @@ export function App() {
         <Popover x={menu.x} y={menu.y} width={250} label="More" onClose={() => setMenu(null)}>
           {mine && <><MenuItem icon="qr" onClick={() => { setMenu(null); setShowing(mine.id); }}>Show my card…</MenuItem><MenuSep /></>}
           <MenuItem icon="upload" onClick={() => { setMenu(null); choose(); }}>Import contacts…</MenuItem>
-          {inTouch && <MenuItem icon="users" onClick={() => { setMenu(null); void bringIn(); }}>Bring in from Keep in touch…</MenuItem>}
+          {inTouch && <MenuItem icon="users" onClick={() => { setMenu(null); void bringIn(); }}>Import from Keep in touch…</MenuItem>}
           <MenuItem icon="download" onClick={() => { setMenu(null); saveAs(all, "contacts.vcf"); }}>Save all as a file…</MenuItem>
           {all.length > 1 && <MenuItem icon="check" onClick={() => { setMenu(null); if (picks.on) stopPicking(); else { picks.begin(); requestAnimationFrame(() => list.current?.focus()); } }}>{picks.on ? "Stop selecting" : "Select people"}</MenuItem>}
           <MenuSep />

@@ -227,8 +227,8 @@ export function App() {
       )}
       {!wide && page && <Sheet title={open.name} width={420} scrim onClose={closePage}>{page}</Sheet>}
       {more && <Popover x={more.x} y={more.y} width={MORE_WIDTH} label="More" onClose={() => setMore(null)}>
-        <MenuItem icon="upload" onClick={() => { setMore(null); setDialog({ kind: "import" }); }}>Bring in a list</MenuItem>
-        <MenuItem icon="download" onClick={() => { setMore(null); setDialog({ kind: "export" }); }}>Take your list out</MenuItem>
+        <MenuItem icon="upload" onClick={() => { setMore(null); setDialog({ kind: "import" }); }}>Import a list</MenuItem>
+        <MenuItem icon="download" onClick={() => { setMore(null); setDialog({ kind: "export" }); }}>Export your list</MenuItem>
         {(list?.deleted ?? 0) > 0 && <MenuItem icon="trash" onClick={() => { setMore(null); setDialog({ kind: "deleted" }); }}>Deleted titles</MenuItem>}
       </Popover>}
       {dialog && (

@@ -545,7 +545,7 @@ it("shows search and filters only when they can narrow the list", async () => {
   await act(async () => render(<App />, host)); await flush();
   expect(host.querySelector('input[type="search"]')).toBeNull();
   expect(host.querySelector('[aria-label="Filter vault items"]')).toBeNull();
-  expect([...host.querySelectorAll(".btn.primary")].map(b => b.textContent?.trim())).toEqual(["Bring in passwords from a browser"]);
+  expect([...host.querySelectorAll(".btn.primary")].map(b => b.textContent?.trim())).toEqual(["Import passwords from a browser"]);
   render(null, host);
   const chips = () => [...host.querySelectorAll('[aria-label="Filter vault items"] .mini-chip')].map(c => c.querySelector(".mini-chip-t")?.textContent?.trim());
   mock.items = [

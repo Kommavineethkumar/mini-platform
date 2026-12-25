@@ -1039,7 +1039,7 @@ export function App() {
           <label class="search">
             <Icon name="search" size={14} />
             <span class="sr-only">Search vault</span>
-            <input ref={searchRef} type="search" autoCapitalize="none" autoCorrect="off" spellcheck={false} placeholder="Search items…" value={query} onInput={e => setQuery(e.currentTarget.value)}
+            <input ref={searchRef} type="search" autoCapitalize="none" autoCorrect="off" spellcheck={false} placeholder="Search items" value={query} onInput={e => setQuery(e.currentTarget.value)}
               onKeyDown={onSearchKey} />
             {!query && <span class="search-key" aria-hidden="true" title="Press / to search"><Kbd>/</Kbd></span>}
           </label>
@@ -1120,8 +1120,8 @@ export function App() {
             {rows.hasMore && <li aria-hidden="true"><AutoChunkSentinel onReach={rows.loadMore} /></li>}
           </ul> : (own.length > 0 || (!formOpen && !panel)) && <EmptyPanel size="compact" icon={own.length ? "search" : "lock"}
             title={own.length ? noMatchTitle(query, filter === "all" ? "" : filter === "old" ? "Logins unchanged for a year" : filterLabel[filter]) : "Keep your passwords here"}
-            body={own.length ? `${own.length} ${own.length === 1 ? "item is" : "items are"} saved. ${query.trim() ? "Clear the search" : "Show all items"} to see them again.` : "Bring in the ones your browser keeps, or save one by hand. They are sealed on this computer."}
-            action={own.length ? { label: query.trim() ? "Clear search" : "Show all items", icon: query.trim() ? "x" : "list", onClick: () => { setQuery(""); setFilter("all"); searchRef.current?.focus(); } } : { label: "Bring in passwords from a browser", icon: "upload", onClick: () => openPanel("import") }}
+            body={own.length ? `${own.length} ${own.length === 1 ? "item is" : "items are"} saved. ${query.trim() ? "Clear the search" : "Show all items"} to see them again.` : "Import the ones your browser keeps, or save one by hand. They are sealed on this computer."}
+            action={own.length ? { label: query.trim() ? "Clear search" : "Show all items", icon: query.trim() ? "x" : "list", onClick: () => { setQuery(""); setFilter("all"); searchRef.current?.focus(); } } : { label: "Import passwords from a browser", icon: "upload", onClick: () => openPanel("import") }}
             secondary={own.length ? undefined : { label: "New item", icon: "plus", onClick: startCreate }} />)}
 
           {detail && <section class="detail" aria-label={`Item details: ${detail.name}`} onKeyDown={e => { if (e.key === "Escape" && !e.isComposing) showDetail(null); }}>
