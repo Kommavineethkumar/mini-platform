@@ -13,13 +13,14 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { ChoreForm, type FormValues } from "./ChoreForm";
 import { capital } from "./days";
 import { ChoreMenu, type MenuAsk, type MenuAt } from "./ChoreMenu";
-import { ChorePage } from "./ChorePage";
+import { ALL, ChorePage } from "./ChorePage";
 import type { ChoreRow } from "./core";
 import { DeletedDialog } from "./DeletedDialog";
 import { EntryDialog } from "./EntryDialog";
 import type { Idea } from "./ideas";
 import { IdeasDialog } from "./IdeasDialog";
 import { ImportChores } from "./ImportChores";
+import { leftOff, smallForm } from "./leftOff";
 import { FilteredList, focusRow, Frame, Summary, useMessages } from "./parts";
 import { PutOffDialog } from "./PutOffDialog";
 import { clock } from "./remind";
@@ -225,9 +226,9 @@ function OwnChores({ own: { list, version, error, reload }, shared, switcher, re
   const dialogs = dialog && (
     dialog.kind === "add" ? <ChoreForm form="add" places={list?.places ?? []} names={rows.map((r) => r.name)} today={today} onSave={(v) => saveChore(v)} onClose={() => setDialog(null)} />
     : dialog.kind === "edit" ? <ChoreForm form={`edit:${dialog.row.id}`} row={dialog.row} places={list?.places ?? []} names={rows.map((r) => r.name)} today={today} onSave={(v) => saveChore(v, dialog.row)} onClose={() => setDialog(null)} />
-    : dialog.kind === "done-on" ? <EntryDialog name={dialog.row.name} today={today} onSave={(date, note) => saveDone(dialog.row, date, note)} onClose={() => setDialog(null)} />
+    : dialog.kind === "done-on" ? <EntryDialog form={smallForm("done", dialog.row.id)} name={dialog.row.name} today={today} onSave={(date, note) => saveDone(dialog.row, date, note)} onClose={() => setDialog(null)} />
     : dialog.kind === "put-off" ? <PutOffDialog row={dialog.row} today={today} onSave={(to) => savePutOff(dialog.row, to)} onClose={() => setDialog(null)} />
-    : dialog.kind === "entry" ? <EntryDialog name={dialog.row.name} entry={dialog.entry} today={today} onSave={(to, note) => saveEntry(dialog.row, dialog.entry, { to, note })} onRemove={() => saveEntry(dialog.row, dialog.entry, null)} onClose={() => setDialog(null)} />
+    : dialog.kind === "entry" ? <EntryDialog form={smallForm("entry", dialog.row.id, dialog.entry.date)} name={dialog.row.name} entry={dialog.entry} today={today} onSave={(to, note) => saveEntry(dialog.row, dialog.entry, { to, note })} onRemove={() => saveEntry(dialog.row, dialog.entry, null)} onClose={() => setDialog(null)} />
     : dialog.kind === "share" ? (shared ? <ShareDialog name={dialog.row.name} shared={shared} onShare={() => share(dialog.row)} onClose={() => setDialog(null)} /> : null)
     : dialog.kind === "ideas" ? <IdeasDialog have={rows.map((r) => r.name)} onAdd={addIdeas} onClose={() => setDialog(null)} />
     : dialog.kind === "import" ? <ImportChores brought={dialog.brought} onDone={async (message, undo) => {
@@ -262,7 +263,13 @@ function OwnChores({ own: { list, version, error, reload }, shared, switcher, re
           {switcher}
           {error && <ErrorNote error={error} />}
           <LeftForm key={mini.context?.workspace} host={mini} what="a chore" busy={!!dialog} nameOf={(id) => rows.find((r) => r.id === id)?.name}
-            onGoOn={(id) => { const row = rows.find((r) => r.id === id); setDialog(row ? { kind: "edit", row } : { kind: "add" }); }} />
+            onGoOn={(id) => { const row = rows.find((r) => r.id === id); setDialog(row ? { kind: "edit", row } : { kind: "add" }); }}
+            other={(form) => leftOff(form, (id) => rows.find((r) => r.id === id)?.name, (kind, id, day) => {
+              const row = rows.find((r) => r.id === id);
+              if (!row) return;
+              if (kind === "done") { setDialog({ kind: "done-on", row }); return; }
+              void attempt(async () => { const entry = (await chores.call("chores.last.v1", { id, limit: ALL })).history.find((e) => e.date === day); if (entry) setDialog({ kind: "entry", row, entry }); });
+            })} />
           {rows.length === 0 ? (
             <EmptyPanel fill level={2} icon="sync" title="When did I last do that?" body="Add the things you do every so often. Chores remembers when each was done and says when it is due again.">
               <div class="ch-first">{start}

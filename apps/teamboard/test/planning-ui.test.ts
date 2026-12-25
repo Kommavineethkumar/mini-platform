@@ -217,6 +217,13 @@ it("opens the task a teammate's link names, here or on its own project's board, 
   expect(sdk.mini.ui.toastError).toHaveBeenCalledTimes(3);
 });
 
+it("goes on to the project's board for a task that a card on the Dashboard shows from there", async () => {
+  sdk.mini.view.params = { task: "far", project: "prj_2" } as never;
+  try { await mount(); await flush(); } finally { sdk.mini.view.params = {} as never; }
+  expect(sdk.mini.ui.openView).toHaveBeenCalledWith({ view: "main", params: { task: "far", project: "prj_2" }, context: { account: "acct", org: "org_1", workspace: "acct/ws_1", project: "prj_2" } });
+  expect(sdk.mini.ui.toastError).not.toHaveBeenCalled();
+});
+
 // ---------------------------------------------------------------- milestones
 
 describe("milestones", () => {

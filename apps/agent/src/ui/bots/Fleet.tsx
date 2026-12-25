@@ -309,7 +309,7 @@ export function FleetHome({ c, s, onSelect, onStart }: { c: Controller; s: UiSta
             </ul>
           </>
         ) : <EmptyPanel size="compact" icon={null} title={`No bots are ${FLEET_GROUPS.find((g) => g.value === only)?.label.toLowerCase() ?? "here"}.`} announce secondary={{ label: "Show every bot", onClick: () => setOnly(undefined) }} />
-          : <EmptyPanel size="compact" icon={null} title="No bots yet." body="Start with a ready-made one below." />}
+          : <EmptyPanel size="compact" icon={null} title="No bots yet" body="Start with a ready-made one below." />}
       </section>
       <section class="bs-card" aria-label="Ready-made bots">
         <div class="bs-card-title">Ready-made bots<span class="muted">Ready to run: each works on its own and remembers between runs</span></div>

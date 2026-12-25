@@ -18,6 +18,7 @@ import { HandDialog } from "./HandDialog";
 import type { Idea } from "./ideas";
 import { IdeasDialog } from "./IdeasDialog";
 import { LatelyDialog } from "./LatelyDialog";
+import { leftOff, smallForm } from "./leftOff";
 import { NoteDialog } from "./NoteDialog";
 import { FilteredList, focusRow, Frame, Summary, useMessages } from "./parts";
 import { PutOffDialog } from "./PutOffDialog";
@@ -141,13 +142,13 @@ export function SharedChores({ shared, today, switcher, reminding: [reminder, se
     : dialog.kind === "gone" ? <DeletedDialog title="Taken off the shared list" load={async () => shared.gone.map((g) => ({ id: g.id, name: g.name, when: `taken off ${doneWhen(g.on, today)}` }))} onRestore={shared.bringBack} onClose={shut} />
     : !at ? null
     : dialog.kind === "edit" ? <ChoreForm form={formIn(`edit:${dialog.id}`, shared.listKey)} row={at.row} parts={at.parts.map((p) => p.name).join("\n")} sub={`Changes it for everyone in ${shared.place}.`} places={places} today={today} onSave={(v, changed) => save(`Saved: ${v.name.trim()}`, edit(dialog.was, changed))} onClose={shut} />
-    : dialog.kind === "done-on" ? <EntryDialog name={at.chore.name} today={today} onSave={(day, note) => save(`Marked done: ${at.chore.name}`, shared.done(at, day, note))} onClose={shut} />
+    : dialog.kind === "done-on" ? <EntryDialog form={formIn(smallForm("done", dialog.id), shared.listKey)} name={at.chore.name} today={today} onSave={(day, note) => save(`Marked done: ${at.chore.name}`, shared.done(at, day, note))} onClose={shut} />
     : dialog.kind === "put-off" ? <PutOffDialog row={at.row} today={today} onSave={(to) => save(`Put off for everyone: ${at.chore.name}`, shared.putOff(at, { to }))} onClose={shut} />
-    : dialog.kind === "ask-hand" ? <HandDialog name={at.chore.name} place={shared.place} onSave={(note) => save(`You asked for a hand: ${at.chore.name}`, shared.askForHand(at, note))} onClose={shut} />
-    : dialog.kind === "note" ? <NoteDialog name={at.chore.name} was={at.notes.find((n) => n.by.id === me.id)?.note} onSave={(note) => save(`Note left: ${at.chore.name}`, shared.leaveNote(at, note))}
+    : dialog.kind === "ask-hand" ? <HandDialog form={formIn(smallForm("hand", dialog.id), shared.listKey)} name={at.chore.name} place={shared.place} onSave={(note) => save(`You asked for a hand: ${at.chore.name}`, shared.askForHand(at, note))} onClose={shut} />
+    : dialog.kind === "note" ? <NoteDialog form={formIn(smallForm("note", dialog.id), shared.listKey)} name={at.chore.name} was={at.notes.find((n) => n.by.id === me.id)?.note} onSave={(note) => save(`Note left: ${at.chore.name}`, shared.leaveNote(at, note))}
         onRemove={() => save(`Note taken away: ${at.chore.name}`, shared.leaveNote(at, null))} onClose={shut} />
     : dialog.kind !== "entry" ? null
-    : <EntryDialog name={at.chore.name} entry={{ date: dialog.entry.day, ...(dialog.entry.note ? { note: dialog.entry.note } : {}) }} today={today}
+    : <EntryDialog form={formIn(smallForm("entry", dialog.id, dialog.entry.day), shared.listKey)} name={at.chore.name} entry={{ date: dialog.entry.day, ...(dialog.entry.note ? { note: dialog.entry.note } : {}) }} today={today}
         onSave={(day, note) => save(`Entry changed: ${at.chore.name}`, shared.changeDone(at, dialog.entry.day, { day, note }))}
         onRemove={() => save(`Entry removed: ${at.chore.name}`, shared.changeDone(at, dialog.entry.day, null))} onClose={shut} />;
 
@@ -180,7 +181,12 @@ export function SharedChores({ shared, today, switcher, reminding: [reminder, se
           <div class={absent ? "ch-notice ch-away" : notice ? "ch-notice" : "sr-only"}><p role="status">{notice}</p>
             {absent && (absent.from > today ? <Button size="sm" haspopup="dialog" onClick={() => setDialog({ kind: "away" })}>Change</Button> : <Button size="sm" onClick={() => void attempt(() => iAmBack(shared.setAway(null)))}>I’m back</Button>)}</div>
           {mayWrite && <LeftForm key={shared.listKey} host={mini} list={shared.listKey} what="a chore" busy={!!dialog} nameOf={(id) => find(id)?.chore.name}
-            onGoOn={(id) => { const was = id && find(id); setDialog(was ? { kind: "edit", id: was.chore.id, was } : { kind: "add" }); }} />}
+            onGoOn={(id) => { const was = id && find(id); setDialog(was ? { kind: "edit", id: was.chore.id, was } : { kind: "add" }); }}
+            other={(form) => leftOff(form, (id) => find(id)?.chore.name, (kind, id, day) => {
+              if (kind !== "entry") { setDialog({ kind: ({ done: "done-on", hand: "ask-hand", note: "note" } as const)[kind], id }); return; }
+              const entry = find(id)?.history.find((h) => h.mine && h.day === day);
+              if (entry) setDialog({ kind: "entry", id, entry });
+            })} />}
           {rows.length === 0 ? (
             <EmptyPanel fill level={2} icon="users" title="Chores you do together" body={`Everyone in ${shared.place} sees what is due and who did it last. ${mayWrite ? mayGo.length ? "Add one here, or share some of yours." : "Add the first one here." : "Nothing is shared yet."}`}
               action={mayWrite ? { label: "Add shared chore", onClick: () => setDialog({ kind: "add" }), haspopup: "dialog" } : undefined}

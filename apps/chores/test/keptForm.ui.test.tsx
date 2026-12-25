@@ -9,6 +9,10 @@ vi.mock("@mini/sdk", async (orig) => ({ ...(await orig<typeof import("@mini/sdk"
 } } }));
 import { KEEP_FORM_MS } from "@mini/kit/src/keptForm";
 import { ChoreForm } from "../src/ChoreForm";
+import { EntryDialog } from "../src/EntryDialog";
+import { HandDialog } from "../src/HandDialog";
+import { leftOff, smallForm } from "../src/leftOff";
+import { NoteDialog } from "../src/NoteDialog";
 const settle = (ms = 0) => act(async () => { await new Promise((r) => setTimeout(r, ms)); });
 const field = (label: string) => {
   const el = [...document.querySelectorAll<HTMLInputElement>("[role=dialog] :is(input, textarea)")].filter((i) => [...(i.labels ?? [])].some((l) => l.textContent?.startsWith(label))).at(-1);
@@ -47,4 +51,28 @@ it("still means the day it was typed on by “Today”, a week later", async () 
   const onSave = await open(undefined, "2027-01-01");
   await press("Add chore");
   expect((onSave.mock.calls as unknown[][])[0]?.[0]).toMatchObject({ name: "Wash the van", lastDone: "2026-12-25" });
+});
+
+it("has back the note of another day, a note for next time and a word with an ask for a hand", async () => {
+  await act(async () => { document.body.replaceChildren(); }); saved.clear();
+  const got: unknown[] = [], rest = { name: "Oven", onSave: async (...v: unknown[]) => { got.push(v); }, onClose: () => {} };
+  const draw = async (form: Parameters<typeof render>[0]) => { await act(async () => { render(form, document.body.appendChild(document.createElement("div"))); }); await settle(20); };
+  const forms = (today: string): [Parameters<typeof render>[0], string, string, string][] => [
+    [<EntryDialog form={smallForm("done", "c1")} today={today} {...rest} />, "Note", "With soda", "Mark done"],
+    [<EntryDialog form={smallForm("entry", "c1", "2026-12-01")} entry={{ date: "2026-12-01" }} today={today} {...rest} />, "Note", "New filter", "Save changes"],
+    [<NoteDialog form={smallForm("note", "c1")} onRemove={async () => {}} {...rest} />, "What they should know", "Soda is out", "Leave note"],
+    [<HandDialog form={smallForm("hand", "c1")} place="Studio" {...rest} />, "A word with it", "Back late", "Ask"],
+  ];
+  for (const [form, label, value] of forms("2026-12-25")) { await draw(form); await type(label, value); await settle(KEEP_FORM_MS + 50); }
+  for (const [form, label, value, yes] of forms("2027-01-01")) { await draw(form); expect(field(label).value).toBe(value); await press(yes); }
+  expect(got).toEqual([["2026-12-24", "With soda"], ["2026-12-01", "New filter"], ["Soda is out"], ["Back late"]]);
+});
+
+it("says which small form was open, and opens that one", () => {
+  const on = vi.fn(), left = (form: string) => leftOff(form, (id) => (id === "c1" ? "Oven" : undefined), on);
+  const entry = left(smallForm("entry", "c1", "2026-12-01"));
+  expect(entry).toMatchObject({ title: "You were changing the history of “Oven”" });
+  if (entry && entry !== "gone") entry.goOn();
+  expect(on).toHaveBeenCalledWith("entry", "c1", "2026-12-01");
+  expect([left(smallForm("note", "c9")), left("other c1")]).toEqual(["gone", null]);
 });
