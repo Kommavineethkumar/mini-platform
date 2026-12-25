@@ -83,13 +83,19 @@ export async function lookWhoJoined(again = false): Promise<void> {
 export function crewCame(ev: MiniEvent): void { const scope = activeTeamScope.peek(); if (scope && crewChanged(ev, scope)) void lookWhoJoined(true); }
 /** The people Home names, in the place in front. */
 export const joined = computed(() => { const f = found.value; return f && f.place === placeOf(activeTeamScope.value) ? f : null; });
-/** They are no news any more: helped, or the person said not now. */
-export function settled(scope: CollabScope, ids: readonly string[]): void {
+/** They are no news any more: helped, or the person said not now. The answer makes them news again, for help that is taken back. */
+export function settled(scope: CollabScope, ids: readonly string[]): () => void {
   const place = placeOf(scope), f = found.peek();
-  if (!place) return;
-  const crew = book()[place];
+  if (!place) return () => { /* nothing was said */ };
+  const crew = book()[place], were = Object.entries(crew?.since ?? {}).filter(([id]) => ids.includes(id));
   if (crew) save(place, noNews(crew, ids));
   if (f?.place === place) { const who = f.who.filter((m) => !ids.includes(m.userId)); found.value = who.length ? { ...f, who } : null; }
+  return () => {
+    const now = book()[place];
+    if (!now || !were.length) return;
+    save(place, { ...now, since: { ...now.since, ...Object.fromEntries(were) } });
+    if (placeOf(activeTeamScope.peek()) === place) void lookWhoJoined(true);
+  };
 }
 /** A teammate helped somebody while the card was up. */
 export function helpedElsewhere(ev: MiniEvent): void {
@@ -220,11 +226,12 @@ export async function takeBack(scope: CollabScope, given: Given): Promise<string
   }
   return left;
 }
-export async function undoFirstDay(scope: CollabScope, given: Given): Promise<void> {
+export async function undoFirstDay(scope: CollabScope, given: Given): Promise<boolean> {
   try {
     const left = await takeBack(scope, given);
     toast(left.length ? `Taken back, except ${left.join(" and ")}: someone has worked on it since` : "Taken back", left.length ? { ttl: 10_000 } : {});
-  } catch { toast("Mini cannot reach your team right now, so nothing was taken back. Try again when you are connected.", { icon: "warn" }); }
+    return true;
+  } catch { toast("Mini cannot reach your team right now, so nothing was taken back. Try again when you are connected.", { icon: "warn" }); return false; }
 }
 
 /** For tests: forget everything this window holds. */

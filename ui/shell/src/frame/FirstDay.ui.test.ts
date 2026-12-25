@@ -187,6 +187,8 @@ describe("getting them started", () => {
     const notice = must(toasts.value.find((x) => x.text === "Ben has a first task and a hello with you"));
     await act(async () => { notice.onAction?.(); }); await flush(20);
     expect([Object.keys(portal.rooms.schedule), Object.keys(portal.rooms.starters), toasts.value.some((x) => x.text === "Taken back")]).toEqual([[], [], true]);
+    // Ben is as new as before, so Home says it again.
+    expect(card()?.querySelector("h2")?.textContent).toBe("Ben joined Design");
     expect((portal.answers["workspaces/ws/board"] as { tasks: { assignee: string | null }[] }).tasks[0].assignee).toBeNull();
   });
   it("says that somebody was faster, reads the board again and keeps what was typed", async () => {

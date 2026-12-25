@@ -71,9 +71,9 @@ function Help({ scope, to, next }: { scope: CollabScope; to: string; next: boole
       const mine = { id: me, name: scope.self?.name || "A teammate" };
       const event = slot && helloEvent({ me: mine, them: { id: them.userId, name: them.name }, slot: { start: slot.start, end: slot.end }, words: left, ...(next ? { title: `${them.name.slice(0, 50)} and ${mine.name.slice(0, 50)}` } : {}), live: appById.peek().get(MEETS_IN)?.enabled === true });
       const given = await giveFirstDay(scope, them, { ...(task ? { task } : written ? { write: written } : {}), ...(event ? { event } : {}), words: left });
-      settled(scope, [them.userId]);
+      const newsAgain = settled(scope, [them.userId]);
       if (live.current) closeHelp();
-      toast(doneWord(chosen, them.name, next), { action: "Undo", undo: true, onAction: () => { void undoFirstDay(scope, given); } });
+      toast(doneWord(chosen, them.name, next), { action: "Undo", undo: true, onAction: () => { void undoFirstDay(scope, given).then((back) => { if (back) newsAgain(); }); } });
     } catch (e) {
       const why = (e as Error).message;
       // Somebody else may have changed the board or the times: what is offered next is what is there now.
