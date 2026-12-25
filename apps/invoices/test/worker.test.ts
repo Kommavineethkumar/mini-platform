@@ -34,7 +34,7 @@ const LINE = [{ what: "Poster", price: 100 }];
 const create = async (client = "Lindgren", more: Actions["invoices.create.v1"]["input"] = {}) => (await run("invoices.create.v1", { client, lines: LINE, ...more })).invoice;
 const sent = async (client?: string, more?: Actions["invoices.create.v1"]["input"]) => { const o = await create(client, more); return (await run("invoices.sent.v1", { id: o.id, date: o.date })).invoice; };
 const numbers = async (): Promise<string[]> => (await run("invoices.list.v1", {})).invoices.map((i) => `${i.number} ${i.state}`);
-const undo = (d: { undo: { input: { token: string } } | null }) => run("invoices.undo.v1", d.undo?.input ?? { token: "" });
+const undo = (d: { undo: { input: { change: string } } | null }) => run("invoices.undo.v1", d.undo?.input ?? { change: "" });
 
 it("declares exactly the actions it has, and none that looks may change something", () => {
   expect(manifest.actions.map((a) => a.id).sort()).toEqual(Object.keys(worker).sort());

@@ -3,7 +3,7 @@ import { isNotesActor, type KeptList, type KeptListInput } from "@mini/sdk/kept"
 import { linkedItems, mineKey, whoAsksLinked, type LinkedItem } from "@mini/sdk/linked";
 import type { LauncherAnswer, WidgetData } from "@mini/types";
 import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
-import { isStill } from "@mini/sdk/undo";
+import { isStill, leftAs } from "@mini/sdk/undo";
 import { currencyOf, guessCurrency, isCurrency } from "@mini/types/currencies";
 import { dateText, daysBetween, isDay, localDay } from "./days";
 import { entryProblem, morningOf as teamMorning, ROOM, type Value } from "./equipment";
@@ -228,7 +228,7 @@ export default defineWorker<Actions>({
   async "belongings.update.v1"(input, ctx) {
     const day = today(), { id, expected, ...fields } = input ?? {}, { code } = await currencyIn(ctx);
     const { before, after } = await change(ctx, id, (t) => { asLeft(t, expected, fieldsBefore(t, fields, day)); return withFields(t, fields, day, code); });
-    return { thing: rowOf(after, day), undo: { action: "belongings.update.v1", input: { id, ...fieldsBefore(before, fields, day), expected: fieldsBefore(after, fields, day) }, title: `Change ${quoted(before.name)} back` } };
+    return { thing: rowOf(after, day), undo: { action: "belongings.update.v1", input: { id, ...fieldsBefore(before, fields, day), expected: leftAs(fieldsBefore(after, fields, day)) }, title: `Change ${quoted(before.name)} back` } };
   },
 
   async "belongings.lend.v1"(input, ctx) {

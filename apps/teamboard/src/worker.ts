@@ -3,6 +3,7 @@
 // signed-in person, so the portal's permissions apply: guests can read but not change, and so on.
 import { defineWorker } from "@mini/sdk/worker";
 import type { Actor, WorkerCtx } from "@mini/sdk/worker";
+import { leftAs } from "@mini/sdk/undo";
 import { whoAsksLinked, type LinkedItem } from "@mini/sdk/linked";
 import { isPageLinksActor, type PageLinks } from "@mini/sdk/page-links";
 import { tellRoutines } from "@mini/sdk/routineEvents";
@@ -375,7 +376,8 @@ function putBack(was: Task, now: Task, place: number): { action: string; input: 
   const a = was.fields ?? {}, b = now.fields ?? {}, fields = Object.fromEntries([...new Set([...Object.keys(a), ...Object.keys(b)])].filter((k) => JSON.stringify(a[k]) !== JSON.stringify(b[k])).map((k) => [k, a[k] ?? null]));
   if (Object.keys(fields).length) input.fields = fields;
   if (!Object.keys(input).length) return null;
-  return { action: "teamboard.task.update.v1", input: { id: was.id, ...input, base: { ...base, updatedAt: now.updatedAt, was: was.updatedAt } }, title: "Put the task back as it was" };
+  // Long notes go in once: an undo over 8 KB is not offered.
+  return { action: "teamboard.task.update.v1", input: { id: was.id, ...input, base: { ...leftAs(base), updatedAt: now.updatedAt, was: was.updatedAt } }, title: "Put the task back as it was" };
 }
 
 function labelsOf(v: unknown): string[] | undefined {
