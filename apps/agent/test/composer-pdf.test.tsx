@@ -276,24 +276,53 @@ describe("PDF in Reader: a PDF dropped into the box", () => {
     }
   });
 
+  it("text files go along too, and a Markdown file dropped by itself is still a skill to look at", async () => {
+    const notes = new File(["x"], "notes.txt"), table = new File(["a,b"], "Table.CSV"), md = new File(["# Hi"], "plan.md");
+    expect((await drop([], notes, table)).attachDocumentFiles).toHaveBeenCalledWith([notes, table]);
+    expect((await drop([], pdf, md)).attachDocumentFiles).toHaveBeenCalledWith([pdf, md]);
+    expect((await drop([], md)).attachDocumentFiles).not.toHaveBeenCalled();
+  });
+
+  it("a text file's words are read; one that is cut says so on its chip and to the model; one that is no text is refused in words", async () => {
+    const { c } = start(async () => ok({}));
+    await c.attachDocumentFiles([new File(["Name,Total\nTea,4 paid with 4111 1111 1111 1111"], "costs.csv")]);
+    expect(c.state.attachments[0]).toMatchObject({ kind: "file", label: "costs.csv", untrusted: true });
+    expect(c.state.attachments[0].text).toContain("Tea,4");
+    expect(c.state.attachments[0].text).not.toContain("4111");
+    expect(c.attachmentCut(c.state.attachments[0])).toBeUndefined();
+    await c.attachDocumentFiles([new File(["word ".repeat(20_000)], "long.log")]);
+    const long = c.state.attachments[1];
+    expect(long.text.length).toBeLessThanOrEqual(40_000);
+    expect(long.text).toMatch(/only its start is here\]$/);
+    expect(c.attachmentCut(long)).toBe(Infinity);
+    await c.attachDocumentFiles([new File([new Uint8Array([1, 2, 0, 4])], "odd.txt"), new File([], "none.txt")]);
+    expect(c.state.error).toBe("odd.txt: Mini can't read this kind of file here. Pictures, PDFs, Word, Excel, PowerPoint and text files work. none.txt: This file is empty.");
+  });
+
   it("other files are refused as before", async () => {
-    expect((await drop(withRow, new File(["x"], "notes.txt"))).set).toHaveBeenCalledWith({ error: OFFICE_ATTACH.refused });
+    expect((await drop(withRow, new File(["x"], "clip.mov"))).set).toHaveBeenCalledWith({ error: OFFICE_ATTACH.refused });
   });
 
   it("is attached when its copy is pasted, also with its name beside it, and a file that cannot be read says so", async () => {
+    let types = ["Files"];
     const paste = async (words: string, ...files: File[]) => {
       const r = await drop([], pdf);
       // The box takes a paste once the chat's draft was read.
       await act(async () => { await new Promise((done) => setTimeout(done, 0)); });
       r.attachDocumentFiles.mockClear();
       const e = new Event("paste", { bubbles: true, cancelable: true });
-      Object.defineProperty(e, "clipboardData", { value: { files, items: [], types: ["Files"], getData: (k: string) => (k === "text/plain" ? words : "") } });
+      Object.defineProperty(e, "clipboardData", { value: { files, items: [], types, getData: (k: string) => (k === "text/plain" ? words : "") } });
       await act(() => { must(root.querySelector("textarea")).dispatchEvent(e); });
       return r;
     };
     expect((await paste("", pdf)).attachDocumentFiles).toHaveBeenCalledWith([pdf]);
     expect((await paste("report.pdf", pdf)).attachDocumentFiles).toHaveBeenCalledWith([pdf]);
     expect((await paste("Words copied with a file of them", pdf)).attachDocumentFiles).not.toHaveBeenCalled();
-    expect((await paste("", new File(["x"], "notes.txt"))).set).toHaveBeenCalledWith({ error: OFFICE_ATTACH.refused });
+    expect((await paste("", new File(["x"], "clip.mov"))).set).toHaveBeenCalledWith({ error: OFFICE_ATTACH.refused });
+    // A Linux window gets only where the copied file is, so the paste would do nothing at all.
+    expect((await paste("")).set).not.toHaveBeenCalled();
+    types = ["text/uri-list"];
+    expect((await paste("")).set).toHaveBeenCalledWith({ error: OFFICE_ATTACH.notHanded });
+    expect((await paste("/home/ada/costs.csv")).set).not.toHaveBeenCalled();
   });
 });

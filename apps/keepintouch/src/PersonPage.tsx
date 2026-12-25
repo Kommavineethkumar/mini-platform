@@ -1,6 +1,8 @@
 // One person: when you last talked, what is worth remembering, their dates, gift ideas, how to reach them, and every talk. Beside
 // the list where there is room (App.tsx), else in a sheet over it.
 import { Button, EmptyPanel, Field, Icon, IconButton, ListRow, MenuItem, Popover, Skeleton, useDelayed, useKeepFocus, useListMotion } from "@mini/kit";
+import { keptLines } from "@mini/kit/src/keptForm";
+import { mini } from "@mini/sdk";
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { birthdayText, byText, leapText, otherDateText, talkFacts, type Gift, type Note, type PersonRow, type Promised, type Talk } from "./core";
@@ -18,11 +20,15 @@ const TALKS_SHOWN = 8;
 
 /** Lines that were written and not added when their person was put away, by person and line. They are in the line again when the person is opened, until they are added or cleared. */
 const unsent = new Map<string, string>();
+/** The same lines on this device, for when Mini closes with words in them. */
+const onDevice = keptLines(mini);
+export const LINE = /^(?:note|gift) (.+)$/;
+export async function readUnsent(): Promise<void> { for (const [line, text] of await onDevice.read((f) => LINE.test(f))) if (!unsent.has(line)) unsent.set(line, text); }
 
 /** One line to write in, that stays open for the next one. `keep`: where what is written waits while the person is put away. */
 function AddLine({ keep, label, placeholder, button, onAdd, onLeave }: { keep: string; label: string; placeholder: string; button: string; onAdd: (text: string) => Promise<unknown>; /** For a line that was asked for: puts it away again, on Escape while it is empty. */ onLeave?: () => void }) {
   const [text, show] = useState(() => unsent.get(keep) ?? "");
-  const setText = (v: string) => { if (v.trim()) unsent.set(keep, v); else unsent.delete(keep); show(v); };
+  const setText = (v: string) => { if (v.trim()) unsent.set(keep, v); else unsent.delete(keep); onDevice.keep(keep, v); show(v); };
   const [error, setError] = useState("");
   const box = useRef<HTMLDivElement>(null);
   async function add() {

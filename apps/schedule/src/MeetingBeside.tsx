@@ -30,9 +30,9 @@ export interface BesideProps {
 }
 
 export function MeetingBeside({ on, ready, about, when, live, acts, card, prep, left, me, after, problem, onOpenEvent, onOpenSchedule }: BesideProps) {
-  if (!on) return <main class="schedule-app beside"><EmptyPanel size="compact" title="The meeting beside you is off." body="Turn on “While a meeting is on” in Settings › Advanced › Labs." /></main>;
+  if (!on) return <main class="schedule-app beside"><EmptyPanel size="compact" title="The meeting beside you is off" body="Turn on “While a meeting is on” in Settings › Advanced › Labs." /></main>;
   if (!ready) return <main class="schedule-app beside"><p class="who-say" role="status"><Spinner /> Reading your schedule…</p></main>;
-  if (!about) return <main class="schedule-app beside"><EmptyPanel size="compact" title="No more meetings today." action={{ label: "Open Schedule", onClick: onOpenSchedule }} /></main>;
+  if (!about) return <main class="schedule-app beside"><EmptyPanel size="compact" title="No more meetings today" action={{ label: "Open Schedule", onClick: onOpenSchedule }} /></main>;
   return (
     <main class="schedule-app beside">
       <header class="bs-head">

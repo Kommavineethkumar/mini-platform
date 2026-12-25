@@ -153,7 +153,7 @@ it("keeps its place when a refresh adds someone before, empties the person shown
   tasks = [task("b1", "bea"), ...tasks.filter((t) => t.assigneeLabel !== "zoe")];
   await refresh();
   expect(who()).toBe("Zoe");
-  expect(view()?.textContent).toContain("Nothing to go over on this board right now.");
+  expect(view()?.textContent).toContain("Nothing to go over on this board right now");
   expect(view()?.querySelector(".wb-guide")?.textContent).toContain("3 of 4");
   failing = true; await refresh();
   expect(who()).toBe("Zoe");

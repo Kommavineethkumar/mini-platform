@@ -5,6 +5,7 @@
  */
 import { describe, expect, it } from "vitest";
 import { differences, lookOver, notTaken, takeAllBack } from "./taken-back";
+import { notAsSaid } from "./as-said";
 import { WholeMini } from "./whole";
 
 type Step = [action: string, input: Record<string, unknown>];
@@ -112,6 +113,7 @@ describe("several changes to one thing are taken back one after the other", () =
         const r = await w.asAgent(action, JSON.parse(JSON.stringify(filled(input, answers)).replaceAll(`"${ID}"`, JSON.stringify(ids[0])).replaceAll(`"${LAST}"`, JSON.stringify(ids[1]))));
         ids.push(idIn(r) ?? "");
         answers.push(r);
+        expect(notAsSaid(w.actions.find((a) => a.id === action), r), `${action} answers what its app says it does`).toEqual([]);
         expect(r, `${action} says how to take it back`).toMatchObject({ undo: { action: expect.any(String) } });
         was.push(await lookOver(w));
       }

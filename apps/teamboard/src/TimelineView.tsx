@@ -82,13 +82,13 @@ export function TimelineView(p: {
         <span class="muted num tl-sum">{scheduled} scheduled{tl.unscheduled.length ? ` · ${tl.unscheduled.length} unscheduled` : ""}</span>
       </div>
 
-      {noMatches ? p.noMatches ?? <NoMatches /> : nothing && <EmptyPanel size="compact" icon={null} title="No tasks yet." />}
+      {noMatches ? p.noMatches ?? <NoMatches /> : nothing && <EmptyPanel size="compact" icon={null} title="No tasks yet" />}
 
       {!nothing && !narrow && <Grid tl={tl} alsoOn={alsoOn} group={group} milestones={p.milestones} tasks={p.tasks} doneColumn={doneColumn} today={p.today} selected={p.selected} onOpen={p.onOpen} onOpenMilestone={p.onOpenMilestone} onReschedule={p.onReschedule} onRescheduleSuperseded={p.onRescheduleSuperseded} />}
 
       {!nothing && narrow && (
         <div class="tl-agenda" role="list" aria-label="Schedule, in date order">
-          {agenda.length === 0 && !noMatches && !p.milestonesUnavailable && <EmptyPanel size="compact" icon={null} title="Nothing is scheduled yet." />}
+          {agenda.length === 0 && !noMatches && !p.milestonesUnavailable && <EmptyPanel size="compact" icon={null} title="Nothing is scheduled yet" />}
           {agenda.map((s) => (
             <section key={s.key} class={`tl-day ${s.tone}`} role="listitem" aria-label={s.label}>
               <h3 class="tl-day-h">{s.label}</h3>
