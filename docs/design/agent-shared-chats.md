@@ -25,6 +25,10 @@ A chat belongs to one person and stays on their device. Sharing puts a copy of t
   messages follow under **In messages**, with the line they are in, and open at that message, marked "Found here". Nothing is read before
   something is typed, a chat found this way keeps its "New", and nobody is told what was looked for. It reads the 60 newest chats, and says
   so when there are more, or when some could not be read.
+- With eight or more on the list, chips under the search show only a part of it: **For you**, with how many (a question to answer or with
+  answers, a step this person is on or asked to do, suggestions for their own chat, a step someone can't do, their own agent waiting),
+  **Yours**, and **You follow**. A chip that would show nothing or everything isn't there. It narrows a search too. It is a look on this
+  device: nobody is told, and it starts with the whole list each time.
 - **At the top**: the pin beside a shared chat's name keeps it over the newer ones, for everyone here. Anyone who can write puts one there or takes
   it off, five at most, and the chat says who did. It changes the order of the list and nothing else: it stays its owner's to update or stop.
 - One shared chat reads like a chat: headings, lists, tables and code are there, and nothing in it can run, open a file or fill a

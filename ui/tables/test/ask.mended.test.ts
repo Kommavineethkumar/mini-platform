@@ -4,7 +4,7 @@ import { answer, fits, read, say, showNumber } from "../src/ask";
 import type { Sheet } from "../src/types";
 import { openTable } from "../src/file";
 import { NOW } from "./askOn";
-import { contacts, date, money, number, sheetOf } from "./askSheet";
+import { contacts, date, money, number, sheetOf, yesno } from "./askSheet";
 
 const said = (sheet: Sheet, words: string): string => { const { question } = read(sheet, words, NOW); return question ? say(sheet, question).map((p) => p.text).join("") : ""; };
 const csv = async (text: string): Promise<Sheet> => (await openTable(new TextEncoder().encode(text), "a.csv")).sheet(0);
@@ -113,4 +113,33 @@ it("never hides a group that was asked for by name among everything else", () =>
 it("reads a limit on what groups come to when it is said to be of the total", () => {
   const sheet = sheetOf(["Category", money("Actual")], [["Food", "$900.00"], ["Food", "$300.00"], ["Travel", "$80.00"]]);
   expect(read(sheet, "categories with actual over 1000 in total", NOW)).toMatchObject({ sure: true, question: { by: { column: 0 }, groupsWhere: { from: 1000.01 } } });
+});
+
+describe("orders with a number of their own", () => {
+  // The file reader sees that Order only numbers the rows, so it is not added up.
+  const rows = [["1001", "2026-01-05", "S-01", "Leeds", "145.00", "No"], ["1002", "2026-01-09", "S-02", "York", "79.00", "Yes"], ["1003", "2026-02-02", "S-01", "Leeds", "610.00", "No"], ["1004", "2026-02-20", "S-02", "York", "574.00", "Yes"], ["1005", "2026-03-03", "S-01", "Leeds", "820.00", "Yes"]];
+  const sheet = sheetOf([{ name: "Order", kind: "number", adds: false }, date("Date"), "Supplier", "Town", number("Amount", 2), yesno("Paid")], rows);
+  it.each([
+    ["orders over 500", "Count the rows, only where Amount is over 500"], ["orders over 500 not paid", "Count the rows, only where Amount is over 500 and Paid is no"],
+    ["orders under 100", "Count the rows, only where Amount is under 100"], ["orders between 500 and 700", "Count the rows, only where Amount is from 500 to 700"],
+    // No amount reaches that far, and the numbers do.
+    ["orders over 1003", "Count the rows, only where Order is 1004 or more"], ["orders 1002 to 1004", "Count the rows, only where Order is from 1002 to 1004"], ["order 1003", "Count the rows, only where Order is 1003"],
+  ])("%s", (words, meant) => { expect(said(sheet, words)).toBe(meant); });
+  it("knows orders for its rows, and does not call the word strange", () => {
+    expect(read(sheet, "unpaid orders from leeds", NOW)).toMatchObject({ sure: true, missed: [], question: { measure: { of: "rows" } } });
+    expect(said(sheet, "unpaid orders from leeds")).toBe("Count the rows, only where Paid is no and Town is Leeds");
+  });
+  it("takes the biggest supplier for the one with the most to its name, as a guess that says so", () => {
+    for (const words of ["biggest supplier", "who is our largest supplier"]) { expect(said(sheet, words)).toBe("Add up Amount for each Supplier, highest first"); expect(read(sheet, words, NOW)).toMatchObject({ sure: false, missed: [] }); }
+    expect(said(sheet, "smallest town")).toBe("Add up Amount for each Town, lowest first");
+    expect(said(sheet, "biggest order")).toBe("Show the row with the highest Amount");
+    expect(said(sheet, "the 2 biggest orders")).toBe("Show the 2 rows with the highest Amount");
+    expect(said(sheet, "3 biggest orders in leeds")).toBe("Show the 3 rows with the highest Amount among those where Town is Leeds");
+    expect(said(sheet, "latest order")).toBe("Show the row with the latest Date");
+    expect(said(sheet, "cheapest order")).toBe("Show the row with the lowest Amount");
+  });
+  it("draws groups when asked for a chart, and names the kind it does not draw", () => {
+    for (const words of ["amount by month as a chart", "chart of amount by month", "bar chart of amount by month"]) expect(read(sheet, words, NOW)).toMatchObject({ sure: true, question: { by: { column: 1, every: "month" } } });
+    expect(read(sheet, "pie chart of amount by town", NOW)).toMatchObject({ sure: false, missed: ["pie"] });
+  });
 });

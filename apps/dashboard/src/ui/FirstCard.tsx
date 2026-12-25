@@ -19,7 +19,7 @@ function tryAgent(store: Store): void {
 }
 
 function start(store: Store, g: CardGoal): void {
-  try { for (const o of goalOpens(g)) store.host.openView(o); }
+  try { store.host.openView(goalOpens(g)); }
   catch { store.say(`Couldn't open ${goalAppName(g.gets ?? g.goal.open[0].app)}.`); return; }
   // One that needs an app counts once the app is here (below).
   if (!g.gets) store.noteGoal(g.goal.id);

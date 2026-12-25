@@ -23,10 +23,10 @@ export function ReadyDialog({ meal, place, onSave, onClose }: { meal: Planned; p
       footer={<>{had && <Button kind="ghost" disabled={busy} onClick={() => void save("", false)}>Give no time</Button>}<Button onClick={onClose}>Cancel</Button><BusyButton kind="primary" busy={busy} busyLabel="Saving…" onClick={() => void save(at)}>Save</BusyButton></>}>
       <form class="fields" onSubmit={(e) => { e.preventDefault(); void save(at); }}>
         <div>
-          <TimeField label="About" value={at} onInput={(t) => { setAt(t); setError(""); }} hint={`Everyone in ${place} sees this.`} />
+          <TimeField label="About" invalid={!!error && !at} describedBy="ready-says" value={at} onInput={(t) => { setAt(t); setError(""); }} hint={`Everyone in ${place} sees this.`} />
           <ChipGroup class="offered" label="Often">{OFTEN.map((t) => <Chip key={t} size="sm" pressed={t === at} onClick={() => { setAt(t); setError(""); }}>{clock(t)}</Chip>)}</ChipGroup>
         </div>
-        <ErrorNote error={error} />
+        <ErrorNote id="ready-says" error={error} />
         <button type="submit" hidden>Save</button>
       </form>
     </Dialog>

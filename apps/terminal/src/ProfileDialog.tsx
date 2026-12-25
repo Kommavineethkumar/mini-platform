@@ -169,8 +169,8 @@ export function ProfileDialog(props: { profiles: Profile[]; os?: string; onSave(
             <div class="prow" key={p.id} data-flip-key={p.id}>
               <b title={p.name}>{p.name}</b><span class="muted pcmd">{[sshHost(p) ? "ssh" : p.shell || (props.os === "win" ? "Command Prompt" : "login shell"), sshHost(p) ?? p.args.join(" "), p.cwd && `in ${p.cwd}`, p.scheme && SCHEME_NAMES[p.scheme]].filter(Boolean).join(" · ")}</span>
               <span style={{ flex: 1 }} />
-              <LinkButton disabled={busy} onClick={() => beginEdit(p.id)}>Edit</LinkButton>
-              <LinkButton tone="danger" class="pdel" disabled={busy} onClick={() => remove(p.id)}>Delete</LinkButton>
+              <LinkButton label={`Edit ${p.name}`} disabled={busy} onClick={() => beginEdit(p.id)}>Edit</LinkButton>
+              <LinkButton tone="danger" class="pdel" label={`Delete ${p.name}`} disabled={busy} onClick={() => remove(p.id)}>Delete</LinkButton>
             </div>
           ))}
           {!list.length && <p class="muted" style={{ fontSize: "var(--fs-sm)" }}>No custom profiles yet.</p>}

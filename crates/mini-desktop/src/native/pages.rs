@@ -664,6 +664,16 @@ impl Native {
         }
         #[cfg(target_os = "macos")]
         container.fit(&view.webview());
+        // A page that did not open (no internet, no such address): the Browser says so in its own words, with Try again, over
+        // WebKit's own error text. Another app's page keeps WebKit's, since that app may not say anything itself.
+        #[cfg(target_os = "linux")]
+        if app_id == "dev.mini.browser" {
+            let (em, reg, id) = (em.clone(), reg.clone(), id.to_string());
+            crate::auto_gtk::on_not_opened(&view, move |url, error| {
+                reg.set_loading(&id, false);
+                em.emit("loadError", json!({ "url": url, "error": error }));
+            });
+        }
         // Prompts, permissions, logins, file choosers and the network log; then the cookie policy.
         #[allow(clippy::let_unit_value)]
         let auto = attach_automation(&view, &shared, id);

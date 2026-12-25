@@ -106,7 +106,7 @@ function Sheet({ scope, at, asking }: { scope: CollabScope; at?: string; asking:
           </Fieldset>
           <Segmented kind="choice" label="How many answers a person can pick" value={draft.several ? "several" : "one"} onChange={(v) => change({ several: v === "several" })} items={[{ value: "one", label: "One answer" }, { value: "several", label: "Several" }]} />
           <Select label="Closes" value={times.some((c) => c.id === draft.closes) ? draft.closes : ""} disabled={busy} onChange={(closes) => change({ closes })} options={[...times.map((c) => ({ value: c.id, label: c.label })), { value: "", label: "When I close it" }]} />
-          <p class="poll-line" role="status">{"why" in ready && ready.why ? ready.why : `Everyone in ${place} sees who picked what.`}</p>
+          <p class="poll-line" role="status" data-tells>{"why" in ready && ready.why ? ready.why : `Everyone in ${place} sees who picked what.`}</p>
           <ErrorNote error={error} />
         </div>
       </Dialog>
