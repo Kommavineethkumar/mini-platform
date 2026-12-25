@@ -1,6 +1,6 @@
 // "A note in the morning" (datesMorning.ts), under the apps in "Dates from your apps": a switch and a time, kept as they are changed.
 import { mini } from "@mini/sdk";
-import { ErrorNote, SettingRow, TimeField, Toggle } from "@mini/kit";
+import { ErrorNote, SettingRow, TimeField, Toggle, textPx } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { MORNING_KEY, isTime, keepMorning, readMorning, type Morning } from "./datesMorning";
 
@@ -32,7 +32,7 @@ export function MorningNote() {
     <div class="ad-note">
       <SettingRow first title="A note in the morning" sub="One note with what these apps have on that day, while Mini is open. You can then switch off their own reminders."
         control={<Toggle on={note.on} label="A note in the morning" onChange={(on) => change({ ...note, on })} />} />
-      {note.on && <SettingRow title="Time" control={<TimeField ariaLabel="Time of the note" value={typed} width={130}
+      {note.on && <SettingRow title="Time" control={<TimeField ariaLabel="Time of the note" value={typed} width={textPx(130)}
         onInput={(at) => { setTyped(at); if (isTime(at) && at !== note.at) change({ ...note, at }); }} />} />}
       <ErrorNote error={error} />
     </div>

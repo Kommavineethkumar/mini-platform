@@ -10,7 +10,7 @@ import { counted, listed } from "./sentences";
 import { myName, type Person, same } from "./shared";
 import { lostWishes, readTeamDishes, TEAM_DISHES, TEAM_DISHES_MAX, type TeamDish, teamDishKey, teamDishProblem, type TeamEntry, type TeamOp, type TeamRow, type TeamValue, wishKey } from "./teamDishes";
 import { told } from "./told";
-import { placeName, problem, roomError, useTeamRoom } from "./useTeamRoom";
+import { asRead, CHANGED, justGone, placeName, problem, putBack, roomError, undoError, useTeamRoom } from "./useTeamRoom";
 
 export interface TeamDishes {
   /** The workspace's or project's name. */
@@ -36,7 +36,6 @@ export interface TeamDishes {
 
 const newId = (): string => crypto.randomUUID().replaceAll("-", "").slice(0, 14);
 export const GONE_DISH = "That is not among the shared dishes any more.";
-const CHANGED = "It was changed again since, so it was left as it is.";
 const HIDDEN_STEPS = "Its steps are too long to share, so only the ingredients went along.";
 
 /** One of the person's own dishes, as others may see it. */
@@ -55,6 +54,11 @@ export async function keepDish({ name, serves, minutes, ingredients, steps, sour
   return { message: `${r.dish.name} is in your dishes now.`, undo: r.undo };
 }
 
+/** What Mini calls the shared dish at `key` (TeamDish.tsx). */
+const shownKey = (key: string): string => `dish:${key.slice(2)}`;
+/** It is no longer shared: Mini lets go of its name in what it keeps for the team. */
+const tookBack = (key: string): void => { mini.shared?.gone?.(shownKey(key)); };
+
 /** Undefined in a personal workspace. */
 export function useTeamDishes(team: CollabScope | undefined): TeamDishes | undefined {
   const { room, rs, unopened } = useTeamRoom<TeamValue>(TEAM_DISHES, team?.key, teamDishProblem);
@@ -64,7 +68,8 @@ export function useTeamDishes(team: CollabScope | undefined): TeamDishes | undef
   const me: Person = { id: team.self.id, name: myName(team.self.name) };
 
   const all = (): readonly TeamEntry[] => { if (!room) throw problem("The shared dishes are still opening. Try again in a moment."); return room.entries() as readonly TeamEntry[]; };
-  const send = async (ops: TeamOp[]): Promise<void> => { if (!room || !ops.length) return; try { await room.batch(ops); } catch (e) { throw roomError(e, "cookbook"); } };
+  const plain = (e: unknown): Error => roomError(e, "cookbook");
+  const send = async (ops: TeamOp[]): Promise<void> => { if (!room || !ops.length) return; try { await room.batch(ops); } catch (e) { throw plain(e); } };
   const valueAt = (id: string): TeamValue | undefined => room?.get(id)?.value;
   const find = (id: string): TeamDish | undefined => dishes?.find((d) => d.id === id);
 
@@ -81,7 +86,7 @@ export function useTeamDishes(team: CollabScope | undefined): TeamDishes | undef
         return { key, was: valueAt(key), value: { ...dish, who: me, own: from } };
       });
       if (have.length + made.filter((m) => !m.was).length > TEAM_DISHES_MAX) throw problem(`The team can keep up to ${TEAM_DISHES_MAX} dishes together. Take some off first.`, "conflict");
-      await send([...lostWishes(all()), ...made.map((m): TeamOp => ({ op: "set", id: m.key, value: m.value }))]);
+      await send([...lostWishes(all(), (id) => justGone(room, teamDishKey(id))), ...made.map((m): TeamOp => ({ op: "set", id: m.key, value: m.value }))]);
       told({ dishes: made.every((m) => m.was) ? "shared a newer version of a dish" : made.length === 1 ? "shared a dish" : `shared ${made.length} dishes` });
       const [one] = fresh, newer = made.length === 1 && made[0]?.was, what = fresh.length <= 3 ? listed(fresh.map((f) => f.dish.name)) : counted(fresh.length, "dish", "dishes");
       return {
@@ -89,7 +94,8 @@ export function useTeamDishes(team: CollabScope | undefined): TeamDishes | undef
         undo: async () => {
           const still = made.filter((m) => same(valueAt(m.key), m.value));
           if (!still.length) throw problem(CHANGED, "conflict");
-          await send(still.map((m): TeamOp => (m.was ? { op: "set", id: m.key, value: m.was } : { op: "del", id: m.key })));
+          try { await room?.batch(still.map((m): TeamOp => (m.was ? { op: "set", id: m.key, value: m.was, ...asRead(room, m.key) } : { op: "del", id: m.key, ...asRead(room, m.key) }))); } catch (e) { throw plain(undoError(e)); }
+          for (const m of still) if (!m.was) tookBack(m.key);
         },
       };
     },
@@ -102,9 +108,10 @@ export function useTeamDishes(team: CollabScope | undefined): TeamDishes | undef
     async takeOff({ id, name }) {
       const key = teamDishKey(id), value = valueAt(key);
       if (!value) throw problem(GONE_DISH, "not_found");
-      await send([{ op: "del", id: key }]);
+      await send([{ op: "del", id: key, ...asRead(room, key) }]);
       told({ dishes: "took a dish off" });
-      return { message: `Took ${name} off the shared dishes.`, undo: () => send([{ op: "set", id: key, value }]) };
+      tookBack(key);
+      return { message: `Took ${name} off the shared dishes.`, undo: async () => { try { await putBack(room, [{ id: key, value }]); mini.shared?.did?.("put it back", { key: shownKey(key), title: name }); } catch (e) { throw plain(e); } } };
     },
   };
 }

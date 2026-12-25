@@ -40,7 +40,7 @@ export function readNumber(cell: string, comma = false): Num | null {
   const n = Number(`${digits}${fraction ? `.${fraction}` : ""}${power ?? ""}`);
   if (!Number.isFinite(n)) return null;
   const minus = owed || (sign || sign2) === "-", form = prefix ?? suffix ?? "", bare = form.trim();
-  return { n: minus && n ? -n : n, decimals: power ? 6 : fraction?.length ?? 0, sign: bare, form, before: !!prefix, unit: bare !== "" && IS_UNIT.test(bare) };
+  return { n: minus && n ? -n : n, decimals: Math.max(0, (fraction?.length ?? 0) - Number(power?.slice(1) ?? 0)), sign: bare, form, before: !!prefix, unit: bare !== "" && IS_UNIT.test(bare) };
 }
 
 const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];

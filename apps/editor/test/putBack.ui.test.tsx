@@ -143,8 +143,8 @@ it("says so when a rule makes Mini ask first, and why it did not happen", async 
   mocks.answer = async (name, args) => (name === "back" ? { is: "waiting" } : was(name, args));
   await press(named(PUT));
   await soon(() => expect(line()).toContain("Mini asks you first. cart.ts changes once you allow it."));
-  await act(async () => { mocks.link.get("state")?.({ v: 1, n: 1, failed: { path: `${WORKSPACE}/cart.ts`, say: "Denied in Requests." } }); });
-  await soon(() => expect(line()).toContain("cart.ts: Denied in Requests."));
+  await act(async () => { mocks.link.get("state")?.({ v: 1, n: 1, failed: { path: `${WORKSPACE}/cart.ts`, say: "Not allowed in Requests." } }); });
+  await soon(() => expect(line()).toContain("cart.ts: Not allowed in Requests."));
 });
 
 it("asks for no text of a file that may hold passwords or keys", async () => {

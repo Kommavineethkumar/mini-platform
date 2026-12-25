@@ -180,4 +180,26 @@ describe("notes.append.v1", () => {
     await worker["notes.append.v1"]({ id, text: "- b" }, racing);
     expect(text(store, id)).toBe("# Log\n\n- a\n- mine\n- b");
   });
+
+  it("of many at once that name a note that is not there yet, makes one note, with a line of each", async () => {
+    vi.useRealTimers();
+    const { ctx, store } = fakeCtx(), notes = () => [...store].flatMap(([k, v]) => (k.startsWith("note:") ? [v as Note] : []));
+    const all = await Promise.all(Array.from({ length: 12 }, (_, i) => worker["notes.append.v1"]({ title: "Page changes", at: "top", text: `- page ${i}.` }, ctx)));
+    expect(notes()).toHaveLength(1);
+    for (let i = 0; i < 12; i++) expect(notes()[0]?.text.split(`- page ${i}.`)).toHaveLength(2);
+    expect(all.filter((r) => r.created)).toHaveLength(1);
+    // In Trash right after: the next one starts a new note, and leaves that one there.
+    await worker["notes.delete.v1"]({ id: notes()[0]?.id as string }, ctx);
+    expect(await worker["notes.append.v1"]({ title: "Page changes", text: "- later" }, ctx)).toMatchObject({ created: true });
+    expect(notes()).toHaveLength(2);
+  });
+
+  it("of many to-dos added at once, keeps every one, in one note", async () => {
+    vi.useRealTimers();
+    const { ctx, store } = fakeCtx(), notes = () => [...store].flatMap(([k, v]) => (k.startsWith("note:") ? [v as Note] : []));
+    const add12 = () => Promise.all(Array.from({ length: 12 }, (_, i) => worker["notes.todo.add.v1"]({ text: `thing ${i}.` }, ctx)));
+    await add12(); await add12(); // the first round makes the note, the second finds it
+    expect(notes()).toHaveLength(1);
+    for (let i = 0; i < 12; i++) expect(notes()[0]?.text.split(`thing ${i}.`)).toHaveLength(3);
+  });
 });

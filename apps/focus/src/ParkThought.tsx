@@ -1,8 +1,8 @@
 // Park a thought (Labs): the field under a running timer, and the list once no block runs.
 import { mini } from "@mini/sdk";
-import { LinkButton } from "@mini/kit";
+import { LinkButton, mayWriteHere } from "@mini/kit";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { copyText } from "./copyText";
+import { copyText } from "@mini/kit/src/copyText";
 import { actionIds, placeOf, samePlace } from "./focusTasks";
 import { MAKE_ACTION, makeInput, makeKey, readFailure, readMade, THOUGHT_MAX, type Made, type Make, type Thought } from "./parkedThoughts";
 import type { Parked } from "./useParked";
@@ -59,7 +59,7 @@ export function ParkField({ parked }: { parked: Parked }) {
 }
 
 type Busy = { id: string; make: Make; asking?: boolean };
-const PLACE: Record<Make, string> = { task: "the Team board", note: "Notes" };
+const PLACE: Record<Make, string> = { task: "Board", note: "Notes" };
 const quote = (t: Thought) => `“${t.text.length > 40 ? `${[...t.text].slice(0, 39).join("").trimEnd()}…` : t.text}”`;
 
 /** The thoughts that wait, with what can be done with each. Shown only while no block runs. */
@@ -84,9 +84,9 @@ export function ParkedList({ parked, title = "Parked thoughts", workspace, proje
   useEffect(() => {
     if (!any) return;
     let current = true;
-    // Only what an installed app can do is offered, and Mini is asked which before anything is.
+    // Only what an installed app can do is offered, and Mini is asked which before anything is. No task where the person may only look.
     const ask = () => Promise.resolve().then(() => mini.cap("actions.invoke", "list", {})).then(actionIds, () => null)
-      .then((ids) => { if (current) setCan((["task", "note"] as const).filter((m) => ids?.has(MAKE_ACTION[m]))); });
+      .then((ids) => { if (current) setCan((["task", "note"] as const).filter((m) => ids?.has(MAKE_ACTION[m]) && (m !== "task" || mayWriteHere(mini)))); });
     void ask();
     const off = mini.on("visibility", (v: boolean) => { if (v) void ask(); });
     return () => { current = false; off(); };
@@ -167,7 +167,7 @@ export function ParkedList({ parked, title = "Parked thoughts", workspace, proje
     }
     if (!alive.current) return;
     setBusy((b) => b.filter((x) => x.id !== t.id));
-    if (end?.is === "made") setLine(kind === "task" ? `${quote(t)} is on the Team board.` : `${quote(t)} is in Notes.`);
+    if (end?.is === "made") setLine(kind === "task" ? `${quote(t)} is in Board.` : `${quote(t)} is in Notes.`);
     else if (end?.is === "unsure") {
       setProblem(`Mini could not confirm ${quote(t)}. Look in ${PLACE[kind]} before you try again.`);
       if (end.over) setDoubt({ t, make: kind, next: last + 1 });
@@ -202,7 +202,7 @@ export function ParkedList({ parked, title = "Parked thoughts", workspace, proje
       })}
     </ul>}
     {rest > 0 && <LinkButton tone="muted" onClick={() => { next.current = { index: shown, act: "none" }; setShown(shown + MORE); }}>Show more</LinkButton>}
-    {any && shared && can.includes("task") && <p class="parked-note">A task goes on the Team board, where others in this workspace can see it.</p>}
+    {any && shared && can.includes("task") && <p class="parked-note">A task goes in Board, where others in this workspace can see it.</p>}
     <p class="parked-said" ref={undo}><span role="status">{line}</span>{cleared.length > 0 && <LinkButton onClick={() => void bringBack()}>Undo clear</LinkButton>}</p>
     {problem && <p role="alert" class="error">{problem}</p>}
     {problem && doubt && parked.thoughts.some((t) => t.id === doubt.t.id) && <p class="lab-line">Not there? <LinkButton size="inline" onClick={() => { parked.failedTries.set(`${doubt.make}:${doubt.t.id}`, doubt.next); void make(doubt.t, doubt.make); }}>{doubt.make === "task" ? "Make the task again" : "Keep the note again"}</LinkButton></p>}

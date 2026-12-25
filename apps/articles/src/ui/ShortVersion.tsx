@@ -20,8 +20,8 @@ export function latest(posts: Post[], state: Pick<State, "news" | "sites" | "lef
 }
 
 const WHY: Record<Stop, string> = {
-  none: "because Mini has no model to shorten them with. Add one in Settings › Models.",
-  refused: "because Articles may not shorten posts. You can allow it in Settings › Apps.",
+  none: "because Mini has no model to shorten them with. Add one in Settings › Agent › Models.",
+  refused: "because Articles may not shorten posts. You can allow it in Library › Installed.",
   limit: "because the limit for shortening is used up for now. Try again later.",
   offline: "because there is no connection right now. Try again when you are back online.",
   trouble: "because shortening does not work right now. Try again in a little while.",

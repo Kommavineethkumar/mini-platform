@@ -89,7 +89,7 @@ function onMenuKey(e: KeyboardEvent) {
   if (!items.length) return;
   const at = items.indexOf(document.activeElement as HTMLElement);
   const to = e.key === "Home" ? 0 : e.key === "End" ? items.length - 1
-    : e.key === "ArrowDown" ? (at + 1) % items.length : ((at < 0 ? 0 : at) - 1 + items.length) % items.length;
+    : e.key === "ArrowDown" ? (at + 1) % items.length : (Math.max(at, 0) - 1 + items.length) % items.length;
   items[to].focus();
 }
 
@@ -147,11 +147,12 @@ export function Bar(p: BarProps) {
     <>
     <Glass hidden={p.hidden} onFocusIn={p.hidden ? p.onReveal : undefined} role="toolbar" aria-label="Reader controls" data-mini-region="toolbar" data-mini-region-label="Toolbar">
       <div class="grp">
-        <Tool icon="sidebar" label="Contents and search results" pressed={p.sidebar} onClick={p.onSidebar} command="toggleSidebar" />
+        <Tool icon="sidebar" label={SIDEBAR_LABEL} pressed={p.sidebar} onClick={p.onSidebar} command="toggleSidebar" />
         <Tool icon="search" label="Find in PDF" pressed={p.findOpen} onClick={p.onFind} command="find" />
       </div>
       <div class="grp nav">
-        <Tool icon="up" label="Previous page" onClick={step(-1)} disabled={p.stepTo(-1) === p.page} command="prev" />
+        {/* One page has no other to turn to. */}
+        {p.pages > 1 && <Tool icon="up" label="Previous page" onClick={step(-1)} disabled={p.stepTo(-1) === p.page} command="prev" />}
         <label class="pageno">
           <span class="sr">Page number</span>
           <input ref={p.pageInput} inputMode="numeric" value={draft ?? String(p.page)} aria-label={`Page, of ${p.pages}`} aria-invalid={invalidPage || undefined}
@@ -180,13 +181,14 @@ export function Bar(p: BarProps) {
             }} />
           <span class="of" aria-hidden="true">/ {p.pages}</span>
         </label>
-        <Tool icon="down" label="Next page" onClick={step(1)} disabled={p.stepTo(1) === p.page} command="next" />
+        {p.pages > 1 && <Tool icon="down" label="Next page" onClick={step(1)} disabled={p.stepTo(1) === p.page} command="next" />}
       </div>
       <div class="grp">
         <Tool icon="minus" label={`Smaller ${sizeLabel}`} onClick={() => p.onSizeStep(-1)} command="sizeDown" disabled={p.view === "reflow" ? p.prefs.fontPx <= FONT_MIN : p.prefs.zoom <= ZOOM_MIN} text={p.view === "reflow" ? "A" : undefined} />
         {pageOnly && <Tool label={`Zoom ${percent}`} text={percent} popup="menu" pressed={p.zoomOpen} onClick={p.onZoomMenu} />}
         <Tool icon="plus" label={`Larger ${sizeLabel}`} onClick={() => p.onSizeStep(1)} command="sizeUp" disabled={p.view === "reflow" ? p.prefs.fontPx >= FONT_MAX : p.prefs.zoom >= ZOOM_MAX} text={p.view === "reflow" ? "A" : undefined} />
-        <Tool icon="reader" label="Reading view (reflow)" pressed={p.view === "reflow"} onClick={p.onView} disabled={!p.canReflow && p.view !== "reflow"} command="toggleView" />
+        {/* A scan has no words to show as text, so the way there is not drawn; its key says why. */}
+        {(p.canReflow || p.view === "reflow") && <Tool icon="reader" label="Reading view" pressed={p.view === "reflow"} onClick={p.onView} command="toggleView" />}
         <Tool icon="eye" label="Appearance" popup="dialog" pressed={p.appearanceOpen} onClick={p.onAppearance} />
         <Tool icon="more" label="More" popup="menu" pressed={p.moreOpen} onClick={p.onMore} />
       </div>
@@ -370,6 +372,8 @@ export interface SidebarProps<H extends ResultHit> {
   pagesPanel?: ComponentChildren;
 }
 
+export const SIDEBAR_LABEL = "Contents and search results";
+
 export function Sidebar<H extends ResultHit>(p: SidebarProps<H>) {
   const hasPages = p.pagesPanel !== undefined && p.pagesPanel !== null;
   const tab: SidebarTab = p.tab === "pages" && !hasPages ? "outline" : p.tab;
@@ -380,6 +384,22 @@ export function Sidebar<H extends ResultHit>(p: SidebarProps<H>) {
     shownTab.current = tab;
     if (body.current && personActed()) settle(body.current, SETTLE_SM);
   }, [tab]);
+  // Contents opens at the chapter that is on the page, and follows it: chapter 26 of a long book is far below the first.
+  const here = useRef<HTMLButtonElement>(null), placed = useRef(false), chapter = p.chapter;
+  useLayoutEffect(() => {
+    const box = body.current, row = here.current;
+    if (tab !== "outline") { placed.current = false; return; }
+    if (!box || !row) return;
+    const at = row.getBoundingClientRect(), view = box.getBoundingClientRect(), above = at.top - view.top, below = at.bottom - view.bottom;
+    if (above < 0 || below > 0) box.scrollTop += placed.current ? (above < 0 ? above - 6 : below + 6) : above - (box.clientHeight - at.height) / 2;
+    placed.current = true;
+  }, [tab, chapter]);
+  // Opened with Enter on its button, the keyboard goes to the chapter that is on the page. Escape takes it back (App.tsx).
+  useLayoutEffect(() => {
+    const from = body.current?.ownerDocument.activeElement;
+    if (tab === "outline" && from?.getAttribute("aria-label") === SIDEBAR_LABEL && from.matches(":focus-visible"))
+      body.current?.querySelector<HTMLElement>('.outline button[tabindex="0"]')?.focus({ preventScroll: true });
+  }, []);
   const contentsMessage = !p.textReady ? p.progress
     : p.outlineRead === "pending" ? "Checking PDF bookmarks…"
     : p.outlineRead === "unavailable" ? "Couldn’t read this PDF’s bookmarks."
@@ -424,7 +444,7 @@ export function Sidebar<H extends ResultHit>(p: SidebarProps<H>) {
             <ul class="outline" {...outlineRows.props}>
               {p.outline.map((o, i) => (
                 <li key={i} style={{ paddingLeft: `${(o.level - 1) * 12}px` }}>
-                  <button type="button" tabIndex={outlineRows.tabIndex(i)} class={p.chapter === o ? "cur" : ""} aria-current={p.chapter === o ? "location" : undefined} onClick={() => p.onPage(o.page)}><span class="t">{o.title}</span>{p.times?.[i] && <span class="n chapter-time" title="Reading time">{p.times[i]}</span>}<span class="n">{o.page}</span></button>
+                  <button type="button" ref={p.chapter === o ? here : undefined} tabIndex={outlineRows.tabIndex(i)} class={p.chapter === o ? "cur" : ""} aria-current={p.chapter === o ? "location" : undefined} onClick={() => p.onPage(o.page)}><span class="t">{o.title}</span>{p.times?.[i] && <span class="n chapter-time" title="Reading time">{p.times[i]}</span>}<span class="n">{o.page}</span></button>
                 </li>
               ))}
             </ul>

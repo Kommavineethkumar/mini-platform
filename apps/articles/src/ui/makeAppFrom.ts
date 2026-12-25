@@ -10,5 +10,5 @@ import type { Reading } from "./params";
 /** The article, or null when no text of it is here: its title alone says too little. */
 export function makeAppFrom(reading: Reading, title: string, blocks: readonly Block[]): AppSeedInput | null {
   const text = blocksText(blocks).trim();
-  return text ? { kind: "page", title, text, back: { view: "main", params: reading.kind === "post" ? openPost(reading.siteId, reading.id) : openSaved(reading.id) } } : null;
+  return text ? { kind: "page", title, text, ...(reading.kind === "shared" ? {} : { back: { view: "main", params: reading.kind === "post" ? openPost(reading.siteId, reading.id) : openSaved(reading.id) } }) } : null;
 }

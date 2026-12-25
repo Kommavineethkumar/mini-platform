@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { webcrypto } from "node:crypto";
 import { checkManifest } from "@mini/sdk/vite";
 import manifest from "../manifest.json";
-import { loginName, alphabets, entropy, filterItems, noMatchTitle, generatePassword, generatePassphrase, groups, kindLabel, passphraseEntropy, passphraseWorth, siteLabel, siteUrl, strength, visibleFilters, type Item } from "../src/core";
+import { itemLine, loginName, alphabets, entropy, filterItems, noMatchTitle, generatePassword, generatePassphrase, groups, kindLabel, passphraseEntropy, passphraseWorth, siteLabel, siteUrl, strength, visibleFilters, type Item } from "../src/core";
 import { WORDS } from "../src/wordlist";
 
 Object.defineProperty(globalThis, "crypto", { value: webcrypto, configurable: true });
@@ -135,4 +135,15 @@ it("names a login after its site, and adds whose it is when that name is taken",
   expect(loginName("https://www.example.com/sign-in", "ava", [])).toBe("example.com");
   expect(loginName("https://example.com", "ava", have)).toBe("example.com (ava)");
   expect(loginName("https://example.com", "", have)).toBe("example.com");
+});
+
+it("says the username under a login that is named after its site, and the site under any other", () => {
+  const login = (over: object) => ({ name: "example.com", site: "https://www.example.com/in", username: "ava", kind: "login", ...over }) as Item;
+  expect(itemLine(login({}))).toBe("ava");
+  expect(itemLine(login({ username: "" }))).toBe("Login");
+  expect(itemLine(login({ name: "example.com (ava)" }))).toBe("example.com");
+  expect(itemLine(login({ name: "Work mail" }))).toBe("example.com");
+  expect(itemLine(login({ name: "Router", site: undefined }))).toBe("ava");
+  expect(itemLine(login({ name: "Router", site: undefined, username: undefined }))).toBe("Login");
+  expect(itemLine({ name: "Door code", kind: "note" } as Item)).toBe("");
 });

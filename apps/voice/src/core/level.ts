@@ -6,7 +6,7 @@ export function rms(samples: ArrayLike<number>): number {
   if (!n) return 0;
   let sum = 0;
   for (let i = 0; i < n; i++) {
-    const v = (samples[i]! - 128) / 128;
+    const v = (samples[i] - 128) / 128;
     sum += v * v;
   }
   return Math.sqrt(sum / n);

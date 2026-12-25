@@ -1,17 +1,18 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { Button, Checkbox, Dialog, Icon, IconButton, LinkButton, Segmented, Select, Table, TextArea, ago } from "@mini/kit";
+import { Button, Checkbox, Dialog, Icon, IconButton, LinkButton, Segmented, Select, Table, TextArea } from "@mini/kit";
 import * as api from "../portal";
 import { Async, CopyButton, EmptyState, MoreMenu, Note, Page, SearchBox, StatusPill, Who, confirmDialog, copyText, run, toast, useBusy, useDebounced, useResource, PageHead, QuietSelect, type PageHeadMoreItem } from "../kitx";
 import { ORG_ROLES, ROLE_BLURB, ROLE_LABEL, can, canOpenSection, roleChangeReview, type OrgRole } from "../perms";
 import { useNarrow } from "../fitTable";
 import { useSession, type Session } from "../session";
-import { bare, badEmails, fmtDate, inviteWhen, parseEmails, plural, restoreRefusal, workspaceDisplayNames } from "../util";
+import { bare, badEmails, fmtDate, parseEmails, plural, restoreRefusal, workspaceDisplayNames } from "../util";
 import { mini, plainText, toPortalError } from "../host";
 import { MemberPage, RoleSelect } from "./MemberPage";
 import { OffboardSheet } from "./Offboarding";
 import { MemberPasswordResetDialog, canResetPasswords } from "./MemberPasswordReset";
 import { AccessReviews } from "./AccessReviews";
+import { InvitedList } from "./Invited";
 import type { Invite, InviteCreated, Member } from "../types";
 import { inviteBatchJournal, settledBatch, type InviteBatch } from "../inviteBatchJournal";
 import { Arrive, Panel, TableRows } from "../moves";
@@ -26,10 +27,6 @@ export const personSub = (email: string, word: string, at: number | undefined): 
   const d = fmtDate(at);
   return d ? `${email} · ${word} ${d}` : email;
 };
-/** An invitation's dates on one line: when it was sent, then when it expires or what became of it. */
-export const inviteDates = (i: Invite, now = Date.now()): string =>
-  [i.createdAt ? `Sent ${ago(i.createdAt, now)}` : "", inviteWhen(i)].filter(Boolean).join(" · ");
-
 /** How many people the list shows. The portal sends a page at a time and no total, so a list with more pages counts only its own. */
 export const membersLine = (n: number, o: { filtered: boolean; paged: boolean }): string => {
   const people = plural(n, o.filtered ? "matching person" : "person", o.filtered ? "matching people" : "people");
@@ -176,14 +173,14 @@ export function Members() {
   // Offboard and Remove show on the row under the pointer or keyboard focus (always on touch and in narrow panes, portal.css).
   const actions = (m: Member) => m.userId === s.me.user.id ? null : (
     <span class="portal-rowacts">
-      {m.status === "active" && canResetPasswords(s.role, s.isOperator) && <Button size="sm" onClick={() => setResetting(m)}>Reset password</Button>}
-      {m.status === "active" && <Button size="sm" onClick={() => setOffboard(m)}>Offboard</Button>}
+      {m.status === "active" && canResetPasswords(s.role, s.isOperator) && <Button size="sm" label={`Reset password of ${m.name || m.email}`} onClick={() => setResetting(m)}>Reset password</Button>}
+      {m.status === "active" && <Button size="sm" label={`Offboard ${m.name || m.email}`} onClick={() => setOffboard(m)}>Offboard</Button>}
       <IconButton icon="trash" label={`Remove ${m.name}`} onClick={() => void removeNow(m)} />
     </span>);
   /** A narrow row has room for one: Offboard, which moves the person's work on. The rest is in its menu. */
   const narrowActions = (m: Member) => m.userId === s.me.user.id ? null : (
     <span class="portal-rowacts mem-acts">
-      {m.status === "active" && <Button size="sm" onClick={() => setOffboard(m)}>Offboard</Button>}
+      {m.status === "active" && <Button size="sm" label={`Offboard ${m.name || m.email}`} onClick={() => setOffboard(m)}>Offboard</Button>}
       <MoreMenu label={`More for ${m.name || m.email}`} items={[
         ...(m.status === "active" && canResetPasswords(s.role, s.isOperator) ? [{ label: "Reset password", icon: "lock", onClick: () => setResetting(m) }] : []),
         { label: "Remove now…", icon: "trash", danger: true, onClick: () => void removeNow(m) },
@@ -191,21 +188,61 @@ export function Members() {
     </span>);
   const daysLeftText = (m: Member) => m.daysLeft === undefined ? "" : m.daysLeft === 1 ? "1 day left" : `${m.daysLeft} days left`;
   const restoreButton = (m: Member) => <Button size="sm" disabled={busy} onClick={() => wrap(() => restore(m))}>Restore</Button>;
-  const revokeButton = (i: Invite) => i.state === "pending" ? <Button size="sm" kind="danger" onClick={async () => {
+  /** The links made since this page was opened, by invitation. The portal gives a link once, so a reload forgets them. */
+  const [madeLinks, setMadeLinks] = useState<{ generation: typeof inviteGeneration; links: Record<string, MadeLink> }>();
+  const links = madeLinks?.generation === inviteGeneration ? madeLinks.links : {};
+  const keepLinks = (made: InviteCreated[]) => setMadeLinks((was) => ({ generation: inviteGeneration, links: { ...(was?.generation === inviteGeneration ? was.links : {}),
+    ...Object.fromEntries(made.flatMap((c): [string, MadeLink][] => { const value = c.url ?? c.token; return c.invite && value ? [[c.invite.id, { value, word: c.url ? "link" : "code" }]] : []; })) } }));
+  /** Asks about one open invitation, then does it once: a list that changes meanwhile takes the question away. */
+  const withInvite = async (i: Invite, ask: Omit<Parameters<typeof confirmDialog>[0], "signal">, act: () => Promise<boolean>) => {
     const review = { controller: new AbortController(), generation: inviteGeneration, invite: i };
     const claimed = revoking.current.get(inviteGeneration) ?? new Set<string>();
     revoking.current.set(inviteGeneration, claimed);
     if (!canRevoke(review) || claimed.has(i.id)) return;
     inviteReview.current?.controller.abort();
     inviteReview.current = review;
-    const confirmed = await confirmDialog({ signal: review.controller.signal, title: `Revoke the invitation for ${i.email}?`, body: "The link stops working immediately.", confirmLabel: "Revoke invite" });
+    const confirmed = await confirmDialog({ ...ask, signal: review.controller.signal });
     if (inviteReview.current !== review) return;
     inviteReview.current = null;
     if (!confirmed || review.controller.signal.aborted || !canRevoke(review)) return;
     claimed.add(i.id);
-    const ok = await run({ done: `Invitation for ${i.email} revoked` }, () => api.revokeInvite(org, i.id), refresh);
-    if (!ok) claimed.delete(i.id);
-  }}>Revoke</Button> : null;
+    if (!await act()) claimed.delete(i.id);
+  };
+  const takeBack = (i: Invite) => withInvite(i, { title: `Take back the invitation for ${i.email}?`, body: "The link stops working immediately.", confirmLabel: "Take back invitation" },
+    () => run({ done: `Invitation for ${i.email} taken back` }, () => api.revokeInvite(org, i.id), refresh));
+  const copyLink = async (i: Invite, { value, word }: MadeLink) => {
+    const ok = await copyText(value);
+    toast(ok ? `Copied the ${word} for ${i.email}` : `Could not copy the ${word}. Try again.`, ok ? "ok" : "error");
+  };
+  const newLink = (i: Invite) => withInvite(i, { title: `Make a new link for ${i.email}?`, body: "The link you sent before stops working. Their role, places and end date stay the same.", confirmLabel: "Make a new link", danger: false }, async () => {
+    try {
+      const made = await api.replacePendingInvite(s.account, org, i.id);
+      const value = made.url ?? made.token;
+      if (currentInvites.current.generation !== inviteGeneration) return true;
+      if (!value || !made.invite?.id || made.invite.email.toLowerCase() !== i.email.toLowerCase()) throw new Error("Portal did not send a new link. Look at the list again, then retry.");
+      keepLinks([{ email: i.email, invite: made.invite, token: made.token, url: made.url }]);
+      const ok = await copyText(value), word = made.url ? "link" : "code";
+      toast(ok ? `Copied a new ${word} for ${i.email}` : `The new ${word} for ${i.email} is ready. Choose Copy ${word}.`);
+      await refresh().catch(() => {});
+      return true;
+    } catch (e) {
+      const pe = toPortalError(e);
+      toast(pe.status === 404 ? "This invitation cannot get a new link. Take it back and invite them again." : pe.message, "error");
+      // The answer may have been lost after the old link stopped: the list says where it stands.
+      await refresh().catch(() => {});
+      return false;
+    }
+  });
+  /** Only the person who sent an invitation can make its link again. */
+  const sentByMe = (i: Invite) => !!i.createdBy?.id && bare(i.createdBy.id) === bare(s.me.user.id);
+  const inviteActions = (i: Invite) => {
+    const link = links[i.id];
+    return <span class="portal-invite-acts">
+      {link ? <Button size="sm" icon="copy" label={`Copy ${link.word} for ${i.email}`} onClick={() => void copyLink(i, link)}>Copy {link.word}</Button>
+        : sentByMe(i) && <Button size="sm" label={`Make a new link for ${i.email}`} onClick={() => void newLink(i)}>Make a new link</Button>}
+      <Button size="sm" kind="ghost" label={`Take back the invitation for ${i.email}`} onClick={() => void takeBack(i)}>Take back</Button>
+    </span>;
+  };
 
   // Only a settled page is counted or copied: never the rows of the filter before.
   const settled = tab === "active" && !!page && !list.loading && !list.error;
@@ -297,31 +334,14 @@ export function Members() {
       ) : (
         <Async res={inv.data?.rows.length === 0 && (inv.loading || inv.error) ? { ...inv, data: undefined, loadedAt: undefined } : inv} isEmpty={(d) => d.rows.length === 0} empty={<EmptyState icon="mail" title="No invitations" sub="People you invite show up here until they join." action={<Button kind="primary" onClick={() => setInviting(true)}>Invite people</Button>} />}>
           {({ rows: rowsI }) => (
-            <TableRows key="invited" lead={!narrow} keys={rowsI.map((i) => i.id)}><Table rows={rowsI} label="Invitations" columns={narrow ? [
-              { key: "email", title: "Email", render: (i: Invite) => (
-                <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)", minWidth: 0, padding: "var(--sp-05) 0" }}>
-                  <b style={{ fontWeight: "var(--fw-semibold)", overflowWrap: "anywhere" }}>{i.email}</b>
-                  <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--sp-2)", alignItems: "center" }}>
-                    <span>{ROLE_LABEL[i.role as OrgRole] ?? i.role}</span>
-                    <StatusPill status={i.state ?? "pending"} />
-                    {inviteDates(i) && <span class="muted">{inviteDates(i)}</span>}
-                    {revokeButton(i)}
-                  </div>
-                </div>) },
-            ] : [
-              { key: "email", title: "Email", render: (i) => <b style={{ fontWeight: "var(--fw-semibold)", whiteSpace: "normal", overflowWrap: "anywhere" }}>{i.email}</b> },
-              { key: "role", title: "Role", width: 90, render: (i) => ROLE_LABEL[i.role as OrgRole] ?? i.role },
-              { key: "state", title: "Status", width: 100, render: (i) => <StatusPill status={i.state ?? "pending"} /> },
-              { key: "dates", title: "Dates", width: 170, render: (i) => <span class="muted" style={{ display: "block", minWidth: 170, whiteSpace: "normal" }}>{inviteDates(i)}</span> },
-              { key: "act", title: <span class="sr-only">Actions</span>, width: 90, align: "right", render: revokeButton },
-            ]} /></TableRows>
+            <InvitedList rows={rowsI} narrow={narrow} by={(i) => (sentByMe(i) ? "" : i.createdBy?.name ?? "")} actions={inviteActions} />
           )}
         </Async>
       )}
       {(tab === "active" || removedTab) && pager}
       </Panel>
 
-      {inviting && manage && <InviteDialog key={JSON.stringify([s.account, s.org.id, s.me.user.id])} workspace={s.nav.params.inviteTo} onClose={() => setInviting(false)} onSent={() => { pickTab("invited"); void refresh(); }} />}
+      {inviting && manage && <InviteDialog key={JSON.stringify([s.account, s.org.id, s.me.user.id])} workspace={s.nav.params.inviteTo} mail={s.nav.params.inviteMail} onClose={() => setInviting(false)} onSent={(made) => { keepLinks(made); pickTab("invited"); void refresh(); }} />}
       {opened && <MemberPage key={opened.userId} org={org} member={opened} onClose={() => setOpened(null)} onSaved={async () => { await Promise.all([list.reload(), s.reloadPeople()]); }}
         manage={manage ? { rowOf: (id) => rows.find((m) => m.userId === id), selfId: s.me.user.id, busy,
           onRole: changeRole, onOffboard: (m) => { setOpened(null); setOffboard(m); }, onDevices: () => { setOpened(null); s.go("devices"); }, onDecided: s.refreshBadges,
@@ -338,14 +358,17 @@ function OwnPress({ children }: { children?: ComponentChildren }) {
   return <span role="presentation" onClick={(e) => e.stopPropagation()}>{children}</span>;
 }
 
+/** What a portal gave once for an invitation: a link, or the bare code where it has no public address. */
+type MadeLink = { value: string; word: "link" | "code" };
 const EXPIRY = [{ value: "1", label: "In 1 day" }, { value: "3", label: "In 3 days" }, { value: "7", label: "In 7 days" }, { value: "14", label: "In 14 days" }, { value: "30", label: "In 30 days" }];
 
 /** One read-only value with its Copy button. Module-level on purpose: declared inside the dialog it was a new component type on every render, so the input and the button remounted each time the session refreshed and a click on Copy could land on a detached node. */
-export function CodeRow({ label, value, copy }: { label: string; value: string; copy?: string }) {
+export function CodeRow({ label, value, copy, message }: { label: string; value: string; copy?: string; /** The same in words to send as they are. */ message?: string }) {
   return (
-    <div style={{ display: "flex", gap: "var(--sp-2)", alignItems: "center" }}>
+    <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--sp-2)", alignItems: "center" }}>
       <span class="muted" style={{ flex: "none", minWidth: 80, whiteSpace: "nowrap", fontSize: "var(--fs-sm)" }}>{label}</span>
-      <input class="inp mono" readOnly aria-label={label} value={value} onFocus={(e) => (e.target as HTMLInputElement).select()} style={{ fontSize: "var(--fs-sm)" }} /><CopyButton text={value} label={copy} />
+      <input class="inp mono" readOnly aria-label={label} value={value} onFocus={(e) => (e.target as HTMLInputElement).select()} style={{ flex: "1 1 160px", width: "auto", minWidth: 0, fontSize: "var(--fs-sm)" }} /><CopyButton text={value} label={copy} />
+      {message && <CopyButton text={message} label="Copy message" />}
     </div>
   );
 }
@@ -374,21 +397,30 @@ export const invitesMade = (made: number, total: number): string =>
 export const shareLines = (entries: { reviewed: { email: string }; issued?: { url?: string; token?: string } }[]): string =>
   entries.map((e) => `${e.reviewed.email}: ${e.issued?.url ?? e.issued?.token ?? ""}`).join("\n");
 
+/** The invitation in words to send as they are: what it is, where it goes and until when. Mini reads the whole message where it asks
+    for an invite (`parseInvite` in ui/shell/src/pages/settings/accountsLogic.ts). */
+export const inviteMessage = (o: { org: string; url?: string; token: string; portal?: string; until?: number | null }): string => {
+  const day = fmtDate(o.until), only = `is only for you${day ? ` and works until ${day}` : ""}.`;
+  return o.url
+    ? `Join ${o.org} in Mini: ${o.url}\n\nThe link ${only} If you have Mini already, open Settings › Accounts › Join an organisation, choose “I have an invite” and paste it there.`
+    : `Join ${o.org} in Mini.\n\n${o.portal ? `Portal address: ${o.portal}\n` : ""}Invite code: ${o.token}\n\nIn Mini, choose “I have an invite” during setup, or in Settings › Accounts › Join an organisation. Paste this whole message there. The code ${only}`;
+};
+
 /** What the people will get, said before anything is made. */
 export const inviteGives = (o: { people: number; org: string; role: OrgRole; workspaces: string[]; projects: number; days: number }): string => {
   const places = [...o.workspaces.slice(0, 2), ...(o.workspaces.length > 2 ? [plural(o.workspaces.length - 2, "more workspace")] : []), ...(o.projects ? [plural(o.projects, "project")] : [])];
   const last = places.pop();
   const where = last ? `, in ${places.length ? `${places.join(", ")} and ${last}` : last}` : "";
-  return `${o.people > 1 ? `${o.people} people join` : "They join"} ${o.org} as ${ROLE_LABEL[o.role].toLowerCase()}${where}. ${o.people > 1 ? "Each link works" : "The link works"} for ${plural(o.days, "day")}.`;
+  return `${o.people > 1 ? `${o.people} people join` : "They join"} ${o.org} as ${/^[AEIOU]/.test(ROLE_LABEL[o.role]) ? "an" : "a"} ${ROLE_LABEL[o.role].toLowerCase()}${where}. ${o.people > 1 ? "Each link works" : "The link works"} for ${plural(o.days, "day")}.`;
 };
 
-type InviteFlowCallbacks = { onClose: () => void; onSent: () => void; /** The workspace it was opened for, ticked to begin with. */ workspace?: string };
+type InviteFlowCallbacks = { onClose: () => void; onSent: (made: InviteCreated[]) => void; /** The workspace it was opened for, ticked to begin with. */ workspace?: string; /** The one it is for, already in the list. */ mail?: string };
 export function InviteDialog(props: InviteFlowCallbacks) {
   const s = useSession();
   return <InviteFlow s={s} {...props} />;
 }
 
-export function InviteFlow({ s, checkOnly = false, onClose, onSent, workspace }: InviteFlowCallbacks & {
+export function InviteFlow({ s, checkOnly = false, onClose, onSent, workspace, mail }: InviteFlowCallbacks & {
   s: Pick<Session, "account" | "org" | "me" | "portalOrigin">;
   checkOnly?: boolean;
 }) {
@@ -396,9 +428,9 @@ export function InviteFlow({ s, checkOnly = false, onClose, onSent, workspace }:
   const wsRes = useResource(() => api.workspaces(org, s.account), [org, s.account], checkOnly);
   const retryWorkspaceError = useRef(wsRes.error);
   retryWorkspaceError.current = wsRes.error;
-  const [emails, paintEmails] = useState<string[]>([]);
+  const [emails, paintEmails] = useState<string[]>(() => parseEmails(mail ?? "").emails);
   const [draft, paintDraft] = useState("");
-  const currentEmails = useRef<string[]>([]);
+  const currentEmails = useRef<string[]>(emails);
   const currentDraft = useRef("");
   const setEmails = (next: string[]) => { currentEmails.current = next; paintEmails(next); };
   const setDraft = (next: string) => { currentDraft.current = next; paintDraft(next); };
@@ -452,6 +484,14 @@ export function InviteFlow({ s, checkOnly = false, onClose, onSent, workspace }:
   }), []);
   const journal = () => inviteBatchJournal(mini.kv, { account: s.account, org, issuer, hostWorkspace });
   const batch = useRef<InviteBatch>();
+  /** Invitations made here before that nobody knows the outcome of. They hold up new ones, so only then is there something to check. */
+  const [unsure, setUnsure] = useState(false);
+  useEffect(() => {
+    if (checkOnly) return;
+    let live = true;
+    journal().read().then((b) => { if (live && b && !settledBatch(b)) setUnsure(true); }, () => { /* making invitations says so */ });
+    return () => { live = false; };
+  }, []);
   const isCurrent = () => !disposed.current && !moved.current && liveScope.current === originalScope.current
     && sameContext();
   const selectAccess = (kind: keyof InviteAccess, id: string, on: boolean) => {
@@ -539,6 +579,7 @@ export function InviteFlow({ s, checkOnly = false, onClose, onSent, workspace }:
       }
       if (!isCurrent()) return;
       if (!prepared) {
+        setUnsure(true);
         setSendError("Mini could not confirm some earlier invitations. Choose Check earlier invitations first.");
         return;
       }
@@ -589,7 +630,7 @@ export function InviteFlow({ s, checkOnly = false, onClose, onSent, workspace }:
         next.push(entry);
         setAttempts([...next]);
       }
-      if (isCurrent() && next.some((entry) => entry.issued)) onSent();
+      if (isCurrent() && next.some((entry) => entry.issued)) onSent(next.flatMap((entry) => entry.issued ?? []));
     } catch (e) {
       if (isCurrent()) setSendError(plainReason(e as Error));
     } finally {
@@ -636,7 +677,7 @@ export function InviteFlow({ s, checkOnly = false, onClose, onSent, workspace }:
         issued: { email: entry.reviewed.email, invite: result.invite,
           ...(replace && !result.recovered ? { token: result.token, url: result.url } : {}) },
       });
-      onSent();
+      onSent([{ email: entry.reviewed.email, ...result }]);
     } catch (e) {
       if (!isCurrent()) return;
       changeAttempt(entry, {
@@ -723,7 +764,7 @@ export function InviteFlow({ s, checkOnly = false, onClose, onSent, workspace }:
       const removed = await journal().discard(record);
       if (!isCurrent()) return;
       if (!removed) throw new Error("These invitations changed. Open them again. Nothing was removed.");
-      setSaved(null); setChecks({}); setSendError(null);
+      setSaved(null); setChecks({}); setSendError(null); setUnsure(false);
       if (closeAfter) onClose();
     } catch (e) { if (isCurrent()) setSendError(plainReason(e as Error)); }
     finally { end(); }
@@ -769,12 +810,13 @@ export function InviteFlow({ s, checkOnly = false, onClose, onSent, workspace }:
           const c = entry.issued;
           const email = entry.reviewed.email;
           const status = c?.invite?.status ?? c?.invite?.state;
+          const message = c?.token ? inviteMessage({ org: s.org.name, url: c.url, token: c.token, portal: s.portalOrigin, until: c.invite?.expiresAt }) : undefined;
           const canReplace = !!c?.invite && !c.token && status === "pending" && !entry.replacementFor;
           return <div key={entry.reviewed.operationId} style={{ display: "flex", flexDirection: "column", gap: "var(--sp-15)" }}>
             <div style={{ fontWeight: "var(--fw-semibold)", fontSize: "var(--fs-body)", overflowWrap: "anywhere" }}>{email}</div>
-            {c?.url && <CodeRow label="Invite link" value={c.url} copy="Copy link" />}
+            {c?.url && <CodeRow label="Invite link" value={c.url} copy="Copy link" message={message} />}
             {c?.token && (c.url ? <details class="adm-tech"><summary>Use a code instead</summary><CodeRow label="Invite code" value={c.token} copy="Copy code" /></details>
-              : <CodeRow label="Invite code" value={c.token} copy="Copy code" />)}
+              : <CodeRow label="Invite code" value={c.token} copy="Copy code" message={message} />)}
             {!c?.token && !entry.refused && <div class="muted" style={{ fontSize: "var(--pt-fs-sm)" }}>
               {entry.replacementFor ? "The new link is not confirmed." : status === "pending" ? "The invitation is there, but its link cannot be shown again."
                 : status === "accepted" ? "They already joined." : status === "revoked" || status === "expired" ? `This invitation is ${status}.`
@@ -794,9 +836,9 @@ export function InviteFlow({ s, checkOnly = false, onClose, onSent, workspace }:
         </section>}
         {sendError && <div role="status" class="hint">{sendError}</div>}
         {(hasLink || hasCodeOnly) && <Note>
-          {hasLink && <>The link opens a page where they choose a password and join. In Mini, they can paste it too. </>}
-          {hasCodeOnly && <>Send the code together with the portal address{s.portalOrigin ? <>, <span class="mono">{s.portalOrigin}</span></> : null}. They enter both in Mini. </>}
-          That is under <b>Join your organisation</b> during setup, or <b>Settings › Accounts › Add account</b> later.
+          {hasLink && <>The link opens a page where they choose a password and join. They see who invited them and where to first, and once they are in, their Home shows who is here and what to start with. </>}
+          {hasCodeOnly && <>Send the code together with the portal address{s.portalOrigin ? <>, <span class="mono">{s.portalOrigin}</span></> : null}. They enter both there. </>}
+          In Mini it goes under <b>I have an invite</b> during setup, or <b>Settings › Accounts › Join an organisation</b> later.
           {" "}Anyone who has it can use it, so send it only to them.
         </Note>}
       </Dialog>
@@ -816,8 +858,9 @@ export function InviteFlow({ s, checkOnly = false, onClose, onSent, workspace }:
   const pendingCount = emails.length + parseEmails(draft, emails).emails.length;
   return (
     <Dialog title={`Invite people to ${s.org.name}`} sub="Mini makes a link for each person, and you send it to them. It sends no email itself." width={600} onClose={close}
-      footer={<><Button kind="ghost" disabled={busy} onClick={() => void viewSaved()}>Check earlier invitations</Button><span style={{ flex: 1 }} /><Button disabled={busy} onClick={close}>Cancel</Button><Button kind="primary" title={!emails.length && !draft.trim() ? "Add at least one email address first" : undefined} disabled={busy || (!emails.length && !draft.trim())} onClick={send}>{operation === "create" ? "Creating…" : pendingCount > 1 ? `Create ${pendingCount} invites` : "Create invite"}</Button></>}>
+      footer={<><Button disabled={busy} onClick={close}>Cancel</Button><Button kind="primary" title={!emails.length && !draft.trim() ? "Add at least one email address first" : undefined} disabled={busy || (!emails.length && !draft.trim())} onClick={send}>{operation === "create" ? "Creating…" : pendingCount > 1 ? `Create ${pendingCount} invites` : "Create invite"}</Button></>}>
       {resuming}
+      {unsure && <Note icon="alert" tone="warn" action={<Button size="sm" disabled={busy} onClick={() => void viewSaved()}>Check earlier invitations</Button>}>Some earlier invitations are not confirmed.</Note>}
       <div>
         <label class="lbl" for="invite-emails">People</label>
         <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--sp-15)", padding: "var(--sp-15)", borderRadius: "var(--r-md)", background: "var(--field)", boxShadow: bad.length ? "0 0 0 var(--bw-md) var(--danger)" : "var(--pill-shadow)" }}>
@@ -867,13 +910,6 @@ export function InviteFlow({ s, checkOnly = false, onClose, onSent, workspace }:
           ))}
         </div>
       </fieldset>
-      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "var(--sp-35)" }}>
-        <Select label="Invite expires" disabled={busy} value={days} options={EXPIRY} onChange={next => {
-          if (!isCurrent() || running.current) return;
-          currentDays.current = next;
-          paintDays(next);
-        }} />
-      </div>
       <div>
         <div class="lbl">Workspaces</div>
         {wsRes.loading && !wsRes.data ? <div class="muted" style={{ fontSize: "var(--pt-fs-sm)" }}>Loading workspaces…</div> : wsFailure ? <div>
@@ -891,14 +927,24 @@ export function InviteFlow({ s, checkOnly = false, onClose, onSent, workspace }:
           <div class="hint">They join the projects you tick as a member when they accept.</div>
         </div>
       )}
-      <div onCompositionStart={() => { if (isCurrent() && !running.current) composingMessage.current = true; }}
-        onCompositionEnd={event => {
-          if (!isCurrent() || running.current || !(event.target instanceof HTMLTextAreaElement)) return;
-          setMessage(event.target.value);
-          composingMessage.current = false;
-        }}>
-        <TextArea label="Message (optional)" disabled={busy} rows={2} value={message} onInput={setMessage} placeholder="Welcome to the team. Start with the handbook." />
-      </div>
+      <details class="adm-tech">
+        <summary>More options</summary>
+        <div class="portal-invite-more">
+          <Select label="Invite expires" disabled={busy} value={days} options={EXPIRY} onChange={next => {
+            if (!isCurrent() || running.current) return;
+            currentDays.current = next;
+            paintDays(next);
+          }} />
+          <div onCompositionStart={() => { if (isCurrent() && !running.current) composingMessage.current = true; }}
+            onCompositionEnd={event => {
+              if (!isCurrent() || running.current || !(event.target instanceof HTMLTextAreaElement)) return;
+              setMessage(event.target.value);
+              composingMessage.current = false;
+            }}>
+            <TextArea label="Message (optional)" disabled={busy} rows={2} value={message} onInput={setMessage} placeholder="Welcome to the team. Start with the handbook." />
+          </div>
+        </div>
+      </details>
       <p class="muted" style={{ margin: 0, fontSize: "var(--pt-fs-sm)" }}>{inviteGives({ people: pendingCount, org: s.org.name, role, days: Number(days),
         workspaces: wsIds.map((id) => labelsById.get(id)).filter((name): name is string => !!name), projects: chosen.length })}</p>
     </Dialog>

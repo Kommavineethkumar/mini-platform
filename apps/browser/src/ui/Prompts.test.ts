@@ -6,11 +6,11 @@ import { act } from "preact/test-utils";
 
 const store = new Map<string, unknown>();
 const wv = {
-  answerPermission: vi.fn(async (..._a: any[]) => ({})), answerAuth: vi.fn(async (..._a: any[]) => ({})),
-  answerDialog: vi.fn(async (..._a: any[]) => ({})), answerFileChooser: vi.fn(async (..._a: any[]) => ({})),
+  answerPermission: vi.fn(async (..._a: unknown[]) => ({})), answerAuth: vi.fn(async (..._a: unknown[]) => ({})),
+  answerDialog: vi.fn(async (..._a: unknown[]) => ({})), answerFileChooser: vi.fn(async (..._a: unknown[]) => ({})),
 };
-const cap = vi.fn(async (..._a: any[]): Promise<any> => ({}));
-const vaultList = vi.fn(async (..._a: any[]): Promise<any[]> => []);
+const cap = vi.fn(async (..._a: unknown[]): Promise<unknown> => ({}));
+const vaultList = vi.fn(async (..._a: unknown[]): Promise<unknown[]> => []);
 const vaultStatus = vi.fn(async (): Promise<{ locked: boolean; count: number } | undefined> => undefined);
 const kvSet = vi.fn(async (k: string, v: unknown) => { store.set(k, JSON.parse(JSON.stringify(v))); });
 const toast = vi.fn();
@@ -151,8 +151,8 @@ describe("HTTP sign-in", () => {
     expect(document.body.textContent).toContain("Staging");
     expect(vaultList).toHaveBeenCalledWith({ site: "staging.example" });
     const [user, pass] = [...document.body.querySelectorAll("input")] as HTMLInputElement[];
-    expect(pass!.type).toBe("password");
-    await type(user!, "sam"); await type(pass!, "hunter2-not-stored");
+    expect(pass.type).toBe("password");
+    await type(user, "sam"); await type(pass, "hunter2-not-stored");
     await click("Sign in");
     expect(wv.answerAuth).toHaveBeenCalledWith("wv1", "u1", { username: "sam", password: "hunter2-not-stored" });
     expect(Live.prompts.value).toEqual([]);

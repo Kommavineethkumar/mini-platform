@@ -121,7 +121,7 @@ it("marks logins that reuse a password, and never shows or logs the password", a
   await press("Add 3 logins");
   const report = cardText();
   expect(report).toContain("2 of the added logins share a password with another one");
-  expect(report).toContain("Mini never hands saved passwords back");
+  expect(report).toContain("Logins you saved earlier are not checked");
   await press("Done");
   const marked = [...host.querySelectorAll(".item")].filter(row => row.textContent?.includes("Reused password")).map(row => row.querySelector("strong")?.textContent);
   expect(marked).toEqual(["Mail", "Shop"]);
@@ -158,7 +158,7 @@ it("marks a login typed into the form with a password another new login already 
 
 it("refuses a 50 MB file without reading it, and a file that is not a password export without saving anything", async () => {
   await start();
-  await press("Bring in passwords from a browser");
+  await press("Import passwords from a browser");
   const read = await pick("name,url,username,password\n", "passwords.csv", 50 * 1024 * 1024);
   expect(read).not.toHaveBeenCalled();
   expect(alertText()).toBe("This file is too large to import (over 10 MB). A password export is usually much smaller.");
@@ -189,7 +189,7 @@ it("when the import is stopped part way, says how many were added and how many w
     return created;
   });
   await start();
-  await press("Bring in passwords from a browser");
+  await press("Import passwords from a browser");
   await pick(file);
   await press("Add 4 logins");
   const report = cardText();
@@ -204,7 +204,7 @@ it("when the import is stopped part way, says how many were added and how many w
 
 it("drops a file that is waiting for review when the app is hidden", async () => {
   await start();
-  await press("Bring in passwords from a browser");
+  await press("Import passwords from a browser");
   await pick(file);
   expect(button("Add 4 logins")).toBeDefined();
   await act(async () => mock.handlers.visibility?.(false));
@@ -223,16 +223,16 @@ it("exports to CSV only after a warning that the file is not encrypted", async (
   const clicks: string[] = [];
   vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) { clicks.push(this.download); });
   await start();
-  await choose("Export list…");
+  await choose("Save a list without passwords…");
   expect(cardText()).toContain("This file is not encrypted");
-  expect(cardText()).toContain("It does not hold passwords");
+  expect(cardText()).toContain("It is not a backup: passwords");
   expect(createUrl).not.toHaveBeenCalled();
   await press("Cancel");
   expect(host.querySelector(".transfer-card")).toBeNull();
   expect(createUrl).not.toHaveBeenCalled();
 
-  await choose("Export list…");
-  await press("Export unencrypted file");
+  await choose("Save a list without passwords…");
+  await press("Save unencrypted list");
   expect(createUrl).toHaveBeenCalledTimes(1);
   expect(clicks).toHaveLength(1);
   expect(clicks[0]).toMatch(/^vault-list-\d{4}-\d{2}-\d{2}\.csv$/);
@@ -249,7 +249,7 @@ it("offers import and export only when they apply", async () => {
   await start();
   await openMenu();
   expect(menuRow("Import…")).toBeDefined();
-  expect(menuRow("Export list…")).toBeUndefined();
+  expect(menuRow("Save a list without passwords…")).toBeUndefined();
   await closeMenu();
   render(null, host);
   mock.locked = true;
@@ -257,7 +257,7 @@ it("offers import and export only when they apply", async () => {
   await openMenu();
   expect(menuRow("Refresh")).toBeDefined();
   expect(menuRow("Import…")).toBeUndefined();
-  expect(menuRow("Export list…")).toBeUndefined();
+  expect(menuRow("Save a list without passwords…")).toBeUndefined();
   await closeMenu();
 });
 
@@ -301,7 +301,7 @@ it("takes back what an import added: at once, with a question first, and never k
 
 it("offers the last import later from the import window, and leaves what changed since", async () => {
   await start();
-  await press("Bring in passwords from a browser");
+  await press("Import passwords from a browser");
   await pick(file);
   await press("Add 4 logins");
   await press("Done");
@@ -327,7 +327,7 @@ it("offers the last import later from the import window, and leaves what changed
 
 it("keeps the way back when taking back stops part way", async () => {
   await start();
-  await press("Bring in passwords from a browser");
+  await press("Import passwords from a browser");
   await pick(file);
   await press("Add 4 logins");
   let n = 0;
@@ -345,7 +345,7 @@ it("keeps the way back when taking back stops part way", async () => {
 
 it("reads Bitwarden's JSON with its secure notes, and turns away the encrypted one in plain words", async () => {
   await start();
-  await press("Bring in passwords from a browser");
+  await press("Import passwords from a browser");
   await pick(JSON.stringify({ encrypted: true, passwordProtected: true, data: "2.x" }), "bitwarden.json");
   expect(alertText()).toContain("This Bitwarden file is encrypted");
   await pick(JSON.stringify({ encrypted: false, folders: [{ id: "f", name: "Home" }], items: [
@@ -358,4 +358,20 @@ it("reads Bitwarden's JSON with its secure notes, and turns away the encrypted o
   expect(mock.create.mock.calls[1]?.[0]).toEqual({ kind: "note", name: "Door", text: "Code 1234" });
   expect(cardText()).toContain("Added 2 of 2 items");
   expect(cardText()).not.toContain("1234");
+});
+
+it("can take back what a window closed half way had added: the record is there from the first item on", async () => {
+  let goOn = () => {};
+  const make = found("create", mock.create.getMockImplementation());
+  let n = 0;
+  mock.create.mockImplementation(async (item: Sent) => { if (++n === 2) await new Promise<void>((go) => { goOn = go; }); return make(item) as unknown; });
+  await start();
+  await choose("Import…");
+  await pick("name,url,username,password\nA,https://a.example,rosa,INVENTED-1\nB,https://b.example,rosa,INVENTED-2\nC,https://c.example,rosa,INVENTED-3\n");
+  await press("Add 3 logins");
+  expect(cardText()).toContain("Adding 2 of 3");
+  expect(JSON.parse(found("record", mock.kv.get("last-import")))).toMatchObject({ logins: 1, items: [["new-1", expect.any(Number)]] });
+  await act(async () => { goOn(); });
+  await flush();
+  expect(JSON.parse(found("record", mock.kv.get("last-import")))).toMatchObject({ logins: 3 });
 });

@@ -7,8 +7,9 @@ import "./past.css";
 const why = (e: unknown): string => (e instanceof Error && e.message ? e.message : "That did not work. Try again.");
 const low = (words: string): string => words.charAt(0).toLowerCase() + words.slice(1);
 
-export function DeletedShared<T>({ past, what, place, there, describe, onBack, onClose }: {
-  past: Past<T>;
+export function DeletedShared<T>({ past, what, place, there, describe, mayForget = () => true, sure: warning = "Delete it for good, with its earlier versions? Nobody can bring it back then.", sub, onBack, onClose }: {
+  /** The past of a room, or what an app reads elsewhere, like a Portal's deleted tasks. */
+  past: Pick<Past<T>, "state" | "canWrite" | "open" | "deleted" | "back" | "forget">;
   /** What the items are called together: "notes". */
   what: string;
   /** Whose they are: "Design". */
@@ -17,6 +18,12 @@ export function DeletedShared<T>({ past, what, place, there, describe, onBack, o
   there: (of: string) => boolean;
   /** How an item is known: its title, and a line of what is in it. */
   describe: (value: T, of: string) => { title: string; line?: string };
+  /** Whether this person may delete it for good. */
+  mayForget?: (of: string) => boolean;
+  /** What is asked before that. */
+  sure?: string;
+  /** Who sees these and for how long, where it is not everyone in `place`. */
+  sub?: string;
   /** Put it back in its room, where it is still gone. It rejects with words that can be shown. */
   onBack: (item: Gone<T>) => Promise<void>;
   onClose: () => void;
@@ -38,7 +45,7 @@ export function DeletedShared<T>({ past, what, place, there, describe, onBack, o
     try { await job(); setSaid(done); setSure(null); } catch (e) { setError(why(e)); } finally { setBusy(null); }
   };
   return (
-    <Dialog title={`Recently deleted ${what}`} sub={`Everyone in ${place} sees these. Each is kept for 30 days, or until room is needed.`} width={460} onClose={onClose} footer={<Button onClick={onClose}>Close</Button>}>
+    <Dialog title={`Recently deleted ${what}`} sub={sub ?? `Everyone in ${place} sees these. Each is kept for 30 days, or until room is needed.`} width={460} onClose={onClose} footer={<Button onClick={onClose}>Close</Button>}>
       <div ref={list} class="past-deleted">
         {!items && !failed && <Skeleton height={34} />}
         {failed && <><p class="muted">What was deleted could not be read.</p><Button size="sm" icon="refresh" onClick={() => void past.open()}>Try again</Button></>}
@@ -48,10 +55,10 @@ export function DeletedShared<T>({ past, what, place, there, describe, onBack, o
           const { title, line } = describe(g.value, g.of), who = `Deleted by ${g.mine ? "you" : g.by.name.trim() || "a teammate"}, ${low(ago(g.at))}`;
           return (
             <li key={g.of} data-flip-key={g.of}>
-              <ListRow size="lg" wrap title={title} sub={sure === g.of ? "Delete it for good, with its earlier versions? Nobody can bring it back then." : line ? `${who} · ${line}` : who}
+              <ListRow size="lg" wrap title={title} sub={sure === g.of ? warning : line ? `${who} · ${line}` : who}
                 actions={past.canWrite ? sure === g.of
                   ? <><Button size="sm" onClick={() => setSure(null)}>Keep</Button><Button size="sm" kind="danger" disabled={!!busy} label={`Delete ${title} for good`} onClick={() => void act(g, () => past.forget(g.of), `Deleted for good: ${title}`)}>Delete for good</Button></>
-                  : <><Button size="sm" disabled={!!busy} label={`Bring back ${title}`} onClick={() => void act(g, async () => { await onBack(g); await past.back(g.of); }, `Brought back: ${title}`)}>Bring back</Button><IconButton icon="trash" size={14} label={`Delete ${title} for good`} disabled={!!busy} onClick={() => setSure(g.of)} /></> : undefined} />
+                  : <><Button size="sm" disabled={!!busy} label={`Bring back ${title}`} onClick={() => void act(g, async () => { await onBack(g); await past.back(g.of); }, `Brought back: ${title}`)}>Bring back</Button>{mayForget(g.of) && <IconButton icon="trash" size={14} label={`Delete ${title} for good`} disabled={!!busy} onClick={() => setSure(g.of)} />}</> : undefined} />
             </li>
           );
         })}</ul>}

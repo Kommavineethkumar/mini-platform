@@ -49,7 +49,7 @@ const FILE_UNSUPPORTED: &str = "I can take images (PNG, JPEG, WebP, GIF), voice 
 const FILE_TOO_LARGE: &str = "That is too large for me: an image or a voice message can be up to 4 MB and a text file up to 256 KB, 6 MB in one message. Nothing was run.";
 const TOO_MANY_FILES: &str = "That is too many files for one message: I can take 6. Nothing was run.";
 /// Nothing set up in Mini can turn this voice message into text.
-const NO_LISTENER: &str = "I can't read voice messages yet. In Mini, add a speech to text model under Settings › Models, or send it as text. Nothing was run.";
+const NO_LISTENER: &str = "I can't read voice messages yet. In Mini, add a speech to text model under Settings › Agent › Models, or send it as text. Nothing was run.";
 /// It was heard and there were no words in it, or the speech model failed.
 const NOT_HEARD: &str = "I couldn't make out that voice message, so nothing was run. Send it again, or as text.";
 /// The prompt for a file sent with no caption.
@@ -407,7 +407,7 @@ impl HostRunner {
     /// would need a decision is not waited for.
     async fn call(&self, action: &str, input: Value) -> Option<Value> {
         let context = self.state.current_context().ok()?;
-        let request = InvokeRequest { action: action.into(), input, context: Some(context), task: None, wait_ms: 0, stain: None, claim: None, idempotency_key: None, attended: false };
+        let request = InvokeRequest { action: action.into(), input, context: Some(context), task: None, wait_ms: 0, stain: None, private: None, claim: None, idempotency_key: None, attended: false };
         match dispatch::invoke_via(&self.state, Actor::User, request, None, Some(VIA)).await {
             Ok(InvokeResponse::Ok { output, .. }) => Some(output),
             _ => None,
@@ -469,7 +469,7 @@ impl Runner for HostRunner {
             // `wait_ms: 0`: a call that needs the person's yes comes straight back as `Pending`, so the chat
             // can be told; the run itself is awaited however long it takes (the dispatcher's 600 s cap).
             let request =
-                InvokeRequest { action: ASK_ACTION.into(), input, context: Some(context), task: None, wait_ms: 0, stain: None, claim: None, idempotency_key: None, attended: false };
+                InvokeRequest { action: ASK_ACTION.into(), input, context: Some(context), task: None, wait_ms: 0, stain: None, private: None, claim: None, idempotency_key: None, attended: false };
             self.follow("start", conversation_id.as_deref(), Some(&run_id));
             let response = dispatch::invoke_via(&self.state, Actor::User, request, None, Some(VIA)).await;
             let (conversation, run) = match &response {
@@ -3369,7 +3369,7 @@ mod tests {
 
         // The same read made by the person from anywhere else is a row, as it always was.
         let context = host.state.current_context().unwrap();
-        let request = InvokeRequest { action: PROGRESS_ACTION.into(), input: json!({ "task": run }), context: Some(context), task: None, wait_ms: 0, stain: None, claim: None, idempotency_key: None, attended: false };
+        let request = InvokeRequest { action: PROGRESS_ACTION.into(), input: json!({ "task": run }), context: Some(context), task: None, wait_ms: 0, stain: None, private: None, claim: None, idempotency_key: None, attended: false };
         assert!(matches!(dispatch::invoke_via(&host.state, Actor::User, request, None, None).await, Ok(InvokeResponse::Ok { .. })));
         assert_eq!(rows(PROGRESS_ACTION), 1, "the person's own read from Mini was not recorded");
     }

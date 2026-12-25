@@ -286,7 +286,7 @@ describe("the ways in", () => {
     await priya.press("More", priya.host.querySelector(".editor .editor-actions") ?? undefined);
     expect(menuRows().map(label)).not.toContain("Ask people to read this…");
     await priya.follow("n_a#read");
-    expect(stage.toast).toHaveBeenCalledWith("Turn on “Ask people to read this” in Settings › Labs to answer here.");
+    expect(stage.toast).toHaveBeenCalledWith("Turn on “Ask people to read this” in Settings › Advanced › Labs to answer here.");
   });
   it("a notice of a request that was taken back says so", async () => {
     const [priya] = await people(["Priya"]);

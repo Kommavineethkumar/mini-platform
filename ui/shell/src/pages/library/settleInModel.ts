@@ -64,7 +64,7 @@ export function settleRows(f: SettleFacts): SettleRow[] {
   const m = f.app.manifest, name = m.name;
   const rows: Partial<Record<SettleKind, Omit<SettleRow, "kind">>> = {};
   const newWork = f.running?.triggers.some((t) => !f.had?.actions.some((a) => a.id === t.action));
-  if (f.running && turnOnOffer(f.running) && newWork) rows.work = { ...workWords(m, f.running), on: "On. You can pause it in Settings › Background tasks." };
+  if (f.running && turnOnOffer(f.running) && newWork) rows.work = { ...workWords(m, f.running), on: "On. You can pause it in Settings › Advanced › Background tasks." };
   if (f.widgetTo && !f.had?.widgets?.length) rows.widget = f.widgetTo === "dashboard"
     ? { title: "Show its widget on the Dashboard", sub: "It stays up to date there.", on: "It is on the Dashboard." }
     : { title: "Show its widget in the sidebar", sub: "It stays up to date there.", on: "It is in the sidebar." };

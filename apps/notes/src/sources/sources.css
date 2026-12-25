@@ -5,6 +5,7 @@
 
 .notes .md .md-source, .notes .md .md-quote-open { display: inline-flex; align-items: center; gap: var(--sp-1); min-width: 0; min-height: 0; border: 0; font: inherit; font-size: .86em; /* style-ok: a share of the note text it stands in, as a tag beside it */ line-height: var(--lh-loose); color: var(--ink2); background: var(--fill2); border-radius: var(--r-pill); text-decoration: none; vertical-align: baseline; cursor: pointer; }
 .notes .md .md-source { max-width: 100%; margin-left: var(--sp-1); padding: 0 var(--sp-2); }
+.sources-quote > span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
 .notes .md .md-source > span { overflow-wrap: anywhere; }
 .notes .md .md-source > svg, .notes .md .md-quote-open > svg { flex: none; }
 .notes .md .md-quote-from { position: relative; padding-right: calc(var(--hit-sm) + var(--sp-1)); }
@@ -17,7 +18,6 @@
 .sources-list > li { min-width: 0; }
 .sources-quotes { list-style: none; margin: var(--sp-1) 0 0; padding: 0 0 0 var(--sp-3); border-left: 2px solid var(--hair3); }
 .sources-quote { display: block; width: 100%; padding: var(--sp-1) var(--sp-2); border: 0; border-radius: var(--r-sm); background: none; color: var(--ink2); font: inherit; font-size: var(--fs-sm); line-height: var(--lh); text-align: left; cursor: pointer; }
-.sources-quote > span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
 .sources-quote:hover { background: var(--hover); color: var(--ink); }
 .sources-quote:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .sources-said { flex: 1; min-width: 0; font-size: var(--fs-sm); line-height: var(--lh); color: var(--muted); }

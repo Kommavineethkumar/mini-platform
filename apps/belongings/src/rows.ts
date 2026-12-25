@@ -90,7 +90,7 @@ export function coming(rows: readonly ThingRow[], today: string): Coming[] {
     const { returnUntil, warrantyUntil, lent } = r;
     return [
       ...(returnUntil && isNear(returnUntil, today, RETURN_DAYS) ? [at("return", returnUntil, returnUntil === today ? "Return by today" : `Return by ${dateText(returnUntil, today)}`)] : []),
-      ...(lent?.back && lent.back <= today ? [at("back", lent.back, `Due back from ${lent.to} ${lent.back === today ? "today" : `on ${dateText(lent.back, today)}`}`)] : []),
+      ...(lent?.back && lent.back <= today ? [at("back", lent.back, lent.back === today ? `Due back from ${lent.to} today` : `Was due back from ${lent.to} on ${dateText(lent.back, today)}`)] : []),
       ...(warrantyUntil && isNear(warrantyUntil, today, WARRANTY_DAYS) ? [at("warranty", warrantyUntil, warrantyUntil === today ? "Warranty ends today" : `Warranty ends ${dateText(warrantyUntil, today)}`)] : []),
     ];
   }).sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : compareNames(a, b)));

@@ -1,6 +1,6 @@
 // The things that one person brings for everyone on a shared trip: who brings each, and what still needs somebody. Each person ticks
 // off what they bring themselves.
-import { Avatar, BusyButton, Button, Checkbox, Dialog, ErrorNote, Field, IconButton, MenuItem, MenuSep, NumberField, Popover, Select, useListMotion } from "@mini/kit";
+import { Avatar, BusyButton, Button, Checkbox, Dialog, ErrorNote, Field, IconButton, MenuItem, MenuSep, NumberField, Popover, Select, useListMotion, textPx } from "@mini/kit";
 import { useRef, useState } from "preact/hooks";
 import { AMOUNT_MAX, plural } from "./core";
 import { AddSection, useSaving, useTicks, type Ticks } from "./parts";
@@ -22,7 +22,7 @@ export function BringForm({ item, people, onSave, onClose }: { item: BringOut; p
     <Dialog title="Edit thing for everyone" width={420} typed={[name, amount, who]} onClose={onClose} footer={<><Button onClick={onClose}>Cancel</Button><BusyButton kind="primary" busy={busy} busyLabel="Saving…" onClick={save}>Save changes</BusyButton></>}>
       <div class="tr-form">
         <Field label="What" {...wrong(name)} value={name} onInput={setName} onEnter={save} autoFocus />
-        <div class="tr-num"><NumberField label="How many" value={amount} onInput={setAmount} min={1} max={AMOUNT_MAX} steppers width={110} /></div>
+        <div class="tr-num"><NumberField label="How many" value={amount} onInput={setAmount} min={1} max={AMOUNT_MAX} steppers width={textPx(110)} /></div>
         <WhoField label="Who brings it" people={people} value={who} onChange={setWho} />
         <ErrorNote id={errorId} error={error} />
       </div>

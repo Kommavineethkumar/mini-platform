@@ -113,10 +113,10 @@ pub fn install_with(state: &HostState, setup: &Setup) -> MiniResult<String> {
     if installed().as_deref() == Some(version.as_str()) || swap::probation(&state.profile).is_some_and(|p| p.to == version) {
         return Err(refuse("installed", format!("Mini {version} is already installed. Quit Mini and open it again to use it.")));
     }
-    let name = s
+    let (name, recorded_sha256) = s
         .stage
         .filter(|r| r.stage == Stage::Ready && r.version == version)
-        .and_then(|r| r.name)
+        .and_then(|r| Some((r.name?, r.sha256?)))
         .ok_or_else(|| refuse("not_downloaded", "Download the update first."))?;
     swap::ensure_newer(setup.current, &version).map_err(|e| refuse("not_newer", e))?;
 
@@ -131,10 +131,8 @@ pub fn install_with(state: &HostState, setup: &Setup) -> MiniResult<String> {
     }
     // The file must still be the one recorded at download time, and (the check that does not rest on anything recorded)
     // the kept list must still carry the release key's signature for this release and name this file's hash.
-    if stage::staged_artifact(state).is_none() {
-        return Err(discard(stage::CHANGED));
-    }
-    let artifact = stage::verify_staged(&state.profile, &version, &name, setup.pubkey).map_err(|e| discard(&e))?;
+    let artifact = stage::verify_staged_matching(&state.profile, &version, &name, setup.pubkey, &recorded_sha256)
+        .map_err(|e| discard(&e))?;
 
     let incoming = swap::prepare(setup.kind, &artifact, &version).map_err(|e| refuse("not_installed", e))?;
     if let Err(e) = (setup.preflight)(setup.kind, &incoming, &version) {

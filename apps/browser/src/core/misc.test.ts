@@ -15,13 +15,13 @@ describe("downloads", () => {
     l = applyDownload(l, { state: "completed", url: "https://x.example/a.zip", path: "/dl/a.zip" }, { now: 4000, id });
     expect(l).toHaveLength(1);
     expect(l[0]).toMatchObject({ state: "completed", endedAt: 4000, name: "a.zip" });
-    expect(statusLine(l[0]!, 9000)).toBe("Done");
+    expect(statusLine(l[0], 9000)).toBe("Done");
   });
   it("a failure marks the row; a completion with no start still shows", () => {
     let l = applyDownload([], { state: "started", url: "u", name: "b.pdf" }, { now: 1, id });
     l = applyDownload(l, { state: "failed", url: "u" }, { now: 2, id });
     expect(l[0]).toMatchObject({ state: "failed", name: "b.pdf" });
-    expect(statusLine(l[0]!, 3)).toMatch(/Failed/);
+    expect(statusLine(l[0], 3)).toMatch(/Failed/);
     l = applyDownload(l, { state: "completed", url: "other", path: "/x/y.txt" }, { now: 3, id });
     expect(l[0]).toMatchObject({ name: "y.txt", state: "completed" });
   });
@@ -56,7 +56,7 @@ describe("page ownership between Browser views", () => {
     const o = { a: { instance: "A", at: 1000 }, b: { instance: "B", at: 9000 }, c: { instance: "B", at: 100 }, d: { instance: "B", at: 9500 } };
     const next = heartbeat(o, ["a"], "A", 10_000, new Set(["a", "b", "c"]));
     expect(next.a).toEqual({ instance: "A", at: 10_000 });
-    expect(next.b!.instance).toBe("B");
+    expect(next.b.instance).toBe("B");
     expect(next.c).toBeUndefined(); // stale
     expect(next.d).toBeUndefined(); // tab closed
   });
@@ -74,7 +74,7 @@ describe("page ownership between Browser views", () => {
   });
   it("does not steal a claim another view made since", () => {
     const o = { a: { instance: "B", at: 9000 } };
-    expect(heartbeat(o, ["a"], "A", 10_000).a!.instance).toBe("B");
+    expect(heartbeat(o, ["a"], "A", 10_000).a.instance).toBe("B");
   });
 });
 
@@ -92,7 +92,7 @@ describe("page prompts", () => {
     expect(q).toHaveLength(1);
     for (let i = 2; i < 15; i++) q = addPrompt(q, p(String(i)));
     expect(q).toHaveLength(8);
-    expect(dropPrompt(q, q[0]!.requestId)).toHaveLength(7);
+    expect(dropPrompt(q, q[0].requestId)).toHaveLength(7);
     expect(dropForTab([p("a", "t1"), p("b", "t2")], "t1").map((x) => x.requestId)).toEqual(["b"]);
   });
   it("words each permission for a person and names the site", () => {
@@ -135,8 +135,12 @@ describe("progress, icons, addresses", () => {
     expect(decodeURIComponent(u)).toContain(">G<");
     expect(u.length).toBeLessThan(MAX_ICON);
     expect(decodeURIComponent(fallbackIcon("x", { private: true }))).toContain(">P<");
+    // The Browser's own pages each have a picture, not a letter a site could have too, and small enough for the shell.
+    const own = ["newtab", "history", "bookmarks", "readlater", "collections", "answers", "watched", "extensions", "compare/a,b"].map((p) => fallbackIcon(`mini://${p}`));
+    expect(new Set(own).size).toBe(own.length);
+    for (const i of own) { expect(decodeURIComponent(i)).not.toContain("<text"); expect(validIcon(i)).toBe(true); }
     expect(validIcon("data:image/png;base64,AAAA")).toBe(true);
-    expect(validIcon("data:image/png;base64," + "A".repeat(MAX_ICON))).toBe(false);
+    expect(validIcon(`data:image/png;base64,${"A".repeat(MAX_ICON)}`)).toBe(false);
     expect(validIcon("https://x.example/f.ico")).toBe(false);
     expect(validIcon("data:text/html,<script>")).toBe(false);
   });

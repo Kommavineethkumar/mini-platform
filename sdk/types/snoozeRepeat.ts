@@ -79,3 +79,9 @@ export const repeatSaid = (r: SnoozeRepeat): string =>
   `${r.monthDay !== undefined ? `every month on day ${r.monthDay}` : `every ${daysSaid(r.days)}`} at ${clock(r.at)}`;
 
 export const isWeekdays = (days: readonly number[] | undefined): boolean => days?.join() === WEEKDAYS.join();
+
+/** The latest day a page that waits for a change is given when the person names none: thirty days on, at 9:00 where they are. */
+export function latestAhead(now: number): number {
+  const d = new Date(now);
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate() + 30, 9).getTime();
+}

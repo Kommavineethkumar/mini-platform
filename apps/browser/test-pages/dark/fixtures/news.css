@@ -5,6 +5,7 @@ body { margin: 0; font: 17px/1.55 Georgia, serif; color: var(--ink); background:
 header { border-bottom: 1px solid var(--line); padding: 14px 32px; display: flex; align-items: center; gap: 22px; }
 header b { font-size: 26px; letter-spacing: -.02em; }
 header b span { color: var(--brand); }
+a { color: #0b57d0; }
 nav a { color: var(--ink); text-decoration: none; font: 600 14px system-ui; margin-right: 18px; }
 nav a:hover { color: var(--brand); }
 .live { background: var(--brand); color: #fff; font: 600 12px system-ui; padding: 3px 8px; border-radius: 3px; margin-left: auto; }
@@ -13,7 +14,6 @@ h1 { font-size: 36px; line-height: 1.15; margin: 0 0 10px; }
 .by { color: var(--quiet); font: 13px system-ui; margin-bottom: 16px; }
 img { width: 100%; display: block; }
 figcaption { color: #767676; font: 12.5px system-ui; padding: 6px 0 14px; }
-a { color: #0b57d0; }
 aside { background: var(--wash); padding: 18px 20px; border-top: 3px solid var(--brand); align-self: start; }
 aside h2 { font: 700 15px system-ui; margin: 0 0 10px; }
 aside li { padding: 9px 0; border-top: 1px solid var(--shade); list-style: none; font-size: 15.5px; }

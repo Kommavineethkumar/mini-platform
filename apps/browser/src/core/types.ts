@@ -1,6 +1,8 @@
 // Shared data model. Pure types, used by the UI and the worker.
 import type { SnoozeRepeat } from "@mini/types/snoozeRepeat";
 import type { GivenPlace, MorePlace, Spot } from "./place";
+import type { GroupFrom } from "./groupFrom";
+import type { SnoozeBack, SnoozeChange } from "./snoozeChange";
 
 export interface Tab {
   id: string;
@@ -60,6 +62,12 @@ export interface Tab {
    * `snoozedUntil` was worked out in the time zone of that moment; the day keeps "9:00 on Monday" true after a trip (core/snooze.ts).
    */
   snoozeDay?: string;
+  /** While snoozed: the tab waits for its page to change, and `snoozedUntil` is the latest it stays away (core/snoozeChange.ts). */
+  snoozeChange?: SnoozeChange;
+  /** Why a tab that waited for a change is back, and what changed. Gone once the person has put the line away or snoozes the tab again. */
+  snoozeBack?: SnoozeBack;
+  /** Where the person was on the page when it was snoozed, to be there again when it is back (snoozeSpot.ts). */
+  snoozeSpot?: Spot;
   /**
    * Agent tabs: the run that drives the tab now, so its visits carry the run's name in History. `foundBy` (Kin): the chat
    * whose run that is, when the Agent may name it (core/kinFound.ts); the tab publishes it as a `found` link.
@@ -91,15 +99,29 @@ export interface Tab {
  * A tab group. `autoNamed` is set only on a group the Browser named from its tabs (not renamed since): the name then follows the
  * tabs as they come and go. Absent on every other group, so groups saved before it keep the names they have. `team` is set on a
  * group that follows a tab group the team shares (core/teamGroups.ts): the ids of the team's pages it was handed, so that one the
- * person closed does not come back.
+ * person closed does not come back. `from` says what its links came from (Labs, Open links together; core/groupFrom.ts): set only by
+ * the Browser when an app hands it links, never by an agent.
  */
-export interface Group { id: string; name: string; color: string; collapsed: boolean; autoNamed?: true; team?: string[] }
+export interface Group { id: string; name: string; color: string; collapsed: boolean; autoNamed?: true; team?: string[]; from?: GroupFrom }
+
+/** A page of a set. `id` is the id of its tab, which it has again each time the set opens. */
+export interface SetPage { id: string; url: string; title: string; profile?: string }
+
+/**
+ * A set of pages that opens by itself (core/pageSets.ts), as one tab group whose id it shares. `when` is the rule for the time and
+ * `day` the calendar day it holds for next, kept instead of a moment so that it moves with the clock on the wall. `ready`: the day its
+ * tabs were made for already, snoozed until the time. `opened`: when it last opened, and how many times in a row before that nobody
+ * looked at it.
+ */
+export interface PageSet { id: string; name: string; color: string; pages: SetPage[]; when: SnoozeRepeat; day: string; ready?: string; opened?: { at: number; unread: number }; /** When its last time was found to be missed for good. */ missed?: number }
 
 export interface TabsState {
   tabs: Tab[];
   groups: Group[];
   activeId: string | null;
   rev: number;
+  /** Pages that open by themselves at a time the person chose (core/pageSets.ts). Never a private tab's. */
+  sets?: PageSet[];
 }
 
 /**
@@ -167,10 +189,14 @@ export interface Settings {
   /** Labs, The web, rewritten for you (core/rewrite.ts, ui/Rewrite.tsx): in Reader, rewrite the article shorter, plainer or for a goal, every sentence tied to its source. Off by default. */
   labsRewrite: boolean;
 
-  /** Labs, The extension-shaped hole (core/extHole.ts): on a store listing, a dashed toolbar piece says what the extension does and what in Mini does the same job. Off by default. */
-  labsExtHole: boolean;
   /** Labs, Point it out to the Agent (core/designPick.ts): pick a part of a page, write what should change, and hand it to the Agent as a draft. Off by default. */
   labsDesignPick: boolean;
+  /** Labs, Open the code for this part (partcode/): on a page served from this computer, press a part and the Editor opens the lines that draw it. Off by default. */
+  labsPartCode: boolean;
+  /** Labs, Change the words on your page (pagewords/): on a page served from this computer, press words, type others, and the file that has them changes. Off by default. */
+  labsEditWords: boolean;
+  /** Labs, Change how it looks (pagelook/): on a page served from this computer, press a part and change its colors, sizes and corners; its style sheet changes. Off by default. */
+  labsPageLook: boolean;
   /** Labs, Practice copy (core/practice.ts): build an action for a site on a copy of the page's fields and buttons, and save it as a recipe. Off by default. */
   labsPractice: boolean;
   /** Labs, Mark up a page (markup/): picture a page, number what to look at, cover what is private, and hand it on. Off by default. */
@@ -201,6 +227,8 @@ export interface Settings {
   labsDetails: boolean;
   /** Labs, What links to this page (pageLinks.ts, core/pageLinks.ts): the bar counts the person's own things in other apps that link to the page in front. Off by default; off = no app is asked. */
   labsPageLinks: boolean;
+  /** Labs, Add from a page (core/pageOffers.ts, pageOffers.ts): a page's event, recipe, contact, address or table, handed to the app that keeps it. Off by default. */
+  labsPageOffers: boolean;
   /** Labs, Keep what you type (typedGate.ts, typed.ts): longer texts typed on pages are kept on this device for a while and offered back. Off by default. */
   labsTyped: boolean;
   /** Labs, Find pages by what they said (pageWordsLab.ts, pageWords.ts): the words of pages read are kept on this device, for History's search. Off by default. */
@@ -234,19 +262,21 @@ export const DEFAULT_SETTINGS: Settings = {
   labsHands: false,
   labsLookAgain: false,
   labsAskWhere: false,
-  labsGathered: false,
+  labsGathered: true,
   labsZoom: false,
-  labsDownloads: false,
+  labsDownloads: true,
   labsTypeset: false,
   labsXray: false,
   labsRewrite: false,
 
-  labsExtHole: false,
   labsDesignPick: false,
+  labsPartCode: false,
+  labsEditWords: false,
+  labsPageLook: false,
   labsPractice: false,
-  labsMarkup: false,
+  labsMarkup: true,
   labsGuide: false,
-  labsCollect: false,
+  labsCollect: true,
   labsFrameRefused: false,
   labsPageChecks: false,
   labsPageCalls: false,
@@ -258,6 +288,7 @@ export const DEFAULT_SETTINGS: Settings = {
   labsDarkPages: false,
   labsDetails: false,
   labsPageLinks: false,
+  labsPageOffers: false,
   labsTyped: false,
   labsPageWords: false,
   labsHideParts: false,
@@ -276,6 +307,8 @@ export const KV = {
   bookmarkImports: "browser.bookmarkImports",
   /** Read later (core/readLater.ts): pages put aside to read. Never from private tabs, and no agent action reads it. */
   readLater: "browser.readLater",
+  /** A few pages of Read later made ready at a time the person set (core/laterReady.ts). */
+  laterReady: "browser.laterReady",
   /** Read later: whether saving a page closes its tab, and the order of the page. */
   readLaterPrefs: "browser.readLaterPrefs",
   /** Collections (core/collections.ts): one row for each collection, one for each card's small picture, and the one used last. Never from private or agents' tabs, and no agent action reads them. */
@@ -300,6 +333,8 @@ export const KV = {
   owners: "browser.owners",
   /** The last local day the automatic tidy ran, per workspace: `{ day: "YYYY-MM-DD", by: view instance }` (autoTidy.ts). */
   autoTidy: "browser.autoTidy",
+  /** The tellings of an engine's last day (engines/age.ts) the person closed: `<engine>@<version>:<soon|last>`, newest last. */
+  engineAgeClosed: "browser.engineAgeClosed",
   /** Recent downloads (never from private tabs). */
   downloads: "browser.downloads",
   /** Labs, Downloads land: the ids of downloads taken off the shelf (ids only, never names or paths; never private rows). */
@@ -358,6 +393,8 @@ export const KV = {
   comparePages: "browser.comparePages",
   /** Labs, Fill in your details (details.ts): the person's own name, address, phone and email, by set. Read only while they look at them; no agent action, widget or message reads it. */
   details: "browser.details",
+  /** Jobs from the address field (jobs.ts): what the person asked Mini to do on the web, the answers and the pages they came from. Never from private tabs; no agent action reads it. */
+  jobs: "browser.jobs",
   /** Labs, Keep what you type (typed.ts): not one key but a prefix, one key for each box the person typed in, 14 days at most (manifest `retention`). Never from private or agent tabs; no agent action, widget or message reads it. */
   typedPrefix: "browser.typed.",
   /** The same: sites nothing typed is kept from (host name → true). */

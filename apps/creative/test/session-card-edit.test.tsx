@@ -4,7 +4,7 @@
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { SAVED_MS, Session } from "../src/Session";
+import { CHANGE_KEPT, SAVED_MS, Session } from "../src/Session";
 
 const fx = vi.hoisted(() => ({ room: undefined as unknown }));
 vi.mock("@mini/sdk", async original => {
@@ -117,7 +117,6 @@ it("Escape and Cancel put the card back in its place with the keyboard on it", a
   const room = await open();
   expect(ids()).toEqual(["c1", "c2"]);
   let c = await edit("c2");
-  await type(field(), "Not kept");
   await key(field(), "Escape");
   expect(root.querySelector(".card-edit")).toBeNull();
   expect(card("c2").querySelector(".card-text")?.textContent).toBe("Picnic");
@@ -130,6 +129,40 @@ it("Escape and Cancel put the card back in its place with the keyboard on it", a
   expect(document.activeElement).toBe(card("c2"));
   expect(room.patch).not.toHaveBeenCalled();
   expect(c.querySelector(".saved-mark")).toBeNull();
+});
+
+const change = (id: string) => [...card(id).querySelectorAll("button")].find((b) => b.textContent === CHANGE_KEPT);
+
+it("keeps a change that Escape closed, says so on the card, and Edit brings the words back", async () => {
+  const room = await open();
+  let c = await edit("c1");
+  await type(field(), "Hack week, in Ma");
+  await key(field(), "Escape");
+  expect(root.querySelector(".card-edit")).toBeNull();
+  expect(card("c1").querySelector(".card-text")?.textContent).toBe("Hack week");
+  expect(change("c1")).toBeDefined();
+  expect(change("c2")).toBeUndefined();
+  expect(status()).toBe(CHANGE_KEPT);
+  expect(document.activeElement).toBe(card("c1"));
+  expect(room.patch).not.toHaveBeenCalled();
+  await edit("c1");
+  expect(field().value).toBe("Hack week, in Ma");
+  await key(field(), "Escape");
+  await act(() => { change("c1")?.click(); });
+  expect(field().value).toBe("Hack week, in Ma");
+  expect(document.activeElement).toBe(field());
+  await type(field(), "Hack week, in March");
+  await key(field(), "Enter");
+  await flush();
+  expect(room.patch).toHaveBeenCalledWith("c1", { text: "Hack week, in March" }, expect.anything());
+  expect(change("c1")).toBeUndefined();
+  // Cancel lets go of the words.
+  c = await edit("c2");
+  await type(field(), "Never mind");
+  await act(() => { [...c.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Cancel")?.click(); });
+  expect(change("c2")).toBeUndefined();
+  await edit("c2");
+  expect(field().value).toBe("Picnic");
 });
 
 it("eases the field in without animating height, and is still under reduced motion", async () => {

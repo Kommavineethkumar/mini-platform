@@ -1,10 +1,13 @@
 // Writing a thing down, and changing it. A name is enough; the rest waits under "More details", open when some of it is filled in.
 import { BusyButton, Button, Chip, ChipGroup, DateField, Dialog, Disclosure, ErrorNote, Field, IconButton, NumberField, Select, TextArea, useKeepFocus } from "@mini/kit";
+import { TypedBack, useKeptForm } from "@mini/kit/src/keptForm";
+import { mini } from "@mini/sdk";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { explain } from "./api";
-import { currencyOf } from "./currencies";
+import { currencyOf } from "@mini/types/currencies";
 import { addDays, addMonths, fullDate, isDay } from "./days";
 import { type Picture, readPictures } from "./image";
+import { useKeptPictures } from "./keptPictures";
 import { example, readPrice, toDecimal, toKept } from "./money";
 import { PictureAdder } from "./Pictures";
 import type { ThingRow } from "./rows";
@@ -52,7 +55,7 @@ export const enterSaves = (save: () => void) => (e: KeyboardEvent): void => {
 };
 
 /** What a new thing's form begins with. */
-export interface Start { name?: string; place?: string; bought?: string; warrantyMonths?: number }
+export interface Start { /** Only a name to begin with, so the rest stays folded. */ brief?: true; name?: string; place?: string; bought?: string; warrantyMonths?: number }
 
 export function ThingForm({ row, start, places, today, currency, onSave, onClose }: {
   row?: ThingRow; start?: Start; places: readonly string[]; today: string; currency: string; onSave: (fields: ThingFields, pictures: Picture[]) => Promise<void>; onClose: () => void;
@@ -63,7 +66,14 @@ export function ThingForm({ row, start, places, today, currency, onSave, onClose
   const [warranty, setWarranty] = useState(untilOf(row?.warrantyUntil, undefined, row?.warrantyMonths ?? start?.warrantyMonths));
   const [pictures, setPictures] = useState<Picture[]>([]);
   const [reading, setReading] = useState(false);
-  const [more, setMore] = useState(!!row || !!start);
+  const [more, setMore] = useState(!!row || (!!start && !start.brief));
+  const kept = useKeptForm(mini, row ? `edit:${row.id}` : "add", text.name.trim(), { ...text, price, returns, warranty }, ({ price, returns, warranty, ...text }) => {
+    setText(text); setPrice(price); setReturns(returns); setWarranty(warranty);
+    if (Object.entries(text).some(([k, v]) => v && k !== "name" && k !== "place") || price || returns.kind !== "none" || warranty.kind !== "none") setMore(true);
+  }, row ? {} : { name: "", place: "", bought: "", warranty: untilOf() });
+  // The photos chosen for a new thing are kept beside the words: "Start over" lets both go.
+  const photosBack = useKeptPictures(!row, !!start?.name, pictures, (all) => { setPictures(all); setMore(true); });
+  const back = { back: kept.back || photosBack, startOver: () => { setPictures([]); kept.startOver(); } };
   const [busy, setBusy] = useState(false);
   const [wrong, setWrong] = useState<Wrong | null>(null);
   const [leaving, setLeaving] = useState(false);
@@ -120,6 +130,7 @@ export function ThingForm({ row, start, places, today, currency, onSave, onClose
     <Dialog title={row ? "Edit thing" : "Add thing"} width={460} onClose={leave}
       footer={<><Button onClick={onClose}>Cancel</Button><BusyButton kind="primary" busy={busy} busyLabel="Saving…" onClick={enter}>{row ? "Save changes" : "Add thing"}</BusyButton></>}>
       <form ref={form} class="bl-form" onSubmit={(e) => { e.preventDefault(); enter(); }} onKeyDown={enterSaves(enter)}>
+        <TypedBack kept={back} />
         <Field label="What is it" value={text.name} onInput={(v) => { set("name")(v); if (wrong?.at === "name") setWrong(null); }} error={wrong?.at === "name" ? wrong.message : undefined} placeholder="Washing machine" onEnter={enter} autoFocus />
         <div class="bl-field">
           <Field label="Where it is kept" value={text.place} onInput={set("place")} placeholder="Kitchen" onEnter={enter} />

@@ -3,6 +3,7 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { act } from "preact/test-utils";
+import { showWords } from "./showWords";
 import { capabilitiesFor, collabScopeKey, type CollabScope } from "@mini/types";
 import type { Note } from "../src/core";
 import worker from "../src/worker";
@@ -346,6 +347,8 @@ it("a team's notes: a viewer sees them as cards, nothing on them can be ticked, 
   expect(button("New note")?.hasAttribute("disabled")).toBe(true);
   expect(host.querySelector("[data-tick]")).toBeNull();
   await press(card("n_0"));
+  expect(box()).toBeFalsy();
+  await showWords(host);
   expect(box()?.getAttribute("aria-readonly")).toBe("true");
   expect(at.reads).not.toContain("note:");
   for (const r of rooms) r.close();

@@ -6,7 +6,7 @@
 // Not exercised: a model writing the app (a stand-in on this computer answers with fixed pages), and an agent deciding to ask for a
 // change (its action is called as the Agent would call it).
 import { join } from "node:path";
-import { BUILDER, check, must, plan, replies, run, sleep, team, tmp, until, written } from "./builder-rig.mjs";
+import { BUILDER, check, must, plan, replies, run, sleep, team, tmp, until, words, written } from "./builder-rig.mjs";
 
 /** The app: leads with `fields`, a form for them, and a list. `ask`: a button that asks the person's model, which needs a yes. */
 const page = (fields, { heading = "Sales leads", ask = false } = {}) => `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Sales leads</title></head><body><main class="page"><h1>${heading}</h1>
@@ -32,8 +32,8 @@ await run(async () => {
   const builder = () => asha.frame(BUILDER);
   const toBuilder = async () => { await asha.view.getByRole("button", { name: "Builder", exact: true }).first().click(); await sleep(200); };
   const panel = () => builder().getByRole("dialog", { name: "Publish" });
-  const publish = async () => { await toBuilder(); await builder().getByRole("button", { name: "Publish", exact: true }).click(); await panel().waitFor(); await sleep(400); return (await panel().innerText()).replace(/\s+/g, " "); };
-  const header = async () => (await builder().locator("header").first().innerText()).replace(/\s+/g, " ");
+  const publish = async () => { await toBuilder(); await builder().getByRole("button", { name: "Publish", exact: true }).click(); await panel().waitFor(); await sleep(400); return (await words(panel())).replace(/\s+/g, " "); };
+  const header = async () => (await words(builder().locator("header").first())).replace(/\s+/g, " ");
   /** The person's own copy lists exactly these. */
   const keeps = async (p, expected) => {
     await p.view.getByRole("button", { name: "Sales leads", exact: true }).first().click();
@@ -44,9 +44,9 @@ await run(async () => {
   /** Presses through Mini's own review or its "is ready" note, whichever came. */
   const accept = async (p) => {
     const before = await p.has(id);
-    await until("Mini's window", async () => /is ready|Update Sales|Add Sales|needs more/.test(await p.box().innerText()));
-    if (!/is ready/.test(await p.box().innerText())) await p.box().getByRole("button", { name: /^(Update|Accept and update|Install|Install for just me)$/ }).last().click();
-    if (before) await until("the new version", async () => (await p.has(id)) !== before || /is ready/.test(await p.box().innerText().catch(() => "")));
+    await until("Mini's window", async () => /is ready|Update Sales|Add Sales|needs more/.test(await words(p.box())));
+    if (!/is ready/.test(await words(p.box()))) await p.box().getByRole("button", { name: /^(Update|Accept and update|Install|Install for just me)$/ }).last().click();
+    if (before) await until("the new version", async () => (await p.has(id)) !== before || /is ready/.test(await words(p.box()).catch(() => "")));
     await p.press("Done").catch(() => {});
     await until("the window to close", async () => (await p.view.getByRole("dialog").count()) === 0);
   };
@@ -56,10 +56,10 @@ await run(async () => {
     must(!(await header()).includes("published"), "it says it is published before it is");
     must((await publish()).includes("Not in your Mini yet"), "the panel does not say it is new");
     await panel().getByRole("button", { name: "Add to my Mini" }).click();
-    await until("the app", async () => { id = await made(); return id || (await asha.box().innerText()).includes("Install"); });
+    await until("the app", async () => { id = await made(); return id || (await words(asha.box())).includes("Install"); });
     if (!id) { await asha.press("Install"); await until("the app", async () => { id = await made(); return id; }); }
     await asha.press("Open Sales leads");
-    await until("the app to open", async () => (await asha.frame(id).locator("h1").innerText()) === "Sales leads");
+    await until("the app to open", async () => (await words(asha.frame(id).locator("h1"))) === "Sales leads");
     await addLead(asha, { company: "Acme", phone: "111" });
     await addLead(asha, { company: "Birch", phone: "222" });
     await toBuilder(); await asha.share(); await asha.press("Share"); await asha.says("Shared with everyone"); await asha.press("Done");
@@ -68,9 +68,9 @@ await run(async () => {
     await until("Ravi's copy", async () => {
       const go = ravi.box().getByRole("button", { name: /^(Add|Install|Install for just me)$/ });
       if (await go.count()) await go.last().click({ timeout: 1000 });
-      return (await ravi.box().innerText()).includes("Sales leads is ready");
+      return (await words(ravi.box())).includes("Sales leads is ready");
     }); await ravi.press("Open Sales leads");
-    await until("the app to open", async () => (await ravi.frame(id).locator("h1").innerText()) === "Sales leads");
+    await until("the app to open", async () => (await words(ravi.frame(id).locator("h1"))) === "Sales leads");
     await addLead(ravi, { company: "Cedar", phone: "333" });
   });
 
@@ -128,7 +128,7 @@ await run(async () => {
     await asha.view.keyboard.press("Escape");
     await builder().getByRole("button", { name: "Share", exact: true }).click();
     const box = builder().getByRole("dialog", { name: "Share this version?" });
-    must((await box.innerText()).includes("The phone of each lead"), "Share does not warn");
+    must((await words(box)).includes("The phone of each lead"), "Share does not warn");
     await asha.picture("5-share-warns");
     await box.getByRole("button", { name: "Ask Builder to keep it" }).click();
     must((await builder().locator("textarea").first().inputValue()).includes('Keep the field "phone" of "leads"'), "the ask is not in the box");
@@ -189,7 +189,7 @@ await run(async () => {
       await lee.library(); await lee.view.getByRole("button", { name: "More Library actions" }).click(); await lee.view.getByRole("menuitem", { name: /Install from file/ }).click();
       await lee.view.locator('input[type="file"]').setInputFiles(file);
       await lee.says("Ready to install"); await lee.press("Continue");
-      await until("the review or the app", async () => /Install anyway|is ready|Update/.test(await lee.box().innerText()));
+      await until("the review or the app", async () => /Install anyway|is ready|Update/.test(await words(lee.box())));
       await lee.picture(`10-file-${(await lee.has(id)) ? "update" : "first"}`);
       const go = lee.box().getByRole("button", { name: /^(Install anyway|Update|Update and allow)$/ });
       if (await go.count()) await go.last().click();
@@ -219,7 +219,7 @@ await run(async () => {
     await asha.view.getByRole("menuitem", { name: "Change in Builder" }).click();
     await until("the first workspace", async () => (await asha.call("GET", "/contexts")).active.workspace === home.workspace);
     // The other workspace has a Builder of its own, out of sight: this looks at the one on screen.
-    const shown = async () => { for (const f of asha.view.frames()) if (f.url().includes(`/apps/${BUILDER}/`) && await (await f.frameElement()).isVisible()) return f.locator("header").first().innerText({ timeout: 500 }); return ""; };
+    const shown = async () => { for (const f of asha.view.frames()) if (f.url().includes(`/apps/${BUILDER}/`) && await (await f.frameElement()).isVisible()) return words(f.locator("header").first(), { timeout: 500 }); return ""; };
     await until("Builder on the app, on its last version", async () => /Sales leads\s+Version 7/.test(await shown()));
   });
 });

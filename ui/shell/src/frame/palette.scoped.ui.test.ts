@@ -133,10 +133,10 @@ describe("the Agent's skills as palette rows (SRC-21)", () => {
     await flush();
     expect(skills.load).toHaveBeenCalledWith("ag1");
     expect(groups()).toContain("Skills in Agent");
-    expect(option("/triage")?.textContent).toContain("Sort the inbox · from your skills folder");
+    expect(option("Triage")?.textContent).toContain("Sort the inbox · from your skills folder");
     await type("summ"); await flush(240);
-    expect(option("/triage")).toBeUndefined();
-    await act(async () => { must(option("/summarize")).click(); });
+    expect(option("Triage")).toBeUndefined();
+    await act(async () => { must(option("Summarize")).click(); });
     await flush();
     expect(skills.start).toHaveBeenCalledWith("ag1", "summarize", false);
     expect(paletteOpen.value).toBe(false);
@@ -147,7 +147,7 @@ describe("the Agent's skills as palette rows (SRC-21)", () => {
     skills.start.mockResolvedValueOnce({ ok: false, message: "There is no skill called /triage in this chat." });
     focusAgent();
     await open("triage");
-    await act(async () => { must(option("/triage")).click(); });
+    await act(async () => { must(option("Triage")).click(); });
     await flush();
     expect(toasts.value.at(-1)?.text).toBe("There is no skill called /triage in this chat.");
   });
@@ -155,7 +155,7 @@ describe("the Agent's skills as palette rows (SRC-21)", () => {
   it("runs the skill when its whole name is typed and Return is pressed, and says so on the row and in the footer", async () => {
     focusAgent();
     await open("triage");
-    expect(option("/triage")?.textContent).toContain(`Press ${enterWord()} to run it · Sort the inbox`);
+    expect(option("Triage")?.textContent).toContain(`Press ${enterWord()} to run it · Sort the inbox`);
     expect(root.textContent).toContain("Runs /triage in the Agent now. Nothing else is sent.");
     await act(async () => { field().dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })); });
     await flush();
@@ -167,7 +167,7 @@ describe("the Agent's skills as palette rows (SRC-21)", () => {
   it("only fills the box for a partial name, and the row does not promise a run", async () => {
     focusAgent();
     await open("tria");
-    expect(option("/triage")?.textContent).not.toContain(`Press ${enterWord()}`);
+    expect(option("Triage")?.textContent).not.toContain(`Press ${enterWord()}`);
     expect(root.textContent).toContain("Puts /triage at the start of the Agent's message box");
     await act(async () => { field().dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })); });
     await flush();
@@ -190,7 +190,7 @@ describe("the Agent's skills as palette rows (SRC-21)", () => {
     await open("triage");
     expect(skills.load).toHaveBeenCalledWith("ag2");
     expect(groups()).toContain("Skills in Agent");
-    await act(async () => { must(option("/triage")).click(); });
+    await act(async () => { must(option("Triage")).click(); });
     await flush();
     expect(skills.start).toHaveBeenCalledWith("ag2", "triage", true);
   });
@@ -231,7 +231,7 @@ describe("the Agent's skills as palette rows (SRC-21)", () => {
     await act(async () => { await type(""); });
     await flush(240);
     const titles = options().map((o) => o.textContent ?? "");
-    expect(titles.findIndex((t) => t.includes("Browse skills"))).toBeGreaterThan(titles.findIndex((t) => t.includes("/summarize")));
+    expect(titles.findIndex((t) => t.includes("Browse skills"))).toBeGreaterThan(titles.findIndex((t) => t.includes("Summarize")));
   });
 
   it("asks nothing and shows no skills when another app's pane is focused, or in the scoped search", async () => {

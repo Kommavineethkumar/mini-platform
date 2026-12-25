@@ -72,7 +72,7 @@ export function createArrangeOps(env: ArrangeEnv): ArrangeOps {
     } else {
       const w = env.widths();
       if (grip < 0 || grip >= w.length - 1) return [];
-      total = w[grip]! + w[grip + 1]!;
+      total = w[grip] + w[grip + 1];
       lo = MIN_PANE; hi = total - MIN_PANE;
       if (hi < lo) return [];
       pts = columnDetents(w, grip);
@@ -106,7 +106,7 @@ export function createArrangeOps(env: ArrangeEnv): ArrangeOps {
     const l = env.layout();
     if (grip === "dock") return setDockHeight(l, clampDock(px, env.areaHeight()));
     const w = env.widths();
-    const next = resizePair(w, grip, px - w[grip]!);
+    const next = resizePair(w, grip, px - w[grip]);
     const all = columns(l);
     return applyWidths(l, all.map((_, k) => next[k] ?? next[next.length - 1] ?? MIN_PANE));
   }

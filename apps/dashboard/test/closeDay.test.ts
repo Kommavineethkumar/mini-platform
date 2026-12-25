@@ -1,7 +1,7 @@
 // Ways on from the wrap-up card (core/closeDay.ts): times of today that are over, what Schedule's form gets, and what Check-ins is told.
 // Where a task goes and when it may be moved is in settle.test.ts.
 import { describe, expect, it } from "vitest";
-import { planAgain, plannedOf, writeCheckin } from "../src/core/closeDay";
+import { aheadOf, planAgain, plannedOf, sameName, writeCheckin } from "../src/core/closeDay";
 import { boardOf, settleItems, stepsOf, carryDays, choiceOf, type Board } from "../src/core/settle";
 
 const NOW = new Date(2026, 11, 24, 17).getTime(); // a Thursday
@@ -24,6 +24,25 @@ describe("planned earlier today", () => {
   });
   it("Check-ins is told the day and when it was asked, and no word of it", () => {
     expect(writeCheckin(NOW)).toEqual({ app: "dev.mini.checkin", view: "main", params: { fromDay: "2026-12-24", at: NOW } });
+  });
+});
+
+describe("a task with time still to come today", () => {
+  const e = (o: object) => ({ title: "Task b", start: "2026-12-24T17:30", end: "2026-12-24T18:30", private: true, ...o });
+  it("reads only the person's own times of today that are not over, soonest first, and none whose title is kept back", () => {
+    expect(aheadOf({ events: [e({}), e({ title: "On now", start: "2026-12-24T16:30", end: "2026-12-24T17:15" })] }, NOW).map((a) => a.title)).toEqual(["On now", "Task b"]);
+    for (const bad of [null, {}, { events: [null, e({ private: undefined }), e({ busy: true }), e({ title: 1 }), e({ start: "2026-12-24T16:00", end: "2026-12-24T17:00" }), e({ start: "2026-12-25T09:00", end: "2026-12-25T10:00" }), e({ end: "soon" })] }]) expect(aheadOf(bad, NOW)).toEqual([]);
+  });
+  it("knows its time by its name, as long as an event's title can be", () => {
+    expect([sameName("Pay  the rent", "Pay the rent "), sameName("x".repeat(120), "x".repeat(150)), sameName("Pay", "Pay the rent"), sameName("", "")]).toEqual([true, true, false, false]);
+  });
+  it("stays unless the person chooses otherwise, and only a choice is kept as one", () => {
+    const board = boardOf({ board: { columns: [{ id: "todo", name: "To do" }, { id: "ok", name: "Done" }] }, tasks: ["b", "c", "d"].map((id) => ({ id, title: `Task ${id}`, columnId: "todo", due: id === "d" ? "2026-12-21" : "2026-12-24", updatedAt: 1 })) }) as Board;
+    const items = settleItems({ board, picks: [], ahead: aheadOf({ events: [e({}), e({ title: "Task d" })] }, NOW), today: "2026-12-24", canPick: true, carried: [] }), days = carryDays(NOW, [6, 7]);
+    expect(items.map((i) => [i.id, i.note.replace(/5:30.*6:30\s*(PM)?/, "then")])).toEqual([["b", "Planned then today"], ["c", "Due today"], ["d", "Planned then today, was due Monday"]]);
+    expect(stepsOf(items, new Map([["d", "leave"]]), days, "2026-12-24", true)).toMatchObject([{ id: "b", kind: "leave", waits: true }, { id: "c", kind: "due" }, { id: "d", kind: "leave" }]);
+    expect(stepsOf(items, new Map([["d", "leave"]]), days, "2026-12-24", true)[2]).not.toHaveProperty("waits");
+    expect(stepsOf(items, new Map([["b", "next"]]), days, "2026-12-24", true)[0]).toMatchObject({ kind: "due", to: "2026-12-25" });
   });
 });
 

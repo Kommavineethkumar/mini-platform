@@ -1,0 +1,423 @@
+// The actions of Invoices. The one place that writes: the view, the launcher and the Agent all come through here, so they follow
+// the same rules. The rules themselves are in the pure modules beside this file; storage is in store.ts.
+import { type LinkedItem, linkedItems, mineKey, whoAsksLinked } from "@mini/sdk/linked";
+import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
+import type { LauncherAnswer, WidgetData } from "@mini/types";
+import { type InvoiceOut, invoiceOut, type RowOut, rowOut, type TaxOut, type WaitingOut } from "./answers";
+import { amountFrom, type Content, dayFrom, needsBeforeSending, textOf, withContent } from "./content";
+import { currencyOf, isCurrency } from "@mini/types/currencies";
+import { dayOf, daysBetween, shortDay, yearOf } from "./days";
+import { findScreen, waitingWidget } from "./glances";
+import { byUrgency, type Client, CLIENTS_MAX, type Details, DUE_DAYS_MAX, type Invoice, isOpen, leftOf, type Link, matcher, NAME_MAX, NO_DETAILS, paidOf, type Row, rowOf, type State, stateOf, TEXT_MAX, waitingOf } from "./invoice";
+import { plainMoney, toDecimal } from "./money";
+import { canCount, freeFrom, inYear, nextAfter, NUMBER_MAX, numberKey } from "./numbers";
+import { change, clients, type Draft, invoice, keepLogo, logo, read, refuse } from "./store";
+import type { Tax } from "./sums";
+import { entriesOf, type YearBy, yearCsv, yearsOf, yearSums } from "./year";
+
+/** This app's own action that takes a change back, for the launcher's and the widget's Undo. */
+export interface Undo { action: "invoices.undo.v1"; input: { change: string }; title: string }
+/** `detail`: one more sentence, like what happens to a number. */
+export interface Did { message: string; detail?: string; undo: Undo }
+export interface Changed extends Did { invoice: InvoiceOut }
+/** What a call that adds answers: `already` when it was there, and nothing was added. */
+export type Added = Omit<Changed, "undo"> & { undo: Undo | null; already?: true };
+/** An invoice by its id or its number. */
+export interface Which { id?: string; number?: string }
+
+export interface ClientOut { id: string; name: string; address: string; taxNumber: string; currency: string; taxes: { name: string; rate: number }[]; pricesIncludeTax: boolean }
+export interface SetupOut {
+  details: Details; dueDays: number; nextNumber: string;
+  currency: { code: string; name: string; symbol: string; decimals: number; decided: boolean };
+  /** What a new invoice starts with: the taxes of the last one. */
+  taxes: { name: string; rate: number }[]; pricesIncludeTax: boolean;
+  clients: ClientOut[];
+  invoices: number;
+}
+export interface SetupInput { title?: string; name?: string; address?: string; taxLabel?: string; taxNumber?: string; howToPay?: string; dueDays?: number; currency?: string; nextNumber?: string; logo?: string | null }
+export interface ListOut { today: string; waiting: WaitingOut[]; invoices: RowOut[]; count: number; more: number }
+export interface YearOut { year: number; by: YearBy; years: number[]; count: number; totals: { currency: string; count: number; beforeTax: number; taxes: TaxOut[]; tax: number; total: number }[]; file?: { name: string; text: string } }
+export type Filter = "open" | "overdue" | "draft" | "paid" | "cancelled";
+
+export type Actions = {
+  "invoices.create.v1": { input: Content; output: Added };
+  "invoices.list.v1": { input: { query?: string; state?: Filter; year?: number; limit?: number }; output: ListOut };
+  "invoices.get.v1": { input: Which; output: InvoiceOut };
+  "invoices.update.v1": { input: Which & { set: Content; changeSent?: boolean }; output: Changed };
+  "invoices.sent.v1": { input: Which & { sent?: boolean; date?: string }; output: Changed };
+  "invoices.paid.v1": { input: Which & { amount?: number | string; date?: string }; output: Changed };
+  "invoices.payment.remove.v1": { input: Which & { payment: string }; output: Changed };
+  "invoices.copy.v1": { input: Which & { corrected?: boolean }; output: Changed };
+  "invoices.cancel.v1": { input: Which; output: Changed };
+  "invoices.delete.v1": { input: Which; output: Did };
+  "invoices.undo.v1": { input: { change?: string; /** Its name before: Mini takes a key like this for a secret, and offered no undo that has it. */ token?: string }; output: { message: string } };
+  "invoices.handed.v1": { input: { id: string }; output: { ok: boolean } };
+  "invoices.setup.v1": { input: Record<string, never>; output: SetupOut };
+  "invoices.setup.save.v1": { input: SetupInput; output: Did & { setup: SetupOut } };
+  "invoices.logo.v1": { input: { logo: string }; output: { image: string | null } };
+  "invoices.client.forget.v1": { input: { client: string }; output: Did };
+  "invoices.year.v1": { input: { year?: number; by?: YearBy; file?: boolean }; output: YearOut };
+  "invoices.linked.items.v1": { input: { keys?: string[]; query?: string; limit?: number }; output: { items: LinkedItem[] } };
+  "invoices.launcher.find.v1": { input: { query?: string }; output: LauncherAnswer };
+  "invoices.widget.waiting.v1": { input: Record<string, never>; output: WidgetData };
+};
+
+const LIST_LIMIT = 50, LIST_MAX = 2000;
+const TITLE_MAX = 80;
+const LOGO_MAX = 200_000;
+const LOGO = /^data:image\/(?:png|jpeg);base64,[A-Za-z0-9+/]+=*$/;
+
+const today = (): string => dayOf(new Date());
+const newId = (kind: string): string => `${kind}_${crypto.randomUUID().replaceAll("-", "").slice(0, 14)}`;
+
+/** Asked by an assistant. The same asked for twice is there once then; a person who types it twice gets two. */
+const assists = (ctx: WorkerCtx): boolean => !!ctx.task || ctx.actor?.kind === "agent" || ctx.actor?.kind === "external";
+/** Everything on it that a person would read, but for its number. */
+const plain = (i: Invoice): string => JSON.stringify([i.client.name, i.client.address, i.client.taxNumber, i.currency, i.lines.map((l) => [l.what, l.quantity, l.price]), i.discount ? Object.entries(i.discount) : [], i.taxes.map((t) => [t.name, t.rate]), i.inclusive, i.date, i.due, i.note]);
+/** A draft with all of the same on it, when an assistant makes it again. */
+async function draftAs(d: Draft, inv: Invoice): Promise<Invoice | undefined> {
+  for (const r of d.rows()) if (r.client === inv.client.name && r.date === inv.date && !r.sent && !r.over && !r.payments.length) { const there = await d.get(r.id); if (there && !there.corrects && plain(there) === plain(inv)) return there; }
+  return undefined;
+}
+
+const undoing = (token: string, title: string): Undo => ({ action: "invoices.undo.v1", input: { change: token }, title: title.slice(0, TITLE_MAX) });
+const same = (r: Row, q: string): boolean => numberKey(r.number) === numberKey(q) || numberKey(r.client) === numberKey(q);
+
+/** The id meant by an id, a number, or a client's name that fits only one invoice. */
+function pick(rows: readonly Row[], which: Which | undefined): string {
+  const { id, number } = which ?? {};
+  if (typeof id === "string" && id) { if (rows.some((r) => r.id === id)) return id; throw refuse("That invoice is not here any more.", "not_found"); }
+  if (typeof number !== "string" || !number.trim()) throw refuse("Say which invoice: give its id or its number, like 2026-001.");
+  const exact = rows.filter((r) => same(r, number)), found = exact.length ? exact : rows.filter(matcher(number)), [only, ...others] = found;
+  if (!only) throw refuse(`No invoice has the number ${number.trim()}.`, "not_found");
+  if (others.length) throw refuse(`Several invoices fit “${number.trim()}”. Say which one: ${found.slice(0, 6).map((r) => `${r.number} for ${r.client || "no client yet"}`).join(", ")}${found.length > 6 ? ` or ${found.length - 6} more` : ""}.`, "conflict");
+  return only.id;
+}
+
+/** Finds the invoice, changes it, and answers with how it is now. */
+async function onOne(ctx: WorkerCtx, which: Which | undefined, work: (d: Draft, inv: Invoice, now: string) => Promise<Said> | Said): Promise<Changed> {
+  const now = today();
+  return change(ctx, now, async (d) => {
+    const inv = await d.get(pick(d.rows(), which));
+    if (!inv) throw refuse("That invoice is not here any more.", "not_found");
+    const { inv: kept, message, detail, back } = await work(d, inv, now);
+    d.settleNext();
+    return { invoice: invoiceOut(kept, d.book.details, now), message, ...(detail ? { detail } : {}), undo: undoing(d.remember(), back) };
+  });
+}
+/** `back`: what taking it back does, on the button of the launcher. */
+interface Said { inv: Invoice; message: string; detail?: string; back: string }
+
+const forWhom = (inv: Invoice): string => (inv.client.name ? ` for ${inv.client.name}` : "");
+const wentOut = (inv: Invoice): boolean => !!(inv.sent || inv.out || inv.payments.length);
+const whichOf = ({ id, number }: Which): Which => ({ ...(id === undefined ? {} : { id }), ...(number === undefined ? {} : { number }) });
+
+/** The client is kept for next time, with what the last invoice had. */
+function keepClient(d: Draft, inv: Invoice): void {
+  if (!inv.client.name) return;
+  const at = d.clients.findIndex((c) => numberKey(c.name) === numberKey(inv.client.name));
+  const kept: Client = { ...inv.client, id: d.clients[at]?.id ?? newId("c"), currency: inv.currency, taxes: inv.taxes, inclusive: inv.inclusive };
+  d.clients = [kept, ...d.clients.filter((_c, i) => i !== at)].slice(0, CLIENTS_MAX);
+}
+
+/** Puts the number in use: the next one goes on from it. */
+function count(d: Draft, inv: Invoice): void { d.book.next = nextAfter(inv.number, d.book.next, d.rows().every((r) => r.id === inv.id)); }
+
+/** A new draft with its number, before anything is put on it. */
+function blank(d: Draft, now: string): Invoice {
+  const { book } = d;
+  return {
+    v: 1, id: newId("i"), number: freeFrom(inYear(book.next, yearOf(now)), d.used()), client: { name: "", address: "", taxNumber: "" }, currency: book.currency, lines: [], taxes: book.taxes, inclusive: book.inclusive,
+    date: now, due: now, note: "", payments: [], rev: 0,
+  };
+}
+const around = (d: Draft, id: string) => ({ clients: d.clients, dueDays: d.book.dueDays, used: d.used(id) });
+
+/** Takes the mark "replaced" off the one this took the place of. */
+async function unreplace(d: Draft, by: Invoice): Promise<void> {
+  const old = by.corrects && await d.get(by.corrects.id);
+  if (old?.over?.by?.id === by.id) { const { over: _over, ...rest } = old; d.put(rest); }
+}
+
+/** The one a corrected copy takes the place of as it goes out, unless that one counts no longer. What was paid on it moves along, so it has to be in the same currency. */
+async function replacedBy(d: Draft, inv: Invoice): Promise<Invoice | null> {
+  const old = inv.corrects && !inv.sent ? await d.get(inv.corrects.id) : null;
+  if (!old || old.over) return null;
+  if (old.payments.length && old.currency !== inv.currency) throw refuse(`${plainMoney(paidOf(old), old.currency)} is paid on ${old.number}, and ${inv.number} is in another currency. Remove what was paid from ${old.number}, then write it down on ${inv.number} in ${currencyOf(inv.currency).name}.`, "conflict");
+  return old;
+}
+function replace(d: Draft, old: Invoice, by: Invoice, on: string): string {
+  d.put({ ...old, over: { on, by: { id: by.id, number: by.number } } });
+  return `${old.number} no longer counts.${old.payments.length ? " Its payments moved here." : ""}`;
+}
+
+const clientOut = (c: Client): ClientOut => ({ id: c.id, name: c.name, address: c.address, taxNumber: c.taxNumber, currency: c.currency, taxes: ratesOut(c.taxes), pricesIncludeTax: c.inclusive });
+const ratesOut = (taxes: readonly Tax[]): { name: string; rate: number }[] => taxes.map((t) => ({ name: t.name, rate: t.rate / 1000 }));
+function setupOut(d: Pick<Draft, "book" | "clients">, invoices: number, now: string): SetupOut {
+  const { book } = d, { code, name, symbol, digits } = currencyOf(book.currency);
+  return {
+    details: book.details, dueDays: book.dueDays, nextNumber: inYear(book.next, yearOf(now)), currency: { code, name, symbol, decimals: digits, decided: book.decided },
+    taxes: ratesOut(book.taxes), pricesIncludeTax: book.inclusive, clients: d.clients.map(clientOut), invoices,
+  };
+}
+
+const FILTER: Record<Filter, (s: State) => boolean> = { open: isOpen, overdue: (s) => s === "overdue", draft: (s) => s === "draft", paid: (s) => s === "paid", cancelled: (s) => s === "cancelled" || s === "replaced" };
+
+export default defineWorker<Actions>({
+  async "invoices.create.v1"(input, ctx) {
+    const now = today();
+    return change<Added>(ctx, now, async (d) => {
+      const content: Content = { date: now, ...input }, start = blank(d, now), made = withContent(start, content, around(d, start.id));
+      const there = assists(ctx) && content.number === undefined ? await draftAs(d, made) : undefined;
+      if (there) return { invoice: invoiceOut(there, d.book.details, now), message: `${there.number}${forWhom(there)} is there already, as a draft.`, already: true, undo: null };
+      const inv = d.put(made);
+      keepClient(d, inv);
+      if (content.taxes !== undefined) { d.book.taxes = inv.taxes; d.book.inclusive = inv.inclusive; }
+      count(d, inv);
+      d.settleNext();
+      const back = `Take back ${inv.number}`;
+      return { invoice: invoiceOut(inv, d.book.details, now), message: `Saved ${inv.number}${forWhom(inv)} as a draft.`, undo: undoing(d.remember(), back) };
+    });
+  },
+
+  async "invoices.list.v1"(input, ctx) {
+    const now = today(), { rows } = await read(ctx, now), { query, state, year, limit } = input ?? {};
+    if (state !== undefined && !Object.hasOwn(FILTER, state)) throw refuse(`state must be one of ${Object.keys(FILTER).join(", ")}.`);
+    if (year !== undefined && !Number.isInteger(year)) throw refuse("year must be a number like 2026.");
+    const fits = matcher(typeof query === "string" ? query.slice(0, 200) : "");
+    const found = rows.filter((r) => fits(r) && (state === undefined || FILTER[state](stateOf(r, now))) && (year === undefined || yearOf(r.date) === year)).sort(byUrgency(now));
+    const shown = found.slice(0, typeof limit === "number" && limit >= 1 ? Math.min(LIST_MAX, Math.floor(limit)) : LIST_LIMIT);
+    return {
+      today: now, waiting: waitingOf(rows, now).map((w) => ({ ...w, total: toDecimal(w.total, w.currency), overdue: toDecimal(w.overdue, w.currency) })),
+      invoices: shown.map((r) => rowOut(r, now)), count: found.length, more: found.length - shown.length,
+    };
+  },
+
+  async "invoices.get.v1"(input, ctx) {
+    const now = today(), { book, rows } = await read(ctx, now), inv = await invoice(ctx, pick(rows, input));
+    if (!inv) throw refuse("That invoice is not here any more.", "not_found");
+    return invoiceOut(inv, book.details, now);
+  },
+
+  async "invoices.update.v1"(input, ctx) {
+    if (typeof input?.set !== "object" || input.set === null) throw refuse("set must hold what to change, like {\"note\": \"Thank you\"}.");
+    return onOne(ctx, whichOf(input), (d, was) => {
+      if (was.over) throw refuse(`${was.number} is ${was.over.by ? "replaced" : "cancelled"}, so it stays as it is. Use it for a new invoice instead.`, "conflict");
+      if (was.sent && input.changeSent !== true) throw refuse(`${was.number} was sent, so the client has it as it is. Make a corrected copy, or ask the person first and then give changeSent.`, "conflict");
+      const next = withContent(was, input.set, around(d, was.id)), missing = was.sent ? needsBeforeSending(next) : null;
+      if (missing) throw refuse(missing);
+      const renamed = numberKey(next.number) !== numberKey(was.number);
+      if (renamed && wentOut(was)) d.book.gone = [...d.book.gone, numberKey(was.number)];
+      const inv = d.put(next);
+      keepClient(d, inv);
+      if (input.set.taxes !== undefined) { d.book.taxes = inv.taxes; d.book.inclusive = inv.inclusive; }
+      if (renamed) count(d, inv);
+      return { inv, message: `Saved ${inv.number}${forWhom(inv)}.`, ...(renamed ? { detail: `Its number was ${was.number}.` } : {}), back: `Put ${was.number} back as it was` };
+    });
+  },
+
+  async "invoices.sent.v1"(input, ctx) {
+    return onOne(ctx, input, async (d, was, now) => {
+      if (was.over) throw refuse(`${was.number} is ${was.over.by ? "replaced" : "cancelled"}.`, "conflict");
+      if (input?.sent === false) {
+        if (!was.sent) throw refuse(`${was.number} is a draft already.`, "conflict");
+        if (was.payments.length) throw refuse("Something is paid on it. Remove the payments first.", "conflict");
+        const { sent: _sent, from: _from, ...rest } = was, inv = d.put({ ...rest, out: true });
+        await unreplace(d, inv);
+        return { inv, message: `${inv.number} is a draft again.`, back: `Mark ${inv.number} as sent again` };
+      }
+      const missing = needsBeforeSending(was), date = input?.date === undefined ? now : dayFrom(input.date, "date");
+      if (missing) throw refuse(missing);
+      if (date > now) throw refuse("Choose today or an earlier day.");
+      if (was.sent) throw refuse(`${was.number} was marked as sent on ${shortDay(was.sent, now)} already.`, "conflict");
+      const replaces = await replacedBy(d, was);
+      const inv = d.put({ ...was, sent: date, from: d.book.details, payments: replaces ? replaces.payments : was.payments });
+      return { inv, message: `Marked ${inv.number} as sent.`, detail: replaces ? replace(d, replaces, inv, date) : `Due ${shortDay(inv.due, now)}. Mini sent nothing itself.`, back: `Make ${inv.number} a draft again` };
+    });
+  },
+
+  async "invoices.paid.v1"(input, ctx) {
+    return onOne(ctx, input, async (d, was, now) => {
+      const replaces = await replacedBy(d, was), before = replaces ? replaces.payments : was.payments;
+      const left = leftOf(rowOf({ ...was, payments: before })), missing = needsBeforeSending(was), date = input?.date === undefined ? now : dayFrom(input.date, "date");
+      if (was.over) throw refuse(`${was.number} is ${was.over.by ? "replaced" : "cancelled"}, so nothing is paid on it.`, "conflict");
+      if (missing) throw refuse(missing);
+      if (date > now) throw refuse("Choose today or an earlier day.");
+      if (left === 0) throw refuse(`Nothing is left to pay on ${was.number}.`, "conflict");
+      const amount = input?.amount === undefined ? left : amountFrom(input.amount, "Amount", was.currency);
+      if (amount === 0) throw refuse("Type an amount above 0.");
+      if (amount > left) throw refuse(`Only ${plainMoney(left, was.currency)} is left to pay on ${was.number}.`);
+      const inv = d.put({ ...was, ...(was.sent ? {} : { sent: daysBetween(was.date, now) < 0 ? now : was.date, from: d.book.details }), payments: [...before, { id: newId("p"), date, amount }] });
+      const all = amount === left, money = plainMoney(amount, was.currency), also = replaces ? ` ${replace(d, replaces, inv, inv.sent ?? now)}` : "";
+      return { inv, message: all ? `Marked ${inv.number} as paid.` : `Wrote down ${money} paid on ${inv.number}.`, detail: (all ? `${money}, ${shortDay(date, now)}.` : `${plainMoney(left - amount, was.currency)} is still to pay.`) + also, back: `Take back the payment on ${inv.number}` };
+    });
+  },
+
+  async "invoices.payment.remove.v1"(input, ctx) {
+    return onOne(ctx, whichOf(input ?? {}), (d, was) => {
+      const gone = was.payments.find((p) => p.id === input.payment);
+      if (!gone) throw refuse("That payment is not here any more.", "not_found");
+      if (was.over) throw refuse(`${was.number} no longer counts, so it stays as it is.`, "conflict");
+      const inv = d.put({ ...was, payments: was.payments.filter((p) => p !== gone) });
+      return { inv, message: `Removed ${plainMoney(gone.amount, was.currency)} from ${was.number}.`, back: `Put the payment on ${was.number} back` };
+    });
+  },
+
+  async "invoices.copy.v1"(input, ctx) {
+    return onOne(ctx, whichOf(input ?? {}), (d, was, now) => {
+      const corrected = input.corrected === true;
+      if (corrected && !was.sent) throw refuse(`${was.number} is still a draft. Change it instead.`, "conflict");
+      if (corrected && was.over) throw refuse(`${was.number} is ${was.over.by ? `replaced by ${was.over.by.number} already` : "cancelled"}.`, "conflict");
+      const start = blank(d, now), { client, currency, lines, discount, taxes, inclusive, note } = was, link: Link = { id: was.id, number: was.number };
+      const { due } = withContent(start, { date: now }, around(d, start.id));
+      const inv = d.put({ ...start, client, currency, lines, ...(discount ? { discount } : {}), taxes, inclusive, note, due, ...(corrected ? { corrects: link } : {}) });
+      count(d, inv);
+      return { inv, message: `Made ${inv.number} from ${was.number}.`, detail: corrected ? `Once sent, it takes the place of ${was.number}.` : "It is a draft with today's date.", back: `Take back ${inv.number}` };
+    });
+  },
+
+  async "invoices.cancel.v1"(input, ctx) {
+    return onOne(ctx, input, async (d, was, now) => {
+      if (!was.sent) throw refuse(`${was.number} is still a draft. Delete it instead.`, "conflict");
+      if (was.over) throw refuse(`${was.number} no longer counts already.`, "conflict");
+      const inv = d.put({ ...was, over: { on: now } });
+      return { inv, message: `Cancelled ${inv.number}.`, detail: "It stays in the list with its number and no longer counts. Tell the client yourself.", back: `Bring ${inv.number} back` };
+    });
+  },
+
+  async "invoices.delete.v1"(input, ctx) {
+    const now = today();
+    return change(ctx, now, async (d) => {
+      const inv = await d.get(pick(d.rows(), input));
+      if (!inv) throw refuse("That invoice is not here any more.", "not_found");
+      await unreplace(d, inv);
+      const { detail } = remove(d, inv), back = `Bring back ${inv.number}`;
+      return { message: `Deleted ${inv.number}${forWhom(inv)}.`, detail, undo: undoing(d.remember(), back) };
+    });
+  },
+
+  async "invoices.undo.v1"(input, ctx) {
+    const token = input?.change ?? input?.token, now = today();
+    if (typeof token !== "string" || !token) throw refuse("change is needed: the answer of the change has it.");
+    return change(ctx, now, async (d) => {
+      const back = await d.undoable(token);
+      if (!back) throw refuse("That can no longer be taken back.", "not_found");
+      d.spent = token;
+      let renumbered = "";
+      const free = d.book.next === back.next.now;
+      for (const { id, was, rev } of back.invoices) {
+        const inv = await d.get(id);
+        if ((inv?.rev ?? null) !== rev) throw refuse(`${inv?.number ?? was?.number ?? "The invoice"} was changed since, so this can no longer be taken back.`, "conflict");
+        if (!was) {
+          if (!inv) continue;
+          remove(d, inv);
+          if (!d.rows().some((r) => numberKey(r.client) === numberKey(inv.client.name))) d.clients = d.clients.filter((c) => numberKey(c.name) !== numberKey(inv.client.name));
+          continue;
+        }
+        d.book.gone = d.book.gone.filter((g) => g !== numberKey(was.number));
+        const number = d.used(id).has(numberKey(was.number)) ? freeFrom(d.book.next, d.used(id)) : was.number;
+        if (number !== was.number) renumbered = `${was.number} is in use now, so it came back as ${number}.`;
+        d.put({ ...was, number, ...(inv?.out || was.out ? { out: true } : {}) }, number === was.number ? was.rev : undefined);
+      }
+      if (free) d.book.next = back.next.was;
+      if (back.setup) { const { next, ...setup } = back.setup; Object.assign(d.book, setup); if (free) d.book.next = next; }
+      if (back.client && !d.clients.some((c) => c.id === back.client?.id)) d.clients = [...d.clients, back.client];
+      d.settleNext();
+      return { message: renumbered || "Undone." };
+    });
+  },
+
+  async "invoices.handed.v1"(input, ctx) {
+    const now = today(), inv = typeof input?.id === "string" ? await invoice(ctx, input.id) : null;
+    if (!inv) throw refuse("That invoice is not here any more.", "not_found");
+    // Its rev stays, so what was done just before can still be taken back.
+    if (!wentOut(inv)) await change(ctx, now, async (d) => { const it = await d.get(inv.id); if (it) d.note({ ...it, out: true }); });
+    return { ok: true };
+  },
+
+  async "invoices.setup.v1"(_input, ctx) {
+    const now = today(), [{ book, rows }, list] = await Promise.all([read(ctx, now), clients(ctx)]);
+    return setupOut({ book, clients: list }, rows.length, now);
+  },
+
+  async "invoices.setup.save.v1"(input, ctx) {
+    const now = today(), given = input ?? {}, text = (v: string | undefined, field: string, max: number, was: string, lines = false): string => (v === undefined ? was : textOf(v, field, max, lines));
+    let kept: string | null | undefined;
+    if (given.logo === null) kept = null;
+    else if (given.logo !== undefined) {
+      if (typeof given.logo !== "string" || given.logo.length > LOGO_MAX || !LOGO.test(given.logo)) throw refuse("logo must be a small PNG or JPEG as a data: address, up to 200 KB.");
+      kept = newId("l");
+      await keepLogo(ctx, kept, given.logo);
+    }
+    return change(ctx, now, (d) => {
+      const { details: was, dueDays, currency, next } = d.book;
+      const details: Details = {
+        title: text(given.title, "The title", 60, was.title) || NO_DETAILS.title, name: text(given.name, "Your name", NAME_MAX, was.name), address: text(given.address, "Your address", TEXT_MAX, was.address, true),
+        taxLabel: text(given.taxLabel, "The name of the tax number", 40, was.taxLabel) || NO_DETAILS.taxLabel, taxNumber: text(given.taxNumber, "Your tax number", 60, was.taxNumber), howToPay: text(given.howToPay, "How to pay", TEXT_MAX, was.howToPay, true), logo: kept === undefined ? was.logo : kept,
+      };
+      if (given.dueDays !== undefined && (typeof given.dueDays !== "number" || !Number.isInteger(given.dueDays) || given.dueDays < 0 || given.dueDays > DUE_DAYS_MAX)) throw refuse(`dueDays must be a whole number from 0 to ${DUE_DAYS_MAX}.`);
+      const code = given.currency === undefined ? currency : String(given.currency).trim().toUpperCase();
+      if (!isCurrency(code)) throw refuse("currency must be a three-letter code in use today, like EUR, INR or USD.");
+      const number = given.nextNumber === undefined ? next : textOf(given.nextNumber, "The number", NUMBER_MAX);
+      if (!canCount(number)) throw refuse("Type a number the app can count on from, like 2026-001 or INV-012.");
+      if (given.nextNumber !== undefined && d.used().has(numberKey(number))) throw refuse(`${number} is used already. Type a number that no invoice had before.`, "conflict");
+      Object.assign(d.book, { details, dueDays: given.dueDays ?? dueDays, currency: code, next: number });
+      const token = d.remember({ setup: { details: was, dueDays, currency, next } });
+      return { setup: setupOut(d, d.rows().length, now), message: "Saved your details.", undo: undoing(token, "Put your details back as they were") };
+    });
+  },
+
+  async "invoices.logo.v1"(input, ctx) { return { image: typeof input?.logo === "string" ? await logo(ctx, input.logo) : null }; },
+
+  async "invoices.client.forget.v1"(input, ctx) {
+    return change(ctx, today(), (d) => {
+      const client = d.clients.find((c) => c.id === input?.client) ?? d.clients.find((c) => numberKey(c.name) === numberKey(String(input?.client ?? "")));
+      if (!client) throw refuse("That client is not kept here.", "not_found");
+      d.clients = d.clients.filter((c) => c !== client);
+      const back = `Keep ${client.name} again`;
+      return { message: `${client.name} is no longer kept.`, detail: "Invoices for them stay as they are.", undo: undoing(d.remember({ client }), back) };
+    });
+  },
+
+  async "invoices.year.v1"(input, ctx) {
+    const now = today(), { rows } = await read(ctx, now), year = input?.year ?? yearOf(now), by = input?.by ?? "invoiced";
+    if (!Number.isInteger(year)) throw refuse("year must be a number like 2026.");
+    if (by !== "invoiced" && by !== "paid") throw refuse("by must be invoiced or paid.");
+    const entries = entriesOf(rows, year, by);
+    return {
+      year, by, years: yearsOf(rows, now), count: entries.length,
+      totals: yearSums(entries).map((s) => { const dec = (n: number): number => toDecimal(n, s.currency); return { currency: s.currency, count: s.count, beforeTax: dec(s.beforeTax), taxes: s.taxes.map((t) => ({ name: t.name, rate: t.rate / 1000, amount: dec(t.amount) })), tax: dec(s.tax), total: dec(s.total) }; }),
+      ...(input?.file === true ? { file: { name: `invoices-${year}${by === "paid" ? "-paid" : ""}.csv`, text: yearCsv(entries, by) } } : {}),
+    };
+  },
+
+  async "invoices.linked.items.v1"(input, ctx) {
+    whoAsksLinked(ctx.actor, ctx.task);
+    const now = today(), { rows } = await read(ctx, now);
+    return linkedItems(input, [...rows].sort(byUrgency(now)).map((r) => ({ key: mineKey(r.id), title: r.number, kind: "Invoice", detail: r.client || "No client yet" })));
+  },
+
+  async "invoices.launcher.find.v1"(input, ctx) {
+    const now = today(), { rows } = await read(ctx, now);
+    return findScreen(rows.filter(matcher(typeof input?.query === "string" ? input.query.slice(0, 200) : "")).sort(byUrgency(now)), rows.length > 0, now);
+  },
+
+  async "invoices.widget.waiting.v1"(_input, ctx) {
+    const now = today(), { rows } = await read(ctx, now);
+    return waitingWidget(rows, now);
+  },
+});
+
+/** Takes an invoice away and says what becomes of its number: free again if nobody outside can know it, else never given again. */
+function remove(d: Draft, inv: Invoice): { detail: string } {
+  d.drop(inv);
+  if (wentOut(inv)) {
+    d.book.gone = [...d.book.gone, numberKey(inv.number)];
+    d.settleNext();
+    return { detail: `Its number stays used. The next invoice is ${d.book.next}.` };
+  }
+  const last = nextAfter(inv.number, inv.number, false) === d.book.next;
+  if (last) d.book.next = inv.number;
+  d.settleNext();
+  return { detail: last ? `The next invoice gets ${inv.number}.` : `No invoice has ${inv.number} now. You can type it on another one.` };
+}

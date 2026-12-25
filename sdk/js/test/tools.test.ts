@@ -21,7 +21,7 @@ const mk = () => { const d = mkdtempSync(join(tmpdir(), "mini-tools-")); tmp.pus
 afterEach(() => { tmp.splice(0).forEach((d) => rmSync(d, { recursive: true, force: true })); });
 
 const manifest = { schema: "mini.app/v1", id: "dev.test.demo", name: "Demo", version: "1.2.3", publisher: { id: "t", name: "T" }, entry: { ui: "ui/index.html", worker: "worker.js" }, icon: "icon.svg", views: [], actions: [], capabilities: [] };
-function fakeApp(apps: string, name: string, m: any = manifest) {
+function fakeApp(apps: string, name: string, m: unknown = manifest) {
   const dist = join(apps, name, "dist");
   mkdirSync(join(dist, "ui/assets"), { recursive: true });
   writeFileSync(join(dist, "manifest.json"), JSON.stringify(m));

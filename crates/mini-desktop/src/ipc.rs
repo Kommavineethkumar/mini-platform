@@ -524,6 +524,9 @@ pub enum ShellIpc {
     MenubarPicture { want: crate::screen_picture::Want },
     /// `{type:"menubar.files"}`: the person pressed for the file dialog, for the popover's box (crate::menubar_files).
     MenubarFiles,
+    /// `{type:"folder.pick", id}`: the person pressed Browse beside a folder field; the answer is `folderPicked({id, path})`
+    /// ([`crate::picker::pick_folder`]). Only a window of this computer's own shell may ask: another computer's would learn a path here.
+    FolderPick { id: String },
     /// `{type:"menubar.picture.settings"}`: open the list where the system lets Mini record the screen.
     MenubarPictureSettings,
     /// `{type:"menubar.picture.lab", on}`: the main window says how the switch for screen pictures on Windows stands (Labs).
@@ -637,8 +640,9 @@ pub fn allowed_in_remote(msg: &ShellIpc) -> bool {
         | ShellIpc::AppMenuSync { .. }
         | ShellIpc::Log { .. }
         | ShellIpc::EnvironmentSwitch { .. } => true,
-        // This computer's applications, keyboard, clipboard, palette, menu bar, island and tiling.
-        ShellIpc::Shortcut(_)
+        // This computer's applications, folders, keyboard, clipboard, palette, menu bar, island and tiling.
+        ShellIpc::FolderPick { .. }
+        | ShellIpc::Shortcut(_)
         | ShellIpc::LaunchSystemApp { .. }
         | ShellIpc::SystemAppIcons
         | ShellIpc::ClipboardClear
@@ -742,6 +746,7 @@ pub fn kind_of(msg: &ShellIpc) -> &'static str {
         ShellIpc::MenubarPictureSettings => "menubar.picture.settings",
         ShellIpc::MenubarPictureLab { .. } => "menubar.picture.lab",
         ShellIpc::MenubarFiles => "menubar.files",
+        ShellIpc::FolderPick { .. } => "folder.pick",
         ShellIpc::MenubarAction { .. } => "menubar.action",
         ShellIpc::Glance { .. } => "glance",
         ShellIpc::GlanceAct { .. } => "glance.act",
@@ -1349,6 +1354,7 @@ pub fn parse(body: &str) -> MiniResult<ShellIpc> {
         Some("menubar.picture.settings") => Ok(ShellIpc::MenubarPictureSettings),
         Some("menubar.picture.lab") => v.get("on").and_then(|x| x.as_bool()).map(|on| ShellIpc::MenubarPictureLab { on }).ok_or_else(|| MiniError::invalid("on must be true or false.")),
         Some("menubar.files") => Ok(ShellIpc::MenubarFiles),
+        Some("folder.pick") => Ok(ShellIpc::FolderPick { id: glance_id(&v)? }),
         Some("menubar.action") => {
             let op = v.get("op").and_then(|x| x.as_str()).filter(|s| is_id(s, false)).ok_or_else(|| MiniError::invalid("op is required."))?.to_string();
             let params = v.get("params").filter(|p| !p.is_null()).cloned();
@@ -2231,6 +2237,17 @@ mod tests {
     }
 
     #[test]
+    fn a_remote_window_cannot_ask_for_a_folder_of_this_computer() {
+        let msg = parse(r#"{"type":"folder.pick","id":"f_1"}"#).unwrap();
+        assert_eq!(msg, ShellIpc::FolderPick { id: "f_1".into() });
+        assert!(!allowed_in_remote(&msg));
+        assert!(!remote_ok(&msg));
+        for bad in [r#"{"type":"folder.pick"}"#, r#"{"type":"folder.pick","id":""}"#, r#"{"type":"folder.pick","id":"a b"}"#, r#"{"type":"folder.pick","id":7}"#] {
+            assert!(parse(bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
     fn a_remote_window_cannot_clear_the_clipboard() {
         assert!(!remote_ok(&parse(r#"{"type":"clipboard.clear"}"#).unwrap()));
     }
@@ -2407,6 +2424,7 @@ mod tests {
             ShellIpc::PaletteClose,
             ShellIpc::PaletteReady,
             ShellIpc::PaletteDispatch { payload: Value::Null },
+            ShellIpc::FolderPick { id: "f_1".into() },
             ShellIpc::MenubarClose,
             ShellIpc::IslandReady,
             ShellIpc::IslandExpand { expanded: true },

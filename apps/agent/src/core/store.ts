@@ -1,4 +1,5 @@
 // Conversations, runs and recipes in storage.kv. Indexes hold summaries; full objects live under their own keys.
+import { wordsIn } from "./memory/text";
 import { sha256Hex } from "@mini/sdk/sha256";
 import { KEY as MEM_KEY } from "./memory/keys";
 import { clearBotRunLedger } from "./bot-ledger";
@@ -9,12 +10,13 @@ import { botMemoryKey, botStateKey } from "./bot-state";
 import { deepCopy } from "./copy";
 import { dropPictures } from "./liveboard/pictures";
 import { ISSUES_KEY, RING_KEY, alertBotKey, bookOf, bookWithoutRuns, ringOf, ringWithoutRuns, runStampKey, type Ring } from "./run-health-records";
-import { HOOK_LOG_KEY, withoutChat } from "./hook-log";
+import { HOOK_LOG_KEY, withoutChat, withoutRun } from "./hook-log";
 import type { IssueBook } from "./run-health-issues";
 import { isReference } from "./brought";
 import { scrubRuns, type HintStore } from "./skillHints";
 import { deleteRefs, snapshotRefs } from "./snapshots";
 import { PRUNED_IMAGE } from "./vision";
+import { leftOut } from "./stored";
 import { workSteps } from "./work-step";
 import { readWorktreeTrust, type WorktreeTrust } from "./worktree-config";
 import type { BotPastChat, BotPastChatSummary, BotRunAdmission, BotTriggerOutput, BranchInfo, Conversation, ConversationSummary, ConvItem, DeadLetterEntry, FileRecord, KvStore, ModelMessage, Recipe, Run, RunCheckpoint, RunStatus, RunSummary, Step, StartFreshRefusal, StartFreshResult } from "./types";
@@ -266,11 +268,15 @@ export const K = {
   run: (id: string) => `run:${id}`,
   /** Held from an `agent.ask.v1` taking the run id its caller chose until that ask is over (`ownerExtras` in the worker). */
   askRun: (runId: string) => `ask-run:${runId}`,
+  /** The app that started this chat with `agent.ask.v1`, when it is not one of Mini's own (core/app-asks.ts). */
+  askedBy: (convId: string) => `asked-by:${convId}`,
   recipes: "recipes",
   /** Setup scripts of `.mini/worktree.json` the person approved, by main checkout (`WorktreeTrust`, core/worktree-config.ts). */
   worktreeTrust: "worktree-trust",
   /** What the Agent counts to offer a skill for a task typed again and again (`HintStore`, `core/skillHints.ts`): hashes of words, never text. */
   skillHints: "skillHints",
+  /** Which suggestions the person put away and how often they used an idea, by id (`IdeasKept`, core/ideasNow.ts). */
+  ideas: "ideas",
   /** Which skills the person turned off, and the fingerprint of each they read and allowed (`SkillChoices`, core/skillChoices.ts). */
   skillChoices: "skill-choices",
   /** Set by anyone to ask the view that owns the run to stop it (the UI polls it). */
@@ -373,6 +379,8 @@ export const K = {
    * a pack.
    */
   botPast: (convId: string) => `bot-past:${convId}`,
+  /** Labs: which widgets the person put under which answers (core/liveCards.ts). References only, never what a widget shows. */
+  liveCards: (convId: string) => `live-cards:${convId}`,
   botPastChat: (convId: string, pastId: string) => `bot-past:${convId}:${pastId}`,
 };
 
@@ -485,7 +493,7 @@ export const unsupportedAtomic = (e: unknown) => {
 /** Keys of one chat's stored data, for deleting it (DC3). */
 export const convKeys = (convId: string) => [
   K.conv(convId), K.draft(convId), K.contextDraft(convId), K.failedSend(convId), K.outbox(convId), K.botState(convId), K.botMem(convId), K.botWakes(convId), K.botUpdates(convId), K.botJobs(convId), K.botLook(convId), K.botPrecheck(convId), K.botPrecheckLast(convId), K.botRuns(convId), MEM_CHAT_KEY(convId), K.botIdem(convId), K.botRate(convId), K.botReconcile(convId),
-  K.botMail(convId), K.botMailRate(convId), K.playbookRun(convId), K.botPicture(convId), K.botHistory(convId), K.botPast(convId),
+  K.botMail(convId), K.botMailRate(convId), K.playbookRun(convId), K.botPicture(convId), K.botHistory(convId), K.botPast(convId), K.askedBy(convId), K.liveCards(convId),
 ];
 
 /** Out-of-band keys a run's steps hold (`out:<runId>:<stepId>` spilled outputs). */
@@ -557,7 +565,7 @@ const jsonBytes = (v: unknown): number => encoder.encode(JSON.stringify(v)).byte
 /** Where the latest turn starts in the history: the person's last message (the run's tool results and steering follow it). */
 function latestTurnStart(history: readonly ModelMessage[]): number {
   for (let i = history.length - 1; i >= 0; i--) {
-    const m = history[i]!;
+    const m = history[i];
     if (m.role === "user" && (typeof m.content === "string" || m.content.some((b) => b.type !== "tool_result"))) return i;
   }
   return history.length;
@@ -605,7 +613,7 @@ export function storableRun(r: Run): Run {
   for (const end of [steps.length - RUN_WHOLE_STEPS, steps.length]) {
     for (const pass of passes) {
       for (let i = 0; i < end && size > MAX_CONVERSATION_BYTES; i++) {
-        const was = steps[i]!;
+        const was = steps[i];
         const next = pass(was);
         if (next === was) continue;
         size -= jsonBytes(was) - jsonBytes(next);
@@ -631,11 +639,11 @@ export function storableConversation(c: Conversation): Conversation {
   // Each step changes copies only (of the item or message it touches) and counts exactly what it saved.
   const dropThumbnails = (from: number, to: number, limit: number) => {
     for (let i = from; i < to && size > limit; i++) {
-      const it = items[i]!;
+      const it = items[i];
       if (it.kind !== "user" || !it.attachments) continue;
       const attachments = it.attachments.slice();
       for (let j = 0; j < attachments.length && size > limit; j++) {
-        const a = attachments[j]!;
+        const a = attachments[j];
         if (a.kind !== "image" || a.data === undefined) continue;
         const { data: _data, mediaType: _mediaType, ...label } = a;
         size -= jsonBytes(a) - jsonBytes(label);
@@ -646,11 +654,11 @@ export function storableConversation(c: Conversation): Conversation {
   };
   const dropImages = (from: number, to: number, limit: number) => {
     for (let i = from; i < to && size > limit; i++) {
-      const m = history[i]!;
+      const m = history[i];
       if (typeof m.content === "string") continue;
       const content = m.content.slice();
       for (let j = 0; j < content.length && size > limit; j++) {
-        const b = content[j]!;
+        const b = content[j];
         if (b.type === "image") {
           size -= jsonBytes(b) - jsonBytes(PRUNED_BLOCK);
           content[j] = { ...PRUNED_BLOCK };
@@ -658,7 +666,7 @@ export function storableConversation(c: Conversation): Conversation {
         } else if (b.type === "tool_result" && Array.isArray(b.content)) {
           const inner = b.content.slice();
           for (let k = 0; k < inner.length && size > limit; k++) {
-            const x = inner[k]!;
+            const x = inner[k];
             if (x.type !== "image") continue;
             size -= jsonBytes(x) - jsonBytes(PRUNED_BLOCK);
             inner[k] = { ...PRUNED_BLOCK };
@@ -675,7 +683,7 @@ export function storableConversation(c: Conversation): Conversation {
     if (!c.checkpoints?.length) return;
     checkpoints ??= c.checkpoints.slice();
     for (let i = 0; i < checkpoints.length && size > limit; i++) {
-      const cp = checkpoints[i]!;
+      const cp = checkpoints[i];
       if (!cp.files.some((f) => f.beforeContent !== undefined || f.afterContent !== undefined)) continue;
       const files = cp.files.map(({ beforeContent: _b, afterContent: _a, ...meta }) => meta);
       const next = { ...cp, files };
@@ -699,7 +707,7 @@ export function storableConversation(c: Conversation): Conversation {
     }
   };
   let lastUser = -1;
-  for (let i = items.length - 1; i >= 0 && lastUser < 0; i--) if (items[i]!.kind === "user") lastUser = i;
+  for (let i = items.length - 1; i >= 0 && lastUser < 0; i--) if (items[i].kind === "user") lastUser = i;
   const turn = latestTurnStart(history);
   dropThumbnails(0, Math.max(0, lastUser), MAX_CONVERSATION_BYTES);
   dropImages(0, turn, MAX_CONVERSATION_BYTES);
@@ -710,7 +718,7 @@ export function storableConversation(c: Conversation): Conversation {
   dropImages(turn, history.length, MAX_LATEST_TURN_BYTES);
   // A very long job: what its first steps returned, then what they were given, is cut short in the stored copy.
   for (let i = 0; i < history.length && size > MAX_LATEST_TURN_BYTES; i++) {
-    const m = history[i]!;
+    const m = history[i];
     if (typeof m.content === "string") continue;
     const content = m.content.map((b) => (b.type === "tool_result" && typeof b.content === "string" ? { ...b, content: cutText(b.content) } : b.type === "tool_use" ? { ...b, input: cutInput(b.input) } : b));
     size -= jsonBytes(m.content) - jsonBytes(content);
@@ -877,6 +885,10 @@ export function isUnread(c: Pick<Conversation, "doneAt" | "seenAt" | "lastStatus
 export async function updateKv<T>(kv: KvStore, key: string, update: (cur: T | undefined) => T | undefined): Promise<T | undefined> {
   return readModifyWrite(kv, key, update, false);
 }
+
+const isSchedule = (v: unknown): v is import("./types").ChatSchedule => { const s = v as Partial<import("./types").ChatSchedule> | null; return typeof s === "object" && s !== null && typeof s.id === "string" && typeof s.chatId === "string" && typeof s.expression === "string"; };
+/** The schedules that can be read. A list that is none at all has none to show; a change to it is refused (`leftOut`). */
+const schedulesIn = (stored: unknown): import("./types").ChatSchedule[] => (Array.isArray(stored) ? stored.filter(isSchedule) : []);
 
 /**
  * `updateKv` for records that decide whether something runs (idempotency keys, dead-letter retries, runs per hour): only
@@ -1117,12 +1129,31 @@ export class AgentStore {
     await this.serial(key, async () => {
       for (let tries = 0; tries < 100; tries++) {
         const current = await this.kv.get<T[]>(key);
-        const next = await update(Array.isArray(current) ? current : []);
+        const next = await update(key === K.convIndex ? (await this.chatList(current)) as T[] : Array.isArray(current) ? current : []);
         // Older hosts cannot atomically maintain indexes (`swapOrSet`). Bot claims themselves never fall back.
         if (await swapOrSet(this.kv, key, current, next)) return;
       }
       throw new Error(`Could not update ${key} after concurrent changes.`);
     });
+  }
+
+  /**
+   * The chats of a stored list. One that is there and cannot be read (cut short, or kept by a newer Mini) is made again from the
+   * chats themselves: taking it for an empty one would leave every chat but the next out of the list. Throws when that cannot be
+   * done, so that nothing is written over it.
+   */
+  private async chatList(stored: unknown): Promise<ConversationSummary[]> {
+    if (Array.isArray(stored)) return stored as ConversationSummary[];
+    if (stored === undefined || stored === null) return [];
+    if (!this.kv.list) throw new Error("Your list of chats could not be read. Nothing was changed, and your chats are still kept.");
+    const prefix = K.conv(""), ids = (await this.kv.list(prefix)).map((key) => key.slice(prefix.length)), found: ConversationSummary[] = [];
+    for (let i = 0; i < ids.length; i += 20) {
+      for (const chat of await Promise.all(ids.slice(i, i + 20).map(async (id) => ((await this.isDeleted(id)) ? undefined : bareRecord(await this.rawRecord(id)))))) {
+        // One damaged chat must not keep the others out.
+        if (chat) try { found.push(convSummary(chat)); } catch { /* it stays stored */ }
+      }
+    }
+    return found.sort((a, b) => b.updatedAt - a.updatedAt).slice(0, MAX_INDEX);
   }
 
   /** One atomic value contains both the index and payloads; never fall back to non-atomic writes. */
@@ -1216,7 +1247,7 @@ export class AgentStore {
     const open = unresolvedRequests.filter((r) => !resolved.has(r));
     if (open.length) {
       throw Object.assign(
-        new Error(`The run stopped while ${open.length === 1 ? "an action was" : `${open.length} actions were`} waiting for approval (${open.join(", ")}). Someone may still approve ${open.length === 1 ? "it" : "them"} and the host run the action. Answer or withdraw each request on the host, then confirm each one here.`),
+        new Error(`The run stopped while ${open.length === 1 ? "an action was" : `${open.length} actions were`} waiting for approval (${open.join(", ")}). Someone may still approve ${open.length === 1 ? "it" : "them"} and the action run. Answer or withdraw each one in Requests, then confirm each one here.`),
         { code: "conflict", detail: { reason: "unresolved_requests", ...detail, openRequests: open } },
       );
     }
@@ -1400,15 +1431,15 @@ export class AgentStore {
    * tried again on the next list.
    */
   async listSchedules(): Promise<import("./types").ChatSchedule[]> {
-    return await this.kv.get<import("./types").ChatSchedule[]>("agent:schedules:v1") ?? [];
+    return schedulesIn(await this.kv.get<unknown>("agent:schedules:v1"));
   }
 
   private async mutateSchedules(change: (list: import("./types").ChatSchedule[]) => import("./types").ChatSchedule[] | false): Promise<boolean> {
     const key = "agent:schedules:v1";
     for (let attempt = 0; attempt < 20; attempt++) {
-      const previous = await this.kv.get<import("./types").ChatSchedule[]>(key);
-      const next = change(previous ?? []);
-      if (next === false) return false;
+      const previous = await this.kv.get<unknown>(key), changed = change(schedulesIn(previous));
+      if (changed === false) return false;
+      const next = [...changed, ...leftOut(previous, isSchedule, "Your schedules")];
       if (!this.kv.compareExchange) { await this.kv.set(key, next); return true; }
       if (await this.kv.compareExchange(key, previous, next)) return true;
     }
@@ -1462,7 +1493,9 @@ export class AgentStore {
     } else {
       throw initialIndex.err;
     }
-    const list = await this.withRecoveryChats(Array.isArray(v) ? v : []);
+    const recent = await this.chatList(v);
+    if (v && !Array.isArray(v)) await this.tryCas(K.convIndex, v, recent).catch(() => undefined);
+    const list = await this.withRecoveryChats(recent);
     const digests = mutated
       ? await this.catalogDigests()
       : initialDigests.ok
@@ -1774,7 +1807,7 @@ export class AgentStore {
     }
     const records = chats.map((c) => ({ key: K.conv(c.id), expected: undefined, value: { ...storableConversation(c), [WRITE_ID]: `${globalThis.crypto.randomUUID()}:0` } }));
     for (let tries = 0; tries < 20; tries++) {
-      const list = await this.kv.get<ConversationSummary[]>(K.convIndex), now = Array.isArray(list) ? list : [];
+      const list = await this.kv.get<ConversationSummary[]>(K.convIndex), now = await this.chatList(list);
       full(now.length);
       const next = [...now, ...chats.map(convSummary)].sort((a, b) => b.updatedAt - a.updatedAt);
       if (await this.kv.compareExchangeMany([{ key: K.convIndex, expected: list, value: next }, ...records])) return;
@@ -1860,7 +1893,7 @@ export class AgentStore {
     return this.serial(K.convIndex, async () => {
       for (let tries = 0; tries < 100; tries++) {
         const current = await this.kv.get<ConversationSummary[]>(K.convIndex);
-        const list = Array.isArray(current) ? current : [];
+        const list = await this.chatList(current);
         const stored = bareRecord(await this.rawRecord(id));
         const next = stored ? await this.upsertChat(list, convSummary(stored)) : list.filter((x) => x.id !== id);
         if (JSON.stringify(next) === JSON.stringify(list) && Array.isArray(current)) return;
@@ -2307,6 +2340,34 @@ export class AgentStore {
     // Advisory data: a failure here must never keep a deletion pending. A run id left behind is harmless (the draft skips missing runs).
     await updateKv<HintStore>(this.kv, K.skillHints, (cur) => scrubRuns(cur, runs)).catch(() => undefined);
     await this.removeRunHealth(runs, `bot:${id}`);
+  }
+
+  /**
+   * Deletes what one finished run's steps read, wrote and sent, its helpers' too, and what the automatic checks noted about
+   * it. The run stays in its chat with its answer, its time and its cost; the copies that undo its changes belong to the
+   * chat's checkpoints and stay as well. Answers with the run as it is now, or nothing when it is gone or still going.
+   */
+  async clearRunRecord(id: string, now = Date.now()): Promise<Run | undefined> {
+    const seen = new Set<string>();
+    const clear = async (rid: string): Promise<Run | undefined> => {
+      if (seen.has(rid)) return undefined;
+      seen.add(rid);
+      const run = await this.getRun(rid);
+      if (!run || !TERMINAL.has(run.status)) return undefined;
+      // The parts go before the record that names them: cut off halfway, the record still leads to what is left.
+      for (const child of childRunIds(run)) await clear(child);
+      await deleteRefs(this.kv, runRefs(run));
+      await this.deleteKey(K.moments(rid));
+      await dropPictures(this.kv, rid);
+      const last = run.segments.map((g) => g.type).lastIndexOf("step");
+      const answer = run.segments.slice(last + 1).filter((g) => g.type === "text");
+      const { todo: _t, plan: _p, review: _r, attempts: _a, changeSet: _c, consumedContext: _x, bgTasks: _b, childJobs: _j, deliveries: _d, ranWith: _w, guard, ...rest } = run;
+      const next: Run = { ...rest, steps: [], segments: answer.length ? answer : run.segments.filter((g) => g.type === "text").slice(-1), cleared: now, ...(guard ? { guard: { ...guard, reasons: [] } } : {}) };
+      await this.saveRun(next);
+      if (withoutRun(await this.kv.get<unknown>(HOOK_LOG_KEY), rid)) await updateKv<unknown>(this.kv, HOOK_LOG_KEY, (log) => withoutRun(log, rid));
+      return next;
+    };
+    return clear(id);
   }
 
   /**
@@ -2875,7 +2936,7 @@ export class AgentStore {
       const batch = list.slice(at, at + 8);
       const records = (await this.readMany(batch.map((s) => K.conv(s.id)))).map((v) => bareRecord(v));
       for (const [i, s] of batch.entries()) {
-        const texts = records[i] ? conversationTexts(records[i]!) : [];
+        const texts = records[i] ? conversationTexts(records[i]) : [];
         const said = texts.join("\n").toLowerCase();
         const title = words.filter((w) => inTitle(s, w)), body = words.filter((w) => !title.includes(w) && holdsWord(said, w));
         // Only what a hit is made of is kept: the chats may be many and long.
@@ -3020,7 +3081,7 @@ export class AgentStore {
           const tomb = tKey ? batch[cursor++] : undefined;
           const indexRaw = needIndex ? batch[cursor++] : undefined;
           if (tomb !== undefined && tomb !== null) {
-            await this.refuseRunOfDeleted(r, owner!);
+            await this.refuseRunOfDeleted(r, owner);
           }
           if (isRunTombstone(cur)) throw new ConversationDeletedError(owner ?? r.conversationId);
           const held = cur && typeof cur === "object" ? (cur as Run).resume : undefined;
@@ -3133,8 +3194,9 @@ export class AgentStore {
   }
   async saveRecipe(r: Recipe): Promise<void> {
     await this.serial(K.recipes, async () => {
-      const list = await this.listRecipes();
-      await this.kv.set(K.recipes, [r, ...list.filter((x) => x.id !== r.id)].slice(0, 200));
+      const stored = await this.kv.get<unknown>(K.recipes);
+      const odd = leftOut(stored, isRecord, "Your recipes"), list = ((stored ?? []) as unknown[]).filter(isRecord);
+      await this.kv.set(K.recipes, [...[r, ...list.filter((x) => x.id !== r.id)].slice(0, 200), ...odd]);
     });
   }
 }
@@ -3162,6 +3224,9 @@ export class MemoryKv implements KvStore {
   }
   async delete(key: string): Promise<void> {
     this.data.delete(key);
+  }
+  async list(prefix: string): Promise<string[]> {
+    return [...this.data.keys()].filter((key) => key.startsWith(prefix));
   }
 }
 
@@ -3207,17 +3272,17 @@ const EVERYDAY = new Set("a about after again ago agree agreed all also am an an
 /** The words a question is about, without their endings and without the everyday ones. */
 export function questionWords(query: unknown): string[] {
   if (typeof query !== "string") return [];
-  const words = query.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+  const words = wordsIn(query.toLowerCase());
   return [...new Set(words.filter((w) => !EVERYDAY.has(w)).map((w) => (w.length > 4 ? w.replace(/(?:ings?|ed|es|s|e)$/, "") : w)))].slice(0, 16);
 }
 
 /** What may follow a short word for it to be the same one ("work", "works", "working", not "worktop"). */
-const ENDING = /^\p{L}?(?:e|es|s|ed|er|ers|ing|ings|en)?(?![\p{L}\p{N}])/u;
+const ENDING = /^\p{L}?(?:e|es|s|ed|er|ers|ing|ings|en)?(?![\p{L}\p{M}\p{N}])/u;
 
 /** Does a (lower-case) text hold this word, with any ending? */
 function holdsWord(text: string, word: string): boolean {
   for (let at = text.indexOf(word); at >= 0; at = text.indexOf(word, at + 1)) {
-    if ((at === 0 || !/[\p{L}\p{N}]/u.test(text[at - 1]!)) && (word.length > 4 || ENDING.test(text.slice(at + word.length, at + word.length + 8)))) return true;
+    if ((at === 0 || !/[\p{L}\p{M}\p{N}]/u.test(text[at - 1])) && (word.length > 4 || ENDING.test(text.slice(at + word.length, at + word.length + 8)))) return true;
     // Languages written without spaces have no word starts to go by.
     if (/[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]/.test(word)) return true;
   }

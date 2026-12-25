@@ -103,7 +103,7 @@ describe("the Focus widget", () => {
     const ids = new Set(manifest.actions.map((a) => a.id));
     const preview = manifest.widgets[0]?.preview;
     expect(checkWidgetData(preview)).toBeNull();
-    expect(JSON.stringify(preview?.actions.map((a) => a.label))).toBe(JSON.stringify(at({ status: "active", remainingSeconds: 720, plannedMin: 25 }).actions.map((a) => a.label)));
+    expect(JSON.stringify(preview?.actions.map((a) => a.label))).toBe(JSON.stringify(at({ todayMinutes: 50 }).actions.map((a) => a.label)));
     const all = [at(), at({ todayMinutes: 5 }), at({ status: "active", remainingSeconds: 60, plannedMin: 25 }), at({ status: "paused", remainingSeconds: 60, plannedMin: 25 })];
     for (const a of [...all.flatMap((w) => w.actions), ...(preview?.actions ?? [])]) expect(ids).toContain(a.id);
     expect(redactWidgetOutput(all[2], "private", { surface: "sidebar", presenting: true }).data).not.toHaveProperty("actions");

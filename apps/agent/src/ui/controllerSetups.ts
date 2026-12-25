@@ -2,6 +2,7 @@
 // A setup belongs to the chat it was picked in. Opening another chat, or a new one, brings back the choices from before, so a
 // model or a looser mode picked for one kind of work never follows the person into the next chat.
 import { SETUPS_KEY, SETUP_LIMITS, readSetups, setupName, type Setup } from "../core/setups";
+import { leftOut } from "../core/stored";
 import type { Conversation, InteractionMode, Mode } from "../core/types";
 import { stricterMode } from "../core/guard";
 import { modelKey } from "../core/tools";
@@ -84,8 +85,10 @@ export class SetupActions {
 
   /** Read again before each write, so a setup saved in another window is not lost. */
   private async write(change: (list: Setup[]) => Setup[]): Promise<Setup[]> {
-    const list = change(readSetups(await this.host.kv.get<unknown>(SETUPS_KEY)));
-    await this.host.kv.set(SETUPS_KEY, list);
+    const stored = await this.host.kv.get<unknown>(SETUPS_KEY);
+    const odd = leftOut(stored, (row) => readSetups([row]).length > 0, "Your setups");
+    const list = change(readSetups(stored));
+    await this.host.kv.set(SETUPS_KEY, [...list, ...odd]);
     if (!this.host.isDisposed()) this.host.set({ setups: list });
     return list;
   }

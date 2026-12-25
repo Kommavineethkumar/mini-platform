@@ -7,6 +7,7 @@ import { CREATIVE_APP, sessionId } from "../../../../apps/schedule/src/sessionId
 import { parseBoard } from "./newHere";
 import { STARTER_APPS } from "./starterApps";
 import { dayFromKey, dayKey } from "./starterSets";
+import { oneLine } from "@mini/types/oneLine";
 
 const DAY = 864e5;
 /** What is next looks this far ahead, apart from milestones, which are always said. */
@@ -17,7 +18,6 @@ const TITLE = 160, BODY = 600, NEXT_MAX = 6;
 
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 const list = (v: unknown, key: string): Record<string, unknown>[] => { const l = isObj(v) ? v[key] : null; return Array.isArray(l) ? l.filter(isObj) : []; };
-const oneLine = (v: unknown, max: number): string => (typeof v === "string" ? [...v.replace(/[\s\p{Cc}\p{Cf}]+/gu, " ").trim()].slice(0, max).join("").trim() : "");
 const time = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) && v > 0 ? v : null);
 
 export interface Entry { id: string; value: unknown; /** The account that wrote it last, by the Portal's word. */ by: string; at: number }
@@ -130,7 +130,7 @@ export function storyOf(s: Sources, now: number): Story {
   // A board keeps no list of when each task was finished: a finished one stands where it was last changed, and says so.
   let done = 0;
   for (const t of board.tasks) {
-    const raw = said.get(t.id), title = oneLine(t.title, TITLE), has = oneLine(raw?.assigneeLabel, 60) || (t.assignee?.startsWith("user:") ? who(t.assignee.slice(5)) : ""), goes = { app: STARTER_APPS.task.id, key: t.id };
+    const raw = said.get(t.id), title = oneLine(t.title, TITLE), has = oneLine(raw?.assigneeLabel, 60) || (t.assignee?.startsWith("user:") ? who(t.assignee.slice(5)) : ""), goes = { app: STARTER_APPS.task.id, key: `task:${t.id}` };
     if (!title) continue;
     if (t.column === board.done) {
       done++;

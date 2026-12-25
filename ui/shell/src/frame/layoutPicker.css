@@ -30,8 +30,8 @@
 .lp-saved { display: flex; flex-direction: column; gap: 1px; max-height: 220px; overflow-y: auto; }
 .lp-row { display: flex; align-items: center; gap: 1px; border-radius: var(--c-row-r, var(--r-md)); }
 .lp-row:hover, .lp-row:focus-within { background: var(--ns-row-active, var(--hover)); }
-.lp-row.on .lp-apply { color: var(--accent-text); }
 .lp-apply { flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--sp-2); min-height: var(--menu-row, 28px); padding: 0 var(--sp-15); border: 0; background: transparent; color: var(--ink); font: inherit; text-align: left; border-radius: var(--c-row-r, var(--r-md)); cursor: default; }
+.lp-row.on .lp-apply { color: var(--accent-text); }
 .lp-apply:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .lp-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lp-badge { flex: none; }

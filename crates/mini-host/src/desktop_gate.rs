@@ -54,7 +54,7 @@ pub fn refusal(op: &str, lab_on: bool, allowed_by_org: bool) -> Option<MiniError
         return Some(MiniError::new(mini_contract::ErrorCode::DeniedByRule, "Your organisation does not let apps read or press controls in other programs.").with_detail(json!({ "reason": "org_policy" })));
     }
     if !lab_on {
-        return Some(MiniError::forbidden("Reading and pressing in other programs is turned off. Turn on “Hands on the desk” in Settings, under Labs.").with_detail(json!({ "reason": "lab_off" })));
+        return Some(MiniError::forbidden("Reading and pressing in other programs is turned off. Turn on “Hands on the desk” in Settings › Advanced › Labs.").with_detail(json!({ "reason": "lab_off" })));
     }
     None
 }

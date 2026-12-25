@@ -21,6 +21,8 @@ describe("what may leave this computer", () => {
     expect(teamOffer({ url: "https://a.example/", title: "A", private: true })).toBe("private");
     expect(teamOffer({ url: "mini://history", title: "History" })).toBe("notWeb");
     expect(teamOffer({ url: "file:///home/me/x.html", title: "x" })).toBe("notWeb");
+    // Half typed: every letter on the way to an address is asked about.
+    for (const url of ["https://", "https:", "http://[", "https://exa mple.com"]) expect(teamOffer({ url, title: "" }), url).toBe("notWeb");
     for (const url of ["http://localhost:5173/", "http://app.localhost/", "http://127.0.0.1:80/", "http://[::1]/", "http://0.0.0.0/"]) expect(teamOffer({ url, title: "x" })).toBe("here");
   });
   it("says what the person should look at before adding", () => {

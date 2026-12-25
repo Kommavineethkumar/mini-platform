@@ -163,13 +163,14 @@ describe("the Recent files widget", () => {
 });
 
 describe("editor.widget.recent.v1", () => {
-  const ctxWith = (value: unknown, workspace = "local:a") => {
-    const calls: { cap: string; op: string; args: { key?: string } }[] = [];
+  const ctxWith = (value: unknown, workspace = "local:a", stat: (path: string) => unknown = () => ({ kind: "file" })) => {
+    const calls: { cap: string; op: string; args: { key?: string; path?: string } }[] = [];
     const ctx = {
       log: () => {},
       context: { workspace },
-      cap: async (cap: string, op: string, args: { key?: string }) => {
+      cap: async (cap: string, op: string, args: { key?: string; path?: string }) => {
         calls.push({ cap, op, args });
+        if (cap === "host.fs" && op === "stat") return stat(args.path ?? "");
         if (cap !== "storage.kv" || op !== "get") throw new Error("undeclared");
         return args.key === recentKey(workspace) ? { value } : {};
       },
@@ -181,7 +182,19 @@ describe("editor.widget.recent.v1", () => {
     const w = rec(await worker["editor.widget.recent.v1"]({}, ctx));
     valid(w);
     expect(w.items.map((i) => i.id)).toEqual(["src/a.ts"]);
-    expect(calls).toEqual([{ cap: "storage.kv", op: "get", args: { key: "editor.recent.v1:local%3Aa" } }]);
+    expect(calls.filter((c) => c.cap === "storage.kv")).toEqual([{ cap: "storage.kv", op: "get", args: { key: "editor.recent.v1:local%3Aa" } }]);
+    expect(calls.filter((c) => c.cap !== "storage.kv").map((c) => `${c.cap} ${c.op}`)).toEqual(["host.fs stat"]); // is it still there; nothing is read
+  });
+  it("leaves out a file that is gone, and keeps one it cannot look at", async () => {
+    const stored = ["gone.ts", "removed.ts", "locked.ts", "here.ts"].map((path, i) => ({ path, openedAt: NOW - i }));
+    const { ctx } = ctxWith(stored, "local:a", (path) => {
+      if (path.endsWith("gone.ts")) throw Object.assign(new Error("No such file"), { code: "not_found" });
+      if (path.endsWith("locked.ts")) throw Object.assign(new Error("Denied"), { code: "forbidden" });
+      return path.endsWith("removed.ts") ? { exists: false } : { kind: "file" };
+    });
+    const w = rec(await worker["editor.widget.recent.v1"]({}, ctx));
+    valid(w);
+    expect(w.items.map((i) => i.id)).toEqual(["locked.ts", "here.ts"]);
   });
   it("is empty when nothing was opened yet", async () => {
     const w = rec(await worker["editor.widget.recent.v1"]({}, ctxWith(undefined).ctx));

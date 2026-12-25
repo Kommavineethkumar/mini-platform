@@ -14,15 +14,20 @@ export interface ListAgain {
   write: (text: string) => void;
 }
 
-/** The last change made here, so the toast's Undo can take it back. Any other change with an Undo of its own calls `forget`. */
+/** How a change is written when not the way of `ListAgain.write`, and what is said once it is taken back. */
+export interface ChangeWords { back?: string; write?: () => void }
+
+/** The last change made here (the ticked to-dos, or code taken from its file, code/useCodeCards.ts), so the toast's Undo can take it back. Any other change with an Undo of its own calls `forget`. */
 export function useListAgain({ untouched, write }: ListAgain) {
-  const last = useRef<{ noteId: string | null; before: string; after: string } | null>(null);
+  const last = useRef<{ noteId: string | null; before: string; after: string; back: string } | null>(null);
   return {
-    change: (noteId: string | null, before: string, after: string, said: string) => {
-      if (after === before || !untouched(noteId, before)) return;
-      last.current = { noteId, before, after };
-      write(after);
+    /** Answers whether the note was changed. */
+    change: (noteId: string | null, before: string, after: string, said: string, { back = "The list is back as it was", write: own }: ChangeWords = {}): boolean => {
+      if (after === before || !untouched(noteId, before)) return false;
+      last.current = { noteId, before, after, back };
+      if (own) own(); else write(after);
       void mini.ui.toast(said, UNDO);
+      return true;
     },
     forget: () => { last.current = null; },
     /** Whether the Undo that was pressed was about this. */
@@ -30,7 +35,7 @@ export function useListAgain({ untouched, write }: ListAgain) {
       const it = last.current;
       if (!it) return false;
       last.current = null;
-      if (untouched(it.noteId, it.after)) { write(it.before); void mini.ui.toast("The list is back as it was"); }
+      if (untouched(it.noteId, it.after)) { write(it.before); void mini.ui.toast(it.back); }
       else void mini.ui.toast("The note is closed or has changed since, so it was left as it is.");
       return true;
     },

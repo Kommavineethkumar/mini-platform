@@ -24,7 +24,7 @@ async function show(): Promise<void> {
     await openPage();
     root.render(<App key={mini.context.workspace} />);
   } catch (e) {
-    root.render(<main className="page"><h1>__TITLE__ could not open its data</h1><p role="alert">{(e as Error).message}</p><p>Nothing was changed.</p><button className="btn primary" onClick={() => void show()}>Try again</button></main>);
+    root.render(<main className="page"><h1>__TITLE__ could not open its data</h1><p role="alert">{(e as Error).message}</p><p>Nothing was changed.</p><button type="button" className="btn primary" onClick={() => void show()}>Try again</button></main>);
   }
 }
 

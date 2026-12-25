@@ -68,9 +68,9 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("Ben answers, Asha sees it at once, a mo
     await a.open();
     expect(a.group("Can’t")).toBe("Ben");
 
-    // The Portal says who wrote an entry: one that Ben puts under Asha's id is nobody's answer.
+    // Only Asha gives her answer: the Portal takes none from Ben under her id.
     const benEntry = need(forBen.entries()[0], "Ben's entry");
-    await forBen.update(benEntry.id.replace(ben.id, asha.id), { ...benEntry.value });
+    await expect(forBen.update(benEntry.id.replace(ben.id, asha.id), { ...benEntry.value })).rejects.toThrow("not_yours");
     await forBen.update(benEntry.id, { ...benEntry.value, answer: "maybe" });
     await until("Ben's second thought, live in Asha's open dialog", () => a.group("Maybe") === "Ben");
     expect(a.group("Coming")).toContain("You");
@@ -186,8 +186,8 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("Asha shares when she is busy: Ben sees 
     expect(b.textContent).toContain("Busy");
     expect(b.innerHTML).not.toContain("Therapy");
 
-    // The Portal says who wrote an entry: what Ben puts under Asha's id is nobody's.
-    await forBen.update(got.id.replace(/^[^~]+/, "another-computer"), { to: got.value.to, spans: [[noon, noon + HOUR]] });
+    // Only Asha says when she is busy: the Portal takes nothing from Ben under her id.
+    await expect(forBen.update(got.id.replace(/^[^~]+/, "another-computer"), { to: got.value.to, spans: [[noon, noon + HOUR]] })).rejects.toThrow("not_yours");
     const told = await until("the list action to have it", async () => {
       const out = await ben.action("schedule.events.list.v1", {});
       return out.othersBusy ? out : null;
@@ -293,11 +293,11 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("Asha asks which time suits, Ben answers
     await closed();
     await until("Ben's line to go", () => line(b) === "");
 
-    // What Ben puts under Asha's id, or asks in her name, is nobody's.
+    // The Portal takes no answer from Ben under Vic's id, and no question in Asha's name.
     const question = need(forBen.entries().find((e) => e.by === asha.id), "Asha's question");
     const id = need(question.id.split("~")[1], "its id");
-    await forBen.update(`a~${id}~${vic.id}`, { choices: { [at(0, 10)]: "yes" }, name: "Vic" });
-    await forBen.update(`q~99999999-0000-0000-0000-000000000000~${asha.id}`, { ...question.value, title: "Forged" } as never);
+    await expect(forBen.update(`a~${id}~${vic.id}`, { choices: { [at(0, 10)]: "yes" }, name: "Vic" })).rejects.toThrow("not_yours");
+    await expect(forBen.update(`q~99999999-0000-0000-0000-000000000000~${asha.id}`, { ...question.value, title: "Forged" } as never)).rejects.toThrow("not_yours");
 
     await until("Asha to see that Ben answered", () => line(a).includes("everyone has answered"));
     expect(line(a)).not.toContain("Forged");
@@ -520,6 +520,8 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("Ben writes what came of it and who does
     const { columns } = (await ben.action("teamboard.tasks.list.v1", {})).board as { columns: { id: string; name: string }[] };
     const last = need(columns.at(-1), "the last column");
     await ben.action("teamboard.task.update.v1", { id: task.id, column: last.id });
+    // What her page asked of the Board just now answers it for half a second more (oneAsk in the kit), and all of this took less.
+    await new Promise((r) => setTimeout(r, 600));
     await a.open();
     await until("done, in Asha's page", () => find("Done on the Board"));
     expect(document.querySelector(".talk-step-words.done")?.textContent).toContain("Send the notes");
@@ -736,8 +738,8 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("Asha shares the days she is away, Ben s
     const hers = need(forBen.entries()[0], "her entry");
     expect(hers.by).toBe(asha.id);
     expect(hers.value).toMatchObject({ from: day(0), to: day(2), name: "Asha", cover: { id: ben.id, name: "Ben" } });
-    // What Ben writes under Asha's id, or Vic's, is nobody's.
-    await forBen.update(`forged~${vic.id}`, { from: day(0), to: day(2), name: "Vic" });
+    // Ben says nothing about Vic's days: the Portal takes nothing from him under Vic's id.
+    await expect(forBen.update(`forged~${vic.id}`, { from: day(0), to: day(2), name: "Vic" })).rejects.toThrow("not_yours");
 
     // The form says so before he asks her to something on such a day.
     await press("New event", b);
@@ -783,3 +785,33 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("Asha shares the days she is away, Ben s
     await t.end();
   }
 }, 90_000);
+
+it.skipIf(!process.env.MINI_E2E_BINARY)("Ben says he will be late, Asha sees it on the card at once, and it goes when he takes it back", async () => {
+  const t = await team({ people: ["Asha", "Ben"], apps: [APP] });
+  const pages: { end: () => void }[] = [];
+  try {
+    const [asha, ben] = ["Asha", "Ben"].map((n) => t.of(n)) as [ReturnType<typeof t.of>, ReturnType<typeof t.of>];
+    const [ma, mb] = [await asha.mini(APP), await ben.mini(APP)];
+    const start = Math.ceil(Date.now() / 60_000) * 60_000 + 4 * 60_000;
+    await (await ma.collab.room<ScheduleEvent>("schedule")).update("plan", { title: "Planning", kind: "meeting", start, end: start + 3_600_000, host: { id: asha.id, name: "Asha" }, attendees: [{ id: ben.id, name: "Ben" }] });
+    const a = await page(ma), hers = need(document.body.lastElementChild, "Asha's page");
+    pages.push(a);
+    const b = await page(mb), his = need(document.body.lastElementChild, "Ben's page");
+    pages.push(b);
+    const press = async (text: string) => (await until(`“${text}”`, () => [...his.querySelectorAll<HTMLButtonElement>(".late button")].find((x) => x.textContent === text))).click();
+    await press("I’ll be late");
+    await press("10 min");
+    await until("Asha to see it", () => hers.querySelector(".late")?.textContent?.includes("Ben will be about 10 min late."));
+    await until("his own line", () => his.querySelector(".late")?.textContent?.includes("You will be about 10 min late."));
+    await until("the list action to say it", async () => {
+      const out = await asha.action("schedule.events.list.v1", {});
+      return out.events?.some((e: { answers?: { late?: string[] } }) => e.answers?.late?.join() === "Ben, about 10 min");
+    });
+    await press("Take it back");
+    await until("Asha's line to go", () => !hers.querySelector(".late")?.textContent?.includes("Ben"));
+  } finally {
+    for (const p of pages) p.end();
+    vi.doUnmock("@mini/sdk");
+    await t.end();
+  }
+}, 60_000);

@@ -373,7 +373,8 @@ function transition(kv: AtomicKv, tabId: string, me: string, begun: TabRecord, o
     // current" the moment it began, and every move off a real host was fenced out).
     current: async () => { if (ended) return false; try { return isRecord(await kv.get(key), mine); } catch { return false; } },
     commit: () => (ended ??= (async () => {
-      const next = (intended = record(mine.epoch + 1, op ? withId(mine.applied, op) : mine.applied, me));
+      const next = record(mine.epoch + 1, op ? withId(mine.applied, op) : mine.applied, me);
+      intended = next;
       const outcome = await swap(next);
       if (outcome === "won") committedEpoch = next.epoch;
       if (outcome === "uncertain") throw new CommitUncertainError(); // still running until `settle` resolves it

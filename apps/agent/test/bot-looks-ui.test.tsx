@@ -115,11 +115,12 @@ describe("what it brought", () => {
     const card = root.querySelector(".look-update")!;
     expect(card.textContent).toContain("The photos come a day too late");
     expect(card.textContent).toContain("Message to Asha · not sent");
+    expect(card.querySelector<HTMLElement>('.look-ready-text[role="group"][aria-label="Message to Asha"]')?.tabIndex).toBe(0); // it scrolls
     expect(root.querySelector(".bot-presence-state")?.textContent).toBe("Has something for you");
     const send = vi.spyOn(t.c, "send").mockResolvedValue(true);
     await press("Send it to Asha");
     expect(send).toHaveBeenCalledWith("Send it to Asha", expect.objectContaining({ attachments: [expect.objectContaining({ label: "The photos come a day too late", text: expect.stringContaining("Could they come on Tuesday?") })] }));
-    expect(t.updates()[0]!.state).toBe("done");
+    expect(t.updates()[0].state).toBe("done");
     expect(root.querySelector(".look-update")).toBeNull();
     expect(root.textContent).toContain("Told you before (1)");
   });
@@ -128,7 +129,7 @@ describe("what it brought", () => {
     const t = await setup({ looks: TERMS, updates: [update()] });
     vi.spyOn(t.c, "send").mockResolvedValue(false);
     await press("Send it to Asha");
-    expect(t.updates()[0]!.state).toBe("new");
+    expect(t.updates()[0].state).toBe("new");
     expect(root.querySelector(".look-update")).not.toBeNull();
   });
 
@@ -172,7 +173,7 @@ describe("how it works for you", () => {
     const t = await setup({ looks: { ...TERMS, told: [{ text: "Only the launch", at: 1 }] } });
     const sheet = await openSheet();
     expect(button("Save", sheet)!.disabled).toBe(true);
-    const tell = [...sheet.querySelectorAll<HTMLInputElement>('input[type="radio"]')][1]!;
+    const tell = [...sheet.querySelectorAll<HTMLInputElement>('input[type="radio"]')][1];
     await act(async () => { tell.click(); });
     await press("Schedule", sheet);
     expect(t.conv().botLooks).toMatchObject({ level: "prepare", apps: ["notes"] });

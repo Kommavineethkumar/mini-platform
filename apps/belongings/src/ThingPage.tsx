@@ -2,7 +2,8 @@
 // room (App.tsx), else in a sheet over it.
 import { Button, IconButton, Popover, MenuItem, MenuSep, useKeepFocus, useListMotion } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
-import { belongings, copyText } from "./api";
+import { copyText } from "@mini/kit/src/copyText";
+import { belongings } from "./api";
 import { aheadText, dateText, daysBetween, fullDate } from "./days";
 import { toKept } from "./money";
 import { PhotoDialog, PhotoRow, PictureAdder } from "./Pictures";
@@ -40,7 +41,7 @@ function notes(r: ThingRow, today: string): string[] {
   const when = (day: string) => `${fullDate(day)}, ${aheadText(day, today)}`;
   if (r.gone) return [`Sold or gone since ${fullDate(r.gone)}`];
   return [
-    r.lent && `Lent to ${r.lent.to} since ${dateText(r.lent.since, today)}${r.lent.back ? `, back by ${dateText(r.lent.back, today)}` : ""}`,
+    r.lent && `Lent to ${r.lent.to} since ${dateText(r.lent.since, today)}${!r.lent.back ? "" : r.lent.back < today ? `, was due back ${dateText(r.lent.back, today)}` : r.lent.back === today ? ", due back today" : `, back by ${dateText(r.lent.back, today)}`}`,
     near(r.returnUntil, RETURN_DAYS) && `Return by ${when(r.returnUntil)}`,
     near(r.warrantyUntil, WARRANTY_DAYS) && `Warranty ends ${when(r.warrantyUntil)}`,
   ].filter((s): s is string => !!s);

@@ -21,6 +21,8 @@ const f = vi.hoisted(() => ({
   stored: new Map<string, unknown>(),
   /** The view's params. */
   params: undefined as unknown,
+  /** Which pane this is. */
+  instance: "pane-1",
   /** Another app: the actions that apps offer here, what one answers, and what was sent. */
   offers: [] as string[],
   answer: vi.fn<(id: string, input: unknown) => Promise<unknown>>(async () => ({ events: [] })),
@@ -31,7 +33,7 @@ const f = vi.hoisted(() => ({
 vi.mock("@mini/sdk", async (actual) => ({
   ...await actual<typeof import("@mini/sdk")>(),
   mini: {
-    theme: "light", get settings() { return f.settings; }, view: { slot: "pane", get params() { return f.params; } }, visible: true,
+    theme: "light", get settings() { return f.settings; }, view: { slot: "pane", get instance() { return f.instance; }, get params() { return f.params; } }, visible: true,
     get collab() { return f.collab; },
     get shared() { return f.shared; },
     wsUrl: (p: string) => `ws://127.0.0.1:1${p}`,
@@ -127,7 +129,7 @@ afterEach(async () => {
   await vi.waitFor(() => expect(net.members.size, "a closed Terminal leaves the room").toBe(0));
   root.remove(); document.body.replaceChildren();
   f.on.clear(); f.stored.clear(); f.toast.mockClear(); f.copied.mockClear();
-  f.params = undefined; f.offers = []; f.answer.mockReset(); f.answer.mockResolvedValue({ events: [] }); f.intent.mockReset(); f.intent.mockResolvedValue({ ok: true }); f.openView.mockClear();
+  f.params = undefined; f.instance = "pane-1"; f.offers = []; f.answer.mockReset(); f.answer.mockResolvedValue({ events: [] }); f.intent.mockReset(); f.intent.mockResolvedValue({ ok: true }); f.openView.mockClear();
 });
 
 describe("where it is", () => {
@@ -1089,6 +1091,21 @@ describe("a runbook", () => {
     await until(() => expect(field("Command to try")?.value).toBe("make all"));
   });
 
+  it("leaves no command in the team's What changed list once it is not shared any more", async () => {
+    await boot();
+    await feed(ran("npm test", "x\r\n"));
+    await shareLast();
+    await press("button", "Share with Design");
+    await until(() => expect(dids()).toEqual([["shared a command", "npm test"]]));
+    await openTeam();
+    await press("[data-prow]", "npm test");
+    await press("button", "Stop sharing");
+    const key = (shell.posted.find(([t]) => t === "shared.did")?.[1].item as { key: string } | undefined)?.key;
+    expect(key).toBeTruthy();
+    await until(() => expect(shell.posted).toContainEqual(["shared.gone", { key }]));
+    expect(dids()).toEqual([["shared a command", "npm test"]]);
+  });
+
   it("tells the team what was done to one, once the workspace has it, and nothing of what waits", async () => {
     await kim.shareRunbook(QUEUE);
     await boot();
@@ -1631,9 +1648,110 @@ describe("a runbook", () => {
       await until(() => expect(panel()?.textContent).toContain("This is no longer shared"));
       await act(async () => { render(null, root); });
       f.params = { runbook: key, project: "" };
+      f.instance = "pane-2"; // pressed for a new pane: the first one was there already
       await boot(personalScope());
       expect(panel()).toBeNull();
       expect(f.toast).toHaveBeenLastCalledWith("That runbook is shared with a team. Switch to that workspace, then open it again.");
+    });
+
+    it("is gone to once: a pane that Mini brings back stays on the terminal, until the event is pressed again", async () => {
+      const { key } = await kim.shareRunbook(QUEUE), params = { runbook: key, project: "" };
+      const again = async (scope?: CollabScope) => { await act(async () => { render(null, root); }); f.toast.mockClear(); await boot(scope); await pause(80); };
+      f.params = params;
+      await boot();
+      await until(() => expect(steps()).toHaveLength(3));
+      await again();
+      expect(panel()).toBeNull();
+      expect(steps()).toHaveLength(0);
+      expect(JSON.stringify(f.stored.get("runbook-followed/v1"))).toBe(JSON.stringify([["pane-1", key]])); // ids, and no name
+      // Pressed again, in this pane or for a new one.
+      await act(async () => { f.on.get("params")?.(params); });
+      await until(() => expect(steps()).toHaveLength(3));
+      f.instance = "pane-2";
+      await again();
+      await until(() => expect(steps()).toHaveLength(3));
+      // One pressed while this pane was open is not news to it either, and what could not be shown is said once.
+      f.params = { runbook: "b~gone00000000~usr_kim", project: "prj_other" };
+      await act(async () => { f.on.get("params")?.(f.params); });
+      expect(f.toast).toHaveBeenLastCalledWith("That runbook is shared somewhere else in this workspace. Switch there, then open it again.");
+      await again();
+      expect(f.toast).not.toHaveBeenCalled();
+      await again(personalScope());
+      expect(f.toast).not.toHaveBeenCalled();
+    });
+
+    it("loses to a press that comes while it is still being read whether it was followed", async () => {
+      const { key } = await kim.shareRunbook(QUEUE), other = await kim.shareRunbook({ ...QUEUE, title: "Rotate the keys" });
+      const get = f.stored.get.bind(f.stored);
+      let go = () => {};
+      const slow = vi.spyOn(f.stored, "get").mockImplementation((k) => (k === "runbook-followed/v1" ? new Promise((r) => { const was = go; go = () => { was(); r(get(k)); }; }) : get(k)));
+      f.params = { runbook: key, project: "" };
+      await boot();
+      expect(panel()).toBeNull();
+      await act(async () => { f.on.get("params")?.({ runbook: other.key, project: "" }); });
+      await until(() => expect(named()).toMatchObject({ key: other.key }));
+      slow.mockRestore();
+      await act(async () => { go(); });
+      await pause(60);
+      expect(named()).toMatchObject({ key: other.key });
+    });
+
+    describe("in the list", () => {
+      const names = () => rows().map((r) => /^(?:Alpha|Beta|Gamma|Delta|make)/.exec(r)?.[0] ?? r).join(" ");
+      const row = (name: string) => { const r = find("aside [data-prow]", name); if (!r) throw new Error(`no row ${name}`); return r; };
+      const down = () => act(async () => { document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true })); });
+      const soon = Date.now() + 2 * HOUR;
+      let keys: Record<string, string>;
+      const book3 = async () => {
+        keys = {};
+        for (const title of ["Alpha", "Beta", "Gamma"]) { keys[title] = (await kim.shareRunbook({ ...QUEUE, title })).key; await pause(5); }
+        await kim.share(what());
+      };
+      const plan = (title: string, when: number) => act(async () => { await kim.plan(keys[title] ?? "", when); });
+
+      it("comes first when it is within a day, the soonest at the top, and the keyboard goes down the rows as they stand", async () => {
+        await book3();
+        await kim.plan(keys.Alpha ?? "", soon + HOUR);
+        await kim.plan(keys.Beta ?? "", soon);
+        await kim.plan(keys.Gamma ?? "", day);
+        await boot();
+        await openTeam();
+        await until(() => expect(names()).toBe("Beta Alpha Gamma make"));
+        expect(row("Beta").textContent).toContain(`Planned for ${on(soon)}, by Kim`);
+        expect(document.activeElement).toBe(row("Beta"));
+        expect(panel()?.querySelectorAll("[data-prow][tabindex='0']")).toHaveLength(1);
+        await down();
+        expect(document.activeElement).toBe(row("Alpha"));
+      });
+
+      it("moves nothing while the keyboard is in it, puts what is new last until then, and is in order once the keyboard has left", async () => {
+        await book3();
+        await boot();
+        await openTeam();
+        await until(() => expect(names()).toBe("Gamma Beta Alpha make"));
+        await down();
+        expect(document.activeElement).toBe(row("Beta"));
+        await plan("Alpha", soon);
+        await until(() => expect(row("Alpha").textContent).toContain("Planned for"));
+        await act(async () => { await kim.shareRunbook({ ...QUEUE, title: "Delta" }); });
+        await until(() => expect(names()).toBe("Gamma Beta Alpha Delta make"));
+        expect(document.activeElement).toBe(row("Beta"));
+        // The row it is on goes: the next one has the keyboard, and the rest stay.
+        await act(async () => { await kim.stop(keys.Beta ?? ""); });
+        await until(() => expect(document.activeElement).toBe(row("Alpha")));
+        await pause(30);
+        expect(names()).toBe("Gamma Alpha Delta make");
+        // Where a button takes no focus, a press on a row puts it on the panel.
+        await act(async () => { panel()?.focus(); });
+        await pause(30);
+        expect(names()).toBe("Gamma Alpha Delta make");
+        await act(async () => { root.querySelector<HTMLElement>(".xterm-helper-textarea")?.focus(); });
+        await until(() => expect(names()).toBe("Alpha Delta Gamma make"));
+        // Not in the list: it moves as it comes.
+        await plan("Gamma", soon - HOUR);
+        await until(() => expect(names()).toBe("Gamma Alpha Delta make"));
+        expect(typed()).toBe("");
+      });
     });
   });
 });

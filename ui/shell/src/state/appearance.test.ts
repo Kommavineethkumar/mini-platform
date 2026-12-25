@@ -132,7 +132,7 @@ describe("Looks", () => {
     const b = saveLook("reading", { ...fields, accent: "blue" })!; // same name: updated, not doubled
     expect(b.id).toBe(a.id);
     expect(userLooks.value).toHaveLength(1);
-    expect(userLooks.value[0]!.accent).toBe("blue");
+    expect(userLooks.value[0].accent).toBe("blue");
     expect(saveLook("   ", fields)).toBeNull();
     expect(deleteLook("builtin:night")).toBe(false);
     expect(deleteLook(a.id)).toBe(true);
@@ -189,7 +189,7 @@ describe("the accent colours (styles.css)", () => {
     const kit = readFileSync(fileURLToPath(new URL("../../../kit/src/tokens.css", import.meta.url)), "utf8");
     const m = /:root\[data-density="compact"\]\[data-pointer="fine"\] \{([^}]*)\}/.exec(kit)!;
     expect(m).not.toBeNull();
-    const vals = [...m[1]!.matchAll(/(--[\w-]+):\s*(\d+)px/g)];
+    const vals = [...m[1].matchAll(/(--[\w-]+):\s*(\d+)px/g)];
     expect(vals.length).toBeGreaterThanOrEqual(8);
     for (const [, k, v] of vals) expect(Number(v), k).toBeGreaterThanOrEqual(24);
     expect(css).not.toMatch(/data-density="compact"\](?!\[data-pointer="fine"\])/);

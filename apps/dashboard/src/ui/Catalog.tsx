@@ -114,7 +114,7 @@ export function Catalog() {
   // A New chip only while something is new (or it is the one selected), next to the app chips when there are some.
   const newChip = (fresh.size > 0 || onlyNew) && <Chip pressed={onlyNew} count={fresh.size} onClick={() => setOnlyNew(!onlyNew)}>New</Chip>;
   const zone = useRef<HTMLDivElement>(null);
-  const search = useRef<HTMLDivElement>(null);
+  const search = useRef<HTMLDivElement>(null), list = useRef<HTMLDivElement>(null);
   // "/" jumps to the search field from anywhere on the Dashboard while the catalog is open.
   useEffect(() => {
     const k = (e: KeyboardEvent) => {
@@ -138,7 +138,14 @@ export function Catalog() {
         <span class="muted cat-sub">Drag one onto your dashboard, or press Add.</span>
       </div>
       <div ref={search} class="cat-search" title="Search widgets (/)"
-        onKeyDown={(e) => { if (e.key === "Escape" && q) { e.preventDefault(); setQ(""); } }}>
+        onKeyDown={(e) => {
+          if (e.key === "Escape" && q) { e.preventDefault(); setQ(""); }
+          // On to the first widget found, where Enter adds it.
+          else if ((e.key === "Enter" && q.trim() && !e.isComposing) || e.key === "ArrowDown") {
+            const first = list.current?.querySelector<HTMLElement>(".cat-card");
+            if (first && (e.target as HTMLElement).tagName === "INPUT") { e.preventDefault(); first.focus({ focusVisible: true } as FocusOptions); }
+          }
+        }}>
         <Field value={q} onInput={setQ} placeholder="Search widgets" icon="search" ariaLabel="Search widgets"
           trailing={q ? undefined : <span aria-hidden="true"><Kbd>/</Kbd></span>} />
       </div>
@@ -159,7 +166,7 @@ export function Catalog() {
           <Icon name="sidebar" size={14} />{drag.sidebar ? "Drop here to add it to Mini's sidebar" : "Not available in the sidebar"}
         </div>
       )}
-      <div class="cat-list" role="list" aria-label="Widgets">
+      <div ref={list} class="cat-list" role="list" aria-label="Widgets">
         {shown.length === 0 && <div class="cat-none"><p class="muted">{q.trim() ? <>No widgets match “{q}”.</> : "No widgets match this filter."}</p><Button size="sm" onClick={() => { setQ(""); setApp("*"); setOnlyNew(false); }}>Clear search</Button></div>}
         {shown.map((e) => <CatalogCard key={e.key} e={e} isNew={fresh.has(e.key)} here={tileOf(e, tiles)?.id} zone={() => zone.current} />)}
       </div>

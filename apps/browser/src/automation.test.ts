@@ -80,7 +80,7 @@ const open = (id: string, url: string, extra: Record<string, unknown> = {}) => S
 const agentTab = () => S.tabs.value.tabs.find((t) => t.agent)!;
 const resetOps = () => { for (const k of opNames) wv[k].mockClear(); order.length = 0; };
 const emit = (e: Record<string, unknown>) => events!({ type: "webview.event", id: "wv1", ...e });
-const refOf = (outline: string, name: string) => new RegExp(`"${name}" \\[ref=([a-z0-9]+)\\]`).exec(outline)![1]!;
+const refOf = (outline: string, name: string) => new RegExp(`"${name}" \\[ref=([a-z0-9]+)\\]`).exec(outline)![1];
 
 let stop: (() => void)[] = [];
 beforeEach(async () => {
@@ -236,7 +236,7 @@ describe("browser.snapshot.v1", () => {
   it("shows the person what the agent is doing in the control bar", async () => {
     const t = await start();
     await call("browser.snapshot.v1", {});
-    expect(Live.agentSteps.value[t.id]!.text).toBe("Reading the page");
+    expect(Live.agentSteps.value[t.id].text).toBe("Reading the page");
   });
 });
 
@@ -788,7 +788,7 @@ describe("browser.wait_for.v1", () => {
     const r = await call("browser.wait_for.v1", { text: "Order complete" });
     expect(r).toMatchObject({ ok: true, matched: "text" });
     expect(polls).toBe(4);
-    expect(String(wv.eval.mock.calls[0]![1])).toContain("Order complete");
+    expect(String(wv.eval.mock.calls[0][1])).toContain("Order complete");
   });
 
   it("checks again as soon as the page changes, without waiting out the poll", async () => {
@@ -1056,7 +1056,7 @@ describe("using the person's own tabs", () => {
     const before = Acc.accessRequests.value.length;
     const p = call("browser.snapshot.v1", { tabId, ...(runId ? { runId } : {}) }).catch((e) => e);
     await vi.waitFor(() => expect(Acc.accessRequests.value.length).toBeGreaterThan(before));
-    return { p, id: Acc.accessRequests.value[Acc.accessRequests.value.length - 1]!.id };
+    return { p, id: Acc.accessRequests.value[Acc.accessRequests.value.length - 1].id };
   };
 
   it("asks on first use; a yes covers the whole run and the tab is then snapshotted", async () => {
@@ -1067,7 +1067,7 @@ describe("using the person's own tabs", () => {
     await vi.waitFor(() => expect(Acc.accessRequests.value).toHaveLength(1));
     expect(Acc.accessRequests.value[0]).toMatchObject({ tabId: "mine", host: "mine.example", run: "run-1" });
     expect(wv.snapshot).not.toHaveBeenCalled(); // nothing touches the page before the answer
-    Acc.answerAccess(Acc.accessRequests.value[0]!.id, true);
+    Acc.answerAccess(Acc.accessRequests.value[0].id, true);
     await expect(p).resolves.toMatchObject({ tabId: "mine" });
     expect(Acc.accessRequests.value).toHaveLength(0);
     // the same run is not asked again, not even for another personal tab
@@ -1202,7 +1202,7 @@ describe("registration", () => {
     // The top-bar strip actions (AK17) are answered by the main view itself (ui/Main.tsx), not by the agent registration.
     const strip = (manifest.topbar?.actions ?? []).map((a) => a.action);
     // The command bar actions are answered by the main view for a person only (ui/Main.tsx, paletteActions.ts), never by the agent registration.
-    const palette = ["browser.tabs.closeUnpinned.v1", "browser.tabs.tidy.v1", "browser.site.mute.v1", "browser.page.agentsRead.v1", "browser.page.copyMarkdownLink.v1", "browser.tabs.reopenAll.v1", "browser.tabs.recent.v1", "browser.tabs.bookmarkAll.v1", "browser.tabs.bookmarkGroup.v1", "browser.tabs.backToPin.v1", "browser.tabs.newInGroup.v1", "browser.media.control.v1", "browser.page.readLater.v1", "browser.tabs.readGroupLater.v1", "browser.page.translate.v1", "browser.tabs.compare.v1", "browser.page.readAloud.v1", "browser.video.notes.v1", "browser.page.takeNotes.v1"];
+    const palette = ["browser.tabs.closeUnpinned.v1", "browser.tabs.tidy.v1", "browser.site.mute.v1", "browser.page.agentsRead.v1", "browser.page.copyMarkdownLink.v1", "browser.tabs.reopenAll.v1", "browser.tabs.recent.v1", "browser.tabs.bookmarkAll.v1", "browser.tabs.bookmarkGroup.v1", "browser.tabs.backToPin.v1", "browser.tabs.newInGroup.v1", "browser.media.control.v1", "browser.page.readLater.v1", "browser.tabs.readGroupLater.v1", "browser.page.translate.v1", "browser.tabs.compare.v1", "browser.tabs.groupBack.v1", "browser.tabs.pageSet.v1", "browser.page.readAloud.v1", "browser.video.notes.v1", "browser.page.use.v1", "browser.page.takeNotes.v1", "browser.page.pointOut.v1", "browser.page.sendTeammate.v1", "browser.page.teamAdd.v1", "browser.page.teamWatch.v1", "browser.page.teamLink.v1", "browser.page.outOfDate.v1", "browser.site.teamNote.v1", "browser.page.watch.v1", "browser.watched.open.v1", "browser.readLater.ask.v1"];
     // Page checks are the person's own: pagecheck/actions.ts answers them and refuses agents.
     const checks = ["browser.checks.run.v1", "browser.checks.record.v1"];
     const ui = manifest.actions.filter((a) => a.handler === "ui" && a.id !== "browser.open.v1" && !strip.includes(a.id) && !palette.includes(a.id) && !checks.includes(a.id)).map((a) => a.id);

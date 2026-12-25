@@ -14,14 +14,16 @@ import { useQuietTitles } from "./quietTitles";
 import { menuState, popups, type FocusableLike, type PopupReason } from "./popup";
 import { groundBack, growGround, type MenuBox } from "./menuSize";
 import { createTypeahead, listStep, matchTypeahead, typeaheadChar } from "./keys";
-import { textPx } from "./textScale";
+import { textPx, textScaleNow } from "./textScale";
 import { minTopBelowTraffic } from "./trafficZone";
 import { useScrollEdges } from "./scrollEdge";
 import { getTooltipMode, useTooltip } from "./tooltip";
-import { focusFree, FOCUSABLE, focusFirst, focusPlace, giveBack, isTabStop, keepFocusIn, tabStops, useKeepFocus } from "./focusPlace";
+import { focusFree, FOCUSABLE, focusFirst, focusPlace, giveBack, isTabStop, keepFocusIn, startOnceRead, tabStops, useKeepFocus } from "./focusPlace";
 import { ariaKeyShortcuts, platformKind, shortcutTitle, spokenKeys } from "./platform";
 import { DEFAULT_CHUNK_INITIAL, useAutoChunk } from "./chunk";
 import { RollingTally } from "./roll";
+import { stacksMarkThemselves } from "./toastsBehind";
+import { useUnsaved } from "./unsaved";
 
 type Kind = "ok" | "agent" | "warn" | "danger" | "progress" | "neutral" | "private" | "ink";
 const KIND: Record<Kind, [string, string]> = {
@@ -465,7 +467,7 @@ const LISTBOX_MIN_WIDTH = 220;
  * typing a name move between rows, Enter or Space chooses, Escape leaves the value as it was.
  * Use `Select` when the rows are plain text: a native select is better on a phone.
  */
-export function Listbox<T extends string>(props: { label?: string; ariaLabel?: string; value: T; options: ListboxOption<T>[]; onChange: (v: T) => void; hint?: ComponentChildren; width?: number | string; disabled?: boolean; invalid?: boolean; placeholder?: string }) {
+export function Listbox<T extends string>(props: { label?: string; ariaLabel?: string; value: T; options: ListboxOption<T>[]; onChange: (v: T) => void; hint?: ComponentChildren; width?: number | string; /** The least width of the open list, when its second lines say more than the field is wide. */ menuWidth?: number; disabled?: boolean; invalid?: boolean; placeholder?: string }) {
   const id = useFieldId();
   const ref = useRef<HTMLButtonElement>(null);
   const [at, setAt] = useState<{ x: number; y: number; width: number } | null>(null);
@@ -473,7 +475,7 @@ export function Listbox<T extends string>(props: { label?: string; ariaLabel?: s
   const shown = chosen?.label ?? props.placeholder ?? "";
   const open = () => {
     const r = ref.current?.getBoundingClientRect();
-    if (r && !props.disabled) setAt({ x: r.left, y: r.bottom + 4, width: Math.max(r.width, LISTBOX_MIN_WIDTH) });
+    if (r && !props.disabled) setAt({ x: r.left, y: r.bottom + 4, width: Math.max(r.width, props.menuWidth ?? 0, LISTBOX_MIN_WIDTH) });
   };
   const choose = (v: T) => { setAt(null); if (v !== props.value) props.onChange(v); };
   return (
@@ -527,8 +529,9 @@ export function avatarInk(fill: string): string {
   return onLight >= onDark ? AVATAR_LIGHT_INK : AVATAR_DARK_INK;
 }
 export function Avatar({ name, size = 24, color }: { name: string; size?: number; color?: string }) {
-  const initials = name.split(/\s+|@/).filter(Boolean).slice(0, 2).map((p) => p.charAt(0).toUpperCase()).join("") || "?";
-  const c = color ?? AVATAR_COLORS[[...name].reduce((a, ch) => a + ch.charCodeAt(0), 0) % AVATAR_COLORS.length]!;
+  // Whole characters, and letters or digits only: half of an emoji ("Zoë 🎨") drew as an empty box beside the letter.
+  const initials = name.split(/\s+|@/).map((p) => [...p].find((ch) => /[\p{L}\p{N}]/u.test(ch))).filter(Boolean).slice(0, 2).join("").toUpperCase() || "?";
+  const c = color ?? AVATAR_COLORS[[...name].reduce((a, ch) => a + ch.charCodeAt(0), 0) % AVATAR_COLORS.length];
   return <span aria-hidden="true" style={{ width: size, height: size, flex: "none", borderRadius: "var(--r-round)", background: c, color: avatarInk(c), fontSize: Math.round(size * 0.42), fontWeight: "var(--fw-semibold)", display: "inline-flex", alignItems: "center", justifyContent: "center" }}>{initials}</span>;
 }
 
@@ -929,16 +932,23 @@ function overlayName(label: string | undefined, title: ComponentChildren, titleI
  * A layer the keyboard was moved into, or is trapped in, also keeps it when the control it is on goes with its own press ("Show 5
  * more", "Try again"): it goes on to the nearest one left. `keep: false` for a layer that looks after that itself.
  */
-/** The open scopes that answer Escape, oldest first. Each listens on the document, so without this one Escape would close them all. */
-const escapeScopes: { el: HTMLElement | null }[] = [];
+/**
+ * The open scopes, oldest first: the one on top answers Escape. Each listens on the document, so without this one Escape would
+ * close them all. `answers` is asked at the key, not as the scope opens: one drawn first while its work was still running has no
+ * way out yet, gets one later, and must not leave Escape to the layer under it meanwhile.
+ */
+const escapeScopes: { el: HTMLElement | null; answers: () => boolean }[] = [];
 // A pre-mounted sidebar can become inert without unmounting its document listener.
 function topEscapeScope() {
   for (const scope of [...escapeScopes].reverse()) {
-    if (scope.el && !scope.el.closest("[inert]")) return scope;
+    if (scope.el && !scope.el.closest("[inert]") && scope.answers()) return scope;
   }
 }
 /** The open scopes that trap Tab, oldest first. Without this one each would pull the focus back inside itself in turn. */
 const trapScopes: { el: HTMLElement | null }[] = [];
+
+/** The keyboard is on a notification drawn over the layer (`focusToast` put it there): it answers its own keys. */
+const onToast = (el: HTMLElement): HTMLElement | null => (el.contains(document.activeElement) ? null : document.activeElement?.closest<HTMLElement>(".mini-toasts .mini-toast") ?? null);
 
 /** What had focus when an overlay opened. From a menu's row (gone by the time the overlay closes) it is what opened the menu. */
 function openedFrom(a: Element | null) {
@@ -959,6 +969,9 @@ export function useFocusScope(ref: RefObject<HTMLElement>, o: { onEscape?: () =>
   // Escape is answered by what the overlay was last drawn with: its first `onClose` knows nothing of what was typed since.
   const latest = useRef(o);
   latest.current = o;
+  // Once it had a way out Escape is its own, also while it has none.
+  const wayOut = useRef(false);
+  wayOut.current ||= !!o.onEscape;
   // Focus moves in and, at the end, back to where it was, after paint (a passive effect), as it always has.
   useEffect(() => {
     const el = ref.current;
@@ -968,11 +981,16 @@ export function useFocusScope(ref: RefObject<HTMLElement>, o: { onEscape?: () =>
       const wanted = typeof o.first === "string" ? [o.first] : o.first ?? [];
       // The first that takes it: a disabled or hidden field that comes first must not leave focus on the page behind. What
       // Tab would stop on goes before what it would pass over (the chosen tab of a strip, not its first).
+      const asked: HTMLElement[] = [];
       const took = [...wanted, o.menu ? stop : `[autofocus],${FOCUSABLE}`].some((sel) => {
-        const hits = [...el.querySelectorAll<HTMLElement>(sel)];
-        return focusFirst(hits.filter(isTabStop)) || focusFirst(hits);
+        const hits = [...el.querySelectorAll<HTMLElement>(sel)], stops = hits.filter(isTabStop);
+        asked.push(...stops);
+        return focusFirst(stops) || focusFirst(hits);
       });
       if (!took) el.focus({ preventScroll: true });
+      // Refused everywhere: this frame may not move its focus yet (below). The runtime sends the first key to whatever asked
+      // last (`firstFocus.ts` in the SDK), and that must be the place to start, not the panel around it.
+      if (!took && focusFree()) (asked.find((x) => x.getClientRects().length > 0) ?? asked[0])?.focus({ preventScroll: true });
     };
     moveIn();
     // WebKit lets an app's frame move its own focus only once a key or the pointer was pressed in it, so an overlay a hand-off
@@ -980,22 +998,28 @@ export function useFocusScope(ref: RefObject<HTMLElement>, o: { onEscape?: () =>
     const onFirstKey = (e: KeyboardEvent) => { if (e.repeat) return; heard(); if (focusFree()) moveIn(); };
     const heard = () => document.removeEventListener("keydown", onFirstKey, true);
     if (el && o.autofocus !== false && !el.contains(document.activeElement)) document.addEventListener("keydown", onFirstKey, true);
+    // A body that is still being read (its grey lines show) is no place to start yet: a form would open on Cancel and stay there.
+    // One with nothing in it to press ("No polls yet") starts on the footer's main button, which may have come with it.
+    const body = Array.isArray(o.first) && !document.activeElement?.closest(".db") ? (o.first as readonly string[]).filter((sel) => !sel.startsWith(".df")) : [];
+    const read = el && o.trap && body.length
+      ? startOnceRead(el, () => !!el.querySelector(".db .mini-skel"), () => { [...body, ".df .btn.primary"].some((sel) => focusFirst([...el.querySelectorAll<HTMLElement>(sel)].filter(isTabStop))); })
+      : undefined;
     const letGo = el && !o.menu && o.keep !== false && (o.trap || o.autofocus !== false) ? keepFocusIn(el, { wait: true }) : undefined;
-    return () => { letGo?.(); heard(); if (mayRestore.current?.() !== false) giveBack(from, el); };
+    return () => { read?.(); letGo?.(); heard(); if (mayRestore.current?.() !== false) giveBack(from, el); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   // Keys are heard from the commit that puts the scope on screen (a layout effect). Listening only after the next frame
   // dropped an Escape pressed as soon as the overlay showed: nobody answered it and the overlay stayed open.
   useLayoutEffect(() => {
     const el = ref.current;
-    const me = { el };
-    if (o.onEscape) escapeScopes.push(me);
+    const me = { el, answers: () => wayOut.current || (!!latest.current.trap && "onEscape" in latest.current) };
+    escapeScopes.push(me);
     if (o.trap) trapScopes.push(me);
     const typeahead = o.menu ? createTypeahead() : null;
     const onKey = (e: KeyboardEvent) => {
       if (!el) return;
-      if (e.key === "Escape" && o.onEscape) {
-        if (e.isComposing || e.keyCode === 229) return;
+      if (e.key === "Escape") {
+        if (!wayOut.current || e.isComposing || e.keyCode === 229 || onToast(el)) return;
         // Only the layer on top, the one opened last, closes: the one under it stays for the next Escape.
         if (topEscapeScope() !== me || latest.current.canEscape?.() === false) return;
         e.stopPropagation(); e.preventDefault(); latest.current.onEscape?.(); return;
@@ -1018,9 +1042,13 @@ export function useFocusScope(ref: RefObject<HTMLElement>, o: { onEscape?: () =>
         if (trapScopes[trapScopes.length - 1] !== me) return;
         // A menu opened from inside the layer is drawn outside it and answers Tab itself (PopoverBody).
         if (!el.contains(document.activeElement) && document.activeElement?.closest(".mini-menu")) return;
+        // On a notification over the layer Tab goes through its buttons, then back into the layer.
+        const card = onToast(el);
+        const its = card ? tabStops(card) : [];
+        if (its.length > 1 && document.activeElement !== its[e.shiftKey ? 0 : its.length - 1]) return;
         const f = tabStops(el);
         if (!f.length) { e.preventDefault(); return; }
-        const first = f[0]!, last = f[f.length - 1]!;
+        const first = f[0], last = f[f.length - 1];
         // Focus that is not inside the panel at all (still on the page behind it) comes in at the near end, never on to
         // the next control of the page.
         if (!el.contains(document.activeElement)) { (e.shiftKey ? last : first).focus(); e.preventDefault(); }
@@ -1153,9 +1181,11 @@ function useScrollStop(ref: RefObject<HTMLElement>, label: string) {
  * so `leave` looks at how things are when it is called.
  */
 function useLeave(typed: unknown, onClose?: () => void): { leave?: () => void; question: ComponentChildren } {
-  const now = typed === undefined ? "" : JSON.stringify(typed);
+  // `false` is "nothing changed", the same as saying nothing: one dialog can show a list first (no form, nothing said) and then a form.
+  const now = typed === undefined || typed === null || typed === false ? "" : JSON.stringify(typed);
   const [opened] = useState(now), [asking, setAsking] = useState(false), live = useRef({ now, onClose });
   live.current = { now, onClose };
+  useUnsaved(!!onClose && now !== opened);
   if (!onClose) return { question: null };
   return {
     leave: () => { if (live.current.now === opened) live.current.onClose?.(); else setAsking(true); },
@@ -1165,8 +1195,25 @@ function useLeave(typed: unknown, onClose?: () => void): { leave?: () => void; q
   };
 }
 
+/**
+ * Words in the body that matter before anything is typed or pressed: who will see it, what goes along. The keyboard starts below
+ * them, so somebody who listens would never come across them. Mark them with `data-tells` and they are read out with the title.
+ */
+function useTells(ref: RefObject<HTMLElement>, id: string, sub: boolean): string | undefined {
+  // After every render: they can come later than the title, once it is known who is here.
+  useLayoutEffect(() => {
+    const box = ref.current;
+    if (!box) return;
+    const says = [...box.querySelectorAll<HTMLElement>("[data-tells]")].map((el, i) => (el.id ||= `${id}-says${i || ""}`));
+    const ids = [sub ? id : "", ...says].filter(Boolean).join(" ");
+    if (ids) box.setAttribute("aria-describedby", ids); else box.removeAttribute("aria-describedby");
+  });
+  return sub ? id : undefined;
+}
+
 /** `alert` is for a question asked before something that cannot be undone: screen readers announce it as an alert. */
 export function Dialog({ title, sub, children, footer, width = 560, onClose, typed, canEscape, mayRestore, label, alert, first, class: extra }: { /** What a form holds now (its fields, in a list). Once that is not what it opened with, Escape, a press beside the dialog and the ✕ ask before it is lost. Cancel is meant, so it does not. */ typed?: unknown; /** What has the keyboard when it opens (a selector), for one whose first field is not where to start. */ first?: string; title?: ComponentChildren; sub?: ComponentChildren; children?: ComponentChildren; footer?: ComponentChildren; width?: number; onClose?: () => void; /** Leave Escape available to an active text input. */ canEscape?: () => boolean; /** Asked as it closes: false when the control it was opened from no longer stands for the same thing, so the keyboard does not go back to it. */ mayRestore?: () => boolean; label?: string; alert?: boolean; /** Another class beside `mini-dialog`, for a caller that places the dialog its own way (a sheet at phone widths). */ class?: string }) {
+  stacksMarkThemselves();
   const ref = useRef<HTMLDivElement>(null);
   const subId = useFieldId("dlg");
   const titleId = `${subId}-t`;
@@ -1180,8 +1227,9 @@ export function Dialog({ title, sub, children, footer, width = 560, onClose, typ
   useScrollEdges(body);
   const name = label ?? (typeof title === "string" ? title : "Dialog");
   useScrollStop(body, name);
+  const described = useTells(ref, subId, Boolean(title && sub));
   // The role is written out in each branch, so what each one supports can be checked where it is set.
-  const frame = { ref, tabIndex: -1, "aria-modal": "true" as const, ...overlayName(label, title, titleId, "Dialog"), "aria-describedby": title && sub ? subId : undefined, class: extra ? `mini-dialog ${extra}` : "mini-dialog", style: { width } };
+  const frame = { ref, tabIndex: -1, "aria-modal": "true" as const, ...overlayName(label, title, titleId, "Dialog"), "aria-describedby": described, class: extra ? `mini-dialog ${extra}` : "mini-dialog", style: { width } };
   const inner = (
     <>
       {title && (
@@ -1248,6 +1296,7 @@ export function Sheet({ title, sub, children, footer, width = 440, onClose, labe
   useScrollCue(body);
   const name = label ?? (typeof title === "string" ? title : "Details");
   useScrollStop(body, name);
+  const described = useTells(ref, subId, Boolean(title && sub));
   const scrimRef = useRef<HTMLDivElement>(null);
   useFocusScope(ref, { onEscape: onClose, trap: modal, first: start === "footer" ? FOOTER_FIRST : OVERLAY_FIRST });
   useOverlayHold("sheet");
@@ -1258,7 +1307,7 @@ export function Sheet({ title, sub, children, footer, width = 440, onClose, labe
   return (
     <>
       {scrim && <div ref={scrimRef} class="mini-sheet-scrim" aria-hidden="true" onClick={onClose} />}
-      <aside ref={ref} tabIndex={-1} role="dialog" aria-modal={modal ? "true" : undefined} {...overlayName(label, title, titleId, "Details")} aria-describedby={title && sub ? subId : undefined} class="mini-sheet" style={{ width }}>
+      <aside ref={ref} tabIndex={-1} role="dialog" aria-modal={modal ? "true" : undefined} {...overlayName(label, title, titleId, "Details")} aria-describedby={described} class="mini-sheet" style={{ width }}>
         {title && (
           <div class="dh">
             <div style={{ flex: 1, minWidth: 0, paddingTop: 1 }}><OverlayTitle id={titleId}>{title}</OverlayTitle>{sub && <div class="st" id={subId}>{sub}</div>}</div>
@@ -1346,7 +1395,10 @@ export function Popover(props: PopoverProps) {
   return <Portal><PopoverBody {...props} /></Portal>;
 }
 
-function PopoverBody({ children, x, y, width = 260, onClose, label = "Menu", up, role = "menu", modal, from, ownPlace }: PopoverProps) {
+function PopoverBody({ children, x, y, width: asked = 260, onClose, label = "Menu", up, role = "menu", modal, from, ownPlace }: PopoverProps) {
+  // A menu of rows is as much wider as its words are with larger text, so a row that fits at the usual size still does. A list or a
+  // panel keeps the width of the field it belongs to.
+  const width = role === "menu" ? Math.round(asked * Math.max(1, textScaleNow())) : asked;
   const ref = useRef<HTMLDivElement>(null);
   const rows = useRef<HTMLDivElement>(null);
   useScrollEdges(rows);
@@ -1431,7 +1483,10 @@ function PopoverBody({ children, x, y, width = 260, onClose, label = "Menu", up,
       const w = el.offsetWidth, h = el.offsetHeight;
       // The visible bottom: above an on-screen keyboard, which shrinks only the visual viewport on phones and tablets.
       const bottom = vv && vv.height > 0 ? Math.min(window.innerHeight, vv.offsetTop + vv.height) : window.innerHeight;
-      const left = Math.max(8, Math.min(x, window.innerWidth - w - 8));
+      // One that ended at its button's own end still does: what it grew goes the other way.
+      const by = width > asked ? popups()?.triggerOf(el) : null, end = by instanceof HTMLElement ? by.getBoundingClientRect() : null;
+      const x0 = end && end.width > 0 && Math.abs(x + asked - end.right) <= 16 && Math.abs(x - end.left) > 16 ? x - (w - asked) : x;
+      const left = Math.max(8, Math.min(x0, window.innerWidth - w - 8));
       const y0 = up ? y - h : y;
       // A menu whose box reaches into the corner under macOS's window buttons starts below it and scrolls its rows in the
       // height that is left (tokens.css .mini-menu-rows); the cap is dropped again when the menu is clear of the corner.
@@ -1504,16 +1559,18 @@ export function longTip(text: string | undefined | null, from = 24): string | un
  */
 export function MenuItem<N extends string>({ icon, children, shortcut, onClick, danger, agent, selected, sub, check, indent, disabled }: { icon?: IconOf<N>; children?: ComponentChildren; shortcut?: string; onClick?: () => void; danger?: boolean; agent?: boolean; selected?: boolean; sub?: ComponentChildren; check?: boolean; indent?: number; disabled?: boolean }) {
   const c = danger ? "var(--danger-ink)" : agent ? "var(--agent-ink)" : "var(--ink)";
-  // Two names that differ only at the end ("… 2026 Q1 v1" / "… v2") read the same once cut: the tooltip tells them apart.
-  const tip = longTip(plainLabel(children));
+  // Two names that differ only at the end ("… 2026 Q1 v1" / "… v2") read the same once cut: the tooltip tells them apart. Only
+  // then (cutTip.ts): the system draws it over the row below, and on Linux that row took no press while it was there.
+  const tip = longTip(plainLabel(children)) ? "" : undefined;
   const keys = shortcut ? ariaKeyShortcuts(shortcut) : undefined;
-  // A sub that is a sentence goes under the title (tokens.css, .mi-stack); a short one (a count, a host) stays beside it.
-  const stack = typeof sub === "string" && sub.length > 24;
+  // A sub that is a sentence goes under the title (tokens.css, .mi-stack); a short one (a count, a host) stays beside it. So does
+  // a few words that would not fit beside a long title: they broke in the middle.
+  const stack = typeof sub === "string" && (sub.length > 24 || (sub.length > 12 && (plainLabel(children) ?? "").length + sub.length > 36));
   return (
     <button type="button" role="menuitem" class={`mi${stack ? " mi-stack" : ""}${danger ? " danger" : ""}${agent ? " agent" : ""}${selected ? " sel" : ""}`} onClick={onClick} disabled={disabled} aria-current={check ? "true" : undefined}
       aria-keyshortcuts={keys} style={{ paddingLeft: indent ? 8 + indent : undefined, color: c }}>
       <span class="mi-ic" style={{ color: danger ? c : agent ? "var(--agent)" : undefined }}>{icon && <Icon name={icon} size={14} />}</span>
-      <span class="t" title={tip}>{children}{sub && <span class="mi-sub"><span class="sr-only">, </span>{sub}</span>}</span>
+      <span class="t" data-cut-tip={tip}>{children}{sub && <span class="mi-sub"><span class="sr-only">, </span>{sub}</span>}</span>
       {check && <span class="mi-ic"><Icon name="check" size={14} /></span>}
       {shortcut && (keys ? <span class="mi-k" aria-hidden="true">{shortcut}</span> : <span class="mi-k"><span class="sr-only">, </span>{shortcut}</span>)}
     </button>
@@ -1546,14 +1603,19 @@ export function KV({ rows, keyWidth = 140 }: { rows: [ComponentChildren, Compone
   );
 }
 
-/** Relative time like "2 min ago", "Yesterday", "Mon". */
+/** "Dec 3", with its year once the day by itself could be taken for a newer one. */
+export const pastDay = (ms: number, now: number): string => {
+  const far = now - ms > 300 * 86_400_000 && new Date(ms).getFullYear() !== new Date(now).getFullYear();
+  return new Date(ms).toLocaleDateString(undefined, { month: "short", day: "numeric", ...(far ? { year: "numeric" } : {}) });
+};
+/** Relative time like "2 min ago", "Yesterday", "Dec 3", "Dec 28, 2025". */
 export function ago(ms: number, now = Date.now()): string {
   const s = Math.round((now - ms) / 1000);
   if (s < 45) return "Just now";
   if (s < 3600) return `${Math.round(s / 60)} min ago`;
   if (s < 86400) return `${Math.round(s / 3600)} h ago`;
   if (s < 172800) return "Yesterday";
-  return new Date(ms).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+  return pastDay(ms, now);
 }
 /** `ago` in the middle of a sentence ("Saved just now", "edited Dec 3"): only the words that open a sentence lose their capital, a month never does. */
 export function agoInline(ms: number, now = Date.now()): string {

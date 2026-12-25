@@ -11,6 +11,8 @@
   color: var(--muted); font: inherit; font-size: var(--fs-sm); cursor: pointer;
   transition: background-color var(--dur-fast) var(--ease), color var(--dur-base) var(--ease);
 }
+/* On a phone it takes a row of its own under the title and the buttons, where beside them it lay over the counts. */
+@media (max-width: 480px) { .creative-app .bar > .act-line { order: 1; flex: 1 1 100%; max-width: none; } }
 .creative-app .act-line:hover, .creative-app .act-line[aria-expanded="true"] { background: var(--fill2); color: var(--ink2); }
 .creative-app .act-line.fresh, .creative-app .act-line.away, .creative-app .act-line.sofar { color: var(--ink); }
 .creative-app .act-line:focus-visible { outline: 2px solid var(--focus, var(--k)); outline-offset: 1px; }

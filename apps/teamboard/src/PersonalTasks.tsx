@@ -13,11 +13,12 @@ import { nameHere, openDigest } from "./everywhere";
 import { EverywhereList, WhereChoice, WhereNote, countEverywhere } from "./EverywhereList";
 import { PERSONAL_ME, personalBoard } from "./personal";
 import { type UndoMove, planUndo } from "./undo";
+import { useSavedElsewhere } from "./savedElsewhere";
 import { useEverywhere } from "./useEverywhere";
 import { viewStore } from "./viewStore";
 import { isDone, mineOf } from "./widgets";
 
-const POLL_MS = 15_000;
+const POLL_MS = 30_000; // the safety net: changes are heard as they are saved (savedElsewhere.ts)
 
 export function PersonalTasks({ ctx, onOrganisation }: { ctx: Ctx; onOrganisation: () => void }) {
   const api = useMemo(() => personalBoard(viewStore(ctx.workspace), ctx).api, [ctx.workspace]);
@@ -49,6 +50,7 @@ export function PersonalTasks({ ctx, onOrganisation }: { ctx: Ctx; onOrganisatio
     const offs = [mini.on("visibility", (v) => { if (v) again(); }), mini.activeInterval(again, POLL_MS, { resume: "never" })];
     return () => { live.current = false; window.removeEventListener("focus", again); for (const off of offs) off(); };
   }, [load]);
+  useSavedElsewhere(true, ctx.workspace, () => void load());
   useEffect(() => { try { mini.ui?.setTitle?.("My tasks", "Board"); } catch { /* not hosted */ } }, []);
 
   // My tasks everywhere (Labs): this board's own tasks are the ones read here, the other places' come beside them.
@@ -121,7 +123,7 @@ export function PersonalTasks({ ctx, onOrganisation }: { ctx: Ctx; onOrganisatio
         <WhereChoice every={every} />
         <span class="grow" />
         {everywhere && <IconButton icon="refresh" label="Refresh my tasks" onClick={() => { void load(); every.refresh(); }} />}
-        <IconButton icon="kanban" label="Open the board" onClick={() => mini.ui.openView({ view: "main" })} />
+        <Button size="sm" kind="ghost" icon="kanban" title="Open the board" onClick={() => mini.ui.openView({ view: "main" })}>Board</Button>
       </div>
       {data && (
         <div class="panel-add">

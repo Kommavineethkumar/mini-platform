@@ -10,7 +10,7 @@ import { api, explain } from "../../api/client";
 import { WIDGET_DRAG_TYPE, draggingWidget } from "../../frame/sidebar/Widgets";
 import { ownWidgetIcon } from "../../frame/widgetIcon";
 import { apps as appsSignal, catalogVersion } from "../../state";
-import { placeWidget, removeFromSidebar, removeFromTopbar, sidebarFull, sidebarWidgets, teamTarget, topbarFull, topbarWidgets } from "../../state/widgets";
+import { placeWidget, removeFromSidebar, removeFromTopbar, sidebarFull, sidebarHere, teamTarget, topbarFull, topbarWidgets } from "../../state/widgets";
 import { canChoose, choiceAsk } from "../../state/widgetOptions";
 import { homeTakesWidgets, homeWidgetsFull, keepWidget, takeWidgetOff, widgetOnHome } from "../../state/homeWidgetsStore";
 import { hasMenubarWidget, menubarChoices, menubarWidgetsFull, wireMenubarPrefs } from "../../state/menubarPrefs";
@@ -80,7 +80,7 @@ function Card({ w, busy, quiet, level: Heading, onAdd }: { w: GalleryWidget; bus
   const onHome = widgetOnHome({ app: w.appId, widget: w.widget });
   const targets = targetsFor(w, {
     teamLayout: !!team, canEditTeam: !!team?.canEdit, sidebarFull: sidebarFull.value,
-    alreadyInSidebar: sidebarWidgets.value.some((x) => x.app === w.appId && x.widget === w.widget && !x.input),
+    alreadyInSidebar: sidebarHere.value.some((x) => x.app === w.appId && x.widget === w.widget && !x.input),
     topbarFull: topbarFull.value,
     alreadyInTopbar: topbarWidgets.value.some((x) => x.app === w.appId && x.widget === w.widget && !x.input),
     menubarFull: menubarWidgetsFull(menubarChoices.value),
@@ -88,7 +88,7 @@ function Card({ w, busy, quiet, level: Heading, onAdd }: { w: GalleryWidget; bus
     home: homeTakesWidgets.value ? { already: !!onHome, full: homeWidgetsFull.value } : undefined,
   });
   const inTopbar = topbarWidgets.value.find((x) => x.app === w.appId && x.widget === w.widget && !x.input);
-  const inSidebar = sidebarWidgets.value.find((x) => x.app === w.appId && x.widget === w.widget && !x.input);
+  const inSidebar = sidebarHere.value.find((x) => x.app === w.appId && x.widget === w.widget && !x.input);
   const does = inPlaceLine(w.preview);
   const pre = prerequisite(w);
   // "Already there" is said by the "In your sidebar" mark and by each place's own Remove in its menu, not as one more place.

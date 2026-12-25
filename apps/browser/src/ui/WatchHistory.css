@@ -1,0 +1,41 @@
+/* How a watched page changed over time (WatchHistory.tsx). Tokens only. */
+.wh { display: flex; flex-direction: column; gap: var(--sp-4); container: watch-history / inline-size; }
+.wh p { margin: 0; }
+.wh-back { margin-block-end: calc(-1 * var(--sp-2)); margin-inline-start: calc(-1 * var(--sp-2)); }
+.wh-days { display: flex; flex-direction: column; }
+/* The day stands beside its changes; one line runs through all of them. */
+.wh-days section { display: grid; grid-template-columns: 8.5em minmax(0, 1fr); gap: var(--sp-3); }
+.wh-days h2 { margin: 0; padding-block-start: var(--sp-15); color: var(--muted); font-size: var(--fs-sm); font-weight: var(--fw-medium); }
+.wh-days ol { margin: 0; padding: 0; list-style-type: ""; }
+.wh-step { position: relative; padding-inline-start: var(--sp-5); padding-block-end: var(--sp-3); }
+.wh-step::before { content: ""; position: absolute; inset-block: 0; inset-inline-start: 4px; width: 1px; background: var(--line); }
+.wh-days section:last-child li:last-child::before { inset-block-end: auto; height: 14px; }
+.wh-step::after { content: ""; position: absolute; inset-block-start: 14px; inset-inline-start: 0; width: 9px; height: 9px; box-sizing: border-box; border-radius: var(--r-round); border: 1.5px solid var(--muted); background: var(--ground); }
+.wh-step[data-told]::after { border-color: var(--accent); background: var(--accent); }
+.wh-step[data-base]::after { border-style: dashed; }
+.wh-line { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-05); box-sizing: border-box; width: 100%; padding: var(--sp-15) var(--sp-6) var(--sp-15) var(--sp-2); border: 0; border-radius: var(--r-md); background: none; color: inherit; font: inherit; text-align: start; }
+button.wh-line:hover { background: var(--hover); }
+.wh-say { overflow-wrap: anywhere; }
+.wh-step[data-base] .wh-say { color: var(--muted); }
+.wh-meta { color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+.wh-chev { position: absolute; inset-inline-end: var(--sp-2); inset-block-start: var(--sp-2); color: var(--muted); }
+.wh-line[aria-expanded="true"] .wh-chev { transform: scaleY(-1); }
+.wh-more { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-2); padding: var(--sp-1) var(--sp-2) var(--sp-2); }
+.wh-more > .btn { margin-inline-start: calc(-1 * var(--sp-2)); }
+.wh-changes { display: flex; flex-direction: column; gap: var(--sp-15); width: 100%; margin: 0; padding: 0; list-style-type: ""; }
+.wh-changes li { display: grid; grid-template-columns: 5.5em minmax(0, 1fr); gap: var(--sp-2); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.wh-kind { color: var(--muted); }
+.wh del, .wh-changes [data-kind="gone"] > :last-child { color: var(--muted); text-decoration: line-through; }
+.wh ins { border-radius: var(--r-xs); background: var(--sel); color: var(--ink); text-decoration: none; padding-inline: var(--sp-05); }
+.wh-compare { display: flex; flex-direction: column; gap: var(--sp-3); padding: var(--sp-3); border: 1px solid var(--line); border-radius: var(--c-card-r, var(--r-md)); }
+.wh-compare > .btn { align-self: flex-start; }
+.wh-pick { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--sp-2) var(--sp-3); }
+.wh-pick > div { flex: 1 1 12em; min-width: 0; }
+.wh-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-2) var(--sp-4); padding-block-start: var(--sp-3); border-block-start: 1px solid var(--line); font-size: var(--fs-sm); }
+.wh-foot p { flex: 1 1 20em; }
+@container watch-history (max-width: 520px) {
+  .wh-days section { grid-template-columns: minmax(0, 1fr); gap: var(--sp-1); }
+  .wh-changes li { grid-template-columns: minmax(0, 1fr); gap: 0; }
+}
+@media (prefers-contrast: more) { .wh del, .wh-changes [data-kind="gone"] > :last-child { color: var(--ink); } }
+@media (forced-colors: active) { .wh-step::before { background: CanvasText; } .wh ins { border-bottom: 1px solid CanvasText; } .wh-step[data-told]::after { background: Highlight; } }

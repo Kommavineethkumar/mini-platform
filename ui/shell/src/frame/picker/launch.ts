@@ -56,7 +56,7 @@ export function launcher(d: LaunchDeps) {
   /** The same, with the action's own form first when something it needs is missing. */
   const runOrFill = (a: ActionInfo, title: string, icon: string | undefined, input: Record<string, unknown> | undefined) => {
     const fields = schemaToFields(a.input), values = formOf(fields, input);
-    if (lacks(fields, values)) push({ kind: "form", title, icon, appId: a.appId, note: a.description, fields, values, submit: title, done: (given) => runAction(a, { ...unasked(input, fields), ...given }) });
+    if (lacks(fields, values)) push({ kind: "form", title, icon, appId: a.appId, note: a.description, fields, values, submit: title, done: (given) => { runAction(a, { ...unasked(input, fields), ...given }); } });
     else runAction(a, input ?? {});
   };
 
@@ -73,14 +73,14 @@ export function launcher(d: LaunchDeps) {
     };
     if (!c.arguments?.length) { if (c.mode === "run") runOrFill(a!, c.title, c.icon, c.input); else go({}); return; }
     const values: FormValues = Object.fromEntries(fields.map((f) => [f.key, c.input?.[f.key] === undefined ? "" : String(c.input[f.key])]));
-    const first = fields[0]!;
+    const first = fields[0];
     if (rest) values[first.key] = first.type === "enum" ? first.options?.find((o) => o.label.toLowerCase().startsWith(rest.toLowerCase()))?.value ?? "" : rest;
     // Typed after its alias, with nothing else needed: it runs at once.
     if (rest && !lacks(fields, values)) {
       const ready = coerceInput(fields, values);
       if (!Object.keys(ready.errors).length) { go(ready.input); return; }
     }
-    push({ kind: "form", title: c.title, icon: c.icon, appId, note: c.subtitle, fields, values, submit: c.title, done: go });
+    push({ kind: "form", title: c.title, icon: c.icon, appId, note: c.subtitle, fields, values, submit: c.title, done: (given) => { go(given); } });
   };
 
   /** A command of the person's own. One made for them says what it does and asks, the first time (CONTRACT § 3.17). */
@@ -153,16 +153,16 @@ export function launcher(d: LaunchDeps) {
     /** What the person may set on a row: pin, own word, key, hide; edit and delete for a command of their own. */
     rowActions: (it: PaletteItem, more: { flipPin: () => void; pinned: boolean; hidden: () => void; setKey?: () => void }): RowAction[] => {
       if (!isPinnable(it)) return [];
-      const section = "Your launcher", data = launchOf(it);
+      const section = "Your command bar", data = launchOf(it);
       const out: RowAction[] = [
         { id: "pin", section, title: more.pinned ? "Unpin from the top" : "Pin to the top", icon: "pin", key: PIN_KEY, run: more.flipPin },
         ...wordActions(it.title, { row: it.id }, d.words()),
         ...(more.setKey ? [{ id: "key", section, title: "Set a keyboard shortcut", icon: "keyboard", run: more.setKey }] : []),
       ];
-      if (data?.from !== "own") return [...out, { id: "hide", section, title: "Hide from the launcher", icon: "eyeoff", run: () => { void d.change({ do: "hide", row: it.id }).then((no) => { if (no) d.notice(no); else more.hidden(); }); } }];
+      if (data?.from !== "own") return [...out, { id: "hide", section, title: "Hide from the command bar", icon: "eyeoff", run: () => { void d.change({ do: "hide", row: it.id }).then((no) => { if (no) d.notice(no); else more.hidden(); }); } }];
       return [...out,
         { id: "edit", section, title: "Edit this command", icon: "edit", run: () => push(commandPlace(data.own, d.settings.commands, d.change, pop, d.words().words, d.actions)) },
-        { id: "remove", section, title: "Delete this command", icon: "trash", danger: true, run: () => push({ kind: "ask", title: it.title, icon: "trash", danger: true, sentence: `Delete “${it.title}” from your launcher?`, submit: "Delete it", done: () => { void d.change({ do: "remove", id: data.own.id }).then((no) => { pop(); if (no) d.notice(no); }); } }) },
+        { id: "remove", section, title: "Delete this command", icon: "trash", danger: true, run: () => push({ kind: "ask", title: it.title, icon: "trash", danger: true, sentence: `Delete “${it.title}” from your command bar?`, submit: "Delete it", done: () => { void d.change({ do: "remove", id: data.own.id }).then((no) => { pop(); if (no) d.notice(no); }); } }) },
       ];
     },
   };

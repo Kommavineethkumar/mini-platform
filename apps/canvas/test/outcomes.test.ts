@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { linksOf, madeFrom, readBoard, standing, type LinkEntry } from "../src/boardTasks";
 import type { Ask, Author, Reply, ThreadId, ThreadView } from "../src/feedback";
 import type { ShapeId } from "../src/model";
-import { countWords, madeTasks, outcomesText, plainWords, questionsOf, questionWords, taskRows, tooLong, MESSAGE_BYTES } from "../src/outcomes";
+import { ALL_DONE, countWords, madeTasks, outcomesText, plainWords, questionsOf, questionWords, taskRows, tooLong, MESSAGE_BYTES } from "../src/outcomes";
 import { sessionId, type Session } from "../src/workshop";
 
 const asha: Author = { id: "u_a", name: "Asha" }, ben: Author = { id: "u_b", name: "Ben" }, cleo: Author = { id: "u_c", name: "Cleo" };
@@ -35,7 +35,7 @@ describe("the tasks", () => {
     const one = links(link("s:1", "t1", "Write")), two = links(link("s:1", "t1", "Write"), link("s:2", "t2", "Check"));
     const at = (c: string) => read([{ id: "t1", title: "Write", columnId: c }, { id: "t2", title: "Check", columnId: c }], ["t1", "t2"]);
     expect([countWords(rows(one, at("todo")), [], null), countWords(rows(one, at("done")), [], null), countWords(rows(two, at("done")), [], null)])
-      .toEqual(["1 task, not done yet.", "The one task is done.", "All 2 tasks done."]);
+      .toEqual(["1 task, not done yet.", "Everything that came of this board is done.", "Everything that came of this board is done."]);
   });
   it("has a workshop’s follow-ups too, once each, and only those that were published", () => {
     const s = (by: Author, state: "published" | "publishing"): Session => ({ kind: "workshop", id: state === "published" ? "aaaaaaaaaaaa" : "bbbbbbbbbbbb", title: "Pick one", facilitator: by, stage: state === "published" ? "published" : "decide", opened: { collect: 1, vote: 1, decide: 1, ...(state === "published" ? { published: 1 } : {}) }, voters: 1,
@@ -44,6 +44,25 @@ describe("the tasks", () => {
     const made = madeTasks(links(link("s:1", "t1", "Write")), on("s:1"), [asha, cleo].map((by, i) => ({ id: sessionId(by.id), value: s(by, i ? "publishing" : "published"), seq: 1, by: by.id, at: 1 })));
     expect(made).toEqual([{ task: "t1", title: "Write", from: { is: "shape", shape: "s:1" } }, { task: "w1", title: "Tell sales", from: { is: "workshop", name: "Pick one", was: "Ben" } }]);
   });
+});
+
+it("says that everything is done only when nothing waits, nothing is unknown and nothing is missing from the list", () => {
+  const done = rows(links(link("s:1", "t1", "Write"), link("s:2", "t2", "Check")), read([{ id: "t1", title: "Write", columnId: "done" }, { id: "t2", title: "Check", columnId: "done" }], ["t1", "t2"]));
+  const waits = questionsOf([thread(2, "@Ben is 12 right?", { ask: ask(ben) })]), over = questionsOf([thread(4, "@Cleo when", { ask: ask(cleo) }, [reply(2, cleo, "Monday")])]);
+  expect(countWords(done, over, null)).toBe(ALL_DONE);
+  expect(countWords(done, waits, null)).toBe("All 2 tasks done. 1 question waits for Ben.");
+  expect(countWords(done, over, null, false)).toBe("All 2 tasks done. No question waits for an answer.");
+  expect(countWords([], over, null)).toBe("No question waits for an answer.");
+  expect(countWords(rows(links(link("s:1", "t1", "Write"), link("s:2", "t2", "Check")), read([{ id: "t1", title: "Write", columnId: "done" }], ["t1"])), [], null)).not.toBe(ALL_DONE);
+  expect(outcomesText("Launch", done, over).split("\n")[1]).toBe(ALL_DONE);
+});
+
+it("says in the text which frames are agreed, which are open, and what nothing came of", () => {
+  const f = (name: string, state: "agreed" | "ready", changed = false) => ({ frame: name as ShapeId, name, state, changed, who: "You", at: 1 });
+  expect(outcomesText("Launch", [], [], { frames: [f("Pricing", "agreed"), f("Dates", "ready"), f("Plan", "agreed", true)], leads: [{ key: "s:1" as ShapeId, title: "Yearly discount", votes: 3, workshop: null, input: { title: "" } }] })).toBe([
+    "What came of the canvas Launch", "1 of 3 frames agreed.", "", "Nothing came of these yet", "- Yearly discount. 3 votes.",
+    "", "Agreed frames", "- Pricing", "", "Frames still open", "- Dates. Ready to look at.", "- Plan. Changed since agreed.",
+  ].join("\n"));
 });
 
 describe("the questions", () => {

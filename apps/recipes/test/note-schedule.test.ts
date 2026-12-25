@@ -80,7 +80,7 @@ describe("recipes.note.schedule.v1", () => {
     expect(rec.steps.map((s) => [s.action, s.status, s.error ?? ""])).toEqual([
       ["notes.list.v1", "ok", ""],
       ["notes.create.v1", "skipped", "it asks you first, and was not confirmed for this run"],
-      ["mail.send.v1", "skipped", "external steps need Full mode"],
+      ["mail.send.v1", "skipped", "a step that sends something out needs “Run every step”"],
     ]);
     expect(rec).toMatchObject({ via: "schedule", text: "Three lines.", routineId: id });
     const kept = parseRuns(await worker["recipes.note.runs.v1"]({ noteId: "n_abc" }, ctx), parseRecipeRun);

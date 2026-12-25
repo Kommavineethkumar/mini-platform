@@ -99,7 +99,7 @@ function keepPictures(add: Record<string, { src: string; of: string }>, now: num
   if (!Object.keys(add).length) return;
   const next = { ...deskPictures.peek() };
   for (const [k, p] of Object.entries(add)) next[k] = { src: p.src, at: now, of: p.of };
-  const keys = Object.keys(next).sort((a, b) => next[b]!.at - next[a]!.at);
+  const keys = Object.keys(next).sort((a, b) => next[b].at - next[a].at);
   for (const k of keys.slice(PICTURE_LIMIT)) delete next[k];
   deskPictures.value = next;
 }

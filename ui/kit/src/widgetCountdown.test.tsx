@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { applyFrameHidden, countedDown, countedText, countsDownTo, leftText, sampleNow, WidgetBody, WidgetCard, type WgData } from "./index";
+import { passedText, untilText } from "./widgetCountdown";
 
 const NOW = 1_800_000_000_000, MIN = 60_000;
 const focus = (min = 12, over: Partial<WgData> = {}): WgData => ({ kind: "progress", subtitle: `${min} min left`, progress: { value: 25 - min, max: 25, label: `${min} min left` }, endsAt: NOW + min * MIN, ...over });
@@ -41,6 +42,27 @@ describe("the time left, from the clock", () => {
   });
 });
 
+describe("a row that counts", () => {
+  const rows = (items: WgData["items"]): WgData => ({ kind: "list", items });
+  it("says how long until it comes, and from a day on the days on the calendar", () => {
+    const at = (d: number, h: number, m = 0) => new Date(2026, 9, d, h, m).getTime(), now = at(24, 10);
+    expect([at(24, 10, 12), at(24, 12, 5), at(24, 10) + 30_000, at(24, 10), at(25, 9), at(26, 9), at(26, 1), at(31, 10)].map((t) => untilText(t, now))).toEqual(["12 min", "2 h 5 min", "30 sec", "Now", expect.stringMatching(/^2[34] h$/), "2 days", "2 days", "7 days"]);
+    expect([0, 65_000, 3_725_000].map(passedText)).toEqual(["0:00", "1:05", "1:02:05"]);
+  });
+  it("is kept from the clock, down or up, and leaves the others alone", () => {
+    const d = rows([{ title: "Tea", badge: "5 min", endsAt: NOW + 5 * MIN }, { title: "Stopwatch", badge: "0:00", since: NOW }, { title: "Eggs", badge: "Paused" }]);
+    expect(countedDown(d, NOW + 2 * MIN).items?.map((r) => r.badge)).toEqual(["3 min", "2:00", "Paused"]);
+    expect(countedDown(d, NOW + 6 * MIN).items?.[0]?.badge).toBe("Now");
+    const still = rows([{ title: "Eggs", badge: "Paused" }]);
+    expect(countedDown(still, NOW)).toBe(still);
+  });
+  it("in a gallery stands still, with its time moved to today", () => {
+    const d = sampleNow({ ...rows([{ title: "Tea", badge: "5 min", subtitle: "Every day", endsAt: 5 * MIN }]), updatedAt: MIN }, NOW);
+    expect(d.items?.[0]).toMatchObject({ badge: "5 min", subtitle: expect.stringMatching(/ · Every day$/) });
+    expect(d.items?.[0]).not.toHaveProperty("endsAt");
+  });
+});
+
 describe("a widget on the page", () => {
   let root: HTMLElement;
   const show = (d: WgData) => act(() => { render(<WidgetBody data={d} />, root); });
@@ -49,6 +71,14 @@ describe("a widget on the page", () => {
   afterEach(() => { act(() => { render(null, root); applyFrameHidden(false); }); root.remove(); vi.useRealTimers(); });
   const said = () => root.querySelector(".wv-cap")?.textContent;
 
+  it("a stopwatch in a row moves each second, a reminder's row says its time and moves each minute", () => {
+    show({ kind: "list", items: [{ title: "Stopwatch", since: NOW - 300 }, { title: "Tea", subtitle: "Every day", endsAt: NOW + 5 * MIN }] });
+    const badges = () => [...root.querySelectorAll(".wv-badge")].map((b) => b.textContent);
+    expect(badges()).toEqual(["0:00", "5 min"]);
+    pass(700); expect(badges()).toEqual(["0:01", "5 min"]);
+    pass(MIN); expect(badges()).toEqual(["1:01", "4 min"]);
+    expect(root.querySelectorAll(".wv-sub")[0]?.textContent).toMatch(/\d:\d\d.* · Every day$/);
+  });
   it("counts by the minute, by the second in the last one, and stops", () => {
     show(focus(3));
     expect(said()).toBe("3 min left");

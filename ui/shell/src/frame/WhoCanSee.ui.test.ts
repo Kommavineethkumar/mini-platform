@@ -101,23 +101,24 @@ describe("who can see this", () => {
     contexts.value = tree("admin");
     const people = [P("u_me", "Ben", "admin"), P("u_vic", "Vic", "viewer"), P("u_cal", "Cal", "member")];
     portal.answers["workspaces/ws/members"] = { members: people };
-    portal.org = (method, path, body) => { const id = body?.userId ?? path.split("/").at(-1), at = people.findIndex((p) => p.userId === id); if (method === "DELETE") people.splice(at, 1); else if (at < 0) people.push(P("u_cal", "Cal", body?.role ?? "")); else people[at].role = body?.role ?? ""; };
+    portal.org = (method, path, body) => { const id = body?.userId ?? path.split(/[/?]/).at(method === "DELETE" ? 3 : -1), at = people.findIndex((p) => p.userId === id); if (method === "DELETE") people.splice(at, 1); else if (at < 0) people.push(P("u_cal", "Cal", body?.role ?? "")); else people[at].role = body?.role ?? ""; };
     const pick = async (who: string, row: string) => { await click(button(`Change what ${who} can do`)); await click([...document.querySelectorAll<HTMLElement>("[role=menuitem]")].find((e) => e.textContent === row)); await flush(60); };
     await open();
     expect(button("Change what Ben can do")).toBeUndefined();
     expect(button("Change what Olga can do")).toBeUndefined();
     await pick("Vic", "Let Vic change things here");
-    expect(portal.sent).toEqual([{ path: "POST workspaces/ws/members", body: { userId: "u_vic", role: "member" } }]);
+    expect(portal.sent).toEqual([{ path: "POST workspaces/ws/members", body: { userId: "u_vic", role: "member", from: "viewer" } }]);
     await vi.waitFor(() => expect(group("Can look, not change it")).toEqual([]));
     expect(toasts.value.at(-1)).toMatchObject({ text: "Vic can change things in Design now", action: "Undo" });
     await act(async () => { toasts.value.at(-1)?.onAction?.(); }); await flush(60);
     await vi.waitFor(() => expect(group("Can look, not change it")).toEqual(["VicViewer in Design"]));
+    expect(portal.sent.at(-1)?.body).toEqual({ userId: "u_vic", role: "viewer", from: "member" });
     // Taking somebody out asks first.
     await pick("Cal", "Take Cal out of Design…");
     expect(portal.sent).toHaveLength(2);
     expect(confirmDlg.value).toMatchObject({ title: "Take Cal out of Design?", danger: true });
     await act(async () => { await confirmDlg.value?.run(); }); await flush(60);
-    expect(portal.sent.at(-1)).toEqual({ path: "DELETE workspaces/ws/members/u_cal", body: undefined });
+    expect(portal.sent.at(-1)).toEqual({ path: "DELETE workspaces/ws/members/u_cal?from=member", body: undefined });
     await vi.waitFor(() => expect(dialog()?.textContent).not.toContain("Cal"));
     confirmDlg.value = null;
   });

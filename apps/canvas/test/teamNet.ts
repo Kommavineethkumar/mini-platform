@@ -135,7 +135,7 @@ export function fakeCollab(scope: CollabScope, net: ReturnType<typeof relay>) {
   const kv = fakeKv();
   const host: CollabHost = { kv: kv as unknown as CollabHost["kv"], scope: () => cur, onScope(cb) { subs.add(cb); return () => { subs.delete(cb); }; }, workspace: () => cur.workspaceId, appId: () => "dev.mini.canvas" };
   const collab: MiniCollab = {
-    scope: () => cur, onScope: host.onScope,
+    scope: () => cur, teamScope: () => cur, onScope: host.onScope,
     room: ((name: string, opts: CollabRoomOptions<unknown> = {}) => createCollabRoom(host, name, cur.kind === "personal" || opts.scope === "personal" ? opts : { ...opts, driver: net.driver })) as MiniCollab["room"],
     setMode: vi.fn(),
   };

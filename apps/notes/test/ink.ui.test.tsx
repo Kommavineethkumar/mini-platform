@@ -92,7 +92,7 @@ describe("Notes answers Circle it", () => {
     expect(editor().value).toBe("Plan\n\nShip the rail fix.\n\nFerry fares: 14 and 17");
     await act(async () => { await vi.advanceTimersByTimeAsync(800); });
     await tick();
-    expect(apiMocks.update).toHaveBeenCalledWith("n_1", expect.objectContaining({ text: "Plan\n\nShip the rail fix.\n\nFerry fares: 14 and 17" }), expect.anything());
+    expect(apiMocks.update).toHaveBeenCalledWith("n_1", expect.objectContaining({ text: "Plan\n\nShip the rail fix.\n\nFerry fares: 14 and 17" }), expect.anything(), expect.any(Number));
     expect(await call<Answer>("ink.uncut", { token: cut.token })).toEqual({ ok: true });
     expect(editor().value).toBe(PLAN.text);
     expect(await call<Answer>("ink.uncut", { token: cut.token })).toEqual({ ok: false, reason: "Notes no longer has that cut to put back." });

@@ -4,10 +4,14 @@
 // offered. Nothing here installs an app, runs a command or rearranges a workspace the person has not accepted a diff for.
 import { signal } from "@preact/signals";
 import { api, explain } from "../api/client";
-import { emptyLayout } from "./layout";
+import { CORE, emptyLayout } from "./layout";
 import { bundleEnv, savedLayoutFor, savedLayouts } from "./savedLayouts";
 import { activeWorkspaceId, appById, layout, refreshContexts, replaceLayout, status, switchContext, failToast, toast, writeWorkspaceLayout } from "./store";
+import { pageTitle } from "./pages";
 import { exportKit, diffKits, kitAsRecipe, planKit, type KitBody, type KitDeclined, type KitDiff, type KitExportInput, type KitPlan, type KitEnv } from "./workspaceKit";
+
+/** A view of a kit as a person knows it: its app's name, or the page's own. */
+export const viewName = (id: string, view?: string): string => (id === CORE ? pageTitle(view ?? "") : appById.peek().get(id)?.manifest.name ?? id);
 
 /** A kit as the Portal lists it (no body). */
 export interface KitSummary { name: string; description: string; version: number; bytes: number; publishedBy: { name?: string } | null; publishedAt: number }
@@ -149,7 +153,7 @@ export async function checkKitUpdate(workspace: string): Promise<KitUpdate | nul
   const current = await fetchKit(t, adoption.kit, adoption.version).catch(() => null);
   const declined: KitDeclined = { apps: adoption.declined.apps, links: adoption.declined.links, instructions: adoption.declined.instructions };
   return {
-    adoption, latest, available: true, diff: diffKits(current?.body ?? null, latest.body),
+    adoption, latest, available: true, diff: diffKits(current?.body ?? null, latest.body, viewName),
     plan: planKit(latest.body, { workspace: workspace || "workspace", declined }, kitEnv()),
   };
 }

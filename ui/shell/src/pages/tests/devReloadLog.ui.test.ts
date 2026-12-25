@@ -33,7 +33,7 @@ describe("the reload log (pure)", () => {
   });
 });
 
-describe("Settings › Developer › Link a dev app", () => {
+describe("Settings › Advanced › Developer › Link a dev app", () => {
   let root: HTMLElement;
   beforeEach(() => { vi.stubGlobal("fetch", vi.fn(() => new Promise(() => {}))); root = document.createElement("div"); document.body.append(root); });
   afterEach(() => { act(() => render(null, root)); root.remove(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });

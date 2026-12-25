@@ -18,6 +18,13 @@ describe("native page creation", () => {
       project: "local:project-123", engine, visible: false, private: false, agent: false, viewInstance: "browser-view",
     }));
   });
+  it("draws the page's right-click menu itself, except on the agent's own pages", async () => {
+    const at = { url: "https://example.test/", bounds: { x: 0, y: 0, w: 5, h: 5 } };
+    await wv.create(at);
+    expect(create).toHaveBeenLastCalledWith(expect.objectContaining({ pageMenu: true }));
+    await wv.create({ ...at, agent: true });
+    expect(create).toHaveBeenLastCalledWith(expect.objectContaining({ pageMenu: false }));
+  });
   it("returns the host's full answer, falling back to the id from an older SDK", async () => {
     cap.mockResolvedValueOnce({ id: "p2", engine: "chromium", navigationError: "dns" } as never);
     expect(await wv.create({ url: "https://example.test/", bounds: { x: 0, y: 0, w: 5, h: 5 } }))

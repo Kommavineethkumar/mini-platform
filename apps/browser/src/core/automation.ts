@@ -116,10 +116,10 @@ export function remapRef(oldIndex: RefIndex | undefined, oldRef: string, fresh: 
   const before = oldIndex.nodes.filter((n) => same(n, old));
   const after = fresh.filter((n) => same(n, old));
   if (after.length === 0) return null;
-  if (after.length === 1) return after[0]!.ref;
+  if (after.length === 1) return after[0].ref;
   if (after.length !== before.length) return null;
   const at = before.findIndex((n) => n.ref === oldRef);
-  return at >= 0 ? after[at]!.ref : null;
+  return at >= 0 ? after[at].ref : null;
 }
 
 /**

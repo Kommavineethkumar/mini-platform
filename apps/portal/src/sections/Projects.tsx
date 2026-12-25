@@ -4,12 +4,13 @@
 import { useMemo, useRef, useState } from "preact/hooks";
 import { Button, Chip, ChipGroup, LinkButton, Pill, Segmented, SegBar, Stat } from "@mini/kit";
 import * as api from "../portal";
-import { mini, plainError } from "../host";
+import { appsAt, mini, plainError } from "../host";
 import { ImportProjectDialog } from "./ProjectMove";
-import { EmptyState, LoadingRows, MoreMenu, Note, Page, QuietSelect, SearchBox, toast, useDebounced, useResource, PageHead } from "../kitx";
+import { EmptyState, LoadingRows, MoreMenu, Note, Page, QuietSelect, SaysFound, SearchBox, toast, useDebounced, useResource, PageHead } from "../kitx";
 import { useChoice } from "../choice";
 import { emptyBoardRow } from "../emptyBoard";
 import { Fold } from "../fold";
+import { appsIn } from "../itemDiscussions";
 import { useSession, type Session } from "../session";
 import { HEALTH_KIND, HEALTH_LABEL, STATUS_KIND, STATUS_LABEL, boardContext, dueText, filterRows, isClosed, isoDay, rollupProjects, scopeCounts, sortRows, summaryMap, tasksOf, totals, type ProjectRow, type RowScope, type RowSort } from "../projects";
 import { bare, fmtDate, plural } from "../util";
@@ -30,10 +31,20 @@ export const TEAMBOARD_APP = "dev.mini.teamboard";
 /**
  * Open the Team board for a project (or a workspace's own board), or for one task. The board opens in the project's
  * own workspace (owner decision 2): the shell switches there first when the person is somewhere else.
+ * A new team often does not have the board yet: it says so by name, with the way to get it.
  */
-export function openBoard(s: Session, where: { workspaceId: string; projectId?: string | null; task?: string; name?: string }) {
+export async function openBoard(s: Session, where: { workspaceId: string; projectId?: string | null; task?: string; name?: string }) {
   try {
     const context = boardContext(s.account, s.org.id, where.workspaceId, where.projectId);
+    // Not known (an older Mini, a host that does not answer): opened as before, and Mini says what it says.
+    const apps = await appsAt(context).then(appsIn, () => null), board = apps?.get(TEAMBOARD_APP);
+    if (apps && !board?.on) {
+      // Its settings page is only for an app that is here; one that is not shows among those to get.
+      const params = board ? { appId: TEAMBOARD_APP } : { tab: "apps", show: TEAMBOARD_APP };
+      toast(board ? "The Board app is turned off here." : "The Board app is not installed yet.", "error",
+        { label: board ? "Show it in the Library" : "Get Board", run: () => mini.ui.openView({ app: "core", view: "library", params }) });
+      return;
+    }
     mini.ui.openView({ app: TEAMBOARD_APP, view: "main", context, params: { account: s.account, org: bare(s.org.id), workspace: bare(where.workspaceId), project: where.projectId ? bare(where.projectId) : undefined, task: where.task } });
   } catch {
     toast("Board could not be opened. Check that it is installed for this workspace.", "error");
@@ -129,6 +140,7 @@ function ScopedProjects({ session: s }: { session: Session }) {
   const newProject = <Button kind="primary" icon="plus" onClick={() => setStarting(true)}>New project</Button>;
   // With no project yet, the empty page has the button.
   const startsHere = places.length > 0 && all.length > 0;
+  const bareYet = all.length === 0 && !loadingCounts && !tasks.error && !lost.length;
   const inCards = view === "cards" && rows.length > 0;
   const live = rows.filter((r) => r.status !== "archived");
   const archived = rows.filter((r) => r.status === "archived");
@@ -145,28 +157,30 @@ function ScopedProjects({ session: s }: { session: Session }) {
         </div>} />
       <WriteUpProjects from={writable ? writeFrom : null} onClose={() => setWriteFrom(null)} input={{
         rows, filter: { scope, q: typed, workspace: s.org.workspaces.find((w) => ws && bare(w.id) === bare(ws))?.name }, manyWorkspaces,
-        tasks: tasks.data ?? null, stale: !!tasks.error, unread: { details: extra.data?.unread ?? [], rollups: summaries.data?.unread ?? [] }, today,
+        tasks: tasks.data ?? null, stale: !!tasks.error || s.offline, unread: { details: extra.data?.unread ?? [], rollups: summaries.data?.unread ?? [] }, today,
       }} />
       {s.nav.params.project && openKey?.key === s.nav.params.project && !open && <ProjectUnavailable id={s.nav.params.project} onChanged={notices.reload} />}
       {/* The tasks can still name a board the tree leaves out. */}
       {linked && !open && (!missingTaskList || !!tasks.error) && <WorkspaceUnavailable id={linked} onChanged={notices.reload} />}
 
-      <div class="portal-stats" aria-live="polite" aria-atomic="true">
+      {/* Nothing to count, order or search before there is a project: the page is its one next step. */}
+      {!bareYet && <div class="portal-stats" aria-live="polite" aria-atomic="true">
         <StatCard n={sum.open} label="Open tasks" loading={unknownTotals} />
         {/* The other counts show only when they say something: a zero is not news. How many projects need attention is on their chip. */}
         {!unknownTotals && sum.overdue > 0 && <StatCard n={sum.overdue} label="Overdue" loading={false} tone="danger" />}
         {!missingTaskList && sum.mineOpen > 0 && <StatCard n={sum.mineOpen} label="Assigned to you" loading={false} />}
-      </div>
+      </div>}
 
-      {tasks.error && <Note icon="warn" action={<Button size="sm" onClick={() => tasks.reload()}>Try again</Button>}>Task counts are not available right now: {plainError(tasks.error)}</Note>}
-      {!!extra.data?.unread.length && <Note icon="warn" action={<Button size="sm" disabled={extra.loading} onClick={() => void extra.reload()}>Retry project details</Button>}>
+      {/* "You are offline" over the page says both already. */}
+      {tasks.error && !s.offline && <Note icon="warn" action={<Button size="sm" onClick={() => tasks.reload()}>Try again</Button>}>Task counts are not available right now: {plainError(tasks.error)}</Note>}
+      {!!extra.data?.unread.length && !s.offline && <Note icon="warn" action={<Button size="sm" disabled={extra.loading} onClick={() => void extra.reload()}>Retry project details</Button>}>
         Some project details couldn’t be loaded. Project names and available details are still shown.
       </Note>}
 
-      <div class="portal-toolbar" role="search">
+      {!bareYet && <div class="portal-toolbar" role="search">
         <Segmented<View> label="View" items={[{ value: "cards", label: "Cards" }, { value: "roadmap", label: "Roadmap" }]} value={view} onChange={setView} />
         <SearchBox value={q} onInput={setQ} placeholder="Search projects" page />
-      </div>
+      </div>}
       {chips.length > 1 && <ChipGroup label="Show">
         {chips.map((c) => <Chip key={c.value} pressed={scope === c.value} count={counts[c.value]} onClick={() => setScope(c.value)}>{c.label}</Chip>)}
       </ChipGroup>}
@@ -176,14 +190,15 @@ function ScopedProjects({ session: s }: { session: Session }) {
         {ordered && <QuietSelect label="Sort projects" value={sort} set={sort !== "attention"} words={(name) => (manyWorkspaces ? name.charAt(0).toLowerCase() + name.slice(1) : name)} options={SORTS} onChange={setSort} />}
         {filterSet && <LinkButton tone="muted" onClick={() => { setWs(""); if (ordered) setSort("attention"); }}>Clear</LinkButton>}
       </fieldset>}
-      {typed.trim() !== "" && all.length > 0 && <p class="muted" role="status" style={{ margin: "0 0 var(--sp-2)", fontSize: "var(--fs-sm)" }}><span class="num">{rows.filter((r) => r.kind === "project").length}</span> of {plural(all.filter((r) => r.kind === "project").length, "project")}</p>}
+      <SaysFound text={all.length > 0 && (typed.trim() || ws || scope !== "all") ? foundWords(rows) : ""} />
+      {typed.trim() !== "" && all.length > 0 && <p class="muted" style={{ margin: "0 0 var(--sp-2)", fontSize: "var(--fs-sm)" }}><span class="num">{rows.filter((r) => r.kind === "project").length}</span> of {plural(all.filter((r) => r.kind === "project").length, "project")}</p>}
 
       <Panel shows={view}>
       {!inCards && lost.length > 0 && (
         <List class="portal-list" aria-label="Projects you lost access to"><NoticeItems list={lost} onChanged={notices.reload} /></List>
       )}
       {loadingCounts && all.length === 0 ? <LoadingRows rows={4} /> : all.length === 0 ? (
-        <EmptyState icon="kanban" title="No projects yet" sub={places.length ? "Start one, then add the people who work on it." : s.isAdmin ? "A project lives in a workspace, so make that first." : "You have not been added to a project. A workspace admin can add you."}
+        <EmptyState icon="kanban" title="No projects yet" sub={places.length ? "Start one. Everyone in its workspace can open it." : s.isAdmin ? "A project lives in a workspace, so make that first." : s.org.workspaces.length ? "A workspace admin can start one, and it shows up here." : "You are not in a workspace yet. An admin can add you to one."}
           action={places.length ? newProject : s.isAdmin ? <Button kind="primary" onClick={() => s.go("adminws")}>Make a workspace</Button> : undefined} />
       ) : rows.length === 0 ? (
         <EmptyState icon="filter" title="No projects match" sub="Clear the search or show all projects." action={<Button onClick={() => { setQ(""); setScope("all"); setWs(""); }}>Show all projects</Button>} />
@@ -208,6 +223,13 @@ function ScopedProjects({ session: s }: { session: Session }) {
     </Page>
   );
 }
+
+/** What a search or a filter left, for the ear: a board of a workspace is not a project. */
+const foundWords = (rows: readonly ProjectRow[]): string => {
+  const boards = rows.filter((r) => r.kind !== "project").length, projects = rows.length - boards;
+  const words = [projects && plural(projects, "project"), boards && plural(boards, "workspace board")].filter(Boolean).join(" and ");
+  return words ? `${words} found` : "No projects match";
+};
 
 /** What the page holds, with the number in words rather than a bare count beside the line. */
 export const projectsLine = (n: number) => `${n ? `${plural(n, "project")}. ` : ""}Progress, overdue work and what is yours, across every project you can see.`;

@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><title>Car and bike</title>
+<g>
+<defs>
+  <linearGradient id="vehicles-back" gradientUnits="userSpaceOnUse" x1="32" y1="8" x2="32" y2="58">
+    <stop offset="0" stop-color="#FF7455"/>
+    <stop offset="1" stop-color="#AF2E0F"/>
+  </linearGradient>
+</defs>
+<path d="M22 8H42A9 9 0 0 1 50.5 14L56 30V54A4 4 0 0 1 52 58H48A4 4 0 0 1 44 54V50H20V54A4 4 0 0 1 16 58H12A4 4 0 0 1 8 54V30L13.5 14A9 9 0 0 1 22 8Z" fill="url(#vehicles-back)"/>
+</g>
+<g>
+<defs>
+  <linearGradient id="vehicles-body" gradientUnits="userSpaceOnUse" x1="26" y1="26" x2="34" y2="52">
+    <stop offset="0" stop-color="#FFC9BC"/>
+    <stop offset="1" stop-color="#FF7455"/>
+  </linearGradient>
+</defs>
+<rect x="4" y="26" width="56" height="26" rx="9" fill="url(#vehicles-body)"/>
+</g>
+<g>
+<path d="M23 14H41A5 5 0 0 1 45.7 17.400L48 24H16L18.3 17.400A5 5 0 0 1 23 14Z" fill="#FFFFFF"/>
+<circle cx="16" cy="39" r="5" fill="#FFFFFF"/>
+<circle cx="48" cy="39" r="5" fill="#FFFFFF"/>
+</g>
+</svg>

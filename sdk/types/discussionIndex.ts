@@ -28,6 +28,19 @@ export interface Decision {
 /** The most decisions one item keeps, so that its entry stays small. */
 export const DECISIONS_MAX = 5;
 
+/** A task somebody made from a message. The board is what is true: only which task it is stands here, not what it says. */
+export interface TaskFrom {
+  /** The message's id. */
+  id: string;
+  /** The task's id on the Portal. */
+  task: string;
+  /** Who made it, and when. */
+  by: Actor;
+  at: number;
+}
+/** The most tasks one item remembers the message of. The newest stay; an older one is still on the board. */
+export const TASKS_MAX = 20;
+
 export interface DiscussionEntry extends SharedItem {
   /** Its id in the index. */
   id: string;
@@ -46,6 +59,8 @@ export interface DiscussionEntry extends SharedItem {
   done?: { by: Actor; from: Actor; at: number; /** The agent that said so for them. */ via?: string };
   /** What was agreed, newest first; at most `DECISIONS_MAX`. */
   decided?: Decision[];
+  /** The tasks made from its messages, newest first; at most `TASKS_MAX`. */
+  tasks?: TaskFrom[];
   /** The entry's place in the room, for `ifSeq`. */
   seq: number;
 }
@@ -82,6 +97,18 @@ function parseDecided(raw: unknown): Decision[] {
 }
 const newestFirst = (list: Decision[]): Decision[] => list.sort((a, b) => b.at - a.at || b.seq - a.seq || (a.id < b.id ? -1 : 1));
 
+/** Newest first, each task once, no more than are kept. */
+function keptTasks(list: readonly TaskFrom[]): TaskFrom[] {
+  const seen = new Map<string, TaskFrom>();
+  for (const x of list) if (!seen.has(x.task)) seen.set(x.task, x);
+  return [...seen.values()].sort((a, b) => b.at - a.at || (a.task < b.task ? -1 : 1)).slice(0, TASKS_MAX);
+}
+const parseTasks = (raw: unknown): TaskFrom[] => keptTasks((Array.isArray(raw) ? raw.slice(0, TASKS_MAX * 4) : []).flatMap((x) => {
+  if (!isObj(x) || typeof x.id !== "string" || !ID.test(x.id) || typeof x.task !== "string" || !ID.test(x.task)) return [];
+  const by = actor(x.by, x.byName), at = past(x.at);
+  return by && at !== null ? [{ id: x.id, task: x.task, by, at }] : [];
+}));
+
 /** An index entry as a teammate wrote it, or null when any part that matters is not usable. */
 export function parseEntry(e: Pick<CoreEntry, "id" | "value" | "seq">): DiscussionEntry | null {
   const v = e.value;
@@ -93,7 +120,7 @@ export function parseEntry(e: Pick<CoreEntry, "id" | "value" | "seq">): Discussi
   if (lastSeq === null || n === null || lastAt === null || !last) return null;
   const r = isObj(v.resolved) ? v.resolved : null, w = isObj(v.with) ? v.with : null;
   const rBy = r && actor(r.by, r.byName), rAt = r && time(r.at), rVia = r ? viaName(r.via) : undefined;
-  const decided = parseDecided(v.decided);
+  const decided = parseDecided(v.decided), tasks = parseTasks(v.tasks);
   const wTo = w && actor(w.to, w.toName), wBy = w && actor(w.by, w.byName), wAt = w && time(w.at), wVia = w ? viaName(w.via) : undefined;
   const f = isObj(v.done) ? v.done : null, fBy = f && actor(f.by, f.byName), fFrom = f && actor(f.from, f.fromName), fAt = f && time(f.at), fVia = f ? viaName(f.via) : undefined;
   return {
@@ -103,6 +130,7 @@ export function parseEntry(e: Pick<CoreEntry, "id" | "value" | "seq">): Discussi
     ...(wTo && wBy && wAt !== null ? { with: { to: wTo, by: wBy, at: wAt, ...(wVia ? { via: wVia } : {}) } } : {}),
     ...(fBy && fFrom && fAt !== null ? { done: { by: fBy, from: fFrom, at: fAt, ...(fVia ? { via: fVia } : {}) } } : {}),
     ...(decided.length ? { decided } : {}),
+    ...(tasks.length ? { tasks } : {}),
   };
 }
 
@@ -117,6 +145,7 @@ export function entryValue(e: DiscussionEntry): Record<string, unknown> {
     ...(e.with ? { with: { to: e.with.to.id, toName: e.with.to.name, by: e.with.by.id, byName: e.with.by.name, at: e.with.at, ...(e.with.via ? { via: e.with.via } : {}) } } : {}),
     ...(e.done ? { done: { by: e.done.by.id, byName: e.done.by.name, from: e.done.from.id, fromName: e.done.from.name, at: e.done.at, ...(e.done.via ? { via: e.done.via } : {}) } } : {}),
     ...(e.decided?.length ? { decided: e.decided.map((d) => ({ ...decisionValue(d), ...(d.was ? { was: decisionValue(d.was) } : {}) })) } : {}),
+    ...(e.tasks?.length ? { tasks: e.tasks.map((x) => ({ id: x.id, task: x.task, by: x.by.id, byName: x.by.name, at: x.at })) } : {}),
   };
 }
 
@@ -134,7 +163,9 @@ export type DiscussionChange =
   /** A message is what was decided, in place of the decision `instead` when that one still stands. */
   | { kind: "decide"; decision: Decision; instead?: string }
   /** A message is so no more. `back`: the decision it had taken the place of, which stands again if it still says so. */
-  | { kind: "undecide"; id: string; back?: Decision };
+  | { kind: "undecide"; id: string; back?: Decision }
+  /** A task was made from a message. */
+  | { kind: "task"; task: TaskFrom };
 
 /** One more decision does not fit. One that is there already does, and so does one in the place of another. */
 export const decisionsFull = (e: Pick<DiscussionEntry, "decided"> | null, id: string, instead?: string): boolean =>
@@ -176,6 +207,7 @@ export function applyChange(current: DiscussionEntry | null, base: { app: string
     next.decided = c.back && had.some((d) => d.id === c.id && d.was?.id === c.back?.id) && !left.some((d) => d.id === c.back?.id) ? newestFirst([...left, c.back]) : left;
   }
   if (!next.decided?.length) delete next.decided;
+  if (c.kind === "task") next.tasks = keptTasks([...(from.tasks ?? []), c.task]);
   return next;
 }
 

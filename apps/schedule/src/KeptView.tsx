@@ -11,6 +11,7 @@ import { dayLabel } from "./freeTime";
 import type { Person, ScheduleEvent, WeekStart } from "./model";
 import { ownZone, zoneOf } from "./secondClock";
 import { NAME_MAX, cut } from "./talk";
+import { useChanged } from "./useChanged";
 
 type KeptRoom = CollabRoom<KeptValue, never>;
 type EventRoom = CollabRoom<ScheduleEvent, never>;
@@ -132,8 +133,8 @@ export function KeptRow({ kept, hour12, onOpen, onRetry }: { kept: Kept; hour12:
   const [one, ...more] = kept.times;
   if (kept.state === "failed") return <MenuItem icon="refresh" sub="It could not be loaded" onClick={onRetry}>Retry time without meetings</MenuItem>;
   if (kept.state !== "ready" || (!one && kept.readOnly)) return null;
-  return one ? <MenuItem icon="clock" sub={`${whenSaid(one, hour12)}${more.length > 0 ? ` and ${more.length} more` : ""}`} onClick={onOpen}>Time without meetings…</MenuItem>
-    : <MenuItem icon="clock" sub="For the whole team, every week" onClick={onOpen}>Keep a time free of meetings…</MenuItem>;
+  return one ? <MenuItem icon="lock" sub={`${whenSaid(one, hour12)}${more.length > 0 ? ` and ${more.length} more` : ""}`} onClick={onOpen}>Time without meetings…</MenuItem>
+    : <MenuItem icon="lock" sub="For the whole team, every week" onClick={onOpen}>Keep a time free of meetings…</MenuItem>;
 }
 
 /** In a column of Week and Day, behind the events: the time, with what it is. The column says it to a screen reader. */
@@ -237,14 +238,14 @@ export function KeptDialog({ kept, place, weekStart, now, hour12, onShared, onCl
     setSaid({ text: "Deleted for everyone here.", undo: back });
   }, "This was not deleted.");
   const undo = (back: () => Promise<void>) => void run(async () => { await back(); wanted.current = ".kept-change"; if (alive.current) setSaid({ text: "It is back." }); }, "This could not be brought back.");
+  const changed = useChanged(form?.draft ?? null) && !working;
   const close = () => { if (!working) onClose(); };
   const why = kept.readOnly ? "Your role can see this, but not change it." : kept.offline ? "You are offline. You can change this when you are back online." : "";
 
   return (
-    <Dialog title={form ? (form.of ? "Change this time" : "Keep a time free of meetings") : "Time without meetings"} width={460} onClose={close}
+    <Dialog title={form ? (form.of ? "Change this time" : "Keep a time free of meetings") : "Time without meetings"} width={460} typed={changed} onClose={close}
       footer={form ? <>
-        {kept.times.length > 0 ? <Button kind="ghost" icon="left" disabled={working} onClick={() => { setForm(null); setProblem(null); wanted.current = ".kept-change, .kept-add"; }}>All times</Button> : <Button disabled={working} onClick={close}>Cancel</Button>}
-        <span class="grow" />
+        {kept.times.length > 0 ? <><Button kind="ghost" icon="left" disabled={working} onClick={() => { setForm(null); setProblem(null); wanted.current = ".kept-change, .kept-add"; }}>All times</Button><span class="grow" /></> : <><span class="grow" /><Button disabled={working} onClick={close}>Cancel</Button></>}
         <Button kind="primary" class="away-share" disabled={working || cannot} onClick={share}>Save for everyone in {place}</Button>
       </> : <>
         {!kept.readOnly && <Button kind="ghost" icon="plus" class="kept-add" disabled={working || cannot || full} onClick={() => open()}>Add a time</Button>}
@@ -271,13 +272,13 @@ export function KeptDialog({ kept, place, weekStart, now, hour12, onShared, onCl
             </div>
             <Field label="A few words (optional)" value={form.draft.words} disabled={working} placeholder="Time to think" error={wrong("words")} onInput={(words) => patch({ words })} />
             <p class="which-say" role="status">{time ? `${whenSaid(time, hour12)}. ${elsewhere}`.trim() : ""}</p>
-            <p class="which-say">{why || `Everyone in ${place} sees this in the schedule, on their own clock (${elsewhere ? "the hours above are on the one in" : "yours is"} ${zoneOf(zone).city}), and can change it. It is an agreement: meetings can still be planned then, and whoever does is told. Nobody is notified now.`}</p>
+            <p class="which-say" data-tells>{why || `Everyone in ${place} sees this in the schedule, on their own clock (${elsewhere ? "the hours above are on the one in" : "yours is"} ${zoneOf(zone).city}), and can change it. It is an agreement: meetings can still be planned then, and whoever does is told. Nobody is notified now.`}</p>
             {newer && !problem && <p class="which-say" role="status"><bdi>{newer}</bdi> changed the times a moment ago. Look at them under “All times” before you save.</p>}
             {/* Enter in a field saves, as the button does. */}
             <button type="submit" hidden disabled={cannot} />
           </form>
         ) : <>
-          <p class="which-say">Everyone in {place} sees this. Meetings can still be planned then, and whoever does is told.{why ? ` ${why}` : ""}</p>
+          <p class="which-say" data-tells>Everyone in {place} sees this. Meetings can still be planned then, and whoever does is told.{why ? ` ${why}` : ""}</p>
           {/* biome-ignore lint/a11y/noRedundantRoles: WebKit takes the list role off a list drawn without bullets. */}
           {kept.times.length > 0 ? <ul role="list" class="team-list away-own">
             {kept.times.map((t, i) => {

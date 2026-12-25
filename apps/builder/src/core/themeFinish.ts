@@ -47,22 +47,22 @@ const STRENGTH: Readonly<Record<Depth, { light: readonly [number, number]; dark:
 export function finishTokens(t: Surfaced, depth: Depth): FinishTokens {
   const dark = luminance(t.ground) < luminance(t.ink);
   const reads = (c: string) => holds(t, c);
-  const fit = (want: string, home: string) => settle(want, home, reads) ?? home;
+  const settled = (want: string, home: string) => settle(want, home, reads) ?? home;
   const surfaces = [t.ground, t.raised, t.raised2, t.desk, t.side, t.wash, t.field];
   // The edge a menu or a field keeps on every surface: a line that can be seen, no more.
   let edge = t.hair;
   for (let i = 0; i <= 40 && surfaces.some((s) => contrast(edge, s) < 1.16); i++) edge = mix(t.hair, t.ink, i / 40);
   const chip = settle(dark ? mix(t.raised, t.ink, 0.05) : t.raised, t.ground, (c) => holdsWashed(t, c, chipStates(c, dark)));
-  const pick = fit(t.pick ?? (dark ? mix(t.raised, deepened(t.accent, t.raised), 0.62) : mix(t.raised, t.accent, 0.18)), t.wash);
+  const pick = settled(t.pick ?? (dark ? mix(t.raised, deepened(t.accent, t.raised), 0.62) : mix(t.raised, t.accent, 0.18)), t.wash);
   const tab = settle(pick, t.ground, (c) => holdsWashed(t, c, tabHover(c, dark)));
   const shade = shadeOf(t, dark), [near, far] = STRENGTH[depth][dark ? "dark" : "light"];
   return {
-    side2: fit(t.side2 ?? (dark ? mix(t.side, shade, 0.4) : mix(t.side, t.ground, 0.55)), t.side),
+    side2: settled(t.side2 ?? (dark ? mix(t.side, shade, 0.4) : mix(t.side, t.ground, 0.55)), t.side),
     pick,
-    hover: fit(mix(t.wash, t.accent, 0.04), t.wash),
-    lift: fit(dark ? mix(t.raised, t.ink, 0.1) : t.raised, t.raised),
-    fill: fit(dark ? mix(t.raised, t.ink, 0.06) : mix(t.raised, t.wash, 0.35), t.raised),
-    tile: fit(dark ? mix(t.raised, deepened(t.accent, t.raised), 0.5) : mix(t.raised, t.accent, 0.12), t.raised),
+    hover: settled(mix(t.wash, t.accent, 0.04), t.wash),
+    lift: settled(dark ? mix(t.raised, t.ink, 0.1) : t.raised, t.raised),
+    fill: settled(dark ? mix(t.raised, t.ink, 0.06) : mix(t.raised, t.wash, 0.35), t.raised),
+    tile: settled(dark ? mix(t.raised, deepened(t.accent, t.raised), 0.5) : mix(t.raised, t.accent, 0.12), t.raised),
     ...(tab ? { tab } : {}), ...(chip ? { chip } : {}),
     ring: dark ? alpha(t.ink, depth === "flat" ? 0.12 : 0.09) : alpha(t.ink, depth === "flat" ? 0.14 : 0.09),
     edge, near: alpha(shade, near), far: alpha(shade, far),

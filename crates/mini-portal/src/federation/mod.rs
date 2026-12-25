@@ -552,8 +552,8 @@ pub fn disabled(a: &Address) -> MiniError {
 pub fn denied(a: &Address, peer: &Peer) -> MiniError {
     coded(
         MiniError::forbidden(format!(
-            "This organization does not exchange mail with {}. An org admin can allow it under Federation.",
-            if *peer == Peer::Local { "that organization" } else { peer.as_str() }
+            "This organisation does not exchange mail with {}. An org admin can allow it under Federation.",
+            if *peer == Peer::Local { "that organisation" } else { peer.as_str() }
         )),
         "federation_denied",
         json!({"address": a, "portal": peer}),

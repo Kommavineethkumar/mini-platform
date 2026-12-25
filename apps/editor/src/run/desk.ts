@@ -1,6 +1,7 @@
 // Run and fix (Labs, `labsRun`): one run at a time, from the press to its end. It asks Terminal to run the command in a session of
 // its own, waits for that session to say it finished, and reads what it printed. Nothing here starts by itself: a run comes from
 // the person's press, or from a save while "Run again each time I save" is ticked for that very command. No view and no SDK.
+import { parseRunSince, type RunEnded, type RunSince } from "@mini/sdk/since-pass";
 import type { ProjectCommand } from "../../../terminal/src/projectCommands";
 import {
   endWords, exitWords, type Found, isGoing, lastLines, names, type Phase, ranNothing, readRemembered, readRun, remember, type Remembered, type Runnable, runKey, sameRun, type Told,
@@ -28,6 +29,8 @@ export interface DeskHost {
   remembered: { load(ws: string): Promise<unknown>; save(ws: string, list: Remembered[]): Promise<void> };
   toast(text: string): void;
   explain(e: unknown): string;
+  /** Tell Terminal that a run ended, for what it remembers of the last pass; the answer as it came. */
+  ended?(run: RunEnded): Promise<unknown>;
   now(): number;
 }
 
@@ -55,11 +58,13 @@ export interface DeskState {
   onSave: boolean;
   /** Waiting for the person: some files could not be saved first. */
   ask: { what: Runnable; files: string[] } | null;
+  /** Of a failure: when the command last passed, and what changed since. */
+  before: RunSince | null;
   /** Goes up with every end a person should hear about. */
   said: { n: number; words: string };
 }
 
-const START: DeskState = { phase: "idle", what: null, startedAt: 0, ms: 0, exit: null, result: null, tail: [], note: "", cut: false, session: null, onSave: false, ask: null, said: { n: 0, words: "" } };
+const START: DeskState = { phase: "idle", what: null, startedAt: 0, ms: 0, exit: null, result: null, tail: [], note: "", cut: false, session: null, onSave: false, ask: null, before: null, said: { n: 0, words: "" } };
 /** Quiet time after a save before the command runs again: several files are often saved together. */
 export const SAVE_PAUSE_MS = 400;
 /** How long one question to Terminal waits for the end. */
@@ -122,6 +127,10 @@ export function makeDesk(host: () => DeskHost) {
     await host().remembered.save(ws, list).catch(() => {});
   };
 
+  /** After a pass Terminal remembers how the files are; after a failure it says what changed since. The end does not wait for it. */
+  const passedBefore = async (what: Runnable, cwd: string, exit: number): Promise<RunSince | null> =>
+    parseRunSince(await host().ended?.({ command: what.command, cwd, exit, endedAt: host().now() }).catch(() => null));
+
   /** Follow the command to its end. */
   const follow = async (mine: number, what: Runnable, start: Start, disk: ReadonlyMap<string, DiskText>) => {
     const live = () => mine === turn && !closed;
@@ -144,6 +153,7 @@ export function makeDesk(host: () => DeskHost) {
       const stopped = state.phase === "stopping" || look.exitCode === 130 || look.exitCode === 143;
       const more = { exit: look.exitCode, cut: look.truncated, note: "" };
       if (what.kind === "test" && look.exitCode !== null && !stopped && ranNothing(look.output, what.command)) { end("refused", { ...more, note: NO_TEST }); return; }
+      const before = look.exitCode !== null && !stopped && look.exitCode !== 127 ? passedBefore(what, start.cwd, look.exitCode) : null;
       if (look.exitCode === 0) { end("passed", { ...more, result: null, tail: [] }); return; }
       if (stopped) { end("stopped", more); return; } // what was left to fix still is
       if (look.exitCode === null) { end("untold", { ...more, note: "Something else ran in its Terminal tab, so Mini can't tell how it ended." }); return; }
@@ -151,6 +161,7 @@ export function makeDesk(host: () => DeskHost) {
       if (!live()) return;
       if (look.exitCode === 127) void forget(what);
       end("failed", { ...more, result: found && { id: ++results, found, disk }, tail: found ? [] : lastLines(look.output, what.command), note: found ? "" : exitWords(look.exitCode) });
+      void before?.then((b) => { if (b && live()) set({ before: b }); });
       return;
     }
   };
@@ -173,7 +184,7 @@ export function makeDesk(host: () => DeskHost) {
     if (state.phase === "running" && state.what) h.toast(`“${state.what.name}” goes on in Terminal`);
     waiting = false;
     const now = ++turn, live = () => now === turn && !closed;
-    set({ ...(sameRun(state.what, what) ? {} : { result: null, onSave: false, session: null }), phase: "starting", what, startedAt: h.now(), ms: 0, exit: null, tail: [], note: "", cut: false });
+    set({ ...(sameRun(state.what, what) ? {} : { result: null, onSave: false, session: null }), phase: "starting", what, startedAt: h.now(), ms: 0, exit: null, tail: [], note: "", cut: false, before: null });
     if (no) { end("refused", { note: no }); return; }
     const disk = h.onDisk(), key = keyOf(what);
     try {

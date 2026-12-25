@@ -31,7 +31,7 @@ export function typedRows({ query, rows, listed, aliases, searches, actions, usa
     if (!launch || !takesTyped(launch) || there.has(it.id) || it.id === alias) continue;
     const c = launch.from === "app" ? launch.command : null;
     const action = c?.mode === "run" && launch.from === "app" ? actions.find((a) => a.appId === launch.appId && a.id === c.action) : undefined;
-    out.push({ used: used(c?.action, it.id), row: { ...it, id: `typed:${it.id}`, kind: "typed", title: `${it.title}: “${short}”`, keywords: undefined, data: { text, launch, ...(action ? { action, input: { ...c?.input, [c!.arguments![0]!.name]: text } } : {}) } satisfies TypedData } });
+    out.push({ used: used(c?.action, it.id), row: { ...it, id: `typed:${it.id}`, kind: "typed", title: `${it.title}: “${short}”`, keywords: undefined, data: { text, launch, ...(action ? { action, input: { ...c?.input, [c!.arguments![0].name]: text } } : {}) } satisfies TypedData } });
   }
   if (text.length >= CROSS_MIN_CHARS) for (const s of searches) {
     if (!s.asked) out.push({ used: used(s.action), row: { id: `typed:look:${s.appId}`, kind: "typed", title: `Look in ${s.label} for “${short}”`, sub: `Sends what you typed to ${s.appName}`, icon: "search", data: { text, look: s } satisfies TypedData } });

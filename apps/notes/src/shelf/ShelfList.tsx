@@ -14,7 +14,7 @@ type Kept = Extract<RailEntry, { kind: "kept" }>;
  * (D19); for any other app Notes repeats the app's word as the app's, since an app can call itself anything. */
 export function privateWords(appId: string, app: string): string {
   return appId === "dev.mini.agent"
-    ? `Kept in ${app}. Only you can read this; organization admins cannot.`
+    ? `Kept in ${app}. Only you can read this; organisation admins cannot.`
     : `Kept in ${app}, which says only you can see this.`;
 }
 
@@ -46,7 +46,7 @@ function KeptRow({ item, selected, grouped, onPick }: { item: KeptItem; selected
   return (
     <button type="button" class="item kept-row" aria-current={selected} data-id={item.id} onClick={() => onPick(item.id)}>
       <div class="top">
-        <span class="title">{item.title}</span>
+        <span class="title" dir="auto" title={item.title}>{item.title}</span>
         {item.pinned && <span class="pin" role="img" aria-label="Pinned"><Icon name="pin" size={11} /></span>}
         {item.updatedAt !== undefined && <span class="when">{ago(item.updatedAt)}</span>}
       </div>

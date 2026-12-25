@@ -303,7 +303,7 @@ describe("with the lab on", () => {
     nextEvents.value = [review];
     const rows = nextThingPaletteCommands();
     expect(rows.map((r) => r.name)).toEqual([NEXT_DO, NEXT_NOT_NOW]);
-    expect(rows[0]!.title).toBe("The next thing: Open the notes for Design review");
+    expect(rows[0].title).toBe("The next thing: Open the notes for Design review");
     expect(runCommand(NEXT_NOT_NOW)).toBe(true);
     expect(theNextThing.value).toBeNull();
     act(() => { nextClock.value = NOW + 16 * 60 * MIN; });

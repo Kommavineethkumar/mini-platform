@@ -15,13 +15,18 @@ struct Fx {
 impl Fx {
     fn new() -> Fx {
         let dir = tempfile::tempdir().unwrap();
-        let state = crate::HostBuilder::new(dir.path().join("profile")).memory_keystore().port(0).ui_dir(None).build().unwrap().state;
+        let state = Self::host(dir.path());
         state.store.kv_set(NOTES, "n1", &json!("a note")).unwrap();
         std::fs::create_dir(dir.path().join("Backups")).unwrap();
         let now = Arc::new(AtomicI64::new(START));
         let clock = now.clone();
         let auto = AutoBackup::with(state, Box::new(move || clock.load(Ordering::Relaxed)), Argon2Params::insecure_for_tests());
         Fx { dir, now, auto }
+    }
+    /// The host of this folder, also when it was here before: its keys are in a file.
+    fn host(dir: &Path) -> S {
+        let keys = mini_seal::osstore::KeyFileStore::new(dir.join("kf"));
+        crate::HostBuilder::new(dir.join("profile")).os_keystore(keys).port(0).ui_dir(None).build().unwrap().state
     }
     fn folder(&self) -> PathBuf {
         self.dir.path().canonicalize().unwrap().join("Backups")
@@ -233,6 +238,52 @@ fn the_vault_is_in_only_when_ticked_and_open_and_the_status_says_which() {
     assert!(made(f.after(DAY_MS)));
     assert_eq!(last(&f), ("locked".into(), None));
     assert_eq!(f.status()["last"]["vault"], "locked");
+}
+
+/// A backup without the passwords would push out the last ones that have them.
+#[test]
+fn a_damaged_vault_stops_the_backups_and_the_earlier_ones_stay() {
+    let f = Fx::new();
+    f.state().vault().unwrap().create(json!({ "kind": "login", "name": "Bank", "username": "sam", "password": "pw", "site": "https://bank.example" })).unwrap();
+    let f = f.on(json!({ "includeVault": true, "keep": 2 }));
+    assert!(made(f.auto.look()));
+    assert!(made(f.after(DAY_MS)));
+    let good = f.names();
+    let Fx { dir, now, auto } = f;
+    let profile = dir.path().join("profile");
+    drop(auto);
+    let damaged = b"{\"version\":2,\"items\":[{\"id\"";
+    std::fs::write(profile.join("vault/vault.json.enc"), damaged).unwrap();
+    // The same database under the same keys; only the vault is opened again.
+    let state = Fx::host(dir.path());
+    let clock = now.clone();
+    let f = Fx { dir, now, auto: AutoBackup::with(state, Box::new(move || clock.load(Ordering::Relaxed)), Argon2Params::insecure_for_tests()) };
+    for _ in 0..3 {
+        assert_eq!(f.after(DAY_MS), Look::Failed);
+    }
+    assert_eq!(f.names(), good, "both are still there, with the password in them");
+    assert_eq!(f.open(&good[1], &BackupSecret::Passphrase("correct horse battery"))["vault"].as_array().unwrap().len(), 1);
+    let e = f.state().vault().unwrap().list(None).unwrap_err();
+    assert!(e.message.contains("damaged"), "a person is told what it is: {}", e.message);
+    assert_eq!(std::fs::read(profile.join("vault/vault.json.enc")).unwrap(), damaged, "and the file is as it was");
+}
+
+#[test]
+fn it_holds_the_look_the_settings_the_skills_and_the_pictures_too() {
+    let f = Fx::new();
+    let s = f.state();
+    s.store.setting_set("appearance.mode", &json!("dark")).unwrap();
+    s.store.setting_set("remote.enabled", &json!(true)).unwrap();
+    let skill = f.dir.path().join("profile/skills/triage");
+    std::fs::create_dir_all(&skill).unwrap();
+    std::fs::write(skill.join("SKILL.md"), "---\nname: triage\ndescription: Sort the mail\n---\n\nRead it first.\n").unwrap();
+    let f = f.on(json!({}));
+    assert!(made(f.auto.look()));
+    let doc = f.open(&f.names()[0], &BackupSecret::Passphrase("correct horse battery"));
+    let keys: Vec<&str> = doc["settings"].as_array().unwrap().iter().filter_map(|r| r["key"].as_str()).collect();
+    assert!(keys.contains(&"appearance.mode") && !keys.contains(&"remote.enabled"), "{keys:?}");
+    assert_eq!(doc["skills"].as_array().map(Vec::len), Some(1));
+    assert!(doc["installed"].is_array(), "{doc}");
 }
 
 // ---------------------------------------------------------------- the folder

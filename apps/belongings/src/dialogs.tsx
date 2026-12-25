@@ -1,8 +1,11 @@
 // The smaller dialogs: lending, the list for the insurance, the currency, and what was deleted.
-import { BusyButton, Button, Checkbox, DateField, Dialog, Disclosure, ErrorNote, Field, ListRow, Select, Skeleton, TimeField, useFieldId, useKeepFocus, useListMotion } from "@mini/kit";
+import { BusyButton, Button, DateField, Dialog, Disclosure, ErrorNote, Field, ListRow, Select, SettingRow, Skeleton, TimeField, Toggle, useFieldId, useKeepFocus, useListMotion } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
-import { belongings, copyText, explain, saveFile } from "./api";
-import { CURRENCIES } from "./currencies";
+import { copyText } from "@mini/kit/src/copyText";
+import { TypedBack, useKeptForm } from "@mini/kit/src/keptForm";
+import { mini } from "@mini/sdk";
+import { belongings, explain, saveFile } from "./api";
+import { CURRENCIES } from "@mini/types/currencies";
 import { fullDate, monthText } from "./days";
 import { columnDecimals, toKept } from "./money";
 import { isTime, type Morning } from "./reminder";
@@ -18,6 +21,7 @@ export function LendDialog({ row, today, onSave, onClose }: { row: ThingRow; tod
   const [back, setBack] = useState(row.lent?.back ?? "");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(""), errorId = useFieldId("bl-error");
+  const kept = useKeptForm(mini, `lend:${row.id}`, row.name, { to, since, back }, (v) => { setTo(v.to); setSince(v.since); setBack(v.back); }, {}, row.lent ? [] : ["since"]);
   async function save() {
     if (busy) return;
     setBusy(true); setError("");
@@ -27,6 +31,7 @@ export function LendDialog({ row, today, onSave, onClose }: { row: ThingRow; tod
     <Dialog title={row.lent ? "Change the loan" : "Lend it"} sub={row.name} width={400} typed={[to, since, back]} onClose={onClose}
       footer={<><Button onClick={onClose}>Cancel</Button><BusyButton kind="primary" busy={busy} busyLabel="Saving…" onClick={() => void save()}>{row.lent ? "Save changes" : "Lend it"}</BusyButton></>}>
       <form class="bl-form" onSubmit={(e) => { e.preventDefault(); void save(); }} onKeyDown={enterSaves(() => void save())}>
+        <TypedBack kept={kept} />
         <Field label="Who has it" invalid={!!error && !to.trim()} describedBy={errorId} value={to} onInput={setTo} placeholder="Ana" onEnter={() => void save()} autoFocus />
         <div class="bl-pair">
           <DateField label="Since" value={since} max={today} onInput={setSince} />
@@ -94,7 +99,8 @@ export function CurrencyDialog({ currency, onSave, onClose }: { currency: string
 }
 
 export function MorningDialog({ morning, onSave, onClose }: { morning: Morning; onSave: (m: Morning) => Promise<void>; onClose: () => void }) {
-  const [on, setOn] = useState(morning.on);
+  // They pressed "Remind me", so the switch is on already and Save is all that is left. One that is set opens as it is, to change or turn off.
+  const [on, setOn] = useState(true);
   const [at, setAt] = useState(morning.at);
   const [error, setError] = useState(""), errorId = useFieldId("bl-error");
   const [busy, setBusy] = useState(false);
@@ -107,8 +113,10 @@ export function MorningDialog({ morning, onSave, onClose }: { morning: Morning; 
   return (
     <Dialog title="Remind me in the morning" width={400} onClose={onClose} footer={<><Button onClick={onClose}>Cancel</Button><BusyButton kind="primary" busy={busy} busyLabel="Saving…" onClick={() => void save()}>Save</BusyButton></>}>
       <form class="bl-form" onSubmit={(e) => { e.preventDefault(); void save(); }}>
-        <Checkbox checked={on} onChange={(v) => { setOn(v); setError(""); }} label="Remind me" sub="One notice, on a morning when something is due: a last day to return it, the end of a warranty, or a thing lent, borrowed or booked. It never says which thing." />
-        <TimeField label="At" invalid={!!error && !isTime(at)} describedBy={errorId} value={at} disabled={!on} onInput={setAt} hint="Only while Mini is open." />
+        <div>
+          <SettingRow first title="Morning reminder" sub="One notice, on a morning when something is due: a last day to return it, the end of a warranty, or a thing lent, borrowed or booked. It never says which thing. Only while Mini is open." control={<Toggle on={on} onChange={(v) => { setOn(v); setError(""); }} label="Morning reminder" />} />
+          {on && <SettingRow title="Time" control={<TimeField ariaLabel="Time" invalid={!!error && !isTime(at)} describedBy={errorId} value={at} onInput={setAt} width={130} />} />}
+        </div>
         <ErrorNote id={errorId} error={error} />
         <button type="submit" hidden>Save</button>
       </form>

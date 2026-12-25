@@ -54,6 +54,11 @@ export function looseDate(text: string, dayFirst: boolean, today: string): strin
   return isDay(`${y}-${md}`) ? `${y}-${md}` : undefined;
 }
 
+/** Groups in one cell, with commas between them. One that holds a mark that would part it is in quotes. */
+const joinCircles = (circles: readonly string[]): string => circles.map((c) => (/[",;]|:::/.test(c) ? `"${c.replaceAll('"', '""')}"` : c)).join(", ");
+const splitCircles = (cell: string): string[] =>
+  (cell.match(/\s*"(?:[^"]|"")*"\s*(?=:::|[;,]|$)|:::|[;,]|(?:(?!:::)[^;,])+/g) ?? []).filter((c) => !/^(?::::|[;,])$/.test(c)).map((c) => { const t = c.trim(); return /^"(?:[^"]|"")*"$/.test(t) ? t.slice(1, -1).replaceAll('""', '"') : t; });
+
 export interface Table {
   people: Contact[]; unnamed: number;
   /** Set when the file's dates can be read in two ways: one of them, to show how it is read. */
@@ -76,7 +81,7 @@ export function readTable(text: string, today: string, dayFirstChosen?: boolean,
     const every = cell(r, "every").toLowerCase();
     const person = tidy({
       name: cell(r, "name") || [cell(r, "first"), cell(r, "middle"), cell(r, "last")].filter(Boolean).join(" "), birthday: looseDate(cell(r, "birthday"), dayFirst, today), phone: cell(r, "phone"), email: cell(r, "email"), address: cell(r, "address"),
-      circles: cell(r, "circles").split(/\s*(?::::|[;,])\s*/).filter((c) => !/^(\* )?(my ?contacts|starred)$/i.test(c)), how: cell(r, "how"), every: RHYTHMS.find((x) => x.text === every)?.id, notes: notesOf(cell(r, "notes")),
+      circles: splitCircles(cell(r, "circles")).filter((c) => !/^(\* )?(my ?contacts|starred)$/i.test(c)), how: cell(r, "how"), every: RHYTHMS.find((x) => x.text === every)?.id, notes: notesOf(cell(r, "notes")),
     }, today);
     if (person) people.push(person); else unnamed++;
   }
@@ -88,7 +93,7 @@ export function readTable(text: string, today: string, dayFirstChosen?: boolean,
 const cellOf = (s: string): string => { const safe = /^[=@]|^[+-](?![\d (]+[\d ()-]*$)/.test(s) ? `'${s}` : s; return /[",;\n\r\t]|^\s|\s$/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe; };
 export function writeTable(people: readonly Whole[]): string {
   const rows = people.map((p) => [
-    p.name, p.birthday?.length === 5 ? fullDate(p.birthday) : (p.birthday ?? ""), (p.circles ?? []).join(", "), p.how ?? "", p.every ? everyText(p.every) : "", p.talks[p.talks.length - 1]?.date ?? "", p.phone ?? "", p.email ?? "", p.address ?? "",
+    p.name, p.birthday?.length === 5 ? fullDate(p.birthday) : (p.birthday ?? ""), joinCircles(p.circles ?? []), p.how ?? "", p.every ? everyText(p.every) : "", p.talks[p.talks.length - 1]?.date ?? "", p.phone ?? "", p.email ?? "", p.address ?? "",
     p.notes.map((n) => n.text).join("\n"), (p.dates ?? []).map((d) => `${d.title}: ${d.date}${d.yearly ? "" : " (once)"}`).join("\n"), p.gifts.map((g) => `${g.idea}${g.given ? ` (given ${g.given})` : ""}`).join("\n"),
     (p.promises ?? []).map((x) => `${x.text}${x.done ? ` (done ${x.done})` : x.by ? ` (for ${x.by})` : ""}`).join("\n"),
     [...p.talks].reverse().map((t) => `${t.date}${t.note ? `: ${t.note}` : ""}`).join("\n"),

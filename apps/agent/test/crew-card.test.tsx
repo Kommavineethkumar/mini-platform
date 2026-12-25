@@ -81,13 +81,13 @@ describe("Labs: Crew", () => {
     expect([...crew.querySelectorAll(".crew-plan li")].map((li) => li.textContent)).toEqual(kids().map((k) => k.task));
     const members = [...crew.querySelectorAll<HTMLElement>(".crew-member")];
     expect(members.map((m) => m.getAttribute("data-phase"))).toEqual(["returned", "retrying", "queued"]);
-    expect(members[0]!.querySelector(".crew-mtitle")!.textContent).toBe("Compare Notewise seat pricing and limits…");
-    expect(members[0]!.querySelector(".crew-msnip")!.textContent).toBe("Notewise undercuts our Team plan.");
-    expect(members[0]!.querySelector(".crew-mmeta")!.textContent).toMatch(/31k tokens · \$0\.\d{3}/);
-    expect(members[1]!.querySelector(".crew-mline")!.textContent).toBe("Fetch page, attempt 2");
-    expect(members[2]!.querySelector(".crew-mline")!.textContent).toBe("Waiting for a free slot");
+    expect(members[0].querySelector(".crew-mtitle")!.textContent).toBe("Compare Notewise seat pricing and limits…");
+    expect(members[0].querySelector(".crew-msnip")!.textContent).toBe("Notewise undercuts our Team plan.");
+    expect(members[0].querySelector(".crew-mmeta")!.textContent).toMatch(/31k tokens · \$0\.\d{3}/);
+    expect(members[1].querySelector(".crew-mline")!.textContent).toBe("Fetch page, attempt 2");
+    expect(members[2].querySelector(".crew-mline")!.textContent).toBe("Waiting for a free slot");
     // Each sub-agent keeps one colour on its plan line and its card.
-    expect(members[1]!.style.getPropertyValue("--c")).toBe(crew.querySelectorAll<HTMLElement>(".crew-plan li")[1]!.style.getPropertyValue("--c"));
+    expect(members[1].style.getPropertyValue("--c")).toBe(crew.querySelectorAll<HTMLElement>(".crew-plan li")[1].style.getPropertyValue("--c"));
     expect(crew.querySelector(".crew-summary")!.textContent).toContain("1 of 3 returned");
     expect(crew.querySelector(".crew-summary")!.textContent).toContain("The lead merges what the helpers return.");
     expect(crew.querySelector(".crew-note")?.textContent).toBe("Applies to the next run");
@@ -97,9 +97,9 @@ describe("Labs: Crew", () => {
   it("shows the merged summary, what it cost and how much faster running at once was", async () => {
     const { c } = await setup({ labsCrew: true });
     const done: FanoutChild[] = [
-      { ...kids()[0]! },
-      { ...kids()[1]!, status: "done", summary: "Quillstack gives 20% off yearly.", tokens: { inputTokens: 20_000, outputTokens: 800 }, endedAt: 9_300 },
-      { ...kids()[2]!, status: "done", summary: "SSO is a paid add-on.", tokens: { inputTokens: 24_000, outputTokens: 700 }, endedAt: 8_100 },
+      { ...kids()[0] },
+      { ...kids()[1], status: "done", summary: "Quillstack gives 20% off yearly.", tokens: { inputTokens: 20_000, outputTokens: 800 }, endedAt: 9_300 },
+      { ...kids()[2], status: "done", summary: "SSO is a paid add-on.", tokens: { inputTokens: 24_000, outputTokens: 700 }, endedAt: 8_100 },
     ];
     const step = fanStep({ status: "ok", children: done, endedAt: 9_300 });
     c.set({ runs: { r1: leadRun(step, { status: "done", endedAt: 12_000, segments: [{ type: "step", stepId: "f1" }, { type: "text", text: "We charge more than Notewise for a smaller package." }] }) } });
@@ -124,7 +124,7 @@ describe("Labs: Crew", () => {
     const radios = () => [...root.querySelectorAll<HTMLButtonElement>('.crew-seg button')];
     expect(radios().map((r) => r.textContent)).toEqual(["1", "2", "3", "4"]);
     expect(radios().find((r) => r.getAttribute("aria-pressed") === "true")!.textContent).toBe("4");
-    await act(async () => { radios()[1]!.click(); await Promise.resolve(); });
+    await act(async () => { radios()[1].click(); await Promise.resolve(); });
     expect(saved).toEqual([{ crewConcurrency: 2 }]);
   });
 });

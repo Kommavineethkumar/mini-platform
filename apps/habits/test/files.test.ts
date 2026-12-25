@@ -50,6 +50,16 @@ async function fill() {
   await run("habits.update.v1", { habit: "Old", stopped: true });
 }
 
+it("asks which number is the day when a spreadsheet saved its own file with days that fit two ways", async () => {
+  await run("habits.add.v1", { name: "Read", from: "2026-01-01" });
+  for (const date of ["2026-02-03", "2026-02-05"]) await run("habits.tick.v1", { name: "Read", date });
+  const csv = (await run("habits.export.v1", {})).csv.replace("2026-02-03", "2/3/2026").replace("2026-02-05", "2/5/2026");
+  restore(); start();
+  expect(await look(csv)).toMatchObject({ dayFirst: true, dayExample: { text: "2/3/2026", date: "2026-03-02" } });
+  await bring(csv, { dayFirst: false });
+  expect([(await day("Read", "2026-02-03"))?.amount, (await day("Read", "2026-02-05"))?.amount, (await day("Read", "2026-03-02"))?.amount]).toEqual([1, 1, 0]);
+});
+
 describe("a CSV of its own", () => {
   it("comes back exactly: rules over time, pauses, amounts, skipped days and the order", async () => {
     await fill();
@@ -147,6 +157,11 @@ describe("taking an import back", () => {
     await expect(run("habits.import.undo.v1", { id: r.id })).rejects.toThrow("can no longer be taken back");
     expect((await run("habits.import.last.v1", {})).last).toBeUndefined();
   });
+});
+
+it("reads a column called Habit 1 as a habit, not as a column of names", async () => {
+  expect((await look("Date,Habit 1,Habit 2\n2026-12-20,1,\n2026-12-21,yes,x\n")).sample.map((s) => [s[0], s[2]])).toEqual([["Habit 1", "2 days"], ["Habit 2", "1 day"]]);
+  expect((await look("Date,Habit,Status\n2026-12-20,Read,done\n")).sample.map((s) => s[0])).toEqual(["Read"]);
 });
 
 describe("hostile files", () => {

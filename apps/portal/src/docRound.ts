@@ -3,7 +3,8 @@
 //
 // Who is asked and what they answer is kept in Reader's shared room of the project (docs/design/review-looks.md), so Reader and
 // Portal always tell the same story:
-//   ask:<person>:<review>      who is asked, by which day, and whether it was closed. `ready` is Portal's: what was changed
+//   ask:<person>:<review>      who is asked, by which day, and at which revision it was finished (`closed`). Portal's own, which
+//                              Reader passes over: `ready`, what was changed, and for each person `since` and `reminded`
 //   answer:<person>:<review>   what one person said, once for each revision they read
 // Anyone who may write in the project can write any entry. One counts only when the writer the Portal recorded is the person its
 // id names, a round only from somebody who shared the document or manages the project, and an answer only with that revision's
@@ -21,10 +22,13 @@ export interface Entry { id: string; value: unknown; by: string; at: number; seq
 export interface Room { entries: readonly Entry[]; /** This person may answer and ask here. */ canWrite: boolean }
 export type Says = "good" | "changes";
 export interface Look { rev: number; hash: string; says: Says; line: string; at: number }
-export interface Ask { by: Person; people: Person[]; day?: string; closed?: number; at: number; /** What was changed, for this revision. */ ready?: { rev: number; line: string } }
+/** `since`: when this person was asked, where the entry was written again later. `reminded`: when they were last reminded. */
+export interface AskedPerson extends Person { since?: number; reminded?: number }
+export interface Ask { by: Person; people: AskedPerson[]; day?: string; /** Finished, at this revision. */ closed?: number; at: number; /** What was changed, for this revision. */ ready?: { rev: number; line: string } }
 
 const rec = (v: unknown): Record<string, unknown> | null => (v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : null);
 const isRevision = (v: unknown): v is number => typeof v === "number" && Number.isSafeInteger(v) && v >= 1;
+const isTime = (v: unknown): v is number => typeof v === "number" && Number.isSafeInteger(v) && v > 0;
 /** One line, without the characters that hide or turn round the text beside them. */
 export const oneLine = (s: string): string => s.replace(/[\p{Cc}\p{Cf}\s]+/gu, " ").trim();
 const cut = (s: string, max: number) => (s.length > max ? `${s.slice(0, max - 1).trimEnd()}…` : s);
@@ -51,10 +55,10 @@ export function roomOf(raw: unknown): Room {
 function readAsk(e: Entry): Ask | null {
   const v = rec(e.value);
   if (v?.v !== 1 || !Array.isArray(v.people)) return null;
-  const people = new Map<string, Person>();
+  const people = new Map<string, AskedPerson>();
   for (const raw of v.people.slice(0, PEOPLE_MAX * 2)) {
     const p = rec(raw);
-    if (typeof p?.id === "string" && p.id && p.id.length <= 120 && p.id !== e.by && people.size < PEOPLE_MAX) people.set(p.id, { id: p.id, name: nameIn(p.name) });
+    if (typeof p?.id === "string" && p.id && p.id.length <= 120 && p.id !== e.by && people.size < PEOPLE_MAX) people.set(p.id, { id: p.id, name: nameIn(p.name), ...(isTime(p.since) ? { since: p.since } : {}), ...(isTime(p.reminded) ? { reminded: p.reminded } : {}) });
   }
   if (!people.size) return null;
   const ready = rec(v.ready);
@@ -95,10 +99,10 @@ export const DEALT = "Dealt with.", STILL_OPEN = "Still open.";
 const marks = (body: string) => (/^Dealt with\.(?:\s|$)/.test(body) ? "dealt" : /^Still open\.(?:\s|$)/.test(body) ? "open" : undefined);
 export const dealtBody = (words = ""): string => [DEALT, words.trim()].filter(Boolean).join("\n");
 
-export interface NoteState { open: boolean; /** Who said so last, when somebody did. */ by?: string }
+export interface NoteState { open: boolean; /** Who said so last, when somebody did. */ by?: string; byId?: string }
 export function noteState(n: Pick<ReviewNote, "replies">): NoteState {
   const last = n.replies.filter((r) => marks(r.body)).at(-1);
-  return last ? { open: marks(last.body) === "open", by: last.author.name } : { open: true };
+  return last ? { open: marks(last.body) === "open", by: last.author.name, ...(last.author.id ? { byId: last.author.id } : {}) } : { open: true };
 }
 /** Whether somebody who shares the document answered this note, and who: the last one to do so. */
 export const answererOf = (n: ReviewNote, sharers: ReadonlySet<string>): string | undefined =>
@@ -108,6 +112,8 @@ export const answererOf = (n: ReviewNote, sharers: ReadonlySet<string>): string 
 
 export interface Reviewer extends Person {
   asked: boolean;
+  /** When they were asked, and last reminded. */
+  since?: number; reminded?: number;
   /** What they said about the newest revision. */
   look?: Look;
   /** The newest thing they said about an earlier one. */
@@ -151,7 +157,7 @@ export function standingOf(d: ReviewDetail, room: Room | undefined, managers?: R
     if (!managers) unsure.add(a.by.id);
     return [];
   });
-  for (const p of ask?.people ?? []) at(p, true);
+  for (const p of ask?.people ?? []) Object.assign(at(p, true), { since: p.since ?? ask?.at }, p.reminded ? { reminded: p.reminded } : {});
   for (const e of room?.entries ?? []) {
     if (about("answer", e) !== id) continue;
     for (const l of readLooks(e)) {
@@ -192,19 +198,52 @@ export type Next =
   /** The author has open notes to answer. */
   | { kind: "answer"; count: number }
   /** This person was asked and has not answered for the newest revision. */
-  | { kind: "review" };
+  | { kind: "review" }
+  /** Everybody asked says it looks good and no note is open. */
+  | { kind: "finish" }
+  /** These people were asked a few working days ago and have not looked. */
+  | { kind: "remind"; people: Reviewer[] };
 
-/** The one thing this person can do next, or null when it is somebody else's turn. `author`: may share a new revision. */
-export function nextStep(st: Standing, me: string, author: boolean): Next | null {
+/** The same day on this person's clock. */
+export const sameDay = (a: number, b: number): boolean => new Date(a).toDateString() === new Date(b).toDateString();
+
+/** What is not settled yet, in sentences: what finishing now would leave as it is. Empty when everybody asked agrees. */
+export function leftOver(st: Standing, me: string): string[] {
+  const names = (people: readonly Reviewer[]) => whoWords(people.map((r) => (r.id === me ? { ...r, name: "You" } : r)));
+  const have = (people: readonly Reviewer[]) => (people.length > 1 || people[0]?.id === me ? "have" : "has");
+  const asked = st.reviewers.filter((r) => r.asked && !r.look), away = asked.filter((r) => r.seen < st.latest), quiet = asked.filter((r) => r.seen >= st.latest);
+  const want = st.reviewers.filter((r) => r.look?.says === "changes"), open = st.reviewers.filter((r) => r.open);
+  return [
+    away.length ? `${names(away)} ${have(away)} not looked${st.latest > 1 ? ` at revision ${st.latest}` : ""} yet.` : "",
+    quiet.length ? `${names(quiet)} ${have(quiet)} not said how it looks.` : "",
+    want.length ? `${names(want)} ${want.length > 1 || want[0]?.id === me ? "want" : "wants"} changes.` : "",
+    st.open ? `${plural(st.open, "note")} from ${names(open)} ${st.open === 1 ? "is" : "are"} still open.` : "",
+  ].filter(Boolean);
+}
+/** Everybody asked says that the newest revision looks good, and no note is open. */
+export const agreed = (st: Standing): boolean => st.reviewers.some((r) => r.asked) && !leftOver(st, "").length;
+
+/**
+ * The one thing this person can do next, or null when it is somebody else's turn. `author`: may share a new revision. `late`: who
+ * may be reminded today (docFinish.ts).
+ */
+export function nextStep(st: Standing, me: string, author: boolean, late: readonly Reviewer[] = []): Next | null {
   if (waitsFor(st, me)) return { kind: "review" };
   if (!author) return null;
-  if (st.closed) return st.ask?.closed !== undefined && st.ask.closed < st.latest ? { kind: "ask" } : null;
   const others = st.reviewers.filter((r) => r.id !== me);
+  if (st.closed) {
+    // Finished, and then a new revision came: whoever looked is told, which opens the review again.
+    if (st.ask?.closed === undefined || st.ask.closed >= st.latest) return null;
+    const people = others.filter((r) => !r.look);
+    return people.length ? { kind: "tell", people } : { kind: "ask" };
+  }
   if (!st.told && st.latest > 1) {
     const people = others.filter((r) => !r.look && (r.asked || r.seen));
     if (people.length) return { kind: "tell", people };
   }
   if (st.open) return { kind: "answer", count: st.open };
+  if (st.ask && agreed(st)) return { kind: "finish" };
+  if (late.length) return { kind: "remind", people: [...late] };
   return st.ask || others.some((r) => r.look) ? null : { kind: "ask" };
 }
 /** Who asked or told whom, for whoever wants to be sure that it went: "You told Ben revision 2 is ready". */
@@ -225,6 +264,8 @@ export function nextWords(n: Next, latest: number): string {
     case "tell": return tellWords(n.people, latest);
     case "answer": return `Answer ${plural(n.count, "open note")}`;
     case "review": return "Review";
+    case "finish": return "Finish this review…";
+    case "remind": return `Remind ${whoWords(n.people)}…`;
   }
 }
 
@@ -254,16 +295,18 @@ export function standingWords(st: Standing, me: string): string {
   const said = all.length <= 3 ? all.map((r) => `${personWords(r, st, me)}.`)
     : [asked.length ? `${looked} of ${asked.length} have looked.` : `${plural(all.length, "person", "people")} looked without being asked.`,
       changes ? `${changes} ${changes === 1 ? "wants" : "want"} changes.` : "", st.open ? `${plural(st.open, "note")} still open.` : ""].filter(Boolean);
-  return [...(st.closed ? ["Closed."] : []), ...said].join(" ");
+  const at = st.ask?.closed ?? 0;
+  if (st.closed && at < st.latest) return `Finished at revision ${at}. Revision ${st.latest} came after that, and nobody has been asked about it.`;
+  return [...(st.closed ? [`Finished at revision ${st.latest}.`] : []), ...said].join(" ");
 }
 
 // ---------------------------------------------------------------- writing
 
-const named = (p: Person): Person => ({ id: p.id, name: nameIn(p.name) });
+const named = (p: AskedPerson): AskedPerson => ({ id: p.id, name: nameIn(p.name), ...(p.since ? { since: p.since } : {}), ...(p.reminded ? { reminded: p.reminded } : {}) });
 /** Who is asked now. The day of an earlier round stays while it has not passed. */
-export const askValue = (me: Person, people: readonly Person[], o: { day?: string; ready?: { rev: number; line: string } } = {}) => ({
+export const askValue = (me: Person, people: readonly AskedPerson[], o: { day?: string | undefined; ready?: { rev: number; line: string } | undefined; closed?: number } = {}) => ({
   v: 1, name: nameIn(me.name), people: people.filter((p) => p.id !== me.id).slice(0, PEOPLE_MAX).map(named), ...(o.day ? { day: o.day } : {}),
-  ...(o.ready && oneLine(o.ready.line) ? { ready: { rev: o.ready.rev, line: cut(oneLine(o.ready.line), LINE_MAX) } } : {}),
+  ...(o.ready && oneLine(o.ready.line) ? { ready: { rev: o.ready.rev, line: cut(oneLine(o.ready.line), LINE_MAX) } } : {}), ...(o.closed ? { closed: o.closed } : {}),
 });
 /** This person's entry with their answer for one revision; what they said about the others stays. */
 export function answerValue(had: Entry | undefined, me: Person, look: Pick<Look, "rev" | "hash" | "says" | "line">) {

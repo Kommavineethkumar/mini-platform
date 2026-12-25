@@ -1,8 +1,8 @@
 {
   "tasks": {
-    "a trip, its costs and the day you leave": { "passed": true, "modelCalls": 7, "toolCalls": 8, "usd": 0.0634 },
-    "the week ahead in one note": { "passed": true, "modelCalls": 6, "toolCalls": 8, "usd": 0.0599 },
-    "dinners on the evenings that are free": { "passed": true, "modelCalls": 7, "toolCalls": 8, "usd": 0.0619 },
-    "the next birthday, its gift and a reminder": { "passed": true, "modelCalls": 7, "toolCalls": 8, "usd": 0.0595 }
+    "a trip, its costs and the day you leave": { "passed": true, "modelCalls": 7, "toolCalls": 8, "usd": 0.0633 },
+    "the week ahead in one note": { "passed": true, "modelCalls": 5, "toolCalls": 7, "usd": 0.0459 },
+    "dinners on the evenings that are free": { "passed": true, "modelCalls": 7, "toolCalls": 8, "usd": 0.0607 },
+    "the next birthday, its gift and a reminder": { "passed": true, "modelCalls": 7, "toolCalls": 8, "usd": 0.0555 }
   }
 }

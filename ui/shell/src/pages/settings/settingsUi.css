@@ -15,6 +15,10 @@
 .set-group-head .t { margin: 0; font: inherit; font-size: var(--fs-title); font-weight: var(--fw-semibold); letter-spacing: var(--track-title); line-height: var(--lh-tight); }
 .set-group-head .s { font-size: var(--fs-sm); color: var(--muted); margin-top: var(--sp-05); }
 .set-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-4); padding: var(--sp-3) 0; border-top: 1px solid var(--hair-0); transition: background-color var(--dur-layout) var(--ease); }
+/* A row with only a switch keeps it at the end beside its words, however narrow the page: a switch is small, and one under each row
+   makes a long list hard to scan. */
+.set-layout .set-row:has(> .mini-switch), .set-row:has(> .mini-switch) { flex-wrap: nowrap; gap: var(--sp-2) var(--sp-4); }
+.set-row > .mini-switch { flex: none; }
 .set-row:first-child, .set-group-head + .set-row, .set-group-head + .sr-only + .set-row { border-top: 0; }
 /* The words keep at least 200px: a control too wide to sit beside them (Theme pack's picker and buttons in a half-width pane)
    moves under them, as in a narrow Settings (styles.css @container), instead of squeezing the title to one word per line. */
@@ -62,11 +66,17 @@
    slot of its own and the slot, not the group, is what it inherits a background from. Liquid glass takes the pop-ups' solid. */
 .lab-group[open] > summary { background: var(--ground-solid); }
 .lab-group[open] > summary::after { content: ""; position: absolute; inset: 0; z-index: -1; /* style-ok: under the name, inside the summary only */ background: var(--c-group-c, var(--raised)); }
+.set-row.set-flash, .set-group.set-flash, .lab-group.set-flash > summary { animation: set-flash 1.8s var(--ease) 1; }
 :root[data-material="liquid"] .lab-group[open] > summary { background: var(--pop); }
 :root[data-material="liquid"] .lab-group[open] > summary::after { content: none; }
-.lab-set-t { display: inline-flex; align-items: center; gap: var(--sp-2); }
+.lab-set-h { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0 var(--sp-2); }
+/* A set's name opens its switches: the page's own small chevron, as on a fold. */
+.lab-set-t { display: inline-flex; align-items: center; gap: var(--sp-2); min-height: var(--hit-sm); padding: 0; border: 0; border-radius: var(--r-xs); background: none; color: inherit; font: inherit; text-align: start; cursor: default; }
+.lab-set-t::before { content: ""; flex: none; width: 5px; height: 5px; margin: 0 var(--sp-05); border-right: 1.5px solid var(--muted); border-bottom: 1.5px solid var(--muted); transform: rotate(-45deg); }
+.lab-set-t[aria-expanded="true"]::before { transform: rotate(45deg); }
+.lab-set-t:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .lab-set-t > svg { flex: none; color: var(--muted); }
-.lab-set-acts { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--sp-15); }
+.lab-set-off { padding: var(--sp-2) 0; border-top: 1px solid var(--hair); }
 .lab-lead { flex: none; width: 20px; height: 20px; display: inline-grid; place-items: center; color: var(--muted); }
 .lab-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .lab-count { flex: none; margin-inline-start: auto; color: var(--muted); font-size: var(--fs-sm); font-weight: var(--fw-regular); font-variant-numeric: tabular-nums; }
@@ -83,7 +93,6 @@
 /* A setting found by search: the row lights up with the accent for a moment, then settles. Only the lit row is rounded: a
    radius on every row would bend its top hairline up at both ends. */
 .set-row.set-flash { border-radius: var(--r-sm); }
-.set-row.set-flash, .set-group.set-flash, .lab-group.set-flash > summary { animation: set-flash 1.8s var(--ease) 1; }
 @keyframes set-flash { 0%, 55% { background: color-mix(in srgb, var(--sys-accent) 14%, transparent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--sys-accent) 40%, transparent); } 100% { background: transparent; box-shadow: 0 0 0 2px transparent; } }
 :root[data-motion="reduced"] :is(.set-row.set-flash, .lab-group.set-flash > summary) { animation: none; background: color-mix(in srgb, var(--sys-accent) 14%, transparent); }
 @media (forced-colors: active) { .set-row.set-flash { outline: 2px solid Highlight; } }
@@ -101,13 +110,13 @@
 /* It answers the pointer as any row does: a wash over the card, and a dot that darkens. The chosen one has nothing left to pick. */
 .set-choice:not([data-selected], :disabled):hover { background-image: linear-gradient(var(--hover), var(--hover)); }
 .set-choice:not([data-selected], :disabled):active { background-image: linear-gradient(var(--press), var(--press)); }
+.set-choice-dot { --dot: var(--sp-4); width: var(--dot); height: var(--dot); flex: none; margin-top: var(--sp-05); border-radius: var(--r-round); box-shadow: inset 0 0 0 var(--bw-md) var(--faint); transition: box-shadow var(--dur-base) var(--ease); }
+/* The dot: a hairline ring; chosen, a thick accent ring that leaves a small centre (--sp-15) open. */
+.set-choice[data-selected] .set-choice-dot { box-shadow: inset 0 0 0 calc((var(--dot) - var(--sp-15)) / 2) var(--accent); }
 .set-choice:not([data-selected], :disabled):hover .set-choice-dot { box-shadow: inset 0 0 0 var(--bw-md) var(--muted); }
 /* Disabled by its own prop only; inside a locked setting's fieldset the fieldset already dims it once. The mark, the title and the
    dot dim; the line under the title does not, since it says what the choice is and why it cannot be picked. */
 .set-choice[disabled] > :not(.set-choice-tx), .set-choice[disabled] .set-choice-t { opacity: var(--op-disabled); }
-/* The dot: a hairline ring; chosen, a thick accent ring that leaves a small centre (--sp-15) open. */
-.set-choice-dot { --dot: var(--sp-4); width: var(--dot); height: var(--dot); flex: none; margin-top: var(--sp-05); border-radius: var(--r-round); box-shadow: inset 0 0 0 var(--bw-md) var(--faint); transition: box-shadow var(--dur-base) var(--ease); }
-.set-choice[data-selected] .set-choice-dot { box-shadow: inset 0 0 0 calc((var(--dot) - var(--sp-15)) / 2) var(--accent); }
 /* Forced colours drop shadows, which were the only sign of the chosen card: a system border on every card, a Highlight
    outline on the chosen one, and a dot drawn in system colours that fills when chosen. */
 @media (forced-colors: active) {
@@ -148,7 +157,6 @@
 .set-layout details[open] > summary::before, .set-disc[open] > summary::before { transform: rotate(45deg); }
 /* biome-ignore lint/style/noDescendingSpecificity: rule order is part of the shipped cascade; reordering was not shown cascade-neutral on this visual release */
 .set-layout details > summary:hover, .set-disc > summary:hover { color: var(--ink); }
-/* biome-ignore lint/style/noDescendingSpecificity: rule order is part of the shipped cascade; reordering was not shown cascade-neutral on this visual release */
 /* A bar that stays at the foot of the page (what was before, Save) never lies over the control the keyboard is on. */
 .set-section:has(.relay-save, .lb, .a11y-bar) :is(button, input, select, textarea, summary, a) { scroll-margin-bottom: 112px; }
 .set-layout details > summary:focus-visible, .set-disc > summary:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
@@ -236,18 +244,15 @@
   .set-layout .set-row.set-app-row > .tx, .set-layout .set-row.set-glyph-row > .tx { flex-basis: calc(100% - var(--lead) - var(--sp-3)); }
   .set-app-row > .tx + *, .set-glyph-row > .tx + * { margin-left: calc(var(--lead) + var(--sp-2)); }
 }
-/* A dialog opened here is laid over the Settings pane, which a dock or a split makes shorter than the window the kit measures by:
-   it ends inside the pane, so its Save and Cancel are never under what stands below. */
-.set-responsive .mini-dialog { max-height: min(calc(76 * var(--dvh)), calc(100% - var(--dlg-top) - 12px)); }
 /* A question whose title says it all has an empty body: a line's room over the buttons, not a blank half of a dialog. */
 .set-responsive .mini-dialog > .db:empty { flex: none; padding: var(--sp-35) 0 0; }
 /* In a dialog's column a switch is as wide as its choices, not a grey band across the whole form. */
+[data-backdrop-editor] .mini-seg { max-width: 100%; overflow-x: auto; scrollbar-width: none; }
 .set-responsive .mini-dialog .mini-seg { align-self: flex-start; max-width: 100%; overflow-x: auto; scrollbar-width: none; }
+/* The background editor on a phone: a set of choices wider than its dialog goes under its name and scrolls in itself, not the dialog. */
+[data-backdrop-editor] .mini-seg::-webkit-scrollbar { display: none; }
 .set-responsive .mini-dialog .mini-seg::-webkit-scrollbar { display: none; }
 /* A card's one line when it has nothing to list, with the button that changes that at the end of it. */
 .set-only { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-2) var(--sp-4); padding: var(--sp-3) 0; font-size: var(--fs-body); color: var(--muted); }
 /* Two notes in a row belong together: closer to each other than to the cards. */
 .set-notes { display: flex; flex-direction: column; gap: var(--sp-2); }
-/* The background editor on a phone: a set of choices wider than its dialog goes under its name and scrolls in itself, not the dialog. */
-[data-backdrop-editor] .mini-seg { max-width: 100%; overflow-x: auto; scrollbar-width: none; }
-[data-backdrop-editor] .mini-seg::-webkit-scrollbar { display: none; }

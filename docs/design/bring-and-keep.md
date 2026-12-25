@@ -40,8 +40,40 @@ app's own import.
   `ImportWindow`), and is added to `HANDS` in `frame/bringIn/things.ts` and `APP` in `places.ts`. It says "not yet" while its data is read, and why
   not when something half written is open. CONTRACT § 5, `file.bring`.
 * A Google Takeout holds several things: each is a row of its own, and each app gets only its part, unpacked.
+* An export of chats (ChatGPT, Claude, Mini) goes to the Agent whole, up to 1 GB. Such a ZIP is mostly pictures, so only its list of names and
+  the beginning of the chats are read here (`bigZip.ts`), and the 300 MB limit for other ZIPs does not hold for it. A larger one is named, with
+  the place to choose it.
 * Of a password file the sheet says how many entries it has and that anyone who opens it can read them. It goes to Vault or nowhere.
 * An app that is not here is named, and is added only on the person's press, through its usual review.
+
+## Boards
+
+Canvas saves a board as one file (`apps/canvas/src/bring/boardFile.ts`, ending `.miniboard`) and reads back exactly what it wrote. The file holds
+what a board shared with a team may hold: no people, comments, chat or history, no path or id of something on this computer. It also reads
+Excalidraw, draw.io (packed pages too), Mermaid, outlines and tables of notes. Each reader draws through `making.ts`, which holds the
+limits for all of them. The person picks a new board, or beside what is on the open one; both can be taken back.
+
+## What a person read
+
+Highlights, saved pages and references come in through the same sheet; which file is which is told in `ui/bring/src/readings.ts`.
+
+* **Highlights go to Notes** (`apps/notes/src/highlights/`): Kindle's "My Clippings.txt" in ten languages, Readwise's CSV, Instapaper's
+  "Selection" column, Hypothesis as CSV or JSON. One note for each book or page, each highlight a quote with its source line
+  ([sources.md](sources.md), "In Notes"), the person's own words under theirs. "Import notes…" in Notes opens the same window for such a file.
+  * Kindle only ever adds to its file. The last version of a highlight stands for the ones before it, and a note goes to the highlight
+    that ends where the note is. Bookmarks, highlights past the publisher's limit and entries that cannot be read are named with their line.
+  * **The same file again adds only what is new**, at the end of the note the book has, before its list of sources. What came is remembered by
+    a short mark of each highlight (`bring:read:<book>`, never words), so one the person took out of the note stays out. A book is the same
+    one whichever tool names it. A book whose note is in Trash starts again.
+  * This is the one import that adds to something that is there. It only puts words in, and "Take them back" takes exactly those out
+    again: the text before is known by its mark, and a note changed since stays as it is.
+* **References go to Reader** (`apps/reader/src/refsfile/`): BibTeX and RIS from Zotero, Mendeley, EndNote or JabRef. A reference is one of the
+  person's PDFs by DOI or arXiv id, by the name of the file it had in that program, or by its whole title when that says enough.
+  That PDF gets the details for its citation, before what Reader found in the file and never before what the person typed. The others can
+  open in Notes as a reading list with boxes to tick, in the style they choose; they save it there. Which works were listed is
+  remembered by a mark. An entry that never closes is named by its line and the next one is still read.
+* **Saved pages go to the Browser** (`apps/browser/src/core/savedPages.ts`): lists from Pocket, Instapaper and Readwise Reader become bookmarks,
+  in a folder named after the tool or the one they were in.
 
 ## Shared parts
 
@@ -53,10 +85,11 @@ app's own import.
 | Bytes and text with a size limit, old encodings | `readBytes`, `readText`, `decodeText` |
 | Why a file was refused, in words | `FileRefusal`, `refusalWords` |
 | CSV in and out | `readTable`, `parseCsv`, `toCsv`, `unguard` |
+| A table from a CSV file, an .xlsx workbook, or the web page some banks call .xls | `readTableText`, `TABLE_ACCEPT`, `readWorkbook` (`sheet.ts`) |
 | Words out of a piece of HTML, nothing run | `htmlText`, `unescapeHtml` |
 | Days as other tools write them, and which number is the day | `readDay`, `dayOrder` |
 | What an import shows first, and the way back later | `BringPreview`, `LastImport` (`preview.tsx`) |
-| ZIP in and out, one gzip file | `openZip`, `gunzip`, `zipFile` |
+| ZIP in and out, one gzip file, bytes deflated bare | `openZip`, `gunzip`, `inflateRaw`, `zipFile` |
 | A calendar file | `icsFile` |
 | The window that shows what a file would add, with its questions, one button and the way back | `ImportWindow`, `DayOrder`, `ColumnChoices` (`importWindow.tsx`) |
 | What was found, and what is left out and why, in words | `Found`, `leftParts` (`found.ts`) |

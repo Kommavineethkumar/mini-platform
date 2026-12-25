@@ -21,8 +21,8 @@ vi.mock("@mini/sdk", async (orig) => {
     ...await orig<typeof import("@mini/sdk")>(),
     mini: {
       call, typed: () => ({ call }), cap: (...a: unknown[]) => shell.cap?.(...a), request: () => Promise.resolve(shell.apps), ui: { setTitle: () => {}, openView: (v: unknown) => { shell.opened.push(v); } }, app: { id: "dev.mini.trips" }, context: { workspace: "local:ws_1" }, view: { id: "main", slot: "pane" }, settings: {},
-      get collab() { return shell.collab; }, on: off, onViewParams: (f: (v: unknown) => void) => { f(shell.params); return () => {}; }, onActive: (f: (v: boolean) => void) => { f(true); return () => {}; }, activeInterval: off,
-      shared: { show: (i: unknown) => { shell.shown.push(i); }, did: (words: string) => { shell.did.push(words); }, onOpen: (f: (key: string) => void) => { shell.opener = f; return () => {}; } },
+      get collab() { return shell.collab; }, on: off, activities: { onOpen: () => () => {} }, onViewParams: (f: (v: unknown) => void) => { f(shell.params); return () => {}; }, onActive: (f: (v: boolean) => void) => { f(true); return () => {}; }, activeInterval: off,
+      shared: { show: (i: unknown) => { shell.shown.push(i); }, did: (words: string) => { shell.did.push(words); }, linkable: () => {}, onOpen: (f: (key: string) => void) => { shell.opener = f; return () => {}; } },
     },
   };
 });
@@ -97,7 +97,7 @@ const types = async (t: string): Promise<void> => {
 it("is one entry in the menu until there is something, then a list to tick, with undo", async () => {
   await own();
   expect(text()).not.toMatch(/To do|to do/);
-  expect((await menu("More")).filter((n) => /to do/i.test(n))).toEqual(["To do before you go"]);
+  expect((await menu("More")).filter((n) => /^to do/i.test(n))).toEqual(["To do before you go"]);
   await press("To do before you go");
   await until("the line has the keyboard", () => line() && document.activeElement === line());
   await types("get a visa");

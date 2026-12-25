@@ -8,9 +8,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks"
 import { BoardDock, DockHidden, type Saying } from "./BoardDock";
 import { cardMeasureFor } from "./cards";
 import { chatOf, isChatBoard } from "./chatBoard";
-import { FilmArticle } from "./FilmArticle";
+import type { FilmArticleProps } from "./FilmArticle";
+import { late, lateView, useLate } from "./late";
 import { aim, heard, line, readMs, resume, sceneMs, shapesOf, stageFor, toBoard, type Heard, type LiveFilm, type Telling } from "./film";
-import { pictures, type Picture } from "./filmPicture";
+import type { Picture } from "./filmPicture";
 import { boundsOfAll } from "./fit";
 import type { FocusLook } from "./focus";
 import type { Rect, ShapeId } from "./model";
@@ -19,6 +20,11 @@ import type { Palette } from "./render";
 import type { Viewport } from "./tools";
 import { STEER, type RunView } from "./useRun";
 import type { EaseHow } from "./useViewport";
+
+const FilmArticle = lateView("The article", () => import("./FilmArticle").then((m) => m.FilmArticle), (p: FilmArticleProps) => p.close());
+
+/** The drawings of a scene. Without them the words tell it. */
+const drawings = late(() => import("./filmPicture"));
 
 export const ASK = "agent.ask.v1";
 export { STEER };
@@ -172,15 +178,16 @@ export function useFilm(host: FilmHost): FilmView {
     return () => ro?.disconnect();
   }, [on]);
   const still = reducedMotion();
+  const pen = useLate(drawings, on && !!film?.scenes.some((s) => s.closeup || s.diagram || s.code)).now;
   const drawn = useRef(new Map<string, Picture[]>());
   const picturesOf = (s: Scene, stands: boolean): Picture[] => {
     const palette = live.current.palette();
-    if (!palette || !(s.closeup || s.diagram || s.code)) return [];
+    if (!pen || !palette || !(s.closeup || s.diagram || s.code)) return [];
     const key = JSON.stringify([s.closeup, s.diagram, s.code, stands, palette.dark, palette.font, palette.ink]);
     let made = drawn.current.get(key);
     if (!made) {
       if (drawn.current.size > 60) drawn.current.clear();
-      try { made = pictures(s, { palette, dark: palette.dark === true, measure: cardMeasureFor(palette.font), still: stands }); } catch { made = []; /* a drawing that fails leaves its words */ }
+      try { made = pen.pictures(s, { palette, dark: palette.dark === true, measure: cardMeasureFor(palette.font), still: stands }); } catch { made = []; /* a drawing that fails leaves its words */ }
       drawn.current.set(key, made);
     }
     return made;

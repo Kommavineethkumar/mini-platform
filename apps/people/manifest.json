@@ -405,6 +405,10 @@
           },
           "b": {
             "type": "string"
+          },
+          "again": {
+            "type": "boolean",
+            "description": "True takes it back: they may be offered for merging again"
           }
         },
         "required": [
@@ -927,8 +931,8 @@
     },
     {
       "id": "people.launcher.find.v1",
-      "title": "Find a person in the launcher",
-      "description": "Your contacts as a screen of Mini's launcher, for you only.",
+      "title": "Find a person in the command bar",
+      "description": "Your contacts as a screen of Mini's command bar, for you only.",
       "input": {
         "type": "object",
         "properties": {
@@ -963,8 +967,8 @@
     },
     {
       "id": "people.launcher.names.v1",
-      "title": "Names for the launcher",
-      "description": "Contacts by their name, for the people Mini's launcher lists: the name, and whether a phone number or an email is kept. For People itself and the person: an agent or another app is refused.",
+      "title": "Names for the command bar",
+      "description": "Contacts by their name, for the people Mini's command bar lists: the name, and whether a phone number or an email is kept. For People itself and the person: an agent or another app is refused.",
       "input": {
         "type": "object",
         "properties": {
@@ -976,7 +980,7 @@
             "items": {
               "type": "string"
             },
-            "description": "Addresses the launcher has already; the answer says which of them is on whose card."
+            "description": "Addresses the command bar has already; the answer says which of them is on whose card."
           }
         },
         "required": [
@@ -991,8 +995,8 @@
     },
     {
       "id": "people.launcher.reach.v1",
-      "title": "One detail for the launcher",
-      "description": "The first phone number or email of one contact, when you press Copy or Email in Mini's launcher. For People itself and the person: an agent or another app is refused.",
+      "title": "One detail for the command bar",
+      "description": "The first phone number or email of one contact, when you press Copy or Email in Mini's command bar. For People itself and the person: an agent or another app is refused.",
       "input": {
         "type": "object",
         "properties": {

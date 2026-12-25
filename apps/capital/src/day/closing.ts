@@ -1,4 +1,4 @@
-// Closing an hour with what the day already recorded: one short suggestion for "Actual activity". Pure.
+// Closing an hour with what the day already recorded: one short suggestion for "What happened". Pure.
 //
 // What each part rests on, so the words claim no more than the data shows:
 //   Focus     `focus.digest.list.v1`: blocks linked to this hour, or finished inside it, with the minutes Focus counted.

@@ -1,0 +1,542 @@
+// The two screens of the Records window that look after many records at once (docs/design/builder-app-records-table.md): a table
+// to search, sort and tick, and "the same one twice". What they do is worked out in bulk.ts; recordsPanel.ts has the window
+// itself, the saving and the Undo, and hands them over as `ui`.
+//
+// One closed function, serialised with `toString()` into the window's file: nothing outside its own body.
+import type { recordBulk, Twins } from "./bulk";
+import type { AppRecord, Move, RecordsIo, TableField, TableSpec } from "./records";
+
+export const BULK_CSS = [
+  "dialog.wide{width:min(1040px,calc(100vw - 32px))}",
+  "dialog.wide .body{display:flex;flex-direction:column;gap:var(--sp-3);min-height:0}",
+  "dialog.wide .body>*{flex:none}",
+  "input[type=search],input.v{min-height:36px;padding:0 var(--sp-3);border:1px solid var(--border,currentColor);border-radius:var(--r-lg);background:var(--card,transparent)}",
+  "input[type=search]{flex:1 1 200px;min-width:0;appearance:none}",
+  ".row .pick{flex:0 1 180px}",
+  ".bar{display:flex;flex-wrap:wrap;align-items:center;gap:var(--sp-2);min-height:36px}",
+  ".bar p{margin-right:var(--sp-2)}",
+  ".act{display:flex;flex-wrap:wrap;align-items:center;gap:var(--sp-2);padding:var(--sp-3) var(--sp-35);border-radius:var(--r-lg);background:var(--accent-soft,transparent)}",
+  ".act select,.act input,.act textarea{flex:1 1 160px;width:auto;max-width:260px}",
+  ".act p{flex:1 1 340px}",
+  ".act p.all{flex-basis:100%}",
+  ".act textarea{min-height:36px}",
+  "dialog.wide .sheet{--row:36px;flex:0 1 480px;min-height:200px;overflow:auto;border:1px solid var(--border,currentColor);border-radius:var(--r-lg);overscroll-behavior:contain}",
+  ".sheet:focus-visible{outline-offset:-2px}",
+  ".sheet .none{padding:var(--sp-6);text-align:center}",
+  ".line{display:grid;height:var(--row);background:var(--card,Canvas)}",
+  ".rows .line{position:absolute;left:0;right:0;border-top:1px solid var(--border,currentColor);cursor:default;user-select:none;-webkit-user-select:none}",
+  '.rows [data-n="0"]{border-top-color:transparent}',
+  ".rows .line:hover{background:var(--page,Canvas)}",
+  '.line[aria-selected="true"],.rows .line[aria-selected="true"]:hover{background:linear-gradient(var(--accent-soft,transparent),var(--accent-soft,transparent)),var(--card,Canvas)}',
+  ".sheet:focus-visible .at{outline:2px solid var(--accent,currentColor);outline-offset:-2px}",
+  ".head{position:sticky;top:0;z-index:2;border-bottom:1px solid var(--border,currentColor)}", // style-ok: over the rows of its own list
+  ".line>*{display:flex;align-items:center;min-width:0;padding:0 var(--sp-3) 0 0;background:inherit}",
+  ".line>*>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}",
+  ".line>.n{justify-content:flex-end;padding-right:var(--sp-6)}",
+  ".line>.t{position:sticky;left:0;z-index:1;justify-content:center;padding:0}", // style-ok: over the cells that slide under it
+  ".line>.f{position:sticky;left:40px;z-index:1}", // style-ok: the same
+  ".rows .f{font-weight:500}",
+  ".head button{display:flex;gap:var(--sp-1);max-width:100%;height:100%;padding:0;border:0;background:none;color:var(--muted,inherit);font-size:var(--fs-body,1em);align-items:center;cursor:pointer;white-space:nowrap}",
+  ".head button:hover,.head [aria-sort] button{color:var(--text,inherit)}",
+  ".head button:focus-visible{outline-offset:-2px}",
+  ".head button span{overflow:hidden;text-overflow:ellipsis}",
+  ".t input{width:16px;height:16px;margin:0;accent-color:var(--accent,auto)}",
+  ".rows{position:relative}",
+  ".rows .t input{pointer-events:none}",
+  ".twins{overflow:auto;border:1px solid var(--border,currentColor);border-radius:var(--r-lg)}",
+  ".twins table{table-layout:fixed;min-width:calc(96px + 150px*var(--n))}",
+  ".twins th,.twins td{padding:var(--sp-2) var(--sp-3);text-align:left;vertical-align:top;overflow-wrap:anywhere}",
+  ".twins th[scope=row]{width:130px;color:var(--muted,inherit)}",
+  ".twins thead label.c{color:var(--text,inherit);font-weight:500}",
+  ".twins thead .sub{padding-left:var(--sp-6)}",
+  ".twins .on{background:var(--accent-soft,transparent)}",
+  ".twins del{color:var(--muted,inherit)}",
+  "@media (max-width:560px){.line>.f{position:static}.twins th[scope=row]{width:96px}}",
+  "@media (pointer:coarse){.sheet{--row:44px}input[type=search],input.v{min-height:44px}}",
+].join("");
+
+type Child = Node | string | null | false | undefined;
+/** What the window lends its two screens (recordsPanel.ts). */
+export interface PanelUi {
+  el<K extends keyof HTMLElementTagNameMap>(tag: K, props?: Record<string, unknown>, ...children: Child[]): HTMLElementTagNameMap[K];
+  button(text: string, run: () => unknown, look?: string, more?: Record<string, unknown>): HTMLButtonElement;
+  choose<T>(name: string, options: { label: string; value: T }[], now: number, pick: (v: T) => unknown): HTMLSelectElement;
+  show(title: string, content: Child[], buttons?: Child[], wide?: boolean): void;
+  home(): void;
+  num(n: number): string;
+  count(n: number, t: TableSpec): string;
+  capital(s: string): string;
+  label(f: TableField): string;
+  said(err: unknown): string;
+  breathe(): Promise<void>;
+  /** Saves an act, so that it can be taken back as one. Its words are what the note with Undo says. */
+  act(words: string, moves: Move[]): Promise<void>;
+  /** The note about the last act with its Undo, or false. `back` hears in words how taking it back went. */
+  note(back: (words: string, bad?: boolean) => void): Child;
+}
+
+export function recordsBulkScreens(win: Window, io: RecordsIo, ui: PanelUi, bulk: ReturnType<typeof recordBulk>) {
+  const { el, button, choose, num, count, label } = ui;
+  const { tools } = io;
+  const are = (n: number, one: string, many: string) => (n === 1 ? one : many);
+  const full = () => io.tables.filter((t) => io.any(t.name));
+
+  let t = io.tables[0] as TableSpec;
+  /** The screen that is up: called when records changed, by whom ever. */
+  let onChange: (() => void) | null = null;
+  let busy = false;
+  let due = false;
+  io.onChange(() => {
+    if (due) return;
+    due = true;
+    setTimeout(() => {
+      due = false;
+      if (!busy) onChange?.();
+    }, 40);
+  });
+
+  /** While something is saved, only the line that says so is alive: nothing else can start from what is on its way. */
+  const work = (on: boolean, screen: HTMLElement, but?: HTMLElement) => {
+    busy = on;
+    for (const e of screen.closest("dialog")?.querySelectorAll<HTMLElement>(".body>*,footer") ?? []) if (e !== but) e.inert = on;
+  };
+
+  // ---- the table
+
+  const ticked = new Set<string>();
+  let words = "";
+  let by: { f: TableField; down: boolean } | null = null;
+  let form: "" | "change" | "delete" = "";
+  const table = (word = "", bad = false) => {
+    if (!io.any(t.name)) t = full()[0] ?? t;
+    if (!io.any(t.name)) return ui.home();
+    // What names a record first, then the rest as the app has them.
+    const fields = [...t.fields.filter((f) => f.name === t.title), ...t.fields.filter((f) => f.name !== t.title)];
+    const wide = (f: TableField) => (f.name === t.title ? 200 : f.type === "yesno" ? 80 : f.type === "number" ? 110 : f.type === "long" ? 220 : f.type === "text" || f.type === "email" || f.type === "link" || f.type === "url" ? 160 : 130);
+    const cols = `grid-template-columns:40px ${fields.map((f) => `minmax(${wide(f)}px,${wide(f)}fr)`).join(" ")}`;
+    const least = 40 + fields.reduce((n, f) => n + wide(f), 0);
+    const high = win.matchMedia?.("(pointer:coarse)").matches ? 44 : 36;
+
+    let shown: AppRecord[] = [];
+    let at = -1;
+    /** Where a run of rows starts: the last one ticked by hand. */
+    let anchor = "";
+
+    const note = el("div");
+    const bar = el("div", { class: "bar" });
+    const act = el("div", { class: "act", hidden: true });
+    const every = el("input", { type: "checkbox", onchange: () => tickEvery() });
+    const heads = fields.map((f) => {
+      const b = el("button", { type: "button", onclick: () => {
+        by = by?.f !== f ? { f, down: false } : by.down ? null : { f, down: true };
+        fresh();
+      } });
+      return el("div", { role: "columnheader", class: `${f.name === t.title ? "f" : ""}${f.type === "number" ? " n" : ""}` }, b);
+    });
+    const head = el("div", { class: "line head", role: "row", style: `${cols};min-width:${least}px` }, el("div", { class: "t", role: "columnheader" }, every), ...heads);
+    const rows = el("div", { class: "rows", role: "rowgroup" });
+    const none = el("p", { class: "none sub", hidden: true }, `No ${t.one} matches.`);
+    const sheet = el("div", { class: "sheet", role: "grid", tabindex: "0", "aria-multiselectable": "true", "aria-label": ui.capital(t.many) }, head, rows, none);
+
+    // ---- drawing: only the rows that are in sight
+
+    const line = (r: AppRecord, n: number) => {
+      const on = ticked.has(r.id);
+      return el("div", { class: `line${n === at ? " at" : ""}`, role: "row", id: `r${n}`, "data-n": n, "aria-rowindex": n + 2, "aria-selected": String(on), style: `${cols};top:${n * high}px` },
+        el("div", { class: "t", role: "gridcell" }, el("input", { type: "checkbox", tabindex: "-1", "aria-hidden": "true", checked: on })),
+        ...fields.map((f) => {
+          const text = bulk.show(f, r[f.name]).slice(0, 200);
+          return el("div", { role: "gridcell", class: `${f.name === t.title ? "f" : ""}${f.type === "number" ? " n" : ""}` }, el("span", text.length > 14 ? { title: text } : {}, text));
+        }));
+    };
+    let from = -1;
+    /** `again`: what is in the rows changed. A scroll keeps the rows that stay in sight, and draws only the ones that come into it. */
+    const draw = (again = false) => {
+      const first = Math.max(0, Math.floor(sheet.scrollTop / high) - 8);
+      if (!again && Math.abs(first - from) < 4 && from !== -1) return;
+      from = first;
+      const last = Math.min(shown.length, first + Math.ceil((sheet.clientHeight || 480) / high) + 16);
+      if (again) rows.replaceChildren();
+      for (const e of Array.from(rows.children)) if (Number((e as HTMLElement).dataset.n) < first || Number((e as HTMLElement).dataset.n) >= last) e.remove();
+      let next = rows.firstElementChild as HTMLElement | null;
+      for (let n = first; n < last; n++) {
+        if (next && Number(next.dataset.n) === n) next = next.nextElementSibling as HTMLElement | null;
+        else rows.insertBefore(line(shown[n] as AppRecord, n), next);
+      }
+      if (at >= 0) sheet.setAttribute("aria-activedescendant", `r${at}`);
+      else sheet.removeAttribute("aria-activedescendant");
+    };
+    let frame = false;
+    sheet.addEventListener("scroll", () => {
+      if (frame) return;
+      frame = true;
+      win.requestAnimationFrame(() => {
+        frame = false;
+        draw();
+      });
+    });
+
+    /** What the search and the ticks come to, in words, and what can be done with the ticked ones. */
+    const ticks = () => {
+      const total = io.rows(t.name).length;
+      const inside = shown.reduce((n, r) => n + (ticked.has(r.id) ? 1 : 0), 0);
+      const away = ticked.size - inside;
+      every.checked = inside > 0 && inside === shown.length;
+      every.indeterminate = inside > 0 && inside < shown.length;
+      every.setAttribute("aria-label", words.trim() ? `Tick all ${num(shown.length)} that match` : `Tick all ${num(total)}`);
+      const problem = io.sharing()?.problem;
+      const say = ticked.size === 0 ? (words.trim() ? `${num(shown.length)} of ${count(total, t)}` : count(total, t)) : `${num(ticked.size)} ticked${away > 0 ? `, ${num(away)} of them not in this search` : ""}`;
+      bar.replaceChildren(el("p", { role: "status", class: ticked.size === 0 ? "sub" : "" }, say),
+        ...(ticked.size === 0 ? [] : problem ? [el("p", { class: "sub" }, problem)] : [button("Change a field", () => open("change"), "", { "aria-expanded": String(form === "change") }), button("Delete", () => open("delete"), "", { "aria-expanded": String(form === "delete") })]),
+        ...(ticked.size === 0 ? [] : [button("Untick all", () => { ticked.clear(); ticks(); sheet.focus(); })]));
+      if (ticked.size === 0 || problem) form = "";
+      draw(true);
+      fill();
+    };
+    const open = (what: typeof form) => {
+      form = form === what ? "" : what;
+      ticks();
+      (act.querySelector("select,button") as HTMLElement | null)?.focus();
+    };
+    const fresh = () => {
+      let list = bulk.search(t, io.rows(t.name), words);
+      if (by) list = bulk.sort(list, by.f, by.down);
+      const was = shown[at]?.id;
+      shown = list;
+      const here = new Set(io.rows(t.name).map((r) => r.id));
+      for (const id of ticked) if (!here.has(id)) ticked.delete(id);
+      at = was === undefined ? -1 : shown.findIndex((r) => r.id === was);
+      heads.forEach((h, i) => {
+        const f = fields[i] as TableField;
+        const on = by?.f === f;
+        if (on) h.setAttribute("aria-sort", by?.down ? "descending" : "ascending");
+        else h.removeAttribute("aria-sort");
+        (h.firstChild as HTMLElement).replaceChildren(el("span", {}, label(f)), ...(on ? [el("span", { "aria-hidden": "true" }, by?.down ? "↓" : "↑")] : []));
+      });
+      sheet.setAttribute("aria-rowcount", String(shown.length + 1));
+      rows.setAttribute("style", `height:${shown.length * high}px;min-width:${least}px`);
+      none.hidden = shown.length > 0;
+      rows.hidden = shown.length === 0;
+      ticks();
+    };
+
+    // ---- ticking
+
+    const tickEvery = () => {
+      const all = shown.every((r) => ticked.has(r.id));
+      for (const r of shown) if (all) ticked.delete(r.id); else ticked.add(r.id);
+      ticks();
+    };
+    const tick = (n: number, run: boolean) => {
+      const r = shown[n];
+      if (!r) return;
+      const start = run ? shown.findIndex((x) => x.id === anchor) : -1;
+      if (start >= 0) for (const x of shown.slice(Math.min(start, n), Math.max(start, n) + 1)) ticked.add(x.id);
+      else {
+        if (!ticked.delete(r.id)) ticked.add(r.id);
+        anchor = r.id;
+      }
+      at = n;
+      ticks();
+    };
+    rows.addEventListener("click", (e) => {
+      const hit = (e.target as HTMLElement).closest<HTMLElement>("[data-n]");
+      if (!hit || busy) return;
+      // Its box is only a picture of the tick: the row is what is pressed.
+      e.preventDefault();
+      tick(Number(hit.dataset.n), e.shiftKey);
+      sheet.focus({ preventScroll: true });
+    });
+    const go = (n: number, run: boolean) => {
+      const to = Math.max(0, Math.min(shown.length - 1, n));
+      if (run && at >= 0 && !ticked.has(shown[at]?.id ?? "")) tick(at, false);
+      at = to;
+      const top = to * high;
+      const room = (sheet.clientHeight || 480) - high * 2;
+      if (top < sheet.scrollTop) sheet.scrollTop = top;
+      else if (top > sheet.scrollTop + room) sheet.scrollTop = top - room;
+      if (run) tick(to, true);
+      else draw(true);
+    };
+    sheet.addEventListener("keydown", (e) => {
+      if (e.target !== sheet || busy || shown.length === 0) return;
+      const page = Math.max(1, Math.floor((sheet.clientHeight || 480) / high) - 2);
+      const to = { ArrowDown: at + 1, ArrowUp: Math.max(at, 1) - 1, PageDown: at + page, PageUp: at - page, Home: 0, End: shown.length - 1 }[e.key];
+      if (to !== undefined) go(to, e.shiftKey);
+      else if (e.key === " ") tick(Math.max(at, 0), e.shiftKey);
+      else if (e.key.toLowerCase() === "a" && (e.metaKey || e.ctrlKey)) {
+        for (const r of shown) ticked.add(r.id);
+        ticks();
+      } else return;
+      e.preventDefault();
+    });
+
+    // ---- acts
+
+    /** Saves with the table still up: the bar says it is at work. */
+    const run = async (doing: string, words: string, moves: Move[]) => {
+      work(true, sheet, bar);
+      act.hidden = true;
+      bar.replaceChildren(el("p", { role: "status" }, doing));
+      await ui.breathe();
+      let problem = "";
+      try {
+        await ui.act(words, moves);
+      } catch (err) {
+        problem = ui.said(err);
+      }
+      work(false, sheet, bar);
+      form = "";
+      bulk.changed();
+      if (problem || !io.any(t.name)) return table(problem, true);
+      fresh();
+      say();
+      sheet.focus({ preventScroll: true });
+    };
+    const leftWords = (left: { message: string }[]) => (left.length === 0 ? "" : ` ${num(left.length)} ${are(left.length, "stays as it was", "stay as they were")}: ${left[0]?.message}`);
+
+    let set: { f: TableField; v: unknown } | null = null;
+    let drawn = "";
+    const fill = () => {
+      act.hidden = form === "" || ticked.size === 0;
+      if (act.hidden) {
+        drawn = "";
+        return;
+      }
+      if (form === "delete") {
+        const plan = bulk.remove(t, ticked);
+        const n = ticked.size - plan.left.length;
+        const more = [
+          plan.links > 0 && `${num(plan.links)} ${are(plan.links, "link to them is", "links to them are")} emptied.`,
+          plan.left.length > 0 && `${count(plan.left.length, t)} ${are(plan.left.length, "stays", "stay")}, because ${tools.or([...new Set(plan.left.map((l) => l.message))]).replace(" or ", " and ")} must have one.`,
+          io.sharing() && `Everyone in ${io.sharing()?.workspace} loses them.`,
+        ].filter(Boolean).join(" ");
+        drawn = "";
+        act.replaceChildren(el("p", {}, n > 0 ? `Delete ${count(n, t)}?${more ? ` ${more}` : ""}` : more),
+          ...(n > 0 ? [button(`Delete ${count(n, t)}`, () => {
+            // Worked out again now: a link may have come or gone since this was drawn.
+            const now = bulk.remove(t, ticked);
+            const gone = ticked.size - now.left.length;
+            return run(`Deleting ${count(gone, t)}`, `${count(gone, t)} ${are(gone, "was", "were")} deleted.${now.left.length > 0 ? ` ${num(now.left.length)} ${are(now.left.length, "stays", "stay")}, because other records must have ${are(now.left.length, "it", "them")}.` : ""}`, now.moves);
+          }, "stop")] : []), button("Cancel", () => { open(""); sheet.focus(); }));
+        return;
+      }
+      const many = ticked.size > 1;
+      const open_ = fields.filter((f) => bulk.canSet(f) && !(many && f.unique));
+      const only = many ? fields.filter((f) => bulk.canSet(f) && f.unique) : [];
+      if (!set || !open_.includes(set.f)) {
+        const f = open_.find((f) => f.type === "choice") ?? open_.find((f) => f.name !== t.title) ?? open_[0];
+        if (!f) return void act.replaceChildren(el("p", {}, "None of the fields can be changed here."));
+        set = { f, v: start(f) };
+      }
+      const now = set;
+      const f = now.f;
+      // Drawn once: a value being typed stays when a teammate changes a record.
+      const mark = `${f.name}:${many}`;
+      if (drawn !== mark) {
+        drawn = mark;
+        const problem = el("p", { class: "all bad", role: "alert", hidden: true });
+        const apply = button("", () => {
+          try {
+            const plan = bulk.change(t, ticked, f, now.v);
+            const n = plan.moves.length;
+            const value = tools.blank(now.v) ? "empty" : bulk.show(f, plan.moves[0]?.to?.[f.name] ?? now.v).slice(0, 80);
+            const tail = `${plan.already > 0 ? ` ${num(plan.already)} had that already.` : ""}${leftWords(plan.left)}`;
+            if (n > 0) return void run(`Changing ${count(n, t)}`, `${label(f)} is now ${value} in ${count(n, t)}.${tail}`, plan.moves);
+            problem.textContent = plan.left.length > 0 ? tail.trim() : `${are(ticked.size, "It has", "They all have")} that already.`;
+          } catch (err) {
+            problem.textContent = ui.said(err);
+          }
+          problem.hidden = false;
+        }, "go", { "data-go": "" });
+        const typed = (v: unknown) => {
+          now.v = v;
+          problem.hidden = true;
+          words_();
+        };
+        act.replaceChildren(choose("Field to change", open_.map((o) => ({ label: label(o), value: o })), open_.indexOf(f), (o) => {
+          set = { f: o, v: start(o) };
+          fill();
+          (act.querySelector("select") as HTMLElement).focus();
+        }), "to", control(f, now.v, typed), apply, button("Cancel", () => { open(""); sheet.focus(); }), problem,
+          ...(only.length > 0 ? [el("p", { class: "all sub" }, `No two ${t.many} have the same ${tools.or(only.map((o) => tools.say(o)))}, so change that one by one.`)] : []));
+      }
+      words_();
+    };
+    /** The button says how many, and that an empty value empties them. */
+    const words_ = () => {
+      const go = act.querySelector<HTMLButtonElement>("[data-go]");
+      if (go && set) go.textContent = tools.blank(set.v) ? `Empty it in ${count(ticked.size, t)}` : `Change ${count(ticked.size, t)}`;
+    };
+    const start = (f: TableField): unknown => (f.type === "choice" ? f.options?.[0] : f.type === "yesno" ? true : "");
+    const control = (f: TableField, v: unknown, typed: (v: unknown) => void): HTMLElement => {
+      const name = label(f);
+      if (f.type === "choice") return choose(name, (f.options ?? []).map((o) => ({ label: o, value: o })), Math.max(0, (f.options ?? []).indexOf(String(v))), typed);
+      if (f.type === "yesno") return choose(name, [{ label: "Yes", value: true }, { label: "No", value: false }], v === false ? 1 : 0, typed);
+      const to = f.type === "link" ? io.tables.find((o) => o.name === f.table) : undefined;
+      if (to && io.rows(to.name).length <= 200) return choose(name, [{ label: `No ${to.one}`, value: "" }, ...io.rows(to.name).map((r) => ({ label: tools.title(to, r), value: r.id }))], 0, typed);
+      if (f.type === "long") {
+        const box = el("textarea", { rows: "1", "aria-label": name, oninput: () => typed(box.value) });
+        return box;
+      }
+      const type = f.type === "date" ? "date" : f.type === "datetime" ? "datetime-local" : f.type === "email" ? "email" : "text";
+      const box = el("input", { class: "v", type, "aria-label": name, ...(f.type === "number" ? { inputmode: "decimal" } : {}), placeholder: to ? `Name of the ${to.one}` : f.type === "list" ? "One, two" : "", oninput: () => typed(box.value), onkeydown: (e: Event) => { if ((e as KeyboardEvent).key === "Enter") act.querySelector<HTMLButtonElement>("[data-go]")?.click(); } });
+      return box;
+    };
+
+    // ---- the screen
+
+    const say = (word = "", bad = false) => {
+      const last = ui.note((words, bad) => {
+        bulk.changed();
+        table(words, bad);
+      });
+      note.replaceChildren(...[word && el("p", { class: bad ? "bad" : "", role: bad ? "alert" : "status" }, word), last].filter((c): c is Node => !!c));
+      note.hidden = note.childNodes.length === 0;
+    };
+    say(word, bad);
+    const find = el("input", { type: "search", "aria-label": `Search ${t.many}`, placeholder: "Search", value: words, oninput: () => {
+      words = find.value;
+      sheet.scrollTop = 0;
+      at = -1;
+      fresh();
+    } });
+    const others = full();
+    ui.show("Look after many at once", [
+      note,
+      el("div", { class: "row" },
+        others.length > 1 && el("div", { class: "pick" }, choose("Show", others.map((o) => ({ label: ui.capital(o.many), value: o })), others.indexOf(t), (o) => {
+          pick(o);
+          table();
+        })),
+        find,
+        bulk.marks(t).length > 0 && button(`Find the same ${t.one} twice`, () => twice())),
+      bar, act, sheet,
+    ], [button("Back", () => {
+      onChange = null;
+      ui.home();
+    })], true);
+    fresh();
+    onChange = () => {
+      if (!sheet.isConnected) return;
+      bulk.changed();
+      fresh();
+    };
+    // Prepared while nobody waits, so that the first letter of a search is as quick as the next.
+    void (async () => {
+      const all = io.rows(t.name);
+      for (let i = 0; i < all.length && sheet.isConnected; i++) {
+        if (i % 1000 === 999) await ui.breathe();
+        bulk.text(t, all[i] as AppRecord);
+      }
+    })();
+  };
+  const pick = (o: TableSpec) => {
+    if (o === t) return;
+    t = o;
+    ticked.clear();
+    words = "";
+    by = null;
+    form = "";
+  };
+
+  // ---- the same one twice
+
+  /** Groups the person said are different ones, while the app is open. */
+  const fine = new Set<string>();
+  const nameOf = (g: Twins) => `${t.name}:${[...g.ids].sort().join()}`;
+  /** Next to each other on one screen; the rest of a larger group comes after. */
+  const SIDE = 5;
+  const twice = (word = "", bad = false, keep = "") => {
+    const groups = bulk.twins(t).filter((g) => !fine.has(nameOf(g)));
+    const title = `The same ${t.one} twice`;
+    const note = ui.note((words, bad) => twice(words, bad));
+    const said = word && el("p", { class: bad ? "bad" : "", role: bad ? "alert" : "status" }, word);
+    const back = button("Back", () => table());
+    const now = new Map(io.rows(t.name).map((r) => [r.id, r]));
+    onChange = () => {
+      if (!body.isConnected) return;
+      // Drawn again only when it is about one of these: the rest changes nothing here.
+      const rows = new Map(io.rows(t.name).map((r) => [r.id, r]));
+      if (group.length === 0 || group.some((r) => rows.get(r.id) !== r)) twice("", false, kept.id);
+    };
+    const g = groups[0];
+    const group = (g?.ids ?? []).slice(0, SIDE).map((id) => now.get(id) as AppRecord);
+    const body = el("div", { class: "twins", tabindex: "0", role: "group", "aria-label": title });
+    let kept = group.find((r) => r.id === keep) ?? (group.length > 0 ? bulk.best(t, group) : ({ id: "" } as AppRecord));
+    if (!g) {
+      body.className = "";
+      body.append(el("p", {}, `No two ${t.many} have the same ${tools.or(bulk.marks(t).map((f) => tools.say(f)))}${fine.size > 0 ? ", apart from the ones you left" : ""}.`));
+      return ui.show(title, [note, said, body], [back], true);
+    }
+    const all = g.ids.length;
+    const others = () => group.filter((r) => r !== kept);
+    const added = (r: AppRecord) => (r.createdAt > 0 ? `Added ${new Date(r.createdAt).toLocaleDateString(undefined, { dateStyle: "medium" })}` : "");
+    const fate = el("p", { class: "sub", role: "status" });
+    const go = button("", () => join(), "go", { disabled: !!io.sharing()?.problem });
+    const draw = () => {
+      const plan = bulk.join(t, kept.id, group.map((r) => r.id));
+      const lines = t.fields.filter((f) => group.some((r) => bulk.show(f, r[f.name]) !== "" && !(f.type === "yesno" && !group.some((o) => o[f.name] === true))));
+      body.replaceChildren(el("table", { style: `--n:${group.length}` },
+        el("thead", {}, el("tr", {}, el("th", { scope: "row" }), ...group.map((r) => el("th", { scope: "col", class: r === kept ? "on" : "" }, el("label", { class: "c" }, el("input", { type: "radio", name: "keep", checked: r === kept, onchange: () => {
+          kept = r;
+          draw();
+          (body.querySelector("input:checked") as HTMLElement | null)?.focus();
+        } }), "Keep this one"), el("div", { class: "sub" }, added(r)))))),
+        el("tbody", {}, ...lines.map((f) => {
+          const got = Object.hasOwn(plan.filled, f.name);
+          const value = bulk.show(f, got ? plan.filled[f.name] : kept[f.name]);
+          return el("tr", {}, el("th", { scope: "row" }, label(f)), ...group.map((r) => {
+            if (r === kept) return el("td", { class: "on" }, value.slice(0, 400), got && el("div", { class: "sub" }, `From the other${group.length > 2 ? "s" : ""}`));
+            const words = bulk.show(f, r[f.name]).slice(0, 400);
+            // What will be gone is crossed out; what the kept one has too is not.
+            return el("td", {}, words && bulk.fold(words) !== bulk.fold(value) ? el("del", {}, words) : words);
+          }));
+        }))));
+      const n = group.length - 1;
+      fate.textContent = `Empty fields are filled from the ${are(n, "other", "others")}, and what is crossed out goes.${plan.links > 0 ? ` ${num(plan.links)} ${are(plan.links, "link moves", "links move")} to the one you keep.` : ""}${io.sharing() ? ` Everyone in ${io.sharing()?.workspace} sees it.` : ""}`;
+      go.textContent = `Keep one, delete ${n === 1 ? "the other" : num(n)}`;
+    };
+    const join = async () => {
+      if (busy) return;
+      const rows = new Map(io.rows(t.name).map((r) => [r.id, r]));
+      if (group.some((r) => rows.get(r.id) !== r)) return twice(`One of these was changed just now. Look again before you go on.`, true, kept.id);
+      work(true, body, fate);
+      fate.textContent = "One moment.";
+      let problem = "";
+      try {
+        const plan = bulk.join(t, kept.id, group.map((r) => r.id));
+        const n = others().length;
+        const name = tools.title(t, kept);
+        await ui.act(`${name ? `"${name.slice(0, 60)}"` : `One ${t.one}`} was kept and ${num(n)} ${are(n, "other", "others")} deleted.${plan.links > 0 ? ` ${num(plan.links)} ${are(plan.links, "link was", "links were")} moved to it.` : ""}`, plan.moves);
+      } catch (err) {
+        problem = ui.said(err);
+      }
+      work(false, body, fate);
+      bulk.changed();
+      twice(problem, true);
+    };
+    draw();
+    ui.show(title, [
+      note, said,
+      el("p", { role: "status" }, `${groups.length > 1 ? `${num(groups.length)} to look at. ` : ""}These ${all > SIDE ? `${num(all)} (the first ${SIDE} are here)` : num(all)} have the same ${tools.or(g.by.map((f) => tools.say(f))).replace(" or ", " and ")}.`),
+      body, fate,
+    ], [back, button("Leave them", () => {
+      fine.add(nameOf(g));
+      twice();
+    }), go], true);
+  };
+
+  return {
+    open: () => {
+      // As it was left, but with nothing ticked from before.
+      ticked.clear();
+      form = "";
+      table();
+    },
+    /** The window was closed, or shows something else. */
+    away: () => {
+      onChange = null;
+    },
+  };
+}

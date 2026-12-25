@@ -177,3 +177,13 @@ it("long names and words from others are cut or wrapped, and what is no entry of
   await mount(); await press("This week");
   expect(days()[3]).toBe(`Thu 15: ${"x".repeat(80)} · Away: Rico · 2 shared events`);
 });
+
+it("leads to who has room, in Board, and only where Board is", async () => {
+  put(); await mount(); await press("This week");
+  expect(card()?.querySelector(".wk-foot")).toBeNull();
+  render(null, root); store?.dispose();
+  host = labHost([decl(SCHEDULE_APP, BRIEFING_SOURCES.meetings.widget), decl("dev.mini.teamboard", BRIEFING_SOURCES.due.widget)]);
+  await mount(); if (title() === "Team today") await press("This week");
+  await press("See who has room");
+  expect(host.opened.at(-1)).toMatchObject({ app: "dev.mini.teamboard", view: "main", params: { show: "room" } });
+});

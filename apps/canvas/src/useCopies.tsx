@@ -22,7 +22,8 @@ import { capacity, fullMessage } from "./collab";
 import { commands, type CommandContext } from "./commands";
 import { boardOps, holdsBesides, readBoardWords, type BoardRead } from "./copyBoard";
 import { CopyLineNote, CopyMarks, type ShownCopy, type ShownSide } from "./CopyMark";
-import { CopySheet, type SheetNow } from "./CopySheet";
+import type { CopySheetProps, SheetNow } from "./CopySheet";
+import { lateView } from "./late";
 import { boardTitleOf, copiesOn, COPIES_LIMITS, dropCopy, isKept, keepCopy, KEPT_KINDS, type BoardCopy, type KeptCopy, type KeptKind } from "./copies";
 import { changeCopies, copiesIn, onCopies } from "./copiesStore";
 import type { Beside, CopyWay, OtherLook, OtherNow } from "./copyWay";
@@ -34,6 +35,8 @@ import { noteWay } from "./notesLink";
 import type { Layout } from "./spatial";
 import { tableWay } from "./tableLink";
 import type { Viewport } from "./tools";
+
+const CopySheet = lateView("What changed", () => import("./CopySheet").then((m) => m.CopySheet), (p: CopySheetProps) => p.onClose());
 
 export interface CopiesHost {
   /** The Labs switch. */

@@ -23,7 +23,7 @@ import { FrameField } from "../FrameField";
 import { useIndicator } from "../indicator";
 import { rowState, viewTitle, type ChromeApp, type ChromeList } from "../model";
 import type { FrameDef, PaneHeadProps } from "../registry";
-import { appStatusLabel, entryHint, entrySub, layerOpen, paneKind, SplitButton, TabCloseButton, useFrameLists, useHostedBand, useScrollFade } from "../shared";
+import { appStatusLabel, entryHint, entrySub, layerOpen, paneKind, RowRun, SplitButton, TabCloseButton, useFrameLists, useHostedBand, useScrollFade } from "../shared";
 import { reduceMotion } from "../../../state/glassBridge";
 import { DOCK_SLOP, dockAfterDrag, dockOption, otherDock, type Dock } from "./dock";
 import { canPin, NARROW_MAX, PEEK_DELAY, pinTitle, sheetPull, UNPEEK_DELAY } from "./pull";
@@ -113,6 +113,7 @@ function ListItem({ e, current, onPick }: { e: SbEntry; current: boolean; onPick
           ? <span class="mt-st" data-s={state ?? "done"} aria-hidden="true"><i /></span>
           : <i class="mt-tile" aria-hidden="true">{e.title.trim().slice(0, 2).toUpperCase()}</i>}
         <span class="mt-tx"><b>{e.title}</b>{sub && <small>{sub}</small>}</span>
+        <RowRun e={e} />
       </button>
       <TabCloseButton entry={e} class="mt-x" size={15} stroke={2} />
     </li>

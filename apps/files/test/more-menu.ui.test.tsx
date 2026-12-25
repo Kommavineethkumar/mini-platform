@@ -189,10 +189,14 @@ it("stacks two failures into one banner and a quiet count that unfolds the rest"
     return found;
   });
   expect(more.textContent).toBe("1 more");
+  // The one behind the count is said all the same.
+  const behind = root.querySelector('.file-column > .sr-only[role="status"]');
+  expect(behind?.textContent).toBe("Saved folder bookmarks could not be loaded.");
   expect(root.textContent).not.toContain("Retry bookmarks");
   await act(() => { more.click(); });
   expect(root.textContent).toContain("Retry bookmarks");
   expect(more.textContent).toBe("Show fewer");
+  expect(behind?.textContent).toBe("");
 });
 
 it("offers New file as the main step of an empty folder", async () => {

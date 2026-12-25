@@ -1,4 +1,4 @@
-// Look again (Labs), in place of Reload (browse.html#look-again, BRW-03): on a page with a kept earlier reading, the Reload control
+// Look again, in place of Reload (browse.html#look-again, BRW-03): on a page with a kept earlier reading, the Reload control
 // reads "Look again" and ⌘R does the same. It reloads, waits for the page to be read again (src/lookAgain.ts noteLoaded), and then
 // shows what changed since the person last looked: the diff panel opens and the changed passages are marked in the page. Opening
 // the panel moves the baseline forward, as it does from the chip. With nothing to show it says so where the chip would be

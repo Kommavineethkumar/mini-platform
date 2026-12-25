@@ -58,7 +58,7 @@ const scopeRow = async (el: HTMLElement) => {
   return [...document.querySelectorAll<HTMLElement>('[role="menu"][aria-label="Sidebar"] [role="menuitem"]')].find((r) => r.textContent?.startsWith("Show: "))!;
 };
 const key = (init: KeyboardEventInit) => act(async () => { window.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, cancelable: true, ...init })); });
-const menuItem = (text: string) => [...document.querySelectorAll<HTMLElement>('[role="menu"][aria-label="Window options"] [role="menuitem"], [role="menu"][aria-label="Window options"] [role="menuitemcheckbox"], [role="menu"][aria-label="Window options"] [role="menuitemradio"]')].find((e) => e.textContent!.includes(text));
+const menuItem = (text: string) => [...document.querySelectorAll<HTMLElement>('[role="menu"][aria-label="Window options"] [role="menuitem"], [role="menu"][aria-label="Window options"] [role="menuitemcheckbox"], [role="menu"][aria-label="Window options"] [role="menuitemradio"]')].find((e) => e.textContent.includes(text));
 
 it("starts without a sidebar, like a standalone app", async () => {
   const el = await show([item("dev.test.app", "a1")]);

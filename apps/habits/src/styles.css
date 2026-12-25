@@ -3,26 +3,29 @@ html, body, #app { height: 100%; margin: 0; }
 
 .habits { box-sizing: border-box; height: 100%; overflow: auto; padding: var(--sp-5) var(--sp-4) calc(var(--sp-10) + var(--bottom-inset)); }
 /* Rows are laid out by the room the column has, not the window: Habits also lives in a narrow panel. */
-.column { container-type: inline-size; max-width: 720px; margin: 0 auto; display: flex; flex-direction: column; gap: var(--sp-3); }
+.column { container-type: inline-size; max-width: 720px; margin: 0 auto; display: flex; flex-direction: column; gap: var(--sp-4); }
 .column p { margin: 0; }
-.loading { display: flex; flex-direction: column; gap: var(--sp-3); }
+.loading { display: flex; flex-direction: column; gap: var(--sp-4); }
 
-.head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); padding-inline: var(--sp-1); }
-.head-text:first-child { padding-inline-start: var(--sp-2); }
-.head-text { flex: 1 1 8em; min-width: 0; }
+/* The buttons stand on the title's line, also when the title wraps or a date stands under it. */
+.head { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--sp-2); }
+.head > .mini-ib { margin-top: calc((var(--hit) - var(--icon-hit)) / 2); }
+.head > .mini-ib:first-child { margin-inline: calc(-1 * var(--sp-15)) calc(-1 * var(--sp-05)); }
+.head-text { flex: 1 1 8em; min-width: 0; padding-top: max(0px, calc((var(--hit) - var(--fs-head) * var(--lh-tight)) / 2)); }
 .head-text h1 { margin: 0; overflow-wrap: anywhere; }
 .head-text h1:focus { outline: none; }
 .head-text p { font-size: var(--fs-sm); margin-top: var(--sp-05); }
 .head-acts { display: flex; align-items: center; gap: var(--sp-2); }
 
 /* ------------------------------------------------------------ a habit in the list */
-.rows { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.rows { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; border-radius: var(--c-card-r, var(--r-lg)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); }
 .habit { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-2) var(--sp-1); }
 .in-row { display: inline-flex; flex: none; }
+.habit > .btn { flex: none; margin-inline-end: var(--sp-2); }
 .habit + .habit { border-top: 1px solid var(--hair-0); }
 .habit-open { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-05); padding: var(--sp-15) var(--sp-2); border: 0; border-radius: var(--r-md); background: transparent; color: var(--ink); font: inherit; text-align: start; transition: background-color var(--dur-fast) var(--ease); }
 .habit-open:hover { background: var(--hover); }
-.habit-name { font-size: var(--fs-title); font-weight: var(--fw-medium); overflow-wrap: anywhere; }
+.habit-name { font-size: var(--fs-body); font-weight: var(--fw-medium); overflow-wrap: anywhere; }
 .habit-note { color: var(--muted); font-size: var(--fs-sm); }
 .habit[data-state="done"] .habit-name, .habit[data-state="skipped"] .habit-name { color: var(--muted); }
 
@@ -31,7 +34,7 @@ html, body, #app { height: 100%; margin: 0; }
 .strip button.day { height: var(--icon-hit); padding: 0; border: 0; border-radius: var(--r-sm); background: transparent; color: inherit; }
 .strip button.day:hover { background: var(--hover); }
 .tick-box { flex: none; display: inline-flex; align-items: center; justify-content: flex-end; gap: var(--sp-1); }
-.heads { display: none; justify-content: flex-end; gap: var(--sp-2); padding: 0 calc(var(--sp-1) + var(--icon-hit) + var(--sp-2)) 0 0; margin-bottom: calc(-1 * var(--sp-2)); color: var(--muted); font-size: var(--fs-micro); }
+.heads { display: none; justify-content: flex-end; gap: var(--sp-2); padding: 0 calc(var(--sp-1) + var(--icon-hit) + var(--sp-2)) 0 0; margin-bottom: calc(-1 * var(--sp-25)); color: var(--muted); font-size: var(--fs-micro); }
 .wide { display: none; }
 @container (min-width: 380px) { .wide { display: inline; } }
 @container (min-width: 540px) {
@@ -40,6 +43,8 @@ html, body, #app { height: 100%; margin: 0; }
 }
 
 /* ------------------------------------------------------------ the tick */
+.column { --tick-in: var(--raised); }
+:root[data-material="liquid"] .column { --tick-in: var(--ground-solid); }
 .tick { position: relative; box-sizing: border-box; flex: none; width: max(40px, var(--hit)); height: max(40px, var(--hit)); padding: 0; border: 0; border-radius: var(--r-round); background: var(--field); color: transparent; box-shadow: inset 0 0 0 var(--bw-strong) var(--ctl-line); display: grid; place-items: center; transition: background-color var(--dur-base) var(--ease), box-shadow var(--dur-base) var(--ease), color var(--dur-base) var(--ease), transform var(--t-release) var(--e-press); }
 .tick:hover { color: var(--faint); background: var(--hover); }
 .tick:active { transform: scale(var(--press-scale)); }
@@ -47,8 +52,9 @@ html, body, #app { height: 100%; margin: 0; }
 .tick-mark { display: grid; place-items: center; }
 .tick[data-counts], .tick[data-counts]:hover { color: var(--ink2); }
 /* Part of an amount: the ring fills round as it is ticked up. */
-.tick[data-state="partly"] { box-shadow: none; background: radial-gradient(closest-side, var(--ground-solid) 0 calc(100% - 4px), transparent calc(100% - 3px)), conic-gradient(var(--ok-fill) var(--part, 0%), var(--hair2) 0); }
+.tick[data-state="partly"] { box-shadow: none; background: radial-gradient(closest-side, var(--tick-in) 0 calc(100% - 4px), transparent calc(100% - 3px)), conic-gradient(var(--ok-fill) var(--part, 0%), var(--hair2) 0); }
 .tick[data-state="done"], .tick[data-state="done"]:hover { background: var(--ok-fill); color: var(--on-accent); box-shadow: none; }
+.tick[data-state="unread"] { box-shadow: none; border: 1px dashed var(--ctl-line); color: var(--warn); }
 .tick[data-state="skipped"] { color: var(--muted); box-shadow: inset 0 0 0 1px var(--hair3); background: var(--fill); }
 .dash { display: block; width: 45%; min-width: 8px; height: 2px; border-radius: var(--r-2xs); background: currentColor; }
 .tick .dash { width: 14px; }
@@ -60,6 +66,7 @@ html, body, #app { height: 100%; margin: 0; }
 .mark[data-state="notdone"], .mark[data-state="open"] { box-shadow: inset 0 0 0 var(--bw-md) var(--ctl-line); }
 .mark[data-state="skipped"] { box-shadow: inset 0 0 0 1px var(--hair3); background: var(--fill); }
 .mark[data-state="off"]::before { content: ""; width: 4px; height: 4px; border-radius: var(--r-round); background: var(--ctl-line); }
+.mark[data-state="unread"] { border: 1px dashed var(--ctl-line); }
 .menu-head { padding: var(--sp-1) var(--sp-2); color: var(--muted); font-size: var(--fs-sm); }
 
 /* ------------------------------------------------------------ first run, and the rest */
@@ -69,20 +76,21 @@ html, body, #app { height: 100%; margin: 0; }
 .start { --menu-room: calc(var(--sp-1) + var(--icon-hit) + var(--sp-2)); }
 .start .habit { padding-inline-end: var(--menu-room); }
 .start-head { margin: 0; padding: var(--sp-3) var(--sp-3) 0; color: var(--muted); font-size: var(--fs-sm); font-weight: var(--fw-medium); }
-.start-name { flex: 1; min-width: 0; padding: var(--sp-15) var(--sp-2); font-size: var(--fs-title); overflow-wrap: anywhere; }
+.start-name { flex: 1; min-width: 0; padding: var(--sp-15) var(--sp-2); font-size: var(--fs-body); overflow-wrap: anywhere; }
 .start-own { display: flex; flex-direction: column; gap: var(--sp-1); padding: var(--sp-2) var(--menu-room) 0 var(--sp-3); }
 .start-line { display: flex; align-items: center; gap: var(--sp-2); }
 .start-line > :first-child { flex: 1; min-width: 0; }
 .start-own p { font-size: var(--fs-sm); }
 .first-import { margin: 0; padding-inline-start: var(--sp-3); font-size: var(--fs-sm); }
 .rest { margin-top: var(--sp-2); }
+.column:has(> .mini-empty-panel) { min-height: 100%; }
 .rest .mini-disc-head { color: var(--muted); }
-.rest .mini-disc-body { padding: 0; }
+.rest .mini-disc-body { padding: var(--sp-1) 0 0; }
 
 /* ------------------------------------------------------------ one habit */
 .now { display: flex; align-items: center; gap: var(--sp-3); padding: var(--sp-25) var(--sp-3) var(--sp-25) var(--sp-4); min-height: 40px; }
 .now > p { flex: 1; min-width: 0; }
-.detail { display: flex; flex-direction: column; gap: var(--sp-6); padding: var(--sp-3) var(--sp-1) 0; }
+.detail { display: flex; flex-direction: column; gap: var(--sp-6); padding: var(--sp-2) var(--sp-1) 0; }
 .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(84px, 1fr)); gap: var(--sp-3); }
 .weeks { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-3); min-width: 0; }
 @container (min-width: 620px) {
@@ -91,16 +99,24 @@ html, body, #app { height: 100%; margin: 0; }
 }
 
 .cal { border-collapse: separate; border-spacing: 3px; font-variant-numeric: tabular-nums; margin-inline-start: calc(-1 * var(--sp-05)); }
+/* In a narrow pane the weeks take the width they have, so a day is easier to press. */
+@container (max-width: 619.98px) {
+  .weeks { align-items: stretch; }
+  .cal { width: 100%; max-width: 420px; table-layout: fixed; }
+  .cal tr > :first-child { width: 32px; }
+  .cal .cell { width: 100%; height: max(32px, var(--icon-hit)); }
+}
 .cal td, .cal th { padding: 0; }
 .cal th { color: var(--muted); font-size: var(--fs-meta); font-weight: var(--fw-regular); text-align: center; }
 .cal tbody th { min-width: 28px; text-align: start; }
-.cell { box-sizing: border-box; width: 32px; height: 28px; padding: 0; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--muted); font: inherit; font-size: var(--fs-meta); display: block; }
+.cell { box-sizing: border-box; width: max(32px, var(--icon-hit)); height: max(28px, var(--icon-hit)); padding: 0; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--muted); font: inherit; font-size: var(--fs-meta); display: block; }
 button.cell:is([data-state="off"], [data-state="open"], [data-state="notdone"]):hover { background: var(--hover); }
 .cell[data-state="done"] { background: var(--ok-fill); color: var(--on-accent); font-weight: var(--fw-semibold); }
 .cell[data-state="partly"] { background: linear-gradient(to top, color-mix(in srgb, var(--ok-fill) 35%, transparent) 50%, transparent 50%); box-shadow: inset 0 0 0 1px var(--ok-fill); color: var(--ink); }
 .cell[data-state="notdone"], .cell[data-state="open"] { box-shadow: inset 0 0 0 1px var(--ctl-line); color: var(--ink2); }
 .cell[data-state="skipped"], .cell[data-state="paused"] { background: var(--fill2); }
 .cell[data-state="skipped"] { text-decoration: line-through; }
+.cell[data-state="unread"] { border: 1px dashed var(--ctl-line); }
 .cell[data-today] { outline: var(--bw-strong) solid var(--ink); outline-offset: 1px; }
 .cell:focus-visible { outline: var(--bw-strong) solid var(--focus-ring); outline-offset: 1px; }
 .legend { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--sp-1) var(--sp-3); color: var(--muted); font-size: var(--fs-sm); }
@@ -108,7 +124,8 @@ button.cell:is([data-state="off"], [data-state="open"], [data-state="notdone"]):
 .legend .cell { width: 20px; height: 18px; display: grid; place-items: center; }
 
 /* ------------------------------------------------------------ the form */
-.form, .more-fields { display: flex; flex-direction: column; gap: var(--sp-4); margin: 0; }
+/* A grid, because WebKit gives a group of choices in a flex column the height of its label twice. */
+.form, .more-fields { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-4); margin: 0; }
 .form p { margin: 0; }
 /* The fold's own padding goes outside, so it and its fields line up with the others. */
 .form > .mini-disc { margin-inline: calc(-1 * var(--sp-2)); }
@@ -146,7 +163,17 @@ button.cell:is([data-state="off"], [data-state="open"], [data-state="notdone"]):
 .with-dots li[data-today] { color: var(--ink); font-weight: var(--fw-semibold); }
 .dots { display: flex; flex-direction: column-reverse; align-items: center; justify-content: flex-start; gap: var(--sp-05); min-height: 8px; color: var(--ink); font-size: var(--fs-sm); }
 .dots i { width: 8px; height: 8px; border-radius: var(--r-round); background: var(--ok-fill); }
-.others { margin-top: var(--sp-4); display: flex; flex-direction: column; gap: var(--sp-1); }
-.others h2 { padding-inline: var(--sp-3); }
+.others { margin-top: var(--sp-1); display: flex; flex-direction: column; gap: var(--sp-15); }
+.others h2 { color: var(--muted); font-size: var(--fs-meta); font-weight: var(--fw-semibold); letter-spacing: .01em; }
 .others-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-05); padding: var(--sp-15) var(--sp-2); }
 .goal-none { margin-inline-end: auto; }
+
+/* Forced colours drop shadows and fills: the card and an open day keep an edge, and a done one keeps its fill. The mark waiting in an open tick stays unseen. */
+@media (forced-colors: active) {
+  .rows { border: 1px solid CanvasText; }
+  .tick { border: 2px solid ButtonText; }
+  .tick:not([data-state="done"], [data-counts]) svg { visibility: hidden; }
+  .mark:not([data-state="off"]), .cell:not([data-state="off"]) { border: 1px solid CanvasText; }
+  :is(.tick, .mark, .cell)[data-state="done"], .tick[data-state="done"]:hover { background: Highlight; color: HighlightText; forced-color-adjust: none; }
+  .dash, .dots i, .mark[data-state="off"]::before { background: CanvasText; forced-color-adjust: none; }
+}

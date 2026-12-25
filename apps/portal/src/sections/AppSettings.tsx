@@ -1,6 +1,6 @@
 // Admin > App settings: the settings an app declares in its manifest (`orgSettings`), set for the whole organisation and
 // overridden per workspace or project. Every value shows where it comes from; "Reset to inherited" removes an override.
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Checkbox, Dialog, Empty, ErrorNote, Icon, NumberField, Pill, Segmented, Select, TextArea, Toggle } from "@mini/kit";
 import * as api from "../portal";
 import { Async, Note, Page, SaidWith, confirmDialog, run, toast, useBusy, useResource, PageHead } from "../kitx";
@@ -26,7 +26,7 @@ export function AppSettings() {
         isEmpty={(apps) => apps.length === 0}
         empty={<Empty icon="puzzle" title="No app has settings yet" sub="Some apps have settings an organisation can choose. Install one from the catalog and it shows up here." />}>
         {(apps) => {
-          const current = apps.find((a) => a.appId === appId) ?? apps[0]!;
+          const current = apps.find((a) => a.appId === appId) ?? apps[0];
           return (
             <div class="adm-list-detail">
               <nav aria-label="Apps with settings" style={{ display: "flex", flexDirection: "column", gap: "var(--sp-1)" }}>
@@ -387,14 +387,14 @@ function TemplatesCard({ cfg, writable, scopeName, targetId, openByDefault, onAp
   const current = typeof cfg.values.template === "string" ? cfg.values.template : "simple";
   const where = level === "org" ? "the whole organisation (the default for every board)" : level === "workspace" ? `the ${scopeName ?? "chosen"} workspace` : `the ${scopeName ?? "chosen"} project board`;
 
-  const body = (tpl: BoardTemplate, moveTasks: boolean) => ({
+  const body = (moveTasks: boolean) => ({
     level, moveTasks, resetBelow: level !== "project" && resetBelow ? true : undefined,
     ...(level === "workspace" ? { workspaceId: targetId } : level === "project" ? { projectId: targetId } : {}),
   });
   const apply = async (tpl: BoardTemplate, moveTasks = false) => {
     setBusy(tpl.id); setProblem(null);
     try {
-      await api.applyBoardTemplate(org, tpl.id, body(tpl, moveTasks));
+      await api.applyBoardTemplate(org, tpl.id, body(moveTasks));
       setAsk(null);
       toast(`${tpl.name} applied to ${scopeName ?? "the organisation"}`);
       await onApplied();

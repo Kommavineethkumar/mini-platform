@@ -1,6 +1,7 @@
 // A page of the Read later list, read from its saved copy: Reader's own article view over the words kept on this device, so it works
 // without the internet. A quiet bar above it says when the copy was saved, and has the way back, the page itself and "Mark as
 // read". It opens where the person stopped, keeps the place as they read, and at the end offers "Mark as read" without doing it.
+import type { Ref } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Empty, IconButton, useDelayed } from "@mini/kit";
 import { LATER_END, laterArticle, type LaterCopy, type LaterPlace } from "../core/laterCopy";
@@ -41,7 +42,8 @@ export function goToPlace(scroller: HTMLElement, place: LaterPlace | undefined):
   return true;
 }
 
-export function LaterReading({ item, reader, onBack, onOpen, onMark, keepPlace = true }: {
+export function LaterReading({ box, item, reader, onBack, onOpen, onMark, keepPlace = true }: {
+  /** The whole view, for whoever opened it. */ box?: Ref<HTMLDivElement>;
   item: LaterItem; reader: LaterReader; onBack(): void;
   /** Open an address on the web: the page itself, or a link in it. */
   onOpen(url: string): void;
@@ -107,7 +109,7 @@ export function LaterReading({ item, reader, onBack, onOpen, onMark, keepPlace =
   const slow = useDelayed(copy === undefined && !failed);
   const saved = copy ? lowerFirst(savedWords(copy.savedAt, Date.now())) : "";
   return (
-    <div class="rl-read" data-testid="later-reading">
+    <div ref={box} class="rl-read" data-testid="later-reading">
       <div class="rl-bar" role="toolbar" aria-label="Saved page">
         <Button size="sm" kind="ghost" icon="left" label="Back to Read later" onClick={onBack}>Read later</Button>
         <span class="rl-when" title={copy?.cut ? "This page is very long, so only its first part was saved." : undefined}>{copy ? (copy.cut ? `First part only, saved ${saved}` : `Saved copy from ${saved}`) : ""}</span>

@@ -10,7 +10,7 @@
 //! mini requests [--json] | requests wait <id> [--timeout SECS] [--json] [--as-agent NAME]  [--profile DIR]
 //! mini approve <id> | deny <id>  [--note TEXT] [--json] [--profile DIR]      (the person's; refused with --as-agent)
 //! mini skills [list] [--builtin] | get <name|id> | stub <name> | stub --dir DIR [--force]  [--json] [--profile DIR]
-//! mini backup --out FILE.minibackup [--no-vault] [secret flags] | mini restore FILE.minibackup [--look] [--app ID]... [--newer] [secret flags] | mini restore --undo
+//! mini backup --out FILE.minibackup [--no-vault] [--no-pictures] [secret flags] | mini restore FILE.minibackup [--look] [--app ID]... [--newer] [--own-workspace] [secret flags] | mini restore --undo
 //! mini app install <file.minipkg> [--scope user|workspace|project] [--yes] [--profile DIR]
 //! mini app new <name> [--kind app|plugin|service|pack|extension] [--for HOST] [--surfaces widget,status] [--script] [--id ID] [--title T] [--publisher ID:NAME] [--dir DIR]
 //! mini app check [<folder>|<file.minipkg>] [--json]
@@ -100,10 +100,10 @@ const USAGE: &str = "Usage:
                                                      retry key, up to 200 characters), repeating the command after a
                                                      lost answer does not run an action that changes something twice
   mini export --out FILE [--profile DIR]            save your own data, decrypted by the running host after you approve it in Mini
-  mini backup --out FILE.minibackup [--no-vault] [--passphrase-stdin|--passphrase-file F|--recovery-key-stdin|--recovery-key-file F] [--force] [--profile DIR]
+  mini backup --out FILE.minibackup [--no-vault] [--no-pictures] [--passphrase-stdin|--passphrase-file F|--recovery-key-stdin|--recovery-key-file F] [--force] [--profile DIR]
                                                      save an encrypted backup of your data (approve it in Mini; asks for a passphrase)
   mini backup --status [--profile DIR]              how the automatic backups are doing (set them up in Mini's Settings)
-  mini restore FILE.minibackup [--look] [--app ID]... [--newer] [--without-undo] [--passphrase-stdin|--passphrase-file F|--recovery-key-stdin|--recovery-key-file F] [--profile DIR]
+  mini restore FILE.minibackup [--look] [--app ID]... [--newer] [--own-workspace] [--without-undo] [--passphrase-stdin|--passphrase-file F|--recovery-key-stdin|--recovery-key-file F] [--profile DIR]
                                                      add a backup's data to this computer (approve it in Mini). What is here
                                                      stays; with --newer, the newer copy wins where the two differ. --look
                                                      only shows what is inside, --app takes one app's data (more than one is
@@ -191,6 +191,8 @@ fn main() {
     mini_host::linux_desktop::leave_appimage();
     register_assets();
     if let Err(e) = run() {
+        // Also in the log file: opened from a dock or a menu, Mini has no terminal to say why it does not start.
+        tracing::error!("Mini ended: {e:#}");
         eprintln!("mini: {e:#}");
         std::process::exit(1);
     }
@@ -360,12 +362,12 @@ const CHROMIUM_NOTICE: &str = "downloaded by you from Google, never shipped by M
 // ---------------------------------------------------------------- serve
 
 fn serve(mut p: lexopt::Parser) -> Result<()> {
-    let mut port = mini_host::DEFAULT_PORT;
+    let mut port: Option<u16> = None;
     let mut profile: Option<PathBuf> = None;
     let mut dev = false;
     while let Some(arg) = p.next()? {
         match arg {
-            Long("port") => port = p.value()?.parse()?,
+            Long("port") => port = Some(p.value()?.parse()?),
             Long("profile") => profile = Some(p.value()?.into()),
             Long("dev") => dev = true,
             Long("help") => {
@@ -381,7 +383,11 @@ fn serve(mut p: lexopt::Parser) -> Result<()> {
         // Register before starting the host so signals received during startup stay pending until shutdown.
         let mut signals = StopSignals::listen()?;
         let worker: Arc<dyn mini_contract::WorkerExecutor> = Arc::new(mini_runtime::QuickJsExecutor::default());
-        let host = host_builder(&profile, worker).port(port).dev(dev).role("server").build()?;
+        let mut builder = host_builder(&profile, worker).dev(dev).role("server");
+        if let Some(port) = port {
+            builder = builder.port(port);
+        }
+        let host = builder.build()?;
         let running = host.serve().await?;
         println!("Mini host running at {}  (profile {})", running.url(), profile.display());
         if dev {

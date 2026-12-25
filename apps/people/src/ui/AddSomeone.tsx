@@ -10,13 +10,13 @@ import { LIST_TEXT, type ListRead, TOO_LONG } from "../core/list";
 import { readTyped } from "../core/typed";
 import { type Contact, type Draft, LIMITS, type TypedKind } from "../types";
 import { choose, fixedDraft, type Fixes, kindsFor, type Piece, piecesOf } from "./typedFix";
-import { dayProblem, formOf, type Form, PersonFields, tidyForm } from "./PersonFields";
+import { dayProblem, formOf, type Form, PersonFields, tidyForm, WRONG_ID } from "./PersonFields";
 import { FIRST_LINE, FirstWords } from "./First";
 import { ListOffer, useList } from "./ListOffer";
 import { Face, NewPhoto, type PagePhotoProps } from "./Photo";
 import { TypedText } from "./TypedText";
 import { explain } from "../client";
-import { KIND_WORD, shownName } from "./words";
+import { KIND_WORD, listSaid, shownName } from "./words";
 
 /** What was typed and not kept yet. The app holds it, so looking at someone else on the way loses nothing. */
 export interface Adding { text: string; fixes: Fixes; form: Form | null; /** Small already, and kept with the card. */ photo?: string }
@@ -81,21 +81,24 @@ export function AddSomeone({ adding, onAdding, people, today, tags, onSave, onOp
     try { await onFill(here.next); } catch (e) { setError(explain(e)); setBusy(false); }
   };
 
+  const long = !form && text.length > LIMITS.about ? text.length >= LIST_TEXT ? TOO_LONG : ONE_CARD : "";
   const foot = (
     <div class="pp-add-foot">
+        {/* These lines come with their words while the person types, so none of them was read out. */}
+        <span class="sr-only" role="status">{[list && listSaid(list), long, here && `${here.name} is here already.${here.next ? " This has something new." : ""}`].filter(Boolean).join(" ")}</span>
         {list && <ListOffer found={list} text={text} today={today} onLook={onList} />}
-        {!form && text.length > LIMITS.about && <p class="pp-quiet" role="status">{text.length >= LIST_TEXT ? TOO_LONG : ONE_CARD}</p>}
+        {long && <p class="pp-quiet">{long}</p>}
         {here && (
-          <div class="pp-here" role="status">
+          <div class="pp-here">
             <Face name={here.name} size={24} photo={people.find((c) => c.id === here.id)?.photo} />
             <span class="pp-here-said">{here.next ? <><bdi>{here.name}</bdi> is here already. This has something new.</> : <><bdi>{here.name}</bdi> is here already.</>}</span>
             <Button size="sm" onClick={() => onOpen(here.id)}>Open</Button>
-            {here.next && <Button size="sm" onClick={() => void fill()} disabled={busy}>Add to their card</Button>}
+            {here.next && <Button size="sm" kind="primary" onClick={() => void fill()} disabled={busy}>Add to their card</Button>}
           </div>
         )}
-        {error && <ErrorNote error={error} />}
+        {error && <ErrorNote id={WRONG_ID} error={error} />}
         <div class="pp-add-acts">
-          <Button kind="primary" onClick={() => void save()} disabled={!something || busy || picture.busy} title={`Save (${formatShortcut("Mod+Enter")})`}>{busy ? "Saving…" : "Save"}</Button>
+          <Button kind={here?.next ? undefined : "primary"} onClick={() => void save()} disabled={!something || busy || picture.busy} title={`Save (${formatShortcut("Mod+Enter")})`}>{busy ? "Saving…" : here ? "Save as someone else" : "Save"}</Button>
           {form
             ? <Button kind="ghost" onClick={() => onAdding({ ...adding, form: null })}>Type a line instead</Button>
             : <Button kind="ghost" onClick={() => onAdding({ ...adding, form: formOf(something ? draft : emptyDraft()) })}>Fill in a form instead</Button>}
@@ -112,12 +115,12 @@ export function AddSomeone({ adding, onAdding, people, today, tags, onSave, onOp
       {first ? <FirstWords /> : <header class="pp-page-head">{back}<h1>Add someone</h1></header>}
       {note}
       {form
-        ? <><div class="pp-add-face">{face}{!photo && <span class="pp-quiet">Press the circle to add a photo.</span>}</div><PersonFields form={form} onForm={(f) => onAdding({ ...adding, form: f })} tags={tags} onSave={() => void save()} withAbout /></>
+        ? <><div class="pp-add-face">{face}{!photo && <span class="pp-quiet">Press the circle to add a photo.</span>}</div><PersonFields form={form} onForm={(f) => onAdding({ ...adding, form: f })} tags={tags} onSave={() => void save()} withAbout refused={!!error} /></>
         : (
           <div class="pp-add-both">
             <TypedText boxRef={area} value={text} pieces={pieces} lit={lit} maxLength={LIST_TEXT} onSave={() => void save()}
               onInput={(v) => { setError(null); onAdding({ ...adding, text: v, fixes: v.trim() ? fixes : {} }); }}
-              label="Type what you know, or paste an email signature" placeholder={first ? FIRST_LINE : "Asha Rao, asha@example.com, 4 May"} hint="Put a comma or a new line between things. Nothing is kept until you save." />
+              label="Type what you know, or paste an email signature" placeholder={first ? FIRST_LINE : "Asha Rao, asha@example.com, 4 May"} hint="Put a comma or a new line between things. It becomes a card when you save." />
             <div class="pp-add-card">
               <div class="pp-paper" ref={paper} data-empty={something ? undefined : ""}>
                 {something

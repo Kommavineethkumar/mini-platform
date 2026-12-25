@@ -56,7 +56,7 @@ it("says what to do when Ollama holds no model, and offers the free app when not
 });
 
 it("keeps a key only once its provider took it, and asks before keeping one that could not be checked", async () => {
-  const add = vi.spyOn(api, "addProvider").mockImplementation(async (p) => { have = [{ id: "p2", ...p } as ModelProvider]; return have[0]!; });
+  const add = vi.spyOn(api, "addProvider").mockImplementation(async (p) => { have = [{ id: "p2", ...p } as ModelProvider]; return have[0]; });
   const catalog = vi.spyOn(api, "fetchProviderCatalog").mockRejectedValueOnce(new Error("offline"));
   await open("key", { runtimes: [] });
   const field = document.querySelector<HTMLInputElement>('input[type="password"]')!;
@@ -85,4 +85,13 @@ it("sends the person to the assistant's sign-in, and Mini looks for the end of i
   expect(watchSignIn).toHaveBeenCalledWith({ id: "acp_1", sessionId: "s1", name: "Claude Code", used: true });
   expect(toasts.value.map((t) => t.text)).toEqual(["Sign in to Claude Code in the Terminal. Mini connects it when you are done."]);
   apps.value = [];
+});
+
+it("starts the keyboard in its first part, also while it is still looking", async () => {
+  vi.spyOn(api, "rescanDetected").mockReturnValue(new Promise(() => {}));
+  await open("found", { runtimes: [] });
+  expect(document.body.textContent).toContain("Looking for tools and models");
+  expect(document.activeElement?.textContent).toBe("Look again");
+  await click("Look again");
+  expect(api.rescanDetected).toHaveBeenCalledTimes(1);
 });

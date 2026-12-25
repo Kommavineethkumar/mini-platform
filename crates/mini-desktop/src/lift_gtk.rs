@@ -94,8 +94,28 @@ fn region(rects: &[Rect]) -> gtk::cairo::Region {
     gtk::cairo::Region::create_rectangles(&ints)
 }
 
-fn whole(win: &gtk::gdk::Window) {
-    win.shape_combine_region(None, 0, 0);
+/// Where the engine draws through GDK, without accelerated compositing (see [`crate::gtk_compositing`]), a native child
+/// window that is shown whole stops changing on screen: a closed menu left its picture behind and a page shown again after
+/// a dialog stayed empty. With any part of it cut out it draws, so there the page goes without its first pixel.
+fn without_a_pixel(keep: gtk::cairo::Region) -> gtk::cairo::Region {
+    let _ = keep.subtract_rectangle(&gtk::cairo::RectangleInt::new(0, 0, 1, 1));
+    keep
+}
+
+fn composited(page: &gtk::Widget) -> bool {
+    page.downcast_ref::<webkit2gtk::WebView>().is_none_or(crate::gtk_compositing::composited)
+}
+
+/// No holes: the page fills its window, whatever size that gets.
+fn whole(page: &gtk::Widget, win: &gtk::gdk::Window) {
+    if composited(page) {
+        win.shape_combine_region(None, 0, 0);
+    } else {
+        // As large as an X11 window can be.
+        let all = region(&[Rect { x: 0.0, y: 0.0, w: 32767.0, h: 32767.0 }]);
+        win.shape_combine_region(Some(&without_a_pixel(all)), 0, 0);
+        page.queue_draw();
+    }
     // gdk's binding takes no `None` for the input shape; NULL is what removes it.
     unsafe { gtk::gdk::ffi::gdk_window_input_shape_combine_region(win.to_glib_none().0, std::ptr::null_mut(), 0, 0) };
 }
@@ -129,10 +149,13 @@ pub fn shape(shell: &gtk::Widget, pages: &[Page], g: &Geometry) -> bool {
             continue;
         };
         if !p.shown {
-            whole(&win);
+            whole(&p.widget, &win);
             continue;
         }
-        let keep = region(&kept(p.rect, &g.boxes));
+        let mut keep = region(&kept(p.rect, &g.boxes));
+        if !composited(&p.widget) {
+            keep = without_a_pixel(keep);
+        }
         win.shape_combine_region(Some(&keep), 0, 0);
         let input = if g.modal { gtk::cairo::Region::create() } else { keep };
         win.input_shape_combine_region(&input, 0, 0);
@@ -147,11 +170,22 @@ pub fn lower(shell: &gtk::Widget, pages: &[gtk::Widget]) {
     for w in pages {
         if let Some(win) = w.parent().is_some_and(|p| p.is::<gtk::Overlay>()).then(|| w.parent_window()).flatten() {
             if win.has_native() {
-                whole(&win);
+                whole(w, &win);
             }
         }
     }
     focus(shell, false);
+}
+
+/// `page` is about to be hidden: a keyboard it holds goes to the shell under it. GTK would leave it with nobody, and what
+/// the person types into the dialog the page was hidden for (a menu gives the page its keyboard back first) would be lost.
+pub fn leave_keyboard(page: &gtk::Widget) {
+    if !page.is_focus() {
+        return;
+    }
+    if let Some(shell) = page.parent().and_then(|p| p.downcast::<gtk::Overlay>().ok()).and_then(|o| o.child()) {
+        shell.grab_focus();
+    }
 }
 
 fn focus(shell: &gtk::Widget, take: bool) {
@@ -197,6 +231,38 @@ mod tests {
         let keep = kept(r(100.0, 50.0, 400.0, 300.0), &[r(420.0, 300.0, 120.0, 80.0)]);
         assert_eq!(area(&keep), 400.0 * 300.0 - 80.0 * 50.0);
         assert!(keep.iter().all(|k| !(k.x < 400.0 && k.x + k.w > 320.0 && k.y < 300.0 && k.y + k.h > 250.0)));
+    }
+
+    /// Run under Xvfb: `xvfb-run cargo test -p mini-desktop --lib a_hidden_page_leaves -- --ignored`.
+    #[test]
+    #[ignore = "requires a live display"]
+    fn a_hidden_page_leaves_the_keyboard_to_the_shell() {
+        gtk::init().expect("open GTK display");
+        let (window, overlay) = (gtk::Window::new(gtk::WindowType::Toplevel), gtk::Overlay::new());
+        let (shell, page, other) = (gtk::Entry::new(), gtk::Entry::new(), gtk::Entry::new());
+        overlay.add(&shell);
+        overlay.add_overlay(&page);
+        overlay.add_overlay(&other);
+        window.add(&overlay);
+        window.show_all();
+        page.grab_focus();
+        // A page without the keyboard changes nothing.
+        leave_keyboard(other.upcast_ref());
+        assert!(page.is_focus());
+        leave_keyboard(page.upcast_ref());
+        page.hide();
+        assert!(shell.is_focus());
+        window.close();
+    }
+
+    #[test]
+    fn a_page_drawn_without_compositing_is_never_quite_whole() {
+        let keep = without_a_pixel(region(&kept(r(0.0, 0.0, 400.0, 300.0), &[])));
+        assert!(!keep.contains_point(0, 0));
+        assert!(keep.contains_point(1, 0) && keep.contains_point(0, 1) && keep.contains_point(399, 299));
+        // An overlay over that corner cut it out already.
+        let keep = without_a_pixel(region(&kept(r(0.0, 0.0, 400.0, 300.0), &[r(0.0, 0.0, 10.0, 10.0)])));
+        assert!(!keep.contains_point(9, 9) && keep.contains_point(10, 0));
     }
 
     #[test]

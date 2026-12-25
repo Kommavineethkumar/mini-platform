@@ -25,7 +25,10 @@ afterEach(() => { vi.useRealTimers(); });
 describe("two at the same moment", () => {
   it("keeps every run, and each can be undone", async () => {
     const t = await rig();
-    const runs = await Promise.all([1, 2, 3, 4, 5, 6].map((n) => worker["recipes.run.v1"]({ id: n % 2 ? "a" : "b" }, t.ctx)));
+    // Six recipes: one pressed twice at the same moment is meant once (src/pressedTwice.ts).
+    const six = ["r1", "r2", "r3", "r4", "r5", "r6"];
+    for (const id of six) await worker["recipes.save.v1"]({ recipe: rec(id) as never }, t.ctx);
+    const runs = await Promise.all(six.map((id) => worker["recipes.run.v1"]({ id }, t.ctx)));
     expect(t.recent().map((r) => r.id).sort()).toEqual(runs.map((r) => r.id).sort());
     const person = { ...t.ctx, actor: { kind: "user" } as never };
     // Undone together with one more run: neither takes the other's line away.

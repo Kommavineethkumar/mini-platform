@@ -5,6 +5,7 @@ import { useMemo, useRef, useState } from "preact/hooks";
 import { appInfo } from "../core";
 import { pickGroups } from "../pickActions";
 import type { ActionInfo } from "./api";
+import { AppMark } from "./AppMark";
 
 /** A short list needs no search. */
 const SEARCH_FROM = 12;
@@ -36,7 +37,7 @@ export function ActionPick({ byApp, picked, on, effect, onToggle, patterns }: {
         )}
         {groups.map((g) => (
           <div key={g.id} class="rc-checks-app">
-            <div class="rc-sub"><Icon name={appInfo(g.id).icon} size={12} />{g.list[0]?.appName ?? appInfo(g.id).name}</div>
+            <div class="rc-sub"><AppMark app={g.id} size={12} />{g.list[0]?.appName ?? appInfo(g.id).name}</div>
             {g.list.map(row)}
           </div>
         ))}

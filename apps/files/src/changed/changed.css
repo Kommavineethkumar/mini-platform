@@ -21,6 +21,8 @@
 .git-bar { display: flex; flex: none; align-items: center; gap: var(--sp-3); min-height: 38px; padding: 0 var(--sp-3); border-bottom: 1px solid var(--hair); font-size: var(--fs-sm); }
 .git-bar > .mini-seg { flex: none; }
 .git-line { flex: 1; min-width: 0; overflow: hidden; color: var(--muted); text-overflow: ellipsis; white-space: nowrap; }
+/* A page, a picture or a table says its own facts on the bar right under this one. */
+.preview-column:has(.preview-content .preview-meta) .git-diff.away .git-line { display: none; }
 .git-counts { flex: none; font-family: var(--mono); font-variant-numeric: tabular-nums; }
 .git-counts .add { color: var(--ok-ink); }
 .git-counts .del { color: var(--danger-ink); }
@@ -29,6 +31,7 @@
 
 /* The history of a file. */
 .git-commits { display: flex; flex-direction: column; margin: var(--sp-2) 0; padding: 0; list-style-type: ""; }
+.git-commits li { display: block; } /* as a list item WebKit kept an empty line for its marker above every row */
 .git-commits button { display: flex; align-items: center; gap: var(--sp-3); width: 100%; min-height: var(--hit); padding: var(--sp-2); border: 0; border-radius: var(--r-sm); background: transparent; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
 .git-commits button:hover { background: var(--hover); }
 .git-commits button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }

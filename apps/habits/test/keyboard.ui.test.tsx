@@ -88,6 +88,35 @@ describe("the habits of today", () => {
   });
 });
 
+it("goes back with Escape, once a menu or a dialog that is open has had it", async () => {
+  for (const name of ["Read", "Walk"]) await run("habits.add.v1", { name });
+  await open();
+  const heading = () => root.querySelector("h1")?.textContent;
+  await press("Walk");
+  await press("Edit");
+  await key("Escape");
+  expect(document.querySelector("[role=dialog]")).toBeNull();
+  expect(heading()).toBe("Walk");
+  await press("More");
+  await key("Escape");
+  expect(document.querySelector(".mini-menu")).toBeNull();
+  expect(heading()).toBe("Walk");
+  await key("Escape");
+  expect(heading()).toBe("0 of 2 done");
+  expect(document.activeElement?.closest("[data-habit]")?.querySelector(".habit-name")?.textContent).toBe("Walk");
+  // Today is the first screen: there is nothing to go back to.
+  await key("Escape");
+  expect(heading()).toBe("0 of 2 done");
+  await run("habits.update.v1", { habit: "Read", stopped: true });
+  await act(async () => { for (const fn of fake.listeners.get("storage.changed") ?? []) fn({ appId: "dev.mini.habits", key: "x" }); await new Promise((r) => setTimeout(r, 160)); });
+  await settle();
+  await press("More"); await press("Stopped habits");
+  await press("Read"); await key("Escape");
+  expect(heading()).toBe("Stopped habits");
+  await key("Escape");
+  expect(heading()).toBe("0 of 1 done");
+});
+
 it("keeps the calendar's Tab stop on the same day when earlier weeks come in before it", async () => {
   await run("habits.add.v1", { name: "Read", from: back(200) });
   await open();

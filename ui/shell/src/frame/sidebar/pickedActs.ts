@@ -63,6 +63,9 @@ export const mayRepeat = (e: SbEntry): boolean => e.appId === BROWSER_APP && e.k
 /** The row's own actions behind the snooze menu (CONTRACT § 3.4): end its repeat, and take back its last snooze. */
 export const SNOOZE_STOP = "snooze:stop";
 const SNOOZE_UNDO = "snooze:undo";
+/** A row lists this one when its page can come back as soon as it changes. */
+export const SNOOZE_CHANGE = "snooze:change";
+export const mayWait = (e: SbEntry): boolean => e.appId === BROWSER_APP && !e.redacted && !!e.actions?.some((a) => a.id === SNOOZE_CHANGE);
 
 /**
  * Snooze them all until the same time. The app is asked to keep its own notice to itself, so one line says it for all, with one Undo.
@@ -78,6 +81,15 @@ export async function snoozeRows(rows: readonly SbEntry[], until: number, repeat
   const words = `${tabsWord(done.length)} snoozed until ${pickWords(until)}${repeat ? `, then ${repeatSaid(repeat)}` : ""}`;
   const back = done.filter((e) => e.appId === BROWSER_APP);
   toast(words, back.length ? { action: "Undo", ttl: CLOSE_UNDO_MS, undo: true, onAction: () => void each(back, (e) => sidebarCommand(e, "action", { action: SNOOZE_UNDO })) } : {});
+}
+
+/** Snooze them all until their pages change, and until `latest` at most (null: no latest time), with one line and one Undo as above. */
+export async function snoozeRowsUntilChange(rows: readonly SbEntry[], latest: number | null): Promise<void> {
+  const only = rows[0], how = { change: true, ...(latest === null ? {} : { until: latest }) };
+  if (only && rows.length === 1) { void sidebarCommand(only, "snooze", how); return; }
+  clearPicked();
+  const done = await each(rows, (e) => sidebarCommand(e, "snooze", { ...how, quiet: true }));
+  if (done.length) toast(`${tabsWord(done.length)} snoozed until they change${latest === null ? "" : `, or ${pickWords(latest)} at the latest`}`, { action: "Undo", ttl: CLOSE_UNDO_MS, undo: true, onAction: () => void each(done, (e) => sidebarCommand(e, "action", { action: SNOOZE_UNDO })) });
 }
 
 /**

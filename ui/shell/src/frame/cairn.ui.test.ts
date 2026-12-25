@@ -10,7 +10,7 @@ import { apps, focusedId, layout, titles, toasts } from "../state/store";
 import { labCairn } from "../state/labs";
 import { sidebarEntries } from "../state/sidebar";
 import { DWELL_MS, LEAVE_MS } from "../state/cairn";
-import { cairnKey, cairnState, flushCairn, keepMyStones, noteWindowAway, resetCairnForTest, stones, stonesOpen, wireCairn } from "../state/cairnStore";
+import { cairnKey, cairnState, editStone, flushCairn, keepMyStones, noteWindowAway, resetCairnForTest, stones, stonesOpen, wireCairn } from "../state/cairnStore";
 import type { ShellLayout } from "../state/layout";
 import { api } from "../api/client";
 import { must } from "../testSupport";
@@ -92,6 +92,22 @@ describe("Cairn", () => {
     expect($(".cn-chip")?.getAttribute("aria-label")).toBe("1 pane note, 1 draft");
   });
 
+  it("keeps the words written on a stone when another window saves its own a moment later", () => {
+    act(() => { labCairn.value = true; });
+    wireCairn();
+    advance(DWELL_MS + 1000);
+    focus("n1");
+    advance(LEAVE_MS + 1000);
+    const mine = stones.value[0];
+    if (!mine) throw new Error("no stone");
+    editStone(mine.id, "Ask Ana about the last paragraph");
+    const key = cairnKey(""), was = JSON.parse(localStorage.getItem(key) ?? "null");
+    localStorage.setItem(key, JSON.stringify({ ...was, stones: [...was.stones, { ...was.stones[0], id: "cn_there001", about: "Theirs" }] }));
+    act(() => { window.dispatchEvent(new StorageEvent("storage", { key })); });
+    advance(1000);
+    expect(JSON.parse(localStorage.getItem(key) ?? "null").stones.map((s: { about: string }) => s.about).sort()).toEqual(["Ask Ana about the last paragraph", "Theirs"]);
+  });
+
   it("never drafts for a private row", () => {
     act(() => { labCairn.value = true; });
     sidebarEntries.value = [{ appId: BROWSER, id: "t1", kind: "tab", title: "Secret", url: "https://bank.example/", private: true, state: { active: true } }] as never;
@@ -99,7 +115,7 @@ describe("Cairn", () => {
     advance(DWELL_MS + 1000);
     focus("n1");
     advance(LEAVE_MS + 1000);
-    act(() => { layout.value = { mode: 1, items: [two.items[1]!] }; });
+    act(() => { layout.value = { mode: 1, items: [two.items[1]] }; });
     noteWindowAway();
     expect(cairnState.value.stones.filter((s) => s.appId === BROWSER)).toHaveLength(0);
   });
@@ -108,7 +124,7 @@ describe("Cairn", () => {
     act(() => { labCairn.value = true; });
     wireCairn();
     advance(DWELL_MS + 1000);
-    act(() => { layout.value = { mode: 1, items: [two.items[1]!] }; focusedId.value = "n1"; });
+    act(() => { layout.value = { mode: 1, items: [two.items[1]] }; focusedId.value = "n1"; });
     expect(stones.value[0]).toMatchObject({ paneId: "b1", how: "closed" });
     advance(DWELL_MS + 1000);
     noteWindowAway();
@@ -126,7 +142,7 @@ describe("Cairn", () => {
     advance(DWELL_MS + 1000);
     focus("n1");
     advance(LEAVE_MS + 10);
-    expect(stones.value[0]!.state).toBe("kept");
+    expect(stones.value[0].state).toBe("kept");
   });
 
   it("the list keeps, edits, gives a time and reopens a stone, and the stone can be put back", () => {
@@ -160,21 +176,21 @@ describe("Cairn", () => {
     // Give it a time.
     const sel = $(".cn-time") as HTMLSelectElement;
     act(() => { sel.value = "tomorrow9"; sel.dispatchEvent(new Event("change", { bubbles: true })); });
-    expect(cairnState.value.stones[0]!.trigger?.at).toBe(new Date(2026, 11, 10, 9, 0).getTime());
+    expect(cairnState.value.stones[0].trigger?.at).toBe(new Date(2026, 11, 10, 9, 0).getTime());
     expect(row().textContent).toContain("tomorrow");
 
     // Reopen: the Browser pane is still open, so it takes focus, and the stone dissolves.
     click(byText(".cn-stone button", "Reopen"));
     expect(focusedId.value).toBe("b1");
     expect(stones.value).toHaveLength(0);
-    expect(cairnState.value.stones[0]!.state).toBe("dissolved");
+    expect(cairnState.value.stones[0].state).toBe("dissolved");
     expect(toasts.value.at(-1)?.action).toBe("Put the note back");
 
     // Put it back from the list.
     act(() => { stonesOpen.value = true; });
     click(byText(".sl-ft button", "Put the note back"));
     expect(stones.value).toHaveLength(1);
-    expect(stones.value[0]!.state).toBe("kept");
+    expect(stones.value[0].state).toBe("kept");
   });
 
   it("Not what I was doing takes a draft down and drafts nothing more for it today", () => {
@@ -206,7 +222,7 @@ describe("Cairn", () => {
     advance(DWELL_MS + 1000);
     act(() => { layout.value = two; focusedId.value = "b1"; });
     advance(DWELL_MS + 1000);
-    act(() => { layout.value = { mode: 1, items: [two.items[0]!] }; focusedId.value = "n1"; });
+    act(() => { layout.value = { mode: 1, items: [two.items[0]] }; focusedId.value = "n1"; });
     noteWindowAway();
     advance(LEAVE_MS + 1000);
     expect(cairnState.value.stones).toHaveLength(stones.value.length);
@@ -269,8 +285,8 @@ describe("Cairn", () => {
     act(() => { labCairn.value = true; });
     wireCairn();
     advance(DWELL_MS + 1000);
-    act(() => { layout.value = { mode: 1, items: [two.items[1]!] }; focusedId.value = "n1"; });
-    const id = stones.value[0]!.id;
+    act(() => { layout.value = { mode: 1, items: [two.items[1]] }; focusedId.value = "n1"; });
+    const id = stones.value[0].id;
     act(() => { stonesOpen.value = true; });
     click(byText(".cn-stone button", "Reopen"));
     expect(layout.value.items.some((i) => i.appId === BROWSER)).toBe(true);

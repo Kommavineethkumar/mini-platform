@@ -3,7 +3,7 @@
 import { describe, expect, it } from "vitest";
 import { openTabsFrom, pageStarters, type OpenTab } from "../src/ui/composerAdd";
 
-const SUM_PROMPT = "Summarize the page I'm viewing in Browser";
+const SUM_PROMPT = "Summarise the page I'm viewing in Browser";
 const COMPARE_PROMPT = "Compare the open tabs in Browser that are awake and in the same group as the page I'm viewing";
 
 const tab = (id: string, title: string, o: Partial<OpenTab> = {}): OpenTab => ({ id, title, host: `${id}.example`, ...o });
@@ -163,7 +163,7 @@ describe("a video tab", () => {
 
   it("replaces the title chip with 'Sum up this video', which reads the captions", () => {
     const out = pageStarters([tab("a", "A very good talk", { active: true, video: true })]);
-    expect(out).toEqual([{ slug: "sum-up-video", label: "Sum up this video", prompt: "Summarize this video from its captions", tab: { id: "a", title: "A very good talk" }, read: "captions" }]);
+    expect(out).toEqual([{ slug: "sum-up-video", label: "Sum up this video", prompt: "Summarise this video from its captions", tab: { id: "a", title: "A very good talk" }, read: "captions" }]);
   });
 
   it("never puts the title in the label, and keeps the Compare chip", () => {

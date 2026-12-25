@@ -132,9 +132,9 @@ describe("runTurn", () => {
 
   it("tells the model the name and icon the person sees, and a change that says nothing of them keeps both", async () => {
     const draft = { ...(await created()), name: "My scores", icon: { glyph: "truck", colour: "#0b7069" } };
-    const { model, calls } = fakeModel([edit("<h1>Tally</h1>", "<h1>Total</h1>"), "@@ICON star\n" + edit("<h1>Total</h1>", "<h1>Sum</h1>")]);
+    const { model, calls } = fakeModel([edit("<h1>Tally</h1>", "<h1>Total</h1>"), `@@ICON star\n${edit("<h1>Total</h1>", "<h1>Sum</h1>")}`]);
     const first = await runTurn(request(draft, "Say Total", model).req);
-    expect(JSON.stringify(calls[0].messages)).toContain('name\\\":\\\"My scores');
+    expect(JSON.stringify(calls[0].messages)).toContain('name\\":\\"My scores');
     expect(first.draft).toMatchObject({ name: "My scores", icon: draft.icon });
     expect(first.draft.app?.turns.at(-1)?.naming).toBeUndefined();
     // A new symbol by asking takes the place of the one chosen by hand; the colour chosen by hand stays.
@@ -182,7 +182,7 @@ describe("runTurn", () => {
 
     expect(calls).toHaveLength(1 + MAX_PROBLEM_REPAIRS);
     expect(smokes).toBe(1 + MAX_PROBLEM_REPAIRS);
-    expect(lines.filter((line) => line === "Fixing a problem: out is null")).toHaveLength(MAX_PROBLEM_REPAIRS);
+    expect(lines.filter((line) => line === "Fixing a problem: The app ran into an error when it was tried")).toHaveLength(MAX_PROBLEM_REPAIRS);
     expect(calls[1].messages.at(-1)?.content).toContain('js.error: out is null (after clicking "Add")');
     expect(result.status).toBe("failed");
     expect(result.committed).toBe(true);

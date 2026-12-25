@@ -4,14 +4,14 @@
 import { effect, signal, untracked } from "@preact/signals";
 import { lockedNow, presenting } from "./audience";
 import {
-  freeSetName, keepSet, keptAs, placeProject, putBackSet, removeSet, renameSet, setProject, setsFull, setWhen, showingSet, switchSet, turnWidgets, undoSwitch, updateSet, whenWords,
+  follows, freeSetName, keepSet, keptAs, placeProject, putBackSet, removeSet, renameSet, sameShown, setProject, setsFull, setWhen, showingSet, switchSet, turnWidgets, undoSwitch, updateSet, whenWords,
   MY_SET_MIN_WIDGETS, MY_SETS_MAX, type MySet, type MySets, type SetWhen, type Shown,
 } from "./mySets";
 import { placeName, placeNow } from "./projectsStore";
 import { unfold, WIDGETS_FOLD } from "./sidebar";
 import { appById, dismissToast, toast } from "./store";
-import { mySets, saveMySets, sidebarLoaded, sidebarStack, sidebarWidgets, widgetNow } from "./widgets";
-import { addSidebarWidget, type SidebarWidget } from "./widgetsModel";
+import { mySets, saveMySets, sidebarLoaded, sidebarStack, sidebarWidgets, widgetHere, widgetNow } from "./widgets";
+import { addSidebarWidget, SIDEBAR_WIDGETS_MAX, type SidebarWidget } from "./widgetsModel";
 import { windowSlot } from "./windowSlot";
 
 /** What the sidebar shows now. */
@@ -56,8 +56,12 @@ function sayShown(text: string, onAction: () => void): void {
 function undoShow(wasSets: MySets, was: Shown, afterSets: MySets, after: Shown): void {
   const now = peekShown();
   const since = now.items.filter((w) => !after.items.some((x) => x.id === w.id));
-  const items = since.reduce((list: SidebarWidget[], { id: _id, ...w }) => addSidebarWidget(list, w), was.items);
-  saveMySets(undoSwitch(wasSets, afterSets, mySets.peek()), { items, one: was.one });
+  const items = since.reduce((list: SidebarWidget[], { id: _id, ...w }) => addSidebarWidget(list, w, SIDEBAR_WIDGETS_MAX, widgetHere), was.items);
+  // A set that takes the changes made while it shows keeps the ones made in these seconds too.
+  const sets = mySets.peek(), shown = sets.sets.find((x) => x.id === afterSets.on);
+  const edited = shown && follows(shown) && sets.on === shown.id && now.items.length > 0 && !sameShown(now, after);
+  const back = undoSwitch(wasSets, afterSets, sets);
+  saveMySets(edited ? { ...back, sets: back.sets.map((x) => (x.id === shown.id ? { ...x, ...now } : x)) } : back, { items, one: was.one });
 }
 
 /** Show a set in the sidebar, in place of what is there. */

@@ -20,7 +20,7 @@
 .canvas-app .state-list > .state-group { align-self: stretch; }
 .canvas-app .state-list h3 { display: flex; align-items: center; gap: var(--sp-1); margin: var(--sp-1) 0 var(--sp-05); color: var(--muted); font-size: var(--fs-sm); font-weight: var(--fw-medium); }
 .canvas-app .state-list li { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); min-width: 0; }
-/* A long name ends in "…" and leaves the words beside it in sight. */
+/* A long name ends in "…" and leaves the words beside it in sight. A long person's name does the same, and never takes more than its share of the row. */
 .canvas-app .state-list li > button { flex: 0 1 auto; min-width: 0; }
 .canvas-app .state-list .state-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.canvas-app .state-list .state-by { flex: none; font-size: var(--fs-meta); }
+.canvas-app .state-list .state-by { flex: 0 1 auto; max-width: 60%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-meta); }

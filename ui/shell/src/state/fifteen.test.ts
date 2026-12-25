@@ -57,14 +57,14 @@ describe("the first room", () => {
     expect(r).toMatchObject({ name: "Shipping", pinned: true, order: 0, focus: "c0", zoom: null, members: [] });
     expect(r.layout).toMatchObject({ kind: "bundle", mode: 2, panes: [{ col: 0, appId: "dev.mini.editor", viewId: "main" }, { col: 1, appId: "dev.mini.terminal", viewId: "main" }] });
     expect(r.layout.weights.reduce((a, b) => a + b, 0)).toBeCloseTo(2);
-    expect(r.layout.weights[0]!).toBeGreaterThan(r.layout.weights[1]!);
+    expect(r.layout.weights[0]).toBeGreaterThan(r.layout.weights[1]);
   });
   it("leaves out an app that is not here, and makes no room when none of its apps are", () => {
     expect(makeFirstRoom("ship", (id) => id === "dev.mini.terminal", { id: "rm_x", now: 1 })!.layout.panes).toEqual([{ col: 0, appId: "dev.mini.terminal", viewId: "main" }]);
     expect(makeFirstRoom("ship", () => false, { id: "rm_x", now: 1 })).toBeNull();
   });
   it("says the arrangement in words", () => {
-    const n = (id: string) => NAMES[id]!;
+    const n = (id: string) => NAMES[id];
     expect(panesText([{ appId: "dev.mini.editor", weight: 2 }, { appId: "dev.mini.terminal", weight: 1 }], n)).toBe("Editor and Terminal side by side, Editor wider");
     expect(panesText([{ appId: "dev.mini.notes", weight: 1 }, { appId: "dev.mini.browser", weight: 1 }], n)).toBe("Notes and Browser side by side at equal width");
     expect(panesText([{ appId: "dev.mini.browser", weight: 1 }], n)).toBe("Browser alone");
@@ -83,7 +83,7 @@ describe("quiet hours", () => {
   it("are a season with Do Not Disturb and nothing else, which Seasons schedules", () => {
     const s = quietSeason(9 * 60, { id: "ss_quiet001", workspace: "local:ws_1" });
     expect(s).toMatchObject({ name: "Quiet hours", quiet: true, room: null, pins: null, start: null });
-    expect(slotText(s.slots[0]!, clock)).toBe("every day 22:00 to 9:00");
+    expect(slotText(s.slots[0], clock)).toBe("every day 22:00 to 9:00");
     const night = new Date(2026, 11, 9, 23, 30).getTime(), morning = new Date(2026, 11, 10, 8, 59).getTime(), day = new Date(2026, 11, 10, 9, 0).getTime();
     expect(scheduledAt([s], night)?.season.id).toBe("ss_quiet001");
     expect(scheduledAt([s], morning)?.season.id).toBe("ss_quiet001");
@@ -96,11 +96,11 @@ describe("the plan", () => {
   it("turns the sentence into four plain choices, in order", () => {
     const plan = planFifteen({ purpose: "ship", leash: "plan", dayStart: 8 * 60 }, ctxOf());
     expect(plan.map((c) => c.id)).toEqual(["room", "start", "quiet", "leash"]);
-    expect(plan[0]!.sentence).toBe("Your first room, Shipping: Editor and Terminal side by side, Editor wider. It sits at the top of Rooms.");
-    expect(plan[1]!.sentence).toBe("Mini opens where you left off, so Shipping is there each time it starts.");
-    expect(plan[2]!.sentence).toBe("Quiet hours: Do Not Disturb from 21:00 until your day starts at 8:00, every day. Mini asks before it turns it on. This turns on Seasons in Labs.");
-    expect(plan[3]!.sentence).toContain("writes a plan for you to approve");
-    expect(plan[3]!.sentence).toContain("Mini's default; nothing gets more room");
+    expect(plan[0].sentence).toBe("Your first room, Shipping: Editor and Terminal side by side, Editor wider. It sits at the top of Rooms.");
+    expect(plan[1].sentence).toBe("Mini opens where you left off, so Shipping is there each time it starts.");
+    expect(plan[2].sentence).toBe("Quiet hours: Do Not Disturb from 21:00 until your day starts at 8:00, every day. Mini asks before it turns it on. This turns on Seasons in Labs.");
+    expect(plan[3].sentence).toContain("writes a plan for you to approve");
+    expect(plan[3].sentence).toContain("Mini's default; nothing gets more room");
   });
   it("opens the Dashboard for running a team, and says when that is already so", () => {
     const plan = planFifteen({ ...DEFAULT_ANSWERS, purpose: "team" }, ctxOf());

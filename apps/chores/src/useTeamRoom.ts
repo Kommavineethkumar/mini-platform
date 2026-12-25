@@ -3,7 +3,7 @@ import { useCollabRoom } from "@mini/kit";
 import { mini, type CollabRoom, type CollabScope } from "@mini/sdk";
 import { useEffect, useState } from "preact/hooks";
 import { localDay } from "./days";
-import { keepMe } from "./teamCopy";
+import { keepMe } from "@mini/sdk/teamCopy";
 
 export const placeName = ({ label }: CollabScope): string => label.project || label.workspace || "your team";
 

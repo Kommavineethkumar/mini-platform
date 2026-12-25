@@ -38,7 +38,7 @@ describe("api.saveRoutine", () => {
     const h = host();
     await api.saveRoutine({ ...routine(), history: [], host: undefined } as never);
     expect(h.log).toEqual(["schedule.set", `kv.set ${KEY.routine}rt_1`]);
-    expect(h.caps[0]!.args).toMatchObject({ id: "rt_1", daily: "09:00", tzOffsetMinutes: 330, input: { routineId: "rt_1" } });
+    expect(h.caps[0].args).toMatchObject({ id: "rt_1", daily: "09:00", tzOffsetMinutes: 330, input: { routineId: "rt_1" } });
     expect(h.kv.get(KEY.routine + "rt_1")).not.toHaveProperty("history");
   });
 
@@ -86,21 +86,21 @@ describe("api.saveRoutine", () => {
     // Only a separate request after storage recovers changes anything.
     await api.saveRoutine(next);
     expect(h.log).toEqual(["schedule.set", `kv.set ${KEY.routine}rt_1`]);
-    expect(h.caps[0]!.args.daily).toBe("18:00");
+    expect(h.caps[0].args.daily).toBe("18:00");
   });
 
   it("if keeping a new routine fails, its schedule is removed again", async () => {
     const h = host({ kvFails: true });
     await expect(api.saveRoutine(routine())).rejects.toThrow("storage is full");
     expect(h.caps.map((c) => c.op)).toEqual(["set", "remove"]);
-    expect(h.caps[1]!.args).toEqual({ id: "rt_1" });
+    expect(h.caps[1].args).toEqual({ id: "rt_1" });
   });
 
   it("if keeping an edit fails, the host's schedule goes back to the saved routine", async () => {
     const h = host({ kvFails: true, stored: routine({ schedule: { kind: "weekdays", at: "08:00" } }) });
     await expect(api.saveRoutine(routine({ schedule: { kind: "daily", at: "18:00" } }))).rejects.toThrow("storage is full");
     expect(h.caps.map((c) => [c.op, c.args.daily])).toEqual([["set", "18:00"], ["set", "08:00"]]);
-    expect(h.caps[1]!.args.days).toEqual([1, 2, 3, 4, 5]);
+    expect(h.caps[1].args.days).toEqual([1, 2, 3, 4, 5]);
   });
 });
 
@@ -111,7 +111,7 @@ describe("the manifest", () => {
   };
   it("offers agents the notify choices routines know (none, toast, island, when-needed)", () => {
     const create = manifest.actions.find((a) => a.id === "recipes.routine.create.v1")!;
-    expect([...create.input!.properties!.notify!.enum!].sort()).toEqual(["island", "none", "toast", "when-needed"]);
+    expect([...create.input!.properties!.notify.enum!].sort()).toEqual(["island", "none", "toast", "when-needed"]);
     expect([...manifest.settings.find((s) => s.key === "notify")!.options!].sort()).toEqual(["island", "none", "toast", "when-needed"]);
   });
 });

@@ -64,7 +64,7 @@ export function answeredText(r: Pick<ApprovalRequest, "actor" | "summary" | "kin
   const summary = summaryShown(r).trim();
   const tail = summary ? `: ${summary}${/[.?!…]$/.test(summary) ? "" : "."}` : ".";
   const verb = answeredVerb(r);
-  if (where === "org") return `An admin of your organization ${verb} ${what}${tail}`;
+  if (where === "org") return `An admin of your organisation ${verb} ${what}${tail}`;
   const place = where === "lock" ? "on your phone's lock screen" : "on your phone";
   return `You ${verb} ${what} ${place}${tail}`;
 }

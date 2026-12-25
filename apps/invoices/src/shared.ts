@@ -1,0 +1,32 @@
+// What the parts of the view share: the calls to the worker, how amounts are written, and files.
+import { mini } from "@mini/sdk";
+import type { Actions, Did } from "./worker";
+import { writerIn } from "./viewMoney";
+
+export const api = mini.typed<Actions>();
+export const w = writerIn();
+export const messageOf = (e: unknown): string => (e as { message?: string } | null)?.message || "Mini did not answer. Try again.";
+
+/** How App says things and runs what a part of the view asks for. */
+export interface Desk {
+  /** Says what was done, with its way back. */
+  did: (d: Did, also?: { label: string; run: () => void }) => void;
+  say: (text: string, also?: { label: string; run: () => void }) => void;
+  fail: (e: unknown) => void;
+  reload: () => Promise<void>;
+}
+
+/** Hands the person a file to save, on their press. False when this window cannot. */
+export function saveFile(name: string, text: string, type: string): boolean {
+  try {
+    const url = URL.createObjectURL(new Blob([text], { type })), a = document.createElement("a");
+    a.href = url;
+    a.download = name;
+    a.style.display = "none";
+    document.body.append(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    return true;
+  } catch { return false; }
+}

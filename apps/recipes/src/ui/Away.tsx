@@ -1,7 +1,7 @@
 // "Since you last looked", on top of Routines (../away.ts for every word): what ran by itself while nobody watched, a line per
 // routine with Open, Undo… or the one step that puts it right. Seen once it was on screen: it is gone the next time the tab
 // opens, or when it is dismissed. Nothing at all when nothing ran.
-import { Button, Icon, IconButton, ago } from "@mini/kit";
+import { Button, Icon, IconButton, ago, useListMotion, useMakesRoom } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import { useEffect, useId, useMemo, useRef, useState } from "preact/hooks";
 import { type Away as AwayNews, type AwayRow, FIRST_LOOK_MS, awayOpen, awaySince, awayTimes, awayTitle, awayWords } from "../away";
@@ -59,24 +59,26 @@ interface Props {
 export function Away({ away, actions, refresh, button }: Props) {
   const title = useId();
   const [all, setAll] = useState(false);
-  const { news } = away;
+  const { news } = away, list = useRef<HTMLUListElement>(null);
+  const shown = !news ? [] : all ? news.rows : news.rows.slice(0, Math.max(SHOWN, news.look));
+  useListMotion(list, shown.map((row) => row.routine.id));
   if (!news) return null;
-  const shown = all ? news.rows : news.rows.slice(0, Math.max(SHOWN, news.look));
   const more = news.rows.length - shown.length;
   return (
-    <section class="rc-away mini-settle-sm" aria-labelledby={title} data-testid="away">
+    <section class="rc-away mini-settle-sm" data-flip-key="away" aria-labelledby={title} data-testid="away">
       <div class="aw-head">
         <h2 class="aw-title" id={title}>{awayTitle(news, away.first)}</h2>
         <IconButton icon="x" size={14} label="Dismiss" onClick={() => { away.dismiss(); }} />
       </div>
-      <ul class="aw-rows">{shown.map((row) => <Line key={row.routine.id} row={row} actions={actions} refresh={refresh} button={button} />)}</ul>
+      <ul ref={list} class="aw-rows">{shown.map((row) => <Line key={row.routine.id} row={row} actions={actions} refresh={refresh} button={button} />)}</ul>
       {more > 0 && <Button size="sm" kind="ghost" onClick={() => setAll(true)}>{`Show ${more} more`}</Button>}
     </section>
   );
 }
 
 function Line({ row, actions, refresh, button }: { row: AwayRow<RoutineRow> } & Omit<Props, "away">) {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(false), line = useRef<HTMLLIElement>(null);
+  useMakesRoom(line, open ? "did" : "", ":scope > .aw-did");
   const now = Date.now();
   const name = row.routine.label;
   const did = new Map(row.runs.map((r) => [r.id, didOf(r, actions, now)]));
@@ -87,7 +89,7 @@ function Line({ row, actions, refresh, button }: { row: AwayRow<RoutineRow> } & 
   const fix = row.failed ? button(row.routine) : null;
   const last = row.runs[0] as RunRecord;
   return (
-    <li class={row.failed ? "aw-row look" : "aw-row"}>
+    <li ref={line} data-flip-key={row.routine.id} class={row.failed ? "aw-row look" : "aw-row"}>
       <span class="aw-icon"><Icon name={row.failed ? "warn" : "check"} size={14} /></span>
       <div class="aw-what">
         <div><b>{name}</b> <span class="rc-sub" title={new Date(last.at).toLocaleString()}>{awayTimes(row, ago(last.at, Math.max(now, last.at)))}</span></div>

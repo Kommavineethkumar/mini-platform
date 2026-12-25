@@ -84,7 +84,7 @@ export function partsOfApp(d: Draft): Part[] {
   if (alerts.length) for (const a of alerts) out.push({ id: `alert:${a.id}`, kind: "alert", label: "Top bar alert", detail: a.title ?? "" });
   if (m.views?.length) out.push({ id: "page", kind: "page", label: "Its page", detail: m.views[0]?.title ?? d.name });
   for (const w of m.widgets ?? []) out.push({ id: `widget:${w.id}`, kind: "widget", label: "Dashboard widget", detail: w.title ?? "" });
-  for (const a of actions) if (a.handler === "ui") out.push({ id: `command:${a.id}`, kind: "command", label: "Command palette action", detail: a.title ?? a.id });
+  for (const a of actions) if (a.handler === "ui") out.push({ id: `command:${a.id}`, kind: "command", label: "Command bar action", detail: a.title ?? a.id });
   const every = m.background?.triggers?.find((t) => t.schedule?.every)?.schedule?.every;
   if (m.background?.triggers?.length) out.push({ id: "schedule", kind: "schedule", label: "Runs on a schedule", detail: every ? `Every ${every.replace(/m$/, " minutes").replace(/h$/, " hours")}, while Mini is open` : "While Mini is open" });
   if (m.skills) out.push({ id: "skill", kind: "skill", label: "Agent skill", detail: "Steps Mini's agent can follow, asking before each action" });
@@ -191,9 +191,9 @@ const RULES: readonly Rule[] = [
     missing: (c) => `${c.title} has no copy action, so none was made.`,
   },
   {
-    words: /\b(?:command palette|palette|shortcuts?|commands?)\b/gi,
+    words: /\b(?:command bar|palette|shortcuts?|commands?)\b/gi,
     parts: ofKind("command"),
-    missing: (c) => `${c.title} adds nothing to the command palette.`,
+    missing: (c) => `${c.title} adds nothing to the command bar.`,
   },
   {
     words: /\b(?:files?|folders?|markdown)\b/gi,

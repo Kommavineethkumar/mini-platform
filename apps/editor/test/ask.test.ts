@@ -52,7 +52,7 @@ describe("askIntent", () => {
   it("notes a cut selection in the prompt", () => {
     const i = askIntent("fix", { ...sel, code: "y".repeat(MAX_ASK_CHARS + 1) });
     expect(i.data.prompt).toContain("Only the first 40,000 characters");
-    expect(i.data.attachments[0]!.text.length).toBe(MAX_ASK_CHARS + "```ts\n\n```".length);
+    expect(i.data.attachments[0].text.length).toBe(MAX_ASK_CHARS + "```ts\n\n```".length);
   });
 });
 

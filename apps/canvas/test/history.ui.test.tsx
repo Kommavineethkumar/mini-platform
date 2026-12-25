@@ -3,7 +3,7 @@
 // one after a confirmation (as one undoable change, the board as it was kept first), copies picked shapes back, and
 // for someone who can only view plays back without offering either. The rooms are the SDK's real personal ones over
 // a fake kv.
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { render, type VNode } from "preact";
 import { act } from "preact/test-utils";
 import { personalCollabScope, type CollabScope } from "@mini/types";
@@ -36,6 +36,10 @@ import { WayBar } from "../src/WayBar";
 import { validShape, type BoxShape, type Doc, type Shape, type ShapeId } from "../src/model";
 import { reach } from "./fixtures/boardMenus";
 import { historyRoomName, recordNow, requests, type HistoryRoom } from "../src/useBoardHistory";
+import { loadEvery } from "../src/late";
+
+// What is fetched when it is first used is here already; its coming has a test of its own (late.ui.test.tsx).
+beforeAll(loadEvery, 60_000);
 
 const copy = <V,>(v: V): V => JSON.parse(JSON.stringify(v));
 function fakeKv() {

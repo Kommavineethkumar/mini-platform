@@ -21,8 +21,11 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .reveal { display: contents; }
 
 /* ---------------------------------------------------------------- the head */
-.head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
-.head-text { flex: 1 1 9em; min-width: 0; }
+/* The buttons stand on the title's line, also when the title wraps or its state stands under it. */
+.head { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--sp-2); }
+.head > .mini-ib { margin-top: calc((var(--hit) - var(--icon-hit)) / 2); }
+.head > .mini-ib:first-child { margin-inline: calc(-1 * var(--sp-15)) calc(-1 * var(--sp-05)); }
+.head-text { flex: 1 1 9em; min-width: 0; padding-top: max(0px, calc((var(--hit) - var(--fs-head) * var(--lh-tight)) / 2)); }
 .head-text h1 { overflow-wrap: anywhere; }
 .head-text h1:focus { outline: none; }
 .head-text .muted { margin-top: var(--sp-05); font-size: var(--fs-sm); }
@@ -30,23 +33,33 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .shared > svg { flex: none; align-self: center; }
 .shared > span { min-width: 0; overflow-wrap: anywhere; }
 .head-acts { display: flex; align-items: center; gap: var(--sp-2); margin-inline-start: auto; }
-.state { font-size: var(--fs-lead); font-weight: var(--fw-semibold); line-height: var(--lh-tight); letter-spacing: var(--track-title); }
+.state { font-size: var(--fs-head); font-weight: var(--fw-semibold); line-height: var(--lh-tight); letter-spacing: var(--track-head); text-wrap: balance; }
 
 /* The one question to a teammate, above everything that waits for its answer. */
 .who { display: grid; gap: var(--sp-2); padding: var(--sp-3) var(--sp-4); border-radius: var(--r-lg); background: var(--raised); box-shadow: var(--card-shadow); }
 .who h2 { font-size: var(--fs-lead); font-weight: var(--fw-semibold); line-height: var(--lh-tight); }
 
 /* ---------------------------------------------------------------- lists */
-.card-list { border-radius: var(--c-card-r, var(--r-lg)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); overflow: hidden; }
+.card-list, .side :is(.pays, .balances) { border-radius: var(--c-card-r, var(--r-lg)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); overflow: hidden; }
 /* An entry on its way to another day (the kit's useListMotion lifts it) is not cut off by the edge of the day it goes to. */
 .card-list:has(> li[style*="z-index"]) { overflow: visible; }
 .card-list > li + li { border-top: 1px solid var(--hair-0); }
+.card-list .mini-lr { --lr-pi: var(--sp-3); }
 .card-list .mini-lr, .card-list .mini-lr-main { border-radius: 0; }
+/* The ring of the row the keyboard is on follows the corners of its card. */
+.card-list > li:first-child :is(.mini-lr, .mini-lr-main) { border-start-start-radius: var(--c-card-r, var(--r-lg)); border-start-end-radius: var(--c-card-r, var(--r-lg)); }
+.card-list > li:last-child :is(.mini-lr, .mini-lr-main) { border-end-start-radius: var(--c-card-r, var(--r-lg)); border-end-end-radius: var(--c-card-r, var(--r-lg)); }
+/* What can be done with an entry stays in sight, so no gap at the end asks what it is for. */
+.card-list .mini-lr[data-actions] { padding-inline-end: var(--sp-1); }
+.card-list .mini-lr[data-actions] > .mini-lr-main { padding-inline-end: var(--sp-2); }
+.card-list .mini-lr-actions { opacity: 1; }
 .card-list :is(.mini-lr-main, .mini-lr:not([data-actions])) { padding-block: var(--sp-2); }
 .card-list li[data-new] .mini-lr { background: var(--info-wash); }
 .old .mini-disc-head { color: var(--muted); }
-.old .mini-disc-body { padding-inline: 0; }
-.days { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-4); }
+.old .mini-disc-body { padding: var(--sp-1) 0 0; }
+.days { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-5); }
+/* What a search comes to belongs to the box above it. */
+.found { margin-top: calc(var(--sp-2) * -1); font-size: var(--fs-sm); text-wrap: pretty; }
 .day { padding: 0 0 var(--sp-15); font-size: var(--fs-meta); font-weight: var(--fw-semibold); letter-spacing: .01em; color: var(--muted); }
 /* A long note does not push the other costs away. */
 .days .mini-lr-sub { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; }
@@ -63,17 +76,19 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 :where(.page, .mini-dialog) :where(b, strong) { font-weight: var(--fw-semibold); }
 .by { padding-top: var(--sp-2); font-size: var(--fs-sm); }
 .pays { display: grid; gap: var(--sp-1); }
+.side .pays { gap: 0; }
 .pay { display: flex; align-items: center; gap: var(--sp-3); box-sizing: border-box; min-height: var(--hit-lg); padding-block: var(--sp-1); }
+.who .pay { flex-wrap: wrap; gap: var(--sp-1) var(--sp-2); }
+.side .pays > .pay { padding: var(--sp-15) var(--sp-3); }
+.side :is(.pays, .balances) > li + li { border-top: 1px solid var(--hair-0); }
 .pay-who { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 /* In the question to whoever got one, a narrow pane puts the buttons under the words. */
-.who .pay { flex-wrap: wrap; gap: var(--sp-1) var(--sp-2); }
 .who .pay-who { flex: 1 1 12em; }
 /* A question about a cost. While it is open it reads as strongly as the title. */
 .asks { color: var(--muted); overflow-wrap: anywhere; }
 .asks[data-open] { color: var(--ink); font-weight: var(--fw-medium); }
 .all { padding-top: var(--sp-2); font-size: var(--fs-sm); }
-.balances { margin-inline: calc(-1 * var(--sp-2)); }
-.balance { display: grid; grid-template-columns: minmax(0, 1fr) 72px auto; align-items: center; gap: var(--sp-2); box-sizing: border-box; width: 100%; min-height: var(--hit-lg); padding: var(--sp-15) var(--sp-2); border: 0; border-radius: var(--c-row-r, var(--r-sm)); background: transparent; color: var(--ink); font: inherit; text-align: start; transition: background-color var(--dur-fast) var(--ease); }
+.balance { display: grid; grid-template-columns: minmax(0, 1fr) 72px auto; align-items: center; gap: var(--sp-2); box-sizing: border-box; width: 100%; min-height: var(--hit-lg); padding: var(--sp-15) var(--sp-3); border: 0; background: transparent; color: var(--ink); font: inherit; text-align: start; transition: background-color var(--dur-fast) var(--ease); }
 .balance:hover { background: var(--c-row-hov-c, var(--hover)); }
 .balance:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .balance > svg { color: var(--faint); }
@@ -94,13 +109,12 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
   .group[data-tab="costs"] > .side, .group[data-tab="balances"] > .costs { display: none; }
 }
 @container page (min-width: 700px) {
-  .column { padding-inline: var(--sp-6); }
   .tabs { display: none; }
-  .group { grid-template-columns: minmax(0, 1fr) minmax(260px, 320px); gap: var(--sp-8); }
+  .group { grid-template-columns: minmax(0, 1fr) minmax(260px, 320px); gap: var(--sp-6); }
 }
 
 /* ---------------------------------------------------------------- dialogs */
-.fields { display: grid; gap: var(--sp-35); }
+.fields { display: grid; gap: var(--sp-4); }
 /* The disclosure's own padding goes outside, so its fields line up with the others. */
 .fields > .mini-disc { margin-inline: calc(-1 * var(--sp-2)); }
 .pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: var(--sp-3); }
@@ -126,6 +140,8 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .sentence { flex: 1 0 100%; min-height: calc(var(--fs-body) * var(--lh)); font-size: var(--fs-body); font-weight: var(--fw-medium); text-wrap: pretty; }
 /* Beside the buttons where only Cancel and the main one stand there: no empty line above them before anything is typed. */
 .sentence:not(:has(~ .to-start)) { flex: 1 1 180px; align-self: center; min-height: 0; }
+/* On a phone the line and both buttons do not fit side by side: the line has a row of its own, so the buttons stay together. */
+@media (max-width: 420px) { .sentence:not(:has(~ .to-start)) { flex-basis: 100%; } }
 .sentence[data-problem], .problem { color: var(--danger-ink); }
 .mini-dialog .to-start { margin-inline-end: auto; }
 .add-person { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: var(--sp-2); padding-bottom: var(--sp-3); border-bottom: 1px solid var(--hair-0); }
@@ -150,6 +166,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .explain tfoot :is(td, th) { border-top-color: var(--hair3); font-weight: var(--fw-semibold); }
 
 @media (forced-colors: active) {
+  .card-list, .who { border: 1px solid CanvasText; }
   .scale, .budget { border: 1px solid CanvasText; }
   .scale > span, .budget > span { background: CanvasText; forced-color-adjust: none; }
 }

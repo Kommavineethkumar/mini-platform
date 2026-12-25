@@ -18,6 +18,7 @@ import { PREVIEW } from "./packPreview";
 import { entries } from "./sidebar";
 import type { SbEntry } from "./sidebarModel";
 import { openUrl } from "./openUrl";
+import { SharedState, mergeList } from "./twoWindows";
 import { activeWorkspaceId, appById, eventTaps, focusView, focusedId, itemTitle, layout, openView, readSetting, toast } from "./store";
 import { api } from "../api/client";
 
@@ -29,7 +30,12 @@ export const TICK_MS = 30_000;
 
 const local = typeof localStorage === "undefined" ? undefined : localStorage;
 export const cairnKey = (ws: string) => `${CAIRN_KEY}.${ws || "default"}`;
-const read = (ws: string): CairnState => { try { return prune(parseCairn(local?.getItem(cairnKey(ws)) ?? null), Date.now()); } catch { return emptyCairn(); } };
+const shared = new SharedState<CairnState>((raw) => prune(parseCairn(raw), Date.now()), (was, mine, theirs) => ({
+  v: 1, stones: mergeList(was.stones, mine.stones, theirs.stones, (s) => s.id), notThis: mergeList(was.notThis, mine.notThis, theirs.notThis, (n) => `${n.day} ${n.key}`),
+}));
+const read = (ws: string): CairnState => { try { return shared.read(local?.getItem(cairnKey(ws)) ?? null); } catch { return emptyCairn(); } };
+/** Another window saved: what waits here is laid together with it. */
+const takeInOther = (ws: string): void => { cairnState.value = shared.laid(local?.getItem(cairnKey(ws)) ?? null, cairnState.peek()); };
 
 // ---------------------------------------------------------------- signals
 
@@ -54,7 +60,12 @@ export function flushCairn() {
   clearTimeout(writeTimer);
   writeTimer = undefined;
   if (PREVIEW) return;
-  try { local?.setItem(cairnKey(writeWs), serializeCairn(cairnState.peek())); } catch { /* private mode or full: stones live in memory */ }
+  try {
+    takeInOther(writeWs);
+    const raw = serializeCairn(cairnState.peek());
+    local?.setItem(cairnKey(writeWs), raw);
+    shared.wrote(raw, cairnState.peek());
+  } catch { /* private mode or full: stones live in memory */ }
 }
 function commit(next: CairnState) {
   if (next === cairnState.peek()) return;
@@ -315,7 +326,10 @@ export function wireCairn(): void {
   if (typeof window !== "undefined") {
     const away = () => noteWindowAway();
     const vis = () => { if (document.visibilityState === "hidden") noteWindowAway(); else ringDue(); };
-    const storage = (e: StorageEvent) => { if (e.key === cairnKey(loadedWs)) cairnState.value = read(loadedWs); };
+    const storage = (e: StorageEvent) => {
+      if (e.key !== cairnKey(loadedWs)) return;
+      if (writeTimer) takeInOther(loadedWs); else cairnState.value = read(loadedWs);
+    };
     window.addEventListener("pagehide", away);
     document.addEventListener("visibilitychange", vis);
     window.addEventListener("storage", storage);

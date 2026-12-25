@@ -78,8 +78,8 @@ describe("native <App> menu actions (W5-A)", () => {
     const { actionRequests, goIdle } = await mountDesktopFrame();
     for (let i = 0; i < 10; i++) await goIdle();
     expect(actionRequests).toEqual([]);
-    // The first mount of the whole desktop frame takes about six seconds in a cold run, past vitest's 5 s default.
-  }, 20_000);
+    // The first mount loads the whole desktop frame: six seconds when nothing else runs, far longer beside a full test run.
+  }, 60_000);
 
   it("never downloads GET /actions when the catalog changes before each of ten quiet periods", async () => {
     const { store, actionRequests, goIdle } = await mountDesktopFrame();

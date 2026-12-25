@@ -103,7 +103,7 @@ describe("Agent runs", () => {
     expect(fx.go).toHaveBeenCalledWith("approvals");
   });
 
-  it("shows what each run needs, opens a readable run on the Team board, and the escalation both teams see", async () => {
+  it("shows what each run needs, opens a readable run in Board, and the escalation both teams see", async () => {
     await mount();
     await act(async () => { button("Export ledger").click(); });
     await vi.waitFor(() => expect(root.textContent).toContain("Acknowledged by Ines Ferreira"));

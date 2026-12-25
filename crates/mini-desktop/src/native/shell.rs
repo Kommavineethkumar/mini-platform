@@ -26,7 +26,9 @@ impl Native {
         overlay.show();
         let view = builder.build_gtk(&overlay)?;
         crate::gtk_compositing::guard(&view);
+        crate::gtk_window::free_when_closed(&view);
         crate::gtk_window::enable_spell_checking(&view);
+        crate::tips_gtk::install(&view.webview());
         // Diagnostics: MINI_WEBVIEW_CONSOLE=1 prints the shell's and app frames' console to stdout.
         if std::env::var("MINI_WEBVIEW_CONSOLE").is_ok_and(|v| v == "1") {
             use webkit2gtk::SettingsExt as _;

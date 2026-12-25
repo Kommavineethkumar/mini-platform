@@ -95,7 +95,7 @@ const sentence = (t: string): string => (/[.!?…]$/.test(t) ? t : `${t}.`);
  */
 export function awayWords(row: AwayRow, did: (run: RunRecord) => RunDid | null): string {
   const paused = row.routine.enabled ? "" : " It is paused now.";
-  if (row.failed) return `${sentence(clip(plainWhy(maskSecrets(row.failed.reason)), 240))}${paused}`;
+  if (row.failed) return `${sentence(clip(row.failed.say ?? plainWhy(maskSecrets(row.failed.reason)), 240))}${paused}`;
   const all = row.runs.map(did);
   const changed = all.flatMap((d) => d?.changed ?? []);
   const kept = changed.filter((c) => !c.undone);
@@ -110,7 +110,7 @@ function quietWords(run: RunRecord, did: RunDid | null): string {
   const text = maskSecrets(run.text ?? "").replace(/\s+/g, " ").trim();
   if (text) return sentence(clip(text, 160));
   const said = plainWhy(maskSecrets(run.summary)).trim();
-  if (run.recipeId === WATCH_PAGE || (said && !/^\d+\/\d+ steps done$|^Done$/.test(said))) return sentence(clip(said, 200));
+  if (run.recipeId === WATCH_PAGE || (said && !/^\d+\/\d+ steps? done$|^Done$/.test(said))) return sentence(clip(said, 200));
   return did ? "It worked. It changed nothing." : "It worked.";
 }
 

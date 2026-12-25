@@ -78,7 +78,7 @@ describe("Working screen header", () => {
     expect(buttons().some((b) => b.textContent === "Change it by chatting")).toBe(false);
     await act(async () => { settings({ labsNoCode: true }); });
     expect(buttons().slice(0, 3).map((b) => b.textContent)).toEqual(["Change it by chatting", "Undo", "Redo"]);
-    await act(async () => { buttons()[0]!.click(); });
+    await act(async () => { buttons()[0].click(); });
     expect(appName()?.textContent?.trim()).toBe("Tally");
   });
 
@@ -273,5 +273,6 @@ describe("More menu", () => {
     expect(last?.open).toBe(false);
     expect(last?.querySelector("summary")?.textContent).toBe("Last reply");
     expect(last?.querySelector("pre")?.textContent).toBe("@@SAY second reply");
+    expect(last?.querySelector("pre")?.tabIndex).toBe(0); // it scrolls, so it takes the keyboard
   });
 });

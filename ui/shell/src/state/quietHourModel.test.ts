@@ -45,7 +45,7 @@ describe("quiet hour: what comes through", () => {
     for (let i = 0; i < QUIET_MAX + 3; i++) ({ list, dropped } = addEntry(list, entry({ id: `e${i}` }), dropped));
     expect(list).toHaveLength(QUIET_MAX);
     expect(dropped).toBe(3);
-    expect(list[0]!.id).toBe("e3");
+    expect(list[0].id).toBe("e3");
   });
 });
 

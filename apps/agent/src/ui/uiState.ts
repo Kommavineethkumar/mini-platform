@@ -1,5 +1,6 @@
 // The Agent view's state, as the controller keeps it and the views read it: chats, runs, sessions, the Tasks view, the
 // memory sheet, the open bot's responsibilities. Types and pure helpers only (the controller re-exports them).
+import type { IdeasState } from "./controllerIdeas";
 import type { KeptAnswer } from "../core/kept-answers";
 import type { FollowUp, Queued, SessionState } from "../core/session";
 import type { BotVersion } from "../core/bot-history";
@@ -597,14 +598,18 @@ export interface UiState {
   memory: MemorySheetState;
   /** The Skills sheet (command bar "Browse skills", the Agent's ⌘K): the skills to try, and the page a Try would hand over. */
   skillsSheet: SkillsSheetState;
+  /** What the Agent can do: the sheet, what fits today and what was put away (controllerIdeas.ts). */
+  ideas?: IdeasState;
   /** The saved setups (core/setups.ts), the one the open chat has, and the sheet that lists them. */
   setups: Setup[];
   setup?: Setup;
   /** The project folder picked for the new chat on screen; a chat that exists has its own (`Conversation.projectFolder`). */
   projectFolder?: string;
   setupsSheet: { open: boolean; edit?: Setup; isNew?: boolean; saving?: boolean; error?: string; notice?: string };
-  /** The Automatic checks sheet is open (ui/Hooks.tsx). It reads its own lists. */
+  /** The Your rules sheet is open (ui/Hooks.tsx). It reads its own lists. */
   hooksOpen?: boolean;
+  /** Words brought into the box of Your rules from a message or a note; the sheet takes them when it opens. */
+  ruleDraft?: string;
   /**
    * Customs (labs): what became of the person's press of "Bring it into this room" on a stop, by step id: `bringing`
    * while it runs, `brought` once the note is in the run's Room (or already was), else the reason it was not. For a stop
@@ -717,6 +722,8 @@ export interface UiState {
   worktreeDialog?: boolean;
   /** The "Import or export chats" window is open. */
   importChats?: boolean;
+  /** The export it was opened with, from Mini's "Bring something in". */
+  broughtChats?: import("@mini/bring/drop").BroughtFile[];
   /** Ask the chat view to open Compare branches for the open chat (the palette sets it). */
   branchCompare?: boolean;
   studioOpen: boolean;

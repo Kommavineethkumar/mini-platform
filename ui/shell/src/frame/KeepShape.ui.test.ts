@@ -157,12 +157,13 @@ describe("the lists for people", () => {
     expect(checks().slice(-2)).toEqual(["Read the Orion briefOpens Orion brief", "Say hello"]);
     expect(button("Add 7 items")).toBeDefined();
     await pick("Billing", "u_me");
-    await click("Add 8 items"); await flush(20);
+    await click("Add 8 items");
+    await vi.waitFor(async () => { await flush(20); expect(core("project").get("who-to-ask")).toBeDefined(); expect(core("project").get("first-steps")).toBeDefined(); }, { timeout: 3000 });
     const [note] = [...(portal.rooms.get("project:dev.mini.notes/notes")?.keys() ?? [])];
     expect(core("project").get("first-steps")?.value).toMatchObject({ byName: "Sara", steps: [{ text: "Read the Orion brief", item: { app: "dev.mini.notes", key: note, title: "Orion brief" } }, { text: "Say hello" }] });
     expect(core("project").get("who-to-ask")?.value).toMatchObject({ topics: [{ topic: "Billing", note: "Invoices", who: { id: "u_me", name: "Sara" } }] });
-    await act(async () => { toasts.value.at(-1)?.onAction?.(); }); await flush(20);
-    expect([...core("project").keys()]).toEqual([]);
+    await act(async () => { toasts.value.at(-1)?.onAction?.(); });
+    await vi.waitFor(async () => { await flush(20); expect([...core("project").keys()]).toEqual([]); }, { timeout: 3000 });
   });
   it("are left out where the project has its own, and never written over one that came a moment ago", async () => {
     await show(); await open(); await click("Save set");

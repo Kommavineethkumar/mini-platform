@@ -13,6 +13,7 @@ import { pressTopbarAction, storedSettings, strip, wireTopbarActions } from "../
 import { stripCapacity } from "../../state/topbarActionsModel";
 import { useMoreActions } from "../MoreActions";
 import { AccountMenu } from "../sidebar/AccountMenu";
+import { mayRun } from "../../state/teamWrites";
 import { sidebarCommand } from "../sidebar/commands";
 import { offerCloseUndo } from "../sidebar/closeUndo";
 import { WINDOW_DRAG_ATTR } from "../windowDrag";
@@ -55,7 +56,7 @@ export function useNewActionOf(): (appId: string | null) => { label: string; pre
     const app = appId ? byId.get(appId) : undefined;
     if (!appId || !app?.enabled) return null;
     const a = plusAction(topbarStripModel(app.manifest, stored[topbarSettingKey(appId)], capacity));
-    return a ? { label: a.title, press: () => void pressTopbarAction(appId, a) } : null;
+    return a && mayRun({ id: a.action }) ? { label: a.title, press: () => void pressTopbarAction(appId, a) } : null;
   };
 }
 

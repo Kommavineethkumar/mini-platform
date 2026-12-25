@@ -8,7 +8,7 @@ import { mayAskTaskTime, taskTime } from "./taskTime";
 import { BLOCK_MAX, BLOCK_MIN, endAsked, endProblem, extendProblem, lengthUntil, MORE_MIN } from "./moreTime";
 import { blockOrigin, packFrom, readFrom } from "./sentIn";
 import { changeKey, readKey } from "./store";
-import { BROWSER_APP, KEPT_KEY, keptFrom, packKept, packSites, parseKept, parseSites, pruneKept, SITES_KEY, tieOpen, waitsNow, withKept, withoutKept } from "./waitingSites";
+import { BROWSER_APP, KEPT_KEY, keptFrom, packKept, packSitesOver, parseKept, parseSites, pruneKept, SITES_KEY, tieOpen, waitsNow, withKept, withoutKept } from "./waitingSites";
 import { placeOf, type TaskPlace } from "./focusTasks";
 import { taskIdOf } from "./planned";
 import { KEPT_BLOCKS } from "./spentTime";
@@ -29,8 +29,8 @@ const validPresets = (value: unknown): value is Preset[] => Array.isArray(value)
   p && typeof p.title === "string" && Number.isInteger(p.minutes) && p.minutes >= 15 && p.minutes <= 180);
 const presetConflict = () => Object.assign(new Error("Saved presets changed. Check them before trying again."), { code: "conflict" });
 // Shortest first, so the lengths read in order; 25 minutes is still the one picked when nothing is chosen.
-const defaults = [{minutes:15,title:"Quick finish"},{minutes:25,title:"Deep block"},{minutes:50,title:"Maker hour"},{minutes:60,title:"Capital hour"}];
-function guard(i: Input, c: WorkerCtx) { if (i.expectedWorkspace !== undefined && i.expectedWorkspace !== c.context.workspace) throw new Error("Workspace changed; reopen Focus."); }
+const defaults = [{minutes:15,title:"Short block"},{minutes:25,title:"Deep block"},{minutes:50,title:"Long block"},{minutes:60,title:"Full hour"}];
+function guard(i: Input, c: WorkerCtx) { if (i.expectedWorkspace !== undefined && i.expectedWorkspace !== c.context.workspace) throw Object.assign(new Error("Workspace changed; reopen Focus."), { code: "conflict" }); }
 // The host answers a key that was never written with `value: null`, so null is read as "nothing stored".
 async function get<T>(c: WorkerCtx, key: string): Promise<T | undefined> { return (await c.cap<{value?: T | null}>("storage.kv", "get", {key}))?.value ?? undefined; }
 async function set(c: WorkerCtx, key: string, value: unknown, i: Input) {
@@ -74,14 +74,15 @@ function dayKey(t: number) { const d = new Date(t); return `${d.getFullYear()}-$
 async function record(c: WorkerCtx, s: Session, completedAt: string, i: Input) {
   try {
     const log = await get<Digest[]>(c, LOG_KEY) ?? [];
-    if (log.some(e => e.id === s.startedAt)) return;
+    if (log.some(e => e?.id === s.startedAt)) return;
     const focusedMin = Math.max(0, Math.min(s.durationMin, Math.round((s.durationMin * 60000 - remaining(s)) / 60000)));
     const name = s.title || "Focus block";
     const entry: Digest = { id: s.startedAt, title: s.title, ...(s.category ? { category: s.category } : {}), ...(s.linkedHourId ? { linkedHourId: s.linkedHourId } : {}), ...(s.linkedTaskId ? { linkedTaskId: s.linkedTaskId } : {}), ...(s.linkedNoteId ? { linkedNoteId: s.linkedNoteId } : {}), startedAt: s.startedAt, completedAt, plannedMin: s.durationMin, focusedMin, summary: `Focused ${focusedMin} min on "${name}"${s.category ? ` (${s.category})` : ""}` };
     await set(c, LOG_KEY, [...log, entry].slice(-KEPT_BLOCKS), i);
   } catch { /* the digest is best effort; never fail a completion for it */ }
 }
-async function digests(c: WorkerCtx) { return [...(await get<Digest[]>(c, LOG_KEY) ?? [])].sort((a, b) => Date.parse(b.completedAt) - Date.parse(a.completedAt)); }
+/** A log that cannot be read, or a row of it, is left out here and stays as it is stored: a block can still be started. */
+async function digests(c: WorkerCtx) { const log = await get<unknown>(c, LOG_KEY); return (Array.isArray(log) ? log : []).filter((d): d is Digest => typeof d?.completedAt === "string" && Number.isFinite(Date.parse(d.completedAt)) && Number.isFinite(d.focusedMin)).sort((a, b) => Date.parse(b.completedAt) - Date.parse(a.completedAt)); }
 /** Complete an overdue active block exactly once; returns the current session and the completed session if this call settled it. */
 function requireTimer(s: Session | undefined, value: unknown) {
   if (value === undefined) return;
@@ -117,7 +118,9 @@ async function tellEnded(c: WorkerCtx, s: Session, byTime: boolean) {
 }
 async function finish(c: WorkerCtx, s: Session, i: Input) {
  const now = new Date().toISOString();
- const next: Session = {...s, status:"completed", completedAt:now, notifiedAt:now};
+ // One that ran out while the computer slept or Mini was closed ended when its time was up, not when somebody came to look.
+ const at = s.status === "active" && remaining(s) === 0 && Date.parse(s.endsAt) < Date.parse(now) ? s.endsAt : now;
+ const next: Session = {...s, status:"completed", completedAt:at, notifiedAt:now};
  guard(i,c);
  try {
   const result=await c.cap<{swapped:boolean}>("storage.kv","compareExchange",{key:"focus.session",expected:{present:true,value:s},replacement:{present:true,value:next},expectedWorkspace:c.context.workspace});
@@ -127,40 +130,38 @@ async function finish(c: WorkerCtx, s: Session, i: Input) {
   await set(c,"focus.session",next,i);
  }
  await disarm(c);
- await record(c,s,now,i);
- const k=`focus.count.${new Date().toLocaleDateString()}`;
- await set(c,k,(await get<number>(c,k) ?? 0)+1,i);
+ // A block that ran out while Mini was closed is settled later, even days later: it counts on the day it ended.
+ await record(c,s,at,i);
  await showBlock(c,{state:"done",minutes:Math.round((s.durationMin*60000-remaining(s))/60000)});
  await tellEnded(c,s,remaining(s) === 0);
  return next;
 }
 async function status(c: WorkerCtx, completeExpired = true) {
- const today = new Date().toLocaleDateString();
  let session: Session | undefined;
  let digestRows: Digest[];
- let count: number | undefined;
  if (completeExpired) {
   ({ session } = await settle(c));
-  [digestRows, count] = await Promise.all([digests(c), get<number>(c,`focus.count.${today}`)]);
+  digestRows = await digests(c);
  } else {
-  [session, digestRows, count] = await Promise.all([get<Session>(c,"focus.session"), digests(c), get<number>(c,`focus.count.${today}`)]);
+  [session, digestRows] = await Promise.all([get<Session>(c,"focus.session"), digests(c)]);
  }
  const ms = session && (session.status === "active" || session.status === "paused") ? remaining(session) : 0;
  const active = !!session && (session.status === "active" || session.status === "paused") && ms > 0;
- const last=digestRows[0], pause=active ? null : breakNow(await get(c,BREAK_KEY).catch(()=>undefined),Date.now());
- return {break:pause, status: active ? session!.status : "idle", session, remainingSeconds:Math.ceil(ms/1000), progress:session ? Math.min(1,Math.max(0,1-ms/(session.durationMin*60000))) : 0, todayCount:count ?? 0, ...(last?{lastDigest:last}:{})};
+ // Counted from the record itself, so a block the person takes out of it is out of today's number too.
+ const today=dayKey(Date.now()), last=digestRows[0], pause=active ? null : breakNow(await get(c,BREAK_KEY).catch(()=>undefined),Date.now());
+ return {break:pause, status: active ? session!.status : "idle", session, remainingSeconds:Math.ceil(ms/1000), progress:session ? Math.min(1,Math.max(0,1-ms/(session.durationMin*60000))) : 0, todayCount:digestRows.filter(d=>dayKey(Date.parse(d.completedAt))===today).length, ...(last?{lastDigest:last}:{})};
 }
 async function update(i: Input,c: WorkerCtx, op: "pause"|"resume"|"complete"|"cancel") {
  guard(i,c);
  const target = { ...i, expectedWorkspace: c.context.workspace };
  const {session: s, settled}=await settle(c, i.expectedTimer);
- if (settled) { if (op === "complete") return {session:settled}; throw new Error("No active focus block"); }
+ if (settled) { if (op === "complete") return {session:settled}; throw Object.assign(new Error("No active focus block"), { code: "conflict" }); }
  requireTimer(s, i.expectedTimer);
- if (!s || (s.status !== "active" && s.status !== "paused")) throw new Error("No active focus block");
+ if (!s || (s.status !== "active" && s.status !== "paused")) throw Object.assign(new Error("No active focus block"), { code: "conflict" });
  const ms=remaining(s); let next: Session;
- if(op === "pause") { if(s.status !== "active" || !ms) throw new Error("Cannot pause this block"); next={...s,status:"paused",remainingMs:ms}; }
- else if(op === "resume") { if(s.status !== "paused") throw new Error("Block is not paused"); next={...s,status:"active",endsAt:new Date(Date.now()+ms).toISOString(),remainingMs:undefined}; }
- else if(op === "complete") { const session=await finish(c,s,i); if(!session) throw new Error("Focus block changed; try again"); return {session}; }
+ if(op === "pause") { if(s.status !== "active" || !ms) throw Object.assign(new Error("Cannot pause this block"), { code: "conflict" }); next={...s,status:"paused",remainingMs:ms}; }
+ else if(op === "resume") { if(s.status !== "paused") throw Object.assign(new Error("Block is not paused"), { code: "conflict" }); next={...s,status:"active",endsAt:new Date(Date.now()+ms).toISOString(),remainingMs:undefined}; }
+ else if(op === "complete") { const session=await finish(c,s,i); if(!session) throw Object.assign(new Error("Focus block changed; try again"), { code: "conflict" }); return {session}; }
  else { next={...s,status:"cancelled",completedAt:new Date().toISOString()}; }
  await replaceSession(c, target, s, next, "The focus block changed. Check the timer and try again.");
  if (op === "resume") await arm(c,next); else await disarm(c);
@@ -204,7 +205,7 @@ async function extend(i: Input, c: WorkerCtx) {
  const minutes = i.minutes === undefined ? MORE_MIN : i.minutes;
  const target = { ...i, expectedWorkspace: c.context.workspace };
  const {session: s, settled}=await settle(c, i.expectedTimer);
- if (settled || !s || (s.status !== "active" && s.status !== "paused")) throw new Error("No active focus block");
+ if (settled || !s || (s.status !== "active" && s.status !== "paused")) throw Object.assign(new Error("No active focus block"), { code: "conflict" });
  const ms=remaining(s);
  const was = Date.parse(s.endsAt), at = toEnd ? endAsked(i.endsAt) : null;
  const problem = toEnd ? endProblem(at, s.status === "paused", was, s.durationMin, Date.now()) : extendProblem(minutes, s.durationMin, ms);
@@ -226,7 +227,7 @@ async function rename(i: Input, c: WorkerCtx) {
  if (typeof i.title !== "string") throw Object.assign(new Error("Say what the block is about."), { code: "invalid_input" });
  const target = { ...i, expectedWorkspace: c.context.workspace };
  const {session: s, settled}=await settle(c, i.expectedTimer);
- if (settled || !s || (s.status !== "active" && s.status !== "paused")) throw new Error("No active focus block");
+ if (settled || !s || (s.status !== "active" && s.status !== "paused")) throw Object.assign(new Error("No active focus block"), { code: "conflict" });
  requireTimer(s, i.expectedTimer);
  const next: Session = { ...s, title: cleanTitle(i.title) };
  await replaceSession(c, target, s, next, "The focus block changed. Check the timer and try again.");
@@ -254,7 +255,7 @@ async function digestList(i: Input, c: WorkerCtx) {
 async function digest(i: Input, c: WorkerCtx) {
  if (i.asIs !== true) await settle(c); // a preview only reads: a block that ran out is left for the next call to end
  const raw=i.days === undefined ? 7 : i.days;
- if (typeof raw !== "number" || !Number.isInteger(raw) || raw<1 || raw>90) throw new Error("Days must be between 1 and 90");
+ if (typeof raw !== "number" || !Number.isInteger(raw) || raw<1 || raw>90) throw Object.assign(new Error("Days must be between 1 and 90"), { code: "invalid_input" });
  const log=await digests(c);
  // Step back by calendar days, not by 24 hours: a daylight-saving day is 23 or 25 hours long.
  const today=new Date(); const keys:string[]=[]; for (let n=raw-1;n>=0;n--) keys.push(dayKey(new Date(today.getFullYear(),today.getMonth(),today.getDate()-n).getTime()));
@@ -269,7 +270,7 @@ async function digest(i: Input, c: WorkerCtx) {
   const cat=e.category || "Uncategorised"; const row=byCat.get(cat) ?? {category:cat,count:0,minutes:0}; row.minutes+=e.focusedMin; row.count++; byCat.set(cat,row);
  }
  const completed=days.reduce((n,d)=>n+d.completed,0), focusedMinutes=days.reduce((n,d)=>n+d.focusedMinutes,0);
- let streakDays=0; for (let n=days.length-1;n>=0;n--) { if(days[n]!.completed>0) streakDays++; else if(n===days.length-1) continue; else break; }
+ let streakDays=0; for (let n=days.length-1;n>=0;n--) { if(days[n].completed>0) streakDays++; else if(n===days.length-1) continue; else break; }
  const totals={completed,focusedMinutes,averageMinutes:completed?Math.round(focusedMinutes/completed):0};
  return {rangeDays:raw,days,totals,text:digestText({rangeDays:raw,days,totals}),categories:[...byCat.values()].sort((a,b)=>b.minutes-a.minutes),streakDays,recent};
 }
@@ -304,7 +305,7 @@ async function sitesNow(i: Input, c: WorkerCtx) {
  onlyBrowser(c, true); guard(i,c);
  const ws = c.context.workspace, [stored, s] = await Promise.all([readKey(c, SITES_KEY, ws), get<Session>(c,"focus.session")]);
  const w = parseSites(stored), now = Date.now(), tied = tieOpen(w, s, now);
- if (tied !== w) await changeKey(c, SITES_KEY, ws, (v) => packSites(tieOpen(parseSites(v), s, now))).catch(() => {});
+ if (tied !== w) await changeKey(c, SITES_KEY, ws, (v) => packSitesOver(tieOpen(parseSites(v), s, now), v)).catch(() => {});
  // The Browser asks at every start of a block and of itself, so a kept page whose day is over goes even if Focus is never opened.
  await changeKey(c, KEPT_KEY, ws, (v) => pruneKept(v, now)).catch(() => {});
  const waits = waitsNow(tied, s, now);
@@ -315,14 +316,14 @@ async function sitesKeep(i: Input, c: WorkerCtx) {
  onlyBrowser(c, false); guard(i,c);
  const ws = c.context.workspace, now = Date.now();
  if (i.opened === true) {
-  if (typeof i.id === "string") { const id = i.id; await changeKey(c, KEPT_KEY, ws, (v) => { const l = parseKept(v, now), n = withoutKept(l, id); return n === l ? v : packKept(n); }); }
+  if (typeof i.id === "string") { const id = i.id; await changeKey(c, KEPT_KEY, ws, (v) => { const l = parseKept(v, now), n = withoutKept(l, id); return n === l ? v : packKept(n, v, now); }); }
   return { kept: false };
  }
  const page = keptFrom(i, now);
  if (!page) throw Object.assign(new Error("That is not a page Focus can keep."), { code: "invalid_input" });
  const s = await get<Session>(c,"focus.session");
  if (s?.status !== "active") return { kept: false };
- await changeKey(c, KEPT_KEY, ws, (v) => { const l = parseKept(v, now), n = withKept(l, page); return n === l ? v : packKept(n); });
+ await changeKey(c, KEPT_KEY, ws, (v) => { const l = parseKept(v, now), n = withKept(l, page); return n === l ? v : packKept(n, v, now); });
  return { kept: true };
 }
 
@@ -332,7 +333,7 @@ function linkedTask(i: Input, c: WorkerCtx): Pick<Session, "linkedTaskId" | "lin
   return linkedTaskId ? { linkedTaskId, ...(linkedPlace ? { linkedPlace } : {}) } : {};
 }
 
-async function begin(i: Input, c: WorkerCtx) { guard(i,c); const target = { ...i, expectedWorkspace: c.context.workspace }; const minutes=i.minutes === undefined ? 25 : i.minutes; if(typeof minutes !== "number" || !Number.isInteger(minutes) || minutes<BLOCK_MIN || minutes>BLOCK_MAX) throw new Error(`Minutes must be between ${BLOCK_MIN} and ${BLOCK_MAX}`); const current=await status(c); if(current.status !== "idle") throw Object.assign(new Error("A focus block is already active"),{code:"conflict"}); const now=Date.now(); const session:Session={title:typeof i.title === "string" ? i.title : "", ...(typeof i.linkedHourId === "string" && i.linkedHourId ? {linkedHourId:i.linkedHourId}:{}), ...linkedTask(i,c), ...(typeof i.linkedNoteId === "string" && i.linkedNoteId ? {linkedNoteId:i.linkedNoteId}:{}), ...(typeof i.category === "string" ? {category:i.category}:{}),startedAt:new Date(now).toISOString(),endsAt:new Date(now+minutes*60000).toISOString(),durationMin:minutes,status:"active",...(unattended(c)?{unattended:true as const}:{})}; await replaceSession(c,target,current.session,session,"A focus block is already active"); await keepOrigin(c,i,session); if(current.break) await endBreak(c,undefined,true).catch(()=>{}); await arm(c,session); await showBlock(c,{state:"running",endsAt:now+minutes*60000,durationMin:minutes,fresh:true}); await togetherAnswered(c,storeOf(c),now); return {session, undo: undoStart(session, c.context.workspace)}; }
+async function begin(i: Input, c: WorkerCtx) { guard(i,c); const target = { ...i, expectedWorkspace: c.context.workspace }; const minutes=i.minutes === undefined ? 25 : i.minutes; if(typeof minutes !== "number" || !Number.isInteger(minutes) || minutes<BLOCK_MIN || minutes>BLOCK_MAX) throw Object.assign(new Error(`Minutes must be between ${BLOCK_MIN} and ${BLOCK_MAX}`), { code: "invalid_input" }); const current=await status(c); if(current.status !== "idle") throw Object.assign(new Error("A focus block is already active"),{code:"conflict"}); const now=Date.now(); const session:Session={title:typeof i.title === "string" ? i.title : "", ...(typeof i.linkedHourId === "string" && i.linkedHourId ? {linkedHourId:i.linkedHourId}:{}), ...linkedTask(i,c), ...(typeof i.linkedNoteId === "string" && i.linkedNoteId ? {linkedNoteId:i.linkedNoteId}:{}), ...(typeof i.category === "string" ? {category:i.category}:{}),startedAt:new Date(now).toISOString(),endsAt:new Date(now+minutes*60000).toISOString(),durationMin:minutes,status:"active",...(unattended(c)?{unattended:true as const}:{})}; await replaceSession(c,target,current.session,session,"A focus block is already active"); await keepOrigin(c,i,session); if(current.break) await endBreak(c,undefined,true).catch(()=>{}); await arm(c,session); await showBlock(c,{state:"running",endsAt:now+minutes*60000,durationMin:minutes,fresh:true}); await togetherAnswered(c,storeOf(c),now); return {session, undo: undoStart(session, c.context.workspace)}; }
 /** The times to focus together, kept for the workspace in front (togetherStart.ts). */
 const storeOf = (c: WorkerCtx) => ({ get: (key: string) => get<unknown>(c, key), set: (key: string, value: unknown) => set(c, key, value, {}) });
 async function due(c: WorkerCtx) {
@@ -368,14 +369,16 @@ export default defineWorker<Actions>({
    guard(i,c); await settle(c);
    return taskTime(await digests(c), i.task);
  },
- async "focus.presets.list.v1"(_i,c) { return {presets:await get(c,PRESETS_KEY) ?? defaults}; },
+ async "focus.presets.list.v1"(_i,c) { const kept=await get<unknown>(c,PRESETS_KEY); return {presets:Array.isArray(kept) ? kept : defaults}; },
  async "focus.presets.save.v1"(i,c) {
-   if (!validPresets(i.presets)) throw new Error("Invalid presets");
+   if (!validPresets(i.presets)) throw Object.assign(new Error("Invalid presets"), { code: "invalid_input" });
    if (i.expectedPresets === undefined) {
+     const kept = await get<unknown>(c,PRESETS_KEY);
+     if (kept !== undefined && !Array.isArray(kept)) throw Object.assign(new Error("Your presets could not be read. Nothing was changed, and what was kept is still there. An update of Focus, or a backup, may bring them back."), { code: "conflict" });
      await set(c,PRESETS_KEY,i.presets,i);
    } else {
      const reviewed = i.expectedPresets;
-     if (!validPresets(reviewed)) throw new Error("Invalid reviewed presets");
+     if (!validPresets(reviewed)) throw Object.assign(new Error("Invalid reviewed presets"), { code: "invalid_input" });
      guard(i,c);
      const stored = await get<Preset[]>(c,PRESETS_KEY);
      const current = stored ?? defaults;

@@ -269,7 +269,7 @@ async fn exercise(n: usize, rounds: usize, pause: Duration) {
     let owner = w.users[0].clone();
     let before = w.store.events().head("o");
     w.store
-        .write(move |tx| orgs::remove_scope_member(tx, &owner, MemberScope::Workspace, &ws, "u1"))
+        .write(move |tx| orgs::remove_scope_member(tx, &owner, MemberScope::Workspace, &ws, "u1", None))
         .await
         .unwrap();
     let auth = format!("Bearer {}", w.tokens[0]);

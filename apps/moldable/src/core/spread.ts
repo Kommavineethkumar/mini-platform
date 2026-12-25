@@ -12,13 +12,13 @@ export function spreadOf(numbers: readonly number[]): Range[] {
   const different = [...new Set(numbers)].sort((a, b) => a - b);
   if (different.length <= EACH_MAX) return different.map((d) => { const value = numbers.filter((x) => x === d); return { label: numberSaid(d), n: value.length, value }; });
   const { ticks } = scaleOf(numbers, RANGES);
-  const ranges = ticks.slice(1).map((to, i): Range => ({ label: `${numberSaid(ticks[i]!)} to ${numberSaid(to)}`, n: 0, value: [] }));
+  const ranges = ticks.slice(1).map((to, i): Range => ({ label: `${numberSaid(ticks[i])} to ${numberSaid(to)}`, n: 0, value: [] }));
   for (const x of numbers) {
     // A number on an edge belongs to the range it begins; the last range keeps its own end.
     let i = ticks.findIndex((t) => t > x) - 1;
     if (i < 0) i = ranges.length - 1;
-    ranges[i]!.value.push(x);
-    ranges[i]!.n++;
+    ranges[i].value.push(x);
+    ranges[i].n++;
   }
   // Empty ranges stay between others, where the gap says something, and go at the ends.
   const first = ranges.findIndex((r) => r.n > 0), last = ranges.length - 1 - [...ranges].reverse().findIndex((r) => r.n > 0);

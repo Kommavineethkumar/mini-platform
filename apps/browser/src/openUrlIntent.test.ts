@@ -84,3 +84,23 @@ describe("with peek", () => {
     expect(deps.openIn).toHaveBeenCalledWith(url, { kind: "project", key: "p1" });
   });
 });
+
+describe("with again", () => {
+  it("goes to the tab that shows the page, at the words, and opens none", async () => {
+    deps.again = vi.fn(async () => true);
+    await handleOpenUrlIntent(intent({ again: true, quote: "Start with a bag" }), deps);
+    expect(deps.again).toHaveBeenCalledWith(url, "Start with a bag");
+    expect(deps.openIn).not.toHaveBeenCalled();
+  });
+  it("opens a tab when none shows it, when it fails, and never looks for another profile's page", async () => {
+    deps.again = vi.fn(async () => false);
+    await handleOpenUrlIntent(intent({ again: true }), deps);
+    deps.again = vi.fn(async () => { throw new Error("no"); });
+    await handleOpenUrlIntent(intent({ again: true }), deps);
+    expect(deps.openIn).toHaveBeenCalledTimes(2);
+    plan = { ask: { projectId: "p1", projectName: "Plan", reason: "no_profile" }, why: "x" };
+    deps.again = vi.fn(async () => true);
+    await handleOpenUrlIntent(intent({ again: true }), deps);
+    expect(deps.again).not.toHaveBeenCalled();
+  });
+});

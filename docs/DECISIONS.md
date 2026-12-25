@@ -2,6 +2,30 @@
 
 Decisions the owner made that shape the plan. Newest first. Each points to where the work is planned (`docs/PARITY_PLAN.md` § 5) or to the app research file.
 
+## 2026-12-24: Rules a person writes for the agent (see `docs/PARITY.md`, Configurable hooks)
+
+| # | Topic | Decision | Consequence |
+| --- | --- | --- | --- |
+| D174 | Your rules | (Builder's call; the owner asked for plain rules that hold in every app and chat.) (1) A rule is written only by the person's own press; a message that sounds like one offers to keep it. No action, bot, setup, file, page or shared item can add, change or pause one. (2) Where every word of a rule can be read, Mini holds each step to it in code; otherwise the agent reads it, and the screen says which. (3) A rule only stops a step or asks first. It never allows one, and words that ask for fewer questions are refused. (4) What code cannot read in a step, a time in words or an id for a person, is asked about. (5) Automatic checks joined them as ready-made rules, in one place. (6) A rule may be written in ten languages. In any other the screen says that Mini can not read it. (7) An address that may be the person's, and money in another currency or none, is asked about, never guessed. | Rules go with the person across workspaces. Memory stays what the agent knows about someone, and a setup stays a set of choices for one chat. Rules that cannot be read make a run read-only instead of running without them. |
+
+## 2026-12-24: Which apps agents may use
+
+| # | Topic | Decision | Consequence |
+| --- | --- | --- | --- |
+| D173 | Which apps agents may use | (Builder's call; the owner asked to see what the agent did across apps and to keep it in hand.) (1) For each app the person chooses: agents can use it, only read it, or not use it. Everything starts as "can use", so nothing changes until they choose. (2) The host decides, before rules, modes and cards: a limit only takes away, and nothing but the person's own change in Settings gives it back. (3) It holds for every agent, helpers, schedules and outside agents too, never for the person's own presses. (4) An agent cannot leave a closed step in a recipe or routine that runs later. | `crates/mini-host/src/app_limits.rs`, `docs/design/agent-apps.md`. The line under a reply is worked out from the run's own steps; there is no second log |
+
+## 2026-12-24: Many small steps in one go (see [agent-scripts.md](design/agent-scripts.md))
+
+| # | Topic | Decision | Consequence |
+| --- | --- | --- | --- |
+| D171 | A script over many items | (Builder's call; the owner asked for more of what an agent can do across apps, at a lower cost.) (1) The Agent may write one short script in place of a call for each item. The script only looks, and lists what it would change. (2) The list is whole and shown before the first change, and each change on it is then an ordinary call: the same rules, questions, guard, limits and way back. (3) Where a plan would come first, one question about the list takes its place. (4) A no, or a new message, leaves the rest of the list alone. (5) Web pages, commands and the Agent's own memory stay out of scripts. | A later change on the list can take one value that an earlier one gives back, like the name a new folder got; the list says which change makes it. Its language is MoldScript, now a package that Moldable and the Agent share. |
+
+## 2026-12-24: Changes across apps, all together or not at all (extends D164; see [agent-together.md](design/agent-together.md))
+
+| # | Topic | Decision | Consequence |
+| --- | --- | --- | --- |
+| D167 | One list, one yes, one Undo | (Builder's call; the owner asked for what the agent can do across apps.) (1) When one request needs several changes, the Agent lists all of them first and Mini asks once. The yes covers exactly those calls, once each, and never more than Full mode would allow; what always asks still asks. (2) What can be put back is made first, the rest last. (3) When one can't be made, Mini puts back the ones before it by itself, as part of what the person said yes to. This is the one use of the Undo path (D164) without a press: a fixed rule, never a choice of the model's, and only a kept copy or the way back the app itself named, never anything that sends data out of Mini. (4) Once something has gone out, nothing before it is taken away. (5) What stays, and what is not known, is said. | `crates/mini-host/src/together.rs`, `apps/agent/src/core/together.ts` and `together-run.ts`. An app that gives an action an undo adds it to `core/way-back.ts`, or the list says it can't be put back. |
+
 ## 2026-12-24: Whose skills the Agent follows (see [apps/agent.md](apps/agent.md))
 
 | # | Topic | Decision | Consequence |
@@ -13,6 +37,12 @@ Decisions the owner made that shape the plan. Newest first. Each points to where
 | # | Topic | Decision | Consequence |
 | --- | --- | --- | --- |
 | D166 | What a person is asked, and how often | (Builder's call; the owner asked for fewer and clearer questions, with risky steps still asked.) (1) A question names the thing: which note, which bill, which button, the whole command. (2) It shows what would be written in plain lines, never the input's own keys. (3) Small changes to the person's own lists can be allowed for the task. (4) A task yes for a command covers that command only. (5) A harmless command that is held in to the workspace can be allowed again for the task, on a computer where the sandbox was seen to hold. | Deleting, sending, paying, sharing and access are asked as often as before. Names and page words change the card's words only, never its buttons. The count is kept in `apps/agent/test/harness-eval/tasks/questions.test.ts`. |
+
+## 2026-12-24: "Done" only when the app shows it
+
+| # | Topic | Decision | Consequence |
+| --- | --- | --- | --- |
+| D172 | "Done" only when the app shows it | (1) Mini compares an app's answer to a change with what was sent, and reads a written file back itself; no model call is spent on it. (2) Only plain contradictions count (a no, another date, number or name, something left out), because a false alarm under a right answer costs more trust than a missed one. (3) The verdict stands on the step, and the plan's check, the ready-made "Check the work", goals, helpers and the notice at the end all read it there. (4) An answer that passes over it, or that reports a change no call made, is written once more, once. Builder's call. | `docs/design/agent-changes-held.md` |
 
 ## 2026-12-24: A plan before a big job
 
@@ -49,6 +79,7 @@ Decisions the owner made that shape the plan. Newest first. Each points to where
 | # | Topic | Decision | Consequence |
 | --- | --- | --- | --- |
 | D168 | Copying files to another workspace | (Builder's call.) (1) A person can copy a file or folder to another of their workspaces; the original and what is there stay as they are. (2) An organisation's files go only to its own workspaces on the same account, and nowhere while it has "Allow export" off. (3) Mini's own panel asks where to and says what goes along and what stays; the press there is what gives Files one destination. (4) Only Files' own screen may do it: no agent, run, app or schedule. (5) Passwords, keys, links and git's history never go. (6) One Undo moves the copies to Trash there. It extends D86, D103 and D104. | `files.arrive.v1` in Files' worker, `place.pick` in the shell, one rule in `@mini/types/placeCopy` used by both. No host change and no new permission. `data.allowExport` has its first reader in the shell; the host still labels it "none". |
+| D171 | Private things stay private between apps | (Builder's call.) (1) When the agent is about to put something it read in one of the person's own apps where other people see it, Mini asks first and names the thing, its app and who would see it. (2) Always on, with no setting; only Allow once and Don't allow, whatever the mode or a rule says. (3) Not asked when the person's own message asks for that thing to go there, nor for places only they see. (4) After a no the agent does the job once without it, and does not ask about it again in that task. | `apps/agent/src/core/private-facts.ts`, `private` on `actions.invoke`, the flag `private` on the card. Words only, in English; web pages are Stain's (Labs). `docs/design/agent-private-facts.md`. |
 
 ## 2026-12-23: A team workspace can have a folder on each computer (see `docs/HOST_API.md`)
 

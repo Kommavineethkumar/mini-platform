@@ -10,6 +10,7 @@ import {
 import { parsePeople } from "./form";
 import { dayKey, type Person, type ScheduleEvent, type Span } from "./model";
 import type { Team } from "./useTurns";
+import { useChanged } from "./useChanged";
 
 type AwayRoom = CollabRoom<AwayValue, never>;
 type EventRoom = CollabRoom<ScheduleEvent, never>;
@@ -226,15 +227,17 @@ export interface AwayDialogProps {
   place: string;
   /** The stretch to change, when it was opened at one. */
   change?: Away | undefined;
+  /** The days to begin the form with, when it was opened for some. */
+  days?: Pick<Away, "from" | "to"> | undefined;
   now: number;
   /** What was shared, in one sentence. */
   onShared: (said: string) => void;
   onClose: () => void;
 }
 
-export function AwayDialog({ away, me, known, place, change, now, onShared, onClose }: AwayDialogProps) {
+export function AwayDialog({ away, me, known, place, change, days, now, onShared, onClose }: AwayDialogProps) {
   /** The form, for a new stretch (`of` left out) or for one that is there; without it, the list of them. */
-  const [form, setForm] = useState<{ draft: AwayDraft; of?: Away; seq: number } | null>(() => (change ? { draft: draftOf(change), of: change, seq: change.seq } : away.mine.length > 0 ? null : { draft: blank(now), seq: 0 }));
+  const [form, setForm] = useState<{ draft: AwayDraft; of?: Away; seq: number } | null>(() => (change ? { draft: draftOf(change), of: change, seq: change.seq } : days ? { draft: { ...blank(now), ...days }, seq: 0 } : away.mine.length > 0 ? null : { draft: blank(now), seq: 0 }));
   const [tried, setTried] = useState(false);
   const [working, setWorking] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
@@ -285,13 +288,13 @@ export function AwayDialog({ away, me, known, place, change, now, onShared, onCl
   }, "This was not deleted.");
   const undo = (back: () => Promise<void>) => void run(async () => { await back(); wanted.current = ".away-add"; if (alive.current) setSaid({ text: "It is back." }); }, "This could not be brought back.");
 
+  const changed = useChanged(form?.draft ?? null) && !working;
   const close = () => { if (!working) onClose(); };
   const coverOut = cover && form && !problems.cover && !problems.from && !problems.to ? awayWithin(away.all, cover, form.draft) : undefined;
   return (
-    <Dialog title={form ? (form.of ? "Change your days away" : "Say you are away") : "Your days away"} width={440} onClose={close}
+    <Dialog title={form ? (form.of ? "Change your days away" : "Say you are away") : "Your days away"} width={440} typed={changed} onClose={close}
       footer={form ? <>
-        {away.mine.length > 0 ? <Button kind="ghost" icon="left" disabled={working} onClick={() => { setForm(null); setProblem(null); wanted.current = ".away-add"; }}>Your days away</Button> : <Button disabled={working} onClick={close}>Cancel</Button>}
-        <span class="grow" />
+        {away.mine.length > 0 ? <><Button kind="ghost" icon="left" disabled={working} onClick={() => { setForm(null); setProblem(null); wanted.current = ".away-add"; }}>Your days away</Button><span class="grow" /></> : <><span class="grow" /><Button disabled={working} onClick={close}>Cancel</Button></>}
         <Button kind="primary" class="away-share" disabled={working || away.offline || away.readOnly} onClick={share}>{form.of ? `Save for everyone in ${place}` : `Share with everyone in ${place}`}</Button>
       </> : <>
         <Button kind="ghost" icon="plus" class="away-add" disabled={working || away.readOnly} onClick={() => open()}>Add days away</Button>
@@ -309,12 +312,12 @@ export function AwayDialog({ away, me, known, place, change, now, onShared, onCl
             <Field label="Who covers for you (optional)" value={form.draft.cover} disabled={working} placeholder="A name" error={wrong("cover")}
               hint={coverOut ? <bdi>{coverOut.person.name} is away {spanSaid(coverOut, now)}.</bdi> : form.of?.coverLeft && !form.draft.cover ? <><bdi>{form.of.coverLeft}</bdi> is no longer here.</> : "Ask them yourself: Schedule does not tell them."} onInput={(v) => patch({ cover: v })} />
             <Field label="A few words (optional)" value={form.draft.words} disabled={working} placeholder="Back on Monday" error={wrong("words")} onInput={(words) => patch({ words })} />
-            <p class="which-say">{away.readOnly ? "Your role can no longer share anything here." : away.offline ? "You are offline. You can share this when you are back online." : `Everyone in ${place} sees your name and all of this, on the schedule, until you delete it. Nobody is notified.`}</p>
+            <p class="which-say" data-tells>{away.readOnly ? "Your role can no longer share anything here." : away.offline ? "You are offline. You can share this when you are back online." : `Everyone in ${place} sees your name and all of this, on the schedule, until you delete it. Nobody is notified.`}</p>
             {/* Enter in a field shares, as the button does. */}
             <button type="submit" hidden disabled={away.offline || away.readOnly} />
           </form>
         ) : <>
-          <p class="which-say">Everyone in {place} can see these.</p>
+          <p class="which-say" data-tells>Everyone in {place} can see these.</p>
           {/* biome-ignore lint/a11y/noRedundantRoles: WebKit takes the list role off a list drawn without bullets. */}
           {away.mine.length > 0 ? <ul role="list" class="team-list away-own">
             {away.mine.map((a, i) => {

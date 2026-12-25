@@ -236,7 +236,7 @@ describe("the answer", () => {
   it("says what to do when the Agent cannot answer", () => {
     expect(problemOf({ code: "not_found", message: "x" }).act).toBe("library");
     expect(problemOf({ code: "capability_not_granted" }).act).toBe("access");
-    expect(problemOf({ code: "upstream_error", message: "Add a model in Settings › Models first." }).act).toBe("models");
+    expect(problemOf({ code: "upstream_error", message: "Add a model in Settings › Agent › Models first." }).act).toBe("models");
     expect(problemOf({ code: "upstream_error", message: "The provider is busy" }).words).toBe("The Agent could not answer: The provider is busy.");
   });
 });

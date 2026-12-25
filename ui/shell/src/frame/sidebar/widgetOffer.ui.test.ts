@@ -36,9 +36,9 @@ afterEach(() => { act(() => render(null, root)); root.remove(); apps.value = [];
 
 it("adds the set in one press, says what came, and Undo takes it away without asking again", async () => {
   await show();
-  expect(line()?.textContent).toBe("Plan my day: add 2 widgets");
+  expect(line()?.textContent).toBe("Add 2 widgets: Plan my day");
   await act(async () => { must(line()?.querySelector<HTMLButtonElement>(".sw-add")).click(); });
-  expect(sidebarWidgets.value.map((w) => w.widget)).toEqual(["summary", "next", "my-open"]);
+  expect(sidebarWidgets.value.map((w) => w.widget)).toEqual(["next", "my-open", "summary"]);
   expect(line()).toBeNull();
   const said = must(toasts.value.at(-1));
   expect(said.text).toBe("Up next and My open tasks are in the sidebar.");
@@ -62,7 +62,7 @@ it("goes for good when declined, and takes the tip about widgets with it", async
 it("fits the apps the person opens, and stays away when the organisation turned suggestions off", async () => {
   usageInfo.value = { enabled: true, proactive: true, windowDays: 30, apps: [{ app: "dev.mini.habits", opens: 4, actions: [] }, { app: "dev.mini.chores", opens: 1, actions: [] }] };
   await show();
-  expect(line()?.textContent).toBe("Home and habits: add 2 widgets");
+  expect(line()?.textContent).toBe("Add 2 widgets: Home and habits");
   await act(async () => { usageInfo.value = { ...must(usageInfo.value), proactive: false }; });
   expect(line()).toBeNull();
 });

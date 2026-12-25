@@ -98,13 +98,13 @@ describe("Notes handoff", () => {
     expect(handOff()).toBeUndefined();
     await pressMore();
     expect(rows().map(nameOf)).toContain("Add to a task…");
-    expect(rows().map(nameOf)).not.toContain("Open Team board");
+    expect(rows().map(nameOf)).not.toContain("Open Board");
     await pressMore();
     await act(async () => { must(host.querySelector<HTMLButtonElement>('button[aria-label="New note"]'), "New note").click(); });
     await tick();
     await pressMore();
     expect(rows().map(nameOf)).not.toContain("Add to a task…");
-    await act(async () => { must(rows().find((b) => nameOf(b) === "Open Team board"), "Open Team board").click(); });
+    await act(async () => { must(rows().find((b) => nameOf(b) === "Open Board"), "Open Board").click(); });
     expect(mocks.openView).toHaveBeenLastCalledWith({ app: "dev.mini.teamboard", view: "main" });
     mocks.context.account = undefined;
     mocks.list.mockReset();

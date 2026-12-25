@@ -218,7 +218,7 @@ const LABEL = { w: 160, h: 28 };
 
 function addToSetMap(map: Map<ShapeId, Set<ShapeId>>, key: ShapeId, val: ShapeId): void {
   let s = map.get(key);
-  if (!s) map.set(key, (s = new Set()));
+  if (!s) { s = new Set(); map.set(key, s); }
   s.add(val);
 }
 
@@ -506,7 +506,7 @@ export class Layout implements World {
     if (!roots.length) return out;
     if (roots.length > 1) roots.sort((a, b) => (this.tree.rank.get(a) ?? 0) - (this.tree.rank.get(b) ?? 0));
     for (let i = 0; i < roots.length; i++) {
-      const id = roots[i]!;
+      const id = roots[i];
       if (!out.has(id)) place(id, this.space(this.tree.parents.get(id)!), NO_CLIP);
     }
     for (const movedId of out.keys()) {

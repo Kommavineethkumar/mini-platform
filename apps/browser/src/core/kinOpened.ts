@@ -6,7 +6,7 @@
 // intent's `from` (crates/mini-host/src/intents.rs), and `kinSourceOf` reads the two together. The tab keeps the link
 // (`Tab.openedBy`) and publishes it as an `opened` link, ids only, never on a private or agent tab and never naming the
 // Browser itself (a tab opened from another tab already says so through its opener). It only shows.
-import { kinSourceOf, type KinLink } from "@mini/types";
+import { kinSourceOf, type KinLink } from "@mini/types/sidebar";
 import type { Tab } from "./types";
 
 /** The row a tab was opened from in another app: that app's id and the row's own sidebar id. */

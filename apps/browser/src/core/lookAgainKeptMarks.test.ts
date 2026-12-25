@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-// Look again (Labs), marks kept until every change is seen: the quiet page script (all alike, none current, no scroll), where
+// Look again, marks kept until every change is seen: the quiet page script (all alike, none current, no scroll), where
 // stepping starts from kept marks, and the number the top band's chip wears.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MARK_NAME, clearMarksScript, marksScript, unseenMarkIndex, type MarkPassage } from "./lookAgainMarks";

@@ -17,7 +17,7 @@ const wantedOf = (v: unknown): Wanted[] => (Array.isArray(v) ? v : []).flatMap((
 
 export async function suggestCardAction(input: { tabId?: string; runId?: string; name?: unknown; parts?: unknown; look?: unknown }) {
   await assertNotStopped();
-  if (!siteCardsOn.peek()) throw new MiniApiError("forbidden", "Live cards for websites is off. The person can turn it on in Settings › Labs.");
+  if (!siteCardsOn.peek()) throw new MiniApiError("forbidden", "Live cards for websites is off. The person can turn it on in Settings › Advanced › Labs.");
   const wanted = wantedOf(input?.parts);
   if (!wanted.length || wanted.length > MAX_PARTS) throw new MiniApiError("invalid_input", `parts must list 1 to ${MAX_PARTS} parts, each with the exact words the page shows.`);
   if (!input.tabId) throw new MiniApiError("invalid_input", "tabId must be one of the person's own tabs, from browser.tabs.list.v1.");

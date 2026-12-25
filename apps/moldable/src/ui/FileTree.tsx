@@ -86,7 +86,7 @@ export function FileTree({ ws, selected, held, onSelect }: Props) {
           aria-selected={r.path === selected} tabIndex={r.path === tabStop ? 0 : -1} class="sf-node" style={{ paddingLeft: 6 + (r.level - 1) * 14 }}
           onFocus={() => setActive(r.path)} onClick={() => activate(r)}>
           <Icon name={r.dir ? (open.has(r.path) ? "down" : "right") : "file"} size={12} />
-          <span>{r.name}</span>
+          <span title={r.name}>{r.name}</span>
         </div>
       ))}
     </div>

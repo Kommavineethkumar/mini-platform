@@ -301,7 +301,7 @@ describe("runLasso", () => {
     expect(req.action).toBe(AGENT_ASK);
     expect(req.input.prompt).toContain("Hello brave world");
     expect(d.sendIntent).not.toHaveBeenCalled();
-    expect(lassoRun.value).toEqual({ status: "done", label: "Summarize", answer: "An answer", conversationId: "c1" });
+    expect(lassoRun.value).toEqual({ status: "done", label: "Summarise", answer: "An answer", conversationId: "c1" });
     expect(lassoSelection.value).not.toBeNull();
   });
   it("prompt with answer: agent hands off through ask.agent and closes", async () => {

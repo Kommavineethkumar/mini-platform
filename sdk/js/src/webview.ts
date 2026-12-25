@@ -59,6 +59,8 @@ export interface WebviewCreateOptions {
   startGround?: string;
   /** Host names whose pages are not drawn until the app has looked at each new document, 0.5 s at most, so that what the app takes off a page does not show first (CONTRACT § 3.1 `create`; the built-in engine). */
   startHold?: string[];
+  /** The app draws the right-click menu of this page itself, from the page's `contextMenu` event (CONTRACT § 3.1; the built-in engine on Linux). Omitted: the system's menu. */
+  pageMenu?: boolean;
 }
 
 /** What the host answered to `host.webview/create`, beyond the id (CONTRACT § 3.1.1). Older hosts send only `id`. */
@@ -155,7 +157,7 @@ export function makeWebview(d: WebviewDeps) {
         url: opts.url, bounds: await boundsOf(opts.container, opts.bounds),
         ...(opts.visible !== undefined ? { visible: !!opts.visible } : {}),
         ...(opts.private !== undefined ? { private: !!opts.private } : {}), ...(opts.agent !== undefined ? { agent: !!opts.agent } : {}),
-        ...(viewInstance ? { viewInstance } : {}), ...(opts.project ? { project: opts.project } : {}), ...(opts.holdDownloads !== undefined ? { holdDownloads: !!opts.holdDownloads } : {}), ...(opts.startGround ? { startGround: opts.startGround } : {}), ...(opts.startHold?.length ? { startHold: opts.startHold } : {}),
+        ...(viewInstance ? { viewInstance } : {}), ...(opts.project ? { project: opts.project } : {}), ...(opts.holdDownloads !== undefined ? { holdDownloads: !!opts.holdDownloads } : {}), ...(opts.startGround ? { startGround: opts.startGround } : {}), ...(opts.startHold?.length ? { startHold: opts.startHold } : {}), ...(opts.pageMenu !== undefined ? { pageMenu: !!opts.pageMenu } : {}),
         ...(opts.engine ? { engine: opts.engine } : {}), ...(opts.scale ? { scale: opts.scale } : {}), ...(opts.thirdPartyCookies ? { thirdPartyCookies: opts.thirdPartyCookies } : {}),
       });
       created = { ...r, id: String(r.id) };
@@ -167,11 +169,37 @@ export function makeWebview(d: WebviewDeps) {
     let offRo: (() => void) | undefined;
     // Keep the native view glued to the container: resize/scroll of the container and shell-reported moves of the iframe.
     if (opts.container && !opts.bounds) {
-      const sync = () => { void boundsOf(opts.container).then((b) => d.cap("host.webview", "setBounds", { id, bounds: b })).catch(() => {}); };
+      let last: Bounds | null = null;
+      let pendingFrame: number | null = null;
+      let disposed = false;
+      const flushBounds = () => {
+        pendingFrame = null;
+        if (disposed) return;
+        void boundsOf(opts.container).then((b) => {
+          if (disposed) return;
+          if (last && last.x === b.x && last.y === b.y && last.w === b.w && last.h === b.h) return;
+          last = b;
+          return d.cap("host.webview", "setBounds", { id, bounds: b });
+        }).catch(() => {});
+      };
+      const sync = () => {
+        if (disposed) return;
+        if (typeof requestAnimationFrame === "function") {
+          if (pendingFrame === null) pendingFrame = requestAnimationFrame(flushBounds);
+        } else {
+          flushBounds();
+        }
+      };
       const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(sync) : null;
       ro?.observe(opts.container);
       const offRect = d.onRect(sync);
-      offRo = () => { ro?.disconnect(); offRect(); };
+      offRo = () => {
+        disposed = true;
+        if (pendingFrame !== null && typeof cancelAnimationFrame === "function") cancelAnimationFrame(pendingFrame);
+        pendingFrame = null;
+        ro?.disconnect();
+        offRect();
+      };
     }
     return nativeWebview(id, created, offRo);
   }

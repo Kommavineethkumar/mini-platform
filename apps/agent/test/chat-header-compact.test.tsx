@@ -119,7 +119,7 @@ describe("the chat's header", () => {
     await act(() => render(<Chat c={c} />, root));
     const n = names();
     expect(n).toEqual(expect.arrayContaining(["Search", "Details"]));
-    for (const old of ["Command palette", "Inspector", "Following", "Follow"]) expect(n).not.toContain(old);
+    for (const old of ["Command bar", "Inspector", "Following", "Follow"]) expect(n).not.toContain(old);
     const button = (name: string) => [...header().querySelectorAll<HTMLButtonElement>("button")].find((b) => b.getAttribute("aria-label") === name);
     await act(() => { button("Search")?.click(); });
     expect(c.state.paletteOpen).toBe(true);

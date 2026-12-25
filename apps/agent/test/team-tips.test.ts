@@ -90,6 +90,7 @@ it("refuses an empty, long or sixth one, one for your own chat, one from someone
   await calm();
   await expect(suggest(b.desk, b.tips, chat.id, " \n ")).rejects.toThrow("Write a message first");
   await expect(suggest(b.desk, b.tips, chat.id, "x".repeat(TIP_CHARS + 1))).rejects.toThrow("too long");
+  await expect(suggest(b.desk, b.tips, chat.id, "Use sk-ant-api03-abcdefghijklmnopqrstuvwxyz012345")).rejects.toThrow("holds a password or key");
   await expect(suggest(a.desk, a.tips, chat.id, "Mine")).rejects.toThrow("your own chat");
   await expect(suggest(b.desk, b.tips, newToken(), "Hi")).rejects.toThrow("no longer shared");
   for (let i = 0; i < WAITING_EACH; i++) await suggest(b.desk, b.tips, chat.id, `Idea ${i}`);

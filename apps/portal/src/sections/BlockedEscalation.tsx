@@ -2,7 +2,7 @@
 // acknowledgement both teams see. Shown inside Home's "Needs you", Approvals and the Agent runs; not a feed of its own.
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Pill } from "@mini/kit";
-import { Async, useBusy, useNow, useResource } from "../kitx";
+import { Async, Failed, useBusy, useNow, useResource } from "../kitx";
 import { useSession } from "../session";
 import { fmtTime } from "../util";
 import { acknowledgeDecision, blockedDecisions, resolveDecision } from "../escalationApi";
@@ -150,9 +150,7 @@ function DecisionCard({ d: listed, account, meId, now, onChanged }: { d: EscDeci
       {ackWords(d) && <p role="status" style={{ margin: 0 }}>{ackWords(d)}</p>}
       {resolutionWords(d) && <p style={{ margin: 0 }}>{resolutionWords(d)}</p>}
       {problem && (
-        <p role="alert" style={{ margin: 0, color: "var(--danger, #b3261e)" }}>
-          {problem.late ? "Too late. " : ""}{problem.message}
-        </p>
+        <Failed error={`${problem.late ? "Too late. " : ""}${problem.message}`} />
       )}
       {(can.acknowledge || can.resolve) && (
         <div style={{ display: "flex", gap: "var(--sp-2)", flexWrap: "wrap" }}>

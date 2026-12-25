@@ -1,11 +1,13 @@
 // One check, from what was read to what is told: the only place that decides that a watch matched, failed or ends. Pure, so every case
 // is a test. watch/worker.ts reads the page, asks the model when `look` says so, and saves what `settle` answers.
+import type { Power } from "../../core/backgroundLimits";
 import { nextAfterFail, nextCheck } from "./cadence";
 import { lasting, muchLess, readingProblem, stillThere } from "./health";
 import { overdue } from "./trouble";
 import { cut, hostName } from "./page";
+import { diffDetails } from "./pageDetails";
 import { partDiff } from "./part";
-import { diffLines, judge, told, type Diff, type Verdict } from "./rule";
+import { diffLines, goesOn, judge, told, type Diff, type Verdict } from "./rule";
 import { isShopRule, judgeShop, nextShop, pointOf, shopNow, type ShopNow } from "./shop";
 import { AGAIN_MS, DAY, TITLE_MAX, TROUBLE_AFTER, type Check, type Memory, type PricePoint, type ProblemCode, type Reading, type Watch, type WatchEvent } from "./types";
 
@@ -20,8 +22,8 @@ export interface Settled {
   events: EventDraft[];
 }
 
-const about = (w: Watch): WatchEvent["watch"] => ({ id: w.id, url: w.url, title: w.title, ask: w.ask, ...(w.ref ? { ref: w.ref } : {}), ...(w.part?.name ? { part: w.part.name } : {}), ...(w.owner.appId ? { appId: w.owner.appId } : {}) });
-const due = (w: Watch, at: number): number | null => (w.status === "on" ? at : null);
+export const about = (w: Watch): WatchEvent["watch"] => ({ id: w.id, url: w.url, title: w.title, ask: w.ask, ...(w.ref ? { ref: w.ref } : {}), ...(w.part?.name || w.table?.name ? { part: w.part?.name || w.table?.name } : {}), ...(w.owner.appId ? { appId: w.owner.appId } : {}) });
+export const due = (w: Watch, at: number): number | null => (w.status === "on" ? at : null);
 
 /** The page could not be read, or not be judged. Nothing it said is remembered, so nothing that happened meanwhile is lost. */
 export function failed(w: Watch, code: ProblemCode, o: { now: number; ms: number; retryAfter?: number; to?: string }): Settled {
@@ -32,7 +34,7 @@ export function failed(w: Watch, code: ProblemCode, o: { now: number; ms: number
     ...w, fails, lastAt: o.now, nextAt: due(w, nextAfterFail(w, fails, code, o.now, o.retryAfter, n)),
     problem: { code, since: same?.since ?? o.now, n, first: w.problem?.first ?? o.now, at: o.now, ...(o.to ? { to: o.to } : {}), ...(tell || w.problem?.told ? { told: true as const } : {}) },
   };
-  return { watch, check: { at: o.now, result: "failed", problem: code, ms: o.ms }, events: tell ? [{ kind: "trouble", at: o.now, watch: about(w), problem: code }] : [] };
+  return { watch, check: { at: o.now, result: "failed", problem: code, ms: o.ms }, events: tell && w.tell !== "off" ? [{ kind: "trouble", at: o.now, watch: about(w), problem: code }] : [] };
 }
 
 export interface Look {
@@ -63,7 +65,8 @@ export function look(w: Watch, memory: Memory | undefined, now: Reading): Look {
 function judged(w: Watch, memory: Memory | undefined, now: Reading): Look {
   const less = muchLess(memory, now);
   if (less && w.confirm?.why !== "less") return { less: true };
-  const diff = memory && memory.via === now.via ? (now.part ? partDiff : diffLines)(memory.lines, now.lines) : undefined;
+  const diff = memory && memory.via === now.via ? (w.rule.kind === "details" ? diffDetails : now.part ? partDiff : diffLines)(memory.lines, now.lines) : undefined;
+  if (w.rule.kind === "answer") return diff ? { diff } : {}; // what it says is read by pageAnswer/read.ts
   if (isShopRule(w.rule)) {
     const shop = shopNow(now, w.rule, w.shop);
     return shop.problem ? { problem: shop.problem } : { ...(diff ? { diff } : {}), shop, verdict: judgeShop(w.rule, shop, w.shop) };
@@ -75,7 +78,7 @@ function judged(w: Watch, memory: Memory | undefined, now: Reading): Look {
 }
 
 /** The page was read. `verdict` is the look's own, or the model's; `null` when the model may not be asked again today. */
-export function settle(w: Watch, seen: Look, now: Reading, verdict: Verdict | null, o: { now: number; ms: number; tomorrow?: number }): Settled {
+export function settle(w: Watch, seen: Look, now: Reading, verdict: Verdict | null, o: { now: number; ms: number; tomorrow?: number; power?: Power }): Settled {
   const again = (why: "less" | "gone" | "price" | null, at: number): Settled => {
     const { confirm: _c, ...rest } = w;
     return {
@@ -85,7 +88,7 @@ export function settle(w: Watch, seen: Look, now: Reading, verdict: Verdict | nu
   };
   if (seen.less) return again("less", o.now + AGAIN_MS);
   if (!verdict) return again(null, o.tomorrow ?? o.now + DAY);
-  const first = w.met === undefined, change = w.rule.kind === "change";
+  const first = w.met === undefined, change = goesOn(w.rule);
   // "No longer says" is also what half a page looks like: it counts when a second look agrees.
   if (w.rule.kind === "says" && w.rule.not && verdict.met && w.met === false && w.confirm?.why !== "gone") return again("gone", o.now + AGAIN_MS);
   if (verdict.doubt && !first && w.met !== true && w.confirm?.why !== "price") return again("price", o.now + AGAIN_MS);
@@ -95,17 +98,16 @@ export function settle(w: Watch, seen: Look, now: Reading, verdict: Verdict | nu
   const lines = { ...(added.length ? { added } : {}), ...(gone.length ? { gone } : {}) };
   const quote = matched && verdict.quote ? { quote: verdict.quote } : {};
   const price = matched && verdict.price ? { price: verdict.price } : {};
-  const { confirm: _c, problem, noticed, gap: _g, ...rest } = w;
-  const gap = w.lastOkAt !== undefined && overdue(w, o.now) ? { from: w.lastOkAt, to: o.now } : w.gap && o.now - w.gap.to < DAY ? w.gap : undefined;
+  const { confirm: _c, problem, noticed: _n, gap: _g, ...rest } = w;
   const title = w.title || cut(now.title, TITLE_MAX) || hostName(w.url);
   const done = matched && w.once && w.status === "on";
   const watch: Watch = {
     ...rest, title, fails: 0, lastAt: o.now, lastOkAt: o.now, via: now.via, matches: w.matches + (matched ? 1 : 0),
     // "Anything changes" is a thing that happens, not a state: the next change is news again.
     met: change ? false : verdict.met ?? w.met ?? false,
-    status: done ? "done" : w.status, nextAt: done ? null : due(w, nextCheck(w, o.now)),
+    status: done ? "done" : w.status, nextAt: done ? null : due(w, nextCheck(w, o.now, o.power)),
     ...(diff?.worth ? { lastChangeAt: o.now } : {}), ...(matched ? { lastMatch: { at: o.now, ...quote, ...price } } : {}),
-    ...(gap ? { gap } : {}), ...(noticed && o.now - noticed.at < DAY ? { noticed: { ...noticed, over: true as const } } : {}),
+    ...looksOver(w, o.now),
     ...(seen.shop ? { shop: nextShop(w.shop, seen.shop, matched) } : {}),
   };
   const cost = verdict.price ?? seen.shop?.price, costs = { ...(cost ? { price: cost } : {}), ...(seen.shop?.out ? { out: true as const } : {}) };
@@ -116,8 +118,14 @@ export function settle(w: Watch, seen: Look, now: Reading, verdict: Verdict | nu
   return {
     watch, check: { at: o.now, result, via: now.via, ms: o.ms, ...lines, ...(verdict.met && verdict.quote ? { quote: verdict.quote } : {}), ...costs },
     ...(seen.shop ? { point: pointOf(seen.shop, o.now) } : {}),
-    memory: { lines: now.lines, at: o.now, via: now.via, url: seen.home ?? now.url }, events,
+    memory: { lines: now.lines, at: o.now, via: now.via, url: seen.home ?? now.url }, events: w.tell === "off" ? [] : events,
   };
+}
+
+/** What a good look leaves of the looks that were missed and the trouble that was told of. */
+export function looksOver(w: Watch, now: number): Pick<Watch, "gap" | "noticed"> {
+  const gap = w.lastOkAt !== undefined && overdue(w, now) ? { from: w.lastOkAt, to: now } : w.gap && now - w.gap.to < DAY ? w.gap : undefined;
+  return { ...(gap ? { gap } : {}), ...(w.noticed && now - w.noticed.at < DAY ? { noticed: { ...w.noticed, over: true as const } } : {}) };
 }
 
 /** The last day of a watch has passed. */

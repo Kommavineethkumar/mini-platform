@@ -148,9 +148,9 @@ async fn connect_saves_and_reuses_token_then_gateway_works() {
     let actions = gw.list_actions(actor.clone()).await.unwrap();
     assert_eq!(actions[0].def.id, "notes.create.v1");
     assert_eq!(actions[0].app_name, "Notes");
-    let r = gw.invoke(actor.clone(), InvokeRequest { action: "notes.purge.v1".into(), input: json!({}), context: None, task: None, wait_ms: 0, stain: None, claim: None, idempotency_key: None, attended: false }).await.unwrap();
+    let r = gw.invoke(actor.clone(), InvokeRequest { action: "notes.purge.v1".into(), input: json!({}), context: None, task: None, wait_ms: 0, stain: None, private: None, claim: None, idempotency_key: None, attended: false }).await.unwrap();
     assert!(matches!(r, InvokeResponse::Pending { ref request, expires_at: 99, .. } if request == "req_1"));
-    let r = gw.invoke(actor.clone(), InvokeRequest { action: "x.y.v1".into(), input: json!({}), context: None, task: None, wait_ms: 0, stain: None, claim: None, idempotency_key: None, attended: false }).await.unwrap();
+    let r = gw.invoke(actor.clone(), InvokeRequest { action: "x.y.v1".into(), input: json!({}), context: None, task: None, wait_ms: 0, stain: None, private: None, claim: None, idempotency_key: None, attended: false }).await.unwrap();
     assert!(matches!(r, InvokeResponse::Denied { ref error, .. } if error.message == "no"));
     assert_eq!(gw.activity(actor.clone(), 2).await.unwrap().len(), 2);
     assert_eq!(gw.list_apps(actor.clone()).await.unwrap()[0]["id"], "dev.mini.notes");

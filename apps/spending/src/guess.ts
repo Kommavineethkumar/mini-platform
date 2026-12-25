@@ -21,6 +21,9 @@ function wordsOf(text: string): string[] {
   return (text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).filter((w) => !/^\d+$/.test(w));
 }
 
+/** Two descriptions of the same shop: "TESCO STORES 3021" and "Tesco Stores 4410". */
+export const sameWords = (a: string, b: string): boolean => { const key = wordsOf(a).join(" "); return key !== "" && key === wordsOf(b).join(" "); };
+
 /** What was chosen before: the words, and the category's id. Newest first, each set of words once. */
 export type Learned = [words: string, cat: string][];
 const LEARNED_MAX = 600;

@@ -23,6 +23,7 @@ import { desktopWindowId } from "../state/popWindows";
 import { isRuntimeWindow, paletteOpen, windowAttended, windowMode } from "../state/store";
 import { allFrames, handleCentrally, onFrameReady, post, type FrameCtx } from "./bridge";
 import { runCommandSoon } from "./commandsLoader";
+import { pageKeyed } from "./pageBack";
 
 /** The names a native web page gives the default keys of Back to the last app and Go to the sidebar. App frames are told them as chords (CHORD_COMMANDS). */
 const PAGE_NAMES: Readonly<Partial<Record<RunKey, string>>> = { "Ctrl+`": LAST_APP, "Ctrl+Shift+`": SIDEBAR_GO };
@@ -168,6 +169,7 @@ export function runPageRunKey(key: string): boolean {
   const cmd = commandOfName(key);
   const here = cmd !== null && WINDOW_RUN_COMMANDS.has(cmd);
   fromPage = here;
+  pageKeyed();
   if (!runRunKey(key)) { fromPage = false; return false; }
   const win = windowMode.kind === "main" ? "main" : here ? desktopWindowId() : undefined;
   if (win && cmd !== "toggleFullScreen" && cmd !== "makeStack") postDesktop({ type: "runtime.focus", windowId: win });

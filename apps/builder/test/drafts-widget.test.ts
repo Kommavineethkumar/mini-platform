@@ -85,8 +85,8 @@ describe("Drafts widget shaping", () => {
     const rows = Array.from({ length: 9 }, (_, i) => ({ id: `p${i}`, name: i === 0 ? "x".repeat(200) : i === 1 ? "   " : `<b>${i}</b>`, updatedAt: 100 - i }));
     const many = draftsWidget(rows, {});
     expect(many.items).toHaveLength(MAX_ROWS);
-    expect(many.items![0]!.title.length).toBeLessThanOrEqual(60);
-    expect(many.items![1]!.title).toBe("Untitled app");
+    expect(many.items![0].title.length).toBeLessThanOrEqual(60);
+    expect(many.items![1].title).toBe("Untitled app");
     expect(many.footer!.text).toBe("4 more");
     expect(many.glance.text).toBe("9 drafts");
     expect(checkWidgetData(many)).toBeNull();
@@ -106,9 +106,9 @@ describe("Drafts widget worker", () => {
     expect(checkWidgetData(w)).toBeNull();
     expect(w.kind).toBe("list");
     expect(w.items!.map((i) => i.title)).toEqual(["Standup notes", "Release tracker"]);
-    expect(w.items![0]!.id).toBe(b.projectId);
-    expect(w.items![1]!.id).toBe(a.projectId);
-    expect(w.items![0]!.subtitle).toMatch(/add it/);
+    expect(w.items![0].id).toBe(b.projectId);
+    expect(w.items![1].id).toBe(a.projectId);
+    expect(w.items![0].subtitle).toMatch(/add it/);
     expect(calls.every((c) => c.startsWith("storage.kv.get"))).toBe(true);
     expect(JSON.stringify(w).length).toBeLessThan(50 * 1024);
   });
@@ -126,7 +126,7 @@ describe("Drafts widget worker", () => {
     const { ctx } = fakeKv({ [PROJECTS_KEY]: [{ id: "p", name: "P", blueprint: "b", updatedAt: 1 }], "project:p": "garbage" });
     const w = await worker["builder.widget.drafts.v1"](undefined, ctx);
     expect(w.items![0]).toMatchObject({ title: "P" });
-    expect(w.items![0]!.subtitle).toBeUndefined();
+    expect(w.items![0].subtitle).toBeUndefined();
   });
   it("still lists the projects when the drafts cannot be read", async () => {
     const { ctx } = fakeKv({ [PROJECTS_KEY]: [{ id: "p", name: "P", blueprint: "b", updatedAt: 1 }], "project:p": draftOf("focus") }, true);

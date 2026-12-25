@@ -20,7 +20,7 @@ export const HERE_FIRST = 2;
 export interface Thing { appId: string; key: string; title: string }
 
 /** An unread row of the inbox, already in words. */
-export interface TeamNote { id: string; stamp: string; at: number; who: string; what: string; title: string; appId: string; /** The title belongs in the sentence ("assigned you Fix login"). */ inline: boolean; thing?: Thing }
+export interface TeamNote { id: string; stamp: string; at: number; who: string; what: string; title: string; appId: string; /** The title belongs in the sentence ("assigned you Fix login"). */ inline: boolean; /** A task given to this person. */ given?: true; thing?: Thing }
 
 interface Base { key: string; /** What the person has seen once they saw this row: another stamp is news again. */ stamp: string; at: number; thing?: Thing }
 export type TeamRow =
@@ -130,6 +130,15 @@ export interface TeamInput {
 }
 
 const newest = (a: Base, b: Base) => b.at - a.at || (a.key < b.key ? -1 : 1);
+
+/**
+ * A card above can say itself that a task was given to this person ("Asha handed work over to you", the welcome): that row is the card's
+ * to say. Only that one: a comment on the task, or a teammate in it, is news the card does not have.
+ */
+export function saidOnCards(rows: readonly TeamRow[], onCard: (t: Thing, stamp: string) => boolean): { rows: TeamRow[]; said: TeamRow[] } {
+  const said = rows.filter((r) => r.kind === "note" && r.note.given && r.thing && onCard(r.thing, r.stamp));
+  return { rows: said.length ? rows.filter((r) => !said.includes(r)) : [...rows], said };
+}
 
 /**
  * What teammates did, most useful first: who is at work, then the discussions (one handed to this person first, then their own), then the inbox,

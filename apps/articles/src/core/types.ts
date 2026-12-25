@@ -135,6 +135,8 @@ export interface SavedPage {
   plays?: Plays;
   /** Articles kept it by itself, for a site that is ready offline. It is not under Saved, and goes after LIMITS.autoDays. */
   auto?: true;
+  /** Kept from a note, so that a quote can still be checked (core/copies.ts). Nobody put it aside to read. */
+  cited?: true;
 }
 
 export interface SavedBody { blocks: Block[] }
@@ -236,6 +238,13 @@ export const KEYS = {
 
 // ------------------------------------------------------------------ actions (all `handler: "worker"`)
 
+/** Why there is no copy of a page, or why it cannot be read now. Notes puts it in words (apps/notes/src/sources/copies.ts). */
+export type PageStop = "sign_in" | "gone" | "no_answer" | "busy" | "pdf" | "file" | "empty" | "not_public" | "full" | "not_allowed";
+/** A web page a note quotes, and the words it quotes from it. */
+export interface QuotedPage { url: string; quotes: string[] }
+/** The kept copy of a page. `missing`: how many of the quotes are not in it. */
+export interface CopyOf { id: string; at: number; missing: number }
+
 export interface Actions {
   /** Finds the feeds behind an address: the address itself, or the ones its page names. Reads the site, changes nothing. */
   "articles.site.find.v1": { input: { url: string }; output: { feeds: FeedPreview[]; /** Set when there is none, in words. */ note?: string; /** The page behind the address cannot be read at all, so it cannot be saved either. */ closed?: true } };
@@ -274,6 +283,12 @@ export interface Actions {
   "articles.saved.picture.v1": { input: { id: string; n: number; src: string }; output: { kept: boolean } };
   /** `fetch`: first get the pictures the caller could not hand over, from their own addresses. Those still missing leave the page `pending`. */
   "articles.saved.done.v1": { input: { id: string; fetch?: boolean }; output: { page: SavedPage } };
+  /** The copies there are of the pages a note quotes. For Notes: no text of a copy is answered. */
+  "articles.copies.list.v1": { input: { pages: QuotedPage[] }; output: { copies: (CopyOf & { url: string })[] } };
+  /** Keeps a readable copy of one page. One that is there already is left as it is, unless `newer` asks for the page as it is now. */
+  "articles.copies.keep.v1": { input: QuotedPage & { newer?: boolean }; output: { copy: CopyOf | null; stop?: PageStop } };
+  /** Whether the page still has the quotes and, where it does not or cannot be read, whether the copy has them. */
+  "articles.copies.check.v1": { input: QuotedPage; output: { page: { has: boolean[] } | { stop: PageStop }; copy?: { id: string; at: number; has: boolean[] } } };
   "articles.saved.list.v1": { input: Record<string, never>; output: { pages: SavedPage[]; bytes: number } };
   "articles.saved.get.v1": { input: { id: string }; output: { page: SavedPage; body: SavedBody } };
   "articles.saved.progress.v1": { input: { id: string; progress: number; finished?: boolean; /** The person wants it: a copy made by itself moves to Saved. */ keep?: boolean }; output: { page: SavedPage } };

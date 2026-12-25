@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-// Look again (Labs) on Mini's own lists of pages: the new tab's Bookmarks and Recently visited tiles, and the Bookmarks page. A page
+// Look again on Mini's own lists of pages: the new tab's Bookmarks and Recently visited tiles, and the Bookmarks page. A page
 // whose kept reading holds changes not looked at yet, in the profile of the tab the list is shown in, wears "2 changes since Tue";
 // a plain click opens it at the change, Option-click as it is now. Nothing shows, and nothing is read, with the switch off or in a
 // private or Agent tab; pages already looked at, pages kept only in another profile and never-store sites wear nothing.

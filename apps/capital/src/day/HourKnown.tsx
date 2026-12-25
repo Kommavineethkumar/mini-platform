@@ -14,6 +14,6 @@ function QuietLine({ kind, words, action, onAction }: { kind: string; words: str
 export const InTheWay = ({ words, open, onUse }: { words: string; open: string | null; onUse: (time: string) => void }) =>
   <QuietLine kind="in-the-way" words={words} action={`Use ${clockWord(open)}`} onAction={open === null ? undefined : () => onUse(open)}/>;
 
-/** Offered under "Actual activity", and put there only when it is pressed. */
+/** Offered under "What happened", and put there only when it is pressed. */
 export const HourKnown = ({ words, onUse }: { words: string; onUse: () => void }) =>
   <QuietLine kind="hour-known" words={words} action="Use this" onAction={onUse}/>;

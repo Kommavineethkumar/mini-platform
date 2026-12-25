@@ -210,7 +210,7 @@ run('print', async ({ page, openDoc, until, goto, reports, readerInfo, percent }
       const view = await page.evaluate(() => {
         const vh = window.innerHeight;
         const sheets = [...document.querySelectorAll('.print-root .print-page')].map((s) => { const r = s.getBoundingClientRect(); return { h: Math.round(r.height), vh }; });
-        const hidden = [...document.body.children].filter((c) => !c.matches('.print-root') && getComputedStyle(c).display !== 'none').map((c) => c.tagName + '.' + c.className);
+        const hidden = [...document.body.children].filter((c) => !c.matches('.print-root') && getComputedStyle(c).display !== 'none').map((c) => `${c.tagName}.${c.className}`);
         const rootDisplay = getComputedStyle(document.querySelector('.print-root')).display;
         const clip = { html: getComputedStyle(document.documentElement).height, bodyOverflow: getComputedStyle(document.body).overflow, scrollH: document.documentElement.scrollHeight };
         return { sheets, hidden, rootDisplay, clip };

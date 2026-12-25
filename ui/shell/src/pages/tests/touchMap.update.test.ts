@@ -62,7 +62,10 @@ describe("the words around an install", () => {
     expect(keepCurrentText(undefined, "", true)).toBe("Nothing was installed. The update stays in Updates until you accept it.");
   });
   it("says what a just-installed app can reach", () => {
-    expect(reachSentence(["storage.kv", "notify", "shell.sidebar", "notify"])).toBe("It can reach its own storage and Notifications, and nothing else.");
+    expect(reachSentence(["storage.kv", "notify", "shell.sidebar", "notify"])).toBe("It can reach its own storage and notifications, and nothing else.");
+    expect(reachSentence(["collab.messages", "portal.api", "actions.invoke", "host.git", "model", "vault", "web.pdf"]))
+      .toBe("It can reach team messages, Portal, other apps, Git, AI models, Vault and PDFs from the web, and nothing else.");
+    expect(reachSentence(["schedule", "condense", "host.process"])).toBe("It can reach schedule, text shortening or translation and programs on this computer, and nothing else.");
     expect(reachSentence([])).toBe("It reaches nothing outside itself.");
   });
 });

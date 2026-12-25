@@ -132,7 +132,7 @@ export function Shortcuts(props: PageProps) {
   useEffect(() => {
     let live = true;
     void loadCommands().then((m) => {
-      if (live) setCatalog(buildCatalog(m.PALETTE_COMMANDS, (n) => Object.prototype.hasOwnProperty.call(m.COMMANDS, n), launcherApps.peek().map((a) => ({ id: a.id, name: a.manifest.name }))));
+      if (live) setCatalog(buildCatalog(m.PALETTE_COMMANDS, (n) => Object.hasOwn(m.COMMANDS, n), launcherApps.peek().map((a) => ({ id: a.id, name: a.manifest.name }))));
     }, () => { if (live) setCatalog(buildCatalog([], () => true, [])); });
     return () => { live = false; };
   }, []);
@@ -395,7 +395,7 @@ export function Shortcuts(props: PageProps) {
       <Gestures catalog={catalog} toast={(text) => props.toast(text)} />
 
       <SettingGroup id="shortcuts-list" title="Actions" sub="Grouped by app. Press Record, then the keys you want.">
-        <div class="sc-find" data-setting="find-action" ref={findBox}
+        <div role="search" class="sc-find" data-setting="find-action" ref={findBox}
           onKeyDown={(e) => {
             if (e.key !== "Escape") return;
             if (looking) { e.preventDefault(); e.stopPropagation(); stopLooking(); }
@@ -450,7 +450,7 @@ export function Shortcuts(props: PageProps) {
         {groups.map(([g, rows]) => (
           <div key={g} class="sc-group" role="group" aria-label={g}>
             <h3 class="sc-gt">{g}</h3>
-            {g === LAUNCHER_GROUP && <div class="muted sc-pad">Rows you made or changed. A key opens the launcher and picks the row.</div>}
+            {g === LAUNCHER_GROUP && <div class="muted sc-pad">Rows you made or changed. A key opens the command bar and picks the row.</div>}
             {rows.map(row)}
           </div>
         ))}

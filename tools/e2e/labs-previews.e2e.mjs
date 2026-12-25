@@ -1,5 +1,5 @@
-// See files, not just names (Labs, Files' labsPreviews) against the real host: pictures drawn, Markdown laid out, the Pictures grid,
-// and nothing new while the switch is off. The pictures are drawn here with canvas, so the check carries no image files.
+// How Files shows a picture and a Markdown page, against the real host, and the Pictures grid (Labs, Files' labsPreviews), which
+// is not there while the switch is off. The pictures are drawn here with canvas, so the check carries no image files.
 import assert from "node:assert/strict";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -81,18 +81,14 @@ const openFile = async (frame, name) => { await frame.locator(".file-row", { has
 const openFolder = async (frame, name) => { await openFile(frame, name); await frame.locator(".file-row", { hasText: "welcome-screen.png" }).waitFor(); };
 const view = async (settings, opts = {}) => { const v = await t.open(APP, { w: 1100, h: 700, settings, ...opts }); await v.frame.waitForSelector(".file-row"); return v; };
 
-await check("off: Files is as it was, with no picture read, no grid and raw Markdown", async () => {
-  const reads = [];
-  const { page, frame } = await view({}, { onPage: (p) => p.on("request", (r) => { if (/base64/.test(r.postData() ?? "")) reads.push(r.postData()); }) });
+await check("off: no grid, and a picture and a page are shown all the same", async () => {
+  const { page, frame } = await view({});
   await openFile(frame, "Launch plan.md");
-  await frame.locator("pre.markdown").waitFor();
-  assert.equal(await frame.locator(".pv, .outline button").count(), 0);
+  await frame.locator(".pv-page").waitFor();
   await openFolder(frame, "pictures");
   assert.equal(await frame.getByRole("button", { name: "Pictures", exact: true }).count(), 0);
   await openFile(frame, "harbour-morning.jpg");
-  await frame.getByText("Image previews are metadata only.").waitFor();
-  assert.equal(await frame.locator("img").count(), 0);
-  assert.deepEqual(reads, []);
+  await frame.locator(".pv-stage img").waitFor();
   await page.close();
 });
 

@@ -115,11 +115,11 @@ async function main() {
     await framePointerReady(page, server, "the Portal's Server button");
     const clickedAt = Date.now();
     try { await server.click({ timeout: 20000 }); }
-    catch (e) { await page.screenshot({ path: join(process.env.MINI_SHOTS ?? tmpdir(), "health-ui-fail.png") }); throw new Error(`no Server nav: ${(await f.locator("body").innerText().catch(() => "?")).slice(0, 300).replace(/\s+/g, " ")}`); }
+    catch { await page.screenshot({ path: join(process.env.MINI_SHOTS ?? tmpdir(), "health-ui-fail.png") }); throw new Error(`no Server nav: ${(await f.locator("body").innerText().catch(() => "?")).slice(0, 300).replace(/\s+/g, " ")}`); }
     await f.getByText("Service health").waitFor({ timeout: 20000 });
     log(`Service health shown ${Date.now() - clickedAt} ms after the Server click started`);
     const row = f.getByRole("row").filter({ hasText: "Backup" });
-    try { await row.waitFor({ timeout: 20000 }); } catch (e) { throw new Error(`no Backup row; the screen says: ${(await f.locator("body").innerText().catch(() => "?")).slice(0, 700).replace(/\s+/g, " ")}`); }
+    try { await row.waitFor({ timeout: 20000 }); } catch { throw new Error(`no Backup row; the screen says: ${(await f.locator("body").innerText().catch(() => "?")).slice(0, 700).replace(/\s+/g, " ")}`); }
     const text = (await row.innerText()).toLowerCase();
     must(text.includes("stale"), `the Backup row does not read stale: ${text}`);
     must(text.includes("recovering the portal after data loss"), `the Backup row does not name the affected workflow: ${text}`);

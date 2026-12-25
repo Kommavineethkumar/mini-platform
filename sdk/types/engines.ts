@@ -336,6 +336,8 @@ export interface EngineEntry {
   /** Why it last failed to start, until it next starts. */
   startError?: { message: string; cause: string; at: number } | null;
   minUpstream?: string;
+  /** `YYYY-MM-DD`: the last day the host starts this version (`minUpstream` and 42 days). */
+  startsUntil?: string;
   staleDays?: number;
   stale?: "ok" | "warn" | "refused";
   warning?: string | null;

@@ -8,6 +8,7 @@
 //
 // Schedule is one of them while events have a place in projects (Labs: `labs.projectEvents`). It alone may say `here`: an event the person
 // just made, while it shows only the events of the project the window is in, goes in that project (docs/design/projects.md, "Events").
+import * as MINI from "@mini/types/appIds";
 import { effect } from "@preact/signals";
 import { CARRY_SAID, PICK_ASKED, PICK_LAB, type PickItem } from "@mini/types/projectPick";
 import { labProjectEvents, labProjects } from "../state/labSignals";
@@ -26,7 +27,7 @@ import { frameHasKeyboard } from "./runKeys";
  * give the ids its own sidebar rows have, which must open again from `sidebar.activate` when the thing is closed. One that has private
  * things must leave them out itself: the shell knows a row is private only while it is listed.
  */
-export const MAY_PICK: ReadonlySet<string> = new Set(["dev.mini.files", "dev.mini.reader", "dev.mini.teamboard"]);
+export const MAY_PICK: ReadonlySet<string> = new Set([MINI.files, MINI.reader, MINI.teamboard]);
 
 const mayPick = (appId: string) => MAY_PICK.has(appId) || (appId === SCHEDULE_APP && labProjectEvents.value);
 const on = () => labProjects.value && !projectsLocked.value && onlyYou.value;

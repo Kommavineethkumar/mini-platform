@@ -21,7 +21,7 @@ export const whyNot = (e: unknown, what: string, full: string, changed?: string)
   return `${what} ${explain(e)}`;
 };
 
-export interface RoomSpec { name: string; validate(id: string, value: unknown): string | null; /** Said before the reason when it does not open. */ failed: string; /** How often this window says it is here. Left out: never. */ presenceMs?: number }
+export interface RoomSpec { name: string; validate(id: string, value: unknown): string | null; /** Said before the reason when it does not open. */ failed: string; /** How often this window says it is here. Left out: never. */ presenceMs?: number; /** The room one entry may take, when the usual 32 KB is too little. */ maxEntryBytes?: number }
 
 /** The room of the project (or the team workspace) shown, opened again when the shell names another one or another account. Null while there is none. */
 export function useRoom<V>(on: boolean, ctx: Context, spec: RoomSpec): { room: Room<V> | null; problem: string | null; retry(): void } {
@@ -43,7 +43,7 @@ export function useRoom<V>(on: boolean, ctx: Context, spec: RoomSpec): { room: R
       setState(null);
       if (!here()) return;
       try {
-        const room = await c.room<V, never>(spec.name, { scope: "team", validate: spec.validate, presenceMs: spec.presenceMs ?? 0, notifySetConfirmation: true });
+        const room = await c.room<V, never>(spec.name, { scope: "team", validate: spec.validate, presenceMs: spec.presenceMs ?? 0, notifySetConfirmation: true, ...(spec.maxEntryBytes ? { maxEntryBytes: spec.maxEntryBytes } : {}) });
         if (!live || turn !== opening || room.scope.key !== here()?.key) { room.close(); return; }
         opened = room;
         setState({ ctx, room, problem: null });

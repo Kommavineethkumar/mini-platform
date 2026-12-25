@@ -1,6 +1,7 @@
 // The shell's small widget surfaces without a host: the top bar chips with the card a chip opens, and the menu bar window with the
 // one button of each widget row. For looking at them while changing them; not part of the shipped bundle.
 // (?view=sidebar: the same widgets as sidebar cards, opened.)
+// (?view=sidebar&width=190&old: a narrow sidebar, and widgets that could not be read again.)
 // (?view=menubar: rows with more under them open in place and act; ?view=customize: the list in Settings › Menu bar.)
 // Query: ?view=menubar|topbar|sidebar   ?dark=1   ?open=<n> opens the nth chip's card, or the nth row of the menu bar window
 import { render } from "preact";
@@ -46,7 +47,7 @@ apps.value = Object.entries(DATA).map(([id, d]) => ({
 Object.assign(api, {
   widgetWatch: async () => ({ watching: 1 }), saveCoreSettings: async () => ({}), coreSettings: async () => ({}),
   invoke: async () => { await new Promise((r) => setTimeout(r, 300)); return { status: "ok", output: {} }; },
-  widgetRead: async (app: string, widget: string) => ({ key: app, appId: app, widget, status: "ok", data: DATA[app], updatedAt: Date.now(), refreshSec: 60, effectiveRefreshSec: 60, throttled: false, visible: true }) as WidgetState,
+  widgetRead: async (app: string, widget: string) => ({ key: app, appId: app, widget, status: "ok", data: DATA[app], updatedAt: Date.now(), ...(q.has("old") ? { status: "error" as const, error: "The board did not answer.", updatedAt: Date.now() - 14 * 60_000 } : {}), refreshSec: 60, effectiveRefreshSec: 60, throttled: false, visible: true }) as WidgetState,
 });
 topbarWidgets.value = Object.keys(DATA).map((app) => ({ id: app, app, widget: "w" }));
 sidebarWidgets.value = topbarWidgets.value.map((w) => ({ ...w, size: "m" as const }));
@@ -81,6 +82,6 @@ if (root) render(q.get("view") === "menubar"
   : q.get("view") === "customize"
   ? <div class="mini" style={{ width: "520px", padding: "24px", background: "var(--raised)" }}><MenubarCustomizeBody /></div>
   : q.get("view") === "sidebar"
-  ? <aside class="lab-side" style={{ width: "248px", height: "100vh", padding: "8px 0", background: "var(--side)", display: "flex", flexDirection: "column" }}><SidebarWidgets /></aside>
+  ? <aside class="lab-side" style={{ width: `${q.get("width") ?? 248}px`, height: "100vh", padding: "8px 0", background: "var(--side)", display: "flex", flexDirection: "column" }}><SidebarWidgets /></aside>
   : <div class="mini" style={{ height: "100vh", background: "var(--ground)", display: "flex", justifyContent: "flex-end", alignItems: "flex-start", padding: "8px 24px" }}><TopbarWidgets visible /></div>, root);
 if (q.get("open")) setTimeout(() => document.querySelectorAll<HTMLButtonElement>("[data-tbwg], .mb-wg .mini-lr-main, button.mb-wg")[Number(q.get("open")) - 1]?.click(), 800);

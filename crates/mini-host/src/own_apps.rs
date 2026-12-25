@@ -1068,7 +1068,7 @@ fn desktop_only(state: &HostState, c: &Caller) -> ApiResult<()> {
 fn gate(state: &HostState, c: &Caller) -> ApiResult<()> {
     desktop_only(state, c)?;
     if !lab_on(state) {
-        return Err(ApiError(MiniError::forbidden("Opening an app as an app of its own is turned off. Turn on “Fledge” in Settings, under Labs.").with_detail(json!({ "reason": "lab_off" }))));
+        return Err(ApiError(MiniError::forbidden("Opening an app as an app of its own is turned off. Turn on “Fledge” in Settings › Advanced › Labs.").with_detail(json!({ "reason": "lab_off" }))));
     }
     Ok(())
 }

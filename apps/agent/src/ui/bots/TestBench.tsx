@@ -10,7 +10,7 @@ import { kTokens, preciseDur } from "../common";
 import type { Controller, UiState } from "../controller";
 import { Confirm } from "./Confirm";
 import { errText, runSandbox, saveBotTestCases, testCaseOf, untestable } from "./actions";
-import { parseList } from "./Workflow";
+import { CodeBox, parseList } from "./Workflow";
 
 export interface BenchSeed { n: number; input: Omit<BotTestInput, "botId">; note?: string }
 
@@ -49,7 +49,7 @@ export function BenchOutput({ out }: { out: BotTestOutput }) {
       {out.renderedPrompt && (
         <section class="bsx-sec" aria-label="Rendered prompt">
           <div class="bs-card-title">Rendered prompt</div>
-          <pre class="bs-state-json bsx-code" tabIndex={0}>{out.renderedPrompt}</pre>
+          <CodeBox label="Rendered prompt">{out.renderedPrompt}</CodeBox>
         </section>
       )}
       {out.text && (
@@ -182,7 +182,8 @@ export function TestBench({ c, s, conv, seed, onChanged }: { c: Controller; s: U
     }
   };
   const test = (run: (signal: AbortSignal) => Promise<unknown>) => exclusively(async () => {
-    const ac = (abort.current = new AbortController());
+    const ac = new AbortController();
+    abort.current = ac;
     setError("");
     setNote("");
     try {
@@ -322,7 +323,7 @@ export function TestBench({ c, s, conv, seed, onChanged }: { c: Controller; s: U
               </li>
             ))}
           </ul>
-        ) : <EmptyPanel size="compact" icon={null} title="No test cases yet." body={<>Run a test, then save it to check {conv.title} the same way after every change.</>} />}
+        ) : <EmptyPanel size="compact" icon={null} title="No test cases yet" body={<>Run a test, then save it to check {conv.title} the same way after every change.</>} />}
       </section>
       {asking && (
         <Confirm

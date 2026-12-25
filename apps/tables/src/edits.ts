@@ -90,6 +90,10 @@ export class Edits {
   }
   get canUndo(): boolean { return this.done.length > 0; }
   get canRedo(): boolean { return this.undone.length > 0; }
+  /** The newest step, to ask about later. */
+  get last(): object | undefined { return this.done.at(-1); }
+  /** Was this step taken back, and not done again? */
+  tookBack(step: object | undefined): boolean { return !!step && this.undone.some((x) => x === step); }
 
   private standing(sheet: number, s: State): readonly RowRun[] {
     const rows = s.shapes.get(sheet)?.rows;

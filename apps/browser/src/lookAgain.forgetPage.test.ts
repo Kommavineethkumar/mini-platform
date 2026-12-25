@@ -1,4 +1,4 @@
-// Look again (Labs), "Forget this page": what Mini kept of the tab's page goes, in the tab's profile only, with its chip and the
+// Look again, "Forget this page": what Mini kept of the tab's page goes, in the tab's profile only, with its chip and the
 // Look again offer; nothing more of this visit is kept (the reading after the load, one under way, the reading on leaving); the
 // next load keeps it afresh. Never for a private or Agent tab, or with the switch off.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";

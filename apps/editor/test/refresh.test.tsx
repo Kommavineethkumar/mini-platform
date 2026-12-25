@@ -6,6 +6,7 @@ import { act } from "preact/test-utils";
 import { EditorView } from "@codemirror/view";
 import { App } from "../src/App";
 import { loadEditorCore } from "../src/editorCoreLazy";
+import { WORKSPACE } from "../src/paths";
 
 const mocks = vi.hoisted(() => ({ call: vi.fn(), write: vi.fn(), cap: vi.fn(), stat: vi.fn(), read: vi.fn(), list: vi.fn() }));
 const listeners = vi.hoisted(() => new Map<string, (data: unknown) => void>());
@@ -241,8 +242,8 @@ it("creates a copy without replacing the disk version or losing newer typing", a
   await act(async () => { created.resolve({}); });
   const calls = mocks.cap.mock.calls.filter(([cap, op]) => cap === "host.fs" && op === "create");
   expect(calls).toEqual([
-    ["host.fs", "create", { path:"${workspace}/a.txt", content:"a local draft", createDirs:true }],
-    ["host.fs", "create", { path:"${workspace}/copy.txt", content:"a local draft", createDirs:true }],
+    ["host.fs", "create", { path:`${WORKSPACE}/a.txt`, content:"a local draft", createDirs:true }],
+    ["host.fs", "create", { path:`${WORKSPACE}/copy.txt`, content:"a local draft", createDirs:true }],
   ]);
   expect(mocks.write).not.toHaveBeenCalled();
   expect(disk["a.txt"]?.text).toBe("newer disk version");

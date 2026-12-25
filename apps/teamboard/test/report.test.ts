@@ -105,6 +105,8 @@ describe("teamboard.report.v1", () => {
     expect(new Set(some.ops)).toEqual(new Set(["get"]));
     expect(r.counts.open).toBe(3); // one person's board: every task is theirs, whether or not it names them
     expect((await report(undefined, some.ctx)).counts).toMatchObject({ open: 3, stuck: 1 });
+    // How many tasks there is something to say about: a recipe writes no update when it is 0.
+    expect([(await report(undefined, some.ctx)).count, (await report({}, personal().ctx)).count]).toEqual([1, 0]);
     const broken = personal({ v: 9 });
     await expect(report({}, broken.ctx)).rejects.toThrow("Your board can't be read right now.");
     expect(new Set(broken.ops)).toEqual(new Set(["get"]));

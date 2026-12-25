@@ -106,20 +106,20 @@ describe("the typeset page", () => {
     await show();
     const asides = root.querySelectorAll(".ts-side");
     expect(asides.length).toBe(2);
-    expect(asides[0]!.textContent).toContain("Written at Walden Pond, 1845.");
-    expect(asides[1]!.textContent).toContain("A margin aside.");
-    expect(asides[1]!.textContent).not.toContain("Walden Pond");
+    expect(asides[0].textContent).toContain("Written at Walden Pond, 1845.");
+    expect(asides[1].textContent).toContain("A margin aside.");
+    expect(asides[1].textContent).not.toContain("Walden Pond");
     // The labels are drawn by CSS, so a block's text is the article's text and selections line up.
     expect(block(0).textContent).toBe(first);
     const refs = block(1).querySelectorAll<HTMLButtonElement>("button.ts-ref");
     expect([...refs].map((b) => b.getAttribute("aria-label"))).toEqual(["Margin note", "Note 1"]);
-    expect(refs[1]!.dataset.n).toBe("1");
-    expect(refs[1]!.getAttribute("aria-describedby")).toBe("ts-note-n1");
+    expect(refs[1].dataset.n).toBe("1");
+    expect(refs[1].getAttribute("aria-describedby")).toBe("ts-note-n1");
   });
 
   it("lights a note when its reference is pressed", async () => {
     await show();
-    await act(async () => { block(1).querySelectorAll<HTMLButtonElement>("button.ts-ref")[1]!.click(); });
+    await act(async () => { block(1).querySelectorAll<HTMLButtonElement>("button.ts-ref")[1].click(); });
     const note = root.querySelector("#ts-note-n1")!;
     expect(note.classList.contains("ts-lit")).toBe(true);
     expect(document.activeElement).toBe(note);
@@ -143,7 +143,7 @@ describe("the typeset page", () => {
     await show();
     const lists = root.querySelectorAll(".ts-in ul");
     expect(lists.length).toBe(1);
-    expect([...lists[0]!.children].map((li) => li.textContent)).toEqual(["Simplicity", "Solitude"]);
+    expect([...lists[0].children].map((li) => li.textContent)).toEqual(["Simplicity", "Solitude"]);
   });
 
   it.each(["ol", "ul"] as const)("preserves two adjacent source %s lists and their text anchors", async (tag) => {
@@ -196,7 +196,7 @@ describe("margin notes", () => {
     await act(async () => { box.value = "Thoreau's whole argument"; box.dispatchEvent(new Event("input", { bubbles: true })); });
     await act(async () => { [...root.querySelectorAll("button")].find((b) => b.textContent === "Save note")!.click(); });
     await settle();
-    const kept = (kv.m.get(KV.highlights) as Record<string, { items: { color: string; note?: string; parts: { text: string }[] }[] }>)["https://example.com/walden"]!;
+    const kept = (kv.m.get(KV.highlights) as Record<string, { items: { color: string; note?: string; parts: { text: string }[] }[] }>)["https://example.com/walden"];
     expect(kept.items).toEqual([expect.objectContaining({ color: "yellow", note: "Thoreau's whole argument", parts: [expect.objectContaining({ text: "Our life" })] })]);
     const mine = root.querySelector(".ts-mine")!;
     expect(mine.closest(".ts-blk")!.querySelector("[data-b]")).toBe(block(1));
@@ -306,9 +306,9 @@ describe("margin notes", () => {
   });
 
   it("keeps nothing with both switches off", async () => {
-    settings.value = { ...DEFAULT_SETTINGS };
+    settings.value = { ...DEFAULT_SETTINGS, labsGathered: false };
     expect(await S.highlight(page, [{ block: 1, start: 0, end: 8, text: "Our life" }], "yellow")).toBeNull();
-    settings.value = { ...DEFAULT_SETTINGS, labsTypeset: true };
+    settings.value = { ...DEFAULT_SETTINGS, labsGathered: false, labsTypeset: true };
     expect(await S.highlight(page, [{ block: 1, start: 0, end: 8, text: "Our life" }], "yellow")).not.toBeNull();
   });
 });

@@ -13,6 +13,7 @@ import { extractModel, loadInfo, loadOutline } from "./reading/extract";
 import type { ReadingModel } from "./reading/model";
 import { buildOutline, guessTitle, usableTitle, type OutlineItem } from "./reading/queries";
 import { keptRecord } from "./shelf/keep";
+import { notOpened } from "./notOpened";
 import { basename, hostPath, requirePdfPath } from "./policy";
 import { readPrint } from "./home/home";
 import { docProperties, type DocProperties } from "./view/docinfo";
@@ -76,7 +77,10 @@ const NO_MATCHES: PageScan = { count: 0, hits: [] };
 /** What earlier calls with the same question already know, so a page is scanned once per document, query and options. */
 interface FindMemo { generation: number; query: string; matchCase: boolean; wholeWord: boolean; pages: Map<number, PageScan> }
 
-const NOT_A_PDF = "This file could not be opened as a PDF. It may be damaged or not a PDF.";
+const whyNot = (name: string, input: Uint8Array | RangeSource | null): string => {
+  const bytes = input instanceof Uint8Array ? input : input?.initial ?? new Uint8Array();
+  return notOpened(name, input?.length ?? 0, bytes);
+};
 /** The longest a new document waits for an old one to close (or an old load to end) before going ahead and saying so. */
 const CLOSE_WAIT_MS = 4000;
 const EMPTY: DocState = { sample: false, status: "idle", path: "", name: "", title: "", author: "", pages: 0, page: 1, rotation: 0, model: null, preview: null, transfer: "whole", extracted: 0, textless: false, textFailed: false, outline: [], error: "", passwordRetry: false, generation: 0 };
@@ -320,6 +324,11 @@ export class ReaderSession {
     return this.state.status === "ready" && this.inThisWorkspace() ? this.stamp : null;
   }
 
+  /** For a PDF from the computer: the page it opens at when it is opened again, or 0 when that is the first. No list can show it, as it has no path. */
+  comesBackAt(): number {
+    return this.filePlace && this.state.status === "ready" && this.state.page > 1 ? this.state.page : 0;
+  }
+
   /** What the open PDF is known by in this device's storage, without its name: its place in this workspace, or for one from the
    *  computer its bytes. "" for a review, another workspace's PDF, or where the browser cannot say. */
   fileId(): Promise<string> {
@@ -504,7 +513,9 @@ export class ReaderSession {
     catch (e) {
       if (stale()) return this.state;
       if (e instanceof PdfPasswordError) { this.set({ status: "password", passwordRetry: e.retry }); return this.state; }
-      return this.fail(new Error(NOT_A_PDF));
+      // Once a better copy is in its place, the same file can be tried again.
+      if (this.saveTo) this.failedWorkspaceRead = { generation, correctable: false, missing: false };
+      return this.fail(new Error(whyNot(this.state.name, this.source ?? this.whole)));
     }
     if (stale()) { this.release(doc); return this.state; }
     this.doc = doc;
@@ -553,15 +564,16 @@ export class ReaderSession {
     this.requestedPage = undefined;
     // Opening a document is a new scroll placement even if the reader stayed in the same view.
     this.gotoSeq++;
-    this.set({ status: "ready", outlineRead: "pending", pages: doc.numPages, page: Math.min(Math.max(1, start), doc.numPages), rotation, title: usableTitle(info.title) || this.state.title, author: info.author, passwordRetry: false });
+    const named = usableTitle(info.title);
+    this.set({ status: "ready", outlineRead: "pending", pages: doc.numPages, page: Math.min(Math.max(1, start), doc.numPages), rotation, title: named || this.state.title, author: info.author, passwordRetry: false });
     // A fallback page after a failed read is not a new reading position.
     if (this.state.path && (positionKnown || requested !== undefined)) this.scheduleSave(0);
-    void this.extract(doc, generation, this.state.page);
+    void this.extract(doc, generation, this.state.page, !!named);
     return this.state;
   }
 
   /** Text, outline and structure: built in the background so the first page is on screen at once. */
-  private async extract(doc: PdfDocument, generation: number, startPage: number) {
+  private async extract(doc: PdfDocument, generation: number, startPage: number, named: boolean) {
     const stale = () => this.state.generation !== generation;
     // Tell the view about the first page, every `step` pages after it and the last one; the final `set` below always carries the exact count.
     const step = Math.max(1, Math.ceil(doc.numPages / PROGRESS_STEPS));
@@ -582,8 +594,8 @@ export class ReaderSession {
       const model = await extractModel(doc, { isCancelled: stale, startPage, onPreview: (preview) => { if (!stale()) this.set({ preview }); }, onItems: (page, items) => { if (!stale()) this.pageItems.set(page, items); }, onProgress });
       if (stale() || !model) return;
       const textless = model.textLength < 20;
-      // Metadata gave no usable title (it is still the file name): use the first heading.
-      const title = this.state.title === this.state.name.replace(/\.pdf$/i, "") ? guessTitle(model, this.state.title) : this.state.title;
+      // Metadata gave no usable title and it is still the file name: use the first heading. A title of its own can read just like the file name.
+      const title = !named && this.state.title === this.state.name.replace(/\.pdf$/i, "") ? guessTitle(model, this.state.title) : this.state.title;
       this.set({ model: textless ? null : model, preview: null, textless, extracted: doc.numPages, outline: buildOutline(textless ? null : model, pdfOutline), title });
       this.flushModelWaiters(textless ? null : model);
     } catch (e) {
@@ -633,7 +645,7 @@ export class ReaderSession {
       check();
       let doc: PdfDocument;
       try { doc = await openPdf(input); }
-      catch (e) { throw e instanceof PdfPasswordError ? e : new Error(NOT_A_PDF); }
+      catch (e) { throw e instanceof PdfPasswordError ? e : new Error(whyNot("path" in from ? basename(from.path) : from.file.name, input)); }
       try {
         check();
         const made = await use(doc, stale);

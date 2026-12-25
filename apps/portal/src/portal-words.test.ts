@@ -56,8 +56,8 @@ describe("where an app's picture comes from", () => {
 
 it("says version, never revision, to people", () => {
   const dir = resolve(__dirname, "sections");
-  // Document reviews (and DocumentRound, a part of them) say what Reader's own panel says for the same review, so they change together.
-  const files = readdirSync(dir).filter((f) => f.endsWith(".tsx") && f !== "DocumentReviews.tsx" && f !== "DocumentRound.tsx");
+  // Document reviews (and the parts of them) say what Reader's own panel says for the same review, so they change together.
+  const files = readdirSync(dir).filter((f) => f.endsWith(".tsx") && !["DocumentReviews.tsx", "DocumentRound.tsx", "DocumentFinish.tsx", "NoteTask.tsx"].includes(f));
   const said = files.flatMap((f) => readFileSync(resolve(dir, f), "utf8").split("\n").filter((l) => !/^\s*(\/\/|\*|\/\*)/.test(l))
     .flatMap((l) => [...l.matchAll(/"[^"]*"|>[^<>{}=;()&|"`]+(?=[<{])/g)].map((m) => m[0]).filter((x) => /(^"?|[ >])[Rr]evisions? |[A-Za-z] [Rr]evisions?[ ."<]/.test(x)).map((x) => `${f}: ${x}`)));
   expect(said).toEqual([]);

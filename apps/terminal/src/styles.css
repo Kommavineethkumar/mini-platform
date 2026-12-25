@@ -188,6 +188,10 @@ b, strong { font-weight: var(--fw-semibold); }
 .term .overlay[data-ended-pane] > .mini-empty-panel { padding-inline: var(--sp-2); }
 /* The folder a new session opens in: its own line, in the terminal's letters, never broken at the middle of a name if it can be helped. */
 /* What was run there last, set as the folder above it is: a long command is cut, and whole in the title. */
+/* The foot of a pane whose shell has just ended (endedRun.tsx). It covers the last lines only when they reach down to it, and those still scroll. */
+.term .ended-here { position: absolute; z-index: 2; /* style-ok: over the terminal screen, under the lists that open over it (4) */ box-sizing: border-box; padding: var(--sp-3); pointer-events: none; }
+.term .ended-here > div { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); padding: var(--sp-2) var(--sp-3); border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--sheet); font-family: var(--sans); pointer-events: auto; }
+.term .ended-here p { flex: 1 1 200px; margin: 0; font-size: var(--fs-sm); color: var(--ink2); }
 .term .endrun { display: block; margin-top: var(--sp-2); }
 .term .endrun-cmd { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: var(--fs-sm)/var(--lh) var(--mono); color: var(--ink2); }
 .term .endcwd { display: block; font: var(--fs-sm)/var(--lh) var(--mono); color: var(--ink2); overflow-wrap: anywhere; }
@@ -255,6 +259,7 @@ b, strong { font-weight: var(--fw-semibold); }
 .term .histpick .histfoot { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15); font-size: var(--fs-meta); color: var(--muted); padding: var(--sp-05) var(--sp-1) 0; border-top: 1px solid var(--hair); flex: none; }
 
 .pastepre { margin: 0; max-height: 240px; overflow: auto; padding: var(--sp-25) var(--sp-3); border-radius: var(--r-md); box-shadow: inset 0 0 0 1px var(--hair); background: var(--term-bg); color: var(--term-ink); font: var(--fs-sm)/var(--lh) var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+@media (forced-colors: active) { .pastepre { border: 1px solid CanvasText; } }
 /* The paste question: every line numbered, so a long line that wraps is not read as two commands. */
 .pastepre .pl { display: block; position: relative; min-height: 1lh; padding-inline-start: var(--sp-8); counter-increment: pl; }
 .pastepre { counter-reset: pl; }
@@ -277,6 +282,7 @@ b, strong { font-weight: var(--fw-semibold); }
 @media (prefers-contrast: more) {
   .term :is(.tab[aria-selected="true"], .srow[aria-current="true"]) { box-shadow: inset 0 0 0 1px var(--ink); }
 }
+:root[data-contrast="more"] .term :is(.tab[aria-selected="true"], .srow[aria-current="true"]) { box-shadow: inset 0 0 0 1px var(--ink); }
 @media (forced-colors: active) {
   .term :is(.srow[aria-current="true"], .tab[aria-selected="true"], .findbar) { border: 1px solid CanvasText; }
   .term .dot { background: Highlight; }
@@ -569,7 +575,7 @@ b, strong { font-weight: var(--fw-semibold); }
 }
 /* A narrow pane: a tab is named by its folder alone, so the next one shows its name too, and find keeps its room for the words. */
 /* Where the tabs do not fit there they first get narrower, so the open one keeps its mark, the start of its name and its close button. */
-@media (max-width: 720px) { .term .tabs .tab:not(:only-child) { flex: 0 1 auto; min-width: calc(var(--sp-12) * 2); } }
+@media (max-width: 720px) { .term .tabs .tab-cell { flex: 0 1 auto; min-width: calc(var(--sp-12) * 2); } .term .tabs .tab-cell:has(> .tab[aria-selected="true"]) { min-width: calc(var(--sp-12) * 3); } .term .tabs .tab { flex: 1 1 auto; min-width: 0; } }
 @media (max-width: 480px) { .term .tab .tshell, .term .findbar .findn:empty { display: none; } }
 @media (max-width: 720px) { .term .viewswitch button { padding-inline: var(--sp-2); } }
 /* Small touches: the person's bubble points at them, working text shimmers, and keys in the hint look like keys. */
@@ -589,6 +595,7 @@ b, strong { font-weight: var(--fw-semibold); }
 @media (hover: none) { .term .chatview .chat-copy { opacity: 1; } }
 .term .chatview { position: absolute; }
 .term .chatview .chat-latest { position: absolute; left: 50%; bottom: calc(100% + var(--sp-2)); /* over the composer, however tall a long message makes it */ transform: translateX(-50%); z-index: 1; /* style-ok: over the messages it scrolls to, inside the chat view's own layer */ border-radius: var(--r-pill); box-shadow: var(--pop-shadow); background: var(--pop); }
+@media (forced-colors: active) { .term .chatview :is(.chat-tool, .chat-field, .chat-latest) { border: 1px solid CanvasText; } }
 .term .chatview .chat-latest .btn { border-radius: var(--r-pill); }
 /* Forced colours drop author fills, so the marks that are only a fill take a system colour (after the rules they replace). */
 @media (forced-colors: active) {

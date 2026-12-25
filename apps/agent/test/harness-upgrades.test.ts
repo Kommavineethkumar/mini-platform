@@ -78,13 +78,13 @@ describe("agent harness upgrades", () => {
     await runTurn(p, { text: "Find a tool", options: opts() });
     expect(p.requests[0].tools?.map((spec) => spec.name)).toContain("activate_tools");
     expect(p.requests[0].tools?.map((spec) => spec.name)).not.toContain("app0__read__v1");
-    expect(p.requests[0].system).toContain("Additional tool namespaces:");
+    expect(p.requests[0].system).toContain("activate_tools with app names");
     expect(p.requests[1].system).toBe(p.requests[0].system);
     expect(p.requests[1].tools?.map((spec) => spec.name)).toContain("app0__read__v1");
     expect(p.requests[1].tools?.map((spec) => spec.name)).not.toContain("app1__read__v1");
   });
 
-  it("keeps previously used tools active while listing unused tools in the same namespace", async () => {
+  it("keeps previously used tools active, and not the unused ones of the same app", async () => {
     const actions = [action("notes.list.v1"), action("notes.create.v1", "local"), ...Array.from({ length: 50 }, (_, i) => action(`app${i}.read.v1`))];
     const history: ModelMessage[] = [
       { role: "assistant", content: [{ type: "tool_use", id: "old", name: "notes__list__v1", input: {} }] },
@@ -97,7 +97,6 @@ describe("agent harness upgrades", () => {
     const names = p.requests[0].tools?.map((spec) => spec.name) ?? [];
     expect(names).toContain("notes__list__v1");
     expect(names).not.toContain("notes__create__v1");
-    expect(p.requests[0].system).toContain("notes (2)");
   });
 
   it("keeps bot reads available, filters writes by allowlist, and releases after a failed read", async () => {

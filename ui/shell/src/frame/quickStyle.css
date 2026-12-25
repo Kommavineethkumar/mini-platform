@@ -6,9 +6,7 @@
   border-radius: var(--c-pop-r, var(--r-2xl)); background: var(--c-pop-c, var(--mat-regular));
   -webkit-backdrop-filter: var(--mat-regular-filter); backdrop-filter: var(--mat-regular-filter); box-shadow: var(--c-pop-sh, var(--mat-rim), var(--pop-shadow));
   color: var(--ink); font-size: var(--fs-sm); -webkit-app-region: no-drag; transform-origin: top right; animation: qs-in var(--dur-fast) var(--ease); }
-/* Its edge is the shadow's own ring; with more contrast it gets a line as well, since that ring stays faint. */
-:root[data-contrast="more"] .qs { border: 1px solid var(--ns-glass-border, var(--hair)); }
-@media (prefers-contrast: more) { .qs { border: 1px solid var(--ns-glass-border, var(--hair)); } }
+/* Its edge is the shadow's own ring, which More contrast strengthens by itself (kit tokens.css). */
 /* Not shown until the native pages are pictures (a panel must never be seen behind one); focusable at once. */
 .qs[data-ready="0"] { opacity: 0 !important; pointer-events: none; animation: none !important; }
 @keyframes qs-in { from { opacity: 0; transform: scale(.97) translateY(-4px); } to { opacity: 1; transform: none; } }
@@ -54,15 +52,15 @@
 .qs-theme > button { display: flex; flex-direction: column; align-items: center; gap: var(--sp-1); padding: var(--sp-15) var(--sp-1) var(--sp-1); border: 0; border-radius: var(--c-card-r, var(--r-lg)); background: transparent; color: var(--ink2); font: inherit; cursor: default; }
 .qs-theme > button:hover { background: var(--ns-row-active, var(--hover)); }
 .qs-theme > button[aria-checked="true"] { color: var(--ink); background: color-mix(in srgb, var(--sys-accent) 10%, transparent); }
-.qs-theme > button[aria-checked="true"] .qs-wire { box-shadow: 0 0 0 2px var(--sys-accent); }
 .qs-wire { --w-bg: #fafafb; --w-side: #ececee; --w-pane: #ffffff; --w-line: rgba(0,0,0,.12); position: relative; display: block; width: 100%; aspect-ratio: 16 / 10; border-radius: 7px; overflow: hidden; background: var(--w-bg); box-shadow: 0 0 0 1px var(--hair2); }
+.qs-theme > button[aria-checked="true"] .qs-wire { box-shadow: 0 0 0 2px var(--sys-accent); }
 .qs-wire.dark { --w-bg: #0c0c0e; --w-side: #1b1b1e; --w-pane: #18181b; --w-line: rgba(255,255,255,.14); }
 .qs-wire.system { background: linear-gradient(135deg, #fafafb 50%, #0c0c0e 50%); }
-.qs-wire.system .qs-w-side, .qs-wire.system .qs-w-pane, .qs-wire.system .qs-w-band { background: linear-gradient(135deg, rgba(0,0,0,.08) 50%, rgba(255,255,255,.12) 50%); background-attachment: fixed; }
-.qs-wire > span { position: absolute; display: block; }
 .qs-w-side { left: 0; top: 0; bottom: 0; width: 26%; background: var(--w-side); }
 .qs-w-band { left: 30%; right: 4%; top: 7%; height: 10%; border-radius: var(--r-2xs); background: var(--w-line); }
 .qs-w-pane { top: 24%; bottom: 7%; border-radius: 3px; background: var(--w-pane); box-shadow: 0 0 0 1px var(--w-line); }
+.qs-wire.system .qs-w-side, .qs-wire.system .qs-w-pane, .qs-wire.system .qs-w-band { background: linear-gradient(135deg, rgba(0,0,0,.08) 50%, rgba(255,255,255,.12) 50%); background-attachment: fixed; }
+.qs-wire > span { position: absolute; display: block; }
 .qs-w-pane.a { left: 30%; width: 32%; } .qs-w-pane.b { left: 65%; right: 4%; }
 .qs-w-dot { left: 6%; top: 10%; width: 12%; height: 8%; border-radius: var(--r-2xs); background: var(--sys-accent); }
 .qs-cap { font-size: var(--fs-meta); white-space: nowrap; }

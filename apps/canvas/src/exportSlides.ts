@@ -7,10 +7,8 @@
 // ADDING A SHAPE KIND: give it a shape in `SLIDE_SHAPES`. A kind with no entry is left out of the slide; it never throws.
 import { isSourceLine } from "./fromLine";
 import { flat, WIDE, type BoxShape as SlideShape, type Deck, type Item, type Rect, type Slide } from "@mini/deck";
-import type { ExportScope } from "./exportScope";
-import { descendants, isBox, isConnector, textOf, type BoxKind, type BoxShape, type Doc, type ShapeId, type Tree } from "./model";
+import { descendants, isBox, isConnector, textOf, type BoxKind, type BoxShape, type Doc, type ShapeId } from "./model";
 import { lineWeight, type Palette } from "./render";
-import { slideOrder, slidesShown, slidesSkipped } from "./slides";
 import { Layout } from "./spatial";
 import { notesOf } from "./speakerNotes";
 import { checkText } from "./checklist";
@@ -22,17 +20,6 @@ import { apply, invert, multiply, turnOf, type Mat, type Pt } from "./transform"
 export const SLIDE_SHAPES: Record<BoxKind, SlideShape> = {
   rect: "rect", sticky: "rect", text: "rect", frame: "rect", ellipse: "ellipse", diamond: "diamond", pill: "pill", hexagon: "hexagon", cylinder: "cylinder",
 };
-
-/**
- * The frames an export makes slides of: with the whole board, the deck as it presents; with a selection, its frames in
- * the deck's order; with one frame, that one. A frame picked by hand is a slide even when presenting skips it.
- */
-export function slidesIn(doc: Doc, tree: Tree, scope: ExportScope): ShapeId[] {
-  if (scope.kind === "frame") return doc.get(scope.id)?.kind === "frame" ? [scope.id] : [];
-  const order = slideOrder(doc, tree);
-  if (scope.kind === "selection") { const ids = new Set(scope.ids); return order.filter((id) => ids.has(id)); }
-  return slidesShown(order, slidesSkipped(doc, order));
-}
 
 /** Frames that all have one shape keep it; frames of different shapes go on a wide slide, whole, with room at the sides. */
 function slideSize(frames: readonly BoxShape[]): { w: number; h: number } {

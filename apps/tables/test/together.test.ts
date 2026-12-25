@@ -14,14 +14,13 @@ const { atFirst, fixOf, look, newTable, xlsxBytes } = await import("../src/parts
 
 const host = new FakeHost();
 fx.host = host;
-let desk: InstanceType<typeof Desk>, act: (() => void) | undefined;
-const fresh = () => { act = undefined; return new Desk({ disk: hostDisk("ws-a"), keep: new Keep(host.mini.kv, "ws-a"), settleMs: 0, toast: (text, _label, fn) => { host.toasts.push({ text }); act = fn; }, toastError: (text) => { host.toasts.push({ text, error: true }); } }); };
+let desk: InstanceType<typeof Desk>;
+const fresh = () => new Desk({ disk: hostDisk("ws-a"), keep: new Keep(host.mini.kv, "ws-a"), settleMs: 0, toast: (text) => { host.toasts.push({ text }); }, toastError: (text) => { host.toasts.push({ text, error: true }); } });
 const settle = () => new Promise((r) => setTimeout(r, 20));
 const shown = (): FileSheet => { const s = desk.view()?.shown; if (!s) throw new Error("no sheet"); return s; };
 const column = (c: number) => Array.from({ length: shown().rows }, (_, r) => shown().text(r, c));
 const names = () => shown().columns.map((c) => c.name);
 const left = () => (desk.front ? desk.unsaved(desk.front) : -1);
-const said = () => host.toasts.at(-1)?.text;
 const again = async (path: string) => { desk.flush(); desk.close(); await settle(); desk = fresh(); await desk.open(path); };
 const work = (words: string): Work => { const s = shown(), r = read(s, words); if (!r.work) throw new Error(r.note); return withDigits(r.work, { column: (c) => s.columns[c], key: (r, c) => s.key(r, c), text: (r, c) => s.text(r, c) }, () => Array.from({ length: s.rows }, (_, r) => r)); };
 const add = (name: string, words: string) => desk.workOut(name, work(words));

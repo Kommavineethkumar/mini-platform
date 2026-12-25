@@ -118,6 +118,10 @@ You need nothing for "Another project…" in the "Send to…" window (Labs): Min
 
 To let a person bring something from another place, call `mini.places.look(context, "<room>")` for the one place and thing they picked (CONTRACT § 5, "Looking into one room of another place"), show what may be brought, and add only what they tick. The shell refuses a team's room outside its organisation. Apply your own rules about what is hidden from this person before you show anything.
 
+## `linked.items`: an interface consumed by action
+
+Status: v1, 2026-12. For app authors: [developer/linked-items.md](../developer/linked-items.md); the design is [design/item-links.md](design/item-links.md) and the parsers are `@mini/sdk/linked`. It works as `kept.items` below does: an app declares it and answers one read-only worker action, `<ns>.linked.items.v1`, which says what the items of some keys are called. Platform tools is the one consumer, with `actions.invoke` narrowed to `*.linked.items.v1`. An app that is absent, off, slow or refuses costs the rows of its own items and nothing else.
+
 ## `kept.items`: an interface consumed by action
 
 Status: v1, 2026-12. The full page for app authors is [developer/kept-items.md](../developer/kept-items.md); the shapes and parsers are `@mini/sdk/kept`.
@@ -323,7 +327,7 @@ count comes back.
 
 ## `coding.lastrun`: a frame link for the errors of the last run
 
-Status: v1.2, 2026-12, part of "Errors from your last run, in the code" (Labs) and of "From your work" in the Agent. The shapes and
+Status: v1.3, 2026-12, part of "Errors from your last run, in the code" (Labs) and of "From your work" in the Agent. The shapes and
 parsers are `@mini/sdk/last-run` (`sdk/js/src/lastRun.ts`). Terminal provides it. The Editor consumes it, `optional`, only while its
 switch `labsRunErrors` is on; the Agent, `optional`, only while its Add menu is open. Terminal refuses any other consumer (`refused`). It follows its sessions for it only while the link is open: with nobody there it
 reads nothing and loads nothing, and the state it leaves behind is `{ v: 1, run: null }`.
@@ -347,7 +351,29 @@ runner's own count. `list` holds at most 40 tests that failed, `name` being the 
 after only those ran again (or the whole command) and passed, the same tests with `passed`. `whole` names files of which every test ran,
 so one that is not in `list` passed; it is empty whenever the list is not complete. A test whose file is not known by its full path is
 left out. The Editor keeps asking for `^1.0.0`: without the field it shows no results beside tests. An older Editor ignores the field.
+1.3 adds errors of a command that keeps running (`apps/terminal/src/serverErrors.ts`: Vite, Next, webpack, esbuild, Node, nodemon, tsx,
+uvicorn, Flask, Django, Rails, Go and cargo watch): a run with `watching`, `exit: 1`, no `tries` or `left`, and `server: true` when the
+command said where it serves. `endedAt - took` is when the program last took in the files, so a file written after that is another text.
+When the errors go, the state is the run told before them, or `null`. The call `dismiss` with `{ id }`, the Editor's alone, says that the
+person has seen them. An older Editor shows such a run as one of a watch mode.
+1.3 also adds the call, `ended` with `{ command, cwd, exit, endedAt }`, from the Editor alone, about a command it ran itself ("Run and fix").
+It runs nothing. While "What to do after a command fails" is on in Terminal, a pass has Terminal remember how the project's files are
+(`apps/terminal/src/since`), and a failure is answered with `{ passedAt, changed, since? }`: when the command last passed, in either
+app, how many files are different since (`null`: not known), and those files as `show.changes` takes them (`@mini/sdk/since-pass`).
+Anything else is answered with `null` (an older Terminal: `{ ok: false }`), and nothing is said.
 `ui/shell/src/state/lastRunMixed.test.ts` runs the real broker with both sides of the shapes.
+
+## `coding.values`: a frame link for the values that added lines print
+
+Status: v1.0, 2026-12, part of "See a value when it runs" (Labs, `labsSeeValue` in the Editor). The shapes and parsers are
+`@mini/sdk/shown-values` (`sdk/js/src/shownValues.ts`). Terminal provides it; the Editor consumes it, `optional`, only while its switch is
+on, and Terminal refuses any other consumer. While nobody is there Terminal reads and loads nothing for it.
+A line that the Editor added prints `mini:` with four letters or digits, and a value. Terminal reads finished lines from its own screen
+and publishes `{ v: 1, runs, places }`, at most every 300 ms: the last four commands, and for each mark the newest run that printed it,
+how often it did, and the last value. The marks are the whole address. What a program prints names no file and no line, so all it can do
+is put words beside a line that already holds that mark. At most 200 places, 20 values each, 300 characters a value, shorter where many
+places share the 8 KB of a state. What looks like a secret is covered before it is published. One call, `list` with `{ id, run }`, answers
+`{ ok: true, values }`, newest first. Nothing is kept on disk.
 
 ## `editor.front`: a frame link for the file in front in the Editor
 
@@ -413,6 +439,20 @@ calls. A consumer takes the first state after the link comes up as where the cou
 the consumer began to listen. With several views of the Editor open, the link holds one of them. No provider or `down`: Terminal still
 has the host's watch on the command's own folder, and the Browser refreshes nothing.
 
+## `editor.camein`: a frame link for how much came in with a pull
+
+Status: v1.0, 2026-12, part of "What came in after a pull" (Labs, `labsAfterPull` in Terminal). The shapes, the parsers and the one call
+are `@mini/sdk/came-in` (`sdk/js/src/cameIn.ts`). The Editor provides it (`apps/editor/src/camein/`), because it may read git and
+Terminal may not; Terminal consumes it, `optional`, once after a pull, a merge or a change of branch, and the Editor refuses any other
+consumer. No state. The call `between` takes `{ folder, from, to, tip?, paths, examples }`: the repository, the two commits, and what
+Terminal wants to know about (at most 40 paths and 4 lists of settings such as `.env.example`). The answer is
+`{ files, commits, changed, names }`: how many files differ, how many commits came in (`null` when there are too many to count), which of
+the paths differ, and which setting names are new in the lists. Never a line of a file or a value. No provider or `down`: Terminal says
+only what git printed itself, and offers what the files on disk say.
+
+"See them" is the intent `show.changes` with `between: { folder, from, to, tip? }`, which the Editor shows read only, and `open.file`
+with `settings: { example, names? }` opens the person's `.env` with the names that are missing in it.
+
 ## `coding.site`: a frame link for the page a command serves
 
 Status: v1.0, 2026-12. The shapes and parsers are `@mini/sdk/coding-site` (`sdk/js/src/codingSite.ts`). Terminal provides it
@@ -421,6 +461,40 @@ other consumer. The state is `{ v: 1, site: { url, label } | null }`: the addres
 Terminal's bar shows as "Running at localhost:5173" already. Only this computer's own names count (`localhost`, `*.localhost`,
 `127.x.x.x`, `[::1]`), and an address with a sign-in, a query or a part after `#` is never told, since those can carry a key. When
 several sessions serve, the one in front is told of. No calls, and nobody checks that the server answers. No provider or `down`: no row.
+
+## `coding.page`: a frame link for the page being built
+Status: v1.1, 2026-12 (1.1 added what a save changed), part of "Your page, checked as you save" (Labs). The shapes and parsers are `@mini/sdk/site`
+(`sdk/js/src/site.ts`). The Browser provides it, the Editor consumes it, `optional`, only while its switch `labsYourPage` is on; the
+Browser refuses any other consumer (`refused`). No page is read and nothing is loaded for it until the link is open.
+The state is `{ v: 1, sites }`: at most four pages served from this computer that are open in the Browser, the one used last first.
+Never a private tab, an agent's tab or a page from anywhere else. Each has its tab's id, its host and path (never what follows a
+`?`), when it last loaded or took in new code (`at`), and the errors it has had since then: the words, without a stack and with
+what looks like a secret covered, and the file and line they come from, as the page's own server says through its source maps. At
+most 20 errors with 200 characters each, fewer where 8 KB would not hold them; `total` counts all.
+Two calls. `check` with `{ save, files }` says that these files were just written: the Browser looks whether each page took them in
+by itself, loads a page again that uses one of them and does not, and says what became of it in `after: { save, what }` (`updated`,
+`loaded`, `same`, or `waits` when something is typed into the page, which is then left as it is). `show` with `{ id }` brings that
+tab forward. Both answer `{ ok }` at once; nothing of the page is in the answer. No provider, `down` or a timeout: the Editor shows
+nothing.
+Two more since 1.1. `before` (no arguments) says that the person began to change a file: the Browser takes a picture of the page used
+last and keeps it in memory. After the next save that a page takes in, `after.look` says whether it looks otherwise (`changed` or
+`same`; what moves by itself is left out), and `after.sight` that the page was in sight, where the Browser then rings the part on the
+page itself. `picture` with `{ id }` answers that part before and after as two small pictures (`parseSitePicture`), or `{ ok: false }`.
+A provider of 1.0 does not know them, answers `{ ok: false }` and sends no `look`: the Editor then shows words only. `ui/shell/src/state/siteMixed.test.ts` runs the real broker with both sides of the shapes.
+
+## `coding.look`: a frame link for what the Agent did to the page being built
+
+Status: v1.0, 2026-12, part of "Your page after a change" (Labs). The shapes and parsers are `@mini/sdk/page-look`
+(`sdk/js/src/pageLook.ts`). The Browser provides it, the Agent consumes it, `optional`, only while its switch `labsPageAfter` is on;
+any other consumer is `refused`. It is for the person's eyes: the Agent's window draws it, and neither a model nor a tool gets it.
+`hold` with `{ key }` (a run's id) says that a run begins: the Browser keeps in memory how the two pages from this computer used
+last look. `turn` with `{ key, files }` says that it ended and wrote these files: each page that took the code in, by itself or by
+being loaded again (never one with something typed into it), is compared. `picture` with `{ key }` answers the part that is otherwise
+before and after, and `show` brings the page forward. The state is `{ v: 1, looks }`, one for each key that has something to say:
+`key`, `address` (host and path), `look` (`changed` or `same`), `errors` (a count, never their words) and `at`. Six keys are kept, those that
+say something longest, and all of it goes when the Agent closes the link. Private tabs, agents' tabs and pages from anywhere else are never in it. A page
+that did not take the code in is not spoken of. No provider, `down` or a timeout: the Agent shows nothing.
+`ui/shell/src/state/lookMixed.test.ts` runs the real broker with both sides of the shapes.
 
 ## `work.cards`: a frame link for the cards a session has now
 
@@ -472,6 +546,40 @@ Builder keeps, on its device, which app each session builds (by the session's ti
 session never goes into another session's app; a session it does not know gets a new app. While the person at Builder has a yes to
 give, `doing` says "Waiting for a yes in Builder". A turn that was going when Builder closed or loaded again is published once as
 `stopped`, 15 seconds after it was last seen going, so the session does not wait on it.
+
+## Taking files dropped on your app
+
+A person can drag files out of Files and drop them on another app that is open beside it (Labs, "Drag a file into another app"). To
+take them, say so while what your view shows can hold a file, and stop when it cannot. That is all: Mini draws the drop area, says
+in its own words what will happen, offers the same row in Files' menu for people without a mouse, and calls you once, on the drop.
+
+```tsx
+useEffect(() => {
+  if (!board) return;                                        // nothing open: the pointer says no by itself
+  return mini.files.take({
+    says: "board",                                           // "Add to this board"
+    accept: ["picture", ".csv"],                             // left out: any file, no folder
+    onFiles: ({ files, at }) => {                            // [{ path: "Trip/sea.png", name: "sea.png", kind: "picture" }]
+      if (shared) return { ok: false, reason: "Other people see this board, so your file was not added to it." };
+      place(files, at);                                      // `at`: where they were let go, in your view; none from the menu
+      return { ok: true };
+    },
+  });
+}, [board?.id]);
+```
+
+* **You get a path, not the file.** Read it with what your app may read already (`host.fs` with `${workspace}`, or `files.picture.read.v1`
+  for a picture), when you need it. Do not ask for a new capability for this, and do not copy a file that is in the workspace already:
+  keep its path. An app that cannot read the workspace folder answers with a plain sentence.
+* **A path is the person's own business.** It must never reach a shared board, a shared note or a room. Refuse in one sentence, or keep
+  the name alone. `linkedFile` and `withoutFilePlaces` in `apps/notes/src/files/model.ts` show both ways.
+* **Offer Undo** for what you added, and say what you did; the shell only speaks for you when you answer `{ ok: false, reason }`.
+* **An app that opens files** with an `open.file` intent in its manifest gets "Open here" with no code at all.
+* `says` can be "note", "message", "board", "card", "event" or "here". A new kind of place is a new word in `sdk/types/fileDrop.ts`
+  and its label in `ui/shell/src/state/fileCarry.ts`, so that every app says the same thing in the same way.
+* Try it in a test without a drag: keep what you pass to `mini.files.take` and call its `onFiles` (`apps/notes/test/file-drop.ui.test.tsx`).
+
+The wire is CONTRACT § 5, "Files dropped on a view".
 
 ## Adding an integration
 

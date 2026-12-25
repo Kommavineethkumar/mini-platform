@@ -2,9 +2,9 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.remote",
   "name": "Remote",
-  "version": "1.24.0",
+  "version": "1.28.0",
   "publisher": { "id": "mini", "name": "Mini" },
-  "description": "A Touch Bar and control deck for the app you are using: run its quick actions, answer what needs you, follow live activity, and pair a phone to control Mini from anywhere.",
+  "description": "Buttons for the app you are using, in a bar under your work: run its quick actions, answer what needs you, follow live activity, and connect a phone to control Mini from anywhere.",
   "icon": "icon.svg",
   "category": "productivity",
   "entry": { "ui": "ui/index.html", "worker": "worker.js" },
@@ -127,11 +127,11 @@
     }
   ],
   "settings": [
-    { "key": "followActiveByDefault", "type": "boolean", "title": "Follow active app automatically", "description": "Remote's Touch Bar shows the app you are using. Turn off to keep it on the app you chose last.", "default": true },
+    { "key": "followActiveByDefault", "type": "boolean", "title": "Follow active app automatically", "description": "Remote shows the app you are using. Turn off to keep it on the app you chose last.", "default": true },
     { "key": "showTopbarActivities", "type": "boolean", "title": "Show top-bar alerts & activities", "description": "Show live activities and status items from the top bar in Remote.", "default": true },
-    { "key": "hapticFeedback", "type": "boolean", "title": "Haptic feedback on mobile", "description": "Vibrate briefly when you tap a control on a paired phone.", "default": true },
-    { "key": "requestDetails", "type": "boolean", "title": "Show request details on a paired phone", "description": "Turn off and the phone says only that something needs you. Review asks for Face ID or your fingerprint before it shows what the request does.", "default": true },
-    { "key": "labsPocket", "type": "boolean", "title": "Labs: Phone button for commands", "description": "On a phone, one button under your thumb fans out the commands you most likely want next for the app Remote follows, on an arc; the last stop searches every command the bar offers. It mirrors for a left hand and can dock to the bar. It runs only what the bar already offers. Off by default; also in Settings › Labs.", "default": false }
+    { "key": "hapticFeedback", "type": "boolean", "title": "Haptic feedback on mobile", "description": "Vibrate briefly when you tap a control on a connected phone.", "default": true },
+    { "key": "requestDetails", "type": "boolean", "title": "Show request details on a connected phone", "description": "Turn off and the phone says only that something needs you. Review asks for Face ID or your fingerprint before it shows what the request does.", "default": true },
+    { "key": "labsPocket", "type": "boolean", "title": "Labs: Phone button for commands", "description": "On a phone, one button under your thumb fans out the commands you most likely want next for the app Remote follows, on an arc; the last stop searches every command the bar offers. It mirrors for a left hand and can dock to the bar. It runs only what the bar already offers. Off by default; also in Settings › Advanced › Labs.", "default": false }
   ],
   "roles": ["desktop", "server"],
   "minHost": "0.1.0"

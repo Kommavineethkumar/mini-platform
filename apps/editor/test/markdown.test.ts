@@ -50,8 +50,8 @@ describe("renderMarkdown", () => {
 
   it("shows raw HTML as text, never as markup", () => {
     const [p] = renderMarkdown("<script>alert(1)</script> <img src=x onerror=alert(1)>");
-    expect(p!.type).toBe("p");
-    expect(p!.props.children).toEqual(["<script>alert(1)</script> <img src=x onerror=alert(1)>"]);
+    expect(p.type).toBe("p");
+    expect(p.props.children).toEqual(["<script>alert(1)</script> <img src=x onerror=alert(1)>"]);
     expect(JSON.stringify(renderMarkdown("<b onclick=x>hi</b>\n\n[x](javascript:alert(1))"))).not.toContain("dangerouslySetInnerHTML");
   });
 
@@ -83,7 +83,7 @@ describe("renderMarkdown", () => {
   it("hands a clicked link to onLink instead of following it", () => {
     const onLink = vi.fn(), preventDefault = vi.fn();
     const [p] = renderMarkdown("[x](https://e.com)", { onLink });
-    const a = (p!.props.children as VNode<{ onClick(e: unknown): void; rel: string }>[])[0]!;
+    const a = (p.props.children as VNode<{ onClick(e: unknown): void; rel: string }>[])[0];
     a.props.onClick({ preventDefault });
     expect(preventDefault).toHaveBeenCalled();
     expect(onLink).toHaveBeenCalledWith("https://e.com");

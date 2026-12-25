@@ -41,12 +41,19 @@ export function VisualStudio({
   const [zoom, setZoom] = useState(100);
   const [projects, setProjects] = useState<ProjectInfo[]>([]);
   const [error, setError] = useState("");
+  // What just happened on the canvas, for a person who hears the page instead of seeing it.
+  const [said, setSaid] = useState("");
   const [prompt, setPrompt] = useState("");
   const [pan, setPan] = useState(false);
   // BLD-06: the generated code beside the canvas, and which of its files is shown.
   const [showCode, setShowCode] = useState(false);
   const [codeFile, setCodeFile] = useState(0);
   const drag = useRef<string | null>(null);
+  /** A block is picked up. It carries its id: the web view on Linux ends a drag that carries nothing, so its drop never comes. */
+  const hold = (e: DragEvent, id: string) => {
+    drag.current = id;
+    e.dataTransfer?.setData("text/mini-block-id", id);
+  };
   const viewport = useRef<HTMLDivElement>(null);
   const center = useRef<HTMLDivElement>(null);
   const panCleanup = useRef<() => void>(() => {});
@@ -77,6 +84,7 @@ export function VisualStudio({
     const next = block(kind);
     change({ blocks: [...visual.blocks, next] });
     select(next.id);
+    setSaid(`${kind} added, ${visual.blocks.length + 1} of ${visual.blocks.length + 1}`);
   };
   // Moving a block takes it out of the page and puts it back, and the keyboard is lost on the way: it goes back to where it was.
   // A removed block hands it to the block that took its place.
@@ -98,9 +106,10 @@ export function VisualStudio({
     const from = next.findIndex((b) => b.id === id);
     if (from < 0) return;
     const [item] = next.splice(from, 1);
-    next.splice(Math.max(0, to), 0, item!);
+    next.splice(Math.max(0, to), 0, item);
     moved.current = document.activeElement;
     change({ blocks: next });
+    setSaid(`${item!.kind} is now ${next.indexOf(item!) + 1} of ${next.length}`);
   };
   const start = (intent: VisualProject["intent"]) => {
     const next =
@@ -229,6 +238,8 @@ export function VisualStudio({
         </div>
       </form>
       {error && <p role="alert">{error}</p>}
+      <p class="sr" role="status" aria-live="polite">{said}</p>
+      <p class="sr" id="studio-block-keys">Press Enter to choose this block. Press Alt with the up or down arrow to move it.</p>
       <div class="studio-panes">
         <aside class="studio-left" aria-label="Layers and blocks">
           <h3>Templates</h3>
@@ -242,8 +253,9 @@ export function VisualStudio({
                     block(i === 0 ? "Metric" : i === 1 ? "List" : "Card"),
                     block("Button"),
                   ];
-                  blocks[0]!.text = title;
+                  blocks[0].text = title;
                   change({ blocks });
+                  setSaid(`${title} is on the canvas, ${blocks.length} blocks`);
                 }}
               >
                 <Icon name="grid" size={14} />
@@ -273,9 +285,7 @@ export function VisualStudio({
                 <button type="button"
                   draggable
                   aria-pressed={selected === b.id}
-                  onDragStart={() => {
-                    drag.current = b.id;
-                  }}
+                  onDragStart={(e) => hold(e, b.id)}
                   onDragOver={(e) => e.preventDefault()}
                   onDrop={(e) => {
                     e.preventDefault();
@@ -450,6 +460,7 @@ export function VisualStudio({
                     tabIndex={0}
                     role="group"
                     aria-label={`${b.kind}: ${b.text}`}
+                    aria-describedby="studio-block-keys"
                     class={`canvas-block kind-${b.kind.toLowerCase().replace(/ /g, "-")}${selected === b.id ? " selected" : ""}`}
                     style={{
                       padding: b.padding,
@@ -457,9 +468,7 @@ export function VisualStudio({
                       borderColor: selected === b.id ? b.color : undefined,
                     }}
                     draggable={!pan}
-                    onDragStart={() => {
-                      drag.current = b.id;
-                    }}
+                    onDragStart={(e) => hold(e, b.id)}
                     onDragOver={(e) => e.preventDefault()}
                     onDrop={(e) => {
                       e.stopPropagation();
@@ -549,6 +558,7 @@ export function VisualStudio({
           onRemove={() => {
             removed.current = visual.blocks.findIndex((b) => b.id === selected);
             change({ blocks: visual.blocks.filter((b) => b.id !== selected) });
+            if (current) setSaid(`${current.kind} removed`);
             select(null);
           }}
         />

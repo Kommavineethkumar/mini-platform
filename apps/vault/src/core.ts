@@ -3,9 +3,44 @@ import { WORDS } from "./wordlist";
 export interface Item { id: string; kind: string; name: string; site?: string; username?: string; hasTotp: boolean; /** Unix ms of the last change to anything on it. */ updatedAt?: number }
 export type Filter = "all" | "login" | "api_key" | "note" | "totp" | "old";
 const passes = (item: Item, filter: Filter): boolean => filter === "all" || (filter === "totp" ? item.hasTotp : filter === "old" ? isOldLogin(item) : item.kind === filter);
+const matchesQuery = (item: Item, q: string): boolean => {
+  if (!q) return true;
+  if (item.name.toLocaleLowerCase().includes(q)) return true;
+  if (item.site?.toLocaleLowerCase().includes(q)) return true;
+  if (item.username?.toLocaleLowerCase().includes(q)) return true;
+  return false;
+};
 export function filterItems(items: Item[], query: string, filter: Filter): Item[] {
   const q = query.trim().toLocaleLowerCase();
-  return items.filter(item => passes(item, filter) && [item.name, item.site, item.username].some(value => value?.toLocaleLowerCase().includes(q)));
+  const out: Item[] = [];
+  for (let i = 0; i < items.length; i++) {
+    const item = items[i];
+    if (passes(item, filter) && matchesQuery(item, q)) out.push(item);
+  }
+  return out;
+}
+/** Single-pass counts for every requested chip under `query`. */
+export function countFilterChips(items: Item[], query: string, chips: readonly Filter[]): Partial<Record<Filter, number>> {
+  const counts: Partial<Record<Filter, number>> = {};
+  for (let i = 0; i < chips.length; i++) counts[chips[i]] = 0;
+  const q = query.trim().toLocaleLowerCase();
+  const wantAll = counts.all !== undefined;
+  const wantLogin = counts.login !== undefined;
+  const wantApiKey = counts.api_key !== undefined;
+  const wantNote = counts.note !== undefined;
+  const wantTotp = counts.totp !== undefined;
+  const wantOld = counts.old !== undefined;
+  for (let i = 0; i < items.length; i++) {
+    const item = items[i];
+    if (!matchesQuery(item, q)) continue;
+    if (wantAll) counts.all!++;
+    if (wantLogin && item.kind === "login") counts.login!++;
+    else if (wantApiKey && item.kind === "api_key") counts.api_key!++;
+    else if (wantNote && item.kind === "note") counts.note!++;
+    if (wantTotp && item.hasTotp) counts.totp!++;
+    if (wantOld && isOldLogin(item)) counts.old!++;
+  }
+  return counts;
 }
 
 /** "Nothing matches “bank”", "No API keys match “bank”", "No 2FA items yet": says what was looked for, in plain words. */
@@ -23,6 +58,12 @@ export function siteLabel(site: string): string {
     const host = new URL(site.trim()).hostname;
     return host ? host.replace(/^www\./, "") : site;
   } catch { return site; }
+}
+/** The line under a name in the list: the site, or for a login named after its site the username, which the name does not say. */
+export function itemLine(item: Pick<Item, "name" | "site" | "username" | "kind">): string {
+  const site = item.site ? siteLabel(item.site) : "";
+  if (item.kind === "login" && site && item.name.toLowerCase() === site.toLowerCase()) return item.username || kindLabel(item.kind);
+  return site || item.username || (item.kind === "login" ? kindLabel(item.kind) : "");
 }
 /** The address Open site goes to: a web page only, "github.com" as https. Null for anything else a site field can hold. */
 export function siteUrl(site: string | undefined): string | null {
@@ -53,11 +94,25 @@ const filterOrder: Filter[] = ["login", "api_key", "note", "totp", "old"];
 // A chip is offered only when it would split the list (some items match, not all); the chosen one always stays. "old" also
 // shows when every login is: it is there to say so.
 export function visibleFilters(items: Item[], selected: Filter): Filter[] {
-  return ["all", ...filterOrder.filter(f => {
-    if (f === selected) return true;
-    const n = items.filter(item => passes(item, f)).length;
-    return n > 0 && (f === "old" || n < items.length);
-  })];
+  const total = items.length;
+  let login = 0, apiKey = 0, note = 0, totp = 0, old = 0;
+  for (let i = 0; i < total; i++) {
+    const item = items[i];
+    if (item.kind === "login") login++;
+    else if (item.kind === "api_key") apiKey++;
+    else if (item.kind === "note") note++;
+    if (item.hasTotp) totp++;
+    if (isOldLogin(item)) old++;
+  }
+  const byFilter: Record<Exclude<Filter, "all">, number> = { login, api_key: apiKey, note, totp, old };
+  const out: Filter[] = ["all"];
+  for (let i = 0; i < filterOrder.length; i++) {
+    const f = filterOrder[i] as Exclude<Filter, "all">;
+    if (f === selected) { out.push(f); continue; }
+    const n = byFilter[f];
+    if (n > 0 && (f === "old" || n < total)) out.push(f);
+  }
+  return out;
 }
 export const groups = { lower: "abcdefghijklmnopqrstuvwxyz", upper: "ABCDEFGHIJKLMNOPQRSTUVWXYZ", digits: "0123456789", symbols: "!@#$%^&*()-_=+" };
 export type Group = keyof typeof groups;

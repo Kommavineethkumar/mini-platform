@@ -24,8 +24,9 @@ import { createMini, type Mini } from "../../sdk/js/src/mini";
 const ROOT = resolve(import.meta.dirname, "../..");
 type Person = string | {
   name: string;
-  /** Their role in the workspace and the project; "member" when left out. A workspace admin manages the project. */
-  role?: "viewer" | "guest" | "member" | "admin";
+  /** Their role in the workspace and the project; "member" when left out. A workspace admin manages the project. An "org-admin" runs
+   *  the whole organisation: only they may invite somebody. */
+  role?: "viewer" | "guest" | "member" | "admin" | "org-admin";
   /** In another workspace of the same organisation, and not in the team's. */
   elsewhere?: true;
   /** Their Mini is the real window, not a headless host (`tools/team-window.ts`). Linux, on the display of DISPLAY. */
@@ -52,7 +53,7 @@ export async function until<T>(what: string, read: () => T | Promise<T>, ms = 15
 }
 /** One person's way to the Portal, which can be cut and mended: `cut` is what a lost network looks like from their computer. */
 async function wayTo(portal: string) {
-  const target = Number(new URL(portal).port), port = await freePort(), open = new Set<Socket>();
+  const target = Number(new URL(portal).port), open = new Set<Socket>();
   const keep = (s: Socket) => { open.add(s); s.on("error", () => s.destroy()); s.once("close", () => open.delete(s)); };
   const server = createServer(near => {
     const far = connect(target, "127.0.0.1");
@@ -60,7 +61,8 @@ async function wayTo(portal: string) {
     near.pipe(far); far.pipe(near);
     near.once("close", () => far.destroy()); far.once("close", () => near.destroy());
   });
-  const mend = () => new Promise<void>((ok, no) => { if (server.listening) return ok(); server.once("error", no); server.listen(port, "127.0.0.1", () => { server.off("error", no); ok(); }); });
+  let port = 0;
+  const mend = () => new Promise<void>((ok, no) => { if (server.listening) return ok(); server.once("error", no); server.listen(port, "127.0.0.1", () => { server.off("error", no); ({ port } = server.address() as { port: number }); ok(); }); });
   const cut = () => new Promise<void>(ok => { if (!server.listening) return ok(); server.close(() => ok()); for (const s of open) s.destroy(); });
   await mend();
   return { url: `http://127.0.0.1:${port}`, cut, mend };
@@ -136,11 +138,12 @@ export async function team({ people, apps, project }: { people: Person[]; apps: 
     const elsewhereId = () => (other ??= admin("POST", `/orgs/${org}/workspaces`, { name: "Elsewhere" }).then((r: Json) => r.workspace.id as string));
     const join1 = async (who: Person) => {
       const { name, role, elsewhere, window }: Exclude<Person, string> = typeof who === "string" ? { name: who } : who;
-      // A guest is one in the whole organisation; the other roles are the workspace's own.
-      const guest = role === "guest", workspaceRole = guest ? undefined : role;
+      // A guest or an "org-admin" is one in the whole organisation; the other roles are the workspace's own.
+      const guest = role === "guest", orgRole = guest ? "guest" : role === "org-admin" ? "admin" : "member";
+      const workspaceRole = guest ? undefined : role === "org-admin" ? "admin" : role;
       const workspace = elsewhere ? await elsewhereId() : team1, projectId = elsewhere ? undefined : teamProject;
       const email = `${name.toLowerCase()}@e2e.test`, secret = password();
-      const inviteToken: string = (await admin("POST", `/orgs/${org}/invites`, { email, role: guest ? "guest" : "member", workspaceIds: [workspace] })).token;
+      const inviteToken: string = (await admin("POST", `/orgs/${org}/invites`, { email, role: orgRole, workspaceIds: [workspace] })).token;
       const home = join(tmp, name), profile = join(home, "profile");
       let url: string, shell: string;
       if (window) {
@@ -154,10 +157,9 @@ export async function team({ people, apps, project }: { people: Person[]; apps: 
         }, 30000);
         url = `http://127.0.0.1:${run.port}`; shell = run.shellToken;
       } else {
-        const port = await freePort();
-        url = `http://127.0.0.1:${port}`;
-        const host = mini(["serve", "--dev", "--port", String(port), "--profile", profile], home);
-        await until(`${name}'s Mini`, () => /Mini host running/.test(host.text), 30000);
+        const host = mini(["serve", "--dev", "--port", String(await freePort()), "--profile", profile], home);
+        // Taken in the meantime by somebody else's Mini, it picks the next free one: the one it says is the person's own.
+        url = await until(`${name}'s Mini`, () => /Mini host running at (http:\/\/[\d.]+:\d+)/.exec(host.text)?.[1], 30000);
         shell = (await json("GET", `${url}/api/v1/dev/shell-token`, null)).token;
       }
       const call = (method: string, path: string, body?: unknown) => json(method, `${url}/api/v1${path}`, shell, body);
@@ -167,13 +169,13 @@ export async function team({ people, apps, project }: { people: Person[]; apps: 
       const member = (await admin("GET", `/orgs/${org}/members`)).members.find((m: Json) => (m.email ?? m.user?.email) === email);
       const id: string = member.userId ?? member.user?.id ?? member.id;
       if (workspaceRole) await admin("POST", `/workspaces/${workspace}/members`, { userId: id, role: workspaceRole });
-      if (projectId) await admin("POST", `/projects/${projectId}/members`, { userId: id, role: role === "admin" ? "manager" : guest ? "viewer" : role ?? "member" });
+      if (projectId) await admin("POST", `/projects/${projectId}/members`, { userId: id, role: workspaceRole === "admin" ? "manager" : guest ? "viewer" : workspaceRole ?? "member" });
       const context = { account, org, workspace: `${account}/${workspace}`, ...(projectId ? { project: projectId } : {}) };
       /** The tree the shell reads, with the role just given in it. */
       const tree = async (): Promise<ContextsTree> => { await call("POST", `/accounts/${account}/refresh`, {}).catch(() => {}); return call("GET", "/contexts"); };
       await until(`${name}'s workspace`, async () => {
         const o = (await tree()).accounts.find(a => a.id === account)?.orgs.find(x => x.id === org), ws = o?.workspaces.find(w => w.id === context.workspace);
-        return ws && (!guest || o?.role === "guest") && (!workspaceRole || ws.role === workspaceRole) && (!projectId || ws.projects.some(p => p.id === projectId));
+        return ws && (orgRole === "member" || o?.role === orgRole) && (!workspaceRole || ws.role === workspaceRole) && (!projectId || ws.projects.some(p => p.id === projectId));
       }, 30000);
       await call("PUT", "/contexts/active", context);
       // From this binary's own catalogue, as people have them: the host trusts what Mini's own apps say about who writes, and a
@@ -200,6 +202,7 @@ export async function team({ people, apps, project }: { people: Person[]; apps: 
         };
       };
       let views = 0;
+      const tell = new WeakMap<Mini, (m: Record<string, unknown>) => void>();
       return {
         name, id, url, account, context, call, home,
         /** Their network goes away, and comes back. Their own Mini runs on. */
@@ -232,8 +235,11 @@ export async function team({ people, apps, project }: { people: Person[]; apps: 
             },
           } as never);
           await m.ready();
+          tell.set(m, say);
           return m;
         },
+        /** Tells an open view its scope as it is now, as the shell does when a role or a name in it changed. */
+        rescope: async (m: Mini) => { tell.get(m)?.({ type: "collab.scope", scope: await scope() }); },
       };
     };
     const all = await Promise.all(people.map(join1));

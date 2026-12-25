@@ -6,7 +6,8 @@ import { hasDigit, readNumber, readWhen, readYesNo, saysNothing } from "./values
 
 /** A column is numbers (or dates, or yes and no) when nearly all of its filled cells are. */
 const MOSTLY = 0.9;
-const TOP = 6;
+/** Decimals are told apart up to so many: a price of 0.00000012 is no nought. */
+const TOP = 9;
 /** More digits than this are what a sum happened to leave, not how anyone writes. */
 const MOST_USUAL = 4;
 
@@ -21,6 +22,8 @@ export class Tally {
   yes = 0;
   days = 0; months = 0; onlyDay = 0; onlyMonth = 0; timed = 0;
   codes = 0;
+  /** Noughts without a sign, which are as good as any percentage. */
+  noughts = 0;
   /** How many numbers have so many decimals, read each way. */
   readonly pointDecimals = new Int32Array(TOP + 1);
   readonly commaDecimals = new Int32Array(TOP + 1);
@@ -48,6 +51,7 @@ export class Tally {
     if (plain) {
       this.points += way; this.commas += way;
       this.pointDecimals[0] += way; this.commaDecimals[0] += way;
+      if (s === "0") this.noughts += way;
       return;
     }
     if (s.length > 48) return;
@@ -57,6 +61,7 @@ export class Tally {
       if (a) { this.points += way; this.pointDecimals[Math.min(TOP, a.decimals)] += way; if (!b) this.onlyPoint += way; }
       if (b) { this.commas += way; this.commaDecimals[Math.min(TOP, b.decimals)] += way; if (!a) this.onlyComma += way; }
       this.sign(any.sign, any.form, any.before, any.unit, way);
+      if (!any.n && !any.sign) this.noughts += way;
       return;
     }
     const when = readWhen(s);
@@ -73,11 +78,12 @@ export class Tally {
   }
 
   /** A number of a workbook. */
-  number(look: NumberLook, decimals: number, way: 1 | -1 = 1): void {
+  number(look: NumberLook, decimals: number, way: 1 | -1 = 1, nought = false): void {
     this.filled += way; this.asNumber += way; this.points += way; this.commas += way;
     const d = Math.min(TOP, decimals);
     this.pointDecimals[d] += way; this.commaDecimals[d] += way;
     if (look.code) this.codes += way;
+    if (nought && !look.sign) this.noughts += way;
     this.sign(look.sign, look.form, look.before, false, way);
   }
   date(timed: boolean, way: 1 | -1 = 1): void { this.filled += way; this.asNumber += way; this.when(true, true, timed, way); }
@@ -87,7 +93,7 @@ export class Tally {
 
   copy(): Tally {
     const t = new Tally();
-    for (const k of ["filled", "nothing", "points", "commas", "onlyPoint", "onlyComma", "yes", "days", "months", "onlyDay", "onlyMonth", "timed", "codes", "asText", "asNumber", "asYesNo"] as const) t[k] = this[k];
+    for (const k of ["filled", "nothing", "points", "commas", "onlyPoint", "onlyComma", "yes", "days", "months", "onlyDay", "onlyMonth", "timed", "codes", "noughts", "asText", "asNumber", "asYesNo"] as const) t[k] = this[k];
     t.pointDecimals.set(this.pointDecimals); t.commaDecimals.set(this.commaDecimals);
     for (const [k, v] of this.signs) t.signs.set(k, { ...v });
     return t;
@@ -112,8 +118,10 @@ export interface How {
   dayFirst: boolean;
   /** The one unit its numbers may carry. */
   unit: string;
+  /** The few percentages among its amounts are none of them. */
+  noPercent?: boolean;
 }
-export const sameHow = (a: How, b: How): boolean => a.kind === b.kind && a.comma === b.comma && a.dayFirst === b.dayFirst && a.unit === b.unit;
+export const sameHow = (a: How, b: How): boolean => a.kind === b.kind && a.comma === b.comma && a.dayFirst === b.dayFirst && a.unit === b.unit && !a.noPercent === !b.noPercent;
 
 /** What settles "1.234" and "03/04/2026" where a column has no cell that can only be read one way. */
 export interface Habits { comma: boolean; dayFirst: boolean }
@@ -139,18 +147,21 @@ export function settle(name: string, t: Tally, habits: Habits, runs: boolean): {
   const made = (kind: Kind, look: Look, adds: boolean, unit = "", timed = false): { column: Column; how: How } =>
     ({ column: { name, kind, adds, look, ...(timed ? { timed } : {}) }, how: { kind, comma: kind === "number" && comma, dayFirst: kind === "date" && dayFirst, unit } });
   const enough = Math.max(1, (t.filled - t.nothing) * MOSTLY);
-  const signs = [...t.signs].filter(([, v]) => v.n > 0), units = signs.filter(([, v]) => v.unit);
+  // "10%" among a hundred amounts makes no percentages of them, and 10 is not to be added to them either.
+  const all = comma ? t.commas : t.points, percents = t.signs.get("%")?.n ?? 0, noPercent = percents > 0 && all - percents - t.noughts >= enough;
+  const signs = [...t.signs].filter(([k, v]) => v.n > 0 && !(noPercent && k === "%")), units = signs.filter(([, v]) => v.unit);
   // Grams beside kilograms cannot be put on one scale, so cells in several units are words. One unit is an amount.
   const mixed = units.length > 1 || (units.length === 1 && signs.length > 1);
-  const numbers = (comma ? t.commas : t.points) - (mixed ? units.reduce((n, [, v]) => n + v.n, 0) : 0);
+  const numbers = all - (noPercent ? percents : 0) - (mixed ? units.reduce((n, [, v]) => n + v.n, 0) : 0);
   if (numbers >= enough) {
     const left = mixed ? signs.filter(([, v]) => !v.unit) : signs, one = left.length === 1 ? left[0] : undefined;
     const steps = comma ? t.commaDecimals : t.pointDecimals;
     let decimals = 0;
     for (let i = TOP; i > 0; i--) if (steps[i] > 0) { decimals = i; break; }
     const usual = steps.findIndex((n, i) => i > 0 && i <= MOST_USUAL && n * 2 > numbers);
-    return made("number", { prefix: one?.[1].before ? one[1].form : "", suffix: one && !one[1].before ? one[1].form : "", decimals, ...(usual > 0 ? { usual } : {}), percent: one?.[0] === "%" },
+    const { column, how } = made("number", { prefix: one?.[1].before ? one[1].form : "", suffix: one && !one[1].before ? one[1].form : "", decimals, ...(usual > 0 ? { usual } : {}), percent: one?.[0] === "%" },
       left.length < 2 && t.codes * 2 < numbers && !(runs && !one) && !namesThings(name), one?.[1].unit ? one[0] : "");
+    return { column, how: noPercent ? { ...how, noPercent } : how };
   }
   if ((dayFirst ? t.days : t.months) >= enough) return made("date", PLAIN, false, "", t.timed > 0);
   if (t.yes >= enough) return made("yesno", PLAIN, false);
@@ -166,7 +177,7 @@ export function keyOf(cell: string, how: How): number | null {
     if (plainDigits(s)) return Number(s);
     if (!hasDigit(s)) return null;
     const num = readNumber(s, how.comma);
-    return num && (!num.unit || num.sign === how.unit) ? num.n : null;
+    return num && (!num.unit || num.sign === how.unit) && !(how.noPercent && num.sign === "%") ? num.n : null;
   }
   if (how.kind === "yesno") return readYesNo(s);
   const when = hasDigit(s) ? readWhen(s) : null;

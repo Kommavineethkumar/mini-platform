@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  ALERT_GAP_MS, DEFAULT_PREFS, DND_AGAIN_MS, GATHER_MS, isQuietClock, news, noticeText, nothingTold, plan, quietUntil, readPrefs, readTold, summaryClock,
+  ALERT_GAP_MS, DEFAULT_PREFS, DND_AGAIN_MS, GATHER_MS, isQuietClock, markOf, news, noticeText, nothingTold, plan, quietUntil, readPrefs, readTold, summaryClock,
   type Dnd, type Notice, type PageChange, type Told, type UpdatePrefs,
 } from "./updateSummary";
 
@@ -260,4 +260,15 @@ describe("the words", () => {
     expect(text).not.toContain("\n");
     expect([...text].length).toBeLessThanOrEqual(50);
   });
+});
+
+it("keeps a long mark as a short one, and knows words that were told of before marks were short", () => {
+  const long = "The hall opens on Saturday, with the north side for families. ".repeat(4);
+  expect(markOf("Open")).toBe("Open");
+  expect(markOf(long).length).toBeLessThan(40);
+  expect(markOf(long)).toBe(markOf(`${long}`));
+  expect(new Set([long, `${long} `, long.replace("north", "south"), long.replace("hall", "hell")].map(markOf)).size).toBe(4);
+  expect(markOf(markOf(long))).toBe(markOf(long));
+  const c = page("a", { now: markOf(long) }), before = readTold({ v: 1, pages: { a: [{ now: long, at: c.seenAt + MIN }] }, alertAt: 0, slot: 1 }, at(3, "12:00"));
+  expect(news([c], before)).toEqual([]);
 });

@@ -260,7 +260,7 @@ describe("the card", () => {
     act(() => { apps.value = [{ ...(app() as object), manifest: { ...(app() as { manifest: object }).manifest, name: "<b>Acme</b> " + "n".repeat(60) } } as never]; });
     const shown = document.querySelector(".flk-app")!;
     expect(shown.querySelector("b")).toBeNull();
-    expect([...shown.textContent!].length).toBe(40);
+    expect([...shown.textContent].length).toBe(40);
   });
 
   it("sits under whatever head the frame drew: the room above the pane's body, with no classic header", () => {

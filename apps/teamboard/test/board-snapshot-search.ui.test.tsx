@@ -6,9 +6,13 @@ import { Board } from "../src/Board";
 import type { Task } from "../src/core";
 
 const request = vi.hoisted(() => vi.fn());
+const place = vi.hoisted(() => ({ role: "" }));
 vi.mock("@mini/sdk", async (original) => ({ ...(await original<object>()), mini: {
   view: { id: "main" }, kv: { get: async () => undefined }, ui: { toast() {} },
   on: () => () => {}, activeInterval: () => () => {}, portal: { request },
+  get collab() {
+    return place.role ? { teamScope: () => ({ role: place.role, capabilities: { canWrite: false } }), onScope: () => () => {}, room: async () => { throw new Error("no room here"); } } : undefined;
+  },
 } }));
 vi.mock("../src/live", () => ({ useLiveSync: () => false }));
 vi.mock("../src/sidebar", () => ({ syncSidebar: async () => {}, onSidebarActivate: () => () => {} }));
@@ -64,5 +68,31 @@ it("reviews the current query before a large board's visible search has caught u
     await act(() => render(null, root));
     root.remove();
     request.mockReset();
+  }
+});
+
+it("offers Share snapshot to somebody who may only read the board, and not to a guest, whom the Portal takes none from", async () => {
+  const answer = async (_account: string, method: string, path: string) => {
+    if (method === "GET" && path.endsWith("/board")) return {
+      board: { id: "b1", workspaceId: "ws_1", projectId: "prj_1", onboarded: true, columns: [{ id: "todo", name: "To do" }], fields: [] }, tasks: [{ id: "t1", title: "Review release", order: 0, boardId: "b1", workspaceId: "ws_1", projectId: "prj_1", column: "todo", notes: "", assignee: null, assigneeLabel: null, due: null, labels: [], fields: {}, createdBy: { id: "u1", name: "Teammate" }, via: null, createdAt: 1, updatedAt: 1, commentCount: 0 }], people: [], can: { write: false },
+    };
+    throw new Error(`Unexpected fixture request: ${method} ${path}`);
+  };
+  for (const [role, offered] of [["viewer", true], ["guest", false]] as const) {
+    place.role = role; request.mockImplementation(answer);
+    const root = document.createElement("div");
+    document.body.append(root);
+    try {
+      await act(async () => render(<Board ctx={{ account: "acct", org: "acct/org_1", workspace: "acct/ws_1", project: "acct/prj_1" }} />, root));
+      await vi.waitFor(() => expect(root.querySelector(".col")?.getAttribute("aria-label"), root.textContent ?? "").toBe("To do, 1 task"));
+      await act(() => { root.querySelector<HTMLButtonElement>('[data-mini-region="toolbar"] button[aria-label="More"]')?.click(); });
+      const rows = [...document.querySelectorAll('[role="menu"][aria-label="Board actions"] [role="menuitem"]')].map((el) => el.textContent?.trim());
+      expect(rows.length, role).toBeGreaterThan(0);
+      expect(rows.includes("Share snapshot"), role).toBe(offered);
+    } finally {
+      await act(() => render(null, root));
+      root.remove();
+      place.role = ""; request.mockReset();
+    }
   }
 });

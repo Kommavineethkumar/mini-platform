@@ -30,13 +30,13 @@ describe("peers from the desktop's windows push", () => {
     const p = peersFromWindows(list, {}, "main");
     expect(p.map((x) => x.windowId)).toEqual(["win_2", "win_3"]);
     expect(p[0]).toMatchObject({ title: "Agent", runtimeId: "rt_abcdefghij", views: [{ appId: "a", viewId: "main" }, { appId: "b", viewId: "main" }] });
-    expect(p[1]!.title).toBe("c");
+    expect(p[1].title).toBe("c");
   });
   it("a runtime window sees the main window, hidden or not", () => {
     const p = peersFromWindows(list, { mainVisible: false, primary: "win_3" }, "win_2");
     expect(p.map((x) => x.windowId)).toEqual(["main", "win_3"]);
     expect(p[0]).toMatchObject({ main: true, hidden: true, focusedAt: 0 });
-    expect(p[1]!.focusedAt).toBe(1);
+    expect(p[1].focusedAt).toBe(1);
   });
 });
 
@@ -51,9 +51,9 @@ describe("desktop bus", () => {
     const p = bus.send({ to: "win_2", edge: "right", views: [view, view] });
     expect(posted[0]).toMatchObject({ type: "runtime.send", to: "win_2", edge: "right", views: [view, view], closeSource: false });
     expect(bus.receiveSent({ nonce: "other", accepted: [0] })).toBe(false);
-    expect(bus.receiveSent({ nonce: posted[0]!.nonce, accepted: [1, 1, 9, -1, "x"] })).toBe(true);
+    expect(bus.receiveSent({ nonce: posted[0].nonce, accepted: [1, 1, 9, -1, "x"] })).toBe(true);
     expect(await p).toEqual({ accepted: [1] });
-    expect(bus.receiveSent({ nonce: posted[0]!.nonce, accepted: [0] })).toBe(false);
+    expect(bus.receiveSent({ nonce: posted[0].nonce, accepted: [0] })).toBe(false);
   });
   it("says so in plain words when nobody answers", async () => {
     const { bus, timers } = make();

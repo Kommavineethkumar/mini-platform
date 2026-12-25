@@ -48,8 +48,10 @@ export function readPast(text: string, today: string): string | undefined {
   const date = m[1] ?? w[2], month = m[2] ?? w[1], year = m[3] ?? w[3];
   if (!date || !month) return undefined;
   const at = (y: number) => `${y}-${String(MONTH.split("|").indexOf(month) + 1).padStart(2, "0")}-${date.padStart(2, "0")}`;
-  const now = Number(today.slice(0, 4)), day = year ? at(Number(year)) : at(now) <= today ? at(now) : at(now - 1);
-  return isDay(day) && day <= today ? day : undefined;
+  const now = Number(today.slice(0, 4)), days = year ? [at(Number(year))] : [at(now), at(now - 1)];
+  // The last 29 February there was may be up to eight years back.
+  if (!year && days.every((d) => !isDay(d) || d > today)) for (let y = now - 2; y >= now - 8; y--) days.push(at(y));
+  return days.find((d) => isDay(d) && d <= today);
 }
 
 /** What a line says, ready for `chores.add.v1`; null while it holds no name. */

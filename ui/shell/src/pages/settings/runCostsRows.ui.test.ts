@@ -5,22 +5,24 @@ import { resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
-import { api } from "../../api/client";
+import { api, type ModelProvider } from "../../api/client";
 import { AGENT_APP } from "../../state/labs";
 import { apps } from "../../state/store";
 import { libraryFormDefs } from "../library/labKeys";
+import { SETTING_WANTED } from "./SettingsUi";
 import { RunCostsGroup } from "./RunCosts";
-import { RUN_COST_KEYS, limitLine, readAmount, runCosts } from "./runCostsModel";
+import { RUN_COST_KEYS, backupChoices, backupLine, limitLine, readAmount, runCosts } from "./runCostsModel";
 import { searchSettings } from "./search";
 
 let root: HTMLDivElement;
 beforeEach(() => { root = document.createElement("div"); document.body.appendChild(root); apps.value = [{ id: AGENT_APP, enabled: true, manifest: { name: "Agent" } } as never]; });
 afterEach(() => { act(() => render(null, root)); root.remove(); apps.value = []; vi.restoreAllMocks(); });
 const settle = () => act(async () => { await new Promise((r) => setTimeout(r, 10)); });
-const mount = async (saved: Record<string, unknown> = {}) => {
+const SERVICES = [{ id: "anthropic", kind: "anthropic", models: ["claude-opus-5-6"] }, { id: "work", kind: "openai", models: ["gpt-6"] }, { id: "ollama", kind: "ollama", baseUrl: "http://127.0.0.1:11434", models: ["qwen4"] }] as ModelProvider[];
+const mount = async (saved: Record<string, unknown> = {}, providers?: ModelProvider[]) => {
   vi.spyOn(api, "settings").mockResolvedValue(saved);
   const save = vi.spyOn(api, "saveSettings").mockResolvedValue({} as never);
-  act(() => render(h(RunCostsGroup, {}), root));
+  act(() => render(h(RunCostsGroup, { providers }), root));
   await settle();
   return save;
 };
@@ -75,13 +77,37 @@ describe("What a run costs", () => {
   });
 });
 
+describe("If a model is down", () => {
+  it("is a choice only once there are two models, one was chosen, or a search asks for it", async () => {
+    await mount({}, SERVICES.slice(0, 1));
+    expect(root.textContent).not.toContain("Backup model");
+    act(() => { document.dispatchEvent(new CustomEvent(SETTING_WANTED, { detail: "backup-model" })); });
+    expect(root.textContent).toContain("Backup model");
+    act(() => render(null, root));
+    await mount({}, SERVICES);
+    expect(root.textContent).toContain("Backup model");
+    expect(root.textContent).toContain("Mini waits, and asks you before another one goes on.");
+    act(() => render(null, root));
+    await mount({ fallbackModel: "gone::x" }, []);
+    expect(root.textContent).toContain("This model is not there any more.");
+  });
+  it("says where the chat is then sent, and names models as the Agent does", () => {
+    const all = backupChoices(SERVICES);
+    expect(all.map((c) => c.value)).toEqual(["anthropic::claude-opus-5-6", "work::gpt-6", "ollama::qwen4"]);
+    expect(backupLine("work::gpt-6", all)).toContain("The chat is then sent to OpenAI.");
+    expect(backupLine("gpt-6", all)).toContain("The chat is then sent to OpenAI.");
+    expect(backupLine("ollama::qwen4", all)).toContain("It runs on your own computer.");
+    expect(backupLine("ollama::qwen4", backupChoices([{ ...SERVICES[2], baseUrl: "https://ollama.example.com" }]))).toContain("The chat is then sent to ollama.example.com.");
+  });
+});
+
 describe("the pure part", () => {
   it("reads amounts as people write them", () => {
     for (const [text, kept] of [["2", "2"], ["$ 2.50", "2.50"], ["2,5", "2.5"], [".5", "0.5"], ["3.", "3"], ["1 000", "1000"], ["", ""], ["0", "0"], ["-1", undefined], ["1.2.3", undefined], ["1,000", undefined], ["five", undefined]] as const) expect(readAmount(text), text).toBe(kept);
   });
   it("shows a limit the Agent cannot use as none, and says what 0 does", () => {
-    expect(runCosts({ costBudgetUsd: "lots", easySteps: "no" })).toEqual({ costBudgetUsd: "", easySteps: true });
-    expect(runCosts({ costBudgetUsd: 2, easySteps: false })).toEqual({ costBudgetUsd: "2", easySteps: false });
+    expect(runCosts({ costBudgetUsd: "lots", easySteps: "no" })).toEqual({ costBudgetUsd: "", easySteps: true, fallbackModel: "" });
+    expect(runCosts({ costBudgetUsd: 2, easySteps: false })).toEqual({ costBudgetUsd: "2", easySteps: false, fallbackModel: "" });
     expect(limitLine("0")).toContain("cannot use a model");
   });
   it("mirrors the Agent's manifest, whose own page in the Library leaves the two rows out", () => {
@@ -94,6 +120,6 @@ describe("the pure part", () => {
   });
   it("is found by the words people search for", () => {
     const models = [{ value: "models", label: "Models", icon: "cpu" }];
-    for (const [q, row] of [["spending", "run-spending-limit"], ["budget", "run-spending-limit"], ["cheaper model", "run-easy-steps"], ["easy steps", "run-easy-steps"]] as const) expect(searchSettings(models, q)[0], q).toMatchObject({ value: "models", row });
+    for (const [q, row] of [["spending", "run-spending-limit"], ["budget", "run-spending-limit"], ["cheaper model", "run-easy-steps"], ["easy steps", "run-easy-steps"], ["backup model", "backup-model"], ["fallback", "backup-model"], ["model is down", "backup-model"]] as const) expect(searchSettings(models, q)[0], q).toMatchObject({ value: "models", row });
   });
 });

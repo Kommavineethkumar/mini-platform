@@ -73,7 +73,7 @@ export function NameDialog({ title, sub, initialName = "", initialSlug = "", wit
     }
   };
   return (
-    <Dialog title={title} sub={sub} width={460} onClose={dismiss} footer={<><Button disabled={busy} onClick={dismiss}>Cancel</Button><Button kind="primary" disabled={busy || unfinished || !name.trim()} onClick={() => void submit()}>{busy ? "Saving…" : confirmLabel}</Button></>}>
+    <Dialog title={title} sub={sub} width={460} onClose={dismiss} typed={[name, slug]} footer={<><Button disabled={busy} onClick={dismiss}>Cancel</Button><Button kind="primary" disabled={busy || unfinished || !name.trim()} onClick={() => void submit()}>{busy ? "Saving…" : confirmLabel}</Button></>}>
       <Field label="Name" value={name} disabled={busy} autoFocus onEnter={() => void submit()} required invalid={!!err && errAt === "name"} describedBy={errId} {...entry("name")} />
       {withSlug && <Field label="Short name" mono value={slug} disabled={busy} hint="Used in links. Lowercase letters, numbers and dashes." invalid={!!err && errAt === "slug"} describedBy={errId} {...entry("slug")} />}
       {err && <div id={errId} class="hint" role="alert" style={{ color: "var(--danger-ink)" }}>{err}</div>}

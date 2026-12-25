@@ -41,11 +41,11 @@ export interface PaletteCommand {
 const isMac = () => typeof navigator !== "undefined" && /Mac|iPhone|iPad/i.test(navigator.platform || navigator.userAgent || "");
 /** "mod+shift+b" as the person's keyboard writes it. */
 export function keyLabel(keys: string, mac = isMac()): string {
-  return keys.split("+").map((k) => (k === "mod" ? (mac ? "⌘" : "Ctrl") : k === "shift" ? (mac ? "⇧" : "Shift") : k === "alt" ? (mac ? "⌥" : "Alt") : k.length === 1 ? k.toUpperCase() : k[0]!.toUpperCase() + k.slice(1))).join(mac ? "" : "+");
+  return keys.split("+").map((k) => (k === "mod" ? (mac ? "⌘" : "Ctrl") : k === "shift" ? (mac ? "⇧" : "Shift") : k === "alt" ? (mac ? "⌥" : "Alt") : k.length === 1 ? k.toUpperCase() : k[0].toUpperCase() + k.slice(1))).join(mac ? "" : "+");
 }
 
 export const SHORTCUTS: readonly { keys: string; label: string; group: string }[] = [
-  { keys: "mod+k", label: "Open the command palette", group: "Workspace" },
+  { keys: "mod+k", label: "Open the command bar", group: "Workspace" },
   { keys: "mod+/", label: "Show keyboard shortcuts", group: "Workspace" },
   { keys: "mod+i", label: "Show or hide details", group: "Workspace" },
   { keys: "mod+shift+b", label: "Open bot settings", group: "Workspace" },
@@ -57,6 +57,7 @@ export const SHORTCUTS: readonly { keys: string; label: string; group: string }[
   { keys: "mod+alt+up", label: "Previous chat", group: "Chats" },
   { keys: "mod+alt+down", label: "Next chat", group: "Chats" },
   { keys: "f2", label: "Rename the selected chat in the list (or double-click it)", group: "Chats" },
+  { keys: "delete", label: "Delete the selected chat in the list, after asking", group: "Chats" },
   { keys: "mod+shift+o", label: "New chat", group: "Chats" },
   { keys: "mod+shift+x", label: "New chat with its own branch and folder", group: "Chats" },
   { keys: "mod+shift+d", label: "Show the changed files", group: "Workspace" },
@@ -86,7 +87,7 @@ export const SHORTCUTS: readonly { keys: string; label: string; group: string }[
 
 const IMODE_LABEL = { plan: "Plan", review: "Review" } as const;
 const IMODE_ICON = { plan: "list", review: "eye" } as const;
-const MODE_LABEL: Record<Mode, string> = { ask: "Ask", full: "Full", read: "Read" };
+const MODE_LABEL: Record<Mode, string> = { ask: "Ask first", full: "Make changes in Mini", read: "Look only" };
 const FILTERS: [ChatFilter, string][] = [["all", "all chats"], ["bots", "bots"], ["running", "running chats"], ["needs", "chats that need you"], ["unread", "unread chats"], ["kept", "kept answers"]];
 
 /** The open chat out of the app: onto the clipboard, or (with what each run did) into a `.md` file. */
@@ -136,7 +137,7 @@ export function paletteCommands(c: Controller, s: UiState, o: { onTasks?: () => 
   out.push({ id: "inspector.timeline", label: "Show this chat's timeline", group: "Workspace", icon: "history", keys: "mod+shift+l", words: "history events approvals", run: () => c.toggleInspector(true, "timeline") });
   out.push({ id: "chats.import", label: "Import chats from ChatGPT or Claude", group: "Chats", icon: "download", words: "bring history conversations zip openai anthropic", run: () => c.set({ importChats: true }) });
   out.push({ id: "chats.export", label: "Export all chats", group: "Chats", icon: "download", words: "save zip markdown backup download", run: () => c.set({ importChats: true }) });
-  if (c.mini.git) out.push({ id: "chat.worktree", label: "New worktree thread…", group: "Chats", icon: "branch", keys: "mod+shift+x", words: "git branch isolated parallel", run: () => c.set({ worktreeDialog: true }) });
+  if (c.mini.git) out.push({ id: "chat.worktree", label: "New chat with its own branch and folder…", group: "Chats", icon: "branch", keys: "mod+shift+x", words: "git worktree thread branch isolated parallel", run: () => c.set({ worktreeDialog: true }) });
   if (conv?.worktree || c.mini.git) out.push({ id: "terminal.here", label: conv?.worktree ? `Open a terminal in ${conv.worktree.branch}` : "Open a terminal in the workspace", group: "This chat", icon: "term", words: "shell worktree", run: () => c.openTerminalHere() });
   const waitingRequest = c.waitingRequest()?.request;
   if (waitingRequest) out.push({ id: "run.review", label: "Review the request the run is waiting on", group: "Run", icon: "shield", keys: "mod+shift+enter", words: "approve allow permission",
@@ -173,7 +174,7 @@ export function paletteCommands(c: Controller, s: UiState, o: { onTasks?: () => 
     } });
   }
   if (conv) {
-    if (!s.session.running) out.push({ id: "chat.compact", label: "Summarize older messages", group: "This chat", icon: "layers", words: "compact context", run: () => c.compact() });
+    if (!s.session.running) out.push({ id: "chat.compact", label: "Summarise older messages", group: "This chat", icon: "layers", words: "compact context", run: () => c.compact() });
     out.push({ id: "chat.fork", label: "Fork this chat", group: "This chat", icon: "split", words: "copy duplicate", run: () => c.forkChat() });
     if (typeof c.branchCompareChoices === "function" && c.branchCompareChoices().length) out.push({ id: "chat.compare", label: "Compare branches", group: "This chat", icon: "columns", words: "fork side by side diff versions", run: () => c.set({ branchCompare: true }) });
     // Going back in the chat: the list to pick from, undoing the last going back, and saving the point the chat is at now.
@@ -212,7 +213,7 @@ export function paletteCommands(c: Controller, s: UiState, o: { onTasks?: () => 
     if (!s.session.running) for (const x of s.setups ?? []) out.push({ id: `setup.${x.id}`, label: `Use setup: ${x.name}`, group: "Setups", icon: "gear", sub: x.id === s.setup?.id ? "Current" : undefined, words: "profile preset harness", run: () => c.setups.choose(x.id) });
     out.push({ id: "setups.open", label: "Setups…", group: "Setups", icon: "gear", sub: "Saved choices for one kind of work", words: "profile preset harness model limits apps save", run: () => c.setups.open() });
   }
-  if (c.hooks) out.push({ id: "hooks.open", label: "Automatic checks…", group: "Workspace", icon: "shield", sub: "Ask before deleting or sending, and more", words: `hooks rules guard safety log automation ${READY_HOOKS.map((h) => h.words).join(" ")}`, run: () => c.hooks.open() });
+  if (c.hooks) out.push({ id: "hooks.open", label: "Your rules…", group: "Workspace", icon: "shield", sub: "What the agent keeps to in every chat", words: `automatic checks ask before deleting sending hooks house rules never always guard safety log automation ${READY_HOOKS.map((h) => h.words).join(" ")}`, run: () => c.hooks.open() });
   if (conv && !conv.bot && conv.lastRunId && !s.session.running && s.models.length > 1 && typeof c.openModelCheck === "function") out.push({ id: "model.move", label: "Move to another model…", group: "Models", icon: "columns", sub: "Try your last messages on it first", words: "compare check migrate switch upgrade test", run: () => c.openModelCheck() });
   const seen = new Set<string>();
   for (const t of [...(s.templates ?? []), ...BUILTIN_TEMPLATES]) {
@@ -225,6 +226,7 @@ export function paletteCommands(c: Controller, s: UiState, o: { onTasks?: () => 
     out.push({ id: `tpl.${t.name}`, label: `Template: /${t.name}`, group: "Templates", icon: "doc", sub: t.description, run: () => c.set({ prefill: { text: `/${t.name} `, n: (c.state.prefill?.n ?? 0) + 1 } }) });
   }
   // Skills (SRC-21): what "/" lists, each with its description and where it comes from; picking one starts it the same way.
+  if (c.ideas) out.push({ id: "ideas", label: "What the Agent can do", group: "Workspace", icon: "sun", sub: "Things worth asking, and what each one gets you", words: "ideas help examples suggestions what can you do how", run: () => c.ideas.openSheet() });
   out.push({ id: "skills.browse", label: "Browse skills", group: "Skills", icon: "wand", sub: "Try, read, change or turn off a skill", words: "skills try gallery browse edit change customise customize reset read turn off remove delete", run: () => void c.openSkills() });
   if (c.canSaveChatSkill?.()) out.push({ id: "skills.save", label: SAVE_AS_SKILL, group: "Skills", icon: "wand", sub: "Keeps how you wanted this chat's task done, to use again", words: "save skill reuse again teach learn", run: () => void c.saveChatAsSkill() });
   for (const sk of usable(s.skills ?? [])) {
@@ -243,7 +245,7 @@ export function filterCommands(cmds: PaletteCommand[], query: string): PaletteCo
   if (!words.length) return cmds;
   const hay = (x: PaletteCommand) => `${x.label} ${x.group} ${x.words ?? ""} ${x.sub ?? ""}`.toLowerCase();
   const hits = cmds.filter((x) => words.every((w) => hay(x).includes(w)));
-  const first = words[0]!;
+  const first = words[0];
   // A match at the start of the label comes first.
   return [...hits.filter((x) => x.label.toLowerCase().startsWith(first)), ...hits.filter((x) => !x.label.toLowerCase().startsWith(first))];
 }
@@ -277,7 +279,7 @@ function PaletteDialog({ c, s, onTasks }: { c: Controller; s: UiState; onTasks?:
   let group = "";
   return (
     <div class="ag-palette-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) close(); }}>
-      <div ref={ref} class="ag-palette" role="dialog" aria-modal="true" aria-label="Command palette">
+      <div ref={ref} class="ag-palette" role="dialog" aria-modal="true" aria-label="Command bar">
         <input ref={input} class="ag-palette-input" type="text" role="combobox" aria-expanded="true" aria-controls="ag-palette-list" aria-autocomplete="list" aria-label="Search commands, chats, bots and skills"
           aria-activedescendant={list[active] ? `ag-pal-${active}` : undefined} placeholder="Search commands, chats, bots and skills" value={q} autoComplete="off" spellcheck={false}
           onInput={(e) => { setQ(e.currentTarget.value); setSel(); }}

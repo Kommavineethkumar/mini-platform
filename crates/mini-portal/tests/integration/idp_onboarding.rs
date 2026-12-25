@@ -208,8 +208,8 @@ fn owners_and_admins_are_kept_and_the_preview_says_why() {
     assert!(text.contains("org admin") && text.contains("org owner"), "{text}");
 
     apply(&p, &c, "o2", json!({"eng": []}));
-    assert_eq!(org_role(&p, &c, &ada_id).as_deref(), Some("admin"), "the admin stays in the organization");
-    assert_eq!(org_role(&p, &c, &owner_id).as_deref(), Some("owner"), "the owner stays in the organization");
+    assert_eq!(org_role(&p, &c, &ada_id).as_deref(), Some("admin"), "the admin stays in the organisation");
+    assert_eq!(org_role(&p, &c, &owner_id).as_deref(), Some("owner"), "the owner stays in the organisation");
     assert_eq!(p.get(&format!("/orgs/{}", c.w.org), &ada).0, 200);
 }
 
@@ -250,7 +250,7 @@ fn a_missing_claim_never_widens_a_role() {
     assert!(r["gain"].as_array().unwrap().is_empty() && r["lose"].as_array().unwrap().is_empty() && r["change"].as_array().unwrap().is_empty(), "{r}");
     assert_eq!(r["skippedGroups"].as_array().unwrap().len(), 1);
     assert_eq!(ws_role(&p, &c, &maya_id).as_deref(), Some("member"), "the role is exactly what the mapping gives");
-    assert_eq!(org_role(&p, &c, &maya_id).as_deref(), Some("guest"), "a reconcile never touches the organization role");
+    assert_eq!(org_role(&p, &c, &maya_id).as_deref(), Some("guest"), "a reconcile never touches the organisation role");
 
     // Two mapped groups for one workspace: the highest role wins, and it is a role a mapping gives.
     map_groups(&p, &c, json!([eng("viewers", "viewer"), eng("admins", "admin")]));

@@ -4,7 +4,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
-import { apps, paletteOpen, paletteRow, paletteSeed, toasts } from "../../state/store";
+import { apps, paletteOpen, paletteSeed, toasts } from "../../state/store";
 import { launcherSettings, loadLauncherSettings } from "../../state/launcherSettings";
 import { paletteSession } from "../../state/desktopBridge";
 import { NO_LAUNCHER_SETTINGS } from "@mini/types/launcherSettings";
@@ -42,7 +42,6 @@ let root: HTMLElement;
 const flush = async (ms = 0) => { await act(async () => { await new Promise((r) => setTimeout(r, ms)); }); };
 const active = () => document.activeElement as HTMLInputElement;
 const shown = () => [...root.querySelectorAll<HTMLElement>("[data-place]")].find((e) => !e.hidden) ?? null;
-const main = () => root.querySelector<HTMLInputElement>('input[aria-label="Search, open or ask"]')!;
 const options = (el: Element = root) => [...el.querySelectorAll<HTMLElement>('[role="option"]')];
 const titles = (el?: Element) => options(el).map((o) => (o.querySelector(".a, .t") as HTMLElement).textContent);
 async function type(text: string, el = active()) { el.value = text; await act(async () => { el.dispatchEvent(new Event("input", { bubbles: true })); }); }
@@ -129,7 +128,7 @@ describe("a screen that changes under the person", () => {
     await key("A", { ctrlKey: true, shiftKey: true }); await modK();
     late({ screen: "list", items: [b] }); await flush();
     expect(titles(shown()!)).toContain("Book 1");
-    expect(shown()!.querySelector(".lp-actions")!.getAttribute("aria-label")).toBe(`Actions for ${a!.title}`);
+    expect(shown()!.querySelector(".lp-actions")!.getAttribute("aria-label")).toBe(`Actions for ${a.title}`);
     await type("add again"); answer = () => books(); await key("Enter"); await flush();
     expect(calls.filter((c) => c.action === "books.add.v1").at(-1)!.input).toEqual({ title: "Book 0" });
   });

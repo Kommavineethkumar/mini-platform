@@ -64,7 +64,7 @@ it("leaves save to a focused editor even when the app declares Mod+S", () => {
 });
 
 it("reserves canonical Super+S even in More, but not a hidden action", () => {
-  const app = apps.value[0]!;
+  const app = apps.value[0];
   apps.value = [{ ...app, manifest: { ...app.manifest, topbar: { actions: [{ id: "save", title: "Save", icon: "save", action: "app.save", shortcut: "Super+S" }] } } }];
   winW.value = 700;
   const frame = document.createElement("div"), actions = document.createElement("div"); root.append(frame, actions);

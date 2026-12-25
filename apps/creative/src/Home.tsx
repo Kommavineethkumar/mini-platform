@@ -1,7 +1,7 @@
 // The sessions of this workspace or project, and the form that starts a new one.
 import type { ComponentChildren } from "preact";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Banner, Button, CollabStatusPill, Empty, ErrorNote, Field, frameHidden, Icon, IconButton, inProjectFirst, inProjectLabel, MenuItem, MenuSep, motionLevel, Popover, rovingNext, Spinner, useFieldId, useProjectHere, type CollabRoomState } from "@mini/kit";
+import { Banner, Button, CollabStatusPill, Empty, ErrorNote, Field, frameHidden, Icon, IconButton, inProjectFirst, inProjectLabel, LinkButton, MenuItem, MenuSep, motionLevel, Popover, rovingNext, Spinner, useFieldId, useProjectHere, type CollabRoomState } from "@mini/kit";
 import { shortLinks } from "./CardWords";
 import { hopFrom } from "./hop";
 import { mini, MiniApiError, type MiniCollab } from "@mini/sdk";
@@ -919,12 +919,12 @@ export function Home({ room, state: rs, error, now, onOpen, inside, tileHere, re
         : null}
 
       {welcome && room && rs.status !== "loading" && (
-        <WelcomeHero now={now} name={room.scope.self?.name} selfId={selfId} list={all} here={here} personal={room.scope.kind === "personal"} />
+        <WelcomeHero now={now} name={room.scope.self?.name} selfId={selfId} list={all} here={here} personal={room.scope.kind === "personal"} canStart={!rs.readOnly} />
       )}
       {tiles && <LiveTiles rows={all.now} fresh={fresh} inside={occupied} insideCount={inside} now={now} onOpen={onOpen} here={tileHere} />}
       {soon.length > 0 && <SoonTiles rows={soon} now={now} onOpen={onOpen} />}
       {room && (rs.readOnly ? (
-        <p class="hint">You can join the sessions here. Your role cannot start one.</p>
+        <p class="hint">You can join the sessions here, but not start one. <LinkButton onClick={() => mini.collab.who?.({ ask: true })}>Ask for access…</LinkButton></p>
       ) : (
         <form ref={form} class="new" onSubmit={(e) => { e.preventDefault(); void start(title.trim() || defaultTitle(kind, Date.now()), kind, true, e.currentTarget.querySelector<HTMLButtonElement>(".start-go")); }}>
           {/* The placeholder suggests a title for the chosen kind; Open session with the field empty uses it, as a start
@@ -996,10 +996,10 @@ export function Home({ room, state: rs, error, now, onOpen, inside, tileHere, re
         </div>
       )}
       {room && rs.status !== "loading" && count === 0 && !(welcome && !rs.readOnly) && (
-        rs.readOnly ? <Empty icon="zap" title="No sessions yet" sub="Choose Join in Mini on a live event in the Schedule." /> : (
+        rs.readOnly ? <Empty icon="zap" title="No sessions yet" sub="Sessions your team starts show up here, for you to join." /> : (
           <section class="first-session" aria-label="No sessions yet">
             <h2>No sessions yet</h2>
-            <p class="muted">Name one above and its words pick the kind, or open one now.</p>
+            <p class="muted">Name one above, or open one of these.</p>
             {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops the list role of a list drawn without markers, so it is given back. */}
             <ul class="kinds-guide" role="list" aria-label="Kinds of session">
               {/* One press starts a session of that kind, through the same path as the form: with the title typed above,

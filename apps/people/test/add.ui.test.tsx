@@ -61,12 +61,17 @@ it("says when the person is here already, and adds only what is new to their car
   await type(BOX, "Asha Rao, asha@example.com, +91 98400 12345");
   await flush(200);
   expect(says()).toContain("Asha Rao is here already.");
+  // A second card for the same person is not the main way on.
+  expect([...root.querySelectorAll("main .btn.primary")].map((b) => b.textContent)).toEqual(["Add to their card"]);
+  expect(says()).toContain("Save as someone else");
   await press("Add to their card");
   expect(store.people).toHaveLength(1);
   expect(store.people[0]?.phones.map((p) => p.value)).toEqual(["+91 98400 12345"]);
   expect(root.querySelector("main h1")?.textContent).toBe("Asha Rao");
 });
 
+/** The words a box points at. */
+const about = (label: string) => (field(label).getAttribute("aria-describedby") ?? "").split(" ").map((id) => document.getElementById(id)?.textContent ?? "").join(" ").trim();
 it("offers the same as a form, filled with what was read, and says plainly what is wrong with it", async () => {
   await mount(App, []);
   await type(BOX, "Asha Rao, asha@example.com");
@@ -78,7 +83,9 @@ it("offers the same as a form, filled with what was read, and says plainly what 
   await press("Save");
   expect(saved()).toHaveLength(0);
   expect(root.querySelector('[role="alert"]')?.textContent).toMatch(/name/);
+  expect([field("Name").getAttribute("aria-invalid"), about("Name")]).toEqual(["true", "Add a name first."]);
   await type("Name", "Asha Rao");
+  expect(field("Name").getAttribute("aria-invalid")).toBeNull();
   await type("Email", "asha@example.org");
   await press("Another phone");
   expect(named(document.activeElement)).toBe("Phone 2");
@@ -86,6 +93,9 @@ it("offers the same as a form, filled with what was read, and says plainly what 
   await type("Day of the birthday", "31");
   await press("Save");
   expect(says()).toContain("Give the birthday a day and a month");
+  // The box says it too, for a person who hears one box at a time.
+  expect(about("Day of the birthday")).toMatch(/^Give the birthday a day and a month/);
+  expect(field("Month of the birthday").getAttribute("aria-invalid")).toBe("true");
   await type("Day of the birthday", "");
   await press("Save");
   expect(saved()[0]).toMatchObject({ name: "Asha Rao", emails: [{ value: "asha@example.org" }], phones: [{ value: "+91 98400 12345" }] });
@@ -100,4 +110,22 @@ it("keeps the words in the box when the card cannot be saved", async () => {
   expect(says()).toContain("People holds 5000 contacts");
   expect(field(BOX).value).toBe("Asha Rao");
   expect(button("Save").disabled).toBe(false);
+});
+
+it("puts the keyboard in the box of an address that was just added", async () => {
+  const a = person("Asha Rao");
+  await mount(App, [a], { left: { person: a.id, top: 0 } });
+  await press("Edit");
+  await press("Add an address");
+  expect(document.activeElement).toBe(root.querySelector('[data-group="addresses"] textarea'));
+});
+
+it("says that someone is here already in a line that was there before", async () => {
+  await mount(App, [person("Asha Rao", { emails: [{ value: "asha@example.com" }] })]);
+  await press("Add someone");
+  const said = root.querySelector('.pp-add-foot [role="status"]');
+  expect(said?.textContent).toBe("");
+  await type(BOX, "Asha Rao, asha@example.com, +91 98400 12345");
+  await flush(200);
+  expect(said?.textContent).toBe("Asha Rao is here already. This has something new.");
 });

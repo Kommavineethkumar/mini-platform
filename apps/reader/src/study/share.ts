@@ -2,6 +2,7 @@
 // context for the Agent, as stickies on a board, or as Markdown to paste. Every quote keeps where it came from, so Notes and the Agent can open the PDF
 // at it again (docs/design/sources.md). Nothing is saved here: a note goes through Notes' own capture sheet, where the person
 // presses Save, and the Agent's question is a draft they send. Pure: the view sends what these build.
+import { toCsv } from "@mini/bring/csv";
 import { boardQuote, parseSource, type BoardNote, type BoardPutInput, type SessionCardsSend, type SourceRef } from "@mini/sdk";
 import { NOTES_APP, passageSource, textWithWeb } from "../notesHandoff";
 import { mapOrder, oneLine, studyMap, type Excerpt, type MapBranch } from "./model";
@@ -72,6 +73,10 @@ export const excerptsFile = (docs: readonly ShareDoc[]): string => {
   const first = docs[0];
   return `# Excerpts from ${docs.length === 1 && first ? headingText(first.title) || first.path : `${docs.length} PDFs`}\n\n${excerptsMarkdown(docs)}\n`;
 };
+
+/** "Save as a table": a row for each excerpt, for a spreadsheet. Each says which PDF it is from by name, as its path is this computer's. */
+export const excerptsTable = (docs: readonly ShareDoc[]): string =>
+  toCsv([["Highlight", "Title", "Page", "Chapter", "Note", "Date"], ...docs.flatMap((d) => d.chapters.flatMap((c) => c.excerpts.map((e) => [e.quote, plainTitle(d.title), e.page, c.title, e.note, e.at ? new Date(e.at).toISOString().slice(0, 10) : ""])))]);
 
 /** "Copy with source" on one card. */
 export const excerptMarkdown = (title: string, e: Excerpt): string => excerptsMarkdown([{ title, path: "", chapters: [{ title: "", excerpts: [e] }] }]);

@@ -1,8 +1,9 @@
-// The details of a PDF for its reference, as the Reader keeps them: what it found in the file (find.ts) and what the person wrote
-// instead. By workspace and path, beside the excerpts of Study, in the Reader's own storage on this device. A file that was
+// The details of a PDF for its reference, as the Reader keeps them: what it found in the file (find.ts), what a file of references
+// from another program says of it (refsfile/) and what the person wrote instead. By workspace and path, beside the excerpts of Study, in the Reader's own storage on this device. A file that was
 // renamed takes the person's own along (home/useHome.ts says when), and its old path leads to the new one, so a note that names
 // the old one still gets them. One action reads this, for Notes acting for the person and nobody else (worker.ts). Pure but for
 // the storage passed in.
+import { UNREAD } from "../stored";
 import { parseCiteDetails, type CiteDetails } from "@mini/sdk/cite";
 import type { PlacesKv } from "../place";
 
@@ -13,6 +14,8 @@ export const STYLE_KEY = "mini.reader.citeStyle.v1";
 
 export interface KeptCite {
   found?: CiteDetails;
+  /** What a file of references the person brought says. It stands before what was found, part by part. */
+  given?: CiteDetails;
   /** What the person wrote. It stands for the whole: a part they emptied stays empty. */
   own?: CiteDetails;
   /** The path the file has now. */
@@ -23,11 +26,11 @@ const some = (d: CiteDetails): boolean => Object.keys(d).length > 0;
 export function readCite(raw: unknown): KeptCite {
   const r = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
   if (r.v !== 1) return {};
-  const found = parseCiteDetails(r.found), own = parseCiteDetails(r.own);
-  return { ...(some(found) ? { found } : {}), ...(some(own) ? { own } : {}), ...(typeof r.to === "string" && r.to && r.to.length <= 900 ? { to: r.to } : {}) };
+  const found = parseCiteDetails(r.found), given = parseCiteDetails(r.given), own = parseCiteDetails(r.own);
+  return { ...(some(found) ? { found } : {}), ...(some(given) ? { given } : {}), ...(some(own) ? { own } : {}), ...(typeof r.to === "string" && r.to && r.to.length <= 900 ? { to: r.to } : {}) };
 }
-/** The details to cite with: the person's own, else what was found. */
-export const citedAs = (k: KeptCite): CiteDetails | null => k.own ?? k.found ?? null;
+/** The details to cite with: the person's own, else what a file of references says with what was found where that is silent. */
+export const citedAs = (k: KeptCite): CiteDetails | null => k.own ?? (k.given ? { ...k.found, ...k.given } : k.found) ?? null;
 /** Whether what was found says more than the title, which every source line has already. */
 export const saysMore = (d: CiteDetails): boolean => Object.keys(d).some((k) => k !== "title");
 
@@ -37,7 +40,10 @@ type Kv = PlacesKv & { delete?(key: string, expectedWorkspace?: string): Promise
 export async function updateCite(kv: Kv, workspace: string, path: string, change: (k: KeptCite) => KeptCite): Promise<KeptCite> {
   const key = citeKeyOf(workspace, path);
   for (let attempt = 0; attempt < 5; attempt++) {
-    const raw = await kv.get(key, workspace), was = readCite(raw), next = change(was);
+    const raw = await kv.get(key, workspace);
+    // The person may have typed them: details that could not be read are not written over.
+    if (raw !== undefined && raw !== null && (raw as { v?: unknown }).v !== 1) throw new Error(UNREAD);
+    const was = readCite(raw), next = change(was);
     if (JSON.stringify(next) === JSON.stringify(was)) return was;
     const swapped = kv.compareExchange ? await kv.compareExchange(key, raw ?? undefined, { v: 1, ...next }, workspace) : undefined;
     if (swapped === true) return next;
@@ -47,17 +53,17 @@ export async function updateCite(kv: Kv, workspace: string, path: string, change
 }
 export const loadCite = async (kv: Kv, workspace: string, path: string): Promise<KeptCite> => readCite(await kv.get(citeKeyOf(workspace, path), workspace));
 
-/** The file at `from` is at `to` now: the person's own details go with it, unless they wrote some there already. */
+/** The file at `from` is at `to` now: the person's own details, and those they brought, go with it, unless there are some there already. */
 export async function moveCite(kv: Kv, workspace: string, from: string, to: string): Promise<{ undo(): Promise<void> }> {
   const was = await loadCite(kv, workspace, from);
-  let came = false;
-  if (was.own) await updateCite(kv, workspace, to, (k) => { came = !k.own; return came ? { ...k, own: was.own } : k; });
+  let came = false, brought = false;
+  if (was.own || was.given) await updateCite(kv, workspace, to, (k) => { came = !!was.own && !k.own; brought = !!was.given && !k.given; return { ...k, ...(came ? { own: was.own } : {}), ...(brought ? { given: was.given } : {}) }; });
   await updateCite(kv, workspace, from, () => ({ to }));
   return {
     undo: async () => {
       await updateCite(kv, workspace, from, () => was);
-      const theirs = JSON.stringify(was.own);
-      if (came) await updateCite(kv, workspace, to, (k) => { const { own, ...rest } = k; return JSON.stringify(own) === theirs ? rest : k; });
+      const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
+      if (came || brought) await updateCite(kv, workspace, to, ({ own, given, ...rest }) => ({ ...rest, ...(given && !(brought && same(given, was.given)) ? { given } : {}), ...(own && !(came && same(own, was.own)) ? { own } : {}) }));
     },
   };
 }

@@ -44,7 +44,7 @@ describe("Needs you follows the inline approvals choice", () => {
     draw(s);
     expect(buttons()).toContain("Review");
     expect(buttons()).not.toContain("Allow once");
-    expect(root.textContent).toContain("Your organization asks you to decide requests in Requests");
+    expect(root.textContent).toContain("Your organisation asks you to decide requests in Requests");
     [...root.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Review")!.click();
     expect(h.openView).toHaveBeenCalledWith(expect.objectContaining({ app: "core", view: "requests", params: { request: "r1", decision: undefined } }));
     s.dispose();
@@ -56,6 +56,27 @@ describe("Needs you follows the inline approvals choice", () => {
     expect(buttons()).toContain("Review");
     expect(root.textContent).toContain("You chose to decide requests in Requests");
     s.dispose();
+  });
+});
+
+describe("Needs you in a team", () => {
+  const portal = { appId: "dev.mini.portal", appName: "Portal", id: "projects", title: "Projects", action: "portal.widget.projects.v1", sizes: ["m"], defaultSize: "m", refreshSec: 60, placements: ["dashboard"] };
+  it("leads to what teammates sent, which is in Portal, also with no request to decide", async () => {
+    const h = host({ widgets: async () => ({ decls: [portal], source: "widgets" }) as never });
+    const s = new Store({ host: h, kv, inOrg: () => true }); await s.load();
+    draw(s, []);
+    expect(root.textContent).toContain("No requests to decide");
+    [...root.querySelectorAll("button")].find((b) => b.textContent?.trim() === "From your team")!.click();
+    expect(h.openView).toHaveBeenCalledWith(expect.objectContaining({ app: "dev.mini.portal", view: "main" }));
+    s.dispose();
+  });
+  it("not in a personal workspace, nor without Portal", async () => {
+    for (const [decls, org] of [[[portal], false], [[], true]] as const) {
+      const s = new Store({ host: host({ widgets: async () => ({ decls, source: "widgets" }) as never }), kv, inOrg: () => org }); await s.load();
+      draw(s, []);
+      expect(buttons()).toEqual(["Open Requests"]);
+      s.dispose();
+    }
   });
 });
 
@@ -80,6 +101,35 @@ describe("Needs you shows a title only, so no yes at medium or high risk (TRUST-
     expect(h.openView).toHaveBeenLastCalledWith(expect.objectContaining({ params: { request: "r1", decision: undefined } }));
     await act(() => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "d", bubbles: true })); });
     expect(h.openView).toHaveBeenLastCalledWith(expect.objectContaining({ params: { request: "r1", decision: "deny" } }));
+    s.dispose();
+  });
+});
+
+describe("Needs you from the keyboard", () => {
+  const two = [request, { ...request, id: "r2", summary: "Delete the draft" }];
+  const press = (key: string, on: EventTarget = window) => act(() => { on.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true })); });
+  const current = () => [...root.querySelectorAll("li")].map((li) => li.getAttribute("aria-current"));
+
+  it("says the row that j and k move to, and marks it", async () => {
+    const s = new Store({ host: host(), kv }); await s.load();
+    await act(() => draw(s, two));
+    expect(current()).toEqual(["true", null]);
+    await press("j");
+    expect(current()).toEqual([null, "true"]);
+    expect(root.querySelector('[role="status"]')?.textContent).toBe("Delete the draft, 2 of 2");
+    await press("k");
+    expect(root.querySelector('[role="status"]')?.textContent).toBe("Send the report, 1 of 2");
+    s.dispose();
+  });
+
+  it("a and d answer the row the focus is in, not the one selected before", async () => {
+    const h = host();
+    const s = new Store({ host: h, kv }); await s.load();
+    await act(() => draw(s, two));
+    const button = root.querySelector<HTMLButtonElement>('button[aria-label*="Delete the draft"]')!;
+    await act(() => { button.focus(); button.dispatchEvent(new FocusEvent("focusin", { bubbles: true })); });
+    await press("d", button);
+    expect(h.openView).toHaveBeenLastCalledWith(expect.objectContaining({ params: { request: "r2", decision: "deny" } }));
     s.dispose();
   });
 });
@@ -127,13 +177,13 @@ describe("the toolbar", () => {
     await s.load();
     render(<App store={s} />, root);
     expect(buttons()).not.toContain("Edit");
-    expect(root.textContent).toContain("Your organization sets this dashboard");
+    expect(root.textContent).toContain("Your organisation sets this dashboard");
     s.dispose();
     const open = new Store({ host: host({ policy: async () => ({ org: "o", policy: { dashboard: { startPage: "dashboard" } } }) }), kv });
     await open.load();
     render(<App store={open} />, root);
     expect(buttons()).toContain("Edit");
-    expect(root.textContent).toContain("Your organization opens Mini here");
+    expect(root.textContent).toContain("Your organisation opens Mini here");
     open.dispose();
   });
 });

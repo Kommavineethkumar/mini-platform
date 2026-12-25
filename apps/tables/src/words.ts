@@ -1,23 +1,17 @@
 // What Tables says when something does not work, in one place and in plain words (docs/dev/CONVENTIONS.md, Copy). Pure.
 import { TableError } from "@mini/tables";
-import { MAX_BYTES, refusalOf, TooBig, type Written } from "./disk";
+import { isNoFolder, MAX_BYTES, NO_FOLDER, refusalOf, TooBig, type Written } from "./disk";
+
+export { isNoFolder, NO_FOLDER };
 
 export const count = (n: number, one: string, many = `${one}s`): string => `${n.toLocaleString("en-US")} ${n === 1 ? one : many}`;
 export const bytes = (n: number): string => (n < 1000 ? count(n, "byte") : n < 999_500 ? `${Math.round(n / 1000)} KB` : n < 999_500_000 ? `${(n / 1e6).toFixed(n < 9_950_000 ? 1 : 0)} MB` : `${(n / 1e9).toFixed(1)} GB`);
-
-const noFolder = (e: unknown): boolean => {
-  const d = (e as { detail?: { reason?: unknown; detail?: { reason?: unknown } } } | null)?.detail;
-  return d?.reason === "no_workspace_folder" || d?.detail?.reason === "no_workspace_folder" || /workspace has no folder/i.test(String((e as { message?: unknown } | null)?.message ?? ""));
-};
-export const isNoFolder = noFolder;
-/** A save with nowhere to go: the dialog offers to set up a folder, and saves once there is one. */
-export const NO_FOLDER = "This workspace has no folder to save in yet.";
 
 /** Why a file did not open. */
 export function openFailure(name: string, e: unknown): string {
   if (e instanceof TableError) return e.message;
   if (e instanceof TooBig) return `${name} is ${bytes(e.size)}. Tables opens files up to ${bytes(MAX_BYTES)}.`;
-  if (noFolder(e)) return "This workspace has no folder yet. Set one up in Files, or open a file from this computer.";
+  if (isNoFolder(e)) return "This workspace has no folder yet. Set one up in Files, or open a file from this computer.";
   switch (refusalOf(e)) {
     case "gone": return `${name} is not in the workspace any more. It may have been moved, renamed or deleted.`;
     case "taken": return "Tables may not read this workspace's folder. You can allow it on Tables' page in the Library.";
@@ -26,6 +20,9 @@ export function openFailure(name: string, e: unknown): string {
     default: return String((e as { message?: unknown } | null)?.message ?? e);
   }
 }
+
+/** The file is gone, but changes typed into it are not: where they are, and how they come back. */
+export const goneButKept = (name: string, changes: number): string => `${name} is not in the workspace any more. Your ${count(changes, "unsaved change")} to it ${changes === 1 ? "is" : "are"} kept. If it was moved or renamed, open it where it is now and ${changes === 1 ? "it comes" : "they come"} back.`;
 
 /** The one thing a save that failed offers. */
 export type Way = "again" | "copy" | "look" | "library";
@@ -56,7 +53,7 @@ export function saveFailure(name: string, r: Extract<Written, { ok: false }>, ch
 /** Why a copy could not be written, under its name box. */
 export function copyFailure(name: string, r: Extract<Written, { ok: false }>, what = "copy"): string {
   // The host says "forbidden" for this too, which would read as a folder this computer keeps closed.
-  if (noFolder(r.error)) return NO_FOLDER;
+  if (isNoFolder(r.error)) return NO_FOLDER;
   switch (r.why) {
     case "exists": return `There is already a file called ${name} there. Choose another name.`;
     case "notAllowed": case "taken": return "Tables may not add files to this workspace. You can allow it on Tables' page in the Library.";

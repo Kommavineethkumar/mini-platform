@@ -57,12 +57,13 @@ function Ask({ c, d }: { c: Controller; d: DiagnoseState }) {
     return <div key="asking" style={row}><Spinner size={14} /><span role="status">Asking {m?.label}…</span><Button size="sm" onClick={() => c.diagnoseAct((a) => a.stop())}>Stop</Button></div>;
   }
   const problem = d.problem ? noModelWords[d.problem] : undefined;
-  if (!m) return <div>{problem ?? noModelWords.none_known} {d.problem === "none_known" ? "Add one in Settings, under Models." : ""}</div>;
+  if (!m) return <div role="status">{problem ?? noModelWords.none_known} {d.problem === "none_known" ? "Add one in Settings › Agent › Models." : ""}</div>;
   const room = roomLine(d);
   if (!d.on) {
     return (
       <div key="off" style={stack("var(--sp-2)")}>
-        {problem && <div>{problem}</div>}
+        {/* Always here, so that a problem that comes with a press is read out. */}
+        <div role="status" class={problem ? undefined : "sr-only"}>{problem}</div>
         <div>{offLine(m.label, m.usd, d.capUsd)}</div>
         <div class="muted">{m.rates}</div>
         {d.options.length > 1 && <Select label="Model" value={m.key} disabled={busy} options={d.options.map((o) => ({ value: o.key, label: `${o.label}, ${costPhrase(o.usd)}` }))} onChange={(key) => c.diagnoseAct((a) => a.pick(key))} />}

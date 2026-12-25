@@ -2,7 +2,7 @@
 // the status bar with the list of names behind it, and the sheet that asks. useReads.ts has the rest.
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Avatar, Banner, Button, Checkbox, DateField, Dialog, EmptyPanel, Field, Icon, Portal, Sheet, Spinner, ago } from "@mini/kit";
+import { Avatar, Banner, Button, Checkbox, DateField, Dialog, EmptyPanel, Field, Icon, Portal, RollingFigures, Sheet, Spinner, Waiting, ago, useMakesRoom } from "@mini/kit";
 import type { Author } from "../comments/model";
 import { dayOf } from "../todos/model";
 import type { Announce } from "../ui/types";
@@ -12,27 +12,29 @@ import "./reads.css";
 
 /** `toText`: puts the keyboard back in the note once the button that had it is gone. */
 export function AskedLine({ reads: r, announce, toText }: { reads: Reads; announce: Announce; toText: () => void }) {
-  if (!r.line && !r.unshared) return null;
-  const answer = async () => { if (await r.answer()) { announce(r.offline ? "Marked as read. It is sent when you are back online." : "Marked as read."); toText(); } };
+  const box = useRef<HTMLDivElement>(null), pressed = useRef(false);
+  // The line goes with the press that answered it, and the text comes up into its place. One that comes by itself is simply there.
+  useMakesRoom(box, pressed.current && !r.line ? "gone" : "", ":scope > .reads-line");
+  const answer = async () => { pressed.current = true; if (await r.answer()) { announce(r.offline ? "Marked as read. It is sent when you are back online." : "Marked as read."); toText(); } };
   return (
-    <>
+    <div ref={box}>
       {r.unshared && <Banner class="reads-unshared" tone="warn" layout="bleed" role="status" dismissLabel="Let it go" onDismiss={r.unshared.letGo} action={r.canWrite && <Button size="sm" disabled={r.busy} onClick={r.unshared.retry}>Try again</Button>}>{r.unshared.text}</Banner>}
       {r.line && <section class="reads-line" aria-label="Asked to read this">
         <Icon name="eye" size={13} />
         <span class="reads-words">{r.line.words}</span>
         {r.canWrite ? <Button size="sm" disabled={r.busy} onClick={() => void answer()}>I've read it</Button> : <>
           <span class="reads-hint">You can view here, not write, so Notes can't record that you've read it. Tell {r.line.asker} yourself.</span>
-          <Button size="sm" kind="ghost" onClick={() => { r.line?.hide?.(); toText(); }}>Hide</Button>
+          <Button size="sm" kind="ghost" onClick={() => { pressed.current = true; r.line?.hide?.(); toText(); }}>Hide</Button>
         </>}
       </section>}
-    </>
+    </div>
   );
 }
 
 /** "3 of 5 have read it" in the status bar, which opens the list of names. */
 export function ReadCount({ reads: r, onOpen }: { reads: Reads; onOpen: () => void }) {
   if (!r.reading) return null;
-  return <button type="button" class="reads-count" aria-haspopup="dialog" title="Show who has read this" onClick={onOpen}>{countWords(r.reading.people)}</button>;
+  return <button type="button" class="reads-count" aria-haspopup="dialog" title="Show who has read this" onClick={onOpen}><RollingFigures text={countWords(r.reading.people)} /></button>;
 }
 
 const stateWords = (p: Reader): string => (p.state === "waiting" || p.at === null ? "Not yet" : `${p.state === "read" ? "Read it" : "Read an earlier version"}, ${ago(p.at).replace(/^(Just now|Yesterday)$/, (w) => w.toLowerCase())}`);
@@ -97,7 +99,7 @@ export function AskSheet({ reads: r, title, announce, onClose }: { reads: Reads;
     onClose();
   };
   let list: ComponentChildren;
-  if (!team) list = <p class="reads-hint" role="status"><Spinner color="var(--muted)" /> Looking up your team…</p>;
+  if (!team) list = <Waiting class="reads-hint" role="status"><Spinner color="var(--muted)" /> Looking up your team…</Waiting>;
   else if (!all.length) list = <EmptyPanel size="inline" icon="users" title="Nobody to ask yet" body="Your team is listed here when Board is installed. Without it, people show once they have these notes open." />;
   else list = (
     <fieldset class="reads-pick">
@@ -119,7 +121,7 @@ export function AskSheet({ reads: r, title, announce, onClose }: { reads: Reads;
           {day && <Button size="sm" kind="ghost" onClick={() => setDay("")}>No day</Button>}
         </div>
         {past && <p class="reads-hint reads-why" role="alert">Choose today or a later day.</p>}
-        <p class="reads-hint">Each person gets one message in their inbox. They answer in Notes, with “Ask people to read this” on in their Settings › Labs. Someone who can only view these notes is told too, but can't answer here.</p>
+        <p class="reads-hint" data-tells>Each person gets one message in their inbox. They answer in Notes, with “Ask people to read this” on in their Settings › Advanced › Labs. Someone who can only view these notes is told too, but can't answer here.</p>
       </div>
     </Sheet></Portal>
   );

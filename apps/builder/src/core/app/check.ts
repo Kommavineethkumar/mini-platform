@@ -52,7 +52,7 @@ const MESSAGES = {
   network: 'The app uses fetch, XMLHttpRequest or a socket, which Mini blocks. To get data from a website use await mini.fetch("https://…") instead, with the address written inside the call. Otherwise keep everything in the page.',
   inlineHandler: "The page uses onclick-style attributes, which Mini blocks. Attach handlers in the script with addEventListener.",
   storage: "The app reaches past localStorage to the browser's own storage. Use localStorage on its own; Mini saves it for the app.",
-  color: "A color is set outside the color variables, so it may not match light and dark mode. Use a variable like var(--accent).",
+  color: "A colour is set outside the colour variables, so it may not match light and dark mode. Use a variable like var(--accent).",
   icon: "The icon the app asked for is not one of Mini's, so it shows the app's initials.",
   dialog: 'The app uses alert(), confirm() or prompt(). Use a .toast or a <dialog class="dialog"> in the page instead.',
 } as const;

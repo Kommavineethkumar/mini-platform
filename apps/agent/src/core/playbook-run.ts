@@ -61,7 +61,7 @@ export function playbookHooks(prepared: PreparedPlaybookRun, catalog: readonly A
       }
       const reached = reachedReviewPoints(prepared, ctx.run.plan);
       if (reached.length) {
-        return { ...first, decision: "ask", hookId: "playbook", reason: `Review point "${reached[reached.length - 1]!.name}" reached: the person approves each further action.` };
+        return { ...first, decision: "ask", hookId: "playbook", reason: `Review point "${reached[reached.length - 1].name}" reached: the person approves each further action.` };
       }
       return first ?? undefined;
     },

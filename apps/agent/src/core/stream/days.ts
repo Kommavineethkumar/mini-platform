@@ -12,7 +12,7 @@ const startOfDay = (ms: number) => {
   return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
 };
 /** Whole calendar days from `then` to `now` (DST safe: counts dates, not 24 hour spans). */
-function daysBetween(then: number, now: number): number {
+export function daysBetween(then: number, now: number): number {
   return Math.round((startOfDay(now) - startOfDay(then)) / 86_400_000);
 }
 

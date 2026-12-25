@@ -85,7 +85,7 @@ describe("Accounts: a device waiting for approval", () => {
 });
 
 describe("General: the start page", () => {
-  it("is a choice for the person, and a fixed statement when the organization decided", async () => {
+  it("is a choice for the person, and a fixed statement when the organisation decided", async () => {
     const core = vi.spyOn(api, "coreSettings").mockResolvedValue({ "general.startPage": "library" });
     await mount(General);
     expect(root.querySelector("select, [role=combobox], button[aria-haspopup]")).not.toBeNull();
@@ -137,7 +137,7 @@ describe("General: the start page, flow ACC-22", () => {
     expect(row).toContain("Set by your organisation");
     expect(row).toContain("Fieldwork Studio · Dashboard");
     expect(row).toContain("Your admin chose this. You can still open a new tab any time.");
-    expect(row).not.toContain("Your organization decides");
+    expect(row).not.toContain("Your organisation decides");
   });
 });
 

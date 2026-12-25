@@ -360,7 +360,7 @@ describe("the pages a team watches", () => {
     const s = site(), a = computer(asha, p, s);
     a.kv.set("browser.lookAgainNever", { v: 1, hosts: ["tides.example"] });
     await a.round();
-    expect(await a.round("tide1")).toMatchObject({ page: "not_public" });
+    expect(await a.round("tide1")).toMatchObject({ page: "never_kept" });
     expect(s.looks).toBe(0);
     expect(state(p)).toBeUndefined();
   });

@@ -81,7 +81,7 @@ describe("sentences from app frames", () => {
 
   it("cleans the text, cuts it at the cap, and ignores empty sentences", async () => {
     expect(announceFromFrame("v1", "  \n ", "polite", 0)).toBe(false);
-    expect(announceFromFrame("v1", "a\n\tb   c" + "x".repeat(400), "polite", 0)).toBe(true);
+    expect(announceFromFrame("v1", `a\n\tb   c${"x".repeat(400)}`, "polite", 0)).toBe(true);
     await tick();
     expect(politeText.value.startsWith("a b c")).toBe(true);
     expect(politeText.value.length).toBe(APP_ANNOUNCE_MAX);

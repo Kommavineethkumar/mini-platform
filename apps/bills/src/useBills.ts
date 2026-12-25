@@ -2,7 +2,7 @@
 // changed: another window or the Agent wrote, the pane came back into sight, or the day turned while it was open.
 import { mini } from "@mini/sdk";
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
-import { guessCurrency } from "./currencies";
+import { homeCurrency } from "@mini/types/region";
 import { localDay } from "./days";
 import type { Overview } from "./outlook";
 import type { Actions } from "./worker";
@@ -14,14 +14,6 @@ const DAY_CHECK_MS = 30_000;
 /** One change can write several records: they are read once. */
 const GATHER_MS = 60;
 
-/** The currency to begin with, from the person's languages with their likely country ("ja" is "ja-Jpan-JP") and their time zone. */
-function likelyCurrency(): string {
-  const languages = (navigator.languages ?? [navigator.language]).map((l) => { try { return new Intl.Locale(l).maximize().toString(); } catch { return l; } });
-  let zone: string | undefined;
-  try { zone = Intl.DateTimeFormat().resolvedOptions().timeZone; } catch { /* the languages have to do */ }
-  return guessCurrency(languages, zone);
-}
-
 interface State { list: Overview | null; /** Goes up with every read, for what is read beside the list. */ version: number; error: string }
 const EMPTY: State = { list: null, version: 0, error: "" };
 
@@ -32,7 +24,7 @@ export function useBills(): State & { reload: () => Promise<void> } {
     const turn = ++asked.current;
     try {
       let list: Overview = await bills.call("bills.list.v1", {});
-      const likely = list.currency.decided ? list.currency.code : likelyCurrency();
+      const likely = list.currency.decided ? list.currency.code : homeCurrency();
       if (likely !== list.currency.code) {
         await bills.call("bills.currency.set.v1", { currency: likely });
         list = await bills.call("bills.list.v1", {});
@@ -61,16 +53,4 @@ export function useBills(): State & { reload: () => Promise<void> } {
     return () => { clearTimeout(timer); for (const off of offs) off(); };
   }, [reload]);
   return { ...state, reload };
-}
-
-/** Whether the pane has room for a bill beside the list. */
-export function useWide(): boolean {
-  const query = "(min-width: 860px)";
-  const [wide, setWide] = useState(() => matchMedia(query).matches);
-  useEffect(() => {
-    const m = matchMedia(query), on = () => setWide(m.matches);
-    m.addEventListener("change", on);
-    return () => m.removeEventListener("change", on);
-  }, []);
-  return wide;
 }

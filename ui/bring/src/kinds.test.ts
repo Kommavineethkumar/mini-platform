@@ -17,7 +17,7 @@ describe("tables", () => {
     ["Linear", csv("ID,Team,Title,Description,Status,Estimate,Priority,Creator,Assignee,Labels,Cycle Number", "AB-1,A,Fix,,Todo,,,,,,"), "Linear issues, 1 issue -> board"],
     ["Splitwise", csv("Date,Description,Category,Cost,Currency,Ann,Bo", "2026-01-01,Pizza,Dining out,20.00,EUR,10.00,-10.00"), "Splitwise group, 1 row -> sharedcosts"],
     ["Outlook calendar", csv("Subject,Start Date,Start Time,End Date,End Time,All day event,Location", "Lunch,1/2/2026,12:00 PM,1/2/2026,1:00 PM,False,"), "Calendar, 1 event -> schedule"],
-    ["Google contacts", csv("First Name,Middle Name,Last Name,Birthday,Notes,E-mail 1 - Label,E-mail 1 - Value,Phone 1 - Value", "Ann,,Lee,,,,ann@a.example,"), "Contacts, 1 person -> people"],
+    ["Google contacts", csv("First Name,Middle Name,Last Name,Birthday,Notes,E-mail 1 - Label,E-mail 1 - Value,Phone 1 - Value", "Ann,,Lee,,,,ann@a.example,"), "Contacts, 1 person -> people/contacts"],
     ["a bank with a title above", csv("Account statement", "Ann Lee;;", "Date,Description,Debit,Credit,Balance", "01/02/2026,Shop,12.00,,88.00", "02/02/2026,Pay,,100.00,188.00"), "Bank or card statement, 2 rows -> spending/bills"],
     ["a German bank", csv("Buchungstag;Verwendungszweck;Betrag;Währung", "01.02.2026;Laden;-12,00;EUR"), "Bank or card statement, 1 row -> spending/bills"],
     ["Loop habits", csv("Position,Name,Question,Description,NumRepetitions,Interval,Color", "001,Read,,,1,1,#fff"), "Habits from Loop, 1 habit -> habits"],
@@ -33,10 +33,34 @@ describe("tables", () => {
   ];
   for (const [name, text, want] of cases) it(name, () => expect(says(kindOfText("export.csv", text))).toBe(want));
 
+  it("knows the files of banks and other money apps", () => {
+    const cases: [string, string, string][] = [
+      ["a.qfx", "OFXHEADER:100\nDATA:OFXSGML\n\n<OFX><STMTTRN><TRNAMT>-1</STMTTRN><STMTTRN></STMTTRN></OFX>", "Bank or card statement, 2 payments -> spending"],
+      ["a.ofx", '<?xml version="1.0"?>\n<?OFX OFXHEADER="200"?><OFX></OFX>', "Bank or card statement, 0 payments -> spending"],
+      ["feeds.opml", '<?xml version="1.0"?>\n<!-- made by a reader -->\n<opml version="2.0"><body><outline text="A"><outline type="rss" xmlUrl="https://a.example/feed"/></outline></body></opml>', "Sites from another reader, 1 site -> articles"],
+      ["a.qif", "!Type:Bank\nD1/2/26\nT-5\n^\n", "Payments from Quicken or a bank, 1 payment -> spending"],
+      ["r.csv", csv("Account,Flag,Date,Payee,Category Group/Category,Category Group,Category,Memo,Outflow,Inflow,Cleared", "a,,1/2/2026,Shop,,,,,1,0,"), "Spending from YNAB, 1 row -> spending"],
+      ["m.csv", csv("Date,Merchant,Category,Account,Original Statement,Notes,Amount,Tags", "2026-01-02,Shop,,,,,-1,"), "Spending from Monarch, 1 row -> spending"],
+      ["t.csv", csv("Date,Description,Original Description,Amount,Transaction Type,Category,Account Name,Labels,Notes", "1/2/2026,Shop,SHOP,1,debit,Food,Visa,,"), "Spending from Mint, 1 row -> spending"],
+    ];
+    for (const [name, text, want] of cases) expect(says(kindOfText(name, text)), name).toBe(want);
+  });
+  it("knows workouts, books and films", () => {
+    const cases: [string, string][] = [
+      [csv("Date,Workout Name,Duration,Exercise Name,Set Order,Weight,Reps,Distance,Seconds,Notes,Workout Notes,RPE", "2026-12-01 18:00:00,A,1h,Squat,1,5,5,0,0,,,"), "Workouts from Strong, 1 set -> workouts"],
+      [csv("title,start_time,end_time,description,exercise_title,superset_id,exercise_notes,set_index,set_type,weight_kg,reps,distance_km,duration_seconds,rpe", "A,1 Dec 2026,,,Squat,,,0,normal,5,5,,,"), "Workouts from Hevy, 1 set -> workouts"],
+      [csv("Date,Exercise,Category,Weight (kgs),Reps,Distance,Distance Unit,Time", "2026-12-01,Squat,Legs,5,5,,,"), "Workouts, 1 set -> workouts"],
+      [csv("Book Id,Title,Author,My Rating,Date Read,Date Added,Bookshelves,Exclusive Shelf", "1,Dune,F,5,2026/12/01,2026/11/01,,read"), "Books from Goodreads, 1 book -> watchread"],
+      ['"## Vehicle"\n"Name","DistUnit","FuelUnit"\n"Swift","0","0"\n"## Log"\n"Data","Odo (km)","Fuel (litres)","Full"\n"2026-12-01","1","2","1"\n', "Fill-ups -> vehicles"],
+      [csv("Date,Odometer (km),Litres,Cost", "2026-12-01,1,2,3"), "Fill-ups, 1 row -> vehicles"],
+      [csv("Date,Name,Year,Letterboxd URI", "2026-12-01,Alien,1979,https://boxd.it/x"), "Films from Letterboxd, 1 film -> watchread"],
+    ];
+    for (const [text, want] of cases) expect(says(kindOfText("x.csv", text))).toBe(want);
+  });
   it("says it is not sure when the columns settle nothing", () => {
     expect(says(kindOfText("x.csv", csv("Alpha,Beta", "1,2")))).toBe("Table, 1 row -> board/belongings/flashcards ?");
     expect(says(kindOfText("x.csv", csv("Name,Price", "Lamp,2")))).toBe("Table, 1 row -> spending/bills/belongings ?");
-    expect(says(kindOfText("x.csv", "just words"))).toBe("Table -> files ?");
+    expect(says(kindOfText("x.csv", "just words"))).toBe("Table -> files/canvas ?");
   });
   it("never repeats anything from a password file", () => {
     const k = kindOfText("p.csv", csv("name,url,username,password", "Zebra,https://zebra.example,ann,hunter2"));
@@ -81,7 +105,7 @@ describe("other text", () => {
     const ics = "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
     expect(says(kindOfText("download.txt", ics))).toBe("Calendar, 1 event -> schedule/trips");
     expect(says(kindOfText("a.ics", "BEGIN:VCALENDAR\r\nBEGIN:VTODO\r\nEND:VTODO\r\nEND:VCALENDAR\r\n"))).toBe("Reminders from a calendar -> files");
-    expect(says(kindOfText("x", "BEGIN:VCARD\nEND:VCARD\nBEGIN:VCARD\nEND:VCARD\n"))).toBe("Contacts, 2 people -> people");
+    expect(says(kindOfText("x", "BEGIN:VCARD\nEND:VCARD\nBEGIN:VCARD\nEND:VCARD\n"))).toBe("Contacts, 2 people -> people/contacts");
     expect(says(kindOfText("x.html", '<!DOCTYPE NETSCAPE-Bookmark-file-1>\n<DL><DT><A HREF="https://a.example">A</A></DL>'))).toBe("Browser bookmarks, 1 bookmark -> browser");
     expect(says(kindOfText("x.enex", '<?xml version="1.0"?>\n<!DOCTYPE en-export SYSTEM "x">\n<en-export><note></note><note></note></en-export>'))).toBe("Evernote notebook, 2 notes -> notes");
     expect(says(kindOfText("p.html", '<html><script type="application/ld+json">{"@type": "Recipe"}</script></html>'))).toBe("Recipe page -> cookbook/notes");
@@ -102,9 +126,26 @@ describe("names and bytes", () => {
   it("knows files nobody else makes, and those Mini cannot read", () => {
     expect(says(kindOfName("mini-backup-2026-12-24.minibackup"))).toBe("Backup of Mini -> restore");
     expect(says(kindOfName("Spanish.apkg"))).toBe("Anki deck, packed -> nobody");
-    expect(says(kindOfName("a/b/Budget.xlsx"))).toBe("Spreadsheet -> files");
+    expect(says(kindOfName("a/b/Budget.ods"))).toBe("Spreadsheet -> files");
     expect(says(kindOfName("x.kdbx"))).toBe("Locked password file -> nobody");
     expect(kindOfName("notes.md")).toBeNull();
+  });
+  it("knows what a person read elsewhere, and which app takes it", () => {
+    const clip = "\ufeffDune (Herbert, Frank)\r\n- Ihre Markierung auf Seite 12 | Hinzugefügt am Sonntag, 3. März 2019 20:24:11\r\n\r\nWords, words\tand words\r\n==========\r\n";
+    expect(says(kindOfText("My Clippings.txt", clip + clip))).toBe("Highlights from Kindle, 2 entries -> notes");
+    expect(says(kindOfText("a.txt", "Title\n==========\ntext"))).toBe("Text -> notes/files");
+    expect(says(kindOfText("r.csv", csv("Highlight,Book Title,Book Author,Amazon Book ID,Note,Color,Tags,Location Type,Location,Highlighted at,Document tags", "a,Dune,,,,,,,,,")))).toBe("Highlights from Readwise, 1 highlight -> notes");
+    expect(says(kindOfText("i.csv", csv("URL,Title,Selection,Folder,Timestamp", "https://a.example,A,,Unread,1")))).toBe("Saved pages from Instapaper, 1 page -> browser");
+    expect(says(kindOfText("i.csv", csv("URL,Title,Selection,Folder,Timestamp", "https://a.example,A,Words,Unread,1")))).toBe("Saved pages and highlights from Instapaper, 1 page -> browser/notes");
+    expect(says(kindOfText("p.csv", csv("title,url,time_added,tags,status", "A,https://a.example,1,,unread")))).toBe("Saved pages from Pocket, 1 page -> browser");
+    expect(says(kindOfText("ril_export.html", '<!DOCTYPE html><html><head><title>Pocket Export</title></head><body><h1>Unread</h1><ul><li><a href="https://a.example" time_added="1" tags="">A</a></li></ul></body></html>'))).toBe("Saved pages from Pocket, 1 page -> browser");
+    expect(says(kindOfText("h.csv", csv("Created at,Author,Page,URL,Group,Type,Quote,Comment,Tags", ",ann,T,https://t.example,Public,Highlight,Q,,")))).toBe("Highlights from Hypothesis, 1 highlight -> notes");
+    expect(says(kindOfText("h.json", JSON.stringify({ export_date: "x", annotations: [{ uri: "https://t.example", user: "acct:a@h", target: [] }] })))).toBe("Highlights from Hypothesis, 1 annotation -> notes");
+    expect(says(kindOfText("lib.bib", "% Encoding: UTF-8\n@string{acm = \"ACM\"}\n@article{lee2020,\n title = {A}\n}\n@Book(ray, title = \"B\")\n@comment{x}"))).toBe("References in BibTeX, 2 references -> reader");
+    expect(says(kindOfText("export.txt", "TY  - JOUR\nTI  - A\nER  - \n\nTY  - BOOK\nER  - \n"))).toBe("References in RIS, 2 references -> reader");
+    // Code is no reference file, and a list of passwords is one whatever else its columns say.
+    expect(says(kindOfText("a.ts", "@Component({ selector: 'x' })\nclass A {}"))).toBe("Other files -> files");
+    expect(kindOfText("p.csv", csv("url,title,selection,folder,password", "https://a.example,A,W,F,INVENTED")).secret).toBe(true);
   });
   it("reads the first bytes", () => {
     const b = (s: string): Uint8Array => new TextEncoder().encode(s);
@@ -113,5 +154,19 @@ describe("names and bytes", () => {
     expect(says(kindOfBytes("x.bin", new Uint8Array([1, 0, 2])))).toBe("Other files -> files");
     expect(kindOfBytes("x.csv", new Uint8Array([0xff, 0xfe, 0x41, 0]))).toBeNull();
     expect(kindOfBytes("x.txt", b("words"))).toBeNull();
+  });
+});
+
+describe("boards", () => {
+  it("go to Canvas, told by what is in them", () => {
+    expect(says(kindOfText("a.miniboard", '{"format":"mini.canvas.board","v":1,"title":"x","shapes":[["a:1",{}],["a:2",{}]]}'))).toBe("Board from Canvas -> canvas");
+    expect(says(kindOfText("a.json", '{"type":"excalidraw","version":2,"elements":[{"id":"a"},{"id":"b","isDeleted":true}],"files":{}}'))).toBe("Excalidraw drawing -> canvas");
+    expect(says(kindOfText("a.excalidraw", '{\n  "type": "excalidraw", "elements": [{', false))).toBe("Excalidraw drawing -> canvas");
+    expect(says(kindOfText("a.drawio", '<mxfile host="app.diagrams.net"><diagram id="a" name="Page-1">7V</diagram></mxfile>'))).toBe("draw.io diagram -> canvas");
+    expect(says(kindOfText("a.xml", '<?xml version="1.0" encoding="UTF-8"?>\n<mxfile host="x"></mxfile>'))).toBe("draw.io diagram -> canvas");
+    expect(says(kindOfText("flow.mmd", "flowchart TD\n A --> B"))).toBe("Mermaid diagram -> canvas");
+    expect(says(kindOfText("stickies.csv", '"Content","Created by"\n"Hi","Ann"\n'))).toBe("Sticky notes from FigJam, 1 note -> canvas");
+    expect(says(kindOfText("retro.csv", "Frame,Text,Color\nWent well,Tests,Green\n"))).toBe("Sticky notes, 1 note -> canvas");
+    expect(says(kindOfText("passwords.csv", '"Content","Created by","password","url"\n"Hi","Ann","x","y"\n'))).toContain("-> vault");
   });
 });

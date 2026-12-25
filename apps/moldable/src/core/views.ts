@@ -102,7 +102,8 @@ const sizeOf = (v: unknown): number | undefined =>
 
 // --- builders (also the functions scripts call) --------------------------------------------------------------------------
 type Fn<T> = (x: any) => T;
-const str = (x: unknown): string => (typeof x === "string" ? x : preview(x, 200));
+/** A value as a table or list cell. */
+export const str = (x: unknown): string => (typeof x === "string" ? x : preview(x, 200));
 
 export const text = (s: unknown): ViewSpec => ({ kind: "text", text: String(s) });
 export const code = (source: unknown, language?: string, line?: number): ViewSpec => ({ kind: "code", source: String(source), language, line });

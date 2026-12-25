@@ -49,7 +49,7 @@ describe("Compare these pages", () => {
   });
   it("does nothing with the switch off", async () => {
     S.settings.value = { ...S.settings.value, labsComparePages: false };
-    await expect(cmd({ id: "a", action: "comparePages", ids: ["a", "b"] })).rejects.toThrow("Turn on Compare pages in Settings > Labs first.");
+    await expect(cmd({ id: "a", action: "comparePages", ids: ["a", "b"] })).rejects.toThrow("Turn on Compare pages in Settings › Advanced › Labs first.");
     expect(kept()).toEqual([]); expect(urls()).toEqual([]);
   });
 });

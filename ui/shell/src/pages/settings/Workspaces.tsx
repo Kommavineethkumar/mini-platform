@@ -5,13 +5,13 @@ import { Button, Dialog, Empty, ErrorNote, Field, Icon, Pill, tidyPath } from "@
 import { api } from "../../api/client";
 import { contexts, refreshContexts, switchContext } from "../../state";
 import { current } from "../../state/environments";
-import { pathExample, typedPath } from "../../state/typedPath";
 import { addedBackText, BOTH_TEXT, CHOICE_TEXT, deleteConfirmed, keptSub, removedText, type RemoveChoice } from "../../state/keptWorkspaces";
 import { addBackWorkspace, forgetKept, keptWorkspaces, removeLocalWorkspace, restoreKept } from "../../state/keptWorkspacesStore";
 import { workspaceEdit } from "../../state/workspaceEdit";
 import { useContexts } from "../common/data";
 import { humanError } from "../common/errors";
 import { useAction } from "../common/hooks";
+import { FolderField } from "../common/FolderField";
 import { teamGaps } from "../common/teamLogic";
 import { TeamWorkspace } from "../common/TeamWorkspace";
 import { ConfirmDialog, Loading } from "../common/ui";
@@ -122,6 +122,7 @@ function WorkspaceDialog({ ws, pickFolder, names, onClose, onSaved }: { ws?: Loc
   const act = useAction();
   const save = async () => {
     const e = validateWorkspace(f, names, ws?.name);
+    if (pickFolder && !ws?.folder && !f.folder.trim()) e.folder = "Choose a folder first.";
     setErrs(e);
     if (Object.keys(e).length) return;
     const name = f.name.trim(), folder = f.folder.trim() || undefined;
@@ -133,8 +134,9 @@ function WorkspaceDialog({ ws, pickFolder, names, onClose, onSaved }: { ws?: Loc
   return (
     <Dialog title={ws ? (pickFolder ? `Choose a folder for ${ws.name}` : "Edit workspace") : "New workspace"} width={480} onClose={onClose}
       footer={<><Button onClick={onClose} disabled={act.busy}>Cancel</Button><Button kind="primary" onClick={save} disabled={act.busy}>{act.busy ? "Saving…" : ws ? "Save" : "Create"}</Button></>}>
-      <Field label="Name" value={f.name} onInput={(v) => setF({ ...f, name: v })} error={errs.name} autoFocus={!pickFolder} onEnter={save} placeholder="Mini planning" />
-      <div ref={folderBox}><Field label="Folder (optional)" value={f.folder} onInput={(v) => setF({ ...f, folder: typedPath(v) })} mono error={errs.folder} placeholder={pathExample("~/projects/mini")} onEnter={pickFolder ? save : undefined} hint={current.value.kind === "remote" ? `Path on ${current.value.name}` : "Apps that work with files start in this folder."} /></div>
+      {/* Its name is not the question when a folder is. */}
+      {!pickFolder && <Field label="Name" value={f.name} onInput={(v) => setF({ ...f, name: v })} error={errs.name} autoFocus onEnter={save} placeholder="Mini planning" />}
+      <div ref={folderBox}><FolderField label={pickFolder ? "Folder" : "Folder (optional)"} value={f.folder} onInput={(folder) => { setF((now) => ({ ...now, folder })); setErrs((now) => ({ ...now, folder: undefined })); }} error={errs.folder ?? (pickFolder ? errs.name : undefined)} onEnter={pickFolder ? save : undefined} hint={current.value.kind === "remote" ? `Path on ${current.value.name}` : "Apps that work with files start in this folder."} /></div>
       <ErrorNote error={act.error} />
     </Dialog>
   );
@@ -157,7 +159,7 @@ function TeamFolderDialog({ ws, onClose, onSaved }: { ws: TeamFolderRow; onClose
   return (
     <Dialog title={`Choose a folder for ${ws.name}`} width={480} onClose={onClose}
       footer={<><Button onClick={onClose} disabled={act.busy}>Cancel</Button><Button kind="primary" onClick={save} disabled={act.busy}>{act.busy ? "Saving…" : "Save"}</Button></>}>
-      <Field label="Folder" value={folder} onInput={(v) => setFolder(typedPath(v))} mono error={err} autoFocus placeholder={pathExample("~/projects/mini")} onEnter={save}
+      <FolderField label="Folder" value={folder} onInput={setFolder} error={err} autoFocus onEnter={save}
         hint={current.value.kind === "remote" ? `Path on ${current.value.name}` : "Only on this computer. Your team doesn't see where it is, and Mini doesn't copy the files to them."} />
       <ErrorNote error={act.error} />
     </Dialog>

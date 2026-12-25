@@ -8,6 +8,7 @@ import type { RequestsResult, AppSummary } from "../client";
 import type { Recent } from "../core/recent";
 import type { QuickLink } from "../core/builtins";
 import { clock } from "../core/format";
+import { VISIT_KEY, askWhatChanged, visited } from "../core/sinceWords";
 import type { Instance } from "../core/types";
 import type { Store, WState } from "../store";
 import { modal, useStore } from "./ctx";
@@ -16,6 +17,7 @@ import { buildBriefing, type AppSource, type BriefingInput, type SectionState } 
 import { audience, redact, showsAll } from "./Redacted";
 import { Capture, Composer, Lately } from "./Capture";
 import { Countdown } from "./Countdown";
+import { useLazy } from "./lazy";
 import { NextLine } from "./NextLine";
 import { PinTile } from "./PinTiles";
 import { Resume } from "./Resume";
@@ -89,15 +91,44 @@ function Today({ state }: { state: WState }) {
   );
 }
 
-const SUGGESTIONS = ["What needs my attention today?", "Summarise what changed since yesterday", "Plan my day from my notes and tasks"];
-/** For a new Mini with nothing in it yet: each works from an empty start, with the question itself as all there is to go on. */
-const FIRST_SUGGESTIONS = ["What can you do for me?", "Help me plan my week", "Help me write a first draft"];
+const PORTAL_APP = "dev.mini.portal";
+const loadDay = () => import("./DayLine");
+const suggestions = (past: number | undefined, now: number) => ["What needs my attention today?", askWhatChanged(past, now), "Plan my day from my notes and tasks"];
+/** For a new Mini with nothing in it yet (the first one opens the Agent's own list, so it is answered at once and costs nothing): each works from an empty start, with the question itself as all there is to go on. */
+const WHAT_CAN = "What can you do for me?";
+const FIRST_SUGGESTIONS = [WHAT_CAN, "Help me plan my week", "Help me write a first draft"];
+
+const VISIT_MS = 10 * 60_000;
+/** When this person last had the Dashboard on screen before today. While it is on screen, that is written down now and then. */
+function useLastVisit(preview: boolean | undefined): number | undefined {
+  const store = useStore(), now = store.minute.value, ws = store.workspace(), away = store.hiddenSince.value !== null;
+  const [read, setRead] = useState<{ ws: string; past?: number }>({ ws: "" });
+  useEffect(() => {
+    if (preview || away) return;
+    let on = true;
+    void store.kv.get(VISIT_KEY, ws).then((kept) => {
+      if (!on) return;
+      const v = visited(kept, store.minute.peek());
+      setRead({ ws, past: v.past });
+      return store.kv.set(VISIT_KEY, v, ws);
+    }).catch(() => { /* it says "since yesterday" */ });
+    return () => { on = false; };
+  }, [store, ws, preview, away, Math.floor(now / VISIT_MS), new Date(now).getDate()]);
+  return read.ws === ws ? read.past : undefined;
+}
+
+/** The Agent, at the list of what it can do (@mini/types agentIdeas.ts). */
+function showIdeas(store: ReturnType<typeof useStore>): void {
+  try { store.host.openView({ app: "dev.mini.agent", view: "main", params: { ideas: true } }); } catch { store.say("Couldn't open the Agent."); }
+}
 
 function Greeting({ inst, preview }: { inst: Instance; preview?: boolean }) {
   const store = useStore();
-  const c = clock(store.minute.value);
+  const c = clock(store.minute.value), past = useLastVisit(preview);
   const name = typeof inst.input?.name === "string" ? inst.input.name.trim() : "";
   const flags = store.setup.value;
+  // The day in one line needs Schedule, and the room of a greeting across the grid.
+  const day = useLazy(loadDay, !preview && inst.size !== "m" && inst.input?.day !== false && store.decls.value.some((d) => d.appId === "dev.mini.schedule"));
   const fresh = !!flags && !flags.dismissed && !agentTried({ flags, runs: store.pulse.value?.runs ?? null, activity: store.pulse.value?.activity ?? null });
   return (
     <div class="greet">
@@ -109,12 +140,13 @@ function Greeting({ inst, preview }: { inst: Instance; preview?: boolean }) {
         </div>
         {!preview && <NextLine id={inst.id} />}
       </div>
+      {day && !preview && inst.size !== "m" && inst.input?.day !== false && <day.DayLine id={inst.id} />}
       <Composer inst={inst} preview={preview} first="ask" label="Ask the Agent, or write something down" placeholder="Ask the Agent, or write something down…"
         idle={(ask, busy) => (
           <>
             <Lately preview={preview} other={
               <div class="chips" role="group" aria-label="Suggestions">
-                {(fresh ? FIRST_SUGGESTIONS : SUGGESTIONS).map((s) => <Chip key={s} disabled={preview || busy} onClick={() => ask(s)}>{s}</Chip>)}
+                {(fresh ? FIRST_SUGGESTIONS : suggestions(past, store.minute.value)).map((s) => <Chip key={s} disabled={preview || busy} onClick={() => (s === WHAT_CAN ? showIdeas(store) : ask(s))}>{s}</Chip>)}
               </div>
             } />
             <span class="c-spacer" />
@@ -124,6 +156,8 @@ function Greeting({ inst, preview }: { inst: Instance; preview?: boolean }) {
     </div>
   );
 }
+
+const sentence = (w: string) => w.charAt(0).toUpperCase() + w.slice(1);
 
 interface InboxRun { id: string; conversationId: string; title: string; status: string; startedAt: number }
 interface InboxData { runs?: InboxRun[]; conversations?: { id: string; title: string; bot?: boolean }[] }
@@ -155,6 +189,7 @@ function NeedsYou({ inst, state, preview }: { inst: Instance; state: WState; pre
   const inline = store.inline.value;
   const [selected, setSelected] = useState(0);
   const [keysHint, setKeysHint] = useState(false);
+  const [said, setSaid] = useState("");
   const requests = data?.ok ? data.requests : [];
   const runs = validRuns(data);
   const count = requests.length + runs.length;
@@ -174,8 +209,10 @@ function NeedsYou({ inst, state, preview }: { inst: Instance; state: WState; pre
       if (document.querySelector('[role="dialog"], [aria-modal="true"]')) return;
       if (e.key === "Enter" && target?.closest('button, a, summary, [role="button"], [role="tab"], [role="menuitem"]')) return;
       const index = Math.min(selected, count - 1);
-      if (e.key === "j" || e.key === "ArrowDown") { e.preventDefault(); setSelected(Math.min(index + 1, count - 1)); }
-      else if (e.key === "k" || e.key === "ArrowUp") { e.preventDefault(); setSelected(Math.max(index - 1, 0)); }
+      // The keys act on a row that the focus may not be on, so the row they moved to is said as well as drawn.
+      const go = (to: number) => { e.preventDefault(); setSelected(to); setSaid(`${requests[to]?.summary ?? (runs[to - requests.length]?.title || "Agent run")}, ${to + 1} of ${count}`); };
+      if (e.key === "j" || e.key === "ArrowDown") go(Math.min(index + 1, count - 1));
+      else if (e.key === "k" || e.key === "ArrowUp") go(Math.max(index - 1, 0));
       else if (e.key === "Enter" || e.key === "o") { e.preventDefault(); if (index < requests.length) openRequests(requests[index]?.id); else { const run = runs[index - requests.length]; if (run) openRun(run); } }
       else if ((e.key === "a" || e.key === "d") && index < requests.length) {
         e.preventDefault();
@@ -194,25 +231,29 @@ function NeedsYou({ inst, state, preview }: { inst: Instance; state: WState; pre
     {!data.ok && (data.reason === "forbidden"
       ? <EmptyPanel size="compact" fill icon={null} title="Dashboard can't list your waiting requests yet. Open Requests to see them." action={{ label: "Open Requests", onClick: () => openRequests() }} />
       : <div class="failed" role="alert"><span class="e-ic bad"><Icon name="warn" size={16} /></span><div class="e-tx">{data.message}</div><button type="button" class="btn sm" onClick={() => store.refresh(inst.id)}>Retry</button></div>)}
-    {!count && data.ok && <EmptyPanel size="compact" fill icon="check" title="All clear. No requests to decide." />}
+    {!count && data.ok && <EmptyPanel size="compact" fill icon="check" title="No requests to decide" />}
     {count > 0 && <div class="wv-main dash-scroll" ref={inboxScroller} onFocusIn={() => setKeysHint(true)}
       onFocusOut={(e) => { if (!(e.relatedTarget instanceof Node && e.currentTarget.contains(e.relatedTarget))) setKeysHint(false); }}><ul class="list ny" role="list">
-      {requests.map((r, i) => <li class={`li ny-i${selected === i ? " inbox-selected" : ""}`} key={r.id} onClick={() => setSelected(i)}>
+      {requests.map((r, i) => <li class={`li ny-i${selected === i ? " inbox-selected" : ""}`} key={r.id} aria-current={selected === i ? "true" : undefined} onClick={() => setSelected(i)} onFocusIn={() => setSelected(i)}>
         <span class="li-dot" style={{ background: r.risk === "high" ? "var(--danger)" : "var(--agent)" }} aria-hidden="true" />
-        <span class="li-tx"><span class="li-t wrap">{r.summary}</span><span class="li-s">{[r.actorName, r.kind.replace("_", " "), ago(r.createdAt)].filter(Boolean).join(" · ")}{r.agentId && <>
+        <span class="li-tx"><span class="li-t wrap">{r.summary}</span><span class="li-s">{[r.actorName, sentence(r.kind.replace("_", " ")), ago(r.createdAt)].filter(Boolean).join(" · ")}{r.agentId && <>
           <span aria-hidden="true"> · </span><span class="ny-agent" data-outside={r.agentId.outside ? "" : undefined} title={r.agentId.text}><span class="sr-only">. Agent ID: </span>{r.agentId.short}</span>
         </>}</span></span>
-        {r.risk !== "low" && <Pill kind={r.risk === "high" ? "danger" : "warn"}>{r.risk} risk</Pill>}
+        {r.risk !== "low" && <Pill kind={r.risk === "high" ? "danger" : "warn"}>{sentence(r.risk)} risk</Pill>}
         <span class="ny-btns">{needsYouOffers(r.risk, inline.on).map((o) => (
           <Button key={o} size="sm" kind={o === "deny" ? "danger" : o === "once" ? "primary" : undefined} label={`${NEEDS_YOU_LABEL[o]}: ${r.summary}`}
             onClick={() => openRequests(r.id, o === "deny" ? "deny" : o === "once" ? "approve" : undefined)}>{NEEDS_YOU_LABEL[o]}</Button>
         ))}</span>
       </li>)}
-      {runs.map((r, i) => { const conversation = data.conversations?.find((c) => c.id === r.conversationId); return <li class={`li ny-i${selected === requests.length + i ? " inbox-selected" : ""}`} key={r.id} onClick={() => setSelected(requests.length + i)}><button type="button" class="li-main" aria-label={`Open run: ${r.title}`} onClick={() => openRun(r)}><span class="li-dot" style={{ background: runDot(r.status) }} aria-hidden="true" /><span class="li-tx"><span class="li-t">{r.title || "Agent run"}</span><span class="li-s">{conversation?.bot ? "Bot" : "Agent"}{conversation?.title ? ` · ${conversation.title}` : ""} · {r.status}{r.startedAt ? ` · ${ago(r.startedAt)}` : ""}</span></span></button></li>; })}
+      {runs.map((r, i) => { const conversation = data.conversations?.find((c) => c.id === r.conversationId); return <li class={`li ny-i${selected === requests.length + i ? " inbox-selected" : ""}`} key={r.id} aria-current={selected === requests.length + i ? "true" : undefined} onClick={() => setSelected(requests.length + i)} onFocusIn={() => setSelected(requests.length + i)}><button type="button" class="li-main" aria-label={`Open run: ${r.title}`} onClick={() => openRun(r)}><span class="li-dot" style={{ background: runDot(r.status) }} aria-hidden="true" /><span class="li-tx"><span class="li-t">{r.title || "Agent run"}</span><span class="li-s">{conversation?.bot ? "Bot" : "Agent"}{conversation?.title ? ` · ${conversation.title}` : ""} · {r.status}{r.startedAt ? ` · ${ago(r.startedAt)}` : ""}</span></span></button></li>; })}
     </ul></div>}
+    <p class="sr" role="status">{said}</p>
     {count > 0 && keysHint && <p class="muted org-note">j/k or ↑/↓ select · a allow once at low risk · d don't allow · Enter/o open</p>}
-    {!inline.on && requests.length > 0 && <p class="muted org-note ny-note" role="note">{inline.lockedByOrg ? "Your organization asks you to decide requests in Requests, where you see the whole request." : "You chose to decide requests in Requests."}</p>}
-    {(data.ok || data.reason !== "forbidden") && <div class="wv-foot"><LinkButton tone="muted" trailingIcon="right" onClick={() => openRequests()}>Open Requests</LinkButton></div>}
+    {!inline.on && requests.length > 0 && <p class="muted org-note ny-note" role="note">{inline.lockedByOrg ? "Your organisation asks you to decide requests in Requests, where you see the whole request." : "You chose to decide requests in Requests."}</p>}
+    {(data.ok || data.reason !== "forbidden") && <div class="wv-foot"><LinkButton tone="muted" trailingIcon="right" onClick={() => openRequests()}>Open Requests</LinkButton>
+      {/* What teammates handed over or asked is not a request: Portal has it, and "nothing to decide" must not read as nothing waiting. */}
+      {!preview && store.orgWorkspace() && store.decls.value.some((d) => d.appId === PORTAL_APP) && <LinkButton tone="muted" trailingIcon="right" onClick={() => store.open({ app: PORTAL_APP })}>From your team</LinkButton>}
+    </div>}
   </div>;
 }
 
@@ -282,19 +323,19 @@ function Links({ inst }: { inst: Instance }) {
   const scroller = useScrollCue<HTMLDivElement>([links.length]);
   const own = !store.fixed.value && !!store.doc.value?.items.some((i) => i.id === inst.id);
   if (!links.length) {
-    return <EmptyPanel size="compact" fill icon="link" title="No links yet." body="Add links to the apps and sites you use most."
+    return <EmptyPanel size="compact" fill icon="link" title="No links yet" body="Add links to the apps and sites you use most."
       actions={own ? <Button size="sm" kind="ghost" haspopup="dialog" onClick={() => { modal.value = { t: "settings", instance: inst }; }}>Add links</Button> : undefined} />;
   }
   return (
     <div class="links dash-scroll" ref={scroller}>
-      <div class="lk-all" role="list">
+      <ul class="lk-all">
       {links.map((l) => (
-        <button type="button" role="listitem" class="lk" onClick={() => openLink(store, l)} title={l.url ?? `${l.app}${l.view ? ` · ${l.view}` : ""}`}>
+        <li class="lk-one"><button type="button" class="lk" onClick={() => openLink(store, l)} title={l.url ?? `${l.app}${l.view ? ` · ${l.view}` : ""}`}>
           <span class="lk-ic"><Icon name={l.icon && l.icon.length < 20 ? l.icon : l.url ? "globe" : "box"} size={14} /></span>
           <span class="lk-t">{l.title}</span>
-        </button>
+        </button></li>
       ))}
-      </div>
+      </ul>
       {own && <button type="button" class="lk lk-add" aria-label="Add a link" title="Add a link" aria-haspopup="dialog" onClick={() => { modal.value = { t: "settings", instance: inst, add: true }; }}><Icon name="plus" size={14} /></button>}
     </div>
   );
@@ -308,8 +349,9 @@ function ClockView() {
 
 function Summary({ state }: { state: WState }) {
   const store = useStore();
-  const d = state.data as { summary: AppSummary; widgets: number; today: number | null; capped: boolean; org?: boolean; tasks?: { open: number; due: number } | null } | undefined;
+  const d = state.data as { summary: AppSummary; widgets: number; today: number | null; capped: boolean; org?: boolean; tasks?: { open: number; due: number; more: boolean } | null } | undefined;
   if (!d) return null;
+  const tasks = (n: number | undefined) => (n === undefined ? "–" : d.tasks?.more ? `${n}+` : n);
   return (
     <div class="sum">
       <div><Stat n={d.summary.count ?? "–"} label={d.summary.source === "apps" ? "apps installed" : "apps with actions"} size={28} /></div>
@@ -317,11 +359,11 @@ function Summary({ state }: { state: WState }) {
       <div><Stat n={d.widgets} label="widgets available" size={28} /></div>
       <div><Stat n={d.today === null ? "–" : d.capped ? `${d.today}+` : d.today} label="actions today" size={28} /></div>
       {d.org && <>
-        <div><Stat n={d.tasks?.open ?? "–"} label="open tasks assigned to me" size={28} /></div>
-        <div><Stat n={d.tasks?.due ?? "–"} label="overdue or due within 7 days" size={28} /></div>
+        <div><Stat n={tasks(d.tasks?.open)} label="open tasks assigned to me" size={28} /></div>
+        <div><Stat n={tasks(d.tasks?.due)} label="overdue or due within 7 days" size={28} /></div>
         <div class="sum-actions">
           <Button size="sm" onClick={() => store.open({ app: "dev.mini.teamboard" })}>Open Board</Button>
-          <Button size="sm" onClick={() => store.open({ app: "dev.mini.portal" })}>Open Portal</Button>
+          <Button size="sm" onClick={() => store.open({ app: PORTAL_APP })}>Open Portal</Button>
         </div>
       </>}
     </div>

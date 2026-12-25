@@ -1,6 +1,6 @@
 // Fill in and sign: the bar under the pages and the dialogs it opens. Fetched when a form is first filled in.
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Button, Dialog, Icon, IconButton, LinkButton, MenuItem, MenuSep, Popover, formatShortcut } from "@mini/kit";
+import { Button, Dialog, Icon, IconButton, LinkButton, MenuItem, MenuSep, Popover, formatShortcut, useExit, useListMotion } from "@mini/kit";
 import { FillPage, useDesk } from "./FillPage";
 import type { FillDesk, Tool } from "./desk";
 import { DETAIL_KINDS, DETAIL_NAMES } from "./details";
@@ -18,6 +18,7 @@ export function FillUi({ desk, session, page, onClose }: { desk: FillDesk; sessi
   useDesk(desk);
   const to = useMemo(() => saveTo(session, desk), [session, desk]);
   const bar = useRef<HTMLDivElement>(null), [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
+  useExit(bar);
   const left = desk.gaps(), all = desk.asked(), leftOver = Math.min(left.length, all), known = menu ? desk.known().length : 0;
   // Undo and Escape belong to what is being filled in while it is open, wherever on the page the keyboard is.
   useEffect(() => {
@@ -72,11 +73,12 @@ const Glyph = ({ name }: { name: "text" | "sign" }) => <svg viewBox="0 0 24 24" 
 
 /** Everything kept from earlier forms, to see and to take out. */
 function Details({ desk, onClose }: { desk: FillDesk; onClose(): void }) {
-  const list = DETAIL_KINDS.flatMap((k) => desk.details.filter((d) => d.kind === k));
+  const list = DETAIL_KINDS.flatMap((k) => desk.details.filter((d) => d.kind === k)), rows = useRef<HTMLUListElement>(null);
+  useListMotion(rows, list.map((d) => `${d.kind}${d.value}`));
   return (
     <Dialog title="Your details" width={460} onClose={onClose} class="fill-dialog" footer={<>{list.length > 1 && <LinkButton onClick={() => void desk.forgetDetail(null)}>Delete all</LinkButton>}<span class="fill-space" /><Button kind="primary" onClick={onClose}>Done</Button></>}>
       <p class="fill-note">What you typed into earlier forms here, offered again when a form asks for the same. Kept on this device only. Card, bank, ID, health and password answers are never kept.</p>
-      {list.length ? <ul class="fill-details">{list.map((d) => <li key={`${d.kind}${d.value}`}><span class="muted">{DETAIL_NAMES[d.kind]}</span><b>{d.value}</b><IconButton icon="trash" size={14} label={`Delete ${DETAIL_NAMES[d.kind].toLowerCase()}: ${d.value}`} onClick={() => void desk.forgetDetail(d)} /></li>)}</ul>
+      {list.length ? <ul ref={rows} class="fill-details">{list.map((d) => <li key={`${d.kind}${d.value}`} data-flip-key={`${d.kind}${d.value}`}><span class="muted">{DETAIL_NAMES[d.kind]}</span><b>{d.value}</b><IconButton icon="trash" size={14} label={`Delete ${DETAIL_NAMES[d.kind].toLowerCase()}: ${d.value}`} onClick={() => void desk.forgetDetail(d)} /></li>)}</ul>
         : <p class="fill-none">Nothing is kept yet. When you save a filled copy, you can choose to remember your name, email, phone and address.</p>}
     </Dialog>
   );

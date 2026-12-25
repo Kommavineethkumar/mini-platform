@@ -6,28 +6,33 @@
 // "Sold out" on a page can mean one size, or somebody else's product further down. So the page's own data goes first (schema.org,
 // product tags). Words count only when they are all a box says, near the top, at most twice on the page, and with no button to buy.
 // A thing that is gone for good gets no offer: nothing will change.
+import { BUY_WORDS } from "../shop/core/stockWords";
 import type { PageFacts, PageKind, Waiting } from "./watchOffer";
 
 /** Whole labels, lower case and without marks at the ends. The page's own data works in every language; these are for pages without it. */
 const SOLD = [
   "(?:currently |temporarily )?(?:sold out|out of stock)", "(?:currently|temporarily) unavailable", "not in stock", "fully booked", "no (?:tickets|seats|places) (?:left|available)",
   "(?:zurzeit |derzeit |leider )?(?:ausverkauft|ausgebucht|nicht (?:auf lager|lieferbar|verfügbar))", "(?:actuellement )?(?:épuisé|en rupture de stock|rupture de stock)", "actuellement indisponible",
-  "agotad[oa]", "sin existencias", "esaurit[oa]", "(?:attualmente )?non disponibile", "esgotad[oa]", "(?:tijdelijk )?uitverkocht", "niet op voorraad",
-].join("|");
+  "complet", "(?:entradas |boletos )?agotad[oa]s?", "sin existencias", "(?:tutto |biglietti )?esaurit[oaie]", "(?:attualmente )?non disponibile", "(?:ingressos |bilhetes )?esgotad[oa]s?", "lotado", "(?:tijdelijk )?uitverkocht", "volgeboekt", "niet op voorraad",
+  "(?:अभी )?स्टॉक में नहीं(?: है)?", "स्टॉक (?:खत्म|समाप्त)(?: हो गया(?: है)?)?", "(?:अभी )?उपलब्ध नहीं(?: है)?", "(?:टिकट )?बिक (?:चुका|चुके|चुकी|गए|गया) (?:है|हैं)", "सभी टिकट बिक (?:चुके|गए) हैं", "हाउसफुल", "सोल्ड आउट", "आउट ऑफ स्टॉक",
+  "स्टॉक संपला(?: आहे)?", "स्टॉकमध्ये नाही", "(?:सध्या )?उपलब्ध नाही", "विक्री संपली", "স্টক শেষ", "স্টকে নেই", "(?:সব )?(?:টিকিট )?বিক্রি হয়ে গেছে", "সোল্ড আউট", "கையிருப்பில் இல்லை", "ஸ்டாக் இல்லை", "விற்றுத் தீர்ந்தது", "(?:தற்போது )?கிடைக்கவில்லை",
+  "స్టాక్ లేదు", "అందుబాటులో లేదు", "అమ్ముడైపోయింది", "అమ్ముడైపోయాయి", "સ્ટોકમાં નથી", "ઉપલબ્ધ નથી", "સ્ટોક સમાપ્ત", "ಸ್ಟಾಕ್ ಇಲ್ಲ", "ಲಭ್ಯವಿಲ್ಲ", "സ്റ്റോക്കില്ല", "ലഭ്യമല്ല", "വിറ്റുതീർന്നു", "ਸਟਾਕ ਵਿੱਚ ਨਹੀਂ(?: ਹੈ)?", "ਉਪਲਬਧ ਨਹੀਂ(?: ਹੈ)?", "اسٹاک میں نہیں(?: ہے)?", "دستیاب نہیں(?: ہے)?", "فروخت ہو چکا ہے",
+].map((s) => s.normalize("NFC")).join("|");
 const WHAT = "(?:registrations?|applications?|bookings?|admissions?|enrol?lments?|tickets?|sales?)";
 const SOON = [
   "coming soon", "launching soon", "on sale soon", `(?:${WHAT} (?:(?:is|are) )?)?(?:not (?:open|available|on sale) yet|not yet (?:open|available|on sale))`,
   `${WHAT} (?:(?:will )?(?:open|start)s?|(?:go|goes) on sale)`, "results? (?:not (?:yet )?(?:out|published|declared|announced)(?: yet)?|will be (?:published|declared|announced))",
-  "demnächst(?: verfügbar)?", "bald verfügbar", "noch nicht (?:geöffnet|verfügbar)", "bientôt disponible", "pas encore (?:ouvert|disponible)", "próximamente", "aún no disponible", "prossimamente", "em breve", "binnenkort (?:beschikbaar|verkrijgbaar)", "nog niet (?:open|beschikbaar)",
-].join("|");
-const BUY = "(?:add to (?:cart|bag|basket)|buy(?: it)? now|buy tickets?|get tickets?|book now|reserve|register(?: now)?|apply now|pre-?order(?: now)?|in den warenkorb|jetzt kaufen|ajouter au panier|acheter|añadir a(?:l carrito| la cesta)|comprar(?: ahora| agora)?|aggiungi al carrello|adicionar ao carrinho|in winkelwagen)";
-const OUT = "sign out|log ?out|abmelden|ausloggen|déconnexion|se déconnecter|cerrar sesión|esci|terminar sessão|uitloggen";
+  "demnächst(?: verfügbar)?", "bald verfügbar", "noch nicht (?:geöffnet|verfügbar)", "bientôt disponible", "pas encore (?:ouvert|disponible)", "próximamente", "aún no disponible", "prossimamente", "em breve", "binnenkort (?:beschikbaar|verkrijgbaar)", "nog niet (?:open|beschikbaar)", "binnenkort", "bientôt", "prochainement", "muy pronto", "in arrivo", "brevemente",
+  "जल्द आ रहा है", "जल्द ही", "जल्द उपलब्ध", "लवकरच येत आहे", "लवकरच", "শীঘ্রই আসছে", "விரைவில் வருகிறது", "விரைவில்", "త్వరలో వస్తుంది", "త్వరలో", "ટૂંક સમયમાં", "ಶೀಘ್ರದಲ್ಲೇ ಬರಲಿದೆ", "ಶೀಘ್ರದಲ್ಲೇ", "ഉടൻ വരുന്നു", "ਜਲਦੀ ਆ ਰਿਹਾ ਹੈ", "جلد آ رہا ہے",
+].map((s) => s.normalize("NFC")).join("|");
+const BUY = `(?:${BUY_WORDS.normalize("NFC")}|tickets kaufen|réserver|comprar entradas|acquista|comprar ingressos|bestel(?: nu)?|add to (?:cart|bag|basket)|buy(?: it)? now|buy tickets?|get tickets?|book now|reserve|register(?: now)?|apply now|pre-?order(?: now)?|in den warenkorb|jetzt kaufen|ajouter au panier|acheter|añadir a(?:l carrito| la cesta)|comprar(?: ahora| agora)?|aggiungi al carrello|adicionar ao carrinho|in winkelwagen)`;
+const OUT = "sign out|log ?out|abmelden|ausloggen|déconnexion|se déconnecter|cerrar sesión|esci|terminar sessão|sair|uitloggen|disconnetti|लॉग ?आउट|साइन आउट|लॉग ऑफ|লগ ?আউট|সাইন আউট|வெளியேறு|லாக் அவுட்|లాగ్ ?అవుట్|લૉગ ?આઉટ|સાઇન આઉટ|ಲಾಗ್ ?ಔಟ್|ലോഗ് ?ഔട്ട്|ਲੌਗ ਆਉਟ|لاگ آؤٹ";
 
 export const watchPageScript = `(function(){
   try {
   var SOLD = new RegExp(${JSON.stringify(`^(?:${SOLD})$`)}), SOON = new RegExp(${JSON.stringify(`^(${SOON})(?: .{1,40})?$`)}), BUY = new RegExp(${JSON.stringify(`^${BUY}$`)}), OUT = new RegExp(${JSON.stringify(`^(?:${OUT})$`)});
   var all = function(sel, most){ return Array.prototype.slice.call(document.querySelectorAll(sel), 0, most || 200); };
-  var clean = function(s){ return String(s || "").slice(0, 200).normalize("NFC").replace(/\\s+/g, " ").trim().replace(/^[\\s.!:…·•*-]+|[\\s.!:…·•*-]+$/g, "").toLowerCase(); };
+  var clean = function(s){ return String(s || "").slice(0, 200).normalize("NFC").replace(/\\s+/g, " ").trim().replace(/^[\\s.!:…·•*-]+|[\\s.!:…·•*।۔-]+$/g, "").toLowerCase(); };
   var label = function(el){ return clean(el.localName === "input" ? el.value : el.textContent) || clean(el.getAttribute("aria-label")); };
   var shown = function(el){ var r = el.getBoundingClientRect(); return r.width > 1 && r.height > 1 && getComputedStyle(el).visibility !== "hidden"; };
   var meta = function(names){ for (var i = 0; i < names.length; i++) { var m = document.querySelector('meta[property="' + names[i] + '"],meta[name="' + names[i] + '"]'); if (m) return clean(m.getAttribute("content")); } return ""; };

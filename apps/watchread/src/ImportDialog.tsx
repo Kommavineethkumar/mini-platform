@@ -1,0 +1,91 @@
+// Bringing in a list: choose the file, see what would be added and what is left out and why, then one button.
+import { BusyButton, Button, Dialog, Disclosure, ErrorNote, FilePicker, LinkButton, Segmented, Select } from "@mini/kit";
+import { useGiven } from "@mini/bring/brought";
+import type { BroughtFile } from "@mini/bring/drop";
+import { readTableText, TABLE_ACCEPT } from "@mini/bring/sheet";
+import { useEffect, useMemo, useState } from "preact/hooks";
+import { bringIn, explain, watchread } from "./api";
+import { dateText } from "./days";
+import { readList, type Said } from "./listFile";
+import { KIND_WORD, type Row, STATE_WORD } from "./rows";
+import { KINDS, Shelf, STATES, TITLES_MAX } from "./title";
+import type { LastImport, Undo } from "./worker";
+
+const SHOWN = 5, LEFT_SHOWN = 100, FILE_MAX = 10 * 1024 * 1024;
+const titles = (n: number): string => `${n} ${n === 1 ? "title" : "titles"}`;
+
+async function textOf(file: File): Promise<string> {
+  if (file.size > FILE_MAX) throw new Error("This file is larger than 10 MB, so it is hardly a list of titles. Choose another one.");
+  if (/\.(?:zip|numbers|ods)$/i.test(file.name)) throw new Error(/zip$/i.test(file.name) ? "This is a ZIP file. Open it first, then choose the CSV file inside." : "This is a spreadsheet of a kind Mini can’t read. Save it as CSV first, then choose that file.");
+  return readTableText(file, FILE_MAX);
+}
+
+export function ImportDialog({ rows, today, brought, onSay, reload, onClose }: { rows: readonly Row[]; /** A file chosen already, in Mini's "Bring something in". */ brought?: BroughtFile[] | undefined; today: string; onSay: (words: string, undo?: Undo | null) => void; reload: () => Promise<void>; onClose: () => void }) {
+  const [file, setFile] = useState<{ name: string; text: string } | null>(null), [said, setSaid] = useState<Said>({});
+  const [last, setLast] = useState<LastImport | null>(null), [busy, setBusy] = useState(false), [error, setError] = useState("");
+  const readLast = () => { watchread.call("watchread.import.last.v1", {}).then((r) => setLast(r.last), () => { /* the line is only an offer */ }); };
+  useEffect(readLast, []);
+  const read = useMemo(() => (file ? readList(file.text, file.name, said, today) : null), [file, said, today]), list = read && !("help" in read) ? read : null;
+  const fresh = useMemo(() => { const there = new Shelf(rows); return list?.items.filter((g) => !there.find(g)) ?? []; }, [list, rows]);
+  const undated = fresh.filter((g) => g.state === "finished" && !g.ended).length;
+  const known = (list?.items.length ?? 0) - fresh.length, room = TITLES_MAX - rows.length;
+  const help = read && "help" in read ? read.help : fresh.length > room ? `Watch and read holds up to ${TITLES_MAX} titles, and there is room for ${room} more. Choose a shorter list.` : "";
+
+  async function choose([picked]: File[]) {
+    if (!picked) return;
+    setError(""); setFile(null); setSaid({});
+    try { setFile({ name: picked.name, text: await textOf(picked) }); } catch (e) { setError(explain(e)); }
+  }
+  useGiven(brought, (files) => choose(files.map((f) => f.file)));
+  async function run() {
+    if (!file || busy) return;
+    setBusy(true); setError("");
+    let added = 0;
+    try {
+      const done = await bringIn(file.name, fresh, (n) => { added = n; });
+      onClose(); await reload();
+      onSay(`Added ${titles(done.added)} from ${file.name}.`, done.undo);
+    } catch (e) {
+      setError(`${added ? `${titles(added)} ${added === 1 ? "was" : "were"} added, then it stopped. ` : ""}${explain(e)}`);
+      setBusy(false); readLast(); await reload();
+    }
+  }
+  async function takeBack(done: string) {
+    setBusy(true);
+    try { const { message } = await watchread.call("watchread.import.undo.v1", { import: done }); onClose(); await reload(); onSay(message); } catch (e) { setError(explain(e)); setBusy(false); }
+  }
+
+  const adds = help ? 0 : fresh.length;
+  return (
+    <Dialog title="Import a list" sub="A file from Goodreads, Letterboxd, a spreadsheet (CSV or .xlsx), or this app. You see what it adds before anything changes." width={540} onClose={onClose}
+      footer={<><Button onClick={onClose}>{list && !adds ? "Close" : "Cancel"}</Button>{adds > 0 && <BusyButton kind="primary" busy={busy} busyLabel="Adding…" onClick={() => void run()}>{`Add ${titles(adds)}`}</BusyButton>}</>}>
+      <div class="wr-form">
+        <FilePicker label="File" accept={TABLE_ACCEPT} disabled={busy} buttonLabel={file ? "Choose another file" : "Choose file"} fileNames={file ? [file.name] : []} onFiles={(f) => void choose(f)}
+          hint={file ? undefined : "One title in each row, with column names on top. To add a list you can copy, paste it into “Add title” instead."} />
+        <ErrorNote error={error || help} />
+        {list && !help && <>
+          {(list.asks.kind || list.asks.state) && <div class="wr-pair">
+            {list.asks.kind && <Select label="These are" value={list.kind} onChange={(kind) => setSaid((s) => ({ ...s, kind }))} options={KINDS.map((k) => ({ value: k, label: KIND_WORD[k].many }))} />}
+            {list.asks.state && <div class="wr-field"><span class="lbl">Put them under</span><Segmented kind="choice" label="Put them under" value={list.state} onChange={(state) => setSaid((s) => ({ ...s, state }))} items={STATES.filter((s) => s !== "underway").map((s) => ({ value: s, label: STATE_WORD[s] }))} /></div>}
+          </div>}
+          <div class="wr-found">
+            <p role="status"><b>{adds ? `${titles(adds)} to add.` : "Nothing to add."}</b></p>
+            {adds > 0 && <table class="wr-sample">
+              <thead><tr><th scope="col">Title</th><th scope="col">Kind</th><th scope="col">Goes to</th></tr></thead>
+              <tbody>{fresh.slice(0, SHOWN).map((g, i) => <tr key={i}><td dir="auto">{g.name}</td><td>{KIND_WORD[g.kind].one}</td><td>{g.stopped ? "Stopped halfway" : g.ended ? `Finished ${dateText(g.ended, today)}` : STATE_WORD[g.state ?? "waiting"]}</td></tr>)}</tbody>
+            </table>}
+            {adds > SHOWN && <p class="muted">{`And ${adds - SHOWN} more.`}</p>}
+            {known > 0 && <p>{`${titles(known)} ${known === 1 ? "is already here, so it is" : "are already here, so they are"} not added again.`}</p>}
+            {undated > 0 && <p>{`${titles(undated)} you finished ${undated === 1 ? "has" : "have"} no day in this file, so ${undated === 1 ? "it stands" : "they stand"} at the end of “${STATE_WORD.finished}”.`}</p>}
+            {list.notes.map((n) => <p key={n}>{n}</p>)}
+            {list.left.length > 0 && <Disclosure title={list.left.length === 1 ? "1 row could not be read" : `${list.left.length} rows could not be read`}>
+              <ul class="wr-left">{list.left.slice(0, LEFT_SHOWN).map((l) => <li key={l.line}><span class="num muted">{`Row ${l.line}`}</span> <span dir="auto">{l.text}</span> <span class="muted">{l.why}.</span></li>)}</ul>
+              {list.left.length > LEFT_SHOWN && <p class="muted">{`And ${list.left.length - LEFT_SHOWN} more.`}</p>}
+            </Disclosure>}
+          </div>
+        </>}
+        {!file && last && <p class="hint">{`Last time: ${titles(last.count)} from ${last.name}, ${dateText(last.on, today)}. `}<LinkButton size="inline" disabled={busy} onClick={() => void takeBack(last.id)}>Take them back</LinkButton></p>}
+      </div>
+    </Dialog>
+  );
+}

@@ -7,13 +7,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import manifest from "../manifest.json";
 import { addBring, updateBring } from "../src/bring";
 import { suggestDates } from "../src/dates";
+import { addDays, localDay } from "../src/days";
 import { TeamTrips } from "../src/teamRooms";
 import worker, { type TripOut } from "../src/worker";
+import { schedule } from "./neighbourApps";
 import { later, type Person, Team } from "./teamHarness";
 
 const shell = vi.hoisted(() => ({
   call: null as null | ((action: string, input: unknown) => Promise<unknown>), cap: null as null | ((...a: unknown[]) => Promise<unknown>),
-  collab: undefined as unknown, params: {} as Record<string, unknown>, shown: [] as unknown[], did: [] as string[], apps: [] as unknown[], opened: [] as unknown[], opener: null as null | ((key: string) => void),
+  collab: undefined as unknown, params: {} as Record<string, unknown>, shown: [] as unknown[], linkable: [] as unknown[], did: [] as string[], apps: [] as unknown[], opened: [] as unknown[], opener: null as null | ((key: string) => void),
 }));
 vi.mock("@mini/sdk", async (orig) => {
   const call = (action: string, input: unknown): Promise<unknown> => shell.call?.(action, input) ?? Promise.reject(new Error("No host")), off = () => () => {};
@@ -21,8 +23,8 @@ vi.mock("@mini/sdk", async (orig) => {
     ...await orig<typeof import("@mini/sdk")>(),
     mini: {
       call, typed: () => ({ call }), cap: (...a: unknown[]) => shell.cap?.(...a), request: () => Promise.resolve(shell.apps), ui: { setTitle: () => {}, openView: (v: unknown) => { shell.opened.push(v); } }, app: { id: "dev.mini.trips" }, context: { workspace: "local:ws_1" }, view: { id: "main", slot: "pane" }, settings: {},
-      get collab() { return shell.collab; }, on: off, onViewParams: (f: (v: unknown) => void) => { f(shell.params); return () => {}; }, onActive: (f: (v: boolean) => void) => { f(true); return () => {}; }, activeInterval: off,
-      shared: { show: (i: unknown) => { shell.shown.push(i); }, did: (words: string) => { shell.did.push(words); }, onOpen: (f: (key: string) => void) => { shell.opener = f; return () => {}; } },
+      get collab() { return shell.collab; }, on: off, activities: { onOpen: () => () => {} }, onViewParams: (f: (v: unknown) => void) => { f(shell.params); return () => {}; }, onActive: (f: (v: boolean) => void) => { f(true); return () => {}; }, activeInterval: off,
+      shared: { show: (i: unknown) => { shell.shown.push(i); }, did: (words: string) => { shell.did.push(words); }, gone: (key: string) => { shell.did.push(`gone ${key}`); }, linkable: (i: unknown) => { shell.linkable.push(i); }, onOpen: (f: (key: string) => void) => { shell.opener = f; return () => {}; } },
     },
   };
 });
@@ -59,7 +61,7 @@ async function open(person: Person, host = createTestHost({ manifest }), params:
 }
 beforeEach(async () => {
   team = new Team();
-  shell.shown = []; shell.did = []; shell.apps = []; shell.opened = [];
+  shell.shown = []; shell.linkable = []; shell.did = []; shell.apps = []; shell.opened = [];
   shell.opener = null;
   const host = createTestHost({ manifest });
   asha = { host, trips: new TeamTrips({ cap: host.ctx.cap, collab: team.person("u1", "Asha").collab, changed: () => {}, tell: () => {}, did: () => {}, onActive: (cb) => { cb(true); return () => {}; } }) };
@@ -99,6 +101,7 @@ describe("whoever shares", () => {
     await says("The trip is yours alone again");
     await press("Stop sharing");
     await says("Yours alone again: Lisbon");
+    expect(shell.did).toEqual(["shared it", `gone ${lisbon}`]);
     expect(document.querySelector(".tr-shared")).toBeNull();
     expect(shell.shown.at(-1)).toBeNull();
     await press("More");
@@ -609,6 +612,52 @@ describe("a teammate", () => {
     expect(document.querySelector(".mini-dialog [role=alert]")?.textContent).toBe("Asha changed this while you had it open. Close it and look at it again.");
     expect(JSON.stringify([...team.room(`trip.${lisbon}`).values()])).toContain("Tram 24");
   });
+  it("has its days go along on their own Schedule, and says so when a teammate moved the trip", async () => {
+    // Schedule takes nothing years ahead.
+    const at = (n: number) => addDays(localDay(Date.now()), 30 + n), days = (from: number) => [`Lisbon ${at(from)}..${at(from + 3)}`];
+    await run(asha.host, "update", { trip: lisbon, from: at(0), to: at(3) });
+    await ashaShares();
+    const calendar = schedule(), host = createTestHost({ manifest });
+    shell.apps = [{ id: "dev.mini.schedule" }];
+    await open(team.person("u2", "Ben"), host);
+    shell.call = async (action, input) => (action in calendar.actions ? calendar.actions[action as keyof typeof calendar.actions](input) : host.run(worker, action, input));
+    await says("Also in Mini HQ");
+    await act(async () => { shell.opener?.(lisbon); });
+    await says("Tram 28");
+    await until("Schedule in the menu", async () => { await press("More"); return button("Add to Schedule"); });
+    await press("Add to Schedule");
+    await until("its days there", () => calendar.days.length);
+    expect([calendar.days, text().includes("as it was before")]).toEqual([days(0), false]);
+    // Their own change takes its days along, and so does the way back.
+    await press("More"); await press("Edit trip…");
+    await type("First day", at(1)); await type("Last day", at(4));
+    await press("Save changes");
+    await says("Changed on your Schedule too");
+    expect([calendar.days, text().includes("as it was before")]).toEqual([days(1), false]);
+    await press("Undo");
+    await until("the days as they were", () => calendar.days[0] === days(0)[0]);
+    // Without dates nothing can stand there. The way back puts it there again.
+    await press("More"); await press("Edit trip…"); await press("Not sure yet"); await press("Save changes");
+    await says("Taken off your Schedule too");
+    expect(calendar.days).toEqual([]);
+    await press("Undo");
+    await until("its days there again", () => calendar.days[0] === days(0)[0]);
+    // A teammate's change moves nothing of theirs. The page says it, and one press moves them.
+    await act(async () => { await worker["trips.update.v1"]({ trip: lisbon, from: at(7), to: at(10) }, asha.trips.ctx()); });
+    await says("Your Schedule shows this trip as it was before.");
+    expect(calendar.days).toEqual(days(0));
+    await press("Update");
+    await says("Updated on your Schedule");
+    await until("no word of it", () => !text().includes("as it was before"));
+    expect(calendar.days).toEqual(days(7));
+    // The trip ends for them, and nothing in it is theirs: its days stay until they say otherwise.
+    await act(async () => { await asha.trips.stop(lisbon); });
+    await says("“Lisbon” is not shared with Mini HQ any more. Its days are still on your Schedule.");
+    expect(calendar.days).toEqual(days(7));
+    await press("Take them off");
+    await says("Taken off your Schedule: Lisbon");
+    expect(calendar.days).toEqual([]);
+  });
   it("keeps the dates they are typing when a teammate suggests some first", async () => {
     await run(asha.host, "update", { trip: lisbon, from: "", to: "" });
     await ashaShares();
@@ -675,5 +724,106 @@ describe("a teammate", () => {
     expect(names().filter((n) => /everyone|bring/.test(n))).toEqual([]);
     await press("More");
     expect(names("[role=menuitem]").join()).not.toMatch(/Edit|Share|sharing|Delete|going/);
+  });
+});
+
+describe("linked to something in another app", () => {
+  const GONE = "That trip is not there any more.";
+  it("opens the person's own trip from its link, tells Mini that it can be linked, and tells the team nothing", async () => {
+    await open(team.person("u1", "Asha"), asha.host);
+    expect(shell.linkable).toEqual([null]);
+    await act(async () => { shell.opener?.(`mine:${lisbon}`); });
+    await says("Tram 28");
+    expect(shell.linkable.at(-1)).toEqual({ key: `mine:${lisbon}`, title: "Lisbon" });
+    expect(shell.shown.filter(Boolean)).toEqual([]);
+  });
+  it("says so when the trip is gone, and does not open the person's own for a bare key", async () => {
+    await open(team.person("u1", "Asha"), asha.host);
+    await act(async () => { shell.opener?.("mine:nope"); });
+    await says(GONE);
+    await act(async () => { shell.opener?.(lisbon); });
+    await says("That trip is not shared with you here, or not any more.");
+    expect(text()).not.toContain("Tram 28");
+  });
+  it("keeps what was begun when a link is pressed", async () => {
+    await open(team.person("u1", "Asha"), asha.host);
+    await act(async () => { shell.opener?.(`mine:${lisbon}`); });
+    await says("Tram 28");
+    await press("Packing");
+    await press("More");
+    await act(async () => { [...document.querySelectorAll<HTMLElement>("[role=menuitem]")].find((b) => /^Edit/.test(b.textContent ?? ""))?.click(); });
+    await until("a window", () => !!document.querySelector('[role="dialog"]'));
+    await act(async () => { shell.opener?.(`mine:${lisbon}`); });
+    await says("Finish or close what is open in Trips first.");
+    expect(document.querySelector('[role="dialog"]')).not.toBeNull();
+  });
+  const named = async (host: TestHost, input: object, at: object = team.context) => { team.keep(host.kv, "trips"); return ((await host.run(worker, "trips.linked.items.v1", input, { context: at as never })) as { items: { key: string; title: string; detail?: string }[] }).items; };
+  it("keeps the one key of the person's own trip while it is shared, and after, and answers to the team's key only while it is", async () => {
+    const mine = `mine:${lisbon}`, row = { key: mine, title: "Lisbon", kind: "Trip", detail: "12 to 15 September 2030" }, host = asha.host, both = { keys: [lisbon, mine] };
+    expect(await named(host, both)).toEqual([row]);
+    await ashaShares();
+    // "Copy link" gives the team's key, so a link to it can be made with that one too.
+    expect(await named(host, both)).toEqual([row, { ...row, key: lisbon }]);
+    expect(await named(host, { keys: [lisbon] })).toEqual([{ ...row, key: lisbon }]);
+    expect(await named(host, { query: "lisbon" })).toEqual([row]);
+    // The list of what is shared stays out of sight in a personal Mini, and so does its name.
+    for (const at of [{ workspace: "local:ws_1" }, { ...team.context, project: "p2" }]) expect(await named(host, both, at)).toEqual([]);
+    await open(team.person("u1", "Asha"), host);
+    await act(async () => { shell.opener?.(mine); });
+    await says("Tram 28");
+    await says("Shared with Mini HQ by you");
+    expect(shell.linkable.at(-1)).toEqual({ key: mine, title: "Lisbon" });
+    // To the team it goes by the key that everyone has for it.
+    expect(shell.shown.at(-1)).toEqual({ key: lisbon, title: "Lisbon" });
+    await asha.trips.run((ctx) => (worker["trips.update.v1"] as (i: unknown, c: unknown) => Promise<unknown>)({ trip: lisbon, name: "Lisbon and Porto", to: "2030-09-16" }, ctx));
+    expect(await named(host, { keys: [mine] })).toEqual([{ ...row, title: "Lisbon and Porto", detail: "12 to 16 September 2030" }]);
+    await asha.trips.stop(lisbon);
+    expect(await named(host, both)).toEqual([{ ...row, title: "Lisbon and Porto", detail: "12 to 16 September 2030" }]);
+    await until("no team in it", () => !text().includes("Shared with Mini HQ"));
+    expect(new Set(shell.linkable.slice(1).map((l) => (l as { key: string }).key))).toEqual(new Set([mine]));
+  });
+  it.each(["member", "viewer"])("names a teammate's trip by the key that everyone has for it, to a %s too, until it is not shared any more", async (role) => {
+    await ashaShares();
+    const host = await open(team.person("u2", "Ben", role)), both = { keys: [lisbon, `mine:${lisbon}`] }, row = { key: lisbon, title: "Lisbon", kind: "Trip", detail: "12 to 15 September 2030" };
+    await says("Also in Mini HQ");
+    expect(await named(host, both)).toEqual([row]);
+    expect(await named(host, { query: "lisbon" })).toEqual([row]);
+    await act(async () => { shell.opener?.(`mine:${lisbon}`); });
+    await says(GONE);
+    expect(text()).not.toContain("Tram 28");
+    await act(async () => { shell.opener?.(lisbon); });
+    await says("Tram 28");
+    expect(shell.linkable.at(-1)).toEqual({ key: lisbon, title: "Lisbon" });
+    expect(shell.shown.at(-1)).toEqual({ key: lisbon, title: "Lisbon" });
+    // Not in another workspace, project or account, nor in their personal Mini.
+    for (const at of [{ workspace: "local:ws_1" }, { ...team.context, workspace: "local:ws_2" }, { ...team.context, project: "p2" }, { ...team.context, account: "other" }]) expect(await named(host, both, at)).toEqual([]);
+    await asha.trips.stop(lisbon);
+    await until("it to go", () => !text().includes("Tram 28"));
+    expect(await named(host, both)).toEqual([]);
+    expect(shell.linkable.at(-1)).toBeNull();
+  });
+  it("names nothing of a team that the person was taken off, or that took the trip out, before Trips is opened again", async () => {
+    await ashaShares();
+    const host = await open(team.person("u2", "Ben")), of = `collab/v1/t/${team.key}/trips/`, own = (await run(host, "add", { name: "Grandma" })).trip.id;
+    await says("Also in Mini HQ");
+    const ask = async () => ((await host.run(worker, "trips.linked.items.v1", { keys: [lisbon, `mine:${lisbon}`, `mine:${own}`] }, { context: team.context as never })) as { items: { title: string }[] }).items.map((i) => i.title);
+    await act(async () => { render(null, root); });
+    team.keep(host.kv, "trips");
+    expect((await ask()).sort()).toEqual(["Grandma", "Lisbon"]);
+    host.kv.set(`${of}access-removed`, true);
+    expect(await ask()).toEqual(["Grandma"]);
+    host.kv.delete(`${of}access-removed`);
+    host.kv.set(`${of}e/${lisbon}`, { tomb: true, seq: 99, by: "u1", at: 1 });
+    expect(await ask()).toEqual(["Grandma"]);
+  });
+  it("a bare key opens nothing of the person's own, also when somebody in the team shares a trip with the same id", async () => {
+    await ashaShares();
+    const host = createTestHost({ manifest }), head = { v: 1, id: lisbon, name: "Surprise for Asha" };
+    host.kv.set(`trip:${lisbon}`, head);
+    await open(team.person("u2", "Ben"), host);
+    expect(await named(host, { keys: [lisbon, `mine:${lisbon}`] })).toEqual([{ key: `mine:${lisbon}`, title: "Surprise for Asha", kind: "Trip", detail: "Dates open" }]);
+    await act(async () => { shell.opener?.(lisbon); });
+    await says("That trip is not shared with you here, or not any more.");
+    expect(shell.linkable.filter(Boolean)).toEqual([]);
   });
 });

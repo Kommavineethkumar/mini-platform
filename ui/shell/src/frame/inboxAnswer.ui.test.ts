@@ -75,6 +75,39 @@ it("shows what was said, and sends a reply that names whoever said it", async ()
   expect(document.activeElement).toBe(row("n1"));
 });
 
+it("long words that are answered take the keyboard while they scroll, and only then", async () => {
+  vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockReturnValue(400);
+  vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(100);
+  const was = portal;
+  portal = (method, path, body) => { if (path.includes("/messages")) throw new Error("offline"); return was(method, path, body); };
+  await show(said("n1", "@{user:u} is 3 PM fine?", 10));
+  const words = () => must(row("n1").querySelector<HTMLElement>(".inbox-said"));
+  expect(words().hasAttribute("tabindex")).toBe(false);
+  act(() => must(button(row("n1"), "Reply")).click());
+  await settle();
+  expect([words().getAttribute("tabindex"), words().getAttribute("aria-label")]).toEqual(["0", "What was said"]);
+});
+
+it("offers a guest of the organisation no answer, whose words the Portal would refuse", async () => {
+  await show(said("n1", "@{user:u} is 3 PM fine?", 10), given("n2", 5));
+  expect(button(row("n1"), "Reply")).toBeDefined();
+  expect(button(row("n2"), "I have this")).toBeDefined();
+  act(() => { contexts.value = JSON.parse(JSON.stringify(contexts.value).replace('"role":"member"', '"role":"guest"')); });
+  for (const id of ["n1", "n2"]) for (const name of ["Reply", "I have this", "Got it"]) expect(button(row(id), name)).toBeUndefined();
+  expect(row("n1").querySelector(".inbox-said")?.textContent).toBe("Is 3 PM fine?");
+});
+
+it("tells a viewer of the workspace that its channel is only read, before anything is typed", async () => {
+  contexts.value = JSON.parse(JSON.stringify(contexts.value).replace('"name":"Design","role":"member"', '"name":"Design","role":"viewer"'));
+  const was = portal;
+  portal = (method, path, body) => (path.includes("/conversations/") && !path.includes("/messages") ? { conversation: { ...conversation, scope: { kind: "workspace", id: "ws_1" } } } : was(method, path, body));
+  await show(said("n1", "@{user:u} is 3 PM fine?", 10));
+  act(() => must(button(row("n1"), "Reply")).click());
+  await settle();
+  expect(row("n1").querySelector('[role="alert"]')?.textContent).toBe("You can read this conversation but not write in it.");
+  expect(must(row("n1").querySelector("textarea")).disabled).toBe(true);
+});
+
 it("shows what was said around it once Reply is pressed, and only then", async () => {
   const line = (id: string, seq: number, from: string, body: string) => ({ ...wrote, id, seq, from, body });
   const all = [line("ms_1", 9, "user:ana", "@{user:u} is 3 PM fine?"), line("ms_0", 8, "user:u", "I can do any day"), line("ms_2", 10, "user:ana", "Or 4")];
@@ -287,6 +320,24 @@ it("Looks good answers a look somebody asked for, once, and the task stays where
   await settle();
   expect(wrote()).toHaveLength(1);
   expect(row("n2").textContent).toContain("Said it looks good");
+});
+
+it("a reminder is answered under what it reminds of, and not at all in one press once that is gone", async () => {
+  const again = (id: string, about: string) => ({ ...base, id, kind: "task", taskId: `t_${id}`, commentId: "c_9", title: `Poster ${id}`, body: `Still waiting for your ${about}. @{u}`, createdAt: 20 }) as OrgNotification;
+  const by = (id: string, body: string, createdAt: number) => ({ id, author: { id: "ana", name: "Ana Diaz" }, body, createdAt });
+  const look = by("c_9", "Still waiting for your look. @{u}", 20);
+  portal = (_m, path) => path === "tasks/t_n1/comments" ? { comments: [by("c_1", "Ready for review. @{u}", 10), look] }
+    : path === "tasks/t_n2/comments" ? { comments: [by("c_2", "Handed over to @{u}.", 10), by("c_9", "Still waiting for your answer. @{u}", 20)] }
+    : path === "tasks/t_n3/comments" ? { comments: [look] } : { task: { assignee: "user:u", assigneeLabel: "U" } };
+  await show(again("n1", "look"), again("n2", "answer"), again("n3", "look"));
+  expect(row("n1").textContent).toContain("is still waiting for your look at");
+  expect(row("n1").textContent).not.toContain("Still waiting for your look.");
+  for (const [id, words] of [["n1", "Looks good"], ["n2", "I have this"], ["n3", "Looks good"]]) { act(() => must(button(row(id), words)).click()); await settle(); }
+  expect(calls.filter((c) => c.method !== "GET" && !c.path.endsWith("/read"))).toEqual([
+    { method: "POST", path: "tasks/t_n1/comments", body: { body: "Looks good. @{ana}", parentId: "c_1" } },
+    { method: "POST", path: "tasks/t_n2/comments", body: { body: "I have this. @{ana}", parentId: "c_2" } },
+  ]);
+  expect(row("n3").textContent).toContain("What was asked is no longer on the task.");
 });
 
 it("How is this going? is answered in one press, or with what is in the way, while the task is the reader's", async () => {

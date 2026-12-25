@@ -113,11 +113,11 @@ describe("Keyboard shortcuts sheet", () => {
       const dds = [...sheet().querySelectorAll("dl > div > dd")];
       expect(dds.length, platform).toBe(shown.length);
       shown.forEach((b, i) => {
-        const kbds = [...dds[i]!.querySelectorAll(".kbd")];
+        const kbds = [...dds[i].querySelectorAll(".kbd")];
         expect(kbds.length, b.id).toBe(b.keys.length);
         const said = kbds.map((kbd) => {
           const hidden = kbd.closest('[aria-hidden="true"]');
-          expect(hidden && dds[i]!.contains(hidden), `${b.id}: a hidden wrapper inside the dd`).toBe(true);
+          expect(hidden && dds[i].contains(hidden), `${b.id}: a hidden wrapper inside the dd`).toBe(true);
           const sr = hidden!.nextElementSibling;
           expect(sr?.classList.contains("sr-only"), `${b.id}: a .sr-only sibling`).toBe(true);
           return sr!.textContent;

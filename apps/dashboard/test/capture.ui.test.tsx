@@ -83,6 +83,7 @@ it("Down inside the text is the cursor's own", async () => {
 it("keeps the words and says what happened when they did not arrive", async () => {
   let answer: SentIntent = { ok: false, status: "cancelled" };
   const m = await mount("t.four", () => answer);
+  await act(async () => { m.store.minute.value = new Date(2026, 11, 24, 9).getTime(); });
   await type("Lunch tomorrow");
   await press(/^Event/);
   expect(box().value).toBe("Lunch tomorrow");
@@ -91,6 +92,9 @@ it("keeps the words and says what happened when they did not arrive", async () =
   await press(/^Event/);
   expect(box().value).toBe("Lunch tomorrow");
   expect(said()).toMatch(/^Your words are still here\. Enter makes a task, due .*25/);
+  const opened = vi.spyOn(m.host, "openView");
+  await press("Open Library"); // where an app that takes them can be had
+  expect(opened).toHaveBeenCalledWith({ app: "core", view: "library", params: undefined });
   // Nobody takes events here: a date does not lead Enter there again.
   await type("Lunch on Monday");
   expect(places()).toContain("Task, what Enter does");

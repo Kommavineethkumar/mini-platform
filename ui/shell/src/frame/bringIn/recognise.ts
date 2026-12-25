@@ -8,7 +8,7 @@ export type FileKind =
   | "passwords"
   /** Passwords in a form Vault cannot read (another password app's own file). Never kept, never opened. */
   | "passwordsOther"
-  /** A spreadsheet Mini cannot open yet. */
+  /** A spreadsheet. Tables opens .xlsx and nothing here opens the other kinds (`old`). */
   | "sheet"
   | "other" | "empty" | "folder"
   /** Named as one thing and holding another, or cut off. */
@@ -21,6 +21,8 @@ export interface Found {
   meant?: string;
   /** Kind `broken`: text in an older or two-byte encoding, whose letters could be read wrongly. */
   encoding?: true;
+  /** Kind `sheet`: .xls, .ods or .numbers. */
+  old?: true;
 }
 
 /** How much of a file is read to tell what it is. */
@@ -102,7 +104,7 @@ export function recognise(f: Look, head: Uint8Array): Found {
   const zip = has(head, 0, 0x50, 0x4b);
   if (ext === "minipkg") return zip ? { kind: "package" } : { kind: "broken", meant: "Mini app" };
   if (pictureBytes(head)) return { kind: "picture" };
-  if (SHEETS.has(ext)) return { kind: "sheet" };
+  if (SHEETS.has(ext)) return ext === "xlsx" ? { kind: "sheet" } : { kind: "sheet", old: true };
 
   const text = zip ? null : textOf(head, f.size > head.length);
   if (text === null) {

@@ -5,7 +5,7 @@
 import { shareRefusal } from "../chatBring";
 import { replyText } from "../chat-export";
 import { redactSecrets } from "../memory/safety";
-import type { Conversation, ConversationSummary, Run } from "../types";
+import type { Conversation, ConversationSummary, PlanArtifact, Run, TodoItem } from "../types";
 
 /** The list: one small entry per shared chat, by its id. */
 export const CHATS_ROOM = "chats";
@@ -67,6 +67,8 @@ export const pieceId = (index: number): string => `p${String(index).padStart(4, 
 /** One line of at most `max` characters: odd characters become a space, and no emoji is cut in half. */
 export const cleanLine = (text: string, max: number): string =>
   [...text].map((c) => ODD.test(c) ? " " : c).join("").replace(/ {2,}/g, " ").trim().slice(0, max).replace(/[\ud800-\udbff]$/, "").trim();
+/** The first `max` characters, never half of one. */
+export const cutTo = (text: string, max: number): string => text.length > max ? text.slice(0, max).replace(/[\ud800-\udbff]$/, "") : text;
 export const cleanText = (text: string): string => text.replace(/\r\n?/g, "\n").replace(ODD_TEXT, "").trim();
 
 // ------------------------------------------------------------------ what may go
@@ -100,8 +102,8 @@ const REFUSED = {
 
 /** One message the person may tick, with its words exactly as they would go. */
 export interface Choice extends SharedTurn { /** The message's id in the person's own chat. It stays on this device. */ id: string; /** Secrets taken out of it. */ hidden: number }
-export interface Standing { items: StandItem[]; hidden: number }
-export type Choices = { ok: true; turns: Choice[]; /** Its checklist, while something on it is still to be done. */ stands?: Standing; /** The answer being written now is not in it. */ writing: boolean } | { ok: false; message: string };
+export interface Standing { items: StandItem[]; hidden: number; /** They are the steps of the agent's plan. `from` is the message that shows it. */ plan?: { from?: string } }
+export type Choices = { ok: true; turns: Choice[]; /** Its checklist or else its plan, while something on it is still to be done. */ stands?: Standing; /** The answer being written now is not in it. */ writing: boolean } | { ok: false; message: string };
 
 /** Why nothing of a chat may go to this team, not even a question its agent asked. Every run of it, and every helper under them, is checked. */
 export function whyNot(conv: Conversation, runs: ReadonlyMap<string, Run>, children: ReadonlyMap<string, Run>, place: Place): string | undefined {
@@ -129,15 +131,37 @@ export function choicesOf(conv: Conversation, runs: ReadonlyMap<string, Run>, ch
     }
   }
   if (!turns.length) return { ok: false, message: REFUSED.empty };
-  const stands = standingOf(conv.todo);
+  const plan = conv.activePlan;
+  let stands = standingOf(conv.todo);
+  if (!stands && plan) {
+    const steps = standingOf(planLines(plan)), from = conv.items.find((i) => i.kind === "run" && runs.get(i.runId)?.plan?.id === plan.id)?.id;
+    if (steps) stands = { ...steps, plan: { ...(from === undefined ? {} : { from }) } };
+  }
   return { ok: true, turns, writing, ...(stands ? { stands } : {}) };
 }
 
 const STATE = { done: "done", in_progress: "now", pending: "left", blocked: "stuck" } as const;
+const standLine = (raw: unknown) => { const { text, count } = redactSecrets(cleanLine(typeof raw === "string" ? raw : "", STAND_CHARS * 4)); return { text: cleanLine(text, STAND_CHARS), count }; };
+/** A checklist line's words as teammates have them, to tell which line of the person's own chat a part is about. */
+export const standText = (raw: string): string => standLine(raw).text;
+type StandLine = Pick<TodoItem, "text" | "status" | "blockedReason">;
+/**
+ * A plan's steps as lines of a checklist. A step whose check says it wasn't done is not done here either, whatever the step says of itself.
+ * What Mini recorded against a step stays here: it can name what the person refused.
+ */
+export function planLines(plan: Pick<PlanArtifact, "steps" | "status" | "skill">): StandLine[] {
+  if (plan.skill || plan.status === "dropped" || plan.status === "revised") return [];
+  return (plan.steps ?? []).map(({ text, status, outcome, note, doubt }) => {
+    const missing = outcome === "partly" || outcome === "not_done";
+    return { text, status: missing ? "blocked" : doubt && status === "done" ? "pending" : status, ...((missing || status === "blocked") && note ? { blockedReason: note } : {}) };
+  });
+}
+/** The lines of the person's own chat that teammates can take on: the checklist, or else the plan. As {@link choicesOf} picks them. */
+export const ownLines = (todo: readonly StandLine[], plan: PlanArtifact | undefined): readonly StandLine[] => todo.some((i) => i.status !== "done") ? todo : plan ? planLines(plan) : todo;
 /** The checklist as it would go. One with nothing left says nothing the answers don't, so it is not offered. */
-function standingOf(todo: Conversation["todo"]): Standing | undefined {
+function standingOf(todo: readonly StandLine[] | undefined): Standing | undefined {
   let hidden = 0;
-  const line = (raw: unknown) => { const { text, count } = redactSecrets(cleanLine(typeof raw === "string" ? raw : "", STAND_CHARS * 4)); hidden += count; return cleanLine(text, STAND_CHARS); };
+  const line = (raw: unknown) => { const { text, count } = standLine(raw); hidden += count; return text; };
   const items: StandItem[] = [];
   for (const item of (todo ?? []).slice(0, MAX_STANDS)) {
     const text = line(item.text), why = item.status === "blocked" ? line(item.blockedReason) : "";

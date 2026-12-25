@@ -16,7 +16,7 @@ describe("resumeSummary", () => {
   });
   it("announces the same sentence without claiming focus moved", () => {
     const s = resumeSummary({ paneNames: ["Browser"], pendingRequests: 0 })!;
-    expect(s.announcement).toBe(s.text + ".");
+    expect(s.announcement).toBe(`${s.text}.`);
   });
 });
 

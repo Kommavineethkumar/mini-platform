@@ -19,6 +19,7 @@
 //
 // Everything here is pure (no SDK, no DOM, no `URL`: a worker's runtime has none), so workers, the Browser and the tests share
 // one copy. The parsers are the boundary (docs/INTEGRATION.md, rule 4): they never throw, drop what cannot be trusted and cap.
+import * as MINI from "@mini/types/appIds";
 import { keptLine, parseKeptAddress, parseKeptOpen, type KeptOpen } from "./kept";
 import { isRecord } from "./protocol";
 
@@ -27,7 +28,7 @@ export const PAGE_LINKS_VERSION = "1.0.0";
 /** The action id a provider answers: its own action namespace, then this. */
 export const PAGE_LINKS_SUFFIX = ".page.links.v1";
 /** The one app that may ask. */
-export const PAGE_LINKS_ASKER = "dev.mini.browser";
+export const PAGE_LINKS_ASKER = MINI.browser;
 
 export const PAGE_LINKS_LIMITS = {
   /** Things in one answer, the most recently changed first. */

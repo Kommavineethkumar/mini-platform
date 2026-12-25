@@ -1,6 +1,7 @@
-// Undo for a move (a drag, Alt+Arrow or a status change), a date changed on the timeline, and a task deleted from the
-// personal board. One level, eight seconds; a deleted task takes more to make again, so it can be put back for longer. Pure.
+// Undo for a move (a drag, Alt+Arrow or a status change), a date changed on the timeline, and a deleted
+// task. One level, eight seconds; a deleted task takes more to make again, so it can be put back for longer. Pure.
 import type { Origin } from "./arrive";
+import type { LinePlan } from "./lineTime";
 import { groupByColumn, moveLocal } from "./core";
 import type { Column, Task } from "./core";
 import { freedWords, type TimeLeft } from "./timeLeft";
@@ -32,10 +33,12 @@ export interface UndoMove {
 
 /** A due date moved on the timeline or in a task's menu, or taken away there. */
 export interface UndoDue { kind: "due"; id: string; title: string; from: string | null; to: string | null; expires: number }
-/** A task deleted from the personal board, as it was: kept only while the bar shows, never stored. */
-export interface UndoDelete { kind: "delete"; id: string; title: string; deleted: DeletedTask; /** Where it came from (useArrivals.ts), put back with it. */ from?: Origin | undefined; expires: number }
+/** A task nobody had, taken by the person in its menu. */
+export interface UndoMine { kind: "mine"; id: string; title: string; expires: number }
+/** A deleted task. From the personal board: as it was, kept only while the bar shows, never stored. From a team's: null, the Portal keeps it. */
+export interface UndoDelete { kind: "delete"; id: string; title: string; deleted: DeletedTask | null; /** Where it came from (useArrivals.ts), put back with it. */ from?: Origin | undefined; /** It was a request (forms.ts), and this is who asked and is told, "" when they are not on the board any more. */ asker?: string; expires: number }
 /** Tasks added in one press, from a list or from what another app sent. `updatedAt`: as they were made; one changed since stays. */
-export interface UndoAdded { kind: "added"; id: string; title: string; to: string; made: { id: string; updatedAt: number }[]; expires: number }
+export interface UndoAdded { kind: "added"; id: string; title: string; to: string; made: { id: string; updatedAt: number }[]; /** One line as a task (Labs, TaskLine.tsx): the time set aside for it, or why there is none. */ plan?: LinePlan; expires: number }
 /** A project set up on the personal board (projectPlan.ts). `id` is its milestone. */
 export interface UndoProject { kind: "project"; id: string; title: string; made: ProjectMade; expires: number }
 /** The same for a task that was marked done in its own sheet, or for several at once: there is no move to take back here. `title` is "" for several. */
@@ -43,10 +46,10 @@ export interface TimeOffer { kind: "time"; id: string; title: string; time: Time
 /** That time was freed: `key` is what Schedule puts it back by. */
 export interface UndoFreed { kind: "freed"; id: string; title: string; key: string; freed: number; expires: number }
 /** What the undo bar can take back. */
-export type UndoStep = UndoMove | UndoDue | UndoDelete | UndoProject | UndoAdded | TimeOffer | UndoFreed;
+export type UndoStep = UndoMove | UndoDue | UndoMine | UndoDelete | UndoProject | UndoAdded | TimeOffer | UndoFreed;
 
 /** How long the bar for a step stays. */
-export const undoFor = (u: UndoStep): number => (u.kind === "due" || (!u.kind && !u.time) ? UNDO_MS : UNDO_DELETE_MS);
+export const undoFor = (u: UndoStep): number => (u.kind === "due" || u.kind === "mine" || (!u.kind && !u.time) ? UNDO_MS : UNDO_DELETE_MS);
 
 /** Plan the undo of moving `id` to `column` at `index` (default the end), before the move is made. Null when it would change nothing. */
 export function planUndo(tasks: Task[], columns: Column[], id: string, column: string, index: number | undefined, now: number): UndoMove | null {
@@ -71,9 +74,10 @@ export function undoLive<U extends UndoStep>(u: U | null, now: number): u is U {
 /** "Moved to Review", or "Reordered in Review" when the card stayed in its column. */
 export function undoMessage(u: Exclude<UndoStep, TimeOffer>): string {
   if (u.kind === "freed") return freedWords(u.freed);
-  if (u.kind === "delete") return "Deleted";
+  if (u.kind === "delete") return u.asker ? `Turned down, ${u.asker} is told` : u.asker === "" ? "Turned down" : "Deleted";
   if (u.kind === "added") return addedWords(u);
   if (u.kind === "project") return `Added ${u.made.added.length} tasks`;
+  if (u.kind === "mine") return "Assigned to you";
   if (u.kind === "due") return u.to ? `Due ${shortDay(u.to)}` : "No due date";
   return u.fromColumn === u.toColumn ? `Reordered in ${u.toName}` : `Moved to ${u.toName}`;
 }
@@ -102,6 +106,7 @@ export function addedBack(gone: number, stay: number): string {
 export function undoAnnouncement(u: Exclude<UndoStep, UndoAdded | TimeOffer | UndoFreed>): string {
   if (u.kind === "delete") return `${u.title} is back on the board`;
   if (u.kind === "project") return `${u.title} is off the board again`;
+  if (u.kind === "mine") return `${u.title} is unassigned again`;
   if (u.kind === "due") return `Date change undone. ${u.title} is ${u.from ? `due ${shortDay(u.from)}` : "without a date"} again`;
   return `Move undone. ${u.title} is back in ${u.fromName}, position ${u.fromIndex + 1}`;
 }

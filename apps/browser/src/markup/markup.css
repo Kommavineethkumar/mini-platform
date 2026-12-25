@@ -1,4 +1,4 @@
-/* Mark up a page (Labs, labsMarkup). The picture is a web page, not Mini's theme, so its marks take the light tokens in both themes
+/* Mark up a page (labsMarkup). The picture is a web page, not Mini's theme, so its marks take the light tokens in both themes
    (`.mini` on .mkp-paper and .mkp-num) and carry a halo: they read on a light page and on a dark one. */
 .mkp { position: absolute; inset: 0; z-index: 5; /* style-ok: over the page area, under its toasts */ display: flex; flex-direction: column; min-height: 0; background: var(--ground-solid); color: var(--ink); outline: none; animation: mini-fade var(--dur-fast) var(--ease); }
 .mkp-bar { flex: none; display: flex; align-items: center; gap: var(--sp-2) var(--sp-3); padding: var(--sp-2) var(--sp-3); border-bottom: 1px solid var(--hair); }
@@ -9,6 +9,7 @@
 .mkp-tool[aria-pressed="true"] { background: var(--sel-strong); color: var(--ink); box-shadow: inset 0 0 0 1px var(--sel-strong-line); }
 .mkp-tool:disabled { opacity: var(--op-disabled); }
 .mkp-tool:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+@media (forced-colors: active) { .mkp-tool[aria-pressed="true"] { outline: 2px solid Highlight; outline-offset: -2px; } }
 .mkp-steps { display: flex; gap: var(--sp-05); margin-right: auto; }
 
 .mkp-main { flex: 1; min-height: 0; display: flex; }

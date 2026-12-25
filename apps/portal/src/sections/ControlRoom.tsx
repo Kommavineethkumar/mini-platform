@@ -16,9 +16,6 @@ const OUTCOME: Record<api.ControlRun["outcome"], string> = {
   finished: "Finished", failed: "Failed", in_flight: "In flight", unknown: "Outcome unknown", waiting: "Waiting", not_started: "Not started",
 };
 
-/** Whether a pause can change what happens to this run: only runs that have not started are held back. */
-const settled = (o: api.ControlRun["outcome"]) => o === "finished" || o === "failed";
-
 export function ControlRoom() {
   const s = useSession();
   const org = bare(s.org.id);
@@ -41,14 +38,14 @@ export function ControlRoom() {
   return (
     <Page>
       <PageHead title="Agent runs" sub="Shared Agent runs you may see. Pause new work for one work order, review what is running, then resume." />
-      {esc.error && <div role="alert"><Note icon="warn" tone="warn">
-        Could not check blocked decisions. The list of blocked work may be incomplete.{" "}
-        <Button size="sm" disabled={esc.loading} onClick={() => void esc.reload()}>Retry blocked decisions</Button>
+      {esc.error && <div role="alert"><Note icon="warn" tone="warn"
+        action={<Button size="sm" disabled={esc.loading} onClick={() => void esc.reload()}>Retry blocked decisions</Button>}>
+        Could not check blocked decisions. The list of blocked work may be incomplete.
       </Note></div>}
       {elsewhere.length > 0 && (
-        <Note icon="warn" tone="warn">
-          {elsewhere.length === 1 ? "1 blocked job is" : `${elsewhere.length} blocked jobs are`} not on this list. Who it was escalated to and their acknowledgement are in Approvals.{" "}
-          <Button size="sm" onClick={() => s.go("approvals")}>Open Approvals</Button>
+        <Note icon="warn" tone="warn"
+          action={<Button size="sm" onClick={() => s.go("approvals")}>Open Approvals</Button>}>
+          {elsewhere.length === 1 ? "1 blocked job is" : `${elsewhere.length} blocked jobs are`} not on this list. Who it was escalated to and their acknowledgement are in Approvals.
         </Note>
       )}
       <Async res={res} isEmpty={(d) => d.length === 0} empty={<EmptyState icon="zap" title="No active shared runs" sub="Work orders that bots are running appear here, only for work you may read." />}>
@@ -76,7 +73,7 @@ export function ControlRoom() {
 }
 
 function Order({ order, reload, onOpenRun, isSelected, escalation }: {
-  order: api.ControlOrder; reload: () => Promise<unknown> | void; onOpenRun: (r: api.ControlRun) => void; isSelected: () => boolean; escalation: ComponentChildren;
+  order: api.ControlOrder; reload: () => unknown; onOpenRun: (r: api.ControlRun) => void; isSelected: () => boolean; escalation: ComponentChildren;
 }) {
   const [reason, setReason] = useState("");
   const [lifetime] = useState(() => new AbortController());
@@ -124,11 +121,11 @@ function Order({ order, reload, onOpenRun, isSelected, escalation }: {
         {Object.entries(counts).filter(([, n]) => n > 0).map(([k, n]) => `${n} ${k.replace("_", " ")}`).join(" · ") || "No runs"}
         {order.hiddenRuns > 0 ? ` · ${order.hiddenRuns} more run${order.hiddenRuns === 1 ? "" : "s"} in teams you cannot read` : ""}
       </p>
-      <FitTable label="Runs in this work order" rows={order.runs} columns={[
+      <FitTable at={960} label="Runs in this work order" rows={order.runs} columns={[
         { key: "t", title: "Run", render: (r) => <span><b style={{ fontWeight: "var(--fw-semibold)" }}>{r.title}</b><br /><span class="muted">{r.team?.name ?? ""}{r.assignee ? ` · ${r.assignee}` : ""}</span></span> },
-        { key: "step", title: "Current step", render: (r) => <span>{r.step}{r.pendingDecision ? <><br /><Pill kind="warn" dot>{r.pendingDecision.text}</Pill></> : null}</span> },
+        { key: "step", title: "Current step", blank: (r) => !r.step && !r.pendingDecision, render: (r) => <span>{r.step}{r.pendingDecision ? <><br /><span style={{ color: "var(--warn-ink)" }}>{r.pendingDecision.text}</span></> : null}</span> },
         { key: "needs", title: "Needs", width: 120, blank: (r) => !runNeeds(r), render: (r) => <span class={runNeeds(r) ? undefined : "muted"}>{runNeeds(r) || "—"}</span> },
-        { key: "o", title: "Outcome", width: 150, render: (r) => <span><Pill kind={settled(r.outcome) ? "ok" : r.outcome === "unknown" ? "warn" : undefined}>{OUTCOME[r.outcome]}</Pill><br /><span class="muted">{r.note}</span></span> },
+        { key: "o", title: "Outcome", width: 150, render: (r) => <span><Pill kind={r.outcome === "failed" ? "danger" : r.outcome === "finished" ? "ok" : r.outcome === "unknown" ? "warn" : undefined}>{OUTCOME[r.outcome]}</Pill><br /><span class="muted">{r.note}</span></span> },
         { key: "p", title: "Last confirmed", width: 110, render: (r) => <span class="muted">{ago(r.lastProgressAt)}</span> },
         { key: "open", narrow: "keep", title: <span class="sr-only">Open</span>, width: 100, align: "right", render: (r) => runWorkspace(r)
           ? <Button size="sm" label={`Open run ${r.title}`} onClick={() => onOpenRun(r)}>Open run</Button> : null },

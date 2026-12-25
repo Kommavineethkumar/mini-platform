@@ -5,7 +5,7 @@ import { isCalendarCsv, minutesOf, parseCalendarCsv, type CalendarCsv } from "..
 import { readCalendars, withDayFirst } from "../src/calendarFiles";
 import { ROOM_MAX, addEvents, chosenEvents, isPast, readLastImport, takeBackEvents, takenBackWords, type Calendar, type ImportRoom } from "../src/calendarPlan";
 import { parseIcs, planImport, toIcs, type IcsEvent, type IcsRead } from "../src/ics";
-import { startOfDay, type Person, type ScheduleEvent } from "../src/model";
+import { expandEvents, startOfDay, type Person, type ScheduleEvent } from "../src/model";
 
 const me: Person = { id: "me", name: "Me" };
 const on = (y: number, m: number, d: number, h = 0, min = 0): number => new Date(y, m - 1, d, h, min).getTime();
@@ -257,5 +257,34 @@ describe("out and in again", () => {
       expect(back).toEqual({ events, skipped: [], shortened: 0 });
       expect(planImport(back.events, (id) => events.find((e) => e.id === id)?.value)).toEqual({ add: [], same: events.length, changed: [] });
     });
+  });
+});
+
+describe("the last time of a series from a file", () => {
+  const days = (...lines: string[]) => read(calendar(...vevent("UID:x", ...lines, "SUMMARY:x"))).events
+    .flatMap((e) => expandEvents([{ id: e.id, value: e.value, private: true, readOnly: false }], { start: new Date(2024, 1, 1).getTime(), end: new Date(2024, 2, 1).getTime() }))
+    .map((o) => o.day).sort();
+  const daily = ["DTSTART;TZID=America/New_York:20240205T090000", "DTEND;TZID=America/New_York:20240205T093000"];
+
+  it("leaves out a time that starts after UNTIL on its last day", () => {
+    // Apple Calendar ends a series that was split a second before the first time it no longer has.
+    for (const zone of ["America/New_York", "Asia/Kolkata", "Asia/Kathmandu"]) {
+      expect(inZone(zone, () => days(...daily, "RRULE:FREQ=DAILY;UNTIL=20240208T135959Z")), zone).toEqual(["2024-02-05", "2024-02-06", "2024-02-07"]);
+      expect(inZone(zone, () => days(...daily, "RRULE:FREQ=DAILY;UNTIL=20240208T140000Z")), zone).toEqual(["2024-02-05", "2024-02-06", "2024-02-07", "2024-02-08"]);
+      // The end of 7 February in New York is the morning of the 8th further east.
+      expect(inZone(zone, () => days(...daily, "RRULE:FREQ=DAILY;UNTIL=20240208T045959Z")), zone).toEqual(["2024-02-05", "2024-02-06", "2024-02-07"]);
+    }
+  });
+
+  it("keeps the last time when it is on the next day here", () => {
+    const evening = ["DTSTART;TZID=America/New_York:20240205T210000", "DTEND;TZID=America/New_York:20240205T220000"];
+    expect(inZone("Asia/Kolkata", () => days(...evening, "RRULE:FREQ=WEEKLY;UNTIL=20240212"))).toEqual(["2024-02-06", "2024-02-13"]);
+  });
+
+  it("does not move weekdays that are other days here to Monday to Friday", () => {
+    const tokyo = ["DTSTART;TZID=Asia/Tokyo:20240206T080000", "DTEND;TZID=Asia/Tokyo:20240206T090000", "RRULE:FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR"];
+    // Monday to Friday at 8 AM in Tokyo is Sunday to Thursday at 6 PM in New York.
+    expect(inZone("America/New_York", () => days(...tokyo)).slice(0, 9)).toEqual(["05", "06", "07", "08", "11", "12", "13", "14", "15"].map((d) => `2024-02-${d}`));
+    expect(inZone("Asia/Kolkata", () => days(...tokyo))[0]).toBe("2024-02-06");
   });
 });

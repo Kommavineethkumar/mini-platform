@@ -3,6 +3,7 @@
 // button turns it into the control panel (ControlPanel.tsx). It draws the
 // glance model the main shell publishes (state/glanceModel.ts), falls back to the background snapshot's counts until one arrives, and
 // keeps nothing itself. The window is as tall as what it shows. Locked, it shows counts only (Item 11).
+import * as MINI from "@mini/types/appIds";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { ComponentChildren } from "preact";
 import { Button, Icon, IconButton, Kbd, MenuItem, MenuSep, platformKind, Popover } from "@mini/kit";
@@ -111,7 +112,7 @@ function More({ paused, model }: { paused: boolean; model: GlanceModel | null })
           <MenuItem icon="server" onClick={go(() => sendMenubarAction("running"))}>Background tasks</MenuItem>
           <KeepOpenItem go={go} />
           <MenuSep />
-          {model && <MenuItem icon="sliders" onClick={go(() => { void sendGlanceAct({ kind: "open", target: "customize" }); })}>Customize this window…</MenuItem>}
+          {model && <MenuItem icon="sliders" onClick={go(() => { void sendGlanceAct({ kind: "open", target: "customize" }); })}>Customise this window…</MenuItem>}
           <MenuItem icon="gear" onClick={go(() => sendMenubarAction("settings"))}>Settings</MenuItem>
           <MenuSep />
           <MenuItem icon="logout" onClick={go(() => sendMenubarAction("quit"))}>Quit Mini</MenuItem>
@@ -125,7 +126,7 @@ function More({ paused, model }: { paused: boolean; model: GlanceModel | null })
 function Made({ made }: { made: NonNullable<GlanceModel["made"]> }) {
   return (
     <div class="mb-made" role="status" data-error={made.error ? "" : undefined} aria-busy={made.busy ? "true" : undefined}>
-      <span class={`mb-act-ico${made.busy ? " is-live" : ""}`}><Icon name={made.error ? "warn" : rowIcon(made.to === "builder" ? "dev.mini.builder" : "dev.mini.notes")} size={15} /></span>
+      <span class={`mb-act-ico${made.busy ? " is-live" : ""}`}><Icon name={made.error ? "warn" : rowIcon(made.to === "builder" ? MINI.builder : MINI.notes)} size={15} /></span>
       <span class="mb-act-text"><span class="ttl">{made.title}</span><span class="sub">{made.line}</span></span>
       {made.canOpen && <Button size="sm" onClick={() => { void sendGlanceAct({ kind: "open", target: "made" }); }}>Open</Button>}
       {!made.busy && <IconButton icon="x" label="Dismiss" onClick={() => { void sendGlanceAct({ kind: "made", op: "clear" }); }} />}

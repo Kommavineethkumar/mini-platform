@@ -7,14 +7,16 @@
    person's own pick in the desktop's settings). `system-ui` and `-apple-system` are plain names to it, and fontconfig answers them with
    its default sans, often DejaVu Sans. Chromium and Firefox do the reverse, so `system-ui` comes next.
    textFont.ts keeps the same stack for a font chosen in Settings (textFont.test.ts checks that the two agree).
-   DejaVu Sans carries line-drawn faces for the common emoji, which win over the colour font when it is the desktop's or the fallback
-   face. This face is the emoji blocks alone, so symbols that are text (⚠ ▶ ↩ ✔) stay drawn as text in the interface font's weight. */
+   DejaVu Sans carries line-drawn faces for the common emoji, which win over the colour font when it is the fallback face, so the emoji
+   face goes ahead of `system-ui`. It is the emoji blocks alone, so symbols that are text (⚠ ▶ ↩ ✔) stay drawn as text in the interface
+   font's weight. It stays behind the desktop's font: with a face of some characters only in front, WebKit measures all text the slow way
+   (each key in a note of 1,200 lines took 0.1 seconds). */
 @font-face {
   font-family: "Mini Emoji"; src: local("Noto Color Emoji"), local("NotoColorEmoji"), local("Twemoji"), local("JoyPixels");
   unicode-range: U+1F1E6-1F1FF, U+1F300-1F64F, U+1F680-1F6FF, U+1F900-1F9FF, U+1FA70-1FAFF;
 }
 :root[data-platform="linux"] {
-  --sans: "Mini Emoji", -webkit-system-font, system-ui, var(--cjk), sans-serif;
+  --sans: -webkit-system-font, "Mini Emoji", system-ui, var(--cjk), sans-serif;
   /* The Chinese faces also carry box-drawing characters, arrows and ticks, a full square wide: `monospace` (the desktop's own choice)
      goes ahead of them, or a table drawn in a terminal's output loses its columns. */
   --mono: "Google Sans Code", monospace, var(--cjk-mono), var(--cjk);

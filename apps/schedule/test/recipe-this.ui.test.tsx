@@ -4,6 +4,7 @@
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { askAgain } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import { WHY_NOT, useRecipeThis } from "../src/useRecipeThis";
 
@@ -18,7 +19,7 @@ beforeEach(() => {
   Object.defineProperty(mini, "ui", { configurable: true, value: { openView } });
   root = document.body.appendChild(document.createElement("div"));
 });
-afterEach(async () => { await act(() => render(null, root)); root.remove(); if (oldUi) Object.defineProperty(mini, "ui", oldUi); vi.restoreAllMocks(); });
+afterEach(async () => { askAgain(mini); await act(() => render(null, root)); root.remove(); if (oldUi) Object.defineProperty(mini, "ui", oldUi); vi.restoreAllMocks(); });
 /** The button as the More menu has it, and what is said once it was pressed. */
 function RecipeThis(event: { id: string; title: string; onlyMe: boolean }) {
   const { here, refused, press } = useRecipeThis(event);

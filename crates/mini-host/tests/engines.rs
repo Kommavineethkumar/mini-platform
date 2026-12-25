@@ -501,7 +501,8 @@ async fn pages_stream_frames_take_input_and_stay_owned() {
         }
     }
     let f = frame.unwrap();
-    assert_eq!(f["mime"], "image/jpeg");
+    // A page that is at rest by the time its stream starts, as on a busy computer, sends its sharp resting picture first.
+    assert!(f["mime"] == "image/jpeg" || f["mime"] == "image/png", "{}", f["mime"]);
     assert!(f["data"].as_str().unwrap().len() > 100);
     assert!(f["seq"].as_u64().unwrap() >= 1);
     assert_eq!(t.wv(&tok, "frameAck", json!({ "id": id, "seq": f["seq"] })).await.status, 200);
@@ -515,8 +516,14 @@ async fn pages_stream_frames_take_input_and_stay_owned() {
         ] }))
         .await;
     assert_eq!(r.status, 200, "{}", r.body);
-    let r = t.wv(&tok, "eval", json!({ "id": id, "script": "window.clicks || 0" })).await;
-    assert_eq!(r.body["result"], 1, "{}", r.body);
+    // Streamed input is not answered by the page, so the click may still be on its way when the call is.
+    let clicked = Instant::now();
+    loop {
+        let r = t.wv(&tok, "eval", json!({ "id": id, "script": "window.clicks || 0" })).await;
+        if r.body["result"] == 1 { break; }
+        assert!(r.body["result"] == 0 && clicked.elapsed() < Duration::from_secs(10), "{}", r.body);
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
     let idc = id.clone();
     wait_for(&mut ev, "title event", 10, move |e| e["event"] == "title" && e["id"] == idc.as_str() && e["title"] == "clicked 1").await;
     // Keys type into the page.
@@ -581,26 +588,33 @@ async fn pages_stream_frames_take_input_and_stay_owned() {
     assert!(frames >= 5, "frames should keep coming while acked (got {frames})");
     assert_eq!(run["store"], "personal");
     let pid = run["pid"].as_u64().unwrap();
-    // Without acks the stream pauses after the window (2 frames), and an ack resumes it.
+    // Without acks the stream pauses after the window (4 frames), and an ack resumes it.
     tokio::time::sleep(Duration::from_millis(300)).await;
     while ev.try_recv().is_ok() {}
     t.wv(&tok, "show", json!({ "id": id })).await;
     let mut unacked = Vec::new();
     let mut mimes = Vec::new();
+    let mut generation = None;
     let t1 = Instant::now();
     while t1.elapsed() < Duration::from_millis(1500) {
         if let Ok(Some(e)) = tokio::time::timeout(Duration::from_millis(200), ev.recv()).await {
             if e["type"] == "webview.frame" && e["id"] == id.as_str() {
+                // A last picture of the stream before `show` can still be on its way: only the newest stream counts.
+                if e["generation"].as_u64() > generation {
+                    generation = e["generation"].as_u64();
+                    unacked.clear();
+                    mimes.clear();
+                }
                 unacked.push(e["seq"].as_u64().unwrap());
                 mimes.push(e["mime"].as_str().unwrap_or("").to_owned());
             }
         }
     }
-    // `show` starts a fresh stream: the host's window (2) plus the frames Chrome itself keeps in
-    // flight (up to 3 in current Chrome) bound what arrives before the app acks; then the stream must pause.
+    // `show` starts a fresh stream: the host's window (4, RAW_FRAME_WINDOW) plus the frames Chrome itself keeps in
+    // flight (2 more here) bound what arrives before the app acks; then the stream must pause.
     // The window is already 1500 ms long, far past the host's 220 ms resting-frame delay: the page is stalled by
     // flow control, not at rest, so the host must not add a resting (PNG) frame of its own to an app that is behind.
-    assert!(!unacked.is_empty() && unacked.len() <= 4, "flow control: {unacked:?} {mimes:?}");
+    assert!(!unacked.is_empty() && unacked.len() <= 6, "flow control: {unacked:?} {mimes:?}");
     assert!(mimes.iter().all(|m| m == "image/jpeg"), "no resting frame while the app is behind: {unacked:?} {mimes:?}");
     t.wv(&tok, "frameAck", json!({ "id": id, "seq": unacked.last().unwrap() })).await;
     let idc = id.clone();
@@ -862,6 +876,7 @@ async fn stale_engines_are_flagged_and_not_started() {
     assert_eq!(old["features"]["drmProbed"], false);
     let fresh = t.engine("dev.test.cr.fresh").await;
     assert_eq!(fresh["stale"], "ok", "{fresh}");
+    assert_eq!(old["startsUntil"], "2020-02-12", "the last day it was started: {old}");
     assert!(fresh.get("warning").is_none_or(|w| w.is_null()), "{fresh}");
     let tok = t.app_token(BROWSER).await;
     let r = t.wv(&tok, "create", json!({ "engine": "dev.test.cr.old", "url": "about:blank", "bounds": {"x":0,"y":0,"w":300,"h":200}, "viewInstance": "v1" })).await;
@@ -1055,15 +1070,17 @@ async fn app_websocket_receives_runtime_progress_and_settings_engine_changes() {
 }
 
 /// Drive a page's frame stream like the Browser does: ack every frame, but `lag` of them behind. Returns every frame up to
-/// the point where the stream was quiet for `quiet`.
+/// the point where the stream was quiet for `quiet` after a resting PNG.
 async fn frames_until_quiet(t: &T, tok: &str, ev: &mut mpsc::UnboundedReceiver<Value>, id: &str, lag: usize, quiet: Duration) -> Vec<Value> {
     let deadline = Instant::now() + Duration::from_secs(20);
     let mut seen: Vec<Value> = Vec::new();
     loop {
-        let left = quiet.min(deadline.saturating_duration_since(Instant::now()));
-        match tokio::time::timeout(left, ev.recv()).await {
+        let left = deadline.saturating_duration_since(Instant::now());
+        // Quiet counts once the resting PNG is there: before it, silence only says that a busy computer is still drawing or taking it.
+        let rested = seen.iter().any(|e| e["mime"] == "image/png");
+        match tokio::time::timeout(if rested { quiet.min(left) } else { left }, ev.recv()).await {
             Err(_) if Instant::now() < deadline => return seen,
-            Err(_) => panic!("the stream never went quiet: {:?}", seen.iter().map(|e| (e["seq"].as_u64(), e["mime"].as_str())).collect::<Vec<_>>()),
+            Err(_) => panic!("the stream never went quiet on a PNG: {:?}", seen.iter().map(|e| (e["seq"].as_u64(), e["mime"].as_str())).collect::<Vec<_>>()),
             Ok(None) => panic!("event stream closed"),
             Ok(Some(e)) if e["type"] == "webview.frame" && e["id"] == id => {
                 seen.push(e);
@@ -1153,6 +1170,15 @@ async fn chromium_presenter_edit_hit_test_history_and_live_developer_toggle() {
     let hit=t.wv(&tok,"hitTest",json!({"id":id,"x":10,"y":10})).await;
     assert_eq!(hit.body["isEditable"],true,"{}",hit.body);
     assert_eq!(t.wv(&other,"hitTest",json!({"id":id,"x":10,"y":10})).await.status,403);
+    // A right-click: the answer says when the page took it for a menu of its own, and only for the click just made.
+    let right=|x:i32,y:i32| json!({"id":id,"events":[{"type":"mouse","action":"down","x":x,"y":y,"button":"right","clickCount":1},{"type":"mouse","action":"up","x":x,"y":y,"button":"right","clickCount":1}]});
+    assert_eq!(t.wv(&tok,"eval",json!({"id":id,"script":"document.querySelector('a').addEventListener('contextmenu',(e)=>e.preventDefault());true"})).await.status,200);
+    for (y,taken) in [(68,json!(true)),(150,Value::Null),(68,json!(true))] {
+        assert_eq!(t.wv(&tok,"input",right(8,y)).await.status,200);
+        let hit=t.wv(&tok,"hitTest",json!({"id":id,"x":8,"y":y,"menu":true})).await;
+        assert_eq!(hit.body["menuTaken"],taken,"{}",hit.body);
+        assert_eq!(hit.body["linkUrl"].is_string(),y==68,"{}",hit.body);
+    }
     let boundary=t.wv(&tok,"forward",json!({"id":id})).await;
     assert_eq!(boundary.body["navigated"],false);
     assert_eq!(boundary.body["canGoForward"],false);
@@ -1213,12 +1239,49 @@ async fn chromium_presenter_edit_hit_test_history_and_live_developer_toggle() {
     let path=PathBuf::from(download["path"].as_str().unwrap());
     assert!(path.starts_with(work_dir().join("downloads")));
     assert_eq!(std::fs::read_to_string(&path).unwrap(),"download payload");
-    assert_eq!(t.wv(&tok,"eval",json!({"id":id,"script":"var popup=window.open('about:blank');setTimeout(()=>popup.location.href='https://example.com',20);true"})).await.status,200);
+    assert_eq!(t.wv(&tok,"eval",json!({"id":id,"script":format!("var popup=window.open('about:blank');setTimeout(()=>popup.location.href='{}',20);true",t.page("/"))})).await.status,200);
     let popup=wait_for(&mut events,"deferred popup URL",10,|e|e["event"]=="newWindow"&&e["id"]==id).await;
+    assert_eq!(popup["url"],t.page("/"));
     assert_eq!(popup["engine"],PACK_A);
     assert_eq!(popup["store"],"personal");
     assert_eq!(t.wv(&tok,"close",json!({"id":id,"viewInstance":"new"})).await.status,403,"the old view's token cannot close the adopted page");
     assert_eq!(t.wv(&fresh,"close",json!({"id":id})).await.status,200);
+    t.host.shutdown.shutdown();
+}
+
+/// A site that takes its time does not hold up the page that opens it, and when it fails after all the page still says so.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_slow_site_does_not_hold_up_its_page_and_its_late_failure_is_told() {
+    if !have_chrome() { return; }
+    let t=start().await;
+    t.install(pack_manifest(PACK_A,&"0".repeat(64),1)).await;
+    t.install(app_manifest(BROWSER)).await;
+    let tok=t.view_token(BROWSER,Some("pane-1")).await;
+    let mut events=t.events(&tok).await;
+    // Start the engine first, so that only the site is timed below.
+    assert_eq!(t.wv(&tok,"create",json!({"engine":PACK_A,"url":"about:blank","bounds":{"x":0,"y":0,"w":400,"h":300},"visible":false,"viewInstance":"pane-1"})).await.status,200);
+    // It takes the connection, says nothing for three seconds, and hangs up.
+    let slow=tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url=format!("http://127.0.0.1:{}/",slow.local_addr().unwrap().port());
+    tokio::spawn(async move { while let Ok((socket,_))=slow.accept().await { tokio::spawn(async move { tokio::time::sleep(Duration::from_secs(3)).await; drop(socket); }); } });
+    let at=Instant::now();
+    let made=t.wv(&tok,"create",json!({"engine":PACK_A,"url":url,"bounds":{"x":0,"y":0,"w":400,"h":300},"visible":false,"viewInstance":"pane-1"})).await;
+    assert_eq!(made.status,200,"{}",made.body);
+    assert!(at.elapsed()<Duration::from_secs(2),"create waited for the site: {:?}",at.elapsed());
+    assert_eq!(made.body.get("navigationError"),None,"{}",made.body);
+    let id=made.body["id"].as_str().unwrap();
+    let error=wait_for(&mut events,"late navigation error",20,|e|e["event"]=="loadError"&&e["id"]==id).await;
+    assert_eq!(error["url"],url);
+    assert!(error["error"].as_str().unwrap().contains("net::ERR_"),"{error}");
+    // Chrome puts its own error page up after it says so.
+    wait_for(&mut events,"Chrome's error page",10,|e|e["event"]=="loaded"&&e["id"]==id).await;
+    // Stopped before a site speaks (this one never takes the connection up), the page says that it stays and is not loading.
+    let silent=tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let r=t.wv(&tok,"navigate",json!({"id":id,"url":format!("http://127.0.0.1:{}/",silent.local_addr().unwrap().port())})).await;
+    assert_eq!(r.status,200,"{}",r.body);
+    let r=t.wv(&tok,"stop",json!({"id":id})).await;
+    assert_eq!(r.status,200,"{}",r.body);
+    wait_for(&mut events,"the stopped page to say it stays",10,|e|e["event"]=="navigated"&&e["id"]==id&&e["loading"]==false).await;
     t.host.shutdown.shutdown();
 }
 
@@ -1232,23 +1295,28 @@ async fn create_binds_header_reports_navigation_failure_and_updates_inspector_ti
     let tok=t.view_token(BROWSER,Some("pane-1")).await;
     let forger=t.view_token(BROWSER,Some("forged")).await;
     let mut events=t.events(&tok).await;
-    // Release a local ephemeral port to exercise connection refusal without an external service.
-    let unused=std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    let bad_url=format!("http://127.0.0.1:{}/",unused.local_addr().unwrap().port());
-    drop(unused);
+    // A local port that is held and does not listen refuses connections. One let go could be taken by another test's server.
+    let refusing=tokio::net::TcpSocket::new_v4().unwrap();
+    refusing.bind("127.0.0.1:0".parse().unwrap()).unwrap();
+    let bad_url=format!("http://127.0.0.1:{}/",refusing.local_addr().unwrap().port());
     let (endpoint,token,body)=(format!("{}/api/v1/cap/host.webview/create",t.host.url()),tok.clone(),json!({"engine":PACK_A,"url":bad_url,"bounds":{"x":0,"y":0,"w":400,"h":300},"visible":false,"viewInstance":"forged"}));
     let created:Value=tokio::task::spawn_blocking(move||ureq::post(endpoint).header("Authorization",&format!("Bearer {token}")).header("instance","pane-1").send_json(body).unwrap().body_mut().read_json().unwrap()).await.unwrap();
     let id=created["id"].as_str().unwrap();
-    assert_eq!(created["loading"],false,"{created}");
-    assert!(created["navigationError"].as_str().unwrap().contains("ERR_CONNECTION_REFUSED"));
     let error=wait_for(&mut events,"initial navigation error",10,|e|e["event"]=="loadError"&&e["id"]==id).await;
-    assert_eq!(error["error"],created["navigationError"]);
+    assert!(error["error"].as_str().unwrap().contains("ERR_CONNECTION_REFUSED"),"{error}");
+    // The caller is told too, unless Chrome took more than 100 ms to say so, as on a busy computer (`NAV_ANSWER_GRACE`; the unit test
+    // `an_address_that_fails_at_once_reaches_the_caller…` holds that part without a clock).
+    if created.get("navigationError").is_some() {
+        assert_eq!((&created["loading"],&created["navigationError"]),(&json!(false),&error["error"]),"{created}");
+    }
     assert_eq!(error["url"],bad_url);
     assert_eq!(t.wv(&forger,"hide",json!({"id":id,"viewInstance":"pane-1"})).await.status,403,"another view's token, whatever its body says");
     assert_eq!(t.wv(&tok,"hide",json!({"id":id,"viewInstance":"forged"})).await.status,200,"the body does not rename the caller's view");
     assert_eq!(t.req("PUT","/api/v1/settings",&t.shell,Some(json!({"developer.mode":true}))).await.status,200);
     assert_eq!(t.wv(&tok,"navigate",json!({"id":id,"url":t.page("/")})).await.status,200);
-    wait_loaded(&mut events,id,"/").await;
+    // Chrome's own error page has loaded too, and "/" is in its address as well: wait for this very page, or the title below is given to
+    // the one that is leaving.
+    wait_arrived(&mut events,id,&t.page("/")).await;
     assert_eq!(t.wv(&tok,"inspect",json!({"id":id})).await.status,200);
     system.0.lock().unwrap().clear();
     assert_eq!(t.wv(&tok,"eval",json!({"id":id,"script":"document.title='Live inspector title';true"})).await.status,200);
@@ -1692,11 +1760,14 @@ async fn project_profiles_keep_cookies_and_storage_apart_and_clear_alone() {
         r.body["id"].as_str().unwrap().to_string()
         }
     };
-    for (label, extra, _) in &stores {
+    for (label, extra, store) in &stores {
         let id = look(extra.clone()).await;
         wait_loaded(&mut ev, &id, "/").await;
         let got = t.wv(&tok, "eval", json!({ "id": id, "script": read })).await.body["result"].as_str().unwrap_or_default().to_string();
         check(label, &got, true);
+        // Asked while its page is open: with none, a browser stops after a second and a half here.
+        let running = t.engine(PACK_A).await["running"].clone();
+        assert!(running.as_array().is_some_and(|r| r.iter().any(|b| b["store"] == *store)), "{label} has a browser of its own: {running}");
         t.wv(&tok, "close", json!({ "id": id })).await;
     }
     for (_, _, store) in &stores {
@@ -1704,8 +1775,6 @@ async fn project_profiles_keep_cookies_and_storage_apart_and_clear_alone() {
     }
 
     // Reopening: the idle engine stops (as when Mini quits), and each profile comes back with its own state.
-    let running = t.engine(PACK_A).await["running"].clone();
-    assert!(running.as_array().is_some_and(|r| r.iter().any(|b| b["store"] == "project-acme")), "the project browser ran: {running}");
     let deadline = Instant::now() + Duration::from_secs(30);
     while t.engine(PACK_A).await["running"].as_array().is_some_and(|r| !r.is_empty()) {
         assert!(Instant::now() < deadline, "the engine never went idle");

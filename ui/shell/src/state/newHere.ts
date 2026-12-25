@@ -74,7 +74,7 @@ export function parseBoard(raw: unknown): OnBoard {
 }
 
 export interface ShelfThing { id: string; title: string; note?: string }
-export type Thing = { key: string; title: string; sub: string } & ({ kind: "task"; taskId: string; /** Kept for them and nobody has it: theirs when they take it. */ take?: true } | { kind: "shelf"; entryId: string } | { kind: "hello"; eventId: string });
+export type Thing = { key: string; title: string; sub: string } & ({ kind: "task"; taskId: string; /** A teammate gave it to them, and the row says who. */ given?: true; /** Kept for them and nobody has it: theirs when they take it. */ take?: true } | { kind: "shelf"; entryId: string } | { kind: "hello"; eventId: string } | { kind: "meeting"; eventId: string } | { kind: "item"; app: string; itemKey: string; view?: string });
 
 const byDue = (a: BoardTask, b: BoardTask) => (a.due ?? "9999").localeCompare(b.due ?? "9999");
 /**
@@ -84,7 +84,7 @@ const byDue = (a: BoardTask, b: BoardTask) => (a.due ?? "9999").localeCompare(b.
  */
 export function thingsFirst(board: OnBoard, shelf: readonly ShelfThing[], me: string, mayTake: boolean, day: (key: string) => string, from: ReadonlyMap<string, string> = new Map()): Thing[] {
   const open = board.tasks.filter((t) => t.column !== board.done).sort(byDue), mine = open.filter((t) => t.assignee === `user:${me}`).sort((a, b) => Number(from.has(b.id)) - Number(from.has(a.id)));
-  const yours = (t: BoardTask) => task(t, from.has(t.id) ? `From ${from.get(t.id)}` : "Yours");
+  const yours = (t: BoardTask): Thing => (from.has(t.id) ? { ...task(t, `From ${from.get(t.id)}`), given: true } as Thing : task(t, "Yours"));
   const task = (t: BoardTask, said: string): Thing => ({ kind: "task", key: `task:${t.id}`, taskId: t.id, title: t.title, sub: t.due ? `${said}, due ${day(t.due)}` : said });
   const waits = mayTake ? open.find((t) => !t.assignee && from.has(t.id)) : undefined, free = mine.length || waits || !mayTake ? undefined : open.find((t) => !t.assignee);
   const lead: Thing[] = waits ? [{ ...task(waits, `Kept for you by ${from.get(waits.id)}`), take: true } as Thing] : [];

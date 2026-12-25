@@ -63,6 +63,15 @@ export function bootSpots(win: Window, cfg: { channel: string; max: number }) {
     if (r.right <= left || r.left >= right || r.bottom <= top || r.top >= bottom) return null;
     return { left: Math.max(r.left, left), top: Math.max(r.top, top), right: Math.min(r.right, right), bottom: Math.min(r.bottom, bottom) };
   };
+  /** Where a part ends for the eye: a heading's box reaches on past its last word, up to whatever stands beside it. */
+  const endOf = (el: Element, right: number): number => {
+    const look = win.getComputedStyle(el);
+    if (!/^(rgba\(0, 0, 0, 0\)|transparent|)$/.test(look.backgroundColor) || Number.parseFloat(look.borderRightWidth) > 0 || !/^(none|)$/.test(look.boxShadow)) return right;
+    const inside = doc.createRange();
+    inside.selectNodeContents(el);
+    const r = inside.getBoundingClientRect?.();
+    return r && r.width > 0 ? Math.min(right, r.right + SIZE / 2) : right;
+  };
   const draw = () => {
     due = 0;
     if (!layer?.isConnected) {
@@ -74,7 +83,7 @@ export function bootSpots(win: Window, cfg: { channel: string; max: number }) {
     paths.forEach((path, i) => {
       const el = find(path), at = el && seen(el);
       if (!at) return;
-      const x = Math.max(2, Math.min(at.right - SIZE / 2, win.innerWidth - SIZE - 2)), y = Math.max(2, Math.min(at.top - SIZE / 2, win.innerHeight - SIZE - 2));
+      const x = Math.max(2, Math.min(endOf(el, at.right) - SIZE / 2, win.innerWidth - SIZE - 2)), y = Math.max(2, Math.min(at.top - SIZE / 2, win.innerHeight - SIZE - 2));
       const d = box(`position:fixed;left:${x}px;top:${y}px;width:${SIZE}px;height:${SIZE}px;border-radius:50% 50% 50% 3px;background:var(--accent,#4f6bed);color:var(--on-accent,#fff);box-shadow:0 0 0 2px var(--page,#fff);font:700 11px/${SIZE}px system-ui,sans-serif;text-align:center;cursor:pointer;user-select:none;pointer-events:${through ? "none" : "auto"};`); // style-ok: drawn inside the sandboxed app, which has no kit tokens but its own
       d.setAttribute("data-spot", String(i + 1));
       d.textContent = String(i + 1);

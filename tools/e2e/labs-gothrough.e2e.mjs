@@ -41,7 +41,7 @@ try {
   await check("two to-dos are no list", async () => {
     await row(frame, "Two things").locator(".item").click(); await frame.waitForSelector("textarea.body");
     await frame.locator('.editor .bar [aria-label="More"]').click();
-    await frame.getByRole("menuitem", { name: "Copy as Markdown" }).waitFor();
+    await frame.getByRole("menuitem", { name: "Copy with formatting" }).waitFor();
     assert.equal(await frame.getByRole("menuitem", { name: "Go through" }).count(), 0);
     await page.keyboard.press("Escape");
   });

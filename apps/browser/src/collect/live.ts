@@ -1,4 +1,4 @@
-// Save what's on this page (Labs, `labsCollect`): the live half. What the page holds is scan.ts and found.ts, the hand in the page hand.ts,
+// Save what's on this page (`labsCollect`): the live half. What the page holds is scan.ts and found.ts, the hand in the page hand.ts,
 // names names.ts, coming back since.ts, the note note.ts, the layer CollectLayer.tsx.
 //
 // The page is read when the person asks. It is never left, and no other page is opened. A file is asked for by the page itself, comes over in

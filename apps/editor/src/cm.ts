@@ -12,15 +12,18 @@ import { conflictsSlot } from "./conflicts/slot";
 import { guidesSlot } from "./guides/slot";
 import { type IndentCallbacks, indentCompartment, indentExtension, indentListener } from "./indent/indentField";
 import { editKeys } from "./keys/editKeys";
-import { matchCount } from "./matchCount";
+import { lookInAllFiles, matchCount } from "./matchCount";
 import { namesSlot } from "./names/namesField";
 import { placeLitExtension } from "./placeLitField";
 import { problemsSlot } from "./problems/problemsField";
 import { runErrorsSlot } from "./runerrors/runErrorsField";
+import { siteErrorsSlot } from "./site/siteField";
 import { rewindGhostExtension } from "./rewindGhostField";
+import { saySlot } from "./sayedit/slot";
 import { type TextMark, toggleMark } from "./textMarks";
 import { runMarksSlot } from "./run/marksSlot";
 import { runSlot } from "./run/runField";
+import { valuesSlot } from "./seevalue/slot";
 
 export const langCompartment = new Compartment();
 /** "Wrap long lines" (the Editor's `wrapLines` setting): reconfigured in place when the setting changes. */
@@ -114,6 +117,8 @@ export const highlight = HighlightStyle.define([
 export interface EditorCallbacks extends IndentCallbacks {
   /** Toggle comment was pressed in a language that has none. */
   onNoComment?(): void;
+  /** The find bar found nothing in this file: the same words in all of them. */
+  onFindAll?(text: string): void;
   onChange(view: EditorView): void;
   /** Living seams: the document changed in the view, `edits` (in order) turning `from` into `to`. Called before `onChange`. */
   onEdits?(view: EditorView, edits: { at: number; removed: number; inserted: number }[], from: Text, to: Text): void;
@@ -208,7 +213,7 @@ export function baseExtensions(cb: EditorCallbacks, opts: { wrap?: boolean; inde
   return [
     lineNumbers(), highlightActiveLineGutter(), highlightSpecialChars(), history(), foldGutter({ markerDOM: foldMarker }), drawSelection(), dropCursor(),
     EditorState.allowMultipleSelections.of(true), indentOnInput(), syntaxHighlighting(highlight), bracketMatching(), closeBrackets(), autocompletion(),
-    rectangularSelection(), crosshairCursor(), highlightActiveLine(), highlightSelectionMatches(), search({ top: true }), searchPhrases, matchCount,
+    rectangularSelection(), crosshairCursor(), highlightActiveLine(), highlightSelectionMatches(), search({ top: true }), searchPhrases, matchCount, cb.onFindAll ? lookInAllFiles.of((text) => cb.onFindAll?.(text)) : [],
     indentCompartment.of(opts.indent ?? indentExtension({ indent: { tabs: false, size: 2 }, lang: null })),
     theme, sideScrolled, tooltips({ tooltipSpace: roomForCards }),
     EditorView.contentAttributes.of(() => ({ "aria-label": cb.label?.() || "File contents", "aria-description": "Tab indents. Press Escape, then Tab, to leave the code." })),
@@ -218,11 +223,14 @@ export function baseExtensions(cb: EditorCallbacks, opts: { wrap?: boolean; inde
     problemsSlot.of([]),
     codeSlot.of([]),
     runErrorsSlot.of([]),
+    siteErrorsSlot.of([]),
     guidesSlot.of([]),
     conflictsSlot.of([]),
     runSlot.of([]),
     runMarksSlot.of([]),
     namesSlot.of([]),
+    saySlot.of([]),
+    valuesSlot.of([]),
     langCompartment.of([]),
     wrapCompartment.of(wrapExtension(!!opts.wrap)),
     Prec.highest(keymap.of([

@@ -210,7 +210,7 @@ describe("running a piece", () => {
   it("opens the page out of sight and shows it once only the part is left", async () => {
     const w = world();
     await wait();
-    expect(w.of("create")[0]!.a).toMatchObject({ url: BAR.url, visible: false, engine: "system", bounds: { x: 200, y: 20, w: 584, h: 52 } });
+    expect(w.of("create")[0]?.a).toMatchObject({ url: BAR.url, visible: false, engine: "system", bounds: { x: 200, y: 20, w: 584, h: 52 } });
     expect(w.of("script").length).toBeGreaterThan(0);
     expect(w.of("show")).toEqual([]);
     w.answers["piece-1"] = S(); await wait();
@@ -220,18 +220,18 @@ describe("running a piece", () => {
   it("grows over the page while suggestions are open, on top again, and nothing around it moves", async () => {
     const w = world(); w.answers["piece-1"] = S(); await wait();
     w.answers["piece-1"] = S({ h: 459, near: true, touched: 5 }); await wait();
-    expect(w.of("setBounds").at(-1)!.a).toEqual({ x: 200, y: 20, w: 584, h: 459 });
+    expect(w.of("setBounds").at(-1)?.a).toEqual({ x: 200, y: 20, w: 584, h: 459 });
     expect(w.of("show")).toHaveLength(2);
     expect(w.told.at(-1)).toEqual({ is: "shown", height: 459, rest: 52 });
     w.answers["piece-1"] = S(); await wait();
-    expect(w.of("setBounds").at(-1)!.a).toMatchObject({ h: 52 });
+    expect(w.of("setBounds").at(-1)?.a).toMatchObject({ h: 52 });
   });
   it("scrolls a part taller than its place, and doesn't grow for a pointer resting on it", async () => {
     const w = world(); w.answers["piece-1"] = S({ h: 900 }); await wait();
     expect(w.told.at(-1)).toEqual({ is: "shown", height: 240, rest: 240 });
     expect(w.of("cap")).toHaveLength(1);
     w.answers["piece-1"] = S({ h: 900, near: true }); await wait();
-    expect(w.of("setBounds").at(-1)!.a).toMatchObject({ h: 240 });
+    expect(w.of("setBounds").at(-1)?.a).toMatchObject({ h: 240 });
   });
   it("draws a part too wide for its place smaller", async () => {
     const w = world(); w.answers["piece-1"] = S({ w: 730 }); await wait();
@@ -293,7 +293,7 @@ describe("running a piece", () => {
   it("brings the sign-in of a tab in another engine along, in its own profile", async () => {
     const w = world({ ...BAR, engine: "cef", profile: "project-a1" }, 240, { project: "a1", store: "project-a1" }); await wait();
     expect(w.calls[0]).toEqual({ op: "cookies", id: "", a: ["cef", "system", "project-a1"] });
-    expect(w.of("create")[0]!.a).toMatchObject({ project: "a1" });
+    expect(w.of("create")[0]?.a).toMatchObject({ project: "a1" });
   });
   it("closes its page when it is taken away, also one still being made", async () => {
     const w = world(); w.r.close(); await wait();

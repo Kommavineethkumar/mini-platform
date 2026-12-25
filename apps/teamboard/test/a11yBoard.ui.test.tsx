@@ -92,6 +92,20 @@ describe("the parts of a card", () => {
     await show(<FieldControl def={{ id: "n", name: "Team", type: "text" }} value="" onChange={() => {}} people={[]} agents={[]} id="f" invalid errorId="why" />);
     expect(root.querySelector("input")?.getAttribute("aria-describedby")).toBe("why");
   });
+
+  it.each(["text", "number", "date", "checkbox", "person", "select", "url", "tags"] as const)("reads out what a %s field is for, which was only a tooltip over its name", async (type) => {
+    await show(<FieldControl def={{ id: "n", name: "Area", type, description: "Which part of the house", options: [{ id: "a", label: "Roof", color: "blue" }] }} value={undefined} onChange={() => {}} people={[]} agents={[]} id="f" />);
+    const ids = root.querySelector("[aria-describedby]")?.getAttribute("aria-describedby") ?? "";
+    expect(ids.split(" ").map((x) => document.getElementById(x)?.textContent)).toContain("Which part of the house");
+  });
+
+  it.each(["number", "date", "agent", "tags"] as const)("ties what is wrong to a %s field too, which keeps its own name", async (type) => {
+    await show(<><label for="f">Area</label><FieldControl def={{ id: "n", name: "Area", type }} value={undefined} onChange={() => {}} people={[]} agents={[]} id="f" invalid errorId="why" /></>);
+    const input = must(root.querySelector("input"));
+    expect(input.getAttribute("aria-invalid")).toBe("true");
+    expect(input.getAttribute("aria-describedby")).toBe("why");
+    expect(input.getAttribute("aria-label") ?? words(root.querySelector("label"))).toMatch(/^Area/);
+  });
 });
 
 it("the table names each row by its task", async () => {

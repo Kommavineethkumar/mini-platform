@@ -39,7 +39,7 @@ export const NOTE_WORDS: Record<DiagnoseNote, string> = {
   cap_off: "The daily limit is now $0, so nothing was sent.",
   cap_twice: "That would go past the most Mini spends in a day, so nothing was sent.",
   spend_unread: "Mini could not record the spend, so nothing was sent. Try again later.",
-  refused: "Skipped. Your organization's rules or a limit do not allow this, so nothing was spent.",
+  refused: "Skipped. Your organisation's rules or a limit do not allow this, so nothing was spent.",
   failed: `The model did not answer. ${COUNTS}`,
   slow: `The model took too long, so Mini stopped waiting. ${COUNTS}`,
   stopped: `Stopped. If the question had already gone, it counts toward today's limit.`,

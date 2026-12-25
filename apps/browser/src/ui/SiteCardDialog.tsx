@@ -1,7 +1,7 @@
 // Live cards for websites (Labs): the dialog where a person makes a card for the site in front, or changes the one it has. They
 // click parts of the page (siteCardEdit.ts), name them, and see the card filled from the open page, drawn as the sidebar draws it.
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Button, Dialog, ErrorNote, Field, Icon, IconButton, PageCopyView, Segmented, Select, Toggle, WidgetBody, copyText, useKeepFocus, type WgData } from "@mini/kit";
+import { AskLeave, Button, Dialog, ErrorNote, Field, Icon, IconButton, PageCopyView, Segmented, Select, Toggle, WidgetBody, copyText, useKeepFocus, type WgData } from "@mini/kit";
 import { MAX_PARTS, READY_KINDS, READY_WORDS, SAY, answerFor, type CardAnswer, type SiteCard } from "../core/siteCards";
 import { quietToast } from "../live";
 import { mini } from "../mini";
@@ -166,11 +166,7 @@ function Editor({ draft }: { draft: CardDraft }) {
 
   return (
     <Dialog title={`Live card for ${draft.host}`} sub="It shows when you rest the pointer on this site's tab in the sidebar." width={480} onClose={close}
-      footer={dropping ? <>
-        <span class="sc-ask" role="status">Close without saving this card?</span>
-        <Button onClick={() => setDropping(false)}>Keep editing</Button>
-        <Button kind="danger" onClick={closeCardDraft}>Close without saving</Button>
-      </> : <>
+      footer={dropping ? <AskLeave class="sc-ask" question="Close without saving this card?" stay="Keep editing" leave="Close without saving" onStay={() => setDropping(false)} onLeave={closeCardDraft} /> : <>
         {draft.id && <Button kind="ghost" onClick={remove} disabled={busy}>Remove card</Button>}
         {draft.id && !draft.changed && <Button kind="ghost" onClick={() => { const c = saved.cards.find((x) => x.id === draft.id); if (c) share(c); }} disabled={busy}>Save as a file</Button>}
         <span style={{ flex: 1 }} />

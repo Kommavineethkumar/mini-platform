@@ -25,7 +25,7 @@ vi.mock("../src/api", () => {
       },
       search: (query: string, path = "") => worker["files.search.v1"]({ query, path }, ctx()),
       read: (path: string, options?: { trackRecent?: boolean }) => worker["files.read.v1"]({ path, ...options }, ctx()),
-      write: (path: string, content: string, expectedRevision: string) => worker["files.write.v1"]({ path, content, expectedRevision }, ctx()),
+      write: (path: string, content: string, expectedRevision: string, checkpoint = true) => worker["files.write.v1"]({ path, content, expectedRevision, checkpoint }, ctx()),
       create: (path: string, content = "") => worker["files.create.v1"]({ path, content }, ctx()),
       createFolder: (path: string) => worker["files.folder.create.v1"]({ path }, ctx()),
       rename: (path: string, name: string) => worker["files.rename.v1"]({ path, name }, ctx()),
@@ -84,6 +84,14 @@ const enter = async (name: string) => {
   await press(row);
   await settle();
 };
+
+it("keeps the end of a long name in sight, so two pictures from the same week can be told apart", async () => {
+  await mount({ "Screenshot 2026-12-02.png": "x", "Screenshot 2026-12-03 at 10.14.png": "x", "notes.md": "a" });
+  await vi.waitFor(() => expect(rows()).toContain("notes.md"));
+  // The name itself is whole; only its start gives way when the column is narrow.
+  expect(rows()).toEqual(expect.arrayContaining(["Screenshot 2026-12-02.png", "Screenshot 2026-12-03 at 10.14.png"]));
+  expect([...root.querySelectorAll(".file-row .file-name-end")].map((el) => el.textContent).sort()).toEqual([" 10.14.png", "-12-02.png"]);
+});
 
 it("moves a file to Trash from its More menu and puts it back from Trash", async () => {
   await mount({ "README.md": "# Hello", "notes/a.md": "a" });
@@ -332,7 +340,7 @@ it("makes a new folder from More, says so and puts the keyboard on its row", asy
   await mount({ "README.md": "r", "archive/a.md": "a" });
   await press(moreRow(root, "New folder"));
   const ask = () => modal("New folder");
-  expect(ask()?.textContent).toContain("Created in the workspace root.");
+  expect(ask()?.textContent).toContain("In your workspace folder.");
   await write(field(ask(), "Name"), "  Plans ");
   await press(buttonIn(ask(), "Create folder"));
   await settle();
@@ -347,6 +355,17 @@ it("makes a new folder from More, says so and puts the keyboard on its row", asy
   await settle();
   expect(root.querySelector("h1")?.textContent).toBe("Plans");
   expect(root.textContent).toContain("Folder is empty");
+});
+
+it("still marks the file on show while the cursor stands on another row", async () => {
+  await mount({ "README.md": "r" });
+  const row = (name: string) => [...root.querySelectorAll<HTMLElement>(".file-row")].find((r) => r.textContent?.includes(name));
+  expect(row("README.md")?.getAttribute("aria-current")).toBeNull();
+  await press(moreRow(root, "New folder"));
+  await write(field(modal("New folder"), "Name"), "Plans");
+  await press(buttonIn(modal("New folder"), "Create folder"));
+  await settle();
+  expect([row("Plans")?.getAttribute("aria-selected"), row("README.md")?.getAttribute("aria-current")]).toEqual(["true", "true"]);
 });
 
 it("keeps the New folder dialog open when the name is empty or in use, and changes nothing", async () => {
@@ -391,6 +410,7 @@ it("moves a file into a folder made on the way there", async () => {
   await press(buttonIn(picker(), "Create"));
   await settle();
   expect(picker()?.querySelector('[role="alert"]')?.textContent).toContain("already exists");
+  expect(document.getElementById(field(picker(), "Folder name")?.getAttribute("aria-describedby") ?? "")?.textContent).toContain("already exists");
   await key(field(picker(), "Folder name"), { key: "Escape" });
   expect(picker()).not.toBeNull();
   expect(field(picker(), "Folder name")).toBeNull();
@@ -620,7 +640,7 @@ it("says where a file is only when it is not in the folder on screen, and lists 
   expect(where()?.hasAttribute("hidden")).toBe(true);
   expect(root.querySelector(".outline")).toBeNull();
   await enter("days.md");
-  expect(root.querySelectorAll(".outline span")).toHaveLength(2);
+  expect(root.querySelectorAll(".outline button")).toHaveLength(2);
   await press(buttonIn(root.querySelector("nav"), "Workspace"));
   await settle();
   const field = root.querySelector<HTMLInputElement>('[role="combobox"]');
@@ -692,4 +712,45 @@ it("asks about unsaved edits before a dragged file is moved", async () => {
   expect(disk.fake.files.get("README.md")?.content).toBe("# Hello");
   await press(buttonIn(document.body, "Keep editing"));
   expect(root.querySelector<HTMLTextAreaElement>("textarea")?.value).toBe("# Changed");
+});
+
+const boxes = () => [...root.querySelectorAll<HTMLInputElement>('.pv-page input[type="checkbox"]')];
+const pressBox = async (label: string) => { await act(async () => { boxes().find((b) => b.getAttribute("aria-label") === label)?.click(); }); await settle(); };
+
+it("ticks a task on the page with one press, changes only that line of the file, and takes the tick away again", async () => {
+  const text = "# Trip\r\n\r\nNot a box: [ ]\r\n\r\n- [ ] Book **the** train\r\n  1. [x] Ask Mina\r\n\r\n> * [ ] Pack\r\n";
+  await mount({ "trip.md": text });
+  const now = () => disk.fake.files.get("trip.md")?.content;
+  expect(boxes().map((b) => [b.getAttribute("aria-label"), b.checked, b.disabled])).toEqual([["Book the train", false, false], ["Ask Mina", true, false], ["Pack", false, false]]);
+  await pressBox("Book the train");
+  expect(now()).toBe(text.replace("- [ ] Book", "- [x] Book"));
+  expect(boxes().map((b) => b.checked)).toEqual([true, true, false]);
+  await pressBox("Ask Mina"); await pressBox("Pack"); await pressBox("Book the train");
+  expect(now()).toBe(text.replace("[x] Ask", "[ ] Ask").replace("[ ] Pack", "[x] Pack"));
+  // Pressing again is the way back, so a list of ticks does not push out the checkpoints of real edits.
+  expect((await worker["files.checkpoint.list.v1"]({ path: "trip.md" }, disk.fake.ctx)).checkpoints).toEqual([]);
+});
+
+it("does not tick over a file that changed on disk, and says so", async () => {
+  await mount({ "trip.md": "- [ ] Book\n" });
+  const file = disk.fake.files.get("trip.md");
+  if (file) file.content = "- [ ] Book a boat\n";
+  await pressBox("Book");
+  expect(disk.fake.files.get("trip.md")?.content).toBe("- [ ] Book a boat\n");
+  expect(boxes().map((b) => b.checked)).toEqual([false]);
+  expect(root.textContent).toContain("The file changed since you opened it.");
+});
+
+it.each(["ideas.md", "groceries"])("opens the new file %s ready to write in", async (name) => {
+  await mount({ "README.md": "r" });
+  await press(root.querySelector<HTMLElement>('[aria-label="New file"]'));
+  await write(field(modal("New file"), "Name"), name);
+  await press(buttonIn(modal("New file"), "Create file"));
+  await settle();
+  const text = root.querySelector("textarea");
+  expect([text?.getAttribute("aria-label"), document.activeElement === text]).toEqual([`Edit ${name}`, true]);
+  // Left as it is, it says that it is empty, and has the way back in.
+  await press(buttonIn(root, "Cancel"));
+  expect(root.querySelector(".preview-column")?.textContent).toContain("This file is empty");
+  expect(buttonIn(root, "Write in it")).not.toBeNull();
 });

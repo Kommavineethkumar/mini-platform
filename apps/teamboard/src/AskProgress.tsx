@@ -1,27 +1,31 @@
 // "Ask how it's going" on screen: in the task sheet the button beside the person, the answer row on top for whoever was
-// asked and the latest answer; on the board one quiet line on a card, and the button under a card that went quiet.
+// asked, the same row under the person for a holder nobody asked, the latest answer, and help for a holder who is stuck (StuckHelp.tsx); on the board one quiet line on a card, and the button under a card that went quiet.
 // The words and the rules are in howGoing.ts. Nothing here writes without a press, and nothing asks the portal on a clock.
 import { createContext } from "preact";
+import type { ComponentChildren } from "preact";
 import { useContext, useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Avatar, Button, DateField, ErrorNote, Icon, ago } from "@mini/kit";
+import { Avatar, Button, DateField, ErrorNote, Icon, ago, useFocusScope } from "@mini/kit";
+import { stuckOf } from "@mini/briefs/handover";
 import { mini } from "@mini/sdk";
 import { bare, assignedUserId, boardDoneColumn } from "./core";
 import type { BoardData, Column, Comment, Person, Task } from "./core";
 import type { BoardApi } from "./portal";
 import type { KvStore } from "./personal";
 import { MAX_DEPENDENCIES } from "./plan";
-import { AGAIN_MS, NOTHING_SAID, SAYS, SAY_ICON, SAY_WORDS, WORDS_MAX, answerOnce, answerWords, askOnce, askedWords, askers, goingOf, nameIn, packRows, parseRows, saidOf } from "./howGoing";
+import { AGAIN_MS, NOTHING_SAID, SAYS, SAY_ICON, SAY_WORDS, WORDS_MAX, answerOnce, answerWords, askOnce, askedWords, askers, giverOf, goingOf, nameIn, packRows, parseRows, saidOf } from "./howGoing";
 import type { Going, Row, Say, Sent } from "./howGoing";
+import { StuckHelp, helpLine } from "./StuckHelp";
 import "./askProgress.css";
 
 export const ASK = "Ask how it's going";
+export const TELL = "Say how it's going";
 /** Inside a sentence: "asked just now", "asked 2 h ago". */
 const when = (at: number): string => ago(at).replace(/^(?:Just|Yesterday)/, (w) => w.toLowerCase());
 const both = (names: string[]): string => names.length < 2 ? names[0] ?? "" : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
 
 // ---------------------------------------------------------------- the task sheet
 
-export function useHowGoing({ task, data, comments, meId, api, isOpen, locked, handing, dating, onRows, onSaved, onCheck }: {
+export function useHowGoing({ task, data, comments, meId, api, isOpen, locked, handing, dating, onRows, onSaved, onCheck, onReply }: {
   task: Task; data: BoardData; comments: Comment[] | null; meId: string; api: BoardApi; isOpen: () => boolean;
   /** The sheet is saving, or asking about a draft. */
   locked: boolean;
@@ -32,6 +36,8 @@ export function useHowGoing({ task, data, comments, meId, api, isOpen, locked, h
   /** The comments as they are now; `sent` when one of them was written here. */
   onRows: (rows: Comment[], sent: boolean) => void;
   onSaved: (t: Task) => void; onCheck: () => void;
+  /** Opens a reply to this comment. */
+  onReply: (commentId: string) => void;
 }) {
   const { people } = data, { columns } = data.board, canEdit = data.can.write;
   const facts = { people, columns, doneColumn: boardDoneColumn(data.board), meId };
@@ -54,6 +60,10 @@ export function useHowGoing({ task, data, comments, meId, api, isOpen, locked, h
   useEffect(() => { if (done && document.activeElement === document.body) beside.current?.focus({ preventScroll: true }); }, [done]);
 
   const asks = going?.mine ? going.asks : [];
+  /** The holder says it by themselves: the row is open under the assignee. A question that comes meanwhile takes it over, with what was typed; closed, it keeps that until it is opened again. */
+  const [saying, setSaying] = useState<"" | "open" | "shut">("");
+  const canSay = !!going?.mine && !asks.length && canEdit && !handing, telling = saying === "open" && canSay;
+  const giver = giverOf(task, facts);
   const free = () => !busy.current && isOpen() && !locked && canEdit;
   const ask = async () => {
     if (!free() || !going || going.mine || going.asked || handing) return;
@@ -66,16 +76,17 @@ export function useHowGoing({ task, data, comments, meId, api, isOpen, locked, h
   };
   const answer = async (say: Say) => {
     const place = columns.find((c) => c.id === task.column)?.name;
-    if (!free() || !asks.length || place === undefined) return;
+    if (!free() || !(asks.length || telling) || place === undefined) return;
     setBusy(say); setError(null); setStuck(false);
-    const r = await answerOnce(api, { task, meId, say, words: wordsNow.current, place, known: new Set(people.map((p) => p.id)), due: date?.to && !dating ? date : undefined });
+    const r = await answerOnce(api, { task, meId, say, words: wordsNow.current, place, known: new Set(people.map((p) => p.id)), due: date?.to && !dating ? date : undefined, unasked: asks.length ? undefined : giver ? [giver.id] : [] });
     if (!isOpen()) { if (!r.ok) mini.ui.toastError(`Your answer on “${task.title}” was not sent. ${r.error}`); return; }
     setBusy(null);
     if (r.date) { onSaved(r.date); setDate((d) => d && { ...d, seen: r.date?.due ?? null }); }
     if (r.moved) { const { due } = r.moved; setDate((d) => d && { ...d, seen: due, first: due }); }
     if (!r.ok) { setError(r.error); if (!r.moved) onCheck(); return; }
     if (r.sent) { setWords(""); setStuck(say === "stuck"); }
-    setDate(null); setDone((n) => n + 1);
+    else if (telling) setWords(""); // an earlier press had arrived: it was these words
+    setDate(null); setSaying(""); setDone((n) => n + 1);
     onRows(r.rows, r.sent);
   };
 
@@ -90,23 +101,26 @@ export function useHowGoing({ task, data, comments, meId, api, isOpen, locked, h
     land(10);
   };
 
+  const fields = <>
+    <input class="inp" aria-label="A few words with your answer (optional)" placeholder="A few words (optional)" value={words} maxLength={WORDS_MAX} readOnly={!!sending} onInput={(e) => setWords(e.currentTarget.value)} />
+    {date && !dating && <DateField label="New due date, saved with your answer" value={date.to} min="1970-01-01" max="2200-12-31" disabled={!!sending} onInput={(to) => setDate({ ...date, to })} />}
+    <div class="ho-acts">
+      {SAYS.map((s) => <Button key={s} size="sm" icon={SAY_ICON[s]} disabled={!!sending || locked} busy={sending === s} onClick={() => void answer(s)}>{SAY_WORDS[s]}</Button>)}
+      {!dating && <Button size="sm" kind="ghost" disabled={!!sending || locked} onClick={() => setDate(date ? null : { to: task.due ?? "", seen: task.due, first: task.due })}>{task.due ? date ? "Keep the due date" : "Change the due date" : date ? "No due date" : "Add a due date"}</Button>}
+    </div>
+  </>;
   const row = asks.length > 0 && canEdit ? (
     <section class="ho-card" aria-label="How is this going?">
       <div class="ho-head"><Avatar name={nameIn(people, asks[0]?.by ?? "")} size={22} /><b class="ho-title">{names} asked how this is going</b><span class="muted hg-when">{when(asks.at(-1)?.at ?? 0)}</span></div>
-      <input class="inp" aria-label="A few words with your answer (optional)" placeholder="A few words (optional)" value={words} maxLength={WORDS_MAX} readOnly={!!sending} onInput={(e) => setWords(e.currentTarget.value)} />
-      {date && !dating && <DateField label="New due date, saved with your answer" value={date.to} min="1970-01-01" max="2200-12-31" disabled={!!sending} onInput={(to) => setDate({ ...date, to })} />}
-      <div class="ho-acts">
-        {SAYS.map((s) => <Button key={s} size="sm" icon={SAY_ICON[s]} disabled={!!sending || locked} busy={sending === s} onClick={() => void answer(s)}>{SAY_WORDS[s]}</Button>)}
-        {!dating && <Button size="sm" kind="ghost" disabled={!!sending || locked} onClick={() => setDate(date ? null : { to: task.due ?? "", seen: task.due, first: task.due })}>{task.due ? date ? "Keep the due date" : "Change the due date" : date ? "No due date" : "Add a due date"}</Button>}
-      </div>
+      {fields}
       <p class="ho-note">{names} will be told. Everyone on this board can read your answer in the comments.</p>
       <ErrorNote error={error} />
     </section>
-  ) : words.trim() ? (
+  ) : words.trim() && !(saying && canSay) ? (
     // Answered somewhere else, handed on or finished while they were writing.
     <section class="ho-card" aria-label="Your words were not sent">
-      <p class="ho-words" role="status"><span class="muted">Nobody waits for this answer any more, so your words were not sent.</span>{words}</p>
-      <div class="ho-acts"><Button size="sm" disabled={!!sending} onClick={() => { setWords(""); setDate(null); setError(null); setDone((n) => n + 1); }}>Discard them</Button></div>
+      <p class="ho-words" role="status"><span class="muted">{saying && !going?.mine ? "You do not have this task any more" : "Nobody waits for this answer any more"}, so your words were not sent.</span>{words}</p>
+      <div class="ho-acts"><Button size="sm" disabled={!!sending} onClick={() => { setWords(""); setDate(null); setError(null); setSaying(""); setDone((n) => n + 1); }}>Discard them</Button></div>
     </section>
   ) : stuck && canEdit && (task.blockedBy?.length ?? 0) < MAX_DEPENDENCIES ? (
     <p class="ho-line"><Icon name="link" size={12} /><span>Is it waiting for another task? <Button size="sm" kind="ghost" onClick={openFinder}>Say what it waits for</Button></span></p>
@@ -114,19 +128,43 @@ export function useHowGoing({ task, data, comments, meId, api, isOpen, locked, h
 
   const last = going?.answer;
   const canAsk = !!going && !going.mine && canEdit && !handing;
+  const shut = () => { if (!busy.current) { setSaying("shut"); setError(null); } };
+  const helping = last?.say === "stuck" && going && comments ? stuckOf(comments, going.holder.id) : undefined;
+  /** Just told: help is what they may need, and a new question so soon is a nag. */
+  const justStuck = !!helping && Date.now() - helping.at < AGAIN_MS;
   return {
     top: row && <div class="ho">{row}</div>,
-    beside: going && (last || canAsk || (going.asked && !going.mine)) ? (
+    /** Under those, as wide as the assignee: what was said last, help, and the row in which the holder says it by themselves. */
+    under: <>
+      {last && <p class="hg-line"><Icon name={SAY_ICON[last.say]} size={12} /><span>{answerWords(last, facts, Date.now())}{last.words && <span class="hg-words">{last.words}</span>}</span></p>}
+      {helping && <StuckHelp key={helping.id} stuck={helping} task={task} meId={meId} api={api} may={canEdit} locked={locked} isOpen={isOpen} onRows={onRows} onReply={onReply} />}
+      {telling && <SayBox onClose={shut}>
+      {fields}
+        <p class="ho-note">{giver ? `${giver.name} will be told. ` : ""}Everyone on this board can read it{giver ? "" : " on the card and"} in the comments.</p>
+      <ErrorNote error={error} />
+      </SayBox>}
+    </>,
+    beside: going && ((canAsk && !justStuck) || (canSay && !telling) || (going.asked && !going.mine)) ? (
       <div ref={beside} class="hg" tabIndex={-1}>
-        {last && <p class="hg-line"><Icon name={SAY_ICON[last.say]} size={12} /><span>{answerWords(last, facts, Date.now())}{last.words && <span class="hg-words">{last.words}</span>}</span></p>}
         {going.mine ? null : going.asked ? <p class="hg-line" role="status"><Icon name="chat" size={12} /><span>{askedWords(going.asked, facts, when(going.asked.at))}</span></p>
-          : canAsk && <Button size="sm" kind="ghost" icon="chat" disabled={!!sending || locked} busy={sending === "ask"} title={`${going.holder.name} will be told`} onClick={() => void ask()}>{ASK}</Button>}
+          : canAsk && !justStuck && <Button size="sm" kind="ghost" icon="chat" disabled={!!sending || locked} busy={sending === "ask"} title={`${going.holder.name} will be told`} onClick={() => void ask()}>{ASK}</Button>}
+        {canSay && !telling && <Button size="sm" kind="ghost" icon="chat" disabled={!!sending || locked} onClick={() => { setError(null); setSaying("open"); }}>{TELL}</Button>}
         {!going.mine && <ErrorNote error={error} />}
       </div>
     ) : null,
     busy: () => busy.current,
     words: () => wordsNow.current.trim(),
   };
+}
+
+/** Escape or "Close" closes this and not the sheet it is in; the keyboard goes in with it, and back to the button. */
+function SayBox({ onClose, children }: { onClose: () => void; children: ComponentChildren }) {
+  const at = useRef<HTMLElement>(null);
+  useFocusScope(at, { onEscape: onClose, first: "input" });
+  return <section ref={at} class="ho-card hg-box" aria-label={TELL} tabIndex={-1}>
+    <div class="ho-head"><b class="ho-title">{TELL}</b><Button size="sm" kind="ghost" class="hg-when" onClick={onClose}>Close</Button></div>
+    {children}
+  </section>;
 }
 
 // ---------------------------------------------------------------- the board
@@ -257,7 +295,7 @@ export function HowLine({ taskId }: { taskId: string }) {
   if (!going) return null;
   const asks = going.mine ? going.asks : [], last = going.answer;
   if (asks.length) return <span class="t-how"><Icon name="chat" size={11} /> <span>{both(askers(asks).map((id) => nameIn(by.facts.people, id)))} asked how it's going</span></span>;
-  return last ? <span class="t-how"><Icon name={SAY_ICON[last.say]} size={11} /> <span>{answerWords(last, by.facts, Date.now())}</span></span> : null;
+  return last ? <span class="t-how"><Icon name={SAY_ICON[last.say]} size={11} /> <span>{[answerWords(last, by.facts, Date.now()), helpLine(last, by.facts)].filter(Boolean).join(" · ")}</span></span> : null;
 }
 
 /** Under a card that went quiet: one press, or who asked. Nothing for a day after an answer: the card says it, and a new question so soon is a nag. */

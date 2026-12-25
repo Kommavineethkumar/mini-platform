@@ -1,0 +1,10 @@
+/* "I have an invite" (JoinInvite.tsx). */
+.join-form, .join-form > fieldset { display: flex; flex-direction: column; gap: var(--sp-4); min-width: 0; margin: 0; padding: 0; border: 0; }
+.join-go { display: contents; }
+.btn.join-aside { align-self: flex-start; width: fit-content; padding-inline: 0; color: var(--muted); } /* style-ok: words to press under the field, on its edge */
+.btn.join-aside:hover { color: var(--ink); background: none; }
+.join-as { margin: 0; color: var(--muted); font-size: var(--fs-body); overflow-wrap: anywhere; }
+.join-as > b { color: var(--ink); font-weight: var(--fw-semibold); }
+.join-note { display: flex; gap: var(--sp-2); align-items: flex-start; margin: 0; font-size: var(--fs-body); line-height: var(--lh); overflow-wrap: anywhere; }
+.join-note > span { min-width: 0; }
+.join-set { gap: var(--sp-2); padding-block: var(--sp-2); }

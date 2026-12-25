@@ -1,0 +1,12 @@
+/* What your save changed on the page (Labs, site/): one picture that turns from before to now, over the text's corner. */
+.ed .pageshot { position: absolute; z-index: 16; /* style-ok: over the selection bar, 15, and under the panels, 38 */ right: var(--sp-4); bottom: var(--sp-4); box-sizing: border-box; width: min(320px, calc(100% - 2 * var(--sp-3))); padding: var(--sp-15); border-radius: var(--c-card-r, var(--r-lg)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-pop-sh, var(--pop-shadow)); color: var(--ink2); font-size: var(--fs-sm); }
+.ed .pageshot-foot { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-2) var(--sp-05) var(--sp-05) var(--sp-15); }
+.ed .pageshot-title { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-05); }
+.ed .pageshot h3 { margin: 0; font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--ink); }
+.ed .pageshot-page { display: flex; align-items: center; gap: var(--sp-1); min-width: 0; color: var(--muted); font-size: var(--fs-meta); }
+.ed .pageshot-page > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-motion="reduced"]) .ed .pageshot { animation: pageshot-in var(--dur-slow) var(--ease); }
+}
+@keyframes pageshot-in { from { opacity: 0; transform: translateY(6px); } }
+.ed.compact .pageshot { right: var(--sp-3); bottom: var(--sp-3); }

@@ -76,7 +76,8 @@ function makeShows(tell: (id: string | null) => void, me: () => string | undefin
 
 export function makeSidebar(c: CapCaller, handle: Handle, tell: (id: string | null) => void = () => {}, me: () => string | undefined = () => undefined): MiniSidebar {
   const shows = makeShows(tell, me);
-  const listeners = new Map<SidebarCommand, Set<(args: any) => unknown>>();
+  type Listener = (args: any) => unknown;
+  const listeners = new Map<SidebarCommand, Set<Listener>>();
   const unhandle = new Map<SidebarCommand, () => void>();
   return {
     async set(entries) { shows.set(entries); const r = await c.cap<{ count?: number }>("shell.sidebar", "set", { entries }); return r?.count ?? entries.length; },
@@ -86,7 +87,8 @@ export function makeSidebar(c: CapCaller, handle: Handle, tell: (id: string | nu
     on(command, fn) {
       let set = listeners.get(command);
       if (!set) {
-        const s = (set = new Set());
+        const s = new Set<Listener>();
+        set = s;
         listeners.set(command, s);
         unhandle.set(command, handle(`sidebar.${command}`, async (args) => {
           let out: unknown;

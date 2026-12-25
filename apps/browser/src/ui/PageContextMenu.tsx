@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { MenuItem, MenuSep, formatShortcut } from "@mini/kit";
+import { MenuItem, MenuSep, formatShortcut, useMakesRoom } from "@mini/kit";
 import { control, inspectTab, pages, reopenTab } from "../pages";
 import { copyText, openTab, splitTab } from "../tabActions";
 import { tabs } from "../state";
@@ -8,7 +8,10 @@ import { isWebUrl } from "../core/url";
 import { Popup } from "./common";
 import { isCurrentPageActionSource, pageActionChanged, type PageActionSource } from "../integrations";
 import { PageActions } from "./PageActions";
-import type { HitTest } from "../webview";
+import { codeOfPart, offersPartCode } from "../partcode/door";
+import { lookOfPage, offersPageLook } from "../pagelook/door";
+import { offersPageWords, wordsOfPage } from "../pagewords/door";
+import { wv, type HitTest } from "../webview";
 import { gravityOn } from "../gravity";
 import { pagePlaceItems } from "../core/pagePlace";
 import { peekLink } from "../peekLink";
@@ -21,10 +24,11 @@ import { reportsUnsupported } from "../core/automation";
 import { agentSiteOf } from "../core/agentStorageRows";
 import { canAddImageToChat, canOfferImageActions } from "../core/pageImage";
 import { addPageImageToChat, sendPageImage, copyPageImage, savePageImage } from "../pageImage";
+import { OFFERS_LABEL } from "../core/toolbar";
 import { loadReadPages, readOnlyFor, readPages, setReadPage, tabTakesReadMark } from "../agentReadPages";
 
 export interface PageMenu { tabId: string; source: PageActionSource; x: number; y: number; pageX: number; pageY: number; hit: HitTest }
-export function PageContextMenu({ menu, onClose, onAgentStorage, onTranslate, onLiveCard, onWatchPart }: { menu: PageMenu; onClose(): void; onAgentStorage?(): void; onTranslate?(): void; /** Live cards (Labs): start one with the part under the pointer. Offered only when given. */ onLiveCard?(at: { x: number; y: number }): void; /** Watch the part under the pointer (watchPart.ts). */ onWatchPart?(at: { x: number; y: number }): void }) {
+export function PageContextMenu({ menu, onClose, onAgentStorage, onTranslate, onUsePage, onLiveCard, onWatchPart }: { menu: PageMenu; onClose(): void; onAgentStorage?(): void; onTranslate?(): void; /** Add from this page: given only where something here can take from it (offersOpen.ts). */ onUsePage?(): void; /** Live cards (Labs): start one with the part under the pointer. Offered only when given. */ onLiveCard?(at: { x: number; y: number }): void; /** Watch the part under the pointer (watchPart.ts). */ onWatchPart?(at: { x: number; y: number }): void }) {
   const { tabId, hit } = menu, info = pages.value[tabId];
   const tab = tabs.value.tabs.find((t) => t.id === tabId);
   const privateTab = tab?.private ?? false;
@@ -41,6 +45,9 @@ export function PageContextMenu({ menu, onClose, onAgentStorage, onTranslate, on
   // revealed row.
   const [moreFor, setMoreFor] = useState<PageMenu>();
   const more = moreFor === menu;
+  // The rest comes in where "More…" stood, and the menu grows with it. Nothing drops: a row must not pass under the resting pointer.
+  const rest = useRef<HTMLDivElement>(null);
+  useMakesRoom(rest, more ? "rest" : "");
   // Another window may have marked or unmarked this page since this one last looked.
   useEffect(() => { if (more) void loadReadPages(); }, [more]);
   const readOnly = readOnlyFor(readPages.value, tab?.url);
@@ -102,10 +109,34 @@ export function PageContextMenu({ menu, onClose, onAgentStorage, onTranslate, on
   const linkedPdf = pdfInLink(tab, hit.linkUrl);
   // "Send to…" for a picture. With words selected too, it waits under "More…" with the link rows.
   const sendImageRow = imageSrc && canAddImageToChat(tab) ? <MenuItem icon="send" onClick={() => run(() => sendPageImage(tabId, { srcUrl: imageSrc }, atPoint))}>Send image to…</MenuItem> : null;
+  // A text field of an engine Mini draws the menu for: what the system's own menu has there, in place of Back and Reload.
+  const field = hit.isEditable ? info?.wvId : undefined;
+  const cutOrCopy = (action: "cut" | "copy") => run(async () => {
+    if (!field) return;
+    const { text } = await wv.edit(field, action);
+    if (!text || !await copyText(text)) quietToast("Browser could not copy to the clipboard.");
+  });
+  const pasteHere = () => {
+    // Read on the press itself: the clipboard is closed to anything later.
+    const read = Promise.resolve(navigator.clipboard?.readText()).catch(() => undefined);
+    run(async () => {
+      const text = await read;
+      if (!current() || !field) return;
+      if (typeof text !== "string") { quietToast(`Mini could not read the clipboard. Press ${formatShortcut("Mod+V")} to paste.`); return; }
+      if (text) await wv.edit(field, "paste", text);
+    });
+  };
   return <Popup label="Page actions" x={menu.x} y={menu.y} width={280} onClose={claim}>
+    {field ? <>
+      <MenuItem disabled={!hit.selectionText} onClick={() => cutOrCopy("cut")}>Cut</MenuItem>
+      <MenuItem icon="copy" disabled={!hit.selectionText} onClick={() => cutOrCopy("copy")}>Copy</MenuItem>
+      <MenuItem icon="text" onClick={pasteHere}>Paste</MenuItem>
+      <MenuItem onClick={() => run(() => wv.edit(field, "selectAll"))}>Select all</MenuItem>
+    </> : <>
     <MenuItem icon="left" disabled={info?.canBack === false} onClick={() => run(() => control(tabId, "back"))}>Back</MenuItem>
     <MenuItem icon="right" disabled={info?.canForward === false} onClick={() => run(() => control(tabId, "forward"))}>Forward</MenuItem>
     <MenuItem icon="refresh" onClick={() => run(() => control(tabId, "reload"))}>Reload</MenuItem>
+    </>}
     {hasLink && <>
       <MenuSep />
       {linkedPdf && <MenuItem icon="reader" onClick={() => run(() => openPdfInReader(tabId, linkedPdf, menu.source))}>{OPEN_LINKED_PDF_LABEL}</MenuItem>}
@@ -120,7 +151,7 @@ export function PageContextMenu({ menu, onClose, onAgentStorage, onTranslate, on
       {canAddImageToChat(tab) && <MenuItem icon="agent" onClick={() => run(() => addPageImageToChat(tabId, { srcUrl: imageSrc }, atPoint))}>Add to chat</MenuItem>}
       {!hit.selectionText && sendImageRow}
     </>}
-    {!!hit.selectionText && <MenuItem icon="copy" onClick={() => copy(hit.selectionText!)}>Copy</MenuItem>}
+    {!field && !!hit.selectionText && <MenuItem icon="copy" onClick={() => copy(hit.selectionText!)}>Copy</MenuItem>}
     {collectAtRest && collectRow}
     {placeItems.length > 0 && <>
       <MenuSep />
@@ -131,10 +162,13 @@ export function PageContextMenu({ menu, onClose, onAgentStorage, onTranslate, on
       })}>{p.label}</MenuItem>)}
     </>}
     <MenuSep />
+    {offersPageWords(tab) && !!info?.wvId && <MenuItem icon="edit" onClick={() => run(() => wordsOfPage(tabId, { x: menu.pageX, y: menu.pageY }))}>Change these words</MenuItem>}
+    {offersPageLook(tab) && !!info?.wvId && <MenuItem icon="sliders" onClick={() => run(() => lookOfPage(tabId, { x: menu.pageX, y: menu.pageY }))}>Change how this looks</MenuItem>}
+    {offersPartCode(tab) && !!info?.wvId && <MenuItem icon="code" onClick={() => run(() => codeOfPart(tabId, { x: menu.pageX, y: menu.pageY }))}>Open the code for this part</MenuItem>}
     {!linkedPdf && pdfInTab(tab) && <MenuItem icon="reader" onClick={() => run(() => openPdfInReader(tabId, undefined, menu.source))}>{OPEN_PDF_LABEL}</MenuItem>}
     <PageActions part="daily" sendAtRest={sendAtRest} tabId={tabId} selection={hit.selectionText ?? ""} source={menu.source} at={{ x: menu.x, y: menu.y }} onDone={claim} />
     {onLiveCard && <MenuItem icon="eye" onClick={() => run(() => onLiveCard(atPoint))}>Make a live card from this…</MenuItem>}
-    {!more ? <MenuItem icon="more" onClick={() => { focusRevealed.current = true; setMoreFor(menu); }}>More…</MenuItem> : <>
+    <div ref={rest} style={{ display: "contents", "--motion-shift": "0px" }}>{!more ? <MenuItem icon="more" onClick={() => { focusRevealed.current = true; setMoreFor(menu); }}>More…</MenuItem> : <>
     <span ref={revealed} hidden />
     {onWatchPart && <MenuItem icon="eye" onClick={() => run(() => onWatchPart(atPoint))}>Watch this part of the page…</MenuItem>}
     {!!hit.selectionText && sendImageRow}
@@ -168,6 +202,7 @@ export function PageContextMenu({ menu, onClose, onAgentStorage, onTranslate, on
       <MenuItem icon="link" onClick={() => copy(hit.srcUrl!)}>Copy image address</MenuItem>
     </>}
     <PageActions part="rest" sendAtRest={sendAtRest} onTranslate={onTranslate} tabId={tabId} selection={hit.selectionText ?? ""} source={menu.source} at={{ x: menu.x, y: menu.y }} onDone={claim} />
+    {onUsePage && <MenuItem icon="box" onClick={() => run(onUsePage)}>{OFFERS_LABEL}</MenuItem>}
     {tabTakesReadMark(tab) && <MenuItem icon="lock" check={readOnly} onClick={() => run(async () => {
       const r = await setReadPage(tab, !readOnly);
       if (r) quietToast(r.on ? "Agents can only read this page now." : "Agents can use this page again, as your rules allow.");
@@ -180,6 +215,6 @@ export function PageContextMenu({ menu, onClose, onAgentStorage, onTranslate, on
     </>}
     {/* Directly below Inspect. */}
     {offerAgentStorage && onAgentStorage && <MenuItem icon="db" onClick={() => run(onAgentStorage)}>Agent storage</MenuItem>}
-    </>}
+    </>}</div>
   </Popup>;
 }

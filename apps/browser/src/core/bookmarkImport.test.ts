@@ -116,6 +116,20 @@ describe("parseBookmarkJson: other text", () => {
   });
 });
 
+describe("saved pages from other tools", () => {
+  it("reads Pocket's page and CSV, Instapaper's CSV and Readwise Reader's, each in a folder of its own", () => {
+    const pocket = '<!DOCTYPE html><html><head><title>Pocket Export</title></head><body><h1>Unread</h1><ul><li><a href="https://a.example/?x=1&amp;y=2" time_added="1551644651" tags="a">A &amp; B</a></li></ul><h1>Read Archive</h1><ul><li><a href="https://b.example/" time_added="1" tags="">B</a></li><li><a href="javascript:x">C</a></li></ul></body></html>';
+    expect(parseBookmarkFile(pocket)).toMatchObject({ items: [{ url: "https://a.example/?x=1&y=2", title: "A & B", folder: "Pocket", addedAt: 1551644651000 }, { url: "https://b.example/", folder: "Pocket archive" }], folders: ["Pocket", "Pocket archive"], skipped: { unsafe: 1 }, recognized: true });
+    expect(parseBookmarkFile("title,url,time_added,tags,status\r\nA,https://a.example/,1551644651,,unread\r\n\"B, too\",https://b.example/,1551644651,,archive\r\n").items.map((i) => [i.title, i.folder])).toEqual([["A", "Pocket"], ["B, too", "Pocket archive"]]);
+    expect(parseBookmarkFile("\ufeffURL,Title,Selection,Folder,Timestamp\nhttps://a.example/,A,,Unread,1551644651\nhttps://c.example/,C,words,Harbours,1551644651\n", { existing: ["https://a.example/"] })).toMatchObject({ items: [{ title: "C", folder: "Harbours" }], skipped: { duplicate: 1 } });
+    expect(parseBookmarkFile("Title,URL,ID,Document tags,Saved date,Reading progress,Location,Seen\nA,https://a.example/,1,,2024-01-02 03:04:05+00:00,0,later,True\n").items).toEqual([{ url: "https://a.example/", title: "A", folder: "Readwise Reader", path: ["Readwise Reader"], addedAt: Date.UTC(2024, 0, 2, 3, 4, 5) }]);
+  });
+  it("leaves any other table, and a list of addresses, to be read as before", () => {
+    expect(parseBookmarkFile("name,url\nA,https://a.example/\n").recognized).toBe(false);
+    expect(parseBookmarkFile("https://a.example/\nhttps://b.example/\n").recognized).toBe(false);
+  });
+});
+
 describe("parseBookmarkFile", () => {
   const HTML = `<DL><p><DT><H3>Reading</H3><DL><p><DT><A HREF="https://h.example/">Html one</A></DL><p></DL><p>`;
   it("reads JSON by its content", () => {

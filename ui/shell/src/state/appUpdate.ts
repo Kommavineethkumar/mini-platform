@@ -116,7 +116,7 @@ export async function installAppUpdate(): Promise<void> {
 /** The toast for a newer Mini. It says where the download is, so a person who sees only the toast knows it exists. */
 export function availableToastText(version: unknown): string {
   const what = typeof version === "string" ? `Mini ${version} is available` : "A new version of Mini is available";
-  return `${what}. Settings, About holds the download.`;
+  return `${what}. Settings › About holds the download.`;
 }
 
 /** The menu's "Check for Updates…": open About, look, and say the answer. */

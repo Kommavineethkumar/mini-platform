@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Checkbox, Dialog, encodeQr, Icon, qrPath } from "@mini/kit";
 import { cardText, codeText, partsOf, pickCard, startWith, tooMuch } from "../core/card";
 import type { Contact } from "../types";
-import { copyText } from "./device";
+import { copyText } from "@mini/kit/src/copyText";
 import { shownName } from "./words";
 import "./card.css";
 

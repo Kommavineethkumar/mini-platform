@@ -8,7 +8,7 @@ import { applyMotion, markActed } from "@mini/kit";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { TodoItem } from "../src/core/types";
 import { TodoList } from "../src/ui/common";
-import { JUST_SENT_MS, justSent, keyOf, newlyDone, useArrive, useSwapRoom, useWordsLand } from "../src/ui/motion";
+import { JUST_SENT_MS, justSent, keyOf, newlyDone, useArrive, useRoom, useSwapRoom, useWordsLand } from "../src/ui/motion";
 
 const el = document.createElement("div");
 afterEach(() => { render(null, el); });
@@ -134,5 +134,31 @@ describe("what a press opens, replaces or puts in the message box", () => {
     typed();
     act(() => { render(<Box words={3} beside={false} />, el); });
     expect(moved).toHaveLength(2);
+  });
+
+  function Answers({ rows }: { rows: string[] }) {
+    const room = useRoom(rows.length ? "answers" : "");
+    return <div><div ref={room} class="ag-room">{rows.length > 0 && <section id="answers" data-line="2" />}</div><p id="chat" data-line="1">The chat</p></div>;
+  }
+  it("brings answers in over the chat, and closes up when the last one goes, but only for a press", () => {
+    const show = (rows: string[]) => act(() => { render(<Answers rows={rows} />, el); });
+    show([]);
+    show(["a"]);
+    expect(moved).toEqual([]);
+    markActed();
+    show([]);
+    expect(moved).toEqual(["chat:slides"]);
+    show(["b"]);
+    expect(moved).toEqual(["chat:slides", "chat:slides", "answers:0"]);
+  });
+
+  it("settles the checklist over the message box when its heading is pressed, and not when it folds because its run ended", () => {
+    const list = (folded: boolean) => act(() => { render(<div><TodoList folded={folded} items={[{ id: "a", text: "Look", status: "done" }] as TodoItem[]} /><p id="box" data-line="1" /></div>, el); });
+    list(false);
+    markActed();
+    list(true);
+    expect(moved).toEqual([]);
+    act(() => { el.querySelector<HTMLButtonElement>(".todo-head")?.click(); });
+    expect(moved).toEqual([":0.4"]);
   });
 });

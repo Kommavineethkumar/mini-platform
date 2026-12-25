@@ -4,15 +4,21 @@
 // for apps that came with Mini, CONTRACT "Catalogue and install"), so only those read as a plain name: an app from someone else
 // may end its id in ".notes", and must not pass for Notes. No imports: every end loads it.
 
+import * as MINI from "./appIds.ts";
+
 /** Mini's own apps whose id does not spell their name ("dev.mini.notes" does). sdk/js/test/appNames.test.ts reads every manifest and says which one is missing. */
 export const MINI_APP_NAMES: Readonly<Record<string, string>> = {
-  "dev.mini.checkin": "Check-ins",
-  "dev.mini.keepintouch": "Keep in touch",
-  "dev.mini.platform": "Platform tools",
-  "dev.mini.sharedcosts": "Shared costs",
-  "dev.mini.sysmon": "System Monitor",
-  "dev.mini.teamboard": "Board",
-  "dev.mini.testing": "Tests",
+  [MINI.checkin]: "Check-ins",
+  [MINI.keepintouch]: "Keep in touch",
+  [MINI.platform]: "Platform tools",
+  [MINI.qrcodes]: "QR codes",
+  [MINI.texttools]: "Text tools",
+  [MINI.vehicles]: "Car and bike",
+  [MINI.sharedcosts]: "Shared costs",
+  [MINI.sysmon]: "System Monitor",
+  [MINI.teamboard]: "Board",
+  [MINI.testing]: "Tests",
+  [MINI.watchread]: "Watch and read",
 };
 
 /** Said after the name of an app Mini did not make, wherever its name alone could pass for one of Mini's. */

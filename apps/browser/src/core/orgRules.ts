@@ -1,4 +1,4 @@
-// What an organisation's published policy says about an address (CONTRACT § 4 "Org policy"), with nothing live in it: the Browser's view
+// What an organization's published policy says about an address (CONTRACT § 4 "Org policy"), with nothing live in it: the Browser's view
 // (../orgPolicy.ts) and its worker (../watch/worker.ts, which opens pages nobody is looking at) ask the same question. Pure.
 import { isLocalHost } from "./url";
 
@@ -49,8 +49,8 @@ export function listed(entries: string[], host: string, blockList: boolean): boo
   const h = bare(host);
   return entries.some((raw) => {
     const e = (raw.trim().toLowerCase().split("/")[0] ?? "");
-    if (e.startsWith("*.")) { const r = e.slice(2); return h.endsWith("." + r) || (blockList && h === r); }
-    return h === e || (blockList && h.endsWith("." + e));
+    if (e.startsWith("*.")) { const r = e.slice(2); return h.endsWith(`.${r}`) || (blockList && h === r); }
+    return h === e || (blockList && h.endsWith(`.${e}`));
   });
 }
 
@@ -79,7 +79,7 @@ function parts(url: string): { scheme: string; host: string } | null {
 export function blockedBy(url: string, who: { agent?: boolean }, p: BrowserPolicy): Blocked | null {
   const u = parts(url);
   if (!u || (u.scheme !== "http" && u.scheme !== "https")) return null;
-  const org = "Your organization";
+  const org = "Your organisation";
   if (p.blockedDomains.length && listed(p.blockedDomains, u.host, true)) {
     return { why: "blocked_domain", host: u.host, url, title: `${u.host} is blocked`, text: `${org} doesn't allow this site in the Browser.` };
   }

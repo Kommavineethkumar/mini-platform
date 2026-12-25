@@ -22,7 +22,7 @@ beforeEach(() => {
     if (id) {
       const cols = columns(layout.value), w = weights(cols), sum = w.reduce((a, b) => a + b, 0) || 1;
       const k = cols.findIndex((c) => c.id === id);
-      return box(k < 0 ? ROW : (w[k]! / sum) * ROW, 600);
+      return box(k < 0 ? ROW : (w[k] / sum) * ROW, 600);
     }
     return this.classList?.contains("panes") ? box(ROW, 800) : box(0, 0);
   });
@@ -133,7 +133,7 @@ describe("dragging a grip", () => {
       expect(cancelFrame).toHaveBeenCalledWith(1);
       expect(release).toHaveBeenCalledExactlyOnceWith(1);
       // A stale frame or event must not write geometry after cleanup.
-      act(() => frames[0]!(16));
+      act(() => frames[0](16));
       dispatch("pointermove", 100);
       dispatch("pointerup");
       dispatch("lostpointercapture");
@@ -261,8 +261,8 @@ describe("a grip from the keyboard", () => {
     const menu = document.querySelector('[role="menu"][aria-label="Snap points"]')!;
     const rows = [...menu.querySelectorAll<HTMLElement>('[role="menuitem"]')];
     expect(rows).toHaveLength(7);
-    expect(rows[2]!.textContent).toContain("One third");
-    act(() => rows[2]!.click());
+    expect(rows[2].textContent).toContain("One third");
+    act(() => rows[2].click());
     expect(sizes()).toEqual([400, 800]);
     expect(document.querySelector('[role="menu"][aria-label="Snap points"]')).toBeNull();
   });

@@ -56,6 +56,8 @@ export interface FitAsk {
   only?: number | undefined;
   /** The person's own working hours; the common ones when they are left out. */
   hours?: WorkHours | undefined;
+  /** The most time of task blocks, in minutes, on the day of `only` (or on each day without one) when it is not the usual four hours. */
+  most?: number | undefined;
 }
 
 /** A length in whole quarter hours, between a quarter hour and a full day of task time. Anything else reads as the usual hour. */
@@ -81,7 +83,7 @@ class Days {
   private readonly taken: Span[];
   private readonly used = new Map<string, number>();
   private readonly open = new Map<number, Span[]>();
-  constructor(busy: Span[], blocks: Span[], private readonly now: number, private readonly only: number | null, private readonly hours?: WorkHours) {
+  constructor(busy: Span[], blocks: Span[], private readonly now: number, private readonly only: number | null, private readonly hours?: WorkHours, private readonly most = DAY_MOST) {
     this.taken = [...busy];
     for (const b of blocks) this.put(b);
   }
@@ -107,7 +109,7 @@ class Days {
     for (let i = 0; i <= FIT_DAYS; i++) {
       const day = addDays(start, i);
       if (day >= until) return null;
-      const left = DAY_MOST * MINUTE - (this.used.get(dayKey(day)) ?? 0);
+      const left = (this.only === null || day === this.only ? this.most : DAY_MOST) * MINUTE - (this.used.get(dayKey(day)) ?? 0);
       if (left < least) continue;
       for (const s of this.stretches(day)) {
         const at = quarterFrom(Math.max(s.start, from));
@@ -154,7 +156,7 @@ const slots = (taskId: string, spans: Span[]): Slot[] =>
 /** A place for each task, and what has none before its date. The answer depends only on what is asked, never on the clock or the locale. */
 export function fitTasks(o: FitAsk): Fitted {
   const only = o.only === undefined ? null : startOfDay(o.only);
-  const days = new Days(o.busy, o.blocks, o.now, only, o.hours);
+  const days = new Days(o.busy, o.blocks, o.now, only, o.hours, o.most);
   const ahead = Math.max(o.now, o.from ?? o.now);
   // Nothing past the days whose events were read: an open time there would only be one that is not known to be taken.
   const last = fitRange(o.now, Math.max(ahead, only ?? 0)).end;

@@ -7,7 +7,7 @@ class Matrix {
   is2D = true; a = 1; b = 0; c = 0; d = 1; e = 0; f = 0;
   constructor(t: string) {
     const v = /^matrix\(([^)]+)\)$/.exec(t)?.[1]?.split(",").map(Number);
-    if (!v || v.length !== 6) throw new Error("bad");
+    if (v?.length !== 6) throw new Error("bad");
     [this.a, this.b, this.c, this.d, this.e, this.f] = v as [number, number, number, number, number, number];
   }
 }

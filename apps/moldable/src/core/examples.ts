@@ -1,7 +1,7 @@
 // Examples: named functions that build an object and check something about it. They are tests and documentation at once, and
 // an example can reuse what another returned (`example("total", fn, { after: ["cart"] })` receives the value of "cart").
 import { now } from "./clock";
-import { safeString } from "./lang/errors";
+import { safeString } from "@mini/moldscript";
 
 export type ExampleStatus = "idle" | "running" | "pass" | "fail";
 interface ExampleState { status: ExampleStatus; ms?: number; error?: string; value?: unknown }

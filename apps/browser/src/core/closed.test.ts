@@ -46,13 +46,13 @@ describe("the ring buffer", () => {
     let l: ClosedTab[] = [];
     for (let i = 0; i < CLOSED_CAP + 5; i++) l = pushClosed(l, e(i));
     expect(l).toHaveLength(CLOSED_CAP);
-    expect(l[0]!.closedAt).toBe(CLOSED_CAP + 4);
+    expect(l[0].closedAt).toBe(CLOSED_CAP + 4);
     expect(l.at(-1)!.closedAt).toBe(5);
   });
   it("closing the same address twice in a row keeps one entry", () => {
     const l = pushClosed(pushClosed([], e(1)), { ...e(1), closedAt: 9 });
     expect(l).toHaveLength(1);
-    expect(l[0]!.closedAt).toBe(9);
+    expect(l[0].closedAt).toBe(9);
   });
   it("can reopen two distinct tab copies of the same address in the same profile", () => {
     const first = { ...e(1), tabId: "tab-first", profile: "project-work", scroll: { x: 0, y: 400 } };

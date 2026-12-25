@@ -4,7 +4,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { ViewItem } from "./layout";
 import { politeText } from "./announce";
-import { __resetJournalForTests, journal, reopenEntry } from "./journalStore";
+import { __resetJournalForTests, flushJournal, journal, journalKey, keepJournalEntry, reopenEntry } from "./journalStore";
 import { __resetRoomsForTests, leaveRoom, saveAsRoom } from "./roomsStore";
 import { apps, focusedId, layout, winW } from "./store";
 
@@ -25,6 +25,20 @@ afterEach(() => { __resetRoomsForTests(""); __resetJournalForTests(""); });
 function entryFor(roomId: string, roomName: string, panes: [string, string][]) {
   journal.value = { ...journal.value, entries: [{ id: "j1", at: Date.UTC(2026, 11, 9, 9, 22), until: Date.UTC(2026, 11, 9, 9, 24), kind: "room", roomId, roomName, sig: "s", sentence: "x", state: "draft", panes: panes.map(([app, appName]) => ({ app, view: "main", appName, title: "" })) }] } as never;
 }
+
+it("an entry kept here stays kept when another window saves its own entries a moment later", () => {
+  const key = journalKey(""), stored = () => JSON.parse(localStorage.getItem(key) ?? "null") as { entries: { id: string; state: string }[] };
+  entryFor("rm_gone0001", "Writing", [["ed", "Editor"]]);
+  keepJournalEntry("j1");
+  flushJournal();
+  const there = stored();
+  journal.value = { ...journal.value, entries: journal.value.entries.flatMap((e) => [{ ...e, id: "j3", state: "draft" as const, keptAt: undefined }, e]) };
+  keepJournalEntry("j3");
+  localStorage.setItem(key, JSON.stringify({ ...there, entries: [{ ...there.entries[0], id: "j4" }, ...there.entries] }));
+  window.dispatchEvent(new StorageEvent("storage", { key }));
+  flushJournal();
+  expect(stored().entries.map((e) => `${e.id} ${e.state}`).sort()).toEqual(["j1 kept", "j3 kept", "j4 kept"]);
+});
 
 describe("Journal › Reopen into a room", () => {
   it("says nothing more when the room still shows what the entry saw", async () => {

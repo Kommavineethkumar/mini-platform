@@ -3,11 +3,17 @@
 // other app and an unknown caller hear that nothing is chosen, and can add nothing by this way. The Browser hears of pages and
 // the Reader of PDFs only. The write itself is `notes.update.v1`, so History, the sidebar and an open Notes pane follow.
 import type { WorkerCtx } from "@mini/sdk/worker";
+import { TABLES_KEY, TABLES_LAB, tableFor, tablesOf, type TableRecord } from "../readtable/index";
+import { readingTableIn, rowOf } from "../readtable/model";
 import { agentsOnlyRead, isTrashed, titleOf, type Note } from "../core";
-import { BESIDE_KEY, BESIDE_UNDO_KEY, addPassage, notebookFor, notebooksOf, readingOf, takeOut, undoRecordOf, withNotebook, type Notebook } from "./model";
+import { BESIDE_KEY, BESIDE_UNDO_KEY, addPassage, notebookFor, notebooksOf, notebooksOver, readingOf, takeOut, undoRecordOf, withNotebook, type Notebook } from "./model";
 
 export interface BesideNote { id: string; title: string; /** Who else reads it: a team's or a project's name. */ team?: string }
-export interface BesideFindOutput { keys: string[]; note?: BesideNote }
+export interface BesideFindOutput {
+  keys: string[]; note?: BesideNote;
+  /** Reading tables (labs): the places with a row in one, absent while the switch is off; with `key`, the table for that place. */
+  tables?: string[]; table?: BesideNote;
+}
 /**
  * `added`; `there`: the note has these words from this place; `view`: it is a team's note, which Notes' own view writes;
  * `none`: no note is chosen, or it is gone; `closed`: the note is marked so that other apps only read it.
@@ -34,23 +40,41 @@ const project = (ctx: WorkerCtx): string | undefined => (ctx.context as { projec
 const here = (ctx: WorkerCtx, n: Notebook): boolean => !n.room || n.project === project(ctx);
 const named = (n: Notebook, title = n.title): BesideNote => ({ id: n.noteId, title: title || "Untitled", ...(n.team ? { team: n.team } : {}) });
 
-/** The pages or PDFs that have a note, by key; with `key`, that one's note as it is now. */
+/** The pages or PDFs that have a note, by key; with `key`, that one's note as it is now. The same of reading tables, while they are on. */
 export async function findBeside(input: { key?: unknown } | undefined, ctx: WorkerCtx, store: BesideStore): Promise<BesideFindOutput> {
   const may = hears(ctx);
   if (may === null) return { keys: [] };
   const all = notebooksOf(await readKey(ctx, BESIDE_KEY)).filter((n) => n.key.startsWith(may) && here(ctx, n));
-  const keys = all.map((n) => n.key), one = typeof input?.key === "string" ? notebookFor(all, input.key) : undefined;
-  if (!one) return { keys };
-  if (one.room) return { keys, note: named(one) };
+  const key = typeof input?.key === "string" ? input.key : undefined, one = key === undefined ? undefined : notebookFor(all, key);
+  return { keys: all.map((n) => n.key), ...(one ? await noteNow(one, store) : {}), ...(await tablesNow(may, key, ctx, store)) };
+}
+async function noteNow(one: Notebook, store: BesideStore): Promise<{ note?: BesideNote }> {
+  if (one.room) return { note: named(one) };
   const note = await store.read(one.noteId);
   // In Trash or gone: nothing to add to. The choice stays, for a note that is restored.
-  return note && !isTrashed(note) ? { keys, note: named(one, titleOf(note.text)) } : { keys };
+  return note && !isTrashed(note) ? { note: named(one, titleOf(note.text)) } : {};
+}
+async function tablesNow(may: string, key: string | undefined, ctx: WorkerCtx, store: BesideStore): Promise<Pick<BesideFindOutput, "tables" | "table">> {
+  if (ctx.settings?.[TABLES_LAB] !== true) return {};
+  let all = tablesOf(await readKey(ctx, TABLES_KEY)).filter((t) => !t.room || t.project === project(ctx));
+  const tables = [...new Set(all.flatMap((t) => t.rows.map((r) => r.key)).filter((k) => k.startsWith(may)))];
+  if (!key?.startsWith(may)) return { tables };
+  const answer = (t: TableRecord, title = t.title) => ({ tables, table: { id: t.noteId, title: title || "Untitled", ...(t.team ? { team: t.team } : {}) } });
+  for (let t = tableFor(all, key); t; t = tableFor(all, key)) {
+    if (t.room) return answer(t);
+    const note = await store.read(t.noteId), now = note && !isTrashed(note) ? readingTableIn(note.text) : null;
+    if (note && now && rowOf(now, key, t.rows.find((r) => r.key === key)?.cell) >= 0) return answer(t, titleOf(note.text));
+    // Gone, or its row is: the next one that has it.
+    const gone = t.noteId;
+    all = all.filter((x) => x.noteId !== gone);
+  }
+  return { tables };
 }
 
 const ATTEMPTS = 4;
 export async function addBeside(input: { reading?: unknown; text?: unknown } | undefined, ctx: WorkerCtx, store: BesideStore): Promise<BesideAddOutput> {
   const may = hears(ctx), reading = readingOf(input?.reading);
-  if (may === null || !reading?.key.startsWith(may)) throw new Error("These words cannot be added from here.");
+  if (may === null || !reading?.key.startsWith(may)) throw Object.assign(new Error("These words cannot be added from here."), { code: "forbidden" });
   const all = notebooksOf(await readKey(ctx, BESIDE_KEY)).filter((n) => here(ctx, n)), one = notebookFor(all, reading.key);
   if (!one) return { status: "none" };
   if (one.room) return { status: "view", note: named(one) };
@@ -72,7 +96,8 @@ export async function addBeside(input: { reading?: unknown; text?: unknown } | u
 }
 
 async function remember(ctx: WorkerCtx, n: Notebook): Promise<void> {
-  await ctx.cap("storage.kv", "set", { key: BESIDE_KEY, value: withNotebook(notebooksOf(await readKey(ctx, BESIDE_KEY)), JSON.parse(JSON.stringify(n)) as Notebook) });
+  const stored = await readKey(ctx, BESIDE_KEY);
+  await ctx.cap("storage.kv", "set", { key: BESIDE_KEY, value: notebooksOver(stored, withNotebook(notebooksOf(stored), JSON.parse(JSON.stringify(n)) as Notebook)) });
 }
 
 /** Takes the last add back out, only while it still reads as it was put in. */

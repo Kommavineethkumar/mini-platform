@@ -103,6 +103,10 @@ describe("what stays, said before the press", () => {
     expect(staysDone(runs, ["r1"], () => new Set())).toEqual([{ kind: "sent", titles: ["Send mail"] }, { kind: "ran", titles: ["npm run watch"] }]);
   });
 
+  it("says when the person deleted what a reply did, instead of saying nothing stays", () => {
+    expect(staysDone({ r1: run("r1", [], { title: "Pay the rent", cleared: 5 }) }, ["r1"], () => new Set())).toEqual([{ kind: "gone", titles: ["Pay the rent"] }]);
+  });
+
   it("can't go back past the part of a chat that was summarised", () => {
     const user = (id: string) => ({ kind: "user" as const, id, text: id, at: 1 });
     const c = conv({ items: [user("m1"), user("m2")], history: [{ role: "user", content: "m1" }, { role: "assistant", content: [{ type: "text", text: "ok" }] }, { role: "user", content: "m2" }] });

@@ -3,7 +3,7 @@ import { Button, MenuItem } from "@mini/kit";
 import { useState } from "preact/hooks";
 import { openAddress } from "../api";
 import { wordsOf, type Highlight, type MarkedArticle } from "../core/highlights";
-import { Filter, has, LONG } from "./Filter";
+import { Filter, focusFilter, has, LONG } from "./Filter";
 import { copyWords, toNotes } from "./highlightActs";
 import { HighlightItems, NoteDialog } from "./HighlightMenu";
 import { MoreMenu } from "./Menu";
@@ -17,7 +17,7 @@ export const howMany = (marked: readonly MarkedArticle[]): string => `${plural(m
 export function HighlightsLink({ marked, onOpen }: { marked: readonly MarkedArticle[]; onOpen: () => void }) {
   if (!marked.length) return null;
   return (
-    <div class="to-marks">
+    <div class="to-marks" data-to="marks">
       <Button kind="ghost" icon="edit" onClick={onOpen}>Highlights</Button>
       <span>{`${marked.reduce((n, a) => n + a.items.length, 0)} in ${plural(marked.length, "article")}`}</span>
     </div>
@@ -66,7 +66,7 @@ export function HighlightsPage({ store, state, current, onOpen, onBack }: { stor
           </section>
         ))}
       </Rows>
-      {all > 0 && !found.length && <div class="end blank" role="status"><p class="end-title">No highlight matches</p><Button onClick={() => setQuery("")}>Clear search</Button></div>}
+      {all > 0 && !found.length && <div class="end blank" role="status"><p class="end-title">No highlight matches</p><Button onClick={() => { focusFilter(); setQuery(""); }}>Clear search</Button></div>}
       {note && noting && <NoteDialog store={store} article={noting.article} h={note} onClose={() => setNoting(null)} />}
     </div>
   );

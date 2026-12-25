@@ -6,6 +6,7 @@ import { isMiniAppId } from "@mini/types/appNames";
 import { appWords } from "../../state/askWords";
 import { intentOne } from "../../state/intents";
 import { summaryShown } from "../../state/summaryShown";
+import { REMINDER_FIRE } from "../../state/reminderTimersModel";
 import { numbersMasked } from "../../state/stainNumber";
 import { detailMasked, linesMasked } from "../../state/trustModel";
 
@@ -15,7 +16,7 @@ const WEEKDAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Satur
 /** Monday = 0 ... Sunday = 6, for an ISO date (YYYY-MM-DD) read as a calendar day. */
 export function weekdayIndex(date: string): number {
   const [y, m, d] = date.split("-").map(Number);
-  const wd = new Date(Date.UTC(y!, (m ?? 1) - 1, d ?? 1)).getUTCDay(); // 0 = Sunday
+  const wd = new Date(Date.UTC(y, (m ?? 1) - 1, d ?? 1)).getUTCDay(); // 0 = Sunday
   return (wd + 6) % 7;
 }
 
@@ -23,7 +24,7 @@ export function weekdayIndex(date: string): number {
 export function heatDays(days: Stats["days"]): number[] {
   if (!days.length) return [];
   const sorted = [...days].sort((a, b) => a.date.localeCompare(b.date));
-  const pad = weekdayIndex(sorted[0]!.date);
+  const pad = weekdayIndex(sorted[0].date);
   return [...Array<number>(pad).fill(0), ...sorted.map((d) => d.count)];
 }
 
@@ -34,13 +35,13 @@ export function heatTitles(days: Stats["days"]): string[] {
   // A calendar day, not a moment: written in UTC, so no time zone moves it to the day before.
   const day = new Intl.DateTimeFormat([], { weekday: "short", day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
   const words = (d: Stats["days"][number]) => `${day.format(new Date(`${d.date}T00:00:00Z`))}: ${d.count === 0 ? "no actions" : d.count === 1 ? "1 action" : `${d.count.toLocaleString()} actions`}`;
-  return [...Array<string>(weekdayIndex(sorted[0]!.date)).fill(""), ...sorted.map(words)];
+  return [...Array<string>(weekdayIndex(sorted[0].date)).fill(""), ...sorted.map(words)];
 }
 
 /** "Tuesday" when Tuesdays carry the most actions (weekdays only, as in A5). */
 export function busiestWeekday(days: Stats["days"]): string | undefined {
   const sums = Array<number>(7).fill(0);
-  for (const d of days) sums[weekdayIndex(d.date)]! += d.count;
+  for (const d of days) sums[weekdayIndex(d.date)] += d.count;
   const max = Math.max(...sums.slice(0, 5));
   return max > 0 ? WEEKDAYS[sums.indexOf(max)] : undefined;
 }
@@ -253,11 +254,11 @@ export function resultView(e: ActivityEvent): { text: string; kind: "ok" | "dang
   if (d === "allow_task") return { text: "Allowed for the task", kind: "ok" };
   if (d === "allow_task_site") return { text: "Allowed on the site for the task", kind: "ok" };
   if (d === "answer") return { text: "Answered", kind: "ok" };
-  if (d === "allow_always") return { text: "Always allowed", kind: "ok" };
-  if (d === "deny") return { text: "Denied", kind: "danger" };
+  if (d === "allow_always") return { text: typeof e.detail?.endsAt === "number" ? "Allowed for a while" : "Always allowed", kind: "ok" };
+  if (d === "deny") return { text: "Not allowed", kind: "danger" };
   switch (e.result) {
     case "ok": return { text: "Done", kind: "ok" };
-    case "denied": return { text: "Denied", kind: "danger" };
+    case "denied": return { text: "Not allowed", kind: "danger" };
     // The log says what happened then: a request was asked. Whether it still waits is the Requests page's to say.
     case "pending": return e.kind === "request.created" ? { text: "Asked", kind: "neutral" } : { text: "Waiting", kind: "progress" };
     default: return { text: "Failed", kind: "danger" };
@@ -331,8 +332,11 @@ export const callLineShown = (line: string): string => numbersMasked(line);
  * ("dev.mini.browser: Read Dashboard widgets" by Browser reads "Read Dashboard widgets"); where an app was installed is said by
  * the workspace's name. Only for what is shown: the search and Export JSON keep the log's own line.
  */
-export function eventLine(e: Pick<ActivityEvent, "kind" | "summary" | "actor">, apps: AppNames, workspaceName: (id: string) => string | undefined = () => undefined): string {
+export function eventLine(e: Pick<ActivityEvent, "kind" | "summary" | "actor"> & { action?: string | null }, apps: AppNames, workspaceName: (id: string) => string | undefined = () => undefined): string {
   if (e.kind === "retention.sweep") return "Cleared old records";
+  // "Scheduled run of Tea (Every 6 minutes) finished": the host keeps a reminder as a schedule, and how long it waits is not how often it comes.
+  const reminded = e.kind === "schedule.run" && e.action === REMINDER_FIRE ? /^(?:Scheduled run|Run now|Run) of (.+) \([^()]*\) finished$/.exec(e.summary)?.[1] : undefined;
+  if (reminded) return / timer is up$/.test(reminded) ? reminded : `Reminder: ${reminded}`;
   // "Check-ins sent create.task to Board (Add to the team board)": the Who column names the sender, and the intent's name is for apps.
   const sent = e.kind === "intent.delivered" ? / sent ([a-z0-9][a-z0-9._-]*) to (.+?)(?: \([^()]*\))?$/i.exec(e.summary) : null;
   if (sent?.[1] && sent[2]) return `Sent ${intentOne(sent[1])} to ${summaryShown(sent[2])}`;
@@ -361,7 +365,7 @@ export function exportPayload(events: ActivityEvent[], apps: AppNames, now = Dat
 
 /** Rule suggestion for "Make a rule..." from an event. */
 export function ruleFromEvent(e: ActivityEvent): { actionPattern: string; actorKind: "user" | "agent" | "external" | "any"; where: string } {
-  const pattern = e.action ?? (e.detail?.capability ? `cap:${e.detail.capability}${e.detail.op ? "." + e.detail.op : ""}` : "*");
+  const pattern = e.action ?? (e.detail?.capability ? `cap:${e.detail.capability}${e.detail.op ? `.${e.detail.op}` : ""}` : "*");
   const kind = e.actor.kind === "agent" ? "agent" : e.actor.kind === "external" ? "external" : e.actor.kind === "user" ? "user" : "any";
   const where = typeof e.detail?.site === "string" ? e.detail.site : typeof e.detail?.host === "string" ? e.detail.host : "*";
   return { actionPattern: pattern, actorKind: kind, where };

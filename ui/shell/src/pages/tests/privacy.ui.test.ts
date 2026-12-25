@@ -10,7 +10,7 @@ import { focusSetting } from "../settings/SettingsUi";
 import { must } from "../../testSupport";
 
 const KEY = "7QX3-9MBD-04KF-ZT8N-C2WH-VJ5R-A61E-YP0G-HDS7-3KMX-N94B-QTW2-8FZC-6RA1";
-const doc: RecoveryDoc = { key: KEY, fingerprint: "8F2A-61C0", clipboard: KEY, sheet: "MINI RECOVERY KEY\n" + KEY, fileName: "mini-recovery-key-8f2a-61c0.txt", mime: "text/plain" };
+const doc: RecoveryDoc = { key: KEY, fingerprint: "8F2A-61C0", clipboard: KEY, sheet: `MINI RECOVERY KEY\n${KEY}`, fileName: "mini-recovery-key-8f2a-61c0.txt", mime: "text/plain" };
 const ready = (o: Partial<DataProtectionStatus> = {}): DataProtectionStatus => ({
   state: "ready", unlockedBy: "os", protection: "Standard", keystore: { backend: "secret-service", level: "Standard", available: true },
   recovery: { acknowledged: false, fingerprint: "8F2A-61C0" }, recoveryPending: true, hasPassphrase: false, hasOsSlot: true,
@@ -91,7 +91,7 @@ describe("Settings: Privacy and data", () => {
     const before = Date.now();
     await click([...document.querySelectorAll("button")].filter((b) => b.textContent === "Delete history").at(-1));
     await settle();
-    const since = (clear.mock.calls[0]![0] as { since: number }).since;
+    const since = (clear.mock.calls[0][0] as { since: number }).since;
     expect(since).toBeGreaterThanOrEqual(before - 3_600_000 - 1000);
     expect(since).toBeLessThanOrEqual(Date.now() - 3_600_000);
     expect(text()).toContain("Cleared 12 visits.");
@@ -119,7 +119,7 @@ describe("Settings: Privacy and data", () => {
     const more = [...root.querySelectorAll<HTMLDetailsElement>("details.set-disc")].find((d) => d.textContent?.includes("Other AI assistants"));
     expect(more?.open).toBe(false);
     expect(more?.querySelector("summary")?.textContent).toContain("More privacy options");
-    expect(text()).toContain("Your organization limits this.");
+    expect(text()).toContain("Your organisation limits this.");
     expect(text()).toContain("Now: 7 days");
     // Each keep-for choice is named by what it keeps, so a screen reader can tell them apart.
     for (const name of ["Keep chats, terminal text and voice transcripts", "Keep activity and request details", "Keep browsing history"]) {

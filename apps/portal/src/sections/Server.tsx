@@ -3,7 +3,7 @@ import { Button, Card, Dialog, Field, Icon, Pill, Stat } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import * as api from "../portal";
 import { FitTable } from "../fitTable";
-import { Async, CopyButton, EmptyState, Note, Page, confirmDialog, downloadText, LoadingRows, toast, useResource, PageHead } from "../kitx";
+import { Async, confirmDialog, CopyButton, downloadText, EmptyState, Failed, LoadingRows, Note, Page, PageHead, toast, useResource } from "../kitx";
 import { importCommand, importSummary, keyLooksRight, verifySteps, type BundleStatus } from "../catalogbundle";
 import { Fold } from "../fold";
 import { Reveal } from "../moves";
@@ -170,7 +170,7 @@ function RestoreReceiptReview({ account, proof, stale, freshUntil, generatedAt, 
   return <section aria-label="Record restore receipt">
     <Reveal shows={opened ? "form" : notice ?? "closed"}>
     {notice && <p role="status">{notice}</p>}
-    <Reveal shows={error && !recordedInHealth ? error : ""}>{error && !recordedInHealth && <p role="alert">{error}</p>}</Reveal>
+    <Reveal shows={error && !recordedInHealth ? error : ""}>{error && !recordedInHealth && <Failed error={error} />}</Reveal>
     {!opened ? <Button size="sm" disabled={!proof.currentBackupId || stale || refreshing || waitingForNewReport} onClick={() => { setNotice(undefined); reset(); setOpened(true); }}>Review restore receipt</Button> : <>
       <p>Paste a receipt from an isolated restore rehearsal. Recording it does not start a restore.</p>
       <label>Restore receipt JSON
@@ -270,7 +270,7 @@ function Health({ account }: { account: string }) {
           : loading ? "Checking Portal…" : "No current health report."}</span>
         <Button size="sm" disabled={loading} onClick={() => refresh.current()}>{loading ? "Checking…" : "Refresh health"}</Button>
       </div>
-      {error && <div role="alert">{error}</div>}
+      <Failed error={error} />
       {!report && loading && <LoadingRows rows={4} />}
       {report && <FitTable label="Parts of this server" rows={report.components} columns={[
         { key: "c", title: "Service", render: (c: api.HealthComponent) => <><b style={{ fontWeight: "var(--fw-semibold)" }}>{c.label}</b><div class="muted adm-wrap">{c.affectedWorkflow}</div></> },
@@ -413,7 +413,7 @@ export function PrivateCatalog({ status, email, check }: { status?: BundleStatus
       </div>
     </div>
     {check?.loading && <p role="status">Checking the last signed-bundle import…</p>}
-    {check?.failed && <p role="alert">Could not check the last signed-bundle import.</p>}
+    {check?.failed && <Failed error="Could not check the last signed-bundle import." />}
     {status && <p class="muted" style={{ margin: 0 }}>
       {imported > 0 ? `${imported} app version${imported === 1 ? "" : "s"} here came from a signed bundle` : "No app here came from a signed bundle yet"}
       {status.highestBundleVersion != null ? ` · newest bundle imported: version ${status.highestBundleVersion}` : ""}.
@@ -473,7 +473,7 @@ function OrganisationDirectory({ account }: { account: string }) {
       </Button>
     </div>
     {orgs.loading ? <LoadingRows rows={2} /> : orgs.error ?
-      <p role="alert">Organisation list unavailable. {orgs.error.message}</p> :
+      <Failed error={`Organisation list unavailable. ${orgs.error.message}`} /> :
       orgs.data?.length === 0 ? <EmptyState icon="org" title="No organisations" sub="Organisations created on this portal appear here." /> :
       orgs.data && <FitTable label="Organisations on this server" rows={orgs.data} columns={[
         { key: "n", title: "Organisation", render: o => <b style={{ fontWeight: "var(--fw-semibold)" }}>{o.name}</b> },

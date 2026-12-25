@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, expect, test, vi } from "vitest";
 import type { EnvironmentView, LinkState } from "../api/client";
 
 type Win = Window & { __MINI__?: unknown; ipc?: unknown; __MINI_SHELL__?: { environmentResult?: (r: unknown) => boolean } };
@@ -20,6 +20,8 @@ async function load(opts: { desktop?: boolean; environment?: unknown } = {}) {
   return import("./environments");
 }
 
+// The first load reads and compiles the whole module tree. On a busy machine that alone takes longer than one test may.
+beforeAll(async () => { await import("./environments"); }, 60_000);
 beforeEach(() => {
   vi.useFakeTimers();
   post = vi.fn();

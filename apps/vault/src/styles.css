@@ -74,7 +74,7 @@ h1, h2, h3, p { margin: 0; }
   flex: none;
 }
 .dot.unlocked { background: var(--ok); }
-.dot.unavailable, .dot.declined { background: var(--faint); }
+.dot.unavailable, .dot.declined, .dot.lost { background: var(--faint); }
 
 /* Library header & actions */
 .library {
@@ -115,6 +115,7 @@ h1, h2, h3, p { margin: 0; }
 
 /* A deleted item that can still be kept: one quiet line where the list begins. */
 .held-delete { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; margin: 0; padding: var(--sp-15) var(--sp-2) var(--sp-15) var(--sp-35); border: 0; border-radius: var(--c-card-r, var(--r-lg)); background: var(--fill2); color: var(--ink2); font-size: var(--fs-sm); }
+.form-ask { flex-wrap: wrap; margin-top: var(--sp-3); }
 .held-text { flex: 1; min-width: 0; overflow-wrap: anywhere; line-height: var(--lh); }
 .held-text strong { color: var(--ink); font-weight: var(--fw-medium); }
 
@@ -730,7 +731,11 @@ h1, h2, h3, p { margin: 0; }
 
 /* Windows contrast themes take fills and shadows away: fields had no edge there, and nothing showed the open item or the chosen filter. */
 @media (forced-colors: active) {
-  .search, .secret-box, .segments, .change-n, .change-ask, .item-list, .detail, .create-card, .studio, .totp-card, .fields, .checks span, .inline-btn, .use-generated, .field > input, .field textarea, .input-action input { border: 1px solid ButtonText; }
+  .search, .secret-box, .segments, .change-n, .change-ask, .held-delete, .beside-note, .item-list, .detail, .create-card, .studio, .totp-card, .fields, .checks span, .inline-btn, .use-generated, .field > input, .field textarea, .input-action input { border: 1px solid ButtonText; }
   .segments button.active, .checks input:checked + span { forced-color-adjust: none; background: Highlight; color: HighlightText; }
   .item-row.selected { outline: 2px solid Highlight; outline-offset: -2px; }
 }
+
+/* More contrast: a group that stands on its fill alone gets a drawn edge, since the fill is too close to the ground to show one. */
+@media (prefers-contrast: more) { :root :is(.fields, .totp-card, .held-delete, .beside-note, .change-ask) { box-shadow: inset 0 0 0 var(--bw) var(--hair2); } }
+:root[data-contrast="more"] :is(.fields, .totp-card, .held-delete, .beside-note, .change-ask) { box-shadow: inset 0 0 0 var(--bw) var(--hair2); }

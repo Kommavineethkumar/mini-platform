@@ -22,6 +22,8 @@ import { takeStatusDigest } from "./mystatus";
 import { takeCheckinDigest } from "./checkinpad";
 import { takeMatesDigest } from "./mates";
 import { takeChangesDigest } from "./changes";
+import { takeUpdatesDigest } from "./pageupdates";
+import { takeShelfDigest } from "./teamshelf";
 import { takeTeamDigest } from "./teamcard";
 
 export const AGENT_APP_ID = "dev.mini.agent";
@@ -52,7 +54,7 @@ export function clip(text: string, n: number): string {
 export function prettyAction(id: string): string {
   const parts = id.replace(/\.v\d+$/i, "").split(/[._-]+/).filter(Boolean);
   const s = parts.join(" ");
-  return s ? s[0]!.toUpperCase() + s.slice(1) : id;
+  return s ? s[0].toUpperCase() + s.slice(1) : id;
 }
 
 export function plural(n: number, one: string, many = `${one}s`): string {
@@ -142,6 +144,14 @@ export function moments(now = Date.now()): { label: string; at: number }[] {
 /** A date field's own words for a moment, in the phone's zone. */
 export const fieldTime = (t: number): string => { const d = new Date(t), p = (n: number) => String(n).padStart(2, "0"); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`; };
 
+/** A timer or reminder whose time came while the phone was open, by the name it had while it ran. */
+export interface WentOffOne { key: string; title: string; at: number }
+/** What sets it again. Null for another app's timer, and for one the computer gave no name because someone else may be looking there. */
+export function againInput(w: WentOffOne, minutes: number, now = Date.now()): { text: string; at: string } | null {
+  if (!w.key.startsWith("core.timer/") || w.title === "Timer") return null;
+  return timerInput(minutes, /^\d+-(?:minute|hour) timer$/.test(w.title) ? "" : w.title, now);
+}
+
 /** What the phone's first screen lists as running: everything live on the computer, less the Agent's runs when each has its own card. */
 export function runningNow(s: RemoteSnapshot, runCards: boolean): RemoteLiveActivity[] {
   return s.shell.activities.filter((a) => !(runCards && a.appId === AGENT_APP_ID && a.kind === "agent"));
@@ -190,9 +200,11 @@ export function normalizeSnapshot(v: unknown): RemoteSnapshot {
   const mates = takeMatesDigest(mystatus.rest);
   const checkin = takeCheckinDigest(mates.rest);
   const changes = takeChangesDigest(checkin.rest);
-  const held = takeToPhone(changes.rest);
+  const shelf = takeShelfDigest(changes.rest);
+  const pages = takeUpdatesDigest(shelf.rest);
+  const held = takeToPhone(pages.rest);
   const day = takeTodayDigest(held.rest);
-  const status = { rest: day.rest, today: day.digest, tophone: held.digest, digest: hand.digest, sayland: said.digest, runcard: cards.digest, phonepad: pad.digest, team: team.digest, mystatus: mystatus.digest, mates: mates.digest, checkin: checkin.digest, changes: changes.digest };
+  const status = { rest: day.rest, today: day.digest, tophone: held.digest, digest: hand.digest, sayland: said.digest, runcard: cards.digest, phonepad: pad.digest, team: team.digest, mystatus: mystatus.digest, mates: mates.digest, checkin: checkin.digest, changes: changes.digest, shelf: shelf.digest, pageupdates: pages.digest };
   const relayRaw = isObj(s.relayShell) ? s.relayShell : null;
   const relayShell = relayRaw && typeof relayRaw.relaySession === "string" && relayRaw.relaySession
     ? {
@@ -231,7 +243,7 @@ export function normalizeSnapshot(v: unknown): RemoteSnapshot {
     tophone: status.tophone,
     today: status.today,
     phonepad: status.phonepad,
-    team: status.team, mystatus: status.mystatus, mates: status.mates, checkin: status.checkin, changes: status.changes,
+    team: status.team, mystatus: status.mystatus, mates: status.mates, checkin: status.checkin, changes: status.changes, shelf: status.shelf, pageupdates: status.pageupdates,
   };
 }
 
@@ -347,6 +359,31 @@ export function isFeedAction(app: RemoteAppDescriptor, a: RemoteActionSchema): b
 export const isReader = (a: Pick<RemoteActionSchema, "sideEffect" | "handler" | "title">) =>
   a.sideEffect === "none" && (a.handler === "worker" || /^(list|read) /i.test(a.title));
 
+/** Titles that begin something: "Add a bill", "Start a new note", "Open a new tab". */
+const STARTS = /^(add|ask|create|draw|draft|find|join|log|make|new|open|plan|post|record|save|say|search|set|start|take|write)\b/i;
+/** A required input a person has no way to know or type: an item's id, a list, a whole document. */
+const cannotType = (schema: unknown) => {
+  const props = isObj(schema) && isObj(schema.properties) ? schema.properties : {};
+  return requiredKeys(schema).some((k) => /^(id|key|item|doc)s?$|(Id|Ids|Key|Hash|Version)$/.test(k) || ["array", "object"].includes(String((props[k] as { type?: unknown } | undefined)?.type)));
+};
+/** Made for agents or for tidying up, whatever its first word: it reads, takes something back, or is about files and setup. */
+const NOT_FOR_THE_BAR = /^(read|get|list|fetch|import|export|take (back|off|something off)|set how|choose the|change the currency|trigger|set my name|delete|remove|stop keeping|bring back|hand a sub-task|register|fire)\b|\b(import of|workspace file|in its code|bot state)\b|\(.* name\)$/i;
+const NOT_EVERYDAY = 4;
+/**
+ * How soon a person would want an action on the bar, 0 first. The host's list is written for agents, in the app's own order, so
+ * "Read one event" and "Delete a chore" stand among the few things somebody opens an app for.
+ */
+export function everydayRank(a: Pick<RemoteActionSchema, "title" | "input" | "sideEffect" | "handler" | "previewed">): number {
+  if (a.sideEffect === "destructive" || cannotType(a.input) || NOT_FOR_THE_BAR.test(a.title)) return NOT_EVERYDAY;
+  // What only reads is of use on a screen (an app's own "Open search"), not as an answer nobody sees.
+  if (a.sideEffect === "none" && (a.handler !== "ui" || isReader(a))) return NOT_EVERYDAY;
+  // One the app's worker runs with nothing to say is mostly made for a schedule ("Send the morning reminder"): it only fills room.
+  if (a.handler !== "ui" && runsAtOnce(a)) return 3;
+  // The one word people come with goes before the rest: "Ask Mini's agent" before "Create an agent bot".
+  if (/^(add|ask|write|post|say)\b/i.test(a.title)) return 0;
+  return STARTS.test(a.title) ? 0.5 : runsAtOnce(a) ? 1 : 2;
+}
+
 export interface TopbarEntry { topbar: RemoteTopbarAction; action?: RemoteActionSchema }
 
 export interface ActionLayout {
@@ -360,7 +397,9 @@ export interface ActionLayout {
   readers: RemoteActionSchema[];
   /** Actions that need input: a form first. */
   inputs: RemoteActionSchema[];
-  /** Every pressable action (pinned, quick and input ones), for the deck's full list. */
+  /** Of the quick and input ones, what a person would press first, best first: it needs no id, deletes nothing, and changes something. */
+  everyday: RemoteActionSchema[];
+  /** Every pressable action (pinned, quick and input ones), for the deck's full list: what a person would start with first. */
   all: RemoteActionSchema[];
 }
 
@@ -375,6 +414,19 @@ export function normalizePins(v: unknown): Pins {
     if (clean.length) out[app] = clean;
   }
   return out;
+}
+
+/**
+ * `next` with what of the stored pins cannot be read, so that a change never takes it away. Throws when that is all of them, or the pins
+ * of an app that is being changed.
+ */
+export function pinsOver(raw: unknown, next: Pins): Pins {
+  if (raw === undefined || raw === null) return next;
+  const unread = () => new Error("Your pinned actions could not be read. Nothing was changed, and what was kept is still there. An update of Mini may bring them back.");
+  if (!isObj(raw)) throw unread();
+  const odd = Object.entries(raw).filter(([, ids]) => ids !== null && !Array.isArray(ids));
+  if (odd.some(([app]) => next[app])) throw unread();
+  return { ...next, ...Object.fromEntries(odd) as Pins };
 }
 
 /** Pin (or unpin) one action. Returns a new map; the newest pin goes last. */
@@ -396,7 +448,7 @@ export function togglePin(pins: Pins, appId: string, actionId: string, pinned?: 
 }
 
 export function categorizeActions(app: RemoteAppDescriptor | null, pins: Pins = {}): ActionLayout {
-  if (!app) return { topbar: [], pinned: [], quick: [], readers: [], inputs: [], all: [] };
+  if (!app) return { topbar: [], pinned: [], quick: [], readers: [], inputs: [], everyday: [], all: [] };
   const byId = new Map(app.actions.map((a) => [a.id, a]));
   const topbar = [...app.topbarActions.filter((t) => !t.hidden), ...app.topbarActions.filter((t) => t.hidden)].map((t) => ({ topbar: t, action: byId.get(t.action) }));
   const pinIds = pins[app.id] ?? [];
@@ -409,7 +461,10 @@ export function categorizeActions(app: RemoteAppDescriptor | null, pins: Pins = 
   const quick = oneTap.filter((a) => !isReader(a));
   const readers = oneTap.filter(isReader);
   const inputs = rest.filter((a) => !runsAtOnce(a));
-  return { topbar, pinned, quick, readers, inputs, all: [...pinned, ...rest] };
+  const ranked = rest.filter((a) => everydayRank(a) < NOT_EVERYDAY);
+  const everyday = ranked.filter((a) => quick.includes(a) || inputs.includes(a)).sort((a, b) => everydayRank(a) - everydayRank(b));
+  const later = rest.filter((a) => !everyday.includes(a));
+  return { topbar, pinned, quick, readers, inputs, everyday, all: [...pinned, ...everyday, ...later.filter((a) => a.sideEffect !== "none"), ...later.filter((a) => a.sideEffect === "none")] };
 }
 
 /** Should pressing it ask first? Destructive and external actions always do, and a top-bar action that says so. */
@@ -558,7 +613,7 @@ export function coerceForm(fields: FormField[], values: FormValues): CoerceResul
     const path=f.path??[f.key];
     let target=nested;
     for(const key of path.slice(0,-1)) {if(!isObj(target[key]))target[key]={};target=target[key] as Record<string,unknown>;}
-    target[path[path.length-1]!]=input[f.key];
+    target[path[path.length-1]]=input[f.key];
   }
   return {ok:true,input:nested};
 }
@@ -690,7 +745,7 @@ export function statusLine(summary: RemoteSummary | null, pins: Pins = {}, pref?
   const tooltipBits = [
     name ? `${following ? "Following" : "Pinned to"} ${name}` : "Remote is ready",
     pinCount ? plural(pinCount, "pinned shortcut") : "",
-    devices ? `${plural(devices, "phone")} paired` : "",
+    devices ? `${plural(devices, "phone")} connected` : "",
   ].filter(Boolean);
   if (devices > 0 || summary?.relayConnected) {
     return { text: clip(name ? `Remote · ${name}` : "Remote · Live", STATUS_MAX_CHARS), icon: "qr", tint: "ok", tooltip: tooltipBits.join(" · ") };
@@ -737,7 +792,7 @@ export function pairCodeFrom(loc: { hash?: string; search?: string }): string | 
     if (!s) return null;
     const p = new URLSearchParams(s.replace(/^[#?]/, ""));
     const v = p.get("pair") ?? p.get("code");
-    return v && v.trim() ? v.trim() : null;
+    return v?.trim() ? v.trim() : null;
   };
   return read(loc.hash) ?? read(loc.search);
 }
@@ -788,6 +843,13 @@ export function friendlyError(e: unknown): string {
   if (network || !raw.trim()) return "Can't reach your computer. Check that Mini is open and awake, and that this phone is online, then try again.";
   if (/^Request failed \(\d+\)$/.test(raw)) return "Mini couldn't finish that. Try again in a moment.";
   return raw;
+}
+
+/** Why a command has nobody to do it: its app is not there, or is turned off. `here`: Remote inside Mini, not on a phone. */
+export function notHere(action: string, here: boolean): string {
+  const who = action === "agent.ask.v1" ? "The Agent" : "The app that does this";
+  return here ? `${who} is not in Mini, or it is turned off. Look for it in the Library, then try again.`
+    : `${who} is not in Mini on your computer, or it is turned off. Look for it in the Library there, then try again.`;
 }
 
 /** Whether a failure means the host could not be reached at all (as opposed to the host answering, even to refuse). */

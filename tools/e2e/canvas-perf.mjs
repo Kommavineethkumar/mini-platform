@@ -137,7 +137,8 @@ function installProbe() {
   if (window.__perf) return true;
   const canvas = document.querySelector("canvas[role=application]");
   if (!canvas) return false;
-  const P = (window.__perf = { origRaf: window.requestAnimationFrame.bind(window), rec: null, count: null, inPaint: false });
+  const P = { origRaf: window.requestAnimationFrame.bind(window), rec: null, count: null, inPaint: false };
+  window.__perf = P;
   const origGet = canvas.getContext.bind(canvas);
   canvas.getContext = (...a) => {
     P.inPaint = true;
@@ -164,7 +165,8 @@ function installProbe() {
     }
   });
   P.start = () => {
-    const rec = (P.rec = { deltas: [], paints: [], otherRaf: [], longtasks: [], loaf: [], last: null });
+    const rec = { deltas: [], paints: [], otherRaf: [], longtasks: [], loaf: [], last: null };
+    P.rec = rec;
     const loop = (ts) => { if (P.rec !== rec) return; if (rec.last != null) rec.deltas.push(ts - rec.last); rec.last = ts; P.origRaf(loop); };
     P.origRaf(loop);
     rec.obs = [];
@@ -222,7 +224,8 @@ const agg = (runs) => {
 
 // ---- main
 const metrics = { meta: { N, repeats: REPEATS, dpr: DPR, headed: HEADED, viewport: VIEWPORT, spacing: SPACING, cols, doc: DOC, binary, node: process.version, os: `${process.platform} ${release()}`, cpu: cpus()[0]?.model, cores: cpus().length, memGB: Math.round(totalmem() / 2 ** 30), startedAt: new Date().toISOString(), uptimeBefore: uptime() }, seed: {}, scenarios: {}, counts: {}, profiles: {}, errors: [] };
-const kinds = SHAPES.reduce((m, s) => ({ ...m, [s.value.kind]: (m[s.value.kind] ?? 0) + 1 }), {});
+const kinds = {};
+for (const { value } of SHAPES) kinds[value.kind] = (kinds[value.kind] ?? 0) + 1;
 metrics.meta.kinds = kinds;
 metrics.meta.rotated = SHAPES.filter((s) => s.value.rot).length;
 metrics.meta.notes = [

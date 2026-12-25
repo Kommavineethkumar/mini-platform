@@ -27,7 +27,7 @@ export const paneTrustSub = (name: string): string =>
 
 /** The empty Yeses list in the sheet. */
 export const appEmptyTitle = (name: string): string => `Nothing yet for ${name}`;
-export const APP_EMPTY_SUB = "When you always allow something here, it shows in this list.";
+export const APP_EMPTY_SUB = "When you allow something here for longer than once, it shows in this list.";
 
 /** The pane sheet's button that opens the ledger for the app, and the sheet's button for the whole ledger. */
 export const PANE_TRUST_BUTTON = "See what you've allowed";

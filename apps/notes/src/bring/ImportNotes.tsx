@@ -8,7 +8,7 @@ import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { api, explain } from "../api";
 import { useLabSwitch } from "../labSwitch";
 import { canRedraw } from "../pictures/host";
-import { addNotes, askHere, type Added } from "./desk";
+import { addNotes, askHere, NotSeen, type Added } from "./desk";
 import { PictureKeeper } from "./keepPictures";
 import { TOOLS, count, notesWord, type LastImport } from "./model";
 import { readMemory } from "./pictureMemory";
@@ -25,10 +25,12 @@ export interface ImportNotesProps {
   brought?: BroughtFile[];
   onAdded: (added: Added) => void;
   onTakeBack: (last: LastImport) => void;
+  /** The files that were chosen hold highlights: they have a window of their own (highlights/). */
+  onHighlights?: (files: BroughtFile[]) => void;
   onClose: () => void;
 }
 
-export default function ImportNotes({ workspace, brought, onAdded, onTakeBack, onClose }: ImportNotesProps) {
+export default function ImportNotes({ workspace, brought, onAdded, onTakeBack, onHighlights, onClose }: ImportNotesProps) {
   const [chosen, setChosen] = useState<string[]>([]);
   const [reading, setReading] = useState<Reading | null>(null);
   const [progress, setProgress] = useState<string | null>(null);
@@ -71,6 +73,7 @@ export default function ImportNotes({ workspace, brought, onAdded, onTakeBack, o
 
   const choose = async (files: BroughtFile[], dropped = false): Promise<void> => {
     if (!files.length || busy) return;
+    if (onHighlights && await (await import("../highlights/read")).areHighlights(files)) { onHighlights(files); return; }
     chosenFiles.current = { files, dropped };
     const mine = ++asked.current, now = () => mine === asked.current;
     setChosen(files.length === 1 || !files[0]?.path.includes("/") ? files.map((f) => f.file.name) : [files[0].path.split("/")[0] ?? "Folder"]);
@@ -105,9 +108,9 @@ export default function ImportNotes({ workspace, brought, onAdded, onTakeBack, o
       ? new PictureKeeper(reading.pictures.found, workspace, { stopped: () => stop.current, onTurn: () => say() }) : undefined;
     if (total) say();
     /** Nothing was added, so the window stays: what is in the folder by now is said, and found there by the next try. */
-    const nothing = (why?: string): void => {
+    const nothing = (why?: string, seen = true): void => {
       const there = keeper?.there.size ?? 0;
-      (why === undefined ? setHalted : setError)(`${why === undefined ? "Stopped. No notes were added." : `No notes were added. ${why}`}${there ? ` ${count(there, "picture")} ${there === 1 ? "is" : "are"} in your Pictures folder already, and ${there === 1 ? "is" : "are"} not kept twice when you try again.` : ""}`);
+      (why === undefined ? setHalted : setError)(`${why === undefined ? "Stopped. No notes were added." : seen ? `No notes were added. ${why}` : why}${there ? ` ${count(there, "picture")} ${there === 1 ? "is" : "are"} in your Pictures folder already, and ${there === 1 ? "is" : "are"} not kept twice when you try again.` : ""}`);
       setBusy(false); setProgress(null); setPart(undefined);
       // The button that was pressed is gone by now: the keyboard goes back to the one that tries again.
       requestAnimationFrame(() => { if (why === undefined || document.activeElement === document.body) box.current?.closest('[role="dialog"]')?.querySelector<HTMLElement>(".btn.primary")?.focus(); });
@@ -117,7 +120,10 @@ export default function ImportNotes({ workspace, brought, onAdded, onTakeBack, o
       if (done.stopped && !done.added) { nothing(); return; }
       onAdded(done);
       onClose();
-    } catch (e) { nothing(explain(e)); }
+    } catch (e) {
+      if (e instanceof NotSeen) nothing("Mini did not answer, so it is not known whether notes were added. Open this window again in a moment: it says what is here and can take it back.", false);
+      else nothing(explain(e));
+    }
   };
 
   const adds = plan?.adds.length ?? 0, waiting = progress !== null || (!!ready && !checked && !error);
@@ -132,12 +138,12 @@ export default function ImportNotes({ workspace, brought, onAdded, onTakeBack, o
       <div class="bring" ref={box}>
         <BringFiles label="Files from another notes app" accept={withPictures ? `${ACCEPT},${ACCEPT_PICTURES}` : ACCEPT} multiple disabled={busy} fileNames={chosen} buttonLabel={chosen.length ? "Choose other files" : "Choose files"} onFiles={(f) => void choose(f, true)}
           hint={<>
-            Obsidian, Notion, Evernote, Google Keep or Apple Notes: ZIP, Markdown, ENEX, text or web page files. <LinkButton size="inline" disabled={busy} onClick={() => folder.current?.click()}>Choose a folder</LinkButton>
+            Obsidian, Notion, Evernote, Google Keep or Apple Notes: ZIP, Markdown, ENEX, text or web page files. Highlights from a Kindle or Readwise too. <LinkButton size="inline" disabled={busy} onClick={() => folder.current?.click()}>Choose a folder</LinkButton>
             <input ref={folder} type="file" hidden tabIndex={-1} aria-hidden="true" {...{ webkitdirectory: true }} data-notes-folder
               onChange={(e) => { const el = e.currentTarget, files = Array.from(el.files ?? [], (file) => ({ file, path: file.webkitRelativePath || file.name })); el.value = ""; void choose(files); }} />
           </>} />
         <ErrorNote error={error} />
-        {halted && <p role="status">{halted}</p>}
+        <p role="status" class={halted ? undefined : "sr-only"}>{halted}</p>
         {waiting && <div class="bring-wait"><ProgressLine label="Import" value={part} color="var(--sys-accent)" /><p class="muted">{progress ?? "Looking for notes that are already here…"}</p></div>}
         <div role="status" class="bring-found">
           {plan && ready && reading && <>

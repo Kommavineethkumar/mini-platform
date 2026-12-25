@@ -3,6 +3,7 @@
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { dayToShow } from "../src/CalendarImport";
 import type { ScheduleEvent } from "../src/model";
 
 // Monday 5 February 2024, 9:30 in the morning.
@@ -175,7 +176,7 @@ it("offers no export while there is nothing to export, and no import where this 
   mock.kind = "personal";
   await start();
   await openMore();
-  expect([...document.querySelectorAll('[role="menu"] [role="menuitem"]')].map((b) => b.textContent?.trim())).toEqual(["Import a calendar file", "Paste a plan…"]);
+  expect([...document.querySelectorAll('[role="menu"] [role="menuitem"]')].map((b) => b.textContent?.trim())).toEqual(["Remind me 5 minutes before", "Import a calendar file", "Paste a plan…", "Ask the Agent to plan my day"]);
 });
 
 it("shows the same review for a calendar file the person brought into Mini, and adds nothing by itself", async () => {
@@ -268,6 +269,18 @@ it("says what it skipped and why before importing the rest", async () => {
   await vi.waitFor(() => expect(root.querySelector(".notice")?.textContent).toContain("Added 1 event. 1 was left out."));
 });
 
+it("lets the keyboard scroll a long list of what was skipped", async () => {
+  mock.kind = "personal";
+  useRooms(fakeRoom("first", "personal"), fakeRoom("private", "personal"));
+  await start();
+  const odd = Array.from({ length: 6 }, (_, n) => ["BEGIN:VEVENT", `UID:${n}`, "DTSTART:20240213T090000Z", "DTEND:20240213T100000Z", "RRULE:FREQ=MONTHLY;BYDAY=2TU", `SUMMARY:Second Tuesday ${n}`, "END:VEVENT"]).flat();
+  await choose(file("work.ics", ["BEGIN:VCALENDAR", ...odd, "END:VCALENDAR"].join("\r\n")));
+  await vi.waitFor(() => expect(dialog()).toBeTruthy());
+  await vi.waitFor(() => expect(anyButton("What was skipped")).toBeTruthy());
+  await act(async () => { need(anyButton("What was skipped"), "What was skipped").click(); });
+  expect(document.querySelector<HTMLElement>(".import-skipped")?.tabIndex).toBe(0);
+});
+
 it("refuses a file that is not a calendar or is too large, and writes nothing", async () => {
   mock.kind = "personal";
   const shared = fakeRoom("first", "personal");
@@ -335,6 +348,13 @@ it("takes the last import back later, from the import window", async () => {
   await openImport();
   await act(async () => { await Promise.resolve(); });
   expect(said()).not.toContain("Last import");
+});
+
+it("shows the day of the first event still to come, else of the latest one", () => {
+  const day = 86_400_000, e = (id: string, start: number) => ({ id, value: ev({ start, end: start + 3_600_000 }) });
+  expect(dayToShow([e("c", at(9) + 9 * day), e("a", at(9) - 30 * day), e("b", at(9) + 3 * day)], at(9, 30))).toBe(at(9) + 3 * day);
+  expect(dayToShow([e("a", at(9) - 30 * day), e("b", at(9) - 2 * day)], at(9, 30))).toBe(at(9) - 2 * day);
+  expect(dayToShow([], at(9, 30))).toBeNull();
 });
 
 it("keeps the way back when it is asked for before the schedule has opened", async () => {

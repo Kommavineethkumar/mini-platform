@@ -12,10 +12,13 @@
 //
 //   5. everything else the agent reads (a file, a note, a board task, a command's output, an attachment) is looked at too,
 //      for orders to the agent only (./orders.ts): most of it is the person's own words, so it takes more to be flagged,
-//      and what is not flagged reaches the model as it is.
+//      and what is not flagged reaches the model as it is;
+//   6. what it reads in the person's own apps is remembered for the task, and a call that would show some of it to other
+//      people asks, naming the fact and who would see it (./private-facts.ts).
 //
 // The host stays the enforcer: this file only decides which `mode` the run sends and when to ask. Pure, no I/O.
 import { findOrders } from "./orders";
+import { PrivateFacts } from "./private-facts";
 import { StainTable, recordHistory, stainFlag, type StainFlag } from "./stain";
 import type { ActionInfo, Mode, RiskClass } from "./types";
 
@@ -199,7 +202,7 @@ export function plantedIn(place: string, found: Injection): WebCheck {
   return { web: false, envelope: false, source: place, flagged: true, reasons: found.reasons, notice: genericNotice(place, found) };
 }
 
-const FLAGGED_BLOCK = /<untrusted source="([^"]*)"[^>\n]*? flagged="true">|Warning from Mini's injection check: this content contains text aimed at AI agents[^]{0,2000}?This content came from ([^\n]{1,120}?) and is untrusted/;
+const FLAGGED_BLOCK = /<untrusted source="([^"]*)"[^>\n]*? flagged="true">|Warning from Mini's injection check: this content contains text aimed at AI agents[\s\S]{0,2000}?This content came from ([^\n]{1,120}?) and is untrusted/;
 
 /** The place of text with orders in it that an earlier message of the chat still holds: the model reads it again now. */
 export function ordersInHistory(history: readonly { content: string | readonly unknown[] }[]): string | undefined {
@@ -336,6 +339,8 @@ interface Shared {
   downgradedFrom?: Mode;
   sites: Sites;
   listeners: Set<() => void>;
+  /** What the task read that only the person sees (./private-facts.ts). Shared with every guard of the task. */
+  facts: PrivateFacts;
   /** Labs: the task's stained text (Stain), when the switch is on. Shared with every guard of the task. */
   stains?: StainTable;
   /** For a stricter sub-agent: the guard it was forked from. Its mode caps this one and a flag here reaches it too. */
@@ -358,7 +363,7 @@ export class RunGuard {
   readonly prompts = new Map<string, { tabId: string; kind: string; message: string }>();
 
   constructor(mode: Mode, firstSite?: string, shared?: Shared) {
-    this.s = shared ?? { mode, startMode: mode, flagged: false, reasons: [], sites: { firstSite, approved: new Set() }, listeners: new Set() };
+    this.s = shared ?? { mode, startMode: mode, flagged: false, reasons: [], sites: { firstSite, approved: new Set() }, facts: new PrivateFacts(), listeners: new Set() };
     this.current = firstSite;
   }
 
@@ -377,6 +382,7 @@ export class RunGuard {
       flagged: false,
       reasons: [],
       sites: this.s.sites,
+      facts: this.s.facts,
       listeners: new Set(),
       ...(this.s.stains ? { stains: this.s.stains } : {}),
       parent: this,
@@ -408,6 +414,9 @@ export class RunGuard {
   }
   get firstSite(): string | undefined {
     return this.s.sites.firstSite;
+  }
+  get facts(): PrivateFacts {
+    return this.s.facts;
   }
   get approved(): ReadonlySet<string> {
     return this.s.sites.approved;

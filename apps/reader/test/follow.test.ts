@@ -13,13 +13,13 @@ type Box = [number, number, number, number];
 function viewport(view: Box, scale: number, rotation: number): PdfViewport {
   const [x0, y0, x1, y1] = view;
   const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
-  const [a, b, c, d] = ({ 0: [1, 0, 0, -1], 90: [0, 1, 1, 0], 180: [-1, 0, 0, 1], 270: [0, -1, -1, 0] } as Record<number, number[]>)[rotation]!;
+  const [a, b, c, d] = ({ 0: [1, 0, 0, -1], 90: [0, 1, 1, 0], 180: [-1, 0, 0, 1], 270: [0, -1, -1, 0] } as Record<number, number[]>)[rotation];
   const sideways = a === 0;
   const offX = sideways ? Math.abs(cy - y0) * scale : Math.abs(cx - x0) * scale;
   const offY = sideways ? Math.abs(cx - x0) * scale : Math.abs(cy - y0) * scale;
   const width = (sideways ? y1 - y0 : x1 - x0) * scale, height = (sideways ? x1 - x0 : y1 - y0) * scale;
   const m = [a * scale, b * scale, c * scale, d * scale, offX - a * scale * cx - c * scale * cy, offY - b * scale * cx - d * scale * cy];
-  const at = (x: number, y: number) => [x * m[0]! + y * m[2]! + m[4]!, x * m[1]! + y * m[3]! + m[5]!];
+  const at = (x: number, y: number) => [x * m[0] + y * m[2] + m[4], x * m[1] + y * m[3] + m[5]];
   return {
     width, height, scale, rotation,
     convertToViewportRectangle: ([p, q, r, s]) => [...at(p, q), ...at(r, s)] as Box,
@@ -493,10 +493,10 @@ describe("makeFollower", () => {
     const old = follow({ kind: "url", url: URL_ });
     clock.t = SEND_HOLD_MS;
     const fresh = follow({ kind: "url", url: "https://example.com/b" });
-    answers[0]!({ ok: false, status: "none" });
+    answers[0]({ ok: false, status: "none" });
     await old;
     quiet(d, ["openUrl"]);
-    answers[1]!({ ok: false, status: "none" });
+    answers[1]({ ok: false, status: "none" });
     await fresh;
     expect(d.copy).toHaveBeenCalledExactlyOnceWith("https://example.com/b");
   });

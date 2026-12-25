@@ -82,7 +82,8 @@ describe("glanceOf", () => {
     expect(glanceOf({ start: at(5, 9, 30), end: at(5, 10) }, now).text).toBe("Next in 30 min");
     expect(glanceOf({ start: at(5, 12), end: at(5, 13) }, now).text).toBe("Next in 3 h");
     expect(glanceOf({ start: at(6, 10), end: at(6, 11) }, now).text).toBe("Next tomorrow");
-    expect(glanceOf({ start: at(8, 10), end: at(8, 11) }, now).text).toBe("Next thu");
+    expect(glanceOf({ start: at(8, 10), end: at(8, 11) }, now).text).toBe("Next on Thursday");
+    expect(glanceOf({ start: at(5, 10) + 14 * 86_400_000, end: at(5, 11) + 14 * 86_400_000 }, now).text).toMatch(/^Next on \d+ [A-Z][a-z]{2}$/);
   });
 });
 
@@ -160,7 +161,7 @@ describe("nextWidget", () => {
 
   it("says what is running now and what is held live in Mini", () => {
     const w = nextWidget([stored("jam", { title: "Offsite ideas", kind: "brainstorm", live: true })], at(5, 9, 30));
-    expect(w.items![0]!.subtitle).toBe("Live now · Live in Mini · Brainstorm");
+    expect(w.items![0].subtitle).toBe("Live now · Live in Mini · Brainstorm");
     expect(w.glance.text).toBe("Live now");
   });
 
@@ -318,12 +319,17 @@ describe("the widget action", () => {
   const ctx = (settings: Record<string, unknown>, events: Record<string, unknown>) => ({
     context: { workspace: "local:home" },
     settings,
-    cap: async (_c: string, op: string, args: { key?: string }) => op === "list" ? { keys: Object.keys(events) } : { value: events[args.key ?? ""] },
+    cap: async (_c: string, op: string, args: { key?: string; keys?: string[] }) =>
+      op === "list"
+        ? { keys: Object.keys(events) }
+        : op === "getMany"
+          ? { values: Object.fromEntries((args.keys ?? []).filter((k) => k in events).map((k) => [k, events[k]])) }
+          : { value: events[args.key ?? ""] },
     invoke: async () => undefined,
     log: () => {},
   });
 
-  it.each([false, true])("shows only this account and organization in the Schedule widget (River: %s)", async labsRiver => {
+  it.each([false, true])("shows only this account and organisation in the Schedule widget (River: %s)", async labsRiver => {
     const { default: worker } = await import("../src/worker");
     const start = at(5, 9), now = vi.spyOn(Date, "now").mockReturnValue(at(5, 8));
     const context = { account: "acc", org: "org", workspace: "ws1", ...(labsRiver ? { project: "pr1" } : {}) };
@@ -337,7 +343,7 @@ describe("the widget action", () => {
     const data = {
       [`${prefix("acc", "org")}/e/review`]: saved("Current team review", 0),
       [`${prefix("different-account", "org")}/e/review`]: saved("Different account fixture", -10 * 60_000),
-      [`${prefix("acc", "different-org")}/e/review`]: saved("Different organization fixture", -5 * 60_000),
+      [`${prefix("acc", "different-org")}/e/review`]: saved("Different organisation fixture", -5 * 60_000),
       [`${ONLY_ME}/e/reminder`]: saved("Only me reminder", 40 * 60_000),
     };
     const fixture = ctx({ labsRiver }, data);
@@ -347,10 +353,13 @@ describe("the widget action", () => {
       expect(shown.items?.map(item => [item.title, item.private]), "the widget must use the exact current team room").toEqual([
         ["Current team review", false], ["Only me reminder", true],
       ]);
-      expect(cap.mock.calls.filter((_call) => _call[1] === "get").map(([, , { key }]) => key).sort()).toEqual([
+      const readKeys = cap.mock.calls.flatMap(([, op, args]) =>
+        op === "get" ? [args.key] : op === "getMany" ? (args.keys ?? []) : [],
+      );
+      expect(readKeys.sort()).toEqual([
         `${ONLY_ME}/e/reminder`, `${prefix("acc", "org")}/e/review`,
       ].sort());
-      expect(cap.mock.calls.every(([, op]) => op === "list" || op === "get")).toBe(true);
+      expect(cap.mock.calls.every(([, op]) => op === "list" || op === "get" || op === "getMany")).toBe(true);
     } finally { now.mockRestore(); }
   });
 

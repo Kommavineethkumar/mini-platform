@@ -7,7 +7,7 @@
 // elsewhere) while that Undo shows, under Tab for the desk's key rule: never in an editable field (the bar's own chips included),
 // the command bar, another dialog or menu, or an app frame, where ⌘Z is theirs.
 import { useEffect, useRef } from "preact/hooks";
-import { Button, Icon, Kbd, formatShortcut, isApplePlatform, useFocusScope } from "@mini/kit";
+import { Button, Icon, Kbd, formatShortcut, isApplePlatform, useFocusScope, useExit, useLeaving } from "@mini/kit";
 import { confirmLabel, gateLine, type SayPlan, type SaySlot } from "../state/sayIt";
 import { changeSlot, closeSayIt, confirmSayIt, sayDone, sayFinal, sayNote, sayNow, sayOpen, sayPlan, sayUndo, sayUndoBusy, sayUndoReady, sayVoice, sayWords, talkAgain, undoSayIt } from "../state/sayItStore";
 import { minutesLeft, sayUndoWords } from "../state/sayItUndo";
@@ -103,6 +103,8 @@ function DoneLine() {
 
 export function SayItBar() {
   const box = useRef<HTMLDivElement>(null);
+  useExit(box);
+  const scrim = useLeaving<HTMLDivElement>();
   // Focus starts on the words, not on a button, so Return confirms the plan rather than pressing Cancel or Talk again.
   useFocusScope(box, { onEscape: () => closeSayIt("Closed. Nothing ran."), trap: true, autofocus: true, first: ".si-words", restore: true });
   const v = sayVoice.value;
@@ -125,7 +127,7 @@ export function SayItBar() {
 
   return (
     <>
-      <div class="pal-scrim" aria-hidden="true" onClick={() => closeSayIt()} />
+      <div ref={scrim} class="pal-scrim" aria-hidden="true" onClick={() => closeSayIt()} />
       <div ref={box} class="palette si" role="dialog" aria-modal="true" aria-label="Say a command" aria-describedby="si-status" onKeyDown={onKey as never}>
         <div class="pal-head si-head">
           <span class="si-mic" data-on={v.listening ? "1" : undefined} aria-hidden="true"><Icon name="mic" size={16} /></span>

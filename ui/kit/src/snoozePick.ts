@@ -2,8 +2,10 @@
 // one that has passed (or is more than a year away, which the Browser would not keep), what "Repeat" offers for a date, and saying the
 // moment in the person's own clock and time zone. The sidebar's picker and the Browser's own both use it.
 //
+// A page can also stay away until it changes. Then the date and time are the latest it stays away, and it may have none.
+//
 // Times are local (Date), like the clock the person sees.
-import { isWeekdays, nextRepeat, readRepeat, repeatSaid, type SnoozeRepeat } from "@mini/types/snoozeRepeat";
+import { isWeekdays, latestAhead, nextRepeat, readRepeat, repeatSaid, type SnoozeRepeat } from "@mini/types/snoozeRepeat";
 import { WEEKDAYS, daysSaid } from "@mini/types/reminderDays";
 
 const pad = (n: number) => String(n).padStart(2, "0");
@@ -58,28 +60,28 @@ export function checkPick(date: string, time: string, now: number): PickCheck {
   return { ok: true, until };
 }
 
-/** The person's time zone, as the system names it (`Asia/Kolkata`), or "" when the runtime cannot say. */
-export function zoneName(): string {
-  try { return Intl.DateTimeFormat().resolvedOptions().timeZone ?? ""; } catch { return ""; }
-}
-
-/** The moment in the person's own words, clock and zone: `Friday, December 12, 9:00 AM GMT+5:30` (locale-dependent). */
+/** The moment in the person's own words and clock: `Friday, December 12 at 9:00 AM` (locale-dependent). */
 export function pickWords(until: number): string {
   try {
-    return new Intl.DateTimeFormat(undefined, { weekday: "long", month: "long", day: "numeric", hour: "numeric", minute: "2-digit", timeZoneName: "short" }).format(until);
+    return new Intl.DateTimeFormat(undefined, { weekday: "long", month: "long", day: "numeric", hour: "numeric", minute: "2-digit" }).format(until);
   } catch {
     return new Date(until).toString();
   }
 }
 
-/** How long until it comes back, in rough words: `in 45 min`, `in 3 hours`, `in 2 days`. */
-export function pickAhead(until: number, now: number): string {
-  const min = Math.round((until - now) / 60_000);
-  if (min < 60) return `in ${Math.max(1, min)} min`;
-  const hours = Math.round(min / 60);
-  if (hours < 36) return `in ${hours} ${hours === 1 ? "hour" : "hours"}`;
-  const days = Math.round(hours / 24);
-  return `in ${days} ${days === 1 ? "day" : "days"}`;
+/**
+ * The same said beside the fields it was picked in, which show the date already: the day by its name and how far off it is.
+ * `Tomorrow at 9:00 AM`, `Today at 6:00 PM, in 5 hours`, `Saturday at 9:00 AM, in 9 days`.
+ */
+export function pickSaid(until: number, now: number): string {
+  const at = new Date(until), from = new Date(now);
+  // Days on the calendar, not 24-hour stretches: a clock change makes a day an hour longer or shorter.
+  const days = Math.round((Date.UTC(at.getFullYear(), at.getMonth(), at.getDate()) - Date.UTC(from.getFullYear(), from.getMonth(), from.getDate())) / 86_400_000);
+  const time = at.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  if (days === 1) return `Tomorrow at ${time}`;
+  if (days > 1) return `${at.toLocaleDateString([], { weekday: "long" })} at ${time}, in ${days} days`;
+  const min = Math.max(1, Math.round((until - now) / 60_000)), hours = Math.round(min / 60);
+  return `Today at ${time}, in ${min < 60 ? `${min} min` : hours === 1 ? "1 hour" : `${hours} hours`}`;
 }
 
 // ---------------------------------------------------------------- repeat
@@ -148,5 +150,18 @@ export function checkDraft(d: SnoozeDraft, now: number): DraftCheck {
   return { ok: true, until, repeat };
 }
 
-/** "Every weekday at 9:00 AM": the rule as a sentence's start. */
-export const repeatWords = (r: SnoozeRepeat): string => { const s = repeatSaid(r); return s.charAt(0).toUpperCase() + s.slice(1); };
+// ---------------------------------------------------------------- until the page changes
+
+/** `dated`: it comes back at that date and time at the latest. */
+export interface ChangeDraft { dated: boolean; date: string; time: string }
+
+/** Thirty days on at 9:00, as the one-press choice has it, unless the row waits already. */
+export function changeDraftOf(now: number, from: { until?: number | null; change?: { latest: boolean } } = {}): ChangeDraft {
+  const until = from.change?.latest && from.until && from.until > now ? from.until : latestAhead(now);
+  return { dated: from.change?.latest ?? true, date: dateValue(until), time: timeValue(until) };
+}
+/** The latest time a page that waits comes back, or null when none was chosen. */
+export function checkChange(d: ChangeDraft, now: number): Exclude<PickCheck, { ok: true }> | { ok: true; until: number | null } {
+  return d.dated ? checkPick(d.date, d.time, now) : { ok: true, until: null };
+}
+

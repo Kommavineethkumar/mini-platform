@@ -1,4 +1,4 @@
-// Mark up a page (Labs, `labsMarkup`): the page's words and where they are drawn, so the picture's text can go along with it, WITHOUT
+// Mark up a page (`labsMarkup`): the page's words and where they are drawn, so the picture's text can go along with it, WITHOUT
 // anything under a cover. Pure: the script runs in the page (live.ts), its answer is untrusted and is only ever read as text and numbers.
 //
 // What a cover hides must not leave in words either: a word that touches a cover is left out (`shownWords`), and so is the same address

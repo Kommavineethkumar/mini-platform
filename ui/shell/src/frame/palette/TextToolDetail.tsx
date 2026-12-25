@@ -27,7 +27,7 @@ export function TextToolDetail({ row, way, verb, onRun, onCopy, onAnother }: { r
   if (!out.ok) return <div class="pal-tt"><p class="pal-tt-why"><Icon name={row.fill ? "info" : "warn"} size={14} /><span>{out.why}</span></p></div>;
   const text = out.text, long = text.length > SHOWN;
   const box = row.gives === "result" && !row.colour;
-  const where = WHERE[way] ?? (row.part ? "Copies the result, since only part of the selection reached the launcher."
+  const where = WHERE[way] ?? (row.part ? "Copies the result, since only part of the selection reached the command bar."
     : row.from === "selected" && row.gives === "result" ? "That text cannot be written over from here, so the result is copied." : null);
   return (
     <div class="lp-detail pal-tt" data-tool={row.tool}>

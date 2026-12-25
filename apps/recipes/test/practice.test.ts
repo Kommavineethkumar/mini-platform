@@ -132,7 +132,7 @@ describe("the same as a real run", () => {
     const r = await out;
     expect(r.steps.map((s) => s.fate)).toEqual(["skipped", "skipped", "missing", "after"]);
     expect(r.steps[0]?.why).toContain("list of allowed actions");
-    expect(r.steps[1]?.why).toBe("A real run skips it: external steps need Full mode.");
+    expect(r.steps[1]?.why).toBe("A real run skips it: a step that sends something out needs “Run every step”.");
     expect(r.agent?.reached).toBe(false);
     expect(call).not.toHaveBeenCalled();
     const read = await run(recipe([{ action: "notes.create.v1" }], { mode: "read" })).out;

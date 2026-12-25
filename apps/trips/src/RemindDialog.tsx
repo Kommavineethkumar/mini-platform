@@ -1,6 +1,6 @@
 // "Remind me in the morning": a switch and a time. What it may say and when is in remind.ts.
 import { mini } from "@mini/sdk";
-import { BusyButton, Button, Dialog, ErrorNote, SettingRow, TimeField, Toggle } from "@mini/kit";
+import { BusyButton, Button, Dialog, ErrorNote, SettingRow, TimeField, Toggle, textPx } from "@mini/kit";
 import { useCallback, useEffect, useState } from "preact/hooks";
 import { isTime } from "./days";
 import { keepReminder, readReminder, type Reminder } from "./remind";
@@ -31,7 +31,8 @@ export function useReminder(): [Reminder, (next: Reminder) => Promise<void>] {
 }
 
 export function RemindDialog({ was, onSave, onClose }: { was: Reminder; onSave: (next: Reminder) => Promise<void>; onClose: () => void }) {
-  const [on, setOn] = useState(was.on);
+  // They pressed "Remind me", so the switch is on already and Save is all that is left. One that is set opens as it is, to change or turn off.
+  const [on, setOn] = useState(true);
   const [at, setAt] = useState(was.at);
   const { busy, error, save } = useSaving(async () => {
     if (on && !isTime(at)) throw new Error("Give a time, like 09:00.");
@@ -43,9 +44,9 @@ export function RemindDialog({ was, onSave, onClose }: { was: Reminder; onSave: 
       <form class="tr-form" onSubmit={(e) => e.preventDefault()} onKeyDown={(e) => { if (e.key === "Enter" && e.target instanceof HTMLInputElement) { e.preventDefault(); save(); } }}>
         <div>
           <SettingRow first title="Morning reminder" sub="Says when a trip starts tomorrow and how much is left to pack or do, what is due before it, and on its days how much is planned. Only while Mini is open." control={<Toggle on={on} onChange={setOn} label="Morning reminder" />} />
-          {on && <SettingRow title="Time" control={<TimeField ariaLabel="Time" value={at} onInput={setAt} width={130} />} />}
+          {on && <SettingRow title="Time" control={<TimeField ariaLabel="Time" invalid={!!error && !isTime(at)} describedBy="remind-says" value={at} onInput={setAt} width={textPx(130)} />} />}
         </div>
-        <ErrorNote error={error} />
+        <ErrorNote id="remind-says" error={error} />
       </form>
     </Dialog>
   );

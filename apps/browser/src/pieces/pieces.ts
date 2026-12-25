@@ -13,7 +13,7 @@ import { mini, openBrowserView } from "../mini";
 import { evalIn, pages } from "../pages";
 import { postShell } from "../shell";
 import { tabs, uid } from "../state";
-import { MAX_PIECES, MAX_SHOWN, mayBePiece, mayGoOnPage, pieceOf, piecesInSide, piecesOf, type KeptPiece, type Piece, type Place } from "./piece";
+import { MAX_PIECES, MAX_SHOWN, mayBePiece, mayGoOnPage, pieceOf, piecesInSide, piecesOf, piecesOver, type KeptPiece, type Piece, type Place } from "./piece";
 import { pieces, piecesLabOn } from "./piecesLab";
 
 export { pieces, piecesLabOn } from "./piecesLab";
@@ -42,9 +42,10 @@ function change(fn: (list: KeptPiece[]) => KeptPiece[] | null): Promise<boolean>
         if (workspace !== workspaceNow()) return false;
         const next = fn(piecesOf(raw));
         if (!next) return false;
-        const swapped = await mini.kv.compareExchange?.(KV.pieces, raw, next);
+        const kept = piecesOver(raw, next);
+        const swapped = await mini.kv.compareExchange?.(KV.pieces, raw, kept);
         if (swapped === false) continue;
-        if (swapped === undefined) await mini.kv.set(KV.pieces, next);
+        if (swapped === undefined) await mini.kv.set(KV.pieces, kept);
         if (workspace === workspaceNow()) { pieces.value = next; loadedFor = workspace; tellSide(next); }
         return true;
       }
@@ -75,7 +76,7 @@ export async function putPiece(p: Piece, place: Place): Promise<PutOutcome> {
 /** Take one away. Answers it, with its place, so that Undo can put it back. */
 export async function dropPiece(id: string): Promise<{ piece: KeptPiece; at: number } | null> {
   let was: { piece: KeptPiece; at: number } | null = null;
-  const ok = await change((list) => { const at = list.findIndex((x) => x.id === id); was = at < 0 ? null : { piece: list[at]!, at }; return at < 0 ? null : list.filter((x) => x.id !== id); });
+  const ok = await change((list) => { const at = list.findIndex((x) => x.id === id), piece = list[at]; was = piece ? { piece, at } : null; return !piece ? null : list.filter((x) => x.id !== id); });
   return ok ? was : null;
 }
 export const restorePiece = (was: { piece: KeptPiece; at: number }): Promise<boolean> =>

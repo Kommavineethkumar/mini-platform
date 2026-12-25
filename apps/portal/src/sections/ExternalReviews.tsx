@@ -7,7 +7,7 @@ import { useState } from "preact/hooks";
 import { Button, Dialog, Field, KV, Pill, Section, Select } from "@mini/kit";
 import * as api from "../portal";
 import { toPortalError } from "../host";
-import { Async, CopyButton, EmptyState, Note, confirmDialog, toast, useBusy, useResource } from "../kitx";
+import { Async, confirmDialog, CopyButton, EmptyState, Failed, Note, toast, useBusy, useResource } from "../kitx";
 import {
   SOURCE_STATUS, externalReviewWords, itemNumber, linkRefusal, linkableSources, mayUnlink, scopeError, type LinkedReview, type ReviewItemKind,
   type ReviewSource,
@@ -100,7 +100,7 @@ function Sources({ projectId, projectName, sources, manages, onChanged }: { proj
           <div class="hint">Connecting makes a signing secret, shown once for you to copy.</div>
         </div>
       )}
-      {error && <p role="alert">{error}</p>}
+      <Failed error={error} />
       {made && (
         <Dialog title="Save the signing secret" sub="It is shown once. Use it to sign the review events you send for this repository or project." width={480} onClose={() => setMade(null)}
           footer={<><CopyButton text={made.secret} label="Copy secret" /><Button kind="primary" onClick={() => setMade(null)}>Done</Button></>}>
@@ -205,7 +205,7 @@ function LinkForm({ projectId, sources, onCancel, onLinked }: { projectId: strin
       <Select label="Reviewer" value={reviewer} disabled={busy || !people.data}
         options={[{ value: "", label: people.error ? "Could not load the project's members" : people.data ? "Choose a teammate" : "Loading…" }, ...members.map((m) => ({ value: m.userId, label: m.name || m.email }))]}
         onChange={setReviewer} hint={shown && !reviewer ? "Choose who reviews it. The review task goes to their inbox." : "The review task goes to their inbox."} />
-      {error && <p role="alert">{error}</p>}
+      <Failed error={error} />
       <div style={{ display: "flex", gap: "var(--sp-2)", justifyContent: "flex-end" }}>
         <Button disabled={busy} onClick={onCancel}>Cancel</Button>
         <Button kind="primary" disabled={busy} onClick={() => void submit()}>Link item</Button>

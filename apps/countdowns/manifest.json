@@ -1,0 +1,936 @@
+{
+  "schema": "mini.app/v1",
+  "id": "dev.mini.countdowns",
+  "name": "Countdowns",
+  "version": "0.1.0",
+  "publisher": {
+    "id": "mini",
+    "name": "Mini"
+  },
+  "description": "How long until a day comes, and how long it has been since another: an exam, a wedding, the day you stopped smoking.",
+  "audience": "person",
+  "icon": "icon.svg",
+  "category": "productivity",
+  "kind": "app",
+  "entry": {
+    "ui": "ui/index.html",
+    "worker": "worker.js"
+  },
+  "views": [
+    {
+      "id": "main",
+      "title": "Countdowns",
+      "slots": [
+        "pane",
+        "full-page",
+        "sidebar-panel"
+      ],
+      "default": "pane"
+    }
+  ],
+  "provides": [
+    {
+      "id": "linked.items",
+      "version": "1.0.0"
+    }
+  ],
+  "intents": [
+    {
+      "intent": "share.text",
+      "title": "Count down to a day",
+      "view": "main"
+    }
+  ],
+  "actions": [
+    {
+      "id": "countdowns.list.v1",
+      "title": "See all countdowns",
+      "description": "Lists every countdown with how long until it or since it today: those to come first, then those counting up, then those that passed. Use this when they ask how long until something, or how long it has been since something.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "today": {
+            "type": "string",
+            "description": "YYYY-MM-DD"
+          },
+          "countdowns": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "date": {
+                  "type": "string",
+                  "description": "The day as it was given, YYYY-MM-DD"
+                },
+                "time": {
+                  "type": "string",
+                  "description": "HH:MM"
+                },
+                "yearly": {
+                  "type": "boolean"
+                },
+                "weekdays": {
+                  "type": "boolean"
+                },
+                "up": {
+                  "type": "boolean"
+                },
+                "note": {
+                  "type": "string"
+                },
+                "tone": {
+                  "type": "string",
+                  "enum": [
+                    "pink",
+                    "violet",
+                    "blue",
+                    "green",
+                    "orange"
+                  ]
+                },
+                "group": {
+                  "type": "string",
+                  "enum": [
+                    "coming",
+                    "since",
+                    "passed"
+                  ],
+                  "description": "Still to come, counting up from its day, or passed"
+                },
+                "day": {
+                  "type": "string",
+                  "description": "The day it counts to: the next one of a yearly date"
+                },
+                "days": {
+                  "type": "integer",
+                  "description": "Calendar days from today; below 0 the day has been"
+                },
+                "count": {
+                  "type": "string",
+                  "description": "The number shown, or “Today”"
+                },
+                "unit": {
+                  "type": "string",
+                  "description": "What the number counts, like “days” or “working days”. Empty with “Today”"
+                },
+                "when": {
+                  "type": "string",
+                  "description": "The date in words, and how long in years, months and days"
+                },
+                "text": {
+                  "type": "string",
+                  "description": "All of it in a line, like “Exam: in 80 days, Sunday 14 March 2027”"
+                }
+              },
+              "required": [
+                "id",
+                "name",
+                "date",
+                "group",
+                "day",
+                "days",
+                "count",
+                "unit",
+                "when",
+                "text"
+              ]
+            }
+          }
+        },
+        "required": [
+          "today",
+          "countdowns"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "countdowns.add.v1",
+      "title": "Count to or from a day",
+      "description": "Adds a countdown to a day, or a count up from a day that has been. Give a line in plain words as text, like “Wedding 6 June 2027 5 pm”, or the name and date; a field given counts more than the text. It reminds nobody: use Schedule when they want to be told on the day.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "description": "The name and the day in one line, like “Exam 14 March”",
+            "maxLength": 400
+          },
+          "name": {
+            "type": "string",
+            "description": "What it is, like “Exam”",
+            "maxLength": 240
+          },
+          "date": {
+            "type": "string",
+            "description": "The day, YYYY-MM-DD"
+          },
+          "time": {
+            "type": "string",
+            "description": "The time on a 24-hour clock, HH:MM. Empty for none"
+          },
+          "yearly": {
+            "type": "boolean",
+            "description": "It comes round every year"
+          },
+          "weekdays": {
+            "type": "boolean",
+            "description": "Count Monday to Friday only"
+          },
+          "up": {
+            "type": "boolean",
+            "description": "Count up from the day once it has come. Without it, the countdown moves to Passed"
+          },
+          "note": {
+            "type": "string",
+            "description": "A short note",
+            "maxLength": 1000
+          },
+          "tone": {
+            "type": "string",
+            "enum": [
+              "",
+              "pink",
+              "violet",
+              "blue",
+              "green",
+              "orange"
+            ],
+            "description": "The colour of its number. Empty for none"
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "already": {
+            "type": "boolean",
+            "description": "It was there already, so nothing was added. undo is null then."
+          },
+          "countdown": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "date": {
+                "type": "string",
+                "description": "The day as it was given, YYYY-MM-DD"
+              },
+              "time": {
+                "type": "string",
+                "description": "HH:MM"
+              },
+              "yearly": {
+                "type": "boolean"
+              },
+              "weekdays": {
+                "type": "boolean"
+              },
+              "up": {
+                "type": "boolean"
+              },
+              "note": {
+                "type": "string"
+              },
+              "tone": {
+                "type": "string",
+                "enum": [
+                  "pink",
+                  "violet",
+                  "blue",
+                  "green",
+                  "orange"
+                ]
+              },
+              "group": {
+                "type": "string",
+                "enum": [
+                  "coming",
+                  "since",
+                  "passed"
+                ],
+                "description": "Still to come, counting up from its day, or passed"
+              },
+              "day": {
+                "type": "string",
+                "description": "The day it counts to: the next one of a yearly date"
+              },
+              "days": {
+                "type": "integer",
+                "description": "Calendar days from today; below 0 the day has been"
+              },
+              "count": {
+                "type": "string",
+                "description": "The number shown, or “Today”"
+              },
+              "unit": {
+                "type": "string",
+                "description": "What the number counts, like “days” or “working days”. Empty with “Today”"
+              },
+              "when": {
+                "type": "string",
+                "description": "The date in words, and how long in years, months and days"
+              },
+              "text": {
+                "type": "string",
+                "description": "All of it in a line, like “Exam: in 80 days, Sunday 14 March 2027”"
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "date",
+              "group",
+              "day",
+              "days",
+              "count",
+              "unit",
+              "when",
+              "text"
+            ]
+          },
+          "undo": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "How to take this change back: one of this app's own actions and its input, with what it does in a line.",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "action",
+              "input",
+              "title"
+            ]
+          }
+        },
+        "required": [
+          "countdown",
+          "undo"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "preview": {
+        "kind": "text",
+        "template": "Adds a countdown: {text} {name} {date}"
+      }
+    },
+    {
+      "id": "countdowns.update.v1",
+      "title": "Change a countdown",
+      "description": "Changes the fields you give and leaves the others as they are. Use countdowns.list.v1 first to get its id.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The countdown's id"
+          },
+          "name": {
+            "type": "string",
+            "description": "What it is, like “Exam”",
+            "maxLength": 240
+          },
+          "date": {
+            "type": "string",
+            "description": "The day, YYYY-MM-DD"
+          },
+          "time": {
+            "type": "string",
+            "description": "The time on a 24-hour clock, HH:MM. Empty for none"
+          },
+          "yearly": {
+            "type": "boolean",
+            "description": "It comes round every year"
+          },
+          "weekdays": {
+            "type": "boolean",
+            "description": "Count Monday to Friday only"
+          },
+          "up": {
+            "type": "boolean",
+            "description": "Count up from the day once it has come. Without it, the countdown moves to Passed"
+          },
+          "note": {
+            "type": "string",
+            "description": "A short note",
+            "maxLength": 1000
+          },
+          "tone": {
+            "type": "string",
+            "enum": [
+              "",
+              "pink",
+              "violet",
+              "blue",
+              "green",
+              "orange"
+            ],
+            "description": "The colour of its number. Empty for none"
+          },
+          "expected": {
+            "type": "object",
+            "description": "For Undo only: what the change left. If it was changed again since, nothing happens."
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "countdown": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "date": {
+                "type": "string",
+                "description": "The day as it was given, YYYY-MM-DD"
+              },
+              "time": {
+                "type": "string",
+                "description": "HH:MM"
+              },
+              "yearly": {
+                "type": "boolean"
+              },
+              "weekdays": {
+                "type": "boolean"
+              },
+              "up": {
+                "type": "boolean"
+              },
+              "note": {
+                "type": "string"
+              },
+              "tone": {
+                "type": "string",
+                "enum": [
+                  "pink",
+                  "violet",
+                  "blue",
+                  "green",
+                  "orange"
+                ]
+              },
+              "group": {
+                "type": "string",
+                "enum": [
+                  "coming",
+                  "since",
+                  "passed"
+                ],
+                "description": "Still to come, counting up from its day, or passed"
+              },
+              "day": {
+                "type": "string",
+                "description": "The day it counts to: the next one of a yearly date"
+              },
+              "days": {
+                "type": "integer",
+                "description": "Calendar days from today; below 0 the day has been"
+              },
+              "count": {
+                "type": "string",
+                "description": "The number shown, or “Today”"
+              },
+              "unit": {
+                "type": "string",
+                "description": "What the number counts, like “days” or “working days”. Empty with “Today”"
+              },
+              "when": {
+                "type": "string",
+                "description": "The date in words, and how long in years, months and days"
+              },
+              "text": {
+                "type": "string",
+                "description": "All of it in a line, like “Exam: in 80 days, Sunday 14 March 2027”"
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "date",
+              "group",
+              "day",
+              "days",
+              "count",
+              "unit",
+              "when",
+              "text"
+            ]
+          },
+          "undo": {
+            "type": "object",
+            "description": "How to take this change back: one of this app's own actions and its input, with what it does in a line.",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "action",
+              "input",
+              "title"
+            ]
+          }
+        },
+        "required": [
+          "countdown",
+          "undo"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "preview": {
+        "kind": "text",
+        "template": "Changes a countdown: {name} {date} {time}"
+      }
+    },
+    {
+      "id": "countdowns.delete.v1",
+      "title": "Delete a countdown",
+      "description": "Deletes one countdown. It can be brought back for 30 days.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The countdown's id, when you have it from another answer"
+          },
+          "name": {
+            "type": "string",
+            "description": "Its name, or enough words of it to fit only one"
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "deleted": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "name"
+            ]
+          },
+          "undo": {
+            "type": "object",
+            "description": "How to take this change back: one of this app's own actions and its input, with what it does in a line.",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "action",
+              "input",
+              "title"
+            ]
+          }
+        },
+        "required": [
+          "deleted",
+          "undo"
+        ]
+      },
+      "sideEffect": "destructive",
+      "handler": "worker",
+      "preview": {
+        "kind": "text",
+        "template": "Deletes the countdown “{name}”; it can be brought back for 30 days"
+      }
+    },
+    {
+      "id": "countdowns.restore.v1",
+      "title": "Bring back a deleted countdown",
+      "description": "Brings back a countdown deleted in the last 30 days, as it was.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The countdown's id, when you have it from another answer"
+          },
+          "name": {
+            "type": "string",
+            "description": "Its name, or enough words of it to fit only one"
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "countdown": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "date": {
+                "type": "string",
+                "description": "The day as it was given, YYYY-MM-DD"
+              },
+              "time": {
+                "type": "string",
+                "description": "HH:MM"
+              },
+              "yearly": {
+                "type": "boolean"
+              },
+              "weekdays": {
+                "type": "boolean"
+              },
+              "up": {
+                "type": "boolean"
+              },
+              "note": {
+                "type": "string"
+              },
+              "tone": {
+                "type": "string",
+                "enum": [
+                  "pink",
+                  "violet",
+                  "blue",
+                  "green",
+                  "orange"
+                ]
+              },
+              "group": {
+                "type": "string",
+                "enum": [
+                  "coming",
+                  "since",
+                  "passed"
+                ],
+                "description": "Still to come, counting up from its day, or passed"
+              },
+              "day": {
+                "type": "string",
+                "description": "The day it counts to: the next one of a yearly date"
+              },
+              "days": {
+                "type": "integer",
+                "description": "Calendar days from today; below 0 the day has been"
+              },
+              "count": {
+                "type": "string",
+                "description": "The number shown, or “Today”"
+              },
+              "unit": {
+                "type": "string",
+                "description": "What the number counts, like “days” or “working days”. Empty with “Today”"
+              },
+              "when": {
+                "type": "string",
+                "description": "The date in words, and how long in years, months and days"
+              },
+              "text": {
+                "type": "string",
+                "description": "All of it in a line, like “Exam: in 80 days, Sunday 14 March 2027”"
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "date",
+              "group",
+              "day",
+              "days",
+              "count",
+              "unit",
+              "when",
+              "text"
+            ]
+          },
+          "undo": {
+            "type": "object",
+            "description": "How to take this change back: one of this app's own actions and its input, with what it does in a line.",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "action",
+              "input",
+              "title"
+            ]
+          }
+        },
+        "required": [
+          "countdown",
+          "undo"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "preview": {
+        "kind": "text",
+        "template": "Brings back the countdown “{name}”"
+      }
+    },
+    {
+      "id": "countdowns.widget.next.v1",
+      "title": "Countdowns widget",
+      "description": "What the Countdowns widget shows. To read the countdowns, use countdowns.list.v1.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object"
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "countdowns.launcher.find.v1",
+      "title": "Find a countdown in the command bar",
+      "description": "Countdowns as a screen of Mini's command bar. To read them, use countdowns.list.v1.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string"
+          }
+        }
+      },
+      "output": {
+        "type": "object"
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "countdowns.linked.items.v1",
+      "title": "Name countdowns for a link",
+      "description": "For links between items of different apps: what the countdowns with these keys are called, or which countdowns a few words find. Only Mini's own linking asks this. To find out more, use countdowns.list.v1.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "keys": {
+            "type": "array",
+            "maxItems": 100,
+            "items": {
+              "type": "string",
+              "maxLength": 120
+            },
+            "description": "The items to name, by their keys. One that is gone, or that the caller may not see, is left out of the answer."
+          },
+          "query": {
+            "type": "string",
+            "maxLength": 200,
+            "description": "In place of keys: words of the item's name."
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 20,
+            "description": "With query: the most to answer. 8 when left out."
+          },
+          "unattended": {
+            "type": "boolean",
+            "description": "Filled in by the Agent for a run that nobody is in. Leave it out."
+          }
+        },
+        "additionalProperties": false
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "kind": {
+                  "type": "string"
+                },
+                "detail": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "key",
+                "title",
+                "kind"
+              ]
+            }
+          }
+        },
+        "required": [
+          "items"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    }
+  ],
+  "launcher": {
+    "search": {
+      "action": "countdowns.launcher.find.v1"
+    },
+    "commands": [
+      {
+        "id": "add",
+        "title": "Add a countdown",
+        "subtitle": "Like “Exam 14 March”",
+        "icon": "plus",
+        "keywords": [
+          "countdown",
+          "days until",
+          "days since",
+          "date",
+          "how long"
+        ],
+        "mode": "run",
+        "action": "countdowns.add.v1",
+        "arguments": [
+          {
+            "name": "text",
+            "title": "What, and which day",
+            "required": true
+          }
+        ]
+      },
+      {
+        "id": "find",
+        "title": "Find a countdown",
+        "subtitle": "How long until, or how long since",
+        "icon": "clock",
+        "keywords": [
+          "countdown",
+          "days until",
+          "days since",
+          "how long"
+        ],
+        "mode": "screen",
+        "action": "countdowns.launcher.find.v1"
+      }
+    ]
+  },
+  "widgets": [
+    {
+      "id": "next",
+      "title": "Next countdowns",
+      "description": "The next days you count to, up to three",
+      "action": "countdowns.widget.next.v1",
+      "sizes": [
+        "s",
+        "m"
+      ],
+      "defaultSize": "s",
+      "refreshSec": 900,
+      "placements": [
+        "sidebar",
+        "dashboard"
+      ],
+      "detail": {
+        "view": "main"
+      },
+      "privacy": "private",
+      "preview": {
+        "kind": "list",
+        "title": "Countdowns",
+        "unit": "coming up",
+        "subtitle": "coming up",
+        "items": [
+          {
+            "title": "12 days · Exam",
+            "subtitle": "Friday 14 March",
+            "icon": "cal"
+          },
+          {
+            "title": "40 days · Lisbon",
+            "subtitle": "Friday 11 April",
+            "icon": "cal"
+          },
+          {
+            "title": "96 days · Wedding",
+            "subtitle": "Friday 6 June, 5 pm",
+            "icon": "cal"
+          }
+        ]
+      }
+    }
+  ],
+  "capabilities": [
+    {
+      "id": "storage.kv",
+      "reason": "Keep your countdowns on this device"
+    }
+  ],
+  "roles": [
+    "desktop",
+    "server"
+  ],
+  "minHost": "0.1.0"
+}

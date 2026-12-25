@@ -3,7 +3,7 @@
 //
 // What a file from elsewhere looks like is from memory of the lists people keep and of common subscription trackers' exports: the
 // columns are guessed by name and the person can change them.
-import { chosenColumns, guessColumns } from "@mini/bring/columns";
+import { chosenColumns, guessColumns, moneySaid, otherMoney } from "@mini/bring/columns";
 import { type CsvTable, readTable, toCsv, unguard } from "@mini/bring/csv";
 import { readDays } from "@mini/bring/days";
 import type { IcsEvent } from "@mini/bring/ics";
@@ -11,10 +11,10 @@ import { readOften } from "@mini/bring/often";
 import {
   type Bill, BILLS_MAX, cancelBill, firstWhere, hasCardNumber, isCancelled, nameTaken, newBill, NOTE_MAX, parseRhythm, readBill, type Term,
 } from "./core";
-import { currencyOf, isCurrency } from "./currencies";
+import { currencyOf, isCurrency } from "@mini/types/currencies";
 import { addDays, compareDays, dayOfMonth, isDay, lastDayOf, monthOf, monthsOn, rhythmText, type Unit } from "./days";
 import { KINDS } from "./kinds";
-import { type Cash, readMoney, toDecimal } from "./money";
+import { type Cash, readMoney, toDecimal } from "@mini/sdk/money";
 import { billOut } from "./outlook";
 
 export const CSV_CHARS_MAX = 1_000_000;
@@ -122,6 +122,8 @@ export interface FileRead {
   unused: string[];
   dayFirst: boolean;
   dayUnclear?: { text: string; date: string };
+  /** The line of a quotation mark that never closes. Nothing from there on could be read. */
+  unclosedAt?: number;
 }
 
 const oneLine = (s: string): string => s.replace(/[\s\p{Cc}]+/gu, " ").trim();
@@ -176,16 +178,17 @@ function currencyIn(table: CsvTable, currency: number, amount: number): string |
   const said = new Set(table.rows.map(({ cells }) => {
     const code = (cells[currency] ?? "").trim().toUpperCase(), cell = cells[amount] ?? "";
     return isCurrency(code) ? code : SIGNS[/\p{Sc}/u.exec(cell)?.[0] ?? ""] ?? "";
-  }).filter(Boolean));
+  }).filter(Boolean)), head = moneySaid(table.columns[amount] ?? "", isCurrency) ?? "";
+  if (!said.size && head) said.add(SIGNS[head] ?? (isCurrency(head) ? head : ""));
   const [only] = said;
-  return only !== undefined && said.size === 1 ? only : null;
+  return only && said.size === 1 ? only : null;
 }
 
 function readAmount(cell: string, cash: Cash, plain = false): number | "amount" | "zero" | "currency" {
   // In a file Bills wrote a point is always the decimals: 1.234 is not a thousand.
   if (plain && /^\d{1,11}\.\d{1,3}$/.test(cell)) {
     const n = Number(cell) * 10 ** cash.scale;
-    if (n > 0 && Math.abs(n - Math.round(n)) < 1e-4) return Math.round(n);
+    if (n > 0) return Math.abs(n - Math.round(n)) < 1e-4 ? Math.round(n) : "amount";
   }
   // A bank writes money that goes out with a minus or in brackets; a list may say "12.99/mo".
   const text = oneLine(cell).slice(0, 60).replace(/\s*(?:\/|per |a )\s*(?:mo|mth|month|yr|year|wk|week)\.?$/i, "").replace(/^\((.+)\)$/, "$1").replace(/^[-−+]\s*/, "").replace(/^(\p{Sc})\s*[-−]/u, "$1");
@@ -235,12 +238,14 @@ export function readBillsFile(text: string, choices: FileChoices, app: { cash: C
   for (const k of Object.keys(extra) as (keyof typeof extra)[]) if (Object.values(used).includes(extra[k])) extra[k] = -1;
   const own = app.empty ? currencyIn(table, extra.currency, used.amount) : null, cash = own && own !== app.cash.code ? digitsOf(own) : app.cash;
   const at = (cells: readonly string[], i: number): string => (i < 0 ? "" : unguard((cells[i] ?? "").trim()));
-  const days = readDays(table.rows.map((r) => at(r.cells, used.due)), choices.dayFirst, !["USD", "PHP"].includes(cash.code));
+  // The last day of a bill is read with them: it can say for both columns which number is the month.
+  const days = readDays([used.due, extra.ends].flatMap((c) => table.rows.map((r) => at(r.cells, c))), choices.dayFirst, !["USD", "PHP"].includes(cash.code));
   const out: FileRead = {
-    columns: table.columns, used, cash, bills: [], left: [], undated: 0, unsaid: 0, dayFirst: days.dayFirst, ...(days.unclear ? { dayUnclear: days.unclear } : {}),
+    columns: table.columns, used, cash, bills: [], left: [], undated: 0, unsaid: 0, dayFirst: days.dayFirst, ...(days.unclear ? { dayUnclear: days.unclear } : {}), ...(table.unclosedAt === undefined ? {} : { unclosedAt: table.unclosedAt }),
     unused: table.columns.filter((c, i) => c && !Object.values(used).includes(i) && !Object.values(extra).includes(i)),
   };
   if (used.name < 0 || used.amount < 0) return out;
+  const otherHead = otherMoney(table.columns[used.amount] ?? "", cash.code, currencyOf(cash.code).symbol, isCurrency);
 
   for (const [i, { line, cells }] of table.rows.entries()) {
     const whole = oneLine(at(cells, used.name)), name = Array.from(whole).slice(0, NAME_MAX).join("").slice(0, NAME_MAX).trim();
@@ -249,7 +254,7 @@ export function readBillsFile(text: string, choices: FileChoices, app: { cash: C
     if (!name) { leave("name"); continue; }
     if (hasCardNumber(name)) { leave("card"); continue; }
     const code = at(cells, extra.currency).toUpperCase();
-    if (isCurrency(code) && code !== cash.code) { leave("currency"); continue; }
+    if (isCurrency(code) ? code !== cash.code : otherHead) { leave("currency"); continue; }
     const amount = readAmount(at(cells, used.amount), cash, extra.kept >= 0);
     if (typeof amount !== "number") { leave(amount); continue; }
     const often = at(cells, used.often), rhythm = often ? rhythmOf(often) : { every: 1, unit: "month" as const };
@@ -263,13 +268,13 @@ export function readBillsFile(text: string, choices: FileChoices, app: { cash: C
     if (hasCardNumber(paidWith, true) || hasCardNumber(note)) { leave("card"); continue; }
     const kind = KINDS.find((k) => k.toLowerCase() === low(at(cells, extra.kind)));
     const cancelDays = /^\d{1,3}$/.test(at(cells, extra.cancelDays)) ? Math.min(365, Number(at(cells, extra.cancelDays))) : undefined;
-    const [ends] = readDays([at(cells, extra.ends)], days.dayFirst).days;
+    const ends = days.days[table.rows.length + i];
     const words = { ...(paidWith ? { paidWith } : {}), ...(note ? { note } : {}), ...(kind ? { kind } : {}) };
     const flags = { varies: isYes(at(cells, extra.varies)), manual: isYes(at(cells, extra.manual)), trial: isYes(at(cells, extra.trial)), last: isYes(at(cells, extra.last)) };
 
     // A row Bills wrote, with nothing in it changed since: the bill as it was, earlier prices and marked payments too.
     const kept = readKept(at(cells, extra.kept));
-    const same = kept && readBill(rescaled({ ...kept.rest, page: undefined, ...words, id: newId(), name, cancelDays, ends: ends ?? undefined, rev: 1 }, cash), cash);
+    const same = kept && readBill(rescaled({ ...kept.rest, page: undefined, from: undefined, ...words, id: newId(), name, cancelDays, ends: ends ?? undefined, rev: 1 }, cash), cash);
     if (same) {
       const was = billOut(same, cash, kept.on);
       if (Math.round(was.amount * 10 ** cash.scale) === amount && was.every === rhythm.every && was.unit === rhythm.unit && (was.howOften === "once") === !!rhythm.once && (was.next ?? "") === (due?.next ?? "") && was.changesEachTime === flags.varies

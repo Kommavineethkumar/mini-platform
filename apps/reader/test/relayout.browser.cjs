@@ -2,7 +2,7 @@
 const assert = require('node:assert/strict');
 const { run } = require('./browser-kit.cjs');
 
-run('relayout', async ({ page, liveWindow, openDoc, goto, frames, topPage, mounted, topOf, until, widthOf, zoomMenu, rotateMenu, fitted, turned, afterTurn, centreOf, settledFrom, allDrawn }) => {
+run('relayout', async ({ page, liveWindow, openDoc, goto, frames, topPage, topOf, until, widthOf, zoomMenu, rotateMenu, fitted, turned, afterTurn, centreOf, settledFrom, allDrawn }) => {
   // ---- E. the bar in a 700 px pane --------------------------------------------------------------------------
   await openDoc('docs/viewer.pdf');
   await page.waitForSelector('.page[data-page="1"].drawn', { timeout: 20000 });
@@ -69,7 +69,7 @@ run('relayout', async ({ page, liveWindow, openDoc, goto, frames, topPage, mount
   }, tag);
   const carries = (n, tag) => page.evaluate(([k, t]) => document.querySelector(`.page[data-page="${k}"]`)?.__mark === t, [n, tag]);
   const relayouts = [
-    ['a menu zoom', (n) => zoomMenu('150%'), (n) => fitted(`page ${n} at 150%`, n, 'actual', 1.5)],
+    ['a menu zoom', () => zoomMenu('150%'), (n) => fitted(`page ${n} at 150%`, n, 'actual', 1.5)],
     ['a ctrl+wheel zoom', async (n) => {
       const w = await widthOf(n);
       await page.evaluate(async () => {

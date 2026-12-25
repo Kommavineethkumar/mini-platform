@@ -89,9 +89,9 @@ describe("scaffold file map", () => {
     expect(f["src/main.tsx"]).toBe(d.files.view);
     expect(f["src/styles.css"]).toBe(d.files.styles);
     expect(f["src/worker.ts"]).toBe(d.files.worker);
-    expect(JSON.parse(f["manifest.json"]!)).toEqual(draftToManifest(d));
-    expect(f["manifest.json"]!.endsWith("}\n")).toBe(true);
-    const pkg = JSON.parse(f["package.json"]!);
+    expect(JSON.parse(f["manifest.json"])).toEqual(draftToManifest(d));
+    expect(f["manifest.json"].endsWith("}\n")).toBe(true);
+    const pkg = JSON.parse(f["package.json"]);
     expect(pkg.name).toBe("@mini-app/focus");
     expect(pkg.scripts.build).toBe("vite build");
     expect(pkg.dependencies).toMatchObject({ "@mini/kit": "workspace:*", "@mini/sdk": "workspace:*", preact: "10.29.8" });
@@ -108,7 +108,7 @@ describe("scaffold file map", () => {
   it("escapes the name in index.html and names the package from it", () => {
     const d = { ...draftOf("focus"), name: 'Fo<cus> "Pro"' };
     expect(scaffoldFiles(d)["index.html"]).toContain("<title>Fo&lt;cus&gt; &quot;Pro&quot;</title>");
-    expect(JSON.parse(scaffoldFiles(d)["package.json"]!).name).toBe("@mini-app/fo-cus-pro");
+    expect(JSON.parse(scaffoldFiles(d)["package.json"]).name).toBe("@mini-app/fo-cus-pro");
   });
 
   it("with no view the app is headless: no UI files and a headless Vite config", () => {
@@ -117,14 +117,14 @@ describe("scaffold file map", () => {
     expect(Object.keys(f)).not.toContain("index.html");
     expect(Object.keys(f)).not.toContain("src/main.tsx");
     expect(f["vite.config.ts"]).toContain("headless: true");
-    expect((JSON.parse(f["manifest.json"]!).entry)).toEqual({ worker: "worker.js" });
+    expect((JSON.parse(f["manifest.json"]).entry)).toEqual({ worker: "worker.js" });
   });
 
   it("stays inside the size budgets", () => {
     for (const b of BLUEPRINTS) {
       const f = scaffoldFiles(draftOf(b.id));
       expect(totalBytes(f), b.id).toBeLessThan(LIMITS.totalBytes / 8);
-      expect(byteLength(f["manifest.json"]!), b.id).toBeLessThan(LIMITS.manifestBytes / 4);
+      expect(byteLength(f["manifest.json"]), b.id).toBeLessThan(LIMITS.manifestBytes / 4);
     }
   });
 
@@ -178,7 +178,7 @@ describe("capability brief", () => {
     expect(all).toContain("Declare the least that works: one folder, one host, one command");
     expect(all).toContain("`vault`, `host.desktop` or `device.microphone`");
     expect(all).toContain("honest `sideEffect`");
-    expect(all).toContain("Put the one or two things people do most in Mini's launcher");
+    expect(all).toContain("Put the one or two things people do most in Mini's command bar");
     // One line per capability, and only the ones asked for.
     const some = capabilityBrief(["storage.kv", "not.a.capability"]);
     expect(some.filter((l) => l.startsWith("- storage.kv:"))).toHaveLength(1);
@@ -188,7 +188,7 @@ describe("capability brief", () => {
   });
 
   it("goes into the exported README for the capabilities the app declares, with where an agent reads the guide", () => {
-    const readme = scaffoldFiles(draftOf("watch"))["README.md"]!;
+    const readme = scaffoldFiles(draftOf("watch"))["README.md"];
     expect(readme).toContain("## Changing what it can do");
     expect(readme).toContain("- net.fetch: HTTP requests made by the host");
     expect(readme).toContain("platform.guide.v1");

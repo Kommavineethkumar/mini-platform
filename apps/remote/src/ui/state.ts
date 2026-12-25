@@ -6,9 +6,10 @@ import { displayedActionContext, type ConnState, type RemoteSource } from "../cl
 import type { PairingStatus, RemoteActionSchema, RemoteCommand, RemoteCommandResult, RemoteSnapshot } from "../protocol";
 import { REMOTE_APP_ID } from "../protocol";
 import {
-  actionProvided, PINS_KEY, PREFS_KEY, RELAY_PREFS_KEY, SUMMARY_KEY, applyFocusInput, categorizeActions, emptySnapshot, normalizePins, normalizePref, resolveTarget,
+  actionProvided, PINS_KEY, PREFS_KEY, RELAY_PREFS_KEY, SUMMARY_KEY, applyFocusInput, categorizeActions, emptySnapshot, normalizePins, normalizePref, pinsOver, notHere, resolveTarget,
   summarize, togglePin as togglePinModel,
   type ActionLayout, type FocusPref, type FollowSource, type Pins, type RemoteSummary, type Target,
+  type FormValues,
 } from "../model";
 import { livePhones, phonesEnd } from "../phones";
 import { presenceCheck, type PresenceCheck } from "../presence";
@@ -20,6 +21,8 @@ export interface PrefStore {
   loadScopePref?(scope: FollowSource): Promise<unknown>;
   savePref(p: FocusPref, scope?: FollowSource): Promise<void>;
   savePins(p: Pins): Promise<void>;
+  /** Change the pins on top of what is stored now, and answer them. Rejects, with nothing changed, when that cannot be read. */
+  changePins?(fn: (now: Pins) => Pins): Promise<Pins>;
   saveSummary?(s: RemoteSummary): Promise<void>;
 }
 
@@ -35,6 +38,8 @@ export type MiniKv = Pick<Mini, "kv">;
 export function miniStore(mini: MiniKv): PrefStore {
   const get = async (k: string) => { try { return await mini.kv.get(k); } catch { return undefined; } };
   const set = async (k: string, v: unknown) => { writeLocal(`mini.remote.${k}`, v); try { await mini.kv.set(k, v); } catch { /* kept locally */ } };
+  // One change of the pins after another: two quick presses both stay.
+  let pinTurn: Promise<unknown> = Promise.resolve();
   return {
     async load() {
       const [pref, pins] = await Promise.all([get(PREFS_KEY), get(PINS_KEY)]);
@@ -46,6 +51,15 @@ export function miniStore(mini: MiniKv): PrefStore {
     },
     savePref: (p, scope = "host") => set(scope === "relay" ? RELAY_PREFS_KEY : PREFS_KEY, p),
     savePins: (p) => set(PINS_KEY, p),
+    changePins(fn) {
+      const run = pinTurn.then(async () => {
+        const raw = (await mini.kv.get<unknown>(PINS_KEY)) ?? readLocal(`mini.remote.${PINS_KEY}`), next = fn(normalizePins(raw));
+        await set(PINS_KEY, pinsOver(raw, next));
+        return next;
+      });
+      pinTurn = run.catch(() => {});
+      return run;
+    },
     saveSummary: async (s) => { try { await mini.kv.set(SUMMARY_KEY, s); } catch { /* best effort */ } },
   };
 }
@@ -84,6 +98,10 @@ export interface SheetRequest {
   preset?: Record<string, unknown>;
   confirm?: string | null;
   key: string;
+  /** What was typed when it did not run, to go on from, and what went wrong. */
+  again?: { values: FormValues; say: string };
+  /** Called once the action ran and it went well, never while it waits for a yes. */
+  onDone?: () => void;
 }
 
 export interface Notice { text: string; kind: "ok" | "err" | "info" }
@@ -108,6 +126,8 @@ export interface RemoteCtl {
   notice: Notice | null;
   sheet: SheetRequest | null;
   setSheet(s: SheetRequest | null): void;
+  /** Shows the form of an action that did not run once more, unless another one is open by now. */
+  sheetAgain(s: SheetRequest): void;
   say(text: string, kind?: Notice["kind"]): void;
   /** Send a command; `key` drives the spinner / check on the control that sent it. */
   send(cmd: RemoteCommand, key?: string): Promise<RemoteCommandResult>;
@@ -164,6 +184,7 @@ export function useRemote({ source, store, slot: initialSlot = null, settings: i
   const setSheet = useCallback((request: SheetRequest | null) => {
     setDraft(request ? { request, contextKey } : null);
   }, [contextKey]);
+  const sheetAgain = useCallback((request: SheetRequest) => { setDraft((open) => open ?? { request, contextKey }); }, [contextKey]);
 
   // In Mini the settings come from the shell; on a phone, from Remote's own entry in the snapshot.
   const settings = useMemo(() => readSettings(rawSettings ?? snapshot.apps.find((a) => a.id === REMOTE_APP_ID)?.settingsValues), [rawSettings, snapshot]);
@@ -173,6 +194,7 @@ export function useRemote({ source, store, slot: initialSlot = null, settings: i
   prefRef.current = pref;
   const pinsRef = useRef(pins);
   pinsRef.current = pins;
+  const pinPress = useRef(0);
   const viewerScope: FollowSource = snapshot.viewer?.scope === "relay" ? "relay" : "host";
   const scopeRef = useRef<FollowSource>(viewerScope);
   scopeRef.current = viewerScope;
@@ -251,7 +273,7 @@ export function useRemote({ source, store, slot: initialSlot = null, settings: i
     setCommandLifecycle("sending");
     mark(key, "run");
     const r: RemoteCommandResult = cmd.op === "invoke_action" && !actionProvided(snapshot, cmd.action)
-      ? { ok: false, error: { code: "not_found", message: `No installed app provides ${cmd.action} here.` } }
+      ? { ok: false, error: { code: "not_found", message: notHere(cmd.action, source.via === "mini") } }
       : await source.send(cmd, actionContext);
     setCommandLifecycle(r.ok ? "completed" : "failed");
     if (r.ok) {
@@ -305,9 +327,14 @@ export function useRemote({ source, store, slot: initialSlot = null, settings: i
 
   const togglePin = useCallback((appId: string, actionId: string, pinned?: boolean) => {
     try {
-      const next = togglePinModel(pinsRef.current, appId, actionId, pinned);
+      const was = pinsRef.current, want = pinned ?? !was[appId]?.includes(actionId), next = togglePinModel(was, appId, actionId, want);
       setPins(next);
-      void store.savePins(next);
+      if (!store.changePins) { void store.savePins(next); return; }
+      const turn = ++pinPress.current;
+      void store.changePins((now) => togglePinModel(now, appId, actionId, want)).then((saved) => { if (pinPress.current === turn) setPins(saved); }, (e) => {
+        setPins(was);
+        say(e instanceof Error ? e.message : String(e), "err");
+      });
     } catch (e) {
       say(e instanceof Error ? e.message : String(e), "err");
     }
@@ -332,7 +359,7 @@ export function useRemote({ source, store, slot: initialSlot = null, settings: i
 
   return {
     via: source.via, source, snapshot, loaded, commandLifecycle, conn, connError, pairing, pref, target, pins, layout, settings, slot, visible, feedback, notice,
-    sheet, setSheet, say, send, run, setPref, focusOn, setFollowSource, setRelayFollowHostApps, applyFocus, togglePin,
+    sheet, setSheet, sheetAgain, say, send, run, setPref, focusOn, setFollowSource, setRelayFollowHostApps, applyFocus, togglePin,
     isPinned: (appId, actionId) => (pins[appId] ?? []).includes(actionId),
     patchSnapshot: (fn) => setSnapshot((s) => fn(s)),
     haptic,

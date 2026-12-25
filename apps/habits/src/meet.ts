@@ -48,5 +48,5 @@ export const capital = (words: string): string => words.slice(0, 1).toUpperCase(
 export function firstTime(now: number): number {
   const d = new Date(now + HALF_HOUR), next = new Date(d.getFullYear(), d.getMonth(), d.getDate(), d.getHours() + 1);
   const late = next.getHours() >= EVENING || next.getDate() !== new Date(now).getDate(), early = next.getHours() < MORNING;
-  return late || early ? new Date(d.getFullYear(), d.getMonth(), d.getDate() + (next.getHours() >= EVENING ? 1 : 0), LATER).getTime() : next.getTime();
+  return late || early ? new Date(next.getFullYear(), next.getMonth(), next.getDate() + (next.getHours() >= EVENING ? 1 : 0), LATER).getTime() : next.getTime();
 }

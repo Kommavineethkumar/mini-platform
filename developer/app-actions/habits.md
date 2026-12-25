@@ -14,11 +14,12 @@ Keep a few things you want to do regularly, tick them when they are done, and se
 | [Check a file of habits before importing](#check-a-file-of-habits-before-importing) | Says what importing a CSV file from Habits, Loop Habit Tracker or another tracker would add, and what is left out and why. | Reads |
 | [See the last import](#see-the-last-import) | The last file that was imported and can still be taken back, when there is one. | Reads |
 | [Add a habit](#add-a-habit) | Use this when someone wants to start keeping a habit. | Changes |
-| [Change a habit](#change-a-habit) | Use this to rename a habit, change how often it is due, pause it and start it again, or stop tracking it. | Changes |
+| [Change a habit](#change-a-habit) | Use this to rename a habit, change how often it is due, pause it now or from a later day and start it again, or stop tracking it. | Changes |
 | [Mark a habit done](#mark-a-habit-done) | Use this when someone did a habit today or on an earlier day, or to correct a tick. | Changes |
 | [Skip a habit for a day](#skip-a-habit-for-a-day) | Use this when a day should not count, such as a rest day, being ill or travelling. | Changes |
 | [Change the order of habits](#change-the-order-of-habits) | Puts the habits in the order given. | Changes |
 | [Bring back a deleted habit](#bring-back-a-deleted-habit) | Brings back a habit deleted in the last 30 days, with its history, by the id habits.delete.v1 or habits.deleted.v1 answered. | Changes |
+| [Turn the evening reminder for habits on or off](#turn-the-evening-reminder-for-habits-on-or-off) | Turns Habits' own evening reminder on or off, and sets its time. | Changes |
 | [Tick what was done in other apps](#tick-what-was-done-in-other-apps) | Ticks the habits the person lets tick themselves, for what they reviewed in Flashcards or finished in Focus in the last 7 days and was not counted yet. | Changes |
 | [Import habits](#import-habits) | Adds the habits and days of a CSV file. | Changes |
 | [Take back an import](#take-back-an-import) | Removes the habits and days one import added. | Changes |
@@ -62,6 +63,9 @@ It takes nothing.
 | `habits[].ticksWith.name` | string |  |
 | `habits[].ticksWith.text` | string |  |
 | `habits[].pausedUntil` | string | The first day it counts again, as YYYY-MM-DD, for a pause that has an end. |
+| `habits[].nextPause` | object | A pause that begins on a later day, and the first day it counts again. |
+| `habits[].nextPause.from` | string |  |
+| `habits[].nextPause.until` | string |  |
 | `habits[].status` | "active", "paused", "stopped", "later" |  |
 | `habits[].today` | object |  |
 | `habits[].today.due` | boolean |  |
@@ -98,6 +102,9 @@ It takes nothing.
 | `notToday[].ticksWith.name` | string |  |
 | `notToday[].ticksWith.text` | string |  |
 | `notToday[].pausedUntil` | string | The first day it counts again, as YYYY-MM-DD, for a pause that has an end. |
+| `notToday[].nextPause` | object | A pause that begins on a later day, and the first day it counts again. |
+| `notToday[].nextPause.from` | string |  |
+| `notToday[].nextPause.until` | string |  |
 | `notToday[].status` | "active", "paused", "stopped", "later" |  |
 | `notToday[].today` | object |  |
 | `notToday[].today.due` | boolean |  |
@@ -154,6 +161,9 @@ It takes nothing.
 | `habits[].ticksWith.name` | string |  |
 | `habits[].ticksWith.text` | string |  |
 | `habits[].pausedUntil` | string | The first day it counts again, as YYYY-MM-DD, for a pause that has an end. |
+| `habits[].nextPause` | object | A pause that begins on a later day, and the first day it counts again. |
+| `habits[].nextPause.from` | string |  |
+| `habits[].nextPause.until` | string |  |
 | `habits[].status` | "active", "paused", "stopped", "later" |  |
 | `habits[].today` | object |  |
 | `habits[].today.due` | boolean |  |
@@ -191,6 +201,9 @@ It takes nothing.
 | `stopped[].ticksWith.name` | string |  |
 | `stopped[].ticksWith.text` | string |  |
 | `stopped[].pausedUntil` | string | The first day it counts again, as YYYY-MM-DD, for a pause that has an end. |
+| `stopped[].nextPause` | object | A pause that begins on a later day, and the first day it counts again. |
+| `stopped[].nextPause.from` | string |  |
+| `stopped[].nextPause.until` | string |  |
 | `stopped[].status` | "active", "paused", "stopped", "later" |  |
 | `stopped[].today` | object |  |
 | `stopped[].today.due` | boolean |  |
@@ -252,6 +265,9 @@ const out = await ctx.invoke("habits.history.v1", {});
 | `habit.ticksWith.name` | string |  |
 | `habit.ticksWith.text` | string |  |
 | `habit.pausedUntil` | string | The first day it counts again, as YYYY-MM-DD, for a pause that has an end. |
+| `habit.nextPause` | object | A pause that begins on a later day, and the first day it counts again. |
+| `habit.nextPause.from` | string |  |
+| `habit.nextPause.until` | string |  |
 | `habit.status` | "active", "paused", "stopped", "later" |  |
 | `habit.today` | object |  |
 | `habit.today.due` | boolean |  |
@@ -428,6 +444,7 @@ const out = await ctx.invoke("habits.add.v1", { name: "Trip" });
 
 | Field | Type | What it is |
 | --- | --- | --- |
+| `undo` | object | How to take this change back: one of this app's own actions and its input, with what it does in a line. |
 | `habit` | object |  |
 | `habit.id` | string |  |
 | `habit.name` | string |  |
@@ -443,6 +460,9 @@ const out = await ctx.invoke("habits.add.v1", { name: "Trip" });
 | `habit.ticksWith.name` | string |  |
 | `habit.ticksWith.text` | string |  |
 | `habit.pausedUntil` | string | The first day it counts again, as YYYY-MM-DD, for a pause that has an end. |
+| `habit.nextPause` | object | A pause that begins on a later day, and the first day it counts again. |
+| `habit.nextPause.from` | string |  |
+| `habit.nextPause.until` | string |  |
 | `habit.status` | "active", "paused", "stopped", "later" |  |
 | `habit.today` | object |  |
 | `habit.today.due` | boolean |  |
@@ -469,7 +489,7 @@ const out = await ctx.invoke("habits.add.v1", { name: "Trip" });
 
 `habits.update.v1`
 
-Use this to rename a habit, change how often it is due, pause it and start it again, or stop tracking it. Only what you give changes. A new rule holds from today; earlier days keep the one they had.
+Use this to rename a habit, change how often it is due, pause it now or from a later day and start it again, or stop tracking it. Only what you give changes. A new rule holds from today; earlier days keep the one they had.
 
 **Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.**
 
@@ -493,8 +513,9 @@ const out = await ctx.invoke("habits.update.v1", {});
 | `ticksWith` | object | Lets the habit tick itself: with flashcards on a day the person answers cards in Flashcards, with focus on a day they finish a focus block. An amount above 1 counts the answers, or the minutes focused. none: only the person ticks it. |
 | `ticksWith.app` | "flashcards", "focus", "none" |  |
 | `ticksWith.name` | string | Only decks, or focus blocks, with this in their name. At most 60 characters. |
-| `paused` | boolean | true pauses it until it is started again; false starts it again. A pause never ends a run. |
+| `paused` | boolean | true pauses it until it is started again; false starts it again, or calls off a pause that has not begun. A pause never ends a run. |
 | `pausedUntil` | string | Pauses it up to this day, the first one it counts again, as YYYY-MM-DD. |
+| `pausedFrom` | string or null | The first day off, for a pause that starts later, as YYYY-MM-DD. With pausedUntil when it has an end. Left out, a pause starts today. null calls off a pause that has not begun. |
 | `stopped` | boolean | true stops tracking it and keeps its history; false takes it up again. |
 
 **What comes back**
@@ -516,6 +537,9 @@ const out = await ctx.invoke("habits.update.v1", {});
 | `habit.ticksWith.name` | string |  |
 | `habit.ticksWith.text` | string |  |
 | `habit.pausedUntil` | string | The first day it counts again, as YYYY-MM-DD, for a pause that has an end. |
+| `habit.nextPause` | object | A pause that begins on a later day, and the first day it counts again. |
+| `habit.nextPause.from` | string |  |
+| `habit.nextPause.until` | string |  |
 | `habit.status` | "active", "paused", "stopped", "later" |  |
 | `habit.today` | object |  |
 | `habit.today.due` | boolean |  |
@@ -537,6 +561,7 @@ const out = await ctx.invoke("habits.update.v1", {});
 | `habit.recent[].state` | "done", "partly", "open", "notdone", "skipped", "paused", "off" |  |
 | `habit.recent[].amount` | integer |  |
 | `habit.note` | string | Where it stands today, in one line. |
+| `undo` | object or null | How to take this change back: one of Habits' own actions and its input. Null when it was so already. |
 
 ## Mark a habit done
 
@@ -560,6 +585,7 @@ const out = await ctx.invoke("habits.tick.v1", {});
 | `done` | boolean | true marks the whole day done; false takes the tick or the whole amount away. |
 | `amount` | integer | How many were done that day in all, for a habit that counts an amount. 0 to 9999. |
 | `add` | integer | How many more were done; below 0 takes some away. -9999 to 9999. |
+| `skip` | boolean | With add: skip the day again as well, unless it is done. For taking back a tick on a skipped day. |
 
 **What comes back**
 
@@ -580,6 +606,9 @@ const out = await ctx.invoke("habits.tick.v1", {});
 | `habit.ticksWith.name` | string |  |
 | `habit.ticksWith.text` | string |  |
 | `habit.pausedUntil` | string | The first day it counts again, as YYYY-MM-DD, for a pause that has an end. |
+| `habit.nextPause` | object | A pause that begins on a later day, and the first day it counts again. |
+| `habit.nextPause.from` | string |  |
+| `habit.nextPause.until` | string |  |
 | `habit.status` | "active", "paused", "stopped", "later" |  |
 | `habit.today` | object |  |
 | `habit.today.due` | boolean |  |
@@ -643,6 +672,9 @@ const out = await ctx.invoke("habits.skip.v1", {});
 | `habit.ticksWith.name` | string |  |
 | `habit.ticksWith.text` | string |  |
 | `habit.pausedUntil` | string | The first day it counts again, as YYYY-MM-DD, for a pause that has an end. |
+| `habit.nextPause` | object | A pause that begins on a later day, and the first day it counts again. |
+| `habit.nextPause.from` | string |  |
+| `habit.nextPause.until` | string |  |
 | `habit.status` | "active", "paused", "stopped", "later" |  |
 | `habit.today` | object |  |
 | `habit.today.due` | boolean |  |
@@ -689,6 +721,7 @@ const out = await ctx.invoke("habits.order.v1", { ids: [] });
 | Field | Type | What it is |
 | --- | --- | --- |
 | `ids` | list of strings |  |
+| `undo` | object or null | How to take this change back: one of Habits' own actions and its input. Null when nothing changed. |
 
 ## Bring back a deleted habit
 
@@ -727,6 +760,9 @@ const out = await ctx.invoke("habits.restore.v1", { id: "<its id>" });
 | `habit.ticksWith.name` | string |  |
 | `habit.ticksWith.text` | string |  |
 | `habit.pausedUntil` | string | The first day it counts again, as YYYY-MM-DD, for a pause that has an end. |
+| `habit.nextPause` | object | A pause that begins on a later day, and the first day it counts again. |
+| `habit.nextPause.from` | string |  |
+| `habit.nextPause.until` | string |  |
 | `habit.status` | "active", "paused", "stopped", "later" |  |
 | `habit.today` | object |  |
 | `habit.today.due` | boolean |  |
@@ -748,6 +784,34 @@ const out = await ctx.invoke("habits.restore.v1", { id: "<its id>" });
 | `habit.recent[].state` | "done", "partly", "open", "notdone", "skipped", "paused", "off" |  |
 | `habit.recent[].amount` | integer |  |
 | `habit.note` | string | Where it stands today, in one line. |
+
+## Turn the evening reminder for habits on or off
+
+`habits.reminder.set.v1`
+
+Turns Habits' own evening reminder on or off, and sets its time. It says how many habits are left today. Use this when the person asks to be told about their habits each evening. For one reminder at a time they name, use platform.reminder.set.v1. Works only while Mini is open.
+
+**Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.** Answered by the app's own screen, so it needs a Mini window; Mini opens the screen out of sight when it is not open.
+
+```js
+const out = await ctx.invoke("habits.reminder.set.v1", { on: true });
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `on` (needed) | boolean | true turns the reminder on, false turns it off. |
+| `time` | string | When it comes, on a 24-hour clock, like 20:00. Leave it out to keep the time as it is. |
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `on` | boolean |  |
+| `time` | string | The time it is set to, like 20:00, also while it is off. |
+| `message` | string |  |
+| `undo` | object or null | How to take this change back: one of Habits' own actions and its input, with what it does. Null when it was so already. |
 
 ## Tick what was done in other apps
 
@@ -857,5 +921,6 @@ const out = await ctx.invoke("habits.delete.v1", {});
 
 | Field | Type | What it is |
 | --- | --- | --- |
+| `undo` | object | How to take this change back: one of this app's own actions and its input, with what it does in a line. |
 | `id` | string |  |
 | `name` | string |  |

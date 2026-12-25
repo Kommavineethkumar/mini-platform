@@ -51,11 +51,15 @@ export const keptPage = (draft: Pick<Draft, "fromTeam">, version: string): strin
 /** What a copy's chat says where a newer version of the maker's app was taken in. That is not a change of the person's own. */
 const TAKEN = /^(?:Use|Add what is new in) version \d+ from /;
 
+const NOTES: [RegExp, string][] = [[/^Change (“.+”) to (“.+”)$/, "$1 is now $2"], [/^Add what (.+) changed to my version$/, "What $1 changed"], [/^Use the version that (.+) suggested$/, "The version that $1 suggested"]];
+/** An ask that Builder worded itself, as others read it: what is in the app now. The person's own words stay as they are. */
+const noteOf = (ask: string): string => NOTES.reduce((s, [from, to]) => s.replace(from, to), ask);
+
 /** What the person asked for after version `since`, as a first note to the others: theirs to change before anything is sent. A copy
  *  starts with version 1, so what comes after that is what they changed in it. */
 export function whatChanged(app: AppDraft | undefined, since = 1, most = MAX_QUESTION): string {
   const after = app?.turns.slice(since, app.head + 1) ?? [], whole = after.map((t) => TAKEN.test(t.ask) && t.ask.startsWith("Use")).lastIndexOf(true);
-  const asks = after.slice(whole + 1).filter((t) => t.status === "done" && !TAKEN.test(t.ask)).map((t) => askLineOf(t.ask)).filter(Boolean);
+  const asks = after.slice(whole + 1).filter((t) => t.status === "done" && !TAKEN.test(t.ask)).map((t) => noteOf(askLineOf(t.ask))).filter(Boolean);
   let note = "";
   // Whole asks only, the newest of them when there are more than fit.
   for (const ask of asks.reverse()) {

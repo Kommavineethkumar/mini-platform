@@ -57,7 +57,7 @@ describe("pane commands", () => {
     expect(ids()).toEqual(["a", "b"]);
     await tick();
     expect(politeText.value).toMatch(/restored to default/i);
-    const t = toasts.value[0]!;
+    const t = toasts.value[0];
     expect(t.action).toBe("Undo");
     t.onAction!();
     expect(layout.value.mode).toBe(2);

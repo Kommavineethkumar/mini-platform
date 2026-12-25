@@ -3,7 +3,7 @@ import { afterEach, beforeEach, expect, it } from "vitest";
 import type { CopyRoom, OpenRoom } from "../src/core/team/copy";
 import { type DeviceKv, deviceFor } from "../src/core/team/device";
 import { clearParts, type Desk, finishPart, givePart, type ListRoom, shareChat, stopSharing, suggest, sweepParts, takePart } from "../src/core/team/jobs";
-import { checkPart, type Part, partId, PARTS_ROOM, partsOf, staleParts } from "../src/core/team/parts";
+import { checkPart, type Helper, helpersOf, leaveIt, type Part, partId, PARTS_ROOM, partsOf, staleParts } from "../src/core/team/parts";
 import { chatRows, CHATS_ROOM, checkChat, newToken, type Row, type SharedChat } from "../src/core/team/shared";
 import { checkTip, TIPS_ROOM, WAITING_EACH } from "../src/core/team/tips";
 import { type Person, teamRooms } from "./teamRooms";
@@ -77,6 +77,26 @@ it("goes to the first who takes it, and only they or the chat's owner can let it
   await expect(takePart(v.desk, v.parts, chat.id, HALL)).rejects.toThrow("not change them");
 });
 
+it("stays with the teammate who took it while the connection of somebody else who tried was gone", async () => {
+  const a = await seat(amy), b = await seat(ben), c = await seat(team.person("usr_cy", "Cy")), chat = await shared(a);
+  await calm();
+  ben.online(false);
+  await expect(takePart(b.desk, b.parts, chat.id, HALL)).rejects.toThrow();
+  expect(b.seen(chat.id)).toBeUndefined();
+  await takePart(c.desk, c.parts, chat.id, HALL);
+  ben.online(true);
+  await expect.poll(() => b.seen(chat.id)?.by.name).toBe("Cy");
+  await calm();
+  expect([a, b, c].map((s) => s.seen(chat.id)?.by.name)).toEqual(["Cy", "Cy", "Cy"]);
+  // And with nobody else there, what didn't work doesn't happen later by itself.
+  ben.online(false);
+  await expect(takePart(b.desk, b.parts, chat.id, "Print the badges")).rejects.toThrow();
+  ben.online(true);
+  await expect.poll(() => b.parts.status).toBe("live");
+  await calm();
+  expect(team.held(PARTS_ROOM)).toHaveLength(1);
+});
+
 it("tells the owner when it is done, once, and stays theirs when that can't be told", async () => {
   const a = await seat(amy), b = await seat(ben), chat = await shared(a);
   await calm();
@@ -93,6 +113,23 @@ it("tells the owner when it is done, once, and stays theirs when that can't be t
   expect(JSON.stringify(team.held(PARTS_ROOM))).not.toMatch(/hall|small/);
   await givePart(b.desk, b.parts, b.seen(chat.id) as Part);
   expect(b.seen(chat.id)?.is).toBe("on");
+});
+
+it("tells which line of the owner's own checklist someone is on, by the words the team has", () => {
+  const part = (name: string, is: Helper["is"]) => ({ name, is }), asked: string[] = [];
+  const at = (chat: string, text: string) => { asked.push(text); return text === HALL ? part("Ben", chat === "two" ? "on" : "done") : text === "Tell Mia" ? part("Vic", "done") : undefined; };
+  const key = "sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123456789", list = [{ text: HALL, status: "pending" }, { text: "Tell Mia", status: "done" }, { text: " ", status: "pending" }, { text: `Try ${key}`, status: "blocked" }];
+  expect([...helpersOf(list, ["one", "two"], at)]).toEqual([[HALL, { name: "Ben", is: "on", chat: "two" }]]);
+  expect(helpersOf(list, ["one"], at).get(HALL)?.is).toBe("done");
+  // Someone who was asked is said before someone who can't, and neither before one who has it.
+  const said = (chat: string) => chat === "one" ? part("Vic", "no") : chat === "two" ? part("Ben", "asked") : part("Mia", "done");
+  expect(helpersOf(list, ["one", "two"], said).get(HALL)).toEqual({ name: "Ben", is: "asked", chat: "two" });
+  expect(helpersOf(list, ["one", "two", "six"], said).get(HALL)?.name).toBe("Mia");
+  expect(helpersOf(list, [], at).size).toBe(0);
+  expect(asked.join()).not.toContain(key);
+  expect(leaveIt(HALL, "Ben")).toBe("Ben is doing “Book the hall” on the checklist. Leave that part to Ben and go on with the rest.");
+  expect(leaveIt(HALL, "Ben", "plan")).toBe("Ben is doing “Book the hall” in the plan. Leave that part to Ben and go on with the rest.");
+  expect(leaveIt(HALL, "Ben", "draft")).toBe("Ben is doing “Book the hall”. Take that step out of the plan and show me the plan again. Don't start it yet.");
 });
 
 it("goes with the chat, from the owner's device and from their own", async () => {

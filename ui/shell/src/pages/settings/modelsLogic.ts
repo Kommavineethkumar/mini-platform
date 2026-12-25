@@ -10,6 +10,8 @@ export const PROVIDER_KINDS: { value: ProviderKind; label: string; keyed: boolea
   { value: "ollama", label: "Ollama", keyed: false, defaultUrl: "http://localhost:11434", sample: "llama3.3", sub: "Models running on this computer" },
   { value: "openai_compatible", label: "OpenAI-compatible", keyed: true, defaultUrl: "https://", sample: "my-model", sub: "Any server that speaks the OpenAI API" },
 ];
+/** Where a person makes a key, on the service's own site. */
+export const KEY_PAGES = { anthropic: "https://console.anthropic.com/settings/keys", openai: "https://platform.openai.com/api-keys" } as const;
 export const kindLabel = (k: ProviderKind) => PROVIDER_KINDS.find((p) => p.value === k)?.label ?? k;
 
 export interface ProviderForm { kind: ProviderKind; baseUrl: string; apiKey: string; models: string; transcribe?: string; speak?: string; voice?: string }

@@ -4,19 +4,21 @@ import { useEffect, useState } from "preact/hooks";
 import { Button, Icon, ago, markWords } from "@mini/kit";
 import { teamPlace } from "../state/homeTeamStore";
 import { openStory, placeName } from "../state/starters";
-import { connection, eventTaps } from "../state/store";
+import { connection } from "../state/store";
 import { openWord, wordsIn } from "../state/teamWordsStore";
+import { mayWrite, openLooks } from "../state/lookBackStore";
 import { countWords } from "../state/wrapUp";
 import { finished, gotFinished, lookWrap, mayWrap, notYet, openWrap, ready, wrapCame } from "../state/wrapUpStore";
 import { keepHomeFocus } from "./NextThingCard";
+import { useHomeTaps } from "./useHomeTaps";
 import "./nextThing.css";
 import "./wrapUp.css";
 
 /** `quiet`: words and titles are held back, because Mini is locked or the person is presenting. */
 export function FinishedCard({ quiet }: { quiet: boolean }) {
   const place = teamPlace(), online = connection.value === "online", it = finished.value;
+  useHomeTaps(place, wrapCame);
   useEffect(() => { void lookWrap(); }, [place, online]);
-  useEffect(() => { eventTaps.add(wrapCame); return () => { eventTaps.delete(wrapCame); }; }, []);
   const [all, setAll] = useState(false);
   if (!it || quiet) return null;
   const { said } = it.facts, name = placeName(it.scope), long = (said?.body.length ?? 0) > 280;
@@ -32,6 +34,7 @@ export function FinishedCard({ quiet }: { quiet: boolean }) {
       </div>}
       <div class="finished-acts">
         <Button size="sm" onClick={() => openStory(it.scope)}>Read the story so far</Button>
+        {mayWrite(it.scope) && <Button size="sm" kind="ghost" onClick={() => openLooks(it.scope, { start: name })}>Look back on it…</Button>}
         {long && <Button size="sm" kind="ghost" expanded={all} onClick={() => setAll(!all)}>{all ? "Show less" : "Show all of it"}</Button>}
         {mayWrap(it.scope) && it.facts.open > 0 && <Button size="sm" kind="ghost" onClick={() => openWrap(it.scope)}>Move what is still open…</Button>}
         <Button size="sm" kind="ghost" label={`Got it: ${name} is finished`} onClick={() => { gotFinished(); keepHomeFocus(); }}>Got it</Button>

@@ -75,7 +75,7 @@ export function reachesOf(stones: Stone[], win: Reach): { open: Stretch[]; narro
   const open: Stretch[] = [];
   const narrows: Narrow[] = [];
   for (let i = 0; i + 1 < cuts.length; i++) {
-    const a = cuts[i]!, b = cuts[i + 1]!;
+    const a = cuts[i], b = cuts[i + 1];
     const here = inWin.filter((s) => s.from < b && s.to > a);
     if (here.length === 0) {
       const last = open[open.length - 1];
@@ -161,7 +161,7 @@ export function planSpan(s: Reach, minute: number, nowMinute: number | null): Re
 }
 
 /** What a block planned in the River says in its notes, so the River can tell its own blocks from other events. */
-export const PLANNED_NOTE = "Planned from a Team board task.";
+export const PLANNED_NOTE = "Planned from a Board task.";
 
 /** The ordinary event a planned task becomes: an hour of build time with nobody else on it. It says which task it is for, so Board can show the time. */
 export function taskBlock(task: { title: string; open?: OverlayItem["open"]; project?: string }, me: Person, dayStart: number, span: Reach): ScheduleEvent {

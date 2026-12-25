@@ -93,7 +93,7 @@ impl Rules {
     }
     fn downloads(&self) -> MiniResult<()> {
         if self.no_downloads {
-            return Err(problem(ErrorCode::DeniedByRule, "org_policy", "Your organization doesn't allow downloads."));
+            return Err(problem(ErrorCode::DeniedByRule, "org_policy", "Your organisation doesn't allow downloads."));
         }
         Ok(())
     }
@@ -105,10 +105,10 @@ impl Rules {
             !e.is_empty() && (host == e || host.strip_suffix(e).is_some_and(|rest| rest.ends_with('.')))
         });
         if blocked {
-            return Err(problem(ErrorCode::DeniedByRule, "org_policy", format!("Your organization doesn't allow {host}.")));
+            return Err(problem(ErrorCode::DeniedByRule, "org_policy", format!("Your organisation doesn't allow {host}.")));
         }
         if self.https_only && uri.scheme_str() != Some("https") {
-            return Err(problem(ErrorCode::DeniedByRule, "org_policy", "Your organization only allows addresses that start with https."));
+            return Err(problem(ErrorCode::DeniedByRule, "org_policy", "Your organisation only allows addresses that start with https."));
         }
         Ok(())
     }

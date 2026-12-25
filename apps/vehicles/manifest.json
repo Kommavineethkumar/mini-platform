@@ -1,0 +1,1072 @@
+{
+  "schema": "mini.app/v1",
+  "id": "dev.mini.vehicles",
+  "name": "Car and bike",
+  "version": "0.2.0",
+  "publisher": {
+    "id": "mini",
+    "name": "Mini"
+  },
+  "description": "For the car, scooter or bike at home: fill-ups and how far a litre goes, work done and what it cost, and which papers run out next.",
+  "audience": "person",
+  "icon": "icon.svg",
+  "category": "productivity",
+  "kind": "app",
+  "entry": {
+    "ui": "ui/index.html",
+    "worker": "worker.js"
+  },
+  "views": [
+    {
+      "id": "main",
+      "title": "Car and bike",
+      "slots": [
+        "pane",
+        "full-page",
+        "sidebar-panel"
+      ],
+      "default": "pane"
+    }
+  ],
+  "provides": [
+    {
+      "id": "linked.items",
+      "version": "1.0.0"
+    }
+  ],
+  "actions": [
+    {
+      "id": "vehicles.fill.v1",
+      "title": "Add a fill-up",
+      "description": "Writes down fuel or a charge for a vehicle: what the odometer shows, how much went in and what it cost. Use this when the person says they filled up. With an id it changes that fill-up, and what is left out stays.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Only to change a fill-up: its id"
+          },
+          "vehicle": {
+            "type": "string",
+            "description": "Its name or id. Not needed when there is only one",
+            "maxLength": 200
+          },
+          "odometer": {
+            "type": "number",
+            "description": "What the odometer shows, in the vehicle's own unit",
+            "minimum": 0
+          },
+          "amount": {
+            "type": "number",
+            "description": "How much went in, in the vehicle's own unit (litres, gallons, kg or kWh)",
+            "minimum": 0
+          },
+          "cost": {
+            "type": "number",
+            "description": "What it cost in all, in the vehicle's currency",
+            "minimum": 0
+          },
+          "full": {
+            "type": "boolean",
+            "description": "Whether the tank is full now. True when left out"
+          },
+          "missed": {
+            "type": "boolean",
+            "description": "True when fill-ups before this one were not written down"
+          },
+          "day": {
+            "type": "string",
+            "description": "YYYY-MM-DD, “today” or “yesterday”. Today when left out"
+          },
+          "without": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "cost",
+                "missed"
+              ]
+            },
+            "description": "With “id”: details to take away"
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "already": {"type": "boolean", "description": "It was there already, so nothing was added. undo is null then."},
+          "id": {
+            "type": "string"
+          },
+          "vehicle": {
+            "type": "string",
+            "description": "The vehicle's id"
+          },
+          "text": {
+            "type": "string",
+            "description": "What is written down now, in words"
+          },
+          "undo": {
+            "type": ["object", "null"],
+            "description": "How to take this change back: one of this app's own actions and its input",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "action",
+              "input",
+              "title"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "vehicle",
+          "text",
+          "undo"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "preview": {
+        "kind": "text",
+        "template": "Writes down {amount} in the tank at {odometer} on the odometer"
+      }
+    },
+    {
+      "id": "vehicles.work.v1",
+      "title": "Add work done",
+      "description": "Writes down work on a vehicle: a service, tyres, a battery, a repair. Use this when the person says what was done to it. With an id it changes that entry, and what is left out stays.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Only to change an entry: its id"
+          },
+          "vehicle": {
+            "type": "string",
+            "description": "Its name or id. Not needed when there is only one",
+            "maxLength": 200
+          },
+          "what": {
+            "type": "string",
+            "description": "Like Service, Tyres or Battery",
+            "maxLength": 80
+          },
+          "day": {
+            "type": "string",
+            "description": "YYYY-MM-DD, “today” or “yesterday”. Today when left out"
+          },
+          "odometer": {
+            "type": "number",
+            "description": "What the odometer showed",
+            "minimum": 0
+          },
+          "cost": {
+            "type": "number",
+            "description": "In the vehicle's currency",
+            "minimum": 0
+          },
+          "note": {
+            "type": "string",
+            "description": "Anything worth knowing, like the garage",
+            "maxLength": 1000
+          },
+          "without": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "odometer",
+                "cost",
+                "note"
+              ]
+            },
+            "description": "With “id”: details to take away"
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "already": {"type": "boolean", "description": "It was there already, so nothing was added. undo is null then."},
+          "id": {
+            "type": "string"
+          },
+          "vehicle": {
+            "type": "string",
+            "description": "The vehicle's id"
+          },
+          "text": {
+            "type": "string",
+            "description": "What is written down now, in words"
+          },
+          "undo": {
+            "type": ["object", "null"],
+            "description": "How to take this change back: one of this app's own actions and its input",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "action",
+              "input",
+              "title"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "vehicle",
+          "text",
+          "undo"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "preview": {
+        "kind": "text",
+        "template": "Writes down “{what}” as done"
+      }
+    },
+    {
+      "id": "vehicles.paper.v1",
+      "title": "Add something that runs out",
+      "description": "Keeps the last day of a paper, like insurance, a pollution check, road tax or a licence, or when the next service is due by date or by odometer. Use this when the person says until when something is valid, or renewed it. With an id it changes that one, and what is left out stays.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Only to change one: its id"
+          },
+          "vehicle": {
+            "type": "string",
+            "description": "Its name or id. Not needed when there is only one",
+            "maxLength": 200
+          },
+          "what": {
+            "type": "string",
+            "description": "Like Insurance or Next service",
+            "maxLength": 80
+          },
+          "until": {
+            "type": "string",
+            "description": "The last day, YYYY-MM-DD"
+          },
+          "atOdometer": {
+            "type": "number",
+            "description": "Due when the odometer shows this",
+            "minimum": 0
+          },
+          "without": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "until",
+                "atOdometer"
+              ]
+            },
+            "description": "With “id”: details to take away"
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "already": {"type": "boolean", "description": "It was there already, so nothing was added. undo is null then."},
+          "id": {
+            "type": "string"
+          },
+          "vehicle": {
+            "type": "string",
+            "description": "The vehicle's id"
+          },
+          "text": {
+            "type": "string",
+            "description": "What is written down now, in words"
+          },
+          "undo": {
+            "type": ["object", "null"],
+            "description": "How to take this change back: one of this app's own actions and its input",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "action",
+              "input",
+              "title"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "vehicle",
+          "text",
+          "undo"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "preview": {
+        "kind": "text",
+        "template": "Keeps when “{what}” runs out"
+      }
+    },
+    {
+      "id": "vehicles.list.v1",
+      "title": "List vehicles and what runs out",
+      "description": "Gives the vehicles of the household and everything that runs out for them, next first. Use this when the person asks what is due for the car, or whether the insurance is still valid.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "today": {
+            "type": "string"
+          },
+          "vehicles": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "car",
+                    "scooter",
+                    "bike"
+                  ]
+                },
+                "distance": {
+                  "type": "string",
+                  "description": "Distances are in km or mi",
+                  "enum": [
+                    "km",
+                    "mi"
+                  ]
+                },
+                "fuel": {
+                  "type": "string",
+                  "description": "What goes in: l, gal, kg or kwh",
+                  "enum": [
+                    "l",
+                    "gal",
+                    "kg",
+                    "kwh"
+                  ]
+                },
+                "currency": {
+                  "type": "string",
+                  "description": "Like INR"
+                }
+              },
+              "required": [
+                "id",
+                "name",
+                "kind",
+                "distance",
+                "fuel",
+                "currency"
+              ]
+            }
+          },
+          "coming": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "vehicle": {
+                  "type": "string",
+                  "description": "The vehicle's id"
+                },
+                "what": {
+                  "type": "string"
+                },
+                "state": {
+                  "type": "string",
+                  "description": "“over” when the day or the number has passed, “soon” within 30 days or 1,000 km or miles",
+                  "enum": [
+                    "over",
+                    "soon",
+                    "later"
+                  ]
+                },
+                "text": {
+                  "type": "string",
+                  "description": "Like “12 days left · 5 Jan”"
+                }
+              },
+              "required": [
+                "id",
+                "vehicle",
+                "what",
+                "state",
+                "text"
+              ]
+            },
+            "description": "Next first"
+          }
+        },
+        "required": [
+          "today",
+          "vehicles",
+          "coming"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "vehicles.get.v1",
+      "title": "Look up a vehicle",
+      "description": "Gives everything written down about one vehicle: its fill-ups, work done and papers, with the distance for each litre and the fuel cost for each km or mile where they can be known. Use this when the person asks how far it goes on a litre, when the tyres were changed, or what a service cost.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "vehicle": {
+            "type": "string",
+            "description": "Its name or id. Not needed when there is only one",
+            "maxLength": 200
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "today": {
+            "type": "string"
+          },
+          "vehicle": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "car",
+                  "scooter",
+                  "bike"
+                ]
+              },
+              "distance": {
+                "type": "string",
+                "description": "Distances are in km or mi",
+                "enum": [
+                  "km",
+                  "mi"
+                ]
+              },
+              "fuel": {
+                "type": "string",
+                "description": "What goes in: l, gal, kg or kwh",
+                "enum": [
+                  "l",
+                  "gal",
+                  "kg",
+                  "kwh"
+                ]
+              },
+              "currency": {
+                "type": "string",
+                "description": "Like INR"
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "kind",
+              "distance",
+              "fuel",
+              "currency"
+            ]
+          },
+          "summary": {
+            "type": "string",
+            "description": "The figures in one sentence"
+          },
+          "odometer": {
+            "type": "number",
+            "description": "The highest number written down"
+          },
+          "economy": {
+            "type": "number",
+            "description": "Distance for each unit of fuel, only from full tank to full tank. Left out when it is not known"
+          },
+          "costPerDistance": {
+            "type": "number",
+            "description": "Fuel cost for each km or mile. Left out when it is not known"
+          },
+          "fills": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "day": {
+                  "type": "string"
+                },
+                "odometer": {
+                  "type": "number"
+                },
+                "amount": {
+                  "type": "number"
+                },
+                "cost": {
+                  "type": "number"
+                },
+                "full": {
+                  "type": "boolean"
+                },
+                "missed": {
+                  "type": "boolean",
+                  "description": "Fill-ups before this one were not written down"
+                },
+                "economy": {
+                  "type": "number",
+                  "description": "Distance for each unit of fuel since the full tank before"
+                },
+                "text": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "day",
+                "odometer",
+                "amount",
+                "full",
+                "missed",
+                "text"
+              ]
+            },
+            "description": "Newest first"
+          },
+          "works": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "what": {
+                  "type": "string"
+                },
+                "day": {
+                  "type": "string"
+                },
+                "odometer": {
+                  "type": "number"
+                },
+                "cost": {
+                  "type": "number"
+                },
+                "note": {
+                  "type": "string"
+                },
+                "text": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "what",
+                "day",
+                "text"
+              ]
+            },
+            "description": "Newest first"
+          },
+          "papers": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "what": {
+                  "type": "string"
+                },
+                "until": {
+                  "type": "string",
+                  "description": "The last day"
+                },
+                "atOdometer": {
+                  "type": "number"
+                },
+                "state": {
+                  "type": "string",
+                  "description": "“over” when the day or the number has passed, “soon” within 30 days or 1,000 km or miles",
+                  "enum": [
+                    "over",
+                    "soon",
+                    "later"
+                  ]
+                },
+                "text": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "what",
+                "state",
+                "text"
+              ]
+            },
+            "description": "Next first"
+          }
+        },
+        "required": [
+          "today",
+          "vehicle",
+          "summary",
+          "fills",
+          "works",
+          "papers"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "vehicles.vehicle.v1",
+      "title": "Add or change a vehicle",
+      "description": "Adds a car, scooter or bike, or changes one when an id is given. Numbers already written down are never converted to another unit.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Only to change a vehicle: its id"
+          },
+          "name": {
+            "type": "string",
+            "description": "Like Swift or Activa. Needed for a new one",
+            "maxLength": 80
+          },
+          "kind": {
+            "type": "string",
+            "description": "car when left out",
+            "enum": [
+              "car",
+              "scooter",
+              "bike"
+            ]
+          },
+          "distance": {
+            "type": "string",
+            "description": "km when left out",
+            "enum": [
+              "km",
+              "mi"
+            ]
+          },
+          "fuel": {
+            "type": "string",
+            "description": "l (litres) when left out; kwh for electric",
+            "enum": [
+              "l",
+              "gal",
+              "kg",
+              "kwh"
+            ]
+          },
+          "currency": {
+            "type": "string",
+            "description": "Three letters, like INR"
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "vehicle": {
+            "type": "string",
+            "description": "The vehicle's id"
+          },
+          "text": {
+            "type": "string",
+            "description": "What is written down now, in words"
+          },
+          "undo": {
+            "type": "object",
+            "description": "How to take this change back: one of this app's own actions and its input",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "action",
+              "input",
+              "title"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "vehicle",
+          "text",
+          "undo"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "preview": {
+        "kind": "text",
+        "template": "Keeps the vehicle “{name}”"
+      }
+    },
+    {
+      "id": "vehicles.delete.v1",
+      "title": "Delete a vehicle or an entry",
+      "description": "Deletes a fill-up, work done, a paper, or a whole vehicle with all of them, by its id. It can be brought back for 30 days with the “undo” of the answer.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The id from another answer"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "vehicle": {
+            "type": "string",
+            "description": "The vehicle's id"
+          },
+          "text": {
+            "type": "string",
+            "description": "What is written down now, in words"
+          },
+          "undo": {
+            "type": "object",
+            "description": "How to take this change back: one of this app's own actions and its input",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "action",
+              "input",
+              "title"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "vehicle",
+          "text",
+          "undo"
+        ]
+      },
+      "sideEffect": "destructive",
+      "handler": "worker",
+      "preview": {
+        "kind": "text",
+        "template": "Deletes it; it can be brought back for 30 days"
+      }
+    },
+    {
+      "id": "vehicles.restore.v1",
+      "title": "Take back a change",
+      "description": "Brings back what was deleted, or how something was before a change. Use the input that the “undo” of an earlier answer gives.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "From the “undo” of an answer"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "preview": {
+        "kind": "text",
+        "template": "Takes the change back"
+      }
+    },
+    {"id": "vehicles.export.v1", "title": "Export a vehicle's entries as a table", "description": "Everything written down about one vehicle as a CSV table: fill-ups, work done and what runs out. Use this when the person wants their entries in a spreadsheet or another app.", "input": {"type": "object", "properties": {"vehicle": {"type": "string", "description": "The vehicle, by its name or id. Not needed when there is only one."}}}, "output": {"type": "object", "properties": {"name": {"type": "string"}, "csv": {"type": "string"}, "rows": {"type": "integer"}}, "required": ["name", "csv", "rows"]}, "sideEffect": "none", "handler": "worker"},
+    {"id": "vehicles.import.preview.v1", "title": "Check a file of fill-ups before importing", "description": "Says what importing a file would add to a vehicle, which rows are already here and which are left out and why. Use this when the person has such a file, before vehicles.import.v1. Changes nothing.", "input": {"type": "object", "properties": {"text": {"type": "string", "maxLength": 2000000, "description": "The content of the CSV file."}, "vehicle": {"type": "string", "description": "The id of the vehicle it is for, from vehicles.list.v1, or new for a new one. Left out, a new one."}, "dayFirst": {"type": "boolean", "description": "For dates like 03/12/2026 that fit both ways: true reads the day first."}}, "required": ["text"]}, "output": {"type": "object", "properties": {"adds": {"type": "integer"}, "message": {"type": "string"}, "sample": {"type": "array", "items": {"type": "array", "items": {"type": "string"}}, "description": "The first of what would be added"}, "notes": {"type": "array", "items": {"type": "string"}, "description": "What is already here and what does not come along"}, "leftOut": {"type": "integer"}, "leftReasons": {"type": "array", "items": {"type": "string"}}, "leftRows": {"type": "array", "items": {"type": "object", "properties": {"line": {"type": "integer"}, "text": {"type": "string"}, "reason": {"type": "string"}}, "required": ["text", "reason"]}}, "from": {"type": "string", "description": "The app it came from, like Fuelio, when that is known"}, "newName": {"type": "string", "description": "What a new vehicle would be called"}, "dayFirst": {"type": "boolean"}, "dayExample": {"type": "object", "properties": {"text": {"type": "string"}, "date": {"type": "string"}}, "required": ["text", "date"], "description": "A date that fits both ways, and how it was read"}}, "required": ["adds", "message", "sample", "notes", "leftOut", "leftReasons", "leftRows", "newName", "dayFirst"]}, "sideEffect": "none", "handler": "worker"},
+    {"id": "vehicles.import.v1", "title": "Import fill-ups and work", "description": "Adds the fill-ups and work of a CSV file from Fuelio, Drivvo or Fuelly, one that Car and bike saved, or a table with a date, an odometer and an amount. Entries that are already here are not added again. Use this when the person comes from another app, after vehicles.import.preview.v1. For one fill-up, use vehicles.fill.v1.", "input": {"type": "object", "properties": {"text": {"type": "string", "maxLength": 2000000, "description": "The content of the CSV file."}, "vehicle": {"type": "string", "description": "The id of the vehicle it is for, from vehicles.list.v1, or new for a new one. Left out, a new one."}, "dayFirst": {"type": "boolean", "description": "For dates like 03/12/2026 that fit both ways: true reads the day first."}, "name": {"type": "string", "maxLength": 500, "description": "The file's name, to show the person."}}, "required": ["text"]}, "output": {"type": "object", "properties": {"id": {"type": "string"}, "vehicle": {"type": "string"}, "added": {"type": "integer"}, "alreadyHere": {"type": "integer"}, "leftOut": {"type": "integer"}, "message": {"type": "string"}, "undo": {"type": "object", "properties": {"action": {"type": "string"}, "input": {"type": "object"}, "title": {"type": "string"}}, "required": ["action", "input", "title"]}}, "required": ["id", "vehicle", "added", "alreadyHere", "leftOut", "message"]}, "sideEffect": "local", "handler": "worker", "preview": {"kind": "text", "template": "Adds the fill-ups and work in {name} that are not here yet; Undo takes them back"}},
+    {"id": "vehicles.import.undo.v1", "title": "Take back imported fill-ups", "description": "Removes the entries one import added, and the vehicle it brought when nothing else is written down about it. Entries the person changed since then stay. Use this when an import was a mistake.", "input": {"type": "object", "properties": {"id": {"type": "string", "description": "The import's id, from vehicles.import.v1 or vehicles.import.last.v1."}}, "required": ["id"]}, "output": {"type": "object", "properties": {"removed": {"type": "integer"}, "message": {"type": "string"}}, "required": ["removed", "message"]}, "sideEffect": "local", "handler": "worker", "preview": {"kind": "text", "template": "Removes the entries that import added, except the ones changed since"}},
+    {"id": "vehicles.import.last.v1", "title": "See the last import of fill-ups", "description": "The last file that was imported and can still be taken back, when there is one. Use this when the person asks to undo an import, for its id.", "input": {"type": "object", "properties": {}}, "output": {"type": "object", "properties": {"last": {"type": "object", "properties": {"id": {"type": "string"}, "name": {"type": "string"}, "count": {"type": "integer"}, "at": {"type": "integer"}}, "required": ["id", "name", "count", "at"]}}}, "sideEffect": "none", "handler": "worker"},
+    {
+      "id": "vehicles.widget.next.v1",
+      "title": "Runs out next widget",
+      "description": "What the “Runs out next” widget shows.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "vehicles.linked.items.v1",
+      "title": "Name vehicles for a link",
+      "description": "For links between items of different apps: what the vehicles with these keys are called, or which vehicles a few words find. Only Mini's own linking asks this. To find out more, use vehicles.get.v1.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "keys": {
+            "type": "array",
+            "maxItems": 100,
+            "items": {
+              "type": "string",
+              "maxLength": 120
+            },
+            "description": "The items to name, by their keys. One that is gone, or that the caller may not see, is left out of the answer."
+          },
+          "query": {
+            "type": "string",
+            "maxLength": 200,
+            "description": "In place of keys: words of the item's name."
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 20,
+            "description": "With query: the most to answer. 8 when left out."
+          },
+          "unattended": {
+            "type": "boolean",
+            "description": "Filled in by the Agent for a run that nobody is in. Leave it out."
+          }
+        },
+        "additionalProperties": false
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "kind": {
+                  "type": "string"
+                },
+                "detail": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "key",
+                "title",
+                "kind"
+              ]
+            }
+          }
+        },
+        "required": [
+          "items"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    }
+  ],
+  "launcher": {
+    "commands": [
+      {
+        "id": "fill",
+        "title": "Write down a fill-up",
+        "subtitle": "What the odometer shows, how much went in and what it cost",
+        "icon": "plus",
+        "keywords": [
+          "fuel",
+          "petrol",
+          "diesel",
+          "gas",
+          "charge",
+          "refuel",
+          "mileage",
+          "car",
+          "scooter",
+          "bike"
+        ],
+        "mode": "run",
+        "action": "vehicles.fill.v1",
+        "arguments": [
+          {
+            "name": "odometer",
+            "title": "Odometer",
+            "required": true
+          },
+          {
+            "name": "amount",
+            "title": "How much",
+            "required": true
+          },
+          {
+            "name": "cost",
+            "title": "Cost"
+          }
+        ]
+      }
+    ]
+  },
+  "widgets": [
+    {
+      "id": "next",
+      "title": "Runs out next",
+      "description": "Insurance, pollution check, road tax and service, next first",
+      "action": "vehicles.widget.next.v1",
+      "sizes": [
+        "s",
+        "m",
+        "l"
+      ],
+      "defaultSize": "m",
+      "refreshSec": 3600,
+      "placements": [
+        "sidebar",
+        "dashboard"
+      ],
+      "detail": {
+        "view": "main"
+      },
+      "privacy": "private",
+      "preview": {
+        "kind": "list",
+        "title": "Runs out next",
+        "subtitle": "coming up",
+        "glance": {
+          "icon": "cal",
+          "text": "1 due or soon"
+        },
+        "items": [
+          {
+            "title": "Pollution check",
+            "subtitle": "12 days left · 5 Jan",
+            "icon": "warn"
+          },
+          {
+            "title": "Insurance",
+            "subtitle": "84 days left · 18 Mar",
+            "icon": "cal"
+          },
+          {
+            "title": "Next service",
+            "subtitle": "2,140 km left · at 30,000 km",
+            "icon": "cal"
+          }
+        ]
+      }
+    }
+  ],
+  "capabilities": [
+    {
+      "id": "storage.kv",
+      "reason": "Keep what you write down about your vehicles on this device"
+    }
+  ],
+  "roles": [
+    "desktop",
+    "server"
+  ],
+  "minHost": "0.1.0"
+}

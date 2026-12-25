@@ -110,6 +110,14 @@ describe("a call made again", () => {
 });
 
 describe("a file that cannot take a row", () => {
+  it("comes with the next try when the file is empty only while somebody saves it", async () => {
+    const t = setup("Time,Value,Page\r\n"), all = t.text() ?? "";
+    t.host.put("Rates.csv", "");
+    t.host.after = (op) => { if (op === "read") t.host.put("Rates.csv", all); };
+    expect((await t.add([ONE])).answer).toMatchObject({ added: 0, why: "changed", wait: true });
+    expect((await t.add([ONE])).answer).toMatchObject({ added: 1 });
+  });
+
   it("says why and whether to wait, and writes nothing", async () => {
     const now = 10 * 86_400_000, text = "Time,Value,Page\n";
     const cases: [Parameters<ReturnType<typeof setup>["add"]>[1], (h: FakeHost) => void, string, boolean][] = [
@@ -171,6 +179,16 @@ describe("who may add to a table", () => {
     const t = setup("Time,Value,Page\n"), h = createTestHostFor(t.host, { [FILE_PREFIX + pathKey("Rates.csv")]: { path: "Rates.csv", at: 1, unsaved: 2 } });
     expect(await h.run(worker, "tables.append.v1", { path: "Rates.csv", columns: COLUMNS, rows: [ONE] })).toMatchObject({ added: 0, why: "unsaved", wait: true });
     expect(t.text()).toBe("Time,Value,Page\n");
+  });
+
+  it("says that the workspace has no folder, and not that this computer refused", async () => {
+    const t = setup("Time,Value,Page\n"), h = createTestHostFor(t.host);
+    t.host.fault = () => { throw Object.assign(new Error("no folder is available for this app"), { code: "forbidden", detail: { reason: "no_workspace_folder" } }); };
+    expect(await h.run(worker, "tables.create.v1", { name: "Rates", columns: COLUMNS })).toEqual({ path: "", why: "noFolder", words: "This workspace has no folder to save in yet." });
+    expect(await h.run(worker, "tables.append.v1", { path: "Rates.csv", columns: COLUMNS, rows: [ONE] })).toEqual({ added: 0, why: "noFolder", words: "This workspace has no folder, so Mini can't reach Rates.csv.", wait: false });
+    expect(await h.run(worker, "tables.files.v1", undefined)).toEqual({ files: [], why: "noFolder" });
+    t.host.fault = () => { throw Object.assign(new Error("file: permission denied"), { code: "forbidden" }); };
+    expect(await h.run(worker, "tables.create.v1", { name: "Rates", columns: COLUMNS })).toMatchObject({ path: "", why: "readOnly" });
   });
 
   it("lists the CSV tables to choose from by name, without what is in them", async () => {

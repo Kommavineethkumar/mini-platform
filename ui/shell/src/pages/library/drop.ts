@@ -56,7 +56,7 @@ function carriesLocalFile(dt: DataLike): boolean {
 export function readDrop(dt: DataLike | null | undefined): DropResult {
   if (!dt) return { kind: "none" };
   if (current.value.kind === "remote" && carriesLocalFile(dt)) return { kind: "remote-unsupported" };
-  const file = dt.files && dt.files.length ? dt.files[0] : undefined;
+  const file = dt.files?.length ? dt.files[0] : undefined;
   const native = file && typeof (file as File & { path?: unknown }).path === "string" ? (file as File & { path: string }).path : "";
   if (native && file) return { kind: "path", path: native, file };
   // The engine's File, when the drop carries one beside the path, gives the dialog the file's name and size (LIB-05).

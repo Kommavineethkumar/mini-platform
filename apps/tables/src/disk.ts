@@ -19,7 +19,8 @@ export interface Disk {
   /** Makes a file that is not there yet, and fails when it is. */
   create(path: string, bytes: Uint8Array): Promise<void>;
   append(path: string, bytes: Uint8Array): Promise<void>;
-  rename(from: string, to: string, overwrite: boolean): Promise<void>;
+  /** `was` is what `stat` said when the file at `to` was read: the host replaces it only while that still holds. */
+  rename(from: string, to: string, overwrite: boolean, was?: { size?: number; mtime?: number }): Promise<void>;
   remove(path: string): Promise<void>;
 }
 
@@ -88,6 +89,14 @@ const codeOf = (e: unknown): string => { const c = (e as { code?: unknown } | nu
 const wordsOf = (e: unknown): string => { const m = (e as { message?: unknown } | null)?.message; return typeof m === "string" ? m : String(e); };
 
 /** Which kind of failure the host's answer is. Its codes first; the operating system's own words (macOS, Linux, Windows) where the code says no more. */
+/** The workspace has no folder. The host says "forbidden" for this too, which would read as a folder this computer keeps closed. */
+export const isNoFolder = (e: unknown): boolean => {
+  const d = (e as { detail?: { reason?: unknown; detail?: { reason?: unknown } } } | null)?.detail;
+  return d?.reason === "no_workspace_folder" || d?.detail?.reason === "no_workspace_folder" || /workspace has no folder/i.test(String((e as { message?: unknown } | null)?.message ?? ""));
+};
+/** Words for a save with nowhere to go: who shows them offers to set up a folder, and saves once there is one. */
+export const NO_FOLDER = "This workspace has no folder to save in yet.";
+
 export function refusalOf(e: unknown): Refusal {
   const code = codeOf(e), said = wordsOf(e);
   if (code === "capability_not_granted" || code === "capability_not_declared") return "taken";
@@ -134,11 +143,13 @@ export async function replaceFile(disk: Disk, path: string, was: Uint8Array, nex
     const again = await disk.stat(path);
     if (!again.exists || again.kind !== "file" || again.size !== st.size || again.mtime !== st.mtime) { await sweep(disk, temp); return no(again.exists ? "changed" : "gone"); }
     put = true;
-    await disk.rename(temp, path, true);
+    await disk.rename(temp, path, true, { size: st.size, mtime: st.mtime });
     const now = await disk.stat(path);
     return { ok: true, stamp: { size: now.size, mtime: now.mtime } };
   } catch (e) {
     if (!put) return no(refusalOf(e), e);
+    // The host looked once more, with nothing in between, and somebody had saved it.
+    if ((e as { detail?: { reason?: unknown } } | null)?.detail?.reason === "changed") { await sweep(disk, temp); return no("changed", e); }
     // The answer to the rename was lost or refused: look at the file itself before saying anything about it.
     try {
       if (await holds(disk, path, next)) { const now = await disk.stat(path); return { ok: true, stamp: { size: now.size, mtime: now.mtime } }; }

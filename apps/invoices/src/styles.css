@@ -1,0 +1,124 @@
+html, body, #app { height: 100%; }
+body { margin: 0; overflow: hidden; background: var(--ground); }
+.boot-error { margin: var(--sp-6); max-width: 420px; color: var(--muted); }
+
+/* One centred column; the paper gets its own width beside nothing else. */
+.page { container: page / inline-size; box-sizing: border-box; height: 100%; overflow-y: auto; scroll-padding-block: var(--sp-6) calc(3 * var(--hit-lg)); color: var(--ink); font-size: var(--fs-body); }
+:where(.page, .mini-dialog) :where(p, h2, h3, ul) { margin: 0; padding: 0; }
+:where(.page, .mini-dialog) :where(b) { font-weight: var(--fw-semibold); }
+.page ul, .people { list-style: none; }
+.column { display: flex; flex-direction: column; gap: var(--sp-4); box-sizing: border-box; width: 100%; max-width: 720px; min-height: 100%; margin: 0 auto; padding: var(--sp-5) var(--sp-4) var(--sp-12); }
+.column > * { flex-shrink: 0; }
+.paper-column { max-width: 860px; }
+.grow { flex: 1; min-width: 0; }
+.plain { font-size: var(--fs-sm); text-wrap: pretty; }
+.money { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.money[data-over] { color: var(--muted); text-decoration: line-through; }
+
+/* ---------------------------------------------------------------- the list */
+.head { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--sp-2); }
+.sum { flex: 1 1 120px; min-width: 0; display: grid; gap: var(--sp-05); color: var(--muted); }
+.waits { color: var(--ink); font-size: var(--fs-head); font-weight: var(--fw-semibold); line-height: var(--lh-tight); letter-spacing: var(--track-head); text-wrap: balance; }
+[data-late] { color: var(--danger-ink); }
+.groups { display: flex; flex-direction: column; gap: var(--sp-5); }
+.group { color: var(--muted); font-size: var(--fs-meta); font-weight: var(--fw-semibold); letter-spacing: .01em; }
+.page .group { padding-bottom: var(--sp-15); }
+.group[data-now] { color: var(--ink); }
+.card { border-radius: var(--c-card-r, var(--r-lg)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); overflow: hidden; }
+/* A row on its way to another card (the kit's useListMotion lifts it) is not cut off by the edge of the one it goes to. */
+.card:has(> li[style*="z-index"]) { overflow: visible; }
+.card > :not(:first-child) { border-top: 1px solid var(--hair-0); }
+.card .mini-lr, .card .mini-lr-main { border-radius: 0; }
+.card .mini-lr-main { padding-block: var(--sp-2); }
+/* The amounts stand in one line at the end of every row, and Paid never waits for a hover. The row's button reaches under them. */
+.card .mini-lr[data-actions] { position: relative; padding-inline-end: var(--sp-3); }
+.card .mini-lr-actions { gap: var(--sp-3); opacity: 1; }
+.card .mini-lr[data-actions] > .mini-lr-main::after { content: ""; position: absolute; inset: 0; }
+.card .mini-lr-actions > [data-col] { position: relative; }
+.card .mini-lr-actions .money { text-align: end; font-weight: var(--fw-medium); }
+.fact { display: inline-block; max-width: 100%; }
+
+/* ---------------------------------------------------------------- one invoice */
+.page-head { display: flex; align-items: flex-start; gap: var(--sp-2); }
+.page-head > .ib { margin-inline-start: calc(-1 * var(--sp-15)); }
+.page-name { flex: 1; min-width: 0; display: grid; gap: var(--sp-05); }
+.page-name h2 { font-size: var(--fs-head); font-weight: var(--fw-semibold); line-height: var(--icon-hit); letter-spacing: var(--track-head); overflow-wrap: anywhere; outline: none; }
+.page-name h2 .muted { font-weight: var(--fw-regular); }
+.acts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
+.lacks { display: flex; flex-wrap: wrap; gap: var(--sp-1) var(--sp-2); padding: var(--sp-25) var(--sp-3); border-radius: var(--r-md); background: var(--fill2); }
+.note-line { font-size: var(--fs-sm); }
+/* The paper is white in every theme; its edge is the app's. */
+.paper-edge { overflow: hidden; border-radius: var(--r-md); box-shadow: var(--card-shadow), 0 0 0 1px var(--hair); }
+.payments .card > li { display: flex; align-items: center; gap: var(--sp-3); min-height: max(40px, var(--row)); padding-inline: var(--sp-3) var(--sp-2); }
+
+/* The paper laid out once to be measured, before it prints. */
+.measure { position: absolute; top: 0; left: 0; visibility: hidden; pointer-events: none; }
+
+/* ---------------------------------------------------------------- the form */
+.editor { padding-bottom: 0; }
+.editor > form { flex: 1; display: flex; flex-direction: column; gap: var(--sp-6); }
+.editor section { display: grid; gap: var(--sp-3); justify-items: start; }
+.editor section > * { width: 100%; box-sizing: border-box; }
+.line-acts > .btn { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+.editor section > .btn { width: auto; }
+.editor h3 { font-size: var(--fs-title); font-weight: var(--fw-semibold); }
+/* The fold's own padding goes outside, so it and its fields line up with the others. */
+.editor .mini-disc, .fields > .mini-disc { margin-inline: calc(-1 * var(--sp-2)); }
+.who { display: grid; gap: var(--sp-3); }
+.who-name { display: grid; align-content: start; gap: var(--sp-3); min-width: 0; }
+.lines { display: grid; gap: var(--sp-2); }
+.lines ul { display: grid; gap: var(--sp-3); }
+.line { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(5em, auto) var(--icon-hit); align-items: start; gap: var(--sp-2); }
+.line > :first-child { grid-column: 1 / -1; }
+.line-sum { min-height: var(--field-h); display: grid; align-content: center; text-align: end; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.line > .ib { margin-top: calc((var(--field-h) - var(--icon-hit)) / 2); }
+.line-head { display: none; }
+.line-acts { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
+/* Narrow: the quantity and the price stand under the words, with the sign between them that says what they do. */
+.line > :nth-child(3) { position: relative; margin-inline-start: var(--sp-2); }
+.line > :nth-child(3)::before { content: "×"; position: absolute; inset-inline-end: calc(100% + var(--sp-05)); top: 0; line-height: var(--field-h); color: var(--muted); }
+.three, .pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, calc(140px * var(--text-scale, 1))), 1fr)); align-items: start; gap: var(--sp-3); }
+.rate, .off { display: grid; grid-template-columns: minmax(0, 1fr) 96px; align-items: start; gap: var(--sp-3); }
+/* The choice stands beside the box, under the height of its label. */
+.off > .mini-seg { margin-top: calc(var(--fs-sm) * 1.45 + var(--sp-15)); }
+.unit { padding-inline-end: var(--sp-2); color: var(--muted); }
+/* The total and Save stay in reach under a long invoice. */
+.save-bar { position: sticky; bottom: 0; z-index: var(--z-sticky, 1); display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--sp-2); margin: auto calc(-1 * var(--sp-4)) 0; padding: var(--sp-3) var(--sp-4) calc(var(--sp-3) + var(--safe-bottom, 0px)); border-top: 1px solid var(--hair); background: var(--ground); }
+/* Messages stand above it. */
+.page:has(.save-bar) { --toast-bottom: calc(var(--hit-lg) + var(--sp-12)); }
+.save-bar > .mini-error-note { flex: 1 1 100%; }
+.total { flex: 1; display: grid; gap: var(--sp-05); min-width: 0; }
+.total-name { color: var(--muted); font-size: var(--fs-meta); }
+.total > b { font-size: var(--fs-lead); }
+
+/* ---------------------------------------------------------------- dialogs */
+.fields { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-35); }
+.logo { display: flex; flex-wrap: wrap; align-items: end; gap: var(--sp-2) var(--sp-3); }
+/* A logo is made for paper, so it is shown on the paper's own white. */
+.logo > img { max-width: 160px; max-height: 56px; padding: var(--sp-15); border-radius: var(--r-sm); box-shadow: 0 0 0 1px var(--hair); background: white; } /* style-ok: ink on paper */
+.bad { flex: 1 1 100%; color: var(--danger-ink); font-size: var(--fs-sm); }
+.people { display: grid; }
+.person { display: flex; align-items: center; gap: var(--sp-3); padding-block: var(--sp-2); }
+.person + .person { border-top: 1px solid var(--hair-0); }
+.person > div { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.person p { font-size: var(--fs-sm); }
+.year-pick { display: flex; flex-wrap: wrap; align-items: end; gap: var(--sp-3); }
+.year { display: grid; gap: var(--sp-4); min-height: 96px; align-content: start; }
+.year table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.year caption { padding-bottom: var(--sp-1); color: var(--muted); font-size: var(--fs-sm); text-align: start; }
+.year :is(th, td) { padding: var(--sp-1) 0; font-weight: var(--fw-regular); text-align: start; }
+.year td { text-align: end; white-space: nowrap; }
+.year .in-all > * { border-top: 1px solid var(--hair); font-weight: var(--fw-semibold); }
+
+@container page (min-width: 560px) {
+  .column { padding-inline: var(--sp-5); }
+  .save-bar { margin-inline: calc(-1 * var(--sp-5)); padding-inline: var(--sp-5); }
+  .who { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .line { grid-template-columns: minmax(0, 1fr) 76px 104px minmax(84px, auto) var(--icon-hit); }
+  .line > :first-child { grid-column: auto; }
+  .line > :nth-child(3) { margin: 0; }
+  .line > :nth-child(3)::before { display: none; }
+  .card .mini-lr-actions .money { min-width: 5.5em; }
+  .line-head { display: grid; color: var(--muted); font-size: var(--fs-sm); }
+  .line-head > :nth-child(4) { text-align: end; }
+}

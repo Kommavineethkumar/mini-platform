@@ -48,3 +48,29 @@ describe("readBesideViews", () => {
     expect(readBesideViews({ views: [NOTE, { ...NOTE, itemId: "i9" }, PAGE, { ...PAGE, itemId: "i8" }] })).toEqual([NOTE, PAGE]);
   });
 });
+
+const TASK = { kind: "item", itemId: "i3", title: "Call the plumber", item: { kind: "task", id: "t_1", title: "Call the plumber" } };
+
+describe("a thing another app has open", () => {
+  it("is read by its kind, ids and title, once, with nothing extra on it", () => {
+    const wordy = { ...TASK, itemId: "i4", item: { ...TASK.item, quote: "words", place: { workspace: "w" } } };
+    expect(readBesideViews({ views: [wordy, TASK, { ...TASK, item: { kind: "page", url: "https://example.com" } }, { ...TASK, item: null }] })).toEqual([{ ...TASK, itemId: "i4" }]);
+  });
+
+  it("is told with `besideItem`: a change only, no words of it, and none when it is taken back", async () => {
+    const { shell, mini } = await start();
+    const told = () => shell.fromApp.filter((m) => m.type === "beside.item").map((m) => m.item);
+    mini.ui.besideItem(null);
+    const back = mini.ui.besideItem({ kind: "task", id: "t_1", title: "Call the plumber", quote: "words" });
+    mini.ui.besideItem({ kind: "task", id: "t_1", title: "Call the plumber" });
+    await tick();
+    expect(told()).toEqual([TASK.item]);
+    mini.ui.besideItem({ kind: "task", id: "t_2" });
+    back(); // it speaks of another one by now
+    await tick();
+    expect(told()).toEqual([TASK.item, { kind: "task", id: "t_2" }]);
+    mini.ui.besideItem(null);
+    await tick();
+    expect(told().at(-1)).toBeNull();
+  });
+});

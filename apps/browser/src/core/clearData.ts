@@ -1,4 +1,4 @@
-// Clear browsing data (PAR10): what the person chose, turned into the host's `data.clear` arguments (CONTRACT § 3.1.1), and
+// Clear cookies and site data (PAR10): what the person chose, turned into the host's `data.clear` arguments (CONTRACT § 3.1.1), and
 // the engine's answer turned into plain words. No calls here: clearData.ts and ui/ClearData.tsx make them.
 import { rangeStart, type HistoryRange } from "./history";
 

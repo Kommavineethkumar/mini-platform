@@ -6,6 +6,7 @@
 .notes .run-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
 .notes .run-sub { flex: 99 1 180px; min-width: 0; color: var(--muted); font-size: var(--fs-sm); }
 /* Beside the words they sit at the right; on a row of their own (a narrow note) Run starts at the block's left edge. */
+.notes.compact .run-sub { flex-basis: 150px; }
 .notes .run-actions { flex: 1 0 auto; display: flex; align-items: center; gap: var(--sp-15); }
 .notes .run-actions > .ib { margin-left: auto; }
 .notes .run-status { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); min-height: 18px; color: var(--ink2); font-size: var(--fs-sm); }

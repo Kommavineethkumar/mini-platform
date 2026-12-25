@@ -37,10 +37,11 @@ beforeEach(() => {
 });
 afterEach(() => { vi.restoreAllMocks(); render(null, root); store?.dispose(); store = undefined; modal.value = null; H.aud = {}; audience.value = {}; (document.activeElement as HTMLElement | null)?.blur?.(); vi.useRealTimers(); });
 
-const mount = async (o: { team?: boolean } = {}) => {
+const mount = async (o: { team?: boolean; checkins?: boolean } = {}) => {
   vi.spyOn(Store.prototype, "orgWorkspace").mockReturnValue(o.team !== false);
-  const m = await mountLab(root, { host: labHost([decl(SCHEDULE_APP, BRIEFING_SOURCES.meetings.widget)], { answers } as never) });
-  store = m.store; await settle(); return m;
+  const host = labHost([decl(SCHEDULE_APP, BRIEFING_SOURCES.meetings.widget), ...(o.checkins ? [decl("dev.mini.checkin", "latest")] : [])], { answers } as never);
+  const m = await mountLab(root, { host });
+  store = m.store; await settle(); return { ...m, host };
 };
 const must = <T,>(v: T | null | undefined, what = "that"): T => { if (v === null || v === undefined) throw new Error(`no ${what}`); return v; };
 const now = async (f: () => void) => { await act(async () => f()); await settle(); };
@@ -218,6 +219,15 @@ it("other days end the turns handed over, and the sheet says so first; a removed
   expect(lines()).toEqual(["Support: Sam, for Ben, until Monday, then Cleo"]);
 });
 
+it("offline: Undo brings a removed one back, though its removal has not been sent", async () => {
+  put("c", "Support", ["ben", "cleo"]);
+  await mount();
+  await now(() => { room.status = "offline"; room.say("status"); });
+  await press("More for Support"); await item("Remove for everyone");
+  await press("Undo");
+  expect(room.get(dutyId("c"))?.value).toMatchObject({ title: "Support" });
+});
+
 it("who is away: one quiet line, and by the duty when the name can only be theirs", async () => {
   answers["schedule.events.list.v1"] = { events: [], away: [{ person: "Ben", from: "2026-01-13", to: "2026-01-18", cover: "Sam" }, { person: "Rico", from: "2026-01-14", to: "2026-01-14" }] };
   put("c", "Support", ["ben", "cleo", "me"]);
@@ -226,6 +236,26 @@ it("who is away: one quiet line, and by the duty when the name can only be their
   expect(card()?.querySelector(".du-note")?.textContent).toBe("Ben is away until Monday.Hand it to Sam");
   await press("Hand this turn of Support to Sam");
   expect([lines(), card()?.querySelector(".du-note")]).toEqual([["Support: Sam, for Ben, until Monday, then Cleo"], null]);
+});
+
+it("who has the work of somebody who is away, in a line that leads to Check-ins, which is asked for nobody else", async () => {
+  answers["schedule.events.list.v1"] = { events: [], away: [{ person: "Ben", from: "2026-01-13", to: "2026-01-18" }] };
+  answers["checkin.handovers.list.v1"] = { known: true, handovers: [{ name: "Ben", back: "2026-01-19", lines: [{ text: "Book the room", state: "has", who: "Asha", yours: true }, { text: "Pay the invoice", state: "nobody" }] }, { name: "Cleo", back: "2026-01-30", lines: [{ text: "Plan", state: "nobody" }] }] };
+  const { host } = await mount({ checkins: true });
+  const work = () => [...(card()?.querySelectorAll<HTMLElement>(".du-handed button") ?? [])];
+  expect(work().map((b) => b.textContent)).toEqual(["Ben’s work: 1 with you, 1 with nobody"]);
+  await now(() => must(work()[0]).click());
+  expect(host.opened.at(-1)).toMatchObject({ app: "dev.mini.checkin", view: "main" });
+});
+
+it("asks Check-ins nothing while nobody is away, or where it is not installed", async () => {
+  answers["checkin.handovers.list.v1"] = { known: true, handovers: [{ name: "Ben", back: "2026-01-19", lines: [{ text: "Plan", state: "nobody" }] }] };
+  const asked = (h: { reads: { action: string }[] }) => h.reads.filter((r) => r.action === "checkin.handovers.list.v1").length;
+  answers["schedule.events.list.v1"] = { events: [], away: [] };
+  expect(asked((await mount({ checkins: true })).host)).toBe(0);
+  await act(async () => { render(null, root); }); store?.dispose();
+  answers["schedule.events.list.v1"] = { events: [], away: [{ person: "Ben", from: "2026-01-13", to: "2026-01-18" }] };
+  expect([asked((await mount()).host), card()?.querySelector(".du-handed")]).toEqual([0, null]);
 });
 
 const notes = () => [...(card()?.querySelectorAll<HTMLElement>(".du-note") ?? [])].map((l) => l.textContent);

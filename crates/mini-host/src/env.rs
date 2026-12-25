@@ -67,13 +67,13 @@ impl HostEnv for HostEnvImpl {
             }
             return self.state.team_folder(&context.workspace).ok().flatten().map(PathBuf::from);
         }
-        let ws = self.state.store.workspace_get(&context.workspace).ok().flatten()?;
+        let ws = self.state.cached_workspace(&context.workspace).ok().flatten()?;
         ws.folder.map(PathBuf::from)
     }
 
     fn personal_workspace_unbound(&self, context: &Context) -> bool {
         mini_contract::is_personal_workspace_id(&context.workspace)
-            && matches!(self.state.store.workspace_get(&context.workspace), Ok(Some(ws)) if ws.folder.is_none())
+            && matches!(self.state.cached_workspace(&context.workspace), Ok(Some(ws)) if ws.folder.is_none())
     }
 
     fn downloads_dir(&self) -> Option<PathBuf> {
@@ -99,6 +99,21 @@ impl HostEnv for HostEnvImpl {
 
     fn kv_get_many(&self, namespace: &str, keys: &[String]) -> MiniResult<std::collections::HashMap<String, Value>> {
         self.state.store.kv_get_many(namespace, keys)
+    }
+
+    fn try_kv_get_cached(&self, namespace: &str, key: &str) -> Option<Option<Value>> {
+        self.state
+            .store
+            .try_kv_get_cached(namespace, key)
+            .map(|opt| opt.map(|arc| (*arc).clone()))
+    }
+
+    fn try_kv_get_many_cached(
+        &self,
+        namespace: &str,
+        keys: &[&str],
+    ) -> Option<serde_json::Map<String, Value>> {
+        self.state.store.try_kv_get_many_cached(namespace, keys)
     }
 
     fn kv_get_prefix(&self, namespace: &str, prefix: &str) -> MiniResult<Vec<(String, Value)>> {
@@ -200,7 +215,7 @@ impl HostEnv for HostEnvImpl {
             let registration: crate::acp_registration::Registration = serde_json::from_value(row)
                 .map_err(|_| MiniError::internal("Invalid local model registration."))?;
             if !registration.allow_turns {
-                return Err(MiniError::invalid("Enable this runtime for model use in Settings → Models."));
+                return Err(MiniError::invalid("Enable this runtime for model use in Settings › Agent › Models."));
             }
             // Claude Code's login is on this computer, not in a workspace, so every organisation's list counts.
             let accounts = if registration.protocol() == crate::acp_registration::Protocol::Claude {
@@ -270,16 +285,16 @@ impl HostEnv for HostEnvImpl {
             }
             args["onlyTo"] = serde_json::json!(servers.as_slice());
         }
-        if self.lend.as_ref().is_some_and(|l| l.covers(&actor, &app_id, &capability, &op)) {
+        if self.lend.as_ref().is_some_and(|l| l.covers(&actor, &app_id, &capability, &op, &args)) {
             return Box::pin(async move { caps::call_lent(&state, actor, app_id, context, &capability, &op, args).await });
         }
         Box::pin(async move { caps::call(&state, actor, app_id, Some(context), &capability, &op, args).await })
     }
 
     fn app_settings(&self, app_id: &str, context: &Context) -> MiniResult<Value> {
-        let app = match apps::visible_app(&self.state, context, app_id)? {
+        let app = match apps::visible_app_arc(&self.state, context, app_id)? {
             Some(a) => a,
-            None => match apps::find_app(&self.state, app_id)? {
+            None => match apps::find_app_arc(&self.state, app_id)? {
                 Some(a) => a,
                 None => return Ok(Value::Null),
             },
@@ -289,7 +304,8 @@ impl HostEnv for HostEnvImpl {
 
     fn org_policy(&self, context: &Context) -> Value {
         // The published areas, plus the gateway providers of the org's portal gateway when it is on (`ModelCap` merges them).
-        crate::portal_gateway::augment(&self.state, context, crate::policy::areas_value(&crate::policy::effective(&self.state, context)))
+        let eff = crate::policy::effective_arc(&self.state, context);
+        crate::portal_gateway::augment(&self.state, context, crate::policy::areas_value(&eff))
     }
 
     fn widget_push(&self, app_id: &str, context: &Context, widget: &str, input: &Value, data: Value) -> MiniResult<Value> {
@@ -322,22 +338,37 @@ pub(crate) fn known_downloads_dir() -> Option<PathBuf> {
 /// Like [`list_actions`], plus the "connect" action of every MCP server that is set up but not started. Only the
 /// Agent app asks for these (see `McpHub::connect_actions`); everything else lists without them.
 pub fn list_actions_with_connect(state: &S, ctx: &Context) -> MiniResult<Vec<ActionInfo>> {
-    let mut out = list_actions(state, ctx)?;
+    let mut out = list_actions(state, ctx, Wanted::default())?;
     out.extend(state.mcp.connect_actions(state));
     Ok(out)
 }
 
-pub fn list_actions(state: &S, ctx: &Context) -> MiniResult<Vec<ActionInfo>> {
+/// Which actions a caller asks for. The whole list with every action's schema is a couple of megabytes, so a caller that only
+/// needs to know whether an action or an app is there names it (`GET /actions?ids=a,b&apps=c`). Neither named: every action.
+#[derive(Default)]
+pub struct Wanted<'a> {
+    pub ids: Option<&'a str>,
+    pub apps: Option<&'a str>,
+}
+
+impl Wanted<'_> {
+    fn has(&self, app: &str, id: &str) -> bool {
+        let named = |list: Option<&str>, it: &str| list.is_some_and(|l| l.split(',').any(|x| x == it));
+        (self.ids.is_none() && self.apps.is_none()) || named(self.ids, id) || named(self.apps, app)
+    }
+}
+
+pub fn list_actions(state: &S, ctx: &Context, wanted: Wanted<'_>) -> MiniResult<Vec<ActionInfo>> {
     let mut out = Vec::new();
     for app in apps::visible_apps(state, ctx)? {
         if !app.enabled {
             continue;
         }
-        for def in &app.manifest.actions {
+        for def in app.manifest.actions.iter().filter(|a| wanted.has(&app.id, &a.id)) {
             out.push(ActionInfo { app_id: app.id.clone(), app_name: app.manifest.name.clone(), def: def.clone() });
         }
     }
-    out.extend(state.mcp.actions(state));
+    out.extend(state.mcp.actions(state).into_iter().filter(|a| wanted.has(&a.app_id, &a.def.id)));
     Ok(out)
 }
 
@@ -372,11 +403,12 @@ pub struct HostGateway {
 }
 
 impl ActionGateway for HostGateway {
-    fn list_actions(&self, _actor: Actor) -> BoxFuture<'static, MiniResult<Vec<ActionInfo>>> {
+    fn list_actions(&self, actor: Actor) -> BoxFuture<'static, MiniResult<Vec<ActionInfo>>> {
         let state = self.state.clone();
         Box::pin(async move {
             let ctx = state.current_context()?;
-            list_actions(&state, &ctx)
+            let actions = list_actions(&state, &ctx, Wanted::default())?;
+            if actor.is_agentic() { crate::app_limits::offered(&state, actions) } else { Ok(actions) }
         })
     }
 

@@ -1,8 +1,9 @@
 // A card asked for in words about picked parts: what the agent is told, and that only pieces of those parts can come back.
 import { expect, it } from "vitest";
 import { MAX_PIECES, askedCard, cardAsk, parsePieces, piecesScript, type Piece } from "./cardAsk";
+import { runScript } from "./testScript";
 
-const run = (s: string): unknown => (0, eval)(s);
+const run = (s: string): unknown => runScript(s);
 const shown = () => { Element.prototype.getBoundingClientRect = () => ({ left: 0, top: 0, width: 50, height: 20, right: 50, bottom: 20, x: 0, y: 0, toJSON: () => ({}) }); };
 const pieces: Piece[] = [{ path: "#s", of: 1, whole: true, says: "241/4 38.2 overs" }, { path: "#score", of: 1, whole: false, says: "241/4" }, { path: "#overs", of: 1, whole: false, says: "38.2 overs" }];
 

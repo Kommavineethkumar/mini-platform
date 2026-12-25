@@ -51,7 +51,7 @@ export function usePassOnLab(): boolean {
 }
 
 export const PASS_TASK = "pass:";
-export const LAB_OFF = "This came from words you turned into an event here. Turn on “Turn words into a task, event or card” in Settings › Labs to go to them.";
+export const LAB_OFF = "This came from words you turned into an event here. Turn on “Turn words into a task, event or card” in Settings › Advanced › Labs to go to them.";
 
 /**
  * `{ task: "<what>:<id>" }` in the view params: another app opens the Reader for something the Reader gave it (Schedule, for an

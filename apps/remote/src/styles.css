@@ -99,6 +99,9 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px
 /* A group has its own quiet fill; one button alone is only itself, not a button inside a second box. */
 .live:has(> :nth-child(2)) { padding: var(--sp-05); border-radius: var(--r-xl); background: var(--fill); }
 .live-main { color: var(--tint, var(--ink)); }
+.keep-offer { flex: none; animation: remote-in var(--dur-base) var(--ease); }
+.keep-row { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); padding: 0 var(--sp-1) var(--sp-15); font-size: var(--fs-sm); }
+.keep-row > .muted { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .mini-bar { width: 42px; height: 4px; border-radius: var(--r-2xs); background: var(--fill2); overflow: hidden; }
 .mini-bar > span { display: block; height: 100%; background: var(--tint, var(--progress)); }
 
@@ -141,7 +144,6 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px
 .sheet-desc { width: 100%; font-size: var(--fs-sm); }
 .sheet-fields { display: flex; flex-direction: column; gap: var(--sp-2); }
 .sheet.compact .sheet-fields { flex-direction: row; align-items: center; }
-.sheet.compact .field-label { display: none; }
 .sheet.compact input, .sheet.compact select { min-height: var(--icon-hit); height: var(--icon-hit); width: 150px; }
 .sheet-confirm { margin: 0; color: var(--warn-ink); font-weight: var(--fw-medium); }
 .sheet-actions { display: flex; gap: var(--sp-15); justify-content: flex-end; }
@@ -149,6 +151,7 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px
 .field { display: flex; flex-direction: column; gap: var(--sp-1); min-width: 0; }
 .field.inline { flex-direction: row; align-items: center; justify-content: space-between; gap: var(--sp-25); }
 .field-label { font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--ink); }
+.sheet.compact .field-label { display: none; }
 /* A label that writes its words straight above the field reads like .field-label; the field keeps its own size. */
 label.field:not(:has(> .field-label)) { font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--ink); }
 :where(label.field:not(:has(> .field-label))) > :is(select, textarea) { font-size: var(--field-fs); font-weight: var(--fw-regular); }
@@ -255,6 +258,7 @@ textarea { resize: vertical; min-height: 64px; }
 .ask { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-15) var(--sp-15) var(--sp-15) var(--sp-25); border-radius: var(--r-xl); background: var(--agent-wash); color: var(--agent-ink); }
 .ask input { flex: 1; background: var(--field); }
 .actions { display: flex; flex-direction: column; gap: var(--sp-2); }
+.act-all { align-self: flex-start; margin-top: var(--sp-1); }
 .act-none { margin: 0; padding: var(--sp-1) var(--sp-2); }
 .star { width: 28px; height: 28px; border: 0; border-radius: var(--r-md); background: none; color: var(--muted); display: inline-flex; align-items: center; justify-content: center; flex: none; }
 @media (hover: hover) { .star:hover { background: var(--hover); color: var(--ink); } }
@@ -262,12 +266,13 @@ textarea { resize: vertical; min-height: 64px; }
 .star.on { color: var(--agent); }
 .star.on svg { fill: currentColor; }
 .stepper { display: inline-flex; align-items: center; gap: var(--sp-05); background: var(--fill); border-radius: var(--c-seg-r, var(--r-md)); padding: var(--sp-05); }
-.stepper button { width: 26px; height: var(--icon-hit); border: 0; border-radius: var(--c-btn-r, var(--r-sm)); background: var(--c-btn-c, var(--tb-pill)); box-shadow: var(--c-btn-sh, var(--pill-shadow)); }
+.stepper button { display: inline-flex; align-items: center; justify-content: center; width: 26px; height: var(--icon-hit); border: 0; border-radius: var(--c-btn-r, var(--r-sm)); background: var(--c-btn-c, var(--tb-pill)); box-shadow: var(--c-btn-sh, var(--pill-shadow)); }
 @media (hover: hover) { .stepper button:hover { box-shadow: var(--c-btn-hov-sh, var(--hover-shadow)); } }
 .stepper button:active { background: var(--press); }
 .stepper .num { min-width: 32px; text-align: center; }
 .opt-row select, .opt-row input { max-width: min(180px, 45%); }
 .opt-row :is(select, input[type="text"]) { flex: 0 1 auto; }
+.opt-row .stepper input { height: var(--icon-hit); max-width: 9ch; padding: 0; border: 0; border-radius: var(--c-btn-r, var(--r-sm)); background: none; box-shadow: none; }
 
 .widget { display: flex; flex-direction: column; gap: var(--sp-15); }
 .widget-head { display: flex; flex-direction: column; }
@@ -333,11 +338,6 @@ textarea { resize: vertical; min-height: 64px; }
 .sys { display: flex; flex-wrap: wrap; gap: var(--sp-15); align-items: center; }
 .sys-label { flex-basis: 100%; margin-top: var(--sp-1); font-size: var(--fs-sm); }
 .sys.compact { flex-wrap: nowrap; flex: none; }
-.seg { display: inline-flex; padding: var(--sp-05); border-radius: var(--c-seg-r, var(--r-lg)); background: var(--c-seg-c, var(--fill2)); gap: var(--sp-05); flex: none; }
-.seg button { border: 0; background: none; height: var(--icon-hit); padding: 0 var(--sp-25); border-radius: var(--c-thumb-r, var(--r-md)); font-size: var(--fs-sm); }
-@media (hover: hover) { .seg button:not(.on):hover { background: var(--hover); } }
-.seg button:not(.on):active { background: var(--press); }
-.seg button.on { background: var(--tb-pill); box-shadow: var(--c-thumb-sh, var(--pill-shadow)); font-weight: var(--fw-semibold); }
 .actv { display: flex; flex-direction: column; gap: var(--sp-15); min-width: 0; }
 .actv.compact { flex-direction: row; align-items: center; flex: none; padding: var(--sp-05) var(--sp-1); border-radius: var(--r-xl); background: var(--fill); }
 .actv.compact .bar { width: 40px; }
@@ -368,6 +368,7 @@ textarea { resize: vertical; min-height: 64px; }
 .mobile .tb-btn.sm { min-height: 40px; height: 40px; }
 /* The pin and the plus and minus are as big for a thumb as the Run beside them. */
 .mobile .star { width: 40px; height: 40px; }
+.m-tabs button { flex: 1; min-height: 54px; border: 0; background: none; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--sp-05); font-size: var(--fs-meta); color: var(--muted); white-space: nowrap; }
 .mobile .stepper button { width: 40px; }
 .mobile .tb-btn.icon, .mobile .tb .mini-ib { width: 44px; }
 .mobile input, .mobile select, .mobile textarea { font-size: max(16px, var(--fs-body)); min-height: 44px; }
@@ -380,7 +381,6 @@ textarea { resize: vertical; min-height: 64px; }
 .m-strip .tb-left { max-width: 58%; }
 .m-strip .app-pill > svg:last-child { display: none; }
 .m-tabs { display: flex; border-top: 1px solid var(--hair); padding-bottom: var(--safe-bottom); background: var(--tb-bg); }
-.m-tabs button { flex: 1; min-height: 54px; border: 0; background: none; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--sp-05); font-size: var(--fs-meta); color: var(--muted); white-space: nowrap; }
 /* Inside the bar: past its edges the ring was cut by the screen. */
 .m-tabs button:focus-visible { outline-offset: -3px; border-radius: var(--r-md); }
 /* The open tab: the readable accent, a heavier word and a bar over it, so it is not told by its colour alone. */
@@ -393,6 +393,8 @@ textarea { resize: vertical; min-height: 64px; }
 .running .actv:not(:has(> :is(.actv-body, .actv-rows, .bar))) { flex-direction: row; align-items: center; flex-wrap: wrap; gap: var(--sp-2); }
 .running .actv:not(:has(> :is(.actv-body, .actv-rows, .bar))) .actv-main { flex: 1 1 160px; }
 .running .m-h, .set-timer .m-h { margin: 0; }
+/* What a reminder said is the whole point of its card, so it is never cut short. */
+.actv-title.went-t { white-space: normal; overflow-wrap: anywhere; }
 .running .actv-cd { color: var(--ink); font-size: var(--fs-title); font-weight: var(--fw-semibold); font-variant-numeric: tabular-nums; }
 .timer-lengths { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--sp-2); }
 .timer-lengths .tb-btn { justify-content: center; }
@@ -421,7 +423,7 @@ textarea { resize: vertical; min-height: 64px; }
 .keep-to > .tb-btn { flex: 1 1 auto; justify-content: center; }
 .keep-when { margin: 0; font-size: var(--fs-sm); color: var(--muted); }
 .keep-slot { flex-flow: row wrap; padding: var(--sp-25); border-radius: var(--r-lg); background: var(--fill2); }
-.keep-slot > .field { flex: 1 1 120px; }
+.keep-slot > .field { flex: 1 1 calc(120px * var(--text-scale, 1)); }
 .keep-slot > .field > input { width: 100%; }
 .keep-slot > .keep-to { flex: 1 1 100%; }
 .keep-said { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); padding: var(--sp-15) var(--sp-25); border-radius: var(--c-row-r, var(--r-lg)); background: var(--fill); font-size: var(--fs-sm); }
@@ -576,6 +578,7 @@ textarea { resize: vertical; min-height: 64px; }
 .ms-do { display: flex; justify-content: flex-end; gap: var(--sp-15); }
 .mt-here, .mt-line { margin: 0; font-size: var(--fs-sm); color: var(--muted); overflow-wrap: anywhere; }
 .mt-ask { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-15); margin-bottom: var(--sp-25); padding-bottom: var(--sp-25); border-bottom: 1px solid var(--line); }
+.mt-ask:has(+ .pp-said) { padding-bottom: 0; border-bottom: 0; }
 .mt-ask > p { margin: 0; overflow-wrap: anywhere; }
 .mt-list { list-style: none; margin: 0; padding: 0; }
 .mt-one { display: flex; align-items: center; gap: var(--sp-25); width: 100%; min-height: 44px; /* style-ok: a thumb's size */ padding: var(--sp-15) 0; border: 0; background: none; color: inherit; font: inherit; text-align: start; cursor: pointer; }
@@ -600,6 +603,7 @@ textarea { resize: vertical; min-height: 64px; }
 .rc-status { margin: 0; font-size: var(--fs-sm); color: var(--muted); }
 .rc-steps { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--sp-05); font-size: var(--fs-sm); }
 .rc-step { display: grid; grid-template-columns: 1.2em 1fr; gap: var(--sp-1); color: var(--muted); }
+.rc-mark { display: inline-flex; align-items: center; justify-content: center; height: 1lh; }
 .rc-step.done { color: var(--muted); }
 .rc-step.done .rc-mark { color: var(--ok-ink); }
 .rc-step[aria-current="step"] { color: var(--ink); font-weight: var(--fw-semibold); }
@@ -656,20 +660,23 @@ fieldset.rc-panel { padding: 0; background: none; }
 .actv.stale .bar > span { background: var(--muted); }
 
 /* Reduced motion chosen in Mini (html[data-motion]), not only in the system: the slides, the pop and the bars that glide. */
-:root[data-motion="reduced"] :is(.panel, .pocket-stop, .pocket-scrim, .fb-ok) { animation: none; }
+:root[data-motion="reduced"] :is(.panel, .pocket-stop, .pocket-scrim, .fb-ok, .keep-offer) { animation: none; }
 :root[data-motion="reduced"] :is(.rc-bar > i, .actv .bar > span) { transition: none; }
 :root[data-motion="reduced"] .notice { transition: opacity var(--dur-fast) var(--ease); }
 @media (prefers-reduced-motion: reduce) {
-  :root:not([data-motion="full"]) :is(.panel, .fb-ok) { animation: none; }
+  :root:not([data-motion="full"]) :is(.panel, .fb-ok, .keep-offer) { animation: none; }
   :root:not([data-motion="full"]) .notice { transition: opacity var(--dur-fast) var(--ease); }
 }
 
 /* Windows contrast themes take fills and shadows away, and here they were the only sign of what is on, open or running. */
 @media (forced-colors: active) {
-  .tb-btn, .tb-pill, .chip[role="option"], .sl-chip, .big-btn, .seg button, .pocket-k, .pocket-stop, .pocket-opt { border: 1px solid ButtonText; }
-  .tb-btn.on, .tb-btn.follow-toggle.on, .tb-pill.on, .chip.on, .chip.follow.on, .sl-chip.on, .seg button.on, .pocket-opt[aria-pressed="true"], .tb-btn.rc-stop, .tb-btn.pp-next:not(:disabled) { forced-color-adjust: none; border-color: Highlight; background: Highlight; color: HighlightText; }
+  .tb-btn, .tb-pill, .chip[role="option"], .sl-chip, .big-btn, .pocket-k, .pocket-stop, .pocket-opt { border: 1px solid ButtonText; }
+  .tb-btn.on, .tb-btn.follow-toggle.on, .tb-pill.on, .chip.on, .chip.follow.on, .sl-chip.on, .pocket-opt[aria-pressed="true"], .tb-btn.rc-stop, .tb-btn.pp-next:not(:disabled) { forced-color-adjust: none; border-color: Highlight; background: Highlight; color: HighlightText; }
   .m-tabs button.on { border-top: 3px solid Highlight; }
   .panel, .notice, .rh-pad, .rc-card, .pp-notes, .sl-item, .actv { border: 1px solid CanvasText; }
+  .tb, .modal, .pair-card, .ms-group, .deck-sec, .stepper button { border: 1px solid CanvasText; }
+  .ms-group > .deck-sec { border: 0; }
+  .ms-group > .deck-sec + .deck-sec { border-top: 1px solid CanvasText; }
   .mini-bar, .rc-bar { border: 1px solid CanvasText; }
   .mini-bar > span, .rc-bar > i, .actv .bar > span, .live-dot, .pulse, .rh-dot { forced-color-adjust: none; background: Highlight; }
   .m-badge { border: 1px solid CanvasText; }
@@ -734,6 +741,21 @@ button.tp-from:focus-visible { outline: 2px solid var(--focus-ring); outline-off
 .td-more { align-self: flex-start; }
 .td-needs > span { flex: 1; text-align: start; }
 @media (forced-colors: active) { .td-next { border: 1px solid CanvasText; } }
+/* Page updates (ui/PageUpdates.tsx): a row is a thumb's size, the page's words cut to two lines. */
+.pu-top { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); }
+.pu-h { margin: 0; font-size: var(--fs-lead); font-weight: var(--fw-semibold); letter-spacing: var(--track-title); }
+.pu-list { list-style: none; margin: 0; padding: 0; }
+.pu-row { display: flex; align-items: center; gap: var(--sp-1); }
+.pu-row + .pu-row { border-top: 1px solid var(--line); }
+.pu-open { flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--sp-2); min-height: 44px; /* style-ok: a thumb's size */ padding: var(--sp-2) 0; border: 0; background: none; color: inherit; font: inherit; text-align: start; text-decoration: none; cursor: pointer; }
+.pu-open:disabled { cursor: default; }
+.pu-open:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; border-radius: var(--r-xs); }
+.pu-open > svg { flex: none; color: var(--muted); }
+.pu-words { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.pu-title { overflow-wrap: anywhere; font-weight: var(--fw-semibold); }
+.pu-what { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
+.pu-when { font-size: var(--fs-sm); color: var(--muted); overflow-wrap: anywhere; }
+.pu-row > .mini-ib { flex: none; min-width: 44px; min-height: 44px; /* style-ok: a thumb's size */ }
 .fc-line.head { font-weight: var(--fw-semibold); }
 .fc-tick > label { padding-block: var(--sp-25); /* style-ok: a thumb-sized row */ overflow-wrap: anywhere; }
 .fc-off { color: var(--muted); text-decoration: line-through; }

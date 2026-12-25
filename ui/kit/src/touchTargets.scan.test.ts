@@ -19,7 +19,7 @@ const CONTROLS: Record<string, string[]> = {
 };
 /** The first rule written for exactly this selector. */
 function rule(css: string, selector: string): string {
-  for (const m of css.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/([^{}]+)\{([^{}]*)\}/g)) if (m[1]!.trim() === selector) return m[2]!;
+  for (const m of css.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/([^{}]+)\{([^{}]*)\}/g)) if (m[1].trim() === selector) return m[2];
   return "";
 }
 

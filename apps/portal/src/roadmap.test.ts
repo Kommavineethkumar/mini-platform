@@ -51,7 +51,7 @@ describe("buildRoadmap", () => {
     expect(b.marks.find((m) => m.id === "m2")).toMatchObject({ closed: true, overdue: false, tone: "ok" });
   });
   it("draws the bar from the first mark (or today) to the target", () => {
-    expect(r.lanes[0]!.bar).toEqual({ from: dayNum("2026-11-01"), to: dayNum("2027-01-15") });
+    expect(r.lanes[0].bar).toEqual({ from: dayNum("2026-11-01"), to: dayNum("2027-01-15") });
   });
   it("spans whole months around every mark, at least three months", () => {
     expect(dayOf(r.start)).toBe("2026-09-01");
@@ -69,15 +69,15 @@ describe("agenda", () => {
   it("lists every mark in date order, grouped by month", () => {
     const g = agenda(buildRoadmap(rows, miles, TODAY), "en-GB");
     expect(g.map((x) => x.month)).toEqual(["2026-10", "2026-11", "2026-12", "2027-01"]);
-    expect(g[0]!.marks.map((m) => m.id)).toEqual(["m2", "target:p_b"]);
+    expect(g[0].marks.map((m) => m.id)).toEqual(["m2", "target:p_b"]);
   });
 });
 
 describe("markWords and keyboard movement", () => {
   const r = buildRoadmap(rows, miles, TODAY, "en-GB");
   it("says what, when and how far along", () => {
-    expect(markWords(r.lanes[0]!.marks[0]!, TODAY, "en-GB")).toBe("Alpha: milestone M0, 1 Nov 2026, 10 days overdue, 1 of 4 tasks done");
-    expect(markWords(r.lanes[0]!.marks[2]!, TODAY, "en-GB")).toMatch(/^Alpha: target date, 15 Jan 2027, in 65 days/);
+    expect(markWords(r.lanes[0].marks[0], TODAY, "en-GB")).toBe("Alpha: milestone M0, 1 Nov 2026, 10 days overdue, 1 of 4 tasks done");
+    expect(markWords(r.lanes[0].marks[2], TODAY, "en-GB")).toMatch(/^Alpha: target date, 15 Jan 2027, in 65 days/);
   });
   it("moves within a lane and to the nearest mark in the next lane", () => {
     expect(moveFocus(r, { lane: 0, mark: 0 }, "ArrowRight")).toEqual({ lane: 0, mark: 1 });

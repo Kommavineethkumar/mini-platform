@@ -119,7 +119,7 @@ await check("Choose each step, Continue, then Join my organisation leads to the 
   await button("Continue").click(); // the workspace name step
   await page.getByRole("radio", { name: /Join my organisation/ }).first().click();
   await button("Continue").click();
-  await page.getByLabel("Invite link or token").first().waitFor();
+  await page.getByLabel("Invite link or code").first().waitFor();
   // The progress is a named stepper: the join path's steps by name, the join step being the current one.
   const stepper = page.getByRole("list", { name: "Setup progress" });
   await stepper.waitFor();
@@ -130,7 +130,7 @@ await check("Choose each step, Continue, then Join my organisation leads to the 
 });
 
 const fill = async (token, email) => {
-  await page.getByLabel("Invite link or token").first().fill(token);
+  await page.getByLabel("Invite link or code").first().fill(token);
   await page.getByLabel("Portal address").first().fill(PORTAL);
   await page.getByLabel("Your name").first().fill("New Hire");
   await page.getByLabel("Email").first().fill(email);

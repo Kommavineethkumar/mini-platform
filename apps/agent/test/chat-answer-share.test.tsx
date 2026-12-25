@@ -78,6 +78,8 @@ it("renders the normal chat run's action, rechecks the durable reply, and sends 
     await has("Share answer"); await click("Share answer"); await has("Share this answer");
     expect(button("Open in Portal")).toBeUndefined();
     const preview = root.querySelector('[aria-label="Answer to share"]');
+    // A long answer scrolls inside its box: the arrow keys can only read it to the end when the box takes focus.
+    expect(preview?.getAttribute("tabindex")).toBe("0");
     expect(preview?.textContent).toBe("Final displayed answer.");
     expect(root.textContent).toContain("Fixture Organisation / Brief review");
     expect(root.textContent).toContain("Portal account: Fixture Author");

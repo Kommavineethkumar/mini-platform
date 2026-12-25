@@ -8,7 +8,8 @@
 // The person's own search over the same apps is the shell's (ui/shell/src/state/crossSearch.ts); this one takes a question instead
 // of the words of a title, and leaves out what only the person may see. Everything here is pure but the calls it is handed.
 import { parseSource } from "@mini/sdk";
-import { stem, words } from "./memory/text";
+import { dayLabel } from "./memory/digest";
+import { stem, words, wordsIn } from "./memory/text";
 import { AGENT_APP_ID, type ActionInfo, type Source, type ToolSpec } from "./types";
 import { SEARCH_APPS } from "./virtual-names";
 
@@ -21,7 +22,9 @@ const ALONE_MAX = 3;
 /** With this many things that hold every word, looking for the words one by one would only add worse ones. */
 const ENOUGH = 3;
 /** Lists inside a thing (a trip's plan, a group's costs) read for one search. */
-const INSIDE_MAX = 5;
+const INSIDE_MAX = 25;
+/** Answers read from one list, where the app gives it in parts. */
+const PAGES_MAX = 5;
 const SNIPPET = 160;
 const ROWS = 12;
 /** The most things taken from one answer. */
@@ -69,7 +72,7 @@ function shared(raw: string, key: string): string {
 }
 
 function termsOf(text: string): { word: string; term: string }[] {
-  const raw = text.toLowerCase().normalize("NFKC").replace(/['’]s\b/g, "").split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+  const plain = text.toLowerCase().normalize("NFKC").replace(/['’]s\b/g, ""), raw = wordsIn(plain);
   const keys = new Set(words(text));
   const seen = new Set<string>();
   const all = raw.flatMap((w) => {
@@ -106,7 +109,13 @@ const str = (v: unknown): string => (typeof v === "string" ? v.trim() : "");
 const said = (...parts: unknown[]): string => parts.flat().map((p) => (typeof p === "number" ? String(p) : str(p))).filter(Boolean).join(" · ");
 
 /** One thing an app has. `text` is what may be shown of it, `at` when it last changed or takes place. */
-export interface Row { title: string; text: string; at?: string; read?: Obj; source?: unknown }
+export interface Row {
+  title: string; text: string; at?: string; /** A moment, in ms: its day is the person's (`SearchDeps.tz`). */ ms?: number; read?: Obj; source?: unknown;
+  /** The action that reads this one, where it is not the source's own. */
+  by?: string;
+  /** A long text whose words were looked for: those that are somewhere in it, near `text` or not. */
+  has?: string[];
+}
 interface AppSource {
   app: string;
   action: string;
@@ -114,19 +123,23 @@ interface AppSource {
   kind?: string;
   /** The app finds only what holds every word it is given, so it may need to be asked again for one word. The others give all they have, or take a question as it is. */
   every?: true;
-  calls: (query: string, now: number) => Obj[];
+  calls: (query: string, now: number, terms: readonly string[]) => Obj[];
   rows: (out: unknown) => Row[];
   /** The action that reads one row in full, called with the row's `read`. */
   read?: string;
+  /** What it could not look into, in words. */
+  missed?: (out: unknown) => string[];
+  /** The call for the ones after these, where one answer does not hold them all. */
+  next?: (out: unknown, input: Obj) => Obj | undefined;
   /** What is inside the things listed, where the list only names them. */
   inside?: { action: string; calls: (out: unknown) => Obj[]; rows: (out: unknown) => Row[] };
 }
 
-const day = (v: unknown): string | undefined => {
-  if (typeof v === "string") return /^\d{4}-\d{2}-\d{2}/.exec(v)?.[0];
-  return typeof v === "number" && v > 0 && v < 8.64e15 ? new Date(v).toISOString().slice(0, 10) : undefined;
+const at = (v: unknown): { at?: string; ms?: number } => {
+  if (typeof v === "number") return v > 0 && v < 8.64e15 ? { ms: v } : {};
+  const d = typeof v === "string" ? /^\d{4}-\d{2}-\d{2}/.exec(v)?.[0] : undefined;
+  return d ? { at: d } : {};
 };
-const at = (v: unknown): { at?: string } => { const d = day(v); return d ? { at: d } : {}; };
 const firstLine = (s: string): string => s.split("\n").find((l) => l.trim())?.trim() ?? "";
 const plusDays = (now: number, n: number): string => new Date(now + n * 86_400_000).toISOString().slice(0, 10);
 
@@ -150,6 +163,27 @@ const teamRows = (out: unknown): Row[] => {
   ];
 };
 
+/** PDF, Word and PowerPoint files, which `files.read.v1` does not read. */
+const isDocument = (path: string): boolean => /\.(?:pdf|docx|pptx)$/i.test(path);
+const DOCUMENTS = "files.folder.read.v1";
+const fileRow = (f: Obj): Omit<Row, "text"> => {
+  const path = str(f.path);
+  return { title: path.slice(path.lastIndexOf("/") + 1), ...at(f.mtime), ...(isDocument(path) ? { read: { files: [path] }, by: DOCUMENTS } : { read: { path } }), source: { kind: "file", path } };
+};
+/** "scan.pdf (This PDF has no text in it. It may be a scan)": a few names for each reason, and how many more there are. */
+const documentsMissed = (out: unknown): string[] => {
+  const all = list(out, "missed"), whys = [...new Set(all.map((m) => str(m.why)))].slice(0, 4);
+  const said = whys.map((why) => {
+    const names = all.filter((m) => str(m.why) === why).map((m) => str(m.path));
+    return `${names.slice(0, 3).join(", ")}${names.length > 3 ? ` and ${names.length - 3} more` : ""} (${why.replace(/\.$/, "")})`;
+  });
+  const unsaid = all.filter((m) => !whys.includes(str(m.why))).length + (isObj(out) && typeof out.missedMore === "number" ? out.missedMore : 0);
+  return [
+    ...(said.length ? [`documents in Files: ${said.join(", ")}${unsaid ? `, and ${unsaid} more` : ""}`] : []),
+    ...(isObj(out) && out.stopped === true ? ["documents in some of the folders in Files"] : []),
+  ];
+};
+
 /**
  * Where each app is asked. Only searches and lists an app gives to an agent acting for the person, and that the host answers without
  * asking the person first: a look around must never put a question on their screen. So no browsing history (the host holds it).
@@ -158,7 +192,9 @@ export const APP_SOURCES: readonly AppSource[] = [
   { app: "dev.mini.notes", action: "notes.search.v1", every: true, calls: (query) => [{ query, limit: ROWS }], read: "notes.get.v1",
     rows: (o) => list(o, "notes").map((n) => { const text = str(n.text) || str(n.snippet), title = str(n.title) || firstLine(text) || "Untitled note"; return { title, text, ...at(n.updatedAt), read: { id: str(n.id) }, source: { kind: "note", id: n.id, title } }; }) },
   { app: "dev.mini.files", action: "files.search.v1", every: true, calls: (query) => [{ query, path: "", maxDepth: 6, byteBudget: 2_000_000 }], read: "files.read.v1",
-    rows: (o) => list(o, "results").filter((f) => str(f.path) && f.kind !== "dir").map((f) => { const path = str(f.path); return { title: path.slice(path.lastIndexOf("/") + 1), text: said(path, str(f.snippet)), ...at(f.mtime), read: { path }, source: { kind: "file", path } }; }) },
+    rows: (o) => list(o, "results").filter((f) => str(f.path) && f.kind !== "dir").map((f) => ({ ...fileRow(f), text: said(str(f.path), str(f.snippet)) })) },
+  { app: "dev.mini.files", action: "files.search.inside.v1", kind: "Documents in Files", calls: (_q, _now, terms) => (terms.length ? [{ words: terms.slice(0, 12) }] : []), read: DOCUMENTS, missed: documentsMissed,
+    rows: (o) => list(o, "results").map((f) => ({ ...fileRow(f), text: str(f.snippet), has: Array.isArray(f.words) ? f.words.map(str) : [] })) },
   { app: AGENT_APP_ID, action: "agent.conversations.search.v1", kind: "Earlier chat", calls: (q) => [{ q, limit: ROWS / 2 }], read: "agent.conversations.read.v1",
     rows: (o) => list(o, "conversations").map((c) => ({ title: str(c.title) || "Untitled chat", text: str(c.preview) || str(c.summary), ...at(c.updatedAt), read: { id: str(c.id) }, source: { kind: "chat", id: c.id, title: c.title } })) },
   { app: "dev.mini.teamboard", action: "teamboard.tasks.list.v1", every: true, calls: (query) => [{ query, limit: ROWS }], read: "teamboard.task.get.v1",
@@ -175,7 +211,7 @@ export const APP_SOURCES: readonly AppSource[] = [
     rows: (o) => list(o, "entries").map((e) => ({ title: str(e.what) || str(e.category), text: said(e.amount, str(e.currency), str(e.category), str(e.note)), ...at(e.date) })) },
   { app: "dev.mini.sharedcosts", action: "sharedcosts.groups.list.v1", calls: () => [{}],
     rows: (o) => list(o, "groups").map((g) => ({ title: str(g.name), text: said(Array.isArray(g.people) ? g.people : [], str(g.state)) })),
-    inside: { action: "sharedcosts.costs.list.v1", calls: (o) => list(o, "groups").map((g) => ({ group: str(g.id), limit: 200 })), rows: (o) => list(o, "entries").map((e) => ({ title: str(e.what), text: said(isObj(o) ? str(o.name) : "", str(e.about), str(e.note)), ...at(e.date) })) } },
+    inside: { action: "sharedcosts.costs.list.v1", calls: (o) => list(o, "groups").map((g) => ({ group: str(g.id), limit: 2000 })), rows: (o) => list(o, "entries").map((e) => ({ title: str(e.what), text: said(isObj(o) ? str(o.name) : "", str(e.about), str(e.note)), ...at(e.date) })) } },
   { app: "dev.mini.trips", action: "trips.list.v1", calls: () => [{}], read: "trips.get.v1",
     rows: (o) => list(o, "trips").map((t) => ({ title: str(t.name), text: said(str(t.dates) || str(t.when), str(t.places), str(t.note)), ...at(t.from), read: { trip: str(t.id) } })),
     inside: { action: "trips.get.v1", calls: (o) => list(o, "trips").map((t) => ({ trip: str(t.id) })), rows: (o) => {
@@ -198,6 +234,27 @@ export const APP_SOURCES: readonly AppSource[] = [
     rows: (o) => list(o, "results").map((r) => ({ title: str(r.page), text: str(r.excerpt), read: { title: str(r.page) } })) },
   { app: "dev.mini.capital", action: "capital.backlog.list.v1", calls: () => [{}],
     rows: (o) => list(o, "backlog").map((b) => ({ title: str(b.title), text: said(str(b.status), str(b.expectedOutput)) })) },
+  { app: "dev.mini.capital", action: "capital.hour.list.v1", kind: "Planned hours", calls: () => [{ limit: 2000 }],
+    rows: (o) => list(o, "hours").map((h) => ({ title: str(h.intention), text: said(str(h.startTime), str(h.category), str(h.status), str(h.expectedOutput)), ...at(h.date) })) },
+  { app: "dev.mini.invoices", action: "invoices.list.v1", every: true, calls: (query) => [{ query, limit: ROWS }], read: "invoices.get.v1",
+    rows: (o) => list(o, "invoices").map((i) => ({ title: said(str(i.client), str(i.number)), text: said(i.total, str(i.currency), str(i.stands), str(i.due) && `due ${str(i.due)}`), ...at(i.date), read: { id: str(i.id) } })) },
+  { app: "dev.mini.countdowns", action: "countdowns.list.v1", calls: () => [{}],
+    rows: (o) => list(o, "countdowns").map((c) => ({ title: str(c.name), text: said(str(c.when), str(c.note)), ...at(c.day) })) },
+  { app: "dev.mini.watchread", action: "watchread.list.v1", every: true, calls: (query) => [{ query, limit: ROWS }],
+    rows: (o) => list(o, "titles").map((t) => ({ title: str(t.name), text: said(str(t.line), str(t.state), str(t.from) && `from ${str(t.from)}`, str(t.where), str(t.notes)), ...at(t.ended ?? t.began ?? t.added) })) },
+  { app: "dev.mini.vehicles", action: "vehicles.list.v1", calls: () => [{}], read: "vehicles.get.v1",
+    rows: (o) => list(o, "vehicles").map((v) => ({ title: str(v.name), text: said(str(v.kind), list(o, "coming").filter((c) => c.vehicle === v.name || c.vehicle === v.id).map((c) => str(c.text))), read: { vehicle: str(v.id) } })),
+    inside: { action: "vehicles.get.v1", calls: (o) => list(o, "vehicles").map((v) => ({ vehicle: str(v.id) })), rows: (o) => {
+      const v = isObj(o) && isObj(o.vehicle) ? o.vehicle : {};
+      return [...list(o, "works"), ...list(o, "papers")].map((w) => ({ title: str(w.what), text: said(str(v.name), str(w.text), str(w.note)), ...at(w.day ?? w.until), read: { vehicle: str(v.id) } }));
+    } } },
+  { app: "dev.mini.workouts", action: "workouts.recent.v1", calls: () => [{ limit: 200 }], read: "workouts.get.v1",
+    next: (o, input) => (isObj(o) && str(o.next) ? { ...input, before: str(o.next) } : undefined),
+    rows: (o) => list(o, "workouts").map((w) => ({ title: str(w.title) || str(w.name), text: said(list(w, "exercises").map((e) => `${str(e.name)} ${str(e.text)}`), str(w.note)), ...at(w.date), read: { id: str(w.id) } })) },
+  { app: "dev.mini.workouts", action: "workouts.plan.list.v1", kind: "Workout plans", calls: () => [{}],
+    rows: (o) => list(o, "plans").map((p) => ({ title: str(p.name), text: str(p.text) })) },
+  { app: "dev.mini.qrcodes", action: "qrcodes.list.v1", every: true, calls: (query) => [{ query }],
+    rows: (o) => list(o, "codes").map((c) => ({ title: str(c.name), text: str(c.detail) })) },
   { app: "dev.mini.recipes", action: "recipes.find.v1", calls: (want) => [{ want, limit: 5 }],
     rows: (o) => list(o, "recipes").map((r) => ({ title: str(r.title), text: str(r.description) })) },
   { app: "dev.mini.builder", action: "builder.apps.list.v1", calls: () => [{}],
@@ -206,7 +263,7 @@ export const APP_SOURCES: readonly AppSource[] = [
 
 /** What an app holds that this search does not reach, and what does. Said only when the app is there. */
 const NOT_REACHED: Readonly<Record<string, string>> = {
-  "dev.mini.files": "the words inside PDFs and Office files (they are found by name)",
+  "dev.mini.files": "what is in Excel tables and pictures in Files (they are found by name)",
   "dev.mini.browser": "pages they visited (browser.history.search.v1 asks them first)",
   "dev.mini.people": "contacts in People (people.lookup.v1, when they ask about somebody)",
   "dev.mini.articles": "saved pages in Articles",
@@ -217,7 +274,7 @@ const NOT_REACHED: Readonly<Record<string, string>> = {
   "dev.mini.vault": "the Vault (never searched)",
 };
 /** Apps with nothing in them to look for: tools, screens and looks. */
-const NOTHING_IN = new Set(["dev.mini.dashboard", "dev.mini.island", "dev.mini.remote", "dev.mini.sysmon", "dev.mini.terminal", "dev.mini.testing", "dev.mini.editor", "dev.mini.tables", "dev.mini.focus", "dev.mini.checkin", "dev.mini.reader", "dev.mini.browser-chromium", "mcp"]);
+const NOTHING_IN = new Set(["dev.mini.dashboard", "dev.mini.island", "dev.mini.remote", "dev.mini.sysmon", "dev.mini.terminal", "dev.mini.testing", "dev.mini.editor", "dev.mini.tables", "dev.mini.focus", "dev.mini.checkin", "dev.mini.reader", "dev.mini.browser-chromium", "dev.mini.texttools", "mcp"]);
 
 /** An app Mini does not know, with a search of its own that takes only words: asked the same way as the others. */
 function guessed(a: ActionInfo): AppSource | undefined {
@@ -273,10 +330,12 @@ function sourcesFor(offered: readonly ActionInfo[]): { s: AppSource; a: ActionIn
   for (const a of offered) if (!taken.has(a.appId) && !others.has(a.appId)) { const s = guessed(a); if (s) others.set(a.appId, { s, a }); }
   return [...known, ...others.values()];
 }
+/** The actions one search asks, of the ones on offer. */
+export const searchedBy = (offered: readonly ActionInfo[]): string[] => sourcesFor(offered).map(({ a }) => a.id);
 /** Is there anything here to search? */
 export const canSearchApps = (offered: readonly ActionInfo[]): boolean => sourcesFor(offered).length > 1;
 
-export interface SearchDeps { offered: readonly ActionInfo[]; installed: readonly ActionInfo[]; ask: AskApp; now: number }
+export interface SearchDeps { offered: readonly ActionInfo[]; installed: readonly ActionInfo[]; ask: AskApp; now: number; /** Minutes east of UTC where the person is. */ tz?: number }
 
 export async function searchApps(asked: Asked, d: SearchDeps): Promise<Search> {
   const byId = new Map(d.offered.map((a) => [a.id, a]));
@@ -287,31 +346,53 @@ export async function searchApps(asked: Asked, d: SearchDeps): Promise<Search> {
   const sources = all.filter(isWanted);
   const heard = new Map<string, "ok" | "closed" | "failed">();
   const seen = new Map<string, Seen>();
+  const missed = new Set<string>();
+  const terms = [...asked.terms, ...asked.also].map((t) => t.term);
+  const fits = (r: Row): number => { const low = `${r.title} ${r.text}`.toLowerCase().normalize("NFKC"); return terms.some((t) => low.includes(t)) ? 1 : 0; };
 
   const take = (s: AppSource, a: ActionInfo, rows: Row[], terms: readonly string[]) => {
-    for (const r of rows.slice(0, FROM_ONE)) {
+    // An app that gives all it has may give more than are kept: those with a word of the question first, so that none is cut for its place in the list.
+    const kept = rows.length > FROM_ONE ? [...rows].sort((x, y) => fits(y) - fits(x)).slice(0, FROM_ONE) : rows;
+    for (const r of kept) {
       if (!r.title) continue;
-      const key = `${a.appId}:${r.read ? JSON.stringify(r.read) : ""}:${r.title}:${r.at ?? ""}`;
+      const day = r.ms === undefined ? r.at : dayLabel(r.ms, d.tz), key = `${a.appId}:${r.read ? JSON.stringify(r.read) : ""}:${r.title}:${day ?? ""}`;
       const had = seen.get(key);
-      if (had) { for (const t of terms) had.via.add(t); continue; }
-      const { read, ...rest } = r;
-      const readWith = read && s.read && byId.has(s.read) ? s.read : undefined;
-      seen.set(key, { ...rest, ...(readWith ? { read, readWith } : {}), app: nameOf(s, a), action: a.id, via: new Set(terms) });
+      if (had) {
+        for (const t of terms) had.via.add(t);
+        // Found by its name and by what it says: what it says tells more.
+        if (r.has) { had.text = r.text; had.has = r.has; }
+        continue;
+      }
+      const { read, by = s.read, ms: _, at: _at, ...rest } = r;
+      const readWith = read && by && byId.has(by) ? by : undefined;
+      seen.set(key, { ...rest, ...(day ? { at: day } : {}), ...(readWith ? { read, readWith } : {}), app: nameOf(s, a), action: a.id, via: new Set(terms) });
     }
   };
-  const run = async ({ s, a }: { s: AppSource; a: ActionInfo }, query: string, terms: readonly string[]) => {
+  const run = async ({ s, a }: { s: AppSource; a: ActionInfo }, query: string, found: readonly string[]) => {
     const name = nameOf(s, a);
     const hear = (is: "ok" | "closed" | "failed") => { if (is !== "ok" || !heard.has(name)) heard.set(name, is); };
     const answer = async (action: ActionInfo, input: Obj, rows: (out: unknown) => Row[]): Promise<unknown> => {
       const r = await d.ask(action, input);
       if (r.is === "absent") return undefined;
       if (r.is !== "ok") { hear(r.is); return undefined; }
-      try { take(s, a, rows(r.output), terms); hear("ok"); } catch { hear("failed"); }
+      try { take(s, a, rows(r.output), found); for (const m of s.missed?.(r.output) ?? []) missed.add(m); hear("ok"); } catch { hear("failed"); }
       return r.output;
     };
-    const outs = await Promise.all(s.calls(query, d.now).map((input) => answer(a, input, s.rows)));
+    const outs = await Promise.all(s.calls(query, d.now, terms).map(async (first) => {
+      const out = await answer(a, first, s.rows);
+      let last = out;
+      for (let input = s.next?.(out, first), n = 1; input && last !== undefined; input = s.next?.(last, input), n++) {
+        if (n === PAGES_MAX) { missed.add(`the older ones in ${name}`); break; }
+        last = await answer(a, input, s.rows);
+      }
+      return out;
+    }));
     const inside = s.inside && byId.get(s.inside.action);
-    if (s.inside && inside) await Promise.all(outs.flatMap((o) => (o === undefined ? [] : s.inside!.calls(o))).slice(0, INSIDE_MAX).map((input) => answer(inside, input, s.inside!.rows)));
+    if (s.inside && inside) {
+      const calls = outs.flatMap((o) => (o === undefined ? [] : s.inside!.calls(o)));
+      if (calls.length > INSIDE_MAX) missed.add(`what is inside ${calls.length - INSIDE_MAX} of the ${calls.length} in ${name}`);
+      await Promise.all(calls.slice(0, INSIDE_MAX).map((input) => answer(inside, input, s.inside!.rows)));
+    }
   };
 
   // Everything at once: the whole question of an app that takes one, all its words of an app that wants every one of them.
@@ -336,6 +417,7 @@ export async function searchApps(asked: Asked, d: SearchDeps): Promise<Search> {
     question: asked.question, things: shown, more: Math.max(0, ranked.length - shown.length),
     found: names("ok").filter((n) => found.has(n)), none: names("ok").filter((n) => !found.has(n)), failed: names("failed"), closed: [...new Set([...names("closed"), ...withheld])],
     notReached: [
+      ...missed,
       ...Object.entries(NOT_REACHED).filter(([id]) => installed.has(id) && named(installed.get(id)?.appName)).map(([, words]) => words),
       ...unnamed.map((a) => a.appName ?? a.appId),
       ...(services.length && !wanted.length ? [`connected services (${services.slice(0, 6).join(", ")})`] : []),
@@ -349,7 +431,8 @@ function holds(r: Row, t: { word: string; term: string }): number {
   const part = (text: string): number => {
     const low = text.toLowerCase().normalize("NFKC");
     if (!low.includes(t.term)) return 0;
-    return low.split(/[^\p{L}\p{N}]+/u).some((w) => w === t.term || stem(w) === t.word) ? 1 : low.split(/[^\p{L}\p{N}]+/u).some((w) => w.startsWith(t.term)) ? 0.7 : 0.35;
+    const all = wordsIn(low);
+    return all.some((w) => w === t.term || stem(w) === t.word) ? 1 : all.some((w) => w.startsWith(t.term)) ? 0.7 : 0.35;
   };
   return Math.max(2 * part(r.title), part(r.text));
 }
@@ -358,7 +441,7 @@ function holds(r: Row, t: { word: string; term: string }): number {
 function rank(rows: readonly Seen[], asked: Asked, now: number): FoundThing[] {
   const main = asked.terms.length ? asked.terms : asked.also;
   const others = asked.terms.length ? asked.also : [];
-  const got = rows.map((r) => ({ r, by: new Map([...main, ...others].map((t) => [t.word, holds(r, t) || (r.via.has(t.word) ? 0.8 : 0)] as const)) }));
+  const got = rows.map((r) => ({ r, by: new Map([...main, ...others].map((t) => [t.word, holds(r, t) || (r.via.has(t.word) ? 0.8 : r.has?.includes(t.term) ? 0.4 : 0)] as const)) }));
   const rare = new Map([...main, ...others].map((t) => { const n = got.filter((g) => g.by.get(t.word)).length; return [t.word, Math.log(1 + (rows.length + 1) / (n + 0.5))] as const; }));
   const phrase = main.map((t) => t.term).join(" ");
   return got.flatMap(({ r, by }) => {
@@ -371,7 +454,7 @@ function rank(rows: readonly Seen[], asked: Asked, now: number): FoundThing[] {
     if (base <= 0) return [];
     const age = r.at ? Math.abs(now - Date.parse(r.at)) / 86_400_000 : 3650;
     const score = base * (1 + 0.1 * Math.exp(-age / 120)) * (main.length > 1 && `${r.title}\n${r.text}`.toLowerCase().includes(phrase) ? 1.25 : 1);
-    const { via: _via, ...row } = r;
+    const { via: _via, has: _has, ...row } = r;
     return [{ ...row, text: around(r.text.startsWith(r.title) ? r.text.slice(r.title.length) : r.text, [...main, ...others]), score: Math.round(score * 1000) / 1000 }];
   }).sort((a, b) => b.score - a.score || (b.at ?? "").localeCompare(a.at ?? "") || a.title.localeCompare(b.title))
     // Something that holds one common word of four is not an answer beside something that holds them all.

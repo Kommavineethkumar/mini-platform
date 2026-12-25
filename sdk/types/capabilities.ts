@@ -7,7 +7,7 @@ export const CAPABILITY_IDS = [
   "storage.kv", "storage.docs", "storage.person", "host.fs", "host.git", "host.pty", "host.process", "net.fetch", "host.webview", "vault", "model", "condense",
   "actions.invoke", "notify", "portal.api", "shell.views", "activity.read", "browser.data", "schedule", "speech", "device.microphone",
   "shell.sidebar", "host.service", "host.metrics", "system.read", "collab.messages",
-  "channels.read", "channels.send", "host.desktop", "skills.write", "shell.launcher", "web.pdf", "net.listen",
+  "channels.read", "channels.send", "host.desktop", "skills.write", "shell.launcher", "shell.settings", "web.pdf", "net.listen",
 ] as const;
 
 export interface CapInfo { id: string; title: string; sentence: string; sensitive: boolean }
@@ -90,7 +90,8 @@ const CAPABILITY_USE: Record<(typeof CAPABILITY_IDS)[number], string> = {
   "channels.send": "send messages to your chats",
   "host.desktop": "use other programs",
   "skills.write": "save skills",
-  "shell.launcher": "change the launcher",
+  "shell.launcher": "change the command bar",
+  "shell.settings": "change everyday settings",
   "web.pdf": "save PDFs from the web",
   "net.listen": "answer other programs on this computer",
 };
@@ -168,7 +169,8 @@ export function capabilityInfo(id: string, c: Partial<CapabilityRequest> & { con
     case "channels.read": return { id, title: "Connected chats", sentence: "See which chat channels are connected", sensitive: false };
     case "channels.send": return { id, title: "Messages to your chats", sentence: "Send you messages through your connected chat channels", sensitive: true };
     case "skills.write": return { id, title: "Save skills", sentence: "Save and change skills in your skills folder after you approve it", sensitive: true };
-    case "shell.launcher": return { id, title: "Launcher", sentence: "Arrange your launcher and add commands to it. You are asked before one first runs", sensitive: false };
+    case "shell.launcher": return { id, title: "Command bar", sentence: "Arrange your command bar and add commands to it. You are asked before one first runs", sensitive: false };
+    case "shell.settings": return { id, title: "Everyday settings", sentence: "Change how Mini looks, where it opens and Do Not Disturb. Mini's own apps only", sensitive: false };
     case "storage.person": return { id, title: "Your own data, across workspaces", sentence: "Keep its own data for you, the same in every workspace. Other apps cannot open it", sensitive: true };
     case "shell.sidebar": return { id, title: "Sidebar", sentence: "Add entries to Mini's sidebar", sensitive: false };
     case "host.service": if (k.confined === true) return { id, title: "Its own program", sentence: `Run its own program on this computer${cmds.length ? ` with ${join(cmds)}` : ""}, kept to this app's own files and data, with no internet`, sensitive: true };
@@ -205,6 +207,8 @@ export const CAPABILITY_REACH: Record<CapId, { local: boolean; programs: boolean
   "skills.write": { local: true, programs: true },
   // A command it adds may run another app's action, which may hold a terminal, once the person agreed to it.
   "shell.launcher": { local: true, programs: true },
+  // A short list of looks, the start page and Do Not Disturb: no address and no program is among them.
+  "shell.settings": { local: true, programs: false },
   // Only this computer can ask it, and it gives what the app handed over; it reaches nothing by itself.
   "net.listen": { local: true, programs: false },
   // It asks a site for a file. What it writes is a PDF under a new name, never a script.

@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Release notes - Fernmark docs</title>
+<style>pre{background:#f6f6f6}.v-menu ul{display:none}</style></head>
+<body>
+<header><a href="/">Fernmark</a><nav><a href="/docs">Docs</a><a href="/plugins">Plugins</a><a href="/releases">Releases</a><a href="/community">Community</a><a href="/repo">Source</a></nav>
+<div class="v-menu">Docs version: 4.x<ul><li>5.0-beta (latest)</li><li>4.x</li><li>3.x</li></ul></div></header>
+<div class="cols"><aside><h3>On this page</h3><ul><li><a href="#v482">4.8.2</a></li><li><a href="#v481">4.8.1</a></li><li><a href="#v480">4.8.0</a></li><li><a href="#v475">4.7.5</a></li><li><a href="#v5b">5.0.0 beta 3</a></li></ul></aside>
+<main>
+<h1>Release notes</h1>
+<p>Fernmark is a static site generator for people who write a lot. The current stable release is <strong>4.8.2</strong>. Version 3 stops getting security fixes on 30 June 2025.</p>
+<h2 id="v5b">5.0.0 beta 3 <small>(pre-release)</small></h2><p><time datetime="2025-04-02">2 April 2025</time></p>
+<p>For testing only. Do not build a live site with it. The final 5.0 is planned for the autumn.</p>
+<ul><li>New template engine; templates from 4.x need the <code>--compat</code> flag</li><li>Needs Node 20 or later</li></ul>
+<h2 id="v482">4.8.2</h2><p><time datetime="2025-03-19">19 March 2025</time></p>
+<h3>Fixed</h3><ul><li>Links with a hash were written twice in the sitemap (#2291)</li><li>The watcher no longer stops after a file is renamed on Windows (#2304)</li><li>Dates before 1970 sort correctly (#2288)</li></ul>
+<h3>Security</h3><ul><li>Markdown image titles are now escaped. Everyone who builds from text they did not write should update. Reported by Yusra Hallenbeck.</li></ul>
+<h2 id="v481">4.8.1</h2><p><time datetime="2025-02-27">27 February 2025</time></p>
+<ul><li>Fixed a crash when the config file is empty (#2260)</li><li>Build log shows the slowest ten pages</li></ul>
+<h2 id="v480">4.8.0</h2><p><time datetime="2025-02-11">11 February 2025</time></p>
+<h3>New</h3><ul><li>Incremental builds: only changed pages are written again. On our own docs, a rebuild went from 9.4 s to 0.7 s.</li><li>Footnotes can be shown in the margin with <code>notes: margin</code></li><li>Built-in search index, off by default</li></ul>
+<h3>Changed</h3><ul><li>Node 16 is no longer supported. The minimum is Node 18.17.</li><li><code>fern serve</code> listens on port 4040 instead of 8000</li></ul>
+<h3>Deprecated</h3><ul><li>The <code>permalinks</code> option. Use <code>routes</code>. It will be removed in 5.0.</li></ul>
+<h2 id="v475">4.7.5</h2><p><time datetime="2024-12-09">9 December 2024</time></p>
+<ul><li>Updated Croatian and Welsh translations</li><li>Fixed wrong line numbers in error messages</li></ul>
+<h2>How to update</h2>
+<pre><code>npm install -g fernmark@4.8.2
+fern --version</code></pre>
+<p>Read the <a href="/docs/upgrade">upgrade guide</a> first if you come from 3.x.</p>
+</main></div>
+<footer><p>Fernmark is free software under the MIT licence. Maintained by the Fernmark Collective.</p><p>Report a security problem to security@fernmark.example</p></footer>
+</body></html>

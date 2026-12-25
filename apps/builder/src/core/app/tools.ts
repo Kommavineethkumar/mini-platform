@@ -26,7 +26,7 @@ import {
   codeOnly, jobFunction, jobKit, KIT_LIMITS, NOT_THERE, pagelessMini, type TableKit, tableKitSource, TOOL_TYPE, type WorkerCtx,
 } from "./jobs";
 import { attrsOf } from "./look";
-import { type AppRecord, FIELD_TYPES, fieldSchema, kvRecordStore, readField, RECORD_LIMITS, RECORD_PREFIX, recordTools, type TableField, type TableSpec, tablesOf } from "./records";
+import { type AppRecord, FIELD_TYPES, fieldSchema, type kvRecordStore, readField, RECORD_LIMITS, RECORD_PREFIX, recordTools, type TableField, type TableSpec, tablesOf } from "./records";
 
 export { TOOL_TYPE };
 

@@ -3,8 +3,121 @@ import { hostOf, parseUrl } from "./url";
 
 export const emptyBookmarks = (): BookmarksState => ({ folders: [], items: [] });
 
+// Lookup table for fast ASCII URL path/query/hash safety (matches core/url.ts fastParseHttpUrl).
+const BK_URL_SAFE = new Uint8Array(128);
+for (let c = 0x21; c <= 0x7e; c++) BK_URL_SAFE[c] = 1;
+for (const bad of [34 /* " */, 60 /* < */, 62 /* > */, 92 /* \ */, 94 /* ^ */, 96 /* ` */, 123 /* { */, 124 /* | */, 125 /* } */]) {
+  BK_URL_SAFE[bad] = 0;
+}
+BK_URL_SAFE[39 /* ' */] = 2;
+
+const BK_NATIVE_URL = (globalThis as { URL?: typeof URL }).URL;
+
+/**
+ * Zero-object fast path for canonical lowercase ASCII http(s) URLs matching `fastParseHttpUrl`.
+ * Returns `null` for any URL needing WHATWG normalization, uppercase hosts, ports, dot-segments, or non-ASCII.
+ */
+function fastBookmarkUrlKey(raw: string): string | null {
+  const len = raw.length;
+  if (len < 11 || len > 2048 || (globalThis as { URL?: typeof URL }).URL !== BK_NATIVE_URL) return null;
+  let i: number;
+  if (raw.charCodeAt(0) === 104 && raw.charCodeAt(1) === 116 && raw.charCodeAt(2) === 116 && raw.charCodeAt(3) === 112) {
+    if (raw.charCodeAt(4) === 115 && raw.charCodeAt(5) === 58 && raw.charCodeAt(6) === 47 && raw.charCodeAt(7) === 47) {
+      i = 8;
+    } else if (raw.charCodeAt(4) === 58 && raw.charCodeAt(5) === 47 && raw.charCodeAt(6) === 47) {
+      i = 7;
+    } else {
+      return null;
+    }
+  } else {
+    return null;
+  }
+
+  const hostStart = i;
+  let lastDot = -1;
+  let prevDot = true;
+  while (i < len) {
+    const c = raw.charCodeAt(i);
+    if (c === 47 || c === 63 || c === 35) break;
+    if ((c >= 97 && c <= 122) || (c >= 48 && c <= 57)) {
+      prevDot = false;
+    } else if (c === 46) {
+      if (prevDot) return null;
+      lastDot = i;
+      prevDot = true;
+    } else if (c === 45) {
+      if (prevDot) return null;
+    } else {
+      return null;
+    }
+    i++;
+  }
+  const hostEnd = i;
+  if (lastDot <= hostStart || prevDot || raw.charCodeAt(hostEnd - 1) === 45) return null;
+  const tldLen = hostEnd - lastDot - 1;
+  if (tldLen < 2 || tldLen > 24) return null;
+  for (let k = lastDot + 1; k < hostEnd; k++) {
+    const c = raw.charCodeAt(k);
+    if (c < 97 || c > 122) return null;
+  }
+
+  let hasPath = false;
+  if (i < len && raw.charCodeAt(i) === 47) {
+    hasPath = true;
+    let prevSlash = true;
+    i++;
+    while (i < len) {
+      const c = raw.charCodeAt(i);
+      if (c === 63 || c === 35) break;
+      if (c >= 128 || BK_URL_SAFE[c] === 0) return null;
+      if (prevSlash && c === 46) return null;
+      prevSlash = c === 47;
+      i++;
+    }
+  }
+  const pathEnd = i;
+
+  if (i < len && raw.charCodeAt(i) === 63) {
+    i++;
+    if (i === len || raw.charCodeAt(i) === 35) return null;
+    while (i < len) {
+      const c = raw.charCodeAt(i);
+      if (c === 35) break;
+      if (c >= 128 || BK_URL_SAFE[c] !== 1) return null;
+      i++;
+    }
+  }
+
+  let fragEnd = len;
+  if (i < len && raw.charCodeAt(i) === 35) {
+    const hashStart = i;
+    i++;
+    while (i < len) {
+      const c = raw.charCodeAt(i);
+      if (c >= 128 || BK_URL_SAFE[c] === 0) return null;
+      i++;
+    }
+    if (hashStart === len - 1) fragEnd = hashStart;
+  }
+
+  const keyStart =
+    hostEnd - hostStart >= 4 &&
+    raw.charCodeAt(hostStart) === 119 &&
+    raw.charCodeAt(hostStart + 1) === 119 &&
+    raw.charCodeAt(hostStart + 2) === 119 &&
+    raw.charCodeAt(hostStart + 3) === 46
+      ? hostStart + 4
+      : hostStart;
+  const trimSlash = hasPath && raw.charCodeAt(pathEnd - 1) === 47;
+  if (!trimSlash) return raw.slice(keyStart, fragEnd);
+  if (pathEnd === fragEnd) return raw.slice(keyStart, pathEnd - 1);
+  return raw.slice(keyStart, pathEnd - 1) + raw.slice(pathEnd, fragEnd);
+}
+
 /** Hosts ignore case; path, query and fragment identify the bookmark's specific destination. */
 export function bookmarkUrlKey(url: string): string {
+  const fast = fastBookmarkUrlKey(url);
+  if (fast !== null) return fast;
   const u = parseUrl(url);
   if (!u) return url.toLowerCase();
   const hash = u.href.indexOf("#");
@@ -111,6 +224,9 @@ export function renameBookmark(s: BookmarksState, id: string, title: string): Bo
 /** Whether another bookmark than `id` already has this address. */
 export const bookmarkAddressTaken = (s: BookmarksState, id: string, url: string): boolean => {
   const key = bookmarkUrlKey(url);
+  const first = indexOfBookmarks(s.items).get(key);
+  if (!first) return false;
+  if (first.id !== id) return true;
   return s.items.some((x) => x.id !== id && bookmarkUrlKey(x.url) === key);
 };
 
@@ -214,6 +330,7 @@ export function planTabBookmarks(
   pages: ReadonlyArray<{ url: string; title: string }>,
   o: { folderName: string; folderId: string; newId: () => string; at: number; private?: boolean },
 ): TabBookmarkPlan {
+  const existing = indexOfBookmarks(s.items);
   const seen = new Set<string>();
   const fresh: Array<{ url: string; title: string }> = [];
   let alreadyHad = 0;
@@ -221,7 +338,7 @@ export function planTabBookmarks(
     const key = bookmarkUrlKey(p.url);
     if (seen.has(key)) continue;
     seen.add(key);
-    if (findBookmark(s, p.url)) alreadyHad++;
+    if (existing.has(key)) alreadyHad++;
     else fresh.push(p);
   }
   const take = fresh.slice(0, BOOKMARK_TABS_MAX);

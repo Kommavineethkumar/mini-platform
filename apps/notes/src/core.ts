@@ -1,5 +1,7 @@
 // Pure note logic shared by the worker (headless actions) and the UI. Imports types only: it is bundled into worker.js.
+import { NOTE_LINE } from "./facts/footnotes";
 import type { LauncherAnswer } from "@mini/types";
+import { markOf } from "./mark";
 import type { DatedTodo } from "./todos/model";
 import type { TickedTodo } from "./todos/ticked";
 
@@ -81,13 +83,14 @@ export const LISTED = 200;
 export const LISTED_MOST = 2000;
 
 export type NotesActions = {
-  "notes.create.v1": { input: { text: string; pinned?: boolean; kind?: NoteKind; expectedWorkspace?: string; url?: string; sourceTitle?: string; app?: string; kinFrom?: string; kinPage?: string; back?: { view: string; params: Record<string, unknown> }; forkOf?: string; kinSource?: NoteSource }; output: { id: string; note: NoteView; undo?: UndoHint } };
+  "notes.create.v1": { input: { text: string; pinned?: boolean; kind?: NoteKind; expectedWorkspace?: string; url?: string; sourceTitle?: string; app?: string; kinFrom?: string; kinPage?: string; back?: { view: string; params: Record<string, unknown> }; forkOf?: string; kinSource?: NoteSource }; output: { id: string; note: NoteView; /** This chat had made it already, so nothing was added. */ already?: true; undo?: UndoHint | null; /** Where it went, when a team’s place is open. */ message?: string } };
   "notes.list.v1": { input: { pinned?: boolean; kind?: NoteKind; limit?: number; total?: boolean } | undefined; output: { notes: NoteView[]; total?: number } };
   "notes.search.v1": { input: { query: string; kind?: NoteKind; limit?: number }; output: { notes: SearchHit[] } };
   "notes.get.v1": { input: { id: string; expectedWorkspace?: string }; output: { note: NoteView } };
   "notes.todos.dated.v1": { input: { from: string; to: string; today?: string }; output: { todos: DatedTodo[]; more: boolean } };
   "notes.meeting.find.v1": { input: import("./meeting/model").MeetingFindInput; output: import("./meeting/model").MeetingFindOutput };
   "notes.meeting.start.v1": { input: import("./meeting/model").MeetingStartInput; output: import("./meeting/model").MeetingStartOutput };
+  "notes.meeting.team.v1": { input: import("./meeting/model").TeamMeetingInput; output: import("./meeting/model").TeamMeetingOutput };
   "notes.meeting.add.v1": { input: import("./meeting/bring").MeetingAddInput; output: import("./meeting/bring").MeetingAddOutput };
   "notes.meeting.undo.v1": { input: import("./meeting/bring").MeetingUndoInput; output: import("./meeting/bring").MeetingUndoOutput };
   "notes.board.source.v1": { input: import("./board/origin").OriginInput; output: import("./board/origin").OriginOutput };
@@ -115,18 +118,21 @@ export type NotesActions = {
   "notes.line.add.v1": { input: { id: string; text: string; expectedWorkspace?: string }; output: NotesActions["notes.append.v1"]["output"] };
   "notes.todo.reword.v1": { input: import("./todos/move").TodoWords & { expectedWorkspace?: string }; output: { note: NoteView; undo?: UndoHint } };
   "notes.todo.set.v1": { input: import("./todos/widget").TodoTick & { expectedWorkspace?: string }; output: { note: NoteView; undo?: UndoHint } };
-  "notes.todo.remove.v1": { input: import("./todos/widget").TodoRemove & { expectedWorkspace?: string }; output: { removed: boolean } };
+  "notes.todo.remove.v1": { input: import("./todos/widget").TodoRemove & { expectedWorkspace?: string }; output: { removed: boolean; undo?: UndoHint } };
   "notes.todo.add.v1": { input: { text: string; id?: string; /** `YYYY-MM-DD`: when it is due, written into its words. */ day?: string; expectedWorkspace?: string }; output: { note: NoteView; undo?: UndoHint } };
   "notes.launcher.search.v1": { input: { query?: string } | undefined; output: LauncherAnswer };
   "notes.revisions.list.v1": { input: { id: string }; output: { revisions: RevisionView[] } };
-  "notes.revisions.restore.v1": { input: { id: string; revisionId: string; expectedWorkspace?: string; expectedUpdatedAt?: number }; output: { note: NoteView; restored: boolean; undo?: UndoHint } };
+  "notes.revisions.restore.v1": { input: { id: string; revisionId: string; expectedWorkspace?: string; expectedUpdatedAt?: number; expectedMark?: string }; output: { note: NoteView; restored: boolean; undo?: UndoHint } };
   "notes.about.v1": { input: import("./about/match").AboutInput | undefined; output: import("./about/match").AboutAnswer };
+  "notes.linked.items.v1": { input: { keys?: string[]; query?: string; limit?: number }; output: { items: import("@mini/sdk/linked").LinkedItem[] } };
   "notes.page.links.v1": { input: Record<string, never> | undefined; output: import("@mini/sdk/page-links").PageLinks };
   "notes.export.v1": { input: { id: string; format?: import("./portable").ExportFormat }; output: import("./portable").ExportedFile };
   "notes.backup.v1": { input: import("./backup").BackupInput | undefined; output: import("./backup").BackupAnswer };
   "notes.export.all.v1": { input: import("./backup").BackupInput | undefined; output: import("./backup").BackupAnswer };
   "notes.import.check.v1": { input: import("./bring/model").CheckInput | undefined; output: import("./bring/model").CheckOutput };
   "notes.import.add.v1": { input: import("./bring/model").AddInput; output: import("./bring/model").AddOutput };
+  "notes.highlights.check.v1": { input: import("./highlights/serve").WorkCheckInput; output: import("./highlights/serve").WorkCheckOutput };
+  "notes.highlights.add.v1": { input: import("./highlights/serve").WorksAddInput; output: import("./highlights/serve").WorksAddOutput };
   "notes.import.undo.v1": { input: import("./bring/model").UndoInput; output: import("./bring/model").UndoOutput };
   "notes.import.v1": { input: { files: import("./portable").ImportFile[]; duplicates?: "skip" | "keep"; expectedWorkspace?: string }; output: import("./portable").ImportReport };
 };
@@ -148,16 +154,25 @@ export const undoTrash = (n: Pick<Note, "id" | "text">, trashedAt: number): Undo
 
 /** The undo of taking a note out of Trash: move it back, while it is as it came out. */
 export const undoRestore = (n: Pick<Note, "id" | "text" | "updatedAt">): UndoHint =>
-  ({ action: "notes.delete.v1", input: { id: n.id, expectedUpdatedAt: n.updatedAt }, title: `Move “${titleOf(n.text)}” back to Trash` });
+  ({ action: "notes.delete.v1", input: { id: n.id, expectedUpdatedAt: n.updatedAt, expectedMark: markOf(n.text) }, title: `Move “${titleOf(n.text)}” back to Trash` });
 
 /**
  * The undo of a change to a note's text: restore the newest kept version that holds the text before the change, while
- * the note is still as the change left it. Null when no kept version holds that text (an edit inside a burst keeps none).
+ * the note is still as the change left it, or is so again because what came after was taken back too. Null when no kept version holds that text (an edit inside a burst keeps none).
  */
 export function undoText(revs: readonly Revision[], before: string, after: Pick<Note, "id" | "text" | "updatedAt">): UndoHint | null {
-  const rev = [...revs].reverse().find((r) => r.text === before);
+  const rev = [...revs].reverse().find((r) => r?.text === before);
   if (!rev || before === after.text) return null;
-  return { action: "notes.revisions.restore.v1", input: { id: after.id, revisionId: rev.id, expectedUpdatedAt: after.updatedAt }, title: `Put back “${titleOf(before)}” as it was` };
+  return { action: "notes.revisions.restore.v1", input: { id: after.id, revisionId: rev.id, expectedUpdatedAt: after.updatedAt, expectedMark: markOf(after.text) }, title: `Put back “${titleOf(before)}” as it was` };
+}
+
+/** The undo of a pin, or of another kind, alone: just that goes back, whatever was written since. */
+export function undoLook(before: Note, after: Note): UndoHint {
+  const pin = before.pinned !== after.pinned, name = `“${titleOf(after.text)}”`;
+  return {
+    action: "notes.update.v1", input: { id: after.id, ...(pin ? { pinned: before.pinned } : {}), ...(kindOf(before) === kindOf(after) ? {} : { kind: kindOf(before) }) },
+    title: !pin ? `Put the kind of ${name} back` : before.pinned ? `Pin ${name} again` : `Unpin ${name} again`,
+  };
 }
 
 /** Thrown when an undo finds the note changed since the change it would take back. */
@@ -295,10 +310,10 @@ export function extractActionItemLines(markdown: string): { line: number; text: 
   for (const [index, line] of markdown.split(/\r?\n/).entries()) {
     const marker = line.match(/^\s*(`{3,}|~{3,})(.*)$/);
     if (fence) {
-      if (marker && marker[1]![0] === fence[0] && marker[1]!.length >= fence.length && !marker[2]!.trim()) fence = null;
+      if (marker && marker[1][0] === fence[0] && marker[1].length >= fence.length && !marker[2].trim()) fence = null;
       continue;
     }
-    if (marker) { fence = marker[1]!; continue; }
+    if (marker) { fence = marker[1]; continue; }
     const item = line.match(/^\s*(?:[-*+]|\d+[.)])\s+\[ \](?:\s+(.*))?\s*$/);
     const text = item?.[1]?.trim();
     if (text) items.push({ line: index + 1, text });
@@ -325,11 +340,34 @@ const PLAIN_LINE_MAX = 4_000;
 /** One Markdown line as a person reads it: its words without the marks (`#`, `-`, `[ ]`, `>`, `|`, `**`, a link's address). */
 export function plainLine(line: string): string {
   let s = line.trim();
-  if (s.length > PLAIN_LINE_MAX) return s.replace(/\s+/g, " ");
-  if (!s || DRAWN_LINE.test(s)) return "";
+  const len = s.length;
+  if (!len) return "";
+  if (len > PLAIN_LINE_MAX) return s.replace(/\s+/g, " ");
+  // Zero-regex fast path: plain ASCII text without leading block markers, inline markdown chars, or whitespace runs.
+  const c0 = s.charCodeAt(0);
+  if (c0 !== 62 /* > */ && c0 !== 35 /* # */ && c0 !== 45 /* - */ && c0 !== 43 /* + */ && c0 !== 61 /* = */ && c0 !== 58 /* : */) {
+    let clean = true;
+    let prevSpace = false;
+    for (let i = 0; i < len; i++) {
+      const c = s.charCodeAt(i);
+      if (c === 32) {
+        if (prevSpace) { clean = false; break; }
+        prevSpace = true;
+        continue;
+      }
+      prevSpace = false;
+      if (c < 33 || c >= 127 || c === 42 /* * */ || c === 95 /* _ */ || c === 126 /* ~ */ || c === 96 /* ` */ || c === 91 /* [ */ || c === 124 /* | */) {
+        clean = false;
+        break;
+      }
+    }
+    if (clean) return s;
+  }
+  if (DRAWN_LINE.test(s)) return "";
   s = s.replace(/^(?:>[ \t]*)+/, "").replace(/^#{1,6}[ \t]+/, "").replace(/^[-*+][ \t]+/, "").replace(/^(\d+[.)][ \t]+)?\[[ xX]\](?:[ \t]+|$)/, "$1");
   if (s.startsWith("|")) s = s.split("|").map((c) => c.trim()).filter(Boolean).join(", ");
   return s
+    .replace(/\[\^[A-Za-z0-9_-]{1,60}\](?!:)/g, "")
     .replace(/!?\[([^\]\n]*)\]\([^()\s]*(?:[ \t]+"[^"]*")?\)/g, "$1")
     .replace(/(\*\*|__|~~)(?=\S)(.*?\S)\1/g, "$2")
     .replace(/(^|[^\p{L}\p{N}_*])([*_])(?=[^\s*_])([^*_]*[^\s*_])\2(?![\p{L}\p{N}_*])/gu, "$1$3")
@@ -346,6 +384,8 @@ function joinPlain(before: string, line: string, bothItems: boolean): string {
 }
 
 const HEADING_LINE = /^\s*#{1,6}[ \t]+\S/;
+/** Where a block of code begins or ends, also in a quote: a mark, not words. */
+const CODE_FENCE = /^\s*(?:>\s?)*(?:`{3,}[^`]*|~{3,}.*)$/;
 /**
  * Text after the title line, flattened and without its Markdown marks, for list previews. Reads only as far as it shows.
  * Lines that only hold pictures say nothing here, unless there is nothing else to say: then how many there are.
@@ -354,7 +394,7 @@ export function previewOf(text: string, max = 110): string {
   return flatten(text, max);
 }
 
-/** `previewOf`, stopping after the first line at which `enough` is content with the plain text so far. */
+/** `previewOf` (what stands behind a figure is drawn under the note, so it is no part of it), stopping after the first line at which `enough` is content with the plain text so far. */
 function flatten(text: string, max: number, enough?: (soFar: string) => boolean): string {
   const first = text.search(/\S/);
   // Pictures above the title: the text after it starts under the title's own line.
@@ -365,7 +405,7 @@ function flatten(text: string, max: number, enough?: (soFar: string) => boolean)
   for (let at = end + 1; at < text.length;) {
     const next = text.indexOf("\n", at);
     const stop = next < 0 ? text.length : next;
-    const raw = text.slice(at, stop), line = isPictureLine(raw) ? "" : plainLine(raw), isItem = LIST_LINE.test(raw);
+    const raw = text.slice(at, stop), line = isPictureLine(raw) || CODE_FENCE.test(raw) || NOTE_LINE.test(raw.trimEnd()) ? "" : plainLine(raw), isItem = LIST_LINE.test(raw);
     if (line) {
       // A heading runs into what is under it otherwise: "Before we go: Book the hotel".
       preview = joinPlain(heading && /[\p{L}\p{N})]$/u.test(preview) ? `${preview}:` : preview, line, item && isItem);
@@ -388,8 +428,8 @@ function picturesSay(text: string, max: number): string {
 /** Distinct inline `#tags` in a note (not Markdown headings, which need a space after `#`), lowercased, in order of first use. */
 export function tagsOf(text: string, max = 3): string[] {
   const out: string[] = [];
-  for (const m of text.matchAll(/(?:^|[\s(])#([\p{L}\p{N}][\p{L}\p{N}_-]{0,23})/gu)) {
-    const tag = m[1]!.toLowerCase();
+  for (const m of text.matchAll(/(?:^|[\s(])#([\p{L}\p{N}][\p{L}\p{M}\p{N}_-]{0,23})/gu)) {
+    const tag = m[1].toLowerCase();
     if (!/^\p{N}+$/u.test(tag) && !out.includes(tag)) out.push(tag);
     if (out.length >= max) break;
   }
@@ -488,17 +528,147 @@ export async function flushPending(save: () => Promise<boolean>, hasPending: () 
 /** How much of the text before a found word an excerpt keeps: a row of the list is short, and the word has to be in it. */
 const SNIPPET_LEAD = 14;
 
+function hasInlineMd(s: string): boolean {
+  for (let i = 0; i < s.length; i++) {
+    const c = s.charCodeAt(i);
+    if (c === 42 /* * */ || c === 95 /* _ */ || c === 126 /* ~ */ || c === 96 /* ` */ || c === 91 /* [ */) return true;
+  }
+  return false;
+}
+
+/** Where in `s` the letter stands that starts at `i` of `s.toLowerCase()`: a capital İ is two letters there, so what follows it is further on. */
+function atInText(s: string, low: string, i: number): number {
+  if (low.length === s.length) return i;
+  let at = 0, lowAt = 0;
+  for (const c of s) {
+    const next = lowAt + c.toLowerCase().length;
+    if (next > i) break;
+    lowAt = next;
+    at += c.length;
+  }
+  return at;
+}
+
+function isSubseq(hay: string, needle: string): boolean {
+  let j = 0;
+  const nlen = needle.length;
+  for (let i = 0; i < hay.length && j < nlen; i++) {
+    if (hay.charCodeAt(i) === needle.charCodeAt(j)) j++;
+  }
+  return j === nlen;
+}
+
 /**
  * A short excerpt that shows the first matching word, without Markdown marks. The title stands above it already, so it is
  * looked for under the title first; a word that is only in the title leaves the usual preview.
  */
 export function snippetFor(text: string, ws: string[], radius = 48): string {
   const title = titleSpan(text);
+  const bodyStart = title ? title.end : 0;
+  const limit = Math.max(0, radius * 2);
+  // Asked for a little longer than the excerpt, so that the preview's own "…" is always past the cut.
+  if (!ws.length) {
+    const p = previewOf(title ? `T\n${text.slice(bodyStart)}` : text, limit + 3);
+    const base = p || plainLine(text.slice(0, title ? title.end : text.length));
+    return base.slice(0, wholeAt(base, limit));
+  }
+  // Multi-word/punctuation queries can span line joins; fall back to early-stopping flatten.
+  let multiWord = false;
+  for (let i = 0; i < ws.length; i++) {
+    const w = ws[i] ?? "";
+    if (!w || w.indexOf(" ") >= 0 || w.indexOf(",") >= 0 || w.indexOf(":") >= 0) { multiWord = true; break; }
+  }
+  if (!multiWord) {
+    // Lazy line scan under the title: flatten only the matching line plus the tiny local context around it.
+    const len = text.length;
+    let scanStart = bodyStart;
+    if (title && scanStart < len && text.charCodeAt(scanStart) === 10) scanStart++;
+    let hitStart = -1;
+    let hitEnd = -1;
+    let hitPlain = "";
+    let hitAt = -1;
+    let hitInPicture = false;
+    for (let pos = scanStart; pos <= len;) {
+      const nl = text.indexOf("\n", pos);
+      const end = nl < 0 ? len : nl;
+      const raw = text.slice(pos, end);
+      if (raw.length > 0) {
+        const lowRaw = raw.toLowerCase();
+        let candidate = false;
+        for (let i = 0; i < ws.length; i++) {
+          if (lowRaw.indexOf(ws[i] ?? "") >= 0) { candidate = true; break; }
+        }
+        if (!candidate && hasInlineMd(raw)) {
+          for (let i = 0; i < ws.length; i++) {
+            if (isSubseq(lowRaw, ws[i] ?? "")) { candidate = true; break; }
+          }
+        }
+        if (candidate) {
+          if (isPictureLine(raw)) {
+            hitInPicture = true;
+          } else {
+            const p = plainLine(raw);
+            if (p) {
+              const lowP = p.toLowerCase();
+              let best = -1;
+              for (let i = 0; i < ws.length; i++) {
+                const idx = lowP.indexOf(ws[i] ?? "");
+                if (idx >= 0 && (best < 0 || idx < best)) best = idx;
+              }
+              if (best >= 0) {
+                hitStart = pos;
+                hitEnd = end;
+                hitPlain = p;
+                hitAt = atInText(p, lowP, best);
+                break;
+              }
+            }
+          }
+        }
+      }
+      if (nl < 0) break;
+      pos = nl + 1;
+    }
+
+    if (hitAt >= 0) {
+      // As many lines before it as the lead and the start of a word need, and as many after it as the excerpt can show.
+      const said = (raw: string) => { const p = isPictureLine(raw) ? "" : plainLine(raw); return p ? p.length + 2 : 0; };
+      let winStart = hitStart;
+      for (let chars = hitAt; winStart > scanStart && chars <= SNIPPET_LEAD + 32;) {
+        const prev = winStart - 1 > scanStart ? Math.max(scanStart, text.lastIndexOf("\n", winStart - 2) + 1) : scanStart;
+        chars += said(text.slice(prev, winStart - 1));
+        winStart = prev;
+      }
+      let winEnd = hitEnd;
+      for (let chars = hitPlain.length - hitAt; winEnd < len && chars <= limit + 16;) {
+        const nl = text.indexOf("\n", winEnd + 1), next = nl < 0 ? len : nl;
+        chars += said(text.slice(winEnd + 1, next));
+        winEnd = next;
+      }
+      // Made plain by the same rules as the whole note, so it reads the same.
+      const plainFrom = (to: number) => flatten(`T\n${text.slice(winStart, to)}`, len + limit);
+      const win = plainFrom(winEnd), winAt = plainFrom(hitEnd).length - hitPlain.length + hitAt;
+
+      const lead = Math.max(0, winAt - SNIPPET_LEAD);
+      const space = lead > 0 ? win.indexOf(" ", lead - 1) : -1;
+      const from = space >= 0 && space < winAt ? space + 1 : wholeAt(win, lead);
+      const to = wholeAt(win, Math.min(win.length, from + limit));
+      return `${from > 0 ? "…" : ""}${win.slice(from, to)}${to < win.length ? "…" : ""}`;
+    }
+
+    if (!hitInPicture) {
+      // No body line matched: if under-title preview exists, return its bounded prefix (word was only in title or absent).
+      const under = previewOf(title ? `T\n${text.slice(bodyStart)}` : text, limit + 3);
+      if (under) return under.slice(0, wholeAt(under, limit));
+    }
+  }
+
   const body = title ? `T\n${text.slice(title.end)}` : text;
-  const max = text.length + radius * 2;
+  // Made plain, a list of short lines is longer than the note: each gets a comma.
+  const max = text.length * 2 + limit;
   // A long note is made plain only as far as the excerpt reaches: past a found word by the excerpt's length and the
   // longest word, so that no other word can start before the found one.
-  const beyond = radius * 2 + ws.reduce((most, w) => Math.max(most, w.length), 0) + 2;
+  const beyond = limit + ws.reduce((most, w) => Math.max(most, w.length), 0) + 2;
   let looked = 0;
   let found = -1;
   const under = flatten(body, max, (soFar) => {
@@ -514,17 +684,50 @@ export function snippetFor(text: string, ws: string[], radius = 48): string {
   // The words may be a picture's label, which the line under the title leaves out: then all of the note is looked through.
   const has = (t: string) => { const low = t.toLowerCase(); return ws.some((w) => low.includes(w)); };
   // With no picture and nothing cut, the line under the title already holds every word the note does.
-  const flat = under && (has(under) || (under.length < max - 1 && !text.includes("![")) || !has(plain(text.slice(title?.end ?? 0)))) ? under : plain(text);
+  const flat = under && (has(under) || (under.length < max - 1 && !text.includes("![")) || !has(plain(text.slice(bodyStart)))) ? under : plain(text);
   const low = flat.toLowerCase();
   let at = -1;
   for (const w of ws) { const i = low.indexOf(w); if (i >= 0 && (at < 0 || i < at)) at = i; }
-  if (at < 0) return flat.slice(0, wholeAt(flat, radius * 2));
+  if (at < 0) return flat.slice(0, wholeAt(flat, limit));
+  at = atInText(flat, low, at);
   // From the start of a word, when one starts close enough.
   const lead = Math.max(0, at - SNIPPET_LEAD);
   const space = lead > 0 ? flat.indexOf(" ", lead - 1) : -1;
   const from = space >= 0 && space < at ? space + 1 : wholeAt(flat, lead);
-  const to = wholeAt(flat, Math.min(flat.length, from + radius * 2));
+  const to = wholeAt(flat, Math.min(flat.length, from + limit));
   return `${from > 0 ? "…" : ""}${flat.slice(from, to)}${to < flat.length ? "…" : ""}`;
+}
+
+const countIn = (low: string, terms: readonly string[]): number => terms.reduce((n, t) => n + (low.includes(t) ? 1 : 0), 0);
+
+/**
+ * The excerpt of a found note. It shows the first word it meets; when several were typed, the line that has more of them says better
+ * why the note was found ("invoice luis": the to-do that says both). `terms` are in lower case.
+ */
+export function excerptFor(text: string, terms: string[]): string {
+  const first = snippetFor(text, terms);
+  if (terms.length < 2) return first;
+  let most = countIn(first.toLowerCase(), terms), best = "";
+  if (most === terms.length) return first;
+  for (let at = titleSpan(text)?.end ?? 0; at < text.length && most < terms.length; ) {
+    let end = text.indexOf("\n", at);
+    if (end < 0) end = text.length;
+    const line = text.slice(at, end), n = countIn(line.toLowerCase(), terms);
+    // What it shows of a long line may hold no more words than the first excerpt did.
+    if (n > most) { const shown = snippetFor(`T\n${line}`, terms), has = countIn(shown.toLowerCase(), terms); if (has > most) { most = has; best = shown; } }
+    at = end + 1;
+  }
+  return best || first;
+}
+
+const noteSearchCache = new WeakMap<Note, { text: string; lower: string; titleLower: string }>();
+
+function loweredNote(note: Note): { lower: string; titleLower: string } {
+  const hit = noteSearchCache.get(note);
+  if (hit && hit.text === note.text) return hit;
+  const entry = { text: note.text, lower: note.text.toLowerCase(), titleLower: titleOf(note.text).toLowerCase() };
+  noteSearchCache.set(note, entry);
+  return entry;
 }
 
 /** How often `term` is in `body`, counted up to five: more says nothing more about a note. */
@@ -542,22 +745,30 @@ function countOf(body: string, term: string): number {
 const COMMON_WITHIN = 4000;
 
 function scoreNote(note: Note, terms: readonly string[]): number | undefined {
-  let body: string | undefined;
+  const cached = noteSearchCache.get(note);
+  let body: string | undefined = cached && cached.text === note.text ? cached.lower : undefined;
+  let title: string | undefined = cached && cached.text === note.text ? cached.titleLower : undefined;
   let start: string | undefined;
   let score = note.pinned ? 2 : 0;
   for (let i = 0; i < terms.length; i++) {
-    const term = terms[i]!;
+    const term = terms[i];
     // Five as the note is written are five in lower case too, and a long note is slow to lower-case.
-    let count = countOf(body ?? (start ??= note.text.slice(0, COMMON_WITHIN)), term);
-    if (count < 5 && body === undefined) count = countOf(body = note.text.toLowerCase(), term);
+    if (body === undefined && start === undefined) start = note.text.slice(0, COMMON_WITHIN);
+    let count = countOf(body ?? start ?? "", term);
+    if (count < 5 && body === undefined) {
+      const lowered = loweredNote(note);
+      body = lowered.lower;
+      title = lowered.titleLower;
+      count = countOf(body, term);
+    }
     if (count === 0) return undefined;
     score += count;
   }
-  const title = titleOf(note.text).toLowerCase();
+  const titleLower = title ?? titleOf(note.text).toLowerCase();
   for (let i = 0; i < terms.length; i++) {
-    const term = terms[i]!;
-    if (title.includes(term)) score += 10;
-    if (title.startsWith(term)) score += 3;
+    const term = terms[i];
+    if (titleLower.includes(term)) score += 10;
+    if (titleLower.startsWith(term)) score += 3;
   }
   return score;
 }
@@ -568,16 +779,16 @@ export function searchNotes(notes: readonly Note[], query: string, limit = 50): 
   if (!ws.length || limit <= 0) return [];
   const top: { n: Note; score: number }[] = [];
   for (let i = 0; i < notes.length; i++) {
-    const n = notes[i]!;
+    const n = notes[i];
     const score = scoreNote(n, ws);
     if (score === undefined) continue;
     if (top.length === limit) {
-      const last = top[limit - 1]!;
+      const last = top[limit - 1];
       if (score < last.score || (score === last.score && n.updatedAt <= last.n.updatedAt)) continue;
     }
     let at = top.length;
     while (at > 0) {
-      const above = top[at - 1]!;
+      const above = top[at - 1];
       if (score < above.score || (score === above.score && n.updatedAt <= above.n.updatedAt)) break;
       at--;
     }
@@ -589,7 +800,7 @@ export function searchNotes(notes: readonly Note[], query: string, limit = 50): 
   return top.map(({ n }) => searchHit(n, ws));
 }
 
-const searchHit = (n: Note, terms: string[]): SearchHit => ({ ...view(n), snippet: snippetFor(n.text, terms) });
+const searchHit = (n: Note, terms: string[]): SearchHit => ({ ...view(n), snippet: excerptFor(n.text, terms) });
 
 /** A match's rank and text length, kept while the library streams past. */
 export interface SearchPick { key: string; score: number; updatedAt: number; chars: number }
@@ -628,23 +839,23 @@ export function newId(now = Date.now(), rnd = Math.random): string {
 
 /** Validation helpers: throw plain Errors with messages a person (or an agent) can act on. */
 export function requireText(v: unknown): string {
-  if (typeof v !== "string") throw new Error('"text" must be a string');
-  if (v.length > MAX_TEXT) throw new Error(`"text" is too long (max ${MAX_TEXT} characters)`);
+  if (typeof v !== "string") throw Object.assign(new Error('"text" must be a string'), { code: "invalid_input" });
+  if (v.length > MAX_TEXT) throw Object.assign(new Error(`"text" is too long (max ${MAX_TEXT} characters)`), { code: "invalid_input" });
   return v;
 }
 export function requireId(v: unknown): string {
-  if (typeof v !== "string" || !/^n_[a-z0-9]+$/.test(v)) throw new Error('"id" must be a note id like "n_abc123"');
+  if (typeof v !== "string" || !/^n_[a-z0-9]+$/.test(v)) throw Object.assign(new Error('"id" must be a note id like "n_abc123"'), { code: "invalid_input" });
   return v;
 }
 /** A `kind` an action was given: undefined when left out, else one of `NOTE_KINDS`. */
 export function optionalKind(v: unknown): NoteKind | undefined {
   if (v === undefined || v === null) return undefined;
-  if (!isKind(v)) throw new Error(`"kind" must be one of: ${NOTE_KINDS.join(", ")}`);
+  if (!isKind(v)) throw Object.assign(new Error(`"kind" must be one of: ${NOTE_KINDS.join(", ")}`), { code: "invalid_input" });
   return v;
 }
 export function clampLimit(v: unknown, def: number, max: number): number {
   if (v === undefined || v === null) return def;
-  if (typeof v !== "number" || !Number.isFinite(v) || v < 1) throw new Error('"limit" must be a positive number');
+  if (typeof v !== "number" || !Number.isFinite(v) || v < 1) throw Object.assign(new Error('"limit" must be a positive number'), { code: "invalid_input" });
   return Math.min(max, Math.floor(v));
 }
 
@@ -663,6 +874,7 @@ export const MAX_CITES = 3;
  * another note in `among` (as `findNoteByTitle` does), each once, at most `MAX_CITES`. Ids only.
  */
 export function citesOf(note: Pick<Note, "id" | "text">, among: Note[]): { rel: "cites"; id: string }[] {
+  if (note.text.indexOf("[[") < 0) return [];
   const out: { rel: "cites"; id: string }[] = [];
   for (const t of extractWikiLinks(note.text)) {
     const to = findNoteByTitle(among, t);
@@ -712,11 +924,11 @@ export function sidebarEntries(notes: Note[], placeOf: (n: Note) => PlaceState =
   // Single-pass top-50 pinned selection (newest first) avoids sorting all pinned notes when there are many.
   const shown: Note[] = [];
   for (let i = 0; i < notes.length; i++) {
-    const n = notes[i]!;
+    const n = notes[i];
     if (!n.pinned || isTrashed(n)) continue;
-    if (shown.length === 50 && n.updatedAt <= shown[49]!.updatedAt) continue;
+    if (shown.length === 50 && n.updatedAt <= shown[49].updatedAt) continue;
     let at = shown.length;
-    while (at > 0 && n.updatedAt > shown[at - 1]!.updatedAt) at--;
+    while (at > 0 && n.updatedAt > shown[at - 1].updatedAt) at--;
     if (at < 50) {
       shown.splice(at, 0, n);
       if (shown.length > 50) shown.pop();
@@ -726,7 +938,7 @@ export function sidebarEntries(notes: Note[], placeOf: (n: Note) => PlaceState =
   const byTitle = new Map<string, Note>();
   const titles: string[] = new Array(shown.length);
   for (let i = 0; i < shown.length; i++) {
-    const n = shown[i]!;
+    const n = shown[i];
     shownIds.add(n.id);
     const title = titleOf(n.text);
     titles[i] = title;
@@ -758,7 +970,7 @@ export function sidebarEntries(notes: Note[], placeOf: (n: Note) => PlaceState =
         }
       }
     }
-    return { id: n.id, kind: "item" as const, title: titles[idx]!, ...(sub ? { subtitle: sub } : {}), lastActiveAt: n.updatedAt, actions: placeActions(place, moreOf(n)), ...(from.length ? { from } : {}) };
+    return { id: n.id, kind: "item" as const, title: titles[idx], ...(sub ? { subtitle: sub } : {}), lastActiveAt: n.updatedAt, actions: placeActions(place, moreOf(n)), ...(from.length ? { from } : {}) };
   });
 }
 
@@ -789,11 +1001,11 @@ export function recentEntries(notes: Note[], limit = RECENT_IN_SIDEBAR, window =
   if (cap === 0 || maxOut === 0) return [];
   const top: Note[] = [];
   for (let i = 0; i < notes.length; i++) {
-    const n = notes[i]!;
+    const n = notes[i];
     if (isTrashed(n)) continue;
-    if (top.length === cap && n.updatedAt <= top[cap - 1]!.updatedAt) continue;
+    if (top.length === cap && n.updatedAt <= top[cap - 1].updatedAt) continue;
     let at = top.length;
-    while (at > 0 && n.updatedAt > top[at - 1]!.updatedAt) at--;
+    while (at > 0 && n.updatedAt > top[at - 1].updatedAt) at--;
     if (at < cap) {
       top.splice(at, 0, n);
       if (top.length > cap) top.pop();
@@ -801,7 +1013,7 @@ export function recentEntries(notes: Note[], limit = RECENT_IN_SIDEBAR, window =
   }
   const out: RecentNoteEntry[] = [];
   for (let i = 0; i < top.length && out.length < maxOut; i++) {
-    const n = top[i]!;
+    const n = top[i];
     if (!n.pinned) out.push({ id: n.id, kind: "item" as const, title: titleOf(n.text), lastActiveAt: n.updatedAt, actions: noteActions(false) });
   }
   return out;
@@ -848,7 +1060,14 @@ export const MAX_REVISIONS = 10;
 /** Saves closer together than this are one editing burst: only the text before the burst is kept. */
 export const REVISION_GAP_MS = 60_000;
 
-export const wordCount = (t: string): number => (t.trim() ? t.trim().split(/\s+/).length : 0);
+/** What starts a line of a list: its bullet or number, and a to-do's box. */
+const LIST_MARK = /^[ \t]*(?:[-*+]|\d{1,9}[.)])[ \t]+(?:\[[ xX]\](?=\s|$))?/gm;
+/** The words of a text: runs with a letter or a number in them, so the marks of a list, a heading or a table's row are none. */
+export function wordCount(t: string): number {
+  let count = 0;
+  for (const _ of t.replace(LIST_MARK, "").matchAll(/[\p{L}\p{N}]\S*/gu)) count++;
+  return count;
+}
 const squash = (t: string) => t.replace(/\s+/g, " ").trim();
 
 /** A change worth a snapshot: more than whitespace, and there was something to keep. */
@@ -906,7 +1125,7 @@ export function revisionTimeline(revs: (Revision & { who?: string })[], current:
 }
 
 export function requireRevisionId(v: unknown): string {
-  if (typeof v !== "string" || !/^r_[a-z0-9]+$/.test(v)) throw new Error('"revisionId" must be a revision id like "r_abc123" from notes.revisions.list.v1');
+  if (typeof v !== "string" || !/^r_[a-z0-9]+$/.test(v)) throw Object.assign(new Error('"revisionId" must be a revision id like "r_abc123" from notes.revisions.list.v1'), { code: "invalid_input" });
   return v;
 }
 
@@ -924,19 +1143,29 @@ export const trashedNotes = <T extends Note>(notes: T[]): T[] => notes.filter(is
 
 const FENCE = /^\s*(`{3,}|~{3,})(.*)$/;
 
+/**
+ * Asked for each line of a text in turn: whether it is in, or marks, a fenced block of code. One in a quote (code kept from the
+ * Editor, code/block.ts) counts as well, and ends with its quote.
+ */
+export function codeReader(): (line: string) => boolean {
+  let fence: string | null = null, quoted = false;
+  return (line) => {
+    const quote = /^\s{0,3}(?:>\s?)+/.exec(line)?.[0] ?? "";
+    if (fence && quoted && !quote) fence = null;
+    const [, mark, rest] = (fence && !quoted ? line : line.slice(quote.length)).match(FENCE) ?? [];
+    if (fence) {
+      if (mark?.[0] === fence[0] && mark.length >= fence.length && !rest?.trim()) fence = null;
+      return true;
+    }
+    if (mark) { fence = mark; quoted = !!quote; }
+    return !!mark;
+  };
+}
+
 /** Each line with whether it is inside (or delimits) a fenced code block: nothing in there is a task, a tag or a link. */
 export function scanLines(markdown: string): { text: string; code: boolean }[] {
-  const out: { text: string; code: boolean }[] = [];
-  let fence: string | null = null;
-  for (const text of markdown.split(/\r?\n/)) {
-    const marker = text.match(FENCE);
-    if (fence) {
-      if (marker && marker[1]![0] === fence[0] && marker[1]!.length >= fence.length && !marker[2]!.trim()) fence = null;
-      out.push({ text, code: true });
-    } else if (marker) { fence = marker[1]!; out.push({ text, code: true }); }
-    else out.push({ text, code: false });
-  }
-  return out;
+  const code = codeReader();
+  return markdown.split(/\r?\n/).map((text) => ({ text, code: code(text) }));
 }
 
 /** A task-list line: the marker up to the box, the box's mark, and the rest. The renderer and the toggle share this. */
@@ -972,9 +1201,9 @@ export function uncovered(line: string): string {
     return whole.slice(0, at) + uncovered(label) + filler(whole.length - at - label.length);
   });
 }
-/** A tag starts a word: `#plan`, `#work/q3`. Not `# Heading` (a space follows), not `a#b`, `&#39;` or a URL's `#fragment`. */
-export const TAG_BODY = "[A-Za-z][\\w/-]*";
-const TAG = new RegExp(`(^|[^\\w&/#])#(${TAG_BODY})`, "g");
+/** A tag starts a word, in any script: `#plan`, `#work/q3`, `#घर`. Needs the `u` flag. Not `# Heading` (a space follows), not `a#b`, `&#39;` or a URL's `#fragment`. */
+export const TAG_BODY = "\\p{L}[\\p{L}\\p{M}\\p{N}_/-]*";
+const TAG = new RegExp(`(^|[^\\w&/#])#(${TAG_BODY})`, "gu");
 
 /** The `#tags` of a note, lower-cased, each once, in the order they first appear. Code, `[[links]]` and addresses are skipped, as in the preview. */
 export function extractTags(markdown: string): string[] {
@@ -986,7 +1215,7 @@ export function extractTags(markdown: string): string[] {
   }
   const hasFences = markdown.indexOf("```") >= 0 || markdown.indexOf("~~~") >= 0;
   const seen = new Set<string>();
-  let fence: string | null = null;
+  const code = codeReader();
   let start = 0;
   const len = markdown.length;
   while (start <= len) {
@@ -995,19 +1224,12 @@ export function extractTags(markdown: string): string[] {
     const lineEnd = end > start && markdown.charCodeAt(end - 1) === 13 ? end - 1 : end;
     const line = markdown.slice(start, lineEnd);
     start = end + 1;
-    if (hasFences) {
-      const marker = line.match(FENCE);
-      if (fence) {
-        if (marker && marker[1]![0] === fence[0] && marker[1]!.length >= fence.length && !marker[2]!.trim()) fence = null;
-        continue;
-      }
-      if (marker) { fence = marker[1]!; continue; }
-    }
+    if (hasFences && code(line)) continue;
     if (line.indexOf("#") < 0) continue;
     const clean = uncovered(line);
     TAG.lastIndex = 0;
     for (let m = TAG.exec(clean); m; m = TAG.exec(clean)) {
-      const tag = m[2]!.replace(/[/-]+$/, "").toLowerCase();
+      const tag = m[2].replace(/[/-]+$/, "").toLowerCase();
       if (tag) seen.add(tag);
     }
   }
@@ -1018,7 +1240,7 @@ export function extractTags(markdown: string): string[] {
 export function tagCounts(notes: Pick<Note, "text">[]): { tag: string; count: number }[] {
   const counts = new Map<string, number>();
   for (let i = 0; i < notes.length; i++) {
-    const text = notes[i]!.text;
+    const text = notes[i].text;
     if (text.indexOf("#") < 0) continue;
     for (const t of extractTags(text)) counts.set(t, (counts.get(t) ?? 0) + 1);
   }
@@ -1038,7 +1260,7 @@ export function extractWikiLinks(markdown: string): string[] {
   const hasFences = markdown.indexOf("```") >= 0 || markdown.indexOf("~~~") >= 0;
   const hasBackticks = markdown.indexOf("`") >= 0;
   const seen = new Map<string, string>();
-  let fence: string | null = null;
+  const code = codeReader();
   let start = 0;
   const len = markdown.length;
   while (start <= len) {
@@ -1047,19 +1269,12 @@ export function extractWikiLinks(markdown: string): string[] {
     const lineEnd = end > start && markdown.charCodeAt(end - 1) === 13 ? end - 1 : end;
     const line = markdown.slice(start, lineEnd);
     start = end + 1;
-    if (hasFences) {
-      const marker = line.match(FENCE);
-      if (fence) {
-        if (marker && marker[1]![0] === fence[0] && marker[1]!.length >= fence.length && !marker[2]!.trim()) fence = null;
-        continue;
-      }
-      if (marker) { fence = marker[1]!; continue; }
-    }
+    if (hasFences && code(line)) continue;
     if (line.indexOf("[[") < 0) continue;
     const clean = hasBackticks && line.indexOf("`") >= 0 ? stripCodeSpans(line) : line;
     WIKI_LINK_RE.lastIndex = 0;
     for (let m = WIKI_LINK_RE.exec(clean); m; m = WIKI_LINK_RE.exec(clean)) {
-      const t = m[1]!.trim();
+      const t = m[1].trim();
       if (t) {
         const key = t.toLowerCase();
         if (!seen.has(key)) seen.set(key, t);
@@ -1069,19 +1284,29 @@ export function extractWikiLinks(markdown: string): string[] {
   return [...seen.values()];
 }
 
+const noteTitleIndexCache = new WeakMap<readonly Note[], { len: number; byTitle: Map<string, Note> }>();
+
+function titleIndexOf(notes: readonly Note[]): Map<string, Note> {
+  const cached = noteTitleIndexCache.get(notes);
+  if (cached && cached.len === notes.length) return cached.byTitle;
+  const byTitle = new Map<string, Note>();
+  for (let i = 0; i < notes.length; i++) {
+    const n = notes[i];
+    if (isTrashed(n)) continue;
+    const key = titleOf(n.text).trim().toLowerCase();
+    if (!key) continue;
+    const prev = byTitle.get(key);
+    if (!prev || n.updatedAt > prev.updatedAt) byTitle.set(key, n);
+  }
+  noteTitleIndexCache.set(notes, { len: notes.length, byTitle });
+  return byTitle;
+}
+
 /** The note a `[[Title]]` points at: the one whose title matches (case-insensitively); the most recently edited when several do. */
 export function findNoteByTitle<T extends Note>(notes: T[], title: string): T | undefined {
   const needle = title.trim().toLowerCase();
   if (!needle) return undefined;
-  let best: T | undefined;
-  for (let i = 0; i < notes.length; i++) {
-    const n = notes[i]!;
-    if (isTrashed(n)) continue;
-    if (titleOf(n.text).trim().toLowerCase() === needle) {
-      if (!best || n.updatedAt > best.updatedAt) best = n;
-    }
-  }
-  return best;
+  return titleIndexOf(notes).get(needle) as T | undefined;
 }
 
 /** "Linked from": the other notes that mention this note's title in a `[[…]]`, most recently edited first. */
@@ -1093,7 +1318,7 @@ export function backlinksFor<T extends Note>(note: Pick<Note, "id" | "text">, no
   for (let i = 0; i < notes.length; i++) {
     const n = notes[i]!;
     if (n.id === note.id || isTrashed(n) || n.text.indexOf("[[") < 0) continue;
-    if (n.text.toLowerCase().indexOf(needle) < 0) continue;
+    if (loweredNote(n).lower.indexOf(needle) < 0) continue;
     if (extractWikiLinks(n.text).some((l) => l.trim().toLowerCase() === needle)) out.push(n);
   }
   return out.sort((a, b) => b.updatedAt - a.updatedAt);

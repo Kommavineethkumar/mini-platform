@@ -56,8 +56,11 @@ export class LastCommand {
   told(data: string): void { tellLog(this.log, data); }
 
   private spot(mark: LineMark | null): Spot {
-    return { now: Date.now(), cwd: this.cwd(), col: this.term.buffer.active.cursorX, late: this.chunks[0] === true, mark: () => mark };
+    return { now: Date.now(), cwd: this.cwd(), col: this.term.buffer.active.cursorX, late: this.late, mark: () => mark };
   }
+
+  /** What is read now was printed earlier, so its marks do not say when. */
+  get late(): boolean { return this.chunks[0] === true; }
 
   /** A mark of the shell; `at` is the pane's own marker of where the output starts or ends. */
   mark(m: Mark, at: LineMark | null): void {

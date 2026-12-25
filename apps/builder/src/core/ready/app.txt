@@ -169,7 +169,7 @@ function row(table, r, from) {
     box.addEventListener("change", () => tick(table, r));
     li.append(make("label", "tick-box", box));
   }
-  const open = make("button", "open", make("span", "name", titleOf(table, r, from)), make("span", "sub", show.sub ? show.sub(r, from) : "")/*#bar*/, show.bar && bar(show.bar(r))/*#end*/);
+  const open = make("button", "open", make("span", "name", titleOf(table, r, from)), make("span", "sub", line(show.sub && show.sub(r, from), keeps(table).worked?.(r)))/*#bar*/, show.bar && bar(show.bar(r))/*#end*/);
   open.type = "button";
   open.dataset.key = `open ${r.id}`;
   open.addEventListener("click", () => openRecord(table, r.id));
@@ -194,6 +194,10 @@ function list(table, records, { group, from, all = records } = {}) {
 let view = VIEWS[load("view", "")] ? load("view", "") : Object.keys(VIEWS)[0];
 /** The record whose own page is open: { table, id }. */
 let page = null;
+/** The page that was open when its whole table went: sharing the records takes them away for a moment and brings them back. */
+let wasAt = null;
+/** The button's words as the page has them. A view of other records than the first one's names its own. */
+const ADD = { words: $("add").textContent, table: Object.values(VIEWS)[0].table };
 const DRAW = { list: drawList/*#board*/, board: drawBoard/*#end*//*#month*/, month: drawMonth/*#end*//*#summary*/, summary: drawSummary/*#end*/ };
 
 /** A filter goes by a field, or by what a function says of a record. */
@@ -225,7 +229,7 @@ function drawList(name, v) {
     const of = filterOf(by);
     const order = v.order?.[words] || keeps(v.table).words(by);
     const values = order ? [...order.filter((x) => all.some((r) => of(r) === x)), ...valuesOf(all, of).filter((x) => !order.includes(x))] : valuesOf(all, of);
-    const name = keeps(v.table).renamed(by) || words;
+    const name = keeps(v.table).renamed(by) || (by === words ? keeps(v.table).label(by) : words);
     select.setAttribute("aria-label", name);
     if (!values.includes(now.picks[words])) now.picks[words] = "";
     select.replaceChildren(new Option(`Any ${name.toLowerCase()}`, ""), ...values.map((x) => new Option(x, x)));
@@ -312,18 +316,78 @@ function drawSummary(name, v) {
   );
 }
 //#end
+//#made
+/** A view from a few choices, so that Builder can change it by hand (Edit > Screens): what it shows, of which table, the field
+ * it goes by (`by`, or `date`), and which records: those with one of the words in `only`, or dated in the next `days`. */
+function madeView(v) {
+  const { kind, table, by, date } = v;
+  const kept = JSON.parse(document.querySelector("script[data-mini-tables]").textContent)[table];
+  const at = (r) => (r[date] || "").slice(0, 10);
+  const over = (r) => Boolean(SHOW[table].done && SHOW[table].done(r));
+  const picks = v.only && v.only.map((x) => kept.was?.[by]?.[x[by]] ?? x[by]);
+  // What is late shows in a list of what comes up only where the app can tell that it is over.
+  const near = (r) => at(r) !== "" && daysTo(at(r)) <= v.days && (daysTo(at(r)) >= 0 || Boolean(v.soon && SHOW[table].done)) && !(v.soon && over(r));
+  const byTitle = (a, b) => over(a) - over(b) || titleOf(table, a).localeCompare(titleOf(table, b), undefined, { numeric: true });
+  const base = {
+    kind, table, keep: picks ? (r) => picks.includes(r[by]) : v.days ? near : undefined,
+    sort: date ? (a, b) => at(a).localeCompare(at(b)) || byTitle(a, b) : byTitle,
+  };
+  if (kind === "board") return { ...base, by, sub: (r) => (SHOW[table].sub ? SHOW[table].sub(r) : "") };
+  if (kind === "month") return { ...base, date, day: (d) => ({ [date]: kept.fields[date].startsWith("datetime") ? `${d}T09:00` : d }) };
+  if (kind === "summary") return { ...base, of: () => madeSummary(v, rows(table), at, over) };
+  const texts = Object.keys(kept.fields).filter((f) => keeps(table).has(f) && !kept.fields[f].startsWith("yesno"));
+  return {
+    ...base, search: (r) => texts.map((f) => keeps(table).shown(f, r, true)), filters: Object.fromEntries((v.filters || []).map((f) => [f, f])),
+    ...(v.soon ? { group: (r) => dueGroup(at(r)) } : {}), ...(picks ? { given: { [by]: picks[0] } } : {}),
+  };
+}
+/** Its figures and its chart: how many there are, or a number added up, for each word of a field or each month of a date. */
+function madeSummary({ table, by, date, sum, money: isMoney }, all, at, over) {
+  const words = WORDS[table], show = SHOW[table];
+  const add = (some) => some.reduce((n, r) => n + (sum ? r[sum] || 0 : 1), 0);
+  const say = (n) => (isMoney ? money(n) : n.toLocaleString(undefined, { maximumFractionDigits: 2 }));
+  const parts = new Map(by ? (keeps(table).words(by) || []).map((w) => [w, []]) : []);
+  const ordered = parts.size > 0;
+  for (const r of all) {
+    const part = by ? keeps(table).shown(by, r, true) || "Not set" : at(r).slice(0, 7);
+    if (part) parts.set(part, [...(parts.get(part) || []), r]);
+  }
+  let bars = [...parts].map(([label, some]) => ({ label, value: add(some) }));
+  if (by && !ordered) bars = bars.sort((a, b) => b.value - a.value).slice(0, 12);
+  if (date && bars.length) {
+    // The last twelve months there is something in, and the empty ones between them.
+    const months = [...parts.keys()].sort(), last = asDate(`${months[months.length - 1]}-01`);
+    bars = Array.from({ length: 12 }, (_, i) => dayOf(new Date(last.getFullYear(), last.getMonth() - 11 + i, 1)).slice(0, 7)).filter((m) => m >= months[0])
+      .map((m) => ({ label: asDate(`${m}-01`).toLocaleDateString(undefined, { month: "short", year: "numeric" }), value: add(parts.get(m) || []) }));
+  }
+  const known = sum ? all.filter((r) => typeof r[sum] === "number") : [];
+  const name = sum ? keeps(table).label(sum) : capital(words.many);
+  return {
+    figures: sum
+      ? [[`Total ${name}`, say(add(all)), count(all.length, words.one, words.many)], ["Average", say(known.length ? add(known) / known.length : 0), `for each ${words.one}`]]
+      : [[name, say(all.length)], ...(date ? [["This month", say(all.filter((r) => at(r).slice(0, 7) === today().slice(0, 7)).length)]] : []), ...(show.done && show.tickWord ? [[show.tickWord, say(all.filter(over).length), `of ${say(all.length)}`]] : [])],
+    charts: [{ label: `${name} by ${by ? keeps(table).label(by) : "month"}`, kind: "bars", format: say, rows: bars, empty: "Nothing to add up yet." }],
+  };
+}
+//#end
 const figure = ([words, value, note]) => make("p", "panel result", make("span", "sub", words), make("strong", "digits", String(value)), note ? make("span", "sub", note) : null);
 
 // ---- A record's own page ----------------------------------------------------------------
 function openRecord(table, id) {
   if (!PAGES[table]) return edit(table, id);
   page = { table, id };
+  wasAt = null;
   draw();
   scrollTo(0, 0);
   $("back").focus({ preventScroll: true });
 }
-/** Pressed in Mini's search. While a form is open here, Mini shows the record itself. */
-mini.onOpen((r, table) => ($("editor").open ? false : openRecord(table, r.id)));
+/** Pressed in Mini's search or among what is new. While a form is open here, Mini shows the record itself. */
+mini.onOpen((r, table) => {
+  if ($("editor").open) return false;
+  // A note, or anything else with no page of its own, is on the page of the record it belongs to.
+  const on = PAGES[table] ? [] : Object.keys(PAGES).flatMap((t) => (PAGES[t].lists || []).filter((l) => l.table === table && TABLES[t].get(r[l.by])).map((l) => [t, r[l.by]]));
+  openRecord(...(on[0] || [table, r.id]));
+});
 function drawRecord() {
   const { table, id } = page;
   const r = TABLES[table].get(id);
@@ -331,7 +395,7 @@ function drawRecord() {
   $("back-to").textContent = document.querySelector(`[data-view="${view}"]`)?.textContent || "Back";
   $("record-name").textContent = titleOf(table, r);
   $("record-sub").textContent = about.sub ? about.sub(r) : "";
-  // The choices people change most are changed right here; the rest is under Edit.
+  // The choices people change most; the rest is under Edit.
   $("record-quick").replaceChildren(...(about.quick || []).filter(keeps(table).has).map((field) => {
     const options = keeps(table).words(field);
     if (!options.includes(r[field])) options.push(r[field]);
@@ -343,6 +407,13 @@ function drawRecord() {
     select.addEventListener("change", () => change(table, id, { [field]: select.value }));
     return select;
   })/*#steps*/, ...(SHOW[table].steps ? [steps(table, r)] : [])/*#end*/);
+  // Teammates: comments, handing it over.
+  const said = mini.comments?.(table, id), talk = $("record-said"), hand = $("record-hand");
+  talk.hidden = !said;
+  talk.textContent = said?.count ? count(said.count, "comment", "comments") : "Comment";
+  talk.onclick = said?.open;
+  hand.hidden = !said?.hand;
+  hand.onclick = said?.hand;
   $("record-figures").replaceChildren(...(about.figures ? about.figures(r).map(figure) : []));
   const facts = keeps(table).lines(r, about.facts);
   const texts = keeps(table).lines(r, about.texts, true);
@@ -466,15 +537,22 @@ function tellMini() {
 /** Everything on screen, from the records. Called after every change, by the person here, a teammate or Mini's Agent. */
 function draw() {
   const held = document.activeElement?.dataset?.key;
-  if (page && !TABLES[page.table].get(page.id)) page = null;
+  if (page && !TABLES[page.table].get(page.id)) {
+    wasAt = rows(page.table).length ? null : { page, at: Date.now() };
+    page = null;
+  } else if (!page && wasAt && TABLES[wasAt.page.table].get(wasAt.page.id)) {
+    if (Date.now() - wasAt.at < 10000) page = wasAt.page;
+    wasAt = null;
+  }
   const v = VIEWS[view];
   $("headline").textContent = headline();
   $("add").hidden = !!page || !!v.quick;
-  $("add").textContent = `New ${WORDS[v.table].one}`;
+  $("add").replaceChildren(v.table === ADD.table ? ADD.words : `New ${WORDS[v.table].one}`);
   $("examples").hidden = !!page || !rows(MAIN).some((r) => r.demo);
   for (const tab of document.querySelectorAll("[data-view]")) tab.setAttribute("aria-selected", String(tab.dataset.view === view));
   for (const section of document.querySelectorAll("[data-tab]")) section.hidden = !!page || section.dataset.tab !== view;
   $("record").hidden = !page;
+  mini.viewing?.(page?.table, page?.id);
   if (page) drawRecord();
   else DRAW[v.kind](view, v);
   tellMini();
@@ -483,14 +561,14 @@ function draw() {
 }
 function show(name) {
   view = name;
-  page = null;
+  page = wasAt = null;
   save("view", name);
   draw();
 }
 
 for (const tab of document.querySelectorAll("[data-view]")) tab.addEventListener("click", () => show(tab.dataset.view));
 for (const [name, v] of Object.entries(VIEWS)) if (v.kind === "list") startList(name, v);
-$("add").addEventListener("click", () => edit(VIEWS[view].table));
+$("add").addEventListener("click", () => edit(VIEWS[view].table, null, VIEWS[view].given));
 $("back").addEventListener("click", () => { const { id } = page; page = null; draw(); document.querySelector(`[data-key="open ${id}"]`)?.focus(); });
 $("record-edit").addEventListener("click", () => edit(page.table, page.id));
 //#money

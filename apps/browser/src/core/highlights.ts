@@ -5,6 +5,7 @@
 // a second time, and how a block's text splits into marked and unmarked runs for drawing. No DOM, no storage, no `mini`.
 // The store over `storage.kv` is ../highlights.ts; the view is ui/Highlights.tsx.
 
+import { oddRows, unread } from "./unread";
 import type { Block } from "./reader";
 import { hostOf } from "./url";
 
@@ -130,6 +131,28 @@ export function readStore(raw: unknown): HighlightStore {
     out[key] = { url: p.url, title: typeof p.title === "string" ? p.title.slice(0, 300) : "", items, updatedAt: typeof p.updatedAt === "number" ? p.updatedAt : 0, ...(from ? { from } : {}) };
   }
   return trim(out);
+}
+
+/**
+ * `next` with what of the stored value `readStore` leaves out for being unreadable: whole pages, and passages of a page. Throws when the
+ * value is no store at all, or when the page being changed cannot be read, so neither is written over.
+ */
+export function storeOver(raw: unknown, next: HighlightStore): HighlightStore {
+  if (raw === undefined || raw === null) return next;
+  if (typeof raw !== "object" || Array.isArray(raw)) throw unread("Your highlights");
+  const out: Record<string, unknown> = { ...next };
+  for (const [key, v] of Object.entries(raw as Record<string, unknown>)) {
+    if (v === null) continue;
+    const p = v as Record<string, unknown>;
+    if (typeof v !== "object" || typeof p.url !== "string" || pageKey(p.url) !== key || !Array.isArray(p.items)) {
+      if (next[key]) throw unread("The highlights on this page");
+      out[key] = v;
+      continue;
+    }
+    const odd = oddRows(p.items, (h) => !!readHighlight(h), "Your highlights");
+    if (odd.length) out[key] = next[key] ? { ...next[key], items: [...next[key].items, ...odd] } : { ...p, items: odd };
+  }
+  return out as HighlightStore;
 }
 
 /** Keep the store inside its limits, dropping the pages touched longest ago first. */
@@ -420,9 +443,50 @@ const STOP = new Set(("about above after again against also although always amon
   + "together under until upon used using very want wants well were what whatever when where whether which while whom whose will with within "
   + "without would year years your yours yourself").split(" "));
 
+function isAscii(text: string): boolean {
+  for (let i = 0; i < text.length; i++) {
+    if (text.charCodeAt(i) > 0x7f) return false;
+  }
+  return true;
+}
+
 /** The words of a text that can tie it to another: lower-cased, four letters or more, not too common, plurals folded. */
 export function termsOf(text: string): Map<string, number> {
   const out = new Map<string, number>();
+  if (isAscii(text)) {
+    const lower = text.toLowerCase();
+    const len = lower.length;
+    let i = 0;
+    while (i < len) {
+      let c = lower.charCodeAt(i);
+      if (!((c >= 97 && c <= 122) || (c >= 48 && c <= 57))) { i++; continue; }
+      const start = i;
+      let hasLetter = c >= 97;
+      i++;
+      while (i < len) {
+        c = lower.charCodeAt(i);
+        if (c >= 97 && c <= 122) { hasLetter = true; i++; }
+        else if (c >= 48 && c <= 57) { i++; }
+        else break;
+      }
+      const wlen = i - start;
+      if (wlen < 4 || !hasLetter) continue;
+      let w = lower.slice(start, i);
+      if (STOP.has(w)) continue;
+      if (wlen > 5 && w.charCodeAt(wlen - 3) === 105 && w.charCodeAt(wlen - 2) === 101 && w.charCodeAt(wlen - 1) === 115) {
+        w = `${w.slice(0, -3)}y`;
+        if (STOP.has(w)) continue;
+      } else if (wlen > 4 && w.charCodeAt(wlen - 1) === 115) {
+        const prev = w.charCodeAt(wlen - 2);
+        if (prev !== 115 && prev !== 117 && prev !== 105) {
+          w = w.slice(0, -1);
+          if (STOP.has(w)) continue;
+        }
+      }
+      out.set(w, (out.get(w) ?? 0) + 1);
+    }
+    return out;
+  }
   for (const m of text.toLowerCase().matchAll(/[\p{L}\p{N}]+/gu)) {
     let w = m[0];
     if (w.length < 4 || /^\p{N}+$/u.test(w) || STOP.has(w)) continue;
@@ -458,41 +522,214 @@ function highlightWordsOf(h: Highlight): Set<string> {
   return words;
 }
 
+interface EchoDoc {
+  url: string;
+  title: string;
+  key: string;
+  h: Highlight;
+  sqrtWords: number;
+}
+
+interface EchoIndex {
+  docs: EchoDoc[];
+  postings: Map<string, number[]>;
+  scoreSum: Float64Array;
+  matchCount: Uint32Array;
+  hasRepeat: Uint8Array;
+  top0: Int32Array;
+  top1: Int32Array;
+  top2: Int32Array;
+  touched: Int32Array;
+}
+
+const echoIndexCache = new WeakMap<HighlightStore, EchoIndex>();
+
+function echoIndexOf(store: HighlightStore): EchoIndex {
+  let ix = echoIndexCache.get(store);
+  if (ix) return ix;
+  const docs: EchoDoc[] = [];
+  const postings = new Map<string, number[]>();
+  for (const key in store) {
+    if (!Object.hasOwn(store, key)) continue;
+    const page = store[key];
+    const items = page.items;
+    for (let j = 0; j < items.length; j++) {
+      const h = items[j];
+      const words = highlightWordsOf(h);
+      const docId = docs.length;
+      docs.push({ url: page.url, title: page.title, key, h, sqrtWords: Math.sqrt(words.size) });
+      for (const w of words) {
+        let list = postings.get(w);
+        if (!list) { list = []; postings.set(w, list); }
+        list.push(docId);
+      }
+    }
+  }
+  const n = docs.length;
+  ix = {
+    docs,
+    postings,
+    scoreSum: new Float64Array(n),
+    matchCount: new Uint32Array(n),
+    hasRepeat: new Uint8Array(n),
+    top0: new Int32Array(n),
+    top1: new Int32Array(n),
+    top2: new Int32Array(n),
+    touched: new Int32Array(n),
+  };
+  echoIndexCache.set(store, ix);
+  return ix;
+}
+
 export function echoesFor(store: HighlightStore, articleUrl: string, terms: Map<string, number>, limit = 3): Echo[] {
   const here = pageKey(articleUrl);
-  if (!terms.size) return [];
-  const docs: { url: string; title: string; key: string; h: Highlight; words: Set<string> }[] = [];
-  const df = new Map<string, number>();
-  for (const [key, page] of Object.entries(store)) {
-    for (const h of page.items) {
-      const words = highlightWordsOf(h);
-      for (const w of words) df.set(w, (df.get(w) ?? 0) + 1);
-      if (key !== here) docs.push({ url: page.url, title: page.title, key, h, words });
+  if (!terms.size || limit <= 0) return [];
+  const ix = echoIndexOf(store);
+  const n = ix.docs.length;
+  if (!n) return [];
+
+  // Precompute and pre-sort matching query terms once: every document then receives matches in exact weight/lex order.
+  const qTerms: { w: string; tf: number; weight: number; list: number[] }[] = [];
+  for (const [w, tf] of terms) {
+    if (!tf) continue;
+    const list = ix.postings.get(w);
+    if (!list) continue;
+    qTerms.push({ w, tf, weight: Math.log(1 + n / list.length) * (1 + Math.log(tf)), list });
+  }
+  if (qTerms.length < 2) return [];
+  qTerms.sort((a, b) => b.weight - a.weight || a.w.localeCompare(b.w));
+
+  const { docs, scoreSum, matchCount, hasRepeat, top0, top1, top2, touched } = ix;
+  let touchedLen = 0;
+
+  for (let qi = 0; qi < qTerms.length; qi++) {
+    const q = qTerms[qi];
+    const weight = q.weight;
+    const repeat = q.tf >= 2 ? 1 : 0;
+    const list = q.list;
+    for (let j = 0; j < list.length; j++) {
+      const docId = list[j];
+      const c = matchCount[docId];
+      if (c === 0) {
+        if (here !== null && docs[docId].key === here) continue;
+        touched[touchedLen++] = docId;
+        top0[docId] = qi;
+        scoreSum[docId] = weight;
+        matchCount[docId] = 1;
+        hasRepeat[docId] = repeat;
+      } else {
+        scoreSum[docId] = scoreSum[docId] + weight;
+        if (c === 1) top1[docId] = qi;
+        else if (c === 2) top2[docId] = qi;
+        matchCount[docId] = c + 1;
+        if (repeat) hasRepeat[docId] = 1;
+      }
     }
   }
-  const n = docs.length + (here && store[here] ? store[here].items.length : 0);
-  const scored: (Echo & { key: string; score: number })[] = [];
-  for (const d of docs) {
-    const shared: { w: string; weight: number; tf: number }[] = [];
-    for (const w of d.words) {
-      const tf = terms.get(w);
-      if (!tf) continue;
-      shared.push({ w, tf, weight: Math.log(1 + n / (df.get(w) ?? 1)) * (1 + Math.log(tf)) });
-    }
-    if (shared.length < 2 || (shared.length < 3 && !shared.some((s) => s.tf >= 2))) continue;
-    shared.sort((a, b) => b.weight - a.weight || a.w.localeCompare(b.w));
-    const score = shared.reduce((sum, s) => sum + s.weight, 0) / Math.sqrt(d.words.size);
-    scored.push({ url: d.url, title: d.title, key: d.key, highlight: d.h, shared: shared.slice(0, 3).map((s) => s.w), score });
-  }
-  scored.sort((a, b) => b.score - a.score || b.highlight.at - a.highlight.at);
+
   const out: Echo[] = [];
-  const perPage = new Map<string, number>();
-  for (const e of scored) {
-    if (out.length >= limit) break;
-    const c = perPage.get(e.key) ?? 0;
-    if (c >= 2) continue;
-    perPage.set(e.key, c + 1);
-    out.push({ url: e.url, title: e.title, highlight: e.highlight, shared: e.shared });
+  if (limit <= 16) {
+    // Exact top-K with max 2 per page in O(touched * limit), avoiding O(N log N) sort over hundreds of candidates.
+    const bestIds = new Int32Array(limit);
+    const bestScores = new Float64Array(limit);
+    const bestAts = new Float64Array(limit);
+    let bestLen = 0;
+    for (let i = 0; i < touchedLen; i++) {
+      const docId = touched[i];
+      const c = matchCount[docId];
+      if (c < 2 || (c === 2 && !hasRepeat[docId])) continue;
+      const d = docs[docId];
+      const score = scoreSum[docId] / d.sqrtWords;
+      const at = d.h.at;
+      if (bestLen === limit) {
+        const minS = bestScores[bestLen - 1];
+        if (score < minS || (score === minS && at <= bestAts[bestLen - 1])) continue;
+      }
+      // Enforce max 2 per page: if this page already holds 2 slots, this doc must beat the weaker of the two.
+      let sameCount = 0;
+      let secondSameIdx = -1;
+      for (let k = 0; k < bestLen; k++) {
+        if (docs[bestIds[k]].key === d.key) {
+          sameCount++;
+          if (sameCount === 2) { secondSameIdx = k; break; }
+        }
+      }
+      let insertLimit = bestLen;
+      if (secondSameIdx >= 0) {
+        const s2 = bestScores[secondSameIdx];
+        if (score < s2 || (score === s2 && at <= bestAts[secondSameIdx])) continue;
+        // Drop the weaker slot for this page and shift left before inserting.
+        for (let k = secondSameIdx; k < bestLen - 1; k++) {
+          bestIds[k] = bestIds[k + 1];
+          bestScores[k] = bestScores[k + 1];
+          bestAts[k] = bestAts[k + 1];
+        }
+        insertLimit = bestLen - 1;
+      } else if (bestLen === limit) {
+        insertLimit = limit - 1;
+      } else {
+        bestLen++;
+      }
+      let pos = insertLimit;
+      while (pos > 0) {
+        const ps = bestScores[pos - 1];
+        if (score < ps || (score === ps && at <= bestAts[pos - 1])) break;
+        bestIds[pos] = bestIds[pos - 1];
+        bestScores[pos] = ps;
+        bestAts[pos] = bestAts[pos - 1];
+        pos--;
+      }
+      bestIds[pos] = docId;
+      bestScores[pos] = score;
+      bestAts[pos] = at;
+    }
+    for (let i = 0; i < bestLen; i++) {
+      const docId = bestIds[i];
+      const d = docs[docId];
+      const mc = matchCount[docId];
+      const shared = mc >= 3
+        ? [qTerms[top0[docId]].w, qTerms[top1[docId]].w, qTerms[top2[docId]].w]
+        : [qTerms[top0[docId]].w, qTerms[top1[docId]].w];
+      out.push({ url: d.url, title: d.title, highlight: d.h, shared });
+    }
+  } else {
+    const candIds: number[] = [];
+    const candScores: number[] = [];
+    for (let i = 0; i < touchedLen; i++) {
+      const docId = touched[i];
+      const c = matchCount[docId];
+      if (c >= 3 || (c === 2 && hasRepeat[docId])) {
+        candIds.push(docId);
+        candScores.push(scoreSum[docId] / docs[docId].sqrtWords);
+      }
+    }
+    if (candIds.length > 0) {
+      const order = new Array<number>(candIds.length);
+      for (let i = 0; i < candIds.length; i++) order[i] = i;
+      order.sort((a, b) => candScores[b] - candScores[a] || docs[candIds[b]].h.at - docs[candIds[a]].h.at);
+      const perPage = new Map<string, number>();
+      for (let i = 0; i < order.length; i++) {
+        if (out.length >= limit) break;
+        const docId = candIds[order[i]];
+        const d = docs[docId];
+        const c = perPage.get(d.key) ?? 0;
+        if (c >= 2) continue;
+        perPage.set(d.key, c + 1);
+        const mc = matchCount[docId];
+        const shared = mc >= 3
+          ? [qTerms[top0[docId]].w, qTerms[top1[docId]].w, qTerms[top2[docId]].w]
+          : [qTerms[top0[docId]].w, qTerms[top1[docId]].w];
+        out.push({ url: d.url, title: d.title, highlight: d.h, shared });
+      }
+    }
+  }
+
+  // Sparse reset so typed arrays stay clean with zero allocation.
+  for (let i = 0; i < touchedLen; i++) {
+    const docId = touched[i];
+    matchCount[docId] = 0;
+    scoreSum[docId] = 0;
+    hasRepeat[docId] = 0;
   }
   return out;
 }

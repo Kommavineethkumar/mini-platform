@@ -10,7 +10,7 @@ import { resetBundledAppsForTest } from "../../state/bundledApps";
 import { emptyLayout } from "../../state/layout";
 import { apps, firstRunFocusAgent, layout, onboarded } from "../../state/store";
 import { must } from "../../testSupport";
-import { Done } from "../onboarding";
+import { Done, OnboardingPage } from "../onboarding";
 import { DEFAULT_APPS, PROGRESS_KEY } from "../onboarding/logic";
 
 const entry = (id: string): CatalogEntry => ({ packageId: `dev.mini.${id}`, version: "1.0.0", name: must(id[0]).toUpperCase() + id.slice(1), publisher: "Mini", description: "", category: "other", scopeKind: "public", availability: "available", installed: false, updateAvailable: false, source: "local" });
@@ -56,15 +56,17 @@ it("asks while the starter apps are still going in: six goals in sight, the rest
   expect(document.activeElement).toBe(goalButton("week"));
   expect(root.querySelector("[data-onb-primary]")).toBe(goalButton("week"));
   await press(must(root.querySelector<HTMLButtonElement>("[data-goals-more]")));
-  // Without the small everyday apps in the catalogue: the four that are left, all from one group, so no heading.
-  expect(root.querySelectorAll("[data-goal]")).toHaveLength(9);
+  // Without the small everyday apps in the catalogue: the five that are left, all from one group, so no heading.
+  expect(root.querySelectorAll("[data-goal]")).toHaveLength(10);
   expect(root.querySelector("h3")).toBeNull();
-  expect(document.activeElement).toBe(goalButton("idea"));
+  expect(document.activeElement).toBe(root.querySelectorAll("[data-goal]")[6]);
 });
 
 it("puts a goal's apps first and opens them side by side before the rest are in", async () => {
   await press(goalButton("read"));
   expect(goalButton("read").textContent).toContain("Getting Reader and Notes ready");
+  // Said as well as shown: the button that has the keyboard changed its words.
+  expect([...root.querySelectorAll('[role="status"]')].map((x) => x.textContent)).toContain("Getting Reader and Notes ready");
   expect(order).toHaveLength(3);
   await finishInstall("dashboard");
   await finishInstall("browser");
@@ -72,7 +74,7 @@ it("puts a goal's apps first and opens them side by side before the rest are in"
   await finishInstall("reader");
   expect(onboarded.value).toBe(false);
   await finishInstall("notes");
-  expect(open()).toEqual([["dev.mini.reader", { startWith: "sample" }], ["dev.mini.notes", { startWith: "note", title: "Notes from my reading" }]]);
+  expect(open()).toEqual([["dev.mini.reader", { startWith: "sample", path: "mini:reading-in-mini.pdf" }], ["dev.mini.notes", { startWith: "note", title: "Notes from my reading" }]]);
   expect(onboarded.value).toBe(true);
   expect(firstRunFocusAgent.value).toBe(true);
   expect(localStorage.getItem(PROGRESS_KEY)).toBeNull();
@@ -98,4 +100,13 @@ it("Just look around opens the Dashboard as soon as that one is in", async () =>
   await finishInstall("dashboard");
   expect(open()).toEqual([["dev.mini.dashboard", null]]);
   expect(onboarded.value).toBe(true);
+});
+
+it("reads the heading out again when the goals take the place of the first one", async () => {
+  render(null, root);
+  localStorage.setItem(PROGRESS_KEY, JSON.stringify({ v: 1, start: "me", step: "done", express: true }));
+  await act(() => { render(h(OnboardingPage, { toast: vi.fn(), navigate: vi.fn(), openApp: vi.fn(), params: {} } as never), root); });
+  await settle();
+  expect(root.querySelector("h1")?.textContent).toBe("What do you want to do first?");
+  expect(root.querySelector("[data-onb-announce]")?.textContent).toBe("What do you want to do first?");
 });

@@ -63,6 +63,21 @@ export function mayWriteTasks(me: Me, workspaceId: string | null, projectId: str
 export const mayWriteMessages = (me: Me, workspaceId: string | null, projectId: string | null): boolean =>
   workspaceId ? mayWriteTasks(me, workspaceId, projectId) : !!me.isOperator || me.role !== "guest";
 
+/** May they start a conversation with somebody? A guest reads what they are in, and the Portal takes nothing they write. */
+export const mayStart = (me: Me): boolean => mayWriteMessages(me, null, null);
+
+/**
+ * Whether to offer the message box in a conversation kept there: not to a guest, nor to a viewer of the workspace or project
+ * (`require_write` in crates/mini-portal/src/service/messages.rs). Unlike above, a place that is not in the person's list counts as
+ * one they may write in: an organisation admin reads places they are not a member of, and no one loses the box over a stale list.
+ */
+export function mayWriteIn(me: Me, scope: Conversation["scope"]): boolean {
+  if (scope.kind === "org" || !mayStart(me)) return mayStart(me);
+  const at = scope.kind === "workspace" ? me.workspaces.find((w) => bareId(w.id) === bareId(scope.id))
+    : me.workspaces.find((w) => w.projects.some((p) => bareId(p.id) === bareId(scope.id)));
+  return !at || mayWriteMessages(me, at.id, scope.kind === "project" ? scope.id : null);
+}
+
 // ---------------------------------------------------------------- words
 
 /** A comment as people read it: each `@{id}` as a name, never the id. */

@@ -4,7 +4,7 @@
 // moment, the other covers for a recorder that has stalled, two that record at once leave one moment, and a restore
 // reaches the other person as one change that the restorer's undo takes back. The rooms are the SDK's real ones over
 // teamNet.ts's relay; only time is faked (the date and the intervals, so the rooms' own timeouts still run).
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import type { CollabScope } from "@mini/types";
@@ -33,8 +33,12 @@ import { VERSIONS_ROOM } from "../src/nextVersion";
 import { HISTORY_LIMITS, HISTORY_ROOM, readTimeline, type Moment, type Timeline } from "../src/history";
 import { recordNow, WATCH_MS } from "../src/useBoardHistory";
 import type { BoxShape, ShapeId } from "../src/model";
+import { loadEvery } from "../src/late";
 import { reach } from "./fixtures/boardMenus";
 import { fakeCollab, relay, teamScope } from "./teamNet";
+
+// What is fetched when it is first used is here already; its coming has a test of its own (late.ui.test.tsx).
+beforeAll(loadEvery, 60_000);
 
 const must = <T,>(v: T | null | undefined): T => { if (v == null) throw new Error("expected a value"); return v; };
 
@@ -682,7 +686,7 @@ describe("restoring with two editors on the board", () => {
     try {
       await asha.draw([10, 20], [130, 100]);
       await pass(L.quietMs + 2 * WATCH_MS);
-      const id = timeline().moments[0]!.id;
+      const id = timeline().moments[0].id;
       expect(shapesAt(0)).toBe(1);
       await asha.draw([300, 20], [420, 100]);
       const original = mine.ids(), writes = net.log.length;
@@ -710,7 +714,7 @@ describe("restoring with two editors on the board", () => {
         expect(document.body.textContent).not.toContain("Board restored. Undo takes it back.");
       } else {
         await vi.waitFor(() => expect(mine.ids()).toHaveLength(1));
-        expect(document.body.textContent).toContain("Board restored. Undo takes it back.");
+        await vi.waitFor(() => expect(document.body.textContent).toContain("Board restored. Undo takes it back."));
       }
     } finally { release(); peer.close(); }
   });
@@ -1028,7 +1032,7 @@ it("can discard a private unplaced draft for a removed frame without writing to 
 it.each(["quiet", "selection", "viewport"] as const)("keeps placement receipts exact and preserves a newer view (%s)", async change => {
   mocks.settings = { labsReviewRound: true };
   const call = vi.fn(async (action: string) => {
-    if (action !== "agent.ask.v1") throw new Error("Unexpected fixture action: " + action);
+    if (action !== "agent.ask.v1") throw new Error(`Unexpected fixture action: ${action}`);
     return { text: JSON.stringify({ summary: "Made two revisions", shapes: [{ kind: "text", x: 20, y: 20, w: 100, h: 20, text: "Hello" }],
       answers: [{ comment: "c1", done: true, note: "Added Hello" }, { comment: "c2", done: true, note: "Made spacing clearer" }] }) };
   });
@@ -1070,7 +1074,7 @@ it.each(["quiet", "selection", "viewport"] as const)("keeps placement receipts e
     const selected = change === "selection" ? other : frame;
     await vi.waitFor(() => expect(ashaSelection()).toEqual([selected]));
     const original = comments.get(closed);
-    if (!original || original.value.kind !== "thread") throw new Error("Missing reviewed thread");
+    if (original?.value.kind !== "thread") throw new Error("Missing reviewed thread");
     const resolved = { ...original.value, ...resolution(ME, Date.now()) };
     await act(async () => { await comments.update(closed, resolved, { ifSeq: original.seq }); });
     const confirmed = comments.get(closed);

@@ -21,10 +21,12 @@ export const FLOWS: Record<Start, Step[]> = {
 };
 /** Quick start (personal only): Welcome, then straight to `done` with the full starter pack. */
 export const EXPRESS: Step[] = ["welcome"];
+/** "I have an invite": read it, join, and `done`. `managed` only shows when something is left to choose or to wait for. */
+export const INVITED: Step[] = ["welcome", "account", "managed"];
 
-/** The steps of a run. Express only applies to the personal path. `without` leaves out a step that would ask nothing here. */
+/** The steps of a run. Setting up a portal has no short way. `without` leaves out a step that would ask nothing here. */
 export const flowOf = (start: Start, express = false, without?: Step): Step[] => {
-  const flow = express && start === "me" ? EXPRESS : FLOWS[start];
+  const flow = !express || start === "portal" ? FLOWS[start] : start === "me" ? EXPRESS : INVITED;
   return without ? flow.filter((s) => s !== without) : flow;
 };
 
@@ -42,8 +44,8 @@ export const prevStep = (start: Start, step: Step, express = false, without?: St
 export interface WelcomePath { v: Start; icon: string; title: string; sub: string; detail: string; lead?: true }
 /** Welcome's cards, lead first: For me is the large card, the two team paths sit beside it. */
 export const WELCOME_PATHS: WelcomePath[] = [
-  { v: "me", icon: "user", title: "For me", sub: "Your own workspace on this computer. Nothing leaves it.", detail: "Quick start adds the starter apps and connects a model if this computer has one. Then you say what you want to do first.", lead: true },
-  { v: "org", icon: "org", title: "Join my organisation", sub: "Use an invite, a link or your work email.", detail: "Next you name your personal workspace, then sign in. You see what your organisation manages before anything changes." },
+  { v: "me", icon: "user", title: "For me", sub: "Your own workspace on this computer. Nothing leaves it.", detail: "Quick start adds the starter apps and connects an AI model if this computer has one. Then you say what you want to do first.", lead: true },
+  { v: "org", icon: "org", title: "Join my organisation", sub: "With the invite link you were sent, or your work email.", detail: "You see who invited you and where before you join. Your own workspace stays on this computer." },
   { v: "portal", icon: "server", title: "Set up a team portal", sub: "Start one on this computer in one click, or on your own server.", detail: "Next you name your personal workspace, then start the portal and create its first account." },
 ];
 
@@ -71,7 +73,7 @@ export function parseProgress(raw: unknown): Progress | undefined {
   const p = raw as Partial<Progress> & { step?: string };
   if (p.v !== 1 || !STARTS.includes(p.start as Start)) return undefined;
   const start = p.start as Start;
-  const express = p.express === true && start === "me" ? true : undefined;
+  const express = p.express === true && start !== "portal" ? true : undefined;
   const flow = flowOf(start, express);
   const step: Step = p.step === "done" || flow.includes(p.step as Step) ? (p.step as Step)
     : typeof p.step === "string" && RETIRED.includes(p.step) && !express ? (flow[1] ?? "welcome")
@@ -158,10 +160,12 @@ const APP_LINES: Record<string, string> = {
   habits: "Tick what you do regularly", chores: "When you last did a job, and what is due", spending: "Where the month's money goes", flashcards: "Learn words, names and facts",
   bills: "What is due, and what it costs a year", cookbook: "Dishes, the week and one shopping list", keepintouch: "Birthdays, and who to say hello to", belongings: "Warranties, serial numbers, who has it",
   trips: "Plan, bookings and packing in one place", sharedcosts: "Who paid, and who owes whom",
+  workouts: "Sets, runs and how it is going", invoices: "Write an invoice, and see who has paid", watchread: "Films, series and books for later",
+  qrcodes: "QR codes for links, Wi-Fi and more", countdowns: "Days until, and days since", vehicles: "Fuel, service and papers that run out", texttools: "Tidy, sort, count and compare text",
 };
 /** An app's one line on the apps step. One Mini has no words for (an organisation's own) gives the first sentence of its description. */
 export function appLine(e: Pick<CatalogEntry, "packageId" | "name" | "description">): string {
-  const first = (e.description ?? "").split(/(?<=[.!?])\s/)[0]!.replace(/\.$/, "");
+  const first = (e.description ?? "").split(/(?<=[.!?])\s/)[0].replace(/\.$/, "");
   return APP_LINES[base(e)] ?? first;
 }
 

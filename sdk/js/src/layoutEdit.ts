@@ -179,6 +179,6 @@ export function connectLayoutEdit(t: LayoutEditTransport, opts: Omit<LayoutEditR
   return {
     runtime,
     announce() { if (!announced) { announced = true; t.post("layoutEdit.ready", { supported: true }); } },
-    dispose() { offs.forEach((off) => off()); runtime.destroy(); },
+    dispose() { for (const off of offs) off(); runtime.destroy(); },
   };
 }

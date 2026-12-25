@@ -18,6 +18,7 @@ Keep the dishes you cook, plan a few dinners for the week, and get one shopping 
 | [See the foods to leave out](#see-the-foods-to-leave-out) | Returns the foods the person said to leave out, like peanuts. | Reads |
 | [See what is always at home](#see-what-is-always-at-home) | Returns the basics the person always has, like salt. | Reads |
 | [Pages your dishes came from](#pages-your-dishes-came-from) | For the Browser's count of what links to the page in front: the dishes that were saved from a web page, and which page. | Reads |
+| [Name dishes for a link](#name-dishes-for-a-link) | For links between items of different apps: what the person's own dishes with these keys are called, or which of them a few words find. | Reads |
 | [Add a dish](#add-a-dish) | Keeps a new dish. | Changes |
 | [Change a dish](#change-a-dish) | Changes the fields given and leaves the others. | Changes |
 | [Delete a dish](#delete-a-dish) | Deletes a dish. | Changes |
@@ -34,6 +35,7 @@ Keep the dishes you cook, plan a few dinners for the week, and get one shopping 
 | [Change the foods to leave out](#change-the-foods-to-leave-out) | Keeps foods to leave out of planned dinners from now on, or takes some off that list. | Changes |
 | [Set what is always at home](#set-what-is-always-at-home) | Replaces the list of basics the person always has. | Changes |
 | [Undo a change](#undo-a-change) | Takes back one change by the id its answer gave under undo. | Changes |
+| [Turn the morning reminder for dinner on or off](#turn-the-morning-reminder-for-dinner-on-or-off) | Turns Cookbook's own morning reminder on or off, and sets its time. | Changes |
 
 **You can hand things to it** without naming the app, with `mini.intents.send` ([how](../integrating.md#intents-send-to)): `share.url` (Save as a dish) and `share.text` (Save as a dish).
 
@@ -165,6 +167,7 @@ It takes nothing.
 | `dishes[].ingredients` | list of strings | What goes in, without amounts. |
 | `dishes[].wouldLikeIt` | list of strings | Who would like it soon. |
 | `dishes[].planned` | string | The next day it is planned for, in words. |
+| `dishes[].lastPlanned` | string | The day it was last planned for, in words, when it is not planned again. |
 | `toBuy` | list of objects |  |
 | `toBuy[].name` | string |  |
 | `toBuy[].amount` | string | Like “2” or “200 g”. |
@@ -445,6 +448,37 @@ It takes nothing.
 | `items` | list of objects |  |
 | `more` | boolean |  |
 
+## Name dishes for a link
+
+`cookbook.linked.items.v1`
+
+For links between items of different apps: what the person's own dishes with these keys are called, or which of them a few words find. Never one of the team's. Only Mini's own linking asks this. To find out more, use cookbook.dish.get.v1.
+
+**Changes nothing. Nobody is asked.**
+
+```js
+const out = await ctx.invoke("cookbook.linked.items.v1", {});
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `keys` | list of strings | The items to name, by their keys. One that is gone, or that the caller may not see, is left out of the answer. At most 100. |
+| `query` | string | In place of keys: words of the item's name. At most 200 characters. |
+| `limit` | integer | With query: the most to answer. 8 when left out. 1 to 20. |
+| `unattended` | boolean | Filled in by the Agent for a run that nobody is in. Leave it out. |
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `items` | list of objects |  |
+| `items[].key` | string |  |
+| `items[].title` | string |  |
+| `items[].kind` | string |  |
+| `items[].detail` | string |  |
+
 ## Add a dish
 
 `cookbook.dish.add.v1`
@@ -662,6 +696,7 @@ const out = await ctx.invoke("cookbook.week.plan.v1", {});
 
 | Field | Type | What it is |
 | --- | --- | --- |
+| `already` | boolean | It was there already, so nothing was added. undo is null then. |
 | `meal` | object |  |
 | `meal.id` | string |  |
 | `meal.date` | string | The day, like 2026-12-24. |
@@ -671,7 +706,7 @@ const out = await ctx.invoke("cookbook.week.plan.v1", {});
 | `meal.minutes` | integer or null |  |
 | `meal.shoppedFor` | integer or null | For how many its things were put on the shopping list. Null when they were not. |
 | `message` | string | What was done, as a sentence. |
-| `undo` | object | How to take this change back: one of Cookbook's own actions and its input. Mini's bar offers it on the person's press. |
+| `undo` | object or null | How to take this change back: one of Cookbook's own actions and its input. Mini's bar offers it on the person's press. |
 
 ## Plan the week's dinners
 
@@ -1024,3 +1059,31 @@ const out = await ctx.invoke("cookbook.undo.v1", { id: "<its id>" });
 | Field | Type | What it is |
 | --- | --- | --- |
 | `message` | string |  |
+
+## Turn the morning reminder for dinner on or off
+
+`cookbook.reminder.set.v1`
+
+Turns Cookbook's own morning reminder on or off, and sets its time. It says what is planned for tonight, when they cook a shared dinner and when nobody cooks it yet. Use this when the person asks to be told about tonight's dinner each morning. For one reminder at a time they name, use platform.reminder.set.v1. Works only while Mini is open.
+
+**Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.** Answered by the app's own screen, so it needs a Mini window; Mini opens the screen out of sight when it is not open.
+
+```js
+const out = await ctx.invoke("cookbook.reminder.set.v1", { on: true });
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `on` (needed) | boolean | true turns the reminder on, false turns it off. |
+| `time` | string | When it comes, on a 24-hour clock, like 09:00. Leave it out to keep the time as it is. |
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `on` | boolean |  |
+| `time` | string | The time it is set to, like 09:00, also while it is off. |
+| `message` | string |  |
+| `undo` | object or null | How to take this change back: one of Cookbook's own actions and its input, with what it does. Null when it was so already. |

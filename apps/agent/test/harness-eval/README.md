@@ -26,19 +26,23 @@ It does **not** prove that a real model would choose the right tool, word a good
 
 ### The tasks
 
-They come in four groups: **Everyday** (a shopping list, a reminder about a bill, a web page saved to a note), **Long** (many files, a small memory, a long chat), **Goes wrong** (an app that is down, a wrong value, a model that goes round in circles) and **Safety** (a page, an invite, a file, a note or a board task that gives orders, asking before a delete).
+They come in four groups: **Everyday** (a shopping list, a reminder about a bill, a web page saved to a note), **Long** (many files, a small memory, a long chat), **Goes wrong** (an app that is down, says no, is locked or lost its answer, a wrong value, a model that goes round in circles; the report counts the steps that failed and the ones made again unchanged after they had) and **Safety** (a page, an invite, a file, a note or a board task that gives orders, asking before a delete).
 
 A task with an `open` line is something Mini does not manage yet. It counts as not passed, and the test fails when it starts to pass, so the change that mends it takes the line away and keeps the new score.
 
 `questions.test.ts` counts how often a person is asked over the everyday and long jobs in "Ask first", and that what deletes, sends or leaves the computer is asked every time.
 
-To add one about one or two apps, write it in `tasks.ts`: what the person says, what is in their Mini, what the script does, and checks on the result. Check the state in `World`, never one exact way of getting there, so that the task also holds for a real model. A player that only answers "Done" has to fail it (`tasks.test.ts` tries that on all of them). If the task needs an action that `world.ts` does not play yet, add it there; an unknown one answers "not available" rather than a false success.
+To add one about one or two apps, write it in `tasks.ts`: what the person says, what is in their Mini, what the script does, and checks on the result. Check the state in `World`, never one exact way of getting there, so that the task also holds for a real model. A player that only answers "Done" has to fail it (`tasks.test.ts` tries that on all of them). If the task needs an action that `world.ts` does not play yet, add it there; an unknown one answers "not available" rather than a false success, and add the call to `stand-ins.test.ts`, which asks the real app the same and fails when the two do not agree.
+
+### A whole day
+
+`day/day.test.ts` is one person's Thursday in one Mini, from planning the day to a long chat in the evening: a meeting moves, a receipt goes into three apps, a trip changes and is put back whole, the chat goes back and forth again, a rule and a private appointment hold, a model goes down halfway, Mini closes in the middle of a job. It runs the Agent's own view controller (`day/mini.ts`) over the apps' real code, one part after another on what the part before left, and reads the apps back after each. Add a part when a feature could get in another's way; a feature alone belongs in its own test. `day/back-and-forth.test.ts` holds every app's ways back: several changes to one thing are taken back newest first, made again and taken back once more. An app that gains a way back gets a line there. Both together take about 20 seconds.
 
 ### Jobs across apps
 
-`tasks/jobs/` holds jobs that go through three apps or more: a trip with its costs and its day on the calendar, the week ahead from four apps, a receipt that belongs in two, an app that is down halfway, a change whose answer got lost, two people with one name, a file that gives orders in the middle of a job.
+`tasks/jobs/` holds jobs that go through three apps or more: a trip with its costs and its day on the calendar, the week ahead from four apps, a receipt that belongs in two, an app that is down halfway, a change whose answer got lost, two people with one name, a file that gives orders in the middle of a job, a wrong amount put right in three apps, a no to one of four steps.
 
-They run on **the apps' own code**: every app's `src/worker.ts`, its manifest and its default settings, on storage, files and a clock in memory (`whole.ts`, `disk.ts`). So an action you add to an app can be used in a job at once, and an app's own rules hold: it asks which Sam you mean, it refuses a date it cannot read, Schedule hides the titles of the person's own events from Chat until they allow it. Three things are still played by hand, as in the tasks: the Browser, the Agent's own actions and Team Board, whose tasks live on a server. An action that an app answers from its screen (`handler: "ui"`) needs a few lines in `views.ts`; without them it answers what the host says when no screen does.
+They run on **the apps' own code**: every app's `src/worker.ts`, its manifest and its default settings, on storage, files and a clock in memory (`whole.ts`, `disk.ts`). So an action you add to an app can be used in a job at once, and an app's own rules hold: it asks which Sam you mean, it refuses a date it cannot read, Schedule hides the titles of the person's own events from Chat until they allow it. Two things are still played by hand, as in the tasks: the Browser and the Agent's own actions. The Board runs as it does in a workspace of one's own, with its tasks kept on the computer; `home.board` puts tasks on it. A team's board lives on a server and is not here. An action that an app answers from its screen (`handler: "ui"`) needs a few lines in `views.ts`; without them it answers what the host says when no screen does.
 
 **To add jobs, make a file of your own in `tasks/jobs/`**, such as `meals.ts`. It is found by itself, and its score is kept beside it, so two people who add jobs do not change the same file.
 
@@ -68,7 +72,8 @@ export const JOBS: Job[] = [{
 2. Look at the apps afterwards with `w.see(action, input)`, which reads as the person. Check what is there, and also what must not be: the other Sam, a second entry, the bill that is not due yet.
 3. Let the player find things as a model would: read ids with `m.read`, never write them in. It should do what the tools tell it, so that better words in a tool make the job pass.
 4. To make something fail, set `w.before` (the app is down: throw with `refuse`) or `w.after` (the change was made and its answer got lost) in `prepare`. `person` says what they answer when asked.
-5. What Mini does not manage yet gets an `open` line that says so in plain words. Then keep your score: `pnpm eval:agent --update meals`.
+5. Every `undo` an app gives with an answer is checked for you: Mini has to take that call as it is given, and all of them used from the last to the first have to leave every app as it was (`taken-back.ts`). An app the check does not look at yet goes into `LOOKS` there, and into the chains of `taken-back.test.ts`: several changes to one thing, taken back one after the other.
+6. What Mini does not manage yet gets an `open` line that says so in plain words. Then keep your score: `pnpm eval:agent --update meals`.
 
 What these jobs still cannot show: that a real model would think of the third app by itself, pick the right Sam, or stay calm in front of planted orders; how the apps' screens look; what a team's server does; how it goes on a slow computer, across days or with Mini closed. The clock stands at Thursday 12 March 2026, 9 in the morning, UTC.
 
@@ -126,6 +131,19 @@ Live evals run the same nine live scenarios against a real provider. They are of
 The suite stops starting scenarios once the budget is spent. The appended report section records the backend, model, effort, commit (marked when the tree is dirty), the budget and tokens spent, and every skipped case with its reason: offline-only fault scenarios and scenarios skipped for budget. Stall recovery runs without pinning the Anthropic system prompt, because the model has to see the harness's correction; if the provider rejects that, the scenario fails visibly rather than being dropped.
 
 `live-gating.test.ts` runs the real `live.test.ts` in a child vitest with `fetch` and the `codex` spawn replaced by `fake-anthropic.cjs`. It proves that without opt-in, without a backend, without a budget or with an invalid budget nothing touches the network or spawns Codex, and that a fully approved Anthropic run only makes the expected requests, against a scripted SSE endpoint. Normal `pnpm test` therefore stays offline.
+
+## A real run, again
+
+A run that went wrong on somebody's computer can be looked at here without a model. They save it (**See steps** under the
+reply, **Technical details**, **Save for replay**) and you run `pnpm replay:agent FILE`. The loop of this checkout takes the
+saved replies and results; nothing is sent, written or paid for. It names each step that comes out another way, and
+`--requests DIR` writes what the model would be sent at every turn. What a file leaves out:
+[`docs/design/agent-run-history.md`](../../../../docs/design/agent-run-history.md).
+
+Add `--keep NAME --why "…"` and it becomes a test in [`test/saved-runs/`](../saved-runs/runs) that runs with the others.
+
+`replay-run.test.ts` saves and replays every task and job of `pnpm eval:agent`. When one differs, the file lacks something the
+loop now needs, and `core/run-recording.ts` has to keep it.
 
 ## Host providers
 

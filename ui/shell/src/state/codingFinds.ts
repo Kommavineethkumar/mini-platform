@@ -3,8 +3,10 @@
 // are (pages/settings/search.ts). Coding features that have a switch are found by labMoreWords.ts and the older words in search.ts.
 // Pure words and ids. The tour of all of it is docs/apps/coding.md.
 
+import * as MINI from "@mini/types/appIds";
+
 // Written out, since Settings search reads this list without the rest of the shell (labs.ts brings it along). No imports.
-const EDITOR_APP = "dev.mini.editor", TERMINAL_APP = "dev.mini.terminal";
+const EDITOR_APP = MINI.editor, TERMINAL_APP = MINI.terminal;
 
 export interface CodingFind {
   id: string;
@@ -52,5 +54,10 @@ export const CODING_FINDS: readonly CodingFind[] = [
     id: "test", title: "Run one test or script from its file", sub: "Editor: the mark beside the line", app: EDITOR_APP, icon: "play",
     say: "The Editor always shows a mark beside each test and script. Press it to run that one.",
     words: ["run one test", "run a single test", "run this test"], labs: ["lab-runandfix"],
+  },
+  {
+    id: "tests", title: "Go from a file to its tests", sub: "Editor: in More, while a file with code is open", app: EDITOR_APP, icon: "code",
+    say: "The Editor always does this. It is in More while a file with code is open, and goes back from the tests too.",
+    words: ["go to test", "go to tests", "go to its tests", "find the tests", "jump to test", "open the test file", "write tests", "unit tests"], labs: ["lab-runandfix"],
   },
 ];

@@ -47,7 +47,7 @@ function CableMenu({ c, x, y, onClose }: { c: Cable; x: number; y: number; onClo
             {k.state === "landed" ? `Undo “${previewOf(k.text, 44)}”` : crossingLine(k)}
           </MenuItem>
         ))}
-      {mine.length > 8 && <MenuItem disabled>And {mine.length - 8} earlier, listed in Settings › Labs</MenuItem>}
+      {mine.length > 8 && <MenuItem disabled>And {mine.length - 8} earlier, listed in Settings › Advanced › Labs</MenuItem>}
       <MenuSep />
       <MenuItem icon={c.paused ? "play" : "pause"} onClick={() => { pauseCable(c.id, !c.paused); onClose(); }}>{c.paused ? "Let it go on" : "Hold this connection"}</MenuItem>
       <MenuItem icon="x" danger onClick={() => { unplugCable(c.id); onClose(); }}>Disconnect</MenuItem>

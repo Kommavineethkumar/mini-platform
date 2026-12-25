@@ -1,6 +1,7 @@
 // The dated to-dos of Notes for "Fit my tasks" (Labs), and ticking one off. Notes is asked only while there is a use for the answer:
 // the panel is open, or a block for one of its to-dos is on the calendar. Then again when Schedule comes back into view or is
 // clicked (a to-do may have been ticked in the pane beside it), and now and then. The only write is a tick, on the person's press.
+import { actionsHere } from "@mini/kit";
 import { MiniApiError, mini } from "@mini/sdk";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { addDays, dayKey, startOfDay } from "./model";
@@ -8,7 +9,7 @@ import { SLIPPED_DAYS, TODO_DAYS, noteTasks, tickedTasks, type PlanTask } from "
 import { actionIds, refused, type BoardState } from "./useBoardTasks";
 
 const DATED = "notes.todos.dated.v1", TICKED = "notes.todos.ticked.v1", SET = "notes.todo.set.v1";
-const REFRESH_MS = 5 * 60_000;
+const REFRESH_MS = 5 * 60_000, SAME_RETURN_MS = 500;
 /** After this long the panel says that Notes did not answer. An answer that still comes is used. */
 export const PATIENCE_MS = 6000;
 /** A block that passed is brought up for four weeks, and its to-do may have been two weeks past its date when it was made. */
@@ -56,7 +57,7 @@ export function useNoteTodos(place: string | null, ticked: boolean): NotesRead &
     const settle = (next: NotesRead) => { if (mine === turn.current) setRead((was) => (next.state === "failed" && was.place === place && was.state === "ok" ? was : { ...next, place })); };
     const slow = setTimeout(() => { if (!answered) settle({ ...NONE, state: "failed" }); }, PATIENCE_MS);
     void (async () => {
-      const ids = actionIds(await mini.cap("actions.invoke", "list", {}));
+      const ids = actionIds(await actionsHere(mini));
       if (mine !== turn.current) return;
       if (!ids?.has(DATED)) { settle({ ...NONE, state: ids ? "missing" : "failed" }); return; }
       const today = startOfDay(Date.now()), since = addDays(today, -BACK_DAYS);
@@ -75,8 +76,11 @@ export function useNoteTodos(place: string | null, ticked: boolean): NotesRead &
   };
   useEffect(() => {
     if (place === null) return;
-    const stop = mini.activeInterval(() => ask.current(), REFRESH_MS, { immediate: true, resume: "always" });
-    const again = () => ask.current();
+    let last = 0;
+    const look = () => { last = Date.now(); ask.current(); };
+    const stop = mini.activeInterval(look, REFRESH_MS, { immediate: true, resume: "always" });
+    // One return is often heard twice: the view is shown, and the window has the keyboard.
+    const again = () => { if (Math.abs(Date.now() - last) >= SAME_RETURN_MS) look(); };
     window.addEventListener("focus", again);
     return () => { turn.current++; stop(); window.removeEventListener("focus", again); };
   }, [place, ticked]);

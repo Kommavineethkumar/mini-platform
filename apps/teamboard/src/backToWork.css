@@ -1,0 +1,16 @@
+/* "Back to work" (BackToWork.tsx): the line in My tasks, and what came of each task under its group. */
+.bw-line { display: flex; align-items: flex-start; gap: var(--sp-1); margin: var(--sp-1) var(--sp-1) var(--sp-15); padding: var(--sp-15) var(--sp-05) var(--sp-15) var(--sp-25); border-radius: var(--r-md); background: var(--raised); box-shadow: var(--card-shadow); font-size: var(--fs-sm); }
+.bw-line > p { flex: 1; min-width: 0; margin: 0; align-self: center; line-height: var(--lh); overflow-wrap: anywhere; }
+.bw-line > button { flex: none; }
+.bw-box { outline: none; }
+.bw-group { display: flex; flex-direction: column; gap: var(--sp-05); }
+.bw-group + .bw-group { margin-top: var(--sp-2); }
+.bw-title { display: flex; align-items: center; gap: var(--sp-15); }
+.bw-title > h3 { margin: 0; font-size: var(--fs-body); font-weight: var(--fw-semibold); }
+.bw-title > button { margin-inline-start: auto; }
+.bw-group > .hm-rows { margin-top: var(--sp-1); }
+.bw-came { margin-top: var(--sp-05); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+/* Under the words of its checkbox, past the box (as wide as --sp-4) and the gap after it. */
+.bw-row[data-tick] > .bw-came { margin-inline-start: calc(var(--sp-4) + var(--sp-2)); }
+.bw-came > button { margin-inline-start: var(--sp-1); }
+.bw-unread { margin: var(--sp-1) 0 0; padding-inline-start: var(--sp-4); font-size: var(--fs-sm); overflow-wrap: anywhere; }

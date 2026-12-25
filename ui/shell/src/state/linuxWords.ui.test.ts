@@ -56,7 +56,8 @@ describe("on a Linux desktop", () => {
     const list = [{ value: "appearance", label: "Look", icon: "eye" }, { value: "privacy", label: "Privacy and data", icon: "lock" }];
     expect(searchSettings(list, "liquid glass")).toEqual([]);
     expect(searchSettings(list, "touch id")).toEqual([]);
-    const { allPartSettings, rowResolves } = await import("../frame/layoutEdit/partRegistry");
+    const { allPartSettings } = await import("../frame/layoutEdit/partRegistry");
+    const { rowResolves } = await import("../frame/layoutEdit/partRows");
     for (const { region, setting } of allPartSettings()) expect(rowResolves(setting.section, setting.row), `${region} ${setting.row}`).toBe(true);
   });
 });

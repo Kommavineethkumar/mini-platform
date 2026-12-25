@@ -6,6 +6,8 @@
 //
 // What names one thing (a note, a file, a trip) is never cut here: it was asked for whole.
 
+import { wordsIn } from "./memory/text";
+
 type Obj = Record<string, unknown>;
 
 /** Shorter answers than this are left as they are: there is little to win. */
@@ -49,7 +51,7 @@ const WHEN = ["date", "due", "start", "when", "day", "next"], STATE = ["column",
 /** The short values that are the same in every row: said once, ahead of the list. */
 function sameInAll(rows: readonly Obj[]): Obj {
   if (rows.length < SAME_FROM) return {};
-  return Object.fromEntries(Object.entries(rows[0]!).filter(([k, v]) => {
+  return Object.fromEntries(Object.entries(rows[0]).filter(([k, v]) => {
     const s = JSON.stringify(v);
     return !NAMING.includes(k) && s.length <= 200 && rows.every((r) => k in r && JSON.stringify(r[k]) === s);
   }));
@@ -105,7 +107,7 @@ export function briefResult(action: string, input: unknown, output: unknown): Br
     const json = JSON.stringify(output);
     chars = json?.length ?? 0;
     if (chars < BRIEF_FROM) return undefined;
-    plain = JSON.parse(json!);
+    plain = JSON.parse(json);
   } catch {
     return undefined;
   }
@@ -133,7 +135,7 @@ export function briefResult(action: string, input: unknown, output: unknown): Br
   if (whole.length <= BRIEF_CUT_FROM || WHOLE.test(action)) return lossless;
 
   const asked = isObj(input) ? [input.query, input.q, input.search].find((x) => typeof x === "string") as string | undefined : undefined;
-  const words = (asked?.toLowerCase().match(/[\p{L}\p{N}]{3,}/gu) ?? []);
+  const words = wordsIn(asked?.toLowerCase() ?? "").filter((w) => w.length > 2);
   const long = [...same.keys()].filter((k) => size(lean[k]) > 2_000);
   const largest = Math.max(0, ...[...same.keys()].map((k) => size(lean[k])));
   const room = Math.floor(ROWS_CHARS / Math.max(1, long.length)), names = Math.floor(NAMES_CHARS / Math.max(1, long.length));
@@ -152,7 +154,7 @@ export function briefResult(action: string, input: unknown, output: unknown): Br
       }
       // A few rows more than the room there is are not worth a cut.
       for (used = 0; i < list.length; i++) {
-        const row = nameOf(list[i]!);
+        const row = nameOf(list[i]);
         used += size(row) + 2;
         if (used > names) break;
         byName.push(row);

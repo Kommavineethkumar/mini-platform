@@ -6,8 +6,8 @@
 // (a README's block): each goes to the terminal the one before it went to while that waits at an empty prompt, else to a new tab in
 // the folder that terminal is in now, since the commands before it may have changed it.
 import { mini } from "@mini/sdk";
-import { isWindowsPath, pathName } from "@mini/kit/src/nativePath";
-import { WORKSPACE } from "@mini/kit/src/workspacePath";
+import { pathName } from "@mini/kit/src/nativePath";
+import { hostFolder, WORKSPACE } from "@mini/kit/src/workspacePath";
 import { checkId } from "@mini/sdk/coding-checks";
 import type { LiveSession } from "./live";
 import type { Reply } from "./sameChat";
@@ -38,8 +38,15 @@ export interface TerminalAsk {
 }
 
 const text = (v: unknown): string => (typeof v === "string" ? v.trim() : "");
-const folderWords = (cwd: string): string => (cwd.replace(/\/+$/, "") === WORKSPACE ? "Your workspace folder" : pathName(cwd));
+export const folderWords = (cwd: string): string => (cwd.replace(/\/+$/, "") === WORKSPACE ? "Your workspace folder" : pathName(cwd));
 const noFolderWords = (what: string): string => `${what} is gone or can't be opened, so no terminal was opened.`;
+/** No terminal opened because the folder it was asked for can't be: says so. False when it was something else. */
+export function sayNoFolder(cwd: string | undefined, e: unknown): boolean {
+  const code = (e as { code?: unknown } | null)?.code;
+  if (!cwd || (code !== "invalid_input" && code !== "not_found" && code !== "forbidden")) return false;
+  mini.ui.toastError(noFolderWords(folderWords(cwd)));
+  return true;
+}
 
 /** `from`: who sent it, as the host stamped it. */
 export function readTerminalAsk(data: unknown, from?: string): TerminalAsk {
@@ -47,7 +54,7 @@ export function readTerminalAsk(data: unknown, from?: string): TerminalAsk {
   const out: TerminalAsk = {};
   if (typeof d.cwd === "string" && d.cwd) {
     if (d.cwd.length > FOLDER_MAX || hasControl(d.cwd)) out.noFolder = noFolderWords("That folder");
-    else out.cwd = d.cwd.startsWith("/") || d.cwd.startsWith("${") || /^~(?:[\\/]|$)/.test(d.cwd) || isWindowsPath(d.cwd) ? d.cwd : `${WORKSPACE}/${d.cwd}`;
+    else out.cwd = hostFolder(d.cwd);
   }
   const name = text(d.name);
   if (name && !hasControl(name)) out.name = name.slice(0, NAME_MAX).trim();
@@ -136,12 +143,7 @@ export function terminalAsks(d: TerminalAskDeps): TerminalAsks {
     if (closed) return false;
     const id = await d.start({
       cwd: ask.cwd, name: ask.name,
-      failed: (e) => {
-        const code = (e as { code?: unknown } | null)?.code;
-        if (!ask.cwd || (code !== "invalid_input" && code !== "not_found" && code !== "forbidden")) return false;
-        mini.ui.toastError(noFolderWords(folderWords(ask.cwd)));
-        return true;
-      },
+      failed: (e) => sayNoFolder(ask.cwd, e),
     });
     if (!id) return false;
     if (ask.refused) mini.ui.toast(ask.refused);

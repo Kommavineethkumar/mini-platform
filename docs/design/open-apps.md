@@ -79,6 +79,9 @@ A row's items come from the app (`shell.sidebar`, CONTRACT § 3.4). These apps l
 
 **What the person pinned stays in sight.** A row its app says is pinned (it offers `unpin`: a note, a file, a board, a PDF, a chat) carries a pin and folds after the others, however long ago it was used: up to five of them show, with at least the two newest others. Before, a pinned note went behind "More" as soon as five others were newer.
 
+**Other rows come before an app's tabs.** The Browser lists tabs, and above them the watched pages that changed and are not open
+([page-updates.md](page-updates.md)): at most three rows, and none while nothing is new. Below a long list of tabs they would not be seen.
+
 **The way to the rest comes last.** A list can end with a row that opens all of it in the app ("All notes"): no time, no words beside its name and no actions (CONTRACT § 3.4). It stands after "More", is not counted among the items and has nothing to snooze. The layouts that go by time leave it out.
 
 | App | A row for | The plus on its row |

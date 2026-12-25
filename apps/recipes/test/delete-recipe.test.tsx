@@ -116,7 +116,7 @@ it("honors a lowered recipe mode when Save follows the selection before repaint"
   try {
     await act(() => render(<Editor recipe={fixture} actions={[]} onClose={() => {}} onSaved={() => {}} />, root));
     const buttons = [...root.querySelectorAll("button")];
-    const read = buttons.find(b => b.textContent?.trim() === "Read");
+    const read = buttons.find(b => b.textContent?.trim() === "Look only");
     const commit = buttons.find(b => b.textContent?.trim() === "Save");
     if (!read || !commit) throw new Error("Missing Read or Save button");
     expect(read.disabled).toBe(false);

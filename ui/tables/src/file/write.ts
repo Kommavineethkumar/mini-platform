@@ -50,7 +50,8 @@ const quoted = (s: string): string => (s ? `"${s.replaceAll('"', "")}"` : "");
 
 /** A number, with the format that writes it as the cell does. */
 function numberCell(text: string, n: number): { value: number; code: string } {
-  const read = readNumber(text) ?? readNumber(text, true), decimals = Math.min(read?.decimals ?? 0, 10), percent = read?.sign === "%";
+  // Of the two ways to read "1,250 kg", the one that gives this number.
+  const ways = [readNumber(text), readNumber(text, true)], read = ways.find((w) => w?.n === n) ?? ways[0] ?? ways[1], decimals = Math.min(read?.decimals ?? 0, 10), percent = read?.sign === "%";
   const digits = `${/\d[,.\u00a0\u202f '\u2019]\d{3}(?!\d)/.test(text) && Math.abs(n) >= 1000 ? "#,##0" : "0"}${decimals ? `.${"0".repeat(decimals)}` : ""}`;
   if (!read || /e/i.test(text)) return { value: n, code: "General" };
   if (percent) return { value: Number((n / 100).toPrecision(15)), code: `${digits}%` };

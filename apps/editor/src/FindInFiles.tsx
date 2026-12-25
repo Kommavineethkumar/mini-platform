@@ -2,6 +2,8 @@ import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "pr
 import type { ComponentChild } from "preact";
 import { Button, EmptyPanel, Icon, Kbd, Spinner, useFocusScope, formatShortcut, useExit } from "@mini/kit";
 import { fileIcon } from "./fileIcon";
+import { LookEverywhere, nothingWords, OfProject, otherWords, WhereToLook } from "./desk/FindViews";
+import { type Finding, inScope, withinOf } from "./desk/finding";
 import { useGiveBack } from "./keyboard";
 import { basename, dirname } from "./paths";
 import { memoryFor, rowOf, type FindMemory } from "./findMemory";
@@ -21,19 +23,25 @@ export function Marked({ text, ranges }: { text: string; ranges: [number, number
 
 const plural = (n: number, one: string, many: string) => `${n.toLocaleString()} ${n === 1 ? one : many}`;
 /** Where the results came from: a technical detail, so it waits in the status line's tooltip. */
-const sourceNote = (source: SearchResult["source"]) => source === "files" ? "Searched by Files, unsaved edits included" : "Scanned the workspace folder, unsaved edits included";
+const sourceNote = (source: SearchResult["source"], within?: string) => source === "files" ? "Searched by Files, unsaved edits included" : `Scanned ${within ? "the project’s folder" : "the workspace folder"}, unsaved edits included`;
+/** What was found. Files found by their name alone are not "0 matching lines". */
+const linesIn = (r: SearchResult) => !r.total && r.groups.length ? `${plural(r.groups.length, "file", "files")} by name` : `${plural(r.total, "matching line", "matching lines")} in ${plural(r.groups.length, "file", "files")}`;
+/** How long nothing being found stands before the rest of the workspace is counted. */
+const ELSE_MS = 400;
 
 /**
  * `held`: the folder was taken back on Mini's map (accessTaken.ts `folderTakenLine`). Nothing is searched, an answer begun
  * before is dropped, and the results show that one calm line with Open in Library (`onLibrary`). Once it is put back, the
  * search runs again for what is typed.
  * `memory`: where the person was in the last list (findMemory.ts), so opening the panel again with the same search goes back there.
+ * `desk`: the projects of the workspace (Labs, ./desk/finding.ts): where to look, and which project a file found is in.
  * `replace`: Replace in every file (Labs, ./replace), only while its switch is on.
  */
-export function FindInFiles({ initial = "", memory, run, replace, held, onLibrary, onQuery, onPick, onClose }: {
+export function FindInFiles({ initial = "", memory, run, replace, desk, held, onLibrary, onQuery, onPick, onClose }: {
   initial?: string;
   memory?: { current: FindMemory | null };
   replace?: ReplaceHost;
+  desk?: Finding;
   held?: string;
   onLibrary?(): void;
   run(query: string, opts: SearchOptions, cancelled: () => boolean): Promise<SearchResult | null>;
@@ -48,7 +56,8 @@ export function FindInFiles({ initial = "", memory, run, replace, held, onLibrar
   const [composition, setComposition] = useState<string | null>(null);
   const composing = useRef(false);
   const deferredSearch = useRef(false);
-  const [answer, setAnswer] = useState<{ seq: number; result: SearchResult } | null>(null);
+  const [answer, setAnswer] = useState<{ seq: number; within: string | undefined; result: SearchResult } | null>(null);
+  const scope = desk?.scope, within = withinOf(scope);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [i, renderSelection] = useState(0);
@@ -65,7 +74,9 @@ export function FindInFiles({ initial = "", memory, run, replace, held, onLibrar
   const retired = useRef(false);
   const seq = useRef(0);
   const renderedSeq = seq.current;
-  const res = composition === null && answer?.seq === seq.current ? answer.result : null;
+  /** Whether the list is of what is asked for now, and of where it is asked for: Replace works on nothing else. */
+  const current = answer?.seq === seq.current && answer.within === within;
+  const res = composition === null && current ? answer.result : null;
   const invalidate = () => { seq.current++; setErr(null); };
   const changeCriteria = (change: Partial<typeof criteria>) => {
     invalidate();
@@ -75,7 +86,7 @@ export function FindInFiles({ initial = "", memory, run, replace, held, onLibrar
   };
   const changeQuery = (next: string) => { if (next !== currentCriteria.current.q) changeCriteria({ q: next }); };
   const pick = (target: ResultTarget) => {
-    if (retired.current || composing.current || answer?.seq !== seq.current) return;
+    if (retired.current || composing.current || answer?.seq !== seq.current || answer.within !== within) return;
     retired.current = true;
     onPick(target);
   };
@@ -110,12 +121,24 @@ export function FindInFiles({ initial = "", memory, run, replace, held, onLibrar
     const id = setTimeout(() => {
       if (retired.current || seq.current !== mine) return;
       if (composing.current) { deferredSearch.current = true; return; }
-      run(query, withTexts ? { caseSensitive, keepTexts: true } : { caseSensitive }, () => seq.current !== mine)
-        .then((r) => { if (seq.current !== mine || !r) return; setAnswer({ seq: mine, result: r }); setI(rowOf(flatten(r.groups), back.current?.at)); back.current = null; setErr(null); setBusy(false); })
+      run(query, { caseSensitive, ...(withTexts ? { keepTexts: true } : {}), ...(within === undefined ? {} : { within }) }, () => seq.current !== mine)
+        .then((r) => { if (seq.current !== mine || !r) return; setAnswer({ seq: mine, within, result: r }); setI(rowOf(flatten(r.groups), back.current?.at)); back.current = null; setErr(null); setBusy(false); })
         .catch((e) => { if (seq.current !== mine) return; setErr(e instanceof Error ? e.message : String(e)); setBusy(false); });
     }, 250);
     return () => clearTimeout(id);
-  }, [criteria, heldNow, withTexts]);
+  }, [criteria, heldNow, withTexts, within, scope?.project.id]);
+
+  // Nothing in the project: how much there is elsewhere, once the typing has stopped. Only while Files does the finding: without it
+  // that is a read of the whole workspace, which is for the person to ask for.
+  const [elsewhere, setElsewhere] = useState<{ of: SearchResult; words: string } | null>(null);
+  useEffect(() => {
+    if (within === undefined || !res || res.groups.length || res.source !== "files" || q.trim().length < MIN_QUERY) return;
+    let here = true;
+    const id = setTimeout(() => { run(q.trim(), { caseSensitive }, () => !here).then((r) => {
+      if (here && r) setElsewhere({ of: res, words: r.groups.length ? linesIn(r) : r.truncated ? "" : "Nothing elsewhere either" });
+    }).catch(() => {}); }, ELSE_MS);
+    return () => { here = false; clearTimeout(id); };
+  }, [res]);
 
   const targets = useMemo(() => (res ? flatten(res.groups) : []), [res]);
   const indexOf = (index: number) => targets.length ? Math.max(0, Math.min(index, targets.length - 1)) : -1;
@@ -146,19 +169,22 @@ export function FindInFiles({ initial = "", memory, run, replace, held, onLibrar
     : err ? err
     : busy && !res ? "Searching…"
     : !res ? ""
-    : !res.groups.length ? (res.truncated ? "No matches in the files searched. Some files weren’t searched." : `No results for “${q.trim()}”.`)
-    : `${plural(res.total, "matching line", "matching lines")} in ${plural(res.groups.length, "file", "files")}${res.truncated ? " (some files or matches couldn’t be included)" : ""}`;
+    : !res.groups.length ? (res.truncated ? "No matches in the files searched. Some files weren’t searched." : `No results for ${nothingWords(q.trim(), scope, caseSensitive)}`)
+    : `${linesIn(res)}${res.truncated ? ". There may be more. Type more to narrow it down." : ""}`;
 
-  const statusLine = <div class={`fif-status${err && !short && !held ? " err" : ""}`} role="status" aria-live="polite" title={res && !short ? sourceNote(res.source) : undefined}>{status}</div>;
+  const toField = () => input.current?.focus({ preventScroll: true });
+  const offerAll = scope && !scope.everywhere && res && !res.groups.length && !short && !held && !err
+    ? <LookEverywhere scope={scope} found={elsewhere?.of === res ? elsewhere.words : null} onLook={toField} /> : null;
+  const statusLine = <div class={`fif-status${err && !short && !held ? " err" : ""}`} role="status" aria-live="polite" title={res && !short ? sourceNote(res.source, within) : undefined}>{status}</div>;
 
   let row = 0;
   return (
     <>
-      <div class="qo-scrim" onClick={dismiss} />
+      <div class="qo-scrim" aria-hidden="true" onClick={dismiss} />
       <div ref={root} class="qo fif" role="dialog" aria-label="Find in files" onKeyDown={key}>
         <div class="qo-in">
           {busy ? <Spinner size={14} color="var(--muted)" /> : <Icon name="search" size={14} />}
-          <input ref={input} role="combobox" aria-expanded={!replacing} aria-controls={listId} aria-activedescendant={replacing ? undefined : activeId} aria-label="Find in files" placeholder="Find text in the workspace folder" disabled={replaceBusy} value={composition ?? q} spellcheck={false} autocomplete="off"
+          <input ref={input} role="combobox" aria-expanded={!replacing} aria-controls={listId} aria-activedescendant={replacing ? undefined : activeId} aria-label="Find in files" placeholder={scope && within !== undefined ? `Find text ${inScope(scope.project)}` : "Find text in the workspace folder"} disabled={replaceBusy} value={composition ?? q} spellcheck={false} autocomplete="off"
             onCompositionStart={(e) => { composing.current = true; setComposition(e.currentTarget.value); }}
             onCompositionEnd={(e) => {
               const next = e.currentTarget.value;
@@ -171,28 +197,30 @@ export function FindInFiles({ initial = "", memory, run, replace, held, onLibrar
           <Button size="sm" kind="ghost" pressed={caseSensitive} title="Match case" label="Match case" disabled={composition !== null || replaceBusy} onClick={() => { if (!composing.current) changeCriteria({ caseSensitive: !currentCriteria.current.caseSensitive }); }}>Aa</Button>
           {replace && !held && <Button size="sm" kind="ghost" disabled={replaceBusy} expanded={replacing} icon={replacing ? "down" : "right"} title={replacing ? "Hide Replace" : "Replace what is found, in every file"} onClick={() => { replace.memory.open = !replaceOpen; setReplaceOpen(!replaceOpen); }}>Replace</Button>}
         </div>
-        {!replacing && statusLine}
+        {scope && !held && <WhereToLook scope={scope} disabled={composition !== null || replaceBusy} onLook={toField} />}
+        {!replacing && <>{statusLine}{offerAll}</>}
         {held && <EmptyPanel size="compact" icon="lock" title={held} attrs={{ "data-access-taken": "find-in-files" }} action={onLibrary ? { label: "Open in Library", onClick: onLibrary } : undefined} />}
         {!held && err && !short && composition === null && <div class="fif-status"><Button size="sm" onClick={retry}>Retry search</Button></div>}
-        {replacing ? <ReplacePane host={replace} res={short || !res?.texts ? null : res} query={q} caseSensitive={caseSensitive} focusList={listAsked} onPick={pick} onAgain={() => changeCriteria({})} onClose={dismiss}>{!res?.groups.length && statusLine}</ReplacePane> : <>
+        {!held && !err && !short && !replacing && caseSensitive && res && !res.groups.length && <div class="fif-status"><Button size="sm" onClick={() => { input.current?.focus({ preventScroll: true }); changeCriteria({ caseSensitive: false }); }}>Search without Match case</Button></div>}
+        {replacing ? <ReplacePane host={replace} res={short || !res?.texts ? null : res} query={q} caseSensitive={caseSensitive} otherOf={desk?.otherOf} focusList={listAsked} onPick={pick} onAgain={() => changeCriteria({})} onClose={dismiss}>{!res?.groups.length && <>{statusLine}{offerAll}</>}</ReplacePane> : <>
         <div ref={list} class="qo-list" id={listId} role="listbox" aria-label="Results">
           {!short && res?.groups.map((g) => {
-            const name = basename(g.path), dir = dirname(g.path);
+            const name = basename(g.path), dir = dirname(g.path), of = desk?.otherOf(g.path);
             if (g.nameOnly) {
               const n = row++;
               return (
                 <div key={g.path} id={`${listId}-${n}`} class="fif-file pick" role="option" aria-selected={n === selected} onMouseMove={() => setI(n)} onClick={() => pick({ path: g.path, line: 1, column: 1 })}>
-                  <Icon name={fileIcon(name)} size={14} /><span class="n">{name}</span><span class="d">{dir}</span><span class="c">name matches</span>
+                  <Icon name={fileIcon(name)} size={14} /><span class="n">{name}</span><span class="d">{dir}</span><OfProject of={of} /><span class="c">name matches</span>
                 </div>
               );
             }
             return (
-              <div key={g.path} role="group" aria-label={g.path}>
-                <div class="fif-file head" aria-hidden="true"><Icon name={fileIcon(name)} size={14} /><span class="n">{name}</span><span class="d">{dir}</span><span class="c">{g.hits.length}{g.more ? "+" : ""}</span></div>
+              <div key={g.path} role="group" aria-label={`${g.path}${otherWords(of)}`}>
+                <div class="fif-file head" aria-hidden="true"><Icon name={fileIcon(name)} size={14} /><span class="n">{name}</span><span class="d">{dir}</span><OfProject of={of} /><span class="c">{g.hits.length}{g.more ? "+" : ""}</span></div>
                 {g.hits.map((h) => {
                   const n = row++;
                   return (
-                    <div key={h.line} id={`${listId}-${n}`} class="fif-hit" role="option" aria-selected={n === selected} aria-label={`${g.path} line ${h.line}: ${h.text}`} onMouseMove={() => setI(n)} onClick={() => pick({ path: g.path, line: h.line, column: h.col })}>
+                    <div key={h.line} id={`${listId}-${n}`} class="fif-hit" role="option" aria-selected={n === selected} aria-label={`${g.path}${otherWords(of)} line ${h.line}: ${h.text}`} onMouseMove={() => setI(n)} onClick={() => pick({ path: g.path, line: h.line, column: h.col })}>
                       <span class="ln">{h.line}</span><span class="tx"><Marked {...matchInSight(h.text, h.ranges, room)} /></span>
                     </div>
                   );

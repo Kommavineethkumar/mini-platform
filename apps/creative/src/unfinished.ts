@@ -6,8 +6,11 @@
 import type { Kv } from "@mini/sdk";
 import { LIMITS, validItem, type Card, type Item } from "./model";
 
-/** A card's edit under way. `back`: it was left unfinished when the person went away from the session, and is open again. */
-export type CardDraft = { base: Card; text: string; back?: boolean };
+/** A card's edit under way. `back`: it was left unfinished when the person went away from the session, and is open again.
+ *  `aside`: Escape closed it with its words kept; the card reads as it is until Edit opens them again. */
+export type CardDraft = { base: Card; text: string; back?: boolean; aside?: boolean };
+/** An edit as it is kept: its words, and that it was closed. */
+export const keptEdit = ({ base, text, aside }: CardDraft): CardDraft => ({ base, text, ...(aside ? { aside } : {}) });
 
 /** Where a lane's unsent words, or a card's unsaved edit, are kept, by session and then lane or card. */
 export const unsentKey = (session: string, laneOrCard: string): string => `${session}\u0001${laneOrCard}`;
@@ -31,7 +34,7 @@ export function ownerOf(scope: { kind: string; key: string; workspaceId?: string
 }
 
 /** One session's words as they are stored: by lane, by card, and when they last changed. */
-interface Words { lanes: Record<string, string>; edits: Record<string, { base: Card; text: string }> }
+interface Words { lanes: Record<string, string>; edits: Record<string, CardDraft> }
 const prefixOf = (o: Owner): string => `${UNFINISHED_PREFIX}${JSON.stringify([o.scope, o.person]).slice(0, -1)},`;
 export const unfinishedKey = (o: Owner, session: string): string => `${prefixOf(o)}${JSON.stringify(session)}]`;
 function sessionIn(o: Owner, key: string): string | null {
@@ -48,9 +51,9 @@ function readWords(value: unknown): (Words & { at: number }) | null {
   if (typeof v.at !== "number" || !Number.isFinite(v.at)) return null;
   const entries = (o: unknown): [string, unknown][] => (typeof o === "object" && o !== null ? Object.entries(o) : []);
   const lanes = entries(v.lanes).flatMap(([lane, text]): [string, string][] => (typeof text === "string" && text.trim() !== "" ? [[lane, text.slice(0, LIMITS.text)]] : []));
-  const edits = entries(v.edits).flatMap(([id, e]): [string, { base: Card; text: string }][] => {
-    const { base, text } = (typeof e === "object" && e !== null ? e : {}) as { base?: Item; text?: unknown };
-    return typeof text === "string" && validItem(id, base) === null && base?.t === "card" && text !== base.text ? [[id, { base, text }]] : [];
+  const edits = entries(v.edits).flatMap(([id, e]): [string, CardDraft][] => {
+    const { base, text, aside } = (typeof e === "object" && e !== null ? e : {}) as { base?: Item; text?: unknown; aside?: unknown };
+    return typeof text === "string" && validItem(id, base) === null && base?.t === "card" && text !== base.text ? [[id, keptEdit({ base, text, aside: aside === true })]] : [];
   });
   return lanes.length + edits.length > 0 ? { at: v.at, lanes: Object.fromEntries(lanes), edits: Object.fromEntries(edits) } : null;
 }
@@ -155,7 +158,7 @@ export class UnfinishedCards {
 
   private wordsOf(session: string): string | undefined {
     const here = unsentKey(session, ""), mine = <V>(m: ReadonlyMap<string, V>) => [...m].filter(([k]) => k.startsWith(here)).map(([k, v]) => [k.slice(here.length), v] as const);
-    const lanes = mine(this.unsent), edits = mine(this.unsaved).map(([id, d]) => [id, { base: d.base, text: d.text }] as const);
+    const lanes = mine(this.unsent), edits = mine(this.unsaved).map(([id, d]) => [id, keptEdit(d)] as const);
     return lanes.length + edits.length > 0 ? JSON.stringify({ lanes: Object.fromEntries(lanes), edits: Object.fromEntries(edits) }) : undefined;
   }
 

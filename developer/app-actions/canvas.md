@@ -11,7 +11,7 @@ A shared board for sketching with your team: rectangles, ellipses, text and fram
 | [Read the tasks on the board](#read-the-tasks-on-the-board) | Reads the task frames on the team board that is open back as text: each task's title, status and an outline of its flow, people's shapes included, each line saying who wrote it. | Reads |
 | [Read your board](#read-your-board) | Your own drawing on a board as text, each line saying who wrote it, and what people changed that you have not answered. | Reads |
 | [Draw a task on the board](#draw-a-task-on-the-board) | Draws the Agent's plan for one task as a frame on the team board that is open, and brings the frame up to date each time it is called: steps and their connectors, ideas, things noticed, notes, and links to other tasks' frames. | Changes |
-| [Keep a board kit](#keep-a-board-kit) | Keeps a board kit on this device: a team's own colors, words for the kinds of card, objects and scenes to start from. | Changes |
+| [Keep a board kit](#keep-a-board-kit) | Keeps a board kit on this device: a team's own colours, words for the kinds of card, objects and scenes to start from. | Changes |
 | [Choose the board kit](#choose-the-board-kit) | Chooses the kit that boards are drawn with from now on. | Changes |
 | [Draw your work on a board](#draw-your-work-on-a-board) | Shows the person what you are doing as a board of cards in Canvas: the goal, the parts and how they connect, limits, checks, steps and what you think. | Changes |
 | [Remove a board kit](#remove-a-board-kit) | Takes a board kit off this device. | Deletes |
@@ -249,7 +249,7 @@ const out = await ctx.invoke("canvas.liveboard.apply.v1", { doc: { v: 1, task: "
 
 `canvas.kit.save.v1`
 
-Keeps a board kit on this device: a team's own colors, words for the kinds of card, objects and scenes to start from. One with the same id is replaced. A kit with mistakes in it is not kept, and the answer names each one.
+Keeps a board kit on this device: a team's own colours, words for the kinds of card, objects and scenes to start from. One with the same id is replaced. A kit with mistakes in it is not kept, and the answer names each one.
 
 **Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.**
 

@@ -1,11 +1,11 @@
 // A posted check-in open for a change, in its own card: the three boxes and the health, Save changes and Cancel. What is typed is
 // kept on this device until it is saved or cancelled, the same way as a new check-in (keptDraft.ts).
 import { mini } from "@mini/sdk";
-import { Button, ErrorNote, Select, TextArea } from "@mini/kit";
+import { Button, ErrorNote, LinkButton, Select, TextArea } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { explain, healthLabel, type Context, type Health, type Update } from "./core";
 import { sameText, type Words } from "./draftStep";
-import { blank, useKeptDraft } from "./keptDraft";
+import { blank, UNREAD, useKeptDraft } from "./keptDraft";
 import { goOnWithList } from "./listKeys";
 
 const NONE: Words = { done: "", next: "", blockers: "" };
@@ -39,10 +39,11 @@ export function EditCheckin(props: { ctx: Context; update: Update; was: Words; o
     void save();
   }}>
     {kept.from !== null && <p class="muted kept-draft" role="status">Changes you had not saved are back.</p>}
+    {kept.unread && <p class="muted kept-draft" role="status">{UNREAD} <LinkButton onClick={() => void kept.unread?.().catch(() => {})}>Remove the old one</LinkButton></p>}
     {BOXES.map(([field, label]) => <TextArea key={field} label={label} rows={3} value={words[field]} disabled={saving} onInput={v => setWords(w => ({ ...w, [field]: v }))} />)}
     <ErrorNote error={error} />
     <div class="actions">
-      <Select<Health> label="Health" value={health} disabled={saving} onChange={setHealth} options={(["on_track", "at_risk", "off_track"] as Health[]).map(value => ({ value, label: healthLabel(value) }))} />
+      <Select<Health> label="How is it going?" value={health} disabled={saving} onChange={setHealth} options={(["on_track", "at_risk", "off_track"] as Health[]).map(value => ({ value, label: healthLabel(value) }))} />
       <Button kind="primary" disabled={saving || blank(words)} onClick={() => void save()}>Save changes</Button>
       <Button disabled={saving} onClick={() => setClosing(true)}>Cancel</Button>
     </div>

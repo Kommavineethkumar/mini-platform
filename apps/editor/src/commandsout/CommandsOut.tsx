@@ -4,7 +4,7 @@ import type { ComponentChildren } from "preact";
 import { useCallback, useEffect, useState } from "preact/hooks";
 import { ToolbarButton } from "@mini/kit";
 import { ShellBlockTools, isShellBlock } from "@mini/kit/src/shellBlock";
-import { copyText } from "../clipboard";
+import { copyText } from "@mini/kit/src/copyText";
 import { openTerminalIn, putCommandIn, type Neighbours } from "../handOff";
 import { dirname, isMarkdownPath } from "../paths";
 import { selectedCommand, type SelectedCommand } from "./selected";

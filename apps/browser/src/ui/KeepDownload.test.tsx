@@ -133,7 +133,7 @@ describe("when it can't", () => {
     show(); finish("q3.csv");
     refuse("no_workspace_folder", "forbidden");
     await press("Open in Tables");
-    expect(must(root.querySelector(".keep-no")).textContent).toBe("This workspace has no folder on this computer. Choose one in Settings, under Workspaces.");
+    expect(must(root.querySelector(".keep-no")).textContent).toBe("This workspace has no folder on this computer. Choose one in Settings › Accounts › Workspaces.");
     expect(text()).not.toContain("host words");
     expect(send).not.toHaveBeenCalled();
     btn("Copy the location of q3.csv");
@@ -195,8 +195,12 @@ describe("after Mini was started again", () => {
     await load(saved({ keepId: "kd_0011223344" }));
     refuse("not_known", "not_found");
     await press("Open in Tables");
-    expect(text()).toContain("before Mini was started again");
+    expect(said().at(-1)).toContain("before Mini was started again");
     expect(send).toHaveBeenCalledTimes(1);
+    // It would fail the same way each time, now and after the next start, so it is not offered again.
+    expect(has("Open in Tables")).toBe(false);
+    await vi.waitFor(() => expect(JSON.stringify(storage.get("browser.downloads"))).not.toContain("kd_0011223344"));
+    expect(live.downloads.value).toHaveLength(1);
   });
 
   it("reads a saved copy field by field and keeps the rest of the list", async () => {

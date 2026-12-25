@@ -97,13 +97,13 @@
   display: flex; align-items: center; height: var(--lamp-hit); padding: 0 var(--sp-1) 0 var(--sp-3); border: 0; background: none;
   font: inherit; font-size: var(--fs-sm); letter-spacing: normal; color: var(--x-dim); cursor: default; transition: color var(--t-swap);
 }
-:root[data-frame="lamp"] .lamp-hit > span { display: block; max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 1.15; }
+:root[data-frame="lamp"] .lamp-hit > span:not(.frame-run) { display: block; max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 1.15; }
 :root[data-frame="lamp"] .lamp-hit:is(:hover, :focus-visible, [aria-current="true"], .lamp-lone) { color: var(--ink); }
 /* The keyboard ring wraps the title's text with a 1px gap, not the 30px hit box: the box keeps only 4px after the text (the
    close button follows), so a ring inset into it ran through the last letter, and its lower edge covered the light under the
    current title. The text's line box is 1.15 tall so the ring's lower edge stops at the light's top (strip - 8px - 2px). */
 :root[data-frame="lamp"] .lamp-hit:focus-visible { outline: none; }
-:root[data-frame="lamp"] .lamp-hit:focus-visible > span { outline: 2px solid var(--focus-ring, var(--lamp-c)); outline-offset: 1px; border-radius: var(--r-2xs); }
+:root[data-frame="lamp"] .lamp-hit:focus-visible > span:not(.frame-run) { outline: 2px solid var(--focus-ring, var(--lamp-c)); outline-offset: 1px; border-radius: var(--r-2xs); }
 /* The lone title (the view in focus when its app lists nothing) says where you are and presses nothing. */
 :root[data-frame="lamp"] .lamp-lone { cursor: default; }
 :root[data-frame="lamp"] .lamp-tb[data-st]::before { content: ""; position: absolute; left: 4px; top: 50%; width: 4px; height: 4px; margin-top: -2px; border-radius: var(--r-round); background: var(--faint); }
@@ -157,7 +157,6 @@
   flex: none; align-self: flex-start; display: flex; gap: var(--sp-2); max-width: 100%; height: 28px; align-items: center; padding: 0 var(--sp-4);
   font-size: var(--fs-sm); color: var(--x-dim); cursor: grab; letter-spacing: normal; transition: color var(--t-swap); touch-action: none;
 }
-/* biome-ignore lint/style/noDescendingSpecificity: rule order is part of the shipped cascade; reordering was not shown cascade-neutral on this visual release */
 :root[data-frame="lamp"] .lamp-tag > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 :root[data-frame="lamp"] .lamp-tag [data-crumb] { flex: none; }
 :root[data-frame="lamp"] :is(.pane[data-focus] .lamp-tag, .lamp-tag:hover) { color: var(--muted); }
@@ -176,7 +175,7 @@
 
 /* ───────────── narrow windows ───────────── */
 @media (max-width: 720px) {
-  :root[data-frame="lamp"] .lamp-hit > span { max-width: 112px; }
+  :root[data-frame="lamp"] .lamp-hit > span:not(.frame-run) { max-width: 112px; }
 }
 @media (max-height: 560px) {
   :root[data-frame="lamp"]:not([data-pointer="coarse"]) { --lamp-rb: 28px; --lamp-rb-draw: 28px; }

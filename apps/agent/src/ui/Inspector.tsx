@@ -29,7 +29,7 @@ import { BotFace } from "./BotFace";
 import { botHealth, botStanding } from "./bot";
 import { ChangesPane } from "./ChangesPane";
 import { KeptLines } from "./KeptLines";
-import { messageBox } from "./keyFocus";
+import { messageBox, useKeepFocusNear } from "./keyFocus";
 import { DiffView } from "./DiffView";
 import { PathName } from "./PathName";
 import { TimelinePane } from "./TimelinePane";
@@ -75,13 +75,20 @@ function RunTab({ c, s, run, conv, actions }: { c: Controller; s: UiState; run?:
   const ended = run.status === "running" || run.status === "waiting" ? undefined : runEnd(run);
   const rows: [string, string][] = [
     ["Mode", runModeWords(run)],
+    ["Time", ended !== undefined ? dur(ended - run.startedAt) : `started ${agoInline(run.startedAt)}`],
+    ["Cost", costLabel(run.cost, run.costBudgetUsd)],
+  ];
+  const technical: [string, string][] = [
     ["Model", run.model ?? "—"],
     ["Steps", `${tools.length} action${tools.length === 1 ? "" : "s"} of ${run.maxSteps} allowed`],
     ["Tokens", `${kTokens(t.inputTokens)} in / ${kTokens(t.outputTokens)} out`],
-    ["Cost", costLabel(run.cost, run.costBudgetUsd)],
     ...(run.easy ? [["Easy steps", easyWords(run.easy)] as [string, string]] : []),
-    ["Time", ended !== undefined ? dur(ended - run.startedAt) : `started ${agoInline(run.startedAt)}`],
   ];
+  const facts = (list: readonly [string, string][]) => (
+    <dl style={{ margin: 0, display: "grid", gridTemplateColumns: "max-content 1fr", columnGap: "var(--sp-3)", rowGap: "var(--sp-1)", fontSize: "var(--fs-sm)" }}>
+      {list.map(([k, v]) => (<><dt class="muted">{k}</dt><dd style={{ margin: 0, overflowWrap: "anywhere" }}>{v}</dd></>))}
+    </dl>
+  );
   const cps = (conv?.checkpoints ?? []).filter((cp) => cp.files.length > 0).reverse();
   return (
     <>
@@ -89,23 +96,27 @@ function RunTab({ c, s, run, conv, actions }: { c: Controller; s: UiState; run?:
         <span style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontWeight: "var(--fw-semibold)" }} title={run.prompt}>{run.title || run.prompt}</span>
         <Pill kind={kind} dot={run.status === "running" || run.status === "waiting"}>{label}</Pill>
       </div>
-      <dl style={{ margin: 0, display: "grid", gridTemplateColumns: "max-content 1fr", columnGap: "var(--sp-3)", rowGap: "var(--sp-1)", fontSize: "var(--fs-sm)" }}>
-        {rows.map(([k, v]) => (<><dt class="muted">{k}</dt><dd style={{ margin: 0, overflowWrap: "anywhere" }}>{v}</dd></>))}
-      </dl>
+      {facts(rows)}
       {(run.attempts?.length ?? 0) > 1 && (
         <div>
           {head("Attempts")}
           <ol style={{ margin: "var(--sp-1) 0 0", paddingLeft: 18, fontSize: "var(--fs-sm)" }}>
-            {run.attempts!.map((a) => <li>{a.model ?? "model"}{a.fallback ? " (fallback)" : ""}{a.compacted ? ", after a summary" : ""}{a.error ? `: ${a.error}` : ""}</li>)}
+            {run.attempts!.map((a) => <li>{a.model ?? "model"}{a.fallback ? " (backup)" : a.asked ? " (you chose it)" : ""}{a.compacted ? ", after a summary" : ""}{a.error ? `: ${a.error}` : ""}</li>)}
           </ol>
         </div>
       )}
       {run.error && <div style={{ color: "var(--danger-ink)", fontSize: "var(--fs-sm)", overflowWrap: "anywhere" }}>{run.error}</div>}
       <div style={{ display: "flex", gap: "var(--sp-15)", flexWrap: "wrap" }}>
-        <Button size="sm" onClick={() => { if (!downloadText(`${run.id}.jsonl`, runTrace(run), "application/x-ndjson")) setNote("Could not export trace."); }}>Export trace</Button>
         <Button size="sm" icon="history" onClick={() => openRun(c, run.id)}>See steps</Button>
         {s.session.running && s.session.runId === run.id && <Button size="sm" icon="stop" onClick={() => c.stop()}>Stop run</Button>}
       </div>
+      <details class="ag-fold">
+        <summary>Technical details</summary>
+        <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-start", gap: "var(--sp-2)", marginTop: "var(--sp-1)" }}>
+          {facts(technical)}
+          <Button size="sm" onClick={() => { if (!downloadText(`${run.id}.jsonl`, runTrace(run), "application/x-ndjson")) setNote("Could not export trace."); }}>Export trace</Button>
+        </div>
+      </details>
       {run.consumedContext && (
         <div>
           {head("What this run received")}
@@ -173,23 +184,22 @@ function GoalCard({ goal, c, chatId }: { goal: Goal; c: Controller; chatId: stri
       {head("Goal")}
       <div style={{ display: "flex", gap: "var(--sp-2)", alignItems: "flex-start" }}>
         <div style={{ flex: 1, fontWeight: 650, overflowWrap: "anywhere" }}>{goal.objective}</div>
-        <Pill kind={kind} dot={goal.status === "active"}>{goal.status[0]!.toUpperCase() + goal.status.slice(1)}</Pill>
+        <Pill kind={kind} dot={goal.status === "active"}>{goal.status[0].toUpperCase() + goal.status.slice(1)}</Pill>
       </div>
       {goal.successCriteria.length ? <ul aria-label="Success criteria" style={{ listStyle: "none", padding: 0, margin: 0, display: "flex", flexDirection: "column", gap: "var(--sp-15)" }}>
         {goal.successCriteria.map((criterion) => <li key={criterion.id} style={{ display: "flex", gap: "var(--sp-2)", fontSize: "var(--fs-sm)", overflowWrap: "anywhere" }}>
           <span class="ag-goal-mark" data-met={criterion.met ? "" : undefined} role="img" aria-label={criterion.met ? "Met" : "Not met"}>{criterion.met && <Icon name="check" size={9} stroke={2} />}</span>
           <span style={{ flex: 1 }}>{criterion.text}</span>
-          {criterion.evidence && <span class="muted" title={criterion.evidence} aria-label={`Evidence: ${criterion.evidence}`}>Evidence</span>}
+          {criterion.evidence && <details class="ag-fold muted"><summary>Evidence</summary>{criterion.evidence}</details>}
         </li>)}
       </ul> : empty("The agent has not proposed success criteria yet.")}
       <div class="muted" style={{ fontSize: "var(--fs-meta)", display: "flex", flexDirection: "column", gap: "var(--sp-05)" }}>{usage.map((line) => <div key={line}>{line}</div>)}</div>
       {reason && <div class="muted" style={{ fontSize: "var(--fs-meta)", overflowWrap: "anywhere" }}>{reason}</div>}
       <div style={{ display: "flex", gap: "var(--sp-15)", flexWrap: "wrap" }}>
-        {goal.status === "active" && <Button size="sm" onClick={() => editGoal("pause")}>Pause</Button>}
-        {(goal.status === "paused" || goal.status === "blocked") && <>
-          <Button size="sm" onClick={() => void c.goalCommand("resume")}>Resume</Button>
-          <Button size="sm" onClick={() => void reviewChange()}>Review model change</Button>
-        </>}
+        {/* Pause and Resume are one button, so the keyboard stays on it as it turns. */}
+        {goal.status === "active" ? <Button key="turn" size="sm" onClick={() => editGoal("pause")}>Pause</Button>
+          : (goal.status === "paused" || goal.status === "blocked") && <Button key="turn" size="sm" onClick={() => void c.goalCommand("resume")}>Resume</Button>}
+        {(goal.status === "paused" || goal.status === "blocked") && <Button size="sm" onClick={() => void reviewChange()}>Review model change</Button>}
         <Button size="sm" kind="ghost" onClick={() => editGoal("clear")}>Clear</Button>
       </div>
       {review && <Dialog title="Review goal model change" onClose={cancelChange}
@@ -258,7 +268,7 @@ function PlanTab({ c, s, conv }: { c: Controller; s: UiState; conv?: Conversatio
     return (
       <>
         {graphId ? empty("Saved plan details aren’t available here.")
-          : <EmptyPanel size="compact" icon="list" announce title="No plan in this chat." body="Switch to Plan and the agent looks things over without changing anything, then proposes steps for you to approve."
+          : <EmptyPanel size="compact" icon="list" announce title="No plan in this chat" body="Switch to Plan and the agent looks things over without changing anything, then proposes steps for you to approve."
               secondary={s.interactionMode === "plan" ? undefined : { label: "Switch to Plan", onClick: () => c.setInteractionMode("plan") }} />}
         {savedProgress}
       </>
@@ -381,7 +391,7 @@ function FilesTab({ c, s, run, conv, actions }: { c: Controller; s: UiState; run
         {empty("Could not read all saved snapshots.")}
         <Button size="sm" onClick={net.retry}>Retry saved snapshots</Button>
       </div>}
-      {net.diffs.map((diff) => <div key={diff.path}><DiffView diff={diff} maskNumbers onOpenInEditor={isFile(diff.path) && !leavesNothing(diff.unified) ? (p, line) => openFileAt(c, p, line, undefined, chatKinFrom(conv, s.runs, run)) : undefined} />{!diff.complete && <span>Incomplete: snapshots unavailable or too large.</span>}</div>)}
+      {net.diffs.map((diff) => <div key={diff.path}><DiffView diff={diff} maskNumbers onOpenInEditor={isFile(diff.path) && !leavesNothing(diff.unified) ? (p, line) => openFileAt(c, p, line, undefined, chatKinFrom(conv, s.runs, run), run) : undefined} />{!diff.complete && <span>Incomplete: snapshots unavailable or too large.</span>}</div>)}
       {unavailablePaths.map(path => <div class="muted" key={path}>{shownMasked(path)}: Incomplete: snapshots unavailable.</div>)}
       {!net.diffs.length && !unavailablePaths.length && !net.checking && !net.retry && empty("No net changes in available snapshots.")}
       <details class="ag-fold ag-step-diffs"><summary>Individual step diffs</summary>
@@ -393,7 +403,7 @@ function FilesTab({ c, s, run, conv, actions }: { c: Controller; s: UiState; run
         const note = notes[path];
         return (
           <div key={st.id} class="ag-change" style={{ display: "flex", flexDirection: "column", gap: "var(--sp-1)", minWidth: 0 }}>
-            <DiffView diff={diff} maskNumbers onOpenInEditor={(p, line) => openFileAt(c, p, line, undefined, chatKinFrom(conv, s.runs, run))} />
+            <DiffView diff={diff} maskNumbers onOpenInEditor={(p, line) => openFileAt(c, p, line, undefined, chatKinFrom(conv, s.runs, run), run)} />
             {kept(path) && (
               <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-15)", flexWrap: "wrap", fontSize: "var(--fs-meta)" }}>
                 {note && <span class="ag-change-note" role={note.conflict ? "alert" : "status"} style={{ flex: 1, minWidth: 0, color: note.conflict ? "var(--danger-ink)" : "var(--muted)" }}>{shownMasked(note.text)}</span>}
@@ -506,7 +516,7 @@ function ContextTab({ c, s, conv, scope, currentVisit }: { c: Controller; s: UiS
       )}
       <div>
         {head("Pinned context")}
-        <div class="muted" style={{ fontSize: "var(--fs-meta)", margin: "var(--sp-1) 0 var(--sp-2)" }}>Stays in front of the model even after older messages are summarized.</div>
+        <div class="muted" style={{ fontSize: "var(--fs-meta)", margin: "var(--sp-1) 0 var(--sp-2)" }}>Stays in front of the model even after older messages are summarised.</div>
         {pins.length > 0 && (
           <ul class="ag-pin-list" aria-label="Pinned context" style={{ listStyle: "none", margin: "0 0 var(--sp-15)", padding: 0 }}>
             {pins.map((p) => (
@@ -728,7 +738,9 @@ export function BackgroundTasks({ c, run }: { c: Pick<Controller, "refreshBackgr
   }, [run.id, running]);
   return <section class="ag-bgtasks" aria-label="Background tasks">{head("Background tasks")}{run.bgTasks?.map(task => <div key={task.taskId}>
     <div><code>{task.command}</code> · {task.state}</div>
-    <pre style={{ whiteSpace: "pre-wrap", maxHeight: 150, overflow: "auto" }}>{task.tail}</pre>
+    {/* biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling block must take focus so the keyboard can scroll it. */}
+    {/* biome-ignore lint/a11y/useSemanticElements: a pre keeps the output's line breaks; the region role names it. */}
+    <pre role="region" aria-label={`Output of ${task.command}`} tabIndex={0} style={{ whiteSpace: "pre-wrap", maxHeight: 150, overflow: "auto" }}>{task.tail}</pre>
     {task.state === "running" && <Button size="sm" disabled={stopping.current.has(stopKey(task.taskId))} onClick={() => void stop(task.taskId)}>
       {stopping.current.has(stopKey(task.taskId)) ? "Stopping…" : "Kill"}
     </Button>}
@@ -847,6 +859,12 @@ function InspectorTabs({ tabs, tab, onChange }: { tabs: { value: InspectorTab; l
   );
 }
 
+/** A pin taken out, a rule removed, a run stopped: its button is gone after the press, and the keyboard goes to what is beside it. */
+function KeepsPlace({ box }: { box: { current: HTMLDivElement | null } }) {
+  useKeepFocusNear(box, ".ag-changes, .ag-agents, .ag-tree");
+  return null;
+}
+
 /** The inspector: a column beside the thread, or (`sheet`) a panel over it on a narrow screen. */
 export function Inspector({ c, s, sheet }: { c: Controller; s: UiState; sheet?: boolean }) {
   const visit = useRef(0);
@@ -929,6 +947,7 @@ export function Inspector({ c, s, sheet }: { c: Controller; s: UiState; sheet?: 
           <IconButton icon="x" size={14} label="Close inspector" onClick={close} />
         </div>
         <div ref={body} class="ag-inspector-body" data-mini-region="inspector/body" data-mini-region-label="Inspector content" role="tabpanel" aria-label={panelName}>
+          <KeepsPlace box={body} />
           {run?.bgTasks?.length ? <BackgroundTasks c={c} run={run} /> : null}
           {tab === "run" ? <RunTab key={reviewKey} c={c} s={s} run={run} conv={conv} actions={actions} /> : tab === "agents" ? (
             <>

@@ -76,7 +76,7 @@ describe("dragging a card", () => {
     const p = dragPayload(dl("report q3", { name: "report q3.pdf", path: "/Users/me/Downloads/report q3.pdf" }))!;
     expect(p["text/uri-list"]).toBe("file:///Users/me/Downloads/report%20q3.pdf");
     expect(p["text/plain"]).toBe("/Users/me/Downloads/report q3.pdf");
-    expect(JSON.parse(p[DOWNLOAD_MIME]!)).toEqual({ name: "report q3.pdf", path: "/Users/me/Downloads/report q3.pdf" });
+    expect(JSON.parse(p[DOWNLOAD_MIME])).toEqual({ name: "report q3.pdf", path: "/Users/me/Downloads/report q3.pdf" });
     expect(Object.values(p).join(" ")).not.toContain("files.example");
     expect(Object.values(p).join(" ")).not.toContain("token");
   });
@@ -100,6 +100,7 @@ describe("what a card says", () => {
     expect(cardLine(dl("a", { totalBytes: 18_200_000 }))).toBe("18.2 MB · from files.example");
     expect(cardLine(dl("a", { url: "https://www.example.org/x", totalBytes: 640_000, private: true }))).toBe("640 KB · from example.org · Private");
     expect(cardLine(dl("a", { url: "" }))).toBe("Downloaded");
+    expect(cardLine(dl("a", { totalBytes: 18_200_000 }), 1000, true), "the line below says where it is from").toBe("18.2 MB");
   });
   it("shows the extension as its kind", () => {
     expect(kindOf("crossings-2026.csv")).toBe("CSV");

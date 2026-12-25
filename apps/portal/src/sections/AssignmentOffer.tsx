@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button } from "@mini/kit";
+import { Failed } from "../kitx";
 import { mini } from "../host";
 import { getAccount, readAssignmentOfferReceipt, sendAssignmentOffer, type AssignmentOfferReceipt } from "../portal";
 
@@ -140,7 +141,7 @@ export function AssignmentOffer({ account, lead, order, workspace, proposal }: P
 
   if (!active() || (!pending && !receipt && !error && !proposal && !retryingMarker)) return null;
   return <section aria-label="Work-order handoff offer">
-    {error && <p role="alert">{error}</p>}
+    <Failed error={error} />
     {failedMarkerRead !== undefined && <Button size="sm" onClick={() => retryMarker(failedMarkerRead)}>Retry saved offer check</Button>}
     {retryingMarker && <p role="status">Checking the saved offer on this device…</p>}
     {cleanup && <Button size="sm" disabled={busy} onClick={() => void retryCleanup(cleanup)}>Retry local cleanup</Button>}

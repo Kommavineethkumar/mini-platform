@@ -61,7 +61,7 @@ describe("healthOf", () => {
     const h = healthOf(base);
     expect(h.ok).toBe(true);
     expect(h.rows.map((r) => [r.label, r.value])).toEqual([
-      ["Model", "Fake"], ["Provider", "Test · set up"], ["Fallback", "None"], ["Last error", "None"], ["Running now", "1 of 2 at once"], ["This chat", "Idle"],
+      ["Model", "Fake"], ["Provider", "Test · set up"], ["Backup", "None"], ["Last error", "None"], ["Running now", "1 of 2 at once"], ["This chat", "Idle"],
     ]);
     expect(JSON.stringify(h)).not.toMatch(/reachable/i);
   });
@@ -84,7 +84,7 @@ describe("healthOf", () => {
     const h = healthOf({ ...base, fallbackModel: "test::deep", run: { status: "error", error: "Rate limited", attempts: [] }, slots: { limit: 2, running: 2, queued: 3 }, queuedHere: 1, running: true });
     expect(h.ok).toBe(false);
     expect(value(h, "Last error")).toBe("Rate limited");
-    expect(value(h, "Fallback")).toBe("deep");
+    expect(value(h, "Backup")).toBe("deep");
     expect(value(h, "Running now")).toBe("2 of 2 at once · 3 waiting");
     expect(value(h, "This chat")).toBe("Running · 1 message queued");
     const recovered = healthOf({ ...base, run: { status: "done", attempts: [{ attempt: 1, startedAt: 1, error: "Timed out" }, { attempt: 2, startedAt: 2 }] } });

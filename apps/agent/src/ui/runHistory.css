@@ -1,0 +1,29 @@
+/* A run told in plain lines (RunHistory.tsx). */
+.rh { display: flex; flex-direction: column; gap: var(--sp-25); min-width: 0; }
+.rh-head { margin: 0; font-size: var(--fs-body); font-weight: var(--fw-medium); overflow-wrap: anywhere; }
+.rh-gone { margin: 0; font-size: var(--fs-sm); }
+.rh-lines { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; min-width: 0; }
+.rh-line { min-width: 0; }
+.rh-row { box-sizing: border-box; display: flex; align-items: flex-start; gap: var(--sp-25); width: 100%; min-height: var(--hit); padding: var(--sp-15) var(--sp-2); border: 0; border-radius: var(--r-md); background: transparent; color: var(--ink); font: inherit; font-size: var(--fs-body); text-align: start; }
+button.rh-row { cursor: pointer; }
+button.rh-row:hover { background: var(--sel); }
+.rh-icon, .rh-chev { flex: none; height: 1lh; display: inline-flex; align-items: center; color: var(--muted); }
+.rh-words { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; overflow-wrap: anywhere; }
+.rh-note { margin: 0; font-size: var(--fs-sm); color: var(--ink2); }
+.rh-meta { flex: none; line-height: 1lh; font-size: var(--fs-sm); color: var(--muted); white-space: nowrap; }
+div.rh-row > .rh-meta:last-child { margin-inline-end: calc(12px + var(--sp-25)); } /* style-ok: under the times of the rows that open, whose arrow is 12px */
+.rh-line:is([data-kind="said"], [data-kind="you"], [data-kind="tidied"]) .rh-words { color: var(--ink2); }
+.rh-save .rh-note { font-size: var(--fs-body); }
+.rh-line[data-bad] .rh-icon, .rh-line[data-bad] .rh-note { color: var(--danger-ink); }
+.rh-line[data-live] .rh-icon { color: var(--agent); }
+.rh-steps { margin: var(--sp-05) 0 var(--sp-2) calc(14px + var(--sp-2) + var(--sp-25)); min-width: 0; } /* style-ok: under the words, past the 14px icon */
+.rh-record { display: flex; flex-direction: column; gap: var(--sp-15); }
+.rh-record-row { display: flex; flex-wrap: wrap; gap: var(--sp-15); }
+.run-tech > summary { font-size: var(--fs-sm); color: var(--ink2); cursor: pointer; }
+.run-tech-body { display: flex; flex-direction: column; gap: 18px; margin-top: var(--sp-3); } /* style-ok: .run-main's own gap */
+.run-next { display: flex; flex-wrap: wrap; gap: var(--sp-2); align-items: flex-start; }
+.run-next > .btn { width: auto; }
+/* What it can touch and the receipt belong to the technical part: they stand beside it when that is open. */
+.run-body:not([data-tech]) > .run-side { display: none; }
+.rh-save { display: flex; flex-direction: column; gap: var(--sp-3); min-width: 0; }
+.rh-save-text { margin: 0; max-height: 240px; overflow: auto; padding: var(--sp-25); border: 1px solid var(--line); border-radius: var(--r-md); background: var(--field); color: var(--ink2); font: inherit; font-size: var(--fs-sm); white-space: pre-wrap; overflow-wrap: anywhere; }

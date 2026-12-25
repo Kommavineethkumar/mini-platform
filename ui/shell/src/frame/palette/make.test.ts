@@ -30,6 +30,11 @@ describe("what can be made", () => {
     const t = titles("new", here({ app: () => null, actions: [], others: [], row: () => undefined, workspace: false }));
     expect(t).toEqual(["New snippet"]);
   });
+  it("begins no empty note where the person may only look, and still saves a named one", () => {
+    const h = here({ newNote: false });
+    expect(titles("new", h)).not.toContain("New note");
+    expect(titles("new note Groceries", h)).toContain("New note: Groceries");
+  });
   it("narrows as the kind is typed, and a full name is first", () => {
     expect(titles("new f")).toEqual(["New file", "New folder"]);
     expect(titles("new board")[0]).toBe("New canvas board");

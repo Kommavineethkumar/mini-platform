@@ -10,7 +10,7 @@ describe("message validation", () => {
   });
   const good = { mini: 1 as const, type: "init", ...INIT };
   it("parses a valid init and trims the host url", () => {
-    const r = parseInit({ ...good, hostUrl: "http://127.0.0.1:7410/" } as any);
+    const r = parseInit({ ...good, hostUrl: "http://127.0.0.1:7410/" } as never);
     expect(r.ok && r.init.hostUrl).toBe("http://127.0.0.1:7410");
     expect(r.ok && r.init.view.slot).toBe("pane");
   });
@@ -24,37 +24,37 @@ describe("message validation", () => {
     ["theme", { theme: "sepia" }],
     ["settings", { settings: [] }],
   ])("rejects a bad %s", (name, patch) => {
-    const r = parseInit({ ...good, ...patch } as any);
+    const r = parseInit({ ...good, ...patch } as never);
     expect(r.ok).toBe(false);
     if (!r.ok) expect(r.problem).toContain(name === "slot" ? "slot" : "init.");
   });
   it("accepts the settings-page slot (a surface drawn inside Settings, CONTRACT § 3.14)", () => {
-    const r = parseInit({ ...good, view: { id: "diagnostics", instance: "i", slot: "settings-page" } } as any);
+    const r = parseInit({ ...good, view: { id: "diagnostics", instance: "i", slot: "settings-page" } } as never);
     expect(r.ok && r.init.view.slot).toBe("settings-page");
   });
   it("keeps init.material only when it is Liquid Glass (Classic and older shells omit it)", () => {
-    const liquid = parseInit({ ...good, material: "liquid" } as any);
+    const liquid = parseInit({ ...good, material: "liquid" } as never);
     expect(liquid.ok && liquid.init.material).toBe("liquid");
     for (const material of [undefined, "classic", "glass", 1]) {
-      const r = parseInit({ ...good, material } as any);
+      const r = parseInit({ ...good, material } as never);
       expect(r.ok && "material" in r.init).toBe(false);
     }
   });
   it("keeps init.view.resume only when it is true (older shells omit it)", () => {
-    const r = parseInit({ ...good, view: { ...good.view, params: { tabId: "t" }, resume: true } } as any);
+    const r = parseInit({ ...good, view: { ...good.view, params: { tabId: "t" }, resume: true } } as never);
     expect(r.ok && r.init.view).toMatchObject({ params: { tabId: "t" }, resume: true });
-    const off = parseInit({ ...good, view: { ...good.view, resume: "yes" } } as any);
+    const off = parseInit({ ...good, view: { ...good.view, resume: "yes" } } as never);
     expect(off.ok && "resume" in off.init.view).toBe(false);
   });
   it("defaults settings to {}", () => {
     const { settings, ...rest } = good;
-    const r = parseInit(rest as any);
+    const r = parseInit(rest as never);
     expect(r.ok && r.init.settings).toEqual({});
   });
   it("preserves optional boolean init.desktop and rejects non-boolean values", () => {
-    const desk = parseInit({ ...good, desktop: true } as any);
-    const web = parseInit({ ...good, desktop: false } as any);
-    const bad = parseInit({ ...good, desktop: "yes" } as any);
+    const desk = parseInit({ ...good, desktop: true } as never);
+    const web = parseInit({ ...good, desktop: false } as never);
+    const bad = parseInit({ ...good, desktop: "yes" } as never);
     expect(desk.ok && desk.init.desktop).toBe(true);
     expect(web.ok && web.init.desktop).toBe(false);
     expect(bad.ok).toBe(false);
@@ -62,18 +62,18 @@ describe("message validation", () => {
 
   // Design § 8, spec 25.
   it("accepts a missing collab", () => {
-    const r = parseInit(good as any);
+    const r = parseInit(good as never);
     expect(r.ok).toBe(true);
     expect(r.ok && "collab" in r.init).toBe(false);
   });
   it("accepts a valid collab scope and returns a clean copy", () => {
     for (const scope of [teamScope("member"), teamScope("guest", { project: false }), teamScope("viewer", { self: false }), personalScope()]) {
-      const r = parseInit({ ...good, collab: { ...scope, extra: "dropped" } } as any);
+      const r = parseInit({ ...good, collab: { ...scope, extra: "dropped" } } as never);
       expect(r.ok && r.init.collab).toEqual(scope);
     }
     // Capabilities narrower than the role's table are fine (an org policy); wider are not.
     const narrowed = { ...teamScope("member"), capabilities: { canRead: true, canWrite: true, canArrange: false, isPersonal: false } };
-    expect(parseInit({ ...good, collab: narrowed } as any).ok).toBe(true);
+    expect(parseInit({ ...good, collab: narrowed } as never).ok).toBe(true);
   });
   const t = teamScope("member");
   it.each([
@@ -95,7 +95,7 @@ describe("message validation", () => {
     ["personal role", { ...personalScope(), role: "member" }, 'must be "owner" in a personal scope'],
     ["self", { ...t, self: { id: "", name: "Me" } }, "collab.self"],
   ])("rejects a malformed collab: %s", (_n, collab, want) => {
-    const r = parseInit({ ...good, collab } as any);
+    const r = parseInit({ ...good, collab } as never);
     expect(r.ok).toBe(false);
     if (!r.ok) { expect(r.problem).toContain(want); expect(r.problem.startsWith("init.collab")).toBe(true); }
   });

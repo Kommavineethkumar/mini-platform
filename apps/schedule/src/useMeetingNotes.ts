@@ -1,12 +1,13 @@
 // The notes of one meeting, for a button: asked of Notes when the button shows and when the schedule is back in view, made on the
 // press when there are none yet, and opened. One place for the event's dialog and the strip at the top (TakeNotes.tsx).
 import { useEffect, useRef, useState } from "preact/hooks";
+import { actionsHere } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import { DAY_GONE, NOTES_APP, comesAlong, findNotes, refusedSaid, startNotes, type MeetingFacts, type MeetingId, type NotesClient, type NotesFound } from "./meetingNotes";
 
 export const notesClient: NotesClient = {
   invoke: (action, input) => mini.call(action, input) as Promise<unknown>,
-  actions: () => mini.cap<unknown>("actions.invoke", "list", {}),
+  actions: () => actionsHere<unknown>(mini),
 };
 
 /** Whoever shows the notes of a meeting, told when a line was put on its list from beside them (OpenWithLine.tsx). */
@@ -50,7 +51,8 @@ export function useMeetingNotes(use: MeetingNotesUse | null): {
     return () => { live.current = false; watching.delete(ask); off(); };
   }, [key, series, start]);
 
-  const open = (noteId: string) => { if (here()) mini.ui.openView({ app: NOTES_APP, view: "main", params: { noteId } }); };
+  /** `write`: they came to take notes, so the keyboard goes to where those are written. */
+  const open = (noteId: string, write = false) => { if (here()) mini.ui.openView({ app: NOTES_APP, view: "main", params: { noteId, ...(write ? { write } : {}) } }); };
   const press = async () => {
     const f = use?.facts();
     if (working.current || !found || !here()) return;
@@ -62,7 +64,7 @@ export function useMeetingNotes(use: MeetingNotesUse | null): {
       if (!live.current || !here()) return;
       asks.current++;
       setFound({ note: { noteId: made.noteId, openTodos: made.moved }, ...(last ? { last: { ...last, openTodos: Math.max(0, last.openTodos - made.moved) } } : {}), ...(found.bring ? { bring: found.bring } : {}) });
-      open(made.noteId);
+      open(made.noteId, true);
     } catch (e) { if (live.current && here()) setFailure(refusedSaid(e)); }
     finally { working.current = false; if (live.current) setBusy(false); }
   };

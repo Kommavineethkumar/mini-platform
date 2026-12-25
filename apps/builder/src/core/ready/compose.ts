@@ -17,7 +17,7 @@ const isJs = (v: unknown): v is Js => typeof v === "object" && v !== null && typ
 const text = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
 /** Data as script: keys without quotes, one entry to a line where it is long, pieces of script as they are. */
-function print(value: unknown, indent = ""): string {
+export function print(value: unknown, indent = ""): string {
   if (isJs(value)) return value.js.trim().replace(/\n/g, `\n${indent}`);
   if (Array.isArray(value)) {
     const items = value.map((v) => print(v, `${indent}  `));
@@ -42,7 +42,7 @@ export function partsOf(source: string, uses: ReadonlySet<string>): string {
 
 const EMPTY_ART = '<svg class="art" viewBox="0 0 240 160" aria-hidden="true"><use href="#art-empty"></use></svg>';
 
-function viewMarkup(name: string, v: ReadyView, first: boolean, many: boolean): string {
+export function viewMarkup(name: string, v: ReadyView, first: boolean, many: boolean): string {
   const open = many ? `  <section data-tab="${name}" id="${name}"${first ? "" : " hidden"}>` : `  <section data-tab="${name}" id="${name}">`;
   const [title, help] = v.empty ?? ["", ""];
   const empty = `    <div class="panel empty" id="${name}-empty" hidden>${EMPTY_ART}<h2>${text(title)}</h2><p>${text(help)}</p></div>`;
@@ -72,13 +72,15 @@ function viewMarkup(name: string, v: ReadyView, first: boolean, many: boolean): 
 
 
 const RECORD = `
-  <!-- The page of one record. Its parts are filled in by drawRecord(). -->
+  <!-- The page of one record, filled in by drawRecord(). -->
   <section id="record" hidden>
     <button class="button quiet" type="button" id="back"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 6-6 6 6 6"></path></svg><span id="back-to">Back</span></button>
     <header class="toolbar">
       <div class="grow"><h2 id="record-name"></h2><p class="sub" id="record-sub"></p></div>
-      <div class="toolbar" id="record-quick"></div>
-      <button class="button" type="button" id="record-edit">Edit</button>
+      <div class="toolbar"><div class="toolbar" id="record-quick"></div>
+      <button class="button" type="button" id="record-said" hidden></button>
+      <button class="button" type="button" id="record-hand" hidden>Hand over…</button>
+      <button class="button" type="button" id="record-edit">Edit</button></div>
     </header>
     <div class="figures" id="record-figures"></div>
     <div class="record-body">
@@ -235,7 +237,7 @@ ${partsOf(look, uses).trim()}
 <main class="page">
   <header class="toolbar">
     <div class="grow"><h1>${text(spec.name)}</h1><p class="sub" id="headline"></p></div>
-    <button class="button primary" type="button" id="add">New ${text((spec.tables[spec.main] as { one: string }).one)}</button>
+    <button class="button primary" type="button" id="add">New ${text((spec.tables[views[0][1].table] as { one: string }).one)}</button>
   </header>
   <div data-mini-team></div>
 ${many ? `  <nav class="view-tabs" role="tablist" aria-label="Views">\n${views.map(([name, v], i) => `    <button type="button" role="tab" data-view="${name}" aria-selected="${i === 0}">${text(v.label)}</button>\n`).join("")}  </nav>\n` : ""}  <p class="examples" id="examples" hidden>These are examples, so you can look around. They go when you add something of your own.</p>

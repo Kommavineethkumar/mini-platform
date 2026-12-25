@@ -96,7 +96,7 @@ export function GoalProposalSharing({ account, portfolio, workspace, revision, g
     <p>Recording the proposal was private. Choose one team and review what they will receive before sharing.</p>
     <ErrorNote error={error} />
     {busy && <p role="status">Checking Portal…</p>}
-    <Button disabled={busy} onClick={() => void perform(async () => { setReview(undefined); await refresh(); })}>Refresh team review status</Button>
+    <Button size="sm" disabled={busy} onClick={() => void perform(async () => { setReview(undefined); await refresh(); })}>Refresh team review status</Button>
     {!busy && state && !state.currentProposal && <p>This proposal was superseded. Shares and responses are historical.</p>}
     {review ? <>
       <h5>Share revision {revision} with {review.proposal.recipient.name}?</h5>
@@ -104,13 +104,15 @@ export function GoalProposalSharing({ account, portfolio, workspace, revision, g
       <ul>{review.proposal.impact.map(r => <li key={r.workOrderId}>
         Work order {r.workOrderId.slice(-8)} · {r.status} · {disposition[r.disposition] ?? "Needs review"}
       </li>)}</ul>
-      <Button disabled={busy} onClick={() => setReview(undefined)}>Cancel sharing review</Button>
-      <Button disabled={busy} kind="primary" onClick={() => void send(review)}>Share reviewed proposal</Button>
-    </> : state && <ul aria-label="Affected teams" aria-busy={busy}>{state.teams.map(row => <li key={row.recipient.id}>
-      <strong>{row.recipient.name}</strong>
+      <div class="work-acts">
+        <Button disabled={busy} onClick={() => setReview(undefined)}>Cancel sharing review</Button>
+        <Button disabled={busy} kind="primary" onClick={() => void send(review)}>Share reviewed proposal</Button>
+      </div>
+    </> : state && <ul class="move-list" aria-label="Affected teams" aria-busy={busy}>{state.teams.map(row => <li key={row.recipient.id}>
+      <span><strong>{row.recipient.name}</strong>
       {!busy && (row.share ? <> · Shared{row.decision?.choice === "acknowledged" ? " · Acknowledged" : row.decision?.choice === "changes_requested"
-        ? ` · Changes requested: ${row.decision.reason ?? ""}` : " · Awaiting response"}</> : " · Not shared")}
-      {!row.share && state.currentProposal && <Button disabled={busy} onClick={() => void preview(row.recipient)}>Review share with {row.recipient.name}</Button>}
+        ? ` · Changes requested: ${row.decision.reason ?? ""}` : " · Awaiting response"}</> : " · Not shared")}</span>
+      {!row.share && state.currentProposal && <Button size="sm" disabled={busy} onClick={() => void preview(row.recipient)}><span class="ell">Review share with {row.recipient.name}</span></Button>}
     </li>)}</ul>}
   </section>;
 }

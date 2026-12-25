@@ -9,26 +9,31 @@ const REVS = [
   { id: "r_a", text: "Plan\nfirst", at: 1_000, savedAt: 1_500, title: "Plan", words: 2 },
 ];
 const apiMocks = vi.hoisted(() => ({
-  list: vi.fn(async () => [] as any[]),
+  list: vi.fn(async () => [] as unknown[]),
   search: vi.fn(async () => []),
   create: vi.fn(),
   update: vi.fn(async (id: string, patch: { text?: string }) => ({ id, text: patch.text ?? "", title: "Plan", pinned: false, createdAt: 1, updatedAt: 4_000 })),
   remove: vi.fn(),
-  revisions: vi.fn(async (_id: string) => [] as any[]),
+  revisions: vi.fn(async (_id: string) => [] as unknown[]),
   restoreRevision: vi.fn(async (id: string, revisionId: string, _ws?: string) => ({ id, text: revisionId === "r_a" ? "Plan\nfirst" : "Plan\nsecond draft", title: "Plan", pinned: false, createdAt: 1, updatedAt: 5_000 })),
 }));
 vi.mock("../src/api", () => ({ api: apiMocks, explain: (e: unknown) => String((e as Error)?.message ?? e) }));
+const commands = vi.hoisted(() => new Set<(cmd: { name: string; args?: unknown }) => void>());
 vi.mock("@mini/sdk", () => ({
   mini: {
     context: { workspace: "local:ws_1" }, settings: {}, view: { params: { noteId: "n_1" }, slot: "pane" },
-    on: () => () => {}, handle: () => () => {}, sidebar: { on: () => () => {} },
+    on: (ev: string, fn: (cmd: { name: string; args?: unknown }) => void) => {
+      if (ev !== "command") return () => {};
+      commands.add(fn); return () => { commands.delete(fn); };
+    },
+    handle: () => () => {}, sidebar: { on: () => () => {} },
     ui: { setTitle: vi.fn(), toast: vi.fn() },
   },
 }));
 import { mini } from "@mini/sdk";
 import { App } from "../src/App";
 
-if (!globalThis.ResizeObserver) globalThis.ResizeObserver = class { observe() {} disconnect() {} unobserve() {} } as any;
+if (!globalThis.ResizeObserver) globalThis.ResizeObserver = class { observe() {} disconnect() {} unobserve() {} } as never;
 const host = document.createElement("div");
 document.body.append(host);
 afterEach(() => render(null, host));
@@ -60,7 +65,10 @@ describe("Notes history", () => {
     expect(field.value).toBe(edited);
     const retry = button(/^Retry$/);
     expect(retry).toBeDefined();
+    // The button goes while it saves: the keyboard is back in the note, not nowhere.
+    retry?.focus();
     await act(async () => { retry?.click(); });
+    expect(document.activeElement).toBe(field);
     await vi.waitFor(() => expect(panel?.querySelector(".mk-rewind")).not.toBeNull());
     expect(apiMocks.update).toHaveBeenCalledTimes(2);
     expect(apiMocks.revisions).toHaveBeenCalledExactlyOnceWith(NOTE.id);
@@ -82,7 +90,7 @@ describe("Notes history", () => {
       await tick();
       const panel = host.querySelector('[aria-label="Note history"]');
       await vi.waitFor(() => expect(panel?.textContent).toContain(error));
-      expect(panel?.textContent).not.toContain("No earlier versions yet.");
+      expect(panel?.textContent).not.toContain("No earlier versions yet");
       const reads = apiMocks.revisions.mock.calls.length;
       const retry = button(/^Retry history$/);
       expect(retry).toBeDefined();
@@ -195,6 +203,42 @@ describe("Notes history", () => {
 
     await act(async () => { toggle.click(); });
     expect(host.querySelector(".mk-rewind")).toBeNull();
+  });
+
+  it("takes a restore back from its message, unless the note was changed since", async () => {
+    const press = async () => { await act(async () => { for (const f of [...commands]) f({ name: "toast.action", args: { action: "Undo restore" } }); }); await tick(); };
+    const text = () => host.querySelector<HTMLTextAreaElement>('textarea[aria-label="Note text"]')?.value;
+    apiMocks.list.mockResolvedValue([NOTE]);
+    apiMocks.revisions.mockResolvedValue([{ id: "r_c", text: NOTE.text, at: 3_000, savedAt: 5_000, title: "Plan", words: 3 }, ...REVS]);
+    const restore = async () => {
+      await act(async () => { must(button(/^History$/)).click(); });
+      await tick();
+      await act(async () => { must(host.querySelector<HTMLElement>('.mk-rewind [role="slider"]')).dispatchEvent(new KeyboardEvent("keydown", { key: "Home", bubbles: true })); });
+      await act(async () => { must([...host.querySelectorAll<HTMLButtonElement>(".mk-rewind button")].find((b) => /Restore/.test(b.textContent ?? ""))).click(); });
+      await tick();
+    };
+    await act(async () => { render(<App />, host); });
+    await tick();
+    apiMocks.restoreRevision.mockClear(); vi.mocked(mini.ui.toast).mockClear();
+    await restore();
+    expect(mini.ui.toast).toHaveBeenLastCalledWith("Earlier version restored", "Undo restore");
+    expect(text()).toBe("Plan\nfirst");
+    apiMocks.restoreRevision.mockResolvedValueOnce({ ...NOTE, updatedAt: 6_000 });
+    await press();
+    expect(apiMocks.restoreRevision).toHaveBeenLastCalledWith("n_1", "r_c", "local:ws_1", 5_000);
+    expect(text()).toBe(NOTE.text);
+    expect(mini.ui.toast).toHaveBeenLastCalledWith("Your version is back");
+    await press();
+    expect(apiMocks.restoreRevision).toHaveBeenCalledTimes(2);
+
+    render(null, host);
+    await act(async () => { render(<App />, host); });
+    await tick();
+    await restore();
+    apiMocks.restoreRevision.mockRejectedValueOnce(new Error("That note changed since, so it was left as it is."));
+    await press();
+    expect(host.textContent).toContain("That note changed since, so it was left as it is.");
+    expect(text()).toBe("Plan\nfirst");
   });
 
   it.each(["close", "choose another version"] as const)("does not restore a stale Notes revision after %s", async action => {
@@ -327,7 +371,7 @@ describe("Notes history", () => {
     await act(async () => { ta.dispatchEvent(new Event("input", { bubbles: true })); });
     await act(async () => { must(button(/^History$/)).click(); });
     await tick();
-    expect(apiMocks.update).toHaveBeenCalledWith("n_1", { text: "Plan\nunsaved words" }, "local:ws_1");
+    expect(apiMocks.update).toHaveBeenCalledWith("n_1", { text: "Plan\nunsaved words" }, "local:ws_1", expect.any(Number));
   });
 
   it.each(["older result", "older error"])("does not replace a newer revision list after History reopens (%s)", async (late) => {
@@ -402,6 +446,6 @@ it("keeps the newer title in the note list when an earlier restore reply arrives
     await tick();
     expect(current.value).toBe(newer.text);
     expect(rowTitle()).toBe(newer.title);
-    expect(apiMocks.update).toHaveBeenCalledExactlyOnceWith(NOTE.id, { text: newer.text }, "local:ws_1");
+    expect(apiMocks.update).toHaveBeenCalledExactlyOnceWith(NOTE.id, { text: newer.text }, "local:ws_1", expect.any(Number));
   } finally { finish(); }
 });

@@ -23,6 +23,7 @@ import {
   type SideEffect,
   deviceTzOffset,
   defaultCatchUp,
+  nameApps,
   type ListPart,
 } from "../core";
 import { isLookedFor } from "../appLooks";
@@ -33,7 +34,8 @@ import { isCalendarKind } from "../calendar";
 import { onceMissedWords, onceOver } from "../once";
 import { ended } from "../skip";
 import { chainProblem, mayOf } from "../chain";
-import { FINISHED, knownEvent } from "../events";
+import { FINISHED, RECORD, knownEvent } from "../events";
+import { nameMade } from "../made";
 import { type DeletedItem, deletedItems, deletedReason } from "../recentlyDeleted";
 import { KEPT_RECIPE, type KeptRoutine } from "../undo";
 import { type EarlierVersion, earlierVersions } from "../versions";
@@ -86,6 +88,11 @@ export const api = {
     if (!res.deleted) throw new Error("That recipe was already gone.");
     return live.length;
   },
+  /** For whom the routines that Recipes still keeps after a delete covered, and when each was deleted. */
+  keptCovers: async (): Promise<{ cover?: Routine["cover"]; keptAt: number }[]> => (await keptUnder(KEY.kept)).flatMap((v) => {
+    const k = v as Partial<KeptRoutine<Routine>> | null;
+    return k?.routine?.cover && typeof k.keptAt === "number" ? [{ cover: k.routine.cover, keptAt: k.keptAt }] : [];
+  }),
   /** "Recently deleted": what can still be put back, latest first (../recentlyDeleted.ts). `now`: what is there, when the caller has just read it. */
   deleted: async (now: { recipes?: readonly Recipe[]; routines?: readonly RoutineRow[] } = {}): Promise<DeletedItem[]> => {
     const [keptRecipes, keptRoutines, list, rows] = await Promise.all([keptUnder(KEPT_RECIPE), keptUnder(KEY.kept), now.recipes ?? api.list(), now.routines ?? api.routines()]);
@@ -175,7 +182,8 @@ export const api = {
     // UI labels can distinguish an explicit list from a reply normalized to an empty list; callers still get the same data.
     onCatalogueChecked?.(Array.isArray(r?.actions) && r.actions.every((a) =>
       typeof a?.appId === "string" && a.appId.length > 0 && typeof a.id === "string" && a.id.length > 0));
-    return r?.actions ?? [];
+    nameApps(r?.actions ?? []);
+    return nameMade(r?.actions ?? []);
   },
 
   routines: async (): Promise<RoutineRow[]> => {
@@ -205,7 +213,7 @@ export const api = {
       // A deleted one-time routine put back after its day has nothing to run for: it comes back off, and says so.
       if (r.enabled && onceOver(r, Date.now())) { r.enabled = false; r.pausedReason = onceMissedWords(r, Date.now()); }
       // Checked against what is there now, whatever the sheet knew: another window may have made the other half of a circle.
-      if (r.enabled && (r.triggerOnEvent === FINISHED || knownEvent(r.triggerOnEvent)?.causes)) {
+      if (r.enabled && (r.triggerOnEvent === FINISHED || r.triggerOnEvent === RECORD || knownEvent(r.triggerOnEvent)?.causes)) {
         const circle = chainProblem(r, await api.routines(), mayOf(await api.list()));
         if (circle) throw new Error(circle);
       }
@@ -345,8 +353,9 @@ export function handOff(out: RunOutput) {
   mini.ui.openView({ app: out.handoff.app, view: out.handoff.view, slot: "pane", params: out.handoff.params });
 }
 
-export function openLibrary(q: string) {
-  mini.ui.openView({ app: "core", view: "library", params: { q } });
+/** An app's page in Library, at its switch; one that is not installed is shown there to get. */
+export function openLibrary(appId: string) {
+  mini.ui.openView({ app: "core", view: "library", params: { appId, section: "data", show: appId } });
 }
 
 /** Say what went wrong in plain words. */

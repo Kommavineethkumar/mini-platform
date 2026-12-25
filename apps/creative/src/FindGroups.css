@@ -83,6 +83,7 @@
 :root[data-motion="reduced"] .creative-app .gather-thread, :root[data-motion-off] .creative-app .gather-thread { animation: none; stroke-dashoffset: 0; }
 @media (forced-colors: active) {
   .creative-app .gather-peer-tag { forced-color-adjust: none; background: Highlight; color: HighlightText; }
+  .creative-app .find-groups { border: 1px solid CanvasText; }
   .creative-app .gather-ring { border-color: Highlight; }
   .creative-app .gather-thread { stroke: Highlight; }
   .creative-app .find-group.looking { outline: 1px solid Highlight; }

@@ -18,7 +18,7 @@ function apps(o: { currency?: string; without?: string[]; entries?: NonNullable<
   let n = 0, ids = 0;
   const run = (action: string, input: Record<string, unknown>): unknown => {
     calls.push({ action, input });
-    if (o.without?.includes(action.split(".")[0]!)) throw Object.assign(new Error("No such action."), { code: "not_found" });
+    if (o.without?.includes(action.split(".")[0])) throw Object.assign(new Error("No such action."), { code: "not_found" });
     const why = o.fail?.(action, n++);
     if (why) throw new Error(why);
     switch (action) {
@@ -61,10 +61,10 @@ describe("what a receipt becomes", () => {
   });
 
   it("suggests a repeating bill with its next payment, marked as worked out", async () => {
-    const { review } = await apps().review(SPOTLESS), bill = review.rows[1]!;
+    const { review } = await apps().review(SPOTLESS), bill = review.rows[1];
     expect(bill).toMatchObject({ app: "bills", fields: { name: "Cloudbox storage", amount: 9.99, howOften: "1 month", next: "2027-01-20" }, doubts: { next: "Worked out from the receipt's date" } });
     const silent = await apps().review({ ...SPOTLESS, bill: { name: "Cloudbox storage" } });
-    expect(silent.review.rows[1]!.doubts).toMatchObject({ howOften: "The receipt does not say how often" });
+    expect(silent.review.rows[1].doubts).toMatchObject({ howOften: "The receipt does not say how often" });
   });
 
   it("marks what the model was unsure of, a total that does not add up and a day that can't be right", async () => {
@@ -84,11 +84,11 @@ describe("what a receipt becomes", () => {
 
   it("leaves the amount empty when the app counts in another currency", async () => {
     const { review } = await apps({ currency: "INR" }).review(IKEA);
-    expect(review.rows[0]!.fields.amount).toBeUndefined();
-    expect(review.rows[0]!.doubts!.amount).toBe("The receipt says 248.99 EUR. Spending counts in INR");
-    expect(review.rows[1]!.fields.price).toBeUndefined();
-    expect(rowProblems(review.rows[0]!)).toEqual({ amount: "Type the amount" });
-    expect(rowProblems(review.rows[1]!)).toEqual({});
+    expect(review.rows[0].fields.amount).toBeUndefined();
+    expect(review.rows[0].doubts!.amount).toBe("The receipt says 248.99 EUR. Spending counts in INR");
+    expect(review.rows[1].fields.price).toBeUndefined();
+    expect(rowProblems(review.rows[0])).toEqual({ amount: "Type the amount" });
+    expect(rowProblems(review.rows[1])).toEqual({});
   });
 
   it("leaves out an app that is not installed and says so", async () => {
@@ -192,8 +192,8 @@ describe("saving", () => {
 
   it("says a denied or waiting call beside its row", async () => {
     const a = apps(), { review } = await a.review(IKEA);
-    const denied = { ...a.p, invoke: async (): Promise<InvokeResponse> => ({ status: "denied", invocation: "", error: { code: "denied_by_rule", message: "A rule of your organization says no." } }) };
-    expect((await saveReceipt(denied, review, review.rows.slice(0, 1), { now })).failed).toEqual([{ row: "cost", why: "A rule of your organization says no." }]);
+    const denied = { ...a.p, invoke: async (): Promise<InvokeResponse> => ({ status: "denied", invocation: "", error: { code: "denied_by_rule", message: "A rule of your organisation says no." } }) };
+    expect((await saveReceipt(denied, review, review.rows.slice(0, 1), { now })).failed).toEqual([{ row: "cost", why: "A rule of your organisation says no." }]);
   });
 });
 
@@ -231,7 +231,7 @@ describe("small rules", () => {
     expect(receiptKey("2026-12-12", 248.99)).toBe("receipt:2026-12-12:248990");
   });
   it("gives a second save of the same receipt a key of its own", async () => {
-    const { review } = await apps().review(IKEA), cost = review.rows[0]!;
+    const { review } = await apps().review(IKEA), cost = review.rows[0];
     expect(rowCall(review, cost, false).input.key).toBe("receipt:2026-12-12:248990:0042-118");
     expect(rowCall(review, cost, true).input.key).toBe("receipt:receipt_1");
     expect(reviewText({ ...review, rows: [] })).toBe("There is nothing to save.");

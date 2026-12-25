@@ -3,6 +3,7 @@
 import { act } from "preact/test-utils";
 import { render } from "preact";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { moment } from "./freshAsks";
 import type { BoardData, Task } from "../src/core";
 import { boardApi, type PortalClient } from "../src/portal";
 
@@ -52,7 +53,7 @@ it("is one row of the menu while Schedule and Notes are here, and not there othe
   await show(); await more();
   expect(rows().map((r) => r.textContent?.trim())).toEqual(["Send to…", "Bring up in a meeting…", "Copy title"]);
   act(() => render(null, root));
-  apps.here = ["schedule.meetings.next.v1"];
+  apps.here = ["schedule.meetings.next.v1"]; moment();
   await show(); await more();
   expect(rows().map((r) => r.textContent?.trim())).toEqual(["Send to…", "Copy title"]);
 });

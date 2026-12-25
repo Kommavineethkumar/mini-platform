@@ -81,6 +81,8 @@ it("saves a first login from three fields, named after its site", async () => {
   await act(async () => press("New item"));
   const shown = [...host.querySelectorAll("form label.field")].filter(label => !label.closest("#vault-more-details, [aria-labelledby='vault-more-details-btn']")).map(label => label.firstChild?.textContent);
   expect(shown.slice(0, 3)).toEqual(["Site", "Username", "Password"]);
+  // Names and sites are not words of a language: nothing marks them as misspelled or changes them.
+  for (const name of ["Site", "Username"]) expect([...host.querySelectorAll("form label.field")].find(l => l.firstChild?.textContent === name)?.querySelector("input")?.getAttribute("autocorrect"), name).toBe("off");
   await fill("Site", "www.example.com"); await fill("Username", "ava"); await fill("Password", "S3cure!-and-long");
   await act(async () => { press("Save item"); }); await flush();
   expect(mock.create).toHaveBeenCalledWith({ kind: "login", name: "example.com", site: "https://www.example.com", username: "ava", password: "S3cure!-and-long" });
@@ -449,6 +451,18 @@ it("explains a denied approval and retries from a button", async () => {
   expect(button("Try again")).toBeUndefined();
 });
 
+it("says that the vault's file is missing, and where to go, and looks again", async () => {
+  mock.listStatus.mockRejectedValueOnce(Object.assign(new Error("x"), { code: "conflict", detail: { reason: "vault_missing" } }));
+  await act(async () => render(<App />, host));
+  await flush();
+  expect(host.textContent).toContain("Your saved passwords are missing");
+  expect(host.textContent).toContain("Settings › Privacy and security › Vault");
+  expect(host.textContent).not.toContain("Running outside");
+  await act(async () => button("Refresh")?.click());
+  await flush();
+  expect(host.textContent).toContain("Vault unlocked");
+});
+
 it("tells the person nobody answered when the approval request expires", async () => {
   mock.listStatus.mockRejectedValueOnce(Object.assign(new Error("Nobody answered the request in time."), { code: "request_expired" }));
   await act(async () => render(<App />, host));
@@ -531,7 +545,7 @@ it("shows search and filters only when they can narrow the list", async () => {
   await act(async () => render(<App />, host)); await flush();
   expect(host.querySelector('input[type="search"]')).toBeNull();
   expect(host.querySelector('[aria-label="Filter vault items"]')).toBeNull();
-  expect([...host.querySelectorAll(".btn.primary")].map(b => b.textContent?.trim())).toEqual(["Bring in passwords from a browser"]);
+  expect([...host.querySelectorAll(".btn.primary")].map(b => b.textContent?.trim())).toEqual(["Import passwords from a browser"]);
   render(null, host);
   const chips = () => [...host.querySelectorAll('[aria-label="Filter vault items"] .mini-chip')].map(c => c.querySelector(".mini-chip-t")?.textContent?.trim());
   mock.items = [
@@ -768,4 +782,22 @@ it("opens the item that was open again when the person comes back, and not one t
   mock.locked = false;
   await act(async () => press("Refresh")); await flush();
   expect(host.querySelector(".detail")).toBeNull();
+});
+
+it("shows a login another app saved in the open list, keeps the open item, and reads nothing while it is hidden", async () => {
+  mock.items = [{ id: "v1", kind: "login", name: "Mail", site: "https://mail.example", username: "ana", hasTotp: false }];
+  await act(async () => render(<App />, host)); await flush();
+  await act(async () => clickOn(".item"));
+  mock.items = [...mock.items, { id: "v2", kind: "login", name: "Shop", site: "https://shop.example", username: "ana", hasTotp: false }];
+  const saved = async (key: string) => { await act(async () => mock.handlers["storage.changed"]?.({ key })); await flush(); };
+  await saved("last-import");
+  expect(host.textContent).not.toContain("Shop");
+  await saved("login-saved");
+  expect([...host.querySelectorAll(".item")].map(i => i.textContent).join()).toContain("Shop");
+  expect(host.querySelector(".detail h3")?.textContent).toBe("Mail");
+  await act(async () => mock.handlers.visibility?.(false)); await flush();
+  const reads = mock.listStatus.mock.calls.length;
+  await saved("login-saved");
+  expect(mock.listStatus).toHaveBeenCalledTimes(reads);
+  expect(host.textContent).not.toContain("Shop");
 });

@@ -40,6 +40,11 @@ export interface MeetingStartInput {
 }
 export interface MeetingStartOutput { noteId: string; created: boolean; /** To-dos moved here from last time. */ moved: number; /** Things that were waiting to be brought up and are in the note now. Left out when there were none. */ brought?: number }
 
+/** `todos`: its open to-dos are asked for too, to be offered as the meeting's next steps. */
+export interface TeamMeetingInput { key: string; todos?: boolean }
+/** No word of the note but the open to-dos, and those only when asked. `noteId`: left out while nobody has started it, or this device has not heard of it. */
+export interface TeamMeetingOutput { /** The place in front is a team's, so its members can share notes. */ team: boolean; noteId?: string; todos?: { text: string; due?: string }[] }
+
 const PEOPLE_MOST = 70, NAME_MOST = 80, AGENDA_MOST = 4000, AGENDA_LINES = 80, WORDS_MOST = 80, TITLE_MOST = 300;
 /** `titleOf` cuts a longer one, and a link to the note goes by its title. */
 const NOTE_TITLE = 80;
@@ -50,9 +55,9 @@ const oneLine = (v: unknown, most: number): string => {
 };
 
 export function meetingOf(input: { key?: unknown; series?: unknown } | null | undefined, start: unknown): Meeting {
-  if (!isMeetingKey(input?.key)) throw new Error('"key" must name the event');
-  if (input.series !== undefined && !isMeetingKey(input.series)) throw new Error('"series" must name the repeating event');
-  if (!isTime(start)) throw new Error("Say when the meeting starts, in ms");
+  if (!isMeetingKey(input?.key)) throw Object.assign(new Error('"key" must name the event'), { code: "invalid_input" });
+  if (input.series !== undefined && !isMeetingKey(input.series)) throw Object.assign(new Error('"series" must name the repeating event'), { code: "invalid_input" });
+  if (!isTime(start)) throw Object.assign(new Error("Say when the meeting starts, in ms"), { code: "invalid_input" });
   return { key: input.key, ...(input.series !== undefined ? { series: input.series } : {}), start };
 }
 
@@ -80,8 +85,8 @@ export function agendaLines(text: unknown): string[] {
 }
 
 export function meetingFacts(input: MeetingStartInput, m: Meeting): MeetingFacts {
-  if (typeof input.title !== "string") throw new Error('"title" must be the event\'s title');
-  if (!isTime(input.end) || input.end <= m.start) throw new Error('"end" must be a time after "start"');
+  if (typeof input.title !== "string") throw Object.assign(new Error('"title" must be the event\'s title'), { code: "invalid_input" });
+  if (!isTime(input.end) || input.end <= m.start) throw Object.assign(new Error('"end" must be a time after "start"'), { code: "invalid_input" });
   // A title written as a list line or a box would make the note's first line a to-do.
   const title = oneLine(input.title.replace(/^\s*(?:(?:#{1,6}|>|[-*+])\s+)*(?:\[[ xX]\]\s+)?/, ""), TITLE_MOST) || "Meeting";
   const people = (Array.isArray(input.people) ? input.people.slice(0, PEOPLE_MOST) : []).map((p) => oneLine(p, NAME_MOST)).filter(Boolean);
@@ -131,4 +136,14 @@ export function startNote(f: MeetingFacts, last?: string): Started {
   // No room for them in either note: they stay where they are, whole.
   if (!taken.moved.length || text.length > MAX_TEXT || taken.text.length > MAX_TEXT) return alone;
   return { text, moved: taken.moved, last: taken.text };
+}
+
+/** Where the writing goes on in a meeting's note: under its Notes heading, on the empty line there or after what is written. A note without one goes on at its end. */
+export function placeToWrite(text: string): number {
+  const head = /^#{1,6} +Notes *$/m.exec(text);
+  if (!head) return text.length;
+  const from = head.index + head[0].length, next = /^#{1,6} /m.exec(text.slice(from + 1));
+  const said = text.slice(from, next ? from + 1 + next.index : text.length).trimEnd().length;
+  // Nothing there yet: the first of the two empty lines, so that one is left before the next heading.
+  return from + (said || Math.min(1, text.length - from));
 }

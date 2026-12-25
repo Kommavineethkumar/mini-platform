@@ -155,7 +155,7 @@ export function AnswerPlace({ place, top, pop }: { place: Extract<Place, { kind:
           {turns.map((t, i) => (
             <section key={i} class="la-turn">
               <h2 dir="auto"><span class="sr-only">You asked: </span>{t.q}</h2>
-              {i === 0 && exchange.asked.selection && <p class="la-sel" title={exchange.asked.selection.text}><Icon name="link" size={12} /><span>Selected in {exchange.asked.selection.from}: “{shortSelection(exchange.asked.selection.text, 90)}”</span></p>}
+              {i === 0 && exchange.asked.selection && <p class="la-sel" title={exchange.asked.selection.text}><Icon name="link" size={12} /><span>{exchange.asked.selection.copied ? "Copied" : "Selected"} in {exchange.asked.selection.from}: “{shortSelection(exchange.asked.selection.text, 90)}”</span></p>}
               {i === 0 && !!exchange.asked.things?.length && <p class="la-sel"><Icon name="link" size={12} /><span>With {namesSaid(exchange.asked.things)}</span></p>}
               {t.a.trim() && <div class="pal-peek la-words"><Blocks blocks={readable(linksAsText(t.state === "asking" ? closeOpenMarks(t.a) : t.a))} words={[]} /></div>}
               {t.state === "asking" ? (

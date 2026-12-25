@@ -48,7 +48,7 @@ export const EVERYDAY: Recipe[] = [
     steps: [
       { label: "Look at today’s habits", action: "habits.today.v1", input: {} },
       { label: "List the ones you did", action: "recipes.text.list.v1", input: { items: "{{steps.0.output.habits}}", where: { field: "today.state", is: "equals", value: "done" }, line: "  - {{item.name}}" } },
-      { label: "Add them to “Daily log”", action: "notes.append.v1", input: { title: "Daily log", heading: "{{today}}", text: "- {{time}} Habits, {{steps.0.output.text}}\n{{steps.1.output.text}}" }, when: { value: "{{steps.1.output.count}}", is: "some" } },
+      { label: "Add them to “Daily log”", action: "notes.append.v1", input: { title: "Daily log", heading: "{{date}}", text: "- {{time}} Habits, {{steps.0.output.text}}\n{{steps.1.output.text}}" }, when: { value: "{{steps.1.output.count}}", is: "some" } },
     ],
     apps: [HABITS, NOTES],
     suggested: { kind: "daily", at: "21:00" },

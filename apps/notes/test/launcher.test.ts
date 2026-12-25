@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { checkLauncherScreen, launcherActionAllowed, launcherCommandsOf, type LauncherItem } from "@mini/types/launcher";
 import worker from "../src/worker";
-import { LAUNCHER_NOTES } from "../src/launcherScreen";
+import { LAUNCHER_NOTES, noteItem } from "../src/launcherScreen";
 import { fakeCtx } from "./fake-ctx";
 
 const manifest = JSON.parse(readFileSync(new URL("../manifest.json", import.meta.url), "utf8"));
@@ -27,12 +27,20 @@ describe("Notes in the launcher", () => {
     await w["notes.create.v1"]({ text: "Plan\nship it", pinned: true }, ctx);
     const all = await screen(ctx);
     expect(all.items.map((i) => [i.title, i.icon])).toEqual([["Plan", "pin"], ["Groceries", "note"]]);
-    expect(all.items[1]!.tags).toEqual([{ text: "#food" }]);
-    expect(all.items[1]!.detail!.markdown).toBe("Groceries\nmilk and #food");
+    expect(all.items[1].tags).toEqual([{ text: "#food" }]);
+    expect(all.items[1].detail!.markdown).toBe("Groceries\nmilk and #food");
     const found = await screen(ctx, { query: "milk" });
     expect(found.items.map((i) => i.title)).toEqual(["Groceries"]);
-    expect(found.items[0]!.actions!.map((a) => a.title)).toEqual(["Open note", "Copy text", "Type it where I was", "Pin note", "Move to Trash"]);
+    expect(found.items[0].actions!.map((a) => a.title)).toEqual(["Open note", "Copy text", "Type it where I was", "Pin note", "Move to Trash"]);
     expect((await screen(ctx, { query: "zebra" })).empty.title).toBe("No notes match");
+  });
+
+  it("says the day a note was edited by the person's own clock", () => {
+    const zone = process.env.TZ, edited = (at: string) => noteItem({ id: "n_a", text: "Plan", kind: "note", pinned: false, createdAt: 0, updatedAt: Date.parse(at) } as unknown as Parameters<typeof noteItem>[0]).detail?.facts?.[0]?.value;
+    try {
+      process.env.TZ = "America/New_York"; expect(edited("2026-12-24T21:00-05:00")).toBe("2026-12-24");
+      process.env.TZ = "Asia/Kolkata"; expect(edited("2026-12-24T01:00+05:30")).toBe("2026-12-24");
+    } finally { if (zone === undefined) delete process.env.TZ; else process.env.TZ = zone; }
   });
 
   it("offers a way in while there are none", async () => {

@@ -1,6 +1,6 @@
 # Services and background work
 
-A service has no screen. It does its work in the background: when Mini starts, on a schedule, every so often, or when something happens. You declare when in the `background` block of the manifest. Mini starts the work, keeps it within a budget, and shows the person what it does in **Settings, Running**.
+A service has no screen. It does its work in the background: when Mini starts, on a schedule, every so often, or when something happens. You declare when in the `background` block of the manifest. Mini starts the work, keeps it within a budget, and shows the person what it does in **Settings › Advanced › Background tasks**.
 
 ```json
 {
@@ -55,7 +55,7 @@ Any other event type fails the install with a message that lists the allowed one
 
 ## Consent
 
-- A service from outside Mini is **off** after install. The install review says what it will do ("Starts its work each time Mini starts", "Does nothing until you turn it on in Settings, Running"), and the person turns it on in Settings, Running. A service that is off is inert: no trigger fires, `startup` included.
+- A service from outside Mini is **off** after install. The install review says what it will do ("Starts its work each time Mini starts", "Does nothing until you turn it on in Settings › Advanced › Background tasks"), and the person turns it on in Settings › Advanced › Background tasks. A service that is off is inert: no trigger fires, `startup` included.
 - A service that comes with Mini follows its manifest default: on, unless it sets `"autoStart": false`.
 - An organization can switch third-party services off for everyone with the policy `services.allowThirdParty: false`. They then show as Blocked and cannot be turned on.
 - The person can Pause, Resume, **Run now** and Turn off any service. "Pause background work" in the icon menu pauses all of them, and nothing queues. (A durable schedule, the `schedule` capability set with `missed`, is different: it keeps what came due and runs it when the pause ends. See CONTRACT.md § schedule.)
@@ -65,7 +65,7 @@ Any other event type fails the install with a message that lists the allowed one
 Every run is held to a budget, the same way a widget refresh is. The defaults are 30 seconds of wall time, 2000 ms of processor time and 32 MB of memory; `background.budget` can lower them or raise them up to 600 s, 60 s and 64 MB.
 
 - The first run over its budget slows the service down: its triggers run at most once every 5 minutes.
-- The third overrun in a row **pauses** it with the reason "Paused: used too much". Settings, Running says what the last run did, and Resume lets it try again.
+- The third overrun in a row **pauses** it with the reason "Paused: used too much". Settings › Advanced › Background tasks says what the last run did, and Resume lets it try again.
 - Five failed runs in a row pause it too.
 
 A run takes its permissions from `background.capabilities`; leave it out to allow the capabilities in your manifest. Rules and approvals apply as for any action by an app: a run that needs the person's decision ends as pending and never waits.

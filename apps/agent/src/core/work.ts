@@ -81,7 +81,7 @@ export const MAX_TAG = 40;
 export function normTag(v: unknown): string | null {
   if (typeof v !== "string") return null;
   const t = v.trim().replace(/^#/, "").toLowerCase();
-  return t.length > 0 && t.length <= MAX_TAG && /^[\p{L}\p{N}_-]+$/u.test(t) ? t : null;
+  return t.length > 0 && t.length <= MAX_TAG && /^[\p{L}\p{M}\p{N}_-]+$/u.test(t) ? t : null;
 }
 /** A limit on board tasks at once (a whole number from 1 to {@link MAX_AT_ONCE_LIMIT}), or `null`. */
 export const atOnceOf = (v: unknown): number | null => (typeof v === "number" && Number.isInteger(v) && v >= 1 && v <= MAX_AT_ONCE_LIMIT ? v : null);
@@ -89,7 +89,7 @@ export const atOnceOf = (v: unknown): number | null => (typeof v === "number" &&
 export function taskHasTag(t: { title?: string | null; notes?: string | null }, tag: string): boolean {
   const want = normTag(tag);
   if (!want) return true;
-  const words = `${t.title ?? ""}\n${t.notes ?? ""}`.match(/#[\p{L}\p{N}_-]+/gu) ?? [];
+  const words = `${t.title ?? ""}\n${t.notes ?? ""}`.match(/#[\p{L}\p{M}\p{N}_-]+/gu) ?? [];
   return words.some((w) => w.slice(1).toLowerCase() === want);
 }
 const limitsOf = (r: BoardLimits | undefined): BoardLimits => {
@@ -119,7 +119,7 @@ export const MAX_APP_RULES = 20;
 export function resolveRules(bot: { botWorkRules?: WorkRules; botAcceptsFrom?: AcceptsFrom } | undefined): ResolvedRules {
   const legacy: Partial<Record<WorkSourceId, WorkRule>> = bot?.botAcceptsFrom === "team" || bot?.botAcceptsFrom === "org" ? { teammate: { start: "start", results: "hold" }, colleague: { start: "start", results: "hold" } } : {};
   const set = bot?.botWorkRules?.rows ?? {};
-  const rows = Object.fromEntries(WORK_SOURCES.map((k) => [k, ruleOk(set[k]) ? { start: set[k]!.start, results: set[k]!.results } : legacy[k] ?? DEFAULT_RULES[k]])) as Record<WorkSourceId, WorkRule>;
+  const rows = Object.fromEntries(WORK_SOURCES.map((k) => [k, ruleOk(set[k]) ? { start: set[k].start, results: set[k].results } : legacy[k] ?? DEFAULT_RULES[k]])) as Record<WorkSourceId, WorkRule>;
   const apps = (bot?.botWorkRules?.apps ?? []).filter((a) => ruleOk(a) && !!appIdOf(a.app)).map((a) => ({ app: a.app, start: a.start, results: a.results }));
   return { rows, apps, ...limitsOf(bot?.botWorkRules) };
 }
@@ -410,7 +410,7 @@ export function threadResults(m: { from: Address | SystemAddress; notice?: unkno
 }
 
 /** Whether a message is work at all: the portal's own notice never is, so nothing, its owner included, starts a bot on it. */
-export const isMailWork = (m: Message, bot: BotAddress): m is PersonMessage => !(m.notice || isSystemAddress(m.from));
+export const isMailWork = (m: Message): m is PersonMessage => !(m.notice || isSystemAddress(m.from));
 
 /** Mail from these starts the bot at once under its rules (the defaults: the owner, the owner's bots, its "Also accept mail from"). */
 export function mailStartsBot(from: Address | SystemAddress, bot: BotAddress, allow: readonly Address[] = [], rules?: ResolvedRules): boolean {

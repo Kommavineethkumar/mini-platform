@@ -1,0 +1,10 @@
+/* "Open at a set time" (PageSetDialog.tsx): when it opens next, the time, and the pages with a tick each. Tokens only. */
+.ps-ask { display: flex; flex-direction: column; gap: var(--sp-3); }
+.ps-next { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
+.ps-next > span { flex: 1; min-width: 0; color: var(--ink2); }
+.ps-next strong { color: var(--ink); font-weight: var(--fw-semibold); font-variant-numeric: tabular-nums; }
+.ps-pick { margin: 0; padding: var(--sp-1) 0; border: 0; min-width: 0; max-height: 34vh; overflow-y: auto; display: flex; flex-direction: column; gap: var(--sp-25); }
+.ps-pick:empty { display: none; }
+.ps-pick label > span:last-child { min-width: 0; flex: 1; }
+.ps-ti, .ps-ho { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ps-note { margin: 0; font-size: var(--fs-sm); }

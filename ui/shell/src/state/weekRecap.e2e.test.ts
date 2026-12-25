@@ -18,7 +18,10 @@ vi.mock("../api/client", async (orig) => {
 });
 
 import { discussionEntryId } from "@mini/types/itemDiscussion";
-import { writeCoreRoom } from "./coreRooms";
+import { parsePoll } from "@mini/types/teamPolls";
+import { wireAsked } from "./askedRoom";
+import { readCoreRoom, writeCoreRoom } from "./coreRooms";
+import { answerPoll, askPoll, closePoll } from "./pollsStore";
 import { keepGoal, lookGoals, resetGoalsForTests } from "./goalsStore";
 import { activeTeamScope } from "./itemDiscussions";
 import { apps, connection, contexts } from "./store";
@@ -28,6 +31,7 @@ import { dropRecap, gotRecap, newRecap, readWeek, resetWeekForTests, shareRecap,
 it.skipIf(!process.env.MINI_E2E_BINARY)("one shares how the week went, the others read it, and two who write at once lose nothing", async () => {
   const t = await team({ people: [{ name: "Asha", role: "admin" }, "Ben", { name: "Vera", role: "viewer" }], apps: ["dev.mini.teamboard"] });
   try {
+    wireAsked();
     const asha = t.of("Asha"), ben = t.of("Ben"), vera = t.of("Vera"), WEEK = weekKey(Date.now());
     const be = async (p: typeof asha) => {
       as.call = p.call as Call; localStorage.clear(); resetGoalsForTests(); resetWeekForTests();
@@ -48,11 +52,16 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("one shares how the week went, the other
     await keepGoal(scope, { title: "Open the beta", tasks, milestones: [], shelf: [] }, null);
     const me = { by: scope.self?.id, byName: "Asha" }, now = Date.now(), id = discussionEntryId("dev.mini.notes", "n1");
     await writeCoreRoom(scope, "items", "e2e-week", [{ op: "set", id, value: { v: 1, app: "dev.mini.notes", key: "n1", title: "Pricing", conversation: "c1", count: 1, lastSeq: 1, lastAt: now, lastBy: me.by, lastByName: "Asha", decided: [{ id: "m1", seq: 1, text: "Yearly plans only", at: now, ...me }] } }]);
+    // A poll that closed with one answer in front.
+    const poll = await askPoll(scope, { text: "Which day for the demo?", answers: ["Monday", "Tuesday"], several: false }, "Asha");
+    const asked = ((await readCoreRoom(scope, "asked"))?.entries ?? []).flatMap((e) => parsePoll(e) ?? [])[0];
+    expect(await answerPoll(scope, asked, [1])).toBeNull();
+    await closePoll(scope, poll);
 
     let read = await readWeek(scope);
     const lines = read.offer(WEEK);
     expect(read.missing).toEqual([]);
-    expect(lines).toEqual({ goals: ["Open the beta: 1 of 2 done"], done: ["Write the copy"], decided: ["Pricing: Yearly plans only"], open: ["1 open task on the board"] });
+    expect(lines).toEqual({ goals: ["Open the beta: 1 of 2 done"], done: ["Write the copy"], decided: ["Pricing: Yearly plans only", "Poll: Which day for the demo? Tuesday"], open: ["1 open task on the board"] });
     const shared = await shareRecap(scope, WEEK, { words: "A good week", lines }, null);
     await lookGoals(true);
     expect(newRecap.value).toBeNull();

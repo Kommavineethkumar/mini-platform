@@ -3,10 +3,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { act } from "preact/test-utils";
-import { AGENT_APP_ID, REMINDER_LIST, REMINDER_REMOVE, REMINDER_SET, emptySnapshot, fieldTime, momentLabel, moments, putBackInput, readReminders, reminderInput, reminderWhen, runningNow, timerInput, timerLength } from "../src/model";
+import { AGENT_APP_ID, REMINDER_LIST, REMINDER_REMOVE, REMINDER_SET, emptySnapshot, fieldTime, momentLabel, moments, putBackInput, readReminders, reminderInput, reminderWhen, runningNow, againInput, timerInput, timerLength } from "../src/model";
 import type { RemoteLiveActivity } from "../src/protocol";
 import { RunningNow, SetTimer } from "../src/ui/RunningNow";
 import type { RemoteCtl } from "../src/ui/state";
+import { WentOff, useWentOff } from "../src/ui/WentOff";
 
 const T0 = Date.parse("2026-03-01T10:00:00Z");
 const TEA: RemoteLiveActivity = { key: "core.timer/tea", appId: "core.timer", appName: "Timer", id: "tea", kind: "timer", title: "Tea", endsAt: T0 + 90_000, actions: [{ id: "more", label: "Add 5 min" }, { id: "cancel", label: "Cancel" }] };
@@ -22,6 +23,8 @@ function ctlWith(activities: RemoteLiveActivity[], over: Partial<Record<string, 
 }
 function show(ui: preact.ComponentChildren) { const root = document.createElement("div"); document.body.append(root); roots.push(root); act(() => { render(ui, root); }); return root; }
 const button = (root: HTMLElement, text: string) => [...root.querySelectorAll("button")].find((b) => b.textContent?.trim() === text);
+
+const Went = ({ ctl }: { ctl: RemoteCtl }) => <WentOff ctl={ctl} went={useWentOff(ctl, true)} />;
 
 describe("running now", () => {
   it("counts a timer down and sends its buttons to the computer, with no cross that would only hide it", async () => {
@@ -53,10 +56,49 @@ describe("running now", () => {
   it("says on the phone too that a timer is up, once, and not one that was cancelled", async () => {
     vi.useFakeTimers({ now: T0 });
     const { ctl } = ctlWith([TEA, { ...TEA, key: "core.timer/gone", id: "gone", title: "Gone", endsAt: T0 + 60_000 }]);
-    const root = show(<RunningNow ctl={ctl} runCards={false} />);
-    act(() => { render(<RunningNow ctl={{ ...ctl, snapshot: ctlWith([TEA]).ctl.snapshot }} runCards={false} />, root); });
+    const root = show(<Went ctl={ctl} />);
+    act(() => { render(<Went ctl={{ ...ctl, snapshot: ctlWith([TEA]).ctl.snapshot }} />, root); });
+    expect(root.textContent).toBe("");
     await act(async () => { await vi.advanceTimersByTimeAsync(95_000); });
     expect((ctl.say as ReturnType<typeof vi.fn>).mock.calls).toEqual([["Time is up: Tea", "ok"]]);
+    // It stays, for whoever looks later, until it is answered.
+    await act(async () => { await vi.advanceTimersByTimeAsync(600_000); });
+    expect(root.querySelector(".actv")?.textContent).toContain(`Tea${momentLabel(TEA.endsAt!)}`);
+    act(() => { button(root, "Done")!.click(); });
+    expect(root.textContent).toBe("");
+  });
+
+  it("sets one that came again, for ten minutes or an hour, and its card goes", async () => {
+    vi.useFakeTimers({ now: T0 });
+    const apps = [{ id: "dev.mini.platform", name: "Platform tools", actions: [{ id: REMINDER_SET }] }];
+    const { ctl, send } = ctlWith([TEA, { ...TEA, key: "core.timer/five", id: "five", title: "5-minute timer" }]);
+    const withSet = { ...ctl, snapshot: { ...ctl.snapshot, apps } } as unknown as RemoteCtl;
+    const root = show(<Went ctl={withSet} />);
+    await act(async () => { await vi.advanceTimersByTimeAsync(90_000); });
+    const card = (title: string) => root.querySelector<HTMLElement>(`.actv[aria-label="${title}"]`)!;
+    await act(async () => { button(card("Tea"), "In 1 hour")!.click(); });
+    expect(send).toHaveBeenLastCalledWith({ op: "invoke_action", action: REMINDER_SET, input: { text: "Tea", at: new Date(T0 + 90_000 + 3_600_000).toISOString() } }, "again:core.timer/tea:60");
+    expect(card("Tea")).toBeNull();
+    await act(async () => { button(card("5-minute timer"), "Again in 10 min")!.click(); });
+    expect(send).toHaveBeenLastCalledWith(expect.objectContaining({ input: { text: "10-minute timer is up", at: new Date(T0 + 90_000 + 600_000).toISOString() } }), "again:core.timer/five:10");
+    expect(root.textContent).toBe("");
+  });
+
+  it("puts the card away when the computer sets it again, and offers no other time for a hidden name or another app's timer", async () => {
+    vi.useFakeTimers({ now: T0 });
+    const { ctl } = ctlWith([TEA]);
+    const root = show(<Went ctl={ctl} />);
+    await act(async () => { await vi.advanceTimersByTimeAsync(90_000); });
+    expect(root.querySelectorAll(".actv")).toHaveLength(1);
+    act(() => { render(<Went ctl={{ ...ctl, snapshot: ctlWith([{ ...TEA, key: "core.timer/new", id: "new", endsAt: T0 + 700_000 }]).ctl.snapshot }} />, root); });
+    expect(root.textContent).toBe("");
+    expect(againInput({ key: "core.timer/x", title: "Timer", at: T0 }, 10)).toBeNull();
+    expect(againInput({ key: "dev.mini.focus/block", title: "Focus", at: T0 }, 10)).toBeNull();
+  });
+
+  it("does not list a timer whose time came as running", () => {
+    vi.useFakeTimers({ now: T0 });
+    expect(show(<RunningNow ctl={ctlWith([{ ...TEA, title: "Time is up: Tea", actions: [], endsAt: T0 - 1_000 }]).ctl} runCards={false} />).textContent).toBe("");
   });
 
   it("shows nothing with nothing running, or with top bar alerts off", () => {
@@ -117,8 +159,8 @@ describe("reminders from the phone", () => {
     const noon = new Date(2026, 2, 1, 12).getTime(), late = new Date(2026, 2, 1, 17, 30).getTime();
     expect(moments(noon).map((m) => m.label)).toEqual(["This evening", "Tomorrow morning"]);
     expect(moments(late).map((m) => m.label)).toEqual(["Tomorrow morning"]);
-    expect(momentLabel(moments(noon)[0]!.at, noon)).toMatch(/^Today, /);
-    expect(momentLabel(moments(noon)[1]!.at, noon)).toMatch(/^Tomorrow, /);
+    expect(momentLabel(moments(noon)[0].at, noon)).toMatch(/^Today, /);
+    expect(momentLabel(moments(noon)[1].at, noon)).toMatch(/^Tomorrow, /);
     expect(new Date(fieldTime(late)).getTime()).toBe(late);
   });
 
@@ -130,8 +172,8 @@ describe("reminders from the phone", () => {
 
   it("says the days one comes on, and keeps them when it is put back", () => {
     const [r] = readReminders({ reminders: [{ id: "bins", text: "Bins", when: "Mon, Thu at 13:30", nextAt: T0 + 22 * 3_600_000, daily: "13:30", days: [1, 4] }] });
-    expect(reminderWhen(r!)).toMatch(/^Every Monday and Thursday at /);
-    expect(putBackInput(r!)).toMatchObject({ daily: "13:30", days: [1, 4], tzOffsetMinutes: 330 });
+    expect(reminderWhen(r)).toMatch(/^Every Monday and Thursday at /);
+    expect(putBackInput(r)).toMatchObject({ daily: "13:30", days: [1, 4], tzOffsetMinutes: 330 });
   });
 
   it("sets one that repeats, with the time as the phone has it", () => {
@@ -142,8 +184,8 @@ describe("reminders from the phone", () => {
     expect(reminderInput("Pills", at, "day").input).not.toHaveProperty("days");
     expect(reminderInput("Call", at, "once").input).toEqual({ text: "Call", at: new Date(at).toISOString() });
     const [r] = readReminders({ reminders: [{ id: "rent", text: "Rent", when: "Every month", nextAt: at, repeats: "month", day: 31, timeZone: "Asia/Kolkata" }] });
-    expect(reminderWhen(r!)).toMatch(/^Every month on the last day at/);
-    expect(putBackInput(r!)).toEqual({ id: "rent", text: "Rent", at: new Date(at).toISOString(), repeats: "month", day: 31, timeZone: "Asia/Kolkata" });
+    expect(reminderWhen(r)).toMatch(/^Every month on the last day at/);
+    expect(putBackInput(r)).toEqual({ id: "rent", text: "Rent", at: new Date(at).toISOString(), repeats: "month", day: 31, timeZone: "Asia/Kolkata" });
   });
 
   it("puts a daily one back in the zone it was set in", () => {

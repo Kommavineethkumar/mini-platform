@@ -2,6 +2,7 @@
 // (BlockerLines.tsx) and for Up next after posting (NextToTasks.tsx), so both share what was kept, the look at the board, Mini's
 // receipt and one undo. blockerTasks.ts says what an answer means. (In a shared project other people press too: see blockerTask.ts.)
 import { useEffect, useRef, useState } from "preact/hooks";
+import { mayWriteHere } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import type { Entry } from "./checkinBody";
 import { doneTask, explain, personal, type Context, type Task } from "./core";
@@ -12,7 +13,8 @@ import { lineKey, MAKE_ACTION, readFailure, readKept, readMade, REMOVE_ACTION, r
 const ASK_MS = 10 * 60_000;
 /** The Board's own action answers this many tasks at most, so a shorter list is the whole board. */
 const LIST_MAX = 200;
-export type LineBoard = NamedBoard & { whole: boolean; canRemove: boolean };
+/** `mayAdd`: false for somebody who may only look at the board. A line's task still opens. */
+export type LineBoard = NamedBoard & { whole: boolean; canRemove: boolean; mayAdd: boolean };
 type Doing = "making" | "asking" | "removing";
 type Added = { line: string; text: string; task: BoardTask };
 /** `unsure`: Mini cannot say whether the task was made, so the same ask goes out again. */
@@ -49,7 +51,7 @@ export function useLineTasks({ ctx, client, fresh, unfinished = false }: { ctx: 
 
   const read = async (canRemove: boolean): Promise<LineBoard> => {
     const b = await readBoard(client, ctx);
-    return { ...b, whole: own && b.tasks.length < LIST_MAX, canRemove };
+    return { ...b, whole: own && b.tasks.length < LIST_MAX, canRemove, mayAdd: mayWriteHere(mini) };
   };
   const see = (b: LineBoard) => { latest.current.seen = b; if (alive.current) setSeen(b); };
   useEffect(() => {

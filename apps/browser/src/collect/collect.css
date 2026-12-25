@@ -1,4 +1,4 @@
-/* Save what's on this page (Labs, labsCollect): the list over the page area. */
+/* Save what's on this page (labsCollect): the list over the page area. */
 .clt { position: absolute; inset: 0; z-index: 5; /* style-ok: over the page area, under its toasts */ display: flex; flex-direction: column; min-height: 0; container-type: inline-size; background: var(--ground-solid); color: var(--ink); outline: none; animation: mini-fade var(--dur-fast) var(--ease) both; }
 .clt-bar { flex: none; display: flex; align-items: center; gap: var(--sp-3); padding: var(--sp-2) var(--sp-2) var(--sp-2) var(--sp-5); border-bottom: 1px solid var(--hair); }
 .clt-head { flex: 1; min-width: 0; }

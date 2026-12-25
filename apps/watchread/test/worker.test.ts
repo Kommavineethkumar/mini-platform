@@ -1,0 +1,224 @@
+import { checkLauncherScreen, checkWidgetData } from "@mini/sdk";
+import { createTestHost } from "@mini/sdk/testing";
+import type { WidgetData } from "@mini/types";
+import { checkActionPreview } from "@mini/types/actionPreview";
+import { launcherActionAllowed, launcherCommandsOf, type LauncherAction, type LauncherItem } from "@mini/types/launcher";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import manifest from "../manifest.json";
+import worker, { type Actions, type Undo } from "../src/worker";
+import { misfit, type Schema } from "./schema";
+
+const NOW = new Date(2026, 11, 24, 20, 0), TODAY = "2026-12-24";
+let host: ReturnType<typeof createTestHost>, restore: () => void;
+beforeEach(() => { host = createTestHost({ manifest, now: NOW }); restore = host.clock.install(); });
+afterEach(() => { restore(); });
+
+/** Runs an action as the host does and holds its answer to the manifest. */
+async function run<K extends keyof Actions>(action: K, input: Actions[K]["input"]): Promise<Actions[K]["output"]> {
+  host.clock.advance(5);
+  const out = await host.run<Actions[K]["output"]>(worker, action, input);
+  if (!action.includes("widget") && !action.includes("launcher")) expect(misfit(out, (manifest.actions.find((a) => a.id === action)?.output ?? {}) as Schema), action).toBeNull();
+  return out;
+}
+const undo = (u: Undo | null | undefined) => host.run(worker, u?.action ?? "", u?.input);
+const add = async (text: string) => { const [t] = (await run("watchread.add.v1", { text })).titles; if (!t) throw new Error("nothing added"); return t; };
+const all = async () => (await run("watchread.list.v1", { limit: 5000 })).titles;
+const names = async (w: Actions["watchread.list.v1"]["input"] = {}) => (await run("watchread.list.v1", w)).titles.map((t) => t.name);
+/** All that is kept but the bin, with every record's fields in one order. */
+const store = () => JSON.stringify([...host.kv].filter(([k]) => !k.startsWith("bin:")).map(([k, v]) => [k, Object.entries(v as object).sort()]).sort());
+
+describe("the manifest", () => {
+  it("describes exactly the actions the worker has, with previews that hold", () => {
+    expect(manifest.actions.map((a) => a.id).sort()).toEqual(Object.keys(worker).sort());
+    for (const a of manifest.actions) if (a.sideEffect !== "none") expect(checkActionPreview((a as { preview?: unknown }).preview, a.input), a.id).toMatchObject({ ok: true });
+    const commands = launcherCommandsOf(manifest).map((c) => c.title);
+    expect(commands).toEqual(["Add to watch and read", "Find a film, series or book"]);
+    // A bare action with a command's title would run without what the command asks for.
+    expect(manifest.actions.filter((a) => commands.includes(a.title))).toEqual([]);
+  });
+});
+
+describe("adding", () => {
+  it("understands a line, or takes the fields, and is taken back", async () => {
+    const r = await run("watchread.add.v1", { text: "Dune book from Ravi" });
+    expect(r.titles).toMatchObject([{ name: "Dune", kind: "book", from: "Ravi", state: "waiting", added: TODAY, line: "Book · from Ravi" }]);
+    expect((await run("watchread.add.v1", { name: "Heat", kind: "film", year: 1995 })).titles[0]).toMatchObject({ line: "Film · 1995" });
+    expect((await run("watchread.add.v1", { text: "Silo", kind: "series" })).titles[0]?.kind).toBe("series");
+    await undo(r.undo);
+    expect(await names()).toEqual(["Silo", "Heat"]);
+  });
+  it("adds a pasted list in its own order, and says what was there", async () => {
+    await add("Heat film");
+    const r = await run("watchread.add.v1", { text: "Films:\n- Tampopo\n- heat\n- Paris, Texas\n- Tampopo" });
+    expect(r).toMatchObject({ already: ["Heat", "Tampopo"] });
+    expect(await names()).toEqual(["Tampopo", "Paris, Texas", "Heat"]);
+    // Also when the clock goes on while they are written.
+    const now = Date.now; let ms = now(); Date.now = () => ++ms;
+    try { await run("watchread.add.v1", { text: Array.from({ length: 30 }, (_, i) => `Part ${i}`).join("\n") }); } finally { Date.now = now; }
+    expect(await names({ query: "part" })).toEqual(Array.from({ length: 30 }, (_, i) => `Part ${i}`));
+    for (const name of await names({ query: "part" })) await run("watchread.delete.v1", { name });
+    await undo(r.undo); expect(await names()).toEqual(["Heat"]);
+  });
+  it("knows the people and places of the other titles", async () => {
+    await add("Dune book from McKay, on Cousin's shelf");
+    await run("watchread.update.v1", { id: (await all())[0]?.id ?? "", where: "The red shelf" });
+    expect(await add("Emma from mckay on the red shelf")).toMatchObject({ from: "McKay", where: "The red shelf" });
+  });
+  it("refuses with a sentence", async () => {
+    for (const input of [undefined, {}, { text: " \n " }]) await expect(host.run(worker, "watchread.add.v1", input)).rejects.toThrow("Say what to add");
+    await add("Dune book"); await expect(run("watchread.add.v1", { text: "dune book" })).rejects.toThrow("“Dune” is already here: in “To watch or read”.");
+    await expect(run("watchread.add.v1", { text: "x\n".repeat(401) })).rejects.toThrow("up to 400 titles at a time");
+    await expect(run("watchread.add.v1", { name: "Emma", kind: "opera" as "book" })).rejects.toThrow("The kind is one of");
+    expect(host.kv.size).toBe(1);
+  });
+});
+
+describe("from one list to the next", () => {
+  it("starts, moves on, finishes and takes each back exactly", async () => {
+    await add("The Bear series on Disney+");
+    const steps: [keyof Actions, object][] = [["watchread.move.v1", { name: "bear", to: "underway" }], ["watchread.next.v1", { name: "the bear" }], ["watchread.next.v1", { name: "bear", season: true }], ["watchread.move.v1", { name: "bear", to: "finished", verdict: "loved", notes: "chef" }], ["watchread.move.v1", { name: "bear", to: "underway" }], ["watchread.move.v1", { name: "bear", to: "finished", stopped: true }], ["watchread.move.v1", { name: "bear", to: "waiting" }]];
+    const lines: string[] = [];
+    for (const [action, input] of steps) {
+      const before = store(), { undo: back } = await run(action as "watchread.move.v1", input as Actions["watchread.move.v1"]["input"]);
+      const after = store();
+      await undo(back); expect(store(), action).toBe(before);
+      await run(action as "watchread.move.v1", input as Actions["watchread.move.v1"]["input"]); expect(store()).toBe(after);
+      lines.push((await all())[0]?.line ?? "");
+    }
+    expect(lines).toEqual(["Season 1, episode 1 · Disney+", "Season 1, episode 2 · Disney+", "Season 2, episode 1 · Disney+", "Series · today · Loved it", "Season 3, episode 1 · Disney+", "Series · stopped today", "Series · Disney+"]);
+    expect([...host.kv.keys()]).toHaveLength(1);
+  });
+  it("does nothing when a button is pressed twice, or from an old picture", async () => {
+    const { id } = await add("The Bear series"); await run("watchread.move.v1", { id, to: "underway" });
+    expect((await run("watchread.next.v1", { id, at: "1.1.0.0" })).title.at).toBe("Season 1, episode 2");
+    expect(await run("watchread.next.v1", { id, at: "1.1.0.0" })).toMatchObject({ title: { at: "Season 1, episode 2" }, undo: null });
+    await run("watchread.move.v1", { id, to: "finished" }); expect((await run("watchread.move.v1", { id, to: "finished" })).undo).toBeNull();
+  });
+  it("refuses with a sentence", async () => {
+    await expect(run("watchread.move.v1", { name: "x", to: "finished" })).rejects.toThrow("Your list is empty"); const { id } = await add("Heat film");
+    await expect(run("watchread.move.v1", { id, to: "done" as "finished" })).rejects.toThrow("The list is one of"); await expect(run("watchread.move.v1", { id: "nope", to: "finished" })).rejects.toThrow("not in your list any more");
+    await expect(run("watchread.move.v1", { id, to: "finished", on: "2027-01-01" })).rejects.toThrow("has not come yet"); await expect(host.run(worker, "watchread.move.v1", undefined)).rejects.toThrow("Say which title");
+  });
+  it("never writes over a change made in the same moment", async () => {
+    const { id } = await add("Dune book from Ravi"), key = `w:${id}`, { ctx } = host;
+    let once = true;
+    const cap: typeof ctx.cap = (c, op, args) => {
+      if (op === "compareExchangeMany" && once) { once = false; host.kv.set(key, { ...(host.kv.get(key) as object), where: "Kindle" }); }
+      return ctx.cap(c, op, args);
+    };
+    await worker["watchread.update.v1"]({ id, year: 1965 }, { ...ctx, cap });
+    expect(once).toBe(false);
+    expect((await all())[0]).toMatchObject({ where: "Kindle", year: 1965, from: "Ravi" });
+  });
+});
+
+describe("choosing and counting", () => {
+  beforeEach(async () => { await run("watchread.add.v1", { text: "Heat, film, evening, Netflix, from Ana\nTampopo, film, evening, MUBI\nDune book from Ravi\nThe Bear series\nInside, film, short" }); });
+  it("picks from what waits, narrowed, and another", async () => {
+    await run("watchread.move.v1", { name: "tampopo", to: "underway" });
+    const first = await run("watchread.pick.v1", { kind: "film" }); expect(first.of).toBe(2);
+    const other = await run("watchread.pick.v1", { kind: "film", not: [first.title?.id ?? ""] }); expect([first.title?.name, other.title?.name].sort()).toEqual(["Heat", "Inside"]);
+    expect(await run("watchread.pick.v1", { from: "ravi", query: "du" })).toMatchObject({ title: { name: "Dune" }, of: 1 });
+    expect(await run("watchread.pick.v1", { kind: "game" })).toEqual({ title: null, of: 0 }); expect((await run("watchread.pick.v1", {})).of).toBe(4);
+  });
+  it("lists by what is asked, with the years", async () => {
+    await run("watchread.move.v1", { name: "heat", to: "finished", on: "2025-12-31" }); await run("watchread.move.v1", { name: "dune", to: "finished" });
+    expect(await run("watchread.list.v1", { state: "finished" })).toMatchObject({ summary: "3 to watch or read", count: 2, total: 5, deleted: 0, years: [{ year: 2026, count: 1, text: "1 book" }, { year: 2025, count: 1, text: "1 film" }] });
+    expect(await names({ year: 2025 })).toEqual(["Heat"]); expect(await names({ where: "mubi" })).toEqual(["Tampopo"]); expect(await run("watchread.list.v1", { limit: 1 })).toMatchObject({ count: 5, titles: [{ name: "Tampopo" }] });
+  });
+});
+
+describe("deleting", () => {
+  it("keeps a title for 30 days and brings it back as it was", async () => {
+    const { id } = await add("Dune book from Ravi"); await run("watchread.move.v1", { id, to: "underway" });
+    const before = store(), r = await run("watchread.delete.v1", { name: "dune" });
+    expect(r.names).toEqual(["Dune"]); expect(await run("watchread.deleted.v1", {})).toEqual({ deleted: [{ id, name: "Dune", when: "Deleted today" }] });
+    await undo(r.undo); expect(store()).toBe(before);
+    await expect(undo(r.undo)).rejects.toThrow("already back");
+    await run("watchread.delete.v1", { id }); host.clock.advance(32 * 86_400_000);
+    expect((await run("watchread.deleted.v1", {})).deleted).toEqual([]);
+    const { id: other } = await add("Heat film"); await run("watchread.delete.v1", { id: other }); expect([...host.kv.keys()]).toEqual([`bin:${other}`]);
+    await expect(run("watchread.delete.v1", { id: "nope" })).rejects.toThrow("not in your list any more");
+  });
+});
+
+describe("bringing in a list", () => {
+  const film = (i: number) => ({ name: `Film ${i}`, kind: "film" as const, state: "finished" as const, ended: "2026-01-01", added: "2025-01-01" });
+  it("adds in parts, nothing twice, and takes all of it back but what was changed", async () => {
+    await add("Film 3 film");
+    const one = await run("watchread.import.v1", { name: "watched.csv", titles: Array.from({ length: 400 }, (_, i) => film(i)) });
+    expect(one.added).toHaveLength(399); expect(one.already).toEqual(["Film 3"]);
+    await run("watchread.import.v1", { import: one.import, name: "watched.csv", titles: [film(400), film(5)] });
+    expect(await run("watchread.import.last.v1", {})).toEqual({ last: { id: one.import, name: "watched.csv", on: TODAY, count: 400 } });
+    await run("watchread.update.v1", { id: one.added[0] ?? "", verdict: "loved" });
+    expect(await undo(one.undo)).toEqual({ removed: 399, message: "399 titles taken back. 1 title you changed or deleted since was left as it is." });
+    expect((await all()).map((t) => t.name).sort()).toEqual(["Film 0", "Film 3"]); expect(await run("watchread.import.last.v1", {})).toEqual({ last: null });
+    expect(await undo(one.undo)).toEqual({ removed: 0, message: "Nothing was taken back." });
+  });
+  it("holds up to 5000, reads more than one step can, and refuses the rest", async () => {
+    for (let i = 0; i < 2600; i++) host.kv.set(`f:t${i}`, { v: 1, id: `t${i}`, name: `Film ${i}`, kind: "film", added: "2025-01-01", ended: "2026-01-01" });
+    expect(await run("watchread.list.v1", {})).toMatchObject({ total: 2600, years: [{ count: 2600 }] });
+    for (let i = 2600; i < 5000; i++) host.kv.set(`w:t${i}`, { v: 1, id: `t${i}`, name: `Film ${i}`, kind: "film", added: "2025-01-01" });
+    await expect(run("watchread.add.v1", { text: "One more film" })).rejects.toThrow("up to 5000 titles");
+  });
+  it("refuses what is no list", async () => {
+    for (const titles of [undefined, [], "x", Array.from({ length: 401 }, (_, i) => film(i))]) await expect(host.run(worker, "watchread.import.v1", { titles })).rejects.toThrow("1 to 400 titles");
+    await expect(host.run(worker, "watchread.import.v1", { titles: [{ kind: "film" }] })).rejects.toThrow("Give the title"); expect(host.kv.size).toBe(0);
+  });
+});
+
+describe("the widget", () => {
+  const widget = async (): Promise<WidgetData> => { const w = await run("watchread.widget.underway.v1", {}); expect(checkWidgetData(w)).toBeNull(); return w; };
+  it("has a preview that holds, and says so when there is nothing", async () => {
+    expect(checkWidgetData(manifest.widgets[0]?.preview)).toBeNull();
+    expect(await widget()).toMatchObject({ kind: "empty", empty: { text: "No titles yet. Add the first film, series or book somebody tells you about." } });
+  });
+  it("shows what is under way with its next step, and nothing about the rest is read", async () => {
+    await run("watchread.add.v1", { text: "The Bear series on Disney+\nDune book\nHeat film\nEmma book" });
+    for (const name of ["bear", "dune", "heat"]) await run("watchread.move.v1", { name, to: "underway" });
+    await run("watchread.update.v1", { id: (await all()).find((t) => t.name === "Dune")?.id ?? "", page: 143, pages: 412 });
+    host.calls.length = 0;
+    const w = await widget();
+    expect(w).toMatchObject({ value: 3, subtitle: "under way", add: { field: "text" } }); expect(host.calls.map((c) => [c.op, (c.args as { prefix?: string }).prefix])).toEqual([["getPrefix", "u:"]]);
+    const items = w.kind === "list" ? w.items ?? [] : [], bear = items.find((i) => i.title === "The Bear"), dune = items.find((i) => i.title === "Dune");
+    expect(bear).toMatchObject({ subtitle: "Season 1, episode 1 · Disney+", action: { label: "Next episode" }, more: [{ label: "Finished" }] }); expect(dune).toMatchObject({ subtitle: "Page 143 of 412" }); expect(dune).not.toHaveProperty("action");
+    expect(items.find((i) => i.title === "Heat")).toMatchObject({ action: { label: "Finished" } });
+    const pressed = await host.run<{ title: { at: string }; undo: Undo }>(worker, bear?.action?.id ?? "", bear?.action?.input); expect(pressed.title.at).toBe("Season 1, episode 2"); await undo(pressed.undo);
+    expect((await all()).find((t) => t.name === "The Bear")?.at).toBe("Season 1, episode 1");
+  });
+  it("offers one idea, the same all day, when nothing is under way", async () => {
+    await run("watchread.add.v1", { text: "Heat film\nEmma book\nDune book" });
+    const w = await widget(); expect(w).toMatchObject({ value: "", subtitle: "An idea", items: [{ action: { label: "Start" } }] }); expect(await widget()).toEqual(w);
+    for (const t of await all()) await run("watchread.move.v1", { id: t.id, to: "finished" });
+    expect(await widget()).toMatchObject({ kind: "empty", empty: { text: expect.stringContaining("nothing on your list") } });
+  });
+});
+
+describe("the launcher", () => {
+  const find = async (input: { query?: string; filter?: string } = {}) => { const s = await run("watchread.launcher.find.v1", input); expect(checkLauncherScreen(s)).toBeNull(); return s as { items: LauncherItem[]; filter?: unknown }; };
+  it("finds by title, person or place, with what is under way first", async () => {
+    expect(await find()).toMatchObject({ items: [], empty: { title: "No titles yet" } });
+    await run("watchread.add.v1", { text: "Heat film from Ana\nEmma book from Ana\nThe Bear series" }); await run("watchread.move.v1", { name: "heat", to: "finished", verdict: "loved" }); await run("watchread.move.v1", { name: "bear", to: "underway" });
+    const s = await find();
+    expect(s.items.map((i) => [i.title, i.tags?.[0]?.text])).toEqual([["The Bear", "Under way"], ["Emma", undefined], ["Heat", "Finished"]]); expect(s.filter).toMatchObject({ value: "all" });
+    expect((await find({ query: "ana", filter: "book" })).items.map((i) => i.title)).toEqual(["Emma"]); expect(await find({ query: "zzz" })).toMatchObject({ empty: { title: "Nothing fits" } });
+    const actions = s.items.flatMap((i) => (i.actions ?? []) as LauncherAction[]);
+    expect(actions.map((a) => a.title)).toEqual(["Open in Watch and read", "Next episode", "Finished", "Copy title", "Open in Watch and read", "Start", "Finished", "Copy title", "Open in Watch and read", "Copy title"]);
+    for (const a of actions) expect(launcherActionAllowed(manifest, a), a.title).toBe(true);
+    for (const a of actions) if (a.do === "run") await host.run(worker, a.action, a.input);
+  });
+});
+
+describe("a title that cannot be read", () => {
+  it("is left where it is by adding, importing, changing, removing and undoing others", async () => {
+    const mine = await add("Dune book from Ravi"), key = [...host.kv.keys()].find((k) => k.endsWith(mine.id)) ?? "";
+    const odd: [string, unknown][] = [[key.replace(mine.id, "newer1"), { v: 2, name: { en: "Heat" }, state: "waiting" }], [key.replace(mine.id, "cut1"), '{"name":"Silo","ki']];
+    for (const [k, v] of odd) host.kv.set(k, v);
+    expect(await names()).toEqual(["Dune"]);
+    await run("watchread.import.v1", { name: "list.csv", titles: [{ name: "Heat", kind: "film" }] });
+    await run("watchread.move.v1", { id: mine.id, to: "underway" });
+    await undo((await run("watchread.delete.v1", { id: mine.id })).undo);
+    expect((await names()).sort()).toEqual(["Dune", "Heat"]);
+    for (const [k, v] of odd) expect(host.kv.get(k)).toEqual(v);
+  });
+});

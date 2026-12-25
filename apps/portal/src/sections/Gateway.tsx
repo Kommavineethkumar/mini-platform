@@ -183,13 +183,13 @@ function GatewayBody({ view, account, org, workspaces, onSaved, onRefresh, refre
         right={guarded ? <Button kind="primary" disabled={busy || !dirty || stale || !!recovery} onClick={save}>Save changes</Button> : <Pill kind={saved.enabled ? "ok" : "neutral"} dot>{saved.enabled ? "On" : "Off"}</Pill>} />
       {!canEdit && <Note icon="lock">Only owners and admins can change the gateway. You can see the budget and your own spend.</Note>}
       {canEdit && !view.supportsConditionalSave && <Note icon="lock">Update Portal to edit AI budget settings without overwriting another administrator’s changes.</Note>}
-      {canEdit && (stale || recovery) && <Note icon="warn">
-        {recovery === "unknown" ? "Portal did not confirm the save. Your draft was kept. Check the current settings before making another change."
-          : "The saved AI budget settings changed. Your draft was kept. Review the current settings before making another change."}
-        <div style={{ display: "flex", gap: "var(--sp-15)", flexWrap: "wrap" }}>
+      {canEdit && (stale || recovery) && <Note icon="warn"
+        action={<div style={{ display: "flex", gap: "var(--sp-15)", flexWrap: "wrap" }}>
           <Button size="sm" disabled={busy || !view.supportsConditionalSave} onClick={compareCurrent}>Compare with current settings</Button>
           <Button size="sm" disabled={busy} onClick={loadCurrent}>Discard draft and load current settings</Button>
-        </div>
+        </div>}>
+        {recovery === "unknown" ? "Portal did not confirm the save. Your draft was kept. Check the current settings before making another change."
+          : "The saved AI budget settings changed. Your draft was kept. Review the current settings before making another change."}
         {compared !== undefined && compared !== savedVersion && <p>The comparison is out of date. Compare again to see the current budgets.</p>}
       </Note>}
       {guarded && edit && (stale || recovery) && compared !== undefined && compared === savedVersion &&

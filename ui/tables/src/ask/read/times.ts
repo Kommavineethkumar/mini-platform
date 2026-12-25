@@ -2,7 +2,7 @@
 import { once, wordsOf } from "../cells";
 import { calendarOf, weekdayNamed } from "../groups";
 import type { Hit } from "../line";
-import { monthStart, startOf, WEEKDAYS } from "../show";
+import { monthStart, nextOf, startOf, WEEKDAYS } from "../show";
 import { dayOf, MONTHS, monthOf, placed, type Span, type Step, shifted, whole } from "../time";
 import type { Draft } from "./draft";
 import { NTH, SPEND, unitOf } from "./words";
@@ -49,7 +49,9 @@ export function readTimes(draft: Draft): void {
     if (unit === "day" || unit === "week") return time({ from: today - (n * (unit === "week" ? 7 : 1) - 1) * 86_400_000, to: end, unit: "day" });
     // Three months back from today, or the three before this one? People mean both.
     const d = new Date(today), back = n * { month: 1, quarter: 3, year: 12 }[unit];
-    return time({ from: monthStart(d.getUTCFullYear(), d.getUTCMonth() - back, d.getUTCDate()), to: end, unit: "month", doubt: true });
+    // From the 31st to a month of 30 days is to its last, as a calendar does it.
+    const first = monthStart(d.getUTCFullYear(), d.getUTCMonth() - back), short = new Date(nextOf(first, "month") - 1).getUTCDate();
+    return time({ from: first + (Math.min(d.getUTCDate(), short) - 1) * 86_400_000, to: end, unit: "month", doubt: true });
   });
   line.take("(today|yesterday|tomorrow)", (m) => time(shifted(today, "day", { yesterday: -1, today: 0, tomorrow: 1 }[m[1] as "today"])));
   line.take(`last ${M}`, (m) => { const y = new Date(today).getUTCFullYear(), mo = monthOf(m[1]), here = whole(monthStart(y, mo), "month"); return time("from" in here && here.to < today ? here : whole(monthStart(y - 1, mo), "month")); });

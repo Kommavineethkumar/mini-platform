@@ -398,3 +398,16 @@ export function pageDraft(r: ManyRow, p: FromPage, o: { now: number; visibility:
 
 /** How often a row comes back, in words. */
 export const rowRepeats = (r: ManyRow, now: number): string => (r.repeat && r.repeat !== "none" ? `${repeatSaid({ repeat: r.repeat, every: r.every ?? 1, until: r.until ?? "" }, now)}.` : "");
+
+/** What the person had ticked and changed on a page's dates when they closed the list by a press beside it, Escape or the ✕. */
+export interface KeptTicks { page: string; was: ManyRow[]; rows: ManyRow[] }
+/** The list of the same page as they left it: a date still written the same way is ticked and worded as it was, the rest as found. */
+export function withTicks(rows: ManyRow[], kept: KeptTicks | null, page: string): ManyRow[] {
+  if (!kept || kept.page !== page) return rows;
+  const same = (a: ManyRow, b: ManyRow) => a.title === b.title && a.date === b.date && a.start === b.start && a.last === b.last && a.line === b.line;
+  const left = kept.was.map((was, i) => ({ was, now: kept.rows[i] }));
+  return rows.map((r) => {
+    const at = left.findIndex((k) => same(k.was, r)), now = at < 0 ? undefined : left.splice(at, 1)[0]?.now;
+    return now ? { ...r, include: now.include && !r.there, title: now.title, date: now.date, start: now.start, last: now.last } : r;
+  });
+}

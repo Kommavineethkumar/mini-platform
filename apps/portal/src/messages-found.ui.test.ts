@@ -36,7 +36,7 @@ vi.mock("./host", async (orig) => {
 
 const root = document.createElement("div");
 beforeAll(async () => { await Promise.all([import("./session"), import("./sections/Messages")]); }, 60_000);
-beforeEach(() => { Object.assign(world, { asked: [], opened: [], on: new Map() }); world.answer = async (a) => found(a.q === "hall" ? [hit(written.c2[0]!, ""), hit(written.c1[0]!, "launch")] : []); document.body.append(root); });
+beforeEach(() => { Object.assign(world, { asked: [], opened: [], on: new Map() }); world.answer = async (a) => found(a.q === "hall" ? [hit(written.c2[0], ""), hit(written.c1[0], "launch")] : []); document.body.append(root); });
 afterEach(() => { act(() => render(null, root)); root.remove(); vi.restoreAllMocks(); });
 const settle = async (ms = 24) => { for (let i = 0; i < 8; i++) await act(async () => { await new Promise((r) => setTimeout(r, ms / 8)); }); };
 async function mount() {
@@ -59,8 +59,9 @@ it("finds what was written once the typing rests, and says who wrote it and wher
   expect(world.asked).toEqual([{ q: "hall", kind: undefined, limit: 20 }]);
   expect(root.querySelector(".msg-found-head")?.textContent).toBe("Messages2");
   expect(rows().map((r) => r.querySelector(".msg-row-title")?.textContent)).toEqual(["Bea Lund", "Bea Lund in # launch"]);
-  expect([...rows()[1]!.querySelectorAll("mark")].map((m) => m.textContent)).toEqual(["hall"]);
-  expect(rows()[1]!.getAttribute("aria-label")).toMatch(/^Message: Bea Lund in # launch, .*The hall is free on Monday$/);
+  expect([...rows()[1].querySelectorAll("mark")].map((m) => m.textContent)).toEqual(["hall"]);
+  expect(rows()[1].getAttribute("aria-label")).toMatch(/^Message: Bea Lund in # launch, .*The hall is free on Monday$/);
+  await vi.waitFor(() => expect(root.querySelector('.msg-list > [role="status"]')?.textContent).toBe("2 messages found"));
   // Nothing in the names of the conversations matches, and that is not said when messages do.
   expect(root.textContent).not.toContain("Nothing matches");
 });
@@ -68,7 +69,7 @@ it("finds what was written once the typing rests, and says who wrote it and wher
 it("opens the conversation at the message pressed, and keeps what was found", async () => {
   await mount();
   await type("hall");
-  await press(rows()[1]!);
+  await press(rows()[1]);
   expect(world.opened).toContain("c1");
   expect(root.querySelector('.msg-item[data-id="c1m1"]')?.hasAttribute("data-highlight")).toBe(true);
   expect(rows()).toHaveLength(2);
@@ -76,13 +77,13 @@ it("opens the conversation at the message pressed, and keeps what was found", as
 });
 
 it("is one stop for Tab, with the arrows between conversations and messages", async () => {
-  world.answer = async () => found([hit(written.c2[0]!, ""), hit(written.c1[0]!, "launch")]);
+  world.answer = async () => found([hit(written.c2[0], ""), hit(written.c1[0], "launch")]);
   vi.spyOn(document, "hasFocus").mockReturnValue(true);
   await mount();
   await type("launch");
   const all = [...root.querySelectorAll<HTMLButtonElement>(".msg-rows .msg-row")];
   expect(all.map((r) => r.tabIndex)).toEqual([0, -1, -1]);
-  await act(async () => { all[0]!.focus(); });
+  await act(async () => { all[0].focus(); });
   for (const n of [1, 2]) {
     await act(async () => { document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true })); });
     expect(document.activeElement).toBe(all[n]);
@@ -101,7 +102,7 @@ it("looks only where the list looks: one kind, and not while only unread ones sh
 });
 
 it("shows more of them when there are more, and then asks for another word", async () => {
-  world.answer = async (a) => found([hit(written.c1[0]!, "launch")], { more: true, ...(a.limit === 50 ? { partial: true } : {}) });
+  world.answer = async (a) => found([hit(written.c1[0], "launch")], { more: true, ...(a.limit === 50 ? { partial: true } : {}) });
   await mount();
   await type("hall");
   expect(root.querySelector(".msg-found-head")?.textContent).toBe("Messages1+");
@@ -116,7 +117,7 @@ it("says when it could not look, and looks again when asked", async () => {
   await mount();
   await type("hall");
   expect(root.textContent).toContain("Mini couldn’t look in messages.");
-  world.answer = async () => found([hit(written.c1[0]!, "launch")]);
+  world.answer = async () => found([hit(written.c1[0], "launch")]);
   await press(button(/^Try again$/)!);
   expect(rows()).toHaveLength(1);
   expect(root.textContent).not.toContain("couldn’t look");
@@ -136,7 +137,7 @@ it("says nothing of messages on a portal that cannot look, or when none hold the
 it("drops a message found here when it is taken back", async () => {
   await mount();
   await type("hall");
-  world.answer = async () => found([hit(written.c2[0]!, "")]);
+  world.answer = async () => found([hit(written.c2[0], "")]);
   await act(async () => { for (const f of world.on.get("portal.event") ?? []) f({ action: "message.changed", account: "acct", orgId: "org1", targetId: "c1", detail: { seq: 1 } }); });
   await settle();
   expect(rows()).toHaveLength(1);

@@ -139,7 +139,7 @@ describe("the widgets shown until they are turned off", () => {
   });
 });
 
-describe("the Customize dialog's rows", () => {
+describe("the Customise dialog's rows", () => {
   const app = (id: string, enabled: boolean, manifest: Record<string, unknown>) => ({ id, enabled, manifest: { name: id.split(".").pop()!, ...manifest } }) as never;
   const list = [
     app("dev.mini.capital", true, { capabilities: [{ id: "notify" }], widgets: [{ id: "pnl", title: "Capital", action: "x", placements: ["menubar"] }, { id: "big", title: "Chart", action: "x" }] }),

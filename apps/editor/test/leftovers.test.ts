@@ -176,3 +176,10 @@ describe("over a real git folder", () => {
     expect(await look()).toEqual({ rows: ["Debugger line | a.ts:1"], asked: [], missed: 0 });
   });
 });
+
+it("a line that Mini added to show a value counts, also in a test and a script, and once", () => {
+  const look = (path: string, lines: string[]) => leftovers([{ path, fresh: false, gone: [], text: lines.join("\n"), lines: lines.map((text, i) => ({ line: i + 1, text })) }]).map((f) => [f.words, f.line]);
+  expect(look("src/a.ts", ["const a = 1;", 'console.log("mini:k3f9", { a });', 'console.log("done");'])).toEqual([["Shows a value when it runs", 2], ["console.log", 3]]);
+  expect(look("scripts/a.py", ["a = 1", 'print("mini:k3f9 a =", repr(a))', "print(a)"])).toEqual([["Shows a value when it runs", 2]]);
+  expect(look("src/a.ts", ['const words = "mini:k3f9";'])).toEqual([]);
+});

@@ -1,9 +1,9 @@
 // "Make an app from this…": what Builder is handed for the open note, as the person sees it. A note that is one table goes as a
 // table with typed columns, one that is mostly a list goes as its items, and its words go along. Pure: the row that sends it
 // is makeAppThis.ts, and the SDK's `makeAppRequest` cuts it all to its limits.
-import type { AppSeedInput, SeedColumn, SeedItem, SeedTable } from "@mini/sdk";
+import type { AppSeedInput, SeedColumn, SeedItem, SeedSheet, SeedTable } from "@mini/sdk";
 import { isPictureLine, plainLine, scanLines, titleOf, titleSpan } from "./core";
-import { spotAt } from "./tables/model";
+import { spotAt, type Table } from "./tables/model";
 import { noteName, plainWords } from "./todos/model";
 
 const HEADING = /^\s*#{1,6}\s+\S/;
@@ -71,8 +71,21 @@ function columnOf(name: string, cells: readonly string[]): SeedColumn {
   return { name, type: "text" };
 }
 
+/** Where a link goes. An app keeps that and not the words on it, which are all that is shown. */
+const addressOf = (cell: string): string => cell.match(/^<(.+)>$|\]\(([^)\s]+)\)$/)?.slice(1).find(Boolean) ?? cell;
+
+/** A table as it reads, and whole for an app that keeps its rows; null when no column has a name. The SDK cuts what a model is shown. */
+function seedTable({ rows: [head = [], ...under] }: Pick<Table, "rows">): { table: SeedTable; sheet: SeedSheet } | null {
+  if (!head.some((h) => h.trim())) return null;
+  const cellOf = (row: readonly string[], i: number) => (row[i] ?? "").replace(/\\\|/g, "|");
+  const rows = under.filter((r) => r.some((c) => c.trim())).map((r) => head.map((_h, i) => cellOf(r, i)));
+  const columns = head.map((_h, i) => columnOf(plainWords(cellOf(head, i)), rows.map((r) => r[i] ?? "")));
+  const read = (cell: (c: string, i: number) => string) => ({ columns, rows: rows.map((r) => r.map(cell)), count: rows.length });
+  return { table: read((c) => plainWords(c)), sheet: read((c, i) => (columns[i]?.type === "link" ? addressOf(c) : plainWords(c))) };
+}
+
 /** The note's one table, when it is most of what the note says, and the words around it. */
-function tableIn(body: string): { table: SeedTable; around: string } | null {
+function tableIn(body: string): { table: SeedTable; sheet: SeedSheet; around: string } | null {
   const lines = scanLines(body);
   const starts: number[] = [];
   // The body's own line starts: `scanLines` takes the "\r" off.
@@ -87,25 +100,28 @@ function tableIn(body: string): { table: SeedTable; around: string } | null {
     found = spot;
   }
   if (!found) return null;
-  const { from, to, rows: [head = [], ...under], lines: own } = found.table;
+  const { from, to, lines: own } = found.table;
   const around = body.slice(0, from) + body.slice(to);
   if (saying(around.split(/\r?\n/)).length > own.length) return null;
-  const cellOf = (row: readonly string[], i: number) => (row[i] ?? "").replace(/\\\|/g, "|");
-  const rows = under.filter((r) => r.some((c) => c.trim())).map((r) => head.map((_h, i) => cellOf(r, i)));
-  if (!head.some((h) => h.trim())) return null;
-  return {
-    table: {
-      columns: head.map((_h, i) => columnOf(plainWords(cellOf(head, i)), rows.map((r) => r[i] ?? ""))),
-      rows: rows.map((r) => r.map(plainWords)),
-      count: rows.length,
-    },
-    around,
-  };
+  const seed = seedTable(found.table);
+  return seed && { ...seed, around };
 }
 
 /**
+ * One table of a note, from its own menu. It goes alone: none of the words around it. A heading right over it is its name, so that a note
+ * with several tables gives each its own app.
+ */
+export function makeAppFromTable(text: string, table: Pick<Table, "rows" | "from">, noteId?: string): AppSeedInput | null {
+  const seed = seedTable(table);
+  if (!seed) return null;
+  const over = text.slice(0, table.from).trimEnd().split("\n").pop() ?? "", name = HEADING.test(over) ? plainLine(plainWords(over.replace(/^\s*#+\s+/, ""))) : "";
+  return { kind: "note", title: plainLine(plainWords(noteName(text))), table: seed.table, sheet: { ...(name ? { name } : {}), ...seed.sheet }, ...backTo(noteId) };
+}
+const backTo = (noteId?: string): Pick<AppSeedInput, "back"> => (noteId ? { back: { view: "main", params: { noteId } } } : {});
+
+/**
  * The open note, as Builder is to have it. `noteId`: only when Notes opens this very note again by its id. A table goes in `table`
- * alone, not a second time in `text`: Builder shows the model a few rows of it, and `text` would bring all the others.
+ * alone, not a second time in `text`: a model is shown a few rows of it, and `text` would bring all the others.
  */
 export function makeAppFrom(text: string, noteId?: string): AppSeedInput {
   const body = bodyOf(text);
@@ -113,7 +129,7 @@ export function makeAppFrom(text: string, noteId?: string): AppSeedInput {
   const words = (found ? found.around : body).trim();
   return {
     kind: "note", title: plainLine(plainWords(noteName(text))),
-    ...(words ? { text: words } : {}), ...(list ? { list } : {}), ...(found ? { table: found.table } : {}),
-    ...(noteId ? { back: { view: "main", params: { noteId } } } : {}),
+    ...(words ? { text: words } : {}), ...(list ? { list } : {}), ...(found ? { table: found.table, sheet: found.sheet } : {}),
+    ...backTo(noteId),
   };
 }

@@ -57,6 +57,7 @@ it("shares with everyone in one press, and nothing is sent before it", async () 
   expect(text()).toContain("Everyone in Sales");
   expect(text()).toContain("2 people besides you");
   expect(text()).toContain("The app only. This does not share your records");
+  expect(text()).toContain("Words and examples written into the app itself go along, so look it over first.");
   expect(publish).not.toHaveBeenCalled();
   expect(changes()).toEqual([]);
   await press("Share"); await says("Shared with everyone in Sales");
@@ -72,6 +73,15 @@ it("shares with chosen people only, and not before someone is chosen", async () 
   await choose("Ravi");
   await press("Share"); await says("Shared with Ravi");
   expect(publish.mock.calls[0]?.[0]).toMatchObject({ people: ["u_r"] });
+});
+
+it("reads out how many people a search leaves, and when it leaves nobody", async () => {
+  members = [...PEOPLE, ...Array.from({ length: 9 }, (_, i) => ({ userId: `u_${i}`, name: `Person ${i}`, email: `p${i}@x` }))];
+  await open(); await choose("Only people I choose");
+  const field = document.querySelector<HTMLInputElement>('input[aria-label="Search people"]')!, said = field.closest(".sha-people")!.querySelector('[role="status"]');
+  const type = (v: string) => act(() => { field.value = v; field.dispatchEvent(new Event("input", { bubbles: true })); });
+  type("Ravi"); await vi.waitFor(() => expect(said?.textContent).toBe("1 found"), 2000);
+  type("zzz"); await vi.waitFor(() => expect(said?.textContent).toBe("Nobody here matches that."), 2000);
 });
 
 it("a member shares without asking where the Portal lets them", async () => {
@@ -140,6 +150,14 @@ it("records are a choice of their own: sharing the app opens the app's own quest
   expect(publish).toHaveBeenCalledTimes(1);
   expect(JSON.stringify(publish.mock.calls)).not.toContain("record");
   expect(layout.value.items.find((i) => i.appId === ID)?.params).toEqual({ shareRecords: expect.any(Number) });
+});
+
+it("a newer version of an app that is shared does not say its records are not: they may well be", async () => {
+  apps.value = [{ id: ID, enabled: true, scope: { kind: "user" }, manifest: { id: ID, name: "Team lunch", views: [{ id: "main", title: "Main", slots: ["pane"] }], actions: [{ id: `${ID}.lunch.change-shared.v1` }], capabilities: [] } }] as never;
+  versions = [{ version: "1.0.1", sha256: "old", listings: [{ ...listing("l1", "approved"), version: "1.0.1" }] }];
+  await open();
+  expect(text()).toContain("Records you already share in the app stay shared.");
+  expect(text()).not.toContain("Everyone starts with their own.");
 });
 
 it("alone, it gives the app as a file and shares with nobody", async () => {

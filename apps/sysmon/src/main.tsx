@@ -9,23 +9,12 @@ import { cachesAskFrom } from "./core/showCaches";
 import { App, modeFor } from "./ui/App";
 import type { Actions } from "./ui/Diagnostics";
 import { watchPointParts } from "./pointParts";
+import { copyText } from "@mini/kit/src/copyText";
 import { libraryTarget } from "./accessTaken";
 import { watchRequest } from "./core/watch";
 import "./styles.css";
 
 const root = document.getElementById("app")!;
-
-async function copyText(text: string): Promise<boolean> {
-  try { await navigator.clipboard.writeText(text); return true; } catch { /* the sandbox may not allow it: try the old way */ }
-  try {
-    const ta = document.createElement("textarea");
-    ta.value = text; ta.style.position = "fixed"; ta.style.opacity = "0";
-    document.body.append(ta); ta.select();
-    const ok = document.execCommand("copy");
-    ta.remove();
-    return ok;
-  } catch { return false; }
-}
 
 mini.ready().then(() => {
   const live = new Live({

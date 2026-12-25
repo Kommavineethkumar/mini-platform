@@ -309,6 +309,9 @@ export function ending(e: Pick<CmdEntry, "running" | "exit">): { word: string; k
   return e.exit === 0 ? { word: "Done", kind: "ok", icon: "check" } : { word: "Failed", kind: "danger", icon: "danger" };
 }
 
+/** How long an ended command took, by its own two marks: every place that says it says the same. Null when that is not known. */
+export const tookOf = (e: CmdEntry | null | undefined): number | null => !e || e.running || e.startedAt === null || e.endedAt === null ? null : e.endedAt - e.startedAt;
+
 /** "Failed · 12s", "Running 0:07", or just the word when the times are not known. */
 export function endingLine(e: CmdEntry, now?: number): string {
   const { word } = ending(e);

@@ -86,11 +86,21 @@ export function installedHost(): InstalledHost {
   // An old press is forgotten after the page had its time to open.
   let newsPressed = 0;
   let onNewsPressed: (() => void) | null = null;
+  // Opened at one shared record: a teammate handed it over, or it is on the team's shelf. The line above the app brings it up, since
+  // the person may still be using records of their own.
+  let sent: { table: string; record: string } | null = null;
+  let onSent: ((at: { table: string; record: string }) => void) | null = null;
   const opened = (params: unknown) => {
     const item = params && typeof params === "object" && "sharedItem" in params ? params.sharedItem : null;
     if (typeof item === "string" && /^records(?::|$)/.test(item)) {
       newsPressed = Date.now();
       onNewsPressed?.();
+      return;
+    }
+    const one = typeof item === "string" ? /^record:([^:]{1,64}):(.{1,110})$/.exec(item) : null;
+    if (one) {
+      sent = { table: one[1] ?? "", record: one[2] ?? "" };
+      if (onSent) onSent(sent);
       return;
     }
     const p = params && typeof params === "object" ? (params as { table?: unknown; record?: unknown }) : {};
@@ -119,6 +129,7 @@ export function installedHost(): InstalledHost {
     visibility: [],
     "host.event": [],
     "events.status": [],
+    "shared.info": [],
   };
   const pageHeard: Array<(what: "leaving" | "back") => void> = [];
   const tellPage = (what: "leaving" | "back") => {
@@ -259,7 +270,7 @@ export function installedHost(): InstalledHost {
       if (data.type === "context" && init && "context" in data)
         init.context = data.context;
       if (data.type === "collab.scope" && init && "scope" in data) init.collab = data.scope;
-      if (init && typeof data.type === "string" && Object.hasOwn(heard, data.type)) for (const cb of heard[data.type]!) cb(data as Record<string, unknown>);
+      if (init && typeof data.type === "string" && Object.hasOwn(heard, data.type)) for (const cb of heard[data.type]) cb(data as Record<string, unknown>);
       if (data.type === "intent.result" && "re" in data && typeof data.re === "string") {
         const r = data as { re: string; ok?: unknown; status?: unknown; handler?: unknown; error?: { message?: unknown } };
         const done = asked.get(r.re);
@@ -405,13 +416,17 @@ export function installedHost(): InstalledHost {
           onNewsPressed = cb;
           if (Date.now() - newsPressed < 60_000) cb();
         },
+        onRecordPressed: (cb) => {
+          onSent = cb;
+          if (sent) cb(sent);
+        },
         // Mini says which app this came from, so the page names none. Builder opens at once: it is the only one that takes this.
         suggest: async () => {
           const r = await intent("builder.suggest", {}, "Open this app inside Mini to suggest a change.", "Mini did not answer. Try again.", { choose: false });
           if (!r.ok && r.status !== "cancelled") throw Error(r.status === "none" ? "Builder is not on in this Mini, so there is nowhere to write it." : r.message ?? "Builder did not open. Try again.");
         },
         post: (type, payload) => {
-          if (["collab.local", "collab.status", "events.sub", "shared.did"].includes(type)) parent.postMessage({ ...payload, mini: 1, type }, "*");
+          if (["collab.local", "collab.status", "events.sub", "shared.did", "shared.show", "shared.ask"].includes(type)) parent.postMessage({ ...payload, mini: 1, type }, "*");
         },
         raw: async (method, path, body) => {
           if (!init || !/^\/api\/v1\/collab\/workspace\/[^/?#]+\/[^/?#]+(?:\/ops|\/presence)?(?:\?|$)/.test(path)) throw Error("This app may not use that.");

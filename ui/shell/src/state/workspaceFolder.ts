@@ -3,8 +3,8 @@
 // app instead (frame/FolderSetup.tsx), so the person ends where they were. "Bring something in", the "New file" row and a goal
 // that needs a folder make one as part of what was pressed, and say so before the press.
 //
-// The folder is the one Quick start makes: `workspaces/personal` in Mini's own folder, with two short notes in it. An app
-// can only ask. The folder is made by a press on something the shell itself draws.
+// The host makes it (crates/mini-host/src/starter.rs): one for each personal workspace, named after it, inside Mini's own folder,
+// with two short notes in it. An app can only ask. The folder is made by a press on something the shell itself draws.
 import { signal } from "@preact/signals";
 import { isPersonalWorkspaceId } from "@mini/types/workspace";
 import { tidyPath } from "@mini/kit";
@@ -14,21 +14,21 @@ import { activeWorkspaceId, contexts, refreshContexts } from "./store";
 import { workspaceEdit } from "./workspaceEdit";
 
 const local = (id: string | undefined) => contexts.value?.local.find((w) => w.id === id);
-const MADE = /[\\/]workspaces[\\/]personal[\\/]?$/;
 
-/** Mini can make this workspace's folder: it is the person's own, has none, and the one Mini makes is not another workspace's. */
+/** Mini can make this workspace's folder: it is the person's own, and has none. */
 export function canMakeFolder(id: string | undefined = activeWorkspaceId.value): boolean {
   const ws = id && isPersonalWorkspaceId(id) ? local(id) : undefined;
-  return !!ws && !ws.folder && !contexts.value?.local.some((w) => w.folder && MADE.test(w.folder));
+  return !!ws && !ws.folder;
 }
 
-/** Where that folder goes, as a person reads it: "~/.mini/workspaces/personal". Null when the host does not say. */
-export async function folderPlace(): Promise<string | null> {
+/** A folder's path as a person reads it: "~/.mini/workspaces/garden". */
+export const folderWords = (folder: string): string => tildePath(tidyPath(folder));
+
+/** Where this workspace's folder would go. Null when the host does not say (an older one, or none that answers). */
+export async function folderPlace(id: string): Promise<string | null> {
   try {
-    const { profile } = await api.status();
-    if (!profile) return null;
-    const slash = profile.includes("\\") ? "\\" : "/";
-    return tildePath(tidyPath(`${profile.replace(/[\\/]+$/, "")}${slash}workspaces${slash}personal`));
+    const { folder } = await api.seedPlace(id);
+    return folder ? folderWords(folder) : null;
   } catch { return null; }
 }
 
@@ -47,7 +47,7 @@ export function askForFolder(id: string | undefined, then?: () => void): boolean
   const ws = id && isPersonalWorkspaceId(id) ? contexts.peek()?.local.find((w) => w.id === id) : undefined;
   if (!ws) return false;
   if (canMakeFolder(ws.id)) folderSetup.value = { id: ws.id, name: ws.name, ...(then ? { then } : {}) };
-  // Nothing Mini can make: the folder went missing, or is another workspace's. The person says which one it is.
+  // It has one that went missing (moved, or on a drive that is not here). The person says which one it is.
   else workspaceEdit.value = { id: ws.id, kind: "folder", ...(then ? { then } : {}) };
   return true;
 }

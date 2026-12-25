@@ -36,6 +36,8 @@ describe("what Notes is told", () => {
     expect(placeOf(marks[1]?.open.params)).toEqual({ tab: "saved", marks: true, mark: { article: s.page.id, id: s.markId.split("-")[1] } });
     const saved = out.items.find((i) => i.source === "articles");
     expect(placeOf(saved?.open.params)).toEqual({ tab: "saved", reading: { kind: "page", id: s.page.id } });
+    // Notes opens a passage it found in the saved copy with the words it found there.
+    expect(placeOf({ ...saved?.open.params, quote: "the tide" })).toEqual({ tab: "saved", reading: { kind: "page", id: s.page.id, find: "the tide" } });
     expect(JSON.stringify(out)).not.toMatch(/Mira|basalt|Kept by itself/);
   });
   it("nothing kept is no source", async () => {

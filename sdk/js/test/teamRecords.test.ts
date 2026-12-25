@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CollabRole, CollabScope } from "@mini/types";
 import { MiniApiError } from "../src/errors";
 import { openTeamRecords, type RecordRow, type RecordStore, type TeamRecords } from "../src/teamRecords";
+import { pageStore, type PageStore } from "../src/teamRecordsPage";
 import { fakeCollabHost, fakeKv, fakePortal, personalScope, teamScope, tick } from "./harness";
 
 const KEY = "k3y9";
@@ -694,6 +695,30 @@ describe("working together", () => {
     expect(again.state().offline).toBe(false);
   });
 
+  it("words written offline that do not hold go back to the person, with why", async () => {
+    for (const [code, why] of [["conflict", /changed this first/], ["forbidden", /look at these records but not change them/]] as const) {
+      const { o, sam, kim, kimP } = await both();
+      await sam.store("deals").set("a", { name: "Acme", note: "" });
+      await settle();
+      const lost = vi.fn(), own = { load: async () => [], put: () => {}, drop: () => {}, flush: async () => {}, watch: () => {}, lost } as PageStore;
+      const page = pageStore(own, kim, ["deals"]);
+      page.watch(() => {});
+      await page.load("deals");
+      o.state.up = false;
+      page.put("deals", { id: "a", name: "Acme", note: "A long note from the train", createdAt: 1, updatedAt: 1 });
+      await settle();
+      expect(lost).not.toHaveBeenCalled();
+      const theirs = o.room("t-deals")?.set("a", { name: "Acme", note: "Sam was first" });
+      o.state.refuse = (room, op) => (room.endsWith("t-deals") && op.id === "a" ? { code, current: theirs } : null);
+      o.state.up = true;
+      kimP.host.hostEmit("portal.resync", { orgId: "org_1" });
+      await tick(900);
+      expect(lost.mock.calls).toEqual([["deals", expect.objectContaining({ id: "a", note: "A long note from the train" }), expect.stringMatching(why)]]);
+      expect(await page.load("deals")).toMatchObject([{ id: "a", note: "Sam was first" }]);
+      if (code === "forbidden") expect(kim.state().notice).not.toMatch(/changed this first/);
+    }
+  });
+
   it("someone removed from the workspace loses the shared records, and keeps their own", async () => {
     const { o, sam, kim, kimP } = await both();
     await kimP.mine.store("deals").set("k", { name: "Kim only" });
@@ -771,6 +796,21 @@ describe("what people say about a record", () => {
     await expect(kim.comment("deals", "a", "Why?")).rejects.toThrow("Someone removed this record.");
     await kim.store("deals").set("a", { name: "Acme" }); await settle();
     expect(lines(sam)).toEqual(["Kim: Keep this one"]);
+  });
+
+  it("does not come back with the same records after an app from before comments deleted the shared ones", async () => {
+    const o = office(), boss = await o.person("bo", "admin", { mine: { deals: [{ id: "a", value: { name: "Acme" } }] } }).open();
+    await boss.share({ copy: true }); await settle();
+    await boss.comment("deals", "a", "Do not call them"); await settle();
+    await boss.stop({}); await settle();
+    // What that app does: it empties the tables it knows, says the records are gone, and leaves the comments.
+    o.room("t-deals")?.drop();
+    const control = o.room("sharing")!, was = control.entries.sharing as { value: Record<string, unknown>; seq: number };
+    control.entries.sharing = { ...was, value: { ...was.value, on: false, gone: true } } as never;
+    expect(Object.keys(o.room("comments")?.entries ?? {})).toHaveLength(1);
+    await boss.share({ copy: true }); await settle();
+    expect(await rowsOf(boss)).toMatchObject([{ id: "a", value: { name: "Acme" } }]);
+    expect(lines(boss)).toEqual([]);
   });
 
   it("nothing empty, too long, by a viewer, or while offline", async () => {

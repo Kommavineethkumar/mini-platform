@@ -5,8 +5,8 @@ import { beforeEach, expect, it, vi } from "vitest";
 import { signal } from "@preact/signals";
 import { createMini, type BridgeEnv } from "@mini/sdk";
 
-const tabs = signal<any>({ tabs: [{ id: "a", url: "https://a.example/" }, { id: "b", url: "https://b.example/" }, { id: "c", url: "https://c.example/" }] });
-const owners = signal<any>({}), pages = signal<any>({});
+const tabs = signal<unknown>({ tabs: [{ id: "a", url: "https://a.example/" }, { id: "b", url: "https://b.example/" }, { id: "c", url: "https://c.example/" }] });
+const owners = signal<unknown>({}), pages = signal<unknown>({});
 const log: string[] = [];
 const activate = vi.fn(), openTab = vi.fn(), openBrowserView = vi.fn();
 const takePage = vi.fn(async (id: string) => { log.push(id); await new Promise((r) => setTimeout(r, 3)); });

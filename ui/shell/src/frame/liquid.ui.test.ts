@@ -106,13 +106,13 @@ it("drops Classic's sidebar transparency wash while Liquid Glass is on", () => {
 
 it("scopes every Liquid Glass rule under the attribute, so Classic cannot change", () => {
   const css = readFileSync(join(here, "liquid.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
-  const selectors = [...css.matchAll(/([^{}]+)\{[^{}]*\}/g)].flatMap((m) => m[1]!.split(",").map((s) => s.trim()));
+  const selectors = [...css.matchAll(/([^{}]+)\{[^{}]*\}/g)].flatMap((m) => m[1].split(",").map((s) => s.trim()));
   expect(selectors.length).toBeGreaterThan(10);
   for (const s of selectors) expect(s).toMatch(/^:root\[data-material="liquid"\](?=$|[\s.:[>])/);
   expect(css).not.toContain("!important");
   // The one Classic rule the look needs: the leading capsule's wrapper has no box, so the band lays out as before.
   const styles = readFileSync(join(here, "../styles.css"), "utf8");
-  expect([...styles.matchAll(/(^|[\s,}])\.tb-lead\b[^{]*\{([^}]*)\}/g)].map((m) => m[2]!.trim())).toEqual(["display: contents;"]);
+  expect([...styles.matchAll(/(^|[\s,}])\.tb-lead\b[^{]*\{([^}]*)\}/g)].map((m) => m[2].trim())).toEqual(["display: contents;"]);
 });
 
 it("writes the pill's words in the full ink on glass: Mini, Voice and the resting pill", () => {

@@ -1,11 +1,11 @@
 // What "Make an app from this…" hands Mini's Builder of the table in front (Labs; sdk/js/src/makeApp.ts): its headings with what each
-// column holds, its first few rows and how many there are. No more of the rows than those: Builder shows the person exactly what came
-// before anything is made of it, and the promise that a model never sees rows is about Ask. Pure.
-import type { AppSeedInput, SeedColumn } from "@mini/sdk";
+// column holds, its rows and how many there are. The rows are for an app that is made without a model: they stay on this device, and a
+// model that is asked in words is shown the first few at most (the SDK's `table` beside its `sheet`). Pure.
+import { type AppSeedInput, SEED_SHEET, type SeedColumn } from "@mini/sdk";
 import type { Column, Sheet } from "@mini/tables";
 
-/** What Builder takes (SEED_LIMITS there; the test holds the two together). Columns past these are not worth looking through. */
-export const TAKES = { columns: 24, rows: 5, choices: 8, choice: 40 } as const;
+/** What Builder takes (SEED_LIMITS there; the test holds the two together). */
+export const TAKES = { choices: 8, choice: 40 } as const;
 
 const EMAIL = /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/, LINK = /^(?:https?:\/\/|www\.)\S+$/i;
 /** Cells looked at to tell addresses from other words. */
@@ -51,9 +51,9 @@ export interface TableInFront {
 }
 
 export function tableSeed(t: TableInFront): AppSeedInput {
-  const { shown } = t, columns = shown.columns.slice(0, TAKES.columns), file = t.name.replace(/\.[a-z]+$/i, "") || t.name;
+  const { shown } = t, columns = shown.columns.slice(0, SEED_SHEET.columns), file = t.name.replace(/\.[a-z]+$/i, "") || t.name;
   // The whole table goes, not what a search or a condition left of it, so its first rows are then the file's own.
-  const rows = t.rows.length === shown.rows ? t.rows.slice(0, TAKES.rows) : Array.from({ length: Math.min(shown.rows, TAKES.rows) }, (_, r) => r);
+  const rows = t.rows.length === shown.rows ? t.rows.slice(0, SEED_SHEET.rows) : Array.from({ length: Math.min(shown.rows, SEED_SHEET.rows) }, (_, r) => r);
   return {
     kind: "table",
     title: t.sheets.length > 1 ? `${file}, ${t.sheets[t.sheet]}` : file,

@@ -101,7 +101,7 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("share a subscription, say who uses it a
     expect(room.get(`p:${key.slice(2)}`)?.value).toMatchObject({ kind: "prices", past: [{ amount: 24000, currency: "EUR" }] });
 
     // What Mini on Asha's computer keeps of the list is enough for her morning reminder, which runs without the page.
-    const [{ readCopies }, { entryProblem }] = await Promise.all([import("../src/teamCopy"), import("../src/teamSubs")]);
+    const [{ readCopies }, { entryProblem }] = await Promise.all([import("@mini/sdk/teamCopy"), import("../src/teamSubs")]);
     const copy = await until("Asha's copy", async () => {
       const [c] = await readCopies<Value>({ cap: asha.mini.cap } as unknown as WorkerCtx, "subscriptions", entryProblem, new Date().toISOString().slice(0, 10));
       return c?.entries.some((e) => e.id === key && (e.value as { about?: string }).about === "Cancel under Billing") && c.entries.some((e) => e.value.kind === "prices") ? c : undefined;
@@ -171,6 +171,15 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("share a subscription, say who uses it a
     await asha.press("Hosting is cancelled");
     for (const p of [ben, vic]) await p.says("Cancelled (1)");
     expect(room.get(key)?.value).toMatchObject({ kind: "sub", over: expect.any(String) });
+
+    // What the team may pay in a year: Asha sets it, everyone sees what is left, and Ben is offered no change to it.
+    const more = (p: typeof asha) => p.root.querySelector<HTMLElement>('header [aria-label="More"]')?.click();
+    more(asha);
+    await asha.anywhere("Limit for a year");
+    await asha.fill("Amount (€)", "1");
+    await asha.anywhere("Set the limit");
+    for (const p of [asha, ben, vic]) await p.says("over the €1 for a year");
+    expect(room.get("l:year")?.value).toMatchObject({ kind: "limit", amount: 100, currency: "EUR", by: { id: id("Asha") } });
     other.close(); room.close();
     for (const p of [asha, ben, vic]) p.close();
   } finally { vi.unstubAllGlobals(); vi.doUnmock("@mini/sdk"); await t.end(); }

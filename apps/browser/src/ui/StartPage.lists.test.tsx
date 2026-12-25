@@ -179,6 +179,16 @@ describe("what is new", () => {
     expect(root.querySelector(".start-new")).toBeNull();
   });
 
+  it("says what is new on a page that waited for a change, also when it came back while nobody was here", async () => {
+    const at = Date.now();
+    const changed = { why: "changed", at, changes: [{ kind: "now", text: "Buy tickets", was: "Sold out" }] };
+    S.tabs.value = { tabs: [{ id: "hall", url: "https://hall.example/", title: "Harbour Hall", pinned: false, private: false, agent: false, sleeping: true, lastActive: at - 1, snoozeBack: changed }] as never, groups: [], activeId: null, rev: 1 };
+    await draw();
+    expect(root.querySelector(".start-new")?.textContent).toContain("This page now says “Buy tickets”");
+    await act(() => { S.tabs.value = { ...S.tabs.value, tabs: [{ ...S.tabs.value.tabs[0], lastActive: at + 1 }] as never, rev: 2 }; });
+    expect(root.querySelector(".start-new")).toBeNull();
+  });
+
   it("lets go of a returned page that is cleared", async () => {
     const at = Date.now();
     S.tabs.value = { tabs: [{ id: "back", url: "https://back.example/", title: "Tab back", pinned: false, private: false, agent: false, sleeping: true, lastActive: at }] as never, groups: [], activeId: null, rev: 1 };

@@ -221,7 +221,7 @@ fn ascii_punctuation_and_fts_syntax_are_literal_substrings() {
 }
 
 #[test]
-fn non_ascii_and_nul_rows_are_always_left_to_js() {
+fn rows_js_lowercases_to_other_ascii_and_nul_rows_are_always_left_to_js() {
     // U+212A KELVIN SIGN lowercases to ASCII 'k' in JS, so "\u{212A}elvin" matches "kelvin" in Notes.
     let rows = vec![
         ("a_raw", note("\u{212A}elvin raw")),
@@ -239,15 +239,29 @@ fn non_ascii_and_nul_rows_are_always_left_to_js() {
         ),
         ("e_ascii", note("KELVIN upper")),
         ("f_other", note("unrelated")),
+        ("g_dotted", note("\u{130}KELVIN")),
+        (
+            "h_accents",
+            note("caf\u{e9} \u{1F680} \u{2019}Kelvin\u{2019}"),
+        ),
+        ("i_accents_other", note("caf\u{e9} \u{4F1A}\u{8B70}")),
     ];
     let idx = build_raw(&rows, DocsLimits::default());
     assert_eq!(
         keys(idx.candidates(&["kelvin"])),
-        ["a_raw", "b_esc", "c_nul", "d_surrogate", "e_ascii"]
+        [
+            "a_raw",
+            "b_esc",
+            "c_nul",
+            "d_surrogate",
+            "e_ascii",
+            "g_dotted",
+            "h_accents"
+        ]
     );
     assert_eq!(
         keys(idx.candidates(&["zzz"])),
-        ["a_raw", "b_esc", "c_nul", "d_surrogate"]
+        ["a_raw", "b_esc", "c_nul", "d_surrogate", "g_dotted"]
     );
 }
 
@@ -545,6 +559,66 @@ fn differential_superset_against_the_js_rule() {
             }
         }
     }
+}
+
+/// The same with letters of other scripts, accents, emoji and every character that folds to something unusual. Rust's
+/// `to_lowercase` is the untailored Unicode mapping JS uses. A key too many is allowed, a missing one never.
+#[test]
+fn differential_superset_with_other_scripts() {
+    let odd: Vec<char> = (0x80..=0x10FFFF)
+        .filter_map(char::from_u32)
+        .filter(|c| c.to_lowercase().any(|l| l.is_ascii()))
+        .collect();
+    assert_eq!(
+        odd,
+        ['\u{130}', '\u{212A}'],
+        "the only two `folds_as_ascii` has to know"
+    );
+    let mut seed: u64 = 0xacce;
+    let mut rnd = |n: u64| {
+        seed = seed
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
+        (seed >> 33) % n
+    };
+    let alphabet: Vec<char> = "abkisABKIS -\u{130}\u{131}\u{212A}\u{17F}\u{e9}e\u{301}\u{df}\u{1E9E}\u{3A3}\u{3C2}\u{FB01}\u{FF21}\u{2019}\u{200D}\u{FEFF}\u{E000}\u{FFFD}\u{4F1A}\u{5D0}\u{1F680}"
+        .chars()
+        .collect();
+    let mut found = 0;
+    for _round in 0..40 {
+        let texts: Vec<String> = (0..60)
+            .map(|_| {
+                // Most texts have a few of the letters only, so that not every one is left to JS.
+                let from: Vec<char> = (0..6)
+                    .map(|_| alphabet[rnd(alphabet.len() as u64) as usize])
+                    .collect();
+                (0..rnd(40)).map(|_| from[rnd(6) as usize]).collect()
+            })
+            .collect();
+        let rows: Vec<(String, String)> = texts
+            .iter()
+            .enumerate()
+            .map(|(i, t)| (format!("k{i:03}"), note(t)))
+            .collect();
+        let rows: Vec<(&str, String)> = rows.iter().map(|(k, j)| (k.as_str(), j.clone())).collect();
+        let idx = build_raw(&rows, DocsLimits::default());
+        for _ in 0..60 {
+            let term: String = (0..3 + rnd(2))
+                .map(|_| b"abkise-"[rnd(7) as usize] as char)
+                .collect();
+            let got = keys(idx.candidates(&[term.as_str()]));
+            for (i, text) in texts.iter().enumerate() {
+                if text.to_lowercase().contains(&term) {
+                    found += 1;
+                    assert!(
+                        got.contains(&format!("k{i:03}")),
+                        "term {term:?} text {text:?}"
+                    );
+                }
+            }
+        }
+    }
+    assert!(found > 300, "{found} matches were checked");
 }
 
 // ---- repair (apply) ----

@@ -10,16 +10,9 @@ export function startOf(params: unknown): StarterId | null {
   return typeof id === "string" ? starterById(id)?.id ?? null : null;
 }
 
-/** Kept while this window lives: a reload brings the same first params back, and must not start the board again. */
-const DONE = "mini.canvas.startWith";
-const instance = (): string => { try { return mini.view.instance ?? ""; } catch { return ""; } };
+/** What the frame was opened with. Mini keeps it with the pane no longer than until the frame has it, so a reload does not ask again. */
 function firstAsk(): StarterId | null {
-  try {
-    const id = startOf(mini.view.params);
-    if (!id || sessionStorage.getItem(DONE) === `${instance()} ${id}`) return null;
-    sessionStorage.setItem(DONE, `${instance()} ${id}`);
-    return id;
-  } catch { return null; /* not hosted yet */ }
+  try { return startOf(mini.view.params); } catch { return null; /* not hosted yet */ }
 }
 
 export interface StartWithBoard {

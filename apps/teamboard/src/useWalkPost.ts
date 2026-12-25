@@ -2,6 +2,7 @@
 // person or is left, and so does a post Mini could not confirm, so nothing here offers to send that one again as if it were
 // new. A post goes out only from a press, under one retry key, so asking Mini about it again never posts it twice.
 import { useEffect, useState } from "preact/hooks";
+import { actionsHere } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import type { Ctx } from "./core";
 import { CHECKIN_LAB, WALK_LAB, boardLab } from "./labs";
@@ -52,7 +53,7 @@ const keptFor = (c: Ctx): Kept => {
 
 /** Whether Check-ins is here and turned on. Null when Mini does not say. */
 export async function checkinsHere(): Promise<boolean | null> {
-  const r = await mini.cap<{ actions?: { id?: unknown }[] }>("actions.invoke", "list", {}).catch(() => null);
+  const r = await actionsHere<{ actions?: { id?: unknown }[] }>(mini).catch(() => null);
   return Array.isArray(r?.actions) ? r.actions.some((a) => a?.id === POST_ACTION) : null;
 }
 

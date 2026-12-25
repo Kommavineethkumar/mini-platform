@@ -41,7 +41,7 @@ export function ShareView({ tool, book, team, was, unsaved, onShare, onClose }: 
     <Dialog title={was ? "Share the new version" : `Share “${goes.title}”`} width={560} onClose={() => { if (!busy) onClose(); }}
       footer={<><Button disabled={busy} onClick={onClose}>Cancel</Button><Button kind="primary" busy={busy} disabled={busy || !!secret} onClick={() => void share()}>{was ? "Share the new version" : "Share the view"}</Button></>}>
       <div class="sf-share">
-        <p class="sf-p">Everyone in {team} can read this view and add a copy of it to their own. {was ? "Copies they have stay as they are until they take the new version." : "Your own view stays yours, and later changes to it go only when you share them."}</p>
+        <p class="sf-p" data-tells>Everyone in {team} can read this view and add a copy of it to their own. {was ? "Copies they have stay as they are until they take the new version." : "Your own view stays yours, and later changes to it go only when you share them."}</p>
         <Field label="What it shows (optional)" value={about} onInput={(v) => { setTyped(true); setAbout(Array.from(v).slice(0, ABOUT_MOST).join("")); }} disabled={busy} />
         {able && !was?.together && (
           <Checkbox checked={asked} onChange={setTogether} disabled={busy} label="Use it together"

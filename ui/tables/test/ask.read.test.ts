@@ -193,6 +193,18 @@ describe("plain words", () => {
     it.each(cases)("%s", (words) => { expect(read(sheet, words, NOW).sure).toBe(false); });
   });
 
+  it.each([
+    ["best selling product", "sum", "most"], ["best-selling product", "sum", "most"], ["what is our worst product", "sum", "least"], ["which product sells best", "sum", "most"],
+    ["which product sold the least", "sum", "least"], ["least popular product", "rows", "least"], ["3 best customers", "sum", "most"], ["who was the best customer", "sum", "most"], ["worst month", "sum", "least"],
+  ])("guesses what is meant by %s, and says that it is a guess", (words, of, order) => {
+    const { question, sure, missed } = read(orders(), words, NOW);
+    expect({ sure, missed, of: question?.measure.of, order: question?.order }).toEqual({ sure: false, missed: [], of, order });
+    expect(question?.top).toBe(/^3/.test(words) ? 3 : undefined);
+  });
+  it("does not guess where best names nothing to look for", () => {
+    expect(read(orders(), "best", NOW)).toEqual({ question: null, sure: false, missed: ["best"] });
+  });
+
   it("names the words it did not understand, as they were typed", () => {
     expect(read(budget(), "How much did Bob spend on Lunch?", NOW).missed).toEqual(["Bob"]);
     expect(read(budget(), "total amount for food minus VAT", NOW).missed).toEqual(["minus", "VAT"]);

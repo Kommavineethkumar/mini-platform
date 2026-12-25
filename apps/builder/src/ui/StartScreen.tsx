@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { useKeepFocus } from "./keepFocus";
 import type { ComponentChildren, ComponentType, RefObject } from "preact";
-import { Banner, Button, Chip, ChipGroup, Dialog, Icon, IconButton, LinkButton, MenuItem, Popover, Segmented, Skeleton, TextArea, inProjectFirst, inProjectLabel, motionLevel, useListMotion, useProjectHere, ToastStack, shortcutTitle, gridStep, useMakesRoom } from "@mini/kit";
+import { Banner, Button, Chip, ChipGroup, Dialog, Icon, IconButton, MenuItem, Popover, Segmented, Skeleton, TextArea, inProjectFirst, inProjectLabel, motionLevel, pointerKind, useListMotion, useProjectHere, ToastStack, shortcutTitle, gridStep, useMakesRoom } from "@mini/kit";
 import { draftOf } from "../core/blueprints";
 import { HOME_STARTERS, SURPRISES, WORK_STARTERS, surprise } from "../core/examples";
 import { APP_IDEAS, type OfferedIdea } from "../core/appIdeas";
@@ -14,7 +14,7 @@ import { groupWays, wayLabel, waysCount } from "../core/ways";
 import type { Draft } from "../core/types";
 import type { ModelStatus } from "../core/app/model";
 import { rowOf } from "../core/sideRows";
-import { copyText } from "./clipboard";
+import { copyText } from "@mini/kit/src/copyText";
 import { FaceTile } from "./AppFace";
 import { useEnterSend } from "./useEnterSend";
 import { useReplace } from "./useReplace";
@@ -60,20 +60,22 @@ export function editedOn(at: number): string {
 
 const IDEAS: ReadonlySet<string> = new Set([...[...WORK_STARTERS, ...HOME_STARTERS, ...APP_IDEAS].map((x) => x.text), ...SURPRISES]);
 
-/** The line under the describe box: how to send; for a word or two, a nudge to say more; for an idea as it came, that it can be changed. */
-export function startHint(text: string, offers: readonly SeedOffer[] = []): string {
+/** The line under the describe box: how to send; for a word or two, a nudge to say more; for an idea as it came, that it can be changed. `touch`: a finger has no Shift+Enter, so the button is named instead. */
+export function startHint(text: string, offers: readonly SeedOffer[] = [], touch = pointerKind() === "coarse"): string {
   if (IDEAS.has(text.trim()) || offers.some((o) => o.words === text.trim())) return "Change any of it first, or make it as it is";
   const words = text.trim().split(/\s+/).filter(Boolean).length;
   return words > 0 && words < 4
     ? "A few more words help: what it keeps track of, or who it's for"
-    : "Enter to make it, Shift+Enter for a new line";
+    : touch ? "Tap Make it when you are ready" : "Enter to make it, Shift+Enter for a new line";
 }
 
 export interface StartScreenProps {
   /** What is in the box when Start opens (a suggestion Builder was opened with). */
   initial?: string;
-  /** Where what is in the box is kept while Start is closed. Absent: it goes with Start. */
-  words?: { get: () => string | undefined; set: (text: string) => void };
+  /** Where what is in the box is kept while Start is closed. Absent: it goes with Start. `kept`: what was in it before Mini closed. */
+  words?: { get: () => string | undefined; set: (text: string) => void; kept?: string };
+  /** The same for the form of "Your own list" (core/typedWords.ts). */
+  listWords?: OwnStartProps["words"];
   /** The name of the draft to go back to, or undefined when there is none. */
   recent?: string;
   /** The app that is open now, when it is one of `apps`: its card comes first, marked, and pressing it goes on with it. */
@@ -147,7 +149,7 @@ export interface StartScreenProps {
   /** Make an app from a sketch (Trail, Labs; ui/ArrivedSketch.tsx): the screen drawn on the board, under the note. */
   sketch?: ComponentChildren;
   /** Make an app from this (Labs; ui/SeedCard.tsx): what another app handed over, above the box, and the apps that suit it, under it. */
-  seed?: { card: ComponentChildren; offers: readonly SeedOffer[] };
+  seed?: { card: ComponentChildren; offers: readonly SeedOffer[]; /** It is a table: its card (ui/SeedSheet.tsx) stands in the place of all of these, and of the box. */ table?: ComponentChildren };
   /** Why a send from another app was not filled in, in plain words. */
   problem?: string;
   onDismissProblem?: () => void;
@@ -176,10 +178,12 @@ function StarterCards({ onPick, titled, aria, ideas = [], onIdea }: { onPick: (e
 export function StartScreen(p: StartScreenProps) {
   const { initial = "", recent, model, onSend, onContinue, onChooseModel, onOpenPermissions } = p;
   const noModel = model?.access === "none";
-  const [text, setText] = useState(() => p.words?.get() ?? initial);
+  const [text, setText] = useState(() => p.words?.get() ?? (initial || p.words?.kept || ""));
   const words = useRef(p.words);
   words.current = p.words;
   useEffect(() => { words.current?.set(text); }, [text]);
+  // Read a moment after Start opened: an empty box takes them.
+  useEffect(() => { if (p.words?.kept && !text) setText(p.words.kept); }, [p.words?.kept]);
   const send = () => {
     const ask = text.trim();
     if (ask) onSend(ask);
@@ -210,8 +214,10 @@ export function StartScreen(p: StartScreenProps) {
   // A starter that is a finished app asks which the person wants: that app, or its words in the box.
   const choice = useReadyChoice(p.onUseReady, fill);
   const sheet = useSheetStart(p.onUseSheet && { onMake: p.onUseSheet, words: text, onWords: fill, prominent: noModel, ...(model?.access === "ready" ? { onAsk: onSend } : {}) });
-  const own = useOwnStart(p.onUseOwn && { onMake: p.onUseOwn, prominent: noModel });
-  const ways = sheet.step || own.step || <div class="bd-start-ways">{sheet.entry}{own.entry}</div>;
+  const own = useOwnStart(p.onUseOwn && { onMake: p.onUseOwn, prominent: noModel, ...(p.listWords ? { words: p.listWords } : {}) });
+  // A file that is dropped meanwhile has its own card, and this one comes back when that is closed.
+  const table = !sheet.step && p.seed?.table;
+  const ways = table ? null : sheet.step || own.step || <div class="bd-start-ways">{sheet.entry}{own.entry}</div>;
   // With no model a press makes the ready-made app at once: there is nothing to choose. A second press waits for the first.
   const making = useRef(false);
   const useReady = (id: string) => {
@@ -241,8 +247,8 @@ export function StartScreen(p: StartScreenProps) {
     <main ref={start} class="bd-start" aria-labelledby="bd-start-h">
       <div class="bd-start-col">
         <div class="bd-start-intro">
-          <h1 id="bd-start-h" class="bd-start-h">{p.seed ? "What should it become?" : "What do you want to make?"}</h1>
-          <p class="bd-start-sub muted">{p.seed ? "Pick one below, or say it in your own words." : "Say it in a sentence. You get an app you can try straight away."}</p>
+          <h1 id="bd-start-h" class="bd-start-h">{table ? "Your table as an app" : p.seed ? "What should it become?" : "What do you want to make?"}</h1>
+          <p class="bd-start-sub muted">{table ? "This is what was found in it. Change what is not right." : p.seed ? "Pick one below, or say it in your own words." : noModel && p.onUseReady ? "Pick a way to start. You get an app you can try straight away." : "Say it in a sentence. You get an app you can try straight away."}</p>
         </div>
         {p.problem && (
           <Banner tone="warn" role="status" title={p.problem}
@@ -251,13 +257,13 @@ export function StartScreen(p: StartScreenProps) {
         {/* One of these at a time, the one that can cost the person their work first. */}
         {p.trouble}
         {noModel && ways}
-        {noModel && p.onUseReady && (
+        {noModel && !table && p.onUseReady && (
           <section class="bd-start-ideas" aria-labelledby="bd-start-ready-h">
             <div class="bd-start-ideas-head"><h2 id="bd-start-ready-h" class="bd-start-cap muted small">Start with one that is ready to use</h2>{seeAll}</div>
             <StarterCards onPick={(ex) => useReady(READY_CARDS[ex.picture])} />
           </section>
         )}
-        {!p.trouble && model?.access === "denied" && (
+        {!p.trouble && !table && model?.access === "denied" && (
           <Banner tone="warn" role="status" title="Builder isn't allowed to use a model yet."
             action={onOpenPermissions && <Button size="sm" onClick={onOpenPermissions}>Open permissions</Button>}>
             {model.message}
@@ -276,19 +282,22 @@ export function StartScreen(p: StartScreenProps) {
         )}
         {p.origin && p.sketch}
         {!p.origin && p.forProject && <ForProjectNote {...p.forProject} toBox={() => boxRef.current?.querySelector("textarea")?.focus({ preventScroll: true })} />}
-        {p.seed?.card}
-        {noModel && <p class="bd-start-model muted small">{p.onUseReady ? "Or describe your own. " : ""}Builder needs a model to write it.{onChooseModel && <>{" "}<LinkButton size="inline" onClick={onChooseModel}>Connect a model</LinkButton></>}</p>}
-        <div class="bd-start-box" ref={boxRef} onPaste={sheet.onPaste}>
+        {table || p.seed?.card}
+        {noModel && !table && <p class="bd-start-model muted small">{p.onUseReady ? "Or describe your own. " : ""}Builder needs a model to write it.</p>}
+        <div class="bd-start-box" ref={boxRef} hidden={Boolean(table)} onPaste={sheet.onPaste}>
           <TextArea ariaLabel="Describe your app" placeholder="For example, an equipment log that shows who has what and when it is due back" rows={3}
             value={text} onInput={setText} />
           <div class="bd-start-foot">
-            <span class="muted small bd-start-hint" aria-live="polite">{noModel && text.trim() ? "Connect a model first. Your words stay here." : startHint(text, p.seed?.offers)}</span>
+            <span class="muted small bd-start-hint" aria-live="polite">{!noModel ? startHint(text, p.seed?.offers) : text.trim() ? "Connect a model first. Your words stay here." : ""}</span>
             {putBack ? <Button kind="ghost" size="sm" title={shortcutTitle("Put back what you typed", "Mod+Z")} onClick={putBack}>Put back</Button>
               : text && <Button kind="ghost" size="sm" onClick={() => fill("")}>Clear</Button>}
-            <Button kind={noModel || sheet.step || own.step ? "" : "primary"} size="sm" icon="send" onClick={send} disabled={!text.trim()}>Make it</Button>
+            {/* The button says what a press does: with no model, that is connecting one. It leads once there are words waiting for it. */}
+            {noModel && onChooseModel
+              ? <Button kind={text.trim() && !sheet.step && !own.step ? "primary" : ""} size="sm" onClick={onChooseModel}>Connect a model</Button>
+              : <Button kind={noModel || sheet.step || own.step ? "" : "primary"} size="sm" icon="send" onClick={send} disabled={!text.trim()}>Make it</Button>}
           </div>
         </div>
-        {p.seed && !noModel && <SeedOffers offers={p.seed.offers} words={text} onPick={fill} />}
+        {p.seed && !table && !noModel && <SeedOffers offers={p.seed.offers} words={text} onPick={fill} />}
         {!noModel && ways}
         {p.same?.(text)}
         {/* An idea only fills the box, which needs a model: until there is one, its picture makes the ready-made app, above. */}
@@ -349,7 +358,8 @@ function ForProjectNote({ name, color, about, onLeaveOut, onDismiss, toBox }: No
         <div class="bd-start-for-about muted small">
           <details>
             <summary>What {name} is for goes along with your words</summary>
-            <p>{about}</p>
+            {/* biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling block must take focus so the keyboard can scroll it. */}
+            <p tabIndex={0}>{about}</p>
           </details>
           <Button kind="ghost" size="sm" onClick={() => { onLeaveOut?.(); toBox(); }}>Leave it out</Button>
         </div>
@@ -387,7 +397,7 @@ export function highlightParts(name: string, query: string): { text: string; hit
   for (let i = 0; i < name.length; i++) {
     const last = parts[parts.length - 1];
     if (last && last.hit === hit[i]) last.text += name[i];
-    else parts.push({ text: name[i]!, hit: hit[i]! });
+    else parts.push({ text: name[i], hit: hit[i] });
   }
   return parts.length ? parts : [{ text: name, hit: false }];
 }
@@ -524,7 +534,7 @@ function YourApps({ onMakeFrom, apps, recent, openId, onContinue, onOpenApp, onN
             {pins.includes(a.id) && <span class="bd-app-pin" title="Pinned to top. Unpin it from More" aria-label="Pinned"><Icon name="pin" size={12} /></span>}
           </span>
           <span class="bd-app-meta muted small">
-            {a.id === openId ? <><span class="bd-app-now">Open now</span>{" "}</> : unmade(a) ? <><span class="bd-app-unmade">Not made yet</span>{" "}</> : !inMini?.has(a.id) && isNewApp(a) && <><span class="bd-app-new">New</span>{" "}</>}
+            {a.id === openId ? <><span class="bd-app-now">Last open</span>{" "}</> : unmade(a) ? <><span class="bd-app-unmade">Not made yet</span>{" "}</> : !inMini?.has(a.id) && isNewApp(a) && <><span class="bd-app-new">New</span>{" "}</>}
             {inMini?.has(a.id) && <><span class="bd-app-in" title="Installed. Open it from its menu.">In your Mini</span>{" "}</>}
             <span class="bd-app-when" title={editedOn(a.updatedAt)}>{editedAgo(a.updatedAt)}</span>
           </span>
@@ -566,6 +576,8 @@ function YourApps({ onMakeFrom, apps, recent, openId, onContinue, onOpenApp, onN
           <>
             <Segmented kind="choice" label="Sort apps" value={order} onChange={setOrder}
               items={[{ value: "recent", label: "Recent" }, { value: "name", label: "A–Z" }]} />
+            {/* The list changes under the search field, so the count is said: before, nothing was read out as it got shorter. */}
+            <span class="sr-only" role="status">{query.trim() && list ? (list.length ? `${list.length} of ${all?.length} apps` : `No apps match “${query.trim()}”.`) : ""}</span>
             <AppsSearch value={query} onInput={setQuery} count={all?.length} onPick={() => { const first = list?.[0]; if (first) open(first.id); }} />
           </>
         )}
@@ -577,7 +589,7 @@ function YourApps({ onMakeFrom, apps, recent, openId, onContinue, onOpenApp, onN
           <Skeleton height={56} />
         </div>
       ) : groups.length === 0 ? (
-        <p class="bd-apps-empty muted" role="status">
+        <p class="bd-apps-empty muted">
           No apps match “{query.trim()}”. <Button kind="ghost" size="sm" onClick={() => setQuery("")}>Clear search</Button>
           {onMakeFrom && <Button kind="ghost" size="sm" icon="plus" onClick={() => onMakeFrom(query.trim())}>Make “{query.trim()}”</Button>}
         </p>

@@ -4,6 +4,7 @@
 //
 // A thing whose row is private or hidden is never asked about and never named, also when it became so after the answer. Titles, columns
 // and names are other people's words: one cut line of plain text each.
+import * as MINI from "@mini/types/appIds";
 import { plainName } from "@mini/types/projectNames";
 import type { Got } from "./askApp";
 import { NOTES_APP, TEAMBOARD_APP } from "./crossSearch";
@@ -20,7 +21,7 @@ export const SEGMENTS_MAX = 24;
 
 // ---------------------------------------------------------------- what to ask
 
-export const CANVAS_APP = "dev.mini.canvas", CREATIVE_APP = "dev.mini.creative";
+export const CANVAS_APP = MINI.canvas, CREATIVE_APP = MINI.creative;
 export interface WorkAsk { from: "notes" | "canvas" | "creative"; back: Record<string, string> }
 /** A thing of the project an app is asked about. "Coming up" (homeComing.ts) goes by the same list. */
 export interface AskThing<A> { key: string; title: string; ask: A }

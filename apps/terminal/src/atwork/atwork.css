@@ -1,0 +1,123 @@
+/* Labs: Sessions by what they are doing (parts.tsx, Overview.tsx). Loaded only while the lab is on. The point on a mark is the dot of
+   styles.css with its shapes: round is up, a halo runs, a square failed, a diamond wants the person. */
+.term .wmark { position: relative; flex: none; display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; color: var(--muted); }
+.term .wmark .dot { position: absolute; right: calc(-1 * var(--sp-05)); bottom: calc(-1 * var(--sp-05)); outline: 2px solid var(--wmark-ground, var(--side)); }
+.term .wmark:is([data-state="idle"], [data-state="done"], [data-state="stopped"]) .dot { display: none; }
+.term .wmark:is([data-state="running"], [data-state="up"], [data-state="waiting"], [data-state="failed"]) { color: var(--ink2); }
+/* By the mark's own state wherever it stands: a card and a pane's header are neither a tab nor a row. */
+.term .wmark[data-state="up"] .dot { background: var(--ok); border-radius: var(--r-round); animation: none; box-shadow: none; }
+.term .wmark[data-state="running"] .dot { background: var(--accent); border-radius: var(--r-round); box-shadow: none; animation: term-pulse var(--dur-loop-fast) var(--ease-in-out) infinite; }
+.term .wmark[data-state="failed"] .dot { background: var(--danger); border-radius: 0; animation: none; box-shadow: none; }
+.term .wmark[data-state="waiting"] .dot { background: var(--warn); border-radius: 0; transform: rotate(45deg); animation: none; }
+.term .wmark[data-state="ended"] .dot { box-sizing: border-box; background: var(--wmark-ground, var(--side)); border: var(--bw-md) solid var(--muted); }
+/* A bell rang there while the person was elsewhere. */
+.term .tab.bell .wmark .dot { display: block; background: var(--warn); border-radius: 0; transform: rotate(45deg); animation: none; }
+:root[data-motion="reduced"] .term .wmark .dot { animation: none; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .term .wmark .dot { animation: none; } }
+
+/* Names are words now, not a shell's own title. */
+.term.atwork .tabs .tab { font-family: var(--font); gap: var(--sp-2); }
+
+/* ---- the Sessions list, by project */
+.term .side .head .wall { margin-inline-start: auto; display: inline-flex; }
+.term .side .head .wall .ib { width: var(--icon-hit); height: var(--icon-hit); min-width: var(--icon-hit); min-height: var(--icon-hit); }
+.term .wgroup + .wgroup { margin-top: var(--sp-3); }
+.term .wgroup > h3 { margin: 0; padding: var(--sp-1) var(--sp-2); font-size: var(--fs-meta); font-weight: var(--fw-semibold); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.term .srow.wrow { gap: var(--sp-25); }
+.term .srow.wrow .t b { font-family: var(--font); }
+.term .srow.wrow.waiting .t b { font-weight: var(--fw-semibold); }
+.term .srow.wrow.waiting .t b .sname { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
+.term .srow.wrow .t > span { font-variant-numeric: tabular-nums; }
+.term .wfold { display: flex; align-items: center; gap: var(--sp-25); width: 100%; min-height: var(--hit); padding: 0 var(--sp-2); border: 0; border-radius: var(--c-row-r, var(--r-sm)); background: transparent; color: var(--muted); font: var(--fs-sm) var(--font); text-align: start; cursor: pointer; }
+.term .wfold > svg { width: 16px; }
+.term .wfold:hover { background: var(--hover); color: var(--ink); }
+.term .wfold:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+
+/* ---- the header of a pane in a split. It takes its row from the terminal's own padding, which the fit addon counts. */
+.term .pane-term.has-head { --pane-head: calc(var(--hit-sm) + var(--sp-05)); }
+.term .pane-term.has-head .xterm { isolation: isolate; padding-top: calc(var(--pane-head) + var(--sp-15)); }
+.term .pane-term.has-head .sticky-box { top: var(--pane-head); }
+.term .pane-head-box { position: absolute; z-index: 3; /* style-ok: over the pinned command (2), under the pane's frame (12) */ inset: 0 0 auto; container-type: inline-size; }
+.term .pane-head { --wmark-ground: var(--term-bg); display: flex; align-items: center; gap: var(--sp-2); box-sizing: border-box; height: var(--pane-head); padding: 0 var(--sp-1) 0 var(--sp-3); border-bottom: 1px solid var(--hair); background: var(--term-bg); color: var(--muted); font-size: var(--fs-sm); cursor: default; user-select: none; }
+.term .pane-head[data-on] { --wmark-ground: var(--side); background: var(--side); }
+.term .pane-name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: var(--fw-medium); }
+.term .pane-head[data-on] .pane-name { color: var(--ink); font-weight: var(--fw-semibold); }
+.term .pane-line { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.term .pane-acts { flex: none; display: inline-flex; gap: var(--sp-05); opacity: 0; }
+.term .pane-acts .ib { width: var(--hit-sm); height: var(--hit-sm); min-width: var(--hit-sm); min-height: var(--hit-sm); }
+.term .pane-head:is(:hover, :focus-within) .pane-acts { opacity: 1; }
+/* No hover on a touch screen: the pane in front shows what can be done with it. */
+@media (hover: none), (prefers-contrast: more), (forced-colors: active) { .term .pane-head[data-on] .pane-acts { opacity: 1; } }
+@container (max-width: 300px) { .term .pane-line { display: none; } .term .pane-name { flex: 1; } }
+/* Chat covers its whole pane; the header stays in sight above it. */
+.term .screen:has(.has-head) > [data-chat-view] { box-sizing: border-box; padding-top: calc(var(--hit-sm) + var(--sp-05)); clip-path: inset(calc(var(--hit-sm) + var(--sp-05)) 0 0); }
+.term .screen:has(.has-head) > .findbar { top: calc(var(--hit-sm) + var(--sp-2)); }
+
+/* ---- all sessions at once */
+.term .allsess { position: fixed; inset: 0; z-index: var(--z-dialog-scrim); display: flex; flex-direction: column; background: var(--ground); animation: mini-fade var(--dur-fast) var(--ease); }
+.term .allsess-head { flex: none; display: flex; align-items: center; gap: var(--sp-3); padding: var(--sp-3) var(--sp-3) var(--sp-3) var(--sp-5); border-bottom: 1px solid var(--hair); }
+.term .allsess-head h2 { flex: none; margin: 0; font-size: var(--fs-body); font-weight: var(--fw-semibold); color: var(--ink); }
+.term .allsess-find { position: relative; display: flex; align-items: center; flex: 1; max-width: calc(var(--sp-12) * 8); margin-inline: auto; color: var(--muted); }
+.term .allsess-find > svg { position: absolute; inset-inline-start: var(--sp-25); pointer-events: none; }
+.term .allsess-find .inp { width: 100%; padding-inline-start: var(--sp-8); }
+.term .allsess-body { flex: 1; min-height: 0; overflow: auto; padding: var(--sp-4) var(--sp-5) var(--sp-5); scroll-padding: var(--sp-8) 0 var(--sp-4); }
+.term .allsess-group + .allsess-group { margin-top: var(--sp-5); }
+.term .allsess-name { margin-bottom: var(--sp-2); font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--muted); }
+.term .allsess-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, calc(var(--sp-12) * 5)), 1fr)); gap: var(--sp-4); }
+.term .wcard { --wmark-ground: var(--raised); min-width: 0; display: flex; flex-direction: column; border-radius: var(--r-lg); background: var(--raised); border: 1px solid var(--hair2); overflow: hidden; cursor: pointer; }
+.term .wcard:hover { border-color: var(--hair3); }
+.term .wcard[aria-selected="true"] { border-color: var(--focus-ring); outline: 1px solid var(--focus-ring); }
+.term .wcard-top { display: flex; align-items: center; gap: var(--sp-25); padding: var(--sp-2) var(--sp-3); }
+.term .wcard-top .t { min-width: 0; flex: 1; }
+.term .wcard-top b { font-size: var(--fs-sm); font-weight: var(--fw-medium); color: var(--ink); }
+.term .wcard-top .t > span { font-size: var(--fs-meta); color: var(--muted); font-variant-numeric: tabular-nums; }
+.term .wcard-top :is(b, .t > span) { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.term .tdup { font-variant-numeric: tabular-nums; color: var(--muted); font-weight: var(--fw-regular); }
+.term .wshot { container-type: inline-size; display: flex; flex-direction: column; justify-content: flex-end; aspect-ratio: 16 / 9; overflow: hidden; border-top: 1px solid var(--hair); background: var(--term-bg); }
+/* As wide as the terminal's own row: a letter of the mono font is about 0.6 of its size. */
+/* A screen starts at the top; one with more rows than fit shows its last. */
+.term .wshot pre { flex: none; margin: 0 0 auto; padding: var(--sp-15) var(--sp-2); font: calc((100cqw - var(--sp-4)) / (var(--cols, 80) * .61))/1.3 var(--mono); /* style-ok: a picture, sized to its card */ color: var(--term-ink); white-space: pre; font-variant-ligatures: none; }
+.term .wshot.words pre { margin: 0; padding: var(--sp-2) var(--sp-3); font: var(--fs-micro)/1.45 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; color: var(--ink2); }
+/* What can be done with a card: under the pointer, on the chosen one, and always where nothing hovers. */
+.term .wcard-more { flex: none; display: inline-flex; align-items: center; justify-content: center; width: var(--hit-sm); height: var(--hit-sm); margin-inline-end: calc(-1 * var(--sp-15)); border-radius: var(--r-sm); color: var(--muted); opacity: 0; }
+.term .wcard:is(:hover, [aria-selected="true"]) .wcard-more { opacity: 1; }
+.term .wcard-more:hover { background: var(--hover); color: var(--ink); }
+@media (hover: none), (prefers-contrast: more) { .term .wcard-more { opacity: 1; } }
+.term .wcard[data-chosen] { background: var(--sel); --wmark-ground: transparent; }
+.term .wtick { border-radius: var(--r-round); background: var(--ink); color: var(--raised); }
+.term .wname { flex: 1; min-width: 0; }
+.term .wbranch { font-weight: var(--fw-regular); }
+/* Words in what was printed. */
+.term .wnone { margin: var(--sp-5) 0 0; color: var(--muted); font-size: var(--fs-sm); text-align: center; overflow-wrap: anywhere; }
+.term .wtext { display: flex; align-items: center; gap: var(--sp-25); min-height: var(--hit); margin-top: var(--sp-4); padding: 0 var(--sp-3); border: 1px solid var(--hair2); border-radius: var(--r-md); color: var(--ink2); font-size: var(--fs-sm); cursor: pointer; }
+.term .wnone + .wtext { max-width: calc(var(--sp-12) * 10); margin-inline: auto; }
+.term .wtext > svg { flex: none; color: var(--muted); }
+.term .wtext > b { flex: 1; font-weight: var(--fw-regular); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.term .wtext:hover { background: var(--hover); }
+.term .wtext[aria-selected="true"] { border-color: var(--focus-ring); outline: 1px solid var(--focus-ring); color: var(--ink); }
+.term .wfound { max-width: calc(var(--sp-12) * 20); margin-inline: auto; }
+.term .wfound + .wfound { margin-top: var(--sp-5); }
+.term .wfound-name { --wmark-ground: var(--ground); display: flex; align-items: center; gap: var(--sp-25); padding: 0 var(--sp-3) var(--sp-15); font-size: var(--fs-sm); }
+.term .wfound-name > :is(b, .u) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.term .wfound-name b { flex: 0 1 auto; min-width: 0; font-weight: var(--fw-semibold); color: var(--ink); }
+.term .wfound-name .u { flex: 1 1 0; min-width: 0; color: var(--muted); }
+.term .wfound-name .n { flex: none; color: var(--muted); font-variant-numeric: tabular-nums; }
+.term .wline { padding: var(--sp-1) var(--sp-3); border-radius: var(--r-sm); color: var(--ink2); font: var(--fs-sm)/1.5 var(--mono); white-space: pre; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
+.term .wline:hover { background: var(--hover); }
+.term .wline[aria-selected="true"] { background: var(--sel); color: var(--ink); outline: 1px solid var(--focus-ring); outline-offset: -1px; }
+.term .wline mark { background: color-mix(in srgb, var(--warn) 24%, transparent); color: var(--ink); border-radius: var(--r-2xs); font-weight: var(--fw-semibold); }
+.term .wline.more { display: flex; align-items: center; gap: var(--sp-2); color: var(--muted); font-family: var(--font); }
+.term .wfound-busy { display: flex; align-items: center; justify-content: center; gap: var(--sp-2); padding: var(--sp-4); color: var(--muted); font-size: var(--fs-sm); }
+.term .wbusy { margin: var(--sp-2) 0 0; padding: 0; list-style: none; }
+.term .wbusy li { --wmark-ground: var(--raised); display: flex; align-items: center; gap: var(--sp-25); padding: var(--sp-1) 0; }
+.term .wbusy span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.term .allsess-foot { flex: none; display: flex; align-items: center; justify-content: center; gap: var(--sp-15); padding: var(--sp-15) var(--sp-3); border-top: 1px solid var(--hair); font-size: var(--fs-meta); color: var(--muted); }
+.term .allsess-foot.chosen { justify-content: flex-end; gap: var(--sp-2); padding: var(--sp-2) var(--sp-5); color: var(--ink); font-size: var(--fs-sm); }
+.term .allsess-foot.chosen > span { margin-inline-end: auto; }
+.term .allsess-foot kbd:not(:first-child) { margin-inline-start: var(--sp-3); }
+@media (max-width: 480px) {
+  .term .allsess-head { padding-inline: var(--sp-3); }
+  .term .allsess-body { padding: var(--sp-3); }
+}
+@media (hover: none) { .term .allsess-foot:not(.chosen) { display: none; } }
+@media (forced-colors: active) { .term .wline mark { background: Mark; color: MarkText; } .term :is(.wcard, .wline, .wtext)[aria-selected="true"] { outline: 2px solid Highlight; } }

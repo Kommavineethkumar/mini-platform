@@ -13,19 +13,21 @@ import { type Book, type Sheet, SHEET_LIMITS } from "../core/sheet";
 const SHOWN = 8;
 const n = (x: number) => x.toLocaleString();
 
-export function SheetStep({ file, book, first, words, onMake, onAsk, onClose }: {
+export function SheetStep({ file, book, first, words, handed, onMake, onAsk, onClose }: {
   file: string;
   book: Book;
   first: Sheet;
   /** What the person has in the box, when a model could make the app from it. */
   words?: string;
+  /** A table another app handed over (ui/SeedSheet.tsx): its plan, the app it came from, and the way to say it in words instead. */
+  handed?: { plan: SheetPlan; from: string; onDescribe?: () => void };
   onMake: (plan: SheetPlan, rows: SheetRows) => Promise<void>;
   onAsk?: (ask: string) => void;
   onClose: () => void;
 }) {
   const root = useRef<HTMLElement>(null);
   const [sheet, setSheet] = useState(first);
-  const [plan, setPlan] = useState<SheetPlan>(() => planSheet(first, file));
+  const [plan, setPlan] = useState<SheetPlan>(() => handed?.plan ?? planSheet(first, file));
   const [all, setAll] = useState(false);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | undefined>();
@@ -74,6 +76,7 @@ export function SheetStep({ file, book, first, words, onMake, onAsk, onClose }: 
     none,
     tooBig ? TOO_BIG : "",
     plan.more ? `This sheet has more than ${n(SHEET_LIMITS.rows)} rows. The app gets the first ${n(rows.records.length)}.` : "",
+    plan.of ? `${plan.of === true ? "This table is longer than what came." : `This table has ${n(plan.of)} rows, too many to come at once.`} The app gets the first ${n(rows.records.length)}.` : "",
     plan.wide || columns.length > RECORD_LIMITS.fields ? `An app keeps up to ${RECORD_LIMITS.fields} columns. The ones after that are left out.` : "",
     odd ? `${n(rows.odd.length)} ${rows.odd.length === 1 ? "cell does not fit its column and is" : "cells do not fit their column and are"} left empty. Row ${odd.row}, ${odd.message}` : "",
   ].filter(Boolean);
@@ -83,7 +86,7 @@ export function SheetStep({ file, book, first, words, onMake, onAsk, onClose }: 
       <div class="bd-ready-head">
         <Icon name="columns" size={16} />
         <h3 id="bd-sheet-h" class="ell">{file ? `Make an app from ${file}` : "Make an app from these rows"}</h3>
-        <span class="muted small num">{table.rows.length === 1 ? "1 row" : `${n(table.rows.length)} rows`}</span>
+        <span class="muted small num">{handed && `${handed.from} · `}{table.rows.length === 1 ? "1 row" : `${n(table.rows.length)} rows`}</span>
         <IconButton icon="x" size={14} label="Close" onClick={onClose} />
       </div>
       <div class="bd-sheet-names">
@@ -121,6 +124,7 @@ export function SheetStep({ file, book, first, words, onMake, onAsk, onClose }: 
       <div class="bd-ready-acts bd-sheet-acts">
         <Button kind="primary" busy={busy} disabled={busy || used === 0 || !plan.name.trim() || !plan.one.trim()} onClick={() => { void make(); }}>{busy ? "Making it" : "Make the app"}</Button>
         {words && onAsk && <Button disabled={busy || used === 0} title="The model gets your words and the names and kinds of these columns, never the rows." onClick={() => onAsk(askWith(words, plan))}>Make it from my words</Button>}
+        {handed?.onDescribe && <Button kind="ghost" disabled={busy} title="Your AI model writes the app from your words. It starts without your rows." onClick={handed.onDescribe}>Describe it in words instead</Button>}
         <span class="muted small">{words && onAsk
           ? "From your words, the model gets the names of the columns, never the rows."
           : views.length > 1 ? `You get ${views.slice(0, -1).join(", ")} and ${views.at(-1)}. Your rows stay on this device. The app itself has only the names of the columns and the words of each choice.` : "Your rows stay on this device."}</span>

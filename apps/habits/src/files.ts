@@ -106,10 +106,12 @@ export function readHabitsFile(input: { text: string; habits?: string; loop?: bo
   const table = readTable(input.text), [head = ""] = table.columns;
   if (!table.rows.length || table.columns.length < 2) return null;
   const last = table.rows[table.rows.length - 1];
-  if (last && columnKey(head) === "date" && (last.cells[0] ?? "").trim() === KEPT) return ownFile(table, last.cells, today, newId);
+  if (last && columnKey(head) === "date" && (last.cells[0] ?? "").trim() === KEPT) return ownFile(table, last.cells, input.dayFirst, today, newId);
   if (input.loop) return wide(table, input, today, input.habits === undefined ? undefined : loopHabits(input.habits));
   const at = guessColumns(table.columns, { name: ["habit", "habit name", "task", "task name", "title", "name", "activity"], date: ["date", "entry date", "day", "completed at", "completion date", "timestamp"], status: ["status", "entry type", "state", "completed", "done", "result", "value"] });
-  if (at.name >= 0 && at.date >= 0) return list(table, at, input.dayFirst, today);
+  // A column called "Habit 1" or "Evening task" that holds only marks is a habit of its own, not a column of names.
+  const names = table.rows.slice(0, 50).map((r) => (r.cells[at.name] ?? "").trim()).filter(Boolean);
+  if (at.name >= 0 && at.date >= 0 && !(names.length && names.every((n) => readPlain(n) !== null))) return list(table, at, input.dayFirst, today);
   return wide(table, input, today);
 }
 type Table = ReturnType<typeof readTable>;
@@ -121,8 +123,9 @@ function put(out: HabitsFile, h: FileHabit, day: number, mark: FileMark, today: 
   if (!was || (!was.done && mark.done) || (was.skip && !mark.skip)) h.marks.set(day, mark);
 }
 
-function ownFile(table: Table, kept: readonly string[], today: number, newId: () => string): HabitsFile {
-  const out = empty(), name = namer(), rows = table.rows.slice(0, -1), days = readDays(rows.map((r) => r.cells[0] ?? "")).days;
+function ownFile(table: Table, kept: readonly string[], dayFirst: boolean | undefined, today: number, newId: () => string): HabitsFile {
+  const name = namer(), rows = table.rows.slice(0, -1), { days, unclear, ...read } = readDays(rows.map((r) => r.cells[0] ?? ""), dayFirst);
+  const out: HabitsFile = { ...empty(), dayFirst: read.dayFirst, ...(unclear ? { dayUnclear: unclear } : {}) };
   const dayNumbers = days.map(parseDate);
   table.columns.slice(1).forEach((column, k) => {
     const called = name(unguard(column));

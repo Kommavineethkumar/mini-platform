@@ -114,6 +114,11 @@ it("a countdown added from the catalog asks for its day at once", async () => {
   await press("Add Countdown");
   await vi.waitFor(() => expect(document.querySelector('[role="dialog"] input[type="date"]')).not.toBeNull());
   expect(store.doc.value?.items).toHaveLength(2);
+  // Nothing is wrong yet: an empty day is only said to be missing once Save is pressed.
+  const said = () => document.querySelector('[role="dialog"]')?.textContent ?? "";
+  expect(said()).not.toContain("Day is needed.");
+  await press("Save");
+  expect(said()).toContain("Day is needed.");
   await act(async () => { modal.value = null; });
   store.dispose();
 });

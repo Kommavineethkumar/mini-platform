@@ -6,19 +6,26 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .bills { box-sizing: border-box; height: 100%; overflow: auto; background: var(--ground); color: var(--ink); font-size: var(--fs-body); }
 .bills p, .bills h2, .bills h3, .bills dl { margin: 0; }
 .bills ul { margin: 0; padding: 0; list-style: none; }
-.bi-main { display: flex; flex-direction: column; gap: var(--sp-4); box-sizing: border-box; width: 100%; max-width: 720px; min-height: 100%; margin: 0 auto; padding: var(--sp-5) var(--sp-4) var(--sp-8); }
+.bi-main { display: flex; flex-direction: column; gap: var(--sp-4); box-sizing: border-box; width: 100%; max-width: 720px; min-height: 100%; margin: 0 auto; padding: var(--sp-5) var(--sp-4) calc(var(--sp-10) + var(--bottom-inset)); }
 .bi-main > * { flex-shrink: 0; }
+/* An empty tab, or a list that could not be read, says so in the middle of the room it has. */
+.bills:has(> .mini-empty-panel) { display: flex; flex-direction: column; }
+.bi-main > div:has(> .mini-empty-panel) { flex: 1; display: flex; flex-direction: column; }
 .bills[data-beside] { display: grid; grid-template-columns: minmax(0, 640px) minmax(320px, 400px); justify-content: center; overflow: hidden; }
 .bills[data-beside] > .bi-main, .bi-beside { min-height: 0; height: 100%; overflow: auto; }
 
 /* ---------------------------------------------------------------- head */
+/* The buttons stand on the title's line, also when the title wraps, and go under it together. */
 .bi-head { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--sp-2); }
-.bi-sum { flex: 1 1 200px; min-width: 0; display: grid; gap: var(--sp-05); }
+.bi-head-acts { display: flex; align-items: center; gap: var(--sp-2); margin-inline-start: auto; }
+.bi-sum { flex: 1 1 calc(var(--fs-head) * 7.5); overflow-wrap: anywhere; min-width: 0; display: grid; gap: var(--sp-05); padding-top: max(0px, calc((var(--hit) - var(--fs-head) * var(--lh-tight)) / 2)); }
+.bi-sum > .muted { font-size: var(--fs-sm); }
 .bi-to-come { font-size: var(--fs-head); font-weight: var(--fw-semibold); line-height: var(--lh-tight); letter-spacing: var(--track-head); text-wrap: balance; }
+.bi-over-limit { color: var(--warn-ink); font-weight: var(--fw-medium); }
 .bi-first { display: flex; flex-direction: column; align-items: center; gap: var(--sp-4); font-size: var(--fs-sm); text-align: center; }
 .bi-starters { justify-content: center; }
+.bi-line { display: flex; flex-direction: column; gap: var(--sp-2); }
 .bi-first > .bi-line { width: 100%; max-width: 440px; }
-.bi-line { display: grid; gap: var(--sp-2); }
 .bi-line-row { display: flex; align-items: center; gap: var(--sp-2); }
 .bi-line-row > .inp { flex: 1; min-width: 0; }
 .bi-line-says { min-height: 1.5em; color: var(--muted); font-size: var(--fs-sm); text-align: start; overflow-wrap: anywhere; }
@@ -36,10 +43,16 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .bi-card > :not(:first-child) { border-top: 1px solid var(--hair-0); }
 .bi-card .mini-lr, .bi-card .mini-lr-main { border-radius: 0; }
 .bi-card .mini-lr-main { padding-block: var(--sp-2); }
+/* The ring of the row the keyboard is on follows the corners of its card. */
+.bi-card > li:first-child :is(.mini-lr, .mini-lr-main) { border-start-start-radius: var(--c-card-r, var(--r-lg)); border-start-end-radius: var(--c-card-r, var(--r-lg)); }
+.bi-card > li:last-child :is(.mini-lr, .mini-lr-main) { border-end-start-radius: var(--c-card-r, var(--r-lg)); border-end-end-radius: var(--c-card-r, var(--r-lg)); }
 /* The amounts stand in one line at the end of every row, and Paid never waits for a hover. The row's button reaches under them. */
 .bi-card .mini-lr[data-actions] { position: relative; padding-inline-end: var(--sp-3); }
 .bi-card .mini-lr-actions { gap: var(--sp-3); opacity: 1; }
 .bi-card .mini-lr[data-actions] > .mini-lr-main::after { content: ""; position: absolute; inset: 0; }
+/* So its ring goes round the whole row, amount included. */
+.bi-card .mini-lr[data-actions] > .mini-lr-main:focus-visible { outline: none; }
+.bi-card .mini-lr[data-actions] > .mini-lr-main:focus-visible::after { border-radius: inherit; outline: var(--bw-strong) solid var(--focus-ring); outline-offset: calc(-1 * var(--bw-strong)); }
 .bi-card .mini-lr-actions > [data-col] { position: relative; }
 /* A narrow pane breaks the line between two facts, and inside one only when it is wider than the row. */
 .bi-fact { display: inline-block; max-width: 100%; }
@@ -54,9 +67,12 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 :root[data-motion="reduced"] .btn.bi-did svg { animation-name: mini-fade; }
 @media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .btn.bi-did svg { animation-name: mini-fade; } }
 .bi-decide { display: flex; flex-wrap: wrap; align-items: center; }
+.bi-decide:has(> .mini-lr[data-selected]) { background: var(--c-row-sel-c, var(--sel)); }
+.bi-decide > .mini-lr[data-selected][data-interactive]:is(*, :hover) { background: transparent; }
 .bi-decide > .mini-lr { flex: 1 1 260px; width: auto; }
 .bi-decide-acts { display: flex; flex-wrap: wrap; gap: var(--sp-2); padding: var(--sp-2) var(--sp-3); }
-.bi-over > .mini-disc-body { padding-inline: 0; }
+.bi-over > .mini-disc-head { color: var(--muted); }
+.bi-over > .mini-disc-body { padding: var(--sp-1) 0 0; }
 
 /* ---------------------------------------------------------------- bars */
 .bi-say { font-size: var(--fs-title); text-wrap: pretty; }
@@ -67,7 +83,7 @@ button.bi-bar:hover { background: var(--c-row-hov-c, var(--hover)); }
 .bi-bar-name { min-width: 0; overflow-wrap: anywhere; }
 .bi-bar[aria-expanded="true"] .bi-bar-name { font-weight: var(--fw-semibold); }
 .bi-bar[aria-expanded="true"] .bi-bar-name .muted { font-weight: var(--fw-regular); }
-.bi-track { grid-column: 1 / -1; display: block; height: 4px; }
+.bi-track { grid-column: 1 / -1; display: block; height: 6px; border-radius: var(--r-pill); background: var(--fill2); overflow: hidden; }
 .bi-track > span { display: block; min-width: 3px; height: 100%; border-radius: var(--r-pill); background: color-mix(in srgb, var(--accent) 62%, var(--ground)); }
 .bi-track[data-strong] > span { background: var(--accent); }
 .bi-inside { margin-block: var(--sp-1) var(--sp-3); }
@@ -79,18 +95,23 @@ button.bi-bar:hover { background: var(--c-row-hov-c, var(--hover)); }
 .bi-beside:focus-visible > .bi-beside-card { outline: 2px solid var(--focus-ring); }
 .bi-beside-head { display: flex; align-items: flex-start; gap: var(--sp-2); padding-bottom: var(--sp-2); }
 .bi-beside-head h2 { flex: 1; min-width: 0; font-size: var(--fs-head); font-weight: var(--fw-semibold); line-height: var(--lh-tight); letter-spacing: var(--track-head); overflow-wrap: anywhere; }
-.bi-page { display: flex; flex-direction: column; gap: var(--sp-4); }
+.bi-page { position: relative; display: flex; flex-direction: column; gap: var(--sp-4); }
 .bi-top { display: grid; gap: var(--sp-1); }
 .bi-price-now b { font-size: var(--fs-head); font-weight: var(--fw-semibold); letter-spacing: var(--track-head); font-variant-numeric: tabular-nums; }
 .bi-acts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
-.bi-grow { flex: 1; }
+/* "More" keeps the end of the first line, also when the buttons before it need a second one. */
+.bi-acts:has(> .mini-ib) { position: relative; padding-inline-end: calc(var(--icon-hit) + var(--sp-2)); }
+.bi-acts > .mini-ib { position: absolute; inset-inline-end: 0; top: calc((var(--hit) - var(--icon-hit)) / 2); }
+/* With no button before it, it stands beside the price instead of on a line of its own. */
+.bi-acts:not(:has(> .btn)) { position: absolute; inset-inline-end: 0; top: 0; }
+.bi-top:has(~ .bi-acts:not(:has(> .btn))) { padding-inline-end: calc(var(--icon-hit) + var(--sp-2)); }
 .bi-new-price { display: grid; gap: var(--sp-2); padding: var(--sp-3); border-radius: var(--r-md); background: var(--fill2); }
 .bills .bi-new-price h3 { font-size: var(--fs-title); font-weight: var(--fw-semibold); text-wrap: balance; }
 .bi-stuck { color: var(--ink2); }
 .bi-page-links { display: flex; flex-wrap: wrap; gap: var(--sp-1) var(--sp-4); }
 .bi-page section > p + p, .bi-page section > .btn { margin-top: var(--sp-1); }
 .bi-facts { display: grid; gap: var(--sp-15); }
-.bi-facts > div { display: grid; grid-template-columns: 8em 1fr; gap: var(--sp-2); }
+.bi-facts > div { display: grid; grid-template-columns: 9em 1fr; gap: var(--sp-2); }
 .bi-facts dt { color: var(--muted); }
 .bi-facts dd { margin: 0; overflow-wrap: anywhere; }
 .bi-note { white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
@@ -99,23 +120,29 @@ button.bi-bar:hover { background: var(--c-row-hov-c, var(--hover)); }
 .bi-past .mini-lr-title { font-weight: var(--fw-regular); }
 
 /* ---------------------------------------------------------------- forms */
-.bi-form { display: flex; flex-direction: column; gap: var(--sp-4); }
+/* A grid, because WebKit gives a group of choices in a flex column the height of its label twice. */
+.bi-form { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-4); }
 /* The fold's own padding goes outside, so it and its fields line up with the others. */
 .bi-form > .mini-disc { margin-inline: calc(-1 * var(--sp-2)); }
 .bi-field { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; margin: 0; padding: 0; border: 0; }
 .bi-field > legend.lbl { padding: 0 0 var(--sp-15); margin: 0; }
-:is(.bi-field, .bi-form) > .mini-seg { align-self: flex-start; }
+:is(.bi-field, .bi-form) > .mini-seg { align-self: flex-start; justify-self: start; }
 .bi-price > .hint { margin: 0; }
 .bi-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: var(--sp-3); }
 .bi-every { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
+/* With a finger the two steps are wider, and the number keeps its room beside them. */
+.bi-every > :has(.mini-num) { min-width: calc(var(--hit-sm) * 2 + var(--sp-10)); }
 @media (max-width: 479px) { .bi-cost { min-width: 0; } }
+/* In a very narrow pane "Paid" goes under the amount, so the name keeps its room. */
+@media (max-width: 359.98px) { .bi-card .mini-lr-actions { flex-direction: column-reverse; align-items: flex-end; gap: var(--sp-1); padding-block: var(--sp-15); } }
 @media (forced-colors: active) {
+  .bi-card, .bi-beside-card { border: 1px solid CanvasText; }
   .bi-track > span, .bi-track[data-strong] > span { background: CanvasText; forced-color-adjust: none; }
 }
 
 /* ---------------------------------------------------------------- the team's */
 .bi-tab { display: inline-flex; align-items: center; gap: var(--sp-15); }
-.bi-team { display: grid; gap: var(--sp-3); }
+.bi-team, .bi-many { display: grid; gap: var(--sp-3); }
 /* With nothing in it yet the team's tab says so in the middle of the page, like the first tab does. */
 .bi-main > :has(> .mini-empty-panel) { display: flex; flex: 1; flex-direction: column; }
 .bi-which { margin-block-end: var(--sp-2); }

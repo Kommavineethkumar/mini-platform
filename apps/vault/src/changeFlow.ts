@@ -140,7 +140,7 @@ export class Change {
     try { now = (await this.host.read())?.find(item => item.id === this.login.id); } catch { /* said below */ } finally { this.busy = null; this.changed(); }
     if (this.over) return;
     if (now?.updatedAt === undefined || now.updatedAt <= (this.login.updatedAt ?? Number.POSITIVE_INFINITY)) {
-      this.set({ problem: `Vault sees no change to ${this.login.name} yet. Save the new password on it in Settings, Vault first.` });
+      this.set({ problem: `Vault sees no change to ${this.login.name} yet. Save the new password on it in Settings › Privacy and security › Vault first.` });
       return;
     }
     await this.finish();

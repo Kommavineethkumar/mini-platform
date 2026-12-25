@@ -38,14 +38,24 @@ export const AROUND = 10;
 // ---------------------------------------------------------------- likeness
 
 const SAY_NOTHING = new Set("the and for with from paid pay payment bill bills share part cost costs split money month monthly".split(" "));
-const wordsOf = (text: string): string[] => text.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((w) => w.length > 2 && !SAY_NOTHING.has(w));
+/** A month with many bills and shared costs compares the same few names and days again and again. */
+function keeping<T>(make: (text: string) => T): (text: string) => T {
+  const kept = new Map<string, T>();
+  return (text) => {
+    let made = kept.get(text);
+    if (made === undefined) { if (kept.size > 5000) kept.clear(); made = make(text); kept.set(text, made); }
+    return made;
+  };
+}
+const wordsOf = keeping((text) => text.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((w) => w.length > 2 && !SAY_NOTHING.has(w)));
 /** Whether two names have a word in common: the same one, or one that starts the other, like "electric" and "electricity". */
 export function alike(a: string, b: string): boolean {
   const one = wordsOf(a), two = wordsOf(b);
   if (!one.length || !two.length) return a.trim().toLowerCase() === b.trim().toLowerCase() && !!a.trim();
   return one.some((x) => two.some((y) => x === y || (Math.min(x.length, y.length) > 3 && (x.startsWith(y) || y.startsWith(x)))));
 }
-const apart = (a: string, b: string): number => Math.abs(dayCount(a) - dayCount(b));
+const countOf = keeping(dayCount);
+const apart = (a: string, b: string): number => Math.abs(countOf(a) - countOf(b));
 
 /** Pairs the two lists one to one, the best fit first. `gap` answers how far apart two are, lower is better, or null. */
 function pair<A, B>(as: readonly A[], bs: readonly B[], gap: (a: A, b: B) => number | null): Map<A, B> {
@@ -74,8 +84,10 @@ export function join({ month, today, entries, bills, shared }: Given): Joined {
   const billDays = (p: BillPayment, e: Entry): number => Math.min(apart(p.day, e.date), apart(p.date, e.date));
   const loose = bills.filter((p) => !linked(p));
   const billOf = pair(loose, spentOnes, (p, e) => {
-    const days = billDays(p, e), same = e.amount === p.amount, words = alike(textOf(e), p.name);
+    const days = billDays(p, e), same = e.amount === p.amount;
     if (days > (p.state === "paid" ? NEAR : NEAR_WAITING) || (p.state !== "paid" && e.date > today)) return null;
+    if (!same && !p.estimated) return null;
+    const words = alike(textOf(e), p.name);
     // An estimate is not what was paid: then the words decide, with an amount that could be it.
     if (!(same && (words || e.cat === "bills")) && !(p.estimated && words && e.amount < p.amount * 2 && e.amount * 2 > p.amount)) return null;
     return days + (words ? 0 : 20) + (same ? 0 : 40);
@@ -93,14 +105,16 @@ export function join({ month, today, entries, bills, shared }: Given): Joined {
   const outlayDays = (o: Outlay, day: string): number => Math.min(...[o.entry?.date, o.bill?.day, o.bill?.date].flatMap((d) => (d ? [apart(d, day)] : [])));
   const textIn = (o: Outlay): string => `${o.entry ? textOf(o.entry) : ""} ${o.bill?.name ?? ""}`;
   const wholeOf = pair(costs.filter((c) => c.paid > 0), outlays, (c, o) => {
+    if (amountOf(o) !== c.paid) return null;
     const days = outlayDays(o, c.date);
-    return amountOf(o) === c.paid && days <= NEAR && alike(textIn(o), c.what) ? days : null;
+    return days <= NEAR && alike(textIn(o), c.what) ? days : null;
   });
   const whole = new Set(wholeOf.values());
   // Someone else paid, or the person wrote down only their part by hand.
   const partOf = pair(costs.filter((c) => !fromShared.has(c.id) && !wholeOf.has(c)), outlays.filter((o) => o.entry && !o.bill && !whole.has(o)), (c, o) => {
+    if (amountOf(o) !== c.part) return null;
     const days = outlayDays(o, c.date);
-    return amountOf(o) === c.part && days <= NEAR && alike(textIn(o), c.what) ? days : null;
+    return days <= NEAR && alike(textIn(o), c.what) ? days : null;
   });
   const used = new Set<Entry>([...billFor.keys(), ...[...wholeOf.values(), ...partOf.values()].flatMap((o) => (o.entry ? [o.entry] : []))]);
 

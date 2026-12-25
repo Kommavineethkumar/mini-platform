@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { Rule } from "@mini/types";
 import { getSetting, withSetting, asMode } from "../settings/core";
 import { ACTOR_KINDS, draftOf, emptyDraft, isOrgRule, normalise, orderRules, ruleSource, scopeText, validateRule } from "../settings/rules";
-import { connectBody, normalisePortalUrl, parseInvite, validateConnect, type ConnectForm } from "../settings/accountsLogic";
+import { connectBody, inviteFields, normalisePortalUrl, parseInvite, validateConnect, type ConnectForm } from "../settings/accountsLogic";
 import { modelOptions, parseModels, providerBody, validateProvider, ROUTING_TASKS } from "../settings/modelsLogic";
 import { emptyItem, filterItems, itemBody, mask, revealedFields, validateItem } from "../settings/vaultLogic";
 import { folderError, teamFolderRows, validateWorkspace } from "../settings/workspacesLogic";
@@ -81,6 +81,27 @@ describe("accounts", () => {
     expect(parseInvite("abcdefghijklmnop1234")).toEqual({ token: "abcdefghijklmnop1234" });
     expect(parseInvite("")).toBeUndefined();
     expect(parseInvite("not a link")).toBeUndefined();
+  });
+  it("finds the invite in the whole message it came in", () => {
+    const link = { portalUrl: "https://acme.mini.host", token: "abc123def456ghi789" };
+    expect(parseInvite("Join Acme in Mini: https://acme.mini.host/join?token=abc123def456ghi789\n\nThe link is only for you.")).toEqual(link);
+    // In brackets, at the end of a sentence, and after another link.
+    expect(parseInvite("See https://acme.example/about#team, then come in (https://acme.mini.host/join?token=abc123def456ghi789).")).toEqual(link);
+    // Where the portal gives only a code, with the address or without it, on lines of its own or all on one.
+    const code = "uFfR0iiafluubZjR_3Y_P6t5qYJfUPpoQtbKt-vfDC4";
+    expect(parseInvite(`Join Acme in Mini.\n\nPortal address: https://portal.acme.test\nInvite code: ${code}\n\nThe code is only for you.`)).toEqual({ portalUrl: "https://portal.acme.test", token: code });
+    expect(parseInvite(`Your code is ${code}.`)).toEqual({ token: code });
+    // Nothing is guessed from words alone, or when two could be meant.
+    expect(parseInvite("Come and join us, internationalisation2026 is what we do")).toBeUndefined();
+    expect(parseInvite(`${code} or ${code}2`)).toBeUndefined();
+    expect(parseInvite("Read https://acme.example/pricing#plans first")).toBeUndefined();
+  });
+  it("keeps only the invite of a pasted message in the field, and its address in the next one", () => {
+    const code = "uFfR0iiafluubZjR_3Y_P6t5qYJfUPpoQtbKt-vfDC4", link = "https://acme.mini.host/join?token=abc123def456ghi789";
+    expect(inviteFields(`Join Acme in Mini: ${link}\n\nThe link is only for you.`)).toEqual({ invite: link, portal: "https://acme.mini.host" });
+    expect(inviteFields(`Portal address: http://127.0.0.1:36087 Invite code: ${code}`)).toEqual({ invite: code, portal: "http://127.0.0.1:36087" });
+    // What a person types stays as typed, and never empties the address beside it.
+    for (const typed of ["", " ", "abc 1", `${code} `, "come in"]) expect(inviteFields(typed)).toEqual({ invite: typed });
   });
   it("normalises portal addresses", () => {
     expect(normalisePortalUrl("acme.mini.host")).toBe("https://acme.mini.host");

@@ -1,14 +1,15 @@
 // The dishes: a search, their tags, and one row for each.
-import { Button, Chip, ChipGroup, EmptyPanel, Field, ListRow, useAutoChunk, useListMotion } from "@mini/kit";
+import { Button, Chip, ChipGroup, EmptyPanel, SearchField, ListRow, useAutoChunk, useListMotion } from "@mini/kit";
 import { useMemo, useRef, useState } from "preact/hooks";
 import { aboutRow } from "./answers";
 import type { Desk } from "./api";
 import { type DishRow, findDishes, flat } from "./dish";
 import { FirstWeek } from "./FirstWeek";
 import type { FirstDish } from "./firstDinners";
+import { type Look, useShownBefore } from "./look";
 import { useScrolledOn } from "./motion";
 import { Dots, More, type MoreItem, Words } from "./parts";
-import { moveRows } from "./rowStops";
+import { moveRows } from "@mini/kit/src/rowStops";
 import { counted } from "./sentences";
 
 /** From this many dishes on, there is a search box. */
@@ -26,17 +27,20 @@ function dishMenu(d: DishRow, desk: Desk): MoreItem[] {
   ];
 }
 
-export function DishesPage({ dishes, tags, desk, asked, onAdd, onPlanWeek }: {
+export function DishesPage({ dishes, tags, desk, asked, onAdd, onPlanWeek, look }: {
   dishes: DishRow[]; tags: { name: string; count: number }[]; desk: Desk; onAdd: (paste: boolean) => void;
   /** How often Mini asked for the first step, and the first week made from the dishes that were ticked. */
   asked: number; onPlanWeek: (picks: FirstDish[], people: number) => Promise<void>;
+  /** The list as it was left, kept up to date for the way back. */
+  look?: Look;
 }) {
-  const [query, setQuery] = useState(""), [chosen, setChosen] = useState<string | null>(null), [allTags, setAllTags] = useState(false);
+  const [query, setQuery] = useState(look?.query ?? ""), [chosen, setChosen] = useState<string | null>(look?.tag ?? null), [allTags, setAllTags] = useState(look?.allTags ?? false);
   const search = useRef<HTMLDivElement>(null), list = useRef<HTMLUListElement>(null);
   // The last dish with a tag may be deleted or changed while the tag is chosen.
   const tag = chosen !== null && tags.some((t) => flat(t.name) === flat(chosen)) ? chosen : null;
   const found = useMemo(() => findDishes(dishes, query, tag), [dishes, query, tag]);
-  const chunk = useAutoChunk(found.length, { resetKey: `${query}|${tag}` });
+  const chunk = useAutoChunk(found.length, { resetKey: `${query}|${tag}`, minShown: useShownBefore(look, `${query}|${tag}`) });
+  if (look) Object.assign(look, { query, tag, allTags, shown: chunk.shown });
   useListMotion(list, found.slice(0, chunk.shown).map((d) => d.id), { view: tag ?? "", still: useScrolledOn(found.length, chunk.shown) });
   const narrowed = query.trim() !== "" || tag !== null;
 
@@ -46,14 +50,14 @@ export function DishesPage({ dishes, tags, desk, asked, onAdd, onPlanWeek }: {
     <>
       <header class="head">
         <h1>{narrowed ? `${counted(found.length, "dish", "dishes")} found` : counted(dishes.length, "dish", "dishes")}</h1>
-        <Button kind="primary" icon="plus" onClick={() => onAdd(false)}>Add dish</Button>
+        <span class="top-acts"><Button kind="primary" icon="plus" onClick={() => onAdd(false)}>Add dish</Button>
         <More label="More" items={[
           { label: "Paste a whole recipe", icon: "copy", onSelect: () => onAdd(true) }, { label: "Import", icon: "upload", onSelect: desk.bringIn }, { label: "Export", icon: "download", onSelect: () => desk.takeOut() },
-        ]} />
+        ]} /></span>
       </header>
       {(dishes.length >= SEARCH_FROM || tags.length > 0) && (
         <div class="finders" ref={search}>
-          {(dishes.length >= SEARCH_FROM || query) && <Field icon="search" type="search" ariaLabel="Search by name, ingredient or tag" placeholder="Search by name, ingredient or tag" value={query} onInput={setQuery} />}
+          {(dishes.length >= SEARCH_FROM || query) && <SearchField label="Search by name, ingredient or tag" value={query} onInput={setQuery} />}
           {tags.length > 0 && (
             <ChipGroup label="Tags">
               {shownTags.map((t) => <Chip key={t.name} pressed={t.name === tag} count={t.count} onClick={() => setChosen(t.name === tag ? null : t.name)}>{t.name}</Chip>)}
@@ -69,7 +73,7 @@ export function DishesPage({ dishes, tags, desk, asked, onAdd, onPlanWeek }: {
       <ul ref={list} class="rows" role="list" aria-label="Dishes" onKeyDown={moveRows}>
         {found.slice(0, chunk.shown).map((d) => (
           <li key={d.id} data-flip-key={d.id}>
-            <ListRow size="lg" title={<Words>{d.name}</Words>} tip={d.name} sub={<Dots text={aboutRow(d)} />} data-dish={d.id} data-col="open" onClick={() => desk.openDish(d.id)} actions={<span data-col="menu"><More label={`More for ${d.name}`} items={dishMenu(d, desk)} /></span>} />
+            <ListRow size="lg" wrap title={<Words>{d.name}</Words>} tip={d.name} sub={<Dots text={aboutRow(d)} />} data-dish={d.id} data-col="open" onClick={() => desk.openDish(d.id)} actions={<span data-col="menu"><More label={`More for ${d.name}`} items={dishMenu(d, desk)} /></span>} />
           </li>
         ))}
       </ul>

@@ -16,7 +16,7 @@ export function feedbackDraftKey(room: FeedbackRoom, author: string, target: str
 const removedDraftPageSize = 24;
 
 export function frameDraftPrefix(room: FeedbackRoom, author: string): string {
-  return feedbackDraftPrefix + JSON.stringify([room.scope.key, author, room.name]).slice(0, -1) + ",";
+  return `${feedbackDraftPrefix + JSON.stringify([room.scope.key, author, room.name]).slice(0, -1)},`;
 }
 
 export interface RemovedFrameDrafts {
@@ -33,7 +33,7 @@ export async function readRemovedFrameDrafts(
     if (!key.startsWith(prefix)) return [];
     const encoded = key.slice(prefix.length);
     let parts: unknown;
-    try { parts = JSON.parse("[" + encoded) as unknown; } catch { return []; }
+    try { parts = JSON.parse(`[${encoded}`) as unknown; } catch { return []; }
     if (!Array.isArray(parts) || parts.length !== 1 || !isShapeId(parts[0]) || frameExists(parts[0])) return [];
     return [{ frame: parts[0], key }];
   });

@@ -1,4 +1,4 @@
-// Look again (Labs) on the way back to a place (browse.html#look-again with sidebar.html#places, queue rows 7 and 12). Going back to
+// Look again on the way back to a place (browse.html#look-again with sidebar.html#places, queue rows 7 and 12). Going back to
 // a pinned tab's place ("Back to …" in its menu, the pin in its tile's corner, a press in Places) loads the page it was pinned on.
 // When Look again kept an earlier reading of that page, this waits for the reading after that load (src/lookAgain.ts noteLoaded,
 // the same reading every visit gets) and says what it found where the change chip stands: "Changed since you were here: 2

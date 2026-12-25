@@ -4,6 +4,10 @@
 // `browser.watch.events.v1` still finds it. To make something else happen on a match (a recipe, a row in a table, a tab that comes
 // back), add a sink here, in a file of its own. A sink gets the page's own words as data and must treat them so.
 import { cut, hostName } from "./core/page";
+import { answerNotice } from "../pageAnswer/core/answer";
+import { showAnswer } from "../pageAnswer/show";
+import { goesOn } from "./core/rule";
+import { foundWords } from "./posts/words";
 import { shopNotice } from "./core/shop";
 import { troubleNotice } from "./core/trouble";
 import type { Watch, WatchEvent } from "./core/types";
@@ -22,10 +26,12 @@ const BROWSER = "dev.mini.browser", SINK_MS = 5000;
 export function noticeText(e: WatchEvent, w: Pick<Watch, "rule">): string {
   const page = cut(e.watch.title || hostName(e.watch.url), 60), name = e.watch.part ? `${cut(e.watch.part, 40)} on ${page}` : page, quote = e.quote ? `“${cut(e.quote.replace(/[“”]/g, '"'), 90)}”` : "";
   if (w.rule.kind === "says") return w.rule.not ? `${name} no longer says “${w.rule.words}”.` : `${name} now says ${quote || `“${w.rule.words}”`}.`;
+  if (w.rule.kind === "answer") return answerNotice(e.watch.ask, name, e.answer);
+  if (e.posts) return `${name}: ${foundWords(e.posts, e.watch.ask)}.`;
   const was = e.watch.part && e.gone?.length === 1 && e.added?.length === 1 ? e.gone[0] : undefined;
-  if (w.rule.kind === "change" && was && quote && was.length <= 60) return `${name} changed from “${was.replace(/[“”]/g, '"')}” to ${quote}.`;
+  if (goesOn(w.rule) && was && quote && was.length <= 60) return `${name} changed from “${was.replace(/[“”]/g, '"')}” to ${quote}.`;
   if (w.rule.kind === "price" || w.rule.kind === "stock") return shopNotice(name, w.rule, e.price);
-  if (w.rule.kind === "change") return quote ? `${name} changed: ${quote}` : `${name} changed.`;
+  if (goesOn(w.rule)) return quote ? `${name} changed: ${quote}` : `${name} changed.`;
   return quote ? `${name}: ${quote}` : `${name} has what you were waiting for.`;
 }
 
@@ -49,7 +55,7 @@ export async function isActionOf(ctx: TellCtx, action: string, appId: string): P
   return !!list?.some((a) => a.id === action && a.appId === appId);
 }
 
-export const SINKS: readonly Sink[] = [callMaker, startRecipes];
+export const SINKS: readonly Sink[] = [callMaker, showAnswer, startRecipes];
 
 export async function tellSinks(ctx: TellCtx, events: readonly WatchEvent[], watch: Watch, sinks: readonly Sink[] = SINKS): Promise<void> {
   for (const event of events) for (const sink of sinks) {

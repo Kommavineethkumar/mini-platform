@@ -62,7 +62,7 @@ it("opens no page while the switch is off, and none in sight while Mini is locke
   expect(root.querySelector("iframe")!.hasAttribute("data-hidden")).toBe(true);
   act(() => { labPieces.value = false; });
   expect(root.querySelector("iframe")).toBeNull();
-  expect(root.textContent).toContain("off in Settings, Labs");
+  expect(root.textContent).toContain("off in Settings › Advanced › Labs");
 });
 it("has a sidebar section only when the switch is on and there is a piece", () => {
   show(h(SidebarPieces, {}));

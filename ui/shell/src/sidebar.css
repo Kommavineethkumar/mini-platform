@@ -98,9 +98,11 @@
 .ctx-btn { border: 0; background: transparent; min-height: var(--hit-sm, 24px); padding: 3px var(--sp-15); border-radius: var(--r-sm); display: flex; align-items: center; gap: 5px; font-weight: var(--fw-semibold); font-size: var(--fs-body); min-width: 0; color: var(--sb-label); }
 .ctx-btn:hover { background: var(--sb-fill2); }
 .ctx-btn .t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ctx-btn .ws-mosaic { margin-right: var(--sp-05); }
+/* In a project: its name, and the workspace it is in after it. The workspace gives way first. */
+.ctx-in { flex: 0 9 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--sb-label2); font-weight: var(--fw-regular); }
 /* A workspace's mosaic badge (frame/sidebar/WorkspaceMosaic.tsx): 14 px of dithered pixels, kept crisp when scaled. */
 .ws-mosaic { display: block; width: 14px; height: 14px; flex: none; border-radius: var(--r-xs); image-rendering: pixelated; image-rendering: crisp-edges; outline: 1px solid var(--ns-glass-border, rgba(0, 0, 0, .09)); outline-offset: -1px; }
+.ctx-btn .ws-mosaic { margin-right: var(--sp-05); }
 /* An organisation's logo or colour (frame/sidebar/TeamMark.tsx), the size and corners of a mosaic. */
 .team-mark { display: block; flex: none; object-fit: contain; border-radius: var(--r-xs); }
 span.team-mark { outline: 1px solid var(--ns-glass-border, rgba(0, 0, 0, .09)); outline-offset: -1px; }
@@ -114,6 +116,9 @@ span.team-mark { outline: 1px solid var(--ns-glass-border, rgba(0, 0, 0, .09)); 
 .search-pill { min-height: max(36px, var(--row, 28px)); border-radius: min(var(--c-field-r, var(--r-md)), 16px); background: transparent; border: 0; box-shadow: none; display: flex; align-items: center; gap: var(--sp-2); padding: 0 var(--sp-2) 0 var(--sp-25); color: var(--sb-label3); width: 100%; text-align: left; transition: background-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease); }
 .search-pill:hover { background: var(--sb-fill2); }
 .search-pill .t { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--sb-label2); font-size: var(--fs-body); font-weight: var(--fw-regular); }
+/* The shortcut shows under the pointer; until then it leaves its room to the words, which larger text needs. */
+.search-pill { position: relative; }
+:root[data-pointer="fine"] .search-pill:not(:hover, :focus-within) .kbd { position: absolute; inset-inline-end: var(--sp-2); }
 .search-pill .kbd { font-size: var(--fs-meta); color: var(--sb-label3); box-shadow: inset 0 0 0 1px var(--sb-sep); border-radius: var(--r-xs); padding: 0 var(--sp-1); line-height: calc(16px * var(--text-scale, 1)); }
 
 /* favourites (Arc): pinned entries, then apps */
@@ -205,6 +210,7 @@ span.team-mark { outline: 1px solid var(--ns-glass-border, rgba(0, 0, 0, .09)); 
 .sb-run[data-run="stopped"] { color: var(--warn-ink); }
 :root[data-motion="reduced"] .sb-run .mini-spin { border-top-color: var(--sb-label) !important; }
 @media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .sb-run .mini-spin { border-top-color: var(--sb-label) !important; } }
+@media (forced-colors: active) { .sb-run .mini-spin { border-color: GrayText; border-top-color: Highlight !important; } }
 /* On an app's icon the mark stands in the lower corner, on the sidebar's own colour, clear of the update badge above it. */
 .app-run { position: absolute; right: 0; bottom: 0; display: flex; border-radius: var(--r-round); background: var(--sb-ring, var(--bg)); pointer-events: none; }
 .sb-item.dim .sb-fw { opacity: .8; }
@@ -277,13 +283,15 @@ span.team-mark { outline: 1px solid var(--ns-glass-border, rgba(0, 0, 0, .09)); 
 .sb-dayh .d1 { font-size: var(--fs-title); font-weight: var(--fw-semibold); letter-spacing: var(--track-title); line-height: var(--lh-tight); }
 .sb-dayh .d2 { font-size: var(--fs-meta); color: var(--sb-label2); margin-top: 1px; }
 /* Not a grid: an hour can hold hundreds of rows, and WebKit lays out and draws all that a grid cell holds again when one row in it changes. */
+/* The column of times grows with the text, so "12 AM" keeps its room at the edge and beside the line. */
+.sb-slot, .sb-now { --sb-time: max(44px, calc(44px * var(--text-scale, 1))); }
 .sb-slot { display: flex; flex: none; }
 .sb-slot > .bd { flex: 1; }
-.sb-slot .tm { flex: 0 0 44px; font-size: var(--fs-meta); color: var(--sb-label3); text-align: right; padding: var(--sp-25) var(--sp-15) 0 0; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.sb-slot .tm { flex: 0 0 var(--sb-time); font-size: var(--fs-meta); color: var(--sb-label3); text-align: right; padding: var(--sp-25) var(--sp-15) 0 0; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .sb-slot .bd { position: relative; padding: var(--sp-05) 0 var(--sp-1); min-width: 0; }
 .sb-slot .bd::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 1px; background: var(--sb-sep); }
 .sb-slot .sb-item { margin-left: var(--sp-15); margin-right: var(--sp-2); }
-.sb-now { display: grid; grid-template-columns: 44px minmax(0, 1fr); height: 16px; align-items: center; flex: none; }
+.sb-now { display: grid; grid-template-columns: var(--sb-time) minmax(0, 1fr); min-height: 16px; align-items: center; flex: none; }
 .sb-now .tm { font-size: var(--fs-meta); font-weight: var(--fw-semibold); color: var(--danger-ink, var(--sb-red)); text-align: right; padding-right: var(--sp-15); font-variant-numeric: tabular-nums; }
 .sb-now .ln { height: 1.5px; background: var(--sb-red); position: relative; margin-right: var(--sp-25); border-radius: 1px; }
 .sb-now .ln::before { content: ""; position: absolute; left: -4px; top: -3.25px; width: 8px; height: 8px; border-radius: var(--r-round); background: var(--sb-red); }
@@ -381,6 +389,7 @@ span.team-mark { outline: 1px solid var(--ns-glass-border, rgba(0, 0, 0, .09)); 
 /* The slide-over sheet hides what is beneath it: the collapsed rail's icons and status ("This Mac / connecting…") must
    not read through it as a faded second column, so the rail's contents step out while a sheet is shown. */
 .sidebar.rail[data-covered] > * { visibility: hidden; }
+@media (forced-colors: active) { .sidebar.sheet, .sb-curtab, .upd-tip { border: 1px solid CanvasText; } }
 /* The sheet takes focus itself when it opens; nothing on it is pressed there, so it wears no ring (as the kit's sheets and dialogs). */
 .sidebar.sheet:focus-visible { outline: none; }
 @keyframes sb-in { from { opacity: 0; transform: translateX(-16px) } to { opacity: 1; transform: none } }
@@ -434,6 +443,10 @@ span.team-mark { outline: 1px solid var(--ns-glass-border, rgba(0, 0, 0, .09)); 
 .sidebar.rail .app-btn .cnt { right: 1px; bottom: -1px; background: linear-gradient(var(--sb-fill2), var(--sb-fill2)), var(--sb-ring); }
 .sidebar.rail .app-btn > .sb-meta { position: absolute; right: 4px; bottom: 5px; display: flex; }
 .sidebar.rail .app-btn[aria-pressed="true"], .sidebar.rail .app-btn[aria-current="true"] { background: var(--sb-sel); box-shadow: var(--sb-selshadow); }
+/* Forced colours drop the fill and the keyline, which is all that says where you are in the sidebar. */
+@media (forced-colors: active) {
+  .sb-item.sel, .sb-pin:is(.sel, [aria-pressed="true"], [aria-current="true"]), .app-btn:is([aria-pressed="true"], [aria-current="true"]) { outline: 2px solid Highlight; outline-offset: -2px; }
+}
 /* The app in front still answers the pointer. After the rules above, which set the whole background. */
 .app-btn[aria-pressed="true"]:hover, .sidebar .app-btn[aria-pressed="true"]:hover { background-image: linear-gradient(var(--sb-fill), var(--sb-fill)); }
 .sidebar.rail .sb-scroll { padding: var(--sp-2); display: flex; flex-direction: column; align-items: center; gap: var(--sp-1); }

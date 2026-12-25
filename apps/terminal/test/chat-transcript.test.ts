@@ -43,7 +43,7 @@ describe("which lines count", () => {
     const many = Array.from({ length: CHAT_MAX_ITEMS + 5 }, (_, i) => user(`m${i}`));
     const out = parseClaudeJsonl(jsonl(...many));
     expect(out).toHaveLength(CHAT_MAX_ITEMS);
-    expect(out[0]!.text).toBe("m5");
+    expect(out[0].text).toBe("m5");
     expect(out.at(-1)!.text).toBe(`m${CHAT_MAX_ITEMS + 4}`);
   });
 });
@@ -109,7 +109,7 @@ describe("what the agent said and did", () => {
   });
 
   it("labels each tool by its most telling field", () => {
-    const label = (name: string, input: unknown) => parseClaudeJsonl(jsonl(assistant([{ type: "tool_use", id: "x", name, input }])))[0]!.text;
+    const label = (name: string, input: unknown) => parseClaudeJsonl(jsonl(assistant([{ type: "tool_use", id: "x", name, input }])))[0].text;
     expect(label("Read", { limit: "5", file_path: "/work/a.ts" })).toBe("Read(/work/a.ts)");
     expect(label("Edit", { file_path: "/work/b.ts", old_string: "a", new_string: "b" })).toBe("Edit(/work/b.ts)");
     expect(label("Grep", { path: "src", pattern: "TODO" })).toBe("Grep(TODO)");
@@ -126,7 +126,7 @@ describe("what the agent said and did", () => {
   });
 
   it("caps a long label at 160 characters", () => {
-    const text = parseClaudeJsonl(jsonl(assistant([{ type: "tool_use", id: "x", name: "Bash", input: { command: "x".repeat(500) } }])))[0]!.text;
+    const text = parseClaudeJsonl(jsonl(assistant([{ type: "tool_use", id: "x", name: "Bash", input: { command: "x".repeat(500) } }])))[0].text;
     expect(text).toHaveLength(160);
     expect(text.endsWith("…")).toBe(true);
   });
@@ -151,7 +151,7 @@ describe("what the agent said and did", () => {
 
   it("caps a long result and says where the rest is", () => {
     const out = parseClaudeJsonl(jsonl(assistant([{ type: "tool_use", id: "a", name: "Bash", input: { command: "yes" } }]), user([{ type: "tool_result", tool_use_id: "a", content: "y".repeat(9000) }])));
-    expect(out[0]!.detail).toBe("y".repeat(4000) + "\n… (more in the terminal)");
+    expect(out[0].detail).toBe("y".repeat(4000) + "\n… (more in the terminal)");
   });
 
   it("drops a result whose tool call is not in the tail", () => {

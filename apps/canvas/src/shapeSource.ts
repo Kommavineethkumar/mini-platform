@@ -106,4 +106,4 @@ export function sourceButtonName(s: SourceRef): string {
   const open = sourceOpenLabel(s), label = sourceLabel(s);
   return open.endsWith(label) ? open : `${open}, ${label}`;
 }
-export const SOURCE_ICON: Record<SourceRef["kind"], string> = { page: "globe", document: "book", note: "note", chat: "agent", file: "image" };
+export const SOURCE_ICON: Record<SourceRef["kind"], string> = { page: "globe", document: "book", note: "note", chat: "agent", task: "kanban", event: "cal", file: "image", board: "grid", session: "users", app: "box" };

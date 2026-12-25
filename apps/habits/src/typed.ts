@@ -13,25 +13,36 @@ const SETS: readonly [RegExp, DayId[]][] = [
   [/[\s,]+(?:(?:on|at|every)\s+)?(?:the\s+)?weekends?\s*$/i, DAY_IDS.slice(5)],
 ];
 const EVERY_DAY = /[\s,]+(?:every\s?day|daily|each\s+day)\s*$/i;
-const AMOUNT = /,\s*(\d{1,3})\s+(\p{L}[\p{L}\s]*)$/u;
+/** "Gym mon to fri". */
+const STRETCH = new RegExp(`[\\s,]+(?:on\\s+|every\\s+|from\\s+)?(${DAY})\\s*(?:-|–|—|to|through)\\s*(${DAY})\\s*$`, "i");
+/** The comma of "10,000 steps" is part of the number. */
+const AMOUNT = /,(?:\s+|(?<!\d,))(\d{1,3})\s+(\p{L}[\p{L}\s]*)$/u;
 
 /** What a line says, ready for `habits.add.v1`; null while it holds no name. */
 export function readLine(text: string): (Details & { name: string }) | null {
   let left = oneLine(text, 400);
   const said: Details = {};
-  const take = (re: RegExp): RegExpExecArray | null => { const m = re.exec(left); if (!m?.index) return null; left = left.slice(0, m.index).trim(); return m; };
+  /** Takes what is said at the end off the line; what is not `fits` stays in the name. */
+  const take = (re: RegExp, fits: (m: RegExpExecArray) => boolean = () => true): RegExpExecArray | null => { const m = re.exec(left); if (!m?.index || !fits(m)) return null; left = left.slice(0, m.index).trim(); return m; };
   const often = (): boolean => {
-    const week = take(WEEK);
-    if (week) { const n = Number(week[2] ?? week[3]) || NUMBERS[(week[1] ?? week[2] ?? "").toLowerCase()] || 1; Object.assign(said, n >= 1 && n <= 7 ? { every: "week", times: n } : {}); return true; }
+    const times = (m: RegExpExecArray): number => { const n = m[2] ?? m[3] ?? m[1] ?? ""; return NUMBERS[n.toLowerCase()] ?? Number(n); };
+    const week = take(WEEK, (m) => times(m) >= 1 && times(m) <= 7);
+    if (week) { Object.assign(said, { every: "week", times: times(week) }); return true; }
     for (const [re, days] of SETS) if (take(re)) { Object.assign(said, { every: "days", days: [...days] }); return true; }
+    const stretch = take(STRETCH);
+    if (stretch) {
+      const [a = 0, b = 0] = [stretch[1], stretch[2]].map((d) => DAY_IDS.findIndex((x) => d?.toLowerCase().startsWith(x)));
+      Object.assign(said, { every: "days", days: DAY_IDS.filter((_, i) => (i - a + 7) % 7 <= (b - a + 7) % 7) });
+      return true;
+    }
     const named = take(DAYS);
     if (named) { const all = named[1]?.toLowerCase() ?? ""; Object.assign(said, { every: "days", days: DAY_IDS.filter((d) => new RegExp(`\\b${d}`).test(all)) }); return true; }
     return !!take(EVERY_DAY);
   };
   const amount = (): boolean => {
-    const m = take(AMOUNT), n = Number(m?.[1]);
+    const m = take(AMOUNT, ([, n]) => Number(n) >= 1 && Number(n) <= AMOUNT_MAX);
     if (!m) return false;
-    if (n >= 1 && n <= AMOUNT_MAX) Object.assign(said, { amount: n, unit: oneLine(m[2], UNIT_MAX) });
+    Object.assign(said, { amount: Number(m[1]), unit: oneLine(m[2], UNIT_MAX) });
     return true;
   };
   // The amount and how often stand in either order at the end of the line.

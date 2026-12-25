@@ -7,9 +7,11 @@ Your start page: ask the agent, see what needs you, and add widgets from your ap
 | Action | What it does | |
 | --- | --- | --- |
 | [Read the team part of the Dashboard](#read-the-team-part-of-the-dashboard) | Reads what a team shares on the Dashboard of this workspace: the notices that are up, the questions with what can be chosen and whether the person has answered, the goals with how far they are, whose turn each duty is, and the coming team dates. | Reads |
-| [Add a tile to the Dashboard](#add-a-tile-to-the-dashboard) | Puts an app's widget, or a pinned action, on the Dashboard. | Changes |
-| [Take back added Dashboard tiles](#take-back-added-dashboard-tiles) | Removes tiles that "Add a tile to the Dashboard" put there, by the ids it answered. | Changes |
-| [Apply a shared Dashboard layout](#apply-a-shared-dashboard-layout) | Replaces the Dashboard's widgets with a shared layout's: which widgets, in what order, at what size. | Changes |
+| [Add a ready-made widget to the Dashboard](#add-a-ready-made-widget-to-the-dashboard) | Puts a widget that an app already has, or a button that runs an action, on the Dashboard. | Changes |
+| [Take widgets off the Dashboard](#take-widgets-off-the-dashboard) | Takes widgets off the Dashboard, whoever put them there. | Changes |
+| [Resize or move a Dashboard widget](#resize-or-move-a-dashboard-widget) | Gives one widget on the Dashboard another size, another place, or both. | Changes |
+| [Put widgets back on the Dashboard](#put-widgets-back-on-the-dashboard) | Puts back what dashboard.tile.remove.v1 took off in the last 30 days, where it was and with its settings. | Changes |
+| [Replace the whole Dashboard with a layout](#replace-the-whole-dashboard-with-a-layout) | Replaces everything on the Dashboard with a shared layout: which widgets, in what order, at what size. | Changes |
 
 **You can hand things to it** without naming the app, with `mini.intents.send` ([how](../integrating.md#intents-send-to)): `share.url` (Pin to Dashboard) and `share.text` (Pin to Dashboard).
 
@@ -76,11 +78,11 @@ It takes nothing.
 | `untrusted` | object |  |
 | `problem` | string |  |
 
-## Add a tile to the Dashboard
+## Add a ready-made widget to the Dashboard
 
 `dashboard.tile.add.v1`
 
-Puts an app's widget, or a pinned action, on the Dashboard. Use kind "widget" with the app and widget ids, or kind "action" with the app and action ids; a pinned action runs when pressed, as whoever presses it.
+Puts a widget that an app already has, or a button that runs an action, on the Dashboard. Use this when the person wants to see something from an app there: kind "widget" with the app and widget from dashboard.widgets.available.v1, or kind "action" with the app and action ids for a button, which runs when pressed, as whoever presses it. The same one is not added twice. To make a new kind of widget, use dashboard.widget.add.v1.
 
 **Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.**
 
@@ -94,24 +96,25 @@ const out = await ctx.invoke("dashboard.tile.add.v1", { kind: "widget", app: "�
 | --- | --- | --- |
 | `kind` (needed) | "widget", "action" |  |
 | `app` (needed) | string | Id of the app. |
-| `widget` | string | Widget id (kind widget) |
+| `widget` | string | Widget id (kind widget), from dashboard.widgets.available.v1. |
 | `action` | string | Action id (kind action) |
 | `label` | string | Button text for a pinned action. |
 | `input` | object | Input the pinned action is run with. |
-| `size` | "s", "m", "l", "xl" |  |
+| `size` | "s", "m", "l", "xl" | One of the widget's sizes. Its usual one when left out. |
 
 **What comes back**
 
 | Field | Type | What it is |
 | --- | --- | --- |
+| `undo` | object |  |
 | `queued` | boolean |  |
 | `id` | string |  |
 
-## Take back added Dashboard tiles
+## Take widgets off the Dashboard
 
 `dashboard.tile.remove.v1`
 
-Removes tiles that "Add a tile to the Dashboard" put there, by the ids it answered. Tiles the person added on the Dashboard itself are never removed. The person can put them back with Undo on the Dashboard.
+Takes widgets off the Dashboard, whoever put them there. Use this when the person wants one gone, or to take back what dashboard.tile.add.v1 added. They leave the next time the Dashboard is open, where Undo has them back; what was taken off is also kept for 30 days for this answer's undo.
 
 **Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.**
 
@@ -123,19 +126,74 @@ const out = await ctx.invoke("dashboard.tile.remove.v1", { ids: [ "…" ] });
 
 | Field | Type | What it is |
 | --- | --- | --- |
-| `ids` (needed) | list of strings | The ids that adding the tiles answered. At most 20. |
+| `ids` (needed) | list of strings | Ids from dashboard.widgets.list.v1, or the ones that adding the tiles answered. At most 60. |
 
 **What comes back**
 
 | Field | Type | What it is |
 | --- | --- | --- |
 | `queued` | boolean |  |
+| `note` | string |  |
+| `undo` | object | How to take this back: one of the Dashboard's own actions and its input, with what it does in a line. |
 
-## Apply a shared Dashboard layout
+## Resize or move a Dashboard widget
+
+`dashboard.tile.update.v1`
+
+Gives one widget on the Dashboard another size, another place, or both. Use this when the person wants one bigger, smaller, at the top or somewhere else. It changes the next time the Dashboard is open, where Undo takes it back. To arrange the whole Dashboard anew, use dashboard.layout.apply.v1.
+
+**Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.**
+
+```js
+const out = await ctx.invoke("dashboard.tile.update.v1", { id: "<its id>" });
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `id` (needed) | string | The widget's id from dashboard.widgets.list.v1. |
+| `size` | "s", "m", "l", "xl" | One of the sizes its widget has (dashboard.widgets.available.v1); another is left as it is. |
+| `position` | any | first (after the greeting when that opens the Dashboard), last, or its place in the list counted from 1. |
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `queued` | boolean |  |
+| `note` | string |  |
+| `undo` | object | How to take this back: one of the Dashboard's own actions and its input, with what it does in a line. |
+
+## Put widgets back on the Dashboard
+
+`dashboard.tile.restore.v1`
+
+Puts back what dashboard.tile.remove.v1 took off in the last 30 days, where it was and with its settings. Use it with the input that the removal's undo gave.
+
+**Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.**
+
+```js
+const out = await ctx.invoke("dashboard.tile.restore.v1", { removal: "…" });
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `removal` (needed) | string | The removal's id, from its undo. |
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `queued` | boolean |  |
+| `note` | string |  |
+
+## Replace the whole Dashboard with a layout
 
 `dashboard.layout.apply.v1`
 
-Replaces the Dashboard's widgets with a shared layout's: which widgets, in what order, at what size. The person chooses this in Mini's layout picker; it shows the next time the Dashboard is open.
+Replaces everything on the Dashboard with a shared layout: which widgets, in what order, at what size. Widgets that are not in it go, with their settings; only the ones the person made or pinned stay. Mini's layout picker calls this when the person chooses one. To change one widget use dashboard.tile.update.v1, and to add one dashboard.tile.add.v1. It shows the next time the Dashboard is open.
 
 **Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.**
 
@@ -148,7 +206,7 @@ const out = await ctx.invoke("dashboard.layout.apply.v1", { items: [] });
 | Field | Type | What it is |
 | --- | --- | --- |
 | `name` | string |  |
-| `items` (needed) | list | At most 40. |
+| `items` (needed) | list | All the widgets, in order: {"widget": "builtin:clock", "size": "s"} or {"widget": `"app:<appId>:<widgetId>"}`, as the layout of dashboard.widgets.list.v1 has them. At most 40. |
 
 **What comes back**
 

@@ -26,6 +26,7 @@ import type { LinkData, LinkListing } from "./portfolioLinks";
 import type { FeedPage } from "./projectChanges";
 import type { ConnectedSource, LinkedReview, ReviewItemKind, ReviewSource } from "./externalReview";
 import { cleanQuery, normSearch, type ProjectSearch } from "./projectsearch";
+import { keepRead, keptInstead, pageReads } from "./keptReads";
 import { entryUrlPath, normEntry, normHits, normStamp, normStatus, normTree, type Entry, type RepoStatus, type SearchHit, type Stamp, type Tree } from "./knowledge";
 
 let account = "";
@@ -86,15 +87,16 @@ function cacheSet(key: string, value: unknown): void {
 
 function fetchAndCache<T>(targetAccount: string, path: string, key: string): Promise<T> {
   // A fresh read must start its own request: an older reply may predate the change the person is checking.
-  const existing = freshReadDepth > 0 ? undefined : portalInFlightGets.get(key);
+  const fresh = freshReadDepth > 0, mayBeKept = !fresh || pageReads();
+  const existing = fresh ? undefined : portalInFlightGets.get(key);
   if (existing) return existing as Promise<T>;
   const p: Promise<T> = Promise.resolve(mini.portal.request<T>(targetAccount, "GET", path, undefined))
     .then((res) => {
-      if (portalInFlightGets.get(key) === p) cacheSet(key, res);
+      if (portalInFlightGets.get(key) === p) { cacheSet(key, res); keepRead(targetAccount, path, res); }
       return res as T;
-    })
-    .catch((e) => {
-      throw toPortalError(e);
+    }, (e) => {
+      const failed = toPortalError(e);
+      return keptInstead<T>(targetAccount, path, failed, mayBeKept);
     })
     .finally(() => {
       if (portalInFlightGets.get(key) === p) portalInFlightGets.delete(key);
@@ -1180,13 +1182,13 @@ export async function scopeMembers(k: MemberScopeKind, id: string): Promise<Scop
 /** PUT replaces the member list of the scope. */
 export const putScopeMembers = (k: MemberScopeKind, id: string, list: { userId: string; role: string }[]) => req("PUT", scopePath(k, id), { members: list.map((m) => ({ userId: m.userId, role: m.role })) });
 /** Adds one person or changes their role; asking for what is already there changes nothing. `null` from a portal without the route. */
-export const addScopeMember = async (k: MemberScopeKind, id: string, userId: string, role: string): Promise<ScopeMember[] | null> => {
-  const r = await orMissing(req("POST", scopePath(k, id), { userId, role }));
+export const addScopeMember = async (k: MemberScopeKind, id: string, userId: string, role: string, from: string | null): Promise<ScopeMember[] | null> => {
+  const r = await orMissing(req("POST", scopePath(k, id), { userId, role, from }));
   return r === null ? null : asList(r, "members").map(normScopeMember);
 };
 /** Removes one person (a no-op when they are not there). `null` from a portal without the route. */
-export const removeScopeMember = async (k: MemberScopeKind, id: string, userId: string): Promise<ScopeMember[] | null> => {
-  const r = await orMissing(req("DELETE", `${scopePath(k, id)}/${enc(userId)}`));
+export const removeScopeMember = async (k: MemberScopeKind, id: string, userId: string, from: string): Promise<ScopeMember[] | null> => {
+  const r = await orMissing(req("DELETE", `${scopePath(k, id)}/${enc(userId)}${qs({ from })}`));
   return r === null ? null : asList(r, "members").map(normScopeMember);
 };
 
@@ -2263,6 +2265,9 @@ export const renameChannel = async (targetAccount: string, o: string, conversati
   const now = (await req<any>("PATCH", `/orgs/${enc(o)}/conversations/${enc(conversation)}`, { title }, targetAccount))?.conversation?.title;
   return typeof now === "string" ? now : title;
 };
+/** One message as it reads now; what is wrong is thrown, the same for one that is gone and one this person may not read. */
+export const messageById = async (targetAccount: string, o: string, conversation: string, message: string): Promise<Message | null> =>
+  parseMessage((await readForExplicitCheck<any>(targetAccount, messagePath(o, conversation, message)))?.message);
 /** Gives one's own message other words; the message as everyone reads it then. */
 export const correctMessage = async (targetAccount: string, o: string, conversation: string, message: string, body: string): Promise<Message | null> =>
   parseMessage((await req<any>("PATCH", messagePath(o, conversation, message), { body }, targetAccount))?.message);

@@ -88,7 +88,7 @@ function NoteForm(p: NoteActs & { step: string; n: number; /** My note as it is 
       <ErrorNote error={error} />
       <div class="suggestfoot">
         <Button size="sm" onClick={done}>Cancel</Button>
-        <Button size="sm" kind="primary" icon={p.was ? undefined : "users"} busy={busy} disabled={busy || asks || !tidyNote(text) || tidyNote(text) === p.was} onClick={() => { void send(async () => { await p.onShare(p.step, text); done(); }); }}>{p.was ? "Save for" : "Share with"} {p.team}</Button>
+        <Button size="sm" kind="primary" icon={p.was ? undefined : "share"} busy={busy} disabled={busy || asks || !tidyNote(text) || tidyNote(text) === p.was} onClick={() => { void send(async () => { await p.onShare(p.step, text); done(); }); }}>{p.was ? "Save for" : "Share with"} {p.team}</Button>
       </div>
     </div>
   );

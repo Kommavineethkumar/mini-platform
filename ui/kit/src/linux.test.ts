@@ -28,7 +28,7 @@ describe("linux.css stays on Linux", () => {
 
 describe("the desktop's own font", () => {
   it("asks WebKitGTK for the desktop's font by the one name it knows, then other engines", () => {
-    expect(tokenOf("--sans")).toMatch(/^"Mini Emoji", -webkit-system-font, system-ui, var\(--cjk\), sans-serif$/);
+    expect(tokenOf("--sans")).toMatch(/^-webkit-system-font, "Mini Emoji", system-ui, var\(--cjk\), sans-serif$/);
     expect(tokenOf("--sans")).toBe(LINUX_STACK);
   });
 
@@ -36,7 +36,7 @@ describe("the desktop's own font", () => {
     expect(fontStackOf("default", "linux")).toBeNull();
     for (const f of FONT_FAMILIES) {
       const stack = fontStackOf(f, "linux") ?? "";
-      expect(stack).toContain(`"${f}", "Mini Emoji", -webkit-system-font`);
+      expect(stack).toContain(`"${f}", -webkit-system-font, "Mini Emoji"`);
       expect(stack).toMatch(/var\(--cjk\), sans-serif$/);
     }
     expect(fontStackOf("google", "linux")).toMatch(/^"Google Sans", .*-webkit-system-font/);

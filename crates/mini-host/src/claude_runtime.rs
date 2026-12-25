@@ -116,10 +116,10 @@ pub(crate) async fn inspect(
 }
 
 /// Shown when the signed-in Claude account is not one of the accounts an organization approves.
-pub(crate) const ACCOUNT_NOT_ALLOWED: &str = "Your organization only allows Claude accounts it has approved, and the one signed in isn't on its list. Sign in to Claude with an approved account, then try again.";
+pub(crate) const ACCOUNT_NOT_ALLOWED: &str = "Your organisation only allows Claude accounts it has approved, and the one signed in isn't on its list. Sign in to Claude with an approved account, then try again.";
 
 /// Shown when an organization limits Claude accounts and the signed-in one cannot be read.
-pub(crate) const ACCOUNT_NOT_READABLE: &str = "Your organization only allows approved Claude accounts, and Mini couldn't tell which account is signed in. Sign in to Claude with an approved account, then try again.";
+pub(crate) const ACCOUNT_NOT_READABLE: &str = "Your organisation only allows approved Claude accounts, and Mini couldn't tell which account is signed in. Sign in to Claude with an approved account, then try again.";
 
 /// Whether `error` is one of the two account refusals above (the process is still running then, unlike for a failed start).
 pub(crate) fn is_account_refusal(error: &str) -> bool {
@@ -453,7 +453,7 @@ mod tests {
         assert_eq!(check_account(&answer(json!("ana@acme.com"), "firstParty"), &acme), Ok(()));
         assert_eq!(check_account(&answer(json!("ana@evil.io"), "firstParty"), &acme), Err(ACCOUNT_NOT_ALLOWED));
         assert_eq!(check_account(&answer(json!("ana@acme.com"), "firstParty"), &rules(&[&["acme.com"], &["beta.io"]])), Err(ACCOUNT_NOT_ALLOWED), "every list must have it");
-        assert_eq!(check_account(&answer(json!("ana@evil.io"), "firstParty"), &rules(&[&[ORG]])), Ok(()), "an organization id on the list is enough");
+        assert_eq!(check_account(&answer(json!("ana@evil.io"), "firstParty"), &rules(&[&[ORG]])), Ok(()), "an organisation id on the list is enough");
         assert_eq!(check_account(&answer(json!("ana@evil.io"), "firstParty"), &rules(&[&[]])), Err(ACCOUNT_NOT_ALLOWED), "a list that names nobody refuses everyone");
     }
 
@@ -474,7 +474,7 @@ mod tests {
             // An address that comes with anything but a Claude login is not taken as proof of who is signed in.
             assert_eq!(check_account(&answer(json!("ana@acme.com"), provider), &acme), Err(ACCOUNT_NOT_READABLE), "{provider}");
         }
-        assert_eq!(check_account(&answer(json!(null), "bedrock"), &rules(&[&[ORG]])), Ok(()), "unless its organization is on the list");
+        assert_eq!(check_account(&answer(json!(null), "bedrock"), &rules(&[&[ORG]])), Ok(()), "unless its organisation is on the list");
     }
 
     #[test]

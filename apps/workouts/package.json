@@ -1,0 +1,27 @@
+{
+  "name": "@mini-app/workouts",
+  "version": "0.1.0",
+  "private": true,
+  "license": "Apache-2.0",
+  "type": "module",
+  "mini": { "runtime": "everyday" },
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run --passWithNoTests"
+  },
+  "dependencies": {
+    "@mini/bring": "workspace:*",
+    "@mini/kit": "workspace:*",
+    "@mini/sdk": "workspace:*",
+    "@mini/types": "workspace:*",
+    "preact": "10.29.8"
+  },
+  "devDependencies": {
+    "@preact/preset-vite": "2.10.6",
+    "typescript": "5.9.3",
+    "vite": "7.3.7",
+    "vitest": "3.2.7"
+  }
+}

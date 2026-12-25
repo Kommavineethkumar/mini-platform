@@ -90,4 +90,34 @@ describe("Print a note", () => {
     expect((await toasts()).toast).toHaveBeenCalledWith(expect.stringContaining("The print window can't open here"));
     click.mockRestore();
   });
+
+  describe("on Linux, where the page hears of a print only once Print is pressed", () => {
+    const begin = async (computer: string) => {
+      vi.spyOn(navigator, "userAgent", "get").mockReturnValue(computer);
+      print.mockImplementation(() => { setTimeout(() => says("blur"), 20); });
+      const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+      await start();
+      await key();
+      await act(async () => { await new Promise((r) => setTimeout(r, 1700)); }); await tick();
+      return click.mock.calls.length;
+    };
+    afterEach(() => { vi.restoreAllMocks(); });
+    it("keeps the note ready while the window is open, and saves no web page", async () => {
+      expect(await begin("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/605.1.15")).toBe(0);
+      expect(paper()).not.toBeNull();
+      says("focus"); says("beforeprint"); says("afterprint");
+      expect(paper()).toBeNull();
+    });
+    it("puts it away a while after the window was cancelled", async () => {
+      await begin("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/605.1.15");
+      says("focus");
+      expect(paper()).not.toBeNull();
+      await act(async () => { await new Promise((r) => setTimeout(r, 5100)); });
+      expect(paper()).toBeNull();
+    }, 15_000);
+    it("goes only by what the print itself says on other computers", async () => {
+      expect(await begin("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15")).toBe(1);
+      expect(paper()).toBeNull();
+    });
+  });
 });

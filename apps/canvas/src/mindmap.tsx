@@ -95,6 +95,9 @@ export function looksLikeOutline(text: string): boolean {
   return lines.length > 1 && lines.every((l, i) => mark.test(l) || (i === 0 && !/^\s/.test(l)));
 }
 
+/** The letters of FLAG_KEYS (layerFlags.ts). */
+const FLAG_LETTER = /^[lh]$/i;
+
 export type PasteStatus = "pending" | "unconfirmed" | EditReceipt;
 interface PasteNotice {
   current(): boolean;
@@ -283,6 +286,8 @@ export function useMindMap(host: MindMapHost): MindMap {
       const h = live.current, id = node();
       // Delete takes every selected node's branch, so several selected nodes go as one step too.
       const all = !id && h.ready && !h.readOnly && h.selection.length > 1 && h.selection.every((s) => isMindNode(h.layout().doc.get(s)));
+      // Shift+L and Shift+H lock and hide a node as they do any shape (keymap.ts). A map typed with any other letter starts with it.
+      if (id && FLAG_LETTER.test(e.key) && e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey) return false;
       const k = id || all ? mindKey(e) : null;
       if (!k || (!id && k.do !== "remove")) return false;
       // Read only: the arrows still walk the map, and every other key is left to do what it does on any shape.

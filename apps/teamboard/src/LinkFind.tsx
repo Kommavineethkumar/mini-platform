@@ -1,7 +1,7 @@
 // "Link something…": one field that finds what the person has in other apps and takes a pasted web address (findWork.ts). A press on
 // a row puts it on the task at once and the dialog stays for one more. "New note" makes one named after the task and opens it beside.
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Button, Dialog, ErrorNote, Icon, ago } from "@mini/kit";
+import { Button, Dialog, ErrorNote, Icon, ago, actionsHere } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import { FEW, MOST, NEW_NOTE, createFinder, grouped, madeNote, newNoteInput, pageFound, recent, typedAddress } from "./findWork";
 import type { Found, Place } from "./findWork";
@@ -13,7 +13,7 @@ import { WorkIcon, faceWords } from "./WorkLinks";
 /** How long typing rests before the apps are asked. */
 const REST_MS = 180;
 const messageOf = (e: unknown): string => (e instanceof Error ? e.message : String(e));
-const client = { actions: () => mini.cap("actions.invoke", "list", {}), invoke: (action: string, input: unknown) => mini.invoke(action, input, { waitMs: 0 }) };
+const client = { actions: () => actionsHere(mini), invoke: (action: string, input: unknown) => mini.invoke(action, input, { waitMs: 0 }) };
 
 export interface LinkFindProps {
   task: { id: string; title: string };
@@ -129,9 +129,8 @@ export function LinkFind(p: LinkFindProps) {
   const several = groups.length > 1;
   return (
     <Dialog title="Link something" sub={p.task.title} width={480} onClose={p.onClose}
-      footer={<><Button onClick={p.onClose}>Close</Button><span class="grow" />{canMake && <>
-        {p.place.team && <span class="work-mine muted"><Icon name="lock" size={11} />Only you</span>}
-        <Button icon="plus" disabled={busy !== null} title={p.place.team ? "Makes a note of your own, named after this task. Nobody else sees it." : "Makes a note named after this task"} onClick={() => void note()}>{busy === "note" ? "Making…" : "New note"}</Button></>}</>}>
+      footer={<>{canMake && <><Button icon="plus" disabled={busy !== null} title={p.place.team ? "Makes a note of your own, named after this task. Nobody else sees it." : "Makes a note named after this task"} onClick={() => void note()}>{busy === "note" ? "Making…" : "New note"}</Button>
+        {p.place.team && <span class="work-mine muted"><Icon name="lock" size={11} />Only you</span>}</>}<span class="grow" /><Button onClick={p.onClose}>Close</Button></>}>
       <div class="work-add">
         <span class="tb-ctl dep-find">
           <Icon name="search" size={13} />

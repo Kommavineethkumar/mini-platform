@@ -1,6 +1,7 @@
 // The cards and cables of a session board (Live board, Labs). A card is a rectangle with one more field, `card`: what an agent said, as the
 // board kit (@mini/boardkit) describes it. A cable is a connector with one more field, `cable`: what it stands for. The kit decides how both
 // look and where cables run; this file reads the fields, keeps what was worked out, and hands the kit's drawing to the canvas and the export.
+import { homeDates } from "@mini/types/region";
 import { cardSvg, cardWords, isHex, isMade, KINDS, madeValues, labels, outlines, route, type CardFace, type Label, type Measure as CardMeasure, type Link as KitLink, type Look, type Outline, type Rect as KitRect } from "@mini/boardkit";
 import { cableSvg, isCable, outlineSvg, readSvg, type CableKind } from "@mini/boardkit/paint";
 import type { ConnectorPath } from "./connector";
@@ -90,7 +91,7 @@ export function ringsOf(doc: Doc, ids: Iterable<ShapeId>, boxOf: (id: ShapeId) =
 /** Below this zoom a card's words are too small to read, so only its paper and its colour are drawn. */
 const WORDS_ZOOM = 0.3;
 const dayNow = (): number => Math.floor(Date.now() / 864e5) * 864e5;
-const lookOf = (pal: Palette): Look => ({ font: pal.font, dark: pal.dark === true, now: dayNow(), lang: typeof navigator === "undefined" ? undefined : navigator.language });
+const lookOf = (pal: Palette): Look => ({ font: pal.font, dark: pal.dark === true, now: dayNow(), lang: homeDates() });
 
 const drawings = new WeakMap<CardFace, { key: string; paint: (g: CanvasRenderingContext2D) => void }>();
 /** Draws a card with its corner at the context's origin. False when this browser cannot, and then the plain rectangle is drawn. */

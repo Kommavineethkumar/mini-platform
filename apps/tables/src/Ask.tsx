@@ -44,10 +44,19 @@ export function caveat(v: SheetView): string | undefined {
   if (!base.whole) out.push(`${base.notes.find((n) => /^Only the first/.test(n)) ?? "Not all of the file is open."} The figures cover only what is open.`);
   // "The 5 highest" are judged by a column too: a line of totals would be the first of them.
   const column = m.of === "rows" ? a.question.pick?.column : m.column;
-  if (column !== undefined && a.rows.includes(v.lastRow())) out.push(...base.notes.filter((n) => /^The last row adds up/.test(n)));
+  if (column !== undefined && a.rows.includes(v.lastRow())) {
+    const known = base.notes.filter((n) => /^The last row adds up/.test(n));
+    out.push(...(known.length || !saysTotal(v) ? known : ["The last row is a total, and it is counted here as well."]));
+  }
   // Only when the figure is made of such cells: a note about another column would cast doubt where there is none.
   if (column !== undefined && base.formulas) { const note = base.notes.filter((n) => /worked out by formulas/.test(n)); if (note.length && a.rows.some((r) => v.shown.formula(r, column) !== null)) out.push(...note); }
   return out.join(" ") || undefined;
+}
+
+/** A pasted table or a CSV file has no formulas to tell a line of totals by: there the word at its start does. */
+function saysTotal(v: SheetView): boolean {
+  const row = v.lastRow(), first = v.shown.rows > 1 ? v.shown.columns.findIndex((_, c) => v.shown.text(row, c).trim() !== "") : -1;
+  return first >= 0 && /^(?:grand |sub-?)?totals?:?$|^sum:?$/i.test(v.shown.text(row, first).trim());
 }
 
 const MENU_W = 220;
@@ -62,7 +71,7 @@ function AnswerTools({ desk, file, view: v, canSave, onAway, say }: { desk: Desk
       <IconButton icon="x" label="Close the answer" onClick={onAway} />
       {at && <Popover x={at.x} y={at.y} width={MENU_W} label="More for this answer" onClose={() => setAt(undefined)}>
         <MenuItem icon="copy" onClick={pick(() => void copy())}>Copy as a table</MenuItem>
-        <MenuItem icon="note" onClick={pick(toNote)}>Put in a note</MenuItem>
+        <MenuItem icon="note" onClick={pick(toNote)}>Save to Notes</MenuItem>
         {canSave && <MenuItem icon="download" onClick={pick(() => void desk.saveAnswer(file, v))}>Save as a CSV file</MenuItem>}
       </Popover>}
     </span>

@@ -1,4 +1,4 @@
-// Mark up a page (Labs, `labsMarkup`): a whole-page picture for engines that only picture what shows (WebKit on macOS). The page is scrolled a
+// Mark up a page (`labsMarkup`): a whole-page picture for engines that only picture what shows (WebKit on macOS). The page is scrolled a
 // screen at a time and the pictures are put together. What stays in place while a page scrolls (a bar at its top) would be in every one, so
 // it is hidden in all but the first. The page is always put back: its scroll place and everything hidden. Pure: the scripts and the plan.
 export const MAX_STITCH = 16_000;

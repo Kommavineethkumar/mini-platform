@@ -34,6 +34,34 @@ function Host({ open, onClose, label = "Menu" }: { open: boolean; onClose: () =>
 }
 
 describe("Popover in a DOM", () => {
+  describe("with larger text", () => {
+    const at = (left: number, width: number) => ({ left, right: left + width, top: 0, bottom: 24, width, height: 24, x: left, y: 0, toJSON: () => ({}) });
+    const place = (scale: string | null, x: number, more: { role?: "menu" | "listbox" } = {}) => {
+      if (scale) document.documentElement.style.setProperty("--text-scale", scale);
+      const wide = vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockImplementation(function (this: HTMLElement) { return Number.parseFloat(this.style.width) || 0; });
+      try {
+        act(() => { render(<><button type="button" id="opener">Open</button>{null}</>, root); });
+        const opener = present(document.getElementById("opener"));
+        opener.getBoundingClientRect = () => at(300, 28);
+        opener.focus();
+        act(() => { render(<><button type="button" id="opener">Open</button><Popover x={x} y={30} width={200} onClose={() => {}} {...more}><MenuItem>One</MenuItem></Popover></>, root); });
+        const { left, width } = present(document.querySelector<HTMLElement>(".mini-menu")).style;
+        return [left, width];
+      } finally { wide.mockRestore(); document.documentElement.style.removeProperty("--text-scale"); }
+    };
+    it("a menu is wider by as much as its words are", () => {
+      expect(place(null, 300)).toEqual(["300px", "200px"]);
+      act(() => { render(null, root); });
+      expect(place("1.3", 300)).toEqual(["300px", "260px"]);
+    });
+    it("one that ends where its button ends grows the other way", () => { expect(place("1.3", 128)).toEqual(["68px", "260px"]); });
+    it("smaller text and a list of choices keep the width they were given", () => {
+      expect(place("0.9", 300)).toEqual(["300px", "200px"]);
+      act(() => { render(null, root); });
+      expect(place("1.3", 300, { role: "listbox" })).toEqual(["300px", "200px"]);
+    });
+  });
+
   describe("under macOS's window buttons", () => {
     const size = (w: number, h: number) => {
       const ow = vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(w);
@@ -211,7 +239,7 @@ describe("Popover in a DOM", () => {
 
   it("opening a second menu closes the first", () => {
     const a = vi.fn(), b = vi.fn();
-    act(() => { render(<><Host open onClose={a} label="A" /></>, root); });
+    act(() => { render(<><Host open onClose={a} label="A" />{null}</>, root); });
     act(() => { render(<><Host open onClose={a} label="A" /><Popover x={0} y={0} onClose={b} label="B"><MenuItem>x</MenuItem></Popover></>, root); });
     expect(a).toHaveBeenCalledTimes(1);
     expect(b).not.toHaveBeenCalled();

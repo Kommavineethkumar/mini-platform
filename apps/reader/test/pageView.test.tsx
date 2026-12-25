@@ -95,7 +95,7 @@ function slowDoc(rotate = 0) {
       // pdf.js's mapping for a page box at the origin: y points up in PDF space and down on screen, turning clockwise.
       const point = (x: number, y: number): [number, number] => ({
         0: [x, size.h - y], 90: [y, x], 180: [size.w - x, y], 270: [size.h - y, size.w - x],
-      } as Record<number, [number, number]>)[rotation]!.map((v) => v * scale) as [number, number];
+      } as Record<number, [number, number]>)[rotation].map((v) => v * scale) as [number, number];
       return {
         width: (swap ? size.h : size.w) * scale, height: (swap ? size.w : size.h) * scale, scale, rotation,
         convertToViewportRectangle: ([x1, y1, x2, y2]) => [...point(x1, y1), ...point(x2, y2)],
@@ -172,7 +172,7 @@ describe("PageView", () => {
     await flush();
     expect(draws.map((d) => d.scale)).toEqual([1]);
     expect(drawn()).toBe(false);
-    draws[0]!.finish();
+    draws[0].finish();
     await flush();
     expect(drawn()).toBe(true);
     expect(canvas().width).toBe(100);
@@ -182,7 +182,7 @@ describe("PageView", () => {
     await flush();
     expect(draws.map((d) => d.scale)).toEqual([1, 2]);
     expect(drawn()).toBe(true);
-    draws[1]!.finish();
+    draws[1].finish();
     await flush();
     expect(drawn()).toBe(true);
     expect(canvas().width).toBe(200);
@@ -210,7 +210,7 @@ describe("PageView", () => {
     const { at, canvas, drawn, draws, drawImage, cssSize } = setup();
     at(1);
     await flush();
-    draws[0]!.finish();
+    draws[0].finish();
     await flush();
     expect(drawn()).toBe(true);
     expect(drawImage).toHaveBeenCalledTimes(1);
@@ -224,7 +224,7 @@ describe("PageView", () => {
     await flush();
     expect(draws.map((d) => d.scale)).toEqual([1, 2]);
     // The job draws on a detached canvas; the visible one keeps its bitmap and its picture.
-    const detached = draws[1]!.canvas;
+    const detached = draws[1].canvas;
     expect(detached).not.toBe(canvas());
     expect(detached.isConnected).toBe(false);
     expect([detached.width, detached.height]).toEqual([200, 300]);
@@ -232,7 +232,7 @@ describe("PageView", () => {
     expect([canvas().width, canvas().height]).toEqual([100, 150]);
     expect(drawImage).not.toHaveBeenCalled();
 
-    draws[1]!.finish();
+    draws[1].finish();
     await flush();
     expect(drawn()).toBe(true);
     expect([canvas().width, canvas().height]).toEqual([200, 300]);
@@ -246,37 +246,37 @@ describe("PageView", () => {
     const { at, canvas, drawn, draws, drawImage } = setup();
     at(1);
     await flush();
-    draws[0]!.finish();
+    draws[0].finish();
     await flush();
     drawImage.mockClear();
 
     await act(async () => { at(2); });
     await flush();
-    const detached = draws[1]!.canvas;
+    const detached = draws[1].canvas;
     expect([detached.width, detached.height]).toEqual([200, 300]);
 
     await act(async () => { at(3); });
     await flush();
-    expect(draws[1]!.cancelled).toBe(true);
+    expect(draws[1].cancelled).toBe(true);
     expect([detached.width, detached.height]).toEqual([0, 0]);
     expect(drawn()).toBe(true);
     expect([canvas().width, canvas().height]).toEqual([100, 150]);
     expect(drawImage).not.toHaveBeenCalled();
 
     expect(draws.map((d) => d.scale)).toEqual([1, 2, 3]);
-    draws[2]!.finish();
+    draws[2].finish();
     await flush();
     expect(drawn()).toBe(true);
     expect([canvas().width, canvas().height]).toEqual([300, 450]);
     expect(drawImage).toHaveBeenCalledTimes(1);
-    expect([draws[2]!.canvas.width, draws[2]!.canvas.height]).toEqual([0, 0]);
+    expect([draws[2].canvas.width, draws[2].canvas.height]).toEqual([0, 0]);
   });
 
   it("shows an empty page after a rotation until the new job paints", async () => {
     const { at, canvas, drawn, draws } = setup();
     at(1);
     await flush();
-    draws[0]!.finish();
+    draws[0].finish();
     await flush();
     expect(drawn()).toBe(true);
 
@@ -287,7 +287,7 @@ describe("PageView", () => {
     expect(drawn()).toBe(false);
     expect(canvas().width).toBe(0);
 
-    draws[1]!.finish();
+    draws[1].finish();
     await flush();
     expect(drawn()).toBe(true);
     expect([canvas().width, canvas().height]).toEqual([150, 100]);
@@ -297,7 +297,7 @@ describe("PageView", () => {
     const { at, canvas, drawn, draws, size } = setup();
     at(1);
     await flush();
-    draws[0]!.finish();
+    draws[0].finish();
     await flush();
     expect(drawn()).toBe(true);
 
@@ -309,7 +309,7 @@ describe("PageView", () => {
     expect(drawn()).toBe(false);
     expect(canvas().width).toBe(0);
 
-    draws[1]!.finish();
+    draws[1].finish();
     await flush();
     expect(drawn()).toBe(true);
     expect([canvas().width, canvas().height]).toEqual([200, 320]);
@@ -319,7 +319,7 @@ describe("PageView", () => {
     const { at, canvas, drawn, draws } = setup();
     at(1);
     await flush();
-    draws[0]!.finish();
+    draws[0].finish();
     await flush();
     expect(drawn()).toBe(true);
 
@@ -340,7 +340,7 @@ describe("PageView", () => {
     const { at, canvas, drawn, draws } = setup();
     at(1);
     await flush();
-    draws[0]!.finish();
+    draws[0].finish();
     await flush();
     expect(drawn()).toBe(true);
 
@@ -349,7 +349,7 @@ describe("PageView", () => {
     await flush();
     expect(drawn()).toBe(false);
     expect(draws).toHaveLength(2);
-    draws[1]!.finish();
+    draws[1].finish();
     await flush();
     expect(drawn()).toBe(true);
 
@@ -359,7 +359,7 @@ describe("PageView", () => {
     await flush();
     expect(drawn()).toBe(false);
     expect(other.draws).toHaveLength(1);
-    other.draws[0]!.finish();
+    other.draws[0].finish();
     await flush();
     expect(drawn()).toBe(true);
     expect([canvas().width, canvas().height]).toEqual([100, 150]);
@@ -369,17 +369,17 @@ describe("PageView", () => {
     const { at, canvas, drawn, draws } = setup();
     at(1);
     await flush();
-    draws[0]!.finish();
+    draws[0].finish();
     await flush();
 
     await act(async () => { at(2); });
     await flush();
-    const detached = draws[1]!.canvas;
+    const detached = draws[1].canvas;
     expect([detached.width, detached.height]).toEqual([200, 300]);
 
     await act(async () => { at(2, { live: false }); });
     await flush();
-    expect(draws[1]!.cancelled).toBe(true);
+    expect(draws[1].cancelled).toBe(true);
     expect([detached.width, detached.height]).toEqual([0, 0]);
     expect([canvas().width, canvas().height]).toEqual([0, 0]);
     expect(drawn()).toBe(false);
@@ -388,7 +388,7 @@ describe("PageView", () => {
     await flush();
     expect(draws).toHaveLength(3);
     expect(drawn()).toBe(false);
-    draws[2]!.finish();
+    draws[2].finish();
     await flush();
     expect(drawn()).toBe(true);
     expect([canvas().width, canvas().height]).toEqual([200, 300]);
@@ -400,15 +400,15 @@ describe("PageView", () => {
     text.content.items.push({ str: "Previously selectable text" });
     at(1);
     await flush();
-    draws[0]!.finish();
+    draws[0].finish();
     await flush();
     expect(drawn()).toBe(true);
     expect(el().querySelector(".textLayer")?.textContent).toBe("Previously selectable text");
 
     await act(async () => { at(2); });
     await flush();
-    const detached = draws[1]!.canvas;
-    draws[1]!.fail(new Error("broken page"));
+    const detached = draws[1].canvas;
+    draws[1].fail(new Error("broken page"));
     await flush();
     expect(el().querySelector(".page-error")).not.toBeNull();
     expect(drawn()).toBe(false);
@@ -422,10 +422,12 @@ describe("PageView", () => {
     const { at, el, canvas, drawn, draws } = setup();
     at(1);
     await flush();
-    draws[0]!.fail(new Error("broken page"));
+    draws[0].fail(new Error("broken page"));
     await flush();
     const retry = el().querySelector<HTMLButtonElement>(".page-error button");
     if (!retry) throw new Error("missing PDF retry button");
+    // Said aloud too: a screen reader hears that the page did not come.
+    expect(el().querySelector(".page-error [role=status]")?.textContent).toBe("This page could not be shown");
     retry.focus();
     expect(document.activeElement).toBe(retry);
 
@@ -436,7 +438,7 @@ describe("PageView", () => {
     expect(draws).toHaveLength(2);
     expect(drawn()).toBe(false);
     expect(canvas().width).toBe(0);
-    draws[1]!.finish();
+    draws[1].finish();
     await flush();
     expect(drawn()).toBe(true);
     expect([canvas().width, canvas().height]).toEqual([100, 150]);
@@ -499,10 +501,10 @@ describe("PageView links", () => {
     const kids = [...el().children];
     expect(kids.indexOf(el().querySelector(".linkLayer")!)).toBe(kids.indexOf(el().querySelector(".textLayer")!) + 1);
     expect(anchors()).toHaveLength(1);
-    expect(anchors()[0]!.title).toBe("https://example.com/");
+    expect(anchors()[0].title).toBe("https://example.com/");
     // [10, 30, 60, 60] on a 100 × 150 page, y up: 10% in, (150 - 60) / 150 = 60% down, 50% wide, 20% tall.
-    expect(boxOf(anchors()[0]!)).toEqual(["10%", "60%", "50%", "20%"]);
-    await act(async () => { anchors()[0]!.click(); });
+    expect(boxOf(anchors()[0])).toEqual(["10%", "60%", "50%", "20%"]);
+    await act(async () => { anchors()[0].click(); });
     expect(onLink).toHaveBeenCalledTimes(1);
     expect(onLink).toHaveBeenCalledWith({ kind: "url", url: "https://example.com/" });
   });
@@ -515,22 +517,22 @@ describe("PageView links", () => {
     await act(async () => { at(2.5, { onLink }); });
     await flush();
     await finishPicture(draws);
-    expect(boxOf(anchors()[0]!)).toEqual(["10%", "60%", "50%", "20%"]);
+    expect(boxOf(anchors()[0])).toEqual(["10%", "60%", "50%", "20%"]);
     // Turned 90° clockwise the page is 150 × 100: x' = y, y' = x.
     await act(async () => { at(2.5, { onLink, rotation: 90 }); });
     await flush();
     await finishPicture(draws);
-    expect(boxOf(anchors()[0]!)).toEqual(["20%", "10%", "20%", "50%"]);
+    expect(boxOf(anchors()[0])).toEqual(["20%", "10%", "20%", "50%"]);
     // 180°: x' = w - x, y' = y.
     await act(async () => { at(1, { onLink, rotation: 180 }); });
     await flush();
     await finishPicture(draws);
-    expect(boxOf(anchors()[0]!)).toEqual(["40%", "20%", "50%", "20%"]);
+    expect(boxOf(anchors()[0])).toEqual(["40%", "20%", "50%", "20%"]);
     // 270°: x' = h - y, y' = w - x, so the corners come back reversed.
     await act(async () => { at(1, { onLink, rotation: 270 }); });
     await flush();
     await finishPicture(draws);
-    expect(boxOf(anchors()[0]!)).toEqual(["60%", "40%", "20%", "50%"]);
+    expect(boxOf(anchors()[0])).toEqual(["60%", "40%", "20%", "50%"]);
     expect(getAnnotations).toHaveBeenCalledTimes(1);
 
     await act(async () => { at(1, { onLink, gen: 2 }); });
@@ -550,13 +552,13 @@ describe("PageView links", () => {
     await act(async () => { at(1, { onLink, shape }); });
     await flush();
     await finishPicture(draws);
-    expect(boxOf(anchors()[0]!)).toEqual(["20%", "10%", "20%", "50%"]);
+    expect(boxOf(anchors()[0])).toEqual(["20%", "10%", "20%", "50%"]);
     // /Rotate 90, reader 90: total 180, 100 × 150 and x' = w - x, y' = y: corners (90, 30) and (40, 60), so 40% in, 20% down,
     // 50% wide, 20% tall. Without /Rotate it would be the 90° box above.
     await act(async () => { at(1, { onLink, rotation: 90, shape }); });
     await flush();
     await finishPicture(draws);
-    expect(boxOf(anchors()[0]!)).toEqual(["40%", "20%", "50%", "20%"]);
+    expect(boxOf(anchors()[0])).toEqual(["40%", "20%", "50%", "20%"]);
     expect(getAnnotations).toHaveBeenCalledTimes(1);
   });
 
@@ -587,7 +589,7 @@ describe("PageView links", () => {
     await act(async () => { at(1, { onLink: b }); });
     await flush();
     await finishPicture(draws);
-    await act(async () => { anchors()[0]!.click(); });
+    await act(async () => { anchors()[0].click(); });
     expect(b).toHaveBeenCalledTimes(1);
     expect(a).not.toHaveBeenCalled();
     expect(getAnnotations).toHaveBeenCalledTimes(1);
@@ -599,20 +601,20 @@ describe("PageView links", () => {
     const onLink = vi.fn();
     await act(async () => { at(1, { onLink }); });
     await flush();
-    draws[0]!.finish();
+    draws[0].finish();
     await flush();
     expect(anchors()).toHaveLength(1);
 
     await act(async () => { at(2, { onLink }); });
     await flush();
-    draws[1]!.fail(new Error("broken page"));
+    draws[1].fail(new Error("broken page"));
     await flush();
     expect(el().querySelector(".page-error")).not.toBeNull();
     expect(host.querySelector(".linkLayer")).toBeNull();
 
     await act(async () => { el().querySelector<HTMLButtonElement>(".page-error button")!.click(); });
     await flush();
-    draws[2]!.finish();
+    draws[2].finish();
     await flush();
     expect(drawn()).toBe(true);
     expect(anchors()).toHaveLength(1);
@@ -666,7 +668,7 @@ describe("PageView links", () => {
       getAnnotations.mockImplementation(bad);
       await act(async () => { at(1, { onLink: vi.fn() }); });
       await flush();
-      draws[0]!.finish();
+      draws[0].finish();
       await flush();
       expect(getAnnotations).toHaveBeenCalledTimes(1);
       expect(host.querySelector(".linkLayer")).toBeNull();
@@ -754,7 +756,7 @@ describe("PageView find marks", () => {
     s.text.content = content;
     at(s, 1, f, o);
     await flush();
-    s.draws[0]!.finish();
+    s.draws[0].finish();
     await flush();
     return s;
   }
@@ -780,7 +782,7 @@ describe("PageView find marks", () => {
     expect(engine.layers).toHaveLength(1);
     expect(s.el().querySelectorAll(".textLayer span")).toHaveLength(3);
     expect(s.el().querySelector(".marksLayer")).toBeNull();
-    engine.held[0]!();
+    engine.held[0]();
     await flush();
     expect(rows()).toEqual([0, 2]);
     expect(kids(s.el())).toEqual(["canvas", "div.marksLayer", "div.textLayer"]);
@@ -822,7 +824,7 @@ describe("PageView find marks", () => {
     await at(s, 1, find("needle"));
     await flush();
     expect(s.el().querySelector(".marksLayer")).toBeNull();
-    s.draws[1]!.finish();
+    s.draws[1].finish();
     await flush();
     expect(rows()).toEqual([0]);
   });
@@ -833,7 +835,7 @@ describe("PageView find marks", () => {
     expect(rows()).toEqual([0]);
     await at(s, 2, find("needle"));
     await flush();
-    s.draws[1]!.fail(new Error("broken page"));
+    s.draws[1].fail(new Error("broken page"));
     await flush();
     expect(s.el().querySelector(".marksLayer")).toBeNull();
     expect(s.el().querySelector(".page-error")).toBeTruthy();
@@ -841,13 +843,13 @@ describe("PageView find marks", () => {
 
     await act(() => { s.el().querySelector("button")!.click(); });
     await flush();
-    s.draws[2]!.finish();
+    s.draws[2].finish();
     await flush();
     expect(rows()).toEqual([0]);
     s.getTextContent.mockRejectedValueOnce(new Error("broken text"));
     await at(s, 3, find("needle"));
     await flush();
-    s.draws[3]!.finish();
+    s.draws[3].finish();
     await flush();
     expect(s.drawn()).toBe(true);
     expect(s.el().querySelector(".marksLayer")).toBeNull();
@@ -862,7 +864,7 @@ describe("PageView find marks", () => {
     s.getTextContent.mockReturnValueOnce(pending);
     await at(s, 1, find("needle"));
     await flush();
-    s.draws[0]!.finish();
+    s.draws[0].finish();
     await flush();
     expect(s.drawn()).toBe(true);
     expect(status()).toBeNull();
@@ -880,7 +882,7 @@ describe("PageView find marks", () => {
     await at(s, 2, find("needle"));
     expect(status()).toBeNull();
     await flush();
-    s.draws[1]!.finish();
+    s.draws[1].finish();
     await flush();
     expect(s.drawn()).toBe(true);
     expect(status()).toBeNull();
@@ -895,7 +897,7 @@ describe("PageView find marks", () => {
     s.getTextContent.mockReturnValueOnce(new Promise<PdfTextContent>((_, reject) => { fail = reject; }));
     await at(s, 1, find("needle"));
     await flush();
-    s.draws[0]!.finish();
+    s.draws[0].finish();
     await flush();
     expect(s.getTextContent).toHaveBeenCalledTimes(1);
 
@@ -905,7 +907,7 @@ describe("PageView find marks", () => {
     fail(new Error("Old fictional PDF text failed"));
     await flush();
     expect(s.el().querySelector(".page-text-unavailable")).toBeNull();
-    s.draws[1]!.finish();
+    s.draws[1].finish();
     await flush();
     expect(s.drawn()).toBe(true);
     expect(s.el().querySelector(".page-text-unavailable")).toBeNull();
@@ -917,7 +919,7 @@ describe("PageView find marks", () => {
     s.text.content = lines("hay", "needle");
     await at(s, 2, find("needle"));
     await flush();
-    s.draws[1]!.finish();
+    s.draws[1].finish();
     await flush();
     expect(engine.layers).toHaveLength(2);
     expect(rows()).toEqual([1]);
@@ -931,13 +933,13 @@ describe("PageView find marks", () => {
     expect(s.el().querySelector(".marksLayer")).toBeNull();
     await flush();
     expect(s.el().querySelector(".marksLayer")).toBeNull();
-    s.draws[1]!.finish();
+    s.draws[1].finish();
     await flush();
     expect(rows()).toEqual([0]);
     await at(s, 1, find("needle"), { rotation: 90, gen: 2 });
     expect(s.el().querySelector(".marksLayer")).toBeNull();
     await flush();
-    s.draws[2]!.finish();
+    s.draws[2].finish();
     await flush();
     expect(rows()).toEqual([0]);
   });
@@ -954,7 +956,7 @@ describe("PageView find marks", () => {
     // A new generation: the page as rendered, before any effect.
     await act(() => { s.at(1, { find: find("needle"), gen: 2 }); look("new generation"); });
     await flush();
-    s.draws[1]!.finish();
+    s.draws[1].finish();
     await flush();
     expect(rows()).toEqual([0]);
     // A zoom keeps the picture up, and its redraw clears the text layer and reads the text again (held here).
@@ -962,7 +964,7 @@ describe("PageView find marks", () => {
     s.getTextContent.mockImplementationOnce(() => new Promise<PdfTextContent>((r) => { release = r; }));
     await at(s, 2, find("needle"), { gen: 2 });
     await flush();
-    s.draws[2]!.finish();
+    s.draws[2].finish();
     await flush();
     expect(s.drawn()).toBe(true);
     expect(s.el().querySelector(".marksLayer")).toBeNull();
@@ -978,7 +980,7 @@ describe("PageView find marks", () => {
     s.getTextContent.mockImplementationOnce(() => new Promise<PdfTextContent>((r) => { release = r; }));
     await at(s, 1, find("needle"));
     await flush();
-    s.draws[0]!.finish();
+    s.draws[0].finish();
     await flush();
     expect(s.getTextContent).toHaveBeenCalledTimes(1);
     await at(s, 1, find("needle"), { live: false });

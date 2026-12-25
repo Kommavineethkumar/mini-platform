@@ -2,12 +2,12 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.flashcards",
   "name": "Flashcards",
-  "version": "0.21.0",
+  "version": "0.23.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
   },
-  "description": "Learn words, names and facts with cards that come back when it is time. Share a deck with your workspace, fill it together, and answer it together in a live round.",
+  "description": "Learn words, names and facts with cards that come back when it is time. Make cards from a note, an article or a PDF, each with a link back to it. Share a deck with your workspace, fill it together, and answer it together in a live round.",
   "audience": "person",
   "icon": "icon.svg",
   "category": "productivity",
@@ -35,13 +35,27 @@
     },
     {
       "id": "actions.invoke",
-      "reason": "Add a live round to your Schedule when you ask for it",
+      "reason": "Add a live round or a time to review to your Schedule when you ask for it, start a focus block with a review, and read a note or a PDF again to check that cards made from it say what it says",
       "actions": [
-        "schedule.event.create.v1"
+        "schedule.event.create.v1",
+        "schedule.event.undo.v1",
+        "schedule.time.open.v1",
+        "schedule.about.list.v1",
+        "focus.session.start.v1",
+        "notes.get.v1",
+        "reader.text.v1"
       ]
+    },
+    {
+      "id": "shell.views",
+      "reason": "Open the note, the page or the PDF a card was made from when you press it"
     }
   ],
   "provides": [
+    {
+      "id": "linked.items",
+      "version": "1.0.0"
+    },
     {
       "id": "kept.items",
       "version": "1.0.0",
@@ -171,6 +185,29 @@
                     "fresh",
                     "begun"
                   ]
+                },
+                "own": {
+                  "type": "object",
+                  "description": "For a deck of the person's own with a day to know it by.",
+                  "properties": {
+                    "by": {
+                      "type": "integer",
+                      "description": "The day, in days since 1 January 1970."
+                    },
+                    "fresh": {
+                      "type": "integer",
+                      "description": "Cards not begun yet."
+                    },
+                    "begun": {
+                      "type": "integer",
+                      "description": "New cards begun today."
+                    }
+                  },
+                  "required": [
+                    "by",
+                    "fresh",
+                    "begun"
+                  ]
                 }
               },
               "required": [
@@ -280,6 +317,61 @@
       "handler": "worker"
     },
     {
+      "id": "flashcards.review.days.v1",
+      "title": "See how long flashcard reviews take on the coming days",
+      "description": "Tells for each of the next days, today first, about how many cards there are to review and how many minutes that takes. Use it to find times to review: ask schedule.time.open.v1 for open times of that length on those days, offer them, and add only the ones the person wants with schedule.event.create.v1, called \"Review flashcards: \" and the deck. To review right now with a timer, focus.session.start.v1.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "deck": {
+            "type": "string",
+            "description": "One deck, by its name or its id. Leave it out for all decks."
+          },
+          "days": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 14,
+            "description": "How many days (default 7)."
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "days": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "date": {
+                  "type": "string",
+                  "description": "YYYY-MM-DD"
+                },
+                "cards": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "minutes": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              },
+              "required": [
+                "date",
+                "cards",
+                "minutes"
+              ]
+            }
+          }
+        },
+        "required": [
+          "days"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
       "id": "flashcards.answered.v1",
       "title": "See how many cards were reviewed",
       "description": "Tells how many answers the person gave in reviews on each of the last 7 days, today first, and in which decks. It never says which cards or how well they went. Use this when the person asks how much they reviewed.",
@@ -345,7 +437,7 @@
     {
       "id": "flashcards.cards.search.v1",
       "title": "Find flashcards",
-      "description": "Finds cards by words on either side, in one deck or in all of them. Accents and capitals do not matter. Use this when the person asks about a card, or before you change or delete one.",
+      "description": "Finds cards by words on either side, in one deck or in all of them, or the cards made from one source. Accents and capitals do not matter. Use this when the person asks about a card, or before you change or delete one.",
       "input": {
         "type": "object",
         "properties": {
@@ -363,6 +455,40 @@
             "minimum": 1,
             "maximum": 100,
             "description": "Most cards to return (default 20)."
+          },
+          "source": {
+            "type": "object",
+            "description": "Only the cards made from this: a note by its id, a web page by its url, a PDF or file by its path.",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "note",
+                  "page",
+                  "document",
+                  "file"
+                ]
+              },
+              "id": {
+                "type": "string",
+                "description": "A note's id."
+              },
+              "url": {
+                "type": "string",
+                "description": "A web page's address."
+              },
+              "path": {
+                "type": "string",
+                "description": "A PDF's or a file's path in the workspace."
+              },
+              "title": {
+                "type": "string",
+                "description": "Its title."
+              }
+            },
+            "required": [
+              "kind"
+            ]
           }
         }
       },
@@ -394,6 +520,36 @@
                 },
                 "comesBack": {
                   "type": "string"
+                },
+                "source": {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "type": "string"
+                    },
+                    "id": {
+                      "type": "string"
+                    },
+                    "url": {
+                      "type": "string"
+                    },
+                    "path": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "page": {
+                      "type": "integer"
+                    },
+                    "quote": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "kind"
+                  ],
+                  "description": "Where it is from, and the words there."
                 }
               },
               "required": [
@@ -488,7 +644,7 @@
     {
       "id": "flashcards.cards.add.v1",
       "title": "Add flashcards",
-      "description": "Adds 1 to 200 cards to a deck, and makes the deck when there is none with that name. Use this when the person wants to learn or remember something, also to turn their notes, a word list or a page into cards: read it first, use only what it says, and put one fact on each card, a short question or term on the front and a short answer on the back. A card the deck already has is left out and returned in skipped. Give cards, or front and back for a single card. In a deck shared with a workspace the cards change for everyone there.",
+      "description": "Adds 1 to 200 cards to a deck at once, and makes the deck when there is none with that name. Use this for cards the person words themselves, and for a word list. To make cards from what a note, an article or a PDF says, use flashcards.cards.suggest.v1 instead: it keeps the way back to the source, and the person checks them first. A card the deck already has is left out and returned in skipped. Give cards, or front and back for a single card. In a deck shared with a workspace the cards change for everyone there.",
       "input": {
         "type": "object",
         "properties": {
@@ -535,6 +691,10 @@
           "bothWays": {
             "type": "boolean",
             "description": "Also make each card the other way round, with its sides swapped."
+          },
+          "source": {
+            "type": "object",
+            "description": "Where the card is from. Flashcards fills it in when the person sends words here. To make cards from a source, use flashcards.cards.suggest.v1."
           }
         }
       },
@@ -623,6 +783,671 @@
       }
     },
     {
+      "id": "flashcards.cards.suggest.v1",
+      "title": "Make flashcards from a note, an article or a PDF",
+      "description": "Suggests 1 to 100 cards made from one source: a note, a web page or article, or a PDF. They wait in Flashcards, each beside the words it is from, until the person has checked them there: nothing is added before that. Read the source first and use only what it says: one fact on each card, a short question or term on the front, a short answer on the back, and in quote the exact words of the source that say it, copied, at most 600 characters. A note or a PDF is read again, and a card whose quote does not stand there is left out and returned in leftOut. Making cards from the same source again changes the cards that are there and never doubles them: look them up first with flashcards.cards.search.v1 and its source, keep the front of a card that is still right, and put a card you word anew in replaces. Then tell the person how many wait in Flashcards. When they want a time to review, see flashcards.review.days.v1.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "source": {
+            "type": "object",
+            "description": "Where it is from: {kind: note, id}, {kind: page, url}, or {kind: document, path} for a PDF and {kind: file, path} for another file, by its path in the workspace.",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "note",
+                  "page",
+                  "document",
+                  "file"
+                ]
+              },
+              "id": {
+                "type": "string",
+                "description": "A note's id."
+              },
+              "url": {
+                "type": "string",
+                "description": "A web page's address."
+              },
+              "path": {
+                "type": "string",
+                "description": "A PDF's or a file's path in the workspace."
+              },
+              "title": {
+                "type": "string",
+                "description": "Its title."
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          "deck": {
+            "type": "string",
+            "description": "The deck they go to, by its name or its id. A new name makes a new deck. Without it: the deck that has cards from this source, else one named after it.",
+            "maxLength": 60
+          },
+          "cards": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 100,
+            "description": "The cards.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "front": {
+                  "type": "string",
+                  "description": "The question side: a short question or a term.",
+                  "maxLength": 1000
+                },
+                "back": {
+                  "type": "string",
+                  "description": "The answer side, in few words.",
+                  "maxLength": 1000
+                },
+                "quote": {
+                  "type": "string",
+                  "description": "The exact words of the source that say this.",
+                  "maxLength": 600
+                },
+                "page": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "description": "The page of a PDF."
+                },
+                "replaces": {
+                  "type": "object",
+                  "description": "The card this one takes the place of, from Find flashcards.",
+                  "properties": {
+                    "deck": {
+                      "type": "string",
+                      "description": "Its deck's id."
+                    },
+                    "card": {
+                      "type": "string",
+                      "description": "Its id."
+                    }
+                  },
+                  "required": [
+                    "deck",
+                    "card"
+                  ]
+                }
+              },
+              "required": [
+                "front",
+                "back",
+                "quote"
+              ]
+            }
+          }
+        },
+        "required": [
+          "source",
+          "cards"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "deck": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "name"
+            ]
+          },
+          "new": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "changed": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "gone": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "same": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Cards that are there already."
+          },
+          "leftOut": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "front": {
+                  "type": "string"
+                },
+                "why": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "front",
+                "why"
+              ]
+            }
+          },
+          "checked": {
+            "type": "boolean",
+            "description": "The source was read again, and each quote stands in it."
+          },
+          "text": {
+            "type": "string"
+          },
+          "undo": {
+            "type": "object",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "action",
+              "input",
+              "title"
+            ]
+          }
+        },
+        "required": [
+          "deck",
+          "new",
+          "changed",
+          "gone",
+          "same",
+          "leftOut",
+          "checked",
+          "text"
+        ]
+      },
+      "sideEffect": "local",
+      "preview": {
+        "kind": "text",
+        "template": "Puts cards in Flashcards for you to check. None is added before you keep it."
+      },
+      "handler": "worker"
+    },
+    {
+      "id": "flashcards.suggested.list.v1",
+      "title": "See which flashcards wait to be checked",
+      "description": "Lists the cards made from a note, an article or a PDF that the person has not checked yet, by their source.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "waiting": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "at": {
+                  "type": "number"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "kind": {
+                  "type": "string"
+                },
+                "deck": {
+                  "type": "string"
+                },
+                "new": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "changed": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "gone": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              },
+              "required": [
+                "id",
+                "at",
+                "title",
+                "kind",
+                "deck",
+                "new",
+                "changed",
+                "gone"
+              ]
+            }
+          }
+        },
+        "required": [
+          "waiting"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "flashcards.suggested.get.v1",
+      "title": "Read flashcards that wait to be checked",
+      "description": "Returns the suggested cards from one source with the words each is from, and what a card that changes says now.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Its id, from See which flashcards wait to be checked."
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "source": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string"
+              },
+              "id": {
+                "type": "string"
+              },
+              "url": {
+                "type": "string"
+              },
+              "path": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              },
+              "page": {
+                "type": "integer"
+              },
+              "quote": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          "deck": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "name"
+            ]
+          },
+          "checked": {
+            "type": "boolean"
+          },
+          "rows": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "n": {
+                  "type": "integer"
+                },
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "new",
+                    "change",
+                    "gone"
+                  ]
+                },
+                "front": {
+                  "type": "string"
+                },
+                "back": {
+                  "type": "string"
+                },
+                "quote": {
+                  "type": "string"
+                },
+                "page": {
+                  "type": "integer"
+                },
+                "odd": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "Numbers in the answer that the source does not have."
+                },
+                "was": {
+                  "type": "object",
+                  "properties": {
+                    "front": {
+                      "type": "string"
+                    },
+                    "back": {
+                      "type": "string"
+                    },
+                    "deckName": {
+                      "type": "string"
+                    },
+                    "where": {
+                      "type": "string"
+                    },
+                    "yours": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "front",
+                    "back",
+                    "deckName"
+                  ]
+                }
+              },
+              "required": [
+                "n",
+                "kind",
+                "front",
+                "back"
+              ]
+            }
+          }
+        },
+        "required": [
+          "id",
+          "source",
+          "deck",
+          "checked",
+          "rows"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "flashcards.suggested.keep.v1",
+      "title": "Keep suggested flashcards",
+      "description": "Makes cards of the suggested ones the person ticked. It works only for the person, in Flashcards.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "deck": {
+            "type": "string",
+            "maxLength": 60
+          },
+          "items": {
+            "type": "array",
+            "maxItems": 1000,
+            "items": {
+              "type": "object",
+              "properties": {
+                "n": {
+                  "type": "integer"
+                },
+                "front": {
+                  "type": "string",
+                  "maxLength": 1000
+                },
+                "back": {
+                  "type": "string",
+                  "maxLength": 1000
+                }
+              },
+              "required": [
+                "n"
+              ]
+            }
+          }
+        },
+        "required": [
+          "id",
+          "items"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "deck": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "created": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "created"
+            ]
+          },
+          "added": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "changed": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "removed": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "deck",
+          "added",
+          "changed",
+          "removed"
+        ]
+      },
+      "sideEffect": "local",
+      "preview": {
+        "kind": "text",
+        "template": "Keeps the suggested cards you ticked"
+      },
+      "handler": "worker"
+    },
+    {
+      "id": "flashcards.suggested.dismiss.v1",
+      "title": "Discard suggested flashcards",
+      "description": "Takes the suggested cards from one source away before they were checked. Cards that are in a deck stay as they are. Use this only when the person does not want them.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Its id, from Make flashcards from a note, an article or a PDF."
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "sideEffect": "local",
+      "preview": {
+        "kind": "text",
+        "template": "Discards suggested cards that wait to be checked"
+      },
+      "handler": "worker"
+    },
+    {
+      "id": "flashcards.suggested.undo.v1",
+      "title": "Take back keeping suggested flashcards",
+      "description": "Puts the cards back as they were before suggested ones were kept or discarded, and lets those wait again. For a day. It works only for the person, in Flashcards.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "stayed": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "id",
+          "stayed"
+        ]
+      },
+      "sideEffect": "local",
+      "preview": {
+        "kind": "text",
+        "template": "Takes back what was kept"
+      },
+      "handler": "worker"
+    },
+    {
+      "id": "flashcards.sources.check.v1",
+      "title": "See what a flashcard deck was made from",
+      "description": "Lists the notes, pages and PDFs that a deck's cards are from, with how many cards each has. For a note it also names, in stale, the cards whose words the note no longer has: read it again and suggest those cards anew.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "deck": {
+            "type": "string",
+            "description": "The deck, by its name or its id."
+          }
+        },
+        "required": [
+          "deck"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "sources": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "source": {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "type": "string"
+                    },
+                    "id": {
+                      "type": "string"
+                    },
+                    "url": {
+                      "type": "string"
+                    },
+                    "path": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "page": {
+                      "type": "integer"
+                    },
+                    "quote": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "kind"
+                  ]
+                },
+                "cards": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "stale": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "missing": {
+                  "type": "boolean",
+                  "description": "The note is gone or in Trash."
+                }
+              },
+              "required": [
+                "source",
+                "cards"
+              ]
+            }
+          }
+        },
+        "required": [
+          "sources"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
       "id": "flashcards.cards.update.v1",
       "title": "Change a flashcard",
       "description": "Changes the text of one card, or pauses it: a paused card is kept but not shown in reviews. Use this when the person wants to correct, pause or resume a card. When the card comes back stays the same. In a deck shared with a workspace the cards change for everyone there.",
@@ -650,6 +1475,21 @@
           "paused": {
             "type": "boolean",
             "description": "true pauses the card, false shows it again."
+          },
+          "expected": {
+            "type": "object",
+            "description": "For an undo: changes the card only while it still reads like this.",
+            "properties": {
+              "front": {
+                "type": "string"
+              },
+              "back": {
+                "type": "string"
+              },
+              "paused": {
+                "type": "boolean"
+              }
+            }
           }
         },
         "required": [
@@ -660,6 +1500,24 @@
       "output": {
         "type": "object",
         "properties": {
+          "undo": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "How to take this change back: one of Flashcards' own actions and its input. Null when it was so already.",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            }
+          },
           "card": {
             "type": "object",
             "properties": {
@@ -733,6 +1591,40 @@
                   "id",
                   "as"
                 ]
+              },
+              "source": {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string"
+                  },
+                  "id": {
+                    "type": "string"
+                  },
+                  "url": {
+                    "type": "string"
+                  },
+                  "path": {
+                    "type": "string"
+                  },
+                  "title": {
+                    "type": "string"
+                  },
+                  "page": {
+                    "type": "integer"
+                  },
+                  "quote": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "kind"
+                ],
+                "description": "Where it is from, and the words there."
+              },
+              "made": {
+                "type": "string",
+                "description": "A mark of what it said when it came from there."
               }
             },
             "required": [
@@ -788,6 +1680,21 @@
       "output": {
         "type": "object",
         "properties": {
+          "undo": {
+            "type": "object",
+            "description": "How to take this change back: one of Flashcards' own actions and its input.",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            }
+          },
           "deck": {
             "type": "object",
             "properties": {
@@ -825,7 +1732,7 @@
     {
       "id": "flashcards.cards.delete.v1",
       "title": "Delete flashcards",
-      "description": "Deletes cards from a deck, with what was learned about them. Use this only when the person asks for it. To stop showing a card without losing it, pause it instead. In a deck shared with a workspace the cards change for everyone there.",
+      "description": "Deletes cards from a deck, with what was learned about them. They can be put back for 30 days. Use this only when the person asks for it. To stop showing a card without losing it, pause it instead. In a deck shared with a workspace the cards change for everyone there.",
       "input": {
         "type": "object",
         "properties": {
@@ -855,6 +1762,21 @@
       "output": {
         "type": "object",
         "properties": {
+          "undo": {
+            "type": "object",
+            "description": "How to take this change back: one of Flashcards' own actions and its input.",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            }
+          },
           "removed": {
             "type": "array",
             "items": {
@@ -930,6 +1852,40 @@
                     "id",
                     "as"
                   ]
+                },
+                "source": {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "type": "string"
+                    },
+                    "id": {
+                      "type": "string"
+                    },
+                    "url": {
+                      "type": "string"
+                    },
+                    "path": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "page": {
+                      "type": "integer"
+                    },
+                    "quote": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "kind"
+                  ],
+                  "description": "Where it is from, and the words there."
+                },
+                "made": {
+                  "type": "string",
+                  "description": "A mark of what it said when it came from there."
                 }
               },
               "required": [
@@ -959,7 +1915,7 @@
     {
       "id": "flashcards.cards.restore.v1",
       "title": "Bring back deleted flashcards",
-      "description": "Puts back cards that were just deleted, as they were. Flashcards uses it for Undo; it works only for the person, in Flashcards.",
+      "description": "Puts back deleted cards as they were: with kept, those of one delete, by the id in its undo. Giving the cards themselves works only for the person, in Flashcards.",
       "input": {
         "type": "object",
         "properties": {
@@ -1042,6 +1998,40 @@
                     "id",
                     "as"
                   ]
+                },
+                "source": {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "type": "string"
+                    },
+                    "id": {
+                      "type": "string"
+                    },
+                    "url": {
+                      "type": "string"
+                    },
+                    "path": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "page": {
+                      "type": "integer"
+                    },
+                    "quote": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "kind"
+                  ],
+                  "description": "Where it is from, and the words there."
+                },
+                "made": {
+                  "type": "string",
+                  "description": "A mark of what it said when it came from there."
                 }
               },
               "required": [
@@ -1054,11 +2044,14 @@
             "minItems": 1,
             "maxItems": 400,
             "description": "The cards as Delete flashcards returned them."
+          },
+          "kept": {
+            "type": "string",
+            "description": "The id in the undo of Delete flashcards."
           }
         },
         "required": [
-          "deck",
-          "cards"
+          "deck"
         ]
       },
       "output": {
@@ -1184,6 +2177,29 @@
                   "fresh",
                   "begun"
                 ]
+              },
+              "own": {
+                "type": "object",
+                "description": "For a deck of the person's own with a day to know it by.",
+                "properties": {
+                  "by": {
+                    "type": "integer",
+                    "description": "The day, in days since 1 January 1970."
+                  },
+                  "fresh": {
+                    "type": "integer",
+                    "description": "Cards not begun yet."
+                  },
+                  "begun": {
+                    "type": "integer",
+                    "description": "New cards begun today."
+                  }
+                },
+                "required": [
+                  "by",
+                  "fresh",
+                  "begun"
+                ]
               }
             },
             "required": [
@@ -1279,6 +2295,40 @@
                     "changed"
                   ],
                   "description": "Set when somebody else added or changed it since the person last looked."
+                },
+                "source": {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "type": "string"
+                    },
+                    "id": {
+                      "type": "string"
+                    },
+                    "url": {
+                      "type": "string"
+                    },
+                    "path": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "page": {
+                      "type": "integer"
+                    },
+                    "quote": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "kind"
+                  ],
+                  "description": "Where it is from, and the words there."
+                },
+                "made": {
+                  "type": "string",
+                  "description": "A mark of what it said when it came from there."
                 }
               },
               "required": [
@@ -1313,6 +2363,10 @@
             "type": "string",
             "description": "The new name.",
             "maxLength": 60
+          },
+          "expected": {
+            "type": "string",
+            "description": "For an undo: renames the deck only while it is still called this."
           }
         },
         "required": [
@@ -1323,6 +2377,24 @@
       "output": {
         "type": "object",
         "properties": {
+          "undo": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "How to take this change back: one of Flashcards' own actions and its input. Null when it was so already.",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            }
+          },
           "deck": {
             "type": "object",
             "properties": {
@@ -1351,6 +2423,89 @@
       "preview": {
         "kind": "text",
         "template": "Renames the deck {deck} to {name}"
+      },
+      "handler": "worker"
+    },
+    {
+      "id": "flashcards.deck.day.v1",
+      "title": "Set a day to know a deck by",
+      "description": "Sets the day by which the person wants to have begun every card of a deck of their own, like the day before an exam, and gives them as many new cards a day as that takes. Use this when they have an exam or a test. An empty day takes it away. It adds nothing to Schedule.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "deck": {
+            "type": "string",
+            "description": "The deck, by its name or its id."
+          },
+          "day": {
+            "type": "string",
+            "description": "The day, YYYY-MM-DD, or empty for none."
+          },
+          "expected": {
+            "type": "string",
+            "description": "For an undo: changes the day only while it is still this one."
+          }
+        },
+        "required": [
+          "deck",
+          "day"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "deck": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "name"
+            ]
+          },
+          "day": {
+            "type": "string"
+          },
+          "perDay": {
+            "type": "integer",
+            "description": "The new cards they get each day now."
+          },
+          "undo": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "How to take this change back: one of Flashcards' own actions and its input. Null when it was so already.",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "required": [
+          "deck",
+          "day",
+          "perDay",
+          "undo"
+        ]
+      },
+      "sideEffect": "local",
+      "preview": {
+        "kind": "text",
+        "template": "Learn the deck {deck} by {day}"
       },
       "handler": "worker"
     },
@@ -1895,6 +3050,40 @@
                         "id",
                         "as"
                       ]
+                    },
+                    "source": {
+                      "type": "object",
+                      "properties": {
+                        "kind": {
+                          "type": "string"
+                        },
+                        "id": {
+                          "type": "string"
+                        },
+                        "url": {
+                          "type": "string"
+                        },
+                        "path": {
+                          "type": "string"
+                        },
+                        "title": {
+                          "type": "string"
+                        },
+                        "page": {
+                          "type": "integer"
+                        },
+                        "quote": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "kind"
+                      ],
+                      "description": "Where it is from, and the words there."
+                    },
+                    "made": {
+                      "type": "string",
+                      "description": "A mark of what it said when it came from there."
                     }
                   },
                   "required": [
@@ -2034,6 +3223,40 @@
                   "id",
                   "as"
                 ]
+              },
+              "source": {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string"
+                  },
+                  "id": {
+                    "type": "string"
+                  },
+                  "url": {
+                    "type": "string"
+                  },
+                  "path": {
+                    "type": "string"
+                  },
+                  "title": {
+                    "type": "string"
+                  },
+                  "page": {
+                    "type": "integer"
+                  },
+                  "quote": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "kind"
+                ],
+                "description": "Where it is from, and the words there."
+              },
+              "made": {
+                "type": "string",
+                "description": "A mark of what it said when it came from there."
               }
             },
             "required": [
@@ -2240,6 +3463,40 @@
                   "id",
                   "as"
                 ]
+              },
+              "source": {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string"
+                  },
+                  "id": {
+                    "type": "string"
+                  },
+                  "url": {
+                    "type": "string"
+                  },
+                  "path": {
+                    "type": "string"
+                  },
+                  "title": {
+                    "type": "string"
+                  },
+                  "page": {
+                    "type": "integer"
+                  },
+                  "quote": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "kind"
+                ],
+                "description": "Where it is from, and the words there."
+              },
+              "made": {
+                "type": "string",
+                "description": "A mark of what it said when it came from there."
               }
             },
             "required": [
@@ -2362,6 +3619,29 @@
                   "id",
                   "where",
                   "edits",
+                  "fresh",
+                  "begun"
+                ]
+              },
+              "own": {
+                "type": "object",
+                "description": "For a deck of the person's own with a day to know it by.",
+                "properties": {
+                  "by": {
+                    "type": "integer",
+                    "description": "The day, in days since 1 January 1970."
+                  },
+                  "fresh": {
+                    "type": "integer",
+                    "description": "Cards not begun yet."
+                  },
+                  "begun": {
+                    "type": "integer",
+                    "description": "New cards begun today."
+                  }
+                },
+                "required": [
+                  "by",
                   "fresh",
                   "begun"
                 ]
@@ -2774,9 +4054,79 @@
       "handler": "worker"
     },
     {
+      "id": "flashcards.linked.items.v1",
+      "title": "Name decks for a link",
+      "description": "For links between items of different apps: what the decks with these keys are called, or which decks a few words find. Those that a team shares are named to the person alone. Never what is on a card. Only Mini's own linking asks this. To find out more, use flashcards.decks.list.v1.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "keys": {
+            "type": "array",
+            "maxItems": 100,
+            "items": {
+              "type": "string",
+              "maxLength": 120
+            },
+            "description": "The items to name, by their keys. One that is gone, or that the caller may not see, is left out of the answer."
+          },
+          "query": {
+            "type": "string",
+            "maxLength": 200,
+            "description": "In place of keys: words of the item's name."
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 20,
+            "description": "With query: the most to answer. 8 when left out."
+          },
+          "unattended": {
+            "type": "boolean",
+            "description": "Filled in by the Agent for a run that nobody is in. Leave it out."
+          }
+        },
+        "additionalProperties": false
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "kind": {
+                  "type": "string"
+                },
+                "detail": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "key",
+                "title",
+                "kind"
+              ]
+            }
+          }
+        },
+        "required": [
+          "items"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
       "id": "flashcards.launcher.find.v1",
-      "title": "Find a flashcard in the launcher",
-      "description": "Decks and cards that have the words, as a screen of Mini's launcher. To read them, use flashcards.cards.search.v1.",
+      "title": "Find a flashcard in the command bar",
+      "description": "Decks and cards that have the words, as a screen of Mini's command bar. To read them, use flashcards.cards.search.v1.",
       "input": {
         "type": "object",
         "properties": {
@@ -2910,7 +4260,29 @@
           "text": "12 cards",
           "icon": "layers"
         },
-        "days": {"text": "38 more reviews in the next 6 days, most on Monday", "from": "2026-12-24", "bars": [12, 8, 3, 5, 14, 2, 6], "today": 0},
+        "days": {
+          "text": "38 more reviews in the next 6 days, most on Monday",
+          "from": "2026-12-24",
+          "bars": [
+            12,
+            8,
+            3,
+            5,
+            14,
+            2,
+            6
+          ],
+          "values": [
+            "12 reviews",
+            "8 reviews",
+            "3 reviews",
+            "5 reviews",
+            "14 reviews",
+            "2 reviews",
+            "6 reviews"
+          ],
+          "today": 0
+        },
         "items": [
           {
             "id": "1",

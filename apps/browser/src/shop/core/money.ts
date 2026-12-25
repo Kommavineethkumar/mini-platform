@@ -3,6 +3,8 @@
 //
 // A line is a stranger's text. Nothing here follows it; it is only measured. An amount that can be read in two ways is left out.
 import { currencyOf, isCurrency, readNumber, type PageWords } from "../../core/compareValues";
+import { nativeSpelling } from "../../core/letters";
+import { CRORE, EACH_NATIVE, FROM_NATIVE, LAKH, LEADS_NATIVE, MRP_NATIVE, nativeSign, OFF_NATIVE, PER_NATIVE, RUPEE_AFTER, RUPEE_BEFORE, TAKA, UNIT_NATIVE } from "./moneyWords";
 
 /**
  * now: called the price, the sale price or the deal. plain: nothing says what it is. was: the old, list or maximum price beside the real one.
@@ -31,28 +33,38 @@ export interface Money {
 
 /** Codes that are English words or common in product names: read as money only where the page's own currency is that one. */
 const WORDY = new Set(["ALL", "AMD", "ANG", "BAM", "CUP", "GEL", "MAD", "MOP", "PEN", "SOS", "TOP", "TRY", "WST", "XXL"]);
-const SIGN = /(?<![\p{L}])(?:US|CA|AU|NZ|HK|NT|MX|C|A|S|R|U)?\$|[€£¥₹₩₺₽₪฿₫₴₦₨]|(?<![\p{L}\d])Rs\.?(?=\s?\d)|(?<![\p{L}])[A-Z]{3}(?![\p{L}])|(?<=\d\s?|[-–—]\s?)(?:kr\.?|zł|Kč|Ft|lei)(?![\p{L}])|(?<![\p{L}])(?:kr\.?|Kč)(?=\s?\d)/gu;
+const longest = (words: string): string => nativeSpelling(words).split("|").sort((a, b) => b.length - a.length).join("|");
+const MANY_WORDS = longest(`${LAKH}|${CRORE}`), WORDS_AFTER = longest(`${RUPEE_AFTER}|${TAKA.replace("|৳", "")}`);
+/** A word for the money behind its number: "1,299 रुपये", "2 लाख रुपये". */
+const BEHIND = new RegExp(`^(?:${WORDS_AFTER})$`, "u"), BETWEEN = new RegExp(`^(?:\\/-)?[\\s\\u00a0]?(?:(${MANY_WORDS})[\\s\\u00a0])?$`, "u"), IS_CRORE = new RegExp(`^(?:c|${longest(CRORE)})`, "iu");
+const SIGN = new RegExp(String.raw`(?<![\p{L}])(?:US|CA|AU|NZ|HK|NT|MX|C|A|S|R|U)?\$|[€£¥₹₩₺₽₪฿₫₴₦₨]|(?<![\p{L}\d])Rs\.?(?=\s?\d)|(?<![\p{L}])[A-Z]{3}(?![\p{L}])|(?<=\d\s?|[-–—]\s?)(?:kr\.?|zł|Kč|Ft|lei)(?![\p{L}])|(?<![\p{L}])(?:kr\.?|Kč)(?=\s?\d)|৳|(?<=\d(?:\/-)?[\s\u00a0]?(?:(?:${MANY_WORDS})[\s\u00a0])?)(?:${WORDS_AFTER})(?![\p{L}\p{M}])|(?<![\p{L}\p{M}])(?:${RUPEE_BEFORE})\.?(?=\s?\d)`, "gu");
 /** Languages that part the thousands with a space. */
 const SPACED = /^(?:fr|sv|nb|nn|no|fi|pl|cs|sk|ru|uk|hu|bg|et|lv|lt|pt|es)\b/i;
 const NUM = String.raw`\d{1,3}(?:[.,'’]\d{2,3})+(?:[.,]\d{1,2})?(?![\d])|\d+(?:[.,]\d{1,2})?(?![\d]|[.,]\d)`;
 const NUM_SPACED = String.raw`\d{1,3}(?: \d{3})+(?:[.,]\d{1,2})?(?![\d])|${NUM}`;
 /** Signs that stand before the number wherever they are used. */
-const BEFORE = /[$£₹₩¥₪฿₦₨]|^Rs/;
+const BEFORE = new RegExp(`[$£₹₩¥₪฿₦₨৳]|^Rs|^(?:${RUPEE_BEFORE})$`, "u");
 const LANG_BEFORE = /^(?:en|nl|ga|mt|hi|ta|te|ml|kn|mr|bn|gu|zh|ja|ko|th)\b/i;
-const MANY = /^\s?(lakhs?|lacs?|crores?|cr)\b/i;
+const MANY = new RegExp(`^\\s?(lakhs?|lacs?|crores?|cr|${MANY_WORDS})(?![\\p{L}\\p{M}\\p{N}])`, "iu");
 const EACH: Record<string, string> = {
-  month: "month", mo: "month", mth: "month", monat: "month", mtl: "month", monatlich: "month", mois: "month", mes: "month", mese: "month", maand: "month", "mês": "month", monthly: "month", "माह": "month", "महीना": "month",
+  month: "month", mo: "month", mth: "month", monat: "month", mtl: "month", monatlich: "month", mois: "month", mes: "month", mese: "month", maand: "month", "mês": "month", monthly: "month", ...Object.fromEntries(Object.entries(EACH_NATIVE).map(([w, unit]) => [nativeSpelling(w), unit])),
   year: "year", yr: "year", annum: "year", jahr: "year", "jährlich": "year", an: "year", "año": "year", anno: "year", jaar: "year", ano: "year", yearly: "year", annually: "year",
   week: "week", wk: "week", woche: "week", semaine: "week", semana: "week", settimana: "week", weekly: "week", day: "day", tag: "day", jour: "day", night: "night", nacht: "night", nuit: "night", user: "user", seat: "user", person: "person",
 };
-const PER = new RegExp(String.raw`^\s*(?:(?:\/|per|a|an|pro|im|par|al|alla|por|je)\s*)?(?:user\s*\/\s*)?(${Object.keys(EACH).sort((a, b) => b.length - a.length).join("|")})(?![\p{L}])\.?`, "iu");
+const PER = new RegExp(String.raw`^\s*(?:(?:\/|per|a|an|pro|im|par|al|alla|por|je|${PER_NATIVE})\s*)?(?:user\s*\/\s*)?(${Object.keys(EACH).sort((a, b) => b.length - a.length).join("|")})(?![\p{L}\p{M}])\.?`, "iu");
 /** "/ 100 g", "per kg", "a piece": the price of an amount, not of the thing. */
 const UNIT = /^\s*\)?\s*(?:\/|per|pro|par|je|al|por)\s*(?:\d+(?:[.,]\d+)?\s*)?(?:kgs?|g|gm|gms|gr|mg|ml|cl|l|ltr|lit(?:er|re)s?|m|m²|m2|cm|oz|fl\.?\s?oz|lbs?|pound|sheet|wash|tablet|capsule|piece|pc|pcs|unit|units|count|ct|stück|stk|unité|unidad|pezzo|stuk|serving|sq\.?\s?ft)(?![\p{L}])/iu;
+
+const UNIT_WORDS = new RegExp(`^\\s*\\)?\\s*(?:\\/|${PER_NATIVE})\\s*(?:\\d+(?:[.,]\\d+)?\\s*)?(?:${longest(UNIT_NATIVE)})(?![\\p{L}\\p{M}])`, "u");
+
+/** "মাসে ৳299", "மாதத்திற்கு ₹299": how often it is paid stands first in most languages of India. */
+const PAID_BEFORE = new RegExp(`(?<![\\p{L}\\p{M}])(${longest(Object.keys(EACH_NATIVE).join("|"))})\\s*:?\\s*$`, "u");
 
 interface Found { n: number; u: string; from: number; to: number; many?: true }
 
 /** The amounts in a line, in order. `page` settles signs that many countries share and the marks in a number. */
-export function amounts(line: string, page: PageWords = {}): Found[] {
+export function amounts(raw: string, page: PageWords = {}): Found[] {
+  const line = nativeSpelling(raw);
   if (line.length > 1200 || !/\d/.test(line)) return [];
   const num = new RegExp(page.lang && SPACED.test(page.lang) ? NUM_SPACED : NUM, "gu"), nums = [...line.matchAll(num)].map((m) => ({ s: m[0], from: m.index, to: m.index + m[0].length, taken: false }));
   const out: Found[] = [];
@@ -66,6 +78,11 @@ export function amounts(line: string, page: PageWords = {}): Found[] {
     if (/^[A-Z]{3}$/.test(sign) && (!isCurrency(sign) || (WORDY.has(sign) && page.currency !== sign))) continue;
     // "INR ₹1,299": the code only says again what the sign does.
     if (/^[A-Z]{3}$/.test(sign) && /^\s?[$€£¥₹₩]/.test(line.slice(end))) continue;
+    if (BEHIND.test(sign) && /\d(?:\/-)?\D*$/.test(line.slice(Math.max(0, at - 14), at))) {
+      const own = nums.find((n) => !n.taken && n.to <= at && BETWEEN.test(line.slice(n.to, at))), many = own && BETWEEN.exec(line.slice(own.to, at))?.[1], n = own ? readNumber(own.s, page.lang, true) : null, u = currencyOf(nativeSign(sign), page);
+      if (own && n !== null && u !== null) { own.taken = true; side = "after"; out.push({ n: Math.round(n * (many ? (IS_CRORE.test(many) ? 1e7 : 1e5) : 1) * 100) / 100, u, from: own.from, to: end, ...(many ? { many: true as const } : {}) }); }
+      if (own || !RUPEE_BEFORE.split("|").includes(sign)) continue;
+    }
     const gap = (a: number, b: number) => (near(a, b) ? b - a : -1);
     // "30,– €" and "49.- CHF" have their dash between the two.
     const dashed = /[.,]?\s?[-–—]{1,2}\s?$/.exec(line.slice(0, at)), leftEnd = dashed ? at - dashed[0].length : at;
@@ -77,12 +94,12 @@ export function amounts(line: string, page: PageWords = {}): Found[] {
     }
     if (!pick) continue;
     side = pick === right ? "before" : "after";
-    const u = currencyOf(sign.replace(/\.$/, ""), page), n = readNumber(pick.s, page.lang, true);
+    const u = currencyOf(nativeSign(sign.replace(/\.$/, "")), page), n = readNumber(pick.s, page.lang, true);
     pick.taken = true;
     if (u === null || n === null) continue;
     let to = Math.max(end, pick.to), by = 1, many: true | undefined;
     const word = MANY.exec(line.slice(to));
-    if (word) { by = /^c/i.test(word[1] ?? "") ? 1e7 : 1e5; to += word[0].length; many = true; }
+    if (word) { by = IS_CRORE.test(word[1] ?? "") ? 1e7 : 1e5; to += word[0].length; many = true; }
     // "499/-", "49.–", "30,–": the marks that say "and no more".
     to += /^(?:\/-|[.,]?[-–—]{1,2}(?=\s|$|[)*.,;$€£¥₹]))/.exec(line.slice(to))?.[0].length ?? 0;
     // "₹2,999 M" or "$5 million" is not a price anybody pays in a shop.
@@ -94,10 +111,10 @@ export function amounts(line: string, page: PageWords = {}): Found[] {
 
 // ------------------------------------------------------------------ what each one is
 
-const w = (s: string) => new RegExp(String.raw`(?<![\p{L}\p{N}])(?:${s})(?![\p{L}\p{N}])`, "iu");
-const SOFT = w(String.raw`m\.?\s?r\.?\s?p\.?(?:\s*\(?(?:incl|inclusive)[^)]{0,30}\)?)?|regular price|normal price|normalpreis|prix normal|precio normal|prezzo normale|ordinarie pris`);
+const w = (s: string) => new RegExp(String.raw`(?<![\p{L}\p{M}\p{N}])(?:${nativeSpelling(s)})(?![\p{L}\p{M}\p{N}])`, "iu");
+const SOFT = w(String.raw`m\.?\s?r\.?\s?p\.?(?:\s*\(?(?:incl|inclusive)[^)]{0,30}\)?)?|regular price|normal price|normalpreis|prix normal|precio normal|prezzo normale|ordinarie pris|preço de tabela|${MRP_NATIVE}`);
 /** What stands before an amount. The first that fits is it, so the narrow ones come first. */
-const LEADS: readonly (readonly [PriceKind, RegExp])[] = [
+const LEADS: readonly (readonly [PriceKind, RegExp])[] = ([
   ["save", w("you save|save|saving|savings|discount(?: of)?|sie sparen|sparen|ersparnis|spare|économisez|vous économisez|ahorra|ahorras|risparmi|bespaar|je bespaart|upto|up to|flat|extra|cashback(?: of)?|earn|get|worth")],
   ["total", w("sub\\s?total|cart|basket|bag|order total|grand total|total amount|warenkorb|zwischensumme|panier|sous-total|carrito|carrello|winkelwagen|wallet|balance")],
   ["ship", w("shipping|delivery|postage|versand(?:kosten)?|lieferung|livraison|envío|gastos de envío|spedizione|verzend(?:kosten|ing)?|frete|(?:orders?|purchases?|spend|carts?) (?:over|above|of|below|under)|free (?:over|above|from)|minimum(?: order| purchase)?|min\\.?(?: order| purchase)?")],
@@ -109,8 +126,8 @@ const LEADS: readonly (readonly [PriceKind, RegExp])[] = [
   ["member", w("members?(?:hip)?(?: price)?|member's|club(?:card)?(?: price)?|prime(?: price| member)?|loyalty(?: price)?|plus price|rewards? price|insider(?: price)?|vip price|nectar(?: price)?|with a? ?free account|subscribe (?:&|and) save|subscription price|mitglieder(?:preis)?|adhérents?|socios?|soci|leden(?:prijs)?|neu ?pass|circle price|black price")],
   ["was", w("was|were|list price|rrp|r\\.r\\.p\\.|srp|msrp|rcp|recommended(?: retail)? price|original(?:ly)?(?: price)?|old price|before|before discount|previous(?:ly)?(?: price)?|compare at(?: price)?|typical price|usual(?:ly)?(?: price)?|lowest price in (?:the )?last 30 days|30-day (?:low|price)|tiefstpreis[^€]{0,30}|(?:prix|precio|prezzo) (?:le )?(?:plus bas|más bajo|più basso)[^€]{0,30}|laagste prijs[^€]{0,30}|actual price|strike price|uvp|unverb\\.? preisempfehlung|statt|vorher|bisher(?:iger preis)?|alter preis|streichpreis|ursprünglich|niedrigster preis[^.]{0,30}|prix (?:de base|conseillé|habituel|barré|initial)|au lieu de|avant|précédent|precio (?:anterior|original|recomendado|habitual)|antes|pvpr|en vez de|prezzo (?:di listino|consigliato|precedente|originale)|invece di|listino|adviesprijs|normaal|was:|oude prijs|preço (?:original|normal)|preço de|de:|(?<=^\\W*)de(?=\\s*$)")],
   ["from", w("from|starts? (?:at|from)|starting (?:at|from|price)|as low as|onwards|ab|à partir de|dès|desde|a partire da|da|vanaf|a partir de|fra|från|od")],
-  ["now", w("now|now only|only|just|today|sale(?: price)?|deal(?: price| of the day)?|special price|offer(?: price)?|our price|selling price|final price|current price|discounted price|price|your price|best price|buy now|buy for|jetzt|nur|angebot(?:spreis)?|aktionspreis|sonderpreis|preis|unser preis|neuer preis|maintenant|prix(?: promo| actuel| soldé)?|ahora|precio(?: final| actual)?|oferta|adesso|ora|prezzo(?: scontato| attuale)?|nu|voor|prijs|actie(?:prijs)?|por|preço|agora|कीमत|मूल्य")],
-];
+  ["now", w("now|now only|only|just|today|sale(?: price)?|deal(?: price| of the day)?|special price|offer(?: price)?|our price|selling price|final price|current price|discounted price|price|your price|best price|buy now|buy for|jetzt|nur|angebot(?:spreis)?|aktionspreis|sonderpreis|preis|unser preis|neuer preis|maintenant|prix(?: promo| actuel| soldé)?|ahora|precio(?: final| actual)?|oferta|adesso|ora|prezzo(?: scontato| attuale)?|nu|voor|prijs|actie(?:prijs)?|por|preço|agora")],
+] as [PriceKind, RegExp][]).map(([kind, own]) => { const more = LEADS_NATIVE[kind as keyof typeof LEADS_NATIVE]; return [kind, more ? new RegExp(`${own.source}|${w(more).source}`, "iu") : own] as const; });
 /** What stands right after an amount. */
 const TAILS: readonly (readonly [PriceKind, RegExp])[] = [
   ["save", /^\s*(?:\)?\s*)(?:off|discount|savings?|cashback|cash back|back|rabatt|reduziert|de réduction|de descuento|di sconto|korting|less|instant)(?![\p{L}])/iu],
@@ -125,6 +142,7 @@ const TAILS: readonly (readonly [PriceKind, RegExp])[] = [
   ["ship", /^\s*[-–—,(]?\s*(?:entre|in|within|unter|sous|en|tra|binnen)\s+\d{1,2}\s*(?:(?:et|to|bis|y|e|en|-|–)\s*\d{1,2}\s*)?(?:jours|days|working|business|tage|werktage|días|giorni|dagen|werkdagen)(?![\p{L}])/iu],
   // What a price already holds, or what comes on top of it: a recycling fee, a levy, a deposit.
   ["extra", /^\s*(?:de\s+|d['’]\s?|pour\s+)?(?:éco[- ]?part\w*|copie privée|éco-?contribution|recycling fee|eco fee|pfand|deposit|assumed credit|statiegeld)(?![\p{L}])/iu],
+  ["save", new RegExp(`^\\s*${nativeSpelling(OFF_NATIVE)}(?![\\p{L}\\p{M}])`, "u")], ["from", new RegExp(`^\\s*(?:${nativeSpelling(FROM_NATIVE)})(?![\\p{L}\\p{M}])`, "u")],
   ["was", /^\s*\(?(?:uvp|rrp|msrp|m\.?r\.?p\.?|list price|statt)\)?\s*$/iu],
 ];
 const only = (re: RegExp) => new RegExp(String.raw`^\W*(?:${re.source})\W*$`, "iu");
@@ -134,7 +152,7 @@ const THEN = w("then|afterwards|danach|dann|puis|después|poi|daarna|after that|
 /** What the words before an amount call it. The nearest name counts: "Was, now" is a now. */
 function ledBy(words: string): { kind: PriceKind; soft?: true } | null {
   // Only the last part of the sentence belongs to the amount.
-  const said = words.split(/[;|•·!]|\.\s|\s[-–—]\s/).pop() ?? "", near = said.slice(-60);
+  const said = words.split(/[;|•·!]|\.\s(?=\S)|\s[-–—]\s/).pop() ?? "", near = said.slice(-60);
   if (THEN.test(near)) return { kind: "now" };
   let best: { kind: PriceKind; end: number; len: number } | null = null;
   const all = (re: RegExp) => { let last: { end: number; len: number } | null = null; for (const m of near.matchAll(new RegExp(re.source, "giu"))) last = { end: m.index + m[0].length, len: m[0].length }; return last; };
@@ -154,6 +172,7 @@ function ledBy(words: string): { kind: PriceKind; soft?: true } | null {
 /** What a line is the name of when it holds nothing else: "MRP", "Sale price:". */
 export function labelOf(line: string): { kind: PriceKind; soft?: true } | null {
   if (!line || line.length > 40 || /\d/.test(line)) return null;
+  line = nativeSpelling(line);
   if (LABEL_SOFT.test(line)) return { kind: "was", soft: true };
   const hit = LABELS.find(([, re]) => re.test(line));
   return hit ? { kind: hit[0] } : null;
@@ -162,7 +181,8 @@ export function labelOf(line: string): { kind: PriceKind; soft?: true } | null {
 /**
  * The prices in a line and what each is. `above` is the line before it: a name on a line of its own belongs to the amounts below it.
  */
-export function pricesIn(line: string, page: PageWords = {}, above = ""): Money[] {
+export function pricesIn(raw: string, page: PageWords = {}, above = ""): Money[] {
+  const line = nativeSpelling(raw);
   const found = amounts(line, page), out: Money[] = [];
   let start = 0;
   found.forEach((f, i) => {
@@ -173,7 +193,8 @@ export function pricesIn(line: string, page: PageWords = {}, above = ""): Money[
     if (paid) { per = EACH[(paid[1] ?? "").toLowerCase()]; }
     if (tail) { kind = tail[0]; end += tail[1].exec(rest)?.[0].length ?? 0; }
     else if (paid) { end += paid[0].length; rest = after.slice(paid[0].length); }
-    else { const unit = UNIT.exec(rest); if (unit) { kind = "unit"; end += unit[0].length; } }
+    else { const unit = UNIT.exec(rest) ?? UNIT_WORDS.exec(rest); if (unit) { kind = "unit"; end += unit[0].length; } }
+    if (!per) { const first = PAID_BEFORE.exec(before)?.[1]; if (first) per = EACH[first]; }
     const lead = ledBy(before);
     let soft = lead?.soft;
     // "Save ₹200", "Delivery ₹40", "MRP ₹2,999" say it before; a tail only fills in what they leave open.

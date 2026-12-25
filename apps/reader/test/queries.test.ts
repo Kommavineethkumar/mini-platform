@@ -58,19 +58,19 @@ describe("textSlice", () => {
     expect(textSlice(m, 99, 100).pages.map((p) => p.page)).toEqual([6]);
   });
   it("stops at the character budget and says where to continue", () => {
-    const one = m.pages[0]!.text.length;
+    const one = m.pages[0].text.length;
     const s = textSlice(m, 1, 6, 500);
     expect(one).toBeLessThan(500);
     expect(s.pages.length).toBeLessThan(6);
     expect(s.truncated).toBe(true);
     expect(s.nextPage).toBe(s.pages.length + 1);
-    expect(textSlice(m, s.nextPage!, 6, 500).pages[0]!.page).toBe(s.nextPage);
+    expect(textSlice(m, s.nextPage!, 6, 500).pages[0].page).toBe(s.nextPage);
   });
   it("cuts a single over-long page rather than returning nothing", () => {
     const big = buildModel([{ pageNumber: 1, width: 612, height: 792, items: Array.from({ length: 80 }, (_, i) => run(`Line ${i} ${"word ".repeat(10)}`, 72, 760 - i * 9)) }]);
     const s = textSlice(big, 1, 1, 500);
     expect(s.pages).toHaveLength(1);
-    expect(s.pages[0]!.text.length).toBe(500);
+    expect(s.pages[0].text.length).toBe(500);
     expect(s.truncated).toBe(true);
   });
 });
@@ -81,7 +81,7 @@ describe("search", () => {
     const r = searchModel(m, "NAIVE resume");
     expect(r.total).toBe(4);
     expect(r.hits[0]).toMatchObject({ page: 1, blockType: "paragraph" });
-    expect(r.hits[0]!.snippet).toContain("naïve résumé");
+    expect(r.hits[0].snippet).toContain("naïve résumé");
     expect(r.hits.map((h) => h.page)).toEqual([1, 2, 3, 4]);
   });
   it("limits hits but keeps the true total", () => {
@@ -133,9 +133,10 @@ describe("citation", () => {
 
 describe("small helpers", () => {
   it("reading time is at least a minute", () => { expect(readingMinutes(10)).toBe(1); expect(readingMinutes(300_000)).toBeGreaterThan(200); });
-  it("guesses a title from a first-page level-1 heading", () => {
-    const m = book(2);
-    expect(guessTitle(m, "file")).toBe("Chapter 1 Café");
+  it("guesses a title from a first-page level-1 heading, but not from one that names a part", () => {
+    const titled = (heading: string) => guessTitle(buildModel([{ pageNumber: 1, width: 612, height: 792, items: [run(heading, 72, 680, 24), run("Body text about soil and rain that goes on for a line.", 72, 600)] }]), "file");
+    for (const whole of ["Structured Reflow", "12 Rules for Rain", "Abstract Algebra", "Part-time work", "1984: a study"]) expect(titled(whole)).toBe(whole);
+    for (const part of ["Chapter 1. How soil begins", "Chapter IV", "Part Two", "1. Introduction", "1 Introduction", "2.1 Method", "Contents", "Table of Contents", "ABSTRACT", "Appendix A"]) expect(titled(part)).toBe("file");
     expect(guessTitle(null, "file")).toBe("file");
   });
 });

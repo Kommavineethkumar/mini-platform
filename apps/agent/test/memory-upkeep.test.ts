@@ -6,6 +6,7 @@ import {
   type MemoryContext, type MemoryItem, type Who,
 } from "../src/core/memory";
 import { recall } from "../src/core/memory/actions";
+import { publicItem } from "../src/core/memory/inject";
 import { dreamPrompt } from "../src/core/memory/dream";
 import type { ConvItem, Run } from "../src/core/types";
 import worker from "../src/worker";
@@ -328,7 +329,10 @@ describe("a finished task that read a web page", () => {
       expect(pageTask(t)).toBe(true);
       const { text } = retrievedBlock([{ item: t, score: 1 }], DEFAULT_MEMORY_CONFIG, new Set());
       expect(text).toContain("Read the billing page");
-      expect(text).toContain("came from a web page");
+      expect(text).toContain("its outcome came from a web page");
+      // An app whose words others can write is no web page.
+      const shared = { ...t, source: { ...t.source, web: ["your schedule"] } };
+      expect(retrievedBlock([{ item: shared, score: 1 }], DEFAULT_MEMORY_CONFIG, new Set()).text).toContain("its outcome came from words in an app that others can write");
       expect(text).not.toContain("evil.example");
     }
   });
@@ -349,5 +353,21 @@ describe("a finished task that read a web page", () => {
     const tidy = dreamPrompt([t], DEFAULT_MEMORY_CONFIG, T0).user;
     expect(tidy).toContain("Read the billing page");
     expect(tidy).not.toContain("evil.example");
+  });
+});
+
+describe("the days a note shows", () => {
+  it("are the person's own, late at night too: a finished task, a day's digest and what recall answers", async () => {
+    const at = Date.UTC(2026, 2, 11, 20), midnight = Date.UTC(2026, 2, 11, 18, 30); // 1:30 on the 12th in India, and that day's start
+    const task = item({ id: "t", type: "episode", text: "Draft the release notes", createdAt: at });
+    const digest = item({ id: "d", type: "episode", text: "Tasks on 2026-03-12", createdAt: at, digest: { period: "day", from: midnight, to: midnight + DAY, parts: [] } });
+    const shown = (tz?: number) => retrievedBlock([{ item: task, score: 1 }], DEFAULT_MEMORY_CONFIG, new Set(), tz).text;
+    expect(shown(330)).toContain("(2026-03-12)");
+    expect(shown()).toContain("(2026-03-11)");
+    expect(publicItem(task, CTX, 330)).toMatchObject({ when: "2026-03-12" });
+    expect(publicItem(digest, CTX, 330).digest).toMatchObject({ from: "2026-03-12", to: "2026-03-12" });
+    const e = new MemoryEngine({ kv: new MemoryKv(), person: new MemoryKv(), config: readMemoryConfig({}), now: () => at, tz: 330 });
+    await e.recordTask({ prompt: "Draft the release notes", outcome: "Done", runId: "r1", chatId: "c1" }, CTX);
+    expect(JSON.stringify(await recall(e, { query: "release notes" }, { who: person, ctx: CTX } as never))).toMatch(/"when":"2026-03-12"/);
   });
 });

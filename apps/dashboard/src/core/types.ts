@@ -10,11 +10,13 @@ export const TINTS: Tint[] = ["accent", "agent", "ok", "warn", "danger"];
 
 export interface OpenTarget { app: string; view?: string; params?: unknown }
 export interface ActionRef { id: string; input?: unknown; label: string; icon?: string; done?: string; hint?: string; undo?: { id: string; input?: unknown } }
-export interface AddRef { id: string; label: string; field: string; placeholder?: string; input?: Record<string, unknown>; done?: string; /** The field that takes a day read out of the words, `YYYY-MM-DD`. */ day?: string }
+export interface AddRef { id: string; label: string; field: string; placeholder?: string; input?: Record<string, unknown>; done?: string; /** The field that takes a day read out of the words, `YYYY-MM-DD`. */ day?: string; /** The same for a time with its repeat, and for a length in minutes. */ when?: string; minutes?: string }
 export interface WidgetItem {
   id?: string; title: string; subtitle?: string; icon?: string; badge?: string; time?: number; tint?: Tint;
   /** An IANA zone: the row is a clock there, kept right by the kit. */
   clock?: string;
+  /** When it comes, or since when it runs: its badge is kept from the clock, by the kit. */
+  endsAt?: number; since?: number;
   /** A bot's face drawn in place of the icon. No picture: a row cannot carry the bytes. */
   avatar?: { seed: string; hue?: number; glyph?: string; icon?: string };
   open?: OpenTarget; action?: ActionRef;

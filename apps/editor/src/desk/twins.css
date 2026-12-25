@@ -1,0 +1,26 @@
+/* The same file in another project (TwinViews.tsx, TwinDiff.tsx). */
+.ed .twin-n { display: inline-flex; align-items: center; gap: var(--sp-15); }
+.ed .twin-n > span { max-width: 140px; overflow: hidden; text-overflow: ellipsis; }
+
+/* In the status bar: it gives way first in a narrow pane, where More has the same. */
+.ed .status .sb.ed-twin { display: block; flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; border: 0; padding: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
+.ed .status .sb.ed-twin:is(:hover, [aria-expanded="true"]) { color: var(--ink); text-decoration: underline; }
+.ed .status .sb.ed-twin:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -1px; border-radius: var(--r-xs); }
+.ed.compact .status .sb.ed-twin { max-width: 140px; }
+.ed.compact .status:has(.ed-twin) .sb.lines { display: none; }
+
+/* Which side is which. */
+.ed .pane-bar .twin-sides { display: inline-flex; gap: var(--sp-3); }
+.ed .twin-sides > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.ed .twin-acts { flex: none; display: inline-flex; align-items: center; gap: var(--sp-1); margin-left: auto; }
+/* A narrow pane: the sides and what can be done with them share the second line. */
+@media (max-width: 560px) { .ed .pane-bar .what.twin-sides { flex: 1 1 180px; } .ed .pane-bar .twin-acts { order: 1; } }
+.ed .twin-sides b { font-family: var(--mono); font-weight: var(--fw-semibold); }
+
+/* What stands above a part: it stays in sight while long lines scroll sideways. */
+.ed .twin { min-height: 100%; min-width: max-content; }
+.ed .twin .center:focus { outline: none; }
+.ed .diff .twin-part { margin-top: var(--sp-05); background: var(--fill2); font-family: var(--sans); font-size: var(--fs-meta); color: var(--muted); }
+.ed .diff .gap + .twin-part { margin-top: 0; }
+.ed .twin-part-in { position: sticky; left: 0; display: inline-flex; align-items: center; gap: var(--sp-2); padding: 0 var(--sp-3); }
+.ed .twin-part-in .btn { color: var(--ink); }

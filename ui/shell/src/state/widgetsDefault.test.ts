@@ -60,7 +60,7 @@ describe("default sidebar system monitor", () => {
     expect(sidebarWidgets.value).toEqual(first);
     expect(save).not.toHaveBeenCalled();
     expect(stored).toEqual({ items: [original], other: "keep" });
-    removeFromSidebar(first[1]!.id);
+    removeFromSidebar(first[1].id);
     await vi.waitFor(() => expect(save).toHaveBeenCalledTimes(1));
     await vi.waitFor(async () => { await loadSidebarWidgets(); expect(sidebarWidgets.value).toHaveLength(1); });
     expect(stored).toMatchObject({ items: [{ id: "note" }], sysmonSummaryMigrated: true });
@@ -125,7 +125,7 @@ describe("default sidebar system monitor", () => {
     let finish!: () => void;
     const save = vi.spyOn(api, "saveCoreSettings").mockImplementationOnce(() => new Promise((resolve) => { finish = () => resolve({} as never); }));
     await loadSidebarWidgets();
-    removeFromSidebar(sidebarWidgets.value[1]!.id);
+    removeFromSidebar(sidebarWidgets.value[1].id);
     await vi.waitFor(() => expect(save).toHaveBeenCalledTimes(1));
     stored = { items: [{ id: "remote", app: "notes", widget: "new" }] };
     await loadSidebarWidgets();
@@ -180,7 +180,7 @@ describe("default sidebar system monitor", () => {
     const save = vi.spyOn(api, "saveCoreSettings").mockRejectedValue(new Error("offline"));
     await loadSidebarWidgets();
     const before = sidebarWidgets.value;
-    removeFromSidebar(before[1]!.id);
+    removeFromSidebar(before[1].id);
     await vi.waitFor(() => expect(sidebarWidgets.value).toEqual(before));
     expect(save).toHaveBeenCalledTimes(1);
     await loadSidebarWidgets();

@@ -518,3 +518,63 @@ fn oidc_sso_config_is_not_an_identity_exchange() {
     assert_eq!(exchange.0, 404);
     assert!(exchange.1.get("token").is_none());
 }
+
+#[test]
+fn an_approver_decides_where_they_have_a_seat() {
+    let p = start();
+    let c = crew(&p);
+    let (sara, sara_id) = p.join(&c.w.op, &c.w.org, "sara@acme.test", "approver", &[&c.w.support]);
+    let ask = |title: &str| {
+        let t = p.ok(p.post(&format!("/projects/{}/tasks", c.w.project), &c.rahul, json!({"title": title, "risk": "high"})));
+        let id = t["task"]["id"].as_str().unwrap().to_string();
+        p.ok(p.post(&format!("/tasks/{id}/request-approval"), &c.rahul, json!({})));
+        id
+    };
+    let first = ask("Deploy");
+    assert_eq!(p.post(&format!("/tasks/{first}/approve"), &sara, json!({})).0, 403);
+    // a seat in the project is enough, whatever the role there
+    p.ok(p.post(&format!("/projects/{}/members", c.w.project), &c.w.op, json!({"userId": sara_id, "role": "viewer"})));
+    assert_eq!(p.ok(p.post(&format!("/tasks/{first}/approve"), &sara, json!({})))["task"]["approvalStatus"], "approved");
+    // the organization's owner needs none
+    let second = ask("Roll back");
+    assert_eq!(p.ok(p.post(&format!("/tasks/{second}/approve"), &c.w.op, json!({})))["task"]["approvalStatus"], "approved");
+}
+
+#[test]
+fn a_policy_draft_is_for_the_people_who_edit_policies() {
+    let p = start();
+    let c = crew(&p);
+    let org = &c.w.org;
+    p.ok(p.put(&format!("/orgs/{org}/policies/devices"), &c.w.op, json!({"requireApproval": true})));
+    let row = |who: &str| {
+        let v = p.ok(p.get(&format!("/orgs/{org}/policies"), who));
+        v["policies"].as_array().unwrap().iter().find(|r| r["area"] == "devices").unwrap().clone()
+    };
+    assert_eq!(row(&c.w.op)["draft"]["json"]["requireApproval"], true);
+    for who in [&c.rahul, &c.lena] {
+        assert_eq!(row(who), json!({"area": "devices", "published": null, "draft": null}));
+    }
+    p.ok(p.post(&format!("/orgs/{org}/policies/devices/publish"), &c.w.op, json!({})));
+    assert_eq!(row(&c.rahul)["published"]["json"]["requireApproval"], true, "what is published is for everyone");
+}
+
+#[test]
+fn the_template_list_names_the_organizations_and_the_readers_own_workspaces() {
+    let p = start();
+    let c = crew(&p);
+    let (org, w) = (&c.w.org, &c.w);
+    for (name, kind, scope) in [("Everyone", "org", org), ("Engineering kit", "workspace", &w.eng), ("Support kit", "workspace", &w.support)] {
+        p.ok(p.post(&format!("/orgs/{org}/templates"), &w.op, json!({"name": name, "scopeKind": kind, "scopeId": scope, "items": []})));
+    }
+    let names = |who: &str| {
+        let v = p.ok(p.get(&format!("/orgs/{org}/templates"), who));
+        let mut n: Vec<String> = v["templates"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap().to_string()).collect();
+        n.retain(|n| n != "Default apps"); // every org starts with it
+        n.sort();
+        n
+    };
+    assert_eq!(names(&w.op), ["Engineering kit", "Everyone", "Support kit"]);
+    assert_eq!(names(&c.rahul), ["Engineering kit", "Everyone"]);
+    assert_eq!(names(&c.lena), ["Engineering kit", "Everyone"]);
+    assert_eq!(names(&c.outsider), ["Everyone", "Support kit"]);
+}

@@ -9,7 +9,7 @@ export function PastePlan({ stored, now, weekStart, onOpen, onClose }: { stored:
   const [text, setText] = useState("");
   const { count } = useMemo(() => readPasted(text, { now, weekStart, stored }), [text, now, weekStart, stored]);
   return (
-    <Dialog title="Paste a plan" width={560} onClose={onClose} footer={<>
+    <Dialog title="Paste a plan" width={560} typed={text.trim()} onClose={onClose} footer={<>
       <span class="grow" />
       <Button onClick={onClose}>Cancel</Button>
       <Button kind="primary" disabled={count === 0} onClick={() => onOpen(readPasted(text, { now: Date.now(), weekStart, stored }))}>{count > 1 ? `Look at ${count} events` : "Look at the event"}</Button>

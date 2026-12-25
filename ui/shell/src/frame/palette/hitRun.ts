@@ -13,7 +13,7 @@ import { runAction } from "../paneRun";
 import { offerCloseUndo } from "../sidebar/closeUndo";
 import { sidebarCommand } from "../sidebar/commands";
 import { isRisky } from "./barRows";
-import { hitVerbs, named, verbById, type HitDo } from "./hitActions";
+import { hitVerbs, named, verbById, type Back, type HitDo } from "./hitActions";
 
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 
@@ -35,16 +35,22 @@ export async function readFor(actions: readonly ActionInfo[], id: string, input:
 /** The sidebar row of a found tab, or one made of its id when it has none there. */
 export const tabRow = (h: CrossHit): SbEntry => sidebarEntries.peek().find((e) => e.appId === h.appId && e.id === h.ref && e.kind === "tab") ?? { appId: h.appId, id: h.ref ?? "", kind: "tab", title: h.title };
 
+const gone = (): false => { toast("That can no longer be undone from here.", { icon: "warn" }); return false; };
+
 /** Close a tab as its sidebar row's × does: the Browser keeps it, and the toast has Undo. A tab with no row there is closed by its id. */
 async function closeTab(h: CrossHit): Promise<void> {
   const row = tabRow(h);
   const answer = await sidebarCommand(row, "close");
-  if (answer !== null && !offerCloseUndo(row, answer, takesBack)) toast(`Closed ${named(h.title)}.`, { icon: "check", private: true });
+  if (answer !== null && !offerCloseUndo(row, answer, (said, back) => takesBack(said, () => (elsewhere(h) ? gone() : back())))) toast(`Closed ${named(h.title)}.`, { icon: "check", private: true });
 }
 
-const gone = (): false => { toast("That can no longer be undone from here.", { icon: "warn" }); return false; };
 /** It was taken back, or waits for the person's approval to be. */
 const worked = (status: string | undefined): boolean => status === "ok" || status === "pending";
+
+/** Was it changed by somebody since, so that taking it back would undo their work? A thing that has gone throws, with why. An app
+ *  that has no way to read it is taken at its word. */
+export const changedSince = async (b: Back, actions: readonly ActionInfo[]): Promise<boolean> =>
+  !!b.still && actions.some((a) => a.id === b.still?.action) && !b.still.so(await readFor(actions, b.still.action, b.still.input));
 
 /** Do it. `asked`: the person's own press in the confirm step ran it; without it an action that asks is not run. */
 export async function runHit(h: CrossHit, d: HitDo, actions: readonly ActionInfo[], asked: boolean): Promise<void> {
@@ -61,12 +67,19 @@ export async function runHit(h: CrossHit, d: HitDo, actions: readonly ActionInfo
     const { back, backFrom, said } = d;
     let out: unknown;
     const takeBack = async (by: ActionInfo, input: Record<string, unknown>, said: string) => worked(await runAction(by, input, { ...opts, said, takesBack: true }));
-    const runBack = () => {
+    const putBack = async (b: Back) => {
+      if (elsewhere(h)) return gone();
+      if (await changedSince(b, actions)) { toast(`${named(h.title)} was changed since, so it stays as it is.`, { icon: "info", private: true }); return false; }
+      return takeBack(a, b.input, b.said);
+    };
+    const runBack = async () => {
       const way = backFrom?.(out), by = way && actions.find((x) => x.id === way.action);
-      return way && by && !elsewhere(h) ? takeBack(by, way.input, way.said) : gone();
+      if (!way || !by || elsewhere(h)) return gone();
+      try { return await takeBack(by, way.first ? { ...way.input, ...way.first.add(await readFor(actions, way.first.action, way.first.input)) } : way.input, way.said); }
+      catch (e) { failToast(e); return false; }
     };
     // The same place and the same kind of change the person just agreed to, so their press of Undo is the whole question.
-    await runAction(a, input, { ...opts, said: (o) => { out = o; return typeof said === "function" ? said(o) : said; }, ...(backFrom ? { back: runBack } : {}), ...(back ? { back: () => (elsewhere(h) ? gone() : takeBack(a, back.input, back.said)) } : {}) });
+    await runAction(a, input, { ...opts, said: (o) => { out = o; return typeof said === "function" ? said(o) : said; }, ...(backFrom ? { back: runBack } : {}), ...(back ? { back: () => putBack(back) } : {}) });
   } catch (e) { failToast(e); }
 }
 

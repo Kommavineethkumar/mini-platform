@@ -49,14 +49,14 @@ textarea.fill-field { overflow: auto; }
 .fill-tools[data-below] { transform: translateY(8px); }
 .fill-small { display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--ink); cursor: pointer; }
 .fill-small:hover { background: var(--hover); }
-.fill-offers { position: absolute; display: flex; flex-direction: column; width: max-content; max-width: 300px; margin-top: 5px; padding: var(--sp-1); border-radius: var(--r-md); background: var(--pop); color: var(--ink); box-shadow: var(--pop-shadow); font-family: var(--font); pointer-events: auto; /* style-ok: clear of the box's focus ring */ }
+.fill-offers { animation: mini-fade var(--dur-fast) var(--ease); position: absolute; display: flex; flex-direction: column; width: max-content; max-width: 300px; margin-top: 5px; padding: var(--sp-1); border-radius: var(--r-md); background: var(--pop); color: var(--ink); box-shadow: var(--pop-shadow); font-family: var(--font); pointer-events: auto; /* style-ok: clear of the box's focus ring */ }
 .fill-offer-row { padding: var(--sp-15) var(--sp-2); border: 0; border-radius: var(--r-sm); background: transparent; color: var(--ink); font: inherit; font-size: var(--fs-sm); text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
 .fill-offer-row:is(:hover, :focus-visible) { background: var(--sel); }
 .fill-offer-row.all { color: var(--accent-text); border-top: 1px solid var(--hair); border-radius: 0 0 var(--r-sm) var(--r-sm); }
 :is(.fill-small, .fill-tool, .fill-offer-row):focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 
 /* ---- the bar */
-.fill-bar { position: absolute; z-index: 14; left: 50%; bottom: calc(var(--sp-3) + env(safe-area-inset-bottom)); transform: translateX(-50%); box-sizing: border-box; display: flex; align-items: center; gap: var(--sp-3); width: max-content; max-width: calc(100% - 24px); padding: var(--sp-15) var(--sp-15) var(--sp-15) var(--sp-3); border-radius: var(--r-lg); background: var(--pop); color: var(--ink); box-shadow: var(--pop-shadow); /* style-ok: over the pages, under the side panels and notices */ }
+.fill-bar { --exit: on; --exit-y: var(--sp-1); position: absolute; z-index: 14; left: 50%; bottom: calc(var(--sp-3) + env(safe-area-inset-bottom)); transform: translateX(-50%); box-sizing: border-box; display: flex; align-items: center; gap: var(--sp-3); width: max-content; max-width: calc(100% - 24px); padding: var(--sp-15) var(--sp-15) var(--sp-15) var(--sp-3); border-radius: var(--r-lg); background: var(--pop); color: var(--ink); box-shadow: var(--pop-shadow); /* style-ok: over the pages, under the side panels and notices */ }
 .fill-left, .fill-tools-row, .fill-end { display: flex; align-items: center; gap: var(--sp-1); }
 .fill-left { min-width: 0; }
 .fill-left:empty { display: none; }
@@ -64,6 +64,7 @@ textarea.fill-field { overflow: auto; }
 .fill-tool { display: inline-flex; align-items: center; gap: var(--sp-15); height: 30px; padding: 0 var(--sp-2); border: 0; border-radius: var(--r-md); background: transparent; color: var(--ink); font: inherit; font-size: var(--fs-sm); cursor: pointer; }
 .fill-tool:hover { background: var(--hover); }
 .fill-tool[aria-pressed="true"] { background: var(--sel); font-weight: var(--fw-medium); }
+@media (forced-colors: active) { .fill-tool[aria-pressed="true"] { outline: 2px solid Highlight; outline-offset: -2px; } }
 .fill-end { margin-left: auto; }
 .fill-end .btn { margin-left: var(--sp-1); }
 @media (max-width: 640px) {
@@ -95,6 +96,7 @@ textarea.fill-field { overflow: auto; }
 .fill-details b { font-weight: var(--fw-medium); overflow-wrap: anywhere; white-space: pre-line; }
 .fill-none { font-size: var(--fs-sm); }
 .sign-paper { position: relative; display: grid; place-items: center; height: 180px; border-radius: var(--r-md); background: var(--fill2); box-shadow: inset 0 0 0 1px var(--hair); overflow: hidden; }
+@media (forced-colors: active) { .sign-paper { border: 1px solid CanvasText; } }
 .sign-look { width: 82%; height: 74%; object-fit: contain; fill: var(--ink); }
 .dark img.sign-look { filter: invert(1); }
 .sign-pad { position: absolute; inset: 0; width: 100%; height: 100%; fill: var(--ink); cursor: crosshair; touch-action: none; }

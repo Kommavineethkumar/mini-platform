@@ -110,6 +110,7 @@
 :root[data-frame="island"] .is-nav { grid-area: nav; display: flex; align-items: center; }
 :root[data-frame="island"] .is-nav .bb-left { gap: 0; margin: 0; }
 :root[data-frame="island"] .is-nav .bb-left > button { width: 36px; height: 36px; border-radius: var(--r-round); color: var(--faint); }
+:root[data-frame="island"] .is-field .bb-right svg { width: 18px; height: 18px; }
 :root[data-frame="island"] .is-nav .bb-left > button svg { width: 18px; height: 18px; }
 /* The hosted well: one filled pill 44px tall with the mock's padding, holding the address and, at its right end, the page items
    (the star); its focus is worn by the fill. The address inside is bare and takes the free width. */
@@ -123,7 +124,6 @@
   max-width: none; height: 44px; margin-left: 0; padding: 0; color: var(--ink); font-size: var(--is-well-fs);
 }
 :root[data-frame="island"] .is-field .bb-right > button, :root[data-frame="island"] .is-field .bb-right .bb-btn { width: 32px; height: 32px; border-radius: var(--r-round); }
-:root[data-frame="island"] .is-field .bb-right svg { width: 18px; height: 18px; }
 /* The island's tools are round icons: a labelled chip (the Browser's profile) shows its icon only; its name stays in the label and tip. */
 :root[data-frame="island"] .is-field .bb-right .bb-btn.chip .num { display: none; }
 :root[data-frame="island"] .is-field .bb-right .bb-btn.chip { padding: 0; justify-content: center; }
@@ -162,7 +162,7 @@
   display: flex; align-items: center; gap: var(--sp-2); min-width: 0; height: 44px; margin: -6px 0; padding: 0 13px; border: 0; border-radius: var(--r-3xl);
   background: none; color: inherit; font: inherit; font-size: var(--fs-body); font-weight: var(--fw-medium); cursor: default;
 }
-:root[data-frame="island"] .is-hit span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+:root[data-frame="island"] .is-hit > span:not(.frame-run) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* The current pill is the selection: the accent as a fill with the accent's own ink on it. Pearl's accent is its ink, so this is
    the mock's dark pill; with an accent picked in Appearance the ink on it is that accent's, never --on-accent on --ink. */
 :root[data-frame="island"] .is-pl[data-on] { background: var(--accent-fill); color: var(--on-accent); }
@@ -241,16 +241,16 @@
 /* ───────────── a finger: every control in the island and the shelf is at least 44 by 44 ───────────── */
 /* Compact density (Settings › Appearance): the nav keys, the field's buttons and the shelf rows give up the 2px the kit's --hit and --row do;
    the 44px well keeps its pill shape */
+:root[data-frame="island"][data-pointer="coarse"] .is-nav .bb-left > button { width: 44px; height: 44px; }
+:root[data-frame="island"][data-pointer="coarse"] .is-field .bb-right > button, :root[data-frame="island"][data-pointer="coarse"] .is-field .bb-right .bb-btn { width: 44px; height: 44px; }
 :root[data-frame="island"][data-density="compact"][data-pointer="fine"] .is-nav .bb-left > button { width: calc(var(--hit) + 8px); height: calc(var(--hit) + 8px); }
 :root[data-frame="island"][data-density="compact"][data-pointer="fine"] .is-field .bb-right > button,
 :root[data-frame="island"][data-density="compact"][data-pointer="fine"] .is-field .bb-right .bb-btn { width: calc(var(--hit) + 4px); height: calc(var(--hit) + 4px); }
+:root[data-frame="island"][data-pointer="coarse"] .is-row { grid-template-columns: 84px minmax(0, 1fr) 44px; }
 :root[data-frame="island"][data-density="compact"][data-pointer="fine"] .is-row { height: calc(var(--row) + 16px); }
 :root[data-frame="island"][data-pointer="coarse"] :is(.is-ib, .is-x) { --hit: 44px; --is-x-margin: 0 -6px 0 -16px; }
 :root[data-frame="island"][data-pointer="coarse"] .is-add { --hit: 44px; }
-:root[data-frame="island"][data-pointer="coarse"] .is-row { grid-template-columns: 84px minmax(0, 1fr) 44px; }
 :root[data-frame="island"][data-pointer="coarse"] :is(.is-me, .is-key) { height: 44px; }
-:root[data-frame="island"][data-pointer="coarse"] .is-nav .bb-left > button { width: 44px; height: 44px; }
-:root[data-frame="island"][data-pointer="coarse"] .is-field .bb-right > button, :root[data-frame="island"][data-pointer="coarse"] .is-field .bb-right .bb-btn { width: 44px; height: 44px; }
 /* The tag's button is 44px tall for a finger and its 28px glass pill is drawn inside it, centred where the pill sits for a mouse. */
 :root[data-frame="island"][data-pointer="coarse"] .is-tag {
   height: 44px; isolation: isolate; background: none; -webkit-backdrop-filter: none; backdrop-filter: none; box-shadow: none;

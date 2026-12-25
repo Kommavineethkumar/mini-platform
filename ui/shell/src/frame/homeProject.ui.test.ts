@@ -145,14 +145,14 @@ it("an empty project says what to do, and starts only what is here; a note made 
   expect(titles(card(N))).toEqual(["Note made"]);
 });
 
-it("starts a chat and a tab, and a terminal in place of the note where the project has a folder", () => {
+it("starts a chat and a tab, and a terminal in place of the note where the project has a folder", async () => {
   apps.value = [app(A, "Agent", "agent"), app(N, "Notes"), app(B, "Browser"), app(T, "Terminal")];
   const id = must(newProject([], { name: "Trip", enter: true }));
   show();
   const starts = () => [...root.querySelectorAll(".home-start button")].map((b) => b.textContent);
   expect(starts()).toEqual(["New chat", "New note", "New tab"]);
   press(button("New tab"));
-  expect(sb.make).toHaveBeenCalledWith({ make: "tab" });
+  await vi.waitFor(() => expect(sb.make).toHaveBeenCalledWith({ make: "tab" }), { timeout: 4000 }); // its code loads on the press
   act(() => { sb.entries.value = [tab("made")]; });
   expect(currentProject.value?.items.map((i) => i.id)).toEqual(["made"]);
   act(() => { editProject(id, { env: { kind: "development", folder: "/work/trip", vars: [], setup: [] } }); });
@@ -164,7 +164,7 @@ it("starts a chat and a tab, and a terminal in place of the note where the proje
 });
 
 it("a team's project nothing was put in yet takes what is made from its page", () => {
-  contexts.value = { active: { account: "a1", org: "a1/o1", workspace: "a1/w2" }, local: [], accounts: [{ id: "a1", user: { id: "u", name: "V" }, orgs: [{ id: "a1/o1", name: "Acme", workspaces: [{ id: "a1/w2", name: "Design", projects: [{ id: "a1/p1", name: "Launch" }] }] }] }] } as never;
+  contexts.value = { active: { account: "a1", org: "a1/o1", workspace: "a1/w2" }, local: [], accounts: [{ id: "a1", user: { id: "u", name: "V" }, orgs: [{ id: "a1/o1", name: "Acme", role: "member", workspaces: [{ id: "a1/w2", name: "Design", projects: [{ id: "a1/p1", name: "Launch" }] }] }] }] } as never;
   enterProject(must(projects.value[0]).id);
   show();
   expect(root.querySelector("h2")?.textContent).toBe("Launch");

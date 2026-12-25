@@ -6,10 +6,10 @@
 // The sums it stands on are in gridMath.ts.
 import type { VNode } from "preact";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useReducer, useRef } from "preact/hooks";
-import { Icon } from "@mini/kit";
+import { Icon, keyWord } from "@mini/kit";
 import type { FileSheet, RowSort, Sheet } from "../types";
 import { CellReader } from "./CellReader";
-import { clamp, colAt, edgesOf, fitWidths, forms, MIN_W, oneLine, pasted, type Pen, sampleRows, sortWords, type Tall, tallPlace, tallScroll, wantWidth, wordsPattern } from "./gridMath";
+import { clamp, colAt, drawnWidth, edgesOf, FIGURE_SIGNS, fitWidths, forms, MIN_W, oneLine, pasted, type Pen, sampleRows, sortWords, type Tall, tallPlace, tallScroll, wantWidth, wordsPattern } from "./gridMath";
 import "./tables.css";
 
 export interface GridHandle {
@@ -98,13 +98,32 @@ const same = (a: readonly unknown[], b: readonly unknown[]): boolean => a.length
 const formulaAt = (sheet: Sheet | FileSheet, row: number, col: number): string | null => ("formula" in sheet && sheet.formulas && row < sheet.rows ? sheet.formula(row, col) : null);
 
 let ink: CanvasRenderingContext2D | null | undefined;
+/** How much wider than on a canvas the grid draws a digit and each sign: its digits have one width, which a canvas cannot be asked for. All in one look at the page. */
+function signsIn(el: HTMLElement | null, weight: number, canvas: CanvasRenderingContext2D): Map<string, number> {
+  const out = new Map<string, number>(), many = 20;
+  if (!el) return out;
+  const box = document.createElement("div");
+  box.setAttribute("aria-hidden", "true");
+  box.style.cssText = `position:absolute;visibility:hidden;white-space:pre;font-weight:${weight}`;
+  for (const sign of FIGURE_SIGNS) box.appendChild(document.createElement("span")).textContent = sign.repeat(many);
+  el.append(box);
+  FIGURE_SIGNS.forEach((sign, i) => { const drawn = box.children[i]?.getBoundingClientRect().width; if (drawn) out.set(sign, (drawn - canvas.measureText(sign.repeat(many)).width) / many); });
+  box.remove();
+  return out;
+}
 function penFor(el: HTMLElement | null): Pen {
   if (ink === undefined) { try { ink = document.createElement("canvas").getContext("2d"); } catch { ink = null; } }
   const cs = el ? getComputedStyle(el) : null, size = Number.parseFloat(cs?.fontSize ?? "") || 13, family = cs?.fontFamily || "sans-serif";
-  const by = (weight: number) => (text: string): number => {
-    if (!ink?.measureText) return text.length * size * 0.56;
-    ink.font = `${weight} ${size}px ${family}`;
-    return ink.measureText(text).width || text.length * size * 0.56;
+  const by = (weight: number) => {
+    let wider: Map<string, number> | undefined;
+    return (text: string): number => {
+      if (!ink?.measureText) return text.length * size * 0.56;
+      ink.font = `${weight} ${size}px ${family}`;
+      const width = ink.measureText(text).width;
+      if (!width) return text.length * size * 0.56;
+      wider ??= signsIn(el, weight, ink);
+      return drawnWidth(text, width, wider);
+    };
   };
   return { cell: by(400), head: by(600) };
 }
@@ -140,7 +159,7 @@ export function Grid(props: GridProps) {
   const now = useRef(props); now.current = props;
   const [, paint] = useReducer((n: number) => n + 1, 0);
   const id = useId();
-  const root = useRef<HTMLDivElement>(null), area = useRef<HTMLTextAreaElement>(null), probe = useRef<HTMLSpanElement>(null), more = useRef<HTMLButtonElement>(null);
+  const root = useRef<HTMLDivElement>(null), area = useRef<HTMLTextAreaElement>(null), probe = useRef<HTMLSpanElement>(null), more = useRef<HTMLButtonElement>(null), plus = useRef<HTMLButtonElement>(null);
   const at = useRef<Place>({ v: 0, c: 0 }), anchor = useRef<Place>({ v: 0, c: 0 });
   /** The person has been in the grid: until then no cell is marked. */
   const touched = useRef(false);
@@ -150,6 +169,8 @@ export function Grid(props: GridProps) {
   const leaving = useRef(false), adding = useRef(false);
   const drag = useRef<"cells" | { c: number; x: number; w: number } | null>(null);
   const tip = useRef<{ v: number; c: number; text: string } | null>(null), tipTimer = useRef(0);
+  /** The width a column was just given with the keys: it is seen, and nothing else says it. */
+  const widthSaid = useRef("");
   const reading = useRef(false);
   const flash = useRef(-1);
   /** The heading that is being given a name, and the key that began it. */
@@ -203,7 +224,7 @@ export function Grid(props: GridProps) {
   const go = (p: Place, extend = false) => {
     at.current = legal(p);
     if (!extend || anchor.current.v < 0 || at.current.v < 0) anchor.current = at.current;
-    touched.current = true; tip.current = null;
+    touched.current = true; tip.current = null; widthSaid.current = "";
     reveal(at.current);
     paint(0);
   };
@@ -211,6 +232,7 @@ export function Grid(props: GridProps) {
 
   // ------------------------------------------------------------------ typing
   const refuse = () => {
+    widthSaid.current = "";
     tip.current = { ...at.current, text: sheet.columns[at.current.c]?.work ? WORKED : FORMULA };
     clearTimeout(tipTimer.current);
     tipTimer.current = window.setTimeout(() => { tip.current = null; paint(0); }, 5_000);
@@ -458,11 +480,13 @@ export function Grid(props: GridProps) {
       if (!now.current.onEdit || leaving.current || !next || p.v < 0) { leaving.current = false; return; }
       hold(); run.current ??= p.c; go(next);
     }
-    else if (k.startsWith("Arrow") && e.altKey && !mod) { if (k === "ArrowDown") { hold(); if (p.v < 0) openColumn(p.c); } else if (k !== "ArrowUp") { hold(); resize(p.c, (edges[p.c + 1] ?? 0) - (edges[p.c] ?? 0) + (k === "ArrowLeft" ? -16 : 16)); } }
+    else if (k.startsWith("Arrow") && e.altKey && !mod) { if (k === "ArrowDown") { hold(); if (p.v < 0) openColumn(p.c); } else if (k !== "ArrowUp") { hold(); resize(p.c, (edges[p.c + 1] ?? 0) - (edges[p.c] ?? 0) + (k === "ArrowLeft" ? -16 : 16)); widthSaid.current = `${sheet.columns[p.c]?.name || `Column ${p.c + 1}`}, ${hand.current[p.c]} pixels wide`; paint(0); } }
     else if (k.startsWith("Arrow")) {
       hold();
       const dv = k === "ArrowUp" ? -1 : k === "ArrowDown" ? 1 : 0, dc = k === "ArrowLeft" ? -1 : k === "ArrowRight" ? 1 : 0;
       if (dv > 0 && p.v === end && !e.shiftKey && !mod && more.current) { scrollTo(real); more.current.focus({ preventScroll: true }); return; }
+      // The "+" stands after the last heading and is no stop for Tab: without this only the mouse could add a column.
+      if (dc > 0 && p.v < 0 && p.c === last && !e.shiftKey && !mod && plus.current) { if (root.current) root.current.scrollLeft = root.current.scrollWidth; plus.current.focus({ preventScroll: true }); return; }
       if (mod) go({ v: dv < 0 ? Math.min(p.v, 0) : dv > 0 ? end : p.v, c: dc < 0 ? 0 : dc > 0 ? last : p.c }, e.shiftKey);
       else go({ v: e.shiftKey ? Math.max(0, p.v + dv) : p.v + dv, c: p.c + dc }, e.shiftKey);
     }
@@ -635,7 +659,7 @@ export function Grid(props: GridProps) {
             {pin && heading(0)}
             <span role="presentation" class="tb-gap" style={{ width: before }} />
             {cols.map(heading)}
-            {props.onAddColumn && c2 >= nCols - 1 && <span role="presentation" class="tb-addcol" style={{ width: PLUS }}><button type="button" tabIndex={-1} aria-label="Add a column" title="Add a column" onClick={(ev) => { endEdit(true); now.current.onAddColumn?.(ev.currentTarget); }}><Icon name="plus" size={14} /></button></span>}
+            {props.onAddColumn && c2 >= nCols - 1 && <span role="presentation" class="tb-addcol" style={{ width: PLUS }}><button ref={plus} type="button" tabIndex={-1} aria-label="Add a column" title="Add a column" onKeyDown={(ev) => { if (ev.key === "ArrowLeft") { ev.preventDefault(); root.current?.focus({ preventScroll: true }); go({ v: -1, c: nCols - 1 }); } }} onClick={(ev) => { endEdit(true); now.current.onAddColumn?.(ev.currentTarget); }}><Icon name="plus" size={14} /></button></span>}
           </div>
           <div role="rowgroup" class="tb-body">{drawn}</div>
           {onAddRow && (
@@ -653,8 +677,8 @@ export function Grid(props: GridProps) {
       </div>
       <CellReader sheet={sheet} rows={rows} total={live?.total ?? sheet.rows} no={noOf(rows[a.v] ?? 0)} at={touched.current && a.v >= 0 && count ? a : null} range={several && touched.current ? sel : null} open={reading.current} link={!several && touched.current && a.v >= 0 && rows[a.v] !== undefined ? props.rowLink?.(rows[a.v] ?? 0) : undefined}
         formula={a.v >= 0 && rows[a.v] !== undefined ? formulaAt(sheet, rows[a.v] ?? 0, a.c) : null} onOpen={(open) => { reading.current = open; paint(0); root.current?.focus({ preventScroll: true }); }} />
-      <span id={`${id}-how`} class="sr-only">{props.onEdit ? "Arrow keys move. Enter changes a cell, Space reads all of it, Shift and F10 open a menu. Press Escape and then Tab to leave the table." : "Arrow keys move, and Space reads all of a cell."}</span>
-      <span class="sr-only" role="status">{bubble?.text}</span>
+      <span id={`${id}-how`} class="sr-only">{props.onEdit ? "Arrow keys move. Enter changes a cell, Space reads all of it, Shift and F10 open a menu. Press Escape and then Tab to leave the table." : "Arrow keys move, and Space reads all of a cell."}{` ${keyWord("Alt")} with the left or right arrow changes the width of a column.`}</span>
+      <span class="sr-only" role="status">{bubble?.text ?? widthSaid.current}</span>
     </div>
   );
 }

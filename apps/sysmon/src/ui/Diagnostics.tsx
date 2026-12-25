@@ -8,7 +8,7 @@ import { appName, ago, bytes, clock, cpu as pct, duration, plural, share } from 
 import { groupName, seriesFor, type Series } from "../core/model";
 import { buildReport } from "../core/report";
 import { focusGroups, focusNote, type AddOnFocus } from "../core/addOns";
-import { Banner, Chip, ChipGroup, EmptyPanel, Field, Kbd, LinkButton, SETTLE_SM, Segmented, Skeleton, useDelayed, useSettle } from "@mini/kit";
+import { Banner, Button, Chip, ChipGroup, EmptyPanel, Field, Kbd, LinkButton, SETTLE_SM, Segmented, Skeleton, useDelayed, useSettle } from "@mini/kit";
 import { peakOf, type Peak } from "../core/peak";
 import { BUSY_LAG_MS, loadStatus } from "../core/status";
 import { filterGroups, isFilterSlash, sortGroups, type ProcSort } from "../core/processes";
@@ -70,7 +70,7 @@ function SeriesTable({ times, series, format, label }: { label: string; times: n
     <section class="tbl-wrap" tabIndex={0} aria-label={label}>
       <table class="tbl" aria-label={label}>
         <thead><tr><th scope="col">Time</th>{series.map((s) => <th scope="col" key={s.id} class="r">{s.name}</th>)}</tr></thead>
-        <tbody>{rows.map(({ t, i }) => <tr key={t}><td class="num">{clock(t)}</td>{series.map((s) => <td key={s.id} class="r num">{s.values[i] === null || s.values[i] === undefined ? "–" : format(s.values[i]!)}</td>)}</tr>)}</tbody>
+        <tbody>{rows.map(({ t, i }) => <tr key={t}><td class="num">{clock(t)}</td>{series.map((s) => <td key={s.id} class="r num">{s.values[i] === null || s.values[i] === undefined ? "–" : format(s.values[i])}</td>)}</tr>)}</tbody>
       </table>
     </section>
   );
@@ -99,6 +99,19 @@ function Waiting() {
       </div>}
     </main>
   );
+}
+
+/** What went wrong with a look, with a way to look again at once: the page itself waits up to half a minute, and not at all while paused. */
+function ReadError({ live, onGone }: { live: Live; onGone: () => void }) {
+  const [trying, setTrying] = useState(false);
+  const again = async () => {
+    setTrying(true);
+    await live.tick();
+    setTrying(false);
+    // Once the page is drawn without the banner, and only when the keyboard was left on nothing.
+    setTimeout(() => { if (!live.error && (!document.activeElement || document.activeElement === document.body)) onGone(); }, 0);
+  };
+  return <Banner tone="warn" role="alert" action={live.canRetry ? <Button size="sm" onClick={() => { if (!trying) void again(); }}>{trying ? "Trying…" : "Try again"}</Button> : undefined}>{live.error}</Banner>;
 }
 
 /** `table`: More › Show charts as tables, one switch for both charts. */
@@ -254,9 +267,11 @@ export function Diagnostics({ live, actions, appVersion, pond = false, addOns = 
     };
   }, [hist, snap, live.colors]);
 
+  /** A control that goes with its own press hands the keyboard to More, which is always there. */
+  const toMore = () => headActs.current?.querySelector<HTMLElement>("button[aria-haspopup]")?.focus();
   if (!snap || !derived) {
     if (live.taken) return <main class="sm page"><TakenNote live={live} openLibrary={openLibrary} /></main>;
-    return live.error ? <main class="sm page"><Banner tone="warn" role="alert">{live.error}</Banner></main> : <Waiting />;
+    return live.error ? <main class="sm page"><ReadError live={live} onGone={toMore} /></main> : <Waiting />;
   }
   const { times, cpuSeries, memSeries, cpuSpark, memSpark, memRows, cpuTop, memTop } = derived;
   const marked = new Set(focus ? focusGroups(snap.groups, focus) : []);
@@ -305,7 +320,7 @@ export function Diagnostics({ live, actions, appVersion, pond = false, addOns = 
           <h1 class={inShell() ? "sr-only" : undefined}>Diagnostics</h1>
           {/* The answer first. Beside a note that says a part is busy it would be a second one: the note speaks then. */}
           {!taken && (!busyNote.note || busyNote.note.over) && <p class="sm-answer" data-busy={answer.busy ? "" : undefined}><span class="sm-dot" aria-hidden="true" /><b>{answer.busy ? "Mini is busy right now." : "Mini is running smoothly."}</b> <span>{answer.busy ? `${answer.why} It often passes by itself.` : ""}</span></p>}
-          <p class="muted" title={`Up for ${duration(snap.uptimeMs)}`}>Mini only, never your other programs. Updated {clock(snap.t)}{live.hidden ? " (paused while hidden)" : taken ? " (stopped: not allowed)" : live.paused ? " (paused)" : ""}.</p>
+          <p class="muted" title={`Up for ${duration(snap.uptimeMs)}`}>Mini only, never your other programs. Updated {clock(snap.t)}{live.hidden ? " (paused while hidden)" : taken ? " (stopped: not allowed)" : live.paused ? " (paused)" : ""}.{live.paused && !taken && <>{" "}<LinkButton onClick={() => { live.setPaused(false); toMore(); }}>Resume</LinkButton></>}</p>
         </div>
         <div ref={headActs} class="row-gap" data-two={pond ? "" : undefined}>
           {pond && <Segmented label="View" value={view} onChange={setView} items={[{ value: "pond", label: "Picture" }, { value: "list", label: "List" }, { value: "numbers", label: "Numbers" }]} />}
@@ -319,14 +334,14 @@ export function Diagnostics({ live, actions, appVersion, pond = false, addOns = 
           else what one busy part of Mini is and what helps.
           A held-back add-on note loses nothing: its rows still say "add-on in …" in Processes. */}
       {live.taken ? <TakenNote live={live} openLibrary={openLibrary} />
-        : live.error ? <Banner tone="warn" role="alert">{live.error}</Banner>
-        : note && <Banner tone="info" role="note" title={note.title} onDismiss={() => { setFocus(null); headActs.current?.querySelector<HTMLElement>("button[aria-haspopup]")?.focus(); }} dismissLabel="Close add-on note" attrs={{ "data-testid": "addon-focus" }}>{note.body}</Banner>}
-      {!live.taken && !live.error && !note && busyNote.note && <BusyBanner note={busyNote.note} appId={snap.groups.find((g) => g.id === busyNote.note?.id)?.appId ?? null} openPage={actions.openPage} onClose={() => { busyNote.close(); headActs.current?.querySelector<HTMLElement>("button[aria-haspopup]")?.focus(); }} />}
+        : live.error ? <ReadError live={live} onGone={toMore} />
+        : note && <Banner tone="info" role="note" title={note.title} onDismiss={() => { setFocus(null); toMore(); }} dismissLabel="Close add-on note" attrs={{ "data-testid": "addon-focus" }}>{note.body}</Banner>}
+      {!live.taken && !live.error && !note && busyNote.note && <BusyBanner note={busyNote.note} appId={snap.groups.find((g) => g.id === busyNote.note?.id)?.appId ?? null} openPage={actions.openPage} onClose={() => { busyNote.close(); toMore(); }} />}
       {manual !== null && (
         <section class="card" aria-label="Diagnostics text">
           <div class="card-h">
             <p class="muted">Your system did not allow copying from here. Select the text below and copy it.</p>
-            <button type="button" class="btn sm ghost" onClick={() => { setManual(null); headActs.current?.querySelector<HTMLElement>("button[aria-haspopup]")?.focus(); }}>Done</button>
+            <button type="button" class="btn sm ghost" onClick={() => { setManual(null); toMore(); }}>Done</button>
           </div>
           <textarea ref={reportText} class="report" readOnly rows={12} value={manual} aria-label="Diagnostics report" onFocus={(e) => (e.currentTarget as HTMLTextAreaElement).select()} />
         </section>
@@ -385,7 +400,7 @@ export function Diagnostics({ live, actions, appVersion, pond = false, addOns = 
       <section class="card" aria-label="Processes">
         <header class="card-h">
           <div><h2>Processes <span class="muted num" title={procQ.trim() ? "Matching processes of all Mini runs right now" : "Processes Mini runs right now"}>{procQ.trim() ? `${procGroups.reduce((n, g) => n + g.processes, 0)} of ${snap.totals.processes}` : snap.totals.processes}</span></h2><p class="muted">What you run inside a terminal is summed, not named.</p></div>
-          <div ref={filterBox} class="sm-filter" title="Filter processes (/)" onKeyDown={(e) => { if (e.key === "Escape" && procQ) { e.preventDefault(); setProcQ(""); } }}>
+          <div ref={filterBox} role="search" class="sm-filter" title="Filter processes (/)" onKeyDown={(e) => { if (e.key === "Escape" && procQ) { e.preventDefault(); setProcQ(""); } }}>
             <Field value={procQ} onInput={setProcQ} placeholder="Filter processes" ariaLabel="Filter processes" icon="search"
               trailing={procQ ? undefined : <span aria-hidden="true"><Kbd>/</Kbd></span>} />
           </div>

@@ -103,20 +103,29 @@ function TalkRow({ c, line, me, now, onOpen }: { c: Conversation; line: string |
   );
 }
 
-/** The last words of the rows on show, each read once until something newer is said. One that cannot be read leaves its line empty. */
+/** The last words of the rows on show, each read once until something newer is said or they are corrected. One that cannot be read leaves its line empty. */
 function useLastLines(s: Session, rows: readonly Conversation[], me: Address): ReadonlyMap<string, string> {
   const [lines, setLines] = useState<ReadonlyMap<string, string>>(new Map());
-  const had = useRef(new Map<string, number>()), live = useRef(true);
+  const [changed, setChanged] = useState(0);
+  const had = useRef(new Map<string, { head: number }>()), live = useRef(true);
   useEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
+  // The last message was corrected or taken back: its old words do not stay here.
+  useEffect(() => mini.on?.("portal.event", (e) => {
+    const id = String(e?.targetId ?? "");
+    if (e?.action !== "message.changed" || e.account !== s.account || had.current.get(id)?.head !== (e.detail as { seq?: unknown } | undefined)?.seq) return;
+    had.current.delete(id);
+    setChanged((n) => n + 1);
+  }), [s.account]);
   const want = rows.map((c) => `${c.id}:${c.head}`).join();
   useEffect(() => {
     const msgs = messagesFor(s);
     for (const c of rows) {
-      if (c.head <= 0 || had.current.get(c.id) === c.head) continue;
-      had.current.set(c.id, c.head);
-      void readLine(msgs, c, me).then((line) => { if (live.current && had.current.get(c.id) === c.head) setLines((was) => new Map(was).set(c.id, line)); }, () => {});
+      if (c.head <= 0 || had.current.get(c.id)?.head === c.head) continue;
+      const mine = { head: c.head };
+      had.current.set(c.id, mine);
+      void readLine(msgs, c, me).then((line) => { if (live.current && had.current.get(c.id) === mine) setLines((was) => new Map(was).set(c.id, line)); }, () => {});
     }
-  }, [want]);
+  }, [want, changed]);
   return lines;
 }
 

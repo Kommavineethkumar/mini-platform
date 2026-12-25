@@ -85,7 +85,7 @@ export function HostAddOns(props: { hostId: string; hostName: string; openApp: O
           {mine.map((a, i) => (
             <div data-addon={a.id}>
               <SettingRow first={i === 0} title={a.manifest.name} sub={!a.enabled ? "Turned off. Its data stays." : framesText(open.get(a.id) ?? 0)}
-                control={<Toggle label={`Enable ${a.manifest.name}`} on={a.enabled} disabled={a.required || toggle.busy} onChange={async (on) => {
+                control={<Toggle label={`Turn on ${a.manifest.name}`} on={a.enabled} disabled={a.required || toggle.busy} onChange={async (on) => {
                   const ok = await toggle.run(() => api.enable(a.id, on));
                   if (ok === undefined) return;
                   props.toast?.(`${a.manifest.name} turned ${on ? "on" : "off"}`);

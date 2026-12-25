@@ -2,7 +2,7 @@
 // note its words can go into (`addTo`, CONTRACT § 5 "Selection report"), as the Reader does for a PDF a person takes notes
 // beside. The press sends that one pane the command `selection.add`, with nothing in it: the app has the selection, hands it to
 // Notes and says where it went. That the note is shared is said on the row, before anything is added.
-import { SELECTION_ADD, type SelectionAddTo } from "@mini/sdk";
+import { SELECTION_ADD, type SelectionAddTo } from "@mini/sdk/selection";
 import { addToWords } from "@mini/sdk/readingNote";
 import { callFrame, frameById } from "../frame/bridge";
 import type { FrameCommandReply } from "./bridgeMsg";

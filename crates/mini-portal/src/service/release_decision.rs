@@ -281,7 +281,7 @@ pub fn create(tx: &mut Tx<'_>, user: &User, org_key: &str, input: CreateIn) -> M
     }
     for id in [a, b] {
         if !tx.workspace_by_id(id)?.is_some_and(|w| w.org_id == org.id) {
-            return Err(MiniError::invalid("Both teams must be workspaces of this organization."));
+            return Err(MiniError::invalid("Both teams must be workspaces of this organisation."));
         }
     }
     let now = now_ms();
@@ -332,7 +332,7 @@ pub fn put_items(tx: &mut Tx<'_>, user: &User, org_key: &str, id: &str, input: I
         }
         if let Some(sid) = &item.snapshot_id {
             if !tx.snapshot_by_id(sid)?.is_some_and(|s| s.org_id == rec.org_id && s.kind != super::snapshots::PAGE_KIND) {
-                return Err(MiniError::invalid(format!("Item '{}' links a snapshot that does not exist in this organization.", item.id)));
+                return Err(MiniError::invalid(format!("Item '{}' links a snapshot that does not exist in this organisation.", item.id)));
             }
         }
         changes.push(item);

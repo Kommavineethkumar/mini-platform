@@ -12,7 +12,7 @@ import { SIZES } from "../core/types";
 import type { Store, WState } from "../store";
 import { ActionTileView } from "./ActionTile";
 import { BuiltinView, atRest, canRest, waitingCount } from "./builtins";
-import { calmMarks, editing as editSignal, gridRef, modal, pure, useStore } from "./ctx";
+import { calmMarks, dayShown, editing as editSignal, gridRef, modal, pure, useStore } from "./ctx";
 import { useLazy } from "./lazy";
 import { pinCount, pinHeading } from "./PinTiles";
 import { ProjectHead, onlyInWords } from "./ProjectTiles";
@@ -40,9 +40,10 @@ export function Grid() {
   const box = useRef<HTMLDivElement>(null);
   const ctl = useMemo(() => new GridCtl(store), [store]);
   useLayoutEffect(() => { ctl.attach(box.current!); gridRef.current = ctl; return () => { ctl.detach(); if (gridRef.current === ctl) gridRef.current = null; }; }, [ctl]);
-  // "All clear" needs no more than a row: a tile with nothing in it lets the ones below move up until it has something again.
+  // "No requests to decide" needs no more than a row: a tile with nothing in it lets the ones below move up until it has something again.
   const resting = editing ? "" : items.filter((i) => canRest(i) && atRest(i, store.state(i.id).value)).map((i) => i.id).join(" ");
-  useLayoutEffect(() => { ctl.setRest(new Set(resting ? resting.split(" ") : [])); ctl.setBand(own.size); ctl.update(items, editing); }, [ctl, items, editing, resting, own]);
+  const day = dayShown.value && !editing;
+  useLayoutEffect(() => { ctl.setRest(new Set(resting ? resting.split(" ") : [])); ctl.setBand(own.size); ctl.setDay(day); ctl.update(items, editing); }, [ctl, items, editing, resting, own, day]);
   // A tile that was just pinned, or that another app opened: once it is drawn and the Dashboard is on screen, bring it into sight.
   const show = store.pins.show.value, away = store.hiddenSince.value !== null;
   useEffect(() => { if (show && !away && store.pins.show.peek() === show && ctl.reveal(show.id)) store.pins.show.value = null; }, [show, away, items]);
@@ -189,7 +190,7 @@ export function tileView(store: Store, inst: Instance, st: WState, act: Actions,
   const taken = store.takenText(inst, st);
   if (taken && st.data === undefined) return { body: <Taken text={taken} open={() => store.openLibrary()} /> };
   const footer = taken
-    ? <WidgetStateLine icon="pause" tone="muted" text={taken} action={{ label: "Open in Library", onClick: () => store.openLibrary() }} />
+    ? <WidgetStateLine icon="pause" tone="muted" text={taken} action={{ label: "Open in Library", short: "Open", onClick: () => store.openLibrary() }} />
     : <><StateLines st={st} retry={doRetry} diagnose={() => store.openDiagnostics()} /><ChoiceLine store={store} inst={inst} data={st.data as WidgetData | undefined} /></>;
   if (isPin(inst.ref)) return { body: <BuiltinView inst={inst} state={st} id={(inst.ref as { id: string }).id} /> }; // its copy stands until its app answers
   if (st.status === "loading" && st.data === undefined) return { body: st.late ? <Waiting text={st.late} /> : <WidgetSkeleton /> };
@@ -207,7 +208,8 @@ function StateLines({ st, retry, diagnose }: { st: WState; retry: () => void; di
   return (
     <>
       {st.host?.status === "stale" && st.status !== "error" && <WidgetStateLine icon="clock" text={st.host.updatedAt ? `Out of date. Last updated ${ago(st.host.updatedAt)}.` : "Out of date."} action={{ label: "Refresh", onClick: retry }} />}
-      {st.host?.status === "paused" && <WidgetStateLine icon="pause" tone="muted" text={`${st.host.reason ?? "Paused: used too much"}. Resume it in Settings, Diagnostics.`} action={{ label: "Open Diagnostics", onClick: diagnose }} />}
+      {st.host?.status === "error" && st.status !== "error" && <WidgetStateLine icon="warn" text={[st.host.reason, st.host.updatedAt ? ago(st.host.updatedAt) : ""].filter(Boolean).join(" · ")} action={{ label: "Retry", onClick: retry }} />}
+      {st.host?.status === "paused" && <WidgetStateLine icon="pause" tone="muted" text={`${st.host.reason ?? "Paused: used too much"}. Resume it in Settings › Advanced › Diagnostics.`} action={{ label: "Open Diagnostics", short: "Open", onClick: diagnose }} />}
       {st.status === "error" && st.data !== undefined && <WidgetStateLine icon="warn" tone="danger" role="alert" text={`Couldn't refresh: ${st.error}`} action={{ label: "Retry", onClick: retry }} />}
     </>
   );

@@ -1,9 +1,10 @@
 // Pages across workspaces (labs.pagesacross; docs/design/pages-across-workspaces.md), the pure part: which rows may go to another
 // workspace, and what Mini says about a move. The signals are pagesAcross.ts, the move itself frame/sidebar/moveAcross.ts.
+import * as MINI from "@mini/types/appIds";
 import { pageUrl } from "@mini/types/pageAddress";
 import type { SbEntry } from "./sidebarModel";
 
-const BROWSER_APP = "dev.mini.browser"; // not from labs.ts, which starts the store
+const BROWSER_APP = MINI.browser; // not from labs.ts, which starts the store
 /** As many as recently closed tabs hold, so Undo always brings every one back (apps/browser core/across.ts `ACROSS_MAX`). */
 export const ACROSS_MAX = 20;
 /** The Browser's worker actions, called with the other workspace's address. A Browser that lists none of them is too old for this. */
@@ -35,7 +36,7 @@ function stayWords(stays: readonly Stay[], to: string, alone: boolean): string[]
   const out: string[] = [];
   const of = (why: StayWhy) => stays.filter((s) => s.why === why);
   const policy = of("policy");
-  if (policy.length) out.push("Your organization keeps its pages in its own workspaces, so nothing was moved.");
+  if (policy.length) out.push("Your organisation keeps its pages in its own workspaces, so nothing was moved.");
   const byProject = new Map<string, Stay[]>();
   for (const s of of("profile")) byProject.set(s.project ?? "", [...(byProject.get(s.project ?? "") ?? []), s]);
   for (const [project, list] of byProject) {

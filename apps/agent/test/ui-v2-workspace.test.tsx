@@ -18,11 +18,11 @@ import { headerAction } from "./headerMore";
 
 function stub() {
   const data = new Map<string, unknown>();
-  const listeners = new Map<string, Set<(v: any) => void>>();
-  const views: any[] = [];
+  const listeners = new Map<string, Set<(v: unknown) => void>>();
+  const views: unknown[] = [];
   const mini = {
     context: { workspace: "test" }, settings: {},
-    on(ev: string, cb: (v: any) => void) {
+    on(ev: string, cb: (v: unknown) => void) {
       if (!listeners.has(ev)) listeners.set(ev, new Set());
       must(listeners.get(ev), "the listener set").add(cb);
       return () => must(listeners.get(ev), "the listener set").delete(cb);
@@ -56,8 +56,8 @@ beforeEach(() => { root = document.createElement("div"); document.body.append(ro
 afterEach(async () => {
   await act(() => render(null, root));
   root.remove();
-  cleanups.splice(0).forEach((f) => f());
-  controllers.splice(0).forEach((c) => c.dispose());
+  cleanups.splice(0).forEach((f) => { f(); });
+  controllers.splice(0).forEach((c) => { c.dispose(); });
   vi.restoreAllMocks();
 });
 
@@ -181,7 +181,7 @@ describe("2 · Composer: slash commands and templates", () => {
     expect(options("Skills and commands").some((o) => o.startsWith("/review-changes"))).toBe(true);
     await type(input(), "/pl");
     expect(options("Skills and commands").map((o) => o.replace(/[[<].*$/, ""))).toEqual(["/plan", "/plan-feature"]);
-    const selected = () => root.querySelector('[role="option"][aria-selected="true"] .l')!.textContent!;
+    const selected = () => root.querySelector('[role="option"][aria-selected="true"] .l')!.textContent;
     expect(selected()).toContain("/plan");
     await key(input(), "ArrowDown");
     expect(selected()).toContain("/plan-feature");
@@ -236,7 +236,7 @@ describe("2 · Composer: slash commands and templates", () => {
     await key(input(), "Enter");
     await settle();
     expect(send).toHaveBeenCalledTimes(1);
-    const [text, opts] = send.mock.calls[0]!;
+    const [text, opts] = send.mock.calls[0];
     expect(text).toContain("Write a standup for Friday.");
     expect(text).toContain("shipped search");
     expect(opts).toEqual({ literal: true });
@@ -246,7 +246,7 @@ describe("2 · Composer: slash commands and templates", () => {
     await key(input(), "Enter");
     await settle();
     expect(c.state.interactionMode).toBe("plan");
-    expect(send.mock.calls[1]![0]).toContain("dark mode");
+    expect(send.mock.calls[1][0]).toContain("dark mode");
   });
 
   it("/fill typed in the box is sent as the full fill prompt with the typed details, in the current mode and not as a command", async () => {
@@ -555,7 +555,7 @@ describe("5 · Command palette and shortcuts", () => {
     expect(root.querySelector(".ag-palette")).toBeNull();
     await key(document, "k", { metaKey: true });
     expect(c.state.paletteOpen).toBe(true);
-    const dlg = root.querySelector<HTMLElement>('[role="dialog"][aria-label="Command palette"]')!;
+    const dlg = root.querySelector<HTMLElement>('[role="dialog"][aria-label="Command bar"]')!;
     const box = dlg.querySelector<HTMLInputElement>("input")!;
     expect(document.activeElement).toBe(box);
     const labels = () => [...dlg.querySelectorAll('[role="option"]')].map((o) => o.querySelector(".t")!.textContent);
@@ -998,7 +998,7 @@ describe("6 · Inspector", () => {
     const { c } = await setup();
     await act(() => c.toggleInspector(true, "plan"));
     await act(() => render(<Inspector c={c} s={c.state} />, root));
-    expect(root.textContent).toContain("No plan in this chat.");
+    expect(root.textContent).toContain("No plan in this chat");
     await click(btn("Switch to Plan", root));
     expect(c.state.interactionMode).toBe("plan");
     await act(() => { c.toggleInspector(true, "files"); render(<Inspector c={c} s={c.state} />, root); });
@@ -1036,7 +1036,7 @@ describe("7 · Navigator: filters, branches and forks", () => {
     await show(c);
     const list = byLabel("Chats", root)!;
     expect(list.textContent).toContain("Could not read saved chats.");
-    expect(list.textContent).not.toContain("No chats yet.");
+    expect(list.textContent).not.toContain("No chats yet");
     expect(opened).not.toHaveBeenCalled();
 
     let finish!: (value: typeof listed) => void;
@@ -1048,9 +1048,9 @@ describe("7 · Navigator: filters, branches and forks", () => {
     await act(() => { retry.click(); retry.click(); });
     expect(read).toHaveBeenCalledTimes(count + 1);
     expect(list.textContent).toContain("Reading saved chats…");
-    expect(list.textContent).not.toContain("No chats yet.");
+    expect(list.textContent).not.toContain("No chats yet");
     await act(async () => { finish(listed); await held; });
-    expect(list.textContent).toContain(content === "saved chats" ? "Recovered fixture chat" : "No chats yet.");
+    expect(list.textContent).toContain(content === "saved chats" ? "Recovered fixture chat" : "No chats yet");
     expect(btn("Retry chat list", list)).toBeUndefined();
     expect(opened).not.toHaveBeenCalled();
     expect(stream).not.toHaveBeenCalled();
@@ -1078,9 +1078,9 @@ describe("7 · Navigator: filters, branches and forks", () => {
       mini.context = { workspace: "next-fixture-workspace" };
       for (const listener of listeners.get("context") ?? []) listener({ context: mini.context });
     });
-    await vi.waitFor(() => expect(list.textContent).toContain("No chats yet."));
+    await vi.waitFor(() => expect(list.textContent).toContain("No chats yet"));
     await act(async () => { finish(older); await held; });
-    expect(list.textContent).toContain("No chats yet.");
+    expect(list.textContent).toContain("No chats yet");
     expect(list.textContent).not.toContain("Previous workspace fixture");
   });
 
@@ -1263,7 +1263,7 @@ describe("8 · Tasks and the side panel", () => {
     const items = [...menu.querySelectorAll<HTMLButtonElement>("button")];
     await key(document, "End");
     expect(document.activeElement).toBe(items[items.length - 1]);
-    expect(items[items.length - 1]!.textContent).toContain("Open in full view");
+    expect(items[items.length - 1].textContent).toContain("Open in full view");
     await key(document, "Home");
     expect(document.activeElement).toBe(items[0]);
     await key(document, "Escape");
@@ -1304,7 +1304,8 @@ describe("persistent goal controls", () => {
     await draw();
     const card = byLabel("Goal", root)!;
     expect(card.textContent).toContain("Tests pass");
-    expect(card.querySelector('[title="18 tests passed"]')).toBeTruthy();
+    // On a press, and not only for a pointer that rests on the word.
+    expect([...card.querySelectorAll("details")].find((d) => d.querySelector("summary")?.textContent === "Evidence")?.textContent).toContain("18 tests passed");
     expect(card.textContent).toContain("2 / 20");
     await click(btn("Pause", card));
     await vi.waitFor(async () => expect((await c.store.getConversation("conv_1"))?.goal?.status).toBe("paused"));

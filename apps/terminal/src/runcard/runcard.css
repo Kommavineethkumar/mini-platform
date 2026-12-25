@@ -12,6 +12,7 @@
 
 /* The first rows of the table: they fade where there is more of it. */
 .rc-look { overflow: hidden; border-radius: var(--r-md); box-shadow: inset 0 0 0 1px var(--hair); }
+@media (forced-colors: active) { .rc-look { border: 1px solid CanvasText; } }
 .rc-look table { width: 100%; border-collapse: collapse; font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
 .rc-look :is(th, td) { max-width: calc(var(--sp-12) * 3); padding: var(--sp-1) var(--sp-2); overflow: hidden; text-align: start; text-overflow: ellipsis; white-space: nowrap; }
 .rc-look th { color: var(--muted); font-weight: var(--fw-medium); }

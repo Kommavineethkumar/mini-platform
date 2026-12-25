@@ -6,7 +6,7 @@ import type { RecordRow, RecordStore, TeamRecords, TeamState } from "../src/team
 import { tick } from "./harness";
 
 const lead = (id: string, name: string, at = 5): PageRecord => ({ id, name, createdAt: 1, updatedAt: at });
-function setup(rows: RecordRow[] = [], did?: Did) {
+function setup(rows: RecordRow[] = [], did?: Did, after?: Parameters<typeof pageStore>[6]) {
   const kept = new Map<string, PageRecord>([["mine", lead("mine", "Mine")]]);
   const before: PageRecord[] = [];
   let ownTell: (t?: string, id?: string, r?: unknown) => void = () => {};
@@ -22,10 +22,19 @@ function setup(rows: RecordRow[] = [], did?: Did) {
   };
   const state = { using: "mine" as TeamState["using"], offline: false }, say = vi.fn();
   const team = { state: () => state, store: () => store, say, checked: Promise.resolve(), people: () => [], sent: () => !state.offline, now: async (_t: string, id: string, value: unknown) => { calls.push({ op: value ? "now" : "now-del", id, value }); if (refuse) throw new Error(refuse); }, me: () => ({ id: "usr_sam", name: "Sam" }) } as unknown as TeamRecords;
-  return { page: pageStore(own, team, ["leads"], did), kept, before, shared, calls, say, own: () => ownTell, change: () => subs.forEach((cb) => { cb(); }), use: (u: TeamState["using"], offline = false) => { state.using = u; state.offline = offline; }, refuse: (m: string) => { refuse = m; } };
+  return { page: pageStore(own, team, ["leads"], did, undefined, undefined, after), kept, before, shared, calls, say, own: () => ownTell, change: () => subs.forEach((cb) => { cb(); }), use: (u: TeamState["using"], offline = false) => { state.using = u; state.offline = offline; }, refuse: (m: string) => { refuse = m; } };
 }
 
 describe("the page's store", () => {
+  it("says what a shared record was and is once a change by hand is kept, and nothing of private ones or one that was refused", async () => {
+    const after = vi.fn(), s = setup([{ id: "a", value: { name: "Acme", createdAt: 1 }, at: 1 }], undefined, after);
+    s.page.put("leads", lead("mine", "Mine 2"));
+    s.use("team"); await s.page.load("leads");
+    s.page.put("leads", { ...lead("a", "Acme"), owner: "Ben" }); await tick();
+    expect(after.mock.calls).toEqual([[{ table: "leads", id: "a" }, { name: "Acme", createdAt: 1 }, { name: "Acme", createdAt: 1, owner: "Ben" }]]);
+    s.refuse("No."); s.page.put("leads", { ...lead("a", "Acme"), owner: "Lee" }); await tick();
+    expect(after).toHaveBeenCalledOnce();
+  });
   it("is the app's own until records are shared, and nothing goes to the team", async () => {
     const s = setup();
     s.page.put("leads", lead("a", "Acme"));

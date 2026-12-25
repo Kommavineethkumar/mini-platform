@@ -22,7 +22,7 @@ function cases(): Record<string, unknown> {
 
 describe("golden manifests for the Rust contract", () => {
   it("match the checked-in fixture", () => {
-    const now = JSON.stringify(cases(), null, 2) + "\n";
+    const now = `${JSON.stringify(cases(), null, 2)}\n`;
     if (process.env.UPDATE_GOLDEN) writeFileSync(GOLDEN, now);
     expect(JSON.parse(readFileSync(GOLDEN, "utf8"))).toEqual(JSON.parse(now));
   });

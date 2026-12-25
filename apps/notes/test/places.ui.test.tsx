@@ -10,23 +10,23 @@ const QUEUE = { id: "n_1", text: QUEUE_TEXT, title: "Queue notes", pinned: true,
 const OTHER = { id: "n_2", text: "Other\nbody", title: "Other", pinned: false, createdAt: 1, updatedAt: 2_000 };
 
 const apiMocks = vi.hoisted(() => ({
-  list: vi.fn(async () => [] as any[]),
+  list: vi.fn(async () => [] as unknown[]),
   search: vi.fn(async () => []),
   create: vi.fn(),
   update: vi.fn(async (id: string, patch: { text?: string; pinned?: boolean }) => ({ id, text: "Other\nbody", title: "Other", pinned: patch.pinned ?? false, createdAt: 1, updatedAt: 4_000 })),
   remove: vi.fn(async () => true),
   restore: vi.fn(),
-  trash: vi.fn(async () => [] as any[]),
-  revisions: vi.fn(async () => [] as any[]),
+  trash: vi.fn(async () => [] as unknown[]),
+  revisions: vi.fn(async () => [] as unknown[]),
   restoreRevision: vi.fn(),
 }));
 const sdk = vi.hoisted(() => ({
-  sidebar: new Map<string, (a: any) => unknown>(),
+  sidebar: new Map<string, (a: unknown) => unknown>(),
   kv: new Map<string, unknown>(),
   order: [] as string[],
   toast: vi.fn(),
   upsert: vi.fn(async (_e: any[]) => 1),
-  list: vi.fn(async () => [] as any[]),
+  list: vi.fn(async () => [] as unknown[]),
   params: {} as Record<string, unknown>,
   activeWorkspace: "local:ws_1",
   holdSpot: undefined as Promise<void> | undefined,
@@ -36,7 +36,7 @@ vi.mock("@mini/sdk", () => ({
   mini: {
     get context() { return { workspace: sdk.activeWorkspace }; }, settings: {}, view: { get params() { return sdk.params; }, slot: "pane" },
     on: () => () => {}, handle: () => () => {},
-    sidebar: { on: (c: string, fn: (a: any) => unknown) => { sdk.sidebar.set(c, fn); return () => {}; }, list: sdk.list, upsert: sdk.upsert },
+    sidebar: { on: (c: string, fn: (a: unknown) => unknown) => { sdk.sidebar.set(c, fn); return () => {}; }, list: sdk.list, upsert: sdk.upsert },
     kv: {
       get: async (k: string) => sdk.kv.get(k),
       set: async (k: string, v: unknown) => { sdk.order.push(`kv.set ${k}`); if (sdk.holdSpot) await sdk.holdSpot; sdk.kv.set(k, structuredClone(v)); },
@@ -47,7 +47,7 @@ vi.mock("@mini/sdk", () => ({
 }));
 import { App } from "../src/App";
 
-if (!globalThis.ResizeObserver) globalThis.ResizeObserver = class { observe() {} disconnect() {} unobserve() {} } as any;
+if (!globalThis.ResizeObserver) globalThis.ResizeObserver = class { observe() {} disconnect() {} unobserve() {} } as never;
 const host = document.createElement("div");
 document.body.append(host);
 beforeEach(() => {
@@ -60,7 +60,7 @@ afterEach(() => render(null, host));
 const tick = async (n = 8) => { for (let i = 0; i < n; i++) await act(async () => { await new Promise((r) => setTimeout(r, 0)); }); };
 const mount = async () => { await act(async () => { render(<App />, host); }); await tick(); };
 // Called the way the bridge calls it: outside act, so renders happen between the view's own steps.
-const command = async (c: string, args: any) => { const p = sdk.sidebar.get(c)!(args); for (let i = 0; i < 20; i++) await tick(1); const out = await p; await tick(); return out; };
+const command = async (c: string, args: unknown) => { const p = sdk.sidebar.get(c)!(args); for (let i = 0; i < 20; i++) await tick(1); const out = await p; await tick(); return out; };
 const ta = () => host.querySelector("textarea") as HTMLTextAreaElement;
 type Row = { actions: { id: string; label: string }[] };
 /** The row the view published last. */

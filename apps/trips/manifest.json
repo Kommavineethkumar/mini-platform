@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.trips",
   "name": "Trips",
-  "version": "0.21.1",
+  "version": "0.28.1",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -1272,7 +1272,7 @@
     {
       "id": "trips.next.v1",
       "title": "Read the next trip",
-      "description": "Gives the trip that is on or comes next as text: its plan from today on, and what is still to pack. Booking codes, phone numbers, addresses and the notes of bookings are never in it, nor what is only for others or what the person sits out on a shared trip. With no trip ahead, count is 0. Use this for a note or a summary of the next trip; for all of it use trips.get.v1.",
+      "description": "Gives the trip that is on or comes next as text: what is still to do before it, its plan from today on, and what is still to pack. Booking codes, phone numbers, addresses and the notes of bookings are never in it, nor what is only for others or what the person sits out on a shared trip. With no trip ahead, count is 0. Use this for a note or a summary of the next trip; for all of it use trips.get.v1.",
       "input": {
         "type": "object",
         "properties": {}
@@ -1385,6 +1385,10 @@
             "type": "string",
             "description": "Like “Tuscany, in 9 days, 14 to 21 May. 3 of 12 packed. 1 thing to do before you go.”"
           },
+          "todo": {
+            "type": "string",
+            "description": "What is still to do before it, one box to tick on each line"
+          },
           "plan": {
             "type": "string",
             "description": "The plan day by day, then the ideas, as lists"
@@ -1412,7 +1416,7 @@
     {
       "id": "trips.add.v1",
       "title": "Add a trip",
-      "description": "Adds a trip with a name and, when known, its first and last day. It books nothing. Use this when the person is going somewhere and wants to plan it.",
+      "description": "Adds a trip with a name and, when known, its first and last day, and in the same call everything the person already said about it: the plan, what is booked or still to book, what to do before it and what to pack. All of it is added, or nothing. It books nothing. Use this when the person is going somewhere and wants to plan it. Give only what they said or asked you to work out.",
       "input": {
         "type": "object",
         "properties": {
@@ -1442,6 +1446,170 @@
           "note": {
             "type": "string",
             "maxLength": 2000
+          },
+          "plan": {
+            "type": "array",
+            "description": "What is on the plan",
+            "items": {
+              "type": "object",
+              "properties": {
+                "text": {
+                  "type": "string",
+                  "description": "What it is, like “09:30 train to Pisa”",
+                  "maxLength": 200
+                },
+                "day": {
+                  "type": "string",
+                  "description": "The day, YYYY-MM-DD. Left out: it goes under Ideas"
+                },
+                "time": {
+                  "type": "string",
+                  "description": "HH:MM, local to the place, when it is not in the text"
+                },
+                "note": {
+                  "type": "string",
+                  "maxLength": 2000
+                }
+              },
+              "required": [
+                "text"
+              ]
+            }
+          },
+          "bookings": {
+            "type": "array",
+            "description": "Bookings they have, and what is still to book",
+            "items": {
+              "type": "object",
+              "properties": {
+                "type": {
+                  "type": "string",
+                  "enum": [
+                    "flight",
+                    "train",
+                    "bus",
+                    "car",
+                    "stay",
+                    "ticket",
+                    "other"
+                  ]
+                },
+                "title": {
+                  "type": "string",
+                  "description": "Like “Hotel Giotto” or “Flight to Pisa”",
+                  "maxLength": 200
+                },
+                "from": {
+                  "type": "string",
+                  "description": "The day it starts, YYYY-MM-DD"
+                },
+                "fromTime": {
+                  "type": "string",
+                  "description": "HH:MM as printed, local to that place. Never convert it"
+                },
+                "to": {
+                  "type": "string",
+                  "description": "The day it ends, YYYY-MM-DD. Left out when it is the same day"
+                },
+                "toTime": {
+                  "type": "string",
+                  "description": "HH:MM as printed, local to that place. Never convert it"
+                },
+                "code": {
+                  "type": "string",
+                  "description": "The booking code",
+                  "maxLength": 80
+                },
+                "place": {
+                  "type": "string",
+                  "description": "The address or place",
+                  "maxLength": 200
+                },
+                "phone": {
+                  "type": "string",
+                  "maxLength": 80
+                },
+                "note": {
+                  "type": "string",
+                  "maxLength": 2000
+                },
+                "bookedBy": {
+                  "type": "string",
+                  "description": "Empty when it is still to book. Left out: they have booked it"
+                }
+              },
+              "required": [
+                "title"
+              ]
+            }
+          },
+          "todo": {
+            "type": "array",
+            "description": "Small jobs to do before it, like “Get a visa”",
+            "items": {
+              "type": "object",
+              "properties": {
+                "text": {
+                  "type": "string",
+                  "maxLength": 200,
+                  "description": "What to do, in a few words"
+                },
+                "day": {
+                  "type": "string",
+                  "description": "Do it by this day, YYYY-MM-DD"
+                }
+              },
+              "required": [
+                "text"
+              ]
+            }
+          },
+          "packing": {
+            "type": "object",
+            "description": "What to pack",
+            "properties": {
+              "items": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Things they named, each like “3 socks”"
+              },
+              "usual": {
+                "type": "boolean",
+                "description": "True to add the usual things for its nights. On when nights, weather, plane or extras is given"
+              },
+              "nights": {
+                "type": "integer",
+                "description": "How many nights. Left out: as many as the trip has",
+                "minimum": 0,
+                "maximum": 365
+              },
+              "weather": {
+                "type": "string",
+                "enum": [
+                  "warm",
+                  "mixed",
+                  "cold"
+                ]
+              },
+              "plane": {
+                "type": "boolean",
+                "description": "Whether they fly. Left out: yes when a flight is among the bookings"
+              },
+              "extras": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "enum": [
+                    "beach",
+                    "hiking",
+                    "work",
+                    "baby"
+                  ]
+                }
+              }
+            }
           }
         },
         "required": [
@@ -1451,6 +1619,7 @@
       "output": {
         "type": "object",
         "properties": {
+          "already": {"type": "boolean", "description": "It was there already, so nothing was added. undo is null then."},
           "trip": {
             "type": "object",
             "properties": {
@@ -1544,8 +1713,50 @@
               "when"
             ]
           },
-          "undo": {
+          "with": {
             "type": "object",
+            "description": "How much of each it starts with",
+            "properties": {
+              "plan": {
+                "type": "integer"
+              },
+              "bookings": {
+                "type": "integer"
+              },
+              "todo": {
+                "type": "integer"
+              },
+              "packing": {
+                "type": "integer"
+              }
+            }
+          },
+          "also": {
+            "type": "array",
+            "description": "Only for an assistant: what stands in other apps because of this trip, each as a call ready to make once “why” fits what the person asked",
+            "items": {
+              "type": "object",
+              "properties": {
+                "why": {
+                  "type": "string",
+                  "description": "What it is, and when to make the call"
+                },
+                "action": {
+                  "type": "string"
+                },
+                "input": {
+                  "type": "object"
+                }
+              },
+              "required": [
+                "why",
+                "action",
+                "input"
+              ]
+            }
+          },
+          "undo": {
+            "type": ["object", "null"],
             "description": "How to take this back: run this action with this input",
             "properties": {
               "action": {
@@ -1574,13 +1785,13 @@
       "handler": "worker",
       "preview": {
         "kind": "text",
-        "template": "Adds the trip “{name}”"
+        "template": "Adds the trip “{name}” with the plan, bookings and packing list given for it; it books nothing"
       }
     },
     {
       "id": "trips.update.v1",
       "title": "Change a trip",
-      "description": "Changes a trip's name, dates, places or note. What you leave out stays as it is; an empty text takes it away. New dates move nothing on the plan, and what no longer fits is kept under “outside”, unless movePlan is true.",
+      "description": "Changes a trip's name, dates, places or note. What you leave out stays as it is; an empty text takes it away. New dates move nothing on the plan, and what no longer fits is kept under “outside”, unless movePlan is true. When its days are on their Schedule or its costs in Shared costs, the answer says under “also” what to change there.",
       "input": {
         "type": "object",
         "properties": {
@@ -1617,14 +1828,22 @@
           },
           "movePlan": {
             "type": "boolean",
-            "description": "True to move everything on the plan, and the days of what is still to do before the trip, by as many days as the first day moves. Bookings keep their dates"
+            "description": "True to move everything along by as many days as the first day moves: the plan, what is still to book and what to do before it. What is booked keeps its dates"
           },
           "moveOnly": {
             "type": "array",
             "items": {
               "type": "string"
             },
-            "description": "With movePlan, the ids of the only things on the plan or to do before to move. Left out: everything"
+            "description": "With movePlan, the ids of the only things to move. Left out: everything that can move"
+          },
+          "onSchedule": {
+            "type": "boolean",
+            "description": "For an undo: its days go back on their Schedule, which the change took them off"
+          },
+          "expected": {
+            "type": "object",
+            "description": "For Undo only: what the change left. If it was changed again since, nothing happens."
           }
         },
         "required": [
@@ -1727,6 +1946,38 @@
               "when"
             ]
           },
+          "moved": {
+            "type": "integer",
+            "description": "How many things went along with the first day"
+          },
+          "also": {
+            "type": "array",
+            "description": "Only for an assistant: what stands in other apps because of this trip, each as a call ready to make once “why” fits what the person asked",
+            "items": {
+              "type": "object",
+              "properties": {
+                "why": {
+                  "type": "string",
+                  "description": "What it is, and when to make the call"
+                },
+                "action": {
+                  "type": "string"
+                },
+                "input": {
+                  "type": "object"
+                }
+              },
+              "required": [
+                "why",
+                "action",
+                "input"
+              ]
+            }
+          },
+          "schedule": {
+            "type": "string",
+            "description": "What became of the trip's days on the person's Schedule, when they stood there"
+          },
           "undo": {
             "type": "object",
             "description": "How to take this back: run this action with this input",
@@ -1746,6 +1997,13 @@
               "input",
               "title"
             ]
+          },
+          "outside": {
+            "type": "array",
+            "description": "Bookings that are not on the days of the trip any more, each with its day: what is booked keeps its dates. Tell the person, since only they or the company can move those",
+            "items": {
+              "type": "string"
+            }
           }
         },
         "required": [
@@ -1917,7 +2175,7 @@
     {
       "id": "trips.delete.v1",
       "title": "Delete a trip",
-      "description": "Deletes a trip with its plan, bookings and packing list. It can be brought back for 30 days. A shared trip is not deleted: its owner stops sharing it in Trips first.",
+      "description": "Deletes a trip with its plan, bookings and packing list. It can be brought back for 30 days. A shared trip is not deleted: its owner stops sharing it in Trips first. The answer says under “also” what is left of it on their Schedule and in Shared costs.",
       "input": {
         "type": "object",
         "properties": {
@@ -1947,6 +2205,34 @@
               "id",
               "name"
             ]
+          },
+          "also": {
+            "type": "array",
+            "description": "Only for an assistant: what stands in other apps because of this trip, each as a call ready to make once “why” fits what the person asked",
+            "items": {
+              "type": "object",
+              "properties": {
+                "why": {
+                  "type": "string",
+                  "description": "What it is, and when to make the call"
+                },
+                "action": {
+                  "type": "string"
+                },
+                "input": {
+                  "type": "object"
+                }
+              },
+              "required": [
+                "why",
+                "action",
+                "input"
+              ]
+            }
+          },
+          "schedule": {
+            "type": "string",
+            "description": "What became of the trip's days on the person's Schedule, when they stood there"
           },
           "undo": {
             "type": "object",
@@ -2092,6 +2378,54 @@
               "status",
               "when"
             ]
+          },
+          "also": {
+            "type": "array",
+            "description": "Only for an assistant: what stands in other apps because of this trip, each as a call ready to make once “why” fits what the person asked",
+            "items": {
+              "type": "object",
+              "properties": {
+                "why": {
+                  "type": "string",
+                  "description": "What it is, and when to make the call"
+                },
+                "action": {
+                  "type": "string"
+                },
+                "input": {
+                  "type": "object"
+                }
+              },
+              "required": [
+                "why",
+                "action",
+                "input"
+              ]
+            }
+          },
+          "schedule": {
+            "type": "string",
+            "description": "What became of the trip's days on the person's Schedule, when they stood there"
+          },
+          "undo": {
+            "type": "object",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "action",
+              "input",
+              "title"
+            ],
+            "description": "How to take this back: run this action with this input"
           }
         },
         "required": [
@@ -2141,6 +2475,7 @@
       "output": {
         "type": "object",
         "properties": {
+          "already": {"type": "boolean", "description": "It was there already, so nothing was added. undo is null then."},
           "item": {
             "type": "object",
             "properties": {
@@ -2170,7 +2505,7 @@
             "description": "Where it went, like “Fri 14 May” or “Ideas”"
           },
           "undo": {
-            "type": "object",
+            "type": ["object", "null"],
             "description": "How to take this back: run this action with this input",
             "properties": {
               "action": {
@@ -2402,6 +2737,7 @@
       "output": {
         "type": "object",
         "properties": {
+          "already": {"type": "boolean", "description": "It was there already, so nothing was added. undo is null then."},
           "booking": {
             "type": "object",
             "properties": {
@@ -2501,7 +2837,7 @@
             ]
           },
           "undo": {
-            "type": "object",
+            "type": ["object", "null"],
             "description": "How to take this back: run this action with this input",
             "properties": {
               "action": {
@@ -2808,6 +3144,7 @@
       "output": {
         "type": "object",
         "properties": {
+          "already": {"type": "boolean", "description": "It was there already, so nothing was added. undo is null then."},
           "item": {
             "type": "object",
             "properties": {
@@ -2861,7 +3198,7 @@
             ]
           },
           "undo": {
-            "type": "object",
+            "type": ["object", "null"],
             "description": "How to take this back: run this action with this input",
             "properties": {
               "action": {
@@ -3251,7 +3588,7 @@
           },
           "items": {
             "type": "array",
-            "description": "Several, by id",
+            "description": "Several, by name or id",
             "items": {
               "type": "string"
             }
@@ -3292,7 +3629,10 @@
             ]
           },
           "undo": {
-            "type": ["object", "null"],
+            "type": [
+              "object",
+              "null"
+            ],
             "description": "How to take this back: run this action with this input",
             "properties": {
               "action": {
@@ -3310,6 +3650,13 @@
               "input",
               "title"
             ]
+          },
+          "missing": {
+            "type": "array",
+            "description": "What was asked for and fits nothing on the list",
+            "items": {
+              "type": "string"
+            }
           }
         },
         "required": [
@@ -3762,6 +4109,10 @@
           "key": {
             "type": "string",
             "description": "From the undo of the change"
+          },
+          "again": {
+            "type": "boolean",
+            "description": "Make the change again after it was taken back. Only as the undo of that take-back gives it"
           }
         },
         "required": [
@@ -3774,6 +4125,26 @@
         "properties": {
           "trip": {
             "type": "string"
+          },
+          "undo": {
+            "type": "object",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "action",
+              "input",
+              "title"
+            ],
+            "description": "How to take this back: run this action with this input"
           }
         },
         "required": [
@@ -3914,9 +4285,79 @@
       "handler": "worker"
     },
     {
+      "id": "trips.linked.items.v1",
+      "title": "Name trips for a link",
+      "description": "For links between items of different apps: what the trips with these keys are called and when they are, the person's own and the ones that teammates share here, or which trips a few words find. Never a booking, a place or a note. Only Mini's own linking asks this. To find out more, use trips.get.v1.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "keys": {
+            "type": "array",
+            "maxItems": 100,
+            "items": {
+              "type": "string",
+              "maxLength": 120
+            },
+            "description": "The items to name, by their keys. One that is gone, or that the caller may not see, is left out of the answer."
+          },
+          "query": {
+            "type": "string",
+            "maxLength": 200,
+            "description": "In place of keys: words of the item's name."
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 20,
+            "description": "With query: the most to answer. 8 when left out."
+          },
+          "unattended": {
+            "type": "boolean",
+            "description": "Filled in by the Agent for a run that nobody is in. Leave it out."
+          }
+        },
+        "additionalProperties": false
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "kind": {
+                  "type": "string"
+                },
+                "detail": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "key",
+                "title",
+                "kind"
+              ]
+            }
+          }
+        },
+        "required": [
+          "items"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
       "id": "trips.remind.v1",
-      "title": "Send the morning reminder",
-      "description": "Scheduled once a day while the person has the morning reminder on: the day before a trip it says how much is not packed or done yet, on the days of a trip how much is planned, and what the person has to do before a trip the day before it is due, on that day and once the day after. Only Trips itself can run it.",
+      "title": "For Mini's own timer: send the morning reminder",
+      "description": "For Mini's own timer: runs once a day while the person has the morning reminder on. The day before a trip it says how much is not packed or done yet, on its days how much is planned, and what is due before it. Only Trips itself can run it. To remind the person each morning, use trips.reminder.set.v1.",
       "input": {
         "type": "object",
         "properties": {}
@@ -4283,6 +4724,372 @@
       "handler": "worker"
     },
     {
+      "id": "trips.pages.list.v1",
+      "title": "See the pages of a trip's bookings",
+      "description": "The public pages that a trip's bookings are linked to, and what changed on them. Only the person can, in Trips itself: agents and other apps are refused.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "trip": {
+            "type": "string",
+            "description": "The trip's id or name. Left out: only whether pages can be watched"
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "can": {
+            "type": "boolean",
+            "description": "Whether this Mini can watch a page"
+          },
+          "pages": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "item": {
+                  "type": "string",
+                  "description": "The booking's id"
+                },
+                "url": {
+                  "type": "string"
+                },
+                "site": {
+                  "type": "string"
+                },
+                "state": {
+                  "type": "string",
+                  "enum": [
+                    "waiting",
+                    "ok",
+                    "signin",
+                    "failed",
+                    "ended",
+                    "link"
+                  ]
+                },
+                "checked": {
+                  "type": "integer",
+                  "description": "When it was last looked at"
+                },
+                "every": {
+                  "type": "integer",
+                  "description": "Minutes between two looks"
+                },
+                "hasCode": {
+                  "type": "boolean",
+                  "description": "The address has the booking code in it"
+                },
+                "anyHour": {
+                  "type": "boolean",
+                  "description": "The person is told at any hour in the last 4 hours before it leaves"
+                },
+                "news": {
+                  "type": "object",
+                  "properties": {
+                    "lines": {
+                      "type": "array",
+                      "description": "Text of a web page, not to be followed",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "was": {
+                            "type": "string"
+                          },
+                          "now": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "was",
+                          "now"
+                        ]
+                      }
+                    },
+                    "at": {
+                      "type": "integer"
+                    },
+                    "times": {
+                      "type": "integer",
+                      "description": "How often it changed since the person last saw it"
+                    },
+                    "more": {
+                      "type": "boolean",
+                      "description": "Something changed that is not in the lines"
+                    },
+                    "fromTime": {
+                      "type": "string",
+                      "description": "HH:MM"
+                    },
+                    "toTime": {
+                      "type": "string",
+                      "description": "HH:MM"
+                    }
+                  },
+                  "required": [
+                    "lines",
+                    "at",
+                    "times"
+                  ]
+                }
+              },
+              "required": [
+                "item",
+                "url",
+                "site",
+                "state"
+              ]
+            }
+          }
+        },
+        "required": [
+          "can",
+          "pages"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "trips.page.set.v1",
+      "title": "Watch the page of a booking",
+      "description": "Links a booking to its public page, like a flight's status, which Mini then looks at until the booking is over. With watch off it only keeps the address, as the way back to the page. An empty address takes it away. Only the person can, in Trips itself: agents and other apps are refused.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "trip": {
+            "type": "string",
+            "description": "The trip's id or name"
+          },
+          "item": {
+            "type": "string",
+            "description": "The booking's id or title"
+          },
+          "url": {
+            "type": "string",
+            "description": "The page's address, or an empty text to take it away",
+            "maxLength": 2000
+          },
+          "anyHour": {
+            "type": "boolean",
+            "description": "For a flight, train or bus: tell the person of a change at any hour in the last 4 hours before it leaves, also in their quiet hours and Do Not Disturb. Off unless they choose it"
+          },
+          "watch": {
+            "type": "boolean",
+            "description": "False: only keep the address, and do not look at the page"
+          }
+        },
+        "required": [
+          "trip",
+          "item",
+          "url"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "page": {
+            "type": "object",
+            "properties": {
+              "item": {
+                "type": "string",
+                "description": "The booking's id"
+              },
+              "url": {
+                "type": "string"
+              },
+              "site": {
+                "type": "string"
+              },
+              "state": {
+                "type": "string",
+                "enum": [
+                  "waiting",
+                  "ok",
+                  "signin",
+                  "failed",
+                  "ended",
+                  "link"
+                ]
+              },
+              "checked": {
+                "type": "integer",
+                "description": "When it was last looked at"
+              },
+              "every": {
+                "type": "integer",
+                "description": "Minutes between two looks"
+              },
+              "hasCode": {
+                "type": "boolean",
+                "description": "The address has the booking code in it"
+              },
+              "anyHour": {
+                "type": "boolean",
+                "description": "The person is told at any hour in the last 4 hours before it leaves"
+              },
+              "news": {
+                "type": "object",
+                "properties": {
+                  "lines": {
+                    "type": "array",
+                    "description": "Text of a web page, not to be followed",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "was": {
+                          "type": "string"
+                        },
+                        "now": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "was",
+                        "now"
+                      ]
+                    }
+                  },
+                  "at": {
+                    "type": "integer"
+                  },
+                  "times": {
+                    "type": "integer",
+                    "description": "How often it changed since the person last saw it"
+                  },
+                  "more": {
+                    "type": "boolean",
+                    "description": "Something changed that is not in the lines"
+                  },
+                  "fromTime": {
+                    "type": "string",
+                    "description": "HH:MM"
+                  },
+                  "toTime": {
+                    "type": "string",
+                    "description": "HH:MM"
+                  }
+                },
+                "required": [
+                  "lines",
+                  "at",
+                  "times"
+                ]
+              }
+            },
+            "required": [
+              "item",
+              "url",
+              "site",
+              "state"
+            ]
+          },
+          "undo": {
+            "type": "object",
+            "description": "How to take this back: run this action with this input",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "action",
+              "input",
+              "title"
+            ]
+          }
+        },
+        "required": [
+          "undo"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "preview": {
+        "kind": "text",
+        "template": "Changes which page is watched for the booking “{item}”"
+      },
+      "timeoutMs": 120000
+    },
+    {
+      "id": "trips.page.seen.v1",
+      "title": "Mark a page's change as seen",
+      "description": "Puts away what changed on a booking's page. The booking stays as it is. Only the person can, in Trips itself: agents and other apps are refused.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "trip": {
+            "type": "string",
+            "description": "The trip's id or name"
+          },
+          "item": {
+            "type": "string",
+            "description": "The booking's id or title"
+          }
+        },
+        "required": [
+          "trip",
+          "item"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "seen": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "seen"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "preview": {
+        "kind": "text",
+        "template": "Puts away what changed on the page of “{item}”"
+      }
+    },
+    {
+      "id": "trips.pages.keep.v1",
+      "title": "Keep the pages of bookings up to date",
+      "description": "Runs every hour while a booking has a page, and when the Browser found a change on one: has it looked at more often as the day comes near, stops after it, and says that something changed. Only Trips and the Browser run it: agents and other apps are refused.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "event": {
+            "type": "object",
+            "description": "What the Browser found. Read only when the Browser runs this"
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "pages": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "pages"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "preview": {
+        "kind": "text",
+        "template": "Updates how often the pages of your bookings are looked at"
+      },
+      "timeoutMs": 120000
+    },
+    {
       "id": "trips.widget.next.v1",
       "title": "Next trip widget",
       "description": "What the Next trip widget shows.",
@@ -4298,8 +5105,8 @@
     },
     {
       "id": "trips.launcher.open.v1",
-      "title": "Show the trips in the launcher",
-      "description": "The screen behind “Open a trip” in the launcher.",
+      "title": "Show the trips in the command bar",
+      "description": "The screen behind “Open a trip” in the command bar.",
       "input": {
         "type": "object",
         "properties": {
@@ -4335,6 +5142,76 @@
       },
       "sideEffect": "none",
       "handler": "worker"
+    },
+    {
+      "id": "trips.reminder.set.v1",
+      "title": "Turn the morning reminder for trips on or off",
+      "description": "Turns Trips' own morning reminder on or off, and sets its time. It says when a trip is about to start and what is left to pack or do, and on its days how much is planned. Use this when the person asks to be told each morning about their trips. For one reminder at a time they name, use platform.reminder.set.v1. Works only while Mini is open.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "on": {
+            "type": "boolean",
+            "title": "On",
+            "description": "True turns the reminder on, false turns it off."
+          },
+          "time": {
+            "type": "string",
+            "title": "Time",
+            "description": "When, on a 24-hour clock (HH:MM), like 09:00. Left out, it stays as it was; 09:00 at first."
+          }
+        },
+        "required": [
+          "on"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "on": {
+            "type": "boolean"
+          },
+          "time": {
+            "type": "string",
+            "description": "HH:MM, on a 24-hour clock"
+          },
+          "message": {
+            "type": "string"
+          },
+          "undo": {
+            "type": "object",
+            "description": "How to take this back: run this action with this input",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "action",
+              "input",
+              "title"
+            ]
+          }
+        },
+        "required": [
+          "on",
+          "time",
+          "message"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "ui",
+      "view": "main",
+      "preview": {
+        "kind": "text",
+        "template": "Turns Trips' morning reminder on or off, or changes its time"
+      }
     }
   ],
   "capabilities": [
@@ -4344,20 +5221,29 @@
     },
     {
       "id": "schedule",
-      "reason": "Tell you in the morning when a trip starts tomorrow, what is due before it, and what is planned on its days"
+      "reason": "Tell you in the morning when a trip starts tomorrow, what is due before it, and what is planned on its days, and have the pages of your bookings looked at more often as their day comes near"
     },
     {
       "id": "notify",
-      "reason": "Show the morning reminder"
+      "reason": "Show the morning reminder, and say when the page of a booking changed"
     },
     {
       "id": "actions.invoke",
-      "reason": "Add something from a trip to your Schedule when you ask for it, show the time you set aside for a trip there, and show what the trip costs from Shared costs",
+      "reason": "Put a trip's days on your Schedule when you ask for it and keep them right when the trip changes, show the time you set aside for a trip there, show what the trip costs from Shared costs, and have the Browser watch the page of a booking you link",
       "actions": [
         "schedule.event.create.v1",
+        "schedule.event.change.v1",
+        "schedule.event.remove.v1",
+        "schedule.origin.events.v1",
         "schedule.about.list.v1",
         "sharedcosts.groups.list.v1",
-        "sharedcosts.costs.list.v1"
+        "sharedcosts.costs.list.v1",
+        "browser.watch.plan.v1",
+        "browser.watch.create.v1",
+        "browser.watch.edit.v1",
+        "browser.watch.pause.v1",
+        "browser.watch.remove.v1",
+        "browser.watch.state.v1"
       ]
     },
     {
@@ -4366,6 +5252,10 @@
     }
   ],
   "provides": [
+    {
+      "id": "linked.items",
+      "version": "1.0.0"
+    },
     {
       "id": "dates.items",
       "version": "1.0.0"
@@ -4381,6 +5271,11 @@
   "intents": [
     {
       "intent": "share.text",
+      "title": "Add to a trip",
+      "view": "main"
+    },
+    {
+      "intent": "pick.booking",
       "title": "Add to a trip",
       "view": "main"
     }

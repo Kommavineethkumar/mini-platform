@@ -49,3 +49,4 @@ button.bd-sb-part:hover, .bd-sb-row:focus-within > button.bd-sb-part { backgroun
 @media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .bd-sb { animation: none; } }
 /* Full width has no padding round the app, so the panel keeps its own distance from the edges. */
 .bd-stage-view:not(.phone):not(.tablet) > .bd-sb { margin: var(--sp-2); }
+@media (forced-colors: active) { .bd-sb { border: 1px solid CanvasText; } }

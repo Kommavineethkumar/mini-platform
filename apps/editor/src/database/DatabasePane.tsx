@@ -6,6 +6,7 @@ import { mini } from "@mini/sdk";
 import type { DbCell, DbCondition, DbTable } from "@mini/types";
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { explain } from "../files";
+import { useKeepFocus } from "../keyboard";
 import { count, plural, sizeWords } from "../logs/model";
 import { isCut, raw, show, toCsv, toJson, toTabs } from "./cells";
 import { ChangesPage, clockOf } from "./ChangesPage";
@@ -51,6 +52,11 @@ export function DatabasePane({ name, path, keep, held, onFiles }: Props) {
   const openMenu = (what: "more" | "tables", width: number) => (e: MouseEvent) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMenu((m) => (m ? null : { what, x: Math.max(8, what === "more" ? r.right - width : r.left), y: r.bottom + 6 })); };
   const [made, setMade] = useState<string | null>(null);
   const field = useRef<HTMLInputElement>(null);
+  // Another table, a row or the way back takes what was pressed with it: the keyboard goes on to what came, as soon as that is read.
+  const root = useRef<HTMLElement>(null), page = useRef<HTMLDivElement>(null);
+  const land = () => { const el = page.current; (el?.querySelector<HTMLElement>(".db-grid, .db-title") ?? el?.querySelector<HTMLElement>("button") ?? el)?.focus({ preventScroll: true }); };
+  useKeepFocus(root, land);
+  useEffect(() => { if (page.current && document.activeElement === page.current) land(); });
 
   const place = s.place, t = s.tables;
   const table = place?.is === "table" || place?.is === "row" ? s.named(place.table) : undefined;
@@ -73,10 +79,14 @@ export function DatabasePane({ name, path, keep, held, onFiles }: Props) {
   };
   const go = (name: string) => { setMenu(null); s.goTable(name); };
   const copyChanges = () => { const w = s.watch; if (w.is === "done") void copy(changesText(name, clockOf(w.from), clockOf(w.to), w.changes), "Copied. Read it before you share it"); };
+  // What a press on the heading of the column one is in does, for the keyboard.
+  const by = place?.is === "table" ? place.pages.columns[place.at.col] : undefined, inOrder = place?.is === "table" && place.sort?.column === by ? place.sort : null;
+  const order: { words: string; did: string; to: TablePlace["sort"] } | null = by === undefined ? null : !inOrder ? { words: `Sort by ${by}`, did: `Sorted by ${by}`, to: { column: by } }
+    : inOrder.down ? { words: "Stop sorting", did: "Not sorted any more", to: null } : { words: `Sort by ${by}, last to first`, did: `Sorted by ${by}, last to first`, to: { column: by, down: true } };
   const watching = s.watch.is === "on" || s.watch.is === "starting";
 
   return (
-    <section class="db-view" aria-label={`Database ${name}`} onKeyDown={(e) => {
+    <section ref={root} class="db-view" aria-label={`Database ${name}`} onKeyDown={(e) => {
       if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "f" && field.current) { e.preventDefault(); e.stopPropagation(); field.current.focus(); field.current.select(); }
       if (e.altKey && !e.metaKey && !e.ctrlKey && e.key === "ArrowLeft" && s.places.length > 1 && !(e.target as Element).closest("input, textarea")) { e.preventDefault(); e.stopPropagation(); s.back(); }
     }}>
@@ -96,7 +106,7 @@ export function DatabasePane({ name, path, keep, held, onFiles }: Props) {
         {(s.gone || s.behind || (s.error && t)) && <div class="db-note" role="status"><Icon name="info" size={14} />{s.gone ? "This file is no longer there. What was read still shows." : s.error ? explain(s.error) : "The file has changed since this was read."}{!s.gone && <button type="button" class="db-more" onClick={() => void s.again()}>Read it again</button>}</div>}
         {place?.is === "table" && place.where.length > 0 && <div class="db-chips">{place.where.map((c, i) => <Condition key={`${c.column} ${i}`} c={c} onEnd={() => s.ask(place, { where: place.where.filter((x) => x !== c) })} />)}</div>}
 
-        <div class="db-body">
+        <div ref={page} class="db-body" tabIndex={-1}>
           {place?.is === "table" ? <Rows s={s} place={place} table={table} leads={leads} onCopyRow={copyRow} onFind={() => field.current?.focus()} redraw={redraw} />
             : place?.is === "row" ? <div class="db-scroll"><RowPage key={`${place.table} ${s.places.length}`} s={s} place={place} /></div>
             : place?.is === "changes" ? <div class="db-scroll"><ChangesPage s={s} onCopy={copyChanges} /></div>
@@ -110,6 +120,7 @@ export function DatabasePane({ name, path, keep, held, onFiles }: Props) {
         <MenuItem icon="code" sub="In SQL" onClick={() => { setMenu(null); s.goQuery(); }}>Write a query</MenuItem>
         {table?.sql && <MenuItem icon="doc" onClick={() => { setMenu(null); setMade(table.sql ?? null); }}>Show how this table was made</MenuItem>}
         {place?.is === "table" && <><MenuSep />
+          {order && <MenuItem icon="sliders" onClick={() => { setMenu(null); s.ask(place, { sort: order.to }); say(order.did); }}>{order.words}</MenuItem>}
           <MenuItem icon="copy" onClick={() => void copyAll(place, "csv")}>Copy rows as CSV</MenuItem>
           <MenuItem icon="copy" onClick={() => void copyAll(place, "json")}>Copy rows as JSON</MenuItem></>}
         <MenuSep />
@@ -150,6 +161,7 @@ function TableList({ s, lists, now, onGo }: { s: DbSession; lists: { main: DbTab
       <ul>{main.map(row)}</ul>
       {views.length > 0 && <><h3 class="db-t-h">Views</h3><ul>{views.map(row)}</ul></>}
       {inside.length > 0 && <><button type="button" class="db-t-more" aria-expanded={open || !!typed} onClick={() => setOpen(!open)}><Icon name={open || typed ? "down" : "right"} size={12} />More</button>{(open || !!typed) && <ul>{inside.map(row)}</ul>}</>}
+      {many && <span class="sr-only" role="status">{typed && !main.length && !views.length && !inside.length ? "No table is called that." : ""}</span>}
       {typed && !main.length && !views.length && !inside.length && <p class="db-sub db-t-none">No table is called that.</p>}
       {s.tables?.more && <p class="db-sub db-t-none">Only the first 1,000 tables are listed.</p>}
     </>
@@ -172,7 +184,7 @@ function Find({ s, p, field }: { s: DbSession; p: TablePlace; field: { current: 
   const look = (v: string) => { clearTimeout(timer.current); if (v.trim() !== p.find) s.ask(p, { find: v.trim() }); };
   return <label class="db-find"><Icon name="search" size={14} /><input ref={field} value={typed} maxLength={200} placeholder="Find in this table" aria-label={`Find in ${p.table}`} spellcheck={false} autocomplete="off" autocapitalize="off"
     onInput={(e) => { const v = e.currentTarget.value; setTyped(v); clearTimeout(timer.current); timer.current = setTimeout(() => look(v), 260); }}
-    onKeyDown={(e) => { if (e.isComposing) return; if (e.key === "Enter") { e.preventDefault(); look(typed); } else if (e.key === "Escape" && typed) { e.preventDefault(); e.stopPropagation(); setTyped(""); look(""); } else if (e.key === "ArrowDown") { e.preventDefault(); (e.currentTarget.closest(".db")?.querySelector(".db-grid") as HTMLElement | null)?.focus(); } }} /></label>;
+    onKeyDown={(e) => { if (e.isComposing) return; if (e.key === "Enter") { e.preventDefault(); look(typed); } else if (e.key === "Escape" && typed) { e.preventDefault(); e.stopPropagation(); setTyped(""); look(""); } else if (e.key === "ArrowDown") { e.preventDefault(); (e.currentTarget.closest(".db-view")?.querySelector(".db-grid") as HTMLElement | null)?.focus(); } }} /></label>;
 }
 
 const IS: Record<DbCondition["is"], string> = { equals: "is", not: "is not", over: "is over", under: "is under", has: "has", empty: "is empty", filled: "is not empty" };

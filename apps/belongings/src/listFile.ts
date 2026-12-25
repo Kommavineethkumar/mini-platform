@@ -4,8 +4,10 @@
 // opening files and pictures is listOpen.ts.
 //
 // The column names of other tools are written from memory of their exports, not checked against them.
+import { otherMoney } from "@mini/bring/columns";
 import { columnKey, parseCsv, toCsv, unguard } from "@mini/bring/csv";
 import { dayOrder, readDay } from "@mini/bring/day";
+import { currencyOf, isCurrency } from "@mini/types/currencies";
 import { isDay } from "./days";
 import { fromDecimal, readPrice, toDecimal } from "./money";
 import type { ThingRow } from "./rows";
@@ -116,6 +118,8 @@ export function readList(t: ListTable, at: Places, today: string, currency: stri
   const days = t.rows.flatMap((r) => (["bought", "warrantyUntil"] as const).map((c) => raw(r.cells, c)).filter(Boolean)), order = dayOrder(days);
   out.dayFirst = order.dayFirst ?? dayFirstSaid ?? currency !== "USD";
   if (order.unclear) { const day = readDay(order.unclear, out.dayFirst); if (day) out.unclear = { text: order.unclear, day }; }
+  // "Price (USD)" says it for every row that has no currency of its own.
+  const otherHead = otherMoney(t.columns.find((c) => c.at === at.price)?.name ?? "", currency, currencyOf(currency).symbol, isCurrency);
 
   for (const { line, cells } of t.rows) {
     const cell = (c: Column): string => raw(cells, c), fullName = oneLine(cell("name"), 1000);
@@ -135,7 +139,7 @@ export function readList(t: ListTable, at: Places, today: string, currency: stri
     const price = cell("price"), code = cell("currency").toUpperCase();
     if (price && !/^[^\d]*0*(?:[.,]0*)?$/.test(price)) {
       // Our own list always has a point for the decimals; in other files the amount itself says how it is written.
-      const read = code && code !== currency ? null : t.own ? fromDecimal(Number(price), currency) : readPrice(price, currency), minor = read === null || typeof read === "number" ? read : "minor" in read ? read.minor : null;
+      const read = (code ? code !== currency : otherHead) ? null : t.own ? fromDecimal(Number(price), currency) : readPrice(price, currency), minor = read === null || typeof read === "number" ? read : "minor" in read ? read.minor : null;
       if (minor) given.price = toDecimal(minor); else out.noPrice++;
     }
 

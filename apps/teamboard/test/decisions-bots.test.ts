@@ -6,7 +6,7 @@ import { act } from "preact/test-utils";
 
 const sdk = vi.hoisted(() => {
   const kv = new Map<string, unknown>();
-  const handlers = new Map<string, Set<(e: any) => void>>();
+  const handlers = new Map<string, Set<(e: unknown) => void>>();
   return {
     kv, handlers,
     mini: {
@@ -19,7 +19,7 @@ const sdk = vi.hoisted(() => {
       },
       ui: { openView: vi.fn(), toast: vi.fn(), toastError: vi.fn(), setTitle: vi.fn() },
       call: vi.fn(async (_a: string, _b?: unknown): Promise<unknown> => ({})),
-      on: (type: string, cb: (e: any) => void) => {
+      on: (type: string, cb: (e: unknown) => void) => {
         if (!handlers.has(type)) handlers.set(type, new Set());
         handlers.get(type)!.add(cb);
         return () => handlers.get(type)!.delete(cb);
@@ -151,7 +151,7 @@ describe("decision helpers", () => {
     expect(reviewOverdue({ ...t, labels: [] }, "2026-01-01")).toBe(false);
   });
   it("filters by kind", () => {
-    const a: any = { id: "a", labels: ["Decision"] }, b: any = { id: "b", labels: [] };
+    const a: any = { id: "a", labels: ["Decision"] }, b: unknown = { id: "b", labels: [] };
     expect(applyKind([a, b], "all")).toHaveLength(2);
     expect(applyKind([a, b], "decisions").map((t) => t.id)).toEqual(["a"]);
     expect(applyKind([a, b], "tasks").map((t) => t.id)).toEqual(["b"]);
@@ -258,7 +258,7 @@ describe("board", () => {
   });
 
   /** The personal board's stored state, as the sheet and the board write it. */
-  const boardState = () => sdk.kv.get([...sdk.kv.keys()].find((k) => k.startsWith("personal:board:"))!) as { tasks: any[]; comments: any[] };
+  const boardState = () => sdk.kv.get([...sdk.kv.keys()].find((k) => k.startsWith("personal:board:"))!) as { tasks: any[]; comments: unknown[] };
 
   it("draws the chosen bot's avatar from the look the Agent returned, a different face for another bot, and one from its id when there is no look", async () => {
     sdk.mini.call.mockImplementation(async (a: string) => (a === "agent.bots.list.v1"

@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 import { doneWord, pressWord, type Hello } from "./firstDay";
 import type { Member } from "./newHere";
-import { WEEK_MS, weekFacts, weekSince } from "./weekIn";
+import { didAll, WEEK_MS, weekFacts, weekSince } from "./weekIn";
 
 const NOW = 1e12, ben: Member = { userId: "ben", name: "Ben", role: "member" }, asha: Member = { userId: "asha", name: "Asha", role: "manager" };
 const hello = (o: Partial<Hello> = {}): Hello => ({ id: "hello-ben~asha", seq: 4, to: "ben", by: { id: "asha", name: "Asha" }, at: NOW - WEEK_MS, words: "", task: { id: "t1", title: "Write the plan" }, event: null, ...o });
@@ -14,6 +14,13 @@ describe("who is told", () => {
     // Not another teammate, not for somebody who has left, and not when the day was only got ready.
     expect([told(hello(), "cal"), told(hello(), "asha", [asha]), told(hello({ ahead: true } as Partial<Hello>))]).toEqual([0, 0, 0]);
   });
+  it("comes sooner when all first steps were done after the hello", () => {
+    const steps = [{ id: "a", text: "Read" }, { id: "b", text: "Ask" }], h = hello({ at: NOW - 1000 }), did = (at: number, ...done: string[]) => ({ who: { id: "ben", name: "Ben" }, done, at });
+    expect([didAll(h, steps, did(NOW, "a", "b")), didAll(h, steps, did(NOW, "a")), didAll(h, steps, did(NOW - 2000, "a", "b")), didAll(h, [], did(NOW)), didAll(h, steps, undefined)]).toEqual([true, false, false, false, false]);
+    expect(weekSince([h], [asha, ben], "asha", NOW, () => true)).toMatchObject([{ to: ben, early: true }]);
+    expect(weekSince([hello()], [asha, ben], "asha", NOW, () => true)).toMatchObject([{ early: false }]);
+    expect(weekSince([h], [asha, ben], "cal", NOW, () => true)).toEqual([]);
+  });
 });
 
 describe("what is said", () => {
@@ -23,6 +30,7 @@ describe("what is said", () => {
   it("is where the first task is, how many steps are done, and what else is theirs", () => {
     expect(said([task("t1", "done")], did("a"))).toBe("“Write the plan” is finished. 1 of 2 first steps are done. No open task is theirs now.");
     expect(said([task("t1", "todo"), task("t2", "todo"), task("t3", "todo")], did("a", "b"))).toBe("“Write the plan” is still open. All of the first steps are done. 2 more open tasks are theirs.");
+    expect(weekFacts(hello(), ben, { tasks: [task("t1", "done")], done: "done" }, steps, did("a", "b"), true)).toEqual(["“Write the plan” is finished.", "No open task is theirs now."]);
     expect(said([task("t1", "done"), task("t2", "todo")])).toBe("“Write the plan” is finished. 1 open task is theirs.");
   });
   it("leaves out what is no longer theirs, what is not known, and that nothing is ticked", () => {

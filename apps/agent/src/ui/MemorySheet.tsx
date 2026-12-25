@@ -7,12 +7,13 @@
 // Files shows the same notes laid out as the folder the agent reads; History shows what changed and when, with a tidy
 // pass taken back as a whole, and the tidy setting itself (Apply, Propose or Off, flow AGT-28), which writes the same
 // `memoryDream` setting as the Agent's settings page.
-import { Banner, Button, Empty, ErrorNote, Field, Icon, IconButton, MenuItem, Pill, Popover, Select, Sheet, Spinner, Tabs, TextArea, Toggle, ago, useListMotion } from "@mini/kit";
+import { Banner, Button, Empty, ErrorNote, Field, Icon, IconButton, LinkButton, MenuItem, Pill, Popover, Select, Sheet, Spinner, Tabs, TextArea, Toggle, ago, useListMotion } from "@mini/kit";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { ComponentChildren } from "preact";
 import { roomWords } from "../core/memory/rooms";
 import { broughtWords } from "../core/memory/customs";
-import { appsRead, cameFrom, heldReason, memoryChecks, scopeWords, showCommit, typeWords, unconfirmed, type Commit, type MemoryChecks, type MemoryFile, type MemoryItem, type MemoryType, type ScopeKind } from "../core/memory";
+import { appsRead, cameFrom, heldReason, memoryChecks, scopeWords, showCommit, sitesIn, typeWords, unconfirmed, type Commit, type MemoryChecks, type MemoryFile, type MemoryItem, type MemoryType, type ScopeKind } from "../core/memory";
+import { soundsLikeRule } from "../core/person-rule-cue";
 import { readSettings } from "../core/settings";
 import type { DreamMode } from "../core/memory/config";
 import { plural, type Controller, type UiState } from "./controller";
@@ -148,7 +149,7 @@ function Row({ c, s, it, ask }: { c: Controller; s: UiState; it: MemoryItem; ask
         {edit === undefined ? (
           <div class="mem-text">{it.text}</div>
         ) : (
-          <Field value={edit} onInput={changeEdit} autoFocus onEnter={() => void saveEdit()} error={editError}
+          <Field ariaLabel="Change this note" value={edit} onInput={changeEdit} autoFocus onEnter={() => void saveEdit()} error={editError}
             trailing={<><Button size="sm" kind="primary" onClick={() => void saveEdit()} disabled={saving}>{saving ? "Saving…" : "Save"}</Button><Button size="sm" onClick={cancelEdit} disabled={saving}>Cancel</Button></>} />
         )}
         {it.type === "episode" && it.detail && <div class="mem-sub">{it.detail.slice(0, 160)}</div>}
@@ -175,8 +176,8 @@ function Row({ c, s, it, ask }: { c: Controller; s: UiState; it: MemoryItem; ask
       <div class="mem-acts">
         {held ? (
           <>
-            <Button size="sm" onClick={() => setConfirmSave(true)}>Save</Button>
-            <Button size="sm" kind="primary" onClick={() => void c.declineMemory(it.id)}>No thanks</Button>
+            <Button size="sm" label={`Save: ${it.text}`} onClick={() => setConfirmSave(true)}>Save</Button>
+            <Button size="sm" kind="primary" label={`No thanks: ${it.text}`} onClick={() => void c.declineMemory(it.id)}>No thanks</Button>
             {confirmSave && (
               <Confirm title="Save this anyway?" confirmLabel="Save anyway"
                 body={<>A page the agent read while learning “{it.text}” tried to give it instructions. Once saved, the agent uses this in later tasks. {heldSource(it)}</>}
@@ -186,8 +187,8 @@ function Row({ c, s, it, ask }: { c: Controller; s: UiState; it: MemoryItem; ask
           </>
         ) : it.status === "proposed" ? (
           <>
-            <Button size="sm" kind="primary" onClick={() => void c.acceptMemory(it.id)}>Save</Button>
-            <Button size="sm" onClick={() => void c.declineMemory(it.id)}>No thanks</Button>
+            <Button size="sm" kind="primary" label={`Save: ${it.text}`} onClick={() => void c.acceptMemory(it.id)}>Save</Button>
+            <Button size="sm" label={`No thanks: ${it.text}`} onClick={() => void c.declineMemory(it.id)}>No thanks</Button>
           </>
         ) : (
           <>
@@ -244,7 +245,7 @@ function Details({ c, it }: { c: Controller; it: MemoryItem }) {
     ["Used", it.uses ? `${plural(it.uses, "time")}${it.lastUsedAt ? `, last on ${fullDay(it.lastUsedAt)}` : ""}` : "Not yet"],
     ...(it.updatedAt > it.createdAt ? [["Last changed", fullDay(it.updatedAt)] as [string, string]] : []),
     ...(it.checkedAt ? [["Confirmed by you", fullDay(it.checkedAt)] as [string, string]] : []),
-    ...(it.source.web?.length ? [["Pages read before", it.source.web.join(", ")] as [string, string]] : []),
+    ...(it.source.web?.length ? [[sitesIn(it.source.web).length ? "Pages read before" : "Read before", it.source.web.join(", ")] as [string, string]] : []),
     ...(it.source.tools?.length ? [["Also looked at", appsRead(it.source.tools)] as [string, string]] : []),
     ...(it.about ? [["About", it.about.name] as [string, string]] : []),
     ...(it.aliases?.length ? [["Also found by", it.aliases.join(", ")] as [string, string]] : []),
@@ -684,6 +685,7 @@ export function MemorySheet({ c, s }: { c: Controller; s: UiState }) {
         <>
           {!offHere && !m.hereFailed && (<>
             <Field label="Add something" value={note} onInput={value => { noteText.current = value; noteRevision.current++; setNote(value); }} placeholder="I prefer short answers" onEnter={() => void add()} trailing={<Button size="sm" onClick={() => void add()} disabled={adding || !note.trim()}>{adding ? "Adding…" : "Add"}</Button>} hint={addHint} />
+            {!!c.rules && soundsLikeRule(note) && <div class="muted">This sounds like a rule. <LinkButton onClick={() => { const words = note; setNote(""); noteText.current = ""; c.closeMemory(); c.rules.open(words); }}>Make it a rule for every chat</LinkButton></div>}
             <details class="mem-more"><summary>More options</summary><div style={{ display: "flex", gap: "var(--sp-2)", flexWrap: "wrap" }}>
               <Select<MemoryType> ariaLabel="Kind of note" value={type} onChange={value => { noteRevision.current++; setType(value); }} options={[{ value: "fact", label: "A fact" }, { value: "preference", label: "A preference" }, { value: "procedure", label: "A how-to" }]} width={150} />
               <Select<ScopeKind> ariaLabel="Where it applies" value={scope} onChange={value => { noteRevision.current++; setScope(value); }} options={scopes} width={190} />
@@ -702,6 +704,7 @@ export function MemorySheet({ c, s }: { c: Controller; s: UiState }) {
             <Field value={find} onInput={setFind} icon="search" placeholder="Find a note" ariaLabel="Find a remembered item"
               trailing={find ? <IconButton icon="x" size={12} label="Clear" onClick={() => setFind("")} /> : <kbd class="ag-find-kbd" title="Press / to find">/</kbd>} />
           )}
+          <span class="visually-hidden" role="status">{find.trim() ? `${plural(shown.length, "note")} found` : ""}</span>
           {live.length > 0 && shown.length === 0 && find.trim()
             ? <div class="muted">Nothing here matches “{find.trim()}”. <button type="button" class="ag-look-reset" onClick={() => setFind("")}>Clear the search</button></div>
             : live.length > 0 && shown.length === 0
@@ -724,7 +727,7 @@ export function MemorySheet({ c, s }: { c: Controller; s: UiState }) {
       )}
       <div ref={footRef} class="mem-foot">
         <span class="muted">
-          {m.personWide ? "Preferences you set in personal workspaces follow you. Organizations never see them." : "Memory stays in this workspace."}
+          {m.personWide ? "Preferences you set in personal workspaces follow you. Organisations never see them." : "Memory stays in this workspace."}
         </span>
         <Button size="sm" kind="ghost" icon="note" title="See memory beside your notes and other kept things. You still change it here." onClick={() => c.openMemoryInNotes(m.focus)}>Open in Notes</Button>
         {canImport && <Button size="sm" kind="ghost" icon="upload" disabled={!!m.importing} onClick={() => void c.openMemoryImport()}>Import</Button>}

@@ -7,8 +7,9 @@ import { ItemRow } from "./ItemRow";
 import { MoreMenu, type MoreItem } from "./MoreMenu";
 import { clockWord, closedAsPlanned, comingUp, dayWord, leftOpen } from "./planTimes";
 
-/** Rows shown before "Show all". */
+/** Rows shown before "Show all". One more than that is shown too: a button for a single row saves nothing. */
 const FIRST = 3;
+const few = (count: number, all: boolean) => (all || count <= FIRST + 1 ? count : FIRST);
 const VALUES = (["1", "2", "3", "4", "5"] as const).map(value => ({ value, label: value }));
 type Value = (typeof VALUES)[number]["value"];
 
@@ -49,12 +50,12 @@ function DayRow({ hour, today, edit, children }: { hour: Row; children: Componen
   </>}</ItemRow>;
 }
 
-const ShowAll = ({ count, all, setAll }: { count: number; all: boolean; setAll: (all: boolean) => void }) => (count <= FIRST ? null
+const ShowAll = ({ count, all, setAll }: { count: number; all: boolean; setAll: (all: boolean) => void }) => (count <= FIRST + 1 ? null
   : <button type="button" aria-expanded={all} onClick={() => setAll(!all)}>{all ? "Show fewer" : `Show all ${count}`}</button>);
 
 function ComingUp({ hours, today, items, edit, loaded }: Shared) {
   const [all, setAll] = useState(false);
-  const rows = comingUp(hours, today), shown = all ? rows : rows.slice(0, FIRST);
+  const rows = comingUp(hours, today), shown = rows.slice(0, few(rows.length, all));
   const box = useRef<HTMLElement>(null);
   useListMotion(box, shown.map(h => String(h.id)), { ready: loaded });
   if (rows.length === 0) return null;
@@ -68,7 +69,7 @@ function ComingUp({ hours, today, items, edit, loaded }: Shared) {
 function StillOpen({ hours, today, items, edit, act, actAll, remove, toToday, loaded }: Shared & Answers) {
   const [all, setAll] = useState(false), [value, setValue] = useState<Value>("3");
   const busy = useRef(false), list = useRef<HTMLElement>(null);
-  const rows = leftOpen(hours, today), shown = all ? rows : rows.slice(0, FIRST);
+  const rows = leftOpen(hours, today), shown = rows.slice(0, few(rows.length, all));
   useListMotion(list, shown.map(h => String(h.id)), { ready: loaded });
   if (rows.length === 0) return null;
   /** One answer at a time; then on to the row that took its place, or the plan form when it was the last. */

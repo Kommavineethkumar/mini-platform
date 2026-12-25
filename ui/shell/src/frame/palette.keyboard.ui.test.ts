@@ -120,7 +120,7 @@ describe("palette entries for the workspace flow", () => {
     const names = paletteCommands().filter((c) => c.available()).map((c) => c.name);
     expect(names).toEqual(expect.arrayContaining(["workspaceSearch", "saveRecipe", "workspace:ws-b"]));
     expect(names).not.toContain("workspace:ws-a");
-    const recipe = savedLayouts.value[0]!;
+    const recipe = savedLayouts.value[0];
     expect(paletteCommands().find((c) => c.name === `savedLayout:${recipe.id}`)?.title).toBe("New workspace from template: PR review");
   });
 
@@ -251,7 +251,7 @@ describe("keyboard only", () => {
     await flush();
     expect(api.setActive).toHaveBeenCalledWith({ workspace: "ws-b" });
     await frames();
-    const front = layout.value.items[0]!;
+    const front = layout.value.items[0];
     expect(document.activeElement).toBe(root.querySelector(`iframe[data-item="${front.id}"]`));
   });
 
@@ -320,7 +320,7 @@ describe("keyboard only", () => {
     expect(api.setActive).toHaveBeenCalledWith({ workspace: "ws-new" });
     expect(dialog()).toBeUndefined();
     await frames();
-    expect(document.activeElement).toBe(root.querySelector(`iframe[data-item="${layout.value.items[0]!.id}"]`));
+    expect(document.activeElement).toBe(root.querySelector(`iframe[data-item="${layout.value.items[0].id}"]`));
   });
 });
 
@@ -332,7 +332,7 @@ async function arrowFocus(label: string) {
     const at = f.indexOf(document.activeElement as HTMLElement);
     await press("Tab");
     // happy-dom does not move focus on Tab; the dialog's trap only wraps at the ends. Move it as the browser would.
-    if (document.activeElement === f[at] || at < 0) (f[(at + 1) % f.length] ?? f[0])!.focus();
+    if (document.activeElement === f[at] || at < 0) (f[(at + 1) % f.length] ?? f[0]).focus();
   }
   expect((document.activeElement as HTMLElement).textContent?.trim()).toBe(label);
 }

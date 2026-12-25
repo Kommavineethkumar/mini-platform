@@ -8,10 +8,9 @@ import type { Recipe } from "../core";
 import { scheduleThese, usesAgent } from "../gallery";
 import { eventWhen } from "../events";
 import type { Happened } from "../ready/happened";
-import type { Start } from "../ready/starts";
+import { type Start, startWords as ownWords } from "../ready/starts";
 import { scheduleWords } from "../routineWords";
 import { watchesPage } from "../watchPage";
-import { kindWords, whenWords } from "../when";
 import type { ActionInfo } from "./api";
 import { useLab } from "./useLab";
 
@@ -21,8 +20,7 @@ const FIRST = 6;
 
 export type Begin = Start | Happened;
 const startWords = (s: Begin): string => ("event" in s ? `When ${eventWhen(s.event)}` : ownWords(s));
-const ownWords = ({ when: w, what }: Start): string => (w.on === "file" ? `When ${what ?? kindWords(w.match)} arrives in a folder` : whenWords(w));
-const startOffers = (starts: readonly Begin[], pick: (s: Begin) => void): Offer[] =>
+const startOffers = <T extends Begin>(starts: readonly T[], pick: (s: T) => void): Offer[] =>
   starts.map((s) => ({ id: s.id, title: s.title, says: startWords(s), agent: usesAgent(s.recipe), pick: () => pick(s) }));
 
 function Offers({ offers }: { offers: readonly Offer[] }) {
@@ -72,6 +70,16 @@ export function StartsFold({ starts, onStart }: { starts: readonly Begin[]; onSt
       <summary>Start from a ready-made one</summary>
       <div class="rc-more-body"><Offers offers={startOffers(starts, onStart)} /></div>
     </details>
+  );
+}
+
+/** The ready-made ones that a search on the Recipes tab found too: each opens the sheet it opens under Routines. */
+export function StartsFound({ starts, onStart }: { starts: readonly Start[]; onStart: (s: Start) => void }) {
+  return (
+    <section class="rc-sec st-found" aria-labelledby="rc-sec-starts">
+      <div class="rc-sec-h"><h2 id="rc-sec-starts">Ready-made routines</h2></div>
+      <Offers offers={startOffers(starts, onStart)} />
+    </section>
   );
 }
 

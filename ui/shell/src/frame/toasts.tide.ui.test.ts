@@ -74,7 +74,7 @@ describe("Toasts host and the Tide lab", () => {
     expect(TIDE_TOAST_PROPS).toEqual({ pauseOnHover: true, pauseWhenHidden: true, countdown: true, undoWindowMs: UNDO_WINDOW_MS });
     expect(last()).toMatchObject({ label: "Notifications", pauseOnHover: true, pauseWhenHidden: true, countdown: true, undoWindowMs: 8000 });
     expect(items().map((t) => [t.text, t.duration])).toEqual([["Copied", 4500], ["Deleted the note", 7000], ["Slow", 12_000], ["Which day works?", undefined]]);
-    expect("duration" in items()[3]!).toBe(false);
+    expect("duration" in items()[3]).toBe(false);
   });
 
   it("lab on: the store leaves the dismissing to the stack, and a toast still up when the lab goes off goes within one more ttl", () => {
@@ -84,7 +84,7 @@ describe("Toasts host and the Tide lab", () => {
     expect(toasts.value.map((t) => t.text)).toEqual(["Copied"]);
     // The stack's own dismissal goes through onDismiss.
     draw();
-    act(() => { (last().onDismiss as (id: number) => void)(toasts.value[0]!.id); });
+    act(() => { (last().onDismiss as (id: number) => void)(toasts.value[0].id); });
     expect(toasts.value).toEqual([]);
     toast("Saved");
     act(() => { vi.advanceTimersByTime(1000); });
@@ -135,6 +135,6 @@ describe("Toasts host and the Tide lab", () => {
     act(() => { labTide.value = true; });
     draw();
     expect(last().pauseOnHover).toBe(true);
-    expect(items()[0]!.duration).toBe(4500);
+    expect(items()[0].duration).toBe(4500);
   });
 });

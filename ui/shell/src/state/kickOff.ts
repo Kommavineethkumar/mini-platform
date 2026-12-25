@@ -2,6 +2,7 @@
 // meeting with everybody in it. Pure. What was read was written by a teammate, so it is checked, cut, and drawn as text. kickOffStore.ts
 // reads and writes it, kickOffTimes.ts finds the times, frame/KickOffDialog.tsx and frame/KickOffCard.tsx show it.
 import type { CoreEntry } from "@mini/types/coreRoom";
+import { oneLine as line } from "@mini/types/oneLine";
 import { isClosed } from "./wrapUp";
 
 /** The one entry in the project's core room `starters`. Whoever says it again takes its place. */
@@ -13,7 +14,6 @@ export const NEWS_MS = 14 * 86_400_000;
 export const MEET_MAX = 24;
 
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
-const line = (v: unknown, max: number): string => (typeof v === "string" ? [...v.replace(/[\s\p{Cc}\p{Cf}]+/gu, " ").trim()].slice(0, max).join("").trim() : "");
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const day = (v: unknown): string | null => (typeof v === "string" && DAY.test(v) ? v : null);
 /** Words with their lines. `max`: a project may have a longer description already, and that is not cut. */

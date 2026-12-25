@@ -6,6 +6,7 @@
 import type { CatalogEntry } from "@mini/types";
 import { api } from "../api/client";
 import { broadcast } from "../frame/bridge";
+import { afterFirstScreen } from "./firstScreen";
 import { apps as appsSignal, openCore, failToast, toast } from "./store";
 import { DASHBOARD_APP, placeWidget } from "./widgets";
 import { galleryWidgets, type GalleryWidget } from "./widgetsModel";
@@ -20,9 +21,19 @@ export function libraryPayload(all: GalleryWidget[]): Record<string, unknown>[] 
 
 let cache: { at: number; widgets: Record<string, unknown>[] } | null = null;
 
-/** Send the Library's widgets to the Dashboard's frame (cached for a minute; a failed read sends nothing). */
-export async function postLibraryToDashboard(force = false): Promise<void> {
-  if (!force && cache && Date.now() - cache.at < 60_000) { broadcast({ type: "widgets.library", widgets: cache.widgets }, (c) => c.appId === DASHBOARD_APP); return; }
+let reading: Promise<void> | null = null;
+
+/** Send the Library's widgets to the Dashboard's frame (cached for a minute; a failed read sends nothing). A frame that opens asks
+ *  twice, and one read answers both. It is the whole catalogue, for the list of widgets to add, so the first screen goes before it. */
+export function postLibraryToDashboard(force = false): Promise<void> {
+  if (!force && cache && Date.now() - cache.at < 60_000) { broadcast({ type: "widgets.library", widgets: cache.widgets }, (c) => c.appId === DASHBOARD_APP); return Promise.resolve(); }
+  if (reading && !force) return reading;
+  const mine = new Promise<void>((done) => { afterFirstScreen(() => readLibrary().then(done)); }).finally(() => { if (reading === mine) reading = null; });
+  reading = mine;
+  return mine;
+}
+
+async function readLibrary(): Promise<void> {
   try {
     const [listed, catalog] = await Promise.all([api.widgets().catch(() => []), api.catalog().catch(() => [] as CatalogEntry[])]);
     cache = { at: Date.now(), widgets: libraryPayload(galleryWidgets(appsSignal.peek() ?? [], listed, catalog)) };

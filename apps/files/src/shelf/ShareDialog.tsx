@@ -2,7 +2,7 @@
 // The same dialog for a file of the person's own and for words another app sent here (sent.ts), which are no file yet.
 import { Banner, Button, Dialog, Field, Icon, ProgressLine } from "@mini/kit";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { formatBytes } from "../core";
+import { fileIcon, formatBytes } from "../core";
 import { useFocusBack } from "../focus";
 import { ShelfProblem } from "./copy";
 import { type Facts, lookAt, readOwn } from "./disk";
@@ -119,12 +119,13 @@ export function ShareDialog({ path, words, workspace, team, scopeKey, files = NO
         {(ready || keep) && <Field label="File name" value={typed} onInput={(next) => setTyped(next.slice(0, 200))} disabled={sending} error={misnamed} hint={name !== typed.trim() ? `It will be called ${name}` : undefined} />}
         <p class="shelf-quiet">{[words.sent.app && `From ${words.sent.app}`, formatBytes(bytes.length)].filter(Boolean).join(" · ")}</p>
         <FirstLook text={words.sent.text} />
-      </> : <div class="shelf-what"><span class="shelf-icon" aria-hidden="true"><Icon name="file" size={18} /></span>
+      </> : <div class="shelf-what"><span class="shelf-icon" aria-hidden="true"><Icon name={fileIcon({ kind: "file", name })} size={18} /></span>
         <p><strong>{name}</strong><span class="shelf-size">{ready ? formatBytes(facts.size) : facts === undefined ? "Looking at the file…" : "Not shared"}</span></p></div>}
       {typeof facts === "string" ? <>{!words && <Banner tone="warn" role="alert">{facts}</Banner>}{words && error && <Banner tone="danger" role="alert">{error}</Banner>}</> : <>
         <Field label="Why (optional)" value={why} onInput={(text) => setWhy(text.slice(0, WHY_MAX))} placeholder="Please check the numbers on page 2" disabled={sending} onEnter={() => void go()} />
         {groups.state === "ready" && <GroupPick label="Group (optional)" groups={groups.groups} value={group} disabled={sending} onChange={setGroup} onEnter={() => void go()} />}
-        <p class="shelf-says">Everyone who can open {team} will see {words ? "these words" : "this copy"}, the file's name, your name and what you write here. They can comment on it and save it. {words ? `Nothing is shared before you press Share file${words.sent.app ? `, and what you have in ${words.sent.app} stays as it is` : ""}.` : "Your own file stays where it is, and its folder isn't shown."}</p>
+        {groups.state === "failed" && <p class="shelf-quiet">Groups can't be opened right now. The file is shared without one, and can be moved to one later.</p>}
+        <p class="shelf-says" data-tells>Everyone who can open {team} will see {words ? "these words" : "this copy"}, the file's name, your name and what you write here. They can comment on it and save it. {words ? `Nothing is shared before you press Share file${words.sent.app ? `, and what you have in ${words.sent.app} stays as it is` : ""}.` : "Your own file stays where it is, and its folder isn't shown."}</p>
         {request && <p class="shelf-note" role={request.gone ? "status" : undefined}><Icon name="info" size={13} /><span>{request.gone ? "This request is closed. You can still share the file." : `This answers ${request.name}'s request: “${request.what}”`}</span></p>}
         {draft && <p class="shelf-note"><Icon name="info" size={13} />Your unsaved edits are not in this copy. Save the file first to include them.</p>}
         {onShelf && <p class="shelf-note"><Icon name="info" size={13} /><span>You already share this file. <button type="button" class="shelf-link" onClick={onShelf}>Look at that copy</button> to update it instead.</span></p>}

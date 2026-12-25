@@ -8,6 +8,8 @@ import type { AgentEvent, AgentPlatform, BudgetQuestion, CompleteRequest, Invoke
 import { allowSkill, forgetSkill } from "../core/skillChoices";
 import { skillPorts } from "./skills";
 import { answerOf, askAndWait, asActions, asModels, asWaitStatus, batchKvReader, decidedByOf, endedText, islandText, swappedInputOf } from "./common";
+import { inThread } from "../core/script-thread";
+import { asCallOutcome } from "./common";
 export { islandText };
 
 export interface UiPlatformOptions {
@@ -53,6 +55,7 @@ export function createUiPlatform(o: UiPlatformOptions): AgentPlatform {
     : fetch(`${host}${path}`, { ...init, headers: { Authorization: `Bearer ${o.token}`, ...(init.headers as Record<string, string> | undefined) } });
   const runs = new Map<string, Run>();
   const platform: AgentPlatform = {
+    runScript: inThread,
     asyncChildren: true,
     ...(o.mail ? { mail: o.mail } : {}),
     statPath: (path) => mini.cap("host.fs", "stat", { path }),
@@ -144,7 +147,7 @@ export function createUiPlatform(o: UiPlatformOptions): AgentPlatform {
       // Labs (Stain): a stained call carries its stain on every route, so the host asks (TRUST-HOST.md Part 2).
       const stain = extra?.stain ? { stain: extra.stain } : {};
       // The retry key goes on every route too, so a call sent twice (a resumed run) runs once.
-      const key = { ...(extra?.idempotencyKey ? { idempotencyKey: extra.idempotencyKey } : {}), ...(extra?.mustAsk ? { mustAsk: true } : {}) };
+      const key = { ...(extra?.idempotencyKey ? { idempotencyKey: extra.idempotencyKey } : {}), ...(extra?.mustAsk ? { mustAsk: true } : {}), ...(extra?.private ? { private: extra.private } : {}) };
       // Whether the person is in this chat: the host takes it from an open view only (CONTRACT § 4.2).
       const here = extra?.attended ? { attended: true } : {};
       // A chat scoped to a project runs its calls in that project's context. Only the HTTP route takes a context.
@@ -163,9 +166,19 @@ export function createUiPlatform(o: UiPlatformOptions): AgentPlatform {
       // The run's mode goes with the call: the host applies it as a downgrade only (CR A4), which is how a run that a
       // page pushed to Ask stays in Ask. The SDK's invoke has neither `mode`, a retry key nor `attended`, so a call with one goes
       // through the capability.
-      if (!mode && !extra?.idempotencyKey && !extra?.mustAsk && !extra?.attended) return mini.invoke(action, input, { task, waitMs: 0, ...stain });
+      if (!mode && !extra?.idempotencyKey && !extra?.mustAsk && !extra?.private && !extra?.attended) return mini.invoke(action, input, { task, waitMs: 0, ...stain });
       return mini.cap<InvokeResponse>("actions.invoke", "invoke", { action, input, task, waitMs: 0, ...(mode ? { mode } : {}), ...stain, ...key, ...here });
     },
+    async callOutcome(task, idempotencyKey) {
+      try {
+        return asCallOutcome(await mini.cap("actions.invoke", "outcome", { task, idempotencyKey }));
+      } catch {
+        return undefined; // an older host cannot say
+      }
+    },
+    cancelRequest: async (id) => ({ status: asWaitStatus((await mini.cap<{ status?: string }>("actions.invoke", "withdraw", { request: id }))?.status) }),
+    changeTogether: (task, o, context) =>
+      mini.cap("actions.invoke", "together", { task, ...o, ...(context?.workspace || context?.project ? { context: { workspace: context.workspace ?? workspace, ...(context.project ? { project: context.project } : {}) } } : {}) }),
     ask(task, q, onRequest, signal) {
       return askAndWait((args) => mini.cap("actions.invoke", "ask", args), (id, s) => this.waitRequest(id, s), task, q, onRequest, signal);
     },
@@ -187,7 +200,7 @@ export function createUiPlatform(o: UiPlatformOptions): AgentPlatform {
           // Like any other failure (host restarting, proxy) it stays pending, backed off so the caller does not spin;
           // only a body that says `denied` or `expired` settles it.
           await backOff(signal);
-          return r.status === 404 ? { status: "pending", note: "Mini could not see this request on the host; it may still be approved." } : { status: "pending" };
+          return r.status === 404 ? { status: "pending", note: "Mini could not find this request; it may still be approved." } : { status: "pending" };
         }
         const body = (await r.json()) as Record<string, unknown>;
         const req = (body.request && typeof body.request === "object" ? body.request : body) as Record<string, unknown>;
@@ -236,6 +249,7 @@ export function createUiPlatform(o: UiPlatformOptions): AgentPlatform {
         (keys) => mini.cap("storage.kv", "getMany", { keys, ...(workspace === undefined ? {} : { expectedWorkspace: workspace }) }),
         (key) => mini.kv.get(key, workspace),
       ),
+      list: (prefix) => mini.kv.list(prefix, workspace),
       set: (k, v) => mini.kv.set(k, v, workspace),
       delete: (k) => mini.kv.delete(k, workspace),
     },

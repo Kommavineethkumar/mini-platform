@@ -524,7 +524,7 @@ async fn agent_stain_blocks_or_routes_text_from_a_web_page_in_the_org() {
     assert_eq!(r["status"], "denied", "{r}");
     assert_eq!(r["error"]["code"], "denied_by_rule", "{r}");
     assert_eq!(r["error"]["detail"], json!({"policy": "agent.stain"}), "{r}");
-    assert_eq!(r["error"]["message"], "Your organization's policy doesn't let the agent send text from a web page.");
+    assert_eq!(r["error"]["message"], "Your organisation's policy doesn't let the agent send text from a web page.");
     assert_eq!(note("blocked", false).await["status"], "ok", "only the stained call is refused");
     // The person's own call is never limited by the agent rules.
     let (st, r) = t.sh("POST", "/api/v1/actions/invoke", Some(json!({"action": "shop.note.v1", "input": {"text": "mine"}, "stain": stain}))).await;
@@ -876,23 +876,24 @@ async fn an_app_reads_do_not_disturb_and_nothing_else() {
     let t = T::start().await;
     let bot = t.install(app("dev.test.bot", "Bot", json!([]), json!([{"id": "notify", "reason": "Alerts"}])), &[]).await;
 
+    // `outside` is null here: a host with no desktop shows no notices outside Mini's window.
     let (st, r) = t.cap(&bot, "notify", "dnd", json!({})).await;
-    assert_eq!((st, &r), (200, &json!({"on": false, "until": null})), "{r}");
+    assert_eq!((st, &r), (200, &json!({"on": false, "until": null, "outside": null})), "{r}");
 
     let until = mini_contract::now_ms() + 3_600_000;
     t.sh("PUT", "/api/v1/settings", Some(json!({"dnd.until": until}))).await;
     let (_, r) = t.cap(&bot, "notify", "dnd", json!({})).await;
-    assert_eq!(r, json!({"on": true, "until": until}));
+    assert_eq!(r, json!({"on": true, "until": until, "outside": null}));
 
     // Switched on with no end: on, and no end to report even though an older end is still saved.
     t.sh("PUT", "/api/v1/settings", Some(json!({"dnd.enabled": true}))).await;
     let (_, r) = t.cap(&bot, "notify", "dnd", json!({})).await;
-    assert_eq!(r, json!({"on": true, "until": null}));
+    assert_eq!(r, json!({"on": true, "until": null, "outside": null}));
 
     // An end that has passed is off.
     t.sh("PUT", "/api/v1/settings", Some(json!({"dnd.enabled": false, "dnd.until": 1_000}))).await;
     let (_, r) = t.cap(&bot, "notify", "dnd", json!({})).await;
-    assert_eq!(r, json!({"on": false, "until": null}));
+    assert_eq!(r, json!({"on": false, "until": null, "outside": null}));
 }
 
 // ---------------------------------------------------------------- models.allowedClaudeAccounts
@@ -974,7 +975,7 @@ async fn a_published_claude_account_list_reaches_the_host_and_applies_across_org
     let refused = claude_turn(&t, &other_id).await;
     assert_eq!(refused["type"], "error", "{refused}");
     let sentence = refused["message"].as_str().unwrap();
-    assert!(sentence.starts_with("Your organization only allows Claude accounts it has approved"), "{sentence}");
+    assert!(sentence.starts_with("Your organisation only allows Claude accounts it has approved"), "{sentence}");
     assert!(!sentence.contains("evil.io") && !sentence.contains("bo@"), "the sentence names no account: {sentence}");
     assert!(!other.join("prompted").exists(), "nothing was sent to the refused account");
 

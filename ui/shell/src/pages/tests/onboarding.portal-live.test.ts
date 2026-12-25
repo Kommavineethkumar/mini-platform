@@ -213,7 +213,7 @@ it.skipIf(!process.env.MINI_P85_SHELL_URL)(backAfterJoin
       expect(button("Open workspace")?.disabled).toBe(true);
       expect((await read()).active).toEqual(current);
       expect(writes).toEqual([]);
-      await act(() => { choice.value = choice.options[1]!.value; choice.dispatchEvent(new Event("change", { bubbles: true })); });
+      await act(() => { choice.value = choice.options[1].value; choice.dispatchEvent(new Event("change", { bubbles: true })); });
       expectedWorkspace = process.env.MINI_P85_OTHER_WORKSPACE;
     }
     await click("Open workspace");

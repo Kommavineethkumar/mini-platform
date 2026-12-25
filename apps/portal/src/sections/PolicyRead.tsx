@@ -6,6 +6,7 @@
 // Both only read. Neither saves, publishes nor sends anything; the editor's own Save draft and Publish buttons are unchanged.
 import { useEffect, useState } from "preact/hooks";
 import { Button, Icon, Pill, Section } from "@mini/kit";
+import { Failed } from "../kitx";
 import { mini } from "../host";
 import { fmtTime, plural } from "../util";
 import type { PolicyArea, Values } from "../policy";
@@ -65,8 +66,9 @@ export function PolicyYouCanRead({ policies, orgName, failed = false, loading = 
     if (!failed) return null;
     return (
       <Section title="What your organisation sets">
-        <div role="alert" style={TEXT}>Portal could not load what {orgName} sets, so it is not shown here. The rules still apply.</div>
-        {onRetry && <div><Button size="sm" disabled={loading} onClick={onRetry}>{loading ? "Trying…" : "Try again"}</Button></div>}
+        <Failed error={`Portal could not load what ${orgName} sets, so it is not shown here. The rules still apply.`}>
+          {onRetry && <Button size="sm" disabled={loading} onClick={onRetry}>{loading ? "Trying…" : "Try again"}</Button>}
+        </Failed>
       </Section>
     );
   }

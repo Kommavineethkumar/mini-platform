@@ -7,6 +7,7 @@
 // write the room, so each part is checked, cut, and drawn as text.
 import type { CoreEntry } from "@mini/types/coreRoom";
 import { discussionEntryId } from "@mini/types/itemDiscussion";
+import { oneLine as line } from "@mini/types/oneLine";
 import { parseSharedItem } from "@mini/types/sharedItem";
 
 export const LIST_ID = "first-steps";
@@ -21,7 +22,6 @@ export const DONE_KEPT_MS = 180 * 864e5;
 const PLACES = 60;
 
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
-const line = (v: unknown, max: number): string => (typeof v === "string" ? [...v.replace(/[\s\p{Cc}\p{Cf}]+/gu, " ").trim()].slice(0, max).join("").trim() : "");
 const ID = /^[a-z0-9][a-z0-9._-]{0,79}$/i;
 
 /** What a step opens: an item of the team's, by the address its app gave it. */

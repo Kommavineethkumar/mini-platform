@@ -55,3 +55,31 @@ export function createLabSwitch(command: string): LabSwitch {
     use,
   };
 }
+
+export type LabSettingsSource = {
+  readonly settings: Record<string, unknown>;
+  on(ev: "settings", fn: (settings: unknown) => void): () => void;
+};
+
+const readCurrentSettings = (source: LabSettingsSource): Record<string, unknown> | undefined => {
+  try {
+    return source.settings;
+  } catch {
+    return undefined;
+  }
+};
+
+/** Whether the app setting switch `key` is on: only a real `true` counts, unless `defaultOn` is true (graduated from Labs). */
+export const labSwitchOn = (key: string, settings?: Record<string, unknown>, defaultOn = false): boolean =>
+  defaultOn ? settings?.[key] !== false : settings?.[key] === true;
+
+/** Follow a settings-backed app lab switch without a reload; re-reads on subscribe so flips between render and effect are kept. */
+export function useSettingsLabSwitch(source: LabSettingsSource, key: string, defaultOn = false): boolean {
+  const [on, setOn] = useState(() => labSwitchOn(key, readCurrentSettings(source), defaultOn));
+  useEffect(() => {
+    const off = source.on("settings", (settings) => setOn(labSwitchOn(key, settings as Record<string, unknown>, defaultOn)));
+    setOn(labSwitchOn(key, readCurrentSettings(source), defaultOn));
+    return off;
+  }, [source, key, defaultOn]);
+  return on;
+}

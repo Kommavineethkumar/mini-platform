@@ -5,6 +5,7 @@
 //   mini.shared.show({ key: board.id, title: board.name });         // this view shows it now; null for none
 //
 //   mini.shared.did("added 3 tasks");                               // optional: the person changed it, for "What changed"
+//   mini.shared.gone?.(board.id);                                   // the person stopped sharing it: Mini lets go of its name
 //
 // The first two are all an app has to do. Name only what the rest of the workspace can open too: the title is seen by all of them.
 // A key that arrives in `onOpen` was sent by a teammate, so look it up as you would anything typed by somebody else.
@@ -27,6 +28,12 @@ export interface MiniShared {
    * own: for an app that already has one place to talk about the whole item.
    */
   show(item: ShownItem | null): void;
+  /**
+   * This view shows an item that can be linked to items of other apps, or none (`null`). Mini then offers "Linked items" for it, to this
+   * person alone. For their own bill, note or event the key is `mineKey(id)`; for one the team shares, the key `show` has. Naming it here
+   * tells nobody else of it. The app must answer `linked.items` (developer/linked-items.md).
+   */
+  linkable(item: SharedItem | null): void;
   /**
    * Show the item `key` names: called when the view was opened for it and on every later hand-off. It may be gone, or not be the
    * person's to see; say so in the app then. Returns the stop function.
@@ -53,6 +60,16 @@ export interface MiniShared {
    * that the rest of the workspace can open too. It does not become the item on show.
    */
   did(words?: string, item?: SharedItem): void;
+  /**
+   * The person took back something of their own: "Stop sharing", "Make private", moved to their own things. Call it once it is saved,
+   * with the key the item had. Mini takes its name out of what it keeps for the team: everyone's lines about it under "What changed", its
+   * place on the team shelf and the title of its discussion. The person's own line then says that they stopped sharing something, and
+   * not what. Shared again (Undo), say `did` as for any share.
+   *
+   * Not for deleting a thing the team has together, which stays named in the list. An older Mini has no such call:
+   * `mini.shared.gone?.(key)`.
+   */
+  gone(key: string): void;
   /**
    * The person chooses one of the team's items, from any app, in a list Mini draws over this one: what has an open discussion, is on the
    * team shelf, or is open at a teammate or here. Call it from a press on a button of yours:
@@ -94,6 +111,7 @@ export interface SharedRuntime {
 export function makeShared(host: SharedHost): SharedRuntime {
   let item: ShownItem | null = null;
   let sent = "null";
+  let links: SharedItem | null = null, linksSent = "null";
   let info: SharedInfo = NO_SHARED_INFO;
   let waiting: string | null = null;
   const subs = new Set<(info: SharedInfo) => void>();
@@ -102,6 +120,10 @@ export function makeShared(host: SharedHost): SharedRuntime {
   const say = () => {
     const next = JSON.stringify(item);
     if (next !== sent && host.post("shared.show", { item })) sent = next;
+  };
+  const sayLinks = () => {
+    const next = JSON.stringify(links);
+    if (next !== linksSent && host.post("shared.linkable", { item: links })) linksSent = next;
   };
   const tell = (cb: (info: SharedInfo) => void) => { try { cb(info); } catch (e) { console.error("[mini] shared.onInfo listener failed", e); } };
   const run = (fn: (key: string) => unknown, key: string) => { void (async () => fn(key))().catch((e) => console.error("[mini] shared.onOpen listener failed", e)); };
@@ -122,6 +144,12 @@ export function makeShared(host: SharedHost): SharedRuntime {
         item = clean;
         say();
       },
+      linkable(next) {
+        const clean = next === null ? null : parseSharedItem(next);
+        if (next !== null && !clean) console.warn("[mini] shared.linkable: left out (needs a key of 1 to 120 characters and a title)");
+        links = clean;
+        sayLinks();
+      },
       onOpen(fn) {
         openers.add(fn);
         if (waiting !== null) { const key = waiting; waiting = null; run(fn, key); }
@@ -138,6 +166,10 @@ export function makeShared(host: SharedHost): SharedRuntime {
         // One that cannot be named is left out, not told about the item on show.
         if (named === undefined ? item : other) host.post("shared.did", { ...(said ? { words: said } : {}), ...(other ? { item: other } : {}) });
       },
+      gone(key) {
+        const clean = parseSharedKey(key);
+        if (clean !== null) host.post("shared.gone", { key: clean });
+      },
       async pick(o) {
         const title = pickTitle(o?.title);
         const answer = await host.request?.("shared.pick", title ? { title } : {}, PICK_WAIT_MS).catch(() => null);
@@ -151,7 +183,7 @@ export function makeShared(host: SharedHost): SharedRuntime {
       const key = (raw as { key?: unknown } | null)?.key;
       if (item && key === item.key) setInfo(parseSharedInfo(raw));
     },
-    connected() { sent = "null"; say(); },
+    connected() { sent = "null"; linksSent = "null"; say(); sayLinks(); },
     open(key) { if (openers.size) for (const fn of [...openers]) run(fn, key); else waiting = key; },
   };
 }

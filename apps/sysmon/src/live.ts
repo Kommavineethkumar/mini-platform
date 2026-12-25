@@ -24,10 +24,15 @@ export function explainError(e: unknown): string {
   }
 }
 
+/** Asking again cannot help here: this Mini, or this copy of the app, has nothing to answer with. */
+const NO_USE = new Set(["capability_not_declared", "unsupported_role"]);
+
 export class Live {
   snap: MetricsSnapshot | null = null;
   hist: Point[] = [];
   error: string | null = null;
+  /** Whether looking again may clear `error`, so a view offers it. */
+  canRetry = false;
   colors = new ColorMap();
   hidden = false;
   /** The person paused updates: nothing is asked on a timer, and what is on screen stays. Refresh still looks once. */
@@ -126,7 +131,7 @@ export class Live {
         // this call was out wins, and the feed goes on.
         if (gen === this.accessGen) this.stopAsking(this.taken ? "again" : "refusal");
       } else if (detail?.reason === "rate_limited") this.delay = (detail.retryAfterMs ?? 5000) + 250;
-      else { this.error = explainError(e); this.delay = Math.min(30_000, Math.max(refreshMs, this.delay * 2)); }
+      else { this.error = explainError(e); this.canRetry = !NO_USE.has(String((e as { code?: string })?.code)); this.delay = Math.min(30_000, Math.max(refreshMs, this.delay * 2)); }
     } finally {
       this.inflight = false;
       this.notify();
@@ -144,7 +149,7 @@ export class Live {
       await this.tick();
     } catch (e) {
       if (refusedAccess(e)) { if (gen === this.accessGen) this.stopAsking("refusal"); }
-      else this.error = explainError(e);
+      else { this.error = explainError(e); this.canRetry = true; }
     } finally {
       this.busy = false; this.notify();
     }

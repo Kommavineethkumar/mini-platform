@@ -8,6 +8,7 @@ import { Button, Dialog, ErrorNote, Field, Icon, IconButton, LinkButton, Select 
 import { CardField } from "./CardField";
 import { focusLost } from "./keepFocus";
 import { already, askable, linesOf, LOOK_CHANGE_MAX, LOOK_NOTE_MAX, nextLook, WHOLE, type LookLine, type Looks, type LookView } from "./askLook";
+import { canTell } from "./lookNotice";
 import { dateText, oneLine, type Person } from "./model";
 import "./askLook.css";
 
@@ -196,7 +197,7 @@ export function AskDialog(p: AskProps) {
     if (why === null) p.onClose(); else setProblem(why);
   };
   return (
-    <Dialog title="Ask someone to look" sub={p.about === null ? "At this whole session" : `At “${p.about}”`} class="creative-ask-look" width={440} onClose={p.onClose} footer={
+    <Dialog title="Ask someone to look" sub={p.about === null ? "At this whole session" : `At “${p.about}”`} class="creative-ask-look" width={440} typed={[busy ? "" : note.trim()]} onClose={p.onClose} footer={
       <><Button onClick={p.onClose}>{busy ? "Close" : "Cancel"}</Button><Button kind="primary" busy={busy} disabled={stop} onClick={() => void send()}>{busy ? "Asking…" : who ? `Ask ${who.name}` : "Ask"}</Button></>
     }>
       <form class="creative-ask-form" onSubmit={(e) => { e.preventDefault(); void send(); }}>
@@ -208,7 +209,7 @@ export function AskDialog(p: AskProps) {
         {Array.isArray(people) && list.length === 0 && <p role="status">Nobody else here can answer yet. Add people to this project first.</p>}
         <Field label="What to look at (optional)" value={note} disabled={busy} onInput={(v) => setNote(v.slice(0, LOOK_NOTE_MAX))} onEnter={() => void send()} />
         {waits && before ? <p role="status">{already(before, p.me)}</p>
-          : who && <p role="status">{`${who.name} is told in Creative: on this ${p.about === null ? "session" : "card"} and in their list of sessions. Everyone in the session sees who is asked and what you write here.`}
+          : who && <p role="status">{`${who.name} is told ${canTell() ? `in their inbox and on this ${p.about === null ? "session" : "card"}` : `in Creative: on this ${p.about === null ? "session" : "card"} and in their list of sessions`}. Everyone who can open the session can see who is asked and what you write here.`}
             {before && ` ${who.name} answered already. Asking again takes that answer away.`}</p>}
         {p.gone && <p role="status">This card is no longer on the board, so nobody can be asked to look at it.</p>}
         {p.readonly && !p.gone && <p role="status">You can only view this session now, so you cannot ask anyone.</p>}

@@ -164,13 +164,13 @@ describe("Notebook", () => {
     const t = await open();
     await click(t.ui.byText('[role="option"]', "Welcome"));
     const snips = () => t.ui.qa("section.sf-snip");
-    const openMenu = (i: number) => click(snips()[i]!.querySelector<HTMLElement>('button[aria-label="More"]'));
+    const openMenu = (i: number) => click(snips()[i].querySelector<HTMLElement>('button[aria-label="More"]'));
     await openMenu(0);
     expect(menuItem("Move up")).toBeUndefined();
     expect(menuItem("Move down")).not.toBeUndefined();
     const rows = [...document.querySelectorAll<HTMLElement>('[role="menuitem"], [role="separator"]')];
     expect(rows.map((r) => r.getAttribute("role"))).toEqual(["menuitem", "menuitem", "separator", "menuitem"]);
-    expect(rows[3]!.textContent).toBe("Delete snippet");
+    expect(rows[3].textContent).toBe("Delete snippet");
     await act(async () => { document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
     await openMenu(snips().length - 1);
     expect(menuItem("Move down")).toBeUndefined();
@@ -180,7 +180,7 @@ describe("Notebook", () => {
   it("duplicates a snippet below itself, and puts a deleted one back where it was", async () => {
     const t = await open();
     await click(t.ui.byText('[role="option"]', "Welcome"));
-    const sources = () => t.ui.qa("section.sf-snip").map((s) => s.getAttribute("aria-label") + "|" + (s.querySelector("textarea")?.value ?? s.textContent));
+    const sources = () => t.ui.qa("section.sf-snip").map((s) => `${s.getAttribute("aria-label")}|${s.querySelector("textarea")?.value ?? s.textContent}`);
     const pick = async (i: number, item: string) => { await click(t.ui.qa("section.sf-snip")[i]!.querySelector<HTMLElement>('button[aria-label="More"]')); await click(menuItem(item)); await settle(); };
     const before = sources();
     await pick(0, "Duplicate");

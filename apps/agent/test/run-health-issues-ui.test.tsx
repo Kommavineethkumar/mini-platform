@@ -153,7 +153,7 @@ it("says loading, empty, unread and off in their own words", async () => {
   await draw(fake(), state([], { loading: true }));
   expect(root.textContent).toContain("Loading…");
   await draw(fake(), state([]));
-  expect(root.textContent).toContain("No issues.Runs that go wrong again and again show up here.");
+  expect(root.textContent).toContain("No issuesRuns that go wrong again and again show up here.");
   await draw(fake(), state([], { unread: true }));
   expect(root.textContent).toContain("Could not read the issue list.");
   expect(root.textContent).not.toContain("No issues");
@@ -188,7 +188,7 @@ it("retries an unreadable Issues list in place, once per deliberate click", asyn
   await act(() => render(<Harness />, root));
   await vi.waitFor(() => expect(root.textContent).toContain("Could not read the issue list."));
   expect(load).toHaveBeenCalledTimes(1);
-  expect(root.textContent).not.toContain("No issues.");
+  expect(root.textContent).not.toContain("No issues");
 
   const retry = must(named("Retry issue list"));
   expect(retry).toBeDefined();
@@ -201,7 +201,7 @@ it("retries an unreadable Issues list in place, once per deliberate click", asyn
   expect(root.textContent).toContain("Checking the issue list…");
   await act(async () => { fail(new Error("Fixture still unreadable")); });
   await vi.waitFor(() => expect(root.textContent).toContain("Could not read the issue list."));
-  expect(root.textContent).not.toContain("No issues.");
+  expect(root.textContent).not.toContain("No issues");
 
   await press("Retry issue list");
   await vi.waitFor(() => expect(root.textContent).toContain(TITLE));

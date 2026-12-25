@@ -6,9 +6,10 @@ import { addDays, dateText, dayName, dayTitle } from "./days";
 import { DatesPart } from "./DatesPart";
 import { ToSchedule } from "./dialogs";
 import { ItemForm } from "./ItemForm";
+import { newsText, type Pages } from "./PagePart";
 import { AddedBy, AddSection, dots, TypeIcon, useTicks, type Ticks } from "./parts";
 import { forText, itemEvent, sitText, type Day, type Entry, type TripEvent } from "./plan";
-import { useRowStops } from "./rowStops";
+import { useRowStops } from "@mini/kit/src/rowStops";
 import { useSchedule } from "./schedule";
 import { attempt, moveRows, sitOut, trips, under, type Desk } from "./shared";
 import { useSteady, useWants, Wants } from "./Wants";
@@ -21,10 +22,10 @@ type Menu = { x: number; y: number; id: string; days: boolean };
 /** A stay stands on the plan twice, when it starts and when it ends; anything else keeps its name when it goes to another day. */
 const flipOf = (e: Entry): string => (e.kind === "booking" ? `${e.id} ${e.what ?? ""}` : e.id);
 
-function EntryRow({ entry, timed, date, wanted, onOpen, onMenu, onShift, onJoin }: { entry: Entry; /** For an idea of a shared trip. */ wanted?: { wants?: Ticks<Entry> }; /** Keeps the place for a time. */ timed: boolean; /** For one outside the trip's days. */ date?: string; /** Left out where the plan can only be read, with `onMenu` and `onShift`. */ onOpen?: () => void; onMenu?: (e: MouseEvent, days: boolean) => void; onShift?: (by: 1 | -1) => void; /** Only for what the person sits out. */ onJoin?: () => void }) {
+function EntryRow({ entry, timed, date, news, wanted, onOpen, onMenu, onShift, onJoin }: { entry: Entry; /** For an idea of a shared trip. */ wanted?: { wants?: Ticks<Entry> }; /** Keeps the place for a time. */ timed: boolean; /** For one outside the trip's days. */ date?: string; /** What the page of a booking says now, until the person has seen it. */ news?: string; /** Left out where the plan can only be read, with `onMenu` and `onShift`. */ onOpen?: () => void; onMenu?: (e: MouseEvent, days: boolean) => void; onShift?: (by: 1 | -1) => void; /** Only for what the person sits out. */ onJoin?: () => void }) {
   const booked = entry.kind === "booking", by = entry.addedBy && <AddedBy name={entry.addedBy} />;
   const join = onJoin && <span data-col="join"><Button size="sm" label={`Join again: ${entry.text}`} onClick={onJoin}>Join again</Button></span>;
-  const facts = [date, ...(booked ? [entry.open ? "Not booked yet" : "Booking", entry.what, forText(entry), entry.code && `Code ${entry.code}`] : [wanted && entry.addedBy && `Added by ${entry.addedBy}`, sitText(entry), entry.note])];
+  const facts = [date, news, ...(booked ? [entry.open ? "Not booked yet" : "Booking", entry.what, forText(entry), entry.code && `Code ${entry.code}`] : [wanted && entry.addedBy && `Added by ${entry.addedBy}`, sitText(entry), entry.note])];
   return (
     <li data-id={entry.id} data-flip-key={flipOf(entry)} data-out={entry.iSitOut ? "" : undefined}>
       <ListRow size="lg" wrap data-col="open" title={entry.text} onClick={onOpen}
@@ -40,7 +41,7 @@ function EntryRow({ entry, timed, date, wanted, onOpen, onMenu, onShift, onJoin 
   );
 }
 
-export function PlanTab({ data, desk, toDo, onToDo, onBooking, onDates }: { data: TripOut; desk: Desk; /** The trip's menu asks for the list of what to do before it. */ toDo: boolean; /** It is there now. */ onToDo: () => void; onBooking: (id: string) => void; onDates: () => void }) {
+export function PlanTab({ data, desk, pages, toDo, onToDo, onBooking, onDates }: { data: TripOut; desk: Desk; pages: Pages; /** The trip's menu asks for the list of what to do before it. */ toDo: boolean; /** It is there now. */ onToDo: () => void; onBooking: (id: string) => void; onDates: () => void }) {
   const { trip, days, outside, today } = data, { fixed } = desk, ideas = useSteady(data.ideas), wants = useWants(data, desk);
   const sits = useTicks(data, desk, (e: Entry) => !!e.iSitOut, async (e, on) => {
     await sitOut(trip.id, e.id, on);
@@ -89,7 +90,7 @@ export function PlanTab({ data, desk, toDo, onToDo, onBooking, onDates }: { data
   const list = (entries: readonly Entry[], dated = false) => entries.length > 0 && (
     // biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none
     <ul role="list" class="tr-card" onKeyDown={moveRows}>
-      {entries.map(asPressed).map((e) => <EntryRow key={`${e.id} ${e.day} ${e.what}`} entry={e} timed={entries !== ideas || ideas.some((i) => i.time)} date={dated && e.day ? dateText(e.day, today) : undefined}
+      {entries.map(asPressed).map((e) => <EntryRow key={`${e.id} ${e.day} ${e.what}`} entry={e} timed={entries !== ideas || ideas.some((i) => i.time)} date={dated && e.day ? dateText(e.day, today) : undefined} news={e.kind === "booking" && (e.day ?? "") >= today ? newsText(pages.of(e.id)?.news) : undefined}
         wanted={entries === ideas && trip.shared ? (fixed ? {} : { wants }) : undefined}
         onOpen={e.kind === "booking" ? () => onBooking(e.id) : fixed ? undefined : () => setEditing(e)} onMenu={fixed ? undefined : (ev, picking) => setMenu({ ...under(ev, MENU), id: e.id, days: picking })}
         onShift={fixed ? undefined : (by) => { const to = beside(e, by); if (to) void move(e, to); }} onJoin={e.iSitOut && maySit(e) ? () => sits.tick(e, false) : undefined} />)}
@@ -140,7 +141,7 @@ export function PlanTab({ data, desk, toDo, onToDo, onBooking, onDates }: { data
           <MenuItem icon="trash" danger onClick={ask(() => void remove(at))}>Delete</MenuItem>
         </Popover>
       ))}
-      {event && <ToSchedule event={event} onClose={() => setEvent(null)} onAdded={() => { setEvent(null); desk.tell(`Added to Schedule: ${event.title}`); }} />}
+      {event && <ToSchedule event={event} onClose={() => setEvent(null)} onAdded={(see) => { setEvent(null); desk.tell(`Added to Schedule: ${event.title}`, undefined, undefined, see); }} />}
       {editing && <ItemForm entry={editing} days={days} today={today} onClose={() => setEditing(null)} onSave={async (fields) => {
         const r = await trips.call("trips.plan.update.v1", { trip: trip.id, item: editing.id, ...fields }, trips.reading(`p.${editing.id}`, editing));
         setEditing(null);

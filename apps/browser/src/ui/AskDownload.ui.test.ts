@@ -86,7 +86,7 @@ describe("the note a download leaves", () => {
     expect(W.downloadFroms.value).toEqual([]);
   });
 
-  it("says nothing of its own when the organization's line was already shown, but still keeps where it came from", async () => {
+  it("says nothing of its own when the organisation's line was already shown, but still keeps where it came from", async () => {
     const h1 = how("Download");
     await noteDownloadStart(start({ say: false }), h1);
     expect(h1.toast).not.toHaveBeenCalled();

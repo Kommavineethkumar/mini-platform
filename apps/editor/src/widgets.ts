@@ -60,7 +60,7 @@ export const iconOf = (name: string) => { const l = langOf(name); return l === "
 export function projectWidget(o: { name?: string | null; files: Changed[]; truncated?: boolean; now?: number; noWorkspace?: boolean; last?: { path: string; line: number; at: number } }) {
   const now = o.now ?? Date.now();
   if (o.noWorkspace) {
-    return { kind: "empty" as const, title: "Project", updatedAt: now, empty: { text: "No workspace folder yet. Choose one in Settings, under Workspaces, and its files show here." }, glance: { text: "No folder", icon: "folder" } };
+    return { kind: "empty" as const, title: "Project", updatedAt: now, empty: { text: "No workspace folder yet. Choose one in Settings › Accounts › Workspaces, and its files show here." }, glance: { text: "No folder", icon: "folder" } };
   }
   const name = clip(clean(o.name) || "Workspace", 60);
   const files = o.files.filter((f) => f && typeof f.path === "string" && f.path && Number.isFinite(f.mtime));

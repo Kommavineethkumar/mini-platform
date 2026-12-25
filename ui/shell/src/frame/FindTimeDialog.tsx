@@ -1,5 +1,6 @@
 // Find a time with a teammate (docs/design/project-starters.md, "Meet your team"): the next times when neither is busy, in the usual
 // hours of both, and an event in the workspace's Schedule. Nothing is written until "Invite", and the notice takes it back.
+import * as MINI from "@mini/types/appIds";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Dialog, Empty, ErrorNote, Field, Radio, Segmented, Skeleton } from "@mini/kit";
 import type { CollabScope } from "@mini/types";
@@ -12,7 +13,7 @@ import "./firstDay.css";
 import "./meetTeam.css";
 
 /** Where a meeting can be held in Mini itself. */
-const MEETS_IN = "dev.mini.creative";
+const MEETS_IN = MINI.creative;
 const LENGTHS = [{ value: "15", label: "15 minutes" }, { value: "30", label: "30 minutes" }, { value: "60", label: "1 hour" }] as const;
 type Length = (typeof LENGTHS)[number]["value"];
 /** Schedule keeps a title under 200 characters. */

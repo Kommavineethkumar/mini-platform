@@ -86,6 +86,9 @@ export class Store {
   /** Another window of Articles may have changed them. */
   async renewMarked(): Promise<void> { if (this.state.ready) this.set({ marked: await this.marked() }); }
 
+  /** The Browser may have saved one since. The ones on screen stay when they cannot be read. */
+  async renewSaved(): Promise<void> { if (this.state.ready) await call("articles.saved.list.v1", {}).then(({ pages }) => this.set({ saved: pages }), () => {}); }
+
   async load(): Promise<void> {
     try {
       const [{ sites }, news, { pages }, { words }, marked] = await Promise.all([call("articles.sites.list.v1", {}), this.latest(), call("articles.saved.list.v1", {}), call("articles.words.list.v1", {}), this.marked()]);
@@ -119,9 +122,34 @@ export class Store {
     }
   }
   showWaiting(): void { if (this.state.waiting) this.set({ news: this.state.waiting, waiting: null }); }
-  /** The view came back on screen after a while: posts that the hourly look brought are shown or offered. */
-  async back(settled: () => boolean): Promise<void> {
-    if (!this.state.ready || Date.now() - this.loadedAt < AGAIN_AFTER) return;
+  /**
+   * What is kept, read again without asking any site: the hourly look, the Browser's Save and another window change it while this
+   * view is away. Nothing moves under the person: unless `settled`, the rows of New stay where they are and more posts are offered.
+   */
+  private async kept(settled: () => boolean, hold: () => void): Promise<void> {
+    for (let turn = 0; turn < 3; turn++) {
+      const was = this.state;
+      const [{ sites }, { posts, left = [] }, { pages }, { words }] = await Promise.all([call("articles.sites.list.v1", {}), call("articles.posts.list.v1", { scope: "new", keep: [...this.keep] }), call("articles.saved.list.v1", {}), call("articles.words.list.v1", {})]);
+      const now = this.state;
+      if (now.looking) return; // it brings the same, and newer
+      // A press since then is newer than what was read.
+      if (now.news !== was.news || now.saved !== was.saved || now.sites !== was.sites || now.words !== was.words) continue;
+      const had = new Map(now.news.map((p) => [p.id, p])), here = new Map(posts.map((p) => [p.id, p])), follows = new Set(sites.map((s) => s.id));
+      const more = posts.some((p) => !had.has(p.id));
+      // Read in another window: it stays in its place, dimmed, as one read here does.
+      const stay = now.news.filter((p) => follows.has(p.siteId)).map((p) => here.get(p.id) ?? { ...p, readAt: p.readAt ?? Date.now() });
+      if (more || now.sites.some((s, i) => s.checkedAt !== sites[i]?.checkedAt)) this.forgetSitePosts();
+      if (!settled()) hold();
+      this.set({ sites, left, saved: pages, words, ...(settled() ? { news: posts, waiting: null } : { news: stay, waiting: more ? posts : null }) });
+      this.copy();
+      return;
+    }
+  }
+  /** The view came back on screen: what changed meanwhile is shown or offered, and after a while the sites are asked too. `hold`: called right before rows may come above what is in sight. */
+  async back(settled: () => boolean, hold: () => void = () => {}): Promise<void> {
+    if (!this.state.ready) return;
+    try { await this.kept(settled, hold); } catch { /* the lists of before stay */ }
+    if (Date.now() - this.loadedAt < AGAIN_AFTER) return;
     if (settled()) this.keep.clear();
     await this.look(true, settled);
   }

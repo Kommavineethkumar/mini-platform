@@ -1,9 +1,11 @@
-// "Switch to a tab" and "Search bookmarks and history" in Mini's launcher (`launcher.commands` in the manifest, CONTRACT § 5
+// "Switch to a tab", "Search bookmarks and history" and "See the team's pages" in Mini's launcher (`launcher.commands` in the manifest, CONTRACT § 5
 // "Launcher screens"). Data only: Mini draws it. Pure: the worker reads the stored keys; private tabs are never in them.
 import type { LauncherAction, LauncherAnswer, LauncherItem } from "@mini/types";
 import { historySearchText } from "./core/history";
 import { identityOf, profileField } from "./core/identity";
 import type { WaitingPage } from "./core/kept";
+import type { TeamAnswer, TeamPageOut } from "./core/teamAnswer";
+import { neededNow, neededWords } from "./core/teamNeeded";
 import type { Bookmark, HistoryEntry, Tab, TabsState } from "./core/types";
 import { hostOf, isWebUrl, urlKey } from "./core/url";
 
@@ -12,6 +14,8 @@ export const LAUNCHER_TABS = 100;
 export const LAUNCHER_PAGES = 25;
 /** Pages waiting on Read later: a few, above the bookmarks. */
 export const LAUNCHER_LATER = 5;
+/** Pages of the team: what is still to read, then everything else. */
+export const LAUNCHER_TEAM = 100;
 /** A longer address (one that carries its page's data) is not listed among pages, and not copied from a tab's row. */
 const URL_MAX = 1_500;
 
@@ -72,4 +76,35 @@ export function pagesScreen(bookmarks: readonly Bookmark[], history: readonly Hi
     sections: [...(waiting.length ? [{ title: "Read later", items: waiting }] : []), { title: "Bookmarks", items: marks }, { title: "Visited", items: visits }],
     empty: words.length ? { title: "No pages match", text: "Try fewer words." } : { title: "No pages yet", text: "Pages you open or bookmark show up here." },
   };
+}
+
+/** The team's pages, from the same answer an agent gets: what the person is still to read first, what is needed by a day on top. */
+export function teamScreen({ pages, place, summary }: TeamAnswer, now: number): LauncherAnswer {
+  const list: LauncherAction = { do: "open", title: "Open the team’s list", icon: "users", view: "main", params: { team: "pages" } };
+  // A longer address is only opened: said three times over in a hundred rows, it would be more than a screen may hold.
+  const short = (url: unknown): url is string => usable(url) && url.length <= 500;
+  const by = (p: TeamPageOut): string => (p.sharedBy === "you" ? "You" : oneLine(p.sharedBy, 60));
+  const item = (p: TeamPageOut, i: number): LauncherItem => {
+    const why = oneLine(p.why, 120), old = p.outOfDate;
+    return {
+      id: `t${i}`, title: nameOf(p.title, p.url), icon: p.readingList ? "book" : p.groups ? "folder" : "link",
+      subtitle: oneLine([hostOf(p.url), why ? `${by(p)}: ${why}` : `Shared by ${p.sharedBy === "you" ? "you" : by(p)}`].filter(Boolean).join(" · "), 200),
+      // An address is found by its short name and by the group it is in, as in Mini's search.
+      keywords: [...(p.shortLinks ?? []), ...(p.groups ?? [])].map((w) => oneLine(w, 40)).filter(Boolean).slice(0, 12),
+      tags: [
+        ...(old ? [{ text: "Out of date", tone: "warn" as const }] : []),
+        ...(p.neededBy ? [{ text: neededWords(p.neededBy, now), ...(neededNow(p.neededBy, now) ? { tone: "warn" as const } : {}) }] : p.unread ? [{ text: "New to you", tone: "ok" as const }] : []),
+      ],
+      actions: [
+        { do: "open", title: "Open page", icon: "globe", view: "main", params: { url: p.url } },
+        ...(short(old?.useInstead?.url) ? [{ do: "open" as const, title: "Open the page to use instead", icon: "globe", view: "main", params: { url: old.useInstead.url } }] : []),
+        ...(short(p.url) ? linkActions(p.url) : []), list,
+      ],
+    };
+  };
+  const all = pages.filter((p) => usable(p.url)).sort((a, b) => (a.neededBy ?? "9").localeCompare(b.neededBy ?? "9") || b.sharedAt - a.sharedAt);
+  const rows = [...all.filter((p) => p.unread), ...all.filter((p) => !p.unread)].slice(0, LAUNCHER_TEAM).map((p, i) => ({ unread: p.unread, item: item(p, i) }));
+  const part = (title: string, unread: boolean) => ({ title, items: rows.filter((r) => !!r.unread === unread).map((r) => r.item) });
+  const sections = [part("To read", true), part(oneLine(place, 60) || "Shared with the team", false)].filter((s) => s.items.length);
+  return { screen: "list", placeholder: "Search the team’s pages", sections, empty: { title: "No team pages", text: oneLine(summary, 300), icon: "users", ...(place ? { action: list } : {}) } };
 }

@@ -225,7 +225,7 @@ export function useConnections(
   const close = () => {
     const back = open?.back;
     setOpen(null);
-    if (back) void openNote(back, true); else setTimeout(() => row.current?.focus(), 0);
+    if (back) void openNote(back, true); else setTimeout(() => (row.current ?? document.querySelector<HTMLElement>(".notes .list-head input"))?.focus(), 0);
   };
   const trail = useMemo(() => {
     const here = open?.trail.filter((s) => lib?.byId.has(s.id)) ?? [];
@@ -233,6 +233,9 @@ export function useConnections(
     return start ? [{ id: start }] : here;
   }, [open?.trail, lib]);
 
+  // The row is there once a note links to another, or something is to be tidied. Until the notes are read, by whether one holds a link.
+  const linked = useMemo(() => (on && notes?.some((n) => n.text.includes("[["))) ?? false, [on, notes]);
+  const some = lib ? lib.out.size > 0 || toTidy > 0 : linked;
   const peek = usePeek(refs, {
     on, notes, room: !!roomRef.current, readOnly, here: `${where} ${sel.kind} ${selId ?? ""}`, openId: selId, composing, openNote, followLink, writer, onUndo: () => void undo(),
     say: (words, change) => { if (whereNow.current === where) say(change ? { words, texts: [change] } : { words: "", texts: [], problem: words }); },
@@ -242,7 +245,7 @@ export function useConnections(
     hide: () => setOpen(null),
     shown, peek,
     show: (id) => void show("around", id),
-    row: notes && (
+    row: notes && (some || shown) && (
       <div class="links-way" data-mini-region="note-list/connections" data-mini-region-label="Connections">
         <button ref={row} type="button" class="rail-row" aria-pressed={shown} onClick={() => { if (shown) setOpen(null); else void show("around"); }}>
           <Icon name="link" size={14} /><span class="rail-label">Connections</span>
@@ -257,7 +260,7 @@ export function useConnections(
         onShowLeft={mine.left.length ? () => keep({ left: [] }) : undefined} openAt={(id, landing, place) => void openAt(id, landing, place)} onClose={close} />
     ),
     notice: (top || (now && behind.length > 0)) && (
-      <div ref={strip} class="links-notice" data-mini-region="links-notice" data-mini-region-label="Links notice">
+      <div ref={strip} class="links-notice mini-settle-sm" data-mini-region="links-notice" data-mini-region-label="Links notice">
         <p role="status">{top ? [top.words, top.problem].filter(Boolean).join(" ") : <>“{renamed?.old}” is now “{now?.title}”. {count(behind.length, "note")} {behind.length === 1 ? "links" : "link"} to the old title.</>}</p>
         {top ? (top.texts.length > 0 || top.made || top.left) && (
           <Button size="sm" title={shown ? `Undo (${formatShortcut("Mod+Z")})` : undefined} onClick={() => void undo()}>Undo</Button>

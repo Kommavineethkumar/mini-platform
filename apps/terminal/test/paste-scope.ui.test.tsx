@@ -288,6 +288,42 @@ it("starts a fresh Find when switching panes and rejects late background pane co
   expect(root.querySelector(".findn")?.textContent).toBe("1 of 2");
 });
 
+it("runs the last search of a session again when Find opens there again, also after a look at another session", async () => {
+  document.body.append(root);
+  await act(async () => { render(<App />, root); });
+  await vi.waitFor(() => expect(fixture.panes.has("one")).toBe(true));
+  const field = () => root.querySelector<HTMLInputElement>('input[aria-label="Find in terminal output"]');
+  const openFind = async () => {
+    await act(async () => { root.querySelector<HTMLButtonElement>('button[aria-label^="Find in this session"]')!.click(); });
+    await vi.waitFor(() => expect(field()).not.toBeNull());
+    await act(async () => { await new Promise((r) => setTimeout(r, 5)); });
+  };
+  const goTo = (name: string) => act(async () => { [...root.querySelectorAll<HTMLElement>('[role="tab"]')].find((t) => t.textContent?.includes(name))!.click(); });
+  await openFind();
+  expect(fixture.find).not.toHaveBeenCalled();
+  await act(() => { const input = field()!; input.value = "failed"; input.dispatchEvent(new Event("input", { bubbles: true })); });
+  await act(() => root.querySelector<HTMLButtonElement>('button[aria-label="Match case"]')!.click());
+  await act(() => root.querySelector<HTMLButtonElement>('button[aria-label="Close find"]')!.click());
+  expect(field()).toBeNull();
+  fixture.find.mockClear();
+  await openFind();
+  expect(field()?.value).toBe("failed");
+  expect(fixture.find.mock.calls).toEqual([["one", "failed", { caseSensitive: true, regex: false }, 1, true]]);
+  await act(() => { (fixture.panes.get("one")?.onFindResults as ((i: number, n: number, id: string) => void) | undefined)?.(2, 17, "one"); });
+  expect(root.querySelector(".findn")?.textContent).toBe("3 of 17");
+
+  await goTo("Second terminal");
+  await vi.waitFor(() => expect(fixture.panes.has("two")).toBe(true));
+  await openFind();
+  expect(field()?.value).toBe("");
+  await goTo("First terminal");
+  expect(field()).toBeNull();
+  fixture.find.mockClear();
+  await openFind();
+  expect(field()?.value).toBe("failed");
+  expect(fixture.find.mock.calls).toEqual([["one", "failed", { caseSensitive: true, regex: false }, 1, true]]);
+});
+
 it.each(["switch", "hide"])("drops a delayed Terminal export after a pane %s", async (change) => {
   document.body.append(root);
   await act(async () => { render(<App />, root); });

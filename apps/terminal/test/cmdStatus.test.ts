@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cmdPill, commandAlert, elapsed, outputText, took } from "../src/cmdStatus";
+import { cmdPill, commandAlert, elapsed, outputText, took, withTimes } from "../src/cmdStatus";
 
 describe("command status pill", () => {
   it("shows a running clock", () => {
@@ -16,6 +16,19 @@ describe("command status pill", () => {
     expect(failed).toMatchObject({ text: "Failed · 1m 1s", kind: "danger" });
     expect(failed.tip).toContain("exit code 2");
     expect(cmdPill({ since: 0, took: 0, exit: null }, 0).kind).toBe("neutral");
+  });
+});
+
+describe("a command read back from the screen", () => {
+  it("takes its times from the host, and gives none without them", () => {
+    const ran = { since: 90_000, took: 0, exit: 0, readBack: "end" as const };
+    expect(withTimes(ran, { cmdFrom: 10_000, cmdTo: 40_000 })).toEqual({ since: 10_000, took: 30_000, exit: 0 });
+    expect(withTimes(ran, { cmdFrom: 10_000 })).toBe(ran);
+    expect(withTimes({ since: 90_000, readBack: "start" }, { cmdFrom: 10_000 })).toEqual({ since: 10_000 });
+    expect(withTimes({ since: 90_000 }, { cmdFrom: 10_000 })).toEqual({ since: 90_000 });
+    expect(cmdPill(ran, 100_000).text).toBe("Done");
+    expect(cmdPill({ since: 90_000, readBack: "start" }, 100_000).text).toBe("Running");
+    expect(commandAlert(ran, 0, 990_000, false, "zsh")).toBeNull();
   });
 });
 

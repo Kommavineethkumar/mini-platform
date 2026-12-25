@@ -15,19 +15,19 @@ const e = (o: Partial<CatalogEntry>): CatalogEntry => ({ packageId: "dev.mini.no
 describe("catalog", () => {
   const list = [
     e({}),
-    e({ packageId: "dev.acme.board", name: "Team board", publisher: "Acme", scopeKind: "org", scopeId: "org_1", source: "portal:acct_1", availability: "required", installed: true }),
+    e({ packageId: "dev.acme.board", name: "Board", publisher: "Acme", scopeKind: "org", scopeId: "org_1", source: "portal:acct_1", availability: "required", installed: true }),
     e({ packageId: "dev.acme.dash", name: "Dashboards", publisher: "Acme", scopeKind: "workspace", scopeId: "ws_1", source: "portal:acct_1", updateAvailable: true, installed: true }),
     e({ packageId: "dev.x.pg", name: "Postgres", publisher: "Community", source: "portal:acct_1", scopeKind: "public", description: "Query a database" }),
   ];
   it("maps sources to install requests", () => {
     expect(sourceFrom("local")).toBe("local");
     expect(sourceFrom("portal:acct_1")).toBe("acct_1");
-    expect(installSource(list[1]!)).toEqual({ kind: "catalog", from: "acct_1", packageId: "dev.acme.board", version: "1.0.0" });
+    expect(installSource(list[1])).toEqual({ kind: "catalog", from: "acct_1", packageId: "dev.acme.board", version: "1.0.0" });
   });
   it("filters by scope", () => {
     expect(scopeFilterOptions(tree).map((o) => o.value)).toEqual(["all", "global", "org:org_1"]);
     expect(filterCatalog(list, { tab: "apps", scope: "global", query: "", tree }).map((x) => x.name)).toEqual(["Notes", "Postgres"]);
-    expect(filterCatalog(list, { tab: "apps", scope: "org:org_1", query: "", tree }).map((x) => x.name)).toEqual(["Team board", "Dashboards"]);
+    expect(filterCatalog(list, { tab: "apps", scope: "org:org_1", query: "", tree }).map((x) => x.name)).toEqual(["Board", "Dashboards"]);
     expect(filterCatalog(list, { tab: "apps", scope: "all", query: "", tree })).toHaveLength(4);
   });
   it("filters updates and search", () => {
@@ -37,16 +37,16 @@ describe("catalog", () => {
     expect(matchesQuery({ name: "Notes" }, "zzz")).toBe(false);
   });
   it("shows the right status and byline", () => {
-    expect(entryStatus(list[1]!, tree)).toEqual({ kind: "progress", text: "Required by Acme" });
-    expect(entryStatus(list[2]!, tree)?.text).toBe("Update available");
-    expect(entryStatus(list[0]!, tree)).toBeUndefined();
+    expect(entryStatus(list[1], tree)).toEqual({ kind: "progress", text: "Required by Acme" });
+    expect(entryStatus(list[2], tree)?.text).toBe("Update available");
+    expect(entryStatus(list[0], tree)).toBeUndefined();
     expect(entryStatus(e({ installed: true }), tree)?.text).toBe("Installed");
     const blocked = { version: "1.0.0", blockedAt: 5 };
     expect(entryStatus({ ...e({ installed: true, updateAvailable: true }), blocked }, tree)).toEqual({ kind: "danger", text: "Blocked" });
     expect(entryStatus({ ...e({ installed: false }), blocked }, tree)).toBeUndefined();
     expect(entryStatus({ ...e({ installed: true }), blocked: null }, tree)?.text).toBe("Installed");
-    expect(entryByline(list[0]!, tree)).toBe("Made by Mini");
-    expect(entryByline(list[1]!, tree)).toBe("Acme · org");
+    expect(entryByline(list[0], tree)).toBe("Made by Mini");
+    expect(entryByline(list[1], tree)).toBe("Acme · org");
   });
   it("says an entry comes with Mini from its source, never from the publisher it declares", () => {
     expect(entryByline(e({ source: "portal:acct_1", publisher: "Mini", scopeKind: "public" }), tree)).toBe("Mini · portal");
@@ -60,14 +60,14 @@ describe("catalog", () => {
     const row = { id: "acme.demo", scope, enabled: false, source: "local", required: false, notices: [{ kind: "host_range", scope, keepSlot: true, message: "Needs a newer Mini" }] };
     expect(installedStatus(row as never)).toEqual({ kind: "warn", text: "Incompatible Mini version" });
     expect(installedStatus({ ...row, enabled: true, scope: { kind: "user" } } as never)).toEqual({ kind: "ok", text: "On" });
-    expect(installedStatus({ ...row, notices: [{ ...row.notices[0], keepSlot: false }] } as never)).toEqual({ kind: "neutral", text: "Disabled" });
+    expect(installedStatus({ ...row, notices: [{ ...row.notices[0], keepSlot: false }] } as never)).toEqual({ kind: "neutral", text: "Off" });
   });
   it("shows an install the host turned off for using a reserved name", () => {
     const row = { id: "dev.mini.island", enabled: false, source: "portal:acct_1", required: false, notices: [{ kind: "reserved_namespace", message: "Island was turned off." }] };
     expect(noticesOf(row as never)).toHaveLength(1);
     expect(installedStatus(row as never)).toEqual({ kind: "warn", text: "Turned off: reserved name" });
     expect(noticesOf({ id: "x", enabled: true } as never)).toEqual([]);
-    expect(installedStatus({ id: "x", enabled: false, source: "local", required: false } as never).text).toBe("Disabled");
+    expect(installedStatus({ id: "x", enabled: false, source: "local", required: false } as never).text).toBe("Off");
   });
   it("says when the installed copy was rolled back by the org's rollout, or its version was blocked (LIB-23)", () => {
     const app = { id: "dev.mini.notes", version: "0.9.2", source: "portal:acct_1", enabled: true } as never;
@@ -100,7 +100,7 @@ describe("install review", () => {
   it("confirms automatic permissions plus the ones left on", () => {
     const lines = reviewLines(review);
     expect(acceptedIds(lines)).toEqual(["storage.kv", "net.fetch", "host.pty"]);
-    lines[1]!.accepted = false;
+    lines[1].accepted = false;
     expect(acceptedIds(lines)).toEqual(["storage.kv", "host.pty"]);
   });
 });
@@ -147,7 +147,7 @@ describe("misc library", () => {
   it("describes grant expiry", () => {
     expect(grantUntil(undefined)).toBe("Always");
     expect(grantUntil(1000, 2000)).toBe("Expired");
-    expect(grantUntil(Date.now() + 60_000)).toMatch(/^Until \d\d:\d\d$/);
+    expect(grantUntil(Date.now() + 60_000)).toMatch(/^Until \d{1,2}:\d\d(?:\s[AP]M)?$/);
   });
   it("validates paths", () => {
     expect(validatePackagePath("")).toMatch(/Enter/);

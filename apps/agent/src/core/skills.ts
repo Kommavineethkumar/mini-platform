@@ -69,7 +69,9 @@ const oneLine = (s: string, n: number) => s.replace(/[<>`]/g, "").replace(/\s+/g
 const atWord = (s: string, n: number) => (s.length <= n ? s : s.slice(0, n).replace(/\s+\S*$/, ""));
 
 /** The source the host gives the skills this Agent app ships itself. */
-const OWN_SKILLS_SOURCE = "app:dev.mini.agent";
+export const OWN_SKILLS_SOURCE = "app:dev.mini.agent";
+/** A skill an app brought, this Agent app included: nobody here gave it its name. */
+export const isAppSkill = (skill: Pick<SkillInfo, "source">): boolean => skill.source.startsWith("app:");
 /** One of the skills this Agent ships, as opposed to one the person or their team added. */
 export const isStarterSkill = (skill: Pick<SkillInfo, "source">): boolean => skill.source === OWN_SKILLS_SOURCE;
 
@@ -168,7 +170,7 @@ export function slashMatches(text: string, skills: SkillInfo[]): { name: string;
   const m = /^\/([a-z0-9_-]*)$/.exec(text);
   if (!m) return [];
   const p = m[1];
-  const cmds = [{ name: "compact", description: "Summarize earlier messages to free up context", kind: "command" as const }];
+  const cmds = [{ name: "compact", description: "Summarise earlier messages to free up context", kind: "command" as const }];
   const sk = usable(skills).map((s) => ({ name: s.name, description: s.description, kind: "skill" as const }));
   return [...cmds, ...sk].filter((x) => x.name.startsWith(p)).slice(0, 8);
 }

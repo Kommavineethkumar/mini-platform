@@ -48,7 +48,7 @@ export function fileName(e: DownloadEvent): string {
   if (given) return given.slice(0, 200);
   const fromPath = cleanName(e.path ? e.path.split(/[\\/]/).pop() ?? "" : "").trim();
   if (fromPath) return fromPath.slice(0, 200);
-  try { const seg = cleanName(decodeURIComponent((e.url ?? "").split(/[?#]/)[0]!.split("/").filter(Boolean).pop() ?? "")).trim(); if (seg && !/^https?:$/.test(seg)) return seg.slice(0, 200); } catch { /* malformed escape */ }
+  try { const seg = cleanName(decodeURIComponent((e.url ?? "").split(/[?#]/)[0].split("/").filter(Boolean).pop() ?? "")).trim(); if (seg && !/^https?:$/.test(seg)) return seg.slice(0, 200); } catch { /* malformed escape */ }
   return "Download";
 }
 
@@ -152,7 +152,7 @@ export const inProgress = (list: Download[]) => list.filter((d) => d.state === "
 /** What is shown under the file name. */
 export function statusLine(d: Download, now: number, step: number = sizeStep()): string {
   const secs = Math.max(0, Math.round(((d.endedAt ?? now) - d.startedAt) / 1000));
-  if (d.blocked) return d.state === "completed" ? "Blocked by your organization. Delete the file if it was saved" : "Blocked by your organization";
+  if (d.blocked) return d.state === "completed" ? "Blocked by your organisation. Delete the file if it was saved" : "Blocked by your organisation";
   const took = secs < 2 ? "" : secs < 90 ? ` · ${secs} s` : ` · ${Math.round(secs / 60)} min`;
   if (d.state === "started") {
     const { receivedBytes, totalBytes } = d;
@@ -214,6 +214,6 @@ export const storable = (list: Download[]): Download[] => list.filter((d) => !d.
 export function downloadStatus(list: Download[]): { icon: string; text: string; tooltip: string; tint: "accent" } | null {
   const running = list.filter((d) => d.state === "started");
   if (!running.length) return null;
-  const tooltip = running.length === 1 ? `Downloading ${running[0]!.name}` : `${running.length} downloads in progress`;
+  const tooltip = running.length === 1 ? `Downloading ${running[0].name}` : `${running.length} downloads in progress`;
   return { icon: "download", text: String(running.length), tooltip: tooltip.slice(0, 200), tint: "accent" };
 }

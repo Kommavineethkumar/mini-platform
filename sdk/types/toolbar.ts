@@ -230,7 +230,7 @@ export function parseToolbarState(raw: unknown): ToolbarState | null {
   const security = typeof r.security === "string" && SECURITY.includes(r.security) ? (r.security as ToolbarSecurity) : "none";
   const items = (Array.isArray(r.items) ? r.items : []).slice(0, TOOLBAR_LIMITS.items).map(parseItem).filter((x): x is ToolbarItem => !!x);
   const seen = new Set<string>();
-  const unique = items.filter((i) => (seen.has(i.id) ? false : (seen.add(i.id), true)));
+  const unique = items.filter((i) => !seen.has(i.id) && !!seen.add(i.id));
   const menu = (Array.isArray(r.menu) ? r.menu : []).slice(0, TOOLBAR_LIMITS.menu).map(parseEntry).filter((x): x is ToolbarMenuEntry => !!x);
   const state: ToolbarState = {
     v: 1,

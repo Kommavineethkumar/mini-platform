@@ -1,9 +1,9 @@
 // "Change it by pointing" (docs/design/mini-vision/settings.html#point, BUILD.md queue row 3): the part registry. Each shell region
 // (`data-mini-region="shell.*"`, shellRegions.ts) names the few Settings rows that style it, as (section, row) pairs that Settings
 // search can open and light (pages/settings/search.ts ROW_IDS, `data-setting` in SettingsUi.tsx). Pure, so the pointing overlay and
-// a test that every id resolves both read the same table.
+// a test that every id resolves both read the same table. The main window loads this at start-up, so it does not import Settings'
+// own table: whether a pair resolves is partRows.ts, which only the Settings page and the tests load.
 import { onLinux, rowHere } from "../../state/desktopWords";
-import { ROW_IDS } from "../../pages/settings/search";
 import { TOPBAR_ACTION_PREFIX } from "../../state/layoutEdit";
 import { REMOTE_LABEL } from "../../pages";
 import { LAYOUTS } from "../../state/sidebarModel";
@@ -89,12 +89,6 @@ export function partFor(id: string): Part | undefined {
   if (Object.hasOwn(PARTS, id)) return PARTS[id];
   if (id.startsWith(TOPBAR_ACTION_PREFIX)) return PARTS["shell.topband.right"];
   return undefined;
-}
-
-/** Whether a (section, row) pair is one Settings search opens and lights (a value of `ROW_IDS[section]`). */
-export function rowResolves(section: string, row: string): boolean {
-  const rows = ROW_IDS[section];
-  return !!rows && Object.values(rows).includes(row);
 }
 
 /** Every (part, setting) pair, for checks. */

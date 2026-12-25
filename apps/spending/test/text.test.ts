@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CURRENCIES, guessCurrency } from "../src/currencies";
+import { CURRENCIES, guessCurrency } from "@mini/types/currencies";
 import { addDays, addMonths, dayInWords, dayOf, daysInMonth, dayTitle, isDay, isMonth, makeDay, monthName } from "../src/days";
 import { readEntry, readMoney, takeDay } from "../src/entryText";
 import { type Cash, decimalsToShow, fromDecimal, plainMoney, readDigits, toDecimal } from "../src/money";
@@ -112,8 +112,30 @@ describe("the entry line", () => {
     expect(line("2.50 bus 42", INR)).toBe("2.5|bus 42|2026-12-24");
     expect(line("2 coffees 340", USD)).toBe("2|coffees 340|2026-12-24");
   });
+  it("never takes the number of a day it does not use for the amount", () => {
+    expect(line("lunch 120 dec 30", INR)).toBe("120|lunch dec 30|2026-12-24");
+    expect(line("parking 40 until dec 3")).toBe("40|parking until dec 3|2026-12-24");
+    expect(line("parking 40 until 3 dec 2026")).toBe("40|parking until 3 dec 2026|2026-12-24");
+    expect(line("lunch 120 3 dec 25", INR)).toBe("120|lunch 3 dec 25|2026-12-24");
+    expect(line("dinner 1200 feb 30", JPY)).toBe("1200|dinner feb 30|2026-12-24");
+    // "40" is no day, and "jan 2025" is a month: neither takes the amount before it.
+    expect([line("lunch 40 feb 29"), line("lunch 20 dec 30"), line("rent 900 30 dec"), line("pass 40 jan 2025"), line("pass 12 jan 2025")])
+      .toEqual(["40|lunch feb 29|2026-12-24", "20|lunch dec 30|2026-12-24", "900|rent 30 dec|2026-12-24", "40|pass jan 2025|2026-12-24", "12|pass jan 2025|2026-12-24"]);
+    // With no other number, or with its currency beside it, it is the amount.
+    expect([line("coffee dec 30"), line("2 coffees dec €30")]).toEqual(["30|coffee dec|2026-12-24", "30|2 coffees dec|2026-12-24"]);
+  });
+  it("takes neither a time nor a day in front for the amount", () => {
+    expect(line("3 pm lunch 40")).toBe("40|3 pm lunch|2026-12-24");
+    expect(line("3 dec coffee 4")).toBe("Put the day at the end, like 12.50 lunch 3 dec.");
+    expect(line("5 may")).toBe("5|may|2026-12-24");
+    expect(line("€3 dec coffee 4")).toBe("3|dec coffee 4|2026-12-24");
+  });
+  it("asks instead of taking the first digits of an amount written with spaces", () => {
+    for (const t of ["1 234 rent", "₹1 234 rent", "₹ 1 234,50 rent", "rent ₹1 234", "12 500"]) expect(line(t, INR), t).toBe("Write the amount without spaces, like 1234.50.");
+    expect(line("bus 42 340", INR)).toBe("340|bus 42|2026-12-24");
+  });
   it("asks for the whole amount instead of taking 2 lakh for 2", () => {
-    for (const t of ["2 lakh car", "1.5 lakh deposit", "car 2 lakhs", "3 lac", "₹2 crore flat", "5 thousand sofa", "1.5k shoes", "shoes 2K", "₹3k"]) expect(line(t, INR), t).toBe("Write the whole amount in figures, like 150000.");
+    for (const t of ["2 lakh car", "1.5 lakh deposit", "car 2 lakhs", "3 lac", "₹2 crore flat", "5 thousand sofa", "1.5k shoes", "shoes 2K", "₹3k", "50 k rent"]) expect(line(t, INR), t).toBe("Write the whole amount in figures, like 150000.");
     expect(readMoney("2 lakh", INR)).toEqual({ help: "Write the whole amount in figures, like 150000." });
     expect(line("500 10k run", INR)).toBe("500|10k run|2026-12-24");
     expect(line("900 crocs", INR)).toBe("900|crocs|2026-12-24");
@@ -164,6 +186,15 @@ describe("the day at the end of the line", () => {
     ["lunch 12 3 dec", "12|lunch|2026-12-03"], ["12.50 dec 3", "12.5||2026-12-03"], ["12 party 5 jan 2027", "12|party|2027-01-05"],
   ])("%s", (text, understood) => expect(line(text)).toBe(understood));
 
+  it.each([
+    ["30 groceries on monday", "30|groceries|2026-12-21"], ["uber 14 on fri", "14|uber|2026-12-18"], ["dinner 60 last night", "60|dinner|2026-12-23"], ["bus 2 3 days ago", "2|bus|2026-12-21"],
+    ["12 lunch two days ago", "12|lunch|2026-12-22"], ["40 petrol a week ago", "40|petrol|2026-12-17"], ["30 haircut on the 12th", "30|haircut|2026-12-12"], ["haircut 30 on 1st", "30|haircut|2026-12-01"],
+  ])("%s", (text, understood) => expect(line(text)).toBe(understood));
+  it("leaves a weekday or a number of the month that may be another one", () => {
+    // It is a Thursday, the 24th.
+    for (const t of ["lunch on thursday", "tickets for friday", "black friday", "train last friday", "party on the 31st"]) expect(line(`12 ${t}`), t).toBe(`12|${t}|2026-12-24`);
+  });
+
   it("stays in the text when it could mean something else", () => {
     for (const t of ["parking until 3 dec", "milk for yesterday", "cake for today", "the best of yesterday", "ticket 28 dec", "tax 31 feb", "drinks friday", "lunch 3/12", "lunch 03.12.2026", "song: jan 2025", "book the 3rd december", "pass 3 dec 25"]) {
       expect(line(`12 ${t}`), t).toBe(`12|${t}|2026-12-24`);
@@ -185,7 +216,7 @@ describe("an amount in a field of its own", () => {
   it("takes the amount and nothing else", () => {
     expect(readMoney("₹1,200", INR)).toEqual({ minor: 120000 });
     expect(readMoney(" 1200.50 ", INR)).toEqual({ minor: 120050 });
-    expect(readMoney("12 lunch", INR)).toEqual({ help: "Type the amount as a number, like 12.50." });
+    expect(readMoney("12 lunch", INR)).toEqual({ help: "Type the amount as a number, like 600." });
     expect(readMoney("", INR)).toHaveProperty("help");
     expect(readMoney("3 dec", INR)).toHaveProperty("help");
   });

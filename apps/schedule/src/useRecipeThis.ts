@@ -4,6 +4,7 @@
 //
 // An event only the person can see is a busy block with no words to every other app (agentEvents.ts) unless they let recipes
 // and routines read those. Until then its title does not leave either: a press says what to turn on.
+import { actionsHere } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import { useEffect, useState } from "preact/hooks";
 import { recipesReadPrivate } from "./agentEvents";
@@ -27,7 +28,7 @@ export function useRecipeThis(event: { id: string; title: string; onlyMe: boolea
   useEffect(() => {
     if (!wanted) return;
     let live = true;
-    void Promise.resolve().then(() => mini.cap<{ actions?: { id?: string }[] }>("actions.invoke", "list", {}))
+    void Promise.resolve().then(() => actionsHere<{ actions?: { id?: string }[] }>(mini))
       .then((r) => { if (live) setHere(!!r?.actions?.some((a) => a.id === RUN)); }).catch(() => {});
     return () => { live = false; };
   }, [wanted]);

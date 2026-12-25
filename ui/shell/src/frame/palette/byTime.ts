@@ -11,6 +11,7 @@ import { clockSaid, startOfDay } from "../../state/quickAdd";
 import type { PaletteItem } from "../../state/rank";
 import type { PaletteGroup } from "./bar";
 import { dayName } from "./glance";
+import { hiddenWords } from "./onlyYours";
 
 export const BYTIME_GROUP_KEY = "launcher:bytime";
 const PREFIX = "bytime:";
@@ -80,7 +81,7 @@ function lineOf(t: TimedHit, b: ByTime, now: number): string {
   const own = hit.kind === "event" || (hit.kind === "live" && (t.at > now || !!hit.facts?.on));
   const said = own ? hit.sub ?? "" : !Number.isFinite(t.at) ? "" : t.day ? `${t.at < startOfDay(now) ? "Was due" : "Due"} ${dayName(t.at, now, true)}` : momentSaid(t.at, now);
   const did = b.kind === "any" || (b.kind === "pdf" && !b.what) || (b.kind === "task" && b.what === "changed" && t.what === "done") ? didSaid(t) : "";
-  const rest = own ? "" : hit.kind === "task" ? (hit.sub ?? "").split(" · ").filter((p) => !p.startsWith("due ")).join(" · ")
+  const rest = own ? "" : hit.kind === "task" ? (hit.sub ?? "").split(" · ").filter((p) => !/^due /i.test(p)).join(" · ")
     // The day a session was is in its own words too.
     : hit.kind === "live" ? (hit.sub ?? "").split(" · ").filter((p) => p !== dayWords(t.at, now)).join(" · ")
     // A note's words begin with its title, which the row already says.
@@ -101,10 +102,11 @@ function calm(found: readonly TimedHit[], b: ByTime): TimedHit[] {
 
 const row = (id: string, title: string, icon: string, data: ByTimeRow, sub?: string): PaletteItem => ({ id: `${PREFIX}${id}`, kind: "view", title, ...(sub ? { sub } : {}), icon, data });
 
-/** The rows for `b`. `answer`: null while the apps are being asked. `all`: past the first ones too. `make`: a found thing as the launcher's row. */
-export function byTimeItems(b: ByTime, answer: ByTimeAnswer | null, r: ByTimeReading, all: boolean, make: (hits: readonly CrossHit[]) => PaletteItem[]): PaletteItem[] {
+/** The rows for `b`. `answer`: null while the apps are being asked. `all`: past the first ones too. `make`: a found thing as the launcher's row. `hide`: somebody else may see the screen. */
+export function byTimeItems(b: ByTime, answer: ByTimeAnswer | null, r: ByTimeReading, all: boolean, make: (hits: readonly CrossHit[]) => PaletteItem[], hide = false): PaletteItem[] {
   if (!answer) return b.quiet ? [] : [row("looking", "Looking…", "clock", { byTime: "looking" })];
-  const { found } = answer;
+  const found = hide ? answer.found.filter((t) => !t.hit.facts?.private) : answer.found, kept = answer.found.length - found.length;
+  if (!found.length && kept) return b.quiet ? [] : [row("none", hiddenWords(kept, "thing"), "clock", { byTime: "none", typed: null })];
   if (!found.length) {
     // An app that did not answer may hold some: nothing is said to be missing, and the notice names it.
     if (b.quiet || answer.failed.length) return [];
@@ -121,6 +123,12 @@ const LAST: ReadonlySet<string> = new Set(["agent", "web"]);
 /** The group leads, after an answer and an alias (`keep` groups); words with no kind come after what they name. What it lists is listed once. */
 export function placeByTime(groups: PaletteGroup[], b: ByTime | null, items: readonly PaletteItem[], now: number, keep = 0): PaletteGroup[] {
   if (!b || !items.length) return groups;
+  // A year that may be a part of a name: what has the name keeps its place, and only the others are listed for their time.
+  if (b.quiet && b.kind !== "any") {
+    const have = new Set(groups.flatMap((g) => g.items.map((i) => i.id))), others = items.filter((i) => !have.has(i.id));
+    if (others.every((i) => byTimeOf(i))) return groups;
+    if (others.length < items.length) return placeByTime(groups, b, others, now, keep);
+  }
   const ids = new Set(items.map((i) => i.id));
   const rest = groups.map((g) => ({ ...g, items: g.items.filter((i) => !ids.has(i.id)) })).filter((g) => g.items.length);
   let at = Math.min(keep, rest.length);

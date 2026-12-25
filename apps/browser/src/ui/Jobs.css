@@ -1,0 +1,44 @@
+/* Jobs from the address field (Jobs.tsx): the card under the page, and the Answers page. Tokens only. */
+.job-strip { flex: none; display: flex; align-items: flex-start; gap: var(--sp-25); padding: var(--sp-2) var(--sp-2) var(--sp-2) var(--sp-3); border-top: 1px solid var(--hair); background: var(--wash); font-size: var(--fs-body); container: job / inline-size; animation: job-in var(--dur-fast) var(--ease); }
+@keyframes job-in { from { opacity: 0; transform: translateY(6px); } }
+.job-mark { flex: none; width: 24px; height: 24px; border-radius: var(--r-round); display: grid; place-items: center; color: var(--agent-ink); background: var(--agent-wash); }
+.job-strip[data-state="done"] .job-mark { color: var(--ok-ink); background: var(--fill2); }
+.job-strip[data-state="failed"] .job-mark { color: var(--danger-ink); background: var(--fill2); }
+.job-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-1); }
+.job-strip .job-ask { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: var(--fw-semibold); line-height: 24px; }
+/* Once there is an answer it is what is read, and the question is its caption. */
+.job-strip:where([data-state="done"], [data-state="failed"]) .job-ask { font-weight: var(--fw-regular); font-size: var(--fs-sm); color: var(--muted); }
+.job-line { margin: 0; color: var(--muted); font-size: var(--fs-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.job-answer { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.5; color: var(--ink); max-width: 80ch; }
+.job-strip .job-answer { max-height: min(30vh, 240px); overflow-y: auto; }
+.job-answer[data-short] { font-size: var(--fs-lg); font-weight: var(--fw-semibold); }
+.job-was { margin-inline-start: var(--sp-2); font-size: var(--fs-sm); font-weight: var(--fw-regular); color: var(--muted); }
+.job-note { margin: 0; color: var(--muted); font-size: var(--fs-sm); }
+.job-proof { display: flex; flex-direction: column; gap: var(--sp-05); font-size: var(--fs-sm); }
+.job-proof q { color: var(--muted); overflow-wrap: anywhere; quotes: "“" "”"; }
+.job-answer:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; border-radius: var(--r-sm); }
+.job-problem { margin: 0; color: var(--ink); overflow-wrap: anywhere; }
+.job-pages { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-15); font-size: var(--fs-sm); }
+.job-page { display: inline-flex; align-items: center; gap: var(--sp-1); min-height: 24px; max-width: 220px; padding: 0 var(--sp-2) 0 var(--sp-1); border: 1px solid var(--hair); border-radius: var(--r-pill); background: var(--raised); color: var(--ink); font: inherit; cursor: pointer; }
+.job-page:hover { background: var(--hover); }
+.job-page:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.job-page > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.job-acts { flex: none; display: flex; align-items: center; gap: var(--sp-1); }
+.job-list ul { list-style-type: ""; margin: 0; padding: 0; display: flex; flex-direction: column; }
+/* What was asked and what came of it on the left; when, and what to do about it, on the right. */
+.job-item { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--sp-1) var(--sp-4); padding-block: var(--sp-3); border-block-end: 1px solid var(--hair); }
+.job-item:last-child { border-block-end: 0; }
+.job-item .job-ask { margin: 0; font-size: var(--fs-body); font-weight: var(--fw-semibold); overflow-wrap: anywhere; }
+/* A short answer is what the eye should find, so the question is its caption, as on the card. */
+.job-item:has(.job-answer[data-short]) .job-ask { font-weight: var(--fw-regular); color: var(--muted); font-size: var(--fs-sm); }
+.job-side { display: flex; flex-direction: column; align-items: flex-end; gap: var(--sp-05); max-width: 260px; font-size: var(--fs-sm); text-align: end; }
+.job-side .job-acts { margin-inline-end: calc(-1 * var(--sp-1)); }
+@media (max-width: 519px) {
+  .job-item { grid-template-columns: minmax(0, 1fr); }
+  .job-side { flex-direction: row; align-items: center; justify-content: space-between; max-width: none; text-align: start; }
+  .job-strip { flex-wrap: wrap; }
+  .job-main { flex-basis: calc(100% - var(--sp-10)); }
+  .job-strip .job-acts { flex-basis: 100%; justify-content: flex-end; }
+}
+@media (prefers-reduced-motion: reduce) { .job-strip { animation: none; } }
+@media (forced-colors: active) { .job-strip, .job-page { border: 1px solid CanvasText; } }

@@ -13,16 +13,16 @@ const mocks = vi.hoisted(() => ({
   write: vi.fn(), stat: vi.fn(), read: vi.fn(), list: vi.fn(), toast: vi.fn(), toastError: vi.fn(), watch: vi.fn(),
   settings: {} as Record<string, unknown>, heard: new Map<string, Set<(v: unknown) => void>>(), context: { workspace: "ws-a" }, kept: new Map<string, unknown>(),
   collab: undefined as unknown, shown: [] as unknown[], openers: new Set<(key: string) => unknown>(),
-  call: vi.fn(), cap: vi.fn(), did: vi.fn(),
+  call: vi.fn(), cap: vi.fn(), did: vi.fn(), gone: vi.fn(), git: undefined as unknown,
 }));
 vi.mock("../src/lang", () => ({ loadLang: async () => null }));
 vi.mock("@mini/sdk", () => ({ mini: {
   fs: mocks, context: mocks.context, handle: () => () => {}, view: {}, ui: { setTitle: () => {}, toast: mocks.toast, toastError: mocks.toastError },
   kv: { get: async (k: string) => mocks.kept.get(k) ?? null, set: async (k: string, v: unknown) => { mocks.kept.set(k, JSON.parse(JSON.stringify(v))); }, delete: async (k: string) => { mocks.kept.delete(k); } },
   get settings() { return mocks.settings; },
-  get collab() { return mocks.collab; },
+  get collab() { return mocks.collab; }, get git() { return mocks.git; },
   call: mocks.call, cap: mocks.cap,
-  shared: { did: mocks.did, show: (item: unknown) => { if (JSON.stringify(item) !== JSON.stringify(mocks.shown.at(-1) ?? null)) mocks.shown.push(item); }, onOpen: (fn: (key: string) => unknown) => { mocks.openers.add(fn); return () => { mocks.openers.delete(fn); }; } },
+  shared: { did: mocks.did, gone: mocks.gone, show: (item: unknown) => { if (JSON.stringify(item) !== JSON.stringify(mocks.shown.at(-1) ?? null)) mocks.shown.push(item); }, onOpen: (fn: (key: string) => unknown) => { mocks.openers.add(fn); return () => { mocks.openers.delete(fn); }; } },
   on: (name: string, fn: (v: unknown) => void) => { const set = mocks.heard.get(name) ?? new Set(); mocks.heard.set(name, set.add(fn)); return () => { set.delete(fn); }; },
 } }));
 
@@ -63,6 +63,20 @@ const change = async (line: number, words: string) => { await act(async () => { 
 const ask = async () => { await press(await more("Ask teammates to look…"), "Ask teammates to look"); await until(() => expect(dialog()).not.toBeNull()); };
 const comments = async () => { await press(await more("Comments"), "Comments"); await until(() => expect(panel()).not.toBeNull()); };
 
+const tick = (label: string) => [...(dialog()?.querySelectorAll("label") ?? [])].find((l) => text(l).startsWith(label))?.querySelector("input");
+const base = () => text(root.querySelector('.ed-pane [role="radio"][aria-checked="true"]'));
+/** Files keeps a copy of plan.txt from before: its diff to what is on disk. */
+const checkpoints = (before: string) => {
+  mocks.call.mockImplementation(async (id: string) => {
+    if (id === "teamboard.project.people.v1") return { people: [ADA, SAM, LEE] };
+    if (id === "files.checkpoint.list.v1") return { checkpoints: [{ id: "k1", path: "plan.txt", label: "Before" }] };
+    if (id === "files.checkpoint.diff.v1") return { diff: diffLines(before, disk["plan.txt"] ?? "").map((l) => (l.kind === "add" ? "+" : l.kind === "del" ? "-" : " ") + l.text).join("\n") };
+    throw new Error("no such action");
+  });
+};
+/** Something else writes the file, and the Editor hears of it. */
+const written = async (words: string) => { disk["plan.txt"] = words; mocks.stat.mockImplementation(async () => ({ kind: "file", size: 1, mtime: ++clock })); await act(async () => { window.dispatchEvent(new Event("focus")); for (const fn of [...(mocks.heard.get("visibility") ?? [])]) { fn(false); fn(true); } }); await settle(400); };
+let clock = 1;
 let ids = 0;
 /** A teammate's change, as their Editor would share it. */
 const theirs = (over: Partial<ChangeValue> = {}, by = SAM, k = "w:ws-a", now = PLAN.replace("line 5\n", "line five\nand more\n")) => {
@@ -79,7 +93,8 @@ beforeEach(() => {
   spaces = new Map(); rooms = []; onScope = new Set(); prepare = () => {}; scope = scopeOf("workspace");
   mocks.shown.length = 0; mocks.openers.clear(); mocks.heard.clear(); mocks.kept.clear();
   for (const f of [mocks.toast, mocks.toastError, mocks.did, mocks.write]) f.mockClear();
-  mocks.context.workspace = "ws-a"; mocks.settings = { labsComments: true };
+  mocks.context.workspace = "ws-a"; mocks.settings = { labsComments: true }; mocks.git = undefined;
+  mocks.write.mockReset().mockImplementation(async (p: string, words: string) => { disk[p.replace(/^.*\//, "")] = words; });
   mocks.call.mockReset().mockImplementation(async (id: string) => { if (id === "teamboard.project.people.v1") return { people: [ADA, SAM, LEE] }; throw new Error("no such action"); });
   mocks.cap.mockReset().mockResolvedValue({ actions: [] });
   const rel = (p: string) => p.replace(/^.*\//, "");
@@ -151,6 +166,38 @@ describe("asking", () => {
     expect(JSON.stringify([...space().entries.values()])).not.toContain("abcdef");
     expect(stored()[0]).toMatchObject({ left: 1 });
     expect(text(pane())).toContain("1 other changed part not shared");
+  });
+  it("keeps that part out of the next version too", async () => {
+    await mount(); await open("plan.txt"); await change(5, "line five"); await change(25, "api_key = abcdef1234567"); await ask();
+    await press(tick("Line 25"));
+    await pressOn("Share", dialog() ?? undefined); await until(() => expect(pane()).not.toBeNull());
+    await pressOn("Back", pane() ?? undefined); await pressOn("Edit", root); await settle(20); await change(15, "line fifteen");
+    await comments(); await press(items()[0]); await pressOn("Share version 2…", pane() ?? undefined);
+    await until(() => expect(tick("Line 15")).toBeTruthy());
+    expect([tick("Line 5")?.checked, tick("Line 15")?.checked, tick("Line 25")?.checked]).toEqual([true, true, false]);
+    expect(dialog()?.querySelector('[role="alert"]')).toBeNull();
+    await pressOn("Share", dialog() ?? undefined);
+    await until(() => expect(stored()[0]).toMatchObject({ n: 2, left: 1 }));
+    expect(JSON.stringify(looks().sent)).not.toContain("abcdef");
+  });
+  it("keeps a part out when the file is read again, and never adds one that nobody has seen", async () => {
+    checkpoints(PLAN); disk["plan.txt"] = PLAN.replace("line 5\n", "line five\n").replace("line 25\n", "not for others\n");
+    await mount(); await open("plan.txt"); await ask();
+    await until(() => expect(tick("Line 25")).toBeTruthy());
+    await press(tick("Line 25"));
+    await written(disk["plan.txt"]?.replace("line 15\n", "new in the middle\n") ?? "");
+    await until(() => expect(tick("Line 15")).toBeTruthy());
+    expect([tick("Line 5")?.checked, tick("Line 25")?.checked, tick("Line 15")?.checked]).toEqual([true, false, false]);
+    expect(text(dialog()?.querySelector('[role="alert"]'))).toBe("The change is different now. What is new in it is not chosen, so look at it again before you share it.");
+    // The one that was left out is written again: its new words are not shared either.
+    await written(disk["plan.txt"]?.replace("not for others", "still not for others") ?? "");
+    await until(() => expect(text(dialog())).toContain("Line 25 (+1 −1)line 25"));
+    expect([tick("Line 5")?.checked, tick("Line 25")?.checked]).toEqual([true, false]);
+    // What is shared is what is ticked, and shown.
+    await pressOn("Share", dialog() ?? undefined);
+    await until(() => expect(stored()).toHaveLength(1));
+    expect(stored()[0]).toMatchObject({ left: 2, from: "checkpoint" });
+    expect(JSON.stringify(looks().sent)).not.toMatch(/for others|new in the middle/);
   });
   it("refuses a change that is too big before anything is sent, and takes it with fewer parts", async () => {
     await mount(); await open("plan.txt");
@@ -242,6 +289,54 @@ describe("a teammate's change", () => {
     expect(text(pane()?.querySelector(".ed-lk-before"))).toContain("Version 1, line 6and more");
     expect(text(items()[0])).toContain("For you");
   });
+  it("keeps a comment that was being written when the next version came, off the new lines", async () => {
+    const { id, value } = theirs();
+    await mount(); await open("plan.txt"); await comments(); await press(items()[0]);
+    await press(pane()?.querySelector('[data-line="b5"]'));
+    await type(pane()?.querySelector("textarea"), "Why five?");
+    const parts = partsOf(collapse(diffLines(PLAN, PLAN.replace("line 5\n", "line V\n"))));
+    space().set(changeKey(id), { ...value, n: 2, parts }, SAM.id);
+    space().set(`m.${id}.n0000000002`, { t: "note", v: 1, n: 2, of: hashOf(parts), side: "b", line: 5, quote: "line V", text: "Roman now", by: LEE, at: Date.now() }, LEE.id);
+    await arrive();
+    const left = () => pane()?.querySelector(".ed-lk-left");
+    expect(text(left())).toBe("Not sentYour comment on line 5. This was about version 1.Why five?Put awayCopy");
+    expect(document.activeElement).toBe(pane()?.querySelector("h2"));
+    // The same number of the new version starts empty, also under a comment that is there.
+    expect(pane()?.querySelector("textarea")).toBeNull();
+    await pressOn("Reply", pane() ?? undefined);
+    expect(pane()?.querySelector("textarea")?.value).toBe("");
+    const copied = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue();
+    await pressOn("Copy", left() ?? undefined);
+    expect(copied).toHaveBeenCalledWith("Why five?");
+    expect(mocks.toast).toHaveBeenLastCalledWith("Copied what you wrote");
+    await pressOn("Put away", left() ?? undefined);
+    expect(left()).toBeNull();
+    expect(looks().sent).toEqual([]);
+  });
+  it("keeps what was being written when it is closed", async () => {
+    const { id, value } = theirs();
+    await mount(); await open("plan.txt"); await comments(); await press(items()[0]);
+    await press(pane()?.querySelector('[data-line="b5"]'));
+    await type(pane()?.querySelector("textarea"), "Why five?");
+    await pressOn("Needs changes…", pane() ?? undefined);
+    await type(pane()?.querySelector(".ed-lk-form input"), "Say it in words");
+    space().set(changeKey(id), { ...value, parts: [], closed: Date.now() }, SAM.id); await arrive();
+    expect([...(pane()?.querySelectorAll(".ed-lk-left li") ?? [])].map(text)).toEqual([
+      "Your comment on line 5. This was about version 1.Why five?Put awayCopy", "What you wrote under Needs changes. This was about version 1.Say it in wordsPut awayCopy"]);
+    expect(document.activeElement).toBe(pane()?.querySelector("h2"));
+  });
+  it("gives the keyboard back to the line when one's comment on it is deleted, or to the title", async () => {
+    const { id, value } = theirs(), note = (one: string, over: object) => space().set(`m.${id}.${one}`, { t: "note", v: 1, n: 1, of: hashOf(value.parts), side: "b", line: 6, quote: "and more", text: "Mine", by: ADA, at: Date.now(), ...over }, ADA.id);
+    note("n0000000001", {}); note("n0000000002", { of: hashOf([]), line: 5 });
+    await mount(); await open("plan.txt"); await comments(); await press(items()[0]);
+    const del = async (from: string) => { const b = button("Delete", pane()?.querySelector(from) ?? undefined); b?.focus(); expect(document.activeElement).toBe(b); await press(b); };
+    await del(".ed-lk-notes");
+    await until(() => expect((document.activeElement as HTMLElement).dataset.line).toBe("b6"));
+    // One about an earlier version: its line is not on show, whatever has its number now.
+    await del(".ed-lk-before");
+    await until(() => expect(document.activeElement).toBe(pane()?.querySelector("h2")));
+    expect(stored()[0]?.notes).toEqual([]);
+  });
   it("can be seen, and nothing said, by someone who may only look", async () => {
     prepare = (r) => { r.readOnly = true; };
     theirs();
@@ -285,6 +380,19 @@ describe("a teammate's change", () => {
     await act(async () => { for (const fn of mocks.openers) await fn("change:zzzzzzzzzz"); }); await settle();
     expect(mocks.toast).toHaveBeenLastCalledWith("That change is not here any more");
   });
+  it("waits for the connection when a link leads to one that was not seen yet", async () => {
+    prepare = (r) => { if (r.shared === space()) r.status = "offline"; };
+    await mount(); await open("plan.txt");
+    await act(async () => { for (const fn of mocks.openers) await fn("change:x999999999"); }); await arrive();
+    expect(mocks.toast.mock.calls).toEqual([["You are offline. That change opens when you are back online."]]);
+    const { value } = theirs();
+    space().set(changeKey("x999999999"), { ...value, path: "src/late.js" }, SAM.id);
+    await act(async () => { looks().setStatus("live"); });
+    await until(() => expect(text(pane()?.querySelector("h2"))).toContain("late.js"));
+    // Back online it is known that one is gone.
+    await act(async () => { looks().setStatus("offline"); for (const fn of mocks.openers) await fn("change:zzzzzzzzzz"); looks().setStatus("live"); });
+    expect(mocks.toast).toHaveBeenLastCalledWith("That change is not here any more");
+  });
   it("gives way to a file that is opened", async () => {
     theirs();
     await mount(); await open("plan.txt"); await comments(); await press(items()[0]);
@@ -320,6 +428,35 @@ describe("one's own change", () => {
     expect(root.querySelector('.tabs .tab[data-on="true"]')?.getAttribute("title")).toBe("plan.txt");
     expect(root.querySelector(".ed-pane .diff")).not.toBeNull();
   });
+  const saveIt = async () => { await pressOn("Edit", root); await settle(20); root.querySelector<HTMLElement>(".cm-content")?.blur(); await key({ key: "s", ctrlKey: true }, window); await until(() => expect(disk["plan.txt"]).toBe(editor().state.doc.toString())); await settle(20); };
+  const next = async () => { if (!panel()) await comments(); await press(items()[0]); await pressOn("Share version 2…", pane() ?? undefined); await until(() => expect(dialog()).not.toBeNull()); };
+  it("compares the next version with the checkpoint once the edits are saved", async () => {
+    await shareOne(); await pressOn("Back", pane() ?? undefined); checkpoints(PLAN);
+    await saveIt(); await next();
+    await until(() => expect(text(dialog())).toContain("2 changed lines"));
+    expect(base()).toBe("Last checkpoint");
+    expect(dialog()?.querySelector('[role="alert"]')).toBeNull();
+    await pressOn("Share", dialog() ?? undefined);
+    await until(() => expect(stored()[0]).toMatchObject({ n: 2, from: "checkpoint" }));
+  });
+  it("says that saved edits are missing where only the unsaved ones can be compared", async () => {
+    await shareOne(); await pressOn("Back", pane() ?? undefined);
+    await saveIt(); await change(20, "line twenty"); await next();
+    expect(base()).toBe("Unsaved changes");
+    expect(text(dialog())).toContain("Edits you saved since version 1 are not in it.");
+  });
+  it("compares the next version with the last commit where there is one, with edits since that are not saved", async () => {
+    mocks.settings = { labsComments: true, labsGitChanges: true };
+    const patch = () => `diff --git a/plan.txt b/plan.txt\n--- a/plan.txt\n+++ b/plan.txt\n@@ -1,30 +1,30 @@\n${diffLines(PLAN, disk["plan.txt"] ?? "").map((l) => (l.kind === "add" ? "+" : l.kind === "del" ? "-" : " ") + l.text).join("\n")}\n`;
+    const files = () => (disk["plan.txt"] === PLAN ? [] : [{ path: "plan.txt", index: ".", worktree: "M", untracked: false, conflicted: false, staged: false, unstaged: true }]);
+    mocks.git = { status: async () => ({ repo: "/w", branch: "main", head: "abc1234def", upstream: null, ahead: 0, behind: 0, files: files(), clean: !files().length }), diff: async () => ({ files: files().map((f) => ({ path: f.path, additions: 1, deletions: 1, binary: false, untracked: false })), truncated: false, patch: files().length ? patch() : "" }) };
+    await shareOne(); expect(stored()[0]?.from).toBe("saved"); await pressOn("Back", pane() ?? undefined);
+    await saveIt(); await change(20, "line twenty"); await next();
+    await until(() => expect(text(dialog())).toContain("2 changed lines"));
+    expect(base()).toBe("Last commit");
+    expect(text(dialog())).toContain("Your unsaved edits are not in it.");
+    expect(text(dialog())).not.toContain("Edits you saved");
+  });
   it("is refused as a version when another came from this person's other computer meanwhile", async () => {
     const c = await shareOne(), v = space().entries.get(changeKey(c.id))?.value as ChangeValue;
     await pressOn("Share version 2…", pane() ?? undefined);
@@ -333,12 +470,30 @@ describe("one's own change", () => {
     const c = await shareOne(), v = space().entries.get(changeKey(c.id))?.value as ChangeValue;
     says(c.id, SAM, "good", v); await arrive();
     await pressOn("Close…", pane() ?? undefined);
+    expect(text(dialog())).not.toContain("quoted");
     expect(text(dialog())).toContain("Teammates no longer see its lines.");
     await pressOn("Close it", dialog() ?? undefined);
     await until(() => expect(text(pane())).toContain("You closed this, just now. Its lines are no longer shared."));
     expect(JSON.stringify(space().entries.get(changeKey(c.id)))).not.toContain("line five");
     expect(text(pane()?.querySelector(".ed-lk-people"))).toBe("Sam ReyesLooks good");
+    const { key } = mocks.shown.filter(Boolean).at(-1) as { key: string };
+    mocks.gone.mockClear();
     await pressOn("Delete", pane() ?? undefined);
+    await pressOn("Delete", dialog() ?? undefined);
+    await until(() => expect(space().entries.size).toBe(0));
+    await until(() => expect(mocks.gone.mock.calls).toEqual([[key]]));
+    expect(pane()).toBeNull();
+  });
+  it("says that lines that were commented on stay quoted, and can be deleted while it is open", async () => {
+    const c = await shareOne(), note = { t: "note", v: 1, n: 1, of: c.of, side: "b", line: 5, quote: "line five", text: "Hm", by: SAM, at: Date.now() };
+    space().set(`m.${c.id}.n0000000001`, note, SAM.id); await arrive();
+    await pressOn("Close…", pane() ?? undefined);
+    expect(text(dialog())).toContain("Lines that were commented on stay quoted. Delete it to take those out too.");
+    await pressOn("Close it", dialog() ?? undefined);
+    await until(() => expect(text(pane())).toContain("You closed this, just now. Its lines are no longer shared, but those that were commented on stay quoted. Delete it to take those out too."));
+    act(() => render(null, root)); root.remove(); space().entries.clear();
+    await shareOne();
+    await pressOn("Delete this change", pane() ?? undefined);
     await pressOn("Delete", dialog() ?? undefined);
     await until(() => expect(space().entries.size).toBe(0));
     expect(pane()).toBeNull();

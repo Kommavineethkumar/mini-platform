@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { useState } from "preact/hooks";
 import { act } from "preact/test-utils";
-import { Choice, ChoiceGroup, RowMenu, focusSetting, Setting, SettingGroup, settingEl } from "./SettingsUi";
+import { Choice, ChoiceGroup, RowMenu, focusSetting, focusSettingSoon, Setting, SettingGroup, settingEl } from "./SettingsUi";
 import { engineOptions, mergeVoiceSettings, readVoicePrefs } from "./voiceModel";
 import { must } from "../../testSupport";
 
@@ -115,6 +115,21 @@ it("moves the keyboard to the row's control only when asked (a search pick), pas
   expect(document.activeElement).toBe(before);
   focusSetting("motion", root, { focus: true });
   expect(document.activeElement).toBe(root.querySelector(".ctl"));
+});
+
+it("after a link shows a row, Tab goes on from the row, unless the keyboard is on a control already", async () => {
+  mount(h("section", { tabIndex: -1, class: "page" }, h("button", { type: "button", class: "first" }, "First"),
+    h(SettingGroup, {}, h(Setting, { id: "motion", title: "Motion", control: h("button", { type: "button", class: "ctl" }, "Reduce") }))));
+  const row = must(settingEl("motion", root), "motion setting");
+  row.scrollIntoView = vi.fn();
+  const show = async () => { const stop = focusSettingSoon("motion", root, { every: 1 }); await vi.waitFor(() => expect(row.classList.contains("set-flash")).toBe(true)); stop(); row.classList.remove("set-flash"); };
+  root.querySelector<HTMLElement>(".page")?.focus();
+  await show();
+  expect(document.activeElement).toBe(row);
+  root.querySelector<HTMLElement>(".first")?.focus();
+  expect(row.hasAttribute("tabindex")).toBe(false);
+  await show();
+  expect(document.activeElement).toBe(root.querySelector(".first"));
 });
 
 it("draws a choice card from classes, so forced colours can mark the chosen one", () => {

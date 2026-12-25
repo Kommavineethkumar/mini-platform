@@ -51,7 +51,7 @@ was verified by those tests.
 
 1. Operator creates an org (`POST /orgs`), a workspace (`POST /orgs/{id}/workspaces`), optionally a template (apps installed on join).
 2. `POST /orgs/{id}/invites {email, role, workspaceIds}` returns a `token` **once** (lists never show it).
-3. Teammate opens Mini → Onboarding → "My org" → pastes portal URL and invite token → registers with the same email.
+3. Teammate opens the invite link, or in Mini Welcome → "Join my organisation" → "I have an invite", pastes it, sees who invited them and where to, and chooses a name and password.
    Accepting also works for an existing account (`POST /invites/accept`).
 4. Verified outcomes: membership with the invited role, workspace access, template apps listed under `installs`.
 

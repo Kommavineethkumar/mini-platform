@@ -18,27 +18,35 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 /* Bold words are the kit's semibold, not the browser's heavier bold. */
 :where(.creative-app, .mini-sheet, .mini-dialog, .mini-pop) :where(b, strong) { font-weight: var(--fw-semibold); }
 
+/* Words cut after a few lines end in "…": the kit's text-wrap: pretty on paragraphs and list rows would cut them with nothing to say so. */
+:is(.gather-flight-words, .hand-words, .bo-seat-topic, .bo-best, .bring-words, .map-text, .remix-deck-text, .card-text.clamped, .live-person-name, .park-text, .tpl-sticky, .tg-ask) { text-wrap: wrap; }
+
 /* ---------------------------------------------------------------- bar */
 /* The screens' own headers only: the kit's tabs (Your profile) draw their underline with a .bar too. */
-.creative-app header.bar { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15) var(--sp-25); padding: var(--sp-2) var(--sp-3); border-bottom: 1px solid var(--hair); }
+.creative-app header.bar { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15) var(--sp-25); padding: var(--sp-15) var(--sp-3); border-bottom: 1px solid var(--hair); background: var(--side); }
 /* The headers' own: a sketch of an app has parts called headings too. */
 .creative-app :where(header.bar) > .heading { min-width: 0; display: flex; flex-direction: column; gap: 1px; }
 .creative-app .heading h1 { font-size: var(--fs-lead); font-weight: var(--fw-semibold); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .creative-app.home .heading h1 { font-size: var(--fs-head); line-height: var(--lh-tight); }
+/* The home bar is one line, as tall as Canvas's and Schedule's: whose sessions these are stands beside the name, and goes under it
+   only where there is no room. */
+.creative-app.home > .bar > .heading { flex: 1 1 160px; flex-flow: row wrap; align-items: baseline; column-gap: var(--sp-2); }
+.creative-app.home > .bar > .heading > * { min-width: 0; overflow-wrap: anywhere; }
+.creative-app.home > .bar > .grow { display: none; }
 .creative-app .heading .muted { font-size: var(--fs-sm); }
 /* A long title gives way to the buttons beside it, at any width, instead of taking a row of its own and sending More to a third one. */
 .creative-app.session > .bar > .heading { flex: 1 1 160px; }
 .creative-app.session > .bar > .grow { display: none; }
-/* The line under the title breaks between its parts, not inside "3 cards · 2 votes". */
+/* The line under the title breaks between its parts, not inside "3 cards · 2 votes", and the dot stays at the end of the row it closes. */
 .creative-app .heading :is(.kind-item, .tally, .view-only) { white-space: nowrap; }
 /* With the sketch of the app open under the title, the buttons beside it stay on the title's line. */
 .creative-app.session > .bar:has(.screen-peek-card) { align-items: flex-start; }
 /* The title, renamed in place by people who can write; a quiet word beside it only while a change saves or failed. */
 .creative-app .title-line { display: flex; align-items: baseline; gap: var(--sp-15); min-width: 0; }
-.creative-app .title-line h1 { min-width: 0; }
-/* Its negative side margins make the h1 narrower than the button by two --sp-05, so its cap adds them back: a title that
+.creative-app .title-line h1 { min-width: 0; margin-inline: calc(-1 * var(--sp-1)); padding-inline: var(--sp-1); /* room for the title's ring, which it would clip */ }
+/* Its negative side margins make the h1 narrower than the button by two --sp-1, so its cap adds them back: a title that
    fits is never cut short. */
-.creative-app .title-button { max-width: calc(100% + 2 * var(--sp-05)); padding: 0 var(--sp-05); margin: 0 calc(-1 * var(--sp-05)); border: 0; border-radius: var(--r-sm); background: none; color: inherit; font: inherit; text-align: start; cursor: text; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; transition: background-color var(--dur-fast) var(--ease); }
+.creative-app .title-button { max-width: calc(100% + 2 * var(--sp-1)); padding: 0 var(--sp-1); margin: 0 calc(-1 * var(--sp-1)); border: 0; border-radius: var(--r-sm); background: none; color: inherit; font: inherit; text-align: start; cursor: text; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; transition: background-color var(--dur-fast) var(--ease); }
 .creative-app .title-button:hover { background: var(--sel); }
 /* Only to be read: a press opens a long title out over as many lines as it takes, and another cuts it short again. */
 .creative-app .title-button.title-read { cursor: pointer; }
@@ -84,6 +92,8 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .creative-app .creative-undo-float > .creative-undo-slot { pointer-events: auto; }
 .creative-app .creative-undo-float > * > * { margin: 0; background: var(--raised); box-shadow: var(--card-lift); }
 .creative-app .work:has(> :is(.picked-bar, .thumb-dock)) + .creative-undo-float > * { margin-bottom: calc(var(--sp-10) + var(--sp-8)); }
+/* Its words take their own width, so a short notice and its button stand on one line. */
+.creative-app .creative-undo-float .mini-banner[data-controls] > .mini-banner-text { flex-basis: auto; }
 @media (forced-colors: active) { .creative-app .creative-undo-float > * > * { outline: 1px solid CanvasText; outline-offset: -1px; } }
 /* The offline line has the same slot: its words are there from the first frame, and the board eases down for them. */
 .creative-offline { animation: creative-in var(--dur-enter) var(--ease, ease-out) both; }
@@ -94,6 +104,8 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .creative-error-slot > .creative-notice { align-self: start; }
 /* A line in the place of the slim "not started" line, which is as tall: nothing opens (topLine.ts). */
 .creative-app.session > .creative-notice-slot.in-place { animation: none; }
+/* The bar of a live session is a surface of its own: a notice above it keeps its lower edge. */
+.creative-app.session > .creative-notice-slot + .live-bar { margin-top: var(--sp-2); }
 .creative-app.session > .creative-notice-slot > .catch-up { align-self: start; animation: none; }
 /* A notice put away (Undo, Dismiss, back online): a still picture of it (slide.ts closeNotice) fades and lifts a little
    as its slot closes, in the kit's exit time, so what is below eases up. It takes no presses. */
@@ -187,7 +199,8 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .creative-app .session-open:focus-visible, .creative-app .vote:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .creative-app .session-title { display: flex; align-items: center; gap: var(--sp-15); min-width: 0; font-size: var(--fs-title); font-weight: var(--fw-semibold); line-height: var(--lh-tight); }
 .creative-app .session-title .t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.creative-app .session-meta { display: flex; align-items: center; gap: var(--sp-15); min-width: 0; color: var(--muted); font-size: var(--fs-sm); white-space: nowrap; }
+/* In a narrow pane what does not fit goes to a second line: a time cut to "Started here …" says nothing. */
+.creative-app .session-meta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-05) var(--sp-15); min-width: 0; color: var(--muted); font-size: var(--fs-sm); white-space: nowrap; }
 .creative-app .session-meta .when { overflow: hidden; text-overflow: ellipsis; }
 /* Starting within the hour: its words ("In 12 min") stand out from the later ones without a colour of their own. */
 .creative-app .session-meta .when.soon { color: var(--ink); font-weight: var(--fw-semibold); }
@@ -337,6 +350,10 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
    board makes room for it above the lane tabs instead, below), and it takes no presses. It fades with opacity only; the words say the state, so colour is never the only signal. */
 .creative-app .creative-reconnect { position: absolute; top: var(--sp-1); inset-inline: 0; z-index: 2; /* style-ok: local stacking, the pill sits over the top of the board */ width: fit-content; margin-inline: auto; display: inline-flex; align-items: center; gap: var(--sp-1); padding: var(--sp-05) var(--sp-25); border-radius: var(--r-pill); background: var(--pop); box-shadow: var(--pill-shadow); color: var(--muted); font-size: var(--fs-sm); pointer-events: none; opacity: 0; transition: opacity var(--dur-base) var(--ease); }
 .creative-app .creative-reconnect[data-shown="true"] { opacity: 1; }
+/* The lane tabs, or the lanes' names and counts, sit at the very top of the board, so "Reconnecting" or "Back online" would cover them:
+   while the pill shows, the board opens a band above them for it (easing, and closing only once the pill has faded). */
+.creative-app .work { transition: padding-top var(--dur-enter) var(--ease) var(--dur-base); }
+.creative-app .work:has(> .creative-reconnect[data-shown]) { padding-top: calc(var(--sp-3) + var(--fs-sm) * 2); transition-delay: 0s; }
 @media (prefers-reduced-motion: reduce) { .creative-app .creative-reconnect { transition: none; animation: none; } }
 :root[data-motion="reduced"] .creative-app .creative-reconnect { transition: none; animation: none; }
 /* Beside the board on a wide window, the people column opens from nothing when it is shown (a session starts, or Show
@@ -344,7 +361,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
    track at zero width for it; the list takes its full width from the first frame (no squeezed names) and is clipped to
    the opening track as it fades in from the side. Under reduced motion it is simply there. */
 @media not all and (max-width: 760px) {
-  .creative-app .work { grid-template-columns: minmax(0, 1fr) 0px; column-gap: 0; overflow-x: clip; transition: grid-template-columns var(--dur-slow) var(--ease); }
+  .creative-app .work { grid-template-columns: minmax(0, 1fr) 0px; column-gap: 0; overflow-x: clip; transition: grid-template-columns var(--dur-slow) var(--ease), padding-top var(--dur-enter) var(--ease) var(--dur-base); }
   .creative-app .work.with-people { grid-template-columns: minmax(0, 1fr) calc(288px + var(--sp-3)); }
   .creative-app .work > .people { box-sizing: border-box; width: 288px; justify-self: start; margin-inline-start: var(--sp-3); }
 }
@@ -365,6 +382,10 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
    empty icon column is not drawn and the marks line up with the menu's edge like the icons of every other menu. */
 .mini-menu[aria-label="Reactions"] .mi-ic:empty { display: none; }
 /* Forced colours drop the warm wash of a raised hand, leaving only a hairline: the pressed hand fills with Highlight. */
+/* The session's name stands right above the live bar here, so the bar does not write it again (it stays in the bar's label). */
+.creative-app .live-bar[data-phase="live"] .live-bar-title { display: none; }
+/* Nobody else can join a session on this device, so there is no hand to raise and nobody to react to. */
+.creative-app.alone .live-bar-group:has(.live-hand), .creative-app.alone .thumb-dock [aria-label="Raise hand"] { display: none; }
 @media (forced-colors: active) { .creative-app .live-bar .live-hand[aria-pressed="true"] { forced-color-adjust: none; border-color: Highlight; background: Highlight; color: HighlightText; } }
 .creative-app .react-float-line { padding: 1px var(--sp-2); border: 1px solid var(--hair); border-radius: var(--c-chip-r, var(--r-pill)); background: var(--ground); color: var(--muted); font-size: var(--fs-sm); white-space: nowrap; }
 .creative-app .lane { min-height: 0; display: flex; flex-direction: column; gap: var(--sp-2); padding: calc(var(--sp-25) + 1px); border: 0; border-radius: var(--c-card-r, var(--r-md)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); transition: background-color var(--dur-fast) var(--ease); }
@@ -433,6 +454,8 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .creative-app .card-link { border-radius: var(--r-xs); color: inherit; text-decoration: underline; text-decoration-color: var(--hair3); text-underline-offset: 2px; cursor: pointer; }
 .creative-app .card-link:hover { text-decoration-color: currentColor; }
 .creative-app .card-link:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+/* Words cut after a few lines clip what reaches past them, so the ring of a link there lies on its edge. */
+.creative-app .card-text.clamped .card-link:focus-visible { outline-offset: -2px; }
 /* A long card shows its first six lines; "Show more" under them opens the rest in place (no height animation: the
    card just grows, and the cards below slide down with the lane's reorder motion). Words, not a colour, say it. */
 .creative-app .card-text.clamped { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 6; line-clamp: 6; overflow: hidden; }
@@ -505,6 +528,8 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 /* Dragging a card (mouse or pen): it can be picked up from anywhere but its buttons. The card left behind dims; lanes
    that can take it show the drop wash, and the one under the pointer gets a dashed edge and the words "Drop here". */
 .creative-app .card[draggable="true"] { cursor: grab; }
+/* Pressed, and maybe about to be dragged (pressWords.ts): no words are picked out on the way. */
+.creative-app .card[data-pressed] { -webkit-user-select: none; user-select: none; }
 /* The card picked up is drawn lifted for the picture under the pointer (a little larger, the hover shadow, slightly see-
    through); the place it left keeps its size as a faint dashed outline, so neither lane jumps. Called off, it settles
    back in. The lane under the pointer draws a line where the card will go, gliding (transform only) if that moves. */
@@ -514,7 +539,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .creative-app .card.dragging.lifting > * { opacity: 1; transition: none; }
 @keyframes creative-back { from { opacity: .9; transform: scale(1.02); } to { opacity: 1; transform: none; } }
 .creative-app .card.back { animation: creative-card-in var(--dur-enter) var(--ease, ease-out) backwards, creative-back var(--dur-layout) var(--ease, ease-out); }
-.creative-app .lane > ul { position: relative; }
+.creative-app .lane > ul { position: relative; scroll-padding-block: var(--sp-2); /* a card reached with the keyboard shows its whole ring */ }
 .creative-app .drop-line { position: absolute; top: 0; inset-inline: 0; height: 2px; border-radius: var(--r-pill); background: var(--a-drop-edge); pointer-events: none; transition: transform var(--dur-fast) var(--ease); animation: creative-fade var(--dur-fast) var(--ease, ease-out) both; }
 @media (prefers-reduced-motion: reduce) { .creative-app .card.dragging > *, .creative-app .drop-line, .creative-app .card.back { transition: none; animation: none; } }
 :root[data-motion="reduced"] .creative-app .card.dragging > *, :root[data-motion="reduced"] .creative-app .drop-line, :root[data-motion="reduced"] .creative-app .card.back { transition: none; animation: none; }
@@ -601,6 +626,8 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
   .creative-app.session { overflow-y: auto; }
   /* What flies in from the side (a hello, a moment's paper) never gives the page a sideways scroll. */
   .creative-app.session { overflow-x: hidden; }
+  /* With few cards the page ends high up: what can be taken back is still at the foot of the pane, not over the people or a card. */
+  .creative-app .creative-undo-float { order: 1; margin-top: auto; }
   .creative-app .work, .creative-app .work.with-people { flex: none; grid-template-columns: minmax(0, 1fr); }
   .creative-app .lanes { grid-template-columns: minmax(0, 1fr); }
   .creative-app .lane > ul, .creative-app .people { overflow: visible; }
@@ -615,10 +642,6 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
   .creative-app .live-bar > :is(.live-timer, .live-hands, .live-bursts) { order: 1; }
   .creative-app .live-bar > .live-bar-note { order: 2; }
   .creative-app .live-bar > .live-bursts { flex: 1 1 0; min-width: 0; flex-wrap: nowrap; overflow: hidden; }
-  /* The lane tabs sit at the very top of the board here, so "Reconnecting" or "Back online" would cover them: while the
-     pill shows, the board opens a band above them for it (easing, and closing only once the pill has faded). */
-  .creative-app .work { transition: padding-top var(--dur-enter) var(--ease) var(--dur-base); }
-  .creative-app .work:has(> .creative-reconnect[data-shown]) { padding-top: calc(var(--sp-3) + var(--fs-sm) * 2); transition-delay: 0s; }
 }
 /* On a phone the title gives way further, so the back button, the faces and the two buttons stay on its one row. */
 @media (max-width: 480px) { .creative-app.session > .bar > .heading { flex-basis: 72px; padding-inline-end: var(--sp-1); }
@@ -712,6 +735,8 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
    brought into view (CardField scrolls the form; --bottom-inset, kit tokens.css). */
 .creative-app .lane-add { scroll-margin-bottom: var(--bottom-inset, 0px); }
 .creative-app .card-edit { scroll-margin-bottom: var(--bottom-inset, 0px); }
+/* While more of a pasted list waits, "25 cards added" shows along the bottom: room for it, so that it never lies on the button for the next ones. */
+.creative-app .lane-add[data-waits] { margin-bottom: calc(var(--sp-12) + var(--sp-2)); }
 /* ---------------------------------------------------------------- motion
    Small and quick: things arrive, lift a little under the pointer and confirm a vote. Only a live dot loops, slowly. */
 @keyframes creative-fade { from { opacity: 0; } to { opacity: 1; } }
@@ -813,6 +838,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
   .creative-app .card.on { outline: 1px solid CanvasText; outline-offset: -3px; }
   /* The Reconnecting pill floats over the board on a shadow the system drops: it keeps an edge. */
   .creative-app .creative-reconnect { outline: 1px solid CanvasText; outline-offset: -1px; }
+  .creative-app .card-filter.on { outline: 2px solid Highlight; outline-offset: -2px; }
 }
 @media (prefers-contrast: more) {
   .creative-app .kind-chip, .creative-app .lane .count, .creative-app .top-mark, .creative-app .new-mark, .creative-app .section-count { box-shadow: inset 0 0 0 1px currentColor; }
@@ -824,6 +850,10 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 /* A card's label: its icon and its word on its own wash, so colour is never the only signal. The four take token colours
    the kinds do not use for their dot. */
 .creative-app .label-chip { --l: var(--muted); --l-wash: var(--fill2); align-self: flex-start; flex: none; display: inline-flex; align-items: center; gap: var(--sp-05); padding: 0 var(--sp-15); border-radius: var(--c-chip-r, var(--r-pill)); background: var(--l-wash); color: var(--l); font-size: var(--fs-sm); font-weight: var(--fw-semibold); line-height: var(--lh); }
+/* A press on a card's label or its writer's name shows only the cards that share it. */
+.creative-app .card [data-only] { cursor: pointer; }
+.creative-app .card .by[data-only]:hover { color: var(--ink); text-decoration: underline; text-underline-offset: 2px; }
+.creative-app .card .label-chip[data-only]:hover { box-shadow: inset 0 0 0 1px currentColor; }
 .creative-app .label-chip[data-label="idea"] { --l: var(--private); --l-wash: var(--private-wash); }
 .creative-app .label-chip[data-label="question"] { --l: var(--progress-ink); --l-wash: var(--progress-wash); }
 .creative-app .label-chip[data-label="risk"] { --l: var(--warn-ink); --l-wash: var(--warn-wash); }
@@ -883,6 +913,8 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .creative-app .recap-go:active { background: var(--press); box-shadow: 0 0 0 var(--sp-1) var(--press); }
 .creative-app .recap-go-key { position: absolute; inset-block-start: 50%; inset-inline-end: 0; transform: translateY(-50%); display: inline-flex; border-radius: var(--r-sm); background: var(--ground-solid); opacity: 0; pointer-events: none; }
 .creative-app .recap-go-key:focus-within { opacity: 1; }
+/* An action item ends in its task, so its button for the keyboard stands over the face at its start. */
+.creative-app .ai-recap-item.recap-go .recap-go-key { inset-inline: 0 auto; }
 .creative-app .recap-more { font-size: var(--fs-sm); margin-top: var(--sp-1); }
 .creative-app .recap-group { animation: creative-in var(--dur-enter) var(--ease, ease-out) both; animation-delay: calc(var(--i, 0) * var(--t-stagger) * 3); }
 @media (prefers-reduced-motion: reduce) { .creative-app .recap-group, .creative-app .card > .card-top, .creative-app .vote-meter.nudged .vote-left, .creative-app .card[style*="--ri"] .vote-n > span { transition: none; animation: none; } .creative-app .vote-dot, .creative-app .lane { transition: none; } }
@@ -923,7 +955,10 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .creative-app .btn.on-tasks { min-width: 0; justify-content: flex-start; }
 .creative-app .on-tasks-words { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* Its first part is an icon, so on the baseline its words would sit above the ones beside it. */
-.creative-app .heading :is(.btn.on-tasks, .on-tasks .btn) { margin: calc(-1 * var(--sp-1)) 0 calc(-1 * var(--sp-1)) var(--sp-1); vertical-align: middle; }
+.creative-app .heading .on-tasks { vertical-align: baseline; }
+.creative-app .heading :is(.btn.on-tasks, .on-tasks .btn) { margin: calc(-1 * var(--sp-1)) 0 calc(-1 * var(--sp-1)) var(--sp-1); vertical-align: -.3em; /* its words on the line of the words before it: a button stands on its icon */ }
+/* On the title's second line the ring stays inside the button, off the words above it. */
+.creative-app .heading :is(.btn.on-tasks, .on-tasks .btn):focus-visible { outline-offset: -2px; }
 .creative-app .recap-foot .btn.on-tasks { flex: 0 1 auto; }
 /* Trail (Labs, trail.ts): the path the work came by, one quiet line under the session's title, and the same on the start sheet. */
 .creative-app .heading .session-trail { min-width: 0; max-width: 100%; }

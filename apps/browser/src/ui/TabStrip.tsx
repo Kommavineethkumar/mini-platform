@@ -6,7 +6,7 @@ import { useComputed } from "@preact/signals";
 import { Icon, IconButton, MenuGroup, MenuItem, MenuSep, formatShortcut, isApplePlatform, useListMotion, useMenuGroups, useScrollEdges, useStripRoom } from "@mini/kit";
 import { MiniApiError } from "@mini/sdk";
 import { canPlace, type Owners } from "../core/ownership";
-import { RENAME_ACTION, RENAME_GROUP_ACTION, RENAME_RESET_ACTION, SNOOZE_PICK, tabActions, type SidebarAction } from "../core/sidebar";
+import { RENAME_ACTION, RENAME_GROUP_ACTION, RENAME_RESET_ACTION, SNOOZE_CHANGE, SNOOZE_PICK, tabActions, type SidebarAction } from "../core/sidebar";
 import { SNOOZE_PRESETS } from "../core/snooze";
 import { findTab, findTabIndex, tabSummary } from "../core/tabs";
 import { tabMenuKey } from "../core/tabMenuKeys";
@@ -15,22 +15,26 @@ import { handleSidebarCommand } from "../sidebar";
 import { quietToast } from "../live";
 import { mini } from "../mini";
 import { activeTab, instanceId, tabs } from "../state";
-import { allowTabDrop, dropTab, endTabDrag, startTabDrag } from "../tabDrag";
+import { allowTabDrop, dropTab, endTabDrag, moveTabBeside, startTabDrag } from "../tabDrag";
 import { audible, engineOfTab, owners, pages, preconnectUrl, retryTabMute, setTabMuted, tabMuteStatus } from "../pages";
 import { sharing } from "../pageSharing";
 import type { Group, Tab } from "../core/types";
 import { engines, menuCtx } from "../engines/registry";
 import { activate, newTab, newTabInSplit } from "../tabActions";
 import { closeTabWithUndo } from "../closeUndo";
+import { openLinksOn } from "../groupBack";
 import { anchorBelow, Popup, SiteTile, titleOf } from "./common";
 import { askingLines } from "../askPulse";
 import { stripAsking } from "../core/askPulse";
+import { focusFell } from "./focusFell";
 import { AskEdgeButton, revealChip, useAskEdges } from "./AskEdge";
 import { RenameTabDialog } from "./RenameTabDialog";
 import { SLEEP_MARK, SLEEP_TITLE } from "../core/sleepWake";
-import { groupTabRows } from "../core/tabMenuGroups";
+import { groupTabRows, tabRowIcon } from "../core/tabMenuGroups";
 
 type StripFocusKey = "ArrowLeft" | "ArrowRight" | "Home" | "End";
+/** What Chrome and Firefox use to move a tab, and beside Ctrl+Page Up and Ctrl+Page Down, which go to the tab before and after. */
+const MOVE_TAB_KEYS = "Control+Shift+PageUp Control+Shift+PageDown";
 type StripMenu = { id: string; x: number; y: number; keyboardOpener?: HTMLElement };
 /** Option on a Mac, Alt elsewhere: the key that makes the + button open its tab in a split. */
 const ALT = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent) ? "⌥" : "Alt";
@@ -41,8 +45,8 @@ const TAB_ROOM = 192;
 const DAILY_TAB_IDS = new Set(["pause", "resume", "takeover", "home", "place", "pin", "unpin", "duplicate", "copyLink", "readLater", "unsnooze"]);
 /** The Browser's own picker of a time comes right after its short choices, only here: the sidebar's menus open the shell's. */
 function withSnoozePick(list: SidebarAction[]): SidebarAction[] {
-  const last = SNOOZE_PRESETS.at(-1)?.id;
-  return list.flatMap((a) => (a.id === `snooze:${last}` ? [a, { id: SNOOZE_PICK, label: "Pick a time or repeat…" }] : [a]));
+  const last = list.some((a) => a.id === SNOOZE_CHANGE) ? SNOOZE_CHANGE : `snooze:${SNOOZE_PRESETS.at(-1)?.id}`;
+  return list.flatMap((a) => (a.id === last ? [a, { id: SNOOZE_PICK, label: "Pick a time or repeat…" }] : [a]));
 }
 /** Mute or Unmute is a daily row only when the tab is making sound or already muted. */
 const dailyTabRow = (id: string, t: Tab, sounding: boolean) =>
@@ -206,6 +210,25 @@ export const TabStrip = memo(function TabStrip() {
     if (document.activeElement !== focusRequest.from || !currentStripTab(focusRequest.from.dataset.tabId ?? "") || !currentStripTab(focusRequest.id)) return;
     stripRef.current?.querySelector<HTMLElement>(`[data-tab-id="${CSS.escape(focusRequest.id)}"]`)?.focus();
   }, [focusRequest]);
+  // Moving a tab with the keys: what a drag does, one place at a time. The strip says where it went and the keyboard stays on it.
+  const [moved, setMoved] = useState("");
+  const movedId = useRef<string | null>(null);
+  const moveTab = useCallback((id: string, by: -1 | 1) => {
+    const t = currentStripTab(id), at = findTabIndex(shown, id), beside = shown[at + by];
+    if (!t || at < 0) return;
+    const name = t.private ? "Private tab" : titleOf(t);
+    if (!beside) { setMoved(`${name} is already ${by < 0 ? "first" : "last"}.`); return; }
+    if (!!beside.pinned !== !!t.pinned) { setMoved("Pinned tabs stay before the others."); return; }
+    movedId.current = id;
+    void moveTabBeside(id, beside.id, by > 0).then((ok) => { if (ok) setMoved(`Moved ${name} to ${at + by + 1} of ${shown.length}.`); else movedId.current = null; },
+      () => { movedId.current = null; quietToast("Browser couldn’t move that tab. Try again."); });
+  }, [shown]);
+  useLayoutEffect(() => {
+    // The moved tab can be taken out of the page and put back at its new place, which drops its focus.
+    const id = movedId.current;
+    if (id && focusFell()) stripRef.current?.querySelector<HTMLElement>(`[data-tab-id="${CSS.escape(id)}"]`)?.focus();
+  }, [shown, moved]);
+  useLayoutEffect(() => { movedId.current = null; }, [moved]); // said, so the move is over
   const onStripScroll = useCallback(() => {
     const el = stripRef.current;
     if (!el || !virtualized) return;
@@ -330,18 +353,19 @@ export const TabStrip = memo(function TabStrip() {
           const t = shown[index];
           return <Fragment key={t.id}>
             {gap(index - (mounted[i - 1] ?? -1) - 1)}
-            <TabChip tab={t} selected={t.id === cur} inTabOrder={t.id === entryId} group={t.group ? groups.get(t.group) : undefined} asking={waiting[t.id] ?? null} pos={index + 1} size={shown.length} onMenu={openMenu} onMoveFocus={moveFocus} onRename={askRename} />
+            <TabChip tab={t} selected={t.id === cur} inTabOrder={t.id === entryId} group={t.group ? groups.get(t.group) : undefined} asking={waiting[t.id] ?? null} pos={index + 1} size={shown.length} onMenu={openMenu} onMoveFocus={moveFocus} onMove={moveTab} onRename={askRename} />
           </Fragment>;
         })}
         {gap(shown.length - (mounted.at(-1) ?? -1) - 1)}
         {edges.right && <AskEdgeButton edge={edges.right} onReveal={reveal} />}
       </div>
+      <span class="sr-only" role="status">{moved}</span>
       <IconButton icon="plus" label="New tab" title={`New tab (${ALT}-click: in a split)`} onClick={(e) => (e.altKey ? newTabInSplit() : void newTab())} />
       {menu && mt && (
         <Popup label="Tab options" x={menu.x} y={menu.y} width={TAB_MENU_WIDTH} onClose={() => closeMenu(menu)}>
           {/* "Reset name" is left out of the menu, as in the sidebar's: the rename prompt offers it for a tab that has a name. "Rename group…" is the sidebar's alone for now: it needs a name. */}
           {(() => {
-            const listed = withSnoozePick(tabActions(mt, tabs.value, engines.value.length > 1 ? menuCtx(engineOfTab) : undefined, false, undefined, 0, undefined, false, true).filter((a) => a.id !== RENAME_RESET_ACTION && a.id !== RENAME_GROUP_ACTION));
+            const listed = withSnoozePick(tabActions(mt, tabs.value, engines.value.length > 1 ? menuCtx(engineOfTab) : undefined, false, undefined, 0, undefined, false, true, undefined, false, undefined, undefined, false, undefined, openLinksOn.value).filter((a) => a.id !== RENAME_RESET_ACTION && a.id !== RENAME_GROUP_ACTION));
             const close = listed.find((a) => a.id === "close");
             const all = listed.filter((a) => a.id !== "close");
             const sounding = audible.value.has(mt.id);
@@ -352,7 +376,7 @@ export const TabStrip = memo(function TabStrip() {
               const chord = mt.id === active?.id ? tabMenuKey(id, isApplePlatform()) : undefined;
               return chord ? formatShortcut(chord) : undefined;
             };
-            const row = (a: (typeof all)[number]) => <MenuItem key={a.id} danger={a.destructive} shortcut={keyOf(a.id)} onClick={() => runMenuAction(menu, a.id)}>{a.label}</MenuItem>;
+            const row = (a: (typeof all)[number]) => <MenuItem key={a.id} icon={tabRowIcon(a.id)} danger={a.destructive} shortcut={keyOf(a.id)} onClick={() => runMenuAction(menu, a.id)}>{a.label}</MenuItem>;
             const waiting = groupTabRows(rest);
             return <>
               {daily.map(row)}
@@ -363,7 +387,7 @@ export const TabStrip = memo(function TabStrip() {
                   {waiting.groups.map(({ rows, ...g }) => <MenuGroup key={g.id} {...g} groups={menuGroups}>{rows.map(row)}</MenuGroup>)}
                 </div>
                 : <MenuItem icon="more" onClick={() => { focusRevealed.current = true; setMenuMore(true); }}>More…</MenuItem>)}
-              {close && <><MenuSep /><MenuItem danger shortcut={keyOf(close.id)} onClick={() => runMenuAction(menu, close.id)}>{close.label}</MenuItem></>}
+              {close && <><MenuSep /><MenuItem icon={tabRowIcon(close.id)} danger shortcut={keyOf(close.id)} onClick={() => runMenuAction(menu, close.id)}>{close.label}</MenuItem></>}
             </>;
           })()}
         </Popup>
@@ -409,7 +433,7 @@ function useTabName(t: Tab, group: Group | undefined, asking: string | null | un
  * mouse for all of it. `pos` and `size` say where the tab stands ("2 of 5"): each tab is alone in its box, and past
  * `VIRTUAL_TAB_THRESHOLD` most of them are not on the page.
  */
-const TabChip = memo(function TabChip({ tab: t, selected, inTabOrder, group: g, asking, pos, size, onMenu, onMoveFocus, onRename }: { tab: Tab; selected: boolean; inTabOrder: boolean; group?: Group; asking?: string | null; pos: number; size: number; onMenu(m: StripMenu): void; onRename(id: string, opener?: HTMLElement): void; onMoveFocus(from: HTMLElement, key: StripFocusKey): boolean }) {
+const TabChip = memo(function TabChip({ tab: t, selected, inTabOrder, group: g, asking, pos, size, onMenu, onMoveFocus, onMove, onRename }: { tab: Tab; selected: boolean; inTabOrder: boolean; group?: Group; asking?: string | null; pos: number; size: number; onMenu(m: StripMenu): void; onRename(id: string, opener?: HTMLElement): void; onMoveFocus(from: HTMLElement, key: StripFocusKey): boolean; onMove(id: string, by: -1 | 1): void }) {
   const tabIndex = inTabOrder ? 0 : -1;
   const name = useTabName(t, g, asking);
   return (
@@ -425,11 +449,17 @@ const TabChip = memo(function TabChip({ tab: t, selected, inTabOrder, group: g, 
       }}
       onMouseDown={(e: MouseEvent) => { if (e.button === 1) e.preventDefault(); /* a wheel press closes; it must not start Windows' autoscroll (kit, tabWheelPress) */ }}
       onAuxClick={(e: MouseEvent) => { if (e.button === 1) closeStripTab(t.id); }}>
-      <div role="tab" class="br-chip-tab" data-tab-id={t.id} aria-label={name} aria-selected={selected} aria-haspopup="menu" aria-posinset={pos} aria-setsize={size} tabIndex={tabIndex}
+      <div role="tab" class="br-chip-tab" data-tab-id={t.id} aria-label={name} aria-selected={selected} aria-haspopup="menu" aria-keyshortcuts={MOVE_TAB_KEYS} aria-posinset={pos} aria-setsize={size} tabIndex={tabIndex}
         onKeyDown={(e) => {
           if (e.isComposing || e.keyCode === 229) return;
           if (e.key === "ArrowLeft" || e.key === "ArrowRight" || e.key === "Home" || e.key === "End") {
             if (!e.defaultPrevented && !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && onMoveFocus(e.currentTarget, e.key)) e.preventDefault();
+            return;
+          }
+          if (e.key === "PageUp" || e.key === "PageDown") {
+            if (e.defaultPrevented || !e.ctrlKey || !e.shiftKey || e.altKey || e.metaKey) return;
+            e.preventDefault();
+            onMove(t.id, e.key === "PageUp" ? -1 : 1);
             return;
           }
           if ((e.key === "ContextMenu" && !e.shiftKey) || (e.shiftKey && e.key === "F10")) {

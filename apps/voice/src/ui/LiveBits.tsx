@@ -1,8 +1,8 @@
 // Parts of Voice's Live view (ui/Main.tsx): the closing countdown (VOI-02) and the history rows, whose Replay, Keep and Stop sit in
 // each row's More menu (VOI-06). Everything goes through the `voice.session` calls Voice already answers (`say`, `end`, `keep`).
 import { Fragment } from "preact";
-import { useEffect, useRef, useState } from "preact/hooks";
-import { Button, Icon, IconButton, LinkButton, MenuItem, MenuSep, Pill, Popover, ago } from "@mini/kit";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { Button, Icon, IconButton, LinkButton, MenuItem, MenuSep, Pill, Popover, ago, useListMotion, useMakesRoom } from "@mini/kit";
 import { closingSeconds, type VoiceCall, type VoiceSessionState } from "@mini/sdk/voice-session";
 import { CHAT_LABEL, CLOSING_WARN_MS, COPIED, COPY_FAILED, COPY_LABEL, COPIED_START, FIX_LABEL, KEEP_LABEL, MORE_LABEL, OFTEN_KEPT, OFTEN_LABEL, PUT_BACK_FAILED, REMOVE_FAILED, REMOVE_LABEL, closingAnnouncement, historyId, mayBeCut, replayMessage, talkClock, wordsLabel } from "../core/liveBits";
 import { dayOf, findRecent, isKeptRow, RECENT_SHOWN } from "../core/recent";
@@ -140,17 +140,25 @@ export function HistoryList({ s, call, pill, onOpenAgent, onKeep, onCopy, onSend
     focusIn(row.id, ".hist-more button");
   };
   // Nothing asked yet: one plain line under the heading says what will show here (only while idle, and only when the caller asks).
+  const list = gone ? s.history.filter((h) => h.at !== gone.at) : s.history, many = list.length > RECENT_SHOWN;
+  const found = many ? findRecent(list, find) : list, finding = many && find.trim() !== "", rows = all ? found : found.slice(0, RECENT_SHOWN);
+  const wasAt = gone ? rows.filter((h) => h.at > gone.at).length : -1;
+  // A request taken out leaves with Undo in its place, and the ones under it follow; so they do when one is opened up or corrected.
+  const keys = rows.map((h) => h.id);
+  if (gone) keys.splice(wasAt, 0, "gone");
+  // "Show more" adds many at once: they come in under the ones that were there, which stay.
+  const allWas = useRef(all), last = found[RECENT_SHOWN - 1]?.id ?? "";
+  useListMotion(listEl, keys, { layout: `${whole.join()}|${fixing?.id ?? ""}|${offer ? "offer" : ""}`, still: all !== allWas.current });
+  useMakesRoom(listEl, all && !finding ? "all" : "", `:scope > [data-row="${last}"] ~ li`);
+  useLayoutEffect(() => { allWas.current = all; }, [all]);
   if (s.history.length === 0 && !gone) return empty && s.phase === "off"
     ? <><div class="hist-head"><h2 class="cap">Recent</h2></div><p class="hist-empty faint">Nothing yet. Tap the microphone to ask something, and it shows up here.</p></>
     : null;
   // The newest row of the session that is still open: each of its turns has one ("h4", then "h4.1").
   const openId = s.phase === "off" ? "" : s.history.find((h) => h.id === historyId(s.n) || h.id.startsWith(`${historyId(s.n)}.`))?.id;
-  const list = gone ? s.history.filter((h) => h.at !== gone.at) : s.history, many = list.length > RECENT_SHOWN;
-  const found = many ? findRecent(list, find) : list, finding = many && find.trim() !== "", rows = all ? found : found.slice(0, RECENT_SHOWN);
   // One heading for each day, once there is more than one. The newest day needs none while it is today.
   const now = Date.now(), days = rows.map((h) => dayOf(h.at, now)), dated = new Set(days).size > 1 || (finding && days.length > 0);
-  const wasAt = gone ? rows.filter((h) => h.at > gone.at).length : -1;
-  const removed = gone && <li key="gone" data-row="gone" class="msg-gone"><span role="status">Removed from Recent. Any chat in Agent stays.</span> <LinkButton size="inline" onClick={() => void putBack(gone)}>Undo</LinkButton></li>;
+  const removed = gone && <li key="gone" data-row="gone" data-flip-key="gone" class="msg-gone"><span role="status">Removed from Recent. Any chat in Agent stays.</span> <LinkButton size="inline" onClick={() => void putBack(gone)}>Undo</LinkButton></li>;
   const replay = async (reply: string) => {
     setMsg("Replaying…");
     const r = (await call("say", { text: reply })) as { spoken?: boolean; reason?: string } | undefined;
@@ -196,7 +204,7 @@ export function HistoryList({ s, call, pill, onOpenAgent, onKeep, onCopy, onSend
             <Fragment key={h.id}>
             {i === wasAt && removed}
             {dated && days[i] !== days[i - 1] && <li class="hist-day"><h4 class="cap">{days[i]}</h4></li>}
-            <li data-row={h.id}>
+            <li data-row={h.id} data-flip-key={h.id}>
               {inBox && fixIt ? <FixWords words={fixing.words} cut={cutShort} who={fixIt.who} onSend={fixIt.send} onClose={(sent) => stopFixing(h.id, sent)} /> : <div class="q">{h.text}{mayBeCut(h.text) && "…"}</div>}
               {h.reply && !inBox && <div class={`a faint${whole.includes(h.id) ? " whole" : ""}`}>{h.reply}</div>}
               <div class="meta">

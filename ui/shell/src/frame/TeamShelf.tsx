@@ -11,6 +11,7 @@ import { sharedViews } from "../state/sharedItems";
 import { connection, focused } from "../state/store";
 import { closeShelf, keepForTeam, keptEntry, loadShelf, moveOnShelf, placeName, rowsOf, setShelfNote, shelfIsOld, shelfOf, shelfSheet, takeOffShelf, type ShelfRow } from "../state/teamShelf";
 import { SHELF_MAX, SHELF_NOTE_MAX } from "../state/teamShelfLogic";
+import { nobodyIn } from "../state/teamSize";
 import { STOPS_FROM, useRowStops } from "../pages/common/rowStops";
 import { LookOnly } from "./LookOnly";
 import { focusFrontView } from "./focusReturn";
@@ -35,9 +36,9 @@ function Sheet({ scope }: { scope: CollabScope }) {
   useScrollEdges(body);
 
   const shelf = shelfOf(scope), rows = rowsOf(scope), shown = rows.slice(0, SHELF_MAX);
-  const canWrite = scope.capabilities.canWrite;
+  const canWrite = scope.capabilities.canWrite, nobody = nobodyIn(scope);
   const f = focused.value, front = f && sharedViews.value.get(f.id);
-  const here = canWrite && front?.scope.key === scope.key && !keptEntry(front) ? front : null;
+  const here = canWrite && !nobody && front?.scope.key === scope.key && !keptEntry(front) ? front : null;
   const keepButton = here && <Button kind={rows.length ? undefined : "primary"} size="sm" icon="bookmark" onClick={() => void keepForTeam(here)}>{`Keep ${here.title} for the team`}</Button>;
   const again = () => void loadShelf(scope);
 
@@ -61,7 +62,7 @@ function Sheet({ scope }: { scope: CollabScope }) {
             : shelf.status === "failed" ? connection.value === "online"
               ? <StatePanel kind="error" title="Mini cannot load the team shelf" message="Check the connection to your Portal, then try again." action={{ label: "Try again", onClick: again }} />
               : <StatePanel kind="offline" title="You are offline" message="The team shelf shows again when Mini is connected." action={{ label: "Try again", onClick: again }} />
-              : !canWrite ? <Empty icon="bookmark" title="Nothing on the shelf yet" sub="What your teammates keep for the team shows here." />
+              : !canWrite || nobody ? <Empty icon="bookmark" title="Nothing on the shelf yet" sub={nobody ? "Once somebody else is here, what you keep for the team shows here." : "What your teammates keep for the team shows here."} />
                 : <Empty icon="bookmark" title="Nothing on the shelf yet"
                   sub={here ? "Keep what you are working from here, and everyone can find and open it." : "Open something your team can open too, then choose Keep for the team from its View options menu."}
                   action={keepButton ?? <Button kind="primary" onClick={() => { closeShelf(); openLauncher(); }}>Choose an app</Button>} />}

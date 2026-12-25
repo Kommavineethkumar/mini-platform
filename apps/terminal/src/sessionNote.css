@@ -3,5 +3,6 @@
 .snote-head h3 { margin: 0; margin-inline-end: auto; color: var(--ink); font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
 .snote-head h3 span { color: var(--muted); font-weight: var(--fw-regular); font-variant-numeric: tabular-nums; }
 .snote-list { display: flex; flex-direction: column; gap: var(--sp-2); max-height: 24vh; margin: var(--sp-1) 0 0; padding: var(--sp-2) var(--sp-3); overflow: auto; border-radius: var(--r-md); box-shadow: inset 0 0 0 1px var(--hair); list-style: none; }
+@media (forced-colors: active) { .snote-list { border: 1px solid CanvasText; } }
 .snote-list code { padding: 0; background: transparent; font-family: var(--mono); font-size: var(--fs-sm); overflow-wrap: anywhere; }
 .sharepre.snote-text { white-space: pre-wrap; overflow-wrap: anywhere; }

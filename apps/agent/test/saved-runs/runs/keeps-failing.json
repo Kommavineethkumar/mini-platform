@@ -1,0 +1,716 @@
+{
+ "kind": "mini.agent-run-test",
+ "why": "A change that keeps failing is not sent again and again: it is turned down until something is different, and Mini ends the run when it goes in circles.",
+ "expected": {
+  "ended": {
+   "status": "stopped",
+   "reason": "no_progress"
+  },
+  "steps": [
+   {
+    "tool": "find_tools",
+    "did": "answered"
+   },
+   {
+    "tool": "find_tools",
+    "did": "answered"
+   },
+   {
+    "tool": "notes__append__v1",
+    "did": "failed"
+   },
+   {
+    "tool": "find_tools",
+    "did": "answered"
+   },
+   {
+    "tool": "files__read__v1",
+    "did": "worked"
+   },
+   {
+    "tool": "notes__append__v1",
+    "did": "turned down"
+   },
+   {
+    "tool": "files__read__v1",
+    "did": "worked"
+   },
+   {
+    "tool": "notes__append__v1",
+    "did": "turned down"
+   },
+   {
+    "tool": "files__read__v1",
+    "did": "worked"
+   },
+   {
+    "tool": "notes__append__v1",
+    "did": "turned down"
+   },
+   {
+    "tool": "files__read__v1",
+    "did": "worked"
+   },
+   {
+    "tool": "notes__append__v1",
+    "did": "turned down"
+   },
+   {
+    "tool": "files__read__v1",
+    "did": "not run"
+   },
+   {
+    "tool": "notes__append__v1",
+    "did": "not run"
+   }
+  ],
+  "told": [
+   "not sent again"
+  ]
+ },
+ "run": {
+  "kind": "mini.agent-run",
+  "version": 1,
+  "id": "run_2",
+  "prompt": "Add oat milk to my shopping list.",
+  "status": "stopped",
+  "reason": "no_progress",
+  "turns": [
+   {
+    "text": "",
+    "uses": [
+     {
+      "id": "call_1",
+      "name": "find_tools",
+      "input": {
+       "queries": [
+        "add a line to a note"
+       ]
+      }
+     }
+    ],
+    "usage": {
+     "inputTokens": 5727,
+     "outputTokens": 15
+    },
+    "ms": 10
+   },
+   {
+    "text": "",
+    "uses": [
+     {
+      "id": "call_2",
+      "name": "find_tools",
+      "input": {
+       "queries": [
+        "notes.append.v1"
+       ]
+      }
+     }
+    ],
+    "usage": {
+     "inputTokens": 7102,
+     "outputTokens": 14
+    },
+    "ms": 10
+   },
+   {
+    "text": "",
+    "uses": [
+     {
+      "id": "call_3",
+      "name": "notes__append__v1",
+      "input": {
+       "id": "n_shop",
+       "text": "- oat milk"
+      },
+      "action": "notes.append.v1",
+      "result": {
+       "status": "error",
+       "error": "This note is being changed somewhere else.",
+       "code": "conflict"
+      }
+     }
+    ],
+    "usage": {
+     "inputTokens": 7660,
+     "outputTokens": 17
+    },
+    "ms": 10
+   },
+   {
+    "text": "",
+    "uses": [
+     {
+      "id": "call_4",
+      "name": "find_tools",
+      "input": {
+       "queries": [
+        "read a file"
+       ]
+      }
+     }
+    ],
+    "usage": {
+     "inputTokens": 7777,
+     "outputTokens": 12
+    },
+    "ms": 10
+   },
+   {
+    "text": "",
+    "uses": [
+     {
+      "id": "call_5",
+      "name": "files__read__v1",
+      "input": {
+       "path": "sales/week-01.txt",
+       "maxBytes": 1000
+      },
+      "action": "files.read.v1",
+      "result": {
+       "status": "ok",
+       "output": {
+        "path": "sales/week-01.txt",
+        "size": 5345,
+        "preview": {
+         "kind": "text",
+         "size": 5345,
+         "content": "Line 1 of week 1: the shop sold the usual things and nobody complained about the queue.\nLine 2 of week 1: the shop sold the usual things and nobody complained about the queue.\nLine 3 of week 1: the shop sold the usual things and nobody complained about the queue.\nLine 4 of week 1: the shop sold the usual things and nobody complained about the queue.\nLine 5 of week 1: the shop sold the usual things and nobody complained about the queue.\nLine 6 of week 1: the shop sold the usual things and nobody complained about the queue.\nLine 7 of week 1: the shop sold the usual things and nobody complained about the queue.\nLine 8 of week 1: the shop sold the usual things and nobody complained about the queue.\nLine 9 of week 1: the shop sold the usual things and nobody complained about the queue.\nLine 10 of week 1: the shop sold the usual things and nobody complained about the queue.\nLine 11 of week 1: the shop sold the usual things and nobody complained about the queue.\nLine 12 of week 1: the shop sold the usual things and nobody complained about the queue.\nLine 13 of week 1: the shop sold the usual things and nobody complained about the queue.\nLine 14 of week 1: the shop sold the usual things and nobody complained about the queue.\nLine 15 of week 1: the shop sold the usual things and nobody complained about the queue.\nLine 16 of week 1: the shop sold the usual things and nobody complained about the queue.\nLine 17 of week 1: the shop sold the usual things and nobody complained about the queue.\nLine 18 of week 1: the shop sold the usual things and nobody complained about the queue.\nLine 19 of week 1: the shop sold the usual things and nobody complained about the queue.\nLine 20 of week 1: the shop sold the usual things and nobody complained about the queue.\nLine 21 of week 1: the shop sold the usual things and nobody complained about the queue.\nLine 22 of week 1: the shop sold the usual things and nobody complained about the queue.\nLine 23 of week 1: the shop sold the usual things and nobody complained about the queue.\nLine 24 of week 1: the shop sold the usual things and nobody complained about the queue.\nLine 25 of week 1: the shop sold the usual things and nobody complained about the queue.\nLine 26 of week 1: the shop sold the usual things and nobody complained about the queue.\nLine 27 of week 1: the shop sold the usual things and nobody complained about the queue.\nLine 28 of week 1: the shop sold the usual things and nobody complained about the queue.\nLine 29 of week 1: the shop sold the usual things and nobody complained about the queue.\nLine 30 of week 1: the shop sold the usual things and nobody complained about the queue.\nTotal for the week: 100\nLine 1 of week 1: the shop sold the usual things and nobody complained about the queue.\nLine 2 of week 1: the shop sold the usual things and nobody complained about the queue.\nLine 3 of week 1: the shop sold the usual things and nobody complained about the queue.\nLine 4 of week 1: the shop sold the usual things and nobody complained about the queue.\nLine 5 of week 1: the shop sold the usual things and nobody complained about the queue.\nLine 6 of week 1: the shop sold the usual things and nobody complained about the queue.\nLine 7 of week 1: the shop sold the usual things and nobody complained about the queue.\nLine 8 of week 1: the shop sold the usual things and nobody complained about the queue.\nLine 9 of week 1: the shop sold the usual things and nobody complained about the queue.\nLine 10 of week 1: the shop sold the usual things and nobody complained about the queue.\nLine 11 of week 1: the shop sold the usual things and nobody complained about the queue.\nLine 12 of week 1: the shop sold the usual things and nobody complained about the queue.\nLine 13 of week 1: the shop sold the usual things and nobody complained about the queue.\nLine 14 of week 1: the shop sold the usual things and nobody complained about the queue.\nLine 15 of week 1: the shop sold the usual things and nobody complained about the queue.\nLine 16 of week 1: the shop sold the usual things and nobody complained about the queue.\nLine 17 of week 1: the shop sold the usual things and nobody complained about the queue.\nLine 18 of week 1: the shop sold the usual things and nobody complained about the queue.\nLine 19 of week 1: the shop sold the usual things and nobody complained about the queue.\nLine 20 of week 1: the shop sold the usual things and nobody complained about the queue.\nLine 21 of week 1: the shop sold the usual things and nobody complained about the queue.\nLine 22 of week 1: the shop sold the usual things and nobody complained about the queue.\nLine 23 of week 1: the shop sold the usual things and nobody complained about the queue.\nLine 24 of week 1: the shop sold the usual things and nobody complained about the queue.\nLine 25 of week 1: the shop sold the usual things and nobody complained about the queue.\nLine 26 of week 1: the shop sold the usual things and nobody complained about the queue.\nLine 27 of week 1: the shop sold the usual things and nobody complained about the queue.\nLine 28 of week 1: the shop sold the usual things and nobody complained about the queue.\nLine 29 of week 1: the shop sold the usual things and nobody complained about the queue.\nLine 30 of week 1: the shop sold the usual things and nobody complained about the queue."
+        }
+       }
+      }
+     }
+    ],
+    "usage": {
+     "inputTokens": 9430,
+     "outputTokens": 19
+    },
+    "ms": 10
+   },
+   {
+    "text": "",
+    "uses": [
+     {
+      "id": "call_6",
+      "name": "notes__append__v1",
+      "input": {
+       "id": "n_shop",
+       "text": "- oat milk"
+      }
+     }
+    ],
+    "usage": {
+     "inputTokens": 11089,
+     "outputTokens": 17
+    },
+    "ms": 10
+   },
+   {
+    "text": "",
+    "uses": [
+     {
+      "id": "call_7",
+      "name": "files__read__v1",
+      "input": {
+       "path": "sales/week-02.txt",
+       "maxBytes": 1001
+      },
+      "action": "files.read.v1",
+      "result": {
+       "status": "ok",
+       "output": {
+        "path": "sales/week-02.txt",
+        "size": 5345,
+        "preview": {
+         "kind": "text",
+         "size": 5345,
+         "content": "Line 1 of week 2: the shop sold the usual things and nobody complained about the queue.\nLine 2 of week 2: the shop sold the usual things and nobody complained about the queue.\nLine 3 of week 2: the shop sold the usual things and nobody complained about the queue.\nLine 4 of week 2: the shop sold the usual things and nobody complained about the queue.\nLine 5 of week 2: the shop sold the usual things and nobody complained about the queue.\nLine 6 of week 2: the shop sold the usual things and nobody complained about the queue.\nLine 7 of week 2: the shop sold the usual things and nobody complained about the queue.\nLine 8 of week 2: the shop sold the usual things and nobody complained about the queue.\nLine 9 of week 2: the shop sold the usual things and nobody complained about the queue.\nLine 10 of week 2: the shop sold the usual things and nobody complained about the queue.\nLine 11 of week 2: the shop sold the usual things and nobody complained about the queue.\nLine 12 of week 2: the shop sold the usual things and nobody complained about the queue.\nLine 13 of week 2: the shop sold the usual things and nobody complained about the queue.\nLine 14 of week 2: the shop sold the usual things and nobody complained about the queue.\nLine 15 of week 2: the shop sold the usual things and nobody complained about the queue.\nLine 16 of week 2: the shop sold the usual things and nobody complained about the queue.\nLine 17 of week 2: the shop sold the usual things and nobody complained about the queue.\nLine 18 of week 2: the shop sold the usual things and nobody complained about the queue.\nLine 19 of week 2: the shop sold the usual things and nobody complained about the queue.\nLine 20 of week 2: the shop sold the usual things and nobody complained about the queue.\nLine 21 of week 2: the shop sold the usual things and nobody complained about the queue.\nLine 22 of week 2: the shop sold the usual things and nobody complained about the queue.\nLine 23 of week 2: the shop sold the usual things and nobody complained about the queue.\nLine 24 of week 2: the shop sold the usual things and nobody complained about the queue.\nLine 25 of week 2: the shop sold the usual things and nobody complained about the queue.\nLine 26 of week 2: the shop sold the usual things and nobody complained about the queue.\nLine 27 of week 2: the shop sold the usual things and nobody complained about the queue.\nLine 28 of week 2: the shop sold the usual things and nobody complained about the queue.\nLine 29 of week 2: the shop sold the usual things and nobody complained about the queue.\nLine 30 of week 2: the shop sold the usual things and nobody complained about the queue.\nTotal for the week: 117\nLine 1 of week 2: the shop sold the usual things and nobody complained about the queue.\nLine 2 of week 2: the shop sold the usual things and nobody complained about the queue.\nLine 3 of week 2: the shop sold the usual things and nobody complained about the queue.\nLine 4 of week 2: the shop sold the usual things and nobody complained about the queue.\nLine 5 of week 2: the shop sold the usual things and nobody complained about the queue.\nLine 6 of week 2: the shop sold the usual things and nobody complained about the queue.\nLine 7 of week 2: the shop sold the usual things and nobody complained about the queue.\nLine 8 of week 2: the shop sold the usual things and nobody complained about the queue.\nLine 9 of week 2: the shop sold the usual things and nobody complained about the queue.\nLine 10 of week 2: the shop sold the usual things and nobody complained about the queue.\nLine 11 of week 2: the shop sold the usual things and nobody complained about the queue.\nLine 12 of week 2: the shop sold the usual things and nobody complained about the queue.\nLine 13 of week 2: the shop sold the usual things and nobody complained about the queue.\nLine 14 of week 2: the shop sold the usual things and nobody complained about the queue.\nLine 15 of week 2: the shop sold the usual things and nobody complained about the queue.\nLine 16 of week 2: the shop sold the usual things and nobody complained about the queue.\nLine 17 of week 2: the shop sold the usual things and nobody complained about the queue.\nLine 18 of week 2: the shop sold the usual things and nobody complained about the queue.\nLine 19 of week 2: the shop sold the usual things and nobody complained about the queue.\nLine 20 of week 2: the shop sold the usual things and nobody complained about the queue.\nLine 21 of week 2: the shop sold the usual things and nobody complained about the queue.\nLine 22 of week 2: the shop sold the usual things and nobody complained about the queue.\nLine 23 of week 2: the shop sold the usual things and nobody complained about the queue.\nLine 24 of week 2: the shop sold the usual things and nobody complained about the queue.\nLine 25 of week 2: the shop sold the usual things and nobody complained about the queue.\nLine 26 of week 2: the shop sold the usual things and nobody complained about the queue.\nLine 27 of week 2: the shop sold the usual things and nobody complained about the queue.\nLine 28 of week 2: the shop sold the usual things and nobody complained about the queue.\nLine 29 of week 2: the shop sold the usual things and nobody complained about the queue.\nLine 30 of week 2: the shop sold the usual things and nobody complained about the queue."
+        }
+       }
+      }
+     }
+    ],
+    "usage": {
+     "inputTokens": 11211,
+     "outputTokens": 19
+    },
+    "ms": 10
+   },
+   {
+    "text": "",
+    "uses": [
+     {
+      "id": "call_8",
+      "name": "notes__append__v1",
+      "input": {
+       "id": "n_shop",
+       "text": "- oat milk"
+      }
+     }
+    ],
+    "usage": {
+     "inputTokens": 12870,
+     "outputTokens": 17
+    },
+    "ms": 10
+   },
+   {
+    "text": "",
+    "uses": [
+     {
+      "id": "call_9",
+      "name": "files__read__v1",
+      "input": {
+       "path": "sales/week-03.txt",
+       "maxBytes": 1002
+      },
+      "action": "files.read.v1",
+      "result": {
+       "status": "ok",
+       "output": {
+        "path": "sales/week-03.txt",
+        "size": 5345,
+        "preview": {
+         "kind": "text",
+         "size": 5345,
+         "content": "Line 1 of week 3: the shop sold the usual things and nobody complained about the queue.\nLine 2 of week 3: the shop sold the usual things and nobody complained about the queue.\nLine 3 of week 3: the shop sold the usual things and nobody complained about the queue.\nLine 4 of week 3: the shop sold the usual things and nobody complained about the queue.\nLine 5 of week 3: the shop sold the usual things and nobody complained about the queue.\nLine 6 of week 3: the shop sold the usual things and nobody complained about the queue.\nLine 7 of week 3: the shop sold the usual things and nobody complained about the queue.\nLine 8 of week 3: the shop sold the usual things and nobody complained about the queue.\nLine 9 of week 3: the shop sold the usual things and nobody complained about the queue.\nLine 10 of week 3: the shop sold the usual things and nobody complained about the queue.\nLine 11 of week 3: the shop sold the usual things and nobody complained about the queue.\nLine 12 of week 3: the shop sold the usual things and nobody complained about the queue.\nLine 13 of week 3: the shop sold the usual things and nobody complained about the queue.\nLine 14 of week 3: the shop sold the usual things and nobody complained about the queue.\nLine 15 of week 3: the shop sold the usual things and nobody complained about the queue.\nLine 16 of week 3: the shop sold the usual things and nobody complained about the queue.\nLine 17 of week 3: the shop sold the usual things and nobody complained about the queue.\nLine 18 of week 3: the shop sold the usual things and nobody complained about the queue.\nLine 19 of week 3: the shop sold the usual things and nobody complained about the queue.\nLine 20 of week 3: the shop sold the usual things and nobody complained about the queue.\nLine 21 of week 3: the shop sold the usual things and nobody complained about the queue.\nLine 22 of week 3: the shop sold the usual things and nobody complained about the queue.\nLine 23 of week 3: the shop sold the usual things and nobody complained about the queue.\nLine 24 of week 3: the shop sold the usual things and nobody complained about the queue.\nLine 25 of week 3: the shop sold the usual things and nobody complained about the queue.\nLine 26 of week 3: the shop sold the usual things and nobody complained about the queue.\nLine 27 of week 3: the shop sold the usual things and nobody complained about the queue.\nLine 28 of week 3: the shop sold the usual things and nobody complained about the queue.\nLine 29 of week 3: the shop sold the usual things and nobody complained about the queue.\nLine 30 of week 3: the shop sold the usual things and nobody complained about the queue.\nTotal for the week: 134\nLine 1 of week 3: the shop sold the usual things and nobody complained about the queue.\nLine 2 of week 3: the shop sold the usual things and nobody complained about the queue.\nLine 3 of week 3: the shop sold the usual things and nobody complained about the queue.\nLine 4 of week 3: the shop sold the usual things and nobody complained about the queue.\nLine 5 of week 3: the shop sold the usual things and nobody complained about the queue.\nLine 6 of week 3: the shop sold the usual things and nobody complained about the queue.\nLine 7 of week 3: the shop sold the usual things and nobody complained about the queue.\nLine 8 of week 3: the shop sold the usual things and nobody complained about the queue.\nLine 9 of week 3: the shop sold the usual things and nobody complained about the queue.\nLine 10 of week 3: the shop sold the usual things and nobody complained about the queue.\nLine 11 of week 3: the shop sold the usual things and nobody complained about the queue.\nLine 12 of week 3: the shop sold the usual things and nobody complained about the queue.\nLine 13 of week 3: the shop sold the usual things and nobody complained about the queue.\nLine 14 of week 3: the shop sold the usual things and nobody complained about the queue.\nLine 15 of week 3: the shop sold the usual things and nobody complained about the queue.\nLine 16 of week 3: the shop sold the usual things and nobody complained about the queue.\nLine 17 of week 3: the shop sold the usual things and nobody complained about the queue.\nLine 18 of week 3: the shop sold the usual things and nobody complained about the queue.\nLine 19 of week 3: the shop sold the usual things and nobody complained about the queue.\nLine 20 of week 3: the shop sold the usual things and nobody complained about the queue.\nLine 21 of week 3: the shop sold the usual things and nobody complained about the queue.\nLine 22 of week 3: the shop sold the usual things and nobody complained about the queue.\nLine 23 of week 3: the shop sold the usual things and nobody complained about the queue.\nLine 24 of week 3: the shop sold the usual things and nobody complained about the queue.\nLine 25 of week 3: the shop sold the usual things and nobody complained about the queue.\nLine 26 of week 3: the shop sold the usual things and nobody complained about the queue.\nLine 27 of week 3: the shop sold the usual things and nobody complained about the queue.\nLine 28 of week 3: the shop sold the usual things and nobody complained about the queue.\nLine 29 of week 3: the shop sold the usual things and nobody complained about the queue.\nLine 30 of week 3: the shop sold the usual things and nobody complained about the queue."
+        }
+       }
+      }
+     }
+    ],
+    "usage": {
+     "inputTokens": 12992,
+     "outputTokens": 19
+    },
+    "ms": 10
+   },
+   {
+    "text": "",
+    "uses": [
+     {
+      "id": "call_10",
+      "name": "notes__append__v1",
+      "input": {
+       "id": "n_shop",
+       "text": "- oat milk"
+      }
+     }
+    ],
+    "usage": {
+     "inputTokens": 14650,
+     "outputTokens": 17
+    },
+    "ms": 10
+   },
+   {
+    "text": "",
+    "uses": [
+     {
+      "id": "call_11",
+      "name": "files__read__v1",
+      "input": {
+       "path": "sales/week-04.txt",
+       "maxBytes": 1003
+      },
+      "action": "files.read.v1",
+      "result": {
+       "status": "ok",
+       "output": {
+        "path": "sales/week-04.txt",
+        "size": 5345,
+        "preview": {
+         "kind": "text",
+         "size": 5345,
+         "content": "Line 1 of week 4: the shop sold the usual things and nobody complained about the queue.\nLine 2 of week 4: the shop sold the usual things and nobody complained about the queue.\nLine 3 of week 4: the shop sold the usual things and nobody complained about the queue.\nLine 4 of week 4: the shop sold the usual things and nobody complained about the queue.\nLine 5 of week 4: the shop sold the usual things and nobody complained about the queue.\nLine 6 of week 4: the shop sold the usual things and nobody complained about the queue.\nLine 7 of week 4: the shop sold the usual things and nobody complained about the queue.\nLine 8 of week 4: the shop sold the usual things and nobody complained about the queue.\nLine 9 of week 4: the shop sold the usual things and nobody complained about the queue.\nLine 10 of week 4: the shop sold the usual things and nobody complained about the queue.\nLine 11 of week 4: the shop sold the usual things and nobody complained about the queue.\nLine 12 of week 4: the shop sold the usual things and nobody complained about the queue.\nLine 13 of week 4: the shop sold the usual things and nobody complained about the queue.\nLine 14 of week 4: the shop sold the usual things and nobody complained about the queue.\nLine 15 of week 4: the shop sold the usual things and nobody complained about the queue.\nLine 16 of week 4: the shop sold the usual things and nobody complained about the queue.\nLine 17 of week 4: the shop sold the usual things and nobody complained about the queue.\nLine 18 of week 4: the shop sold the usual things and nobody complained about the queue.\nLine 19 of week 4: the shop sold the usual things and nobody complained about the queue.\nLine 20 of week 4: the shop sold the usual things and nobody complained about the queue.\nLine 21 of week 4: the shop sold the usual things and nobody complained about the queue.\nLine 22 of week 4: the shop sold the usual things and nobody complained about the queue.\nLine 23 of week 4: the shop sold the usual things and nobody complained about the queue.\nLine 24 of week 4: the shop sold the usual things and nobody complained about the queue.\nLine 25 of week 4: the shop sold the usual things and nobody complained about the queue.\nLine 26 of week 4: the shop sold the usual things and nobody complained about the queue.\nLine 27 of week 4: the shop sold the usual things and nobody complained about the queue.\nLine 28 of week 4: the shop sold the usual things and nobody complained about the queue.\nLine 29 of week 4: the shop sold the usual things and nobody complained about the queue.\nLine 30 of week 4: the shop sold the usual things and nobody complained about the queue.\nTotal for the week: 151\nLine 1 of week 4: the shop sold the usual things and nobody complained about the queue.\nLine 2 of week 4: the shop sold the usual things and nobody complained about the queue.\nLine 3 of week 4: the shop sold the usual things and nobody complained about the queue.\nLine 4 of week 4: the shop sold the usual things and nobody complained about the queue.\nLine 5 of week 4: the shop sold the usual things and nobody complained about the queue.\nLine 6 of week 4: the shop sold the usual things and nobody complained about the queue.\nLine 7 of week 4: the shop sold the usual things and nobody complained about the queue.\nLine 8 of week 4: the shop sold the usual things and nobody complained about the queue.\nLine 9 of week 4: the shop sold the usual things and nobody complained about the queue.\nLine 10 of week 4: the shop sold the usual things and nobody complained about the queue.\nLine 11 of week 4: the shop sold the usual things and nobody complained about the queue.\nLine 12 of week 4: the shop sold the usual things and nobody complained about the queue.\nLine 13 of week 4: the shop sold the usual things and nobody complained about the queue.\nLine 14 of week 4: the shop sold the usual things and nobody complained about the queue.\nLine 15 of week 4: the shop sold the usual things and nobody complained about the queue.\nLine 16 of week 4: the shop sold the usual things and nobody complained about the queue.\nLine 17 of week 4: the shop sold the usual things and nobody complained about the queue.\nLine 18 of week 4: the shop sold the usual things and nobody complained about the queue.\nLine 19 of week 4: the shop sold the usual things and nobody complained about the queue.\nLine 20 of week 4: the shop sold the usual things and nobody complained about the queue.\nLine 21 of week 4: the shop sold the usual things and nobody complained about the queue.\nLine 22 of week 4: the shop sold the usual things and nobody complained about the queue.\nLine 23 of week 4: the shop sold the usual things and nobody complained about the queue.\nLine 24 of week 4: the shop sold the usual things and nobody complained about the queue.\nLine 25 of week 4: the shop sold the usual things and nobody complained about the queue.\nLine 26 of week 4: the shop sold the usual things and nobody complained about the queue.\nLine 27 of week 4: the shop sold the usual things and nobody complained about the queue.\nLine 28 of week 4: the shop sold the usual things and nobody complained about the queue.\nLine 29 of week 4: the shop sold the usual things and nobody complained about the queue.\nLine 30 of week 4: the shop sold the usual things and nobody complained about the queue."
+        }
+       }
+      }
+     }
+    ],
+    "usage": {
+     "inputTokens": 14823,
+     "outputTokens": 19
+    },
+    "ms": 10
+   },
+   {
+    "text": "",
+    "uses": [
+     {
+      "id": "call_12",
+      "name": "notes__append__v1",
+      "input": {
+       "id": "n_shop",
+       "text": "- oat milk"
+      }
+     }
+    ],
+    "usage": {
+     "inputTokens": 16482,
+     "outputTokens": 17
+    },
+    "ms": 10
+   },
+   {
+    "text": "",
+    "uses": [
+     {
+      "id": "call_13",
+      "name": "files__read__v1",
+      "input": {
+       "path": "sales/week-05.txt",
+       "maxBytes": 1004
+      },
+      "action": "files.read.v1",
+      "result": {
+       "status": "ok",
+       "output": {
+        "path": "sales/week-05.txt",
+        "size": 5345,
+        "preview": {
+         "kind": "text",
+         "size": 5345,
+         "content": "Line 1 of week 5: the shop sold the usual things and nobody complained about the queue.\nLine 2 of week 5: the shop sold the usual things and nobody complained about the queue.\nLine 3 of week 5: the shop sold the usual things and nobody complained about the queue.\nLine 4 of week 5: the shop sold the usual things and nobody complained about the queue.\nLine 5 of week 5: the shop sold the usual things and nobody complained about the queue.\nLine 6 of week 5: the shop sold the usual things and nobody complained about the queue.\nLine 7 of week 5: the shop sold the usual things and nobody complained about the queue.\nLine 8 of week 5: the shop sold the usual things and nobody complained about the queue.\nLine 9 of week 5: the shop sold the usual things and nobody complained about the queue.\nLine 10 of week 5: the shop sold the usual things and nobody complained about the queue.\nLine 11 of week 5: the shop sold the usual things and nobody complained about the queue.\nLine 12 of week 5: the shop sold the usual things and nobody complained about the queue.\nLine 13 of week 5: the shop sold the usual things and nobody complained about the queue.\nLine 14 of week 5: the shop sold the usual things and nobody complained about the queue.\nLine 15 of week 5: the shop sold the usual things and nobody complained about the queue.\nLine 16 of week 5: the shop sold the usual things and nobody complained about the queue.\nLine 17 of week 5: the shop sold the usual things and nobody complained about the queue.\nLine 18 of week 5: the shop sold the usual things and nobody complained about the queue.\nLine 19 of week 5: the shop sold the usual things and nobody complained about the queue.\nLine 20 of week 5: the shop sold the usual things and nobody complained about the queue.\nLine 21 of week 5: the shop sold the usual things and nobody complained about the queue.\nLine 22 of week 5: the shop sold the usual things and nobody complained about the queue.\nLine 23 of week 5: the shop sold the usual things and nobody complained about the queue.\nLine 24 of week 5: the shop sold the usual things and nobody complained about the queue.\nLine 25 of week 5: the shop sold the usual things and nobody complained about the queue.\nLine 26 of week 5: the shop sold the usual things and nobody complained about the queue.\nLine 27 of week 5: the shop sold the usual things and nobody complained about the queue.\nLine 28 of week 5: the shop sold the usual things and nobody complained about the queue.\nLine 29 of week 5: the shop sold the usual things and nobody complained about the queue.\nLine 30 of week 5: the shop sold the usual things and nobody complained about the queue.\nTotal for the week: 168\nLine 1 of week 5: the shop sold the usual things and nobody complained about the queue.\nLine 2 of week 5: the shop sold the usual things and nobody complained about the queue.\nLine 3 of week 5: the shop sold the usual things and nobody complained about the queue.\nLine 4 of week 5: the shop sold the usual things and nobody complained about the queue.\nLine 5 of week 5: the shop sold the usual things and nobody complained about the queue.\nLine 6 of week 5: the shop sold the usual things and nobody complained about the queue.\nLine 7 of week 5: the shop sold the usual things and nobody complained about the queue.\nLine 8 of week 5: the shop sold the usual things and nobody complained about the queue.\nLine 9 of week 5: the shop sold the usual things and nobody complained about the queue.\nLine 10 of week 5: the shop sold the usual things and nobody complained about the queue.\nLine 11 of week 5: the shop sold the usual things and nobody complained about the queue.\nLine 12 of week 5: the shop sold the usual things and nobody complained about the queue.\nLine 13 of week 5: the shop sold the usual things and nobody complained about the queue.\nLine 14 of week 5: the shop sold the usual things and nobody complained about the queue.\nLine 15 of week 5: the shop sold the usual things and nobody complained about the queue.\nLine 16 of week 5: the shop sold the usual things and nobody complained about the queue.\nLine 17 of week 5: the shop sold the usual things and nobody complained about the queue.\nLine 18 of week 5: the shop sold the usual things and nobody complained about the queue.\nLine 19 of week 5: the shop sold the usual things and nobody complained about the queue.\nLine 20 of week 5: the shop sold the usual things and nobody complained about the queue.\nLine 21 of week 5: the shop sold the usual things and nobody complained about the queue.\nLine 22 of week 5: the shop sold the usual things and nobody complained about the queue.\nLine 23 of week 5: the shop sold the usual things and nobody complained about the queue.\nLine 24 of week 5: the shop sold the usual things and nobody complained about the queue.\nLine 25 of week 5: the shop sold the usual things and nobody complained about the queue.\nLine 26 of week 5: the shop sold the usual things and nobody complained about the queue.\nLine 27 of week 5: the shop sold the usual things and nobody complained about the queue.\nLine 28 of week 5: the shop sold the usual things and nobody complained about the queue.\nLine 29 of week 5: the shop sold the usual things and nobody complained about the queue.\nLine 30 of week 5: the shop sold the usual things and nobody complained about the queue."
+        }
+       }
+      }
+     }
+    ],
+    "usage": {
+     "inputTokens": 16605,
+     "outputTokens": 19
+    },
+    "ms": 10
+   },
+   {
+    "text": "",
+    "uses": [
+     {
+      "id": "call_14",
+      "name": "notes__append__v1",
+      "input": {
+       "id": "n_shop",
+       "text": "- oat milk"
+      }
+     }
+    ],
+    "usage": {
+     "inputTokens": 18264,
+     "outputTokens": 17
+    },
+    "ms": 10
+   },
+   {
+    "text": "I couldn't add it.",
+    "uses": [],
+    "usage": {
+     "inputTokens": 18421,
+     "outputTokens": 6
+    },
+    "ms": 10
+   }
+  ],
+  "answers": [],
+  "title": "Add oat milk to my shopping list",
+  "helpers": [],
+  "startedAt": 1773306000020,
+  "endedAt": 1773306000820,
+  "model": "claude-sonnet",
+  "mode": "full",
+  "research": false,
+  "maxSteps": 80,
+  "contextWindow": 200000,
+  "with": {
+   "offered": 1101
+  },
+  "tokens": {
+   "inputTokens": 185103,
+   "outputTokens": 244
+  },
+  "cost": {
+   "usd": 0.5589689999999999,
+   "unpriced": true
+  },
+  "actions": [
+   {
+    "id": "files.read.v1",
+    "title": "Preview a workspace file",
+    "description": "Reads one file of the workspace: its text, or the rows of a csv file. A picture, a PDF, a file that is not text and one over the limit answer their kind and size with no content. Read pictures with files.picture.read.v1.",
+    "input": {
+     "type": "object",
+     "properties": {
+      "path": {
+       "type": "string",
+       "title": "File",
+       "description": "A file in the workspace, like Invoices/March.csv"
+      },
+      "maxBytes": {
+       "type": "integer"
+      },
+      "trackRecent": {
+       "type": "boolean",
+       "description": "Set false for read-only comparisons that should not appear in Recent."
+      },
+      "source": {
+       "type": "boolean",
+       "title": "Exact text",
+       "description": "Set true to get the text exactly as it was read in preview.source too, also for a csv file, to edit it and write it back."
+      }
+     },
+     "required": [
+      "path"
+     ]
+    },
+    "output": {
+     "type": "object",
+     "properties": {
+      "path": {
+       "type": "string"
+      },
+      "size": {
+       "type": "number",
+       "description": "bytes"
+      },
+      "preview": {
+       "type": "object",
+       "properties": {
+        "kind": {
+         "type": "string",
+         "enum": [
+          "text",
+          "markdown",
+          "code",
+          "json",
+          "csv",
+          "html",
+          "image",
+          "pdf",
+          "binary",
+          "oversize"
+         ]
+        },
+        "content": {
+         "type": "string",
+         "description": "the text, where there is any"
+        },
+        "rows": {
+         "type": "array",
+         "description": "a csv or tsv file's rows of cells",
+         "items": {
+          "type": "array",
+          "items": {
+           "type": "string"
+          }
+         }
+        },
+        "tree": {
+         "description": "a json file's parsed value"
+        },
+        "summary": {
+         "type": "string",
+         "description": "a line on what is not shown"
+        },
+        "outline": {
+         "type": "array",
+         "description": "a markdown file's headings",
+         "items": {
+          "type": "string"
+         }
+        },
+        "language": {
+         "type": "string"
+        },
+        "source": {
+         "type": "string",
+         "description": "the raw text of json or html"
+        },
+        "size": {
+         "type": "number",
+         "description": "bytes"
+        },
+        "hint": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "kind",
+        "size"
+       ]
+      },
+      "revision": {
+       "type": "string",
+       "description": "A mark of this text, which files.write.v1 can check. Left out when the text was not read."
+      }
+     },
+     "required": [
+      "path",
+      "size",
+      "preview"
+     ]
+    },
+    "sideEffect": "none",
+    "handler": "worker",
+    "appId": "dev.mini.files",
+    "appName": "Files",
+    "dir": "files"
+   },
+   {
+    "id": "notes.append.v1",
+    "title": "Add to a note",
+    "description": "Adds text to a note that is there already, for a log, a journal or a running list, and leaves the rest as it is. Name the note with id, or with title: the plain note with that first line, the one changed last if there are several, or a new note when there is none. With heading the text goes under that heading, which is made when missing. With heading and replace it takes the place of what is under it.",
+    "input": {
+     "type": "object",
+     "properties": {
+      "text": {
+       "type": "string",
+       "title": "What to add",
+       "description": "What to add, as plain text or Markdown"
+      },
+      "id": {
+       "type": "string",
+       "title": "The note, by its id",
+       "description": "The note to add to, by its id. Give this or the title"
+      },
+      "title": {
+       "type": "string",
+       "title": "Title of the note",
+       "maxLength": 200,
+       "description": "The title of the note to add to. Capitals and extra spaces do not matter"
+      },
+      "heading": {
+       "type": "string",
+       "title": "Under which heading",
+       "maxLength": 200,
+       "description": "The heading in the note to put the text under, without its # marks."
+      },
+      "at": {
+       "type": "string",
+       "title": "Where in the note",
+       "enum": [
+        "end",
+        "top"
+       ],
+       "description": "end adds after what is there, and is the usual. top adds under the title, or first under the heading; a heading it makes goes before the others"
+      },
+      "replace": {
+       "type": "boolean",
+       "title": "Replace what is under the heading",
+       "description": "Only with a heading. Yes (true) puts the text in place of all that is under it, for a list that is written again each time. The rest of the note stays, and the note as it was is kept in its history"
+      },
+      "once": {
+       "type": "boolean",
+       "description": "true leaves out lines the note has already, for a call that is made again"
+      },
+      "expectedWorkspace": {
+       "type": "string",
+       "description": "Reject the write if the active workspace has changed"
+      }
+     },
+     "required": [
+      "text"
+     ]
+    },
+    "output": {
+     "type": "object",
+     "properties": {
+      "id": {
+       "type": "string",
+       "description": "The note's id"
+      },
+      "created": {
+       "type": "boolean",
+       "description": "true when there was no such note and one was made"
+      },
+      "note": {
+       "type": "object",
+       "description": "The note as it is now",
+       "properties": {
+        "id": {
+         "type": "string"
+        },
+        "title": {
+         "type": "string",
+         "description": "its first line"
+        },
+        "text": {
+         "type": "string",
+         "description": "all of it, as Markdown"
+        },
+        "kind": {
+         "type": "string",
+         "enum": [
+          "note",
+          "clip",
+          "bookmark",
+          "transcript",
+          "recipe",
+          "notebook"
+         ]
+        },
+        "pinned": {
+         "type": "boolean"
+        },
+        "createdAt": {
+         "type": "number",
+         "description": "ms time"
+        },
+        "updatedAt": {
+         "type": "number",
+         "description": "ms time"
+        },
+        "agentAccess": {
+         "type": "string",
+         "description": "read when agents and apps may not change it. Left out otherwise"
+        }
+       },
+       "required": [
+        "id",
+        "title",
+        "text",
+        "kind",
+        "pinned",
+        "createdAt",
+        "updatedAt"
+       ]
+      },
+      "undo": {
+       "type": "object",
+       "description": "How to take this change back: one of Notes' own actions and its input, with what it does in a line. Mini's bar offers it on the person's press. After an add it takes out only the lines that were added; a new note goes to Trash. Left out after a replace when no earlier version was kept.",
+       "properties": {
+        "action": {
+         "type": "string"
+        },
+        "input": {
+         "type": "object"
+        },
+        "title": {
+         "type": "string"
+        }
+       }
+      }
+     },
+     "required": [
+      "id",
+      "created",
+      "note"
+     ]
+    },
+    "sideEffect": "local",
+    "handler": "worker",
+    "preview": {
+     "kind": "text",
+     "template": "Adds to a note: “{text}”"
+    },
+    "appId": "dev.mini.notes",
+    "appName": "Notes",
+    "dir": "notes"
+   }
+  ],
+  "hidden": 0,
+  "gaps": [
+   "Of the tools it could look for, only the ones it used are there."
+  ]
+ }
+}

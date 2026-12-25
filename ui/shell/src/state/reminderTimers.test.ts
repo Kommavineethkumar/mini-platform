@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 // A reminder that is close counts down in the top bar: which ones, what the entry says, and what its buttons do.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { signal } from "@preact/signals";
 import type { MiniEvent } from "@mini/types";
 import { emptyActivities } from "@mini/sdk/activities";
 import { api } from "../api/client";
@@ -8,7 +9,9 @@ import { presenting } from "./audience";
 import { activityState, buildPresented, routeAct, sweepNow, withoutShellActivities, type RouteEnv } from "./islandActivities";
 import { canStartTimers, readReminderTimers, timerKeys, wireReminderTimers } from "./reminderTimers";
 import { ADD_MS, NEAR_MS, TIMERS_MAX, TIMER_OWNER, nearTimers, nextLook, readTimers, remindersChanged, timerActivity, type Timer } from "./reminderTimersModel";
-import { apps, eventTaps, layout, toasts } from "./store";
+import { dealtWith, forgetAnswered, noteWentOff, waitsAgain, wentOff } from "./reminderWent";
+import { startStopwatch, stopwatch } from "./stopwatch";
+import { apps, contexts, eventTaps, layout, toasts } from "./store";
 
 const MIN = 60_000, T0 = 1_800_000_000_000;
 const t = (id: string, at: number, text = id): Timer => ({ id, at, text });
@@ -48,6 +51,131 @@ describe("which reminders count down", () => {
     expect(remindersChanged(ev("platform.reminder.fire.v1"))).toBe(true);
     expect(remindersChanged(ev("platform.reminder.list.v1"))).toBe(false);
     expect(remindersChanged({ type: "apps.changed" } as MiniEvent)).toBe(false);
+  });
+});
+
+describe("timers of their own", () => {
+  const list = { reminders: [{ id: "p", text: "Pasta", when: "Once", nextAt: T0 + 90 * MIN, timer: 90 }, { id: "e", text: "Eggs", when: "Once", nextAt: null, timer: 6, leftMs: 2 * MIN }, { id: "m", text: "Call mum", when: "Once", nextAt: T0 + 90 * MIN }] };
+  it("a timer shows from its start and while it is paused, a reminder in its last hour", () => {
+    const all = readTimers(list);
+    expect(nearTimers(all, T0, new Map()).map((x) => x.id)).toEqual(["p", "e"]);
+    expect(timerActivity(all.find((x) => x.id === "p") as Timer, T0, false).activity).toMatchObject({ title: "Pasta", endsAt: T0 + 90 * MIN, actions: [{ label: "Pause" }, { label: "Add a minute" }, { label: "Stop" }] });
+    const held = timerActivity(all.find((x) => x.id === "e") as Timer, T0, false).activity;
+    expect(held).toMatchObject({ subtitle: "Paused", compact: { text: "2:00" }, actions: [{ label: "Resume" }, {}, {}] });
+    expect(held).not.toHaveProperty("endsAt");
+    // Nothing is waited for while all are paused.
+    expect(nextLook(all.filter((x) => x.left !== undefined), T0)).toBeNull();
+  });
+});
+
+describe("with a Platform tools that keeps timers", () => {
+  const IDS = ["platform.reminder.done.v1", "platform.reminder.restore.v1", "platform.timer.start.v1", "platform.timer.change.v1", "platform.stopwatch.set.v1"];
+  const calls: { action: string; input: unknown; context?: { workspace: string } }[] = [];
+  const env = { command: vi.fn() } as unknown as RouteEnv;
+  const wait = (ms: number) => vi.advanceTimersByTimeAsync(ms);
+  let kept: Record<string, Record<string, unknown>>;
+  const entry = (id: string) => activityState.value.items[`core.timer/${id}`];
+  const go = (workspace: string) => { contexts.value = { active: { workspace } } as never; };
+  const last = (action: string) => calls.filter((c) => c.action === action).at(-1);
+  beforeEach(() => {
+    vi.useFakeTimers(); vi.setSystemTime(T0); localStorage.clear();
+    calls.length = 0; wentOff.value = []; forgetAnswered(); stopwatch.value = null;
+    kept = { a: { reminders: [{ id: "p", text: "Pasta", when: "Once", nextAt: T0 + 9 * MIN, timer: 9 }] }, b: { reminders: [] } };
+    apps.value = [{ id: "dev.mini.platform", enabled: true, scope: { kind: "local" }, manifest: { name: "Platform tools", capabilities: [], actions: IDS.map((id) => ({ id })) } }] as never;
+    activityState.value = emptyActivities(); go("a");
+    vi.spyOn(api, "invoke").mockImplementation(async (r) => {
+      const c = r as unknown as (typeof calls)[number];
+      calls.push(c);
+      return { status: "ok", invocation: "i", output: c.action.includes(".list.") ? kept[c.context?.workspace ?? contexts.peek()?.active?.workspace ?? "a"] : {} } as never;
+    });
+    wireReminderTimers();
+  });
+  afterEach(async () => { kept = { a: {}, b: {} }; go("a"); localStorage.clear(); await readReminderTimers(); contexts.value = null as never; wentOff.value = []; stopwatch.value = null; toasts.value = []; vi.restoreAllMocks(); vi.useRealTimers(); });
+
+  it("pauses, adds a minute and starts through the app's own actions", async () => {
+    await readReminderTimers();
+    routeAct(env, "action", "core.timer/p", "pause"); routeAct(env, "action", "core.timer/p", "minute"); routeAct(env, "action", "core.timer/@new", "25");
+    await wait(0);
+    expect(calls.filter((c) => /timer\./.test(c.action)).map((c) => c.input)).toEqual([{ id: "p", do: "pause" }, { id: "p", do: "add", minutes: 1 }, { minutes: 25 }]);
+  });
+
+  it("goes on counting when another workspace comes to the front, also after a reload, and is asked for where it is", async () => {
+    await readReminderTimers();
+    go("b"); await wait(200);
+    expect(entry("p")).toMatchObject({ title: "Pasta" });
+    routeAct(env, "action", "core.timer/p", "cancel"); await wait(0);
+    expect(last("platform.reminder.remove.v1")).toMatchObject({ input: { id: "p" }, context: { workspace: "a" } });
+    await wait(9 * MIN);
+    expect(last("platform.reminder.fire.v1")).toMatchObject({ input: { id: "p", due: true }, context: { workspace: "a" } });
+    kept.a = { reminders: [] };
+    await readReminderTimers();
+    expect(localStorage.getItem("mini.timers.where")).toBeNull();
+  });
+
+  it("a computer that slept past the end says so within a minute of waking", async () => {
+    await readReminderTimers();
+    vi.setSystemTime(T0 + 9 * MIN + 5_000); // the clock went on, the page's own timers did not
+    await wait(60_000);
+    expect(last("platform.reminder.fire.v1")).toMatchObject({ input: { id: "p" } });
+  });
+
+  it("one missed for longer than the host looks back is brought up, once", async () => {
+    kept.a = { reminders: [{ id: "old", text: "Bins", when: "Every day", nextAt: T0 - 30 * 60 * MIN }, { id: "late", text: "Late", when: "Once", nextAt: T0 - 60 * MIN }] };
+    await readReminderTimers(); await readReminderTimers();
+    expect(calls.filter((c) => c.action.includes(".fire.")).map((c) => c.input)).toEqual([{ id: "old", due: true }]);
+  });
+
+  it("done in one place is done in all: the app's list and what this window waits with stay the same", async () => {
+    const came = [{ id: "mum", text: "Call mum", at: T0 - MIN }];
+    kept.a = { reminders: [], came };
+    await readReminderTimers();
+    expect(wentOff.value).toEqual([{ id: "mum", text: "Call mum", at: T0 - MIN }]); // as after a reload
+    kept.a = { reminders: [] }; // ticked in the widget
+    await readReminderTimers();
+    expect(wentOff.value).toEqual([]);
+    kept.a = { reminders: [], came };
+    await readReminderTimers();
+    const w = wentOff.value[0]; if (w) dealtWith(w);
+    expect(last("platform.reminder.done.v1")?.input).toEqual({ id: "mum" });
+    await readReminderTimers(); // the app has not said so yet
+    expect(wentOff.value).toEqual([]);
+    if (w) waitsAgain(w);
+    expect(last("platform.reminder.restore.v1")?.input).toEqual({ id: "mum", came: came[0] });
+    expect(wentOff.value).toHaveLength(1);
+  });
+
+  it("a notice read before the list came is told to the app, and a notice goes when its reminder is done elsewhere", async () => {
+    const notices = signal<{ id: number }[]>([{ id: 7 }]), away = vi.fn();
+    noteWentOff({ text: "Call mum" }, 7, notices, T0, away);
+    notices.value = [];
+    await wait(0);
+    kept.a = { reminders: [], came: [{ id: "mum", text: "Call mum", at: T0 }] };
+    await readReminderTimers();
+    expect([last("platform.reminder.done.v1")?.input, wentOff.value]).toEqual([{ id: "mum" }, []]);
+    kept.a = { reminders: [], came: [{ id: "tea", text: "Tea", at: T0 }] };
+    const second = signal<{ id: number }[]>([{ id: 8 }]);
+    noteWentOff({ text: "Tea" }, 8, second, T0, away);
+    await readReminderTimers();
+    expect(away).not.toHaveBeenCalled();
+    kept.a = { reminders: [] };
+    await readReminderTimers(); await wait(0);
+    expect(away).toHaveBeenCalledExactlyOnceWith(8);
+  });
+
+  it("the stopwatch is the widget's too: the one changed last counts, and a new workspace gets it", async () => {
+    startStopwatch();
+    expect(last("platform.stopwatch.set.v1")?.input).toEqual({ state: { on: true, from: T0, kept: 0, laps: [], set: T0 } });
+    kept.a = { reminders: [], stopwatch: { on: true, from: null, kept: 4_000, laps: [], set: T0 + 4_000 } }; // paused in the widget
+    await readReminderTimers();
+    expect(stopwatch.value).toEqual({ from: null, kept: 4_000, laps: [] });
+    const before = calls.length;
+    await readReminderTimers();
+    expect(calls.slice(before).map((c) => c.action)).toEqual(["platform.reminder.list.v1"]);
+    go("b"); await wait(200);
+    expect(last("platform.stopwatch.set.v1")?.input).toMatchObject({ state: { kept: 4_000, set: T0 + 4_000 } });
+    kept.b = { reminders: [], stopwatch: { on: false, from: null, kept: 0, laps: [], set: T0 + 9_000 } };
+    await readReminderTimers();
+    expect(stopwatch.value).toBeNull();
   });
 });
 

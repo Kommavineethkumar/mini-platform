@@ -61,6 +61,11 @@ button.idisc-dec:focus-visible { outline: 2px solid var(--focus-ring); outline-o
 /* Someone wrote while the reader was further up: a button at the foot takes them down. */
 .btn.idisc-new { position: absolute; left: 50%; bottom: var(--sp-2); translate: -50% 0; box-shadow: var(--pop-shadow); animation: mini-fade var(--dur-fast) var(--ease); }
 
+/* Not sent yet: between the comments and the box, as quiet as a draft. */
+.idisc-wait { flex: none; max-height: 40%; overflow-y: auto; margin: 0; padding: var(--sp-2) var(--sp-3); border-top: 1px solid var(--hair-0); list-style: none; display: flex; flex-direction: column; gap: var(--sp-3); }
+.idisc-wait .idisc-text { margin: 0; color: var(--ink2); }
+.idisc-wait .idisc-made { margin-top: var(--sp-05); }
+
 /* Writing, and handing over in its place. */
 .idisc-foot { flex: none; display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-2) var(--sp-3) var(--sp-3); border-top: 1px solid var(--hair-0); }
 .idisc-write { position: relative; }
@@ -82,24 +87,10 @@ button.idisc-dec:focus-visible { outline: 2px solid var(--focus-ring); outline-o
 
 /* A question: its answers one under the other, each with a quiet bar behind its words, how many picked it, and a tick on one's own. */
 .idisc-q { display: flex; flex-direction: column; gap: var(--sp-1); }
-.idisc-q ul { display: flex; flex-direction: column; gap: var(--sp-1); margin: var(--sp-1) 0 0; padding: 0; list-style: none; }
-.idisc-ans { position: relative; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--sp-2); width: 100%; min-height: var(--hit-sm); box-sizing: border-box; padding: var(--sp-1) var(--sp-2); border: 1px solid var(--hair2); border-radius: var(--r-md); background: transparent; color: var(--ink); font: inherit; font-size: var(--fs-sm); text-align: start; overflow: hidden; overflow-wrap: anywhere; cursor: default; }
-button.idisc-ans { transition: border-color var(--dur-fast) var(--ease); }
-button.idisc-ans:hover { border-color: var(--hair3); }
-button.idisc-ans[aria-pressed="true"] { border-color: var(--ink2); font-weight: var(--fw-medium); }
-button.idisc-ans:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
-.idisc-ans-bar { position: absolute; inset: 0; background: var(--fill2); transform: scaleX(var(--share, 0)); transform-origin: left; transition: transform var(--dur-fast) var(--ease); }
-.idisc-ans-bar:dir(rtl) { transform-origin: right; }
-:root[data-motion="reduced"] .idisc-ans-bar { transition: none; }
-@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .idisc-ans-bar { transition: none; } }
-/* Positioned, so that the words are drawn over the bar that comes before them. */
-.idisc-ans > :not(.idisc-ans-bar) { position: relative; }
-.idisc-ans-t { flex: 1; min-width: 0; }
-.idisc-ans-n { flex: none; display: inline-flex; align-items: center; gap: var(--sp-1); color: var(--ink2); font-variant-numeric: tabular-nums; }
-.idisc-ans-w { flex-basis: 100%; color: var(--ink2); }
 .idisc-decs > .btn { margin-inline-start: var(--sp-4); }
 .idisc-q > .btn { align-self: flex-start; }
-.idisc-answers { display: flex; flex-direction: column; gap: var(--sp-1); }
+.idisc-qb { display: flex; flex-wrap: wrap; gap: var(--sp-1); }
+.idisc-qb:empty { display: none; }
 
 /* The list of a workspace's discussions. */
 .idisc-decw { color: var(--ink); }

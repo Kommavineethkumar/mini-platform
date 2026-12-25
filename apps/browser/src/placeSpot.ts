@@ -91,7 +91,7 @@ export function createPlaceSpots(deps: PlaceSpotDeps) {
     if (!placeId && !expectedSpot) return null;
     let moved: boolean | null = null;
     for (let i = 0; i < tries.length; i++) {
-      await deps.wait(i === 0 ? tries[0]! : tries[i]! - tries[i - 1]!);
+      await deps.wait(i === 0 ? tries[0] : tries[i] - tries[i - 1]);
       const t = tab(tabId);
       if (!t?.home || !samePlace(t.url, place) || (expectedSpot && !matchesPrimarySpot(t, expectedSpot))) return null;
       let raw: unknown;

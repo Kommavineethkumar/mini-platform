@@ -49,7 +49,7 @@ export async function settleOwnedPacketCheck(
 }
 
 export async function finishOwnedPacketCheck(host: Host, scope: PacketCheckScope, expected: OwnedPacketCheck, current: () => boolean) {
-  if (isManagedPacketId(expected.address.submissionId)) throw new Error("Use the managed packet outcome check.");
+  if (isManagedPacketId(expected.address.submissionId)) throw new Error("Use the managed pack outcome check.");
   const result = await settleOwnedPacketCheck(host, scope, expected, current, "check");
   if (result.state !== "published") throw changed();
   return result.receipt;

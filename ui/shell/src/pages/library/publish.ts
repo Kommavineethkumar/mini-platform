@@ -7,7 +7,7 @@ export function publishOutcome(res: unknown): PublishOutcome {
   const s = String(listing.status ?? r.status ?? "").toLowerCase();
   if (s === "approved") return { status: "approved", text: "Approved. It is now in the catalog for that scope." };
   if (s === "pending") return { status: "pending", text: "Sent for approval. It appears in the catalog once an approver accepts it." };
-  if (s === "rejected" || s === "blocked") return { status: "rejected", text: "An approver declined it." + (listing.note ? ` ${String(listing.note)}` : "") };
+  if (s === "rejected" || s === "blocked") return { status: "rejected", text: `An approver declined it.${listing.note ? ` ${String(listing.note)}` : ""}` };
   return { status: "unknown", text: "Portal did not confirm the status. Check My listings before trying to publish again." };
 }
 
@@ -19,7 +19,7 @@ export interface ListingRow { id: string; packageId: string; name: string; versi
 export const LISTING_CHIPS: { value: ListingStatus; label: string }[] = [
   { value: "pending", label: "Pending" }, { value: "approved", label: "Approved" }, { value: "rejected", label: "Sent back" }, { value: "withdrawn", label: "Withdrawn" },
 ];
-export const listingStatusLabel = (s: string): string => LISTING_CHIPS.find((c) => c.value === s)?.label ?? (s ? s[0]!.toUpperCase() + s.slice(1) : "Unknown");
+export const listingStatusLabel = (s: string): string => LISTING_CHIPS.find((c) => c.value === s)?.label ?? (s ? s[0].toUpperCase() + s.slice(1) : "Unknown");
 
 export function listingCounts(rows: { status: string }[]): Record<ListingStatus, number> {
   const n = (s: string) => rows.filter((r) => r.status === s).length;

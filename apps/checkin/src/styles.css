@@ -1,5 +1,8 @@
+/* What the keyboard goes to stops short of the window's edge, so its ring is whole. */
+html { scroll-padding-block: var(--sp-4); }
 body { margin: 0; background-color: var(--ground); background-image: none; font-family: var(--font); color: var(--ink); -webkit-font-smoothing: antialiased; }
-.page { padding: var(--sp-4) var(--sp-5) 28px; max-width: 720px; margin: 0 auto; min-width: 0; overflow-wrap: anywhere; }
+/* The same edges as People and Keep in touch, at every width. */
+.page { box-sizing: border-box; padding: var(--sp-4) var(--sp-4) 28px; max-width: 720px; margin: 0 auto; min-width: 0; overflow-wrap: anywhere; }
 .page.in-shell { padding-top: var(--sp-3); }
 h1 { font-family: var(--font-display, var(--font)); font-size: var(--fs-head); font-weight: var(--fw-semibold); line-height: var(--lh-tight); letter-spacing: var(--track-head); margin: 0 0 var(--sp-35); }
 h2 { font-size: var(--fs-title); font-weight: var(--fw-semibold); line-height: var(--lh-tight); letter-spacing: var(--track-title); margin: var(--sp-25) 0 0; color: var(--ink); }
@@ -22,6 +25,8 @@ h2 { font-size: var(--fs-title); font-weight: var(--fw-semibold); line-height: v
 /* A button or the readiness pill keeps its own width instead of stretching across the column. */
 .stack > .btn, .stack > h2 + span { align-self: flex-start; }
 .actions { display: flex; flex-wrap: wrap; align-items: end; gap: var(--sp-2); }
+/* Under a problem, the way on stands beside its words. */
+.actions:has(> .mini-error-note, > p) { align-items: center; }
 
 .composer {
   padding: var(--sp-4);
@@ -35,9 +40,10 @@ h2 { font-size: var(--fs-title); font-weight: var(--fw-semibold); line-height: v
 }
 /* A box to type a name in takes the room that its button leaves. */
 .actions > div:has(> div > input.inp) { flex: 1 1 calc(200px * var(--text-scale)); }
-/* Health at the start, Post at the end. The word count comes after Health, so nothing moves when the first word is typed. */
-.composer-foot > .post-hint { order: 2; font-size: var(--fs-sm); margin-inline-start: auto; }
-.composer-foot > .post-checkin { order: 3; }
+/* Health at the start, Post at the end with its key beside it: with large text the two go to the next line together. The word count comes after Health, so nothing moves when the first word is typed. */
+.post-end { order: 2; display: flex; align-items: center; gap: var(--sp-2); min-height: var(--hit); margin-inline-start: auto; }
+.post-end > .post-hint { display: inline-flex; align-items: center; gap: var(--sp-1); font-size: var(--fs-sm); }
+.post-end > .post-checkin { order: 1; }
 /* The word count and the key hint sit on the button's middle, not on its bottom edge. */
 .composer-foot > span { order: 1; display: inline-flex; align-items: center; gap: var(--sp-1); min-height: var(--hit); }
 .composer-foot > .mini-check { margin-block-end: max(0px, (var(--hit) - 1lh) / 2); }
@@ -117,7 +123,7 @@ details.entry > :is(p, .stack, .btn) { margin: var(--sp-2) 0 0; }
 @media (hover: none) { .signoff .ib { opacity: 1; } }
 
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
-@media (max-width: 639px) { .page { padding: var(--sp-3); } .actions > * { max-width: 100%; } .composer-foot > .post-hint { display: none; } .composer-foot > .post-checkin { margin-inline-start: auto; } }
+@media (max-width: 639px) { .page { padding-block: var(--sp-3); } .actions > * { max-width: 100%; } .post-end > .post-hint { display: none; } }
 @media (pointer: coarse) { button, input, select, textarea { min-height: 44px; } }
 @media (forced-colors: active) { .entry, .composer, .checks li, .signoff { border: 1px solid CanvasText; box-shadow: none; } .signoff .ib { opacity: 1; } .viewbar { border-color: CanvasText; } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
@@ -131,13 +137,18 @@ details.entry > :is(p, .stack, .btn) { margin: var(--sp-2) 0 0; }
 .feed-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: flex-end; gap: var(--sp-2); margin-top: var(--sp-25); }
 /* What stands beside the heading keeps together at the end of the row. */
 .feed-head h2 { margin: 0; margin-inline-end: auto; }
+.round-start { display: contents; }
 .streak { font-size: var(--fs-sm); }
 /* Search past check-ins: a pill field with a "/" keycap hint. */
 .feed-search .inp { border-radius: var(--r-pill); }
 /* Copy as text rests hidden on a past check-in and shows on hover or keyboard focus; touch screens always show it. */
 .entry .entry-head strong { flex: 1; min-width: 0; }
+/* Who and when on one line, as under a task on Board. A long name goes on to the next line beside the picture, and the time after it. */
+.entry-by { flex: 1; display: flex; align-items: flex-start; gap: var(--sp-2); min-width: 0; }
+.entry-by-words { flex: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--sp-2); min-width: 0; min-height: 22px; }
+.entry .entry-by-words > strong { flex: 0 1 auto; }
 /* How it is going sits at the end of the row; the hidden buttons before it leave no gap there. */
-.entry > .entry-head > strong + span:not(.sr-only) { order: 1; }
+.entry > .entry-head > :first-child + span:not(.sr-only) { order: 1; }
 .entry-copy { display: inline-flex; opacity: 0; transition: opacity var(--t-swap, 0ms); }
 .entry:hover .entry-copy, .entry:focus-within .entry-copy, .entry-copy:has([data-open]) { opacity: 1; }
 @media (hover: none) { .entry-copy { opacity: 1; } }
@@ -200,7 +211,7 @@ details.entry > :is(p, .stack, .btn) { margin: var(--sp-2) 0 0; }
 @media (min-width: 640px) { .week-word, .week-date { max-width: none; } }
 @media (forced-colors: active) { .week[aria-pressed="true"] { outline: 2px solid Highlight; outline-offset: -2px; } .week-plot { border: 1px solid CanvasText; } .week-differed { background: CanvasText; } }
 /* Weekly round-up: a small button at the end of the feed's heading, and the page it opens. */
-.feed-head > .streak:has(+ .btn) { margin-inline-start: auto; }
+.feed-head > .streak:has(+ :is(.btn, .round-start)) { margin-inline-start: auto; }
 .roundup { display: flex; flex-direction: column; gap: var(--sp-4); font-size: var(--fs-body); line-height: var(--lh); overflow-wrap: anywhere; }
 .roundup-p { margin: 0; }
 .roundup-group { display: flex; flex-direction: column; gap: var(--sp-2); }
@@ -325,7 +336,7 @@ details.entry > :is(p, .stack, .btn) { margin: var(--sp-2) 0 0; }
    asked, what they said shows under the blocker's words. A long name or answer goes on the next line and never widens the page. */
 .needs, .ask-for { display: flex; flex-direction: column; align-items: stretch; gap: var(--sp-2); min-width: 0; line-height: var(--lh); overflow-wrap: anywhere; }
 .way > .needs { padding-block-end: var(--sp-2); border-block-end: 1px solid var(--hair); }
-.need-box, .way-choose { display: flex; flex-direction: column; align-items: stretch; gap: var(--sp-2); flex: 1 1 100%; min-width: 0; }
+.need-box, .way-choose, .meet-pick { display: flex; flex-direction: column; align-items: stretch; gap: var(--sp-2); flex: 1 1 100%; min-width: 0; }
 .need-said, .pick { display: flex; flex-direction: column; align-items: stretch; gap: var(--sp-1); min-width: 0; }
 .ask-for { align-items: flex-start; gap: var(--sp-1); }
 .ask-for > * { max-width: 100%; }
@@ -335,6 +346,8 @@ details.entry > :is(p, .stack, .btn) { margin: var(--sp-2) 0 0; }
 .way-told { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-05); min-width: 0; color: var(--ink2, var(--ink)); }
 .way-said, .ask-line { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--sp-2); min-width: 0; }
 .way-row .mini-linkbtn, .needs .mini-linkbtn, .ask-for .mini-linkbtn { max-width: 100%; white-space: normal; overflow-wrap: anywhere; text-align: start; }
+.meet-list { gap: var(--sp-1); }
+.way-choose > .way-said, .meet-pick > p { margin: 0; }
 .way-send { max-width: 100%; white-space: normal; }
 @media (forced-colors: active) { .way > .needs { border-color: CanvasText; } }
 /* Going round the check-ins together: a quiet line at the top of the feed, and one person at a time over the whole page. */
@@ -377,15 +390,20 @@ details.entry > :is(p, .stack, .btn) { margin: var(--sp-2) 0 0; }
 @media (forced-colors: active) { .round-foot { border-color: CanvasText; } .round-words .glance-part[data-part="blockers"] h3 { color: CanvasText; } }
 /* Check-in days: the line, with what is yours to do at its end; it drops under the words in a narrow pane. */
 .days { display: flex; flex-direction: column; gap: var(--sp-1); min-width: 0; line-height: var(--lh); overflow-wrap: anywhere; }
+.who-lines:empty { display: none; } /* Whoever may only look has nothing to set here. */
 .who-lines { display: flex; flex-direction: column; gap: var(--sp-3); min-width: 0; }
 /* While both are only offers, they share a line. */
 .who-lines:not(:has(.who-line, .days-edit, .asks-edit, .days-undo)) { flex-flow: row wrap; gap: var(--sp-1) var(--sp-4); }
+/* Being changed, each is a card of its own with its name on top: loose on the page, the two ran into each other and nothing said what the days were for. */
+.who-lines :is(.days-edit, .asks-edit) { box-sizing: border-box; padding: var(--sp-4); background: var(--raised); border-radius: var(--r-xl); box-shadow: var(--card-shadow); }
+.who-lines .line-title { margin: 0; font-size: var(--fs-lead); font-weight: var(--fw-semibold); color: var(--ink); }
 .days-undo { margin: 0; }
 .days > .days-change { align-self: flex-start; }
 .days-row, .days-acts, .days-undo { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-05) var(--sp-3); min-width: 0; }
 .days-row > .who-line { flex: 0 1 auto; min-width: 0; }
 .days-row > .days-acts { padding-inline-start: var(--sp-1); }
 .days-edit { margin: 0; padding: 0; border: 0; display: flex; flex-direction: column; align-items: stretch; gap: var(--sp-3); min-width: 0; max-width: 100%; }
+.days-edit > p { margin: 0; }
 /* The field asks for its own width, and a time box with none of its own shrinks to nothing: the time could not be read. */
 .days-edit input[type="time"] { min-width: calc(132px * var(--text-scale)); }
 .days .who-body p { color: var(--ink2, var(--ink)); }
@@ -437,3 +455,27 @@ details.entry > :is(p, .stack, .btn) { margin: var(--sp-2) 0 0; }
 .sum textarea { line-height: var(--lh); }
 .sum-post { display: flex; flex-wrap: wrap; align-items: end; gap: var(--sp-1) var(--sp-3); }
 .sum-post > p { flex: 1 1 calc(220px * var(--text-scale)); min-width: 0; }
+/* Handing over before somebody is away: a card above the form for whoever is in it, a quiet line for the others. Each line is a row, its answer under
+   its words, and what to press at the end; that drops under the words in a narrow pane. */
+.hands { display: contents; }
+.hand { line-height: var(--lh); overflow-wrap: anywhere; min-width: 0; }
+.hand .who-line { align-self: flex-start; box-sizing: border-box; min-width: 0; }
+.lab-card.hand .who-line { font-size: var(--fs-body); color: var(--ink); }
+.lab-card .hand-title { font-weight: var(--fw-semibold); }
+.hand-body { display: flex; flex-direction: column; align-items: stretch; gap: var(--sp-2); min-width: 0; padding-inline-start: var(--sp-4); }
+.hand-body[hidden] { display: none; }
+.hand-said { color: var(--ink2, var(--ink)); }
+.hand-said:is([data-state="cant"], [data-state="nobody"]) { color: var(--warn-ink); }
+.hand-links { display: flex; flex-wrap: wrap; gap: 0 var(--sp-3); }
+.hand-give { align-self: flex-start; }
+.hand-gone { margin: 0; font-size: var(--fs-body); line-height: var(--lh); overflow-wrap: anywhere; }
+.hand-edit { box-sizing: border-box; width: 100%; min-width: 0; margin: 0; padding: 0; border: 0; display: flex; flex-direction: column; align-items: stretch; gap: var(--sp-3); line-height: var(--lh); overflow-wrap: anywhere; }
+.hand-edit > .hand-add { align-self: flex-start; }
+.hand-edit input[type="date"] { max-width: calc(180px * var(--text-scale)); min-width: calc(140px * var(--text-scale)); }
+.hand-words { flex: 1 1 calc(220px * var(--text-scale)); min-width: 0; }
+.hand-words textarea { display: block; resize: none; field-sizing: content; max-height: 33vh; }
+.hand-who { flex: 1 1 calc(170px * var(--text-scale)); display: flex; align-items: center; gap: var(--sp-1); min-width: 0; }
+.hand-who > div { flex: 1 1 auto; min-width: 0; }
+.hand-edit select { max-width: 100%; }
+@media (max-width: 420px) { .hand-body { padding-inline-start: 0; } }
+@media (forced-colors: active) { .hand-said:is([data-state="cant"], [data-state="nobody"]) { color: CanvasText; } }

@@ -42,10 +42,10 @@ describe("a run", () => {
   });
   it("asks once, with the person's clock", async () => {
     const p = new FakePlatform({ actions: [own, ...two], script: script(), invoke: () => ({ status: "ok" as const, output }) });
-    const r = await runTurn(p, { text: "What's coming up?", options: opts({ tzOffsetMinutes: 330 }) });
+    const r = await runTurn(p, { text: "What's coming up?", options: opts({ tzOffsetMinutes: 330, timeZone: "Asia/Kolkata" }) });
     expect(p.invocations.map((i) => i.action)).toEqual([COMING_UP]);
     // Whose chat it is and the person's clock are Mini's to say, never the model's.
-    expect(p.invocations[0]?.input).toMatchObject({ tzOffsetMinutes: 330 });
+    expect(p.invocations[0]?.input).toMatchObject({ tzOffsetMinutes: 330, timeZone: "Asia/Kolkata" });
     expect((p.invocations[0]?.input as { unattended?: boolean } | undefined)?.unattended).not.toBe(true);
     expect(r.run.steps.find((s) => s.action === COMING_UP)?.output).toEqual(output);
   });
@@ -84,8 +84,13 @@ describe("the card", () => {
     show({ ...output, late: [], couldNotRead: [], days, more: 3 });
     expect(root.querySelectorAll("li")).toHaveLength(ROWS);
     const more = [...root.querySelectorAll("button")].find((b) => b.textContent === "Show 5 more");
+    document.body.append(root); more?.focus();
     act(() => more?.click());
     expect(root.querySelectorAll("li")).toHaveLength(ROWS + 5);
+    // The button went with its press: the keyboard goes on to the first row it brought.
+    vi.runOnlyPendingTimers();
+    expect(document.activeElement).toBe(root.querySelectorAll("li")[ROWS]?.querySelector("button"));
+    root.remove();
     expect(root.textContent).toContain("3 more after that");
   });
   it("is not there for nothing, for an answer cut short in storage, or before one", () => {

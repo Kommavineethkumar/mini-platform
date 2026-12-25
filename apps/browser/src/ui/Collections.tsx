@@ -16,6 +16,8 @@ import {
 } from "../collections";
 import { savedWords } from "../core/readLater";
 import { mini } from "../mini";
+import { compareCards, useReadingTables } from "../readingTableStart";
+import { START_TABLE } from "@mini/sdk/readingTable";
 import { useOcclusion } from "../tabActions";
 import { Found, Popup, SiteTile, anchorBelow } from "./common";
 import { CollectionPicker, useCollectionChoice } from "./CollectionPicker";
@@ -210,7 +212,7 @@ function Board({ c, viewerId, heading, tell, fail, line, onOpen, onOpenBackgroun
   const [renaming, setRenaming] = useState(false), [moving, setMoving] = useState<CollectionCard | null>(null), [askOpen, setAskOpen] = useState(false);
   const [noting, setNoting] = useState<string | null>(null);
   const menu = useMenu(), menuCard = c.cards.find((x) => x.id === menu.at?.id), own = menu.at?.id === "board";
-  const pages = cardPages(cards);
+  const pages = cardPages(cards), tables = useReadingTables(pages.length > 1);
 
   const list = useRef<HTMLUListElement>(null);
   const grid = useRovingGrid<HTMLUListElement>(shown.length);
@@ -329,6 +331,7 @@ function Board({ c, viewerId, heading, tell, fail, line, onOpen, onOpenBackgroun
     {menu.at && own && (
       <Popup x={menu.at.x} y={menu.at.y} width={ROW_MENU_WIDTH} label="Collection actions" onClose={menu.close}>
         <MenuItem icon="edit" onClick={() => { menu.close(); setRenaming(true); }}>Rename…</MenuItem>
+        {tables && <MenuItem icon="grid" onClick={() => { menu.close(); compareCards(cards); }}>{START_TABLE}</MenuItem>}
         {c.cards.length > 0 && <MenuItem icon="copy" onClick={() => { menu.close(); void copyAll(c, orderCards(c.cards, order), { tell, fail }); }}>Copy as text with links</MenuItem>}
         <MenuSep />
         <MenuItem icon="trash" danger onClick={() => { menu.close(); void remove(c, { tell, fail }); }}>Delete collection</MenuItem>
@@ -337,7 +340,7 @@ function Board({ c, viewerId, heading, tell, fail, line, onOpen, onOpenBackgroun
     {menu.at && menuCard && (
       <Popup x={menu.at.x} y={menu.at.y} width={ROW_MENU_WIDTH} label="Card actions" onClose={menu.close}>
         {onOpenBackground && <MenuItem icon="plus" onClick={() => { menu.close(); onOpenBackground(menuCard); }}>Open in new tab</MenuItem>}
-        {onOpenBeside && <MenuItem icon="split" onClick={() => { menu.close(); onOpenBeside(menuCard.url); }}>Open beside this tab</MenuItem>}
+        {onOpenBeside && <MenuItem icon="beside" onClick={() => { menu.close(); onOpenBeside(menuCard.url); }}>Open beside this tab</MenuItem>}
         <MenuItem icon="copy" onClick={() => { menu.close(); void copyAddress(menuCard.url); }}>Copy address</MenuItem>
         <MenuSep />
         <MenuItem icon="edit" onClick={() => { menu.close(); setNoting(menuCard.id); }}>{menuCard.note ? "Change note" : "Add a note"}</MenuItem>

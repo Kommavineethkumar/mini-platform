@@ -10,7 +10,7 @@ import { fullDate, iso, shortAge } from "./words";
 import { whyWords } from "./wordWords";
 
 /** Quiet, and with the word: what it is and how long. */
-export const PlaysMark = ({ plays }: { plays: Pick<Plays, "kind" | "seconds"> }) => <span class="row-plays"><Icon name={ICON[plays.kind]} size={11} />{playsText(plays)}</span>;
+export const PlaysMark = ({ plays }: { plays: Pick<Plays, "kind" | "seconds"> }) => <span class="row-plays"><Icon name={ICON[plays.kind]} size={12} />{playsText(plays)}</span>;
 
 export function PostRow({ post, current, onOpen, site, store }: { post: Post; current: boolean; onOpen: (p: Post) => void; /** Named where the row does not stand under its site. */ site?: string | undefined; /** With it, the row has a menu. */ store?: Store }) {
   const read = !!post.readAt, why = whyWords(post);

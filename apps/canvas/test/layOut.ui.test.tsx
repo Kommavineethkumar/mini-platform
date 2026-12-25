@@ -2,7 +2,7 @@
 // "Lay out a note or table" (Labs, `labsOutAndBack`; useLayOut.tsx, LayOut.tsx, layList.ts): the whole Canvas over a faked host, with Notes
 // and Files played by a few lines. Choosing with the mouse and the keyboard, searching, answers that come late, what would come, the press and its Undo and
 // Redo, and every way it cannot go on.
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { personalCollabScope, type CollabScope } from "@mini/types";
@@ -31,8 +31,12 @@ import { ROOM_MAX } from "../src/collab";
 import { commands, type CommandContext } from "../src/commands";
 import { COPIES_KEY, readCopies } from "../src/copies";
 import type { Doc, ShapeId } from "../src/model";
+import { loadEvery } from "../src/late";
 import { boardAction, moreOffers } from "./fixtures/boardMenus";
 import { fakeCollab, fakeKv, relay, teamScope } from "./teamNet";
+
+// What is fetched when it is first used is here already; its coming has a test of its own (late.ui.test.tsx).
+beforeAll(loadEvery, 60_000);
 
 for (const [prop, size] of [["clientWidth", 800], ["clientHeight", 600]] as const) {
   Object.defineProperty(HTMLElement.prototype, prop, { configurable: true, get() { return (this as HTMLElement).classList.contains("stage") ? size : 0; } });

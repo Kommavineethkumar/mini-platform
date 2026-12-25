@@ -53,7 +53,8 @@ export function typedIn(prev: Turns, id: string): Turns {
   return was?.fresh ? { ...prev, [id]: { ...was, fresh: false } } : prev;
 }
 
-const plain = (p: string): string => (isWindowsPath(p) ? tidyPath(p).replace(/\\/g, "/").toLowerCase() : p).replace(/\/+$/, "");
+/** A path to compare with another one: no slash at its end, and on Windows one kind of slash and one case. */
+export const plain = (p: string): string => (isWindowsPath(p) ? tidyPath(p).replace(/\\/g, "/").toLowerCase() : p).replace(/\/+$/, "");
 
 /** Whether a session's folder is the workspace folder or in it. False while the workspace folder is not known. */
 export function inWorkspace(cwd: string, root: string | null): boolean {

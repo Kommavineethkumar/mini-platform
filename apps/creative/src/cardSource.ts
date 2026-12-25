@@ -99,7 +99,7 @@ export function sourceWords(s: CardSource): string {
   const name = appNameOf(openedBy(s));
   return name === ANOTHER_APP ? "Another app" : name;
 }
-export const sourceIcon = (s: CardSource): string => (s.ref ? { page: "globe", document: "book", note: "note", chat: "agent", file: "image" }[s.ref.kind] : appIconOf(s.app));
+export const sourceIcon = (s: CardSource): string => (s.ref ? { page: "globe", document: "book", note: "note", chat: "agent", file: "image", task: "kanban", event: "cal", board: "grid", session: "users", app: "box" }[s.ref.kind] : appIconOf(s.app));
 /** What the button does, in full: "Open where this came from: Fix login, Board". */
 export function sourceName(s: CardSource): string {
   const what = s.ref?.kind === "page" ? sourceLabel(s.ref.title || !s.title ? s.ref : { ...s.ref, title: s.title })

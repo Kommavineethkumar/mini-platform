@@ -21,7 +21,8 @@ const partsOf = (cell: string): { parts: Parts; yearFirst: boolean; dots: boolea
   return { parts: [a, b, c], yearFirst: (m[1] ?? "").length === 4, dots: m[2] === "." };
 };
 const realDay = (y: number, mo: number, d: number): number | null => {
-  const year = y < 100 ? 2000 + y : y;
+  // Two digits: 99 has been.
+  const year = y < 100 ? (y >= 70 ? 1900 : 2000) + y : y;
   const date = new Date(year, mo - 1, d);
   return date.getFullYear() === year && date.getMonth() === mo - 1 && date.getDate() === d ? date.getTime() : null;
 };

@@ -308,6 +308,8 @@ pub(crate) enum UserEvent {
     ScreenPicture(crate::screen_picture::Want, crate::screen_picture::Outcome),
     /// The file dialog the menu bar window asked for closed: the first of [`crate::menubar_files::answers`], then one for each file.
     MenubarFiles(serde_json::Value),
+    /// The folder dialog that `from` asked for closed; no path when the person cancelled.
+    FolderPicked { from: ipc::Sender, id: String, path: Option<String> },
     /// The host's active workspace changed (`context.changed`): swap the pop-out windows to that workspace's.
     WorkspaceChanged(String),
     /// The OS memory pressure settled at a new level: at Warning or worse, hidden auxiliary webviews go at once.
@@ -500,9 +502,20 @@ fn join_host(start: HostStart) -> anyhow::Result<RunningHost> {
     start.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic))
 }
 
-/// Run the desktop app. Blocks on the main thread until the window is closed.
+/// Run the desktop app. Blocks on the main thread until the window is closed. On Linux, a start that fails says why in a
+/// message box ([`crate::start_message`]); it is returned everywhere.
 pub fn run(builder: HostBuilder, opts: DesktopOptions) -> anyhow::Result<()> {
-    run_with(builder, opts, |_| {})
+    use std::io::IsTerminal as _;
+    let folder = builder.profile_dir.clone();
+    // Every way out after the window is open ends the process, so an error here is always about the start.
+    run_with(builder, opts, |_| {}).inspect_err(|e| {
+        // Before the box, which stays up until the person closes it.
+        tracing::error!("Mini did not start: {e:#}");
+        // Linux for now: nobody has seen it on macOS or Windows yet.
+        if cfg!(target_os = "linux") && crate::start_message::shown(std::io::stderr().is_terminal(), &std::env::args().collect::<Vec<_>>()) {
+            crate::satellite::message_box("Mini", &crate::start_message::words(e, &folder));
+        }
+    })
 }
 
 /// Like [`run`], with a callback that runs on the main thread right before the event loop starts.
@@ -1301,8 +1314,12 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
                         ShellIpc::PaletteClose => native.hide_palette(),
                         ShellIpc::PaletteReady => native.push_palette_state(),
                         ShellIpc::PaletteDispatch { payload } => {
-                            native.hide_palette();
-                            bgrt.open(&native, target);
+                            // Something the main window does unseen: the person stays in the program they are in, and the
+                            // palette says how it went and closes itself. Anything else brings Mini forward.
+                            if !palette_pick_stays(&payload, native.has_window(MAIN_WINDOW)) {
+                                native.hide_palette();
+                                bgrt.open(&native, target);
+                            }
                             native.run_in_shell(&scripts::palette_dispatch_script(&payload));
                         }
                         // The glance relay: only the main window publishes and answers, only a presenter asks (crate::glance).
@@ -1388,6 +1405,18 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
                                         }
                                     });
                                 }));
+                            }
+                        }
+                        ShellIpc::FolderPick { id } => {
+                            let tx = proxy.clone();
+                            let (from, asked) = (sender.clone(), id.clone());
+                            let done: crate::picker::Done = Box::new(move |paths| {
+                                let path = paths.first().and_then(|p| p.to_str()).map(str::to_string);
+                                let _ = tx.send_event(UserEvent::FolderPicked { from, id: asked, path });
+                            });
+                            // No dialog in a rehearsal, nor for a window that has no page of Mini's: the answer is the same as Cancel.
+                            if !desktop_services || !native.pick_folder(&win, done) {
+                                native.run_in_shell_of(&win, &scripts::folder_picked_script(&id, None));
                             }
                         }
                         ShellIpc::MenubarPicture { .. } | ShellIpc::MenubarPictureSettings | ShellIpc::MenubarFiles => tracing::debug!(%win, "a picture or files asked for by a window that is not the menu bar's"),
@@ -1734,6 +1763,12 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
                 }
             }
             Event::UserEvent(UserEvent::ScreenPicture(want, outcome)) => native.picture_taken(target, want, &outcome),
+            // Only to the page that asked: the window may have reloaded, or moved to another computer's shell, while the dialog was open.
+            Event::UserEvent(UserEvent::FolderPicked { from, id, path }) => {
+                if let ipc::Verdict::Run(ShellIpc::FolderPick { id }) = ipc::admit(&from, ShellIpc::FolderPick { id }, native.bridges(), None) {
+                    native.run_in_shell_of(from.window(), &scripts::folder_picked_script(&id, path.as_deref()));
+                }
+            }
             Event::UserEvent(UserEvent::MenubarFiles(answer)) => native.files_picked(target, &answer),
             Event::NewEvents(StartCause::ResumeTimeReached { .. }) => {
                 if let Some((n, over)) = wakes.note(Instant::now()) {
@@ -2182,6 +2217,12 @@ impl WakeCount {
     }
 }
 
+/// Whether a pick of the floating palette leaves every window where it is: the shell marked it `quiet` (it adds, changes or takes
+/// back something and shows nothing), and there is a main window to do it. Without one, Mini opens as for any other pick.
+pub(crate) fn palette_pick_stays(payload: &serde_json::Value, main_window: bool) -> bool {
+    main_window && payload.get("quiet").and_then(|q| q.as_bool()) == Some(true)
+}
+
 /// Where the global palette shortcut (⇧⌘K, Ctrl+Shift+K elsewhere) goes. The OS hands it to Mini before any window sees
 /// the key, so while one of Mini's own windows has the keyboard it goes to that window's shell as its in-window ⇧⌘K
 /// (the bar for the whole window, `ui/shell/src/frame/palette/barPanes.ts`). From any other app it toggles the floating
@@ -2201,6 +2242,16 @@ pub(crate) fn palette_key_route(palette_shown: bool, key_app_window: Option<Stri
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_quiet_pick_of_the_floating_palette_brings_nothing_forward() {
+        use super::palette_pick_stays;
+        let quiet = serde_json::json!({"kind": "action", "quiet": true});
+        assert!(palette_pick_stays(&quiet, true));
+        assert!(!palette_pick_stays(&quiet, false), "with no main window to do it, Mini opens");
+        assert!(!palette_pick_stays(&serde_json::json!({"kind": "view"}), true), "opening something shows Mini");
+        assert!(!palette_pick_stays(&serde_json::json!({"kind": "action", "quiet": "yes"}), true));
+    }
+
     #[test]
     fn the_palette_key_opens_the_window_bar_inside_mini() {
         use super::{palette_key_route, PaletteKey};

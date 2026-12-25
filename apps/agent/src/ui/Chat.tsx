@@ -3,19 +3,24 @@ import { tidyPath } from "@mini/kit/src/nativePath";
 import { AgentBarDryRun } from "./BarDryRun";
 import { UseAnswer } from "./answerBack";
 import { CheckAgain, SeeChanges, latestChange } from "./afterChanges";
+import { PageAfter } from "./pageafter/PageAfter";
 import { AutoChunkSentinel, Button, Chip, EmptyPanel, FailureCard, Icon, IconButton, LinkButton, MenuItem, MenuSep, Pill, Popover, Skeleton, ZoomControl, ZoomRegion, ago, useFocusScope, useAutoChunk, useListMotion, useScrollEdges, Waiting, useMakesRoom } from "@mini/kit";
 import { createPortal, memo } from "preact/compat";
 import type { ComponentChild } from "preact";
 import { useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { sourceLabel, sourceOpenLabel, sourceView } from "@mini/sdk";
+import { dayKey, dayLabel, daysBetween } from "../core/stream/days";
 import { runMayShare, runWasPrivate } from "../core/run-card";
 import { keptSources } from "../core/sources";
+import { onlyInGroups } from "../core/together";
 import type { Conversation, ConversationSummary, ConvItem, Run } from "../core/types";
 import { MAIN_BRANCH_ID } from "../core/branch";
 import { folderRivals } from "../core/folder-collision";
 import { UNSAVED_MOVE_NOTE } from "../core/worktree";
 import type { ChatFilter, Controller, UiState } from "./controller";
 import { pageStarters, type PageStarter } from "./composerAdd";
+import { firstIdeas } from "@mini/types";
+import { IDEAS_TITLE, IdeasNow, useIdeasNow } from "./Ideas";
 import { foreignRunWords } from "./uiState";
 import { pickRunPause, runPauseState, runPauseWords } from "./runPause";
 import { UnreadReply } from "./UnreadReply";
@@ -25,14 +30,16 @@ import { BotFace } from "./BotFace";
 import { BotWorking } from "./bots/Working";
 import { LookOffer, LookSheet, LookThread, useBotLooks } from "./bots/Looks";
 import { BotTurn, BotWelcome, botActor, botName } from "./bots/Thread";
-import { inShell, openView, toast } from "./common";
+import { type ChecklistHelp, inShell, openView, PlanHelp, toast } from "./common";
 import { KeptAnswers } from "./KeptAnswers";
 import { UndoNote } from "./UndoNote";
 import { IMODE_INFO, type HeroStarter } from "./Composer";
+import { AskedHere } from "./AskElsewhere";
 import { planActions } from "./planActions";
 import { CustomsArrivalLine, CustomsCarryingLine } from "./CustomsCarrying";
 import { useAskAbout } from "./AskAbout";
 import { AnswerNext } from "./AnswerNext";
+import { useLiveCards } from "./liveCards";
 import { MessageMenu } from "./MessageMenu";
 import { waitingSkills } from "../core/skillChoices";
 import { keepSteps } from "./keepSteps";
@@ -47,6 +54,7 @@ import { SideChat } from "./SideChat";
 import { imageSrc } from "./images";
 import { BroughtThread } from "./BroughtThread";
 import { lazyModule } from "./lazy";
+import { RuleOffer } from "./RuleOffer";
 import { REVEAL_ITEM, scrollToItem } from "./scrollItem";
 import { LATEST, mountedOf, withBetween, withEarlier, withItem, type ThreadWindow } from "./threadWindow";
 import { JumpToLatest } from "./JumpToLatest";
@@ -56,7 +64,9 @@ import { keptWords } from "./keptWords";
 import { LongText } from "./LongText";
 import { SentAt } from "./SentAt";
 import { TURN_RAIL_MAX, TURN_RAIL_PANE_MIN, TurnRail, longEnoughForRail } from "./TurnRail";
-import { pinChat, useThreadPlace } from "./chatPlace";
+import { chatDays, YESTERDAY } from "./chatDays";
+import { foundWords } from "./foundWords";
+import { pinChat, useThreadPlace, WENT_THERE } from "./chatPlace";
 import { CheckpointPicker } from "./Checkpoints";
 import { GoBack } from "./GoBack";
 import { GoBackNote } from "./Replay";
@@ -69,10 +79,11 @@ import { Rewind } from "./RunReceipt";
 import { AgentsStrip } from "./agents/AgentsStrip";
 import { AgentViewContext } from "./agents/view";
 import { shownRunStatus } from "./childRequests";
-import { Composer, LiveRunBody, NoModels, StatusPill, attIcon, openRun, useCtl } from "./parts";
+import { Composer, LiveRunBody, NoModels, PRIVATE_CHIP, StatusPill, attIcon, chipIcon, chipLock, openRun, useCtl } from "./parts";
 import { turnBranches, type TurnBranches } from "./run/branches";
 import { compareChoices } from "./run/compare";
 import { WorktreeDoneCard, showsWorktreeDone } from "./WorktreeDoneCard";
+import { WorksIn } from "./WorksIn";
 import { copyChatLink, exportChatFromList } from "./export";
 import { SEND_TO } from "@mini/sdk/sendTo";
 import { sendChat } from "./sendTo";
@@ -82,7 +93,7 @@ import { NOTES_FROM_CHAT_LABEL, openNotesFromChat } from "./notesFromChat";
 import { TeamDoor, useChatShown, useShares, useTeamDoor } from "./team/door";
 import { guideCovers } from "../core/team/guide";
 import { reachesOf } from "../core/team/reach";
-import { kindRefusal } from "../core/team/shared";
+import { kindRefusal, ownLines } from "../core/team/shared";
 
 // The bot pages, sheets and header carry the bot catalog, pack and test code; a plain chat never needs them.
 const BotCreateSheet = lazyModule(() => import("./bots/Create").then((m) => m.BotCreateSheet));
@@ -98,6 +109,7 @@ const LazyRecoveryBanner = lazyModule(() => import("./BotStudio").then((m) => m.
 const LazyResponsibilities = lazyModule(() => import("./BotStudio").then((m) => m.Responsibilities));
 const LazyInspector = lazyModule(() => import("./Inspector").then((m) => m.Inspector));
 const LazyMemorySheet = lazyModule(() => import("./MemorySheet").then((m) => m.MemorySheet));
+const LazyIdeasSheet = lazyModule(() => import("./Ideas").then((m) => m.IdeasSheet));
 const LazySkillsSheet = lazyModule(() => import("./SkillsSheet").then((m) => m.SkillsSheet));
 const LazySetupsSheet = lazyModule(() => import("./Setups").then((m) => m.SetupsSheet));
 const LazyHooksSheet = lazyModule(() => import("./Hooks").then((m) => m.HooksSheet));
@@ -139,8 +151,8 @@ const unsentEdits = keptWords<string>();
 function SentChip({ c, a }: { c: Controller; a: NonNullable<Extract<ConvItem, { kind: "user" }>["attachments"]>[number] }) {
   const from = a.from;
   return from
-    ? <Chip size="sm" icon={attIcon(a.kind)} title={`${sourceLabel(from)}\n${sourceOpenLabel(from)}`} onClick={() => openView(c, sourceView(from))}>{a.label}</Chip>
-    : <Chip size="sm" icon={attIcon(a.kind)}>{a.label}</Chip>;
+    ? <Chip size="sm" icon={chipIcon(a)} title={`${sourceLabel(from)}\n${sourceOpenLabel(from)}${a.private ? `\n${PRIVATE_CHIP}` : ""}`} onClick={() => openView(c, sourceView(from, c.mini.context))} {...chipLock(a)}>{a.label}</Chip>
+    : <Chip size="sm" icon={attIcon(a.kind)} {...(a.private ? { title: PRIVATE_CHIP } : {})} {...chipLock(a)}>{a.label}</Chip>;
 }
 
 /** One of your messages: its images as thumbnails, its other attachments as chips, and Edit & resend while the chat is idle. */
@@ -204,7 +216,7 @@ const UserMessage = memo(function UserMessage({ c, it, canEdit, versions, busy: 
     return (
       <form ref={form} class="msg-user-edit" aria-label="Edit your message" onSubmit={(e) => { e.preventDefault(); void save(); }}>
         {images.length > 0 && <div class="att-imgs">{images.map((a) => <img class="att-img" src={imageSrc(a)} alt={a.label} title={a.label} />)}</div>}
-        {others.length > 0 && <div class="att">{others.map((a) => <Chip size="sm" icon={attIcon(a.kind)}>{a.label}</Chip>)}</div>}
+        {others.length > 0 && <div class="att">{others.map((a) => <Chip size="sm" icon={chipIcon(a)} {...chipLock(a)}>{a.label}</Chip>)}</div>}
         <textarea ref={ta} class="inp" autoCorrect="off" aria-label="Edit your message" aria-describedby={noteId} rows={3} value={text} disabled={busy}
           onInput={(e) => write(e.currentTarget.value)}
           onKeyDown={(e) => {
@@ -367,11 +379,17 @@ export function HeaderMore({ items, color, attention }: { items: readonly BarIte
   );
 }
 
+/** How long after a press, a key or a turn of the wheel a scroll is still taken for the person's. */
+const HANDS_OFF_MS = 1000;
+
 /** Keep the thread pinned to the bottom while new content streams in, unless the person scrolled up. A message of their own
  *  (`sent` counts them, in the chat `chatId`) brings it back down, so what they just sent is on screen. */
-function useStickToBottom(dep: unknown, chatId: string | undefined, sent: number) {
+export function useStickToBottom(dep: unknown, chatId: string | undefined, sent: number) {
   const el = useRef<HTMLDivElement | null>(null);
   const pinned = useRef(true);
+  // Where the thread stood when it was last seen or put at its end: only a person goes up from there.
+  const top = useRef(0);
+  const toEnd = (node: HTMLElement) => { node.scrollTop = node.scrollHeight; top.current = node.scrollTop; };
   const detach = useRef<(() => void) | undefined>(undefined);
   // A callback ref, not a mount effect: the thread element unmounts whenever the person visits Tasks, Mail or a branch compare and
   // returns as a new node, so the listener and observer must follow whichever element is live.
@@ -381,34 +399,69 @@ function useStickToBottom(dep: unknown, chatId: string | undefined, sent: number
     el.current = node;
     if (!node) return;
     pinned.current = true;
-    let raf = 0;
+    // The height when the last scroll was told, and the least since then; how high the thread and its view were when last looked at.
+    let raf = 0, last = node.scrollHeight, low = last, high = last, box = node.clientHeight;
+    const look = () => { high = node.scrollHeight; box = node.clientHeight; };
+    // When the person last touched anything here, whether they hold on (a scroll bar), and when a move of the browser's own was let go by.
+    let touched = Number.NEGATIVE_INFINITY, held = false, excused = Number.NEGATIVE_INFINITY;
     const pinNow = () => {
       raf = 0;
-      if (pinned.current) node.scrollTop = node.scrollHeight;
+      if (pinned.current) toEnd(node);
+      look();
     };
     const schedulePin = () => {
+      low = Math.min(low, node.scrollHeight);
       if (!pinned.current || raf) return;
       if (typeof requestAnimationFrame === "function") raf = requestAnimationFrame(pinNow);
       else pinNow();
     };
-    const on = () => (pinned.current = node.scrollHeight - node.scrollTop - node.clientHeight < 80);
+    // A thread that got shorter (an approval card goes once it is answered) scrolls by itself, and may have grown again by the time that
+    // is told. It was at its end then, so it is not a person who went up. When both happen in one go, or the line under the chat goes
+    // away, nothing tells that it was shorter: the view just went up while the sizes changed and nobody touched anything. Nor is it a
+    // person when the thread grew before its own last move down was told (a question that comes right after a message was sent): it
+    // stands no higher than it did.
+    const on = (e: Event) => {
+      const now = performance.now(), foot = node.scrollTop + node.clientHeight, end = node.scrollHeight - foot < 80;
+      const told = (low < last && low - foot < 80) || (top.current > 0 && node.scrollTop >= top.current);
+      const byItself = told || ((node.scrollHeight !== high || node.clientHeight !== box) && !held && now - touched > HANDS_OFF_MS && now - excused > HANDS_OFF_MS);
+      if (!end && pinned.current && byItself && (e as CustomEvent).detail !== WENT_THERE) { if (!told) excused = now; schedulePin(); }
+      else pinned.current = end;
+      last = low = node.scrollHeight;
+      top.current = node.scrollTop;
+      look();
+    };
+    const touch = (e: Event) => {
+      touched = performance.now();
+      if (e.type === "pointerdown") held = true;
+      else if (e.type === "pointerup" || e.type === "pointercancel" || (e.type === "pointermove" && !(e as PointerEvent).buttons)) held = false;
+    };
+    const moved = (e: Event) => { if (held) touch(e); };
+    const hands = ["wheel", "touchmove", "keydown", "pointerdown", "pointerup", "pointercancel"] as const;
+    for (const h of hands) document.addEventListener(h, touch, { passive: true, capture: true });
+    document.addEventListener("pointermove", moved, { passive: true, capture: true });
     node.addEventListener("scroll", on, { passive: true });
     // Follow thread growth once per frame via ResizeObserver on direct children (avoids synchronous reflow on every DOM charData mutation).
     const ro = typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(schedulePin);
     const observed = new Set<Element>();
     const syncObserved = () => {
       if (!ro) return;
-      const kids = new Set<Element>(Array.from(node.children));
+      // A region without a box of its own (`display: contents`) never tells its size: what stands in it does.
+      const kids = new Set<Element>(Array.from(node.children).flatMap((k) => (getComputedStyle(k).display === "contents" ? [...k.children] : [k])));
+      for (const k of node.children) if (!kids.has(k)) mo?.observe(k, { childList: true });
       for (const prev of observed) if (!kids.has(prev)) { ro.unobserve(prev); observed.delete(prev); }
       for (const c of kids) if (!observed.has(c)) { ro.observe(c); observed.add(c); }
     };
-    syncObserved();
     // Without resize notifications, text inside an existing reply can still grow the thread.
     const mo = typeof MutationObserver === "undefined" ? undefined : new MutationObserver(() => { syncObserved(); schedulePin(); });
+    syncObserved();
+    // Its own box too: a line that comes over the message box, or a longer message in it, takes the thread's last lines away.
+    ro?.observe(node);
     mo?.observe(node, { childList: true, subtree: !ro, characterData: !ro });
     detach.current = () => {
       if (raf && typeof cancelAnimationFrame === "function") cancelAnimationFrame(raf);
       node.removeEventListener("scroll", on);
+      for (const h of hands) document.removeEventListener(h, touch, { capture: true });
+      document.removeEventListener("pointermove", moved, { capture: true });
       ro?.disconnect();
       mo?.disconnect();
     };
@@ -419,19 +472,19 @@ function useStickToBottom(dep: unknown, chatId: string | undefined, sent: number
     const node = el.current;
     if (!node || chatId === undefined) return;
     pinned.current = true;
-    node.scrollTop = node.scrollHeight;
+    toEnd(node);
   }, [chatId]);
   const said = useRef({ chatId, sent });
   useEffect(() => {
     if (said.current.chatId === chatId && sent === said.current.sent + 1) pinned.current = true;
     said.current = { chatId, sent };
     const node = el.current;
-    if (node && pinned.current) node.scrollTop = node.scrollHeight;
+    if (node && pinned.current) toEnd(node);
   }, [dep]);
   return { attach, el };
 }
 
-const LIST_STATUS: Record<string, [string, string]> = { waiting: ["Needs you", "needs"], running: ["Working", "working"], interrupted: ["Interrupted", "needs"], done: ["Done", ""], stopped: ["Stopped", ""], error: ["Failed", ""] };
+const LIST_STATUS: Record<string, [string, string]> = { waiting: ["Needs you", "needs"], running: ["Working", "working"], interrupted: ["Interrupted", "needs"], done: ["Done", ""], stopped: ["Stopped", ""], error: ["Failed", "failed"] };
 
 type RowMenuState = { id: string; kind: "menu" | "project" | "delete" } | undefined;
 
@@ -454,7 +507,7 @@ function RowMenu({ c, s, cv, kind, onKind, onClose, onArchived, running, anchor 
   }, [anchor, kind, loaded, rest, s.contexts]);
   // Arrow keys, Escape, and focus back on the row's button when the menu goes, however it goes.
   useFocusScope(ref, { menu: true, autofocus: false, onEscape: onClose });
-  useEffect(() => { (ref.current?.querySelector("button, input") as HTMLElement | null)?.focus(); }, [kind]);
+  useEffect(() => { (ref.current?.querySelector("button:not(:disabled), input") as HTMLElement | null)?.focus(); }, [kind]);
   useEffect(() => {
     if (kind === "project" && s.contexts === null) void c.loadContexts();
   }, [kind]);
@@ -500,7 +553,7 @@ function RowMenu({ c, s, cv, kind, onKind, onClose, onArchived, running, anchor 
             {choices.length === 0 && s.contexts !== null && <div class="muted" style={{ fontSize: "var(--fs-sm)", padding: "var(--sp-1)" }}>There are no projects yet. Make one in Mini's sidebar.</div>}
             {choices.map((w) => (
               <div key={w.workspace}>
-                <div class="menu-head" style={{ padding: "var(--sp-1) var(--sp-05) 0", fontSize: "var(--fs-meta)" }}>{w.workspaceName}{w.org ? " · organization" : ""}</div>
+                <div class="menu-head" style={{ padding: "var(--sp-1) var(--sp-05) 0", fontSize: "var(--fs-meta)" }}>{w.workspaceName}{w.org ? " · organisation" : ""}</div>
                 {w.projects.map((p) => (
                   <button key={p.id} type="button" role="menuitemradio" aria-checked={cv.projectId === p.id} class="mrow" onClick={done(() => c.setProject(cv.id, { workspace: w.workspace, project: p.id, name: p.name }))}>
                     <span class="l"><Icon name="folder" size={14} />{p.name}</span>{cv.projectId === p.id && <Icon name="check" size={14} />}
@@ -511,7 +564,7 @@ function RowMenu({ c, s, cv, kind, onKind, onClose, onArchived, running, anchor 
             {cv.project && <button type="button" role="menuitem" class="mrow" onClick={done(() => c.setProject(cv.id, null))}><span class="l">No project</span></button>}
           </div>
         )}
-        {kind === "delete" && <DeleteConfirm c={c} cv={cv} running={running} onClose={onClose} onLoaded={() => setLoaded((n) => n + 1)} />}
+        {kind === "delete" && <DeleteConfirm c={c} cv={cv} running={running} onClose={onClose} onLoaded={() => setLoaded((n) => n + 1)} onArchive={cv.archived ? undefined : () => void archive()} />}
       </div>
     </>, document.body
   );
@@ -569,12 +622,17 @@ function ChatNameEditor({ c, cv }: { c: Controller; cv: ConversationSummary }) {
 
 /** "28 min", with its "ago" for a screen reader only: in a narrow list the chat's title needs the room more. */
 function ShortAgo({ at }: { at: number }) {
-  const full = ago(at);
+  // `ago` counts hours: the night before last is still "Yesterday" to it. By the calendar, as the list's headings are, it is a weekday.
+  const said = ago(at);
+  const day = new Date(at), old = day.getFullYear() !== new Date().getFullYear() && daysBetween(at, Date.now()) > 180;
+  // "Nov 19" for a chat of the year before would read as last month's.
+  if (old) return <span title={day.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })}>{day.toLocaleDateString(undefined, { month: "short", year: "numeric" })}</span>;
+  const full = said === YESTERDAY && daysBetween(at, Date.now()) > 1 ? dayLabel(at) : said;
   const short = full.replace(/ ago$/, "");
   return short === full ? <span>{full}</span> : <span title={full}>{short}<span class="visually-hidden"> ago</span></span>;
 }
 
-const ConvRow = memo(function ConvRow({ c, s, cv, onPicked, onArchived }: { c: Controller; s: UiState; cv: ConversationSummary; onPicked?: () => void; onArchived?: (cv: ConversationSummary) => void }) {
+const ConvRow = memo(function ConvRow({ c, s, cv, under, onPicked, onArchived }: { c: Controller; s: UiState; cv: ConversationSummary; /** What the heading over this row already says of it: only a screen reader hears it again, and the title gets the room. */ under?: "status" | "day" | undefined; onPicked?: () => void; onArchived?: (cv: ConversationSummary) => void }) {
   const [menu, setMenu] = useState<RowMenuState>();
   const row = useRef<HTMLDivElement>(null);
   const sess = s.sessions[cv.id];
@@ -591,17 +649,19 @@ const ConvRow = memo(function ConvRow({ c, s, cv, onPicked, onArchived }: { c: C
       {renaming ? (
         <ChatNameEditor c={c} cv={cv} />
       ) : (
-        <button type="button" class="conv-open" aria-keyshortcuts="F2" onClick={() => { void c.open(cv.id); onPicked?.(); }}
+        <button type="button" class="conv-open" aria-keyshortcuts="F2 Delete" onClick={() => { void c.open(cv.id); onPicked?.(); }}
           onDblClick={() => c.startRename(cv.id)}
-          onKeyDown={(e) => { if (e.key === "F2" && !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey) { e.preventDefault(); c.startRename(cv.id); } }} style={{ flex: 1, minWidth: 0, display: "flex", alignItems: "center", gap: "var(--sp-2)", border: 0, background: "transparent", paddingInlineStart: "var(--sp-2)", textAlign: "left" }}>
+          onKeyDown={(e) => { if (e.key === "F2" && !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey) { e.preventDefault(); c.startRename(cv.id); }
+            // Delete (Backspace on a Mac keyboard) asks; nothing goes until the question is answered.
+            else if ((e.key === "Delete" || e.key === "Backspace") && !e.repeat && !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey) { e.preventDefault(); setMenu({ id: cv.id, kind: "delete" }); } }} style={{ flex: 1, minWidth: 0, display: "flex", alignItems: "center", gap: "var(--sp-2)", border: 0, background: "transparent", paddingInlineStart: "var(--sp-2)", textAlign: "left" }}>
           {cv.bot ? <BotFace s={s} bot={cv} /> : cv.pinned ? <Icon name="pin" size={14} color="var(--muted)" /> : <Icon name="agent" size={14} color="var(--agent)" />}
           <span class="t" title={cv.title}>{cv.title}</span>
           {cv.forkOf && <span class="ag-fork-badge" role="img" aria-label={`Forked from ${cv.forkOf.title}${cv.worktree ? " · shares worktree" : ""}`} title={`Forked from ${cv.forkOf.title}${cv.worktree ? " · shares worktree" : ""}`}><Icon name="split" size={12} /></span>}
           {branchCount > 1 && <span class="ag-fork-badge" role="img" aria-label={`${branchCount} branches`} title={`${branchCount} branches`}><Icon name="branch" size={12} />{branchCount}</span>}
           {cv.worktree && <span class="ag-fork-badge ag-wt-badge" role="img" aria-label={`Worktree on ${cv.worktree.branch}`} title={`Works in ${tidyPath(cv.worktree.path)} on ${cv.worktree.branch}`}><Icon name="folder" size={12} />{cv.worktree.branch.replace(/^mini\//, "")}</span>}
-          {(cls || live === "error") && <span class={`ag-status-dot ${live === "error" ? "failed" : cls === "needs" ? "waiting" : "running"}`} aria-hidden="true" />}
-          {unread && <span class="ubadge" role="img" aria-label="Unread: finished or needs you since you last looked" />}
-          <span class={`status ${cls}`}>{cls ? label : <ShortAgo at={cv.updatedAt} />}</span>
+          {cls && <span class={`ag-status-dot ${cls === "failed" ? "failed" : cls === "needs" ? "waiting" : "running"}`} aria-hidden="true" />}
+          {unread && cls !== "failed" && <span class="ubadge" role="img" aria-label="Unread: finished or needs you since you last looked" />}
+          <span class={`status ${cls}${under === "status" || (under === "day" && !cls) ? " visually-hidden" : ""}`}>{cls ? label : <ShortAgo at={cv.updatedAt} />}</span>
         </button>
       )}
       {!renaming && <span class="del"><IconButton icon="more" size={14} label={`Actions for chat ${cv.title}`} haspopup="menu" expanded={!!menu} onClick={() => setMenu({ id: cv.id, kind: "menu" })} /></span>}
@@ -609,7 +669,7 @@ const ConvRow = memo(function ConvRow({ c, s, cv, onPicked, onArchived }: { c: C
     </div>
   );
 }, (prev, next) => {
-  if (prev.c !== next.c || prev.cv !== next.cv || prev.onPicked !== next.onPicked || prev.onArchived !== next.onArchived) return false;
+  if (prev.c !== next.c || prev.cv !== next.cv || prev.under !== next.under || prev.onPicked !== next.onPicked || prev.onArchived !== next.onArchived) return false;
   const id = next.cv.id;
   const prevCur = prev.s.conv?.id === id;
   const nextCur = next.s.conv?.id === id;
@@ -713,6 +773,11 @@ export function matchesFilter(s: Pick<UiState, "sessions" | "conv"> & LiveView, 
   return true;
 }
 
+/** Beside a found chat: when it was last used, and that it is archived, which is why the list did not show it. */
+function HitWhen({ cv }: { cv: ConversationSummary | undefined }) {
+  return cv ? <span class="status">{cv.archived && "Archived · "}<ShortAgo at={cv.updatedAt} /></span> : null;
+}
+
 /** How many rows the chat list draws at a time (more than fit a tall window), and how near the last of them the keyboard brings more. */
 const LIST_ROWS = 60, LIST_AHEAD = 8;
 
@@ -740,13 +805,14 @@ export function ConvList({ c, s, onTasks, tasksOpen, onNewBot, onPicked, onNewWo
   // with none, it is where the first one is made.
   const filled = new Set(CHAT_FILTERS.map(([f]) => f).filter((f) => s.convs.some((x) => !x.archived && matchesFilter(s, x, f))));
   // Which chats those are: the list below is made again when one starts or stops waiting, not on every token.
-  const needing = filter === "needs" ? s.convs.filter((x) => matchesFilter(s, x, "needs")).map((x) => x.id).join() : "";
+  const needing = want.needs ? s.convs.filter((x) => needsYou(s, x)).map((x) => x.id).join() : "";
+  const today = dayKey(Date.now());
   // One pass over the chats, redone only when the list, the sessions, the open chat or a filter changes: not on every
   // streamed token, which re-renders this list with the same inputs.
   const openId = s.conv?.id;
   const list = useMemo(() => {
     const projects = new Map<string, string>();
-    const active: ConversationSummary[] = [], bots: ConversationSummary[] = [], pinned: ConversationSummary[] = [], archived: ConversationSummary[] = [];
+    const active: ConversationSummary[] = [], waiting: ConversationSummary[] = [], bots: ConversationSummary[] = [], pinned: ConversationSummary[] = [], archived: ConversationSummary[] = [];
     const eligible: string[] = [];
     const groups = new Map<string, ConversationSummary[]>();
     const byId = new Map<string, ConversationSummary>();
@@ -761,7 +827,8 @@ export function ConvList({ c, s, onTasks, tasksOpen, onNewBot, onPicked, onNewWo
       if (x.archived) archived.push(x);
       else active.push(x);
       if (x.archived) continue;
-      if (x.bot) bots.push(x);
+      if (needsYou(scope, x)) waiting.push(x);
+      else if (x.bot) bots.push(x);
       else if (x.pinned) pinned.push(x);
       else {
         const g = groups.get(key);
@@ -771,11 +838,12 @@ export function ConvList({ c, s, onTasks, tasksOpen, onNewBot, onPicked, onNewWo
     // Sorted, so a chat moving up the list while it runs does not search again (and flicker the results).
     const eligibleKey = [...eligible].sort().join("\n");
     return {
-      projects: [...projects.entries()], active, bots, pinned, archived, eligible, eligibleKey, byId,
-      groups: [...groups.entries()].map(([key, list]) => ({ key, list })),
+      projects: [...projects.entries()], active, waiting, bots, pinned, archived, eligible, eligibleKey, byId,
+      // Chats of a project stand under its name; the rest under the days they were last used.
+      groups: [...groups.entries()].flatMap(([key, list]): { title: string; list: ConversationSummary[] }[] => (key ? [{ title: list[0]?.project || list[0]?.projectId || "", list }] : chatDays(list))),
     };
-  }, [s.convs, s.sessions, openId, project, filter, needing, s.showArchived]);
-  const { projects, active, bots, pinned, archived, eligible, eligibleKey, groups, byId } = list;
+  }, [s.convs, s.sessions, openId, project, filter, needing, today, s.showArchived]);
+  const { projects, active, waiting, bots, pinned, archived, eligible, eligibleKey, groups, byId } = list;
   // Kept answers whose chat is still here, and in the project picked above. Archived chats count: the mark was the person's.
   const chatOf = new Map(s.convs.map((x) => [x.id, x]));
   const kept = (s.keptAnswers ?? []).filter((k) => { const x = chatOf.get(k.chat); return x && (!project || projectKey(x) === project); });
@@ -843,7 +911,7 @@ export function ConvList({ c, s, onTasks, tasksOpen, onNewBot, onPicked, onNewWo
   };
   // A chat pinned, archived or deleted: its row travels or goes, and the rest close up. Another filter is another list.
   // A long list draws its first rows, and more as it is scrolled or walked to.
-  const listed = query || composing || listRead || missingProject ? [] : [...bots, ...pinned, ...groups.flatMap((g) => g.list), ...(s.showArchived ? archived : [])];
+  const listed = query || composing || listRead || missingProject ? [] : [...waiting, ...pinned, ...bots, ...groups.flatMap((g) => g.list), ...(s.showArchived ? archived : [])];
   useListMotion(chatRows, listed.map((x) => x.id), { view: `${filter}|${project}|${query}` });
   const [listBox, setListBox] = useState<HTMLElement | null>(null);
   useEffect(() => setListBox(chatRows.current), []);
@@ -856,21 +924,21 @@ export function ConvList({ c, s, onTasks, tasksOpen, onNewBot, onPicked, onNewWo
     if (id && (order.get(id) ?? -1) >= chunk.shown - LIST_AHEAD) chunk.loadMore();
   };
   const more = chunk.shown < listed.length && <div key={`more-${chunk.shown}`} ref={chunk.sentinelRef} aria-hidden="true" style={{ flex: "none", height: 1 }} />;
-  const section = (title: string, all: ConversationSummary[], list = drawn(all)) =>
+  const section = (title: string, all: ConversationSummary[], under?: "status" | "day", list = drawn(all)) =>
     list.length > 0 && (
       <>
         <div class="list-head" data-flip-key={`head:${title}`}>{title}</div>
-        {list.map((cv) => <ConvRow key={cv.id} c={c} s={s} cv={cv} onPicked={onPicked} onArchived={setArchivedNow} />)}
+        {list.map((cv) => <ConvRow key={cv.id} c={c} s={s} cv={cv} under={under} onPicked={onPicked} onArchived={setArchivedNow} />)}
       </>
     );
   return (
     <nav ref={panel} class="ag-list" aria-label="Chats" data-mini-region="chat-list" data-mini-region-label="Chat list">
-      <div style={{ display: "flex", alignItems: "center", padding: "var(--sp-25) var(--sp-2) var(--sp-15) var(--sp-35)" }}>
-        <span style={{ fontWeight: "var(--fw-semibold)", fontSize: "var(--fs-body)" }}>Chats</span>
+      <div class="ag-list-top">
+        <span style={{ fontWeight: "var(--fw-semibold)" }}>Chats</span>
         <span style={{ flex: 1 }} />
         {onTasks && <IconButton icon="list" label={running > 1 ? `Tasks (${running} running)` : "Tasks"} active={tasksOpen} pressed={!!tasksOpen} onClick={onTasks} />}
-        {onNewBot && <Button size="sm" icon="agent" haspopup="dialog" onClick={onNewBot}>New bot</Button>}
-        {onNewWorktree && c.mini.git && <IconButton icon="branch" label="New worktree thread: its own branch and folder" haspopup="dialog" onClick={onNewWorktree} />}
+        {onNewBot && <Button size="sm" icon="agent" label="New bot" title="New bot" haspopup="dialog" onClick={onNewBot}><span class="ag-list-word">New bot</span></Button>}
+        {onNewWorktree && c.mini.git && <IconButton icon="branch" label="New chat with its own branch and folder" haspopup="dialog" onClick={onNewWorktree} />}
         <IconButton icon="plus" label="New chat" onClick={() => { c.newChat(); onPicked?.(); }} />
       </div>
       <div style={{ padding: "0 var(--sp-2) var(--sp-15)" }}>
@@ -926,23 +994,27 @@ export function ConvList({ c, s, onTasks, tasksOpen, onNewBot, onPicked, onNewWo
           ) : (
             search.hits.filter((h) => eligible.includes(h.id)).map((h) => (
               <button key={h.id} type="button" class="hit" onClick={() => { if (currentSearch()) openHit(h.id); }}>
-                <span class="t">{byId.get(h.id)?.title ?? h.title}</span>
-                {h.excerpt && <span class="s">{h.excerpt}</span>}
+                <span class="hit-top">
+                  <span class="t">{foundWords(byId.get(h.id)?.title ?? h.title, query)}</span>
+                  <HitWhen cv={byId.get(h.id)} />
+                </span>
+                {h.excerpt && <span class="s">{foundWords(h.excerpt, query)}</span>}
               </button>
             ))
           )
         ) : (
           <>
-            {s.convs.length === 0 && filter !== "bots" && <EmptyPanel size="inline" icon={null} title="No chats yet." action={{ label: "Import chats", haspopup: "dialog", onClick: () => c.set({ importChats: true }) }} />}
+            {s.convs.length === 0 && filter !== "bots" && <EmptyPanel size="inline" icon={null} title="No chats yet" action={{ label: "Import chats", haspopup: "dialog", onClick: () => c.set({ importChats: true }) }} />}
             {filter !== "all" && active.length + archived.length === 0 && (s.convs.length > 0 || filter === "bots") && (
               <EmptyPanel size="compact" icon={null} announce
                 title={filter === "bots" ? "No bots yet." : filter === "running" ? "Nothing is running." : filter === "needs" ? "Nothing needs you." : "Nothing unread."}
                 action={filter === "bots" && onNewBot ? { label: "New bot", haspopup: "dialog", onClick: onNewBot } : s.convs.length > 0 ? { label: "Show all chats", onClick: () => c.setChatFilter("all") } : undefined}
                 secondary={filter === "bots" && onNewBot && s.convs.length > 0 ? { label: "Show all chats", onClick: () => c.setChatFilter("all") } : undefined} />
             )}
+            {section("Needs you", waiting, "status")}
             {section("Pinned", pinned)}
             {section("Bots", bots)}
-            {groups.map((g) => section(g.list[0]?.project || g.list[0]?.projectId || "Chats", g.list))}
+            {groups.map((g) => section(g.title, g.list, g.title === YESTERDAY ? "day" : undefined))}
             {!s.showArchived && more}
             {archived.length > 0 && (
               <button type="button" data-flip-key="head:archived" class="list-head toggle" aria-expanded={s.showArchived} onClick={() => c.setShowArchived(!s.showArchived)}>
@@ -964,24 +1036,18 @@ export function ConvList({ c, s, onTasks, tasksOpen, onNewBot, onPicked, onNewWo
 }
 
 /**
- * The prompts offered under the hero card, for what the installed apps let the agent do, what most people need first. One ending in a space is for the
- * person to finish. Starters for the page being viewed (`page`) come first and take the place of the general "Sum up this
- * web page".
+ * The prompts offered under the hero card, for what the installed apps let the agent do: a few of the ideas every place in Mini
+ * shares (@mini/types agentIdeas.ts), those the person has not used yet first. One ending in a space is for the person to finish.
+ * Starters for the page being viewed (`page`) come first.
  */
 function heroStarters(s: UiState, page: readonly PageStarter[] = []): HeroStarter[] {
-  const ids = [...new Set(s.actions.map((a) => a.id.replace(/\.v\d+$/, "")))];
-  const has = (re: RegExp) => ids.some((id) => re.test(id));
-  const out: HeroStarter[] = [...page];
-  if (has(/^notes\.(list|search)$/)) out.push({ slug: "summarize-notes", label: "Sum up my notes", prompt: "Summarize what's in my notes" });
-  if (has(/^notes\.create$/)) out.push({ slug: "quick-note", label: "Make a note", prompt: "Make a note: " });
-  if (has(/^browser\./) && !page.length) out.push({ slug: "summarize-page", label: "Sum up this web page", prompt: "Summarize the page I'm viewing in Browser" });
-  // A chore that repeats: the Agent finds the ready-made recipe.
-  if (has(/^recipes\.offer$/)) out.push({ slug: "weekly-chore", label: "Put my week in one note every Friday", prompt: "Every Friday, put my week in one note" });
-  if (has(/(^|\.)tasks?\./)) out.push({ slug: "triage-tasks", label: "Sort my tasks", prompt: "Review open tasks and suggest priorities" });
-  out.push({ slug: "draft-plan", label: "Make a plan", prompt: "Draft a step-by-step plan for " });
+  // "Sort your new receipt" says it already.
+  const skip = s.ideas?.now.some((i) => i.key.startsWith("receipt:")) ? ["sort-receipt"] : [];
+  const ideas = firstIdeas(s.actions.map((a) => a.appId ?? ""), 8, { used: s.ideas?.kept.used, skip });
+  const out: HeroStarter[] = [...page, ...ideas.map((i) => ({ slug: i.id, label: i.title, prompt: i.prompt, idea: i }))];
   out.push({ slug: "workspace-brief", label: "What's going on here?", prompt: "Give me a brief of this workspace and open apps" });
   // Last, so it never takes a place from what most people came for. It stays one "/" away as a skill.
-  if (has(/^terminal\./)) out.push({ slug: "explain-error", label: "Explain the last error", prompt: "Explain the last terminal error and suggest a fix" });
+  if (s.actions.some((a) => /^terminal\./.test(a.id))) out.push({ slug: "explain-error", label: "Explain the last error", prompt: "Explain the last terminal error and suggest a fix" });
   return out;
 }
 
@@ -1016,8 +1082,8 @@ export function FolderCollisionNote({ conv, s, onWorktree, onMove }: { conv: Con
   const who = rivals.length === 1 ? `\u201c${rivals[0]?.title}\u201d is` : `${rivals.length} other chats are`;
   return (
     <div class="ag-folder-note" role="status" data-folder-collision="">
-      <span>{who} working in this folder, so edits may collide. A worktree thread is a separate chat on its own branch and folder; this chat and its draft stay here.</span>
-      <Button size="sm" kind="ghost" onClick={onWorktree}>Start a worktree thread</Button>
+      <span>{who} working in this folder, so edits may collide. A new chat with its own branch and folder keeps them apart. This chat and its draft stay here.</span>
+      <Button size="sm" kind="ghost" onClick={onWorktree}>Start one</Button>
       {onMove && <Button size="sm" kind="ghost" disabled={!saved || !!s.sessions[conv.id]?.running} onClick={onMove}>Move to a worktree</Button>}
       {onMove && !saved && <span class="muted" data-folder-unsaved="">{UNSAVED_MOVE_NOTE}</span>}
     </div>
@@ -1126,6 +1192,9 @@ export function Chat({ c }: { c: Controller }) {
   const closeCompare = useCallback(() => setCompare(null), []);
   const convId = s.conv?.id;
   const shares = useShares(c, team, convId);
+  // Lines of this chat's checklist, or else its plan, that teammates took on (team/TipLine.tsx).
+  const [helped, setHelped] = useState<ChecklistHelp | undefined>();
+  const list = c.todoItems(), lines = ownLines(list, s.conv?.activePlan), onPlan = lines !== list;
   const said = s.conv?.items, reaches = useMemo(() => said ? reachesOf(said, shares.sent) : [], [said, shares.sent]);
   /** A message with the line under it up to which the team can read this chat. Beside it, not round it, so the message stays as it is. */
   const withReach = (id: string, message: ComponentChild): ComponentChild[] => {
@@ -1142,6 +1211,7 @@ export function Chat({ c }: { c: Controller }) {
   useEffect(() => setCompare((cur) => (cur && cur.convId !== convId ? null : cur)), [convId]);
   useEffect(() => { if (settingsOf && settingsOf !== convId) setStudio(null); }, [convId]);
   const conv = s.conv;
+  const underAnswer = useLiveCards(c, conv); // Labs: an app's own widget under an answer about it
   // Kept answers are in the chat list: asking for them from ⌘K opens it.
   useEffect(() => { if (s.chatFilter === "kept") setShowList(true); }, [s.chatFilter]);
   // A kept answer that was opened: its chat is on screen now, so the thread goes to it, after the thread has gone to its end.
@@ -1169,13 +1239,17 @@ export function Chat({ c }: { c: Controller }) {
   const { attach: attachScroll, el: scroll } = useStickToBottom(tick, conv?.id, conv?.items.reduce((n, it) => n + (it.kind === "user" ? 1 : 0), 0) ?? 0);
   // Preserve viewport scroll anchor when auto-prepending earlier messages so scrolling up never jumps.
   const earlierAnchor = useRef<{ h: number; top: number } | null>(null);
+  /** The message the keyboard goes on to when the button it is on ("Show earlier messages") leaves with the last of them. */
+  const readOn = useRef<string>();
+  const onEarlier = () => !!document.activeElement?.closest(".ag-earlier");
   const loadEarlier = useCallback(() => {
     if (!s.conv) return;
+    readOn.current = onEarlier() ? s.conv.items[mounted.first - 1]?.id : undefined;
     const convId = s.conv.id;
     const el = scroll.current;
     if (el) earlierAnchor.current = { h: el.scrollHeight, top: el.scrollTop };
     setEarlier((prev) => ({ id: convId, at: withEarlier(count, prev.id === convId ? prev.at : LATEST) }));
-  }, [s.conv, scroll]);
+  }, [s.conv, scroll, mountKey]);
   /** The messages between an earlier part and the latest, from the side the person comes to them: up from below keeps the view where it is. */
   const gapEl = useRef<HTMLDivElement>(null);
   const loadBetween = useCallback(() => {
@@ -1185,8 +1259,17 @@ export function Chat({ c }: { c: Controller }) {
     const view = el.getBoundingClientRect();
     const fromAbove = (gapEl.current?.getBoundingClientRect().top ?? view.bottom) > view.top + view.height / 2;
     if (!fromAbove) earlierAnchor.current = { h: el.scrollHeight, top: el.scrollTop };
+    readOn.current = mounted.gap && onEarlier() ? s.conv.items[fromAbove ? mounted.gap.from : mounted.gap.to - 1]?.id : undefined;
     setEarlier((prev) => (prev.id === convId ? { id: convId, at: withBetween(count, prev.at, fromAbove) } : prev));
-  }, [s.conv, scroll]);
+  }, [s.conv, scroll, mountKey]);
+  useLayoutEffect(() => {
+    const id = readOn.current, now = document.activeElement;
+    readOn.current = undefined;
+    const to = id && (!now || now === document.body) ? scroll.current?.querySelector<HTMLElement>(`[data-item="${CSS.escape(id)}"]`) : undefined;
+    if (!to) return;
+    to.tabIndex = -1;
+    to.focus({ preventScroll: true });
+  }, [mountKey, scroll]);
   useLayoutEffect(() => {
     const a = earlierAnchor.current;
     const el = scroll.current;
@@ -1224,6 +1307,7 @@ export function Chat({ c }: { c: Controller }) {
   // frame around the conversation, its text on smoked-glass cushions (`.ag-art-thread` in agent.css).
   const hero = page === "chat" && s.ready && !conv && !noModels;
   const heroPage = usePageStarters(c, hero);
+  useIdeasNow(c, s, hero);
   const title = page === "chat" ? conv?.title || "New chat" : PAGE_TITLE[page];
   useEffect(() => {
     // The shell's top band shows this next to the app's name, for every view and not only a chat that was just opened.
@@ -1296,26 +1380,29 @@ export function Chat({ c }: { c: Controller }) {
     ...(pause ? [{ icon: runPauseWords[pause.kind].icon, label: runPauseWords[pause.kind].label, onPick: () => pickRunPause(c, pause) }] : []),
     ...(!listOpen ? [{ icon: "list", label: "Tasks", on: page === "tasks", onPick: () => togglePage("tasks") }] : []),
     ...(team.door?.scope.capabilities.canWrite && page === "chat" && conv?.items.length && !kindRefusal(conv) ? [{ icon: "share", label: `Share with ${team.door.team}…`, onPick: () => team.door?.share(conv.id) }] : []),
-    ...(team.door ? [{ icon: "chat", label: "Shared chats", on: page === "shared", onPick: () => togglePage("shared") }, { icon: "pin", label: "Team prompts", onPick: () => team.door?.prompts() }, { icon: "doc", label: "Team guidelines", onPick: () => team.door?.guide() }] : []),
+    ...(team.door ? [{ icon: "chat", label: "Shared chats", on: page === "shared", onPick: () => togglePage("shared") }] : []),
     ...(inProject ? [playbooks] : []),
     { icon: "agent", label: "Bots", on: page === "bots", onPick: () => togglePage("bots") },
+    ...(c.ideas ? [{ icon: "sun", label: IDEAS_TITLE, on: !!s.ideas?.open, onPick: () => c.ideas.openSheet() }] : []),
     { icon: "wand", label: skillsToRead ? `Skills (${skillsToRead} to read)` : "Skills", on: s.skillsSheet.open, onPick: () => void c.openSkills() },
     { icon: "note", label: "Memory", on: s.memory.open, onPick: () => void c.openMemory() },
-    ...(c.hooks ? [{ icon: "shield", label: "Automatic checks", on: !!s.hooksOpen, onPick: () => c.hooks.open() }] : []),
-    ...(page === "chat" && conv ? [{ icon: "beside", label: "Side question", on: asideOpen, onPick: () => { setLookOpen(false); setAsideOpen((v) => !v); } }] : []),
+    ...(c.hooks ? [{ icon: "shield", label: "Your rules", on: !!s.hooksOpen, onPick: () => c.hooks.open() }] : []),
+    ...(page === "chat" && conv ? [{ icon: "beside", label: "Side question", on: asideOpen, extra: !!team.door, onPick: () => { setLookOpen(false); setAsideOpen((v) => !v); } }] : []),
     ...(page === "chat" && conv?.items.length && checkpoints ? [{ icon: "history", label: "Go back", on: !!s.checkpointsOpen, onPick: () => c.toggleCheckpoints() }] : []),
-    ...(replay !== undefined && page === "chat" && conv ? [{ icon: "history", label: "Replay", on: !!scrubbing, disabled: replay, onPick: () => setScrub(scrubbing ? null : { convId: conv.id }) }] : []),
+    ...(replay !== undefined && page === "chat" && conv ? [{ icon: "history", label: "Replay", on: !!scrubbing, disabled: replay, extra: !!team.door, onPick: () => setScrub(scrubbing ? null : { convId: conv.id }) }] : []),
+    // In a team the menu would go past ten rows: what is set once waits behind More….
+    ...(team.door ? [{ icon: "pin", label: "Team prompts", extra: true, onPick: () => team.door?.prompts() }, { icon: "doc", label: "Team guidelines", extra: true, onPick: () => team.door?.guide() }] : []),
     ...(inProject ? [] : [{ ...playbooks, extra: true }]),
     { icon: "mail", label: "Bot mail", on: page === "mail", extra: true, onPick: () => togglePage("mail") },
     { icon: "kanban", label: "Bot work", on: page === "work", extra: true, onPick: () => togglePage("work") },
-    ...(currentRun ? [{ icon: "eye", label: "Open run inspector", extra: true, onPick: () => openRun(c, currentRun.id) }] : []),
+    ...(currentRun ? [{ icon: "eye", label: "See steps", extra: true, onPick: () => openRun(c, currentRun.id) }] : []),
     ...(typeof c.toggleFollowRemote === "function" ? [{ icon: "sync", label: "Chats from other devices", on: s.followRemote !== false, extra: true, onPick: () => c.toggleFollowRemote() }] : []),
     { icon: "download", label: "Import or export chats", extra: true, onPick: () => c.set({ importChats: true }) },
     { icon: "gear", label: "Appearance", on: lookOpen, extra: true, onPick: () => { setAsideOpen(false); setLookOpen((v) => !v); } },
   ];
 
   return (
-    <TeamDoor.Provider value={team.door}>
+    <TeamDoor.Provider value={team.door}><PlanHelp.Provider value={onPlan ? helped : undefined}>
     {team.door && Object.keys(shares.tells).length > 0 && <LazyBeacon key={team.door.scope.key} c={c} s={s} scope={team.door.scope} tells={shares.tells} />}
     <div class={`ag-shell ag-workspace${drawer ? " list-drawer" : ""}`}>
       {listOpen && <ConvList c={c} s={s} onTasks={() => { setPage(page === "tasks" ? "chat" : "tasks"); closeDrawer(); }} tasksOpen={page === "tasks"} onNewBot={() => { setStudio({ make: undefined }); closeDrawer(); }} onPicked={closeDrawer} onNewWorktree={() => { setWorktreeOpen(true); closeDrawer(); }} />}
@@ -1344,6 +1431,7 @@ export function Chat({ c }: { c: Controller }) {
           )}
           {/* Done and stopped say nothing new: the thread's own card and footer already do. */}
           {page === "chat" && pillStatus && pillStatus !== "done" && pillStatus !== "stopped" && <StatusPill status={pillStatus} />}
+          {page === "chat" && <WorksIn c={c} chat={conv} />}
           {page === "chat" && (imode !== "act" || activeBranch || conv?.forkOf || conv?.worktree) && (
             <span class="ag-topbar-badges">
               {imode !== "act" && <Pill kind="agent" icon={IMODE_INFO[imode].icon}>{IMODE_INFO[imode].label} mode</Pill>}
@@ -1422,7 +1510,7 @@ export function Chat({ c }: { c: Controller }) {
                 </div>
                 )) :
                 it.kind === "user" ? (
-                  <div key={it.id} data-item={it.id} {...later(i)}><h2 class="visually-hidden">You said</h2><UserMessage c={c} it={it} canEdit={editable(c, s, conv)} versions={v2 ? turnBranches(conv, it.id, i) : undefined} busy={!!s.sessions[conv.id]?.running} menu={v2} {...(v2 && forkBlock(s, conv) ? { forkBlocked: forkBlock(s, conv) } : {})} /></div>
+                  <div key={it.id} data-item={it.id} {...later(i)}><h2 class="visually-hidden">You said</h2><UserMessage c={c} it={it} canEdit={editable(c, s, conv)} versions={v2 ? turnBranches(conv, it.id, i) : undefined} busy={!!s.sessions[conv.id]?.running} menu={v2} {...(v2 && forkBlock(s, conv) ? { forkBlocked: forkBlock(s, conv) } : {})} />{!conv.bot && !it.attachments?.length && !conv.items.slice(i + 1).some((x) => x.kind === "user") && <RuleOffer c={c} text={it.text} open={!!s.hooksOpen} />}</div>
                 ) : it.kind === "note" ? (
                   <div class="note-line" key={it.id} data-item={it.id} {...(laterIdx >= 0 && i >= laterIdx ? { style: { opacity: 0.38 } } : {})}><span>{it.text}</span></div>
                 ) : s.runs[it.runId] ? (
@@ -1436,9 +1524,11 @@ export function Chat({ c }: { c: Controller }) {
                       ...(i === conv.items.length - 1 && !conv.mailOf && !scrubbing ? { next: (r: Run, reply: string) => <AnswerNext c={c} run={r} reply={reply} chat={conv} itemId={it.id} sources={keptSources(r, runWasPrivate)} /> } : {}),
                     } : {})}
                     {...(v2 ? { menu: (r: Run, reply: string) => <MessageMenu c={c} itemId={it.id} text={reply} what="answer" run={r} onRoutine={makeRoutine(c, conv, r)} keepSteps={() => keepSteps(c, conv, r)} notes={{ id: conv.id, title: conv.title }} sources={keptSources(r, runWasPrivate)} board={runMayShare(r)} {...(forkBlock(s, conv) ? { forkBlocked: forkBlock(s, conv) } : {})}
-                      {...(i === conv.items.length - 1 && typeof c.canRegenerate === "function" && c.canRegenerate(it.runId) ? { onRegenerate: () => void c.regenerateAnswer(it.runId).catch(fail) } : {})} /> } : {})} />
-                    {v2 && rewindable(conv, it.runId) && <Rewind c={c} cp={rewindable(conv, it.runId)!} locked={!!s.sessions[conv.id]?.running}
-                      {...(change?.runId === it.runId ? { see: <SeeChanges c={c} s={s} conv={conv} change={change} receipt />, after: <CheckAgain c={c} conv={conv} change={change} /> } : {})} />}
+                      /> } : {})}
+                    {...(v2 && rewindable(conv, it.runId) && !onlyInGroups(s.runs[it.runId]?.steps ?? [], rewindable(conv, it.runId)!.files) ? { undo: (listed: boolean) => <Rewind c={c} cp={rewindable(conv, it.runId)!} listed={listed} locked={!!s.sessions[conv.id]?.running}
+                      {...(change?.runId === it.runId ? { see: <SeeChanges c={c} s={s} conv={conv} change={change} receipt />, after: <CheckAgain c={c} conv={conv} change={change} /> } : {})} /> } : {})} />
+                    {!conv.mailOf && !scrubbing && underAnswer(s.runs[it.runId], i === conv.items.length - 1 && !s.session.running, conv.items[i - 1]?.kind === "user" ? (conv.items[i - 1] as { text: string }).text : "")}
+                    <PageAfter run={it.runId} />
                     <UseAnswer c={c} s={s} runIds={[it.runId]} />
                   </div>
                 ) : s.session.running && it.runId === s.session.runId ? (
@@ -1467,16 +1557,18 @@ export function Chat({ c }: { c: Controller }) {
         {conv?.bot && <LazyQuietChecks conv={conv} />}
         {s.customsLab && page === "chat" && carryingRun && <CustomsCarryingLine run={carryingRun} onOpen={() => openRun(c, carryingRun.id)} />}
         {s.customsLab && page === "chat" && !conv && s.customsArrival && <CustomsArrivalLine arrival={s.customsArrival} />}
+        {page === "chat" && conv && !conv.items.length && <AskedHere c={c} conv={conv} />}
         {page === "chat" && conv && c.mini.git && <FolderCollisionNote conv={conv} s={s} onWorktree={() => setWorktreeOpen(true)} onMove={() => void c.moveToWorktree()} />}
         {team.door && Object.keys(team.door.asks).length > 0 && <LazyAnswerLine key={`ask-${team.door.scope.key}`} c={c} s={s} door={team.door} chatId={convId} />}
         {page === "chat" && team.door?.kept && !team.guiding && guideCovers(conv, { project: team.door.scope.projectId }) && <LazyGuideLine key={`guide-${team.door.scope.key}`} c={c} scope={team.door.scope} kept={team.door.kept} onSee={team.door.guide} />}
-        {page === "chat" && conv && team.door && shares.here.length > 0 && <LazyTipLine key={`tip-${conv.id}`} c={c} scope={team.door.scope} chatId={conv.id} shares={shares.here} onSee={team.see} />}
+        {page === "chat" && conv && team.door && shares.here.length > 0 && <LazyTipLine key={`tip-${conv.id}`} c={c} scope={team.door.scope} chatId={conv.id} shares={shares.here} todo={lines} where={onPlan ? conv.activePlan?.status === "draft" ? "draft" : "plan" : "list"} onHelp={setHelped} onSee={team.see} />}
         {page === "chat" && conv && <AgentsStrip c={c} s={s} run={carryingRun} />}
         {(replay !== undefined || checkpoints) && page === "chat" && <div class="ag-above-box"><GoBackNote c={c} s={s} lab={replay !== undefined} /></div>}
-        <Composer key={convId ?? `new-${s.newChatKey}`} c={c} s={s} to={conv?.bot ? botName(conv) : undefined} onTasks={() => setPage("tasks")} hero={hero ? { tagline: heroTagline(s), starters: heroStarters(s, heroPage), below: <><HeroBots c={c} s={s} onOpen={(id) => void c.open(id).catch(fail)} onAll={() => setPage("bots")} />{team.door && <LazyTeamNews key={team.door.scope.key} c={c} door={team.door} onAll={() => setPage("shared")} />}</> } : undefined} />
+        <Composer key={convId ?? `new-${s.newChatKey}`} c={c} s={s} {...(helped && !onPlan ? { help: helped } : {})} to={conv?.bot ? botName(conv) : undefined} onTasks={() => setPage("tasks")} hero={hero ? { tagline: heroTagline(s), starters: heroStarters(s, heroPage), now: <IdeasNow c={c} s={s} />, below: <><HeroBots c={c} s={s} onOpen={(id) => void c.open(id).catch(fail)} onAll={() => setPage("bots")} />{team.door && <LazyTeamNews key={team.door.scope.key} c={c} door={team.door} onAll={() => setPage("shared")} />}</> } : undefined} />
         </>}
         {s.memory.open && <LazyMemorySheet c={c} s={s} />}
         {s.skillsSheet.open && <LazySkillsSheet c={c} s={s} />}
+        {s.ideas?.open && <LazyIdeasSheet c={c} />}
         {s.setupsSheet?.open && <LazySetupsSheet c={c} s={s} />}
         {s.hooksOpen && <LazyHooksSheet c={c} s={s} />}
         {s.modelCheck && <LazyModelCheck c={c} s={s} />}
@@ -1490,7 +1582,7 @@ export function Chat({ c }: { c: Controller }) {
       {v2 && (s.paletteOpen || s.shortcutsOpen) && <CommandPalette c={c} s={s} onTasks={() => setPage("tasks")} />}
       {v2 && s.studioOpen && <LazyBotStudioModal c={c} s={s} />}
       {studio && "make" in studio && <BotCreateSheet c={c} s={s} template={studio.make} onClose={() => setStudio(null)} onCreated={() => setPage("chat")} />}
-      {s.importChats && <LazyImportChats c={c} onClose={() => c.set({ importChats: false })} />}
+      {s.importChats && <LazyImportChats c={c} brought={s.broughtChats} onClose={() => c.set({ importChats: false, broughtChats: undefined })} />}
       {worktreeOpen && <LazyWorktreeDialog c={c} onClose={() => setWorktreeOpen(false)} />}
       {conv?.bot && settingsOf === conv.id && <LazyBotSettingsSheet key={conv.id} c={c} s={s} conv={conv} onClose={() => setStudio(null)} />}
       {conv?.bot && looksFor === conv.id && <LookSheet key={conv.id} c={c} s={s} conv={conv} onClose={() => setLooksOf(null)} onSettings={(tab) => { setLooksOf(null); c.openBotStudio(conv.id, tab); }} />}
@@ -1498,6 +1590,6 @@ export function Chat({ c }: { c: Controller }) {
       {/* Outside the thread, so the chat list open over a narrow window does not cover it. */}
       <UndoNote c={c} s={s} />
     </div>
-    </TeamDoor.Provider>
+    </PlanHelp.Provider></TeamDoor.Provider>
   );
 }

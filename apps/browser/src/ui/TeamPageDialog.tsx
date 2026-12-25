@@ -12,6 +12,7 @@ import { addToTeamGroup } from "../teamGroups";
 import { addAndSend, addTeamPage, changeTeamPage, discussTeamPage, removeTeamPage, teamAsk, teamGroups, teamPlace } from "../teamPages";
 import { useFocusBack } from "./focusFell";
 import { addedWords } from "./teamWords";
+import { PageAddress } from "./Scrolls";
 import "./TeamPages.css";
 
 export function TeamPageDialog() {
@@ -59,7 +60,8 @@ function Ask({ offer, row, send }: NonNullable<typeof teamAsk.value>) {
     if (sorry) { setBusy(false); setError(sorry); } else teamAsk.value = null;
   };
 
-  const toGroup = row && groups.open[0] && <LinkButton onClick={() => { setError(""); setInto(groups.open[0]!.id); }}>Add to a shared tab group…</LinkButton>;
+  const firstGroup = groups.open[0];
+  const toGroup = row && firstGroup && <LinkButton onClick={() => { setError(""); setInto(firstGroup.id); }}>Add to a shared tab group…</LinkButton>;
 
   if (row && !row.mine && !group) return (
     <Dialog title="Already on the team reading list" width={400} onClose={close}
@@ -87,7 +89,7 @@ function Ask({ offer, row, send }: NonNullable<typeof teamAsk.value>) {
   const hint = group ? `${group.mine ? "You" : group.by.name || "A teammate"} shared it, with ${group.pages.length === 1 ? "1 page" : `${group.pages.length} pages`} so far. Whoever has it open gets this page as a sleeping tab.` : undefined;
   return (
     <Dialog title={group ? "Add to a shared tab group" : row ? "Edit page" : send ? "Send to a teammate" : "Add to team reading list"}
-      sub={send ? `It goes on the reading list, which everyone in ${place} sees. Then you pick who to tell.` : `Everyone in ${place} sees this.`} width={400} onClose={close}
+      sub={send ? `It goes on the reading list, which everyone in ${place} sees. Then you pick who to tell.` : `Everyone in ${place} sees this.`} width={400} typed={[title, why, needed, into]} onClose={close}
       footer={<>
         {row && !group && <Button kind="danger" disabled={busy} onClick={() => void run(() => removeTeamPage(row.id))}>Remove</Button>}
         <span style={{ flex: 1 }} />
@@ -98,7 +100,7 @@ function Ask({ offer, row, send }: NonNullable<typeof teamAsk.value>) {
       <div ref={body} class="tp-ask" onKeyDown={(e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && !e.isComposing) { e.preventDefault(); save(); } }}>
         <div>
           <Field label="Title" value={title} onInput={setTitle} onEnter={save} disabled={busy} placeholder={teamPageName({ title: "", url: offer.url })} />
-          <div class="tp-url muted" title={offer.url}><span class="sr-only">Address: </span>{offer.url}</div>
+          <PageAddress url={offer.url} />
         </div>
         {!row && groups.open.length > 0 && <Select label="Put it in" value={into} onChange={(v) => { setInto(v); setError(""); }} disabled={busy} options={[{ value: "", label: "Team reading list" }, ...choices]} hint={hint} />}
         {row && group && <Select label="Tab group" value={into} onChange={(v) => { setInto(v); setError(""); }} disabled={busy} options={choices} hint={hint} />}

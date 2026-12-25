@@ -120,7 +120,7 @@ describe("the ones for notes and files", () => {
     expect(wouldWrite(p.steps[1]?.input).facts).toEqual({ path: "D", by: "Kind and month" });
     expect(whatFound(p.steps[0]?.output, p.steps[0]?.input)).toMatchObject({ text: "12 files", facts: {} });
     const none = await run("tidy-folder", { folder: "D" }, { "files.tidy.plan.v1": { ...PLAN, count: 0, groups: [] } });
-    expect(none.out).toMatchObject({ status: "ok", summary: "Nothing to do: step 1 found nothing" });
+    expect(none.out).toMatchObject({ status: "ok", summary: "Nothing to do: “See what can go where” found nothing" });
   });
   it("Mini takes too much: asks with the limits as numbers, and says it only when it is over one", async () => {
     const over = { ok: false, over: [{ what: "disk", text: "x" }], count: 1, notChecked: [], text: "Mini uses 21 GB of disk space, over your limit of 20 GB." };
@@ -128,7 +128,7 @@ describe("the ones for notes and files", () => {
     expect(out.status).toBe("ok");
     expect(invoked).toMatchObject([{ action: "sysmon.check.v1", input: { diskGb: 20, memoryPercent: 25 } }, { action: "platform.notify.v1", input: { text: over.text } }]);
     const fine = await run("mini-size", {}, { "sysmon.check.v1": { ...over, ok: true, over: [], count: 0, text: "Mini uses 2 GB." } });
-    expect(fine.out).toMatchObject({ status: "ok", summary: "Nothing to do: step 1 found nothing" });
+    expect(fine.out).toMatchObject({ status: "ok", summary: "Nothing to do: “See what Mini takes” found nothing" });
   });
   it("back up notes: hands the whole list on in one call, whatever its size", async () => {
     const files = Array.from({ length: 300 }, (_, i) => ({ name: `Note ${i}.md`, content: "x".repeat(200) }));
@@ -144,16 +144,16 @@ describe("the ones for notes and files", () => {
     const saved = { id: "n_1", created: false, note: { id: "n_1", title: "T", text: "T" } };
     const big = await run("big-old-files", { folder: "D" }, { "files.large.v1": { count: 1, text: "1 file" }, "notes.append.v1": saved });
     expect(big.invoked[0]?.input).toEqual({ path: "D", minMb: 50, olderThanDays: 180, limit: 50 });
-    expect(big.invoked[1]?.input).toMatchObject({ title: "Big files I no longer use", replace: true, text: expect.stringMatching(/^Looked on \d{4}-\d\d-\d\d\.\n\n1 file$/) });
+    expect(big.invoked[1]?.input).toMatchObject({ title: "Big files I no longer use", replace: true, text: expect.stringMatching(/^Looked on \d{1,2} [A-Z][a-z]+ \d{4}\.\n\n1 file$/) });
     const long = "x".repeat(60_000);
     const todos = await run("open-todos", {}, { "notes.todos.open.v1": { todos: [], count: 0, notes: 0, text: long }, "notes.append.v1": saved });
     expect(todos.invoked[1]?.input).toMatchObject({ title: "Open to-dos", text: long });
-    expect((await run("forgotten-todos", { age: "14 days" }, { "notes.todos.open.v1": { count: 0, text: "No open to-dos." } })).out.summary).toBe("Nothing to do: step 1 found nothing");
+    expect((await run("forgotten-todos", { age: "14 days" }, { "notes.todos.open.v1": { count: 0, text: "No open to-dos." } })).out.summary).toBe("Nothing to do: “Find old open to-dos” found nothing");
     expect((await preview("open-todos", {}, { "notes.todos.open.v1": { count: 2, text: "- a" } })).line).toBe("Would update 1 note. Nothing has changed yet.");
   });
   it("write a log line with the time, and a note as one file with its text in the preview", async () => {
     const { invoked } = await run("daily-log", { text: "Called Ann" }, { "notes.append.v1": { id: "n_1", created: true } });
-    expect(invoked[0]?.input).toEqual({ title: "Daily log", heading: expect.stringMatching(/^\d{4}-\d\d-\d\d$/), text: expect.stringMatching(/^- \d\d:\d\d Called Ann$/) });
+    expect(invoked[0]?.input).toEqual({ title: "Daily log", heading: expect.stringMatching(/^\d{1,2} [A-Z][a-z]+ \d{4}$/), text: expect.stringMatching(/^- \d\d:\d\d Called Ann$/) });
     const out = { fileName: "Plan.md", text: "y".repeat(50_000), title: "Plan" };
     const file = await run("save-note-as-file", { note: "n_1" }, { "notes.export.v1": out, "files.write.many.v1": { path: "Saved notes/Plan.md" } });
     expect(file.invoked[1]?.input).toEqual({ folder: "Saved notes", files: [{ name: "Plan.md", content: out.text }] });
@@ -190,7 +190,7 @@ describe("the ones for notes and files", () => {
     expect(list.invoked[0]?.input.text).toMatch(/^Files, [^\n]+\n\n- \[ \] docs\/a\.md\n- \[ \] b\.md$/);
     const reading = await run("bookmarks-to-note", { pages: "https://a.example/x\nhttps://b.example" }, { "browser.bookmarks.list.v1": { count: 2, text: "- [A](https://a.example/x)" }, "notes.create.v1": { id: "n_1" } });
     expect(reading.invoked[0]?.input).toEqual({ urls: ["https://a.example/x", "https://b.example"] });
-    expect(reading.invoked[1]?.input.text).toMatch(/^Reading list, \d{4}-\d\d-\d\d\n\n- \[A\]/);
+    expect(reading.invoked[1]?.input.text).toMatch(/^Reading list, \d{1,2} [A-Z][a-z]+ \d{4}\n\n- \[A\]/);
   });
   it("wear icons the kit has", () => { for (const r of TIDY) expect(Object.keys(ICONS), r.id).toContain(r.icon); });
 });

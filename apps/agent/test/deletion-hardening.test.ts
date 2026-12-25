@@ -107,7 +107,7 @@ describe("sub-agent runs belong to their root chat (review P1)", () => {
     const s = new AgentStore(kv);
     await s.saveConversation(conv("r3"));
     const g = gate();
-    kv.holdSet = (key) => (key === K.run("held_r3") && !g.done ? (g.done = true, g.wait()) : undefined);
+    kv.holdSet = (key) => { if (key !== K.run("held_r3") || g.done) return undefined; g.done = true; return g.wait(); };
     const saving = new AgentStore(kv).saveRun(run("held_r3", "sub-conv-3", { root: "r3" }), false).catch((e: unknown) => e);
     await g.reached;
     // Registered before its payload: the deleter finds it (manifest), finishes, and the registry goes.
@@ -148,7 +148,7 @@ describe("run saves fail closed on storage failures (review P1)", () => {
     await s.saveConversation(conv("f3"));
     const g = gate();
     // Held between its read and its compare-and-swap; the deletion fences the record and drops the registry meanwhile.
-    kv.holdSet = (key) => (key === K.run("held_f3") && !g.done ? (g.done = true, g.wait()) : undefined);
+    kv.holdSet = (key) => { if (key !== K.run("held_f3") || g.done) return undefined; g.done = true; return g.wait(); };
     const saving = new AgentStore(kv).saveRun(run("held_f3", "sub-f3", { root: "f3" }), false).catch((e: unknown) => e);
     await g.reached;
     await s.deleteConversation("f3");

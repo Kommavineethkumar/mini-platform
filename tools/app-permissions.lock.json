@@ -1,6 +1,6 @@
 {
   "dev.mini.agent": {
-    "version": "1.78.0",
+    "version": "1.100.0",
     "permissions": {
       "actions.invoke": {
         "as": "agent"
@@ -46,7 +46,7 @@
     }
   },
   "dev.mini.articles": {
-    "version": "0.5.0",
+    "version": "0.8.1",
     "permissions": {
       "condense": {},
       "net.fetch": {
@@ -60,7 +60,7 @@
     }
   },
   "dev.mini.belongings": {
-    "version": "0.19.0",
+    "version": "0.23.0",
     "permissions": {
       "notify": {},
       "schedule": {},
@@ -68,7 +68,7 @@
     }
   },
   "dev.mini.bills": {
-    "version": "0.25.0",
+    "version": "0.30.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -91,7 +91,7 @@
     }
   },
   "dev.mini.browser": {
-    "version": "1.72.0",
+    "version": "1.109.0",
     "permissions": {
       "actions.invoke": {},
       "condense": {},
@@ -113,13 +113,13 @@
     }
   },
   "dev.mini.engine.chromium": {
-    "version": "0.3.0",
+    "version": "0.3.1",
     "permissions": {
       "shell.views": {}
     }
   },
   "dev.mini.builder": {
-    "version": "1.16.0",
+    "version": "1.19.0",
     "permissions": {
       "actions.invoke": {},
       "host.fs": {
@@ -138,7 +138,7 @@
     }
   },
   "dev.mini.canvas": {
-    "version": "0.29.0",
+    "version": "0.34.2",
     "permissions": {
       "actions.invoke": {},
       "collab.messages": {},
@@ -152,7 +152,7 @@
     }
   },
   "dev.mini.capital": {
-    "version": "0.15.0",
+    "version": "0.16.0",
     "permissions": {
       "actions.invoke": {},
       "notify": {},
@@ -161,7 +161,7 @@
     }
   },
   "dev.mini.checkin": {
-    "version": "0.22.0",
+    "version": "0.25.0",
     "permissions": {
       "actions.invoke": {},
       "portal.api": {},
@@ -171,7 +171,7 @@
     }
   },
   "dev.mini.chores": {
-    "version": "0.23.0",
+    "version": "0.27.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -185,11 +185,12 @@
     }
   },
   "dev.mini.cookbook": {
-    "version": "0.25.0",
+    "version": "0.30.3",
     "permissions": {
       "actions.invoke": {
         "actions": [
-          "notes.create.v1"
+          "notes.create.v1",
+          "platform.timer.start.v1"
         ]
       },
       "notify": {},
@@ -198,8 +199,14 @@
       "storage.kv": {}
     }
   },
+  "dev.mini.countdowns": {
+    "version": "0.1.0",
+    "permissions": {
+      "storage.kv": {}
+    }
+  },
   "dev.mini.creative": {
-    "version": "0.35.0",
+    "version": "0.40.2",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -215,6 +222,7 @@
           "browser.bookmarks.list.v1"
         ]
       },
+      "collab.messages": {},
       "device.microphone": {},
       "notify": {},
       "shell.sidebar": {
@@ -225,7 +233,7 @@
     }
   },
   "dev.mini.dashboard": {
-    "version": "1.31.0",
+    "version": "1.36.0",
     "permissions": {
       "actions.invoke": {},
       "activity.read": {},
@@ -234,7 +242,7 @@
     }
   },
   "dev.mini.editor": {
-    "version": "1.19.0",
+    "version": "1.21.0",
     "permissions": {
       "actions.invoke": {},
       "host.fs": {
@@ -259,14 +267,16 @@
           "gopls"
         ]
       },
+      "model": {},
       "shell.sidebar": {
         "privacy": "private"
       },
+      "shell.views": {},
       "storage.kv": {}
     }
   },
   "dev.mini.files": {
-    "version": "1.25.0",
+    "version": "1.29.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -297,18 +307,25 @@
     }
   },
   "dev.mini.flashcards": {
-    "version": "0.21.0",
+    "version": "0.23.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
-          "schedule.event.create.v1"
+          "schedule.event.create.v1",
+          "schedule.event.undo.v1",
+          "schedule.time.open.v1",
+          "schedule.about.list.v1",
+          "focus.session.start.v1",
+          "notes.get.v1",
+          "reader.text.v1"
         ]
       },
+      "shell.views": {},
       "storage.kv": {}
     }
   },
   "dev.mini.focus": {
-    "version": "0.29.0",
+    "version": "0.32.0",
     "permissions": {
       "actions.invoke": {},
       "notify": {},
@@ -318,7 +335,7 @@
     }
   },
   "dev.mini.habits": {
-    "version": "0.16.0",
+    "version": "0.19.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -332,12 +349,18 @@
       "storage.kv": {}
     }
   },
+  "dev.mini.invoices": {
+    "version": "0.1.0",
+    "permissions": {
+      "storage.kv": {}
+    }
+  },
   "dev.mini.island": {
     "version": "1.4.0",
     "permissions": {}
   },
   "dev.mini.keepintouch": {
-    "version": "0.9.0",
+    "version": "0.11.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -350,7 +373,7 @@
     }
   },
   "dev.mini.moldable": {
-    "version": "0.25.0",
+    "version": "0.28.2",
     "permissions": {
       "host.fs": {
         "mode": "r",
@@ -366,7 +389,7 @@
     }
   },
   "dev.mini.notes": {
-    "version": "1.61.0",
+    "version": "1.74.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -374,6 +397,12 @@
           "*.kept.about.v1",
           "*.kept.item.v1",
           "reader.cite.details.v1",
+          "reader.passages.find.v1",
+          "agent.report.facts.v1",
+          "browser.tabs.sources.v1",
+          "articles.copies.list.v1",
+          "articles.copies.keep.v1",
+          "articles.copies.check.v1",
           "recipes.note.run.v1",
           "recipes.note.stop.v1",
           "recipes.note.runs.v1",
@@ -392,7 +421,8 @@
           "files.picture.read.v1",
           "teamboard.work.tasks.v1",
           "canvas.copies.where.v1",
-          "terminal.steps.ready.v1"
+          "terminal.steps.ready.v1",
+          "editor.code.look.v1"
         ]
       },
       "collab.messages": {},
@@ -430,8 +460,13 @@
     }
   },
   "dev.mini.platform": {
-    "version": "1.40.0",
+    "version": "1.45.1",
     "permissions": {
+      "actions.invoke": {
+        "actions": [
+          "*.linked.items.v1"
+        ]
+      },
       "activity.read": {},
       "condense": {},
       "host.git": {
@@ -475,11 +510,12 @@
       "portal.api": {},
       "schedule": {},
       "shell.launcher": {},
+      "shell.settings": {},
       "storage.kv": {}
     }
   },
   "dev.mini.portal": {
-    "version": "0.28.0",
+    "version": "0.34.0",
     "permissions": {
       "actions.invoke": {},
       "collab.messages": {},
@@ -489,8 +525,14 @@
       "storage.kv": {}
     }
   },
+  "dev.mini.qrcodes": {
+    "version": "0.1.0",
+    "permissions": {
+      "storage.kv": {}
+    }
+  },
   "dev.mini.reader": {
-    "version": "1.22.0",
+    "version": "1.25.1",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -543,7 +585,7 @@
     }
   },
   "dev.mini.recipes": {
-    "version": "1.31.0",
+    "version": "1.35.0",
     "permissions": {
       "actions.invoke": {},
       "activity.read": {},
@@ -564,7 +606,7 @@
     }
   },
   "dev.mini.remote": {
-    "version": "1.24.0",
+    "version": "1.28.0",
     "permissions": {
       "actions.invoke": {},
       "activity.read": {},
@@ -574,7 +616,7 @@
     }
   },
   "dev.mini.schedule": {
-    "version": "0.70.0",
+    "version": "0.82.2",
     "permissions": {
       "actions.invoke": {},
       "notify": {},
@@ -584,7 +626,7 @@
     }
   },
   "dev.mini.sharedcosts": {
-    "version": "0.19.1",
+    "version": "0.22.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -597,7 +639,7 @@
     }
   },
   "dev.mini.spending": {
-    "version": "0.6.0",
+    "version": "0.8.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -619,7 +661,7 @@
     }
   },
   "dev.mini.tables": {
-    "version": "0.12.0",
+    "version": "0.17.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -641,7 +683,7 @@
     }
   },
   "dev.mini.teamboard": {
-    "version": "1.41.1",
+    "version": "1.51.1",
     "permissions": {
       "actions.invoke": {},
       "collab.messages": {},
@@ -656,7 +698,7 @@
     }
   },
   "dev.mini.terminal": {
-    "version": "1.33.0",
+    "version": "1.37.0",
     "permissions": {
       "actions.invoke": {
         "actions": [
@@ -714,19 +756,34 @@
       "vault": {}
     }
   },
+  "dev.mini.texttools": {
+    "version": "0.1.0",
+    "permissions": {
+      "storage.kv": {}
+    }
+  },
   "dev.mini.theme-dusk": {
     "version": "0.2.0",
     "permissions": {}
   },
   "dev.mini.trips": {
-    "version": "0.21.1",
+    "version": "0.28.1",
     "permissions": {
       "actions.invoke": {
         "actions": [
           "schedule.event.create.v1",
+          "schedule.event.change.v1",
+          "schedule.event.remove.v1",
+          "schedule.origin.events.v1",
           "schedule.about.list.v1",
           "sharedcosts.groups.list.v1",
-          "sharedcosts.costs.list.v1"
+          "sharedcosts.costs.list.v1",
+          "browser.watch.plan.v1",
+          "browser.watch.create.v1",
+          "browser.watch.edit.v1",
+          "browser.watch.pause.v1",
+          "browser.watch.remove.v1",
+          "browser.watch.state.v1"
         ]
       },
       "notify": {},
@@ -736,14 +793,20 @@
     }
   },
   "dev.mini.vault": {
-    "version": "1.12.0",
+    "version": "1.13.0",
     "permissions": {
       "storage.kv": {},
       "vault": {}
     }
   },
+  "dev.mini.vehicles": {
+    "version": "0.2.0",
+    "permissions": {
+      "storage.kv": {}
+    }
+  },
   "dev.mini.voice": {
-    "version": "2.20.0",
+    "version": "2.23.0",
     "permissions": {
       "actions.invoke": {},
       "device.microphone": {},
@@ -751,6 +814,18 @@
       "notify": {},
       "shell.views": {},
       "speech": {},
+      "storage.kv": {}
+    }
+  },
+  "dev.mini.watchread": {
+    "version": "0.2.0",
+    "permissions": {
+      "storage.kv": {}
+    }
+  },
+  "dev.mini.workouts": {
+    "version": "0.2.0",
+    "permissions": {
       "storage.kv": {}
     }
   }

@@ -14,6 +14,7 @@ export function readPalette(el: Element): Palette {
   return {
     ground, ...(stage === ground ? {} : { stage }), ink: v("--ink"), muted: v("--muted"), accent: v("--accent"), sel: v("--sel"),
     font: css.getPropertyValue("--font").trim() || "system-ui, sans-serif",
+    ...(css.getPropertyValue("--mono").trim() ? { mono: css.getPropertyValue("--mono").trim() } : {}),
     fills, peers: Array.from({ length: 8 }, (_, i) => v(`--peer-${i}`)),
     ...(css.colorScheme === "dark" ? { dark: true } : {}),
     // No hair colour in this theme: the grid falls back to the muted ink.

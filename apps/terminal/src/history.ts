@@ -44,6 +44,8 @@ export class CommandHistory {
   }
 
   list(): string[] { return [...this.items].reverse(); }
+  /** The line is kept: what is noted beside it (desk/ran.ts) goes when it goes. */
+  has(line: string): boolean { return this.items.includes(line); }
 
   search(query: string): string[] {
     const terms = query.toLowerCase().split(/\s+/).filter(Boolean);

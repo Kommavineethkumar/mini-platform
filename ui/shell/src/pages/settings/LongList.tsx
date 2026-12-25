@@ -81,7 +81,8 @@ export function LongList<T>({ rows, idOf, words, noun, stays, busy, filters = []
         <div class="set-long" ref={box}
           onKeyDown={(e) => { if (e.key === "Escape" && query && !e.isComposing && e.target instanceof HTMLInputElement) { e.preventDefault(); e.stopPropagation(); search(""); } }}>
           <div class="set-long-f"><Field placeholder={`Find ${/^[aeiou]/.test(noun[0]) ? "an" : "a"} ${noun[0]}`} icon="search" value={query} onInput={search} width="100%" /></div>
-          {filters.length > 0 && (
+          {/* With nothing to choose between, "All" alone would be a button that does nothing. */}
+          {filters.some((f) => pick === f || rows.some(f.keep)) && (
             <ChipGroup label="Show">
               <Chip pressed={!pick} count={rows.length} onClick={() => choose(undefined)}>All</Chip>
               {filters.map((f) => {

@@ -136,7 +136,7 @@ export function chatMarkdown(a: Conversation | { conv?: Conversation; runs: RunM
   for (const it of conv.items) {
     if (it.kind === "user") {
       // An attachment is named, never included: its contents (an image, a file's text) stay in the chat.
-      const att = it.attachments?.length ? `\n\n_Attached: ${it.attachments.map((x) => oneLine(x.label, 120)).join(", ")}_` : "";
+      const att = it.attachments?.length ? `\n\n_Attached: ${it.attachments.map((x) => `${oneLine(x.label, 120)}${x.private ? " (private)" : ""}`).join(", ")}_` : "";
       parts.push(`## You\n\n${closeOpenFence(it.text)}${o.steps ? att : ""}`);
     } else if (it.kind === "run") {
       const run = runs[it.runId];

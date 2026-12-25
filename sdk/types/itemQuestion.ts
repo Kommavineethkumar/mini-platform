@@ -128,7 +128,9 @@ export interface Tally {
 /** Is this nothing but answers of this question? */
 const fits = (q: Question, picks: readonly number[]): boolean => picks.every((n) => n < q.answers.length) && (q.several || picks.length === 1);
 
-export function tallyOf(m: Message, q: Question, slots: Iterable<Slot>, now: number): Tally {
+/** What the count needs of the message that asked. A poll (teamPolls.ts) is counted the same way and has no message. */
+export type AskedBy = Pick<Message, "id" | "conversation" | "from" | "at">;
+export function tallyOf(m: AskedBy, q: Question, slots: Iterable<Slot>, now: number): Tally {
   const of = [...slots].filter((s) => s.kind !== "unusable" && s.message === m.id && s.conversation === m.conversation);
   const ask = of.find((s) => s.kind === "ask" && m.from === `user:${s.by}`), closed = ask?.kind === "ask" ? ask.closed : undefined;
   const given = ask?.kind === "ask" && ask.until && ask.until < m.at + OPEN_MS ? ask.until : undefined, end = given ?? m.at + OPEN_MS, open = !closed && now < end;
@@ -175,9 +177,17 @@ export function waiting(messages: Iterable<Message>, slots: Iterable<Slot>, me: 
 
 // ------------------------------------------------------------------ tidying
 
+/** What came after the end of a question and never counted: it goes before the question is opened again, or it would count then. */
+export function lateOps(m: Message, q: Question, slots: Iterable<Slot>, now: number): CoreOp[] {
+  const all = [...slots], counted = new Set(tallyOf(m, q, all, now).picked.flat());
+  return all.flatMap((s) => (s.kind === "pick" && s.message === m.id && s.conversation === m.conversation && !counted.has(s.by) ? [del(s)] : []));
+}
+
 /** A room with more entries than this loses its oldest closed questions, until it is at `ROOM_KEEP`. The Portal takes 2 000. */
 export const ROOM_MAX = 400;
 export const ROOM_KEEP = 320;
+/** But not before it has been closed for this long, so that people can still read what came of it. The Portal keeps to the same. */
+export const SHUT_MS = 7 * 86_400_000;
 const del = (s: Slot): CoreOp => ({ op: "del", id: s.id, ifSeq: s.seq });
 
 /** The entries of a question whose message is not in the discussion: only those that lead to the place that was looked at. */
@@ -195,7 +205,7 @@ export function tidyOps(slots: Iterable<Slot>, now: number, closed?: { m: Messag
   const groups = new Map<string, Slot[]>();
   for (const s of all) if (s.kind !== "unusable" && !bad(s)) groups.set(s.message, [...(groups.get(s.message) ?? []), s]);
   const last = (g: Slot[]) => Math.max(...g.map((s) => s.seq));
-  const over = [...groups].filter(([id, g]) => id !== closed?.m.id && g.some((s) => (s.kind === "ask" && !!s.closed) || now - s.at >= OPEN_MS)).sort((a, b) => last(a[1]) - last(b[1]));
+  const over = [...groups].filter(([id, g]) => id !== closed?.m.id && (g.some((s) => s.kind === "ask" && !!s.closed && now - s.at >= SHUT_MS) || g.every((s) => now - s.at >= OPEN_MS))).sort((a, b) => last(a[1]) - last(b[1]));
   for (const [, g] of over) {
     if (all.length - out.length <= ROOM_KEEP) break;
     // The picks go first: as long as the closing is there, it says how many there should be.

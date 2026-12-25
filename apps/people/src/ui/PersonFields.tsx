@@ -41,27 +41,37 @@ export function tidyForm(f: Form): Draft {
   return d;
 }
 
-/** Why the days, or the place, cannot be kept as typed, in words; null when they can. */
-export function dayProblem(f: Form): string | null {
-  for (const [what, d] of [["the birthday", f.bday] as const, ...f.days.map((x) => [`“${x.label.trim() || "Date"}”`, x] as const)]) {
+type DayPart = "day" | "month" | "year";
+/** Which box is wrong: the birthday (-1) or one of the other days, by its place in the list, and which part of it. */
+interface DayWrong { at: number; part: DayPart; text: string }
+function dayWrong(f: Form): DayWrong | null {
+  for (const [at, what, d] of [[-1, "the birthday", f.bday] as const, ...f.days.map((x, i) => [i, `“${x.label.trim() || "Date"}”`, x] as const)]) {
     const day = dayOf(d);
     if (!day) continue;
-    if (!d.day.trim() || !d.month) return `Give ${what} a day and a month, or clear it. The year can stay empty.`;
+    if (!d.day.trim() || !d.month) return { at, part: d.day.trim() ? "month" : "day", text: `Give ${what} a day and a month, or clear it. The year can stay empty.` };
     const most = new Date(day.year || 2000, day.month, 0).getDate();
-    if (!Number.isInteger(day.day) || day.day < 1 || day.day > most) return `Check the day of ${what}: that month has ${most} days.`;
-    if (day.year !== undefined && (!Number.isInteger(day.year) || day.year < 1000 || day.year > 9999)) return `Check the year of ${what}.`;
+    if (!Number.isInteger(day.day) || day.day < 1 || day.day > most) return { at, part: "day", text: `Check the day of ${what}: that month has ${most} days.` };
+    if (day.year !== undefined && (!Number.isInteger(day.year) || day.year < 1000 || day.year > 9999)) return { at, part: "year", text: `Check the year of ${what}.` };
   }
-  return placeProblem(f.place);
+  return null;
 }
+/** Why the days, or the place, cannot be kept as typed, in words; null when they can. */
+export const dayProblem = (f: Form): string | null => dayWrong(f)?.text ?? placeProblem(f.place);
+
+/** The id of the words under the form that say what is wrong with it. The box they are about points at them. */
+export const WRONG_ID = "pp-wrong";
 
 const monthName = new Intl.DateTimeFormat("en", { month: "long" });
 const MONTHS = [{ value: "", label: "Month" }, ...Array.from({ length: 12 }, (_, i) => ({ value: String(i + 1), label: monthName.format(new Date(2000, i, 1)) }))];
 
-export function PersonFields({ form, onForm, tags, onSave, withAbout }: { form: Form; onForm: (f: Form) => void; tags: string[]; onSave: () => void; withAbout?: boolean }) {
+export function PersonFields({ form, onForm, tags, onSave, withAbout, refused }: { form: Form; onForm: (f: Form) => void; tags: string[]; onSave: () => void; withAbout?: boolean; /** Why it was not saved stands under the form (WRONG_ID). */ refused?: boolean }) {
   const set = (part: Partial<Form>) => onForm({ ...form, ...part });
   const more = !!(form.nickname || form.role || form.links.length || form.addresses.length || form.days.length || form.place.text || form.tagLine || (withAbout && form.about));
   const [open, setOpen] = useState(more);
   const root = useRef<HTMLDivElement>(null);
+  // The box that is wrong is marked until it is right.
+  const wrong = refused ? dayWrong(form) : null, tidy = refused && !wrong ? tidyForm(form) : null;
+  const nameless = !!tidy && !(tidy.name || tidy.emails.length || tidy.phones.length || tidy.company);
   /** A new row takes focus; a removed one hands it to the "Add" button of its group. */
   const focusIn = (group: string, sel: string) => requestAnimationFrame(() => { const all = root.current?.querySelectorAll<HTMLElement>(`[data-group="${group}"] ${sel}`); all?.[all.length - 1]?.focus(); });
 
@@ -90,7 +100,7 @@ export function PersonFields({ form, onForm, tags, onSave, withAbout }: { form: 
             }} />
         </div>
       ))}
-      <Button size="sm" kind="ghost" icon="plus" class="pp-set-add" onClick={() => { set({ [key]: [...form[key], { value: "" }] }); focusIn(key, ".pp-set-main input"); }}>{form[key].length ? `Another ${one.toLowerCase()}` : `Add ${/^[aeiou]/i.test(one) ? "an" : "a"} ${one.toLowerCase()}`}</Button>
+      <Button size="sm" kind="ghost" icon="plus" class="pp-set-add" onClick={() => { set({ [key]: [...form[key], { value: "" }] }); /* An address is a textarea: with "input" alone the keyboard stayed on the button. */ focusIn(key, ".pp-set-main .inp"); }}>{form[key].length ? `Another ${one.toLowerCase()}` : `Add ${/^[aeiou]/i.test(one) ? "an" : "a"} ${one.toLowerCase()}`}</Button>
     </fieldset>
     );
   };
@@ -98,21 +108,21 @@ export function PersonFields({ form, onForm, tags, onSave, withAbout }: { form: 
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: the shortcut for Save, from any field inside
     <div class="pp-fields" ref={root} onKeyDown={(e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && !e.isComposing) { e.preventDefault(); onSave(); } }}>
-      <Field label="Name" value={form.name} onInput={(name) => set({ name })} onEnter={onSave} />
+      <Field label="Name" invalid={nameless} describedBy={WRONG_ID} value={form.name} onInput={(name) => set({ name })} onEnter={onSave} />
       {list("phones", "Phone", "Phone", "tel", "mobile or work")}
       {list("emails", "Email", "Email", "email", "work or home")}
       <Field label="Company" value={form.company ?? ""} onInput={(company) => set({ company })} onEnter={onSave} />
-      <DayFields legend="Birthday" what="birthday" value={form.bday} onValue={(bday) => set({ bday })} onEnter={onSave} />
+      <DayFields legend="Birthday" what="birthday" wrong={wrong?.at === -1 ? wrong.part : undefined} value={form.bday} onValue={(bday) => set({ bday })} onEnter={onSave} />
       <Disclosure title="More details" open={open} onToggle={setOpen}>
         <div class="pp-fields-more">
           <Field label="Nickname" value={form.nickname ?? ""} onInput={(nickname) => set({ nickname })} onEnter={onSave} />
           <Field label="Role" value={form.role ?? ""} onInput={(role) => set({ role })} onEnter={onSave} />
           {list("addresses", "Address", "Address", "text", "home or work")}
-          <TheirTimeField value={form.place} addresses={form.addresses} onValue={(place) => set({ place })} onEnter={onSave} />
+          <TheirTimeField value={form.place} wrong={refused && !wrong && placeProblem(form.place) ? WRONG_ID : undefined} addresses={form.addresses} onValue={(place) => set({ place })} onEnter={onSave} />
           {list("links", "Links", "Link", "url", "site or profile")}
           <div class="pp-set" data-group="days">
             {form.days.map((d, i) => (
-              <DayFields key={i} legend={d.label || "Another date"} what={d.label || "date"} value={d} onValue={(v) => set({ days: form.days.map((x, j) => (j === i ? { ...x, ...v } : x)) })} onEnter={onSave}
+              <DayFields key={i} legend={d.label || "Another date"} what={d.label || "date"} wrong={wrong?.at === i ? wrong.part : undefined} value={d} onValue={(v) => set({ days: form.days.map((x, j) => (j === i ? { ...x, ...v } : x)) })} onEnter={onSave}
                 lead={<input class="inp pp-day-name" aria-label="What the date is" placeholder="Wedding day" maxLength={LIMITS.tag} value={d.label} onInput={(e) => set({ days: form.days.map((x, j) => (j === i ? { ...x, label: e.currentTarget.value } : x)) })} />}
                 onRemove={() => { set({ days: form.days.filter((_, j) => j !== i) }); focusIn("days", ".pp-set-add"); }} />
             ))}
@@ -126,15 +136,17 @@ export function PersonFields({ form, onForm, tags, onSave, withAbout }: { form: 
   );
 }
 
-function DayFields({ legend, what, value, onValue, onEnter, lead, onRemove }: { legend: string; what: string; value: DayForm; onValue: (d: DayForm) => void; onEnter: () => void; lead?: ComponentChildren; onRemove?: () => void }) {
+function DayFields({ legend, what, value, onValue, onEnter, lead, onRemove, wrong }: { legend: string; what: string; value: DayForm; wrong?: DayPart | undefined; onValue: (d: DayForm) => void; onEnter: () => void; lead?: ComponentChildren; onRemove?: () => void }) {
   const id = useFieldId("day");
+  // The list of months has no place for words, so the box beside it holds them for both.
+  const marks = (part: DayPart) => ({ "aria-invalid": wrong === part || undefined, "aria-describedby": wrong && (wrong === part || (part === "day" && wrong === "month")) ? WRONG_ID : undefined });
   return (
     <fieldset class="pp-day" aria-labelledby={id}>
       <legend class={lead ? "sr-only" : "lbl"} id={id}>{legend}</legend>
       {lead}
-      <input class="inp pp-day-d" inputMode="numeric" maxLength={2} aria-label={`Day of the ${what}`} placeholder="Day" value={value.day} onInput={(e) => onValue({ ...value, day: e.currentTarget.value })} onKeyDown={(e) => { if (e.key === "Enter" && !e.metaKey && !e.ctrlKey) onEnter(); }} />
-      <Select ariaLabel={`Month of the ${what}`} value={value.month} options={MONTHS} onChange={(month) => onValue({ ...value, month })} />
-      <input class="inp pp-day-y" inputMode="numeric" maxLength={4} aria-label={`Year of the ${what}, if you know it`} placeholder="Year, if known" value={value.year} onInput={(e) => onValue({ ...value, year: e.currentTarget.value })} onKeyDown={(e) => { if (e.key === "Enter" && !e.metaKey && !e.ctrlKey) onEnter(); }} />
+      <input class="inp pp-day-d" inputMode="numeric" maxLength={2} aria-label={`Day of the ${what}`} placeholder="Day" {...marks("day")} value={value.day} onInput={(e) => onValue({ ...value, day: e.currentTarget.value })} onKeyDown={(e) => { if (e.key === "Enter" && !e.metaKey && !e.ctrlKey) onEnter(); }} />
+      <Select ariaLabel={`Month of the ${what}`} value={value.month} invalid={wrong === "month"} options={MONTHS} onChange={(month) => onValue({ ...value, month })} />
+      <input class="inp pp-day-y" inputMode="numeric" maxLength={4} aria-label={`Year of the ${what}, if you know it`} placeholder="Year, if known" {...marks("year")} value={value.year} onInput={(e) => onValue({ ...value, year: e.currentTarget.value })} onKeyDown={(e) => { if (e.key === "Enter" && !e.metaKey && !e.ctrlKey) onEnter(); }} />
       {onRemove && <IconButton icon="x" label={`Remove ${what}`} onClick={onRemove} />}
     </fieldset>
   );

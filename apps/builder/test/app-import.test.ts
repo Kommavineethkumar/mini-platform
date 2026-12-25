@@ -60,7 +60,7 @@ describe("rows into a table", () => {
   it("keeps the order of the rows after what is here, and refuses more than there is room for", () => {
     const out = take([{ company: "A" }, { company: "B" }, { company: "C" }], [lead("x", "Old", { createdAt: Date.now() + 5000 })]);
     expect([...out.added].sort(tools.order).map((r) => r.company)).toEqual(["A", "B", "C"]);
-    expect(out.added[0]!.createdAt).toBeGreaterThan(Date.now() + 4999);
+    expect(out.added[0].createdAt).toBeGreaterThan(Date.now() + 4999);
     expect(() => take([{ company: "A" }, { company: "B" }], [lead("x", "Old")], { limit: 2 })).toThrow("There is room for 2 leads, and this would make 3.");
   });
   it("is quick with two thousand rows that link to thousands of others", () => {
@@ -89,10 +89,10 @@ describe("columns to fields", () => {
     const t = sheetTable(readSheetText("First name,Last name,Mail\nJo,Park,jo@x.co"));
     const map = cells.guess(contacts, inferColumns([t.headers, ...t.rows], "en-GB"));
     expect(map).toEqual(["name", "name", "email"]);
-    expect(cells.cellOf(cells.goes(contacts, map)[0]!, t.rows[0]!)).toBe("Jo Park");
+    expect(cells.cellOf(cells.goes(contacts, map)[0], t.rows[0])).toBe("Jo Park");
   });
   it("lists the words that are no choice yet, with the closest one", () => {
-    const g = cells.goes(leads, ["stage"])[0]!;
+    const g = cells.goes(leads, ["stage"])[0];
     expect(cells.unknown(g, [["won!"], ["Lost"], ["lost "], ["New"]], (w) => w === "New")).toEqual([{ word: "Lost", times: 2 }, { word: "won!", times: 1, near: "Won" }]);
   });
 });
@@ -136,7 +136,7 @@ describe("a copy of everything", () => {
     const wild = { kind: COPY_KIND, version: 1, app: "<b>", savedAt: "nope", tables: { constructor: [], leads: [{ id: "../x" }, null, { id: "ok", company: { a: 1 }, stage: "Gone", value: "NaN", __proto__: { x: 1 }, extra: "no", updatedAt: "1" }] }, files: { f1234567: "javascript:1", "../": "data:a/b;base64,AA" } };
     const back = writer.read(JSON.stringify(wild), tables, 5000);
     expect(back).toMatchObject({ savedAt: null, odd: 2, strange: 1, files: {} });
-    expect(back.tables[1]!.records[0]).toEqual({ ...lead("ok", ""), createdAt: expect.any(Number), updatedAt: expect.any(Number) });
+    expect(back.tables[1].records[0]).toEqual({ ...lead("ok", ""), createdAt: expect.any(Number), updatedAt: expect.any(Number) });
     expect(() => writer.read(JSON.stringify({ ...wild, tables: { leads: Array(11).fill({ id: "a" }) } }), tables, 10)).toThrow("There is room for 10.");
   });
 });

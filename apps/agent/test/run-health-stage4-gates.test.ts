@@ -2,7 +2,7 @@
 // The stage 4 gates: the agent's own report_issue (closed, capped, local) and the stage 3 carry-ins, pinned together. Each `it` names
 // the gate it holds; a gates file pins what the earlier tasks built and does not drive it. Where a gate has its own behaviour test, the
 // comment says which file, so the two are read together.
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { ensureDeadLetter } from "../src/core/bot-engine";
 import type { BotVersion } from "../src/core/bot-history";
@@ -38,9 +38,8 @@ import { FakePlatform, action, done, opts, text, tool } from "./fake";
 const NOTE = "zzq-secret-note-4141";
 const read = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
 
-interface Manifest { version: string; actions: ({ id: string } & Record<string, unknown>)[] }
+interface Manifest { actions: ({ id: string } & Record<string, unknown>)[] }
 const manifest = JSON.parse(read("../manifest.json")) as Manifest;
-const catalog = JSON.parse(read("../../../packages/catalog.json")) as { packageId: string; version?: string; manifest: unknown }[];
 
 // ---------------------------------------------------------------- a bot run that reports, on the fake platform
 
@@ -215,9 +214,9 @@ describe("run health stage 4 gates", () => {
     const offered = manifest.actions.map((a) => ({ ...a, appId: AGENT_APP_ID, sideEffect: a.sideEffect ?? "none" }) as unknown as ActionInfo);
     expect(offered.length).toBeGreaterThan(0);
     const seen = filterActions(offered, { mode: "full" }).map((a) => a.id).sort();
-    expect(seen).toEqual(["agent.conversations.read.v1", "agent.conversations.search.v1", "agent.memory.files.v1", "agent.memory.forget.v1", "agent.memory.recall.v1", "agent.memory.remember.v1", "agent.skill.read.v1"]);
+    expect(seen).toEqual(["agent.conversations.read.v1", "agent.conversations.search.v1", "agent.memory.files.v1", "agent.memory.forget.v1", "agent.memory.recall.v1", "agent.memory.remember.v1", "agent.report.refresh.v1", "agent.report.write.v1", "agent.skill.read.v1"]);
     expect(seen).not.toContain("agent.bot.trigger.v1");
-    expect(filterActions(offered, { mode: "full", memory: false }).map((a) => a.id)).toEqual(["agent.skill.read.v1"]);
+    expect(filterActions(offered, { mode: "full", memory: false }).map((a) => a.id)).toEqual(["agent.report.write.v1", "agent.report.refresh.v1", "agent.skill.read.v1"]);
 
     const ids = manifest.actions.map((a) => a.id);
     expect(ids.some((id) => id === REPORT_ISSUE || id.includes("report_issue") || id.includes("health.alert") || id.startsWith("rh.alert."))).toBe(false);
@@ -231,7 +230,10 @@ describe("run health stage 4 gates", () => {
       "agent.memory.remember.v1", "agent.memory.forget.v1", "agent.memory.recall.v1",
       // the days ahead, joined from every app: read-only, offered only when there are apps to join
       "agent.coming.list.v1",
-      "agent.memory.files.v1", "agent.receipt.review.v1", "agent.skill.read.v1",
+      "agent.memory.files.v1",
+      // reports from facts: write and refresh for the model, and the facts for Notes' Update facts, never offered to the model
+      "agent.report.write.v1", "agent.report.refresh.v1", "agent.report.facts.v1",
+      "agent.receipt.review.v1", "agent.skill.read.v1",
       "agent.widget.runs.v1", "agent.widget.needs.v1", "agent.widget.bots.v1", "agent.chat.new.v1",
       // page.links for the Browser: read-only, answers no agent, and never offered to Mini's own model either
       "agent.page.links.v1",
@@ -262,13 +264,11 @@ describe("run health stage 4 gates", () => {
     expect((await workerAlertWithNote()).notified).toEqual([]);
   });
 
-  it("7: catalog: the agent's entry is the manifest, whole, and no app went missing", () => {
-    const entry = catalog.find((e) => e.packageId === AGENT_APP_ID);
-    expect(entry?.manifest).toEqual(manifest);
-    expect(entry?.version).toBe(manifest.version);
-    // That every other entry still holds its value at 522af5a80 needs git, which a unit test does not call: Task 3 and Task 17 compare them and report it.
-    // The apps there were then are all still there; new ones may join them.
-    expect(catalog.map((e) => e.packageId)).toEqual(expect.arrayContaining([
+  it("7: no app went missing", () => {
+    const apps = new URL("../../", import.meta.url);
+    const ids = readdirSync(apps).filter((dir) => existsSync(new URL(`${dir}/manifest.json`, apps))).map((dir) => (JSON.parse(read(`../../${dir}/manifest.json`)) as { id: string }).id);
+    // The apps that were there at 522af5a80 are all still there; new ones may join them.
+    expect(ids).toEqual(expect.arrayContaining([
       "dev.mini.agent", "dev.mini.browser", "dev.mini.builder", "dev.mini.canvas", "dev.mini.capital", "dev.mini.checkin", "dev.mini.creative",
       "dev.mini.dashboard", "dev.mini.editor", "dev.mini.engine.chromium", "dev.mini.files", "dev.mini.focus", "dev.mini.island", "dev.mini.moldable",
       "dev.mini.notes", "dev.mini.platform", "dev.mini.portal", "dev.mini.reader", "dev.mini.recipes", "dev.mini.remote", "dev.mini.schedule", "dev.mini.sysmon",

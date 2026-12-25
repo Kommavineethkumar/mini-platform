@@ -137,7 +137,7 @@ export function startSiteLayout() {
   window.addEventListener("message", (ev: MessageEvent) => {
     if (ev.source !== window.parent) return; // only the shell
     const d = ev.data as Record<string, unknown> | null;
-    if (!d || d.mini !== 1) return;
+    if (d?.mini !== 1) return;
     if (d.type === "layoutEdit.sites") sites.value = parseSitesMessage(d, mini.context?.workspace ?? null);
     else if (d.type === "layoutEdit.page" && d.msg && typeof d.msg === "object") handleShellPageMessage(d.msg as LayoutEditToApp);
   });

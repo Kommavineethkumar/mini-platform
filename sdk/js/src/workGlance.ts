@@ -27,6 +27,7 @@
 //   source.onGlances((list) => draw(list));
 //   await source.watch(["c1abc"]);           // renew every WORK_GLANCE_RENEW_MS while on screen
 //   source.close();
+import * as MINI from "@mini/types/appIds";
 import type { LinkConsumer, LinkProvider, LinkStatus, MiniLink } from "./link";
 import { LINK_LIMITS } from "./link";
 
@@ -264,7 +265,7 @@ export function readGlanceLink(text: unknown): GlanceLinkTarget | null {
     if (got.has(name)) return null;
     got.set(name, value);
   }
-  if (got.get("app") !== "dev.mini.creative" || (got.has("view") && got.get("view") !== "main")) return null;
+  if (got.get("app") !== MINI.creative || (got.has("view") && got.get("view") !== "main")) return null;
   for (const name of got.keys()) if (!["app", "view", "session", "ws", "prj"].includes(name)) return null;
   const session = glanceSession(got.get("session"));
   if (!session) return null;

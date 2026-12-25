@@ -6,10 +6,11 @@ import { AppIcon, Button, Empty, ErrorNote, Icon, IconButton, ListRow, StatePane
 import type { CollabScope } from "@mini/types";
 import { api } from "../api/client";
 import { announce } from "../state/announce";
-import { cameIn, cameSeen, takeBack } from "../state/awayHanded";
+import { cameIn, takeBack } from "../state/awayHanded";
 import { cameWords } from "../state/awayHandedLogic";
 import { openItemOf } from "../state/itemDiscussions";
 import { appById, connection, toast } from "../state/store";
+import { awayRead } from "../state/theyFinished";
 import { activityOf, activitySheet, changesIn, closeActivity, loadActivity, lookedAt, seenIn } from "../state/teamActivity";
 import { WHO_SHOWN, agoWords, moreWho, type ChangedItem } from "../state/teamActivityLogic";
 import { blockedWords, placeName, reachable } from "../state/teamShelf";
@@ -45,7 +46,7 @@ function Sheet({ scope }: { scope: CollabScope }) {
   const held = useRef<{ head: number; live: boolean } | null>(null);
   if (room && (ready || room.slots.size)) held.current = { head: room.head, live: ready };
   useEffect(() => {
-    const look = () => { cameSeen(scope); if (held.current) lookedAt(scope, held.current.head, held.current.live); };
+    const look = () => { awayRead(scope); if (held.current) lookedAt(scope, held.current.head, held.current.live); };
     window.addEventListener("pagehide", look);
     return () => { window.removeEventListener("pagehide", look); look(); };
   }, []);

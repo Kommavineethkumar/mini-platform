@@ -30,7 +30,7 @@ const short = (s: string): string => { const w = drawn(s); return w.length > WOR
 
 /** The threads kept on this device for the place in front, or the sentence that says why there are none. */
 async function kept(ctx: WorkerCtx, now: number): Promise<{ threads: Thread[]; name: string } | string> {
-  if (ctx.settings?.labsComments !== true) return "Comments on a line is off. It can be turned on in Settings › Labs.";
+  if (ctx.settings?.labsComments !== true) return "Comments on a line is off. It can be turned on in Settings › Advanced › Labs.";
   const { account, org, workspace, project } = ctx.context ?? {};
   if (!account || !workspace) return "This is a personal workspace, so there are no comments from teammates.";
   const scope = collabScopeKey(project ? "project" : "workspace", { account, ...(org ? { orgId: org } : {}), workspaceId: workspace, ...(project ? { projectId: project } : {}) });

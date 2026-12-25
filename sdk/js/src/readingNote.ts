@@ -9,9 +9,13 @@
 // The app keeps nothing: Notes holds which note belongs to which page or PDF, and does the writing (`notes.beside.*`). Notes is
 // asked which places have a note, and only for one that has is its note asked for, so it never hears of the other pages a
 // person selects words in. A private tab has no reading: the app refuses before it builds one.
+//
+// A reading table (readingTable.ts) that has a row for the page or PDF is heard of the same way: `table(reading)` names it, and
+// `addToTable` opens it beside, where the person presses the column the words go in.
+import * as MINI from "@mini/types/appIds";
 import { parseSource, sourceKey } from "./source";
 
-export const READING_NOTES_APP = "dev.mini.notes";
+export const READING_NOTES_APP = MINI.notes;
 /** The row that opens the note, in a menu. */
 export const TAKE_NOTES = "Take notes beside this";
 /** The actions of Notes it calls: an app that lists the actions it may invoke names these. */
@@ -39,6 +43,10 @@ export interface ReadingNotes {
   at(r: Reading | null | undefined, quiet?: boolean): ReadingNote | null;
   /** The same, asked now. */
   look(r: Reading | null | undefined): Promise<ReadingNote | null>;
+  /** The reading table with a row for it, as last heard: never asks by itself, `at` and `look` do. */
+  table(r: Reading | null | undefined): ReadingNote | null;
+  /** Open that table beside it with the words, for the person to press a column. False when there is none. */
+  addToTable(r: Reading, words: string): boolean;
   /** Put the words in the chosen note, and say where they went, with Undo. */
   add(r: Reading, words: string): Promise<boolean>;
   /** Forget what was heard (another workspace). */
@@ -49,6 +57,8 @@ export interface ReadingNotes {
 const short = (s: string, max: number): string => { const c = [...s]; return c.length <= max ? s : `${c.slice(0, max - 1).join("").trimEnd()}…`; };
 /** The row that adds the words: "Add to “Harbour notes”", and that others read it before the first press. */
 export const addToWords = (n: Pick<ReadingNote, "title" | "team">): string => `Add to “${short(n.title || "Untitled", 40)}”${n.team ? " (shared)" : ""}`;
+/** The row that takes the words to a table: something is asked there first, which the dots say. */
+export const addToTableWords = (t: Pick<ReadingNote, "title" | "team">): string => `${addToWords(t)}…`;
 
 const keyOf = (r: Reading): string | null => {
   const s = parseSource("url" in r ? { kind: "page", url: r.url } : { kind: "document", path: r.path });
@@ -60,18 +70,19 @@ const noteOf = (raw: unknown): ReadingNote | null => {
 };
 
 export function readingNotes(m: ReadingNotesHost, changed: () => void = () => {}, now: () => number = Date.now): ReadingNotes {
-  let keys: ReadonlySet<string> = new Set(), era = 0, asking: Promise<void> | null = null;
-  const notes = new Map<string, { note: ReadingNote | null; at: number }>();
+  let keys: ReadonlySet<string> = new Set(), rows: ReadonlySet<string> = new Set(), era = 0, asking: Promise<void> | null = null;
+  const notes = new Map<string, { note: ReadingNote | null; table: ReadingNote | null; at: number }>();
+  const setOf = (raw: unknown): Set<string> => new Set((Array.isArray(raw) ? raw : []).filter((k): k is string => typeof k === "string"));
   let pressed: { undo?: string; reading: Reading; title: string; until: number } | null = null;
 
-  const find = async (key?: string): Promise<{ note: ReadingNote | null }> => {
-    const mine = era, out = (await m.call("notes.beside.find.v1", key ? { key } : {})) as { keys?: unknown; note?: unknown } | null;
-    if (mine === era) keys = new Set((Array.isArray(out?.keys) ? out.keys : []).filter((k): k is string => typeof k === "string"));
-    return { note: noteOf(out?.note) };
+  const find = async (key?: string): Promise<{ note: ReadingNote | null; table: ReadingNote | null }> => {
+    const mine = era, out = (await m.call("notes.beside.find.v1", key ? { key } : {})) as { keys?: unknown; note?: unknown; tables?: unknown; table?: unknown } | null;
+    if (mine === era) { keys = setOf(out?.keys); rows = setOf(out?.tables); }
+    return { note: noteOf(out?.note), table: noteOf(out?.table) };
   };
   const refresh = (): Promise<void> => {
     // Notes may be off or not installed: then no page has a note.
-    asking ??= find().then(() => {}, () => { keys = new Set(); }).finally(() => { asking = null; });
+    asking ??= find().then(() => {}, () => { keys = new Set(); rows = new Set(); }).finally(() => { asking = null; });
     return asking;
   };
   const look = async (r: Reading | null | undefined): Promise<ReadingNote | null> => {
@@ -79,14 +90,15 @@ export function readingNotes(m: ReadingNotesHost, changed: () => void = () => {}
     if (!key) return null;
     const mine = era;
     // Being asked now: not once more for every report of the same selection.
-    notes.set(key, { note: notes.get(key)?.note ?? null, at: now() });
+    const had = notes.get(key);
+    notes.set(key, { note: had?.note ?? null, table: had?.table ?? null, at: now() });
     await refresh();
-    const note = keys.has(key) ? (await find(key).catch(() => ({ note: null }))).note : null;
+    const { note, table } = keys.has(key) || rows.has(key) ? await find(key).catch(() => ({ note: null, table: null })) : { note: null, table: null };
     if (mine !== era) return null;
-    const was = notes.get(key)?.note ?? null;
-    notes.set(key, { note, at: now() });
+    const was = notes.get(key);
+    notes.set(key, { note, table, at: now() });
     if (notes.size > 100) notes.delete(notes.keys().next().value as string);
-    if (JSON.stringify(was) !== JSON.stringify(note)) changed();
+    if (JSON.stringify([was?.note ?? null, was?.table ?? null]) !== JSON.stringify([note, table])) changed();
     return note;
   };
   const open = (r: Reading, add?: string) => {
@@ -123,6 +135,13 @@ export function readingNotes(m: ReadingNotesHost, changed: () => void = () => {}
       if (!quiet && (!got || now() - got.at > FRESH_MS)) void look(r);
       return got?.note ?? null;
     },
+    table(r) { const key = r ? keyOf(r) : null; return key ? notes.get(key)?.table ?? null : null; },
+    addToTable(r, words) {
+      const key = keyOf(r), t = key ? notes.get(key)?.table : null;
+      if (!t || !words.trim()) return false;
+      m.ui.openView({ app: READING_NOTES_APP, view: "beside", slot: "pane", params: { noteId: t.id, mode: "preview", table: { at: now(), add: { reading: r, words } } } });
+      return true;
+    },
     async add(r, words) {
       let out: { status?: unknown; note?: unknown; undo?: unknown } | null;
       try { out = (await m.call("notes.beside.add.v1", { reading: r, text: words })) as typeof out; }
@@ -138,7 +157,7 @@ export function readingNotes(m: ReadingNotesHost, changed: () => void = () => {}
         default: open(r, words); return true;
       }
     },
-    forget() { era++; keys = new Set(); asking = null; notes.clear(); pressed = null; },
+    forget() { era++; keys = new Set(); rows = new Set(); asking = null; notes.clear(); pressed = null; },
     stop() { off?.(); off = undefined; pressed = null; },
   };
 }

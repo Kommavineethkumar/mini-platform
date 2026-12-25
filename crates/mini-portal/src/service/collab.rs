@@ -6,10 +6,21 @@
 //! for [`TOMBSTONE_MS`] so a late write cannot bring it back unnoticed. Who may do what follows the scope:
 //! anyone who can see it reads, guests and viewers never write (design § 2, D1 and D3).
 
+#[path = "collab_asked.rs"]
+mod collab_asked;
+#[path = "collab_own.rs"]
+mod collab_own;
+#[path = "collab_picks.rs"]
+mod collab_picks;
 #[path = "collab_merge.rs"]
 mod collab_merge;
 #[path = "collab_workshop.rs"]
 mod collab_workshop;
+#[path = "collab_actors.rs"]
+mod collab_actors;
+#[path = "collab_unsigned.rs"]
+mod collab_unsigned;
+pub use collab_unsigned::{is_room as is_creative_room, FEATURE as UNSIGNED_FEATURE};
 pub use collab_workshop::{close_workshop, is_workshop_room, workshop_ballot_receipt, WorkshopBallotQuery, WorkshopCloseIn};
 
 
@@ -303,13 +314,21 @@ pub fn load(tx: &mut Tx<'_>, user: &User, p: &RoomPath, since: Option<i64>) -> M
     // entries together so a delta cannot leave the previous audience's view.
     let walkthrough = walkthrough_room(p);
     if since > 0 && since <= head && (!walkthrough || since == head) {
-        let ops: Vec<Value> = tx.collab_entries_since(&room.key, since)?.iter().map(wire_op).collect();
+        let mut rows = tx.collab_entries_since(&room.key, since)?;
+        if is_creative_room(p) {
+            collab_unsigned::readable(tx, &room.key, &mut rows, &user.id)?;
+        }
+        let ops: Vec<Value> = rows.iter().map(wire_op).collect();
         out["since"] = json!(since);
         out["ops"] = json!(ops);
         return Ok(out);
     }
     let (mut entries, mut arrangement) = (Map::new(), Map::new());
-    for e in tx.collab_entries_since(&room.key, 0)? {
+    let mut rows = tx.collab_entries_since(&room.key, 0)?;
+    if is_creative_room(p) {
+        collab_unsigned::readable(tx, &room.key, &mut rows, &user.id)?;
+    }
+    for e in rows {
         let v = entry_json(&e);
         if e.ns == "a" { arrangement.insert(e.key, v) } else { entries.insert(e.key, v) };
     }
@@ -471,7 +490,20 @@ fn send_with_limit(
     let now = now_ms();
     let room_generation = generation(tx, &room.key)?;
     let mut head = tx.collab_room_head(&room.key)?;
+    let asked = collab_asked::is_asked_room(p);
+    let asked_room = if asked && collab_asked::needs_room(&ops, &user.id) { tx.collab_entries_since(&room.key, 0)? } else { Vec::new() };
+    let picks = collab_picks::is_picks_room(p);
+    let actors = collab_actors::is_actor_room(p);
+    let mut picks_full = None;
+    let own = !closing_workshop && collab_own::has_own(p);
+    // The room as it stood when it was first read, and what this request has taken out of it.
+    let (own_room, mut taken) = (std::cell::OnceCell::<Vec<CollabEntryRow>>::new(), std::collections::HashSet::new());
+    let leaving: std::collections::HashSet<String> = if own { ops.iter().flatten().filter_map(|op| match op { Op::Del { id, .. } => Some(id.clone()), _ => None }).collect() } else { Default::default() };
     let (mut applied, mut rejected, mut numbered) = (Vec::new(), Vec::new(), Vec::new());
+    // Creative: whether votes are hidden, and whether what this request did may say who did it (collab_unsigned).
+    let creative = is_creative_room(p);
+    let mut votes_hidden = creative && collab_unsigned::hides_votes(collab_unsigned::rules(tx, &room.key)?.as_ref());
+    let (mut quiet, mut shown) = (false, false);
     let (mut batch_delta_count, mut batch_delta_bytes) = (0i64, 0i64);
     for (i, op) in ops.into_iter().enumerate() {
         let Some(op) = op else {
@@ -494,9 +526,55 @@ fn send_with_limit(
                 ("a", key, value, tomb, if_seq, None)
             }
         };
+        if !theirs(p, ns, &key, user) {
+            rejected.push(json!({"i": i, "code": "not_yours"}));
+            continue;
+        }
         let original_value = value.clone();
         let previous = tx.collab_entry(&room.key, ns, &key)?;
+        if creative && ns == "e" && !collab_unsigned::may_sign(previous.as_ref(), &value, tomb, &user.id) {
+            rejected.push(json!({"i": i, "code": "not_yours"}));
+            continue;
+        }
         let live = previous.as_ref().filter(|row| !row.tomb);
+        if asked && ns == "e" && !collab_asked::theirs(&asked_room, &user.id, &key, live, tomb, now) {
+            rejected.push(json!({"i": i, "code": "not_yours"}));
+            continue;
+        }
+        if let Some((message, person)) = collab_picks::about(&key).filter(|(_, person)| picks && ns == "e" && *person != Some(user.id.as_str())) {
+            let ask = if person.is_some() { tx.collab_entry(&room.key, "e", &format!("ask:{message}"))?.filter(|row| !row.tomb) } else { live.cloned() };
+            let full = match picks_full {
+                Some(full) => full,
+                None => *picks_full.insert(collab_picks::is_full(tx.collab_entries_since(&room.key, 0)?.iter().filter(|e| !e.tomb).count())),
+            };
+            let question = collab_picks::Question { message: tx.message_by_id(message)?.filter(|m| m.removed_at.is_none()), ask, full };
+            if !collab_picks::theirs(&question, &user.id, &key, live, tomb, now) {
+                rejected.push(json!({"i": i, "code": "not_yours"}));
+                continue;
+            }
+        }
+        if own && ns == "e" {
+            // Reading fails only when the database does, and then the write after this fails too.
+            let tx = std::cell::RefCell::new(&mut *tx);
+            let entry = |id: &str| tx.borrow_mut().collab_entry(&room.key, "e", id).ok().flatten().filter(|row| !row.tomb);
+            let all = || {
+                let rows = own_room.get_or_init(|| tx.borrow_mut().collab_entries_since(&room.key, 0).unwrap_or_default());
+                rows.iter().filter(|e| e.ns == "e" && !e.tomb && !taken.contains(&e.key)).collect()
+            };
+            let around = collab_own::Around { entry: &entry, all: &all, leaving: &|id| leaving.contains(id), manages: perm::allowed(&roles, Perm::ManageCollab), now };
+            if !collab_own::theirs(p, &user.id, &key, previous.as_ref(), tomb, &around) {
+                rejected.push(json!({"i": i, "code": "not_yours"}));
+                continue;
+            }
+        }
+        if actors && ns == "e" && !tomb && !collab_actors::may_set(p, &key, &value, &user.id) {
+            rejected.push(json!({"i": i, "code": "not_yours"}));
+            continue;
+        }
+        if picks && ns == "e" && !tomb && collab_picks::ends_before_now(&key, live, &value, now) {
+            rejected.push(json!({"i": i, "code": "invalid"}));
+            continue;
+        }
         // A restore must see the exact row from GET. A new tombstone is a concurrent deletion, even
         // if the backup contained no live row. Ordinary creates still treat tombstones as absent.
         let observed = if raw["op"] == "restore" { previous.as_ref() } else { live };
@@ -513,12 +591,23 @@ fn send_with_limit(
             } else {
                 let mut r = json!({"i": i, "code": "conflict"});
                 if let Some(row) = &previous {
-                    r["current"] = entry_json(row);
+                    let mut seen = vec![row.clone()];
+                    if creative {
+                        collab_unsigned::readable(tx, &room.key, &mut seen, &user.id)?;
+                    }
+                    if let Some(row) = seen.first() {
+                        r["current"] = entry_json(row);
+                    }
                 }
                 rejected.push(r);
                 continue;
             }
         }
+        let named = if actors && ns == "e" {
+            Some(collab_actors::settle(tx, &room.key, p, &mut value, &key, previous.as_ref(), user)?)
+        } else {
+            None
+        };
         if !closing_workshop && collab_workshop::is_workshop_room(p) && ns == "e" &&
             !collab_workshop::allows_unsealed_write(user, &key, live, &value, tomb)
         {
@@ -546,16 +635,36 @@ fn send_with_limit(
         let new_live = !tomb;
         batch_delta_count += (new_live as i64) - (old_live as i64);
         batch_delta_bytes += (if new_live { new_bytes } else { 0 }) - (if old_live { prev_bytes } else { 0 });
-        let row = CollabEntryRow { ns: ns.into(), key, value, seq, by_user: user.id.clone(), at: now, tomb, field_versions };
+        let mut row = CollabEntryRow { ns: ns.into(), key, value, seq, by_user: user.id.clone(), at: now, tomb, field_versions };
+        if creative {
+            if collab_unsigned::quiet_write(tx, &room.key, &row, previous.as_ref())? {
+                row.by_user.clear();
+                quiet = true;
+            }
+            quiet |= votes_hidden && collab_unsigned::is_ballot(&row);
+        }
         tx.collab_put_entry_raw(&room.key, &row, &val_json, &fv_json)?;
+        if let Some(named) = named {
+            collab_actors::remember(tx, &room.key, &row.key, &named)?;
+        }
         // `at` is the portal's clock: after a restore the writer compares it with the restored entry's `at` (same clock)
         // to tell a write of its own the backup lost from a newer one by someone else.
+        if own && tomb { taken.insert(row.key.clone()); }
         let mut receipt = json!({"i": i, "seq": seq, "at": now});
         if row.value != original_value { receipt["value"] = row.value.clone(); }
         applied.push(receipt);
         numbered.push(wire_op(&row));
+        if creative && collab_unsigned::is_rules(&row.ns, &row.key) {
+            let hides = collab_unsigned::hides_votes(Some(&row));
+            shown |= votes_hidden && !hides;
+            votes_hidden = hides;
+        }
     }
-    let head = head.unwrap_or(0);
+    let mut head = head.unwrap_or(0);
+    shown &= !votes_hidden;
+    if shown {
+        head = collab_unsigned::reveal(tx, &room.key, head)?;
+    }
     let answer = json!({"head": head, "applied": applied, "rejected": rejected, "roomGeneration": room_generation});
     if numbered.is_empty() {
         return Ok((answer, None));
@@ -574,10 +683,23 @@ fn send_with_limit(
     let session = input.session.filter(|s| valid_id(s)).unwrap_or_default();
     let mut data = json!({"head": head, "roomGeneration": room_generation, "session": session, "ops": numbered});
     // Scope-wide notifications also reach uninvited members and replay readers.
-    if walkthrough || data.to_string().len() > INLINE_OPS_BYTES {
+    if walkthrough || shown || data.to_string().len() > INLINE_OPS_BYTES {
         data = json!({"head": head, "roomGeneration": room_generation, "session": session});
     }
-    Ok((answer, Some(room.draft(user, data))))
+    let mut draft = room.draft(user, data);
+    if quiet {
+        // Everyone reads the change itself again, and nothing in the notice says whose it was.
+        draft.data = json!({"head": head, "roomGeneration": room_generation, "session": ""});
+        draft.actor_id.clear();
+    }
+    Ok((answer, Some(draft)))
+}
+
+/// Whether an entry is `user`'s to write. Every entry is, but what a person said in a poll or a look back (collab_asked.rs), what
+/// belongs to a question in a discussion (collab_picks.rs), what else is one person's own (collab_own.rs) and
+/// their own switch among the team's rules (`off-<userId>`, docs/design/team-rules.md): only they say whether rules run for what they do.
+fn theirs(p: &RoomPath, ns: &str, key: &str, user: &User) -> bool {
+    p.app_id != "core" || p.room != "rules" || ns != "e" || key.strip_prefix("off-").is_none_or(|id| id == user.id)
 }
 
 fn walkthrough_room(p: &RoomPath) -> bool {

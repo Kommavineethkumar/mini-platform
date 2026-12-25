@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><title>Text tools, layer 2</title>
+<defs>
+  <linearGradient id="texttools-body-2" gradientUnits="userSpaceOnUse" x1="18" y1="12" x2="42" y2="60">
+    <stop offset="0" stop-color="#CAD6FF"/>
+    <stop offset="1" stop-color="#859DFF"/>
+  </linearGradient>
+</defs>
+<rect x="6" y="13" width="46" height="46" rx="12" fill="url(#texttools-body-2)"/>
+</svg>

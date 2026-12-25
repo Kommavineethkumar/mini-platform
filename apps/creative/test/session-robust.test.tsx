@@ -258,7 +258,7 @@ describe("a card moved by someone else while it is being edited on a phone", () 
     await act(() => { field.closest("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
     await flush();
     await idle();
-    expect(rows[0]!.value).toMatchObject({ text: "Hack week, but in May", lane: "shortlist" });
+    expect(rows[0].value).toMatchObject({ text: "Hack week, but in May", lane: "shortlist" });
     expect(root.querySelector('section.lane[aria-label="Shortlist"] [data-card="c1"]')?.textContent).toContain("Hack week, but in May");
     expect(shown().contains(document.activeElement)).toBe(true);
   });

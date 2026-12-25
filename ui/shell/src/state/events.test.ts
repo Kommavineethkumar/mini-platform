@@ -56,7 +56,7 @@ describe("events client", () => {
       url: () => "ws://x", onEvent: (e) => got.push(e.type), onStatus: (on, again) => status.push(`${on}:${again}`),
       WebSocketImpl: FakeWS as any, setTimeoutImpl: ((fn: () => void) => { timers.push(fn); return 0; }) as any,
     });
-    const first = FakeWS.all[0]!;
+    const first = FakeWS.all[0];
     first.onopen();
     first.onmessage({ data: JSON.stringify({ type: "apps.changed", at: 1 }) });
     first.onmessage({ data: "not json" });
@@ -67,7 +67,7 @@ describe("events client", () => {
     first.onclose();
     expect(timers).toHaveLength(1);
     timers.shift()!();
-    const second = FakeWS.all[1]!;
+    const second = FakeWS.all[1];
     second.onopen();
     expect(status).toEqual(["true:false", "false:true", "true:true"]);
     c.close();

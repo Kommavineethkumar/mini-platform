@@ -28,7 +28,6 @@ const out = resolve(val("--out", join(tmpdir(), `mini-partner-review-e2e/run-${n
 const CHROME = process.env.CHROME ?? (process.platform === "darwin" ? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" : "/usr/bin/google-chrome");
 const PORTAL = "dev.mini.portal";
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const enc = encodeURIComponent;
 const run = Date.now().toString(36);
 const say = (m) => console.log(`[partner-review-e2e ${new Date().toISOString().slice(11, 19)}] ${m}`);
 const freePort = () => new Promise((ok, no) => { const s = createServer(); s.once("error", no); s.listen(0, "127.0.0.1", () => { const { port } = s.address(); s.close(() => ok(port)); }); });

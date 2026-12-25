@@ -1,7 +1,8 @@
-// Mark up a page (Labs, `labsMarkup`): the editor over the page area. The picture with its marks (Stage.tsx), the remarks beside it (below it
+// Mark up a page (`labsMarkup`): the editor over the page area. The picture with its marks (Stage.tsx), the remarks beside it (below it
 // in a narrow pane), and where it can go. It holds the page occlusion while it is up, and lets go of it while a picture is taken.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { BusyButton, Button, Dialog, Icon, IconButton, MenuItem, Segmented, Spinner, SvgIcon } from "@mini/kit";
+import { mini } from "../mini";
+import { BusyButton, Button, Dialog, Icon, IconButton, mayWriteHere, MenuItem, Segmented, Spinner, SvgIcon } from "@mini/kit";
 import { occlude } from "../shell";
 import { pages } from "../pages";
 import { activeTab, tabs } from "../state";
@@ -243,7 +244,7 @@ function Editor({ m }: { m: Markup }) {
         <div class="mkp-acts">
           <BusyButton kind="primary" icon="agent" busy={m.busy === "agent"} disabled={busy} onClick={() => send("agent")}>Ask the Agent</BusyButton>
           <BusyButton icon="note" busy={m.busy === "notes"} disabled={busy} onClick={() => send("notes")}>Save to Notes</BusyButton>
-          <BusyButton icon="kanban" busy={m.busy === "task"} disabled={busy} onClick={() => send("task")}>Add a task</BusyButton>
+          {mayWriteHere(mini) && <BusyButton icon="kanban" busy={m.busy === "task"} disabled={busy} onClick={() => send("task")}>Add a task</BusyButton>}
           <IconButton icon="more" label="More" haspopup="menu" expanded={!!more} disabled={busy} onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMore({ x: anchorBelow(e.currentTarget as HTMLElement, 220).x, y: Math.max(8, r.top - 72) }); }} />
         </div>
       </div>

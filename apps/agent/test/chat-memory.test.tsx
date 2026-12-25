@@ -64,7 +64,7 @@ describe("the meter", () => {
     expect([...pop.querySelectorAll(".mem-parts li")].map((x) => x.textContent)).toEqual(["Your conversation40%", "What tools brought back31%", "Tools it can use18%"]);
     // No token counts in front of the person here: they are in the titles and the details.
     expect(pop.textContent).not.toMatch(/token/i);
-    await press("Summarize older messages");
+    await press("Summarise older messages");
     expect(c.compact).toHaveBeenCalledTimes(1);
     expect(root.querySelector('[role="dialog"]')).toBeNull();
   });
@@ -90,7 +90,7 @@ describe("the meter", () => {
   it("while the Agent works it still explains, but cannot summarize", async () => {
     const { c } = await meter({ running: true, ways: REPORT });
     await press("Conversation memory");
-    expect([...root.querySelectorAll("button")].find((x) => x.textContent === "Summarize older messages")!.disabled).toBe(true);
+    expect([...root.querySelectorAll("button")].find((x) => x.textContent === "Summarise older messages")!.disabled).toBe(true);
     expect(c.waysToSave).not.toHaveBeenCalled();
   });
 
@@ -106,7 +106,7 @@ describe("the details", () => {
     expect(root.querySelectorAll('[aria-label="Ways to save in this chat"] > li')).toHaveLength(3);
     await press("Shorten them");
     expect(c.shortenResults).toHaveBeenCalledWith(["a", "b"]);
-    await press("Summarize older messages: It read the whole chat again");
+    await press("Summarise older messages: It read the whole chat again");
     expect(c.compact).toHaveBeenCalledTimes(1);
     await press("Use less effort");
     expect(c.lowerEffort).toHaveBeenCalledTimes(1);
@@ -146,7 +146,7 @@ describe("words", () => {
     expect(roomWords(roomOf(0.1, false), true)).toBe("Plenty of room left.");
     expect(roomWords(roomOf(0.6, false), true)).toContain("Filling up");
     expect(roomWords(roomOf(0.8, true), true)).toContain("when you send");
-    expect(roomWords(roomOf(0.8, true), false)).toContain("Summarize older messages");
+    expect(roomWords(roomOf(0.8, true), false)).toContain("Summarise older messages");
     expect(waysLine(undefined)).toBe("");
     expect(waysLine({ ...REPORT, found: REPORT.found.slice(0, 1) })).toBe("1 way to save in this chat");
   });

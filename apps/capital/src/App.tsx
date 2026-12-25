@@ -5,7 +5,7 @@ import { AgentQueueView } from "./AgentQueueView";
 import { BacklogView } from "./BacklogView";
 import { BackupView } from "./BackupView";
 import { BarDryRunView, dryMarkFor, useBarDryRun } from "./BarDryRun";
-import { categories, closeHourFromParams, explain, namesFrequent, placeFromParams, rowFromParams, weeklyAnalytics, type Act, type ActAll, type Row, type ShownRow } from "./core";
+import { closeHourFromParams, explain, namesFrequent, placeFromParams, rowFromParams, weeklyAnalytics, type Act, type ActAll, type Row, type ShownRow, USUAL_CATEGORY } from "./core";
 import { focusSoon } from "./focusSoon";
 import { fillOn } from "./fillDay";
 import { planDayOn } from "./planDay";
@@ -17,6 +17,7 @@ import { ShortcutsSheet, useShortcutKeys } from "./ShortcutsSheet";
 import type { TakeBack } from "./day/useOnSchedule";
 import { capitalWordsOn, plainSentences, twoWeeks } from "./sentences";
 import { useMinute } from "./TodayGlance";
+import { noDrafts } from "./CloseOut";
 import { type TodaySpan, TodayView } from "./TodayView";
 import { useShownRow } from "./showRow";
 import { useStored } from "./useStored";
@@ -61,14 +62,20 @@ function placeAfterUndo(undos: Undo[]): HTMLElement | null {
     ?? document.querySelector<HTMLElement>("[data-close-out]") ?? document.getElementById("intention") ?? document.querySelector<HTMLElement>(".sections [aria-current]");
 }
 
+/** How long to gather changes made elsewhere before the lists are read again. */
+const GATHER_MS = 150;
+/** What `refresh` calls each stored list. */
+const LISTS: Record<string, string> = { hours: "hour.changed", backlog: "backlog.changed", tasks: "task.changed" };
+
 export function App() {
   const [tab, setTab] = useState<string>("Today"), [hours, setHours] = useState<Row[]>([]), [backlog, setBacklog] = useState<Row[]>([]), [tasks, setTasks] = useState<Row[]>([]), [loaded, setLoaded] = useState(false), [error, setError] = useState("");
-  const [intention, setIntention] = useState(""), [expectedOutput, setExpected] = useState(""), [category, setCategory] = useState<string>(categories[0]), [energy, setEnergy] = useState("Medium"), [promotion, setPromotion] = useState<Row | null>(null);
+  const [intention, setIntention] = useState(""), [expectedOutput, setExpected] = useState(""), [category, setCategory] = useState<string>(USUAL_CATEGORY), [energy, setEnergy] = useState("Medium"), [promotion, setPromotion] = useState<Row | null>(null);
   const [said, setSaid] = useState("");
   // Today keeps showing the day or the week while the person looks at another section.
   const [span, setSpan] = useState<TodaySpan>("day");
   // And which week: this one, or so many before or after it.
   const [ahead, setAhead] = useState(0);
+  const drafts = useRef(noDrafts());
   const [closeHourId, setCloseHourId] = useState<{ id: string } | null>(null);
   // The backlog item or task Mini's launcher opened Capital at (showRow.ts).
   const [shownRow, setShownRow] = useState<ShownRow | null>(null);
@@ -149,7 +156,15 @@ export function App() {
     const { done, words } = await back();
     if (done) setSaid(words); else setError(words);
   }
+  /** The changes on their way. The same one again before it is answered is a second press of one button: it is not made twice. */
+  const underWay = useRef(new Set<string>());
   async function run(steps: Parameters<ActAll>[0], words: (saved: number) => { note?: string; said?: string }): Promise<number> {
+    const what = JSON.stringify(steps);
+    if (underWay.current.has(what)) return 0;
+    underWay.current.add(what);
+    try { return await make(steps, words); } finally { underWay.current.delete(what); }
+  }
+  async function make(steps: Parameters<ActAll>[0], words: (saved: number) => { note?: string; said?: string }): Promise<number> {
     setSaid(""); setUndoable(null);
     const undos: Undo[] = [];
     let saved = 0, failed: unknown;
@@ -203,6 +218,22 @@ export function App() {
       setHours([]); setBacklog([]); setTasks([]); setLoaded(false); setError(""); setPromotion(null); setCloseHourId(null); setUndoable(null); setShownRow(null); setAhead(0);
       void refresh();
     });
+    // What the Agent, a widget or another window changed shows here at once. Capital's own changes are read again when they are done.
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const theirs = new Set<string>();
+    const readTheirs = () => {
+      if (underWay.current.size) { timer = setTimeout(readTheirs, GATHER_MS); return; }
+      const lists = [...theirs];
+      theirs.clear();
+      void refresh(lists);
+    };
+    const offStored = mini.on("storage.changed", (change) => {
+      const list = /^capital\.(hours|backlog|tasks)\./.exec(String(change.key ?? ""))?.[1];
+      if (!list || change.workspace !== workspace.current) return;
+      theirs.add(LISTS[list] ?? list);
+      clearTimeout(timer);
+      timer = setTimeout(readTheirs, GATHER_MS);
+    });
     // A parked pane or a gap in events can leave the hours and agent tasks stale: read them again.
     const offVisible = mini.on("visibility", (visible) => { if (visible) void refresh(); });
     const offLag = mini.on("events.lagged", () => { void refresh(); });
@@ -211,7 +242,7 @@ export function App() {
       else if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "z" && undoNow.current && !(isTyping(e.target) && !isEmptyField(e.target)) && !document.querySelector("dialog[open]")) { e.preventDefault(); undoNow.current(); }
     };
     window.addEventListener("keydown", handler);
-    return () => { off(); offVisible(); offLag(); offParams(); offSettings(); window.removeEventListener("keydown", handler); };
+    return () => { clearTimeout(timer); offStored(); off(); offVisible(); offLag(); offParams(); offSettings(); window.removeEventListener("keydown", handler); };
   }, []);
   useEffect(() => {
     setTitle(tab);
@@ -257,7 +288,7 @@ export function App() {
     <p class="sr-only" role="status">{said}</p>
     {error && <p role="alert" class="error">{error}</p>}
     <div ref={page} class="section-page">
-    {tab === "Today" && <TodayView key={place} page={page} loaded={loaded} span={span} setSpan={setSpan} ahead={ahead} setAhead={setAhead} dryMark={dryMark} closeHourId={closeHourId} hours={hours} backlog={backlog} act={act} actAll={actAll} offer={(text, back) => setUndoable({ at: Date.now(), text, undos: [], back })} planDay={planDay} fill={fill} want={want} firstDay={loaded && !planDay && !fill && !hours.length} intention={intention} setIntention={setIntention} expectedOutput={expectedOutput} setExpected={setExpected} category={category} setCategory={setCategory} energy={energy} setEnergy={setEnergy} />}
+    {tab === "Today" && <TodayView key={place} page={page} loaded={loaded} span={span} setSpan={setSpan} ahead={ahead} setAhead={setAhead} dryMark={dryMark} closeHourId={closeHourId} hours={hours} backlog={backlog} act={act} actAll={actAll} offer={(text, back) => setUndoable({ at: Date.now(), text, undos: [], back })} planDay={planDay} fill={fill} want={want} firstDay={loaded && !planDay && !fill && !hours.length} drafts={drafts.current} intention={intention} setIntention={setIntention} expectedOutput={expectedOutput} setExpected={setExpected} category={category} setCategory={setCategory} energy={energy} setEnergy={setEnergy} />}
     {tab === "7-day patterns" && loaded && kept.value && <WantedHours key={place} targets={kept.value} hours={hours} today={today()} now={new Date(minute)} onEditing={setSettingHours} onSave={next => kept.change(() => next)} />}
     {tab === "7-day patterns" && weekly && <PatternsView quiet={settingHours} weekly={want && namesFrequent(weekly.recommendation) ? { ...weekly, recommendation: "" } : weekly} sentences={sentences} hours={hours} onToday={toToday} />}
     {tab === "Backlog" && <BacklogView dryMark={dryMark} showRow={shownRow?.list === "Backlog" ? shownRow : null} backlog={backlog} act={act} category={category} setCategory={setCategory} energy={energy} setEnergy={setEnergy} expectedOutput={expectedOutput} setExpected={setExpected} setIntention={setIntention} setTab={setTab} setPromotion={setPromotion} />}

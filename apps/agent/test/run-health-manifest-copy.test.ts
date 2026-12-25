@@ -2,9 +2,8 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-// The failure-alert switch's text is read by people in three places: the manifest, the catalog copy
-// of it, and the mock host's settings row. It must say "top bar" (the alert is a declared top-bar
-// activity), say the do-not-disturb rule once, and never call it an island.
+// The failure-alert switch's text is read by people in two places: the manifest and the mock host's settings
+// row. It must say "top bar" (the alert is a declared top-bar activity), say the do-not-disturb rule once, and never call it an island.
 
 interface Setting {
   key: string;
@@ -23,10 +22,6 @@ const descriptionIn = (manifest: Manifest): string => {
 const count = (text: string, part: string): number => text.split(part).length - 1;
 
 const manifest = JSON.parse(read("../manifest.json")) as Manifest;
-const catalog = JSON.parse(read("../../../packages/catalog.json")) as Array<{
-  packageId: string;
-  manifest: Manifest;
-}>;
 const description = descriptionIn(manifest);
 
 describe("failure-alert setting text", () => {
@@ -50,11 +45,5 @@ describe("failure-alert setting text", () => {
     expect(row).toBeDefined();
     expect(row).not.toMatch(/island/i);
     expect(row).toContain("top-bar");
-  });
-
-  it("is the same text in the catalog's copy of the agent manifest", () => {
-    const entry = catalog.find((e) => e.packageId === "dev.mini.agent");
-    expect(entry).toBeDefined();
-    expect(descriptionIn(entry?.manifest as Manifest)).toBe(description);
   });
 });

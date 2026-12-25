@@ -43,10 +43,9 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .kt-card .mini-lr-main, .kt-card button.mini-lr { padding-block: var(--sp-2); }
 /* The words of the button stand under the heading, not a step in from it. */
 .kt-more { margin-top: var(--sp-1); margin-inline-start: calc(-1 * var(--sp-2)); }
-/* Under "Say hello" the button is what people come for, so it never waits for a hover; in the long list it does. */
+/* "Talked today" is what people come for, so it never waits for a hover: a list without it did not say what to press. */
 .kt-card .mini-lr-actions { gap: var(--sp-1); }
-.kt-deleted .mini-lr-actions, .kt-lines .mini-lr-actions { opacity: 1; }
-.kt-card > li:not([data-quiet]) .mini-lr-actions { opacity: 1; }
+:is(.kt-deleted, .kt-lines, .kt-card) .mini-lr-actions { opacity: 1; }
 .kt-did { display: inline-flex; align-items: center; gap: var(--sp-1); padding: 0 var(--sp-2); color: var(--ok-ink); font-size: var(--fs-sm); font-weight: var(--fw-medium); white-space: nowrap; }
 /* In a narrow pane the name gets the whole width: the button goes under it, and in the long list into the "More" menu. */
 @container kt (max-width: 27em) {
@@ -115,12 +114,17 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .kt-field .hint { margin: 0; }
 /* Day, month and year stay on one line as long as each can be read: the month and the year give way together. */
 .kt-date { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
-.kt-date > :not(:first-child) { flex: 1 1 104px; min-width: 0; }
-.kt-date > :nth-child(2) { max-width: 128px; }
-.kt-date > :nth-child(3) { max-width: 118px; }
+.kt-date > :not(:first-child) { flex: 1 1 calc(104px * var(--text-scale)); min-width: 0; }
+.kt-date > :nth-child(2) { max-width: calc(128px * var(--text-scale)); }
+.kt-date > :nth-child(3) { max-width: calc(118px * var(--text-scale)); }
 .kt-add { display: flex; box-sizing: border-box; width: 100%; align-items: flex-start; gap: var(--sp-2); }
 .kt-add > :first-child { flex: 1; min-width: 0; }
 .kt-other { display: flex; width: 100%; flex-direction: column; gap: var(--sp-2); padding-bottom: var(--sp-3); }
 .kt-foot-start { margin-inline-end: auto; }
 .kt-tickhead { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-1) var(--sp-3); }
 .kt-ticks { display: flex; flex-direction: column; gap: var(--sp-25); margin-top: calc(-1 * var(--sp-2)); padding: var(--sp-3); border-radius: var(--r-md); background: var(--fill); }
+
+/* Forced colours drop shadows and fills: the cards keep an edge. */
+@media (forced-colors: active) {
+  .kt-card, .kt-beside-card { border: 1px solid CanvasText; }
+}

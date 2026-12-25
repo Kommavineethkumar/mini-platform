@@ -24,6 +24,9 @@ function cloneStore(store: MemoryKv): MemoryKv {
   return copy;
 }
 
+/** The same storage as another process holds it: only the process a run is at work in knows that it is. */
+const elsewhere = (store: MemoryKv) => new AgentStore(Object.create(store) as MemoryKv);
+
 async function interrupted(phase: "intent" | "dispatched", sideEffect: "none" | "local" = "none", options: Partial<RunOptions> = {}, goal = false) {
   const started = deferred();
   const release = deferred();
@@ -167,7 +170,7 @@ describe("resuming interrupted runs", () => {
     const result = await resumeRun(p, runId);
     expect(result.run.status).toBe("done");
     expect(p.asked).toHaveLength(1);
-    expect(p.asked[0].q.choices?.map((choice) => choice.id)).toEqual(["retry", "skip", "done"]);
+    expect(p.asked[0].q.choices?.map((choice) => choice.id)).toEqual(["retry", "done", "skip"]);
     expect(p.invocations).toHaveLength(0);
     expect(results(p.requests[0].messages.at(-1)!.content)[0]).toMatchObject({ toolUseId: "call-1", isError: true, content: expect.stringContaining("Outcome unknown") });
   });
@@ -416,7 +419,7 @@ describe("resuming interrupted runs", () => {
   it("keeps an unanswered uncertain action interrupted", async () => {
     const { p, runId, store } = await interrupted("dispatched", "local");
     p.answerWith(() => ({ status: "cancelled" }));
-    await expect(resumeRun(p, runId)).rejects.toThrow("needs your decision");
+    await expect(resumeRun(p, runId)).rejects.toThrow("may already have happened");
     expect(p.invocations).toHaveLength(0);
     expect((await store.getRun(runId))?.status).toBe("interrupted");
   });
@@ -528,7 +531,7 @@ describe("resuming interrupted runs", () => {
     await entered.promise;
     const store = new AgentStore(old.store);
     const before = await store.getRun(runId);
-    await findInterruptedRuns(store, before!.resume!.heartbeatAt + 30_001);
+    await findInterruptedRuns(elsewhere(old.store), before!.resume!.heartbeatAt + 30_001);
     const next = new FakePlatform({ actions: old.actions, script: [[text("New answer"), done()]] });
     next.store = old.store;
     const resumed = await resumeRun(next, runId);
@@ -565,7 +568,7 @@ describe("resuming interrupted runs", () => {
     };
     const staleWrite = store.saveConversation(oldChat!, { expectedExecution: oldChat!.executionOwner }).catch((error: unknown) => error);
     await saveEntered.promise;
-    await findInterruptedRuns(new AgentStore(p.store), oldRun!.resume!.heartbeatAt + 30_001);
+    await findInterruptedRuns(elsewhere(p.store), oldRun!.resume!.heartbeatAt + 30_001);
     releaseSave.resolve();
     expect(await staleWrite).toBeInstanceOf(Error);
     expect(JSON.stringify((await store.getConversation(oldChat!.id))?.history)).not.toContain("Stale write");

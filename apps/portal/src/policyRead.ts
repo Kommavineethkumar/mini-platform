@@ -72,10 +72,10 @@ const allow = (yes: string, no: string, noForYou?: string, yesForYou?: string): 
 
 /** One writer per policy key. A key without a writer still reads, as "Title: value." (see `fallback`). */
 const WRITERS: Record<string, Writer> = {
-  "agent.allowAsk": allow("You may use the agent's Ask mode, where it asks before changing anything.", "You can't use the agent's Ask mode.", "Ask is not offered when you start the agent."),
-  "agent.allowFull": allow("You may use the agent's Full mode, where it acts on its own inside the grants you gave it.", "You can't use the agent's Full mode.", "The agent asks before it changes anything, or only reads."),
-  "agent.allowRead": allow("You may use the agent's Read mode, where it looks but does not change anything.", "You can't use the agent's Read mode."),
-  "agent.fullModeForGuests": (on: boolean) => on ? { text: "Guests may use the agent's Full mode too.", forYou: "This matters only if your role is guest." } : { text: "Guests stay in the agent's Ask or Read mode.", forYou: "This matters only if your role is guest.", locks: true },
+  "agent.allowAsk": allow("You may let the agent work with “Ask first”, where it asks before changing anything.", "You can't choose “Ask first” for the agent.", "It is not offered when you start the agent."),
+  "agent.allowFull": allow("You may let the agent make changes in Mini without asking. It still asks before anything leaves Mini or is deleted.", "You can't let the agent make changes without asking.", "The agent asks before it changes anything, or only reads."),
+  "agent.allowRead": allow("You may set the agent to “Look only”, where it changes nothing.", "You can't choose “Look only” for the agent."),
+  "agent.fullModeForGuests": (on: boolean) => on ? { text: "Guests may let the agent make changes in Mini without asking too.", forYou: "This matters only if your role is guest." } : { text: "For guests the agent asks first, or only looks.", forYou: "This matters only if your role is guest.", locks: true },
   "agent.stain": (v: unknown) => {
     const r = asStain(v);
     if (r.decision === "blocked") return { text: "The agent can't send text it took from a web page.", forYou: "The request is refused; nobody can approve it.", locks: true };

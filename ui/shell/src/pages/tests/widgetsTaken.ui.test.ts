@@ -23,6 +23,10 @@ import { SidebarWidgets } from "../../frame/sidebar/Widgets";
 import { TopbarWidgets } from "../../frame/TopbarWidgets";
 import { tellAccess } from "../../frame/touchTold";
 import { onToldWord } from "../../frame/touchToldWindows";
+import { clock } from "../common/format";
+
+/** A time of day as this computer writes it: "3:32 PM" or "15:32". */
+const hm = (h: number, m: number): string => clock(new Date(2026, 0, 5, h, m).getTime());
 
 vi.mock("../../frame/voice/IslandHost", () => ({ IslandHost: () => null }));
 
@@ -148,12 +152,12 @@ describe("the record of what was taken back, for widgets", () => {
     const now = new Date(2026, 11, 13, 16, 0).getTime();
     const at = new Date(2026, 11, 13, 15, 32).getTime();
     expect(takenWidgetText({ cap: "host.metrics", at }, "System Monitor", updatedAt, now))
-      .toBe("You took back Mini's resource use from System Monitor today at 15:32, so this widget stopped asking. Not updated since 15:31.");
+      .toBe(`You took back Mini's resource use from System Monitor today at ${hm(15, 32)}, so this widget stopped asking. Not updated since ${hm(15, 31)}.`);
     expect(takenWidgetText({ cap: "host.metrics", at }, "System Monitor", null, now))
-      .toBe("You took back Mini's resource use from System Monitor today at 15:32, so this widget stopped asking.");
+      .toBe(`You took back Mini's resource use from System Monitor today at ${hm(15, 32)}, so this widget stopped asking.`);
     const nextDay = now + 24 * 60 * 60_000;
     expect(takenWidgetText({ cap: "net.fetch", at }, "Notes", updatedAt, nextDay))
-      .toBe("You took back Network from Notes yesterday at 15:32, so this widget stopped asking. Not updated since yesterday at 15:31.");
+      .toBe(`You took back Network from Notes yesterday at ${hm(15, 32)}, so this widget stopped asking. Not updated since yesterday at ${hm(15, 31)}.`);
   });
 });
 
@@ -176,7 +180,7 @@ describe("a widget stops asking when its area is taken back", () => {
     const line = must(card.querySelector<HTMLElement>("[data-widget-taken]"), "the taken line");
     expect(line.getAttribute("role")).toBe("status");
     expect(line.textContent).toContain("You took back Mini's resource use from System Monitor today at");
-    expect(line.textContent).toContain("so this widget stopped asking. Not updated since 15:31.");
+    expect(line.textContent).toContain(`so this widget stopped asking. Not updated since ${hm(15, 31)}.`);
     expect(card.textContent).toContain("Mini: 12% CPU");
     expect(card.textContent).not.toContain("Could not refresh");
     expect(button(card, "Retry")).toBeUndefined();

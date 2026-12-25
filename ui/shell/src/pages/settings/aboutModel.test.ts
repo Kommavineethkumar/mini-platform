@@ -18,8 +18,8 @@ describe("This build rows", () => {
   });
 
   it("says what it does not know instead of guessing (an older host)", () => {
-    expect(versionLine({})).toContain("did not say");
-    expect(buildLine({}, "other")).toBe("The host did not say which build this is.");
+    expect(versionLine({})).toContain("version unknown");
+    expect(buildLine({}, "other")).toBe("This build is not known.");
     expect(shortBuild("not-a-hash")).toBe("");
     expect(hostLine({})).toBe("mini-host");
   });

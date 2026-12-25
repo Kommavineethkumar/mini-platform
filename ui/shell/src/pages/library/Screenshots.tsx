@@ -1,7 +1,7 @@
 // Screenshots of an app (AK5): a strip of thumbnails and a lightbox. The images come from the package (served by the host), so
 // an installed app shows them offline; the catalogue lists them from the local catalogue file.
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
-import { Icon, useFocusScope } from "@mini/kit";
+import { Icon, useFocusScope, useExit } from "@mini/kit";
 import { hostUrl } from "../../api/client";
 import type { Screenshot } from "./logic";
 
@@ -45,18 +45,19 @@ function LightboxImage({ url, alt, more }: { url: string; alt: string; more: boo
 
 function Lightbox({ shots, index, onIndex, onClose }: { shots: Screenshot[]; index: number; onIndex: (i: number) => void; onClose: () => void }) {
   const root = useRef<HTMLDivElement>(null);
+  useExit(root);
   useFocusScope(root, { onEscape: onClose, trap: true, autofocus: true, restore: true });
   const s = shots[index], url = src(s);
   const go = (d: number) => onIndex((index + d + shots.length) % shots.length);
   return (
-    <div class="lightbox" ref={root} role="dialog" aria-modal="true" aria-label={`Screenshot ${index + 1} of ${shots.length}`} onClick={onClose}
+    <div class="lightbox" ref={root} role="dialog" aria-modal="true" aria-label={`Screenshot ${index + 1} of ${shots.length}`} onClick={(e) => { if (!(e.target as Element).closest?.("figure")) onClose(); }}
       onKeyDown={(e) => {
         if (shots.length < 2 || e.defaultPrevented || e.isComposing || e.keyCode === 229 ||
             e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
         if (e.key === "ArrowRight") { e.preventDefault(); go(1); }
         else if (e.key === "ArrowLeft") { e.preventDefault(); go(-1); }
       }}>
-      <figure onClick={(e) => e.stopPropagation()}>
+      <figure>
         <LightboxImage key={JSON.stringify([url, s.alt])} url={url} alt={s.alt} more={shots.length > 1} />
         <figcaption>{s.alt}{shots.length > 1 && <span class="muted num"> · {index + 1} of {shots.length}</span>}</figcaption>
       </figure>

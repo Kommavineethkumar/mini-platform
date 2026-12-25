@@ -6,8 +6,12 @@ import { readPrefix } from "./store";
 
 const key = (id: string) => `page:${id}`;
 
+const canRead = (p: Partial<Page>): boolean =>
+  typeof p.id === "string" && typeof p.title === "string" && Array.isArray(p.snippets) && p.snippets.every((s) => typeof s?.id === "string" && typeof s.source === "string");
+
+/** The pages, by title. One that cannot be read is left out and stays as it is stored: it must not keep the others from opening. */
 export async function listPages(store: Store): Promise<Page[]> {
-  const pages = await readPrefix<Page>(store, "page:");
+  const pages = (await readPrefix<Page>(store, "page:")).filter(canRead);
   return pages.sort((a, b) => a.title.localeCompare(b.title));
 }
 

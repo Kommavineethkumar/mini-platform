@@ -99,10 +99,17 @@ describe("the action", () => {
     expect((await run({ ids: ["never"] })).incomplete).toBe(true);
   });
 
-  it("answers the app itself and the person, and no other app or assistant", async () => {
+  it("answers the app itself and the person, and no other app", async () => {
     expect(await run({}, { kind: "user" })).toEqual(await run());
-    for (const [actor, more] of [[{ kind: "app", appId: "dev.mini.notes" }], [{ kind: "agent" }], [null], [{ kind: "user" }, { task: "run_1" }], [{ kind: "app", appId: APP }, { task: "run_1" }]] as const) {
-      await expect(run({}, actor, more)).rejects.toMatchObject({ code: "forbidden" });
+    for (const actor of [{ kind: "app", appId: "dev.mini.notes" }, null] as const) {
+      await expect(run({}, actor)).rejects.toMatchObject({ code: "forbidden" });
     }
+  });
+  it("tells an assistant at work for the person when they are, without the way back", async () => {
+    const said = { events: [
+      { id: "a", start: at(6, 12), end: at(6, 13), title: "Follow-up: Offsite" },
+      { id: "m", start: at(7, 9), end: at(7, 10), private: true },
+    ] };
+    for (const [actor, more] of [[{ kind: "agent" }], [{ kind: "external" }], [{ kind: "user" }, { task: "run_1" }], [{ kind: "app", appId: APP }, { task: "run_1" }]] as const) expect(await run({}, actor, more)).toEqual(said);
   });
 });

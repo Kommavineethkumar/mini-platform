@@ -45,6 +45,16 @@ const submit = async () => await act(async () => {
 });
 afterEach(() => render(null, root));
 
+it("reads out that a field's name is taken, and ties it to the name", async () => {
+  mount(data(board));
+  await act(() => must([...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Add field"), "Add field").click());
+  const name = must(root.querySelector<HTMLInputElement>("#fe-name"), "name input");
+  await act(() => { name.value = "Status"; name.dispatchEvent(new InputEvent("input", { bubbles: true })); });
+  const said = must(document.getElementById(name.getAttribute("aria-describedby") ?? ""), "what is wrong");
+  expect(said.textContent).toBe('"Status" is already built in.');
+  expect(said.getAttribute("role")).toBe("alert");
+});
+
 it("lets the keyboard select a custom field type using radio-group arrows", async () => {
   const { put } = mount(data(board));
   const add = [...root.querySelectorAll("button")].find(button => button.textContent?.trim() === "Add field");
@@ -91,7 +101,7 @@ describe("Team Board custom field draft dismissal", () => {
     await dismiss(gesture);
     expect(option()).toBe(input);
     expect(input.value).toBe(edit);
-    expect(editor()?.textContent).toContain("Choose Done to keep these field edits or Cancel to discard them.");
+    expect(editor()?.querySelector('p[role="alert"]')?.textContent).toBe("Choose Done to keep these field edits or Cancel to discard them.");
     expect(close).not.toHaveBeenCalled();
     expect(put).not.toHaveBeenCalled();
 
@@ -573,3 +583,15 @@ it.each([
     expect(close).toHaveBeenCalledOnce();
   },
 );
+
+it("says where a column went after Move down, and what First and Second are of", async () => {
+  mount(data(board));
+  const said = [...root.querySelectorAll('.sr-only[role="status"]')].at(-1);
+  expect(said?.textContent).toBe("");
+  const more = must(root.querySelector<HTMLButtonElement>('button[aria-label="More for Review"]'), "column menu");
+  await act(() => { more.focus(); more.click(); });
+  await act(() => must([...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(m => m.textContent === "Move down"), "Move down").click());
+  expect(said?.textContent).toBe("Review is 2 of 2 now.");
+  const first = [...root.querySelectorAll("label")].find(l => l.textContent === "First");
+  expect(first?.closest('[role="group"]')?.getAttribute("aria-label")).toBe("Shown on cards");
+});

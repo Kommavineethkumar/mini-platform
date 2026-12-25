@@ -113,6 +113,17 @@ describe("the page", () => {
     await press(way());
     expect(host.querySelector(".tags-page")).not.toBeNull();
   });
+  it("the button for more notes goes with the last of them, and the keyboard goes on to the first it brought", async () => {
+    mocks.db = [...mocks.db, ...Array.from({ length: 130 }, (_, i) => note(`n_old${i}`, `Old ${i} #archive`, 1))];
+    await start(); await press(way()); await press(host.querySelector('[data-tag="archive"]'));
+    const notes = () => [...host.querySelectorAll<HTMLElement>(".tag-note")];
+    for (let more = button(/^Show \d+ more$/, host); more; more = button(/^Show \d+ more$/, host)) {
+      const had = notes().length;
+      more.focus(); await press(more);
+      expect(document.activeElement).toBe(more.isConnected ? more : notes()[had]);
+    }
+    expect(notes()).toHaveLength(130);
+  });
   it("follows a note that changes elsewhere, and one that goes", async () => {
     await start(); await press(way());
     mocks.db = [...mocks.db.filter((n) => n.id !== "n_2"), note("n_9", "Trip #lisbon", 90)];
@@ -216,6 +227,14 @@ describe("nearly the same", () => {
     await press(button("Join in 2 notes"));
     expect([text("n_1"), text("n_2"), text("n_4")]).toEqual(["Kickoff with Asha\nAgenda #meetings #proj", "Budget\nnumbers #meetings", "Standup #meetings"]);
     expect(host.querySelector(".tags-near")).toBeNull();
+  });
+  it("Keep both does not write over earlier choices that cannot be read, and says so", async () => {
+    const newer = { v: 2, apart: { budget: ["budgets"] } };
+    mocks.kv.set("tags:apart", newer);
+    await start(); await press(way());
+    await press(button("Keep both #meetings and #meeting"));
+    expect(mocks.kv.get("tags:apart")).toEqual(newer);
+    expect(host.textContent).toContain("could not be read. Nothing was changed");
   });
   it("Keep both is remembered, and can be asked again", async () => {
     await start(); await press(way());

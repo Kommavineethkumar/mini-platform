@@ -499,7 +499,8 @@ export function runtimeBus(): RuntimeBus {
     desktop = createDesktopBus({ self: selfWindowId(), post: postDesktop });
     desktop.windows(windowList(), windowsMeta());
     onWindows((l, m) => desktop?.windows(l, m));
-    return (current = desktop);
+    current = desktop;
+    return current;
   }
   if (typeof BroadcastChannel === "undefined" || typeof window === "undefined") return (current = inert());
   const bus = createBrowserBus({
@@ -515,7 +516,8 @@ export function runtimeBus(): RuntimeBus {
     kinMovedAsk: kinMovedAskedHere,
   });
   window.addEventListener("pagehide", () => bus.close());
-  return (current = bus);
+  current = bus;
+  return current;
 }
 
 /** This window's bus if one was made already, else null; never makes one (Kin round two hundred and sixty-seven). */

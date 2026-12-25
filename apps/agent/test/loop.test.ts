@@ -19,9 +19,11 @@ describe("runTurn", () => {
     expect(r.run).toMatchObject({ status: "stopped", reason: "no_progress" });
     expect(r.text).toContain("kept repeating successful tool calls");
     expect(p.invocations).toHaveLength(6);
-    expect(p.requests).toHaveLength(6);
+    // Six calls, and one reply without tools to say where things stand.
+    expect(p.requests).toHaveLength(7);
+    expect(p.requests[6].tail).toContain("no tool will run any more");
     expect(p.requests[2].tail ?? "").not.toContain("You are repeating successful tool calls");
-    for (const req of p.requests.slice(3)) {
+    for (const req of p.requests.slice(3, 6)) {
       expect((req.tail ?? "").split("You are repeating successful tool calls")).toHaveLength(2);
       expect(req.tail).toContain("change approach or give a final answer");
     }
@@ -47,6 +49,15 @@ describe("runTurn", () => {
     expect(p.requests[8].tail?.includes(warning) ?? false).toBe(scenario === "unchanged" || scenario === "changed");
     expect(r.run.reason).toBe(scenario === "unchanged" ? "no_progress" : "end_turn");
     if (scenario !== "unchanged") expect(p.requests[9].tail ?? "").not.toContain(warning);
+  });
+
+  it("stops a model that goes on asking for the same tools", async () => {
+    const actions = Array.from({ length: 90 }, (_, i) => action(`app${i}.thing.do.v1`));
+    const p = new FakePlatform({ actions, script: Array.from({ length: 30 }, (_, i) => [tool(`same-${i}`, "find_tools", { query: "a tool that is not there" }), done("tool_use")]) });
+    const r = await runTurn(p, { text: "Do it", options: opts({ maxSteps: 60 }) });
+    expect(JSON.stringify(p.requests[1]?.messages)).not.toContain('"isError":true');
+    expect(r.run).toMatchObject({ status: "stopped", reason: "no_progress" });
+    expect(p.requests.length).toBeLessThan(10);
   });
 
   it("answers with text only", async () => {
@@ -198,7 +209,7 @@ describe("runTurn", () => {
     });
     await runTurn(p, { text: "What notes do I have?", options: opts({ mode: "read" }) });
     expect(p.requests[0].tools!.map((t) => t.name).filter(notOwn)).toEqual(["notes__list__v1"]);
-    expect(p.requests[0].system).toMatch(/Read mode/);
+    expect(p.requests[0].system).toMatch(/Look only/);
   });
 
   it("stops after max steps", async () => {

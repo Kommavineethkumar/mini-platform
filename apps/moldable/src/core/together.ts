@@ -4,7 +4,7 @@
 // so a script cannot listen, write by itself or go on after its view is closed. What is there was written by someone else's device: it
 // is plain data, checked, bounded and cleaned on the way in and on the way out, and never anything that runs. Pure.
 import type { CollabStatus } from "@mini/sdk";
-import { BLOCKED } from "./lang/interp";
+import { BLOCKED } from "@mini/moldscript";
 import { calledBy, cleanLine, cleanText, entryBytes, secretLine } from "./teamPages";
 import { asSpec, isSpec, preview, type ViewSpec } from "./views";
 

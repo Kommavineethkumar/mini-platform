@@ -100,8 +100,8 @@ describe("traffic-light room (NU11)", () => {
     for (const file of walk(src)) {
       const css = readFileSync(file, "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
       for (const m of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
-        if (!/padding-left:\s*(7[6-9]|8[0-4])px/.test(m[2]!)) continue;
-        const selector = m[1]!.trim();
+        if (!/padding-left:\s*(7[6-9]|8[0-4])px/.test(m[2])) continue;
+        const selector = m[1].trim();
         found.push(selector);
         expect(selector, `${file.slice(src.length + 1)}: ${selector}`).toMatch(/\.traffic\b|html\.mini-macos/);
       }

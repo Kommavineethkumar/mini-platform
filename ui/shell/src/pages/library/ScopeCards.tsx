@@ -15,7 +15,7 @@ export function ScopeCards(props: { scopes: PublishScope[]; value: string; onCha
     if (!step || !live.length) return;
     e.preventDefault();
     const i = live.findIndex((s) => s.value === from);
-    const to = live[(i + step + live.length) % live.length]!;
+    const to = live[(i + step + live.length) % live.length];
     props.onChange(to.value);
     group.current?.querySelector<HTMLElement>(`[data-scope="${CSS.escape(to.value)}"]`)?.focus();
   };

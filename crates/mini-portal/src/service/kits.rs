@@ -272,7 +272,7 @@ pub fn publish(tx: &mut Tx<'_>, user: &User, org_key: &str, body: Value) -> Mini
             return Ok(json!({"kit": view(tx, l, true)?}));
         }
     } else if tx.kit_names(&org.id)?.len() >= MAX_KITS {
-        return Err(bad(format!("An organization can have at most {MAX_KITS} kits.")));
+        return Err(bad(format!("An organisation can have at most {MAX_KITS} kits.")));
     }
     let row = KitRow {
         org_id: org.id.clone(),

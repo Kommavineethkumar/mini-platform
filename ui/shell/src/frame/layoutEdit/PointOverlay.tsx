@@ -11,7 +11,7 @@
 // While pointing, every part that can be picked is faintly outlined (the map: "the window turns into a diagram of itself"), the
 // shell's and each app's named parts, so a part is found before the pointer reaches it; the map is hidden while a panel is open.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Button, Icon, Portal, Segmented, Select, Toggle, formatShortcut, useFieldId, useFocusScope, useOverlayHold, useOverlayReady } from "@mini/kit";
+import { Button, Icon, Portal, Segmented, Select, Toggle, formatShortcut, useFieldId, useFocusScope, useOverlayHold, useOverlayReady, useExit } from "@mini/kit";
 import { announce } from "../../state/announce";
 import { SECTION_LABELS, type Part, type PartSetting } from "./partRegistry";
 import { controlFor, type PartControl } from "./pointControls";
@@ -209,6 +209,7 @@ function anchorOf(r: { x: number; y: number; w: number; h: number }): { x: numbe
  */
 function PartPanel({ el, name, part, anchor, ready }: { el: HTMLElement; name: string; part: Part; anchor: { x: number; y: number; w: number; h: number }; ready: boolean }) {
   const ref = useRef<HTMLDivElement>(null);
+  useExit(ref);
   const ids = useFieldId("pt");
   const at = anchorOf(anchor);
   const [pos, setPos] = useState(at);
@@ -295,6 +296,7 @@ function LinkRow({ s, el }: { s: PartSetting; el: HTMLElement }) {
  */
 function AppPartPanel({ fp, ready }: { fp: FramePart; ready: boolean }) {
   const ref = useRef<HTMLDivElement>(null);
+  useExit(ref);
   const ids = useFieldId("pt");
   const app = appNameOf(fp.appId);
   const [defs, setDefs] = useState<AppSettingInfo[] | null>(null);

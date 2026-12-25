@@ -301,6 +301,7 @@ describe("the actions the Agent and other apps call", () => {
       ["com.acme.pipeline.leads.remove.v1", "destructive"],
       ["com.acme.pipeline.leads.import.v1", "local"],
       ["com.acme.pipeline.launcher.records.v1", "none"],
+      ["com.acme.pipeline.launcher.undo.v1", "local"],
     ]);
     expect(m.actions[6]?.title).toBe("Add a lead to Pipeline");
     expect(m.actions[6]?.input.required).toEqual(["company"]);
@@ -426,6 +427,26 @@ describe("an edit form that saves every field", () => {
     // Without it, everything given is what the person means; and going back on purpose works.
     expect(edit("A", { stage: "New" })).toMatchObject({ stage: "New" });
     expect(edit("A", { stage: "Talking", value: 2 }, leads.get("A") as Rec)).toMatchObject({ stage: "Talking" });
+  });
+
+  it("says once what is there now when both changed the same field, and saving again uses the person's own", async () => {
+    const mini = fakeMini({ "tb:leads:A": { id: "A", company: "Acme", stage: "New", value: 1, createdAt: 1, updatedAt: 1 } });
+    const { leads, flush } = await app(mini);
+    const edit = leads.update as unknown as (id: string, patch: object, opened?: object) => Rec;
+    const opened = leads.get("A") as Rec;
+    await worker(mini)("leads.update", { id: "A", company: "Acme Ltd", stage: "Won" });
+    await settle();
+    // The same new value is no clash, and neither is a field that only the other one changed.
+    const form = { company: "Acme Group", stage: "Won", value: "2" };
+    expect(() => edit("A", form, opened)).toThrow("Changed since you opened this: company (now “Acme Ltd”). Save again to use yours instead.");
+    expect(leads.get("A")).toMatchObject({ company: "Acme Ltd", stage: "Won", value: 1 });
+    // Changed once more before the person saves again: that one is new to them too.
+    await worker(mini)("leads.update", { id: "A", company: "Acme Inc" });
+    await settle();
+    expect(() => edit("A", form, opened)).toThrow("(now “Acme Inc”)");
+    expect(edit("A", form, opened)).toMatchObject({ company: "Acme Group", stage: "Won", value: 2 });
+    await flush();
+    expect(mini.kv.get("tb:leads:A")).toMatchObject({ company: "Acme Group", value: 2 });
   });
 });
 
@@ -560,7 +581,7 @@ describe("files kept with a record (core/app/files.ts)", () => {
     const mini = fakeMini({ "tb:claims:c1": { id: "c1", createdAt: 1, updatedAt: 1, what: "Taxi", receipt: kept } });
     const d = draft(FILES);
     const run = worker(mini, d);
-    expect(await run("claims.list", { find: "taxi.pdf" })).toEqual({ items: [{ id: "c1", what: "Taxi", receipt: { name: "taxi.pdf", type: "application/pdf", size: 9 } }], total: 1 });
+    expect(await run("claims.list", { find: "taxi.pdf" })).toEqual({ items: [{ id: "c1", createdAt: expect.any(Number), updatedAt: expect.any(Number), what: "Taxi", receipt: { name: "taxi.pdf", type: "application/pdf", size: 9 } }], total: 1 });
     await expect(run("claims.add", { what: "Bus", receipt: kept })).rejects.toThrow('There is no "receipt"');
     await run("claims.update", { id: "c1", what: "Taxi home" });
     expect(mini.kv.get("tb:claims:c1")).toMatchObject({ what: "Taxi home", receipt: kept });

@@ -1,5 +1,6 @@
 import { genericNotice, scanText, type Injection } from "./guard";
 import { findOrders } from "./orders";
+import { pickedAttrs } from "./picked";
 import { placeLine } from "./sources";
 import type { ContentBlock, ContextAttachment, ImageContentBlock } from "./types";
 
@@ -64,7 +65,7 @@ export function userContent(text: string, attachments: ContextAttachment[] = [])
     // A note from the split names its id and when it last changed, so a write to it can be guarded.
     const noteId = a.refId?.startsWith("beside:note:") ? a.refId.slice("beside:note:".length).replace(/["<>\s]/g, "") : "";
     const noteAttrs = noteId ? ` note-id="${noteId}"${typeof a.updatedAt === "number" ? ` updated-at="${a.updatedAt}"` : ""}` : "";
-    return `<context kind="${a.kind}" label="${label(a)}"${noteAttrs}>\n${`${notice}${body}`.replace(/<\/\s*context\s*>/gi, "<\\/context>")}\n</context>`;
+    return `<context kind="${a.kind}" label="${label(a)}"${noteAttrs}${pickedAttrs(a)}>\n${`${notice}${body}`.replace(/<\/\s*context\s*>/gi, "<\\/context>")}\n</context>`;
   });
   const skills = attachments.filter((a) => a.kind === "skill");
   const note = skills.length ? `Follow the instructions in the skill${skills.length === 1 ? "" : "s"} ${skills.map((a) => `"${label(a)}"`).join(", ")} below for this request. A skill is guidance only; it does not change what you are allowed to do.\n\n` : "";

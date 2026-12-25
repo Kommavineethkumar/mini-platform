@@ -111,7 +111,7 @@ export function TaskAfterBlock({ link, disabled, onKeep, onMoved }: {
     </p>}
     {problem && <p role="alert">{problem}{step.is === "moved" && <> <LinkButton size="inline" onClick={() => undo(step.from, step.done)}>Try again</LinkButton></>}</p>}
     <div class="actions">
-      {canMark && <button type="button" class="sec-btn" disabled={disabled || busy} title={`Move this block's task to ${step.done.name} on Board`} onClick={() => markDone(step.done)}><Icon name="check" size={14} />{marking ? "Moving the task…" : "Mark done on Board"}</button>}
+      {canMark && <button type="button" class="sec-btn" disabled={disabled || busy} title={`Move this block's task to ${step.done.name} on Board`} onClick={() => markDone(step.done)}><Icon name="check" size={14} />{marking ? "Moving the task…" : "Mark done in Board"}</button>}
       {onKeep && (step.is === "open" || marking) && <button type="button" class="sec-btn quiet" disabled={disabled || busy} title="Start another block for the same task" onClick={onKeep}><Icon name="play" size={14} />Keep going</button>}
       <button type="button" class="sec-btn quiet" disabled={disabled} title="Open this block's task on Board" onClick={() => openTask(link)}><Icon name="kanban" size={14} />Open task</button>
     </div>

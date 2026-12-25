@@ -32,6 +32,7 @@ export function createCollabScopeState(c: CapCaller, a: CollabAccess) {
   const scopeSubs = new Set<(s: CollabScope) => void>();
   const teamSubs = new Set<() => void>();
   const localSubs = new Set<(m: { room: string; scopeKey: string; payload: unknown }) => void>();
+  const leaving = new Set<() => void>();
   const notifyTeam = () => {
     for (const cb of teamSubs) cb();
   };
@@ -107,6 +108,9 @@ export function createCollabScopeState(c: CapCaller, a: CollabAccess) {
       }
     });
   });
+  a.onBridge("lifecycle", (m) => {
+    if (m.state === "discarding") for (const cb of [...leaving]) cb();
+  });
   // A shell that never sends a scope still switches context: follow it, so rooms of the old context close (I4).
   a.onBridge("context", (m) => {
     if (!isRecord(m.context) || typeof m.context.workspace !== "string") return;
@@ -152,6 +156,12 @@ export function createCollabScopeState(c: CapCaller, a: CollabAccess) {
     },
     hostEvent: (type, cb) => a.hostEvent(type, cb),
     onVisibility: (cb) => a.onVisibility(cb),
+    onLeaving(cb) {
+      leaving.add(cb);
+      return () => {
+        leaving.delete(cb);
+      };
+    },
   };
 
   return { scope, teamScope, teamSubs, refine, host };

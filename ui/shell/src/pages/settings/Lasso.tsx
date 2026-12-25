@@ -122,7 +122,7 @@ function ShortcutDialog({ start, isNew, onClose, onSave }: { start: LassoAction;
   return (
     <Dialog title={isNew ? "Add shortcut" : `Edit ${start.label}`} width={600} onClose={onClose}
       footer={<><Button onClick={onClose}>Cancel</Button><Button kind="primary" disabled={!!err} onClick={() => onSave({ ...d, label: d.label.trim() })}>Save</Button></>}>
-      <Field label="Name" value={d.label} error={labelErr ?? undefined} autoFocus onInput={(v) => setD({ ...d, label: v })} placeholder="Summarize" />
+      <Field label="Name" value={d.label} error={labelErr ?? undefined} autoFocus onInput={(v) => setD({ ...d, label: v })} placeholder="Summarise" />
 
       <fieldset style={{ ...block, margin: 0, border: 0, padding: 0, minWidth: 0 }}>
         <legend class="lbl" style={{ padding: 0 }}>Icon</legend>

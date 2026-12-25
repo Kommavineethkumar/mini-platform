@@ -19,8 +19,9 @@ const MAX = 12;
 type Row = { name: string; title: string; sub: string; keywords: string[]; icon: string; available: () => boolean };
 
 export const PEOPLE_COMMANDS: Record<string, () => void> = {
-  openPeopleHere: () => { paletteOpen.value = false; openPeopleHere(); },
-  setStatus: () => { paletteOpen.value = false; if (!canSay.peek()) return; statusForm.value = true; openPeopleHere(); },
+  // With nobody to list, nothing is drawn: left open, it would come up by itself once somebody is there.
+  openPeopleHere: () => { paletteOpen.value = false; if (inboxTeam.peek() && !alone.peek()) openPeopleHere(); },
+  setStatus: () => { paletteOpen.value = false; if (!canSay.peek() || alone.peek()) return; statusForm.value = true; openPeopleHere(); },
   clearStatus: () => {
     paletteOpen.value = false;
     if (canSay.peek() && myStatus.peek()) void clearStatus().then((why) => { toast(why ? `Your status is not cleared. ${why}` : "Your status is cleared", { icon: why ? "warn" : "check" }); });

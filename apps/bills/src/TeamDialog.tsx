@@ -5,7 +5,7 @@ import { useRef, useState } from "preact/hooks";
 import { CURRENCY_OPTIONS } from "./CurrencyDialog";
 import { capital, type BillOut } from "./outlook";
 import { dayOfMonth, isDay, lastDayOf, monthOf, rhythmText, type Unit } from "./days";
-import { readMoney } from "./money";
+import { readMoney } from "@mini/sdk/money";
 import { moneyOf, sayPrice, symbolOf } from "./Price";
 import { ABOUT_MAX, cashOf, NAME_MAX, type Row, SEATS_MAX, showsCard, type Sub, type Told, type Wish } from "./teamSubs";
 import { typedAmount } from "./amounts";

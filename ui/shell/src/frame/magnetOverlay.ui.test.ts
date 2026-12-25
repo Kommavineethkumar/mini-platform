@@ -113,7 +113,7 @@ describe("the window being dragged", () => {
     for (const name of ["Merge", "Show preview", "Switch side", "Dismiss"]) expect(button(name), name).toBeTruthy();
     await act(async () => { button("Merge")!.click(); });
     expect(send).toHaveBeenCalledOnce();
-    expect(send.mock.calls[0]![0]).toMatchObject({ to: "win_2", edge: "left", views: [{ appId: "a", viewId: "main" }] });
+    expect(send.mock.calls[0][0]).toMatchObject({ to: "win_2", edge: "left", views: [{ appId: "a", viewId: "main" }] });
     expect(pullAll).not.toHaveBeenCalled();
     expect(magnet.value).toBeNull();
     expect(layout.value.items).toEqual([]);
@@ -157,7 +157,7 @@ describe("Switch side", () => {
     expect(q(".magnet-banner")!.textContent).toContain("Merge Agent here");
     click("Switch side");
     await act(async () => { button("Merge")!.click(); });
-    expect(send.mock.calls[0]![0]).toMatchObject({ to: "win_2", edge: "right" });
+    expect(send.mock.calls[0][0]).toMatchObject({ to: "win_2", edge: "right" });
     expect(pullAll).not.toHaveBeenCalled();
   });
   it("is kept while the gap changes and forgotten when the windows part", () => {

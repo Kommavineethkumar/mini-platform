@@ -47,7 +47,7 @@ function site(port, other) {
     }
     const file = path.join(dir, p === '/' ? 'index.html' : path.basename(p));
     if (!file.startsWith(dir) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) return html(res, '<title>Not found</title>', 404);
-    let text = fs.readFileSync(file, 'utf8').replaceAll('__OTHER__', `http://127.0.0.2:${other}`).replaceAll('__SELF__', `http://127.0.0.1:${port}`);
+    const text = fs.readFileSync(file, 'utf8').replaceAll('__OTHER__', `http://127.0.0.2:${other}`).replaceAll('__SELF__', `http://127.0.0.1:${port}`);
     return html(res, text);
   });
 }

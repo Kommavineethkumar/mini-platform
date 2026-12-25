@@ -71,7 +71,7 @@ describe("the size a photo goes at", () => {
     expect(MOST_BASE64).toBeLessThan(1 << 20);
     expect(fitWithin(4032, 3024, 2048)).toEqual([2048, 1536]);
     expect(fitWithin(300, 200, 2048)).toEqual([300, 200]);
-    for (let i = 1; i < STEPS.length; i++) expect(STEPS[i]![0] * STEPS[i]![1]).toBeLessThan(STEPS[i - 1]![0] * STEPS[i - 1]![1]);
+    for (let i = 1; i < STEPS.length; i++) expect(STEPS[i][0] * STEPS[i][1]).toBeLessThan(STEPS[i - 1][0] * STEPS[i - 1][1]);
   });
 
   it("says why a picture this phone cannot open did not go", async () => {

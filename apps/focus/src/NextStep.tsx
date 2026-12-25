@@ -2,10 +2,11 @@
 import { mini } from "@mini/sdk";
 import { LinkButton } from "@mini/kit";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { asksAfter, cleanStep, finishedBy, NEXT_KEY, offered, parseSteps, STEP_MAX, takeStep, withoutStep, withStep, type NextStep, type TimerBlock } from "./nextSteps";
+import { asksAfter, cleanStep, finishedBy, NEXT_KEY, notSteps, offered, parseSteps, STEP_MAX, takeStep, withoutStep, withStep, type NextStep, type TimerBlock } from "./nextSteps";
+import { rowsToChange } from "./store";
 import { useKept, type KeptKey } from "./useKept";
 
-const KEPT: KeptKey<NextStep[]> = { key: NEXT_KEY, parse: (v) => parseSteps(v, Date.now()), pack: (list) => (list.length ? list : undefined) };
+const KEPT: KeptKey<NextStep[]> = { key: NEXT_KEY, parse: (v) => parseSteps(v, Date.now()), pack: (list, stored) => { const odd = notSteps(rowsToChange(stored)); return list.length || odd.length ? [...odd, ...list] : undefined; } };
 const NOT_SAVED = "It could not be saved on this device.";
 const NONE: ReadonlySet<string> = new Set();
 
@@ -142,7 +143,7 @@ export function NextStepCard({ lab, disabled, onUse }: { lab: NextStepLab; disab
     {offer && <section class="next-card" aria-label="Next step">
       <p class="next-say">{offer.title ? <>Next step for <strong class="next-title">{offer.title}</strong>: </> : "Next step: "}{offer.step}</p>
       <div class="next-acts">
-        <button type="button" class="sec-btn" disabled={disabled} title="Make this the intention; you still press Start" onClick={() => onUse(offer.step)}>Start with this</button>
+        <button type="button" class="sec-btn" disabled={disabled} title="Fills it in above; you still press Start" onClick={() => onUse(offer.step)}>Start with this</button>
         <LinkButton tone="muted" disabled={disabled} onClick={() => { follow.current = true; void lab.finish(offer); }}>Done with it</LinkButton>
       </div>
     </section>}

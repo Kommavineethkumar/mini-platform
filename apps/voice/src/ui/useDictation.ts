@@ -42,6 +42,8 @@ export interface Dictation {
   /** Why it did not work, and whether what was said can be tried again. */
   problem: string;
   again: (() => void) | null;
+  /** What to do about it, step by step, where there is something to do. */
+  steps: readonly string[];
   start(): void;
   /** Done speaking: write it down. */
   done(): void;
@@ -80,6 +82,7 @@ export function useDictation({ state: s, call, late }: Speech, onWords: (words: 
     phase: asking || (n > 0 && !mine) || (mine && s.phase === "starting") ? "working" : mine && s.phase === "listening" ? "listening" : mine && s.phase === "thinking" ? "working" : "off",
     interim: mine && s.phase === "listening" ? s.interim : "",
     problem: failed ? (failed.kind === "setup" ? "Voice needs a speech model to write down what you say. Choose one in Voice settings, or type it." : [errorCard(failed).title, errorCard(failed).text].join(". ").replace(/([.!?])\. /, "$1 ")) : problem,
+    steps: failed?.steps ?? [],
     again: failed && failed.kind !== "setup" ? () => void call("retry") : null,
     start() {
       if (asking) return;

@@ -1,5 +1,5 @@
 // When a watch is checked next, and how to say it. Pure.
-import { nextCheckAt } from "../../core/backgroundLimits";
+import { nextCheckAt, type Power } from "../../core/backgroundLimits";
 import { lasting } from "./health";
 import { DAY, EVERY_MAX, EVERY_MIN, EVERY_WORDS, HOUR, MINUTE, type ProblemCode, type Watch } from "./types";
 
@@ -20,31 +20,75 @@ export function everyWords(every: number, at?: string): string {
   return at && every >= 1440 ? `${base} at ${at}` : base;
 }
 
-/** The time of day nearest to `t`, no earlier than `after`. */
-function snapped(t: number, at: string, after: number): number {
-  const d = new Date(t), h = Number(at.slice(0, 2)), m = Number(at.slice(3));
-  const day = (o: number) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + o, h, m).getTime();
-  const near = [day(-1), day(0), day(1)].filter((x) => x > after).sort((a, b) => Math.abs(a - t) - Math.abs(b - t));
-  return near[0] ?? t;
+/**
+ * The next `at` for a check every `days` days: that many days on, whatever the hour of this one, so a look late in the evening or by
+ * hand never costs the next morning's. With one every day it is the next time the clock says `at`, today's too, unless it is so near
+ * that this look was for it.
+ */
+function onTheDay(now: number, at: string, days: number): number {
+  const h = Number(at.slice(0, 2)), m = Number(at.slice(3));
+  const on = (from: number, add: number) => { const d = new Date(from); return new Date(d.getFullYear(), d.getMonth(), d.getDate() + add, h, m).getTime(); };
+  if (days > 1) return on(now + MINUTE, days); // a round may begin half a minute early, and `at` may be midnight
+  const from = now + EVERY_MIN * MINUTE, today = on(from, 0);
+  return today >= from ? today : on(from, 1);
 }
 
-/** The next check after a good one at `now`. */
-export function nextCheck(w: Pick<Watch, "every" | "at">, now: number): number {
+/** The next check after a good one at `now`. On the battery a page is looked at once an hour at most. */
+export function nextCheck(w: Pick<Watch, "every" | "at">, now: number, power?: Power): number {
   // Without a time of day, on a mark shared with the other watches, so the computer wakes once for several pages.
-  return w.at && w.every >= 1440 ? snapped(now + w.every * MINUTE, w.at, now + MINUTE) : nextCheckAt(now, w.every * MINUTE);
+  return w.at && w.every >= 1440 ? onTheDay(now, w.at, Math.round(w.every / 1440)) : nextCheckAt(now, w.every * MINUTE, power ? { power } : {});
+}
+
+/** The host wakes the watcher at most this often (`tickMinutes`), and a round of checks takes up to two minutes. */
+const ROUND = 5 * MINUTE, JITTER = 2 * MINUTE;
+/**
+ * Whether a watch is looked at in the round that begins now. The next check stands on a shared mark up to five minutes after its time,
+ * and the host's rounds fall between the marks: waiting for the mark made every pace a round longer, so "every hour" was 75 minutes.
+ * One that is due before the next round could come is taken now, unless a site asked for a wait or the person named the time of day.
+ */
+export function isDue(w: Pick<Watch, "status" | "nextAt" | "lastAt" | "at" | "problem">, now: number): boolean {
+  if (w.status !== "on") return false;
+  const at = w.nextAt ?? 0;
+  if (at <= now + MINUTE / 2) return true;
+  return !w.at && !w.problem && w.lastAt !== undefined && at < now + ROUND && now - w.lastAt >= EVERY_MIN * MINUTE - JITTER;
+}
+
+/**
+ * What a clock that was wrong left behind, put right. When the last check is ahead of the clock, the clock was put back since: the times
+ * of that stretch become now and the watch is looked at at once, or it would wait for the day the clock had shown. A watch that ended
+ * on such a day goes on. And a check at a time of day follows the clock where the person is now. The same object when all is well.
+ */
+export function mended(w: Watch, now: number): Watch {
+  const late = now + JITTER, past = <T extends number | undefined>(t: T): T => (t !== undefined && t > late ? now : t) as T;
+  const ahead = Math.max(w.createdAt, w.updatedAt, w.lastAt ?? 0) > late, early = w.status === "ended" && w.until > late;
+  if (ahead || early) {
+    const on = early ? "on" as const : w.status, made = past(w.createdAt);
+    return {
+      ...w, status: on, createdAt: made, updatedAt: past(w.updatedAt), until: w.until - (w.createdAt - made), nextAt: on === "on" ? now : w.nextAt,
+      ...(w.lastAt !== undefined ? { lastAt: past(w.lastAt) } : {}), ...(w.lastOkAt !== undefined ? { lastOkAt: past(w.lastOkAt) } : {}), ...(w.lastChangeAt !== undefined ? { lastChangeAt: past(w.lastChangeAt) } : {}),
+      ...(w.lastMatch ? { lastMatch: { ...w.lastMatch, at: past(w.lastMatch.at) } } : {}), ...(w.confirm ? { confirm: { ...w.confirm, at: past(w.confirm.at) } } : {}), ...(w.noticed ? { noticed: { ...w.noticed, at: past(w.noticed.at) } } : {}),
+      ...(w.problem ? { problem: { ...w.problem, since: past(w.problem.since), first: past(w.problem.first), at: past(w.problem.at) } } : {}),
+      ...(w.gap && w.gap.to > late ? { gap: undefined } : {}),
+    };
+  }
+  if (w.status !== "on" || !w.at || w.every < 1440 || w.problem || w.confirm || w.lastAt === undefined || w.lastAt !== w.lastOkAt || !w.nextAt || w.nextAt <= now) return w;
+  const next = nextCheck(w, w.lastAt);
+  return next === w.nextAt ? w : { ...w, nextAt: Math.max(now, next) };
 }
 
 /**
  * After a failed one: sooner than usual at first, since most failures pass, then further and further apart, up to a day (or the
  * watch's own pace when that is slower). `retryAfter` (ms) is what the site asked for. One that will not pass by itself is looked at
- * once more, to be sure (`n`: times in a row for this same reason), and then once a day.
+ * once more, to be sure (`n`: times in a row for this same reason), and then once a day. A site that gives no answer at all is asked at
+ * the watch's own pace for a day first: with one watched page nobody can tell a dead site from a lost connection, and a long evening
+ * without one must not cost the next day's checks.
  */
 export function nextAfterFail(w: Pick<Watch, "every" | "at">, fails: number, p: ProblemCode, now: number, retryAfter = 0, n = fails): number {
   const usual = w.every * MINUTE;
   if (p === "no_connection") return now + 15 * MINUTE;
   if (p === "blocked") return now + HOUR; // asks the policy, not the site
   const wait = lasting(p) ? (n < 2 ? (p === "human_check" ? HOUR : 20 * MINUTE) : Math.max(usual, DAY)) : p === "slow_down" ? Math.max(usual, HOUR) * 2 ** Math.min(fails - 1, 4)
-    : fails <= 2 ? Math.min(usual, fails * 20 * MINUTE) : usual * 2 ** Math.min(fails - 2, 6);
+    : fails <= 2 ? Math.min(usual, fails * 20 * MINUTE) : usual * 2 ** Math.min(Math.max(0, fails - 2 - (p === "offline" || p === "no_site" ? Math.ceil(DAY / usual) : 0)), 6);
   return now + Math.max(Math.min(wait, Math.max(DAY, usual)), Math.min(retryAfter, 7 * DAY));
 }
 
@@ -55,8 +99,9 @@ export function retryAfterMs(v: string | undefined, now: number): number {
   return Number.isFinite(n) && n > 0 ? n : 0;
 }
 
-/** How often the host must wake the watcher: every 5 minutes while something is checked more than once an hour, else every 15. */
-export const tickMinutes = (watches: readonly Pick<Watch, "status" | "every" | "nextAt">[]): number | null => {
+/** How often the host must wake the watcher: every 5 minutes while something is checked more than once an hour or the last go did not
+ *  get to everything (`behind`), else every 15. */
+export const tickMinutes = (watches: readonly Pick<Watch, "status" | "every" | "nextAt">[], behind = false): number | null => {
   const on = watches.filter((w) => w.status === "on");
-  return on.length ? (on.some((w) => w.every < 60) ? 5 : 15) : null;
+  return on.length ? (behind || on.some((w) => w.every < 60) ? 5 : 15) : null;
 };

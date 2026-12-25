@@ -2,7 +2,7 @@
 import { addName, BusyButton, Button, DateField, Dialog, ErrorNote, Field, PickContact, Select, useListMotion } from "@mini/kit";
 import { useRef, useState } from "preact/hooks";
 import { currencyOptions } from "./CostForm";
-import { currencyOf } from "./currencies";
+import { currencyOf } from "@mini/types/currencies";
 import { addDays, dayInWords, isDay } from "./days";
 import { andWords, NAME_MAX, splitNames } from "./group";
 import { decimalsToShow, example, readAmount } from "./money";
@@ -132,13 +132,18 @@ export function BudgetDialog({ desk, group: g, onSave, onClose }: { desk: Desk; 
 export function PeopleDialog({ desk, group: g, onNotMe, onClose }: { desk: Desk; group: GroupFull; /** In a shared group: the person is not who they said. */ onNotMe: () => void; onClose: () => void }) {
   const [names, setNames] = useState<Record<string, string>>({}), [fresh, setFresh] = useState("");
   const [error, setError] = useState<{ id: string; help: string } | null>(null), [said, setSaid] = useState("");
-  const adding = useRef<HTMLDivElement>(null), busy = useRef(false);
+  const adding = useRef<HTMLDivElement>(null), busy = useRef<{ id: string; done: Promise<unknown> } | null>(null);
 
   async function run(id: string, work: () => Promise<{ message: string }>): Promise<boolean> {
-    if (busy.current) return false;
-    busy.current = true;
-    setError(null);
-    try { const r = await work(); setSaid(r.message); await desk.refresh(); return true; } catch (e) { setError({ id, help: messageOf(e) }); return false; } finally { busy.current = false; }
+    // Leaving a name saves it, so the press that left it comes while that is under way: it waits. A second press of the same is one too many.
+    while (busy.current) { if (busy.current.id === id) return false; await busy.current.done; }
+    const all = async (): Promise<boolean> => {
+      setError(null);
+      try { const r = await work(); setSaid(r.message); await desk.refresh(); return true; } catch (e) { setError({ id, help: messageOf(e) }); return false; } finally { busy.current = null; }
+    };
+    const done = all();
+    busy.current = { id, done };
+    return done;
   }
   /** A new name is kept with Enter or on leaving the field; an empty one puts the old name back. */
   async function rename(id: string, was: string): Promise<void> {

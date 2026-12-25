@@ -20,7 +20,7 @@ const TIMES_MOST = 3;
 
 // ---------------------------------------------------------------- when, in words
 
-type Runs = Pick<Routine, "schedule" | "triggerOnEvent" | "after" | "tzOffsetMinutes">;
+type Runs = Pick<Routine, "schedule" | "triggerOnEvent" | "after" | "record" | "tzOffsetMinutes">;
 const cleanWhen = (v: unknown): string => (typeof v === "string" ? [...seen(v.slice(0, WHEN_MOST * 4)).replace(/\s+/g, " ").trim()].slice(0, WHEN_MOST).join("") : "");
 /** As it stands inside a sentence: "every Monday at 9:00 AM". */
 export const inside = (when: string): string => when.charAt(0).toLowerCase() + when.slice(1);

@@ -4,7 +4,11 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { mini, ready as init } from "../mini";
 import { pageUpdates, updatePrefs, type PageUpdate } from "../pageUpdates";
+import { historyShown, WATCHED_URL } from "../watchPages";
 import { PageUpdatesPage, timesWords } from "./PageUpdates";
+
+const opened = vi.hoisted(() => ({ tool: [] as string[], fails: false }));
+vi.mock("../tabActions", async (real) => ({ ...(await real<object>()), openToolTab: async (url: string) => { if (opened.fails) throw new Error("no"); opened.tool.push(url); return "t"; } }));
 
 const wait = (ms = 20) => new Promise((r) => setTimeout(r, ms));
 const need = <T,>(v: T | null | undefined, what = "it"): T => { if (v == null) throw new Error(`Expected ${what}.`); return v; };
@@ -15,6 +19,9 @@ const onOpen = vi.fn();
 const show = async () => { await act(async () => { render(h(PageUpdatesPage, { onOpen }), root); }); await act(async () => { await wait(); }); };
 const button = (label: string) => need([...root.querySelectorAll<HTMLButtonElement>("button")].find((b) => (b.getAttribute("aria-label") ?? b.textContent?.trim()) === label), label);
 const press = (label: string) => act(async () => { button(label).click(); await wait(); });
+/** A row's own menu, and one of its lines. */
+const lines = () => [...document.querySelectorAll<HTMLElement>("[role^=menuitem]")];
+const choose = async (page: string, line: string) => { await press(`More for ${page}`); await act(async () => { need(lines().find((x) => x.textContent === line), line).click(); await wait(); }); };
 const titles = () => [...root.querySelectorAll(".pu-row .ti")].map((x) => x.textContent);
 const type = (label: string, value: string) => act(async () => { const f = need(root.querySelector<HTMLInputElement>(`input[aria-label="${label}"]`), label); f.value = value; f.dispatchEvent(new Event("input", { bubbles: true })); await wait(); });
 
@@ -47,11 +54,37 @@ describe("what is new", () => {
     expect(need(root.querySelector(".pu-row")).textContent).toContain("€22Before: €24");
     expect(root.textContent).toContain("changed 3 times");
   });
+  it("leads to each change of a page that changed more than once, and leaves the news as it is", async () => {
+    await show();
+    await press("More for Page a");
+    expect(lines().map((x) => x.textContent)).toEqual(["Tell me right away"]);
+    await press("More for Page a");
+    await choose("Page b", "Changes over time");
+    expect(historyShown.value).toBe("b");
+    expect(opened.tool).toEqual([WATCHED_URL]);
+    expect(titles()).toEqual(["Page a", "Page b"]);
+    opened.fails = true;
+    await choose("Page b", "Changes over time");
+    expect(historyShown.value).toBeNull();
+    opened.fails = false;
+  });
   it("opens a page and has it looked at", async () => {
     await show();
     await act(async () => { need(root.querySelector<HTMLElement>(".pu-row .lnk")).click(); await wait(); });
     expect(onOpen).toHaveBeenCalledWith(expect.objectContaining({ id: "a" }));
     expect(titles()).toEqual(["Page b"]);
+  });
+  it("names several new posts, each a press away, and leaves the others when one is opened", async () => {
+    const list_ = [{ title: "Letter 5", url: "https://a.example/5" }, { title: "Letter 4", url: "https://a.example/4" }];
+    list = [update("a", { ask: "new posts", quote: "Letter 5", now: "8 new posts, the newest “Letter 5”", posts: { n: 8, list: list_ } }), update("b", { url: "https://b.example/1", now: "New post: “Only one”", posts: { n: 1, list: [{ title: "Only one", url: "https://b.example/1" }] } })];
+    await show();
+    expect([...root.querySelectorAll(".pu-now")].map((x) => x.textContent)).toEqual(["8 new posts", "New post: “Only one”"]);
+    expect(need(root.querySelector(".pu-posts")).textContent).toBe("Letter 5Letter 4and 6 more");
+    expect(root.querySelectorAll(".pu-posts")).toHaveLength(1);
+    await press("Letter 4");
+    expect(onOpen.mock.calls[0]?.[0]).toMatchObject({ url: "https://a.example/4" });
+    expect(onOpen.mock.calls[0]?.[0]).not.toHaveProperty("quote");
+    expect(titles()).toEqual(["Page a", "Page b"]);
   });
   it("marks all as seen, and takes that back", async () => {
     await show();
@@ -64,12 +97,12 @@ describe("what is new", () => {
   it("marks a page to be told of right away, and only one that is still watched", async () => {
     list = [update("a"), update("b", { goesOn: false })];
     await show();
-    const bell = () => button("Tell me right away when Page a changes");
-    expect(bell().getAttribute("aria-pressed")).toBe("false");
-    await press("Tell me right away when Page a changes");
+    const bell = async () => { await press("More for Page a"); const on = need(lines()[0]).getAttribute("aria-current"); await press("More for Page a"); return on; };
+    expect(await bell()).toBeNull();
+    await choose("Page a", "Tell me right away");
     expect(calls).toContainEqual(["browser.watch.edit.v1", { id: "a", tell: "notice" }]);
-    expect(bell().getAttribute("aria-pressed")).toBe("true");
-    expect(root.querySelector('[aria-label="Tell me right away when Page b changes"]')).toBeNull();
+    expect(await bell()).toBe("true");
+    expect(root.querySelector('[aria-label="More for Page b"]')).toBeNull();
   });
   it("says when it can not be read or saved", async () => {
     broken = "browser.watch.seen.v1";

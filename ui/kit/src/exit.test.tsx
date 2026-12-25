@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { useRef } from "preact/hooks";
 import { act } from "preact/test-utils";
-import { applyMotion, clearGhosts, ghostCount, leaveGhost, useExit } from "./index";
+import { applyMotion, clearGhosts, ghostCount, leaveGhost, useExit, useLeaving } from "./index";
 
 /** Narrows a lookup the test has already established; throws rather than letting `null` flow on. */
 const present = <T,>(value: T): NonNullable<T> => {
@@ -155,5 +155,52 @@ describe("useExit", () => {
     act(() => { render(<Box />, root); });
     act(() => { render(null, root); });
     expect(root.querySelectorAll(".box").length).toBe(0);
+  });
+});
+
+describe("useLeaving", () => {
+  const style = "position: fixed; --exit: on";
+  const kept: { current: HTMLDivElement | null } = { current: null };
+  function Host({ open, n = 0 }: { open: boolean; n?: number }) {
+    const leaving = useLeaving(kept);
+    return <section>{open && <div ref={leaving} class="card" role="dialog" aria-modal="true" style={style}>{n}</div>}</section>;
+  }
+  const copies = () => [...root.querySelectorAll<HTMLElement>("[data-exit]")];
+
+  it("leaves a copy when its component stops drawing it, and none while it only changes", () => {
+    act(() => { render(<Host open />, root); });
+    const el = present(kept.current);
+    act(() => { render(<Host open n={1} />, root); });
+    expect(kept.current).toBe(el);
+    expect(copies()).toHaveLength(0);
+    act(() => { render(<Host open={false} />, root); });
+    expect(kept.current).toBeNull();
+    expect(copies()).toHaveLength(1);
+    // Nothing that asks whether a dialog is up takes the copy for one.
+    expect(root.querySelector('[aria-modal="true"]')).toBeNull();
+    expect(present(copies()[0]).style.pointerEvents).toBe("none");
+    act(() => { vi.runAllTimers(); });
+    expect(copies()).toHaveLength(0);
+  });
+
+  it("opening again starts afresh beside a copy still leaving, and motion off leaves none", () => {
+    act(() => { render(<Host open />, root); });
+    act(() => { render(<Host open={false} />, root); });
+    act(() => { render(<Host open />, root); });
+    expect(copies()).toHaveLength(1);
+    expect(present(kept.current).hasAttribute("data-exit")).toBe(false);
+    act(() => { vi.runAllTimers(); });
+    expect(root.querySelectorAll(".card")).toHaveLength(1);
+    applyMotion("off");
+    act(() => { render(<Host open={false} />, root); });
+    expect(root.querySelectorAll(".card")).toHaveLength(0);
+  });
+
+  it("stands beside a box that goes with it, when the box says so", () => {
+    const One = () => <div class="host" data-exit-host=""><i ref={useLeaving<HTMLElement>()} style={style} /></div>;
+    act(() => { render(<section>{<One />}</section>, root); });
+    act(() => { render(<section />, root); });
+    expect(root.querySelector(".host")).toBeNull();
+    expect(copies()).toHaveLength(1);
   });
 });

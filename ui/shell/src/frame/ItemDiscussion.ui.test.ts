@@ -8,6 +8,8 @@ import { discussionEntryId, discussionTitle } from "@mini/types/itemDiscussion";
 import { OFF_ID } from "@mini/types/discussionTidy";
 import { api } from "../api/client";
 import { politeText } from "../state/announce";
+import { parseWaiting, resetWaitingForTests, sendWaiting, waitingComments, wireWaitingComments } from "../state/waitingComments";
+import { resetThreadForTests } from "../state/itemThread";
 import { sharedAsked, sharedForgot, sharedInfoOf, sharedInfos, sharedSaid, sharedViews } from "../state/sharedItems";
 import { discussionSheet, openDiscussion, openDiscussionList, resetDiscussionsForTests, wireDiscussions } from "../state/itemDiscussions";
 import { inboxItems, openInboxItem } from "../state/inbox";
@@ -33,7 +35,8 @@ const portal = vi.hoisted(() => ({
   convs: [] as Conv[], room: new Map<string, { value: unknown; seq: number }>(), head: 0, log: [] as string[],
   offline: false, viewer: false, conflict: null as null | (() => void), outsider: "u_out",
   tasks: [] as Record<string, unknown>[], people: [] as unknown[], noTasks: "" as "" | "refused" | "lost", status: {} as Record<string, unknown>, words: {} as Record<string, unknown>,
-  picks: new Map<string, { value: unknown; seq: number; by: string; at: number }>(), picksHead: 0, noPicks: false,
+  picks: new Map<string, { value: unknown; seq: number; by: string; at: number }>(), picksHead: 0, noPicks: false, noIndex: false,
+  /** The Portal takes a message, and its answer is lost on the way. */ noAnswer: false,
 }));
 /** What must be there, or the test stops here. */
 const must = <T,>(v: T | null | undefined): T => { if (v == null) throw new Error("not there"); return v; };
@@ -73,7 +76,9 @@ vi.mock("../api/client", async (orig) => {
     if (m2[2] === "read") return {};
     if (method === "POST") {
       if (portal.viewer) throw readOnly();
-      return json({ message: say(c, "user:u_me", body.body, body) });
+      const message = say(c, "user:u_me", body.body, body);
+      if (portal.noAnswer) throw new m.HostError(504, { code: "timeout", message: "no answer" } as never);
+      return json({ message });
     }
     const q = new URLSearchParams(m2[3]), limit = Number(q.get("limit")), since = q.get("since");
     return json({ conversation: c.id, head: c.messages.length, messages: since === null ? c.messages.slice(-limit) : c.messages.filter((x) => (x.seq as number) > Number(since)).slice(0, limit), more: false });
@@ -96,6 +101,7 @@ vi.mock("../api/client", async (orig) => {
     }
     if (!path.includes("/items")) return {};
     if (method === "GET") return json({ head: portal.head, entries: Object.fromEntries([...portal.room].map(([id, e]) => [id, { ...e, by: "u_priya", at: 1 }])) });
+    if (portal.noIndex) throw new TypeError("Failed to fetch");
     portal.conflict?.(); portal.conflict = null;
     const op = body.ops[0], now = portal.room.get(op.id);
     if ((now?.seq ?? 0) !== op.ifSeq) return json({ applied: [], rejected: [{ i: 0, code: "conflict", current: { ...now, id: op.id } }] });
@@ -160,7 +166,7 @@ const entry = (key = "launch") => portal.room.get(discussionEntryId(CANVAS, key)
 const count = () => document.querySelector<HTMLButtonElement>(".ph-talk");
 
 beforeEach(() => {
-  Object.assign(portal, { convs: [], room: new Map(), head: 0, log: [], offline: false, viewer: false, conflict: null, status: {}, words: {}, picks: new Map(), picksHead: 0, noPicks: false, tasks: [], noTasks: "", people: [{ id: "u_me", name: "Sara" }, { id: "u_priya", name: "Priya" }, { id: "../x", name: "Bad" }, null] });
+  Object.assign(portal, { convs: [], room: new Map(), head: 0, log: [], offline: false, viewer: false, conflict: null, status: {}, words: {}, picks: new Map(), picksHead: 0, noPicks: false, noIndex: false, noAnswer: false, tasks: [], noTasks: "", people: [{ id: "u_me", name: "Sara" }, { id: "u_priya", name: "Priya" }, { id: "../x", name: "Bad" }, null] });
   localStorage.clear();
   root = document.createElement("div"); document.body.appendChild(root);
   layout.value = { mode: 1, items: [{ id: "p", appId: CANVAS, viewId: "main", slot: "pane" }] } as never;
@@ -170,7 +176,7 @@ beforeEach(() => {
 afterEach(async () => {
   await act(async () => { render(null, root); });
   root.remove(); sharedForgot("p"); sharedInfos.value = new Map(); sharedAsked.value = null; inboxItems.value = []; mutes.value = [];
-  await act(async () => { resetDiscussionsForTests(); resetStatusForTests(); resetWordsForTests(); resetQuestionsForTests(); contexts.value = null; });
+  await act(async () => { resetDiscussionsForTests(); resetThreadForTests(); resetStatusForTests(); resetWordsForTests(); resetQuestionsForTests(); resetWaitingForTests(); waitingComments.value = []; contexts.value = null; });
   // A test's index belongs to its Portal.
   await flush();
 });
@@ -385,23 +391,6 @@ describe("writing", () => {
     expect(box().value).toBe("@Priya ");
   });
 
-  it("keeps the words when it could not be sent, and sends them once on Try again", async () => {
-    await show(); await open();
-    await type(box(), "Keep me");
-    portal.offline = true;
-    await press(box(), "Enter");
-    expect(must(sheet().querySelector('[role="alert"]')).textContent).toMatch(/^Not sent\. Cannot reach Mini/);
-    expect(box().value).toBe("Keep me");
-    // It stays through closing the sheet too.
-    await act(async () => { discussionSheet.value = null; }); await flush();
-    portal.offline = false;
-    await open();
-    expect(box().value).toBe("Keep me");
-    await press(box(), "Enter");
-    expect(said()).toEqual(["Keep me"]);
-    expect(portal.convs[0].messages).toHaveLength(1);
-  });
-
   it("puts its note on top of a teammate's that came first", async () => {
     const c = talk("launch", ["Hi"]);
     await show(); await open();
@@ -545,6 +534,42 @@ describe("resolving and handing over", () => {
     expect(must(entry()).resolved).toBeUndefined();
   });
 
+  it("has the teammate its app names chosen already, by the team's own word for them, and sends nothing by itself", async () => {
+    const picked = () => [...sheet().querySelectorAll<HTMLInputElement>('input[type="radio"]')].find((r) => r.checked)?.closest("label")?.textContent;
+    await show();
+    await act(async () => { sharedAsked.value = { view: view(), act: "handOver", to: { id: "u_priya", name: "Priya" } }; }); await flush(); await flush(200);
+    expect(picked()).toBe("Priya");
+    expect(document.activeElement).toBe(sheet().querySelector('textarea[aria-label="Note"]'));
+    expect(portal.convs).toHaveLength(0);
+    await click(button("Hand over", sheet()));
+    expect(entry()).toMatchObject({ with: { to: "u_priya", toName: "Priya" } });
+  });
+
+  it("chooses nobody for an id the team does not have under that name", async () => {
+    await show();
+    for (const to of [{ id: "u_other", name: "Priya" }, { id: "u_priya", name: "The boss" }]) {
+      await act(async () => { sharedAsked.value = { view: view(), act: "handOver", to }; }); await flush(); await flush(200);
+      expect([...sheet().querySelectorAll<HTMLInputElement>('input[type="radio"]')].map((r) => r.checked)).toContain(false);
+      expect([...sheet().querySelectorAll<HTMLInputElement>('input[type="radio"]')].some((r) => r.checked)).toBe(false);
+      expect(sheet().textContent).not.toContain("The boss");
+      expect(must(button("Hand over", sheet())).disabled).toBe(true);
+    }
+  });
+
+  it("keeps whom and what is being written while a teammate writes the first comment", async () => {
+    await show(); await open({ hand: true });
+    await flush(200);
+    await click([...sheet().querySelectorAll<HTMLInputElement>('input[type="radio"]')].find((r) => r.closest("label")?.textContent === "Priya"));
+    const words = must(sheet().querySelector<HTMLTextAreaElement>('textarea[aria-label="Note"]'));
+    await type(words, "the last slide");
+    const c = talk("launch", ["First!"]);
+    await act(async () => { emit("portal.collab.ops", { target: { kind: "collab", id: "core/items" }, data: note("launch", { conversation: c.id }) }); }); await flush(); await flush(); await flush();
+    expect(said()).toEqual(["First!"]);
+    expect(sheet().querySelector('textarea[aria-label="Note"]')).toBe(words);
+    await click(button("Hand over", sheet()));
+    expect(c.messages.map((m) => m.body)).toEqual(["First!", "@{user:u_priya} over to you: the last slide"]);
+  });
+
   it("sends nothing until Hand over is pressed, then tells the person and shows who has it", async () => {
     await show(); await open({ hand: true });
     await flush(200);
@@ -561,6 +586,19 @@ describe("resolving and handing over", () => {
     expect(toasts.value).toHaveLength(0);
     await click(button("Take back from Priya", sheet()));
     expect(must(entry()).with).toBeUndefined();
+  });
+
+  it("Escape puts the form away as Cancel does, and leaves the sheet", async () => {
+    await show(); await open({ hand: true }); await flush(200);
+    const words = must(sheet().querySelector<HTMLTextAreaElement>('textarea[aria-label="Note"]'));
+    await type(words, "the last slide");
+    await press(words, "Escape"); await flush(30);
+    expect(discussionSheet.value).not.toBeNull();
+    expect(sheet().querySelector("h3")).toBeNull();
+    expect(box()).not.toBeNull();
+    expect(document.activeElement).toBe(button("Hand to a teammate…", sheet()));
+    await press(must(document.activeElement), "Escape");
+    expect(discussionSheet.value).toBeNull();
   });
 
   it("says under the choice what the person says of themselves, and stops nobody", async () => {
@@ -753,12 +791,18 @@ describe("what was decided", () => {
     expect(sheet().querySelector(".idisc-more")).toBeNull();
   });
 
+  it("names a comment's menu by its first words, not by all of a long one", async () => {
+    talk("launch", ["The copy for the first screen is ready to read, and the headline has two versions"]);
+    await show(); await open();
+    expect(sheet().querySelector(".idisc-more")?.getAttribute("aria-label")).toBe("Options for Priya's comment: The copy for the first screen is ready…");
+  });
+
   it("has one stop for Tab on the comments, and the arrow keys go to the others", async () => {
     talk("launch", ["a", "b", "c"]);
     await show(); await open();
     const all = [...sheet().querySelectorAll<HTMLButtonElement>(".idisc-more")];
     expect(all.map((b) => b.tabIndex)).toEqual([-1, -1, 0]);
-    expect(all[2].getAttribute("aria-label")).toBe("Options for Priya's comment");
+    expect(all.map((b) => b.getAttribute("aria-label"))).toEqual(["a", "b", "c"].map((said) => `Options for Priya's comment: ${said}`));
     await act(async () => { all[2].focus(); });
     await press(all[2], "ArrowUp");
     expect(document.activeElement).toBe(all[1]);
@@ -835,6 +879,26 @@ describe("a question with answers", () => {
     expect(button("Mark as decided", sheet())).toBeTruthy();
   });
 
+  it("gets another time from whoever asked, and is open again after it closed, without what came too late", async () => {
+    const c = talk("launch", ["Hi"]), q = asks(c, "user:u_me");
+    await show(); await open();
+    const choose = async (from: string, words: string) => { await click(button(from, sheet())); await click([...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((x) => x.textContent?.startsWith(words))); };
+    await choose("Set a time…", "Close in an hour");
+    const first = portal.picks.get(askId(q.id))?.value as { until: number };
+    expect(first.until).toBeGreaterThan(Date.now() + 3_500_000);
+    expect(sheet().textContent).toMatch(/Closes \w+ at/);
+    await choose("Change the time…", "Close it myself");
+    expect(portal.picks.get(askId(q.id))?.value).not.toHaveProperty("until");
+    await wrote("u_priya", pickId(q.id, "u_priya"), pickValue(q, [1]));
+    await wrote("u_me", askId(q.id), askValue(q as never, { people: 1 }));
+    await wrote("u_dev", pickId(q.id, "u_dev"), pickValue(q, [0]));
+    expect(sheet().textContent).toContain("This question is closed. Green has the most: 1 of 1 person.");
+    await choose("Open again…", "Close in an hour");
+    expect(names()).toEqual(["Blue, no one yet", "Green, 1: Priya"]);
+    expect(portal.picks.has(pickId(q.id, "u_dev"))).toBe(false);
+    expect(button("Close the question", sheet())).toBeTruthy();
+  });
+
   it("is closed at its time without anybody pressing anything", async () => {
     const q = asks(talk("launch", ["Hi"]));
     await show(); await open();
@@ -864,6 +928,20 @@ describe("a question with answers", () => {
     await type(field("Answer 1"), "Blue"); await type(field("Answer 2"), "Green");
     await click(button("Ask", sheet()));
     expect(portal.convs[0].messages.at(-1)).toMatchObject({ body: "@{user:u_priya} Blue or green?\n1. Blue\n2. Green", subject: "question" });
+  });
+
+  it("says beside a name in a question who has the item, as it does beside one in a comment", async () => {
+    portal.status = { "status:u_priya": { value: { v: 1, text: "Back on Monday", at: 1 }, seq: 1, by: "u_priya", at: 1 } };
+    const c = talk("launch", ["Hi"]);
+    note("launch", { conversation: c.id, with: { to: "u_dev", toName: "Dev", by: "u_priya", byName: "Priya", at: 1 } });
+    await show(); await act(async () => { wireStatus(); }); await open(); await flush(200);
+    const hint = () => must(sheet().querySelector(".idisc-says")).textContent;
+    await type(box(), "@pri"); await flush(200); await press(box(), "Tab");
+    const beside = hint();
+    expect(beside).toMatch(/^Priya says: Back on Monday\. Dev has .+\.$/);
+    await askWithAnswers();
+    await type(field("Question"), "@Priy"); await press(field("Question"), "Enter");
+    expect(hint()).toBe(beside);
   });
 
   it("keeps the words when it was not sent, sends them once, and gives a question without answers back as a comment", async () => {
@@ -1073,6 +1151,19 @@ describe("asking for a look", () => {
     expect(top()).toEqual(["Waiting for Priya and Dev."]);
   });
 
+  it("Ask again… has the same people ticked, also when the form was open for a new look", async () => {
+    const c = talk("launch", ["Hi"]), q = asks(c, "user:u_me");
+    note("launch", { conversation: c.id, count: 2, lastSeq: 2 });
+    portal.picks.set(askId(q.id), { value: askValue(q as never), seq: ++portal.picksHead, by: "u_me", at: Date.now() });
+    await show(); await open();
+    await wrote("u_priya", pickId(q.id, "u_priya"), pickValue(q, [1]));
+    await fromAsk("Ask for a look…"); await flush(200);
+    await click(button("Ask again…", sheet())); await flush(200);
+    expect(sheet().querySelector("h3")?.textContent).toBe("Ask for another look");
+    expect([...sheet().querySelectorAll<HTMLInputElement>(".idisc-pick input")].filter((x) => x.checked).map((x) => x.closest(".mini-check")?.textContent)).toEqual(["Priya", "Dev"]);
+    expect(document.activeElement).toBe(sheet().querySelector('input[type="search"]'));
+  });
+
   it("waits first for whoever is asked, who answers with one press and is helped to say what to change", async () => {
     const c = talk("launch", []), q = asks(c, "user:u_priya", LOOK_BODY.replace("u_priya", "u_me"));
     note("launch", { conversation: c.id });
@@ -1106,6 +1197,179 @@ describe("asking for a look", () => {
   });
 });
 
+describe("a comment without a connection", () => {
+  const status = async (to: "online" | "offline") => {
+    portal.offline = to === "offline";
+    await act(async () => { contexts.value = { ...must(contexts.value), accounts: must(contexts.value).accounts.map((a) => ({ ...a, status: to })) } as never; });
+    await flush(600); await flush();
+  };
+  const waits = () => [...document.querySelectorAll(".idisc-wait li")].map((x) => x.textContent);
+  const bodies = () => portal.convs[0]?.messages.map((m) => m.body) ?? [];
+  /** Mini closes, with all this window knew, and opens again. What is on the disk stays. */
+  const restart = async () => {
+    await act(async () => { render(null, root); sharedForgot("p"); resetDiscussionsForTests(); resetThreadForTests(); resetWaitingForTests(); contexts.value = null; });
+    await show();
+    await act(async () => { wireWaitingComments(); });
+  };
+
+  it("takes it out of the box, says that it waits, and sends it once when the connection is back, also after Mini was closed", async () => {
+    talk("launch", ["Ready?"]);
+    await show(); await open();
+    portal.offline = true;
+    await type(box(), "Yes, @Pri"); await press(box(), "Enter"); // the person from the list
+    await type(box(), `${box().value}almost`); await press(box(), "Enter");
+    expect(box().value).toBe("");
+    expect(sheet().querySelector('[role="alert"]')).toBeNull();
+    expect(waits()).toEqual([expect.stringMatching(/^Yes, @Pri.*almost.*Not sent yet\. It goes out when you are online\./)]);
+    await restart(); await status("offline");
+    expect(bodies()).toEqual(["Ready?"]);
+    await status("online");
+    expect(bodies()).toHaveLength(2);
+    expect(entry()).toMatchObject({ count: 2, title: "Launch plan" });
+    expect(waitingComments.value).toEqual([]);
+    expect(localStorage.getItem("mini.discussions.waiting.v1")).toBeNull();
+    expect(toasts.value.map((x) => x.text)).toEqual(["Your comment on Launch plan is sent."]);
+    await status("offline"); await status("online");
+    expect(bodies()).toHaveLength(2);
+  });
+
+  it("shows a discussion looked at before as it was, says that it is offline, and reads it again when the connection is back", async () => {
+    const c = talk("launch", ["Ready?", "Nearly"]);
+    await show(); wireWaitingComments(); await open();
+    await click(button("Close", sheet()));
+    await status("offline"); portal.log = [];
+    await open();
+    expect(said()).toEqual(["Ready?", "Nearly"]);
+    expect(sheet().textContent).toContain("You are offline. New comments show when you are online again.");
+    expect(portal.log).toEqual([]);
+    await type(box(), "Me too"); await press(box(), "Enter");
+    expect(waits()).toHaveLength(1);
+    say(c, "user:u_priya", "Done now");
+    await status("online"); await flush(); await flush();
+    expect(said()).toEqual(["Ready?", "Nearly", "Done now", "Me too"]);
+    expect(bodies()).toHaveLength(4);
+    expect(sheet().textContent).not.toContain("You are offline");
+  });
+
+  it("offers only the place to write in a discussion that was not looked at here, and shows it when the connection is back", async () => {
+    talk("launch", ["Ready?"]);
+    await show(); wireWaitingComments(); await status("offline"); await open();
+    expect(sheet().textContent).toContain("The comments show when you are online again. What you write here goes out then.");
+    expect(button("Hand to a teammate…", sheet())).toBeUndefined();
+    await type(box(), "Yes"); await press(box(), "Enter");
+    expect(waits()).toEqual([expect.stringContaining("Not sent yet")]);
+    await status("online"); await flush(); await flush();
+    expect([said(), bodies()]).toEqual([["Ready?", "Yes"], ["Ready?", "Yes"]]);
+    expect(waits()).toEqual([]);
+    expect(button("Hand to a teammate…", sheet())).toBeDefined();
+  });
+
+  it("does not show what was held to somebody else, nor once the Portal has said no to it", async () => {
+    talk("launch", ["Ready?"]);
+    await show(); await open(); await click(button("Close", sheet()));
+    await status("offline");
+    const mine = contexts.value;
+    await act(async () => { contexts.value = { ...must(mine), accounts: must(mine).accounts.map((a) => ({ ...a, user: { id: "u_other", name: "Kim" } })) } as never; });
+    await open();
+    expect(said()).toEqual([]);
+    await click(button("Close", sheet()));
+    await act(async () => { contexts.value = mine; });
+    portal.convs = []; portal.room = new Map(); portal.viewer = true;
+    await status("online"); await open(); await click(button("Close", sheet()));
+    await status("offline"); await open();
+    expect(said()).toEqual([]);
+  });
+
+  it("sends one whose answer was lost only once, and does not call while the account is known to be offline", async () => {
+    talk("launch", ["Ready?"]);
+    await show(); await open();
+    portal.noAnswer = true;
+    await type(box(), "Yes"); await press(box(), "Enter");
+    expect([bodies(), waits().length]).toEqual([["Ready?", "Yes"], 1]);
+    portal.noAnswer = false;
+    await status("offline");
+    portal.log = [];
+    await type(box(), "And no"); await press(box(), "Enter");
+    expect(portal.log).toEqual([]);
+    await act(async () => { wireWaitingComments(); });
+    await status("online");
+    expect(bodies()).toEqual(["Ready?", "Yes", "And no"]);
+    // The sheet is open on them, so nothing else says it.
+    expect(said()).toEqual(["Ready?", "Yes", "And no"]);
+    expect([waits(), toasts.value]).toEqual([[], []]);
+  });
+
+  it("goes back into the box to be changed, before what is written there", async () => {
+    talk("launch", ["Ready?"]);
+    await show(); await open();
+    portal.offline = true;
+    await type(box(), "Yes"); await press(box(), "Enter");
+    await type(box(), "and more");
+    await click(button("Edit: Yes", sheet()));
+    expect([box().value, waits(), waitingComments.value]).toEqual(["Yes\nand more", [], []]);
+    expect(document.activeElement).toBe(box());
+    portal.offline = false;
+    await press(box(), "Enter");
+    expect(bodies()).toEqual(["Ready?", "Yes\nand more"]);
+  });
+
+  it("does not name an item nobody has commented on until the item is open again", async () => {
+    await show(); await open();
+    await status("offline");
+    await type(box(), "First"); await press(box(), "Enter");
+    // Its owner may have made it private meanwhile: no view says that it is the team's.
+    await act(async () => { discussionSheet.value = null; sharedForgot("p"); wireWaitingComments(); });
+    await status("online");
+    expect([portal.convs, portal.room.size]).toEqual([[], 0]);
+    expect(toasts.value.map((x) => x.text)).toEqual(["Your comment on Launch plan is not sent. Nobody has commented here yet. Open the item, then send it."]);
+    await show(); await status("online"); await open();
+    await click(button("Try again: First", sheet()));
+    expect(bodies()).toEqual(["First"]);
+    expect(entry()).toMatchObject({ title: "Launch plan", count: 1 });
+  });
+
+  it("says why when it is refused, keeps the words, and never sends it as somebody else", async () => {
+    talk("launch", ["Ready?"]);
+    await show(); await open();
+    await status("offline");
+    await type(box(), "Yes"); await press(box(), "Enter");
+    const mine = contexts.value;
+    await act(async () => { wireWaitingComments(); contexts.value = { ...must(mine), accounts: must(mine).accounts.map((a) => ({ ...a, user: { id: "u_other", name: "Kim" } })) } as never; });
+    await status("online");
+    expect(bodies()).toEqual(["Ready?"]);
+    await act(async () => { contexts.value = mine; });
+    portal.viewer = true;
+    await status("online");
+    expect(waits()).toEqual([expect.stringContaining("Not sent. You can read this discussion but not write in it.")]);
+    expect(bodies()).toEqual(["Ready?"]);
+    // The account is taken off this computer: its words go with it.
+    await act(async () => { contexts.value = { ...must(mine), accounts: [{ ...must(mine).accounts[0], id: "acc2", status: "online" }] } as never; });
+    await act(async () => { await sendWaiting(); });
+    expect(localStorage.getItem("mini.discussions.waiting.v1")).toBeNull();
+  });
+
+  it("keeps the words in the box when the Portal refuses them at once", async () => {
+    talk("launch", ["Ready?"]);
+    await show(); await open();
+    portal.viewer = true;
+    await type(box(), "Keep me"); await press(box(), "Enter");
+    expect(must(sheet().querySelector('[role="alert"]')).textContent).toBe("Not sent. You can read this discussion but not write in it.");
+    // It stays through closing the sheet too.
+    await act(async () => { discussionSheet.value = null; }); await flush();
+    portal.viewer = false;
+    await open();
+    expect([box().value, waitingComments.value]).toEqual(["Keep me", []]);
+    await press(box(), "Enter");
+    expect(bodies()).toEqual(["Ready?", "Keep me"]);
+  });
+
+  it("reads nothing it cannot use from the disk", () => {
+    const good = { id: "a", by: "u", ref: "r", at: { account: "acc", workspace: "ws" }, appId: "x", key: "k", title: "", body: "b", text: "b", picked: [], written: 1000 };
+    expect(parseWaiting([good, null, 3, { ...good, at: {} }, { ...good, body: "" }, { ...good, picked: [1] }, { ...good, items: [{}] }, { ...good, written: 1000 - 31 * 86_400_000 }], 2000)).toEqual([good]);
+    expect(parseWaiting({}, 0)).toEqual([]);
+  });
+});
+
 describe("a task from a comment", () => {
   const board = () => { apps.value = [...apps.value, { id: "dev.mini.teamboard", enabled: true, scope: { kind: "local" }, manifest: { id: "dev.mini.teamboard", name: "Team Board", entry: { ui: "ui/index.html" }, capabilities: [], views: [{ id: "main", title: "Board", slots: ["pane"] }] } }] as never; };
   const title = () => must(sheet().querySelector<HTMLInputElement>('input[aria-label="Task"]'));
@@ -1132,11 +1396,69 @@ describe("a task from a comment", () => {
     await click(person("Priya"));
     await click(button("Make task", sheet()));
     expect(portal.tasks).toEqual([{ title: "Draw the poster", assignee: "user:u_priya", notes: `From a comment by Priya on Launch plan in Canvas.\n\nDraw the poster, @Sara\nIn two sizes\n\nmini://open?app=${CANVAS}&item=launch&ws=ws` }]);
-    expect(messages()[0].textContent).toContain("Task made");
+    expect(messages()[0].textContent).toContain("You made a task");
     await flush(30);
     expect(document.activeElement).toBe(messages()[0].querySelector(".idisc-more"));
-    await click(button("Open the task Draw the poster", sheet()));
+    await click(button("Open the task from Priya's comment: Draw the poster, @Sara In two sizes", sheet()));
     expect(layout.value.items.find((i) => i.appId === "dev.mini.teamboard")?.params).toMatchObject({ workspace: "ws", task: "tsk_1" });
+    expect(discussionSheet.value).toBeNull();
+  });
+
+  it("still says so after Mini was closed, and to everyone else in the place", async () => {
+    board();
+    talk("launch", ["Draw the poster", "And print it"]);
+    await show(); await open();
+    await choose(0, "Make a task");
+    await click(button("Make task", sheet()));
+    await choose(0, "Make a task");
+    await click(button("Make task", sheet()));
+    // Closed, with all this window knew, and opened again by somebody who may only read.
+    await act(async () => { render(null, root); sharedForgot("p"); resetDiscussionsForTests(); contexts.value = null; });
+    await show("viewer"); await open();
+    expect(messages()[0].textContent).toContain("You made a task");
+    expect(messages()[1].textContent).not.toContain("a task");
+    await click(button("Open task 2 from Priya's comment: Draw the poster", sheet()));
+    expect(layout.value.items.find((i) => i.appId === "dev.mini.teamboard")?.params).toMatchObject({ task: "tsk_2" });
+  });
+
+  it("says so first when a teammate made one of the same comment while the form was open, and makes another only when asked again", async () => {
+    board();
+    const c = talk("launch", ["Draw the poster"]), theirs = { id: "mcnv_11", task: "tsk_9", by: "u_priya", byName: "Priya", at: Date.now() };
+    await show(); await open();
+    await choose(0, "Make a task");
+    await type(title(), "Draw a big poster");
+    // It is on the Portal, and the event that says so has not come yet.
+    note("launch", { conversation: c.id, tasks: [theirs] });
+    await click(button("Make task", sheet()));
+    expect(portal.tasks).toEqual([]);
+    expect(title().value).toBe("Draw a big poster");
+    expect(sheet().querySelector(".idisc-task [role=status]")?.textContent).toBe("Priya made a task from this comment just now.");
+    await click(button("Make another", sheet()));
+    expect(portal.tasks).toHaveLength(1);
+    expect((entry() as { tasks?: { task: string }[] }).tasks?.map((x) => x.task).sort()).toEqual(["tsk_1", "tsk_9"]);
+  });
+
+  it("says that both are on the board when a teammate made one in the same moment", async () => {
+    board();
+    const c = talk("launch", ["Draw the poster"]), theirs = { id: "mcnv_11", task: "tsk_9", by: "u_priya", byName: "Priya", at: Date.now() };
+    await show(); await open();
+    await choose(0, "Make a task");
+    portal.conflict = () => { note("launch", { conversation: c.id, tasks: [theirs] }); };
+    await click(button("Make task", sheet()));
+    expect(portal.tasks).toHaveLength(1);
+    expect(toasts.value.map((x) => x.text)).toEqual(["Priya made a task from this comment at the same moment. Both are on the board."]);
+  });
+
+  it("says when it is made but could not be shown under the comment", async () => {
+    board();
+    talk("launch", ["Do it"]);
+    await show(); await open();
+    await choose(0, "Make a task");
+    portal.noIndex = true;
+    await click(button("Make task", sheet()));
+    expect(portal.tasks).toHaveLength(1);
+    expect(sheet().querySelector('input[aria-label="Task"]')).toBeNull();
+    expect(toasts.value.map((x) => x.text)).toContain("Task made. Mini could not show it under the comment.");
   });
 
   it("gives it to no one unless asked to, and Escape puts the form away and leaves the sheet", async () => {
@@ -1178,6 +1500,26 @@ describe("an item whose app has its own place to talk", () => {
     expect(sharedInfoOf(view())).toEqual({ available: false, comments: 0, unread: 0, resolved: false });
     expect(root.querySelector("button")).toBeNull();
     expect(discussionPaletteCommands().map((c) => c.name)).toEqual(["discuss.copyLink"]);
+  });
+
+  it.each([[[], [HAND_OVER, LOOK, COPY_LINK]], [["Yours now"], [DISCUSS, HAND_OVER, LOOK, COPY_LINK]]])("can be handed over from Mini, and is talked about there only once something was said: %j", async (words, rows) => {
+    if (words.length) talk("launch", words);
+    await show(); focusedId.value = "p";
+    await act(async () => { sharedSaid("p", { appId: CANVAS, viewId: "main", key: "launch", title: "Launch plan", bound: team as never, discussion: "handOver" }); });
+    await flush();
+    expect(sharedInfoOf(view()).available).toBe(true);
+    expect(discussionPaletteCommands().map((c) => c.name)).toEqual(rows);
+    await act(async () => { expect(runDiscussionCommand(DISCUSS)).toBe(words.length > 0); });
+  });
+
+  it.each([["Cancel", "handOver", false], ["Escape", "handOver", false], ["Cancel", undefined, true]] as const)("with nothing said yet, %s in the hand-over leaves no second place to talk: %s", async (way, discussion, stays) => {
+    await show(); focusedId.value = "p";
+    await act(async () => { sharedSaid("p", { appId: CANVAS, viewId: "main", key: "launch", title: "Launch plan", bound: team as never, ...(discussion ? { discussion } : {}) }); });
+    await flush(); await open({ hand: true }); await flush(200);
+    expect(sheet().textContent).not.toContain("Say something about this");
+    if (way === "Cancel") await click(button("Cancel", sheet())); else await press(must(sheet().querySelector<HTMLInputElement>('input[type="search"]')), "Escape");
+    await flush(200);
+    expect(!!discussionSheet.value).toBe(stays);
   });
 });
 

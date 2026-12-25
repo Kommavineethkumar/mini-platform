@@ -30,7 +30,7 @@ describe("page questions from the engine", () => {
 });
 
 describe("the queue", () => {
-  const p = (id: string, kind: any, at: number, tabId = "t1") => ({ kind, requestId: id, tabId, at }) as Prompt;
+  const p = (id: string, kind: unknown, at: number, tabId = "t1") => ({ kind, requestId: id, tabId, at }) as Prompt;
   it("each kind has its own deadline, and expired ones are dropped", () => {
     expect([ttlOf({ kind: "permission" }), ttlOf({ kind: "dialog" }), ttlOf({ kind: "auth" }), ttlOf({ kind: "file" })]).toEqual([PERMISSION_TTL_MS, DIALOG_TTL_MS, AUTH_TTL_MS, FILE_TTL_MS]);
     const q = [p("a", "permission", 0), p("b", "auth", 0), p("c", "dialog", 100_000)];

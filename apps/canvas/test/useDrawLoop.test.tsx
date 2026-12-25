@@ -230,6 +230,19 @@ describe("useDrawLoop", () => {
     api.pinsRef.current.remove();
   });
 
+  it("moves a wide mark whose corner has passed the edge while its words still show", () => {
+    mount();
+    const pin = document.createElement("div");
+    pin.dataset.frame = A;
+    api.pinsRef.current = document.createElement("div");
+    api.pinsRef.current.append(pin);
+    const b = must(host.store.current.bounds(A)), right = b.x + b.w;
+    const at = (x: number) => { host.vpRef.current = { x, y: 0, zoom: 1 }; api.placePins(api.moved()); return pin.style.transform; };
+    at(right + 100);
+    // A state's mark is wider than 100 pixels: it was still seen there, and must go with its frame.
+    expect(at(right + 900)).toContain(`translate(-900px, ${b.y}px)`);
+  });
+
   it("hides both comment pins when a teammate folds their branch and restores them on unfold", () => {
     mount();
     const line = "a:3" as ShapeId;

@@ -61,13 +61,13 @@ pub fn list_effective(tx: &mut Tx<'_>, user: &User, org_key: &str, workspace_id:
     }
     if let Some(wid) = workspace_id {
         let ws = tx.workspace_by_id(wid)?.ok_or_else(|| MiniError::not_found("Workspace not found."))?;
-        if ws.org_id != org.id { return Err(MiniError::invalid("workspace does not belong to this organization.")); }
+        if ws.org_id != org.id { return Err(MiniError::invalid("workspace does not belong to this organisation.")); }
         perm::require(tx, user, Perm::ViewWorkspace, &Target::Workspace(ws.id.clone()))?;
         for s in tx.scoped_skills_latest(&org.id, "workspace", wid)? { by_name.insert(s.name.clone(), scoped_view(tx, &s, true)?); }
     }
     if let Some(pid) = project_id {
         let p = tx.project_by_id(pid)?.ok_or_else(|| MiniError::not_found("Project not found."))?;
-        if p.org_id != org.id || workspace_id.is_some_and(|w| w != p.workspace_id) { return Err(MiniError::invalid("project does not belong to the requested organization and workspace.")); }
+        if p.org_id != org.id || workspace_id.is_some_and(|w| w != p.workspace_id) { return Err(MiniError::invalid("project does not belong to the requested organisation and workspace.")); }
         perm::require(tx, user, Perm::ViewProject, &Target::Project(p.id.clone()))?;
         for s in tx.scoped_skills_latest(&org.id, "project", pid)? { by_name.insert(s.name.clone(), scoped_view(tx, &s, true)?); }
     }
@@ -203,7 +203,7 @@ pub fn publish(tx: &mut Tx<'_>, user: &User, org_key: &str, body: Value) -> Mini
             return Ok(json!({"skill": view(tx, l, true)?}));
         }
     } else if tx.skill_names(&org.id)?.len() >= MAX_SKILLS {
-        return Err(MiniError::invalid("An organization can have at most 100 skills."));
+        return Err(MiniError::invalid("An organisation can have at most 100 skills."));
     }
     let row = SkillRow {
         org_id: org.id.clone(),

@@ -26,8 +26,8 @@ describe("Sheet", () => {
     const [open, setOpen] = useState(false);
     return (
       <div>
-        <button id="opener" onClick={() => setOpen(true)}>Open</button>
-        {open && <Sheet title="Bot settings" sub="Role and permissions" onClose={() => setOpen(false)} modal={modal} scrim={scrim} footer={<button id="save">Save</button>}><input id="name" /></Sheet>}
+        <button type="button" id="opener" onClick={() => setOpen(true)}>Open</button>
+        {open && <Sheet title="Bot settings" sub="Role and permissions" onClose={() => setOpen(false)} modal={modal} scrim={scrim} footer={<button type="button" id="save">Save</button>}><input id="name" /></Sheet>}
       </div>
     );
   }
@@ -49,6 +49,21 @@ describe("Sheet", () => {
     key(document.activeElement!, "Escape");
     expect(root.querySelector(".mini-sheet")).toBeNull();
     expect(document.activeElement).toBe(opener);
+  });
+  it("a dialog reads out who will see what is typed, which stands above its first field", () => {
+    mount(<Dialog title="Ask" sub="For the team" onClose={() => undefined}><p data-tells>Everyone here sees it.</p><input id="name" /></Dialog>);
+    const ids = must(root.querySelector(".mini-dialog")?.getAttribute("aria-describedby")).split(" ");
+    expect(ids.map((id) => document.getElementById(id)?.textContent)).toEqual(["For the team", "Everyone here sees it."]);
+    expect(document.activeElement?.id).toBe("name");
+  });
+  it("a side panel does the same, also for words that come once it is known who is here, and says nothing when there are none", () => {
+    const at = (where?: string) => <Sheet title="Edit" onClose={() => undefined}>{where && <p id="who" data-tells>Everyone in {where} sees it.</p>}<input id="name" /></Sheet>;
+    mount(at());
+    expect(root.querySelector(".mini-sheet")?.hasAttribute("aria-describedby")).toBe(false);
+    mount(at("Design"));
+    expect(root.querySelector(".mini-sheet")?.getAttribute("aria-describedby")).toBe("who");
+    mount(at());
+    expect(root.querySelector(".mini-sheet")?.hasAttribute("aria-describedby")).toBe(false);
   });
   it("leaves the keyboard on a newer control that took it before the panel closed", () => {
     mount(<><button type="button" id="newer">Newer</button><Host modal={false} /></>);
@@ -133,25 +148,25 @@ describe("Tabs and Segmented", () => {
     mount(<Host />);
     const tabs = () => [...root.querySelectorAll<HTMLElement>('[role="tab"]')];
     expect(tabs().map((t) => t.tabIndex)).toEqual([0, -1, -1]);
-    key(tabs()[0]!, "ArrowRight");
-    expect(tabs()[1]!.getAttribute("aria-selected")).toBe("true");
+    key(tabs()[0], "ArrowRight");
+    expect(tabs()[1].getAttribute("aria-selected")).toBe("true");
     expect(tabs().map((t) => t.tabIndex)).toEqual([-1, 0, -1]);
-    key(tabs()[1]!, "End");
-    expect(tabs()[2]!.getAttribute("aria-selected")).toBe("true");
-    key(tabs()[2]!, "ArrowRight"); // wraps
-    expect(tabs()[0]!.getAttribute("aria-selected")).toBe("true");
-    key(tabs()[0]!, "ArrowLeft");
-    expect(tabs()[2]!.getAttribute("aria-selected")).toBe("true");
+    key(tabs()[1], "End");
+    expect(tabs()[2].getAttribute("aria-selected")).toBe("true");
+    key(tabs()[2], "ArrowRight"); // wraps
+    expect(tabs()[0].getAttribute("aria-selected")).toBe("true");
+    key(tabs()[0], "ArrowLeft");
+    expect(tabs()[2].getAttribute("aria-selected")).toBe("true");
   });
   it("segmented controls take Home and End too", () => {
     mount(<Host seg />);
     const btn = () => [...root.querySelectorAll<HTMLElement>('[role="tab"]')];
     expect(btn().map(b => b.tabIndex)).toEqual([0, -1, -1]);
-    key(btn()[0]!, "End");
-    expect(btn()[2]!.getAttribute("aria-selected")).toBe("true");
+    key(btn()[0], "End");
+    expect(btn()[2].getAttribute("aria-selected")).toBe("true");
     expect(btn().map(b => b.tabIndex)).toEqual([-1, -1, 0]);
-    key(btn()[2]!, "Home");
-    expect(btn()[0]!.getAttribute("aria-selected")).toBe("true");
+    key(btn()[2], "Home");
+    expect(btn()[0].getAttribute("aria-selected")).toBe("true");
   });
   it.each([["ArrowRight", "b"], ["ArrowLeft", "c"]] as const)(
     "gives an unselected segmented group one unselected tab stop before %s", (direction, pick) => {
@@ -165,10 +180,10 @@ describe("Tabs and Segmented", () => {
       const buttons = [...root.querySelectorAll<HTMLButtonElement>('[role="tab"]')];
       expect(buttons.map(b => b.tabIndex)).toEqual([0, -1, -1]);
       expect(buttons.map(b => b.getAttribute("aria-selected"))).toEqual(["false", "false", "false"]);
-      buttons[0]!.focus();
+      buttons[0].focus();
       expect(document.activeElement).toBe(buttons[0]);
       expect(choices).toEqual([]);
-      key(buttons[0]!, direction);
+      key(buttons[0], direction);
       expect(choices).toEqual([pick]);
       expect(buttons.filter(b => b.tabIndex === 0).map(b => b.textContent)).toEqual([pick.toUpperCase()]);
       expect(buttons.find(b => b.getAttribute("aria-selected") === "true")?.textContent).toBe(pick.toUpperCase());
@@ -281,7 +296,7 @@ describe("collaboration indicators", () => {
   });
 
   it("every decorative mark is hidden, every list item is in a list, and peers add no tab stops", () => {
-    mount(<><PresenceStack peers={peers} /><PeerSelection peer={peers[0]!}><button id="card">Card</button></PeerSelection><PeerCursor peer={peers[1]!} x={4} y={4} /></>);
+    mount(<><PresenceStack peers={peers} /><PeerSelection peer={peers[0]!}><button type="button" id="card">Card</button></PeerSelection><PeerCursor peer={peers[1]!} x={4} y={4} /></>);
     for (const svg of root.querySelectorAll("svg")) expect(svg.getAttribute("aria-hidden")).toBe("true");
     for (const g of root.querySelectorAll(".peer-glyph")) expect(g.closest('[aria-hidden="true"]')).not.toBeNull();
     for (const li of root.querySelectorAll("li")) expect(li.parentElement!.tagName).toBe("UL");

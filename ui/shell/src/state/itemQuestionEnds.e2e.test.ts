@@ -18,7 +18,7 @@ vi.mock("../api/client", async (orig) => {
 });
 
 import { activeTeamScope, loadIndex, resetDiscussionsForTests } from "./itemDiscussions";
-import { ask, endedFor, followPicks, pick, picks, resetQuestionsForTests, sawEnd, waitingFor } from "./itemQuestions";
+import { ask, endedFor, followPicks, moveEnd, pick, picks, resetQuestionsForTests, sawEnd, waitingFor } from "./itemQuestions";
 import { tallyOf } from "./itemQuestionLogic";
 import { openThread, thread } from "./itemThread";
 import { connection, contexts } from "./store";
@@ -62,5 +62,13 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("closes on time for everyone, and an ans
     await vi.waitFor(() => expect(endedFor(hers, Date.now())).toEqual([]), 5000);
     expect(endedFor(await be(asha), Date.now())).toEqual([]);
     expect(stands()).toMatchObject({ open: false, people: 1, picked: [[], [ben.id]] });
+    // Open again until later: Ben's answer still counts, and what Cal picked too late does not start to.
+    const later = Date.now() + 3_600_000;
+    expect(await moveEnd(await be(asha), w.m, w.q, later)).toBeNull();
+    const again = await be(cal);
+    expect(stands()).toMatchObject({ open: true, until: later, people: 1, picked: [[], [ben.id]] });
+    expect(await pick(again, w.m, [0])).toBeNull();
+    await be(ben);
+    expect(stands()).toMatchObject({ people: 2, picked: [[cal.id], [ben.id]] });
   } finally { as.call = null; await t.end(); }
 }, 120_000);

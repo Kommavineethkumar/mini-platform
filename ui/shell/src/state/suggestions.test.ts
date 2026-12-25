@@ -29,6 +29,7 @@ const { protection } = await import("./lock");
 const S = await import("./suggestions");
 const { builderRequest, builderCommand, suggestedName, closeBuilder } = await import("./builderHook");
 const { loadUsage } = await import("./usage");
+const { STATE_KEY } = await import("./suggestionsModel");
 
 const notes = {
   id: "dev.mini.notes", version: "1.0.0", enabled: true, required: false, scope: { kind: "user" }, source: "", sha256: "", installedAt: 0, dir: "",
@@ -57,6 +58,16 @@ describe("suggestions in the shell", () => {
     expect(placeWidget).toHaveBeenCalledTimes(1);
     expect(placeWidget).toHaveBeenCalledWith(expect.objectContaining({ target: "dashboard" }));
     expect(S.cards.value).toEqual([]);
+  });
+  it("keeps 'Never this' when the window goes right after the press", async () => {
+    S.suggestFromApp("dev.mini.notes", { widget: "recent", reason: "Pinned notes at a glance" });
+    await S.act("app:dev.mini.notes/recent", "neverThis");
+    expect(saved).toEqual([]);
+    window.dispatchEvent(new Event("pagehide"));
+    expect(saved).toHaveLength(1);
+    expect(saved[0]?.[STATE_KEY]).toEqual(S.suggestionState.value);
+    await new Promise((r) => setTimeout(r, 450));
+    expect(saved).toHaveLength(1);
   });
   it("answers an app that was dropped with the reason in words", () => {
     S.suggestFromApp("dev.mini.notes", { widget: "recent", reason: "x" });
@@ -101,11 +112,11 @@ describe("suggestions in the shell", () => {
     await S.refreshSuggestions();
     expect(S.cards.value).toEqual([]);
   });
-  it("shows nothing when the organization says dashboard.proactive: off", async () => {
+  it("shows nothing when the organisation says dashboard.proactive: off", async () => {
     usage = { ...usage, proactive: false };
     await S.refreshSuggestions();
     expect(S.cards.value).toEqual([]);
-    expect(S.suggestFromApp("dev.mini.notes", { widget: "recent", reason: "x" })).toEqual({ accepted: false, reason: "Your organization has turned suggestions off." });
+    expect(S.suggestFromApp("dev.mini.notes", { widget: "recent", reason: "x" })).toEqual({ accepted: false, reason: "Your organisation has turned suggestions off." });
   });
   it("holds suggestions back while Do Not Disturb is on (the host's answer), and they return when it ends", async () => {
     S.suggestFromApp("dev.mini.notes", { widget: "recent", reason: "x" });

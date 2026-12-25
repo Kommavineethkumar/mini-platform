@@ -44,6 +44,8 @@ export interface TeamApp {
   about: string;
   /** Who shows it, as they were called then; "You" for the person's own. */
   by: string;
+  /** The person's own name, where `by` says "You": their picture has its letter and colour, as everyone else sees it. */
+  face?: string;
   mine: boolean;
   /** When this version was shown. */
   at: number;
@@ -71,6 +73,7 @@ export interface TeamComment {
   app: string;
   text: string;
   by: string;
+  face?: string;
   mine: boolean;
   at: number;
   /** The version that the comment was written on. */
@@ -238,6 +241,7 @@ export async function openTeamApps(collab: Collab): Promise<TeamApps | null> {
     scope: "team", presenceMs: 0, maxEntryBytes: ENTRY_MOST, validate: (_id, v) => (isRecord(v) && v.v === 1 && typeof v.t === "string" ? null : "not a piece of a page"),
   });
   /** An entry's own value, when it is under the name of the person who wrote it. */
+  const who = (e: CollabEntry<Value>, by: string): Pick<TeamComment, "by" | "face" | "mine"> => (e.by === me ? { by: "You", ...(by ? { face: by } : {}), mine: true } : { by: by || "A teammate", mine: false });
   const own = <T extends Value>(e: CollabEntry<Value> | undefined, read: (raw: unknown) => T | undefined): T | undefined => (e && ownerOf(e.id) === e.by ? read(e.value) : undefined);
   const cards = () => room.entries().filter((e) => e.id.startsWith("app~"));
   const card = (key: string) => (key.startsWith("app~") ? own(room.get(key), readCard) : undefined);
@@ -260,7 +264,7 @@ export async function openTeamApps(collab: Collab): Promise<TeamApps | null> {
     const entry = of && room.get(usedId(e.id, of)), took = own(entry, readUsed);
     const used = entry && took?.app === e.id && took.version === c.version ? { at: entry.at, number: took.number, version: took.version, ...(took.both ? { both: true as const } : {}) } : undefined;
     return [{
-      key: e.id, name: c.name, about: c.about, by: e.by === me ? "You" : c.by || "A teammate", mine: e.by === me, at: e.at, number: c.number, version: c.version,
+      key: e.id, name: c.name, about: c.about, ...who(e, c.by), at: e.at, number: c.number, version: c.version,
       question: c.question ?? "", ...(c.changed ? { changed: c.changed } : {}), ...(c.other ? { other: { number: c.other.number, version: c.other.version } } : {}), ...(of ? { of } : {}), ...(used ? { used } : {}), ...(c.mark ? { mark: c.mark } : {}), ...(e.pending ? { waiting: true as const } : {}),
     }];
   }).sort((a, b) => b.at - a.at || a.name.localeCompare(b.name));
@@ -272,7 +276,7 @@ export async function openTeamApps(collab: Collab): Promise<TeamApps | null> {
       const c = e.id.startsWith("say~") ? own(e, readComment) : undefined;
       if (!c || c.app !== key) return [];
       return [{
-        id: e.id, app: key, text: c.text, by: e.by === me ? "You" : c.by || "A teammate", mine: e.by === me, at: e.at, number: c.number, version: c.version,
+        id: e.id, app: key, text: c.text, ...who(e, c.by), at: e.at, number: c.number, version: c.version,
         ...(c.part ? { part: c.part } : {}), ...(c.words ? { words: c.words } : {}), ...(c.to ? { to: c.to } : {}), ...ticked(e.id, key, maker), ...(e.pending ? { waiting: true as const } : {}),
       }];
     });

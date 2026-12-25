@@ -12,7 +12,9 @@
 use super::autostate::PageAuto;
 use super::cdp::{self, Cdp, CdpEvent};
 use super::cookies;
+use super::guarded_way::{self, GuardedWay};
 use super::launchcheck;
+use super::stay_out::{Refused, StayOut};
 use super::Store;
 use crate::state::HostState;
 use mini_contract::{new_id, now_ms, Context, ErrorCode, Event, MiniError, MiniResult};
@@ -50,6 +52,14 @@ pub const FRAME_WINDOW: u64 = 2;
 /// Pipeline window for the live zero-copy raw screencast path so 120Hz streams never stall on transient decode/WS jitter.
 pub const RAW_FRAME_WINDOW: u64 = 4;
 pub const IDLE_DEFAULT: Duration = Duration::from_secs(300);
+/// The same for the private store, which is a browser of its own: about 350 MiB with no page in it, measured on Linux
+/// (docs/performance/background-pages.md). Nothing in it is meant to outlive its pages, and pages checked in the background use it.
+pub const IDLE_PRIVATE: Duration = Duration::from_secs(30);
+/// How long the caller of a navigation waits for Chrome's answer once the page is loading. An address that cannot be reached
+/// answers within a few milliseconds; a slow site must not hold up the page that opens it.
+const NAV_ANSWER_GRACE: Duration = Duration::from_millis(100);
+/// How long an answer that came too late for the caller is still listened for (Chrome gives up on a silent server before that).
+const NAV_ANSWER_LATEST: Duration = Duration::from_secs(300);
 /// Most pixels per CSS pixel a page renders and streams at, whatever the display reports.
 pub const MAX_STREAM_SCALE: f64 = 2.0;
 const STOP_GRACE: Duration = Duration::from_secs(3);
@@ -177,8 +187,13 @@ struct Tab {
     /// `Page.loadEventFired` and `Page.frameStoppedLoading` (and a back/forward-cache restore with the latter alone),
     /// and apps count "loaded" reports to tell one document from the next, so each document is reported once.
     settled: bool,
+    /// The host asked for another address (which `url` already names) and Chrome has not brought its document yet: until it does,
+    /// or answers that it will not, a load that ends is still the one of the document being left.
+    leaving: bool,
     /// How many "navigated" reports are still waiting for their history read ([`Chromium::navigation_event`]).
     announcing: u32,
+    /// The newest of those reports: an older one leaves the word to it.
+    announced: u64,
     /// A "loaded" is held until those are out, so the app has the document's address before it hears the load ended.
     owed: bool,
     cursor: String,
@@ -373,6 +388,29 @@ pub(crate) struct ActTicket<'a> {
     gen: u64,
 }
 
+/// A page's `stayOut`, and why its main frame was last kept from an address.
+struct StaysOut {
+    rule: Arc<StayOut>,
+    refused: Option<Refused>,
+    /// The host the main frame last set out for: when its connection is refused, so is the page.
+    asked: Option<String>,
+    /// The page's own way out, where its connections are looked at, and what it lives in.
+    _way: Option<OwnWay>,
+}
+
+/// A page's way out and the browser context that uses it. Both end with the page.
+struct OwnWay {
+    _way: GuardedWay,
+    cdp: Arc<Cdp>,
+    context: String,
+}
+
+impl Drop for OwnWay {
+    fn drop(&mut self) {
+        self.cdp.post("Target.disposeBrowserContext", json!({ "browserContextId": self.context }), None);
+    }
+}
+
 /// Everything a page needs to be opened (again) in a browser.
 #[derive(Clone)]
 struct TabSeed {
@@ -387,6 +425,7 @@ struct TabSeed {
     visible: bool,
     url: String,
     hold_downloads: bool,
+    stay_out: Option<StayOut>,
 }
 
 #[derive(Default)]
@@ -423,9 +462,30 @@ pub struct Chromium {
     /// Fast-path mirror of `!blocked.is_empty()` shared with each `Cdp` reader task so `Fetch.requestPaused`
     /// is continued in sub-microsecond time without JSON parsing or locking when nothing is blocked.
     has_blocked: Arc<AtomicBool>,
+    /// Pages that may not go to some addresses (`create {stayOut}`), and what one was last kept from. Counts for `has_blocked` too.
+    stay_out: Mutex<HashMap<String, StaysOut>>,
     /// `setAppearance`: Mini's theme ("light" or "dark"), reported to every page as `prefers-color-scheme`. A headless
     /// browser has no window appearance to follow, so without it every site renders light. `None` until Mini says.
     color_scheme: Mutex<Option<&'static str>>,
+}
+
+/// How long a page may take to swap one document for another before a refusal is told ([`while_swapping`]).
+const SWAP_LIMIT: Duration = Duration::from_secs(1);
+
+/// Ask again while Chrome refuses because the page is just swapping documents. It reports a step back or forward a moment before
+/// the page it goes to is the active one (since Chrome 159 the next step can come in between), and until then does nothing of
+/// what it is asked, so asking again is safe.
+async fn while_swapping<F, T>(ask: impl Fn() -> F) -> MiniResult<T>
+where
+    F: std::future::Future<Output = MiniResult<T>>,
+{
+    let until = Instant::now() + SWAP_LIMIT;
+    loop {
+        match ask().await {
+            Err(e) if e.message.contains("Not attached to an active page") && Instant::now() < until => tokio::time::sleep(Duration::from_millis(5)).await,
+            r => return r,
+        }
+    }
 }
 
 /// Whether `Page.navigate` answered that the page stayed where it was on purpose. The engine aborts a navigation
@@ -734,7 +794,7 @@ impl Chromium {
                 let _ = child.kill().await;
                 let issue = launchcheck::StartIssue {
                     reason: "connect",
-                    message: format!("Mini started the engine but could not connect to it ({}). You can try again, or use Built-in in Settings › Browser engine.", e.message),
+                    message: format!("Mini started the engine but could not connect to it ({}). You can try again, or use Built-in in Settings › Advanced › Browser engine.", e.message),
                 };
                 return Err(launchcheck::start_error(&issue, None, None, &e.message, os));
             }
@@ -963,7 +1023,8 @@ impl Chromium {
         json!({ "features": features })
     }
 
-    /// Stop browsers that have had no pages for the idle time (personal ones only while the app is in the background).
+    /// Stop browsers that have had no pages for the idle time (personal ones only while the app is in the background, private ones
+    /// after [`IDLE_PRIVATE`] at most).
     pub async fn reap_idle(&self) -> usize {
         let idle = self.idle();
         let keep_personal = self.foreground.load(Ordering::SeqCst);
@@ -977,7 +1038,7 @@ impl Chromium {
                 .unwrap()
                 .iter()
                 .filter(|(k, _)| !(keep_personal && k.1 == Store::Personal))
-                .filter(|(k, b)| !busy.contains(k) && !b.stopping() && b.last_used.lock().unwrap().elapsed() >= idle)
+                .filter(|(k, b)| !busy.contains(k) && !b.stopping() && b.last_used.lock().unwrap().elapsed() >= if k.1 == Store::Private { idle.min(IDLE_PRIVATE) } else { idle })
                 .map(|(_, b)| b.clone())
                 .collect();
             for b in &list {
@@ -1033,19 +1094,30 @@ impl Chromium {
     // ------------------------------------------------------------ cookies
 
     pub async fn export_cookies(self: &Arc<Self>, launch: &Launch, store: Store) -> MiniResult<Vec<Value>> {
-        let b = self.browser(launch, store).await?;
-        b.touch();
-        let r = cookies::export(&b.cdp).await;
-        b.touch();
-        r
+        loop {
+            let b = self.browser(launch, store).await?;
+            b.touch();
+            let r = cookies::export(&b.cdp).await;
+            b.touch();
+            // The idle stop can pick this very moment: the next one has the same cookies, and with one just started there is no such stop.
+            if r.is_err() && b.stopping() {
+                continue;
+            }
+            return r;
+        }
     }
 
     pub async fn import_cookies(self: &Arc<Self>, launch: &Launch, store: Store, list: &[Value]) -> MiniResult<(usize, usize)> {
-        let b = self.browser(launch, store).await?;
-        b.touch();
-        let r = cookies::import(&b.cdp, list).await;
-        b.touch();
-        r
+        loop {
+            let b = self.browser(launch, store).await?;
+            b.touch();
+            let r = cookies::import(&b.cdp, list).await;
+            b.touch();
+            if r.is_err() && b.stopping() {
+                continue; // As above; setting a cookie twice is setting it once.
+            }
+            return r;
+        }
     }
 
     // ------------------------------------------------------------ pages
@@ -1172,7 +1244,13 @@ impl Chromium {
         let mut rows: Vec<(&String, &Tab)> = tabs.iter().filter(|(_, t)| t.app_id == app).collect();
         rows.sort_by(|a, b| a.0.cmp(b.0));
         rows.into_iter()
-            .map(|(id, t)| json!({ "id": id, "url": t.url, "title": t.title, "loading": t.loading, "engine": t.pack, "context": t.context.workspace }))
+            .map(|(id, t)| {
+                let mut row = json!({ "id": id, "url": t.url, "title": t.title, "loading": t.loading, "engine": t.pack, "context": t.context.workspace });
+                if let Some(why) = self.stayed_out(id) {
+                    row["stayedOut"] = json!(why.as_str());
+                }
+                row
+            })
             .collect()
     }
 
@@ -1191,6 +1269,26 @@ impl Chromium {
         quality: u8,
         hold_downloads: bool,
     ) -> MiniResult<(String, Option<String>)> {
+        self.create_staying_out(launch, app, ctx, store, view_instance, url, size, scale, visible, quality, hold_downloads, None).await
+    }
+
+    /// The same, for a page that may not go to some addresses (`create {stayOut}`).
+    #[allow(clippy::too_many_arguments)]
+    pub async fn create_staying_out(
+        self: &Arc<Self>,
+        launch: &Launch,
+        app: &str,
+        ctx: &Context,
+        store: Store,
+        view_instance: &str,
+        url: &str,
+        size: (u32, u32),
+        scale: f64,
+        visible: bool,
+        quality: u8,
+        hold_downloads: bool,
+        stay_out: Option<StayOut>,
+    ) -> MiniResult<(String, Option<String>)> {
         {
             let tabs = self.tabs.lock().unwrap();
             if tabs.len() >= MAX_TOTAL {
@@ -1202,7 +1300,7 @@ impl Chromium {
         }
         let b = self.browser(launch, store).await?;
         let id = format!("{ID_PREFIX}{}", new_id("wv"));
-        let seed = TabSeed { app_id: app.to_string(), view_instance: view_instance.to_string(), context: ctx.clone(), store, pack: launch.pack.clone(), size, scale, quality, visible, url: url.to_string(), hold_downloads };
+        let seed = TabSeed { app_id: app.to_string(), view_instance: view_instance.to_string(), context: ctx.clone(), store, pack: launch.pack.clone(), size, scale, quality, visible, url: url.to_string(), hold_downloads, stay_out };
         match self.open_tab(&b, id.clone(), seed.clone()).await {
             Ok(result) => Ok(result),
             Err(e) => {
@@ -1217,13 +1315,22 @@ impl Chromium {
 
     /// Open a target in `b` and register it as page `id` (a new page, or an existing page after its browser restarted).
     async fn open_tab(self: &Arc<Self>, b: &Arc<Browser>, id: String, seed: TabSeed) -> MiniResult<(String, Option<String>)> {
-        let TabSeed { app_id: app, view_instance, context: ctx, store, pack, size, scale, quality, visible, url, hold_downloads } = seed;
+        let TabSeed { app_id: app, view_instance, context: ctx, store, pack, size, scale, quality, visible, url, hold_downloads, stay_out } = seed;
         let app = app.as_str();
-        let prewarmed = b.warm_target.lock().unwrap().take();
+        let way = match &stay_out {
+            // Only a private page: any other needs the sign-ins of the store it shares with the person's pages.
+            Some(rule) if store == Store::Private && rule.guards_connections() && guarded_way::leads_out_directly().await => Some(self.own_way(b, &id, rule).await?),
+            _ => None,
+        };
+        let prewarmed = if way.is_some() { None } else { b.warm_target.lock().unwrap().take() };
         let (target, session) = if let Some(pair) = prewarmed {
             pair
         } else {
-            let r = b.cdp.send("Target.createTarget", json!({ "url": "about:blank" }), None).await?;
+            let mut blank = json!({ "url": "about:blank" });
+            if let Some(way) = &way {
+                blank["browserContextId"] = json!(way.context);
+            }
+            let r = b.cdp.send("Target.createTarget", blank, None).await?;
             let target = r["targetId"].as_str().ok_or_else(|| upstream("The engine did not open a page."))?.to_string();
             let r = b.cdp.send("Target.attachToTarget", json!({ "targetId": target, "flatten": true }), None).await?;
             let session = r["sessionId"].as_str().ok_or_else(|| upstream("The engine did not attach to the page."))?.to_string();
@@ -1306,6 +1413,8 @@ impl Chromium {
                         rested: false,
                         settled: false,
                         announcing: 0,
+                        announced: 0,
+                        leaving: false,
                         owed: false,
                         cursor: String::new(),
                         cursor_at: None,
@@ -1339,6 +1448,9 @@ impl Chromium {
         if !registered {
             b.cdp.post("Target.closeTarget", json!({ "targetId": target }), None);
             return Err(upstream("The engine was stopping."));
+        }
+        if let Some(rule) = stay_out {
+            self.keep_out(&id, rule, way);
         }
         let setup = async {
             let s = Some(session.as_str());
@@ -1427,32 +1539,86 @@ impl Chromium {
     /// Send the page to `url`. `Ok(false)` is a navigation that left the page where it was without failing: the
     /// address turned out to be a download (or answered with nothing to show), so the page it was asked from
     /// stays, and says so, rather than reading as a page that could not load.
-    pub async fn navigate(&self, id: &str, app: &str, instance: Option<&str>, url: &str) -> MiniResult<bool> {
+    ///
+    /// Chrome answers `Page.navigate` when the site does, so a slow site is not waited for: once the page is loading, the
+    /// caller gets only an answer that comes within [`NAV_ANSWER_GRACE`] (an address that cannot be reached at all). A
+    /// later one is told as an event of the page, `loadError` for a failure.
+    pub async fn navigate(self: &Arc<Self>, id: &str, app: &str, instance: Option<&str>, url: &str) -> MiniResult<bool> {
         let (t, b, guard) = self.owned_by_view(id, app, instance).await?;
         let from = t.url.clone();
         if let Some(t) = self.tabs.lock().unwrap().get_mut(id) {
             t.loading = true;
+            t.leaving = true;
             t.url = url.to_string();
         }
         self.page_event(app, id, "loading", json!({ "url": url }));
-        // A login prompt or a dialog can hold `Page.navigate` open until someone answers: return then, the page is loading.
-        let notified = t.auto.signal.notified();
-        tokio::pin!(notified);
-        notified.as_mut().enable();
-        let issued = b.cdp.issue("Page.navigate", json!({ "url": url }), Some(&t.session))?;
+        let (ask, started) = (t.auto.ask_nav(), t.auto.nav_started());
+        let mut issued = b.cdp.issue("Page.navigate", json!({ "url": url }), Some(&t.session))?;
         drop(guard);
-        let r = tokio::select! {
-            r = issued.wait() => r?,
-            _ = &mut notified => return Ok(true),
+        let mut deadline = tokio::time::Instant::now() + cdp::CALL_TIMEOUT;
+        let mut loading = false;
+        let r = loop {
+            let notified = t.auto.signal.notified();
+            tokio::pin!(notified);
+            notified.as_mut().enable();
+            // A login prompt or a dialog can hold `Page.navigate` open until someone answers: return then, the page is loading.
+            if t.auto.prompt_open() {
+                self.answer_navigation_later(&t, id, app, url, from, ask, issued.detach());
+                return Ok(true);
+            }
+            if !loading && t.auto.nav_started() != started {
+                loading = true;
+                deadline = tokio::time::Instant::now() + NAV_ANSWER_GRACE;
+            }
+            tokio::select! {
+                r = issued.answer_until(deadline) => match r {
+                    Err(e) if loading && e.code == ErrorCode::Timeout => {
+                        self.answer_navigation_later(&t, id, app, url, from, ask, issued.detach());
+                        return Ok(true);
+                    }
+                    Err(e) => {
+                        self.update(id, |t| t.leaving = false);
+                        return Err(e);
+                    }
+                    Ok(r) => break r,
+                },
+                _ = &mut notified => {}
+            }
         };
-        if navigation_stayed(&r) {
+        self.navigation_answered(&t, id, app, url, &from, ask, &r)
+    }
+
+    /// Wait for the answer of a navigation nobody waits for any more, and tell the page's app what came of it.
+    #[allow(clippy::too_many_arguments)]
+    fn answer_navigation_later(self: &Arc<Self>, t: &Tab, id: &str, app: &str, url: &str, from: String, ask: u64, mut issued: cdp::Issued<'static>) {
+        let (me, t, id, app, url) = (Arc::downgrade(self), t.clone(), id.to_string(), app.to_string(), url.to_string());
+        tokio::spawn(async move {
+            // No answer (the page or the browser is gone, or the site never spoke) says nothing about the address.
+            let Ok(r) = issued.answer_until(tokio::time::Instant::now() + NAV_ANSWER_LATEST).await else { return };
+            let Some(me) = me.upgrade() else { return };
+            if !t.auto.nav_in_charge(ask) || !me.tabs.lock().unwrap().contains_key(&id) {
+                return;
+            }
+            if let Err(e) = me.navigation_answered(&t, &id, &app, &url, &from, ask, &r) {
+                me.page_event(&app, &id, "loadError", json!({ "url": url, "error": e.message }));
+            }
+        });
+    }
+
+    /// What Chrome's answer to `Page.navigate` means for the page.
+    #[allow(clippy::too_many_arguments)]
+    fn navigation_answered(&self, t: &Tab, id: &str, app: &str, url: &str, from: &str, ask: u64, r: &Value) -> MiniResult<bool> {
+        if t.auto.nav_in_charge(ask) {
+            self.update(id, |t| t.leaving = false);
+        }
+        if navigation_stayed(r) {
             // Only the navigation still in charge of the page puts its address back: one that was aborted because
             // a later one replaced it leaves the page to that later one.
             let stayed = {
                 let mut tabs = self.tabs.lock().unwrap();
-                tabs.get_mut(id).filter(|t| t.url == url).map(|t| {
+                tabs.get_mut(id).filter(|now| now.url == url && t.auto.nav_in_charge(ask)).map(|t| {
                     t.loading = false;
-                    t.url = from.clone();
+                    t.url = from.to_string();
                     t.clone()
                 })
             };
@@ -1565,7 +1731,7 @@ impl Chromium {
             json!({ "format": "jpeg", "quality": spec.quality, "everyNthFrame": 1 })
         };
         if scrolling || self.tabs.lock().unwrap().get(id).and_then(|t| t.streaming).is_none_or(|prev| prev.quality != spec.quality || needs_cap) {
-            cdp.send("Page.startScreencast", params, Some(&session)).await?;
+            while_swapping(|| cdp.send("Page.startScreencast", params.clone(), Some(&session))).await?;
         }
         if let Some(tab) = self.tabs.lock().unwrap().get_mut(id) {
             tab.streaming = Some(spec);
@@ -1606,7 +1772,8 @@ impl Chromium {
         if need_stop {
             b.cdp.post("Page.stopScreencast", json!({}), Some(&t.session));
         }
-        let started = b.cdp.send("Page.startScreencast", sc_params, Some(&t.session)).await;
+        // Switching to a tab whose page is just swapping documents: Chrome refuses for a moment, and the tab would stay blank.
+        let started = while_swapping(|| b.cdp.send("Page.startScreencast", sc_params.clone(), Some(&t.session))).await;
         // Messages on the CDP socket are ordered: every frame of the old stream came before this reply.
         if let Some(tab) = self.tabs.lock().unwrap().get_mut(id) {
             tab.stream_started_at = Instant::now();
@@ -1670,7 +1837,7 @@ impl Chromium {
         t.check_owner(instance, generation)?;
         // The history list is the browser's (a dialog does not hold it), so it is read under the lock; the step itself is
         // issued under it and awaited after it (a `beforeunload` prompt can hold it open).
-        let h = b.cdp.send("Page.getNavigationHistory", json!({}), Some(&t.session)).await?;
+        let h = while_swapping(|| b.cdp.send("Page.getNavigationHistory", json!({}), Some(&t.session))).await?;
         let cur = h["currentIndex"].as_i64().unwrap_or(0);
         let entry = h["entries"].as_array().and_then(|a| a.get(usize::try_from(cur + delta).ok()?));
         // Chrome accepts the step before the new page is active and can refuse even a history read
@@ -1722,6 +1889,7 @@ impl Chromium {
             self.sessions.lock().unwrap().remove(&removed.session);
             removed
         };
+        self.clear_blocked(id);
         if let Ok(b) = self.browser_of(&t) {
             if let Some(broker)=b.inspector.lock().unwrap().as_ref() {broker.close_target(&t.target);}
             let _ = b.cdp.send("Target.closeTarget", json!({ "targetId": t.target }), None).await;
@@ -2430,6 +2598,7 @@ impl Chromium {
                     t.history.committed.notify_waiters();
                     // A new document either way; one restored from the back/forward cache is already complete.
                     t.settled = bfcache;
+                    t.leaving = false;
                     t.owed = false;
                     if bfcache {
                         t.loading = false;
@@ -2453,7 +2622,10 @@ impl Chromium {
                     return;
                 }
                 let url = p["url"].as_str().unwrap_or("").to_string();
-                self.update(&id, |t| t.url = url.clone());
+                self.update(&id, |t| {
+                    t.url = url.clone();
+                    t.leaving = false;
+                });
                 t.history.committed.notify_waiters();
                 self.navigation_event(&id);
             }
@@ -2475,6 +2647,11 @@ impl Chromium {
                 if ev.method == "Page.frameStoppedLoading" && t.main_frame.as_deref() != p["frameId"].as_str() { return; }
                 let mut first = false;
                 self.update(&id, |t| {
+                    // The page being left has finished, not the one asked for: "loaded" now would name an address that is not there
+                    // yet, and a click or a script sent on the strength of it would go to the page that is about to vanish.
+                    if t.leaving {
+                        return;
+                    }
                     t.loading = false;
                     first = !std::mem::replace(&mut t.settled, true);
                 });

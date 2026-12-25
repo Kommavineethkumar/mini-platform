@@ -1,10 +1,12 @@
-import { FsEntry } from "@mini/sdk";
+import type { FsEntry } from "@mini/sdk";
 import { Button, Icon, Spinner, useRowWindow, type RowWindow } from "@mini/kit";
 import type { JSX } from "preact";
 import { memo } from "preact/compat";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { fileIcon } from "./fileIcon";
 import { FileName } from "./fileName";
+import { useListPlace } from "./desk/listPlace";
+import type { ListPlace } from "./desk/treeHome";
 import { useFolds } from "./motion";
 import { dirname, join } from "./paths";
 import type { TreeMarks } from "./commit/changes";
@@ -30,6 +32,11 @@ interface Props {
   marks?: TreeMarks;
   /** A row that is about to be given the keyboard (a file just renamed), so it is drawn however far away it is. */
   keep?: string | null;
+  /** The folder whose files are the top level, when it is not the workspace's (Labs, desk/treeHome.ts), and what the list is called then. */
+  root?: string;
+  label?: string;
+  /** Where the list was left, kept for when it comes back (Labs, desk/). */
+  place?: ListPlace;
 }
 
 /** Longer trees draw the rows near what is in sight. Each long name is measured to be cut in its middle, so rows here are dear. */
@@ -40,7 +47,7 @@ const measureRow = (tree: HTMLElement) => { const h = tree.querySelector(".trow"
 type Drawing = Props & { stop?: string; win: RowWindow; sizes: Map<string, number> };
 
 /** How many rows are under each folder that is open and read (a line of words counts as one), by its path. */
-function treeSizes(p: Pick<Props, "dirs" | "expanded">): Map<string, number> {
+function treeSizes(p: Pick<Props, "dirs" | "expanded">, root: string): Map<string, number> {
   const out = new Map<string, number>();
   const size = (dir: string): number => {
     const st = p.dirs[dir];
@@ -54,12 +61,12 @@ function treeSizes(p: Pick<Props, "dirs" | "expanded">): Map<string, number> {
     out.set(dir, n);
     return n;
   };
-  size("");
+  size(root);
   return out;
 }
 
 /** Every row's path from the top down, drawn or not: what the arrow keys walk. */
-function treePaths(p: Pick<Props, "dirs" | "expanded">): string[] {
+function treePaths(p: Pick<Props, "dirs" | "expanded" | "root">): string[] {
   const out: string[] = [];
   const walk = (dir: string) => {
     for (const e of p.dirs[dir]?.entries ?? []) {
@@ -68,7 +75,7 @@ function treePaths(p: Pick<Props, "dirs" | "expanded">): string[] {
       if (e.kind === "dir" && p.expanded.has(path)) walk(path);
     }
   };
-  walk("");
+  walk(p.root ?? "");
   return out;
 }
 
@@ -77,8 +84,8 @@ function drawn(path: string, p: Props): boolean {
   for (let at = path; ; at = dirname(at)) {
     const dir = dirname(at);
     if (!p.dirs[dir]?.entries?.some((e) => join(dir, e.name) === at)) return false;
-    if (!dir) return true;
-    if (!p.expanded.has(dir)) return false;
+    if (dir === (p.root ?? "")) return true;
+    if (!dir || !p.expanded.has(dir)) return false;
   }
 }
 
@@ -87,7 +94,7 @@ function Level({ dir, depth, at, p }: { dir: string; depth: number; at: number; 
   const st = p.dirs[dir];
   const { win } = p;
   // A line of words in the list starts where the rows' icons start; at the top level there is nothing to line up with.
-  const notePad = dir ? 24 + inset(depth) : 8;
+  const notePad = depth ? 24 + inset(depth) : 8;
   if (!st) return null;
   if (!st.entries && !st.error) return <div class="tree-note" style={{ paddingLeft: notePad }}><Spinner color="var(--muted)" /></div>;
   // In a long tree, the rows out of sight are one empty block as tall as they are. A folder is drawn when anything in it is.
@@ -139,7 +146,7 @@ function GitMark({ path, open, marks }: { path: string; open: boolean; marks: Tr
 }
 
 /** The path a key moves the keyboard to, if it does. Moving leaves opening files and toggling folders to activation. */
-function treeKey(e: JSX.TargetedKeyboardEvent<HTMLDivElement>, p: Pick<Props, "dirs" | "expanded" | "onToggle">): string | undefined {
+function treeKey(e: JSX.TargetedKeyboardEvent<HTMLDivElement>, p: Pick<Props, "dirs" | "expanded" | "onToggle" | "root">): string | undefined {
   if (e.defaultPrevented || e.isComposing || e.keyCode === 229 || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
   if (!["ArrowDown", "ArrowUp", "ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key)) return;
   if (!(e.target instanceof HTMLButtonElement)) return;
@@ -155,7 +162,7 @@ function treeKey(e: JSX.TargetedKeyboardEvent<HTMLDivElement>, p: Pick<Props, "d
       return child && dirname(child) === path ? child : undefined;
     }
     if (expanded === "true") p.onToggle(path);
-    else return dirname(path) || undefined;
+    else return dirname(path) === (p.root ?? "") ? undefined : dirname(path);
     return;
   }
   return rows[e.key === "Home" ? 0 : e.key === "End" ? rows.length - 1 : current + (e.key === "ArrowDown" ? 1 : -1)];
@@ -163,25 +170,36 @@ function treeKey(e: JSX.TargetedKeyboardEvent<HTMLDivElement>, p: Pick<Props, "d
 
 export const Tree = memo(function Tree(p: Props) {
   // The tree is one Tab stop however many files it lists: the row last focused, else the open file's, else the first.
-  const [at, setAt] = useState<string | null>(null);
-  useEffect(() => { setAt(null); }, [p.active]);
-  const first = p.dirs[""]?.entries?.[0]?.name;
-  const stop = [at, p.active].find((path) => path !== null && drawn(path, p)) ?? first;
+  const { root = "", place } = p;
+  const [at, setAt] = useState<string | null>(place?.at ?? null), was = useRef(p.active);
+  /** The list came back with no place of its own to go to, or the open file changed: its row is brought into sight once it is drawn (its folder may still be read), unless the person scrolls first. */
+  const show = useRef<string | null>(place ? null : p.active);
+  useEffect(() => { if (was.current !== p.active) { was.current = p.active; show.current = p.active; setAt(null); } }, [p.active]);
+  if (place) place.at = at;
+  const first = p.dirs[root]?.entries?.[0]?.name;
+  const stop = [at, p.active].find((path) => path !== null && drawn(path, p)) ?? (first && join(root, first));
   const box = useRef<HTMLDivElement>(null);
   const rowOf = (path: string | undefined) => (path === undefined ? null : box.current?.querySelector<HTMLElement>(`.trow[data-path="${CSS.escape(path)}"]`) ?? null);
   const { dirs, expanded, onToggle } = p;
   const pressed = useFolds(box, (path) => !expanded.has(path) ? "" : dirs[path]?.entries ? `files:${dirs[path].entries.length}` : dirs[path]?.error ? "error" : "reading");
   p = { ...p, onToggle: (path) => { pressed(path); onToggle(path); } };
-  const sizes = treeSizes(p);
+  const sizes = treeSizes(p, root);
   /** Where the keyboard goes once the row is drawn: one the arrows reached, or the row that had it when others took their places. */
   const next = useRef<{ path: string; scroll: boolean }>();
-  const win = useRowWindow(box, { count: sizes.get("") ?? 0, over: LONG_TREE, guess: ROW_SIZE, measure: measureRow,
+  const win = useRowWindow(box, { count: sizes.get(root) ?? 0, over: LONG_TREE, guess: ROW_SIZE, measure: measureRow,
     onLeave: () => { const path = (document.activeElement as HTMLElement | null)?.dataset?.path; if (path && box.current?.contains(document.activeElement)) next.current ??= { path, scroll: false }; } });
+  useListPlace(box, place, rowOf);
   useLayoutEffect(() => {
     const to = next.current, row = rowOf(to?.path);
     if (!to || !row) return;
     next.current = undefined;
     if (document.activeElement !== row) row.focus({ preventScroll: !to.scroll });
+  });
+  useEffect(() => {
+    const row = show.current && !next.current ? rowOf(show.current) : null;
+    if (!row) return;
+    show.current = null;
+    row.scrollIntoView?.({ block: "nearest" });
   });
   const onKey = (e: JSX.TargetedKeyboardEvent<HTMLDivElement>) => {
     const path = treeKey(e, p);
@@ -190,6 +208,6 @@ export const Tree = memo(function Tree(p: Props) {
     if (row) row.focus();
     else { next.current = { path, scroll: true }; setAt(path); }
   };
-  return <div ref={box} class="tree" role="tree" aria-label="Files" onKeyDown={onKey}
-    onFocusIn={e => { const path = (e.target as HTMLElement).dataset.path; if (path) setAt(path); }} data-mini-region="file-tree/list" data-mini-region-label="File list"><Level dir="" depth={0} at={0} p={{ ...p, stop, win, sizes }} /></div>;
+  return <div ref={box} class="tree" role="tree" aria-label={p.label ?? "Files"} onKeyDown={onKey} onWheel={() => { show.current = null; }}
+    onFocusIn={e => { const path = (e.target as HTMLElement).dataset.path; if (path) setAt(path); }} data-mini-region="file-tree/list" data-mini-region-label="File list"><Level dir={root} depth={0} at={0} p={{ ...p, keep: p.keep ?? place?.seek, stop, win, sizes }} /></div>;
 });

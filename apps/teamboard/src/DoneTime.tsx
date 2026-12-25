@@ -3,6 +3,7 @@
 // Schedule is asked once, right after the finish. An answer that comes after another message, another board, or the task going
 // back out of Done says nothing. After a press the keyboard is on the card, as from any of these messages (keepPlace.ts).
 import { useRef, useState } from "preact/hooks";
+import { actionsHere } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import { explain } from "./core";
 import type { Task } from "./core";
@@ -52,7 +53,7 @@ export function useDoneTime(p: { active: { current: UndoStep | null }; show: (u:
     async after(tasks, step) {
       const ids = tasks.map((t) => t.id), was = place();
       if (!ids.length) return;
-      const able = await Promise.resolve().then(() => mini.cap("actions.invoke", "list", {})).then(canFree, () => false);
+      const able = await Promise.resolve().then(() => actionsHere(mini)).then(canFree, () => false);
       const time = able ? readLeft(await ask(PLANNED, leftAsk(ids)), ids, Date.now()) : null;
       const { active, done, show, say, today } = latest.current;
       if (!time || was !== place() || !done(time.tasks) || active.current !== (step ?? null)) return;

@@ -2,7 +2,7 @@
 // many thousand files scrolls like one of ten.
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { JSX, RefObject } from "preact";
-import { Icon } from "@mini/kit";
+import { Icon, useMakesRoom } from "@mini/kit";
 import { fileIcon, fileTone, formatBytes, relativeTime } from "../core";
 import { windowOf } from "../tables/table";
 import type { State } from "./here";
@@ -10,6 +10,8 @@ import type { Item } from "./paths";
 import type { Row } from "./rows";
 
 const coarse = () => typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches;
+/** With more rows than this some that come up from under a folder are not on the page yet, so nothing slides. */
+const FOLLOWED = 60;
 const STATES: Record<State, string> = { same: "Already here", changed: "Changed", unsure: "Not compared", new: "New" };
 export const stateWords = (state: State | undefined): string => state ? STATES[state] : "";
 
@@ -44,6 +46,14 @@ export function ZipList({ rows, items, states, ticked, cursor, label, boxRef, to
     if (y < box.scrollTop) box.scrollTop = y; else if (y + size > box.scrollTop + box.clientHeight) box.scrollTop = y + size - box.clientHeight;
   }, [at]);
 
+  // The folder that was pressed: its files drop in under it, and the rows below slide down, or back up.
+  const folder = useRef(""), was = useRef({ open: "", rows: rows.length });
+  const open = rows.filter((row) => row.open).map((row) => row.path).join("\n");
+  if (Math.max(rows.length, was.current.rows) <= FOLLOWED) was.current.open = open;
+  was.current.rows = rows.length;
+  useMakesRoom(boxRef, was.current.open || " ", ":scope > [data-under]");
+  const toggle = (row: Row) => { folder.current = row.path; onToggle(row); };
+
   const pickable = (row: Row) => row.folder ? row.under.some((i) => !items[i]?.why) : !items[row.item ?? -1]?.why;
   const tickOf = (row: Row): "all" | "some" | "none" => {
     if (!row.folder) return ticked.has(row.item ?? -1) ? "all" : "none";
@@ -61,15 +71,15 @@ export function ZipList({ rows, items, states, ticked, cursor, label, boxRef, to
       case "PageUp": go(at - 10); break;
       case "Home": go(0); break;
       case "End": go(rows.length - 1); break;
-      case "ArrowRight": if (row?.folder && !row.open) onToggle(row); else if (row?.folder) go(at + 1); else return; break;
+      case "ArrowRight": if (row?.folder && !row.open) toggle(row); else if (row?.folder) go(at + 1); else return; break;
       case "ArrowLeft": {
-        if (row?.folder && row.open) { onToggle(row); break; }
+        if (row?.folder && row.open) { toggle(row); break; }
         let up = row ? at - 1 : -1;
         while (up >= 0 && (rows[up]?.depth ?? 0) >= (row?.depth ?? 0)) up--;
         if (up < 0) return;
         go(up); break;
       }
-      case "Enter": if (!row) return; if (row.folder) onToggle(row); else onOpen(row); break;
+      case "Enter": if (!row) return; if (row.folder) toggle(row); else onOpen(row); break;
       case " ": if (row && !event.repeat && pickable(row)) onTick(row); break;
       case "Escape": if (!ticked.size) return; onClear(); break;
       default: return;
@@ -85,10 +95,10 @@ export function ZipList({ rows, items, states, ticked, cursor, label, boxRef, to
       const kind = row.folder ? "dir" : "file", why = item?.why, date = item?.entry.mtime;
       const press: JSX.MouseEventHandler<HTMLDivElement> = (e) => {
         onCursor(row.path);
-        if (can && e.target instanceof Element && e.target.closest("[data-tick]")) onTick(row); else if (row.folder) onToggle(row); else onOpen(row);
+        if (can && e.target instanceof Element && e.target.closest("[data-tick]")) onTick(row); else if (row.folder) toggle(row); else onOpen(row);
       };
       // biome-ignore lint/a11y/useFocusableInteractive lint/a11y/useKeyWithClickEvents: the tree has the focus and the keys, and points at the row.
-      return <div key={row.path} id={`zip-row-${from + i}`} role="treeitem" aria-level={row.depth + 1} aria-posinset={row.at} aria-setsize={row.of} aria-expanded={row.open} aria-checked={can ? tick === "some" ? "mixed" : tick === "all" : undefined}
+      return <div key={row.path} id={`zip-row-${from + i}`} role="treeitem" data-under={folder.current && row.path.startsWith(`${folder.current}/`) ? "" : undefined} aria-level={row.depth + 1} aria-posinset={row.at} aria-setsize={row.of} aria-expanded={row.open} aria-checked={can ? tick === "some" ? "mixed" : tick === "all" : undefined}
         class={`zip-row${row.path === cursor ? " at-cursor" : ""}${tick === "all" ? " ticked" : ""}${why ? " closed" : ""}${state === "same" ? " same" : ""}`} style={{ height: size, "--depth": Math.min(row.depth, 12) } as JSX.CSSProperties} onClick={press} title={why ?? (row.sub ? `${row.sub}/${row.name}` : row.name)}>
         <span class="zip-tick" data-tick={can ? "" : undefined} data-on={tick === "none" ? undefined : tick} aria-hidden="true">{can && <i>{tick === "all" ? <Icon name="check" size={11} /> : tick === "some" ? <Icon name="minus" size={11} /> : null}</i>}</span>
         <span class="zip-step" aria-hidden="true">{row.folder && <span class="tree-arrow" data-open={row.open ? "" : undefined}><Icon name="right" size={12} /></span>}</span>

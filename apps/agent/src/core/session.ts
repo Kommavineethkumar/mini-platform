@@ -10,6 +10,7 @@ import { roleFromBot } from "./roles";
 import { AgentStore } from "./store";
 import { matchesAllowedAction, parseModelKey } from "./tools";
 import type { ActionInfo, AgentPlatform, ContextAttachment, Conversation, InteractionMode, QueuedMessage, RunContext, RunOptions } from "./types";
+import { spelledAs } from "./workspaceId";
 
 type LoopModule = typeof import("./engine-entry");
 type ResumeModule = typeof import("./resume-entry");
@@ -41,7 +42,7 @@ export function errMessage(e: unknown): string {
 
 /** The context a chat's calls run in: its project's when it is scoped to one, a bot's view context, else the caller's scope. */
 export function chatScope(conv: Pick<Conversation, "bot" | "projectId" | "projectWorkspace"> | undefined, opts: RunOptions): RunContext | undefined {
-  if (conv?.projectId) return { workspace: conv.projectWorkspace ?? opts.context?.workspace, project: conv.projectId };
+  if (conv?.projectId) return { workspace: spelledAs(conv.projectWorkspace, opts.context?.workspace) ?? opts.context?.workspace, project: conv.projectId };
   if (conv?.bot) return { workspace: opts.context?.workspace, project: opts.context?.project };
   return opts.scope;
 }
@@ -406,7 +407,7 @@ export class AgentSession {
   }
 
   /** Continue an interrupted run under the same session and slot as a normal turn. */
-  resumeInterrupted(runId: string): Promise<void> {
+  resumeInterrupted(runId: string, byItself = false): Promise<void> {
     if (this.state.running || this.drainP) return Promise.reject(new Error("This chat already has a run in progress."));
     this.controller = new AbortController();
     const signal = this.controller.signal;
@@ -430,7 +431,7 @@ export class AgentSession {
       this.set({ waiting: false });
       let saved = false;
       try {
-        const result = await (resumeMod ?? await loadResume()).resumeRun(this.p, runId, { options: { control: ctl, ownerView: this.options().ownerView }, signal, onRun: (run, conv) => {
+        const result = await (resumeMod ?? await loadResume()).resumeRun(this.p, runId, { options: { control: ctl, ownerView: this.options().ownerView }, signal, byItself, onRun: (run, conv) => {
           this.runningInteractionMode = run.interactionMode ?? "act";
           this.set({ runId: run.id, conversationId: conv.id });
         } });
@@ -455,6 +456,10 @@ export class AgentSession {
     this.drainP = work().finally(() => { this.drainP = undefined; });
     return this.drainP;
   }
+
+  /** Whether the run in this session can still be moved to another model, and the move (`Control.useModel`). */
+  get running() { return !!this.ctl && this.state.running; }
+  useModel(m: { provider?: string; model: string }) { this.ctl?.useModel(m); }
 
   resumeRun() {
     this.ctl?.resume();
@@ -516,6 +521,7 @@ export class AgentSession {
         ...(roleSpec.maxSteps ? { maxSteps: Math.min(o.maxSteps || 25, roleSpec.maxSteps) } : {}),
         ...(budget ? { tokenBudget: o.tokenBudget && o.tokenBudget > 0 ? Math.min(o.tokenBudget, budget) : budget } : {}),
         ...(bot.botModel ? parseModelKey(bot.botModel) : {}),
+        ...(bot.botFallbackModel ? { fallbackModel: bot.botFallbackModel } : {}),
       };
     }
     return q.reviewedGoalRoute
@@ -538,7 +544,7 @@ export class AgentSession {
     while (first || this.state.queue.length) {
       const editing = first;
       first = undefined;
-      const next = editing?.message ?? this.state.queue[0]!;
+      const next = editing?.message ?? this.state.queue[0];
       const rest = editing ? this.state.queue : this.state.queue.slice(1);
       this.runningInteractionMode = next.interactionMode;
       this.controller = new AbortController();

@@ -1,10 +1,11 @@
+import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { EmptyPanel, Icon, Pill, Segmented, useListMotion } from "@mini/kit";
 import { dueInfo } from "./core";
 import type { Column, Milestone, Task } from "./core";
 import { addDays, buildAgenda, buildTimeline, dragDays, isDay, milestoneProgress, shortDay } from "./plan";
 import type { TimelineGroup } from "./plan";
-import { BlockedPill, RiskPills } from "./parts";
+import { BlockedPill, NoMatches, RiskPills } from "./parts";
 import { ProgressMark } from "./Milestones";
 import { blockedByServer } from "./triage";
 
@@ -48,7 +49,7 @@ function useNarrow(force: boolean | undefined): boolean {
  * Tasks without a due date sit in "Unscheduled" so none is hidden. On a narrow pane it is a dated list.
  */
 export function TimelineView(p: {
-  tasks: Task[]; milestones: Milestone[]; columns: Column[]; today: string; selected: string | null; doneColumn?: string; filtered?: boolean; total?: number;
+  tasks: Task[]; milestones: Milestone[]; columns: Column[]; today: string; selected: string | null; doneColumn?: string; filtered?: boolean; /** What to say when the search or the filters leave nothing. */ noMatches?: ComponentChildren; total?: number;
   milestonesUnavailable?: boolean;
   onOpen: (t: Task) => void; onOpenMilestone: (m: Milestone) => void;
   /** One surface (labs): "Also on: Notes, Launch canvas" for a linked card, else "". */
@@ -81,13 +82,13 @@ export function TimelineView(p: {
         <span class="muted num tl-sum">{scheduled} scheduled{tl.unscheduled.length ? ` · ${tl.unscheduled.length} unscheduled` : ""}</span>
       </div>
 
-      {(nothing || noMatches) && <EmptyPanel size="compact" icon={null} title={noMatches ? "No tasks match the filters." : "No tasks yet."} />}
+      {noMatches ? p.noMatches ?? <NoMatches /> : nothing && <EmptyPanel size="compact" icon={null} title="No tasks yet" />}
 
       {!nothing && !narrow && <Grid tl={tl} alsoOn={alsoOn} group={group} milestones={p.milestones} tasks={p.tasks} doneColumn={doneColumn} today={p.today} selected={p.selected} onOpen={p.onOpen} onOpenMilestone={p.onOpenMilestone} onReschedule={p.onReschedule} onRescheduleSuperseded={p.onRescheduleSuperseded} />}
 
       {!nothing && narrow && (
         <div class="tl-agenda" role="list" aria-label="Schedule, in date order">
-          {agenda.length === 0 && !noMatches && !p.milestonesUnavailable && <EmptyPanel size="compact" icon={null} title="Nothing is scheduled yet." />}
+          {agenda.length === 0 && !noMatches && !p.milestonesUnavailable && <EmptyPanel size="compact" icon={null} title="Nothing is scheduled yet" />}
           {agenda.map((s) => (
             <section key={s.key} class={`tl-day ${s.tone}`} role="listitem" aria-label={s.label}>
               <h3 class="tl-day-h">{s.label}</h3>

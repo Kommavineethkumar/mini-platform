@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { Note, buildAgentActionPrompt, extractActionItems, clampLimit, newId, previewOf, requireId, searchNotes, snippetFor, sortNotes, tagsOf, titleOf } from "../src/core";
+import { type Note, buildAgentActionPrompt, extractActionItems, clampLimit, newId, previewOf, requireId, searchNotes, snippetFor, sortNotes, tagsOf, titleOf } from "../src/core";
 
 const n = (id: string, text: string, over: Partial<Note> = {}): Note => ({ id, text, pinned: false, createdAt: 1, updatedAt: 1, ...over });
 
@@ -23,6 +23,8 @@ describe("titles and previews", () => {
   it("previews the text after the title", () => {
     expect(previewOf("Title\nline one\n\nline two")).toBe("line one line two");
     expect(previewOf("Only a title")).toBe("");
+    // What stands behind a figure is drawn under the note, not in a row of the list.
+    expect(previewOf("My month\nI spent 12.50[^spent] so far.\n\n[^spent]: [Spending](mini://open?app=dev.mini.spending), as shown there.")).toBe("I spent 12.50 so far.");
     expect(previewOf("T\n" + "word ".repeat(100), 20).endsWith("…")).toBe(true);
     expect(previewOf("\u2028\n# \n  word \t and\n\n another\n")).toBe("word and another");
     expect(previewOf(`T\nprecise\n${"later\n".repeat(20_000)}`, 8)).toBe("precise…");
@@ -72,7 +74,7 @@ describe("search", () => {
   it("is case-insensitive, has titles and snippets, honours limit", () => {
     const [hit] = searchNotes(notes, "DAIRY");
     expect(hit).toMatchObject({ id: "n_2", title: "Milk run plan" });
-    expect(hit!.snippet).toContain("dairy");
+    expect(hit.snippet).toContain("dairy");
     expect(searchNotes(notes, "milk", 1)).toHaveLength(1);
   });
   it("counts non-overlapping matches and caps their contribution to rank", () => {
@@ -115,7 +117,7 @@ describe("validation", () => {
     expect(clampLimit(500, 10, 20)).toBe(20);
     expect(clampLimit(3.7, 10, 20)).toBe(3);
     expect(() => clampLimit(0, 10, 20)).toThrow();
-    expect(() => clampLimit("3" as any, 10, 20)).toThrow();
+    expect(() => clampLimit("3" as unknown, 10, 20)).toThrow();
   });
 });
 
@@ -146,4 +148,10 @@ describe("action items", () => {
     expect(prompt).toContain("Organisation: Acme\nWorkspace: Engineering\nProject: Launch");
     expect(buildAgentActionPrompt("Note", ["Review"], { workspace: "Local" })).not.toContain("Project:");
   });
+});
+
+it("a row of the list shows the code of a block, not the marks around it", () => {
+  expect(previewOf("isFree\n\n> ```ts\n> const a = 1;\n> ```\n>\n> after")).toBe("const a = 1; after");
+  expect(previewOf("Setup\n\n~~~\nmake\n~~~")).toBe("make");
+  expect(previewOf("Setup\n\nuse ```x``` here")).toBe("use x here");
 });

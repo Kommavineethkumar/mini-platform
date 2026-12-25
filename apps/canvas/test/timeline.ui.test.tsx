@@ -185,7 +185,7 @@ it("changes its days without changing a date, and refuses a range that leaves so
   expect(go()?.disabled).toBe(true);
   await type("2027-01-06");
   await click(go());
-  expect([timelineOf(at(F)), on(N)]).toEqual([{ v: 1, from: "2027-01-06", by: "day", count: 14 }, "2027-01-08"]);
+  expect([timelineOf(at(F)), on(N)]).toEqual([{ v: 1, from: "2027-01-06", by: "day", count: 14, w: 7 * 176 }, "2027-01-08"]);
   await key("z", { ctrlKey: true });
   expect([timelineOf(at(F)), on(N), at(N).x]).toEqual([days, "2027-01-08", 4 * 176 + 8]);
 }, 20_000);
@@ -197,7 +197,7 @@ it("adds one from the command menu, clear of what is there, and from the empty b
   await click([...(panel()?.querySelectorAll<HTMLElement>("[role=radio]") ?? [])].find((r) => r.textContent === "A year"));
   await click(go());
   const made = [...doc()].filter(([id, s]) => id !== F && s.kind === "frame"), f = made[0]?.[1] as BoxShape;
-  expect([made.length, f.text, timelineOf(f)]).toEqual([1, "Timeline", { v: 1, from: startOf("month", startOf("week", todayKey(), weekStart())), by: "month", count: 12 }]);
+  expect([made.length, f.text, timelineOf(f)]).toEqual([1, "Timeline", { v: 1, from: startOf("month", startOf("week", todayKey(), weekStart())), by: "month", count: 12, w: 12 * 176 }]);
   const old = at(F);
   expect(f.x >= old.x + old.w || f.x + f.w <= old.x || f.y >= old.y + old.h || f.y + f.h <= old.y).toBe(true);
   await key("z", { ctrlKey: true });

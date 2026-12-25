@@ -24,6 +24,7 @@ body:not(.compact-view) { background: var(--ground); }
 .page-h { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--sp-4); flex-wrap: wrap; padding-bottom: var(--sp-05); }
 .page-h p { margin-top: 3px; max-width: 58ch; font-size: var(--fs-sm); text-wrap: pretty; }
 html[data-in-shell="true"] .page-h { align-items: center; }
+.card-h p { margin-top: var(--sp-05); font-size: var(--fs-sm); text-wrap: pretty; }
 html[data-in-shell="true"] .page-h p { margin-top: 0; }
 /* In a narrow pane the views get a line of their own; More alone stays beside the answer. */
 @media (max-width: 639px) { .page-h > .row-gap[data-two] { width: 100%; } .page-h:not(:has(> .row-gap[data-two])) { flex-wrap: nowrap; align-items: flex-start; } }
@@ -34,7 +35,6 @@ html[data-in-shell="true"] .page-h p { margin-top: 0; }
 .card { background: var(--c-card-c, var(--raised)); border: 0; border-radius: var(--c-card-r, var(--r-lg)); box-shadow: var(--c-card-sh, var(--card-shadow)); padding: var(--sp-35) var(--sp-4) var(--sp-4); display: flex; flex-direction: column; gap: var(--sp-3); min-width: 0; }
 .card-h { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--sp-3); }
 .card-h .chart-peak { text-align: end; text-wrap: balance; }
-.card-h p { margin-top: var(--sp-05); font-size: var(--fs-sm); text-wrap: pretty; }
 .note { font-size: var(--fs-sm); text-wrap: pretty; }
 /* A banner here is a title with a line or two under it: its button sits beside the middle of the words, not up in the corner. */
 .sm .mini-banner-actions { align-self: center; }
@@ -145,6 +145,9 @@ body.compact-view { background: var(--side); }
 
 @media (forced-colors: active) {
   .sm .card, .sm .sm-disc, .sm .tile, .sm .tip, .sm.compact, .sm .tbl-wrap { border: 1px solid CanvasText; box-shadow: none; }
+  .sm .sm-disc > .card { border: 0; }
+  .sm .sm-disc > .card + .card { border-top: 1px solid CanvasText; }
+  .bar-about, .confirm { border: 1px solid CanvasText; }
   /* The bars are fills, which these themes take away; the bar is the reading, so it keeps a system colour. */
   .bar-track { border: 1px solid CanvasText; }
   .bar-fill { forced-color-adjust: none; background: Highlight; }
@@ -212,3 +215,7 @@ body.compact-view { background: var(--side); }
 .sm :is(.sm-answer, .c-answer)[data-busy] .sm-dot { background: var(--warn); }
 /* The same answer, in the small status. */
 .sm .c-answer { display: flex; align-items: baseline; gap: var(--sp-15); font-size: var(--fs-sm); font-weight: var(--fw-medium); }
+
+/* More contrast: a group that stands on its fill alone gets a drawn edge, since the fill is too close to the ground to show one. */
+@media (prefers-contrast: more) { :root :is(.bar-about, .confirm) { box-shadow: inset 0 0 0 var(--bw) var(--hair2); } }
+:root[data-contrast="more"] :is(.bar-about, .confirm) { box-shadow: inset 0 0 0 var(--bw) var(--hair2); }

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Dialog, Pill } from "@mini/kit";
 import * as api from "../portal";
-import { Note, toast } from "../kitx";
+import { Failed, Note, toast } from "../kitx";
 import { toPortalError } from "../host";
 import { CHANGE_LABEL, FRESHNESS_TEXT, canPublishThrough, describeDecision, describeDeciding, isStale, publishFailure, recheckSummary, summarize, viewOf, type Change, type ImpactCase, type ImpactGroup, type Preview } from "../policyImpact";
 
@@ -75,8 +75,8 @@ function Review({ account, person, org, onClose, onPublished }: Props) {
       </>}>
       <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-3)" }} aria-busy={busy}>
         {busy && !preview && <div class="muted" style={{ fontSize: "var(--pt-fs-sm)" }}>Running the preview…</div>}
-        {error && <div role="alert" class="hint" style={{ color: "var(--danger-ink)" }}>{error}</div>}
-        {notice && <div role="alert" class="hint" style={{ color: "var(--danger-ink)" }}>{notice}</div>}
+        <Failed error={error} />
+        <Failed error={notice} />
         {preview && stale && <Note icon="warn">{FRESHNESS_TEXT[preview.preview.freshness === "fresh" ? "draft_changed" : preview.preview.freshness]}</Note>}
         {view && preview && <>
           <div style={{ fontSize: "var(--fs-body)", fontWeight: "var(--fw-medium)" }}>{summarize(view)}</div>
@@ -115,9 +115,7 @@ function CaseSection({ title, help, groups }: { title: string; help: string; gro
       {groups.map((g) => (
         <div key={g.change} style={{ marginBottom: "var(--sp-2)" }}>
           <Pill kind={KIND[g.change]}>{CHANGE_LABEL[g.change]} · {g.cases.length}</Pill>
-          <table style={{ width: "100%", marginTop: "var(--sp-1)", fontSize: "var(--fs-sm)" }}>
-            <tbody>{g.cases.map((c) => <CaseRow key={c.orderId} c={c} />)}</tbody>
-          </table>
+          <ul class="pt-impact" aria-label={CHANGE_LABEL[g.change]}>{g.cases.map((c) => <CaseRow key={c.orderId} c={c} />)}</ul>
         </div>
       ))}
     </section>
@@ -126,11 +124,9 @@ function CaseSection({ title, help, groups }: { title: string; help: string; gro
 
 function CaseRow({ c }: { c: ImpactCase }) {
   return (
-    <tr>
-      <td style={{ padding: "3px var(--sp-15) 3px 0", whiteSpace: "nowrap" }}><span class="mono">{c.orderId}</span> · {c.teamId}</td>
-      <td style={{ padding: "3px var(--sp-15)" }}><span class="mono">{c.action}</span></td>
-      <td style={{ padding: "3px var(--sp-15)" }}>{describeDecision(c.current.decision)} → <b>{describeDecision(c.proposed.decision)}</b></td>
-      <td class="muted" style={{ padding: "3px 0 3px var(--sp-15)" }}>{c.change === "unchanged" ? describeDeciding(c.proposed) : `${describeDeciding(c.proposed)}${c.proposed.conflict ? ` — ${c.proposed.conflict}` : ""}`}</td>
-    </tr>
+    <li>
+      <span><span class="mono">{c.action}</span> {describeDecision(c.current.decision)} → <b>{describeDecision(c.proposed.decision)}</b></span>
+      <span class="muted"><span class="mono">{c.orderId}</span> · {c.teamId} · {c.change === "unchanged" ? describeDeciding(c.proposed) : `${describeDeciding(c.proposed)}${c.proposed.conflict ? ` — ${c.proposed.conflict}` : ""}`}</span>
+    </li>
   );
 }

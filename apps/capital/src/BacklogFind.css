@@ -1,21 +1,19 @@
-/* Backlog search: a calm pill field with a "/" hint and a quiet count. */
-.backlog-find { display: flex; align-items: center; gap: var(--sp-2); margin: var(--sp-4) 0 var(--sp-2); }
+/* Backlog search: the kit's field with its glyph, a "/" hint and a quiet count. */
+.backlog-find { display: flex; align-items: center; gap: var(--sp-2); margin: var(--sp-5) 0 var(--sp-3); }
 .backlog-search { position: relative; flex: 1 1 auto; max-width: 360px; display: flex; align-items: center; }
-.backlog-search input { width: 100%; padding: var(--sp-1) var(--sp-35) var(--sp-1) var(--sp-3); border: 0; border-radius: var(--r-pill); background: var(--field); box-shadow: var(--c-field-sh, var(--field-ring)); color: var(--ink); font: inherit; font-size: var(--fs-body); }
+.backlog-search > svg { position: absolute; left: var(--sp-25); color: var(--faint); pointer-events: none; }
+.backlog-search > input[type="search"] { padding-inline: var(--sp-8); border-radius: var(--r-pill); }
 .backlog-search input::placeholder { color: var(--muted); }
-.backlog-search input:focus-visible { box-shadow: var(--field-ring); }
 .backlog-search input::-webkit-search-cancel-button { display: none; }
 .backlog-search .kbd { position: absolute; right: var(--sp-2); pointer-events: none; }
 .backlog-search input:focus ~ .kbd, .backlog-search input:not(:placeholder-shown) ~ .kbd { display: none; }
 .backlog-count, .backlog-time { color: var(--muted); font-size: var(--fs-meta); font-variant-numeric: tabular-nums; white-space: nowrap; }
 
-/* Chip filters: pill toggles, the pressed one lit with the accent wash. */
-.backlog-chips { margin: 0; padding: 0; border: 0; min-width: 0; display: flex; flex-wrap: wrap; gap: var(--sp-1); align-items: center; }
-.backlog-chip { display: inline-flex; align-items: center; gap: var(--sp-15); padding: var(--sp-05) var(--sp-25); border: 0; border-radius: var(--r-pill); background: var(--fill2); box-shadow: var(--cap-edge); color: var(--ink2); font: inherit; font-size: var(--fs-sm); cursor: pointer; }
-.backlog-chip:hover { background: var(--hover); color: var(--ink); }
-.backlog-chip[aria-pressed="true"] { background: color-mix(in srgb, var(--accent) 16%, transparent); box-shadow: inset 0 0 0 1px var(--focus-ring); color: var(--ink); }
-.backlog-chip-count { color: var(--muted); font-size: var(--fs-meta); font-variant-numeric: tabular-nums; }
-.backlog-filters { display: flex; flex-direction: column; gap: var(--sp-2); margin-bottom: var(--sp-3); }
+.backlog-time { margin-inline-start: calc(-1 * var(--sp-1)); }
+
+/* Chip filters: the row they stand in (styles.css draws the chip). */
+.backlog-chips { margin: 0; padding: 0; border: 0; min-width: 0; display: flex; flex-wrap: wrap; gap: var(--sp-15); align-items: center; }
+.backlog-filters { display: flex; flex-direction: column; gap: var(--sp-25); margin-bottom: var(--sp-35); }
 .backlog-filters .filters { align-items: end; }
 /* The energy chips have their name over them, as the selects beside them do. */
 .backlog-chips-name { flex: 1 0 100%; font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--ink); }
@@ -31,6 +29,8 @@
 
 /* Sort sits at the end of the filter row. */
 .backlog-sort { margin-left: auto; }
+/* In a narrow pane the two selects share the first line and the chips stand under both. */
+@media (max-width: 520px) { .backlog-filters .filters > .backlog-chips { order: 1; flex-basis: 100%; min-height: 0; } }
 
 /* Clear filters reads as a quiet inline link inside the empty line. */
 .backlog-clear { padding: 0; border: 0; background: none; box-shadow: none; color: var(--link); font: inherit; cursor: pointer; }

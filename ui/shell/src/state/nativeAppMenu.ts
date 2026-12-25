@@ -7,6 +7,7 @@ import { appById, closeView, focused, paletteOpen, paletteSeed, tearOff, failToa
 import { launcherOpen } from "./launcher";
 import { syncNativeAppMenu, type NativeAppMenuItem } from "./desktopBridge";
 import { notifyView } from "../frame/appCommand";
+import { saidOf, shownAlready } from "./actionSaid";
 
 const MAX_APP_ACTIONS = 8;
 // crates/mini-desktop/src/ipc.rs parse_app_menu_items rejects the entire menu above this limit, including separators.
@@ -128,10 +129,7 @@ export async function runNativeAppMenuCommand(commandId: string, actions: readon
     try {
       const r = await api.invoke({ action: action.id, input: {} });
       if (r.status === "ok") {
-        const msg = r.output && typeof r.output === "object" && typeof (r.output as { message?: unknown }).message === "string"
-          ? (r.output as { message: string }).message
-          : `${action.title}: done.`;
-        toast(msg, { icon: "check" });
+        if (!shownAlready(r.output)) toast(saidOf(r.output) ?? `${action.title}: done.`, { icon: "check" });
       } else if (r.status === "pending") {
         toast(`${action.title} is waiting for approval.`, { private: true, icon: "shield" });
       } else {

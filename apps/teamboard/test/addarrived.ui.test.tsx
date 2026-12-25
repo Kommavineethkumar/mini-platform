@@ -13,7 +13,7 @@ const h = vi.hoisted(() => ({
 }));
 vi.mock("@mini/sdk", async (original) => ({ ...(await original<object>()), mini: {
   view: h.view, context: { account: "acct", org: "acct/org_1", workspace: "acct/ws_1", project: "acct/prj_1" }, get settings() { return h.settings; },
-  kv: { get: async (k: string) => structuredClone(h.kv.get(k)), set: async (k: string, v: unknown) => { h.kv.set(k, structuredClone(v)); }, delete: async () => {} },
+  kv: { get: async (k: string) => structuredClone(h.kv.get(k)), set: async (k: string, v: unknown) => { if (k.startsWith("teamboard.offline.")) throw new Error("no room"); h.kv.set(k, structuredClone(v)); }, delete: async () => {} },
   call: async () => ({}), intents: { send: h.send }, ui: { toast: h.toast, toastError: h.toast, openView: h.openView },
   on: (type: string, fn: (v: unknown) => void) => { const s = h.on.get(type) ?? new Set(); s.add(fn); h.on.set(type, s); return () => { s.delete(fn); }; },
   onActive: () => () => {}, activeInterval: () => () => {}, portal: { request: h.request }, request: async () => ({ comments: [] }),

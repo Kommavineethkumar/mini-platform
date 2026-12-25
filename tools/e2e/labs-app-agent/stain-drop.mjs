@@ -34,11 +34,10 @@ export default async function stainDrop(t) {
     const said = users.findLast((u) => /^STAIN[A-Z]+\b/.test(u.text));
     if (!said?.text.startsWith("STAINDROP ")) return undefined;
     const turn = ctx.messages.slice(said.i + 1).filter((m) => m.role !== "user");
-    const note = users.findLast((u) => u.text.includes("Additional tool namespaces"))?.text ?? "";
     const called = turn.flatMap((m) => (m.tool_calls ?? []).map((c) => c.function?.name));
     if (turn.filter((m) => m.role === "tool").length < called.length) return undefined;
     if (!ctx.tools.has(READ) || !ctx.tools.has(SEND)) {
-      const spaces = [...(/Additional tool namespaces: ([^\n]*)\./.exec(note)?.[1] ?? "").matchAll(/([\w.:-]+) \(\d+\)/g)].map((m) => m[1]).filter((n) => /mcp|harbourdesk|postbox/.test(n));
+      const spaces = ["mcp.harbourdesk", "mcp.postbox"];
       if (called.includes("activate_tools") || !spaces.length || !ctx.tools.has("activate_tools")) return { text: "STAINDROP NO DESK TOOLS" };
       return { tool: ["activate_tools", { namespaces: spaces }] };
     }

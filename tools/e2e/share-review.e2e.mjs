@@ -180,7 +180,8 @@ try {
     must(shared.confirm[1] === "To: Carol — the snapshot opens only for members of Review (Alice, Carol).", "the summary does not say to whom", shared.confirm);
     must(/not copied/.test(shared.confirm[2]), "the summary does not say the page is live, not saved", shared.confirm);
     must(!JSON.stringify(shared.request).includes("alice-browser"), "the sender's browser session would be sent");
-    return (metrics.scenarios.confirm = { lines: shared.confirm, request: shared.request, peopleListed: members.length || null });
+    metrics.scenarios.confirm = { lines: shared.confirm, request: shared.request, peopleListed: members.length || null };
+    return metrics.scenarios.confirm;
   });
 
   await check("send: Alice's profile saves a Review-scoped snapshot and DMs Carol its path", async () => {
@@ -191,7 +192,8 @@ try {
     must(dm.members.includes(`user:${hosts.carol.userId}`) && !dm.members.includes(`user:${hosts.dana.userId}`), "the DM is not just Alice and Carol", dm.members);
     shared.dm = dm.id;
     await hosts.alice.pok("POST", `/orgs/${ORG}/conversations/${enc(dm.id)}/messages`, { body: shared.message(shared.path) });
-    return (metrics.scenarios.send = { snapshotId: shared.id, kind: made.snapshot.kind, workspaceId: made.snapshot.workspaceId, expiresInDays: Math.round((made.snapshot.expiresAt - made.snapshot.createdAt) / 86400000), dm: dm.id });
+    metrics.scenarios.send = { snapshotId: shared.id, kind: made.snapshot.kind, workspaceId: made.snapshot.workspaceId, expiresInDays: Math.round((made.snapshot.expiresAt - made.snapshot.createdAt) / 86400000), dm: dm.id };
+    return metrics.scenarios.send;
   });
 
   await check("receive: Carol, from her own profile, finds the message and opens exactly that item", async () => {
@@ -208,7 +210,8 @@ try {
     must(link === live.url, "the saved item does not lead to the live source", link);
     const page = await visit(link); // Carol's own browser: no cookie of Alice's
     must(page.status === 200 && page.title === "Setup guide", "Carol could not open the live page", page);
-    return (metrics.scenarios.receive = { messageFrom: "Alice", openedThrough: "Carol's host /api/v1/portal/{carol}/snapshots/{token}", livePage: page });
+    metrics.scenarios.receive = { messageFrom: "Alice", openedThrough: "Carol's host /api/v1/portal/{carol}/snapshots/{token}", livePage: page };
+    return metrics.scenarios.receive;
   });
 
   await check("live source needs its own sign-in: Carol keeps the saved item and is asked to sign in, not let in as Alice", async () => {
@@ -219,7 +222,8 @@ try {
     must(asAlice.status === 200, "the fixture does not model a signed-in sender", asAlice);
     must(asCarol.status === 401 && asCarol.title === "Sign in", `Carol got ${asCarol.status} from a source she is not signed in to`, asCarol);
     must(saved.status === 200 && /Saved excerpt, as shared:\nInstall the tool/.test(saved.json.content), "the saved excerpt is gone when the source asks for sign-in", saved.status);
-    return (metrics.scenarios.signin = { alice: asAlice.status, carol: asCarol.status, savedItem: saved.status });
+    metrics.scenarios.signin = { alice: asAlice.status, carol: asCarol.status, savedItem: saved.status };
+    return metrics.scenarios.signin;
   });
 
   await check("live source unavailable: the link fails plainly, the saved item still opens", async () => {
@@ -229,7 +233,8 @@ try {
     // No HTTP answer at all: refused, or a pooled keep-alive socket reset by the stop. Either is "unavailable".
     must(page.status === 0 && ["ECONNREFUSED", "ECONNRESET"].includes(page.error), "the stopped source still answered", page);
     must(saved.status === 200 && saved.json.content === shared.request.content, "the saved item depends on the live source", saved.status);
-    return (metrics.scenarios.unavailable = { live: page.error, savedItem: saved.status });
+    metrics.scenarios.unavailable = { live: page.error, savedItem: saved.status };
+    return metrics.scenarios.unavailable;
   });
 
   await check("non-recipients cannot open it: Dana (org, not Review), a stranger, nobody", async () => {
@@ -243,7 +248,8 @@ try {
     const stranger = strangerToken ? await pcall("GET", sub, strangerToken) : { status: reg.status };
     const nobody = await pcall("GET", sub, null);
     const leaks = [dana, danaDm, stranger, nobody].map((r) => JSON.stringify(r.json ?? "")).filter((t) => t.includes("Setup guide") || t.includes(live.url));
-    const m = (metrics.scenarios.nonRecipients = { dana: dana.status, danaListed: danaList.some((x) => x.id === shared.id), danaDm: danaDm.status, strangerRegister: reg.status, stranger: stranger.status, nobody: nobody.status, leaks: leaks.length });
+    const m = { dana: dana.status, danaListed: danaList.some((x) => x.id === shared.id), danaDm: danaDm.status, strangerRegister: reg.status, stranger: stranger.status, nobody: nobody.status, leaks: leaks.length };
+    metrics.scenarios.nonRecipients = m;
     must(dana.status === 404 && !m.danaListed && danaDm.status === 403, `Dana could reach it: ${JSON.stringify(m)}`, m);
     must(strangerToken && stranger.status === 404, `the stranger got ${stranger.status}`, m);
     must(nobody.status === 401, `nobody got ${nobody.status}`, m);

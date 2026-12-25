@@ -1,6 +1,15 @@
 // Changing a text box the way typing does: the browser's own undo keeps the step, and the app hears of it as an input.
 import type { Edit } from "./rules";
 
+/** Make `edit` in `ta` from a control beside it: the caret, how far down the text is and the keyboard stay where they were. */
+export function applyEditInPlace(ta: HTMLTextAreaElement, edit: Edit): void {
+  const at = [ta.selectionStart, ta.selectionEnd] as const, top = ta.scrollTop, back = document.activeElement as HTMLElement | null;
+  applyEdit(ta, edit);
+  ta.setSelectionRange(Math.min(at[0], ta.value.length), Math.min(at[1], ta.value.length));
+  ta.scrollTop = top;
+  if (back?.isConnected && back !== ta) back.focus({ preventScroll: true });
+}
+
 /** Make `edit` in `ta`, which must have the keyboard. The box's own `input` event carries the new text to the app. */
 export function applyEdit(ta: HTMLTextAreaElement, { from, to, insert, selFrom, selTo }: Edit): void {
   ta.focus({ preventScroll: true });

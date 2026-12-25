@@ -25,7 +25,7 @@ export function ListScreen() {
       <h1>__TITLE__</h1>
       <form className="bar" onSubmit={add}>
         <input className="inp" aria-label="New item" placeholder="New item" value={name} onChange={(e) => setName(e.target.value)} />
-        <button className="btn primary">Add</button>
+        <button type="submit" className="btn primary">Add</button>
       </form>
       {error && <p role="alert" className="error">{error}</p>}
       <div className="bar">

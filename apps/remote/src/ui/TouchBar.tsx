@@ -1,7 +1,7 @@
 // The Touch Bar strip: focused-app selector and Needs You on the left, the focused app's live status and actions in
 // a scrollable scrubber in the middle, and the top bar, deck and pairing controls on the right. In the dock a
 // control's details replace the strip (like a Touch Bar's expanded control); elsewhere they open below it.
-import { useCallback, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Chip, EmptyPanel, Icon, IconButton, MenuItem, MenuSep, Popover, useRovingGrid } from "@mini/kit";
 import type { RemoteActionSchema, RemoteAgentRun, RemoteAppDescriptor } from "../protocol";
 import { AGENT_APP_ID, type ActionLayout, controllableApps, fmtCountdown, liveStatus, needsConfirm, prettyAction, requiredKeys, runsAtOnce, type Layout, type TopbarEntry } from "../model";
@@ -17,7 +17,7 @@ import { TopbarList, alertCount } from "./Topbar";
 /** Said in the bar while Mini has no other app with something to press. */
 const NO_APP = "Add another app to Mini, and its buttons appear here.";
 
-export interface LaunchOpts { action?: RemoteActionSchema; preset?: Record<string, unknown>; confirm?: string; title?: string; key?: string }
+export interface LaunchOpts { action?: RemoteActionSchema; preset?: Record<string, unknown>; confirm?: string; title?: string; key?: string; onDone?: () => void }
 
 /** Press an action: run it at once, or open the sheet when it needs input or a confirmation. */
 export function launch(ctl: RemoteCtl, app: RemoteAppDescriptor, actionId: string, o: LaunchOpts = {}) {
@@ -28,10 +28,10 @@ export function launch(ctl: RemoteCtl, app: RemoteAppDescriptor, actionId: strin
   const confirm = needsConfirm(action, o.confirm ? { confirm: o.confirm } : undefined);
   if (missing.length || confirm || (action && !o.preset && !runsAtOnce(action))) {
     ctl.haptic();
-    ctl.setSheet({ appId: app.id, actionId, title, ...(action ? { action } : {}), ...(o.preset ? { preset: o.preset } : {}), confirm, key });
+    ctl.setSheet({ appId: app.id, actionId, title, ...(action ? { action } : {}), ...(o.preset ? { preset: o.preset } : {}), confirm, key, ...(o.onDone ? { onDone: o.onDone } : {}) });
     return;
   }
-  void ctl.run(app.id, actionId, o.preset ?? {}, key);
+  void ctl.run(app.id, actionId, o.preset ?? {}, key).then((r) => { if (r.ok && r.status !== "pending") o.onDone?.(); });
 }
 
 const isPaused = (r: RemoteAgentRun) => !!r.paused || r.status === "paused";
@@ -141,22 +141,29 @@ export function AppSwitcher({ ctl, onPick, compact }: { ctl: RemoteCtl; onPick?:
 // ---------------------------------------------------------------- the bar's actions
 
 /** The scrubber shows at most this many action buttons after the live group; the rest are in the bar's More menu. */
-export const SCRUB_MAX = 6;
+export const SCRUB_MAX = 4;
 
 export type ScrubItem =
   | { kind: "topbar"; entry: TopbarEntry }
   | { kind: "pin" | "quick" | "input"; action: RemoteActionSchema };
 
-/** The bar's actions in order (top bar, pinned, one tap, input, then what only reads), split into what the scrubber shows and the rest. */
+/**
+ * The bar's actions, split into what the scrubber shows and the rest: the top bar's and the pinned ones, then what a person would
+ * start with (`everyday`, ../model.ts), such as "Add a bill". What needs an item's id, what only reads and what deletes is in More.
+ */
 export function splitScrub(layout: ActionLayout, max = SCRUB_MAX): { shown: ScrubItem[]; more: ScrubItem[] } {
   const all: ScrubItem[] = [
     ...layout.topbar.map((entry) => ({ kind: "topbar" as const, entry })),
     ...layout.pinned.map((action) => ({ kind: "pin" as const, action })),
-    ...layout.quick.map((action) => ({ kind: "quick" as const, action })),
-    ...layout.inputs.map((action) => ({ kind: "input" as const, action })),
+    ...layout.everyday.map((action) => ({ kind: runsAtOnce(action) ? "quick" as const : "input" as const, action })),
+  ];
+  const inBar = new Set(layout.everyday);
+  const rest: ScrubItem[] = [
+    ...layout.quick.filter((a) => !inBar.has(a)).map((action) => ({ kind: "quick" as const, action })),
+    ...layout.inputs.filter((a) => !inBar.has(a)).sort((a, b) => Number(a.sideEffect === "none") - Number(b.sideEffect === "none")).map((action) => ({ kind: "input" as const, action })),
   ];
   // Readers are never on the bar: they wait at the end of More, and a pinned one shows as any pin does.
-  return { shown: all.slice(0, max), more: [...all.slice(max), ...layout.readers.map((action) => ({ kind: "quick" as const, action }))] };
+  return { shown: all.slice(0, max), more: [...all.slice(max), ...rest, ...layout.readers.map((action) => ({ kind: "quick" as const, action }))] };
 }
 
 const scrubKey = (it: ScrubItem) => (it.kind === "topbar" ? `tb:${it.entry.topbar.id}` : `act:${it.action.id}`);
@@ -166,13 +173,88 @@ const scrubIcon = (it: ScrubItem) =>
   it.kind === "topbar" ? it.entry.topbar.icon : it.kind === "pin" ? "pin" : it.kind === "input" ? "edit" : it.action.sideEffect === "destructive" ? "trash" : "zap";
 
 /** Press one of the bar's actions, from the scrubber or from More. */
-function pressScrub(ctl: RemoteCtl, app: RemoteAppDescriptor, it: ScrubItem) {
+function pressScrub(ctl: RemoteCtl, app: RemoteAppDescriptor, it: ScrubItem, onDone?: () => void) {
   const key = scrubKey(it);
   // Labs, Pocket Mini: with it on, a press here counts towards the fan's order for this app (on this device, counts only).
   if (ctl.settings.labsPocket) notePocketUse(app.id, key);
-  if (it.kind !== "topbar") { launch(ctl, app, it.action.id, { action: it.action }); return; }
+  if (it.kind !== "topbar") { launch(ctl, app, it.action.id, { action: it.action, ...(onDone ? { onDone } : {}) }); return; }
   const { topbar: t, action } = it.entry;
   launch(ctl, app, t.action, { ...(action ? { action } : {}), ...(t.input ? { preset: t.input } : {}), ...(t.confirm ? { confirm: t.confirm } : {}), title: t.title, key });
+}
+
+// ---------------------------------------------------------------- keep on the bar
+
+/** How long "Keep on the bar" stays after an action run from More. With the keyboard on it, it stays until that leaves. */
+export const KEEP_MS = 8000;
+
+interface KeepOffer { appId: string; actionId: string; title: string }
+
+/** What was offered already, for as long as this Remote is open: an action is offered once. */
+const offeredIn = new WeakMap<RemoteCtl["source"], Set<string>>();
+
+/**
+ * After an action from More went well, the bar offers to keep it there, since the pin itself is only in the larger list.
+ * It is offered only where a pin would show: the top bar's actions and earlier pins may fill the bar already.
+ */
+function useKeepOffer(ctl: RemoteCtl) {
+  const [offer, setOffer] = useState<KeepOffer | null>(null);
+  const now = useRef(ctl);
+  now.current = ctl;
+  const button = useRef<HTMLButtonElement>(null);
+  const over = useRef(false);
+  const held = useRef<Element | null>(null);
+  const pinnedAt = useRef<string | null>(null);
+  const appId = ctl.target.app?.id;
+  const shown = offer && offer.appId === appId && !ctl.isPinned(offer.appId, offer.actionId) ? offer : null;
+
+  const suggest = (o: KeepOffer) => {
+    const c = now.current;
+    const seen = offeredIn.get(c.source) ?? new Set<string>();
+    offeredIn.set(c.source, seen);
+    const id = `${o.appId} ${o.actionId}`;
+    if (seen.has(id) || c.target.app?.id !== o.appId || c.isPinned(o.appId, o.actionId)) return;
+    if (c.layout.topbar.length + c.layout.pinned.length >= SCRUB_MAX) return;
+    seen.add(id);
+    setOffer(o);
+  };
+
+  // Another app in front ends it, so it does not come back with the first one.
+  useEffect(() => { setOffer((o) => (o && o.appId !== appId ? null : o)); }, [appId]);
+  useEffect(() => {
+    over.current = false;
+    if (!offer) return;
+    const t = setTimeout(() => {
+      over.current = true;
+      if (!button.current || document.activeElement !== button.current) { held.current = null; setOffer(null); }
+    }, KEEP_MS);
+    return () => clearTimeout(t);
+  }, [offer]);
+  // The button goes with its press (or with its app): the keyboard goes to the action now on the bar, else to More.
+  useLayoutEffect(() => {
+    if (!held.current || held.current.isConnected) return;
+    held.current = null;
+    if (!focusFree()) return;
+    const bar = document.querySelector(".tb"), at = pinnedAt.current;
+    (at ? bar?.querySelector<HTMLElement>(`.tb-scrub [data-opens="${CSS.escape(`act:act:${at}`)}"]`) : null)?.focus();
+    if (focusFree()) bar?.querySelector<HTMLElement>('[aria-label="More"], .app-pill')?.focus();
+  });
+
+  const keep = () => {
+    if (!shown) return;
+    ctl.haptic();
+    pinnedAt.current = shown.actionId;
+    ctl.togglePin(shown.appId, shown.actionId, true);
+    setOffer(null);
+  };
+  const el = shown && (
+    <button ref={button} type="button" class="tb-btn sm keep-offer" aria-label={`Keep on the bar: ${shown.title}`} title={`Keep ${shown.title} on the bar`} onClick={keep}
+      onFocus={(e) => { held.current = e.currentTarget; pinnedAt.current = null; }}
+      onBlur={(e) => { if (over.current && e.currentTarget.isConnected) { held.current = null; setOffer(null); } }}>
+      <Icon name="pin" size={12} />Keep on the bar
+    </button>
+  );
+  const said = <span class="sr-only" role="status">{shown ? `${shown.title} is done. You can keep it on the bar.` : ""}</span>;
+  return { shown, el, said, suggest };
 }
 
 // ---------------------------------------------------------------- the strip
@@ -204,6 +286,7 @@ export function TouchBar({ ctl, layout, onPair, onExpand, expandLabel, onDetach 
   const close = useCallback(() => { setOpen(null); setAllActions(false); }, []);
   const strip = layout === "strip";
   const app = ctl.target.app;
+  const keep = useKeepOffer(ctl);
   // The host lists the newest first: here the one that has waited longest keeps the buttons when others arrive.
   const reqs = inAskedOrder(ctl.snapshot.requests);
   const toggle = (o: Open) => { ctl.haptic(); setAllActions(false); setOpen((x) => (x === o ? null : o)); };
@@ -226,12 +309,16 @@ export function TouchBar({ ctl, layout, onPair, onExpand, expandLabel, onDetach 
     const prev = listed[i - 1];
     if (prev && scrubDanger(it) && !scrubDanger(prev)) rows.push("sep");
     rows.push({ key: scrubKey(it), icon: scrubIcon(it), label: it.kind === "input" ? `${scrubTitle(it)}…` : scrubTitle(it), danger: scrubDanger(it),
-      onClick: () => { close(); if (app) pressScrub(ctl, app, it); } });
+      onClick: () => { close(); if (!app) return;
+        const a = it.kind === "topbar" || scrubDanger(it) ? null : it.action;
+        pressScrub(ctl, app, it, a ? () => keep.suggest({ appId: app.id, actionId: a.id, title: a.title }) : undefined);
+      } });
   });
   if (cut) rows.push({ key: "all-actions", icon: "more", label: "More actions…", onClick: () => setAllActions(true) });
   const system: MoreRow[] = [];
+  if (ctl.target.following && app && !ctl.snapshot.relayShell) system.push({ key: "stay", icon: "pin", label: `Stay on ${app.name}`, onClick: () => { close(); ctl.haptic(); ctl.focusOn(app.id); } });
   if (!showAlerts) system.push({ key: "topbar", icon: "bell", label: "Top bar and system", onClick: () => { setAllActions(false); setOpen("topbar"); } });
-  if (onExpand) system.push({ key: "expand", icon: strip ? "popout" : "minus", label: expandLabel ?? "Expand", onClick: () => { close(); onExpand(); } });
+  if (onExpand) system.push({ key: "expand", icon: strip ? "popout" : "minus", label: expandLabel ?? "Show more", onClick: () => { close(); onExpand(); } });
   if (onDetach) system.push({ key: "detach", icon: "window", label: "Open in a window", onClick: () => { close(); onDetach(); } });
   if (rows.length && system.length) rows.push("sep");
   rows.push(...system);
@@ -277,7 +364,7 @@ export function TouchBar({ ctl, layout, onPair, onExpand, expandLabel, onDetach 
         {open === "more" ? (
           <div class="tb-scrub tb-menu" role="menu" aria-label="More" onKeyDown={stripKeys}>{menu}</div>
         ) : (
-          <div class="tb-scrub" onKeyDown={stripKeys} onFocusIn={(e) => { inStrip.current = e.target as Element; }}>
+          <div role="group" aria-label={open === "apps" ? "Apps" : open === "needs" ? "Needs you" : "Top bar"} class="tb-scrub" onKeyDown={stripKeys} onFocusIn={(e) => { inStrip.current = e.target as Element; }}>
             {open === "apps" && <AppSwitcher ctl={ctl} onPick={close} compact />}
             {open === "needs" && reqs.map((r, i) => <RequestCard key={r.id} ctl={ctl} req={r} compact place={i} />)}
             {open === "needs" && !reqs.length && <span class="muted">Nothing needs you.</span>}
@@ -291,6 +378,9 @@ export function TouchBar({ ctl, layout, onPair, onExpand, expandLabel, onDetach 
   const first = reqs[0];
   return (
     <div class={`tb-wrap tb-${layout}`}>
+      {keep.said}
+      {/* A phone's bar has no room beside the actions, so there it is a line of its own over the bar. */}
+      {layout === "mobile" && keep.shown && <div class="keep-row"><span class="muted">{keep.shown.title}</span>{keep.el}</div>}
       <div class="tb" role="toolbar" aria-label="Remote Touch Bar" onKeyDown={stripKeys}>
         <div class="tb-left" data-mini-region="bar/app" data-mini-region-label="Focused app">
           <button type="button" class="tb-pill app-pill" data-opens="apps" data-panel-toggle aria-haspopup="dialog" aria-expanded={open === "apps"} aria-label={`Focused app: ${app?.name ?? "none"}. Change`} onClick={() => toggle("apps")}>
@@ -298,7 +388,9 @@ export function TouchBar({ ctl, layout, onPair, onExpand, expandLabel, onDetach 
             <span class="app-name">{app?.name ?? "No app"}</span>
             <Icon name="down" size={12} />
           </button>
-          {app && <FollowToggle ctl={ctl} />}
+          {/* Following is how it starts and how it mostly is, so it is on the bar only when it is off, or when it could be another
+              device's app that is followed; More has the way to stay on an app. */}
+          {app && (!ctl.target.following || ctl.snapshot.relayShell) && <FollowToggle ctl={ctl} />}
           {reqs.length > 0 && layout !== "mobile" && (
             <span class="needs-group">
               <button type="button" class="tb-pill needs" data-opens="needs" data-panel-toggle aria-expanded={open === "needs"} onClick={() => toggle("needs")}>
@@ -314,6 +406,7 @@ export function TouchBar({ ctl, layout, onPair, onExpand, expandLabel, onDetach 
         </div>
 
         <Scrubber ctl={ctl} app={app} />
+        {layout !== "mobile" && keep.el}
 
         <div class="tb-right">
           {showAlerts && (
@@ -323,8 +416,8 @@ export function TouchBar({ ctl, layout, onPair, onExpand, expandLabel, onDetach 
             </button>
           )}
           {onPair && (
-            <button type="button" class={`tb-btn pair${paired ? " icon live" : named ? "" : " icon"}`} data-mini-region="bar/pair" data-mini-region-label="Phone pairing" aria-label={paired ? "Paired phones" : "Pair a phone"} title={paired ? "Paired phones" : "Pair a phone"} onClick={onPair}>
-              <Icon name="qr" size={14} />{named && <span class="pair-word">Pair a phone</span>}{paired && <span class="live-dot" aria-hidden="true" />}
+            <button type="button" class={`tb-btn pair${paired ? " icon live" : named ? "" : " icon"}`} data-mini-region="bar/pair" data-mini-region-label="Connect a phone" aria-label={paired ? "Connected phones" : "Connect a phone"} title={paired ? "Connected phones" : "Connect a phone"} onClick={onPair}>
+              <Icon name="qr" size={14} />{named && <span class="pair-word">Connect a phone</span>}{paired && <span class="live-dot" aria-hidden="true" />}
             </button>
           )}
           {rows.length > 0 && (
@@ -357,10 +450,12 @@ export function Scrubber({ ctl, app }: { ctl: RemoteCtl; app: RemoteAppDescripto
   const fb = (k: string) => ctl.feedback[k];
   if (!app) return <div class="tb-scrub empty"><EmptyPanel size="inline" icon={null} title={NO_APP} /></div>;
   const { shown } = splitScrub(ctl.layout);
+  // A view that only gives the app's own name would say it a second time, right beside the app's button.
+  const named = live?.kind === "view" && ctl.target.following && live.text === app.name;
   return (
     // Keyed by app, so another app's actions start from the first one, however far the last app's were scrolled.
     <div key={app.id} class="tb-scrub" role="group" aria-label={`${app.name} actions`}>
-      {live && (
+      {live && !named && (
         <span class={`live live-${live.kind}`} style={{ "--tint": live.tint ? `var(--${live.tint === "warn" ? "warn-ink" : live.tint})` : undefined } as never}>
           <button type="button" class="tb-btn live-main" onClick={() => (live.activity ? void ctl.send({ op: "activity_open", key: live.activity.key }, "live") : void focusOnDesktop(ctl, app.id, undefined, ctl.target.source === "relay" ? "relay" : undefined))}>
             <Icon name={live.icon} size={14} /><span>{live.text}</span>
@@ -391,7 +486,7 @@ export function Scrubber({ ctl, app }: { ctl: RemoteCtl; app: RemoteAppDescripto
           <span>{it.action.title}</span>{it.kind === "input" && <span class="more" aria-label="needs input">…</span>}
         </button>
       ))}
-      {!live && !shown.length && <span class="muted">{app.name} has no quick actions.</span>}
+      {(!live || named) && !shown.length && <span class="muted">{app.name} has no quick actions.</span>}
     </div>
   );
 }

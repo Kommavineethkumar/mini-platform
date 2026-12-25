@@ -6,8 +6,9 @@
 // No Schedule here, one that is switched off, refuses or answers oddly: no control and no line, and nothing said about it.
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Icon, PLAN_WIDTH, TimesPanel } from "@mini/kit";
+import { Icon, PLAN_WIDTH, TimesPanel, actionsHere } from "@mini/kit";
 import { mini } from "@mini/sdk";
+import { onBack } from "./onBack";
 import {
   ADD_EVENT, BOARD_APP, LENGTH_KEY, PLANNED, UNDO_EVENT, addInput, canPlan, openDay, openForm, plannedWords, readLength, readPlanned, type Length, type PlanTask, type PlannedSlot, type Slot,
 } from "./taskTime";
@@ -48,7 +49,7 @@ export function usePlanTime({ task, due, today, done }: { task: PlanTask; due: s
     const was = place();
     const current = () => reads.current === n && was === here.current && was === place();
     let able = false;
-    try { able = canPlan(await mini.cap("actions.invoke", "list", {})); } catch { /* cannot tell: nothing is offered */ }
+    try { able = canPlan(await actionsHere(mini)); } catch { /* cannot tell: nothing is offered */ }
     const out = able && current() ? await ask(PLANNED, { app: BOARD_APP, tasks: [task.id] }) : null;
     if (!current()) return;
     const now = readPlanned(out, task.id, Date.now());
@@ -63,11 +64,10 @@ export function usePlanTime({ task, due, today, done }: { task: PlanTask; due: s
     here.current = place();
     const again = () => { if (!working.current) void reread.current(); };
     again();
-    window.addEventListener("focus", again);
-    const off = mini.on("visibility", (visible) => { if (visible) again(); });
+    const off = onBack(again);
     let live = true;
     void Promise.resolve().then(() => mini.kv.get(LENGTH_KEY)).then((v) => { if (live) setLength(readLength(v)); }).catch(() => { /* the usual hour */ });
-    return () => { live = false; here.current = ""; window.removeEventListener("focus", again); off?.(); };
+    return () => { live = false; here.current = ""; off(); };
   }, [task.id]);
 
   const chooseLength = (l: Length) => {

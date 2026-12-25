@@ -2,7 +2,7 @@
 // (Entire Mini · Pane · Area, Cancel, Edit); while editing: the scope chip with its popover, Ghost | Skeleton, Undo/Redo, the unsaved
 // count, Reset all, Cancel and Save…. It is never a region and ignores overrides.
 import { useEffect, useRef, useState } from "preact/hooks";
-import { formatShortcut } from "@mini/kit";
+import { formatShortcut, useLeaving, useExit } from "@mini/kit";
 import type { Scope } from "@mini/types/layoutEdit";
 import { rectsIntersect } from "@mini/types/layoutEdit";
 import { activeLabel, layout } from "../../state/store";
@@ -52,6 +52,7 @@ export function ScopeBar() {
     : s.kind === "all" ? "Sidebar, top bar, every pane and the dock" : s.kind === "pane" ? (s.itemId ? label : "Click a pane, the sidebar or the top bar") : "Drag to draw · regions it touches are editable";
   const i = SCOPES.findIndex(([k]) => k === s.kind);
   const bar = useRef<HTMLDivElement>(null);
+  useExit(bar);
   // Focus comes here (out of an app's frame or off the top-band button), so Enter and Esc reach the scope bar.
   useEffect(() => { bar.current?.querySelector<HTMLElement>('[role="radio"][aria-checked="true"]')?.focus(); }, []);
   return (
@@ -59,7 +60,7 @@ export function ScopeBar() {
       <div class="ed-scopebar" role="radiogroup" aria-label="Edit scope">
         {SCOPES.map(([k, t], j) => (
           <button key={k} type="button" role="radio" aria-checked={k === s.kind} tabIndex={j === i ? 0 : -1} title={t}
-            onClick={() => { if (k !== s.kind) setScope(scopeOf(k)); }} onKeyDown={(e) => radioKeys(e as unknown as KeyboardEvent, j, SCOPES.length, (x) => setScope(scopeOf(SCOPES[x]![0])))}>
+            onClick={() => { if (k !== s.kind) setScope(scopeOf(k)); }} onKeyDown={(e) => radioKeys(e as unknown as KeyboardEvent, j, SCOPES.length, (x) => setScope(scopeOf(SCOPES[x][0])))}>
             <EdIcon name={SCOPE_ICON[k]} size={18} /><span>{t}</span>
           </button>
         ))}
@@ -89,13 +90,14 @@ export function EditToolbar() {
   // Editing a web page live: the toolbar sits in the top band, clear of the page (a native page draws above the shell's HTML), and its
   // menu, which opens over the page, takes occlusion while open.
   const inBand = pageEditing.value;
+  const bar = useLeaving<HTMLDivElement>();
   useEffect(() => {
     if (!pop || !inBand) return;
     pageCovers.value += 1;
     return () => { pageCovers.value -= 1; };
   }, [pop, inBand]);
   return (
-    <div class={`ed-ui ed-mat ed-toolbar${inBand ? " in-band" : ""}`} data-mle-ui="" role="toolbar" aria-label="Layout editor">
+    <div ref={bar} class={`ed-ui ed-mat ed-toolbar${inBand ? " in-band" : ""}`} data-mle-ui="" role="toolbar" aria-label="Layout editor">
       <span class="ed-scopewrap">
         <button ref={chip} type="button" class="ed-scope" aria-haspopup="true" aria-expanded={pop} title="Change what you're editing" onClick={() => setPop(!pop)}>
           <EdIcon name={SCOPE_ICON[s.kind]} size={15} /><b>{labelFor(s)}</b><span class="k">· {activeLabel.value.workspace}</span><EdIcon name="chevd" size={15} />

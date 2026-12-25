@@ -11,7 +11,7 @@
 import { MiniApiError } from "@mini/sdk";
 import { clipText, centerOf, describeNode, indexSnapshot, outlineOf, refByLabel, remapRef, reportsUnsupported, scrollDelta, sensitiveField, textOfNodes, waitSeconds, type Automation, type RefIndex, type SnapNode, type Snapshot } from "./core/automation";
 import { fillFormPlan, FILL_FORM_MAX } from "./core/fillForm";
-import { scanAll, untrustedEnvelope, wrapUntrusted, type InjectionResult } from "./core/injection";
+import { scanAll, untrustedEnvelope, wrapUntrusted } from "./core/injection";
 import { hasTextScript, viewportScript } from "./core/scripts";
 import type { Tab } from "./core/types";
 import { hostOf } from "./core/url";
@@ -221,7 +221,7 @@ async function announce(t: Target, ref: string | undefined, verb: string) {
   setAgentStep(t.tab.id, text);
   // Labs, Ask from where it asked: a dialog this step opens says which control the agent used (askDialog.ts). Shown only.
   noteAgentStepStart(t.tab, verb, node);
-  const visibleToPerson = pages.value[t.tab.id] && !pages.value[t.tab.id]!.loading;
+  const visibleToPerson = pages.value[t.tab.id] && !pages.value[t.tab.id].loading;
   await pointAt(t.wvId, { ref, label: node ? `${verb}: ${node.name || node.role}` : verb, cursor: centerOf(node?.bounds), box: node?.bounds });
   if (tuning.overlayLeadMs > 0 && visibleToPerson) await sleep(tuning.overlayLeadMs);
   return node;

@@ -29,7 +29,7 @@ export const MAIL_OFF_TEXT: Record<MailOffReason, string> = {
   personal: "Bots have no mail address here yet. In a personal workspace they get one while Mini's own message service is running; your personal copy of a team workspace has none.",
   signed_out: "Sign in to this team's portal to give bots a mail address.",
   unavailable: "Mail needs a newer Mini: this one cannot reach team messages.",
-  not_granted: "The Agent is not allowed to use team messages. Allow \"Team messages\" for the Agent in Settings › Apps to give bots an address.",
+  not_granted: "The Agent is not allowed to use team messages. Allow \"Team messages\" for the Agent in Library › Installed to give bots an address.",
 };
 
 /** The scope fields an address depends on (`CollabScope`). */
@@ -142,7 +142,7 @@ export function mailSendPolicy(o: { mode: Mode; trigger?: MailTrigger; input: Ma
     if (input.replyTo === trigger.messageId || (!input.replyTo && inThread)) return { kind: "reply", replyTo: trigger.messageId, conversation: trigger.conversation, ask: !own && trigger.results !== "free" };
   }
   if (input.replyTo && !o.known) return { kind: "refuse", reason: `replyTo must be the id of a mail this bot received.` };
-  if (o.mode === "read") return { kind: "refuse", reason: "This bot works in Read mode: it sends no mail of its own. It can only answer mail in that mail's thread." };
+  if (o.mode === "read") return { kind: "refuse", reason: "This bot may only look: it sends no mail of its own. It can only answer mail in that mail's thread." };
   return { kind: trigger || o.mode === "ask" ? "ask" : "send" };
 }
 
@@ -172,7 +172,7 @@ export async function mailReplyAllowed(kv: KvStore, botId: string, peer: Address
   const decide = (cur: RateMap | undefined): RateMap | undefined => {
     const times = live(cur?.[who], now).sort((a, b) => a - b);
     if (times.length >= MAIL_REPLIES_PER_HOUR) {
-      verdict = { allowed: false, retryAfterMs: Math.max(1, times[times.length - MAIL_REPLIES_PER_HOUR]! + HOUR_MS - now) };
+      verdict = { allowed: false, retryAfterMs: Math.max(1, times[times.length - MAIL_REPLIES_PER_HOUR] + HOUR_MS - now) };
       return undefined;
     }
     verdict = { allowed: true };
@@ -283,7 +283,7 @@ export async function updateBotMail(kv: KvStore, botId: string, messageId: strin
     const list = recordsOf(cur);
     const i = list.findIndex((r) => r.id === messageId);
     if (i < 0) return undefined;
-    out = change(list[i]!);
+    out = change(list[i]);
     return list.map((r, j) => (j === i ? out! : r));
   });
   return out;
@@ -296,7 +296,7 @@ async function moveBotMail(kv: KvStore, botId: string, messageId: string, from: 
     took = undefined;
     const list = recordsOf(cur);
     const i = list.findIndex((r) => r.id === messageId);
-    if (i < 0 || !from(list[i]!)) return undefined;
+    if (i < 0 || !from(list[i])) return undefined;
     took = list[i];
     return list.map((r, j) => (j === i ? change(r) : r));
   });

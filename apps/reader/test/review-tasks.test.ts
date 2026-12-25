@@ -73,7 +73,8 @@ function world() {
       entries.set(id, e);
       return e;
     },
-    async remove(id, o) { if (o && entries.get(id)?.seq !== o.ifSeq) throw conflict(); entries.delete(id); },
+    // As the SDK has it: what only this device keeps has no number yet, so it stands on what was there before it.
+    async remove(id, o) { const had = entries.get(id); if (o && (had?.pending ? 0 : had?.seq) !== o.ifSeq) throw conflict(); entries.delete(id); },
   };
   const id = entryId("drv_1", "drc_1");
   const go = (over: Partial<Parameters<typeof makeTask>[0]> = {}) => makeTask({ room, id, name: "Mina", find: async () => board[0] ?? null, create: async () => { board.push(`t${board.length + 1}`); return board.at(-1) ?? null; }, ...over });
@@ -117,6 +118,14 @@ describe("one task, never two", () => {
     expect(await w.go({ create })).toEqual({ is: "refused", why: OFFLINE });
     expect(create).not.toHaveBeenCalled();
     expect(w.entries.size).toBe(0);
+  });
+  it("takes a place only this device kept back on top of what was there, never a teammate's", async () => {
+    const w = world(), taken: unknown[] = [];
+    const lost: Room = { ...w.room, status: "live", get: () => undefined, update: async (id, value) => ({ id, value, by: "me", at: 1, seq: 0.5, pending: true }), remove: async (_, o) => { taken.push(o); } };
+    expect(await w.go({ room: lost })).toEqual({ is: "refused", why: OFFLINE });
+    const old: Entry = { id: w.id, value: { v: 1, state: "making", name: "Ben" }, by: "ben", at: Date.now() - MAKING_MS, seq: 7 };
+    await w.go({ room: { ...lost, get: () => old } });
+    expect(taken).toEqual([{ ifSeq: 0 }, { ifSeq: 7 }]);
   });
   it("gives the Portal's reason and the place back when the task is refused", async () => {
     const w = world(), no = (status: number, message: string) => w.go({ create: () => Promise.reject(Object.assign(new Error(message), { status })) });

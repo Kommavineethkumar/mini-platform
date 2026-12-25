@@ -2,11 +2,11 @@
 // switch on a bill that pays itself. Each payment goes there once. Bills remembers what it wrote under `spent:<bill id>`, and gives
 // Spending a key for each, so a payment is not written twice even when Mini stopped between the two.
 import type { WorkerCtx } from "@mini/sdk/worker";
-import { type Bill, byHand, type Payment, paymentsIn, problem } from "./core";
-import { currencyOf } from "./currencies";
+import { type Bill, byHand, type Payment, paymentsIn, problem, unreadable } from "./core";
+import { currencyOf } from "@mini/types/currencies";
 import { dateText, isDay } from "./days";
 import { swap, TRIES, values } from "./kv";
-import { type Cash, toDecimal } from "./money";
+import { type Cash, toDecimal } from "@mini/sdk/money";
 
 export const SPENT = "spent:";
 /** Payments remembered for one bill: over five years of a daily one. */
@@ -25,6 +25,11 @@ export function readSpent(v: unknown): Spent {
   const done = Object.entries(typeof o.done === "object" && o.done !== null ? o.done : {}).filter((e): e is [string, number] => isDay(e[0]) && typeof e[1] === "number");
   return { done: Object.fromEntries(done), before: isDay(o.before) ? o.before : "" };
 }
+const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+/** There are marks, and none of them can be read: a payment that is in Spending, or that the person took out there, would look like a new one. */
+const lost = (v: unknown): boolean => v !== undefined && v !== null && !(isObj(v) && (isObj(v.done) || (v.done === undefined && isDay(v.before))));
+/** The marks that cannot be read among good ones. Their payments count as written, and they stay. */
+const oddOf = (v: unknown): Record<string, unknown> => Object.fromEntries(Object.entries(isObj(v) && isObj(v.done) ? v.done : {}).filter(([day, amount]) => !isDay(day) || typeof amount !== "number"));
 const marksOf = async (ctx: WorkerCtx, id: string): Promise<Spent> => readSpent((await values(ctx, [SPENT + id]))[SPENT + id]);
 
 /** Marks payments as written with their amount, or with null as not written any more. */
@@ -33,9 +38,11 @@ async function mark(ctx: WorkerCtx, id: string, marks: Record<string, number | n
   const key = SPENT + id;
   for (let i = 0; i < TRIES; i++) {
     const seen = await values(ctx, [key]), { done, before } = readSpent(seen[key]);
+    if (lost(seen[key])) return;
+    const odd = Object.fromEntries(Object.entries(oddOf(seen[key])).filter(([day]) => !Object.hasOwn(marks, day))), any = Object.keys(odd).length > 0;
     const all = Object.entries({ ...done, ...marks }).filter((e): e is [string, number] => e[1] !== null).sort(([a], [b]) => (a < b ? -1 : 1)), kept = all.slice(-MARKS_MAX);
     const from = all.length > kept.length ? kept[0]?.[0] ?? "" : before;
-    if (await swap(ctx, seen, [key], kept.length || from ? { [key]: { v: 1, done: Object.fromEntries(kept), ...(from ? { before: from } : {}) } } : {}, kept.length || from ? [] : [key])) return;
+    if (await swap(ctx, seen, [key], kept.length || from || any ? { [key]: { v: 1, done: { ...Object.fromEntries(kept), ...odd }, ...(from ? { before: from } : {}) } } : {}, kept.length || from || any ? [] : [key])) return;
   }
 }
 
@@ -93,6 +100,7 @@ export async function putThere(ctx: WorkerCtx, b: Bill, cash: Cash, dates: reado
     return p;
   }) : last();
   if (!payments.length) throw problem(`“${b.name}” has no payment that is paid yet.`, "not_found");
+  if (lost((await values(ctx, [SPENT + b.id]))[SPENT + b.id])) throw unreadable(`What Bills wrote into Spending for “${b.name}”`);
   try { await takesKeys(ctx); return { dates: payments.map((p) => p.date), fresh: await write(ctx, b, cash, payments) }; } catch (e) { throw problem(whyNot(e), "conflict"); }
 }
 
@@ -150,8 +158,9 @@ export async function dueFor(ctx: WorkerCtx, bills: readonly Bill[], today: stri
   const on = bills.filter((b) => b.spend !== undefined && b.manual === undefined);
   const seen = on.length ? await values(ctx, on.map((b) => SPENT + b.id)) : {};
   return on.flatMap((bill) => {
-    const { done, before } = readSpent(seen[SPENT + bill.id]);
-    return paymentsIn(bill, bill.spend ?? today, today).filter((p) => done[p.date] === undefined && p.date >= before && p.amount > 0).map((payment) => ({ bill, payment }));
+    const stored = seen[SPENT + bill.id], { done, before } = readSpent(stored), odd = oddOf(stored);
+    if (lost(stored)) return [];
+    return paymentsIn(bill, bill.spend ?? today, today).filter((p) => done[p.date] === undefined && !Object.hasOwn(odd, p.date) && p.date >= before && p.amount > 0).map((payment) => ({ bill, payment }));
   }).sort((a, b) => (a.payment.date < b.payment.date ? -1 : 1));
 }
 

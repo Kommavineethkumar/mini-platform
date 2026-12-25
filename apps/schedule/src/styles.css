@@ -4,7 +4,6 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 
 .schedule-app { display: flex; flex-direction: column; height: 100%; min-width: 0; background: var(--ground); color: var(--ink); font-size: var(--fs-body); }
 .schedule-app .grow { flex: 1; }
-.schedule-app .boot { display: flex; align-items: center; gap: var(--sp-2); margin: var(--sp-6); color: var(--muted); max-width: 460px; }
 
 /* The four kinds. Each is also said with an icon and a word, never by colour alone. */
 .schedule-app .meeting { --k: var(--progress); --k-wash: var(--progress-wash); --k-ink: var(--progress-ink); }
@@ -25,7 +24,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .schedule-app .bar-search .kbd { pointer-events: none; }
 @container sched-app (max-width: 1060px) {
   .schedule-app .bar { column-gap: var(--sp-15); }
-  .schedule-app .bar .new-ev { position: relative; padding: 0; width: var(--hit-sm); }
+  .schedule-app .bar .new-ev { position: relative; padding: 0; width: var(--hit); }
   .schedule-app .bar .new-ev-t { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 }
 /* Narrower still: the dates and the views come first, and Search takes the line under them with the buttons at its end, so none of
@@ -35,16 +34,26 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
   .schedule-app .bar-search { order: 2; flex: 1 1 0; max-width: none; }
   .schedule-app .bar > .bar-search ~ :not(.mini-seg) { order: 2; }
 }
-/* On a phone the "/" key is not there to press, and the word needs its room. */
-@container sched-app (max-width: 420px) { .schedule-app .bar-search .kbd { display: none; } .schedule-app .bar-search .inp { padding-right: var(--sp-25); } }
+/* On a phone the "/" key is not there to press, and the word needs its room. The views begin where the lines above and under them do. */
+@container sched-app (max-width: 420px) { .schedule-app .bar > .grow { display: none; } .schedule-app .bar-search .kbd { display: none; } .schedule-app .bar-search .inp { padding-right: var(--sp-25); } }
+/* The smallest phones: with three or more people here their faces left Search one letter wide. The team button beside them names everyone. */
+@container sched-app (max-width: 360px) { .schedule-app .bar > .presence-stack:has(> li:nth-child(3)) { display: none; } }
 /* The smallest phones: the week's number alone took a whole line. */
 @container sched-app (max-width: 340px) { .schedule-app .bar > .range + :not(.grow) { position: absolute; clip-path: inset(50%); } }
+/* Larger text: the week's number gives its room to New event, which was left alone on a second line. 81.6em is 1060px at the usual size. */
+@container sched-app (min-width: 1060.02px) and (max-width: 81.6em) { .schedule-app .bar > .range + :not(.grow) { position: absolute; clip-path: inset(50%); } }
 .schedule-app .bar .group { display: inline-flex; align-items: center; gap: var(--sp-05); }
 .schedule-app .range { margin: 0 var(--sp-1); font: inherit; font-size: var(--fs-head); font-weight: var(--fw-semibold); line-height: var(--lh-tight); letter-spacing: var(--track-head); min-width: 0; text-wrap: balance; text-align: start; }
 /* The days on screen are a button: a press goes to any date. It lines up as the plain title did. */
 .schedule-app .range button { display: inline-flex; align-items: center; gap: var(--sp-1); margin: 0 calc(-1 * var(--sp-1)); padding: 0 var(--sp-1); border: 0; border-radius: var(--r-sm); background: none; color: inherit; font: inherit; letter-spacing: inherit; text-align: inherit; cursor: pointer; }
 .schedule-app .range button:hover, .schedule-app .range button[aria-expanded="true"] { background: var(--hover); }
 .schedule-app .range svg { flex: none; color: var(--muted); }
+/* On a phone the dates stand on the line of the arrows, with Today beside them. The week's number is then said to a screen reader only: it took a line of its own. */
+@container sched-app (max-width: 420px) {
+  .schedule-app .bar { column-gap: var(--sp-1); }
+  .schedule-app .range { font-size: var(--fs-lg); }
+  .schedule-app .bar:has(> .group > .btn) > .range + :not(.grow) { position: absolute; clip-path: inset(50%); }
+}
 .go-to-date { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-2); }
 .schedule-app .notice { flex: none; }
 .schedule-app p.hint { flex: none; margin: 0; padding: var(--sp-2) var(--sp-35); color: var(--muted); font-size: var(--fs-sm); }
@@ -79,6 +88,17 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .schedule-app .elsewhere-when { font-variant-numeric: tabular-nums; }
 .schedule-app .elsewhere .mini-chip-t { display: inline-flex; align-items: baseline; gap: var(--sp-15); }
 .schedule-app .elsewhere .t { max-width: 28ch; }
+/* What else the box answers, under it while it has the keyboard and nothing is typed. */
+.schedule-app .bar-search { position: relative; }
+.schedule-app .ask-hint { display: none; position: absolute; z-index: calc(var(--z-dialog-scrim) - 1); top: calc(100% + var(--sp-1)); left: 0; width: max-content; margin: 0; padding: var(--sp-1) var(--sp-25); border-radius: var(--r-pill); background: var(--pop); color: var(--muted); font-size: var(--fs-sm); box-shadow: var(--pop-shadow); pointer-events: none; }
+.schedule-app .bar-search:focus-within .ask-hint { display: block; }
+/* The answer to "thursday afternoon" in the search box (FreeAnswer.tsx). */
+.schedule-app :is(.free-says, .free-more) { margin: 0; }
+.schedule-app .free-when { font-weight: var(--fw-semibold); }
+.schedule-app .free-answer .free-foot { flex: 1 1 60%; display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); }
+@container sched-app (max-width: 640px) { .schedule-app .free-answer .free-foot { flex-basis: 100%; } }
+.schedule-app .free-answer .free-more { min-width: 0; color: var(--muted); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.schedule-app .free-answer .free-note { flex-basis: 100%; }
 
 /* ---------------------------------------------------------------- grid */
 .schedule-app .grid { position: relative; flex: 1; display: flex; flex-direction: column; min-height: 0; --gutter: calc(58px * max(1, var(--text-scale, 1))); }
@@ -93,6 +113,8 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .schedule-app .day-head.today { color: var(--ink); }
 .schedule-app .day-head .day-count { align-self: baseline; min-width: 18px; padding: 0 var(--sp-1); border-radius: var(--r-pill); background: var(--hair); color: var(--muted); font-size: var(--fs-micro); font-variant-numeric: tabular-nums; text-align: center; letter-spacing: 0; }
 .schedule-app .grid-scroll { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scroll-padding-bottom: var(--sp-6); isolation: isolate; }
+/* A stop for the keyboard only while no event is there to be one: the arrows then go through the hours. */
+.schedule-app .grid-scroll:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .schedule-app .grid-body { position: relative; display: flex; }
 .schedule-app .hour { position: absolute; right: 8px; transform: translateY(-50%); color: var(--muted); font-size: var(--fs-micro); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .schedule-app .cols { flex: 1; min-width: 0; display: grid; }
@@ -124,6 +146,8 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .schedule-app .ev.live .ev-body { box-shadow: inset 0 0 0 var(--bw-md) var(--k); }
 .schedule-app .ev.dragging { z-index: 4; }
 .schedule-app .ev.dragging .ev-body { box-shadow: var(--pop-shadow); cursor: grabbing; }
+.schedule-app .drag-time { position: absolute; top: calc(100% + var(--sp-05)); left: 1px; padding: 1px var(--sp-15); border-radius: var(--r-sm); background: var(--ink); color: var(--ground); font-size: var(--fs-micro); font-variant-numeric: tabular-nums; white-space: nowrap; pointer-events: none; }
+.schedule-app .ev:has(> .drag-time) .ev-time { display: none; }
 .schedule-app .ev.from-before .ev-body { border-top-left-radius: 0; border-top-right-radius: 0; }
 .schedule-app .ev.runs-on .ev-body { border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
 /* Three at the same hour leave each about 40px: the title takes it, and the marks wait for a wider day (they are in the tooltip and the event). */
@@ -187,6 +211,8 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 
 /* ---------------------------------------------------------------- agenda */
 .schedule-app .agenda { flex: 1; min-height: 0; overflow-y: auto; padding: var(--sp-1) var(--sp-35) var(--sp-5); }
+/* An empty week stands in the middle of the room it has. */
+.schedule-app .agenda:has(> .mini-empty-panel:only-child) { display: flex; flex-direction: column; }
 .schedule-app .agenda-free { display: inline-block; margin: var(--sp-05) 0 var(--sp-15); padding: 0 var(--sp-2); font-size: var(--fs-sm); border: 1px solid var(--hair); border-radius: var(--r-pill); font-weight: var(--fw-regular); color: var(--muted); }
 .schedule-app .agenda-day h2 { margin: var(--sp-35) 0 var(--sp-1); font: inherit; font-size: var(--fs-meta); font-weight: var(--fw-semibold); color: var(--muted); }
 .schedule-app .agenda-day ul { margin: 0; padding: 0; list-style: none; }
@@ -208,17 +234,32 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 
 /* ---------------------------------------------------------------- dialog (rendered inside .schedule-app) */
 .event-form { display: flex; flex-direction: column; gap: var(--sp-3); }
+/* The day and time the title says (TitleTime.tsx), close under it. With nothing to offer it takes no room, and the form's gap is given back. */
+.event-form .title-time { margin-top: calc(-1 * var(--sp-15)); }
+.event-form .title-time:empty { margin-top: 0; margin-bottom: calc(-1 * var(--sp-3)); }
+.event-form .title-time .btn { max-width: 100%; }
 .event-form .kind-row { display: flex; flex-direction: column; gap: var(--sp-1); }
 .event-form .kind-row > .mini-seg { align-self: flex-start; max-width: 100%; }
+/* Choices too wide for one row (a narrow window, large text) stand in two, all of them in sight. The kit's sliding mark knows one row
+   only, so the chosen one draws its own. */
+.event-form .kind-row { container: event-kind / inline-size; font-size: var(--fs-sm); }
+@container event-kind (max-width: 25em) {
+  .event-form .kind-row > .mini-seg { align-self: stretch; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .event-form .kind-row > .mini-seg > .thumb { display: none; }
+  .event-form .kind-row > .mini-seg > button { white-space: normal; }
+  .event-form .kind-row > .mini-seg > [aria-checked="true"] { background: var(--c-thumb-c, var(--raised)); box-shadow: var(--c-thumb-sh, var(--pill-shadow)); }
+  :root.dark:not([data-look]) .event-form .kind-row > .mini-seg > [aria-checked="true"] { background-image: linear-gradient(color-mix(in srgb, var(--ink) 16%, transparent) 0 100%); }
+}
 .event-form .lbl { color: var(--ink); font-size: var(--fs-sm); }
 .kind-item { display: inline-flex; align-items: center; gap: 5px; }
 .event-form .when-row { display: grid; grid-template-columns: 1.3fr 1fr 1fr; gap: var(--sp-2); align-items: start; }
 .event-form .when-row.whole { grid-template-columns: 1fr 1fr; }
-.event-form .repeat-row { display: grid; grid-template-columns: 1.3fr 1fr; gap: var(--sp-2); align-items: start; }
 .event-form .repeat-row .unit { color: var(--muted); font-size: var(--fs-sm); pointer-events: none; padding-right: var(--sp-1); }
 .known .when-said { margin: 0; color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
 .event-form .when-said { margin: -6px 0 0; color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
 .event-form .kind-row .when-said { margin: 0; }
+/* Who can be added, close under the People field (teammates.tsx). */
+.event-form .people-here { min-width: 0; margin: 0; padding: 0; border: 0; display: flex; flex-wrap: wrap; gap: var(--sp-05); margin-top: calc(-1 * var(--sp-15)); }
 /* What the person already has then, under the times. With nothing to say it takes no room, and the form's gap is given back. */
 .event-form .same-time { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--sp-05) var(--sp-2); margin-top: calc(-1 * var(--sp-15)); color: var(--warn-ink); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
 .event-form .same-time > :first-child { display: flex; gap: var(--sp-15); margin: 0; min-width: 0; overflow-wrap: anywhere; }
@@ -241,16 +282,18 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .several .sv-rows { display: flex; flex-direction: column; gap: var(--sp-3); margin: 0; padding: 0; list-style: none; }
 .several .sv-row { display: flex; align-items: flex-start; gap: var(--sp-2); }
 .several .sv-row > :first-child { flex: none; padding-top: var(--sp-15); }
+/* Read, not edited: the row is its own words, and a press anywhere on them ticks it. */
+.several .sv-row[data-off] > :first-child { flex: 1; min-width: 0; padding-block: var(--sp-05); }
+.several .sv-ti { overflow-wrap: anywhere; }
 .several .sv-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-05); }
 .several .sv-fields { display: flex; flex-wrap: wrap; gap: var(--sp-15); }
 .several .sv-title { flex: 1 1 200px; min-width: 0; }
-.several .sv-date { flex: 0 0 150px; }
+.several .sv-date { flex: 0 0 calc(150px * var(--text-scale, 1)); }
 .several .sv-fields:has(.sv-to) .sv-title { flex-basis: 140px; }
 .several .sv-to { align-self: center; color: var(--muted); }
-.several .sv-time { flex: 0 0 104px; }
+.several .sv-time { flex: 0 0 calc(104px * var(--text-scale, 1)); }
 .several .sv-line { margin: 0; color: var(--muted); font-size: var(--fs-sm); overflow-wrap: anywhere; }
 .several .sv-line.bad { color: var(--danger-ink); }
-.several .sv-row[data-off] .inp { color: var(--muted); }
 .audience { display: inline-flex; align-items: center; gap: 5px; }
 .mini-dialog .confirm { flex: 1; color: var(--muted); font-size: var(--fs-sm); }
 .mini-dialog .grow { flex: 1; }
@@ -273,6 +316,10 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .schedule-app .show-row { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-15); padding: 5px var(--sp-25); border-bottom: 1px solid var(--hair); }
 /* The portfolio row is a fieldset; drop the browser's fieldset margin, minimum width and frame so it looks like the other show rows. */
 .schedule-app fieldset.portfolio-schedule { margin: 0; min-inline-size: 0; border-width: 0 0 1px; }
+/* What it says takes the room that is left, with Hide at the end of its line at every width. */
+.schedule-app .portfolio-schedule > .grow { display: none; }
+.schedule-app .portfolio-schedule > [role="status"] { flex: 1 1 12em; min-width: 0; color: var(--muted); font-size: var(--fs-sm); }
+.schedule-app .portfolio-schedule > .ib { margin-inline-start: auto; }
 
 /* The header's More (⋯) carries a small dot while a source it shows is not available here; the words are in the menu. */
 .schedule-app .more-wrap { position: relative; display: inline-flex; }
@@ -288,6 +335,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
   .schedule-app .join-alt { opacity: 1; }
 }
 .schedule-app .ov-body:focus-visible, .schedule-app .ov-chip:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.schedule-app .allday-cell .ov-chip:focus-visible { outline-offset: 0; } /* The last day ends where the pane does. */
 
 .schedule-app .grid-allday { flex: none; display: flex; border-bottom: 1px solid var(--hair); background: var(--ground); }
 /* Many whole days scroll in themselves, a row cut to show there is more, so the hours keep their room. */
@@ -380,7 +428,11 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .turns-away svg { flex: none; align-self: center; }
 
 .schedule-app .ov-chip { display: flex; align-items: center; gap: var(--sp-1); min-width: 0; padding: var(--sp-05) var(--sp-15); border: 1px dashed var(--muted); border-radius: var(--r-sm); background: transparent; color: var(--ink); font: inherit; font-size: var(--fs-micro); text-align: left; cursor: pointer; }
-.schedule-app .portfolio-milestone { display: block; cursor: default; overflow-wrap: anywhere; }
+/* A shared milestone: what it is, and under it whose. Whole in the tooltip, so a long one does not push the hours away. */
+.schedule-app .portfolio-milestone { align-items: flex-start; cursor: default; }
+.schedule-app .portfolio-milestone > svg { flex: none; margin-top: var(--icon-top-12); }
+.schedule-app .ms-words { display: flex; flex: 1; flex-direction: column-reverse; min-width: 0; }
+.schedule-app .ms-from { color: var(--muted); }
 .schedule-app .ov-chip .t, .schedule-app .ov-body .t { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .schedule-app .ev.ov { z-index: 1; }
 .schedule-app .ev.ov .ov-body { display: flex; flex-direction: column; gap: 1px; box-sizing: border-box; width: 100%; height: 100%; min-width: 0; padding: 3px var(--sp-15); overflow: hidden; border: 1px dashed var(--muted); border-radius: var(--r-sm); background: color-mix(in srgb, var(--ground) 80%, transparent); color: var(--ink); font: inherit; font-size: var(--fs-sm); text-align: left; cursor: pointer; }
@@ -392,7 +444,14 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .schedule-app .row.ov .row-who { max-width: 40%; text-align: right; }
 
 /* ---------------------------------------------------------------- dialog: repeat and live rows */
-.event-form .repeat-row { display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-2); align-items: start; }
+/* Side by side while each has room for its words, at any text size; else one under the other. */
+.event-form .repeat-row { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, max(9em, 40%)), 1fr)); gap: var(--sp-2); align-items: start; }
+/* The weekdays of a weekly event: seven equal days, as in the kit's snooze picker. */
+.event-form .on-days { display: flex; flex-direction: column; gap: var(--sp-1); }
+.event-form .on-days > [role="group"] { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: var(--sp-05); }
+.event-form .on-days .btn { min-width: 0; padding: 0; }
+.event-form .on-days .btn[aria-pressed="true"] { font-weight: var(--fw-semibold); }
+.event-form .on-days .btn[aria-pressed="false"] { color: var(--muted); }
 .event-form .live-row { padding: var(--sp-05) 0; }
 .event-form .shared-agenda-notes {
   max-block-size: 10rem;
@@ -558,8 +617,6 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
   .event-form .when-row > :first-child { grid-column: 1 / -1; }
   /* The four kinds fit side by side by their words alone. */
   .event-form .kind-row .mini-seg .kind-item svg { display: none; }
-  /* A repeat and its number still stand side by side on a phone; on the smallest they stack. */
-  .event-form .repeat-row { grid-template-columns: 1fr 1fr; }
   /* The River in a pane: the tasks and free list sit above the river, and the banks pull in less. */
   .schedule-app .river-view { grid-template-columns: 1fr; grid-template-rows: auto 1fr auto; }
   .schedule-app .river-side { grid-row: auto; max-height: 38vh; border-right: 0; border-bottom: 1px solid var(--hair); }
@@ -577,8 +634,6 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
   :where(:root[data-look]:not([data-contrast="more"])) .schedule-app .river-task-open:hover { background: var(--sel); }
   :where(:root[data-look]:not([data-contrast="more"])) .schedule-app .ev.ov .ov-body:hover { background: color-mix(in srgb, var(--ink) 6%, var(--ground)); }
 }
-
-@media (max-width: 359px) { .event-form .repeat-row { grid-template-columns: 1fr; } }
 
 /* ---------------------------------------------------------------- a finger instead of a mouse */
 /* The app's own small presses grow to the kit's touch height; what stands in the hours keeps the height its time gives it. */
@@ -599,6 +654,10 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .who-failed { flex-direction: row; flex-wrap: wrap; align-items: center; }
 .who-answers { display: flex; flex-wrap: wrap; gap: var(--sp-15); }
 .who-say { margin: 0; color: var(--muted); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.late { display: flex; flex-direction: column; gap: var(--sp-1); align-items: flex-start; }
+/* On the card of an event that is on: beside how long is left while it is one press, a line of its own once it says or asks something. */
+.schedule-app .card-foot > .late:has(> .who-say, > .late-ask, > :not(.sr-only, .late-act)) { flex: 1 0 100%; order: 1; }
+.late-ask { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); }
 .who-list { display: flex; flex-direction: column; gap: var(--sp-15); }
 /* The group's name on the left like a rail, its people wrapping beside it. */
 .who-group { display: grid; grid-template-columns: 9em minmax(0, 1fr); align-items: baseline; gap: var(--sp-1) var(--sp-2); font-size: var(--fs-sm); }
@@ -705,7 +764,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .away-list ul { padding: 0; list-style: none; }
 .away-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-1) var(--sp-3); padding: var(--sp-2) 0; }
 .away-row + .away-row { border-top: 1px solid var(--hair-0); }
-.away-words { display: flex; flex: 1 1 14em; flex-direction: column; min-width: 0; }
+.away-col { display: flex; flex: 1 1 14em; flex-direction: column; min-width: 0; }
 .away-title { overflow-wrap: anywhere; }
 .away-acts { display: flex; flex-wrap: wrap; gap: var(--sp-1); }
 .away-done > .mini-disc-head { width: calc(100% + 2 * var(--sp-2)); margin-inline: calc(-1 * var(--sp-2)); }

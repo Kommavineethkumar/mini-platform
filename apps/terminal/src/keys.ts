@@ -4,7 +4,7 @@ import type { OsKind } from "./settings";
 export type Shortcut =
   | "copy" | "paste" | "find" | "clear" | "zoomIn" | "zoomOut" | "zoomReset" | "askAgent" | "findNext" | "findPrev" | "history"
   | "newTab" | "splitRight" | "splitDown" | "fillPane" | "reopenTab" | "closePane" | "nextPane" | "prevPane" | "nextTab" | "prevTab"
-  | "prevPrompt" | "nextPrompt" | "commands" | "sayIt" | "runAgain" | "chatView" | "broadcast" | "export" | "snippets" | "scripts" | "focusLeft" | "focusRight" | "focusUp" | "focusDown" | "leave"
+  | "prevPrompt" | "nextPrompt" | "commands" | "sayIt" | "runAgain" | "overview" | "chatView" | "broadcast" | "export" | "snippets" | "scripts" | "focusLeft" | "focusRight" | "focusUp" | "focusDown" | "leave"
   | `tab${1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9}`;
 
 export interface KeyLike { type?: string; key: string; metaKey: boolean; ctrlKey: boolean; shiftKey: boolean; altKey: boolean }
@@ -18,7 +18,7 @@ export function shortcutLabel(sc: Shortcut, os: OsKind): string {
     prevPrompt: ["⌘↑", "Ctrl+Shift+↑"], nextPrompt: ["⌘↓", "Ctrl+Shift+↓"], broadcast: ["⌘⇧B", "Ctrl+Shift+B"], export: ["⌘⇧S", "Ctrl+Shift+S"],
     snippets: ["⌘⇧P", "Ctrl+Shift+P"], history: ["Ctrl+Alt+R", "Ctrl+Alt+R"], find: ["⌘F", "Ctrl+Shift+F"], clear: ["⌘K", "Ctrl+Shift+K"],
     commands: ["⌘⇧O", "Ctrl+Shift+O"], sayIt: ["⌘⇧I", "Ctrl+Shift+I"], askAgent: ["⌘⇧A", "Ctrl+Shift+A"], chatView: ["⌘⇧M", "Ctrl+Shift+M"], leave: ["⌘⇧X", "Ctrl+Shift+X"],
-    runAgain: ["⌘⇧Y", "Ctrl+Shift+Y"], scripts: ["⌘⇧J", "Ctrl+Shift+J"],
+    runAgain: ["⌘⇧Y", "Ctrl+Shift+Y"], scripts: ["⌘⇧J", "Ctrl+Shift+J"], overview: ["⌘⇧R", "Ctrl+Shift+R"],
   };
   const v = L[sc];
   return v ? v[m ? 0 : 1] : "";
@@ -36,10 +36,10 @@ export const pasteChord = (e: KeyLike, os: OsKind): boolean =>
  * belongs to the shell (Ctrl+F forward-char, Ctrl+K kill-line, Ctrl+C interrupt).
  * `hasSelection` makes Copy a shortcut only when there is something to copy; without it Ctrl+Shift+C does nothing special.
  * On Windows plain Ctrl+C also copies while text is selected, as Windows Terminal does; with nothing selected it still stops the program.
- * `commandList` (Labs, Commands in this session), `sayIt` (Labs, Say what you want done) and `scripts` (Labs, Run a project's scripts)
- * add their shortcuts; without them those chords mean nothing here.
+ * `commandList` (Labs, Commands in this session), `sayIt` (Labs, Say what you want done), `scripts` (Labs, Run a project's scripts)
+ * and `atWork` (Labs, Sessions by what they are doing) add their shortcuts; without them those chords mean nothing here.
  */
-export function shortcutFor(e: KeyLike, os: OsKind, hasSelection: boolean, commandList = false, sayIt = false, scripts = false): Shortcut | null {
+export function shortcutFor(e: KeyLike, os: OsKind, hasSelection: boolean, commandList = false, sayIt = false, scripts = false, atWork = false): Shortcut | null {
   if (e.type && e.type !== "keydown") return null;
   const k = e.key.toLowerCase();
   // Command history is Ctrl+Alt+R on every OS: plain Ctrl+R must stay the shell's own reverse search, and ⌘R reloads the view.
@@ -47,7 +47,7 @@ export function shortcutFor(e: KeyLike, os: OsKind, hasSelection: boolean, comma
   if (e.ctrlKey && e.altKey && !e.metaKey && !e.shiftKey && k === "r") return "history";
   // Move between split panes by direction: Cmd+Option+arrows on macOS, Alt+Shift+arrows elsewhere.
   const arrows: Record<string, Shortcut> = { arrowleft: "focusLeft", arrowright: "focusRight", arrowup: "focusUp", arrowdown: "focusDown" };
-  if (arrows[k] && (os === "mac" ? e.metaKey && e.altKey && !e.ctrlKey && !e.shiftKey : e.altKey && e.shiftKey && !e.ctrlKey && !e.metaKey)) return arrows[k]!;
+  if (arrows[k] && (os === "mac" ? e.metaKey && e.altKey && !e.ctrlKey && !e.shiftKey : e.altKey && e.shiftKey && !e.ctrlKey && !e.metaKey)) return arrows[k];
   if (e.altKey) return null;
   // Ctrl+PageDown / Ctrl+PageUp switch tabs off macOS (as in browsers and most terminals); the shell has no use for them.
   if (os !== "mac" && e.ctrlKey && !e.shiftKey && !e.metaKey && (k === "pagedown" || k === "pageup")) return k === "pagedown" ? "nextTab" : "prevTab";
@@ -60,6 +60,7 @@ export function shortcutFor(e: KeyLike, os: OsKind, hasSelection: boolean, comma
   if (scripts && k === "j" && e.shiftKey) return "scripts";
   if (k === "y" && e.shiftKey) return "runAgain"; // the key that does something once more in many apps
   if (sayIt && k === "i" && e.shiftKey) return "sayIt";
+  if (atWork && k === "r" && e.shiftKey) return "overview"; // all that is running
   if (os === "mac" && shift) {
     if (k === "a") return "askAgent";
     if (k === "g") return "findPrev";

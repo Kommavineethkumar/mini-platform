@@ -1,0 +1,221 @@
+// What a QR code can be for, and the exact text each kind puts in it, escaped the way phones read it. Pure.
+
+export const KINDS = ["text", "wifi", "contact", "phone", "email", "sms", "upi"] as const;
+export type Kind = (typeof KINDS)[number];
+export const KIND_WORDS: Record<Kind, string> = { text: "Link or text", wifi: "Wi-Fi", contact: "Contact card", phone: "Phone number", email: "Email", sms: "Text message", upi: "UPI payment" };
+export const KIND_ICONS: Record<Kind, string> = { text: "link", wifi: "globe", contact: "user", phone: "phone", email: "mail", sms: "chat", upi: "bag" };
+
+export const SECURITIES = ["wpa", "wep", "none"] as const;
+export type Security = (typeof SECURITIES)[number];
+
+/** What a person fills in. Each kind uses a few of them; all are optional here, and `contentOf` says what is missing. */
+export interface Fields {
+  text?: string;
+  network?: string; password?: string; security?: Security;
+  person?: string; company?: string; phone?: string; email?: string; website?: string;
+  subject?: string; message?: string;
+  upi?: string; payee?: string; amount?: string; note?: string;
+}
+type TextField = Exclude<keyof Fields, "security">;
+const USED: Record<Kind, readonly TextField[]> = {
+  text: ["text"], wifi: ["network", "password"], contact: ["person", "phone", "email", "company", "website"], phone: ["phone"],
+  email: ["email", "subject", "message"], sms: ["phone", "message"], upi: ["upi", "payee", "amount", "note"],
+};
+
+/** The most a code holds, in bytes: what the kit's encoder can draw, which phones still read from a screen. */
+export const MAX_BYTES = 271;
+export const NAME_MAX = 80;
+export const CODES_MAX = 500;
+
+export interface Problem { code: string; message: string }
+export const problem = (message: string, code = "invalid_input"): Problem => ({ code, message });
+
+const line = (v: string | undefined) => (v ?? "").replace(/[\r\n]+/g, " ").trim();
+const bytes = (s: string) => new TextEncoder().encode(s).length;
+const uri = encodeURIComponent;
+
+/** The fields a kind uses, as text, without the ones left empty. A password keeps its spaces: they are part of it. */
+export function fieldsFor(kind: Kind, given: Fields): Fields {
+  const out: Fields = {};
+  for (const k of USED[kind]) {
+    const v = given[k];
+    if (typeof v !== "string") continue;
+    const clean = k === "password" ? v : k === "message" || k === "text" ? v.trim() : line(v);
+    if (clean) out[k] = clean;
+  }
+  if (kind === "wifi") {
+    out.security = SECURITIES.find((s) => s === given.security) ?? "wpa";
+    if (out.security === "none") delete out.password;
+  }
+  return out;
+}
+
+/** A number a phone can dial. */
+function dial(v: string | undefined): string {
+  const raw = line(v);
+  if (!raw) throw problem("Enter a phone number.");
+  const kept = raw.replace(/[\s().\-/]/g, "");
+  if (!/^\+?[\d*#]{2,20}$/.test(kept)) throw problem("Enter the phone number in digits, like +44 20 7946 0958.");
+  return kept;
+}
+function address(v: string | undefined): string {
+  const raw = line(v);
+  if (!raw) throw problem("Enter an email address.");
+  if (!/^[^\s@,;:<>"]+@[^\s@,;:<>"/?&]+\.[^\s@,;:<>"/?&.]+$/.test(raw)) throw problem("Enter a full email address, like ana@example.com.");
+  return raw;
+}
+const mailbox = (a: string) => a.split("@").map(uri).join("@");
+
+/** "1,25,000" and "99.5" as "125000.00" and "99.50". Rupees and paise, nothing else. */
+export function rupees(v: string): string {
+  const raw = v.replace(/^₹\s*/, "").trim(), plain = /^\d{1,3}(,\d{2,3})*,\d{3}(\.\d{1,2})?$/.test(raw) ? raw.replace(/,/g, "") : raw;
+  if (!/^\d{1,8}(\.\d{1,2})?$/.test(plain) || Number(plain) === 0) throw problem("Enter the amount in rupees, like 250 or 99.50.");
+  const [whole = "0", part = ""] = plain.split(".");
+  return `${Number(whole)}.${part.padEnd(2, "0")}`;
+}
+
+const wifiText = (v: string) => v.replace(/[\\;,":]/g, "\\$&");
+const cardText = (v: string) => v.replace(/[\\;,]/g, "\\$&");
+
+function wifi(f: Fields): string {
+  if (!f.network) throw problem("Enter the name of the Wi-Fi network.");
+  if (bytes(f.network) > 32) throw problem("A Wi-Fi name is at most 32 characters. Check the name.");
+  if (f.security === "none") return `WIFI:T:nopass;S:${wifiText(f.network)};;`;
+  const password = f.password ?? "";
+  if (!password) throw problem("Enter the Wi-Fi password, or choose “No password”.");
+  if (/[\r\n]/.test(password)) throw problem("The Wi-Fi password has a line break in it. Enter it on one line.");
+  if (f.security === "wpa" && !/^(.{8,63}|[\da-f]{64})$/i.test(password)) throw problem("This kind of Wi-Fi password has 8 to 63 characters. Check the password.");
+  return `WIFI:T:${f.security === "wep" ? "WEP" : "WPA"};S:${wifiText(f.network)};P:${wifiText(password)};;`;
+}
+
+function contact(f: Fields): string {
+  if (!f.person) throw problem("Enter the person's name.");
+  if (!f.phone && !f.email && !f.website && !f.company) throw problem("Add a phone number, an email address, a company or a website.");
+  // The whole name goes in one part: which word is the family name differs from place to place, so it is not guessed.
+  return ["BEGIN:VCARD", "VERSION:3.0", `N:;${cardText(f.person)};;;`, `FN:${cardText(f.person)}`,
+    f.company && `ORG:${cardText(f.company)}`, f.phone && `TEL:${dial(f.phone)}`, f.email && `EMAIL:${address(f.email)}`, f.website && `URL:${asLink(f.website) ?? f.website}`,
+    "END:VCARD"].filter(Boolean).join("\r\n");
+}
+
+function query(parts: Record<string, string | undefined>): string {
+  const all = Object.entries(parts).flatMap(([k, v]) => (v ? [`${k}=${uri(v)}`] : []));
+  return all.length ? `?${all.join("&")}` : "";
+}
+
+function upi(f: Fields): string {
+  if (!f.upi) throw problem("Enter the UPI ID that gets the money.");
+  if (!/^[a-z0-9._-]{2,256}@[a-z][a-z0-9.-]{1,64}$/i.test(f.upi)) throw problem("Enter a full UPI ID, like asha@okbank.");
+  if (!f.payee) throw problem("Enter the name of who gets the money.");
+  const amount = f.amount ? rupees(f.amount) : undefined;
+  return `upi://pay?pa=${f.upi}&pn=${uri(f.payee)}${amount ? `&am=${amount}` : ""}&cu=INR${f.note ? `&tn=${uri(f.note)}` : ""}`;
+}
+
+/** The text a code of this kind holds. Throws a plain sentence when something is missing, wrong or too long. */
+export function contentOf(kind: Kind, given: Fields): string {
+  const f = fieldsFor(kind, given), text = build(kind, f), over = bytes(text) - MAX_BYTES;
+  if (over > 0) throw problem(`That is too long for one QR code. Shorten it by about ${tooMany(text)} characters${kind === "text" ? ", or put it online and use its link" : ""}.`, "too_long");
+  return text;
+}
+/** How many characters stand past what fits. */
+function tooMany(text: string): number {
+  let size = 0, over = 0;
+  for (const c of text) { size += bytes(c); if (size > MAX_BYTES) over++; }
+  return over;
+}
+function build(kind: Kind, f: Fields): string {
+  switch (kind) {
+    case "wifi": return wifi(f);
+    case "contact": return contact(f);
+    case "phone": return `tel:${dial(f.phone).replace(/#/g, "%23")}`;
+    case "email": return `mailto:${mailbox(address(f.email))}${query({ subject: f.subject, body: f.message?.replace(/\r?\n/g, "\r\n") })}`;
+    case "sms": return `SMSTO:${dial(f.phone)}:${f.message ?? ""}`;
+    case "upi": return upi(f);
+    default:
+      if (!f.text) throw problem("Enter a link or some text.");
+      return f.text;
+  }
+}
+
+/** What the view was opened with to make a code of: some text, or a link or text that another app sent. */
+export function givenText(params: unknown): string {
+  const p = params as { text?: unknown; intent?: unknown; data?: { url?: unknown; text?: unknown } | null } | null | undefined;
+  const t = p?.intent === "share.url" ? p.data?.url : p?.intent === "share.text" ? p.data?.text : p?.text;
+  return typeof t === "string" ? t.trim() : "";
+}
+
+/** Whether the fields still have nothing in them, so nothing is wrong yet either. */
+export const isBlank = (kind: Kind, f: Fields): boolean => USED[kind].every((k) => !f[k]?.trim());
+
+/** "example.com/menu" with https:// in front, or null when it is no bare web address. Phones open a link only when it starts so. */
+export function asLink(text: string): string | null {
+  const t = text.trim();
+  return /^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,24}(?:[/?#]\S*)?$/i.test(t) ? `https://${t}` : null;
+}
+
+/** One muted line about a code. A Wi-Fi password is never in it. */
+export function detailOf(kind: Kind, f: Fields): string {
+  const cut = (s: string | undefined, n = 80) => { const all = [...line(s)]; return all.length > n ? `${all.slice(0, n - 1).join("")}…` : all.join(""); };
+  switch (kind) {
+    case "wifi": return `Wi-Fi · ${cut(f.network)}`;
+    case "contact": return `Contact · ${cut(f.phone ?? f.email ?? f.company ?? f.website)}`;
+    case "phone": return `Phone · ${cut(f.phone)}`;
+    case "email": return `Email · ${cut(f.email)}`;
+    case "sms": return `Text message · ${cut(f.phone)}`;
+    case "upi": return `UPI payment · ${cut(f.upi)}${f.amount ? ` · ₹${rupees(f.amount).replace(/\.00$/, "")}` : ""}`;
+    default: return /^https?:\/\//i.test(f.text ?? "") ? `Link · ${cut(f.text?.replace(/^https?:\/\//i, ""))}` : `Text · ${cut(f.text)}`;
+  }
+}
+/** A name to begin with, when the code is saved. */
+export function nameFor(kind: Kind, f: Fields): string {
+  const text = line(f.text), host = /^https?:\/\/([^/?#\s]+)/i.exec(text)?.[1];
+  const best = { wifi: `Wi-Fi ${line(f.network)}`, contact: f.person, phone: f.phone, email: f.email, sms: `Text ${line(f.phone)}`, upi: `Pay ${line(f.payee)}`, text: host ?? text }[kind];
+  return [...line(best)].slice(0, 40).join("").trim();
+}
+
+// ---------------------------------------------------------------- saved codes
+
+export interface Code { v: 1; id: string; name: string; kind: Kind; fields: Fields; made: number }
+export interface CodeRow { id: string; name: string; kind: Kind; detail: string }
+
+export function newCode(id: string, name: unknown, kind: Kind, given: Fields, made: number): Code {
+  contentOf(kind, given);
+  const fields = fieldsFor(kind, given), chosen = typeof name === "string" ? line(name) : "";
+  if ([...chosen].length > NAME_MAX) throw problem(`Use a name of at most ${NAME_MAX} characters.`);
+  return { v: 1, id, name: chosen || nameFor(kind, fields), kind, fields, made };
+}
+
+/** A stored value as a code, or null when it is none, or one that can not be drawn any more. */
+export function readCode(value: unknown): Code | null {
+  const v = value as Partial<Code> | null;
+  if (!v || typeof v !== "object" || typeof v.id !== "string" || !v.id || typeof v.name !== "string") return null;
+  const kind = kindOf(v.kind);
+  if (!kind || !v.fields || typeof v.fields !== "object") return null;
+  try { contentOf(kind, v.fields); } catch { return null; }
+  return { v: 1, id: v.id, name: v.name, kind, fields: fieldsFor(kind, v.fields), made: Number(v.made) || 0 };
+}
+export const kindOf = (v: unknown): Kind | null => KINDS.find((k) => k === v) ?? null;
+export const rowOf = (c: Code): CodeRow => ({ id: c.id, name: c.name, kind: c.kind, detail: detailOf(c.kind, c.fields) });
+export const newestFirst = (a: Code, b: Code): number => b.made - a.made || a.name.localeCompare(b.name);
+
+const fold = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().trim();
+export function search(rows: readonly CodeRow[], query: string): CodeRow[] {
+  const words = fold(query).split(/\s+/).filter(Boolean);
+  return rows.filter((r) => { const hay = fold(`${r.name} ${KIND_WORDS[r.kind]} ${r.detail}`); return words.every((w) => hay.includes(w)); });
+}
+export function findByName(all: readonly Code[], name: unknown): Code {
+  const want = typeof name === "string" ? fold(name) : "";
+  if (!want) throw problem("Say which code: give its name or its id.");
+  const same = all.filter((c) => fold(c.name) === want), hits = same.length ? same : all.filter((c) => fold(c.name).includes(want));
+  const [first] = hits;
+  if (!first) throw problem(`No saved QR code is called “${line(String(name)).slice(0, NAME_MAX)}”.`, "not_found");
+  if (hits.length > 1) throw problem(`Several fit: ${hits.slice(0, 5).map((c) => `“${c.name}” (${c.id})`).join(", ")}. Give the id.`, "ambiguous");
+  return first;
+}
+export const countText = (n: number): string => `${n} saved ${n === 1 ? "code" : "codes"}`;
+
+/** A file name every computer takes. */
+export function fileName(name: string, ending: "png" | "svg"): string {
+  // biome-ignore lint/suspicious/noControlCharactersInRegex: they are what a file name may not hold
+  const clean = name.replace(/[\\/:*?"<>|\u0000-\u001f]+/g, " ").replace(/\s+/g, " ").replace(/^[. ]+|[. ]+$/g, "");
+  return `${clean ? `QR code ${clean}` : "QR code"}.${ending}`;
+}

@@ -262,7 +262,7 @@ describe("opening the notice", () => {
     await priya.start(); await priya.follow(key);
     expect(priya.text.value).toBe(PLAN);
     expect(priya.asked).not.toContain(COMMENTS_ROOM);
-    expect(stage.toast).toHaveBeenCalledWith("Turn on “Comments on the text” in Settings › Labs to see the comment this is about.");
+    expect(stage.toast).toHaveBeenCalledWith("Turn on “Comments on the text” in Settings › Advanced › Labs to see the comment this is about.");
   });
   it("a link to the note alone, or to no note, works as before", async () => {
     const priya = new Person(team, "Priya");

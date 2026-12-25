@@ -5,10 +5,11 @@ import { effect, signal } from "@preact/signals";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { JSX } from "preact";
 import { stampKinSource, type Context, type Slot } from "@mini/types";
+import type { Home } from "@mini/types/homeBoot";
 import { AppIcon, Button, ErrorCard, Icon, Spinner, StatePanel, getMotion, useExit } from "@mini/kit";
 import { api, entryUrlMissing, expectsEntryUrl, explain, hostUrl, type ShellApp } from "../api/client";
 import { useIconLayers } from "./launcher/tileIcon";
-import type { AppMessage, MenuSpec } from "../state/bridgeMsg";
+import type { AppMessage } from "../state/bridgeMsg";
 import { materialField } from "../state/glass";
 import { expectGlowOpen } from "../state/glowOpen";
 import { registerGlassFrame, scheduleGlass } from "../state/glassBridge";
@@ -19,9 +20,10 @@ import { otherPaneOf, paneIdOf } from "../state/otherWorkspaceModel";
 import { expectBesideOpen } from "../state/besideOpen";
 import { isHere, sayNoRoomBeside } from "../state/otherWorkspace";
 import { activeContext, closeViewGlided, connection, contexts, expectQuietOpen, handoffTaken, isRuntimeWindow, retargetOpenView, dragging, finishTabDrag, focused, focusView, islands, openView, openViewUndoable, pendingRequests, resolvedTheme, reviewRequestId, sidebarMode, sidebarShown, sidebarSheet, sidebarWidth, sidebarToggleStyle, layout, titles, failToast, toast } from "../state/store";
-import { startGoalFor } from "./goalCommands";
+import { startGoalFor, startIdeaFor } from "./goalCommands";
 import { answerInPlace } from "../pages/requests/route";
 import { openConnectModel } from "../state/connectModel";
+import { openRulesFor } from "../state/teamRulesOpen";
 import { openFolderSetup } from "../state/workspaceFolder";
 import { openLedgerLinkInPane } from "./PaneTouch";
 import { appMotion } from "../state/motion";
@@ -48,7 +50,7 @@ import { appliedAppOverrides, framesEditing } from "../state/layoutEdit";
 import { initBundle } from "./initBundle";
 import { bottomRadius, bottomRadiusFromCss, computePageInset, predictPageBounds, sameRect, shellZoom, toWindowRect, type PageInset, type Rect } from "./rect";
 import { slotFor, slotUpdate } from "../state/slotMsg";
-import { frameById, markReady, post, registerFrame, type FrameCtx } from "./bridge";
+import { frameById, markReady, post, registerFrame } from "./bridge";
 import { micBridge, micFrameOf } from "./micRuntime";
 import { onPlaced, type PlacedInfo } from "./layer/placed";
 import { markUnsaved, mountedFrames, rememberTitle, unsavedViews } from "../state/frames";
@@ -60,9 +62,11 @@ import { openWord, wordsIn } from "../state/teamWordsStore";
 import { openWhoSees, seeSheet } from "../state/whoCanSeeStore";
 import { knownWords } from "@mini/types/wordMarks";
 import { peopleOnItems } from "../state/itemPeople";
-import { askShared, sharedDid, sharedForgot, sharedInfoOf, sharedSaid, sharedViews } from "../state/sharedItems";
+import { askShared, sharedDid, sharedForgot, sharedGone, sharedInfoOf, sharedSaid, sharedViews } from "../state/sharedItems";
+import { linkableSaid } from "../state/linkedItems";
 import { onRenewTokens } from "../state/frameTokens";
 import { FrameToken } from "./frameToken";
+import { frameHidden } from "./focusKeeper";
 import { startFrameTimer, type FrameTimer } from "../state/frameTiming";
 import { frameIdentities, frameIdentity } from "../state/frameLru";
 import { sameContext } from "../state/contextSwitch";
@@ -86,7 +90,9 @@ import { ErrorState } from "../pages/common/ui";
 import { reportStarted } from "../state/probation";
 import { sayRolledBack } from "../state/updates";
 import { faultNote, stoppedAgain, stoppedCard, type LastStop } from "./appStopped";
-import { appCollabMode, forgetCollabStatus, recordCollabStatus, relayCollabLocal, frameCollabScopes, setAppCollabMode, wireCollabRelay } from "../state/collabScope";
+import { appCollabMode, forgetCollabStatus, recordCollabStatus, recordWaiting, relayCollabLocal, frameCollabScopes, setAppCollabMode, wireCollabRelay } from "../state/collabScope";
+import { noteUnsent, sendingScope, unsentClosed } from "../state/unsent";
+import { pageBack } from "./pageBack";
 
 /** `lifecycle {state}` (CONTRACT § 5, "Frame lifecycle"); "discarding" is sent by state/frames.ts. */
 const lifecycleOf = (hidden: boolean | undefined) => (hidden ? "hidden" : "active");
@@ -114,15 +120,17 @@ export function frameSrc(app: ShellApp, viewId: string, instance: string): strin
 /**
  * The scheme and the pack's colours the frame will be told in `init`/`pack`, as the `mb` query of its address, so the app's
  * boot script (sdk/js/src/vite.ts, `mini-boot.js`) can set them before the page's first paint. The SDK writes the same values
- * when the messages arrive, so nothing changes then. Read when the frame is opened (a reload takes the current ones).
+ * when the messages arrive, so nothing changes then. `h` is where the person is (state/region.ts). Read when the frame is opened (a reload takes the current ones).
  */
 export function withBoot(url: string, appId: string): string {
   const theme = resolvedTheme.peek();
   const { tokens, look } = lookMessages(appId, theme).pack;
   // `c` and `m` only beside a look that says something; lookMessages leaves the look out under Increase contrast.
-  const mb: { d: number; t: Record<string, string> | null; c?: Record<string, string>; m?: string[] } = { d: theme === "dark" ? 1 : 0, t: tokens };
+  const mb: { d: number; t: Record<string, string> | null; c?: Record<string, string>; m?: string[]; h?: Home } = { d: theme === "dark" ? 1 : 0, t: tokens };
   if (look && Object.keys(look.c).length > 0) mb.c = look.c;
   if (look && look.m.length > 0) mb.m = look.m;
+  const home = (globalThis as { miniHome?: Home }).miniHome;
+  if (home) mb.h = home;
   return `${url}&mb=${enc(JSON.stringify(mb))}`;
 }
 
@@ -333,6 +341,7 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
     keepClearShown(item.id);
     const ctx = frameById(item.id);
     if (!shown) releaseHold.current?.(); // a hidden frame has no menu open, ready or not
+    if (!shown && ref.current) frameHidden(ref.current);
     if (!ctx?.ready) return;
     if (!shown) { micBridge.release(micFrameOf(ctx), "clip"); clearLassoSelection(app.id); }
     const visible = shown && document.visibilityState === "visible";
@@ -588,6 +597,7 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
     /** The organisation this frame was last told it belongs to: "" while it was told none. */
     let teamSent = "";
     const teamNow = () => teamLook(reg.ctx.context, contexts.value);
+    let sendsTo = ""; // the scope key this view's team changes go to (state/unsent.ts)
     const scopePayload = () => frameCollabScopes(app.id, contexts.value, reg.ctx.context, appCollabMode.value[app.id]);
     /** The words this view may mark: only for an app that came with Mini, in the workspace in front, and never in a personal copy. */
     const wordsFor = () => { const scope = app.firstParty === true ? scopePayload()?.scope : null; return scope && scope.kind !== "personal" ? wordsIn(scope) : null; };
@@ -611,7 +621,7 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
           // A (re)loaded page in the same window is a new document: whatever the old one was recording ends here.
           micBridge.release(micFrameOf(reg.ctx), "drop");
           glass.report([]); // ...and its glass panels went with it
-          sharedSent = ""; sharedForgot(item.id); takesPages(item.id, null); // ...and the item it showed
+          sharedSent = ""; sharedForgot(item.id); linkableSaid(item.id, null); takesPages(item.id, null); // ...and the item it showed
           phonePadForgot(item.id); // ...and its pad on the phone
           wantsWords.value = false; wordsSent = "[]"; // ...and the words it marked
           dropHold(); // ...and its menu: a reload mid-overlay must not leave the pages held
@@ -726,8 +736,14 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
         case "shared.show":
           sharedSaid(it.id, msg.item && { ...msg.item, appId: a.id, viewId: it.viewId, bound: reg.ctx.context });
           break;
+        case "shared.linkable":
+          linkableSaid(it.id, msg.item && { ...msg.item, appId: a.id, context: reg.ctx.context });
+          break;
         case "shared.did": // also from a view just put aside: its save can end after that
           sharedDid(it.id, msg.words, msg.item && { ...msg.item, appId: a.id, viewId: it.viewId, bound: msg.whole && reg.ctx.context ? { ...reg.ctx.context, project: undefined } : reg.ctx.context });
+          break;
+        case "shared.gone": // as above: a view may be put aside while it saves
+          sharedGone({ key: msg.key, appId: a.id, viewId: it.viewId, bound: reg.ctx.context });
           break;
         case "phone.show": // a hidden view keeps its pad: it may present while the person shows something else
           phonePadSaid(it.id, a.id, msg.pad, (press) => post(reg.ctx, { type: "phone.press", press }));
@@ -740,7 +756,7 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
           if (!hid && wantsWords.peek() && wordsFor()) openWord({ word: msg.word });
           break;
         case "shared.ask": // a hidden view opens nothing
-          if (!hid) askShared(it.id, msg.act);
+          if (!hid) askShared(it.id, msg.act, msg.to);
           break;
         case "shared.open": {
           if (hid) break;
@@ -753,6 +769,9 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
         case "toolbar.state":
           // The Browser names its tab here. The band keeps the rest (state/toolbar.ts), but a window of its own has no band to keep it.
           if (msg.state?.tabId !== undefined) viewSaid(it.id, msg.state.tabId);
+          break;
+        case "toolbar.page":
+          if (!hid) pageBack(it.id, msg.op);
           break;
         case "island":
           islands.value = applyIsland(islands.value, { appId: a.id, state: msg.state, text: msg.text, progress: msg.progress });
@@ -790,6 +809,8 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
             if (inPlace) reviewRequestId.value = inPlace;
             // A goal pressed on the Dashboard's first card whose app is not here yet: added and opened as first run does it.
             else if (startGoalFor(a.id, msg.view, params)) break;
+            // The same for something the Agent can do, whose app is not here yet.
+            else if (startIdeaFor(a.id, msg.view, params)) break;
             // Round two hundred and fourteen (TRUST-SPEC.md 6.11): a link to one Trust line (a step's "Allowed by your yes"
             // mark) opens the ledger's sheet over the pane whose app the line reaches, with a split pane open, not Settings.
             else if (msg.view === "settings" && !msg.context && !msg.slot && !msg.newInstance && !msg.instance && openLedgerLinkInPane(params)) break;
@@ -797,6 +818,8 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
             else if (msg.view === "settings" && !msg.context && openConnectModel(params)) break;
             // An app in a workspace with no folder (`settings {section: "workspaces", edit, focus: "folder"}`): asked over it too.
             else if (msg.view === "settings" && !msg.context && openFolderSetup(params)) break;
+            // The rules of the team in front (`settings {section: "team-rules"}`, docs/design/team-rules.md), over the app too.
+            else if (msg.view === "settings" && !msg.context && openRulesFor(params)) break;
             else open({ appId: "core", viewId: msg.view, params, ...routing, ...(otherPaneOf(layout.peek(), it.id) ? { placement: "beside" as const } : {}) });
           }
           // Another app's view: the host checks the `shell.views` grant and that the app is in the target workspace.
@@ -970,6 +993,13 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
           break;
         case "collab.status":
           recordCollabStatus(it.id, { room: msg.room, status: msg.status, readOnly: msg.readOnly, peers: msg.peers, ...(msg.waiting ? { waiting: msg.waiting } : {}) });
+          sendsTo = sendingScope(scopePayload())?.key ?? "";
+          if (sendsTo) noteUnsent(a.id, sendsTo, msg);
+          break;
+        case "collab.keeps": // counted under a name no room can have, so an app's own never takes a room's place
+          recordWaiting(it.id, `~${msg.room}`, msg.waiting);
+          sendsTo = sendingScope(scopePayload())?.key ?? "";
+          if (sendsTo) noteUnsent(a.id, sendsTo, { room: `~${msg.room}`, status: msg.waiting ? "offline" : "live", waiting: msg.waiting });
           break;
         case "app.error":
           // Dismissing the small "ran into a problem" note quiets later small notes only: a page left blank always says so.
@@ -1146,8 +1176,9 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
       releaseHold.current = null;
       if (layered) window.removeEventListener("mini:sidebar-settled", flushSlideRect);
       markUnsaved(item.id, false);
-      stop(); stopScope(); stopShared(); stopWords(); sharedForgot(item.id); takesPages(item.id, null); phonePadForgot(item.id); stopLive(); stopTeam(); stopRoom(); offPlaced?.(); ro?.disconnect(); cancelAnimationFrame(raf); glass.dispose();
+      stop(); stopScope(); stopShared(); stopWords(); sharedForgot(item.id); linkableSaid(item.id, null); takesPages(item.id, null); phonePadForgot(item.id); stopLive(); stopTeam(); stopRoom(); offPlaced?.(); ro?.disconnect(); cancelAnimationFrame(raf); glass.dispose();
       forgetCollabStatus(item.id); forgetFrameAnnouncer(item.id);
+      if (sendsTo) unsentClosed(app.id, sendsTo);
       if (!layered) {
         window.removeEventListener("resize", onResize); window.removeEventListener("scroll", schedule, true);
         for (const ev of motionEvents) document.removeEventListener(ev, onMotion, true);

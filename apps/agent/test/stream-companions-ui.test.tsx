@@ -112,15 +112,15 @@ describe("stream companions", () => {
     await act(() => { render(<StreamWithCompanions mini={mini} now={now} />, root); });
     await settle();
     const entries = [...root.querySelectorAll(".st-entry")];
-    expect(entries[1]!.querySelector(".st-replies")).toBeNull();
-    const r = need(entries[0]!.querySelector(".st-reply"));
+    expect(entries[1].querySelector(".st-replies")).toBeNull();
+    const r = need(entries[0].querySelector(".st-reply"));
     expect(r.querySelector(".st-reply-who")?.textContent).toBe("Scout");
     expect(r.getAttribute("aria-labelledby")).toBe(r.querySelector(".st-reply-who")?.id);
     const summary = need(r.querySelector(".st-reply-summary"));
     expect(summary.textContent).toBe("Friday is a holiday");
     expect(r.querySelector(".st-reply-text strong")?.textContent).toBe("closed");
     expect(r.querySelector(".st-reply-more")).toBeNull();
-    expect(entries[0]!.querySelector("ul.st-reply-list")?.getAttribute("aria-label")).toBe("1 reply");
+    expect(entries[0].querySelector("ul.st-reply-list")?.getAttribute("aria-label")).toBe("1 reply");
   });
 
   it("folds a long reply and opens it from a real button", async () => {
@@ -155,18 +155,18 @@ describe("stream companions", () => {
     await act(() => { need(companionsSection().querySelector<HTMLButtonElement>("button.st-comp-add")).click(); });
     const form = need(companionsSection().querySelector<HTMLFormElement>("form"));
     const [name, focus] = [...form.querySelectorAll<HTMLInputElement>("input")];
-    expect(form.querySelector(`label[for="${name!.id}"]`)?.textContent).toBe("Name");
-    expect(form.querySelector(`label[for="${focus!.id}"]`)?.textContent).toBe("Focus (optional)");
+    expect(form.querySelector(`label[for="${name.id}"]`)?.textContent).toBe("Name");
+    expect(form.querySelector(`label[for="${focus.id}"]`)?.textContent).toBe("Focus (optional)");
     expect(document.activeElement).toBe(name);
     const add = need(form.querySelector<HTMLButtonElement>("button[type='submit']"));
     expect(add.disabled).toBe(true);
-    await type(name!, "Critic");
-    await type(focus!, "pushes back on plans");
+    await type(name, "Critic");
+    await type(focus, "pushes back on plans");
     await act(() => { add.click(); });
     await settle();
     const made = calls.find((c) => c.action === "agent.bot.create.v1")?.input;
     expect(made).toMatchObject({ title: "Critic", mode: "read", allowedActions: ["notes.list.v1", "notes.search.v1"], maxRunsPerHour: 12, identity: { tagline: "pushes back on plans" } });
-    expect((made!.triggers as { eventTopic: string }[])[0]!.eventTopic).toBe("stream.entry");
+    expect((made!.triggers as { eventTopic: string }[])[0].eventTopic).toBe("stream.entry");
     expect(calls.some((c) => c.action === "agent.bot.work.v1" && c.input.op === "schedules")).toBe(true);
     expect(companionsSection().querySelector("form")).toBeNull();
     expect([...companionsSection().querySelectorAll(".st-comp-name")].map((n) => n.textContent)).toEqual(["Critic"]);
@@ -189,7 +189,7 @@ describe("stream companions", () => {
     const { mini, calls, emit } = stub({ settings: {} });
     await act(() => { render(<StreamWithCompanions mini={mini} now={now} />, root); });
     await settle();
-    expect(root.textContent).toBe("Stream is off. You can turn it on in Settings › Labs › Notes as one timeline.");
+    expect(root.textContent).toBe("Stream is off. You can turn it on in Settings › Advanced › Labs › Notes as one timeline.");
     expect(calls).toHaveLength(0);
     await act(() => emit("settings", { labsStream: true }));
     await settle();
@@ -226,7 +226,7 @@ describe("stream companions", () => {
     expect(root.querySelector("section.st-companions")).not.toBeNull();
     await act(() => emit("settings", { labsStream: false }));
     await settle();
-    expect(root.textContent).toBe("Stream is off. You can turn it on in Settings › Labs › Notes as one timeline.");
+    expect(root.textContent).toBe("Stream is off. You can turn it on in Settings › Advanced › Labs › Notes as one timeline.");
     expect(root.querySelector("section.st-companions")).toBeNull();
     const after = calls.length;
     await act(async () => { await new Promise((r) => setTimeout(r, 80)); });

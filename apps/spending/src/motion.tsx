@@ -3,7 +3,7 @@
 import { personActed, RollingTally, SETTLE_SM, settle } from "@mini/kit";
 import type { RefObject } from "preact";
 import { useLayoutEffect, useRef } from "preact/hooks";
-import { type Money, spokenMoney } from "./viewMoney";
+import { type Money, spokenMoney } from "@mini/sdk/view-money";
 
 /** An amount that may be below zero, with its sign in words for a screen reader. `about`: words only it is told. */
 export const Sum = ({ money, minor, decimals, about = "" }: { money: Money; minor: number; decimals?: number; about?: string }) => {

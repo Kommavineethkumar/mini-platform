@@ -49,7 +49,7 @@ describe("Composer: Research and Ensemble in the Mode menu", () => {
     await act(() => { modeButton().click(); });
     expect(rows().map((b) => b.getAttribute("aria-checked"))).toEqual(["false", "false"]);
     expect(row("Research").textContent).toContain("cite them");
-    expect(row("Double-check").textContent).toContain("Two small teams");
+    expect(row("Double-check").textContent).toContain("Two teams");
     await act(() => { row("Research").click(); });
     await draw();
     expect(row("Research").getAttribute("aria-checked")).toBe("true");

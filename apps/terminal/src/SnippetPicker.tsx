@@ -38,6 +38,8 @@ export function SnippetPicker(props: {
     list.current.current = next;
     props.onSave(next);
   };
+  /** The snippet just deleted and where it stood, for Undo. */
+  const [gone, setGone] = useState<{ s: Snippet; at: number } | null>(null);
   const [i, paintSelection] = useState(0);
   const selection = useRef(0);
   const setI = (next: number) => { selection.current = next; paintSelection(next); };
@@ -121,23 +123,36 @@ export function SnippetPicker(props: {
     changeList([...list.current.current.filter((x) => x.id !== s.id), s]);
   };
 
+  const remove = (s: Snippet) => {
+    const at = list.current.current.indexOf(s);
+    if (at < 0) return;
+    changeList(list.current.current.filter((x) => x.id !== s.id));
+    setGone({ s, at });
+  };
+  const putBack = () => {
+    if (!gone) return;
+    const now = list.current.current;
+    setGone(null);
+    if (!now.some((x) => x.id === gone.s.id)) changeList([...now.slice(0, gone.at), gone.s, ...now.slice(gone.at)]);
+  };
+
   /** The row's button goes, or a dialog opens over the list: the keyboard is at the search field, where the arrows and Escape work. */
   const act = (e: MouseEvent, f: () => void) => { e.stopPropagation(); if (settled.current) return; input.current?.focus(); f(); };
   const tools = (s: Snippet | TeamSnippet, tab: 0 | -1) => {
     if (isTeams(s)) {
       if (s.mine) return team?.canShare && <>
-        <LinkButton tabIndex={tab} onClick={(e) => act(e, () => team.onChange(s))}>Change</LinkButton>
-        <LinkButton tone="danger" tabIndex={tab} onClick={(e) => act(e, () => team.onStop(s))}>Stop sharing</LinkButton>
+        <LinkButton label={`Change ${s.name}`} tabIndex={tab} onClick={(e) => act(e, () => team.onChange(s))}>Change</LinkButton>
+        <LinkButton tone="danger" label={`Stop sharing ${s.name}`} tabIndex={tab} onClick={(e) => act(e, () => team.onStop(s))}>Stop sharing</LinkButton>
       </>;
       // Through the form, so the whole text is read before it is one of the person's own.
       return !props.snippets.some((x) => x.name === s.name && x.text === s.text)
-        && <LinkButton tabIndex={tab} onClick={(e) => { e.stopPropagation(); setAdding({ id: "", name: s.name, text: s.text, run: false }); }}>Save a copy</LinkButton>;
+        && <LinkButton label={`Save a copy of ${s.name}`} tabIndex={tab} onClick={(e) => { e.stopPropagation(); setAdding({ id: "", name: s.name, text: s.text, run: false }); }}>Save a copy</LinkButton>;
     }
     const name = plainName(s.name), text = plainText(s.text).trim(), already = shared.some((x) => x.mine && x.name === name && x.text === text);
     return <>
-      <LinkButton tabIndex={tab} onClick={(e) => { e.stopPropagation(); if (list.current.current.includes(s)) setAdding(s); }}>Edit</LinkButton>
-      {team?.canShare && !already && <LinkButton tabIndex={tab} onClick={(e) => act(e, () => team.onShare(s))}>Share…</LinkButton>}
-      <LinkButton tone="danger" tabIndex={tab} onClick={(e) => act(e, () => { if (list.current.current.includes(s)) changeList(list.current.current.filter((x) => x.id !== s.id)); })}>Delete</LinkButton>
+      <LinkButton label={`Edit ${s.name}`} tabIndex={tab} onClick={(e) => { e.stopPropagation(); if (list.current.current.includes(s)) setAdding(s); }}>Edit</LinkButton>
+      {team?.canShare && !already && <LinkButton label={`Share ${s.name}…`} tabIndex={tab} onClick={(e) => act(e, () => team.onShare(s))}>Share…</LinkButton>}
+      <LinkButton tone="danger" label={`Delete ${s.name}`} tabIndex={tab} onClick={(e) => act(e, () => remove(s))}>Delete</LinkButton>
     </>;
   };
   const row = (s: Snippet | TeamSnippet, n: number) => (
@@ -208,6 +223,7 @@ export function SnippetPicker(props: {
             {any && <Button size="sm" onClick={() => startNew()}>New</Button>}
           </div>
           <div class="histn" aria-live="polite">{props.ended ? "This session has ended." : results.length ? `${results.length} snippet${results.length === 1 ? "" : "s"}` : any ? "No snippets match." : "No snippets yet. Save commands you run often."}</div>
+          {gone && <div class="histn" role="status">Deleted “{gone.s.name}”. <LinkButton onClick={(e) => act(e, putBack)}>Undo</LinkButton></div>}
           {!any && !props.ended && <div><Button kind="primary" size="sm" icon="plus" onClick={() => startNew()}>New snippet</Button></div>}
           <div ref={rows} class="histlist" id="snip-list" role="listbox" aria-label="Snippets">
             {results.map((s, n) => (isTeams(s) ? null : row(s, n)))}

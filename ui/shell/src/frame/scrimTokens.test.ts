@@ -44,7 +44,7 @@ describe("overlay scrims use the kit's tokens", () => {
   it("the kit's dialog scrim and the toast stack behind it use the named layers", () => {
     const tokens = readFileSync(KIT, "utf8");
     expect(rule(tokens, ".mini-scrim")).toContain("z-index: var(--z-dialog-scrim)");
-    expect(tokens).toContain(":root:has(.mini-dialog) .mini-toasts { z-index: var(--z-dialog-scrim); }");
+    expect(tokens).toContain(":root .mini-toasts[data-behind=\"dialog\"] { z-index: var(--z-dialog-scrim); }");
     expect(tokens).toContain(".mini-toasts { z-index: var(--z-picker-scrim); }");
   });
 

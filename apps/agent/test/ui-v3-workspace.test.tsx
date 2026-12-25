@@ -56,8 +56,8 @@ beforeEach(() => { root = document.createElement("div"); document.body.append(ro
 afterEach(async () => {
   await act(() => render(null, root));
   root.remove();
-  cleanups.splice(0).forEach((f) => f());
-  controllers.splice(0).forEach((c) => c.dispose());
+  cleanups.splice(0).forEach((f) => { f(); });
+  controllers.splice(0).forEach((c) => { c.dispose(); });
   vi.restoreAllMocks();
 });
 
@@ -84,7 +84,6 @@ const need = <T,>(value: T | null | undefined, what: string): T => {
   return value;
 };
 const input = () => must(root.querySelector<HTMLTextAreaElement>("#ag-input"), "the message box");
-const options = (label: string) => [...root.querySelectorAll(`[role="listbox"][aria-label="${label}"] [role="option"]`)].map((o) => o.querySelector(".l")!.textContent!.trim());
 
 const user = (id: string, text: string): ConvItem => ({ kind: "user", id, text, at: 1 });
 const runItem = (id: string, runId: string): ConvItem => ({ kind: "run", id, runId, at: 1 });
@@ -126,8 +125,8 @@ describe("1 · Run timeline: reads fold into one line, everything else stays a r
     expect(groups.map((g) => (g.kind === "explore" ? `explore:${g.steps.length}` : g.step.id))).toEqual(["explore:2", "st1", "c1", "w1", "f1", "r3"]);
     expect(exploreCounts(steps.slice(0, 2))).toBe("1 file, 1 search");
     // A read that failed or was only simulated is never folded away.
-    expect(groupSteps([steps[0]!, { ...steps[1]!, status: "error", error: "no" }]).map((g) => g.kind)).toEqual(["step", "step"]);
-    expect(groupSteps([steps[0]!, { ...steps[1]!, simulated: true }]).map((g) => g.kind)).toEqual(["step", "step"]);
+    expect(groupSteps([steps[0], { ...steps[1], status: "error", error: "no" }]).map((g) => g.kind)).toEqual(["step", "step"]);
+    expect(groupSteps([steps[0], { ...steps[1], simulated: true }]).map((g) => g.kind)).toEqual(["step", "step"]);
   });
 
   it("groupSegments orders reasoning, steps and text, with the reads of a turn batched", () => {
@@ -149,7 +148,7 @@ describe("1 · Run timeline: reads fold into one line, everything else stays a r
     expect(rows().slice(0, 2)).toEqual(["Step r1", "Step r2"]);
     expect(rows().length).toBe(7);
 
-    await act(() => render(<ExploreBatch steps={[steps[0]!, { ...steps[1]!, status: "running", endedAt: undefined }]} />, root));
+    await act(() => render(<ExploreBatch steps={[steps[0], { ...steps[1], status: "running", endedAt: undefined }]} />, root));
     expect(root.querySelector(".explore")!.getAttribute("aria-label")).toBe("Exploring 1 file, 1 search");
   });
 });
@@ -167,16 +166,16 @@ describe("2 · Parallel sub-agents and the checklist", () => {
     expect(root.querySelector(".fan-card")!.getAttribute("aria-label")).toBe("Helpers: 1 done · 1 failed · 1 unconfirmed");
     const kids = [...root.querySelectorAll<HTMLElement>(".fan-child")];
     expect(kids.map((k) => k.getAttribute("data-status"))).toEqual(["done", "error", "running"]);
-    expect(kids[0]!.getAttribute("aria-label")).toBe("Researcher: Look up A");
-    expect(kids[0]!.querySelector(".fan-status")!.textContent).toBeTruthy();
-    expect(kids[0]!.querySelector(".fan-meta")!.textContent).toMatch(/1\.5k tokens/);
-    expect(kids[0]!.querySelector(".fan-foot .fan-model")!.textContent).toBe("deep"); // the model is on the card's last row, beside the links
+    expect(kids[0].getAttribute("aria-label")).toBe("Researcher: Look up A");
+    expect(kids[0].querySelector(".fan-status")!.textContent).toBeTruthy();
+    expect(kids[0].querySelector(".fan-meta")!.textContent).toMatch(/1\.5k tokens/);
+    expect(kids[0].querySelector(".fan-foot .fan-model")!.textContent).toBe("deep"); // the model is on the card's last row, beside the links
     // Its time in the Agents list's words (2.5 s): "2s", not a clock.
-    expect(kids[0]!.querySelector(".fan-meta .run-clock")?.textContent).toBe("2s");
-    expect(kids[0]!.querySelector(".fan-report")!.textContent).toBe("A is fine.");
-    expect(kids[1]!.querySelector(".fan-report.error")!.textContent).toBe("The helper failed.");
-    expect(kids[2]!.getAttribute("aria-label")).toBe("Helper: Look up C");
-    expect(kids[2]!.querySelector(".fan-report")!.textContent).toBe("Reading c.ts");
+    expect(kids[0].querySelector(".fan-meta .run-clock")?.textContent).toBe("2s");
+    expect(kids[0].querySelector(".fan-report")!.textContent).toBe("A is fine.");
+    expect(kids[1].querySelector(".fan-report.error")!.textContent).toBe("The helper failed.");
+    expect(kids[2].getAttribute("aria-label")).toBe("Helper: Look up C");
+    expect(kids[2].querySelector(".fan-report")!.textContent).toBe("Reading c.ts");
     await click(byLabel("See steps of helper k1", root));
     expect(views[views.length - 1]).toMatchObject({ view: "run", params: { runId: "sub1" } });
   });
@@ -228,7 +227,7 @@ describe("3 · Full output viewer", () => {
     await click(open);
     const sheet = await until(viewer);
     await until(() => sheet.querySelector(".out-text"));
-    expect(sheet.querySelector(".out-text")!.textContent!.startsWith("line 1\nline 2\n")).toBe(true);
+    expect(sheet.querySelector(".out-text")!.textContent.startsWith("line 1\nline 2\n")).toBe(true);
     expect(sheet.querySelector(".out-count")!.textContent).toBe("Showing first 20,000 of 400,000 chars");
     expect(sheet.querySelector(".mini-banner[role='note']")!.textContent).toBe(`Only the first ${text.length.toLocaleString("en-US")} of 400,000 chars of this output were kept.`);
     // The needle is beyond the first page: search still finds it.
@@ -237,8 +236,8 @@ describe("3 · Full output viewer", () => {
     await settle(250);
     const hits = [...sheet.querySelectorAll<HTMLElement>(".out-match")];
     expect(hits.length).toBe(1);
-    expect(hits[0]!.querySelector(".n")!.textContent).toBe("2500");
-    expect(hits[0]!.querySelector("mark.out-hit")!.textContent).toBe("needle");
+    expect(hits[0].querySelector(".n")!.textContent).toBe("2500");
+    expect(hits[0].querySelector("mark.out-hit")!.textContent).toBe("needle");
     await click(hits[0]);
     await settle(30);
     expect(sheet.querySelector(".out-focus")!.textContent).toBe("the needle here");
@@ -396,13 +395,17 @@ describe("5 · Versions of a turn, rewind, per-file revert, project instructions
           steps: [{ path: "src/a.ts", action: "editor.write.v1", op: "restore" }, { path: "src/b.ts", action: "editor.write.v1", op: "skip", reason: "It was changed later." }] }
       : { restored: opts?.reviewed?.length ? 2 : 1, errors: [] }));
     await show(c);
+    const tall = vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockReturnValue(900);
     await click(byLabel("Review what undoing would do: Before the edit", root));
     await settle();
+    tall.mockRestore();
     const panel = document.querySelector<HTMLElement>(".ag-rewind")!;
     expect(restore).toHaveBeenCalledTimes(1);
     expect(restore).toHaveBeenCalledWith("cp_1", { dryRun: true });
     const rows = [...byLabel("What undoing would do", panel)!.querySelectorAll("li")].map((li) => li.textContent);
     expect(rows).toEqual(["Goes backsrc/a.ts", "Stayssrc/b.tsIt was changed later."]);
+    // Longer than its box, the list takes the keyboard so that it can be scrolled.
+    expect(byLabel("What undoing would do", panel)!.tabIndex).toBe(0);
     expect(panel.querySelector(".ag-rewind-conflict")!.textContent).toContain("1 file was changed later and is left alone");
     await click(btn("Undo", panel));
     await settle();
@@ -631,7 +634,7 @@ describe("5 · Versions of a turn, rewind, per-file revert, project instructions
       : (cap as (...a: unknown[]) => unknown)(name, op, arg))) as never;
     let finish!: () => void;
     const held = new Promise<void>((resolve) => { finish = resolve; });
-    let now = checkpoint.files[0]!.afterContent;
+    let now = checkpoint.files[0].afterContent;
     const writes: string[] = [];
     mini.invoke = (async (action: string, input: { content?: string }) => {
       if (action === "editor.read.v1") return { status: "ok", output: { content: now } };

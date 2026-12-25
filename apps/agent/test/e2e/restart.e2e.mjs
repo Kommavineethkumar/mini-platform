@@ -24,7 +24,7 @@ import { startMockModel } from "./mock-model.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, "../../../..");
-const { chromium } = createRequire(root + "/package.json")("playwright-core");
+const { chromium } = createRequire(`${root}/package.json`)("playwright-core");
 const bin = process.env.MINI_HOST_BIN || process.env.MINI_E2E_BINARY || resolve(root, "target/debug/mini");
 const CHROME = process.env.CHROME || "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 const ALL = ["normal", "approval-allow", "approval-deny", "dispatch-done", "dispatch-discard", "approval-discard"];
@@ -40,7 +40,7 @@ const holdFile = join(work, "hold");
 const log = (...a) => console.log("[restart]", ...a);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const assert = (c, m) => {
-  if (!c) throw new Error("assertion failed: " + m);
+  if (!c) throw new Error(`assertion failed: ${m}`);
 };
 const invocations = () => (existsSync(countFile) ? readFileSync(countFile, "utf8").split("\n").filter(Boolean).length : 0);
 const until = async (what, fn, timeoutMs = 20_000) => {
@@ -48,7 +48,7 @@ const until = async (what, fn, timeoutMs = 20_000) => {
   for (;;) {
     const v = await fn();
     if (v) return v;
-    if (Date.now() > end) throw new Error("timed out waiting for " + what);
+    if (Date.now() > end) throw new Error(`timed out waiting for ${what}`);
     await sleep(100);
   }
 };
@@ -75,12 +75,12 @@ async function startHost() {
   proc.exited = exited;
   await until("host", async () => {
     try {
-      return !!(await fetch(host + "/api/v1/status"));
+      return !!(await fetch(`${host}/api/v1/status`));
     } catch {
       return false;
     }
   });
-  shellToken = (await (await fetch(host + "/api/v1/dev/shell-token")).json()).token;
+  shellToken = (await (await fetch(`${host}/api/v1/dev/shell-token`)).json()).token;
 }
 
 /** The interruption: the host dies at once (no shutdown), then the window it served goes away with it. */
@@ -93,9 +93,9 @@ async function killHost() {
 }
 
 async function api(method, path, body, t = shellToken) {
-  const r = await fetch(host + "/api/v1" + path, {
+  const r = await fetch(`${host}/api/v1${path}`, {
     method,
-    headers: { "content-type": "application/json", authorization: "Bearer " + t },
+    headers: { "content-type": "application/json", authorization: `Bearer ${t}` },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   const v = await r.json().catch(() => null);
@@ -144,15 +144,15 @@ async function newChat(prompt) {
     const index = (await kv("conversations")) ?? [];
     const list = Array.isArray(index) ? index : index.items ?? [];
     for (const s of list) {
-      const c = await kv("conv:" + s.id);
+      const c = await kv(`conv:${s.id}`);
       if (c?.history?.some((m) => JSON.stringify(m.content).includes(prompt)) && c.lastRunId) return c;
     }
     return undefined;
   });
   return { convId: conv.id, runId: conv.lastRunId };
 }
-const runOf = (runId) => kv("run:" + runId);
-const convOf = (convId) => kv("conv:" + convId);
+const runOf = (runId) => kv(`run:${runId}`);
+const convOf = (convId) => kv(`conv:${convId}`);
 const bumpStep = (run) => run?.steps?.findLast((s) => s.kind === "tool" && s.action === ACTION);
 async function receipt(s, toolUseId) {
   const conv = await convOf(s.convId);
@@ -264,7 +264,7 @@ async function scenario(name) {
 
   if (name.startsWith("approval-")) {
     await killHost();
-    assert((await fetch(host + "/api/v1/status").catch(() => null)) === null, "host is down");
+    assert((await fetch(`${host}/api/v1/status`).catch(() => null)) === null, "host is down");
     const run = await reopen(s);
     const stale = (await actionRequests()).find((q) => q.id === req.id);
     log(name, "original request after restart:", stale?.status);

@@ -71,7 +71,7 @@ export function replayScope(conv: Conversation, itemId: string, runs: Readonly<R
   const runIds: string[] = [];
   let laterMessages = 0;
   for (let i = idx; i < conv.items.length; i++) {
-    const it = conv.items[i]!;
+    const it = conv.items[i];
     if (it.kind === "run" && !runIds.includes(it.runId)) runIds.push(it.runId);
     else if (it.kind === "user" && i > idx) laterMessages++;
   }
@@ -297,7 +297,7 @@ export function replayAt(conv: Conversation, runs: Readonly<Record<string, Run |
     const done = g.turns.filter((t) => t <= k);
     const nextTurn = g.turns.find((t) => t > k);
     const version = done.length;
-    const exists = version === 0 ? g.existed : g.lastExists.get(done[done.length - 1]!) ?? true;
+    const exists = version === 0 ? g.existed : g.lastExists.get(done[done.length - 1]) ?? true;
     const base = { version, versions: g.turns.length, exists, ...(nextTurn !== undefined ? { changedIn: nextTurn - k } : {}) };
     files.push({ label: g.label, ...base, summary: fileSummary(base, g.existed) });
   }

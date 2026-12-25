@@ -6,10 +6,12 @@ import type { ComponentChildren } from "preact";
 import { useEffect, useId, useRef, useState } from "preact/hooks";
 import { Button, Disclosure, Icon } from "@mini/kit";
 import { MAKE_APP_LABEL, type AppSeedInput } from "@mini/sdk";
+import type { Person } from "./model";
 import { foldsInOrder, rowOf, type ActId, type FoldId, type Room } from "./dialogLayout";
 import { bringSaid, comesAlong, lastSaid } from "./meetingNotes";
 import { OpenWith, type OpenWithProps } from "./OpenWithLine";
 import { useItsBoard } from "./useItsBoard";
+import { useSharedNotes, type BegunMarks } from "./useSharedNotes";
 import { useMeetingNotes, type MeetingNotesUse } from "./useMeetingNotes";
 import { WHY_NOT_BUILDER, useMakeAppThis } from "./useMakeAppThis";
 import { WHY_NOT, useRecipeThis } from "./useRecipeThis";
@@ -37,8 +39,12 @@ export interface EventMeeting {
   own: boolean;
   /** Other people see the event, so it is worth saying that they don't see the notes. */
   shared: boolean;
+  /** Who presses, named in the notes a team shares; left out where the event can have none. */
+  me?: Person | undefined;
   /** The points under What to talk about, for a board of its own; null for an event that must not go on one. */
   topics: (() => string[]) | null;
+  /** Which shared notes a teammate began; left out where the event can have none. */
+  begun?: BegunMarks | undefined;
   recipe: { title: string; onlyMe: boolean };
   /** For the Agent: when it is, in words, and when this time of it ends. Null where there is nobody to meet. */
   agent: { when: string; end: number } | null;
@@ -52,10 +58,11 @@ export interface EventMeeting {
 export function useMeetingActs(meeting: EventMeeting | null, changed: boolean, expects: boolean) {
   const id = useId(), notes = useMeetingNotes(meeting?.use ?? null);
   const board = useItsBoard(meeting && !meeting.own && meeting.topics ? meeting.use : null, meeting?.topics ?? (() => []));
+  const shared = useSharedNotes(meeting?.shared && meeting.me && meeting.topics && !meeting.own ? meeting.use : null, meeting?.me, meeting?.topics ?? (() => []), meeting?.begun);
   const recipe = useRecipeThis(meeting && { id: meeting.use.meeting.key, ...meeting.recipe });
   const agent = useAgentOn(meeting?.agent ? { id: meeting.use.meeting.key, title: meeting.recipe.title, isPrivate: meeting.recipe.onlyMe, ...meeting.agent } : null);
   const makeApp = useMakeAppThis(meeting && { onlyMe: meeting.recipe.onlyMe, seed: meeting.seed });
-  const asked = !expects || (notes.asked && board.asked);
+  const asked = !expects || (notes.asked && board.asked && shared.asked);
   const [waited, setWaited] = useState(asked);
   useEffect(() => {
     if (asked) return;
@@ -65,12 +72,15 @@ export function useMeetingActs(meeting: EventMeeting | null, changed: boolean, e
 
   const { found } = notes, takes = !!found && (!meeting?.own || !!found.note), last = takes && !meeting?.own ? found?.last : undefined;
   const bring = found && takes ? bringSaid(found, meeting?.use.facts()?.end ?? 0, Date.now()) : "";
-  const about = takes ? [meeting?.shared ? "Only you see these notes." : "", changed && !found?.note ? "Uses the event as it was last saved." : ""].filter(Boolean).join(" ") : "";
+  const both = takes && !!shared.found;
+  const about = takes || shared.found ? [both ? "Everyone here sees the shared notes. Only you see your own." : takes ? meeting?.shared ? "Only you see these notes." : "" : "Everyone here sees them.", changed && !found?.note ? "Uses the event as it was last saved." : ""].filter(Boolean).join(" ") : "";
   const day = meeting?.use.meeting.series ? ` for ${new Date(meeting.use.meeting.start).toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" })}` : "";
   const acts: Acts = {
     ...(takes ? { notes: { icon: "note", label: found?.note ? "Open notes" : "Take notes", busy: notes.busy, run: () => void notes.press(),
       title: found?.note ? "Open the notes of this event in Notes" : "Make a note for this event in Notes",
       describedBy: [bring && `${id}-bring`, about && `${id}-about`, found && last && comesAlong(found) && `${id}-last`].filter(Boolean).join(" ") || undefined } } : {}),
+    ...(shared.found ? { sharedNotes: { icon: "users", label: shared.found.started ? "Open shared notes" : "Start shared notes", run: shared.press,
+      title: `${shared.found.started ? "Open" : "Start"} the notes everyone here writes together for this event${day}, in Notes`, describedBy: about ? `${id}-about` : undefined } } : {}),
     ...(board.ready ? { board: { icon: "lay1", label: "Open its board", run: board.press,
       title: `Open the frame of this event${day} on the board in Canvas${changed ? ". Uses the event as it was last saved" : ""}` } } : {}),
     ...(agent.here && (!agent.over || found?.note) ? { agent: { icon: "agent", label: agent.over ? "Find next steps" : "Prepare me",
@@ -82,7 +92,7 @@ export function useMeetingActs(meeting: EventMeeting | null, changed: boolean, e
     acts, settled: asked || waited,
     /** Under the row: what is to be brought up, and who sees the notes. */
     line: bring || about ? <>{bring && <span class="mn-bring" id={`${id}-bring`}>{bring}</span>}{about && <span class="mn-said" id={`${id}-about`}>{about}</span>}</> : null,
-    failure: notes.failure ?? board.failure, said: agent.refused ? WHY_NOT_AGENT : makeApp.refused ? WHY_NOT_BUILDER : recipe.refused ? WHY_NOT : null,
+    failure: notes.failure ?? shared.failure ?? board.failure, said: agent.refused ? WHY_NOT_AGENT : makeApp.refused ? WHY_NOT_BUILDER : recipe.refused ? WHY_NOT : null,
     last: found && last ? { id: `${id}-last`, said: lastSaid(found), open: () => notes.open(last.noteId) } : null,
   };
 }

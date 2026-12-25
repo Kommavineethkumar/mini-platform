@@ -1,0 +1,532 @@
+{
+  "schema": "mini.app/v1",
+  "id": "dev.mini.texttools",
+  "name": "Text tools",
+  "version": "0.1.0",
+  "publisher": {
+    "id": "mini",
+    "name": "Mini"
+  },
+  "description": "Tidy, sort, count, compare and change a longer text, and see the result at once. Your text stays on this computer.",
+  "audience": "person",
+  "icon": "icon.svg",
+  "category": "productivity",
+  "kind": "app",
+  "entry": {
+    "ui": "ui/index.html",
+    "worker": "worker.js"
+  },
+  "views": [
+    {
+      "id": "main",
+      "title": "Text tools",
+      "slots": [
+        "pane",
+        "full-page",
+        "sidebar-panel"
+      ],
+      "default": "pane"
+    }
+  ],
+  "capabilities": [
+    {
+      "id": "storage.kv",
+      "reason": "Keep your text here between visits, only if you turn that on"
+    }
+  ],
+  "intents": [
+    {
+      "intent": "share.text",
+      "title": "Tidy or change this text",
+      "view": "main"
+    }
+  ],
+  "actions": [
+    {
+      "id": "texttools.change.v1",
+      "title": "Change a text in steps",
+      "description": "Changes a text exactly, by fixed rules, and returns the result: tidy spaces, join broken lines, change quote marks, sort, number or filter lines, turn lines into a comma list and back, change capital letters, find and replace. Steps run in the order given, each on what the one before it made. Use this when a text must change by a rule and no word may be reworded, above all a long one. Nothing is saved.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "description": "The text to change.",
+            "maxLength": 200000
+          },
+          "steps": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 20,
+            "items": {
+              "type": "object",
+              "properties": {
+                "do": {
+                  "type": "string",
+                  "description": "spaces: takes out extra spaces and spare empty lines. blank: removes empty lines. join: joins lines a PDF or an email broke, and keeps paragraphs and lists. straight, curly: quote marks. sort: lines A to Z. flip: last line first, so Z to A after sort. unique: removes repeated lines, whatever their capitals. number: numbers the lines. unmark: takes numbers, bullets and boxes to tick off the lines. comma: lines to one comma list. split: a comma list to lines. keep: only lines with the words in find. sentence, title, upper, lower: capital letters; links stay as they are. replace: every find becomes with.",
+                  "enum": [
+                    "spaces",
+                    "blank",
+                    "join",
+                    "straight",
+                    "curly",
+                    "sort",
+                    "flip",
+                    "unique",
+                    "number",
+                    "unmark",
+                    "comma",
+                    "split",
+                    "keep",
+                    "sentence",
+                    "title",
+                    "upper",
+                    "lower",
+                    "replace"
+                  ]
+                },
+                "find": {
+                  "type": "string",
+                  "description": "For keep and replace: the plain words to look for. Capitals do not count.",
+                  "maxLength": 500
+                },
+                "with": {
+                  "type": "string",
+                  "description": "For replace: what comes in their place. Empty takes them away.",
+                  "maxLength": 500
+                },
+                "wholeWords": {
+                  "type": "boolean",
+                  "description": "For keep and replace: only where it is a whole word, so that “art” does not match “start”."
+                }
+              },
+              "required": [
+                "do"
+              ]
+            },
+            "description": "What to do, in order."
+          }
+        },
+        "required": [
+          "text",
+          "steps"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "description": "The changed text."
+          },
+          "changed": {
+            "type": "boolean",
+            "description": "False when the steps left the text as it was."
+          },
+          "steps": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The steps in words."
+          }
+        },
+        "required": [
+          "text",
+          "changed",
+          "steps"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "texttools.count.v1",
+      "title": "Count the words in a text",
+      "description": "Counts words, characters, sentences and lines, says how long the text takes to read, and names its longest words. Use this whenever an exact count is needed, in any language. Nothing is saved.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "description": "The text to count.",
+            "maxLength": 200000
+          }
+        },
+        "required": [
+          "text"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "words": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "characters": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "As a person sees them: an emoji or a letter with its marks is one."
+          },
+          "sentences": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "lines": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "minutes": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Whole minutes to read it at 230 words a minute. 0 is under a minute."
+          },
+          "longest": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Up to five, the longest first."
+          },
+          "summary": {
+            "type": "string",
+            "description": "The count as one line."
+          }
+        },
+        "required": [
+          "words",
+          "characters",
+          "sentences",
+          "lines",
+          "minutes",
+          "longest",
+          "summary"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "texttools.compare.v1",
+      "title": "Compare two texts",
+      "description": "Says which words were added and which were taken away between two texts. Use this when the person asks what changed between two versions. Nothing is saved.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "before": {
+            "type": "string",
+            "description": "The earlier text.",
+            "maxLength": 200000
+          },
+          "after": {
+            "type": "string",
+            "description": "The later text.",
+            "maxLength": 200000
+          }
+        },
+        "required": [
+          "before",
+          "after"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "summary": {
+            "type": "string",
+            "description": "The difference in one line."
+          },
+          "same": {
+            "type": "boolean"
+          },
+          "added": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Words added."
+          },
+          "removed": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Words taken away."
+          },
+          "changes": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "added",
+                    "removed"
+                  ]
+                },
+                "text": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "kind",
+                "text"
+              ]
+            },
+            "description": "The first 200 changes, in the order of the text."
+          },
+          "more": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Changes left out of the list."
+          }
+        },
+        "required": [
+          "summary",
+          "same",
+          "added",
+          "removed",
+          "changes",
+          "more"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "texttools.kept.get.v1",
+      "title": "Open the kept text",
+      "description": "For the app's own screen: the text the person chose to keep in Text tools. Other apps and agents are refused.",
+      "input": {
+        "type": "object",
+        "properties": {},
+        "required": []
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "keep": {
+            "type": "boolean"
+          },
+          "text": {
+            "type": "string"
+          },
+          "steps": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "do": {
+                  "type": "string",
+                  "description": "spaces: takes out extra spaces and spare empty lines. blank: removes empty lines. join: joins lines a PDF or an email broke, and keeps paragraphs and lists. straight, curly: quote marks. sort: lines A to Z. flip: last line first, so Z to A after sort. unique: removes repeated lines, whatever their capitals. number: numbers the lines. unmark: takes numbers, bullets and boxes to tick off the lines. comma: lines to one comma list. split: a comma list to lines. keep: only lines with the words in find. sentence, title, upper, lower: capital letters; links stay as they are. replace: every find becomes with.",
+                  "enum": [
+                    "spaces",
+                    "blank",
+                    "join",
+                    "straight",
+                    "curly",
+                    "sort",
+                    "flip",
+                    "unique",
+                    "number",
+                    "unmark",
+                    "comma",
+                    "split",
+                    "keep",
+                    "sentence",
+                    "title",
+                    "upper",
+                    "lower",
+                    "replace"
+                  ]
+                },
+                "find": {
+                  "type": "string",
+                  "description": "For keep and replace: the plain words to look for. Capitals do not count.",
+                  "maxLength": 500
+                },
+                "with": {
+                  "type": "string",
+                  "description": "For replace: what comes in their place. Empty takes them away.",
+                  "maxLength": 500
+                },
+                "wholeWords": {
+                  "type": "boolean",
+                  "description": "For keep and replace: only where it is a whole word, so that “art” does not match “start”."
+                }
+              },
+              "required": [
+                "do"
+              ]
+            }
+          }
+        },
+        "required": [
+          "keep",
+          "text",
+          "steps"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "texttools.kept.set.v1",
+      "title": "Keep the text on this screen",
+      "description": "For the app's own screen: keeps the text there, or stops keeping it and deletes what was kept. Other apps and agents are refused.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "keep": {
+            "type": "boolean",
+            "description": "False deletes what was kept."
+          },
+          "text": {
+            "type": "string",
+            "description": "The text.",
+            "maxLength": 200000
+          },
+          "steps": {
+            "type": "array",
+            "maxItems": 20,
+            "items": {
+              "type": "object",
+              "properties": {
+                "do": {
+                  "type": "string",
+                  "description": "spaces: takes out extra spaces and spare empty lines. blank: removes empty lines. join: joins lines a PDF or an email broke, and keeps paragraphs and lists. straight, curly: quote marks. sort: lines A to Z. flip: last line first, so Z to A after sort. unique: removes repeated lines, whatever their capitals. number: numbers the lines. unmark: takes numbers, bullets and boxes to tick off the lines. comma: lines to one comma list. split: a comma list to lines. keep: only lines with the words in find. sentence, title, upper, lower: capital letters; links stay as they are. replace: every find becomes with.",
+                  "enum": [
+                    "spaces",
+                    "blank",
+                    "join",
+                    "straight",
+                    "curly",
+                    "sort",
+                    "flip",
+                    "unique",
+                    "number",
+                    "unmark",
+                    "comma",
+                    "split",
+                    "keep",
+                    "sentence",
+                    "title",
+                    "upper",
+                    "lower",
+                    "replace"
+                  ]
+                },
+                "find": {
+                  "type": "string",
+                  "description": "For keep and replace: the plain words to look for. Capitals do not count.",
+                  "maxLength": 500
+                },
+                "with": {
+                  "type": "string",
+                  "description": "For replace: what comes in their place. Empty takes them away.",
+                  "maxLength": 500
+                },
+                "wholeWords": {
+                  "type": "boolean",
+                  "description": "For keep and replace: only where it is a whole word, so that “art” does not match “start”."
+                }
+              },
+              "required": [
+                "do"
+              ]
+            }
+          }
+        },
+        "required": [
+          "keep"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "keep": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "keep"
+        ]
+      },
+      "sideEffect": "local",
+      "preview": {
+        "kind": "text",
+        "template": "Changes whether Text tools keeps the text on its screen"
+      },
+      "handler": "worker"
+    },
+    {
+      "id": "texttools.launcher.count.v1",
+      "title": "Show the count of a text",
+      "description": "For the command bar: the words, characters, sentences and reading time of a text.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "description": "The text to count.",
+            "maxLength": 200000
+          },
+          "query": {
+            "type": "string"
+          }
+        },
+        "required": []
+      },
+      "output": {
+        "type": "object"
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    }
+  ],
+  "launcher": {
+    "commands": [
+      {
+        "id": "open",
+        "title": "Open text tools",
+        "subtitle": "Tidy, sort, compare or change a longer text",
+        "icon": "edit",
+        "keywords": [
+          "text",
+          "tidy text",
+          "clean text",
+          "find and replace",
+          "compare texts",
+          "sort lines",
+          "case"
+        ],
+        "mode": "open",
+        "view": "main"
+      },
+      {
+        "id": "count",
+        "title": "Count words",
+        "subtitle": "Words, characters, sentences and reading time",
+        "icon": "doc",
+        "keywords": [
+          "word count",
+          "characters",
+          "reading time",
+          "how long"
+        ],
+        "mode": "screen",
+        "action": "texttools.launcher.count.v1",
+        "arguments": [
+          {
+            "name": "text",
+            "title": "Text",
+            "required": true
+          }
+        ]
+      }
+    ]
+  },
+  "roles": [
+    "desktop",
+    "server"
+  ],
+  "minHost": "0.1.0"
+}

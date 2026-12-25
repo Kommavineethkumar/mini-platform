@@ -1,0 +1,15 @@
+/* "A page for someone": the notes on it, then the page as it will be read. */
+.fs-cap { margin: 0; padding: 0; font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--ink); }
+.fs-notes { list-style: none; margin: var(--sp-1) 0 0; padding: 0; }
+.fs-note { display: flex; align-items: center; gap: var(--sp-3); min-height: var(--hit); }
+.fs-note > :first-child { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.fs-note > .btn { flex: none; margin-inline-end: calc(-1 * var(--sp-2)); }
+.fs-why { flex: none; font-size: var(--fs-sm); color: var(--muted); }
+.fs-parts { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; margin: 0 0 var(--sp-2); padding: 0 0 0 var(--sp-6); border: 0; overflow-wrap: anywhere; }
+.fs-also { display: flex; flex-wrap: wrap; gap: var(--sp-2) var(--sp-5); min-width: 0; margin: 0; padding: 0; border: 0; }
+.fs-also legend { margin-bottom: var(--sp-2); }
+.fs-hint { margin: var(--sp-2) 0 0; font-size: var(--fs-sm); line-height: var(--lh); color: var(--muted); }
+.fs-head { display: flex; align-items: center; gap: var(--sp-1); min-height: var(--hit); margin-bottom: var(--sp-1); }
+.fs-head > :first-child { margin-right: auto; }
+.notes.fs-paper { display: block; height: auto; overflow: visible; overflow-wrap: anywhere; padding: var(--sp-5); border: 1px solid var(--hair); border-radius: var(--r-md); background: var(--surface); }
+.fs-said { flex: 1; min-width: 0; font-size: var(--fs-sm); line-height: var(--lh); color: var(--muted); }

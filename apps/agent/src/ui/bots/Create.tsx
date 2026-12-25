@@ -19,6 +19,7 @@ import { ScopePicker } from "./ScopePicker";
 import { BotWelcome } from "./Thread";
 import { BotNameTaken, createBotFromDraft, errText } from "./actions";
 import { BLANK_TEMPLATE, type BotDraft, DRAFT_BOT_ID, type DraftField, type DraftPatch, draftBot, draftProblem, editDraft, fillDraft, newDraft, pickTemplate, takenHues, templateChoices, templateSeed, wantsDrawing } from "./draft";
+import { type AskFirst, useAskFirst } from "./useAskFirst";
 import { PERSONAS, TRIAGE_HINT, botModelOptions } from "./options";
 
 type Step = "start" | "identity" | "behaviour" | "first";
@@ -33,7 +34,7 @@ const STEPS: { value: Step; label: string }[] = [
 const FIELD_WORDS: Record<DraftField, string> = { name: "name", tagline: "tagline", role: "role", instructions: "instructions", persona: "tone", mode: "mode", scopes: "access", greeting: "greeting", starters: "starters" };
 const DRAFTED: readonly (keyof DraftedBot)[] = ["name", "tagline", "role", "instructions", "greeting", "starters"];
 const TONES: { value: BotPersonaPreset | ""; label: string }[] = [{ value: "", label: "Default" }, ...PERSONAS.filter((p) => p.value !== "custom")];
-const FULL_ACCESS = { value: "full" as Mode, label: "Full access", sub: "Acts without asking first. Mini still asks before anything external or destructive." };
+const FULL_ACCESS = { value: "full" as Mode, label: "Make changes in Mini", sub: "Goes ahead inside Mini. Still asks before anything leaves Mini or is deleted." };
 
 /** "a, b and c". */
 const listed = (words: readonly string[]) => (words.length < 2 ? words.join("") : `${words.slice(0, -1).join(", ")} and ${words[words.length - 1]}`);
@@ -45,7 +46,7 @@ interface DraftNote { filled: string[]; left: string[]; kept: DraftField[]; valu
  * The form and its preview. `template` is where it starts, and a later change to it is the same as picking that template
  * in the form (what was typed stays); `onTemplate` hears which one the draft is on.
  */
-export function BotCreate({ c, s, template, onTemplate, onCreated, onCancel }: { c: Controller; s: UiState; template?: string | undefined; onTemplate?: ((id: string) => void) | undefined; onCreated: (id: string) => void; onCancel: () => void }) {
+export function BotCreate({ c, s, template, onTemplate, onCreated, onCancel, hold }: { /** Told whether something was written that would be lost. */ hold?: AskFirst["hold"]; c: Controller; s: UiState; template?: string | undefined; onTemplate?: ((id: string) => void) | undefined; onCreated: (id: string) => void; onCancel: () => void }) {
   // The hues the bots that exist wear: a new bot's face (its own, a template's, a shuffle) is kept apart from them.
   const hues = takenHues(s.convs.filter((x) => x.bot));
   const [d, setD] = useState<BotDraft>(() => (template ? pickTemplate(newDraft(newBotSeed(), hues), template, hues) : newDraft(newBotSeed(), hues)));
@@ -69,6 +70,8 @@ export function BotCreate({ c, s, template, onTemplate, onCreated, onCancel }: {
   const [writing, setWriting] = useState(false);
   const [proposal, setProposal] = useState<string | undefined>();
   const call = useRef<AbortController | undefined>(undefined);
+  const begun = !!(d.edited.length || about.trim() || goal.trim() || picture);
+  useEffect(() => { hold?.(begun); return () => hold?.(false); }, [begun]);
   const latest = useRef(d);
   latest.current = d;
   const alive = useRef(true);
@@ -251,7 +254,9 @@ export function BotCreate({ c, s, template, onTemplate, onCreated, onCancel }: {
                 {proposal !== undefined && (
                   <section class="bot-create-proposal" aria-label="Proposed instructions">
                     <div class="lbl">Proposed instructions</div>
-                    <div class="bot-create-proposal-text">{proposal}</div>
+                    {/* biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling block must take focus so the keyboard can scroll it. */}
+                    {/* biome-ignore lint/a11y/useSemanticElements: a named box to scroll, not a section of the page */}
+                    <div class="bot-create-proposal-text" role="group" aria-label="The proposed text" tabIndex={0}>{proposal}</div>
                     <div class="bot-create-row">
                       <Button size="sm" kind="primary" onClick={() => { edit({ instructions: proposal }); setProposal(undefined); }}>Keep</Button>
                       <Button size="sm" onClick={() => setProposal(undefined)}>Discard</Button>
@@ -265,15 +270,15 @@ export function BotCreate({ c, s, template, onTemplate, onCreated, onCancel }: {
                 <Segmented kind="choice" label="Tone" items={TONES} value={TONES.some((t) => t.value === d.persona) ? d.persona : ""} onChange={(persona) => edit({ persona })} />
               </div>
               <Select label="Model" value={models.some((o) => o.value === d.model) ? d.model : ""} options={models} onChange={(model) => edit({ model })}
-                hint={s.models.length ? "A model for this bot only; your chats keep theirs." : "No models yet: add one in Settings › Models."} />
+                hint={s.models.length ? "A model for this bot only; your chats keep theirs." : "No models yet: add one in Settings › Agent › Models."} />
               <fieldset class="bot-create-group">
                 <legend class="lbl">How much it may do</legend>
                 {modes.map((m) => <Radio key={m.value} name={`${id}-mode`} checked={d.mode === m.value} onChange={() => edit({ mode: m.value })} label={m.label} sub={m.sub} />)}
               </fieldset>
               <Advanced>
                 <div class="bot-create-step">
-                  <Select label="Fallback model" value={models.some((o) => o.value === d.fallbackModel) ? d.fallbackModel : ""} options={botModelOptions(s, "The Agent's fallback (Settings)")} onChange={(fallbackModel) => edit({ fallbackModel })}
-                    hint="Used when the bot's own model keeps failing." />
+                  <Select label="Backup model" value={models.some((o) => o.value === d.fallbackModel) ? d.fallbackModel : ""} options={botModelOptions(s, "The one in Settings")} onChange={(fallbackModel) => edit({ fallbackModel })}
+                    hint="Goes on when the bot's own model is busy or down." />
                   <Select label="Check-in model" value={models.some((o) => o.value === d.triageModel) ? d.triageModel : ""} options={botModelOptions(s, "Same as the bot's model")} onChange={(triageModel) => edit({ triageModel })}
                     hint={TRIAGE_HINT} />
                   <ScopePicker actions={s.actions} scopes={d.scopes} onChange={(scopes) => edit({ scopes })} />
@@ -311,9 +316,10 @@ export function BotCreate({ c, s, template, onTemplate, onCreated, onCancel }: {
 
 /** The create flow as a sheet over the chat. It closes once the bot exists, and its chat is the one left open. */
 export function BotCreateSheet({ c, s, template, onClose, onCreated }: { c: Controller; s: UiState; template?: string | undefined; onClose: () => void; onCreated?: () => void }) {
+  const ask = useAskFirst("What you wrote for this bot will be lost.");
   return (
-    <Sheet title="New bot" sub="Describe it, start from a template, or fill it in yourself. Only the name is needed." label="New bot" width={880} onClose={onClose} scrim>
-      <BotCreate c={c} s={s} template={template} onCreated={() => { onClose(); onCreated?.(); }} onCancel={onClose} />
-    </Sheet>
+    <><Sheet title="New bot" sub="Describe it, start from a template, or fill it in yourself. Only the name is needed." label="New bot" width={880} onClose={() => ask.leave(onClose)} scrim>
+      <BotCreate c={c} s={s} template={template} hold={ask.hold} onCreated={() => { onClose(); onCreated?.(); }} onCancel={onClose} />
+    </Sheet>{ask.question}</>
   );
 }

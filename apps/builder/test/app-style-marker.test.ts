@@ -160,7 +160,8 @@ describe("Quick style on a new app", () => {
     const shown = sanitize(got.html).html;
     const [light] = fitAccent("#c42d72", "light");
     expect(shown).toContain(`--accent:${light}`);
-    expect(readLook(shown).accent).toBe(light);
+    // The Style panel marks the colour that was picked, not the shade that the page is written in.
+    expect(readLook(shown).accent).toBe("#c42d72");
   });
 
   it("writes a chosen typeface into the app's own styles, where it outranks the bridge that sets Mini's", () => {

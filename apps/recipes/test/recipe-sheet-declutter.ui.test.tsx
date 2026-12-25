@@ -48,8 +48,8 @@ it("with every app installed, shows no Get button and no Connected pill; the til
   expect(dialog.querySelector('[aria-label="Apps this recipe uses"]')).toBeNull();
   expect(dialog.querySelector('.rc-tile[title="Notes"]')).toBeTruthy();
   // What it may do is said in words; the mode's name is in the title.
-  expect(dialog.querySelector('[title="Ask mode"]')?.textContent).toBe("Can change things in Mini. Sending something out or deleting waits for your OK.");
-  expect(dialog.textContent).not.toContain("Ask mode");
+  expect(dialog.querySelector('[title="Make changes in Mini"]')?.textContent).toBe("Can change things in Mini. Sending something out or deleting waits for your OK.");
+  expect(dialog.querySelector(".rc-mode")?.textContent).not.toContain("Make changes in Mini");
   // The footer keeps what most people came for, and every other action is one press away in More.
   expect(buttonTexts(dialog.querySelector(".df") ?? dialog)).toEqual(["", "Make it a routine", "Run"]);
   await act(() => { dialog.querySelector<HTMLButtonElement>('button[aria-label="More for this recipe"]')?.click(); });

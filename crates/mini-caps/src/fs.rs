@@ -89,11 +89,38 @@ fn kind_of(ft: std::fs::FileType) -> &'static str {
 }
 
 fn credential_path(path: &std::path::Path) -> bool {
-    let parts: Vec<String> = path.components().filter_map(|c| c.as_os_str().to_str()).map(|s| s.to_ascii_lowercase()).collect();
-    let blocked_dirs = [".ssh", ".aws", ".azure", ".gnupg", ".kube"];
-    if parts.iter().any(|p| blocked_dirs.contains(&p.as_str())) { return true; }
-    if parts.iter().any(|p| matches!(p.as_str(), ".netrc" | ".npmrc" | ".pypirc" | ".git-credentials")) { return true; }
-    parts.windows(2).any(|w| matches!((w[0].as_str(), w[1].as_str()), (".config", "gcloud" | "gh" | "azure") | (".docker", "config.json")))
+    let mut prev: Option<&str> = None;
+    for comp in path.components() {
+        let Some(p) = comp.as_os_str().to_str() else {
+            continue;
+        };
+        if p.eq_ignore_ascii_case(".ssh")
+            || p.eq_ignore_ascii_case(".aws")
+            || p.eq_ignore_ascii_case(".azure")
+            || p.eq_ignore_ascii_case(".gnupg")
+            || p.eq_ignore_ascii_case(".kube")
+            || p.eq_ignore_ascii_case(".netrc")
+            || p.eq_ignore_ascii_case(".npmrc")
+            || p.eq_ignore_ascii_case(".pypirc")
+            || p.eq_ignore_ascii_case(".git-credentials")
+        {
+            return true;
+        }
+        if let Some(parent) = prev {
+            if parent.eq_ignore_ascii_case(".config")
+                && (p.eq_ignore_ascii_case("gcloud")
+                    || p.eq_ignore_ascii_case("gh")
+                    || p.eq_ignore_ascii_case("azure"))
+            {
+                return true;
+            }
+            if parent.eq_ignore_ascii_case(".docker") && p.eq_ignore_ascii_case("config.json") {
+                return true;
+            }
+        }
+        prev = Some(p);
+    }
+    false
 }
 
 /// The bytes to write: UTF-8 content is borrowed straight from the request (no copy of up to 10 MB),
@@ -183,6 +210,18 @@ fn run(call: CapCall) -> MiniResult<Value> {
                     return Err(MiniError::not_found(
                         "the destination folder does not exist",
                     ));
+                }
+            }
+            // A safe save says what it read: a file that somebody else wrote since then stays as they left it. Looked at right here,
+            // with no way to the app and back in between.
+            if let Some(was) = args.get("was").filter(|w| !w.is_null()) {
+                let now = std::fs::symlink_metadata(&to).ok().map(|md| json!({ "size": md.len(), "mtime": ms(md.modified()) }));
+                if now.is_none_or(|n| n["size"] != was["size"] || n["mtime"] != was["mtime"]) {
+                    return Err(MiniError::new(
+                        ErrorCode::Conflict,
+                        "the file at the destination was changed meanwhile",
+                    )
+                    .with_detail(json!({ "reason": "changed" })));
                 }
             }
             // A file written beside another and put in its place (a safe save) must not be easier to read than the one it replaces.

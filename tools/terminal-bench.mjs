@@ -235,7 +235,8 @@ async function browserPhase(expected = {}) {
   await cap("resize", { id, cols: COLS, rows: ROWS }).catch(() => {});
   const write = (data) => cap("write", { id, data });
   const instrument = () => frame.evaluate(() => {
-    const b = (window.__tb = { t: [], lt: [], on: true, t0: performance.now() });
+    const b = { t: [], lt: [], on: true, t0: performance.now() };
+    window.__tb = b;
     const loop = (ts) => { if (!b.on) return; b.t.push(ts); requestAnimationFrame(loop); };
     requestAnimationFrame(loop);
     try { b.po = new PerformanceObserver((l) => { for (const e of l.getEntries()) b.lt.push(e.duration); }); b.po.observe({ entryTypes: ["longtask"] }); } catch { /* no longtask */ }

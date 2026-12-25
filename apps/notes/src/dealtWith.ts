@@ -60,7 +60,7 @@ export function setEnded(digest: string, ended: Ended | null): Promise<void> {
 }
 
 /** What the main view does once and does not say again where the view stands. */
-const ONCE = ["fresh", "ask", "rename", "rewindLook"] as const;
+const ONCE = ["fresh", "ask", "rename", "rewindLook", "made"] as const;
 
 /**
  * The params of the main view with what is done once taken out, when this pane did it before. `opening`: they are what the pane was

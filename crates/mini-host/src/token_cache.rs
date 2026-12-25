@@ -8,12 +8,32 @@
 
 use crate::auth::Caller;
 use std::collections::HashMap;
+use std::hash::{BuildHasherDefault, Hasher};
 use std::sync::{Arc, RwLock};
 use std::time::{Duration, Instant};
 
 const SHARDS: usize = 64;
 /// Up to 64 * 1,024 = 65,536 active cached tokens; 0 bytes allocated when idle.
 const MAX_SHARD_ENTRIES: usize = 1024;
+
+/// Identity hasher for already-uniform 32-byte SHA-256 digests (avoids SipHash with zero DoS risk).
+#[derive(Default)]
+struct DigestIdentityHasher(u64);
+
+impl Hasher for DigestIdentityHasher {
+    #[inline]
+    fn write(&mut self, bytes: &[u8]) {
+        if bytes.len() >= 8 {
+            // Use bytes 8..16 (independent from byte 0 used for shard selection).
+            let off = if bytes.len() >= 16 { 8 } else { 0 };
+            self.0 = u64::from_ne_bytes(bytes[off..off + 8].try_into().unwrap_or([0; 8]));
+        }
+    }
+    #[inline]
+    fn finish(&self) -> u64 {
+        self.0
+    }
+}
 
 #[derive(Clone)]
 struct Entry {
@@ -26,7 +46,7 @@ struct Entry {
 struct Shard {
     token_rev: u64,
     relay_epoch: u64,
-    map: HashMap<[u8; 32], Entry>,
+    map: HashMap<[u8; 32], Entry, BuildHasherDefault<DigestIdentityHasher>>,
 }
 
 impl Shard {

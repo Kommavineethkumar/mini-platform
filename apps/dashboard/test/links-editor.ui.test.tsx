@@ -87,6 +87,22 @@ describe("the Quick links widget", () => {
     expect(saved(s)[2]).toMatchObject({ title: "Lunch menu", url: "https://example.com/lunch" });
   });
 
+  it("asks before Escape drops links that were typed, and not while the new row is empty", async () => {
+    const s = await mount();
+    const pressEscape = async () => { await key(document.activeElement ?? window, "Escape"); };
+    await open("Add a link");
+    await pressEscape();
+    expect(button("Save")).toBeUndefined();
+    await open("Add a link");
+    await type(address(), "docs.example.com");
+    await pressEscape();
+    expect(document.body.textContent).toContain("Leave without saving?");
+    await press("Keep editing");
+    expect(address().value).toBe("docs.example.com");
+    await press("Save");
+    expect(saved(s)).toHaveLength(3);
+  });
+
   it("puts links in order with the keyboard staying on the link that moved", async () => {
     const s = await mount();
     await open("Add a link");
@@ -97,7 +113,7 @@ describe("the Quick links widget", () => {
     expect(saved(s).map((l) => l.title)).toEqual(["Agent", "Rota"]);
   });
 
-  it("offers nothing to add on a dashboard the organization fixed", async () => {
+  it("offers nothing to add on a dashboard the organisation fixed", async () => {
     const s = await mount();
     expect(button("Add a link")).toBeDefined();
     await act(async () => { s.fixed.value = true; });

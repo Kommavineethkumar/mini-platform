@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { DEFAULT_FILL, defaultFillOf } from "../src/kinds";
 import { FIT_MS, fitEase } from "../src/motion";
 import { STICKY_COLOUR_KEY, recallStickyColour, rememberStickyColour } from "../src/stickyColour";
-import { caretAt, editorLayout, endGrow, grownFor, growTo, heightFor, labelPad, linesOf, setEditorField, shownHeight, sizeEditor } from "../src/textFit";
+import { caretAt, editorLayout, endGrow, grownFor, growTo, heightFor, labelPad, linesOf, setEditorField, shapeHeightFor, shownHeight, sizeEditor } from "../src/textFit";
 import { LINE, TEXT_SIZE } from "../src/textLayout";
 import type { ShapeId } from "../src/model";
 
@@ -31,8 +31,17 @@ describe("how tall a box must be to hold its words", () => {
     expect(heightFor("text", "a", 100, 300, measure)).toBe(300);
   });
 
-  it("leaves other shapes as they are", () => {
-    expect(heightFor("rect", "one two three four five six seven eight nine ten", 60, 50, measure)).toBe(50);
+  it("makes room for every line of a shape's label, by the same whole number over and under, and never less than it had", () => {
+    const words = "check the stock and say how long it takes", lines = linesOf("rect", words, 120, measure).length;
+    expect(lines).toBeGreaterThan(3);
+    const h = shapeHeightFor("rect", words, 120, 80, measure);
+    expect(h).toBeGreaterThanOrEqual(lines * STEP);
+    expect(h - lines * STEP).toBeLessThan(16);
+    expect(((h - 80) / 2) % 1).toBe(0);
+    for (const text of ["", "short", "two short"]) expect(shapeHeightFor("rect", text, 120, 80, measure)).toBe(80);
+    expect(shapeHeightFor("rect", words, 120, 400, measure)).toBe(400);
+    // A diamond is as wide as its words only near its middle, so it needs more.
+    expect(shapeHeightFor("diamond", words, 120, 80, measure)).toBeGreaterThanOrEqual(2 * lines * STEP);
   });
 });
 
@@ -96,6 +105,13 @@ describe("the box growing while it is typed into", () => {
     expect(grownFor(ID, "a longer text")).toBe(200);
     expect(grownFor(ID, "other text")).toBeNull();
     expect(shownHeight("a:2" as ShapeId, 0)).toBeNull();
+  });
+
+  it("says how much higher a shape that grows from its middle starts", () => {
+    growTo(ID, 80, 80, "a", 0, true, true);
+    expect(shownHeight(ID, 0)).toEqual({ h: 80, up: 0, easing: false });
+    growTo(ID, 80, 120, "a few lines", 0, true, true);
+    expect(shownHeight(ID, 0)).toEqual({ h: 120, up: 20, easing: false });
   });
 
   it("is there at once with reduced motion", () => {

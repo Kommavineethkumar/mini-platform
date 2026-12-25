@@ -28,7 +28,7 @@ export function MapPage(props: PageProps) {
   const layouts = useLoad(async () => {
     const res = await Promise.allSettled(frames.map((f) => api.layout(f.id)));
     const out: Record<string, Layout | undefined> = {};
-    frames.forEach((f, i) => { const r = res[i]!; out[f.id] = r.status === "fulfilled" ? r.value : undefined; });
+    frames.forEach((f, i) => { const r = res[i]; out[f.id] = r.status === "fulfilled" ? r.value : undefined; });
     return out;
   }, [ids, tree.data?.active.workspace]);
 
@@ -54,7 +54,7 @@ export function MapPage(props: PageProps) {
         <div class="map-board dotbg">
           <div style={{ padding: "22px var(--sp-6) var(--sp-8)", display: "flex", flexDirection: "column", gap: 22 }}>
             <PageHead icon="map" title="Map" sub="Every workspace at once. Click one to open it." />
-            {frames.length === 0 ? <Empty icon="layers" title="No workspaces" sub="Create a workspace in Settings, Workspaces." /> : groups.map((g) => (
+            {frames.length === 0 ? <Empty icon="layers" title="No workspaces" sub="Create a workspace in Settings › Accounts › Workspaces." /> : groups.map((g) => (
               <div>
                 <h2 class="cap" style={{ margin: "0 0 var(--sp-2)" }}>{g}</h2>
                 <div class="map-frames">
@@ -107,7 +107,7 @@ export function MapPage(props: PageProps) {
 }
 
 /** The app's own icon; Mini's pages have the shell's. */
-const TileIcon = ({ tile, size }: { tile: ViewTile; size: number }) => (tile.appId === "core" ? <Icon name={pageIcon(tile.viewId.split("/")[0]!)} size={size - 2} /> : <AppIcon appId={tile.appId} name={tile.app} size={size} />);
+const TileIcon = ({ tile, size }: { tile: ViewTile; size: number }) => (tile.appId === "core" ? <Icon name={pageIcon(tile.viewId.split("/")[0])} size={size - 2} /> : <AppIcon appId={tile.appId} name={tile.app} size={size} />);
 
 function WorkspaceFrame({ frame, layout, tiles, loading, onOpen, onMenu }: { frame: Frame; layout: Layout | undefined; tiles: ViewTile[]; loading: boolean; onOpen: (project?: string) => void; onMenu?: (x: number, y: number) => void }) {
   // The card is one button, so only its name is read: it says what the card draws, which workspace this is and what is in it.

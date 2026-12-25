@@ -14,7 +14,7 @@ describe("openView", () => {
     expect(r.closed.map((c) => c.appId)).toEqual(["a"]);
   });
   it("replaces the last column when focus is unknown", () => {
-    let l = open(open(emptyLayout(2), "a").layout, "b").layout;
+    const l = open(open(emptyLayout(2), "a").layout, "b").layout;
     expect(ids(open(l, "c").layout)).toEqual(["a", "c"]);
   });
   it("re-focuses an existing view instead of duplicating it, and updates params", () => {
@@ -22,7 +22,7 @@ describe("openView", () => {
     const r = openView(l, { appId: "a", viewId: "main", params: { q: 1 } });
     expect(r.id).toBe("a1");
     expect(columns(r.layout)).toHaveLength(1);
-    expect(columns(r.layout)[0]!.params).toEqual({ q: 1 });
+    expect(columns(r.layout)[0].params).toEqual({ q: 1 });
   });
   it("newInstance forces a second copy", () => {
     const l = open(emptyLayout(2), "a").layout;
@@ -50,7 +50,7 @@ describe("openView", () => {
     expect(columns(l)).toHaveLength(1);
   });
   it("full-page collapses to one column", () => {
-    let l = open(open(emptyLayout(2), "a").layout, "b").layout;
+    const l = open(open(emptyLayout(2), "a").layout, "b").layout;
     const r = open(l, "c", { slot: "full-page" });
     expect(r.layout.mode).toBe(1);
     expect(ids(r.layout)).toEqual(["c"]);
@@ -73,7 +73,7 @@ describe("openView", () => {
 
 describe("closeView / setMode", () => {
   it("shrinks the mode to the remaining columns", () => {
-    let l = open(open(emptyLayout(2), "a").layout, "b").layout;
+    const l = open(open(emptyLayout(2), "a").layout, "b").layout;
     const r = closeView(l, "b1");
     expect(r.layout.mode).toBe(1);
     expect(ids(r.layout)).toEqual(["a"]);
@@ -91,7 +91,7 @@ describe("closeView / setMode", () => {
     expect(dockOf(l)!.size).toBe(300);
   });
   it("closing the dock leaves columns alone", () => {
-    let l = open(open(emptyLayout(2), "a").layout, "t", { slot: "dock" }).layout;
+    const l = open(open(emptyLayout(2), "a").layout, "t", { slot: "dock" }).layout;
     const r = closeView(l, "t1");
     expect(r.layout.mode).toBe(2);
     expect(dockOf(r.layout)).toBeUndefined();
@@ -259,7 +259,7 @@ describe("persistence", () => {
     expect(l.mode).toBe(3);
   });
   it("prune removes unavailable views and shrinks the mode", () => {
-    let l = open(open(emptyLayout(2), "a").layout, "b").layout;
+    const l = open(open(emptyLayout(2), "a").layout, "b").layout;
     const r = prune(l, (i) => i.appId !== "b");
     expect(ids(r)).toEqual(["a"]);
     expect(r.mode).toBe(1);
@@ -484,7 +484,7 @@ describe("sparse split columns", () => {
 
     const back = moveView(moved, "a1", { slot: "pane", index: 0 });
     expect(columnSlots(back).map((c) => c?.id ?? null)).toEqual(["a1", null]);
-    expect("col" in columns(back)[0]!).toBe(false);
+    expect("col" in columns(back)[0]).toBe(false);
   });
 
   it("fills the empty first slot when a second view opens, and round-trips sparse col through persistence", () => {

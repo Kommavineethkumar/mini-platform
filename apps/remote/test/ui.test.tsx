@@ -22,6 +22,7 @@ const m = vi.hoisted(() => {
     listeners: new Map<string, Set<(v: unknown) => void>>(),
     kv: new Map<string, unknown>(),
     missingRemote: false,
+    widgetFails: false, widgetData: undefined as unknown,
   };
   const emit = (event: string, v: unknown) => state.listeners.get(event)?.forEach((cb) => cb(v));
   const mini = {
@@ -43,6 +44,8 @@ const m = vi.hoisted(() => {
       if (method === "GET" && path === "/api/v1/remote/pairing") return structuredClone(state.pairing);
       if (method === "POST" && path === "/api/v1/remote/act") {
         state.acts.push(body);
+        if (body.op === "read_widget" && state.widgetFails) return { ok: false, error: { code: "unavailable", message: "The app is not running." } };
+        if (body.op === "read_widget" && state.widgetData) return { ok: true, widget: { status: "ok", data: state.widgetData } };
         if (body.op === "read_widget") return { ok: true, widget: { status: "ok", data: { kind: "metric", title: "Pinned notes", value: 7, unit: "notes", caption: "Pinned this week" } } };
         return { ok: true, status: "ok", output: {} };
       }
@@ -87,6 +90,7 @@ vi.mock("@mini/sdk", () => ({ mini: m.mini }));
 import { GUARD_MS } from "@mini/kit";
 import { asksToPair, mount } from "../src/ui/App";
 import { PairEntry } from "../src/ui/PairEntry";
+import { KEEP_MS } from "../src/ui/TouchBar";
 import type { LinkSource } from "../src/client";
 
 if (!globalThis.ResizeObserver) globalThis.ResizeObserver = class { observe() {} disconnect() {} unobserve() {} } as unknown as typeof ResizeObserver;
@@ -110,6 +114,8 @@ const click = async (el: Element) => { await act(async () => { (el as HTMLElemen
 const guard = () => act(async () => { await new Promise((r) => setTimeout(r, GUARD_MS + 40)); });
 const type = async (el: HTMLInputElement, v: string) => { await act(async () => { el.value = v; el.dispatchEvent(new Event("input", { bubbles: true })); }); };
 const submit = async (form: Element) => { await act(async () => { form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); }); await flush(); };
+/** An action the bar has no room for, or that needs an item first: it is in More. */
+const inMore = async (text: string) => { await click(byLabel("More")); await click(btn(text)); };
 const acts = (op: string) => m.state.acts.filter((a) => a.op === op);
 const must = <T extends Element = HTMLElement>(sel: string) => {
   const el = host.querySelector<T>(sel);
@@ -151,7 +157,8 @@ describe("desktop Touch Bar and Control Deck", () => {
     expect(host.querySelector(".remote")?.getAttribute("data-layout")).toBe("deck");
     const pill = host.querySelector(".app-pill")!;
     expect(pill.textContent).toContain("Notes");
-    expect(host.querySelector(".follow-toggle")?.getAttribute("aria-pressed")).toBe("true");
+    // It follows the app in use without a word about it.
+    expect(host.querySelector(".follow-toggle")).toBeNull();
     const img = pill.querySelector<HTMLImageElement>("img.app-glyph");
     expect(img?.getAttribute("src")).toMatch(/^data:image\/svg\+xml;utf8,/);
     expect(pill.innerHTML).not.toContain("<path d=\"M4 2h8v12H4z\""); // the app's SVG is never inlined as markup
@@ -168,6 +175,13 @@ describe("desktop Touch Bar and Control Deck", () => {
     expect(m.mini.handle).toHaveBeenCalledWith("remote.focus.v1", expect.any(Function));
   });
 
+  it("a card says its figure with the words that belong to it", async () => {
+    m.state.widgetData = { kind: "list", title: "Next hour", value: 25, subtitle: "min to go", items: [{ title: "Write the report" }] };
+    await mountDesktop();
+    expect(host.querySelector(".widget-head")?.textContent).toBe("Next hour25 min to go");
+    m.state.widgetData = undefined;
+  });
+
   it("says what the bar is for, and offers a phone in words until one is paired", async () => {
     m.mini.view.slot = "dock";
     const setTitle = vi.fn();
@@ -175,7 +189,7 @@ describe("desktop Touch Bar and Control Deck", () => {
     m.state.pairing = { ...m.state.pairing, devices: [] };
     await mountDesktop();
     expect(setTitle).toHaveBeenLastCalledWith("Buttons for Notes");
-    expect(byLabel("Pair a phone").textContent).toBe("Pair a phone");
+    expect(byLabel("Connect a phone").textContent).toBe("Connect a phone");
   });
 
   it("with no other app shows only what can work", async () => {
@@ -185,6 +199,16 @@ describe("desktop Touch Bar and Control Deck", () => {
     expect(host.querySelector(".follow-toggle")).toBeNull();
     expect(host.textContent).not.toMatch(/Ask the Agent|Actions/);
     expect(byLabel("What the agent may do").textContent).toBe("Look onlyAsk firstMake changes");
+  });
+
+  it("sets what the agent may do with the arrow keys, from one Tab stop", async () => {
+    await mountDesktop();
+    const choices = () => [...byLabel("What the agent may do").querySelectorAll<HTMLElement>('[role="radio"]')];
+    expect(choices().map((c) => c.tabIndex)).toEqual([-1, 0, -1]);
+    const press = async (key: string) => { await act(async () => { byLabel("What the agent may do").querySelector('[aria-checked="true"]')!.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true })); }); await flush(); };
+    await press("ArrowLeft");
+    expect(acts("set_agent_mode")).toEqual([{ op: "set_agent_mode", mode: "read" }]);
+    expect(choices().map((c) => c.getAttribute("aria-checked"))).toEqual(["true", "false", "false"]);
   });
 
   it("switches the focused app from the App Switcher and back to Follow Active", async () => {
@@ -207,18 +231,17 @@ describe("desktop Touch Bar and Control Deck", () => {
     expect(host.querySelector(".app-pill")?.textContent).toContain("Notes");
   });
 
-  it("toggles following the active app with one tap next to the app pill", async () => {
+  it("stays on an app from More, and one tap beside the app pill follows the active app again", async () => {
     await mountDesktop();
-    const toggle = () => host.querySelector<HTMLButtonElement>(".follow-toggle")!;
-    expect(toggle().getAttribute("aria-pressed")).toBe("true");
-    expect(toggle().textContent).toContain("Following");
-    await click(toggle());
-    expect(toggle().getAttribute("aria-pressed")).toBe("false");
-    expect(toggle().textContent).toContain("Follow");
+    const toggle = () => host.querySelector<HTMLButtonElement>(".follow-toggle");
+    expect(toggle()).toBeNull();
+    await inMore("Stay on Notes");
+    expect(toggle()?.getAttribute("aria-pressed")).toBe("false");
+    expect(toggle()?.textContent).toBe("Follow");
     expect(m.state.kv.get(PREFS_KEY)).toEqual({ appId: "dev.mini.notes", followActive: false });
-    await click(toggle());
-    expect(toggle().getAttribute("aria-pressed")).toBe("true");
-    expect(toggle().textContent).toContain("Following");
+    await click(must(".follow-toggle"));
+    expect(toggle()).toBeNull();
+    expect(m.state.kv.get(PREFS_KEY)).toMatchObject({ followActive: true });
   });
 
   it("sends a prompt that the desktop follows, keeps talking to its chat, and can stop following", async () => {
@@ -258,7 +281,7 @@ describe("desktop Touch Bar and Control Deck", () => {
     expect(acts("invoke_action")).toEqual([{ op: "invoke_action", action: "notes.sync.v1", input: {}, context: { workspace: "local:one" } }]);
     expect(host.querySelector(".fb-ok")).toBeTruthy();
 
-    await click(btn("Search notes…"));
+    await inMore("Search notes…");
     const sheet = byLabel<HTMLFormElement>("Action: Search notes");
     await submit(sheet);
     expect(sheet.textContent).toContain("Query is required");
@@ -272,7 +295,7 @@ describe("desktop Touch Bar and Control Deck", () => {
     const context = { account: "account", org: "org", workspace: "account/team", project: "first" };
     m.state.snap = snapshot({ context });
     await mountDesktop();
-    await click(btn("Search notes…"));
+    await inMore("Search notes…");
     expect(byLabel("Action: Search notes")).toBeTruthy();
 
     const next = snapshot({ context: { ...context, project: "second" } });
@@ -383,11 +406,11 @@ describe("desktop Touch Bar and Control Deck", () => {
 
   async function openPairing() {
     await mountDesktop();
-    await click(byLabel("Pair a phone"));
-    for (let i = 0; i < 400 && !document.querySelector('[role="dialog"][aria-label="Pair a phone"]'); i++) {
+    await click(byLabel("Connect a phone"));
+    for (let i = 0; i < 400 && !document.querySelector('[role="dialog"][aria-label="Connect a phone"]'); i++) {
       await act(async () => { await new Promise((r) => setTimeout(r, 5)); });
     }
-    return document.querySelector('[role="dialog"][aria-label="Pair a phone"]')!;
+    return document.querySelector('[role="dialog"][aria-label="Connect a phone"]')!;
   }
   const starts = () => m.state.calls.filter(c => c.path === "/api/v1/remote/pairing/start").map(c => c.body);
   const select = async (label: string, value: string) => {
@@ -400,37 +423,37 @@ describe("desktop Touch Bar and Control Deck", () => {
     expect(modal.querySelector("h3")?.textContent).toContain("On the same network");
     expect(modal.textContent).not.toContain("Built-in Relay");
     await select("What this phone may do", "selected_apps");
-    await select("Stays paired for", "30");
+    await select("Stays connected for", "30");
     const notes = [...modal.querySelectorAll("fieldset label")].find(label => label.textContent === "Notes")!;
     await click(notes.querySelector("input")!);
-    await click(btn("Pair on this network"));
+    await click(btn("Connect on this network"));
     expect(starts()).toEqual([{ mode: "direct", ttlMinutes: 10, scope: "selected_apps", selectedApps: ["dev.mini.notes"], deviceTtlMinutes: 30 }]);
-    expect(byLabel<HTMLInputElement>("Pairing link").value).toBe("http://192.168.1.8:7420/remote/rs_8f2b#pair=K7QX29MF");
-    expect(byLabel("Pairing QR code")).toBeTruthy();
+    expect(byLabel<HTMLInputElement>("Link for the phone").value).toBe("http://192.168.1.8:7420/remote/rs_8f2b#pair=K7QX29MF");
+    expect(byLabel("QR code to connect a phone")).toBeTruthy();
   });
 
   it("starts phone pairing only once on fast repeat clicks", async () => {
     await openPairing();
-    const start = btn("Pair on this network");
+    const start = btn("Connect on this network");
     await act(async () => { start.click(); start.click(); });
     await vi.waitFor(() => expect(btn("Stop sharing")).toBeTruthy());
     expect(starts()).toHaveLength(1);
     await click(btn("Stop sharing"));
-    await vi.waitFor(() => expect(btn("Pair on this network")).toBeTruthy());
-    await click(btn("Pair on this network"));
+    await vi.waitFor(() => expect(btn("Connect on this network")).toBeTruthy());
+    await click(btn("Connect on this network"));
     expect(starts()).toHaveLength(2);
   });
 
   it("retires the old pairing window controls before the close repaint", async () => {
     const dialog = await openPairing();
-    const old = btn("Pair on this network");
+    const old = btn("Connect on this network");
     const close = dialog.querySelector<HTMLButtonElement>('button[aria-label="Close"]');
     expect(close).not.toBeNull();
     await act(async () => { close?.click(); old.click(); });
     expect(starts()).toHaveLength(0);
-    await click(byLabel("Pair a phone"));
-    await vi.waitFor(() => expect(btn("Pair on this network")).toBeTruthy());
-    await click(btn("Pair on this network"));
+    await click(byLabel("Connect a phone"));
+    await vi.waitFor(() => expect(btn("Connect on this network")).toBeTruthy());
+    await click(btn("Connect on this network"));
     expect(starts()).toHaveLength(1);
   });
 
@@ -446,18 +469,18 @@ describe("desktop Touch Bar and Control Deck", () => {
     expect(modal.textContent).not.toContain("Built-in Relay");
     expect([...byLabel<HTMLSelectElement>("Relay portal").options].map(o => o.value)).toEqual(["http://portal.lan:7420", "https://relay.mini.dev"]);
     await select("Relay portal", "https://relay.mini.dev");
-    await click(btn("Pair through this portal"));
+    await click(btn("Connect through this portal"));
     expect(starts()).toEqual([{ mode: "relay", relayUrl: "https://relay.mini.dev", ttlMinutes: 10, scope: "full", deviceTtlMinutes: 240, selectedApps: [] }]);
-    const qr = byLabel<SVGSVGElement>("Pairing QR code");
+    const qr = byLabel<SVGSVGElement>("QR code to connect a phone");
     expect(qr.tagName.toLowerCase()).toBe("svg");
     expect(qr.querySelector("path")?.getAttribute("d")).toMatch(/^M4 4h7v1h-7z/);
-    expect(byLabel<HTMLInputElement>("Pairing link").value).toBe("https://relay.mini.dev/remote/rs_8f2b#pair=K7QX29MF");
+    expect(byLabel<HTMLInputElement>("Link for the phone").value).toBe("https://relay.mini.dev/remote/rs_8f2b#pair=K7QX29MF");
     expect(modal.textContent).toContain("K7QX29MF");
     expect(modal.textContent).toContain("Works from anywhere");
     expect(modal.textContent).toContain("Mobile Safari");
     expect(btn("Get a new code")).toBeTruthy();
     expect(m.mini.status.set).toHaveBeenCalledWith(expect.objectContaining({ icon: "qr", text: "1" }));
-    await click(byLabel("Revoke Mobile Safari"));
+    await click(byLabel("Disconnect Mobile Safari"));
     expect(m.state.calls.some((c) => c.method === "DELETE" && c.path === "/api/v1/remote/pairing/devices/d1")).toBe(true);
     expect(modal.textContent).toContain("No phone has connected yet.");
   });
@@ -480,9 +503,9 @@ describe("desktop Touch Bar and Control Deck", () => {
   it.each(["https://mini.example:7420", "https://relay.example"])("pairs through custom portal %s", async relayUrl => {
     await openPairing();
     await type(byLabel<HTMLInputElement>("Custom relay URL"), relayUrl);
-    await click(btn("Pair through this address"));
+    await click(btn("Connect through this address"));
     expect(starts()).toEqual([expect.objectContaining({ mode: "relay", relayUrl })]);
-    expect(byLabel<HTMLInputElement>("Pairing link").value).toBe(`${relayUrl}/remote/rs_8f2b#pair=K7QX29MF`);
+    expect(byLabel<HTMLInputElement>("Link for the phone").value).toBe(`${relayUrl}/remote/rs_8f2b#pair=K7QX29MF`);
   });
 
   it("keeps a valid pairing link available to copy when it is too long for a QR code", async () => {
@@ -490,18 +513,18 @@ describe("desktop Touch Bar and Control Deck", () => {
     Object.assign(m.state.pairing, { active: true, mode: "relay", pairingUrl: link });
     const modal = await openPairing();
     expect(modal.textContent).toContain("too long for a QR code");
-    expect(modal.querySelector('[aria-label="Pairing QR code"]')).toBeNull();
-    expect(byLabel<HTMLInputElement>("Pairing link").value).toBe(link);
+    expect(modal.querySelector('[aria-label="QR code to connect a phone"]')).toBeNull();
+    expect(byLabel<HTMLInputElement>("Link for the phone").value).toBe(link);
     expect(btn("Copy").disabled).toBe(false);
   });
 
   it("keeps Stop sharing available when the host returns a local-only link", async () => {
     Object.assign(m.state.pairing, { active: true, mode: "direct", directPairingUrl: "http://localhost:7420/remote/rs#pair=CODE" });
     const modal = await openPairing();
-    expect(modal.querySelector('[role="alert"]')?.textContent).toContain("No phone pairing link");
-    expect(modal.querySelector('[aria-label="Pairing QR code"], [aria-label="Pairing link"]')).toBeNull();
+    expect(modal.querySelector('[role="alert"]')?.textContent).toContain("No link for the phone");
+    expect(modal.querySelector('[aria-label="QR code to connect a phone"], [aria-label="Link for the phone"]')).toBeNull();
     await click(btn("Stop sharing"));
-    expect(btn("Pair on this network")).toBeTruthy();
+    expect(btn("Connect on this network")).toBeTruthy();
   });
 
   it("works as a compact strip in the dock and opens the deck in a window", async () => {
@@ -521,7 +544,7 @@ describe("desktop Touch Bar and Control Deck", () => {
     // The bar is too low for the code a phone reads: pairing opens the full Remote, which shows it.
     const tall = window.innerHeight;
     window.innerHeight = 160;
-    await click(byLabel("Pair a phone"));
+    await click(byLabel("Connect a phone"));
     window.innerHeight = tall;
     expect(host.querySelector('[role="dialog"]')).toBeNull();
     const asked = m.mini.ui.openView.mock.calls.at(-1)?.[0];
@@ -529,7 +552,7 @@ describe("desktop Touch Bar and Control Deck", () => {
     expect(asksToPair(asked.params)).toBe(true);
     expect(asksToPair(asked.params, Date.now() + 60_000)).toBe(false);
     // A control's details replace the strip, Touch Bar style.
-    await click(btn("Search notes…"));
+    await inMore("Search notes…");
     expect(host.querySelector(".tb.sub form.sheet.compact")).toBeTruthy();
   });
 
@@ -619,7 +642,7 @@ describe("desktop Touch Bar and Control Deck", () => {
       await click(btn("Don't allow"));
       expect(m.state.calls.some((c) => c.method === "POST" && c.path === "/api/v1/requests/rq9/decide" && (c.body as any).decision === "deny")).toBe(true);
     }
-    expect(byLabel("Pair a phone")).toBeTruthy();
+    expect(byLabel("Connect a phone")).toBeTruthy();
   });
 
   it("lets Touch Bar switch between following this computer and the other device, and match this computer's apps, without overwriting host prefs", async () => {
@@ -689,7 +712,7 @@ function linkEnv(hash: string) {
   let phoneSnap: RemoteSnapshot = snapshot();
   const env = {
     location: loc,
-    history: { replaceState: vi.fn((_d: unknown, _u: string, url?: string) => { const [p, h = ""] = (url ?? "").split("#"); loc.pathname = p!; loc.hash = h ? `#${h}` : ""; }) },
+    history: { replaceState: vi.fn((_d: unknown, _u: string, url?: string) => { const [p, h = ""] = (url ?? "").split("#"); loc.pathname = p; loc.hash = h ? `#${h}` : ""; }) },
     storage: [{ getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v), removeItem: (k: string) => void store.delete(k) }],
     userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1",
     platform: "iPhone",
@@ -790,7 +813,7 @@ describe("phone remote over a relay pairing link", () => {
     expect(es.closed).toBe(true);
     expect(FakeES.all.length).toBe(2);
     expect(host.querySelector(".m-desk")?.textContent).toContain("Agent");
-    await act(async () => { FakeES.all[1]!.open(); });
+    await act(async () => { FakeES.all[1].open(); });
     expect(host.querySelector(".conn-pill")?.textContent).toContain("Live");
     expect(host.querySelector(".conn-via")?.textContent).toBe("Relay");
   });
@@ -829,7 +852,7 @@ describe("phone remote over a relay pairing link", () => {
 
     it("asks for Face ID or a fingerprint on Allow once, and never on Don't allow", async () => {
       const env = await phoneWith(snapshot({ requests: [sendReq, { ...sendReq, id: "rq8" }] }));
-      await click(host.querySelectorAll<HTMLButtonElement>(".m-body .req")[0]!.querySelector("button")!); // Don't allow
+      await click(host.querySelectorAll<HTMLButtonElement>(".m-body .req")[0].querySelector("button")!); // Don't allow
       expect(authenticate).not.toHaveBeenCalled();
       expect(decided(env)).toEqual(["deny"]);
 
@@ -837,7 +860,7 @@ describe("phone remote over a relay pairing link", () => {
       await guard();
       await click(btn("Allow once"));
       expect(authenticate).toHaveBeenCalledTimes(1);
-      expect(authenticate.mock.calls[0]![0]).toContain("Send the report to ada@studio.example");
+      expect(authenticate.mock.calls[0][0]).toContain("Send the report to ada@studio.example");
       expect(decided(env)).toEqual(["deny"]);
       expect(host.textContent).toContain("Nothing was allowed. It still needs you.");
 
@@ -979,12 +1002,12 @@ describe("phone remote over a relay pairing link", () => {
     await flush();
     expect(host.querySelector(".rh-last")?.textContent).toBe("“Allow once” needs your hand on your computer.");
     // Unpair: the cursor is taken away first, then this phone forgets its pairing.
-    await click(btn("Unpair this phone"));
+    await click(btn("Disconnect this phone"));
     expect(hands().at(-1)?.params.kind).toBe("leave");
     expect(env.store.has("mini.remote.client.rs_8f2b")).toBe(false);
   });
 
-  it("reuses a saved token, and shows the Pair Remote card when there is none or it was revoked", async () => {
+  it("reuses a saved token, and shows the Connect this phone card when there is none or it was revoked", async () => {
     const saved = linkEnv("");
     saved.store.set("mini.remote.client.rs_8f2b", JSON.stringify({ clientToken: "tok_1", deviceId: "dev_1" }));
     await act(async () => { await mount(host, { linkEnv: saved.env as never }); });
@@ -993,7 +1016,7 @@ describe("phone remote over a relay pairing link", () => {
     expect(saved.requests.find((r) => r.url.endsWith("/state"))?.headers.Authorization).toBe("Bearer tok_1");
     expect(host.querySelector(".mobile")).toBeTruthy();
     await act(async () => { FakeES.all.at(-1)!.emit("revoked", {}); });
-    await vi.waitFor(() => expect(byLabel("Pair Remote")).toBeTruthy());
+    await vi.waitFor(() => expect(byLabel("Connect this phone")).toBeTruthy());
     expect(host.textContent).toContain("This phone was disconnected from Mini. Enter a new code");
     expect(saved.store.has("mini.remote.client.rs_8f2b")).toBe(false);
     await act(async () => { render(null, host); });
@@ -1001,7 +1024,7 @@ describe("phone remote over a relay pairing link", () => {
     const fresh = linkEnv("");
     await act(async () => { await mount(host, { linkEnv: fresh.env as never }); });
     await flush();
-    const card = byLabel<HTMLFormElement>("Pair Remote");
+    const card = byLabel<HTMLFormElement>("Connect this phone");
     const cell = () => byLabel<HTMLInputElement>("Character 1 of 8");
     expect(card.querySelector(".conn-pill")).toBeNull();
     expect(card.textContent).toContain("Not connected yet");
@@ -1023,7 +1046,7 @@ describe("phone remote over a relay pairing link", () => {
     await flush();
     expect(fresh.requests.filter((r) => r.url.endsWith("/pair")).at(-1)?.body.code).toBe("K7QX-29MF");
     expect(host.querySelector(".mobile")).toBeTruthy();
-    expect(host.textContent).not.toContain("Pair Remote");
+    expect(host.textContent).not.toContain("Connect this phone");
   });
 
   it("shows an explaining banner with Retry whenever the link is not live, and none once it is", async () => {
@@ -1050,7 +1073,7 @@ describe("phone remote over a relay pairing link", () => {
     }) as never;
     await act(async () => { await mount(host, { linkEnv: fresh.env as never }); });
     await flush();
-    const card = byLabel<HTMLFormElement>("Pair Remote");
+    const card = byLabel<HTMLFormElement>("Connect this phone");
     expect(card.querySelector(".conn-pill")).toBeNull();
     await type(byLabel<HTMLInputElement>("Character 1 of 8"), "zzzzzzzz");
     await flush();
@@ -1069,10 +1092,10 @@ describe("phone remote over a relay pairing link", () => {
     const online = vi.spyOn(globalThis.navigator, "onLine", "get").mockReturnValue(false);
     await act(async () => { await mount(host, { linkEnv: fresh.env as never }); });
     await flush();
-    expect(byLabel("Pair Remote").querySelector(".conn-pill")?.textContent).toContain("Offline");
+    expect(byLabel("Connect this phone").querySelector(".conn-pill")?.textContent).toContain("Offline");
     online.mockReturnValue(true);
     await act(async () => { globalThis.dispatchEvent(new Event("online")); });
-    expect(byLabel("Pair Remote").querySelector(".conn-pill")).toBeNull();
+    expect(byLabel("Connect this phone").querySelector(".conn-pill")).toBeNull();
     online.mockRestore();
   });
 });
@@ -1103,19 +1126,110 @@ describe("declutter: moved controls stay reachable", () => {
     expect(panel?.textContent).toContain("Open control deck");
   });
 
-  it("shows six actions in the scrubber and lists the rest in More, all of them one press away", async () => {
+  it("shows four actions in the scrubber and lists the rest in More, all of them one press away", async () => {
     const topbarActions = Array.from({ length: 12 }, (_, i) => ({ id: `t${i + 1}`, title: `Act ${i + 1}`, icon: "plus", action: "notes.sync.v1", input: { n: i + 1 } }));
     m.state.snap = withNotes({ topbarActions });
     await mountDesktop();
     const scrub = byLabel("Notes actions");
-    expect(scrub.textContent).toContain("Act 6");
-    expect(scrub.textContent).not.toContain("Act 7");
+    expect(scrub.textContent).toContain("Act 4");
+    expect(scrub.textContent).not.toContain("Act 5");
     await click(byLabel("More"));
-    expect(btn("Act 7")).toBeTruthy();
+    expect(btn("Act 5")).toBeTruthy();
     expect(buttons().some((b) => b.textContent?.includes("Act 12"))).toBe(false);
     await click(btn("More actions…"));
     await click(btn("Act 12"));
     expect(acts("invoke_action").at(-1)).toMatchObject({ op: "invoke_action", action: "notes.sync.v1", input: { n: 12 } });
+  });
+
+  describe("Keep on the bar", () => {
+    const search = async () => {
+      await inMore("Search notes…");
+      const sheet = byLabel<HTMLFormElement>("Action: Search notes");
+      await type(sheet.querySelector<HTMLInputElement>("input")!, "milk");
+      await submit(sheet);
+    };
+    const offer = () => host.querySelector<HTMLButtonElement>(".keep-offer");
+
+    it.each(["pane", "dock"])("is offered after an action from More went well, and pins it (%s)", async (slot) => {
+      m.mini.view.slot = slot;
+      await mountDesktop();
+      expect(offer()).toBeNull();
+      await search();
+      expect(offer()?.textContent).toBe("Keep on the bar");
+      expect(offer()?.getAttribute("aria-label")).toBe("Keep on the bar: Search notes");
+      expect(host.querySelector(".tb .keep-offer")).toBeTruthy();
+      expect(document.activeElement).not.toBe(offer());
+      offer()!.focus();
+      await click(offer()!);
+      expect(offer()).toBeNull();
+      expect(m.state.kv.get(PINS_KEY)).toEqual({ "dev.mini.notes": ["notes.search.v1"] });
+      expect(byLabel("Notes actions").textContent).toContain("Search notes");
+      expect((document.activeElement as HTMLElement).dataset.opens).toBe("act:act:notes.search.v1");
+    });
+
+    it("is offered once for an action, and goes when another app comes to the front", async () => {
+      await mountDesktop();
+      await search();
+      expect(offer()).toBeTruthy();
+      const to = async (id: string) => { await act(async () => { m.emit("remote.state", { type: "remote.state", snapshot: snapshot({}, { activeAppId: id }) }); }); await flush(); };
+      await to("dev.mini.terminal");
+      expect(offer()).toBeNull();
+      await to("dev.mini.notes");
+      expect(offer()).toBeNull();
+      await search();
+      expect(offer()).toBeNull();
+    });
+
+    it("goes after a few seconds, but not while the keyboard is on it", async () => {
+      await mountDesktop();
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      const tick = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+      try {
+        await act(async () => { byLabel("More").click(); }); await tick(50);
+        await act(async () => { btn("Search notes…").click(); }); await tick(50);
+        const sheet = byLabel<HTMLFormElement>("Action: Search notes");
+        await type(sheet.querySelector<HTMLInputElement>("input")!, "milk");
+        await act(async () => { sheet.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); }); await tick(50);
+        offer()!.focus();
+        await tick(KEEP_MS + 100);
+        expect(offer()).toBeTruthy();
+        await act(async () => { byLabel("More").focus(); }); await tick(50);
+        expect(offer()).toBeNull();
+      } finally { vi.useRealTimers(); }
+    });
+
+    it.each([
+      ["failed", { ok: false, error: { code: "x", message: "No." } }],
+      ["waits for a yes", { ok: true, status: "pending" }],
+    ])("is not offered for one that %s", async (_n, answer) => {
+      await mountDesktop();
+      const real = m.mini.request.getMockImplementation()!;
+      m.mini.request.mockImplementation(async (method: string, path: string, body?: any) => (path === "/api/v1/remote/act" ? answer : real(method, path, body)) as never);
+      try { await search(); } finally { m.mini.request.mockImplementation(real); }
+      expect(host.querySelector(".notice.show")).toBeTruthy();
+      expect(offer()).toBeNull();
+      // One that did not run comes back with what was typed, and can be sent again. One that waits is on its way.
+      const again = host.querySelector<HTMLFormElement>('[aria-label="Action: Search notes"]');
+      expect(again?.querySelector<HTMLInputElement>("#f-query")?.value).toBe(_n === "failed" ? "milk" : undefined);
+      if (!again) return;
+      expect(again.querySelector("[role=alert]")?.textContent).toBe("No. What you typed is still here.");
+      await submit(again);
+      expect(host.querySelector('[aria-label="Action: Search notes"]')).toBeNull();
+      expect(acts("invoke_action").at(-1)).toMatchObject({ action: "notes.search.v1", input: { query: "milk" } });
+    });
+
+    it("is not offered where the bar has no place left for a pin", async () => {
+      m.state.snap = withNotes({ topbarActions: Array.from({ length: 4 }, (_, i) => ({ id: `t${i}`, title: `Act ${i}`, icon: "plus", action: "notes.sync.v1", input: { n: i } })) });
+      await mountDesktop();
+      await click(byLabel("More"));
+      if (buttons().some((b) => b.textContent === "More actions…")) await click(btn("More actions…"));
+      await click(btn("Search notes…"));
+      const sheet = byLabel<HTMLFormElement>("Action: Search notes");
+      await type(sheet.querySelector<HTMLInputElement>("input")!, "milk");
+      await submit(sheet);
+      expect(acts("invoke_action")).toHaveLength(1);
+      expect(offer()).toBeNull();
+    });
   });
 
   it("hides the alerts pill when nothing is live, and More opens the top bar with Do Not Disturb first", async () => {
@@ -1133,6 +1247,27 @@ describe("declutter: moved controls stay reachable", () => {
     await click(byLabel("More for Notes"));
     await click(btn("Ask the agent"));
     expect(byLabel("Ask the agent")).toBeTruthy();
+    // The keyboard is in the box, and Escape puts an empty one away; one with words in it stays.
+    const box = byLabel<HTMLInputElement>("Ask the Agent");
+    const pressEscape = async () => { await act(async () => { box.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); }); await flush(); };
+    expect(document.activeElement).toBe(box);
+    await type(box, "Sort them");
+    await pressEscape();
+    expect(box.isConnected).toBe(true);
+    await type(box, "");
+    await pressEscape();
+    expect(box.isConnected).toBe(false);
+    expect(document.activeElement).toBe(byLabel("More for Notes"));
+  });
+
+  it("a widget that could not be read can be read again", async () => {
+    m.state.widgetFails = true;
+    await mountDesktop();
+    expect(must(".widget").textContent).toContain("The app is not running.");
+    m.state.widgetFails = false;
+    await click(btn("Try again"));
+    expect(must(".widget").textContent).toContain("7");
+    expect(acts("read_widget").at(-1)).toEqual({ op: "read_widget", appId: "dev.mini.notes", widgetId: "pinned", force: true });
   });
 
   it("folds App options until a value differs, and the stepper still saves", async () => {
@@ -1141,6 +1276,25 @@ describe("declutter: moved controls stay reachable", () => {
     expect(fold().open).toBe(false);
     await click(byLabel("Increase Font size"));
     expect(acts("update_app_settings")).toEqual([{ op: "update_app_settings", appId: "dev.mini.notes", patch: { fontSize: 15 } }]);
+    // The number can be typed too: kept on Enter, back with Escape, and what is no number changes nothing.
+    const box = byLabel<HTMLInputElement>("Font size");
+    const key = async (k: string) => { await act(async () => { box.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true })); }); await flush(); };
+    expect(box.value).toBe("15");
+    // A press takes the whole number, so what is typed replaces it.
+    const down = new MouseEvent("mousedown", { bubbles: true, cancelable: true });
+    await act(async () => { box.dispatchEvent(down); });
+    expect(down.defaultPrevented).toBe(true);
+    expect([box.selectionStart, box.selectionEnd]).toEqual([0, 2]);
+    await type(box, "20");
+    await key("Escape");
+    expect(box.value).toBe("15");
+    await type(box, "large");
+    await key("Enter");
+    expect(box.value).toBe("15");
+    expect(acts("update_app_settings")).toHaveLength(1);
+    await type(box, "20");
+    await key("Enter");
+    expect(acts("update_app_settings").at(-1)).toEqual({ op: "update_app_settings", appId: "dev.mini.notes", patch: { fontSize: 20 } });
     await act(async () => { render(null, host); });
     m.state.snap = withNotes({ settingsValues: { spellcheck: true, sort: "edited", fontSize: 16 } });
     await mountDesktop();
@@ -1188,6 +1342,28 @@ describe("declutter: moved controls stay reachable", () => {
     }
     const tabNames = () => [...host.querySelectorAll(".m-tabs button")].map((b) => b.textContent?.trim());
 
+    it("keeps what is being written while another tab is looked at", async () => {
+      await phone(snapshot());
+      const box = () => must("textarea") as unknown as HTMLInputElement;
+      await type(box(), "Summarise this for");
+      await click(must('.m-tabs button[aria-selected="false"]'));
+      expect(host.querySelector("textarea")).toBeNull();
+      await click(must(".m-tabs button"));
+      expect(box().value).toBe("Summarise this for");
+    });
+
+    it("offers Keep on the bar on a line of its own over the bar", async () => {
+      await phone(snapshot());
+      await inMore("Search notes…");
+      const sheet = byLabel<HTMLFormElement>("Action: Search notes");
+      await type(sheet.querySelector<HTMLInputElement>("input")!, "milk");
+      await submit(sheet);
+      expect(must(".keep-row").textContent).toBe("Search notesKeep on the bar");
+      await click(must(".keep-offer"));
+      expect(host.querySelector(".keep-row")).toBeNull();
+      expect(byLabel("Notes actions").textContent).toContain("Search notes");
+    });
+
     it("has no Topbar tab; its strip More opens the top bar with Presenting", async () => {
       await phone(snapshot());
       expect(tabNames()).not.toContain("Topbar");
@@ -1208,9 +1384,9 @@ describe("declutter: moved controls stay reachable", () => {
 });
 
 it.each([
-  { origin: "relay", hasPeerView: true, status: "1 open view on your other device · 1 running session on the host computer", heading: "Sessions on the host computer" },
+  { origin: "relay", hasPeerView: true, status: "Open on your other device · 1 running session on the host computer", heading: "Sessions on the host computer" },
   { origin: "relay", hasPeerView: false, status: "Not open on your other device · 1 running session on the host computer", heading: "Sessions on the host computer" },
-  { origin: "host", hasPeerView: true, status: "2 open views · 1 running session", heading: "Sessions" },
+  { origin: "host", hasPeerView: true, status: "Open in 2 places · 1 running session", heading: "Sessions" },
 ] as const)("keeps focused views and session sources clear ($origin, view $hasPeerView)", async ({ origin, hasPeerView, status, heading }) => {
   const appId = "dev.mini.terminal";
   m.state.kv.set(RELAY_PREFS_KEY, { appId: null, followActive: true, followSource: origin });

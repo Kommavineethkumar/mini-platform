@@ -54,7 +54,7 @@ describe("expandEvents", () => {
     const [o, ...rest] = expandEvents([stored("a", {}, { readOnly: true })], week);
     expect(rest).toEqual([]);
     expect(o).toMatchObject({ id: "a", eventId: "a", day: "2024-02-05", repeating: false, private: false, readOnly: true });
-    expect(o!.value).toMatchObject({ start: at(5, 9), end: at(5, 10) });
+    expect(o.value).toMatchObject({ start: at(5, 9), end: at(5, 10) });
   });
 
   it("leaves out a single event that does not touch the range, whose end is exclusive", () => {
@@ -74,7 +74,7 @@ describe("expandEvents", () => {
     const out = expandEvents([stored("a", { repeat: "daily" })], week).sort((x, y) => x.value.start - y.value.start);
     expect(out.map((o) => o.day)).toEqual(["2024-02-05", "2024-02-06", "2024-02-07", "2024-02-08", "2024-02-09", "2024-02-10", "2024-02-11"]);
     expect(out[2]).toMatchObject({ id: "a@2024-02-07", eventId: "a", repeating: true });
-    expect(out[2]!.value).toMatchObject({ title: "Standup", start: at(7, 9), end: at(7, 10) });
+    expect(out[2].value).toMatchObject({ title: "Standup", start: at(7, 9), end: at(7, 10) });
   });
 
   it("does not start a series before its first day", () => {
@@ -103,7 +103,7 @@ describe("expandEvents", () => {
     const late = stored("a", { repeat: "daily", start: at(5, 23), end: at(6, 1) });
     const out = expandEvents([late], { start: at(7, 0), end: at(8, 0) }).sort((x, y) => x.value.start - y.value.start);
     expect(out.map((o) => o.day)).toEqual(["2024-02-06", "2024-02-07"]);
-    expect(out[0]!.value).toMatchObject({ start: at(6, 23), end: at(7, 1) });
+    expect(out[0].value).toMatchObject({ start: at(6, 23), end: at(7, 1) });
   });
 
   it("stays at the same time of day across a daylight-saving change", () => {
@@ -160,7 +160,7 @@ describe("skipDay", () => {
   it("says when there is no room left for another deleted day", () => {
     const full = event({ repeat: "daily", skipped: Array.from({ length: LIMITS.skipped }, (_, i) => dayKey(addDays(at(5, 0), i + 1))) });
     expect(skipDay(full, "2024-02-05")).toBeNull();
-    expect(skipDay(full, full.skipped![0]!)).not.toBeNull();
+    expect(skipDay(full, full.skipped![0])).not.toBeNull();
   });
 });
 

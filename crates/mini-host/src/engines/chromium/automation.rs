@@ -5,7 +5,7 @@
 use super::*;
 use crate::engines::autolog::{console_from_api, console_from_exception, console_from_log};
 use crate::engines::autoplan::{err, Answer, WORLD_NAME};
-use crate::engines::autostate::{cdp_permission, normalize_origin, parse_binding, permission_hook_js, CtxInfo, Prompt, PromptKind, Untaken};
+use crate::engines::autostate::{cdp_permission, normalize_origin, parse_binding, parse_menu_notice, permission_hook_js, CtxInfo, Prompt, PromptKind, Untaken};
 use mini_contract::BoxFuture;
 
 /// What the open-file dialog is asked for. `view_instance` names the Mini window the page is drawn in (a pop-out's
@@ -60,9 +60,65 @@ impl Chromium {
 
     /// Remove a page's `setBlocked` entry and keep the lock-free `has_blocked` flag in sync.
     pub(super) fn clear_blocked(&self, id: &str) {
-        let mut m = self.blocked.lock().unwrap();
-        m.remove(id);
-        self.has_blocked.store(!m.is_empty(), Ordering::Relaxed);
+        self.blocked.lock().unwrap().remove(id);
+        self.stay_out.lock().unwrap().remove(id);
+        self.note_blocked();
+    }
+
+    /// Whether any page has something to be held back for: only then does a paused request wait for a look at it.
+    fn note_blocked(&self) {
+        let any = !self.blocked.lock().unwrap().is_empty() || !self.stay_out.lock().unwrap().is_empty();
+        self.has_blocked.store(any, Ordering::Relaxed);
+    }
+
+    /// `create {stayOut}`: from now on no document of this page is asked for at such an address.
+    pub(super) fn keep_out(&self, id: &str, rule: StayOut, way: Option<OwnWay>) {
+        self.stay_out.lock().unwrap().insert(id.to_string(), StaysOut { rule: Arc::new(rule), refused: None, asked: None, _way: way });
+        self.note_blocked();
+    }
+
+    /// A browser context for one page, whose connections all go through a way out that looks at each (`engines/guarded_way.rs`).
+    /// It takes no downloads: nobody is there to keep one.
+    pub(super) async fn own_way(self: &Arc<Self>, b: &Arc<Browser>, id: &str, rule: &StayOut) -> MiniResult<OwnWay> {
+        let (engine, page) = (Arc::downgrade(self), id.to_string());
+        let way = GuardedWay::open(rule.clone(), Arc::new(move |host, why| {
+            let Some(engine) = engine.upgrade() else { return };
+            let mut pages = engine.stay_out.lock().unwrap();
+            if let Some(p) = pages.get_mut(&page).filter(|p| p.asked.as_deref() == Some(host)) {
+                p.refused = Some(why);
+            }
+        }))
+        .await
+        .map_err(|e| MiniError::internal(format!("the page's way out could not be opened: {e}")))?;
+        // Chromium goes to this computer directly unless told otherwise.
+        let r = b.cdp.send("Target.createBrowserContext", json!({ "disposeOnDetach": true, "proxyServer": format!("socks5://127.0.0.1:{}", way.port()), "proxyBypassList": "<-loopback>" }), None).await?;
+        let context = r["browserContextId"].as_str().ok_or_else(|| upstream("The engine did not open a page."))?.to_string();
+        let _ = b.cdp.send("Browser.setDownloadBehavior", json!({ "behavior": "deny", "browserContextId": context }), None).await;
+        Ok(OwnWay { _way: way, cdp: b.cdp.clone(), context })
+    }
+
+    /// Why the page was last kept from an address, if it was.
+    pub(super) fn stayed_out(&self, id: &str) -> Option<Refused> {
+        self.stay_out.lock().unwrap().get(id).and_then(|s| s.refused)
+    }
+
+    /// Whether a paused request is a document, of the page or of a frame in it, at an address its `stayOut` refuses.
+    fn paused_stays_out(&self, pack: &str, store: Store, session: Option<&str>, p: &Value) -> bool {
+        if p["resourceType"] != "Document" || self.stay_out.lock().unwrap().is_empty() {
+            return false;
+        }
+        let Some(s) = session else { return false };
+        let found = self.tabs.lock().unwrap().iter().find(|(_, t)| t.pack == pack && t.store == store && (t.session == s || t.auto.has_child(s))).map(|(k, t)| (k.clone(), t.target.clone()));
+        let Some((id, target)) = found else { return false };
+        let mut pages = self.stay_out.lock().unwrap();
+        let Some(page) = pages.get_mut(&id) else { return false };
+        let url = p["request"]["url"].as_str().unwrap_or("");
+        let (why, main) = (page.rule.refuses(url), p["frameId"].as_str() == Some(target.as_str()));
+        if main {
+            page.asked = crate::engines::sites::origin_of(url).and_then(|o| crate::engines::sites::host_of_origin(&o).map(str::to_string));
+            page.refused = why;
+        }
+        why.is_some()
     }
 
     /// Whether third-party cookies are blocked for pages of `store`.
@@ -172,8 +228,8 @@ impl Chromium {
             } else {
                 m.insert(id.to_string(), Arc::new(hosts));
             }
-            self.has_blocked.store(!m.is_empty(), Ordering::Relaxed);
         }
+        self.note_blocked();
         let mut sessions = vec![t.session.clone()];
         sessions.extend(t.auto.children().into_iter().map(|(s, _)| s));
         let mut futs = Vec::with_capacity(sessions.len());
@@ -215,7 +271,11 @@ impl Chromium {
         match m {
             "Fetch.requestPaused" => {
                 if let (Some(b), Some(rid)) = (self.browser_for(pack, store), p["requestId"].as_str()) {
-                    if self.has_blocked.load(Ordering::Relaxed) && self.paused_blocked(pack, store, sess, p) {
+                    let looks = self.has_blocked.load(Ordering::Relaxed);
+                    if looks && self.paused_stays_out(pack, store, sess, p) {
+                        // Aborted, not blocked: the page stays on the document it has, with no error page in its place.
+                        b.cdp.post("Fetch.failRequest", json!({ "requestId": rid, "errorReason": "Aborted" }), sess);
+                    } else if looks && self.paused_blocked(pack, store, sess, p) {
                         b.cdp.post("Fetch.failRequest", json!({ "requestId": rid, "errorReason": "BlockedByClient" }), sess);
                     } else {
                         b.cdp.post("Fetch.continueRequest", json!({ "requestId": rid }), sess);
@@ -488,6 +548,10 @@ impl Chromium {
     fn on_binding(self: &Arc<Self>, pack: &str, store: Store, sess: Option<&str>, p: &Value) {
         let Some((id, t)) = self.tab_any_session(pack, store, sess) else { return };
         if p["name"].as_str() != Some(t.auto.bind.as_str()) {
+            return;
+        }
+        if let Some(taken) = parse_menu_notice(p["payload"].as_str().unwrap_or("")) {
+            t.auto.menu_notice(taken, Instant::now());
             return;
         }
         let (Some(b), Some(s), Some(ctx)) = (self.browser_for(pack, store), sess.map(String::from), p["executionContextId"].as_i64()) else { return };

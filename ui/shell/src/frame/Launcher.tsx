@@ -124,7 +124,7 @@ export function Launcher() {
   const installed = launcherApps.value.length;
   // With every app in the one place ("Personal" on each row), the place badge tells nothing, so rows leave it out.
   const every = grouped.results ? launcherGroups("").all : grouped.all;
-  const oneScope = every.length > 0 && every.every((r) => r.badges.length === 1 && r.badges[0]!.label === every[0]!.badges[0]?.label);
+  const oneScope = every.length > 0 && every.every((r) => r.badges.length === 1 && r.badges[0].label === every[0].badges[0]?.label);
   const open = (r: LauncherApp) => { if (dragged.current) return; arrangeFor.value = null; wentOn.current = true; close(); openApp(r.app); focusFrontView(); };
   // Return in the field opens the first tile. While searching, that result is marked on screen (a ↵ hint) and said in
   // the live line; the field keeps real focus, so it does not point assistive tech at a tile that is not an option.
@@ -200,14 +200,14 @@ export function Launcher() {
   };
 
   const dragOptions: ArrangeOption[] = drag ? arrangeOptionsFor(launcherApps.value.find((a) => a.id === drag.appId) ?? ({ manifest: { name: "", views: [] } } as never)) : [];
-  const pinGap = drag && drag.over && typeof drag.over !== "string" ? drag.over.pinIndex : null;
+  const pinGap = drag?.over && typeof drag.over !== "string" ? drag.over.pinIndex : null;
   const tile: Parameters<typeof Group>[0]["tile"] = (r, group, index, count) => {
     const isArranging = arranging === r.app.id && arrGroup === group;
     const lifted = drag?.appId === r.app.id && drag.from === group;
     return {
       arranging: isArranging,
       options: isArranging ? arrangeOptionsFor(r.app) : undefined,
-      lift: lifted ? { dx: drag!.x - dragFrom.current.x, dy: drag!.y - dragFrom.current.y } : undefined,
+      lift: lifted ? { dx: drag.x - dragFrom.current.x, dy: drag.y - dragFrom.current.y } : undefined,
       gap: group === "pinned" && pinGap !== null && !lifted ? (pinGap === index ? "before" : pinGap === count && index === count - 1 ? "after" : undefined) : undefined,
       digit: digitOf(group, r.app.id),
       isDefault: group === "results" && r.app.id === defaultId,
@@ -277,7 +277,7 @@ export function Launcher() {
             role="combobox" aria-expanded={shown > 0} aria-controls="lc-body" aria-autocomplete="list" />
           {q.trim() && <span class="lc-count num" aria-hidden="true">{`${g.results?.length ?? 0} of ${installed}`}</span>}
         </div>
-        <div class="lc-body" id="lc-body" role="region" aria-label={g.results ? "Matching apps" : "Apps"}>
+        <section class="lc-body" id="lc-body" aria-label={g.results ? "Matching apps" : "Apps"}>
           {g.results ? (
             g.results.length ? <Group id="results" title="Results" rows={g.results} tile={tile} />
               : <div class="lc-empty">Nothing matches "{q.trim()}".<Button size="sm" onClick={() => { close(); openCore("library"); }}>Find it in the Library</Button></div>
@@ -290,13 +290,13 @@ export function Launcher() {
               <Group id="all" title="All apps" rows={g.all} tile={tile} />
             </>
           )}
-        </div>
+        </section>
         <div class="lc-foot">
           <Button size="sm" kind="ghost" onClick={() => { close(); openCore("library"); }}>Library</Button>
           <Button size="sm" kind="ghost" onClick={() => { close(); openCore("library", "installed"); }}>Manage apps</Button>
           {tips ? (
             <>
-              <span><Kbd>↑↓←→</Kbd> move</span><span><Kbd>{formatShortcut("Enter")}</Kbd> open</span>{numbered.length > 0 && <span><Kbd>{`${formatShortcut("Mod+1")}–${numbered.length}`}</Kbd> open by number</span>}<span><Kbd>{formatShortcut("Alt+Enter")}</Kbd> open as…</span><span>Drag a tile to arrange it</span>
+              <span><Kbd>↑↓←→</Kbd> move</span><span><Kbd>{formatShortcut("Enter")}</Kbd> open</span>{numbered.length > 0 && <span><Kbd>{`${formatShortcut("Mod+1")}–${numbered.length}`}</Kbd> open by number</span>}<span><Kbd>{formatShortcut("Alt+Enter")}</Kbd> open as…</span><span>Drag a tile to arrange it</span>{g.pinned.length > 1 && <span><Kbd>{formatShortcut("Alt+Shift+ArrowLeft")}</Kbd><Kbd>{formatShortcut("Alt+Shift+ArrowRight")}</Kbd> move a pin</span>}
               <span><Kbd>esc</Kbd> close</span>
             </>
           ) : <Button size="sm" kind="ghost" onClick={showTips}>{MORE_LABEL}</Button>}

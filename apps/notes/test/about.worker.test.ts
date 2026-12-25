@@ -167,4 +167,19 @@ describe("notes.about.v1 with Notes' search index", () => {
     await about(ctx, { chatId: "c_1" });
     expect(searched).toEqual([]);
   });
+
+  it("makes one note when a chat asks for the same one twice, and leaves everybody else's alone", async () => {
+    const { ctx } = fakeCtx(), agent = as(ctx, { kind: "agent", appId: ABOUT_AGENT_APP }), text = "Exam\nBring a calculator";
+    const first = await create(agent, { text, kinFrom: "c_ring" });
+    expect(first).not.toHaveProperty("already");
+    expect(await create(agent, { text, kinFrom: "c_ring" })).toMatchObject({ id: first.id, already: true, undo: null });
+    // Another chat, other words, another kind, the person, or an agent that names no chat: a note of its own.
+    for (const [who, input] of [[agent, { kinFrom: "c_other" }], [agent, { kinFrom: "c_ring", text: "Exam" }], [agent, { kinFrom: "c_ring", kind: "recipe" }], [as(ctx, { kind: "user" }), {}], [agent, {}]] as const) expect((await create(who, { text, ...input })).id).not.toBe(first.id);
+    // Changed since, or in Trash: the person has made it something else, so the words asked for are a new note.
+    await worker["notes.update.v1"]({ id: first.id, text: `${text}\nand a ruler` } as never, ctx);
+    const second = await create(agent, { text, kinFrom: "c_ring" });
+    expect(second.id).not.toBe(first.id);
+    await worker["notes.delete.v1"]({ id: second.id } as never, ctx);
+    expect((await create(agent, { text, kinFrom: "c_ring" })).id).not.toBe(second.id);
+  });
 });

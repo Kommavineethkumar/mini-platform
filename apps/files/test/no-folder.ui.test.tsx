@@ -22,7 +22,7 @@ const sdk = vi.hoisted(() => ({
   workspace: "local:ws_1", contextListeners:new Set<() => void>(),
   kv: new Map<string, unknown>(),
   tick: undefined as (() => void) | undefined,
-  openView: vi.fn(), toast: vi.fn(), setTitle: vi.fn(),
+  handlers: new Map<string, () => Promise<unknown>>(), openView: vi.fn(), toast: vi.fn(), setTitle: vi.fn(),
 }));
 vi.mock("@mini/sdk", () => ({
   mini: {
@@ -31,8 +31,9 @@ vi.mock("@mini/sdk", () => ({
     on: (name: string, listener: () => void) => {
       if (name === "context") sdk.contextListeners.add(listener);
       return () => { sdk.contextListeners.delete(listener); };
-    }, handle: () => () => {},
-    activeInterval: (fn: () => void) => { sdk.tick = fn; return () => { if (sdk.tick === fn) sdk.tick = undefined; }; },
+    }, handle: (id: string, fn: () => Promise<unknown>) => { sdk.handlers.set(id, fn); return () => {}; },
+    // Each minute the rows say anew how long ago; the shorter one is the look for a folder.
+    activeInterval: (fn: () => void, ms: number) => { if (ms === 60_000) return () => {}; sdk.tick = fn; return () => { if (sdk.tick === fn) sdk.tick = undefined; }; },
     kv: {
       get: async (key: string, workspace?: string) => sdk.kv.get(`${workspace}:${key}`),
       set: async (key: string, value: unknown, workspace?: string) => { sdk.kv.set(`${workspace}:${key}`, value); },
@@ -93,6 +94,14 @@ describe("Files with no folder", () => {
     expect(sdk.openView).toHaveBeenCalledTimes(1);
     expect(sdk.openView).toHaveBeenCalledWith(expect.objectContaining({ app: "core", view: "settings" }));
     expect(sdk.openView.mock.calls[0]?.[0]).toMatchObject({ app: "core", view: "settings", params: { section: "workspaces", edit: "local:ws_1", focus: "folder" } });
+  });
+
+  it.each(["files.find.open.v1", "files.checkpoint.create.open.v1", "files.checkpoint.open.v1"])("%s in Mini's bar goes to setting up a folder, not nowhere", async (action) => {
+    apiMocks.list.mockRejectedValue(NO_FOLDER);
+    await mount();
+    await act(async () => { await sdk.handlers.get(action)?.(); });
+    expect(sdk.openView).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ app: "core", params: expect.objectContaining({ section: "workspaces", focus: "folder" }) }));
+    expect(host.textContent).not.toContain("Select a file before");
   });
 
   it("does not open the prior workspace’s folder picker after switching workspaces", async () => {

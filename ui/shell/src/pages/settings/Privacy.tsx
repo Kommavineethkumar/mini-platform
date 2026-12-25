@@ -2,10 +2,11 @@
 // lock and auto-lock, backup and restore, who may receive private content, how long things are kept, what is sealed,
 // export and Delete Browsing Data, and today's data receipt (PrivacyReceipt.tsx).
 import { useEffect, useState } from "preact/hooks";
-import { Button, Dialog, ErrorNote, Field, Pill, ProgressLine, Segmented, Select, textPx, Checkbox } from "@mini/kit";
+import { Button, Dialog, ErrorNote, Field, Pill, ProgressLine, Segmented, Select, Checkbox } from "@mini/kit";
 import { api, type DataProtectionStatus, type RecoveryDoc, type RetentionClass } from "../../api/client";
 import { clearBrowsingHistory } from "../../state/historyCleared";
 import { labRecall } from "../../state/labs";
+import { protection } from "../../state/lock";
 import { BROWSED_CLEAR_NOTE, browsedClearedLine } from "../../state/recallBrowsingCleared";
 import { useAction, useLoad } from "../common/hooks";
 import { ConfirmDialog, ErrorState, Loading } from "../common/ui";
@@ -37,11 +38,15 @@ const CLASSES: { id: RetentionClass; title: string; sub: string }[] = [
   { id: "audit", title: "Activity and request details", sub: "What Mini and its apps did, and what they asked for." },
   { id: "history", title: "Browsing history", sub: "The pages you and the agent visited." },
 ];
-const SOURCE: Record<string, string> = { org_max: "Your organization limits this.", org_hold: "Your organization keeps this for at least this long." };
+const SOURCE: Record<string, string> = { org_max: "Your organisation limits this.", org_hold: "Your organisation keeps this for at least this long." };
 
 export function Privacy(props: PageProps) {
   const st = useLoad(() => api.dpStatus(), []);
   const s = st.data;
+  // Locked or opened somewhere else (the lock screen over this page, the command bar): read again, or this page would go on
+  // saying that Mini is locked, with a way to erase the data beside it.
+  const elsewhere = protection.value?.state;
+  useEffect(() => { if (elsewhere && s && s.state !== elsewhere) void st.reload(); }, [elsewhere, s?.state]);
   return (
     <>
       <SectionHead title="Privacy and data" sub="Encrypted on this computer. Only Mini can open it." />
@@ -71,10 +76,11 @@ function Ready({ s, reload, navigate }: { s: DataProtectionStatus; reload: () =>
   const protection = [<Status key="status" s={s} />, <RecoverySection key="recovery" s={s} reload={reload} />];
   const usual = [
     <LockSection key="lock" s={s} reload={reload} />,
+    <BackupSection key="backup" />,
     <RetentionSection key="retention" />,
     <SettingGroup key="clear" id="clear-history" title="Delete browsing data"><ClearHistory /></SettingGroup>,
   ];
-  // What people come for is first: the lock, what is kept, deleting. A protection that needs something done goes before it. Keyed,
+  // What people come for is first: the lock, a backup, what is kept, deleting. A protection that needs something done goes before it. Keyed,
   // so a card that moves (the recovery key was just saved) keeps what it is showing.
   return (
     <>
@@ -97,7 +103,6 @@ function Ready({ s, reload, navigate }: { s: DataProtectionStatus; reload: () =>
         <ReleaseSection />
         <ClipboardSection />
         <SealedSection />
-        <BackupSection />
         <ExportSection />
       </MoreOptions>
     </>

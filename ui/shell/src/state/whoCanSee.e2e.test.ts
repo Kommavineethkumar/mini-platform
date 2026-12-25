@@ -3,7 +3,7 @@
 // what the Portal then lets that person do. Opt in with a binary:
 //   MINI_E2E_BINARY=/path/to/mini pnpm --filter @mini/shell exec vitest run src/state/whoCanSee.e2e.test.ts
 import { expect, it, vi } from "vitest";
-import type { ContextsTree } from "@mini/types";
+import type { ContextsTree, OrgNotification } from "@mini/types";
 import { team } from "../../../../tools/e2e/two-people";
 
 type Call = (method: string, path: string, body?: unknown) => Promise<unknown>;
@@ -21,6 +21,8 @@ import { writeCoreRoom } from "./coreRooms";
 import { activeTeamScope } from "./itemDiscussions";
 import { connection, contexts, toasts } from "./store";
 import { deedsFor, namesOf, whoCanLift, whoSees } from "./whoCanSee";
+import { readAccessAsked } from "./accessAsked";
+import { toItems } from "./inboxLogic";
 import { askFor, doDeed, readLists } from "./whoCanSeeStore";
 
 it.skipIf(!process.env.MINI_E2E_BINARY)("says of an admin, a member, a viewer and a guest what the Portal then lets each of them do", async () => {
@@ -69,9 +71,18 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("says of an admin, a member, a viewer an
     expect(kinds.Gia).not.toContain("join org");
     const lets = (await offers(vic)).find((d) => d.kind === "let");
     if (!lets) throw new Error("nothing to let Vic do");
+    // What Vic asked above is in Asha's inbox, and is answered there with the same change; nobody else is offered anything.
+    const org = asha.orgId?.split("/").pop() ?? "", inboxOf = async (name: string) => {
+      const rows = (await t.of(name).call("GET", `/portal/${t.of(name).account}/orgs/${org}/notifications`)) as { notifications: OrgNotification[] };
+      return toItems(t.of(name).account, org, "Acme", rows.notifications).filter((i) => i.note.kind === "message");
+    };
+    const row = (await inboxOf("Asha"))[0];
+    expect(row?.note).toMatchObject({ kind: "message", why: "direct", body: "Could you let me change things here?" });
+    expect((await readAccessAsked(row, asha.self?.id ?? ""))?.deed).toEqual(lets);
     await doDeed(asha, lets);
     expect((await be("Vic"))?.capabilities.canWrite).toBe(true);
     await be("Asha");
+    expect(await readAccessAsked(row, asha.self?.id ?? "")).toBeNull();
     toasts.value.at(-1)?.onAction?.();
     await vi.waitFor(async () => expect((await offers(vic)).map((d) => d.kind)).toContain("let"));
     expect((await be("Vic"))?.capabilities.canWrite).toBe(false);

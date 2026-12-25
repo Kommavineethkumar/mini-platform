@@ -606,3 +606,38 @@ fn a_concurrent_close_and_finish_have_exactly_one_winner() {
         _ => panic!("unexpected close/finish status: {}, {}", closed.0, finished.0),
     }
 }
+
+#[test]
+fn an_offer_reads_for_its_two_people_while_they_can_open_the_project() {
+    let p = start();
+    let t = team(&p);
+    let (id, _) = offer(&p, &t, "run_left", &[&t.eng_snap]);
+    let one = format!("{}/{id}", base(&t));
+    p.ok(p.delete(&format!("/projects/{}/members/{}", t.c.w.project, t.bob_id), &t.c.w.op));
+    p.ok(p.delete(&format!("/workspaces/{}/members/{}", t.c.w.eng, t.bob_id), &t.c.w.op));
+    assert_eq!(p.get(&format!("/projects/{}", t.c.w.project), &t.bob).0, 404);
+    assert_eq!(p.get(&one, &t.bob).0, 404);
+    assert_eq!(p.ok(p.get(&base(&t), &t.bob))["received"], json!([]));
+    // they can still turn it down, and the answer carries the offer's state without its words
+    let done = p.ok(p.post(&format!("{one}/decline"), &t.bob, json!({"version": 1})))["handoff"].clone();
+    assert_eq!((done["id"].as_str(), done["status"].as_str(), done["version"].as_i64()), (Some(id.as_str()), Some("declined"), Some(2)));
+    for words in ["Release notes", "waiting on tone", "Collect changes", "Formal", "Write the draft", "preview script", "Test log"] {
+        assert!(!done.to_string().contains(words), "{words}: {done}");
+    }
+    // its owner still reads it whole
+    assert_eq!(p.ok(p.get(&one, &t.rita))["handoff"]["task"], "Release notes for 1.4");
+
+    // someone who left the organization has no offers there
+    let (id, _) = offer_again(&p, &t);
+    p.ok(p.delete(&format!("/orgs/{}/members/{}", t.c.w.org, t.bob_id), &t.c.w.op));
+    let bob = p.login("bob@acme.test");
+    assert_eq!(p.get(&format!("{}/{id}", base(&t)), &bob).0, 404);
+    assert_eq!(p.post(&format!("{}/{id}/decline", base(&t)), &bob, json!({"version": 1})).0, 404);
+}
+
+/// Seats bob in the project once more and offers him a second run.
+fn offer_again(p: &TestPortal, t: &Team) -> (String, i64) {
+    p.ok(p.post(&format!("/workspaces/{}/members", t.c.w.eng), &t.c.w.op, json!({"userId": t.bob_id, "role": "member"})));
+    p.ok(p.post(&format!("/projects/{}/members", t.c.w.project), &t.c.w.op, json!({"userId": t.bob_id, "role": "member"})));
+    offer(p, t, "run_second", &[])
+}

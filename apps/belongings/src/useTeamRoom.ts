@@ -4,7 +4,7 @@ import { mini } from "@mini/sdk";
 import type { CollabRoom, CollabScope } from "@mini/sdk";
 import { useEffect, useState } from "preact/hooks";
 import { localDay } from "./days";
-import { keepMe } from "./teamCopy";
+import { keepMe } from "@mini/sdk/teamCopy";
 
 const readScope = (): CollabScope | undefined => { try { return mini.collab?.scope(); } catch { return undefined; } };
 

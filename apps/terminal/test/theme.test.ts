@@ -7,8 +7,8 @@ const css = readFileSync(new URL("../../../ui/kit/src/tokens.css", import.meta.u
 function tokens(block: "light" | "dark") {
   // `:root{…}` is the light theme; the dark theme is the block that redefines --term-bg a second time.
   const all = [...css.matchAll(/--term-bg:\s*(#[0-9a-f]{6})\s*;\s*--term-ink:\s*(#[0-9a-f]{6})/gi)];
-  const m = all[block === "light" ? 0 : 1]!;
-  return { bg: m[1]!, fg: m[2]! };
+  const m = all[block === "light" ? 0 : 1];
+  return { bg: m[1], fg: m[2] };
 }
 
 describe.each(["dark", "light"] as const)("%s theme", (mode) => {

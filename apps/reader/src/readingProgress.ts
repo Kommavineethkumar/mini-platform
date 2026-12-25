@@ -23,7 +23,7 @@ export const WORDS_PER_MINUTE = 230;
 export function wordsLeftByPage(pages: { pageNumber: number; text: string }[], total: number): number[] {
   const per = new Array<number>(Math.max(0, total)).fill(0);
   for (const p of pages) if (p.pageNumber >= 1 && p.pageNumber <= total) per[p.pageNumber - 1] = (p.text.match(/\S+/g) ?? []).length;
-  for (let i = per.length - 2; i >= 0; i--) per[i] += per[i + 1]!;
+  for (let i = per.length - 2; i >= 0; i--) per[i] += per[i + 1];
   return per;
 }
 

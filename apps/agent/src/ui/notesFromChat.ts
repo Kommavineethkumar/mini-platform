@@ -5,7 +5,7 @@
 // The chat is named by its sidebar row id in `kinFrom` (CONTRACT § 3.4, Kin): Mini's shell stamps who sent it, so Notes
 // knows it is one of the Agent's own chats without taking the Agent's word. Only the id and the chat's title go along.
 import type { SourceRef } from "@mini/sdk";
-import { sourceMarkdown, sourcesMarkdown } from "../core/sources";
+import { REF_APP, sourceMarkdown, sourcesMarkdown } from "../core/sources";
 import type { Source } from "../core/types";
 import type { Controller } from "./controller";
 
@@ -79,14 +79,12 @@ export function openSaveToNotes(c: Pick<Controller, "mini">, chat: { id: string;
   return "Notes could not be opened from here.";
 }
 
-const VIA = { page: "Browser", document: "Reader", file: "Files", note: "Notes", chat: "Agent" } as const;
-
 /**
  * Words of an answer with the passage they come from: the words, the passage as a quote, then its source line, which Notes reads
  * as a way back (docs/design/sources.md). `from` is the passage's place, or its name when it has none.
  */
 export function claimMarkdown(claim: string, passage: string, from: SourceRef | string): string {
-  const place = typeof from === "string" ? from.replace(/\s+/g, " ").trim() : `${sourceMarkdown(from.kind === "page" ? { url: from.url, ...(from.title ? { title: from.title } : {}) } : { ref: from }) ?? ""} · via ${VIA[from.kind]}`;
+  const place = typeof from === "string" ? from.replace(/\s+/g, " ").trim() : `${sourceMarkdown(from.kind === "page" ? { url: from.url, ...(from.title ? { title: from.title } : {}) } : { ref: from }) ?? ""} · via ${REF_APP[from.kind]}`;
   return `${claim.trim()}\n\n${quoted(passage.trim())}\n\n> — Source: ${place}`;
 }
 

@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { WATCH_KV } from "./store";
 import type { Watch, WatchEvent } from "./core/types";
-import { readUpdates, UPDATES_ACTION, UPDATES_ID } from "./updates";
+import { readUpdates, readUpdatesAndWatching, UPDATES_ACTION, UPDATES_ID } from "./updates";
+import widgets from "../widget-worker";
 import { watchActions, type Ctx } from "./worker";
 
 const MIN = 60_000, at = (day: number, clock: string) => { const [h = 0, m = 0] = clock.split(":").map(Number); return new Date(2026, 11, day, h, m).getTime(); };
@@ -67,6 +68,13 @@ describe("telling of watched pages", () => {
     await h.until(at(3, "12:00"));
     expect(h.toasts).toEqual([{ text: "2 pages you watch changed: Page b and Page a.", action: "Open", deliver: true, view: { appId: "dev.mini.browser", viewId: "main", params: { updates: true } } }]);
   });
+  it("neither sums up nor wakes for a watch that tells nobody", async () => {
+    const h = host({}, ["a", { tell: "off" }]);
+    await h.tell();
+    await h.change("a", "New hall", "Old hall");
+    await h.until(at(3, "12:00"));
+    expect(h.toasts).toEqual([]);
+  });
   it("tells right away of a marked page, with its words and the place", async () => {
     const h = host({}, ["a"], ["c", { tell: "notice" }]);
     await h.change("c", "Tickets on sale", "Sold out");
@@ -86,6 +94,32 @@ describe("telling of watched pages", () => {
     await h.change("a", "2", "1");
     await h.until(at(3, "12:00"));
     expect(h.texts()[1]).toBe("Page a changed: “2”");
+  });
+  it("keeps news that came after what the person had in front of them", async () => {
+    const h = host({}, ["a"]);
+    await h.change("a", "1", "0");
+    const drawn = clock;
+    clock += MIN;
+    await h.change("a", "2", "1");
+    clock += MIN;
+    await seen(h, { ids: ["a"], upTo: drawn });
+    expect(await readUpdates(h.ctx())).toMatchObject([{ id: "a", quote: "2", times: 1 }]);
+    await seen(h, { ids: ["a"], upTo: clock + 1440 * MIN });
+    expect(await readUpdates(h.ctx())).toEqual([]);
+    // A time ahead is taken for now, and an older press never brings back what was looked at.
+    clock += MIN;
+    await seen(h, { ids: ["a"], upTo: drawn });
+    expect(await readUpdates(h.ctx())).toEqual([]);
+    await h.change("a", "3", "2");
+    expect(await readUpdates(h.ctx())).toMatchObject([{ quote: "3" }]);
+  });
+  it("speaks nowhere of a site the person has since put on the list Mini never keeps pages of", async () => {
+    const h = host({}, ["a"], ["clinic", { tell: "notice" }]);
+    h.kv.set("browser.lookAgainNever", { v: 1, hosts: ["clinic.example"] });
+    await h.change("clinic", "Your result", "Waiting");
+    expect(await readUpdates(h.ctx())).toEqual([]);
+    expect(h.toasts).toEqual([]);
+    expect(await readUpdatesAndWatching(h.ctx())).toEqual({ updates: [], watching: 1 });
   });
   it("puts news back when asked", async () => {
     const h = host({}, ["a"]);
@@ -155,6 +189,15 @@ describe("who may ask", () => {
     for (const who of [h.ctx(trips), h.ctx({ kind: "agent" }), h.ctx({ kind: "user" }, "run_1")]) await expect(watchActions["browser.watch.seen.v1"]({}, who)).rejects.toMatchObject({ code: "forbidden" });
     await expect(watchActions[UPDATES_ACTION]({}, h.ctx(trips))).rejects.toMatchObject({ code: "forbidden" });
     await expect(seen(h, { ids: "a" })).rejects.toMatchObject({ code: "invalid_input" });
+    await expect(seen(h, { upTo: "later" })).rejects.toMatchObject({ code: "invalid_input" });
+  });
+  it("takes a press on the widget from the Dashboard, but not from an agent's task there", async () => {
+    const dashboard = { kind: "app", appId: "dev.mini.dashboard" }, h = host({}, ["a"]);
+    await h.change("a", "1", "0");
+    await expect(watchActions["browser.watch.seen.v1"]({ ids: ["a"] }, h.ctx(dashboard, "run_1"))).rejects.toMatchObject({ code: "forbidden" });
+    expect(await widgets["browser.widget.updates.v1"]({}, h.ctx())).toMatchObject({ kind: "list", value: 1, items: [{ id: "a", subtitle: "“1”", open: { params: { update: "a" } } }] });
+    expect(await watchActions["browser.watch.seen.v1"]({ ids: ["a"], upTo: clock }, h.ctx(dashboard))).toEqual({ changed: 1 });
+    expect(await widgets["browser.widget.updates.v1"]({}, h.ctx())).toMatchObject({ kind: "empty" });
   });
 });
 

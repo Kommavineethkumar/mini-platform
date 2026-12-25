@@ -79,6 +79,7 @@
 }
 :root[data-motion="reduced"] .creative-app :is(.board-map, .board-map .bm-heat, .board-map .bm-busy) { animation: none; }
 @media (forced-colors: active) {
+  .creative-app .board-zoom { border: 1px solid CanvasText; }
   .creative-app .board-map .bm-view { stroke: Highlight; }
   .creative-app .board-ping { forced-color-adjust: auto; box-shadow: none; outline: 2px solid Highlight; } /* style-ok: forced colours */
 }

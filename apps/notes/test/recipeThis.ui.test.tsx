@@ -48,7 +48,7 @@ describe("Run a recipe on this…", () => {
   it("is not there without Recipes, or when Notes cannot tell", async () => {
     sdk.cap.mockResolvedValue({ actions: [] });
     await show("n_1");
-    expect(names()).toContain("Copy as Markdown");
+    expect(names()).toContain("Copy with formatting");
     expect(names()).not.toContain(RUN);
     render(null, host);
     sdk.cap.mockRejectedValue(new Error("no"));
@@ -58,7 +58,7 @@ describe("Run a recipe on this…", () => {
   it("is not on a recipe or notebook note, which has its own Run", async () => {
     for (const id of ["n_5", "n_6"]) {
       await show(id);
-      expect(names()).toContain("Copy as Markdown");
+      expect(names()).toContain("Copy with formatting");
       expect(names()).not.toContain(RUN);
       render(null, host);
     }
@@ -75,13 +75,18 @@ describe("a long More menu", () => {
   const mount = async () => { await act(async () => { render(<EditorMore {...props} />, host); }); await press(host.querySelector('[aria-label="More"]')); };
   it("keeps to ten rows, and More… brings the rest in place with the keyboard on the first", async () => {
     await mount();
-    expect(names()).toEqual(["Change kind…", "Find in this note", "Copy with formatting", "Copy as Markdown", "Send to…", "Write a follow-up…", RUN, "Agents can only read", "More…", "Delete note"]);
+    expect(names()).toEqual(["Find in this note", "Copy with formatting", "Send to…", "Write a follow-up…", RUN, "Also on…", "Open Board", "More…", "Delete note"]);
     await press(row("More…"));
-    expect(names()).toEqual(["Change kind…", "Find in this note", "Copy with formatting", "Copy as Markdown", "Send to…", "Write a follow-up…", RUN, "Agents can only read", "Copy a link to this note", "Export as Markdown", "Export as web page", "Export as slides", "Export all notes", "Import notes…", "Also on…", "Open Team board", "Delete note"]);
-    expect(document.activeElement).toBe(row("Copy a link to this note"));
+    expect(names()).toEqual(["Find in this note", "Copy with formatting", "Send to…", "Write a follow-up…", RUN, "Also on…", "Open Board", "Change kind…", "Copy as Markdown", "Agents can only read", "Copy a link to this note", "Export as Markdown", "Export as web page", "Export as Word document", "Export as slides", "Export all notes", "Import notes…", "Keyboard shortcuts", "Delete note"]);
+    expect(document.activeElement).toBe(row("Change kind…"));
     // Opened again, it is short again.
     await press(host.querySelector('[aria-label="More"]'));
     await press(host.querySelector('[aria-label="More"]'));
     expect(names()).toContain("More…");
+  });
+  it("of a new note with nothing in it yet offers no row that needs words", async () => {
+    await act(async () => { render(<EditorMore {...props} current={undefined} draft="" onFollowUp={undefined} onRunRecipe={undefined} />, host); });
+    await press(host.querySelector('[aria-label="More"]'));
+    expect(names()).toEqual(["Find in this note", "Export all notes", "Import notes…", "Open Board", "Keyboard shortcuts"]);
   });
 });

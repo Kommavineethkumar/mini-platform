@@ -17,7 +17,7 @@ export interface OwnPdf { path: string; title: string; doi?: string; arxiv?: str
 /** A title as it is compared: letters and figures alone. */
 export const plainTitle = (s: string): string => s.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 /** Whether a title says enough to know a work by: not "Introduction" or "Report". */
-const telling = (plain: string): boolean => plain.replace(/ /g, "").length >= 12 && (plain.includes(" ") || /\p{Script=Han}/u.test(plain));
+export const telling = (plain: string): boolean => plain.replace(/ /g, "").length >= 12 && (plain.includes(" ") || /\p{Script=Han}/u.test(plain));
 
 const MOST = 2000;
 /** The PDFs whose details the Reader has kept: from opening them (cite/), from searching in them (findall/) and from where on the web they came. */
@@ -97,10 +97,13 @@ const oneLine = (s: string) => s.replace(/\s+/g, " ").trim();
 /** An entry as Markdown may hold it: a bracket would make a link or a box of it, a star would lean the rest over. */
 const asPrinted = (s: string) => oneLine(s).replace(/\[/g, "(").replace(/\]/g, ")").replace(/([*_`])/g, "\\$1");
 
+/** An entry to list. `sure`: its parts come from a file that names each, so a title with no author is a title. */
+export type Listed = Pick<Ref, "text" | "parts"> & { sure?: true };
+
 /** One entry in `style`: rewritten when who and what are both known, else as the PDF prints it, with its link. */
-function written(ref: Ref, style: Exclude<CiteStyle, "bibtex">): string {
+function written(ref: Listed, style: Exclude<CiteStyle, "bibtex">): string {
   const p = ref.parts, link = p.doi ? doiAddress(p.doi) : p.arxiv ? `https://arxiv.org/abs/${p.arxiv}` : p.url ?? "";
-  if (p.title && p.authors?.length) return oneLine(formatCitation(p, style, { as: "markdown" }));
+  if (p.title && (p.authors?.length || ref.sure)) return oneLine(formatCitation(p, style, { as: "markdown" }));
   // The address goes last and whole, whatever a line's end did to the one that was printed.
   const text = asPrinted(link ? ref.text.replace(/\b(?:doi:?\s*)?(?:https?:\/\/\S+|10\.\d{4,9}\/\S+)/gi, "") : ref.text).replace(/[\s,;:]+$/, "");
   return link ? `${/[.?!)]$/.test(text) ? text : `${text}.`} ${link}` : text;
@@ -111,9 +114,9 @@ export interface ListTarget { app: string; view: "capture"; slot: "pane"; params
  * "Save to Notes": Notes' own sheet with a to-do box for each entry, where the person presses Save. BibTeX is no line to tick, so
  * there the boxes hold the entries as APA writes them and the BibTeX follows in one block. `left`: how many did not fit.
  */
-export function readingList(refs: readonly Ref[], style: CiteStyle, from: { title: string; path: string; page: number; web?: string }): { target: ListTarget; left: number } | null {
+export function readingList(refs: readonly Listed[], style: CiteStyle, from: { title: string; path: string; page: number; web?: string }): { target: ListTarget; left: number } | null {
   if (!refs.length) return null;
-  const lines: string[] = [], kept: Ref[] = [];
+  const lines: string[] = [], kept: Listed[] = [];
   let size = 0;
   for (const r of refs) {
     const line = `- [ ] ${written(r, style === "bibtex" ? "apa" : style)}`;
@@ -121,7 +124,7 @@ export function readingList(refs: readonly Ref[], style: CiteStyle, from: { titl
     if (size > NOTE_MAX) break;
     lines.push(line); kept.push(r);
   }
-  const works = style === "bibtex" ? kept.map((r) => r.parts).filter((p) => p.title && p.authors?.length) : [];
+  const works = style === "bibtex" ? kept.filter((r) => r.parts.title && (r.parts.authors?.length || r.sure)).map((r) => r.parts) : [];
   const text = [lines.join("\n"), works.length ? `\`\`\`bibtex\n${formatReferences(works, "bibtex").join("\n\n")}\n\`\`\`` : ""].filter(Boolean).join("\n\n");
   const title = `Reading list from ${oneLine(from.title) || "a PDF"}`.slice(0, 300);
   return {

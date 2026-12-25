@@ -6,7 +6,7 @@ Made-up forms, used by `src/core/detailsPage.test.ts` and `src/details.test.ts`,
 python3 -m http.server 8083 --bind 127.0.0.1 --directory apps/browser/test-pages/details
 ```
 
-Turn on Fill in your details in Settings › Labs, open `http://127.0.0.1:8083/shop.html` in the Browser and click a field.
+Turn on Fill in your details in Settings › Advanced › Labs, open `http://127.0.0.1:8083/shop.html` in the Browser and click a field.
 
 | Page | What it is for |
 |---|---|

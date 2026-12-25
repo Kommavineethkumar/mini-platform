@@ -12,7 +12,7 @@ const MAX_OPEN: (f64, f64) = (960.0, 720.0);
 const BAR: f64 = 24.0;
 
 pub(super) fn is_piece(app_id: &str, view_id: &str) -> bool {
-    app_id == "dev.mini.browser" && view_id == "pieces"
+    app_id == mini_contract::app_ids::BROWSER && view_id == "pieces"
 }
 
 /// A page of the pieces in the main window's sidebar (ui/shell/src/state/pieces.ts `SIDE_PIECES_ITEM`).

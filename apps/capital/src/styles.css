@@ -27,7 +27,7 @@ h2 { margin-top: 0; }
   overflow-x: auto;
   scrollbar-width: none;
   margin: 0 0 18px;
-  padding: 3px;
+  padding: 2px;
   width: fit-content;
   max-width: 100%;
   border-radius: var(--c-seg-r, var(--r-md));
@@ -87,16 +87,28 @@ button:where(:not(.ib, .mi)) {
   background: var(--fill2);
   box-shadow: var(--c-btn-sh, var(--cap-edge));
   border-radius: var(--c-btn-r, var(--r-sm));
-  padding: 7px var(--sp-3);
+  padding: max(var(--sp-05), calc((var(--hit) - var(--lh) * 1em) / 2)) var(--sp-3); /* as tall as the kit's button */
   color: var(--ink);
   cursor: pointer;
   white-space: nowrap;
   transition: background var(--t-swap, 0ms), color var(--t-swap, 0ms);
 }
 button:where(:not(.ib, .mi)):hover:not(:disabled) { background: var(--sel-strong); box-shadow: var(--c-btn-hov-sh, var(--cap-edge)); }
+/* The small button of a row or a line. */
+:is(.row-acts > button:not(.ib), .so-far-copy, .other-days-foot > button) { min-height: var(--hit-sm); padding: 0 9px; border-radius: var(--c-btn-r, var(--r-sm)); font-size: var(--fs-sm); } /* style-ok: the kit small button's own side padding */
+/* Every chip that filters or fills in, one look: the kit Chip's. */
+:is(.intent-chip, .backlog-chip, .aq-chips button) {
+  display: inline-flex; align-items: center; gap: var(--sp-1); min-height: var(--hit-sm); max-width: 100%; padding: 0 var(--sp-2);
+  border-radius: var(--c-chip-r, var(--r-sm)); background: var(--c-chip-c, var(--fill2)); box-shadow: var(--c-chip-sh, var(--cap-edge)); color: var(--ink); font-size: var(--fs-sm);
+}
+:is(.intent-chip, .backlog-chip, .aq-chips button):hover:not(:disabled) { background-image: linear-gradient(color-mix(in srgb, var(--ink) 8%, transparent) 0 100%); }
+:is(.intent-chip, .backlog-chip, .aq-chips button)[aria-pressed="true"], :is(.intent-chip, .backlog-chip, .aq-chips button)[aria-pressed="true"]:hover:not(:disabled) { background: var(--ink-fill); color: var(--on-ink); }
+:is(.backlog-chip-count, .aq-n) { color: var(--muted); font-size: var(--fs-meta); font-variant-numeric: tabular-nums; }
+[aria-pressed="true"] > :is(.backlog-chip-count, .aq-n) { color: inherit; opacity: var(--op-soft); }
 /* Primary is the kit's accent button, the same blue as every other app's main action. */
 button.primary { background: var(--fill-sheen), var(--accent-fill); color: var(--on-accent); box-shadow: var(--fill-shadow); }
 button.primary:hover:not(:disabled) { background: var(--fill-sheen), var(--accent-fill); color: var(--on-accent); filter: brightness(1.07); box-shadow: var(--fill-shadow); }
+:is(.so-far-copy, .cw-top > button) { flex: none; }
 button:disabled { opacity: var(--op-disabled); cursor: default; }
 
 section {
@@ -126,6 +138,7 @@ section h3 {
 form { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr)); gap: var(--sp-3); align-items: end; }
 /* Same label voice as the kit's .lbl, so raw fields and the kit's date, time and number fields read as one form. */
 label { display: grid; gap: 5px; font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--ink); }
+label.mini-check { font-weight: var(--fw-regular); } /* a tick's words are read, not a field's name */
 /* A raw field's edge, as the kit draws .inp: a hairline on a sharp screen, a full pixel on others and in the dark. */
 input:not(.inp, [type=checkbox], [type=file]), select:not(.inp), textarea:not(.inp) {
   font: inherit;
@@ -170,7 +183,11 @@ section > button + button, section > button + label { margin-left: 0; }
 /* Planning an hour is one line where there is room: the words take what is left beside the time and the button. */
 .plan-form { display: flex; flex-wrap: wrap; }
 .plan-form > :first-child { flex: 1 1 220px; min-width: 0; } /* style-ok: the least that shows a short plan whole */
+.plan-form > button { min-height: max(var(--field-h), calc(var(--lh) * 1em + 6px)); } /* style-ok: as tall as the boxes beside it (.inp) */
 .plan-form > :nth-child(2) { flex: 0 1 150px; } /* style-ok: a time and its picker */
+/* What is wrong with a box stands under it without pushing that box out of the row: the form makes the room below instead. */
+form .hint[role="alert"] { position: relative; top: var(--sp-1); height: 0; margin-top: 0; white-space: nowrap; }
+form:has(.hint[role="alert"]) { row-gap: var(--sp-6); padding-bottom: var(--sp-5); }
 
 /* Ledger rows */
 article {
@@ -179,6 +196,8 @@ article {
   overflow-wrap: anywhere;
   transition: background var(--t-swap, 0ms);
 }
+/* A row's words stand under the card's title; its fill reaches a little past them on both sides. */
+:is(article.cap-row, .ch-hist-group article) { margin-inline: calc(-1 * var(--sp-2)); }
 article:hover { background: var(--c-row-hov-c, var(--hover)); }
 article strong { font-size: var(--fs-body); font-weight: var(--fw-medium); color: var(--ink); }
 article .time { font-variant-numeric: tabular-nums; color: var(--muted); font-weight: var(--fw-medium); }
@@ -204,7 +223,10 @@ section > .mini-check { margin-top: 0; padding-bottom: var(--sp-25); }
 :is(.row-acts, .form-acts) button + button { margin-left: 0; }
 
 /* KPI cards: flat metric tiles, three to a line at most, so six of them fill two lines and leave no hole. */
-.kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(max(30%, 130px), 1fr)); gap: var(--sp-25); margin: var(--sp-35) 0 var(--sp-1); }
+.kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(max(var(--kpi-min, 30%), 120px), 1fr)); gap: var(--sp-25); margin: var(--sp-35) 0 var(--sp-1); }
+/* Four stand in one line, or two and two; a fifth takes the place the sixth would have had. */
+.kpis:not(:has(> :nth-child(5))) { --kpi-min: 22%; }
+.kpis > :nth-child(5):last-child { grid-column: span 2; }
 .kpi {
   display: flex;
   flex-direction: column;
@@ -272,8 +294,11 @@ dialog {
   padding: 18px var(--sp-5);
   max-width: min(520px, calc(100% - 32px));
 }
-dialog::backdrop { background: var(--scrim); }
-dialog form { align-items: start; }
+dialog::backdrop { background: var(--scrim-modal); }
+/* A dialog reads down one line: its fields one under the other, then its buttons at the end, the main one last, as the kit's do. */
+dialog > p { margin: 0 0 var(--sp-4); color: var(--muted); line-height: 1.5; }
+dialog form { display: flex; flex-direction: column; align-items: stretch; }
+dialog form > .form-acts { justify-content: flex-end; margin-top: var(--sp-1); }
 /* A form with a tall field (Agent queue's instructions): labels line up along the top, and the button sits level with the field's foot. */
 form.top-form { display: flex; flex-wrap: wrap; align-items: start; }
 form.top-form > :first-child { flex: 1 1 180px; } /* style-ok: a short title */
@@ -318,7 +343,8 @@ form.top-form > button { align-self: end; }
 /* A selected sentence and its "Show rows" toggle: the rows it was built from light up in the numbers below. */
 .cw-line { display: flex; align-items: baseline; gap: var(--sp-2); }
 .cw-line .cw-text { flex: 1; min-width: 0; }
-.cw-rows { flex: none; padding: 0 var(--sp-2); min-height: var(--hit-sm); font-size: var(--fs-sm); color: var(--muted); }
+.cw-rows { flex: none; padding: 0 var(--sp-2); min-height: var(--hit-sm); border-radius: var(--c-btn-r, var(--r-sm)); background: none; box-shadow: none; font-size: var(--fs-sm); color: var(--muted); }
+.cw-rows:hover:not(:disabled) { background: var(--hover); box-shadow: none; color: var(--ink); }
 .cw-rows[aria-pressed="true"] { color: var(--ink); box-shadow: inset 0 0 0 1px var(--focus-ring); }
 .cw-sel .cw-text { color: var(--ink); text-decoration: underline solid var(--focus-ring); text-underline-offset: 4px; }
 /* A narrow pane: the sentences lead and the numbers fold under "Show the numbers". */
@@ -344,6 +370,7 @@ article .row-extra:disabled { opacity: var(--op-disabled); }
 /* The backlog filters sit in one quiet row; empty lines are muted. */
 .filters { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
 .quiet { color: var(--muted); }
+section > .quiet:last-child { margin-bottom: 0; }
 article .ib { vertical-align: middle; }
 
 button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
@@ -365,13 +392,13 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 
 /* Export and import controls share one row with an even gap. */
 .actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); margin-bottom: var(--sp-3); }
+.actions .mini-file { gap: 0; } /* the picker never shows a file name here, so its empty place takes no room */
 /* Buttons that sit side by side inside a row keep a gap instead of touching. */
 /* biome-ignore lint/style/noDescendingSpecificity: rule order is part of the shipped cascade; reordering was not shown cascade-neutral on this visual release */
 article button + button { margin-left: var(--sp-2); }
 
-/* Under a look these buttons rest on --fill2, a stronger tint than --hover, so their hover read as a fade; hover takes the stronger --sel-strong tint instead. */
+/* Under a look the file button rests on --fill2, a stronger tint than --hover, so its hover read as a fade; hover takes the stronger --sel-strong tint instead. */
 @media not ((forced-colors: active) or (prefers-contrast: more)) {
-  :where(:root[data-look]:not([data-contrast="more"])) button:hover:not(:disabled) { background: var(--sel-strong); }
   :where(:root[data-look]:not([data-contrast="more"])) input[type="file"]::file-selector-button:hover { background: var(--sel-strong); }
   /* The tab bar's own hover would dim the selected tab and drop its edge; under a look it keeps its thumb fill and shadow. */
   :where(:root[data-look]:not([data-contrast="more"])) .sections button[aria-current]:hover:not(:disabled) { background: var(--c-thumb-c, var(--raised)); box-shadow: var(--c-thumb-sh, var(--pill-shadow)); }
@@ -406,7 +433,7 @@ article.dry-ghost:hover { background: color-mix(in srgb, var(--accent) 6%, trans
 
 /* The close-out: what was done and what came of it share a line, then the two marks and the way to more. */
 form.close-form { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-.close-form > :is(label:nth-child(-n + 2), .set-disc:not([open])) { grid-column: span 2; }
+.close-form > :is(label:nth-of-type(-n + 2), .set-disc:not([open])) { grid-column: span 2; }
 .close-form > .form-acts, .close-form .wide { grid-column: 1 / -1; }
 @media (max-width: 520px) { form.close-form { grid-template-columns: repeat(2, minmax(0, 1fr)); } } /* style-ok: where two marks still fit side by side */
 

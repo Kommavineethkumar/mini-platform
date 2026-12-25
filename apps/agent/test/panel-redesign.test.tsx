@@ -140,6 +140,21 @@ describe("the panel's transcript, as words", () => {
 });
 
 describe("the panel's transcript, drawn", () => {
+  it("a long message of the person's can be scrolled with the keyboard; a short one is no Tab stop", async () => {
+    const all = vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockReturnValue(120);
+    const seen = vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(120);
+    try {
+      const { c } = await setup();
+      await seed(c, chat(), [run("r1")]);
+      await show(c);
+      expect(one(".pn-prompt").hasAttribute("tabindex")).toBe(false);
+      all.mockReturnValue(900);
+      await seed(c, chat({ id: "conv_2", items: [user("m2", "Read this\n".repeat(60)), runItem("i2", "r2")], lastRunId: "r2" }), [run("r2")]);
+      const words = one(".pn-prompt");
+      expect([words.tabIndex, words.getAttribute("aria-label")]).toEqual([0, "Your message"]);
+    } finally { all.mockRestore(); seen.mockRestore(); }
+  });
+
   it("a finished run: its steps fold under one summary line that opens to the steps", async () => {
     const { c } = await setup();
     await seed(c, chat(), [run("r1", { steps: seven })]);
@@ -481,7 +496,7 @@ describe("the panel's transcript, drawn", () => {
     await click(trigger);
     const list = one(".ag-switch-list");
     expect(list.querySelector('[role="alert"]')?.textContent).toBe("Could not read saved chats.");
-    expect(list.textContent).not.toContain("No chats yet.");
+    expect(list.textContent).not.toContain("No chats yet");
     expect(opened).not.toHaveBeenCalled();
 
     let finish!: (rows: typeof listed) => void;
@@ -501,21 +516,32 @@ describe("the panel's transcript, drawn", () => {
     trigger.focus();
     await act(() => { key("ArrowUp"); });
     expect(document.activeElement).toBe(menuRows.at(-1));
-    expect(list.textContent).not.toContain("No chats yet.");
+    expect(list.textContent).not.toContain("No chats yet");
     if (mode === "next workspace") {
       await act(() => {
         mini.context = { workspace: "new-fixture-workspace" };
         for (const listener of listeners.get("context") ?? []) listener({ context: mini.context });
       });
-      await vi.waitFor(() => expect(list.textContent).toContain("No chats yet."));
+      await vi.waitFor(() => expect(list.textContent).toContain("No chats yet"));
     }
     await act(async () => { finish(listed); await held; });
-    expect(list.textContent).toContain(mode === "saved chat" ? "Saved fixture chat" : "No chats yet.");
+    expect(list.textContent).toContain(mode === "saved chat" ? "Saved fixture chat" : "No chats yet");
     expect(list.querySelector('[role="menuitemradio"]')?.textContent?.includes("Saved fixture chat") ?? false).toBe(mode === "saved chat");
     expect(list.textContent).not.toContain("Retry chat list");
     expect(opened).not.toHaveBeenCalled();
     expect(newChat).not.toHaveBeenCalled();
     expect(stream).not.toHaveBeenCalled();
+  });
+
+  it("the button for earlier turns goes with the last of them, and the keyboard goes on to the first it brought", async () => {
+    const { c } = await setup();
+    await seed(c, chat({ items: Array.from({ length: 15 }, (_, i) => user(`m${i}`, `Question ${i}`)) }), []);
+    await show(c);
+    const more = must(all<HTMLButtonElement>(".pn-earlier button").find((b) => b.textContent?.startsWith("Show earlier turns")), "earlier turns");
+    more.focus(); await click(more);
+    await act(async () => { await new Promise((r) => setTimeout(r, 5)); });
+    expect(more.isConnected).toBe(false);
+    expect(document.activeElement).toBe(all(".pn-past-row")[0]);
   });
 
   it("earlier turns fold to one line each and open to their reply; the latest is whole", async () => {
@@ -752,7 +778,7 @@ describe("what a run left, drawn", () => {
     expect(maybe(".pn-results")).toBeNull();
     // Only the card with something to show is drawn.
     await act(() => c.set({ runs: { ...c.state.runs, r1: run("r1", { sources: cited.slice(0, 1) }) } }));
-    expect(all(".pn-card").map((b) => b.textContent)).toEqual(["1 site citedexample.com. Open the run inspector"]);
+    expect(all(".pn-card").map((b) => b.textContent)).toEqual(["1 site citedexample.com. See the steps"]);
   });
 
   it("an expanded earlier turn shows its cards, and its row says how long it took and who helped", async () => {

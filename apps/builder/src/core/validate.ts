@@ -2,7 +2,7 @@
 // what `mini app check` says, in plain words with a repair button where one is safe. Pure: no I/O, so it runs on every keystroke.
 import { blueprint } from "./blueprints";
 import { parseBotPack } from "./bot";
-import { AUTO_GRANTED, CAPABILITY_IDS, LEAST_PRIVILEGE, defaultReason, newCapability, review, usedCapabilities, writesFiles } from "./capabilities";
+import { AUTO_GRANTED, CAPABILITY_IDS, LEAST_PRIVILEGE, capabilityName, defaultReason, newCapability, review, usedCapabilities, writesFiles } from "./capabilities";
 import { hardcodedColors } from "./css";
 import { LIMITS, byteLength, draftToManifest, manifestJson, scaffoldFiles, skillName, slugify, totalBytes } from "./generate";
 import { INTRO_LIMITS, chars, hasControl, introProblems } from "./intro";
@@ -164,15 +164,15 @@ export function validateDraft(d: Draft): Issue[] {
   const used = usedCapabilities(d.files.worker, d.files.view);
   const declared = new Set(d.capabilities.map((c) => c.id));
   for (const u of used) {
-    if (!declared.has(u)) add("cap.missing", "error", `The code uses ${u}, but the manifest does not ask for it. The host would refuse the call.`, "capabilities", { kind: "addCapability", id: u, label: `Ask for ${u}` });
+    if (!declared.has(u)) add("cap.missing", "error", `The code uses ${capabilityName(u)}, but the app does not ask for it, so Mini would refuse it.`, "capabilities", { kind: "addCapability", id: u, label: `Ask for ${capabilityName(u)}` });
   }
   const neededBySurface = new Set<string>([...(b.core.needs ?? []), ...d.surfaces.flatMap((s) => b.parts[s]?.needs ?? [])].filter((n) => n !== "main"));
   for (const n of neededBySurface) {
-    if (!declared.has(n) && !used.includes(n)) add("cap.surface-needs", "warn", `This blueprint works best with ${n}.`, "capabilities", { kind: "addCapability", id: n, label: `Ask for ${n}` });
+    if (!declared.has(n) && !used.includes(n)) add("cap.surface-needs", "warn", `This blueprint works best with ${capabilityName(n)}.`, "capabilities", { kind: "addCapability", id: n, label: `Ask for ${capabilityName(n)}` });
   }
   for (const c of d.capabilities) {
     if (!used.includes(c.id) && !neededBySurface.has(c.id)) {
-      add("cap.unused", "hint", `${c.id} is asked for but the code never uses it. Ask for less and the review gets shorter.`, `capabilities.${c.id}`, { kind: "removeCapability", id: c.id, label: `Remove ${c.id}` });
+      add("cap.unused", "hint", `${capabilityName(c.id)} is asked for but the code never uses it. Ask for less and the review gets shorter.`, `capabilities.${c.id}`, { kind: "removeCapability", id: c.id, label: `Remove ${capabilityName(c.id)}` });
     }
   }
 
@@ -185,7 +185,7 @@ export function validateDraft(d: Draft): Issue[] {
     if (a.handler === "ui" && !d.files.view.includes(a.id)) add("view.handler-missing", "warn", `${a.id} runs in the view, but the view never calls mini.handle("${a.id}", …).`, "files.view");
   }
   if (hasView && !d.files.view.trim()) add("view.empty", "error", "The view is empty.", "files.view");
-  const calls = [...d.files.view.matchAll(/\bmini\.call\(\s*["']([^"']+)["']/g)].map((m) => m[1]!);
+  const calls = [...d.files.view.matchAll(/\bmini\.call\(\s*["']([^"']+)["']/g)].map((m) => m[1]);
   for (const c of new Set(calls)) if (!(manifest.actions ?? []).some((a: any) => a.id === c)) add("view.unknown-action", "warn", `The view calls ${c}, which the manifest does not declare.`, "files.view");
   if (d.surfaces.includes("skill")) {
     const md = d.files.skill;

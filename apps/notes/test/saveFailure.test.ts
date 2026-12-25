@@ -10,6 +10,9 @@ describe("noteSaveFailureKind", () => {
   it("reads the host's codes and the worker's and store's own words", () => {
     expect(noteSaveFailureKind(err("internal", "storage error: database or disk is full"))).toBe("full");
     expect(noteSaveFailureKind(err("internal", "storage error: attempt to write a readonly database"))).toBe("readonly");
+    // What the store says today (`db_err` in crates/mini-store).
+    expect(noteSaveFailureKind(err("internal", "Mini could not save because the disk is full. Free some space and try again."))).toBe("full");
+    expect(noteSaveFailureKind(err("internal", "Mini could not save because its data folder is read-only."))).toBe("readonly");
     expect(noteSaveFailureKind(err("worker_error", '"text" is too long (max 200000 characters)'))).toBe("tooLong");
     expect(noteSaveFailureKind(err("invalid_input", "value is larger than 1 MB"))).toBe("tooBig");
     expect(noteSaveFailureKind(err("capability_not_granted", "storage.kv not granted"))).toBe("noStorage");
@@ -69,7 +72,7 @@ describe("noteSaveFailureCard", () => {
 
   it("no storage permission: names where to allow it and never offers to change it", () => {
     const c = noteSaveFailureCard({ error: err("capability_not_granted", "not granted"), isNew: false });
-    expect(c.todo).toBe("To save notes, allow storage for Notes in Settings › Apps.");
+    expect(c.todo).toBe("To save notes, allow storage for Notes in Library › Installed.");
     expect(c.action).toBeUndefined();
   });
 

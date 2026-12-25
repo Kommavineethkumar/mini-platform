@@ -32,8 +32,8 @@ describe("shell console to the log file", () => {
     const sent: any[] = [];
     let t = 0;
     installConsoleLog((m) => sent.push(m), () => t, w);
-    handlers.error![0]!({ message: "x is not a function", filename: "http://127.0.0.1/assets/index.js", lineno: 4 });
-    handlers.unhandledrejection![0]!({ reason: "nope" });
+    handlers.error[0]({ message: "x is not a function", filename: "http://127.0.0.1/assets/index.js", lineno: 4 });
+    handlers.unhandledrejection[0]({ reason: "nope" });
     expect(sent.map((m) => m.text)).toEqual(["uncaught: x is not a function (index.js:4)", "unhandled rejection: nope"]);
     for (let i = 0; i < 100; i++) w.console.error("again");
     expect(sent.length).toBe(30);

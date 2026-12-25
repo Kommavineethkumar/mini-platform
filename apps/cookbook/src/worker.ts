@@ -4,19 +4,20 @@ import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
 import { type DatesInput, type DatesList, datesInRange, datesRefused, mayReadDates, parseDatesInput } from "@mini/sdk/dates";
 import type { LauncherAnswer, WidgetData } from "@mini/types";
 import { type KeptAbout, type KeptAboutInput, type KeptList, type KeptListInput, parseKeptSubject } from "@mini/sdk/kept";
+import { type LinkedItem, linkedItems, mineKey, whoAsksLinked } from "@mini/sdk/linked";
 import { isPageLinksActor, type PageLinks } from "@mini/sdk/page-links";
 import { dishesScreen, type DishOut, dishOut, tonightWidget } from "./answers";
 import { DINNERS, dinnerProblem, type DinnersValue } from "./dinners";
 import { entryProblem, ROOM, type SharedValue } from "./shared";
 import { shoppingWidget } from "./shoppingWidget";
-import { type Copy, readCopies, readHere } from "./teamCopy";
+import { type Copy, readCopies, readHere } from "@mini/sdk/teamCopy";
 import { clockNow, remind } from "./remind";
 import { TEAM_DISHES, teamDishProblem, type TeamValue } from "./teamDishes";
-import { type TeamAnswer, teamAnswer, teamDates, teamSection, teamToBuy, teamTonight } from "./teamGlance";
+import { type TeamAnswer, teamAnswer, teamDates, teamLinks, teamSection, teamToBuy, teamTonight } from "./teamGlance";
 import { tripProblem, TRIPS, type TripValue } from "./trips";
 import { addDays, daysFrom, dayInWords, dayOf, isDay, WEEK } from "./days";
 
-import { type Dish, type DishFields, dishProblem, type DishRow, findDishes, flat, LIMITS, oneLine, pickDish, SERVES, tagsOf, tidyFields, withFields } from "./dish";
+import { type Dish, type DishFields, dishProblem, type DishRow, findDishes, flat, LIMITS, minutesText, oneLine, pickDish, SERVES, tagsOf, tidyFields, withFields } from "./dish";
 import { type GroupId, GROUPS, groupName, isGroup } from "./food";
 import { addPart, imports, PART_MAX, takeBackImport } from "./importRun";
 import { dinnerDates, everyDay } from "./forSchedule";
@@ -60,7 +61,7 @@ export type Actions = {
   "cookbook.import.undo.v1": { input: { import: string }; output: { removed: number; message: string } };
   "cookbook.team.v1": { input: Record<string, never>; output: TeamAnswer };
   "cookbook.week.get.v1": { input: { from?: string }; output: WeekOut };
-  "cookbook.week.plan.v1": { input: { date?: string; dish?: string; text?: string; servings?: number; match?: boolean }; output: Said & { meal: MealOut } };
+  "cookbook.week.plan.v1": { input: { date?: string; dish?: string; text?: string; servings?: number; match?: boolean }; output: Omit<Said, "undo"> & { meal: MealOut; /** Asked for again by an assistant: it is there, and nothing was added. */ already?: true; undo?: Undo | null } };
   "cookbook.week.fill.v1": { input: FillInput; output: Said & Filled & { shopping?: FilledShopping } };
   "cookbook.avoid.get.v1": { input: Record<string, never>; output: { items: string[] } };
   "cookbook.avoid.change.v1": { input: { add?: string[]; remove?: string[] }; output: Said & { items: string[]; planned: string[] } };
@@ -75,10 +76,11 @@ export type Actions = {
   "cookbook.shopping.remove.v1": { input: { ids?: string[]; ticked?: boolean; everything?: boolean }; output: Said & { removed: number; left: number } };
   "cookbook.basics.get.v1": { input: Record<string, never>; output: { items: string[] } };
   "cookbook.basics.set.v1": { input: { items: string[] }; output: Said & { items: string[] } };
-  "cookbook.undo.v1": { input: { id: string }; output: { message: string } };
+  "cookbook.undo.v1": { input: { id: string; again?: boolean }; output: { message: string; undo: Undo } };
   "cookbook.kept.list.v1": { input: KeptListInput; output: KeptList };
   "cookbook.kept.about.v1": { input: KeptAboutInput; output: KeptAbout };
   "cookbook.dates.list.v1": { input: DatesInput; output: DatesList };
+  "cookbook.linked.items.v1": { input: { keys?: string[]; query?: string; limit?: number }; output: { items: LinkedItem[] } };
   "cookbook.page.links.v1": { input: Record<string, never>; output: PageLinks };
   "cookbook.launcher.dishes.v1": { input: { query?: string }; output: LauncherAnswer };
   "cookbook.remind.v1": { input: Record<string, never>; output: { sent: boolean } };
@@ -389,14 +391,19 @@ export default defineWorker<Actions>({
   async "cookbook.week.plan.v1"(input, ctx) {
     const date = dayFrom(input?.date, "date"), servings = servingsOf(input?.servings), line = input?.text === undefined ? "" : oneLine(textOf(input.text, "text", MEAL_NAME_MAX));
     if (!input?.dish && !line) throw refuse("Say what to plan: a dish, or text like “Leftovers”.");
+    const assists = !!ctx.task || ctx.actor.kind === "agent" || ctx.actor.kind === "external";
+    let there = false;
     const { out, undo } = await change(ctx, { days: [date] }, (s) => {
       const same = input.match === true ? [...s.rows.values()].filter((r) => r.name.toLowerCase() === line.toLowerCase()) : [];
       const row = input.dish ? dishIn(s, input.dish, " To plan it without a dish, give it as text.") : same.length === 1 ? same[0] ?? null : null;
+      const had = assists ? Object.values(s.meals).find((m) => m.date === date && m.name === (row?.name ?? line) && m.dish === row?.id && (!row || m.serves === (servings ?? row.serves))) : undefined;
+      if (had) { there = true; return mealOut(had, s.rows, s.shopping.meals); }
       if (Object.values(s.meals).filter((m) => m.date === date).length >= DAY_MAX) throw refuse(`A day holds up to ${DAY_MAX} entries.`, "conflict");
       const m: Meal = { id: newId("m"), date, at: Date.now(), name: row?.name ?? line, ...(row ? { dish: row.id, serves: servings ?? row.serves } : {}) };
       s.meals[m.id] = m;
       return mealOut(m, s.rows, {});
     });
+    if (there) return { meal: out, message: `${out.name} is planned already, ${dayInWords(date, today())}.`, already: true, undo: null };
     const now = await read(ctx, { dishes: out.dish ? [out.dish] : [] }), names = namedIn(now.avoid, (out.dish && now.dishes[out.dish]) || { name: out.name });
     const warn = names.length ? ` It has ${listed(names)}, which you leave out.` : "";
     return { meal: out, message: `Planned ${out.name}${out.servings ? ` for ${out.servings}` : ""}, ${dayInWords(date, today())}.${warn}`, ...undoOf(undo, `Take ${out.name} off the plan`) };
@@ -547,7 +554,11 @@ export default defineWorker<Actions>({
     return { items, message: items.length ? `Always at home: ${listed(items.slice(0, 12))}.` : "Nothing is left out of shopping now.", ...undoOf(undo, "Put the list of basics back") };
   },
 
-  async "cookbook.undo.v1"(input, ctx) { await takeBack(ctx, textOf(input?.id, "id", 100)); return { message: "Undone." }; },
+  async "cookbook.undo.v1"(input, ctx) {
+    const id = textOf(input?.id, "id", 100), again = input?.again === true;
+    await takeBack(ctx, id, again);
+    return { message: again ? "Changed again." : "Undone.", undo: { action: "cookbook.undo.v1", input: { id, ...(again ? {} : { again: true }) }, title: again ? "Take the change back" : "Make the change again" } };
+  },
 
   // ---------------------------------------------------------------- the rest of Mini
 
@@ -563,6 +574,14 @@ export default defineWorker<Actions>({
     const range = parseDatesInput(input);
     const [s, team] = await Promise.all([read(ctx, { days: everyDay(range) }), besides(teamDinners(ctx, today()))]);
     return { icon: "bookmark", dates: datesInRange([...dinnerDates(inOrder(Object.values(s.meals)).map((m) => mealOut(m, s.rows, {}))), ...(team ? teamDates(team) : [])], range) };
+  },
+
+  // An assistant gets the same as the person: "Find dishes" and "What the team shares" give it every dish too.
+  async "cookbook.linked.items.v1"(input, ctx) {
+    whoAsksLinked(ctx.actor, ctx.task);
+    const day = today(), [{ rows }, team] = await Promise.all([read(ctx), besides(teamDishes(ctx, day))]);
+    const own = [...rows.values()].map((r) => ({ key: mineKey(r.id), title: r.name, kind: "Dish", ...(r.minutes ? { detail: minutesText(r.minutes) } : {}) }));
+    return linkedItems(input, [...own, ...(team ? teamLinks(team, day) : [])]);
   },
 
   async "cookbook.team.v1"(_input, ctx) {

@@ -2,7 +2,8 @@
 // What sits beside the Agent's view: a pure listing over the layout, the visible frames, the Browser's toolbar states and the
 // open notes the Notes views reported. The shell answers only the Agent, only about views on screen, with no text.
 import { describe, expect, it } from "vitest";
-import { BESIDE_MAX, answerBeside, besideNoteOf, besideNotes, besideWorldNow, noteBeside, viewsBeside, type BesideWorld } from "./besideViews";
+import { BESIDE_MAX, answerBeside, besideItems, besideNoteOf, besideNotes, besideWorldNow, forgetGone, itemBeside, noteBeside, viewsBeside, type BesideWorld } from "./besideViews";
+import type { BesideItem } from "@mini/sdk/besideItem";
 import { layout } from "./store";
 import type { ViewItem } from "./layout";
 
@@ -14,6 +15,7 @@ const world = (over: Partial<BesideWorld> = {}): BesideWorld => ({
   visible: new Set(["a", "b", "n"]),
   toolbars: { b: tb() },
   notes: new Map([["n", { id: "note1", title: "Quarterly plan" }]]),
+  opened: new Map(),
   ...over,
 });
 
@@ -95,5 +97,46 @@ describe("what the shell keeps", () => {
   it("reads the layout in on-screen order: columns, then the dock, then the side panel", () => {
     layout.value = { mode: 2, items: [item("s", AGENT, "sidebar-panel"), item("d", NOTES, "dock"), item("a", AGENT), item("b", BROWSER)] };
     expect(besideWorldNow().items.map((i) => i.id)).toEqual(["a", "b", "d", "s"]);
+  });
+});
+
+describe("a thing another app has open", () => {
+  const BOARD = "dev.mini.teamboard", EDITOR = "dev.mini.editor", READER = "dev.mini.reader";
+  const task = { kind: "task", id: "t_1", title: "Call the plumber" } as const, file = { kind: "file", path: "notes/plan.md" } as const;
+  const opened = (over: Partial<BesideWorld> = {}) => world({
+    items: [item("a", AGENT), item("t", BOARD), item("e", EDITOR), item("n", NOTES)], visible: new Set(["a", "t", "e", "n"]), opened: new Map<string, BesideItem>([["t", task], ["e", file]]), ...over,
+  });
+
+  it("is listed where its view stands, by its title or its file's name", () => {
+    expect(viewsBeside("a", opened())).toEqual([
+      { kind: "item", itemId: "t", title: "Call the plumber", item: task },
+      { kind: "item", itemId: "e", title: "plan.md", item: file },
+      { kind: "note", itemId: "n", noteId: "note1", title: "Quarterly plan" },
+    ]);
+  });
+  it("is told to the Agent alone, and only while its view is on screen", () => {
+    expect(answerBeside({ appId: BOARD, itemId: "t" }, opened())).toEqual([]);
+    expect(answerBeside({ appId: AGENT, itemId: "a" }, opened({ visible: new Set(["a", "e"]) })).map((v) => v.itemId)).toEqual(["e"]);
+  });
+  it("is listed once when two views have it open, and only for a view of the app it opens in", () => {
+    const two = opened({ items: [item("a", AGENT), item("t", BOARD), item("t2", BOARD), item("x", READER)], visible: new Set(["a", "t", "t2", "x"]), opened: new Map<string, BesideItem>([["t", task], ["t2", task], ["x", task]]) });
+    expect(viewsBeside("a", two).map((v) => v.itemId)).toEqual(["t"]);
+  });
+  it("is kept until the view says another, says none, or speaks of a thing that is not its own", () => {
+    itemBeside({ appId: BOARD, itemId: "t" }, { item: task });
+    expect(besideItems.value.get("t")).toEqual(task);
+    itemBeside({ appId: BOARD, itemId: "t" }, { item: file });
+    expect(besideItems.value.has("t")).toBe(false);
+    itemBeside({ appId: BOARD, itemId: "t" }, { item: task });
+    itemBeside({ appId: BOARD, itemId: "t" }, { item: null });
+    expect(besideItems.value.has("t")).toBe(false);
+  });
+  it("is forgotten when its view is gone", () => {
+    itemBeside({ appId: BOARD, itemId: "t" }, { item: task });
+    itemBeside({ appId: EDITOR, itemId: "e" }, { item: file });
+    forgetGone(new Set(["e"]));
+    expect([...besideItems.value.keys()]).toEqual(["e"]);
+    layout.value = { mode: 1, items: [item("a", AGENT)] };
+    expect(besideItems.value.size).toBe(0);
   });
 });

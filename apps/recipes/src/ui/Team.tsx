@@ -13,6 +13,7 @@ import { type Standing, type TeamRecipe, changesIn, recipeDigest, standing, with
 import { type RoutineRow, api } from "./api";
 import { whenWords } from "./fresh";
 import { AskedOfTeam, askMatches } from "./Asks";
+import { atRisk } from "./Cover";
 import { AppTiles, type CatalogueStatus, DiscussButton } from "./parts";
 import { ReadyLines, type ShareRun } from "./Ready";
 import { RecipeResults, ResultCards, resultMatches } from "./Results";
@@ -20,6 +21,7 @@ import { type CameIn, FilledIn, LeftOut, ReviewBody, WhatGoes, useReview } from 
 import { WhoRuns, tellable, useOwnLine } from "./Runners";
 import type { Discuss } from "./sharedItem";
 import { RunsNote, type Say, StopSharing, SuggestDialog, Suggested, SuggestionDialog, askedOf, asksFor, suggestionLine, useTrying } from "./Suggest";
+import { escapeClears } from "./slash";
 import type { Team } from "./useTeam";
 
 /** A name written from right to left leaves what comes after it in place. */
@@ -67,7 +69,8 @@ export function SharedTab({ team, ready, recipes, installed, catalogue, compact,
       <div ref={bar} class="rc-bar">
         <p class="rt-lead">Shared with everyone in {team.name}.{team.items.length > 0 && ` Open ${some ? "a recipe" : "one"} to see what it does before you add a copy.`}</p>
         {(q || team.items.length + team.results.length + team.asks.length > FEW) && (
-          <div class="rc-search">
+          // biome-ignore lint/a11y/noStaticElementInteractions: the key is pressed in the field inside
+          <div class="rc-search" onKeyDown={escapeClears(q, clear)}>
             <Field value={q} onInput={setQ} placeholder={some ? "Search what is shared" : "Search shared recipes"} icon="search" width={compact ? "100%" : 220}
               trailing={q ? <IconButton icon="x" size={12} label="Clear search" onClick={clear} /> : <span aria-hidden="true"><Kbd>/</Kbd></span>} />
           </div>
@@ -81,7 +84,7 @@ export function SharedTab({ team, ready, recipes, installed, catalogue, compact,
       {some && shown.length > 0 && <div class="rc-sec-h"><h2>Recipes</h2></div>}
       {found === 0 ? <Empty icon="search" title="No matches" sub={`Nothing shared mentions “${q.trim()}”.`} action={<Button icon="x" onClick={clear}>Clear search</Button>} /> : shown.length > 0 && (
         <div {...grid.props} class="rc-grid" data-mini-region="recipe-grid" data-mini-region-label="Shared recipes">
-          {shown.map((t, i) => <SharedCard key={t.key} t={t} is={standing(t, recipes, team.links)} asks={t.mine ? asksFor(team, t).length : 0} cover={team.canWrite && team.covers.some((c) => c.item === t.key && !c.mine && !c.who)} waiting={team.offline && t.waiting} tabIndex={grid.tabIndex(i)} installed={installed} catalogue={catalogue} onOpen={() => onOpen(t.key)} />)}
+          {shown.map((t, i) => <SharedCard key={t.key} t={t} is={standing(t, recipes, team.links)} asks={t.mine ? asksFor(team, t).length : 0} cover={team.canWrite && team.covers.some((c) => c.item === t.key && !c.mine && !c.who)} risk={team.covers.some((c) => c.item === t.key && atRisk(c))} waiting={team.offline && t.waiting} tabIndex={grid.tabIndex(i)} installed={installed} catalogue={catalogue} onOpen={() => onOpen(t.key)} />)}
         </div>
       )}
     </>
@@ -90,17 +93,18 @@ export function SharedTab({ team, ready, recipes, installed, catalogue, compact,
 
 const suggestions = (n: number): string => (n === 0 ? "" : n === 1 ? "1 suggestion" : `${n} suggestions`);
 
-function SharedCard({ t, is, asks, cover, waiting, installed, catalogue, tabIndex, onOpen }: { t: TeamRecipe; is: Standing; /** How many teammates suggest changes to it. */ asks: number; /** Does somebody ask for cover for it? */ cover: boolean; waiting?: boolean; installed: Set<string>; catalogue?: CatalogueStatus; tabIndex: number; onOpen: () => void }) {
+function SharedCard({ t, is, asks, cover, risk, waiting, installed, catalogue, tabIndex, onOpen }: { t: TeamRecipe; is: Standing; /** How many teammates suggest changes to it. */ asks: number; /** Does somebody ask for cover for it? */ cover: boolean; /** May nobody run it, while this person skips theirs? */ risk: boolean; waiting?: boolean; installed: Set<string>; catalogue?: CatalogueStatus; tabIndex: number; onOpen: () => void }) {
   const { recipe } = t.opened;
   const id = `shared-${t.key}-meta`;
   const newer = is.is === "added" && is.newer, suggested = suggestions(asks);
   return (
     // biome-ignore lint/a11y/useSemanticElements: the card a recipe of one's own has, with a title and lines in it
-    <div data-flip-key={t.key} class="card rc-card" role="button" data-grid-cell data-grid-focus tabIndex={tabIndex} aria-label={`${recipe.title}${newer ? " (new version)" : is.is === "added" ? " (added)" : suggested && ` (${suggested})`}${cover ? " (cover asked for)" : ""}. ${recipe.description}`} aria-describedby={id} onClick={onOpen} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onOpen(); } }}>
+    <div data-flip-key={t.key} class="card rc-card" role="button" data-grid-cell data-grid-focus tabIndex={tabIndex} aria-label={`${recipe.title}${newer ? " (new version)" : is.is === "added" ? " (added)" : suggested && ` (${suggested})`}${cover ? " (cover asked for)" : risk ? " (check your cover)" : ""}. ${recipe.description}`} aria-describedby={id} onClick={onOpen} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onOpen(); } }}>
       <div class="top">
         <AppTiles recipe={recipe} installed={installed} catalogue={catalogue} />
         <span style={{ flex: 1 }} />
         {cover && <span class="rc-new"><Badge kind="progress">Cover asked for</Badge></span>}
+        {risk && <span class="rc-new"><Badge kind="progress">Check your cover</Badge></span>}
         {suggested && <span class="rc-new"><Badge kind="progress">{suggested}</Badge></span>}
         {is.is === "added" && (newer ? <span class="rc-new"><Badge kind="progress">New version</Badge></span> : <span class="rc-kind">Added</span>)}
       </div>

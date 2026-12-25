@@ -160,10 +160,10 @@ pub fn decide(tx: &mut Tx<'_>, user: &User, project: &str, id: &str, input: Deci
     if approve {
         let active = tx.org_member(&r.org_id, &r.user_id)?.is_some_and(|m| m.status == MemberStatus::Active);
         if !active {
-            return Err(conflict("The requester is no longer an active member of the organization."));
+            return Err(conflict("The requester is no longer an active member of the organisation."));
         }
         if tx.scope_member_role(MemberScope::Project, &p.id, &r.user_id)?.is_none() {
-            super::orgs::add_scope_member(tx, user, MemberScope::Project, &p.id, MemberIn { user_id: r.user_id.clone(), role: role.clone() })?;
+            super::orgs::add_scope_member(tx, user, MemberScope::Project, &p.id, MemberIn { user_id: r.user_id.clone(), role: role.clone(), from: None })?;
         }
     }
     let status = if approve { "approved" } else { "denied" };

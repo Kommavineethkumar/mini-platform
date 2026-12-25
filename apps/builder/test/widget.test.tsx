@@ -160,7 +160,7 @@ describe("the tile and the simulator", () => {
   };
   const mount = async (over: Record<string, RunResult> = {}) => {
     const ran: string[] = [];
-    const run = async (a: string) => { ran.push(a); return { ...answers, ...over }[a]!; };
+    const run = async (a: string) => { ran.push(a); return { ...answers, ...over }[a]; };
     await act(async () => { render(h(WidgetSimulator, { widgets, run }), root); });
     await settle();
     return ran;

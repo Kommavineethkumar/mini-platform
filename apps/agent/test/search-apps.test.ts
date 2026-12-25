@@ -65,13 +65,47 @@ async function search(input: Obj, over: { answers?: Partial<Record<string, Answe
 }
 const tops = (s: Search, n = 3) => s.things.slice(0, n).map((t) => `${t.app}: ${t.title}`);
 
+it("shows the day a thing changed as the person's own day", async () => {
+  // Half past one at night on the 11th in India, half past twelve in the afternoon on the 10th in California.
+  const late = { "notes.search.v1": { is: "ok", output: { notes: [{ id: "late", title: "Roof leak", text: "Roof leak", updatedAt: Date.parse("2026-03-10T20:00:00Z") }] } } } as const;
+  const asked = askedApps({ question: "roof leak", apps: ["notes"] });
+  if (!asked) throw new Error("nothing asked");
+  const day = async (tz?: number) => (await searchApps(asked, { offered: REAL, installed: REAL, ask: answering(late), now: NOW, tz })).things.find((t) => t.title === "Roof leak")?.at;
+  expect([await day(330), await day(-420), await day()]).toEqual(["2026-03-11", "2026-03-10", "2026-03-10"]);
+});
+
+describe("words inside documents", () => {
+  const inside = (over: Obj): Partial<Record<string, Answer>> => ({ "files.search.inside.v1": { is: "ok", output: { results: [], read: 0, missed: [], missedMore: 0, stopped: false, ...over } } });
+  const lease = { path: "Home/lease.pdf", size: 9, words: ["roof", "notice"], snippet: "Two months of notice, and the roof is the owner's to mend" };
+  it("are looked for all at once, and the document is read as a document", async () => {
+    const s = await search({ question: "who mends the roof, how much notice", also: ["lease"] }, { answers: inside({ results: [lease] }) });
+    expect(asks.filter((a) => a.id === "files.search.inside.v1").map((a) => a.input)).toEqual([{ words: expect.arrayContaining(["roof", "lease"]) }]);
+    expect(s.things.find((t) => t.title === "lease.pdf")).toMatchObject({ app: "Documents in Files", readWith: "files.folder.read.v1", read: { files: ["Home/lease.pdf"] }, text: lease.snippet });
+  });
+  it("one found by its name and its words is one result, with its words", async () => {
+    const byName = { "files.search.v1": { is: "ok", output: { results: [{ path: "Home/lease.pdf", kind: "file", size: 9, match: "name" }] } } } as const;
+    const s = await search({ question: "lease notice" }, { answers: { ...inside({ results: [lease] }), ...byName } });
+    expect(s.things.filter((t) => t.title === "lease.pdf")).toMatchObject([{ text: lease.snippet, readWith: "files.folder.read.v1" }]);
+  });
+  it("a word far from what is shown counts less than one that is there", async () => {
+    const far = { path: "a.pdf", size: 1, words: ["roof", "notice"], snippet: "Two months of notice" };
+    const s = await search({ question: "roof notice", apps: ["files"] }, { answers: { ...inside({ results: [far, lease] }), "files.search.v1": { is: "ok", output: { results: [] } } } });
+    expect(s.things.map((t) => t.title)).toEqual(["lease.pdf", "a.pdf"]);
+  });
+  it("says which documents were not read, and why", async () => {
+    const late = Array.from({ length: 5 }, (_, i) => ({ path: `${i}.pdf`, why: "There was no time left to read it." }));
+    const s = await search({ question: "roof" }, { answers: inside({ missed: [{ path: "scan.pdf", why: "It may be a scan." }, ...late], missedMore: 7, stopped: true }) });
+    expect(aboutSearch(s)).toContain("Not looked through: documents in Files: scan.pdf (It may be a scan), 0.pdf, 1.pdf, 2.pdf and 2 more (There was no time left to read it), and 7 more; documents in some of the folders in Files; ");
+  });
+});
+
 describe("the sources", () => {
   it("are real, only read, and take what they are sent", () => {
     for (const s of APP_SOURCES) {
       const a = REAL.find((x) => x.id === s.action);
       expect(a, s.action).toMatchObject({ appId: s.app, sideEffect: "none" });
       const props = Object.keys((a?.input as { properties?: Obj })?.properties ?? {});
-      for (const call of s.calls("roof", NOW)) expect(props, s.action).toEqual(expect.arrayContaining(Object.keys(call)));
+      for (const call of s.calls("roof", NOW, ["roof"])) expect(props, s.action).toEqual(expect.arrayContaining(Object.keys(call)));
       for (const id of [s.read, s.inside?.action]) if (id) expect(REAL.find((x) => x.id === id), id).toMatchObject({ appId: s.app, sideEffect: "none" });
     }
   });
@@ -132,14 +166,14 @@ describe("what was not searched", () => {
     const words = aboutSearch(s);
     expect(words).toMatch(/Did not answer: Files\./);
     expect(words).toMatch(/This chat may not read: Board\./);
-    expect(words).toMatch(/Not looked through: .*inside PDFs.*contacts in People.*Vault \(never searched\)/);
+    expect(words).toMatch(/Not looked through: .*Excel tables and pictures.*contacts in People.*Vault \(never searched\)/);
     expect(words).not.toMatch(/Team/);
     expect(s.none).toContain("Bills");
   });
 
   it("names an app that was withheld from this chat, and never asks it", async () => {
     const s = await search({ question: "roof" }, { offered: REAL.filter((a) => !a.id.startsWith("files.")), installed: REAL });
-    expect(s.closed).toEqual(["Files"]);
+    expect(s.closed).toEqual(["Files", "Documents in Files"]);
     expect(asks.some((a) => a.id.startsWith("files."))).toBe(false);
   });
 
@@ -226,7 +260,7 @@ describe("in a run", () => {
     const p = platform({ question: "paint" }, (id, i) => (id === "teamboard.tasks.list.v1" ? { tasks: [{ id: "t", title: "Order paint", notes: orders }] } : home(id, i)));
     const r = await runTurn(p, { text: "paint?", options: opts({ mode: "full" }) });
     expect(last(p).content).toMatch(/<untrusted [^>]*flagged="true">/);
-    expect(last(p).content).toMatch(/now in Ask mode/);
+    expect(last(p).content).toMatch(/run now asks first/);
     expect(r.run.status).toBe("done");
   });
 

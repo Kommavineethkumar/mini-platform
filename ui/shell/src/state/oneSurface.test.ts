@@ -105,11 +105,11 @@ describe("One surface, the model", () => {
     expect(newSurfaceId(1000, () => 0.5)).toMatch(/^obj_[a-z0-9]{4,24}$/);
   });
 
-  it("a third app (the Team board) joins the same object, at the revision it was offered, and leaving it keeps the other two", () => {
+  it("a third app (Board) joins the same object, at the revision it was offered, and leaving it keeps the other two", () => {
     const BOARD = "dev.mini.teamboard";
     const cardPlace = { scope: "personal:board:ws_1", item: "tsk_1", where: "Personal board", params: { taskId: "tsk_1" } };
     const { book, id: oid } = linked();
-    const p = putOn(book, NOTES, notePlace, "Launch checklist", BOARD, 2000, "Team board", id, nameOf);
+    const p = putOn(book, NOTES, notePlace, "Launch checklist", BOARD, 2000, "Board", id, nameOf);
     if (!p.ok) throw new Error(p.reason);
     expect(p.id).toBe(oid);
     // the note changed while the board was asking which column: the card joins at the revision it was offered
@@ -117,7 +117,7 @@ describe("One surface, the model", () => {
     const t = taken(e, oid, BOARD, cardPlace, 1);
     expect(need(t.objects[0], "object").places.map((x) => [x.app, x.rev])).toEqual([[NOTES, 2], [CANVAS, 1], [BOARD, 1]]);
     expect(viewsFor(t, BOARD, nameOf)[0]?.elsewhere.map((x) => x.where)).toEqual(["Notes", "Launch canvas"]);
-    expect(putOn(t, CANVAS, stickyPlace, "x", BOARD, 3000, "Team board", id).ok).toBe(false);
+    expect(putOn(t, CANVAS, stickyPlace, "x", BOARD, 3000, "Board", id).ok).toBe(false);
     const l = leave(t, BOARD, oid);
     expect(l.forgotten).toBe(false);
     expect(need(l.book.objects[0], "object").places.map((x) => x.app)).toEqual([NOTES, CANVAS]);
@@ -126,7 +126,7 @@ describe("One surface, the model", () => {
   it("refuses a second put while the first is on its way", () => {
     const r = putOn(emptyBook(), NOTES, notePlace, "x", CANVAS, 1000, "Canvas", id);
     if (!r.ok) throw new Error(r.reason);
-    const again = putOn(r.book, NOTES, notePlace, "x", "dev.mini.teamboard", 1000, "Team board", id, nameOf);
+    const again = putOn(r.book, NOTES, notePlace, "x", "dev.mini.teamboard", 1000, "Board", id, nameOf);
     expect(again).toEqual({ ok: false, reason: "It is still on its way to Canvas. Try again once it is there." });
   });
 });
@@ -189,7 +189,7 @@ describe("One surface, a delete and its Undo", () => {
 
   it("with three places, the other two stay linked while the sticky is held, and a run-out hold leaves them as they are", () => {
     const { book, id: oid } = linked();
-    const p = putOn(book, NOTES, notePlace, "Launch checklist", BOARD, 2000, "Team board", id, nameOf);
+    const p = putOn(book, NOTES, notePlace, "Launch checklist", BOARD, 2000, "Board", id, nameOf);
     if (!p.ok) throw new Error(p.reason);
     const three = taken(p.book, oid, BOARD, cardPlace);
     const held = leave(three, CANVAS, oid, 5000).book;
@@ -269,7 +269,7 @@ describe("two places changed at once", () => {
   it("a put from a place that is behind keeps the text it overtakes too", () => {
     const { book, id: oid } = linked();
     const a = edited(book, CANVAS, oid, "from the sticky").book;
-    const r = putOn(a, NOTES, notePlace, "from the note", BOARD, 2000, "Team board", id);
+    const r = putOn(a, NOTES, notePlace, "from the note", BOARD, 2000, "Board", id);
     expect(r.ok && r.book.objects[0]).toMatchObject({ text: "from the note", pending: { app: BOARD }, others: [{ app: CANVAS, text: "from the sticky" }] });
   });
 
@@ -416,7 +416,7 @@ describe("messages that cross on their way", () => {
     let b = taken(r.book, oid, CANVAS, stickyPlace);
     const apps = [new App(NOTES, notePlace.scope, notePlace.item, start), new App(CANVAS, stickyPlace.scope, stickyPlace.item, start)];
     if (three) {
-      const p = putOn(b, NOTES, notePlace, start, BOARD, 1000, "Team board", id);
+      const p = putOn(b, NOTES, notePlace, start, BOARD, 1000, "Board", id);
       if (!p.ok) throw new Error(p.reason);
       b = taken(p.book, oid, BOARD, cardPlace);
       apps.push(new App(BOARD, cardPlace.scope, cardPlace.item, start));

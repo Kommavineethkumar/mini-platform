@@ -71,7 +71,7 @@ describe("host events the shell used to drop (PL-19)", () => {
     await settle(60);
     for (const s of spies) expect(s).toHaveBeenCalled();
     expect(fetchApps).toHaveBeenCalledExactlyOnceWith(new URLSearchParams({ workspace: personal.workspace }));
-    expect(ticks.map((t, i) => t.value - before[i]!)).toEqual(ticks.map(() => 1));
+    expect(ticks.map((t, i) => t.value - before[i])).toEqual(ticks.map(() => 1));
   });
 });
 
@@ -333,7 +333,7 @@ describe("shortcuts are written the platform's way", () => {
     await act(() => { input.value = "sidebar"; input.dispatchEvent(new Event("input", { bubbles: true })); });
     const grid = document.querySelector(".sc-grid")?.textContent ?? "";
     expect(grid).toContain("Toggle sidebar");
-    expect(grid).not.toContain("Command palette");
+    expect(grid).not.toContain("Command bar");
     await act(() => { input.value = "zzz"; input.dispatchEvent(new Event("input", { bubbles: true })); });
     expect(document.querySelector('[role="status"]')?.textContent).toContain("No binding matches");
   });

@@ -9,6 +9,7 @@ import manifest from "../manifest.json";
 import worker from "../src/worker";
 
 const shell = vi.hoisted(() => ({
+  linkable: [] as unknown[], open: undefined as ((key: string) => void) | undefined,
   handled: {} as Record<string, (input: unknown) => unknown>,
   call: null as null | ((action: string, input: unknown) => Promise<unknown>),
   heard: new Map<string, Set<(v: unknown) => void>>(), params: {} as Record<string, unknown>, title: [] as unknown[], opened: [] as unknown[], ticks: new Set<() => void>(), apps: [] as { id: string; enabled?: boolean }[],
@@ -19,6 +20,7 @@ vi.mock("@mini/sdk", async (orig) => {
   return {
     ...await orig<typeof import("@mini/sdk")>(),
     mini: {
+      shared: { show: () => {}, did: () => {}, linkable: (i: unknown) => { shell.linkable.push(i); }, onOpen: (f: (key: string) => void) => { shell.open = f; return () => {}; } },
       handle: (name: string, fn: (input: unknown) => unknown) => { shell.handled[name] = fn; return () => { delete shell.handled[name]; }; }, call, typed: () => ({ call }), request: () => Promise.resolve(shell.apps), ui: { setTitle: (...t: unknown[]) => { shell.title = t; }, openView: (v: unknown) => { shell.opened.push(v); } }, app: { id: "dev.mini.sharedcosts" }, get view() { return { id: "main", slot: "pane", params: shell.params }; },
       on, onResync: (f: () => void) => on("resync", f), onActive: (f: (v: unknown) => void) => on("active", f), activeInterval: (f: () => void) => { shell.ticks.add(f); return () => shell.ticks.delete(f); },
     },
@@ -64,7 +66,7 @@ beforeEach(() => {
   host = createTestHost({ manifest, now: new Date(2026, 11, 20, 10), actions: spending.actions });
   restore = host.clock.install();
   shell.call = async (action, input) => { const out = await host.run(worker, action as keyof typeof worker, input as never); host.clock.advance(10); return out; };
-  shell.heard.clear();
+  shell.heard.clear(); shell.linkable.length = 0;
   shell.ticks.clear();
   root = document.createElement("div");
   document.body.append(root);
@@ -76,6 +78,22 @@ const goa = async (people = ["Ana", "Ben", "Carla"], name = "Goa"): Promise<stri
 describe("first run", () => {
   /** Enter in the first cost. */
   const keep = async (): Promise<void> => { await act(async () => { all<HTMLFormElement>(".first-cost")[0]?.requestSubmit(); }); await settle(); };
+  it("keeps the cost in its form when its group was made and the cost could not be saved", async () => {
+    vi.spyOn(navigator, "languages", "get").mockReturnValue(["en-IN"]);
+    await open();
+    await type("Shared with", "Ana and Ben"); await type("What for", "Dinner"); await type("Amount (₹)", "840"); await press("Ana");
+    const through = shell.call;
+    shell.call = async (action, input) => { if (action === "sharedcosts.cost.add.v1") throw new Error("This device is full."); return through?.(action, input); };
+    await keep();
+    expect(document.querySelector("h1")?.textContent).toBe("Ana and Ben");
+    expect(told()).toContain("This device is full.");
+    const box = (name: string): string => (control(name) as HTMLInputElement).value;
+    expect([box("What for"), box("Amount (₹)")]).toEqual(["Dinner", "840"]);
+    expect(all('.mini-dialog [data-at="paid"] [aria-pressed="true"]').map(nameOf)).toEqual(["Ana"]);
+    shell.call = through;
+    await press("Add cost");
+    expect(rows()).toEqual(["DinnerAna paid, for everyone₹840"]);
+  });
   it("says who owes whom while the first cost is typed, and keeps it as a group", async () => {
     vi.spyOn(navigator, "languages", "get").mockReturnValue(["en-IN"]);
     await open();
@@ -137,7 +155,11 @@ describe("first run", () => {
     await open();
     expect(page()).toContain("Mini is locked.");
     shell.call = works;
+    const lay = vi.spyOn(HTMLElement.prototype, "getClientRects").mockReturnValue([{}] as unknown as DOMRectList);
     await press("Try again");
+    // The button went with the message: the keyboard goes on in what came in its place.
+    expect(document.activeElement === document.body ? "nothing" : document.activeElement?.closest("main")?.tagName).toBe("MAIN");
+    lay.mockRestore();
     expect(page()).toContain("Who paid, and who owes whom?");
   });
 });
@@ -184,7 +206,7 @@ describe("a cost", () => {
     await press("Add cost");
     expect(said()).toBe("");
     await enter();
-    expect(said()).toBe("Type the amount as a number, like 12.50.");
+    expect(said()).toBe("Type the amount as a number, like 600.");
     await settle(5);
     expect(document.activeElement).toBe(control("Amount (₹)"));
     expect(control("Amount (₹)").getAttribute("aria-invalid")).toBe("true");
@@ -336,6 +358,8 @@ describe("a cost", () => {
     await open();
     await type("Search costs", "cafe");
     expect(rows()).toHaveLength(3);
+    // 10, 14 and 18, split between four.
+    expect(page()).toMatch(/3 costs found, \D*42\D* in all\. Your share is \D*10\.50\./);
     await type("Search costs", "zzz");
     expect(page()).toContain("Nothing found for “zzz”");
     await press("Show all");
@@ -419,6 +443,19 @@ describe("settling up", () => {
     await enter();
     await press(/^You paid Ana/);
     expect(said()).toBe("After this you owe ₹30; Ana gets back ₹30.");
+  });
+  it("goes to the box that is wrong when a payment cannot be written down", async () => {
+    await goa(["Ana"]);
+    await run("cost.add", { what: "Dinner", amount: 100, paidBy: "Ana" });
+    await open();
+    await press("More"); await press("Record a payment", "[role=menuitem]");
+    await type("Amount (₹)", "");
+    await press("Record payment");
+    expect(document.activeElement).toBe(control("Amount (₹)"));
+    await type("Amount (₹)", "20"); await type("Who got it", (control("Who paid") as HTMLSelectElement).value);
+    await press("Record payment");
+    expect(said()).toBe("Choose two different people.");
+    expect(document.activeElement).toBe(control("Who got it"));
   });
   it("has a day to settle up by, set, changed and taken away in one dialog, until nobody owes anything", async () => {
     await goa(["Ana"]);
@@ -537,6 +574,21 @@ describe("settling up", () => {
     await press("Copy summary");
     expect((control("Your name in the text") as HTMLInputElement).value).toBe("Vin");
   });
+  it("copies no summary before there is one, and drops the problem once it is read", async () => {
+    await goa(["Ana"]);
+    await run("cost.add", { what: "Dinner", amount: 100 });
+    await open();
+    const works = shell.call;
+    shell.call = (action, input) => (action === "sharedcosts.summary.v1" ? Promise.reject(new Error("Mini is locked.")) : works?.(action, input) ?? Promise.resolve());
+    await press("Copy summary");
+    const copy = (): HTMLButtonElement => inDialog("Copy") as HTMLButtonElement, problem = (): string => document.querySelector(".mini-dialog [role=alert]")?.textContent ?? "";
+    expect(copy().disabled).toBe(true);
+    expect(problem()).toContain("Mini is locked.");
+    shell.call = works;
+    await type("Your name in the text", "Vin");
+    expect(copy().disabled).toBe(false);
+    expect(problem()).toBe("");
+  });
 });
 
 describe("groups and people", () => {
@@ -599,12 +651,17 @@ describe("groups and people", () => {
     control("Name of Ana").dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
     await settle();
     expect(control("Name of Anna")).toBeTruthy();
-    await press("Remove Ben");
+    // The press that leaves a name comes while the name is being saved.
+    await type("Name of Anna", "Ann");
+    await act(async () => { control("Name of Anna").dispatchEvent(new FocusEvent("focusout", { bubbles: true })); (control("Remove Ben") as HTMLElement).click(); });
+    await settle();
+    expect(control("Name of Ann")).toBeTruthy();
+    expect(all('[aria-label="Remove Ben"]')).toHaveLength(0);
     await type("Add a person", "dan");
     await press("Add");
     expect(document.querySelector("#person-says")?.textContent).toContain("Dan is in the group already.");
     await press("Done");
-    expect(lines(".balance-text")).toEqual(["You get back ₹10", "Anna owes ₹10", "Dan is even"]);
+    expect(lines(".balance-text")).toEqual(["You get back ₹10", "Ann owes ₹10", "Dan is even"]);
   });
 
   it("takes the contact picked in Mini's own list: into the names of a new group, and straight into one there is", async () => {
@@ -932,6 +989,16 @@ describe("bringing in a file", () => {
     expect(told()).toContain("Took back the group Lake house with 1 cost.");
     expect(page()).toContain("Who paid, and who owes whom?");
   });
+  it("asks who is who of our own file too, since somebody else may have saved it", async () => {
+    await run("group.add", { name: "Lake", people: ["Ana"], currency: "EUR" });
+    await run("cost.add", { what: "Boat", amount: 10 });
+    const file = (await run("export", {}) as { csv: string }).csv;
+    await open();
+    await press("More"); await press("Import costs", "[role=menuitem],button");
+    await choose(file);
+    expect((control(/^Which one is you/) as HTMLSelectElement).value).toBe("0");
+    expect([...(control(/^Which one is you/) as HTMLSelectElement).options].map((o) => o.text)).toEqual(["Me", "Ana"]);
+  });
   it("opens from a group's menu with that group chosen", async () => {
     await run("group.add", { name: "Lake", people: ["Ana", "Ben"], currency: "EUR" });
     await open();
@@ -942,6 +1009,10 @@ describe("bringing in a file", () => {
     await press("Add 1 entry");
     expect(rows()).toHaveLength(1);
     expect(told()).toContain("Added 1 cost to Lake.");
+    await press("More"); await press("Import costs", "[role=menuitem],button");
+    await press("Take them back");
+    expect(told()).toContain("Took back 1 cost from Lake.");
+    expect([...document.querySelectorAll(".mini-toast button")].map((b) => b.textContent)).not.toContain("Undo");
   });
 });
 
@@ -997,5 +1068,43 @@ describe("to a screen reader (a11y)", () => {
     expect(spoken("alert")).toEqual(["Write what it was for, like dinner."]);
     expect(spoken("status")).toEqual([]);
     expect(all('.mini-dialog [role="alert"]').filter((n) => n.textContent)).toHaveLength(1);
+  });
+});
+
+describe("linked to something in another app", () => {
+  it("opens a group or a cost of one's own from its link, tells Mini which one is on screen, and never loses what was typed", async () => {
+    const id = await goa(), home = await goa(["Dan"], "Home"), { entry } = await run("cost.add", { group: id, what: "Hotel", amount: 900 }) as { entry: { id: string } };
+    await open();
+    const go = async (key: string): Promise<void> => { await act(async () => { shell.open?.(key); }); await settle(); };
+    for (const key of ["mine:g_gone", "mine:g_gone.x"]) { await go(key); expect(told()).toContain("That group is not there any more."); }
+    await go(`mine:${id}.gone`); expect(told()).toContain("That cost is not there any more.");
+    // A bare key is one of the team's: it never opens the person's own.
+    await go(id);
+    expect(shell.linkable.filter(Boolean)).toEqual([]);
+    await go(`mine:${home}`);
+    expect(shell.linkable.at(-1)).toEqual({ key: `mine:${home}`, title: "Home" });
+    await go(`mine:${entry.id}`);
+    expect(document.querySelector(".mini-dialog")?.textContent).toContain("Edit cost");
+    expect(shell.linkable.at(-1)).toEqual({ key: `mine:${entry.id}`, title: "Hotel" });
+    await go(`mine:${home}`);
+    expect(told()).toContain("Finish or close what is open in Shared costs first.");
+    await press("Cancel");
+    expect(shell.linkable.at(-1)).toEqual({ key: `mine:${id}`, title: "Goa" });
+  });
+  it("opens nothing over what was begun while the cost was read", async () => {
+    const id = await goa(), home = await goa(["Dan"], "Home"), { entry } = await run("cost.add", { group: id, what: "Hotel", amount: 900 }) as { entry: { id: string } };
+    await open();
+    await act(async () => { shell.open?.(`mine:${home}`); }); await settle();
+    const { call } = shell;
+    let read = (): void => {};
+    const held = new Promise<void>((done) => { read = done; });
+    shell.call = async (action, input) => { if (action === "sharedcosts.costs.list.v1") await held; return call?.(action, input); };
+    await act(async () => { shell.open?.(`mine:${entry.id}`); });
+    await press(/^Add (a |the first )?cost$/);
+    await type(/What/, "Milk");
+    read(); await settle();
+    expect(told()).toContain("Finish or close what is open in Shared costs first.");
+    expect((control(/What/, "input") as HTMLInputElement).value).toBe("Milk");
+    expect(shell.linkable.at(-1)).toEqual({ key: `mine:${home}`, title: "Home" });
   });
 });

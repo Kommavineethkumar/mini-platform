@@ -98,7 +98,7 @@ it("docks at the bottom", () => {
 it("tears off into a new window when dropped on the rim or outside the window", () => {
   ptr(dragTo("b1", "tear"), "pointerup", 300);
   expect(opened).toHaveLength(1);
-  expect(String(opened[0]![0])).toContain("pop=b%2Fmain");
+  expect(String(opened[0][0])).toContain("pop=b%2Fmain");
   expect(order()).toEqual(["a1", "c1"]);
   const hd = dragTo("c1", null, 0);
   expect(root.querySelector(".tear-chip")!.textContent).toBe("New window");

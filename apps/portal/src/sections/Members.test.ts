@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { asTab, failureLine, inviteDates, personSub, plainReason } from "./Members";
+import { asTab, failureLine, personSub, plainReason } from "./Members";
+import { inviteDates, splitInvites } from "./Invited";
 
 describe("plainReason", () => {
   it("turns a transport failure into a next step", () => {
@@ -42,5 +43,14 @@ describe("inviteDates", () => {
     const line = inviteDates({ id: "i", email: "a@x.test", role: "member", workspaceIds: [], state: "pending", createdAt: now - 2 * 86_400_000, expiresAt: now + 5 * 86_400_000 }, now);
     expect(line).toMatch(/^Sent .+ · Expires \S/);
     expect(inviteDates({ id: "i", email: "a@x.test", role: "member", workspaceIds: [], state: "expired", expiresAt: 1 }, now)).toBe("Expired");
+  });
+});
+
+describe("splitInvites", () => {
+  const inv = (id: string, state: string, createdAt?: number) => ({ id, email: `${id}@x.test`, role: "member", workspaceIds: [], state, createdAt });
+  it("keeps the open ones apart from the used and ended ones, newest first", () => {
+    const { open, ended } = splitInvites([inv("a", "pending", 1), inv("b", "accepted", 5), inv("c", "pending", 9), inv("d", "revoked", 7), inv("e", "expired")]);
+    expect(open.map((i) => i.id)).toEqual(["c", "a"]);
+    expect(ended.map((i) => i.id)).toEqual(["d", "b", "e"]);
   });
 });

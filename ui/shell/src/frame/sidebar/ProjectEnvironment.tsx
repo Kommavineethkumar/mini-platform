@@ -1,6 +1,7 @@
 // A project's environment (labs.projects; docs/design/projects.md): the question asked once in a new project, the line that says what it
 // has, and the sheet where the person reads and saves it. The Agent can fill the sheet in, never save it: a proposal the person pressed on
 // opens here (frame/projectEnvFrames.ts). Setup commands run only on the press of a button beside them, in a Terminal the person sees.
+import * as MINI from "@mini/types/appIds";
 import { useRef, useState } from "preact/hooks";
 import { Button, Dialog, Field, Icon, Segmented, TextArea } from "@mini/kit";
 import { ENV_KINDS, type EnvKind, envCommandProblem, parseCommands, parseVars, type ProjectEnv, varsText } from "@mini/types/projectEnv";
@@ -8,11 +9,12 @@ import { envSheet, expectMade, openEnvSheet, projects, saveEnvironment, skipEnvi
 import { ENV_LABEL, isStarterGuide, likelyKind, starterEnv } from "../../state/projectEnv";
 import { byId, type Project } from "../../state/projects";
 import { appById } from "../../state/store";
+import { mayMake } from "../../state/teamWrites";
 import { sidebarCreate } from "./commands";
 import { canAskAboutProject, askAgentForEnvironment, startChat } from "./projectAsk";
 import { canRunSetup, canStartTerminal, runSetup, startTerminal } from "./projectSetup";
 
-const NOTES = "dev.mini.notes";
+const NOTES = MINI.notes;
 /** Work started here has the environment without being told: a chat with the project attached, a terminal in its folder, a note in it. */
 function StartHere({ p, env }: { p: Project; env: ProjectEnv }) {
   const code = env.kind === "development" || !!env.folder || env.vars.length > 0;
@@ -22,7 +24,7 @@ function StartHere({ p, env }: { p: Project; env: ProjectEnv }) {
       {canAskAboutProject() && <button type="button" class="pj-put" title="A chat with this project attached" onClick={() => startChat(p)}>New chat</button>}
       {code
         ? canStartTerminal(env) && <button type="button" class="pj-put" title={env.folder ? `A terminal in ${env.folder}` : "A terminal for this project"} onClick={() => void startTerminal(p, env)}>New terminal</button>
-        : appById.value.get(NOTES)?.enabled && <button type="button" class="pj-put" title="A note in this project" onClick={() => { expectMade(p.id, NOTES); void sidebarCreate(NOTES); }}>New note</button>}
+        : appById.value.get(NOTES)?.enabled && mayMake(NOTES) && <button type="button" class="pj-put" title="A note in this project" onClick={() => { expectMade(p.id, NOTES); void sidebarCreate(NOTES); }}>New note</button>}
     </div>
   );
 }

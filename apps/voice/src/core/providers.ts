@@ -148,6 +148,8 @@ export function recordingGoesTo(s: Pick<VoiceSettings, "provider"> & { language?
   return engine === "server" && !wav && by ? nameOf(by) : "";
 }
 
+/** What stands for the speech model while there is none. */
+export const NO_ENGINE = "No voice model";
 /** As the host chooses: the named provider; else speech on this computer when it is installed and the language is English; else a declared model, then a guessed one. */
 export function chooseEngine(s: Pick<VoiceSettings, "provider"> & { language?: string }, providers: SpeechProvider[], hasWebSpeech: boolean): Choice {
   const { named, auto } = listenerFor(s, providers);
@@ -156,5 +158,5 @@ export function chooseEngine(s: Pick<VoiceSettings, "provider"> & { language?: s
   if (named) return { engine: "server", provider: named.id, label: `${nameOf(named)} · ${named.model}`, ...wav(named) };
   if (auto) return { engine: "server", label: `${nameOf(auto)} · ${auto.model}`, ...wav(auto) };
   if (hasWebSpeech) return { engine: "browser", label: "Browser speech recognition" };
-  return { engine: "none", label: "No voice model" };
+  return { engine: "none", label: NO_ENGINE };
 }

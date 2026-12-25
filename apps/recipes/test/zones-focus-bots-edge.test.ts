@@ -8,7 +8,7 @@ const LA = "America/Los_Angeles";
 const SYD = "Australia/Sydney";
 const BOT_ACTIONS = [{ id: BOT_TRIGGER, appId: "dev.mini.agent", sideEffect: "local" }];
 const at = (ms: number) => { vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(ms); };
-const fire = (input: Record<string, unknown>, ctx: any): Promise<any> => Promise.resolve(worker["recipes.routine.fire.v1"](input as any, ctx));
+const fire = (input: Record<string, unknown>, ctx: any): Promise<any> => Promise.resolve(worker["recipes.routine.fire.v1"](input as never, ctx));
 
 afterEach(() => { vi.useRealTimers(); });
 
@@ -54,7 +54,7 @@ describe("bot trigger steps", () => {
   const withRecipe = async (reply: unknown, steps: unknown[]) => {
     const calls: any[] = [];
     const f = fakeCtx({ actions: BOT_ACTIONS, invoke: (a, i) => { if (a !== BOT_TRIGGER) return {}; calls.push(i); if (reply instanceof Error) throw reply; return reply; } });
-    const saved: any = await worker["recipes.save.v1"]({ recipe: { title: "Bot step", mode: "full", prompt: "p", steps, actions: ["agent.*"] } as any }, f.ctx);
+    const saved: any = await worker["recipes.save.v1"]({ recipe: { title: "Bot step", mode: "full", prompt: "p", steps, actions: ["agent.*"] } as never }, f.ctx);
     const id: string = saved?.recipe?.id ?? saved?.id ?? "bot-step";
     return { ...f, calls, run: () => Promise.resolve(worker["recipes.run.v1"]({ id }, f.ctx)) as Promise<any> };
   };
@@ -111,10 +111,10 @@ describe("bot trigger on a routine", () => {
     const f = fakeCtx({ actions: BOT_ACTIONS, invoke: (a, i) => { if (a === BOT_TRIGGER) { calls.push(i); return { triggered: true, runId: "br1" }; } return { text: "done" }; } });
     let target: Record<string, unknown> = { conversationId: "c", prompt: "p" };
     if (recipe) {
-      const saved: any = await worker["recipes.save.v1"]({ recipe } as any, f.ctx);
+      const saved: any = await worker["recipes.save.v1"]({ recipe } as never, f.ctx);
       target = { recipeId: saved?.recipe?.id ?? saved?.id, inputs };
     }
-    const c: any = await worker["recipes.routine.create.v1"]({ ...target, daily: "08:00", tzOffsetMinutes: 0, botTrigger } as any, f.ctx);
+    const c: any = await worker["recipes.routine.create.v1"]({ ...target, daily: "08:00", tzOffsetMinutes: 0, botTrigger } as never, f.ctx);
     return { ...f, calls, id: c.routine.id as string };
   };
 
@@ -154,11 +154,11 @@ describe("bot trigger on a routine", () => {
 describe("Focus deferral", () => {
   const SLOT = Date.UTC(2026, 0, 5, 8);
   const setup = async () => {
-    const asks: any[] = [];
+    const asks: unknown[] = [];
     const focus = { value: { status: "active", remainingSeconds: 600 } as unknown };
     const f = fakeCtx({ invoke: (a, i) => { if (a === "agent.ask.v1") { asks.push(i); return { text: "done" }; } return focus.value; } });
     at(SLOT - 3_600_000);
-    const c: any = await worker["recipes.routine.create.v1"]({ conversationId: "c", prompt: "p", daily: "08:00", tzOffsetMinutes: 0, respectFocus: true } as any, f.ctx);
+    const c: any = await worker["recipes.routine.create.v1"]({ conversationId: "c", prompt: "p", daily: "08:00", tzOffsetMinutes: 0, respectFocus: true } as never, f.ctx);
     at(SLOT + 5_000);
     return { ...f, asks, focus, id: c.routine.id as string };
   };

@@ -195,7 +195,7 @@ it("opens from the Stain lab's row", async () => {
   expect(titles()).toHaveLength(4);
 });
 
-it("is under the Stain lab in Settings › Labs only while labsStain is on", async () => {
+it("is under the Stain lab in Settings › Advanced › Labs only while labsStain is on", async () => {
   const agent = { labsStain: false as boolean };
   apps.value = [{ id: AGENT_APP, version: "1", manifest: { name: "Agent" }, enabled: true } as never];
   boot.value = { state: "ready" };

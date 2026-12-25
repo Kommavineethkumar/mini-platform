@@ -13,7 +13,7 @@
 // Only the head and the three sentences are live; the diff, the offer, the actions and the details sit outside it, so a
 // changing offer, a ticked line or opening Details is not announced again. Escape closes open details and gives focus back to
 // their button. CSS in failureCard.css.
-import { ComponentChildren, JSX } from "preact";
+import type { ComponentChildren, JSX } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Button, Checkbox, Icon, useFieldId } from "../components";
 import type { IconName } from "../icons";
@@ -34,7 +34,7 @@ export interface FailureDiffLine {
   /** The line's result after "Try it on a copy". */
   result?: "pass" | "fail";
   /** The "+" line that goes with this "−" line in one change: drawn under it, inside the same tick. */
-  then?: string;
+  to?: string;
   /** A few words on the result ("Agent tasks would use the provider default."), drawn under the line. */
   note?: ComponentChildren;
 }
@@ -160,11 +160,11 @@ export function FailureCard({ title, happened, safe, todo, staged, tone = "error
     <ul role="list" class="mini-fail-diff" aria-label={L.diff}>
       {staged.diff.map((d, i) => {
         const line: FailureDiffLine = typeof d === "string" ? { text: d } : d;
-        const code = line.then
-          ? <span class="mini-fail-pair"><code data-sign={sign(line.text)}>{line.text}</code><code data-sign={sign(line.then)}>{line.then}</code>{given(line.note) && <span class="mini-fail-note">{line.note}</span>}</span>
+        const code = line.to
+          ? <span class="mini-fail-pair"><code data-sign={sign(line.text)}>{line.text}</code><code data-sign={sign(line.to)}>{line.to}</code>{given(line.note) && <span class="mini-fail-note">{line.note}</span>}</span>
           : given(line.note) ? <span class="mini-fail-pair"><code>{line.text}</code><span class="mini-fail-note">{line.note}</span></span> : <code>{line.text}</code>;
         return (
-          <li key={i} data-sign={line.then ? "change" : sign(line.text)} data-result={line.result} data-off={toggle && line.checked === false ? "true" : undefined}>
+          <li key={i} data-sign={line.to ? "change" : sign(line.text)} data-result={line.result} data-off={toggle && line.checked === false ? "true" : undefined}>
             {toggle ? <Checkbox checked={line.checked ?? true} onChange={v => toggle(i, v)} label={code} /> : code}
             {line.result && (
               <span class="mini-fail-result">
@@ -223,9 +223,9 @@ export function FailureCard({ title, happened, safe, todo, staged, tone = "error
         </div>
       )}
       {hasDetails && open && (
-        <div class="mini-fail-details" id={detailsId} role="region" aria-label={L.details}>
+        <section class="mini-fail-details" id={detailsId} aria-label={L.details}>
           {typeof details === "string" ? <pre class="mono">{details}</pre> : details}
-        </div>
+        </section>
       )}
     </div>
   );

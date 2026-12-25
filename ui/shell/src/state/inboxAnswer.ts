@@ -4,20 +4,23 @@
 // Nothing is delivered twice: a message carries one `clientId` for the same words however often it is tried, and a task's comment
 // whose answer was lost is looked for on the task before it goes out again.
 import { signal } from "@preact/signals";
+import { mayWriteIn } from "@mini/briefs/answer";
 import type { HandoverComment } from "@mini/briefs/handover";
 import { parseConversation, parseMessage, type CollabScope, type Message, type OrgNotification } from "@mini/types";
 import { HostError, api, explain } from "../api/client";
 import { announce } from "./announce";
 import { readCoreRoom, writeCoreRoom } from "./coreRooms";
 import { inboxItems, markInboxRead } from "./inbox";
-import { COMMENT_LIMIT, NOD, answerBody, answersFor, arrived, backBody, commentIn, commentTarget, givenTarget, goodBody, handedOver, howBody, haveBody, heldTarget, holderOf, linesOfTalk, linesOfTask, lookTarget, messageTarget, movedOn, pickable, placeOf, plainWords, type Line, type Target, type TaskNow } from "./inboxAnswerLogic";
+import { COMMENT_LIMIT, NOD, READ_ONLY, answerBody, answersFor, arrived, backBody, commentIn, commentTarget, givenTarget, goodBody, handedOver, howBody, haveBody, heldTarget, holderOf, linesOfTalk, linesOfTask, lookTarget, messageTarget, movedOn, pickable, placeOf, plainWords, type Line, type Target, type TaskNow } from "./inboxAnswerLogic";
 import { inboxGiven, refreshGiven } from "./inboxGiven";
 import { ASK, ASK_LOOK, lookedAt } from "./inboxGivenLogic";
 import { bare, type InboxItem } from "./inboxLogic";
-import { noteSaid, teamOfRow, withNow } from "./itemDiscussions";
-import { parsePickSlot, parseQuestion, pickId, pickValue, resultWords, tallyOf, withoutPeople, type Question } from "./itemQuestionLogic";
+import { discussedIn, loadIndex, noteSaid, teamOfRow, withNow } from "./itemDiscussions";
+import { LOOKS_GOOD, isLook, parsePickSlot, parseQuestion, pickId, pickValue, resultWords, tallyOf, withoutPeople, type Question } from "./itemQuestionLogic";
+import { itemMoment } from "./sharedItems";
 import { selfWindowId } from "./runtimeBus";
 import { contexts } from "./store";
+import { rolesIn } from "./teamWrites";
 
 export interface Answer {
   open: boolean;
@@ -78,7 +81,10 @@ async function look(it: InboxItem & { note: Note }, me: string): Promise<{ targe
     if (!conv) throw new Error("The Portal did not answer properly.");
     const said = (Array.isArray(page?.messages) ? page.messages : []).map(parseMessage).filter((m): m is Message => m !== null);
     const moved = handedOver(n, me) ? movedOn(personWith(await withNow(it)), me) : undefined;
-    return { target: { ...messageTarget(n, conv, said, me), moved }, known: [], lines: linesOfTalk(n, conv, said, me) };
+    const target = messageTarget(n, conv, said, me), roles = rolesIn(it.account, it.org);
+    // A viewer of the workspace or project a channel belongs to is in it and only reads.
+    if (roles && !mayWriteIn(roles, conv.scope)) target.closed ??= READ_ONLY;
+    return { target: { ...target, moved }, known: [], lines: linesOfTalk(n, conv, said, me) };
   }
   if (n.kind === "task") {
     const can = answersFor(n, me), given = can.take || can.how;
@@ -89,7 +95,8 @@ async function look(it: InboxItem & { note: Note }, me: string): Promise<{ targe
       can.how && api.portal(it.account, "GET", `${n.projectId ? `projects/${enc(n.projectId)}` : `workspaces/${enc(n.workspaceId ?? "")}`}/board`).catch(() => undefined),
     ]);
     const comments = commentsIn(r), task = (isObj(now?.task) ? now.task : now ?? {}) as TaskNow, moved = given ? movedOn(holderOf(task), me) : undefined;
-    return { target: { ...commentTarget(n, comments, me), moved, place: placeOf(board, task) }, known: comments.map((c) => c.id), lines: linesOfTask(comments, me, n.commentId) };
+    const target = commentTarget(n, comments, me);
+    return { target: { ...target, moved: moved ?? target.moved, place: placeOf(board, task) }, known: comments.map((c) => c.id), lines: linesOfTask(comments, me, n.commentId) };
   }
   const r = await api.portal<Record<string, unknown>>(it.account, "GET", taskPath(n), undefined, { cache: "no-store" });
   const comments = commentsIn(r);
@@ -141,7 +148,7 @@ async function send(key: string, phase: "sending" | "taking" | "looking" | "tell
     const { target, known } = await look(it, me);
     if (target.closed) return stop(target.closed, { target });
     if (phase !== "sending" && target.taken) return finish();
-    if (target.moved && (phase === "taking" || phase === "telling" || before.stuck)) return stop(target.moved, { target });
+    if (target.moved && (phase !== "sending" || before.stuck)) return stop(target.moved, { target });
     const body = bodyOf(it.note, target), again = before.sent?.body === body ? before.sent : undefined;
     if (it.note.kind === "message") {
       const clientId = again?.clientId ?? newClientId();
@@ -277,11 +284,19 @@ export async function pickAnswer(key: string, picked: readonly number[]): Promis
     set(key, { ...NEW, phase: "done", done: `You picked ${words}` });
     announce(`You picked ${words}.`);
     void markInboxRead(key, n.createdAt);
+    if (isLook(m, q)) void lookSaid(it, scope, q.answers[picked[0] ?? 0] === LOOKS_GOOD);
     return true;
   } catch (e) {
     // Pressed twice it is still one pick, so a try whose answer was lost can go again.
     return stop(unclear(e) ? `Mini could not confirm that this went. ${explain(e)}` : `Not picked. ${explain(e)}`);
   }
+}
+
+/** What was said of a look is what a team's rules may start with, from the inbox as from the discussion. */
+async function lookSaid(it: InboxItem, scope: CollabScope, good: boolean): Promise<void> {
+  if (!discussedIn(it)) await loadIndex(scope).catch(() => {});
+  const at = discussedIn(it);
+  if (at) itemMoment({ scope, appId: at.entry.app, key: at.entry.key, title: at.entry.title }, { m: good ? "good" : "changes" });
 }
 
 /** For tests. */

@@ -1,7 +1,7 @@
 // What the parts of the view share: the calls to the worker, and what App does for them.
 import { mini } from "@mini/sdk";
 import type { DishOut } from "./answers";
-import type { LeftOver, Planned, PlannedWeek } from "./dinners";
+import type { LeftOver, Planned, PlannedWeek, Thanks } from "./dinners";
 import type { GroupId } from "./food";
 import type { Actions, ListOut, NeededMeal, Undo } from "./worker";
 
@@ -17,7 +17,7 @@ export async function copyText(text: string): Promise<boolean> {
 }
 
 /** What a change answers with: what was done, and the way back. */
-export interface Done { message: string; undo?: Undo | (() => Promise<unknown>) }
+export interface Done { message: string; undo?: Undo | null | (() => Promise<unknown>) }
 /** A shopping list the page can draw and change: the person's own, or the one of the team in front. */
 export interface ShopList {
   list: ListOut;
@@ -51,6 +51,8 @@ export interface WeekPlan {
   guests?: (m: Planned, n: number) => Promise<Done>;
   /** On the shared week: what this person brings along. Nothing when `what` is empty. */
   bring?: (m: Planned, what: string) => Promise<Done>;
+  /** On the shared week: thanks to whoever cooked, for the dinners of the last days. */
+  thanks?: { all: readonly Thanks[]; say: (m: Pick<Thanks, "id">, on: boolean) => Promise<Done> };
   /** On the shared week: what is left over of the last dinners. */
   left?: { all: readonly LeftOver[]; /** How many portions; 0 when nothing is left any more. */ say: (m: Pick<LeftOver, "id" | "name" | "date">, portions: number) => Promise<Done>; have: (m: Pick<LeftOver, "id">, on: boolean) => Promise<Done> };
   /** What of these days could go on the shopping list. */

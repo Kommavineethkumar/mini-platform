@@ -114,7 +114,7 @@ describe("⌘, over a part", () => {
     expect(panel()!.textContent).toContain("Open in Settings");
     settingsKey();
     await settle();
-    const first = PARTS["shell.topband"]!.settings[0]!;
+    const first = PARTS["shell.topband"].settings[0];
     expect(pointPhase.value).toBe("off");
     expect(route.value).toBe(`settings/${first.section}`);
     expect(settingsPage()?.params).toMatchObject({ section: first.section, row: first.row, part: "shell.topband", partName: "Top bar" });
@@ -134,8 +134,8 @@ describe("⌘, over a part", () => {
     body.setAttribute("data-mini-region", "shell.pane-body");
     const frame = document.createElement("iframe"); // not attached: happy-dom does not load frames, and only its box is read
     document.querySelector(".shell")!.appendChild(body);
-    boxed(body, BOXES["shell.pane-body"]!);
-    boxed(frame, BOXES["shell.pane-body"]!);
+    boxed(body, BOXES["shell.pane-body"]);
+    boxed(frame, BOXES["shell.pane-body"]);
     // The pointer crosses the frame's left edge, from the sidebar: reported in the shell at the edge, with the frame as where it went.
     pointer("pointerout", 260, 400, { relatedTarget: frame }, document.querySelector(".sidebar") ?? document.body);
     settingsKey();

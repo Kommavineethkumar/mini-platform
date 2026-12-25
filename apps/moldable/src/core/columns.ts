@@ -11,11 +11,11 @@ export interface ColumnRow { cells: string[]; value: unknown[] }
 interface Words { isWhen(x: unknown): boolean; whenSaid(x: unknown): string; said(x: unknown): string }
 
 const empty = (x: unknown) => x === undefined || x === null || x === "" || (typeof x === "number" && Number.isNaN(x));
-const isId = (name: string) => /^id$|[_-]id$|Id$/.test(name);
+export const isId = (name: string) => /^id$|[_-]id$|Id$/.test(name);
 
 export function median(sorted: readonly number[]): number {
   const mid = sorted.length >> 1;
-  return sorted.length % 2 ? sorted[mid]! : (sorted[mid - 1]! + sorted[mid]!) / 2;
+  return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
 }
 
 /** The value met most, when it is met more than once and by nothing else as often. */
@@ -35,11 +35,11 @@ function describe(name: string, held: readonly unknown[], w: Words): string[] {
     const total = sorted.reduce((a, b) => a + b, 0);
     // An id is a name written in digits: its middle and its sum mean nothing.
     return isId(name) ? ["Ids", String(sorted[0]), "", String(sorted[sorted.length - 1]), ""]
-      : ["Numbers", numberSaid(sorted[0]!), numberSaid(median(sorted)), numberSaid(sorted[sorted.length - 1]!), numberSaid(total)];
+      : ["Numbers", numberSaid(sorted[0]), numberSaid(median(sorted)), numberSaid(sorted[sorted.length - 1]), numberSaid(total)];
   }
   if (held.every((x) => w.isWhen(x))) {
     const said = held.map((x) => w.whenSaid(x)).sort();
-    return ["Dates", said[0]!, "", said[said.length - 1]!, ""];
+    return ["Dates", said[0], "", said[said.length - 1], ""];
   }
   const kinds = new Set(held.map((x) => typeof x));
   const usual = commonest(held.map((x) => w.said(x)));

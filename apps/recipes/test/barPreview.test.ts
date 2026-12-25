@@ -44,9 +44,9 @@ describe("running a recipe", () => {
     });
     const steps = planSteps(r, [], ctx().actions);
     expect(steps.map((s) => s.fate)).toEqual(["runs", "notAllowed", "mode", "asks", "missing", "after"]);
-    expect(steps[2]?.why).toBe("skipped: external steps need Full mode");
+    expect(steps[2]?.why).toBe("skipped: a step that sends something out needs “Run every step”");
     expect(steps[3]?.why).toContain("the bar can't say yes to it");
-    expect(steps[4]?.why).toContain("no installed app provides it");
+    expect(steps[4]?.why).toBe("Terminal is turned off or not installed, so the run would stop here");
     expect(steps[1]?.name).toBe("Delete (Files)");
   });
 
@@ -63,7 +63,7 @@ describe("running a recipe", () => {
     expect(dryDetail(out.run).join(" ")).toContain("The agent part runs only from Recipes' own Run.");
     const bg = dry({ action: "recipes.run.v1", input: { id: "inbox-sweep", headless: true } }, c);
     expect(bg.label).toBe("“Inbox sweep” would run 1 step, skip 1, then the agent would run its prompt");
-    expect(dryDetail(bg.run).join(" ")).toContain("in the background, in Full mode");
+    expect(dryDetail(bg.run).join(" ")).toContain("in the background, with “Run every step”");
     expect(dryTarget({ action: "recipes.run.v1", input: { id: "inbox-sweep" } }, out.run)).toEqual({ recipe: "inbox-sweep" });
   });
 
@@ -104,13 +104,13 @@ describe("routines", () => {
     expect(out.label).toBe("“Morning sweep” would run 1 step, skip 1, then the agent would run its prompt");
     const lines = dryDetail(out.run).join(" ");
     expect(lines).toContain("It is paused, but running it now from here still runs it once. It stays paused.");
-    expect(lines).toContain("Ask mode at most, since someone else made the routine");
+    expect(lines).toContain("and ask you first, since someone else made the routine");
     expect(lines).toContain("Afterwards it would trigger “Scout”.");
     expect(dryTarget({ action: "recipes.routine.run.v1", input: { id: "r1" } }, out.run)).toEqual({ routine: "r1" });
   });
 
   it.each([
-    { spec: recipe({ mode: "read" }), expected: "Read mode skips the follow-up Bot “Scout”." },
+    { spec: recipe({ mode: "read" }), expected: "“Look only” skips the follow-up Bot “Scout”." },
     { spec: recipe({ inputs: [{ name: "text", label: "Text", type: "text", required: true }] }),
       expected: "The follow-up Bot “Scout” would not run because the saved inputs need attention." },
   ])("does not promise a follow-up Bot trigger when the routine cannot run it", ({ spec, expected }) => {

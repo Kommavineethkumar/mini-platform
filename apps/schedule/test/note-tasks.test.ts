@@ -133,7 +133,7 @@ describe("the panel's list", () => {
     expect(others).toEqual([]);
     // Next week shown: what is past stays, this week's is left where it is.
     expect(sortTasks(list, { start: at(12), end: at(19) }, now).first.map((t) => t.title)).toEqual(["Two weeks ago", "Next Monday"]);
-    expect(withoutTime(list, [], { start: at(5), end: at(12) }, now)).toHaveLength(1);
+    expect(withoutTime(list, [], { start: at(5), end: at(12) }, now).map((t) => t.title)).toEqual(["Two weeks ago", "Sunday"]);
   });
 });
 

@@ -8,6 +8,7 @@ import { explain } from "../../api/client";
 import { tellBuilderSent } from "../../state/builderHook";
 import { appById, openView } from "../../state/store";
 import { focusIsLost, useKeepPlaceInDialog } from "../common/keepPlace";
+import { SaidWhenSettled } from "../common/said";
 import { Loading } from "../common/ui";
 import { audience, canChoosePeople, fileName, fingerprint, keepsRecords, names, peopleIn, readShare, shareApp, sharePlaces, stopSharing, takeBack, type Member, type SharedPackage, type SharePlace, type ShareState } from "./shareModel";
 import "./share.css";
@@ -54,7 +55,7 @@ function InPlace({ pkg, tree, place, places, onPlace, stopping, show, onClose, t
   useEffect(() => () => { live.current = false; }, []);
 
   // "Only people I choose" brings the people under it, and the window grows around them.
-  const audienceBox = useRef<HTMLFieldSetElement>(null);
+  const audienceBox = useRef<HTMLDivElement>(null);
   useMakesRoom(audienceBox, read && some ? "people" : "", ":scope > .sha-people");
 
   const load = async () => {
@@ -142,7 +143,7 @@ function InPlace({ pkg, tree, place, places, onPlace, stopping, show, onClose, t
     const line = came === "asked"
       ? `An admin of ${place.workspaceName} says yes or no first. You both see it in the inbox.`
       : out && audienceSame ? "People who added it are offered this version as an update."
-      : `${who ? (who.length === 1 ? `${names(who)} finds` : `${audience(who, place)} find`) : `Everyone in ${place.name} finds`} it in the inbox and the Library, and can add it with one press.`;
+      : `${who ? (who.length === 1 ? `${names(who)} finds` : `${audience(who, place)} find`) : `Everyone in ${place.name} finds`} it in the inbox and the Library, and can add it from there.`;
     if (records && canRecords) {
       toast(came === "asked" ? "Asked an admin" : `Shared with ${audience(who, place)}`);
       onClose();
@@ -175,25 +176,30 @@ function InPlace({ pkg, tree, place, places, onPlace, stopping, show, onClose, t
       {places.length > 1 && <Select label="Where" value={place.key} onChange={onPlace}
         options={places.map((p) => ({ value: p.key, label: p.kind === "project" ? `${p.name} (project in ${p.workspaceName})` : `${p.name} (${p.orgName})` }))} />}
       {people.length === 0 ? <EmptyPanel size="compact" icon="users" title={`You are the only one in ${place.name}`} body="Invite people to the workspace first, or send the app as a file." /> : <>
-        <fieldset ref={audienceBox} class="sha-part"><legend>Who gets it</legend>
+        {/* No fieldset: WebKit counts a legend twice when it first measures one in a dialog, which left a gap above the buttons that went at the first press and moved them from under the pointer. */}
+        <div ref={audienceBox} class="sha-part" role="radiogroup" aria-labelledby="sha-who"><div class="sha-ask" id="sha-who">Who gets it</div>
           <Radio name="sha-who" checked={!some} onChange={() => setSome(false)} label={`Everyone in ${place.name}`} sub={`${people.length} ${people.length === 1 ? "person" : "people"} besides you, and anyone who joins later.`} />
           {(choose || some) && <Radio name="sha-who" checked={some} onChange={() => setSome(true)} label="Only people I choose" />}
           {some && <div class="sha-people">
             {people.length > SEARCH_FROM && <Field icon="search" value={query} onInput={setQuery} placeholder="Search people" ariaLabel="Search people" />}
-            {/* biome-ignore lint/a11y/useSemanticElements: the fieldset around it is the question; this names the list inside it */}
+            {people.length > SEARCH_FROM && <SaidWhenSettled text={!query.trim() ? "" : listed.length ? `${listed.length} found` : "Nobody here matches that."} />}
+            {/* biome-ignore lint/a11y/useSemanticElements: the group around it is the question; this names the list inside it */}
             <div class="sha-rows" role="group" aria-label="People">
               {listed.map((p) => <Checkbox key={p.id} checked={picked.has(p.id)} onChange={(on) => toggle(p.id, on)} label={<span class="sha-who"><Avatar name={p.name} size={16} />{p.name}</span>} />)}
               {!listed.length && <span class="muted">Nobody here matches that.</span>}
             </div>
           </div>}
-        </fieldset>
-        <fieldset class="sha-part"><legend>What they get</legend>
+        </div>
+        {/* biome-ignore lint/a11y/useSemanticElements: a fieldset's legend is what is measured twice, see above */}
+        <div class="sha-part" role="group" aria-labelledby="sha-what"><div class="sha-ask" id="sha-what">What they get</div>
           {canRecords ? <>
-            <Radio name="sha-what" checked={!records} onChange={() => setRecords(false)} label="The app only" sub="This does not share your records. Everyone starts with their own." />
+            <Radio name="sha-what" checked={!records} onChange={() => setRecords(false)} label="The app only"
+              sub={out ? "Records you already share in the app stay shared." : "This does not share your records. Everyone starts with their own."} />
             <Radio name="sha-what" checked={records} onChange={() => setRecords(true)} label="The app and its records"
               sub={`Next, the app asks which records to share. Everyone in ${place.workspaceName} who has the app then sees and changes the same ones${some || place.kind === "project" ? ", not only the people you chose" : ""}.`} />
           </> : <p class="sha-line">The app only. This does not share your records, and everyone starts with their own.{pkg.records && !own ? " To share records too, add the app to your Mini first." : ""}</p>}
-        </fieldset>
+          <p class="sha-line muted">Words and examples written into the app itself go along, so look it over first.</p>
+        </div>
         {!alone && <p class="sha-line muted">An admin of {place.workspaceName} says yes before anyone gets it.</p>}
       </>}
       <ErrorNote error={error} />

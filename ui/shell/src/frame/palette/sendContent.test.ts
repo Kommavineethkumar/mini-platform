@@ -40,8 +40,12 @@ describe("the exact fields that leave", () => {
     const file = hit("file", { ref: "docs/a.md", title: "a.md" });
     const small = await gather(file, { path: "docs/a.md", size: 4, preview: { kind: "markdown", content: "# Hi", outline: ["Hi"] }, revision: "0" });
     expect(small.got).toEqual({ ok: true, intent: "share.text", data: { title: "a.md", text: "# Hi" } });
-    expect(small.calls[0]?.input).toEqual({ path: "docs/a.md", maxBytes: FILE_TEXT_MAX, trackRecent: false });
+    expect(small.calls[0]?.input).toEqual({ path: "docs/a.md", maxBytes: FILE_TEXT_MAX, trackRecent: false, source: true });
     expect((await gather(file, { preview: { kind: "json", source: '{"a":1}', content: "{\n}" } })).got).toMatchObject({ data: { text: '{"a":1}' } });
+    // A table is read as rows, which are no text: its text is asked for beside them, or only its name would go.
+    const table = await gather({ ...file, ref: "docs/b.csv", title: "b.csv" }, { preview: { kind: "csv", rows: [["day", "cost"]], source: "day,cost\n1,20" } });
+    expect(table.got).toMatchObject({ data: { title: "b.csv", text: "day,cost\n1,20" } });
+    expect(table.calls[0]?.input).toMatchObject({ source: true });
     for (const kind of ["oversize", "image", "pdf", "binary", "csv"]) expect((await gather(file, { preview: { kind, summary: "x" } })).got).toEqual({ ok: true, intent: "share.text", data: { title: "a.md", text: "docs/a.md" } });
   });
 
@@ -157,7 +161,7 @@ describe("which rows can be sent", () => {
   it("a copied entry, the selected text with the app it is from, and what was typed on the rows about it", () => {
     expect(sendSource(row("clip:1", "clipboard", { text: "copied" }), words, [])).toMatchObject({ text: "copied", from: "your clipboard" });
     expect(sendSource(row("sel:note", "verb"), words, [])).toMatchObject({ text: "Gate 4", from: "Browser", appId: "dev.mini.browser", label: "Send the selected text to…" });
-    expect(sendSource(row("agent:ask", "agent"), words, [])).toEqual({ kind: "words", text: "buy milk", from: "the launcher", label: "Send what you typed to…" });
+    expect(sendSource(row("agent:ask", "agent"), words, [])).toEqual({ kind: "words", text: "buy milk", from: "the command bar", label: "Send what you typed to…" });
     expect(sendSource(row("agent:ask", "agent"), { typed: " ", selection: null }, [])).toBeNull();
   });
 });

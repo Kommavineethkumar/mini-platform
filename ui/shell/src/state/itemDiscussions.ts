@@ -18,6 +18,7 @@ import {
   DECISIONS_MAX, applyChange, decisionsFull, entryValue, infoFor, keepInfos, markSeq, marksKey, missedOps, parseEntry, parseMarks, patchIndex, afterRead, startedOver, seqIn, unreadIn,
   type DiscussedItem, type DiscussionChange, type DiscussionEntry, type Marks,
 } from "./itemDiscussionsLogic";
+import type { SharedTo } from "@mini/types/sharedItem";
 import type { InboxItem, NoteWords } from "./inboxLogic";
 import { resetYoursForTests, saidThere, setYours, tidyYours, wireYours, yours } from "./itemYours";
 import { yoursRows } from "./itemYoursLogic";
@@ -35,13 +36,13 @@ export const orgPath = (scope: CollabScope, path: string): string => `orgs/${enc
 // ---------------------------------------------------------------- the sheet
 
 export type DiscussionSheet =
-  /** One item's discussion. `hand`: with "Hand to a teammate" open. `back`: it was opened from the list. `mention`: this person is put into the comment being written. `look`: with "Ask for a look" open. */
-  | { mode: "item"; item: DiscussedItem; hand?: boolean; look?: boolean; back?: boolean; mention?: { id: string; name: string } }
+  /** One item's discussion. `hand`: with "Hand to a teammate" open, `to`: for this person, if the team has them. `back`: it was opened from the list. `mention`: this person is put into the comment being written. `look`: with "Ask for a look" open. */
+  | { mode: "item"; item: DiscussedItem; hand?: boolean; to?: SharedTo; look?: boolean; back?: boolean; mention?: { id: string; name: string } }
   | { mode: "list"; scope: CollabScope };
 export const discussionSheet = signal<DiscussionSheet | null>(null);
 export const closeDiscussions = (): void => { discussionSheet.value = null; };
 
-export function openDiscussion(v: Pick<SharedView, "appId" | "key" | "title" | "scope"> & { viewId?: string }, o: { hand?: boolean; look?: boolean; back?: boolean; mention?: { id: string; name: string } } = {}): void {
+export function openDiscussion(v: Pick<SharedView, "appId" | "key" | "title" | "scope"> & { viewId?: string }, o: { hand?: boolean; to?: SharedTo; look?: boolean; back?: boolean; mention?: { id: string; name: string } } = {}): void {
   discussionSheet.value = { mode: "item", item: { appId: v.appId, ...(v.viewId ? { viewId: v.viewId } : {}), key: v.key, title: v.title, scope: v.scope }, ...o };
 }
 
@@ -159,6 +160,23 @@ export async function retitleDiscussion(v: Pick<SharedView, "scope" | "appId" | 
   const next = { ...e, title: v.title };
   const r = await writeCoreRoom(v.scope, "items", session, [{ op: "set", id: e.id, value: entryValue(next), ifSeq: e.seq }]);
   if (r?.applied[0]) putWritten(v.scope, next, r.applied[0].seq);
+}
+
+/** What a discussion's item is called once its owner has taken it back (state/takenBack.ts). What people said stays theirs. */
+export const NO_LONGER_SHARED = "Something no longer shared";
+/** Take the item's name off its line in the index. Shared again, it gets its name back when it is opened (state/titleFollow.ts). */
+export async function untitleDiscussion(scope: CollabScope, id: string): Promise<void> {
+  for (let i = 0; i < TRIES; i++) {
+    if (i || indexes.peek().get(scope.key)?.status !== "ready") await readAgain(scope);
+    const index = indexes.peek().get(scope.key), e = index?.entries.get(id);
+    if (index?.status !== "ready") throw new Error("out of reach");
+    if (!e || e.title === NO_LONGER_SHARED) return;
+    const next = { ...e, title: NO_LONGER_SHARED };
+    const r = await writeCoreRoom(scope, "items", session, [{ op: "set", id, value: entryValue(next), ifSeq: e.seq }]);
+    if (r?.applied[0]) putWritten(scope, next, r.applied[0].seq);
+    if (!r?.rejected.length) return;
+  }
+  throw new Error("still changing");
 }
 
 const TRIES = 4;
@@ -304,11 +322,19 @@ export function discussedIn({ account, org, note }: InboxItem): { scope: CollabS
   return undefined;
 }
 
+/** The message and its notification are written by the Portal within moments of each other. */
+const SAME_HAND_OVER_MS = 30_000;
+
 /** The words the inbox uses for a mention in a discussion: the item's name where the index of its workspace has it. */
 export const noteWords: NoteWords = {
   app: (id) => appById.value.get(id)?.manifest.name,
   item: (it) => discussedIn(it)?.entry.title,
   me: (account) => bareId(contexts.value?.accounts.find((a) => a.id === account)?.user.id) || undefined,
+  // The index keeps the last hand-over: a notification of an earlier one, by hand or not, is not told as this one.
+  via: (it) => {
+    const w = discussedIn(it)?.entry.with;
+    return w && Math.abs(w.at - it.note.createdAt) < SAME_HAND_OVER_MS ? w.via : undefined;
+  },
 };
 
 /** A reply given from the inbox, put in the index so everyone's counts have it. Where the index is not here, the next person to open the discussion puts it right. */
@@ -377,7 +403,7 @@ export function wireDiscussions(): void {
   effect(() => {
     const ask = sharedAsked.value;
     if (!ask) return;
-    untracked(() => { sharedAsked.value = null; openDiscussion(ask.view, ask.act === "handOver" ? { hand: true } : {}); });
+    untracked(() => { sharedAsked.value = null; openDiscussion(ask.view, ask.act === "handOver" ? { hand: true, ...(ask.to ? { to: ask.to } : {}) } : {}); });
   });
   // A discussion of a workspace the person has left closes. Asked only when the workspace changes: one opened from the inbox is
   // for the workspace the window is about to show.

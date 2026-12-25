@@ -35,7 +35,7 @@ describe("organization summary", () => {
     const s = new Store({ host: h, kv, inOrg: () => true, now: () => new Date(2026, 10, 11, 12).getTime() });
     const data = await s.loadBuiltin("summary");
     expect(data).toMatchObject({ org: true, tasks: { open: 3, due: 2 } });
-    expect(invokeRead).toHaveBeenCalledWith("teamboard.tasks.list.v1", { assignee: "me" });
+    expect(invokeRead).toHaveBeenCalledWith("teamboard.tasks.list.v1", { assignee: "me", limit: 500 });
     draw(s, data);
     expect(root.textContent).toContain("open tasks assigned to me");
     expect(root.textContent).toContain("overdue or due within 7 days");
@@ -64,8 +64,30 @@ describe("organization summary", () => {
     expect(data).toMatchObject({ tasks: { open: count, due: count } });
     draw(s, data);
     expect([...root.querySelectorAll(".sum .num")].slice(-2).map((node) => node.textContent)).toEqual([String(count), String(count)]);
-    expect(invokeRead.mock.calls).toEqual([["teamboard.tasks.list.v1", { assignee: "me" }]]);
+    expect(invokeRead.mock.calls).toEqual([["teamboard.tasks.list.v1", { assignee: "me", limit: 500 }]]);
     s.dispose();
+  });
+
+  it("says that there may be more tasks when Board gave as many as it can", async () => {
+    // As Board answers: 200 when no limit is given, 500 at most.
+    const mine = Array.from({ length: 640 }, () => ({ columnId: "todo", due: "2026-11-12" }));
+    const invokeRead = vi.fn<HostApi["invokeRead"]>(async (_id, input) => ({ board: { columns: [{ id: "todo" }, { id: "done" }] }, tasks: mine.slice(0, (input as { limit?: number }).limit ?? 200) }));
+    const s = new Store({ host: host({ invokeRead }), kv, inOrg: () => true, now: () => new Date(2026, 10, 11, 12).getTime() });
+    draw(s, await s.loadBuiltin("summary"));
+    expect([...root.querySelectorAll(".sum .num")].slice(-2).map((node) => node.textContent)).toEqual(["500+", "500+"]);
+    s.dispose();
+  });
+
+  it("says there may have been more today only when the whole log it read is of today", async () => {
+    const now = new Date(2026, 10, 11, 12).getTime(), done = (i: number, at: number) => ({ id: `a${i}`, at, kind: "app.installed", summary: "Installed Notes", result: "ok", actorKind: "user" });
+    const seen = async (today: number) => {
+      const log = Array.from({ length: 200 }, (_, i) => done(i, i < today ? now - i * 1000 : now - 48 * 3_600_000));
+      const s = new Store({ host: host({ activity: async () => log as never }), kv, now: () => now });
+      draw(s, await s.loadBuiltin("summary"));
+      s.dispose();
+      return [...root.querySelectorAll(".sum .num")].at(-1)?.textContent;
+    };
+    expect([await seen(12), await seen(200)]).toEqual(["12", "200+"]);
   });
 
   it("keeps workspace stats and links when Teamboard is unavailable, and skips the query outside an org", async () => {

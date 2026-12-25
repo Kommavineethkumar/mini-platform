@@ -19,18 +19,18 @@ export function isPacketAddress(value: unknown): value is PacketAddress {
 export async function readPacketSend(kv: Store, scope: PacketSendScope): Promise<PacketAddress | undefined> {
   const value = await kv.get(packetSendKey(scope), scope.workspace);
   if (value === undefined || isPacketAddress(value)) return value;
-  throw new Error("Mini couldn't read the previous packet check. Nothing was sent.");
+  throw new Error("Mini couldn't read the previous pack check. Nothing was sent.");
 }
 
 export async function reservePacketSend(kv: Store, scope: PacketSendScope, address: PacketAddress): Promise<boolean> {
-  if (!isPacketAddress(address)) throw new Error("Mini couldn't prepare this packet check. Nothing was sent.");
+  if (!isPacketAddress(address)) throw new Error("Mini couldn't prepare this pack check. Nothing was sent.");
   const swapped = await kv.compareExchange?.(packetSendKey(scope), undefined, address, scope.workspace);
-  if (swapped === undefined) throw new Error("This version of Mini can't save the packet check. Nothing was sent.");
+  if (swapped === undefined) throw new Error("This version of Mini can't save the pack check. Nothing was sent.");
   return swapped;
 }
 
 export async function clearPacketSend(kv: Store, scope: PacketSendScope, address: PacketAddress): Promise<void> {
   // If another view already handled this send and stored a different one, leave it alone.
   const swapped = await kv.compareExchange?.(packetSendKey(scope), address, undefined, scope.workspace);
-  if (swapped === undefined) throw new Error("Mini couldn't clear the packet check.");
+  if (swapped === undefined) throw new Error("Mini couldn't clear the pack check.");
 }

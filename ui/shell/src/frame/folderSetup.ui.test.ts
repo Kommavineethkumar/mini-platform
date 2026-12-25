@@ -22,7 +22,7 @@ const ask = (edit: unknown, more = {}) => openFolderSetup({ section: "workspaces
 beforeEach(() => {
   local = [{ id: "local:ws_1", name: "Personal" }];
   contexts.value = tree("local:ws_1");
-  vi.spyOn(api, "status").mockResolvedValue({ profile: "/home/pat/.mini" } as never);
+  vi.spyOn(api, "seedPlace").mockImplementation(async (id) => ({ folder: id === "local:ws_1" ? MADE : "/home/pat/.mini/workspaces/garden" }));
   vi.spyOn(api, "contexts").mockImplementation(async () => tree("local:ws_1"));
   vi.stubGlobal("fetch", vi.fn(async () => new Response("[]", { status: 200, headers: { "content-type": "application/json" } })));
   root = document.body.appendChild(document.createElement("div"));
@@ -40,19 +40,25 @@ describe("asking for a folder", () => {
     expect(folderSetup.value).toBeNull();
   });
 
-  it("asks which folder where Mini would not make one: it went missing, or it is another workspace's", () => {
+  it("offers each workspace a folder of its own, and asks which one it is where a folder went missing", async () => {
     local = [{ id: "local:ws_1", name: "Personal", folder: MADE }, { id: "local:ws_2", name: "Garden" }];
     contexts.value = tree("local:ws_2");
-    expect([canMakeFolder(), canMakeFolder("local:ws_1")]).toEqual([false, false]);
-    for (const id of ["local:ws_1", "local:ws_2"]) { expect(ask(id)).toBe(true); expect([folderSetup.value, workspaceEdit.value]).toEqual([null, { id, kind: "folder" }]); }
+    expect([canMakeFolder(), canMakeFolder("local:ws_1")]).toEqual([true, false]);
+    expect(ask("local:ws_1")).toBe(true);
+    expect([folderSetup.value, workspaceEdit.value]).toEqual([null, { id: "local:ws_1", kind: "folder" }]);
+    workspaceEdit.value = null;
+    act(() => { ask("local:ws_2"); });
+    await flush();
+    expect(dialog()?.textContent).toContain("A folder for Garden");
+    expect(dialog()?.textContent).toContain("~/.mini/workspaces/garden");
   });
 
   it("names the place as a person reads it, on each system", async () => {
-    expect(await folderPlace()).toBe("~/.mini/workspaces/personal");
-    vi.mocked(api.status).mockResolvedValue({ profile: "C:\\Users\\pat\\AppData\\Mini" } as never);
-    expect(await folderPlace()).toBe("~\\AppData\\Mini\\workspaces\\personal");
-    vi.mocked(api.status).mockRejectedValue(new Error("offline"));
-    expect(await folderPlace()).toBeNull();
+    expect(await folderPlace("local:ws_1")).toBe("~/.mini/workspaces/personal");
+    vi.mocked(api.seedPlace).mockResolvedValue({ folder: "C:\\Users\\pat\\AppData\\Mini\\workspaces\\personal" });
+    expect(await folderPlace("local:ws_1")).toBe("~\\AppData\\Mini\\workspaces\\personal");
+    vi.mocked(api.seedPlace).mockRejectedValue(new Error("offline"));
+    expect(await folderPlace("local:ws_1")).toBeNull();
   });
 });
 

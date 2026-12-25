@@ -129,18 +129,22 @@ describe("the studio at work", () => {
   it("shows the install review sentence for what is ticked", async () => {
     await open();
     expect(root.querySelector(".review")!.textContent).toContain("Granted without a prompt");
-    const sw = [...root.querySelectorAll('[role="switch"]')].find((s) => s.getAttribute("aria-label") === "Ask for host.fs")!;
+    const sw = [...root.querySelectorAll('[role="switch"]')].find((s) => s.getAttribute("aria-label") === "Ask for Files (read)")!;
+    // The row leads with the plain name; the id is small and muted after it.
+    const row = sw.closest("li.bd-cap")!;
+    expect(row.querySelector("b")!.textContent).toBe("Files (read)");
+    expect(row.querySelector(".bd-cap-title .muted.mono")!.textContent).toBe("host.fs");
     await act(async () => { (sw as HTMLElement).click(); });
     await settle();
-    expect(root.querySelector(".review")!.textContent).toContain("Read files in ${workspace}");
+    expect(root.querySelector(".review")!.textContent).toContain("Read files in this workspace’s folder");
     // and the problems list notices the new request is unused
     await go("What it can access");
-    expect(root.querySelector(".problems")!.textContent).toContain("host.fs is asked for but the code never uses it");
+    expect(root.querySelector(".problems")!.textContent).toContain("Files (read) is asked for but the code never uses it");
   });
 
   it("blocks export on an error and offers the fix", async () => {
     await open();
-    const sw = [...root.querySelectorAll('[role="switch"]')].find((s) => s.getAttribute("aria-label") === "Ask for notify")!;
+    const sw = [...root.querySelectorAll('[role="switch"]')].find((s) => s.getAttribute("aria-label") === "Ask for Notifications")!;
     await act(async () => { (sw as HTMLElement).click(); });
     await settle();
     await go("Export a copy");
@@ -149,7 +153,7 @@ describe("the studio at work", () => {
     expect(dl().disabled).toBe(true);
     await go("What it can access");
     expect(root.querySelector(".pb-sum")!.textContent).toContain("to fix");
-    const fix = [...root.querySelectorAll(".issue button")].find((b) => b.getAttribute("aria-label") === "Fix: Ask for notify")!;
+    const fix = [...root.querySelectorAll(".issue button")].find((b) => b.getAttribute("aria-label") === "Fix: Ask for Notifications")!;
     await act(async () => { (fix as HTMLElement).click(); });
     await settle();
     await go("Export a copy");
@@ -281,7 +285,7 @@ describe("the side nav", () => {
   });
   it("shows the number of problems on What it can access and says it to a screen reader", async () => {
     await open();
-    const sw = [...root.querySelectorAll('[role="switch"]')].find((s) => s.getAttribute("aria-label") === "Ask for notify")!;
+    const sw = [...root.querySelectorAll('[role="switch"]')].find((s) => s.getAttribute("aria-label") === "Ask for Notifications")!;
     await act(async () => { (sw as HTMLElement).click(); });
     await settle();
     const problems = [...root.querySelectorAll(".bd-side button")].find((b) => b.textContent?.startsWith("What it can access"))!;
@@ -322,11 +326,11 @@ describe("Compose layout (screens/38-builder.html)", () => {
     const cols = [...root.querySelectorAll('section[aria-label="Set up your app"] > .bd-col')];
     expect(cols).toHaveLength(3);
     const caps = (c: Element) => [...c.querySelectorAll(":scope > .panel > h2.cap-t, :scope > .panel > .ph > h2.cap-t")].map((x) => x.textContent);
-    expect(caps(cols[0]!)).toEqual(["Template", "App", "Where it shows up"]);
-    expect(caps(cols[1]!)).toEqual(["Preview"]);
-    expect(caps(cols[2]!)).toEqual(["What it can access"]);
-    await vi.waitFor(() => expect(cols[1]!.querySelector("iframe, .pv, [role=tablist]")).toBeTruthy());
-    expect(cols[1]!.querySelector(".bd-ver")!.textContent).toBe(`${draftOf("focus").version} · draft`);
+    expect(caps(cols[0])).toEqual(["Template", "App", "Where it shows up"]);
+    expect(caps(cols[1])).toEqual(["Preview"]);
+    expect(caps(cols[2])).toEqual(["What it can access"]);
+    await vi.waitFor(() => expect(cols[1].querySelector("iframe, .pv, [role=tablist]")).toBeTruthy());
+    expect(cols[1].querySelector(".bd-ver")!.textContent).toBe(`${draftOf("focus").version} · draft`);
   });
   it("Export a copy… leads to its page", async () => {
     await open();

@@ -146,7 +146,7 @@ it("does not offer a save that could reach another login, and says where to do i
   await copied("Garden");
   expect(text()).toContain("“Garden shared” has the same site and username, so saving here could change the wrong one.");
   expect(find("Save new password")).toBeUndefined();
-  await press("Open Settings, Vault");
+  await press("Open Vault settings");
   expect(mock.openView).toHaveBeenLastCalledWith({ app: "core", view: "settings", params: { section: "vault" } });
   expect(mock.cap).not.toHaveBeenCalled();
 });
@@ -306,7 +306,7 @@ it("says plainly that the copy is still there when Mini does not allow its delet
   await press("Save new password");
   expect(text()).toContain("Vault now holds the new password for Pear Mail.");
   expect(alert()).toContain(`The extra copy is still in Vault: “${KEPT}”. You didn't allow that in Mini.`);
-  expect(alert()).toContain("in the list here, or in Settings, Vault, under Notes.");
+  expect(alert()).toContain("in the list here, or in Settings › Privacy and security › Vault, under Notes.");
   await press("Delete the extra copy");
   expect(names()).not.toContain(KEPT);
   expect(alert()).toBe("");
@@ -438,8 +438,8 @@ it("tells of a change left half way after Mini was closed, how to finish it, and
   expect(text()).toContain("The new password for Pear Mail is not saved on it yet. Vault kept a copy.");
   await press("Show how");
   expect(host.querySelector(".detail h3")?.textContent).toBe("Pear Mail");
-  expect(text()).toContain("in Settings, Vault, find that note under Notes, press Show and copy it. Then choose Pear Mail, Edit, and paste it as the password.");
-  await press("Open Settings, Vault");
+  expect(text()).toContain("in Settings › Privacy and security › Vault, find that note under Notes, press Show and copy it. Then choose Pear Mail, Edit, and paste it as the password.");
+  await press("Open Vault settings");
   expect(mock.openView).toHaveBeenLastCalledWith({ app: "core", view: "settings", params: { section: "vault" } });
   await press("Go to the copy");
   expect(host.querySelector(".detail h3")?.textContent).toBe(KEPT);
@@ -459,7 +459,7 @@ it("leaves the copy in the list when the login itself was deleted elsewhere mean
   await visible(true);
   expect(card()).toBeNull();
   await open(KEPT);
-  expect(text()).toContain("To read it, open Settings, Vault");
+  expect(text()).toContain("To read it, open Settings › Privacy and security › Vault");
   expect(notes[KEPT]).toBe(password);
 });
 

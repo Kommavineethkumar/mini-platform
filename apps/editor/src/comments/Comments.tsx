@@ -3,7 +3,7 @@
 import type { ComponentChildren, JSX } from "preact";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { ago, Banner, Button, Dialog, EmptyPanel, formatShortcut, IconButton, MenuItem, Popover, PresenceStack, Segmented, Spinner, TextArea, useExit, useListMotion, useMakesRoom, useUnfold } from "@mini/kit";
-import { copyText } from "../clipboard";
+import { copyText } from "@mini/kit/src/copyText";
 import { DiffView } from "../DiffView";
 import { ChangesList } from "../looks/ChangesList";
 import type { Looks } from "../looks/desk";
@@ -41,10 +41,10 @@ function Writing({ desk, snap, kind, of, had, label, value, onInput, verb, busy,
   /** There is something to send without words too: a suggestion. */
   optional?: boolean; /** Another button for the same row, at its start. */ beside?: ComponentChildren; children?: ComponentChildren;
 }) {
-  const left = MAX_TEXT - value.length, ready = (optional || !!value.trim()) && left >= 0 && !busy && !blocked;
+  const box = useRef<HTMLDivElement>(null), left = MAX_TEXT - value.length, ready = (optional || !!value.trim()) && left >= 0 && !busy && !blocked;
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: the keys are heard from the text box and the buttons inside
-    <div class="ed-cm-write" onKeyDown={(e) => {
+    <div ref={box} class="ed-cm-write" onKeyDown={(e) => {
       if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && !e.isComposing) { e.preventDefault(); e.stopPropagation(); if (ready && !e.repeat) onSend(); }
       else if (e.key === "Escape" && onCancel && !e.isComposing) { e.preventDefault(); e.stopPropagation(); onCancel(); }
     }}>
@@ -55,7 +55,8 @@ function Writing({ desk, snap, kind, of, had, label, value, onInput, verb, busy,
       <div class="ed-cm-acts">
         {beside}
         {onCancel && <Button size="sm" kind="ghost" onClick={onCancel}>Cancel</Button>}
-        <Button size="sm" kind="primary" disabled={!ready} title={formatShortcut("Mod+Enter")} onClick={onSend}>{busy ? "Sending…" : verb}</Button>
+        {/* It is off while it sends, and then has nothing to send: the keyboard goes to the box, as after the shortcut. */}
+        <Button size="sm" kind="primary" disabled={!ready} title={formatShortcut("Mod+Enter")} onClick={() => { box.current?.querySelector("textarea")?.focus({ preventScroll: true }); onSend(); }}>{busy ? "Sending…" : verb}</Button>
       </div>
     </div>
   );
@@ -116,7 +117,7 @@ function Composer({ desk, snap }: { desk: Desk; snap: Snap }) {
         <Lines text={anchor.quote} cut={anchor.cut} label={`${where} as teammates will see ${anchor.to > anchor.line ? "them" : "it"}`} />
         {anchor.below.length > 0 && <Lines dim text={anchor.below.join("\n")} />}
       </div>
-      <p class="ed-cm-note">Teammates in {snap.team} will see your comment, this file's path (<bdi>{c.path}</bdi>){c.suggest === null ? " and these lines" : ", these lines and the lines you suggest"}.</p>
+      <p class="ed-cm-note" data-tells>Teammates in {snap.team} will see your comment, this file's path (<bdi>{c.path}</bdi>){c.suggest === null ? " and these lines" : ", these lines and the lines you suggest"}.</p>
       {c.secret && <p class="ed-cm-warn" role="alert">One of these lines looks like it holds a password or a key. Teammates would see it.</p>}
       <Writing desk={desk} snap={snap} kind="new" of={c.path} label="Your comment" value={c.text} onInput={(t) => desk.typeCompose(t)} verb="Post comment" busy={snap.busy} onSend={() => void desk.post()} onCancel={() => desk.cancelCompose(true)} placeholder={send.alone ? "Write a comment, if you like" : "Write a comment"} blocked={snap.full || send.stops} optional={send.alone}>
         <Suggesting value={c.suggest} anchor={anchor} onInput={(t) => desk.typeSuggest(t)} />
@@ -250,7 +251,7 @@ function Others({ list, fresh, desk }: { list: Elsewhere[]; fresh: number; desk:
   );
 }
 
-function NotSent({ list, desk, busy }: { list: Unsent[]; desk: Desk; busy: boolean }) {
+function NotSent({ list, desk, busy, after }: { list: Unsent[]; desk: Desk; busy: boolean; /** One was dealt with, and its buttons may be gone. */ after(): void }) {
   if (!list.length) return null;
   return (
     <section>
@@ -259,7 +260,7 @@ function NotSent({ list, desk, busy }: { list: Unsent[]; desk: Desk; busy: boole
       <ul class="ed-cm-list">
         {list.map((u) => <li key={u.key} class="ed-cm-thread ed-cm-unsent">
           <p class="ed-cm-words">{u.words || u.what}</p>
-          <div class="ed-cm-acts"><Button size="sm" kind="ghost" onClick={() => void desk.letGo(u.key)}>Let it go</Button><Button size="sm" disabled={busy} onClick={() => void desk.sendAgain(u.key)}>Try again</Button></div>
+          <div class="ed-cm-acts"><Button size="sm" kind="ghost" onClick={() => void desk.letGo(u.key).then(after)}>Let it go</Button><Button size="sm" disabled={busy} onClick={() => void desk.sendAgain(u.key).then(after)}>Try again</Button></div>
         </li>)}
       </ul>
     </section>
@@ -289,6 +290,8 @@ export function CommentsPanel({ desk, compact, looks }: { desk: Desk; compact: b
     return () => cancelAnimationFrame(t);
   }, [snap.asked]);
 
+  const stay = () => requestAnimationFrame(() => { const at = document.activeElement; if (!at || at === document.body || at.matches(":disabled")) title.current?.focus({ preventScroll: true }); });
+
   const away = snap.away, open = snap.here.filter((h) => !h.thread.resolved), resolved = snap.here.filter((h) => h.thread.resolved);
   const list = away ? away.list.filter((h) => !h.thread.resolved || h.fresh > 0 || snap.active === h.thread.id) : snap.tab === "resolved" && resolved.length ? resolved : open;
   const placed = list.filter((h) => h.line !== null), missing = list.filter((h) => h.line === null);
@@ -308,7 +311,7 @@ export function CommentsPanel({ desk, compact, looks }: { desk: Desk; compact: b
       {snap.full ? "There is no room for more comments." : "The space for comments is almost used up."} {snap.clearable ? `${count(snap.clearable, "comment")} resolved over a month ago can be cleared.` : "Comments can be cleared a month after they are resolved."}
     </Banner>}
     <Composer desk={desk} snap={snap} />
-    <NotSent list={snap.unsent} desk={desk} busy={snap.busy} />
+    <NotSent list={snap.unsent} desk={desk} busy={snap.busy} after={stay} />
     {looks && !away && !snap.compose && <ChangesList looks={looks} onOpen={(c) => looks.open(c.id)} />}
     {away ? <section>
       <h3>{drawn(basename(away.path))}</h3>

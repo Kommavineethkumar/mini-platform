@@ -9,7 +9,7 @@ import { computed, effect, signal } from "@preact/signals";
 import { audiencePolicyFromOrg, redactWidgetOutput, type AudienceContext, type AudiencePolicy, type RedactedWidget, type WidgetSurface, type WidgetsWhenLocked } from "@mini/types";
 import { api } from "../api/client";
 import { broadcast } from "../frame/bridge";
-import { eventTaps, failToast, toast } from "./store";
+import { eventTaps, failToast } from "./store";
 import { protection, showsLock } from "./lock";
 import { PRESENTING_KEY, WHEN_LOCKED_KEY, audienceSettings } from "./audienceModel";
 
@@ -75,8 +75,10 @@ export function wireAudience(): void {
   void load();
   void refreshOrgAudience();
   eventTaps.add((ev) => {
-    if (ev.type === "settings.changed") void load();
-    else if (ev.type === "contexts.changed" || ev.type === "policy.changed") void refreshOrgAudience();
+    if (ev.type === "settings.changed") {
+      const keys = Array.isArray(ev.keys) ? (ev.keys as unknown[]) : [];
+      if (!keys.length || keys.some((k) => k === PRESENTING_KEY || k === WHEN_LOCKED_KEY || k === "privacy")) void load();
+    } else if (ev.type === "contexts.changed" || ev.type === "policy.changed") void refreshOrgAudience();
   });
   // Frames hear every change (a frame that loads later gets it with its first messages: AppFrame).
   effect(() => { broadcast({ type: "audience", audience: audienceContext.value }); });

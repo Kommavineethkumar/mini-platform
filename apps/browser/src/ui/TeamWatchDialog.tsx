@@ -11,6 +11,7 @@ import { Meanwhile, boardTakesTasks, followTeamWatch, meanwhileWords, removeTeam
 import type { FirstLook } from "../teamWatchLook";
 import { ASK_MAX, type ProblemCode } from "../watch/core/types";
 import { OfferNotes } from "./TeamPageDialog";
+import { PageAddress } from "./Scrolls";
 import "./TeamPages.css";
 
 export function TeamWatchDialog() {
@@ -64,19 +65,19 @@ function Ask({ offer, row }: NonNullable<typeof teamWatchAsk.value>) {
   const save = () => { if (able) void run(() => saveTeamWatch(offer, { title, ask, every: Number(every), board: board && hasBoard }, over)); };
   const place = teamPlace.value.name;
   return (
-    <Dialog title={row ? "Edit watched page" : "Watch with the team"} width={420} onClose={close}
+    <Dialog title={row ? "Edit watch" : "Watch with the team"} width={420} typed={[title, ask, every, board]} onClose={close}
       sub={row ? toldWords(row) || "Nobody is told of changes yet." : `Everyone in ${place} sees this watch and can ask to be told too.`}
       footer={<>
         {row && <Button kind="danger" disabled={busy} onClick={() => void run(() => removeTeamWatch(row.id))}>Remove</Button>}
         <span style={{ flex: 1 }} />
         {row && !row.told ? <Button disabled={busy} onClick={() => void run(() => followTeamWatch(row.id, true))}>Tell me too</Button> : <Button disabled={busy} onClick={close}>Cancel</Button>}
-        <Button kind="primary" disabled={!able} onClick={save}>{row ? "Save" : "Add"}</Button>
+        <Button kind="primary" disabled={!able} onClick={save}>{row ? "Save" : "Watch page"}</Button>
       </>}>
       <div ref={body} class="tp-ask">
         {(note || error) && <div ref={told}>{note ? <p class="tl-has" role="alert">{note}</p> : <ErrorNote error={error} />}</div>}
         <div>
           <Field label="Name" value={title} onInput={setTitle} onEnter={save} disabled={busy} placeholder={teamPageName({ title: "", url: offer.url })} />
-          <div class="tp-url muted" title={offer.url}><span class="sr-only">Address: </span>{offer.url}</div>
+          <PageAddress url={offer.url} />
         </div>
         <OfferNotes offer={offer} />
         {!row && <div role="status" class="tp-small tw-seen">
@@ -84,8 +85,8 @@ function Ask({ offer, row }: NonNullable<typeof teamWatchAsk.value>) {
             : seen.problem ? <span class="tw-no"><Icon name="warn" size={14} />{`${troubleWords(seen.problem)}${passes ? " You can still add it, and Mini tries again." : ""}`}</span>
             : seen.says ? <><span class="muted">Seen signed out: </span><span dir="auto">{seen.says}</span></> : null}
         </div>}
-        <Field label="Tell when (optional)" value={ask} onInput={(v) => setAsk(v.slice(0, ASK_MAX))} onEnter={save} disabled={busy} placeholder="it says “In stock”" invalid={!clear}
-          hint={ask.trim() ? askWords(ask) : "Leave it empty to be told of any change."} />
+        <Field label="What should Mini look for?" value={ask} onInput={(v) => setAsk(v.slice(0, ASK_MAX))} onEnter={save} disabled={busy} placeholder="when it says “In stock”" invalid={!clear}
+          hint={ask.trim() ? askWords(ask) : "Leave it empty for anything new."} />
         <Select label="Check" value={every} onChange={setEvery} disabled={busy} options={EVERY.map((e) => ({ value: String(e), label: everyLabel(e) }))} />
         {hasBoard && <Checkbox checked={board} onChange={setBoard} disabled={busy} label="Add a task to the Board when that happens" sub="One task each time, and none while the last one is still open." />}
         <p class="tp-small muted">Mini checks it on one computer at a time: yours, or a teammate’s who is told too, while Mini is open there.</p>

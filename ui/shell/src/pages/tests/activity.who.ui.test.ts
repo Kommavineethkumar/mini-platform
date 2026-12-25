@@ -58,7 +58,7 @@ describe("Activity's Who filter, per agent (AGT-56)", () => {
     expect(shown()[0]).toContain("Claude Code created a note");
   });
 
-  it("opens on one agent from a link (Settings › Connected agents)", async () => {
+  it("opens on one agent from a link (Settings › Agent › Connected agents)", async () => {
     await mount({ who: "ext:ag_cu" });
     expect(who().value).toBe("ext:ag_cu");
     expect(shown()).toHaveLength(1);

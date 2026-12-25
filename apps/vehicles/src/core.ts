@@ -1,0 +1,307 @@
+// What Car and bike knows and works out: vehicles, fill-ups, work done, and papers that run out. Pure.
+// Two rules hold everywhere: a number is kept exactly as it was typed, and a figure that cannot be known is left out.
+import { currencyOf, isCurrency } from "@mini/types/currencies";
+import { addDays, dateText, daysBetween, isDay } from "./days";
+import { fromDecimal, plainMoney, toDecimal } from "./money";
+
+export const KINDS = ["car", "scooter", "bike"] as const;
+export const DISTANCES = ["km", "mi"] as const;
+export const FUELS = ["l", "gal", "kg", "kwh"] as const;
+export type Kind = (typeof KINDS)[number];
+export type Distance = (typeof DISTANCES)[number];
+export type Fuel = (typeof FUELS)[number];
+
+export interface Vehicle { v: 1; id: string; name: string; kind: Kind; distance: Distance; fuel: Fuel; currency: string; at: number }
+export interface Fill { v: 1; id: string; day: string; odometer: number; amount: number; /** In thousandths (money.ts). */ cost?: number; full: boolean; /** Fill-ups before this one were not written down. */ missed?: boolean; at: number }
+export interface Work { v: 1; id: string; what: string; day: string; odometer?: number; cost?: number; note?: string; at: number }
+export interface Paper { v: 1; id: string; what: string; until?: string; atOdometer?: number; at: number }
+export type Entry = Fill | Work | Paper;
+export type EntryType = "fill" | "work" | "paper";
+
+export const TEXT_MAX = 80;
+export const NOTE_MAX = 1000;
+export const VEHICLES_MAX = 30;
+/** One read of the storage brings this many. */
+export const ENTRIES_MAX = 2000;
+export const NUMBER_MAX = 10_000_000;
+const SOON_DAYS = 30;
+const SOON_DISTANCE = 1000;
+
+export const problem = (message: string, code: "invalid_input" | "not_found" | "conflict" = "invalid_input"): Error => Object.assign(new Error(message), { code });
+
+// ------------------------------------------------------------------ numbers
+
+const FUEL_WORDS: Record<Fuel, { unit: string; one: string; many: string }> = {
+  // A capital: "31 l" read as 311.
+  l: { unit: "L", one: "litre", many: "Litres" }, gal: { unit: "gal", one: "gallon", many: "Gallons" }, kg: { unit: "kg", one: "kg", many: "Kilograms" }, kwh: { unit: "kWh", one: "kWh", many: "kWh" },
+};
+export const fuelWords = (f: Fuel) => FUEL_WORDS[f];
+export const distanceWord = (d: Distance): string => (d === "km" ? "km" : "miles");
+
+/** 1234567.5 as "1,234,567.5", or "12,34,567.5" beside rupees. Every decimal that was typed stays. */
+export function numberText(n: number, currency = ""): string {
+  const [whole = "0", part] = String(n).split(".");
+  const every = currency === "INR" ? /\B(?=(\d\d)*\d\d\d$)/g : /\B(?=(\d\d\d)+$)/g;
+  return whole.replace(every, ",") + (part ? `.${part}` : "");
+}
+/** A figure that was worked out: one decimal, and none from 100 on. */
+const worked = (n: number): string => numberText(n >= 100 ? Math.round(n) : Math.round(n * 10) / 10);
+
+/** A number as a person types it: "23,410", "1,23,456", "35.2", or "35,2" with a decimal comma. Null when it is not one. */
+export function readNumber(text: string): number | null {
+  const t = text.trim().replace(/[\s\u00a0'’]/g, "");
+  if (/^\d+(\.\d+)?$|^\.\d+$/.test(t)) return Number(t);
+  if (/^\d{1,3}(,\d{2,3})*,\d{3}(\.\d+)?$/.test(t)) return Number(t.replace(/,/g, ""));
+  return /^\d+,\d{1,2}$/.test(t) ? Number(t.replace(",", ".")) : null;
+}
+
+export const economyUnit = (v: VehicleRow): string => `${v.distance}/${FUEL_WORDS[v.fuel].unit}`;
+export const economyText = (n: number, v: VehicleRow): string => `${worked(n)} ${economyUnit(v)}`;
+export const distanceText = (n: number, v: VehicleRow): string => `${numberText(n, v.currency)} ${distanceWord(v.distance)}`;
+export const amountText = (n: number, v: VehicleRow): string => `${numberText(n, v.currency)} ${FUEL_WORDS[v.fuel].unit}`;
+/** A cost for each km or litre, in thousandths, rounded to the currency's own decimals (small amounts need them all). */
+export const rateOf = (cost: number, by: number, currency: string): number => { const step = 10 ** (3 - currencyOf(currency).digits); return Math.round(cost / by / step) * step; };
+
+// ------------------------------------------------------------------ what is stored
+
+const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+const oneOf = <T extends string>(all: readonly T[], v: unknown): v is T => all.includes(v as T);
+const isNumber = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v) && v >= 0 && v < NUMBER_MAX;
+const isCost = (v: unknown): v is number => typeof v === "number" && Number.isSafeInteger(v) && v >= 0;
+const isText = (v: unknown): v is string => typeof v === "string" && v.trim() !== "";
+
+export function readVehicle(x: unknown): Vehicle | null {
+  if (!isObj(x) || !isText(x.id) || !isText(x.name) || !oneOf(KINDS, x.kind) || !oneOf(DISTANCES, x.distance) || !oneOf(FUELS, x.fuel) || !isCurrency(x.currency)) return null;
+  return { v: 1, id: x.id, name: x.name, kind: x.kind, distance: x.distance, fuel: x.fuel, currency: x.currency, at: Number(x.at) || 0 };
+}
+const base = (x: Record<string, unknown>) => ({ v: 1 as const, id: String(x.id), at: Number(x.at) || 0 });
+export function readFill(x: unknown): Fill | null {
+  if (!isObj(x) || !isText(x.id) || !isDay(x.day) || !isNumber(x.odometer) || !isNumber(x.amount) || x.amount === 0) return null;
+  return { ...base(x), day: x.day, odometer: x.odometer, amount: x.amount, ...(isCost(x.cost) ? { cost: x.cost } : {}), full: x.full === true, ...(x.missed === true ? { missed: true } : {}) };
+}
+export function readWork(x: unknown): Work | null {
+  if (!isObj(x) || !isText(x.id) || !isText(x.what) || !isDay(x.day)) return null;
+  return { ...base(x), what: x.what, day: x.day, ...(isNumber(x.odometer) ? { odometer: x.odometer } : {}), ...(isCost(x.cost) ? { cost: x.cost } : {}), ...(isText(x.note) ? { note: x.note } : {}) };
+}
+export function readPaper(x: unknown): Paper | null {
+  if (!isObj(x) || !isText(x.id) || !isText(x.what)) return null;
+  const p: Paper = { ...base(x), what: x.what, ...(isDay(x.until) ? { until: x.until } : {}), ...(isNumber(x.atOdometer) ? { atOdometer: x.atOdometer } : {}) };
+  return p.until || p.atOdometer !== undefined ? p : null;
+}
+
+// ------------------------------------------------------------------ what was given
+
+export type Given = Record<string, unknown>;
+const given = (v: unknown): boolean => v !== undefined && v !== null && v !== "";
+export const cleanText = (v: unknown): string => (typeof v === "string" ? v.replace(/\s+/g, " ").trim() : "");
+
+function named(v: unknown, help: string): string {
+  const t = cleanText(v);
+  if (!t) throw problem(help);
+  if (t.length > TEXT_MAX) throw problem(`That is too long. Use up to ${TEXT_MAX} letters.`);
+  return t;
+}
+function dayOf(v: unknown, today: string, future: boolean): string {
+  const t = typeof v === "string" ? v.trim().toLowerCase() : v;
+  const day = t === "today" ? today : t === "yesterday" ? addDays(today, -1) : t === "tomorrow" ? addDays(today, 1) : t;
+  if (!isDay(day)) throw problem("Give the date as year, month and day, like 2026-12-24.");
+  if (!future && day > today) throw problem("That date is still to come. Choose today or an earlier day.");
+  return day;
+}
+function odometerOf(v: unknown): number {
+  if (!isNumber(v)) throw problem("Give the odometer as a number, like 23410.");
+  return v;
+}
+function costOf(v: unknown, currency: string): number {
+  const kept = typeof v === "number" ? fromDecimal(v, currency) : null;
+  if (kept === null) throw problem(`Give the cost as a number, like ${currencyOf(currency).digits ? "1250.50" : "1250"}.`);
+  return kept;
+}
+
+/** What was given laid over what was there. What `without` names is taken away. */
+function over(was: Given | undefined, i: Given): Given {
+  const out: Given = { ...was };
+  for (const [k, v] of Object.entries(i)) if (given(v)) out[k] = v;
+  if (Array.isArray(i.without)) for (const k of i.without) delete out[String(k)];
+  return out;
+}
+/** A kept cost beside given ones, which are decimals. */
+const asGiven = (e: Entry | undefined): Given | undefined => e && { ...e, ...("cost" in e && e.cost !== undefined ? { cost: toDecimal(e.cost) } : {}) };
+
+export function makeVehicle(i: Given, was: Vehicle | undefined, id: string, at: number, currency: string): Vehicle {
+  const x = over(was as Given | undefined, i);
+  const name = named(x.name, "Give it a name, like Swift or Activa.");
+  const kind = x.kind ?? "car", distance = x.distance ?? "km", fuel = x.fuel ?? "l", code = typeof x.currency === "string" ? x.currency.toUpperCase() : currency;
+  if (!oneOf(KINDS, kind)) throw problem("Say whether it is a car, a scooter or a bike.");
+  if (!oneOf(DISTANCES, distance)) throw problem("Distances are in km or in mi (miles).");
+  if (!oneOf(FUELS, fuel)) throw problem("Fuel is in l (litres), gal (gallons), kg or kwh.");
+  if (!isCurrency(code)) throw problem("Give the currency as its three letters, like INR.");
+  return { v: 1, id: was?.id ?? id, name, kind, distance, fuel, currency: code, at: was?.at ?? at };
+}
+export function makeFill(i: Given, was: Fill | undefined, id: string, at: number, today: string, v: Vehicle): Fill {
+  const x = over(asGiven(was), i);
+  if (!given(x.odometer)) throw problem("Give what the odometer shows, like 23410.");
+  const unit = FUEL_WORDS[v.fuel];
+  if (!isNumber(x.amount) || x.amount === 0) throw problem(`Give how much went in, in ${v.fuel === "l" || v.fuel === "gal" ? unit.many.toLowerCase() : unit.unit}, like 32.5.`);
+  return { v: 1, id: was?.id ?? id, day: dayOf(x.day ?? today, today, false), odometer: odometerOf(x.odometer), amount: x.amount, ...(given(x.cost) ? { cost: costOf(x.cost, v.currency) } : {}), full: x.full !== false, ...(x.missed === true ? { missed: true } : {}), at: was?.at ?? at };
+}
+export function makeWork(i: Given, was: Work | undefined, id: string, at: number, today: string, v: Vehicle): Work {
+  const x = over(asGiven(was), i), note = typeof x.note === "string" ? x.note.trim() : "";
+  if (note.length > NOTE_MAX) throw problem(`That note is too long. Use up to ${NOTE_MAX} letters.`);
+  return {
+    v: 1, id: was?.id ?? id, what: named(x.what, "Say what was done, like Service or Tyres."), day: dayOf(x.day ?? today, today, false),
+    ...(given(x.odometer) ? { odometer: odometerOf(x.odometer) } : {}), ...(given(x.cost) ? { cost: costOf(x.cost, v.currency) } : {}), ...(note ? { note } : {}), at: was?.at ?? at,
+  };
+}
+export function makePaper(i: Given, was: Paper | undefined, id: string, at: number, today: string): Paper {
+  const x = over(was as Given | undefined, i);
+  const what = named(x.what, "Say what runs out, like Insurance or Next service.");
+  if (!given(x.until) && !given(x.atOdometer)) throw problem("Give the last day, or what the odometer shows when it is due.");
+  return { v: 1, id: was?.id ?? id, what, ...(given(x.until) ? { until: dayOf(x.until, today, true) } : {}), ...(given(x.atOdometer) ? { atOdometer: odometerOf(x.atOdometer) } : {}), at: was?.at ?? at };
+}
+
+// ------------------------------------------------------------------ the odometer
+
+interface Reading { id: string; day: string; odometer: number }
+const readings = (fills: readonly Fill[], works: readonly Work[]): Reading[] =>
+  [...fills, ...works].flatMap((e) => (e.odometer === undefined ? [] : [{ id: e.id, day: e.day, odometer: e.odometer }]));
+
+/** The highest number written down, or nothing when there is none. */
+export function odometerNow(fills: readonly Fill[], works: readonly Work[]): number | undefined {
+  const all = readings(fills, works);
+  return all.length ? all.reduce((most, r) => Math.max(most, r.odometer), 0) : undefined;
+}
+
+/** An odometer only goes up: a number that does not fit between the days around it is a slip, and every figure would be wrong. */
+export function checkOdometer(e: { id: string; day: string; odometer?: number }, fills: readonly Fill[], works: readonly Work[], v: Vehicle, today: string): void {
+  if (e.odometer === undefined) return;
+  let before: Reading | undefined, after: Reading | undefined;
+  for (const r of readings(fills, works)) {
+    if (r.id === e.id) continue;
+    if (r.day < e.day && (!before || r.odometer > before.odometer)) before = r;
+    if (r.day > e.day && (!after || r.odometer < after.odometer)) after = r;
+  }
+  if (before && e.odometer < before.odometer) throw problem(`The odometer already showed ${distanceText(before.odometer, v)} on ${dateText(before.day, today)}. Check the number or the date.`);
+  if (after && e.odometer > after.odometer) throw problem(`The odometer showed only ${distanceText(after.odometer, v)} on ${dateText(after.day, today)}. Check the number or the date.`);
+}
+
+// ------------------------------------------------------------------ fuel
+
+const byDistance = (a: Fill, b: Fill): number => a.odometer - b.odometer || (a.day < b.day ? -1 : a.day > b.day ? 1 : a.at - b.at);
+
+export interface Figures { /** Distance for each litre, by the fill-up that ended the stretch. */ each: Map<string, number>; economy?: number; /** Thousandths for each km or mile. */ perDistance?: number }
+
+/**
+ * Only between two full tanks is it known what was used: everything put in after the first, up to and with the second.
+ * A fill-up that was not written down breaks the stretch it falls in, and a stretch with a cost left out says nothing about cost.
+ */
+export function figures(fills: readonly Fill[], currency: string): Figures {
+  const each = new Map<string, number>();
+  let from: Fill | undefined, used = 0, cost: number | undefined = 0;
+  let distance = 0, amount = 0, paidDistance = 0, paid = 0;
+  for (const f of [...fills].sort(byDistance)) {
+    if (f.missed) from = undefined;
+    used += f.amount;
+    cost = cost === undefined || f.cost === undefined ? undefined : cost + f.cost;
+    if (!f.full) continue;
+    if (from && f.odometer > from.odometer) {
+      const far = f.odometer - from.odometer;
+      each.set(f.id, far / used);
+      distance += far; amount += used;
+      if (cost !== undefined) { paidDistance += far; paid += cost; }
+    }
+    // From here the tank is full again, also when it was only topped up at the same number.
+    from = f; used = 0; cost = 0;
+  }
+  return { each, ...(amount > 0 ? { economy: distance / amount } : {}), ...(paidDistance > 0 ? { perDistance: rateOf(paid, paidDistance, currency) } : {}) };
+}
+
+// ------------------------------------------------------------------ what runs out
+
+export type DueState = "over" | "soon" | "later";
+export interface Due { state: DueState; text: string; days?: number; left?: number }
+
+/** "12 days left", "Today", "3 days ago", without a judgement; the date follows. */
+function daysText(days: number): string {
+  if (days === 0) return "Today";
+  if (days === 1) return "Tomorrow";
+  if (days === -1) return "Yesterday";
+  return days > 0 ? `${numberText(days)} days left` : `${numberText(-days)} days ago`;
+}
+const tidy = (n: number): number => Math.round(n * 1000) / 1000;
+
+export function dueOf(p: Paper, odometer: number | undefined, today: string, v: Vehicle): Due {
+  const days = p.until === undefined ? undefined : daysBetween(today, p.until);
+  const left = p.atOdometer === undefined || odometer === undefined ? undefined : tidy(p.atOdometer - odometer);
+  const over = (days !== undefined && days < 0) || (left !== undefined && left <= 0);
+  const soon = (days !== undefined && days <= SOON_DAYS) || (left !== undefined && left <= SOON_DISTANCE);
+  const parts = [
+    ...(days === undefined ? [] : [daysText(days), dateText(p.until as string, today)]),
+    ...(left === undefined ? [] : [left > 0 ? `${distanceText(left, v)} left` : left === 0 ? "Reached" : `${distanceText(-left, v)} ago`]),
+    ...(p.atOdometer === undefined ? [] : [`at ${distanceText(p.atOdometer, v)}`]),
+  ];
+  return { state: over ? "over" : soon ? "soon" : "later", text: parts.join(" · "), ...(days === undefined ? {} : { days }), ...(left === undefined ? {} : { left }) };
+}
+
+const STATES: readonly DueState[] = ["over", "soon", "later"];
+/** Next first: what is over, what is soon, the rest; by days in each, then what goes by the odometer alone. */
+export const compareDue = (a: { due: Due; what: string }, b: { due: Due; what: string }): number =>
+  STATES.indexOf(a.due.state) - STATES.indexOf(b.due.state)
+  || (a.due.days ?? Number.MAX_SAFE_INTEGER) - (b.due.days ?? Number.MAX_SAFE_INTEGER)
+  || (a.due.left ?? Number.MAX_SAFE_INTEGER) - (b.due.left ?? Number.MAX_SAFE_INTEGER)
+  || (a.what < b.what ? -1 : a.what > b.what ? 1 : 0);
+
+// ------------------------------------------------------------------ what the answers hold
+
+export interface VehicleRow { id: string; name: string; kind: Kind; distance: Distance; fuel: Fuel; currency: string }
+export interface FillRow { id: string; day: string; odometer: number; amount: number; cost?: number; full: boolean; missed: boolean; economy?: number; text: string }
+export interface WorkRow { id: string; what: string; day: string; odometer?: number; cost?: number; note?: string; text: string }
+export interface PaperRow { id: string; what: string; until?: string; atOdometer?: number; state: DueState; text: string }
+export interface Book { vehicle: VehicleRow; summary: string; odometer?: number; economy?: number; costPerDistance?: number; fills: FillRow[]; works: WorkRow[]; papers: PaperRow[] }
+
+export const rowOf = ({ id, name, kind, distance, fuel, currency }: Vehicle): VehicleRow => ({ id, name, kind, distance, fuel, currency });
+export const money = (cost: number, currency: string): string => plainMoney(cost, currency);
+const round = (n: number, by: number): number => Math.round(n * by) / by;
+const newest = (a: { day: string; at: number }, b: { day: string; at: number }): number => (a.day < b.day ? 1 : a.day > b.day ? -1 : b.at - a.at);
+
+export function paperRows(papers: readonly Paper[], odometer: number | undefined, today: string, v: Vehicle): PaperRow[] {
+  return papers.map((p) => ({ p, what: p.what, due: dueOf(p, odometer, today, v) })).sort(compareDue)
+    .map(({ p, due }) => ({ id: p.id, what: p.what, ...(p.until ? { until: p.until } : {}), ...(p.atOdometer === undefined ? {} : { atOdometer: p.atOdometer }), state: due.state, text: due.text }));
+}
+
+export function bookOf(v: Vehicle, fills: readonly Fill[], works: readonly Work[], papers: readonly Paper[], today: string): Book {
+  const { each, economy, perDistance } = figures(fills, v.currency), odometer = odometerNow(fills, works);
+  const known = [economy === undefined ? "" : economyText(economy, v), perDistance === undefined ? "" : `${money(perDistance, v.currency)} per ${v.distance === "km" ? "km" : "mile"}`, odometer === undefined ? "" : `odometer at ${distanceText(odometer, v)}`].filter(Boolean);
+  return {
+    vehicle: rowOf(v), summary: known.length ? `${v.name}: ${known.join(", ")}` : `${v.name}: nothing worked out yet`,
+    ...(odometer === undefined ? {} : { odometer }), ...(economy === undefined ? {} : { economy: round(economy, 100) }), ...(perDistance === undefined ? {} : { costPerDistance: toDecimal(perDistance) }),
+    fills: [...fills].sort((a, b) => newest(a, b) || byDistance(b, a)).map((f) => {
+      const e = each.get(f.id);
+      return {
+        id: f.id, day: f.day, odometer: f.odometer, amount: f.amount, ...(f.cost === undefined ? {} : { cost: toDecimal(f.cost) }), full: f.full, missed: !!f.missed, ...(e === undefined ? {} : { economy: round(e, 100) }),
+        text: [amountText(f.amount, v), f.cost === undefined ? "" : money(f.cost, v.currency), `at ${distanceText(f.odometer, v)}`, f.full ? "" : "not a full tank"].filter(Boolean).join(", "),
+      };
+    }),
+    works: [...works].sort(newest).map((w) => ({
+      id: w.id, what: w.what, day: w.day, ...(w.odometer === undefined ? {} : { odometer: w.odometer }), ...(w.cost === undefined ? {} : { cost: toDecimal(w.cost) }), ...(w.note ? { note: w.note } : {}),
+      text: [w.what, dateText(w.day, today), w.odometer === undefined ? "" : `at ${distanceText(w.odometer, v)}`, w.cost === undefined ? "" : money(w.cost, v.currency)].filter(Boolean).join(", "),
+    })),
+    papers: paperRows(papers, odometer, today, v),
+  };
+}
+
+const fold = (s: string): string => cleanText(s).toLowerCase();
+/** The one that was meant: by id, by name or part of it, or the only one there is. */
+export function findVehicle(all: readonly Vehicle[], which: unknown): Vehicle {
+  const [only] = all;
+  if (!only) throw problem("There is no vehicle yet. Add one first, with its name.", "not_found");
+  if (!isText(which)) {
+    if (all.length === 1) return only;
+    throw problem(`Say which one: ${all.map((v) => v.name).join(", ")}.`);
+  }
+  const want = fold(which), hits = [all.filter((v) => v.id === which), all.filter((v) => fold(v.name) === want), all.filter((v) => fold(v.name).includes(want))].find((h) => h.length) ?? [];
+  const [hit] = hits;
+  if (!hit) throw problem(`No vehicle is called “${cleanText(which)}”. There is ${all.map((v) => v.name).join(", ")}.`, "not_found");
+  if (hits.length > 1) throw problem(`Several fit: ${hits.map((v) => v.name).join(", ")}. Give the whole name.`);
+  return hit;
+}

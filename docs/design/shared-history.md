@@ -1,6 +1,6 @@
 # History and undo for what a team edits together
 
-Added 2026-12-24. Shared things in Mini are entries in a `mini.collab` room. A room keeps only the newest value of an entry, and a deletion leaves nothing behind, so one wrong paste or one Delete lost a teammate's work for good. `@mini/past` (`ui/past`) is the one small piece that apps use to keep what a write takes away. Shared notes in Notes were the first to have it; a shared group in Shared costs and a shared trip in Trips have it for what was deleted. It is on for everybody and has no Labs switch: it only ever adds a way back.
+Added 2026-12-24. Shared things in Mini are entries in a `mini.collab` room. A room keeps only the newest value of an entry, and a deletion leaves nothing behind, so one wrong paste or one Delete lost a teammate's work for good. `@mini/past` (`ui/past`) is the one small piece that apps use to keep what a write takes away. Shared notes in Notes were the first to have it; a shared group in Shared costs and a shared trip in Trips have it for what was deleted, and a team's table in Tables for its rows. A team's Board shows the same list, but there the Portal itself keeps the tasks. It is on for everybody and has no Labs switch: it only ever adds a way back.
 
 ## What people get in Notes
 
@@ -25,6 +25,21 @@ Added 2026-12-24. Shared things in Mini are entries in a `mini.collab` room. A r
 - Somebody's own packing list is theirs alone and stays out of this. A trip that is not shared keeps its Undo as before.
 - An Undo from before something was brought back does not take away what a teammate changed since. Suggested dates that go because the dates were set are not kept.
 - As in Shared costs, a deletion never waits for the copy, and what was kept goes when the sharing stops.
+
+## What people get in Board
+
+- **Recently deleted…** in a team board's More menu lists the tasks that anybody deleted in the last 30 days, with who deleted each one, the column it was in and how many comments it has. **Bring back** puts it on the board again for everyone, in its old place, with its comments, steps and links.
+- **Undo** now follows a deletion on a team's board too. Before, only a personal board had it, because a team's task was gone for good.
+- The person who made a task, or an admin of the workspace, can delete it for good from the list, after a second press. Somebody who may only look sees no list.
+- A bot that was at work on the task does not start again when the task comes back.
+- Tasks are rows in the Portal and not entries in a room, so the Portal keeps them itself (docs/PORTAL_API.md § Deleted tasks). A board on an older Portal has no list, and there the question before deleting is as before.
+
+## What people get in Tables
+
+- **Recently deleted…** in the More menu of a team's table lists the rows that anybody removed in the last 30 days: what the first one says, how many went with it, and who removed them. **Bring back** puts all of them where they were, for everyone. Rows removed together come back together; a very large removal is listed in a few parts.
+- The **Undo** of a removal stays as it was, for the person who pressed it while the table is open.
+- What somebody typed over in a cell is not kept, and neither is a row that said nothing.
+- As in Shared costs, a removal never waits for the copy. When the table is taken off, what was kept goes with it. Somebody who may only look has no list.
 
 ## How it is kept
 
@@ -53,6 +68,8 @@ past?.edited(id, before, after);          // after a write that changed somethin
 if (await past?.keep(id, value)) remove(); // before a deletion
 <DeletedShared … />                      // the "Recently deleted" list, from past.deleted(…)
 ```
+
+`DeletedShared` takes anything with `deleted`, `back` and `forget`, so an app whose things live elsewhere can show the same list, as Board does.
 
 Give it whole records that make sense on their own. Leave out what is written many times a minute (a position while dragging) and what must not outlive its deletion (a secret, somebody's address).
 

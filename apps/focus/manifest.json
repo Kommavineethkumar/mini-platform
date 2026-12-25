@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.focus",
   "name": "Focus",
-  "version": "0.29.0",
+  "version": "0.32.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -55,7 +55,7 @@
     {
       "id": "focus.session.start.v1",
       "title": "Start a focus block",
-      "description": "Starts a focus block with a name and a length in minutes, 25 when none is given. Refused while another block runs or is paused.",
+      "description": "Starts a focus block with a name and a length in minutes, 25 when none is given. Use this when the person wants to focus now. Refused while another block runs or is paused; for a rest, use focus.break.start.v1.",
       "input": {
         "type": "object",
         "properties": {
@@ -72,7 +72,8 @@
             "maximum": 180
           },
           "linkedHourId": {
-            "type": "string"
+            "type": "string",
+            "description": "The planned hour in Capital that the block is for, if there is one."
           },
           "category": {
             "type": "string",
@@ -80,18 +81,20 @@
             "description": "What it is counted under in Focus"
           },
           "expectedWorkspace": {
-            "type": "string"
+            "type": "string",
+            "description": "Leave out unless you were given it: the workspace that must still be active, or the action is refused."
           },
           "linkedTaskId": {
             "type": "string",
-            "description": "The Team board task the block is for, so Focus can offer to finish it afterwards. An id the board does not know is harmless."
+            "description": "The Board task the block is for, so Focus can offer to finish it afterwards. An id the board does not know is harmless."
           },
           "back": {
             "type": "object",
             "description": "From an app only: the view params that open the thing the block is about again in that app (docs/CONTRACT.md § 3.8), ids only"
           },
           "linkedNoteId": {
-            "type": "string"
+            "type": "string",
+            "description": "The note that the block is about, if there is one."
           }
         }
       },
@@ -179,6 +182,7 @@
         ]
       },
       "sideEffect": "local",
+      "card": { "undo": { "state": "undoable", "note": "You can stop it in Focus" } },
       "preview": {
         "kind": "text",
         "template": "Starts a private focus block, 25 minutes unless you give the minutes; refused while one is running"
@@ -188,12 +192,13 @@
     {
       "id": "focus.session.status.v1",
       "title": "Check on your focus block",
-      "description": "Says whether a focus block runs or is paused, what it is about, how much time is left and how many were finished today.",
+      "description": "Says whether a focus block runs or is paused, what it is about, how much time is left and how many were finished today. Use this when the person asks about the block that is on. For past days, use focus.session.digest.v1.",
       "input": {
         "type": "object",
         "properties": {
           "expectedWorkspace": {
-            "type": "string"
+            "type": "string",
+            "description": "Leave out unless you were given it: the workspace that must still be active, or the action is refused."
           }
         }
       },
@@ -295,16 +300,17 @@
     {
       "id": "focus.session.pause.v1",
       "title": "Pause your focus block",
-      "description": "Pauses the running focus block. The time that is left is kept.",
+      "description": "Pauses the running focus block and keeps the time that is left. Use this when the person is interrupted and will go on. To stop for good, use focus.session.complete.v1 or focus.session.cancel.v1.",
       "input": {
         "type": "object",
         "properties": {
           "expectedWorkspace": {
-            "type": "string"
+            "type": "string",
+            "description": "Leave out unless you were given it: the workspace that must still be active, or the action is refused."
           },
           "expectedTimer": {
             "type": "object",
-            "description": "The timer as you last saw it; the action refuses if it has changed since."
+            "description": "Leave out unless you must be sure: the block as you last read it. Refused if it has changed since."
           }
         }
       },
@@ -401,16 +407,17 @@
     {
       "id": "focus.session.resume.v1",
       "title": "Resume your focus block",
-      "description": "Goes on with the paused focus block, with the time that was left.",
+      "description": "Goes on with the paused focus block, with the time that was left. Use this when the person is back. To start a new one, use focus.session.start.v1.",
       "input": {
         "type": "object",
         "properties": {
           "expectedWorkspace": {
-            "type": "string"
+            "type": "string",
+            "description": "Leave out unless you were given it: the workspace that must still be active, or the action is refused."
           },
           "expectedTimer": {
             "type": "object",
-            "description": "The timer as you last saw it; the action refuses if it has changed since."
+            "description": "Leave out unless you must be sure: the block as you last read it. Refused if it has changed since."
           }
         }
       },
@@ -506,17 +513,18 @@
     },
     {
       "id": "focus.session.complete.v1",
-      "title": "Finish your focus block",
-      "description": "Ends the running or paused focus block as done, and counts it.",
+      "title": "Finish your focus block now",
+      "description": "Ends the running or paused focus block now and counts the minutes focused so far. Use this when the person is done early. To stop and count nothing, use focus.session.cancel.v1.",
       "input": {
         "type": "object",
         "properties": {
           "expectedWorkspace": {
-            "type": "string"
+            "type": "string",
+            "description": "Leave out unless you were given it: the workspace that must still be active, or the action is refused."
           },
           "expectedTimer": {
             "type": "object",
-            "description": "The timer as you last saw it; the action refuses if it has changed since."
+            "description": "Leave out unless you must be sure: the block as you last read it. Refused if it has changed since."
           }
         }
       },
@@ -598,16 +606,17 @@
     {
       "id": "focus.session.cancel.v1",
       "title": "Cancel your focus block",
-      "description": "Stops the running or paused focus block without counting it. focus.session.restore.v1 brings it back for 10 minutes.",
+      "description": "Stops the running or paused focus block and counts nothing. Use this when the block should not count. To keep the time focused so far, use focus.session.complete.v1. focus.session.restore.v1 brings it back for 10 minutes.",
       "input": {
         "type": "object",
         "properties": {
           "expectedWorkspace": {
-            "type": "string"
+            "type": "string",
+            "description": "Leave out unless you were given it: the workspace that must still be active, or the action is refused."
           },
           "expectedTimer": {
             "type": "object",
-            "description": "The timer as you last saw it; the action refuses if it has changed since."
+            "description": "Leave out unless you must be sure: the block as you last read it. Refused if it has changed since."
           }
         }
       },
@@ -709,11 +718,12 @@
         "type": "object",
         "properties": {
           "expectedWorkspace": {
-            "type": "string"
+            "type": "string",
+            "description": "Leave out unless you were given it: the workspace that must still be active, or the action is refused."
           },
           "expectedTimer": {
             "type": "object",
-            "description": "The timer as you last saw it; the action refuses if it has changed since."
+            "description": "Leave out unless you must be sure: the block as you last read it. Refused if it has changed since."
           },
           "status": {
             "type": "string",
@@ -818,7 +828,7 @@
     {
       "id": "focus.session.extend.v1",
       "title": "Add time to a focus block, or end it sooner",
-      "description": "Gives the running or paused focus block more minutes: 5 when no number is given. With endsAt instead, a running block ends at that time, sooner or later than it would have. A block is at most 180 minutes long.",
+      "description": "Gives the running or paused focus block more minutes: 5 when no number is given. With endsAt instead, a running block ends at that time, sooner or later. Use this when the person needs more or less time. A block is at most 180 minutes long.",
       "input": {
         "type": "object",
         "properties": {
@@ -831,11 +841,12 @@
             "description": "The time a running block should end instead, as a date and time like 2026-12-24T10:55:00Z. Leave the minutes out."
           },
           "expectedWorkspace": {
-            "type": "string"
+            "type": "string",
+            "description": "Leave out unless you were given it: the workspace that must still be active, or the action is refused."
           },
           "expectedTimer": {
             "type": "object",
-            "description": "The timer as you last saw it; the action refuses if it has changed since."
+            "description": "Leave out unless you must be sure: the block as you last read it. Refused if it has changed since."
           }
         }
       },
@@ -931,8 +942,8 @@
     },
     {
       "id": "focus.session.rename.v1",
-      "title": "Say what a focus block is about",
-      "description": "Changes the name of the running or paused focus block. Its time, its length and its linked task stay as they are.",
+      "title": "Rename your focus block",
+      "description": "Changes what the running or paused focus block is about. Its time, length and linked task stay as they are. Use this when the person says they are working on something else.",
       "input": {
         "type": "object",
         "properties": {
@@ -941,11 +952,12 @@
             "description": "What the block is about, on one line."
           },
           "expectedWorkspace": {
-            "type": "string"
+            "type": "string",
+            "description": "Leave out unless you were given it: the workspace that must still be active, or the action is refused."
           },
           "expectedTimer": {
             "type": "object",
-            "description": "The timer as you last saw it; the action refuses if it has changed since."
+            "description": "Leave out unless you must be sure: the block as you last read it. Refused if it has changed since."
           }
         },
         "required": [
@@ -1041,18 +1053,21 @@
     {
       "id": "focus.session.alarm.v1",
       "title": "End a focus block whose time is up",
-      "description": "Scheduled wake-up that completes a focus block whose time has run out, or says that a break is over. Safe to run more than once.",
+      "description": "For Mini itself: the timer that ends a focus block whose time is up, or says that a break is over. To end a block, use focus.session.complete.v1; to end a break, use focus.break.end.v1.",
       "input": {
         "type": "object",
         "properties": {
           "startedAt": {
-            "type": "string"
+            "type": "string",
+            "description": "When the block that the timer is for began."
           },
           "endsAt": {
-            "type": "string"
+            "type": "string",
+            "description": "When that block should end."
           },
           "breakUntil": {
-            "type": "number"
+            "type": "number",
+            "description": "When the break is over, in milliseconds since 1970."
           }
         }
       },
@@ -1066,7 +1081,7 @@
     {
       "id": "focus.together.times.v1",
       "title": "Keep my times to focus together",
-      "description": "Focus hands over the times to focus together that the person said they are in for, so that the island can say when one begins. Nothing starts by itself.",
+      "description": "For Mini itself: Focus hands over the times to focus together that the person said they are in for, so that Mini can say when one begins. Nothing starts by itself. To start a block now, use focus.session.start.v1.",
       "input": {
         "type": "object",
         "properties": {
@@ -1093,14 +1108,16 @@
                 "start",
                 "end"
               ]
-            }
+            },
+            "description": "The planned times: start and end in milliseconds since 1970, what it is for, and how many others are in."
           },
           "place": {
             "type": "string",
             "description": "The team or project they were planned in."
           },
           "expectedWorkspace": {
-            "type": "string"
+            "type": "string",
+            "description": "Leave out unless you were given it: the workspace that must still be active, or the action is refused."
           }
         },
         "required": [
@@ -1121,7 +1138,7 @@
     {
       "id": "focus.together.due.v1",
       "title": "Say that a time to focus together begins",
-      "description": "Scheduled wake-up that says in the island that a planned time begins, with Start on it. Safe to run more than once.",
+      "description": "For Mini itself: the timer that says a planned time to focus together begins. To start a block now, use focus.session.start.v1.",
       "input": {
         "type": "object",
         "properties": {}
@@ -1140,7 +1157,7 @@
     {
       "id": "focus.together.start.v1",
       "title": "Start the planned focus time",
-      "description": "Start your own block for a time to focus together that has begun and that you said you are in for. It ends when everyone's does.",
+      "description": "For Mini itself: the Start button on a time to focus together that has begun and that the person is in for. The block ends when everyone's does. To start any other block, use focus.session.start.v1.",
       "input": {
         "type": "object",
         "properties": {
@@ -1149,7 +1166,8 @@
             "description": "When the time began, in milliseconds since 1970."
           },
           "expectedWorkspace": {
-            "type": "string"
+            "type": "string",
+            "description": "Leave out unless you were given it: the workspace that must still be active, or the action is refused."
           }
         },
         "required": [
@@ -1169,15 +1187,15 @@
     },
     {
       "id": "focus.session.digest.v1",
-      "title": "Sum up your focus blocks",
-      "description": "Summary view: totals, focused minutes per day, categories and streak over the last days, built from the same records as focus.digest.list.v1. `text` says it in words, without what a block was about.",
+      "title": "Sum up your focus totals",
+      "description": "Adds up the finished focus blocks of the last days: blocks and minutes in all, for each day and category, and the streak. Use this when the person asks how much they focused. For the blocks one by one, use focus.digest.list.v1.",
       "input": {
         "type": "object",
         "properties": {
           "days": {
             "type": "integer",
             "title": "How many days",
-            "description": "How many days back to add up",
+            "description": "How many days to add up, today included. 7 when left out.",
             "minimum": 1,
             "maximum": 90
           },
@@ -1187,7 +1205,8 @@
             "description": "Only read: a block whose time is up is not ended and counted first."
           },
           "expectedWorkspace": {
-            "type": "string"
+            "type": "string",
+            "description": "Leave out unless you were given it: the workspace that must still be active, or the action is refused."
           }
         }
       },
@@ -1215,8 +1234,8 @@
     },
     {
       "id": "focus.digest.list.v1",
-      "title": "List finished focus blocks",
-      "description": "Per-session records of completed focus blocks (title, category, links, planned and focused minutes, one-line summary), newest first. Cancelled sessions are not included.",
+      "title": "List finished blocks",
+      "description": "Lists finished focus blocks one by one, newest first, with the name, category, links and the minutes planned and focused. Cancelled blocks are not in it. Use this when the person asks what they focused on. For sums, use focus.session.digest.v1.",
       "input": {
         "type": "object",
         "properties": {
@@ -1233,7 +1252,8 @@
             "description": "Most records to return (default 20). Focus keeps the latest 200."
           },
           "expectedWorkspace": {
-            "type": "string"
+            "type": "string",
+            "description": "Leave out unless you were given it: the workspace that must still be active, or the action is refused."
           }
         }
       },
@@ -1254,7 +1274,7 @@
     {
       "id": "focus.task.time.v1",
       "title": "Read the time focused on a task",
-      "description": "How many minutes of finished focus blocks were for one Board task, and when the last of them ended, from the blocks kept on this device. With since when older blocks are no longer kept. Answered only to Board and to the person.",
+      "description": "For Mini itself: tells Board how many minutes of finished focus blocks were for one task, and when the last one ended. It answers only Board and the person. To find blocks and their linked tasks, use focus.digest.list.v1.",
       "input": {
         "type": "object",
         "properties": {
@@ -1263,7 +1283,8 @@
             "description": "The task's id on Board."
           },
           "expectedWorkspace": {
-            "type": "string"
+            "type": "string",
+            "description": "Leave out unless you were given it: the workspace that must still be active, or the action is refused."
           }
         },
         "required": [
@@ -1294,13 +1315,14 @@
     },
     {
       "id": "focus.presets.list.v1",
-      "title": "List focus presets",
-      "description": "The lengths offered when a focus block begins, each with a name.",
+      "title": "List your block lengths",
+      "description": "Lists the lengths offered when a focus block begins, each with a name. Use this to see them, and always before focus.presets.save.v1, which replaces the whole list.",
       "input": {
         "type": "object",
         "properties": {
           "expectedWorkspace": {
-            "type": "string"
+            "type": "string",
+            "description": "Leave out unless you were given it: the workspace that must still be active, or the action is refused."
           }
         }
       },
@@ -1335,26 +1357,60 @@
     },
     {
       "id": "focus.presets.save.v1",
-      "title": "Save focus presets",
-      "description": "Replaces the lengths offered when a focus block begins.",
+      "title": "Replace your block lengths",
+      "description": "Replaces the whole list of lengths offered when a focus block begins. Use this when the person wants to add, change or remove a length: read focus.presets.list.v1 first and send every length they keep. For one block of another length, use focus.session.start.v1.",
       "input": {
         "type": "object",
         "properties": {
           "presets": {
             "type": "array",
             "items": {
-              "type": "object"
-            }
+              "type": "object",
+              "properties": {
+                "title": {
+                  "type": "string",
+                  "description": "The name shown for this length, such as Deep block."
+                },
+                "minutes": {
+                  "type": "integer",
+                  "minimum": 15,
+                  "maximum": 180,
+                  "description": "How long it is, in minutes."
+                }
+              },
+              "required": [
+                "title",
+                "minutes"
+              ]
+            },
+            "description": "The whole new list, in the order to show it. A length that is not in it is gone."
           },
           "expectedPresets": {
             "type": "array",
-            "description": "The saved preset list reviewed before replacing it.",
+            "description": "The list as you read it before the change. Refused if it has changed since.",
             "items": {
-              "type": "object"
+              "type": "object",
+              "properties": {
+                "title": {
+                  "type": "string",
+                  "description": "The name shown for this length, such as Deep block."
+                },
+                "minutes": {
+                  "type": "integer",
+                  "minimum": 15,
+                  "maximum": 180,
+                  "description": "How long it is, in minutes."
+                }
+              },
+              "required": [
+                "title",
+                "minutes"
+              ]
             }
           },
           "expectedWorkspace": {
-            "type": "string"
+            "type": "string",
+            "description": "Leave out unless you were given it: the workspace that must still be active, or the action is refused."
           }
         },
         "required": [
@@ -1371,12 +1427,13 @@
     {
       "id": "focus.widget.active.v1",
       "title": "Show your focus block in a widget",
-      "description": "Manage your private focus blocks.",
+      "description": "For Mini itself: the focus block, its lengths and this week's days for the Focus widget. To read the block, use focus.session.status.v1.",
       "input": {
         "type": "object",
         "properties": {
           "expectedWorkspace": {
-            "type": "string"
+            "type": "string",
+            "description": "Leave out unless you were given it: the workspace that must still be active, or the action is refused."
           }
         }
       },
@@ -1389,8 +1446,8 @@
     },
     {
       "id": "focus.launcher.timer.v1",
-      "title": "Show the focus timer in the launcher",
-      "description": "The focus block as a screen of Mini's launcher. To read it, use focus.session.status.v1.",
+      "title": "Show the focus timer in the command bar",
+      "description": "For Mini itself: the focus block as a screen of Mini's command bar. To read it, use focus.session.status.v1.",
       "input": {
         "type": "object",
         "properties": {}
@@ -1412,12 +1469,13 @@
     {
       "id": "focus.sites.now.v1",
       "title": "Read which sites wait now",
-      "description": "Tells Mini's Browser which of the sites you chose wait while your focus block runs, until when, and what the block is about. It answers only the Browser and you, never an agent or another app.",
+      "description": "For Mini itself: tells Mini's Browser which of the sites the person chose wait while a focus block runs, until when, and what the block is about. It answers only the Browser and the person, never an agent or another app. To read the block, use focus.session.status.v1.",
       "input": {
         "type": "object",
         "properties": {
           "expectedWorkspace": {
-            "type": "string"
+            "type": "string",
+            "description": "Leave out unless you were given it: the workspace that must still be active, or the action is refused."
           }
         }
       },
@@ -1435,7 +1493,7 @@
     {
       "id": "focus.sites.keep.v1",
       "title": "Keep a page for later",
-      "description": "Mini's Browser hands over the address and title of a page that waited during your focus block, or takes it back once you opened it. Focus keeps them on this device for a day at most. It takes them only from the Browser, never from an agent or another app.",
+      "description": "For Mini itself: Mini's Browser hands over a page that waited during a focus block, or takes it back once it was opened. Kept on this device for a day at most, taken only from the Browser and never from an agent or another app. To read the block, use focus.session.status.v1.",
       "input": {
         "type": "object",
         "properties": {
@@ -1444,17 +1502,20 @@
             "description": "One time you reached for a page."
           },
           "url": {
-            "type": "string"
+            "type": "string",
+            "description": "The address of the page that waited."
           },
           "title": {
-            "type": "string"
+            "type": "string",
+            "description": "The title of that page."
           },
           "opened": {
             "type": "boolean",
             "description": "You opened it after all, so it is no longer kept."
           },
           "expectedWorkspace": {
-            "type": "string"
+            "type": "string",
+            "description": "Leave out unless you were given it: the workspace that must still be active, or the action is refused."
           }
         },
         "required": [
@@ -1475,7 +1536,7 @@
     {
       "id": "focus.widget.lengths.v1",
       "title": "List the lengths a widget can start",
-      "description": "The person's own block lengths, to choose one from for the Focus widget. For other uses, use focus.presets.list.v1.",
+      "description": "For Mini itself: the person's own block lengths, to choose one from for the Focus widget. For other uses, use focus.presets.list.v1.",
       "input": {
         "type": "object",
         "properties": {}
@@ -1497,7 +1558,7 @@
     {
       "id": "focus.widget.abouts.v1",
       "title": "List what a widget can start a block for",
-      "description": "What the person's last blocks were for, to choose one from for the Focus widget.",
+      "description": "For Mini itself: what the person's last blocks were for, to choose one from for the Focus widget. For other uses, use focus.digest.list.v1.",
       "input": {
         "type": "object",
         "properties": {}
@@ -1519,17 +1580,19 @@
     {
       "id": "focus.break.start.v1",
       "title": "Take a break",
-      "description": "Starts a break of 1 to 60 minutes (5 when no number is given). Mini shows the time left and says when it is over. Refused while a focus block is on.",
+      "description": "Starts a break of 1 to 60 minutes, 5 when no number is given. Mini shows the time left and says when it is over. Use this when the person wants a rest. Refused while a focus block runs or is paused; to rest inside one, use focus.session.pause.v1.",
       "input": {
         "type": "object",
         "properties": {
           "minutes": {
             "type": "integer",
             "minimum": 1,
-            "maximum": 60
+            "maximum": 60,
+            "description": "How long the break lasts, in minutes."
           },
           "expectedWorkspace": {
-            "type": "string"
+            "type": "string",
+            "description": "Leave out unless you were given it: the workspace that must still be active, or the action is refused."
           }
         }
       },
@@ -1554,13 +1617,14 @@
     },
     {
       "id": "focus.break.end.v1",
-      "title": "End the break",
-      "description": "Ends the break that is on. Does nothing when there is none.",
+      "title": "End your break",
+      "description": "Ends the break that is on, and does nothing when there is none. Use this when the person is back. To start working, use focus.session.start.v1 after it.",
       "input": {
         "type": "object",
         "properties": {
           "expectedWorkspace": {
-            "type": "string"
+            "type": "string",
+            "description": "Leave out unless you were given it: the workspace that must still be active, or the action is refused."
           }
         }
       },
@@ -1690,34 +1754,49 @@
         "dashboard"
       ],
       "preview": {
-        "kind": "progress",
+        "kind": "metric",
         "title": "Focus",
-        "subtitle": "12 min left",
-        "progress": {
-          "value": 13,
-          "max": 25,
-          "label": "12 min left"
+        "value": 50,
+        "unit": "min",
+        "caption": "focused today",
+        "days": {
+          "text": "4 h 40 min in 7 days, usually about 3 h 30 min",
+          "from": "2026-12-18",
+          "bars": [
+            50,
+            0,
+            25,
+            75,
+            25,
+            55,
+            50
+          ],
+          "values": [
+            "50 min",
+            "0 min",
+            "25 min",
+            "1 h 15 min",
+            "25 min",
+            "55 min",
+            "50 min"
+          ]
         },
         "actions": [
           {
-            "id": "focus.session.pause.v1",
-            "label": "Pause",
-            "icon": "pause"
+            "id": "focus.session.start.v1",
+            "label": "Start 25 min",
+            "icon": "play"
           },
           {
-            "id": "focus.session.extend.v1",
-            "label": "Add 5 min"
-          },
-          {
-            "id": "focus.session.complete.v1",
-            "label": "Finish"
+            "id": "focus.session.start.v1",
+            "label": "Start 50 min"
           }
         ],
         "glance": {
-          "text": "12 min left",
+          "text": "50 min today",
           "icon": "clock"
         },
-        "markdown": "Focus · 12m left"
+        "markdown": "Focus · Idle"
       },
       "privacy": "private",
       "options": [
@@ -1753,56 +1832,56 @@
       "key": "labsFocusTasks",
       "type": "boolean",
       "title": "Labs: Start from your tasks",
-      "description": "Before a focus block starts, lists your own open tasks from the Team board under the Start button: past their date or due within a week first, then those under way. Pressing one puts its title in the intention; you still press Start. When a block that came from a task completes, Open task opens it on the board and Mark done on Board moves it to the done column, only when you press it. The list itself only reads the board; without Team board nothing is asked or shown. Off by default; also in Settings › Labs.",
+      "description": "Before a focus block starts, lists your own open tasks from Board under the Start button: past their date or due within a week first, then those under way. Pressing one puts its title in the intention; you still press Start. When a block that came from a task completes, Open task opens it on the board and Mark done in Board moves it to the done column, only when you press it. The list itself only reads the board; without Board nothing is asked or shown. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsParkThought",
       "type": "boolean",
       "title": "Labs: Park a thought",
-      "description": "While a focus block runs or is paused, a small field under the timer takes a line you want out of your head and shows only how many wait. Once the block ends, the lines are listed: make one a task on the Team board (assigned to you) or keep it as a note when those apps are installed, copy it, or clear it with an undo. Up to 50 lines of 300 characters, kept on this device for each workspace. Notes that teammates left you and you keep for later are listed there with this off too. Off by default; also in Settings › Labs.",
+      "description": "While a focus block runs or is paused, a small field under the timer takes a line you want out of your head and shows only how many wait. Once the block ends, the lines are listed: make one a task in Board (assigned to you) or keep it as a note when those apps are installed, copy it, or clear it with an undo. Up to 50 lines of 300 characters, kept on this device for each workspace. Notes that teammates left you and you keep for later are listed there with this off too. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsBestHours",
       "type": "boolean",
       "title": "Labs: When you focus best",
-      "description": "Under your recent blocks, a small picture of your finished focus blocks from the last 60 days (at most the latest 100), added up by hour of the day and by day of the week, with a plain sentence and the numbers. It shows when your blocks ran, not how well they went, and goes by when each one started, so a paused block may have run later than shown. It needs 8 blocks on 4 days, is worked out on this device and is shared with no one. Off by default; also in Settings › Labs.",
+      "description": "Under your recent blocks, a small picture of your finished focus blocks from the last 60 days (at most the latest 100), added up by hour of the day and by day of the week, with a plain sentence and the numbers. It shows when your blocks ran, not how well they went, and goes by when each one started, so a paused block may have run later than shown. It needs 8 blocks on 4 days, is worked out on this device and is shared with no one. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsNextStep",
       "type": "boolean",
       "title": "Labs: Leave yourself a next step",
-      "description": "When a focus block ends, one optional line asks what comes next. It is kept with that block's title and offered as a single card the next time you open Focus or set up the same title: Start with this puts it in the intention (you still press Start), Done with it clears it, with an undo. A step also goes once a block started with it completes, when a newer one is left for the same title, or after 14 days. Up to 20 steps of 200 characters, kept on this device for each workspace. Off by default; also in Settings › Labs.",
+      "description": "When a focus block ends, one optional line asks what comes next. It is kept with that block's title and offered as a single card the next time you open Focus or set up the same title: Start with this puts it in the intention (you still press Start), Done with it clears it, with an undo. A step also goes once a block started with it completes, when a newer one is left for the same title, or after 14 days. Up to 20 steps of 200 characters, kept on this device for each workspace. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsBlockPlan",
       "type": "boolean",
       "title": "Labs: Plan a few blocks",
-      "description": "Plan a few blocks, under the Start button, lines up two to five focus blocks: give each an intention and a length (or pick one of your tasks when that lab is on), move or remove them, and see when each would start and end with 5 minute breaks between. You start the first; when a block ends, a break and then Start next are offered, and nothing starts by itself. While a block runs, the times of the rest follow it. The plan is for today only: it is kept on this device for each workspace and clears at midnight or when its last block is done. Off by default; also in Settings › Labs.",
+      "description": "Plan a few blocks, under the Start button, lines up two to five focus blocks: give each an intention and a length (or pick one of your tasks when that lab is on), move or remove them, and see when each would start and end with 5 minute breaks between. You start the first; when a block ends, a break and then Start next are offered, and nothing starts by itself. While a block runs, the times of the rest follow it. The plan is for today only: it is kept on this device for each workspace and clears at midnight or when its last block is done. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsPlannedNext",
       "type": "boolean",
       "title": "Labs: Start what you planned",
-      "description": "Before a focus block starts, one card shows what your plan for today says is now or next: a time block from Schedule, else the first open task you picked for today on the Team board. Start begins a block with its title and length, and one for a time block that is on now ends with it, between 10 and 180 minutes and sooner when something else on your schedule starts before that. The next event stands in the same card. After a block for to-dos from your notes, each can be ticked in its note with one press, with an undo, or opened there. Up to three more wait under Later today, Not now puts it aside for the day with an undo, and nothing starts by itself. Without Schedule and Team board nothing is shown. Off by default; also in Settings › Labs.",
+      "description": "Before a focus block starts, one card shows what your plan for today says is now or next: a time block from Schedule, else the first open task you picked for today in Board. Start begins a block with its title and length, and one for a time block that is on now ends with it, between 10 and 180 minutes and sooner when something else on your schedule starts before that. The next event stands in the same card. After a block for to-dos from your notes, each can be ticked in its note with one press, with an undo, or opened there. Up to three more wait under Later today, Not now puts it aside for the day with an undo, and nothing starts by itself. Without Schedule and Board nothing is shown. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsQuietDial",
       "type": "boolean",
       "title": "Labs: A calmer timer",
-      "description": "While a focus block runs, a small menu under the dial chooses what it shows: the full clock, minutes only, or the ring with no numbers. The window title follows the choice, and without seconds the dial moves every 15 seconds. The exact time is there when you point at the dial, reach it with the keyboard or press it; a screen reader always gets the minutes left. The last minute, a pause and the end are said in words. The block is timed the same, and the choice is kept on this device for each workspace. Off by default; also in Settings › Labs.",
+      "description": "While a focus block runs, a small menu under the dial chooses what it shows: the full clock, minutes only, or the ring with no numbers. The window title follows the choice, and without seconds the dial moves every 15 seconds. The exact time is there when you point at the dial, reach it with the keyboard or press it; a screen reader always gets the minutes left. The last minute, a pause and the end are said in words. The block is timed the same, and the choice is kept on this device for each workspace. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsFocusGoal",
       "type": "boolean",
       "title": "Labs: A focus goal for the week",
-      "description": "Set how many hours you want to focus this week, starting from what you averaged in your last weeks, and hours for up to three things if you like: a task, a title or a category you focused on lately. One quiet line under the timer then says how much is done and what it takes from here over the working days that are left (your own from Schedule when you set them there, else Monday to Friday). Pressing it opens the week by day, each thing with its share, and Edit goal. Finished blocks count, by the minutes really focused, never the pauses, and a week that falls short is not mentioned. The goal is kept on this device for each workspace and nobody else sees it. Off by default; also in Settings › Labs.",
+      "description": "Set how many hours you want to focus this week, starting from what you averaged in your last weeks, and hours for up to three things if you like: a task, a title or a category you focused on lately. One quiet line under the timer then says how much is done and what it takes from here over the working days that are left (your own from Schedule when you set them there, else Monday to Friday). Pressing it opens the week by day, each thing with its share, and Edit goal. Finished blocks count, by the minutes really focused, never the pauses, and a week that falls short is not mentioned. The goal is kept on this device for each workspace and nobody else sees it. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     }
   ]

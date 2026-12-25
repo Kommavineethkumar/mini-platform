@@ -8,7 +8,7 @@ import { act } from "preact/test-utils";
 type Opts = { context: { workspace: string }; onPending?: (id: string) => void; onAllowed?: () => void };
 const m = vi.hoisted(() => ({
   ctx: { workspace: "local:ws_1" } as Record<string, unknown>,
-  actions: ["teamboard.task.create.v1"] as string[], cbs: {} as Record<string, Set<(v: unknown) => void>>,
+  look: false, actions: ["teamboard.task.create.v1"] as string[], cbs: {} as Record<string, Set<(v: unknown) => void>>,
   view: { params: { noteId: "n_1" } as Record<string, unknown>, slot: "pane" },
   kv: new Map<string, unknown>(), tasks: [] as { id: string; title: string; columnId: string; column: string; assignee?: string }[],
   create: vi.fn(), openView: vi.fn(), calls: [] as { action: string; opts: Opts }[],
@@ -17,7 +17,7 @@ const m = vi.hoisted(() => ({
 vi.mock("../src/api", () => ({ api: m.api, explain: (e: unknown) => String((e as Error)?.message ?? e) }));
 vi.mock("@mini/sdk", () => ({
   mini: {
-    get context() { return m.ctx; }, settings: {}, view: m.view,
+    collab: { teamScope: () => ({ capabilities: { canWrite: !m.look } }) }, get context() { return m.ctx; }, settings: {}, view: m.view,
     on: (name: string, cb: (v: unknown) => void) => { m.cbs[name] ??= new Set(); const set = m.cbs[name]; set.add(cb); return () => set.delete(cb); },
     handle: () => () => {}, sidebar: { on: () => () => {} }, ui: { setTitle: vi.fn(), toast: vi.fn(), toastError: vi.fn(), openView: m.openView },
     cap: async () => ({ actions: m.actions.map((id) => ({ id })) }),
@@ -57,7 +57,7 @@ const open = async () => { await more(); await press(menuRow("Add to-dos to Boar
 const type = async (el: HTMLInputElement | undefined, v: string) => { if (!el) throw new Error("no field"); el.value = v; await act(async () => { el.dispatchEvent(new Event("input", { bubbles: true })); }); await tick(); };
 
 beforeEach(() => {
-  vi.clearAllMocks(); m.view.params = { noteId: "n_1" }; m.ctx = { workspace: "local:ws_1" }; m.actions = ["teamboard.task.create.v1"]; m.kv.clear(); m.tasks = []; m.calls = [];
+  vi.clearAllMocks(); m.look = false; m.view.params = { noteId: "n_1" }; m.ctx = { workspace: "local:ws_1" }; m.actions = ["teamboard.task.create.v1"]; m.kv.clear(); m.tasks = []; m.calls = [];
   m.api.list.mockImplementation(async () => [note()]); m.api.get.mockImplementation(async () => note());
   m.api.update.mockImplementation(async (_id: string, patch: { text: string }) => { stored = patch.text; return note(); });
   m.create.mockImplementation(async (input: { title: string }) => { const id = `tsk_${m.tasks.length + 1}`; m.tasks.push({ id, title: input.title, columnId: "todo", column: "To do" }); return { status: "ok", output: { task: { id } }, invocation: "i" }; });
@@ -65,10 +65,16 @@ beforeEach(() => {
 afterEach(() => { render(null, host); });
 
 describe("the way in", () => {
-  it("is in More only with Board and an open to-do, in place of Open Team board, within the menu's budget", async () => {
+  it("is not there for somebody who may only look at the team's Board", async () => {
+    m.look = true;
+    await start(); await more();
+    expect(menuRow("Add to-dos to Board…")).toBeUndefined();
+  });
+
+  it("is in More only with Board and an open to-do, in place of Open Board, within the menu's budget", async () => {
     await start(); await more();
     expect(menuRow("Add to-dos to Board…")).toBeTruthy();
-    expect(menuRow("Open Team board")).toBeUndefined();
+    expect(menuRow("Open Board")).toBeUndefined();
     expect(document.querySelectorAll('[role="menuitem"]').length).toBeLessThanOrEqual(10);
     await more();
     m.actions = [];
@@ -77,7 +83,7 @@ describe("the way in", () => {
     expect(menuRow("Add to-dos to Board…")).toBeUndefined();
     // The note itself can still go on a task, so the row that only opens the board is not needed either.
     expect(menuRow("Add to a task…")).toBeTruthy();
-    expect(menuRow("Open Team board")).toBeUndefined();
+    expect(menuRow("Open Board")).toBeUndefined();
   });
   it("is not there for a note with nothing open", async () => {
     await start("# Done\n- [x] Order lunch"); await more();
@@ -143,6 +149,21 @@ describe("a personal workspace", () => {
     await press(button("Open “Book the big room” on Board"));
     expect(m.openView).toHaveBeenCalledWith({ app: "dev.mini.teamboard", view: "main", params: { task: "tsk_2" } });
   });
+  it("is offered beside the count of open to-dos, until each of them is on Board, and gives the keyboard back", async () => {
+    const bar = () => [...host.querySelectorAll<HTMLButtonElement>(".collaboration button")], add = () => bar().find((b) => b.textContent === "Add to Board…");
+    await start();
+    expect(bar().map((b) => b.textContent).slice(0, 2)).toEqual(["Give to the Agent", "Add to Board…"]);
+    await press(add());
+    expect(titles()).toHaveLength(2);
+    await press(sheet()?.querySelector('[aria-label="Close"]'));
+    await act(async () => { await new Promise((r) => setTimeout(r, 5)); });
+    expect(document.activeElement).toBe(add());
+    // Without Board there is no way in, and a title can still be copied.
+    render(null, host); m.actions = [];
+    await start();
+    expect(add()).toBeUndefined();
+  });
+
   it("a double press adds once; an unticked line stays out", async () => {
     await start(); await open();
     await press([...(sheet()?.querySelectorAll('input[type="checkbox"]') ?? [])][0]);

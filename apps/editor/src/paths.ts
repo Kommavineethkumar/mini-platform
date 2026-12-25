@@ -73,7 +73,7 @@ export function fileUrlPath(url: unknown): string | null {
   const host = rest.slice(0, slash);
   if (host && host.toLowerCase() !== "localhost") return null; // a file on another machine
   let path: string;
-  try { path = decodeURIComponent(rest.slice(slash).split(/[?#]/)[0]!); } catch { return null; }
+  try { path = decodeURIComponent(rest.slice(slash).split(/[?#]/)[0]); } catch { return null; }
   if (/^\/[a-zA-Z]:\//.test(path)) path = path.slice(1); // file:///C:/x on Windows
   return path.includes("\0") ? null : path;
 }

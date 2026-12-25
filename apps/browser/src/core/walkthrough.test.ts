@@ -1,12 +1,19 @@
 import { describe, expect, it } from "vitest";
 import {
-  WALKTHROUGH_LIMITS, followPhase, followReducer as r, followTarget, followerSignal, initialFollow, landingProblem, parseFollowerSignal, shareableUrl, stepFrom, stepTab,
+  WALKTHROUGH_LIMITS, followPhase, followReducer as r, followTarget, followerSignal, initialFollow, landingProblem, parseFollowerSignal, personLabel, shareableUrl, stepFrom, stepTab,
   walkthroughProblem, type FollowState, type WalkthroughStep,
 } from "./walkthrough";
 
 const tab = (url: string, extra: Partial<{ title: string; private: boolean }> = {}) => ({ url, title: "Docs", private: false, ...extra });
 const step = (seq: number, url = `https://site.test/${seq}`): WalkthroughStep => ({ seq, url, title: `Page ${seq}`, at: 1000 + seq });
 const invited = (): FollowState => r(initialFollow(), { type: "access", guests: [{ id: "u_bob", name: "Bob" }], self: "u_bob" });
+
+describe("a person's words in a list", () => {
+  it("tells people with one name apart by a number, and never shows an id", () => {
+    const list = [{ id: "u-one", name: "Sam" }, { id: "u-kim", name: "Kim" }, { id: "u-two", name: "Sam" }, { id: "u-none", name: "" }];
+    expect(list.map((p) => personLabel(list, p))).toEqual(["Sam (1)", "Kim", "Sam (2)", "Unnamed teammate"]);
+  });
+});
 
 describe("what a presenter may share", () => {
   it("shares only web pages", () => {

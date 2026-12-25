@@ -8,13 +8,12 @@
 .now-meta { display: flex; justify-content: space-between; margin: var(--sp-1) 0 0; font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
 
 /* Quick intention chips: rounded toggles under the plan form's heading. */
-.intent-chips { display: flex; flex-wrap: wrap; gap: var(--sp-2); margin: 0 0 var(--sp-3); padding: 0; border: 0; min-width: 0; }
-.intent-chip { border-radius: var(--r-pill); padding: var(--sp-1) var(--sp-3); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink2); }
-.intent-chip[aria-pressed="true"] { color: var(--ink); box-shadow: inset 0 0 0 1px var(--focus-ring); }
+.intent-chips { display: flex; flex-wrap: wrap; gap: var(--sp-15); margin: 0 0 var(--sp-3); padding: 0; border: 0; min-width: 0; }
+.intent-chips > .intent-chip { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* Today so far: a quiet count line with a small badge for the day's first hour. */
 .so-far { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-2); margin: 0 0 var(--sp-3); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
 .badge-new { border-radius: var(--r-pill); padding: 0 var(--sp-2); font-size: var(--fs-micro); font-weight: var(--fw-medium); color: var(--accent-text); background: var(--fill2); box-shadow: inset 0 0 0 1px var(--hair); }
 
-/* Copy today's summary: a small chip at the end of the so-far line. */
-.so-far-copy { margin-left: auto; min-height: var(--hit-sm); border-radius: var(--r-pill); padding: 0 var(--sp-25); font-size: var(--fs-sm); color: var(--ink2); }
+/* Copy today's summary: a small button at the end of the so-far line. */
+.so-far-copy { margin-left: auto; }

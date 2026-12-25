@@ -1,4 +1,4 @@
-// Markdown to blocks, for the Page look (Labs: See files, not just names). Pure, and nothing here ever makes HTML: raw HTML
+// Markdown to blocks, for the Page look. Pure, and nothing here ever makes HTML: raw HTML
 // stays text, and an address only becomes a link when it is http, https, mailto, a heading on this page or a workspace file.
 // Every search is over a bounded window, so one very long line cannot hold the pane.
 
@@ -13,7 +13,7 @@ export type Inline =
 /** Where a link goes: the web, a heading on this page, or a file in the workspace (a path as written, not yet resolved). */
 export type LinkTo = { web: string } | { heading: string } | { file: string };
 
-export interface ListItem { /** Set for a task item (`- [ ]`, `- [x]`). */ checked?: boolean; children: Block[] }
+export interface ListItem { /** Set for a task item (`- [ ]`, `- [x]`). */ checked?: boolean; /** Its 0-based line in the file; with `checked`. */ line?: number; children: Block[] }
 export type Align = "left" | "center" | "right" | undefined;
 export type Block =
   | { t: "heading"; level: number; children: Inline[]; /** 0-based line in the file; only for headings outside lists and quotes. */ line?: number; id?: string }
@@ -195,7 +195,16 @@ const alignOf = (sep: string): Align => sep.endsWith(":") ? (sep.startsWith(":")
 /** A paragraph's line: its trailing two spaces (a line break) become the backslash form, so trimming keeps the break. */
 const paraLine = (l: string): string => l.endsWith("  ") ? `${l.trim()}\\` : l.trim();
 
-function blocks(lines: string[], depth: number): Block[] {
+/** The file's text with the task on this line ticked, or no longer; nothing else moves, line endings included. Null where that line is no task. */
+export function tickLine(text: string, line: number, done: boolean): string | null {
+  const lines = text.split(/(?<=\r\n|\r(?!\n)|\n)/), task = /^(\uFEFF?[\s>*+.)\d-]*\[)[ xX](?=\](?:\s|$))/.exec(lines[line] ?? "");
+  if (!task) return null;
+  lines[line] = `${task[1]}${done ? "x" : " "}${lines[line].slice(task[0].length)}`;
+  return lines.join("");
+}
+
+/** `at`: the line of the file each of `lines` came from. */
+function blocks(lines: string[], depth: number, at: number[]): Block[] {
   const out: Block[] = [];
   let i = 0;
   while (i < lines.length) {
@@ -223,13 +232,14 @@ function blocks(lines: string[], depth: number): Block[] {
     if (RULE.test(line)) { out.push({ t: "rule" }); i++; continue; }
 
     if (depth < MAX_DEPTH && QUOTE.test(line)) {
-      const inner: string[] = [];
+      const inner: string[] = [], from: number[] = [];
       for (; i < lines.length; i++) {
         const q = QUOTE.exec(lines[i]);
         if (!q) break;
         inner.push(q[1]);
+        from.push(at[i]);
       }
-      out.push({ t: "quote", children: blocks(inner, depth + 1) });
+      out.push({ t: "quote", children: blocks(inner, depth + 1, from) });
       continue;
     }
 
@@ -240,23 +250,24 @@ function blocks(lines: string[], depth: number): Block[] {
       for (;;) {
         const gap = m[3].length;
         const content = base + m[2].length + (gap === 0 || gap > 4 ? 1 : gap);
-        const body: string[] = [lines[i].slice(content)];
+        const body: string[] = [lines[i].slice(content)], from: number[] = [at[i]];
         for (i++; i < lines.length; i++) {
           const l = lines[i], ind = indentOf(l);
           if (!l.trim()) {
             let k = i;
             while (k < lines.length && !lines[k].trim()) k++;
-            if (k < lines.length && indentOf(lines[k]) >= content) { body.push(""); continue; }
+            if (k < lines.length && indentOf(lines[k]) >= content) { body.push(""); from.push(at[i]); continue; }
             break;
           }
-          if (ind >= content) { body.push(l.slice(content)); continue; }
-          if (ITEM.test(l)) { if (ind > base) { body.push(l.slice(ind)); continue; } break; }
+          if (ind >= content) { body.push(l.slice(content)); from.push(at[i]); continue; }
+          if (ITEM.test(l)) { if (ind > base) { body.push(l.slice(ind)); from.push(at[i]); continue; } break; }
           if (startsBlock(l)) break;
+          from.push(at[i]);
           body.push(l.trim()); // a paragraph line that was not indented
         }
         const task = /^\[([ xX])\](?:\s+(.*))?$/.exec(body[0]);
         if (task) body[0] = task[2] ?? "";
-        list.items.push({ ...(task ? { checked: task[1] !== " " } : {}), children: blocks(body, depth + 1) });
+        list.items.push({ ...(task ? { checked: task[1] !== " ", line: from[0] } : {}), children: blocks(body, depth + 1, from) });
         let k = i;
         while (k < lines.length && !lines[k].trim()) k++;
         const next = k < lines.length ? ITEM.exec(lines[k]) : null;
@@ -287,7 +298,7 @@ function blocks(lines: string[], depth: number): Block[] {
       continue;
     }
 
-    const at = i, para: string[] = [paraLine(line)];
+    const start = i, para: string[] = [paraLine(line)];
     let heading = 0;
     for (i++; i < lines.length && lines[i].trim(); i++) {
       const l = lines[i], under = SETEXT.exec(l);
@@ -296,7 +307,7 @@ function blocks(lines: string[], depth: number): Block[] {
       para.push(paraLine(l));
     }
     const children = parseInline(para.join("\n").replace(/\\$/, ""));
-    out.push(heading ? { t: "heading", level: heading, children, ...(depth ? {} : { line: at }) } : { t: "para", children });
+    out.push(heading ? { t: "heading", level: heading, children, ...(depth ? {} : { line: start }) } : { t: "para", children });
   }
   return out;
 }
@@ -316,7 +327,7 @@ export function parsePage(src: string): { blocks: Block[]; outline: OutlineEntry
       for (let i = 0; i <= end + 1; i++) lines[i] = "";
     }
   }
-  const all = [...front, ...blocks(lines, 0)], outline: OutlineEntry[] = [], used = new Map<string, number>();
+  const all = [...front, ...blocks(lines, 0, lines.map((_, i) => i))], outline: OutlineEntry[] = [], used = new Map<string, number>();
   for (const b of all) {
     if (b.t !== "heading" || b.line === undefined) continue;
     const text = plain(b.children).trim(), base = slug(text) || "section";

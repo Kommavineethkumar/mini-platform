@@ -1,7 +1,7 @@
 // The team's week, in the place of today on Team today's card (TeamToday.tsx): a line for each day. What each says is in
 // core/teamWeek.ts. The dates are the list behind Coming up, held only while a week shows.
 import { useEffect, useMemo } from "preact/hooks";
-import { SCHEDULE_APP } from "../core/briefing";
+import { SCHEDULE_APP, TEAMBOARD_APP } from "../core/briefing";
 import { answered, mondayOf, weekOf, type Shows } from "../core/teamWeek";
 import { duties } from "../dutiesState";
 import type { Store } from "../store";
@@ -36,6 +36,10 @@ export function TeamWeek({ store, team, shows, now }: { store: Store; team: Team
             </li>
           ))}
         </ul>
+      )}
+      {/* Who is away is half of who could take something on; the tasks are the other half, in Board. */}
+      {store.decls.value.some((w) => w.appId === TEAMBOARD_APP) && (
+        <p class="wk-foot"><button type="button" class="wk-go" title="Open Board" onClick={() => store.open({ app: TEAMBOARD_APP, view: "main", params: { show: "room" } })}>See who has room</button></p>
       )}
       {(last || without) && <p class="cu-note" role="status">{[last, without].filter(Boolean).join(" ")}</p>}
     </>

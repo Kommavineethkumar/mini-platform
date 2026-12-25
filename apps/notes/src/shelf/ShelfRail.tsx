@@ -4,6 +4,7 @@
 import type { ComponentChildren } from "preact";
 import { useRef, useState } from "preact/hooks";
 import { Button, Icon, MenuItem, MenuSep, Popover, Skeleton } from "@mini/kit";
+import { BY_KEY } from "@mini/kit/src/rowStops";
 import { countWords, type RailEntry, type RailGroup } from "./model";
 import "./shelf.css";
 
@@ -25,21 +26,30 @@ export interface RailProps {
 /** Arrow keys walk the rows of a list of buttons; Home and End go to the first and the last. */
 export function walkRows(e: KeyboardEvent, root: HTMLElement | null, selector: string) {
   if (!root || !["ArrowDown", "ArrowUp", "Home", "End"].includes(e.key) || e.altKey || e.ctrlKey || e.metaKey) return;
-  const rows = [...root.querySelectorAll<HTMLElement>(selector)];
+  const rows = [...root.querySelectorAll<HTMLElement>(selector)].filter((r) => !r.closest("details:not([open])"));
   const at = rows.indexOf(document.activeElement as HTMLElement);
   if (at < 0) return;
   const to = e.key === "Home" ? 0 : e.key === "End" ? rows.length - 1 : at + (e.key === "ArrowDown" ? 1 : -1);
   const row = rows[to];
   if (!row) return;
   e.preventDefault();
-  row.focus();
+  row.focus(BY_KEY);
 }
 
 const isApp = (g: RailGroup) => g.id.startsWith("app:");
 const countOf = (e: RailEntry) => (e.count !== undefined ? countWords(e.count) : "");
 
+/** Whether the person left "From other apps" open, on this device. */
+const OPEN_KEY = "notes.otherApps.open";
+const wasOpen = () => { try { return localStorage.getItem(OPEN_KEY) === "1"; } catch { return false; } };
+
 export function ShelfRail({ groups, current, loading, onPick, onRefresh, lists }: RailProps) {
   const ref = useRef<HTMLElement>(null);
+  const [open, setOpen] = useState(wasOpen);
+  const apps = groups.filter(isApp);
+  // What is in view is never missing from the rail, so the fold is open while one of its rows is.
+  const unfolded = open || apps.some((g) => g.entries.some((e) => e.id === current));
+  const toggled = (now: boolean) => { if (now === unfolded) return; setOpen(now); try { localStorage.setItem(OPEN_KEY, now ? "1" : "0"); } catch { /* this visit only */ } };
   const draw = (g: RailGroup) => (
     // biome-ignore lint/a11y/useSemanticElements: a captioned group of source buttons, not a form; a fieldset brings a form's box and disabled semantics
     <div key={g.id} class="rail-group" role="group" aria-labelledby={g.label ? `rail-${g.id.replace(/[^a-zA-Z0-9-]/g, "-")}` : undefined} aria-label={g.label ? undefined : "Notes"}>
@@ -58,11 +68,16 @@ export function ShelfRail({ groups, current, loading, onPick, onRefresh, lists }
     <nav ref={ref} class="shelf-rail" aria-label="Sources" onKeyDown={(e) => walkRows(e, ref.current, "button.rail-row")}>
       {groups.filter((g) => !isApp(g)).map(draw)}
       {lists}
-      {groups.filter(isApp).map(draw)}
       {loading && <div class="rail-wait" role="status" aria-label="Looking for other apps' things"><Skeleton width="50%" height={9} /><Skeleton width="70%" height={9} /></div>}
-      {/* The line about other apps only once there is something of theirs here, or while they are being asked. */}
-      {(loading || groups.some(isApp)) && <p class="rail-foot">Other apps keep their own things. Notes shows them here and keeps no copy. Vault never shows here.</p>}
-      {onRefresh && groups.some(isApp) && <div class="rail-refresh"><Button size="sm" kind="ghost" icon="refresh" onClick={onRefresh} label="Refresh what other apps keep">Refresh</Button></div>}
+      {/* Other apps' shelves are not what someone opens Notes for: they wait under one line. */}
+      {apps.length > 0 && (
+        <details class="rail-others" open={unfolded} onToggle={(e) => toggled(e.currentTarget.open)}>
+          <summary>From other apps</summary>
+          {apps.map(draw)}
+          <p class="rail-foot">Notes shows these here and keeps no copy.</p>
+          {onRefresh && <div class="rail-refresh"><Button size="sm" kind="ghost" icon="refresh" onClick={onRefresh} label="Refresh what other apps keep">Refresh</Button></div>}
+        </details>
+      )}
     </nav>
   );
 }
@@ -82,7 +97,7 @@ export function ShelfPicker({ groups, current, onPick, list, lists, beside }: Om
     // biome-ignore lint/a11y/useSemanticElements: a group of menu items, not a form; a fieldset brings a form's box and disabled semantics
     <div key={g.id} role="group" aria-label={g.label || "Notes"}>
       {g !== groups[0] && <MenuSep />}
-      {g.label && <div class="mi-cap" aria-hidden="true">{g.label}</div>}
+      {g.label && <div class="mi-cap" aria-hidden="true">{isApp(g) ? `From ${g.label}` : g.label}</div>}
       {g.entries.map((e) => (
         <MenuItem key={e.id} icon={e.icon} check={e.id === current} shortcut={countOf(e) || undefined} sub={e.kind === "kept" && e.private ? "Only you" : undefined}
           onClick={() => { setAt(null); onPick(e); }}>{e.label}</MenuItem>

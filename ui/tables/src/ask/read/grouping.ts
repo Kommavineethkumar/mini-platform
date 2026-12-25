@@ -49,6 +49,20 @@ export function readGroups(draft: Draft): void {
   });
   line.take(`(?:the )?top ${C}`, (m) => { const c = group(m[1]); if (c === null || !set(c)) return null; draft.order = "most"; return ";"; });
 
+  // "Best selling item", "3 best customers", "worst month", "least popular item", "which item sells best". What makes one the best
+  // is for the person to say, so this is never sure. "Least" is "fewest" by now.
+  const which = (step?: string, mark?: string): boolean => { const c = group(mark); return mark ? c !== null && set(c) : inSteps(unitOf(step ?? "")); };
+  const best = (word: string): string => { draft.order = /worst|fewest/.test(word) ? "least" : "most"; draft.doubt = true; return ";"; }, one = `(?:${unit}|${C})`, sort = "(?: (?:selling|sold|performing))?";
+  line.take(`(?:(?:which|what|who|was|is|are|were|the|our|my) )*(?:${N} )?(best|worst)${sort}(?: ${N})? ${one}`, (m) => { if (!which(m[4], m[5])) return null; const n = m[1] ?? m[3]; if (n) draft.few(n); return best(m[2]); });
+  // "Biggest supplier", where a supplier has many rows: the one with the most to its name. "Highest price" and "biggest order" are not groups.
+  line.take(`(?:(?:which|what|who|was|is|are|were|the|our|my) )*(highest|lowest) ${C}`, (m) => {
+    const cols = line.ref(m[2], "col")?.cols ?? [];
+    if (draft.by || draft.pick || cols.length !== 1 || draft.kind(cols[0]) !== "text" || draft.counted(m[2])?.of !== "different" || isId(draft.sheet, cols[0]) || !which("", m[2])) return null;
+    return best(m[1] === "lowest" ? "worst" : "best");
+  });
+  line.take(`(?:(?:which|what|is|are|the|our|my) )*fewest (?:popular|common|sold) ${C}`, (m) => { if (!which("", m[1])) return null; draft.measure = { of: "rows" }; return best("fewest"); });
+  line.take(`(?:which|what) ${one} (?:(?:sells?|sold|did|does|performs?|performed|was|is|were|are|the) )*(?:(best|worst)|(?:sells?|sold) (?:the )?(most|fewest))`, (m) => which(m[1], m[2]) ? best(m[3] ?? m[4]) : null);
+
   // "The top people by number of orders": the figure, not another group.
   line.take("by (?=(?:the )?(?:total|average|median|number|count|how)\\b)(the|total|average|median|number|count|how)", (m) => { if (!draft.by) return null; draft.order ??= "most"; return m[1] === "the" ? ";" : m[1]; });
 

@@ -13,3 +13,9 @@
 .voice .wd-keep { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); min-width: 0; }
 .voice .vcard.err .wd-keep .sub { color: var(--ink); }
 .voice .wd-when { margin-inline-start: var(--sp-15); }
+/* The microphone stands in the box, at the end of its first line, and the words keep clear of it. */
+.voice .wd { position: relative; }
+.voice .wd-mic { position: absolute; inset-block-start: var(--sp-15); inset-inline-end: var(--sp-15); }
+.voice .wd.speaks .wd-in { padding-inline-end: calc(var(--sp-6) + var(--sp-4)); }
+.voice .wd-more { display: inline-flex; gap: var(--sp-05); }
+.voice .wd-interim { margin: 0; padding: 0 var(--sp-3) var(--sp-25); overflow-wrap: anywhere; }

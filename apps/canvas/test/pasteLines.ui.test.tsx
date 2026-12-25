@@ -187,4 +187,42 @@ describe("on the board", () => {
     await leave();
     await vi.waitFor(async () => expect(await notes()).toEqual(["One\nTwo"]));
   });
+
+  it("a pasted list with boxes stays one checklist, with the notes beside it as an offer, and Undo takes it back", async () => {
+    expect(pasteOffer("[] Milk\n[x] Eggs")).toEqual({ words: "Pasted as one checklist.", make: "Make 2 notes" });
+    await mount();
+    const list = "- [ ] Milk\n- [x] Eggs\n- [ ] Jam", data = new DataTransfer();
+    data.setData("text/plain", list);
+    const e = new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true });
+    await act(async () => { stage().dispatchEvent(e); });
+    expect(e.defaultPrevented).toBe(true);
+    await vi.waitFor(async () => expect((await notes()).filter(Boolean)).toEqual([list]));
+    await vi.waitFor(() => expect(button("Make 3 notes")).toBeTruthy());
+    await act(async () => { must(button("Make 3 notes")).click(); });
+    await vi.waitFor(async () => expect((await notes()).filter(Boolean).sort()).toEqual(["Eggs", "Jam", "Milk"]));
+  });
+
+  it("Enter in a checklist starts the next box and ends the list on an empty one, and Mod+Enter ticks the line", async () => {
+    await mount();
+    await act(async () => { for (const t of ["pointerdown", "pointerup"]) stage().dispatchEvent(new PointerEvent(t, { clientX: 100, clientY: 100, button: 0, pointerId: 1, pointerType: "mouse", bubbles: true, cancelable: true })); });
+    await act(async () => { stage().dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })); });
+    await vi.waitFor(() => expect(field()).not.toBeNull());
+    const press = async (key: string, o: KeyboardEventInit = {}) => { const e = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...o }); await act(async () => { must(field()).dispatchEvent(e); }); return e.defaultPrevented; };
+    const end = () => must(field()).setSelectionRange(must(field()).value.length, must(field()).value.length);
+    await type("Milk"); end();
+    expect(await press("Enter")).toBe(false);
+    await type("[] Milk"); end();
+    expect(await press("Enter")).toBe(true);
+    expect(must(field()).value).toBe("[] Milk\n[] ");
+    expect(must(field()).selectionStart).toBe(11);
+    expect(await press("Enter", { shiftKey: true })).toBe(false);
+    expect(await press("Enter")).toBe(true);
+    expect(must(field()).value).toBe("[] Milk\n");
+    must(field()).setSelectionRange(5, 5);
+    expect(await press("Enter", { ctrlKey: true })).toBe(true);
+    expect(must(field()).value).toBe("[x] Milk\n");
+    expect(el.querySelector('.sr-only[role="status"]')?.textContent).toContain("Milk: done.");
+    await leave();
+    await vi.waitFor(async () => expect((await notes()).filter(Boolean)[0]?.trim()).toBe("[x] Milk"));
+  });
 });

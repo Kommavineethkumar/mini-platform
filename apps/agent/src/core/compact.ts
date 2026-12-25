@@ -18,7 +18,10 @@ export const AUTO_SHRINK_AT = 0.6;
 const CHARS_PER_TOKEN = 3.5;
 const TRANSCRIPT_TOOL_CHARS = 800;
 const SHRUNK_RESULT_CHARS = 600;
+/** A result that loaded tools stays whole up to here. */
+const LOADED_RESULT_CHARS = 4_000;
 const SUMMARY_MAX_TOKENS = 2_000;
+/** The provider's cache is marked right before them too (`RECENT_MESSAGES` in crates/mini-caps/src/model/wire.rs). */
 const KEEP_RECENT_MESSAGES = 4;
 const IMAGE_TOKENS = 1_200;
 const IMAGE_CHARS = IMAGE_TOKENS * CHARS_PER_TOKEN;
@@ -68,7 +71,7 @@ function toolContentChars(content: string | Extract<ContentBlock, { type: "text"
   return typeof content === "string" ? content.length : content.reduce((n, b) => n + (b.type === "image" ? IMAGE_CHARS : b.text.length), 0);
 }
 
-function toolContentText(content: string | Extract<ContentBlock, { type: "text" | "image" }>[]): string {
+export function toolContentText(content: string | Extract<ContentBlock, { type: "text" | "image" }>[]): string {
   return typeof content === "string" ? content : content.map((b) => b.type === "text" ? b.text : PRUNED_IMAGE).join("\n");
 }
 
@@ -231,7 +234,7 @@ function stubOf(text: string, ref: string | undefined): string {
   const fence = FENCE.exec(text);
   let head = text.slice(0, SHRUNK_RESULT_CHARS), shown = head.length;
   if (fence) {
-    const from = fence[0].length - fence[1]!.length;
+    const from = fence[0].length - fence[1].length;
     const rule = text.indexOf("\n---\n", from);
     const start = rule >= 0 && rule - from < 1_000 ? rule + 5 : fence[0].length;
     const close = `</${fence[2]}>`;
@@ -267,7 +270,9 @@ export function shrinkToolResults(history: ModelMessage[], keepRecent = KEEP_REC
           n++;
         }
       }
-      if (b.type === "tool_result" && !isStub(toolContentText(b.content))) {
+      // How to use the tools it loaded stands in a short one: cut, the words would move into the system prompt and change that too.
+      if (b.tools?.length && toolContentChars(b.content) <= LOADED_RESULT_CHARS) continue;
+      if (!isStub(toolContentText(b.content))) {
         const content = toolContentText(b.content);
         b.content = stubOf(content, keep?.(b.toolUseId, content) ?? refOf(content));
         n++;
@@ -611,13 +616,13 @@ export async function compactConversation(p: AgentPlatform, conv: Conversation, 
       // Cut inside a turn, the message that started it stays, less the summary an earlier compaction put into it.
       // It stays the same object: the run finds the message it answers by it (loop.ts `withRecalled`).
       const start = inside === undefined ? cut : cutIndex(conv.history, o.turn) ?? 0;
-      const head = conv.history[start]!;
+      const head = conv.history[start];
       if (inside !== undefined) head.content = [...blocksOf(head).filter((b) => !isMemoryBlock(b)), ...saidIn(conv.history.slice(start + 1, inside), o.said)];
       const state = structuredState(conv, o.files ?? []);
       head.content = [...keptIn([{ type: "text", text: summaryMessage(summary) }, ...(facts ? [{ type: "text" as const, text: facts }] : []), ...(results ? [{ type: "text" as const, text: results }] : [])], room), ...(state ?[{ type: "text" as const, text: state }] : []), ...blocksOf(head)];
       replaced = cut;
       conv.history = inside === undefined ? conv.history.slice(cut) : [head, ...conv.history.slice(inside)];
-      const note = { kind: "note" as const, id: o.newId("note"), at: o.now, text: `${!o.auto || o.reason === "manual" ? "" : o.within && o.byMark !== false ? "Context reached your mark: " : "Context was nearly full: "}${replaced} earlier message${replaced === 1 ? "" : "s"} summarized` };
+      const note = { kind: "note" as const, id: o.newId("note"), at: o.now, text: `${!o.auto || o.reason === "manual" ? "" : o.within && o.byMark !== false ? "Context reached your mark: " : "Context was nearly full: "}${replaced} earlier message${replaced === 1 ? "" : "s"} summarised` };
       // Automatic compaction happens inside a run: show the note above the message that started it.
       const lastUser = o.auto ? conv.items.map((i) => i.kind).lastIndexOf("user") : -1;
       if (lastUser >= 0) conv.items.splice(lastUser, 0, note);

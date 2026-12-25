@@ -171,6 +171,59 @@ describe("in the review panel", () => {
     expect(field()).toBeNull();
   });
 
+  it("shows the words again when the round is closed while they are being written", async () => {
+    const asha = await open(reviewMini(space, portal, "Asha")), copied: string[] = [];
+    askFor(["Ben"]);
+    const ben = await open(reviewMini(space, portal, "Ben"));
+    vi.spyOn(navigator.clipboard, "writeText").mockImplementation(async (t) => { copied.push(t); });
+    await ben.press("Needs changes…");
+    await ben.type(ben.root.querySelector("#look-line"), "Shorter title please");
+    await asha.press("Close this round");
+    await ben.says("Your answer was not sent, because this round was closed:");
+    expect(part(ben)).toContain("Shorter title please");
+    expect(part(asha)).not.toContain("Shorter title please");
+    await ben.press("Copy");
+    expect(copied).toEqual(["Shorter title please"]);
+    await ben.press("Put away");
+    expect(part(ben)).not.toContain("Shorter title please");
+  });
+
+  it("keeps the words when a second press comes while the first is on its way and is refused", async () => {
+    askFor(["Ben"]);
+    const mini = reviewMini(space, portal, "Ben"), ben = await open(mini);
+    await ben.press("Needs changes…");
+    const field = () => ben.root.querySelector<HTMLInputElement>("#look-line");
+    await ben.type(field(), "Page 2");
+    space.refuse("network_error");
+    const form = field()?.closest("form");
+    await act(async () => { form?.requestSubmit(); form?.requestSubmit(); });
+    await ben.says("That did not go through. Try again.");
+    expect(field()?.value).toBe("Page 2");
+    expect(mini.did).toEqual([]);
+  });
+
+  it("keeps a line begun while \"Looks good\" was on its way, and does not say it was sent", async () => {
+    askFor(["Ben"]);
+    const mini = reviewMini(space, portal, "Ben"), ben = await open(mini);
+    await ben.says("You have not looked yet");
+    const field = () => ben.root.querySelector<HTMLInputElement>("#look-line");
+    let go = () => {};
+    space.hold(new Promise<void>((r) => { go = r; }));
+    await ben.press("Looks good");
+    await ben.press("Needs changes…");
+    await ben.type(field(), "Page 2");
+    await ben.press("Say it needs changes"); // the first is still on its way
+    expect(field()?.value).toBe("Page 2");
+    space.hold(null);
+    await act(async () => { go(); });
+    await ben.says("You looked: looks good");
+    expect(field()?.value).toBe("Page 2");
+    expect(mini.did).toEqual(["said it looks good"]);
+    await ben.press("Say it needs changes");
+    await ben.says("You looked: needs changes");
+    expect(field()).toBeNull();
+  });
+
   it("says so when the project can hold no more, and when a press did not go through", async () => {
     askFor(["Ben"]);
     const ben = await open(reviewMini(space, portal, "Ben"));
@@ -220,6 +273,23 @@ describe("in the review panel", () => {
     expect(rooms()).toHaveLength(1);
   });
 
+  it("says aloud that the round is full, as the other boxes turn off", async () => {
+    portal.state.members = ["Asha", ...Array.from({ length: 21 }, (_, i) => `Reader ${String.fromCharCode(65 + i)}`)];
+    const asha = await open(reviewMini(space, portal, "Asha"));
+    await asha.says("Nobody has been asked to look yet.");
+    await asha.press("Ask teammates to look…");
+    await asha.says("Reader U");
+    for (let i = 0; i < 19; i++) await tick(asha, `Reader ${String.fromCharCode(65 + i)}`);
+    const full = "20 people is the most for one round.";
+    const spoken = () => asha.all(".look-who [role=status]").find((x) => x.textContent === full);
+    const waiting = asha.all(".look-who [role=status]");
+    expect(spoken()).toBeUndefined();
+    await tick(asha, "Reader T");
+    expect(asha.all(".look-who input:disabled")).toHaveLength(1);
+    // In an element that was there already: one that arrives with its words is often not said.
+    expect(spoken()).toBeTruthy();
+    expect(waiting).toContain(spoken());
+  });
   it("says when the members did not come, and offers those seen in the review", async () => {
     portal.comment("figures", "Dev", 2);
     const asha = await open(reviewMini(space, portal, "Asha"));
@@ -228,6 +298,8 @@ describe("in the review panel", () => {
     await asha.press("Ask teammates to look…");
     await asha.says("Reader could not load who is in Studio. These people are in this review.");
     expect(asha.all(".look-who label").map((l) => l.textContent)).toEqual(["Dev"]);
+    // Said aloud too, as "Checking who is in Studio…" was before it.
+    expect(asha.all(".look-who [role=status]").map((x) => x.textContent).join()).toContain("Reader could not load who is in Studio.");
     portal.state.failing = false;
     await asha.press("Try again");
     await asha.says("Chen");

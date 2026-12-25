@@ -8,42 +8,53 @@ body { margin: 0; background: var(--ground); color: var(--ink); }
 
 .words { overflow-wrap: anywhere; unicode-bidi: isolate; }
 .lines { display: block; white-space: pre-line; }
+/* The dot between two facts stays at the end of its line. */
+.dot { white-space: nowrap; }
 
 /* What others share in the workspace, under the person's own decks. */
-.shared-decks { display: flex; flex-direction: column; gap: var(--sp-1); }
+.shared-decks { display: flex; flex-direction: column; gap: var(--sp-15); }
 .first .shared-decks { width: 100%; margin-top: var(--sp-4); }
 /* A centred column: rows never stretch over a wide pane. */
 .column {
   width: 100%; max-width: 720px; margin: 0 auto;
-  padding: var(--sp-4) var(--sp-4) calc(var(--sp-10) + var(--safe-bottom));
+  padding: var(--sp-5) var(--sp-4) calc(var(--sp-10) + var(--safe-bottom));
   display: flex; flex-direction: column; gap: var(--sp-4);
 }
 .first { min-height: calc(80 * var(--dvh)); justify-content: center; }
+.first .mini-empty { padding-bottom: 0; }
 .starters { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--sp-2); }
 
-.top { display: flex; align-items: center; gap: var(--sp-2); min-height: var(--hit-lg); }
-.top h1 { flex: 1; min-width: 0; font-size: var(--fs-head); line-height: var(--lh-tight); font-weight: var(--fw-semibold); letter-spacing: var(--track-head); overflow-wrap: break-word; }
+/* The buttons stand on the title's first line, also when a long name takes more. */
+.top { display: flex; align-items: flex-start; gap: var(--sp-2); }
+.top > .ib { height: var(--hit); }
+.top > .ib:first-child { margin-inline-start: calc(-1 * var(--sp-15)); }
+.top h1 { flex: 1; min-width: 0; padding-block: max(0px, calc((var(--hit) - 1lh) / 2)); font-size: var(--fs-head); line-height: var(--lh-tight); font-weight: var(--fw-semibold); letter-spacing: var(--track-head); overflow-wrap: anywhere; }
 /* These take the focus from the app, so that they are read out, and are no controls: no ring. */
 .flashcards :is(h1, .answer):is(:focus, :focus-visible) { outline: none; }
 .flashcards h2 { font-size: var(--fs-title); line-height: var(--lh-tight); font-weight: var(--fw-semibold); }
 :where(.flashcards, .mini-dialog) :where(b, strong) { font-weight: var(--fw-semibold); }
+.flashcards .shared-decks h2 { color: var(--muted); font-size: var(--fs-meta); letter-spacing: .01em; }
 
 /* What is ready, with the one main button. */
 .due-now {
   display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-3) var(--sp-4);
-  padding: var(--sp-4); border-radius: var(--r-xl); background: var(--raised); box-shadow: var(--card-shadow);
+  padding: var(--sp-4); border-radius: var(--c-card-r, var(--r-lg)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow));
 }
 .due-now > div { flex: 1 1 200px; min-width: 0; }
 .due-title { font-size: var(--fs-lead); line-height: var(--lh-tight); font-weight: var(--fw-semibold); letter-spacing: var(--track-title); }
 
-.rows { display: flex; flex-direction: column; }
+.rows { border-radius: var(--c-card-r, var(--r-lg)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); }
+.rows:empty { display: none; }
+/* It does not clip, so that a row can be seen on its way: the rows at its ends take its corners. */
+.rows > li:first-child { border-start-start-radius: var(--c-card-r, var(--r-lg)); border-start-end-radius: var(--c-card-r, var(--r-lg)); }
+.rows > li:last-child { border-end-start-radius: var(--c-card-r, var(--r-lg)); border-end-end-radius: var(--c-card-r, var(--r-lg)); }
 .rows > * + * { border-top: var(--bw) solid var(--hair-0); }
-.rows .mini-lr { min-height: calc(var(--sp-10) + var(--sp-4)); padding-block: var(--sp-2); }
-.rows .mini-lr-title { font-size: var(--fs-body); font-weight: var(--fw-medium); }
-/* Review is what a deck is for: its button does not wait for the pointer. */
-.decks .mini-lr-actions { opacity: 1; }
+.rows :is(.mini-lr, .mini-lr-main) { border-radius: inherit; }
+.rows :is(.mini-lr:not([data-actions]), .mini-lr-main) { padding-block: var(--sp-2); }
+.rows .mini-lr-title { font-weight: var(--fw-medium); }
+/* A deck's Review and a card's menu do not wait for the pointer. */
+.rows .mini-lr-actions { opacity: 1; }
 .narrow { display: none; }
-.cards .mini-lr-title { font-weight: var(--fw-medium); }
 .list-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-2) var(--sp-4); }
 .list-head > div { flex: 0 1 260px; }
 .sentinel { height: 1px; }
@@ -93,6 +104,7 @@ body { margin: 0; background: var(--ground); color: var(--ink); }
 .side[data-size="m"] { font-size: calc(var(--fs-head) * 1.15); font-weight: var(--fw-medium); }
 .side[data-size="s"] { font-size: var(--fs-lg); line-height: var(--lh); font-weight: var(--fw-regular); letter-spacing: normal; text-wrap: wrap; }
 .side[data-size="s"] > .lines { text-align: start; max-width: 60ch; margin: 0 auto; }
+.side[data-many] > .lines { width: fit-content; max-width: 60ch; margin: 0 auto; text-align: start; text-wrap: wrap; white-space: pre-wrap; }
 .answer { padding-top: var(--sp-5); border-top: var(--bw) solid var(--hair); }
 /* What teammates left to remember it by: quieter than the answer, which is what is being learned. */
 .ways-in { display: flex; flex-direction: column; align-items: center; gap: var(--sp-2); }
@@ -121,13 +133,13 @@ body { margin: 0; background: var(--ground); color: var(--ink); }
 .former p { font-size: var(--fs-sm); }
 .answers-bar { position: sticky; bottom: 0; display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-3) 0 calc(var(--sp-4) + var(--bottom-inset)); background: var(--ground); }
 .reveal { display: flex; }
-.reveal .btn { flex: 1; min-height: 52px; font-size: var(--fs-title); }
+.reveal .btn { flex: 1; min-height: 56px; font-size: var(--fs-title); }
 /* A press anywhere on the card shows the answer. */
 .review:has(.reveal) .stage { cursor: pointer; }
 .answers { display: grid; grid-template-columns: repeat(4, 1fr); gap: var(--sp-2); margin: 0; padding: 0; border: 0; min-width: 0; }
 .answers.two { grid-template-columns: repeat(2, 1fr); }
 .answers button {
-  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--sp-05); min-height: 52px; min-width: 0;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--sp-05); min-height: 56px; min-width: 0;
   padding: var(--sp-2) var(--sp-1); border: 0; border-radius: var(--r-lg); background: var(--raised); color: var(--ink); box-shadow: var(--pill-shadow);
   font: inherit; cursor: pointer; transition: background-color var(--dur-fast) var(--ease);
 }
@@ -144,7 +156,8 @@ body { margin: 0; background: var(--ground); color: var(--ink); }
 .when { border: 0; margin: 0; padding: 0; min-width: 0; display: flex; flex-wrap: wrap; gap: var(--sp-3); }
 .when > * { flex: 1 1 140px; }
 .review-top .presence-stack { flex: none; margin-inline-start: var(--sp-2); }
-.lobby { min-height: 0; flex: 1; }
+.lobby { min-height: 0; flex: 1; text-align: center; text-wrap: pretty; }
+.lobby > .do { justify-content: center; }
 .lobby h1, .column > h1 { font-size: var(--fs-head); line-height: var(--lh-tight); font-weight: var(--fw-semibold); letter-spacing: var(--track-head); }
 .round-stage { min-height: clamp(140px, calc(100 * var(--dvh) - 300px * var(--text-scale)), 340px); }
 .round-stage:is(:focus, :focus-visible) { outline: none; }
@@ -164,32 +177,58 @@ body { margin: 0; background: var(--ground); color: var(--ink); }
 .choices button[data-right] { background: linear-gradient(var(--ok-wash), var(--ok-wash)) border-box, var(--raised) border-box; border-color: var(--ok); color: var(--ok-ink); }
 .round-line { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); min-height: var(--hit-lg); }
 .round-line p { min-width: 0; }
-.finish > p { max-width: 68ch; font-size: var(--fs-lead); }
+/* The end of a sitting, with nothing to look at again: in the middle, like an empty page. */
+.finish:not(:has(.pairs)) { min-height: calc(80 * var(--dvh)); justify-content: center; text-align: center; }
+.finish:not(:has(.pairs)) > .do { justify-content: center; }
+.finish > p { max-width: 68ch; font-size: var(--fs-lead); text-wrap: pretty; }
 .done-count { display: inline-block; }
-.finish .pairs > li { grid-template-columns: 1fr 1fr minmax(96px, auto); align-items: start; justify-items: start; }
+.finish .pairs > li:not(:has(.btn)) { grid-template-columns: 1fr 1fr; }
+.finish .pairs > li { align-items: start; justify-items: start; }
+.finish .pairs > li:has(.btn) { grid-template-columns: 1fr 1fr minmax(96px, auto); }
 .finish .pairs .btn { justify-self: end; margin-block: calc(-1 * var(--sp-1)); }
 /* The button sits on the line of the card, and what people left goes under both sides. */
 .finish .pairs .ways { grid-column: 1 / -1; }
 .finish section { display: flex; flex-direction: column; gap: var(--sp-2); }
 
 @media (max-width: 460px) {
-  .flashcards:has(.answers) { --toast-bottom: 144px; }
-  .answers { grid-template-columns: repeat(2, 1fr); }
-  :is(.hint-keys, .wide, .decks .mini-lr-meta) { display: none; }
+  /* One row, as tall as Show answer: the card stays as it is when it is turned over. */
+  .answers { gap: var(--sp-15); }
+  :is(.hint-keys, .answers .kbd, .reveal .kbd, .wide, .decks .mini-lr-meta) { display: none; }
   .narrow { display: inline; }
   .choices { grid-template-columns: 1fr; }
   .choices button { min-height: var(--hit-lg); }
   .round-stage { min-height: 120px; }
   .due-now:not(.live) .btn { flex: 1 1 100%; }
   .list-head > div { flex: 1 1 100%; max-width: none; }
-  .top h1 { font-size: var(--fs-lg); }
-  .stage { padding: var(--sp-6) var(--sp-4); min-height: clamp(200px, calc(100 * var(--dvh) - 90px - 140px * var(--text-scale)), 440px); }
+  /* In a hand, the answers keep one place at the bottom: the card takes the rest. */
+  .stage { flex: 1 0 auto; padding: var(--sp-6) var(--sp-4); min-height: 200px; }
   .side { font-size: calc(var(--fs-head) * 1.4); }
 }
-@media (hover: none) { :is(.answers, .choices) .kbd, .hint-keys { display: none; } }
+@media (hover: none) { :is(.answers, .choices, .reveal) .kbd, .hint-keys { display: none; } }
 
 /* A card to try, before there is a deck: the look of one in a review, and smaller. */
 .try { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--sp-3); box-sizing: border-box; width: min(400px, 100%); min-height: calc(236px * var(--text-scale)); margin: var(--sp-6) auto 0; padding: var(--sp-5); border-radius: var(--r-2xl); background: var(--raised); box-shadow: var(--card-shadow); text-align: center; }
 .try > .muted { font-size: var(--fs-sm); }
 .try .answer { padding-top: var(--sp-3); }
 .try .do { justify-content: center; }
+
+/* Cards made from a source, before they are kept: the question beside its box, and what it is from under the answer. */
+.waiting { padding: var(--sp-3) var(--sp-4); border-radius: var(--r-lg); background: var(--field); }
+.suggested { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: var(--sp-1) var(--sp-2); padding: var(--sp-3) 0; }
+.suggested + .suggested { border-top: var(--bw) solid var(--hair-0); }
+.suggested .mini-check { font-weight: var(--fw-medium); overflow-wrap: anywhere; }
+.suggested .says { grid-column: 1 / -1; display: grid; gap: var(--sp-1); padding-inline-start: calc(var(--sp-4) + var(--sp-2)); overflow-wrap: anywhere; }
+.suggested .says > p { font-size: var(--fs-sm); }
+.suggested[data-off] .says > .words { color: var(--muted); }
+.suggested blockquote { margin: 0; padding-inline-start: var(--sp-3); border-inline-start: 2px solid var(--hair2); font-size: var(--fs-sm); color: var(--muted); }
+.suggested .says > .warn { justify-self: start; padding: var(--sp-1) var(--sp-2); border-radius: var(--r-md); background: var(--warn-wash); }
+.times { display: grid; gap: var(--sp-3); }
+
+/* Forced colours drop shadows and fills: a card and an answer keep their edge, and one's own choice stands out from the others. */
+@media (forced-colors: active) {
+  .due-now, .stage, .try, .answers button { border: 1px solid CanvasText; }
+  .choices button { border-color: CanvasText; }
+  .choices button[data-own] { border-color: Highlight; }
+  .meter { outline: 1px solid CanvasText; }
+  .meter span { background: CanvasText; forced-color-adjust: none; }
+}

@@ -64,7 +64,7 @@ export function pruneIsland(map: IslandMap, keepApp: (id: string) => boolean): I
   const keys = Object.keys(map);
   const kept = keys.filter((k) => keepApp(k));
   if (kept.length === keys.length) return map;
-  return Object.fromEntries(kept.map((k) => [k, map[k]!]));
+  return Object.fromEntries(kept.map((k) => [k, map[k]]));
 }
 
 /** Expired "done" entries are dropped. */

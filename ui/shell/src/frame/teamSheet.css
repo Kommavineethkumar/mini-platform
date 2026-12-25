@@ -7,3 +7,5 @@
 .sheet-old { flex: none; display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-2) var(--sp-3); border-radius: var(--r-md); background: var(--wash); color: var(--ink2); font-size: var(--fs-sm); }
 .sheet-old span { flex: 1; min-width: 0; }
 .sheet-old .btn { flex: none; }
+/* "Make a task", from a look back or a poll (PlaceTask.tsx). */
+.place-task { display: flex; flex-direction: column; gap: var(--sp-4); }

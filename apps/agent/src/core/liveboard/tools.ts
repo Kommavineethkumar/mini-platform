@@ -26,7 +26,7 @@ export function drawHint(state: "draw" | "open" | "none" | "helper" | "off"): st
     open: `To draw on Canvas because the person asked for it, call ${BOARD_OPEN_TOOL}, which you already have.`,
     none: "This run cannot draw: the person has to move this chat's Chat | Canvas switch, above the message box, to Canvas.",
     helper: "A helper cannot draw on Canvas: say in your answer what to draw, and the agent that started you can draw it.",
-    off: "To let you draw, the person turns on Live board in Settings › Labs and asks again.",
+    off: "To let you draw, the person turns on Live board in Settings › Advanced › Labs and asks again.",
   }[state];
   return `The Canvas app's tools here only read. ${how}`;
 }

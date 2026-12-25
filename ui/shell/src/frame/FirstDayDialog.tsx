@@ -1,8 +1,9 @@
 // Get a teammate started (docs/design/project-starters.md, "Someone joined"): a first task nobody has, a time to say hello, and a few
 // words. Nothing is chosen for the person, and nothing is written until they press; the button says what it will do. All of it
 // can be taken back from the notice.
+import * as MINI from "@mini/types/appIds";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Button, Dialog, Empty, ErrorNote, Radio, Select, Skeleton, TextArea, ago } from "@mini/kit";
+import { Button, Dialog, Empty, ErrorNote, Radio, Select, Skeleton, TextArea } from "@mini/kit";
 import type { CollabScope } from "@mini/types";
 import { WORDS_MAX, cleanWords, doneWord, freeTasks, helloSaid, mayTake, pressWord, tasksOf } from "../state/firstDay";
 import { aboutOf, lookAbout } from "../state/aboutStore";
@@ -15,10 +16,12 @@ import { STARTER_APPS } from "../state/starterApps";
 import { placeName, placeWord, starterAppHere } from "../state/starters";
 import { dayFromKey } from "../state/starterSets";
 import { appById, toast } from "../state/store";
+import { since } from "./KickOffCard";
+import { WRITE, WriteTask, taskName } from "./WriteTask";
 import "./firstDay.css";
 
 /** Where a meeting can be held in Mini itself. */
-const MEETS_IN = "dev.mini.creative";
+const MEETS_IN = MINI.creative;
 
 export function FirstDayDialog() {
   const it = helpSheet.value;
@@ -30,7 +33,7 @@ const dueLine = (due: string | null): string => { const at = due ? dayFromKey(du
 function Help({ scope, to, next }: { scope: CollabScope; to: string; next: boolean }) {
   const place = placeName(scope), word = placeWord(scope), me = scope.self?.id ?? "", board = starterAppHere(STARTER_APPS.task.id), meets = starterAppHere(STARTER_APPS.event.id);
   const [read, setRead] = useState<{ day: FirstDay; steps: Steps; now: number } | null>(null), [failed, setFailed] = useState(false), [turn, setTurn] = useState(0);
-  const [who, setWho] = useState(to), [taskId, setTask] = useState<string | null>(null), [start, setStart] = useState<number | null>(null), [words, setWords] = useState("");
+  const [who, setWho] = useState(to), [taskId, setTask] = useState<string | null>(null), [start, setStart] = useState<number | null>(null), [words, setWords] = useState(""), [title, setTitle] = useState("");
   const [busy, setBusy] = useState(false), [error, setError] = useState<string | undefined>();
   const live = useRef(true);
   useEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
@@ -56,7 +59,9 @@ function Help({ scope, to, next }: { scope: CollabScope; to: string; next: boole
   const said = read && them ? read.day.hellos.filter((h) => h.to === them.userId).sort((a, b) => b.at - a.at).slice(0, 3) : [];
   const list = read?.steps.list?.steps ?? [], begun = read?.steps.progress.find((p) => p.who.id === them?.userId), n = countDone(list, begun?.done ?? []);
   const task = taking ? tasks.shown.find((t) => t.id === taskId) : undefined, slot = times?.slots.find((s) => s.start === start), left = cleanWords(words);
-  const chosen = { task: !!task, time: !!slot, words: !!left }, any = chosen.task || chosen.time || chosen.words;
+  // With none to choose from, the field for a new one is there at once.
+  const writes = taking && (taskId === WRITE || !tasks.shown.length), written = writes ? taskName(title) : "";
+  const chosen = { task: !!task || !!written, time: !!slot, words: !!left }, any = chosen.task || chosen.time || chosen.words;
   const choose = (id: string) => { setWho(id); setStart(null); setError(undefined); };
 
   const give = async () => {
@@ -65,16 +70,18 @@ function Help({ scope, to, next }: { scope: CollabScope; to: string; next: boole
     try {
       const mine = { id: me, name: scope.self?.name || "A teammate" };
       const event = slot && helloEvent({ me: mine, them: { id: them.userId, name: them.name }, slot: { start: slot.start, end: slot.end }, words: left, ...(next ? { title: `${them.name.slice(0, 50)} and ${mine.name.slice(0, 50)}` } : {}), live: appById.peek().get(MEETS_IN)?.enabled === true });
-      const given = await giveFirstDay(scope, them, { ...(task ? { task } : {}), ...(event ? { event } : {}), words: left });
-      settled(scope, [them.userId]);
+      const given = await giveFirstDay(scope, them, { ...(task ? { task } : written ? { write: written } : {}), ...(event ? { event } : {}), words: left });
+      const newsAgain = settled(scope, [them.userId]);
       if (live.current) closeHelp();
-      toast(doneWord(chosen, them.name, next), { action: "Undo", undo: true, onAction: () => { void undoFirstDay(scope, given); } });
+      toast(doneWord(chosen, them.name, next), { action: "Undo", undo: true, onAction: () => { void undoFirstDay(scope, given).then((back) => { if (back) newsAgain(); }); } });
     } catch (e) {
       const why = (e as Error).message;
       // Somebody else may have changed the board or the times: what is offered next is what is there now.
-      if (live.current) { setError(why); setBusy(false); setTask(null); setTurn(turn + 1); } else toast(why, { icon: "warn" });
+      if (live.current) { setError(why); setBusy(false); if (!written) setTask(null); setTurn(turn + 1); } else toast(why, { icon: "warn" });
     }
   };
+
+  const field = <WriteTask value={title} onInput={setTitle} none={!tasks.shown.length} goes={`This one goes on ${tasks.shown.length ? "the board" : "it"} with their name.`} busy={busy} />;
 
   return (
     <Dialog class="first-day-help" title={next && them ? `What comes next for ${them.name} in ${place}` : them ? `Get ${them.name} started in ${place}` : `Get a teammate started in ${place}`} sub={`They see it on Home in this ${word}. Nothing is sent until you say so.`} width={560} onClose={busy ? undefined : closeHelp} footer={<>
@@ -91,8 +98,8 @@ function Help({ scope, to, next }: { scope: CollabScope; to: string; next: boole
         {(!to || news > 1) && others.length > 1 && <Select label="Teammate" value={them?.userId ?? ""} disabled={busy} onChange={choose} options={[...(them ? [] : [{ value: "", label: "Choose a teammate" }]), ...others.map((m) => ({ value: m.userId, label: m.name }))]} />}
         {them && <>
           {(!!said.length || (n > 0 && !!begun)) && <ul class="first-day-said" aria-label="Done already">
-            {said.map((h) => <li key={h.id}>{helloSaid(h, them.name, me)} {ago(h.at)}.</li>)}
-            {n > 0 && begun && <li>First steps: {doneWords(n, list.length).toLowerCase()}, the last one {ago(begun.at)}.</li>}
+            {said.map((h) => <li key={h.id}>{helloSaid(h, them.name, me)} {since(h.at)}.</li>)}
+            {n > 0 && begun && <li>First steps: {doneWords(n, list.length).toLowerCase()}, the last one {since(begun.at)}.</li>}
           </ul>}
           {board && (
             <fieldset class="first-day-pick" disabled={busy}>
@@ -101,9 +108,11 @@ function Help({ scope, to, next }: { scope: CollabScope; to: string; next: boole
                 {!!has.length && <p>{them.name} has {has.length === 1 ? `“${has[0].title}”` : `${has.length} tasks`} already.</p>}
                 {tasks.shown.length ? <>
                   {tasks.shown.map((t) => <Radio key={t.id} name="first-day-task" checked={t.id === task?.id} onChange={() => setTask(t.id)} label={t.title} sub={[dueLine(t.due), read.day.kept.has(t.id) ? `kept for ${read.day.kept.get(t.id)}` : ""].filter(Boolean).join(", ")} disabled={busy} />)}
-                  <Radio name="first-day-task" checked={!task} onChange={() => setTask(null)} label="No task" disabled={busy} />
+                  <Radio name="first-day-task" checked={writes} onChange={() => setTask(WRITE)} label="A new task" disabled={busy} />
+                  {writes && field}
+                  <Radio name="first-day-task" checked={!task && !writes} onChange={() => setTask(null)} label="No task" disabled={busy} />
                   {tasks.more > 0 && <p>{tasks.more} more on the board {tasks.more === 1 ? "has" : "have"} nobody on {tasks.more === 1 ? "it" : "them"}.</p>}
-                </> : <p>Every open task on the board has someone, or there are none yet.</p>}
+                </> : field}
               </>}
             </fieldset>
           )}

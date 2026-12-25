@@ -2,7 +2,7 @@
 // A frame kept as a note and brought up to date (Labs, `labsOutAndBack`; useCopies.tsx, CopyMark.tsx, CopySheet.tsx): the whole Canvas over a
 // faked host, with Notes played by a few lines that refuse what the real one refuses. The menu row, the mark, the small panel, the sheet,
 // one step of Undo on both sides, and what happens when the note changed meanwhile, is gone, or Notes is not there.
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { personalCollabScope, type CollabScope } from "@mini/types";
@@ -30,8 +30,12 @@ import { App } from "../src/App";
 import { commands, type CommandContext } from "../src/commands";
 import { COPIES_KEY, readCopies } from "../src/copies";
 import type { Doc, ShapeId } from "../src/model";
+import { loadEvery } from "../src/late";
 import { menuRows, rowLabel } from "./fixtures/boardMenus";
 import { fakeCollab, fakeKv, relay, teamScope } from "./teamNet";
+
+// What is fetched when it is first used is here already; its coming has a test of its own (late.ui.test.tsx).
+beforeAll(loadEvery, 60_000);
 
 for (const [prop, size] of [["clientWidth", 800], ["clientHeight", 600]] as const) {
   Object.defineProperty(HTMLElement.prototype, prop, { configurable: true, get() { return (this as HTMLElement).classList.contains("stage") ? size : 0; } });

@@ -18,17 +18,17 @@ import { LIVE_POLL_MAX_MS, LIVE_POLL_MS, WAKE_DEBOUNCE_MS, needsLivePoll, nextPo
 // Some tests start from a chat with no conversation yet and set only its items.
 type Conv = NonNullable<Controller["state"]["conv"]>;
 
-type Invoke = (action: string, input: any) => any;
+type Invoke = (action: string, input: unknown) => unknown;
 
 function stub(o: { invoke?: Invoke } = {}) {
   const data = new Map<string, unknown>();
-  const listeners = new Map<string, Set<(v: any) => void>>();
-  const views: any[] = [];
-  const invoked: { action: string; input: any }[] = [];
+  const listeners = new Map<string, Set<(v: unknown) => void>>();
+  const views: unknown[] = [];
+  const invoked: { action: string; input: unknown }[] = [];
   const mini = {
     // Run health off: its backfill sweep is a timer of its own, and the "zero idle work" tests here count the view's timers.
     context: { workspace: "test" }, settings: { runHealth: false },
-    on(ev: string, cb: (v: any) => void) {
+    on(ev: string, cb: (v: unknown) => void) {
       if (!listeners.has(ev)) listeners.set(ev, new Set());
       listeners.get(ev)!.add(cb);
       return () => listeners.get(ev)!.delete(cb);
@@ -47,7 +47,7 @@ function stub(o: { invoke?: Invoke } = {}) {
     capStream: async function* () { yield { type: "text", text: "On it." }; yield { type: "done", stopReason: "end_turn", usage: { inputTokens: 1, outputTokens: 1 } }; },
     actions: { list: async () => [] },
     ui: { setTitle() {}, island() {}, toast() {}, openView(v: unknown) { views.push(v); } },
-    invoke: async (action: string, input: any) => { invoked.push({ action, input }); return o.invoke ? o.invoke(action, input) : { status: "ok", output: {} }; },
+    invoke: async (action: string, input: unknown) => { invoked.push({ action, input }); return o.invoke ? o.invoke(action, input) : { status: "ok", output: {} }; },
   };
   const emit = (ev: string, v: unknown) => listeners.get(ev)?.forEach((cb) => cb(v));
   return { mini, data, views, invoked, emit, listeners };
@@ -123,7 +123,7 @@ describe("Bot Studio: blueprints", () => {
     expect(field("Role").value).toBe("Daily briefing writer");
     expect(field<HTMLTextAreaElement>("Instructions").value).toContain("briefing");
     const radios = [...sheet.querySelectorAll<HTMLInputElement>('input[type="radio"]')];
-    expect(radios.find((r) => r.checked)!.closest("label")!.textContent).toContain("Read only");
+    expect(radios.find((r) => r.checked)!.closest("label")!.textContent).toContain("Look only");
     const checked = [...sheet.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')].filter((x) => x.checked).map((x) => x.closest("label")!.textContent);
     expect(checked.join(" ")).toContain("notes.*");
     expect(checked.join(" ")).toContain("teamboard.*");
@@ -188,9 +188,9 @@ describe("Bot Studio: settings and recovery", () => {
     const sheet = await appears<HTMLElement>('.mini-sheet[aria-label="Bot settings"]');
     expect(sheet.getAttribute("aria-modal")).toBe("true");
     await type(byLabel<HTMLInputElement>("Edit bot role")!, "Field researcher");
-    const readOnly = [...sheet.querySelectorAll<HTMLInputElement>('input[type="radio"]')].find((r) => r.closest("label")!.textContent!.includes("Read only"))!;
+    const readOnly = [...sheet.querySelectorAll<HTMLInputElement>('input[type="radio"]')].find((r) => r.closest("label")!.textContent.includes("Look only"))!;
     await act(() => { readOnly.click(); });
-    const files = [...sheet.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')].find((x) => x.closest("label")!.textContent!.includes("files.*"))!;
+    const files = [...sheet.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')].find((x) => x.closest("label")!.textContent.includes("files.*"))!;
     await act(() => { files.click(); });
     await act(async () => { btn("Save bot settings")!.click(); await new Promise((r) => setTimeout(r, 20)); });
     expect(sheet.textContent).toContain("Saved.");
@@ -247,16 +247,16 @@ describe("Bot Studio: settings and recovery", () => {
     data.set(`conv-lock:${id}`, { id: "run_stopped", at: Date.now() - LOCK_QUIET_MS - 1000, unresolvedRequests: ["req_1", "req_2"] });
     await act(async () => { await c.refreshBotStatus(id); });
     const banner = await appears<HTMLElement>(".bot-recovery");
-    const group = banner.querySelector<HTMLElement>('[aria-label="Approval requests still open on the host"]')!;
+    const group = banner.querySelector<HTMLElement>('[aria-label="Requests still open"]')!;
     expect([...group.querySelectorAll("code")].map((x) => x.textContent)).toEqual(["req_1", "req_2"]);
     expect(group.textContent).toContain("may still approve them");
     const boxes = () => [...banner.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')];
     // The holder check alone is not enough, nor is one of the two requests.
-    await act(() => { boxes()[0]!.click(); });
+    await act(() => { boxes()[0].click(); });
     expect(btn("Release hold")!.disabled).toBe(true);
-    await act(() => { boxes().find((b) => b.closest("label")!.textContent!.includes("req_1"))!.click(); });
+    await act(() => { boxes().find((b) => b.closest("label")!.textContent.includes("req_1"))!.click(); });
     expect(btn("Release hold")!.disabled).toBe(true);
-    await act(() => { boxes().find((b) => b.closest("label")!.textContent!.includes("req_2"))!.click(); });
+    await act(() => { boxes().find((b) => b.closest("label")!.textContent.includes("req_2"))!.click(); });
     expect(btn("Release hold")!.disabled).toBe(false);
     await act(async () => { btn("Release hold")!.click(); await new Promise((r) => setTimeout(r, 20)); });
     expect(data.has(`conv-lock:${id}`)).toBe(false);
@@ -366,8 +366,8 @@ describe("Responsibilities and quiet checks", () => {
     const strip = root.querySelector<HTMLElement>('.bot-duties[aria-label="Responsibilities"]')!;
     const rows = [...strip.querySelectorAll(".bd-row")];
     expect(rows.map((r) => r.querySelector(".bd-t")!.textContent)).toEqual(["Morning check", "Evening wrap"]);
-    expect(rows[0]!.textContent).toContain("Daily 08:30 · next in 30 min");
-    expect(rows[1]!.textContent).toContain("Paused: 3 failures in a row");
+    expect(rows[0].textContent).toContain("Daily 08:30 · next in 30 min");
+    expect(rows[1].textContent).toContain("Paused: 3 failures in a row");
     expect(strip.textContent).toContain("1 of 2 on");
     await act(async () => { byLabel<HTMLButtonElement>("Run now: Morning check")!.click(); await new Promise((r) => setTimeout(r, 10)); });
     expect(invoked).toContainEqual({ action: "recipes.routine.run.v1", input: { id: "rt_1" } });
@@ -414,7 +414,7 @@ describe("Responsibilities and quiet checks", () => {
     expect(whenText(now + 10 * 60_000, now)).toBe("in 10 min");
     expect(whenText(new Date(2026, 10, 11, 18, 5).getTime(), now)).toBe("today 18:05");
     expect(whenText(new Date(2026, 10, 12, 8, 30).getTime(), now)).toBe("tomorrow 08:30");
-    expect(accessLine({ mode: "ask", scopes: [] })).toBe("Asks before acting · any app");
+    expect(accessLine({ mode: "ask", scopes: [] })).toBe("Ask first · any app");
     expect(BLUEPRINTS.map((b) => b.id)).toEqual(["morning", "triage", "watcher", "research", "custom"]);
   });
 });
@@ -514,7 +514,7 @@ describe("zero idle work", () => {
     // The run ends: the next look sees it and the timer is gone.
     s.data.set("conversations", [{ id: "conv_bg", title: "Background", updatedAt: 7, lastStatus: "done", bot: true }]);
     await vi.advanceTimersByTimeAsync(LIVE_POLL_MS * 2 + 5);
-    expect(c.state.convs[0]!.lastStatus).toBe("done");
+    expect(c.state.convs[0].lastStatus).toBe("done");
     expect(c.livePoll()).toEqual({ polling: false, delay: 0 });
     expect(vi.getTimerCount()).toBe(0);
     expect(interval).not.toHaveBeenCalled();
@@ -594,7 +594,7 @@ describe("zero idle work", () => {
     expect(c.livePoll().polling).toBe(false);
     s.data.set("conversations", [{ id: "conv_bg", title: "Background", updatedAt: 9, lastStatus: "done" }]);
     await vi.advanceTimersByTimeAsync(10 * LIVE_POLL_MS);
-    expect(c.state.convs[0]!.lastStatus).toBe("waiting"); // nothing read while hidden
+    expect(c.state.convs[0].lastStatus).toBe("waiting"); // nothing read while hidden
     // The page itself is hidden too (another tab): still nothing.
     Object.defineProperty(document, "visibilityState", { value: "hidden", configurable: true });
     document.dispatchEvent(new Event("visibilitychange"));
@@ -603,7 +603,7 @@ describe("zero idle work", () => {
     Object.defineProperty(document, "visibilityState", { value: "visible", configurable: true });
     s.emit("visibility", true);
     await vi.advanceTimersByTimeAsync(WAKE_DEBOUNCE_MS + 5);
-    expect(c.state.convs[0]!.lastStatus).toBe("done");
+    expect(c.state.convs[0].lastStatus).toBe("done");
     expect(c.livePoll().polling).toBe(false);
   });
 
@@ -612,7 +612,7 @@ describe("zero idle work", () => {
     let release!: () => void;
     const gate = new Promise<void>((r) => { release = r; });
     const original = s.mini.capStream;
-    s.mini.capStream = async function* (...args: any[]) { await gate; yield* (original as any)(...args); } as never;
+    s.mini.capStream = async function* (...args: unknown[]) { await gate; yield* (original as any)(...args); } as never;
     const c = new Controller(s.mini as never, init);
     controllers.push(c);
     await c.load();
@@ -683,6 +683,16 @@ describe("Long chats", () => {
     await act(() => btn("Show earlier messages (5)")?.click());
     expect(shown()).toBe(27);
     expect([...root.querySelectorAll("button")].some((b) => b.textContent?.includes("Show earlier"))).toBe(false);
+  });
+
+  it("keeps the keyboard in the chat when the button that showed the last of them goes", async () => {
+    await open(27);
+    const press = async (label: string) => { btn(label)?.focus(); await act(() => btn(label)?.click()); };
+    await press("Show earlier messages (11)");
+    expect(document.activeElement).toBe(btn("Show earlier messages (5)"));
+    await press("Show earlier messages (5)");
+    // The one right above what was on screen: notes hold no control of their own.
+    expect(document.activeElement).toBe(root.querySelector('[data-item="n4"]'));
   });
 
   it("starts at the latest turns, at the end, when the person comes back to it", async () => {

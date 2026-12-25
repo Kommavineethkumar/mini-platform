@@ -28,7 +28,7 @@ const nobody = signal<{ apps: string; out: ReadonlySet<Dest> }>({ apps: "", out:
 const appsOf = (store: Store): string => [...new Set(store.decls.value.map((d) => d.appId))].sort().join(" ");
 const outFor = (store: Store): ReadonlySet<Dest> => (nobody.value.apps === appsOf(store) ? nobody.value.out : new Set<Dest>());
 
-interface Said { text: string; tone?: "bad"; /** What Enter does now stands after it. */ next?: boolean; /** The words may still arrive (they wait in Requests), so clearing them is the person's to do. */ clear?: boolean }
+interface Said { text: string; tone?: "bad"; /** What Enter does now stands after it. */ next?: boolean; /** The words may still arrive (they wait in Requests), so clearing them is the person's to do. */ clear?: boolean; /** Nothing here takes them: an app that does is one press away. */ library?: boolean }
 
 /** What an answer means for the words in the box. `keep` false: they arrived, which Mini's own notice says (with Open), or the app that came to the front. */
 export function readAnswer(to: Dest, r: SentIntent): { keep: boolean; said?: Said; none?: boolean } {
@@ -36,7 +36,7 @@ export function readAnswer(to: Dest, r: SentIntent): { keep: boolean; said?: Sai
   switch (r.status) {
     case "cancelled": return { keep: true };
     case "pending": return { keep: true, said: { text: "Waiting for your yes in Requests. Your words stay here until you clear them.", clear: true } };
-    case "none": return { keep: true, none: true, said: { text: to === "ask" ? NO_AGENT : "Your words are still here.", next: true } };
+    case "none": return { keep: true, none: true, said: { text: to === "ask" ? NO_AGENT : "Your words are still here.", next: true, library: true } };
     case "denied": return { keep: true, said: { text: "That was not allowed, so nothing was sent. Your words are still here.", tone: "bad" } };
     default: return { keep: true, said: { text: `Couldn't send that${r.message ? `: ${r.message.replace(/\.$/, "")}` : ""}. Your words are still here.`, tone: "bad" } };
   }
@@ -62,7 +62,7 @@ async function deliver(store: Store, to: Dest, text: string, when?: When): Promi
     return readAnswer(to, r);
   } catch (e) {
     const err = asDashError(e);
-    if (to === "ask" && err.code === "not_found") return { keep: true, none: true, said: { text: NO_AGENT, next: true } };
+    if (to === "ask" && err.code === "not_found") return { keep: true, none: true, said: { text: NO_AGENT, next: true, library: true } };
     if (to === "ask" && err.code === "request_denied") return { keep: true, said: { text: "The Agent request wasn’t approved.", tone: "bad" } };
     if (err.code === "handoff_unconfirmed") return { keep: true, said: { text: err.message, tone: "bad" } };
     return { keep: true, said: { text: to === "ask" ? "Couldn't reach the Agent. Try again." : "Mini didn't confirm that. Look in the app before you send it again.", tone: "bad" } };
@@ -183,6 +183,7 @@ export function Composer({ inst, preview, sample = "", first, label, placeholder
           </fieldset>
         )}
         <span class={`g-status cap-said${said?.tone === "bad" ? " is-bad" : ""}`} id={hintId} {...(preview ? {} : { role: "status", "aria-live": "polite" as const })}>{said && !said.next ? said.text : blank ? said?.text : said ? <><span class="cap-none">{said.text}</span> <span>{hint}</span></> : <><span>{hint}</span><span class="cap-key" title="With the cursor at the end, the Down key goes to the next place"> · ↓ for another</span></>}</span>
+        {said?.library && <Button size="sm" kind="ghost" onClick={() => store.open({ app: "core", view: "library" })}>Open Library</Button>}
         {said?.clear && <Button size="sm" kind="ghost" onClick={clear}>Clear</Button>}
       </div>
     </form>

@@ -1,0 +1,72 @@
+// What the actions answer with: amounts as plain numbers in the invoice's currency. The view turns them back into whole parts
+// (`rowIn`, `sheetIn`) and writes them in the person's own language. Pure.
+import { type Details, type Invoice, lastPaid, leftOf, type Link, paidOf, type Payment, type Row, rowOf, type State, stateOf } from "./invoice";
+import { digitsOf, toDecimal } from "./money";
+import { sumsOf } from "./sums";
+import { invoiceText, plainWriter, type Sheet, standsText } from "./words";
+
+export interface TaxOut { name: string; /** In percent. */ rate: number; amount: number }
+export interface RowOut {
+  id: string; number: string; client: string; date: string; due: string; currency: string;
+  beforeTax: number; taxes: TaxOut[]; total: number; paid: number; left: number;
+  state: State;
+  /** The state in words, with how late it is or when it was paid. */
+  stands: string;
+  sentOn?: string; paidOn?: string; cancelledOn?: string; replacedBy?: Link;
+}
+export interface LineOut { what: string; quantity: number; price: number; amount: number }
+export interface FromOut { title: string; name: string; address: string; taxLabel: string; taxNumber: string; howToPay: string; logo: string | null }
+export interface InvoiceOut extends RowOut {
+  clientAddress: string; clientTaxNumber: string;
+  lines: LineOut[]; subtotal: number; discount: number; discountPercent: number | null; pricesIncludeTax: boolean;
+  note: string;
+  payments: Payment[];
+  from: FromOut;
+  corrects?: Link;
+  /** The whole invoice as text, for an email. */
+  text: string;
+}
+export interface WaitingOut { currency: string; total: number; count: number; overdue: number; overdueCount: number }
+
+export const minorOf = (amount: number, code: string): number => Math.round(amount * 10 ** digitsOf(code));
+
+export function rowOut(r: Row, today: string): RowOut {
+  const dec = (n: number): number => toDecimal(n, r.currency), state = stateOf(r, today);
+  return {
+    id: r.id, number: r.number, client: r.client, date: r.date, due: r.due, currency: r.currency,
+    beforeTax: dec(r.beforeTax), taxes: r.taxes.map((t) => ({ name: t.name, rate: t.rate / 1000, amount: dec(t.amount) })), total: dec(r.total), paid: dec(paidOf(r)), left: dec(leftOf(r)),
+    state, stands: standsText(r, today, plainWriter),
+    ...(r.sent ? { sentOn: r.sent } : {}), ...(r.payments.length ? { paidOn: lastPaid(r) } : {}), ...(r.over ? { cancelledOn: r.over.on } : {}), ...(r.over?.by ? { replacedBy: r.over.by } : {}),
+  };
+}
+
+/** A row as the pure functions read it. Of the payments only their sum and the last day are left, which is all they look at. */
+export const rowIn = (r: RowOut): Row => ({
+  id: r.id, number: r.number, client: r.client, currency: r.currency, date: r.date, due: r.due, beforeTax: minorOf(r.beforeTax, r.currency),
+  taxes: [], total: minorOf(r.total, r.currency), payments: r.paidOn ? [{ date: r.paidOn, amount: minorOf(r.paid, r.currency) }] : [],
+  ...(r.sentOn ? { sent: r.sentOn } : {}), ...(r.cancelledOn ? { over: { on: r.cancelledOn, ...(r.replacedBy ? { by: r.replacedBy } : {}) } } : {}),
+});
+
+/** `details`: what stands on a draft. An invoice that went out has its own. */
+export function invoiceOut(inv: Invoice, details: Details, today: string): InvoiceOut {
+  const sums = sumsOf(inv), row = rowOf(inv, sums), from = inv.from?.name ? inv.from : details, dec = (n: number): number => toDecimal(n, inv.currency);
+  const out: InvoiceOut = {
+    ...rowOut(row, today), clientAddress: inv.client.address, clientTaxNumber: inv.client.taxNumber,
+    lines: inv.lines.map((l, i) => ({ what: l.what, quantity: l.quantity / 1000, price: dec(l.price), amount: dec(sums.lines[i] ?? 0) })),
+    subtotal: dec(sums.subtotal), discount: dec(sums.discount), discountPercent: inv.discount && "percent" in inv.discount ? inv.discount.percent / 1000 : null, pricesIncludeTax: inv.inclusive,
+    note: inv.note, payments: inv.payments.map((p) => ({ ...p, amount: dec(p.amount) })), from: { ...from }, ...(inv.corrects ? { corrects: inv.corrects } : {}), text: "",
+  };
+  return { ...out, text: invoiceText(sheetIn(out), plainWriter) };
+}
+
+/** An answer as the paper and the text read it. */
+export function sheetIn(o: InvoiceOut): Sheet {
+  const minor = (n: number): number => minorOf(n, o.currency);
+  return {
+    title: o.from.title, number: o.number, state: o.state, currency: o.currency, from: o.from, client: { name: o.client, address: o.clientAddress, taxNumber: o.clientTaxNumber },
+    date: o.date, due: o.due, lines: o.lines.map((l) => ({ what: l.what, quantity: Math.round(l.quantity * 1000), price: minor(l.price), amount: minor(l.amount) })),
+    subtotal: minor(o.subtotal), discount: minor(o.discount), discountRate: o.discountPercent === null ? null : Math.round(o.discountPercent * 1000),
+    beforeTax: minor(o.beforeTax), taxes: o.taxes.map((t) => ({ name: t.name, rate: Math.round(t.rate * 1000), amount: minor(t.amount) })), inclusive: o.pricesIncludeTax, total: minor(o.total),
+    payments: o.payments.map((p) => ({ date: p.date, amount: minor(p.amount) })), note: o.note, corrects: o.corrects?.number ?? null,
+  };
+}

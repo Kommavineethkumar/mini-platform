@@ -29,7 +29,7 @@ let host: HTMLDivElement, shared: ReturnType<typeof sharedRoom>;
 beforeEach(() => { host = document.createElement("div"); document.body.append(host); fx.openView.mockReset(); });
 afterEach(async () => { await act(() => render(null, host)); host.remove(); document.body.innerHTML = ""; });
 
-function Harness({ readonly = false, ended = false, recap = false }: { readonly?: boolean; ended?: boolean; recap?: boolean }) {
+function Harness({ readonly = false, ended = false, recap = false, onCard }: { readonly?: boolean; ended?: boolean; recap?: boolean; onCard?: (id: string) => void }) {
   const room = useMemo(() => { const r = shared.as(ME, readonly); return { ...r, scope: { ...r.scope, account: "acc", workspaceId: "ws_1" } } as unknown as Room<Item>; }, []);
   const [entries, setEntries] = useState(room.entries());
   useEffect(() => room.subscribe("change", () => setEntries(room.entries())), []);
@@ -44,7 +44,7 @@ function Harness({ readonly = false, ended = false, recap = false }: { readonly?
     <ActionItemsContext.Provider value={ai}>
       <ul>{[...cards.values()].map((v) => <li key={v.id} data-card={v.id}><p>{v.card.text}</p><ActionStamp card={v.id} view={v.card} /></li>)}</ul>
       <ActionItemsLayer cardText={(id) => cards.get(id)?.card.text ?? ""} />
-      {recap && <div id="recap"><ActionItemsRecap /></div>}
+      {recap && <div id="recap"><ActionItemsRecap onCard={onCard} /></div>}
       <button type="button" id="make" onClick={(e) => ai?.edit("c1", e.currentTarget)}>Make it an action</button>
     </ActionItemsContext.Provider>
   );
@@ -172,6 +172,19 @@ describe("action items", () => {
     expect([...recap.querySelectorAll("button")].some((b) => /Send/.test(b.textContent ?? ""))).toBe(false);
     await act(async () => { recap.querySelector<HTMLButtonElement>(".ai-open")?.click(); });
     expect(fx.openView).toHaveBeenCalledTimes(1);
+  });
+
+  it("goes from an action item in the recap to its card, and from its task's button to the task", async () => {
+    fakeBoard();
+    const onCard = vi.fn();
+    await show([
+      { id: "c1", value: card("Book the room") }, { id: actionId("c1"), value: item("c1", { owner: PRIYA }) },
+    ], { recap: true, onCard });
+    const row = document.querySelector<HTMLElement>("#recap .ai-recap-item");
+    await act(async () => { row?.click(); });
+    expect(onCard.mock.lastCall?.slice(0, 2)).toEqual(["c1", row]);
+    await act(async () => { button(/^Show on the board: Book the room$/)?.click(); });
+    expect(onCard).toHaveBeenCalledTimes(2);
   });
 
   it("shows nothing in the recap while there are no action items", async () => {

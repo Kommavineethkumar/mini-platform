@@ -156,7 +156,7 @@ describe("RequestReview for a question", () => {
     expect(radios.map((r) => r.textContent)).toEqual(["Tuesday", "Wednesday"]);
     act(() => { button("Send answer")!.click(); });
     expect(document.body.textContent).toContain("Pick a choice or write an answer.");
-    act(() => { radios[1]!.click(); });
+    act(() => { radios[1].click(); });
     await act(async () => { button("Send answer")!.click(); await flush(); });
     expect(decide).toHaveBeenCalledWith("req_q", "answer", undefined, undefined, { choiceId: "wed" });
     expect(reviewRequestId.value).toBeNull();

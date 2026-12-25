@@ -6,19 +6,20 @@
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { installFocusKeeper } from "./focusKeeper";
 import { forgetUnsent } from "./unsent";
 import type { Address, ChatMessage, Conversation, MailItem, Message } from "@mini/types";
 import type { Session } from "./session";
 const must = <T,>(v: T | null | undefined, what = "value"): T => { if (v == null) throw new Error(`missing ${what}`); return v; };
 
-type Listener = (e: any) => void;
+type Listener = (e: unknown) => void;
 const world = vi.hoisted(() => ({
   convs: [] as any[],
   messages: {} as Record<string, any[]>,
-  pending: {} as Record<string, any[]>,
+  pending: {} as Record<string, unknown[]>,
   calls: [] as unknown[][],
   handles: [] as { id: string; emit: (m: unknown) => void; closed: boolean }[],
-  listeners: new Map<string, Set<(e: any) => void>>(),
+  listeners: new Map<string, Set<(e: unknown) => void>>(),
   outside: false,
   similarNames: false,
   equalNames: false,
@@ -103,7 +104,7 @@ vi.mock("./host", async (orig) => {
           return stored;
         },
         subscribe(type: string, cb: Listener) { if (type === "message") handle.subs.add(cb); return () => handle.subs.delete(cb); },
-        async markRead(o: any) { call("markRead", id, o); await world.readMark?.(); },
+        async markRead(o: unknown) { call("markRead", id, o); await world.readMark?.(); },
         async members(o: any) {
           call("members", id, o);
           const c = convOf(id);
@@ -485,7 +486,8 @@ describe("the list", () => {
       expect(line(mail)).toBe("You: Exact second mail");
       expect(world.calls).toEqual([
         ["conversations"], ["inbox"], ["history", "c1", 59, 1], ["history", "c2", 0, 1], ["history", "c2", 1, 1],
-        ["conversations"], ["inbox"], ["conversations"], ["inbox"], ["history", "c2", 1, 1],
+        // A resync says that changes were missed: a line whose head stayed may have been corrected, so it is read again too.
+        ["conversations"], ["inbox"], ["conversations"], ["inbox"], ["history", "c1", 59, 1], ["history", "c2", 1, 1],
       ]);
     } finally { release(); }
   });
@@ -762,7 +764,7 @@ describe("a thread", () => {
         log.scrollTop = 410;
         await act(() => { log.dispatchEvent(new Event("scroll")); });
       }
-      await act(() => { frames[0]!(0); });
+      await act(() => { frames[0](0); });
       expect(log.scrollTop, newerScroll ? "Do not overwrite a newer message scroll" : "Preserve the original prepend anchor").toBe(newerScroll ? 410 : 500);
     } finally {
       raf.mockRestore();
@@ -859,7 +861,7 @@ describe("a thread", () => {
     await open(/^Mail: Launch notes/);
     const note = must(root.querySelector('.msg-notice[role="note"]'), "notice");
     expect(note.textContent).toContain("Portal");
-    expect(note.textContent).toContain("Not delivered to user:zed@other.example (their organization does not accept mail from yours).");
+    expect(note.textContent).toContain("Not delivered to user:zed@other.example (their organisation does not accept mail from yours).");
     expect([...root.querySelectorAll(".msg-who")].map((e) => e.textContent)).toEqual(["You", "zed@other.example"]);
     const remote = must(root.querySelector('[data-id="c3-m2"] .msg-meta'));
     expect(remote.textContent?.split("@other.example").length).toBe(2);
@@ -890,6 +892,30 @@ describe("a thread", () => {
     expect(world.calls.filter(([k]) => k === "send" || k === "mail.send" || k === "create" || k === "markRead")).toEqual([]);
   });
 
+  it("lets a guest read what they are in, and offers them nothing to write, start or answer with", async () => {
+    await mount(session({ conversation: "c1" }, "guest"));
+    expect(items().join(" ")).toContain("@Amy can you look? cc @Cal");
+    expect(root.querySelector("textarea")).toBeNull();
+    expect(root.querySelector(".msg-readonly")?.textContent).toBe("You can read this conversation, but not write in it.");
+    expect(root.querySelector(".msg-body button")).toBeNull();
+    for (const name of [/^New$/, /^Reply to/, /^Start a conversation/, /^New conversation/]) expect(button(name)).toBeUndefined();
+    // What they read still counts as read.
+    expect(world.calls.some((c) => c[0] === "markRead" && c[1] === "c1")).toBe(true);
+  });
+  it("does not open a new message for a guest from a link to somebody", async () => {
+    await mount(session({ to: "Bea Lund" }, "guest"));
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    expect(root.textContent).toContain("Choose one from the list to read it.");
+  });
+  it("lets a viewer of the workspace read its channel and still write to a person", async () => {
+    const s = session({ conversation: "c1" });
+    for (const w of s.org.workspaces) w.role = "viewer";
+    await mount(s);
+    expect(root.querySelector("textarea")).toBeNull();
+    expect(button(/^New$/)).toBeDefined();
+    await open(/^Direct message/);
+    expect(root.querySelector("textarea")).not.toBeNull();
+  });
   it("shows mail only the reader's bot is in as read-only, and leaves the bot's read mark alone", async () => {
     world.convs.push({ id: "c5", org: "org1", kind: "mail", title: "Invoice", scope: { kind: "org", id: "org1" }, members: ["bot:amy/helper", "user:bea"], createdBy: "bea", createdAt: 1, head: 2, lastAt: 500,
       mine: [{ address: "bot:amy/helper", readSeq: 0, unread: 2 }], unread: 2, last: { id: "c5-m2", seq: 2, from: "user:bea", at: 500, preview: "Second", subject: "Invoice" } });
@@ -1139,6 +1165,67 @@ describe("new conversations", () => {
     expect(root.querySelector(".msg-thread h2")?.textContent).toBe("Cal");
   });
 
+  it("is written from the keyboard alone: a name, Enter to go there, and the message", async () => {
+    await mount();
+    button(/^New$/).focus();
+    await newOne();
+    const to = dialog().querySelector("#msg-new-dm") as HTMLInputElement;
+    expect(document.activeElement).toBe(to);
+    await key(to, "Enter"); // nobody chosen yet
+    expect(world.calls.filter(([op]) => op === "create")).toEqual([]);
+    await type(to, "ca");
+    await key(to, "Enter");
+    await key(to, "Enter");
+    await settle();
+    expect(world.calls).toContainEqual(["create", { kind: "dm", members: ["user:cal"] }]);
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    // Not on New, which a typed space would press again.
+    await vi.waitFor(() => expect(document.activeElement).toBe(root.querySelector('textarea[aria-label="Message"]')));
+  });
+
+  it("keeps the keyboard in the new conversation while it is read, not in the page search", async () => {
+    const stop = installFocusKeeper(document.body);
+    const outside = document.createElement("input");
+    document.body.prepend(outside);
+    try {
+      await mount();
+      button(/^New$/).focus();
+      await newOne();
+      const to = dialog().querySelector("#msg-new-dm") as HTMLInputElement;
+      await type(to, "ca");
+      await key(to, "Enter");
+      const went: Element[] = [];
+      const note = (e: FocusEvent) => { went.push(e.target as Element); };
+      document.addEventListener("focusin", note);
+      await key(to, "Enter");
+      await settle();
+      await vi.waitFor(() => expect(document.activeElement).toBe(root.querySelector('textarea[aria-label="Message"]')));
+      document.removeEventListener("focusin", note);
+      const inside = root.querySelector(".msg-thread");
+      expect(went.length).toBeGreaterThan(1);
+      expect(went.every((el) => inside?.contains(el))).toBe(true);
+      expect(inside?.hasAttribute("tabindex")).toBe(false); // the conversation as a whole takes no focus ring
+    } finally { stop(); outside.remove(); }
+  });
+
+  it("asks before Escape drops a channel's title, and not for a name alone", async () => {
+    await mount();
+    await newOne();
+    const to = dialog().querySelector("#msg-new-dm") as HTMLInputElement;
+    await type(to, "ca");
+    await key(to, "Enter");
+    await key(to, "Escape");
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    await newOne();
+    await kind("Channel");
+    const title = dialog().querySelector('input[placeholder="design-reviews"]') as HTMLInputElement;
+    await type(title, "launch");
+    await key(title, "Escape");
+    expect(document.body.textContent).toContain("Leave without saving?");
+    await act(async () => button(/^Keep editing$/).click());
+    expect(title.value).toBe("launch");
+  });
+
   it("does not open a DM for a superseded recipient before repaint", async () => {
     await mount();
     await newOne();
@@ -1290,6 +1377,21 @@ describe("new conversations", () => {
     await act(() => button(/^Create channel$/).click());
     await vi.waitFor(() => expect(dialog()).toBeNull());
     expect(calls()).toHaveLength(2);
+  });
+
+  it("says who was picked for a mail, and who was taken off, in a line that was there before", async () => {
+    await mount();
+    await newOne();
+    await kind("Mail");
+    const to = dialog().querySelector<HTMLInputElement>("#msg-new-to"), said = to?.closest(".msg-field")?.querySelector('[role="status"]');
+    if (!to || !said) throw new Error("No line beside the To box");
+    expect(said.textContent).toBe("");
+    await act(() => to.focus());
+    await type(to, "bea");
+    await key(to, "Enter");
+    await vi.waitFor(() => expect(said.textContent).toBe("Bea Lund added"));
+    await key(to, "Backspace");
+    await vi.waitFor(() => expect(said.textContent).toBe("Bea Lund removed"));
   });
 
   it.each(["Subject","Message"] as const)("waits for finished %s composition in new mail", async field => {
@@ -1587,6 +1689,22 @@ describe("members and links", () => {
     expect(world.calls).toContainEqual(["create", expect.objectContaining({ title: "Posters", members: ["user:bea"] })]);
   });
 
+  it("starts a channel only where the person may write, and says so when that is nowhere", async () => {
+    const places = () => [...document.querySelectorAll<HTMLSelectElement>("[role='dialog'] select")].flatMap((x) => [...x.options].map((o) => o.textContent));
+    const s = session({ channel: "p1", at: "1" });
+    s.org.workspaces[0].role = "viewer";
+    s.org.workspaces.push({ id: "acct/ws2", name: "Field", role: "member", projects: [] } as unknown as Session["org"]["workspaces"][number]);
+    await mount(s);
+    expect(places()).toContain("Field");
+    expect(places()).not.toContain("Studio");
+    await act(() => render(null, root));
+    const only = session({ channel: "p1", at: "1" });
+    for (const w of only.org.workspaces) { w.role = "viewer"; for (const p of w.projects ?? []) p.role = "viewer"; }
+    await mount(only);
+    expect(places()).toEqual([]);
+    expect(document.querySelector("[role='dialog']")?.textContent).toContain("You can only look in the workspaces and projects you are in, so you cannot start a channel there.");
+  });
+
   it("holds the button until they are in the field, and leaves them out when another place is picked meanwhile", async () => {
     let answer!: (people: Awaited<ReturnType<typeof import("./portal").scopeMembers>>) => void;
     world.onPlace = () => new Promise((done) => { answer = done; });
@@ -1654,7 +1772,8 @@ describe("members and links", () => {
     expect(root.querySelector(".msg-item[data-highlight]")?.getAttribute("data-id")).toBe("c1-m3");
     expect(root.textContent).not.toContain("Earlier messages remain to be checked.");
     expect(world.calls.some(([kind]) => kind === "send")).toBe(false);
-  });
+    // A thousand messages are drawn here, which takes most of the usual five seconds while the computer builds something else.
+  }, 20_000);
 
   it("does not show a late linked-message warning after leaving its conversation", async () => {
     let release!: () => void;
@@ -1869,7 +1988,7 @@ it.skipIf(!liveChannel)("creates the exact project channel once on a real dispos
   const [author, peer, control] = await Promise.all([read(f.author.token), read(f.peer.token), read(f.control.token)]);
   expect(writes).toEqual([expect.objectContaining({ kind: "channel", scope: { kind: "project", id: f.project } })]);
   expect(author.conversations).toHaveLength(1);
-  expect(peer.conversations.map(c => [c.id, c.title, c.scope])).toEqual([[author.conversations[0]!.id, "Exact fixture channel", { kind: "project", id: f.project, workspaceId: f.workspace }]]);
+  expect(peer.conversations.map(c => [c.id, c.title, c.scope])).toEqual([[author.conversations[0].id, "Exact fixture channel", { kind: "project", id: f.project, workspaceId: f.workspace }]]);
   expect(control.conversations).toHaveLength(0);
 });
 
@@ -1909,8 +2028,12 @@ it("shows Mail recipient suggestions again on a focused edit after Escape", asyn
   expect(list()).not.toBeNull();
   await key(to, "Escape");
   expect(dialog.isConnected).toBe(true);
+  // The words of a mail are not dropped without asking.
   await key(to, "Escape");
-  expect(dialog.isConnected).toBe(false);
+  expect(dialog.isConnected).toBe(true);
+  expect(document.body.textContent).toContain("Leave without saving?");
+  await act(() => button(/^Discard$/).click());
+  await vi.waitFor(() => expect(dialog.isConnected).toBe(false));
   expect(world.calls.some(([k]) => k === "send" || k === "mail.send" || k === "create")).toBe(false);
 });
 
@@ -2118,22 +2241,26 @@ it("does not present no unread as confirmed when the conversation list refresh f
   expect(world.calls.map(([name]) => name)).toEqual(["conversations", "inbox", "conversations", "inbox"]);
 });
 
-it.each(["no parsed rows", "unknown member count"] as const)(
-  "describes unavailable unread evidence without asserting nothing is unread: %s", async initial => {
-    world.convs = initial === "no parsed rows" ? [] : [{ ...world.convs[2], last: undefined, mine: [], head: 1 }];
-    await mount();
-    const calls = world.calls.slice();
-    const unread = must(button(/^Unread$/));
-    await act(() => unread.click());
-    const expected = initial === "no parsed rows"
-      ? "No conversations loaded to check for unread messages."
-      : "Unread counts are unavailable for some matching conversations.";
-    expect(root.textContent).toContain(expected);
-    expect(root.textContent).not.toContain("No unread in the loaded");
-    expect(root.textContent).not.toContain("No conversations yet");
-    expect(world.calls).toEqual(calls);
-  },
-);
+it("offers nothing to search or sort while there is no conversation", async () => {
+  world.convs = [];
+  await mount();
+  expect(root.textContent).toContain("No conversations yet");
+  expect(button(/^Unread$/)).toBeFalsy();
+  expect(root.querySelector('input[type="search"]')).toBeNull();
+  expect(root.textContent).not.toContain("No unread in the loaded");
+});
+
+it("describes unavailable unread evidence without asserting nothing is unread: unknown member count", async () => {
+  world.convs = [{ ...world.convs[2], last: undefined, mine: [], head: 1 }];
+  await mount();
+  const calls = world.calls.slice();
+  const unread = must(button(/^Unread$/));
+  await act(() => unread.click());
+  expect(root.textContent).toContain("Unread counts are unavailable for some matching conversations.");
+  expect(root.textContent).not.toContain("No unread in the loaded");
+  expect(root.textContent).not.toContain("No conversations yet");
+  expect(world.calls).toEqual(calls);
+});
 
 it("retires the local Unread selection on exact actor replacement in the same mounted Messages", async () => {
   const seed = world.convs[2];

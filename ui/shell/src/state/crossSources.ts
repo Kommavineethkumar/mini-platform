@@ -6,6 +6,7 @@
 // Left out on purpose: whatever an app marks private or gives as a busy block (`mayShow`; the person's own Only me events are
 // theirs to find, and are marked `facts.private` so they are never kept or handed on), and what a terminal shows or was
 // asked to do: a session is known by its name and folder.
+import { headOf } from "./headOf";
 import type { ActionInfo } from "@mini/types";
 import type { CrossHit } from "./crossSearch";
 import { dateWords } from "./dateWords";
@@ -28,7 +29,7 @@ export const ROUTINES_LIST = "recipes.routines.list.v1";
 type Row = Record<string, unknown>;
 const str = (v: unknown): string => (typeof v === "string" ? v : "");
 const num = (v: unknown): number | undefined => (typeof v === "number" && Number.isFinite(v) ? v : undefined);
-const oneLine = (v: unknown, n = 120): string => { const t = str(v).replace(/[\s\p{Cc}]+/gu, " ").trim(); return t.length > n ? `${t.slice(0, n - 1)}…` : t; };
+const oneLine = (v: unknown, n = 120): string => { const t = str(v).replace(/[\s\p{Cc}]+/gu, " ").trim(); return t.length > n ? `${headOf(t, n - 1)}…` : t; };
 /** What an app marks private, or gives without its words, is not for the launcher. */
 const mayShow = (r: Row): boolean => r.private !== true && r.busy !== true && r.redacted !== true;
 const rows = (out: unknown, key: string): Row[] => {
@@ -57,6 +58,16 @@ export function dayWords(at: number, now: number): string {
 }
 /** "Tomorrow at 09:30". */
 export const whenWords = (at: number, now: number): string => `${dayWords(at, now)} at ${clock(at)}`;
+
+const isMidnight = (ms: number): boolean => { const d = new Date(ms); return d.getHours() === 0 && d.getMinutes() === 0; };
+const inSentence = (s: string): string => s.replace(/^(?:Today|Tomorrow|Yesterday)\b/, (w) => w.toLowerCase());
+/** When an event is: "Tomorrow at 09:30", "Now, until 10:00", "Today, all day"; "Now, until Friday at 17:00" for one that ends on another day. */
+function eventWords(start: number, end: number, over: boolean, now: number): string {
+  const whole = end > start && isMidnight(start) && isMidnight(end), last = end - 1, later = dayNumber(last) > dayNumber(now);
+  if (start > now || over) return whole ? `${dayWords(start, now)}, all day` : whenWords(start, now);
+  if (whole) return later ? `Now, until ${inSentence(dayWords(last, now))}` : "Today, all day";
+  return `Now, until ${later ? inSentence(whenWords(end, now)) : clock(end)}`;
+}
 
 const monthDay = dateWords({ day: "numeric", month: "short" });
 const monthDayYear = dateWords({ day: "numeric", month: "short", year: "numeric" });
@@ -118,7 +129,7 @@ export function hitsFromEvents(events: readonly Row[], q: string, appId: string,
   found.sort((a, b) => Number(b.named) - Number(a.named) || Number(a.over) - Number(b.over) || (a.over ? b.start - a.start : a.start - b.start));
   const seen = new Set<string>();
   return found.filter((e) => !seen.has(e.id) && seen.add(e.id)).slice(0, max).map((e) => {
-    const when = e.start <= now && !e.over ? `Now, until ${clock(e.end)}` : whenWords(e.start, now);
+    const when = eventWords(e.start, e.end, e.over, now);
     return { id: `event:${appId}:${e.id}`, kind: "event" as const, title: e.title, sub: when, appId, ref: e.id, params: { eventId: e.id, day: e.day }, hay: `${dayWords(e.start, now)} ${e.people.join(" ")}`, ...(e.onlyMe || e.call ? { facts: { ...(e.onlyMe ? { private: true as const } : {}), ...(e.call ? { call: e.call } : {}) } } : {}) };
   });
 }

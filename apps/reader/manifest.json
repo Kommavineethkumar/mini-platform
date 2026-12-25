@@ -2,12 +2,12 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.reader",
   "name": "Reader",
-  "version": "1.22.0",
+  "version": "1.25.1",
   "publisher": {
     "id": "mini",
     "name": "Mini"
   },
-  "description": "Read PDFs with a floating glass toolbar, Light, Dark, Sepia and HDR modes, and a reflow reading view that fits narrow panes and phones. The agent can read, search and cite what you are reading.",
+  "description": "Read PDFs in light, dark or sepia, or as plain text that fits a small screen. The agent can read, search and quote what you are reading.",
   "icon": "icon.svg",
   "category": "productivity",
   "entry": {
@@ -219,8 +219,8 @@
     },
     {
       "id": "reader.launcher.continue.v1",
-      "title": "Continue reading in the launcher",
-      "description": "The recent PDFs as a screen of Mini's launcher, for the person only.",
+      "title": "Continue reading in the command bar",
+      "description": "The recent PDFs as a screen of Mini's command bar, for the person only.",
       "input": {
         "type": "object",
         "properties": {}
@@ -241,8 +241,8 @@
     },
     {
       "id": "reader.launcher.find.v1",
-      "title": "Find words in your PDFs in the launcher",
-      "description": "Passages from the PDFs Reader has looked in before, as a screen of Mini's launcher, for the person only.",
+      "title": "Find words in your PDFs in the command bar",
+      "description": "Passages from the PDFs Reader has looked in before, as a screen of Mini's command bar, for the person only.",
       "input": {
         "type": "object",
         "properties": {
@@ -286,10 +286,81 @@
       "sideEffect": "none",
       "handler": "worker"
     },
+    {
+      "id": "reader.linked.items.v1",
+      "title": "Name PDFs for a link",
+      "description": "For links between items of different apps: what the PDFs with these keys are called and how long they are, or which PDFs a few words find, among those Reader remembers. Never a folder or a word of the text. Only Mini's own linking asks this, for the person: an assistant gets an empty list, which does not mean that there are none.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "keys": {
+            "type": "array",
+            "maxItems": 100,
+            "items": {
+              "type": "string",
+              "maxLength": 120
+            },
+            "description": "The items to name, by their keys. One that is gone, or that the caller may not see, is left out of the answer."
+          },
+          "query": {
+            "type": "string",
+            "maxLength": 200,
+            "description": "In place of keys: words of the item's name."
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 20,
+            "description": "With query: the most to answer. 8 when left out."
+          },
+          "unattended": {
+            "type": "boolean",
+            "description": "Set by the Agent for a run that nobody is in. Leave it out."
+          }
+        },
+        "additionalProperties": false
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "kind": {
+                  "type": "string"
+                },
+                "detail": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "key",
+                "title",
+                "kind"
+              ]
+            }
+          }
+        },
+        "required": [
+          "items"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
     {"id": "reader.page.links.v1", "title": "Pages your PDFs came from", "description": "For the Browser's count of what links to the page in front: the PDFs you saved from the web, and the address each came from. Answers only the Browser acting for you. Everyone else, agents too, hears nothing. Changes nothing, and reads no PDF.", "input": {"type": "object", "properties": {}, "additionalProperties": false}, "output": {"type": "object", "properties": {"items": {"type": "array", "items": {"type": "object"}}, "more": {"type": "boolean"}}, "required": ["items"]}, "sideEffect": "none", "handler": "worker"},
     {"id": "reader.kept.list.v1", "title": "List recent PDFs for Notes", "description": "Lists the PDFs you have been reading in this workspace, with the page you reached, as kept.items rows for Notes, newest first. With Labs: Study on, also the excerpts you kept, each opening at its passage. Answers only the Notes app acting for you; any other caller gets nothing. Never pinned PDFs, their spots or any other document text.", "input": {"type": "object", "properties": {"source": {"type": "string"}, "query": {"type": "string"}, "limit": {"type": "integer", "minimum": 1, "maximum": 100}, "cursor": {"type": "string"}}}, "output": {"type": "object", "properties": {"sources": {"type": "array"}, "items": {"type": "array"}, "total": {"type": "number"}, "nextCursor": {"type": "string"}}, "required": ["sources", "items"]}, "sideEffect": "none", "handler": "worker"},
     {"id": "reader.kept.about.v1", "title": "Where you stopped reading a PDF", "description": "For Notes' Kept about this: the page you reached in a PDF of this workspace, when it is among your recent PDFs, and with Labs: Study on, the excerpts you kept from it. Answers only the Notes app acting for you. Other subjects answer no sections.", "input": {"type": "object", "properties": {"subject": {"type": "object", "properties": {"kind": {"type": "string"}, "url": {"type": "string"}, "chatId": {"type": "string"}, "path": {"type": "string"}, "title": {"type": "string"}}, "required": ["kind"]}, "limit": {"type": "integer", "minimum": 1, "maximum": 50}}, "required": ["subject"]}, "output": {"type": "object", "properties": {"sections": {"type": "array"}}, "required": ["sections"]}, "sideEffect": "none", "handler": "worker"},
     {"id": "reader.cite.details.v1", "title": "Citation details of PDFs for Notes", "description": "The title, authors, year, publisher, DOI, arXiv id and web address of the PDFs named by path, as the Reader found them in the files or as you corrected them, for a note's reference list. Answers only the Notes app acting for you; any other caller gets nothing. Never a document's text.", "input": {"type": "object", "properties": {"paths": {"type": "array", "items": {"type": "string"}, "maxItems": 100}}, "required": ["paths"]}, "output": {"type": "object", "properties": {"documents": {"type": "array"}}, "required": ["documents"]}, "sideEffect": "none", "handler": "worker"},
+    {"id": "reader.passages.find.v1", "title": "Find passages in your PDFs for Notes", "description": "For Find support for this in Notes: the sentences in this workspace's PDFs that share words with a sentence of a note, with each PDF's title and page, and how many PDFs could be looked in. Only from the text Reader kept when it looked in them for you, never by opening a file. Answers only the Notes app acting for you; any other caller gets nothing.", "input": {"type": "object", "properties": {"words": {"type": "string", "maxLength": 400, "description": "The words to look for. Small words are left out."}, "cursor": {"type": "string", "description": "The next of an earlier answer, to go on from there."}}, "required": ["words"]}, "output": {"type": "object", "properties": {"passages": {"type": "array"}, "pdfs": {"type": "number"}, "next": {"type": "string"}}, "required": ["passages", "pdfs"]}, "sideEffect": "none", "handler": "worker"},
     {"id": "reader.dates.list.v1", "title": "Give Schedule the dates you keep from PDFs", "description": "For the person's Schedule: with Labs: Keep a PDF's dates on, the dates they circled in PDFs, by their own words and the PDF's title. Never where a file is kept or what else it says. Schedule asks only when the person picked Reader there; other apps and assistants are refused.", "input": {"type": "object", "properties": {"from": {"type": "string", "description": "First day, YYYY-MM-DD, local."}, "to": {"type": "string", "description": "Last day, YYYY-MM-DD, local, included. At most 400 days in all."}}, "required": ["from", "to"]}, "output": {"type": "object", "properties": {"icon": {"type": "string"}, "dates": {"type": "array", "items": {"type": "object", "properties": {"id": {"type": "string"}, "title": {"type": "string"}, "day": {"type": "string"}, "detail": {"type": "string"}, "open": {"type": "object"}, "done": {"type": "object"}}, "required": ["id", "title", "day", "open"]}}}, "required": ["dates"]}, "sideEffect": "none", "handler": "worker"},
     {"id": "reader.dates.done.v1", "title": "Tick off a date you keep from a PDF", "description": "For the person's Schedule: marks one date they circled in a PDF as done, or not done again. The date stays circled in its PDF. Other apps and assistants are refused.", "input": {"type": "object", "properties": {"id": {"type": "string", "maxLength": 32}, "done": {"type": "boolean", "description": "False takes the mark back. Left out: done."}}, "required": ["id"]}, "output": {"type": "object", "properties": {"done": {"type": "boolean"}, "undo": {"type": "object"}}, "required": ["done"]}, "sideEffect": "local", "handler": "worker"},
     {
@@ -922,7 +993,7 @@
       "view": "main"
     }
   ],
-  "provides": [{ "id": "kept.items", "version": "1.2.0", "features": ["list", "about", "item"] }, { "id": "dates.items", "version": "1.0.0" }],
+  "provides": [{ "id": "kept.items", "version": "1.2.0", "features": ["list", "about", "item"] }, { "id": "dates.items", "version": "1.0.0" }, { "id": "linked.items", "version": "1.0.0" }],
   "settings": [
     {
       "key": "copyParagraphs",
@@ -935,126 +1006,126 @@
       "key": "labsStudy",
       "type": "boolean",
       "title": "Labs: Study",
-      "description": "Select words on a PDF's page and keep them as an excerpt: it stays softly lit on the page and becomes a card beside it, under its chapter, where you can add your own words and hang one card under another. Map it in Canvas opens the same tree as a mind map whose cards go back to their passage. Send excerpts to Notes or the Agent, copy them with their pages, search the ones from all your PDFs, and find them in Notes under Excerpts. Kept on this device. Off by default; also in Settings › Labs.",
+      "description": "Select words on a PDF's page and keep them as an excerpt: it stays softly lit on the page and becomes a card beside it, under its chapter, where you can add your own words and hang one card under another. Map it in Canvas opens the same tree as a mind map whose cards go back to their passage. Send excerpts to Notes or the Agent, copy them with their pages, search the ones from all your PDFs, and find them in Notes under Excerpts. Kept on this device. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsRecall",
       "type": "boolean",
       "title": "Labs: Study review",
-      "description": "Review the excerpts you kept with Study on spaced days, on their own page: the passage is covered where you read it, your own words on it are the cue, and you say how well you recalled it, which sets when it comes back. Margin dots show which passages are held, fading or due. Needs Study. Kept on this device. Off by default; also in Settings › Labs.",
+      "description": "Review the excerpts you kept with Study on spaced days, on their own page: the passage is covered where you read it, your own words on it are the cue, and you say how well you recalled it, which sets when it comes back. Margin dots show which passages are held, fading or due. Needs Study. Kept on this device. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsCompare",
       "type": "boolean",
       "title": "Labs: What changed between two PDFs",
-      "description": "Compare the PDF you have open with another version of it and read what changed as a list: words added, removed and edited, with their pages. Press one to go to it. Line breaks, page numbers and other layout differences are not counted. The other file is read on this device and closed again. Off by default; also in Settings › Labs.",
+      "description": "Compare the PDF you have open with another version of it and read what changed as a list: words added, removed and edited, with their pages. Press one to go to it. Line breaks, page numbers and other layout differences are not counted. The other file is read on this device and closed again. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsKeyFacts",
       "type": "boolean",
       "title": "Labs: Dates, amounts and duties",
-      "description": "List the dates and deadlines, amounts of money and percentages, duties and contact details in a PDF, each with its sentence and page. Press one to go to it, copy a list as a table, or save it to Notes. Found on this device by rules, without an assistant. Duties are found in English only. Off by default; also in Settings › Labs.",
+      "description": "List the dates and deadlines, amounts of money and percentages, duties and contact details in a PDF, each with its sentence and page. Press one to go to it, copy a list as a table, or save it to Notes. Found on this device by rules, without an assistant. Duties are found in English only. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsTerms",
       "type": "boolean",
       "title": "Labs: Terms explained",
-      "description": "Rest on a term a PDF defines, or a short form such as SLA, to see the PDF's own words for it, with its page and a way there and back. The reading view marks the first use on each page, and More › Terms in this PDF lists them all. Found on this device; nothing is explained that the PDF does not define itself. Off by default; also in Settings › Labs.",
+      "description": "Rest on a term a PDF defines, or a short form such as SLA, to see the PDF's own words for it, with its page and a way there and back. The reading view marks the first use on each page, and More › Terms in this PDF lists them all. Found on this device; nothing is explained that the PDF does not define itself. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsPageBeside",
       "type": "boolean",
       "title": "Labs: Keep a page beside",
-      "description": "Keep one page of a PDF in view, such as definitions or a price table, while you read on. It opens beside the pages, or under them in a narrow window, and one press swaps the two. It goes when you close it or the PDF. Off by default; also in Settings › Labs.",
+      "description": "Keep one page of a PDF in view, such as definitions or a price table, while you read on. It opens beside the pages, or under them in a narrow window, and one press swaps the two. It goes when you close it or the PDF. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsCopyTable",
       "type": "boolean",
       "title": "Labs: Copy a table as cells",
-      "description": "Point at a table in a PDF, or use More › Tables in this PDF, to look over its cells, then copy them for a spreadsheet or save them as a CSV file. Works for tables with or without lines, and says when the columns are a guess. A table that is a picture is not found. Read on this device. Off by default; also in Settings › Labs.",
+      "description": "Point at a table in a PDF, or use More › Tables in this PDF, to look over its cells, then copy them for a spreadsheet or save them as a CSV file. Works for tables with or without lines, and says when the columns are a guess. A table that is a picture is not found. Read on this device. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsTableMath",
       "type": "boolean",
       "title": "Labs: Work with a table on the page",
-      "description": "Rest on a column of figures in a PDF's table and its total is pencilled under the last one. Drag down over part of the column to add up only those cells, and press the figure for the average, the highest, the lowest or how many. When the table has a total of its own, a small tick says that it adds up, or a line says by how much it does not. Open in Tables saves the cells as a CSV file in the folder Tables from PDFs, only when you press it. Read on this device; percentages and mixed currencies are never added up. Off by default; also in Settings › Labs.",
+      "description": "Rest on a column of figures in a PDF's table and its total is pencilled under the last one. Drag down over part of the column to add up only those cells, and press the figure for the average, the highest, the lowest or how many. When the table has a total of its own, a small tick says that it adds up, or a line says by how much it does not. Open in Tables saves the cells as a CSV file in the folder Tables from PDFs, only when you press it. Read on this device; percentages and mixed currencies are never added up. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsFormBlanks",
       "type": "boolean",
       "title": "Labs: Blanks in a form",
-      "description": "Use More › Blanks in this form to list the fields of a PDF form that are still empty, the required ones first, each with its name and page. Press one to go to it. The list goes by what is saved in the file. To type in a form, use Fill in and sign (Labs). Read on this device. Off by default; also in Settings › Labs.",
+      "description": "Use More › Blanks in this form to list the fields of a PDF form that are still empty, the required ones first, each with its name and page. Press one to go to it. The list goes by what is saved in the file. To type in a form, use Fill in and sign (Labs). Read on this device. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsReferences",
       "type": "boolean",
       "title": "Labs: See what a reference points to",
-      "description": "Rest on a reference such as Table 3, Section 4.2, Appendix B, footnote 7 or [12] to see what it points to: the caption, the heading and its first lines, the note or the source, with its page and a way there and back. For [12] the card can also open, get or look for that paper when you press. The reading view marks the first use on each page. A card comes only when the PDF has exactly one match, and references are read in English only. Found on this device. Off by default; also in Settings › Labs.",
+      "description": "Rest on a reference such as Table 3, Section 4.2, Appendix B, footnote 7 or [12] to see what it points to: the caption, the heading and its first lines, the note or the source, with its page and a way there and back. For [12] the card can also open, get or look for that paper when you press. The reading view marks the first use on each page. A card comes only when the PDF has exactly one match, and references are read in English only. Found on this device. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsChapterTime",
       "type": "boolean",
       "title": "Labs: Time left in this chapter",
-      "description": "Next to the time left in the whole PDF, see how long the chapter you are reading still takes, and in Contents how long each chapter takes. Chapters come from the PDF's own outline, or from its headings when it has none. Worked out on this device. Off by default; also in Settings › Labs.",
+      "description": "Next to the time left in the whole PDF, see how long the chapter you are reading still takes, and in Contents how long each chapter takes. Chapters come from the PDF's own outline, or from its headings when it has none. Worked out on this device. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsReviewMarks",
       "type": "boolean",
       "title": "Labs: Review notes on the page",
-      "description": "While a review is open, each passage with a comment is underlined, with a numbered marker in the margin, in the pages and in the reading view. Choose a marker to open its comment, or a comment to see its mark. Comments on the same passage share one. A comment on a whole page, or on words that are not found exactly, has its marker at the top of the page. In a team, whoever shared a review can also ask teammates to look at it: each person says whether a revision looks good or needs changes, and everyone in the project sees who has looked. A comment can become a task on the project's board, with a link back to it, and be resolved once it is dealt with. Off by default; also in Settings › Labs.",
+      "description": "While a review is open, each passage with a comment is underlined, with a numbered marker in the margin, in the pages and in the reading view. Choose a marker to open its comment, or a comment to see its mark. Comments on the same passage share one. A comment on a whole page, or on words that are not found exactly, has its marker at the top of the page. In a team, whoever shared a review can also ask teammates to look at it: each person says whether a revision looks good or needs changes, and everyone in the project sees who has looked. A comment can become a task on the project's board, with a link back to it, and be resolved once it is dealt with. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsTeamMarks",
       "type": "boolean",
       "title": "Labs: Team highlights",
-      "description": "In a team workspace, share the passages you highlight in a PDF, and your notes on them. Teammates who have the same file and share theirs see each other's highlights on the page, in the reading view and in the Study panel, each in the person's colour with a mark of its own, and can reply. What came since you last looked is marked new. Nothing is sent until you choose to share, and the file itself never is. PDFs only. Off by default; also in Settings › Labs.",
+      "description": "In a team workspace, share the passages you highlight in a PDF, and your notes on them. Teammates who have the same file and share theirs see each other's highlights on the page, in the reading view and in the Study panel, each in the person's colour with a mark of its own, and can reply. What came since you last looked is marked new. Nothing is sent until you choose to share, and the file itself never is. PDFs only. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsFillSign",
       "type": "boolean",
       "title": "Labs: Fill in and sign",
-      "description": "Fill in a form or a contract on its own pages: type in its boxes, or on the lines and in the squares a page only draws, tick, put today's date, and add your signature, drawn, typed or taken from a picture. A filled copy is saved beside the original, which is never changed. What you have filled in so far is kept on this device, your signature only when you ask, and your name, email, phone and address when you choose to be offered them again; no app and no agent can read them. The signature is a picture, not a certified digital signature. Off by default; also in Settings › Labs.",
+      "description": "Fill in a form or a contract on its own pages: type in its boxes, or on the lines and in the squares a page only draws, tick, put today's date, and add your signature, drawn, typed or taken from a picture. A filled copy is saved beside the original, which is never changed. What you have filled in so far is kept on this device, your signature only when you ask, and your name, email, phone and address when you choose to be offered them again; no app and no agent can read them. The signature is a picture, not a certified digital signature. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsCoverPdf",
       "type": "boolean",
       "title": "Labs: Cover details in a PDF",
-      "description": "More › Cover details covers names, account numbers, addresses, amounts or any part of a page, and saves a covered copy beside the original, which is never changed. Reader offers what people usually cover and counts it; nothing is covered until you press. In the copy what you covered is gone, not painted over: a page with something covered becomes a picture of itself with only the words you left behind it, and file details, comments, links, attached files and earlier versions stay out. Reader opens the copy again and looks for everything you covered before it can be saved. It all happens on this device, what you cover is never kept, and no app and no agent can use this. Off by default; also in Settings › Labs.",
+      "description": "More › Cover details covers names, account numbers, addresses, amounts or any part of a page, and saves a covered copy beside the original, which is never changed. Reader offers what people usually cover and counts it; nothing is covered until you press. In the copy what you covered is gone, not painted over: a page with something covered becomes a picture of itself with only the words you left behind it, and file details, comments, links, attached files and earlier versions stay out. Reader opens the copy again and looks for everything you covered before it can be saved. It all happens on this device, what you cover is never kept, and no app and no agent can use this. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsReadAloud",
       "type": "boolean",
       "title": "Labs: Read a PDF aloud",
-      "description": "More › Read aloud reads a PDF to you from the page you are on, or from the words you selected, and marks the sentence being read. The page follows until you scroll away. Pause, go back or forward one sentence, and choose the speed and the voice. It uses only a voice on this computer, never an online one, so the PDF's words stay here. A scanned page has no words to read. Off by default; also in Settings › Labs.",
+      "description": "More › Read aloud reads a PDF to you from the page you are on, or from the words you selected, and marks the sentence being read. The page follows until you scroll away. Pause, go back or forward one sentence, and choose the speed and the voice. It uses only a voice on this computer, never an online one, so the PDF's words stay here. A scanned page has no words to read. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsPhonePresent",
       "type": "boolean",
       "title": "Labs: Present from your phone",
-      "description": "While you present a PDF, your paired phone shows the page and chapter you are on, your own Study notes for that page or the next page's heading, and how long you have talked, with Back, Next, Black screen, First page and End. The notes show on your phone only, never on this computer's screen. B on the keyboard also turns the screen black, and any key brings the page back. Off by default; also in Settings › Labs.",
+      "description": "While you present a PDF, your paired phone shows the page and chapter you are on, your own Study notes for that page or the next page's heading, and how long you have talked, with Back, Next, Black screen, First page and End. The notes show on your phone only, never on this computer's screen. B on the keyboard also turns the screen black, and any key brings the page back. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsPassOn",
       "type": "boolean",
       "title": "Labs: Turn words into a task, event or card",
-      "description": "Select words in a PDF of your workspace to add them to Board, Schedule or Flashcards, with the title filled in from the words, and the day where they name one for certain. The page then shows what came of them: a pen mark round the words, and a note in the margin that says where the task or event stands now. Nothing is sent until you press Add, and the file never is. The marks stay on this device. Off by default; also in Settings › Labs.",
+      "description": "Select words in a PDF of your workspace to add them to Board, Schedule or Flashcards, with the title filled in from the words, and the day where they name one for certain. The page then shows what came of them: a pen mark round the words, and a note in the margin that says where the task or event stands now. Nothing is sent until you press Add, and the file never is. The marks stay on this device. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
@@ -1068,42 +1139,42 @@
       "key": "labsCutOut",
       "type": "boolean",
       "title": "Labs: Cut out a figure",
-      "description": "Scissors for the pages of a PDF. Press X, then press a chart, a table or a picture the Reader found by its caption, or drag around anything you like. The piece lands as a paper slip at the bottom, with its caption and page. From there save it to Notes with a way back to its page, copy it, or save it as a picture. Nothing leaves Reader until you press one of these, and the PDF itself is never sent. Notes shows the picture itself when its own Labs: Pictures in notes is on. Off by default; also in Settings › Labs.",
+      "description": "Scissors for the pages of a PDF. Press X, then press a chart, a table or a picture the Reader found by its caption, or drag around anything you like. The piece lands as a paper slip at the bottom, with its caption and page. From there save it to Notes with a way back to its page, copy it, or save it as a picture. Nothing leaves Reader until you press one of these, and the PDF itself is never sent. Notes shows the picture itself when its own Labs: Pictures in notes is on. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsPaperTag",
       "type": "boolean",
       "title": "Labs: Put a PDF where it belongs",
-      "description": "When you open a bill, a receipt, a booking or a recipe, a small paper tag hangs at the top of the first page. Press it to look over what it read, then add it to Bills, Spending, Belongings, Trips or Cookbook. The tag is then stamped with where it went. It shows only when Reader is sure what the paper is, and only for apps you have. Read on this device by rules, without an assistant, in English only. Card numbers, bank details, addresses and the file itself are never sent. Off by default; also in Settings › Labs.",
+      "description": "When you open a bill, a receipt, a booking or a recipe, a small paper tag hangs at the top of the first page. Press it to look over what it read, then add it to Bills, Spending, Belongings, Trips or Cookbook. The tag is then stamped with where it went. It shows only when Reader is sure what the paper is, and only for apps you have. Read on this device by rules, without an assistant, in English only. Card numbers, bank details, addresses and the file itself are never sent. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsLearnWords",
       "type": "boolean",
       "title": "Labs: Learn a PDF's words",
-      "description": "Learn the words a PDF defines with Flashcards, and see the page get lighter as you do. More › Terms in this PDF makes a deck of them, each with the PDF's own meaning, and you choose which go. Each word then has a dotted line on the page that gets shorter as you learn it and is gone once you know it. Rest on a word at any time to see its meaning. Brings Terms explained with it. Nothing is sent until you press Add or Learn it, and the file never is. Needs Flashcards, and a PDF saved in your workspace. Off by default; also in Settings › Labs.",
+      "description": "Learn the words a PDF defines with Flashcards, and see the page get lighter as you do. More › Terms in this PDF makes a deck of them, each with the PDF's own meaning, and you choose which go. Each word then has a dotted line on the page that gets shorter as you learn it and is gone once you know it. Rest on a word at any time to see its meaning. Brings Terms explained with it. Nothing is sent until you press Add or Learn it, and the file never is. Needs Flashcards, and a PDF saved in your workspace. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsEchoes",
       "type": "boolean",
       "title": "Labs: Where your notes quote this PDF",
-      "description": "Open a PDF you saved words from, and each passage your notes quote has a faint pencil bracket beside it. Rest on one, or press it, to read what you wrote there and to open the note. More steps through them all. Reads your own notes on this device; nothing in the PDF or in Notes is changed, and nothing is shown while you present. PDFs in your workspace only. Off by default; also in Settings › Labs.",
+      "description": "Open a PDF you saved words from, and each passage your notes quote has a faint pencil bracket beside it. Rest on one, or press it, to read what you wrote there and to open the note. More steps through them all. Reads your own notes on this device; nothing in the PDF or in Notes is changed, and nothing is shown while you present. PDFs in your workspace only. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsReviewWork",
       "type": "boolean",
       "title": "Labs: See a review through",
-      "description": "In a project, a comment of a review can become a task on the project's board. The comment then says how that task stands, who has it and when it is due, and with Review notes on the page on, its marker gets a tick when the task is done. The top of the review says how many comments are settled, with one small segment for each. For two or more open comments, More opens a new event in Schedule with those comments in its notes, to go over them together. You add people and create it there. Reader asks Board how the tasks stand when the review opens, when you come back to it and when a comment gets a task. Off by default; also in Settings › Labs.",
+      "description": "In a project, a comment of a review can become a task on the project's board. The comment then says how that task stands, who has it and when it is due, and with Review notes on the page on, its marker gets a tick when the task is done. The top of the review says how many comments are settled, with one small segment for each. For two or more open comments, More opens a new event in Schedule with those comments in its notes, to go over them together. You add people and create it there. Reader asks Board how the tasks stand when the review opens, when you come back to it and when a comment gets a task. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsKeepDates",
       "type": "boolean",
       "title": "Labs: Keep a PDF's dates",
-      "description": "In the list of dates of a PDF of your workspace, circle a day that is still ahead. The page shows the same ring, the date waits under your own words for it, and in its last week Reader's start screen says so. Schedule can show it too, when you pick Reader under Dates from your apps. Ask for a day a week before as well, or tick it off. A duty can become a task on your board, after you look it over. Kept on this device; the file and where it is are never shown or sent. Only a date written with its day, month and year can be kept. Brings the list of dates, amounts and duties along. Off by default; also in Settings › Labs.",
+      "description": "In the list of dates of a PDF of your workspace, circle a day that is still ahead. The page shows the same ring, the date waits under your own words for it, and in its last week Reader's start screen says so. Schedule can show it too, when you pick Reader under Dates from your apps. Ask for a day a week before as well, or tick it off. A duty can become a task on your board, after you look it over. Kept on this device; the file and where it is are never shown or sent. Only a date written with its day, month and year can be kept. Brings the list of dates, amounts and duties along. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     }
   ],

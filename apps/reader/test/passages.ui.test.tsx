@@ -13,7 +13,7 @@ import { synthPdf } from "./synth-pdf";
 
 const fx = vi.hoisted(() => ({
   settings: {} as Record<string, unknown>, onSettings: new Set<(v: unknown) => void>(),
-  listeners: new Map<string, (data: never) => void>(),
+  listeners: new Map<string, (data: never) => void>(), appsChanged: new Set<() => void>(),
   disk: new Map<string, Uint8Array>(), stats: [] as string[],
   toasts: [] as string[], sent: [] as { intent: string; data: Record<string, unknown> }[], opened: [] as { app: string; view: string; params: Record<string, unknown> }[],
   answer: { ok: true } as { ok: boolean; status?: string }, copied: [] as string[], kv: new Map<string, unknown>(), prefs: {} as Record<string, unknown>,
@@ -30,6 +30,7 @@ vi.mock("@mini/sdk", async () => {
       context: { workspace: "ws-a" }, theme: "light", view: { params: {}, slot: "full-page" }, get settings() { return fx.settings; },
       on: (name: string, cb: (data: never) => void) => {
         if (name === "settings") { fx.onSettings.add(cb as (v: unknown) => void); return () => { fx.onSettings.delete(cb as (v: unknown) => void); }; }
+        if (name === "apps.changed") { const told = () => cb(undefined as never); fx.appsChanged.add(told); return () => { fx.appsChanged.delete(told); }; }
         fx.listeners.set(name, cb); return () => { fx.listeners.delete(name); };
       },
       handle: () => () => {}, request: async (_m: string, path: string) => (path === "/api/v1/apps?context=current" ? fx.apps : null),
@@ -276,7 +277,7 @@ describe("excerpts", () => {
     await press(label("More for these excerpts", panel()));
     expect([!!byText("Copy excerpts"), byText("Talk about these in a session")]).toEqual([true, undefined]);
     fx.apps = [{ id: "dev.mini.creative" }];
-    await act(async () => { fx.listeners.get("apps.changed")?.(undefined as never); await new Promise((r) => setTimeout(r, 0)); });
+    await act(async () => { for (const told of fx.appsChanged) told(); await new Promise((r) => setTimeout(r, 0)); });
     await press(byText("Talk about these in a session"));
     expect(fx.toasts.at(-1)).toBe("The first 40 of 45 went to Creative.");
   });

@@ -1,5 +1,6 @@
 // Pure logic of the Team board: types, ids, filters, ordering, due dates and the worker's views of a task.
 // No DOM and no host calls in here, so the UI, the worker and the tests share it.
+import { homeDates } from "@mini/types/region";
 import { addressParts, parseAddress, userAddress, type Address, type TaskAssignee } from "@mini/types";
 import { isTeamWorkspace } from "@mini/types/workspace";
 
@@ -49,6 +50,8 @@ export interface Task extends TaskAssignee {
   via: string | null;
   createdAt: number;
   updatedAt: number;
+  /** On a personal board, after a change was taken back at `at`: the `updatedAt` it is as it was at. Holds until the next change. */
+  asOf?: { at: number; was: number };
   commentCount: number;
   /** Newer portals may say a task is blocked, and by what. Both are optional: an older portal sends neither. */
   blocked?: boolean;
@@ -176,7 +179,7 @@ export function reviewMoveReason(board: Board | undefined, from: string, to: str
 
 /** What the reader may do on this board. `force` is "may start a card before its blockers are done" (project managers,
  *  workspace and org admins); a portal that predates it does not send it, and then any writer may. */
-export interface BoardCan { write: boolean; delete: boolean; columns: boolean; force?: boolean; levels?: Record<SettingsLevel, boolean> }
+export interface BoardCan { write: boolean; delete: boolean; columns: boolean; force?: boolean; /** This Portal keeps a deleted task for a while (DeletedTasks.tsx). */ restore?: boolean; levels?: Record<SettingsLevel, boolean> }
 /** Whether the reader may move a card past its unfinished blockers. */
 export function canForce(can: BoardCan): boolean { return can.write && can.force !== false; }
 export interface BoardData { board: Board; tasks: Task[]; people: Person[]; can: BoardCan }
@@ -214,12 +217,15 @@ export function applyFilter(tasks: Task[], filter: Filter, meId: string): Task[]
   return tasks;
 }
 
+/** Whether a task is as it was at `v`: nothing changed since, or all that did was taken back. */
+export const standsAt = (t: Task, v: unknown): boolean => t.updatedAt === v || (t.asOf?.at === t.updatedAt && t.asOf.was === v);
+
 /** Tasks per column id, each list ordered by `order`. Tasks in an unknown column are dropped. */
 export function groupByColumn(columns: Column[], tasks: Task[]): Record<string, Task[]> {
   const out: Record<string, Task[]> = {};
   for (const c of columns) out[c.id] = [];
   for (const t of tasks) out[t.column]?.push(t);
-  for (const c of columns) out[c.id]!.sort((a, b) => a.order - b.order || a.createdAt - b.createdAt);
+  for (const c of columns) out[c.id].sort((a, b) => a.order - b.order || a.createdAt - b.createdAt);
   return out;
 }
 
@@ -230,7 +236,7 @@ export function groupByColumn(columns: Column[], tasks: Task[]): Record<string, 
 export function moveLocal(tasks: Task[], id: string, column: string, index?: number): Task[] {
   let moving: Task | undefined;
   for (let i = 0; i < tasks.length; i++) {
-    if (tasks[i]!.id === id) { moving = tasks[i]; break; }
+    if (tasks[i].id === id) { moving = tasks[i]; break; }
   }
   if (!moving) return tasks;
   const srcCol = moving.column;
@@ -238,7 +244,7 @@ export function moveLocal(tasks: Task[], id: string, column: string, index?: num
   const dest: Task[] = [];
   const src: Task[] = [];
   for (let i = 0; i < tasks.length; i++) {
-    const t = tasks[i]!;
+    const t = tasks[i];
     if (t.id === id) continue;
     if (t.column === column) dest.push(t);
     else if (!sameCol && t.column === srcCol) src.push(t);
@@ -249,13 +255,13 @@ export function moveLocal(tasks: Task[], id: string, column: string, index?: num
   dest.splice(at, 0, { ...moving, column });
   const renumbered = new Map<string, Task>();
   for (let i = 0; i < dest.length; i++) {
-    const t = dest[i]!;
+    const t = dest[i];
     renumbered.set(t.id, t.order === i && t.id !== id ? t : { ...t, order: i });
   }
   if (!sameCol) {
     src.sort(bySort);
     for (let i = 0; i < src.length; i++) {
-      const t = src[i]!;
+      const t = src[i];
       renumbered.set(t.id, t.order === i ? t : { ...t, order: i });
     }
   }
@@ -267,7 +273,7 @@ export function indexFromY(mids: number[], y: number): number {
   let lo = 0, hi = mids.length;
   while (lo < hi) {
     const mid = (lo + hi) >>> 1;
-    if (y > mids[mid]!) lo = mid + 1;
+    if (y > mids[mid]) lo = mid + 1;
     else hi = mid;
   }
   return lo;
@@ -394,7 +400,7 @@ export function resolveAssignee(input: unknown, people: Person[], meId: string):
   if (address) return address;
   const exact = people.filter((p) => p.email.toLowerCase() === l || p.name.toLowerCase() === l);
   const found = exact.length ? exact : people.filter((p) => p.name.toLowerCase().split(/\s+/)[0] === l);
-  if (found.length === 1) return person(found[0]!.id);
+  if (found.length === 1) return person(found[0].id);
   const names = people.map((p) => p.name).join(", ") || "nobody";
   if (found.length > 1) throw new Error(`More than one person matches "${s}". Use an email address. People on this board: ${names}.`);
   throw new Error(`There is nobody called "${s}" on this board. People on this board: ${names}. Use "agent:<name>" for an agent.`);
@@ -414,11 +420,11 @@ export function daysUntil(due: string | null | undefined, today: string): number
 }
 function dayNumber(s: string): number {
   const [y, m, d] = s.split("-").map(Number);
-  return Math.round(Date.UTC(y!, m! - 1, d!) / DAY);
+  return Math.round(Date.UTC(y, m - 1, d) / DAY);
 }
 
 export type DueTone = "overdue" | "today" | "soon" | "later";
-/** "Due today", "Due tomorrow", "Overdue 2 days" (then weeks, months), "Due Fri", "Due Dec 3". `today` is the local `YYYY-MM-DD`. */
+/** "Due today", "Due tomorrow", "Overdue 2 days" (then weeks, months), "Due Fri", "Due Dec 3", with the year when it is most of one away. `today` is the local `YYYY-MM-DD`. */
 export function dueInfo(due: string | null | undefined, today: string): { label: string; tone: DueTone } | null {
   if (!due || !/^\d{4}-\d{2}-\d{2}$/.test(due)) return null;
   const diff = dayNumber(due) - dayNumber(today);
@@ -430,9 +436,9 @@ export function dueInfo(due: string | null | undefined, today: string): { label:
   if (diff === 0) return { label: "Due today", tone: "today" };
   if (diff === 1) return { label: "Due tomorrow", tone: "soon" };
   const [y, m, d] = due.split("-").map(Number);
-  const date = new Date(Date.UTC(y!, m! - 1, d!));
-  if (diff < 7) return { label: `Due ${date.toLocaleDateString("en-US", { weekday: "short", timeZone: "UTC" })}`, tone: "soon" };
-  return { label: `Due ${date.toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" })}`, tone: "later" };
+  const date = new Date(Date.UTC(y, m - 1, d));
+  if (diff < 7) return { label: `Due ${date.toLocaleDateString(homeDates() ?? "en-US", { weekday: "short", timeZone: "UTC" })}`, tone: "soon" };
+  return { label: `Due ${date.toLocaleDateString(homeDates() ?? "en-US", { month: "short", day: "numeric", ...(diff > 300 ? { year: "numeric" } : {}), timeZone: "UTC" })}`, tone: "later" };
 }
 
 // ---------------------------------------------------------------- what agents see
@@ -441,6 +447,8 @@ export interface SlimTask {
   id: string;
   title: string;
   notes?: string;
+  /** Its notes are longer than this: read the whole task before they are changed. */
+  notesCut?: true;
   column: string;
   columnId: string;
   assignee: string | null;
@@ -448,11 +456,17 @@ export interface SlimTask {
   labels: string[];
   /** Custom fields by field name, in words: option labels, people's names. Empty values are left out. */
   fields: Record<string, unknown>;
+  /** The id of the milestone it counts towards, if any. */
+  milestone?: string;
+  /** Left out when it is low or was never said. */
+  risk?: "medium" | "high";
   comments: number;
   createdBy: string;
   updatedAt: number;
   /** When it was made (listed tasks only). Left out for one of the board's own starting points that nobody has touched. */
   createdAt?: number;
+  /** One of those starting points: about the board, and nothing to do. Another app leaves it out of what it offers (listed tasks only). */
+  starter?: true;
   /** Whether it is held up, where the board can say so (listed tasks only). A finished task never is. */
   blocked?: boolean;
   /** The titles of the open tasks it waits for. Left out when none is known. */
@@ -475,6 +489,9 @@ export function slimTask(t: Task, columns: Column[], notesMax = 600, defs: Field
     updatedAt: t.updatedAt,
   };
   if (t.notes) out.notes = t.notes.length > notesMax ? `${t.notes.slice(0, notesMax)}…` : t.notes;
+  if (t.notes && t.notes.length > notesMax) out.notesCut = true;
+  if (t.milestoneId) out.milestone = t.milestoneId;
+  if (t.risk === "medium" || t.risk === "high") out.risk = t.risk;
   return out;
 }
 
@@ -483,13 +500,34 @@ function slimAssignee(t: Assigned): string | null {
   return k === "user" ? assigneeName(t) : k === "bot" ? t.assignee : k === "agent" ? `agent:${t.assigneeLabel}` : null;
 }
 
+/** The open milestone a person or agent named, by its id or its name. `null` for none; `undefined` means "leave as is". */
+export async function resolveMilestone(input: unknown, read: () => Promise<Milestone[]>): Promise<string | null | undefined> {
+  if (input === undefined || input === null) return input;
+  if (typeof input !== "string") throw new Error('"milestone" must be a milestone’s id or name.');
+  const want = input.trim(), open = want ? (await read()).filter((m) => m.status !== "closed") : [];
+  if (!want) return null;
+  const byId = open.find((m) => m.id === want), named = open.filter((m) => m.title.trim().toLowerCase() === want.toLowerCase());
+  if (byId) return byId.id;
+  if (named.length > 1) throw new Error(`More than one milestone is called "${want}". Use its id, from teamboard.fields.list.v1.`);
+  if (named[0]) return named[0].id;
+  throw new Error(`There is no open milestone "${want}" on this board. Milestones: ${open.map((m) => m.title).join(", ") || "none yet (they are added in Board)"}.`);
+}
+
+/** How risky an agent or app says a task is; anything but the three words is refused. */
+export function riskOf(v: unknown): Risk | undefined {
+  if (v === undefined) return undefined;
+  const risk = (["low", "medium", "high"] as const).find((r) => typeof v === "string" && r === v.trim().toLowerCase());
+  if (!risk) throw new Error('"risk" must be low, medium or high.');
+  return risk;
+}
+
 /** Column id for what a person or agent typed: an id (`doing`) or a name (`In progress`), any case. */
 export function resolveColumn(columns: Column[], input: unknown): string | undefined {
   if (input === undefined || input === null || input === "") return undefined;
   if (typeof input !== "string") throw new Error('"column" must be a string.');
   const l = input.trim().toLowerCase();
   const hit = columns.find((c) => c.id.toLowerCase() === l) ?? columns.find((c) => c.name.toLowerCase() === l);
-  if (!hit) throw new Error(`This board has no column "${input}". Columns: ${columns.map((c) => c.name).join(", ")}.`);
+  if (!hit) throw Object.assign(new Error(`This board has no column "${input}". Columns: ${columns.map((c) => c.name).join(", ")}.`), { code: "not_found", detail: { reason: "no_column", column: input.trim() } });
   return hit.id;
 }
 
@@ -552,7 +590,7 @@ export const OPTION_COLORS: { id: string; label: string; hue: string }[] = [
   { id: "purple", label: "Purple", hue: "#8a5cd6" },
   { id: "pink", label: "Pink", hue: "#c2477d" },
 ];
-export const colorHue = (color: string | undefined): string => OPTION_COLORS.find((c) => c.id === color)?.hue ?? OPTION_COLORS[0]!.hue;
+export const colorHue = (color: string | undefined): string => OPTION_COLORS.find((c) => c.id === color)?.hue ?? OPTION_COLORS[0].hue;
 
 export const visibleFields = (defs: FieldDef[] | undefined): FieldDef[] => (defs ?? []).filter((d) => !d.hidden);
 
@@ -633,8 +671,8 @@ export function matchesField(def: FieldDef, values: FieldValues | undefined, wan
     case "tags": return list.some((x) => x.toLowerCase() === w);
     case "text":
     case "longtext":
-    case "url": return list[0]!.toLowerCase().includes(w);
-    default: return list[0]!.toLowerCase() === w;
+    case "url": return list[0].toLowerCase().includes(w);
+    default: return list[0].toLowerCase() === w;
   }
 }
 

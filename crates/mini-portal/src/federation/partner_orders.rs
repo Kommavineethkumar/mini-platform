@@ -133,7 +133,7 @@ fn plan(
         blockers.push(json!({"code": "share_pilot_off", "message": "The partner collaboration pilot is off."}));
     }
     if !org_policy(tx, org)?.reaches(&Peer::Remote(host.clone()), None) {
-        blockers.push(json!({"code": "federation_denied", "message": "This organization does not exchange mail with that Portal."}));
+        blockers.push(json!({"code": "federation_denied", "message": "This organisation does not exchange mail with that Portal."}));
     }
     let address = recipient.to_string();
     // Identifies canonical terms, never their authority or the partner's reachability.
@@ -956,7 +956,7 @@ fn for_recipient(
     }
     let stopped = || {
         coded(
-            MiniError::forbidden("The sender's organization no longer provides this proposal."),
+            MiniError::forbidden("The sender's organisation no longer provides this proposal."),
             "partner_proposal_review_stopped",
             json!({}),
         )
@@ -1312,7 +1312,7 @@ fn local_review_key(
     if !org_policy(tx, &org.id)?.reaches(&key.portal, None) {
         return Err(coded(
             MiniError::forbidden(
-                "This organization no longer exchanges proposals with that Portal.",
+                "This organisation no longer exchanges proposals with that Portal.",
             ),
             "partner_proposal_local_policy",
             json!({}),
@@ -1498,7 +1498,7 @@ async fn check_current_local_access(
             if !org_policy(tx, &local_org.id)?.admits(&key.portal, &source_org) {
                 return Err(coded(
                     MiniError::forbidden(
-                        "This organization no longer exchanges proposals with that team.",
+                        "This organisation no longer exchanges proposals with that team.",
                     ),
                     "partner_proposal_local_policy",
                     json!({}),

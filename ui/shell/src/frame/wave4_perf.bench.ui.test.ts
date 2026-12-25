@@ -264,7 +264,7 @@ describe("Wave 4 performance baseline", () => {
       await act(async () => { await Promise.resolve(); });
       const hostA = root.querySelector<HTMLElement>('.fl-host[data-frame="v_a1"]');
       if (hostA && hostA.dataset.hidden !== "1") ghostFramesBeforeRaf++;
-      if (!titles.value["v_b1"] && i > 0) titlesWiped++;
+      if (!titles.value.v_b1 && i > 0) titlesWiped++;
       titles.value = { ...titles.value, v_b1: { title: "Project Notes" } };
       syncFrameLayerNow();
 
@@ -272,7 +272,7 @@ describe("Wave 4 performance baseline", () => {
       await act(async () => { await Promise.resolve(); });
       const hostB = root.querySelector<HTMLElement>('.fl-host[data-frame="v_b1"]');
       if (hostB && hostB.dataset.hidden !== "1") ghostFramesBeforeRaf++;
-      if (!titles.value["v_a1"]) titlesWiped++;
+      if (!titles.value.v_a1) titlesWiped++;
       syncFrameLayerNow();
     }
     const elapsedMs = performance.now() - t0;

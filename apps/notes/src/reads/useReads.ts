@@ -19,7 +19,7 @@ import * as m from "./model";
 type Room = CollabRoom<m.Value, unknown>;
 const LIMITS = { entries: 2_000, bytes: 4 * 1024 * 1024 }, HIDDEN_KEPT = 200;
 export const LAB = "labsNoteReads";
-export const READS_OFF = "Turn on “Ask people to read this” in Settings › Labs to answer here.";
+export const READS_OFF = "Turn on “Ask people to read this” in Settings › Advanced › Labs to answer here.";
 const NONE: ReadonlyMap<string, string> = new Map();
 
 export interface Unshared { text: string; retry: () => void; letGo: () => void }

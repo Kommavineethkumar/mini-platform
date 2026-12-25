@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.cookbook",
   "name": "Cookbook",
-  "version": "0.25.0",
+  "version": "0.30.3",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -37,9 +37,10 @@
     },
     {
       "id": "actions.invoke",
-      "reason": "Put your week or your shopping list in a note, when you press for it",
+      "reason": "Put your week or your shopping list in a note, and start a timer for a step while you cook, when you press for it",
       "actions": [
-        "notes.create.v1"
+        "notes.create.v1",
+        "platform.timer.start.v1"
       ]
     },
     {
@@ -88,6 +89,10 @@
       "id": "page.links",
       "version": "1.0.0",
       "features": []
+    },
+    {
+      "id": "linked.items",
+      "version": "1.0.0"
     }
   ],
   "intents": [
@@ -1046,6 +1051,10 @@
                 "planned": {
                   "type": "string",
                   "description": "The next day it is planned for, in words"
+                },
+                "lastPlanned": {
+                  "type": "string",
+                  "description": "The day it was last planned for, in words, when it is not planned again"
                 }
               },
               "required": [
@@ -1623,6 +1632,7 @@
       "output": {
         "type": "object",
         "properties": {
+          "already": {"type": "boolean", "description": "It was there already, so nothing was added. undo is null then."},
           "meal": {
             "type": "object",
             "properties": {
@@ -1678,7 +1688,7 @@
             "description": "What was done, as a sentence."
           },
           "undo": {
-            "type": "object",
+            "type": ["object", "null"],
             "properties": {
               "action": {
                 "type": "string"
@@ -3177,6 +3187,10 @@
         "properties": {
           "id": {
             "type": "string"
+          },
+          "again": {
+            "type": "boolean",
+            "description": "Make the change again after it was taken back. Only as the undo of that take-back gives it"
           }
         },
         "required": [
@@ -3188,6 +3202,26 @@
         "properties": {
           "message": {
             "type": "string"
+          },
+          "undo": {
+            "type": "object",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "action",
+              "input",
+              "title"
+            ],
+            "description": "How to take this back: run this action with this input"
           }
         },
         "required": [
@@ -3538,9 +3572,79 @@
       "handler": "worker"
     },
     {
+      "id": "cookbook.linked.items.v1",
+      "title": "Name dishes for a link",
+      "description": "For links between items of different apps: what the dishes with these keys are called, or which dishes a few words find: the person's own, and the ones the team in front shares. Only Mini's own linking asks this. To find out more, use cookbook.dish.get.v1, or cookbook.team.v1 for the team's.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "keys": {
+            "type": "array",
+            "maxItems": 100,
+            "items": {
+              "type": "string",
+              "maxLength": 120
+            },
+            "description": "The items to name, by their keys. One that is gone, or that the caller may not see, is left out of the answer."
+          },
+          "query": {
+            "type": "string",
+            "maxLength": 200,
+            "description": "In place of keys: words of the item's name."
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 20,
+            "description": "With query: the most to answer. 8 when left out."
+          },
+          "unattended": {
+            "type": "boolean",
+            "description": "Filled in by the Agent for a run that nobody is in. Leave it out."
+          }
+        },
+        "additionalProperties": false
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "kind": {
+                  "type": "string"
+                },
+                "detail": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "key",
+                "title",
+                "kind"
+              ]
+            }
+          }
+        },
+        "required": [
+          "items"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
       "id": "cookbook.launcher.dishes.v1",
-      "title": "Find a dish in the launcher",
-      "description": "The screen behind the launcher's “Find a dish”.",
+      "title": "Find a dish in the command bar",
+      "description": "The screen behind the command bar's “Find a dish”.",
       "input": {
         "type": "object",
         "properties": {
@@ -3557,9 +3661,81 @@
       "handler": "worker"
     },
     {
+      "id": "cookbook.reminder.set.v1",
+      "title": "Turn the morning reminder for dinner on or off",
+      "description": "Turns Cookbook's own morning reminder on or off, and sets its time. It says what is planned for tonight, when they cook a shared dinner and when nobody cooks it yet. Use this when the person asks to be told about tonight's dinner each morning. For one reminder at a time they name, use platform.reminder.set.v1. Works only while Mini is open.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "on": {
+            "type": "boolean",
+            "description": "true turns the reminder on, false turns it off."
+          },
+          "time": {
+            "type": "string",
+            "description": "When it comes, on a 24-hour clock, like 09:00. Leave it out to keep the time as it is."
+          }
+        },
+        "required": [
+          "on"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "on": {
+            "type": "boolean"
+          },
+          "time": {
+            "type": "string",
+            "description": "The time it is set to, like 09:00, also while it is off."
+          },
+          "message": {
+            "type": "string"
+          },
+          "undo": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "action",
+              "input",
+              "title"
+            ],
+            "description": "How to take this change back: one of Cookbook's own actions and its input, with what it does. Null when it was so already."
+          }
+        },
+        "required": [
+          "on",
+          "time",
+          "message",
+          "undo"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "ui",
+      "view": "main",
+      "preview": {
+        "kind": "text",
+        "template": "Turns your morning reminder for dinner on or off"
+      }
+    },
+    {
       "id": "cookbook.remind.v1",
-      "title": "Send the morning reminder",
-      "description": "Scheduled once a day while the person has the morning reminder on: tells them what is for dinner tonight, when they cook a shared dinner, and when nobody cooks it yet, at most once a day. Only Cookbook itself can run it.",
+      "title": "For Mini's own timer: send the morning reminder",
+      "description": "For Mini's own timer: once a day while the morning reminder is on, tells the person what is for dinner tonight, when they cook a shared dinner, and when nobody cooks it yet. Only Cookbook itself can run it. To remind the person, use cookbook.reminder.set.v1.",
       "input": {
         "type": "object",
         "properties": {}

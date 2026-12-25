@@ -472,7 +472,7 @@ export interface Liveboard {
   makeWay: (board: string | null) => Promise<void>;
 }
 
-const OFF = "Drawing by agents from outside Mini is off. The person can turn it on in Settings › Labs, Boards for outside agents.";
+const OFF = "Drawing by agents from outside Mini is off. The person can turn it on in Settings › Advanced › Labs, Boards for outside agents.";
 const NO_SHARED = 'No shared board is open here: it needs a team workspace or project, with its shared board open in Canvas. Leave out "shared" to draw on a board of your own.';
 
 /** Waits until the board on screen can draw, for as long as a final apply may wait. */

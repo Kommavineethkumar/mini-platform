@@ -38,8 +38,8 @@ let pin: HTMLElement;
 const pinY = () => Number(/translate\([^,]+, ([-\d.]+)px\)/.exec(pin.style.transform)?.[1]);
 /** The y of the line's end near B's left side, in the last paint. */
 const lineEndY = () => {
-  const ends = drawn[drawn.length - 1]!.calls.filter((c) => c.op === "lineTo" && Math.abs((c.args[0] as number) - 300) < 12);
-  return ends.length ? (ends[ends.length - 1]!.args[1] as number) : NaN;
+  const ends = drawn[drawn.length - 1].calls.filter((c) => c.op === "lineTo" && Math.abs((c.args[0] as number) - 300) < 12);
+  return ends.length ? (ends[ends.length - 1].args[1] as number) : NaN;
 };
 
 beforeEach(() => {
@@ -155,8 +155,8 @@ describe("useDrawLoop glide", () => {
 describe("useDrawLoop grow", () => {
   const free = new Map<ShapeId, Shape>([[L, connector({ from: { x: 0, y: 555 }, to: { x: 100, y: 555 }, toHead: "none" })]]) as Doc;
   const tipX = () => {
-    const tips = drawn[drawn.length - 1]!.calls.filter((c) => c.op === "lineTo" && c.args[1] === 555);
-    return tips.length ? (tips[tips.length - 1]!.args[0] as number) : NaN;
+    const tips = drawn[drawn.length - 1].calls.filter((c) => c.op === "lineTo" && c.args[1] === 555);
+    return tips.length ? (tips[tips.length - 1].args[0] as number) : NaN;
   };
 
   it("a connector just drawn grows from its start to its end, then frames stop", () => {
@@ -179,18 +179,18 @@ describe("useDrawLoop grow", () => {
     later(1);
     const dashedTo = (r: ReturnType<typeof recorder>) => r.calls.some((c) => c.op === "setLineDash" && (c.args[0] as number[]).length > 0)
       && r.calls.some((c) => c.op === "lineTo" && c.args[1] === 555 && Math.abs((c.args[0] as number) - 100) < 12);
-    expect(dashedTo(drawn[drawn.length - 1]!)).toBe(true);
+    expect(dashedTo(drawn[drawn.length - 1])).toBe(true);
     // Let go: the connector is in the doc and grows; the dashed line is still drawn under it, fainter.
     host.mode.current = { kind: "idle" } as Mode;
     host.store.current.update(free);
     act(() => api.grow(L));
     later(GROW_MS / 2);
-    const mid = drawn[drawn.length - 1]!;
+    const mid = drawn[drawn.length - 1];
     expect(dashedTo(mid), "the whole line still shows, dashed").toBe(true);
     const alphas = mid.calls.filter((c) => c.op === "=globalAlpha").map((c) => c.args[0] as number);
     expect(alphas.some((a) => a > 0 && a < 1)).toBe(true);
     later(GROW_MS);
-    expect(dashedTo(drawn[drawn.length - 1]!), "gone once the connector is whole").toBe(false);
+    expect(dashedTo(drawn[drawn.length - 1]), "gone once the connector is whole").toBe(false);
     expect(tipX()).toBe(100);
     expect(frames.size).toBe(0);
   });
@@ -202,7 +202,7 @@ describe("useDrawLoop grow", () => {
     later(1);
     act(() => api.grow(L));
     later(GROW_MS / 2);
-    expect(drawn[drawn.length - 1]!.calls.some((c) => c.op === "setLineDash" && (c.args[0] as number[]).length > 0)).toBe(false);
+    expect(drawn[drawn.length - 1].calls.some((c) => c.op === "setLineDash" && (c.args[0] as number[]).length > 0)).toBe(false);
   });
 
   it("with reduced motion it is drawn whole at once", () => {

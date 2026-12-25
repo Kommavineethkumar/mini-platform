@@ -124,8 +124,8 @@ export const CAPABILITY_GUIDE: Record<CapId, CapabilityGuide> = {
   },
   "portal.api": {
     id: "portal.api", title: "Portal", does: "Talks to the organisation's portal as the person.",
-    when: "Organisation data (people, approvals, shared tasks), what the team keeps on its shelf and says about its items (also of one item by its mini://open? link), who is here now and what they say of themselves (Out today, Back on Monday), what the team's own words mean and who to ask about what, what it did while the person was away, where it said or decided something, which questions it asks, who waits for whom (also what is open with the people of a meeting), and the person's own messages; and to wait for a teammate's answer. Agents reach the first through the apps that use it (Team board, Check-in, Portal) and the second through Platform tools. Whatever teammates will see is asked about first.",
-    tools: ["platform.team.items.v1", "platform.team.item.v1", "platform.team.people.v1", "platform.team.recap.v1", "platform.team.search.v1", "platform.team.discussion.read.v1", "platform.team.discussion.join.v1", "platform.team.discussion.reply.v1", "platform.team.discussion.decide.v1", "platform.team.discussion.undecide.v1", "platform.team.questions.v1", "platform.team.question.ask.v1", "platform.team.question.answer.v1", "platform.team.question.close.v1", "platform.team.waiting.v1", "platform.team.task.ask.v1", "platform.team.messages.v1", "platform.team.message.send.v1", "platform.team.message.correct.v1", "platform.team.message.takeback.v1", "platform.team.wait.v1", "platform.team.discussion.resolve.v1", "platform.team.item.handover.v1", "platform.team.item.done.v1", "platform.team.shelf.keep.v1", "platform.team.shelf.remove.v1", "platform.team.words.read.v1", "platform.team.words.explain.v1", "platform.team.status.set.v1", "platform.team.status.clear.v1", "platform.team.cover.note.v1", "platform.team.times.v1", "platform.team.meeting.invite.v1", "platform.team.meetings.v1", "platform.team.meeting.answer.v1", "platform.team.meeting.move.v1", "platform.team.meeting.cancel.v1", "teamboard.*", "checkin.*", "portal.*"],
+    when: "Organisation data (people, approvals, shared tasks), what the team keeps on its shelf and says about its items (also of one item by its mini://open? link), who is here now and what they say of themselves (Out today, Back on Monday), what the team's own words mean and who to ask about what, what it did while the person was away, where it said or decided something, which questions and polls it asks, what it wrote when it looked back at finished work, who waits for whom (also what is open with the people of a meeting), and the person's own messages; and to wait for a teammate's answer. Agents reach the first through the apps that use it (Board, Check-in, Portal) and the second through Platform tools. Whatever teammates will see is asked about first.",
+    tools: ["platform.team.items.v1", "platform.team.item.v1", "platform.team.people.v1", "platform.team.recap.v1", "platform.team.goals.v1", "platform.team.goal.add.v1", "platform.team.goal.link.v1", "platform.team.polls.v1", "platform.team.poll.ask.v1", "platform.team.poll.answer.v1", "platform.team.lookbacks.v1", "platform.team.lookback.note.v1", "platform.team.search.v1", "platform.team.discussion.read.v1", "platform.team.discussion.join.v1", "platform.team.discussion.reply.v1", "platform.team.discussion.decide.v1", "platform.team.discussion.undecide.v1", "platform.team.questions.v1", "platform.team.question.ask.v1", "platform.team.question.answer.v1", "platform.team.question.close.v1", "platform.team.question.reopen.v1", "platform.team.waiting.v1", "platform.team.task.ask.v1", "platform.team.messages.v1", "platform.team.message.send.v1", "platform.team.message.correct.v1", "platform.team.message.takeback.v1", "platform.team.wait.v1", "platform.team.discussion.resolve.v1", "platform.team.item.handover.v1", "platform.team.item.done.v1", "platform.team.shelf.keep.v1", "platform.team.shelf.remove.v1", "platform.team.words.read.v1", "platform.team.words.explain.v1", "platform.team.status.set.v1", "platform.team.status.clear.v1", "platform.team.cover.note.v1", "platform.team.times.v1", "platform.team.meeting.invite.v1", "platform.team.meetings.v1", "platform.team.meeting.answer.v1", "platform.team.meeting.move.v1", "platform.team.meeting.cancel.v1", "teamboard.*", "checkin.*", "portal.*"],
     build: '{"id":"portal.api","reason":"…"}; ctx.cap("portal.api","request",{method,path,body?}).',
   },
   "shell.views": {
@@ -191,10 +191,10 @@ export const CAPABILITY_GUIDE: Record<CapId, CapabilityGuide> = {
   },
   "collab.messages": {
     id: "collab.messages", title: "Shared messages", does: "Messages and rooms shared with teammates through the portal.",
-    when: "Work with teammates' boards and tasks. Agents reach it through Team board, Canvas and Portal.",
+    when: "Work with teammates' boards and tasks. Agents reach it through Board, Canvas and Portal.",
     tools: ["teamboard.*", "canvas.board.*"],
     build: '{"id":"collab.messages","reason":"…"}; see developer/capabilities.md § collab.messages.',
-    agentNote: "To draw for the person on Canvas, Mini's own agent uses its board tools (board_open, then board_draw), which its chat has while Live board is on in Settings › Labs. An agent from outside Mini uses canvas.board.draw.v1.",
+    agentNote: "To draw for the person on Canvas, Mini's own agent uses its board tools (board_open, then board_draw), which its chat has while Live board is on in Settings › Advanced › Labs. An agent from outside Mini uses canvas.board.draw.v1.",
   },
   "channels.read": {
     id: "channels.read", title: "Read channels", does: "Reads messages from connected chat channels.",
@@ -227,6 +227,13 @@ export const CAPABILITY_GUIDE: Record<CapId, CapabilityGuide> = {
     tools: ["platform.launcher.get.v1", "platform.launcher.update.v1", "platform.launcher.open.v1", "platform.launcher.show.v1"],
     build: '{"id":"shell.launcher","reason":"…"}; ctx.cap("shell.launcher","update",{changes:[…]}) or "show",{title,items:[…]}. For commands of your own app use the manifest\'s launcher block.',
     agentNote: "A command you add is asked about the first time the person uses it. A list you show runs nothing until they press a row.",
+  },
+  "shell.settings": {
+    id: "shell.settings", title: "Everyday settings", does: "Reads and changes a short list of the person's settings: light or dark, accent colour, density, motion, contrast, transparency, where Mini opens, and Do Not Disturb.",
+    when: "The person asks for dark mode, a calmer look, a different start page, or quiet for a while.",
+    tools: ["platform.settings.get.v1", "platform.settings.set.v1"],
+    build: "Mini's own apps only. An app of your own takes the look the person chose: read it from the kit.",
+    agentNote: "Security, privacy, spending and what an agent may do are not in the list. The person changes those in Settings.",
   },
 };
 

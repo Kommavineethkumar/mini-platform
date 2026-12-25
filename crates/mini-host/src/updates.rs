@@ -557,9 +557,14 @@ fn offers_recorded(state: &HostState, entries: &[Value], now: i64) -> (Vec<Value
 pub async fn list(state: &S, ctx: &Context) -> MiniResult<Value> {
     let now = now_ms();
     let entries = prepared(state, ctx, None, Want::Installed, CatalogFetch::Live).await?;
-    sweep(state, now);
-    let (list, _) = offers_recorded(state, &entries, now);
-    Ok(json!({ "updates": list, "probation": probation_list(state), "checkedAt": now }))
+    let st = state.clone();
+    tokio::task::spawn_blocking(move || {
+        let probation = sweep_and_probation(&st, now);
+        let (list, _) = offers_recorded(&st, &entries, now);
+        json!({ "updates": list, "probation": probation, "checkedAt": now })
+    })
+    .await
+    .map_err(|e| MiniError::new(ErrorCode::Internal, e.to_string()))
 }
 
 /// Which catalogue entries a caller needs. Applied before an entry is cloned or decorated.
@@ -753,7 +758,7 @@ async fn recover_rollout_version(state: &S, account: &str, current: &InstalledAp
     let dir = apps::unpack(state, &pkg)?;
     let mut previous = installed.clone();
     previous.version = version.to_string();
-    previous.manifest = pkg.manifest;
+    previous.manifest = pkg.manifest.into();
     previous.sha256 = pkg.sha256;
     previous.dir = dir;
     if let Err(why) = start_check(&previous) {
@@ -878,6 +883,9 @@ async fn fetch_update(state: &S, ctx: &Context, app: &InstalledApp, want: Option
             rows.retain(|row| row["source"].as_str() == Some(origin.as_str()));
             Ok::<_, MiniError>(rows)
         }).await.map_err(|e| MiniError::new(ErrorCode::Internal, e.to_string()))??
+    } else if app.source == "local" && apps::is_first_party(app) {
+        // First-party local apps cannot be updated from a portal (apps::catalog_entry_allowed drops reserved ids).
+        prepared(state, ctx, None, only, CatalogFetch::LocalOnly).await?
     } else {
         prepared(state, ctx, None, only, CatalogFetch::Live).await?
     };
@@ -1178,11 +1186,8 @@ fn retain_rollout_record(state: &HostState, key: &str, rec: &Value) -> MiniResul
 fn probation_records(state: &HostState) -> Vec<(String, Value)> {
     state
         .store
-        .kv_list(PROBATION_NS, "")
+        .kv_get_prefix(PROBATION_NS, "")
         .unwrap_or_default()
-        .into_iter()
-        .filter_map(|k| state.store.kv_get(PROBATION_NS, &k).ok().flatten().map(|v| (k, v)))
-        .collect()
 }
 
 pub(crate) fn forget_rollback(state: &HostState, app_id: &str, scope: &Scope) -> MiniResult<()> {
@@ -1207,20 +1212,21 @@ pub(crate) fn forget_rollback(state: &HostState, app_id: &str, scope: &Scope) ->
 
 pub(crate) fn retains_dir(state: &HostState, dir: &std::path::Path) -> bool {
     [PROBATION_NS, ROLLOUT_ROLLBACK_NS].iter().any(|ns| {
-        let Ok(keys) = state.store.kv_list(ns, "") else { return true };
-        keys.iter().any(|key| match state.store.kv_get(ns, key) {
-            Ok(Some(value)) => {
-                let records = match value { Value::Array(records) => records, rec => vec![rec] };
-                records.iter().any(|rec| serde_json::from_value::<InstalledApp>(rec["previous"].clone()).map(|app| app.dir == dir).unwrap_or(true))
-            },
-            Ok(None) => false,
-            Err(_) => true,
+        let Ok(rows) = state.store.kv_get_prefix(ns, "") else { return true };
+        rows.into_iter().any(|(_, value)| {
+            let records = match value { Value::Array(records) => records, rec => vec![rec] };
+            records.iter().any(|rec| serde_json::from_value::<InstalledApp>(rec["previous"].clone()).map(|app| app.dir == dir).unwrap_or(true))
         })
     })
 }
 
+fn probation_entry(r: &Value) -> Value {
+    json!({ "appId": r["appId"], "version": r["to"], "scope": r["scope"], "at": r["at"] })
+}
+
+#[allow(dead_code)]
 fn probation_list(state: &HostState) -> Vec<Value> {
-    probation_records(state).into_iter().map(|(_, r)| json!({ "appId": r["appId"], "version": r["to"], "scope": r["scope"], "at": r["at"] })).collect()
+    probation_records(state).into_iter().map(|(_, r)| probation_entry(&r)).collect()
 }
 
 /// End probation; portal workspace updates retain their snapshot for rollout rollback.
@@ -1238,22 +1244,35 @@ fn finalise(state: &HostState, key: &str, rec: &Value) -> MiniResult<()> {
     Ok(())
 }
 
-/// End probations older than a day.
-pub fn sweep(state: &HostState, now: i64) {
-    if let Ok(keys) = state.store.kv_list(ROLLOUT_ROLLBACK_NS, "") {
-        for key in keys {
-            if let Ok(records) = rollout_records(state, &key) {
+/// End probations older than a day, returning the remaining active probation entries in one pass.
+fn sweep_and_probation(state: &HostState, now: i64) -> Vec<Value> {
+    if let Ok(rows) = state.store.kv_get_prefix(ROLLOUT_ROLLBACK_NS, "") {
+        for (key, value) in rows {
+            if let Value::Array(records) = value {
                 if records.len() > 2 {
-                    let _ = retain_rollout_record(state, &key, records.last().unwrap());
+                    if let Some(last) = records.last() {
+                        let _ = retain_rollout_record(state, &key, last);
+                    }
                 }
             }
         }
     }
+    let mut active = Vec::new();
     for (k, r) in probation_records(state) {
         if now - r["at"].as_i64().unwrap_or(0) >= PROBATION_MS {
-            let _ = finalise(state, &k, &r);
+            if finalise(state, &k, &r).is_err() {
+                active.push(probation_entry(&r));
+            }
+        } else {
+            active.push(probation_entry(&r));
         }
     }
+    active
+}
+
+/// End probations older than a day.
+pub fn sweep(state: &HostState, now: i64) {
+    let _ = sweep_and_probation(state, now);
 }
 
 /// The host's own check that a freshly installed version can start: the files it names exist and are not empty.
@@ -1597,7 +1616,7 @@ mod tests {
         }
         let mut old = state.store.app_get(&ids[0], &user).unwrap().unwrap();
         old.version = "0.0.1".into();
-        old.manifest.version = "0.0.1".into();
+        std::sync::Arc::make_mut(&mut old.manifest).version = "0.0.1".into();
         state.store.app_upsert(&old).unwrap();
         ids
     }
@@ -1653,7 +1672,7 @@ mod tests {
         seed(&state, &ctx);
         let user = Scope { kind: mini_contract::ScopeKind::User, id: None };
         let mut old = state.store.app_get(&ids[0], &user).unwrap().unwrap();
-        old.manifest.capabilities.retain(|c| AUTO_GRANTED.contains(&c.id.as_str()));
+        std::sync::Arc::make_mut(&mut old.manifest).capabilities.retain(|c| AUTO_GRANTED.contains(&c.id.as_str()));
         state.store.app_upsert(&old).unwrap();
         out.push(json!(prepared_entries(&state, &ctx, None).await.unwrap()));
         out.push(mask(list(&state, &ctx).await.unwrap()));
@@ -1948,7 +1967,7 @@ mod tests {
         assert_eq!(offered(list(&state, &ctx).await.unwrap()), vec![json!(id)]);
         let mut app = state.store.app_get(&id, &user).unwrap().unwrap();
         app.version = current.as_str().unwrap().into();
-        app.manifest.version = app.version.clone();
+        std::sync::Arc::make_mut(&mut app.manifest).version = app.version.clone();
         state.store.app_upsert(&app).unwrap();
         assert_eq!(state_of(prepared_entries(&state, &ctx, None).await.unwrap(), &id), (json!(true), current, json!(false)));
         assert!(offered(list(&state, &ctx).await.unwrap()).is_empty());
@@ -1976,7 +1995,7 @@ mod tests {
         }
         let mut old = state.store.app_get(PACK, &user).unwrap().unwrap();
         old.version = "0.0.1".into();
-        old.manifest.version = "0.0.1".into();
+        std::sync::Arc::make_mut(&mut old.manifest).version = "0.0.1".into();
         state.store.app_upsert(&old).unwrap();
         set_person_policy(&state, PACK, Policy::AutoSafe).unwrap();
 
@@ -2038,7 +2057,7 @@ mod tests {
         std::fs::write(old_dir.join(".sha256"), "").unwrap();
         std::fs::create_dir_all(&new_dir).unwrap();
         let mut prev = InstalledApp { id: "example".into(), version: "1".into(), manifest: Default::default(), scope: scope.clone(), enabled: true, required: false, source: "portal:account".into(), sha256: String::new(), installed_at: 0, dir: old_dir.clone() };
-        prev.manifest.capabilities.push(mini_contract::CapabilityRequest { id: "host.process".into(), reason: String::new(), constraints: Map::new() });
+        std::sync::Arc::make_mut(&mut prev.manifest).capabilities.push(mini_contract::CapabilityRequest { id: "host.process".into(), reason: String::new(), constraints: Map::new() });
         let mut current = prev.clone();
         current.version = "2".into();
         current.dir = new_dir;

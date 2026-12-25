@@ -73,7 +73,7 @@ describe("plain text", () => {
   it("drops notes without a title or body, keeps at most three, and leaves markup as text", () => {
     const c = cleanIntro({ notes: [{ title: "", body: "b" }, { title: "<b>Hi</b>", body: "<a href=x>link</a>" }, { title: "t", body: "b" }, { title: "4th", body: "b" }] })!;
     expect(c.notes.map((n) => n.index)).toEqual([1, 2]);
-    expect(c.notes[0]!.title).toBe("<b>Hi</b>");
+    expect(c.notes[0].title).toBe("<b>Hi</b>");
     expect(c.badge).toBeUndefined();
     expect(cleanIntro({ notes: [] })).toBeNull();
     expect(cleanIntro({ notes: "x" })).toBeNull();

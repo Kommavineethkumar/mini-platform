@@ -615,7 +615,7 @@ export function importBotPack(raw: unknown, opts: { existing: Conversation[]; ne
   const conversations: Conversation[] = [];
   const starterStates: Record<string, Record<string, unknown>> = {};
   for (const [i, b] of validated.entries()) {
-    const entry = plan[i]!;
+    const entry = plan[i];
     const resolved: Record<string, unknown>[] = [];
     for (const h of b.rawHandoffs) {
       const slugRef = typeof h.targetSlug === "string" && h.targetSlug.trim() ? slugifyBotTitle(h.targetSlug) : undefined;

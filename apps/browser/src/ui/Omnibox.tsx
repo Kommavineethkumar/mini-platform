@@ -5,6 +5,7 @@ import { Chip, Icon, Kbd, ListRow, MenuItem, formatShortcut } from "@mini/kit";
 import { siteForTab, siteSuggestions, siteTarget, type SiteScope, type SiteSearch } from "../core/siteSearch";
 import { completion, type Suggestion } from "../core/suggest";
 import { fieldText, isWebUrl, securityOf } from "../core/url";
+import { PRIVATE_JOB } from "../core/jobs";
 import { addressSuggestions, enterPick, isCurrentTabPick, pasteAndGo, resolveCommit } from "../core/omnibox";
 import type { Tab } from "../core/types";
 import { bookmarks, history, searchChoice, tabs } from "../state";
@@ -44,7 +45,7 @@ interface OmniboxProps {
   tab: Tab | null; /** Name of the engine when it is not the one new tabs open in: said in the field's tooltip, never drawn. */ engineBadge?: string; apiRef?: { current: OmniApi | null };
   /** The parent can recheck its exact live address surface before executing a still-painted choice. */ canCommit?(): boolean;
   /** `atChange`: Labs, Look again: the row wore "2 changes since Tue", so open the page at the change. */
-  onGo(url: string, atChange?: boolean): void; onBeside(url: string): void; onAsk(query: string): void; onSwitch(tabId: string, atChange?: boolean): void; onSite(el: HTMLElement): void;
+  onGo(url: string, atChange?: boolean): void; onBeside(url: string): void; onAsk(query: string): void; /** Mini does it in the background (../jobs.ts). Without it the list offers none, and the keys say why where they can. */ onJob?(query: string): void; onSwitch(tabId: string, atChange?: boolean): void; onSite(el: HTMLElement): void;
   /** Labs, X-ray: the shield opens its quick view (ui/CutQuick.tsx); without this it opens site information. */ onCuts?(el: HTMLElement): void;
   /** Labs, Hide parts of a site: its mark opens the list (ui/HiddenParts.tsx). */ onHidden?(el: HTMLElement): void;
   /** Middle-click on a suggestion: open its page in a new tab behind this one. The popup stays open so several can be opened. */
@@ -59,7 +60,7 @@ export function Omnibox(props: OmniboxProps) {
   return <TabOmnibox {...props} />;
 }
 
-function TabOmnibox({ tab, engineBadge, apiRef, canCommit, onGo, onBeside, onAsk, onSwitch, onSite, onCuts, onHidden, onBackground, onCopyLink, sitesNow }: OmniboxProps) {
+function TabOmnibox({ tab, engineBadge, apiRef, canCommit, onGo, onBeside, onAsk, onJob, onSwitch, onSite, onCuts, onHidden, onBackground, onCopyLink, sitesNow }: OmniboxProps) {
   const input = useRef<HTMLInputElement>(null);
   const box = useRef<HTMLDivElement>(null);
   const [focused, setFocused] = useState(false);
@@ -209,12 +210,12 @@ function TabOmnibox({ tab, engineBadge, apiRef, canCommit, onGo, onBeside, onAsk
   const listFor = (q: string): Suggestion[] => {
     if (composingText || !focused || draft === "dismissed") return [];
     if (site) return siteSuggestions(q, site, hist);
-    return addressSuggestions(q, tab, { tabs: tabs.value.tabs, history: hist, bookmarks: bookmarks.value.items, engine: searchChoice.value, team: teamFound.value, sites, links: teamLinks.value, linked });
+    return addressSuggestions(q, tab, { tabs: tabs.value.tabs, history: hist, bookmarks: bookmarks.value.items, engine: searchChoice.value, team: teamFound.value, sites, links: teamLinks.value, linked, jobs: !!onJob });
   };
   const typed = draft === "edited" && !composingText ? text : "";
   const throttled = useThrottled(typed, SUGGEST_MS);
   const query = typed.trim() ? throttled : typed;
-  const rows = useMemo(() => listFor(query), [composingText, focused, draft, query, url, tabs.value, hist, bookmarks.value, searchChoice.value, teamFound.value, teamLinks.value, sites, site, linked]);
+  const rows = useMemo(() => listFor(query), [composingText, focused, draft, query, url, tabs.value, hist, bookmarks.value, searchChoice.value, teamFound.value, teamLinks.value, sites, site, linked, !onJob]);
   const shownFor = draft === "initial" ? text : query;
   /** The list for what is in the field now: ⇥ and ↵ never act on a list that has not caught up with the last key. */
   const rowsNow = (value: string) => suggestionsDismissed.current ? [] : value === shownFor ? rows : listFor(value);
@@ -337,6 +338,7 @@ function TabOmnibox({ tab, engineBadge, apiRef, canCommit, onGo, onBeside, onAsk
     // While a site is searched, Enter goes there and nowhere else: not to the web, an address or the agent.
     const c = site ? { kind: "open" as const, url: siteTarget(value, site, r), beside: !!mods.alt, forced: true as const } : resolveCommit(value, r, mods, searchChoice.value, tab?.id);
     if (!c) return;
+    if (c.kind === "job" && !onJob) { say(tab?.private ? PRIVATE_JOB : "Start a job from a tab of your own."); return; }
     supersedePaste();
     committed.current = true;
     const raw = value.trim();
@@ -344,6 +346,7 @@ function TabOmnibox({ tab, engineBadge, apiRef, canCommit, onGo, onBeside, onAsk
     if (canCommit?.() === false) return;
     const at = !(c.kind === "open" && c.forced) && opensAtChange(changeOf(r), mods);
     if (c.kind === "ask") onAsk(raw);
+    else if (c.kind === "job") onJob?.(c.query);
     else if (c.kind === "switch") { if (at) onSwitch(c.tabId, true); else onSwitch(c.tabId); }
     else if (c.beside) onBeside(c.url); else if (at) onGo(c.url, true); else onGo(c.url);
   };
@@ -352,13 +355,22 @@ function TabOmnibox({ tab, engineBadge, apiRef, canCommit, onGo, onBeside, onAsk
   const openBehind = (e: MouseEvent, r: Suggestion) => {
     if (e.button !== 1 || !onBackground) return;
     e.preventDefault();
-    if (r.kind === "ask" || r.kind === "tab" || r.site || TAB_SEARCH_PREFIX.test(text.trim())) return;
+    if (r.kind === "ask" || r.kind === "job" || r.kind === "tab" || r.site || TAB_SEARCH_PREFIX.test(text.trim())) return;
     const c = resolveCommit(text, r, {}, searchChoice.value, tab?.id);
     if (c?.kind === "open") onBackground(c.url);
   };
 
+  /** The field's own menu, at the pointer or under the field. */
+  const openMenu = (at?: { x: number; y: number }) => {
+    const r = input.current?.getBoundingClientRect();
+    held.current = true;
+    clearTimeout(menuTimer.current);
+    setMenu(at ?? { x: r?.left ?? 0, y: r?.bottom ?? 0 });
+  };
   const onKey = (e: KeyboardEvent) => {
     if (e.defaultPrevented || composing.current || e.isComposing || e.keyCode === 229) return;
+    // A Mac sends no contextmenu for Shift+F10 and has no Menu key, so Paste and go was out of reach there.
+    if (e.key === "F10" && e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey) { e.preventDefault(); openMenu(); return; }
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
       // Only plain arrows navigate visible options; leave text editing and system shortcuts to the field.
       if (!open || suggestionsDismissed.current || e.shiftKey || e.altKey || e.ctrlKey || e.metaKey) return;
@@ -403,7 +415,7 @@ function TabOmnibox({ tab, engineBadge, apiRef, canCommit, onGo, onBeside, onAsk
   };
 
   /** What the footer says Enter does: ask Mini on the "Ask Mini" row (BRW-02), open at the change on a row that has one, else go. */
-  const enterWord = (r: Suggestion | undefined) => r?.site ? `search ${r.site.name}` : r?.kind === "ask" ? "ask Mini" : changeOf(r) ? "open at the change" : "go";
+  const enterWord = (r: Suggestion | undefined) => r?.site ? `search ${r.site.name}` : r?.kind === "ask" ? "ask Mini" : r?.kind === "job" ? "start it" : changeOf(r) ? "open at the change" : "go";
   const lockLabel = notOpen ? `${PAGE_NOT_OPEN}. Site information` : opening ? `${PAGE_OPENING}. Site information` : sec === "secure" ? "Connection is secure. Site information" : sec === "insecure" ? "Connection is not secure. Site information" : "Site information";
   return (
     <div ref={box} class="omni" data-mini-region="address-bar" data-mini-region-label="Address bar">
@@ -442,10 +454,7 @@ function TabOmnibox({ tab, engineBadge, apiRef, canCommit, onGo, onBeside, onAsk
           onContextMenu={(e) => {
             if (!focused || composing.current) return; // an unfocused field keeps the native menu
             e.preventDefault();
-            const at = e.clientX === 0 && e.clientY === 0 ? e.currentTarget.getBoundingClientRect() : undefined;
-            held.current = true;
-            clearTimeout(menuTimer.current);
-            setMenu(at ? { x: at.left, y: at.bottom } : { x: e.clientX, y: e.clientY });
+            openMenu(e.clientX === 0 && e.clientY === 0 ? undefined : { x: e.clientX, y: e.clientY });
           }} />
         {tab?.private && !focused && <Chip tone="private" size="sm" class="omni-tag">Private</Chip>}
         {/* Labs, Ask from where it asked: what this tab's task allows, as a mark that opens site information. */}
@@ -472,7 +481,7 @@ function TabOmnibox({ tab, engineBadge, apiRef, canCommit, onGo, onBeside, onAsk
         }}>
           {rows.map((r, i) => { const ch = changeOf(r); const t = Date.now(); return (
             <ListRow key={r.kind + r.url + i} id={`sug-${i}`} role="option" size="sm" selected={i === sel} onAuxClick={(e) => openBehind(e, r)} onMouseMove={() => { if (searchingTabs || moved.current) reviewRow(i); else setSel(i); }} onClick={(e) => { if (!suggestionsDismissed.current && input.current?.value === shownFor) commit(shownFor, r, { alt: e.altKey }); }}
-              lead={r.kind === "ask" ? <Icon name="agent" size={14} /> : r.kind === "search" || r.site ? <Icon name="search" size={14} /> : r.kind === "history" ? <Icon name="history" size={14} /> : r.kind === "bookmark" ? <Icon name="bookmark" size={14} /> : r.kind === "team" ? <Icon name="users" size={14} /> : r.kind === "tab" ? <SiteTile url={r.url} title={r.title} /> : <Icon name="globe" size={14} />}
+              lead={r.kind === "ask" ? <Icon name="agent" size={14} /> : r.kind === "job" ? <Icon name="clock" size={14} /> : r.kind === "search" || r.site ? <Icon name="search" size={14} /> : r.kind === "history" ? <Icon name="history" size={14} /> : r.kind === "bookmark" ? <Icon name="bookmark" size={14} /> : r.kind === "team" ? <Icon name="users" size={14} /> : r.kind === "tab" ? <SiteTile url={r.url} title={r.title} /> : <Icon name="globe" size={14} />}
               title={<><span style={{ fontWeight: r.top ? "var(--fw-semibold)" : "var(--fw-regular)" }}>{r.title}</span>{r.sub && r.kind !== "search" && <span class="muted" style={{ marginLeft: "var(--sp-15)" }}>{r.sub}</span>}</>}
               meta={r.label}
               trail={ch && <Chip class="omni-changes" size="sm" icon="eye" title={barChipTitle(ch, t)}>{barChipText(ch, t)}</Chip>} />
@@ -484,7 +493,7 @@ function TabOmnibox({ tab, engineBadge, apiRef, canCommit, onGo, onBeside, onAsk
             const ask = formatShortcut("Mod+Enter");
             if (site) return <div class="sug-foot"><span><Kbd>{enter}</Kbd> {text.trim() || sel >= 0 ? "search" : "open"} {site.name}</span><span><Kbd>{formatShortcut("Alt+Enter")}</Kbd> open beside</span></div>;
             const byTab = rows.find((r) => r.site?.tab)?.site;
-            const all = [query.trim() && `${formatShortcut("Tab")} ${byTab ? `search ${byTab.name}` : "complete"}`, `${enter} ${word}`, `${formatShortcut("Alt+Enter")} open beside`, `${formatShortcut("Shift+Enter")} search`, `${ask} ask the agent`].filter(Boolean).join(" · ");
+            const all = [query.trim() && `${formatShortcut("Tab")} ${byTab ? `search ${byTab.name}` : "complete"}`, `${enter} ${word}`, `${formatShortcut("Alt+Enter")} open beside`, `${formatShortcut("Shift+Enter")} search`, `${ask} ask the agent`, onJob && `${formatShortcut("Mod+Shift+Enter")} let Mini do it in the background`].filter(Boolean).join(" · ");
             return <div class="sug-foot" title={all}><span><Kbd>{enter}</Kbd> {word}</span>{byTab ? <span><Kbd>{formatShortcut("Tab")}</Kbd> search {byTab.name}</span> : <span><Kbd>{ask}</Kbd> ask the agent</span>}</div>;
           })()}
         </div>

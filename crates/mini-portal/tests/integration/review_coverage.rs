@@ -343,7 +343,7 @@ fn withdrawing_or_losing_access_ends_coverage_without_revival_after_regrant() {
     assert_eq!(status(&third_offer), "withdrawn");
     assert_eq!(done(&third, &c.priya, &read(&third, &c.priya)).0, 403);
 
-    let fourth = task("Loses organization write access");
+    let fourth = task("Loses organisation write access");
     let fourth_offer = accept_offer(&fourth, "access-fixture-org-role");
     let org_member = format!("/orgs/{}/members/{priya_id}", c.w.org);
     p.ok(p.patch(&org_member, &c.w.op, json!({"role":"guest"})));

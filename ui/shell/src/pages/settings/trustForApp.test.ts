@@ -51,7 +51,7 @@ describe("the Trust ledger lines that reach one app", () => {
     expect(paneTrustTitle("Notes")).toBe("What you've allowed in Notes");
     expect(paneTrustSub("Notes")).toBe("What you said may happen in Notes without asking. Remove one and Mini asks again next time.");
     expect(appEmptyTitle("Notes")).toBe("Nothing yet for Notes");
-    expect(APP_EMPTY_SUB).toBe("When you always allow something here, it shows in this list.");
+    expect(APP_EMPTY_SUB).toBe("When you allow something here for longer than once, it shows in this list.");
     expect(PANE_TRUST_BUTTON).toBe("See what you've allowed");
     expect(WHOLE_LEDGER_BUTTON).toBe("See everything you've allowed");
     expect(WHOLE_LEDGER_PARAMS).toEqual({ section: "agent", row: "trust" });

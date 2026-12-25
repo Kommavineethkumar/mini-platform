@@ -2,10 +2,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { type CopyRoom, fetchCopy, OFFLINE } from "../src/shelf/copy";
 import type { Device } from "../src/shelf/device";
-import { type Bytes, type Desk, FULL, type ListRoom, shareFile, shelfWords, stopSharing, sweep, updateCopy } from "../src/shelf/jobs";
+import { type Bytes, type Desk, dropNow, FULL, type ListRoom, putNow, shareFile, shelfWords, stopSharing, sweep, updateCopy } from "../src/shelf/jobs";
 import { checkFile, copyRoom, SHELF_ROOM, type SharedFile, shelfRows, talkRoom } from "../src/shelf/shelf";
 import { VERSIONS_ROOM } from "../src/shelf/versions";
-import { type FakeClient, FakeRooms } from "./fake-rooms";
+import { err, type FakeClient, FakeRooms } from "./fake-rooms";
 
 const text = (words: string): Bytes => ({ path: "docs/plan.md", name: "plan.md", bytes: new TextEncoder().encode(words), mtime: 5 });
 const long = (letter: string) => text(letter.repeat(400_000));
@@ -152,6 +152,26 @@ describe("updating", () => {
     expect(await fetchCopy(opener(ben), copyRoom(now.copy), "ws1", now)).toEqual(text("two").bytes);
     await sweep(a);
     expect(server.names()).toEqual([SHELF_ROOM, VERSIONS_ROOM, copyRoom(first.copy), copyRoom(now.copy)].sort());
+  });
+});
+
+describe("one entry, now or not at all", () => {
+  it("says offline only when nothing was sent, can't tell when the answer is lost, and hands a conflict on", async () => {
+    const room = await opener(amy)("shelf-groups", () => null) as ListRoom, real = room.writeNow?.bind(room);
+    server.put("ws1", "shelf-groups", "a", 1, "u-ben");
+    let sent = 0, after: string | undefined;
+    room.writeNow = async (op, current) => { sent++; const seq = await real?.(op, current) ?? 0; if (after) throw err(after); return seq; };
+    amy.setOnline(false);
+    await expect(putNow(room, "a", 2)).rejects.toThrow(OFFLINE);
+    await expect(dropNow(room, "a")).rejects.toThrow(OFFLINE);
+    expect(sent).toBe(0);
+    amy.setOnline(true);
+    for (after of ["collab_offline", "network_error", "timeout"]) await expect(putNow(room, "a", 2)).rejects.toThrow("can't tell");
+    expect(room.get("a")?.value).toBe(2);
+    after = undefined;
+    await expect(dropNow(room, "a", 1)).rejects.toMatchObject({ collabCode: "collab_conflict" });
+    after = "timeout";
+    await expect(dropNow(room, "a")).rejects.toThrow("can't tell");
   });
 });
 

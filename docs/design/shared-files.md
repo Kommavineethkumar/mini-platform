@@ -41,7 +41,7 @@ shows who else has it open, its discussion with @mentions and "Hand to a teammat
 ## New since you looked
 
 - A file is new until this person opens it, saves a copy, or presses **Mark all as seen** (from four on). Seeing the list is not enough.
-  An update makes it new again. It counts as looked at once its preview shows while the page is visible.
+  An update makes it new again. It counts as looked at once its preview shows while Files is in front.
 - A request is new until it was on screen once; its mark stays until Shared files closes.
 - The folder's More button has a dot while there is any, with "2 new shared files" in its tooltip; the menu row counts them. Its name
   stays "More". The marks are words with a dot, and what arrives while the list is open is read out.
@@ -154,11 +154,12 @@ Forty shared files are one long row. A group ("Press kit") gathers some of them 
 **On screen**
 
 - *Putting a file there.* An open file's ⋯ has **Move to a group…**: pick one, or **New group…** and type a name, or **No group**. The
-  same choice, **Group (optional)**, stands in the share dialogs, also for several files, and stays while the dialog is open. The ⋯ also
-  holds **Stop sharing…**, so the buttons beside it are what people do with the file.
+  same choice, **Group (optional)**, stands in the share dialogs, also for several files, and stays while the dialog is open. When the
+  picked group goes meanwhile, a line under the field says so. The ⋯ also holds **Stop sharing…**, so the buttons beside it are what people do with the file.
 - *The list.* Files with no group first, then the groups by name, each a heading with its count that folds. A folded one says when
   something new is in it. Folding is this device's own. A file that is opened from a link, or that the person just moved, unfolds its group.
 - *The heading's ⋯* has **Rename group…** and **Take the group apart**, which leaves the files shared and has Undo.
+- *The groups can't be opened:* the files are there without them, and one line above the list says so and has **Try again**.
 - *The filter* finds by group name too, and shows what it finds unfolded.
 - *Nothing in a group:* the list is as it was. *Offline:* the groups are there, changing them waits. *Who may only look* sees them and
   can fold them. *An older Files* shows the same files in one list.
@@ -168,10 +169,11 @@ one entry per group, `{ v: 1, kind: "group", id, name }`, and one per file in on
 opened with Shared files or a share dialog, never before.
 
 - **A name stands in one place,** so a rename is one write whatever is in the group. Two people who rename at once end with the later name,
-  two who move the same file with the later group, and a file that is moved into a group while somebody takes it apart is in none. Every
-  write is made at the exact revision and tried again on top of the newer one, so everybody sees the same.
+  two who move the same file with the later group, and a file that is moved into a group while somebody takes it apart stays where it was and
+  the person is told; when that word comes later still, it is in none. Every write is made at the exact revision and tried again on top of
+  the newer one, so everybody sees the same. When the answer to one is lost, Files says it can't tell, not that nothing changed.
 - **Two groups with one name are shown as one** (upper and lower case do not count): two people may start "Press kit" at the same moment.
-  Renaming or taking it apart does it to both. So does renaming a group to the name of another: they become one, and the dialog says so.
+  Renaming or taking it apart does it to both, and when only part of it could be taken apart, Files says that and has Undo for it. So does renaming a group to the name of another: they become one, and the dialog says so.
 - **A group exists only while a file is in it.** An empty one is not shown and not offered. Who opens Shared files clears what is left of
   one after ten minutes, and the entries of files that are no longer shared.
 - Anyone who can share can group: it is the team's list, and no file is lost by it. Teammates are not told who did it.
@@ -193,7 +195,7 @@ The person who shared a file wants to know whether anyone has looked.
 - *Not shown* are people who may only look (the Portal takes no write from them), an older Mini, and what was opened before this was
   there. The list says so behind the press, because "nobody" would be too strong a word without it.
 
-**What counts.** The preview of the version in use was in front for 2 seconds with the page visible, or a copy of it was saved. Not a file in
+**What counts.** The preview of the version in use was in front for 2 seconds with Files in front, or a copy of it was saved. Not a file in
 the list, not an earlier version, not an agent that reads, and never the person who shared it. The first time for each version is kept,
 not how often or how long. Offline nothing is noted, also not later.
 

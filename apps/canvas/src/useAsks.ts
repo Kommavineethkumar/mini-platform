@@ -8,10 +8,10 @@
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { CollabConflictError, isCollabPermissionError } from "@mini/sdk";
 import type { CollabScope } from "@mini/types";
-import { askable, askedIn, askState, forMe, noticeOf, readMembers, type Askable, type AskPerson } from "./asks";
+import { askable, askedIn, askState, forMe, mayAskAgain, noticeOf, readMembers, type Askable, type AskPerson } from "./asks";
 import { botLabel, type BoardBot } from "./boardBots";
 import { channelScope } from "./chat";
-import type { Ask, Author, ReplyId, Thread, ThreadId, ThreadView } from "./feedback";
+import { EARLIER_MAX, type Ask, type Author, type ReplyId, type Thread, type ThreadId, type ThreadView } from "./feedback";
 import type { ShapeId } from "./model";
 import type { CanvasChat, FeedbackRoom } from "./panelHooks";
 import type { PortalRequest } from "./workshopIo";
@@ -41,14 +41,19 @@ export interface Asks {
   /** For the one who asked: what became of the notice, when it is not simply there. */
   told(v: ThreadView): Told;
   tell(v: ThreadView): Promise<void>;
+  /**
+   * Asks the one a thread waits for once more, in this person's name, with a new notice. "told": they have it. "not": the thread says so,
+   * and the notice did not go. "changed": it was answered, closed or asked again meanwhile, and nobody was told.
+   */
+  again(id: ThreadId): Promise<"told" | "not" | "changed" | "offline">;
   /** The threads that wait for me. */
   mine: ReadonlySet<ThreadId>;
   /** What a line of the chat opens, when it told someone of a thread. */
   opener(clientId: string | undefined): (() => void) | null;
   /** Bring a thread into view, its frame beside it. */
-  open(id: ThreadId): void;
-  /** The thread to show, for the panel to go to once. */
-  shown: { thread: ThreadId; n: number } | null;
+  open(id: ThreadId, reply?: boolean): void;
+  /** The thread to show, for the panel to go to once. `reply`: with its answer box open. */
+  shown: { thread: ThreadId; n: number; reply?: boolean } | null;
   problem: string | null;
 }
 
@@ -71,7 +76,7 @@ export function useAsks(o: {
   const { room, scope, chat, me } = o, where = scope && channelScope(scope), on = !!room && !!where && !!o.request;
   const [list, setList] = useState<{ key: string; people: AskPerson[] | "loading" | "failed" } | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
-  const [shown, setShown] = useState<{ thread: ThreadId; n: number } | null>(null);
+  const [shown, setShown] = useState<Asks["shown"]>(null);
   const [, repaint] = useState(0);
   const live = useRef(o);
   live.current = o;
@@ -155,13 +160,13 @@ export function useAsks(o: {
     }
   });
 
-  const open = (id: ThreadId) => {
+  const open = (id: ThreadId, reply?: boolean) => {
     const v = live.current.views.find((x) => x.id === id);
     if (!v) return;
     live.current.go(v.orphan ? null : v.value.frame);
-    setShown((s) => ({ thread: id, n: (s?.n ?? 0) + 1 }));
+    setShown((s) => ({ thread: id, n: (s?.n ?? 0) + 1, ...(reply ? { reply } : {}) }));
   };
-  const byNote = useMemo(() => new Map(o.views.flatMap((v) => (v.value.ask ? [[v.value.ask.note, v.id] as const] : []))), [o.views]);
+  const byNote = useMemo(() => new Map(o.views.flatMap((v) => (v.value.ask ? [...(v.value.ask.earlier ?? []), v.value.ask.note].map((n) => [n, v.id] as const) : []))), [o.views]);
   // Opened from the notice in the inbox: once the chat has that line and the board its thread, go straight to the thread.
   const arrived = useRef(0);
   useEffect(() => {
@@ -208,11 +213,26 @@ export function useAsks(o: {
         const receipt = chat.conversation && chat.me ? await chat.readSendReceipt(a.note, chat.conversation.id, chat.me) : undefined;
         if (receipt) { settle(a.note, "told"); return; }
         // An id is sent once: a new try is a new id, which the thread has to know first.
-        const note = uuid(), saved = await write(id, (now) => (now.ask?.note === a.note ? { ...now.ask, note } : null));
+        // They hear of it only now, so a working day until it may be asked again starts now too.
+        const note = uuid(), saved = await write(id, (now) => (now.ask?.note === a.note ? { ...now.ask, at: Date.now(), note } : null));
         settle(a.note, "not");
         if (saved) await send(id, saved, wordsOf(id, saved.ask ?? a));
         else setProblem("This thread changed meanwhile. Look at it again.");
       } catch (e) { settle(a.note, "not"); setProblem(refusal(e, `${a.to.name} was not told`)); }
+    },
+    async again(id) {
+      const v = live.current.views.find((x) => x.id === id), a = v?.value.ask, state = v && askState(v);
+      if (!v || !a || a.to.id === me.id || v.pending || (state !== "waiting" && state !== "on") || !mayAskAgain(a, Date.now())) return "changed";
+      if (!chatReady || room?.status !== "live") return "offline";
+      const note = uuid();
+      let saved: Thread | null;
+      try {
+        // Under the notice the person saw it with: a teammate who asked again first has given it another.
+        saved = await write(id, (now) => (now.ask?.note === a.note ? { to: a.to, by: { id: me.id, name: me.name.slice(0, 120) }, at: Date.now(), note, earlier: [...(a.earlier ?? []), a.note].slice(-EARLIER_MAX), ...(a.after ? { after: a.after } : {}) } : null));
+      } catch (e) { if (isCollabPermissionError(e)) return "changed"; return "offline"; }
+      if (!saved) return "changed";
+      await send(id, saved, wordsOf(id, saved.ask ?? a));
+      return notices.current.get(note) === "told" ? "told" : "not";
     },
     opener(clientId) { const id = clientId && byNote.get(clientId); return id ? () => open(id) : null; },
   };

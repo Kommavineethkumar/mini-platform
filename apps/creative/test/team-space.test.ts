@@ -97,8 +97,8 @@ describe("the team view", () => {
       reads: reads({ plan: [card("a", ana, NOW - 2 * MIN), card("b", ken, NOW - 4 * MIN), card("c", me, NOW - 6 * MIN)], old: [card("d", ana, NOW - 2 * DAY)] }),
     });
     expect(view.going.map((g) => g.row.session)).toEqual(["plan"]);
-    expect(view.going[0]!.line).toBe("Ana and Ken are adding ideas");
-    expect(view.going[0]!.writers.map((w) => w.id)).toEqual(["ana", "ken", "me"]);
+    expect(view.going[0].line).toBe("Ana and Ken are adding ideas");
+    expect(view.going[0].writers.map((w) => w.id)).toEqual(["ana", "ken", "me"]);
     expect(view.lately.map((l) => l.row.session)).toEqual(["old"]);
   });
 
@@ -114,7 +114,7 @@ describe("the team view", () => {
   it("says what I was doing when only I have been adding", () => {
     const list = listSessions([session("plan", "Spring planning", NOW - HOUR)], NOW);
     const view = teamView({ list, now: NOW, self: "me", here: [], reads: reads({ plan: [card("a", me, NOW - 3 * MIN)] }) });
-    expect(view.going[0]!.line).toBe("You were adding ideas 3 min ago");
+    expect(view.going[0].line).toBe("You were adding ideas 3 min ago");
   });
 
   it("puts the people here first, then who did something last, and leaves me out", () => {
@@ -129,7 +129,7 @@ describe("the team view", () => {
       ["Ken", false, "Added 1 card to Spring planning"],
       ["Ana", false, "Added 2 cards to Spring planning"],
     ]);
-    expect(view.people[0]!.hue).toBe(2);
+    expect(view.people[0].hue).toBe(2);
   });
 
   it("draws four weeks of pulse, busiest day tallest, and says it in words", () => {

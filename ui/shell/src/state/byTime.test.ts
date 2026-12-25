@@ -1,6 +1,6 @@
 // What a phrase about when is read as, on fixed clocks in two places a day apart: Thursday 24 December 2026, 11:20 on the wall.
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { readByTime, widerPhrase, type ByTime, type ByTimeReading } from "./byTime";
+import { readByTime, spanOf, widerPhrase, type ByTime, type ByTimeReading } from "./byTime";
 
 const zone = process.env.TZ;
 afterEach(() => { process.env.TZ = zone; });
@@ -151,4 +151,19 @@ it("offers a wider time that reads as the same thing over more days, until there
   expect(chain("budget brainstorms from yesterday")[0]).toBe("budget brainstorm sessions last 7 days");
   expect(chain("tasks due this week")).toEqual(["open tasks"]);
   expect(chain("notes from 2019")).toEqual([]);
+});
+
+it("counts whole months back at the end of a longer one", () => {
+  const on = (y: number, m: number, d: number) => reading({ now: new Date(y, m - 1, d, 14).getTime() });
+  const from = (words: string, r: ByTimeReading) => { const d = new Date(spanOf(words, r)?.from ?? Number.NaN); return [d.getFullYear(), d.getMonth() + 1, d.getDate()]; };
+  // 31 March: February has no 31st, and its last day is what is a month back, not 3 March.
+  expect(from("the past month", on(2026, 3, 31))).toEqual([2026, 3, 1]);
+  expect(from("last 3 months", on(2026, 5, 31))).toEqual([2026, 3, 1]);
+  expect(from("past year", on(2024, 2, 29))).toEqual([2023, 3, 1]);
+  expect(from("last 3 months", on(2026, 5, 20))).toEqual([2026, 2, 21]);
+});
+it("reads a bare year after a kind as what may be a name, and stands under what has it", () => {
+  expect(read("meeting notes 2025")).toBe("note [meeting] 2025-01-01 > 2026-01-01 +quiet");
+  expect(read("meeting notes from 2025")).toBe("note [meeting] 2025-01-01 > 2026-01-01");
+  expect(read("photos in 2025")).toBe("picture 2025-01-01 > 2026-01-01");
 });

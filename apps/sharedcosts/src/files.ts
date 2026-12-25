@@ -8,9 +8,9 @@
 import { columnKey, type CsvTable, readTable } from "@mini/bring/csv";
 import { readDays } from "@mini/bring/days";
 import { KEPT } from "./answers";
-import { isCurrency } from "./currencies";
+import { isCurrency } from "@mini/types/currencies";
 import { isDay, monthOf } from "./days";
-import { type Cost, effectsOf, type Entry, ENTRIES_MAX, type Group, isPayment, ME, NAME_MAX, nameProblem, NOTE_MAX, oneLine, PEOPLE_MAX, type Person, readEntry, sameName, type Share, SPLITS, WHAT_MAX } from "./group";
+import { type Cost, effectsOf, type Entry, ENTRIES_MAX, freeName, type Group, isPayment, ME, NAME_MAX, nameProblem, NOTE_MAX, oneLine, PEOPLE_MAX, type Person, readEntry, sameName, type Share, SPLITS, WHAT_MAX } from "./group";
 import type { Item } from "./items";
 import { readAmount } from "./money";
 
@@ -49,6 +49,10 @@ export interface CostsFile {
   totals: Map<string, number[]>;
   /** A category that has no place here. */
   categories: boolean;
+  /** A day that fits two ways when nothing in the file settles it, and how it was read. */
+  unclear?: { text: string; date: string } | undefined;
+  /** The line of a quotation mark that never closes. Nothing from there on could be read. */
+  unclosedAt?: number;
 }
 
 /** The apostrophe the app's own export puts before what a spreadsheet would run. */
@@ -66,7 +70,11 @@ const OWN = ["date", "kind", "what", "paidby", "for", "amount", "currency"];
 const SPLITWISE = ["date", "description", "category", "cost", "currency"];
 
 export function readCostsFile(text: string): CostsFile | null {
-  const table = readTable(text), keys = table.columns.map(columnKey);
+  const table = readTable(text), file = fileOf(table);
+  return file && table.unclosedAt !== undefined ? { ...file, unclosedAt: table.unclosedAt } : file;
+}
+function fileOf(table: CsvTable): CostsFile | null {
+  const keys = table.columns.map(columnKey);
   if (OWN.every((k, i) => keys[i] === k)) return ownFile(table, keys);
   const codes = table.rows.filter((r) => (r.cells[3] ?? "").trim());
   // Splitwise writes its column names in the person's language; their places stay the same.
@@ -77,12 +85,7 @@ export function readCostsFile(text: string): CostsFile | null {
 /** Each name once and short enough, in the order of the file. */
 function namesOf(cells: readonly string[]): string[] {
   const out: string[] = [];
-  cells.forEach((c, i) => {
-    const name = oneLine(c).slice(0, NAME_MAX - 3).trim() || `Person ${i + 1}`;
-    let next = name;
-    for (let n = 2; out.some((x) => sameName(x, next)); n++) next = `${name} ${n}`;
-    out.push(next);
-  });
+  cells.forEach((c, i) => { out.push(freeName(oneLine(c).slice(0, NAME_MAX).trim() || `Person ${i + 1}`, out)); });
   return out;
 }
 
@@ -92,9 +95,13 @@ const mostly = (codes: readonly string[]): string => {
   return [...n].sort((a, b) => b[1] - a[1])[0]?.[0] ?? "";
 };
 
+/** The days of a file, whose rows name their money in the column `code`. Both tools write the year first, but a spreadsheet that saved the file again may not. */
+const daysOf = (t: CsvTable, code: number): ReturnType<typeof readDays> =>
+  readDays(t.rows.map((r) => r.cells[0] ?? ""), undefined, !["USD", "PHP"].includes(mostly(t.rows.map((r) => (r.cells[code] ?? "").trim().toUpperCase()).filter(Boolean))));
+
 function splitwiseFile(t: CsvTable): CostsFile {
-  const people = namesOf(t.columns.slice(5)), days = readDays(t.rows.map((r) => r.cells[0] ?? "")).days;
-  const out: CostsFile = { kind: "splitwise", people, currency: "", rows: [], left: [], totals: new Map(), categories: false };
+  const people = namesOf(t.columns.slice(5)), { days, unclear } = daysOf(t, 4);
+  const out: CostsFile = { kind: "splitwise", people, currency: "", rows: [], left: [], totals: new Map(), categories: false, unclear };
   t.rows.forEach(({ line, cells }, i) => {
     if (!cells.some((c) => c.trim())) return;
     const what = oneLine(cells[1] ?? ""), code = (cells[4] ?? "").trim().toUpperCase(), cost = (cells[3] ?? "").trim(), category = oneLine(cells[2] ?? "");
@@ -116,8 +123,8 @@ function splitwiseFile(t: CsvTable): CostsFile {
 
 function ownFile(t: CsvTable, keys: string[]): CostsFile {
   const note = keys.indexOf("note"), last = keys.lastIndexOf(columnKey(KEPT)), end = last > note ? last : keys.length;
-  const people = namesOf(t.columns.slice(note + 1, end).map(unguard)), days = readDays(t.rows.map((r) => r.cells[0] ?? "")).days;
-  const out: CostsFile = { kind: "own", people, currency: "", rows: [], left: [], totals: new Map(), categories: false };
+  const people = namesOf(t.columns.slice(note + 1, end).map(unguard)), { days, unclear } = daysOf(t, 6);
+  const out: CostsFile = { kind: "own", people, currency: "", rows: [], left: [], totals: new Map(), categories: false, unclear };
   t.rows.forEach(({ line, cells }, i) => {
     if (!cells.some((c) => c.trim())) return;
     const at = (n: number): string => unguard(cells[n] ?? ""), code = at(6).trim().toUpperCase(), what = oneLine(at(2)), date = days[i] ?? null, amount = signed(at(5), code);
@@ -186,7 +193,7 @@ function idsIn(cell: string, names: ReadonlyMap<string, string>): string[] | nul
   return out.length ? out : null;
 }
 
-function keptShares(cell: string, names: ReadonlyMap<string, string>): Pick<Bare, "paid" | "split" | "of" | "items"> | null {
+function keptShares(cell: string, names: ReadonlyMap<string, string>): Pick<Bare, "paid" | "split" | "of" | "items" | "monthly"> | null {
   try {
     const v: unknown = JSON.parse(cell);
     if (typeof v !== "object" || v === null || !("paid" in v) || !("of" in v) || !("split" in v)) return null;
@@ -194,7 +201,7 @@ function keptShares(cell: string, names: ReadonlyMap<string, string>): Pick<Bare
     const split = SPLITS.find((s) => s === v.split);
     // Items that do not fit the rest are dropped when the cost is read (group.ts).
     const items = "items" in v && Array.isArray(v.items) ? v.items.map((i: unknown): Item => { const [what, n, who] = Array.isArray(i) ? i : []; return { what: String(what ?? ""), amount: Number(n), for: (Array.isArray(who) ? who : []).map((x: unknown) => names.get(String(x)) ?? "") }; }) : null;
-    return split ? { paid: read(v.paid), split, of: read(v.of), ...(items ? { items } : {}) } : null;
+    return split ? { paid: read(v.paid), split, of: read(v.of), ...(items ? { items } : {}), ...("monthly" in v && typeof v.monthly === "number" ? { monthly: v.monthly } : {}) } : null;
   } catch { return null; }
 }
 
@@ -287,10 +294,11 @@ function ownCost(row: Row, own: NonNullable<Row["own"]>, base: Pick<Bare, "date"
   }
   const order = (all: readonly Share[]): Share[] => group.people.flatMap((p) => all.filter(([id]) => id === p.id));
   const cost: Bare = { ...base, amount, paid: order(shares.paid), split: shares.split, of: order(shares.of), ...(shares.items ? { items: shares.items } : {}), ...(other ? { other } : {}) };
+  const { monthly } = shares;
   const whole = readEntry({ ...cost, id: "x", at: 0 }, group.people);
   if (!whole || isPayment(whole) || !does(whole, group, nets)) return null;
   const { items: _items, ...plain } = cost;
-  return whole.items ? { ...plain, items: whole.items } : plain;
+  return { ...plain, ...(whole.items ? { items: whole.items } : {}), ...(monthly && Number.isInteger(monthly) && monthly >= 1 && monthly <= 31 ? { monthly } : {}) };
 }
 
 /** Refused in a sentence, or null. Each month is a record of its own, and they are read together. */

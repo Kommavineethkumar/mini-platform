@@ -23,7 +23,7 @@
 // The one button only does what its label says, and only on a press: Try again runs the same save the person asked for,
 // Compare with disk opens Files' read-only comparison, Save a copy opens Files' own "Save a copy" dialog (a new name, never
 // replacing a file), Copy your edits puts the draft on the clipboard. Nothing widens what Files or the Agent may do: a missing
-// write permission is named and left to the person in Settings › Apps.
+// write permission is named and left to the person in Library › Installed.
 
 import { formatBytes, MAX_FILE_BYTES } from "./core";
 
@@ -40,8 +40,9 @@ export interface FilesSaveFailureInput {
   error: unknown;
   /** Whether App.tsx found a checkpoint of this file with exactly the version the person opened. */
   checkpoint: boolean;
-  /** What App.tsx found when it read the file again after the failure: the version the person opened, or not that (or no answer). Absent: not looked yet. */
-  disk?: "same" | "unsure";
+  /** What App.tsx found when it read the file again after the failure: the version the person opened, not that (or no answer), no
+   *  file any more, or not even its folder. Absent: not looked yet. */
+  disk?: "same" | "unsure" | "gone" | "noFolder";
 }
 
 export interface FilesSaveFailureCard {
@@ -116,7 +117,8 @@ export function filesDiskUntouched(kind: FilesSaveFailureKind, error: unknown): 
 
 /** The three-part card for a failed save of `name` in Files. */
 export function filesSaveFailureCard({ name, error, checkpoint, disk }: FilesSaveFailureInput): FilesSaveFailureCard {
-  const kind = filesSaveFailureKind(error);
+  const said = filesSaveFailureKind(error);
+  const kind = disk === "gone" || disk === "noFolder" ? "gone" : said;
   const untouched = filesDiskUntouched(kind, error);
   const open = "Your edits are still open here.";
   const safe = untouched
@@ -156,8 +158,10 @@ export function filesSaveFailureCard({ name, error, checkpoint, disk }: FilesSav
         "Copy your edits into a file on another disk, or ask whoever manages this disk to make it writable.", "copyText");
     case "appReadOnly":
       return card("Files does not have permission to change files in your workspace folder, so it cannot save.",
-        "To save from Files, allow it to edit files in your workspace in Settings › Apps.");
+        "To save from Files, allow it to edit files in your workspace in Library › Installed.");
     case "gone":
+      if (disk === "gone") return card(`${name} was moved, renamed or removed, so there was nothing to save into.`,
+        "Save a copy to keep your edits in a new file.", "copy");
       return card(`${name} or its folder is no longer in your workspace, so there was nothing to save into.`,
         "Copy your edits, then paste them into a new file.", "copyText");
     case "host":

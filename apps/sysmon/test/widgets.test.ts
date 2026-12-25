@@ -11,7 +11,7 @@ describe("Dashboard widgets", () => {
     const w = summaryWidget(snapshot(), hist(100));
     expect(checkWidgetData(w)).toBeNull();
     expect(w).toMatchObject({ kind: "chart", chart: "area", title: "System use" });
-    expect(w.series![0]!.points).toHaveLength(60);
+    expect(w.series![0].points).toHaveLength(60);
     expect(w.subtitle).toBe("Running smoothly · 640 MB memory · 2.29 GB on disk");
     expect(w).toMatchObject({ value: 12.4, unit: "%", caption: "Running smoothly" });
   });
@@ -42,18 +42,18 @@ describe("Dashboard widgets", () => {
     s.disk = { ...s.disk, scannedAt: null, totalBytes: 0, categories: [] };
     const w = summaryWidget(s, hist(0));
     expect(checkWidgetData(w)).toBeNull();
-    expect(w.series![0]!.points.length).toBeGreaterThanOrEqual(2);
+    expect(w.series![0].points.length).toBeGreaterThanOrEqual(2);
     expect(w.subtitle).toContain("disk measuring");
   });
   it("Memory use lists at most five parts, largest memory first, each opening the diagnostics", () => {
     const s = snapshot();
-    for (let i = 0; i < 4; i++) s.groups.push({ ...s.groups[0]!, id: `service:dev.x/${i}`, kind: "service", label: `s${i}`, appId: "dev.x", rssBytes: (i + 1) * 1024 * 1024 });
+    for (let i = 0; i < 4; i++) s.groups.push({ ...s.groups[0], id: `service:dev.x/${i}`, kind: "service", label: `s${i}`, appId: "dev.x", rssBytes: (i + 1) * 1024 * 1024 });
     const w = groupsWidget(s);
     expect(checkWidgetData(w)).toBeNull();
     expect(w.items).toHaveLength(5);
     expect(w.items![0]).toMatchObject({ id: "engine:dev.mini.engine.chromium", title: "Chromium engine", badge: "350 MB" });
     expect(w.items!.map((i) => i.badge)).toEqual(["350 MB", "180 MB", "60 MB", "50 MB", "4 MB"]);
-    expect(w.items![0]!.open).toEqual({ app: "dev.mini.sysmon", view: "diagnostics" });
-    expect(w.items![0]!.subtitle).toBe("2.8% processor");
+    expect(w.items![0].open).toEqual({ app: "dev.mini.sysmon", view: "diagnostics" });
+    expect(w.items![0].subtitle).toBe("2.8% processor");
   });
 });

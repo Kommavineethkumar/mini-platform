@@ -148,3 +148,12 @@ it("says only the hour in the bar of a narrow pane", async () => {
   expect(root.querySelector(".pp-several-bar")?.textContent).toContain("A time that suits everyone today: now to 6:00 PM your time.");
   expect(root.querySelector(".pp-times")).toBeNull();
 });
+
+it("says that no place has the name while it is typed, in a line that was there before", async () => {
+  await open({ zone: "Europe/Stockholm" });
+  await press("Edit");
+  const said = root.querySelector('.pp-place [role="status"]');
+  expect(said?.textContent).toBe("");
+  await type("Their time", "Nowhere at all");
+  expect(said?.textContent).toBe("No place of that name here. Try a bigger city nearby, or the country.");
+});

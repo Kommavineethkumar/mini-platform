@@ -53,13 +53,24 @@ it("shows the daily rows first and folds the rest behind More…", async () => {
   const all = names();
   expect(all).not.toContain("More…");
   // (Share and the packs need the shell, so a standalone run does not list them.)
-  for (const revealed of ["Close tab", "Reopen closed tab", "Reader mode", "Profile…", "Read later", "Snooze this tab"]) {
+  for (const revealed of ["Close tab", "Reopen closed tab", "Reader mode", "Profile…", "Your lists", "Snooze this tab"]) {
     expect(all).toContain(revealed);
   }
   // What a group holds waits for a press on its name.
-  for (const waits of ["Tonight", "Next week"]) expect(all).not.toContain(waits);
+  for (const waits of ["Tonight", "Next week", "Read later", "Collections"]) expect(all).not.toContain(waits);
   // Focus lands on the first row the fold revealed, so a keyboard user carries on from where they were.
   expect(document.activeElement?.textContent).toContain("Close tab");
+});
+
+it("puts the Downloads list away when another tab comes to the front, as it does from the sidebar", async () => {
+  const { openTab } = await import("../tabActions");
+  await act(async () => { await openTab("https://harbourline.example/news"); });
+  await openMore();
+  await act(async () => { row("Downloads").click(); });
+  const list = () => document.querySelector('[aria-label="Downloads"][role]');
+  await vi.waitFor(() => expect(list()).not.toBeNull());
+  await act(async () => { await openTab("https://harbourline.example/weather"); });
+  await vi.waitFor(() => expect(list()).toBeNull());
 });
 
 it("keeps every other tool in a named group that opens in place, one at a time, and opens the last one again next time", async () => {

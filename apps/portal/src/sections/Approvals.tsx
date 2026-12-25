@@ -159,7 +159,8 @@ export function Approvals() {
           <div class="pt-queue-head">
             {/* The line below says the count in words, so the head does not show it a second time. */}
             <PageHead title="Approvals" />
-            <p class="muted pt-queue-count">{waitingLine(counts, projectRows ? "known" : project.error ? "failed" : "checking", tab === "waiting" ? kind : undefined)}</p>
+            {/* The empty list below says it when nothing waits. */}
+            {(totalWaiting(counts) > 0 || !projectRows) && <p class="muted pt-queue-count">{waitingLine(counts, projectRows ? "known" : project.error ? "failed" : "checking", tab === "waiting" ? kind : undefined)}</p>}
             {((walks && tab === "waiting") || (kind === "devices" && deviceList.length > 0) || (kind === "project" && projectList.length > 0)) &&
               <QueueKeys yes={kind === "agent" ? "Allow once" : "Approve"} no={kind === "agent" ? "Don’t allow" : kind === "listings" ? "Send back" : "Deny"} />}
           </div>
@@ -200,9 +201,7 @@ export function Approvals() {
           : projectRows ? <ProjectAccessRows now={now} list={projectList} onDecided={after(project)} side={side} />
           : <div class="adm-queue-find">
               {project.loading || !project.error ? <p role="status">Checking project access requests…</p>
-                : <Note icon="warn">Couldn’t check project access requests.{" "}
-                    <Button size="sm" onClick={() => void retryProject()}>Retry project access</Button>
-                  </Note>}
+                : <Note icon="warn" action={<Button size="sm" onClick={() => void retryProject()}>Retry project access</Button>}>Couldn’t check project access requests.</Note>}
             </div>}
         </Panel>
       </div>

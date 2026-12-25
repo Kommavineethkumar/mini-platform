@@ -5,7 +5,7 @@ import { boundsOfAll } from "./fit";
 import { DEFAULT_SIZE } from "./kinds";
 import { frameAt, isBox, moveOps, topLevel, type BoxKind, type BoxShape, type Doc, type DocOp, type Rect, type Shape, type ShapeId } from "./model";
 import type { Layout } from "./spatial";
-import { canHaveDate, daysOf, daysPhrase, daysSaid, settleOps, spanDays, spanOf, stretched, timelineOf, type Span } from "./timeline";
+import { canHaveDate, daysOf, daysPhrase, daysSaid, settleOps, ruledTo, spanDays, spanOf, stretched, timelineOf, type Span } from "./timeline";
 import type { TimelineAim } from "./timelineDraw";
 import type { Mode } from "./tools";
 
@@ -53,8 +53,10 @@ export function aimNow(layout: Layout, m: Mode, localRect: (id: ShapeId, r: Rect
 /** A timeline in `changes` drawn at another width takes its things along, as letting go will (`stretchOps`). */
 export function stretchPreview(layout: Layout, changes: Map<ShapeId, Shape>): void {
   for (const [id, s] of [...changes]) {
-    if (s.kind !== "frame" || (s as BoxShape).timeline === undefined) continue;
-    for (const [c, patch] of stretched(layout.doc, layout.tree, id, (s as BoxShape).w)) { const kid = layout.doc.get(c); if (kid && !changes.has(c)) changes.set(c, { ...kid, ...patch } as Shape); }
+    const was = layout.doc.get(id), t = timelineOf(was), w = (s as BoxShape).w;
+    if (s.kind !== "frame" || !t || w === (was as BoxShape).w) continue;
+    changes.set(id, { ...s, timeline: ruledTo(t, w) } as Shape);
+    for (const [c, patch] of stretched(layout.doc, layout.tree, id, w)) { const kid = layout.doc.get(c); if (kid && !changes.has(c)) changes.set(c, { ...kid, ...patch } as Shape); }
   }
 }
 

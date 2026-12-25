@@ -171,7 +171,7 @@ describe("checking an unsaved change", () => {
 
   it("says which inputs a changed trigger no longer takes, and runs none of them", async () => {
     const t = await setup({ tab: "triggers", inputs: 2 });
-    await h.click(h.field("Disable trigger: Deploys", t.panel));
+    await h.click(h.field("Turn off trigger: Deploys", t.panel));
     await openCheck(t.panel);
     expect(words()).toContain("With your change its trigger is off, so the bot would do nothing.");
     expect(words()).toContain("there is nothing to compare");

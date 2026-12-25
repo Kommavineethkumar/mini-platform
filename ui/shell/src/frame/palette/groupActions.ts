@@ -5,6 +5,7 @@
 import type { ActionInfo } from "@mini/types";
 import { EDITOR_APP, type CrossHit } from "../../state/crossSearch";
 import { moreNoun } from "../../state/crossSources";
+import { SEND_TO_KEY, sendSource } from "./sendContent";
 import { dayAt, hitVerbs, markdownLink, named, type HitContext, type HitDo, type HitVerb } from "./hitActions";
 
 export const NOTE_CREATE = "notes.create.v1", TASK_CREATE = "teamboard.task.create.v1", PAGE_OPEN = "browser.open.v1", FILE_OPEN = "editor.open.v1";
@@ -16,6 +17,7 @@ const NAMES_MAX = 5;
 const TASK_TITLE_MAX = 200;
 
 export interface GroupContext extends HitContext {
+  actions: readonly (Pick<ActionInfo, "id"> & Partial<Pick<ActionInfo, "appId" | "sideEffect">>)[];
   /** How many views fit side by side. */
   panes: number;
   /** There is an agent to ask. */
@@ -26,7 +28,7 @@ export type GroupDo =
   | { do: "copy"; text: string; said: string }
   /** Each thing's own action of this name (hitActions.ts). */
   | { do: "each"; verb: EachVerb }
-  | { do: "open" | "close" | "note" | "tasks" | "ask" };
+  | { do: "open" | "close" | "send" | "note" | "tasks" | "ask" };
 
 export interface GroupVerb {
   id: string; title: string; icon: string; key?: string; danger?: boolean; does: GroupDo;
@@ -44,7 +46,7 @@ export interface GroupVerb {
 
 const WEB: ReadonlySet<string> = new Set(["tab", "bookmark", "teampage", "history"]);
 const NOUN: Partial<Record<CrossHit["kind"], string>> = { tab: "tab", bookmark: "page", teampage: "page", history: "page", recent: "file", file: "file", folder: "folder", chat: "chat", note: "note", task: "task", recipe: "recipe", bot: "bot" };
-const nounOf = (h: CrossHit): string => NOUN[h.kind] ?? moreNoun(h.kind) ?? "thing";
+export const nounOf = (h: CrossHit): string => NOUN[h.kind] ?? moreNoun(h.kind) ?? "thing";
 /** "3 tasks", "1 page", "4 things" for a mix. */
 export function counted(hits: readonly CrossHit[], n = hits.length): string {
   const kinds = new Set(hits.map(nounOf));
@@ -76,6 +78,11 @@ function listed(h: CrossHit, linked: boolean): string {
   if (linked && h.kind === "note" && !/[[\]|]|…$/.test(title)) return `- [[${title}]]`;
   return `- ${title.replace(/([\\[\]])/g, "\\$1")}${path ? ` (\`${path.replace(/`/g, "")}\`)` : ""}`;
 }
+/** Each on a line of its own, with the address of a page or the place of a file. */
+export const asLines = (hits: readonly CrossHit[]): string => once(hits).map((h) => {
+  const title = oneLine(h.title) || "Untitled", at = isWeb(h.url) ? h.url : pathOf(h);
+  return at && at !== title ? `${title}: ${at}` : title;
+}).join("\n");
 /** The things as a Markdown list, each address once. */
 export const asList = (hits: readonly CrossHit[], linked = false): string => once(hits).map((h) => listed(h, linked)).join("\n");
 /** A note that holds them: its name on the first line, which Notes takes as the title. */
@@ -183,7 +190,11 @@ export function groupVerbs(hits: readonly CrossHit[], c: GroupContext): GroupVer
   const urls = hits.every((h) => !!h.url) ? once(hits).map((h) => h.url ?? "") : null;
   if (urls) out.push({ id: "copy", title: it ? "Copy its address" : "Copy addresses", icon: "copy", key: "Mod+Shift+C", does: { do: "copy", text: urls.join("\n"), said: n === 1 ? "Copied the address." : `Copied ${n} addresses.` } });
   out.push({ id: "list", title: "Copy as a Markdown list", icon: "list", ...(urls ? {} : { key: "Mod+Shift+C" }), does: { do: "copy", text: asList(hits), said: n === 1 ? "Copied it as a list." : `Copied a list of ${n}.` } });
+  out.push({ id: "lines", title: "Copy as plain lines", icon: "text", does: { do: "copy", text: asLines(hits), said: n === 1 ? "Copied it as a line." : `Copied ${n} lines.` } });
   each("bookmark");
+  // One that is private or holds nothing stays, and the chooser names it (groupSend.ts).
+  const readers = c.actions.filter((a): a is Pick<ActionInfo, "id" | "appId" | "sideEffect"> => !!a.appId && !!a.sideEffect);
+  if (hits.some((h) => !h.facts?.private && !!sendSource({ id: h.id, kind: h.kind, title: h.title, data: h }, { typed: "", selection: null }, readers))) out.push({ id: "send", title: "Send to…", icon: "send", key: SEND_TO_KEY, does: { do: "send" } });
   // What its app keeps to itself is never handed to another one.
   if (!hits.some((h) => h.facts?.private)) {
     if (has(NOTE_CREATE)) out.push({

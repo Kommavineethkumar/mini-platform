@@ -117,7 +117,7 @@ it.each(["confirmed", "refused"] as const)("keeps a late %s write out of the new
     await act(() => render(null, root));
     fixture.account = "second";
     await fill();
-    const reason = root.querySelectorAll<HTMLInputElement>("input")[2]!;
+    const reason = root.querySelectorAll<HTMLInputElement>("input")[2];
     await act(() => {
       reason.value = "New operator draft";
       reason.dispatchEvent(new Event("input", { bubbles: true }));

@@ -171,6 +171,10 @@ did not take (`HISTCONTROL`, history turned off).
   `rich` is true once the agent has sent a protocol event; `since` and `startedAt` are milliseconds since epoch.
   `id` is a known agent's id, else the name a pattern or the agent gave in lower case without spaces, else
   `unknown`.
+- `repo`: null, or `{root, branch, commit}`: the nearest folder above `cwd` that is a git repository (or a linked
+  worktree of one), the branch checked out there, and the short commit when no branch is. Read from `.git/HEAD` when
+  a list or an info is asked for, at most once a second per terminal; no program is started. A disk that does not
+  answer leaves it null. A host from before this field leaves it out.
 
 The host event `pty.agent` `{id, agent}` goes to the app that owns the terminal when an agent starts, changes
 status or ends (`agent: null`). Changes closer together than a quarter of a second arrive as one.

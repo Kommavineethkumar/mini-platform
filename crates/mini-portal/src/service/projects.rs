@@ -190,6 +190,7 @@ pub fn delete_project(tx: &mut Tx<'_>, user: &User, id: &str) -> MiniResult<Valu
     tx.delete_app_config_scope("project", &p.id)?;
     tx.collab_delete_scope("project", &p.id)?;
     tx.conversations_delete_scope(&ConversationScope::Project { workspace: p.workspace_id.clone(), project: p.id.clone() })?;
+    tx.revoke_snapshots_of_project(&p.id, now_ms(), &user.id)?;
     tx.delete_project(&p.id)?;
     audit(tx, Some(&p.org_id), Some(user), "project.delete", "project", &p.id, json!({"name": p.name}))?;
     Ok(json!({ "ok": true }))

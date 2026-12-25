@@ -8,6 +8,7 @@ import { storable } from "../src/core/prompt";
 import { runWasPrivate } from "../src/core/run-card";
 import { addSources, attachmentSources, extractSources, keptSources, MAX_WRITTEN_SOURCES, pagesRead, shownSources, sourceMarkdown, sourceName, sourcesMarkdown } from "../src/core/sources";
 import type { ContextAttachment, Run, Source, Step } from "../src/core/types";
+import { K } from "../src/core/store";
 import { userContent } from "../src/core/vision";
 import { rewindTo } from "../src/ui/rewind";
 import { FakePlatform, action, done, opts, text, tool } from "./fake";
@@ -171,6 +172,17 @@ describe("what a message carries", () => {
     expect(run.sources.filter((s) => s.url === A)).toHaveLength(1);
     const said = conversation.items.find((i) => i.kind === "user");
     expect(said?.kind === "user" && said.attachments?.map((a) => a.from)).toEqual([page.from, pdf.from]);
+  });
+
+  it("keeps where a PDF was read, so it opens there from another workspace; a page is the same everywhere", async () => {
+    const here = { workspace: "acct_1/ws_1", project: "prj_1" }, there = { workspace: "acct_1/ws_2", project: "prj_9" };
+    const p = new FakePlatform({ actions: [action("reader.cite.v1")], script: [[tool("t", "reader__cite__v1", { quote: "a ring" }), done("tool_use")], [text("Done."), done()]], invoke: () => ({ status: "ok", output: { path: "b.pdf", title: "B", page: 4 }, invocation: "i" }) });
+    // The person attaches from where they are; the chat is tied to another project, so its steps read there.
+    await p.store.set(K.conv("c1"), { id: "c1", title: "Rings", createdAt: 1, updatedAt: 1, items: [], history: [], usage: { input: 0, output: 0 }, projectId: there.project, projectWorkspace: there.workspace });
+    const { run, conversation } = await runTurn(p, { text: "Compare", conversationId: "c1", attachments: [page, pdf], options: opts({ context: here }) });
+    const said = conversation.items.find((i) => i.kind === "user");
+    expect(said?.kind === "user" && said.attachments?.map((a) => a.from)).toEqual([page.from, { ...pdf.from, place: here }]);
+    expect(run.sources.map((s) => s.ref?.place)).toEqual([undefined, here, there]);
   });
 
   it("goes back with the message when it is edited and sent again, a note with its id", () => {

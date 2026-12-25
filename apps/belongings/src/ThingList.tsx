@@ -5,7 +5,7 @@ import { type ComponentChildren, Fragment, type RefObject } from "preact";
 import { useRef, useState } from "preact/hooks";
 import { useOpensRest } from "./motion";
 import { coming, type ThingRow } from "./rows";
-import { useRowStops } from "./rowStops";
+import { useRowStops } from "@mini/kit/src/rowStops";
 import { useCover } from "./useThings";
 
 /** A long group shows its first few, and says how many more there are. */
@@ -31,7 +31,7 @@ function Row({ row, line, id, flip = id, version, openId, onOpen, onBack }: RowA
   );
 }
 
-/** Up and Down go to the same control of the next row, or to its name when it has no such control; Home and End to the first and last row (rowStops.ts has the Tab stops). */
+/** Up and Down go to the same control of the next row, or to its name when it has no such control; Home and End to the first and last row (the kit's rowStops.ts has the Tab stops). */
 export function moveRows(e: KeyboardEvent): void {
   if (e.altKey || e.ctrlKey || e.metaKey) return;
   const from = (e.target as HTMLElement).closest<HTMLElement>("[data-col]"), row = from?.closest("li");

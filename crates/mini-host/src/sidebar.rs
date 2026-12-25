@@ -224,6 +224,14 @@ pub fn normalize(v: &Value) -> MiniResult<Value> {
     if let Some(r) = snooze_repeat(o.get("snoozeRepeat")).map_err(|m| bad(format!("entry {id}: {m}")))? {
         out.insert("snoozeRepeat".into(), r);
     }
+    // `snoozeChange` (additive): the snoozed row comes back when its page changes; `latest`: at `snoozedUntil` at the latest.
+    match o.get("snoozeChange") {
+        None | Some(Value::Null) => {}
+        Some(c) => {
+            let latest = c.get("latest").and_then(Value::as_bool).ok_or_else(|| bad(format!("entry {id}: snoozeChange.latest must be true or false")))?;
+            out.insert("snoozeChange".into(), json!({ "latest": latest }));
+        }
+    }
     // `time` (additive): when what the row stands for takes place. The shell says it in words, so it stays true while the app is closed.
     match o.get("time") {
         None | Some(Value::Null) => {}
@@ -1013,6 +1021,17 @@ mod kin_tests {
     }
 
     #[test]
+    fn a_snooze_until_the_page_changes_says_whether_it_has_a_latest_day() {
+        let with = |c: Value| normalize(&json!({"id":"t", "kind":"tab", "title":"Tickets", "snoozedUntil":1, "snoozeChange":c}));
+        assert_eq!(with(json!({"latest": true, "since": 5})).unwrap().get("snoozeChange"), Some(&json!({"latest": true})));
+        assert_eq!(with(json!({"latest": false})).unwrap().get("snoozeChange"), Some(&json!({"latest": false})));
+        assert_eq!(with(json!(null)).unwrap().get("snoozeChange"), None);
+        for wrong in [json!(true), json!({}), json!({"latest": "yes"})] {
+            assert_eq!(with(wrong).unwrap_err().code, mini_contract::ErrorCode::InvalidInput);
+        }
+    }
+
+    #[test]
     fn a_repeating_snooze_is_a_time_on_some_days_or_once_a_month() {
         let with = |r: Value| normalize(&json!({"id":"t", "kind":"tab", "title":"News", "snoozeRepeat":r}));
         let kept = |r: Value| with(r).unwrap().get("snoozeRepeat").cloned();
@@ -1193,7 +1212,7 @@ mod kin_tests {
             id: "dev.mini.browser".into(),
             version: "0.1.0".into(),
             dir: dir.path().to_path_buf(),
-            manifest,
+            manifest: manifest.into(),
             scope: mini_contract::Scope { kind: mini_contract::ScopeKind::User, id: None },
             enabled: true,
             required: false,

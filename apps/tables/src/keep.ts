@@ -21,6 +21,8 @@ export interface Store {
   set(key: string, value: unknown, workspace?: string): Promise<void>;
   delete(key: string, workspace?: string): Promise<void>;
   getPrefix(prefix: string, limit?: number, workspace?: string): Promise<{ key: string; value: unknown }[]>;
+  /** Replace a value only while it is still `expected`; undefined where the host cannot. */
+  compareExchange?(key: string, expected: unknown, replacement: unknown, workspace?: string): Promise<boolean | undefined>;
 }
 
 /** Where the person was on one sheet. */
@@ -104,6 +106,7 @@ export function readDraft(raw: unknown, path: string): Draft | null {
   for (const [k, v] of Object.entries(rec(d.wide) ?? {})) if (whole(v)) wide[k] = v;
   return (cells.length || any) && cells.every((c): c is Typed => !!c) ? { path, at: d.at, size: d.size, mtime: d.mtime, print: d.print, rows, cells, ...(any ? { shapes, wide } : {}), ...(whole(d.n) && d.n ? { n: d.n } : {}) } : null;
 }
+const NOT_READ = "Changes from another day could not be read. They were left as they are.";
 const packed = (d: Draft) => ({
   ...d, cells: d.cells.map((c) => [c.sheet, c.row, c.col, c.text]),
   ...(d.shapes ? { shapes: Object.fromEntries(Object.entries(d.shapes).map(([k, s]) => [k, { ...s, ...(s.columns ? { columns: s.columns.map((c) => [c.col, c.name, ...(c.work ? [c.work] : [])]) } : {}) }])) } : {}),
@@ -135,11 +138,64 @@ export class Keep {
   remember(r: Recent): Promise<void> { return this.send(this.store.set(FILE_PREFIX + pathKey(r.path), r, this.workspace)); }
   forget(path: string): Promise<void> { return this.send(this.store.delete(FILE_PREFIX + pathKey(path), this.workspace)); }
 
-  async draft(path: string, kind: DraftKind = "now"): Promise<Draft | null> { return readDraft(await this.store.get(DRAFT_PREFIX[kind] + pathKey(path), this.workspace), path); }
+  async draft(path: string, kind: DraftKind = "now"): Promise<Draft | null> {
+    const key = DRAFT_PREFIX[kind] + pathKey(path), raw = await this.store.get(key, this.workspace);
+    if (kind === "now") this.known.set(key, raw ?? undefined);
+    return readDraft(raw, path);
+  }
+  /** Changes typed into a file with exactly these bytes, whatever it is called: the same file may have another name by now. */
+  async draftsOf(print: string): Promise<Draft[]> {
+    const rows = await this.store.getPrefix(DRAFT_PREFIX.now, 200, this.workspace);
+    return rows.flatMap((r) => {
+      const path = rec(r.value)?.path, d = typeof path === "string" ? readDraft(r.value, path) : null;
+      if (d?.print !== print) return [];
+      this.known.set(DRAFT_PREFIX.now + pathKey(d.path), r.value); // so that dropping them later is measured from here
+      return [d];
+    });
+  }
+  /** The changes kept for each file as this window last read or wrote them. Anything else there is another window's. */
+  private known = new Map<string, unknown>();
+  /** What was sent last, for a write that landed although its answer was lost. */
+  private sent = new Map<string, string | undefined>();
+  /** Writes of drafts, one at a time: each is measured from the one before. */
+  private writing: Promise<unknown> = Promise.resolve();
+  /** Keeps `next` for `path` (undefined: nothing), without losing what another window with the same file open keeps there. */
+  private put(path: string, next: unknown): Promise<void> {
+    const done = this.writing.then(async () => {
+      const key = DRAFT_PREFIX.now + pathKey(path), last = this.sent.get(key);
+      this.sent.set(key, JSON.stringify(next));
+      for (let tries = 0; tries < 5; tries++) {
+        const have = this.known.get(key);
+        if (have !== undefined && JSON.stringify(have) !== last && !readDraft(have, path)) {
+          // Not read here, so not this window's to let go: it waits aside, where nothing else is put over it either.
+          if (next === undefined) return;
+          const at = DRAFT_PREFIX.aside + pathKey(path);
+          if ((await this.store.get(at, this.workspace) ?? undefined) !== undefined) throw new Error(NOT_READ);
+          await this.store.set(at, have, this.workspace);
+        }
+        const swapped = await this.store.compareExchange?.(key, this.known.get(key), next, this.workspace);
+        if (swapped === undefined) await (next === undefined ? this.store.delete(key, this.workspace) : this.store.set(key, next, this.workspace));
+        if (swapped !== false) { this.known.set(key, next); return; }
+        const raw = await this.store.get(key, this.workspace), theirs = JSON.stringify(raw) === last ? null : readDraft(raw, path);
+        // Nothing of this window is left to keep, and what is there is the other's.
+        if (theirs && next === undefined) return;
+        // Set aside, where the file's changes from another day wait too: those are of another version of it and stay.
+        const aside = theirs && await this.draft(path, "aside");
+        if (theirs && (aside ? aside.print === theirs.print : (await this.store.get(DRAFT_PREFIX.aside + pathKey(path), this.workspace) ?? undefined) === undefined)) await this.store.set(DRAFT_PREFIX.aside + pathKey(path), raw, this.workspace);
+        this.known.set(key, raw ?? undefined);
+      }
+      throw new Error("Another window kept changing the same file.");
+    });
+    this.writing = done.catch(() => { /* the caller hears it */ });
+    return done;
+  }
   /** False when the changes are more than this device keeps: the person is then asked before they would be lost. */
   async keepDraft(d: Draft, kind: DraftKind = "now"): Promise<boolean> {
     if (!fitsDraft(d)) return false;
-    await this.store.set(DRAFT_PREFIX[kind] + pathKey(d.path), packed(d), this.workspace);
+    if (kind === "now") { await this.put(d.path, packed(d)); return true; }
+    const key = DRAFT_PREFIX.aside + pathKey(d.path), was = await this.store.get(key, this.workspace) ?? undefined;
+    if (was !== undefined && !readDraft(was, d.path)) return false;
+    await this.store.set(key, packed(d), this.workspace);
     return true;
   }
   /** Tables that are not a file yet, newest first. */
@@ -151,7 +207,7 @@ export class Keep {
   async keepMade(m: Made): Promise<boolean> { if (!fitsMade(m)) return false; await this.send(this.store.set(MADE_PREFIX + m.key, m, this.workspace)); return true; }
   dropMade(key: string): Promise<void> { return this.send(this.store.delete(MADE_PREFIX + key, this.workspace)); }
 
-  dropDraft(path: string, kind: DraftKind = "now"): Promise<void> { return this.store.delete(DRAFT_PREFIX[kind] + pathKey(path), this.workspace); }
+  dropDraft(path: string, kind: DraftKind = "now"): Promise<void> { return kind === "now" ? this.put(path, undefined) : this.store.delete(DRAFT_PREFIX[kind] + pathKey(path), this.workspace); }
 }
 
 export const fitsDraft = (d: Draft): boolean => new TextEncoder().encode(JSON.stringify(packed(d))).length <= MAX_DRAFT_BYTES;

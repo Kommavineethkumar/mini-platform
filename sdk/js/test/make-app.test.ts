@@ -39,3 +39,19 @@ describe("readAppSeed", () => {
   });
   it("says a press long ago is old", () => { expect(readAppSeed(good, NOW + SEED_MAX_AGE_MS + 1)).toBe("old"); });
 });
+
+describe("a whole table", () => {
+  const columns = [{ name: "A", type: "choice" as const, choices: ["x", "y"], known: true as const }, { name: "" }], rows = Array.from({ length: 9 }, (_, i) => [`a${i}`, `b${i}\nc`]);
+  it("goes beside the first rows of it, with its unnamed columns and what the sender knows of each", () => {
+    const { data } = makeAppRequest({ kind: "table", title: "T", table: { columns, rows, count: 9 } }, NOW);
+    expect(data.table).toEqual({ columns: [{ name: "A", type: "choice", choices: ["x", "y"] }], rows: rows.slice(0, 5).map((r) => [r[0]]), count: 9 });
+    expect(data.sheet).toEqual({ columns, rows, count: 9 });
+    expect(readAppSeed(JSON.parse(JSON.stringify(data)), NOW)).toEqual(data);
+  });
+  it("is not there when only the first rows were given to look at, or when it is malformed", () => {
+    expect(makeAppRequest({ kind: "table", title: "T", table: { columns, rows: rows.slice(0, 5), count: 90 } }, NOW).data.sheet).toBeUndefined();
+    const good = makeAppRequest({ kind: "table", title: "T", table: { columns, rows, count: 9 } }, NOW).data;
+    for (const sheet of [null, [], { columns: [], rows }, { columns, rows: "x" }, { columns: "x", rows }]) expect((readAppSeed({ ...good, sheet }, NOW) as { sheet?: unknown }).sheet).toBeUndefined();
+    expect((readAppSeed({ ...good, sheet: { columns: [3, {}], rows: [3, [{ a: 1 }, "\u202eok"]], count: "many", more: 1 } }, NOW) as { sheet?: unknown }).sheet).toEqual({ columns: [{ name: "" }, { name: "" }], rows: [["", ""], ["", "ok"]], count: 2 });
+  });
+});

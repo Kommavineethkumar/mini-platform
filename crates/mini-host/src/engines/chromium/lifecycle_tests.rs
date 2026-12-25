@@ -65,6 +65,7 @@ impl Fixture {
             let mut ws = tokio_tungstenite::accept_async(socket).await.unwrap();
             let answer = |v: &Value| {
                 let result = match v["method"].as_str().unwrap() {
+                    "Target.createBrowserContext" => json!({"browserContextId":"context"}),
                     "Target.createTarget" => json!({"targetId":"target"}),
                     "Target.attachToTarget" => json!({"sessionId":"session"}),
                     "Page.navigate" => if v["params"]["url"].as_str().is_some_and(|u| u.ends_with(".zip")) { json!({"errorText":"net::ERR_ABORTED"}) } else { json!({"errorText":"net::ERR_CONNECTION_REFUSED"}) },
@@ -522,6 +523,148 @@ async fn initial_navigation_error_keeps_target_and_emits_load_error() {
     let event=loop {let ev=events.try_recv().unwrap();if ev.payload["event"]=="loadError" {break ev;}};
     assert_eq!(Value::Object(event.payload.clone()),json!({"id":id,"event":"loadError","url":url,"error":error}));
     f.lifecycle("close",&id,None).await.unwrap();
+}
+
+#[tokio::test]
+async fn a_page_that_is_swapping_documents_is_asked_again_and_any_other_refusal_is_told() {
+    use std::sync::atomic::AtomicUsize;
+    let asked=AtomicUsize::new(0);
+    let refuse=|text: &str| Err::<Value,_>(MiniError::new(ErrorCode::UpstreamError,format!("The engine refused Page.getNavigationHistory: {text}")));
+    let r=super::while_swapping(|| { let n=asked.fetch_add(1,Ordering::SeqCst); async move { if n<3 {refuse("Not attached to an active page")} else {Ok(json!(n))} } }).await;
+    assert_eq!(r.unwrap(),json!(3));
+    asked.store(0,Ordering::SeqCst);
+    assert!(super::while_swapping(|| { asked.fetch_add(1,Ordering::SeqCst); async { refuse("Target closed") } }).await.unwrap_err().message.contains("Target closed"));
+    assert_eq!(asked.load(Ordering::SeqCst),1);
+    // A page that never gets there is told of too.
+    let at=Instant::now();
+    assert!(super::while_swapping(|| async { refuse("Not attached to an active page") }).await.is_err());
+    assert!(at.elapsed()>=super::SWAP_LIMIT);
+}
+
+/// The page's stream and picture commands since `from`, in the order they were sent.
+fn drawing(f: &Fixture, from: usize) -> Vec<String> {
+    f.commands.lock().unwrap()[from..].iter().filter_map(|c| c["method"].as_str())
+        .filter(|m| matches!(*m, "Page.startScreencast" | "Page.stopScreencast" | "Page.captureScreenshot" | "Target.activateTarget")).map(|m| m.trim_start_matches("Page.").to_owned()).collect()
+}
+
+/// Wait until `done` holds of [`drawing`].
+async fn drawn(f: &Fixture, from: usize, done: impl Fn(&[String]) -> bool) -> Vec<String> {
+    for _ in 0..200 {
+        let seen = drawing(f, from);
+        if done(&seen) { return seen; }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    panic!("not drawn as expected: {:?}", drawing(f, from));
+}
+
+#[tokio::test]
+async fn a_picture_of_a_page_nobody_looks_at_makes_it_draw_and_leaves_the_page_in_front_alone() {
+    let f=Fixture::new().await;
+    let (id,_)=f.create("about:blank").await;
+    let count=|seen: &[String], m: &str| seen.iter().filter(|s| *s==m).count();
+    let picture=|| { let (cr,id)=(f.cr.clone(),id.clone()); tokio::spawn(async move { cr.capture_area(&id,"app",&json!({})).await }) };
+
+    // The stream is there before the picture is asked for, and gone after it. Nothing is brought to the front.
+    let from=f.commands.lock().unwrap().len();
+    picture().await.unwrap().unwrap();
+    assert_eq!(drawn(&f,from,|s| count(s,"stopScreencast")==1).await,["startScreencast","captureScreenshot","stopScreencast"]);
+
+    // Two pictures at once share it, and the first one done does not take it from the other.
+    let from=f.commands.lock().unwrap().len();
+    f.held.lock().unwrap().push("Page.captureScreenshot");
+    let (one,two)=(picture(),picture());
+    drawn(&f,from,|s| count(s,"captureScreenshot")==2).await;
+    one.abort();
+    assert!(one.await.unwrap_err().is_cancelled());
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    assert_eq!(drawing(&f,from),["startScreencast","captureScreenshot","captureScreenshot"]);
+    f.release("Page.captureScreenshot");
+    two.await.unwrap().unwrap();
+    drawn(&f,from,|s| count(s,"stopScreencast")==1).await;
+
+    // Shown while its picture is taken: the stream is the view's now and stays.
+    let from=f.commands.lock().unwrap().len();
+    f.held.lock().unwrap().push("Page.captureScreenshot");
+    let shown=picture();
+    drawn(&f,from,|s| count(s,"captureScreenshot")==1).await;
+    f.cr.set_visible(&id,"app",None,true).await.unwrap();
+    let from=f.commands.lock().unwrap().len();
+    f.release("Page.captureScreenshot");
+    shown.await.unwrap().unwrap();
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    assert_eq!(count(&drawing(&f,from),"stopScreencast"),0);
+    // And a page that is shown needs no stream but its own.
+    let from=f.commands.lock().unwrap().len();
+    picture().await.unwrap().unwrap();
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    assert_eq!((count(&drawing(&f,from),"startScreencast"),count(&drawing(&f,from),"stopScreencast")),(0,0));
+    f.lifecycle("close",&id,None).await.unwrap();
+}
+
+/// The next `kind` event of page `id`.
+async fn next_of(events: &mut tokio::sync::broadcast::Receiver<std::sync::Arc<Event>>, id: &str, kind: &str) -> Value {
+    tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            let ev=events.recv().await.unwrap();
+            if ev.payload["id"]==id && ev.payload["event"]==kind {return Value::Object(ev.payload.clone());}
+        }
+    }).await.unwrap_or_else(|_| panic!("no {kind} event"))
+}
+
+#[tokio::test]
+async fn a_slow_site_is_not_waited_for_and_its_late_failure_is_still_told() {
+    let f=Fixture::new().await;
+    let (id,_)=f.create("about:blank").await;
+    let tab=f.cr.tab_of(&id,"app").unwrap();
+    let mut events=f.host.state.events.subscribe();
+    let started=page_ev(&tab.session,"Page.frameStartedLoading",json!({"frameId":"main"}));
+    let go=|url: &'static str| { let (cr,id)=(f.cr.clone(),id.clone()); tokio::spawn(async move { cr.navigate(&id,"app",None,url).await }) };
+    let asked=|n: usize| { let f=&f; async move { while f.commands.lock().unwrap().iter().filter(|c|c["method"]=="Page.navigate").count()<n {tokio::time::sleep(Duration::from_millis(5)).await;} } };
+
+    // The page is loading and the site says nothing: the caller goes on.
+    f.held.lock().unwrap().push("Page.navigate");
+    let nav=go("https://slow.example/");
+    asked(1).await;
+    let at=Instant::now();
+    f.cr.auto_event("test-engine",Store::Personal,&started);
+    assert!(nav.await.unwrap().unwrap());
+    assert!(at.elapsed()<Duration::from_secs(2),"waited for the site: {:?}",at.elapsed());
+    assert!(f.cr.tab_of(&id,"app").unwrap().loading);
+    // It turns out that nobody answers there.
+    f.release("Page.navigate");
+    let told=next_of(&mut events,&id,"loadError").await;
+    assert_eq!(told["url"],"https://slow.example/");
+    assert!(told["error"].as_str().unwrap().contains("ERR_CONNECTION_REFUSED"),"{told}");
+    assert!(!f.cr.tab_of(&id,"app").unwrap().loading);
+
+    // A late failure of an address the page has since left for another says nothing.
+    f.held.lock().unwrap().push("Page.navigate");
+    let first=go("https://first.example/");
+    asked(2).await;
+    f.cr.auto_event("test-engine",Store::Personal,&started);
+    first.await.unwrap().unwrap();
+    let second=go("https://second.example/");
+    asked(3).await;
+    f.cr.auto_event("test-engine",Store::Personal,&started);
+    second.await.unwrap().unwrap();
+    f.release("Page.navigate");
+    assert_eq!(next_of(&mut events,&id,"loadError").await["url"],"https://second.example/");
+    f.lifecycle("close",&id,None).await.unwrap();
+}
+
+#[tokio::test]
+async fn an_address_that_fails_at_once_reaches_the_caller_although_the_page_said_it_was_loading() {
+    let f=Fixture::new().await;
+    let (id,_)=f.create("about:blank").await;
+    let tab=f.cr.tab_of(&id,"app").unwrap();
+    f.held.lock().unwrap().push("Page.navigate");
+    let (cr,page)=(f.cr.clone(),id.clone());
+    let nav=tokio::spawn(async move { cr.navigate(&page,"app",None,"http://127.0.0.1:1/").await });
+    while !f.commands.lock().unwrap().iter().any(|c|c["method"]=="Page.navigate") {tokio::time::sleep(Duration::from_millis(5)).await;}
+    f.cr.auto_event("test-engine",Store::Personal,&page_ev(&tab.session,"Page.frameStartedLoading",json!({"frameId":"main"})));
+    f.release("Page.navigate");
+    let error=nav.await.unwrap().unwrap_err();
+    assert!(error.message.contains("ERR_CONNECTION_REFUSED"),"{error:?}");
 }
 
 #[test]
@@ -1776,6 +1919,26 @@ async fn reap_idle_keeps_the_personal_browser_only_while_in_the_foreground() {
     assert!(a.stopping());
 }
 
+/// A private browser has nothing to keep warm: it goes half a minute after its last page, while the others wait out the idle time.
+#[tokio::test]
+async fn reap_idle_stops_a_private_browser_sooner() {
+    let f = Fixture::new().await;
+    *f.cr.idle.lock().unwrap() = Some(IDLE_DEFAULT);
+    let (private, private_done) = controlled_browser(&f, Store::Private, false);
+    let (agent, _agent_done) = controlled_browser(&f, Store::Agent, false);
+    private_done.send(true).unwrap();
+    let used = |ago: Duration| {
+        for b in [&private, &agent] {
+            *b.last_used.lock().unwrap() = Instant::now().checked_sub(ago).expect("a clock that has run for a minute");
+        }
+    };
+    used(IDLE_PRIVATE / 2);
+    assert_eq!(f.cr.reap_idle().await, 0, "a page closed a moment ago may be followed by another");
+    used(IDLE_PRIVATE);
+    assert_eq!(tokio::time::timeout(Duration::from_secs(5), f.cr.reap_idle()).await.expect("the private stop ends on exit"), 1);
+    assert!(private.stopping() && !agent.stopping());
+}
+
 #[tokio::test]
 async fn clear_store_deletes_only_that_project_profile() {
     let dir = tempfile::tempdir().unwrap();
@@ -1855,6 +2018,55 @@ async fn one_document_is_reported_loaded_once() {
         let again=load_reports(&f,&mut events,&id,1).await;
         assert_eq!(kinds(&again),["loading","navigated","loaded"],"{again:?}");
     }
+    f.lifecycle("close",&id,None).await.unwrap();
+}
+
+#[tokio::test]
+async fn a_page_that_says_again_that_it_loads_still_tells_where_it_went() {
+    // Regression: on a busy computer Chrome can send a second `Page.frameStartedLoading` after the document has arrived and before
+    // the history is read. The report was then dropped, and the app went on showing the address and the arrows of the page before.
+    let f=Fixture::new().await;
+    let (id,_)=f.create("about:blank").await;
+    let session=f.cr.tab_of(&id,"app").unwrap().session.clone();
+    let mut events=f.host.state.events.subscribe();
+    f.held.lock().unwrap().push("Page.getNavigationHistory");
+    let mut load=document_load(&session,"http://127.0.0.1/guide");
+    load.insert(2,page_ev(&session,"Page.frameStartedLoading",json!({"frameId":"main"})));
+    for ev in load { f.cr.on_event("test-engine",Store::Personal,ev); }
+    while !f.commands.lock().unwrap().iter().any(|c|c["method"]=="Page.getNavigationHistory") {tokio::time::sleep(Duration::from_millis(5)).await;}
+    f.release("Page.getNavigationHistory");
+    let reports=load_reports(&f,&mut events,&id,1).await;
+    assert_eq!(kinds(&reports),["loading","loading","navigated","loaded"],"{reports:?}");
+    assert_eq!(reports[2].1["url"],json!("http://127.0.0.1/guide"));
+    f.lifecycle("close",&id,None).await.unwrap();
+}
+
+#[tokio::test]
+async fn a_page_being_left_does_not_say_that_the_next_one_has_loaded() {
+    // Regression: the host names the address it asks for at once, so the end of the load before it was reported as the end of that one
+    // (for a new page: of the blank one it starts from). A click sent then went to the document that was about to vanish.
+    let f=Fixture::new().await;
+    let (id,_)=f.create("about:blank").await;
+    let session=f.cr.tab_of(&id,"app").unwrap().session.clone();
+    let mut events=f.host.state.events.subscribe();
+    f.held.lock().unwrap().push("Page.navigate");
+    let (cr,page)=(f.cr.clone(),id.clone());
+    let nav=tokio::spawn(async move { cr.navigate(&page,"app",None,"http://127.0.0.1/next").await });
+    while !f.commands.lock().unwrap().iter().any(|c|c["method"]=="Page.navigate") {tokio::time::sleep(Duration::from_millis(5)).await;}
+    for ev in [page_ev(&session,"Page.loadEventFired",json!({"timestamp":1.0})),page_ev(&session,"Page.frameStoppedLoading",json!({"frameId":"main"}))] {
+        f.cr.on_event("test-engine",Store::Personal,ev);
+    }
+    assert!(f.cr.tab_of(&id,"app").unwrap().loading,"the page asked for is still on its way");
+    for ev in document_load(&session,"http://127.0.0.1/next") { f.cr.on_event("test-engine",Store::Personal,ev); }
+    let reports=load_reports(&f,&mut events,&id,1).await;
+    assert_eq!(kinds(&reports),["loading","loading","navigated","loaded"],"{reports:?}");
+    assert!(!f.cr.tab_of(&id,"app").unwrap().loading);
+    nav.abort();
+
+    // An address that Chrome never brings leaves the page as it was: the ends of its loads count again.
+    f.held.lock().unwrap().clear();
+    assert!(!f.cr.navigate(&id,"app",None,"http://files.example/report.zip").await.unwrap());
+    assert!(!f.cr.tab_of(&id,"app").unwrap().leaving);
     f.lifecycle("close",&id,None).await.unwrap();
 }
 
@@ -2401,6 +2613,65 @@ async fn an_engine_that_cannot_hold_says_so() {
     }
     // `holdDownloads` must be a boolean wherever the page opens.
     let bad=json!({"url":"about:blank","bounds":{"x":0,"y":0,"w":10,"h":10},"viewInstance":"pane-1","holdDownloads":"yes"});
+    assert_eq!(f.route(Actor::App{app_id:"app".into()},"app","create",bad).await.unwrap_err().code,ErrorCode::InvalidInput);
+}
+
+fn document_asked_for(session: &str, frame: &str, rid: &str, kind: &str, url: &str) -> CdpEvent {
+    CdpEvent{received_at:Instant::now(),method:"Fetch.requestPaused".into(),session_id:Some(session.into()),
+        params:json!({"requestId":rid,"request":{"url":url},"frameId":frame,"resourceType":kind}),raw_frame:None}
+}
+
+#[tokio::test]
+async fn a_page_that_stays_out_never_asks_for_such_a_document_and_says_why() {
+    let f=Fixture::new().await;
+    let answer_of=|rid: &'static str| {
+        let commands=f.commands.clone();
+        async move {
+            for _ in 0..200 {
+                if let Some(v)=commands.lock().unwrap().iter().find(|v| v["params"]["requestId"]==rid) { return (v["method"].as_str().unwrap().to_string(),v["params"]["errorReason"].clone()); }
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+            panic!("{rid} was never answered");
+        }
+    };
+    let go=("Fetch.continueRequest".to_string(),Value::Null);
+    let no=("Fetch.failRequest".to_string(),json!("Aborted"));
+    let row=|id: &str| f.cr.list("app").into_iter().find(|r| r["id"]==id).unwrap();
+
+    // Any other page: nothing is looked at, wherever it goes.
+    let (free,_)=f.create("about:blank").await;
+    assert!(!f.cr.has_blocked.load(Ordering::Relaxed));
+    f.cr.auto_event("test-engine",Store::Personal,&document_asked_for("session","target","r-0","Document","http://192.168.1.1/"));
+    assert_eq!(answer_of("r-0").await,go);
+    assert_eq!(row(&free).get("stayedOut"),None);
+    f.lifecycle("close",&free,None).await.unwrap();
+
+    let rule=StayOut::parse(&json!({"stayOut":{"ownNetwork":true,"sites":["blocked.example"]}})).unwrap();
+    let (id,_)=f.cr.create_staying_out(&f.browser.launch,"app",&Context::default(),Store::Personal,"pane-1","about:blank",(400,300),1.0,false,82,false,rule).await.unwrap();
+    assert!(f.cr.has_blocked.load(Ordering::Relaxed));
+    for (rid,frame,kind,url,want) in [
+        ("r-1","target","Document","https://shop.example/a",&go),
+        ("r-2","inner","Document","https://ads.blocked.example/",&no),
+        ("r-3","target","Image","http://192.168.1.1/logo.png",&go),
+    ] {
+        f.cr.auto_event("test-engine",Store::Personal,&document_asked_for("session",frame,rid,kind,url));
+        assert_eq!(&answer_of(rid).await,want,"{url}");
+        assert_eq!(row(&id).get("stayedOut"),None,"only the page itself counts, not a frame in it");
+    }
+    f.cr.auto_event("test-engine",Store::Personal,&document_asked_for("session","target","r-4","Document","http://192.168.1.1/"));
+    assert_eq!(answer_of("r-4").await,no);
+    assert_eq!(row(&id)["stayedOut"],"ownNetwork");
+    f.cr.auto_event("test-engine",Store::Personal,&document_asked_for("session","target","r-5","Document","https://blocked.example/x"));
+    assert_eq!(answer_of("r-5").await,no);
+    assert_eq!(row(&id)["stayedOut"],"site");
+    f.lifecycle("close",&id,None).await.unwrap();
+    assert!(!f.cr.has_blocked.load(Ordering::Relaxed),"nothing is left to hold back for");
+}
+
+#[tokio::test]
+async fn a_stay_out_that_is_not_understood_opens_no_page() {
+    let f=Fixture::new().await;
+    let bad=json!({"url":"about:blank","bounds":{"x":0,"y":0,"w":10,"h":10},"viewInstance":"pane-1","stayOut":{"network":true}});
     assert_eq!(f.route(Actor::App{app_id:"app".into()},"app","create",bad).await.unwrap_err().code,ErrorCode::InvalidInput);
 }
 

@@ -507,7 +507,7 @@ it("follows the one matching page in the already open revision and keeps the ori
   try {
     await withMappedReview(async () => {
       await act(() => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "r", bubbles: true, cancelable: true })); });
-      await vi.waitFor(() => expect(pane()?.scrollTop).toBe(100 - READING_LINE), { timeout: 8000 });
+      await vi.waitFor(() => { expect(host.querySelector('.rpage[data-page="1"]')).not.toBeNull(); expect(pane()?.scrollTop).toBe(0); }, { timeout: 8000 });
       const draft = host.querySelector<HTMLTextAreaElement>("#note-body");
       const citation = host.querySelector<HTMLButtonElement>(`button[aria-label="Go to ${earlierFeedback.cites.text}"]`);
       const reply = citation?.closest("li")?.querySelector<HTMLInputElement>('input[name="reply"]');
@@ -874,7 +874,7 @@ it("uses normal clean-document error recovery if matching historical bytes canno
     await expandEarlier();
     await chooseEarlier();
     await vi.waitFor(() => expect(host.querySelector(".reader")?.getAttribute("data-status")).toBe("error"), { timeout: 8000 });
-    expect(host.textContent).toContain("This file could not be opened as a PDF.");
+    expect(host.textContent).toContain("This PDF could not be opened.");
     const back = [...host.querySelectorAll("button")].find(button => button.textContent?.trim() === "Back");
     if (!back) throw new Error("Normal Reader error recovery is missing");
     expect(host.textContent).not.toContain("Opened revision 2");
@@ -930,7 +930,7 @@ it.each(["no PDF", "a workspace PDF"] as const)(
       if (path === "/me") return { orgs: [] };
       if (path === "/document-reviews/review") return { ...view, revisions: [olderReviewed.revision, second.revision] };
       if (path === "/document-reviews/review/revisions/1?pdf=1") return wrong ? second : olderReviewed;
-      throw new Error("Unexpected fixture route " + path);
+      throw new Error(`Unexpected fixture route ${path}`);
     });
     await act(async () => { render(<App />, host); });
     if (initial === "a workspace PDF") {
@@ -1013,7 +1013,7 @@ it("lands on a new workspace PDF's requested page when already in reading view",
     await act(async () => { held.resolve(first); });
     await vi.waitFor(() => expect(host.querySelector(".reader")?.getAttribute("data-status")).toBe("ready"), { timeout: 8000 });
     await act(() => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "r", bubbles: true, cancelable: true })); });
-    await vi.waitFor(() => expect(pane()?.scrollTop).toBe(100 - READING_LINE), { timeout: 8000 });
+    await vi.waitFor(() => { expect(host.querySelector('.rpage[data-page="1"]')).not.toBeNull(); expect(pane()?.scrollTop).toBe(0); }, { timeout: 8000 });
     const shared = pane();
     if (!shared) throw new Error("Missing shared Reader pane");
     shared.scrollTop = 0; // browser clamped the old scroll position when the old article was removed

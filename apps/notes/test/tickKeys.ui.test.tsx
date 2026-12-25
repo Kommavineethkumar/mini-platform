@@ -47,7 +47,7 @@ it("ticks a to-do with a press on its box, and saves it as typing is", async () 
   expect(box().value).toBe("Shop\n- [x] milk\ntea");
   expect(said()).toBe("Ticked.");
   await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
-  expect(apiMocks.update).toHaveBeenCalledWith("n_a", { text: "Shop\n- [x] milk\ntea" }, "local:ws_1");
+  expect(apiMocks.update).toHaveBeenCalledWith("n_a", { text: "Shop\n- [x] milk\ntea" }, "local:ws_1", expect.any(Number));
   // The second press of a double press, one with a key held, and one on the words only place the caret.
   await click(8, { detail: 2 }); await click(8, { metaKey: true }); await click(13);
   expect(box().value).toBe("Shop\n- [x] milk\ntea");
@@ -75,4 +75,50 @@ it("opens the note a link points to with Mod+click, and only places the caret wi
   expect(box().value).toContain("See [[Trip plan]]");
   await click(13, { ctrlKey: true }); await tick(12);
   expect(box().value).toBe(plan.text);
+});
+
+it("makes a to-do of a line that starts with [] and a space, once: undone, the brackets stay", async () => {
+  await open();
+  const space = async (value: string, at = value.length) => {
+    await act(async () => { box().value = value; box().dispatchEvent(new InputEvent("input", { bubbles: true })); });
+    caret(at);
+    const e = new KeyboardEvent("keydown", { key: " ", bubbles: true, cancelable: true });
+    await act(async () => { box().dispatchEvent(e); });
+    return e.defaultPrevented;
+  };
+  expect(await space("Shop\n[]")).toBe(true);
+  expect(box().value).toBe("Shop\n- [ ] ");
+  expect(said()).toContain("To-do added.");
+  expect(await space("Shop\n[]")).toBe(false);
+  expect(await space("Shop\nfour words")).toBe(false);
+  expect(await space("Shop\n[]")).toBe(true);
+});
+
+it("moves a line, or a part by its heading, with Alt+Shift and an arrow, and says so", async () => {
+  await open();
+  const put = async (value: string, at: number) => { await act(async () => { box().value = value; box().dispatchEvent(new InputEvent("input", { bubbles: true })); }); caret(at); };
+  const arrow = async (key: "ArrowUp" | "ArrowDown") => {
+    const e = new KeyboardEvent("keydown", { key, altKey: true, shiftKey: true, bubbles: true, cancelable: true });
+    await act(async () => { box().dispatchEvent(e); });
+    return e.defaultPrevented;
+  };
+  await put("Shop\n1. milk\n2. tea", 17);
+  expect(await arrow("ArrowUp")).toBe(true);
+  expect(box().value).toBe("Shop\n1. tea\n2. milk");
+  expect(said()).toContain("Moved up.");
+  await arrow("ArrowUp");
+  expect(box().value).toBe("Shop\n1. tea\n2. milk");
+  expect(said()).toContain("This cannot go further up.");
+  await put("Shop\n## One\na\n## Two\nb", 7);
+  await arrow("ArrowDown");
+  expect(box().value).toBe("Shop\n## Two\nb\n## One\na");
+  expect(said()).toContain("“One” moved down.");
+});
+
+it("takes away a number typed after the one the list put there", async () => {
+  await open();
+  await act(async () => { box().value = "Shop\n1. milk\n2. 2."; box().dispatchEvent(new InputEvent("input", { bubbles: true })); });
+  caret(box().value.length);
+  await act(async () => { box().dispatchEvent(new KeyboardEvent("keydown", { key: " ", bubbles: true, cancelable: true })); });
+  expect(box().value).toBe("Shop\n1. milk\n2. ");
 });

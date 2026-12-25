@@ -16,9 +16,9 @@ describe("manifest", () => {
   });
   it("has one app with a full page and a sidebar panel", () => {
     const v = Object.fromEntries(manifest.views.map((x) => [x.id, x]));
-    expect(v.diagnostics!.default).toBe("full-page");
-    expect(v.status!.slots).toContain("sidebar-panel");
-    expect(v.status!.default).toBe("sidebar-panel");
+    expect(v.diagnostics.default).toBe("full-page");
+    expect(v.status.slots).toContain("sidebar-panel");
+    expect(v.status.default).toBe("sidebar-panel");
   });
   it("widgets run none-side-effect worker actions", () => {
     for (const w of manifest.widgets) {
@@ -30,7 +30,7 @@ describe("manifest", () => {
     expect(manifest.widgets.map((w) => w.id)).toEqual(["summary", "groups"]);
     // The summary also opts in to the menu bar popover (docs/CONTRACT.md, "System Monitor's summary and Vault's status opt in").
     expect(manifest.widgets[0]).toMatchObject({ placements: ["sidebar", "topbar", "menubar", "dashboard"], needs: ["host.metrics"] });
-    expect(manifest.widgets[1]!.needs).toEqual(["host.metrics"]);
+    expect(manifest.widgets[1].needs).toEqual(["host.metrics"]);
   });
   it("side effects match what each action does", () => {
     const fx = Object.fromEntries(manifest.actions.map((a) => [a.id, a.sideEffect]));
@@ -49,8 +49,8 @@ describe("manifest", () => {
     expect(manifest.views.find((v) => v.id === "diagnostics")!.slots).toContain("settings-page");
     expect(manifest.settings.map((setting) => setting.key)).not.toContain("sidebarStatus");
     expect(validateSurfaces(manifest as never, ["host.metrics"])).toBeNull();
-    expect(surfaceAllows(s[0]!, "host.metrics", "clearCache", { category: "caches" }, ["host.metrics"])).toBe("ok");
-    expect(surfaceAllows(s[0]!, "shell.sidebar", "set", {}, ["host.metrics", "shell.sidebar"])).toBe("surface_not_declared");
+    expect(surfaceAllows(s[0], "host.metrics", "clearCache", { category: "caches" }, ["host.metrics"])).toBe("ok");
+    expect(surfaceAllows(s[0], "shell.sidebar", "set", {}, ["host.metrics", "shell.sidebar"])).toBe("surface_not_declared");
   });
   it("the refresh setting never goes below one second", () => {
     expect(refreshMs("2 seconds")).toBe(2000);

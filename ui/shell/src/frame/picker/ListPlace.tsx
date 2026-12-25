@@ -5,6 +5,7 @@ import type { LauncherItem } from "@mini/types/launcher";
 import { protection, showsLock } from "../../state/lock";
 import { ActionsMenu, type RowAction } from "./Actions";
 import { composing, keyIs, moveBy } from "./keys";
+import { groupStarts, listJump } from "./listKeys";
 import { Crumb, domId, filtered, Foot, Row, type Place } from "./Place";
 import { Detail, scrollDetail } from "./ScreenParts";
 import "./list.css";
@@ -27,7 +28,7 @@ export function ListPlace({ place, top, pop }: { place: Extract<Place, { kind: "
   const itemId = (it: LauncherItem) => domId(uid, it.id);
   const actionsOf = (it: LauncherItem | undefined): RowAction[] => (it ? place.actions(Number(it.id)) : []);
   const openMenu = (it: LauncherItem | undefined) => { if (it) setMenu({ title: it.title, actions: actionsOf(it) }); };
-  const go = (i: number) => { setSel(i); if (items[i]) document.getElementById(itemId(items[i]!))?.scrollIntoView?.({ block: "nearest" }); };
+  const go = (i: number) => { setSel(i); if (items[i]) document.getElementById(itemId(items[i]))?.scrollIntoView?.({ block: "nearest" }); };
   // Locked while it is up: what was sent is not drawn, and nothing in it can be pressed.
   if (showsLock(protection.value)) return null;
 
@@ -42,7 +43,7 @@ export function ListPlace({ place, top, pop }: { place: Extract<Place, { kind: "
     if (e.key === "Enter") { stop(); if (!early) actionsOf(cur)[0]?.run(); return; }
     const digit = /^[1-9]$/.test(e.key) && keyIs(`Mod+${e.key}`, e) ? Number(e.key) - 1 : -1;
     if (digit >= 0) { stop(); if (items[digit]) { setSel(digit); if (!early) actionsOf(items[digit])[0]?.run(); } return; }
-    const to = moveBy(e.key, at, items.length);
+    const to = listJump(e, { at, count: items.length, starts: groupStarts(sections.map((s) => s.items.length)), list: body.current?.querySelector<HTMLElement>(".pal-list") }) ?? moveBy(e.key, at, items.length);
     if (to !== null) { stop(); go(to); }
   };
   const main = actionsOf(cur)[0];

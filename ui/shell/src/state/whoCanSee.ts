@@ -150,6 +150,11 @@ export function deedWords(d: Deed, names: Names, place: string): string {
   if (d.kind === "join") return `Make ${d.name} a member of ${names.org}…`;
   return `Take ${d.name} out of ${whereOf(d, names, place)}…`;
 }
+/** The same change where a question for access is answered: the press, how it is now and what the press covers, and a reply that waits to be sent. */
+export function grantWords(d: Deed, scope: CollabScope, place: string): { press: string; now: string; reply: string } {
+  const names = namesOf(scope), wide = names.isProject && d.at === "workspace";
+  return { press: `Let ${d.name} change things`, now: `${d.name} can only look at ${place} now.${wide ? ` This lets them change things in all of ${names.workspace}.` : ""}`, reply: `You can change things in ${whereOf(d, names, place)} now.` };
+}
 /** What the toast says once the Portal has done it. */
 export function deedDone(d: Deed, names: Names, place: string): string {
   const where = whereOf(d, names, place);

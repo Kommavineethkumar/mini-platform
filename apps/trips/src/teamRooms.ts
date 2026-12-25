@@ -3,12 +3,13 @@
 // copy kept on this computer is right for the list, the widget, the launcher and the reminder. A change goes to the room first and into
 // the copy after it. The person's own packing list, and a code its owner keeps, are only ever in the copy.
 import { createPast, type Gone, PAST_LIMITS, type Past, pastProblem, pastRoomName, type PastValue } from "@mini/past";
-import type { CollabOp, CollabRoom, CollabScope, MiniCollab } from "@mini/sdk";
+import type { CollabEntry, CollabOp, CollabRoom, CollabScope, MiniCollab } from "@mini/sdk";
 import type { WorkerCtx } from "@mini/sdk/worker";
+import { handOn, type Invoke, onSchedule, takeOff } from "./alongside";
 import { backWords, didWords } from "./did";
 import { BOOKINGS_MAX, BRING_MAX, DATES_MAX, PLAN_MAX, TODO_MAX, problem, type Contents, type Teammate, type Trip, type TripTeam } from "./core";
 import { allTrips, dropCopy, keepCopy, newId, openTrip, putInPlace, type TeamWriter } from "./store";
-import { changesFrom, fromRoom, goingIn, goingRow, isForAll, isId, isPersons, leftWith, LIST_ROOM, listedFrom, listProblem, type Change, type Listed, onDay, readListed, readRow, reads, roomOf, rowsFor, same, shownOf, thingOf, toOwn, toShare, tripProblem, unreadCopy, votesOf, votesRow, type Vote, type Whole } from "./team";
+import { changesFrom, fromRoom, goingIn, goingRow, isForAll, isId, isPersons, leftWith, LIST_ROOM, listedFrom, listProblem, type Change, type Listed, onDay, readHead, readListed, readRow, reads, roomOf, rowsFor, same, shownOf, thingOf, toOwn, toShare, tripProblem, unreadCopy, votesOf, votesRow, type Vote, type Whole } from "./team";
 
 type Value = Record<string, unknown>;
 type Room = CollabRoom<Value, never>;
@@ -21,6 +22,8 @@ const SEND_MS = 3000;
 const READ_AGAIN_MS = 60_000;
 /** A list that did not open is tried again after this long, and then again after a longer while. */
 const AGAIN_MS = 5000, AGAIN_MOST_MS = 5 * 60_000;
+/** The copy of a trip that ends is saved again after this long, when that did not go through. */
+const AGAIN_PUT_MS = 50;
 
 /** What a change was made on: an undo gives way to what a teammate did since, and so does a form (`was`: what it showed, from `shownOf`). */
 export interface Made {
@@ -36,16 +39,22 @@ const thingProblem = (id: string, v: unknown): string | null => (readRow(id, v) 
 /** As many as a trip can have of each kind. */
 const MOST: Record<string, number> = { "p.": PLAN_MAX, "b.": BOOKINGS_MAX, "k.": BRING_MAX, "d.": DATES_MAX, "j.": TODO_MAX };
 
+/** One press beside a notice. It answers with what came of it. */
+export interface Offer { label: string; run: () => Promise<string> }
 export interface TeamDeps {
   cap: WorkerCtx["cap"];
   collab: MiniCollab;
   onActive: (cb: (active: boolean) => void) => () => void;
   /** What is shown has changed. */
   changed: () => void;
-  /** Something happened that no press is waiting for. */
-  tell: (text: string) => void;
+  /** Something happened that no press is waiting for. `offer`: what the person can do about it with one press. */
+  tell: (text: string, offer?: Offer) => void;
   /** The person changed a shared trip, and the team has it: `words` go on from their name (did.ts). */
   did: (id: string, words: string) => void;
+  /** The team no longer shares a trip. */
+  gone?: (id: string) => void;
+  /** The person's other apps. Left out: there are none. */
+  invoke?: Invoke;
 }
 
 const refuse = (message: string, code: Parameters<typeof problem>[1] = "conflict"): Error => problem(message, code);
@@ -53,6 +62,10 @@ const capital = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
 const nameOf = (s: CollabScope): string => (s.kind === "project" ? `the project ${s.label.project ?? ""}`.trim() : s.label.workspace);
 const codeOf = (e: unknown): string => (e as { collabCode?: string } | null)?.collabCode ?? "";
 const offline = (): Error => Object.assign(new Error("There is no connection."), { collabCode: "collab_offline" });
+const pause = (ms: number): Promise<void> => new Promise((ok) => setTimeout(ok, ms));
+/** The version of an entry that the team has, 0 for none: also while a change of one's own to it is still on its way, and `get` shows that. */
+const seqOf = (r: Room, id: string): number => { const e = r.get(id); return e && !e.pending ? e.seq : Math.max(0, ...Object.values(r.versions(id))); };
+const onItsWay = (r: Room, id: string): boolean => { const e = r.get(id); return e ? !!e.pending : seqOf(r, id) > 0; };
 const settled = (r: Room, done: () => boolean, ms: number): Promise<void> => new Promise((ok) => {
   if (done()) { ok(); return; }
   const end = (): void => { clearTimeout(timer); for (const off of offs) off(); ok(); };
@@ -69,6 +82,8 @@ export class TeamTrips {
   private readonly rooms = new Map<string, { room: Promise<Room>; open: Room | null; holds: number }>();
   /** How each entry read as this view last sent it: a teammate's change that was put together with it is not in there. */
   private readonly wrote = new Map<string, { sent: string | null; /** How many times a teammate's change was found between this view's own, and whose the last was. */ others: number; by: string | null }>();
+  /** Entries as the team had them when this view last changed them: a second change without a connection is still made on that. */
+  private readonly onWhat = new Map<string, Value>();
   /** What was deleted from a trip, for as long as the trip is on screen: in a room beside its own. */
   private readonly pasts = new Map<string, Past<Kept>>();
   private readonly seenBy = new WeakMap<object, Map<string, number>>();
@@ -208,7 +223,7 @@ export class TeamTrips {
       const made: { room: Promise<Room>; open: Room | null; holds: number } = { holds: 0, open: null, room: this.openRoom(roomOf(id), tripProblem).then((r) => {
         made.open = r;
         for (const on of ["change", "status"] as const) r.subscribe(on, () => void this.mirror(id));
-        r.subscribe("conflict", ({ id: row, theirs }) => { if (!this.sending) this.lost(r, [row], theirs?.by); });
+        r.subscribe("conflict", ({ id: row, mine, theirs }) => { if (!this.sending && !this.bothSaid(r, id, row, mine, theirs)) this.lost(r, [row], theirs?.by); });
         r.subscribe("unsent", () => this.lost(r));
         this.lost(r);
         void this.mirror(id).then(() => this.deps.changed());
@@ -263,11 +278,14 @@ export class TeamTrips {
   /** Puts something that was deleted back for everyone, where it is still gone. What a teammate put back first stays as it is. */
   bringBack(id: string, gone: Pick<Gone<Kept>, "of" | "value">): Promise<void> {
     return this.within(id, async (r) => {
-      this.writable(r, this.listed(id)?.head.name ?? "This trip");
+      const name = this.listed(id)?.head.name ?? "This trip";
+      this.writable(r, name);
       if (r.get(gone.of)) return;
+      await this.through(r, [gone.of]);
       const kind = gone.of.slice(0, 2), most = MOST[kind] ?? 0, mine = `${id}/${gone.of}`;
       if (r.entries().filter((e) => e.id.startsWith(kind)).length >= most) throw refuse(`The trip is full: it holds up to ${most} of these.`);
-      try { await this.send(r, [{ op: "set", id: gone.of, value: gone.value, ifSeq: 0 }]); } catch (e) { if (codeOf(e) !== "collab_conflict") throw e; return; }
+      try { await this.send(r, [{ op: "set", id: gone.of, value: gone.value, ifSeq: seqOf(r, gone.of) }]); } catch (e) { if (codeOf(e) !== "collab_conflict") throw e; return; }
+      this.tooLate(r, [gone.of], name);
       // An Undo from before this gives way to what somebody does with it from now on.
       this.wrote.set(mine, { sent: reads(gone.of, gone.value), others: (this.wrote.get(mine)?.others ?? 0) + 1, by: null });
       this.did(r, id, backWords(gone.of));
@@ -291,8 +309,18 @@ export class TeamTrips {
   private lost(r: Room, rows = r.unsent().map((w) => w.id), by?: string): void {
     if (!rows.length) return;
     const names = rows.map((id) => { const v = r.get(id)?.value; const says = v?.text ?? v?.title ?? (isPersons(id) ? null : v?.name); return typeof says === "string" ? `“${says}”` : "the trip"; });
-    this.deps.tell(`Your change to ${[...new Set(names)].slice(0, 3).join(", ")} was not kept, because ${by ? this.teammate(r, by) : "a teammate"} changed the trip first. Look at it again.`);
+    const who = by && by === this.scope?.self?.id ? "you changed it somewhere else first" : `${by ? this.teammate(r, by) : "a teammate"} changed the trip first`;
+    this.deps.tell(`Your change to ${[...new Set(names)].slice(0, 3).join(", ")} was not kept, because ${who}. Look at it again.`);
     if (r.unsent().length) void r.discardUnsent();
+  }
+
+  /** What a person said of the ideas on one computer without a connection, and on another meanwhile, goes together. False when it is something else. */
+  private bothSaid(r: Room, id: string, row: string, mine: Value | undefined, theirs: { value: Value; by: string } | undefined): boolean {
+    const self = this.scope?.self, vote = row.charAt(0) as Vote;
+    if (!self || !mine || row !== `${vote}.${self.id}` || !("ids" in mine)) return false;
+    const had = votesOf(this.onWhat.get(`${id}/${row}`)), here = votesOf(mine), there = votesOf(theirs?.value), all = [...there.filter((x) => here.includes(x) || !had.includes(x)), ...here.filter((x) => !had.includes(x) && !there.includes(x))];
+    void this.send(r, [{ op: "set", id: row, value: { ...theirs?.value, ...votesRow(vote, self, all).value }, ifSeq: seqOf(r, row) }]).then(() => this.mirror(id), () => this.lost(r, [row], self.id));
+    return true;
   }
 
   // ---------------------------------------------------------------- the copies
@@ -324,14 +352,14 @@ export class TeamTrips {
       if (r !== this.list || !this.scope || r.status === "loading" || r.status === "closed") return;
       const { key } = this.scope, shut = r.status === "access-removed", ctx = this.ctx();
       const listed = new Map((shut ? [] : r.entries()).flatMap((e) => { const l = readListed(e.id, e.value); return l ? [[e.id, l] as const] : []; }));
-      const kept = await allTrips(ctx), left: string[] = [], shown = this.shown?.id;
+      const kept = await allTrips(ctx), left: string[] = [], after: (() => Promise<void>)[] = [], shown = this.shown?.id;
       for (const t of kept) {
         if (t.team?.scope !== key || listed.has(t.id)) continue;
         if (shut || r.status === "live") {
           // What the person put there themselves, and what they packed, does not go with the trip.
           const own = await dropCopy(ctx, t.id, (was) => leftWith(was, newId()));
-          if (own) left.push(own.name);
-          else if (t.id === shown) this.deps.tell(`“${t.name}” is not shared with ${this.place} any more.`);
+          if (own) { left.push(own.name); after.push(() => this.daysGoOn(t, own)); }
+          else after.push(() => this.daysStay(t, t.id === shown));
           this.copies.delete(t.id);
           this.readAt.delete(t.id);
         } else this.copies.add(t.id);
@@ -345,9 +373,29 @@ export class TeamTrips {
         if (!was || was.team?.unread) await keepCopy(ctx, id, (own, there) => (there && !there.team?.unread ? null : { trip: unreadCopy(l, this.whereBy(l.by)), contents: own }));
       }
       for (const name of left) this.deps.tell(`“${name}” is not shared with ${this.place} any more. What you added and packed is in a trip of your own now.`);
+      for (const work of after) void work();
     }).catch(() => {});
     this.deps.changed();
     void this.fill();
+  }
+
+  /** The person's own days on Schedule lead to the trip that stays theirs. */
+  private async daysGoOn(was: Trip, own: Trip): Promise<void> {
+    const { invoke } = this.deps, of = `The days of “${was.name}” on your Schedule`;
+    if (await handOn(invoke, was.id, own)) return;
+    this.deps.tell(`${of} still lead to the shared trip.`, { label: "Try again", run: async () => {
+      if (!await handOn(invoke, was.id, own)) throw refuse("Schedule did not take it. You can change the event there.");
+      return `${of} lead to your own trip now.`;
+    } });
+  }
+  /** Nothing of the trip is the person's, so their days stay on Schedule until they say otherwise: they may be away all the same. */
+  private async daysStay({ id, name }: Trip, shown: boolean): Promise<void> {
+    const { invoke } = this.deps, gone = `“${name}” is not shared with ${this.place} any more.`, days = !!(await onSchedule(invoke, id))?.length;
+    if (days) this.deps.tell(`${gone} Its days are still on your Schedule.`, { label: "Take them off", run: async () => {
+      if (!(await takeOff(invoke, id)).off) throw refuse("Its days could not be taken off your Schedule. You can delete them there.");
+      return `Taken off your Schedule: ${name}`;
+    } });
+    else if (shown) this.deps.tell(gone);
   }
 
   /** Reads the trips that are not on screen, the ones never read before first. */
@@ -400,6 +448,10 @@ export class TeamTrips {
     this.sending++;
     try { await r.batch(ops, { onApplied }); } finally { this.sending--; }
   }
+  /** Waits until what this view sent to these entries before is through: the next change is made on that. Without a connection it stays on its way. */
+  private async through(r: Room, ids: readonly string[]): Promise<void> {
+    for (const until = Date.now() + SEND_MS; r.status === "live" && Date.now() < until && ids.some((id) => onItsWay(r, id));) await pause(10);
+  }
   /** Sends everything, and only if the team has all of it. Without a connection nothing waits: it is an error. */
   private async sendAll(r: Room, ops: Op[]): Promise<void> {
     if (r.status !== "live") throw offline();
@@ -408,6 +460,11 @@ export class TeamTrips {
     if (done.size < ops.length) throw offline();
   }
 
+  /** After a change was sent: when the trip went from the room and the change stands there alone, it came after whoever ended the sharing had
+   *  taken everything along, so nobody has it. */
+  private tooLate(r: Room, rows: readonly string[], name: string): void {
+    if (r.status === "live" && !r.get("t") && rows.some((row) => r.get(row))) throw refuse(`“${name}” is not shared with you any more.`);
+  }
   /** What waits for a connection may still be refused, so it is not told. */
   private did(r: Room, id: string, words: string | null): void { if (words && r.status === "live") this.deps.did(id, words); }
 
@@ -415,7 +472,9 @@ export class TeamTrips {
     const { id, name } = before.trip;
     return this.within(id, async (r) => {
       this.writable(r, name);
-      const changes = changesFrom(before, after), ops: Op[] = [], met = new Map<string, { others: number; by: string | null }>();
+      const changes = changesFrom(before, after);
+      await this.through(r, changes.map((c) => c.id));
+      const ops: Op[] = [], met = new Map<string, { others: number; by: string | null }>();
       for (const c of changes) {
         const there = r.get(c.id), now = reads(c.id, there?.value), mine = `${id}/${c.id}`;
         // The copy was behind the room: it is read again, and the change made on that.
@@ -424,10 +483,12 @@ export class TeamTrips {
         met.set(c.id, { others, by });
         if (made.undo && had && others > (made.seen?.get(mine) ?? had.others)) throw refuse(by ? `${by} changed this since, so it was not undone.` : "A teammate changed this at the same moment, so it was not undone.");
         if (made.read?.id === c.id && made.read.was !== shownOf(c.id, thingOf(before, c.id) ?? {})) throw refuse(`${by ? `${by} changed this` : "This was changed"} while you had it open. Close it and look at it again.`);
+        if (there && !there.pending) this.onWhat.set(mine, there.value);
         // Two people's changes go together field by field, but only one of them can bring the tent.
-        const on = !there ? { ifSeq: 0 } : c.claims && !there.pending ? { ifSeq: there.seq } : { base: there.value };
+        // What the team does not have yet cannot be put together there, so that is sent whole.
+        const seq = seqOf(r, c.id), on = !there || !seq || c.claims ? { ifSeq: seq } : { base: (there.pending ? this.onWhat.get(mine) : null) ?? there.value };
         // What a newer Trips keeps in the entry, and this one does not know, stays in it.
-        ops.push(c.value ? { op: "set", id: c.id, value: { ...there?.value, ...c.value }, ...on } : { op: "del", id: c.id, ...(there && !there.pending ? { ifSeq: there.seq } : {}) });
+        ops.push(c.value ? { op: "set", id: c.id, value: { ...there?.value, ...c.value }, ...on } : { op: "del", id: c.id, ifSeq: seq });
       }
       const wrote = (c: Change): void => {
         const { others, by } = met.get(c.id) ?? { others: 0, by: null }, mine = `${id}/${c.id}`;
@@ -438,7 +499,9 @@ export class TeamTrips {
       const dated = changes.some((c) => c.id === "t"), gone = made.undo ? [] : changes.flatMap((c) => { const value = r.get(c.id)?.value; return !c.value && value && c.id !== "t" && !(dated && c.id.startsWith("d.")) ? [{ id: c.id, value }] : []; }), past = gone.length ? this.past(id) : null;
       await this.keepGone(past, gone);
       const landed = new Set<Change>();
-      try { await this.send(r, ops, (i) => { const c = changes[i]; if (c) landed.add(c); }); } catch (e) {
+      // The trip's own name and dates go first: what goes along with them stays as it is when a teammate set others at the same moment.
+      const first = changes[0]?.id === "t" ? 1 : 0, land = (from: number) => (i: number): void => { const c = changes[from + i]; if (c) landed.add(c); };
+      try { await this.send(r, ops.slice(0, first), land(0)); await this.send(r, ops.slice(first), land(first)); } catch (e) {
         // The team may have taken some of them all the same.
         for (const c of landed) wrote(c);
         for (const g of gone) if (![...landed].some((c) => c.id === g.id)) void past?.back(g.id);
@@ -448,16 +511,21 @@ export class TeamTrips {
         return false;
       }
       changes.forEach(wrote);
-      if (changes.some((c) => c.id === "t")) await this.rename(after.trip);
+      this.tooLate(r, changes.map((c) => c.id), name);
+      if (first) await this.rename(id, r);
       this.did(r, id, didWords(changes, made.undo));
       await this.mirror(id);
       return true;
     });
   }
-  /** The list has a trip's name and dates too, for who has not read the trip yet. When that does not go through, the trip itself is right. */
-  private async rename(t: Trip): Promise<void> {
-    const there = this.list?.get(t.id), was = this.listed(t.id);
-    if (there && was) await this.list?.update(t.id, listedFrom(t, was.by, was.at), { base: there.value }).catch(() => {});
+  /** The list has a trip's name and dates too, for who has not read the trip yet: as the room has them now, with what a teammate changed at the
+   *  same moment. When that does not go through, the trip itself is right. */
+  private async rename(id: string, r: Room): Promise<void> {
+    for (let i = 0; i < 3; i++) {
+      const there = this.list?.get(id), was = this.listed(id), now = readHead(id, r.get("t")?.value);
+      if (!there || !was || !now) return;
+      try { await this.list?.update(id, listedFrom(now, was.by, was.at), { base: there.value }); return; } catch { /* a teammate was first: once more, on theirs */ }
+    }
   }
 
   /** Shares a person's own trip: its room first, then the list, and only then their own copy gives way. They are going from the start.
@@ -502,18 +570,33 @@ export class TeamTrips {
       const by = this.listed(id)?.by ?? { id: "", name: "" }, team = this.whereBy(by), past = this.past(id);
       // As a trip of their own it no longer says which codes they kept to themselves, so that is read once, before.
       const { bookings, removed } = (await openTrip(this.ctx(), id)).contents;
-      const put = (own: boolean): Promise<void> => this.inLine(() => putInPlace(this.ctx(), id, (now) => {
-        const whole = fromRoom(id, r.entries(), team, { ...now.contents, bookings, removed });
+      const put = (own: boolean, rows: readonly { id: string; value: Value }[]): Promise<void> => this.inLine(() => putInPlace(this.ctx(), id, (now) => {
+        const whole = fromRoom(id, rows, team, { ...now.contents, bookings, removed });
         if (!whole) throw refuse("This trip could not be read. Try again.");
         return own ? toOwn(whole) : whole;
       }));
-      await put(true);
+      /** What the room holds now, each thing with its version: so what came since can be told from what was read. */
+      const read = (): Map<string, { e: CollabEntry<Value>; seq: number }> => new Map(r.entries().map((e) => [e.id, { e, seq: seqOf(r, e.id) }]));
+      const rowsOf = (all: ReturnType<typeof read>) => [...all.values()].map((x) => x.e);
+      const first = read();
+      await put(true, rowsOf(first));
       // Gone from the list here means that it is on its way out, even when the answer did not come.
-      try { await this.sendAll(list, [{ op: "del", id }]); } catch (e) { if (list.get(id)) { await put(false); throw e; } }
+      try { await this.sendAll(list, [{ op: "del", id }]); } catch (e) { if (list.get(id)) { await put(false, r.entries()); throw e; } }
       this.copies.delete(id);
-      // What a teammate wrote in the last moment comes along.
-      if (r.get("t")) await put(true).catch(() => {});
-      await this.clear(r);
+      this.deps.gone?.(id);
+      // What a teammate wrote in the last moment comes along, also what comes while this computer saves its copy: the room is emptied once
+      // the copy has all of it, only of what was read, and then read again.
+      const all = read();
+      let late = all.size !== first.size || [...all].some(([row, x]) => first.get(row)?.seq !== x.seq);
+      const more = (): boolean => { for (const [row, x] of read()) if (all.get(row)?.seq !== x.seq) { all.set(row, x); late = true; } return late; };
+      for (let tries = 8; tries-- && r.entries().length;) {
+        if (more()) {
+          late = false;
+          try { await put(true, rowsOf(all)); } catch { late = true; await pause(AGAIN_PUT_MS); }
+          if (more()) continue;
+        }
+        await this.send(r, [...read()].map(([row, { seq }]): Op => ({ op: "del", id: row, ifSeq: seq }))).catch(() => {});
+      }
       await past?.empty().catch(() => {});
       this.letPasts(null);
     });
@@ -557,11 +640,14 @@ export class TeamTrips {
         if (vote === "s" && !onDay(r.get(about)?.value)) throw refuse("This is an idea without a day now, so there is nothing to sit out.");
         if (!r.get(goingRow(self).id)) throw refuse("Say that you are going first.");
       }
-      // Their Mini on another computer can write at the same moment: then it is read once more.
+      // Their Mini on another computer can write at the same moment: then it is read again.
       // What was deleted keeps their word, for when it is brought back, as long as there is room.
-      for (let again = false; ; again = true) {
-        const there = r.get(votesRow(vote, self, []).id), all = votesOf(there?.value), had = all.length < PLAN_MAX ? all : all.filter((x) => r.get(kind + x)), { id: row, value } = votesRow(vote, self, [...had.filter((x) => x !== item), ...(yes ? [item] : [])]);
-        try { if (had.includes(item) !== yes) await this.send(r, [{ op: "set", id: row, value: { ...there?.value, ...value }, ...(there?.pending ? {} : { ifSeq: there?.seq ?? 0 }) }]); break; } catch (e) { if (again || codeOf(e) !== "collab_conflict") throw e; }
+      for (let tries = 4; ;) {
+        const mine = votesRow(vote, self, []).id, key = `${id}/${mine}`;
+        await this.through(r, [mine]);
+        const there = r.get(mine), all = votesOf(there?.value), had = all.length < PLAN_MAX ? all : all.filter((x) => r.get(kind + x)), { id: row, value } = votesRow(vote, self, [...had.filter((x) => x !== item), ...(yes ? [item] : [])]);
+        if (!there?.pending) this.onWhat.set(key, there?.value ?? {});
+        try { if (had.includes(item) !== yes) await this.send(r, [{ op: "set", id: row, value: { ...there?.value, ...value }, ifSeq: seqOf(r, row) }]); break; } catch (e) { if (!--tries || codeOf(e) !== "collab_conflict") throw e; }
       }
       if (yes && !quiet) this.did(r, id, { w: "picked an idea", c: "said which dates suit them", s: "sits something out", e: "finished something to do" }[vote]);
       await this.mirror(id);

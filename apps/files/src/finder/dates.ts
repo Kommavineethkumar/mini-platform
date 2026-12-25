@@ -1,4 +1,5 @@
 // Find a file (Labs): days, weeks and months where the person is. Pure: the clock, the locale and the first day of the week are handed in.
+import { homeWeek } from "@mini/types/region";
 
 export interface Clock {
   now: number;
@@ -42,13 +43,7 @@ export function backFrom(clock: Clock, n: number, unit: Unit): number {
 }
 
 /** The first day of the week where the person is. */
-export function firstDayOf(locale: string | undefined): number {
-  try {
-    const l = new Intl.Locale(locale || new Intl.DateTimeFormat().resolvedOptions().locale) as Intl.Locale & { weekInfo?: { firstDay?: number }; getWeekInfo?: () => { firstDay?: number } };
-    const day = (l.getWeekInfo?.() ?? l.weekInfo)?.firstDay;
-    return typeof day === "number" && day >= 1 && day <= 7 ? day : 1;
-  } catch { return 1; }
-}
+export const firstDayOf = (locale: string | undefined): number => homeWeek(locale || undefined).first;
 
 /** Which way round a date is written there, such as "dmy". */
 export function dateOrder(locale: string | undefined): string {

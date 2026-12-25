@@ -45,7 +45,7 @@ beforeEach(() => {
     visible: () => new Set(["n1", "c1"]),
     open: (app, params) => { opened.push({ app, ...(params ? { params } : {}) }); },
     installed: () => true,
-    nameOf: (a) => (a === NOTES ? "Notes" : a === CANVAS ? "Canvas" : a === BOARD ? "Team board" : a),
+    nameOf: (a) => (a === NOTES ? "Notes" : a === CANVAS ? "Canvas" : a === BOARD ? "Board" : a),
     toast: (t) => { toasts.push(t); },
     announce: () => {},
     now: () => clock,
@@ -472,7 +472,7 @@ describe("One surface, the store", () => {
   });
 });
 
-describe("One surface, the Team board as the third view", () => {
+describe("One surface, Board as the third view", () => {
   /** The note on the canvas, then on the board too. */
   async function onAllThree(): Promise<string> {
     const id = need(await linkedNote(), "linked object");
@@ -482,7 +482,7 @@ describe("One surface, the Team board as the third view", () => {
     return id;
   }
 
-  it("'Put on a board' asks an open Team board to take the same object, and waits long enough for the person to pick", async () => {
+  it("'Put on a board' asks an open Board to take the same object, and waits long enough for the person to pick", async () => {
     const id = await onAllThree();
     const ask = calls.filter((c) => c.name === "surface.take" && c.item === "t1");
     expect(ask).toHaveLength(1);
@@ -505,7 +505,7 @@ describe("One surface, the Team board as the third view", () => {
     let answer!: (r: FrameCommandReply) => void;
     setSurfaceDepsForTest({
       frame: (item) => frames.get(item), visible: () => new Set(["n1", "c1", "t1"]), installed: () => true, now: () => 10_000,
-      nameOf: (a) => (a === NOTES ? "Notes" : a === CANVAS ? "Canvas" : "Team board"), toast: (t) => { toasts.push(t); }, announce: () => {},
+      nameOf: (a) => (a === NOTES ? "Notes" : a === CANVAS ? "Canvas" : "Board"), toast: (t) => { toasts.push(t); }, announce: () => {},
       load: () => saved, save: () => false, open: () => {},
       call: (item, name, args) => {
         calls.push({ item, name, args });
@@ -538,7 +538,7 @@ describe("One surface, the Team board as the third view", () => {
   it("says why when the board refuses (a team board), and keeps the note and canvas linked", async () => {
     take = (item) => (item === "t1" ? { output: { refused: "This board is shared with your team." } } : { output: { place: sticky } });
     await onAllThree();
-    expect(toasts).toEqual(["Not put on Team board: This board is shared with your team."]);
+    expect(toasts).toEqual(["Not put on Board: This board is shared with your team."]);
     expect(surfaceBook.value.objects[0]?.places.map((p) => p.app)).toEqual([NOTES, CANVAS]);
   });
 
@@ -560,7 +560,7 @@ describe("One surface, the Team board as the third view", () => {
     expect(opened).toEqual([{ app: NOTES, params: { noteId: "n_1" } }, { app: BOARD, params: { taskId: "tsk_1" } }]);
   });
 
-  it("with the lab off a Team board view is told nothing and a put to it does nothing", async () => {
+  it("with the lab off a Board view is told nothing and a put to it does nothing", async () => {
     from("t1", { type: "surface.hello" });
     from("n1", { type: "surface.put", place, text: "Launch checklist", to: BOARD });
     await flush();

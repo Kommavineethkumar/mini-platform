@@ -18,7 +18,7 @@ import { FrameMenuButton } from "../FrameMenu";
 import { useIndicator } from "../indicator";
 import { focusedRows, frameApps, frameLists, frameUserName, rowState, viewTitle, type ChromeApp } from "../model";
 import type { FrameDef, PaneHeadProps } from "../registry";
-import { appStatusLabel, entryHint, SplitButton, TabCloseButton, useScrollFade } from "../shared";
+import { appStatusLabel, entryHint, RowRun, SplitButton, TabCloseButton, useScrollFade } from "../shared";
 import { useOptimisticCurrent } from "../useCurrent";
 
 /**
@@ -98,7 +98,7 @@ function useRailTip() {
   };
   // The tip reaches over the pane beside the rail, where a native page would draw on top of it.
   useOverlayHold("lamp-rail-tip", !!tip?.text);
-  const element = tip && tip.text ? <span class="lamp-tip" role="presentation" aria-hidden="true" style={{ top: `${tip.y}px` }}>{tip.text}</span> : null;
+  const element = tip?.text ? <span class="lamp-tip" role="presentation" aria-hidden="true" style={{ top: `${tip.y}px` }}>{tip.text}</span> : null;
   return { handlers, element };
 }
 
@@ -173,6 +173,7 @@ function Strip() {
               <li key={key} class="lamp-tb" data-st={rowState(e)}>
                 <button type="button" class="lamp-hit" title={entryHint(e)} aria-current={key === currentKey ? "true" : undefined} onClick={() => void activate(e)}>
                   <span>{e.title}</span>
+                  <RowRun e={e} />
                 </button>
                 <TabCloseButton entry={e} class="lamp-x" size={11} />
               </li>

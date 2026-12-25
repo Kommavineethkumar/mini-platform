@@ -5,13 +5,14 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
-import { discussionEntryId } from "@mini/types/itemDiscussion";
+import { discussionEntryId, discussionTitle } from "@mini/types/itemDiscussion";
 import { must } from "../testSupport";
 
 const portal = vi.hoisted(() => ({ members: [] as { userId: string; name: string; role: string }[], down: false, asked: 0, rooms: {} as Record<string, { id: string; value: unknown; seq: number; by: string; at: number }[]> }));
 vi.mock("../api/client", async (orig) => {
   const m = await orig<typeof import("../api/client")>();
   const ask = async (_a: string, _m: string, path: string) => {
+    if (path === "orgs/org/conversations") return { conversation: { id: "c", org: "org", kind: "channel", title: discussionTitle(NOTES, "plan"), scope: { kind: "workspace", id: "ws" }, open: true, members: ["user:u_me"], createdBy: "u_me", createdAt: 1, head: 0, lastAt: 1, unread: 0, mine: [], names: {} } };
     if (!path.endsWith("/members")) return {};
     portal.asked++;
     if (portal.down) throw new m.HostError(502, { code: "upstream_error", message: "no answer" } as never);
@@ -22,19 +23,22 @@ vi.mock("../api/client", async (orig) => {
 vi.mock("../state/coreRooms", async (orig) => ({ ...(await orig<Record<string, unknown>>()), readCoreRoom: vi.fn(async (_s: unknown, room: string) => ({ head: 9, entries: portal.rooms[room] ?? [], gone: [], whole: true })) }));
 vi.mock("./Panes", () => ({ arrange: vi.fn(), arrangeOps: { can: () => ({ ok: true }) } }));
 
-import { __resetPeopleHereForTests, showOpen, wirePeopleHere } from "../state/peopleHere";
-import { indexOf, resetDiscussionsForTests, wireDiscussions, activeTeamScope } from "../state/itemDiscussions";
-import { sharedForgot, sharedSaid } from "../state/sharedItems";
+import { __resetPeopleHereForTests, peopleOpen, showOpen, wirePeopleHere } from "../state/peopleHere";
+import { indexOf, openDiscussion, resetDiscussionsForTests, wireDiscussions, activeTeamScope } from "../state/itemDiscussions";
+import { sharedForgot, sharedSaid, sharedViews } from "../state/sharedItems";
 import { apps, connection, contexts, eventTaps, focusedId, layout, paletteOpen } from "../state/store";
 import { resetActivityForTests, wireActivity } from "../state/teamActivity";
 import { alone, resetAloneForTests, wireAlone } from "../state/teamSize";
-import { resetShelfForTests, wireShelf } from "../state/teamShelf";
-import { resetStatusForTests, wireStatus } from "../state/teamStatus";
+import { openShelf, resetShelfForTests, wireShelf } from "../state/teamShelf";
+import { resetStatusForTests, statusForm, wireStatus } from "../state/teamStatus";
 import { shelfValue } from "../state/teamShelfLogic";
 import { paletteCommands } from "./commands";
 import { DiscussionButton } from "./DiscussionButton";
 import { Home } from "./Home";
+import { ItemDiscussion } from "./ItemDiscussion";
+import { PEOPLE_COMMANDS } from "./peopleCommands";
 import { PresenceStack } from "./PresenceStack";
+import { TeamShelf } from "./TeamShelf";
 import { WorkspaceMenu } from "./sidebar/WorkspaceMenu";
 import { PaneMenu } from "./ViewActions";
 
@@ -54,7 +58,7 @@ const start = async (active: object = TEAM) => {
 const beat = (id: string, name: string) => act(() => { for (const t of [...eventTaps]) t({ type: "portal.collab.presence", at: 1, account: "acc", orgId: "org", scope: { kind: "workspace", workspaceId: "ws" }, target: { kind: "room", id: "core/people" }, data: { session: `s_${id}`, peer: { id, name, live: { v: 1, since: 1 } } } } as never); });
 
 /** Every command of the features that need a teammate. */
-const TEAM_ROWS = ["openPeopleHere", "setStatus", "openDiscussions", "openTeamShelf", "openWhatChanged", "whoToAsk", "handWork", "goAway", "getStarted", "canDo", "discuss.item", "discuss.handOver", "discuss.copyLink", "shelf.keep"];
+const TEAM_ROWS = ["openPeopleHere", "setStatus", "openDiscussions", "openTeamShelf", "openWhatChanged", "whoToAsk", "handWork", "goAway", "getStarted", "canDo", "whoCanSee", "meetTeam", "discuss.item", "discuss.handOver", "discuss.look", "discuss.copyLink", "shelf.keep"];
 const palette = () => { const on = paletteCommands().filter((c) => c.available?.() ?? true).map((c) => c.name); return TEAM_ROWS.filter((n) => on.includes(n)); };
 const menuRows = (label: string) => [...must(document.querySelector(`[role="menu"][aria-label="${label}"]`)).querySelectorAll('[role="menuitem"] .t')].map((x) => x.childNodes[0]?.textContent);
 const TALK = ["Discuss", "Hand to a teammate…", "Keep for the team", "Copy link"];
@@ -135,6 +139,39 @@ describe("company", () => {
     expect(palette()).toEqual(expect.arrayContaining(["openDiscussions", "discuss.item"]));
     await draw(h(DiscussionButton, { itemId: "p" }));
     expect(root.querySelector("button")?.getAttribute("aria-label")).toBe("Discussion, 2 comments");
+  });
+  it("with only the person's own comments offers nothing that needs somebody else, in the menu, the command bar or the sheet", async () => {
+    portal.rooms.items = [{ id: discussionEntryId(NOTES, "plan"), seq: 1, by: "u_me", at: 1, value: { v: 1, app: NOTES, view: "main", key: "plan", title: "Launch plan", conversation: "c", count: 2, lastSeq: 2, lastAt: 1, lastBy: "u_me", lastByName: "Ana" } }];
+    await start();
+    expect(alone.value).toBe(true);
+    expect(palette()).toEqual(["openDiscussions", "discuss.item"]);
+    expect(await paneTeam()).toEqual(["Discuss"]);
+    const words = () => [...must(document.querySelector(".idisc")).querySelectorAll("button")].map((b) => b.textContent);
+    await draw(h(ItemDiscussion, {}));
+    await act(async () => { openDiscussion(must(sharedViews.value.get("p"))); }); await settle(); await settle();
+    expect(document.querySelector('.idisc textarea[aria-label="Comment"]')).not.toBeNull();
+    for (const w of ["Hand to a teammate…", "Ask…", "Tell me what is new"]) expect(words()).not.toContain(w);
+    // Somebody is there: the same sheet has them, without being opened again.
+    beat("u_leo", "Leo"); await settle();
+    for (const w of ["Hand to a teammate…", "Ask…", "Tell me what is new"]) expect(words()).toContain(w);
+  });
+  it("is waited for by a key for Here now or a status: nothing comes up by itself when somebody is there later", async () => {
+    await start(); await draw(h(PresenceStack, {}));
+    act(() => { PEOPLE_COMMANDS.openPeopleHere(); PEOPLE_COMMANDS.setStatus(); });
+    beat("u_leo", "Leo"); await settle();
+    expect(alone.value).toBe(false);
+    expect([peopleOpen.value, statusForm.value]).toEqual([false, false]);
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+  });
+  it("is what the shelf asks for before it offers to keep more; what is on it can still be taken off", async () => {
+    portal.rooms.shelf = [{ id: discussionEntryId(NOTES, "a"), seq: 1, by: "u_me", at: 1, value: shelfValue({ id: "", app: NOTES, view: "main", key: "a", title: "Budget", by: { id: "u_me", name: "Ana" }, at: 1, pos: 1, seq: 1 }) }];
+    await start(); await draw(h(TeamShelf, {}));
+    await act(async () => { openShelf(); }); await settle();
+    const words = () => [...must(document.querySelector(".shelf")).querySelectorAll("button")].map((b) => b.getAttribute("aria-label") ?? b.textContent);
+    expect(words()).toContain("Change Budget");
+    expect(words()).not.toContain("Keep Launch plan for the team");
+    beat("u_leo", "Leo"); await settle();
+    expect(words()).toContain("Keep Launch plan for the team");
   });
 });
 

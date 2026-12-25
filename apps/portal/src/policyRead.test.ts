@@ -38,7 +38,7 @@ describe("sentences", () => {
       highRisk: [{ action: "terminal.run git push", appliesTo: "Everyone", decision: "admin", routeTo: "admins", slaMinutes: 60 }, { action: "files.delete", appliesTo: "Guests", decision: "blocked" }],
     });
     const text = (id: string) => s.find((x) => x.id === id)?.text;
-    expect(text("agent.allowFull")).toBe("You can't use the agent's Full mode.");
+    expect(text("agent.allowFull")).toBe("You can't let the agent make changes without asking.");
     expect(text("agent.domains")).toBe("The agent may act only on *.acme.com and github.com.");
     expect(text("agent.highRisk:terminal.run git push")).toBe("When an agent wants to “terminal.run git push”, an admin must approve it first.");
     expect(s.find((x) => x.id === "agent.highRisk:terminal.run git push")?.forYou).toContain("within 1 hour");
@@ -147,8 +147,8 @@ describe("the admin's draft, against the version in force", () => {
     const edited = { ...values, allowFull: true, allowRead: false };
     const diff = readDraft("agent", publishedJson, edited);
     const full = diff.find((d) => d.sentence.id === "agent.allowFull")!;
-    expect(full).toMatchObject({ change: "looser", was: "You can't use the agent's Full mode." });
-    expect(full.sentence.text).toBe("You may use the agent's Full mode, where it acts on its own inside the grants you gave it.");
+    expect(full).toMatchObject({ change: "looser", was: "You can't let the agent make changes without asking." });
+    expect(full.sentence.text).toBe("You may let the agent make changes in Mini without asking. It still asks before anything leaves Mini or is deleted.");
     expect(diff.find((d) => d.sentence.id === "agent.allowRead")?.change).toBe("tighter");
     expect(tally(diff)).toEqual({ tighter: 1, looser: 1, changed: 0 });
   });

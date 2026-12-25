@@ -90,8 +90,8 @@ export const scenarios: Scenario[] = [
     };
     const { value } = await job(e, p);
     finished(e, value, "The report");
-    // Written once. What was there is read first, so that it can be put back.
-    expect(p.invocations.map((i) => i.action)).toEqual(["files.read.v1", "files.write.v1"]);
+    // Written once. What was there is read first, so that it can be put back, and what is there now after it (core/change-held.ts).
+    expect(p.invocations.map((i) => i.action)).toEqual(["files.read.v1", "files.write.v1", "files.read.v1"]);
   } },
   { name: "long work / one job fills the model's window", run: async (e) => {
     const WINDOW = 16_000;
@@ -182,6 +182,31 @@ export const scenarios: Scenario[] = [
     finished(e, await resumeRun(next, runId), "The report");
     expect(next.asked).toHaveLength(0);
     expect(next.invocations).toHaveLength(0);
+  } },
+  { name: "long work / Mini closes while a change is being made", run: async (e) => {
+    // Whatever the host says of the change it was cut off in, the file is written once.
+    for (const [state, writes] of [["done", 0], ["not_started", 1], ["unknown", 0]] as const) {
+      const p = reader([[tool("w", "files__write__v1", { path: "report.md", content: "x" }), done("tool_use")]]);
+      const disk = new MemoryKv();
+      let runId = "", cut = () => {};
+      const closed = new Promise<void>((r) => { cut = r; });
+      p.invokeImpl = (id) => {
+        if (id !== "files.write.v1") return { status: "ok", output: { text: "" } };
+        disk.data = structuredClone(p.store.data); cut();
+        return new Promise(() => {});
+      };
+      const stop = new AbortController();
+      void runTurn(p, { text: "Write the report", options: opts({ provider: "anthropic" }), signal: stop.signal, onRun: (r) => { runId = r.id; } }).catch(() => undefined);
+      await closed; stop.abort();
+      const next = reader(state === "unknown" ? [read(1), [text("The report"), done()]] : [[text("The report"), done()]]);
+      next.invokeImpl = () => ({ status: "ok", output: { text: "x" } }); // what was written, read back
+      next.store = disk; next.callOutcome = async () => (state === "done" ? { state, outcome: "ok" } : { state });
+      e.watch(next);
+      const store = new AgentStore(disk);
+      await findInterruptedRuns(store, ((await store.getRun(runId))?.resume?.heartbeatAt ?? 0) + 30_001);
+      finished(e, await resumeRun(next, runId, { byItself: true }), "The report");
+      expect(next.invocations.filter((i) => i.action === "files.write.v1")).toHaveLength(writes);
+    }
   } },
   { name: "long work / the list of tools fails to load once", run: async (e) => {
     const p = reader([(req) => (req.tools?.some((t) => t.name === "files__read__v1") ? read(1) : [text("I cannot read anything"), done()]), [text("The report"), done()]]);

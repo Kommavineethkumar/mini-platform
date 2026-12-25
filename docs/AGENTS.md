@@ -29,6 +29,7 @@ If you need a change outside your paths (contract types, another crate's API, a 
 * Rust dependencies: prefer what is already in `[workspace.dependencies]`. If you must add one, add it to your crate's `Cargo.toml` only (not the root) and justify it in your report. Lightweight matters: binary ≤ 25 MB, idle host RSS ≤ 40 MB.
 * No git commands (no commit, no stash, no checkout). The integrator commits.
 * Do not delete or rewrite files you do not own.
+* When you change an app, raise its version with `node tools/app-version.mjs raise <app> <major|minor|patch> "What changed"`, never by hand in `manifest.json`. That, and the lists many branches add to: `docs/dev/MERGING.md`.
 
 ## Quality bar
 

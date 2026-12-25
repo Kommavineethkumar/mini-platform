@@ -10,6 +10,7 @@ import type { CrossHit } from "../../state/crossSearch";
 import { PORTAL_APP } from "../../state/inboxLogic";
 import { lettingGo } from "../../state/letGo";
 import { CARD_NAMES, CARD_REACH, EVENTS_LIST, KEPT_GET, KEPT_SEARCH, PEOPLE_LIST, TASKS_LIST, contactsOf, keptHas, keptPeople, nameMatch, openTasks, readPerson, sharedEvents, teamPeople, threadWith, whoIsMeant, withContacts, withKept, type Contact, type FoundPerson, type Together, type Want } from "../../state/people";
+import { aboutOf, abouts, openTeam } from "../../state/aboutStore";
 import { peopleHere } from "../../state/peopleHere";
 import { placeOf } from "../../state/peopleHereLogic";
 import { addDays, dateOrder } from "../../state/quickAdd";
@@ -19,8 +20,12 @@ import { appById, contexts } from "../../state/store";
 import { PEOPLE_PREFIX, runPeopleCommand } from "../peopleCommands";
 import type { RowAction } from "../picker/Actions";
 import { teamKnown } from "../../state/teamFindLive";
+import { mayRun } from "../../state/teamWrites";
+import { holdFloating } from "./floating";
 import type { PaletteGroup } from "./bar";
 import { CONTACTS_APP, KEPT_APP, canList, personItem, personOf, personVerbs, placePeople, taskFor, type PeopleHave, type PersonRow, type PersonVerb } from "./people";
+
+const about = (id: string): { does?: string } | null => aboutOf(id) ?? null;
 
 const AFTER_MS = 180, REST_MS = 120, WAIT_MS = 2500;
 /** How far ahead shared events are looked for. Schedule answers for at most 31 days. */
@@ -98,7 +103,8 @@ export function usePeople({ on, standalone, q, actions, context, session, before
   const [board, setBoard] = useState<{ ws: string; out: unknown } | null>(null);
   const [kept, setKept] = useState<{ ws: string; name: string; list: FoundPerson[] }>({ ws, name: "", list: [] });
 
-  useEffect(() => { setBoard(null); forgetPeople(); return forgetPeople; }, [ws, session, on]);
+  const [cards, setCards] = useState<{ name: string; list: Contact[] }>({ name: "", list: [] });
+  useEffect(() => { setBoard(null); setKept({ ws, name: "", list: [] }); setCards({ name: "", list: [] }); forgetPeople(); return forgetPeople; }, [ws, session, on]);
   // Who is in the workspace: once, at the first words. A personal workspace has nobody else in it, so nothing is asked there.
   const wanted = team && !!ask && canList(actions);
   useEffect(() => {
@@ -125,10 +131,8 @@ export function usePeople({ on, standalone, q, actions, context, session, before
     return () => { live = false; clearTimeout(t); asked.stop(); };
   }, [name, theirMail, ws, actions]);
 
-  // Contacts are the same in every workspace.
+  // Contacts are the same in every workspace, but what was read of them goes with the rest, so they are asked again.
   const called = ask && ask.want !== "tasks" && ask.want !== "assign" && canList(actions, CARD_NAMES) ? ask.name : "";
-  const [cards, setCards] = useState<{ name: string; list: Contact[] }>({ name: "", list: [] });
-  useEffect(() => { setCards({ name: "", list: [] }); }, [session, on]);
   useEffect(() => {
     if (!called) return;
     let live = true;
@@ -137,7 +141,7 @@ export function usePeople({ on, standalone, q, actions, context, session, before
       void read(actions, CARD_NAMES, { query: called, ...(theirMail ? { emails: theirMail.split("\n") } : {}) }, context, asked.invoke).then((out) => { if (live) { before(); setCards({ name: called, list: contactsOf(out) }); } });
     }, AFTER_MS);
     return () => { live = false; clearTimeout(t); asked.stop(); };
-  }, [called, theirMail, actions]);
+  }, [called, theirMail, ws, actions]);
   const list = useMemo(() => withContacts(withKept(mates, kept.ws === ws && name ? kept.list : []), called ? cards.list : []), [mates, kept, ws, name, called, cards]);
   const meant = useMemo(() => whoIsMeant(ask, list), [ask, list]);
   const tasks = useMemo(() => { order ??= dateOrder(); return taskFor(meant, actions, Date.now(), order); }, [meant, actions]);
@@ -164,11 +168,11 @@ export function usePeople({ on, standalone, q, actions, context, session, before
 
   const all = known.value;
   const togetherWith = (p: FoundPerson): Together | null => { const t = all.get(keyOf(p)), too = inKept(p), k = too && all.get(keyOf(too)); return t ? { ...k, ...t } : null; };
-  const portal = on && team && portalHere();
-  const have = (): PeopleHave => ({ actions, portal, standalone, now: Date.now(), did: (id) => !!teamKnown.peek()?.did.has(id) });
-  const items = useMemo(() => (meant && !tasks.length ? meant.people.flatMap(({ p }) => personItem(rowFor(p, meant.ask.want, !!only, togetherWith(p)), togetherWith(p), have()) ?? []) : []), [meant, tasks, all, actions, portal]);
+  const portal = on && team && portalHere() && mayRun({ id: "platform.team.message.send.v1" });
+  const have = (): PeopleHave => ({ actions, portal, standalone, now: Date.now(), did: (id) => !!teamKnown.peek()?.did.has(id), about });
+  const items = useMemo(() => (meant && !tasks.length ? meant.people.flatMap(({ p }) => personItem(rowFor(p, meant.ask.want, !!only, togetherWith(p)), togetherWith(p), have()) ?? []) : []), [meant, tasks, all, actions, portal, abouts.value]);
   const theirs = only && meant?.ask.want === "tasks" ? togetherWith(only)?.tasks ?? null : null;
-  const place = useCallback((groups: PaletteGroup[], keep = 0) => placePeople(groups, meant, items, theirs, q, keep), [meant, items, theirs, q]);
+  const place = useCallback((groups: PaletteGroup[], keep = 0) => placePeople(groups, meant, items, theirs, q, keep, standalone ? undefined : about), [meant, items, theirs, q, abouts.value]);
 
   const verbs = (it: PaletteItem | undefined): PersonVerb[] => { const r = personOf(it); return r ? personVerbs(r, togetherWith(r.person), have()) : []; };
   const act = (v: PersonVerb, d: PeopleDeps): void => {
@@ -178,7 +182,8 @@ export function usePeople({ on, standalone, q, actions, context, session, before
       case "fill": d.fill(x.text); return;
       case "join": d.join(x.hit); return;
       case "goto": case "follow": if (!runPeopleCommand(`${PEOPLE_PREFIX}${x.do === "goto" ? "go" : "follow"}:${x.id}`)) d.notice("They have left, or closed what they had open."); return;
-      case "copy": void navigator.clipboard.writeText(x.text).then(() => d.said(x.said), () => d.notice("Mini could not copy that.")); d.close(); return;
+      case "about": d.close(); openTeam({ who: x.id }); return;
+      case "copy": void holdFloating(navigator.clipboard.writeText(x.text).then(() => d.said(x.said), () => d.notice("Mini could not copy that."))); d.close(); return;
       case "reach": void read(actions, CARD_REACH, { id: x.id, what: x.field }, context).then(async (out) => {
         const text = (out as { value?: unknown } | null)?.value;
         if (typeof text !== "string" || !text) { d.notice("People did not give it. Open their card there."); return; }

@@ -15,5 +15,5 @@ export function loadStatus(s: Pick<MetricsSnapshot, "totals" | "health" | "host"
   if (s.host.totalMemoryBytes > 0 && s.totals.rssBytes / s.host.totalMemoryBytes >= BUSY_MEMORY_SHARE) reasons.push("Mini uses much of this computer's memory");
   if (!reasons.length) return { busy: false, label: "Running smoothly", why: "Processor, memory and response delay are all in a normal range." };
   const why = reasons.join(", and ");
-  return { busy: true, label: "Busy", why: `${why[0]!.toUpperCase()}${why.slice(1)}.` };
+  return { busy: true, label: "Busy", why: `${why[0].toUpperCase()}${why.slice(1)}.` };
 }

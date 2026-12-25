@@ -6,6 +6,7 @@
 // a question: somebody met it and nobody has explained it yet. Any teammate's Mini can write the room, so each part is checked and cut.
 import type { CoreEntry } from "./coreRoom";
 import { shortHash } from "./itemDiscussion";
+import { oneLine as line } from "./oneLine";
 import { cleanLines } from "./teamStatus";
 
 export const WORD_MAX = 60;
@@ -16,7 +17,6 @@ export const WORDS_MAX = 500;
 export const AT_ONCE = 50;
 
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
-const line = (v: unknown, max: number): string => (typeof v === "string" ? [...v.replace(/[\s\p{Cc}\p{Cf}]+/gu, " ").trim()].slice(0, max).join("").trim() : "");
 const ID = /^[A-Za-z0-9_.-]{1,128}$/;
 type Person = { id: string; name: string };
 

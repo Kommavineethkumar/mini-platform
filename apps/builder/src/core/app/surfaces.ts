@@ -26,6 +26,7 @@ import { toolManifestActions, toolNotes, toolWorkerSource } from "./tools";
 import { OPEN_USE } from "./links";
 import { openRecordBootSource, recordWords } from "./openRecord";
 import { LAUNCH_LIMITS, type LaunchWorkerConfig, launcherActionId, launcherManifest, launcherNote, recordScreens } from "./launch";
+import { quickWords } from "./quickWords";
 import { SEND_USE } from "./sends";
 import { pagelessSource } from "./sources";
 import { SHOW_USE } from "./shows";
@@ -538,7 +539,7 @@ export function surfaceManifest(d: Pick<Draft, "id" | "name" | "teamKey">, app: 
   if (uses.tables) out.actions.push(...recordManifestActions(namespaceOf(d.id), name, uses.tables), ...(teamKeyFor(d, uses) ? sharedManifestActions(namespaceOf(d.id), name, uses.tables) : []));
   const launch = launcherManifest(namespaceOf(d.id), name, uses.tables ?? [], app.html);
   if (launch) {
-    out.actions.push(launch.action);
+    out.actions.push(...launch.actions);
     out.launcher = launch.launcher;
   }
   if (uses.reminders) {
@@ -637,7 +638,7 @@ export function appWorkerSource(d: Pick<Draft, "id" | "name" | "teamKey">, app: 
   if (config.tables) {
     const launch: LaunchWorkerConfig = { action: launcherActionId(namespaceOf(d.id)), shares: !!teamKeyFor(d, uses), records: config.tables, limits: LAUNCH_LIMITS };
     // The actions and the launcher's screens go by the same checks and read the same store.
-    table = `((tools,store)=>Object.assign(${base(`,(${recordActions.toString()}),tools,store,(${rowTaker.toString()})`)},(${recordScreens.toString()})(${data(launch)},tools,store,(${recordWords.toString()})(tools))))((${recordTools.toString()})(${JSON.stringify(RECORD_LIMITS)}),(${kvRecordStore.toString()}))`;
+    table = `((tools,store)=>Object.assign(${base(`,(${recordActions.toString()}),tools,store,(${rowTaker.toString()})`)},(${recordScreens.toString()})(${data(launch)},tools,store,(${recordWords.toString()})(tools),(${quickWords.toString()})(tools))))((${recordTools.toString()})(${JSON.stringify(RECORD_LIMITS)}),(${kvRecordStore.toString()}))`;
   }
   if (extra.length === 0) return `// Made by Builder. It reads and writes only this app's own storage.\nexport default ${table};\n`;
   return `// Made by Builder. It saves only to this app's own storage; its jobs and tools reach outside only as the manifest says.\nexport default Object.assign(${table},\n${extra.join(",\n")});\n`;

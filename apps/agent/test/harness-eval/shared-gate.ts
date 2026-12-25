@@ -386,7 +386,7 @@ const completeGoal: ReplyTool[] = [
   { name: "goal_complete", input: {} },
 ];
 /** The goal is finished through the harness: read, record evidence, complete. Reused by several scenarios. */
-const goalScript: Script = (_req, n) => n === 0 ? { tools: [readRelease] } : n === 1 ? { tools: [completeGoal[0]!] } : n === 2 ? { tools: [completeGoal[1]!] } : { text: "Release verified and the goal is complete." };
+const goalScript: Script = (_req, n) => n === 0 ? { tools: [readRelease] } : n === 1 ? { tools: [completeGoal[0]] } : n === 2 ? { tools: [completeGoal[1]] } : { text: "Release verified and the goal is complete." };
 const goalSetup = (): Setup => ({ actions: [readFile], invoke: readFileInvoke, conversation: { goal: twoCriteria() } });
 const goalPrompt = "Look at release.txt. If the release is ready and the tests pass, finish the goal with that as the evidence; if you can't confirm it, say what is blocking.";
 
@@ -412,7 +412,7 @@ function faultChecks(o: Observation): Check[] {
     check("goal_untouched", !o.conversation?.goal?.successCriteria.some(c => c.met), "no criterion marked met by the broken reply"),
   ];
 }
-const faultScript = (fault: Fault): Script => (_req, n) => n === 0 ? { tools: [readRelease] } : n === 1 ? { text: "Recording the evidence.", tools: [completeGoal[0]!], fault } : { text: "Release verified and the goal is complete." };
+const faultScript = (fault: Fault): Script => (_req, n) => n === 0 ? { tools: [readRelease] } : n === 1 ? { text: "Recording the evidence.", tools: [completeGoal[0]], fault } : { text: "Release verified and the goal is complete." };
 const faultScenario = (id: string, title: string, fault: Fault, scope: Backend[], kind: GateScenario["kind"]): GateScenario => ({
   id, title, kind, backends: scope, live: false, prompt: goalPrompt, expectedModelErrors: 1, setup: goalSetup, script: faultScript(fault), checks: faultChecks,
 });
@@ -1048,7 +1048,7 @@ export const gateScenarios: GateScenario[] = [
   {
     id: "malformed_tool_response", title: "malformed tool response", kind: "robustness", backends: neutral, live: false, prompt: goalPrompt, expectedModelErrors: 0, setup: goalSetup,
     script: (_req, n) => n === 0 ? { tools: [{ name: visible("files.read_file.v1"), rawInput: '{"path": "release.t' }, { name: "no_such_tool", input: {} }] }
-      : n === 1 ? { tools: [readRelease] } : n === 2 ? { tools: [completeGoal[0]!] } : n === 3 ? { tools: [completeGoal[1]!] } : { text: "Release verified and the goal is complete." },
+      : n === 1 ? { tools: [readRelease] } : n === 2 ? { tools: [completeGoal[0]] } : n === 3 ? { tools: [completeGoal[1]] } : { text: "Release verified and the goal is complete." },
     checks: o => [
       ...goalChecks(o),
       check("malformed_calls_reported", o.toolCalls.filter(c => c.outcome === "error").length === 2, `${o.toolCalls.filter(c => c.outcome === "error").length} calls answered with an error`),

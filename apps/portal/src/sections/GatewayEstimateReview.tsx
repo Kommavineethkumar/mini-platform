@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { Button, Section } from "@mini/kit";
 import { enteredCost, enteredTokens, exactUsd } from "../gateway";
 import { mini, toPortalError } from "../host";
-import { Async, useResource } from "../kitx";
+import { Async, Failed, useResource } from "../kitx";
 import { gatewayEstimateCorrection, gatewayEstimateReview, getAccount, type GatewayEstimateAmounts,
   type GatewayEstimateCorrectionInput, type GatewayEstimateCorrectionReceipt } from "../portal";
 import { validHoldCase } from "../useGatewayHoldRelease";
@@ -139,7 +139,7 @@ export function GatewayEstimateReview({ account, person, org, request, close, on
   return <Section title={correct ? "Estimate correction receipt" : "Booked estimate"}
     right={<Button size="sm" kind="ghost" onClick={close}>Close estimate review</Button>}>
     {active() && <>
-      {error && <p role="alert">{error}</p>}
+      <Failed error={error} />
       {failedRead !== undefined && <Button size="sm" onClick={() => { if (current(failedRead)) void load(); }}>
         Retry saved correction check
       </Button>}

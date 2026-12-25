@@ -7,6 +7,7 @@ import { Button, Icon, LinkButton, ago } from "@mini/kit";
 import { WORKSPACE } from "@mini/kit/src/workspacePath";
 import { allUndone } from "../core/rewind-files";
 import type { Conversation, RanCommand } from "../core/types";
+import { sameWorkspace } from "../core/workspaceId";
 import { addCheckResult, useCheck } from "./checks";
 import { toastError } from "./common";
 import type { Controller, UiState } from "./controller";
@@ -50,7 +51,7 @@ export function latestChange(conv: Pick<Conversation, "items" | "checkpoints"> |
 
 /** Whether the Editor can show this chat's files: it is installed, and the chat works in the workspace on screen and not in its own folder copy. */
 const editorShows = (c: Controller, s: UiState, conv: Conversation): boolean =>
-  !conv.worktree && (!conv.projectWorkspace || conv.projectWorkspace === c.mini.context?.workspace) && !!s.actions?.some((a) => a.appId === EDITOR);
+  !conv.worktree && (!conv.projectWorkspace || sameWorkspace(conv.projectWorkspace, c.mini.context?.workspace)) && !!s.actions?.some((a) => a.appId === EDITOR);
 
 /** "See what changed": nothing where the Editor could not show it. `receipt`: as one more link of the receipt under a turn. */
 export function SeeChanges({ c, s, conv, change, receipt }: { c: Controller; s: UiState; conv: Conversation; change: LatestChange; receipt?: boolean }) {

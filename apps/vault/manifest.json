@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.vault",
   "name": "Vault",
-  "version": "1.12.0",
+  "version": "1.13.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"

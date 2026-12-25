@@ -53,6 +53,16 @@ describe("what is under a widget's row", () => {
     expect(open(list(), { total: 14 }).more).toBe(12);
   });
 
+  it("has the strip of days of the widget, or of its rows, and none of a private body, a private row or a secret widget", () => {
+    const days = { text: "3 h in 7 days", from: "2026-12-18", bars: [30, 0, 60], values: ["30 min", "0 min", "1 h"], secret: "secret-days" } as NonNullable<WidgetData["days"]>;
+    const { secret: _, ...shown } = days as typeof days & { secret: string };
+    expect(open({ kind: "metric", days }).days).toEqual(shown);
+    const rows = open(list({ days, items: [item("a", { days }), item("b", { days: { ...days, text: "Dentist" }, private: true })] }));
+    expect([rows.days, rows.rows.map((r) => r.days)]).toEqual([undefined, [shown]]);
+    expect(JSON.stringify(rows)).not.toMatch(/Dentist|secret/);
+    for (const u of [open({ kind: "metric", days, private: true } as never), open({ kind: "metric", days }, { privacy: "secret" }), open({ kind: "metric", days: { text: "3 h" } as never })]) expect(u.days).toBeUndefined();
+  });
+
   it("opens only a row that has more to it than the row itself", () => {
     const one = [{ id: "b.lock.v1", label: "Lock now" }];
     expect(canUnfold(open({ kind: "metric", actions: one }))).toBe(false);

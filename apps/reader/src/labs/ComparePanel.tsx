@@ -7,11 +7,12 @@ import { Button, Icon, Spinner } from "@mini/kit";
 import { activeContext, api, explain, sameWorkspace } from "../api";
 import type { DocRecord } from "../core";
 import { PdfPasswordError } from "../pdf";
-import { isPdfPath } from "../policy";
+import { isPdfPath, WORKSPACE } from "../policy";
 import type { DocState } from "../session";
 import { clipSegments, compareModels, comparisonText, leftOut, shownAt, spaced, summary, swapped, type Change, type Comparison, type Segment } from "./diff";
 import { copyText, onRowKey, PanelShell, textStatus } from "./PanelShell";
 import type { LabsApi } from "./useReaderLabs";
+import { fileLabel, folderOf, versionsBeside } from "./versions";
 
 /** What was compared, and where the person is in it. `comparison` is read with the open PDF as the newer one. */
 export interface CompareMemory { generation: number; name: string; comparison: Comparison; openIsNewer: boolean; at: number }
@@ -158,14 +159,15 @@ export function ComparePanel({ api: labs, s, narrow }: { api: LabsApi; s: DocSta
         <input ref={picker} type="file" accept="application/pdf,.pdf" class="sr" tabIndex={-1} aria-hidden="true" data-compare-file=""
           onChange={(e) => { const i = e.currentTarget; pickFile(i.files?.[0]); i.value = ""; }} />
         <Button kind="primary" icon="folder" onClick={() => picker.current?.click()}>Choose a file…</Button>
-        <Recent except={s.path} onPick={(d) => void compare({ path: d.path }, d.title || d.path)} />
+        <Recent except={s.path} look={labs.deps.session.inThisWorkspace() && !labs.deps.session.folder.closed} onPick={(path, name) => void compare({ path }, name)} />
       </>}
     </PanelShell>
   );
 }
 
-/** The PDFs opened lately in this workspace, but the one that is open. */
-function Recent({ except, onPick }: { except: string; onPick(d: DocRecord): void }) {
+/** The other versions in the open PDF's folder, by their names, and the PDFs opened lately in this workspace. `look`: that folder may be listed. */
+function Recent({ except, look, onPick }: { except: string; look: boolean; onPick(path: string, name: string): void }) {
+  const [beside, setBeside] = useState<string[]>([]);
   const [docs, setDocs] = useState<DocRecord[] | null | undefined>(undefined);
   const [asked, setAsked] = useState(() => activeContext());
   // Another workspace has its own PDFs, and the same path there is another file.
@@ -176,17 +178,34 @@ function Recent({ except, onPick }: { except: string; onPick(d: DocRecord): void
     void api.library(20, asked).then((r) => { if (live) setDocs(Array.isArray(r?.documents) ? r.documents.filter((d) => typeof d?.path === "string" && d.path !== except) : null); }, () => { if (live) setDocs(null); });
     return () => { live = false; };
   }, [except, asked]);
-  if (docs === undefined) return <p class="labs-note" role="status">Checking recent PDFs…</p>;
-  if (docs === null) return <p class="labs-note" role="status">Recent PDFs could not be read. You can still choose a file.</p>;
-  if (!docs.length) return null;
-  return (
-    <section class="cmp-recent" aria-label="Recent PDFs">
-      <h3>Or a recent PDF</h3>
-      <ul class="labs-list" onKeyDown={onRowKey}>
-        {docs.map((d) => <li key={d.path}><button type="button" class="labs-row" data-row="" title={d.path} onClick={() => { if (sameWorkspace(asked, activeContext())) onPick(d); }}><span class="cmp-doc">{d.title || d.path}</span><span class="labs-sub">{d.path}</span></button></li>)}
-      </ul>
-    </section>
-  );
+  useEffect(() => {
+    let live = true;
+    setBeside([]);
+    const folder = folderOf(except);
+    if (look && except) void Promise.resolve().then(() => mini.fs.list(folder ? `${WORKSPACE}/${folder}` : WORKSPACE))
+      .then((entries) => { if (live) setBeside(versionsBeside(except, entries)); }, () => { /* a folder that can't be listed offers nothing */ });
+    return () => { live = false; };
+  }, [except, asked, look]);
+  const pick = (path: string, name: string) => { if (sameWorkspace(asked, activeContext())) onPick(path, name); };
+  const others = docs?.filter((d) => !beside.includes(d.path)) ?? [];
+  // A version keeps the title of the one before it, so its row says what tells the two apart: the file's name.
+  const row = (path: string, name: string, title: string) => <li key={path}><button type="button" class="labs-row" data-row="" title={path} onClick={() => pick(path, name)}><span class="cmp-doc">{title}</span><span class="labs-sub">{path}</span></button></li>;
+  return <>
+    {beside.length > 0 && (
+      <section class="cmp-recent" aria-label="In the same folder">
+        <h3>In the same folder</h3>
+        <ul class="labs-list" onKeyDown={onRowKey}>{beside.map((path) => row(path, fileLabel(path), fileLabel(path)))}</ul>
+      </section>
+    )}
+    {docs === undefined ? <p class="labs-note" role="status">Checking recent PDFs…</p>
+      : docs === null ? <p class="labs-note" role="status">Recent PDFs could not be read. You can still choose a file.</p>
+      : others.length > 0 && (
+        <section class="cmp-recent" aria-label="Recent PDFs">
+          <h3>Or a recent PDF</h3>
+          <ul class="labs-list" onKeyDown={onRowKey}>{others.map((d) => row(d.path, d.title || d.path, d.title || d.path))}</ul>
+        </section>
+      )}
+  </>;
 }
 
 const cut = (t: string) => (t.length > ROW_TEXT ? `${t.slice(0, t.lastIndexOf(" ", ROW_TEXT) || ROW_TEXT)}…` : t);

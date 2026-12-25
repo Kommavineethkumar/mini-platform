@@ -48,7 +48,7 @@ import { exportBotPack, importBotPack } from "./core/bot-pack";
 import { botMemoryKey, clearBotMemoryFor, deleteBotMemoryEntry, flattenBotMemory, markBotSeenIds, patchBotMemoryObject, readBotMemoryDoc, replaceBotMemoryFor, setBotMemoryEntry, writeBotMemoryDoc } from "./core/bot-state";
 import { botMemCustomsNote, botMemoryFor } from "./core/customs-botmem";
 import { runBotSandboxTest } from "./core/bot-test";
-import { BOT_LIMITS, checkBotBound, isBotPersona, isBotScope, isBotTriggerKind, markTriggerMaker, parseBotHandoffs, parseBotIdentity, parseBotSkills, parseBotTriggers, portableBotIdentity } from "./core/bot-limits";
+import { BOT_LIMITS, checkBotBound, clampBotIdentity, isBotPersona, isBotScope, isBotTriggerKind, markTriggerMaker, parseBotHandoffs, parseBotIdentity, parseBotSkills, parseBotTriggers, portableBotIdentity } from "./core/bot-limits";
 import { boardForgetter } from "./core/liveboard/forget";
 import { deliverEdits, parseEdit } from "./core/liveboard/inbox";
 import { nowOf, nowAfter } from "./core/liveboard/now";
@@ -57,6 +57,7 @@ import { helperRun, leaveTune, parseTune, tuneChat } from "./core/liveboard/tune
 import { forkAtMoment, listMoments, type MomentRow } from "./core/liveboard/moments";
 import { MAX_EDITS, type BoardEdit } from "./core/liveboard/types";
 import { liveBoardOptions } from "./core/liveboard/view";
+import { isAnotherApp, startedChat } from "./core/app-asks";
 import { HeadlessControl, remoteSteers, withRemoteSteer, withoutRemoteSteers, type RemoteCommand } from "./core/control";
 import { RunGuard, stricterMode } from "./core/guard";
 import { botInScope } from "./core/handoff";
@@ -66,13 +67,14 @@ import { companionEntryRoom } from "./core/customs-companions";
 import { memoryEnabled } from "./core/memory/switch";
 import { MemoryEngine, files as memoryFiles, forget, heardInChat, heardRunIds, sitesOf, recall, remember, isHallway, roomFields, roomOfContext, toolsRead, type Caller, type RoomTag, type FilesInput, type MemoryContext, type RecallInput, type RememberInput, type Who } from "./core/memory";
 import { matchesAllowedAction, OWN_TOOLS } from "./core/tools";
+import { type DocumentHost, serveFacts, serveRefresh, serveWrite } from "./core/document/serve";
 import { RECALL_LIMIT, WhenError, parseWindow, recallRead, recallSearch, untrustedChats } from "./core/recall";
 import { chatPageLinks } from "./core/page-links";
 import { isPageLinksActor, type PageLinks } from "@mini/sdk/page-links";
 import { localDay } from "./core/prompt";
 import { receiptReview } from "./core/receipt-apps";
 import { resolveRole, roleFromBot } from "./core/roles";
-import { easyOptions, MODES, readSettings } from "./core/settings";
+import { backupOptions, easyOptions, MODES, readSettings } from "./core/settings";
 import {
   INTERACTION_MODES,
   THINKING_LEVELS,
@@ -111,6 +113,7 @@ import { comingUp, type ComingInput } from "./core/coming-up";
 import { loadChoices, withChoices } from "./core/skillChoices";
 import { SKILL_NAME, asSkills, skillContext, sourceLabel } from "./core/skills";
 import { chatsUsing } from "./core/usedIn";
+import { withNotice } from "./core/unresolved";
 import { keptAbout, keptItem, keptList, readsMemory, type KeptAboutInput, type KeptDeps, type KeptItemInput, type KeptListInput } from "./core/kept";
 import { AgentStore, DEFAULT_SEARCH_LIMIT, K, childRunIds, MAX_SEARCH_LIMIT, searchWords, swapOrSet, updateKv, type BotClaim, type ClaimReconcile, type ClaimSealReason, type ClaimTriggerAccount, type FollowUpRepair } from "./core/store";
 import { asModels, modelFor, parseModelKey } from "./platform/common";
@@ -141,6 +144,7 @@ import { MailWatcher } from "./core/mail-watch";
 import { workSteps } from "./core/work-step";
 import { checkRules, resolveRules, startsNow, syncWorkSettings, taskPrompt, workChat, workChatId, workGate, type WorkTask } from "./core/work";
 import { declineWaiting, heldReport, postHeld, runTask, startWaiting, type HeldReportReview, type WorkHost } from "./core/work-run";
+import { sameWorkspace } from "./core/workspaceId";
 import { assignPort, mirrorColleagues, portalMail, registerBot, workerPortal, workPortal, type PortalCall } from "./platform/work";
 
 interface AskInput {
@@ -157,6 +161,8 @@ interface AskInput {
   interactionMode?: string;
   /** Write and send nothing. */
   dryRun?: boolean;
+  /** "app": Recipes asks for another app, so the run goes without what an app's own ask goes without (core/app-asks.ts). */
+  startedBy?: string;
   /** What started the run when it was not a person (`trigger:<id>`, `webhook`, `heartbeat`, `handoff:<botId>`). */
   triggerSource?: string;
   fallbackModel?: string;
@@ -229,6 +235,9 @@ async function askGate(input: AskInput, ctx: WorkerCtx): Promise<AskGate> {
   const app = actor?.kind === "app" && actor.appId ? actor.appId : undefined;
   const hb = app === RECIPES_APP_ID && input.heartbeat && typeof input.heartbeat === "object" ? input.heartbeat : undefined;
   const conv = await new AgentStore(kv).getConversation(conversationId);
+  if (conv && !conv.bot && isAnotherApp(actor) && !(await startedChat(kv, actor, conv.id))) {
+    throw Object.assign(new Error("That chat is the person's. Leave conversationId out to start one."), { code: "forbidden", detail: { reason: "not_yours", conversation: conv.id } });
+  }
   if (!conv || (!conv.bot && !hb)) return { run: input, withhold: false };
   const now = Date.now();
   const slot = typeof hb?.scheduledFor === "number" && Number.isFinite(hb.scheduledFor) ? Math.floor(hb.scheduledFor) : undefined;
@@ -272,6 +281,15 @@ async function askGate(input: AskInput, ctx: WorkerCtx): Promise<AskGate> {
  * (`agent`, `external`). Undefined for the owner: the person, Mini itself, and the Agent's own view and worker (a model's run
  * reaches the host as `agent`).
  */
+/**
+ * A job given in the Browser's address bar: the Browser shows it, stops it and says when its answer is there (apps/browser/src/jobs.ts),
+ * so the island and the "Agent finished" notice do not say it a second time. The host holds a call that needs a yes only for a moment,
+ * so the run soon says that it waits and the Browser's card can say it too; who may decide what is the same. Only the Browser itself can ask for that: a run any other
+ * app starts is always shown.
+ */
+const shownByBrowser = (ctx: WorkerCtx, source: unknown): boolean =>
+  ctx.actor?.kind === "app" && (ctx.actor as { appId?: string }).appId === "dev.mini.browser" && typeof source === "string" && source.startsWith("addressbar:");
+
 /** What a run said since the person last wrote to it. A reader that shows their words between its answers needs the last one alone. */
 function saidSince(run: Pick<Run, "segments">): string {
   const at = run.segments.map((s) => s.type).lastIndexOf("steer");
@@ -553,8 +571,7 @@ async function caller(ctx: WorkerCtx): Promise<{ engine: MemoryEngine; c: Caller
   // The person's own sheet always works; everyone else (the agent, another app, a bot) stops where the person turned memory off here.
   if (who.author !== "person" && !(await memoryEnabled(platform.store, { project: mctx.project }))) throw invalid("Memory is off here.");
   // Where the person's day ends, for the daily digests: the zone their device last reported, else this runtime's.
-  const deviceTz = await store.kv.get<number>(DEVICE_TZ_KEY).catch(() => undefined);
-  const tz = typeof deviceTz === "number" ? deviceTz : -new Date().getTimezoneOffset();
+  const tz = await personOffsetMinutes(store.kv);
   return { engine: new MemoryEngine({ kv: platform.store, person: platform.personStore, config: cfg.memoryConfig, tz }), c: { who, ctx: mctx } };
 }
 
@@ -668,7 +685,8 @@ async function askTurn(ctx: WorkerCtx, input: AskInput, o: AskInternal, progress
   const cfg = readSettings(ctx.settings);
   const live = input.live === true && !notOwner(ctx);
   const look = o.look;
-  const platform = look ? await lookPlatform(createWorkerPlatform(ctx), look.apps) : createWorkerPlatform(ctx, { live });
+  const forApp = input.startedBy === "app" || isAnotherApp(ctx.actor);
+  const platform = look ? await lookPlatform(createWorkerPlatform(ctx), look.apps) : createWorkerPlatform(ctx, { live, forApp, ...(shownByBrowser(ctx, input.triggerSource) ? { quiet: true, invokeWaitMs: 1_000 } : {}) });
   const store = new AgentStore(platform.store);
   const conversationId = typeof input.conversationId === "string" && input.conversationId ? input.conversationId : undefined;
   const dryRun = input.dryRun === true;
@@ -715,7 +733,11 @@ async function askTurn(ctx: WorkerCtx, input: AskInput, o: AskInternal, progress
   );
   // A bot's own limits apply to its turns; a caller may ask for fewer steps, never more.
   const stepCap = bot?.botMaxSteps ? clampInt(bot.botMaxSteps, 1, 200, 100) : 100;
-  const fallbackModel = look ? undefined : trimmed(input.fallbackModel, BOT_LIMITS.model) ?? (bot ? trimmed(bot.botFallbackModel, BOT_LIMITS.model) : undefined) ?? (cfg.fallbackModel || undefined);
+  // Another app may name a backup, but not send the chat to a service the person did not choose for this: only one of the
+  // service the run uses, or the person's own backup.
+  const named = trimmed(input.fallbackModel, BOT_LIMITS.model), service = provider ?? used?.provider;
+  const mayName = !!named && (named === cfg.fallbackModel || (!!service && parseModelKey(named).provider === service));
+  const backup = look ? {} : mayName ? { fallbackModel: named } : backupOptions(bot ? trimmed(bot.botFallbackModel, BOT_LIMITS.model) : undefined, cfg.fallbackModel);
   const interactionMode = input.interactionMode as InteractionMode | undefined;
   // A real bot turn keeps its claim for `executeAsk` to settle, returned or thrown.
   if (bot && !dryRun) progress.botId = bot.id;
@@ -741,6 +763,7 @@ async function askTurn(ctx: WorkerCtx, input: AskInput, o: AskInternal, progress
       if (ctx.widgets) void runsNow(undefined, ctx).then((d) => ctx.widgets?.update("runs", d)).catch(() => undefined);
     },
     options: {
+      tzOffsetMinutes: await personOffsetMinutes(platform.store),
       control,
       ...(live ? { saveWords: true } : {}),
       cause: o.cause,
@@ -763,7 +786,7 @@ async function askTurn(ctx: WorkerCtx, input: AskInput, o: AskInternal, progress
       contextWindow,
       tokenBudget: look ? look.tokens : typeof bot?.botTokenBudget === "number" ? bot.botTokenBudget : cfg.tokenBudget,
       costBudgetUsd: look ? look.usd : cfg.costBudgetUsd, modelPrices: cfg.modelPrices, ...(look ? {} : easyOptions(cfg)),
-      memory: cfg.memory,
+      memory: cfg.memory && !forApp,
       rememberTasks: cfg.rememberTasks && !look,
       autoCompact: cfg.autoCompact,
       origin: "worker",
@@ -778,7 +801,7 @@ async function askTurn(ctx: WorkerCtx, input: AskInput, o: AskInternal, progress
       ...(o.payload ? { triggerPayload: o.payload } : {}),
       ...(o.trust ? { handoffTrust: o.trust } : {}),
       ...(bot && !dryRun && o.admission ? { admission: o.admission } : {}),
-      ...(fallbackModel ? { fallbackModel } : {}),
+      ...backup,
       ...(handoffDepth ? { handoffDepth } : {}),
       ...(o.handoffChain?.length ? { handoffChain: [...o.handoffChain] } : {}),
     },
@@ -1019,6 +1042,7 @@ async function runDelegate(ctx: WorkerCtx, input: DelegateInput): Promise<Delega
     onRun: (run) => control.bind(run.id),
     text: task,
     options: {
+      tzOffsetMinutes: await personOffsetMinutes(platform.store),
       control,
       childDepth: parentRun ? 1 : 0,
       childRootRunId: parentRun || undefined,
@@ -1046,7 +1070,7 @@ async function runDelegate(ctx: WorkerCtx, input: DelegateInput): Promise<Delega
       ...(bot?.botAllowedActions?.length ? { allowedActions: [...bot.botAllowedActions] } : {}),
     },
   }).finally(async () => { control.dispose(); retained = await isolated.finish(); });
-  return { report: r.text + retained, runId: r.run.id, status: r.run.status, steps: workSteps(r.run), ...(roleSpec ? { role: roleSpec.id } : {}), ...(r.run.status === "error" ? { error: r.run.error ?? "The sub-agent failed." } : {}) };
+  return { report: withNotice(r.run, r.text) + retained, runId: r.run.id, status: r.run.status, steps: workSteps(r.run), ...(roleSpec ? { role: roleSpec.id } : {}), ...(r.run.status === "error" ? { error: r.run.error ?? "The sub-agent failed." } : {}) };
 }
 
 /** Write a steer into a run's `ctl:` record without dropping a pause or steer still waiting there. */
@@ -1441,7 +1465,7 @@ async function fireBotTrigger(input: BotTriggerInput, ctx: WorkerCtx, o: { repla
       };
     }
     // held results: the caller learns the run happened, not what it said (the owner reads it in the Agent)
-    const text = withhold ? undefined : outcome?.turn.text;
+    const text = withhold || !outcome ? undefined : withNotice(outcome.turn.run, outcome.turn.text);
     const out = withAliases({
       ...tagged,
       fired: !!run,
@@ -1781,7 +1805,7 @@ async function startQueued(ctx: WorkerCtx, store: AgentStore, botId: string, id:
     const mode = row.caller ? stricterMode("ask", firing?.mode) : firing?.mode;
     const { turn } = await executeAsk(ctx, { prompt: row.caller ? quotedAsk(prompt, row.caller) : prompt, conversationId: botId, mustExist: true, triggerSource: `queued:${id}`.slice(0, 200), ...(mode ? { mode } : {}) }, { scheduled, ...(row.caller ? { trust: { caller: row.caller, results: d.results } } : {}) });
     const withhold = !!row.caller && d.results !== "free";
-    return { started: true, id, runId: turn.run.id, status: turn.run.status, ...(withhold ? { resultsHeld: true } : { text: turn.text }) };
+    return { started: true, id, runId: turn.run.id, status: turn.run.status, ...(withhold ? { resultsHeld: true } : { text: withNotice(turn.run, turn.text) }) };
   }
   const input: BotTriggerInput = { conversationId: botId, ...(row.triggerId ? { triggerId: row.triggerId } : {}), ...(firing ?? {}) } as BotTriggerInput;
   const out = await fireBotTrigger(input, ctx, { started: row });
@@ -1837,13 +1861,13 @@ async function headlessBotRun(ctx: WorkerCtx, bot: Conversation, chatId: string,
   const { provider, model: modelId } = parseModelKey(model);
   const used = await ctx.cap("model", "models", {}).then((m) => modelFor(asModels(m), provider, modelId)).catch(() => undefined), contextWindow = used?.contextWindow;
   const stepCap = bot.botMaxSteps ? clampInt(bot.botMaxSteps, 1, 200, 100) : Math.min(100, cfg.maxSteps);
-  const fallbackModel = trimmed(bot.botFallbackModel, BOT_LIMITS.model) ?? (cfg.fallbackModel || undefined);
   const r = await runTurn(platform, {
     text: prompt,
     conversationId: chatId,
     mustExist: true,
     signal: ac.signal,
     options: {
+      tzOffsetMinutes: await personOffsetMinutes(platform.store),
       memoryConfig: cfg.memoryConfig,
       context: { workspace: ctx.context?.workspace, project: ctx.context?.project, org: ctx.context?.org, ...(await backgroundRoomFields(platform.store)) },
       // every work run is held to Ask, whatever the bot or the settings say (the loop holds its chat to it too)
@@ -1866,11 +1890,11 @@ async function headlessBotRun(ctx: WorkerCtx, bot: Conversation, chatId: string,
       autoCompact: cfg.autoCompact,
       origin: "worker",
       interactionMode: "act",
-      ...(fallbackModel ? { fallbackModel } : {}),
+      ...backupOptions(trimmed(bot.botFallbackModel, BOT_LIMITS.model), cfg.fallbackModel),
       ...extra,
     },
   });
-  return { runId: r.run.id, status: r.run.status, text: r.text, needsOwner, ...(r.run.error ? { error: r.run.error } : {}) };
+  return { runId: r.run.id, status: r.run.status, text: withNotice(r.run, r.text), needsOwner, ...(r.run.error ? { error: r.run.error } : {}) };
 }
 
 /** The task's chat, made once and brought up to the bot's settings before each run. */
@@ -2158,6 +2182,11 @@ export default {
     return keptItem(input, keptDeps(ctx), readsMemory(ctx.actor, ctx.task));
   },
 
+  // ---- a document from facts in several apps (core/document). In a chat the loop does the first two itself.
+  "agent.report.write.v1": async (input: unknown, ctx: WorkerCtx) => serveWrite(await documentHost(ctx), input),
+  "agent.report.refresh.v1": async (input: unknown, ctx: WorkerCtx) => serveRefresh(await documentHost(ctx), input),
+  "agent.report.facts.v1": async (input: unknown, ctx: WorkerCtx) => serveFacts(await documentHost(ctx), input),
+
   // ---- skills (PAR6)
   async "agent.skill.read.v1"(input: { name?: string }, ctx: WorkerCtx) {
     const name = typeof input?.name === "string" ? input.name.trim().replace(/^\//, "") : "";
@@ -2308,7 +2337,7 @@ export default {
           const prior = await readBotMemoryDoc(kv, conversationId);
           const now = Date.now();
           const keys: Record<string, BotMemoryEntry> = {};
-          for (const [k, v] of Object.entries(value as Record<string, unknown>)) if (v !== null && v !== undefined) keys[k] = { value: v, updatedAt: now, ...(prior.keys[k]?.kind ? { kind: prior.keys[k]!.kind } : {}) };
+          for (const [k, v] of Object.entries(value as Record<string, unknown>)) if (v !== null && v !== undefined) keys[k] = { value: v, updatedAt: now, ...(prior.keys[k]?.kind ? { kind: prior.keys[k].kind } : {}) };
           await writeBotMemoryDoc(kv, conversationId, { v: 2, keys, ...(prior.seen ? { seen: prior.seen } : {}), updatedAt: now });
           // Older readers (and the loop's prompt) take the legacy key as the object itself.
           await kv.set(botStateKey(conversationId), value);
@@ -2335,7 +2364,7 @@ export default {
           if (key && !keys) {
             extra.key = key;
             extra.found = key in doc.keys;
-            if (key in doc.keys) extra.entryValue = doc.keys[key]!.value;
+            if (key in doc.keys) extra.entryValue = doc.keys[key].value;
           }
         }
         if (op === "list") {
@@ -2625,8 +2654,8 @@ export default {
     const { provider, model: modelId } = parseModelKey(model);
     const used = await ctx.cap("model", "models", {}).then((m) => modelFor(asModels(m), provider, modelId)).catch(() => undefined), contextWindow = used?.contextWindow;
     const stepCap = conv.botMaxSteps ? clampInt(conv.botMaxSteps, 1, 200, 100) : Math.min(100, cfg.maxSteps);
-    const fallbackModel = trimmed(conv.botFallbackModel, BOT_LIMITS.model) ?? (cfg.fallbackModel || undefined);
     const baseOpts: Partial<RunOptions> = {
+      tzOffsetMinutes: await personOffsetMinutes(platform.store),
       mode: effectiveMode(cfg.mode, undefined, conv),
       provider,
       model: modelId,
@@ -2645,7 +2674,7 @@ export default {
       memoryConfig: cfg.memoryConfig,
       context: { workspace: ctx.context?.workspace, project: ctx.context?.project, org: ctx.context?.org, ...(await backgroundRoomFields(platform.store)) },
       origin: "worker",
-      ...(fallbackModel ? { fallbackModel } : {}),
+      ...backupOptions(trimmed(conv.botFallbackModel, BOT_LIMITS.model), cfg.fallbackModel),
     };
     // The action has two minutes; the test stops a little before so it can still report what it saw.
     const ac = new AbortController();
@@ -2800,7 +2829,7 @@ export default {
     if (!r.ok) {
       if (r.reason === "not_found") throw notFound("That chat does not exist.", { conversation: conversationId });
       if (r.reason === "item_not_found") throw notFound("That chat has no such item.", { conversation: conversationId, item: input.itemId });
-      throw invalid(r.reason === "compacted" ? "That part of the chat was summarized when its context filled up; fork from a later message." : `The chat cannot be forked (${r.reason}).`);
+      throw invalid(r.reason === "compacted" ? "That part of the chat was summarised when its context filled up; fork from a later message." : `The chat cannot be forked (${r.reason}).`);
     }
     return { conversationId: r.conversation.id, title: r.conversation.title, forkOf: r.forkOf, items: r.conversation.items.length };
   },
@@ -2851,11 +2880,13 @@ export default {
     }).finally(() => releaseAskRun(ctx, own.runId));
     if (!outcome) return { ...duplicateAsk(gate.run.conversationId ?? ""), runId: "", steps: 0 };
     const { turn: r, timedOut, handoffs, healthWarning } = outcome;
+    // A chat that another app starts is one it may go on in.
+    if (isAnotherApp(ctx.actor) && !gate.run.conversationId) await ctx.cap("storage.kv", "set", { key: K.askedBy(r.conversation.id), value: (ctx.actor as { appId?: string }).appId });
     if (r.run.status === "error") {
       throw Object.assign(new Error(r.run.error ?? "The agent run failed."), { code: "upstream_error", detail: { runId: r.run.id } });
     }
     return {
-      ...(gate.withhold ? { text: "", resultsHeld: true as const } : { text: (input.live === true && !notOwner(ctx) && saidSince(r.run)) || r.text }),
+      ...(gate.withhold ? { text: "", resultsHeld: true as const } : { text: withNotice(r.run, (input.live === true && !notOwner(ctx) && saidSince(r.run)) || r.text) }),
       runId: r.run.id,
       conversationId: r.conversation.id,
       status: r.run.status,
@@ -2921,7 +2952,7 @@ export default {
     return {
       parallel,
       ok: results.filter((r) => r.status !== "error").length,
-      results: results.map((r, index) => ({ index, task: specs[index]!.task!.trim().slice(0, 200), ...r })),
+      results: results.map((r, index) => ({ index, task: specs[index].task!.trim().slice(0, 200), ...r })),
       ...(share !== undefined ? { tokenBudgetPerTask: share } : {}),
     };
   },
@@ -2956,10 +2987,12 @@ export default {
   },
 
   /**
-   * Steer a running task with a new message (the CLI, another app). A headless run takes it at its next step, as if the
+   * Steer a running task with a new message (the CLI, Mini's own apps). A headless run takes it at its next step, as if the
    * person had typed it in the composer; a pause or steer still waiting is kept. `id` makes a retried call deliver once.
+   * It is the person's word in their own task, so another app starts a task of its own instead (`agent.ask.v1`).
    */
   async "agent.run.steer.v1"(input: { task?: string; text?: string; id?: string; file?: unknown; picture?: unknown }, ctx: WorkerCtx) {
+    if (isAnotherApp(ctx.actor)) throw Object.assign(new Error("Only the person can write to a running task. Start one with agent.ask.v1 instead."), { code: "forbidden" });
     const task = trimmed(input?.task, 200);
     if (!task) throw invalid("task is required (the run to steer)");
     const text = typeof input.text === "string" ? input.text.trim() : "";
@@ -3071,7 +3104,7 @@ export default {
         return elapsed >= 0 && elapsed < 2_000;
       };
       if (chat?.id === starting && !chat.archived && chat.lastStatus === "running" && chat.lastRunId === id &&
-          (!chat.projectWorkspace || chat.projectWorkspace === ctx.context?.workspace) &&
+          (!chat.projectWorkspace || sameWorkspace(chat.projectWorkspace, ctx.context?.workspace)) &&
           (!chat.project || chat.project === ctx.context?.project) &&
           last?.kind === "run" && last.runId === id && recent(last.at)) {
         if (await kv.get(K.run(id)) === undefined && recent(last.at))
@@ -3083,7 +3116,8 @@ export default {
     if (!run) throw notFound(`There is no run ${id || "(none given)"}.`);
     const text = run.segments.filter((s): s is { type: "text"; text: string } => s.type === "text").map((s) => s.text).join("\n\n").trim();
     // Held results stay with the owner here as they did in the ask's own answer: the run's id is no way round the rule.
-    const held = run.resultsHeld === true && notOwner(ctx) !== undefined;
+    // Another app has the words of the chats it started; any other run's are the person's (core/app-asks.ts).
+    const held = (run.resultsHeld === true && notOwner(ctx) !== undefined) || (isAnotherApp(ctx.actor) && !(await startedChat(kv, ctx.actor as { appId?: string }, run.conversationId)));
     const over = run.status !== "running" && run.status !== "waiting";
     return {
       runId: run.id,
@@ -3231,7 +3265,9 @@ export default {
       return { conversations, results: conversations, ...(conversations.length ? untrustedChats(conversations.map((c) => `${c.title}\n${c.preview}`).join("\n")) : {}) };
     }
     const conversations = asked ? await store.fullTextSearch(q, { limit: clampInt(input?.limit, 1, MAX_SEARCH_LIMIT, DEFAULT_SEARCH_LIMIT), includeBots: input?.includeBots !== false, candidateKeys, ...window }) : [];
-    return { conversations, results: conversations };
+    // Another app gets which chats they are. What was said in one comes from agent.conversations.read.v1, which the person is asked about.
+    const told = isAnotherApp(ctx.actor) ? conversations.map((c) => ({ ...c, preview: "" })) : conversations;
+    return { conversations: told, results: told };
   },
 
   /**
@@ -3310,7 +3346,25 @@ async function runTree(store: AgentStore, run: Run): Promise<Run[]> {
   return [...seen.values()];
 }
 
-/** Minutes east of UTC where the person is: the zone their views last reported, else this runtime's. */
+async function documentHost(ctx: WorkerCtx): Promise<DocumentHost> {
+  const platform = createWorkerPlatform(ctx), kv = platform.store;
+  return {
+    store: kv, actor: ctx.actor as DocumentHost["actor"], ...(ctx.context ? { where: ctx.context } : {}), now: Date.now(), tz: await personOffsetMinutes(kv),
+    ...(ctx.task ? { task: ctx.task } : {}),
+    actions: () => platform.listTools(),
+    invoke: (action, input) => ctx.invoke(action, input),
+    readAsAgent: async (action, input) => {
+      const got = await ctx.cap<InvokeResponse>("actions.invoke", "invoke", { action, input, task: newId("doc"), mode: "read", waitMs: 0 });
+      if (got?.status === "ok") return got.output;
+      throw new Error(got?.status === "denied" ? got.error?.message || "Your rules do not let the agent read it." : "Your rules ask you first, so it was not read.");
+    },
+  };
+}
+
+/**
+ * Minutes east of UTC where the person is: the zone their views last reported, else this runtime's. Every run that no window started
+ * takes it too: without it a bot that runs at five in the morning in India would take today for yesterday.
+ */
 async function personOffsetMinutes(kv: { get<T>(key: string): Promise<T | undefined> }): Promise<number> {
   const v = await kv.get<unknown>(DEVICE_TZ_KEY).catch(() => undefined);
   return typeof v === "number" && Number.isFinite(v) ? v : -new Date().getTimezoneOffset();

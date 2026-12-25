@@ -130,7 +130,7 @@ export function ModelEffortSelector(p: ModelEffortSelectorProps) {
       : e.key === "Home" ? 0 : e.key === "End" ? last : -1;
     if (n < 0) return;
     e.preventDefault();
-    if (n !== idx) p.onEffortChange(EFFORTS[n]!);
+    if (n !== idx) p.onEffortChange(EFFORTS[n]);
   };
 
   const groups = groupOptions(p.models);
@@ -150,7 +150,7 @@ export function ModelEffortSelector(p: ModelEffortSelectorProps) {
       : e.key === "Home" ? 0 : e.key === "End" ? len - 1 : -1;
     if (n < 0) return;
     e.preventDefault();
-    const next = selectable[n]!;
+    const next = selectable[n];
     p.onModelChange(next.id);
     const at = ordered.indexOf(next);
     requestAnimationFrame(() => chips.current?.querySelectorAll<HTMLElement>('[role="radio"]')[at]?.focus());
@@ -223,7 +223,6 @@ export function MetricExplainer(p: MetricExplainerProps) {
   const [open, setOpen] = useState(false);
   const id = useId();
   const wrap = useRef<HTMLDivElement>(null);
-  const btn = useRef<HTMLButtonElement>(null);
   const parts = p.breakdown ?? [];
   const can = parts.length > 0;
 
@@ -246,15 +245,15 @@ export function MetricExplainer(p: MetricExplainerProps) {
   );
 
   return (
-    <div ref={wrap} class={cx("mk-metric", p.compact && "compact", open && "open")}
-      onKeyDown={(e) => { if (e.key === "Escape" && open) { e.stopPropagation(); setOpen(false); btn.current?.focus(); } }}>
+    <div ref={wrap} class={cx("mk-metric", p.compact && "compact", open && "open")}>
       {can ? (
-        <button ref={btn} type="button" class="mk-metric-pill" aria-expanded={open} aria-controls={`${id}-b`} onClick={() => setOpen(!open)}>{body}</button>
+        <button type="button" class="mk-metric-pill" aria-expanded={open} aria-controls={`${id}-b`} onClick={() => setOpen(!open)}
+          onKeyDown={(e) => { if (e.key === "Escape" && open) { e.stopPropagation(); setOpen(false); e.currentTarget.focus(); } }}>{body}</button>
       ) : (
         <div class="mk-metric-pill static">{body}</div>
       )}
       {can && (
-        <div id={`${id}-b`} role="region" aria-label={`${p.label} breakdown`} class="mk-metric-pop" hidden={!open}>
+        <section id={`${id}-b`} aria-label={`${p.label} breakdown`} class="mk-metric-pop" hidden={!open}>
           <dl class="mk-metric-list">
             {parts.map((x) => (
               <div class="mk-metric-row">
@@ -267,7 +266,7 @@ export function MetricExplainer(p: MetricExplainerProps) {
             ))}
           </dl>
           {p.note && <div class="mk-metric-note">{p.note}</div>}
-        </div>
+        </section>
       )}
     </div>
   );
@@ -290,7 +289,7 @@ export interface RewindScrubberProps {
   now?: number;
 }
 
-const clock = (ts: number) => new Date(ts).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
+const clock = (ts: number) => new Date(ts).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 
 /** A timeline of checkpoints with detent ticks: arrows/Home/End step, Restore brings one back. The newest is the current state. */
 export function RewindScrubber(p: RewindScrubberProps) {

@@ -77,7 +77,7 @@ describe("once the block ends", () => {
   it("moves the task to done with one press, sends only its column, and puts it back", async () => {
     await finished();
     expect(button("Open task")).toBeTruthy();
-    const b = button("Mark done on Board");
+    const b = button("Mark done in Board");
     await act(async () => { b?.focus(); b?.click(); b?.click(); }); await flush();
     expect(host.callsTo(MOVE).map((c) => c.input)).toEqual([{ id: "tsk_1", column: "done" }]);
     expect(says()).toContain("Moved to Done on Board.");
@@ -86,12 +86,12 @@ describe("once the block ends", () => {
     await press("Undo");
     expect(at).toBe("doing");
     expect(says()).toContain("Moved back to Doing.");
-    expect(document.activeElement).toBe(button("Mark done on Board"));
+    expect(document.activeElement).toBe(button("Mark done in Board"));
   });
 
   it("leaves a task somebody moved since where it is", async () => {
     await finished();
-    await press("Mark done on Board");
+    await press("Mark done in Board");
     at = "todo";
     await press("Undo");
     expect(at).toBe("todo");
@@ -102,7 +102,7 @@ describe("once the block ends", () => {
   it("offers only Open task for one that is done, gone or on another board, and moves none that was finished meanwhile", async () => {
     await finished();
     at = "done";
-    await press("Mark done on Board");
+    await press("Mark done in Board");
     expect(host.callsTo(MOVE)).toEqual([]);
     expect(says()).toContain("The task is already in Done on Board.");
     expect(button("Mark done")).toBeUndefined();
@@ -123,20 +123,20 @@ describe("once the block ends", () => {
     let decide: (v: true | { code: string; message: string }) => void = () => {};
     host.state.rule = (_name, waiting) => { waiting(); return new Promise((r) => { decide = r; }); };
     await finished();
-    await press("Mark done on Board");
+    await press("Mark done in Board");
     expect(says()).toContain("Waiting for your answer in Requests.");
     await act(async () => decide({ code: "request_denied", message: "The request was denied." })); await flush();
     expect(root.querySelector(".task-after [role=alert]")?.textContent).toBe("The task was not moved. You did not allow it.");
     expect(at).toBe("doing");
     host.state.rule = async () => true;
-    await press("Mark done on Board");
+    await press("Mark done in Board");
     expect(at).toBe("done");
   });
 
   it("reads the board when Board's answer was lost, instead of guessing", async () => {
     await finished();
     host.state.actions.set(MOVE, () => { at = "done"; throw Object.assign(new Error("lost"), { code: "network_error" }); });
-    await press("Mark done on Board");
+    await press("Mark done in Board");
     expect(says()).toContain("Moved to Done on Board.");
   });
 

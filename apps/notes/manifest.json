@@ -2,12 +2,12 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.notes",
   "name": "Notes",
-  "version": "1.61.0",
+  "version": "1.74.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
   },
-  "description": "Markdown notes for each workspace, with checklists, #tags and [[links]]. Search, pin, and let the agent read and write them.",
+  "description": "Write notes, to-do lists and ideas. Search, pin and link them, and let the agent read and write them.",
   "icon": "icon.svg",
   "category": "productivity",
   "entry": {
@@ -182,8 +182,15 @@
               "updatedAt"
             ]
           },
+          "already": {
+            "type": "boolean",
+            "description": "It was there already, so nothing was added. undo is null then."
+          },
           "undo": {
-            "type": "object",
+            "type": [
+              "object",
+              "null"
+            ],
             "description": "How to take this change back: one of Notes' own actions and its input, with what it does in a line. Mini's bar offers it on the person's press.",
             "properties": {
               "action": {
@@ -196,6 +203,10 @@
                 "type": "string"
               }
             }
+          },
+          "message": {
+            "type": "string",
+            "description": "Where the note went, when a team's workspace or project is open: to your own notes, which only you see"
           }
         },
         "required": [
@@ -596,6 +607,10 @@
             "minLength": 1,
             "description": "The words after the box, exactly as written"
           },
+          "made": {
+            "type": "boolean",
+            "description": "The note was made for this to-do: with its last one taken out, it goes to Trash"
+          },
           "expectedWorkspace": {
             "type": "string",
             "description": "Reject the write if the active workspace has changed"
@@ -612,6 +627,26 @@
         "properties": {
           "removed": {
             "type": "boolean"
+          },
+          "undo": {
+            "type": "object",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "action",
+              "input",
+              "title"
+            ],
+            "description": "How to take this back: run this action with this input"
           }
         },
         "required": [
@@ -1172,6 +1207,63 @@
       }
     },
     {
+      "id": "notes.meeting.team.v1",
+      "title": "Find a team's shared notes of a meeting",
+      "description": "Says whether the workspace or project in front is a team's, whose members can share one note for an event on their calendar, and the id of that note once somebody has started it. Answers from what this device has of the team's notes, so one a teammate has just started may be missing. No word of the note but its open to-dos, and those only when asked for. The note opens with the view's params, like any other.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string",
+            "description": "The event's id, with @YYYY-MM-DD after it for one time of a repeating event"
+          },
+          "todos": {
+            "type": "boolean",
+            "description": "Also answer with the note's open to-dos, for the event's next steps"
+          }
+        },
+        "required": [
+          "key"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "team": {
+            "type": "boolean"
+          },
+          "noteId": {
+            "type": "string",
+            "description": "The shared note. Left out when there is none yet"
+          },
+          "todos": {
+            "type": "array",
+            "description": "Only when asked for: the first 20 open to-dos of that note, in the order written",
+            "items": {
+              "type": "object",
+              "properties": {
+                "text": {
+                  "type": "string"
+                },
+                "due": {
+                  "type": "string",
+                  "description": "The day the words name, as YYYY-MM-DD"
+                }
+              },
+              "required": [
+                "text"
+              ]
+            }
+          }
+        },
+        "required": [
+          "team"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
       "id": "notes.meeting.add.v1",
       "title": "Add something to bring up in a meeting",
       "description": "Puts one line on an event's To bring up list. It goes under that heading in the event's own note, or waits until Take notes makes the note: no note is made early. The same line for the same event is added once. The list is this person's own, on this device, and lines still waiting are dropped a month after the event.",
@@ -1373,6 +1465,10 @@
                 },
                 "text": {
                   "type": "string"
+                },
+                "said": {
+                  "type": "string",
+                  "description": "The same, with a date at its end in words: Pay the deposit, due 25 Dec"
                 },
                 "line": {
                   "type": "number",
@@ -2431,6 +2527,10 @@
             "type": "integer",
             "minimum": 0,
             "description": "Leave the note alone if it changed after this time (an undo's guard)"
+          },
+          "expectedMark": {
+            "type": "string",
+            "description": "With expectedUpdatedAt: a note whose text has this mark is still as the change left it, whatever was changed and taken back since"
           }
         },
         "required": [
@@ -2620,8 +2720,8 @@
     },
     {
       "id": "notes.launcher.search.v1",
-      "title": "Search notes in the launcher",
-      "description": "Your notes as a screen of Mini's launcher: recent ones, or the ones that match. To read notes, use notes.search.v1.",
+      "title": "Search notes in the command bar",
+      "description": "Your notes as a screen of Mini's command bar: recent ones, or the ones that match. To read notes, use notes.search.v1.",
       "input": {
         "type": "object",
         "properties": {
@@ -2671,6 +2771,10 @@
           "title": {
             "type": "string",
             "description": "What the page, chat or document is called"
+          },
+          "code": {
+            "type": "boolean",
+            "description": "With path, for a file of code: each note also says which lines of it the note names (code: line, to), with the code it keeps of them"
           }
         }
       },
@@ -2689,7 +2793,7 @@
             "items": {
               "type": "object"
             },
-            "description": "Only the sections that hold something: an id, a title, how many notes belong (total) and the most recently edited of them (notes: id, title, kind, a short snippet). Only when the Reader app itself asks about a document, each note also has quotes: the words it quotes from that document, their page, and up to 300 characters written beside them"
+            "description": "Only the sections that hold something: an id, a title, how many notes belong (total) and the most recently edited of them (notes: id, title, kind, a short snippet, and code when it was asked for). Only when the Reader app itself asks about a document, each note also has quotes: the words it quotes from that document, their page, and up to 300 characters written beside them"
           }
         },
         "required": [
@@ -2729,6 +2833,76 @@
       "handler": "worker"
     },
     {
+      "id": "notes.linked.items.v1",
+      "title": "Name notes for a link",
+      "description": "For links between items of different apps: what the notes with these keys are called, or which notes a few words of a title find. Only titles, never the text; notes in Trash are left out. Only Mini's own linking asks this. To find out more, use notes.get.v1.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "keys": {
+            "type": "array",
+            "maxItems": 100,
+            "items": {
+              "type": "string",
+              "maxLength": 120
+            },
+            "description": "The items to name, by their keys. One that is gone, or that the caller may not see, is left out of the answer."
+          },
+          "query": {
+            "type": "string",
+            "maxLength": 200,
+            "description": "In place of keys: words of the item's name."
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 20,
+            "description": "With query: the most to answer. 8 when left out."
+          },
+          "unattended": {
+            "type": "boolean",
+            "description": "Filled in by the Agent for a run that nobody is in. Leave it out."
+          }
+        },
+        "additionalProperties": false
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "kind": {
+                  "type": "string"
+                },
+                "detail": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "key",
+                "title",
+                "kind"
+              ]
+            }
+          }
+        },
+        "required": [
+          "items"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
       "id": "notes.beside.find.v1",
       "title": "Find the note beside a page or PDF",
       "description": "For the Browser and the Reader, when a person takes notes beside what they read: which pages or PDFs have a note chosen for them and, with key, that one's note. Any other app and an agent hear that none is chosen.",
@@ -2748,6 +2922,28 @@
             "type": "array",
             "items": {
               "type": "string"
+            }
+          },
+          "tables": {
+            "type": "array",
+            "description": "The pages or PDFs with a row in a reading table. Left out while reading tables are off",
+            "items": {
+              "type": "string"
+            }
+          },
+          "table": {
+            "type": "object",
+            "description": "The reading table with a row for key: its note's id, its title and, when other people read it, the name of the team or project",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              },
+              "team": {
+                "type": "string"
+              }
             }
           },
           "note": {
@@ -3167,9 +3363,127 @@
       }
     },
     {
+      "id": "notes.highlights.check.v1",
+      "title": "Check highlights before importing",
+      "description": "Says which highlights of the given books and pages are in notes here already, by short marks that Notes' import window works out. Changes nothing.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "works": {
+            "type": "array",
+            "maxItems": 50000,
+            "description": "Each book or page by its mark, with the marks of its highlights",
+            "items": {
+              "type": "object"
+            }
+          },
+          "expectedWorkspace": {
+            "type": "string",
+            "description": "Reject the read if the active workspace has changed"
+          }
+        },
+        "required": [
+          "works"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "works": {
+            "type": "array",
+            "description": "The books and pages that have a note here: the note, and the marks of the highlights it was given"
+          }
+        },
+        "required": [
+          "works"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker",
+      "timeoutMs": 120000
+    },
+    {
+      "id": "notes.highlights.add.v1",
+      "title": "Add imported highlights",
+      "description": "Adds highlights read from a Kindle, Readwise, Instapaper or Hypothesis file, as Notes' import window prepares them: one note for each book or page. A book with a note here gets its new highlights at the end of that note; what is here already is left out, and nothing the person wrote is changed. Taken back as a whole with notes.import.undo.v1. To save a quote yourself, use notes.append.v1 or notes.create.v1.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "works": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 100,
+            "description": "Each book or page: its mark, what a new note begins with, and its highlights with their source lines",
+            "items": {
+              "type": "object"
+            }
+          },
+          "from": {
+            "type": "string",
+            "enum": [
+              "kindle",
+              "readwise",
+              "instapaper",
+              "hypothesis",
+              "files"
+            ],
+            "description": "The tool they come from"
+          },
+          "import": {
+            "type": "string",
+            "description": "The import these belong to, from the first call's answer"
+          },
+          "expectedWorkspace": {
+            "type": "string",
+            "description": "Reject the write if the active workspace has changed"
+          }
+        },
+        "required": [
+          "works",
+          "from"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "import": {
+            "type": "string",
+            "description": "The import's id"
+          },
+          "added": {
+            "type": "integer",
+            "description": "Highlights added"
+          },
+          "here": {
+            "type": "integer",
+            "description": "Highlights left out because they are here already"
+          },
+          "made": {
+            "type": "integer",
+            "description": "New notes"
+          },
+          "grown": {
+            "type": "integer",
+            "description": "Notes that got more highlights"
+          }
+        },
+        "required": [
+          "import",
+          "added",
+          "here"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "preview": {
+        "kind": "text",
+        "template": "Adds these highlights, a note for each book. Nothing you wrote is changed"
+      }
+    },
+    {
       "id": "notes.import.undo.v1",
       "title": "Take back the last import",
-      "description": "Moves the notes the last import added to Trash, where they can be restored. Notes changed since the import stay.",
+      "description": "Moves the notes the last import added to Trash, where they can be restored, and takes highlights it put into other notes out again. Notes changed since the import stay.",
       "input": {
         "type": "object",
         "properties": {
@@ -4028,7 +4342,7 @@
         "kinPage": "$.kinPage",
         "kind": "$.kind"
       },
-      "result": { "view": "main", "params": { "noteId": "$.id" } }
+      "result": { "view": "main", "params": { "noteId": "$.id", "made": "app" } }
     }
   ],
   "capabilities": [
@@ -4038,7 +4352,7 @@
     },
     {
       "id": "model",
-      "reason": "Labs, off unless you turn it on: Ask your notes (your question and the lines of your notes that may answer it go to the model you chose in Settings › Models, only when you press Ask) and Reword what you choose (the words you chose in a note, and how to change them, go to the same model, only when you pick a way)"
+      "reason": "Labs, off unless you turn it on: Ask your notes (your question and the lines of your notes that may answer it go to the model you chose in Settings › Agent › Models, only when you press Ask) and Reword what you choose (the words you chose in a note, and how to change them, go to the same model, only when you pick a way)"
     },
     {
       "id": "storage.kv",
@@ -4060,12 +4374,18 @@
     },
     {
       "id": "actions.invoke",
-      "reason": "Show what your other apps keep beside your notes, in the sources list and in Kept about this. Read only, and nothing is copied into a note until you press it in Your sources or in the sources list. Ask Reader for the authors and year of the PDFs a note quotes, when you open its reference list. Run a recipe or notebook note in Recipes or Moldable, only when you press Run, and schedule a recipe note in Recipes, only when you press Schedule. Read your board's tasks, people and fields when you open Add to Board from a note, and add its to-dos and decisions there only when you press Add or Make this a task. Ask Board which of its tasks the note you have open is on, to show them under the note and beside its to-dos, and move a task you ticked in the note to the board's last column, or back, only when you press for it. Ask Canvas which of your boards the note is on, to show that under the note too. Publish a note as a page in your organisation, or take it down, only when you press Publish or Take down. Keep a picture you add to a note in your Pictures folder with Files, and show it in the note. Ask Terminal whether it can open a note's commands as steps, to offer it in the note's menu",
+      "reason": "Show what your other apps keep beside your notes, in the sources list and in Kept about this. Read only, and nothing is copied into a note until you press it in Your sources or in the sources list. Ask Reader for the authors and year of the PDFs a note quotes, when you open its reference list, and for passages in your PDFs that share words with a sentence, when you press Find support for this. Ask the Agent whether the note you have open is a report it wrote, and for its facts as they are now, only when you press Update facts. Open a note's web pages in the Browser as one tab group, only when you press Open. Ask Articles which of those pages it has a copy of when you open Sources in this note, and keep a copy or read a page again to look for your quotes, only when you press for it: the page's address and the quotes go there. Run a recipe or notebook note in Recipes or Moldable, only when you press Run, and schedule a recipe note in Recipes, only when you press Schedule. Read your board's tasks, people and fields when you open Add to Board from a note, and add its to-dos and decisions there only when you press Add or Make this a task. Ask Board which of its tasks the note you have open is on, to show them under the note and beside its to-dos, and move a task you ticked in the note to the board's last column, or back, only when you press for it. Ask Canvas which of your boards the note is on, to show that under the note too. Publish a note as a page in your organisation, or take it down, only when you press Publish or Take down. Keep a picture you add to a note in your Pictures folder with Files, and show it in the note. Ask Terminal whether it can open a note's commands as steps, to offer it in the note's menu",
       "actions": [
         "*.kept.list.v1",
         "*.kept.about.v1",
         "*.kept.item.v1",
         "reader.cite.details.v1",
+        "reader.passages.find.v1",
+        "agent.report.facts.v1",
+        "browser.tabs.sources.v1",
+        "articles.copies.list.v1",
+        "articles.copies.keep.v1",
+        "articles.copies.check.v1",
         "recipes.note.run.v1",
         "recipes.note.stop.v1",
         "recipes.note.runs.v1",
@@ -4084,7 +4404,8 @@
         "files.picture.read.v1",
         "teamboard.work.tasks.v1",
         "canvas.copies.where.v1",
-        "terminal.steps.ready.v1"
+        "terminal.steps.ready.v1",
+        "editor.code.look.v1"
       ]
     }
   ],
@@ -4093,14 +4414,14 @@
       "key": "labsToday",
       "type": "boolean",
       "title": "Labs: A note for today",
-      "description": "Adds Today to the notes list: it opens a note titled with today's date, made the first time you press it. To-dos left open in your last daily note can be brought over in one press, with Undo, and arrows walk between the days. For notes on this device, not shared ones. Off by default; also in Settings › Labs.",
+      "description": "Adds Today to the notes list: it opens a note titled with today's date, made the first time you press it. To-dos left open in your last daily note can be brought over in one press, with Undo, and arrows walk between the days. For notes on this device, not shared ones. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsTeamToday",
       "type": "boolean",
       "title": "Labs: A team note for today",
-      "description": "Adds Today to the notes of a team or project: everyone who presses it lands in the same note, titled with the date. Write my line puts your name at the end, ready to type after, and arrows walk between the days. It also says how many to-dos the last daily note left open. Off by default; also in Settings › Labs.",
+      "description": "Adds Today to the notes of a team or project: everyone who presses it lands in the same note, titled with the date. Write my line puts your name at the end, ready to type after, and arrows walk between the days. It also says how many to-dos the last daily note left open. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
@@ -4117,196 +4438,203 @@
       "key": "labsQuickInsert",
       "type": "boolean",
       "title": "Labs: Type / to add",
-      "description": "Type / at the start of a line or after a space for a small menu that adds a heading, a to-do, a list, a table, today's date and more, with no marks to remember. Type [[ to link to another note by its title. Cells pasted from a spreadsheet become a table, and a web address pasted over chosen words makes them a link; Undo takes either back to the plain text. Off by default; also in Settings › Labs.",
+      "description": "Type / at the start of a line or after a space for a small menu that adds a heading, a to-do, a list, a table, today's date and more, with no marks to remember. Type [[ to link to another note by its title. Cells pasted from a spreadsheet become a table, and a web address pasted over chosen words makes them a link; Undo takes either back to the plain text. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsOutline",
       "type": "boolean",
       "title": "Labs: Outline of a long note",
-      "description": "A note with three or more headings gets an outline beside its text, or behind one button where there is no room. It marks the heading you are under as you scroll or write, shows how many to-dos are done under each, and takes you to a heading when you press it. Off by default; also in Settings › Labs.",
+      "description": "A note with three or more headings gets an outline beside its text, or behind one button where there is no room. It marks the heading you are under as you scroll or write, shows how many to-dos are done under each, and takes you to a heading when you press it. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsFindInNote",
       "type": "boolean",
       "title": "Labs: Find and replace in a note",
-      "description": "Press Cmd+F (Ctrl+F on Windows and Linux) in an open note, or choose Find in this note in its More menu, for a bar that marks every match in the text and counts them. Enter goes to the next one, and Replace changes one or all of them, with one Undo to take it back. Off by default; also in Settings › Labs.",
+      "description": "Press Cmd+F (Ctrl+F on Windows and Linux) in an open note, or choose Find in this note in its More menu, for a bar that marks every match in the text and counts them. Enter goes to the next one, and Replace changes one or all of them, with one Undo to take it back. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsTodos",
       "type": "boolean",
       "title": "Labs: To-dos in one place",
-      "description": "Adds To-dos to the notes list: every open checkbox from all your notes on one page, grouped by the date in the line. Tick one there and it is ticked in its note, with Undo for a few seconds; press its words to open the note at that line. Off by default; also in Settings › Labs.",
+      "description": "Adds To-dos to the notes list: every open checkbox from all your notes on one page, grouped by the date in the line. Tick one there and it is ticked in its note, with Undo for a few seconds; press its words to open the note at that line. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsRelated",
       "type": "boolean",
       "title": "Labs: Notes that belong together",
-      "description": "Under the open note, shows up to three other notes that share its unusual words or tags and are not linked to it yet, each with what they share. Press one to open it, or Link to add it at the end of the note, with Undo. Worked out on this device; nothing shows when nothing clearly belongs. Off by default; also in Settings › Labs.",
+      "description": "Under the open note, shows up to three other notes that share its unusual words or tags and are not linked to it yet, each with what they share. Press one to open it, or Link to add it at the end of the note, with Undo. Worked out on this device; nothing shows when nothing clearly belongs. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsFollowUp",
       "type": "boolean",
       "title": "Labs: A follow-up from meeting notes",
-      "description": "Adds Write a follow-up to a note's More menu: a message ready to copy, made on this device from the note's own lines. It gathers what was decided, open to-dos under the people they name, and open questions. Change the words, choose which lines go in, then copy it or save it as a new note. Nothing is sent. Off by default; also in Settings › Labs.",
+      "description": "Adds Write a follow-up to a note's More menu: a message ready to copy, made on this device from the note's own lines. It gathers what was decided, open to-dos under the people they name, and open questions. Change the words, choose which lines go in, then copy it or save it as a new note. Nothing is sent. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsConnections",
       "type": "boolean",
       "title": "Labs: How your notes connect",
-      "description": "Adds Connections to the notes list, and Show connections to a note's More menu. One note is in the middle, with the notes that link to it and the notes it links to on either side, each with the sentence the link is in. To tidy lists links that lead nowhere, notes with the same title, and notes on their own that belong with another, each with a fix in one press and Undo. After you change a title, it offers to update the links to the old one. Rest on a link in Preview, or press Space on it, to read the note it leads to in a small card without leaving yours; while writing, Alt+Enter (⌥Enter on a Mac) does the same for the link at the caret. Worked out on this device. Off by default; also in Settings › Labs.",
+      "description": "Adds Connections to the notes list once a note links to another, and Show connections to a note's More menu. One note is in the middle, with the notes that link to it and the notes it links to on either side, each with the sentence the link is in. To tidy lists links that lead nowhere, notes with the same title, and notes on their own that belong with another, each with a fix in one press and Undo. After you change a title, it offers to update the links to the old one. Rest on a link in Preview, or press Space on it, to read the note it leads to in a small card without leaving yours; while writing, Alt+Enter (⌥Enter on a Mac) does the same for the link at the caret. Worked out on this device. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsNoteTables",
       "type": "boolean",
       "title": "Labs: Tables that are easy to fill in",
-      "description": "With the caret in a table, a small bar beside it adds a row or a column, lines up the columns, or deletes what you are in. Tab and Shift+Tab move between the cells, and Tab in the last one adds a row. Undo takes back each step. Escape puts the bar away and gives Tab its usual meaning back. Off by default; also in Settings › Labs.",
+      "description": "With the caret in a table, a small bar beside it adds a row or a column, lines up the columns, or deletes what you are in. Tab and Shift+Tab move between the cells, and Tab in the last one adds a row. Undo takes back each step. Escape puts the bar away and gives Tab its usual meaning back. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsTableAsk",
       "type": "boolean",
       "title": "Labs: Ask a table in a note",
-      "description": "In Preview, press a heading of a table to sort it, and read what each column of numbers adds up to under it. Ask about this table takes a question in plain words, such as cost for each person; the answer opens under the table, worked out on this device from the table's own cells. Keep this answer in the note writes it under the table as a sentence and a small table, with Undo. Nothing else changes the note, and no model is called. Off by default; also in Settings › Labs.",
+      "description": "In Preview, press a heading of a table to sort it, and read what each column of numbers adds up to under it. Ask about this table takes a question in plain words, such as cost for each person; the answer opens under the table, worked out on this device from the table's own cells. Keep this answer in the note writes it under the table as a sentence and a small table, with Undo. Nothing else changes the note, and no model is called. Off by default; also in Settings › Advanced › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsReadingTable",
+      "type": "boolean",
+      "title": "Labs: Compare papers and pages in a table",
+      "description": "Makes a note with a row for each PDF or page and a column for each question, such as Method or Limits. Start one from the Reader's start screen, a Browser collection or Sources in this note. While you read, select words, choose “Add to” with the table's name, then the column. The answer goes in the cell, and your words stay under the table with their source: the number in the cell opens them where you found them. In Preview an empty cell says so, and a press opens the paper to fill it. Save the table as CSV when you need it elsewhere. No model is asked. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsPrint",
       "type": "boolean",
       "title": "Labs: Print a note",
-      "description": "Adds “Print or save as PDF” to an open note's More menu, and Ctrl or Cmd+P. The note is laid out for paper: black on white in dark mode too, its first line as the heading, checkboxes you can tick by hand, tables that repeat their heading on each page, and page numbers where the print window can draw them. Your computer's own print window opens, where a PDF is one of the choices. Where it can't open, the note is saved as a web page to print from a browser. Nothing leaves this device. Off by default; also in Settings › Labs.",
+      "description": "Adds “Print or save as PDF” to an open note's More menu, and Ctrl or Cmd+P. The note is laid out for paper: black on white in dark mode too, its first line as the heading, checkboxes you can tick by hand, tables that repeat their heading on each page, and page numbers where the print window can draw them. Your computer's own print window opens, where a PDF is one of the choices. Where it can't open, the note is saved as a web page to print from a browser. Nothing leaves this device. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsAsk",
       "type": "boolean",
       "title": "Labs: Ask your notes",
-      "description": "Type a question in the search box and press Ask your notes, or Cmd+Enter (Ctrl+Enter on Windows and Linux). The answer is made only from your own notes, and every sentence shows the line it came from; press a line to open its note there. When your notes don't say, it says so. Your question and the lines that may answer it go to the model you chose in Settings › Models, only when you ask. Off by default; also in Settings › Labs.",
+      "description": "Type a question in the search box and press Ask your notes, or Cmd+Enter (Ctrl+Enter on Windows and Linux). When no note has the words, Enter alone asks too. The answer is made only from your own notes, and every sentence shows the line it came from; press a line to open its note there. When your notes don't say, it says so. Your question and the lines that may answer it go to the model you chose in Settings › Agent › Models, only when you ask. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsTemplates",
       "type": "boolean",
       "title": "Labs: Your own templates",
-      "description": "Choose Make a template… in a note's More menu. Mini marks what changes each time, by comparing it with your other notes laid out the same way, and you press any words to change that. Start a new note from one with today's date filled in, and press Tab to go from blank to blank. In a team's workspace or project you can share one, and everyone there finds it under Your team's; a copy of it can be yours. Worked out on this device, where your templates stay until you share one. Off by default; also in Settings › Labs.",
+      "description": "Choose Make a template… in a note's More menu. Mini marks what changes each time, by comparing it with your other notes laid out the same way, and you press any words to change that. Start a new note from one with today's date filled in, and press Tab to go from blank to blank. In a team's workspace or project you can share one, and everyone there finds it under Your team's; a copy of it can be yours. Worked out on this device, where your templates stay until you share one. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsKeptLists",
       "type": "boolean",
       "title": "Labs: Lists you keep",
-      "description": "While a search, a tag, a kind or a quick filter is on, Keep this list keeps it under a name in the list of sources, with how many notes it finds. Also tagged… asks for a second tag. In a list for a tag, New note starts with that tag. When Tidy your tags gives a tag another name, your lists follow. Lists are kept on this device. Off by default; also in Settings › Labs.",
+      "description": "While a search, a tag, a kind or a quick filter is on, Keep this list keeps it under a name in the list of sources, with how many notes it finds. Also tagged… asks for a second tag. In a list for a tag, New note starts with that tag. When Tidy your tags gives a tag another name, your lists follow. Lists are kept on this device. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsPictures",
       "type": "boolean",
       "title": "Labs: Pictures in notes",
-      "description": "Paste or drop a picture into a note and it shows there. The picture is kept in your Pictures folder, and the note holds one short line that names it, so the note stays plain text. Press a picture to see it large. Pictures come along when you import notes from another app. Pictures on the web stay links, and nothing is fetched from there. Off by default; also in Settings › Labs.",
+      "description": "Paste or drop a picture into a note and it shows there. The picture is kept in your Pictures folder, and the note holds one short line that names it, so the note stays plain text. Press a picture to see it large. Pictures come along when you import notes from another app. Pictures on the web stay links, and nothing is fetched from there. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsPickNotes",
       "type": "boolean",
       "title": "Labs: Pick several notes",
-      "description": "Pick several notes in the list with the tick box on a row, with ⌘ or Ctrl, or with Shift, then pin them, add or take off a tag, join them into one note, save them as Markdown files or move them to Trash together. One Undo takes the whole job back. Off by default; also in Settings › Labs.",
+      "description": "Pick several notes in the list with the tick box on a row, with ⌘ or Ctrl, or with Shift, then pin them, add or take off a tag, join them into one note, save them as Markdown files or move them to Trash together. One Undo takes the whole job back. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsTags",
       "type": "boolean",
       "title": "Labs: Tidy your tags",
-      "description": "Adds Tags to the notes list: every tag you use, how many notes have it, and tags that are nearly the same. Rename a tag everywhere, join two into one, or take one off all its notes, after seeing the lines that change, with one Undo. Off by default; also in Settings › Labs.",
+      "description": "Adds Tags to the notes list: every tag you use, how many notes have it, and tags that are nearly the same. Rename a tag everywhere, join two into one, or take one off all its notes, after seeing the lines that change, with one Undo. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsNoteParts",
       "type": "boolean",
       "title": "Labs: Move and split parts of a note",
-      "description": "Adds \"Arrange the parts…\" to the More menu of a note with headings. Move a part up or down with everything under it, make a part its own note with a link left in its place, or copy it. In Preview, a heading folds what is under it. One Undo takes back each step. Off by default; also in Settings › Labs.",
+      "description": "Adds \"Arrange the parts…\" to the More menu of a note with headings. Move a part up or down with everything under it, make a part its own note with a link left in its place, or copy it. In Preview, a heading folds what is under it. One Undo takes back each step. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsFormat",
       "type": "boolean",
       "title": "Labs: Format the words you choose",
-      "description": "Choose some words in an open note and a small bar beside them offers bold, italic, strikethrough, code, a link, a heading, a list or to-dos. The usual keys work too: Cmd+B, Cmd+I and Cmd+Shift+X, with Ctrl on Windows and Linux. Cmd+U makes a link, since Cmd+K searches Mini. Pressing one again takes it off, and Undo works as always. Off by default; also in Settings › Labs.",
+      "description": "Choose some words in an open note and a small bar beside them offers bold, italic, strikethrough, code, a link, a heading, a list or to-dos. The usual keys work too: Cmd+B, Cmd+I and Cmd+Shift+X, with Ctrl on Windows and Linux. Cmd+U makes a link, since Cmd+K searches Mini. Pressing one again takes it off, and Undo works as always. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsReword",
       "type": "boolean",
       "title": "Labs: Reword what you choose",
-      "description": "Choose some words in an open note and press Reword, or Cmd+J (Ctrl+J on Windows and Linux). Pick Fix spelling and grammar, Shorter, Clearer, More formal, Friendlier or As a list, or say how in your own words. You see the change word by word in its place, and nothing in the note changes until you take it. Links, ticks and code are kept, and a number, date or name that is gone or new is pointed out. Only the words you chose go to the model you chose in Settings › Models, once you pick. Off by default; also in Settings › Labs.",
+      "description": "Choose some words in an open note and press Reword, or Cmd+J (Ctrl+J on Windows and Linux). Pick Fix spelling and grammar, Shorter, Clearer, More formal, Friendlier or As a list, or say how in your own words. You see the change word by word in its place, and nothing in the note changes until you take it. Links, ticks and code are kept, and a number, date or name that is gone or new is pointed out. Only the words you chose go to the model you chose in Settings › Agent › Models, once you pick. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsNoteComments",
       "type": "boolean",
       "title": "Labs: Comments on the text",
-      "description": "In a team's shared note, choose some words and leave a comment on them. Teammates see the words softly marked and the comments beside the note, where they can reply, name each other with @, and resolve. You can also suggest a change: write other words for the ones you chose, and a teammate accepts them into the note or declines, and you hear which. A teammate you name is told in their inbox, and pressing it leads to the comment. A comment stays with its words while the text around them changes, and is kept with the words it was about when they are removed. Your own notes have none. Off by default; also in Settings › Labs.",
+      "description": "In a team's shared note, choose some words and leave a comment on them. Teammates see the words softly marked and the comments beside the note, where they can reply, name each other with @, and resolve. You can also suggest a change: write other words for the ones you chose, and a teammate accepts them into the note or declines, and you hear which. A teammate you name is told in their inbox, and pressing it leads to the comment. A comment stays with its words while the text around them changes, and is kept with the words it was about when they are removed. Your own notes have none. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsNoteReads",
       "type": "boolean",
       "title": "Labs: Ask people to read this",
-      "description": "In a team's shared note, choose Ask people to read this… in More, pick teammates and, if you like, a day. Each gets one message in their inbox, sees a small mark in the Notes list and one line over the note, and presses I've read it. Everyone on the note can see who has read it and who has not. If the text really changes afterwards, they show as having read an earlier version, and nobody is reminded. They need this switch on too. Off by default; also in Settings › Labs.",
+      "description": "In a team's shared note, choose Ask people to read this… in More, pick teammates and, if you like, a day. Each gets one message in their inbox, sees a small mark in the Notes list and one line over the note, and presses I've read it. Everyone on the note can see who has read it and who has not. If the text really changes afterwards, they show as having read an earlier version, and nobody is reminded. They need this switch on too. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsTodoWho",
       "type": "boolean",
       "title": "Labs: Give a to-do to a teammate",
-      "description": "In a team's shared note, type @ in a to-do and pick who does it. That person gets one message in their inbox when the note is saved, and pressing its link leads to the to-do. You are never told of your own, and pasted words tell nobody. Preview shows a small face by the name, and a line over the note says how many open to-dos are yours. The name is plain text in the note, so every app reads it. Your own notes have none. Off by default; also in Settings › Labs.",
+      "description": "In a team's shared note, type @ in a to-do and pick who does it. That person gets one message in their inbox when the note is saved, and pressing its link leads to the to-do. You are never told of your own, and pasted words tell nobody. Preview shows a small face by the name, and a line over the note says how many open to-dos are yours. The name is plain text in the note, so every app reads it. Your own notes have none. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsLiveWindow",
       "type": "boolean",
       "title": "Labs: Live windows",
-      "description": "A Creative session's link on a line of its own in a note's preview becomes a small window on the session: its lanes filling up, new cards arriving as people write them, who is there, and Hop in to open it beside the note. Creative's Live windows switch must be on too. The note's text never changes. Off by default; also in Settings › Labs.",
+      "description": "A Creative session's link on a line of its own in a note's preview becomes a small window on the session: its lanes filling up, new cards arriving as people write them, who is there, and Hop in to open it beside the note. Creative's Live windows switch must be on too. The note's text never changes. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsLiveMarks",
       "type": "boolean",
       "title": "Labs: Text that looks like what it means",
-      "description": "While you write a note, headings stand out, bold looks bold, links and tags take their colours, ticked to-dos fade, and the marks around them step back. The note stays plain text, letters keep their place, and Preview is the same as before. Off by default; also in Settings › Labs.",
+      "description": "While you write a note, headings stand out, bold looks bold, links and tags take their colours, ticked to-dos fade, and the marks around them step back. The note stays plain text, letters keep their place, and Preview is the same as before. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsBringBack",
       "type": "boolean",
       "title": "Labs: Bring a note back later",
-      "description": "Adds “Bring back…” to a note's More menu. Say tomorrow, next week or any day, and a few words on why if you like. That day the note stands at the top of the notes list until you press Done or choose another day. Nothing pops up and nothing leaves this device. Off by default; also in Settings › Labs.",
+      "description": "Adds “Bring back…” to a note's More menu. Say tomorrow, next week or any day, and a few words on why if you like. That day the note stands at the top of the notes list until you press Done or choose another day. Nothing pops up and nothing leaves this device. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsMoveWords",
       "type": "boolean",
       "title": "Labs: Move words to another note",
-      "description": "Choose some lines in a note, then “Move to another note…” in the menu or by its key. Type to find the note, pick the heading to put them under or the end, and see how it will read. The words leave here and arrive there in one step, and one Undo puts both notes back. Off by default; also in Settings › Labs.",
+      "description": "Choose some lines in a note, then “Move to another note…” in the menu or by its key. Type to find the note, pick the heading to put them under or the end, and see how it will read. The words leave here and arrive there in one step, and one Undo puts both notes back. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsCards",
       "type": "boolean",
       "title": "Labs: See your notes as cards",
-      "description": "Adds a Cards view to the notes list. It lays your notes out as cards with their first lines, open to-dos and first picture, pinned ones first, grouped by day, tag or kind. Filters and search work as in the list. Press a card to open the note, and Back returns you to the same place. Off by default; also in Settings › Labs.",
+      "description": "Adds a Cards view to the notes list. It lays your notes out as cards with their first lines, open to-dos and first picture, pinned ones first, grouped by day, tag or kind. Filters and search work as in the list. Press a card to open the note, and Back returns you to the same place. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsGoThrough",
       "type": "boolean",
       "title": "Labs: Go through a checklist",
-      "description": "Adds “Go through this list…” to a note with three or more to-dos. The list opens one step at a time, large, with what comes next in view. Press Done, Skip or Something's wrong, with a few words if you like, by mouse or by key. Leave when you want and go on at the same step later. At the end the result is written into a note of its own with the date, or under the list, and the list stays unticked for next time. A step that went wrong says so the next time you come to it. Where you are is kept on this device. Off by default; also in Settings › Labs.",
+      "description": "Adds “Go through this list…” to a note with three or more to-dos. The list opens one step at a time, large, with what comes next in view. Press Done, Skip or Something's wrong, with a few words if you like, by mouse or by key. Leave when you want and go on at the same step later. At the end the result is written into a note of its own with the date, or under the list, and the list stays unticked for next time. A step that went wrong says so the next time you come to it. Where you are is kept on this device. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     }
   ],
@@ -4320,6 +4648,10 @@
       "id": "page.links",
       "version": "1.0.0",
       "features": []
+    },
+    {
+      "id": "linked.items",
+      "version": "1.0.0"
     }
   ],
   "consumes": [

@@ -181,7 +181,7 @@ it("checks an unconfirmed pilot start without sending it again or discarding the
   }
 });
 
-it("retires the pilot form synchronously on Cancel and resets it when the organization changes", async () => {
+it("retires the pilot form synchronously on Cancel and resets it when the organisation changes", async () => {
   const root = document.body.appendChild(document.createElement("div"));
   setAccount("fixture");
   request.mockImplementation(async (_account, method, route) => {

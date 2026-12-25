@@ -62,10 +62,10 @@ describe("springAnimator", () => {
     const a = springAnimator([0], SPRINGS.glide, () => {}, { raf: c.raf, caf: c.caf, reduced: () => false });
     a.to([100]);
     c.run(6);
-    const before = a.values[0]!;
+    const before = a.values[0];
     a.to([200]);
     c.frame();
-    expect(a.values[0]!).toBeGreaterThan(before); // still moving forward, not restarted from rest
+    expect(a.values[0]).toBeGreaterThan(before); // still moving forward, not restarted from rest
   });
   it("jumps to the target with reduced motion, drawing once", () => {
     const c = clock();

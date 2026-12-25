@@ -63,7 +63,7 @@ describe("Undo kept past leaving the page", () => {
     expect(one(".mini-fail-title", card).textContent).toBe("Fixed");
     expect([...card.querySelectorAll(".mini-fail-diff li")].map((li) => li.textContent))
       .toEqual(["− Agent tasks: claude-sonnet-4-5 (Anthropic)", "+ Agent tasks: gpt-5 (OpenAI)"]);
-    expect(one(".mini-fix-horizon", card).textContent).toMatch(/^You ran this fix earlier\. Mini kept its Undo on this device until \d\d:\d\d\.$/);
+    expect(one(".mini-fix-horizon", card).textContent).toMatch(/^You ran this fix earlier\. Mini kept its Undo on this device until \d{1,2}:\d\d(?:\s[AP]M)?\.$/);
 
     await act(async () => { button("Undo").click(); });
     await settle();

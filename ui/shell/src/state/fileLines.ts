@@ -5,6 +5,7 @@
 //
 // Files answers for a whole folder at once and cannot be stopped half-way, so each folder at the top is asked for by itself:
 // lines come as their folder is done, and nothing more is asked once the person types on (`live`) or the time is up.
+import * as MINI from "@mini/types/appIds";
 import type { ActionInfo, Context, InvokeRequest, InvokeResponse } from "@mini/types";
 import type { CrossHit } from "./crossSearch";
 
@@ -74,11 +75,14 @@ export interface LineGroup { of: "file" | "note"; ref: string; name: string; lin
 /** A row's text begins this far before the match, when the match would else be out of sight. */
 const SIGHT = 44, BEFORE = 18, SHOWN = 220, WHOLE = 4000;
 
+/** `at`, or the place before it when it stands inside one letter that takes two (a picture letter). */
+const between = (s: string, at: number): number => (/[\uD800-\uDBFF]/.test(s.charAt(at - 1)) && /[\uDC00-\uDFFF]/.test(s.charAt(at)) ? at - 1 : at);
+
 /** `line` as a row shows it, its match in sight. */
 export function shownLine(line: string, matches: readonly [number, number][]): Pick<FoundLine, "text" | "marks"> {
   const indent = line.length - line.trimStart().length, first = matches[0] ?? [indent, indent];
-  const from = Math.max(indent, first[1] - indent > SIGHT ? first[0] - BEFORE : indent), lead = from > indent ? "…" : "";
-  const end = Math.min(line.trimEnd().length, from + SHOWN);
+  const from = Math.max(indent, first[1] - indent > SIGHT ? between(line, first[0] - BEFORE) : indent), lead = from > indent ? "…" : "";
+  const end = between(line, Math.min(line.trimEnd().length, from + SHOWN));
   return {
     text: `${lead}${line.slice(from, end)}${end < line.trimEnd().length ? "…" : ""}`,
     marks: matches.filter(([s, e]) => s >= from && e <= end).map(([s, e]) => [s - from + lead.length, e - from + lead.length]),
@@ -102,7 +106,7 @@ export function linesIn(text: string, phrase: string, max: number): { lines: Fou
 // ---------------------------------------------------------------- looking
 
 const LIST = "files.list.v1", SEARCH = "files.search.v1", READ = "files.read.v1", NOTES = "notes.search.v1";
-export const LINES_FILES_APP = "dev.mini.files";
+export const LINES_FILES_APP = MINI.files;
 /** Never worth looking in: what tools make or fetch. The Editor leaves the same folders out of its file list. Named by hand, one is looked in. */
 const MADE: ReadonlySet<string> = new Set(["node_modules", "target", "dist", "build", "__pycache__"]);
 /** How long one search may take in all. */

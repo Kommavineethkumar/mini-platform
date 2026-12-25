@@ -37,7 +37,7 @@ export function tileApps(): TileApp[] {
     if (a.enabled === false) continue;
     const views = a.manifest.views.filter((v) => withPane(v.slots ?? ["pane"]));
     if (!views.length) continue;
-    const view = views.find((v) => v.id === "main") ?? views[0]!;
+    const view = views.find((v) => v.id === "main") ?? views[0];
     out.push({ id: a.id, name: a.manifest.name, view: view.id });
   }
   return out;
@@ -150,7 +150,7 @@ export function arrangeIntent(p: TilePlan): boolean {
     icon: "columns",
     ...(withUndo ? { action: "Undo", onAction: () => { if (tileDone.peek() === done) undoIntent(); } } : {}),
   });
-  announce(`Arranged for ${p.text}. ${p.because}${withUndo ? " Undo arrangement is in the palette for 10 minutes." : ""}`);
+  announce(`Arranged for ${p.text}. ${p.because}${withUndo ? " Undo arrangement is in the command bar for 10 minutes." : ""}`);
   return true;
 }
 

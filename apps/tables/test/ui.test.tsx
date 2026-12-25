@@ -65,6 +65,25 @@ describe("a table made from files", () => {
 });
 
 describe("the start screen", () => {
+  it("goes from the box to the files with Down, opens the first one found with Enter, and is emptied by Escape", async () => {
+    for (let i = 0; i < 9; i++) host.put(`list-${i}.csv`, CSV);
+    await mount();
+    const box = () => document.querySelector<HTMLInputElement>('[aria-label="Find a file"]') as HTMLInputElement, names = () => all(".files-open .files-name").map((n) => n.textContent);
+    const plain = (k: string) => key(k, { ctrlKey: false });
+    box().focus();
+    await fill(box(), "list-4");
+    expect(names()).toEqual(["list-4.csv"]);
+    await plain("Escape");
+    expect([box().value, document.activeElement === box(), names().length > 1]).toEqual(["", true, true]);
+    await plain("Enter");
+    expect(document.querySelector("tbody")).toBeNull();
+    await plain("ArrowDown");
+    expect(document.activeElement).toBe(all(".files-open")[0]);
+    box().focus();
+    await fill(box(), "list-4"); await plain("Enter");
+    expect(document.querySelectorAll("tbody tr")).toHaveLength(3);
+  });
+
   it("lists the table files of the workspace, newest first, and then the ones opened lately", async () => {
     await mount();
     expect(all(".files-open").map((b) => b.querySelector(".files-name")?.textContent)).toEqual(["b.xlsx", "a.csv"]);
@@ -404,5 +423,17 @@ describe("a table that is no file yet", () => {
     const box = document.querySelector<HTMLTextAreaElement>(".paste-box");
     await fill(box, "Name\tCost\nTea\t4\nCake\t5");
     expect([cell("1:0")?.value, host.title]).toEqual(["Cake", "Pasted table •"]);
+  });
+
+  it("waits for the button when its cells are typed, not made at the first letter", async () => {
+    await mount();
+    await press("Paste cells");
+    const box = document.querySelector<HTMLTextAreaElement>(".paste-box");
+    const key = async (value: string) => act(() => { if (!box) throw new Error("no box"); box.value = value; box.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertText" })); });
+    await key("N");
+    expect([document.querySelector(".paste-box") !== null, host.title]).toEqual([true, "Tables"]);
+    await key("Name,Cost\nTea,4");
+    await press("Make a table");
+    expect([cell("0:0")?.value, host.title]).toEqual(["Tea", "Pasted table •"]);
   });
 });

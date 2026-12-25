@@ -44,13 +44,13 @@ describe("limits shared by both sources", () => {
     const apps = ["a", "b", "c", "d"].map((x) => `dev.test.${x}`);
     const got: string[] = [];
     // Three from apps, three from Mini's own usage, then a seventh of either kind.
-    for (const [i, id] of [apps[0], apps[1], apps[2]].entries()) { const r = offer(st, fromApp(id!, "recent"), T0 + i * 60_000, open); got.push(why(r) || "shown"); st = r.state; }
+    for (const [i, id] of [apps[0], apps[1], apps[2]].entries()) { const r = offer(st, fromApp(id, "recent"), T0 + i * 60_000, open); got.push(why(r) || "shown"); st = r.state; }
     for (const [i, id] of ["dev.test.e", "dev.test.f", "dev.test.g"].entries()) { const r = offer(st, fromUsage(id), T0 + (10 + i) * 60_000, open); got.push(why(r) || "shown"); st = r.state; }
     expect(got).toEqual(Array(6).fill("shown"));
     expect(why(offer(st, fromUsage("dev.test.h"), T0 + 30 * 60_000, open))).toBe("day");
-    expect(why(offer(st, fromApp(apps[3]!, "recent"), T0 + 30 * 60_000, open))).toBe("day");
+    expect(why(offer(st, fromApp(apps[3], "recent"), T0 + 30 * 60_000, open))).toBe("day");
     // A day later the window has moved on.
-    expect(ok(offer(st, fromApp(apps[3]!, "recent"), T0 + 25 * H, open))).toBe(true);
+    expect(ok(offer(st, fromApp(apps[3], "recent"), T0 + 25 * H, open))).toBe(true);
   });
   it("drops a suggestion dismissed twice, and hides one for 7 days after 'Not now'", () => {
     const c = fromApp("dev.mini.notes", "recent");
@@ -97,7 +97,7 @@ describe("limits shared by both sources", () => {
     const b = offer(a.state, { ...fromApp("dev.mini.notes", "recent"), reason: "New words" }, T0 + 5 * 60_000, open);
     expect(b.outcome).toEqual({ accepted: true, refreshed: true });
     expect(b.state.ledger.shown).toHaveLength(1);
-    expect(b.state.visible[0]!.reason).toBe("New words");
+    expect(b.state.visible[0].reason).toBe("New words");
   });
 });
 
@@ -111,7 +111,7 @@ describe("none while locked or Presenting, none against policy", () => {
     }
     expect(shelf(a.state, T0, open)).toHaveLength(1); // and they come back
   });
-  it("shows nothing when the organization says dashboard.proactive: off", () => {
+  it("shows nothing when the organisation says dashboard.proactive: off", () => {
     const gate = { ...open, proactive: false };
     expect(why(offer(emptyState(), c, T0, gate))).toBe("policy");
     expect(shelf(offer(emptyState(), c, T0, open).state, T0, gate)).toEqual([]);
@@ -133,7 +133,7 @@ describe("usage suggestions", () => {
     expect(usageCandidates([{ app: "dev.mini.dashboard", opens: 40, actions: [] }], new Map([["dev.mini.dashboard", app("dev.mini.dashboard")]]), none)).toEqual([]);
   });
   it("offers the next widget when the first is already placed, and 'build' for an app without any", () => {
-    expect(usageCandidates([{ app: "dev.mini.notes", opens: 9, actions: [] }], apps, new Set(["dev.mini.notes/recent"]))[0]!.widget).toBe("pinned");
+    expect(usageCandidates([{ app: "dev.mini.notes", opens: 9, actions: [] }], apps, new Set(["dev.mini.notes/recent"]))[0].widget).toBe("pinned");
     expect(usageCandidates([{ app: "dev.mini.terminal", opens: 12, actions: [] }], apps, none)[0]).toMatchObject({ kind: "build", app: "dev.mini.terminal", id: "usage:build:dev.mini.terminal" });
   });
   it("an action pressed often suggests building a widget for it, only for an action that changes nothing", () => {
@@ -146,7 +146,7 @@ describe("usage suggestions", () => {
     expect(usageCandidates([{ app: "dev.mini.notes", opens: 50, actions: [] }], off, none)).toEqual([]);
   });
   it("is dropped when the person switched usage suggestions off, and 'never from usage' clears the shelf", () => {
-    const c = usageCandidates([{ app: "dev.mini.notes", opens: 9, actions: [] }], apps, none)[0]!;
+    const c = usageCandidates([{ app: "dev.mini.notes", opens: 9, actions: [] }], apps, none)[0];
     expect(why(offer(emptyState(), c, T0, { ...open, usageOn: false }))).toBe("usage_off");
     const a = offer(emptyState(), c, T0, open);
     expect(neverUsage(a.state).visible).toEqual([]);
@@ -171,7 +171,7 @@ describe("app suggestions", () => {
     expect(appCandidate(undefined, { widget: "recent", reason: "x" })).toBeNull();
   });
   it("cuts the reason to 80 characters and strips control characters", () => {
-    const r = offer(emptyState(), { ...fromApp("dev.mini.notes", "recent"), reason: "A\u0000B " + "x".repeat(200) }, T0, open);
+    const r = offer(emptyState(), { ...fromApp("dev.mini.notes", "recent"), reason: `A\u0000B ${"x".repeat(200)}` }, T0, open);
     expect(Array.from(r.state.visible[0]!.reason).length).toBeLessThanOrEqual(80);
     expect(r.state.visible[0]!.reason.startsWith("AB x")).toBe(true);
   });
@@ -192,7 +192,7 @@ function none(): Set<string> { return new Set(); }
 describe("cards and storage", () => {
   it("a card holds names and a reason, never data", () => {
     const apps = new Map([["dev.mini.notes", app("dev.mini.notes")]]);
-    const s = offer(emptyState(), fromApp("dev.mini.notes", "recent"), T0, open).state.visible[0]!;
+    const s = offer(emptyState(), fromApp("dev.mini.notes", "recent"), T0, open).state.visible[0];
     expect(cardOf(s, apps)).toEqual({ id: s.id, source: "app", kind: "add", app: "dev.mini.notes", appName: "Notes", widget: "recent", widgetTitle: "Recent", action: undefined, actionTitle: undefined, reason: "Try recent", createdAt: T0 });
     expect(cardOf({ ...s, widget: "gone" }, apps)).toBeNull();
     expect(cardOf({ ...s, app: "dev.gone" }, apps)).toBeNull();
@@ -204,7 +204,7 @@ describe("cards and storage", () => {
   });
   it("the ledger leaves the page's own words out: ids, apps and times only", () => {
     const st = offer(emptyState(), fromApp("dev.mini.notes", "recent"), T0, open).state;
-    expect(Object.keys(st.ledger.shown[0]!).sort()).toEqual(["app", "at", "id", "source"]);
+    expect(Object.keys(st.ledger.shown[0]).sort()).toEqual(["app", "at", "id", "source"]);
   });
 });
 

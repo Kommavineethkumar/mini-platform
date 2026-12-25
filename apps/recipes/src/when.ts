@@ -1,7 +1,8 @@
 // A file, an event on Schedule or a download as what starts a routine (Labs, `labsWhen`; docs/design/recipes-when.md): what it
 // waits for, in words, and why a run started. What an answer can take from each is in events.ts, beside the events that apps
 // send. Pure: the host watches the folder, Schedule knows the events, the Browser tells of a download.
-import { DOWNLOAD_EVENT, FILE_EVENT, MEETING_EVENT, PAGE_EVENT, eventPast, eventWhen } from "./events";
+import { DOWNLOAD_EVENT, type EventRef, FILE_EVENT, MEETING_EVENT, PAGE_EVENT, RECORD, eventPast, eventWhen } from "./events";
+import { type RecordStart, readRecordStart, recordEvent } from "./recordStart";
 
 export type When =
   /** A file arrives in a folder of the workspace. `folder` is relative to it ("" is the workspace folder itself). */
@@ -14,6 +15,11 @@ export type When =
 const EVENT_OF: Record<When["on"], string> = { file: FILE_EVENT, meeting: MEETING_EVENT, download: DOWNLOAD_EVENT };
 /** The name of what a routine waits for, whichever way it is kept: the one key to its words and its answers (events.ts). */
 export const eventOf = (r: { when?: Pick<When, "on">; triggerOnEvent?: string }): string | undefined => (r.when ? EVENT_OF[r.when.on] : r.triggerOnEvent);
+/** The same for what words and answers are taken from: something in an app the person made says itself what it is (recordStart.ts). */
+export function waitsOn(r: { when?: Pick<When, "on">; triggerOnEvent?: string; record?: RecordStart }): EventRef | undefined {
+  const start = r.triggerOnEvent === RECORD ? readRecordStart(r.record) : null;
+  return start ? recordEvent(start) : eventOf(r);
+}
 export const BEFORE_CHOICES = [0, 5, 10, 15, 30, 60] as const;
 /** More starts than this inside `FLOOD_MS` switches a routine off: it may be starting itself. */
 export const FLOOD_STARTS = 12;
@@ -90,8 +96,10 @@ export function whenTail(w: When): string {
 }
 export const whenWords = (w: When): string => `When ${whenTail(w)}`;
 /** After "when", for either kind: "a PDF arrives in Invoices", "a page is bookmarked". Empty for a routine with only a time. */
-export const waitWords = (r: { when?: When; triggerOnEvent?: string; watch?: { title: string } }): string =>
-  (r.when ? whenTail(r.when) : r.triggerOnEvent === PAGE_EVENT && r.watch ? `“${shown(r.watch.title, "a page you watch")}” changes` : r.triggerOnEvent ? eventWhen(r.triggerOnEvent) : "");
+export const waitWords = (r: { when?: When; triggerOnEvent?: string; watch?: { title: string }; record?: RecordStart }): string => {
+  const e = waitsOn(r);
+  return r.when ? whenTail(r.when) : r.triggerOnEvent === PAGE_EVENT && r.watch ? `“${shown(r.watch.title, "a page you watch")}” changes` : e ? eventWhen(e) : "";
+};
 
 export interface EventFile { name: string; path: string; size?: number }
 /** What a step can use as `{{event.…}}`. Every value is text somebody else may have written. */

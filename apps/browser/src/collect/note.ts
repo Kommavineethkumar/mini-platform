@@ -1,4 +1,4 @@
-// Save what's on this page (Labs, `labsCollect`): the note left in the folder, so that it still explains itself a year later: where the
+// Save what's on this page (`labsCollect`): the note left in the folder, so that it still explains itself a year later: where the
 // files are from, when, and what each was called on the page. Files' lab "Folder notes" shows a README.md at the top of its folder. The
 // words come from a web page, so nothing in them may turn into markup. Pure.
 export const NOTE_NAME = "README.md";

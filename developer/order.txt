@@ -21,6 +21,7 @@ app-actions/
 integrating.md
 kept-items.md
 dates-items.md
+linked-items.md
 storage-and-settings.md
 # Build well
 ui-guidelines.md

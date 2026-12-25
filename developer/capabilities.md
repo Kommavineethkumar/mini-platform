@@ -152,7 +152,7 @@ await mini.git.switchBranch({ branch: "fix-login" }).catch((e) => {
 
 Interactive terminals for people (the Terminal app uses this). Ops: `spawn`, `write`, `resize`, `kill`, `list`, `info`, `rename`, `update`, `snapshot`, `transcript`; data flows over a WebSocket, which `mini.pty.connect` wraps. Use `host.process` for anything that is not a person typing.
 
-Sessions follow shell integration: `info` and `list` report the folder the shell last announced (OSC 7, else `startCwd`), the title it set (`oscTitle`), the name a person gave (`customName`, set with `rename`; `null` clears it), `lastExitCode` and `commandRunning` (OSC 133), and a `bells` count. `spawn` takes `name`, and a bare `command` is looked up on `PATH` (for custom profiles). `update` lets a view report `cwd` or `title` itself, and `snapshot` returns the recent scrollback as plain text (`maxBytes`).
+Sessions follow shell integration: `info` and `list` report the folder the shell last announced (OSC 7, else `startCwd`), the title it set (`oscTitle`), the name a person gave (`customName`, set with `rename`; `null` clears it), `lastExitCode` and `commandRunning` (OSC 133), and a `bells` count. `repo` is `{root, branch, commit}` for the git repository the folder is in (`commit` only when no branch is checked out), or null. `spawn` takes `name`, and a bare `command` is looked up on `PATH` (for custom profiles). `update` lets a view report `cwd` or `title` itself, and `snapshot` returns the recent scrollback as plain text (`maxBytes`).
 
 ```ts file=examples/cap-tour/src/views.ts region=pty
 // host.pty: a real terminal. Spawn it, then connect the data socket.
@@ -298,7 +298,7 @@ async "captour.model.v1"(input, ctx) {
 },
 ```
 
-With no provider configured the call fails with `not_found` and a message telling the person to add one in **Settings › Models**. Show it as written. Calling a model is `external` (the prompt leaves the device for the provider), so an agent that triggers it may be asked. `transcribe {audio, mime, language?}` takes up to 25 MB of base64 audio.
+With no provider configured the call fails with `not_found` and a message telling the person to add one in **Settings › Agent › Models**. Show it as written. Calling a model is `external` (the prompt leaves the device for the provider), so an agent that triggers it may be asked. `transcribe {audio, mime, language?}` takes up to 25 MB of base64 audio.
 
 ## web.pdf
 
@@ -457,7 +457,7 @@ Chat channels: the chat apps (Telegram, Discord, Slack, WhatsApp and iMessage) t
 - **`channels.read` shows very little.** Which channels exist, whether each is on, and for each connected account only that it is connected and since when. No account ids, handles or names, no pending accounts, no pairing code, no bot handle, and never the token.
 - **`channels.send` reaches the person only.** A message goes to the accounts the person has connected, never to anyone else. Every message your app causes starts with a line naming your app, so it cannot pass as Mini's own voice. At most 4,000 characters, and 10 messages per app per minute (`429 rate_limited` with `detail.retryAfterMs`).
 - **Nothing connected is not an error.** `send` answers `{ sent: 0 }` when no channel is on or no account is connected.
-- **Set-up is the person's.** Tokens, pairing and connecting accounts happen in Settings > Channels; no app can do them, with any capability.
+- **Set-up is the person's.** Tokens, pairing and connecting accounts happen in Settings › Devices and remote access › Channels; no app can do them, with any capability.
 - **No change event.** `channels.changed` is not delivered to apps; call `list()` when you need the current state.
 - **Not in a remote session.** An app opened through a Mini Relay session is refused on both routes.
 
@@ -516,6 +516,19 @@ The person's launcher (Mod+K): what they gave an alias, pinned or hid, and the c
 
 The changes and the shapes are in [Commands and screens in the launcher](launcher.md#what-the-person-changed-and-the-agent).
 
+## shell.settings
+
+A short list of the person's everyday settings: theme, accent colour, density, motion, contrast, transparency, where Mini opens, whether windows come back, and Do Not Disturb. Reserved for Mini's own apps, so that an agent can turn on dark mode or Do Not Disturb when the person asks. Any other app gets `forbidden`.
+
+```json
+{ "id": "shell.settings", "reason": "Turn on dark mode or Do Not Disturb when you ask an agent to" }
+```
+
+- **`get`** answers `{settings, startPages, startPageLocked}`. **`set`** takes any of the settings and answers `{before, settings}`: all of them are changed, or none.
+- **Nothing else can be reached.** Security, privacy, spending and what an agent may do are not in the list.
+
+Your app needs none of this to look right: the kit follows the person's theme, accent, density and motion by itself.
+
 ## portal.api and browser.data
 
 `portal.api` proxies requests to the person's connected portal as them. `browser.data` reads browser history and bookmarks. Both are reserved for first-party apps (the Portal app, Team board, the Browser) or granted by an administrator's rule; the portal's package scan flags `portal.api`. Third-party apps should not plan around them. A first-party reader that asks the same GET again and again (a tree walked a folder at a time) may pass `maxAgeMs` (up to 60000) to `portal.api/request`: the host then answers again with what it got for the same app, account, context and path no longer ago than that, and drops it on any write to that portal (HOST_API). `portal.api/peopleHere` tells such an app's worker which teammates have Mini open in the workspace or project it works in.
@@ -565,7 +578,7 @@ Read a window of another program on this computer and press a control in it, thr
 | `setValue` | `snapshot`, `element`, `value` (at most 2,000 characters) | `{ ok, path, verified }` |
 
 * **A snapshot is text.** `tree` has one line per element, at most 500 elements and 64 KiB; `truncated` says when the window had more. A password field never shows its value. A snapshot lasts two minutes and is used up by one `press` or `setValue`, so take a new one before the next action.
-* **Three gates.** The person turns on "Hands on the desk" in Settings › Labs (until then: `forbidden` with `detail.reason` `lab_off`). An organisation can switch it off with `devices.allowDesktopControl` (`denied_by_rule`, `org_policy`). Then the person is asked before `windows`, `snapshot`, `press` and `setValue`.
+* **Three gates.** The person turns on "Hands on the desk" in Settings › Advanced › Labs (until then: `forbidden` with `detail.reason` `lab_off`). An organisation can switch it off with `devices.allowDesktopControl` (`denied_by_rule`, `org_policy`). Then the person is asked before `windows`, `snapshot`, `press` and `setValue`.
 * **Acting is asked every time.** For an agent, a rule or a yes for the task can cover `windows` and `snapshot`. `press` and `setValue` take only "Allow once", and the request names the control as it is at that moment. An agent in read-only mode is refused with `denied_by_rule`.
 * **Refusals to handle:** `forbidden` with `permission_denied` (Mini has no accessibility permission yet: call `requestAccess`), `app_not_declared`, `app_blocked` or `secure_field`; `conflict` with `screen_locked`, `snapshot_stale`, `snapshot_expiring` (a `press` or `setValue` on a snapshot with under 16 seconds left: nobody is asked, take a new snapshot) or `element_not_enabled`. At most 60 calls per 10 seconds per app.
 * **What it does not do:** pointer or keyboard input at coordinates, scrolling, dragging, screenshots, or starting a program. A press may bring the other program's window forward.

@@ -21,7 +21,7 @@ const appTree = `apps/${name}`;
 const root = join(repo, appTree);
 const out = resolve(dest);
 const buildTree = join(out, "app");
-const checked = [appTree, "sdk/js", "sdk/types", "ui/kit", "package.json", "pnpm-lock.yaml", "pnpm-workspace.yaml", "tsconfig.base.json", ".npmrc", "tools/pack-apps.mjs", "tools/listing.mjs"];
+const checked = [appTree, "sdk/js", "sdk/types", "ui/kit", "package.json", "pnpm-lock.yaml", "pnpm-workspace.yaml", "tsconfig.base.json", ".npmrc", "tools/pack-apps.mjs", "tools/app-version.mjs", "tools/listing.mjs"];
 const git = (...args) => execFileSync("git", args, { cwd: repo, encoding: "utf8" }).trim();
 const checkSource = () => {
   if (git("status", "--porcelain", "--untracked-files=all", "--", ...checked)) {
@@ -44,7 +44,7 @@ try {
   checkSource();
   if (git("rev-parse", "HEAD") !== sourceCommit) throw new Error("The checkout changed during the build; do not use this candidate");
 
-  const pkg = packDir(buildTree, join(root, "listing"));
+  const pkg = packDir(buildTree, join(root, "listing"), root);
   const archive = `${pkg.manifest.id}.minipkg`;
   const sha256 = createHash("sha256").update(pkg.bytes).digest("hex");
   writeFileSync(join(out, archive), pkg.bytes, { flag: "wx" });

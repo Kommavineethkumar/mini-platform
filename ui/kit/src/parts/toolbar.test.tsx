@@ -62,43 +62,43 @@ describe("Toolbar", () => {
   it("moves with ArrowRight / ArrowLeft, jumps with Home / End, and wraps", () => {
     mount(<Three />);
     const [a, b, c] = buttons();
-    focus(a!);
-    expect(key(a!, "ArrowRight").defaultPrevented).toBe(true);
+    focus(a);
+    expect(key(a, "ArrowRight").defaultPrevented).toBe(true);
     expect(active()).toBe(b);
     expect(stops()).toEqual([b]);
-    key(b!, "End"); expect(active()).toBe(c);
-    key(c!, "ArrowRight"); expect(active()).toBe(a);
-    key(a!, "ArrowLeft"); expect(active()).toBe(c);
-    key(c!, "Home"); expect(active()).toBe(a);
+    key(b, "End"); expect(active()).toBe(c);
+    key(c, "ArrowRight"); expect(active()).toBe(a);
+    key(a, "ArrowLeft"); expect(active()).toBe(c);
+    key(c, "Home"); expect(active()).toBe(a);
     expect(stops()).toEqual([a]);
   });
 
   it("stops at the ends without loop", () => {
     mount(<Three loop={false} />);
     const [a, , c] = buttons();
-    focus(a!);
-    expect(key(a!, "ArrowLeft").defaultPrevented).toBe(true);
+    focus(a);
+    expect(key(a, "ArrowLeft").defaultPrevented).toBe(true);
     expect(active()).toBe(a);
-    key(a!, "End");
-    key(c!, "ArrowRight");
+    key(a, "End");
+    key(c, "ArrowRight");
     expect(active()).toBe(c);
   });
 
   it("uses ArrowDown / ArrowUp when vertical and leaves ArrowRight / ArrowLeft alone", () => {
     mount(<Three vertical />);
     const [a, b, c] = buttons();
-    focus(a!);
-    expect(key(a!, "ArrowRight").defaultPrevented).toBe(false);
+    focus(a);
+    expect(key(a, "ArrowRight").defaultPrevented).toBe(false);
     expect(active()).toBe(a);
-    key(a!, "ArrowDown"); expect(active()).toBe(b);
-    key(b!, "ArrowUp"); key(a!, "ArrowUp"); expect(active()).toBe(c);
+    key(a, "ArrowDown"); expect(active()).toBe(b);
+    key(b, "ArrowUp"); key(a, "ArrowUp"); expect(active()).toBe(c);
   });
 
   it("leaves ArrowUp / ArrowDown to the items of a horizontal bar (a menu button opens with them)", () => {
     mount(<Three />);
     const [a] = buttons();
-    focus(a!);
-    expect(key(a!, "ArrowDown").defaultPrevented).toBe(false);
+    focus(a);
+    expect(key(a, "ArrowDown").defaultPrevented).toBe(false);
     expect(active()).toBe(a);
   });
 
@@ -126,12 +126,12 @@ describe("Toolbar", () => {
     );
     const [a, b] = buttons();
     const input = root.querySelector("input")!;
-    focus(a!);
-    key(a!, "ArrowRight", { metaKey: true }); expect(active()).toBe(a);
-    key(a!, "ArrowRight", { altKey: true }); expect(active()).toBe(a);
-    key(a!, "Home"); expect(own).toHaveBeenCalled(); expect(active()).toBe(a);
-    focus(b!);
-    key(b!, "ArrowRight"); expect(active()).toBe(b);
+    focus(a);
+    key(a, "ArrowRight", { metaKey: true }); expect(active()).toBe(a);
+    key(a, "ArrowRight", { altKey: true }); expect(active()).toBe(a);
+    key(a, "Home"); expect(own).toHaveBeenCalled(); expect(active()).toBe(a);
+    focus(b);
+    key(b, "ArrowRight"); expect(active()).toBe(b);
     focus(input);
     expect(key(input, "ArrowLeft").defaultPrevented).toBe(false);
     expect(key(input, "End").defaultPrevented).toBe(false);
@@ -141,9 +141,9 @@ describe("Toolbar", () => {
   it("hands the tab stop to the item that gets focus or a press", () => {
     mount(<Three />);
     const [, b, c] = buttons();
-    focus(b!);
+    focus(b);
     expect(stops()).toEqual([b]);
-    act(() => { c!.dispatchEvent(new Event("pointerdown", { bubbles: true })); });
+    act(() => { c.dispatchEvent(new Event("pointerdown", { bubbles: true })); });
     expect(stops()).toEqual([c]);
   });
 
@@ -162,8 +162,8 @@ describe("Toolbar", () => {
     }
     act(() => { render(<Host />, root); });
     const bar = root.querySelector<HTMLElement>('[role="toolbar"]')!;
-    focus(buttons(bar)[1]!);
-    expect(buttons(bar)[1]!.tabIndex).toBe(0);
+    focus(buttons(bar)[1]);
+    expect(buttons(bar)[1].tabIndex).toBe(0);
     act(() => { root.querySelector<HTMLButtonElement>("#drop")!.click(); });
     expect(buttons(bar).map((b) => b.tabIndex)).toEqual([0]);
   });
@@ -186,12 +186,12 @@ describe("Toolbar", () => {
     expect(root.querySelector("hr.mini-tb-sep")!.getAttribute("aria-orientation")).toBe("vertical");
     const outer = root.querySelector<HTMLElement>('[role="toolbar"]')!;
     const [s, m, , inner, remove] = buttons(outer);
-    expect(inner!.getAttribute("aria-label")).toBe("Inner");
-    expect(inner!.tabIndex).toBe(0); // the nested bar keeps its own tab stop
-    focus(s!);
-    key(s!, "ArrowRight"); expect(active()).toBe(m);
-    key(m!, "ArrowRight"); expect(active()).toBe(remove);
-    key(remove!, "ArrowRight"); expect(active()).toBe(s);
+    expect(inner.getAttribute("aria-label")).toBe("Inner");
+    expect(inner.tabIndex).toBe(0); // the nested bar keeps its own tab stop
+    focus(s);
+    key(s, "ArrowRight"); expect(active()).toBe(m);
+    key(m, "ArrowRight"); expect(active()).toBe(remove);
+    key(remove, "ArrowRight"); expect(active()).toBe(s);
   });
 
   it("lays a separator flat in a vertical bar", () => {
@@ -206,10 +206,10 @@ describe("Toolbar", () => {
     const sel = root.querySelector("select")!;
     expect(sel.tabIndex).toBe(-1);
     const [out, zin] = buttons();
-    focus(out!);
-    key(out!, "ArrowRight"); expect(active()).toBe(sel);
-    focus(zin!);
-    key(zin!, "ArrowLeft"); expect(active()).toBe(sel);
+    focus(out);
+    key(out, "ArrowRight"); expect(active()).toBe(sel);
+    focus(zin);
+    key(zin, "ArrowLeft"); expect(active()).toBe(sel);
     expect(sel.tabIndex).toBe(0);
   });
 
@@ -231,7 +231,7 @@ describe("Toolbar", () => {
         <input type="range" aria-label="Not an item" />
         <div role="slider" tabIndex={0} aria-label="Level" aria-valuenow={1} />
         <div role="spinbutton" tabIndex={0} aria-label="Count" aria-valuenow={1} />
-        <div contentEditable={"plaintext-only" as never} tabIndex={0} aria-label="Note" />
+        <div role="textbox" contentEditable={"plaintext-only" as never} tabIndex={0} aria-label="Note" />
         <ToolbarButton icon="plus" label="Zoom in" />
       </Toolbar>,
     );
@@ -248,13 +248,14 @@ describe("Toolbar", () => {
 
   it("stops the keys it uses at the bar, so an ancestor's own arrow keys do not act on them too", () => {
     const outer = vi.fn();
-    act(() => { render(<div onKeyDown={outer}><Three /></div>, root); });
+    root.addEventListener("keydown", outer);
+    act(() => { render(<Three />, root); });
     const [a, b] = buttons();
-    focus(a!);
-    key(a!, "ArrowRight");
+    focus(a);
+    key(a, "ArrowRight");
     expect(active()).toBe(b);
     expect(outer).not.toHaveBeenCalled();
-    key(b!, "ArrowDown"); // not the bar's key in a row: it carries on up
+    key(b, "ArrowDown"); // not the bar's key in a row: it carries on up
     expect(outer).toHaveBeenCalledTimes(1);
   });
 
@@ -267,7 +268,7 @@ describe("Toolbar", () => {
     }
     mount(<Toolbar label="Bar"><ToolbarButton icon="agent" label="One" /><Hideable /></Toolbar>);
     const [one, two] = buttons();
-    focus(two!);
+    focus(two);
     expect(stops()).toEqual([two]);
     act(() => { hide(true); });
     await act(async () => { await Promise.resolve(); });
@@ -278,7 +279,7 @@ describe("Toolbar", () => {
 describe("ToolbarButton", () => {
   it("icon-only: the label is its name and tooltip, drawn as the kit's icon button", () => {
     mount(<Toolbar label="T"><ToolbarButton icon="gear" label="Settings" /></Toolbar>);
-    const b = buttons()[0]!;
+    const b = buttons()[0];
     expect(b.type).toBe("button");
     expect(b.getAttribute("aria-label")).toBe("Settings");
     expect(b.title).toBe("Settings");
@@ -290,7 +291,7 @@ describe("ToolbarButton", () => {
 
   it("text: drawn as the kit's button, named by its text, with an optional icon and title", () => {
     mount(<Toolbar label="T"><ToolbarButton icon="plus" title="Add (⌘N)">Add widget</ToolbarButton></Toolbar>);
-    const b = buttons()[0]!;
+    const b = buttons()[0];
     expect(b.className).toBe("btn ghost mini-tb-btn");
     expect(b.hasAttribute("aria-label")).toBe(false);
     expect(b.textContent).toBe("Add widget");
@@ -303,11 +304,11 @@ describe("ToolbarButton", () => {
     for (const [kind, cls] of kinds) {
       mount(<Toolbar label="T"><ToolbarButton kind={kind}>Go</ToolbarButton><ToolbarButton kind={kind} size="sm">Go</ToolbarButton><ToolbarButton kind={kind} icon="x" label="X" /></Toolbar>);
       const [md, sm, ib] = buttons();
-      expect(md!.className).toBe(`${cls} mini-tb-btn`);
-      expect(sm!.className).toBe(`${cls} sm mini-tb-btn`);
-      expect([md!.dataset.size, sm!.dataset.size]).toEqual(["md", "sm"]);
-      expect(ib!.className).toBe("ib mini-tb-btn");
-      expect(ib!.dataset.kind).toBe(kind);
+      expect(md.className).toBe(`${cls} mini-tb-btn`);
+      expect(sm.className).toBe(`${cls} sm mini-tb-btn`);
+      expect([md.dataset.size, sm.dataset.size]).toEqual(["md", "sm"]);
+      expect(ib.className).toBe("ib mini-tb-btn");
+      expect(ib.dataset.kind).toBe(kind);
     }
     mount(<Toolbar label="T"><ToolbarButton icon="x" label="X" size="sm" /><ToolbarButton icon="x" label="Y" iconSize={15} /></Toolbar>);
     expect(buttons().map((b) => b.querySelector("svg")!.getAttribute("width"))).toEqual(["14", "15"]);
@@ -321,15 +322,15 @@ describe("ToolbarButton", () => {
   it("selected marks the current one: aria-current and the selected look", () => {
     mount(<Toolbar label="Apps"><ToolbarButton icon="grid" label="Notes" selected /><ToolbarButton icon="grid" label="Mail" /></Toolbar>);
     const [on, off] = buttons();
-    expect(on!.getAttribute("aria-current")).toBe("true");
-    expect(on!.hasAttribute("data-selected")).toBe(true);
-    expect(off!.hasAttribute("aria-current")).toBe(false);
-    expect(off!.hasAttribute("data-selected")).toBe(false);
+    expect(on.getAttribute("aria-current")).toBe("true");
+    expect(on.hasAttribute("data-selected")).toBe(true);
+    expect(off.hasAttribute("aria-current")).toBe(false);
+    expect(off.hasAttribute("data-selected")).toBe(false);
   });
 
   it("describes a button that opens something, its shortcut and its description", () => {
     mount(<Toolbar label="T"><ToolbarButton icon="more" label="More actions" haspopup="menu" expanded={false} keyshortcuts="Meta+K" describedBy="d1" /></Toolbar>);
-    const b = buttons()[0]!;
+    const b = buttons()[0];
     expect(b.getAttribute("aria-haspopup")).toBe("menu");
     expect(b.getAttribute("aria-expanded")).toBe("false");
     expect(b.getAttribute("aria-keyshortcuts")).toBe("Meta+K");
@@ -340,30 +341,30 @@ describe("ToolbarButton", () => {
     const click = vi.fn();
     mount(<Toolbar label="T"><ToolbarButton icon="undo" label="Undo" disabled onClick={click} /><ToolbarButton icon="redo" label="Redo" onClick={click} /></Toolbar>);
     const [undo, redo] = buttons();
-    expect(undo!.getAttribute("aria-disabled")).toBe("true");
-    expect(undo!.disabled).toBe(false);
-    act(() => { undo!.click(); });
+    expect(undo.getAttribute("aria-disabled")).toBe("true");
+    expect(undo.disabled).toBe(false);
+    act(() => { undo.click(); });
     expect(click).not.toHaveBeenCalled();
-    focus(redo!);
-    key(redo!, "ArrowLeft");
+    focus(redo);
+    key(redo, "ArrowLeft");
     expect(active()).toBe(undo);
-    act(() => { redo!.click(); });
+    act(() => { redo.click(); });
     expect(click).toHaveBeenCalledTimes(1);
   });
 
   it("presses with a click, handing the event on (Enter and Space are the native button's)", () => {
     const click = vi.fn();
     mount(<Toolbar label="T"><ToolbarButton icon="check" label="Done" onClick={click} /></Toolbar>);
-    act(() => { buttons()[0]!.click(); });
+    act(() => { buttons()[0].click(); });
     expect(click).toHaveBeenCalledTimes(1);
-    expect(click.mock.calls[0]![0]).toBeInstanceOf(MouseEvent);
+    expect(click.mock.calls[0][0]).toBeInstanceOf(MouseEvent);
   });
 
   it("passes other attributes and handlers through, and its element to buttonRef", () => {
     const menu = vi.fn((e: MouseEvent) => e.preventDefault());
     const ref = { current: null as HTMLButtonElement | null };
     mount(<Toolbar label="T"><ToolbarButton icon="grid" label="Clock" id="w1" data-tbwg="w1" class="tb-wg" onContextMenu={menu} buttonRef={ref} /></Toolbar>);
-    const b = buttons()[0]!;
+    const b = buttons()[0];
     expect(b.id).toBe("w1");
     expect(b.dataset.tbwg).toBe("w1");
     expect(b.className).toBe("ib mini-tb-btn tb-wg");
@@ -385,19 +386,19 @@ describe("ToolbarButton", () => {
     );
     expect(root.querySelector(".mini-tb-group")!.getAttribute("role")).toBe("radiogroup");
     const [left, right, close] = buttons();
-    expect([left, right].map((b) => [b!.getAttribute("role"), b!.getAttribute("aria-checked"), b!.hasAttribute("aria-pressed")])).toEqual([["radio", "true", false], ["radio", "false", false]]);
-    expect(close!.hasAttribute("role")).toBe(false);
+    expect([left, right].map((b) => [b.getAttribute("role"), b.getAttribute("aria-checked"), b.hasAttribute("aria-pressed")])).toEqual([["radio", "true", false], ["radio", "false", false]]);
+    expect(close.hasAttribute("role")).toBe(false);
     expect(stops()).toEqual([left]);
-    focus(left!);
-    key(left!, "ArrowRight"); expect(active()).toBe(right);
-    act(() => { right!.click(); });
+    focus(left);
+    key(left, "ArrowRight"); expect(active()).toBe(right);
+    act(() => { right.click(); });
     expect(pick).toHaveBeenCalledTimes(1);
-    key(right!, "ArrowRight"); expect(active()).toBe(close);
+    key(right, "ArrowRight"); expect(active()).toBe(close);
   });
 
   it("draws a glyph of the caller's own as an icon-only button, named and titled by its label", () => {
     mount(<Toolbar label="Apps"><ToolbarButton glyph={<img alt="" src="data:," class="app-ic" />} label="Notes" /></Toolbar>);
-    const b = buttons()[0]!;
+    const b = buttons()[0];
     expect(b.className).toBe("ib mini-tb-btn");
     expect(b.getAttribute("aria-label")).toBe("Notes");
     expect(b.title).toBe("Notes");
@@ -414,7 +415,7 @@ describe("ToolbarButton", () => {
 
   it("outside a Toolbar keeps the native tab order", () => {
     act(() => { render(<ToolbarButton icon="x" label="Close" />, root); });
-    expect(buttons()[0]!.hasAttribute("tabindex")).toBe(false);
+    expect(buttons()[0].hasAttribute("tabindex")).toBe(false);
   });
 });
 
@@ -422,12 +423,12 @@ describe("ToolbarButton badge", () => {
   it("shows a count, hidden from the reader, and adds it to the name", () => {
     mount(<Toolbar label="T"><ToolbarButton icon="more" label="More actions" badge={3} badgeLabel="3 more" /><ToolbarButton icon="bell" label="Alerts" badge={5} /></Toolbar>);
     const [more, alerts] = buttons();
-    const badge = more!.querySelector(".mini-tb-badge")!;
+    const badge = more.querySelector(".mini-tb-badge")!;
     expect(badge.textContent).toBe("3");
     expect(badge.getAttribute("aria-hidden")).toBe("true");
-    expect(more!.getAttribute("aria-label")).toBe("More actions, 3 more");
-    expect(alerts!.getAttribute("aria-label")).toBe("Alerts, 5");
-    expect(more!.title).toBe("More actions");
+    expect(more.getAttribute("aria-label")).toBe("More actions, 3 more");
+    expect(alerts.getAttribute("aria-label")).toBe("Alerts, 5");
+    expect(more.title).toBe("More actions");
   });
 
   it("caps a large count, draws a dot for true, and hides 0 / false", () => {
@@ -441,18 +442,18 @@ describe("ToolbarButton badge", () => {
       </Toolbar>,
     );
     const [a, b, c, d, e] = buttons();
-    expect(a!.querySelector(".mini-tb-badge")!.textContent).toBe("99+");
-    expect(a!.getAttribute("aria-label")).toBe("A, 120");
-    expect(b!.querySelector(".mini-tb-badge")!.hasAttribute("data-dot")).toBe(true);
-    expect(b!.getAttribute("aria-label")).toBe("B, unread");
-    expect(c!.getAttribute("aria-label")).toBe("C, new"); // a bare dot never rests on colour alone
-    expect(d!.querySelector(".mini-tb-badge")).toBeNull();
-    expect(e!.querySelector(".mini-tb-badge")).toBeNull();
+    expect(a.querySelector(".mini-tb-badge")!.textContent).toBe("99+");
+    expect(a.getAttribute("aria-label")).toBe("A, 120");
+    expect(b.querySelector(".mini-tb-badge")!.hasAttribute("data-dot")).toBe(true);
+    expect(b.getAttribute("aria-label")).toBe("B, unread");
+    expect(c.getAttribute("aria-label")).toBe("C, new"); // a bare dot never rests on colour alone
+    expect(d.querySelector(".mini-tb-badge")).toBeNull();
+    expect(e.querySelector(".mini-tb-badge")).toBeNull();
   });
 
   it("speaks a text button's badge through hidden text", () => {
     mount(<Toolbar label="T"><ToolbarButton badge={2} badgeLabel="2 need you">Needs you</ToolbarButton></Toolbar>);
-    const b = buttons()[0]!;
+    const b = buttons()[0];
     expect(b.hasAttribute("aria-label")).toBe(false);
     expect(b.querySelector(".sr-only")!.textContent).toBe(", 2 need you");
     expect(b.querySelector(".mini-tb-badge")!.textContent).toBe("2");
@@ -530,9 +531,9 @@ describe("overflow", () => {
       expect(buttons()).toHaveLength(2); // (100 − 40) / 40 → 1, plus More
       const live = observers.filter((o) => o.targets.length > 0);
       expect(live).toHaveLength(1);
-      expect(live[0]!.targets.some((t) => t.tagName === "BUTTON")).toBe(true); // the items are watched, not only the bar
+      expect(live[0].targets.some((t) => t.tagName === "BUTTON")).toBe(true); // the items are watched, not only the bar
       size = 20;
-      act(() => { live[0]!.cb(); });
+      act(() => { live[0].cb(); });
       act(() => { for (const o of observers.filter((x) => x.targets.length > 0)) o.cb(); });
       expect(buttons()).toHaveLength(5); // (100 − 20) / 20 → 4, plus More
     } finally { width.mockRestore(); item.mockRestore(); vi.unstubAllGlobals(); }
@@ -553,7 +554,7 @@ describe("toolbar.css", () => {
   const css = readFileSync("src/parts/toolbar.css", "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
   const tokens = readFileSync("src/tokens.css", "utf8");
   const declared = new Set([...tokens.matchAll(/(--[\w-]+)\s*:/g)].map((m) => m[1]));
-  const decls = [...css.matchAll(/([\w-]+)\s*:\s*([^;{}]+)[;}]/g)].map((m) => ({ prop: m[1]!, value: m[2]!.trim() }));
+  const decls = [...css.matchAll(/([\w-]+)\s*:\s*([^;{}]+)[;}]/g)].map((m) => ({ prop: m[1], value: m[2].trim() }));
   const SYSTEM = /\b(Canvas|CanvasText|Highlight|HighlightText|GrayText|ButtonText|ButtonFace)\b/;
 
   it("has declarations to check", () => { expect(decls.length).toBeGreaterThan(30); });
@@ -571,7 +572,7 @@ describe("toolbar.css", () => {
   });
 
   it("uses only tokens that tokens.css declares", () => {
-    const used = [...css.matchAll(/var\((--[\w-]+)/g)].map((m) => m[1]!);
+    const used = [...css.matchAll(/var\((--[\w-]+)/g)].map((m) => m[1]);
     expect(used.length).toBeGreaterThan(20);
     expect(used.filter((t) => !declared.has(t))).toEqual([]);
   });
@@ -601,7 +602,7 @@ describe("toolbar.css", () => {
     }
     return [...out, cur.trim()];
   };
-  const parse = (text: string) => [...text.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map((m) => ({ sels: split(m[1]!), body: m[2]! }));
+  const parse = (text: string) => [...text.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map((m) => ({ sels: split(m[1]), body: m[2] }));
   const forcedAt = css.indexOf("@media (forced-colors: active)");
   const rules = parse(css.replace(/@media[^{]*\{/, ""));
   const normal = parse(css.slice(0, forcedAt));
@@ -609,18 +610,18 @@ describe("toolbar.css", () => {
   /** CSS specificity [ids, classes, elements] for the selectors this file writes (:is / :not take their highest argument). */
   const spec = (sel: string): number[] => {
     let s = sel; const out = [0, 0, 0];
-    const add = (v: number[]) => { for (let i = 0; i < 3; i++) out[i]! += v[i]!; };
+    const add = (v: number[]) => { for (let i = 0; i < 3; i++) out[i] += v[i]; };
     s = s.replace(/:(is|not|where)\(((?:[^()]|\([^()]*\))*)\)/g, (_, fn: string, args: string) => {
-      if (fn !== "where") add(split(args).map((a) => spec(a.trim())).sort((x, y) => x[0]! - y[0]! || x[1]! - y[1]! || x[2]! - y[2]!).pop()!);
+      if (fn !== "where") add(split(args).map((a) => spec(a.trim())).sort((x, y) => x[0] - y[0] || x[1] - y[1] || x[2] - y[2]).pop()!);
       return " ";
     });
-    s = s.replace(/\[[^\]]*\]/g, () => { out[1]!++; return " "; });
-    out[0]! += (s.match(/#[\w-]+/g) ?? []).length;
-    out[1]! += (s.match(/\.[\w-]+|:(?!:)[\w-]+/g) ?? []).length;
-    out[2]! += (s.match(/(^|[\s>+~])[a-z][\w-]*/gi) ?? []).length;
+    s = s.replace(/\[[^\]]*\]/g, () => { out[1]++; return " "; });
+    out[0] += (s.match(/#[\w-]+/g) ?? []).length;
+    out[1] += (s.match(/\.[\w-]+|:(?!:)[\w-]+/g) ?? []).length;
+    out[2] += (s.match(/(^|[\s>+~])[a-z][\w-]*/gi) ?? []).length;
     return out;
   };
-  const beats = (a: number[], b: number[]) => a[0]! - b[0]! || a[1]! - b[1]! || a[2]! - b[2]!;
+  const beats = (a: number[], b: number[]) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2];
 
   it("counts specificity the way the browser does", () => {
     expect(spec('.mini-tb-btn[aria-pressed="true"]')).toEqual([0, 2, 0]);
@@ -686,8 +687,8 @@ describe("Toolbar roving={false}", () => {
     );
     const all = buttons(bar);
     expect(all.map((b) => b.getAttribute("tabindex"))).toEqual([null, null, null]);
-    all[0]!.focus();
-    for (const k of ["ArrowRight", "ArrowDown", "End"]) expect(key(all[0]!, k).defaultPrevented).toBe(false);
+    all[0].focus();
+    for (const k of ["ArrowRight", "ArrowDown", "End"]) expect(key(all[0], k).defaultPrevented).toBe(false);
     expect(active()).toBe(all[0]);
   });
 
@@ -708,7 +709,7 @@ describe("Toolbar roving={false}", () => {
   it("passes the bar's own onKeyDown through and still draws the surface", () => {
     const seen: string[] = [];
     const bar = plain(<Toolbar roving={false} role="toolbar" label="Keys" surface onKeyDown={(e) => seen.push(e.key)}><ToolbarButton icon="undo" label="Undo" /></Toolbar>);
-    key(buttons(bar)[0]!, "x");
+    key(buttons(bar)[0], "x");
     expect(seen).toEqual(["x"]);
     expect(bar.hasAttribute("data-surface")).toBe(true);
   });

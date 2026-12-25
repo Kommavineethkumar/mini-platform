@@ -134,14 +134,14 @@ it("closes the timer card once something runs", async () => {
 
 it("stays open for a timer's own buttons, and closes for any other", async () => {
   const [run] = entries();
-  const watch: PresentedActivity = { ...run!, key: "core.stopwatch/stopwatch", appId: "core.stopwatch", kind: "timer", title: "Stopwatch", startedAt: Date.now(), actions: [{ id: "lap", label: "Lap" }] };
+  const watch: PresentedActivity = { ...run, key: "core.stopwatch/stopwatch", appId: "core.stopwatch", kind: "timer", title: "Stopwatch", startedAt: Date.now(), actions: [{ id: "lap", label: "Lap" }] };
   const props: DockProps = { items: [watch], max: 3, voiceUp: false, voiceButton: false, collapse: { current: null }, onStartVoice: vi.fn(), timers: true };
   const press = (label: string) => act(() => need([...root.querySelectorAll<HTMLButtonElement>("button.act")].find((b) => b.textContent === label) ?? null).click());
   await act(() => render(<Dock {...props} />, root));
   await act(() => need(root.querySelector<HTMLButtonElement>("button.pill")).click());
   await press("Lap"); await press("Lap");
   expect(sdk.act.mock.calls).toEqual([["action", watch.key, "lap"], ["action", watch.key, "lap"]]);
-  await act(() => render(<Dock {...props} items={[{ ...run!, actions: [{ id: "stop", label: "Stop" }] }]} />, root));
+  await act(() => render(<Dock {...props} items={[{ ...run, actions: [{ id: "stop", label: "Stop" }] }]} />, root));
   if (!root.querySelector('[role="dialog"]')) await act(() => need(root.querySelector<HTMLButtonElement>("button.pill")).click());
   await press("Stop");
   expect(root.querySelector('[role="dialog"]')).toBeNull();

@@ -1,6 +1,8 @@
 // Makes what the launcher's "New" rows offer (make.ts), in the window that has the workspace, and shows it. The palette in that
 // window calls `runMake`; the floating one sends `{ kind: "make" }`, which commands.ts hands here. An app's own action makes the
 // thing, as the person, through the path every action of the launcher takes (paneRun.ts).
+import * as MINI from "@mini/types/appIds";
+import { headOf } from "../../state/headOf";
 import type { ActionInfo } from "@mini/types";
 import { api } from "../../api/client";
 import { columns } from "../../state/layout";
@@ -17,7 +19,7 @@ import { runAction } from "../paneRun";
 import { sidebarCreate } from "../sidebar/commands";
 import { AGENT, BROWSER, CREATIVE, FILES, FILE_CREATE, FOLDER_CREATE, NOTES, NOTE_CREATE, SESSION_KINDS, SESSION_TITLE_MAX, TERMINAL, newPath, type MakePick } from "./make";
 
-const EDITOR = "dev.mini.editor";
+const EDITOR = MINI.editor;
 const on = (appId: string): boolean => appById.peek().get(appId)?.enabled === true;
 const show = (appId: string, params?: Record<string, unknown>): string | null => {
   let id: string | null = null;
@@ -52,7 +54,7 @@ async function run(actionId: string, input: Record<string, unknown>, said: strin
   if (!a) { toast("No app in Mini can make that now.", { icon: "warn" }); return; }
   await runAction(a, input, { viaBar: true, said: (out) => { open(out); return said; } });
 }
-const short = (s: string): string => (s.length > 60 ? `${s.slice(0, 59).trimEnd()}…` : s);
+const short = (s: string): string => (s.length > 60 ? `${headOf(s, 59).trimEnd()}…` : s);
 
 export async function runMake(p: MakePick): Promise<void> {
   const name = p.name?.trim() ?? "";

@@ -3,7 +3,7 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 const calls: string[] = [];
-let responses: Record<string, unknown> = {};
+const responses: Record<string, unknown> = {};
 
 beforeAll(() => {
   const mem = new Map<string, string>();
@@ -19,7 +19,7 @@ beforeEach(() => {
   vi.stubGlobal("fetch", async (url: string, init?: { method?: string }) => {
     const path = String(url).replace(/^https?:\/\/[^/]+/, "");
     calls.push(`${init?.method ?? "GET"} ${path}`);
-    const body = responses[path.split("?")[0]!] ?? [];
+    const body = responses[path.split("?")[0]] ?? [];
     return { ok: true, status: 200, statusText: "OK", text: async () => JSON.stringify(body) };
   });
 });
@@ -196,7 +196,7 @@ describe("host events in the shell store", () => {
     s.handleEvent(ev("rules.changed"));
     s.handleEvent(ev("mcp.changed"));
     s.handleEvent(ev("vault.status", { locked: true }));
-    expect([s.modelsTick.value, s.rulesTick.value, s.mcpTick.value, s.vaultTick.value]).toEqual([t0[0]! + 1, t0[1]! + 2, t0[2]! + 1, t0[3]! + 1]);
+    expect([s.modelsTick.value, s.rulesTick.value, s.mcpTick.value, s.vaultTick.value]).toEqual([t0[0] + 1, t0[1] + 2, t0[2] + 1, t0[3] + 1]);
     expect(s.vaultLocked.value).toBe(true);
     s.handleEvent(ev("vault.status", { locked: false }));
     expect(s.vaultLocked.value).toBe(false);
@@ -217,14 +217,36 @@ describe("host events in the shell store", () => {
     s.handleEvent(ev("toast", { appId: "dev.mini.platform", text: "Reminder: 5-minute timer is up", deliver: true }));
     s.handleEvent(ev("toast", { appId: "dev.t", text: "Reminder: not one of Mini's" }));
     await vi.advanceTimersByTimeAsync(30_000);
-    expect(s.toasts.value.map((t) => [t.text, t.action, t.private])).toEqual([["Reminder: 5-minute timer is up", "Again in 10 min", true]]);
-    s.toasts.value[0]!.onAction!();
+    expect(s.toasts.value.map((t) => [t.text, t.action, t.private, t.source])).toEqual([["Reminder: 5-minute timer is up", "Again in 10 min", true, { app: "core" }]]);
+    s.toasts.value[0].onAction!();
     expect(invoke).toHaveBeenCalledWith({ action: "platform.reminder.set.v1", input: { text: "10-minute timer is up", at: new Date(Date.now() + 600_000).toISOString() } });
+    const { second } = s.toasts.value[0];
+    expect(second?.label).toBe("In 1 hour");
+    second!.run();
+    expect(invoke).toHaveBeenLastCalledWith({ action: "platform.reminder.set.v1", input: { text: "1-hour timer is up", at: new Date(Date.now() + 3_600_000).toISOString() } });
     await vi.advanceTimersByTimeAsync(31_000);
     expect(s.toasts.value).toEqual([]);
     invoke.mockRestore();
   });
 
+  it("a reminder that ran out unread still knows what it opens", async () => {
+    const s = await import("./store"), { wentOff } = await import("./reminderWent");
+    s.toasts.value = []; wentOff.value = [];
+    const about = { app: "dev.mini.notes", params: { noteId: "n1" } };
+    s.handleEvent(ev("toast", { appId: "dev.mini.platform", text: "Reminder: Look at the venue list", view: { appId: "dev.mini.platform", params: { about } } }));
+    await vi.advanceTimersByTimeAsync(61_000);
+    expect(wentOff.value).toEqual([{ text: "Look at the venue list", at: expect.any(Number), about }]);
+    wentOff.value = []; s.toasts.value = [];
+  });
+
+  it("a notice an app gives of its own accord waits like a reminder; one with an Undo, or one that answers a press, does not", async () => {
+    const s = await import("./store");
+    s.toasts.value = [];
+    s.handleEvent(ev("toast", { appId: "dev.mini.bills", text: "1 bill is due today", action: "Open", view: { appId: "dev.mini.bills", viewId: "main" }, deliver: true }));
+    s.handleEvent(ev("toast", { appId: "dev.t", text: "Tidied up", action: "Undo", undo: { action: "t.undo.v1" }, deliver: true }));
+    s.handleEvent(ev("toast", { appId: "dev.t", text: "Saved" }));
+    expect(s.toasts.peek().map((t) => [t.icon, t.ttl])).toEqual([["bell", 60_000], [undefined, 7000], [undefined, 4500]]);
+  });
   it("a toast with tone error is drawn with the failure icon, and one without is not", async () => {
     const s = await import("./store");
     s.toasts.value = [];

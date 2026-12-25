@@ -9,7 +9,7 @@ const BASE = "https://example.com/"; // 20 characters, unchanged by normalising
 
 describe("safeUrl", () => {
   it.each(["javascript:alert(1)", "JavaScript:alert(1)", "  javascript:alert(1)", "java\tscript:alert(1)", "\u0001javascript:alert(1)",
-    "data:text/html,x", "file:///etc/passwd", "vbscript:x", "blob:https://a/b", "", "not a url", 42, null, "https://" + "a".repeat(3000)])
+    "data:text/html,x", "file:///etc/passwd", "vbscript:x", "blob:https://a/b", "", "not a url", 42, null, `https://${"a".repeat(3000)}`])
     ("rejects %s", (u) => expect(safeUrl(u)).toBeNull());
 
   it("accepts and normalises http(s)", () => expect(safeUrl("  HTTPS://Example.com/a b ")).toEqual({ kind: "url", url: "https://example.com/a%20b" }));
@@ -38,7 +38,7 @@ describe("safeUrl", () => {
     const exact = BASE + "a".repeat(MAX_URL - BASE.length);
     expect(exact).toHaveLength(MAX_URL);
     expect(safeUrl(exact)).toEqual({ kind: "url", url: exact });
-    expect(safeUrl(exact + "a")).toBeNull();
+    expect(safeUrl(`${exact}a`)).toBeNull();
   });
 
   it.each(["//example.com/a", "/a", "a/b", "example.com", "?q=1", "#top"])
@@ -108,15 +108,15 @@ describe("linksOf", () => {
   });
 
   it("uses pdf.js's url, never the raw unsafeUrl, when both are present", () => {
-    expect(linksOf([link({ url: "https://example.com/u" })])[0]!.target).toEqual({ kind: "url", url: "https://example.com/u" });
-    expect(linksOf([link({ unsafeUrl: "https://example.com/unsafe", url: "https://example.com/u" })])[0]!.target)
+    expect(linksOf([link({ url: "https://example.com/u" })])[0].target).toEqual({ kind: "url", url: "https://example.com/u" });
+    expect(linksOf([link({ unsafeUrl: "https://example.com/unsafe", url: "https://example.com/u" })])[0].target)
       .toEqual({ kind: "url", url: "https://example.com/u" });
-    expect(linksOf([link({ unsafeUrl: "javascript:alert(1)", url: "https://example.com/u" })])[0]!.target)
+    expect(linksOf([link({ unsafeUrl: "javascript:alert(1)", url: "https://example.com/u" })])[0].target)
       .toEqual({ kind: "url", url: "https://example.com/u" });
   });
 
   it("keeps the URL pdf.js repaired", () =>
-    expect(linksOf([link({ unsafeUrl: "www.example.com", url: "http://www.example.com/" })])[0]!.target)
+    expect(linksOf([link({ unsafeUrl: "www.example.com", url: "http://www.example.com/" })])[0].target)
       .toEqual({ kind: "url", url: "http://www.example.com/" }));
 
   it("drops a link whose unsafeUrl pdf.js refused, with or without a dest or action", () => {
@@ -134,8 +134,8 @@ describe("linksOf", () => {
     expect(linksOf([{ subtype: "Widget", rect: [10, 10, 60, 30], url: "https://example.com/" }])).toEqual([]));
 
   it("takes the URL before the action, and the action before the dest", () => {
-    expect(linksOf([link({ url: "https://example.com/", action: "NextPage", dest: "d" })])[0]!.target.kind).toBe("url");
-    expect(linksOf([link({ action: "PrevPage", dest: "d" })])[0]!.target).toEqual({ kind: "action", action: "prev" });
+    expect(linksOf([link({ url: "https://example.com/", action: "NextPage", dest: "d" })])[0].target.kind).toBe("url");
+    expect(linksOf([link({ action: "PrevPage", dest: "d" })])[0].target).toEqual({ kind: "action", action: "prev" });
   });
 
   it("drops a rejected URL rather than rerouting it to its dest or action", () => {
@@ -152,7 +152,7 @@ describe("linksOf", () => {
   });
 
   it("counts a dest only when it is a non-empty string or a non-empty array", () => {
-    expect(linksOf([link({ dest: "chapter-2" })])[0]!.target).toEqual({ kind: "dest", dest: "chapter-2" });
+    expect(linksOf([link({ dest: "chapter-2" })])[0].target).toEqual({ kind: "dest", dest: "chapter-2" });
     for (const dest of ["", [], 5, {}, null, true]) expect(linksOf([link({ dest })])).toEqual([]);
     expect(linksOf([link({})])).toEqual([]);
   });
@@ -166,13 +166,13 @@ describe("linksOf", () => {
 
   it.each([["NextPage", "Next page"], ["PrevPage", "Previous page"], ["FirstPage", "First page"], ["LastPage", "Last page"]])
     ("titles the %s action %j", (action, title) => {
-      expect(linksOf([link({ action })])[0]!.title).toBe(title);
+      expect(linksOf([link({ action })])[0].title).toBe(title);
       expect({ NextPage: NEXT_PAGE, PrevPage: PREVIOUS_PAGE, FirstPage: FIRST_PAGE, LastPage: LAST_PAGE }[action]).toBe(title);
     });
 
   it("keeps a rect only when its four numbers are finite and it has width and height, with its corners ordered", () => {
-    expect(linksOf([link({ dest: "d", rect: [60, 30, 10, 10] })])[0]!.rect).toEqual([10, 10, 60, 30]);
-    expect(linksOf([link({ dest: "d", rect: [60, 10, 10, 30] })])[0]!.rect).toEqual([10, 10, 60, 30]);
+    expect(linksOf([link({ dest: "d", rect: [60, 30, 10, 10] })])[0].rect).toEqual([10, 10, 60, 30]);
+    expect(linksOf([link({ dest: "d", rect: [60, 10, 10, 30] })])[0].rect).toEqual([10, 10, 60, 30]);
     for (const rect of [[NaN, 0, 10, 10], [0, 0, Infinity, 10], [0, -Infinity, 10, 10], [0, 0, 0, 10], [0, 0, 10, 0], [0, 0, 10],
       [0, 0, 10, 10, 5], ["0", "0", "10", "10"], null, undefined, "0 0 10 10", { 0: 0, 1: 0, 2: 10, 3: 10, length: 4 }]) {
       expect(linksOf([link({ dest: "d", rect: rect as never })])).toEqual([]);
@@ -215,8 +215,8 @@ describe("LinkLayer", () => {
     for (const [i, a] of anchors.entries()) {
       expect(a.getAttribute("role")).toBe("link");
       expect(a.getAttribute("tabindex")).toBe("0");
-      expect(a.getAttribute("title")).toBe(links[i]!.title);
-      expect(a.getAttribute("aria-label")).toBe(links[i]!.title);
+      expect(a.getAttribute("title")).toBe(links[i].title);
+      expect(a.getAttribute("aria-label")).toBe(links[i].title);
       expect(a.hasAttribute("href")).toBe(false);
       expect(a.textContent).toBe("");
     }
@@ -224,7 +224,7 @@ describe("LinkLayer", () => {
 
   it("places each anchor from toBox, in percent of the layer", () => {
     const { anchors } = mount();
-    const s = anchors[1]!.style;
+    const s = anchors[1].style;
     expect([s.left, s.top, s.width, s.height]).toEqual(["10%", "40%", "50%", "20%"]);
     const layer = host.querySelector<HTMLElement>(".linkLayer")!.style;
     expect([layer.left, layer.top, layer.width, layer.height]).toEqual(["0px", "0px", "100%", "100%"]);
@@ -232,9 +232,9 @@ describe("LinkLayer", () => {
 
   it("calls onLink once with the link's target on a click", () => {
     const { anchors, onLink } = mount();
-    anchors[1]!.click();
+    anchors[1].click();
     expect(onLink).toHaveBeenCalledTimes(1);
-    expect(onLink).toHaveBeenCalledWith(links[1]!.target);
+    expect(onLink).toHaveBeenCalledWith(links[1].target);
   });
 
   const clickWith = (el: Element, init: MouseEventInit) => {
@@ -245,25 +245,25 @@ describe("LinkLayer", () => {
 
   it("follows the first click of a double click only", () => {
     const { anchors, onLink } = mount();
-    clickWith(anchors[0]!, { detail: 1 });
-    const second = clickWith(anchors[0]!, { detail: 2 });
-    clickWith(anchors[0]!, { detail: 3 });
+    clickWith(anchors[0], { detail: 1 });
+    const second = clickWith(anchors[0], { detail: 2 });
+    clickWith(anchors[0], { detail: 3 });
     expect(onLink).toHaveBeenCalledTimes(1);
-    expect(onLink).toHaveBeenCalledWith(links[0]!.target);
+    expect(onLink).toHaveBeenCalledWith(links[0].target);
     // The extra clicks are still the link's: the webview does nothing with them either.
     expect(second.defaultPrevented).toBe(true);
   });
 
   it("follows a click from a keyboard or script, which has no click count", () => {
     const { anchors, onLink } = mount();
-    clickWith(anchors[1]!, { detail: 0 });
-    expect(onLink).toHaveBeenCalledExactlyOnceWith(links[1]!.target);
+    clickWith(anchors[1], { detail: 0 });
+    expect(onLink).toHaveBeenCalledExactlyOnceWith(links[1].target);
   });
 
   it.each(["ctrlKey", "metaKey", "altKey", "shiftKey"] as const)("follows a click with %s held", (mod) => {
     const { anchors, onLink } = mount();
-    const e = clickWith(anchors[1]!, { detail: 1, [mod]: true });
-    expect(onLink).toHaveBeenCalledExactlyOnceWith(links[1]!.target);
+    const e = clickWith(anchors[1], { detail: 1, [mod]: true });
+    expect(onLink).toHaveBeenCalledExactlyOnceWith(links[1].target);
     expect(e.defaultPrevented).toBe(true);
   });
 
@@ -272,9 +272,9 @@ describe("LinkLayer", () => {
     const reader = vi.fn();
     window.addEventListener("keydown", reader);
     try {
-      const e = key(anchors[0]!, "Enter");
+      const e = key(anchors[0], "Enter");
       expect(onLink).toHaveBeenCalledTimes(1);
-      expect(onLink).toHaveBeenCalledWith(links[0]!.target);
+      expect(onLink).toHaveBeenCalledWith(links[0].target);
       expect(e.defaultPrevented).toBe(true);
       expect(reader).not.toHaveBeenCalled();
     } finally {
@@ -299,7 +299,7 @@ describe("LinkLayer", () => {
 
   it("follows once on Shift+Enter too", () => {
     const { anchors, onLink } = mount();
-    const e = key(anchors[0]!, "Enter", { shiftKey: true });
+    const e = key(anchors[0], "Enter", { shiftKey: true });
     expect(onLink).toHaveBeenCalledTimes(1);
     expect(e.defaultPrevented).toBe(true);
   });
@@ -309,7 +309,7 @@ describe("LinkLayer", () => {
     const reader = vi.fn();
     window.addEventListener("keydown", reader);
     try {
-      const e = key(anchors[0]!, "Enter", { repeat: true });
+      const e = key(anchors[0], "Enter", { repeat: true });
       expect(onLink).toHaveBeenCalledTimes(0);
       expect(e.defaultPrevented).toBe(true);
       expect(reader).not.toHaveBeenCalled();
@@ -323,7 +323,7 @@ describe("LinkLayer", () => {
     const reader = vi.fn();
     window.addEventListener("keydown", reader);
     try {
-      const e = key(anchors[0]!, "Enter", { [mod]: true });
+      const e = key(anchors[0], "Enter", { [mod]: true });
       expect(onLink).toHaveBeenCalledTimes(0);
       expect(e.defaultPrevented).toBe(false);
       expect(reader).toHaveBeenCalledTimes(1);
@@ -334,7 +334,7 @@ describe("LinkLayer", () => {
 
   it("ignores other keys", () => {
     const { anchors, onLink } = mount();
-    for (const k of [" ", "Tab", "n", "g", "Escape"]) key(anchors[0]!, k);
+    for (const k of [" ", "Tab", "n", "g", "Escape"]) key(anchors[0], k);
     expect(onLink).not.toHaveBeenCalled();
   });
 

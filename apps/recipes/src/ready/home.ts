@@ -11,11 +11,13 @@ const NOTES = "dev.mini.notes", BELONGINGS = "dev.mini.belongings", BILLS = "dev
 const KEEP_IN_TOUCH = "dev.mini.keepintouch", SCHEDULE = "dev.mini.schedule", SHARED = "dev.mini.sharedcosts", SPENDING = "dev.mini.spending", TRIPS = "dev.mini.trips";
 
 const JOIN = "recipes.text.join.v1";
+/** Its headings stand under the heading of the note they go in ("The latest list"). */
+const UNDER = { level: 3 } as const;
 /** Written only when a part before it, joined by step `n` (0-based), has something in it. */
 const ifJoined = (n: number): Pick<RecipeStep, "when"> => ({ when: { value: `{{steps.${n}.output.count}}`, is: "some" } });
 /** The same as `listNote`, from the text that step `n` put together. */
 const joinedNote = (n: number, title: string, label: string): RecipeStep =>
-  ({ label, action: "notes.append.v1", input: { title, heading: "The latest list", text: `Looked on {{today}}.\n\n{{steps.${n}.output.text}}`, replace: true }, ...ifJoined(n) });
+  ({ label, action: "notes.append.v1", input: { title, heading: "The latest list", text: `Looked on {{date}}.\n\n{{steps.${n}.output.text}}`, replace: true }, ...ifJoined(n) });
 const chores = (n: number, heading: string) => ({ heading, items: `{{steps.${n}.output.chores}}`, line: "- {{item.name}}, {{item.when}}" });
 
 export const HOME: Recipe[] = [
@@ -42,7 +44,7 @@ export const HOME: Recipe[] = [
           { heading: "To return or get back", items: "{{steps.4.output.coming}}", line: "- {{item.name}}: {{item.text}}", where: { field: "kind", is: "not", value: "warranty" } },
         ] },
       },
-      { label: "Write the note", action: "notes.create.v1", input: { text: "My week at home, from {{today}}\n\n{{steps.5.output.text}}" }, ...ifJoined(5) },
+      { label: "Write the note", action: "notes.create.v1", input: { text: "My week at home, from {{date}}\n\n{{steps.5.output.text}}" }, ...ifJoined(5) },
     ],
     apps: [CHORES, BILLS, COOKBOOK, KEEP_IN_TOUCH, BELONGINGS, NOTES],
     suggested: { kind: "days", days: [0], at: "17:00" },
@@ -88,7 +90,7 @@ export const HOME: Recipe[] = [
         label: "Put this week’s in a list", action: JOIN, input: { parts: [
           { ...chores(0, "Due now"), where: { field: "status", is: "equals", value: "due" } },
           { ...chores(0, "Later this week"), where: [{ field: "status", is: "not", value: "due" }, { field: "status", is: "not", value: "paused" }, { field: "due", is: "before", value: "{{weekEndMs}}" }] },
-        ] },
+        ], ...UNDER },
       },
       joinedNote(1, "Chores this week", "Write them in one note"),
     ],
@@ -109,7 +111,7 @@ export const HOME: Recipe[] = [
           { heading: "Time to say hello", items: "{{steps.0.output.hello}}", line: "- {{item.name}}, {{item.lastText}}", where: { field: "lastText", is: "some" } },
           { heading: "Not talked to yet", items: "{{steps.0.output.hello}}", line: "- {{item.name}}", where: { field: "lastText", is: "none" } },
           { heading: "Birthdays and dates", items: "{{steps.0.output.coming}}", line: "- {{item.text}}" },
-        ] },
+        ], ...UNDER },
       },
       joinedNote(1, "People to say hello to", "Write them in one note"),
     ],
@@ -145,6 +147,7 @@ export const HOME: Recipe[] = [
       { label: "Look at your chores", action: "chores.list.v1", input: { filter: "soon" }, ...IF_ANY, onFail: "carry" },
       {
         label: "Put it together", action: JOIN, input: { parts: [
+          { heading: "Still to do", text: "{{steps.0.output.todo}}" },
           { heading: "Still to pack", text: "{{steps.0.output.packing}}" },
           { heading: "Plan", text: "{{steps.0.output.plan}}" },
           { heading: "On your schedule in those days", items: "{{steps.1.output.events}}", line: "- {{item.start}}: {{item.title}}", dateFields: ["start"], where: { field: "yours", is: "not", value: "false" } },
@@ -174,7 +177,7 @@ export const HOME: Recipe[] = [
           { heading: "Who owes whom", text: "{{steps.2.output.text}}", count: "{{steps.2.output.count}}" },
         ] },
       },
-      { label: "Write the note", action: "notes.create.v1", input: { text: "Money this month, up to {{today}}\n\n{{steps.3.output.text}}" }, ...ifJoined(3) },
+      { label: "Write the note", action: "notes.create.v1", input: { text: "Money this month, up to {{date}}\n\n{{steps.3.output.text}}" }, ...ifJoined(3) },
     ],
     apps: [SPENDING, BILLS, SHARED, NOTES],
     suggested: { kind: "days", days: [6], at: "11:00" },
@@ -189,7 +192,7 @@ export const HOME: Recipe[] = [
     steps: [
       { label: "Look at your habits", action: "habits.list.v1", input: {} },
       { label: "Put them in a list", action: "recipes.text.list.v1", input: { items: "{{steps.0.output.habits}}", where: { field: "status", is: "equals", value: "active" }, line: "- {{item.name}}: {{item.week.done}} of {{item.week.of}}" } },
-      { label: "Add them to “My habits”", action: "notes.append.v1", input: { title: "My habits", heading: "Week up to {{today}}", at: "top", replace: true, text: "{{steps.1.output.text}}" }, ...ifJoined(1) },
+      { label: "Add them to “My habits”", action: "notes.append.v1", input: { title: "My habits", heading: "Week up to {{date}}", at: "top", replace: true, text: "{{steps.1.output.text}}" }, ...ifJoined(1) },
     ],
     apps: [HABITS, NOTES],
     suggested: { kind: "days", days: [0], at: "19:00" },

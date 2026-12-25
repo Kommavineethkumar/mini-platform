@@ -28,8 +28,8 @@ describe("resolveCommit with Shift", () => {
     expect(resolveCommit("github.com", undefined, { shift: true, alt: true }, "duckduckgo")).toMatchObject({ kind: "open", beside: true, forced: true });
   });
 
-  it("keeps Ask Mini when the command key is also held", () => {
-    expect(resolveCommit("what is this", undefined, { shift: true, meta: true }, "duckduckgo")).toEqual({ kind: "ask", query: "what is this" });
+  it("makes it a job in the background when the command key is also held", () => {
+    expect(resolveCommit("what is this", undefined, { shift: true, meta: true }, "duckduckgo")).toEqual({ kind: "job", query: "what is this" });
   });
 
   it("keeps the Ask Mini row", () => {

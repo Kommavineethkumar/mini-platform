@@ -64,7 +64,13 @@ Rules:
 2. **Write the message as a sentence to a person**, in the same voice as the UI (see [Words](#copy-and-ux-writing)): what happened and, if there is one, what to do. "Add a model in Settings > Models first." not "model provider is None".
 3. **Never put a secret, a token or file contents in a message or `detail`.**
 4. **Put machine-readable reasons in `detail`** (`{ "reason": "app_id_taken", "existing": ... }`) rather than parsing messages.
-5. **A new code is a contract change:** `mini-contract`, `sdk/types`, `docs/CONTRACT.md` § 8 and the SDK's `errors.ts` together, through the integrator.
+5. **A wrong request is never a fault of the app.** A plain `throw new Error("…")` in a worker reaches the caller as
+   `worker_error`, which the agent reads as "this app is broken", so it gives up or tries the same again. Say which it is:
+   `Object.assign(new Error("…"), { code: "invalid_input" })`, `not_found`, `conflict` or, for a no that must hold, `forbidden`.
+   An unknown code counts as none. Name the field and what it takes ("energy must be one of Low, Medium, High"), and for an id
+   that was not found, nothing more: the agent is told where to look it up. `tools/e2e/action-errors.e2e.mjs` calls every action
+   wrongly in about ten seconds and fails on a `worker_error`.
+6. **A new code is a contract change:** `mini-contract`, `sdk/types`, `docs/CONTRACT.md` § 8 and the SDK's `errors.ts` together, through the integrator.
 
 ## Security rules
 

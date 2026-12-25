@@ -21,7 +21,7 @@ describe("which values run over time", () => {
     const s = overTime(sales)!;
     expect(s.points.map((p) => p.label)).toEqual(["2026-03-01", "2026-03-02", "2026-03-03"]);
     expect(s.series).toEqual([{ name: "total", values: [20, 30, 25] }, { name: "visits", values: [60, 90, null] }]);
-    expect(s.points[0]!.value).toBe(sales[1]);
+    expect(s.points[0].value).toBe(sales[1]);
   });
   it("leaves out a number that would be pressed flat", () => {
     expect(overTime(sales.map((r) => ({ ...r, visits: 90_000 })))!.series.map((x) => x.name)).toEqual(["total"]);

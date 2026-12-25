@@ -26,7 +26,7 @@ Design and accessibility spec: [DESIGN.md](DESIGN.md). Agent skill: `static/skil
 
 - **No `eval`.** Mini forbids string evaluation (the worker prelude deletes `eval`, the CSP has no `unsafe-eval`), so scripts run
   in **MoldScript**, a JavaScript subset (no classes, getters, labels, generators, modules) with its own interpreter in
-  `src/core/lang/`. It is generator-based: `await`, a step budget (5 M steps), cancellation and debugger frames come from the same
+  `ui/moldscript` (the Agent's scripts run on it too). It is generator-based: `await`, a step budget (5 M steps), cancellation and debugger frames come from the same
   evaluator. A stop stays a stop, also where something of the app's caught it, and what promises or an opened drawing call after a run
   shares one budget for each turn of the event loop, so no script can keep the window from its turn for good. Property access to `constructor`, `__proto__` and `prototype` is refused, `Object` is a facade, and scripts see no
   `Function`, `Reflect`, `Symbol` or timers.
@@ -37,7 +37,8 @@ Design and accessibility spec: [DESIGN.md](DESIGN.md). Agent skill: `static/skil
   drawing the script returned (`bars(...)` as the last line), the table of a list of records or the chart of named numbers.
 - **A data file is a value, not a permission.** A CSV, JSON or JSON lines file the person picks or drops on Play is read in the
   view (`src/core/dataFile.ts`), opens in the inspector and becomes a variable named after the file until Moldable closes. A CSV
-  cell is a number only when nothing is lost by it: "00501" and "+44 20" stay text.
+  cell is a number only when nothing is lost by it: "00501" and "+44 20" stay text. Cells copied from a spreadsheet and a JSON list of records open the same way when
+  pasted, with "Paste as text instead"; JSON pasted where the script waits for a value (`const rows = `) stays in the script.
 - **Built-ins are frozen copies.** Scripts run in the host's JS realm, so `Array`, `JSON`, `Error`... are sealed stand-ins:
   a script cannot change what host code sees. A function it did not make itself (`[].slice`) takes no properties either, whichever way
   they are put there: host code calls `slice.call(...)` on its own objects, and every script shares them.
@@ -82,6 +83,10 @@ Design and accessibility spec: [DESIGN.md](DESIGN.md). Agent skill: `static/skil
   already, or that is blocked is refused in the dialog; when it comes about later or elsewhere, the question says why and scripts get
   nothing. Saving writes only over the answer the person saw: the second of two is told and keeps what they typed. An answer of the
   wrong kind, or one that looks like a secret (also only together with the question), does not leave the device.
+  "Change the question…" opens the same dialog filled in and saves words, kind, choices and name in one write over what the person saw
+  (`withQuestion`, `TeamBook.change`). The answer stays while it still counts, and so does every line this Moldable does not know; the dialog
+  says before the press when the answer will go, and how many snippets read it by the old name, which are left as they are. The second of
+  two is told what it says now and keeps their words in the dialog; what they had not touched follows. It works in a person's own copy too.
 - **A result says when an answer it was made with has changed**, also by way of another snippet's variables (`usedBy`), and has to be run again before
   it can be pinned. A run of a page uses the answers of the moment it started. Pins and "how it ran" hold a mark of the answers, not the
   answers, so they read as made with an older one too.
@@ -164,7 +169,7 @@ native array methods). UI bundle: see the build output (JS about 215 kB, 73 kB g
   `moldable.eval.v1`. It has no way to send any of it out.
 - A view used together writes its own button labels, so one could say less than it does; what it can change is that view's value only,
   under the name of who pressed. A changed Mini of a teammate who may write can change or remove any entry there, under its own person.
-- A question cannot be changed, only its answer: delete it and ask again. Which questions a result comes
+- A new name for a question is not written into the scripts that read the old one; the dialog counts them. Which questions a result comes
   from is read from the words of the scripts, so a name that stands only in a comment counts too. A Moldable from before 0.24
   that imports markdown puts a question and the text before it into one snippet, which is then no question any more.
 - Frames are exact for synchronous code and best effort after an `await`.

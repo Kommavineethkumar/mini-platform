@@ -25,6 +25,8 @@ export interface RoundValue {
   /** When it began, by the Portal's clock. Left out in the first entry, whose own time says it. */
   began?: number;
   over?: true;
+  /** Those the round went over because they were away. Whoever is taken after all is no longer in it. */
+  passed?: string[];
 }
 export interface RoundEntry { id: string; value: RoundValue; seq: number; by: string; at: number; pending?: true }
 
@@ -82,9 +84,32 @@ export function canGoRound(feed: readonly Update[], me: string, others: boolean,
 
 // ------------------------------------------------------------------ moving
 
-export function step(value: RoundValue, by: 1 | -1): RoundValue | null {
-  const at = value.at + by;
-  return at < 0 || at >= value.stops.length ? null : { ...value, at, far: Math.max(value.far, at) };
+export const passedOf = (v: RoundValue): string[] => Array.isArray(v.passed) ? v.passed.filter(id => typeof id === "string") : [];
+/** Whoever the round goes over: `gone` says that they are away and not here. Not those it was at already. */
+export const goesOver = (v: RoundValue, i: number, gone: (id: string) => boolean): boolean => {
+  const id = v.stops[i]?.id;
+  return id !== undefined && i !== v.at && (i > v.far || passedOf(v).includes(id)) && gone(id);
+};
+/** Where a step leads, or -1. */
+export function stepTo(v: RoundValue, by: 1 | -1, gone: (id: string) => boolean): number {
+  let at = v.at + by;
+  while (at >= 0 && at < v.stops.length && goesOver(v, at, gone)) at += by;
+  return at < v.stops.length ? at : -1;
+}
+const withPassed = (v: RoundValue, ids: readonly string[]): RoundValue => { const { passed: _, ...rest } = v; return ids.length ? { ...rest, passed: [...ids] } : rest; };
+export function step(value: RoundValue, by: 1 | -1, gone: (id: string) => boolean = () => false): RoundValue | null {
+  const at = stepTo(value, by, gone);
+  if (at < 0) return null;
+  const over = by > 0 ? value.stops.slice(value.at + 1, at).filter((_, i) => goesOver(value, value.at + 1 + i, gone)).map(s => s.id) : [];
+  const passed = [...new Set([...passedOf(value), ...over])].filter(id => id !== value.stops[at]?.id);
+  return withPassed({ ...value, at, far: Math.max(value.far, at) }, passed);
+}
+/** Somebody's turn now, wherever they stood: right after the one it is at, so that nobody else's place changes. */
+export function takeNow(v: RoundValue, id: string): RoundValue | null {
+  const from = v.stops.findIndex(s => s.id === id), who = v.stops[from], now = v.stops[v.at];
+  if (!who || !now || from === v.at) return null;
+  const rest = v.stops.filter(s => s.id !== id), at = rest.indexOf(now) + 1;
+  return withPassed({ ...v, stops: [...rest.slice(0, at), who, ...rest.slice(at)], at, far: from > v.far ? v.far + 1 : Math.max(v.far, at) }, passedOf(v).filter(x => x !== id));
 }
 /** How long a round counts as going before anyone in it has been heard from: presence comes a moment after the entry. */
 export const GRACE_MS = 45_000;

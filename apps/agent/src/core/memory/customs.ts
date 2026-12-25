@@ -254,7 +254,7 @@ export function cleanCustomsNote(raw: unknown): string {
  * trigger or a mail) starts the note empty, so the model's or a sender's words never pose as the person's.
  */
 export function crossingQuestion(run: { prompt?: unknown; origin?: unknown; parentRunId?: unknown; mail?: unknown } | undefined): string {
-  if (!run || run.origin !== "ui" || run.parentRunId || run.mail) return "";
+  if (run?.origin !== "ui" || run.parentRunId || run.mail) return "";
   return cleanCustomsNote(run.prompt);
 }
 

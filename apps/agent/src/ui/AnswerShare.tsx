@@ -124,7 +124,8 @@ export function AnswerShare({ answer, scope, portal, kv, current, verify, onOpen
         <p>Project: <strong>{review.organisation} / {review.project}</strong></p>
         <p>Portal account: <strong>{review.account}</strong></p>
         <p>Sharing includes only the answer below, not the chat, sources or tool activity.</p>
-        <pre aria-label="Answer to share" style={{ whiteSpace: "pre-wrap", maxHeight: "18rem", overflow: "auto" }}>{review.answer.content}</pre>
+        {/* biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling block must take focus so the keyboard can scroll it. */}
+        <pre tabIndex={0} aria-label="Answer to share" style={{ whiteSpace: "pre-wrap", maxHeight: "18rem", overflow: "auto" }}>{review.answer.content}</pre>
       </>}
       {operation === "checking" ? <p role="status">Checking the saved share in Portal… Mini will not send it again.</p>
         : operation === "sharing" ? <p role="status">Waiting for Mini to confirm this share…</p>

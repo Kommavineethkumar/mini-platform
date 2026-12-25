@@ -3,7 +3,7 @@
 import { mini } from "@mini/sdk";
 import { Button, CollabStatusPill, Dialog, PresenceStack, type CollabRoomState } from "@mini/kit";
 import type { CollabScope } from "@mini/types";
-import { type NotesArrangement, type NotesRoom } from "../collab";
+import type { NotesArrangement, NotesRoom } from "../collab";
 import type { Note, NoteView } from "../core";
 import type { Ref } from "./types";
 
@@ -17,9 +17,12 @@ export function CollabHeader({ scope, rs, room, width, shell, team, personalCopy
   notes: NoteView[] | null; pillOpen: boolean; setPillOpen: (open: boolean) => void;
   briefOpen: boolean; onBrief: () => void;
 }) {
+  // Alone in a personal workspace there is nobody here, no copy to switch to and no brief: a bar with only "Personal" on it is no choice.
+  if (!team && !personalCopy) return null;
+  // In Mini's window the top bar already says whose notes these are and who may change them, so while all is well the pill here is its icon.
   return (
     <header class="notes-head" data-mini-region="collab-bar" data-mini-region-label="Collaboration bar">
-      <CollabStatusPill scope={scope} peers={rs.peers} status={room ? rs.status : undefined} compact={width < 360} personalCopy={personalCopy}
+      <CollabStatusPill scope={scope} peers={rs.peers} status={room ? rs.status : undefined} compact={width < 360 || (shell && !personalCopy && rs.status === "live")} personalCopy={personalCopy}
         readOnly={readOnly} workspaceLabel={shell ? "icon" : undefined}
         onPersonalCopy={team && (personalCopy || teamRoom.current) ? (on) => void (on ? openCopy(false) : backToTeam()) : undefined}
         onFork={team && !personalCopy && teamRoom.current ? () => void openCopy(true) : undefined}

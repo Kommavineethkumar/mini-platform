@@ -195,7 +195,7 @@ it("does not say that sharing has stopped while the connection is gone and teamm
   space.drop(true);
   await asha.press("Stop sharing…");
   await asha.press("Stop sharing");
-  await vi.waitFor(() => expect(mini.toasts.at(-1)).toBe("Not connected right now. Studio can see your highlights until the connection is back, then they go away."));
+  await vi.waitFor(() => expect(mini.toasts.at(-1)).toBe("You are offline. Studio can see your highlights until you are back online, then they go away."));
   expect(asha.root.querySelector('[role="alertdialog"]')).toBeNull();
   expect(kinds()).toEqual(["mark:asha", "share:asha"]);
   await act(async () => { space.drop(false); });
@@ -229,7 +229,7 @@ it("passes over entries another person wrote in Asha's name, and puts her own ba
 it("says so when it is not connected, when it is full, and when a change is refused", async () => {
   const { p: asha, mini } = await ashaShares();
   await act(async () => { mini.collab.become("offline"); });
-  await asha.says("Not connected right now. Changes are shared once the connection is back.");
+  await asha.says("You are offline. Changes are shared when you are back online.");
   await asha.highlight(1);
   await settle();
   expect(space.entries()).toHaveLength(2);

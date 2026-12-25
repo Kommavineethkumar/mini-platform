@@ -144,10 +144,10 @@ const DOMAIN = /^(\*\.)?[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0
 
 export const FIELDS: Record<PolicyArea, FieldSpec[]> = {
   agent: [
-    { kind: "toggle", key: "allowAsk", title: "Ask mode", sub: "The agent asks before changing anything.", default: true },
-    { kind: "toggle", key: "allowFull", title: "Full mode", sub: "The agent works without asking, inside what it was given access to.", default: true },
-    { kind: "toggle", key: "allowRead", title: "Read mode", sub: "The agent may look at things but not change them.", default: true },
-    { kind: "toggle", key: "fullModeForGuests", title: "Full mode for guests", sub: "When off, an agent a guest uses always asks or only looks.", default: false },
+    { kind: "toggle", key: "allowAsk", title: "Ask first", sub: "The agent asks before changing anything.", default: true },
+    { kind: "toggle", key: "allowFull", title: "Make changes in Mini", sub: "The agent goes ahead inside Mini. It still asks before anything leaves Mini or is deleted.", default: true },
+    { kind: "toggle", key: "allowRead", title: "Look only", sub: "The agent may look at things but not change them.", default: true },
+    { kind: "toggle", key: "fullModeForGuests", title: "Make changes in Mini, for guests", sub: "When off, an agent a guest uses always asks or only looks.", default: false },
     { kind: "rules", key: "highRisk", title: "High-risk actions", sub: "Name an action, and who has to agree before an agent does it.", default: [] },
     { kind: "stain", key: "stain", title: "Text from web pages", sub: "Who agrees before an agent sends on text it read on a web page. If an admin does and nobody answers in time, the request ends.", default: DEFAULT_STAIN },
     { kind: "tags", key: "domains", title: "Domains the agent may act on", sub: "The only sites an agent may act on. Empty means any site. People can still open every site themselves.", placeholder: "*.example.com", default: [] },
@@ -258,12 +258,12 @@ export function jsonToForm(area: PolicyArea, json: unknown): FormState {
     delete obj[f.key];
     const bad = () => { if (raw !== undefined) warnings.push(`"${f.title}" had an unexpected value and was reset.`); values[f.key] = clone(f.default) as FieldValue; };
     switch (f.kind) {
-      case "toggle": typeof raw === "boolean" ? (values[f.key] = raw) : bad(); break;
-      case "number": typeof raw === "number" && Number.isFinite(raw) ? (values[f.key] = raw) : bad(); break;
-      case "text": typeof raw === "string" ? (values[f.key] = raw) : bad(); break;
-      case "select": typeof raw === "string" && f.options.some((o) => o.value === raw) ? (values[f.key] = raw) : bad(); break;
-      case "multi": Array.isArray(raw) && raw.every((x) => typeof x === "string") ? (values[f.key] = raw.filter((x) => f.options.some((o) => o.value === x))) : bad(); break;
-      case "tags": Array.isArray(raw) && raw.every((x) => typeof x === "string") ? (values[f.key] = [...new Set(raw.map((x) => x.trim()).filter(Boolean))]) : bad(); break;
+      case "toggle": if (typeof raw === "boolean") values[f.key] = raw; else bad(); break;
+      case "number": if (typeof raw === "number" && Number.isFinite(raw)) values[f.key] = raw; else bad(); break;
+      case "text": if (typeof raw === "string") values[f.key] = raw; else bad(); break;
+      case "select": if (typeof raw === "string" && f.options.some((o) => o.value === raw)) values[f.key] = raw; else bad(); break;
+      case "multi": if (Array.isArray(raw) && raw.every((x) => typeof x === "string")) values[f.key] = raw.filter((x) => f.options.some((o) => o.value === x)); else bad(); break;
+      case "tags": if (Array.isArray(raw) && raw.every((x) => typeof x === "string")) values[f.key] = [...new Set(raw.map((x) => x.trim()).filter(Boolean))]; else bad(); break;
       case "stain": {
         const { rule, known } = parseStain(raw);
         if (raw !== undefined && !known) warnings.push(`"${f.title}" had an unexpected value and was reset.`);
@@ -351,7 +351,7 @@ export function validate(area: PolicyArea, values: Values): Record<string, strin
     if (m > 0 && (d === 0 || d > m)) errors.defaultSnapshotRetentionDays = `Keep new snapshots for ${m} days or fewer, the maximum below.`;
   }
   // Agent: at least one mode must stay on.
-  if (area === "agent" && !values.allowAsk && !values.allowFull && !values.allowRead) errors.allowAsk = "Keep at least one agent mode on.";
+  if (area === "agent" && !values.allowAsk && !values.allowFull && !values.allowRead) errors.allowAsk = "Keep at least one of these on: Ask first, Make changes in Mini or Look only.";
   return errors;
 }
 

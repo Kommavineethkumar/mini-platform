@@ -32,6 +32,8 @@ describe("what a view shows", () => {
     // An app with a discussion of its own still says who is here; a later change of mind is heard.
     sharedSaid("l", { ...board, discussion: false });
     expect(sharedViews.value.get("l")).toMatchObject({ key: "launch", title: "Launch", discussion: false });
+    sharedSaid("l", { ...board, discussion: "handOver" });
+    expect(sharedViews.value.get("l")).toMatchObject({ discussion: "handOver" });
     sharedSaid("l", board);
     expect(sharedViews.value.get("l")).not.toHaveProperty("discussion");
     sharedForgot("l");
@@ -105,6 +107,10 @@ describe("the messages", () => {
     expect(read({ type: "shared.did", item, whole: "yes" })).toEqual({ type: "shared.did", item });
     expect(read({ type: "shared.did", whole: true })).toEqual({ type: "shared.did" });
   });
+  it("an item taken back comes as its key and nothing else", () => {
+    expect(read({ type: "shared.gone", key: "b1", title: "Launch", app: "dev.mini.files" })).toEqual({ type: "shared.gone", key: "b1" });
+    for (const key of [undefined, "", 4, "a\nb"]) expect(read({ type: "shared.gone", key })).toBeNull();
+  });
   it("a change may name its item, clean or not at all", () => {
     expect(read({ type: "shared.did", words: "took it", item: { key: "b1", title: " Camera ", scope: "x" } })).toEqual({ type: "shared.did", words: "took it", item: { key: "b1", title: "Camera" } });
     for (const item of [null, "b1", {}, { key: "a\nb", title: "Camera" }, { key: "b1" }]) expect(read({ type: "shared.did", words: "took it", item })).toBeNull();
@@ -114,10 +120,14 @@ describe("the messages", () => {
     expect(read({ type: "shared.show", item: { key: "b1", title: "Launch", ownPresence: true } })).toEqual({ type: "shared.show", item: { key: "b1", title: "Launch", ownPresence: true } });
     expect(read({ type: "shared.show", item: { key: "b1", title: "Launch", ownPresence: "yes" } })).toEqual({ type: "shared.show", item: { key: "b1", title: "Launch" } });
     expect(read({ type: "shared.show", item: { key: "b1", title: "Launch", discussion: false } })).toEqual({ type: "shared.show", item: { key: "b1", title: "Launch", discussion: false } });
+    expect(read({ type: "shared.show", item: { key: "b1", title: "Launch", discussion: "handOver" } })).toEqual({ type: "shared.show", item: { key: "b1", title: "Launch", discussion: "handOver" } });
     expect(read({ type: "shared.show", item: { key: "b1", title: "Launch", discussion: "no" } })).toEqual({ type: "shared.show", item: { key: "b1", title: "Launch" } });
     expect(read({ type: "shared.show", item: null })).toEqual({ type: "shared.show", item: null });
     for (const item of [undefined, "b1", { key: "", title: "x" }, { key: "b1" }]) expect(read({ type: "shared.show", item })).toBeNull();
     expect(read({ type: "shared.ask", act: "discuss" })).toEqual({ type: "shared.ask", act: "discuss" });
     expect(read({ type: "shared.ask", act: "delete" })).toBeNull();
+    // Whom to hand it to is one person by id and name, or nobody.
+    expect(read({ type: "shared.ask", act: "handOver", to: { id: "usr_b", name: " Ben  Ode ", role: "owner" } })).toEqual({ type: "shared.ask", act: "handOver", to: { id: "usr_b", name: "Ben Ode" } });
+    for (const to of ["usr_b", { id: "usr_b" }, { id: "", name: "Ben" }, { id: "usr_b", name: "\u200b" }]) expect(read({ type: "shared.ask", act: "handOver", to })).toEqual({ type: "shared.ask", act: "handOver" });
   });
 });

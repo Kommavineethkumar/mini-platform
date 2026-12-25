@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 // The organisation board in the view: search, quick filters, table, undo, keyboard, live sync and sharing, against a fake portal.
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -20,7 +20,7 @@ const offset = (days: number) => { const d = new Date(); d.setDate(d.getDate() +
 
 const sdk = vi.hoisted(() => {
   const kv = new Map<string, unknown>();
-  const handlers = new Map<string, Set<(e: any) => void>>();
+  const handlers = new Map<string, Set<(e: unknown) => void>>();
   return {
     kv, handlers,
     mini: {
@@ -37,7 +37,7 @@ const sdk = vi.hoisted(() => {
         }),
       },
       ui: { openView: vi.fn(), toast: vi.fn(), toastError: vi.fn(), setTitle: vi.fn() },
-      on: (type: string, cb: (e: any) => void) => {
+      on: (type: string, cb: (e: unknown) => void) => {
         if (!handlers.has(type)) handlers.set(type, new Set());
         must(handlers.get(type), "handlers.get(type)").add(cb);
         return () => must(handlers.get(type), "handlers.get(type)").delete(cb);
@@ -129,6 +129,9 @@ const openMentions = async () => {
   await viaMore("Mentions");
   return must([...host.querySelectorAll("details")].find(node => node.querySelector("summary")?.textContent === "Mentions"), "Mentions");
 };
+
+/** Reading the whole board's code takes seconds on a busy machine: it is no part of what the first test here times. */
+beforeAll(async () => { await import("../src/Board"); }, 60_000);
 
 async function mount(context = ctx) {
   const { Board } = await import("../src/Board");
@@ -278,7 +281,7 @@ describe("organisation board", () => {
     expect(boardCalls).toBe(reads + 1);
     expect(tasks.find(t => t.id === "completed")?.due).toBe(historical);
     expect(sdk.mini.portal.request.mock.calls.filter(([, method]) => method !== "GET")).toEqual([]);
-    expect(sdk.mini.kv.set.mock.calls.filter(([key]) => !String(key).startsWith("teamboard.read."))).toEqual([]);
+    expect(sdk.mini.kv.set.mock.calls.filter(([key]) => !String(key).match(/^teamboard\.(read|offline)\./))).toEqual([]);
     expect(sdk.kv.get("teamboard.view.prj_1")).toEqual(preferences);
   });
 
@@ -1407,7 +1410,7 @@ describe("organisation board", () => {
     let release!: () => void;
     const gate = new Promise<void>((r) => { release = r; });
     const base = must(sdk.mini.portal.request.getMockImplementation(), "sdk.mini.portal.request.getMockImplement");
-    sdk.mini.portal.request.mockImplementation(async (a: string, m: string, p: string, b?: any) => { if (/\/move$/.test(p)) await gate; return base(a, m, p, b); });
+    sdk.mini.portal.request.mockImplementation(async (a: string, m: string, p: string, b?: unknown) => { if (/\/move$/.test(p)) await gate; return base(a, m, p, b); });
     const card = host.querySelector('[data-task="t2"]') as HTMLElement;
     await key("ArrowRight", card, { altKey: true });
     const during = boardCalls;
@@ -3165,12 +3168,12 @@ it("distinguishes an unavailable milestone list from an empty list and retries o
   const boardReads = () => sdk.mini.portal.request.mock.calls.filter(([, method, path]) => method === "GET" && path.endsWith("/board")).length;
   await viaMore("Milestones");
   expect(host.textContent).toContain("Milestone list temporarily unavailable");
-  expect(host.textContent).not.toContain("No milestones yet.");
+  expect(host.textContent).not.toContain("No milestones yet");
   const previous = boardReads();
   unavailable = false;
   const retry = must([...host.querySelectorAll("button")].find(button => button.textContent === "Retry milestones"));
   await act(() => { retry.click(); retry.click(); });
-  await vi.waitFor(() => expect(host.textContent).toContain("No milestones yet."));
+  await vi.waitFor(() => expect(host.textContent).toContain("No milestones yet"));
   expect(host.textContent).not.toContain("Milestone list temporarily unavailable");
   expect(boardReads()).toBe(previous);
   expect(reads).toHaveBeenCalledTimes(2);
@@ -3223,7 +3226,7 @@ it.each(["initial milestone read", "cached milestone refresh"] as const)(
       }
       await vi.waitFor(() => expect(host.textContent).toContain("Shared milestone dates could not be loaded"), { timeout: 1200 });
       expect(host.textContent).toContain("Draft the release checklist");
-      expect(agenda()).not.toContain("Nothing is scheduled yet.");
+      expect(agenda()).not.toContain("Nothing is scheduled yet");
       if (!cold) {
         expect(agenda()).toContain(earlier.title);
         expect(host.textContent).toContain("Showing the last confirmed milestones.");

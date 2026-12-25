@@ -1,4 +1,4 @@
-// Look again (Labs) on the History page (browse.html#look-again, BRW-18 "History shows the same chips"): a row for a page whose
+// Look again on the History page (browse.html#look-again, BRW-18 "History shows the same chips"): a row for a page whose
 // kept reading holds changes the person has not looked at yet wears the address bar's chip, "2 changes since Tue", and a click on
 // the row opens the page at the change (the diff and the marks), as Enter on such a suggestion does. Option-click opens the page
 // as it is now, with no marks. The pure part: which rows are looked up, and the words. The runtime is src/lookAgainHistory.ts.

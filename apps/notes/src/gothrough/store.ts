@@ -3,7 +3,7 @@
 // same list add to each other's answers, and every call names its workspace, so the host refuses one that comes after a switch.
 import { mini } from "@mini/sdk";
 import { useEffect, useRef, useState } from "preact/hooks";
-import { keptOf, NOTHING, type Kept } from "./model";
+import { keptOf, keptToChange, NOTHING, type Kept } from "./model";
 
 type Ws = string | undefined;
 export type Change = (k: Kept) => Kept;
@@ -12,7 +12,7 @@ export type Change = (k: Kept) => Kept;
 async function changeKept(key: string, change: Change, known: unknown, ws: Ws): Promise<Kept> {
   for (let tries = 0, stored = known; tries < 6; tries++) {
     if (tries) stored = await mini.kv.get(key, ws) ?? undefined;
-    const next = change(keptOf(stored)), swapped = mini.kv.compareExchange ? await mini.kv.compareExchange(key, stored, next, ws) : undefined;
+    const next = change(keptToChange(stored)), swapped = mini.kv.compareExchange ? await mini.kv.compareExchange(key, stored, next, ws) : undefined;
     if (swapped === undefined) await mini.kv.set(key, next, ws);
     if (swapped !== false) return next;
   }

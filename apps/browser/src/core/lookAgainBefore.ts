@@ -1,4 +1,4 @@
-// Look again (Labs, browse.html#look-again), "Show what it said before": the pure part. While the person steps through the marks in
+// Look again (browse.html#look-again), "Show what it said before": the pure part. While the person steps through the marks in
 // the page, Mini can say what the current passage said when they last looked, in its own controls and never in the page (removed
 // text is not sent to a page; src/lookAgainBefore.ts holds the switch, ui/LookAgain.tsx draws it).
 //

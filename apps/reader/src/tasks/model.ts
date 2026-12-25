@@ -91,7 +91,7 @@ export type Outcome = { is: "made"; found: boolean } | { is: "taken" } | { is: "
 
 /** What a "Task made" says once its task was looked for. */
 export const NOT_THERE = "That task is not on the board any more.";
-export const OFFLINE = "You are not connected right now, so no task was made. Try again once the connection is back.";
+export const OFFLINE = "You are offline, so no task was made. Try again when you are back online.";
 const FULL = "This project keeps as many of these as it can hold, so the task could not be noted here. No task was made.";
 const LOOK_ONLY = "You can look at the tasks here, but not add one.";
 const NO_BOARD = "Reader could not look at the board, so no task was made. Try again.";
@@ -132,8 +132,9 @@ export async function makeTask(o: {
     return code === "collab_conflict" ? { is: "taken" } : refused(code === "collab_too_large" || code === "collab_full" ? FULL : code === "collab_forbidden" ? LOOK_ONLY : OFFLINE);
   }
   const giveUp = () => room.remove(id, { ifSeq: place.seq }).catch(() => { /* free again after MAKING_MS */ });
-  // Kept on this device only: nobody else knows yet, so two people could both go on.
-  if (place.pending) { await room.remove(id).catch(() => {}); return refused(OFFLINE); }
+  // Kept on this device only: nobody else knows yet, so two people could both go on. Taken back only on top of what was there: a
+  // teammate may take the comment before this goes out.
+  if (place.pending) { await room.remove(id, { ifSeq: before?.seq ?? 0 }).catch(() => {}); return refused(OFFLINE); }
 
   let task: string | null;
   try { task = await o.find(); } catch { await giveUp(); return refused(NO_BOARD); }

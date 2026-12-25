@@ -53,7 +53,7 @@ it("stays quiet when nobody has replied, and has nothing in a personal workspace
   await mount(App);
   expect(entry("2").querySelector(".talk")?.textContent).toBe("ReplyMake a task");
   expect(root.querySelector(".talk-thread")).toBeNull();
-  expect(opens).toEqual(["replies", "round", "blockers", "days", "questions"]);
+  expect(opens).toEqual(["replies", "round", "blockers", "days", "questions", "handover"]);
   await reset();
   state.context = LOCAL;
   saveLocal(list);
@@ -270,4 +270,14 @@ it("works beside every Labs option, the filters and Copy, and closes its room on
   expect(mine.closed).toBe(0);
   await reset();
   expect(mine.closed).toBe(1);
+});
+
+it("says that a reply went, as the keyboard stays in the box", async () => {
+  await mount(App);
+  await click("Reply to Asha");
+  const said = root.querySelector('.talk-thread .sr-only[role="status"]');
+  expect(said?.textContent).toBe("");
+  await write("I can ask Dana");
+  await press("Enter", { ctrlKey: true });
+  expect(said?.textContent).toBe("Reply sent");
 });

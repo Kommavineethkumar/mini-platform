@@ -5,7 +5,7 @@
 
 export interface LineHit { /** 1-based. */ line: number; /** 1-based column of the first match. */ col: number; /** The line, trimmed and shortened around the match. */ text: string; /** Matches inside `text`, as [start, end). */ ranges: [number, number][] }
 export interface FileGroup { path: string; hits: LineHit[]; /** The file's name matches but no line does. */ nameOnly: boolean; /** The file has more matches than are listed. */ more: boolean }
-export interface SearchOptions { caseSensitive?: boolean; /** Hand back the text of each file listed too (Replace in every file, Labs). */ keepTexts?: boolean }
+export interface SearchOptions { caseSensitive?: boolean; /** Hand back the text of each file listed too (Replace in every file, Labs). */ keepTexts?: boolean; /** Look in this folder only (a project's, ./desk/finding.ts): the walk itself keeps to it, so a large folder elsewhere takes none of the limits. */ within?: string }
 export interface SearchResult { groups: FileGroup[]; /** Matching lines listed. */ total: number; truncated: boolean; source: "files" | "scan"; /** With `keepTexts`: each listed file as it was searched. */ texts?: Map<string, string> }
 
 export const MIN_QUERY = 2;
@@ -104,28 +104,33 @@ export function flatten(groups: FileGroup[]): ResultTarget[] {
 }
 
 export interface SearchDeps {
-  /** Paths from `files.search.v1`, or null when the Files app is missing, not allowed, or failed. */
-  remote(query: string): Promise<{ paths: string[]; truncated: boolean } | null>;
-  /** Every workspace file with its size (the fallback). */
-  walk(): Promise<{ files: { path: string; size: number }[]; truncated: boolean }>;
+  /** Paths from `files.search.v1`, or null when the Files app is missing, not allowed, or failed. `within`: of this folder only. */
+  remote(query: string, within?: string): Promise<{ paths: string[]; truncated: boolean } | null>;
+  /** Every workspace file, or every one below `within`, with its size (the fallback). */
+  walk(within?: string): Promise<{ files: { path: string; size: number }[]; truncated: boolean }>;
   read(path: string): Promise<string>;
   /** Open tabs: path → current editor text. */
   buffers: Map<string, string>;
+  /** With `within`: files outside that folder that are searched with it all the same. One that is not there is passed over. */
+  also?: readonly string[];
 }
 
 export async function searchWorkspace(query: string, opts: SearchOptions, deps: SearchDeps, cancelled: () => boolean = () => false): Promise<SearchResult | null> {
   const q = query.trim();
   if (q.length < MIN_QUERY) return { groups: [], total: 0, truncated: false, source: "scan" };
   if (cancelled()) return null;
+  const { within } = opts, also = new Set(within === undefined ? [] : deps.also);
+  /** Asked again of every path: an open file can be from anywhere, and what is listed is what Replace works on. */
+  const covered = (path: string): boolean => within === undefined || path.startsWith(`${within}/`) || also.has(path);
   let truncated = false, source: SearchResult["source"] = "files";
   let paths: string[];
   // Older Files workers lowercase sigma contextually and can drop a valid candidate before we read it.
-  const remote = SIGMA.test(q) ? null : await deps.remote(q).catch(() => null);
+  const remote = SIGMA.test(q) ? null : await (within === undefined ? deps.remote(q) : deps.remote(q, within)).catch(() => null);
   if (cancelled()) return null;
   if (remote) { paths = remote.paths; truncated = remote.truncated; }
   else {
     source = "scan";
-    const w = await deps.walk();
+    const w = await deps.walk(within);
     truncated = w.truncated;
     const ok = w.files.filter((f) => f.size <= MAX_SCAN_FILE_BYTES);
     if (ok.length > MAX_SCAN_FILES || w.files.some(f => f.size > MAX_SCAN_FILE_BYTES && !deps.buffers.has(f.path))) truncated = true;
@@ -134,12 +139,12 @@ export async function searchWorkspace(query: string, opts: SearchOptions, deps: 
     for (const f of ok.slice(0, MAX_SCAN_FILES)) { if (bytes + f.size > MAX_SCAN_BYTES) { truncated = true; break; } bytes += f.size; paths.push(f.path); }
   }
   if (cancelled()) return null;
-  const todo = [...new Set([...paths, ...deps.buffers.keys()])];
+  const todo = [...new Set([...paths, ...also, ...deps.buffers.keys()])].filter(covered);
   const files: { path: string; text: string | null }[] = [];
   for (let i = 0; i < todo.length; i += 8) {
     const batch = await Promise.all(todo.slice(i, i + 8).map(async (path) => ({ path, text: deps.buffers.get(path) ?? await deps.read(path).catch(() => null) })));
     if (cancelled()) return null;
-    if (batch.some(f => f.text === null)) truncated = true;
+    if (batch.some(f => f.text === null && !also.has(f.path))) truncated = true;
     files.push(...batch);
   }
   const g = groupResults(files, q, opts);

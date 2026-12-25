@@ -17,6 +17,9 @@ const context = { workspace: "w1" };
 vi.mock("./mini", () => ({ mini: { context, actions: { list }, call, ui: { openView }, on: vi.fn() }, isVisible: () => true }));
 vi.mock("./pages", () => ({ evalIn, pages }));
 vi.mock("./state", () => ({ tabs }));
+const askWatch = vi.fn();
+let watches: { id: string; rule: { kind: string } }[] = [];
+vi.mock("./watchPages", () => ({ askWatch, canWatch: (t: { private?: boolean; agent?: boolean }) => !t.private && !t.agent, watchesOf: () => watches }));
 vi.mock("./live", () => ({ quietToast }));
 
 const actions = (ids: string[], appId = "dev.mini.articles") => ids.map((id) => ({ id, appId }));
@@ -32,7 +35,7 @@ beforeEach(async () => {
   vi.resetAllMocks();
   vi.resetModules();
   mod = await import("./articles");
-  html = ARTICLE; pageUrl = URL_A; feeds = []; context.workspace = "w1";
+  html = ARTICLE; pageUrl = URL_A; feeds = []; watches = []; context.workspace = "w1";
   drawn = [{ i: 0, data: DATA }, { i: 1, data: DATA }];
   tabs.value = { activeId: "a", tabs: [tab()] };
   pages.value = { a: { wvId: "wv1", loadCompletion: 1 } };
@@ -43,7 +46,7 @@ beforeEach(async () => {
 
 describe("the row", () => {
   const BLOG = "https://blog.a.example/";
-  it("shows only while Articles is installed and on, and can do it", async () => {
+  it("shows once it is known what the workspace has: with Articles, and without it where the address says that there are posts", async () => {
     expect(mod.canFollow(tab({ url: BLOG }))).toBe(false);
     await mod.lookForArticles();
     expect(mod.canFollow(tab({ url: BLOG }))).toBe(true);
@@ -51,7 +54,10 @@ describe("the row", () => {
     expect(mod.articlesIn(ALL.map((a) => ({ ...a, appId: "com.other.app" })))).toEqual({ save: false, follow: false });
     list.mockResolvedValue([]);
     await mod.lookForArticles(0);
-    expect(mod.canFollow(tab({ url: BLOG }))).toBe(false);
+    expect(mod.canFollow(tab({ url: BLOG }))).toBe(true);
+    expect(mod.canFollow(tab())).toBe(false);
+    expect(mod.canFollow(tab({ url: BLOG, agent: true }))).toBe(false);
+    expect(mod.canFollow(tab({ url: BLOG, private: true }))).toBe(false);
   });
   it("never on a private tab, a built-in page, or in a workspace that was not asked about", async () => {
     await mod.lookForArticles();
@@ -190,6 +196,16 @@ describe("Follow this site", () => {
     tabs.value = { activeId: "a", tabs: [tab({ url: "https://blog.a.example/post?token=SECRET-MARKER" })] };
     await mod.followSite("a");
     expect(openView).toHaveBeenLastCalledWith(expect.objectContaining({ params: { add: "https://blog.a.example/post" } }));
+  });
+  it("without Articles opens the watch form with new posts, or the watch that is there, and asks the page nothing", async () => {
+    list.mockResolvedValue([]);
+    await mod.lookForArticles();
+    await mod.followSite("a");
+    expect(askWatch).toHaveBeenLastCalledWith({ url: URL_A, title: "Ferries", tabId: "a", ask: "When there are new posts" });
+    watches = [{ id: "w1", rule: { kind: "change" } }, { id: "w2", rule: { kind: "posts" } }];
+    await mod.followSite("a");
+    expect(askWatch).toHaveBeenLastCalledWith({ url: URL_A, title: "Ferries", tabId: "a", watch: watches[1] });
+    for (const f of [evalIn, call, openView]) expect(f).not.toHaveBeenCalled();
   });
   it("a page that changes while its feed is read opens nothing", async () => {
     evalIn.mockImplementation(async () => { pages.value = { a: { wvId: "wv1", loadCompletion: 2 } }; return { feeds: [{ url: "https://harbourline.example/feed" }] }; });

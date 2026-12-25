@@ -155,10 +155,10 @@ describe("the band's arrange picker", () => {
     expect(document.activeElement).toBe(input);
     expect(input.placeholder).toBe("Terminal + Notes");
     const [withApps, pin] = [...picker()!.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')];
-    expect(withApps!.checked).toBe(true);
-    expect(pin!.checked).toBe(false);
+    expect(withApps.checked).toBe(true);
+    expect(pin.checked).toBe(false);
     act(() => { input.value = "Shell work"; input.dispatchEvent(new Event("input", { bubbles: true })); });
-    act(() => { pin!.click(); });
+    act(() => { pin.click(); });
     act(() => { picker()!.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
     expect(savedLayouts.value).toHaveLength(1);
     expect(savedLayouts.value[0]).toMatchObject({ name: "Shell work", kind: "bundle", pinned: true });
@@ -223,7 +223,7 @@ describe("the band's arrange picker", () => {
     expect(picker()!.querySelector(".lp-row.on")).toBeNull();
     click(picker()!.querySelector('[aria-label="Apply Both"]'));
     expect(columns(layout.value).map((c) => c.id)).toEqual(["t1", expect.any(String)]);
-    expect(columns(layout.value)[1]!.appId).toBe(notes.appId);
+    expect(columns(layout.value)[1].appId).toBe(notes.appId);
   });
 });
 
@@ -257,7 +257,7 @@ describe("layouts pinned to the sidebar", () => {
     click($('.sb-lays [aria-label="More for Pair"]'));
     const menu = document.querySelector<HTMLElement>('[role="menu"][aria-label="Layout Pair"]')!;
     expect([...menu.querySelectorAll('[role="menuitem"]')].map((m) => m.querySelector(".t")!.firstChild!.textContent)).toEqual(["Apply", "Update with current views", "Rename…", "Unpin from sidebar", "Delete"]);
-    click([...menu.querySelectorAll<HTMLElement>('[role="menuitem"]')][3]!);
+    click([...menu.querySelectorAll<HTMLElement>('[role="menuitem"]')][3]);
     expect(pinnedLayouts.value).toEqual([]);
     expect(root.querySelector(".sb-lays")).toBeNull();
   });

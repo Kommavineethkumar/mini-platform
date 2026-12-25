@@ -1,0 +1,4151 @@
+{
+ "schema": "mini.app/v1",
+ "id": "dev.mini.invoices",
+ "name": "Invoices",
+ "version": "0.1.0",
+ "publisher": {
+  "id": "mini",
+  "name": "Mini"
+ },
+ "description": "Write an invoice in a minute, print it or save it as a PDF, and see who still has to pay.",
+ "audience": "person",
+ "icon": "icon.svg",
+ "category": "productivity",
+ "kind": "app",
+ "entry": {
+  "ui": "ui/index.html",
+  "worker": "worker.js"
+ },
+ "views": [
+  {
+   "id": "main",
+   "title": "Invoices",
+   "keepAlive": true,
+   "slots": [
+    "pane",
+    "full-page",
+    "sidebar-panel",
+    "dock"
+   ],
+   "default": "pane"
+  }
+ ],
+ "capabilities": [
+  {
+   "id": "storage.kv",
+   "reason": "Keep your invoices, clients and details, on this computer"
+  }
+ ],
+ "provides": [
+  {
+   "id": "linked.items",
+   "version": "1.0.0"
+  }
+ ],
+ "intents": [
+  {
+   "intent": "share.text",
+   "title": "Make an invoice",
+   "view": "main"
+  }
+ ],
+ "actions": [
+  {
+   "id": "invoices.create.v1",
+   "title": "Make a draft invoice",
+   "description": "Writes a new invoice as a draft, with the next number. Use this when the person wants to bill someone. It sends nothing: they check it, print it or save it as a PDF, and mark it as sent themselves. The totals are worked out here: tell them as they are.",
+   "input": {
+    "type": "object",
+    "properties": {
+     "client": {
+      "type": "string",
+      "description": "Who it is for. A client from an earlier invoice brings their address, tax number, currency and taxes along",
+      "maxLength": 120
+     },
+     "clientAddress": {
+      "type": "string",
+      "description": "Lines separated by line breaks",
+      "maxLength": 1000
+     },
+     "clientTaxNumber": {
+      "type": "string",
+      "maxLength": 60
+     },
+     "lines": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "what": {
+         "type": "string",
+         "description": "What it is for",
+         "maxLength": 500
+        },
+        "quantity": {
+         "type": [
+          "number",
+          "string"
+         ],
+         "description": "1 without it, up to 3 decimals"
+        },
+        "price": {
+         "type": [
+          "number",
+          "string"
+         ],
+         "description": "Of one, 0 or above, in the invoice's currency"
+        }
+       },
+       "required": [
+        "what",
+        "price"
+       ]
+      },
+      "description": "All the lines, in order. They replace the ones that were there"
+     },
+     "discountPercent": {
+      "type": [
+       "number",
+       "string",
+       "null"
+      ],
+      "description": "Off the lines together, in percent. null takes it away"
+     },
+     "discountAmount": {
+      "type": [
+       "number",
+       "string",
+       "null"
+      ],
+      "description": "Or an amount off"
+     },
+     "taxes": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "name": {
+         "type": "string",
+         "description": "As the person calls it, like VAT, CGST or SGST",
+         "maxLength": 40
+        },
+        "rate": {
+         "type": [
+          "number",
+          "string"
+         ],
+         "description": "In percent"
+        }
+       },
+       "required": [
+        "name",
+        "rate"
+       ]
+      },
+      "description": "None, one or two, each on the total after the discount. Without it, those of the last invoice. Ask the person which apply: never decide it for them"
+     },
+     "pricesIncludeTax": {
+      "type": "boolean",
+      "description": "The prices have the tax in them already"
+     },
+     "date": {
+      "type": "string",
+      "description": "YYYY-MM-DD. Today without it"
+     },
+     "due": {
+      "type": "string",
+      "description": "YYYY-MM-DD. Without it, the person's usual number of days later"
+     },
+     "note": {
+      "type": "string",
+      "maxLength": 1000
+     },
+     "currency": {
+      "type": "string",
+      "description": "ISO 4217, like EUR",
+      "minLength": 3,
+      "maxLength": 3
+     },
+     "number": {
+      "type": "string",
+      "description": "Only when the person asks for a certain one. Without it the next number is given",
+      "maxLength": 40
+     }
+    }
+   },
+   "output": {
+    "type": "object",
+    "properties": {
+     "already": {"type": "boolean", "description": "It was there already, so nothing was added. undo is null then."},
+     "invoice": {
+      "type": "object",
+      "properties": {
+       "id": {
+        "type": "string"
+       },
+       "number": {
+        "type": "string"
+       },
+       "client": {
+        "type": "string"
+       },
+       "date": {
+        "type": "string",
+        "description": "YYYY-MM-DD"
+       },
+       "due": {
+        "type": "string",
+        "description": "YYYY-MM-DD"
+       },
+       "currency": {
+        "type": "string",
+        "description": "ISO 4217 code of every amount beside it"
+       },
+       "beforeTax": {
+        "type": "number"
+       },
+       "taxes": {
+        "type": "array",
+        "items": {
+         "type": "object",
+         "properties": {
+          "name": {
+           "type": "string"
+          },
+          "rate": {
+           "type": "number",
+           "description": "In percent"
+          },
+          "amount": {
+           "type": "number"
+          }
+         },
+         "required": [
+          "name",
+          "rate",
+          "amount"
+         ]
+        }
+       },
+       "total": {
+        "type": "number"
+       },
+       "paid": {
+        "type": "number",
+        "description": "Paid so far"
+       },
+       "left": {
+        "type": "number",
+        "description": "Still to pay"
+       },
+       "state": {
+        "type": "string",
+        "description": "waiting: sent and not due yet; partly: part of it is paid; overdue: past its due date; replaced: a corrected one took its place",
+        "enum": [
+         "draft",
+         "waiting",
+         "partly",
+         "overdue",
+         "paid",
+         "cancelled",
+         "replaced"
+        ]
+       },
+       "stands": {
+        "type": "string",
+        "description": "The state in words, like “Overdue 3 days”"
+       },
+       "sentOn": {
+        "type": "string"
+       },
+       "paidOn": {
+        "type": "string",
+        "description": "The day of the last payment"
+       },
+       "cancelledOn": {
+        "type": "string"
+       },
+       "replacedBy": {
+        "type": "object",
+        "properties": {
+         "id": {
+          "type": "string"
+         },
+         "number": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "id",
+         "number"
+        ]
+       },
+       "clientAddress": {
+        "type": "string"
+       },
+       "clientTaxNumber": {
+        "type": "string"
+       },
+       "lines": {
+        "type": "array",
+        "items": {
+         "type": "object",
+         "properties": {
+          "what": {
+           "type": "string"
+          },
+          "quantity": {
+           "type": "number"
+          },
+          "price": {
+           "type": "number",
+           "description": "Of one"
+          },
+          "amount": {
+           "type": "number"
+          }
+         },
+         "required": [
+          "what",
+          "quantity",
+          "price",
+          "amount"
+         ]
+        }
+       },
+       "subtotal": {
+        "type": "number",
+        "description": "The lines together"
+       },
+       "discount": {
+        "type": "number",
+        "description": "What the discount takes off"
+       },
+       "discountPercent": {
+        "type": [
+         "number",
+         "null"
+        ]
+       },
+       "pricesIncludeTax": {
+        "type": "boolean"
+       },
+       "note": {
+        "type": "string"
+       },
+       "payments": {
+        "type": "array",
+        "items": {
+         "type": "object",
+         "properties": {
+          "id": {
+           "type": "string"
+          },
+          "date": {
+           "type": "string"
+          },
+          "amount": {
+           "type": "number"
+          }
+         },
+         "required": [
+          "id",
+          "date",
+          "amount"
+         ]
+        }
+       },
+       "from": {
+        "type": "object",
+        "properties": {
+         "title": {
+          "type": "string"
+         },
+         "name": {
+          "type": "string"
+         },
+         "address": {
+          "type": "string"
+         },
+         "taxLabel": {
+          "type": "string"
+         },
+         "taxNumber": {
+          "type": "string"
+         },
+         "howToPay": {
+          "type": "string"
+         },
+         "logo": {
+          "type": [
+           "string",
+           "null"
+          ]
+         }
+        },
+        "required": [
+         "title",
+         "name",
+         "address",
+         "taxLabel",
+         "taxNumber",
+         "howToPay",
+         "logo"
+        ],
+        "description": "The person's own details. A sent invoice keeps the ones that were on it"
+       },
+       "corrects": {
+        "type": "object",
+        "properties": {
+         "id": {
+          "type": "string"
+         },
+         "number": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "id",
+         "number"
+        ]
+       },
+       "text": {
+        "type": "string",
+        "description": "The whole invoice as plain text, for an email"
+       }
+      },
+      "required": [
+       "id",
+       "number",
+       "client",
+       "date",
+       "due",
+       "currency",
+       "beforeTax",
+       "taxes",
+       "total",
+       "paid",
+       "left",
+       "state",
+       "stands",
+       "clientAddress",
+       "clientTaxNumber",
+       "lines",
+       "subtotal",
+       "discount",
+       "discountPercent",
+       "pricesIncludeTax",
+       "note",
+       "payments",
+       "from",
+       "text"
+      ]
+     },
+     "message": {
+      "type": "string"
+     },
+     "detail": {
+      "type": "string",
+      "description": "One more sentence, like what happens to its number"
+     },
+     "undo": {
+      "type": ["object", "null"],
+      "properties": {
+       "action": {
+        "type": "string"
+       },
+       "input": {
+        "type": "object"
+       },
+       "title": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "action",
+       "input",
+       "title"
+      ],
+      "description": "How to take this change back: Mini offers it on the person's press"
+     }
+    },
+    "required": [
+     "invoice",
+     "message",
+     "undo"
+    ]
+   },
+   "sideEffect": "local",
+   "handler": "worker",
+   "preview": {
+    "kind": "text",
+    "template": "Makes a draft invoice for {client}"
+   }
+  },
+  {
+   "id": "invoices.list.v1",
+   "title": "List invoices",
+   "description": "Returns invoices, overdue first, then waiting, drafts and paid ones, and what is still to be paid for each currency. Use this when the person asks who has not paid, what is overdue, or for an invoice's number.",
+   "input": {
+    "type": "object",
+    "properties": {
+     "query": {
+      "type": "string",
+      "description": "Words of the client or the number",
+      "maxLength": 200
+     },
+     "state": {
+      "type": "string",
+      "description": "open: waiting to be paid, overdue ones too",
+      "enum": [
+       "open",
+       "overdue",
+       "draft",
+       "paid",
+       "cancelled"
+      ]
+     },
+     "year": {
+      "type": "integer",
+      "description": "Only invoices dated in this year"
+     },
+     "limit": {
+      "type": "integer",
+      "description": "Most to return (50 without it)",
+      "minimum": 1,
+      "maximum": 2000
+     }
+    }
+   },
+   "output": {
+    "type": "object",
+    "properties": {
+     "today": {
+      "type": "string"
+     },
+     "waiting": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "currency": {
+         "type": "string"
+        },
+        "total": {
+         "type": "number"
+        },
+        "count": {
+         "type": "integer"
+        },
+        "overdue": {
+         "type": "number",
+         "description": "The part of it that is overdue"
+        },
+        "overdueCount": {
+         "type": "integer"
+        }
+       },
+       "required": [
+        "currency",
+        "total",
+        "count",
+        "overdue",
+        "overdueCount"
+       ]
+      },
+      "description": "Of all invoices, whatever was asked for"
+     },
+     "invoices": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "id": {
+         "type": "string"
+        },
+        "number": {
+         "type": "string"
+        },
+        "client": {
+         "type": "string"
+        },
+        "date": {
+         "type": "string",
+         "description": "YYYY-MM-DD"
+        },
+        "due": {
+         "type": "string",
+         "description": "YYYY-MM-DD"
+        },
+        "currency": {
+         "type": "string",
+         "description": "ISO 4217 code of every amount beside it"
+        },
+        "beforeTax": {
+         "type": "number"
+        },
+        "taxes": {
+         "type": "array",
+         "items": {
+          "type": "object",
+          "properties": {
+           "name": {
+            "type": "string"
+           },
+           "rate": {
+            "type": "number",
+            "description": "In percent"
+           },
+           "amount": {
+            "type": "number"
+           }
+          },
+          "required": [
+           "name",
+           "rate",
+           "amount"
+          ]
+         }
+        },
+        "total": {
+         "type": "number"
+        },
+        "paid": {
+         "type": "number",
+         "description": "Paid so far"
+        },
+        "left": {
+         "type": "number",
+         "description": "Still to pay"
+        },
+        "state": {
+         "type": "string",
+         "description": "waiting: sent and not due yet; partly: part of it is paid; overdue: past its due date; replaced: a corrected one took its place",
+         "enum": [
+          "draft",
+          "waiting",
+          "partly",
+          "overdue",
+          "paid",
+          "cancelled",
+          "replaced"
+         ]
+        },
+        "stands": {
+         "type": "string",
+         "description": "The state in words, like “Overdue 3 days”"
+        },
+        "sentOn": {
+         "type": "string"
+        },
+        "paidOn": {
+         "type": "string",
+         "description": "The day of the last payment"
+        },
+        "cancelledOn": {
+         "type": "string"
+        },
+        "replacedBy": {
+         "type": "object",
+         "properties": {
+          "id": {
+           "type": "string"
+          },
+          "number": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "id",
+          "number"
+         ]
+        }
+       },
+       "required": [
+        "id",
+        "number",
+        "client",
+        "date",
+        "due",
+        "currency",
+        "beforeTax",
+        "taxes",
+        "total",
+        "paid",
+        "left",
+        "state",
+        "stands"
+       ]
+      }
+     },
+     "count": {
+      "type": "integer",
+      "description": "How many fit"
+     },
+     "more": {
+      "type": "integer",
+      "description": "How many of those were left out by limit"
+     }
+    },
+    "required": [
+     "today",
+     "waiting",
+     "invoices",
+     "count",
+     "more"
+    ]
+   },
+   "sideEffect": "none",
+   "handler": "worker"
+  },
+  {
+   "id": "invoices.get.v1",
+   "title": "Read an invoice",
+   "description": "Returns one invoice with its lines, sums and payments, and as plain text for an email. Use this to answer about one invoice or to write to the client about it.",
+   "input": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "string",
+      "description": "The invoice's id, when you have it from another answer"
+     },
+     "number": {
+      "type": "string",
+      "description": "Its number, like 2026-004, or a client's name that fits only one invoice"
+     }
+    }
+   },
+   "output": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "string"
+     },
+     "number": {
+      "type": "string"
+     },
+     "client": {
+      "type": "string"
+     },
+     "date": {
+      "type": "string",
+      "description": "YYYY-MM-DD"
+     },
+     "due": {
+      "type": "string",
+      "description": "YYYY-MM-DD"
+     },
+     "currency": {
+      "type": "string",
+      "description": "ISO 4217 code of every amount beside it"
+     },
+     "beforeTax": {
+      "type": "number"
+     },
+     "taxes": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "name": {
+         "type": "string"
+        },
+        "rate": {
+         "type": "number",
+         "description": "In percent"
+        },
+        "amount": {
+         "type": "number"
+        }
+       },
+       "required": [
+        "name",
+        "rate",
+        "amount"
+       ]
+      }
+     },
+     "total": {
+      "type": "number"
+     },
+     "paid": {
+      "type": "number",
+      "description": "Paid so far"
+     },
+     "left": {
+      "type": "number",
+      "description": "Still to pay"
+     },
+     "state": {
+      "type": "string",
+      "description": "waiting: sent and not due yet; partly: part of it is paid; overdue: past its due date; replaced: a corrected one took its place",
+      "enum": [
+       "draft",
+       "waiting",
+       "partly",
+       "overdue",
+       "paid",
+       "cancelled",
+       "replaced"
+      ]
+     },
+     "stands": {
+      "type": "string",
+      "description": "The state in words, like “Overdue 3 days”"
+     },
+     "sentOn": {
+      "type": "string"
+     },
+     "paidOn": {
+      "type": "string",
+      "description": "The day of the last payment"
+     },
+     "cancelledOn": {
+      "type": "string"
+     },
+     "replacedBy": {
+      "type": "object",
+      "properties": {
+       "id": {
+        "type": "string"
+       },
+       "number": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "id",
+       "number"
+      ]
+     },
+     "clientAddress": {
+      "type": "string"
+     },
+     "clientTaxNumber": {
+      "type": "string"
+     },
+     "lines": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "what": {
+         "type": "string"
+        },
+        "quantity": {
+         "type": "number"
+        },
+        "price": {
+         "type": "number",
+         "description": "Of one"
+        },
+        "amount": {
+         "type": "number"
+        }
+       },
+       "required": [
+        "what",
+        "quantity",
+        "price",
+        "amount"
+       ]
+      }
+     },
+     "subtotal": {
+      "type": "number",
+      "description": "The lines together"
+     },
+     "discount": {
+      "type": "number",
+      "description": "What the discount takes off"
+     },
+     "discountPercent": {
+      "type": [
+       "number",
+       "null"
+      ]
+     },
+     "pricesIncludeTax": {
+      "type": "boolean"
+     },
+     "note": {
+      "type": "string"
+     },
+     "payments": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "id": {
+         "type": "string"
+        },
+        "date": {
+         "type": "string"
+        },
+        "amount": {
+         "type": "number"
+        }
+       },
+       "required": [
+        "id",
+        "date",
+        "amount"
+       ]
+      }
+     },
+     "from": {
+      "type": "object",
+      "properties": {
+       "title": {
+        "type": "string"
+       },
+       "name": {
+        "type": "string"
+       },
+       "address": {
+        "type": "string"
+       },
+       "taxLabel": {
+        "type": "string"
+       },
+       "taxNumber": {
+        "type": "string"
+       },
+       "howToPay": {
+        "type": "string"
+       },
+       "logo": {
+        "type": [
+         "string",
+         "null"
+        ]
+       }
+      },
+      "required": [
+       "title",
+       "name",
+       "address",
+       "taxLabel",
+       "taxNumber",
+       "howToPay",
+       "logo"
+      ],
+      "description": "The person's own details. A sent invoice keeps the ones that were on it"
+     },
+     "corrects": {
+      "type": "object",
+      "properties": {
+       "id": {
+        "type": "string"
+       },
+       "number": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "id",
+       "number"
+      ]
+     },
+     "text": {
+      "type": "string",
+      "description": "The whole invoice as plain text, for an email"
+     }
+    },
+    "required": [
+     "id",
+     "number",
+     "client",
+     "date",
+     "due",
+     "currency",
+     "beforeTax",
+     "taxes",
+     "total",
+     "paid",
+     "left",
+     "state",
+     "stands",
+     "clientAddress",
+     "clientTaxNumber",
+     "lines",
+     "subtotal",
+     "discount",
+     "discountPercent",
+     "pricesIncludeTax",
+     "note",
+     "payments",
+     "from",
+     "text"
+    ]
+   },
+   "sideEffect": "none",
+   "handler": "worker"
+  },
+  {
+   "id": "invoices.update.v1",
+   "title": "Change an invoice",
+   "description": "Changes a draft: only what stands in “set”. One that was sent is refused unless changeSent is true. Ask the person first then, and offer a corrected copy (invoices.copy.v1) instead.",
+   "input": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "string",
+      "description": "The invoice's id, when you have it from another answer"
+     },
+     "number": {
+      "type": "string",
+      "description": "Its number, like 2026-004, or a client's name that fits only one invoice"
+     },
+     "set": {
+      "type": "object",
+      "properties": {
+       "client": {
+        "type": "string",
+        "description": "Who it is for. A client from an earlier invoice brings their address, tax number, currency and taxes along",
+        "maxLength": 120
+       },
+       "clientAddress": {
+        "type": "string",
+        "description": "Lines separated by line breaks",
+        "maxLength": 1000
+       },
+       "clientTaxNumber": {
+        "type": "string",
+        "maxLength": 60
+       },
+       "lines": {
+        "type": "array",
+        "items": {
+         "type": "object",
+         "properties": {
+          "what": {
+           "type": "string",
+           "description": "What it is for",
+           "maxLength": 500
+          },
+          "quantity": {
+           "type": [
+            "number",
+            "string"
+           ],
+           "description": "1 without it, up to 3 decimals"
+          },
+          "price": {
+           "type": [
+            "number",
+            "string"
+           ],
+           "description": "Of one, 0 or above, in the invoice's currency"
+          }
+         },
+         "required": [
+          "what",
+          "price"
+         ]
+        },
+        "description": "All the lines, in order. They replace the ones that were there"
+       },
+       "discountPercent": {
+        "type": [
+         "number",
+         "string",
+         "null"
+        ],
+        "description": "Off the lines together, in percent. null takes it away"
+       },
+       "discountAmount": {
+        "type": [
+         "number",
+         "string",
+         "null"
+        ],
+        "description": "Or an amount off"
+       },
+       "taxes": {
+        "type": "array",
+        "items": {
+         "type": "object",
+         "properties": {
+          "name": {
+           "type": "string",
+           "description": "As the person calls it, like VAT, CGST or SGST",
+           "maxLength": 40
+          },
+          "rate": {
+           "type": [
+            "number",
+            "string"
+           ],
+           "description": "In percent"
+          }
+         },
+         "required": [
+          "name",
+          "rate"
+         ]
+        },
+        "description": "None, one or two, each on the total after the discount. Without it, those of the last invoice. Ask the person which apply: never decide it for them"
+       },
+       "pricesIncludeTax": {
+        "type": "boolean",
+        "description": "The prices have the tax in them already"
+       },
+       "date": {
+        "type": "string",
+        "description": "YYYY-MM-DD. Today without it"
+       },
+       "due": {
+        "type": "string",
+        "description": "YYYY-MM-DD. Without it, the person's usual number of days later"
+       },
+       "note": {
+        "type": "string",
+        "maxLength": 1000
+       },
+       "currency": {
+        "type": "string",
+        "description": "ISO 4217, like EUR",
+        "minLength": 3,
+        "maxLength": 3
+       },
+       "number": {
+        "type": "string",
+        "description": "Only when the person asks for a certain one. Without it the next number is given",
+        "maxLength": 40
+       }
+      }
+     },
+     "changeSent": {
+      "type": "boolean",
+      "description": "The person said to change one that was sent"
+     }
+    },
+    "required": [
+     "set"
+    ]
+   },
+   "output": {
+    "type": "object",
+    "properties": {
+     "invoice": {
+      "type": "object",
+      "properties": {
+       "id": {
+        "type": "string"
+       },
+       "number": {
+        "type": "string"
+       },
+       "client": {
+        "type": "string"
+       },
+       "date": {
+        "type": "string",
+        "description": "YYYY-MM-DD"
+       },
+       "due": {
+        "type": "string",
+        "description": "YYYY-MM-DD"
+       },
+       "currency": {
+        "type": "string",
+        "description": "ISO 4217 code of every amount beside it"
+       },
+       "beforeTax": {
+        "type": "number"
+       },
+       "taxes": {
+        "type": "array",
+        "items": {
+         "type": "object",
+         "properties": {
+          "name": {
+           "type": "string"
+          },
+          "rate": {
+           "type": "number",
+           "description": "In percent"
+          },
+          "amount": {
+           "type": "number"
+          }
+         },
+         "required": [
+          "name",
+          "rate",
+          "amount"
+         ]
+        }
+       },
+       "total": {
+        "type": "number"
+       },
+       "paid": {
+        "type": "number",
+        "description": "Paid so far"
+       },
+       "left": {
+        "type": "number",
+        "description": "Still to pay"
+       },
+       "state": {
+        "type": "string",
+        "description": "waiting: sent and not due yet; partly: part of it is paid; overdue: past its due date; replaced: a corrected one took its place",
+        "enum": [
+         "draft",
+         "waiting",
+         "partly",
+         "overdue",
+         "paid",
+         "cancelled",
+         "replaced"
+        ]
+       },
+       "stands": {
+        "type": "string",
+        "description": "The state in words, like “Overdue 3 days”"
+       },
+       "sentOn": {
+        "type": "string"
+       },
+       "paidOn": {
+        "type": "string",
+        "description": "The day of the last payment"
+       },
+       "cancelledOn": {
+        "type": "string"
+       },
+       "replacedBy": {
+        "type": "object",
+        "properties": {
+         "id": {
+          "type": "string"
+         },
+         "number": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "id",
+         "number"
+        ]
+       },
+       "clientAddress": {
+        "type": "string"
+       },
+       "clientTaxNumber": {
+        "type": "string"
+       },
+       "lines": {
+        "type": "array",
+        "items": {
+         "type": "object",
+         "properties": {
+          "what": {
+           "type": "string"
+          },
+          "quantity": {
+           "type": "number"
+          },
+          "price": {
+           "type": "number",
+           "description": "Of one"
+          },
+          "amount": {
+           "type": "number"
+          }
+         },
+         "required": [
+          "what",
+          "quantity",
+          "price",
+          "amount"
+         ]
+        }
+       },
+       "subtotal": {
+        "type": "number",
+        "description": "The lines together"
+       },
+       "discount": {
+        "type": "number",
+        "description": "What the discount takes off"
+       },
+       "discountPercent": {
+        "type": [
+         "number",
+         "null"
+        ]
+       },
+       "pricesIncludeTax": {
+        "type": "boolean"
+       },
+       "note": {
+        "type": "string"
+       },
+       "payments": {
+        "type": "array",
+        "items": {
+         "type": "object",
+         "properties": {
+          "id": {
+           "type": "string"
+          },
+          "date": {
+           "type": "string"
+          },
+          "amount": {
+           "type": "number"
+          }
+         },
+         "required": [
+          "id",
+          "date",
+          "amount"
+         ]
+        }
+       },
+       "from": {
+        "type": "object",
+        "properties": {
+         "title": {
+          "type": "string"
+         },
+         "name": {
+          "type": "string"
+         },
+         "address": {
+          "type": "string"
+         },
+         "taxLabel": {
+          "type": "string"
+         },
+         "taxNumber": {
+          "type": "string"
+         },
+         "howToPay": {
+          "type": "string"
+         },
+         "logo": {
+          "type": [
+           "string",
+           "null"
+          ]
+         }
+        },
+        "required": [
+         "title",
+         "name",
+         "address",
+         "taxLabel",
+         "taxNumber",
+         "howToPay",
+         "logo"
+        ],
+        "description": "The person's own details. A sent invoice keeps the ones that were on it"
+       },
+       "corrects": {
+        "type": "object",
+        "properties": {
+         "id": {
+          "type": "string"
+         },
+         "number": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "id",
+         "number"
+        ]
+       },
+       "text": {
+        "type": "string",
+        "description": "The whole invoice as plain text, for an email"
+       }
+      },
+      "required": [
+       "id",
+       "number",
+       "client",
+       "date",
+       "due",
+       "currency",
+       "beforeTax",
+       "taxes",
+       "total",
+       "paid",
+       "left",
+       "state",
+       "stands",
+       "clientAddress",
+       "clientTaxNumber",
+       "lines",
+       "subtotal",
+       "discount",
+       "discountPercent",
+       "pricesIncludeTax",
+       "note",
+       "payments",
+       "from",
+       "text"
+      ]
+     },
+     "message": {
+      "type": "string"
+     },
+     "detail": {
+      "type": "string",
+      "description": "One more sentence, like what happens to its number"
+     },
+     "undo": {
+      "type": "object",
+      "properties": {
+       "action": {
+        "type": "string"
+       },
+       "input": {
+        "type": "object"
+       },
+       "title": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "action",
+       "input",
+       "title"
+      ],
+      "description": "How to take this change back: Mini offers it on the person's press"
+     }
+    },
+    "required": [
+     "invoice",
+     "message",
+     "undo"
+    ]
+   },
+   "sideEffect": "local",
+   "handler": "worker",
+   "preview": {
+    "kind": "text",
+    "template": "Changes invoice {number}"
+   }
+  },
+  {
+   "id": "invoices.sent.v1",
+   "title": "Mark an invoice as sent",
+   "description": "Notes that the person sent an invoice themselves. It sends nothing. With sent false it is a draft again, as long as nothing is paid on it.",
+   "input": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "string",
+      "description": "The invoice's id, when you have it from another answer"
+     },
+     "number": {
+      "type": "string",
+      "description": "Its number, like 2026-004, or a client's name that fits only one invoice"
+     },
+     "sent": {
+      "type": "boolean",
+      "description": "false: it was not sent after all"
+     },
+     "date": {
+      "type": "string",
+      "description": "YYYY-MM-DD. Today without it"
+     }
+    }
+   },
+   "output": {
+    "type": "object",
+    "properties": {
+     "invoice": {
+      "type": "object",
+      "properties": {
+       "id": {
+        "type": "string"
+       },
+       "number": {
+        "type": "string"
+       },
+       "client": {
+        "type": "string"
+       },
+       "date": {
+        "type": "string",
+        "description": "YYYY-MM-DD"
+       },
+       "due": {
+        "type": "string",
+        "description": "YYYY-MM-DD"
+       },
+       "currency": {
+        "type": "string",
+        "description": "ISO 4217 code of every amount beside it"
+       },
+       "beforeTax": {
+        "type": "number"
+       },
+       "taxes": {
+        "type": "array",
+        "items": {
+         "type": "object",
+         "properties": {
+          "name": {
+           "type": "string"
+          },
+          "rate": {
+           "type": "number",
+           "description": "In percent"
+          },
+          "amount": {
+           "type": "number"
+          }
+         },
+         "required": [
+          "name",
+          "rate",
+          "amount"
+         ]
+        }
+       },
+       "total": {
+        "type": "number"
+       },
+       "paid": {
+        "type": "number",
+        "description": "Paid so far"
+       },
+       "left": {
+        "type": "number",
+        "description": "Still to pay"
+       },
+       "state": {
+        "type": "string",
+        "description": "waiting: sent and not due yet; partly: part of it is paid; overdue: past its due date; replaced: a corrected one took its place",
+        "enum": [
+         "draft",
+         "waiting",
+         "partly",
+         "overdue",
+         "paid",
+         "cancelled",
+         "replaced"
+        ]
+       },
+       "stands": {
+        "type": "string",
+        "description": "The state in words, like “Overdue 3 days”"
+       },
+       "sentOn": {
+        "type": "string"
+       },
+       "paidOn": {
+        "type": "string",
+        "description": "The day of the last payment"
+       },
+       "cancelledOn": {
+        "type": "string"
+       },
+       "replacedBy": {
+        "type": "object",
+        "properties": {
+         "id": {
+          "type": "string"
+         },
+         "number": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "id",
+         "number"
+        ]
+       },
+       "clientAddress": {
+        "type": "string"
+       },
+       "clientTaxNumber": {
+        "type": "string"
+       },
+       "lines": {
+        "type": "array",
+        "items": {
+         "type": "object",
+         "properties": {
+          "what": {
+           "type": "string"
+          },
+          "quantity": {
+           "type": "number"
+          },
+          "price": {
+           "type": "number",
+           "description": "Of one"
+          },
+          "amount": {
+           "type": "number"
+          }
+         },
+         "required": [
+          "what",
+          "quantity",
+          "price",
+          "amount"
+         ]
+        }
+       },
+       "subtotal": {
+        "type": "number",
+        "description": "The lines together"
+       },
+       "discount": {
+        "type": "number",
+        "description": "What the discount takes off"
+       },
+       "discountPercent": {
+        "type": [
+         "number",
+         "null"
+        ]
+       },
+       "pricesIncludeTax": {
+        "type": "boolean"
+       },
+       "note": {
+        "type": "string"
+       },
+       "payments": {
+        "type": "array",
+        "items": {
+         "type": "object",
+         "properties": {
+          "id": {
+           "type": "string"
+          },
+          "date": {
+           "type": "string"
+          },
+          "amount": {
+           "type": "number"
+          }
+         },
+         "required": [
+          "id",
+          "date",
+          "amount"
+         ]
+        }
+       },
+       "from": {
+        "type": "object",
+        "properties": {
+         "title": {
+          "type": "string"
+         },
+         "name": {
+          "type": "string"
+         },
+         "address": {
+          "type": "string"
+         },
+         "taxLabel": {
+          "type": "string"
+         },
+         "taxNumber": {
+          "type": "string"
+         },
+         "howToPay": {
+          "type": "string"
+         },
+         "logo": {
+          "type": [
+           "string",
+           "null"
+          ]
+         }
+        },
+        "required": [
+         "title",
+         "name",
+         "address",
+         "taxLabel",
+         "taxNumber",
+         "howToPay",
+         "logo"
+        ],
+        "description": "The person's own details. A sent invoice keeps the ones that were on it"
+       },
+       "corrects": {
+        "type": "object",
+        "properties": {
+         "id": {
+          "type": "string"
+         },
+         "number": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "id",
+         "number"
+        ]
+       },
+       "text": {
+        "type": "string",
+        "description": "The whole invoice as plain text, for an email"
+       }
+      },
+      "required": [
+       "id",
+       "number",
+       "client",
+       "date",
+       "due",
+       "currency",
+       "beforeTax",
+       "taxes",
+       "total",
+       "paid",
+       "left",
+       "state",
+       "stands",
+       "clientAddress",
+       "clientTaxNumber",
+       "lines",
+       "subtotal",
+       "discount",
+       "discountPercent",
+       "pricesIncludeTax",
+       "note",
+       "payments",
+       "from",
+       "text"
+      ]
+     },
+     "message": {
+      "type": "string"
+     },
+     "detail": {
+      "type": "string",
+      "description": "One more sentence, like what happens to its number"
+     },
+     "undo": {
+      "type": "object",
+      "properties": {
+       "action": {
+        "type": "string"
+       },
+       "input": {
+        "type": "object"
+       },
+       "title": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "action",
+       "input",
+       "title"
+      ],
+      "description": "How to take this change back: Mini offers it on the person's press"
+     }
+    },
+    "required": [
+     "invoice",
+     "message",
+     "undo"
+    ]
+   },
+   "sideEffect": "local",
+   "handler": "worker",
+   "preview": {
+    "kind": "text",
+    "template": "Marks invoice {number} as sent"
+   }
+  },
+  {
+   "id": "invoices.paid.v1",
+   "title": "Mark an invoice as paid",
+   "description": "Writes down that a client paid an invoice, all of it or part. It moves no money. Use this when the person says that they were paid.",
+   "input": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "string",
+      "description": "The invoice's id, when you have it from another answer"
+     },
+     "number": {
+      "type": "string",
+      "description": "Its number, like 2026-004, or a client's name that fits only one invoice"
+     },
+     "amount": {
+      "type": [
+       "number",
+       "string"
+      ],
+      "description": "What was paid, when it was not all that is left"
+     },
+     "date": {
+      "type": "string",
+      "description": "YYYY-MM-DD. Today without it"
+     }
+    }
+   },
+   "output": {
+    "type": "object",
+    "properties": {
+     "invoice": {
+      "type": "object",
+      "properties": {
+       "id": {
+        "type": "string"
+       },
+       "number": {
+        "type": "string"
+       },
+       "client": {
+        "type": "string"
+       },
+       "date": {
+        "type": "string",
+        "description": "YYYY-MM-DD"
+       },
+       "due": {
+        "type": "string",
+        "description": "YYYY-MM-DD"
+       },
+       "currency": {
+        "type": "string",
+        "description": "ISO 4217 code of every amount beside it"
+       },
+       "beforeTax": {
+        "type": "number"
+       },
+       "taxes": {
+        "type": "array",
+        "items": {
+         "type": "object",
+         "properties": {
+          "name": {
+           "type": "string"
+          },
+          "rate": {
+           "type": "number",
+           "description": "In percent"
+          },
+          "amount": {
+           "type": "number"
+          }
+         },
+         "required": [
+          "name",
+          "rate",
+          "amount"
+         ]
+        }
+       },
+       "total": {
+        "type": "number"
+       },
+       "paid": {
+        "type": "number",
+        "description": "Paid so far"
+       },
+       "left": {
+        "type": "number",
+        "description": "Still to pay"
+       },
+       "state": {
+        "type": "string",
+        "description": "waiting: sent and not due yet; partly: part of it is paid; overdue: past its due date; replaced: a corrected one took its place",
+        "enum": [
+         "draft",
+         "waiting",
+         "partly",
+         "overdue",
+         "paid",
+         "cancelled",
+         "replaced"
+        ]
+       },
+       "stands": {
+        "type": "string",
+        "description": "The state in words, like “Overdue 3 days”"
+       },
+       "sentOn": {
+        "type": "string"
+       },
+       "paidOn": {
+        "type": "string",
+        "description": "The day of the last payment"
+       },
+       "cancelledOn": {
+        "type": "string"
+       },
+       "replacedBy": {
+        "type": "object",
+        "properties": {
+         "id": {
+          "type": "string"
+         },
+         "number": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "id",
+         "number"
+        ]
+       },
+       "clientAddress": {
+        "type": "string"
+       },
+       "clientTaxNumber": {
+        "type": "string"
+       },
+       "lines": {
+        "type": "array",
+        "items": {
+         "type": "object",
+         "properties": {
+          "what": {
+           "type": "string"
+          },
+          "quantity": {
+           "type": "number"
+          },
+          "price": {
+           "type": "number",
+           "description": "Of one"
+          },
+          "amount": {
+           "type": "number"
+          }
+         },
+         "required": [
+          "what",
+          "quantity",
+          "price",
+          "amount"
+         ]
+        }
+       },
+       "subtotal": {
+        "type": "number",
+        "description": "The lines together"
+       },
+       "discount": {
+        "type": "number",
+        "description": "What the discount takes off"
+       },
+       "discountPercent": {
+        "type": [
+         "number",
+         "null"
+        ]
+       },
+       "pricesIncludeTax": {
+        "type": "boolean"
+       },
+       "note": {
+        "type": "string"
+       },
+       "payments": {
+        "type": "array",
+        "items": {
+         "type": "object",
+         "properties": {
+          "id": {
+           "type": "string"
+          },
+          "date": {
+           "type": "string"
+          },
+          "amount": {
+           "type": "number"
+          }
+         },
+         "required": [
+          "id",
+          "date",
+          "amount"
+         ]
+        }
+       },
+       "from": {
+        "type": "object",
+        "properties": {
+         "title": {
+          "type": "string"
+         },
+         "name": {
+          "type": "string"
+         },
+         "address": {
+          "type": "string"
+         },
+         "taxLabel": {
+          "type": "string"
+         },
+         "taxNumber": {
+          "type": "string"
+         },
+         "howToPay": {
+          "type": "string"
+         },
+         "logo": {
+          "type": [
+           "string",
+           "null"
+          ]
+         }
+        },
+        "required": [
+         "title",
+         "name",
+         "address",
+         "taxLabel",
+         "taxNumber",
+         "howToPay",
+         "logo"
+        ],
+        "description": "The person's own details. A sent invoice keeps the ones that were on it"
+       },
+       "corrects": {
+        "type": "object",
+        "properties": {
+         "id": {
+          "type": "string"
+         },
+         "number": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "id",
+         "number"
+        ]
+       },
+       "text": {
+        "type": "string",
+        "description": "The whole invoice as plain text, for an email"
+       }
+      },
+      "required": [
+       "id",
+       "number",
+       "client",
+       "date",
+       "due",
+       "currency",
+       "beforeTax",
+       "taxes",
+       "total",
+       "paid",
+       "left",
+       "state",
+       "stands",
+       "clientAddress",
+       "clientTaxNumber",
+       "lines",
+       "subtotal",
+       "discount",
+       "discountPercent",
+       "pricesIncludeTax",
+       "note",
+       "payments",
+       "from",
+       "text"
+      ]
+     },
+     "message": {
+      "type": "string"
+     },
+     "detail": {
+      "type": "string",
+      "description": "One more sentence, like what happens to its number"
+     },
+     "undo": {
+      "type": "object",
+      "properties": {
+       "action": {
+        "type": "string"
+       },
+       "input": {
+        "type": "object"
+       },
+       "title": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "action",
+       "input",
+       "title"
+      ],
+      "description": "How to take this change back: Mini offers it on the person's press"
+     }
+    },
+    "required": [
+     "invoice",
+     "message",
+     "undo"
+    ]
+   },
+   "sideEffect": "local",
+   "handler": "worker",
+   "preview": {
+    "kind": "text",
+    "template": "Marks invoice {number} as paid"
+   }
+  },
+  {
+   "id": "invoices.payment.remove.v1",
+   "title": "Remove a payment",
+   "description": "Takes a payment off an invoice again. invoices.get.v1 has the ids of its payments.",
+   "input": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "string",
+      "description": "The invoice's id, when you have it from another answer"
+     },
+     "number": {
+      "type": "string",
+      "description": "Its number, like 2026-004, or a client's name that fits only one invoice"
+     },
+     "payment": {
+      "type": "string",
+      "description": "The payment's id"
+     }
+    },
+    "required": [
+     "payment"
+    ]
+   },
+   "output": {
+    "type": "object",
+    "properties": {
+     "invoice": {
+      "type": "object",
+      "properties": {
+       "id": {
+        "type": "string"
+       },
+       "number": {
+        "type": "string"
+       },
+       "client": {
+        "type": "string"
+       },
+       "date": {
+        "type": "string",
+        "description": "YYYY-MM-DD"
+       },
+       "due": {
+        "type": "string",
+        "description": "YYYY-MM-DD"
+       },
+       "currency": {
+        "type": "string",
+        "description": "ISO 4217 code of every amount beside it"
+       },
+       "beforeTax": {
+        "type": "number"
+       },
+       "taxes": {
+        "type": "array",
+        "items": {
+         "type": "object",
+         "properties": {
+          "name": {
+           "type": "string"
+          },
+          "rate": {
+           "type": "number",
+           "description": "In percent"
+          },
+          "amount": {
+           "type": "number"
+          }
+         },
+         "required": [
+          "name",
+          "rate",
+          "amount"
+         ]
+        }
+       },
+       "total": {
+        "type": "number"
+       },
+       "paid": {
+        "type": "number",
+        "description": "Paid so far"
+       },
+       "left": {
+        "type": "number",
+        "description": "Still to pay"
+       },
+       "state": {
+        "type": "string",
+        "description": "waiting: sent and not due yet; partly: part of it is paid; overdue: past its due date; replaced: a corrected one took its place",
+        "enum": [
+         "draft",
+         "waiting",
+         "partly",
+         "overdue",
+         "paid",
+         "cancelled",
+         "replaced"
+        ]
+       },
+       "stands": {
+        "type": "string",
+        "description": "The state in words, like “Overdue 3 days”"
+       },
+       "sentOn": {
+        "type": "string"
+       },
+       "paidOn": {
+        "type": "string",
+        "description": "The day of the last payment"
+       },
+       "cancelledOn": {
+        "type": "string"
+       },
+       "replacedBy": {
+        "type": "object",
+        "properties": {
+         "id": {
+          "type": "string"
+         },
+         "number": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "id",
+         "number"
+        ]
+       },
+       "clientAddress": {
+        "type": "string"
+       },
+       "clientTaxNumber": {
+        "type": "string"
+       },
+       "lines": {
+        "type": "array",
+        "items": {
+         "type": "object",
+         "properties": {
+          "what": {
+           "type": "string"
+          },
+          "quantity": {
+           "type": "number"
+          },
+          "price": {
+           "type": "number",
+           "description": "Of one"
+          },
+          "amount": {
+           "type": "number"
+          }
+         },
+         "required": [
+          "what",
+          "quantity",
+          "price",
+          "amount"
+         ]
+        }
+       },
+       "subtotal": {
+        "type": "number",
+        "description": "The lines together"
+       },
+       "discount": {
+        "type": "number",
+        "description": "What the discount takes off"
+       },
+       "discountPercent": {
+        "type": [
+         "number",
+         "null"
+        ]
+       },
+       "pricesIncludeTax": {
+        "type": "boolean"
+       },
+       "note": {
+        "type": "string"
+       },
+       "payments": {
+        "type": "array",
+        "items": {
+         "type": "object",
+         "properties": {
+          "id": {
+           "type": "string"
+          },
+          "date": {
+           "type": "string"
+          },
+          "amount": {
+           "type": "number"
+          }
+         },
+         "required": [
+          "id",
+          "date",
+          "amount"
+         ]
+        }
+       },
+       "from": {
+        "type": "object",
+        "properties": {
+         "title": {
+          "type": "string"
+         },
+         "name": {
+          "type": "string"
+         },
+         "address": {
+          "type": "string"
+         },
+         "taxLabel": {
+          "type": "string"
+         },
+         "taxNumber": {
+          "type": "string"
+         },
+         "howToPay": {
+          "type": "string"
+         },
+         "logo": {
+          "type": [
+           "string",
+           "null"
+          ]
+         }
+        },
+        "required": [
+         "title",
+         "name",
+         "address",
+         "taxLabel",
+         "taxNumber",
+         "howToPay",
+         "logo"
+        ],
+        "description": "The person's own details. A sent invoice keeps the ones that were on it"
+       },
+       "corrects": {
+        "type": "object",
+        "properties": {
+         "id": {
+          "type": "string"
+         },
+         "number": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "id",
+         "number"
+        ]
+       },
+       "text": {
+        "type": "string",
+        "description": "The whole invoice as plain text, for an email"
+       }
+      },
+      "required": [
+       "id",
+       "number",
+       "client",
+       "date",
+       "due",
+       "currency",
+       "beforeTax",
+       "taxes",
+       "total",
+       "paid",
+       "left",
+       "state",
+       "stands",
+       "clientAddress",
+       "clientTaxNumber",
+       "lines",
+       "subtotal",
+       "discount",
+       "discountPercent",
+       "pricesIncludeTax",
+       "note",
+       "payments",
+       "from",
+       "text"
+      ]
+     },
+     "message": {
+      "type": "string"
+     },
+     "detail": {
+      "type": "string",
+      "description": "One more sentence, like what happens to its number"
+     },
+     "undo": {
+      "type": "object",
+      "properties": {
+       "action": {
+        "type": "string"
+       },
+       "input": {
+        "type": "object"
+       },
+       "title": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "action",
+       "input",
+       "title"
+      ],
+      "description": "How to take this change back: Mini offers it on the person's press"
+     }
+    },
+    "required": [
+     "invoice",
+     "message",
+     "undo"
+    ]
+   },
+   "sideEffect": "local",
+   "handler": "worker",
+   "preview": {
+    "kind": "text",
+    "template": "Removes a payment from invoice {number}"
+   }
+  },
+  {
+   "id": "invoices.copy.v1",
+   "title": "Copy an invoice",
+   "description": "Makes a new draft from an invoice, with its own number and today's date. With corrected true it takes the place of one that was sent: the old one no longer counts once the new one is marked as sent.",
+   "input": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "string",
+      "description": "The invoice's id, when you have it from another answer"
+     },
+     "number": {
+      "type": "string",
+      "description": "Its number, like 2026-004, or a client's name that fits only one invoice"
+     },
+     "corrected": {
+      "type": "boolean"
+     }
+    }
+   },
+   "output": {
+    "type": "object",
+    "properties": {
+     "invoice": {
+      "type": "object",
+      "properties": {
+       "id": {
+        "type": "string"
+       },
+       "number": {
+        "type": "string"
+       },
+       "client": {
+        "type": "string"
+       },
+       "date": {
+        "type": "string",
+        "description": "YYYY-MM-DD"
+       },
+       "due": {
+        "type": "string",
+        "description": "YYYY-MM-DD"
+       },
+       "currency": {
+        "type": "string",
+        "description": "ISO 4217 code of every amount beside it"
+       },
+       "beforeTax": {
+        "type": "number"
+       },
+       "taxes": {
+        "type": "array",
+        "items": {
+         "type": "object",
+         "properties": {
+          "name": {
+           "type": "string"
+          },
+          "rate": {
+           "type": "number",
+           "description": "In percent"
+          },
+          "amount": {
+           "type": "number"
+          }
+         },
+         "required": [
+          "name",
+          "rate",
+          "amount"
+         ]
+        }
+       },
+       "total": {
+        "type": "number"
+       },
+       "paid": {
+        "type": "number",
+        "description": "Paid so far"
+       },
+       "left": {
+        "type": "number",
+        "description": "Still to pay"
+       },
+       "state": {
+        "type": "string",
+        "description": "waiting: sent and not due yet; partly: part of it is paid; overdue: past its due date; replaced: a corrected one took its place",
+        "enum": [
+         "draft",
+         "waiting",
+         "partly",
+         "overdue",
+         "paid",
+         "cancelled",
+         "replaced"
+        ]
+       },
+       "stands": {
+        "type": "string",
+        "description": "The state in words, like “Overdue 3 days”"
+       },
+       "sentOn": {
+        "type": "string"
+       },
+       "paidOn": {
+        "type": "string",
+        "description": "The day of the last payment"
+       },
+       "cancelledOn": {
+        "type": "string"
+       },
+       "replacedBy": {
+        "type": "object",
+        "properties": {
+         "id": {
+          "type": "string"
+         },
+         "number": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "id",
+         "number"
+        ]
+       },
+       "clientAddress": {
+        "type": "string"
+       },
+       "clientTaxNumber": {
+        "type": "string"
+       },
+       "lines": {
+        "type": "array",
+        "items": {
+         "type": "object",
+         "properties": {
+          "what": {
+           "type": "string"
+          },
+          "quantity": {
+           "type": "number"
+          },
+          "price": {
+           "type": "number",
+           "description": "Of one"
+          },
+          "amount": {
+           "type": "number"
+          }
+         },
+         "required": [
+          "what",
+          "quantity",
+          "price",
+          "amount"
+         ]
+        }
+       },
+       "subtotal": {
+        "type": "number",
+        "description": "The lines together"
+       },
+       "discount": {
+        "type": "number",
+        "description": "What the discount takes off"
+       },
+       "discountPercent": {
+        "type": [
+         "number",
+         "null"
+        ]
+       },
+       "pricesIncludeTax": {
+        "type": "boolean"
+       },
+       "note": {
+        "type": "string"
+       },
+       "payments": {
+        "type": "array",
+        "items": {
+         "type": "object",
+         "properties": {
+          "id": {
+           "type": "string"
+          },
+          "date": {
+           "type": "string"
+          },
+          "amount": {
+           "type": "number"
+          }
+         },
+         "required": [
+          "id",
+          "date",
+          "amount"
+         ]
+        }
+       },
+       "from": {
+        "type": "object",
+        "properties": {
+         "title": {
+          "type": "string"
+         },
+         "name": {
+          "type": "string"
+         },
+         "address": {
+          "type": "string"
+         },
+         "taxLabel": {
+          "type": "string"
+         },
+         "taxNumber": {
+          "type": "string"
+         },
+         "howToPay": {
+          "type": "string"
+         },
+         "logo": {
+          "type": [
+           "string",
+           "null"
+          ]
+         }
+        },
+        "required": [
+         "title",
+         "name",
+         "address",
+         "taxLabel",
+         "taxNumber",
+         "howToPay",
+         "logo"
+        ],
+        "description": "The person's own details. A sent invoice keeps the ones that were on it"
+       },
+       "corrects": {
+        "type": "object",
+        "properties": {
+         "id": {
+          "type": "string"
+         },
+         "number": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "id",
+         "number"
+        ]
+       },
+       "text": {
+        "type": "string",
+        "description": "The whole invoice as plain text, for an email"
+       }
+      },
+      "required": [
+       "id",
+       "number",
+       "client",
+       "date",
+       "due",
+       "currency",
+       "beforeTax",
+       "taxes",
+       "total",
+       "paid",
+       "left",
+       "state",
+       "stands",
+       "clientAddress",
+       "clientTaxNumber",
+       "lines",
+       "subtotal",
+       "discount",
+       "discountPercent",
+       "pricesIncludeTax",
+       "note",
+       "payments",
+       "from",
+       "text"
+      ]
+     },
+     "message": {
+      "type": "string"
+     },
+     "detail": {
+      "type": "string",
+      "description": "One more sentence, like what happens to its number"
+     },
+     "undo": {
+      "type": "object",
+      "properties": {
+       "action": {
+        "type": "string"
+       },
+       "input": {
+        "type": "object"
+       },
+       "title": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "action",
+       "input",
+       "title"
+      ],
+      "description": "How to take this change back: Mini offers it on the person's press"
+     }
+    },
+    "required": [
+     "invoice",
+     "message",
+     "undo"
+    ]
+   },
+   "sideEffect": "local",
+   "handler": "worker",
+   "preview": {
+    "kind": "text",
+    "template": "Makes a new draft from invoice {number}"
+   }
+  },
+  {
+   "id": "invoices.cancel.v1",
+   "title": "Cancel an invoice",
+   "description": "Calls off an invoice that was sent. It stays in the list with its number and no longer counts. The client is not told.",
+   "input": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "string",
+      "description": "The invoice's id, when you have it from another answer"
+     },
+     "number": {
+      "type": "string",
+      "description": "Its number, like 2026-004, or a client's name that fits only one invoice"
+     }
+    }
+   },
+   "output": {
+    "type": "object",
+    "properties": {
+     "invoice": {
+      "type": "object",
+      "properties": {
+       "id": {
+        "type": "string"
+       },
+       "number": {
+        "type": "string"
+       },
+       "client": {
+        "type": "string"
+       },
+       "date": {
+        "type": "string",
+        "description": "YYYY-MM-DD"
+       },
+       "due": {
+        "type": "string",
+        "description": "YYYY-MM-DD"
+       },
+       "currency": {
+        "type": "string",
+        "description": "ISO 4217 code of every amount beside it"
+       },
+       "beforeTax": {
+        "type": "number"
+       },
+       "taxes": {
+        "type": "array",
+        "items": {
+         "type": "object",
+         "properties": {
+          "name": {
+           "type": "string"
+          },
+          "rate": {
+           "type": "number",
+           "description": "In percent"
+          },
+          "amount": {
+           "type": "number"
+          }
+         },
+         "required": [
+          "name",
+          "rate",
+          "amount"
+         ]
+        }
+       },
+       "total": {
+        "type": "number"
+       },
+       "paid": {
+        "type": "number",
+        "description": "Paid so far"
+       },
+       "left": {
+        "type": "number",
+        "description": "Still to pay"
+       },
+       "state": {
+        "type": "string",
+        "description": "waiting: sent and not due yet; partly: part of it is paid; overdue: past its due date; replaced: a corrected one took its place",
+        "enum": [
+         "draft",
+         "waiting",
+         "partly",
+         "overdue",
+         "paid",
+         "cancelled",
+         "replaced"
+        ]
+       },
+       "stands": {
+        "type": "string",
+        "description": "The state in words, like “Overdue 3 days”"
+       },
+       "sentOn": {
+        "type": "string"
+       },
+       "paidOn": {
+        "type": "string",
+        "description": "The day of the last payment"
+       },
+       "cancelledOn": {
+        "type": "string"
+       },
+       "replacedBy": {
+        "type": "object",
+        "properties": {
+         "id": {
+          "type": "string"
+         },
+         "number": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "id",
+         "number"
+        ]
+       },
+       "clientAddress": {
+        "type": "string"
+       },
+       "clientTaxNumber": {
+        "type": "string"
+       },
+       "lines": {
+        "type": "array",
+        "items": {
+         "type": "object",
+         "properties": {
+          "what": {
+           "type": "string"
+          },
+          "quantity": {
+           "type": "number"
+          },
+          "price": {
+           "type": "number",
+           "description": "Of one"
+          },
+          "amount": {
+           "type": "number"
+          }
+         },
+         "required": [
+          "what",
+          "quantity",
+          "price",
+          "amount"
+         ]
+        }
+       },
+       "subtotal": {
+        "type": "number",
+        "description": "The lines together"
+       },
+       "discount": {
+        "type": "number",
+        "description": "What the discount takes off"
+       },
+       "discountPercent": {
+        "type": [
+         "number",
+         "null"
+        ]
+       },
+       "pricesIncludeTax": {
+        "type": "boolean"
+       },
+       "note": {
+        "type": "string"
+       },
+       "payments": {
+        "type": "array",
+        "items": {
+         "type": "object",
+         "properties": {
+          "id": {
+           "type": "string"
+          },
+          "date": {
+           "type": "string"
+          },
+          "amount": {
+           "type": "number"
+          }
+         },
+         "required": [
+          "id",
+          "date",
+          "amount"
+         ]
+        }
+       },
+       "from": {
+        "type": "object",
+        "properties": {
+         "title": {
+          "type": "string"
+         },
+         "name": {
+          "type": "string"
+         },
+         "address": {
+          "type": "string"
+         },
+         "taxLabel": {
+          "type": "string"
+         },
+         "taxNumber": {
+          "type": "string"
+         },
+         "howToPay": {
+          "type": "string"
+         },
+         "logo": {
+          "type": [
+           "string",
+           "null"
+          ]
+         }
+        },
+        "required": [
+         "title",
+         "name",
+         "address",
+         "taxLabel",
+         "taxNumber",
+         "howToPay",
+         "logo"
+        ],
+        "description": "The person's own details. A sent invoice keeps the ones that were on it"
+       },
+       "corrects": {
+        "type": "object",
+        "properties": {
+         "id": {
+          "type": "string"
+         },
+         "number": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "id",
+         "number"
+        ]
+       },
+       "text": {
+        "type": "string",
+        "description": "The whole invoice as plain text, for an email"
+       }
+      },
+      "required": [
+       "id",
+       "number",
+       "client",
+       "date",
+       "due",
+       "currency",
+       "beforeTax",
+       "taxes",
+       "total",
+       "paid",
+       "left",
+       "state",
+       "stands",
+       "clientAddress",
+       "clientTaxNumber",
+       "lines",
+       "subtotal",
+       "discount",
+       "discountPercent",
+       "pricesIncludeTax",
+       "note",
+       "payments",
+       "from",
+       "text"
+      ]
+     },
+     "message": {
+      "type": "string"
+     },
+     "detail": {
+      "type": "string",
+      "description": "One more sentence, like what happens to its number"
+     },
+     "undo": {
+      "type": "object",
+      "properties": {
+       "action": {
+        "type": "string"
+       },
+       "input": {
+        "type": "object"
+       },
+       "title": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "action",
+       "input",
+       "title"
+      ],
+      "description": "How to take this change back: Mini offers it on the person's press"
+     }
+    },
+    "required": [
+     "invoice",
+     "message",
+     "undo"
+    ]
+   },
+   "sideEffect": "local",
+   "handler": "worker",
+   "preview": {
+    "kind": "text",
+    "template": "Cancels invoice {number}"
+   }
+  },
+  {
+   "id": "invoices.delete.v1",
+   "title": "Delete an invoice",
+   "description": "Deletes an invoice. The number of one that was sent, printed or copied is never given again; that of an untouched draft is free. For one that was sent, invoices.cancel.v1 is usually better.",
+   "input": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "string",
+      "description": "The invoice's id, when you have it from another answer"
+     },
+     "number": {
+      "type": "string",
+      "description": "Its number, like 2026-004, or a client's name that fits only one invoice"
+     }
+    }
+   },
+   "output": {
+    "type": "object",
+    "properties": {
+     "message": {
+      "type": "string"
+     },
+     "detail": {
+      "type": "string",
+      "description": "One more sentence, like what happens to its number"
+     },
+     "undo": {
+      "type": "object",
+      "properties": {
+       "action": {
+        "type": "string"
+       },
+       "input": {
+        "type": "object"
+       },
+       "title": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "action",
+       "input",
+       "title"
+      ],
+      "description": "How to take this change back: Mini offers it on the person's press"
+     }
+    },
+    "required": [
+     "message",
+     "undo"
+    ]
+   },
+   "sideEffect": "local",
+   "handler": "worker",
+   "preview": {
+    "kind": "text",
+    "template": "Deletes invoice {number}"
+   }
+  },
+  {
+   "id": "invoices.undo.v1",
+   "title": "Take back a change to invoices",
+   "description": "Takes back one of the last changes, by the token its answer gave. Refused once the invoice was changed again.",
+   "input": {
+    "type": "object",
+    "properties": {
+     "change": {
+      "type": "string",
+      "description": "Which change, from its answer."
+     },
+     "token": {
+      "type": "string"
+     }
+    }
+   },
+   "output": {
+    "type": "object",
+    "properties": {
+     "message": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "message"
+    ]
+   },
+   "sideEffect": "local",
+   "handler": "worker",
+   "preview": {
+    "kind": "text",
+    "template": "Takes back the last change"
+   }
+  },
+  {
+   "id": "invoices.handed.v1",
+   "title": "Note that an invoice left the app",
+   "description": "For the app's own window: notes that a draft was printed or copied, so its number is not given again. Nothing else changes.",
+   "input": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "id"
+    ]
+   },
+   "output": {
+    "type": "object",
+    "properties": {
+     "ok": {
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "ok"
+    ]
+   },
+   "sideEffect": "local",
+   "handler": "worker",
+   "preview": {
+    "kind": "text",
+    "template": "Notes that an invoice was printed or copied"
+   }
+  },
+  {
+   "id": "invoices.setup.v1",
+   "title": "See the details for invoices",
+   "description": "Returns the person's name, address and how to pay them, the next number, the usual tax and currency, and the clients that are kept.",
+   "input": {
+    "type": "object",
+    "properties": {}
+   },
+   "output": {
+    "type": "object",
+    "properties": {
+     "details": {
+      "type": "object",
+      "properties": {
+       "title": {
+        "type": "string"
+       },
+       "name": {
+        "type": "string"
+       },
+       "address": {
+        "type": "string"
+       },
+       "taxLabel": {
+        "type": "string"
+       },
+       "taxNumber": {
+        "type": "string"
+       },
+       "howToPay": {
+        "type": "string"
+       },
+       "logo": {
+        "type": [
+         "string",
+         "null"
+        ]
+       }
+      },
+      "required": [
+       "title",
+       "name",
+       "address",
+       "taxLabel",
+       "taxNumber",
+       "howToPay",
+       "logo"
+      ],
+      "description": "The person's own details. A sent invoice keeps the ones that were on it"
+     },
+     "dueDays": {
+      "type": "integer",
+      "description": "Days until a new invoice is due"
+     },
+     "nextNumber": {
+      "type": "string",
+      "description": "What the next invoice gets"
+     },
+     "currency": {
+      "type": "object",
+      "properties": {
+       "code": {
+        "type": "string"
+       },
+       "name": {
+        "type": "string"
+       },
+       "symbol": {
+        "type": "string"
+       },
+       "decimals": {
+        "type": "integer"
+       },
+       "decided": {
+        "type": "boolean",
+        "description": "false: only guessed so far"
+       }
+      },
+      "required": [
+       "code",
+       "name",
+       "symbol",
+       "decimals",
+       "decided"
+      ]
+     },
+     "taxes": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "name": {
+         "type": "string"
+        },
+        "rate": {
+         "type": "number",
+         "description": "In percent"
+        }
+       },
+       "required": [
+        "name",
+        "rate"
+       ]
+      },
+      "description": "What a new invoice starts with"
+     },
+     "pricesIncludeTax": {
+      "type": "boolean"
+     },
+     "clients": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "id": {
+         "type": "string"
+        },
+        "name": {
+         "type": "string"
+        },
+        "address": {
+         "type": "string"
+        },
+        "taxNumber": {
+         "type": "string"
+        },
+        "currency": {
+         "type": "string"
+        },
+        "taxes": {
+         "type": "array",
+         "items": {
+          "type": "object",
+          "properties": {
+           "name": {
+            "type": "string"
+           },
+           "rate": {
+            "type": "number",
+            "description": "In percent"
+           }
+          },
+          "required": [
+           "name",
+           "rate"
+          ]
+         }
+        },
+        "pricesIncludeTax": {
+         "type": "boolean"
+        }
+       },
+       "required": [
+        "id",
+        "name",
+        "address",
+        "taxNumber",
+        "currency",
+        "taxes",
+        "pricesIncludeTax"
+       ]
+      }
+     },
+     "invoices": {
+      "type": "integer",
+      "description": "How many there are"
+     }
+    },
+    "required": [
+     "details",
+     "dueDays",
+     "nextNumber",
+     "currency",
+     "taxes",
+     "pricesIncludeTax",
+     "clients",
+     "invoices"
+    ]
+   },
+   "sideEffect": "none",
+   "handler": "worker"
+  },
+  {
+   "id": "invoices.setup.save.v1",
+   "title": "Change the details for invoices",
+   "description": "Saves the person's own details for new invoices. Only what is given changes. Invoices that were sent keep what was on them.",
+   "input": {
+    "type": "object",
+    "properties": {
+     "title": {
+      "type": "string",
+      "description": "What the paper is called, like Invoice or Tax invoice",
+      "maxLength": 60
+     },
+     "name": {
+      "type": "string",
+      "maxLength": 120
+     },
+     "address": {
+      "type": "string",
+      "maxLength": 1000
+     },
+     "taxLabel": {
+      "type": "string",
+      "description": "What the tax number is called, like VAT number or GSTIN",
+      "maxLength": 40
+     },
+     "taxNumber": {
+      "type": "string",
+      "maxLength": 60
+     },
+     "howToPay": {
+      "type": "string",
+      "maxLength": 1000
+     },
+     "dueDays": {
+      "type": "integer",
+      "description": "Days until a new invoice is due",
+      "minimum": 0,
+      "maximum": 365
+     },
+     "currency": {
+      "type": "string",
+      "minLength": 3,
+      "maxLength": 3
+     },
+     "nextNumber": {
+      "type": "string",
+      "description": "The app counts on from it: 2026-001, INV-012",
+      "maxLength": 40
+     },
+     "logo": {
+      "type": [
+       "string",
+       "null"
+      ],
+      "description": "A PNG or JPEG as a data: address, up to 200 KB. null takes it away"
+     }
+    }
+   },
+   "output": {
+    "type": "object",
+    "properties": {
+     "setup": {
+      "type": "object",
+      "properties": {
+       "details": {
+        "type": "object",
+        "properties": {
+         "title": {
+          "type": "string"
+         },
+         "name": {
+          "type": "string"
+         },
+         "address": {
+          "type": "string"
+         },
+         "taxLabel": {
+          "type": "string"
+         },
+         "taxNumber": {
+          "type": "string"
+         },
+         "howToPay": {
+          "type": "string"
+         },
+         "logo": {
+          "type": [
+           "string",
+           "null"
+          ]
+         }
+        },
+        "required": [
+         "title",
+         "name",
+         "address",
+         "taxLabel",
+         "taxNumber",
+         "howToPay",
+         "logo"
+        ],
+        "description": "The person's own details. A sent invoice keeps the ones that were on it"
+       },
+       "dueDays": {
+        "type": "integer",
+        "description": "Days until a new invoice is due"
+       },
+       "nextNumber": {
+        "type": "string",
+        "description": "What the next invoice gets"
+       },
+       "currency": {
+        "type": "object",
+        "properties": {
+         "code": {
+          "type": "string"
+         },
+         "name": {
+          "type": "string"
+         },
+         "symbol": {
+          "type": "string"
+         },
+         "decimals": {
+          "type": "integer"
+         },
+         "decided": {
+          "type": "boolean",
+          "description": "false: only guessed so far"
+         }
+        },
+        "required": [
+         "code",
+         "name",
+         "symbol",
+         "decimals",
+         "decided"
+        ]
+       },
+       "taxes": {
+        "type": "array",
+        "items": {
+         "type": "object",
+         "properties": {
+          "name": {
+           "type": "string"
+          },
+          "rate": {
+           "type": "number",
+           "description": "In percent"
+          }
+         },
+         "required": [
+          "name",
+          "rate"
+         ]
+        },
+        "description": "What a new invoice starts with"
+       },
+       "pricesIncludeTax": {
+        "type": "boolean"
+       },
+       "clients": {
+        "type": "array",
+        "items": {
+         "type": "object",
+         "properties": {
+          "id": {
+           "type": "string"
+          },
+          "name": {
+           "type": "string"
+          },
+          "address": {
+           "type": "string"
+          },
+          "taxNumber": {
+           "type": "string"
+          },
+          "currency": {
+           "type": "string"
+          },
+          "taxes": {
+           "type": "array",
+           "items": {
+            "type": "object",
+            "properties": {
+             "name": {
+              "type": "string"
+             },
+             "rate": {
+              "type": "number",
+              "description": "In percent"
+             }
+            },
+            "required": [
+             "name",
+             "rate"
+            ]
+           }
+          },
+          "pricesIncludeTax": {
+           "type": "boolean"
+          }
+         },
+         "required": [
+          "id",
+          "name",
+          "address",
+          "taxNumber",
+          "currency",
+          "taxes",
+          "pricesIncludeTax"
+         ]
+        }
+       },
+       "invoices": {
+        "type": "integer",
+        "description": "How many there are"
+       }
+      },
+      "required": [
+       "details",
+       "dueDays",
+       "nextNumber",
+       "currency",
+       "taxes",
+       "pricesIncludeTax",
+       "clients",
+       "invoices"
+      ]
+     },
+     "message": {
+      "type": "string"
+     },
+     "detail": {
+      "type": "string",
+      "description": "One more sentence, like what happens to its number"
+     },
+     "undo": {
+      "type": "object",
+      "properties": {
+       "action": {
+        "type": "string"
+       },
+       "input": {
+        "type": "object"
+       },
+       "title": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "action",
+       "input",
+       "title"
+      ],
+      "description": "How to take this change back: Mini offers it on the person's press"
+     }
+    },
+    "required": [
+     "setup",
+     "message",
+     "undo"
+    ]
+   },
+   "sideEffect": "local",
+   "handler": "worker",
+   "preview": {
+    "kind": "text",
+    "template": "Changes your details for invoices"
+   }
+  },
+  {
+   "id": "invoices.logo.v1",
+   "title": "Read a logo",
+   "description": "Returns the picture behind the logo of an invoice, for drawing it.",
+   "input": {
+    "type": "object",
+    "properties": {
+     "logo": {
+      "type": "string",
+      "description": "The logo in “from” or “details”"
+     }
+    },
+    "required": [
+     "logo"
+    ]
+   },
+   "output": {
+    "type": "object",
+    "properties": {
+     "image": {
+      "type": [
+       "string",
+       "null"
+      ],
+      "description": "A data: address"
+     }
+    },
+    "required": [
+     "image"
+    ]
+   },
+   "sideEffect": "none",
+   "handler": "worker"
+  },
+  {
+   "id": "invoices.client.forget.v1",
+   "title": "Stop keeping a client",
+   "description": "Takes a client out of the ones that are kept for next time. Their invoices stay.",
+   "input": {
+    "type": "object",
+    "properties": {
+     "client": {
+      "type": "string",
+      "description": "The client's id or name"
+     }
+    },
+    "required": [
+     "client"
+    ]
+   },
+   "output": {
+    "type": "object",
+    "properties": {
+     "message": {
+      "type": "string"
+     },
+     "detail": {
+      "type": "string",
+      "description": "One more sentence, like what happens to its number"
+     },
+     "undo": {
+      "type": "object",
+      "properties": {
+       "action": {
+        "type": "string"
+       },
+       "input": {
+        "type": "object"
+       },
+       "title": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "action",
+       "input",
+       "title"
+      ],
+      "description": "How to take this change back: Mini offers it on the person's press"
+     }
+    },
+    "required": [
+     "message",
+     "undo"
+    ]
+   },
+   "sideEffect": "local",
+   "handler": "worker",
+   "preview": {
+    "kind": "text",
+    "template": "Stops keeping {client}"
+   }
+  },
+  {
+   "id": "invoices.year.v1",
+   "title": "Add up a year of invoices",
+   "description": "Returns what was invoiced or paid in a year, before tax, each tax and in all, for each currency by itself. Drafts and cancelled invoices do not count. Use this for a tax return, and say which of the two it is: which one applies is the person's to know.",
+   "input": {
+    "type": "object",
+    "properties": {
+     "year": {
+      "type": "integer",
+      "description": "Like 2026. This year without it"
+     },
+     "by": {
+      "type": "string",
+      "description": "invoiced: by the invoice's date; paid: by the day of each payment",
+      "enum": [
+       "invoiced",
+       "paid"
+      ]
+     },
+     "file": {
+      "type": "boolean",
+      "description": "Also return a CSV file with a row for each"
+     }
+    }
+   },
+   "output": {
+    "type": "object",
+    "properties": {
+     "year": {
+      "type": "integer"
+     },
+     "by": {
+      "type": "string"
+     },
+     "years": {
+      "type": "array",
+      "items": {
+       "type": "integer"
+      },
+      "description": "The years that have something"
+     },
+     "count": {
+      "type": "integer"
+     },
+     "totals": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "currency": {
+         "type": "string"
+        },
+        "count": {
+         "type": "integer"
+        },
+        "beforeTax": {
+         "type": "number"
+        },
+        "taxes": {
+         "type": "array",
+         "items": {
+          "type": "object",
+          "properties": {
+           "name": {
+            "type": "string"
+           },
+           "rate": {
+            "type": "number",
+            "description": "In percent"
+           },
+           "amount": {
+            "type": "number"
+           }
+          },
+          "required": [
+           "name",
+           "rate",
+           "amount"
+          ]
+         }
+        },
+        "tax": {
+         "type": "number"
+        },
+        "total": {
+         "type": "number"
+        }
+       },
+       "required": [
+        "currency",
+        "count",
+        "beforeTax",
+        "taxes",
+        "tax",
+        "total"
+       ]
+      }
+     },
+     "file": {
+      "type": "object",
+      "properties": {
+       "name": {
+        "type": "string"
+       },
+       "text": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "name",
+       "text"
+      ]
+     }
+    },
+    "required": [
+     "year",
+     "by",
+     "years",
+     "count",
+     "totals"
+    ]
+   },
+   "sideEffect": "none",
+   "handler": "worker"
+  },
+  {
+   "id": "invoices.launcher.find.v1",
+   "title": "Find an invoice in the command bar",
+   "description": "Invoices as a screen of Mini's command bar. To read them, use invoices.list.v1.",
+   "input": {
+    "type": "object",
+    "properties": {
+     "query": {
+      "type": "string",
+      "description": "What the person typed"
+     }
+    }
+   },
+   "output": {
+    "type": "object",
+    "properties": {
+     "screen": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "screen"
+    ],
+    "additionalProperties": true
+   },
+   "sideEffect": "none",
+   "handler": "worker"
+  },
+  {
+   "id": "invoices.widget.waiting.v1",
+   "title": "Show unpaid invoices in a widget",
+   "description": "What waits to be paid as a widget, overdue first. To read it, use invoices.list.v1.",
+   "input": {
+    "type": "object",
+    "properties": {}
+   },
+   "output": {
+    "type": "object",
+    "properties": {
+     "kind": {
+      "type": "string"
+     },
+     "title": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "kind"
+    ],
+    "additionalProperties": true
+   },
+   "sideEffect": "none",
+   "handler": "worker"
+  },
+  {
+   "id": "invoices.linked.items.v1",
+   "title": "Name invoices for a link",
+   "description": "For links between items of different apps: what the invoices with these keys are called, or which invoices a few words find. Never an amount. Only Mini's own linking asks this. To find out more, use invoices.get.v1.",
+   "input": {
+    "type": "object",
+    "properties": {
+     "keys": {
+      "type": "array",
+      "maxItems": 100,
+      "items": {
+       "type": "string",
+       "maxLength": 120
+      },
+      "description": "The items to name, by their keys. One that is gone, or that the caller may not see, is left out of the answer."
+     },
+     "query": {
+      "type": "string",
+      "maxLength": 200,
+      "description": "In place of keys: words of the item's name."
+     },
+     "limit": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 20,
+      "description": "With query: the most to answer. 8 when left out."
+     },
+     "unattended": {
+      "type": "boolean",
+      "description": "Filled in by the Agent for a run that nobody is in. Leave it out."
+     }
+    },
+    "additionalProperties": false
+   },
+   "output": {
+    "type": "object",
+    "properties": {
+     "items": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "key": {
+         "type": "string"
+        },
+        "title": {
+         "type": "string"
+        },
+        "kind": {
+         "type": "string"
+        },
+        "detail": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "key",
+        "title",
+        "kind"
+       ]
+      }
+     }
+    },
+    "required": [
+     "items"
+    ]
+   },
+   "sideEffect": "none",
+   "handler": "worker"
+  }
+ ],
+ "launcher": {
+  "search": {
+   "action": "invoices.launcher.find.v1"
+  },
+  "commands": [
+   {
+    "id": "new",
+    "title": "New invoice",
+    "subtitle": "Who it is for and what it costs",
+    "icon": "plus",
+    "keywords": [
+     "bill",
+     "client",
+     "freelance",
+     "charge",
+     "vat",
+     "gst"
+    ],
+    "mode": "open",
+    "view": "main",
+    "input": {
+     "new": true
+    }
+   },
+   {
+    "id": "find",
+    "title": "Find an invoice",
+    "subtitle": "By client or number, unpaid ones first",
+    "icon": "doc",
+    "keywords": [
+     "invoices",
+     "unpaid",
+     "overdue",
+     "paid",
+     "client",
+     "receipt"
+    ],
+    "mode": "screen",
+    "action": "invoices.launcher.find.v1"
+   }
+  ]
+ },
+ "widgets": [
+  {
+   "id": "waiting",
+   "title": "Unpaid invoices",
+   "description": "Who still has to pay you, overdue first",
+   "action": "invoices.widget.waiting.v1",
+   "sizes": [
+    "s",
+    "m",
+    "l"
+   ],
+   "defaultSize": "m",
+   "refreshSec": 600,
+   "placements": [
+    "sidebar",
+    "dashboard"
+   ],
+   "detail": {
+    "view": "main"
+   },
+   "privacy": "private",
+   "preview": {
+    "kind": "list",
+    "title": "Invoices",
+    "glance": {
+     "text": "1 overdue",
+     "icon": "doc"
+    },
+    "subtitle": "to pay, 1 late",
+    "items": [
+     {
+      "id": "a",
+      "title": "Lindgren Studio",
+      "subtitle": "Overdue 3 days · $1,200",
+      "icon": "bell",
+      "private": true,
+      "action": {
+       "id": "invoices.paid.v1",
+       "label": "Mark as paid",
+       "icon": "check",
+       "input": {
+        "id": "a"
+       },
+       "done": "Marked as paid"
+      }
+     },
+     {
+      "id": "b",
+      "title": "Café Aurora",
+      "subtitle": "Due tomorrow · $340",
+      "icon": "doc",
+      "private": true,
+      "action": {
+       "id": "invoices.paid.v1",
+       "label": "Mark as paid",
+       "icon": "check",
+       "input": {
+        "id": "b"
+       },
+       "done": "Marked as paid"
+      }
+     },
+     {
+      "id": "c",
+      "title": "Northside Books",
+      "subtitle": "Due 12 Jan · $2,150",
+      "icon": "doc",
+      "private": true,
+      "action": {
+       "id": "invoices.paid.v1",
+       "label": "Mark as paid",
+       "icon": "check",
+       "input": {
+        "id": "c"
+       },
+       "done": "Marked as paid"
+      }
+     }
+    ],
+    "footer": {
+     "text": "$3,690 in all",
+     "open": {
+      "app": "dev.mini.invoices",
+      "view": "main"
+     }
+    }
+   }
+  }
+ ],
+ "roles": [
+  "desktop",
+  "server"
+ ],
+ "minHost": "0.1.0"
+}

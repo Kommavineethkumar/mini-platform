@@ -2,6 +2,7 @@
 import { expect, it } from "vitest";
 import type { Comment, Task } from "../src/core";
 import { answerBody, answerWords, askBody, askOnce, askedWords, goingOf, packRows, parseRows, saidOf } from "../src/howGoing";
+import { helpLine } from "../src/StuckHelp";
 
 const HOUR = 3_600_000, DAY = 24 * HOUR, NOW = new Date(2026, 11, 24, 15).getTime();
 const people = [["u-asha", "Asha"], ["u-ben", "Ben"], ["u-priya", "Priya"]].map(([id = "", name = ""]) => ({ id, name, email: "", role: "member" }));
@@ -83,4 +84,23 @@ it("keeps what was read without anybody's words, and drops what it did not write
   expect(Object.keys(parseRows(packed))).toEqual(["t"]);
   expect(parseRows(packed).t?.said.open).toHaveLength(1);
   for (const bad of [null, 1, { v: 2, rows: packed.rows }, { v: 1, rows: { t: null, u: { n: 1, said: { open: [{}] } }, w: { n: "3", said: { open: [] } } } }]) expect(parseRows(bad)).toEqual({});
+});
+
+it("says who is stuck on the card with who helps, wherever the card goes but to a review, until something else is said", () => {
+  const stuck = by("ben", answerBody({ to: [], say: "stuck", words: "no key", place: "Doing" }), 9 * DAY), offer = by("priya", "I can help. @{u-ben}", DAY);
+  expect(stuck.body).toBe("I'm stuck: no key\nStatus: Doing");
+  const rows = [stuck, offer], cols = [...columns.slice(0, 2), { id: "review", name: "Review" }, { id: "done", name: "Done" }];
+  const answer = going(rows)?.answer;
+  expect(answer).toMatchObject({ say: "stuck", words: "no key", help: ["u-priya"] });
+  expect(answer && answerWords(answer, facts("u-asha"), NOW)).toBe("Stuck, Ben, 9 days ago");
+  expect([answer && helpLine(answer, facts("u-asha")), answer && helpLine(answer, facts("u-ben")), answer && helpLine(answer, facts("u-priya"))]).toEqual(["Priya is helping", "Priya can help", "You are helping"]);
+  expect(going(rows, "u-asha", task({ column: "todo" }))?.answer?.say).toBe("stuck");
+  expect(goingOf(task({ column: "review" }), saidOf(rows), { ...facts("u-asha"), columns: cols }, NOW)?.answer).toBeUndefined();
+  expect(going(rows, "u-asha", task({ assignee: "user:u-priya" as Task["assignee"] }))?.answer).toBeUndefined();
+  expect(going([...rows, by("ben", fine)])?.answer).toMatchObject({ say: "ok" });
+  expect(going([...rows, by("ben", "Ready for review. @{u-asha}")])?.answer).toBeUndefined();
+  // Kept on this device with who helps and without the words.
+  const kept = parseRows(JSON.parse(JSON.stringify(packRows(new Map([["t", { n: 2, said: saidOf(rows) }]]), new Set(["t"])))));
+  expect(kept.t?.said.last).toMatchObject({ say: "stuck", help: ["u-priya"] });
+  expect(JSON.stringify(kept)).not.toContain("no key");
 });

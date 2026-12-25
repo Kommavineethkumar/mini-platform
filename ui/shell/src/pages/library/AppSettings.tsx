@@ -37,6 +37,7 @@ import { recentUpdate, updateNote, withUpdateMarks } from "./trialTouch";
 import { UpdateTrialNote } from "./UpdateTrialNote";
 import { UNDRAWN_RESTORE_BUTTON, restorableUndrawn, restoreStopStays, undrawnAreas, undrawnLedgerText, undrawnRestoreStopped, undrawnRestoredText, undrawnText } from "./areasNote";
 import type { RestoreStop } from "./areasNote";
+import { AgentUseSection } from "../settings/AgentApps";
 import { restoreRefusal, type LedgerAreas } from "../settings/trustLogic";
 import { humanError } from "../common/errors";
 import { tellAccess, withTold } from "../../frame/touchTold";
@@ -351,7 +352,7 @@ export function AppSettings(props: {
             <div class="muted" style={{ fontSize: "var(--fs-sm)", marginTop: "var(--sp-05)" }}>{kindLabel(rich as never)} · Made by {m.publisher.name} · Version {a.version}</div>
           </div>
           {a.source === "dev" && <Pill kind="progress">Dev</Pill>}
-          {!a.enabled && <Pill>Disabled</Pill>}
+          {!a.enabled && <Pill>Off</Pill>}
           {canChangeApp(a) && <Button onClick={() => { changeAppInBuilder(a.id); }}>Change in Builder</Button>}
           {canChangeApp(a) && <Button onClick={() => { nameAppInBuilder(a.id); }}>Name and icon</Button>}
           <Button disabled={!defaultView || !a.enabled} onClick={() => defaultView && props.openApp(a.id, defaultView.id)}>Open</Button>
@@ -432,7 +433,7 @@ export function AppSettings(props: {
           <div class="card" style={{ padding: "var(--sp-05) var(--sp-4)" }}>
             <SettingRow first title="How this app updates" sub={policy.locked ? "Your organisation decides this." : undefined}
               control={policy.locked ? <Locked text={POLICY_OPTIONS.find((o) => o.value === policy.value)?.label ?? policy.value} />
-                : <div class="app-row-ctl"><Select width={230} value={policy.value} onChange={async (v) => { const ok = await updatePolicy.run(() => api.setUpdatePolicy(a.id, v as never)); if (ok !== undefined) { void app.reload(); void refreshUpdates(); } }} options={POLICY_OPTIONS} /></div>} />
+                : <div class="app-row-ctl"><Select ariaLabel="How this app updates" width={230} value={policy.value} onChange={async (v) => { const ok = await updatePolicy.run(() => api.setUpdatePolicy(a.id, v as never)); if (ok !== undefined) { void app.reload(); void refreshUpdates(); } }} options={POLICY_OPTIONS} /></div>} />
           </div>
           <ErrorNote error={updatePolicy.error} />
           {/* A past failure that stands until the next update: page content (a note), not news read out on every visit. */}
@@ -480,12 +481,14 @@ export function AppSettings(props: {
 
         {props.openLabs && labCount > 0 && (
           <div data-app-section="labs"><Section title="Experiments" sub={`New ideas for ${m.name}, each with its own switch.`}>
-            <div class="card" style={{ padding: "var(--sp-05) var(--sp-4)" }}>
+            <div class="card app-labs" style={{ padding: "var(--sp-05) var(--sp-4)" }}>
               <SettingRow first title={labCount === 1 ? "1 experiment in Labs" : `${labCount} experiments in Labs`} control={<Button onClick={() => props.openLabs?.(a.id)}>See experiments</Button>} />
             </div>
           </Section></div>
         )}
 
+        {/* What agents may do here, and under it what they may do without asking: one place for both. */}
+        <AgentUseSection app={{ id: a.id, name: m.name, actions: m.actions }} />
         {labTouch.value && <AppAgentTouch appId={a.id} appName={m.name} actions={m.actions} onYeses={setAgentYeses} onOpenLine={props.openLedgerLine} readAgain={agentsRead} />}
 
         <div data-app-section="data"><Section title="Data">
@@ -493,12 +496,13 @@ export function AppSettings(props: {
             <SettingRow first title="Stored on this computer" sub={a.storageBytes === undefined ? "Size not reported" : `${bytes(a.storageBytes)} in its own space`} />
             <SettingRow title="Installed for" sub={scopeLabel(a.scope, props.tree)} />
             <SettingRow title="Comes from" sub={<span class="lib-cap1">{sourceText(a.source)}</span>} />
-            <SettingRow title="Enabled" sub={a.enabled ? "Its views and actions are available." : "Turned off. Its data stays."}
-              control={a.required ? <Locked text="Managed" /> : <Toggle label={`Enable ${m.name}`} on={a.enabled} disabled={toggle.busy} onChange={async (on) => { const ok = await toggle.run(() => api.enable(a.id, on)); if (ok !== undefined) void app.reload(); }} />} />
+            <SettingRow title="Turned on" sub={a.enabled ? "Its views and actions are available." : "Turned off. Its data stays."}
+              control={a.required ? <Locked text="Managed" /> : <Toggle label={`Turn on ${m.name}`} on={a.enabled} disabled={toggle.busy} onChange={async (on) => { const ok = await toggle.run(() => api.enable(a.id, on)); if (ok !== undefined) void app.reload(); }} />} />
           </div>
           <ErrorNote error={toggle.error} />
         </Section></div>
-        {m.capabilities.length > 0 && <Section title="What it asks to use"><p data-testid="capability-summary" style={{ margin: 0, fontSize: "var(--fs-sm)" }}>{capabilitySummary(m.capabilities)}</p></Section>}
+        {/* The map under Access says this and more. */}
+        {!labTouch.value && m.capabilities.length > 0 && <Section title="What it asks to use"><p data-testid="capability-summary" style={{ margin: 0, fontSize: "var(--fs-sm)" }}>{capabilitySummary(m.capabilities)}</p></Section>}
         </>}
       </Body>
 
@@ -594,20 +598,20 @@ export function SettingField({ def, value, error, first, typed, marked, onChange
   if (isJsonDef(def)) {
     // The lab is off: the setting is named, so nothing seems to be missing, but there is no box that could save text over it.
     return <SettingRow first={first} title={title} sub={def.description} control={
-      <span class="muted" data-testid="json-lab-off">To change this, turn on “JSON and number ranges in app settings” in Settings › Labs.</span>} />;
+      <span class="muted" data-testid="json-lab-off">To change this, turn on “JSON and number ranges in app settings” in Settings › Advanced › Labs.</span>} />;
   }
   const range = typed ? rangeHint(def) : undefined;
   if (def.type === "boolean") {
     return <SettingRow first={first} title={title} sub={about} control={<Toggle label={def.title} on={Boolean(value)} onChange={onChange} />} />;
   }
   const control = <div class="app-row-ctl">{def.type === "enum"
-    ? <Select width={220} value={String(value)} onChange={onChange} options={(def.options ?? []).map((o) => ({ value: o, label: optionLabel(o) }))} />
-    : <Field width={def.type === "number" ? 96 : 220} type={def.type === "secret" ? "password" : "text"} value={String(value)} onInput={onChange} error={error}
+    ? <Select ariaLabel={def.title} width={220} value={String(value)} onChange={onChange} options={(def.options ?? []).map((o) => ({ value: o, label: optionLabel(o) }))} />
+    : <Field ariaLabel={def.title} width={def.type === "number" ? 96 : 220} type={def.type === "secret" ? "password" : "text"} value={String(value)} onInput={onChange} error={error}
         placeholder={def.type === "secret" ? "Stored in the vault" : undefined} />}</div>;
   return (
     <div>
       <SettingRow first={first} title={title} sub={range ? [about, range].filter(Boolean).join(" · ") : about ?? (def.type === "secret" ? "Stored in the vault. Leave empty to keep the current value." : undefined)} control={control} />
-      {error && def.type === "enum" && <div class="hint" style={{ color: "var(--danger-ink)", marginTop: -8, paddingBottom: "var(--sp-2)" }}>{error}</div>}
+      {error && def.type === "enum" && <div class="hint" role="alert" style={{ color: "var(--danger-ink)", marginTop: -8, paddingBottom: "var(--sp-2)" }}>{error}</div>}
     </div>
   );
 }

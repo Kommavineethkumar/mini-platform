@@ -119,7 +119,7 @@ it("leaves nothing of a chat that was read, also when Mini puts words down after
 });
 
 it("ends by itself: off every list at its time, and gone once its owner's device is there", async () => {
-  const mine = await deskOf(amy), his = await deskOf(ben), until = Date.now() + 86_400_000;
+  const mine = await deskOf(amy), his = await deskOf(ben), until = Date.now() + 86_400_000, gone: string[] = [];
   const chat = await shareChat(mine, parcel(says("Hi", "Hello")));
   const kept = await updateChat(mine, chat.id, parcel(says("Hi", "Hello"), { until }));
   // Only the end differed, so the words stay where they are.
@@ -129,12 +129,14 @@ it("ends by itself: off every list at its time, and gone once its owner's device
   const rows = his.list.entries();
   expect(chatRows(rows, until - 1)).toMatchObject([{ until }]);
   expect(chatRows(rows, until)).toEqual([]);
-  await endShares(mine);
+  await endShares(mine, (id) => { gone.push(id); });
   // A teammate's device never takes down what someone else shared.
-  await endShares({ ...his, now: () => until });
+  await endShares({ ...his, now: () => until }, (id) => { gone.push(id); });
+  expect(gone).toEqual([]);
   expect(chatRows(his.list.entries())).toHaveLength(1);
-  await endShares({ ...mine, now: () => until });
+  await endShares({ ...mine, now: () => until }, (id) => { gone.push(id); });
   await calm();
+  expect(gone).toEqual([chat.id]);
   expect(team.names()).toEqual([]);
   expect(await mine.device.read("mine")).toEqual({});
 });
@@ -145,4 +147,14 @@ it("takes its end away when the chat is updated without one", async () => {
   expect(chat.until).toBeDefined();
   expect(await updateChat(mine, chat.id, parcel(says("Hi")))).not.toHaveProperty("until");
   expect(checkChat(chat.id, { ...chat, until: chat.updatedAt })).toBe("end not allowed");
+});
+
+it("sends no name or note that holds a key", async () => {
+  const mine = await deskOf(amy), key = "sk-ant-api03-abcdefghijklmnopqrstuvwxyz012345";
+  await expect(shareChat(mine, parcel(says("Hi"), { title: `Use ${key}` }))).rejects.toThrow("The name or note looks like it holds a password or key.");
+  await expect(shareChat(mine, parcel(says("Hi"), { note: key }))).rejects.toThrow("holds a password or key");
+  await calm();
+  expect(team.everything()).not.toContain("sk-ant");
+  // What the check itself puts in the place of a key can go.
+  await expect(shareChat(mine, parcel(says("Hi"), { title: "Use [redacted]" }))).resolves.toBeDefined();
 });

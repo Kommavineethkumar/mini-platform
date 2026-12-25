@@ -1,7 +1,7 @@
 // The first thing: what it is, where it is kept and how long its warranty is, right on the empty page. Its own page opens when it is
 // added, so the day the warranty ends is what a person sees next. Everything else about it can wait, and is one press away.
 // Beside it an example, added through the same action and named as one, so it says so in every list; one press removes it.
-import { BusyButton, Button, Chip, ChipGroup, DateField, ErrorNote, Field, Segmented } from "@mini/kit";
+import { BusyButton, Button, Chip, ChipGroup, DateField, ErrorNote, Field, Segmented, textPx } from "@mini/kit";
 import { useRef, useState } from "preact/hooks";
 import { explain } from "./api";
 import { addMonths, fullDate, isDay } from "./days";
@@ -46,7 +46,7 @@ export function FirstThing({ today, onAdd, onMore, onExample, onImport }: { toda
         </div>
         <div class="bl-warranty">
           <div class="bl-field"><span class="lbl">Warranty</span><Segmented kind="choice" label="Warranty" value={years} onChange={setYears} items={YEARS} /></div>
-          {covered && <DateField label="Bought on" value={bought} max={today} onInput={setBought} width={180} />}
+          {covered && <DateField label="Bought on" value={bought} max={today} onInput={setBought} width={textPx(180)} />}
         </div>
         {covered && <p class="hint">{isDay(bought) ? `Until ${fullDate(addMonths(bought, Number(years) * 12))}` : "Say when it was bought, so the end can be counted."}</p>}
         <ErrorNote error={error} />

@@ -3,9 +3,10 @@
 // `putStartUpdates`, and hands over an empty list when nothing is left. Kept in memory only: whoever finds the news keeps it.
 // Never news of a private or an agent's tab.
 import { computed, signal } from "@preact/signals";
+import { backLine } from "./core/snoozeChange";
 import type { Tab } from "./core/types";
 import { pageTitle } from "./core/url";
-import { tabs } from "./state";
+import { dispatch, tabs } from "./state";
 import { activate } from "./tabActions";
 
 export interface StartUpdate {
@@ -47,13 +48,14 @@ const letGo = (id: string) => { const { [id]: _was, ...rest } = returned.peek();
 
 const backRows = computed<StartUpdate[]>(() => {
   const when = returned.value;
-  if (!Object.keys(when).length) return [];
   return tabs.value.tabs.flatMap((t) => {
-    const at = when[t.id];
+    // A page that waited for a change says so on its tab: it is news here also when it came back with no view open, and with what is new.
+    const waited = t.snoozeBack, at = when[t.id] ?? waited?.at;
     if (at === undefined || t.snoozedUntil || t.lastActive > at || t.private || t.agent) return [];
     return [{
       id: t.id, kind: "back" as const, url: t.url, title: pageTitle(t), at,
-      open: () => activate(t.id), dismiss: () => letGo(t.id),
+      ...(waited ? { what: backLine(waited) } : {}),
+      open: () => activate(t.id), dismiss: () => { letGo(t.id); if (waited) void dispatch({ type: "snoozeSeen", id: t.id, what: "snoozeBack" }); },
     }];
   });
 });

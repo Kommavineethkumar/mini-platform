@@ -1,7 +1,7 @@
 // What a text from another app says about a cost: what it was for, how much, in which currency and on which day. It fills in the form,
 // and nothing is kept until the person adds the cost. The text is anybody's: it is read as plain text, cut to size, and what is not in
 // it or can be read two ways is left empty. The words it knows are mostly English; signs and figures are read in any text. Pure.
-import { CURRENCIES } from "./currencies";
+import { CURRENCIES } from "@mini/types/currencies";
 import { addDays, dayCount, isDay, MONTHS } from "./days";
 import { WHAT_MAX } from "./group";
 import { digitsOf, MAX_MINOR, readAmount, toDecimal } from "./money";
@@ -78,7 +78,7 @@ const NOT_AFTER = /[\p{L}\d_#*@/+.,'’−-]$|(?:^|[ \d])[x×*@] $|\b(?:no|nr|re
 /** "₹2 lakh": the word after a number that says how many times it. "Cr" could be crore or credit, so with it nothing is sure. */
 const TIMES_WORDS = /^ ?(lakhs?|lacs?|crores?|cr|thousand|million|mn|billion|bn)(?!\p{L})/iu;
 const HOW_MANY: Record<string, number> = { lakh: 1e5, lac: 1e5, crore: 1e7, thousand: 1e3, million: 1e6, mn: 1e6, billion: 1e9, bn: 1e9 };
-const NOT_BEFORE = /^(?:\p{L}|\p{No}|['’]\p{L}|[-−/:]\d| ?%| ?[x×*] ?\d)/iu;
+const NOT_BEFORE = /^(?: ?k(?!\p{L})|\p{L}|\p{No}|['’]\p{L}|[-−/:]\d| ?%| ?[x×*] ?\d)/iu;
 /** The price of one of them, not what was paid. What something costs a month is. */
 const EACH = /^ ?(?:each|apiece|per(?! (?:month|year))|p\.?p|a (?:head|person|night|day)|\/ ?(?!mo|ye|yr)\p{L}+)(?!\p{L})/iu;
 const UNIT = /^ ?(?:people|persons?|guests?|nights?|days?|weeks?|months?|hours?|hrs?|min(?:ute)?s?|km|miles?|kg|g|ml|cl|l|ft|pcs|items?|tickets?|stars?|x|×)(?!\p{L})/iu;
@@ -113,6 +113,8 @@ function amountsIn(lines: readonly string[], home: string, today: string): Found
     if (NOT_BEFORE.test(tail) || EACH.test(tail) || (signed ? /[-−\d]$/.test(head) || /(?:^|[ \d])[x×*@] ?$/i.test(head) : NOT_AFTER.test(head) || UNIT.test(tail))) return [];
     const read = readAmount(raw, code ?? home);
     if (word) {
+      // "1.250 lakh" is one and a quarter to some and over a thousand to others.
+      if (/^[1-9]\d{0,2}\.\d{3}$/.test(raw) && digitsOf(code ?? home) !== 3) return [];
       const minor = "minor" in read ? read.minor * (HOW_MANY[(word[1] ?? "").toLowerCase().replace(/s$/, "")] ?? 0) : 0;
       return minor > 0 && minor <= MAX_MINOR ? [{ line, at, end, raw: String(toDecimal(minor, code ?? home)), minor, neat: true, ...(code === undefined ? {} : { code }) }] : [];
     }

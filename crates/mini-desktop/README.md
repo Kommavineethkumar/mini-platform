@@ -345,6 +345,11 @@ Environment variables: `MINI_WINDOWS_BACKDROP` (`none` | `mica` | `acrylic`), `M
   the app never sees a path. The built-in engine's `answerFileChooser {pick: true}` uses the same dialog on Linux (WebKitGTK),
   Windows (CDP `Page.setInterceptFileChooserDialog` + `DOM.setFileInputFiles`, `auto_win.rs`) and macOS (`runOpenPanel` override in
   `auto_mac_ui.rs`). An agent's `pick: true` is refused here (`file_pick_gate`) as well as in the host.
+* **Folder fields.** Browse beside a folder field of the shell's own pages (Settings, Workspaces) posts IPC `{type:"folder.pick", id}`; the same
+  system dialog, for one folder, opens over that window and the answer goes to `__MINI_SHELL__.folderPicked({id, path})`, `path` null on
+  Cancel. The path only fills the field: the folder is Mini's to use once the person saves it. `__MINI__.pickFolder` says whether to offer
+  Browse: false in another computer's window, whose shell the bridge refuses the message anyway (`allowed_in_remote`), and an answer goes
+  only to the page that asked.
 * **`holdPrompt {id, requestId}`** pushes a pending prompt's backstop out by a full period, never past 30 minutes from when it was
   raised (`Prompts::hold`). `MINI_PROMPT_BACKSTOP_MS` shortens the backstops for tests.
 * **macOS delegates (`auto_mac_ui.rs`).** Mini's `WKUIDelegate` and `WKNavigationDelegate` sit in front of wry's on page views
@@ -510,7 +515,7 @@ equivalents, the menu bar, then the view with the keyboard) and no other app rec
 cannot stand in for it: it hands the key to the web view directly and passes with or without the menu bar's cooperation.
 
 ```bash
-pnpm build && git checkout packages/catalog.json     # the shell and the packages
+pnpm build                                           # the shell and the packages
 cargo build -p mini-desktop --example drive
 tools/desktop-edit-keys.sh                           # or: tools/desktop-edit-keys.sh path/to/drive
 ```

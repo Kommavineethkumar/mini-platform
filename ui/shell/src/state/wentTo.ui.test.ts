@@ -26,6 +26,11 @@ describe("remembering", () => {
     for (const k of ["kind", "view", "params"]) expect(wentFrom(NOTES, "w1", ["n1"], false)[0]).not.toHaveProperty(k);
   });
 
+  it("puts what was sent last first, also when both went in the same moment", () => {
+    send("n1", board, task, 5); send("n1", schedule, {}, 5);
+    expect(wentFrom(NOTES, "w1", ["n1"], false).map((w) => w.to)).toEqual(["dev.mini.schedule", "dev.mini.teamboard"]);
+  });
+
   it("never keeps a title, a text or an id that could be read", () => {
     send("My notes/Secret plan.md", board, { open: { view: "main", params: { path: "My notes/Rosa.md" } } });
     expect(stored()).toContain("dev.mini.teamboard");

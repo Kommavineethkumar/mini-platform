@@ -117,6 +117,6 @@ describe("Settings › Appearance › Per-app looks", () => {
   it("Settings search jumps to the row", () => {
     const hit = searchSettings([{ value: "appearance", label: "Appearance", icon: "eye" }], "per-app looks")[0];
     expect(hit).toMatchObject({ value: "appearance", row: "app-looks" });
-    expect(ROW_IDS.appearance!["per-app looks"]).toBe("app-looks");
+    expect(ROW_IDS.appearance["per-app looks"]).toBe("app-looks");
   });
 });

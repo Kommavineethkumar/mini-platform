@@ -19,8 +19,8 @@ export function sharedFileOf(path: string | null, comments: number): SharedItem 
 
 export const notHere = (path: string): string => `${drawn(basename(path))} is not in your copy of this folder`;
 export const NO_FILE = "That does not lead to a file you can open here";
-export const CHANGES_OFF = "That link leads to a change to look at. Turn on Comments on a line in Settings › Labs, then open it again.";
-export const COMMENTS_OFF = "That link leads to a comment. Turn on Comments on a line in Settings › Labs, then open it again.";
+export const CHANGES_OFF = "That link leads to a change to look at. Turn on Comments on a line in Settings › Advanced › Labs, then open it again.";
+export const COMMENTS_OFF = "That link leads to a comment. Turn on Comments on a line in Settings › Advanced › Labs, then open it again.";
 
 /**
  * The file `path` names in this copy, or null when it is not here. Two computers may spell é differently, so both ways are tried.

@@ -9,7 +9,7 @@ const pages = signal<Record<string, Record<string, unknown>>>({});
 const tabs = signal<{ activeId: string; tabs: Record<string, unknown>[] }>({ activeId: "a", tabs: [] });
 const reopenTab = vi.fn(), inspectTab = vi.fn();
 vi.mock("../pages", () => ({ pages, evalIn: vi.fn(), control: vi.fn(), inspectTab, reopenTab }));
-vi.mock("../state", () => ({ tabs }));
+vi.mock("../state", () => ({ tabs, settings: { value: {} } }));
 vi.mock("../mini", () => ({ mini: { context: { workspace: "w" }, intents: { send: vi.fn() } } }));
 const setReadPage = vi.fn(async (_tab: unknown, on: boolean) => ({ on }));
 vi.mock("../agentReadPages", async (original) => ({ ...await original<typeof import("../agentReadPages")>(), setReadPage }));
@@ -43,7 +43,7 @@ afterEach(() => { render(null, root); root.remove(); engines.value = []; });
 const rows = () => [...root.querySelectorAll<HTMLElement>('[role="menuitem"]')];
 const labels = () => rows().map((b) => b.textContent?.trim() ?? "");
 const has = (label: string) => labels().some((l) => l.startsWith(label));
-const show = (hit: Record<string, unknown> = {}, extra: { onTranslate?: () => void } = {}) => {
+const show = (hit: Record<string, unknown> = {}, extra: { onTranslate?: () => void; onUsePage?: () => void } = {}) => {
   const source = capturePageActionSource("a") as NonNullable<ReturnType<typeof capturePageActionSource>>;
   act(() => render(h(PageContextMenu, { menu: { tabId: "a", source, x: 10, y: 10, pageX: 10, pageY: 10, hit }, onClose: vi.fn(), ...extra }), root));
 };
@@ -89,6 +89,16 @@ it("blocks held Enter in the expanded menu without blocking a fresh choice or th
   expect(enter(next, false)).toBe(false);
   show();
   expect(enter(byLabel("More…"), true)).toBe(false);
+});
+
+it("offers what is on the page under More…, only where Main hands in a way", async () => {
+  show(); more(); expect(has("Add from this page…")).toBe(false);
+  render(null, root);
+  const onUsePage = vi.fn();
+  show({}, { onUsePage }); expect(has("Add from this page…")).toBe(false);
+  more();
+  await act(async () => { rows().find((b) => b.textContent?.trim() === "Add from this page…")?.click(); });
+  expect(onUsePage).toHaveBeenCalledOnce();
 });
 
 it("hides the inspector rows where the page cannot be inspected", () => {

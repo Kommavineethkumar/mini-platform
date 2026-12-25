@@ -35,7 +35,7 @@ describe("typeset extraction: footnotes", () => {
     expect(first.text).toContain("as Bringhurst says and as every printer knows.");
     const [ref] = refsOf(first);
     expect(ref?.note).toBe("n1");
-    expect(first.text.slice(0, ref!.at).endsWith("as Bringhurst says")).toBe(true);
+    expect(first.text.slice(0, ref.at).endsWith("as Bringhurst says")).toBe(true);
     const second = a.blocks.find((b) => b.text.includes("cites the same source"))!;
     expect(refsOf(second).map((r) => r.note)).toEqual(["n1", "n2"]);
     expect(second.text.endsWith("another one.")).toBe(true);
@@ -68,7 +68,7 @@ describe("typeset extraction: other note styles", () => {
       <p>${P}. Another paragraph so the page reads as an article.</p>
       <div class="reflist"><ol class="references"><li id="cite_note-3"><span class="mw-cite-backlink"><a href="#cite_ref-3">^</a></span> <span class="reference-text">Smith, J. (2020). A Book.</span></li></ol></div>`), { typeset: true });
     expect(a.notes).toEqual([{ id: "n1", label: "3", text: "Smith, J. (2020). A Book.", kind: "footnote" }]);
-    expect(a.blocks[0]!.text).toContain("a claim with a source. And more after it.");
+    expect(a.blocks[0].text).toContain("a claim with a source. And more after it.");
   });
 
   it("reads Tufte-style sidenotes and margin notes written into the text, numbering sidenotes itself", () => {
@@ -81,7 +81,7 @@ describe("typeset extraction: other note styles", () => {
       { id: "n2", label: "", text: "An unnumbered margin note.", kind: "margin" },
       { id: "n3", label: "2", text: "A second sidenote.", kind: "sidenote" },
     ]);
-    expect(a.blocks[0]!.text).toBe(`${P} and the sentence goes on.`);
+    expect(a.blocks[0].text).toBe(`${P} and the sentence goes on.`);
     expect(a.blocks.some((b) => b.text.includes("⊕"))).toBe(false);
   });
 

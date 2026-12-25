@@ -1,4 +1,5 @@
 /* Files held over Files: where they would go, said in words and drawn round the pane or the folder's row. */
 .add-drop { position: absolute; inset: 0; z-index: 3; /* style-ok: above the file list and preview, below kit dialogs and sheets */ display: flex; align-items: flex-end; justify-content: center; padding: var(--sp-4); border: var(--bw-md) dashed var(--a-drop-edge); border-radius: var(--r-md); background: var(--a-drop-rest); pointer-events: none; }
 .add-drop > span { max-width: 100%; overflow: hidden; padding: var(--sp-15) var(--sp-35); border-radius: var(--r-pill); background: var(--raised); box-shadow: var(--pop-shadow); color: var(--ink); font-size: var(--fs-sm); text-overflow: ellipsis; white-space: nowrap; }
+@media (forced-colors: active) { .add-drop > span { border: 1px solid CanvasText; } }
 .file-row.add-over { background: var(--a-drop); }

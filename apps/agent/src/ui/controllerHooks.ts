@@ -1,4 +1,4 @@
-// Automatic checks in the view: the ready-made hooks as switches, what they did, and a project's own commands waiting for a
+// The ready-made rules in the view: the ready-made hooks as switches, what they did, and a project's own commands waiting for a
 // yes (core/ready-hooks.ts, hook-log.ts, hook-projects.ts). A switch writes the same `hooks` setting a person can write by hand.
 import { parseHookConfig } from "../core/hook-config";
 import { HOOK_LOG_KEY, readHookLog, type HookLogEntry } from "../core/hook-log";
@@ -47,7 +47,7 @@ export class HookActions {
   constructor(private readonly host: HooksHost) {}
 
   open(): void { this.host.set({ hooksOpen: true }); }
-  close(): void { this.host.set({ hooksOpen: false }); }
+  close(): void { this.host.set({ hooksOpen: false, ruleDraft: undefined }); }
 
   read(): HooksRead { return readHooks(this.host.setting()); }
 

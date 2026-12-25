@@ -1,7 +1,9 @@
 // Settings › General › Changed from default: every setting that is not how Mini came, where it is, and Put back for one or for all.
+import * as MINI from "@mini/types/appIds";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { Button, Dialog } from "@mini/kit";
+import { Button, Dialog, useMakesRoom } from "@mini/kit";
 import { eventTaps } from "../../state/store";
+import { useRowMotion } from "../common/hooks";
 import type { PageProps } from "../common/shell";
 import { Loading } from "../common/ui";
 import { NOT_LISTED, changedSettings, loadChangedFacts, putSetting, type AppFacts, type ChangedSetting } from "./changedModel";
@@ -18,6 +20,10 @@ export function ChangedDialog({ navigate, onClose }: { navigate: PageProps["navi
   const focusAt = useRef<number>();
   useEffect(() => { let live = true; void loadChangedFacts().then((f) => { if (live) setFacts(f); }); return () => { live = false; }; }, []);
   const rows = facts ? changedSettings(facts) : [];
+  // What was put back goes from the list, or comes back with Undo, and the line that says so makes its room.
+  const list = useRef<HTMLUListElement>(null), line = useRef<HTMLDivElement>(null);
+  useRowMotion(list, facts ? rows.map((c) => c.id) : undefined);
+  useMakesRoom(line, said?.text ?? "");
   /** Sets each of `list` and says how it went; what did not move stays in the list, and its own setter has said why. */
   const turn = async (list: readonly ChangedSetting[], to: "back" | "value", at?: number) => {
     if (busy || !facts) return;
@@ -49,11 +55,11 @@ export function ChangedDialog({ navigate, onClose }: { navigate: PageProps["navi
     <Dialog title="Changed from default" sub={!facts ? undefined : rows.length ? `${rows.length === 1 ? "1 setting is" : `${rows.length} settings are`} not how Mini came.` : undefined} width={620} onClose={close}
       footer={<>{rows.length > 1 && <Button disabled={busy} onClick={() => void turn(rows, "back")}>Put all back</Button>}<Button kind="primary" onClick={close}>Done</Button></>}>
       <div ref={box} class="chg">
-        <div class="chg-said" role="status">{said && <span>{said.text}</span>}{said?.undo && <Button size="sm" class="chg-undo" disabled={busy} onClick={() => void turn(said.undo ?? [], "value")}>Undo</Button>}</div>
+        <div ref={line} class="chg-said" role="status">{said && <span>{said.text}</span>}{said?.undo && <Button size="sm" class="chg-undo" disabled={busy} onClick={() => void turn(said.undo ?? [], "value")}>Undo</Button>}</div>
         {!facts ? <Loading rows={3} /> : rows.length ? (
-          <ul class="chg-list">
+          <ul ref={list} class="chg-list">
             {rows.map((c, i) => (
-              <li key={c.id} class="chg-row">
+              <li key={c.id} data-flip-key={c.id} class="chg-row">
                 <span class="chg-tx">
                   <span class="chg-t">{c.title}</span>
                   <span class="chg-v"><span class="sr-only">Now </span>{c.now}<span class="muted"> · was {c.dflt}</span></span>
@@ -78,7 +84,14 @@ export function ChangedSettings({ navigate, onChanged }: Pick<PageProps, "naviga
     let live = true;
     const read = () => { void loadChangedFacts().then((f) => { if (live) setFacts(f); }, () => {}); };
     read();
-    const tap = (ev: { type?: string }) => { if (ev.type === "settings.changed" || ev.type === "app.settings") read(); };
+    const tap = (ev: { type?: string; appId?: unknown }) => {
+      if (ev.type === "settings.changed") { read(); return; }
+      if (ev.type === "app.settings") {
+        const appId = typeof ev.appId === "string" ? ev.appId : "";
+        if (appId && appId !== MINI.browser && appId !== MINI.voice) return;
+        read();
+      }
+    };
     eventTaps.add(tap);
     return () => { live = false; eventTaps.delete(tap); };
   }, []);

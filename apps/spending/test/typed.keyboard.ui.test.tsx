@@ -4,14 +4,15 @@ import { render, type VNode } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("@mini/sdk", async (orig) => {
-  const call = async () => ({ adds: 2, message: "2 entries", sample: [], newCategories: [], alreadyHere: 0, leftOut: 0, leftReasons: [], leftRows: [] });
+  const call = async () => ({ adds: 2, message: "2 entries", sample: [], newCategories: [], alreadyHere: 0, leftOut: 0, leftReasons: [], leftRows: [], noRoom: [], hasTheirCategories: false, files: [] });
   return { ...(await orig<typeof import("@mini/sdk")>()), mini: { call, typed: () => ({ call }), cap: async () => ({}), settings: {}, on: () => () => {} } };
 });
 import type { EntryOut } from "../src/answers";
 import { LimitsDialog } from "../src/BookDialogs";
 import { EntryForm } from "../src/EntryForm";
 import { ImportDialog } from "../src/ImportDialog";
-import type { Desk } from "../src/shared";
+import { SoFarDialog } from "../src/SoFarDialog";
+import { type Desk, spending } from "../src/shared";
 
 let root: HTMLElement;
 beforeEach(() => { root = document.createElement("div"); document.body.append(root); vi.spyOn(HTMLElement.prototype, "getClientRects").mockReturnValue([{}] as unknown as DOMRectList); });
@@ -56,6 +57,7 @@ const entry = { id: "e", date: "2026-12-20", amount: 80, currency: "INR", what: 
 /** `sets`: how many boxes and choices there are to change, so that a form that was not drawn whole does not pass. */
 const FORMS: [name: string, sets: number, form: Form][] = [
   ["Edit entry", 5, (onClose) => <EntryForm desk={desk} entry={entry} onClose={onClose} />],
+  ["The month so far", 2, (onClose) => <SoFarDialog desk={desk} onClose={onClose} />],
   ["Monthly limit", 3, (onClose) => <LimitsDialog desk={desk} onClose={onClose} />],
 ];
 
@@ -103,4 +105,17 @@ it("asks before a file that was read goes, and not before one is chosen", async 
   await pressEscape();
   expect(asks()).toBe(true);
   expect(onClose).not.toHaveBeenCalled();
+});
+
+it("sends only what was changed, so what was changed elsewhere meanwhile stays", async () => {
+  const sent = vi.spyOn(spending, "call").mockResolvedValue({ entry, undo: null } as never), form: Form = (onClose) => <EntryForm desk={desk} entry={entry} onClose={onClose} />;
+  const save = () => press(all("button").find((b) => b.textContent === "Save") as HTMLElement);
+  await show(form);
+  await change(controls().find((e) => nameOf(e).startsWith("Note")) as HTMLInputElement);
+  await save();
+  expect(sent).toHaveBeenLastCalledWith("spending.update.v1", { id: "e", note: "7" });
+  await show(form);
+  await change(controls().find((e) => nameOf(e).startsWith("Amount")) as HTMLInputElement);
+  await save();
+  expect(sent).toHaveBeenLastCalledWith("spending.update.v1", { id: "e", amount: 807 });
 });

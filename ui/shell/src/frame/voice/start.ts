@@ -5,6 +5,7 @@ import { apps, launchable, openView, toast } from "../../state/store";
 import { voiceCommandApp, voiceSessionApp } from "../../state/island";
 import { frameById, post, waitReady, type FrameCtx } from "../bridge";
 import { ISLAND_ITEM_ID, SESSION_ITEM_ID } from "./hostState";
+import { bringVoiceFrames, voiceFramesDue } from "./afterPage";
 
 export type StartSource = "button" | "shortcut" | "native" | "home";
 
@@ -30,9 +31,16 @@ function fallback() {
 function toSession(go: (ctx: FrameCtx) => void) {
   if (!voiceCommandApp(apps.value)) return fallback();
   const ctx = voiceFrame();
-  if (!ctx) return fallback();
-  if (ctx.ready) return go(ctx);
-  void waitReady(ctx, 4000).then((ok) => { if (ok) go(ctx); else fallback(); });
+  if (ctx?.ready) return go(ctx);
+  void sessionFrame().then((c) => { if (c) go(c); else fallback(); });
+}
+/** The session frame once it is ready. Asked for before the page on screen was ready, it loads now instead of after it. */
+async function sessionFrame(): Promise<FrameCtx | null> {
+  const loading = !voiceFramesDue.peek();
+  bringVoiceFrames();
+  for (let i = 0; loading && !voiceFrame() && i < 20; i++) await new Promise((r) => setTimeout(r, 50));
+  const ctx = voiceFrame();
+  return ctx && (await waitReady(ctx, 4000)) ? ctx : null;
 }
 
 /** Start a session (button, menu): the app begins listening. Pressing again while it listens ends the recording. */

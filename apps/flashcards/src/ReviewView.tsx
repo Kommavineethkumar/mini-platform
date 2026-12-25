@@ -1,8 +1,8 @@
 import { Button, Empty, ErrorNote, IconButton, Kbd, Skeleton, useDelayed, useListMotion } from "@mini/kit";
 import { mini } from "@mini/sdk";
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { Library, Tell } from "./App";
-import { call, words } from "./api";
+import { call, openSource, words } from "./api";
 import { AskCheck, CheckLine, sharedCard } from "./CheckView";
 import { isAsked } from "./checks";
 import { counted } from "./days";
@@ -11,6 +11,7 @@ import { EditCard } from "./dialogs";
 import { CountDone, Counted, useChanged, useSettled } from "./motion";
 import { More, useEscape, Words } from "./parts";
 import { type Answer, ANSWER_WORDS, answered, ANSWERS, comesBack } from "./schedule";
+import { kindWord } from "./source";
 import type { TeamDecks } from "./useTeamDecks";
 import { useWays } from "./useWays";
 import { LeaveWay, WayList } from "./WaysView";
@@ -27,6 +28,9 @@ const sizeOf = (text: string) => (text.length <= 28 && !/\S{17}/.test(text) ? "l
 
 /** "in 6 min" as it is said. */
 const spoken = (when: string) => when.replace(/^in 1 min$/, "in 1 minute").replace(/ min$/, " minutes");
+
+/** A list, a poem or a piece of code reads from its left edge, and keeps its indents. */
+const manyLines = (text: string) => (text.includes("\n") ? "" : undefined);
 
 /** One sitting. Each answer is saved as it is given, so leaving at any point keeps everything done so far. */
 export function ReviewView({ deck, all, library, team, tell, refresh, onLeave, onAgain }: {
@@ -65,6 +69,8 @@ export function ReviewView({ deck, all, library, team, tell, refresh, onLeave, o
   // was. Nothing holds back the next press.
   const stage = useRef<HTMLElement>(null), finish = useRef<HTMLDivElement>(null);
   const onStage = item ? `${item.deck}/${item.card.id}/${steps}` : "";
+  // Its answer said "in 10 min", and here it is again: without a word that reads as a press that did not count.
+  const early = useMemo(() => !all && steps > 0 && item?.card.plan.k === "learn" && item.card.plan.due > Date.now(), [onStage]);
   useListMotion(stage, shown ? ["answer"] : [], { ready: !!item, still: useChanged(onStage) });
   useSettled(stage, onStage, NEXT_CARD);
   useSettled(finish, done);
@@ -199,9 +205,11 @@ export function ReviewView({ deck, all, library, team, tell, refresh, onLeave, o
       {/* biome-ignore lint/a11y/useKeyWithClickEvents: a press on the card is a larger target for Show answer below it, which has the keys */}
       <section ref={stage} class="stage" onClick={shown ? undefined : () => setShown(true)} aria-label="Card" key={onStage}>
         {!deck && <p class="muted from"><Words>{item.deckName}</Words></p>}
-        <div class="side" id="card-front" data-size={sizeOf(card.front)}><span class="sr-only">Front: </span><Words lines>{card.front}</Words></div>
+        {early && <p class="muted from">Back early, because nothing else is left.</p>}
+        <div class="side" id="card-front" data-size={sizeOf(card.front)} data-many={manyLines(card.front)}><span class="sr-only">Front: </span><Words lines>{card.front}</Words></div>
         {/* biome-ignore lint/a11y/useSemanticElements: one text that is read as it takes the focus, not a set of fields */}
-        {shown && <div class="side answer" role="group" aria-label={`Back: ${card.back}`} data-flip-key="answer" data-size={sizeOf(card.back)} ref={answerText} tabIndex={-1}><Words lines>{card.back}</Words></div>}
+        {shown && <div class="side answer" role="group" aria-label={`Back: ${card.back}`} data-flip-key="answer" data-size={sizeOf(card.back)} data-many={manyLines(card.back)} ref={answerText} tabIndex={-1}><Words lines>{card.back}</Words></div>}
+        {shown && card.source && <Button kind="ghost" size="sm" onClick={() => card.source && openSource(card.source, tell)}>{`See it in the ${kindWord(card.source)}`}</Button>}
         {shown && theirs && ways && <CheckLine ways={ways} card={theirs} tell={tell} onEdit={() => setEditing(true)} />}
         {shown && page && <PageLink page={page} tell={tell} />}
         {shown && (left.length > 0 || mayLeave) && (
@@ -227,7 +235,7 @@ export function ReviewView({ deck, all, library, team, tell, refresh, onLeave, o
             ))}
           </fieldset>
         ) : (
-          <div class="reveal" ref={reveal}><Button kind="primary" size="lg" describedBy="card-at card-front" onClick={() => setShown(true)}>Show answer</Button></div>
+          <div class="reveal" ref={reveal}><Button kind="primary" size="lg" label="Show answer" describedBy="card-at card-front" shortcut="Space" onClick={() => setShown(true)}>Show answer <Kbd silent>Space</Kbd></Button></div>
         )}
       </footer>
       {leaving && there && ways && <LeaveWay card={there} front={card.front} ways={ways} onClose={() => setLeaving(false)} onLeft={() => setLeaving(false)} />}

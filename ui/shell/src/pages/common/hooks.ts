@@ -1,6 +1,6 @@
 import type { RefObject } from "preact";
-import { useCallback, useEffect, useRef, useState } from "preact/hooks";
-import { SETTLE_SM, personActed, useListMotion, useSettle, type ListMotionOptions } from "@mini/kit";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { SETTLE_SM, personActed, settle, useListMotion, useSettle, type ListMotionOptions } from "@mini/kit";
 import { effect, untracked } from "@preact/signals";
 import { humanError } from "./errors";
 import { visibleInterval } from "../../state/visibleInterval";
@@ -225,6 +225,17 @@ export function useSettlePicked(ref: RefObject<HTMLElement | null>, id: string |
 }
 
 const NO_ROWS: readonly string[] = [];
+
+/** What stands after the element in `ref` settles, the small step, when a press changed `key`: a choice above a page of cards that brings other cards. */
+export function useSettleBelow(ref: RefObject<HTMLElement | null>, key: string): void {
+  const last = useRef(key);
+  useLayoutEffect(() => {
+    if (last.current === key) return;
+    last.current = key;
+    if (!personActed()) return;
+    for (let el = ref.current?.nextElementSibling; el; el = el.nextElementSibling) if (el instanceof HTMLElement) settle(el, SETTLE_SM);
+  }, [key]);
+}
 
 /**
  * The kit's `useListMotion` for a page of the shell. `keys` is undefined until the rows have been read once: a page opens on a

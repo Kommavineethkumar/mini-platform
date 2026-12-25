@@ -140,8 +140,8 @@ describe("a note chosen for a recipe", () => {
 describe("two people", () => {
   const rooms: TeamRecipes[] = [];
   afterEach(() => { for (const r of rooms.splice(0)) r.close(); });
-  const open = async (net: ReturnType<typeof relay>, id: string, name: string, role?: "viewer", tell?: TellDid) => {
-    const r = (await openTeamRecipes(collabOf(teamScope(id, name, role), net).collab, tell)) as TeamRecipes;
+  const open = async (net: ReturnType<typeof relay>, id: string, name: string, role?: "viewer", tell?: TellDid, gone?: (key: string) => void) => {
+    const r = (await openTeamRecipes(collabOf(teamScope(id, name, role), net).collab, tell, gone)) as TeamRecipes;
     rooms.push(r);
     return r;
   };
@@ -154,7 +154,8 @@ describe("two people", () => {
   });
 
   it("both share a recipe of the same id, and each stops only their own", async () => {
-    const net = relay(), sam = await open(net, "usr_sam", "Sam"), kim = await open(net, "usr_kim", "Kim");
+    const net = relay(), gone: string[] = [], tookBack = (key: string) => { gone.push(key); };
+    const sam = await open(net, "usr_sam", "Sam", undefined, undefined, tookBack), kim = await open(net, "usr_kim", "Kim", undefined, undefined, tookBack);
     await sam.share(make(), { defaults: true });
     await kim.share(make({ title: "Kim’s" }), { defaults: true });
     await settle();
@@ -162,8 +163,10 @@ describe("two people", () => {
     const before = net.log.length;
     await kim.stop(teamKey("digest", "usr_sam")); // not Kim’s to take back
     expect(net.log).toHaveLength(before);
+    expect(gone).toEqual([]);
     await sam.stop(teamKey("digest", "usr_sam"));
     await settle();
+    expect(gone).toEqual([teamKey("digest", "usr_sam")]);
     expect(kim.list().map((t) => t.by)).toEqual(["Kim"]);
     expect([...net.entries].filter(([, e]) => !e.tomb).map(([id]) => id)).toEqual(["recipe~digest~usr_kim"]);
   });

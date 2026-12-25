@@ -15,7 +15,7 @@ import type { MadeCardTask } from "./cardTaskItems";
 import { tasksOf } from "./cardTasks";
 import { copyBase } from "./duplicate";
 import { onDevice } from "./kept";
-import { boardOf, fold, lastDay, LAST_ID, roomOf, SESSION_ID, sessionProblem, validItem, type Card, type Entry, type Item, type Kind, type LastMark, type Opening, type Person, type SessionInfo } from "./model";
+import { boardOf, fold, lastDay, LAST_ID, removalOf, roomOf, SESSION_ID, sessionProblem, validItem, type Card, type Entry, type Item, type Kind, type LastMark, type Opening, type Person, type SessionInfo } from "./model";
 import { givenTitle } from "./nextSession";
 import { toDo } from "./recapNote";
 import { roomSettled } from "./trail";
@@ -135,4 +135,21 @@ export function putAway(session: string): boolean {
 }
 export function putAwayNow(session: string): void {
   onDevice.setItem(noKey(session), "no");
+}
+
+/** The cards of one step (a pasted list, last time's actions) that nobody has changed or answered since, as writes that take them off. */
+export function untouched(r: Pick<CollabRoom<Item, unknown>, "entries" | "get">, made: readonly BroughtCard[], me: string): { ops: { op: "del"; id: string }[]; ids: string[]; kept: number } {
+  const entries = r.entries(), ops: { op: "del"; id: string }[] = [], ids: string[] = [];
+  let kept = 0;
+  for (const { id, card, task } of made) {
+    // The link to its task that came with a card is no answer to it; one made here since is.
+    const answers = (v: Item | undefined) => v !== undefined && (v.t === "asklook" || (v.t === "task" ? v.state !== "made" || v.task !== task?.task : v.t !== "card" && "by" in v && v.by?.id !== me));
+    const now = r.get(id)?.value;
+    if (now?.t !== "card") continue;
+    const gone = removalOf(entries, id);
+    const answered = gone.some((o) => answers(r.get(o.id)?.value));
+    if (answered || now.text !== card.text || now.lane !== card.lane || (now.label ?? null) !== (card.label ?? null)) kept++;
+    else { ops.push(...gone); ids.push(id); }
+  }
+  return { ops, ids, kept };
 }

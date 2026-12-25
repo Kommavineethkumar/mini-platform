@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { body, button, cap, click, local, mount, must, post, request, reset, root, saveLocal, send, SHARED, state } from "./labsHarness";
+import { body, button, cap, click, local, mount, must, post, request, reset, root, saveLocal, send, SHARED, state, type } from "./labsHarness";
 vi.mock("@mini/sdk", async () => ({ mini: (await import("./labsHarness")).fake }));
 import { App } from "../src/App";
 
@@ -106,6 +106,7 @@ it("follows a blocker cleared by a new post", async () => {
   saveLocal([post("l", local(2026, 12, 14), body("", "", "- Keys"))]);
   await mount(App, ON);
   expect(button("Copy list")).toBeDefined();
+  await type("Completed", "Got the keys");
   await click("Post check-in");
   expect(card()).toBeNull();
 });

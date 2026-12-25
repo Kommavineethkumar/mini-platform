@@ -39,6 +39,11 @@ it("says each high-risk rule as a sentence, and names every control of its dialo
   expect(document.querySelector('[role="dialog"]')).toBeNull();
 });
 
+it("says out loud what is wrong with the high-risk rules, which have no field of their own to say it", async () => {
+  await act(() => render(<FieldRow area={"agents" as never} f={{ kind: "rules", key: "rules", title: "High-risk actions", sub: "" } as never} first value={[] as never} onChange={() => {}} error="Name each action once." disabled={false} />, host));
+  expect(host.querySelector('[role="alert"]')?.textContent).toBe("Name each action once.");
+});
+
 it("says that a rule for a word that is no role applies to nobody, and lets a role be chosen instead", async () => {
   const rule = { action: "email.send", appliesTo: "Engineering", decision: "blocked", routeTo: "approvers", slaMinutes: 30 };
   const changed = vi.fn();

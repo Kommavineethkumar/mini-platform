@@ -17,8 +17,10 @@
 //   surface.state {on, objects}           every object with an item in this app, its text and where else it lives
 //   surface.take  {id, text}              make an item for object `id` with `text`; answer {place} or {refused}
 
+import * as MINI from "./appIds.ts";
+
 /** Apps that take part, by app id: Notes, Canvas and the Team board (its personal board on this device only). */
-export const SURFACE_APPS: readonly string[] = ["dev.mini.notes", "dev.mini.canvas", "dev.mini.teamboard"];
+export const SURFACE_APPS: readonly string[] = [MINI.notes, MINI.canvas, MINI.teamboard];
 export const isSurfaceApp = (app: unknown): app is string => typeof app === "string" && SURFACE_APPS.includes(app);
 
 /** The longest text an object carries: what a Canvas sticky holds (apps/canvas model MAX_TEXT). */
@@ -222,9 +224,9 @@ export function parseSurfaceTakeAnswer(raw: unknown): SurfaceTakeAnswer | null {
 
 /** What putting an item in each app is called, on a button or in a menu ("Put in Notes", "Put on a canvas", "Put on a board"). */
 export const SURFACE_PUT_WORDS: Readonly<Record<string, string>> = {
-  "dev.mini.notes": "Put in Notes",
-  "dev.mini.canvas": "Put on a canvas",
-  "dev.mini.teamboard": "Put on a board",
+  [MINI.notes]: "Put in Notes",
+  [MINI.canvas]: "Put on a canvas",
+  [MINI.teamboard]: "Put on a board",
 };
 
 /** One place an item can be put: the app, the words, and where it already is there (or that it is on its way). */
@@ -265,7 +267,7 @@ export function surfaceVersions(v: Pick<SurfaceView, "text" | "others">): { labe
 export function longLine(v: Pick<SurfaceView, "elsewhere">): string {
   const e = v.elsewhere.find((x) => x.long);
   if (!e) return "";
-  return `The text ${e.app === "dev.mini.notes" ? "in" : "on"} ${e.where} is now over ${SURFACE_TEXT_MAX.toLocaleString("en")} characters, too long to show here. This is the last version that fit. Shorten it there to bring this up to date.`;
+  return `The text ${e.app === MINI.notes ? "in" : "on"} ${e.where} is now over ${SURFACE_TEXT_MAX.toLocaleString("en")} characters, too long to show here. This is the last version that fit. Shorten it there to bring this up to date.`;
 }
 
 // ---------------------------------------------------------------- following the object, in the app

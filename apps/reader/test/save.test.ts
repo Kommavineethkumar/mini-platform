@@ -50,29 +50,29 @@ describe("copyName", () => {
   it("trims again after the cut, so the name never ends in a space or a dot before .pdf", () => {
     for (const mark of [" ", "."]) {
       const name = "x".repeat(195) + mark + "y".repeat(104); // the 196th unit is the mark
-      expect(copyName(name)).toBe("x".repeat(195) + ".pdf");
+      expect(copyName(name)).toBe(`${"x".repeat(195)}.pdf`);
     }
-    expect(copyName("x".repeat(194) + ". " + "y".repeat(104))).toBe("x".repeat(194) + ".pdf");
+    expect(copyName(`${"x".repeat(194)}. ${"y".repeat(104)}`)).toBe(`${"x".repeat(194)}.pdf`);
   });
 
   it("trims a long run of trailing dots and spaces in linear time", () => {
     const t0 = performance.now();
     expect(copyName(". ".repeat(100_000))).toBe("document.pdf");
-    expect(copyName("a" + ". ".repeat(100_000) + ".pdf")).toBe("a.pdf");
+    expect(copyName(`a${". ".repeat(100_000)}.pdf`)).toBe("a.pdf");
     expect(performance.now() - t0).toBeLessThan(1000);
   });
 
   it("cuts a long name to 200 characters, keeping .pdf", () => {
     const cut = copyName("x".repeat(300));
     expect(cut).toHaveLength(200);
-    expect(cut).toBe("x".repeat(196) + ".pdf");
-    expect(copyName("y".repeat(300) + ".Pdf")).toBe("y".repeat(196) + ".Pdf");
+    expect(cut).toBe(`${"x".repeat(196)}.pdf`);
+    expect(copyName(`${"y".repeat(300)}.Pdf`)).toBe(`${"y".repeat(196)}.Pdf`);
   });
 
   it("never cuts through a surrogate pair", () => {
-    const cut = copyName("x".repeat(195) + "\u{1F600}" + "tail");
-    expect(cut).toBe("x".repeat(195) + ".pdf");
-    expect(copyName("x".repeat(194) + "\u{1F600}" + "tail")).toBe("x".repeat(194) + "\u{1F600}" + ".pdf");
+    const cut = copyName(`${"x".repeat(195)}\u{1F600}tail`);
+    expect(cut).toBe(`${"x".repeat(195)}.pdf`);
+    expect(copyName(`${"x".repeat(194)}\u{1F600}tail`)).toBe(`${"x".repeat(194)}\u{1F600}.pdf`);
   });
 });
 
@@ -101,8 +101,8 @@ describe("saveCopy", () => {
     const seen = watch();
     saveCopy(new Uint8Array(1234), "a.pdf");
     expect(seen.blobs).toHaveLength(1);
-    expect(seen.blobs[0]!.type).toBe("application/pdf");
-    expect(seen.blobs[0]!.size).toBe(1234);
+    expect(seen.blobs[0].type).toBe("application/pdf");
+    expect(seen.blobs[0].size).toBe(1234);
   });
 
   it("revokes the URL after 60 seconds, not before", () => {

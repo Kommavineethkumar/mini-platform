@@ -169,6 +169,12 @@ async function openTargetList(frame, picker) {
   }
 }
 
+/** The Browser's active tab is at `url`: the address bar holds it whole in its title, and the page itself is open. */
+async function browserShows(frame, url) {
+  await frame.waitForSelector(`input[aria-label="Address and search"][title="${url}"]`);
+  await frame.waitForSelector(`iframe[src="${url}"]`);
+}
+
 /** The row a Listbox button currently shows. */
 const shownRow = (picker) => picker.locator(".t").textContent();
 
@@ -185,8 +191,11 @@ async function openCreativeSession(frame, session) {
 async function canvasLayer(frame, text) {
   await frame.getByRole("tablist", { name: "Tool" }).waitFor({ timeout: 15000 });
   const layers = frame.getByRole("list", { name: "Layers" });
-  if (!(await layers.isVisible())) await frame.getByRole("button", { name: "Layers" }).click();
-  await layers.getByRole("button", { name: `Text: ${text}` }).waitFor({ timeout: 10000 });
+  if (!(await layers.isVisible())) {
+    await frame.getByRole("button", { name: "More", exact: true }).click();
+    await frame.getByRole("menuitem", { name: "Layers", exact: true }).click();
+  }
+  await layers.getByRole("button", { name: `Text: ${text}`, exact: true }).waitFor({ timeout: 10000 });
 }
 
 /** One case per app. `create` makes the data through the UI and waits until it is stored; `check` finds it in the UI after the restart. */
@@ -209,17 +218,23 @@ const CASES = {
   },
   "dev.mini.browser": {
     row: "AP-06", persisted: "the open tabs: their order, each tab's address and the active tab (storage.kv browser.tabs); the pages visited (storage.kv browser.history, listed on mini://history). Per-project profiles are not covered", kind: "storage.kv",
+    // In Mini's own window the sidebar lists the tabs, so by itself the Browser shows no strip: it is turned on, as its setting does.
+    open: { settings: { tabStrip: "always" } },
     async create({ frame, host }) {
       pages ??= await pageServer();
       const urls = ["one", "two", "three"].map((p) => `${pages.base}/${p}-${Math.random().toString(36).slice(2, 6)}`);
       const addr = frame.locator('input[aria-label="Address and search"]');
       for (const [i, url] of urls.entries()) {
-        if (i) await frame.click('[role=tablist] button[aria-label="New tab"]');
+        if (i) {
+          await frame.getByRole("button", { name: "New tab", exact: true }).click();
+          await frame.locator("[role=tab][data-tab-id]").nth(i).waitFor();
+        }
         await addr.fill(url);
         await addr.press("Enter");
-        await frame.waitForSelector(`[role=tab][title="${url}"]`);
+        await browserShows(frame, url);
       }
-      await frame.click(`[role=tab][title="${urls[0]}"]`);
+      await frame.locator("[role=tab][data-tab-id]").first().click();
+      await browserShows(frame, urls[0]);
       await until("the host's browser.tabs to hold the three tabs with the first active", async () => {
         const { tabs } = await invoke(host, "browser.tabs.list.v1");
         return JSON.stringify(tabs.map((t) => t.url)) === JSON.stringify(urls) && tabs.find((t) => t.active)?.url === urls[0];
@@ -232,34 +247,49 @@ const CASES = {
       return { urls };
     },
     async check({ frame }, { urls }) {
-      await frame.waitForSelector(`[role=tab][title="${urls[2]}"]`);
-      const shown = await frame.$$eval("[role=tab]", (els) => els.map((e) => ({ url: e.getAttribute("title"), active: e.getAttribute("aria-selected") === "true" })));
-      if (JSON.stringify(shown.map((t) => t.url)) !== JSON.stringify(urls)) fail(`tabs after restart ${JSON.stringify(shown)}, expected ${JSON.stringify(urls)}`);
-      if (shown.find((t) => t.active)?.url !== urls[0]) fail(`active tab after restart ${JSON.stringify(shown.find((t) => t.active))}, expected ${urls[0]}`);
-      await frame.waitForSelector(`iframe[src="${urls[0]}"]`);
+      // A tab names its page's host; its whole address is in the address bar once it is the active one.
+      const strip = frame.locator("[role=tab][data-tab-id]");
+      await strip.nth(urls.length - 1).waitFor();
+      const active = await strip.evaluateAll((els) => els.map((e) => e.getAttribute("aria-selected") === "true"));
+      if (JSON.stringify(active) !== JSON.stringify(urls.map((_, i) => i === 0))) fail(`tabs after restart, which is active: ${JSON.stringify(active)}, expected ${urls.length} with the first active`);
+      await browserShows(frame, urls[0]);
+      for (const [i, url] of [...urls.entries()].slice(1)) { await strip.nth(i).click(); await browserShows(frame, url); }
       // History: the pages visited before the quit are listed on mini://history.
-      await frame.click('[role=tablist] button[aria-label="New tab"]');
+      await frame.getByRole("button", { name: "New tab", exact: true }).click();
+      await strip.nth(urls.length).waitFor();
       const addr = frame.locator('input[aria-label="Address and search"]');
       await addr.fill("mini://history");
       await addr.press("Enter");
-      await frame.waitForSelector("text=mini://history");
+      await frame.getByRole("heading", { name: "History", exact: true }).waitFor();
+      await frame.getByText("3 pages", { exact: true }).waitFor();
       const text = await frame.evaluate(() => document.body.innerHTML);
       const missing = urls.filter((u) => !text.includes(u));
       if (missing.length) fail(`mini://history after restart does not list ${missing.join(", ")}: ${JSON.stringify(text.slice(0, 300))}`);
     },
   },
   "dev.mini.builder": {
-    row: "AP-12", persisted: "a project and its name (storage.kv, the Project list)", kind: "storage.kv",
+    row: "AP-12", persisted: "an app being made and its name (storage.kv, Your apps)", kind: "storage.kv",
     async create({ frame, host }) {
-      const name = token("Persisted project");
-      await frame.click('button:text-is("New project")');
-      await frame.waitForSelector('select[aria-label="Project"] option:text-is("Untitled project")', { state: "attached" });
-      await frame.fill('input[aria-label="Project name"]', name);
-      await until("the Drafts widget (builder.widget.drafts.v1) to list the project", async () => JSON.stringify(await invoke(host, "builder.widget.drafts.v1")).includes(name));
+      const name = token("Persisted app");
+      // A list needs no model: it opens at once, and is then given a name of its own.
+      await frame.getByRole("button", { name: "Start a list" }).click();
+      await frame.getByLabel("What is it a list of?").fill("Plants");
+      await frame.getByRole("button", { name: "Make the app" }).click();
+      await frame.getByRole("button", { name: "More", exact: true }).click();
+      await frame.getByRole("menuitem", { name: "About this app" }).click();
+      await frame.getByRole("button", { name: "Change name or icon" }).click();
+      const dialog = frame.getByRole("dialog", { name: "Name and icon" });
+      await dialog.getByLabel("App name").fill(name);
+      await dialog.getByRole("button", { name: "Save", exact: true }).click();
+      await dialog.waitFor({ state: "detached" });
+      await until("the Drafts widget (builder.widget.drafts.v1) to list the app", async () => JSON.stringify(await invoke(host, "builder.widget.drafts.v1")).includes(name));
       return { name };
     },
     async check({ frame }, { name }) {
-      await frame.waitForSelector(`select[aria-label="Project"] option:text-is("${name}")`, { state: "attached" });
+      // Builder opens the app that was open; "Apps" goes to the list of all of them.
+      await frame.getByText(name, { exact: true }).first().waitFor();
+      await frame.getByRole("button", { name: "Apps", exact: true }).click();
+      await frame.locator("button.bd-app-open", { hasText: name }).waitFor();
     },
   },
   "dev.mini.capital": {
@@ -268,18 +298,18 @@ const CASES = {
       const hour = token("Persisted hour"), item = token("Persisted item");
       await frame.locator("#intention").fill(hour);
       await frame.getByRole("button", { name: "Plan hour" }).click();
-      await frame.getByText(hour).waitFor();
+      await frame.locator("strong", { hasText: hour }).waitFor(); // in the day's timeline, not the chip that offers it again
       await frame.getByRole("button", { name: "Backlog", exact: true }).click();
       await frame.getByLabel("Title", { exact: true }).fill(item);
       await frame.getByLabel("Minutes").fill("15");
-      await frame.getByRole("button", { name: "Add opportunity" }).click();
+      await frame.getByRole("button", { name: "Add to backlog" }).click();
       await frame.getByText(item, { exact: true }).waitFor();
       await until("capital.hour.list.v1 and capital.backlog.list.v1 to hold both", async () =>
         JSON.stringify(await invoke(host, "capital.hour.list.v1")).includes(hour) && JSON.stringify(await invoke(host, "capital.backlog.list.v1")).includes(item));
       return { hour, item };
     },
     async check({ frame }, { hour, item }) {
-      await frame.getByText(hour).first().waitFor();
+      await frame.locator("strong", { hasText: hour }).waitFor();
       await frame.getByRole("button", { name: "Backlog", exact: true }).click();
       await frame.getByText(item, { exact: true }).waitFor();
     },
@@ -288,13 +318,13 @@ const CASES = {
     row: "AP-49", persisted: "a custom preset and the running session (storage.kv through the Focus worker)", kind: "storage.kv",
     async create({ frame, host }) {
       const name = token("Persisted preset");
-      await frame.getByText("Custom preset", { exact: true }).click();
+      await frame.getByText("Add or remove a length", { exact: true }).click();
       await frame.getByLabel("Name", { exact: true }).fill(name);
       await frame.getByLabel("Minutes", { exact: true }).fill("35");
       await frame.getByRole("button", { name: "Save", exact: true }).click();
       await frame.locator(`[title="${name}"]`).waitFor();
       await until("focus.presets.list.v1 to hold the preset", async () => JSON.stringify(await invoke(host, "focus.presets.list.v1")).includes(name));
-      await frame.getByRole("button", { name: "35m", exact: true }).and(frame.locator(`[title="${name}"]`)).click();
+      await frame.getByRole("button", { name: `35m, ${name}`, exact: true }).click();
       await frame.getByRole("button", { name: "Start 35m focus" }).click();
       await frame.getByRole("region", { name: "Focus timer" }).getByRole("heading", { name }).waitFor();
       await until("focus.session.status.v1 to report the running session", async () => JSON.stringify(await invoke(host, "focus.session.status.v1")).includes(name));
@@ -304,7 +334,7 @@ const CASES = {
       // The running session comes back in the timer; once it is cancelled, the preset is still there.
       await frame.getByRole("region", { name: "Focus timer" }).getByRole("heading", { name }).waitFor();
       await frame.getByRole("button", { name: "Cancel" }).click();
-      await frame.getByRole("button", { name: "35m", exact: true }).and(frame.locator(`[title="${name}"]`)).waitFor();
+      await frame.getByRole("button", { name: `35m, ${name}`, exact: true }).waitFor();
     },
   },
   "dev.mini.schedule": {
@@ -424,7 +454,7 @@ const CASES = {
       const title = token("Persisted recipe");
       await frame.getByRole("button", { name: "New", exact: true }).click();
       await frame.getByLabel("Title").fill(title);
-      await frame.getByLabel("Prompt for the agent (optional)").fill("Say hello.");
+      await frame.getByLabel("What should the agent do?").fill("Say hello.");
       await frame.getByRole("button", { name: "Save", exact: true }).click();
       await frame.getByText(title).first().waitFor();
       await until("recipes.list.v1 to hold the recipe", async () => JSON.stringify(await invoke(host, "recipes.list.v1")).includes(title));
@@ -443,6 +473,7 @@ const CASES = {
       await frame.getByRole("button", { name: "Edit links…" }).click();
       await frame.getByRole("button", { name: "Add link" }).click();
       await frame.getByPlaceholder("Title").last().fill(title);
+      await frame.getByPlaceholder("example.com").last().fill("example.com/kept"); // a website link needs its address
       await frame.getByRole("button", { name: "Save", exact: true }).click();
       // "Done" leaves edit mode and flushes the document to storage.
       await frame.getByRole("button", { name: "Done", exact: true }).click();
@@ -499,7 +530,7 @@ const CASES = {
       await frame.getByRole("menuitem", { name: /^Bookmark this folder/ }).click();
       await frame.getByRole("button", { name: "More", exact: true }).click();
       await frame.getByRole("menuitem", { name: /^Remove folder bookmark/ }).waitFor();
-      await frame.getByRole("button", { name: "More", exact: true }).click();
+      await frame.page().keyboard.press("Escape");
       await frame.getByText("plan.md", { exact: true }).click();
       await frame.getByRole("button", { name: "Edit", exact: true }).click();
       await frame.getByLabel("Edit plan.md").fill(`# Plan\n${line}\n`);
@@ -543,7 +574,8 @@ const CASES = {
     async create({ frame, host, reader }) {
       await frame.getByRole("button", { name: /Focused app/ }).click();
       await frame.getByRole("option", { name: "Notes", exact: true }).first().click();
-      await frame.getByRole("button", { name: "Pinned · Unpin" }).waitFor();
+      await frame.getByRole("button", { name: /^Staying on this app/ }).waitFor();
+      await frame.getByPlaceholder(/^Search \d+ actions$/).fill("List notes"); // only the first few of the app's actions are in sight
       await frame.getByRole("button", { name: "Pin List notes", exact: true }).click();
       await frame.getByRole("button", { name: "Unpin List notes", exact: true }).waitFor();
       await until("remote.widget.status.v1 to hold the pin", async () => JSON.stringify(await invoke(host, "remote.widget.status.v1")).includes('"dev.mini.notes/'));
@@ -553,7 +585,8 @@ const CASES = {
     },
     async check({ frame }) {
       // Remote stays on Notes instead of going back to following the active app.
-      await frame.getByRole("button", { name: "Pinned · Unpin" }).waitFor({ timeout: 10000 });
+      await frame.getByRole("button", { name: /^Focused app: Notes/ }).waitFor({ timeout: 10000 });
+      await frame.getByRole("button", { name: /^Staying on this app/ }).waitFor({ timeout: 10000 });
       await frame.getByRole("button", { name: "Unpin List notes", exact: true }).waitFor({ timeout: 10000 });
     },
   },

@@ -58,7 +58,7 @@ export function ShareResultDialog({ team, recipe, run, onDone }: { team: Team; r
       sub={`Everyone in ${team.name} can read and copy it, with your name. Only what you see here is shared.`}
       footer={<><Button onClick={cancel} disabled={busy}>Cancel</Button><Button kind="primary" icon="share" onClick={() => void share()} disabled={busy || onlyMe === "asking" || !!secret || longTitle || over > 0 || !cleanLine(title) || !cleanText(text)}>{busy ? "Sharing…" : "Share result"}</Button></>}>
       <div class="rf">
-        {onlyMe === "yes" && <div class="rf-note" role="status"><Icon name="warn" size={13} /><span class="rt-say">{MAY_NAME_ONLY_ME}</span></div>}
+        {onlyMe === "yes" && <div class="rf-note" role="status"><Icon name="warn" size={14} /><span class="rt-say">{MAY_NAME_ONLY_ME}</span></div>}
         <Field label="Title" value={title} onInput={setTitle} error={longTitle ? "This title is too long. Shorten it first." : undefined} />
         <TextArea label="Result" value={text} onInput={setText} rows={10} resizable error={over > 0 ? `This is ${over.toLocaleString()} ${over === 1 ? "character" : "characters"} too long to share. Shorten it first.` : undefined} />
         {!!made?.steps.length && (

@@ -2,9 +2,11 @@
 import { describe, expect, it } from "vitest";
 import { readByTime, type ByTime, type ByTimeReading } from "../../state/byTime";
 import type { TimedHit } from "../../state/byTimeAsk";
-import type { CrossHit, CrossKind } from "../../state/crossSearch";
+import { hitsFromTasks, type CrossHit, type CrossKind } from "../../state/crossSearch";
 import { BYTIME_GROUP_KEY, BYTIME_ROWS, byTimeItems, byTimeOf, byTimeTitle, placeByTime } from "./byTime";
 import { must } from "../../testSupport";
+import type { PaletteItem } from "../../state/rank";
+import type { PaletteGroup } from "./bar";
 import { whyHere } from "./barWhy";
 import { quickAddItems } from "./quickAdd";
 
@@ -99,4 +101,25 @@ it("offers no new task for a question about the tasks there are", () => {
 it("needs no reason beside it: the heading says why the rows are there", () => {
   const row = must(items("notes from yesterday", [])[0]);
   expect(whyHere(row, { query: "notes from yesterday", groupKey: BYTIME_GROUP_KEY, paneApp: null, first: true })).toEqual([]);
+});
+
+it("says once when a task is due", () => {
+  const board = { columns: [{ id: "todo", name: "To do" }, { id: "done", name: "Done" }] };
+  const [task] = hitsFromTasks({ board, tasks: [{ id: "1", title: "Send invoice", column: "To do", columnId: "todo", assignee: "Sam", due: "2026-12-25" }] }, "", "a", 5, r.now);
+  expect(items("tasks due this week", [{ hit: must(task), at: at(25), day: true, what: "due" }])[0]?.sub).toBe("Due tomorrow · To do · Sam");
+});
+it("says that something private is there, and not what, while others may see the screen", () => {
+  const mine = hit("event", 1, {}); mine.hit.facts = { private: true };
+  const shown = (typed: string, found: TimedHit[]) => byTimeItems(read(typed), { workspace: "", found, failed: [] }, r, false, make, true).map((i) => i.title);
+  expect(shown("meetings yesterday", [mine])).toEqual(["1 private thing stays hidden while you present or share your screen"]);
+  expect(shown("meetings yesterday", [mine, hit("event", 2)])).toEqual(["event 2"]);
+  expect(items("meetings yesterday", [mine]).map((i) => i.title)).toEqual(["event 1"]);
+});
+
+it("leaves a thing where the search has it when a year may be a part of its name", () => {
+  const found = items("meeting notes 2026", [hit("note", 1), hit("note", 2)]);
+  const search: PaletteGroup = { kind: "note", title: "Notes", items: found.slice(1) }, verbs: PaletteGroup = { kind: "web", title: "Web", items: [{ id: "web", kind: "web", title: "Search" }] };
+  const ids = (list: PaletteItem[]) => placeByTime([search, verbs], read("meeting notes 2026"), list, r.now).map((g) => [g.key ?? g.kind, g.items.map((i) => i.id)]);
+  expect(ids(found)).toEqual([["note", ["note:2"]], [BYTIME_GROUP_KEY, ["note:1"]], ["web", ["web"]]]);
+  expect(ids(found.slice(1))).toEqual([["note", ["note:2"]], ["web", ["web"]]]);
 });

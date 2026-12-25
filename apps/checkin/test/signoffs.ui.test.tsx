@@ -33,7 +33,7 @@ afterEach(async () => { await reset(); request.mockImplementation(usual); cap.mo
 
 const gates = async (settings: Record<string, unknown> = {}) => {
   await mount(App, settings);
-  const tab = must([...root.querySelectorAll<HTMLElement>(".viewbar button, .viewbar [role=radio]")].find(b => b.textContent?.trim() === "Release gates"), "Release gates");
+  const tab = must([...root.querySelectorAll<HTMLElement>(".viewbar button, .viewbar [role=radio]")].find(b => b.textContent?.trim() === "Milestones"), "Milestones");
   await act(async () => { tab.click(); });
   await settle();
 };
@@ -334,12 +334,31 @@ it("has a team workspace’s list without a project, and none of it in a persona
   expect(opened).toEqual([]);
 });
 
-it("opens its room only on Release gates, and closes it on leaving them or the project", async () => {
+it("opens its room only on Milestones, and closes it on leaving them or the project", async () => {
   await mount(App);
-  expect(opened).toEqual(["replies", "round", "blockers", "days", "questions"]);
+  expect(opened).toEqual(["replies", "round", "blockers", "days", "questions", "handover"]);
   await gates();
   expect(opened).toContain("signoffs");
   await send("context", { ...LOCAL });
   expect(room.closed).toBe(1);
   expect(cap.mock.calls.some(([, op, a]) => op === "compareExchange" && a.key.includes("signoffs"))).toBe(false);
+});
+
+it.each([["guest", false, false], ["viewer", false, true], ["member", true, true]] as const)("offers a %s only the sharing the Portal takes from them", async (role, capture, organisation) => {
+  mini.collab = { ...(mini.collab as object), teamScope: () => ({ role, capabilities: { canWrite: role === "member" } }) };
+  await gates();
+  expect(!!button("Capture release snapshot")).toBe(capture);
+  const tab = must([...root.querySelectorAll<HTMLElement>(".viewbar button, .viewbar [role=radio]")].find(b => b.textContent?.trim() === "Check-ins"), "Check-ins");
+  await act(async () => { tab.click(); });
+  await settle();
+  expect(root.querySelector(".post-checkin")?.textContent).toBeTruthy();
+  expect(root.textContent?.includes("Also share with my organisation")).toBe(organisation);
+});
+
+it("says that the release became ready when a sign-off makes it so", async () => {
+  line("a", "QA pass");
+  await gates();
+  const heard = must([...root.querySelectorAll('.sr-only[role="status"]')].find(e => e.textContent === "Not ready for release"), "line");
+  await click("Sign off “QA pass”");
+  expect(heard.textContent).toBe("Ready for release");
 });

@@ -157,6 +157,13 @@ describe("Files actions", () => {
     const text = await worker["files.search.v1"]({ query: "keyword" }, ctx);
     expect(text.results[0]).toMatchObject({ path: "src/app.ts", match: "text", snippet: expect.stringContaining("keyword") });
   });
+  it("looks only at names when asked to, and opens no file", async () => {
+    const { ctx } = fakeCtx({ "a/Invoices/x.txt": "Invoices", "b/list.txt": "Invoices" });
+    const cap = vi.spyOn(ctx, "cap");
+    const found = await worker["files.search.v1"]({ query: "Invoices", folders: true, namesOnly: true }, ctx);
+    expect(found).toMatchObject({ results: [{ path: "a/Invoices", kind: "dir", match: "name" }], truncated: false, bytesScanned: 0 });
+    expect(cap.mock.calls.some(([, op]) => op === "read")).toBe(false);
+  });
   it("finds Greek sigma in both forms in Files names and text", async () => {
     const { ctx } = fakeCtx({
       "docs/ΟΣ-plan.md": "File name only.",
@@ -683,4 +690,19 @@ it("looks at an item in Trash by its id only, and changes nothing", async () => 
   const odd = (await worker["files.trash.v1"]({ path: "odd.dat" }, ctx)).item;
   unreadable.add(`.mini-trash/${odd.id}/odd.dat`);
   expect(await worker["files.trash.look.v1"]({ id: odd.id }, ctx)).toEqual({ id: odd.id, kind: "file" });
+});
+
+describe("bookmarks that cannot be read", () => {
+  it("a change leaves the list as it is and says so; a bad row stays beside the others", async () => {
+    const { ctx, store } = fakeCtx({ "Trip/a.txt": "a" });
+    const cut = { v: 2, folders: ["Money", "Trip"] };
+    store.set(BOOKMARK_KEY, cut);
+    for (const action of ["files.bookmark.add.v1", "files.bookmark.remove.v1"] as const)
+      await expect(worker[action]({ path: "Trip" }, ctx)).rejects.toMatchObject({ code: "conflict", message: expect.stringContaining("Nothing was changed") });
+    expect(store.get(BOOKMARK_KEY)).toEqual(cut);
+    expect(await worker["files.bookmark.list.v1"](undefined, ctx)).toEqual({ bookmarks: [] });
+    store.set(BOOKMARK_KEY, ["Money", { path: "Home" }, null]);
+    expect(await worker["files.bookmark.add.v1"]({ path: "Trip" }, ctx)).toMatchObject({ bookmarks: ["Money", "Trip"] });
+    expect(store.get(BOOKMARK_KEY)).toEqual(["Money", "Trip", { path: "Home" }]);
+  });
 });

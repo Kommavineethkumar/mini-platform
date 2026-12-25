@@ -27,6 +27,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .trips .tr-going { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); }
 .trips .tr-going > p { flex: 0 1 auto; min-width: 0; padding: 0; }
 .trips .tr-going > .tr-faces + p { flex: 1 1 9em; max-width: fit-content; }
+.trips .tr-behind { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); padding-top: var(--sp-15); }
 .tr-faces { display: inline-flex; gap: var(--sp-1); }
 .tr-faces > span { display: inline-flex; }
 .tr-by { display: inline-flex; }
@@ -115,6 +116,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .tr-copy { display: flex; align-items: center; gap: var(--sp-3); min-height: var(--hit); }
 .tr-who { display: flex; align-items: center; gap: var(--sp-2); overflow-wrap: anywhere; }
 .tr-pick { flex: 1; min-width: 0; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
+.tr-call { display: inline-flex; align-items: center; min-height: var(--hit); color: var(--ink); text-decoration: underline; text-underline-offset: 2px; }
 .tr-code { font-family: var(--mono); font-feature-settings: var(--mono-features); font-size: calc(var(--fs-head) * 1.2); font-weight: var(--fw-semibold); letter-spacing: .04em; line-height: var(--lh-tight); }
 
 /* ---------------------------------------------------------------- costs */
@@ -163,6 +165,11 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .tr-found { display: flex; gap: var(--sp-2); padding: var(--sp-3); border-radius: var(--r-md); background: var(--info-wash); }
 .tr-found > svg { margin-top: var(--sp-05); }
 .tr-found > div { display: grid; gap: var(--sp-1); min-width: 0; }
+/* What changed on a booking's page, in the page's own words. */
+.trips .tr-page p, .tr-page-code { margin: 0; overflow-wrap: anywhere; }
+.tr-page-do { display: flex; flex-wrap: wrap; gap: var(--sp-2); padding-top: var(--sp-1); }
+.tr-page-code { display: flex; gap: var(--sp-2); }
+.tr-page-code > svg { flex: none; margin-top: var(--sp-05); }
 .tr-sources { display: grid; gap: var(--sp-1); }
 .tr-sources > li { display: flex; align-items: center; gap: var(--sp-2); min-height: var(--hit-lg); }
 .tr-gone { display: grid; overflow-wrap: anywhere; }
@@ -183,3 +190,20 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
   .tr-code { font-size: var(--fs-head); }
   .tr-bookings-bar > p.tr-grow { flex-basis: 100%; }
 }
+
+/* Forced colours drop shadows and fills: the cards keep an edge, and how far a trip or a budget is keeps its bar. */
+@media (forced-colors: active) {
+  .tr-main, .tr-card, .tr-booking { border: 1px solid CanvasText; }
+  .tr-track { border: 1px solid CanvasText; }
+  .tr-track > span { background: CanvasText; forced-color-adjust: none; }
+}
+/* Bookings read from a page in the Browser, to tick, and the watch that goes with them. */
+.mini-dialog .tr-finds { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--sp-1); }
+.tr-finds > li { display: flex; align-items: flex-start; gap: var(--sp-2); padding: var(--sp-2) 0; border-top: 1px solid var(--border); }
+.tr-finds > li > .mini-check { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.tr-find-when, .tr-find-note { display: block; }
+.tr-find-note strong { color: var(--ink); font-weight: var(--fw-medium); }
+.tr-page-watch { display: grid; gap: var(--sp-2); padding-top: var(--sp-3); border-top: 1px solid var(--border); }
+.tr-there { display: flex; gap: var(--sp-2); margin: 0; }
+.tr-there > svg { flex: none; margin-top: var(--sp-05); }
+.tr-there > span { display: grid; min-width: 0; overflow-wrap: anywhere; }

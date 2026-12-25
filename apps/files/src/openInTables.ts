@@ -5,9 +5,10 @@ import { handledIntent } from "./core";
 import type { MoreRow } from "./MoreMenu";
 import { pathSafety, WORKSPACE } from "./policy";
 
-const MIME: Record<string, string> = {
-  csv: "text/csv", tsv: "text/tab-separated-values", xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-};
+// Always as a table, the way "Open in Editor" always sends text (handoff/sends.ts): `text/csv` fits the Editor's `text/*` too, and
+// Mini would then ask which app, after the person said Tables. Plain Open elsewhere still asks.
+const TABLE = "application/csv";
+const MIME: Record<string, string> = { csv: TABLE, tsv: TABLE, xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" };
 const mimeOf = (path: string): string | undefined => MIME[/\.([a-z]+)$/i.exec(path)?.[1]?.toLowerCase() ?? ""];
 const opening = new Set<string>();
 
@@ -25,6 +26,6 @@ async function openInTables(path: string): Promise<void> {
   } finally { opening.delete(key); }
 }
 
-/** The row for a file's More menu, which is also the button of its empty preview. None for a file that is not a table. */
+/** The row for a file's menus, which is also the button of its empty preview. None for a file that is not a table. */
 export const tablesRow = (path: string): MoreRow[] => (mimeOf(path) && !pathSafety(path).blocked
   ? [{ key: "open-tables", label: "Open in Tables", icon: "grid", onSelect: () => void openInTables(path) }] : []);

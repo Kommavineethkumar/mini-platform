@@ -1,6 +1,7 @@
 // What a messages screen works out, shared by the Portal's Messages and the Board (docs/design/collaboration-framework.md, docs/design/company-and-federation.md § 3): what to
 // call an address, a conversation's title and preview, the list's filter, @mentions in the composer, recipients typed by
 // hand (remote ones only when the org exchanges mail outside), and paging a thread back. Pure (unit-tested).
+import * as MINI from "@mini/types/appIds";
 import { viaName } from "@mini/types/appNames";
 import { addressParts, noticeText, parseAddress, type Address, type ChatMessage, type Conversation, type ConversationKind, type MailItem } from "@mini/types";
 import { conversationWords } from "@mini/types/itemDiscussion";
@@ -90,7 +91,7 @@ export interface MessageItem { kind: "task" | "project"; id: string; /** Where i
 
 /** Items one message can carry. */
 export const MAX_ITEMS = 5;
-const ITEM_APP: Record<MessageItem["kind"], string> = { task: "dev.mini.teamboard", project: "dev.mini.portal" };
+const ITEM_APP: Record<MessageItem["kind"], string> = { task: MINI.teamboard, project: MINI.portal };
 const ITEM_ID = /^[A-Za-z0-9_-]{1,80}$/;
 
 /** The line an item is sent as: the same link "Copy link" gives for a shared item, so a screen without cards still names it and opens it. */
@@ -189,7 +190,7 @@ export const handoverBody = (to: string, note: string): string => `${mentionToke
 /** The bot, agent or app that wrote a message for the person, in words. Portal is where people write their own messages,
  *  so it is not named; an app goes by its name ("Check-ins"), never by its id. */
 export function viaWords(via: string | undefined): string | undefined {
-  if (!via || via === "dev.mini.portal") return undefined;
+  if (!via || via === MINI.portal) return undefined;
   return viaName(via);
 }
 

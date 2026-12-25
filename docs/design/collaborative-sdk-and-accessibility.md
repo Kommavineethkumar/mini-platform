@@ -394,7 +394,7 @@ interface InitInfo { /* … */ collab?: CollabScope }
 | shell → app | `collab.scope` | `{scope: CollabScope}` | On context switch, role change, personal/team toggle. SDK emits `access` on every open room, or closes rooms whose `scope.key` changed. |
 | app → shell (request) | `collab.scope.get` | `{}` → reply `{scope}` | For SDKs whose `init` had no `collab`. |
 | app ↔ shell | `collab.local` | `{room, scopeKey, payload: WireLocal}` | § 4.3 relay. |
-| app → shell | `collab.status` | `{room, peers: {id,name,role,hue,editing?}[], status, readOnly, waiting?}` | Feeds the shell pill; throttled to 2/s by the SDK. |
+| app → shell | `collab.status` | `{room, peers: {id,name,role,hue,editing?}[], status, readOnly, waiting?}` | Feeds the shell pill; throttled to 2/s by the SDK. With `waiting`, the shell also remembers the count per app, place and room on this device (`ui/shell/src/state/unsent.ts`), and says it when the app's last view closes and when the account is back online. |
 | app → shell | `collab.mode` | `{mode: "personal" \| "team"}` | App asks to switch its view to the personal copy; shell answers with `collab.scope`. |
 | app → shell | `announce` | `{text, priority?: "polite" \| "assertive"}` | Lets a sandboxed app speak through the shell's live region (§ 6.3). ≤ 200 chars, rate-limited 1 per 500 ms per frame. |
 | shell → app | `arrange` | `{action: ArrangeAction, slot, rect}` | Informs the app after a move so it can restore inner focus. |
@@ -541,7 +541,7 @@ One component (`CollabStatusPill`), two homes: the shell top band (always, for t
 
 Meaning is carried by icon shape, words and border style; colour only reinforces. Compact mode (pane < 360 px) hides the text visually but keeps it as the accessible name.
 
-Markup: a `<button class="collab-pill" aria-haspopup="dialog" aria-expanded>` whose accessible name is the full sentence ("Team workspace Design review, you can edit as member, 3 people here"). It is **not** a live region; changes are announced through `announce` (§ 6.3) so the pill does not chatter. The popover (`role="dialog"`, `useFocusScope` with trap and restore) contains: scope and role in words, what the role allows, people here (a `ul`, each "Asha, manager, editing Card 7"), "Switch to my personal copy" / "Back to team", "Fork to Personal", and for read-only roles who to ask.
+Markup: a `<button class="collab-pill" aria-haspopup="dialog" aria-expanded>` whose accessible name is the full sentence ("Team workspace Design review, you can edit as member, 3 people here"). It is **not** a live region; changes are announced through `announce` (§ 6.3) so the pill does not chatter. The popover (`role="dialog"`, `useFocusScope` with trap and restore) contains: scope and role in words, what the role allows, people here (a `ul`, each "Asha, manager, editing Card 7"), "Switch to my personal copy" / "Back to team", "Start a new personal copy", and for read-only roles who to ask.
 
 ### 7.2 Read-only in apps
 

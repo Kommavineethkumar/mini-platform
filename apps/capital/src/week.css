@@ -19,14 +19,14 @@
 article.week-hour { position: relative; padding: 0; border: 0; border-radius: var(--r-sm); background: var(--raised); box-shadow: var(--card-shadow); }
 article.week-hour[draggable="true"] { cursor: grab; }
 article.week-hour.is-dragged { opacity: var(--op-disabled); }
-article.week-hour > .week-open { display: grid; gap: var(--sp-05); width: 100%; padding: var(--sp-15) var(--sp-2); border-radius: inherit; background: transparent; box-shadow: none; text-align: start; white-space: normal; cursor: inherit; }
+article.week-hour > .week-open { display: grid; gap: var(--sp-05); width: 100%; padding: var(--sp-15) var(--sp-2); border-radius: inherit; background: transparent; box-shadow: none; text-align: start; align-content: center; white-space: normal; cursor: inherit; }
 article.week-hour > .week-open:hover:not(:disabled) { box-shadow: none; }
 .week-open .time { display: inline-flex; align-items: center; gap: var(--sp-1); font-size: var(--fs-meta); }
 .week-name { font-size: var(--fs-sm); overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; }
 .week-hour.is-done .week-name { color: var(--muted); font-weight: var(--fw-regular); }
 .week-missed { font-size: var(--fs-meta); font-weight: var(--fw-regular); color: var(--muted); }
 article.week-hour > .ib { position: absolute; inset-block-start: 0; inset-inline-end: 0; }
-.free-gap.week-plan { justify-content: flex-start; margin: 0; font-size: var(--fs-sm); }
+.free-gap.week-plan { justify-content: flex-start; width: 100%; margin: 0; font-size: var(--fs-sm); }
 .week-none { margin: 0; padding: 0 var(--sp-1); font-size: var(--fs-sm); }
 /* The open hour stands under the whole week, and right under its own day where the days are stacked. */
 .week-panel { grid-column: 1 / -1; order: 1; min-width: 0; margin: 0; border: 0; padding: var(--sp-3); border-radius: var(--r-md); background: var(--wash); }

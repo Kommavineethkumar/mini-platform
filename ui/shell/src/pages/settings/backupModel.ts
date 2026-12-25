@@ -1,13 +1,14 @@
 // Settings, Privacy and data: the words and choices of a backup, a restore and its undo. Pure (tested in backupModel.test.ts).
-import type { AutoBackupStatus, RestoreChoice, RestorePreview, RestoreReport, RestoreSectionName, RestoreUndoInfo, RestoreUndone } from "../../api/client";
+import type { AutoBackupStatus, BackupContents, MissingApp, RestoreChoice, RestorePreview, RestoreReport, RestoreSectionName, RestoreUndoInfo, RestoreUndone } from "../../api/client";
+import { sizeLabel } from "./privacyModel";
 
 const DAY_MS = 86_400_000;
 /** After this long the backup row says it is time for a new one. */
 export const BACKUP_OLD_DAYS = 30;
 
 /** What a backup holds and what it does not, said in the same words on the page and in the dialog. */
-export const BACKUP_HOLDS = "Notes, tasks, chats and everything else your apps keep, browsing history, activity and your vault.";
-export const BACKUP_LEAVES_OUT = "Files on this computer (pictures and PDFs in notes too), settings, installed apps, permissions and skills.";
+export const BACKUP_HOLDS = "Notes, tasks, chats and everything else your apps keep, browsing history, settings, pictures in notes, your own skills, activity and your vault.";
+export const BACKUP_LEAVES_OUT = "The other files in your workspace folders, permissions, the apps themselves (only their names), and settings that belong to this computer.";
 
 const count = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString("en-US")} ${n === 1 ? one : many}`;
 const sentences = (parts: (string | false | undefined)[]) => parts.filter(Boolean).join(" ");
@@ -18,11 +19,12 @@ function daysBetween(from: number, to: number): number {
   return Math.max(0, day(to) - day(from));
 }
 
+/** Made, not saved: where the file went, and whether it got there, is between the person and their browser. */
 export function lastBackupLine(at: number | null, now: number): string {
   if (!at) return "No backup yet.";
   const days = daysBetween(at, now);
   const when = days === 0 ? "today" : days === 1 ? "yesterday" : `${count(days, "day")} ago`;
-  return sentences([`Last backup: ${when}.`, days > BACKUP_OLD_DAYS && "It may be time for a new one."]);
+  return sentences([`Last backup made ${when}.`, days > BACKUP_OLD_DAYS && "It may be time for a new one."]);
 }
 
 const clock = (at: number, locale?: string) => new Date(at).toLocaleTimeString(locale, { timeStyle: "short" });
@@ -93,12 +95,22 @@ export type WhenDifferent = "keep" | "newer";
 /** A line to tick. `id` is `app:<id>` for an app's data, else the kind of record. */
 export interface RestoreLine { id: string; name: string; note: string; add: number; backupNewer: number; hereNewer: number; disabled?: boolean }
 
-const KINDS = { history: "Browsing history", activity: "Activity and requests", vault: "Passwords and keys" } as const;
+const KINDS = { settings: "Settings and look", pictures: "Pictures in notes", skills: "Your own skills", history: "Browsing history", activity: "Activity and requests", vault: "Passwords and keys" } as const;
 
 /** The lines to tick: only what would bring something, or could. What is here already in full is counted in `sameHere`. */
 export function restoreLines(p: RestorePreview): { lines: RestoreLine[]; sameHere: number } {
   const lines: RestoreLine[] = [];
   let sameHere = 0;
+  const num = (n: number) => n.toLocaleString("en-US");
+  // What makes a new computer feel like theirs comes first: below a long list of apps nobody would see it.
+  const extra = (id: "settings" | "pictures" | "skills", add: number, here: number, notes: (string | false)[], disabled = false) => {
+    if (add > 0 || disabled) lines.push({ id, name: KINDS[id], note: notes.filter(Boolean).join(", "), add, backupNewer: 0, hereNewer: 0, ...(disabled ? { disabled } : {}) });
+    else if (here > 0) sameHere++;
+  };
+  const { settings: set, pictures: pic, skills } = p;
+  if (set) extra("settings", set.replace ? set.add + set.differ : set.add, set.same + set.differ, set.replace ? [`${num(set.add + set.differ)} to bring over`] : [`${num(set.add)} to add`, set.differ > 0 && `${num(set.differ)} you set here ${set.differ === 1 ? "stays" : "stay"}`]);
+  if (pic) extra("pictures", pic.add, pic.here, pic.add === 0 ? ["The folder of the workspace is not there now. Connect the disk it is on, then look again."] : [`${num(pic.add)} to add (${sizeLabel(pic.bytes)})`, pic.renamed > 0 && `${num(pic.renamed)} ${pic.renamed === 1 ? "gets" : "get"} a new name`, pic.here > 0 && `${num(pic.here)} here already`], pic.add === 0 && pic.noFolder > 0);
+  if (skills) extra("skills", skills.add, skills.here + skills.differ, [`${num(skills.add)} to add`, skills.differ > 0 && `${num(skills.differ)} with the same name ${skills.differ === 1 ? "stays" : "stay"} as here`]);
   for (const a of p.apps) {
     if (a.add + a.differ === 0) { sameHere++; continue; }
     const words = [a.add > 0 && `${a.add.toLocaleString("en-US")} to add`, a.differ > 0 && `${a.differ.toLocaleString("en-US")} ${a.differ === 1 ? "differs" : "differ"} from here`, a.same > 0 && `${a.same.toLocaleString("en-US")} here already`].filter(Boolean);
@@ -123,7 +135,7 @@ export function restoreTotals(lines: readonly RestoreLine[], ticked: ReadonlySet
 }
 
 /** What to send. With everything ticked nothing is named, so the workspaces and the entries that are the same come along as a whole. */
-export function restoreChoice(lines: readonly RestoreLine[], ticked: ReadonlySet<string>, whenDifferent: WhenDifferent, withoutWayBack: boolean): RestoreChoice {
+export function restoreChoice(lines: readonly RestoreLine[], ticked: ReadonlySet<string>, whenDifferent: WhenDifferent, withoutWayBack: boolean, into?: "here" | "own"): RestoreChoice {
   const on = (id: string) => ticked.has(id) && !lines.some((l) => l.id === id && l.disabled);
   const apps = lines.filter((l) => l.id.startsWith("app:"));
   const chosenApps = apps.filter((l) => on(l.id)).map((l) => l.id.slice(4));
@@ -136,11 +148,15 @@ export function restoreChoice(lines: readonly RestoreLine[], ticked: ReadonlySet
     if (on("activity")) sections.push("activity", "requests");
     if (on("history")) sections.push("history");
     if (on("vault")) sections.push("vault");
+    if (on("settings")) sections.push("settings");
+    if (on("pictures")) sections.push("files");
+    if (on("skills")) sections.push("skills");
     out.sections = sections;
     if (!all) out.apps = chosenApps;
   }
   if (whenDifferent === "newer") out.whenDifferent = "newer";
   if (withoutWayBack) out.withoutWayBack = true;
+  if (into === "here") out.into = "here";
   return out;
 }
 
@@ -163,6 +179,9 @@ export function restoreSummary(r: RestoreReport): string {
     [got("history"), "visited page", "visited pages"],
     [got("activity") + got("requests"), "activity record", "activity records"],
     [got("vault"), "vault item", "vault items"],
+    [r.settings?.restored ?? 0, "setting", "settings"],
+    [r.pictures?.restored ?? 0, "picture", "pictures"],
+    [r.skills?.restored ?? 0, "skill", "skills"],
   ].filter(([n]) => (n as number) > 0).map(([n, one, many]) => count(n as number, one as string, many as string));
   const kept = r.kv?.kept ?? 0;
   return sentences([
@@ -170,6 +189,9 @@ export function restoreSummary(r: RestoreReport): string {
     replaced > 0 && `Replaced ${count(replaced, "older entry", "older entries")}.`,
     kept > 0 && `${count(kept, "entry differs and stays", "entries differ and stay")} as ${kept === 1 ? "it was" : "they were"} here.`,
     ...(r.kv?.appsLeftOut ?? []).map((l) => l.why),
+    (r.pictures?.renamed ?? 0) > 0 && "Pictures that had the name of another one here got a new name, also in the notes that show them.",
+    (r.pictures?.noFolder ?? 0) > 0 && "Some pictures did not come back, because the folder of their workspace is not there now.",
+    r.into ? `It is in the workspace ${r.into.name}.` : undefined,
     workspaceLine(r.workspaces, true, restoredWorkspaces(r).length > 0),
   ]);
 }
@@ -179,4 +201,19 @@ const OLDER: Record<string, string> = { activity: "activity", requests: "request
 export function olderLeftOutLine(kinds: readonly string[] | undefined): string | undefined {
   const named = (kinds ?? []).flatMap((k) => OLDER[k] ?? []);
   return named.length ? `There was too much ${named.join(" and ")} for one file, so the oldest is not in it.` : undefined;
+}
+/** How many pictures the file has, under the tick in "Make a backup". */
+export function picturesNote(c: BackupContents["pictures"]): string {
+  return sentences([`${count(c.count, "picture")}, ${sizeLabel(c.bytes)}.`, c.leftOut > 0 && `${count(c.leftOut, "older one does", "older ones do")} not fit and ${c.leftOut === 1 ? "is" : "are"} not in the file (${sizeLabel(c.leftOutBytes)}).`]);
+}
+
+const named = (names: readonly string[]) => (names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`);
+const FROM: Record<MissingApp["from"], string> = { mini: "", organisation: "from your organisation", folder: "from a folder on the other computer", file: "from a file" };
+/** The apps of the backup that are not here, in words: those the Library here has, and those the person has to get again. */
+export function missingLines(apps: readonly MissingApp[]): { add?: string; other?: string } {
+  const add = apps.filter((a) => a.add), other = apps.filter((a) => !a.add);
+  return {
+    ...(add.length ? { add: `${add.length === 1 ? "This app was" : "These apps were"} in the backup and ${add.length === 1 ? "is" : "are"} not here: ${named(add.map((a) => a.name))}.` } : {}),
+    ...(other.length ? { other: `Not in Mini's own Library, so add ${other.length === 1 ? "it" : "them"} again yourself: ${named(other.map((a) => `${a.name} (${FROM[a.from]})`))}.` } : {}),
+  };
 }

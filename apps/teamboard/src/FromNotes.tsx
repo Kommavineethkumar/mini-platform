@@ -3,6 +3,7 @@
 // nothing about the note is on the task. Read once when the task opens. No Notes here, an older one, one that refuses or
 // has nothing to say: no line, and nothing said about it.
 import { useEffect, useState } from "preact/hooks";
+import { actionsHere } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import type { Task } from "./core";
 import { isDecision } from "./decisions";
@@ -27,7 +28,7 @@ export function FromNotes({ task }: { task: Pick<Task, "id" | "labels"> }) {
     let live = true;
     const was = place(), workspace = mini.context?.workspace;
     void (async () => {
-      const list = await Promise.resolve().then(() => mini.cap<{ actions?: { id?: unknown }[] }>("actions.invoke", "list", {})).catch(() => null);
+      const list = await Promise.resolve().then(() => actionsHere<{ actions?: { id?: unknown }[] }>(mini)).catch(() => null);
       if (!live || !Array.isArray(list?.actions) || !list.actions.some((a) => a?.id === SOURCE)) return;
       const note = readFromNote(await ask(SOURCE, { task: task.id, ...(workspace ? { expectedWorkspace: workspace } : {}) }));
       if (live && note && was === place()) setFound({ task: task.id, note });

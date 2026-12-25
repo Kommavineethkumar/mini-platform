@@ -75,6 +75,12 @@ export function pageTask(i: MemoryItem): boolean {
   return i.type === "episode" && !i.digest && i.author === "agent" && !i.pinned && !i.cleared && !i.checkedAt && !!i.source.web?.length;
 }
 
+/** A site's name, not the name of an app or a tool whose words stand under the same guard ("your schedule", "Slack"). */
+const isSite = (s: string): boolean => /^[^\s/]+\.[^\s/.]+$/.test(s);
+export const sitesIn = (web: readonly string[]): string[] => web.filter(isSite);
+/** What such a task had read, in a few words: a web page only where there was one. */
+export const readFrom = (i: MemoryItem): string => (!i.source.web?.length || sitesIn(i.source.web).length ? "a web page" : "words in an app that others can write");
+
 // ---------------------------------------------------------------- forgotten notes stay forgotten
 
 /** How long the agent does not save a forgotten note again on its own, and how many marks a scope keeps. */

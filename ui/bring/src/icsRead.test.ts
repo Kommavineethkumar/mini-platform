@@ -7,6 +7,13 @@ const event = (...lines: string[]): string => file("BEGIN:VEVENT", "UID:1@x", ..
 const first = (text: string) => readIcs(text).events[0];
 
 describe("a calendar file", () => {
+  it("counts a length from the moment it starts, also over the hour that a clock change takes", () => {
+    const prior = process.env.TZ;
+    process.env.TZ = "America/New_York";
+    // 01:30 in New York, half an hour before the clocks go from 2:00 to 3:00. Two hours on it is 4:30.
+    try { expect(first(event("DTSTART:20260308T063000Z", "DURATION:PT2H"))).toMatchObject({ start: { day: "2026-03-08", time: "01:30" }, end: { day: "2026-03-08", time: "04:30", utc: true } }); }
+    finally { if (prior === undefined) delete process.env.TZ; else process.env.TZ = prior; }
+  });
   // Node reads TZ each time a Date is asked for its clock time.
   const zone = process.env.TZ;
   beforeEach(() => { process.env.TZ = "Asia/Kolkata"; });

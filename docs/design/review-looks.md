@@ -36,7 +36,7 @@ then by day), then rounds I asked for, then the rest, newest first. Five rows, t
 | Case | What is there |
 |---|---|
 | No review in the project | No list, and nothing is opened |
-| Offline | What was last seen, "Not connected right now", no answer buttons |
+| Offline | What was last seen, "You are offline", no answer buttons |
 | My answer not sent yet | "Not sent yet" on my row |
 | May only look (viewer, guest) | The same words, no buttons. They are not in the dialog's list: they could not answer |
 | Another project or workspace in front, or a personal copy | Nothing |
@@ -67,7 +67,17 @@ same entries through the Portal's room routes, with no switch, so nothing is sai
   list still says that it waits for them.
 * A note is *dealt with* when a reply starts with "Dealt with.", and open again after one that starts with "Still open.": ordinary replies, so
   everybody counts the same. Reader's *Next open comment* keeps its own rule, whose word was last.
-* *Needs you* on Home reads the rooms of the person's projects (at most 40) when it shows and when the person comes back to the window.
+* *Needs you* on Home reads the rooms of the person's projects (at most 40) when it shows and when the person comes back to the window, and the
+  rooms of the projects concerned when one of them changes.
+* **Live** (`docRoundLive.ts`). The Portal tells of a change to the room, of a new revision and of tasks. It says nothing of a new note or
+  reply, so an open review is also read again every 20 seconds while it is in view. News is put in without taking away a box somebody types
+  in, and what they read stays at its place on the screen. An answer is always about the revision that was there when the person came.
+* **A note becomes a task** (`docTasks.ts`). The task is on the project's board, and the last line of its notes links back to the note. That link is
+  all that ties the two, so the note shows the task to whoever may read the board, and nothing is written to the review.
+* **Finishing** writes the same `closed` as Reader. When something is not settled the box says what, and the person decides. Afterwards everyone sees
+  the revision, who said what and when, the notes and the tasks. A newer revision opens the review again once its author tells people.
+* **A reminder** is the ask written again, with `reminded` on that person and `since` for when each was asked. After three working days, once a day for each
+  person. It moves the ask to the top of their *Needs you*; nothing else is sent. Reader passes over both, and drops them when it writes the round.
 
 ## The 256 KB limit
 

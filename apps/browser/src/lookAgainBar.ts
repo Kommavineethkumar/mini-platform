@@ -1,4 +1,4 @@
-// Look again (Labs) in the address bar (browse.html#look-again, BRW-01): the runtime. While the address field's suggestions are
+// Look again in the address bar (browse.html#look-again, BRW-01): the runtime. While the address field's suggestions are
 // open, each row that stands for a page gets one local read of what Look again keeps for it (src/lookAgain.ts `snapshots`), in
 // the profile of the tab the field belongs to; a page whose reading holds changes the person has not looked at wears "2 changes
 // since Tue" (core/lookAgainBar.ts), and a row for an open tab wears that tab's own unseen change note. Enter or a click on such a

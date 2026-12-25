@@ -27,6 +27,13 @@ describe("normalizeWidgetData", () => {
     expect(d.add).toEqual({ id: "a.b.v1", label: "Add", field: "title", input: { due: "today" } });
     expect(normalizeWidgetData({ kind: "metric", value: 1, add: { id: "x", label: "y" } }).add).toBeUndefined();
   });
+  it("keeps what a row counts to and the field a typed time or length goes to, one of them", () => {
+    const box = (add: Record<string, string | number>) => normalizeWidgetData({ kind: "list", items: [{ title: "A" }], add: { id: "x", label: "Add", field: "text", ...add } }).add;
+    expect([box({ when: "when" })?.when, box({ minutes: "minutes" })?.minutes, box({ when: "text" })?.when]).toEqual(["when", "minutes", undefined]);
+    expect(box({ day: "day", when: "when" })).toMatchObject({ day: "day" });
+    expect(box({ day: "day", when: "when" })).not.toHaveProperty("when");
+    expect(normalizeWidgetData({ kind: "list", items: [{ title: "Tea", endsAt: 9 }, { title: "Watch", since: 5 }, { title: "Bad", endsAt: "soon", since: -1 }] }).items).toEqual([{ title: "Tea", endsAt: 9 }, { title: "Watch", since: 5 }, { title: "Bad" }]);
+  });
   it("keeps the field a typed day goes to, and the zone of a row that is a clock", () => {
     const box = (day: unknown) => normalizeWidgetData({ kind: "metric", value: 1, add: { id: "a.b.v1", label: "Add", field: "title", day } }).add?.day;
     expect([box("due"), box("title"), box(""), box(7)]).toEqual(["due", undefined, undefined, undefined]);

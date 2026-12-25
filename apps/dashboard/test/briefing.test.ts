@@ -74,6 +74,25 @@ describe("Daily briefing aggregation", () => {
     expect(say("Open Recipes")).toBe("Next: Morning log · 9:00");
   });
 
+  it("says as many as the app's own card does when only the first rows came along", () => {
+    const rows = (n: number, tint?: "danger" | "ok") => Array.from({ length: n }, (_, i): WidgetItem => ({ id: `r${i}`, title: `Row ${i}`, ...(tint ? { tint } : {}) }));
+    const line = (id: "due" | "bots" | "recipes", data: WidgetData) => by(buildBriefing({ ...full(), [id]: src(data) }), id);
+    expect(line("due", { kind: "list", value: 34, subtitle: "due", items: rows(20) })).toMatchObject({ state: "ok", headline: "34 tasks due soon", badge: "34 due", attention: 0 });
+    expect(line("due", { kind: "list", value: 34, subtitle: "due, 26 overdue", items: rows(20, "danger") })).toMatchObject({ state: "attention", badge: "26 overdue", attention: 26 });
+    // Two of the four bots are archived: they are no bots that are on.
+    expect(line("bots", { kind: "list", value: 2, subtitle: "bots on", items: [...rows(2, "ok"), { title: "Old", badge: "Archived", tint: "accent" }, { title: "Older", badge: "Archived", tint: "accent" }], footer: { text: "Open the Agent" } })).toMatchObject({ state: "ok", headline: "2 bots on", badge: "2 bots on" });
+    expect(line("bots", { kind: "list", value: 23, subtitle: "need a look", items: rows(20, "danger"), footer: { text: "Open the Agent" } })).toMatchObject({ state: "attention", headline: "23 need a look", badge: "23 alerts", attention: 23 });
+    expect(line("recipes", { kind: "list", value: 12, subtitle: "routines on", items: rows(5), footer: { text: "Open Recipes" } })).toMatchObject({ state: "ok", badge: "12 scheduled" });
+  });
+
+  it("does not call a paused routine scheduled, or the next one", () => {
+    const recipes = (value: number, subtitle: string, ...items: WidgetItem[]) => by(buildBriefing({ ...full(), recipes: src({ kind: "list", value, subtitle, items, footer: { text: "Open Recipes" } }) }), "recipes");
+    const next = { title: "Morning log", time: at(10) }, paused = { title: "Backup", subtitle: "Paused · Daily 9:00" }, broken = { title: "Report", subtitle: "Failed. No network", tint: "danger" as const };
+    expect(recipes(1, "routine on", next, paused)).toMatchObject({ state: "ok", headline: "Next: Morning log", badge: "1 scheduled" });
+    expect(recipes(0, "routines on", paused)).toMatchObject({ state: "idle", headline: "All routines are paused", badge: "Paused" });
+    expect(recipes(1, "needs a look", broken, next)).toMatchObject({ state: "attention", headline: "Next: Morning log · 1 routine failed last time", badge: "1 failed" });
+  });
+
   it("adds up what needs the person into one headline", () => {
     expect(buildBriefing(full())).toMatchObject({ attention: 7, headline: "7 things need you" });
     const one = buildBriefing({ requests: { ok: true, requests: [req("a", "low")] }, runs: [] });

@@ -2,7 +2,7 @@
 // it, and inspect each run: when it ran, what it gathered, what failed, whether it waits for approval, and who saw it.
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
-import { Button, Disclosure, Empty, ErrorNote, Field, IconButton, MenuItem, MenuSep, Pill, Popover, Select, useListMotion } from "@mini/kit";
+import { Button, Disclosure, Empty, ErrorNote, Field, IconButton, MenuItem, MenuSep, Pill, Popover, Select, TimeField, textPx, useListMotion } from "@mini/kit";
 import { useKeepFocus } from "./keepFocus";
 import { explain, personal, type Context } from "./core";
 import type { CheckRun, Digest, GatheredInputs, Member, ProjectCheck } from "./projectcheck";
@@ -235,7 +235,7 @@ function ScopedCheckPanel({ project }: { project: string }) {
       <p class="muted">Once a week, collects this project's overdue test tasks and stale reviews into a project update. You approve the first one.</p>
       <div class="actions">
         <Select label="Day" value={weekday} onChange={v => { setWeekday(v); invalidateReview(); }} options={DAYS.map((d, i) => ({ value: String(i), label: d }))} />
-        <Field label="Time (24-hour)" value={time} onInput={v => { setTime(v); invalidateReview(); }} placeholder="09:00" />
+        <TimeField label="Time" value={time} onInput={v => { setTime(v); invalidateReview(); }} width={textPx(130)} />
         <Field label="Time zone" value={tz} onInput={v => { setTz(v); invalidateReview(); }} placeholder="Europe/Berlin" />
       </div>
       <div class="actions"><Button kind={preview ? undefined : "primary"} disabled={busy} onClick={() => {
@@ -248,6 +248,8 @@ function ScopedCheckPanel({ project }: { project: string }) {
           } catch (e) { if (edits.current === revision) throw e; }
         });
       }}>Preview</Button></div>
+      {/* The preview opens under a button that keeps the keyboard, and nothing said that it came. */}
+      <p class="sr-only" role="status">{preview ? "The preview is below." : ""}</p>
       {preview ? <section class="stack" aria-label="Preview">
         <p><strong>When:</strong> {preview.when.rule}. First run: <span class="num">{preview.when.next}</span>.</p>
         <p><strong>Who reads it:</strong> {preview.audience.map(m => m.name).join(", ")}. <span class="muted">{preview.definitions.audience}</span></p>

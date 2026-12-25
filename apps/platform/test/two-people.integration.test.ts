@@ -91,7 +91,7 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("an agent answers, keeps and hands over 
     };
 
     const said = await allowed("platform.team.discussion.reply.v1", { ...item, text: "I can. @Ben, by Friday?", mention: ["Ben"] });
-    expect(said.card).toMatchObject({ kind: "other", what: { text: "Comment on: 'Launch board'" }, preview: { text: "I can. @Ben, by Friday?" }, undo: { state: "no" } });
+    expect(said.card).toMatchObject({ kind: "other", what: { text: "Comment on a team item: 'Launch board'" }, preview: { text: "I can. @Ben, by Friday?" }, undo: { state: "partly" } });
     expect(said.done).toMatchObject({ status: "ok", output: { sent: true, seq: 2 } });
     // The host names the writer: the agent, as the app that carried it is Mini's own (`writer_stamp` in crates/mini-host/src/portal.rs).
     expect((await messages()).at(-1)).toMatchObject({ from: `user:${asha.id}`, body: `I can. @{user:${ben.id}}, by Friday?`, via: "Claude" });
@@ -111,11 +111,11 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("an agent answers, keeps and hands over 
     expect((await messages())[2].body).not.toMatch(/Asha can/);
 
     const kept = await allowed("platform.team.shelf.keep.v1", { ...item, note: "For Friday" });
-    expect(kept).toMatchObject({ card: { what: { text: "Keep on the team shelf: 'Launch board'" }, preview: { text: "For Friday" }, undo: { state: "undoable" } }, done: { output: { kept: true } } });
+    expect(kept).toMatchObject({ card: { what: { text: "Keep an item on the team shelf: 'Launch board'" }, preview: { text: "For Friday" }, undo: { state: "undoable" } }, done: { output: { kept: true } } });
     expect((await room("shelf")).entries[ID].value).toMatchObject({ title: "Launch board", byName: "Asha", via: "Claude", note: "For Friday" });
 
     const handed = await allowed("platform.team.item.handover.v1", { ...item, to: "Ben", note: "The top row is left" });
-    expect(handed.card).toMatchObject({ what: { text: "Hand over: 'Launch board'" }, where: { text: expect.stringContaining("Ben") }, preview: { text: "The top row is left" } });
+    expect(handed.card).toMatchObject({ what: { text: "Hand over a team item: 'Launch board'" }, where: { text: expect.stringContaining("Ben") }, preview: { text: "The top row is left" } });
     expect(handed.done).toMatchObject({ output: { to: "Ben", told: true } });
     expect((await room("items")).entries[ID].value).toMatchObject({ count: 4, with: { to: ben.id, byName: "Asha", via: "Claude" } });
 
@@ -125,13 +125,13 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("an agent answers, keeps and hands over 
 
     // Ben's agent says he is done: Asha reads what he did, and it is with nobody.
     const finished = await allowed("platform.team.item.done.v1", { ...item, note: "The top row is done" }, ben);
-    expect(finished.card).toMatchObject({ what: { text: "Mark as done: 'Launch board'" }, preview: { text: "The top row is done" }, undo: { state: "partly" } });
+    expect(finished.card).toMatchObject({ what: { text: "Mark a team item as done: 'Launch board'" }, preview: { text: "The top row is done" }, undo: { state: "partly" } });
     expect(finished.done).toMatchObject({ output: { changed: true } });
     expect((await messages()).at(-1)).toMatchObject({ from: `user:${ben.id}`, body: "The top row is done" });
     expect((await room("items")).entries[ID].value).not.toHaveProperty("with");
     // What Ben said there is marked as decided by Asha's agent, and what they agreed on the phone is written and marked in one go.
     const agreed = await allowed("platform.team.discussion.decide.v1", { ...item, seq: 5, text: "The top row is done" });
-    expect(agreed).toMatchObject({ card: { what: { text: "Mark as decided on: 'Launch board'" }, preview: { text: "The top row is done" } }, done: { output: { changed: true, seq: 5 } } });
+    expect(agreed).toMatchObject({ card: { what: { text: "Note a decision on a team item: 'Launch board'" }, preview: { text: "The top row is done" } }, done: { output: { changed: true, seq: 5 } } });
     expect((await allowed("platform.team.discussion.decide.v1", { ...item, text: "Release on Friday" })).done).toMatchObject({ output: { changed: true, seq: 6 } });
     const lines = async (p: typeof ben) => (await p.asAgent("Claude", "platform.team.items.v1", { show: "decisions" })).output.items[0]?.decided.map((d: Record<string, unknown>) => [d.text, d.decidedBy, d.via]);
     expect(await lines(ben)).toEqual([["Release on Friday", "Asha", "Claude"], ["The top row is done", "Asha", "Claude"]]);
@@ -145,7 +145,7 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("an agent answers, keeps and hands over 
     expect((await ben.asAgent("Claude", "platform.team.items.v1", { show: "decisions" })).output.items[0].decided).toEqual([expect.objectContaining({ text: "Release on Monday", before: expect.objectContaining({ text: "Release on Friday", decidedBy: "Asha", seq: 6 }) })]);
     // And Asha's closes it, for both, with its name on it.
     const closed = await allowed("platform.team.discussion.resolve.v1", item);
-    expect(closed).toMatchObject({ card: { what: { text: "Resolve the discussion of: 'Launch board'" } }, done: { output: { changed: true } } });
+    expect(closed).toMatchObject({ card: { what: { text: "Resolve a discussion: 'Launch board'" } }, done: { output: { changed: true } } });
     expect((await room("items")).entries[ID].value).toMatchObject({ count: 7, decided: [{ seq: 7, via: "Claude", was: { seq: 6 } }], resolved: { by: asha.id, byName: "Asha", via: "Claude" } });
 
     // Vic may only look, and what an agent calls by another title is nobody's yes.
@@ -380,6 +380,12 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("an agent asks the team a question, anot
     // Only Asha closes what she asked; after that nothing more is picked.
     expect(JSON.stringify((await allowed(ben, "platform.team.question.close.v1", { ...on, seq: 2, text })).done)).toContain("Only whoever asked");
     expect((await allowed(asha, "platform.team.question.close.v1", { ...on, seq: 2, text })).done.output).toMatchObject({ changed: true, question: { open: false, people: 1 } });
+    // She may give it more time, which shows on the card; closed again, it takes no more answers.
+    const closes = new Date(Date.now() + 86_400_000).toISOString(), more = await allowed(asha, "platform.team.question.reopen.v1", { ...on, seq: 2, text, closes });
+    expect(more.card).toMatchObject({ preview: { text: expect.stringMatching(/\nCloses \w{3}, \w{3} \d+, \d{4} at \d\d:\d\d$/) } });
+    expect(more.done.output).toMatchObject({ changed: true, question: { open: true, closes, people: 1 } });
+    expect((await open(asha, "asked")).questions).toHaveLength(1);
+    expect((await allowed(asha, "platform.team.question.close.v1", { ...on, seq: 2, text })).done.output).toMatchObject({ changed: true });
     expect((await open(asha, "asked")).questions).toEqual([]);
     expect(JSON.stringify((await allowed(ben, "platform.team.question.answer.v1", { ...pick, pick: ["Blue"] })).done)).toContain("closed");
     expect((await asha.asAgent("Claude", "platform.team.discussion.read.v1", { app: APP, key: KEY })).output.messages.at(-1)).toMatchObject({ question: { open: false, people: 1, answers: [{ by: [] }, { by: ["Ben via Claude"] }] } });
@@ -440,9 +446,9 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("an agent says who waits for whom, and a
     expect(met).toMatchObject({ people: [{ name: "Ben", status: { text: "Out from 3 pm", via: "Claude" } }], notHere: ["Dana Guest"], gaps: [], onOthers: { tasks: [{ task: task.id }] } });
 
     const { card, done } = await allowed(asha, "platform.team.task.ask.v1", { task: task.id, title: "Release page", to: "Ben", text: "Can it go out on Friday?" });
-    expect(JSON.stringify(card)).toMatch(/Release page/);
-    expect(JSON.stringify(card)).toMatch(/Can it go out on Friday\?/);
-    expect(JSON.stringify(card)).toMatch(/Ben/);
+    console.log(JSON.stringify(card)); expect(JSON.stringify(card)).toMatch(/Release page/);
+    console.log(JSON.stringify(card)); expect(JSON.stringify(card)).toMatch(/Can it go out on Friday\?/);
+    console.log(JSON.stringify(card)); expect(JSON.stringify(card)).toMatch(/Ben/);
     expect(done).toMatchObject({ status: "ok", output: { asked: true, to: "Ben" } });
     // Ben reads it on the task, as Asha's words through her agent.
     const { comments } = await direct(ben, "GET", `tasks/${task.id}/comments`);
@@ -557,7 +563,7 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("an agent reads what a teammate wrote to
 
     const { card, done } = await allowed(asha, "platform.team.message.send.v1", { to: "Ben", text: "Friday works for me." });
     expect(card.where.text).toMatch(/Ben/);
-    expect(JSON.stringify(card)).toMatch(/Friday works for me\./);
+    console.log(JSON.stringify(card)); expect(JSON.stringify(card)).toMatch(/Friday works for me\./);
     expect(done).toMatchObject({ status: "ok", output: { sent: true, to: "Ben", conversation: c.id, seq: 2 } });
     const { messages } = await his.portal("GET", `conversations/${c.id}/messages?since=0&limit=10`);
     expect(messages[1]).toMatchObject({ from: `user:${asha.id}`, via: "Claude", body: "Friday works for me." });
@@ -622,5 +628,55 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("an agent asks a teammate, waits, and ha
     expect(word).toMatchObject({ answered: true, messages: [{ from: "Ben", text: "@Asha Nearly there." }] });
     await direct(ben, "PATCH", `tasks/${task.id}`, { column: "done" });
     expect(await wait({ task: task.id, after: word.after })).toMatchObject({ answered: true, done: true, messages: [] });
+  } finally { await t.end(); }
+}, 120_000);
+
+it.skipIf(!process.env.MINI_E2E_BINARY)("an agent adds a goal its person said yes to, and a teammate's agent says how far it is by the work", async () => {
+  const t = await team({ people: ["Asha", "Ben", { name: "Vic", role: "viewer" }], apps: ["dev.mini.platform"], project: "Launch" });
+  try {
+    const asha = t.of("Asha"), ben = t.of("Ben");
+    const direct = (p: Person, method: string, path: string, body?: unknown) => p.call(method, `/portal/${p.account}/${path}`, body);
+    const add = async (title: string, due?: string) => (await direct(asha, "POST", `projects/${t.project}/tasks`, { title, due })).task;
+    const copy = await add("Write the copy"); await add("Call the printer", "2099-01-02"); await add("Something else");
+    const input = { title: "Open the beta", due: "2099-01-15", work: ["Write the copy", "Call the printer"] };
+    const { card, done } = await allowed(asha, "platform.team.goal.add.v1", input);
+    expect(card).toMatchObject({ title: "Add a goal: 'Open the beta'", preview: { text: "By: 15 Jan 2099\nThe work for it: Write the copy, Call the printer" } });
+    expect(done).toMatchObject({ status: "ok", output: { added: true, done: 0, total: 2 } });
+
+    await direct(ben, "PATCH", `tasks/${copy.id}`, { column: "done" });
+    const { output } = await ben.asAgent("Codex", "platform.team.goals.v1");
+    expect(output.goals).toEqual([{ goal: done.output.goal, title: "Open the beta", due: "2099-01-15", done: 1, total: 2, left: [{ title: "Call the printer", due: "2099-01-02", link: expect.stringMatching(/^mini:/) }], via: "Claude" }]);
+    expect(output.untrusted).toMatchObject({ source: "your team" });
+
+    // Ben's agent links the third task after his yes, and the goal counts it for Asha.
+    const more = await allowed(ben, "platform.team.goal.link.v1", { goal: done.output.goal, title: "Open the beta", work: ["Something else"] });
+    expect(more).toMatchObject({ card: { title: "Link work to a goal: 'Open the beta'", preview: { text: expect.stringMatching(/The work for it: Something else/) } }, done: { status: "ok", output: { linked: 1, done: 1, total: 3 } } });
+    expect((await asha.asAgent("Claude", "platform.team.goals.v1")).output.goals[0]).toMatchObject({ done: 1, total: 3, via: "Claude" });
+
+    // Twice is once, and somebody who only looks adds nothing.
+    expect(await allowed(ben, "platform.team.goal.add.v1", { title: "Open the beta" })).toMatchObject({ done: { status: "failed", why: expect.stringMatching(/a goal here already/) } });
+    expect((await t.of("Vic").asAgent("Claude", "platform.team.goals.v1")).output.goals).toHaveLength(1);
+    expect((await allowed(t.of("Vic"), "platform.team.goal.add.v1", { title: "Mine" })).done.status).toBe("failed");
+  } finally { await t.end(); }
+}, 120_000);
+
+it.skipIf(!process.env.MINI_E2E_BINARY)("an agent asks everyone a poll its person said yes to, and a teammate's agent answers it for them", async () => {
+  const t = await team({ people: ["Asha", "Ben", { name: "Vic", role: "viewer" }], apps: ["dev.mini.platform"], project: "Launch" });
+  const asha = t.of("Asha"), ben = t.of("Ben");
+  try {
+    const asked = await allowed(asha, "platform.team.poll.ask.v1", { text: "Which day for the demo?", answers: ["Monday", "Tuesday"] });
+    expect(asked).toMatchObject({ card: { title: expect.stringMatching(/^Ask everyone a poll/), preview: { text: expect.stringMatching(/Which day for the demo\?[\s\S]*Monday[\s\S]*Tuesday/) } }, done: { status: "ok", output: { asked: true } } });
+    const seen = (await ben.asAgent("Codex", "platform.team.polls.v1")).output;
+    expect(seen.open).toMatchObject([{ from: "Asha", via: "Claude", text: "Which day for the demo?", people: 0, answers: [{ by: [] }, { by: [] }] }]);
+    const pick = await allowed(ben, "platform.team.poll.answer.v1", { poll: seen.open[0].poll, text: seen.open[0].text, pick: ["Tuesday"] });
+    expect(pick).toMatchObject({ card: { preview: { text: expect.stringMatching(/Which day for the demo\?[\s\S]*Tuesday/) } }, done: { status: "ok", output: { changed: true } } });
+    expect((await asha.asAgent("Claude", "platform.team.polls.v1")).output.open[0]).toMatchObject({ people: 1, answers: [{ by: [] }, { by: [expect.stringMatching(/^Ben via /)] }] });
+    // Somebody who only looks reads it and picks nothing.
+    const vic = t.of("Vic");
+    expect((await vic.asAgent("Claude", "platform.team.polls.v1")).output.open).toHaveLength(1);
+    expect((await allowed(vic, "platform.team.poll.answer.v1", { poll: seen.open[0].poll, text: seen.open[0].text, pick: ["Monday"] })).done.status).toBe("failed");
+
+    expect((await asha.asAgent("Claude", "platform.team.lookbacks.v1")).output.looks).toEqual([]);
+    expect((await allowed(ben, "platform.team.lookback.note.v1", { look: "none", about: "The launch", part: "change", text: "Test sooner" })).done).toMatchObject({ status: "failed", why: expect.stringMatching(/not here any more/) });
   } finally { await t.end(); }
 }, 120_000);

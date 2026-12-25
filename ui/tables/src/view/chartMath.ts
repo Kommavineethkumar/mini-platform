@@ -19,7 +19,7 @@ export const share = (v: number, s: Scale): number => (v - s.low) / (s.high - s.
 /** A round number for an axis: "$12K", "1.5M", "250". */
 export function shortNumber(v: number, look?: Pick<Look, "prefix" | "suffix">): string {
   const n = Math.abs(v), by = n >= 1e9 ? [1e9, "B"] as const : n >= 1e6 ? [1e6, "M"] as const : n >= 1e4 ? [1e3, "K"] as const : [1, ""] as const;
-  const digits = (n / by[0]).toLocaleString("en-US", { maximumFractionDigits: n < 1 ? 3 : n / by[0] < 10 ? 2 : 1 });
+  const digits = (n / by[0]).toLocaleString("en-US", n < 1 ? { maximumSignificantDigits: 3 } : { maximumFractionDigits: n / by[0] < 10 ? 2 : 1 });
   return `${v < 0 ? "−" : ""}${look?.prefix.trim() ?? ""}${digits}${by[1]}${look?.suffix.trim() === "%" ? "%" : ""}`;
 }
 

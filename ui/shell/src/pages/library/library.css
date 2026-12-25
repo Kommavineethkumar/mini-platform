@@ -315,6 +315,8 @@
 .lib-sources b { font-weight: var(--fw-semibold); }
 .lib-sources p { margin: var(--sp-2) 0 0; font-size: var(--fs-sm); color: var(--muted); }
 
+/* In the narrowest windows "or drop a .minipkg here" goes under Choose a file, which stood on the area's edge beside it. */
+@media (max-width: 379px) { .lib-pkg > .pkg-zone { flex-direction: column; padding-block: var(--sp-3); box-sizing: border-box; } }
 /* LIB-05: the package a drop carried, by name and size, under the drop area of Install from file. */
 .pkg-picked { display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-sm); color: var(--muted); }
 
@@ -401,6 +403,8 @@
 /* The line over the catalogue: how many apps show, and the order (index.tsx). */
 .lib-meta { display: flex; align-items: center; gap: var(--sp-25); min-height: var(--hit-sm); font-size: var(--fs-sm); }
 .lib-count { font-variant-numeric: tabular-nums; }
+/* The narrowest windows: the order's own name says what the list is sorted by, and the count keeps its line. */
+@media (max-width: 379px) { .lib-sort > .muted { display: none; } }
 .lib-sort { display: inline-flex; align-items: center; gap: var(--sp-2); }
 
 /* Recently viewed (index.tsx): the last few apps whose details were opened, as small pills. */
@@ -443,8 +447,8 @@
   .lib-bar > * { margin-block-end: 0; }
   .lib-bar > .mini-tabs { flex: 1 0 100%; box-shadow: inset 0 -1px 0 var(--hair); }
   .lib-bar-gap { display: none; }
-  .lib-search { flex: 1; }
-  .lib-search > * { min-width: 100%; } /* the field's own width is an inline style */
+  .lib-search { flex: 1 1 160px; min-width: 0; } /* from less than the field's own width, so ⋯ stays on its line in the narrowest window */
+  .lib-search > * { width: 100% !important; } /* the field's own width is an inline style */
 }
 /* With an organisation's scope in the bar it needs more room: the tabs take the first line, and scope and search share the next. */
 @container (max-width: 760px) {
@@ -492,6 +496,8 @@
 /* In a narrow window, who an app is installed for gives its room to Open: when every app has one copy it says the same on each row,
    and the app's settings say it too. */
 @media (max-width: 639px) { .lib-installed.is-plain .tbl :is(th, td):nth-child(2) { display: none; } }
+/* In the narrowest windows the cells stand closer, so Open and ⋯ are in the window and not past its edge. */
+@media (max-width: 379px) { .lib-installed .tbl :is(th, td) { padding-inline: var(--sp-1); } .lib-installed .tbl :is(th, td):is(:nth-last-child(2), :last-child) { width: auto !important; } }
 
 /* App settings, Granted: the permission's name, and its exact id under it. */
 .lib-cap { display: inline-flex; flex-direction: column; line-height: var(--lh); padding: var(--sp-15) 0; }
@@ -502,6 +508,9 @@
 .lib-each dd { margin: 0; color: var(--muted); overflow-wrap: anywhere; }
 .lib-access .tbl td:first-child { white-space: normal; max-width: none; height: auto; }
 .lib-access .tbl td:not(:first-child) { width: 1%; }
+@media (max-width: 379px) { .lib-access .tbl :is(th, td) { padding-inline: var(--sp-05); } }
+/* And See experiments goes under its words, which were one to a line beside it (the row's own widths are inline styles). */
+@media (max-width: 379px) { .app-labs > div { flex-wrap: wrap; row-gap: var(--sp-2) !important; } .app-labs > div > div { flex-basis: 100% !important; } }
 
 /* Technical details, folded: at the foot of an app's details and of an install review. */
 .lib-tech { font-size: var(--fs-sm); }

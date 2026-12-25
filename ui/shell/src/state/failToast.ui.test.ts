@@ -35,7 +35,7 @@ describe("failToast with Kind failures off", () => {
 describe("failToast with Kind failures on", () => {
   beforeEach(() => { labKind.value = true; wireKindFixes(); });
 
-  it("a full disk: plain sentences, no system words, and See what uses space opens Settings › Diagnostics", () => {
+  it("a full disk: plain sentences, no system words, and See what uses space opens Settings › Advanced › Diagnostics", () => {
     failToast(disk);
     const t = last();
     expect(t.text).toBe("This computer’s disk is full, so Mini could not write what it needed to. Free some space on this computer.");

@@ -3,6 +3,7 @@
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { moment } from "./freshAsks";
 import type { Ctx } from "../src/core";
 import { personalApi } from "../src/personal";
 
@@ -68,7 +69,7 @@ it("keeps the time of a done task but not the button, and is not there without F
   h.invoke.mockResolvedValue({ status: "denied", error: { code: "denied_by_rule", message: "No" } });
   await tell("visibility", true);
   await vi.waitFor(() => expect(row()).toBeNull());
-  h.actions = []; h.invoke.mockClear();
+  h.actions = []; h.invoke.mockClear(); moment();
   await tell("visibility", true);
   expect(row()).toBeNull();
   expect(h.invoke).not.toHaveBeenCalled();

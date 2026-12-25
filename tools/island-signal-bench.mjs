@@ -138,7 +138,8 @@ try {
     await island.evaluate(probe("island"));
     await voice.evaluate(probe("voice"));
     await page.evaluate(() => {
-      const b = (window.__shell = { raf: 0, t0: performance.now(), long: 0, longMs: 0 });
+      const b = { raf: 0, t0: performance.now(), long: 0, longMs: 0 };
+      window.__shell = b;
       const tick = () => { b.raf++; if (!b.stop) requestAnimationFrame(tick); };
       requestAnimationFrame(tick);
       try { new PerformanceObserver((l) => { for (const x of l.getEntries()) { b.long++; b.longMs += x.duration; } }).observe({ entryTypes: ["longtask"] }); } catch {}

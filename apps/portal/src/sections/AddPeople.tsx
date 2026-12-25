@@ -57,14 +57,14 @@ export function AddPeople({ kind, id, free: given, onClose, onChanged }: { kind:
     const here = <T,>(call: () => Promise<T>): Promise<T> => (api.getAccount() === account ? call() : Promise.reject(toPortalError({ code: "forbidden", status: 403, message: "You switched to another account." })));
     running.current = true; setBusy(true); setProblem(""); setCount(0);
     const { added, left, why } = await addAll(picks, {
-      add: (user, role) => here(() => api.addScopeMember(kind, id, user, role)),
+      add: (user, role) => here(() => api.addScopeMember(kind, id, user, role, null)),
       read: () => here(() => api.withFreshPortalReads(() => api.scopeMembers(kind, id))),
       put: (list) => here(() => api.putScopeMembers(kind, id, list)),
     }, () => { if (live.current) setCount((n) => n + 1); });
     if (added.length) {
       await onChanged().catch(() => {});
       const words = `Added ${namesWords(added.map((user) => people.get(user) ?? "somebody"))}`;
-      toast(words, "ok", { label: "Undo", run: () => void undo(added, account) });
+      toast(words, "ok", { label: "Undo", run: () => void undo(added.map((user) => [user, picks.get(user) ?? "member"]), account) });
     }
     running.current = false;
     if (!live.current) return;
@@ -76,12 +76,12 @@ export function AddPeople({ kind, id, free: given, onClose, onChanged }: { kind:
     setFrom((now) => now.filter((user) => left.includes(user)));
     setProblem(`${namesWords(left.map((user) => people.get(user) ?? "Somebody"))} could not be added. ${toPortalError(why).message || "Try again."}`);
   };
-  const undo = async (users: string[], account: string) => {
+  const undo = async (users: [user: string, role: string][], account: string) => {
     const kept: string[] = [];
-    for (const user of users) {
+    for (const [user, role] of users) {
       try {
         if (api.getAccount() !== account) throw new Error("another account");
-        if ((await api.removeScopeMember(kind, id, user)) === null) throw new Error("no route");
+        if ((await api.removeScopeMember(kind, id, user, role)) === null) throw new Error("no route");
       } catch { kept.push(user); }
     }
     await onChanged().catch(() => {});

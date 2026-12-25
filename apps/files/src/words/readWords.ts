@@ -66,6 +66,9 @@ export function putBase64(text: string, into: Uint8Array, at: number): number {
   return at - from;
 }
 
+/** How much of one file is read, where it is less than usual. */
+export type WordsLimits = Pick<{ [K in keyof typeof WORDS]: number }, "pages" | "pdfBytes" | "officeBytes" | "pdfMs">;
+
 export interface WordsDeps {
   stat(ctx: WorkerCtx, path: string): Promise<{ exists?: boolean; kind?: string; size?: number }>;
   hostPath(path: string): string;
@@ -74,8 +77,8 @@ export interface WordsDeps {
 }
 const coded = (code: "not_found" | "invalid_input" | "forbidden", message: string) => Object.assign(new Error(message), { code });
 
-const unpack = (data: Uint8Array, most: number): Uint8Array => {
-  try { return inflate(data, most, Date.now() + WORDS.pdfMs); } catch { throw new ZipError("unpackedBig"); }
+const unpackIn = (ms: number) => (data: Uint8Array, most: number): Uint8Array => {
+  try { return inflate(data, most, Date.now() + ms); } catch { throw new ZipError("unpackedBig"); }
 };
 
 export function wordsActions(d: WordsDeps) {
@@ -91,14 +94,14 @@ export function wordsActions(d: WordsDeps) {
     return out.subarray(0, at);
   };
 
-  const read = async (ctx: WorkerCtx, path: string, name: string, size: number, maxChars: number): Promise<Omit<WordsOutput, "path" | "name">> => {
+  const read = async (ctx: WorkerCtx, path: string, name: string, size: number, maxChars: number, most: WordsLimits = WORDS): Promise<Omit<WordsOutput, "path" | "name">> => {
     const none = (kind: WordsOutput["kind"], note: string, more: Partial<WordsOutput> = {}) => ({ kind, text: "", truncated: false, note, ...more });
     if (!size) return none("other", WHY.empty);
     const head = await bytesOf(ctx, path, Math.min(size, 1100)), kind = headKind(head);
     if (kind === "pdf") {
-      if (size > WORDS.pdfBytes) return none("pdf", tooBig(WORDS.pdfBytes));
+      if (size > most.pdfBytes) return none("pdf", tooBig(most.pdfBytes));
       try {
-        const got = pdfWords(await bytesOf(ctx, path, size), { maxChars, pages: WORDS.pages, until: Date.now() + WORDS.pdfMs, bytes: WORDS.unpacked });
+        const got = pdfWords(await bytesOf(ctx, path, size), { maxChars, pages: most.pages, until: Date.now() + most.pdfMs, bytes: WORDS.unpacked });
         if (!got.text.trim()) return none("pdf", got.lost ? WHY.letters : WHY.scan, { pages: got.pages, truncated: got.cut });
         const notes = [
           ...(got.read < got.pages ? [`Only the first ${got.read} of ${got.pages} pages were read.`] : got.cut ? [WHY.start] : []),
@@ -115,22 +118,22 @@ export function wordsActions(d: WordsDeps) {
     if (kind === "office") {
       const guess: WordsOutput["kind"] = /\.xlsx?$/i.test(name) ? "sheet" : /\.pptx?$/i.test(name) ? "slides" : /\.docx?$/i.test(name) ? "word" : "other";
       if (guess === "other") return none("other", WHY.other); // some other zip
-      if (size > WORDS.officeBytes) return none(guess, tooBig(WORDS.officeBytes));
+      if (size > most.officeBytes) return none(guess, tooBig(most.officeBytes));
       try {
-        const got = await officeWords(name, await bytesOf(ctx, path, size), maxChars, unpack);
+        const got = await officeWords(name, await bytesOf(ctx, path, size), maxChars, unpackIn(most.pdfMs));
         return { kind: got.kind, text: got.text, truncated: got.cut, ...(got.cut ? { note: WHY.start } : {}) };
       } catch (e) {
         const said = (e as Error).message;
         return none(said === OFFICE_ERRORS.type ? "other" : guess, said === OFFICE_ERRORS.type ? WHY.other : said === OFFICE_ERRORS.none ? WHY.blank : said === OFFICE_ERRORS.damaged ? WHY.damaged : said);
       }
     }
-    const most = Math.min(size, TEXT_BYTES), got = plainWords(await bytesOf(ctx, path, most), most === size, maxChars);
+    const bytes = Math.min(size, TEXT_BYTES), got = plainWords(await bytesOf(ctx, path, bytes), bytes === size, maxChars);
     if (!got) return none("other", WHY.other);
     if (!got.text.trim()) return none("text", WHY.blank);
     return { kind: "text", text: got.text, truncated: got.cut, ...(got.cut ? { note: WHY.start } : {}) };
   };
 
-  return {
+  const actions = {
     async "files.text.read.v1"(input: WordsInput, ctx: WorkerCtx): Promise<WordsOutput> {
       if (!mayReadWords(ctx.actor, ctx.task)) throw coded("forbidden", NOT_YOU);
       const path = d.outsideTrash(input?.path);
@@ -144,4 +147,5 @@ export function wordsActions(d: WordsDeps) {
       return { path, name, ...(await read(ctx, path, name, meta.size ?? 0, chars)) };
     },
   };
+  return { actions, read };
 }

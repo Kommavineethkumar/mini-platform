@@ -79,17 +79,17 @@ describe("words", () => {
 
   it("counts a group's struck lines apart from its permissions, as the summary does", () => {
     const [a, b] = ledgerLines([rule({ id: "a" }), rule({ id: "b" })], [], NOW);
-    const struck = { ...b!, status: "revoked" as const };
-    expect(groupCount([a!, b!])).toBe("2");
-    expect(groupCount([a!, struck])).toBe("1 · 1 removed");
+    const struck = { ...b, status: "revoked" as const };
+    expect(groupCount([a, b])).toBe("2");
+    expect(groupCount([a, struck])).toBe("1 · 1 removed");
     expect(groupCount([struck])).toBe("1 removed");
     expect(summary([struck], NOW)).toBe("No permissions yet.");
     // A line that ended (listed for 30 days, TRUST-HOST.md Part 6) is neither a yes nor struck.
-    const ended = { ...a!, id: "rule:e", status: "expired" as const, expiresAt: NOW - DAY };
-    expect(groupCount([a!, ended])).toBe("1 · 1 ended");
+    const ended = { ...a, id: "rule:e", status: "expired" as const, expiresAt: NOW - DAY };
+    expect(groupCount([a, ended])).toBe("1 · 1 ended");
     expect(groupCount([struck, ended])).toBe("1 removed · 1 ended");
     expect(summary([ended], NOW)).toBe("No permissions yet.");
-    expect(viewLines([ended, a!], "yes", "", "expiry", NOW).map((l) => l.id)).toEqual([a!.id, "rule:e"]);
+    expect(viewLines([ended, a], "yes", "", "expiry", NOW).map((l) => l.id)).toEqual([a.id, "rule:e"]);
   });
 
   it("says when a line ends, and that a struck one asks again", () => {

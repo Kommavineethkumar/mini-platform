@@ -195,6 +195,35 @@ describe("app lists", () => {
     expect(root.querySelector('[aria-label="Search widgets"]')).not.toBeNull();
     s.dispose();
   });
+
+  it("gallery: a search previews and adds what it found, and Escape empties it before it closes the window", async () => {
+    const s = await withDecls([decl("dev.mini.notes", "pinned"), decl("dev.mini.agent", "runs")], "gallery");
+    modal.value = { t: "gallery" };
+    const search = () => root.querySelector<HTMLInputElement>('input[aria-label="Search widgets"]') as HTMLInputElement;
+    const look = async (words: string) => { await act(async () => { search().value = words; search().dispatchEvent(new Event("input", { bubbles: true })); }); };
+    const rest = () => act(async () => { await new Promise((r) => setTimeout(r, 300)); });
+    const preview = () => root.querySelector('[aria-label="Preview"] .pv-head b')?.textContent;
+    const first = preview();
+    expect(first).toBeTruthy();
+    await look("runs widget");
+    expect(btn("Add to dashboard")?.disabled).toBe(true); // what was previewed is not in the list any more
+    await rest();
+    expect(preview()).toBe("runs widget");
+    expect(btn("Add to dashboard")?.disabled).toBe(false);
+    await look("runs");
+    expect(preview()).toBe("runs widget");
+    await look("no such thing"); await rest();
+    expect(btn("Add to dashboard")?.disabled).toBe(true);
+    search().focus();
+    await act(async () => { search().dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
+    expect(search().value).toBe("");
+    await rest();
+    expect(preview()).toBe(first);
+    expect(modal.value).toBeTruthy();
+    await act(async () => { search().dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
+    expect(modal.value).toBeNull();
+    s.dispose();
+  });
 });
 
 describe("the builder's form", () => {
@@ -215,6 +244,26 @@ describe("the builder's form", () => {
     expect(root.querySelector<HTMLDetailsElement>("details.raw")?.open).toBe(false);
     const fold = [...root.querySelectorAll(".map .mini-disc-head")].find((h) => h.textContent?.includes("More fields"));
     expect(fold).toBeDefined();
+    s.dispose();
+  });
+
+  it("asks before what was typed is lost, and closes at once while nothing was", async () => {
+    const s = new Store({ host: host({ actions: async () => [] }), kv: { async get() { return null; }, async set() {} } });
+    await s.load();
+    const open = async () => { modal.value = { t: "builder" }; await act(async () => { render(<StoreCtx.Provider value={s}><Builder /></StoreCtx.Provider>, root); }); await settle(); };
+    const pressEscape = async () => { await act(async () => { document.querySelector('[role="dialog"]')?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); }); await settle(); };
+    const asks = () => document.body.textContent?.includes("Leave without saving?");
+    await open(); await pressEscape();
+    expect([asks(), modal.value]).toEqual([false, null]);
+    render(null, root);
+    await open();
+    await press("Ask the agent to build this widget");
+    const box = root.querySelector<HTMLTextAreaElement>("textarea");
+    await act(async () => { if (box) { box.value = "My bills this week"; box.dispatchEvent(new Event("input", { bubbles: true })); } });
+    await pressEscape();
+    expect([asks(), modal.value]).toEqual([true, { t: "builder" }]);
+    await press("Keep editing");
+    expect([asks(), box?.value]).toEqual([false, "My bills this week"]);
     s.dispose();
   });
 });

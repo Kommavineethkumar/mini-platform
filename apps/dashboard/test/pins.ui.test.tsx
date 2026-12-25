@@ -204,12 +204,12 @@ describe("a dashboard that is not only theirs", () => {
     store.dispose();
   });
 
-  it("refuses in words on a dashboard the organization fixed, and offers to send it somewhere else", async () => {
+  it("refuses in words on a dashboard the organisation fixed, and offers to send it somewhere else", async () => {
     const h = host(TEAM("fixed"));
     const { store } = await mountLab(root, { host: h });
     await receive(store, NOTE);
     expect(items(store)).toHaveLength(1);
-    expect(dialogText()).toContain("Your organization sets this dashboard");
+    expect(dialogText()).toContain("Your organisation sets this dashboard");
     expect(dialogText()).toContain("This is still in Notes");
     await press("Send to…");
     expect(h.intents).toEqual([{ intent: "share.text", data: { text: LIST, title: "Shopping" }, choose: true }]);

@@ -5,14 +5,18 @@
 import { render } from "preact";
 import { useState } from "preact/hooks";
 import { act } from "preact/test-utils";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { type BoxShape, type Doc, type Shape, type ShapeId } from "../src/model";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import type { BoxShape, Doc, Shape, ShapeId } from "../src/model";
 import { easeInOutCubic, easeOutCubic, SLIDE_EASE_MS } from "../src/motion";
 import { useNavigation, type NavigationHost } from "../src/navigation";
 import { COUNTER_IDLE_MS, PresentMode } from "../src/PresentMode";
 import { Layout } from "../src/spatial";
 import type { Viewport } from "../src/tools";
 import { useViewport, type EaseHow, type ViewportApi } from "../src/useViewport";
+import { loadEvery } from "../src/late";
+
+// What is fetched when it is first used is here already; its coming has a test of its own (late.ui.test.tsx).
+beforeAll(loadEvery, 60_000);
 
 const F1 = "p1:1" as ShapeId, F2 = "p1:2" as ShapeId, F3 = "p1:3" as ShapeId;
 const frame = (pos: string, x: number): BoxShape => ({ kind: "frame", parent: { id: "root", pos }, x, y: 0, w: 400, h: 300, rot: 0, fill: "accent", stroke: "accent" } as BoxShape);
@@ -66,7 +70,7 @@ describe("the slide glide", () => {
       setSelection: noop, commit: () => false, zoom: { min: 0.1, max: 8 },
       commitConfirmed: async () => "not-started", skipStillPending: () => false,
       board: null, place: () => null, linkCopyTarget: () => null, boardOnDevice: async () => false, openBoard: noop, settle: noop, frameName: (id) => id,
-      toast: noop, say: noop, tools: [], setTool: noop, travel: noop, canUndo: false, canRedo: false,
+      toast: noop, say: noop, done: noop, tools: [], setTool: noop, travel: noop, canUndo: false, canRedo: false,
       removeSelection: noop, duplicateSelection: noop, reorderSelection: noop, zoomBy: noop, fit: noop, panels: [],
     };
     const nav = useNavigation(host);

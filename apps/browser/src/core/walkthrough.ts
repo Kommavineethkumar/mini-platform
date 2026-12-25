@@ -10,6 +10,14 @@ export const WALKTHROUGH_LIMITS = { urlChars: 2048, titleChars: 200, highlightCh
 
 export interface WalkthroughPerson { id: string; name: string }
 
+/** The words for one person in a list. People with the same name are told apart by their place in it ("Sam (2)"); an id is never shown. */
+export function personLabel(list: readonly WalkthroughPerson[], person: WalkthroughPerson): string {
+  const nameOf = (p: WalkthroughPerson) => p.name.trim() || "Unnamed teammate";
+  const name = nameOf(person);
+  const same = list.filter((p) => nameOf(p) === name);
+  return same.length > 1 ? `${name} (${same.findIndex((p) => p.id === person.id) + 1})` : name;
+}
+
 /** One shared step. `seq` counts up from 1 for each share in a walkthrough. */
 export interface WalkthroughStep { seq: number; url: string; title: string; highlight?: string; at: number }
 /** Who the presenter has invited. Leaving someone out of the list revokes them. */

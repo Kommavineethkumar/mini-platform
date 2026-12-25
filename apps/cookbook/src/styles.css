@@ -3,7 +3,7 @@
 html, body, #app { height: 100%; margin: 0; }
 body { background: var(--ground); color: var(--ink); }
 .boot-error { padding: var(--sp-6); color: var(--muted); }
-.cookbook { height: 100%; overflow: auto; font-size: var(--fs-body); line-height: var(--lh); padding: var(--sp-3) var(--sp-4) calc(var(--sp-10) + var(--bottom-inset)); }
+.cookbook { height: 100%; overflow: auto; font-size: var(--fs-body); line-height: var(--lh); padding: var(--sp-5) var(--sp-4) calc(var(--sp-10) + var(--bottom-inset)); }
 :where(.cookbook, .mini-dialog) :where(h1, h2, h3, p, ul, ol) { margin: 0; padding: 0; }
 .cookbook ul, .mini-dialog ul { list-style: none; }
 .cookbook h1 { font-size: var(--fs-head); line-height: var(--lh-tight); font-weight: var(--fw-semibold); letter-spacing: var(--track-head); overflow-wrap: anywhere; }
@@ -14,6 +14,8 @@ body { background: var(--ground); color: var(--ink); }
 .small { font-size: var(--fs-sm); }
 .words { overflow-wrap: anywhere; unicode-bidi: isolate; }
 .lines { white-space: pre-line; }
+/* The dot between two facts stays at the end of its line. */
+.dot { white-space: nowrap; }
 .wide { display: none; }
 
 /* One centred column. Parts are laid out by the room it has, not the window: Cookbook also lives in a narrow panel. */
@@ -31,20 +33,32 @@ body { background: var(--ground); color: var(--ink); }
 .do { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
 
 /* ---------------------------------------------------------------- the top of a screen */
-.head, .top { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); min-height: var(--hit-lg); }
-.head > h1, .head-text { flex: 1 1 auto; min-width: 0; }
-.head-text p { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--sp-2); font-size: var(--fs-sm); margin-top: var(--sp-05); }
+/* The buttons stand on the title's first line, also when a long name takes more. */
+.head, .top { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--sp-2); }
+:is(.head, .top) h1 { padding-block: max(0px, calc((var(--hit) - 1lh) / 2)); }
+.top > .ib, .week-nav > .ib { height: var(--hit); }
+.head > h1, .head-text { flex: 1 1 7em; min-width: 0; }
+/* Beside its buttons as long as its longest word fits there, also at a larger text size. */
+.head > h1 { flex-basis: min-content; }
+.head-text p { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--sp-2); font-size: var(--fs-sm); }
+/* As high as the link that comes with the first tick. */
+.head-text p.ticks-line { min-height: var(--hit-sm); }
 .top h1 { flex: 1 1 140px; min-width: 0; }
 .top > .ib:first-child, .week-nav > .ib:first-child { margin-inline-start: calc(-1 * var(--sp-15)); }
 .top-acts { display: flex; align-items: center; gap: var(--sp-2); margin-inline-start: auto; }
 
 /* ---------------------------------------------------------------- the dishes */
 .finders { display: grid; gap: var(--sp-3); }
-/* A row's text stands under the title; its wash reaches a little outside. */
-.rows { display: flex; flex-direction: column; }
+.rows, .items, .week { border-radius: var(--c-card-r, var(--r-lg)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); }
+:is(.rows, .items):empty { display: none; }
+/* It does not clip, so that a row can be seen on its way: the rows at its ends take its corners. */
+:is(.rows, .items) > li:first-child { border-start-start-radius: var(--c-card-r, var(--r-lg)); border-start-end-radius: var(--c-card-r, var(--r-lg)); }
+:is(.rows, .items) > li:last-child { border-end-start-radius: var(--c-card-r, var(--r-lg)); border-end-end-radius: var(--c-card-r, var(--r-lg)); }
+.rows :is(.mini-lr, .mini-lr-main) { border-radius: inherit; }
 .rows > * + * { border-top: var(--bw) solid var(--hair-0); }
-.rows .mini-lr { margin-inline: calc(-1 * var(--sp-3)); min-height: calc(var(--sp-10) + var(--sp-4)); padding-block: var(--sp-2); }
-.rows .mini-lr-title { font-size: var(--fs-body); font-weight: var(--fw-medium); }
+.rows :is(.mini-lr:not([data-actions]), .mini-lr-main) { padding-block: var(--sp-2); }
+.rows .mini-lr-title { font-weight: var(--fw-medium); }
+.rows .mini-lr-actions { gap: var(--sp-1); opacity: 1; }
 .sentinel { height: 1px; }
 
 /* Who would like one of the team's dishes, or when it comes. One's own wish stands out in weight, not only in colour. */
@@ -70,6 +84,7 @@ body { background: var(--ground); color: var(--ink); }
 
 /* ---------------------------------------------------------------- cooking */
 .cook { display: grid; gap: var(--sp-4); }
+.cook-side { display: grid; gap: var(--sp-2); min-width: 0; }
 .cook .mini-disc { margin-inline: calc(-1 * var(--sp-2)); }
 .ticks li:not(.ingredient-head) { border-top: var(--bw) solid var(--hair-0); }
 .ticks li:first-child { border-top: 0; }
@@ -78,13 +93,18 @@ body { background: var(--ground); color: var(--ink); }
 .cook-needs li[data-ticked] .words { color: var(--muted); text-decoration: line-through; }
 .cook-steps { display: flex; flex-direction: column; gap: var(--sp-4); min-width: 0; }
 .cook-choice { display: flex; }
-.cook-one { scroll-margin-block: var(--sp-4) 96px; display: grid; align-content: start; gap: var(--sp-2); min-height: calc(150px * var(--text-scale)); }
+.cook-one { scroll-margin-block: var(--sp-4) 96px; display: grid; gap: var(--sp-2); }
+/* The step and its timers: "Next step" stays where it is, also when a step has none. */
+.cook-now { display: grid; align-content: start; gap: var(--sp-5); min-height: calc(150px * var(--text-scale)); }
 .cook-text { font-size: calc(var(--fs-head) * 1.35); line-height: var(--lh); font-weight: var(--fw-medium); letter-spacing: var(--track-title); text-wrap: pretty; }
 .cook-all { list-style: none; counter-reset: step; display: grid; gap: var(--sp-5); font-size: var(--fs-head); line-height: var(--lh); }
 .cook-all li { counter-increment: step; display: grid; grid-template-columns: calc(32px * var(--text-scale)) minmax(0, 1fr); }
 .cook-all li:not(:only-child)::before { content: counter(step); color: var(--muted); font-weight: var(--fw-semibold); font-variant-numeric: tabular-nums; }
 .cook-all li:only-child { display: block; }
+.cook-step { display: grid; gap: var(--sp-2); }
+.step-timers { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); font-size: var(--fs-body); }
 .cook-nav { position: sticky; bottom: 0; display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-2); padding-block: var(--sp-3) calc(var(--sp-3) + var(--bottom-inset)); background: var(--ground); }
+.cook-nav[data-one] { grid-template-columns: 1fr; }
 .cook-nav .btn { min-height: 48px; font-size: var(--fs-title); }
 
 /* ---------------------------------------------------------------- writing one down */
@@ -102,9 +122,9 @@ body { background: var(--ground); color: var(--ink); }
 .cookbook:has(.cook-nav, .sticky) { --toast-bottom: 84px; padding-bottom: 0; }
 
 /* ---------------------------------------------------------------- the week */
-.week-nav { flex: 1 1 auto; display: flex; align-items: center; gap: var(--sp-1); min-width: 0; }
+.week-nav { flex: 1 1 auto; display: flex; align-items: flex-start; gap: var(--sp-1); min-width: 0; }
 .week-nav .head-text { flex: 0 1 auto; padding-inline: var(--sp-1); }
-.day { display: grid; gap: var(--sp-1); padding-block: var(--sp-2); }
+.day { display: grid; gap: var(--sp-1); padding: var(--sp-2) var(--sp-2) var(--sp-2) var(--sp-3); }
 .day + .day { border-top: var(--bw) solid var(--hair-0); }
 .day h2 { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--sp-2); min-width: 0; }
 .day h2 .muted { font-size: var(--fs-sm); font-weight: var(--fw-regular); }
@@ -158,13 +178,15 @@ body { background: var(--ground); color: var(--ink); }
 .add-line { display: flex; gap: var(--sp-2); }
 .add-line > :first-child { flex: 1; min-width: 0; }
 .add-line > .inp { min-height: var(--hit-lg); height: auto; }
+.add-line > textarea { padding-block: var(--sp-2); line-height: var(--lh); resize: none; }
+.add-line:has(> textarea) { align-items: flex-end; }
 .groups { display: grid; gap: var(--sp-5); }
 .groups:empty { display: none; }
-.group-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 var(--sp-3); padding-bottom: var(--sp-1); border-bottom: var(--bw) solid var(--hair-0); font-size: var(--fs-sm); }
+.group-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 var(--sp-3); padding-bottom: var(--sp-15); font-size: var(--fs-sm); }
 .groups h2 { font-size: var(--fs-meta); letter-spacing: .01em; color: var(--muted); }
 .items > li + li { border-top: var(--bw) solid var(--hair-0); }
-.item { display: flex; align-items: center; gap: var(--sp-1); }
-.items .mini-check { flex: 1; min-width: 0; padding-block: var(--sp-3); }
+.item { display: flex; align-items: center; gap: var(--sp-1); padding-inline-end: var(--sp-2); }
+.items .mini-check { flex: 1; min-width: 0; padding: var(--sp-3) 0 var(--sp-3) var(--sp-3); }
 .items .mini-check > span:last-child { flex: 1; min-width: 0; }
 .item-text { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--sp-05) var(--sp-25); font-size: var(--fs-title); line-height: var(--lh-tight); }
 .item-name { font-weight: var(--fw-medium); }
@@ -175,21 +197,28 @@ body { background: var(--ground); color: var(--ink); }
 .mini-seg .to-buy { margin-inline-start: var(--sp-05); }
 .items > li[data-ticked] .item-text > :not(.item-got) { color: var(--muted); text-decoration: line-through; }
 .item-open { color: var(--muted); }
-.item-more { display: grid; gap: var(--sp-2); padding: 0 0 var(--sp-3) calc(var(--sp-4) + var(--sp-2)); color: var(--ink2); }
+.item-more { display: grid; gap: var(--sp-2); padding: 0 var(--sp-3) var(--sp-3) calc(var(--sp-3) + var(--sp-4) + var(--sp-2)); color: var(--ink2); }
 /* What a thing is for fades in once the things under it have made room (useListMotion). */
 .item-more { animation: mini-fade var(--dur-enter) var(--ease) var(--dur-fast) backwards; }
 
 @container (min-width: 420px) { .wide { display: inline; } }
 @container (min-width: 560px) {
   .dish { grid-template-columns: minmax(200px, 4fr) minmax(0, 7fr); gap: var(--sp-8); }
-  .day { grid-template-columns: 170px minmax(0, 1fr); }
+  .day { grid-template-columns: calc(170px * var(--text-scale)) minmax(0, 1fr); }
   .day h2 { flex-direction: column; gap: 0; padding-top: var(--sp-15); }
+}
+/* In a hand, the buttons for the steps keep one place at the bottom, however long the step is. */
+@media (max-width: 560px) {
+  .column:has(.cook-nav) { min-height: 100%; }
+  .column:has(.cook-nav) > .panel, .panel > .cook:has(.cook-nav) { display: flex; flex: 1; flex-direction: column; }
+  .cook-steps:has(.cook-nav) { flex: 1; }
+  .cook-nav { margin-top: auto; }
 }
 /* With room, the ingredients stay in sight beside the step. */
 @media (min-width: 860px) {
   .column:has(.cook) { max-width: 1040px; }
   .cook { grid-template-columns: minmax(240px, 3fr) minmax(0, 5fr); gap: var(--sp-10); align-items: start; }
-  .cook-one { min-height: calc(260px * var(--text-scale)); }
+  .cook-now { min-height: calc(260px * var(--text-scale)); }
   .cook-text { font-size: calc(var(--fs-head) * 1.6); }
 }
 @media (forced-colors: active) { .meal-main:focus-visible { outline-color: Highlight; } }

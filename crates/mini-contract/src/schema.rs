@@ -92,7 +92,7 @@ pub fn manifest_json_schema() -> Value {
                     "default": { "enum": crate::surfaces::view_slots() },
                     "keepAlive": { "type": "boolean" },
                     "outsideLinks": { "type": "boolean", "description": "A mini://open link clicked outside Mini may open this view. Off when absent." },
-                    "unlisted": { "type": "boolean", "description": "Not offered on its own in the command palette: a view that only makes sense opened by an app with params. It still opens through openView, intents and links. Off when absent." }
+                    "unlisted": { "type": "boolean", "description": "Not offered on its own in the command bar: a view that only makes sense opened by an app with params. It still opens through openView, intents and links. Off when absent." }
                 }
             } },
             "actions": { "type": "array", "items": {

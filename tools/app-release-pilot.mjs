@@ -123,7 +123,7 @@ async function main() {
   check("settings survived rollback", (await host("GET", "/apps/com.pilot.notes/settings")).body.sort === "title");
 
   // Refusals leave the installed app alone.
-  const reserved = stage("1.0.0");
+  stage("1.0.0");
   const man = join(pk, "d1.0.0", "manifest.json");
   const m = JSON.parse(readFileSync(man, "utf8")); m.id = "dev.mini.fake"; writeFileSync(man, JSON.stringify(m));
   mini(["app", "pack", join(pk, "d1.0.0"), "--out", join(pk, "res.minipkg")]);

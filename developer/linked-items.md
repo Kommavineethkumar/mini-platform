@@ -1,0 +1,70 @@
+# Letting people link your app's items (`linked.items`)
+
+A person can link an item of one app to items of others: a bill to its note and its event. Then "Linked items" in the view's options goes
+from one to the other, and an assistant can follow it too. Your app keeps **owning and storing** its items. Mini keeps only which two belong
+together, by your app's id and the item's key, and asks your app what the item is called each time.
+
+The apps that take part today, and what each gives, are in `docs/design/item-links.md`. The shapes and helpers are in `@mini/sdk/linked`.
+
+## 1. Give each item a key
+
+- Something only this person has: `mineKey(id)`, which is `mine:` and your own id, the one your actions give.
+- Something the team shares: the key you give to `mini.shared.show`.
+
+At most 120 characters, and the same for as long as the item lives, also while the person shares it with the team. An app that moves the item
+to the team and gives it a new id keeps the old one with it, as Chores does (`moved:`), so that an earlier link still opens.
+
+When one place holds two kinds of things, put a word in front: `s:9`, `task:9`. The plain id your actions give still finds it.
+
+## 2. Say what a key is called
+
+Declare it, and answer one action: your action namespace followed by `.linked.items.v1`, with `"sideEffect": "none"` and
+`"handler": "worker"`.
+
+```json
+"provides": [ { "id": "linked.items", "version": "1.0.0" } ]
+```
+
+```ts
+import { linkedItems, mineKey, whoAsksLinked } from "@mini/sdk/linked";
+
+async "plants.linked.items.v1"(input, ctx) {
+  const who = whoAsksLinked(ctx.actor, ctx.task);     // "person" or "assistant"; anybody else is refused here
+  const plants = (await all(ctx)).filter((p) => who === "person" || !p.private);
+  return linkedItems(input, plants.map((p) => ({ key: mineKey(p.id), title: p.name, kind: "Plant", detail: p.room })));
+}
+```
+
+The input is `{ keys }` (at most 100) or `{ query, limit? }`, and `linkedItems` answers both. Its `unattended` is true for a run that nobody
+is in; declare it, and give such a run no more than your other actions do. The output is `{ items: [{ key, title, kind, detail? }] }`:
+
+| Field | What it is |
+| --- | --- |
+| `title` | One line, at most 120 characters. |
+| `kind` | What it is, in a word: "Plant". |
+| `detail?` | A few words to tell it from another, at most 120 characters. |
+
+**Leave out** a key that is gone, and one this caller may not see. Say no more about it: Mini has the same words for both, so that nobody
+can tell them apart. Think of a shared screen: a name and a day, never an amount, an address or a line of the text.
+
+Answer within 4 seconds. Mini waits no longer.
+
+## 3. Name the item your view shows, and open one
+
+```ts
+mini.shared.linkable(open ? { key: mineKey(open.id), title: open.name } : null);
+mini.shared.onOpen((key) => {
+  const id = mineId(key);
+  if (id) openMine(id); else openShared(key);
+});
+```
+
+`linkable` offers "Linked items" to this person and tells nobody else. `onOpen` is the one you may have already for a teammate's link. When
+the item is not there, say so in one line. When the person has typed something that is not saved, keep it: open the item after they are done,
+or ask first. Never open a team's item for a `mine:` key, or the person's own for a bare one: a link can come
+from a stranger.
+
+## To link items from your own code
+
+Use `platform.items.link.v1` from an agent or a recipe that works for the person. Another app can't call it, or read what is linked. How it all
+fits together is in `docs/design/item-links.md`.

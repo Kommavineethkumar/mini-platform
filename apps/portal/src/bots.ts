@@ -86,10 +86,13 @@ export function validateBot(f: BotForm): BotErrors {
 }
 
 /**
- * The body for a save. A new bot sends the tagline and look only when set; an edit sends each only when it changed
- * (`tagline: ""` clears it, `look: null` clears the look), so an older server never sees a field it does not know.
+ * The body for a save. A new bot sends the tagline and look only when set; an edit sends each field only when it changed
+ * (`tagline: ""` clears it, `look: null` clears the look): what a teammate changed since the form was opened stays, and an older server
+ * never sees a field it does not know.
  */
-export function botInput(f: BotForm, was?: TeamBot): BotInput {
+export function botInput(f: BotForm): BotInput;
+export function botInput(f: BotForm, was: TeamBot): Partial<BotInput>;
+export function botInput(f: BotForm, was?: TeamBot): Partial<BotInput> {
   const tagline = f.tagline.trim();
   const look = f.look ? tidyLook(f.look) : null;
   const identity: Pick<BotInput, "tagline" | "look"> = was
@@ -98,11 +101,13 @@ export function botInput(f: BotForm, was?: TeamBot): BotInput {
       ...(!sameLook(look, was.look ? botFace(was) : null) ? { look } : {}),
     }
     : { ...(tagline ? { tagline } : {}), ...(look ? { look } : {}) };
-  return {
+  const rest: Omit<BotInput, "tagline" | "look"> = {
     name: f.name.trim(), role: f.role.trim(), instructions: f.instructions.trim(), defaultMode: f.mode,
     recommendedModel: f.model.trim() || null, scheduleHint: f.schedule.trim() || null,
-    allowedActions: parseList(f.actions), workspaceId: f.workspaceId || null, ...identity,
+    allowedActions: parseList(f.actions), workspaceId: f.workspaceId || null,
   };
+  const opened: Partial<BotInput> = was ? botInput(formFromBot(was)) : {};
+  return { ...Object.fromEntries(Object.entries(rest).filter(([k, v]) => !was || JSON.stringify(v) !== JSON.stringify(opened[k as keyof BotInput]))), ...identity };
 }
 
 /** The input of the agent's `agent.bot.create.v1`. Empty optional fields are left out so the agent applies its own defaults. */

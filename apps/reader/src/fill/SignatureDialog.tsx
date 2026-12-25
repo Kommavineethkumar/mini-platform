@@ -1,7 +1,7 @@
 // Fill in and sign: making a signature: drawn, typed, or taken from a picture of one on paper. It is only ever a drawn mark, and
 // says so once, here. Kept on this device only when the person turns that on.
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Button, Dialog, ErrorNote, Field, Segmented, Spinner } from "@mini/kit";
+import { Button, Dialog, ErrorNote, Field, Segmented, Spinner, useMakesRoom } from "@mini/kit";
 import { Choice } from "./Choice";
 import { SCRIPT, pictureLook, pngUrl, typedLook } from "./canvas";
 import type { FillDesk } from "./desk";
@@ -21,6 +21,9 @@ export function SignatureDialog({ desk, as, onClose }: { desk: FillDesk; as: Whi
   const what = as === "initials" ? "initials" : "signature";
   const typed = useMemo(() => (way === "type" ? typedLook(name) : null), [way, name]);
   const look = way === "draw" ? drawn(strokes) : way === "type" ? typed : picture;
+  // Another way to make one, or making a new one: what it needs comes in on the same paper, and the switch under it follows.
+  const parts = useRef<HTMLElement | null>(null);
+  useMakesRoom(parts, again ? way : "have", ":scope > :is(.sign-have, .sign-paper ~ div), :scope > .sign-paper > *");
   const now = again ? look : desk.inHand[as] ?? had ?? null;
   const read = async (file?: File | null) => {
     if (!file) return;
@@ -53,7 +56,7 @@ export function SignatureDialog({ desk, as, onClose }: { desk: FillDesk; as: Whi
         </>
       )}
       <Choice on={keep} onChange={setKeep} label="Keep it on this device" sub="So you can use it again. You can remove it here at any time." />
-      <p class="fill-note">This puts a picture of your {what} on the page. It is not a certified digital signature.</p>
+      <p ref={(el) => { parts.current = el?.parentElement ?? null; }} class="fill-note">This puts a picture of your {what} on the page. It is not a certified digital signature.</p>
     </Dialog>
   );
 }
@@ -89,7 +92,7 @@ function Pad({ strokes, onChange, what }: { strokes: Dot[][]; onChange(s: Dot[][
         {!strokes.length && !live.current && <span class="sign-hint" aria-hidden="true">Draw with your mouse, trackpad or pen</span>}
       </div>
       {/* Taken back a stroke at a time, as with a rubber: the good half of a signature is not lost with the bad. */}
-      <div class="sign-row"><Button size="sm" kind="ghost" icon="rotate-left" disabled={!strokes.length} onClick={() => onChange(strokes.slice(0, -1))}>Take back a stroke</Button><Button size="sm" kind="ghost" disabled={!strokes.length} onClick={() => onChange([])}>Start again</Button></div>
+      <div class="sign-row"><Button size="sm" kind="ghost" icon="undo" disabled={!strokes.length} onClick={() => onChange(strokes.slice(0, -1))}>Take back a stroke</Button><Button size="sm" kind="ghost" disabled={!strokes.length} onClick={() => onChange([])}>Start again</Button></div>
     </>
   );
 }

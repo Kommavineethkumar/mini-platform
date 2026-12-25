@@ -1,7 +1,7 @@
 import type { WorkerCtx } from "@mini/sdk/worker";
 import type { Actor } from "@mini/sdk/worker";
 import { addressParts, type TaskAssignee } from "@mini/types";
-import type { BoardData, Comment, FieldDef, Person, Task } from "../src/core";
+import type { BoardData, Comment, FieldDef, Milestone, Person, Task, MyTask } from "../src/core";
 
 export const ME: Person = { id: "usr_me", name: "Vinny Kumar", email: "vinny@acme.test", role: "developer" };
 export const PRIYA: Person = { id: "usr_priya", name: "Priya Raman", email: "priya@acme.test", role: "admin" };
@@ -18,7 +18,7 @@ export const fields: FieldDef[] = [
 export interface Call { method: string; path: string; body?: any }
 
 /** The slice of the portal's Team board API the worker uses, in memory, with the portal's response shapes and errors. */
-export function fakePortal(opts: { canWrite?: boolean; fields?: FieldDef[]; /** Paths that contain a key answer with that status instead. */ fails?: Record<string, number> } = {}) {
+export function fakePortal(opts: { canWrite?: boolean; fields?: FieldDef[]; milestones?: Milestone[]; /** Projects of another workspace of the same person. */ /** This person's tasks in the whole organisation. With it, the workspace's own board is no project's. */ orgTasks?: MyTask[]; elsewhere?: string[]; /** Paths that contain a key answer with that status instead. */ fails?: Record<string, number> } = {}) {
   const defs = opts.fields ?? [];
   const tasks: Task[] = [];
   const comments: Comment[] = [];
@@ -70,8 +70,9 @@ export function fakePortal(opts: { canWrite?: boolean; fields?: FieldDef[]; /** 
     const [path, query = ""] = rawPath.split("?");
     const q = new URLSearchParams(query);
     for (const [part, status] of Object.entries(opts.fails ?? {})) if (path?.includes(part)) return err(status, status === 404 ? "not_found" : "internal", "The portal says no.");
+    if (method === "GET" && opts.orgTasks && /^orgs\/[^/]+\/tasks$/.test(path ?? "")) return { status: 200, body: { tasks: opts.orgTasks } };
     if (method === "GET" && path === "me") return { status: 200, body: { user: ME } };
-    if (method === "GET" && /^workspaces\/[^/]+\/projects$/.test(path!)) return { status: 200, body: { projects: [{ id: "prj_1", name: "Apollo", status: "active" }, { id: "prj_2", name: "Borealis", status: "active" }] } };
+    if (method === "GET" && /^workspaces\/[^/]+\/projects$/.test(path)) return { status: 200, body: { projects: [{ id: "prj_1", name: "Apollo", status: "active" }, { id: "prj_2", name: "Borealis", status: "active" }] } };
     if (method === "GET" && /^orgs\/[^/]+\/collab\//.test(path ?? "")) return { status: 200, body: { v: 1, head: 1, entries: rooms.get(path ?? "") ?? {}, arrangement: {} } };
     if (method === "POST" && /^orgs\/[^/]+\/collab\/.*\/ops$/.test(path ?? "")) {
       // As mini-portal's collab service: a write is numbered, one that expected another state is turned down, and a viewer may not write.
@@ -88,7 +89,7 @@ export function fakePortal(opts: { canWrite?: boolean; fields?: FieldDef[]; /** 
       rooms.set(at, room);
       return { status: 200, body: { applied, rejected } };
     }
-    if (method === "GET" && /^(workspaces|projects)\/[^/]+\/board$/.test(path!)) {
+    if (method === "GET" && /^(workspaces|projects)\/[^/]+\/board$/.test(path)) {
       let list = tasks.slice();
       const a = q.get("assignee");
       if (a === "me") list = list.filter((t) => t.assignee === `user:${ME.id}`);
@@ -99,20 +100,22 @@ export function fakePortal(opts: { canWrite?: boolean; fields?: FieldDef[]; /** 
       if (q.get("label")) list = list.filter((t) => t.labels.some((l) => l.toLowerCase() === q.get("label")!.toLowerCase()));
       if (q.get("q")) list = list.filter((t) => `${t.title} ${t.notes}`.toLowerCase().includes(q.get("q")!.toLowerCase()));
       const data: BoardData = {
-        board: { id: "brd_x", workspace: { id: "ws_1", name: "Engineering" }, project: { id: "prj_1", name: "Mini 1.4" }, columns, fields: defs, cardFields: defs.slice(0, 2).map((d) => d.id), template: null, onboarded: true },
+        board: { id: "brd_x", workspace: opts.elsewhere?.some((id) => path === `projects/${id}/board`) ? { id: "ws_2", name: "Finance" } : { id: "ws_1", name: "Engineering" }, project: opts.orgTasks && path.startsWith("workspaces/") ? null : { id: "prj_1", name: "Mini 1.4" }, columns, fields: defs, cardFields: defs.slice(0, 2).map((d) => d.id), template: null, onboarded: true },
         tasks: list, people, can: { write: opts.canWrite !== false, delete: false, columns: false },
       };
       return { status: 200, body: data };
     }
+    if (method === "GET" && /^(workspaces|projects)\/[^/]+\/milestones$/.test(path ?? "")) return { status: 200, body: { milestones: opts.milestones ?? [] } };
     const mutating = method !== "GET";
     if (mutating && opts.canWrite === false) return err(403, "forbidden", "You don't have permission to do that here.");
-    if (method === "POST" && /^(workspaces|projects)\/[^/]+\/tasks$/.test(path!)) {
+    if (method === "POST" && /^(workspaces|projects)\/[^/]+\/tasks$/.test(path)) {
       if (!body?.title?.trim()) return err(400, "invalid_input", "A task title must be 1–200 characters.");
       const col = body.column ?? "todo";
       const t: Task = {
         id: `tsk_${++n}`, boardId: "brd_x", workspaceId: "ws_1", projectId: "prj_1", title: body.title.trim(), notes: body.notes ?? "", column: col,
         order: tasks.filter((x) => x.column === col).length, ...toAssignee(body.assignee, body.assigneeLabel), due: body.due ?? null, labels: body.labels ?? [],
         fields: {}, createdBy: { id: ME.id, name: ME.name }, via: body.via ?? null, createdAt: 1000 + n, updatedAt: 1000 + n, commentCount: 0,
+        ...(body.milestoneId ? { milestoneId: body.milestoneId } : {}), risk: body.risk ?? "low",
       };
       const bad = applyFields(t, body.fields ?? {}, true);
       if (bad) return bad;
@@ -124,12 +127,15 @@ export function fakePortal(opts: { canWrite?: boolean; fields?: FieldDef[]; /** 
       const t = tasks.find((x) => x.id === m[1]);
       if (!t) return err(404, "not_found", "Task not found.");
       if (method === "PATCH") {
-        for (const k of ["title", "notes", "column", "due", "labels"] as const) if (k in body) (t as any)[k] = body[k];
+        // As mini-portal's `check_base`: a field that is neither what the writer saw nor what they ask for was changed by a teammate.
+        for (const k of ["column", "due"] as const) if (body.base && k in body && k in body.base && t[k] !== body.base[k] && t[k] !== body[k]) return err(409, "conflict", `A teammate changed ${k}. Review the latest task before saving.`);
+        for (const k of ["title", "notes", "column", "due", "labels", "milestoneId", "risk"] as const) if (k in body) (t as any)[k] = body[k];
         if ("assignee" in body) Object.assign(t, toAssignee(body.assignee, body.assigneeLabel));
         if (body.fields) { const bad = applyFields(t, body.fields, false); if (bad) return bad; }
         t.updatedAt += 1;
         return { status: 200, body: { task: t } };
       }
+      if (method === "GET" && m[2] === "comments") return { status: 200, body: { comments: comments.filter((c) => c.taskId === t.id) } };
       if (method === "POST" && m[2] === "comments") {
         if (!body?.body?.trim()) return err(400, "invalid_input", "A comment is 1–4000 characters.");
         const c: Comment = { id: `tcm_${++n}`, taskId: t.id, author: { id: ME.id, name: ME.name }, via: body.via ?? null, body: body.body.trim(), createdAt: 5000 + n };

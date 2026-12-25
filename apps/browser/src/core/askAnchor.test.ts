@@ -4,7 +4,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { ASK_ATTR, ASK_HELD_EVENTS, ASK_HOLD_KEY, ASK_MARK_ATTR, ASK_RING_TTL_MS, ASK_VEIL_SHADOW, holdsPage, ringKeyOf, anchorLine, clearMarkScript, markClearKey, markGlyph, markKey, markPerms, markScript, readRenewed, renewScript, anchorTip, cardAt, clearScript, engineAnswered, locateScript, markLabel, markPermissions, measureScript, normaliseOrigin, permissionIcon, permissionsOfKey, readAnchor, readMeasured, tidyName } from "./askAnchor";
+import { ASK_ATTR, ASK_HELD_EVENTS, ASK_HOLD_KEY, ASK_MARK_ATTR, ASK_RING_TTL_MS, ASK_VEIL_SHADOW, holdsPage, ringKeyOf, anchorLine, clearMarkScript, markClearKey, markGlyph, markKey, markPerms, markScript, readRenewed, renewScript, anchorTip, cardAt, clearScript, engineAnswered, locateScript, markLabel, permissionName, markPermissions, measureScript, normaliseOrigin, permissionIcon, permissionsOfKey, readAnchor, readMeasured, tidyName } from "./askAnchor";
 import { runScript } from "./testScript";
 
 const run = (script: string): any => runScript(script);
@@ -274,6 +274,7 @@ describe("the rules", () => {
     expect(markPermissions(["camera+microphone", "camera", "geolocation", "notifications"])).toEqual(["camera", "microphone", "geolocation"]);
     expect(markLabel(["camera", "microphone"])).toBe("Camera and microphone allowed for this task. Site information");
     expect(markLabel(["geolocation"])).toBe("Location allowed for this task. Site information");
+    expect(["geolocation", "Geolocation", "clipboard-read", "display-capture", "idle-detection"].map(permissionName)).toEqual(["Location", "Location", "Clipboard", "Screen sharing", "Idle detection"]);
     expect(permissionIcon("camera")).toBe("eye");
     expect(permissionIcon("something-new")).toBe("shield");
     expect(permissionsOfKey("camera+microphone")).toEqual(["camera", "microphone"]);

@@ -1,4 +1,4 @@
-import type { ActionInfo, AskResult, KvStore, ModelInfo, ProviderGroup, Run, WaitResult } from "../core/types";
+import type { ActionInfo, AskResult, CallOutcome, KvStore, ModelInfo, ProviderGroup, Run, WaitResult } from "../core/types";
 
 const FALLBACK_READ_LIMIT = 8;
 const REFUSED_READS = new Set([
@@ -65,7 +65,7 @@ export function islandText(text: string, runs: Iterable<Run>): string {
   for (const r of runs) if (r.title === title) run = r;
   const steps = run?.steps ?? [];
   let last: Run["steps"][number] | undefined;
-  for (let i = steps.length - 1; i >= 0 && !last; i--) if (steps[i]!.kind === "tool") last = steps[i];
+  for (let i = steps.length - 1; i >= 0 && !last; i--) if (steps[i].kind === "tool") last = steps[i];
   if (!last) return `${title} · working`;
   return last.status === "running" ? `${title} · ${clip(last.title)}` : `${title} · deciding the next step`;
 }
@@ -103,6 +103,8 @@ export function asModels(v: unknown): ModelInfo[] {
       providerKind: typeof m.kind === "string" ? m.kind : undefined,
       contextWindow: typeof m.contextWindow === "number" ? m.contextWindow : undefined,
       default: m.default === true,
+      ...(m.local === true ? { local: true } : {}),
+      ...(m.gateway === true ? { gateway: true } : {}),
     }));
 }
 
@@ -135,6 +137,15 @@ export function requestId(v: unknown): string | undefined {
   if (typeof r === "string") return r;
   if (r && typeof r === "object" && typeof (r as { id?: unknown }).id === "string") return (r as { id: string }).id;
   return undefined;
+}
+
+const CALL_STATES = ["not_started", "running", "done", "unknown"] as const;
+/** The host's word on how a call went. Anything it did not plainly say is no word at all. */
+export function asCallOutcome(v: unknown): CallOutcome | undefined {
+  const r = (v && typeof v === "object" ? v : {}) as Record<string, unknown>;
+  const state = CALL_STATES.find((s) => s === r.state);
+  if (!state || (state === "done" && r.outcome !== "ok" && r.outcome !== "error")) return undefined;
+  return { state, ...(state === "done" ? { outcome: r.outcome as "ok" | "error" } : {}), ...(typeof r.errorCode === "string" ? { errorCode: r.errorCode.slice(0, 60) } : {}) };
 }
 
 /** What a decided question means: an answer, a cancel (deny), or nobody answered in time. */

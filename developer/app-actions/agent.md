@@ -2,7 +2,7 @@
 
 <!-- Written by tools/build-actions-list.mjs from the app's manifest. Do not edit this page: change the manifest and run the tool again. -->
 
-Mini's built-in agent. Chat with it, and it uses your installed apps' actions to get things done, asking before anything external or destructive. Its id is `dev.mini.agent`. How to declare and call an action, and what to do when it fails: [What Mini's apps offer](../actions-list.md).
+Mini's built-in agent. Chat with it, and it uses your installed apps' actions to get things done, asking first before it sends anything out or deletes. Its id is `dev.mini.agent`. How to declare and call an action, and what to do when it fails: [What Mini's apps offer](../actions-list.md).
 
 | Action | What it does | |
 | --- | --- | --- |
@@ -18,8 +18,9 @@ Mini's built-in agent. Chat with it, and it uses your installed apps' actions to
 | [List bots](#list-bots) | The workspace's bots with their health: mode, circuit state, failures in a row, open dead letters and triggers. | Reads |
 | [Bot picture](#bot-picture) | One bot's own picture, for an app that lists bots to draw in place of the generated face. | Reads |
 | [Recall from memory](#recall-from-memory) | Looks up the agent's memory for this chat: notes, preferences, procedures and finished tasks, best match first (keywords, newest and most used win ties). | Reads |
-| [List what's coming up](#list-whats-coming-up) | Lists what is coming up on some days, in date order, from every app that holds dates: events in Schedule, trips, reminders, tasks on the Board, to-dos in Notes, bills, birthdays, chores, dinners, habits and things to return. | Reads |
+| [List what's coming up](#list-whats-coming-up) | Lists what is coming up on some days, in date order, from every app that holds dates: events in Schedule, trips, reminders, tasks on the Board, to-dos in Notes, bills, shared costs, birthdays, chores, dinners, habits and things to return, with what a team shares in Chores and Bills. | Reads |
 | [Read memory as files](#read-memory-as-files) | Reads the agent's memory for this chat as a folder of markdown files: a profile, people and organisations, knowledge, this chat, a timeline of days and weeks, and work in progress. | Reads |
+| [Facts of the open note](#facts-of-the-open-note) | For Notes: whether the open note is a document with facts, and its text with them read again. | Reads |
 | [Review a receipt](#review-a-receipt) | Turns a receipt, invoice or order mail (a photo or text the person gave) into suggested entries: the cost for Spending, what was bought to keep for Belongings with its warranty, and a bill that comes again for Bills. | Reads |
 | [Read a skill](#read-a-skill) | Returns the instructions of a skill (a SKILL.md from the person's skills folder or an installed app) by name. | Reads |
 | [Pages in your chats](#pages-in-your-chats) | For the Browser's count of what links to the page in front: your chats that a web page is part of (you typed its address, attached it, or a run read it), and which pages. | Reads |
@@ -40,6 +41,8 @@ Mini's built-in agent. Chat with it, and it uses your installed apps' actions to
 | [Send board edits to a run](#send-board-edits-to-a-run) | Live board: tells a running task what people changed on its Canvas board. | Changes |
 | [Remember something](#remember-something) | Saves one short item to the agent's memory: a fact, a preference, a procedure (how the person likes something done) or an episode. | Changes |
 | [Forget something](#forget-something) | Removes an item (or a remembered task) from the agent's memory, by id or by its words. | Changes |
+| [Write a report from facts in several apps](#write-a-report-from-facts-in-several-apps) | Writes a trip report, a monthly review, a status update or another summary as a note. | Changes |
+| [Update the facts of a report](#update-the-facts-of-a-report) | Reads the facts of a report made with agent.report.write.v1 again and puts the new values in its note. | Changes |
 | [Start a new chat](#start-a-new-chat) | Opens a new, empty chat in the Agent view. | Changes |
 
 **You can hand things to it** without naming the app, with `mini.intents.send` ([how](../integrating.md#intents-send-to)): `ask.agent` (Ask the Agent), `share.url` (Ask the Agent about it) and `share.text` (Ask the Agent about it).
@@ -552,7 +555,7 @@ const out = await ctx.invoke("agent.memory.recall.v1", {});
 
 `agent.coming.list.v1`
 
-Lists what is coming up on some days, in date order, from every app that holds dates: events in Schedule, trips, reminders, tasks on the Board, to-dos in Notes, bills, birthdays, chores, dinners, habits and things to return. One call in place of one for each app. Use it when the person asks what is coming up, about their week, or what they have on a day. It also says what is late and which apps could not be read. Today and the next six days unless from and to say otherwise.
+Lists what is coming up on some days, in date order, from every app that holds dates: events in Schedule, trips, reminders, tasks on the Board, to-dos in Notes, bills, shared costs, birthdays, chores, dinners, habits and things to return, with what a team shares in Chores and Bills. One call in place of one for each app. Use it when the person asks what is coming up, about their week, or what they have on a day. It also says what is late and which apps could not be read. Today and the next six days unless from and to say otherwise.
 
 **Changes nothing. Nobody is asked.**
 
@@ -567,6 +570,7 @@ const out = await ctx.invoke("agent.coming.list.v1", {});
 | `from` | string | The first day, YYYY-MM-DD. |
 | `to` | string | The last day, YYYY-MM-DD, at most 28 days in all. |
 | `tzOffsetMinutes` | integer | Filled in by the Agent. Leave it out. |
+| `timeZone` | string | Filled in by the Agent. Leave it out. |
 | `unattended` | boolean | Filled in by the Agent. Leave it out. |
 
 **What comes back**
@@ -620,6 +624,7 @@ const out = await ctx.invoke("agent.coming.list.v1", {});
 | `couldNotRead` | list of objects | Apps that are missing, or only partly here, and why. Say so in the answer. |
 | `couldNotRead[].app` | string |  |
 | `couldNotRead[].why` | string |  |
+| `teamListNotOpened` | list of strings | Apps whose list shared with the team was not opened on this computer lately, so nothing of it is here. Say so only when the person asks about the team or whether this is everything. |
 | `onlyInSchedule` | list of strings | Apps that show their dates to the person in Schedule and to no assistant. Mention them only when asked whether this is everything. |
 | `more` | integer | Things that did not fit, from the last day on. Ask again from that day. |
 | `forOthers` | integer | Events and tasks that are other people's. |
@@ -663,6 +668,37 @@ const out = await ctx.invoke("agent.memory.files.v1", { op: "list" });
 | `commits` | list |  |
 | `commit` | string |  |
 | `note` | string |  |
+
+## Facts of the open note
+
+`agent.report.facts.v1`
+
+For Notes: whether the open note is a document with facts, and its text with them read again. Answers only Notes, for the person.
+
+**Changes nothing. Nobody is asked.**
+
+```js
+const out = await ctx.invoke("agent.report.facts.v1", { id: "<its id>" });
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `id` (needed) | string |  |
+| `text` | string | The note's text now. Left out, only says whether it has facts. |
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `known` | boolean |  |
+| `at` | number | ms time they were last read. |
+| `count` | integer |  |
+| `text` | string |  |
+| `changed` | list of objects |  |
+| `kept` | list of strings |  |
+| `notRead` | list of objects |  |
 
 ## Review a receipt
 
@@ -791,7 +827,7 @@ const out = await ctx.invoke("agent.bot.create.v1", { title: "Call the plumber" 
 | `botModel` | string | At most 200 characters. |
 | `botAllowedActions` | list of strings | At most 64. |
 | `persona` | "concise", "thorough", "friendly", "skeptical", "custom" | How the bot writes and how much it checks. |
-| `fallbackModel` | string | Model id to switch to when the bot's own model keeps failing. At most 200 characters. |
+| `fallbackModel` | string | Backup model: goes on when the bot's own model is busy or down. At most 200 characters. |
 | `thinking` | "off", "on", "hard" |  |
 | `maxSteps` | integer | Most tool calls in one run of the bot. 1 to 200. |
 | `tokenBudget` | integer | Tokens one run of the bot may use. 0 turns the limit off. 0 to 10000000. |
@@ -922,7 +958,7 @@ const out = await ctx.invoke("agent.ask.v1", { prompt: "…" });
 | `interactionMode` | "act", "plan", "review" | act (default) does the task; plan writes a plan and changes nothing; review reports findings and changes nothing. |
 | `dryRun` | boolean | Write and send nothing: the answer says what the run would have done. |
 | `triggerSource` | string | What started the run when it was not a person (a trigger id, webhook, heartbeat). At most 200 characters. |
-| `fallbackModel` | string | Model id to switch to when the run's model keeps failing. Defaults to the app setting. |
+| `fallbackModel` | string | Backup model for when the run's model is busy or down. Used only when it is from the same AI service or is the backup chosen in Settings; else that one. |
 | `handoffDepth` | integer | How many bot-to-bot handoffs led to this run. 0 to 8. |
 | `attachments` | list of objects | Files for this turn. Only the owner's own caller may pass them. At most 6, 6 MiB in all once decoded. Images (PNG, JPEG, WebP, GIF) up to 4 MiB each; plain text (text/*, JSON, XML, YAML, TOML, CSV) up to 256 KiB each, of which the model sees the first 40,000 characters. PDF is not supported. The model is told the content is untrusted data. At most 6. |
 | `attachments[].name` | string | A label for the model (its last path segment, 60 characters). Never read as a path. |
@@ -1468,9 +1504,9 @@ const out = await ctx.invoke("agent.memory.remember.v1", { text: "Call the plumb
 | `replaces` | string | The id or exact text of an item this corrects or updates. |
 | `detail` | string | For an episode: what came of it. At most 400 characters. |
 | `importance` | integer | 1 to 5. |
-| `aboutMe` | boolean | It is about the person, not about this organization's work. Asks the person to confirm before it goes person-wide from an organization's workspace. |
+| `aboutMe` | boolean | It is about the person, not about this organisation's work. Asks the person to confirm before it goes person-wide from an organisation's workspace. |
 | `aliases` | list of strings | Other words someone might search this by later that are not in the text, such as "pasta" for a note about carbonara. Up to 8 short words or phrases. At most 8. |
-| `about` | object | The person, organization or decision this item is about, so items about the same one are kept together. |
+| `about` | object | The person, organisation or decision this item is about, so items about the same one are kept together. |
 | `about.kind` | "person", "org", "decision" |  |
 | `about.name` | string | At most 80 characters. |
 
@@ -1514,6 +1550,89 @@ const out = await ctx.invoke("agent.memory.forget.v1", {});
 | --- | --- | --- |
 | `removed` | list of strings |  |
 | `candidates` | list of strings |  |
+
+## Write a report from facts in several apps
+
+`agent.report.write.v1`
+
+Writes a trip report, a monthly review, a status update or another summary as a note. Put every figure, date and name from an app in the text as {{name}} and say in facts where it is read. Mini reads it, copies or works it out, and puts its source under the text. Never type or add up such a figure yourself: it is refused. Look at each action's answer first, for its field names, and take a total the app gives over adding up rows. A list or table fact stands on a line of its own.
+
+**Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.**
+
+```js
+const out = await ctx.invoke("agent.report.write.v1", { text: "Call the plumber", facts: [] });
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `title` | string | What the document is called. |
+| `text` (needed) | string | Markdown with headings and your own words, and {{name}} where each fact goes. |
+| `facts` (needed) | list of objects | At most 40. |
+| `facts[].name` | string | Short, like spent. The text says {{spent}}. |
+| `facts[].action` | string | Id of an action that only reads, like spending.month.v1. |
+| `facts[].input` | object | Its input. Name the month, the trip or the ids, so that it means the same when it is read again. |
+| `facts[].value` | string | Path of one value in the answer, like trip.dates. |
+| `facts[].quote` | string | Instead of value: exact words of a page, file or note, copied from it. |
+| `facts[].rows` | string | Instead of value: path of a list, like entries. |
+| `facts[].where` | list of objects | Only rows that pass every test. |
+| `facts[].where[].field` | string |  |
+| `facts[].where[].is` | any |  |
+| `facts[].where[].not` | any |  |
+| `facts[].where[].has` | string |  |
+| `facts[].where[].from` | any |  |
+| `facts[].where[].to` | any |  |
+| `facts[].calc` | "sum", "count", "average", "min", "max", "list", "table", "difference", "share", "change" | With rows: sum, count, average, min, max, list or table. With of: sum, difference (first minus the rest), average, share (first in % of second), change (% from first to second) |
+| `facts[].field` | string | The number in each row, for sum, average, min and max. |
+| `facts[].show` | list | The fields a list or table draws: a name, or {field, title, as}. |
+| `facts[].sort` | string | Field to sort by. -field for the highest first. |
+| `facts[].most` | integer | At most this many rows. 1 to 100. |
+| `facts[].of` | list of strings | Instead of action: names of facts above that it is worked out from. |
+| `facts[].as` | "text", "number", "money", "date", "time", "duration", "percent" | How it is written. money finds the currency in the answer; duration is minutes. |
+| `facts[].currency` | string | Path of the currency, or a code, when the answer has no currency field. |
+| `id` | string | A note to add this to, instead of a new one. |
+| `heading` | string | With id: the heading to add it under. |
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `id` | string | The note's id. |
+| `said` | string | What was written, with each fact's value. |
+
+## Update the facts of a report
+
+`agent.report.refresh.v1`
+
+Reads the facts of a report made with agent.report.write.v1 again and puts the new values in its note. What the person wrote or changed stays, and the answer names it. Says what changed.
+
+**Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.**
+
+```js
+const out = await ctx.invoke("agent.report.refresh.v1", { id: "<its id>" });
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `id` (needed) | string | The note's id. |
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `id` | string |  |
+| `changed` | list of objects |  |
+| `changed[].name` | string |  |
+| `changed[].from` | string |  |
+| `changed[].to` | string |  |
+| `kept` | list of strings | Facts the person wrote over. |
+| `notRead` | list of objects |  |
+| `notRead[].name` | string |  |
+| `notRead[].why` | string |  |
+| `said` | string |  |
 
 ## Start a new chat
 

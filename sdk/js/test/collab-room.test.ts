@@ -142,7 +142,7 @@ describe("merge", () => {
 
   it("#10 an ifSeq mismatch is a CollabConflictError and a conflict event with mine and theirs", async () => {
     const { d, room } = await open("member", {}, { c1: { title: "theirs" } });
-    const conflicts: any[] = [];
+    const conflicts: unknown[] = [];
     room.subscribe("conflict", (e) => conflicts.push(e));
     const e = await caught(room.update("c1", { title: "mine" }, { ifSeq: 7 }));
     expect(e).toBeInstanceOf(CollabConflictError);
@@ -177,7 +177,7 @@ describe("merge", () => {
 
   it("#11 the optimistic entry is replaced by the server echo; an own-session echo emits no second change", async () => {
     const { d, room } = await open();
-    const changes: any[] = [];
+    const changes: unknown[] = [];
     room.subscribe("change", (e) => changes.push(e));
     let release!: () => void;
     d.state.gate = new Promise<void>((r) => { release = r; });
@@ -227,7 +227,7 @@ describe("merge", () => {
 describe("scope changes", () => {
   it("#12 new capabilities emit access and flip readOnly; another scope key closes the room (I4)", async () => {
     const { h, d, room } = await open("member");
-    const access: any[] = [], status: string[] = [];
+    const access: unknown[] = [], status: string[] = [];
     room.subscribe("access", (e) => access.push(e));
     room.subscribe("status", (e) => status.push(e.status));
     h.setScope(teamScope("guest"));

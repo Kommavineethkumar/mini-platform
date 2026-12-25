@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Icon } from "@mini/kit";
-import { copyText } from "./clipboard";
+import { copyText } from "@mini/kit/src/copyText";
 
 /**
  * Copy -> Copied. Both labels sit in the same grid cell, so the button never changes size and nothing around it moves; only

@@ -9,7 +9,7 @@
 // Escape or Dismiss hides the offer until the windows part. Everything is positioned inside the fixed `.shell`, above
 // the frame layer, and holds occlusion while shown so native pages step aside as they do for menus.
 import { useEffect, useLayoutEffect, useState } from "preact/hooks";
-import { Button, Icon } from "@mini/kit";
+import { Button, Icon, useLeaving } from "@mini/kit";
 import { DEFAULT_DOCK, absorb, columns, dockOf, weights, type Mode } from "../state/layout";
 import { edgeFor, magnet, otherRole, pull, type MagnetState } from "../state/magnet";
 import { occlude } from "../state/occlusion";
@@ -50,6 +50,7 @@ const areaRect = () => {
 interface Choice { peer: string; flipped: boolean; preview: boolean | null }
 
 export function MagnetOverlay() {
+  const leaving = useLeaving<HTMLDivElement>();
   const m = magnet.value;
   // Dismissed (Escape, Dismiss) is kept per peer: a changing gap or side does not bring the banner back; parting does.
   const [dismissed, setDismissed] = useState<string | null>(null);
@@ -89,7 +90,7 @@ export function MagnetOverlay() {
   const noRoom = role === "target" && !box;
   const area = showPreview ? areaRect() : null;
   return (
-    <div class="magnet" data-role={shown.role} data-merge={role}>
+    <div class="magnet" data-exit-host="" data-role={shown.role} data-merge={role}>
       <div class="magnet-edge" data-side={shown.side} aria-hidden="true" style={{ "--pull": String(0.35 + 0.65 * pull(shown.gap)) }} />
       {area && (
         <div class="magnet-preview-host" aria-live="polite" style={{ left: `${area.left}px`, top: `${area.top}px`, width: `${area.width}px`, height: `${area.height}px` }}>
@@ -108,7 +109,7 @@ export function MagnetOverlay() {
           ) : <span class="magnet-preview none" data-kind="none" style={{ left: "30%", right: "30%", top: "45%", height: "32px" }}>No room for {shown.peerTitle} here</span>}
         </div>
       )}
-      <div class="magnet-banner" data-side={shown.side} role="status" aria-live="polite">
+      <div ref={leaving} class="magnet-banner" data-side={shown.side} role="status" aria-live="polite">
         <Icon name="columns" size={14} />
         <span class="magnet-label">{noRoom ? `No room for ${shown.peerTitle} here` : role === "source" ? `Merge into ${shown.peerTitle}` : `Merge ${shown.peerTitle} here`}</span>
         <Button size="sm" kind="primary" disabled={busy || noRoom} onClick={merge}>Merge</Button>

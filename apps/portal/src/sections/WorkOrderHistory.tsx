@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Dialog, Pill } from "@mini/kit";
+import { Failed } from "../kitx";
 import { mini, toPortalError } from "../host";
 import { getAccount, withFreshPortalReads, compareRecommendations, checkRecommendationEvidence, previewRecommendationSummary, publishRecommendationSummary, readPublishedRecommendationSummary, saveRecommendationDecision, fixtureDispatchControls, workOrderHistory, type RecommendationChoice,
   type ProviderSummaryPreview, type RecommendationComparison, type RecommendationDecision, type RecommendationRef, type WorkOrderSummary, type WorkOrderTimelineEvent, type WorkOrderFixtureDispatch, type WorkOrderDeliveryRevision, type DeliveryDecision } from "../portal";
@@ -115,7 +116,7 @@ export function WorkOrderHistory({ account, workspace, workspaceName, person, on
     </> : <div ref={listBody}>
       <h3 tabIndex={-1} ref={listHeading}>Work order list</h3>
       {!list.result && <p role="status">Loading work orders…</p>}
-      {list.result?.error && <><p role="alert">{list.result.error}</p><Button onClick={list.reload}>Retry work orders</Button></>}
+      {list.result?.error && <Failed error={list.result.error}><Button onClick={list.reload}>Retry work orders</Button></Failed>}
       {list.result?.data && <>
         {new Set(list.result.data.sent.map(order => order.to.id)).size > 1 &&
           <span ref={compareLauncher}><Button size="sm" onClick={() => {
@@ -199,7 +200,7 @@ function RevisionPicker({ account, order, label, value, change }: {
 }) {
   const { result, reload } = useScopedRead(account, order.id, () => workOrderHistory.open(account, order.id), "Report versions are unavailable.");
   if (!result) return <p role="status">Loading {label.toLowerCase()} options…</p>;
-  if (result.error) return <p role="alert">{result.error} <Button size="sm" onClick={reload}>Retry {label.toLowerCase()}</Button></p>;
+  if (result.error) return <Failed error={result.error}><Button size="sm" onClick={reload}>Retry {label.toLowerCase()}</Button></Failed>;
   const revisions = submittedRevisions(result.data?.events ?? []);
   if (!revisions.length) return <p>No submitted versions appear in the retained timeline.</p>;
   return <label style={{ display: "block", margin: "var(--sp-2) 0" }}>{label}{" "}
@@ -215,7 +216,7 @@ function ComparisonView({ account, left, right }: { account: string; left: Recom
   const { result, reload } = useScopedRead(account, key, () => compareRecommendations(account, left, right),
     "Comparison unavailable. You may no longer review both reports, or this Portal may not support comparisons.", true);
   if (!result) return <p role="status">Loading comparison…</p>;
-  if (result.error) return <p role="alert">{result.error} <Button size="sm" onClick={reload}>Retry comparison</Button></p>;
+  if (result.error) return <Failed error={result.error}><Button size="sm" onClick={reload}>Retry comparison</Button></Failed>;
   const comparison = result.data;
   if (!comparison) return null;
   const labels = { same_text: "Same wording", different_text: "Different wording", left_only: "First report only", right_only: "Second report only" };
@@ -260,7 +261,7 @@ function CheckedComparisonEvidence({ account, left, right, binding, beforePublic
   };
   return <>
     {!result && <p role="status">Checking cited grant availability…</p>}
-    {result?.error && <p role="alert">{result.missingRoute ? "This Portal does not support this evidence check." : result.error}</p>}
+    {result?.error && <Failed error={result.missingRoute ? "This Portal does not support this evidence check." : result.error} />}
     {result?.data && <div role="status">
       <p>{beforePublication ? "Selected provider’s report" : "First report"}: {label[result.data.left.status]}</p>
       <p>{beforePublication ? "Other report" : "Second report"}: {label[result.data.right.status]}</p>
@@ -446,7 +447,7 @@ function ProviderSummary({ account, target, other, decision }: {
   return <section aria-label="Provider summary preview">
     <h4>{target.order.to.name} · Version {target.revision}</h4>
     {!result && <p role="status">Loading provider summary…</p>}
-    {result?.error && <p role="alert">{result.error} <Button size="sm" onClick={reload}>Retry preview</Button></p>}
+    {result?.error && <Failed error={result.error}><Button size="sm" onClick={reload}>Retry preview</Button></Failed>}
     {preview?.kind === "published" ? <p role="status">Published to {target.order.to.name} · {fmtTime(preview.publishedAt)}</p>
       : preview?.kind === "different_review" ? <p role="status">A different comparison already has a published summary for this version.</p>
       : preview && stage !== "needs_check" && stage !== "checking" && stage !== "saving" && <p class="muted">Not shared</p>}
@@ -511,7 +512,7 @@ function TestDispatch({ account, order, receiving, viewer, dispatch, onRecorded 
     <p role="status">{FIXTURE_DISPATCH_LABEL[dispatch.state]}</p>
     {dispatch.state === "finished" && <>
       {!result && <p role="status">Checking for a shared test result…</p>}
-      {result?.error && <p role="alert">{result.error} <Button size="sm" onClick={reload}>Refresh test result</Button></p>}
+      {result?.error && <Failed error={result.error}><Button size="sm" onClick={reload}>Refresh test result</Button></Failed>}
       {shared === null && <p>No checked test result has been shared.</p>}
       {shared && <p>Shared test result: sum {shared.sum}. Checked against the built-in test. Test completed {fmtTime(shared.observedAt)}.</p>}
     </>}
@@ -568,7 +569,7 @@ function Timeline({ account, order, receiving, viewer }: { account: string; orde
       <p role="status">This Portal version does not show the shared timeline or later verification. You can still open the last saved delivery.</p>
       <Button size="sm" disabled={savedDeliveryOpen} onClick={() => openSavedDelivery(true)}>Open saved delivery</Button>
       {savedDeliveryOpen && <SavedDelivery key={JSON.stringify([account, order.id])} account={account} orderId={order.id} />}
-    </> : <><p role="alert">{result.error}</p><Button onClick={reload}>Retry timeline</Button></>)}
+    </> : <Failed error={result.error}><Button onClick={reload}>Retry timeline</Button></Failed>)}
     {incoming && <AssignmentIncoming key={JSON.stringify([account,incoming.id,incoming.nomineeId])} account={account}
       offer={incoming} allowDismiss={timeline?.canDismissAssignmentOffers === true} />}
     {outgoing && <AssignmentIncoming key={JSON.stringify([account,outgoing.id,outgoing.proposedBy])} account={account} offer={outgoing}
@@ -666,7 +667,7 @@ function SavedDelivery({ account, orderId }: { account: string; orderId: string 
   const report = result?.data;
   return <section aria-label="Saved delivery">
     {!result && <p role="status">Opening saved delivery…</p>}
-    {result?.error && <><p role="alert">{result.error}</p><Button size="sm" onClick={reload}>Retry saved delivery</Button></>}
+    {result?.error && <Failed error={result.error}><Button size="sm" onClick={reload}>Retry saved delivery</Button></Failed>}
     {report === null && <p>No delivery report has been saved for this work order.</p>}
     {report && <>
       <h4>{report.title} · version {report.number}</h4>
@@ -699,7 +700,7 @@ function ExactDeliveryRevision({ account, orderId, number }: { account: string; 
   }, [checking, result, data]);
   return <section aria-label="Opened delivery report">
     {!result && <p role="status">Opening delivery version…</p>}
-    {result?.error && <><p role="alert">{result.error}</p><Button size="sm" onClick={refresh}>Retry report</Button></>}
+    {result?.error && <Failed error={result.error}><Button size="sm" onClick={refresh}>Retry report</Button></Failed>}
     {data === null && <p>This Portal version does not open individual delivery versions.</p>}
     {r && data && <>
       <h4>{r.artifact.title} · version {r.number}</h4>
@@ -828,7 +829,7 @@ function WorkOrderEvidenceLifecycle({ account, orderId }: { account: string; ord
   return <section aria-label="Evidence retention">
     <h4>Evidence retention</h4>
     {!result && <p role="status">Checking evidence retention…</p>}
-    {result?.error && <p role="alert">{result.error}</p>}
+    {result?.error && <Failed error={result.error} />}
     {result?.data === null && <p>This Portal version does not show evidence retention. Ask an admin to update Portal.</p>}
     {rows && (rows.length ? <>
       <p>Portal keeps the grant record and read count. It cannot recall past reads or track copies made elsewhere.</p>
@@ -875,7 +876,7 @@ function ReceivedSummary({ account, orderId, revision }: { account: string; orde
     () => readPublishedRecommendationSummary(account, orderId, revision),
     "Summary unavailable. This Portal may not support published summaries, or you may no longer have access.");
   if (!result) return <p role="status">Loading published summary…</p>;
-  if (result.error) return <p role="alert">{result.error} <Button size="sm" onClick={reload}>Retry summary</Button></p>;
+  if (result.error) return <Failed error={result.error}><Button size="sm" onClick={reload}>Retry summary</Button></Failed>;
   const summary = result.data;
   return <>
     {summary ? <>

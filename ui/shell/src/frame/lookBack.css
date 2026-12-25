@@ -1,0 +1,61 @@
+/* A look back: the dialog (frame/LookBackDialog.tsx) and "Look back" on Home (frame/HomeLookBacks.tsx). */
+.look-form { display: flex; flex-direction: column; gap: var(--sp-4); }
+.look-lists { display: flex; flex-direction: column; gap: var(--sp-4); min-width: 0; }
+.look-lists:focus { outline: none; }
+.look-line { margin: 0; color: var(--muted); font-size: var(--fs-sm); line-height: var(--lh); }
+.look-about { display: flex; flex-direction: column; gap: var(--sp-2); }
+/* Always there, so that it is read out when it fills; empty it takes no room. */
+.look-there:empty { margin-top: calc(-1 * var(--sp-2)); }
+.look-ideas { display: flex; flex-wrap: wrap; gap: var(--sp-15); }
+.look-ideas .btn { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.look-aside { margin-inline-end: auto; }
+
+/* What was finished and decided, while somebody writes. */
+.look-was, .look-was section { display: flex; flex-direction: column; gap: var(--sp-1); min-width: 0; }
+.look-was { gap: var(--sp-3); }
+.look-was h3 { margin: 0; color: var(--muted); font-size: var(--fs-sm); font-weight: var(--fw-medium); line-height: var(--lh); }
+.look-was h3:focus { outline: none; }
+.look-was h3:focus-visible { outline: var(--bw-strong) solid var(--focus-ring); outline-offset: var(--sp-05); border-radius: var(--r-sm); }
+.look-was ul { margin: 0; padding: 0; list-style: none; }
+.look-was li { line-height: var(--lh); overflow-wrap: anywhere; }
+.look-last > svg, .look-last > .btn { flex: none; }
+.look-was section > .btn { align-self: flex-start; margin-inline-start: calc(var(--sp-2) * -1); }
+
+.look-last { display: flex; align-items: center; gap: var(--sp-2); margin: 0; padding: var(--sp-2) var(--sp-3); border-radius: var(--r-md); background: var(--wash); font-size: var(--fs-sm); }
+.look-last > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+/* What others wrote waits until this person has written, or wants to read it. */
+.look-first { display: flex; flex-direction: column; align-items: center; gap: var(--sp-3); padding: var(--sp-6) var(--sp-4); border-radius: var(--r-lg); background: var(--wash); text-align: center; }
+.look-first > p { max-width: 38ch; margin: 0; line-height: 1.45; }
+.look-faces { display: flex; }
+.look-faces > * + * { margin-inline-start: calc(var(--sp-15) * -1); }
+
+/* Three questions side by side, one under the other where there is no room. */
+.look-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: var(--sp-3); align-items: start; }
+.look-col { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; padding: var(--sp-3); border-radius: var(--r-lg); background: var(--wash); }
+.look-col > h3, .look-sec > h3 { margin: 0; font-size: var(--fs-body); font-weight: var(--fw-semibold); line-height: 1.4; }
+.look-col > h3 > span { margin-inline-start: var(--sp-15); color: var(--muted); font-weight: var(--fw-medium); font-variant-numeric: tabular-nums; }
+.look-col > ul { display: flex; flex-direction: column; gap: var(--sp-2); margin: 0; padding: 0; list-style: none; }
+.look-note { display: flex; flex-direction: column; gap: var(--sp-15); padding: var(--sp-25) var(--sp-3) var(--sp-15); border-radius: var(--r-md); background: var(--raised); box-shadow: var(--home-edge, 0 0 0 1px var(--hair2)); overflow-wrap: anywhere; }
+.look-note > p { margin: 0; line-height: 1.45; }
+.look-by { display: flex; align-items: center; gap: var(--sp-15); min-height: var(--hit-sm); color: var(--muted); font-size: var(--fs-sm); }
+.look-who { flex: 1; min-width: 0; }
+.look-made { display: inline-flex; margin-inline-start: var(--sp-15); vertical-align: -2px; }
+.look-by > .btn { flex: none; }
+.look-by > .btn:last-child { margin-inline-end: calc(var(--sp-15) * -1); }
+.look-too { font-variant-numeric: tabular-nums; }
+.look-too > span:not(.sr-only) { margin-inline-start: var(--sp-1); }
+.look-too[aria-pressed="true"] { color: var(--ink); font-weight: var(--fw-semibold); background: var(--fill2); }
+:is(.look-note, .look-sec > h3):focus { outline: none; }
+:is(.look-note, .look-sec > h3):focus-visible { outline: var(--bw-strong) solid var(--focus-ring); outline-offset: var(--sp-05); border-radius: var(--r-sm); }
+
+.look-sec { display: flex; flex-direction: column; gap: var(--sp-1); margin: 0; }
+.look-sec > .btn { align-self: flex-start; margin-inline-start: calc(var(--sp-2) * -1); }
+.look-rows { margin-inline: calc(var(--sp-3) * -1); }
+.look-rows [data-done] .mini-lr { color: var(--muted); }
+.look-acts { display: flex; flex-wrap: wrap; gap: var(--sp-15); margin-inline-start: calc(var(--sp-2) * -1); }
+
+.look-told { display: flex; align-items: center; gap: var(--sp-2); }
+.look-told > .home-row { flex: 1; min-width: 0; }
+.look-told > .btn { flex: none; }
+@media (forced-colors: active) { .look-col, .look-note, .look-last, .look-first { border: var(--bw) solid CanvasText; } }
+@media (max-width: 760px) { .look-cols { grid-template-columns: minmax(0, 1fr); } }

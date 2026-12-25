@@ -3,7 +3,7 @@
 // it is about, and comes at most once an hour, so one bad hour is one notice and not ten. Pure.
 import { cut, hostName } from "./page";
 import { lasting } from "./health";
-import { DAY, HOUR, MINUTE, type Problem, type ProblemCode, type Watch } from "./types";
+import { DAY, HOUR, MINUTE, tellsPerson, type Problem, type ProblemCode, type Watch } from "./types";
 
 /** What the one button does, on a press. open: the page in a tab. pick: the same, to pick the part again. follow: watch the page the address leads to. address: change the watch's address. again: check now. settings: the Browser's permissions. model: Settings, Models. */
 export type Fix = "open" | "pick" | "follow" | "address" | "again" | "settings" | "model";
@@ -36,13 +36,15 @@ const WORDS: Record<ProblemCode, Words> = {
   refused: ["{site} does not let Mini in", "The site does not let Mini read this page in the background.", LOOK, "open"],
   human_check: ["{site} checks that you are a person", "The site shows a check before the page. Mini never answers those.", LOOK, "open"],
   slow_down: ["{site} asked Mini to wait", "The site asked to be checked less often.", "You don’t need to do anything. Mini waits as long as it asked."],
-  sign_in: ["{site} asks for a sign-in", "This page needs a sign-in, and Mini checks pages without yours.", LOOK, "open"],
+  sign_in: ["{site} asks for a sign-in", "This page needs a sign-in, and Mini checks pages without yours.", "Open it and choose Watch this page there, to use your sign-in.", "open"],
   not_a_page: ["This is a file, not a page", "This address is a file, not a page.", "Open it to look for yourself, or watch the page that links to it.", "open"],
   too_large: ["This page is too large to check", "The page is too large to check.", LOOK, "open"],
   empty: ["The page came back empty", "The page came back without any words on it.", "Mini keeps trying. Open the page to see if it works for you.", "open"],
   looks_wrong: ["Much of the page is missing", "The page came back with much less on it than usual.", "Mini keeps trying. Open the page to see if it works for you.", "open"],
   part_gone: ["The part you watch is not on the page", "The page opens, but the part you picked is not there, or Mini can’t tell which it is.", "Open the page and pick the part again.", "pick"],
+  table_gone: ["The table is not on the page", "The page opens, but the table that Mini keeps up to date is not there.", "Open the page to see what became of it. If it looks different now, set the table up again from there.", "open"],
   not_public: ["This page is not on the public web", "This address is not on the public web.", "Mini checks only public pages by itself. Open this one to look for yourself.", "open"],
+  never_kept: ["This page leads to a site Mini never keeps", "The page is on a site whose pages Mini never keeps, or leads to one.", LOOK, "open"],
   blocked: ["Your organisation does not allow this page", "Your organisation’s rules do not let Mini open this page.", "If you need it, ask your organisation."],
   not_allowed: ["Mini may not open pages by itself", "The Browser is not allowed to read web pages in the background.", "Allow it in the Browser’s permissions, and checks go on.", "settings"],
   mini_error: ["Mini could not read the page", "Something went wrong in Mini while it read the page.", "Mini keeps trying. Open the page to look for yourself.", "open"],
@@ -50,6 +52,7 @@ const WORDS: Record<ProblemCode, Words> = {
   no_price: ["Mini can’t tell which price it is", "Mini doesn’t find the price, or finds more than one that could be it.", LOOK, "open"],
   no_stock: ["Mini can’t tell if it can be bought", "The page doesn’t say whether it can be bought.", LOOK, "open"],
   other_money: ["{site} shows another currency", "The shop shows its price in another currency now, so Mini can’t compare it.", LOOK, "open"],
+  no_posts: ["Mini finds no posts here", "Mini finds no list of posts on this page, and no feed.", "Mini keeps trying. Open the page to see where its posts are now.", "open"],
   model_failed: ["Your AI service did not answer", "Your AI service did not answer.", KEEPS, "again"],
 };
 /** One sentence for a person, and for an agent that tells them. */
@@ -80,9 +83,10 @@ const clock = (at: number, now: number): string => {
 export const overdue = (w: Pick<Watch, "every" | "updatedAt" | "lastOkAt">, now: number): boolean => now - Math.max(w.lastOkAt ?? 0, w.updatedAt) > (2 * w.every + 15) * MINUTE;
 
 /** Why a check that is due has to wait (core/backgroundLimits.ts `Hold`). */
-export type Waits = "paused" | "saving" | "memory" | "open" | "data" | "busy";
+export type Waits = "paused" | "offline" | "saving" | "memory" | "open" | "data" | "busy";
 const WAITS: Record<Waits, string> = {
   paused: "Background work is paused.",
+  offline: "Checks go on when this computer is online again.",
   saving: "Checks wait while the computer saves its battery.",
   memory: "Checks wait until the computer has more free memory.",
   open: "Another page is being checked first.",
@@ -117,7 +121,7 @@ const REMIND = 7 * DAY;
 export function worthNotice(w: Watch, now: number): boolean {
   const p = w.problem;
   // Without a connection no page can be reached, and the person sees that for themselves.
-  if (!p || p.code === "no_connection" || w.status !== "on" || w.tell === "quiet") return false;
+  if (!p || p.code === "no_connection" || w.status !== "on" || !tellsPerson(w)) return false;
   const stays = lasting(p.code), sure = stays ? p.code === "blocked" || p.n >= 2 : w.fails >= 3 && now - p.first >= patience(w.every);
   if (!sure) return false;
   const n = w.noticed;
@@ -132,6 +136,7 @@ export function troubleNotice(watches: readonly Watch[]): string {
   const first = watches[0];
   if (!first?.problem) return "";
   const name = (w: Watch, max: number) => `“${cut((w.title || hostName(w.url)).replace(/[“”]/g, '"'), max)}”`;
-  if (watches.length === 1) { const t = troubleOf(first.problem, first.url); return `Mini can’t check ${first.part ? `“${cut(first.part.name.replace(/[“”]/g, '"'), 40)}” on ${name(first, 40)}` : name(first, 60)}. ${t.title}.`; }
+  const part = (first.part ?? first.table)?.name.replace(/[“”]/g, '"');
+  if (watches.length === 1) { const t = troubleOf(first.problem, first.url); return `Mini can’t check ${part !== undefined ? `“${cut(part, 40)}” on ${name(first, 40)}` : name(first, 60)}. ${t.title}.`; }
   return `Mini can’t check ${watches.length} pages you watch: ${watches.slice(0, 3).map((w) => name(w, 30)).join(", ")}${watches.length > 3 ? " and more" : ""}.`;
 }

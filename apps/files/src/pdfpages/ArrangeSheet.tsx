@@ -1,10 +1,11 @@
 // Arrange PDF pages (Labs): every page as a real little page, in order. Pick, drag, turn and leave out, then one button.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Banner, Button, EmptyPanel, Field, formatShortcut, Icon, IconButton, ProgressLine, Segmented, Sheet } from "@mini/kit";
+import { AskLeave, Banner, Button, EmptyPanel, Field, formatShortcut, Icon, IconButton, ProgressLine, Segmented, Sheet } from "@mini/kit";
 import { api, explain } from "../api";
 import { MoreMenu, type MoreRow } from "../MoreMenu";
+import { useSwapped } from "../motion";
 import { PackMade, type PackFrom } from "../papers/PackMade";
-import { Card, usePageDrag } from "../papers/PageCard";
+import { Card, LeftOut, useLeftOut, usePageDrag } from "../papers/PageCard";
 import { fileNameOf, nameProblem, pagesWord, type Item } from "../papers/plan";
 import { noteMade } from "../story/note";
 import { ChooseFile } from "../shelf/ChooseFile";
@@ -87,7 +88,9 @@ export function ArrangeSheet({ start, run, onMade, onClose, onUndo, onOpen }: {
     if (inHand.current) setDeck({ ...deck, pages: next }); else act({ ...deck, pages: next }, "");
     inHand.current = true;
   });
-  const held = drag.held;
+  const held = drag.held, outShown = cut ? [] : deck.out.slice(0, 60), leftOut = useLeftOut(outShown.map((page) => page.id));
+  // What stands over the pages: their files, what to do with the picked ones, or where to cut.
+  useSwapped(list, cut ? "cut" : chosen.length ? "picked" : "files", ".pdfp-bar");
   useEffect(() => { if (held) return; if (inHand.current) setSaid("Moved"); inHand.current = false; }, [held]);
   const move = (id: string, by: 1 | -1) => {
     const ids = together(id), next = step(pages, ids, by);
@@ -237,17 +240,15 @@ export function ArrangeSheet({ start, run, onMade, onClose, onUndo, onOpen }: {
     <span>{saving.stopping ? "Stopping…" : saving.of ? `Saving ${saving.at} of ${saving.of}…` : "Saving…"}</span>
     <Button disabled={saving.stopping} onClick={halt}>Stop</Button>
     <ProgressLine value={saving.share} label="Saving" color="var(--ink2)" />
-  </div> : leaving ? <div class="pdfp-leave" role="alertdialog" aria-label="Close without saving?">
-    <span>Close without saving? The files stay as they were.</span>
-    <Button kind="primary" onClick={() => setLeaving(false)}>Keep arranging</Button>
-    <Button onClick={onClose}>Close</Button>
+  </div> : leaving ? <div class="pdfp-leave">
+    <AskLeave question="Close without saving? The files stay as they were." stay="Keep arranging" leave="Close without saving" onStay={() => setLeaving(false)} onLeave={onClose} />
   </div> : <div class="papers-foot">
     <Field label={cut ? "Name of the folder" : "Name"} value={name} onInput={setTyped} onEnter={() => void save()} error={wrong} trailing={cut ? undefined : <span class="papers-ending" aria-hidden="true">.pdf</span>} />
     <Button kind="primary" disabled={!!opening || !pages.length || same || !!wrong || (!!cut && parts.length < 2)} onClick={() => void save()}>{cut ? `Save ${filesWord(parts.length)}` : sources.length > 1 ? `Save as one PDF, ${pagesWord(pages.length)}` : `Save a new PDF, ${pagesWord(pages.length)}`}</Button>
   </div>;
 
   return <><Sheet title={cut ? "Split into separate files" : "Arrange pages"} sub={cut ? "Each new PDF goes into one new folder. Your files stay as they are." : "Nothing leaves this device, and your files stay as they are."} width={760} scrim onClose={close} footer={footer}>
-    <span class="sr-only" role="status">{said || (opening ? `Opening ${opening.name}` : saving ? "Saving" : "")}</span>
+    <span class="sr-only" role="status">{said || (opening ? `Opening ${opening.name}` : saving ? "Saving" : pages.length ? `${pagesWord(pages.length)} ready` : "")}</span>
     {trouble && <Banner tone="danger" role="alert" dismissLabel="Dismiss message" onDismiss={() => setTrouble("")}>{trouble}</Banner>}
     {!trouble && cantGo.length > 0 && !quiet.has("not in") && <Banner tone="warn" dismissLabel="Dismiss message" onDismiss={() => setQuiet(new Set([...quiet, "not in"]))}>{cantGo.slice(0, 3).join(" ")}{cantGo.length > 3 && ` And ${cantGo.length - 3} more.`}</Banner>}
     {bar}
@@ -272,14 +273,13 @@ export function ArrangeSheet({ start, run, onMade, onClose, onUndo, onOpen }: {
           </>} />;
       })}
     </ul>
-    {pages.length > 0 && <p class="papers-hint">{cut === "marks" ? "Press each page a new file should start with." : cut ? "" : `Press a page to pick it, or twice to read it.${pages.length > 1 ? " Drag pages to change their order." : ""}`}</p>}
+    {pages.length > 0 && <p class="papers-hint">{cut === "marks" ? "Press each page a new file should start with." : cut ? "" : `Press a page to pick it, or twice to read it.${pages.length > 1 ? " Drag pages to change their order, or press Shift and an arrow key." : ""}`}</p>}
     {notes.length > 0 && <ul class="pdfp-notes">{notes.map((note) => <li key={note}><Icon name="info" size={13} /><span>{note}</span></li>)}</ul>}
-    {deck.out.length > 0 && !cut && <section class="papers-out" aria-label="Left out">
-      <h3>Left out<span>Press a page to put it back.</span></h3>
-      <ul>{deck.out.slice(0, 60).map((page) => { const look = table.looks.get(lookKey(page)), of = sourceOf(page); return <li key={page.id}><button type="button" class="papers-add" disabled={still} title={of?.name} aria-label={`Put page ${page.at + 1} of ${stemOf(of?.name ?? "")} back`} onClick={() => { act(putBack(deck, page.id), "Put back"); focusOn.current = page.id; setNear(page.id); }}>
-        {look ? <img src={look.url} alt="" draggable={false} /> : <Icon name="doc" size={18} />}<span><Icon name="plus" size={12} /></span></button></li>; })}</ul>
-      {deck.out.length > 60 && <p class="papers-hint">{`And ${deck.out.length - 60} more. Undo brings them back.`}</p>}
-    </section>}
+    <LeftOut motion={leftOut} label="Left out" title="Left out" says="Press a page to put it back." some={outShown.length > 0}>
+      {outShown.map((page) => { const look = table.looks.get(lookKey(page)), of = sourceOf(page); return <li key={page.id} data-flip-key={page.id}><button type="button" class="papers-add" disabled={still} title={of?.name} aria-label={`Put page ${page.at + 1} of ${stemOf(of?.name ?? "")} back`} onClick={() => { act(putBack(deck, page.id), "Put back"); focusOn.current = page.id; setNear(page.id); }}>
+        {look ? <img src={look.url} alt="" draggable={false} /> : <Icon name="doc" size={18} />}<span><Icon name="plus" size={12} /></span></button></li>; })}
+    </LeftOut>
+    {deck.out.length > 60 && !cut && <p class="papers-hint">{`And ${deck.out.length - 60} more. Undo brings them back.`}</p>}
   </Sheet>
   {adding && <ChooseFile title="Add a PDF or a picture" sub="Its pages go to the end. The file stays as it is." start={start.folder} only={canGoIn} onClose={() => setAdding(false)} onPick={(path) => { setAdding(false); table.add([{ path, name: path.slice(path.lastIndexOf("/") + 1), kind: "file", size: 0 }]); }} />}</>;
 }

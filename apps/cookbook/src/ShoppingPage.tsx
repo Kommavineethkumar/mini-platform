@@ -13,6 +13,9 @@ import { youGet } from "./shared";
 import { counted } from "./sentences";
 import type { ListOut } from "./worker";
 
+/** As much as the worker reads at once (worker.ts), and how many pasted lines are in sight before the box scrolls. */
+const TYPED_MAX = 4000, LINES_SHOWN = 8;
+
 /** The list with one thing ticked or not, before the worker has answered. */
 export function withTick(list: ListOut, id: string, ticked: boolean): ListOut {
   const by = ticked ? 1 : -1;
@@ -33,7 +36,7 @@ const takeText = (free: number, open: number): string => (free === open ? "I’l
 export function ShoppingPage({ shop, desk, more, top, empty, basics }: { shop: ShopList; desk: Desk; more?: MoreItem[]; /** Between the heading and the line to type on. */ top?: ComponentChildren; empty: ComponentChildren; /** Whether this is the list the basics are left out of. */ basics?: boolean }) {
   const { list, mayWrite } = shop;
   const [text, setText] = useState(""), [open, setOpen] = useState<string | null>(null), [dialog, setDialog] = useState<ItemOut | "basics" | null>(null), [said, setSaid] = useState("");
-  const box = useRef<HTMLDivElement>(null), entry = useRef<HTMLInputElement>(null), next = useRef<string | null>(null);
+  const box = useRef<HTMLDivElement>(null), entry = useRef<HTMLInputElement & HTMLTextAreaElement>(null), next = useRef<string | null>(null);
   const items = list.groups.flatMap((g) => g.items), yours = items.filter((i) => i.mine).length;
   // One stop for Tab in the whole list: the arrow keys go from thing to thing.
   const [at, setAt] = useState<string | null>(null), stop = items.some((i) => i.id === at) ? at : items[0]?.id;
@@ -50,6 +53,19 @@ export function ShoppingPage({ shop, desk, more, top, empty, basics }: { shop: S
     if (await run(() => shop.add(text))) setText((now) => (now === text ? "" : now));
     entry.current?.focus();
   }
+  /** A list copied from elsewhere keeps its lines, in a box that shows them: in the one-line box they would run together as one thing. */
+  function paste(e: ClipboardEvent): void {
+    const el = entry.current, lines = (e.clipboardData?.getData("text/plain") ?? "").split(/\r\n?|\n/).map((l) => l.trim()).filter(Boolean);
+    if (!el || lines.length < 2) return;
+    e.preventDefault();
+    const start = el.selectionStart ?? text.length, all = `${text.slice(0, start)}${lines.join("\n")}${text.slice(el.selectionEnd ?? start)}`;
+    if (all.length > TYPED_MAX) { desk.fail(new Error("That is too much to add at once. Paste a shorter list.")); return; }
+    setText(all);
+  }
+  const several = text.includes("\n");
+  // The other box takes the place of the one that had the keyboard.
+  const wasSeveral = useRef(several);
+  useLayoutEffect(() => { if (wasSeveral.current !== several) { const el = entry.current; el?.focus(); el?.setSelectionRange(text.length, text.length); } wasSeveral.current = several; }, [several]);
   async function tick(i: ItemOut, ticked: boolean): Promise<void> {
     // A ticked thing goes to the end of its group. The focus stays in place, on the one that is next to look for.
     const group = list.groups.find((g) => g.items.some((x) => x.id === i.id))?.items ?? [], here = group.findIndex((x) => x.id === i.id);
@@ -60,7 +76,12 @@ export function ShoppingPage({ shop, desk, more, top, empty, basics }: { shop: S
     try { setSaid(await shop.tick(i.id, ticked)); } catch (e) { desk.fail(e); }
     await desk.refresh();
   }
-  const remove = (i: ItemOut): Promise<boolean> => run(() => shop.remove({ ids: [i.id] }));
+  /** The focus goes to the thing beside it, or to the entry when it was the only one. */
+  async function remove(i: ItemOut): Promise<void> {
+    const here = items.findIndex((x) => x.id === i.id);
+    next.current = (items[here + 1] ?? items[here - 1])?.id ?? null;
+    if (await run(() => shop.remove({ ids: [i.id] })) && items.length === 1) entry.current?.focus();
+  }
   const get = (what: readonly ItemOut[], on: boolean): void => { if (shop.get) { const { get: say } = shop; void run(() => say(what.map((i) => i.id), on)); } };
   /** For a whole group: what nobody said they get, or else what the person said, to leave it to others. One button, so that the focus stays. */
   const groupGet = (g: ListOut["groups"][number]) => {
@@ -74,7 +95,7 @@ export function ShoppingPage({ shop, desk, more, top, empty, basics }: { shop: S
   function onKeyDown(e: KeyboardEvent): void {
     const id = (e.target as HTMLElement).closest<HTMLElement>("[data-item]")?.dataset.item, here = items.findIndex((i) => i.id === id), item = items[here];
     if (!item || e.altKey || e.ctrlKey || e.metaKey || (e.target as HTMLElement).closest(".item-more")) return;
-    if (e.key === "Delete" && mayWrite) { e.preventDefault(); next.current = (items[here + 1] ?? items[here - 1])?.id ?? null; void remove(item); return; }
+    if (e.key === "Delete" && mayWrite) { e.preventDefault(); void remove(item); return; }
     const to = items[e.key === "ArrowDown" ? here + 1 : e.key === "ArrowUp" ? here - 1 : e.key === "Home" ? 0 : e.key === "End" ? items.length - 1 : -1];
     if (to) { e.preventDefault(); setAt(to.id); boxOf(to.id)?.focus(); }
   }
@@ -91,14 +112,17 @@ export function ShoppingPage({ shop, desk, more, top, empty, basics }: { shop: S
       <header class="head">
         <div class="head-text">
           <h1>{items.length ? toBuyText(list.left) : "Shopping list"}</h1>
-          {(list.ticked > 0 || yours > 0) && <p class="muted">{[youGet(yours, list.left), list.ticked ? `${list.ticked} ticked` : ""].filter(Boolean).join(", ")}{mayWrite && list.ticked > 0 && <LinkButton onClick={() => clear({ ticked: true })}>Clear ticked</LinkButton>}</p>}
+          {/* There from the start: the first tick must not push the list down under the pointer. */}
+          {(list.ticked > 0 || yours > 0 || (list.left > 0 && mayWrite)) && <p class="muted ticks-line">{[youGet(yours, list.left), list.ticked ? `${list.ticked} ticked` : ""].filter(Boolean).join(", ") || "Tick what you have."}{mayWrite && list.ticked > 0 && <LinkButton onClick={() => clear({ ticked: true })}>Clear ticked</LinkButton>}</p>}
         </div>
-        {list.left > 0 && <Button icon="copy" onClick={() => void copy()}>Copy list</Button>}
-        {menu.length > 0 && <More label="More" items={menu} />}
+        {(list.left > 0 || menu.length > 0) && <span class="top-acts">{list.left > 0 && <Button icon="copy" onClick={() => void copy()}>Copy list</Button>}
+          {menu.length > 0 && <More label="More" items={menu} />}</span>}
       </header>
       {top}
       {mayWrite && <form class="add-line" onSubmit={(e) => { e.preventDefault(); void add(); }}>
-        <input ref={entry} class="inp" type="text" autocomplete="off" enterkeyhint="done" maxLength={400} aria-label="Add something to buy" placeholder="Add something, like 2 onions" value={text} onInput={(e) => setText(e.currentTarget.value)} />
+        {several ? <textarea ref={entry} class="inp" rows={Math.min(LINES_SHOWN, text.split("\n").length)} enterkeyhint="done" maxLength={TYPED_MAX} aria-label="Add something to buy" value={text} onInput={(e) => setText(e.currentTarget.value)} onPaste={paste}
+          onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing && !e.repeat) { e.preventDefault(); void add(); } }} />
+        : <input ref={entry} class="inp" type="text" autocomplete="off" enterkeyhint="done" maxLength={400} aria-label="Add something to buy" placeholder="Add something, like 2 onions" value={text} onInput={(e) => setText(e.currentTarget.value)} onPaste={paste} />}
         <Button kind="primary" type="submit">Add</Button>
       </form>}
       {!items.length && empty}

@@ -1,7 +1,7 @@
 // The admin's board settings: fields, columns and card fields, with a live preview of a card. Saved at the level the admin picks.
 import { useMemo, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
-import { Button, Checkbox, Dialog, EmptyPanel, ErrorNote, Icon, IconButton, MenuItem, MenuSep, NumberField, Pill, Popover, Select, Sheet, useListMotion } from "@mini/kit";
+import { AskLeave, Button, Checkbox, Dialog, EmptyPanel, ErrorNote, Icon, IconButton, MenuItem, MenuSep, NumberField, Pill, Popover, Select, Sheet, useListMotion } from "@mini/kit";
 import { FIELD_TYPES, NEW_ID, OPTION_COLORS, cardFieldDefs, cleanSetup, colorHue, explain, fieldTypeIcon, fieldTypeLabel, moveEntry, sampleValue, setupProblems, slugId, templateName, visibleFields } from "./core";
 import type { BoardData, Column, FieldDef, FieldOption, FieldType, SettingsLevel } from "./core";
 import type { BoardApi } from "./portal";
@@ -122,6 +122,8 @@ export function BoardSettings({ api, data, today, onClose, onSaved }: { api: Boa
     setRowMenu((m) => m?.kind === kind && m.id === id ? null : { kind, id, x: Math.max(8, r.right - 220), y: r.bottom + 4 });
   };
   const closeRowMenu = () => setRowMenu(null);
+  const [placed, setPlaced] = useState("");
+  const sayPlace = (name: string, place: number, of: number) => setPlaced(`${name} is ${place} of ${of} now.`);
   // Remove takes the row's own menu button with it: the keyboard goes to the next row's.
   const focusAfter = useFocusAfter();
   const rowLists = { column: useRef<HTMLUListElement>(null), field: useRef<HTMLUListElement>(null) };
@@ -180,7 +182,7 @@ export function BoardSettings({ api, data, today, onClose, onSaved }: { api: Boa
   const setColumn = (id: string, name: string) => setColumns((cs) => cs.map((c) => (c.id === id ? { ...c, name } : c)));
   const addColumn = () => setColumns((cs) => [...cs, { id: slugId("New column", cs.map((c) => c.id), "column"), name: "" }]);
   const removeField = (i: number) => {
-    const gone = fields[i]!;
+    const gone = fields[i];
     setFields((fs) => fs.filter((_, k) => k !== i));
     setCardFields((c) => c.filter((id) => id !== gone.id));
   };
@@ -194,7 +196,8 @@ export function BoardSettings({ api, data, today, onClose, onSaved }: { api: Boa
         title="Board settings"
         sub={<>This board uses {SOURCE_WORDS[board.sources?.fields ?? "default"] ?? "its setup"}.{board.template ? ` Last template: ${templateName(board.template)}.` : ""}</>}
         footer={discard ? (
-          <><span class="grow muted" role="alert">Discard your changes?</span><Button onClick={() => { if (discardReview.current === discard) setDiscard(); }}>Keep editing</Button><Button kind="danger" onClick={() => { if (discardReview.current === discard) leave(); }}>Discard</Button></>
+          <AskLeave question="Discard your changes?" stay="Keep editing" leave="Discard"
+            onStay={() => { if (discardReview.current === discard) setDiscard(); }} onLeave={() => { if (discardReview.current === discard) leave(); }} />
         ) : (
           <>
             {can.levels?.org && <Button kind="ghost" icon="layers" onClick={() => setSaveTpl(true)} disabled={dirty}>Save as template</Button>}
@@ -216,7 +219,7 @@ export function BoardSettings({ api, data, today, onClose, onSaved }: { api: Boa
                 ? <Select<SettingsLevel | ""> ariaLabel="Save changes for" value={levelAllowed ? level : ""}
                     onChange={value => { if (value) setLevel(value); }} disabled={!choices.length}
                     options={levelAllowed ? choices : [{ value: "", label: "Choose where to save" }, ...choices]} width={250} />
-                : <span class="muted">Saves for {choices[0]?.label}</span>}
+                : null}
             </div>
             {hiddenReviewDraft && <p class="hint" role="status">{choices.some(choice => choice.value === "project")
               ? "Return to the project to review its unsaved workflow changes before saving here."
@@ -254,7 +257,7 @@ export function BoardSettings({ api, data, today, onClose, onSaved }: { api: Boa
           <section class="bs-sec">
             <div class="bs-title"><h3 class="bs-h">Fields</h3><span class="muted">{fields.length} of 30</span><span class="grow" /><Button size="sm" icon="plus" onClick={() => setEditing({ index: -1, def: { id: "", name: "", type: "text" } })} disabled={fields.length >= 30}>Add field</Button></div>
             <div class="muted">Title, status, assignee and due date are always there. These come on top, and each task keeps its own values.</div>
-            {fields.length === 0 && <EmptyPanel size="inline" icon={null} class="tb-flush" title="No custom fields yet." />}
+            {fields.length === 0 && <EmptyPanel size="inline" icon={null} class="tb-flush" title="No custom fields yet" />}
             <ul ref={fieldList} class="bs-list">
               {fields.map((f, i) => (
                 <li key={f.id} data-flip-key={f.id} class={f.hidden ? "off" : ""}>
@@ -274,7 +277,8 @@ export function BoardSettings({ api, data, today, onClose, onSaved }: { api: Boa
 
           <section class="bs-sec">
             <div class="bs-title"><h3 class="bs-h">Shown on cards</h3></div>
-            <div class="bs-card-pick">
+            {/* biome-ignore lint/a11y/useSemanticElements: the title above already names it on the page */}
+            <div class="bs-card-pick" role="group" aria-label="Shown on cards">
               {[0, 1].map((slot) => (
                 <Select<string> key={slot} label={slot === 0 ? "First" : "Second"} value={cardFields[slot] ?? ""} width={200}
                   onChange={(v) => setCardFields((c) => { const next = c.slice(0, 2); next[slot] = v; return next.filter(Boolean).filter((x, k, a) => a.indexOf(x) === k); })}
@@ -323,6 +327,8 @@ export function BoardSettings({ api, data, today, onClose, onSaved }: { api: Boa
           {problems.length > 0 && <ul class="bs-problems" role="alert">{problems.map((p) => <li key={p}>{p}</li>)}</ul>}
           <ErrorNote error={error} />
         </fieldset>
+        {/* Move up and Move down give the keyboard back to the row's button, and where the row went was not said. */}
+        <span class="sr-only" role="status">{placed}</span>
         {rowMenu && (() => {
           if (rowMenu.kind === "field") {
             const i = fields.findIndex((f) => f.id === rowMenu.id);
@@ -330,8 +336,8 @@ export function BoardSettings({ api, data, today, onClose, onSaved }: { api: Boa
             if (!f) return null;
             return (
               <Popover x={rowMenu.x} y={rowMenu.y} width={220} label={`${f.name || "Field"} actions`} onClose={closeRowMenu}>
-                <MenuItem icon="up" disabled={saving || i === 0} onClick={() => { closeRowMenu(); setFields((fs) => moveEntry(fs, i, -1)); }}>Move up</MenuItem>
-                <MenuItem icon="down" disabled={saving || i === fields.length - 1} onClick={() => { closeRowMenu(); setFields((fs) => moveEntry(fs, i, 1)); }}>Move down</MenuItem>
+                <MenuItem icon="up" disabled={saving || i === 0} onClick={() => { closeRowMenu(); setFields((fs) => moveEntry(fs, i, -1)); sayPlace(f.name || "Field", i, fields.length); }}>Move up</MenuItem>
+                <MenuItem icon="down" disabled={saving || i === fields.length - 1} onClick={() => { closeRowMenu(); setFields((fs) => moveEntry(fs, i, 1)); sayPlace(f.name || "Field", i + 2, fields.length); }}>Move down</MenuItem>
                 <MenuItem icon={f.hidden ? "eye" : "eyeoff"} disabled={saving}
                   onClick={() => { closeRowMenu(); setFields((fs) => fs.map((x, k) => (k === i ? { ...x, hidden: !x.hidden } : x))); }}>{f.hidden ? "Show again" : "Hide on cards and sheet"}</MenuItem>
                 <MenuSep />
@@ -345,10 +351,10 @@ export function BoardSettings({ api, data, today, onClose, onSaved }: { api: Boa
           const n = tasksIn(c.id);
           return (
             <Popover x={rowMenu.x} y={rowMenu.y} width={220} label={`${c.name || "Column"} actions`} onClose={closeRowMenu}>
-              <MenuItem icon="up" disabled={saving || i === 0} onClick={() => { closeRowMenu(); setColumns((cs) => moveEntry(cs, i, -1)); }}>Move up</MenuItem>
-              <MenuItem icon="down" disabled={saving || i === columns.length - 1} onClick={() => { closeRowMenu(); setColumns((cs) => moveEntry(cs, i, 1)); }}>Move down</MenuItem>
+              <MenuItem icon="up" disabled={saving || i === 0} onClick={() => { closeRowMenu(); setColumns((cs) => moveEntry(cs, i, -1)); sayPlace(c.name || "Column", i, columns.length); }}>Move up</MenuItem>
+              <MenuItem icon="down" disabled={saving || i === columns.length - 1} onClick={() => { closeRowMenu(); setColumns((cs) => moveEntry(cs, i, 1)); sayPlace(c.name || "Column", i + 2, columns.length); }}>Move down</MenuItem>
               <MenuSep />
-              <MenuItem icon="trash" danger disabled={saving || columns.length <= 1 || n > 0} sub={n > 0 ? `Move the ${n} tasks out first` : undefined}
+              <MenuItem icon="trash" danger disabled={saving || columns.length <= 1 || n > 0} sub={n > 0 ? n === 1 ? "Move its task out first" : `Move its ${n} tasks out first` : undefined}
                 onClick={() => { closeRowMenu(); setColumns((cs) => cs.filter((_, k) => k !== i)); focusRow("column", i); }}>Remove column</MenuItem>
             </Popover>
           );
@@ -413,7 +419,7 @@ function FieldEditor({ def, isNew, others, onCancel, onDone }: { def: FieldDef; 
   const optionList = useRef<HTMLUListElement>(null);
   useListMotion(optionList, hasOptions ? options.map((o) => o.id) : []);
   const setOption = (i: number, p: Partial<FieldOption>) => set({ options: options.map((o, k) => (k === i ? { ...o, ...p } : o)) });
-  const addOption = () => set({ options: [...options, { id: `${NEW_ID}${options.length}_${Date.now() % 100000}`, label: "", color: OPTION_COLORS[(options.length % (OPTION_COLORS.length - 1)) + 1]!.id }] });
+  const addOption = () => set({ options: [...options, { id: `${NEW_ID}${options.length}_${Date.now() % 100000}`, label: "", color: OPTION_COLORS[(options.length % (OPTION_COLORS.length - 1)) + 1].id }] });
   const validate = (field: FieldDef) => {
     const name = field.name.trim();
     const folded = name.toLowerCase();
@@ -453,7 +459,7 @@ function FieldEditor({ def, isNew, others, onCancel, onDone }: { def: FieldDef; 
       <div>
         <label class="lbl" for="fe-name">Name</label>
         <input id="fe-name" class="inp" value={d.name} maxLength={40} ref={focusOnMount} placeholder="e.g. Priority" aria-invalid={!!nameError} aria-describedby={nameError ? "fe-name-bad" : undefined} {...textEvents(name => set({ name }))} />
-        {nameError && <div id="fe-name-bad" class="hint err">{nameError}</div>}
+        {nameError && <div id="fe-name-bad" class="hint err" role="alert">{nameError}</div>}
       </div>
       <div>
         <div class="lbl" id="fe-type-l">Type</div>
@@ -520,7 +526,7 @@ function FieldEditor({ def, isNew, others, onCancel, onDone }: { def: FieldDef; 
         <Checkbox checked={!!d.hidden} onChange={(v) => set({ hidden: v })} label="Hidden" sub="Not shown on the board or in tasks. Values are kept." />
       </details>
       {d.hidden && d.required && <Pill kind="warn" icon="warn">A hidden field is not asked for, even when required.</Pill>}
-      {dismissHint && <p class="muted" role="status">Choose {isNew ? "Add field" : "Done"} to keep these field edits or Cancel to discard them.</p>}
+      {dismissHint && <p class="muted" role="alert">Choose {isNew ? "Add field" : "Done"} to keep these field edits or Cancel to discard them.</p>}
     </Dialog>
   );
 }

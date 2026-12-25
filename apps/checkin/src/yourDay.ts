@@ -6,6 +6,7 @@
 // there, its notes or its link. An event Schedule gives out as busy only is left out and not counted anywhere, and in a team
 // workspace so is every event only the person can see, whatever they let Schedule tell. In the person's own workspace, where a
 // check-in stays on this device, those are named. Every answer is checked before it is used.
+import { homeWeek } from "@mini/types/region";
 import type { Candidate } from "./core";
 import { dateWords, dayString, dayWords, localDay } from "./days";
 
@@ -26,14 +27,7 @@ const midnight = (at: number, days = 0): number => { const d = new Date(at); ret
 export const lookFrom = (since: number, now: number): number => Math.min(now, Math.max(since, midnight(now, -BACK_DAYS)));
 
 /** The days off where the person is, 1 for Monday to 7 for Sunday. */
-function daysOff(): number[] {
-  try {
-    const locale = new Intl.Locale(new Intl.DateTimeFormat().resolvedOptions().locale) as Intl.Locale & { weekInfo?: { weekend?: number[] }; getWeekInfo?(): { weekend?: number[] } };
-    const off = (locale.getWeekInfo?.() ?? locale.weekInfo)?.weekend;
-    if (Array.isArray(off) && off.length < 7) return off;
-  } catch { /* an engine without it: Saturday and Sunday */ }
-  return [6, 7];
-}
+const daysOff = (): number[] => homeWeek().off;
 /** The start of the next day that is not a day off. */
 export function nextWorkingDay(now: number, off: readonly number[] = daysOff()): number {
   let day = midnight(now, 1);

@@ -44,11 +44,11 @@ describe("denialWords", () => {
   });
 
   it("masks a labelled routing number in an organisation's own sentence", () => {
-    const d: Denial = { kind: "policy", policy: "agent.highRisk", said: "Your organization does not allow payments to routing 021000021" };
+    const d: Denial = { kind: "policy", policy: "agent.highRisk", said: "Your organisation does not allow payments to routing 021000021" };
     const w = denialWords(d, { orgId: "o1", orgNameOf: () => "Acme" });
-    expect(w.happened).toBe("Your organization does not allow payments to routing •••••• 021. This is Acme’s policy for Agent, high-risk actions.");
+    expect(w.happened).toBe("Your organisation does not allow payments to routing •••••• 021. This is Acme’s policy for Agent, high-risk actions.");
     expect(w.details).toBe("Policy: agent.highRisk");
-    expect(d.said).toBe("Your organization does not allow payments to routing 021000021");
+    expect(d.said).toBe("Your organisation does not allow payments to routing 021000021");
   });
 
   it("masks a card number in the place of an organisation's rule, and opens the rule by its id", () => {

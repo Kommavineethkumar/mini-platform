@@ -21,24 +21,24 @@ export function diffLines(before: string, after: string): LineRow[] {
   let tail = 0;
   while (tail < a.length - head && tail < b.length - head && a[a.length - 1 - tail] === b[b.length - 1 - tail]) tail++;
   const rows: LineRow[] = [];
-  for (let i = 0; i < head; i++) rows.push({ kind: "ctx", a: i + 1, b: i + 1, text: a[i]! });
+  for (let i = 0; i < head; i++) rows.push({ kind: "ctx", a: i + 1, b: i + 1, text: a[i] });
 
   const n = a.length - head - tail, m = b.length - head - tail;
   let i = 0, j = 0;
-  const del = () => { rows.push({ kind: "del", a: head + i + 1, text: a[head + i]! }); i++; };
-  const add = () => { rows.push({ kind: "add", b: head + j + 1, text: b[head + j]! }); j++; };
+  const del = () => { rows.push({ kind: "del", a: head + i + 1, text: a[head + i] }); i++; };
+  const add = () => { rows.push({ kind: "add", b: head + j + 1, text: b[head + j] }); j++; };
   if (n * m > MAX_CELLS) { while (i < n) del(); while (j < m) add(); }
   else {
     // Longest common subsequence, filled from the end so the walk below goes forward. n*m is bounded, so the shorter side is under 2,000 lines and fits 16 bits.
     const w = m + 1, t = new Uint16Array((n + 1) * w);
-    for (let x = n - 1; x >= 0; x--) for (let y = m - 1; y >= 0; y--) t[x * w + y] = a[head + x] === b[head + y] ? t[(x + 1) * w + y + 1]! + 1 : Math.max(t[(x + 1) * w + y]!, t[x * w + y + 1]!);
+    for (let x = n - 1; x >= 0; x--) for (let y = m - 1; y >= 0; y--) t[x * w + y] = a[head + x] === b[head + y] ? t[(x + 1) * w + y + 1] + 1 : Math.max(t[(x + 1) * w + y], t[x * w + y + 1]);
     while (i < n || j < m) {
-      if (i < n && j < m && a[head + i] === b[head + j]) { rows.push({ kind: "ctx", a: head + i + 1, b: head + j + 1, text: a[head + i]! }); i++; j++; }
-      else if (i < n && (j === m || t[(i + 1) * w + j]! >= t[i * w + j + 1]!)) del(); // removals before additions, as in a patch
+      if (i < n && j < m && a[head + i] === b[head + j]) { rows.push({ kind: "ctx", a: head + i + 1, b: head + j + 1, text: a[head + i] }); i++; j++; }
+      else if (i < n && (j === m || t[(i + 1) * w + j] >= t[i * w + j + 1])) del(); // removals before additions, as in a patch
       else add();
     }
   }
-  for (let k = tail; k > 0; k--) rows.push({ kind: "ctx", a: a.length - k + 1, b: b.length - k + 1, text: a[a.length - k]! });
+  for (let k = tail; k > 0; k--) rows.push({ kind: "ctx", a: a.length - k + 1, b: b.length - k + 1, text: a[a.length - k] });
   return rows;
 }
 
@@ -60,7 +60,7 @@ export function collapse(rows: LineRow[], context = 3): DiffRow[] {
   if (!any) return [];
   const out: DiffRow[] = [];
   for (let i = 0; i < rows.length; i++) {
-    if (keep[i]) { out.push(rows[i]!); continue; }
+    if (keep[i]) { out.push(rows[i]); continue; }
     let k = i;
     while (k < rows.length && !keep[k]) k++;
     out.push({ kind: "gap", count: k - i });
@@ -78,7 +78,7 @@ export function changedParts(rows: readonly DiffRow[]): Map<number, [number, num
   const out = new Map<number, [number, number]>();
   const word = /[\p{L}\p{N}_]/u;
   for (let i = 0; i < rows.length; i++) {
-    if (rows[i]!.kind !== "del") continue;
+    if (rows[i].kind !== "del") continue;
     let mid = i;
     while (rows[mid]?.kind === "del") mid++;
     let end = mid;
@@ -92,8 +92,8 @@ export function changedParts(rows: readonly DiffRow[]): Map<number, [number, num
       const shared = a.slice(0, head).trim().length + a.slice(a.length - tail).trim().length;
       if (a === b || shared * 3 < Math.max(a.trim().length, b.trim().length)) continue;
       // Back to the start of a word and on to its end, so a mark never begins inside one.
-      while (head > 0 && word.test(a[head - 1]!) && (word.test(a[head] ?? "") || word.test(b[head] ?? ""))) head--;
-      while (tail > 0 && word.test(a[a.length - tail]!) && (word.test(a[a.length - tail - 1] ?? "") || word.test(b[b.length - tail - 1] ?? ""))) tail--;
+      while (head > 0 && word.test(a[head - 1]) && (word.test(a[head] ?? "") || word.test(b[head] ?? ""))) head--;
+      while (tail > 0 && word.test(a[a.length - tail]) && (word.test(a[a.length - tail - 1] ?? "") || word.test(b[b.length - tail - 1] ?? ""))) tail--;
       if (a.length - tail > head) out.set(i + k, [head, a.length - tail]);
       if (b.length - tail > head) out.set(mid + k, [head, b.length - tail]);
     }

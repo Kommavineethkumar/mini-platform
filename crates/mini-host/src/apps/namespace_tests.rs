@@ -64,7 +64,7 @@ fn plant(state: &HostState, id: &str, publisher: &str, source: &str, scope: Scop
     let app = InstalledApp {
         id: id.into(),
         version: parsed.manifest.version.clone(),
-        manifest: parsed.manifest,
+        manifest: parsed.manifest.into(),
         scope,
         enabled,
         required: false,

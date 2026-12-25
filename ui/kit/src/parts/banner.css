@@ -19,19 +19,19 @@
 /* In a narrow pane, or with larger text, the buttons go under the words instead of leaving them a column three words wide. */
 .mini-banner[data-controls] { flex-wrap: wrap; row-gap: 0; }
 .mini-banner[data-controls] > .mini-banner-text { flex: 1 1 50%; }
-.mini-banner[data-controls] > .mini-banner-actions { margin-inline-start: auto; }
 /* With a button too, the cross keeps the end of the first line: a narrow pane sent it to a line of its own, at the start. */
 .mini-banner:has(> .mini-banner-actions):has(> .mini-banner-dismiss) { position: relative; padding-inline-end: calc(var(--icon-hit) + var(--sp-25) + var(--sp-2)); }
-.mini-banner > .mini-banner-actions + .mini-banner-dismiss { position: absolute; inset-block-start: var(--sp-1); inset-inline-end: var(--sp-3); }
 .mini-banner-title { display: block; font-weight: var(--fw-semibold); color: var(--ink); text-wrap: balance; }
-.mini-banner-title + .mini-banner-body { margin-top: var(--sp-05); }
 .mini-banner-body { color: var(--ink2); }
+.mini-banner-title + .mini-banner-body { margin-top: var(--sp-05); }
 .mini-banner-body > :first-child { margin-top: 0; }
 .mini-banner-body > :last-child { margin-bottom: 0; }
 .mini-banner-body ul, .mini-banner-body ol { padding-inline-start: var(--sp-5); }
 
 .mini-banner-actions { flex: none; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--sp-15); max-width: 50%; }
+.mini-banner[data-controls] > .mini-banner-actions { margin-inline-start: auto; }
 .mini-banner-dismiss { flex: none; display: flex; margin-inline-end: calc(-1 * var(--sp-1)); }
+.mini-banner > .mini-banner-actions + .mini-banner-dismiss { position: absolute; inset-block-start: var(--sp-1); inset-inline-end: var(--sp-3); }
 
 /* Tones: wash behind, the tone's ink on the glyph. The glyph is the tone's non-colour signal, so it needs 3:1 on the wash
    (WCAG 1.4.11); only the -ink shades are tuned for that, and pulled further under Liquid Glass (tokens.css). */

@@ -8,7 +8,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { AgentStore, K } from "../src/core/store";
 import { Controller } from "../src/ui/controller";
 import type { RecoveredDraft } from "../src/ui/uiState";
-import { UNSENT_KEY, UnsentStore } from "../src/ui/unsent";
+import { UNSENT_KEY, type UnsentStore } from "../src/ui/unsent";
 
 type Cas = { key: string; expected: { present: boolean; value?: unknown }; replacement: { present: boolean; value?: unknown } };
 

@@ -4,15 +4,16 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("@mini/sdk", () => ({ mini: { context: { workspace: "local:one" } } }));
+const place = vi.hoisted(() => ({ canWrite: true }));
+vi.mock("@mini/sdk", () => ({ mini: { context: { workspace: "local:one" }, collab: { teamScope: () => ({ capabilities: place }) } } }));
 import { BacklogView } from "../src/BacklogView";
-import { categories, type Row } from "../src/core";
+import { categories, type Row, USUAL_CATEGORY } from "../src/core";
 
 const host = document.body.appendChild(document.createElement("div"));
 const noop = () => {};
 const ship: Row = { id: "b1", title: "Ship", minutes: 30, energy: "Low", category: categories[0], status: "open" };
 function view(props: { backlog?: Row[]; category?: string; act?: (action: string, input: object) => Promise<boolean>; setPromotion?: (row: Row | null) => void } = {}) {
-  return <BacklogView backlog={props.backlog ?? []} act={props.act ?? (async () => true)} category={props.category ?? categories[0]} setCategory={noop}
+  return <BacklogView backlog={props.backlog ?? []} act={props.act ?? (async () => true)} category={props.category ?? USUAL_CATEGORY} setCategory={noop}
     energy="Medium" setEnergy={noop} expectedOutput="" setExpected={noop} setIntention={noop} setTab={noop} setPromotion={props.setPromotion ?? noop} />;
 }
 const labelled = (text: string) => [...host.querySelectorAll("label")].find(l => l.textContent?.startsWith(text));
@@ -31,14 +32,14 @@ describe("Capital Backlog, decluttered", () => {
     await act(() => render(view(), host));
     expect(labelled("Length")).toBeUndefined();
     expect(group("Energy filter")).toBeUndefined();
-    expect(host.textContent).toContain("Nothing in your backlog yet.");
+    expect(host.textContent).toContain("Nothing in your backlog yet");
     // One thing needs no filter; from two on they are there.
     await act(() => render(view({ backlog: [ship] }), host));
     expect(labelled("Length")).toBeUndefined();
     await act(() => render(view({ backlog: [ship, { ...ship, id: "two" }] }), host));
     expect(labelled("Length")?.closest(".filters")).toBeTruthy();
     expect(group("Energy filter")?.closest(".filters")).toBeTruthy();
-    expect(host.textContent).not.toContain("Nothing in your backlog yet.");
+    expect(host.textContent).not.toContain("Nothing in your backlog yet");
   });
 
   it("keeps the filters while one hides every row, and says nothing matches", async () => {
@@ -58,6 +59,16 @@ describe("Capital Backlog, decluttered", () => {
     await openMore();
     expect(menuItem("Mark complete")).toBeDefined();
     expect(menuItem("Share to Board…")).toBeDefined();
+  });
+
+  it("does not offer Share to Board… to somebody who may only look at the team's Board", async () => {
+    place.canWrite = false;
+    try {
+      await act(() => render(view({ backlog: [ship] }), host));
+      await openMore();
+      expect(menuItem("Edit")).toBeDefined();
+      expect(menuItem("Share to Board…")).toBeUndefined();
+    } finally { place.canWrite = true; }
   });
 
   it("completes the item from the menu", async () => {

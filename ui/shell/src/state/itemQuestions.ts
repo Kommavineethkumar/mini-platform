@@ -8,7 +8,8 @@ import { HostError, explain } from "../api/client";
 import { parseCoreDoc, readCoreRoom, roomClosed, writeCoreRoom, type CoreOp } from "./coreRooms";
 import { eventIn } from "./itemDiscussions";
 import { afterRead, missedOps, patchEntries, startedOver } from "./itemDiscussionsLogic";
-import { QUESTION_SUBJECT, askId, askValue, askedElsewhere, decidedLine, endedOf, goneOps, isEndedAsk, lookQuestion, openQuestionWords, parsePickSlot, parseQuestion, pickId, pickValue, questionBody, tallyOf, tidyOps, waiting, winnerOf, type Question, type Slot } from "./itemQuestionLogic";
+import { LOOKS_GOOD, QUESTION_SUBJECT, askId, askValue, askedElsewhere, decidedLine, endedOf, goneOps, isEndedAsk, isLook, lateOps, lookQuestion, openQuestionWords, parsePickSlot, parseQuestion, pickId, pickValue, questionBody, tallyOf, tidyOps, waiting, winnerOf, type Question, type Slot } from "./itemQuestionLogic";
+import { itemMoment } from "./sharedItems";
 import { lastLook, lookOf, type Look } from "./itemLook";
 import { lookUp, newClientId, sendWords, type Said, type Thread } from "./itemThread";
 import { wireBody, withLinks, type PickedLink } from "./itemThreadLogic";
@@ -177,12 +178,18 @@ export function pick(t: Thread, m: Message, to: readonly number[]): Promise<stri
         const want = wanted.get(m.id);
         if (!want) return null;
         if (!(await write(scope, [{ op: "set", id: pickId(m.id, me), value: pickValue(m, want) }]))) return NO_ANSWER;
-        if (wanted.get(m.id) === want) return null;
+        if (wanted.get(m.id) === want) { said(t, m, want); return null; }
       }
     } catch (e) { return whyNot(e); } finally { sending.delete(m.id); wanted.delete(m.id); setMaking(m.id, null); }
   })();
   sending.set(m.id, run);
   return run;
+}
+
+/** A look was answered: a team's rules may go on from it. */
+function said(t: Thread, m: Message, to: readonly number[]): void {
+  const q = parseQuestion(m);
+  if (q && isLook(m, q)) itemMoment(t.item, to.length ? { m: q.answers[to[0]] === LOOKS_GOOD ? "good" : "changes" } : null);
 }
 
 /** Close a question this person asked, as it stands on the Portal now. Null when done, else why not. */
@@ -201,6 +208,16 @@ export async function closeQuestion(t: Thread, m: Message, q: Question): Promise
 /** Closed by mistake: open again, with what people had picked, until the time it had. */
 export async function reopenQuestion(t: Thread, m: Message, until?: number): Promise<string | null> {
   try { return (await write(t.item.scope, [{ op: "set", id: askId(m.id), value: askValue(m, undefined, until && until > Date.now() ? until : undefined) }])) ? null : NO_ANSWER; } catch (e) { return whyNot(e); }
+}
+/** Another end for a question of one's own, or none. One that is over is open again, with the answers that counted. */
+export async function moveEnd(t: Thread, m: Message, q: Question, until?: number): Promise<string | null> {
+  const scope = t.item.scope;
+  try {
+    await readAgain(scope);
+    const r = picks.peek();
+    if (r?.status !== "ready" || r.scope.key !== scope.key) return NO_ANSWER;
+    return (await write(scope, [...lateOps(m, q, r.entries.values(), Date.now()), { op: "set", id: askId(m.id), value: askValue(m, undefined, until) }])) ? null : NO_ANSWER;
+  } catch (e) { return whyNot(e); }
 }
 
 // ---------------------------------------------------------------- asking, and the words kept for as long as the window lives

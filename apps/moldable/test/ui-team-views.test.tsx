@@ -3,7 +3,7 @@
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CollabRole } from "@mini/types";
-import { Interpreter } from "../src/core/lang/interp";
+import { Interpreter } from "@mini/moldscript";
 import { Session, type Tool } from "../src/core/session";
 import { sourceMark, viewKey } from "../src/core/teamViews";
 import type { TeamAccess } from "../src/services";

@@ -4,14 +4,14 @@ import { Button, Field, Icon, LinkButton } from "@mini/kit";
 import { useState } from "preact/hooks";
 import { type HabitView, STARTERS } from "./core";
 import type { Details } from "./edits";
-import { moveRows } from "./rowStops";
+import { moveRows } from "@mini/kit/src/rowStops";
 import { oftenOf, readLine } from "./typed";
 
 /** `done`: the person says they did it today. Answers whether it was added. */
 export type OnStart = (details: Details & { name: string }, done: boolean) => Promise<boolean>;
 
-/** The keyboard goes to the first tick there is to give. */
-export const focusStart = (root: HTMLElement | null): void => root?.querySelector<HTMLElement>(".start .tick")?.focus();
+/** The keyboard goes to the line for a habit of one's own: on a tick, the first space typed would say something was done. */
+export const focusStart = (root: HTMLElement | null): void => root?.querySelector<HTMLElement>(".start-line input")?.focus();
 
 export function StartRows({ taken, first, onStart, onMore }: { taken: readonly HabitView[]; first: boolean; onStart: OnStart; /** The whole form, with what was typed so far. */ onMore: (from?: Details) => void }) {
   const [text, setText] = useState(""), read = readLine(text);

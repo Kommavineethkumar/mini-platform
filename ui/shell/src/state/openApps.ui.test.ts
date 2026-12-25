@@ -140,7 +140,7 @@ describe("what a closed app had open", () => {
   it("goes when its last view is closed the usual way, not when an app only steps behind another", () => {
     openView({ appId: CANVAS });
     set(...OPEN);
-    const id = layout.value.items[0]!.id;
+    const id = layout.value.items[0].id;
     openView({ appId: NOTES });
     expect(listed()).toEqual(["a", "b"]);
     showApp(CANVAS);

@@ -173,7 +173,7 @@ describe("one look", () => {
     r.s.now = Date.UTC(2026, 11, 24, 21);
     await r.look(bot(), { asked: true });
     expect(r.s.told).toEqual([]);
-    expect((await readBotUpdates(r.kv, "b1"))[0]!.showAt).toBe(Date.UTC(2026, 11, 25, 8));
+    expect((await readBotUpdates(r.kv, "b1"))[0].showAt).toBe(Date.UTC(2026, 11, 25, 8));
     r.s.now = Date.UTC(2026, 11, 25, 8, 15);
     r.s.mayTell = false;
     r.s.reply = notWorth;
@@ -250,7 +250,7 @@ describe("updates", () => {
     expect(await takeDueUpdates(kv, "b1", NOW)).toHaveLength(1);
     expect(await takeDueUpdates(kv, "b1", NOW)).toHaveLength(0);
     await setBotUpdate(kv, "b1", "upd1", { state: "later", backAt: NOW + HOUR });
-    expect(isWaiting((await readBotUpdates(kv, "b1"))[0]!, NOW)).toBe(false);
+    expect(isWaiting((await readBotUpdates(kv, "b1"))[0], NOW)).toBe(false);
     expect(await takeDueUpdates(kv, "b1", NOW + HOUR)).toHaveLength(1);
     expect(await takeDueUpdates(kv, "b1", NOW + 2 * HOUR)).toHaveLength(0);
     await setBotUpdate(kv, "b1", "upd1", { state: "done", useful: false });
@@ -426,7 +426,7 @@ describe("in the worker", () => {
     await worker["agent.ask.v1"]({ prompt: "Get the photos here in time", conversationId: id } as never, f.ctx as never);
     expect(await f.fire(id)).toMatchObject({ reason: "brought" });
     const [job] = await readBotJobs(f.store, id);
-    expect(job!.steps.map((x) => !!x.done)).toEqual([true, false]);
+    expect(job.steps.map((x) => !!x.done)).toEqual([true, false]);
     expect(await readBotUpdates(f.store, id)).toHaveLength(1);
   });
 });

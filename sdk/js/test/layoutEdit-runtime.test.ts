@@ -73,7 +73,7 @@ describe("normal mode", () => {
 
   it("drops what the model rejects", () => {
     make();
-    h({ type: "layoutEdit.apply", overrides: { "a{}": { padding: { t: 4 } }, header: { padding: { t: 9999 } } } as any });
+    h({ type: "layoutEdit.apply", overrides: { "a{}": { padding: { t: 4 } }, header: { padding: { t: 9999 } } } as never });
     expect(styleCss()).toBe(`html [data-mini-region="header"]{padding-top:200px!important}`);
   });
 

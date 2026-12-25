@@ -14,6 +14,12 @@ describe("cells from the clipboard", () => {
     expect(read("My list\t\nName\tCost\nTea\t4\nCake\t5")).toMatchObject({ title: "My list", columns: ["Name", "Cost"] });
     expect(read(" \n")).toBeNull();
   });
+  it("are read from lines with commas or semicolons, but sentences stay whole", () => {
+    expect(read('Name,Cost\nTea,4\n"Cake, large",5\n')).toEqual({ columns: ["Name", "Cost"], rows: [["Tea", "4"], ["Cake, large", "5"]] });
+    expect(read("Name;Cost\nTea;4,50")).toEqual({ columns: ["Name", "Cost"], rows: [["Tea", "4,50"]] });
+    expect(read("Dear Ann,\nThanks, it came")?.columns).toHaveLength(1);
+    expect(read("Tea, green\nCake\nPear, ripe, red")?.columns).toHaveLength(1);
+  });
   it("are read from a copied page when its text has no cells, and nothing in it runs", () => {
     const html = '<table><tr><th>Name</th><th colspan="2">Cost</th></tr><tr><td>Tea<script>window.ran = 1</script></td><td><a href="http://x">4<br>5</a></td><td><img src=x onerror="window.ran=1">6</td></tr></table>';
     expect(read("Name Cost", html)?.columns).toEqual(["Name", "Cost", ""]);

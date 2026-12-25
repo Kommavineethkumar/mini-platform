@@ -20,7 +20,7 @@ import { InboxButton } from "../../Inbox";
 import { frameApps, rowState, viewTitle, type ChromeApp, type ChromeList } from "../model";
 import type { FrameDef, PaneHeadProps } from "../registry";
 import { useNarrow } from "../narrow";
-import { appStatusLabel, entryHint, entrySub, LAYERS, layerOpen, paneKind, SplitButton, TabCloseButton, useFrameLists, useScrollFade } from "../shared";
+import { appStatusLabel, entryHint, entrySub, LAYERS, layerOpen, paneKind, RowRun, SplitButton, TabCloseButton, useFrameLists, useScrollFade } from "../shared";
 import { HOVER_DELAY, LEAVE_DELAY, peekStep, reduceSide, type PeekEvent, type SideEvent } from "./side";
 
 const CARD_ID = "tint-side";
@@ -90,6 +90,7 @@ function ListRow({ e, current, onPick }: { e: SbEntry; current: boolean; onPick:
         <span class="tint-ic"><AppIcon src={e.iconUrl ?? api.iconUrl(e.appId)} size={16} /></span>
         <span class="tint-lb">{e.title}</span>
         {e.kind === "chat" && entrySub(e) && <em class="tint-hint">{entrySub(e)}</em>}
+        <RowRun e={e} />
       </button>
       <TabCloseButton entry={e} class="tint-x" size={12} stroke={2} />
     </li>

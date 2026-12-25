@@ -1,7 +1,9 @@
 // Canvas 2D drawing of one frame: the dot grid when the live board asks for it, then only the shapes the viewport can see (through the grid index), in paint order, then
 // selection, peers' selections, the marquee and the shape being drawn. Colours come from the theme's tokens.
-import { CAPTION_H, CAPTION_SIZE, drawPicture, pictureOf } from "./pictures";
+import { CAPTION_H, CAPTION_SIZE, drawPicture, PICTURE_KIND, pictureOf } from "./pictures";
 import { cableOf, cardOf, drawCable, drawCard, drawRing, ringsOf } from "./cards";
+import { codeOf, drawCode } from "./codemap/look";
+import { hintOf, saidOf } from "./codemap/looked";
 import { NO_CLIP, cornersOf, sameClips, type Clip } from "./clip";
 import { ARROW, arrowhead, type ConnectorPath } from "./connector";
 import { FLOW_HUSH } from "./flow";
@@ -16,7 +18,8 @@ import { markFits, nameLimit } from "./frameStands";
 import { SPROUT_R, type SproutButton, type SproutGhost } from "./sprout";
 import { VOTE_DOTS_SHOWN, type VoteMark } from "./vote";
 import type { Dir } from "./connectorOps";
-import { drawThing, THING_ROUND, type ThingsNow } from "./thingDraw";
+import { THING_ROUND, thingPaint, type ThingsNow } from "./thingDraw";
+import { stampFrame, stampThing } from "./thingStamp";
 import { thingKey, thingOf } from "./things";
 import { GROUP_PAD, groupOutline } from "./groupResize";
 import { isBox, isConnector, isOpaque, type BoxKind, type BoxShape, type Connector, type Fill, type Rect, type Shape, type ShapeId } from "./model";
@@ -25,7 +28,7 @@ import { HANDLE_HOVER_SCALE, HANDLE_IDLE_ALPHA, partLine } from "./motion";
 import type { Guide } from "./snap";
 import { HEX_INSET, boxed, handlePoints, handleShown, intersects, ownBox, placedBounds, type Layout, type Placed } from "./spatial";
 import { FRAME_NAME_ZOOM } from "./frameLabel";
-import { checkLeft, checkText } from "./checklist";
+import { CHECKED_SIZE, type Checked, checkedWidth, checkedWords, checkLeft, checkText } from "./checklist";
 import { FRAME_LABEL, LINE, TEXT_SIZE, labelPad, textPx, wrapLines } from "./textLayout";
 import { drawAim, drawTimeline, type Pen, type TimelineAim } from "./timelineDraw";
 import type { Handle, Viewport } from "./tools";
@@ -39,6 +42,8 @@ export interface Palette {
   ink: string; muted: string; accent: string; sel: string; font: string;
   /** The ink words that say something is late are in (`--danger-ink`); without it they are in the plain ink. */
   danger?: string;
+  /** The face code is set in (codemap/look.ts). */
+  mono?: string;
   /** The faint line colour (`--hair3`) the board's dot grid is drawn in; without it the grid uses `muted`, faded. */
   hair?: string;
   /** The soft shade (`--scrim-picker`) under a sticky and under a shape in hand; without it the board is drawn flat. */
@@ -86,6 +91,8 @@ export interface Scene {
   loops?: ReadonlySet<ShapeId>;
   /** Frame tallies (Labs): what each frame holds, drawn after its name (tallies.ts). */
   tallies?: ReadonlyMap<ShapeId, ShownTally>;
+  /** How far the checklists in each frame are, said after its name (checklist.ts). */
+  checked?: ReadonlyMap<ShapeId, Checked>;
   /** Frames with a mark beside their name (FrameState.tsx): the name ends early enough to leave it room. */
   marked?: ReadonlySet<ShapeId>;
   /** Sprout (Labs): the "+" buttons round the one selected shape, the one under the pointer, and what it would add (sprout.ts). */
@@ -511,12 +518,12 @@ export function hairline(css: number, zoom: number, dpr: number): number {
  * Draw `s` placed by its world transform `m`. An unturned shape is drawn straight at its world position. `up` (0..1)
  * puts a soft shadow under its fill, deeper the higher it is lifted; below 0 (the default) it is drawn flat.
  */
-function drawShape(g: CanvasRenderingContext2D, s: BoxShape, m: Mat, pal: Palette, zoom: number, editing: boolean, dpr = 1, up = -1, tally?: ShownTally, patch = pal.ground, marked = false) {
-  if (!s.notInApp) { drawShapeBody(g, s, m, pal, zoom, editing, dpr, up, tally, patch, marked); return; }
+function drawShape(g: CanvasRenderingContext2D, s: BoxShape, m: Mat, pal: Palette, zoom: number, editing: boolean, dpr = 1, up = -1, tally?: ShownTally, patch = pal.ground, marked = false, checked?: Checked) {
+  if (!s.notInApp) { drawShapeBody(g, s, m, pal, zoom, editing, dpr, up, tally, patch, marked, checked); return; }
   // Keeping the board in step (Trail, Labs; boardInStep.ts): a part no longer in the app is dimmed and says so.
   g.save();
   g.globalAlpha = (typeof g.globalAlpha === "number" ? g.globalAlpha : 1) * NOT_IN_APP_ALPHA;
-  drawShapeBody(g, s, m, pal, zoom, editing, dpr, up, tally, patch, marked);
+  drawShapeBody(g, s, m, pal, zoom, editing, dpr, up, tally, patch, marked, checked);
   g.restore();
   drawNotInApp(g, s, m, pal, zoom);
 }
@@ -548,12 +555,11 @@ function drawNotInApp(g: CanvasRenderingContext2D, s: BoxShape, m: Mat, pal: Pal
   g.restore();
 }
 
-function drawShapeBody(g: CanvasRenderingContext2D, s: BoxShape, m: Mat, pal: Palette, zoom: number, editing: boolean, dpr = 1, up = -1, tally?: ShownTally, patch = pal.ground, marked = false) {
+function drawShapeBody(g: CanvasRenderingContext2D, s: BoxShape, m: Mat, pal: Palette, zoom: number, editing: boolean, dpr = 1, up = -1, tally?: ShownTally, patch = pal.ground, marked = false, checked?: Checked) {
   const card = editing ? undefined : cardOf(s), thing = editing || card ? null : thingOf(s, thingsNow?.shared === true);
   if ((card || thing) && Math.max(s.w, s.h) * zoom >= 16) {
-    g.save();
-    g.transform(m[0], m[1], m[2], m[3], m[4], m[5]);
-    if (up >= 0 && pal.shadow && typeof g.roundRect === "function") {
+    const under = (g: CanvasRenderingContext2D) => {
+      if (up < 0 || !pal.shadow || typeof g.roundRect !== "function") return;
       g.save();
       castShadow(g, pal.shadow, Math.min(1, up), zoom, dpr);
       g.fillStyle = pal.stage ?? pal.ground;
@@ -561,8 +567,23 @@ function drawShapeBody(g: CanvasRenderingContext2D, s: BoxShape, m: Mat, pal: Pa
       g.roundRect(0, 0, s.w, s.h, card ? 18 : Math.min(THING_ROUND, s.h / 3));
       g.fill();
       g.restore();
-    }
-    const drawn = card ? drawCard(g, card, s, pal, zoom) : !!thing && drawThing(g, thing, thingsNow?.states.get(thingKey(thing)), s, pal, zoom, thingsNow?.offered);
+    };
+    const key = thing ? thingKey(thing) : "", paint = thing && thingPaint(g, thing, thingsNow?.states.get(key), s, pal, zoom, thingsNow?.offered, thingsNow?.inside?.get(key));
+    // On the live board a card at rest is laid down from its kept picture; one in hand, turned or in a picture is painted.
+    if (paint && px && up <= 0 && isTranslation(m) && stampThing(g, paint, (into) => { under(into); paint(into); }, s, { x: m[4] * px.s + px.x, y: m[5] * px.s + px.y, scale: px.s, dpr }, up === 0)) return;
+    g.save();
+    g.transform(m[0], m[1], m[2], m[3], m[4], m[5]);
+    under(g);
+    const drawn = card ? drawCard(g, card, s, pal, zoom) : !!paint;
+    if (paint) paint(g);
+    g.restore();
+    if (drawn) return;
+  }
+  const code = editing ? undefined : codeOf(s);
+  if (code && Math.max(s.w, s.h) * zoom >= 16) {
+    g.save();
+    g.transform(m[0], m[1], m[2], m[3], m[4], m[5]);
+    const drawn = drawCode(g, s, code, pal, zoom, hintOf(s.code) || saidOf(s.text));
     g.restore();
     if (drawn) return;
   }
@@ -584,7 +605,9 @@ function drawShapeBody(g: CanvasRenderingContext2D, s: BoxShape, m: Mat, pal: Pa
   }
   const line = crispWidth(hairline(1, zoom, dpr)), exact: Rect = { x: plain ? m[4] : 0, y: plain ? m[5] : 0, w: s.w, h: s.h };
   const box = plain ? crispRect(exact, s.stroke === "none" ? 0 : line) : exact;
-  path(g, s.kind, box);
+  // A picture keeps its box, whatever shape a build that does not know pictures made of it.
+  const picture = pictureOf(s);
+  path(g, picture ? PICTURE_KIND : s.kind, box);
   if (up >= 0 && s.fill !== "none" && pal.shadow) {
     // The board's depth (the live board): the shadow is cast by a patch of ground under the fill, not by the fill
     // itself, as a see-through wash would otherwise show its own shadow through it. A shape in hand casts it longer.
@@ -627,19 +650,28 @@ function drawShapeBody(g: CanvasRenderingContext2D, s: BoxShape, m: Mat, pal: Pa
     g.textBaseline = "bottom";
     // A long name ends in "…" at its frame's right side, so it never runs over the next frame's; on the board it has a
     // patch of ground under it, as a grid dot over a letter reads as an accent.
-    const after = marked && tally ? tallyWidth(tally, (cachedTextWidth(g, String(tally.total)) * zoom * TALLY_SIZE) / FRAME_LABEL.size) : 0;
-    const room = marked && markFits(s.w * zoom, after) ? nameLimit(s.w * zoom, after) / zoom : Math.max(s.w, 48 / zoom);
+    const counted = tally ? tallyWidth(tally, (cachedTextWidth(g, String(tally.total)) * zoom * TALLY_SIZE) / FRAME_LABEL.size) : 0;
+    const said = checked ? checkedWords(checked) : "", saidWide = said ? (cachedTextWidth(g, said) * zoom * CHECKED_SIZE) / FRAME_LABEL.size : 0;
+    const listed = said ? checkedWidth(s.w * zoom, saidWide, counted) : 0, after = counted + listed;
+    const room = marked && markFits(s.w * zoom, after) ? nameLimit(s.w * zoom, after) / zoom : listed ? s.w - after / zoom : Math.max(s.w, 48 / zoom);
     const name = nameWithin(s.text || FRAME_LABEL.fallback, room, (t) => cachedTextWidth(g, t)), foot = crispAt(exact.y - FRAME_LABEL.gap / zoom, "y", 0);
     if (px) { g.fillStyle = patch; g.fillRect(exact.x, foot - (FRAME_LABEL.size + 1) / zoom, cachedTextWidth(g, name) + 2 / zoom, (FRAME_LABEL.size + 1) / zoom); g.fillStyle = pal.muted; }
     g.fillText(name, exact.x, foot);
+    const end = exact.x + cachedTextWidth(g, name);
     if (tally) drawTally(g, tally, box.x + cachedTextWidth(g, name), box.y - FRAME_LABEL.gap / zoom, pal, zoom);
+    if (listed) {
+      const at = end + (after - saidWide) / zoom;
+      g.font = `${CHECKED_SIZE / zoom}px ${pal.font}`;
+      if (px) { g.fillStyle = patch; g.fillRect(at, foot - (CHECKED_SIZE + 1) / zoom, (saidWide + 2) / zoom, (CHECKED_SIZE + 1) / zoom); }
+      g.fillStyle = pal.muted;
+      g.fillText(said, at, foot);
+    }
   }
-  if (s.kind === "cylinder" && s.stroke !== "none") {
+  if (s.kind === "cylinder" && s.stroke !== "none" && !picture) {
     // The front half of the top cap: what makes it read as a cylinder and not a rounded box.
     const cap = capOf(box);
     g.beginPath(); g.ellipse(box.x + box.w / 2, box.y + cap, box.w / 2, cap, 0, 0, Math.PI); g.stroke();
   }
-  const picture = pictureOf(s);
   if (picture) {
     g.save();
     g.beginPath(); g.rect(box.x, box.y, box.w, box.h); g.clip();
@@ -1258,6 +1290,7 @@ export function draw(g: CanvasRenderingContext2D, scene: Scene, vp: Viewport, si
   // A crisp frame starts on a whole pixel too, so moving the board never changes how a shape's edges fall.
   const scale = dpr * zoom, ox = -vp.x * scale, oy = -vp.y * scale;
   thingsNow = scene.things ?? null;
+  if (scene.crisp) stampFrame(size.w * size.h * dpr * dpr);
   px = scene.crisp ? { s: scale, x: Math.round(ox), y: Math.round(oy) } : null;
   g.setTransform(scale, 0, 0, scale, px?.x ?? ox, px?.y ?? oy);
   // Shapes under the same clipping frames follow one another in paint order, so the canvas is cut once for each run
@@ -1303,11 +1336,11 @@ export function draw(g: CanvasRenderingContext2D, scene: Scene, vp: Viewport, si
     if (a) {
       g.save();
       g.globalAlpha = a.alpha * dim;
-      drawShape(g, s, scaledAbout(m, s.w / 2, s.h / 2, a.scale), pal, zoom, id === editing, dpr, up, scene.tallies?.get(id), patchOf(s), scene.marked?.has(id));
+      drawShape(g, s, scaledAbout(m, s.w / 2, s.h / 2, a.scale), pal, zoom, id === editing, dpr, up, scene.tallies?.get(id), patchOf(s), scene.marked?.has(id), scene.checked?.get(id));
       g.restore();
       return;
     }
-    drawShape(g, s, m, pal, zoom, id === editing, dpr, up, scene.tallies?.get(id), patchOf(s), scene.marked?.has(id));
+    drawShape(g, s, m, pal, zoom, id === editing, dpr, up, scene.tallies?.get(id), patchOf(s), scene.marked?.has(id), scene.checked?.get(id));
     if (scene.crisp && zoom >= 0.22 && s.mind?.folded === true) drawFolded(g, layout, id, s, m, pal, patchOf(s), zoom, dpr);
   };
   for (const id of list) {
@@ -1342,7 +1375,7 @@ export function draw(g: CanvasRenderingContext2D, scene: Scene, vp: Viewport, si
   if (scene.flow) drawFlow(g, scene.flow, lineOf, (id) => (layout.hidden.has(id) ? undefined : boundsOf(id)), pal, zoom);
 
   for (const p of scene.peers) {
-    const color = pal.peers[p.hue % 8]!;
+    const color = pal.peers[p.hue % 8];
     let first = true;
     for (const id of p.selection) {
       // A teammate's stale selection must not outline the parts a frame hides from this view.

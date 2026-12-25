@@ -10,7 +10,7 @@ import { DEFAULT_SETTINGS, type Settings } from "../core/types";
 
 const settings = signal<Settings>({ ...DEFAULT_SETTINGS });
 const store = new Map<string, unknown>();
-const wv = { answerPermission: vi.fn(async (..._a: any[]) => ({})) };
+const wv = { answerPermission: vi.fn(async (..._a: unknown[]) => ({})) };
 
 vi.mock("../state", () => ({ settings }));
 vi.mock("../webview", () => ({ wv }));
@@ -46,7 +46,7 @@ const armed = () => act(async () => { await new Promise((r) => setTimeout(r, ASK
 const click = async (label: string) => { await act(async () => { must([...root.querySelectorAll("button")].find((b) => b.textContent?.trim() === label)).click(); await new Promise((r) => setTimeout(r, 0)); }); };
 const tab = (extra: Record<string, unknown> = {}) => ({ id: "t1", url: "https://meet.example.com/room", agent: false, ...extra });
 const ask = (extra: Record<string, unknown> = {}) => {
-  const p = { kind: "permission", requestId: "r1", wvId: "wv1", tabId: "t1", origin: "https://meet.example.com", permission: "camera", at: Date.now(), ...extra } as any;
+  const p = { kind: "permission", requestId: "r1", wvId: "wv1", tabId: "t1", origin: "https://meet.example.com", permission: "camera", at: Date.now(), ...extra } as never;
   Live.queuePrompt(p);
   return p;
 };
@@ -425,10 +425,10 @@ describe("Always allow in site information", () => {
   it("is never offered on a private tab or a tab an agent drives", async () => {
     A.noteTaskAnswer(tab(), "https://meet.example.com", "camera", "allow");
     await mount(h(TaskPermissions, { tab: { ...site, private: true }, name: (p: string) => p }));
-    expect(root.textContent).not.toContain("Always allow");
+    expect(root.textContent).not.toMatch(/Always allow|Allow for a while/);
     render(null, root);
     A.taskAnswers.value = [{ tabId: "t1", origin: "https://meet.example.com", permission: "camera", site: "example.com", run: "run1", decision: "allow", at: 1 }];
     await mount(h(TaskPermissions, { tab: { ...site, agent: true }, name: (p: string) => p }));
-    expect(root.textContent).not.toContain("Always allow");
+    expect(root.textContent).not.toMatch(/Always allow|Allow for a while/);
   });
 });

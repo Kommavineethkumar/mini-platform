@@ -116,10 +116,25 @@ describe("runAction: the host decides, and the toast says what it decided", () =
     expect(answer.invokes).toEqual([{ action: "notes.create.v1", input: { text: "hi" } }]);
     expect(lastToast()?.text).toBe("Remember something: done.");
   });
+  it("says nothing when the app shows it already", async () => {
+    answer.next = { status: "ok", invocation: "i", output: { ok: true, message: "" } };
+    expect(await runAction(act("notes.create.v1", "notes", { title: "Remember something" }), {})).toBe("ok");
+    expect(toasts.value).toEqual([]);
+  });
   it("uses the action's own message when it gives one", async () => {
     answer.next = { status: "ok", invocation: "i", output: { message: "Saved to Inbox." } };
     await runAction(act("x", "notes"), {});
     expect(lastToast()?.text).toBe("Saved to Inbox.");
+  });
+  it("says what a read-only one read when it fits a line, and never a secret or bare fields", async () => {
+    const find = act("notes.find.v1", "notes", { title: "Find notes", sideEffect: "none" });
+    const said = async (output: unknown, input = {}) => { answer.next = { status: "ok", invocation: "i", output }; await runAction(find, input); return lastToast()?.text; };
+    expect(await said({ notes: [{ title: "Groceries" }, { title: "Plan" }], truncated: false })).toBe("2 notes: Groceries, Plan");
+    expect(await said({ goals: [], dates: [], text: "One goal, half way.\nMore" })).toBe("One goal, half way.");
+    expect(await said({ goals: [{ title: "Ship" }], dates: [] })).toBe("Find notes: done.");
+    expect(await said({ count: 3, ok: true })).toBe("Find notes: done.");
+    expect(await said({ notes: [{ title: "Groceries" }] }, { password: "x" })).toBe("Find notes: done.");
+    expect((await said({ notes: [{ title: "a".repeat(70) }, { title: "b".repeat(70) }, { title: "c".repeat(70) }] }))?.length).toBeLessThanOrEqual(140);
   });
   it("a run waiting for approval says so and offers Review", async () => {
     answer.next = { status: "pending", request: "req-1" };

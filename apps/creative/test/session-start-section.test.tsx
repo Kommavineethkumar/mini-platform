@@ -4,7 +4,7 @@
 // recap stays where it was. Reduced motion holds both still.
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { type CollabStatus } from "@mini/sdk";
+import type { CollabStatus } from "@mini/sdk";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -184,6 +184,16 @@ it("does not ease in a session that was already over when opened", async () => {
   expect(section()?.classList.contains("start-in")).toBe(false);
 });
 
+it("says once that it has ended: below for whoever can start it again, in the bar for everybody else", async () => {
+  fx.snap = ended();
+  await open(scheduled, [card]);
+  expect(section()?.textContent).toMatch(/This session has ended\.It ran .+\. The cards and the recap stay here\./);
+  expect(root.querySelector('.live-bar[data-phase="ended"]')).toBeNull();
+  await live({ ...ended(), canStart: false });
+  expect(section()).toBeNull();
+  expect(root.querySelector('.live-bar[data-phase="ended"]')?.textContent).toContain("Ended");
+});
+
 it("uses token timings and holds still under reduced motion", () => {
   const css = readFileSync(resolve(__dirname, "../src/styles.css"), "utf8");
   expect(css).toContain(".creative-app .start.start-in { animation: creative-in var(--dur-enter) var(--ease) both; }");
@@ -199,11 +209,11 @@ it("is one slim line with the same button once the session holds cards, and has 
   expect(section()?.querySelector(":scope > div")?.textContent).toBe("This session has not started.");
   const start = section()?.querySelector<HTMLButtonElement>("button.start-now");
   expect(start?.textContent).toBe("Start session");
-  expect(start?.title).toBe("Starting adds a timer, raised hands and reactions.");
+  expect(start?.title).toBe("Starting keeps the time and adds a timer.");
   await act(() => render(null, root));
   await open({ session: "x1", title: "Offsite ideas", kind: "brainstorm" });
   expect(section()?.classList.contains("slim")).toBe(false);
-  expect(section()?.textContent).toContain("Starting adds a timer, raised hands and reactions.");
+  expect(section()?.textContent).toContain("Starting keeps the time and adds a timer.");
 });
 
 it("waits to become slim until nobody is typing, so the field does not move under the first card", async () => {

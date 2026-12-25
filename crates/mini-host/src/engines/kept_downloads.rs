@@ -13,7 +13,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
 /// Only the Browser keeps downloads: other apps that show pages were never given a way to write in the workspace's folder.
-const BROWSER: &str = "dev.mini.browser";
+const BROWSER: &str = mini_contract::app_ids::BROWSER;
 /// This many finished downloads, and as many running ones, are remembered; the oldest go first.
 const MAX: usize = 200;
 /// Copies remembered per download, newest last.
@@ -145,7 +145,7 @@ pub(super) async fn keep(state: &S, call: CapCall) -> MiniResult<Value> {
         return Err(refuse(ErrorCode::Conflict, "workspace_changed", "You switched to another workspace meanwhile, so nothing was kept."));
     }
     if crate::policy::effective_arc(state, &ctx).area("browser").and_then(|b| b.get("downloads")).and_then(Value::as_str) == Some("block") {
-        return Err(refuse(ErrorCode::Forbidden, "policy", "Your organization doesn't allow downloads in the Browser."));
+        return Err(refuse(ErrorCode::Forbidden, "policy", "Your organisation doesn't allow downloads in the Browser."));
     }
     let file = state.kept_downloads.find(&args.keep_id).ok_or_else(|| {
         refuse(ErrorCode::NotFound, "not_known", "Mini does not know this download any more: it is from before Mini was started again, or many others came after it.")

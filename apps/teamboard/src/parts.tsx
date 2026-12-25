@@ -1,5 +1,5 @@
-import type { ComponentChildren } from "preact";
-import { Avatar, Icon, Pill } from "@mini/kit";
+import type { ComponentChildren, JSX, RefObject } from "preact";
+import { Avatar, Button, EmptyPanel, Icon, Pill, useKeepFocus } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import { useEffect, useState } from "preact/hooks";
 import { assigneeKind, assigneeName, workLabel, workTone } from "./core";
@@ -19,13 +19,17 @@ export const focusOnMount = (el: HTMLElement | null): void => { if (el) el.focus
 
 const clip = (s: string, n = 28): string => (s.length > n ? `${s.slice(0, n - 1).trimEnd()}…` : s);
 
+/** The search or the filters leave nothing: one line and the one step that brings the tasks back, the same in every view. */
+export const NoMatches = ({ words = "No tasks match these filters.", onShowAll }: { words?: string; onShowAll?: () => void }) =>
+  <EmptyPanel size="compact" icon="search" class="tb-nomatch" title={words} actions={onShowAll && <Button size="sm" onClick={onShowAll}>Show all tasks</Button>} />;
+
 /** A crisp "Blocked" pill when the portal says the task is held up. A task only labelled "blocked" already shows that label. */
 export function BlockedPill({ task }: { task: Pick<Task, "blocked" | "blockedBy"> }) {
   if (!blockedByServer(task)) return null;
   const open = openBlockers(task);
   // names what it waits on, so "why can't this start?" is answered on the card itself (hidden blockers stay unnamed)
   const why = open.length ? `Waiting on: ${open.map((b) => b.title).join(", ")}` : "Waiting on work you cannot see";
-  return <span class="blocked-pill" title={why}><Pill kind="danger" icon="lock"><span class="ell">{open.length === 1 ? `Blocked by ${clip(open[0]!.title)}` : open.length ? `Blocked by ${open.length}` : "Blocked"}</span></Pill></span>;
+  return <span class="blocked-pill" title={why}><Pill kind="danger" icon="lock"><span class="ell">{open.length === 1 ? `Blocked by ${clip(open[0].title)}` : open.length ? `Blocked by ${open.length}` : "Blocked"}</span></Pill></span>;
 }
 
 /** "High risk" on a card, and where its approval stands. Low and medium risk draw nothing: only the exception is worth a pill. */
@@ -45,7 +49,7 @@ export function RiskPills({ task, personal = false }: { task: Pick<Task, "risk" 
 /** Where a bot's work on the task is (queued, working, waiting for its owner, done, failed). */
 export function WorkPill({ work }: { work: TaskWork }) {
   const label = workLabel(work);
-  return label ? <Pill kind={workTone(work)} icon="agent">{label}</Pill> : null;
+  return label ? <span class="t-work"><Pill kind={workTone(work)} icon="agent">{label}</Pill></span> : null;
 }
 
 /** The milestone a task belongs to, small and quiet. */
@@ -155,4 +159,10 @@ export function MentionText({ text, people, mark }: { text: string; people: read
     const id = /^@\{(?:user:)?([^}]+)\}$/.exec(part)?.[1];
     return id ? <span key={i} class="tb-in-mention">@{people.find((p) => p.id === id)?.name ?? "someone"}</span> : mark ? mark(part) : part;
   })}</>;
+}
+
+/** A box that keeps the keyboard when the control it was on goes: on to the one beside it. Not around a dialog, which looks after its own. */
+export function KeepsFocus({ box, ...rest }: Omit<JSX.HTMLAttributes<HTMLDivElement>, "ref"> & { box: RefObject<HTMLDivElement> }) {
+  useKeepFocus(box);
+  return <div {...rest} ref={box} />;
 }

@@ -1,4 +1,4 @@
-// Mark up a page (Labs, `labsMarkup`): the marks and their rules. Pure: no DOM, no SDK. The live half is live.ts, the editor MarkupLayer.tsx.
+// Mark up a page (`labsMarkup`): the marks and their rules. Pure: no DOM, no SDK. The live half is live.ts, the editor MarkupLayer.tsx.
 //
 // Every place is in the page's own CSS pixels, from the top left of the whole page. "What shows" and "Whole page" are two pictures of
 // the same page, so a mark drawn on one is in the same spot on the other. A mark outside the picture, or outside the part kept with

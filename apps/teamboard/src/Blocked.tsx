@@ -189,7 +189,7 @@ export function DependencyPicker({ task, tasks, api, canEdit, onChanged, onOpenT
           ? <ul class="dep-pick" aria-label="Tasks you can add as a blocker">{matches.map((m) => (
               <li key={m.id}><button type="button" class="dep-opt" disabled={busy || !finderAvailable} onClick={() => void add(m)}><Icon name="plus" size={12} /><span class="ell">{m.title}</span></button></li>
             ))}</ul>
-          : <EmptyPanel size="inline" icon={null} class="tb-flush" title="No other task matches." />
+          : <EmptyPanel size="inline" icon={null} class="tb-flush" title="No other task matches" />
       )}
     </div>
   );
@@ -218,7 +218,7 @@ export function DependencyPicker({ task, tasks, api, canEdit, onChanged, onOpenT
       {/* Keep the finder mounted so it retains its text. Closed controls must not win the task sheet's initial focus. */}
       <details class="set-disc" open={hasBlockers || undefined} onToggle={(event) => setFinderExpanded(event.currentTarget.open)}>
         <summary hidden={hasBlockers}>Add a blocker</summary>
-        {blockers.length === 0 && <EmptyPanel size="inline" icon={null} class="tb-flush" title="Nothing is holding this task up." />}
+        {blockers.length === 0 && <EmptyPanel size="inline" icon={null} class="tb-flush" title="Nothing is holding this task up" />}
         {finder}
       </details>
       {canEdit && full && <div class="muted dep-none">A task can wait on at most {MAX_DEPENDENCIES} others.</div>}

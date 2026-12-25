@@ -332,7 +332,7 @@ export class PrivateCatalog {
   }
 
   roleOf(person: string): WorkshopRole | null {
-    return Object.hasOwn(this.roster, person) ? this.roster[person]! : null;
+    return Object.hasOwn(this.roster, person) ? this.roster[person] : null;
   }
   private need(person: string, ...roles: WorkshopRole[]): WorkshopRole {
     const role = this.roleOf(person);
@@ -416,7 +416,7 @@ export class PrivateCatalog {
       const reason = input.reason?.trim();
       if (!reason) fail("reason_required", "Say why it was rejected, so the author can fix it.");
       s.status = "rejected";
-      s.decision = { by: reviewer, at: this.clock(), reason: reason! };
+      s.decision = { by: reviewer, at: this.clock(), reason: reason };
       return s;
     }
     if ((await sha256Hex(f.bytes)) !== f.sha256) fail("tampered", "The package changed after it was submitted. Ask the author to submit again.");
@@ -468,7 +468,7 @@ export class PrivateCatalog {
     const e = this.entries.get(appId) ?? fail("not_approved", "There is no approved build of this app in the team catalog yet.");
     if ((await sha256Hex(e.bytes)) !== e.sha256) fail("tampered", "The catalog copy does not match the approved build.");
     let mine = this.installs.get(person);
-    if (!mine) this.installs.set(person, (mine = new Map()));
+    if (!mine) { mine = new Map(); this.installs.set(person, mine); }
     mine.set(appId, e.version);
     return { version: e.version, message: { type: "mini.builder.install", name: e.name, base64: base64(e.bytes) } };
   }

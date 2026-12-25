@@ -1,4 +1,4 @@
-// Mark up a page (Labs, `labsMarkup`): keeping a picture in Files, which alone writes to the workspace (its Pictures folder, never over a file).
+// Mark up a page (`labsMarkup`): keeping a picture in Files, which alone writes to the workspace (its Pictures folder, never over a file).
 import { mini } from "../mini";
 
 export const FILES_KEEP = "files.picture.keep.v1";
@@ -11,7 +11,7 @@ export function keepProblem(e: unknown, app: "Files" | "Notes" | "Board" = "File
   const { code, message = "", detail } = (e ?? {}) as Failure;
   if (code === "not_found" && /installed app|no action/i.test(message)) return `The ${app} app is not installed, is switched off or needs an update.`;
   // The reason comes from the disk through Files' own answer, one level down.
-  if ((detail?.reason ?? detail?.detail?.reason) === "no_workspace_folder") return "This workspace has no folder on this computer. Choose one in Settings, under Workspaces.";
+  if ((detail?.reason ?? detail?.detail?.reason) === "no_workspace_folder") return "This workspace has no folder on this computer. Choose one in Settings › Accounts › Workspaces.";
   if (code === "denied_by_rule") return "One of your rules blocks this. You can change it in Settings, under Trust.";
   if (code === "request_denied") return "You said no to it.";
   if (code === "request_expired" || code === "timeout") return "Nobody answered in time.";

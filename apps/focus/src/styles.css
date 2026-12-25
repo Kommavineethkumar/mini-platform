@@ -6,6 +6,8 @@
 }
 * { box-sizing: border-box; }
 html, body { min-height: 100%; }
+/* What the keyboard goes to stops short of the window's edge, so its ring is whole. */
+html { scroll-padding-block: var(--sp-4); }
 body {
   margin: 0;
   background: var(--ground);
@@ -65,8 +67,10 @@ body {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* The button cuts a long name itself, and this would cut the ring around it. */
+.intent:has(> .intent-name) { overflow: visible; }
 /* The name is a button that turns into a field in the same place (BlockTitle.tsx). */
-.intent-name { display: inline-flex; align-items: center; max-width: 320px; min-height: var(--hit-sm); padding: 0 var(--sp-2); border: 0; border-radius: var(--r-sm); background: transparent; color: inherit; font: inherit; letter-spacing: inherit; cursor: pointer; }
+.intent-name { display: inline-flex; align-items: center; max-width: min(320px, 100%); min-height: var(--hit-sm); padding: 0 var(--sp-2); border: 0; border-radius: var(--r-sm); background: transparent; color: inherit; font: inherit; letter-spacing: inherit; cursor: pointer; }
 .intent-name:hover { background: var(--hover); color: var(--ink); }
 /* The pencil follows the last word: beside a name on two lines it stood away from the words, at the edge of the box. */
 .intent-name svg { display: inline-block; margin-inline-start: var(--sp-15); vertical-align: -0.1em; color: var(--muted); }
@@ -93,6 +97,8 @@ body {
   aspect-ratio: 1;
   container-type: inline-size;
 }
+/* The box round the dial takes the card's width: the dial asks it how wide to be, so without one the ring stood over the fields, with no time in it. */
+.dial-place { display: flex; justify-content: center; width: 100%; }
 .dial svg {
   display: block;
   width: 100%;
@@ -493,19 +499,21 @@ body {
 .coming > ul > li { padding-block: var(--sp-15); } /* A plan is two or three lines: with less room, one ran into the next. */
 .coming-line { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-05); }
 .coming-words, .coming-news { color: var(--ink2); }
-.in-focus li > .note-box { flex: 1 1 100%; margin-top: var(--sp-1); } /* A plan being changed: the form takes the place of its buttons. */
+.in-focus li > .note-box { flex: 1 1 100%; margin-top: var(--sp-25); } /* A plan being changed: the form takes the place of its buttons. */
 .coming-who { font-size: var(--fs-meta); }
 .coming-due { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-1) var(--sp-2); min-height: var(--hit-sm); font-variant-numeric: tabular-nums; }
 .coming > .mini-linkbtn { justify-self: start; }
 .propose-open { margin: 0; }
 .propose-open .mini-linkbtn { max-width: 100%; white-space: normal; text-align: start; }
-.propose-row { display: flex; flex-wrap: wrap; gap: var(--sp-15) var(--sp-2); }
+/* A label stands nearer its own field than the one above it. */
+.propose-row { display: flex; flex-wrap: wrap; gap: var(--sp-25) var(--sp-2); }
+.note-box:has(> .propose-row) { gap: var(--sp-25); }
 .propose-row label { display: grid; flex: 1 1 132px; gap: var(--sp-05); min-width: 0; } /* Two in a row in every pane: three cut "Every weekday". */
 .propose-row .inp { min-width: 0; }
 .propose-fit { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-1); font-variant-numeric: tabular-nums; }
 .propose-kept { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); min-width: 0; }
 .propose-kept .note-line { flex: 1 1 160px; min-width: 0; }
-.propose-clash:empty { margin-top: calc(-1 * var(--sp-15)); } /* Stays there for a screen reader, and takes no room. */
+.propose-clash:empty { margin-top: calc(-1 * var(--sp-25)); } /* Stays there for a screen reader, and takes no room. */
 
 /* One line for the note a block came from. */
 .line-note { width: 100%; max-width: 420px; display: grid; gap: var(--sp-15); }
@@ -538,6 +546,20 @@ body {
 .recent-m { font-variant-numeric: tabular-nums; }
 .recent li strong { font-weight: var(--fw-medium); color: var(--ink2); }
 .recent li .again.mini-chip { flex: none; gap: var(--sp-1); }
+/* When a block really ended: asked under the timer, and changed in a line of its own under a recent block. */
+.went-on, .fixed-end { margin: 0; display: grid; justify-items: center; gap: var(--sp-2); font-size: var(--fs-sm); color: var(--ink2); text-align: center; overflow-wrap: anywhere; }
+.went-on p { margin: 0; text-wrap: balance; }
+.went-on p > strong { font-weight: var(--fw-medium); color: var(--ink); }
+.went-on-b, .fixed-end { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: var(--sp-2); }
+.recent .fixed-end { justify-content: space-between; text-align: start; }
+.recent li:has(.fix-end) { flex-wrap: wrap; }
+.recent .mini-ib { flex: none; margin-inline-end: calc(-1 * var(--sp-2)); color: var(--muted); }
+.fix-end { flex: 1 0 100%; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); padding-block-end: var(--sp-2); }
+.fix-end label { display: flex; align-items: center; gap: var(--sp-2); }
+.fix-end input { font: inherit; color: var(--ink); min-height: var(--field-h); padding-inline: var(--sp-2); border: 0; border-radius: min(var(--c-field-r, var(--r-sm)), 16px); /* style-ok: clamp for a tall box */ background: var(--raised); box-shadow: var(--c-field-sh, var(--field-ring)); }
+.fix-end input[aria-invalid="true"] { box-shadow: 0 0 0 var(--bw-strong) var(--danger); }
+.fix-end input:focus-visible { outline: none; box-shadow: 0 0 0 var(--bw-md) var(--focus-ring); }
+.fix-end p { margin: 0; flex: 1 0 100%; }
 
 .error {
   margin: 0;

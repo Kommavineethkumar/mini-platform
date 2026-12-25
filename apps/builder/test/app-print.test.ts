@@ -54,6 +54,30 @@ describe("mini.print", () => {
     }
   });
 
+  it("on Linux, waits for the print window though the page hears of it only once Print is pressed", async () => {
+    const go = async (computer: string, then: string[]) => {
+      vi.unstubAllGlobals();
+      const { win, mini, $ } = await open();
+      vi.stubGlobal("URL", { createObjectURL: () => "blob:x", revokeObjectURL: () => undefined });
+      const before = win.document.documentElement.outerHTML;
+      Object.defineProperty(win.navigator, "userAgent", { value: computer });
+      win.HTMLAnchorElement.prototype.click = () => undefined;
+      (win as unknown as { print(): void }).print = () => { setTimeout(() => win.dispatchEvent(new win.Event("blur")), 20); };
+      const printing = mini.print?.($("#invoice"), "INV-1");
+      await new Promise((r) => setTimeout(r, 1700));
+      const ready = $("#invoice")?.hasAttribute("data-mini-print");
+      for (const what of then) win.dispatchEvent(new win.Event(what));
+      const answer = await printing;
+      expect(win.document.documentElement.outerHTML).toBe(before);
+      return [ready, answer];
+    };
+    const linux = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/605.1.15";
+    expect(await go(linux, ["focus", "beforeprint", "afterprint"])).toEqual([true, "printed"]);
+    // Cancelled: nothing is said, so the page is put back a while after the person is in it again.
+    expect(await go(linux, ["focus"])).toEqual([true, "printed"]);
+    expect(await go("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15", [])).toEqual([false, "saved"]);
+  }, 20_000);
+
   it("where the page cannot print, saves the part as a page of its own", async () => {
     const { win, mini, $ } = await open();
     win.document.documentElement.className = "dark";

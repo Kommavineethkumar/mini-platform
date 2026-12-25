@@ -1,6 +1,6 @@
 // Screenshots of the Dashboard lab (lab/main.tsx). node apps/dashboard/lab/shots.mjs [only] ; env URL, OUT, CHROME
 import { createRequire } from "node:module";
-const require = createRequire(import.meta.url + "/../../../../");
+const require = createRequire(`${import.meta.url}/../../../../`);
 const { chromium } = require("playwright-core");
 const URL0 = process.env.URL ?? "http://127.0.0.1:5191/lab/index.html";
 const OUT = process.env.OUT;

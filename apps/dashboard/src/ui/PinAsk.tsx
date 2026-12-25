@@ -22,7 +22,7 @@ export function PinAsk() {
     </div>
   );
   if (a.why === "fixed") return (
-    <Dialog title="Your organization sets this dashboard" width={440} onClose={close}
+    <Dialog title="Your organisation sets this dashboard" width={440} onClose={close}
       footer={<>
         {store.host.sendIntent && <Button icon="send" onClick={() => { close(); void sendOn(store, again(pin)); }}>Send to…</Button>}
         <span class="c-spacer" />

@@ -183,3 +183,4 @@
 .rm-plane-lane:last-child { border-bottom: 0; }
 .rm-plane-h { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); padding: var(--sp-05) var(--sp-2); color: var(--sb-label2); font-size: var(--fs-meta); font-weight: var(--fw-semibold); }
 .rm-plane-empty { margin: var(--sp-1) var(--sp-3); color: var(--sb-label3); font-size: var(--fs-meta); }
+@media (forced-colors: active) { .rm-cell[aria-pressed="true"] { outline: 2px solid Highlight; outline-offset: -2px; } }

@@ -79,3 +79,31 @@ it("a mail's dates, with what is over left out, and a name only from a line that
   expect(mail.many.past).toBe(1);
   expect(readPasted("", o).count).toBe(0);
 });
+
+it("asks before a plan that was pasted or put right is lost to a stray press, and not when nothing was", async () => {
+  const pressEscape = () => act(async () => { need(document.activeElement, "focus").dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
+  const write = (el: HTMLInputElement | HTMLTextAreaElement, v: string) => act(async () => { el.focus(); el.value = v; el.dispatchEvent(new Event("input", { bubbles: true })); });
+  await start();
+  const openBox = async () => { await click(button("More"), "More"); await click(buttons().find((b) => b.textContent?.startsWith("Paste a plan")), "Paste a plan"); return need(dialog()?.querySelector("textarea"), "box"); };
+  await openBox();
+  await pressEscape();
+  expect(dialog()).toBeNull();
+  await write(await openBox(), COURSE);
+  await pressEscape();
+  expect(document.body.textContent).toContain("Leave without saving?");
+  await press("Keep editing");
+  expect(dialog()?.querySelector("textarea")?.value).toBe(COURSE);
+  await press("Look at 3 events");
+  await pressEscape();
+  expect(dialog()).toBeNull();
+  // The list itself: a title put right is worth a question. Cancel is meant.
+  await paste(COURSE);
+  await write(need(document.querySelector<HTMLInputElement>(".sv-title"), "title"), "Drawing: line and shape");
+  await pressEscape();
+  expect(document.body.textContent).toContain("Leave without saving?");
+  await press("Keep editing");
+  expect(document.querySelector<HTMLInputElement>(".sv-title")?.value).toBe("Drawing: line and shape");
+  await press("Cancel");
+  expect(dialog()).toBeNull();
+  expect(made()).toEqual([]);
+});

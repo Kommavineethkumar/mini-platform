@@ -152,6 +152,11 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("one week of dinners, and who cooks", as
     await vic.says("Dal from today: 1 portion left over"); await asha.says("1 portion left over");
     await asha.press("I’ll have some Dal"); await asha.says("you have what was left"); await until("Vic's page without it", () => !vic.root.textContent?.includes("left over"));
 
+    // Asha says thanks, and Ben, who cooked, reads it.
+    await asha.press("More for Dal");
+    (await until("the way to say thanks", () => [...document.querySelectorAll<HTMLElement>("[role=menuitem]")].find((e) => e.textContent?.includes("Say thanks")))).click();
+    await ben.says("Asha says thanks"); await vic.says("Asha says thanks"); await asha.says("You say thanks");
+
     // Asha says what they do not eat, and everyone who looks at that dinner reads it.
     await asha.press("More");
     (await until("what people do not eat", () => [...document.querySelectorAll<HTMLElement>("[role=menuitem]")].find((e) => e.textContent?.includes("What people do not eat")))).click();
@@ -227,3 +232,61 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("one cookbook, and who would like what",
     for (const p of [asha, ben, vic]) p.close();
   } finally { vi.doUnmock("@mini/sdk"); await t.end(); }
 }, 60_000);
+
+it.skipIf(!process.env.MINI_E2E_BINARY)("a change or an Undo never takes away what somebody else did in the same moment", async () => {
+  const t = await team({ people: ["Asha", "Ben"], apps: [APP] });
+  try {
+    await t.of("Asha").action("cookbook.dish.add.v1", { name: "Dal", serves: 4, ingredients: ["200 g lentils"], steps: ["Cook the lentils."] });
+    const open = async (who: string) => { const mini = await t.of(who).mini(APP), page = await openCookbook(mini); return { mini, ...page }; };
+    const asha = await open("Asha"), ben = await open("Ben"), pages = [asha, ben];
+    const inDialog = async (name: string) => { (await until(name, () => [...document.querySelectorAll<HTMLElement>("[role=dialog] :is(button, [role=option])")].find((e) => e.textContent?.startsWith(name) && !(e as HTMLButtonElement).disabled))).click(); };
+    const item = async (name: string) => { (await until(name, () => [...document.querySelectorAll<HTMLElement>("[role=menuitem]")].find((e) => e.textContent?.includes(name)))).click(); };
+    const fill = async (label: string, value: string) => { const f = await until(label, () => [...document.querySelectorAll<HTMLInputElement>("[role=dialog] input")].find((i) => i.labels?.[0]?.textContent === label)); f.value = value; f.dispatchEvent(new Event("input", { bubbles: true })); await new Promise((r) => setTimeout(r, 50)); };
+    const quiet = () => until("no dialog", () => !document.querySelector("[role=dialog]"));
+
+    const week = async (p: typeof ben) => { await p.press("This week"); await until("the shared week", () => { const there = p.control("Plan something for today"); if (!there) p.control("Studio")?.click(); return there; }); };
+    for (const p of pages) { await p.press("Shopping"); await p.press("Studio"); }
+    await asha.add("leeks, limes"); await ben.says("Limes");
+    for (const p of pages) await week(p);
+    await asha.press("Plan something for today"); await inDialog("Dal"); await inDialog("Add to plan"); await quiet();
+    await asha.press("Plan something for today"); await inDialog("Eating out"); await quiet(); await until("both at Ben's", () => ben.control("More for Dal") && ben.control("More for Eating out"));
+
+    // Ben has no connection: he takes the leeks and the dal off, and the other one off and back on.
+    await t.of("Ben").offline(); await ben.says("You are offline.");
+    await ben.press("More for Dal"); await item("Take off the plan"); await until("Ben's week without the dal", () => !ben.control("More for Dal"));
+    await ben.press("More for Eating out"); await item("Take off the plan"); await until("Ben's week without the other", () => !ben.control("More for Eating out"));
+    // The dal's message stands there, with its own Undo, until this one has come.
+    await ben.says("Took Eating out off today."); await ben.press("Undo"); await until("Ben's week with it again", () => ben.control("More for Eating out"));
+    await ben.press("Shopping"); await ben.press("What Leeks is for, and changes"); await ben.press("Remove"); await until("Ben's list without them", () => !ben.control("Leeks"));
+    // Meanwhile Asha makes the dal for six, and says how many leeks.
+    await asha.press("More for Dal"); await item("Change servings"); await fill("For how many", "6"); await inDialog("Save"); await quiet(); await asha.says("for 6");
+    await asha.press("Shopping"); await asha.press("What Leeks is for, and changes"); await asha.press("Change"); await fill("Amount", "3"); await inDialog("Save"); await quiet(); await asha.says("Leeks3");
+    // Back online, Ben has it all as Asha left it.
+    await t.of("Ben").online(); await ben.says("Leeks3"); await asha.says("Leeks3"); await until("Ben to be back", () => !ben.root.textContent?.includes("You are offline."));
+
+    // Both tick the limes at once: one of them got them, and both pages say who.
+    await Promise.all(pages.map((p) => p.press("Limes")));
+    await until("who got them", () => { const [a, b] = pages.map((p) => /(You|Asha|Ben) got it/.exec(p.root.textContent ?? "")?.[1]); return (a === "You" && b === "Asha") || (a === "Ben" && b === "You"); });
+    // Asha gets a thing that Ben has just added: his Undo leaves it with her.
+    await ben.add("eggs"); await asha.press("Eggs"); await until("the eggs with Asha", () => /EggsAsha got it/.test(ben.root.textContent ?? "")); await ben.press("Undo");
+    await ben.says("It was changed again since, so it was left as it is."); await asha.says("Eggs");
+
+    for (const p of pages) await week(p);
+    await ben.says("for 6"); await ben.press("Dal"); await ben.says("Cook the lentils."); await ben.press("The shared week");
+    for (const p of pages) await until("the other one", () => p.control("More for Eating out"));
+
+    // Asha cooks. Ben takes it off, Asha plans something else in the meantime, and Undo still brings back that she cooks.
+    await asha.press("I’ll cook Dal"); await ben.says("Asha cooks");
+    await ben.press("More for Dal"); await item("Take off the plan"); await until("Asha's week without it", () => !asha.control("More for Dal"));
+    await asha.press("Plan something for tomorrow"); await inDialog("Leftovers"); await quiet(); await until("the leftovers at Ben's", () => ben.control("More for Leftovers"));
+    await ben.press("Undo"); await asha.says("You cook"); await ben.says("Asha cooks");
+
+    // Ben takes it off again, and Asha puts it back herself and moves it: Ben's Undo leaves it where she has it.
+    const room = await asha.mini.collab.room<Record<string, unknown>>("dinners", { presenceMs: 0 }), dinner = await until("the dinner", () => room.entries().find((e) => e.id.startsWith("d:") && e.value.name === "Dal"));
+    await ben.press("More for Dal"); await item("Take off the plan"); await until("Asha's room without it", () => !room.get(dinner.id));
+    const tomorrow = room.entries().find((e) => e.value.name === "Leftovers")?.value.date; await room.update(dinner.id, { ...dinner.value, date: tomorrow }); await until("it at Ben's", () => ben.control("More for Dal"));
+    await ben.press("Undo"); await ben.says("It was changed again since, so it was left as it is.");
+    expect(room.get(dinner.id)?.value.date).toBe(tomorrow);
+    room.close(); for (const p of pages) p.close();
+  } finally { vi.doUnmock("@mini/sdk"); await t.end(); }
+}, 90_000);

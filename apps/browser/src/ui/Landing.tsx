@@ -153,7 +153,7 @@ function LandCard({ d, fresh }: { d: Download; fresh?: boolean }) {
       <span class="dll-kind" aria-hidden="true">{kindOf(d.name)}</span>
       <div class="dll-main">
         <div class="dll-name">{d.name}</div>
-        <div class="dll-sub">{fresh ? <><Icon name="check" size={11} /> Landed · </> : null}{cardLine(d)}</div>
+        <div class="dll-sub">{fresh ? <><Icon name="check" size={11} /> Saved · </> : null}{cardLine(d, undefined, !!from)}</div>
         {from && <div class="dll-sub dll-from" data-download-from="" title={from}>{from}</div>}
         {warning && <div class="dll-sub dll-from dll-warn" data-download-warning="" title={warning}>{warning}</div>}
         {keep && <KeepDownload d={d} sub="dll-sub dll-from" ok={currentCard} />}

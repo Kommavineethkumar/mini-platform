@@ -16,6 +16,7 @@ import { tableSeed } from "./makeAppFrom";
 import { MadeDialog, madeLine, PasteDialog, RefusedDialog } from "./Making";
 import { readGiven } from "./made";
 import { boardPath, useOnBoards } from "./onBoards";
+import { FollowLine, MOMENT, useFollowed } from "./Followed";
 import { ColumnMenu, Grid, pasted, RowMenu, usesOf } from "./parts";
 import { readPasted } from "./paste";
 import { copyName, folderOf, suggestCopy } from "./policy";
@@ -103,6 +104,11 @@ export function App() {
   const file = desk.front, view = desk.view(), ready = file?.status === "ready" && !!view;
   const unsaved = file ? desk.unsaved(file) : 0;
   const onBoards = useOnBoards(boardPath(file), workspace);
+  const followed = useFollowed(boardPath(file), place, unsaved > 0);
+  const shown = !!followed && !!view && view.words === followed.link.changedAt;
+  // "Show them" looks for the moment of the last change. Once there is a later one, those words would only hide rows.
+  // Never while the person is in a cell: the rows would move under their hands.
+  useEffect(() => { if (followed && view && !document.activeElement?.matches("[data-cell]") && MOMENT.test(view.words) && view.words !== followed.link.changedAt) { setFinding(false); desk.setWords(""); } }, [file?.id, ready, followed?.link.changedAt]);
   const lit = useMemo(() => (view ? litRows(view) : undefined), [view, view?.answer, view?.chosen]);
   useEffect(() => { setHeading(null); setRowMenu(null); setAdding(null); setWorking(null); setTidying(null); setBringing(null); setSharing(false); }, [file?.id, file?.sheet]);
   // The rows behind a figure come with the column it was worked out from in sight. Where there is room for two or three columns
@@ -314,6 +320,8 @@ export function App() {
       locked: "This file is locked on your computer, so it opens to read. Save a copy to change it.",
     }[file.readOnly]}</Banner>;
     if (n?.kind === "back") return <Banner layout="bleed" tone="info" onDismiss={() => { file.notice = null; paint(0); }}>Your {count(n.cells, "change")} from last time {n.cells === 1 ? "is" : "are"} back. Save to put {n.cells === 1 ? "it" : "them"} in the file.</Banner>;
+    if (followed && !followed.hidden) return <FollowLine key={followed.link.id} followed={followed} undo={place.undo} shown={shown} marked={!!view?.base.columns.some((c) => c.name === followed.link.mark)}
+      onShow={(stamp) => { setFinding(!!stamp); if (stamp) desk.showEvery(); desk.setWords(stamp); }} />;
     if (formulas) return <Banner layout="bleed" tone="info" onDismiss={() => setFormulasSeen((s) => [...s, file.id])}>Totals worked out by formulas update when you open this file in Excel or another spreadsheet app.</Banner>;
     return null;
   };

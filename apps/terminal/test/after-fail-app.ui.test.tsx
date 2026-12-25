@@ -16,6 +16,8 @@ const f = vi.hoisted(() => ({
   kvSet: vi.fn(async (_key: string, _value: unknown) => {}),
   stored: {} as Record<string, unknown>,
   files: {} as Record<string, string>,
+  /** A workspace folder with files in it, for "It passed before". */
+  disk: null as null | { stat(p: string): unknown; list(p: string): unknown },
   sessions: null as unknown[] | null,
   handlers: new Map<string, (input: unknown, ctx?: unknown) => unknown>(),
   openView: vi.fn<(o: unknown) => void>(),
@@ -33,7 +35,7 @@ vi.mock("@mini/sdk", () => ({
       keep: async () => ({ mode: "off" as const, available: true, forcedByEnvironment: false }), setKeep: async (mode: "off" | "ask" | "on") => ({ mode }) },
     kv: { get: async (k: string) => f.stored[k], set: f.kvSet, delete: async () => {} },
     intents: { send: f.sent },
-    fs: { stat: async (p: string) => ({ exists: p === "/w/.git" }), read: async (p: string) => f.files[p] ?? Promise.reject(new Error("not there")) },
+    fs: { stat: async (p: string) => f.disk?.stat(p) ?? { exists: p === "/w/.git" }, list: async (p: string) => f.disk?.list(p) ?? Promise.reject(new Error("not there")), read: async (p: string) => f.files[p] ?? Promise.reject(new Error("not there")) },
     actions: { list: async () => [{ appId: "dev.mini.agent", id: "agent.chat.v1" }] }, ui: { setTitle: () => {}, toast: f.toast, toastError: f.toast, openView: f.openView },
     updateSettings: vi.fn(async () => {}),
   },
@@ -54,6 +56,7 @@ Object.defineProperty(navigator, "clipboard", { configurable: true, value: { wri
 
 const { App } = await import("../src/App");
 const { FIXED_MS } = await import("../src/afterFailBar");
+const { WORKSPACE: WS } = await import("@mini/kit/src/workspacePath");
 const root = document.createElement("div");
 const ESC = "\u001b", BEL = "\u0007";
 const osc = (s: string) => `${ESC}]${s}${BEL}`;
@@ -83,7 +86,7 @@ afterEach(async () => {
   vi.useRealTimers();
   await act(async () => { render(null, root); });
   root.remove(); document.body.replaceChildren();
-  f.on.clear(); f.stored = {}; f.sessions = null; f.slot = "pane";
+  f.on.clear(); f.disk = null; f.stored = {}; f.sessions = null; f.slot = "pane";
   for (const m of [f.toast, f.copied, f.sent, f.kvSet, f.openView]) m.mockClear();
 });
 
@@ -262,6 +265,36 @@ it("offers what comes next after a failure, and goes when the next command start
   expect(typed()).toBe("make\r");
   await feed(start("make"));
   expect(root.querySelector(".after-box, .has-after")).toBeNull();
+});
+
+it("says when a check that worked before last passed and how many files changed since, and hands those to the Editor in one press", async () => {
+  const mtimes: Record<string, number> = { "package.json": 1, "cart.js": 1, "tax.js": 1 }, text: Record<string, string> = { "package.json": "{}", "cart.js": "one\n", "tax.js": "tax\n" };
+  const rel = (p: string) => p.replace(WS, "/w").replace(/^\/w\/?/, "");
+  const files = () => { f.files = Object.fromEntries(Object.entries(text).map(([n, t]) => [`${WS}/${n}`, t])); };
+  f.disk = { stat: (p) => { const n = rel(p); return n === "" ? { exists: true, kind: "dir", name: "w" } : n in text ? { exists: true, kind: "file", name: n, size: text[n]?.length, mtime: mtimes[n] } : { exists: false }; },
+    list: (p) => (rel(p) === "" ? Object.keys(text).map((n) => ({ name: n, kind: "file", size: text[n]?.length ?? 0, mtime: mtimes[n] ?? 1 })) : []) };
+  files();
+  await boot({ labsAfterFail: true });
+  const since = () => root.querySelector(".pane-term:not(.hidden) .after-since");
+  await feed(ran("npm test", "nope\r\n", 1));
+  await failedBar("Failed in under 1s");
+  await pause(60);
+  expect(since()).toBeNull(); // it never passed here
+  await feed(ran("npm test", "ok\r\n"));
+  await feed(ran("ls", "cart.js\r\n"));
+  await pause(60);
+  text["cart.js"] = "two\n"; mtimes["cart.js"] = 2; text["new.js"] = "new\n"; files();
+  await feed(ran("npm test", "cart broke, TOKEN=ghp_abcdefghijklmnopqrstuvwxyz0123456789\r\n", 1));
+  await vi.waitFor(() => expect(since()?.querySelector(".after-words")?.textContent).toBe("Passed just now. 2 files changed since."));
+  expect(f.sent).not.toHaveBeenCalled();
+  await press(by(".after-since button", "See what changed"));
+  await vi.waitFor(() => expect(f.sent).toHaveBeenCalledTimes(1));
+  const { intent, data } = (f.sent.mock.lastCall ?? [])[0] as { intent: string; data: { paths: string[]; since: { files: unknown[]; command: string; failed: { text: string } } } };
+  expect([intent, data.paths, data.since.command]).toEqual(["show.changes", [`${WS}/cart.js`, `${WS}/new.js`], "npm test"]);
+  expect(data.since.files).toEqual([{ path: "cart.js", was: { text: "one\n" } }, { path: "new.js", was: { none: true } }]);
+  expect(data.since.failed.text).toContain("cart broke"); expect(data.since.failed.text).not.toContain("ghp_abc");
+  await feed(start("npm test"));
+  expect(since()).toBeNull();
 });
 
 it("says in words that git did not change the branch, and puts the command that sets the changes aside at the prompt", async () => {
@@ -451,4 +484,18 @@ it("keeps More to ten rows, and everything else one press away in it", async () 
   for (const kept of ["Run a script…", "Run the last command again"]) expect(rows().some((r) => r.startsWith(kept))).toBe(true);
   await press(by('[role="menuitem"]', "More…"));
   for (const waited of ["Terminal profiles…", "Agent commands…", "Export output…", "Copy last command's output"]) expect(rows().some((r) => r.startsWith(waited))).toBe(true);
+});
+
+it("gives one time for a command, in the bar and in the line, however slowly the marks are handled", async () => {
+  await boot({ labsAfterFail: true });
+  const real = Date.now.bind(Date);
+  let late = 0;
+  // Each look at the clock comes 700 ms after the one before: two of them for one end would not agree.
+  const clock = vi.spyOn(Date, "now").mockImplementation(() => { late += 700; return real() + late; });
+  try { await feed(ran("make", ERRORS(2), 2)); } finally { clock.mockRestore(); }
+  await vi.waitFor(() => expect(bar()?.textContent).toContain("Failed"));
+  const line = /Failed (?:after|in) (under 1s|\d+s)/.exec(bar()?.textContent ?? "")?.[1];
+  await press(by(".after-line button", "Close"));
+  expect(line).toBeTruthy();
+  expect(root.querySelector(".cmdpill")?.textContent).toBe(`Failed · ${line}`);
 });

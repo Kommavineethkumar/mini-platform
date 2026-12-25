@@ -18,7 +18,8 @@ async function mineOf(mini: Mini) {
   document.body.append(root);
   await act(async () => { render(h(MyTasks, { ctx: mini.context as never }), root); });
   leave.push(async () => { await act(async () => { render(null, root); }); root.remove(); });
-  const button = (name: string) => [...root.querySelectorAll<HTMLButtonElement>("button")].filter((b) => (b.getAttribute("aria-label") ?? b.textContent?.trim()) === name && !b.disabled).at(-1);
+  // A menu is drawn beside the page, not in it.
+  const button = (name: string) => [...document.querySelectorAll<HTMLButtonElement>("[role=menuitem]"), ...root.querySelectorAll<HTMLButtonElement>("button")].filter((b) => (b.getAttribute("aria-label") ?? b.textContent?.trim()) === name && !b.disabled).at(-1);
   return {
     root,
     press: async (name: string) => { const b = await until(name, () => button(name)); await act(async () => { b.click(); }); },
@@ -43,6 +44,7 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("several tasks go over in one press, are
     const holder = async (id: string) => (await call<{ task: MyTask }>(a, asha, "GET", `tasks/${id}`)).task.assignee;
 
     const pa = await mineOf(a);
+    await pa.press("More");
     await pa.press("Hand over my work");
     await pa.all();
     const offered = [...document.querySelectorAll('[role="option"]')].map((o) => o.textContent);
@@ -84,5 +86,43 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("several tasks go over in one press, are
     await until("the group is Poster and Extra", () => { const g = pb.root.querySelector(".hm-card")?.textContent ?? ""; return g.includes("Extra") && g.includes("Poster") && !g.includes("Release page"); });
     await pb.press("I have both of these");
     await until("both are answered", async () => (await comments(poster)).at(-1) === `I have this. @{${asha.id}}` && (await comments(extra)).at(-1) === `I have this. @{${asha.id}}`);
+
+    // Back at work: Asha sees what came of the two that went in that press, and asks for the one Ben has.
+    await pa.press("More");
+    await pa.press("Back to work");
+    await pa.says("You handed over 2 tasks today.");
+    await pa.says("You asked Ben for it back");
+    const tick = await until("the box of Poster", () => [...pa.root.querySelectorAll("label.mini-check")].find((l) => l.textContent?.startsWith("Poster"))?.querySelector("input"));
+    tick.click();
+    await pa.press("Ask for 1 task");
+    await pa.says("You asked for 1 task.");
+    expect((await comments(poster)).at(-1)).toBe(`Can I have this back? @{${ben.id}}`);
+    expect(await holder(poster)).toBe(`user:${ben.id}`);
+  } finally { for (const l of leave.splice(0)) await l(); await t.end(); }
+}, 90_000);
+
+it.skipIf(!process.env.MINI_E2E_BINARY)("one person with two windows hands the same tasks to two people at once: one gets each, with the only note", async () => {
+  const t = await team({ people: ["Asha", "Ben", "Cy"], apps: [BOARD], project: "Launch" });
+  try {
+    const asha = t.of("Asha"), ben = t.of("Ben"), cy = t.of("Cy"), a = await asha.mini(BOARD), other = await asha.mini(BOARD);
+    const ask = <T,>(method: "GET" | "POST", path: string, body?: unknown) => a.portal.request<T>(asha.account, method, path, body);
+    const { board } = await ask<{ board: { columns: { id: string }[] } }>("GET", `projects/${t.project}/board`);
+    const make = async (title: string) => (await ask<{ task: { id: string } }>("POST", `projects/${t.project}/tasks`, { title, assignee: `user:${asha.id}`, column: board.columns[1]?.id })).task.id;
+    const ids = [await make("Poster"), await make("Leaflet")];
+    const pages = [await mineOf(a), await mineOf(other)];
+    for (const [i, p] of pages.entries()) {
+      await p.press("More");
+      await p.press("Hand over my work");
+      await p.all();
+      await p.choose(i ? "Cy" : "Ben");
+      await p.says(`${i ? "Cy" : "Ben"} will be told about 2 tasks.`);
+    }
+    await Promise.all(pages.map((p) => p.press("Hand over 2 tasks")));
+    await until("both windows to be done", () => pages.every((p) => p.root.querySelectorAll('.hm-state[data-at="done"], .hm-state[data-at="kept"]').length === 2)).catch((e) => { throw new Error(`${e.message}\n${pages.map((p) => p.root.textContent).join("\n")}`); });
+    for (const id of ids) {
+      const { assignee } = (await ask<{ task: MyTask }>("GET", `tasks/${id}`)).task, to = assignee === `user:${ben.id}` ? ben : cy;
+      expect(assignee).toBe(`user:${to.id}`);
+      expect((await ask<{ comments: Comment[] }>("GET", `tasks/${id}/comments`)).comments.map((c) => c.body)).toEqual([`Handed over to @{${to.id}}.`]);
+    }
   } finally { for (const l of leave.splice(0)) await l(); await t.end(); }
 }, 90_000);

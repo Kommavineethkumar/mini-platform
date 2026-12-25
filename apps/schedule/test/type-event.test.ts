@@ -23,6 +23,15 @@ describe("the lines the lab is for", () => {
     expect(form("Lunch with Sam tomorrow 12:30-1:15")).toBe("Lunch with Sam | 2024-02-08 12:30-13:15");
     expect(read("Standup every weekday 9:30 15 min")).toMatchObject({ title: "Standup", repeat: "weekdays", every: 1, start: 570, length: 15 });
   });
+  it.each(["Call the plumber today 5pm, remind me 10 minutes before", "Call the plumber 5pm with a reminder 1 hour before", "Remind me 10 min before, call the plumber 5pm", "Call the plumber 5pm and remind me beforehand"])("takes a wish to be reminded for no title and no length: %s", (line) => {
+    const t = read(line);
+    expect(t).toMatchObject({ start: 1020, length: null, notes: ["Mini reminds you 5 minutes before an event, when “Remind me” is on in More."] });
+    expect(t.title.toLowerCase()).toBe("call the plumber");
+  });
+  it("keeps a reminder that is the event itself", () => {
+    expect(read("Remind me to call Sam 5pm")).toMatchObject({ title: "Remind me to call Sam", start: 1020, notes: [] });
+    expect(read("Take the pills before lunch 1pm").title).toBe("Take the pills before lunch");
+  });
   it("makes events the app accepts", () => {
     const host = { id: "u1", name: "Rico" };
     for (const line of ["Standup every weekday 9:30 15 min", "Party Sat 23:30 for 2 hours", "Rent every month until 1 Dec", "Gym every other Tue 7am", "Launch 29 Feb noon"]) {
@@ -54,6 +63,16 @@ describe("times", () => {
     expect(read(`x ${line}`)).toMatchObject({ title: "x", length, start: null });
     expect(read(`x at 10:15 ${line}`)).toMatchObject({ title: "x", length, start: 615 });
   });
+  it("puts the hours after midnight of a night on the next day", () => {
+    expect(form("Party tonight at 12")).toBe("Party | 2024-02-08 00:00-01:00");
+    expect(form("Party tonight at midnight")).toBe("Party | 2024-02-08 00:00-01:00");
+    expect(form("Party tonight 12:30am")).toBe("Party | 2024-02-08 00:30-01:30");
+    expect(form("Party Fri night at 1")).toBe("Party | 2024-02-10 01:00-02:00");
+    expect(form("Party Wed night 12am-2am")).toBe("Party | 2024-02-08 00:00-02:00");
+    expect(read("Party tonight at 12").notes).toEqual([]);
+    // Said after midnight, tonight is the night that is going on.
+    expect(form("Party tonight at 1am", new Date(2024, 1, 8, 0, 20).getTime())).toBe("Party | 2024-02-08 01:00-02:00");
+  });
   it("counts “in 45 min” from now, across midnight too", () => {
     expect(form("Call in 45 min")).toBe("Call | 2024-02-07 09:50-10:50");
     expect(form("Call in 2 hours", new Date(2024, 1, 7, 23, 0).getTime())).toBe("Call | 2024-02-08 01:00-02:00");
@@ -80,6 +99,24 @@ describe("days", () => {
     expect(read("x 31 Feb").title).toBe("x 31 Feb");
     expect(read("x 29 Feb 2023").title).toBe("x 29 Feb 2023");
   });
+  it("finds the next 30th, also from February, and months ahead", () => {
+    expect(form("x on the 30th 10am")).toBe("x | 2024-03-30 10:00-11:00");
+    expect(form("x on the 5th at 3pm")).toBe("x | 2024-03-05 15:00-16:00");
+    expect(read("Rent every month on the 30th 9am")).toMatchObject({ title: "Rent", repeat: "monthly", start: 540 });
+    expect(form("Rent every month on the 30th 9am")).toContain("2024-03-30");
+    expect(form("x in 2 months 10am")).toBe("x | 2024-04-07 10:00-11:00");
+  });
+  it("counts “in 1h30” from now, and not as a length", () => {
+    for (const s of ["in 1h30", "in 1.5 hours", "in 1 hour 30 min", "in an hour and a half"]) expect(form(`Call ${s}`), s).toBe("Call | 2024-02-07 10:35-11:35");
+  });
+  it("says so when a day beside a time could not be read", () => {
+    for (const s of ["31 Feb", "Feb 30", "25/12", "25/12/26", "25.12.2026", "yesterday", "last Friday"]) {
+      const t = read(`x ${s} 3pm`);
+      expect(t, s).toMatchObject({ title: `x ${s}`, dayNamed: false, notes: [`“${s}” was not read as a day, so check the day.`] });
+    }
+    expect(read("Score 3/4 up").notes).toEqual([]);
+    expect(read("x 3pm").notes).toEqual([]);
+  });
   it("of two weekdays takes the one beside the time, and leaves possessives", () => {
     expect(form("Friday demo prep Tue 3pm")).toBe("Friday demo prep | 2024-02-13 15:00-16:00");
     expect(read("Sunday's plan").title).toBe("Sunday's plan");
@@ -91,6 +128,25 @@ describe("days", () => {
     expect(read("x today 8am").notes).toEqual(["That time has already passed today."]);
     expect(read("x 3 Feb 2024").notes).toEqual(["That day has already passed."]);
     expect(read("Trip Fri to Sun")).toMatchObject({ title: "Trip Fri to Sun", day: null, notes: ["The form takes one day, so “Fri to Sun” stays in the title."] });
+  });
+});
+
+describe("a date in figures", () => {
+  const typed = (line: string, dayFirst?: boolean) => {
+    const t = readLine(line, { now: NOW, weekStart: 1, names: NAMES, ...(dayFirst === undefined ? {} : { dayFirst }) }), d = typedDraft(newDraft(NOW), t);
+    return `${t.title} | ${d.date} ${d.start}`;
+  };
+  it("goes by how the person writes dates, and a point after both is the day first for everyone", () => {
+    expect([typed("Dentist 5/3 10:00", true), typed("Dentist 5/3 10:00", false)]).toEqual(["Dentist | 2024-03-05 10:00", "Dentist | 2024-05-03 10:00"]);
+    expect([typed("Dentist 5.3. 10:00", true), typed("Dentist 5.3. 10:00", false), typed("on 5.3.2025 dentist 10:00", true)]).toEqual(["Dentist | 2024-03-05 10:00", "Dentist | 2024-03-05 10:00", "dentist | 2025-03-05 10:00"]);
+  });
+  it("takes the one way round that is a day", () => {
+    expect([typed("Dentist 3/25 10:00", true), typed("Dentist 25/3 10:00", false)]).toEqual(["Dentist | 2024-03-25 10:00", "Dentist | 2024-03-25 10:00"]);
+  });
+  it("leaves alone what is no date, and words that came from elsewhere", () => {
+    expect([typed("Support 24/7 rota 10:00", true), typed("Lunch Friday 14.30", true), typed("Split 1/2 day 10:00", true), typed("Dentist 31/31 10:00", true)])
+      .toEqual(["Support 24/7 rota | 2024-02-07 10:00", "Lunch | 2024-02-09 14:30", "Split 1/2 day | 2024-02-07 10:00", "Dentist 31/31 | 2024-02-07 10:00"]);
+    expect(read("Dentist 5/3 10:00")).toMatchObject({ title: "Dentist 5/3", dayNamed: false });
   });
 });
 
@@ -174,4 +230,100 @@ it("says what it understood in short pieces, and in full what the form will open
 it("is off unless its setting is plainly on", () => {
   expect(labsOf({ labsTypeEvent: true }).typeEvent).toBe(true);
   expect(labsOf({ labsTypeEvent: "true" }).typeEvent).toBe(false);
+});
+
+describe("what someone new types", () => {
+  // Thursday 24 December 2026, 9:46 in the evening.
+  const LATE = new Date(2026, 11, 24, 21, 46).getTime();
+  it.each([
+    ["dentist tomorrow", "dentist | 2026-12-25 09:00-10:00"], ["haircut next tuesday", "haircut | 2026-12-29 09:00-10:00"], ["mum's birthday 14 march", "mum's birthday | 2027-03-14 09:00-10:00"],
+    ["breakfast on saturday", "breakfast | 2026-12-26 08:00-09:00"], ["Lunch tomorrow", "Lunch | 2026-12-25 12:00-13:00"], ["dinner with Sam friday", "dinner with Sam | 2026-12-25 19:00-20:00"],
+  ])("“%s” does not start at the clock of the moment", (line, opened) => expect(form(line, LATE)).toBe(opened));
+  it("says a time only when the line has one", () => {
+    expect(read("lunch tomorrow", LATE)).toMatchObject({ start: null, opens: 720 });
+    expect(chipsOf(read("lunch tomorrow", LATE), LATE, true)).toHaveLength(1);
+    expect(read("lunch tomorrow 1pm", LATE).opens).toBeUndefined();
+  });
+  it("starts today at the next half hour, and a meal at its own time while that is ahead", () => {
+    expect(form("dentist today")).toBe("dentist | 2024-02-07 09:30-10:30");
+    expect(form("lunch today")).toBe("lunch | 2024-02-07 12:00-13:00");
+    expect(form("lunch today", LATE)).toBe("lunch | 2026-12-24 22:00-23:00");
+    expect(form("walk today", new Date(2026, 11, 24, 23, 40).getTime())).toBe("walk | 2026-12-24 23:00-00:00");
+  });
+  it("puts “tonight” later this evening once its usual hour is past", () => {
+    expect(form("drinks tonight")).toBe("drinks | 2024-02-07 18:00-19:00");
+    expect(form("drinks tonight", LATE)).toBe("drinks | 2026-12-24 22:00-23:00");
+    expect(read("drinks tonight", LATE).notes).toEqual([]);
+    expect(read("walk this morning", LATE).notes).toEqual(["That time has already passed today."]);
+  });
+  it.each([
+    ["half past 3", "15:30"], ["at half past three", "15:30"], ["at quarter to 5", "16:45"], ["at a quarter to 1", "12:45"], ["quarter past 9 am", "09:15"], ["ten past 4", "16:10"], ["at twenty to six", "17:40"],
+    ["at 3 o'clock", "15:00"], ["ten oclock", "10:00"], ["at three", "15:00"], ["at three thirty pm", "15:30"], ["at eleven forty five", "11:45"], ["eight pm", "20:00"], ["quarter to 12 pm", "11:45"],
+  ])("reads “%s” as %s", (time, start) => {
+    const t = read(`dentist tomorrow ${time}`);
+    expect(t.title).toBe("dentist");
+    expect(typedDraft(newDraft(NOW), t).start).toBe(start);
+  });
+  it.each(["Table for five to six people", "Meet at one of the cafes", "Visit at three schools", "Half past caring"])("leaves the words of “%s” alone", (line) => {
+    expect(read(`${line} tomorrow`)).toMatchObject({ title: line, start: null });
+  });
+  // A line in another language has a day that is not read either, so its time is left alone too.
+  it.each(["Réunion mardi 15h", "Réunion mardi 15h30"])("takes nothing from “%s”", (line) => expect(understood(read(line))).toBe(false));
+  it("leaves a second time as it was typed", () => {
+    expect(read("call at 5 about the half past 3 train")).toMatchObject({ title: "call about the half past 3 train", start: 1020 });
+  });
+  it.each([
+    ["pay rent on the 1st", "2027-01-01", "none"], ["pay rent every month on the 1st", "2027-01-01", "monthly"], ["pay rent 1st of every month", "2027-01-01", "monthly"], ["pay rent on the 1st of the month", "2027-01-01", "none"],
+    ["pay rent on the 31st at 8am", "2026-12-31", "none"], ["pay rent on the 24th", "2026-12-24", "none"], ["pay rent on the 24th 8pm", "2027-01-24", "none"],
+  ])("reads the day of “%s”", (line, date, repeat) => {
+    const t = read(line, LATE);
+    expect(t).toMatchObject({ title: "pay rent", repeat });
+    expect(typedDraft(newDraft(LATE), t).date).toBe(date);
+  });
+  it("skips a month that has no such day", () => expect(form("pay rent on the 31st", new Date(2027, 1, 3, 9).getTime())).toBe("pay rent | 2027-03-31 09:00-10:00"));
+  it("ends a repeat on a day of the month", () => expect(read("gym every monday until the 20th 7am", LATE)).toMatchObject({ title: "gym", until: "2027-01-20", start: 420 }));
+  it.each(["Move to the 3rd floor", "Chapter on the 3rd draft", "Due on the 40th", "Off from the 3rd to the 5th"])("“%s” names no day", (line) => {
+    expect(read(line, LATE)).toMatchObject({ title: line, day: null });
+  });
+  it("takes “the” with the day after tomorrow", () => expect(form("team lunch the day after tomorrow at 1", LATE)).toBe("team lunch | 2026-12-26 13:00-14:00"));
+});
+
+describe("an event on several weekdays", () => {
+  const several = (line: string, now = NOW) => readLine(line, { now, weekStart: 1, names: NAMES, dayFirst: true, several: true });
+  const opens = (line: string, now = NOW) => { const t = several(line, now), d = typedDraft(newDraft(now), t); return `${t.title} | ${d.date} ${d.start}-${d.end} | ${d.repeat} ${d.on} ${d.every} ${d.until}`.trimEnd(); };
+
+  it.each([
+    ["Study every Tue and Thu 5pm until 11 March", "Study | 2024-02-08 17:00-18:00 | weekly 24 1 2024-03-11"],
+    ["Gym Mondays, Wednesdays and Fridays 7am", "Gym | 2024-02-09 07:00-08:00 | weekly 135 1"],
+    ["Class every Mon/Wed/Fri 5pm", "Class | 2024-02-07 17:00-18:00 | weekly 135 1"],
+    ["Lab every Tuesday and every Thursday at 2", "Lab | 2024-02-08 14:00-15:00 | weekly 24 1"],
+    ["Swim weekly on Mon and Wed 6", "Swim | 2024-02-07 18:00-19:00 | weekly 13 1"],
+    ["Class every other Mon and Wed 3-4pm", "Class | 2024-02-07 15:00-16:00 | weekly 13 2"],
+    ["Class every 2 weeks on Tue and Thu 4pm", "Class | 2024-02-08 16:00-17:00 | weekly 24 2"],
+    ["Class every Mon to Wed evening", "Class | 2024-02-07 18:00-19:00 | weekly 123 1"],
+    ["Yoga every weekend 9am", "Yoga | 2024-02-10 09:00-10:00 | weekly 06 1"],
+    ["Standup every Mon to Fri 9:30", "Standup | 2024-02-07 09:30-10:30 | weekdays  1"],
+    ["Late show every Fri and Sat night at 1", "Late show | 2024-02-10 01:00-02:00 | weekly 06 1"],
+    ["Friday prep every Tue and Thu 3pm", "Friday prep | 2024-02-08 15:00-16:00 | weekly 24 1"],
+  ])("reads %s", (line, form) => { expect(opens(line)).toBe(form); expect(several(line).notes).toEqual([]); });
+
+  it("starts on the first of its days from the day the line names, and never in the past", () => {
+    expect(opens("Class every Tue and Thu from 1 March 5pm")).toBe("Class | 2024-03-05 17:00-18:00 | weekly 24 1");
+    expect(opens("Class every Tue and Thu 5pm starting Friday")).toBe("Class | 2024-02-13 17:00-18:00 | weekly 24 1");
+    expect(opens("Class every Mon and Wed 8am")).toBe("Class | 2024-02-12 08:00-09:00 | weekly 13 1");
+    expect(opens("Class every Mon and Wed")).toMatch(/^Class \| 2024-02-07/);
+  });
+
+  it("says the days in the order of the week", () => {
+    expect(chipsOf(several("Study every Thu and Tue 5pm until 11 March"), NOW, true).map((c) => c.text)).toEqual(["Thu, Feb 8", "5 PM", "Every Tue and Thu, until Mon, Mar 11"]);
+    expect(chipsOf(several("Class every other Mon and Wed 3pm"), NOW, true).at(-1)?.text).toBe("Every 2 weeks on Mon and Wed");
+  });
+
+  it("keeps several days that do not come back in the title, and every such line where nothing opens the form", () => {
+    expect(several("Class Tue and Thu 5pm")).toMatchObject({ title: "Class Tue and Thu", repeat: "none", notes: ["The form takes one day, so “Tue and Thu” stays in the title."] });
+    expect(several("Plan the weekends 5pm")).toMatchObject({ title: "Plan the weekends", repeat: "none" });
+    expect(several("Gym every Tuesday 7am")).toMatchObject({ title: "Gym", repeat: "weekly" });
+    expect(several("Gym every Tuesday 7am").on).toBeUndefined();
+    expect(read("Study every Tue and Thu 5pm")).toMatchObject({ title: "Study every Tue and Thu", repeat: "none", notes: ["The form takes one day, so “every Tue and Thu” stays in the title."] });
+  });
 });

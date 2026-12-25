@@ -43,11 +43,11 @@ describe("audit export", () => {
     const lines = auditCsv(rows, () => "Someone").trimEnd().split("\r\n");
     expect(lines[1]).toBe('2026-11-11T09:30:00.000Z,"Priya, Ops",user,member.role,user,u2,sara@acme.test,"{""email"":""sara@acme.test"",""role"":""admin""}"');
     expect(lines[2]).toBe("2026-11-11T10:00:00.000Z,Agent,agent,task.create,task,t9,,");
-    expect(lines[3]!.split(",")[1]).toBe("System");
+    expect(lines[3].split(",")[1]).toBe("System");
   });
   it("falls back to the session's name for a user actor without a name", () => {
-    const csv = auditCsv([{ ...rows[0]!, actor: null }], (id) => (id === "u1" ? "Priya" : "?"));
-    expect(csv.split("\r\n")[1]!.split(",")[1]).toBe("Priya");
+    const csv = auditCsv([{ ...rows[0], actor: null }], (id) => (id === "u1" ? "Priya" : "?"));
+    expect(csv.split("\r\n")[1].split(",")[1]).toBe("Priya");
   });
   it("toCsv joins header and rows", () => {
     expect(toCsv(["a", "b"], [[1, "x"]])).toBe("a,b\r\n1,x\r\n");
@@ -57,11 +57,11 @@ describe("audit export", () => {
     expect(csvFileName("audit", "", new Date(Date.UTC(2026, 10, 11, 12)))).toBe("audit-org-2026-11-11.csv");
   });
   it("target filter searches kind, id, label and detail, every word", () => {
-    expect(auditMatchesTarget(rows[0]!, "sara")).toBe(true);
-    expect(auditMatchesTarget(rows[0]!, "user admin")).toBe(true);
-    expect(auditMatchesTarget(rows[0]!, "user nobody")).toBe(false);
-    expect(auditMatchesTarget(rows[1]!, "t9")).toBe(true);
-    expect(auditMatchesTarget(rows[2]!, "")).toBe(true);
+    expect(auditMatchesTarget(rows[0], "sara")).toBe(true);
+    expect(auditMatchesTarget(rows[0], "user admin")).toBe(true);
+    expect(auditMatchesTarget(rows[0], "user nobody")).toBe(false);
+    expect(auditMatchesTarget(rows[1], "t9")).toBe(true);
+    expect(auditMatchesTarget(rows[2], "")).toBe(true);
   });
 });
 

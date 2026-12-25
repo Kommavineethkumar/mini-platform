@@ -6,7 +6,7 @@ import type { IntentHandler } from "@mini/types";
 import { choiceDoing, choiceNoun, defaultKey, fileFacts, fileKind, fitting, handlerApp, intentOne, intentVerb, linkAddress, linkChoices, linkKind, intentPress, noAppWords, onlyView, opensDirectly, pickIndex, pinnedView, rememberedChoice, rememberedFor, sentPreview, summarize, withDefault } from "./intents";
 import { parseAppMessage } from "./bridgeMsg";
 
-const h = (id: string, extra: Partial<IntentHandler> = {}): IntentHandler => ({ id, intent: "open.url", appId: id.split("/")[0]!, appName: id, title: id, kind: "view", icon: "", ...extra });
+const h = (id: string, extra: Partial<IntentHandler> = {}): IntentHandler => ({ id, intent: "open.url", appId: id.split("/")[0], appName: id, title: id, kind: "view", icon: "", ...extra });
 
 describe("intent chooser logic", () => {
   it("filters handlers by URL scheme", () => {
@@ -154,7 +154,7 @@ describe("files, folders and terminals from other apps", () => {
     expect(linkChoices(d)).toEqual([]); // the Settings card is about links
   });
   it("opens at once with one app that shows it, and never an action", () => {
-    for (const intent of ["open.file", "open.table", "show.file", "open.terminal", "show.changes", "open.places", "find.text", "pick.dates"]) {
+    for (const intent of ["open.file", "open.table", "show.file", "open.terminal", "show.changes", "open.places", "find.text", "open.links", "pick.dates", "create.bill", "pick.booking"]) {
       expect(opensDirectly(intent, [h("a/view:main")])).toBe(true);
       expect(opensDirectly(intent, [h("a/view:main"), h("b/view:main")])).toBe(false);
       expect(opensDirectly(intent, [h("a/do.v1", { kind: "action" })])).toBe(false);
@@ -173,6 +173,9 @@ describe("files, folders and terminals from other apps", () => {
     expect(summarize("open.file", { path: `/w/${"deep/".repeat(40)}name.ts` })).toMatch(/name\.ts$/); // the name stays
     expect(summarize("open.terminal", { cwd: `${WORKSPACE}/web`, command: "npm test" })).toBe("npm test · web");
     expect(summarize("show.changes", { paths: [`${WORKSPACE}/src/a.ts`] })).toBe("src/a.ts");
+    expect(summarize("open.links", { title: "Trip plan", links: [{}, {}] })).toBe("Trip plan · 2 links");
+    expect(summarize("open.links", { links: "x" })).toBe("0 links");
+    expect(noAppWords("open.links", {})).toBe("No app here opens links together yet. Get one in the Library.");
     expect(summarize("show.changes", { paths: ["/w/a.ts", "/w/b.ts", 3] })).toBe("2 files");
     expect(summarize("show.changes", {})).toBe("Everything changed since your last commit");
     expect(noAppWords("show.changes", {})).toBe("No app here shows what changed in your files yet. Get one in the Library.");

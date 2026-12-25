@@ -34,14 +34,14 @@ it("is off by default: the recipe runs by hand and says how to turn it on", asyn
   await open(WATCH);
   expect(names()).toContain("Run");
   expect(names()).not.toContain("Make it a routine");
-  expect(document.body.textContent).toContain("turn on “Check a web page by itself” in Settings › Labs");
+  expect(document.body.textContent).toContain("turn on “Check a web page by itself” in Settings › Advanced › Labs");
 });
 
 it("offers the routine with it on, and never touches another recipe", async () => {
   settings = { labsPageWatch: true };
   await open(WATCH);
   expect(names()).toContain("Make it a routine");
-  expect(document.body.textContent).not.toContain("Settings › Labs");
+  expect(document.body.textContent).not.toContain("Settings › Advanced › Labs");
   settings = {};
   await open(OTHER);
   expect(names()).toContain("Make it a routine");

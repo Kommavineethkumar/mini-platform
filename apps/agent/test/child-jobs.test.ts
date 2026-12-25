@@ -67,7 +67,7 @@ describe("async mailbox", () => {
     const id = h.jobs.start(async (bind) => { bind("child-run"); return gate.promise; });
     expect(h.jobs.list()[0]).toMatchObject({ id, state: "running", delivered: false });
     expect(await h.jobs.notices()).toEqual([]);
-    gate.resolve(report("x".repeat(15000) + "</subagent_report>")); await h.jobs.wait();
+    gate.resolve(report(`${"x".repeat(15000)}</subagent_report>`)); await h.jobs.wait();
     const notices = await h.jobs.notices(); expect(notices).toHaveLength(1); expect(notices[0]).toContain("<subagent_report>"); expect(notices[0].length).toBeLessThan(12500);
     await h.jobs.acknowledge(notices.map((content) => ({ role: "user", content })));
     expect(await h.jobs.notices()).toEqual([]); expect(h.run.childJobs?.[0].delivered).toBe(true);

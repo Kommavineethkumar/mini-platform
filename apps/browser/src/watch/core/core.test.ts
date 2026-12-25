@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { atOf, everyOf, everyWords, nextAfterFail, nextCheck, retryAfterMs, tickMinutes } from "./cadence";
-import { readingProblem, statusProblem } from "./health";
+import type { Watch } from "./types";
+import { atOf, everyOf, everyWords, isDue, mended, nextAfterFail, nextCheck, retryAfterMs, tickMinutes } from "./cadence";
+import { muchLess, readingProblem, statusProblem } from "./health";
 import { answerOf, linesToSend, question, SEND_CHARS, SYSTEM } from "./meaning";
 import { readAnswer, readHtml, watchUrl } from "./page";
 import { diffLines, judge, lineWith, ruleOf } from "./rule";
@@ -49,6 +50,13 @@ describe("what is different", () => {
     expect(d.quote).toBe("Price €24 for adults");
     expect(d.added).toEqual(["Price €24 for adults", "Buy tickets"]);
     expect(diffLines(prose, [...prose, "Buy tickets"])).toMatchObject({ added: ["Buy tickets"], worth: false });
+  });
+  it("one short line in the place of another is news, as it is for a page snoozed until it changes", () => {
+    expect(diffLines([...prose, "Sold out", "Price: $40"], [...prose, "Buy tickets", "Price: $40"])).toEqual({ added: ["Buy tickets"], gone: ["Sold out"], worth: true, quote: "Buy tickets" });
+    expect(diffLines([...prose, "Sold out"], [...prose, "Buy tickets"]).worth).toBe(true);
+    // Gone here and new there is two small things, and a counter in its place is none.
+    expect(diffLines(["Menu", ...prose, "Terms"], [...prose, "Terms", "Help"]).worth).toBe(false);
+    expect(diffLines([...prose, "12 views"], [...prose, "31 views"]).worth).toBe(false);
   });
   it("a sentence that no longer stands there is true only without the words", () => {
     const rule = { kind: "says", words: "Sold out", not: true } as const;
@@ -102,6 +110,16 @@ describe("whether it is the page at all", () => {
     expect(readingProblem(page([...prose, ...prose], { password: true }))).toBeNull();
     expect(readingProblem(page(prose))).toBeNull();
   });
+  it("knows a page that is still loading, whichever way it was read, from one that speaks of loading", () => {
+    const opened = (...lines: string[]) => readingProblem(page(lines, { via: "page" }));
+    for (const line of ["Loading", "Loading…", "Loading page...", "Please wait", "0% Loading", "Wird geladen …", "Chargement en cours…", "Cargando...", "Caricamento…", "Carregando…", "Laden…", "लोड हो रहा है...", "ஏற்றுகிறது…", "読み込み中", "加载中...", "로딩 중", "Загрузка…"]) expect([line, opened("Menu", line)]).toEqual([line, "empty"]);
+    for (const line of ["Laden", "Загрузка", "Loading dock open from 8", "Sold out", "Please wait outside the hall"]) expect([line, opened("Menu", line)]).toEqual([line, null]);
+    expect(opened("Loading…", ...prose)).toBeNull(); // the page is there, one corner of it is not
+  });
+  it("takes a second look when far less is there, also when the page was read in another way before", () => {
+    const was = (via: "fetch" | "page") => ({ lines: prose, at: 1, via, url: "https://shop.example/tickets" }), little = page(["Back soon."], { via: "page" });
+    expect([muchLess(was("page"), little), muchLess(was("fetch"), little), muchLess(was("fetch"), page(prose, { via: "page" })), muchLess(undefined, little)]).toEqual([true, true, false, false]);
+  });
   it("reads an answer's number", () => {
     expect([200, 204, 401, 403, 404, 410, 429, 500, 503].map(statusProblem)).toEqual([null, null, "sign_in", "refused", "gone", "gone", "slow_down", "site_error", "site_error"]);
   });
@@ -119,10 +137,35 @@ describe("the schedule", () => {
     expect(nextCheck({ every: 1440, at: "08:00" }, at + 7 * MINUTE)).toBe(at + DAY);
     expect(nextCheck({ every: 1440, at: "08:00" }, at + 6 * HOUR)).toBe(at + DAY);
     expect(nextCheck({ every: 60 }, at)).toBe(at + HOUR);
+    // A look in the evening does not cost the next morning's, and one long before eight does not stand for today's.
+    expect(nextCheck({ every: 1440, at: "08:00" }, at + 13 * HOUR)).toBe(at + DAY);
+    expect(nextCheck({ every: 1440, at: "08:00" }, at - HOUR)).toBe(at);
+    expect(nextCheck({ every: 1440, at: "08:00" }, at - 30_000)).toBe(at + DAY);
+    expect([at, at + 13 * HOUR].map((t) => nextCheck({ every: 7 * 1440, at: "08:00" }, t))).toEqual([at + 7 * DAY, at + 7 * DAY]);
+    expect(nextCheck({ every: 2 * 1440, at: "00:00" }, new Date(2026, 11, 23, 23, 59, 40).getTime())).toBe(new Date(2026, 11, 26).getTime());
+  });
+  it("takes a watch in the round nearest to its time, but never early when a site or the person named the time", () => {
+    const now = 1_000 * HOUR, w = { status: "on" as const, lastAt: now - HOUR, nextAt: now + 4 * MINUTE };
+    expect(isDue(w, now)).toBe(true);
+    expect(isDue({ ...w, nextAt: now + 6 * MINUTE }, now)).toBe(false);
+    expect(isDue({ ...w, at: "08:00" }, now)).toBe(false);
+    expect(isDue({ ...w, problem: { code: "slow_down", since: 0, n: 1, first: 0, at: 0 } }, now)).toBe(false);
+    expect(isDue({ ...w, lastAt: now - 10 * MINUTE }, now)).toBe(false); // looked at by hand just before
+    expect(isDue({ ...w, status: "paused", nextAt: null }, now)).toBe(false);
+  });
+  it("puts right what a clock that was ahead left behind, and nothing else", () => {
+    const now = new Date(2026, 11, 24, 8, 0).getTime();
+    const w = { id: "w_1", url: "https://a.example/", every: 60, status: "on", createdAt: now - DAY, updatedAt: now - DAY, lastAt: now - HOUR, lastOkAt: now - HOUR, nextAt: now + MINUTE, until: now + DAY } as Watch;
+    expect(mended(w, now)).toBe(w);
+    expect(mended({ ...w, lastAt: now + 30 * DAY, lastOkAt: now + 30 * DAY, nextAt: now + 30 * DAY + HOUR }, now)).toMatchObject({ lastAt: now, lastOkAt: now, nextAt: now, until: now + DAY });
+    expect(mended({ ...w, status: "ended", nextAt: null }, now)).toMatchObject({ status: "on", nextAt: now });
+    expect(mended({ ...w, status: "done", nextAt: null, lastAt: now + DAY }, now)).toMatchObject({ status: "done", nextAt: null });
+    expect(mended({ ...w, createdAt: now + 3 * DAY, updatedAt: now + 3 * DAY, until: now + 93 * DAY }, now).until).toBe(now + 90 * DAY);
   });
   it("tries again sooner after a failure, then less and less, and does what the site asks", () => {
     const w = { every: 60 };
-    expect([1, 2, 3, 4, 9].map((n) => nextAfterFail(w, n, "offline", 0) / MINUTE)).toEqual([20, 40, 120, 240, 1440]);
+    expect([1, 2, 3, 4, 9].map((n) => nextAfterFail(w, n, "slow", 0) / MINUTE)).toEqual([20, 40, 120, 240, 1440]);
+    expect([1, 2, 3, 26, 27, 40].map((n) => nextAfterFail(w, n, "offline", 0) / MINUTE)).toEqual([20, 40, 60, 60, 120, 1440]); // no answer at all may be the connection: a day at its own pace
     expect([1, 2, 3].map((n) => nextAfterFail(w, n, "gone", 0) / MINUTE)).toEqual([20, 1440, 1440]); // once more to be sure, then once a day
     expect(nextAfterFail(w, 7, "gone", 0, 0, 1)).toBe(20 * MINUTE); // sure of this one, not of what came before it
     expect([nextAfterFail(w, 9, "no_connection", 0), nextAfterFail(w, 9, "blocked", 0)]).toEqual([15 * MINUTE, HOUR]);
@@ -134,6 +177,7 @@ describe("the schedule", () => {
     expect(tickMinutes([])).toBeNull();
     expect(tickMinutes([{ status: "paused", every: 15, nextAt: null }])).toBeNull();
     expect(tickMinutes([{ status: "on", every: 60, nextAt: 1 }])).toBe(15);
+    expect(tickMinutes([{ status: "on", every: 60, nextAt: 1 }], true)).toBe(5);
     expect(tickMinutes([{ status: "on", every: 30, nextAt: 1 }])).toBe(5);
   });
 });

@@ -8,18 +8,12 @@
 import type { RefObject } from "preact";
 import { useLayoutEffect, useRef } from "preact/hooks";
 import { motionLevel } from "./motion";
+import { toMs } from "./ms";
 
 const FALLBACK_MS = 320;
 const FALLBACK_EASE = "cubic-bezier(.22,1,.36,1)";
 /** The scale a settling surface grows from when no token says otherwise (`--motion-settle`). */
 export const SETTLE_SCALE = 0.97;
-
-function toMs(raw: string, fallback: number): number {
-  const m = /^([\d.]+)(ms|s)$/.exec(raw.trim());
-  if (!m) return fallback;
-  const n = Number(m[1]) * (m[2] === "s" ? 1000 : 1);
-  return Number.isFinite(n) ? n : fallback;
-}
 
 /** The scale content replaced inside a surface grows from when no token says otherwise (`--motion-settle-sm`). */
 export const SETTLE_SCALE_SM = 0.985;

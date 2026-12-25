@@ -6,7 +6,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { mini, parseIntentBack, type WorkOutline, type WorkScreen } from "@mini/sdk";
 import { frameHidden, keepTrail, readSent, sentId, Trail, TRAIL_APP_ICON, TrailArrive, TRAIL_APP_NAME, TRAIL_HERE_WHERE, trailFor, armTrailSendOff, trailSendOff, useCollabRoom, type TrailArrival, type TrailEntry, type TrailHere, type TrailStop } from "@mini/kit";
 import { Home } from "./Home";
-import { FREE_VOTES, LANES, listedFields, listSessions, newSessionId, parseParams, RULES_ID, sameSession, sessionProblem, SESSIONS_ROOM, validSession, type Item, type Kind, type Opening, type SessionInfo } from "./model";
+import { FREE_VOTES, LANES, listedFields, listSessions, newSessionId, parseParams, remixedFrom, RULES_ID, sameSession, sessionProblem, SESSIONS_ROOM, validSession, type Item, type Kind, type Opening, type SessionInfo } from "./model";
 import { addSeen, APP_NAME, APPS_PATH, readBegin, readSeen, readSessionArrival, sendTo, HANDOFF_SEEN_KEY, type Back, type Begin, type SessionArrival } from "./handoff";
 import { paneRelay } from "./panes";
 import { StartOffer } from "./StartOffer";
@@ -31,7 +31,8 @@ import { backArrived, sessionArrived, sessionScreen } from "./trailArrive";
 import { ME, SessionScope, useRoom } from "./rooms";
 import { LiveTickets, StartingNow, useLiveAhead, useLiveAheadLab } from "./LiveTickets";
 import type { Ahead } from "./liveAhead";
-import { Session, type Carried } from "./Session";
+import { Session } from "./later";
+import type { Carried } from "./Session";
 import { carriedCards, hasCarry, readCarry, type Carry } from "./carry";
 import { CarrySheet, type CarryPress } from "./CarrySheet";
 import { copyTargets, inSession } from "./copyCards";
@@ -80,6 +81,8 @@ function unfinishedKv(): UnfinishedKv | undefined {
 
 export function App() {
   const [open, setOpen] = useState<ScopedOpening | null>(null);
+  // The session's code (later.ts) is read while the words kept on this device are, not after them.
+  useLayoutEffect(() => { if (open) Session.ready().catch(() => { /* the session says so, with a button to try again */ }); }, [open]);
   // Keep the room calm (calm.ts): the session this person was asked to step out of, or found closed to new people. The
   // session closes (so they leave the room's presence) and a calm screen says why, with the way back and a way to try again.
   const [away, setAway] = useState<{ session: string; why: Away } | null>(null);
@@ -91,6 +94,8 @@ export function App() {
   const [linked, setLinked] = useState<{ session: string; scope: string; shared?: true } | null>(null);
   /** A link to one card (a task made from it, on Board): the session shows that card once, also when it was open already. */
   const [land, setLand] = useState<{ session: string; card: string } | null>(null);
+  // Opened from the inbox or a teammate's link: what waits there for this person's look is shown first (lookArrive.ts).
+  const [arrivedLook, setArrivedLook] = useState<{ session: string } | null>(null);
   /** The session the person last came back from, so the list brings its row into view. */
   const [back, setBack] = useState<{ session: string; to?: "title"; listVisit?: object }>();
   const [now, setNow] = useState(() => Date.now());
@@ -394,8 +399,8 @@ export function App() {
     const rest = listedFields(sent.opening);
     // Listing the session is a convenience: when it cannot be written the session itself still opens, so say nothing.
     // The talk and the review travel with the board (talkAgain.ts, reviewFollows.ts): a listing's keys and app stay with it.
-    const talk = talkKeyOf(have), review = reviewSketchOf(have), made = listedMadeOf(have);
-    room.update(session, { ...rest, by: have?.by ?? room.scope.self ?? ME, at: have?.at ?? Date.now(), ...(talk ? { talk } : {}), ...(review ? { review } : {}), ...(made ? { made: { project: made } } : {}) }).catch(() => undefined);
+    const talk = talkKeyOf(have), review = reviewSketchOf(have), made = listedMadeOf(have), from = remixedFrom(have);
+    room.update(session, { ...rest, by: have?.by ?? room.scope.self ?? ME, at: have?.at ?? Date.now(), ...(talk ? { talk } : {}), ...(review ? { review } : {}), ...(made ? { made: { project: made } } : {}), ...(from ? { from } : {}) }).catch(() => undefined);
   }, [sent, index.room, list.status, list.readOnly]);
 
   // Words left in a session that has gone from the list go too. Undo of a removal has its time: this looks once, on opening.
@@ -666,7 +671,7 @@ export function App() {
   useSharedSession(!home && listScope?.key === open?.scope ? list.entries.find((e) => e.id === open?.opening.session) : undefined,
     !!listScope && listScope.kind !== "personal" && mini.collab.scope().key === listScope.key, (session) => {
       if (session === null) { setOpen(null); setHandoffProblem(SHARED_GONE); return; }
-      setSent(null); setRefused(false); setLinked({ session, scope: mini.collab.scope().key, shared: true });
+      setSent(null); setRefused(false); setLinked({ session, scope: mini.collab.scope().key, shared: true }); setArrivedLook({ session });
     });
   const canRename = !!open && !!index.room && !list.readOnly && list.status !== "loading" && index.room.scope.key === open.scope;
   const rename = useCallback(async (next: string, base: string) => {
@@ -690,8 +695,11 @@ export function App() {
     if (!opening) {
       const session = newSessionId(Date.now(), Math.random()), by = room.scope.self ?? ME, title = nextTitle(from.title, from.kind);
       if (!(await copySettings(mini.collab, from.session, session, by))) note = NEXT_NO_RULES;
-      await room.update(session, { title, kind: from.kind, by, at: Date.now() });
-      opening = { session, title, kind: from.kind };
+      const { seq, pending } = await room.update(session, { title, kind: from.kind, by, at: Date.now() });
+      // Two who start it in the same moment: whoever was first on the list has it, and the other goes there too.
+      const first = pending ? null : nextSession(room.entries().filter((e) => e.seq < seq), from);
+      if (first) { note = undefined; await room.remove(session).catch(() => { /* an empty one more on the list */ }); }
+      opening = first ?? { session, title, kind: from.kind };
     }
     const to = opening;
     // Only from the session it was pressed in: someone who has gone elsewhere meanwhile stays there, and finds it in the list.
@@ -713,7 +721,7 @@ export function App() {
     if (!room || !open || room.scope.key !== open.scope || mini.collab.scope().key !== open.scope || list.readOnly) throw new Error("This workspace's sessions cannot be written here.");
     const session = newSessionId(Date.now(), Math.random());
     await writeRemixCards(mini.collab, session, r.cards);
-    await room.update(session, { title: r.title, kind: r.kind, by: room.scope.self ?? ME, at: Date.now(), from: r.from });
+    await room.update(session, { title: r.title, kind: r.kind, by: { ...(room.scope.self ?? ME), from: r.from }, at: Date.now(), from: r.from });
     setOpen({ opening: { session, title: r.title, kind: r.kind }, scope: room.scope.key, remixed: true });
   }, [index.room, open, list.readOnly]);
   const openRemix = useCallback((session: string) => {
@@ -735,7 +743,7 @@ export function App() {
     const returnedVisit = current && current.key === open.scope &&
       current.self?.id === index.room?.scope.self?.id ? listVisit : undefined;
     setBack({ session: open.opening.session, to: open.via === "form" ? "title" : undefined, listVisit: returnedVisit });
-    setOpen(null); setLand(null);
+    setOpen(null); setLand(null); setArrivedLook(null);
   };
   // Tell me when it's live (Labs, LiveNotify.tsx): the same element on every screen, so it keeps listening as the person moves.
   const liveNotify = <LiveNotify here={open && !home ? open.opening.session : null} listed={(s) => index.room?.get(s)?.value}
@@ -751,6 +759,7 @@ export function App() {
         ...(origin.back ? { back: origin.back } : {}),
       }}
       land={land?.session === open.opening.session ? land : undefined} onLanded={() => setLand(null)}
+      arrivedLook={arrivedLook?.session === open.opening.session ? arrivedLook : undefined} onArrivedLook={() => setArrivedLook(null)}
       carried={carried?.session === open.opening.session ? carried : undefined} onCarried={() => setCarried(null)}
       trail={kept.length ? kept : undefined} sessions={list.entries} unsent={cards.unsent} unsaved={cards.unsaved}
       sent={sentIn?.session === open.opening.session ? sentIn.sent : undefined} onSent={() => setSentIn(null)}

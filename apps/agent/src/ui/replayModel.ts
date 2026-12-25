@@ -224,7 +224,7 @@ export async function checkRewindApps(h: ReplayHost, itemId: string): Promise<Ap
 export async function rewindToMessage(h: ReplayHost, itemId: string, choice: RewindChoice = {}): Promise<RewindOutcome> {
   const before = h.state.conv;
   if (!before) return { ok: false, error: "Open the chat first." };
-  if (replayLocked(h.state)) return { ok: false, error: REASONS.busy! };
+  if (replayLocked(h.state)) return { ok: false, error: REASONS.busy };
   const found = replayScope(before, itemId, h.state.runs);
   if (!found.ok) return { ok: false, error: found.reason };
   // Files the person chose to keep are left out of what is put back; the turns are set aside all the same.

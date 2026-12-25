@@ -14,6 +14,7 @@ import { effectiveLook } from "../../state/glass";
 import type { ViewItem } from "../../state/layout";
 import { isFrameVisible } from "../../state/frameVisibility";
 import { discarding, markShown, mountedFrames, startFrameLifecycle, visibleFrames } from "../../state/frames";
+import { startJobsAtStart } from "../../state/jobsAtStart";
 import { occluded } from "../../state/occlusion";
 import { innerIdOf, paneIdOf } from "../../state/otherWorkspaceModel";
 import { lockedPanes } from "../../state/paneLocks";
@@ -66,7 +67,7 @@ function pickSlot(id: string): { el: HTMLElement; box: DOMRect } | null {
   const list = slots.get(id);
   if (!list) return null;
   for (let i = list.length - 1; i >= 0; i--) {
-    const el = list[i]!;
+    const el = list[i];
     if (!el.isConnected) continue;
     const box = el.getBoundingClientRect();
     if (box.width >= 2 && box.height >= 2) return { el, box };
@@ -190,6 +191,7 @@ function markFocus(id: string, div: HTMLElement): void {
 // ---------------------------------------------------------------- the layer
 function startLayer(layerEl: HTMLDivElement): () => void {
   startFrameLifecycle();
+  startJobsAtStart();
   const hosts = new Map<string, Host>();
   let raf = 0;
   let followUntil = 0;

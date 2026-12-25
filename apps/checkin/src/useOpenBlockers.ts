@@ -1,10 +1,12 @@
 // The project's shared list of open blockers, kept open while Check-ins shows a shared project. See openBlockers.ts, and askHelp.ts
-// for whom somebody asked about one.
+// for whom somebody asked about one, and meet.ts for the meeting one will be talked about in.
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { useCollabRoom } from "@mini/kit";
 import { COLLAB_LIMITS } from "@mini/types";
 import { answerId, askable, askedOf, askId, askingFor, askProblem, needsOf, overAsks, type Asked, type Asking, type Need } from "./askHelp";
 import type { Context, Update } from "./core";
+import { plusDays, dayString } from "./days";
+import { AHEAD_DAYS, choices, LIST_EVENTS, meetId, meetProblem, nextTurn, readMeetings, stillId, whereOf, type Choice, type Meeting, type Where } from "./meet";
 import { clearedId, helpId, openBlockers, outdated, RECENT_MS, ROOM, wayKey, wayProblem, type OpenBlocker, type RoomEntry, type RoomValue, type WayList, type WayValue } from "./openBlockers";
 import { blockersOf, nameToKeep } from "./replies";
 import { listNames, type Person } from "./round";
@@ -12,11 +14,15 @@ import type { Client } from "./service";
 import { usePeople } from "./usePeople";
 import { useNames, useRoom, whyNot, type Room, type RoomSpec } from "./useRoom";
 
-const WAY: RoomSpec = { name: ROOM, validate: (id, v) => wayProblem(id, v) && askProblem(id, v), failed: "What is in the way could not be opened." };
+const WAY: RoomSpec = { name: ROOM, validate: (id, v) => wayProblem(id, v) && askProblem(id, v) && meetProblem(id, v), failed: "What is in the way could not be opened." };
 const FULL = "This project’s list holds as much as it can right now.";
 const LOST = "Something you pressed while offline could not be saved. The list shows what the project has.";
 const NONE: WayList = { open: [], cleared: new Set() }, NO_ENTRIES: RoomEntry[] = [];
 const codeOf = (e: unknown): string => String((e as { collabCode?: unknown } | null)?.collabCode ?? "");
+
+const DAY = 86_400_000;
+/** The most people whose meetings are looked for. */
+const LOOK_FOR = 6;
 
 /** Null once it is on its way, else why it is not. */
 type Went = Promise<string | null>;
@@ -47,6 +53,15 @@ export interface Way extends WayList {
   askAbout(u: Update, list: readonly Asking[]): Went;
   /** On it, not me, a few words, or null to take back whichever it was. */
   answer(b: About, say: Answer | null): Went;
+  /** Where it will be talked about, and what to ask its writer afterwards. */
+  where(b: Pick<OpenBlocker, "key">): Where;
+  /** What to call somebody, when that is known. */
+  /** Asks Schedule for the next meetings its writer, whoever helps or this person is on. Null when it did not answer. */
+  meetings(b: OpenBlocker): Promise<Choice[] | null>;
+  /** Tells everyone which meeting it will be talked about in, or takes that back. */
+  bring(b: OpenBlocker, m: Meeting | null): Went;
+  /** It is still in the way after that meeting. */
+  still(b: OpenBlocker, m: Meeting): Went;
   /** Words being written as an answer, for each blocker. They are kept when the row moves, and come back when they could not be sent. */
   answers: ReadonlyMap<string, Writing>;
   /** Null closes the box. */
@@ -60,10 +75,13 @@ export type Answer = { say: "on" } | { say: "no"; instead?: Person } | { say: "w
 export type About = Pick<OpenBlocker, "key" | "who" | "words" | "name" | "text">;
 /** `back`: they were sent once and refused. */
 export interface Writing { text: string; b: About; back?: true }
+const NOWHERE: Where = { ahead: [] };
 const NOBODY: Asked[] = [], NO_WORDS: ReadonlyMap<string, Writing> = new Map();
-const idsIn = ({ value: v, by }: RoomEntry): string[] => v.kind === "cleared" ? [] : v.kind === "ask" ? [v.to] : v.kind === "answer" && v.say === "no" && v.instead ? [by, v.instead.id] : [by];
+const idsIn = ({ value: v, by }: RoomEntry): string[] => v.kind === "cleared" || v.kind === "still" ? [] : v.kind === "ask" ? [v.to] : v.kind === "answer" && v.say === "no" && v.instead ? [by, v.instead.id] : [by];
 /** Whether what the room holds is what was asked for. Another window of mine may have put it there. */
 const isSaid = (now: RoomValue | undefined, wanted: RoomValue): boolean => {
+  if (now?.kind === "meet" && wanted.kind === "meet") return now.event === wanted.event && now.start === wanted.start;
+  if (now?.kind === "still" && wanted.kind === "still") return now.until >= wanted.until;
   if (now?.kind !== "answer" || wanted.kind !== "answer") return now?.kind === wanted.kind;
   return now.say === "words" ? wanted.say === "words" && now.text === wanted.text : wanted.say === "no" && now.instead?.id === wanted.instead?.id;
 };
@@ -85,6 +103,15 @@ export function useOpenBlockers({ on, ctx, client, feed, typing = false, refresh
   const members = usePeople(ctx, client, feed, on && canWrite && (typing || forMe || list.open.some(b => b.mine)));
   const people = useMemo(() => feed ? askable(members, feed, me, Date.now()) : undefined, [members, feed, me]);
   const asked = useMemo(() => new Map(list.open.map(b => [b.key, askedOf(b, entries, me, id => names.get(id), members && [...members, { id: b.who, name: b.name }])])), [list, entries, me, names, members]);
+  // A meeting begins and ends while the page is open, with nothing said by anybody.
+  const [turn, setTurn] = useState(0);
+  const where = useMemo(() => { const now = Date.now(); return new Map(list.open.map(b => [b.key, whereOf(b, entries, me, id => names.get(id), now)])); }, [list, entries, me, names, minute, turn]);
+  useEffect(() => {
+    const now = Date.now(), next = nextTurn([...where.values()], now);
+    if (!Number.isFinite(next)) return;
+    const timer = setTimeout(() => setTurn(n => n + 1), Math.min(next - now + 50, DAY));
+    return () => clearTimeout(timer);
+  }, [where]);
   const needs = useMemo(() => needsOf(list.open, b => asked.get(b.key) ?? NOBODY), [list, asked]);
 
   // This app is not told when a teammate posts, but an ask comes at once. One about a check-in this page does not have makes it
@@ -185,6 +212,16 @@ export function useOpenBlockers({ on, ctx, client, feed, typing = false, refresh
   };
   /** Whoever is on it after all takes back their "not me". Words they left stay. */
   const saidNo = (b: Pick<OpenBlocker, "key">) => { const v = room?.get(answerId(b.key, me))?.value; return v?.kind === "answer" && v.say === "no"; };
+  const meetings = async (b: OpenBlocker): Promise<Choice[] | null> => {
+    const now = Date.now(), from = dayString(now), days = { from, to: plusDays(from, AHEAD_DAYS), limit: 100 };
+    // The list does not say who is on an event by their ids, only by name, so it is asked for each of them.
+    const lists = await Promise.all([...new Set([me, b.who, ...b.helpers.map(h => h.id)])].slice(0, LOOK_FOR).map(async id => {
+      const found = readMeetings(await client.invoke(LIST_EVENTS, { ...days, person: id }).catch(() => null), now);
+      return found && { id, meetings: found };
+    }));
+    const read = lists.filter(l => l !== null);
+    return read.length ? choices(read) : null;
+  };
   return {
     ...list, entries, nameOf: id => names.get(id), ready, canWrite, offline: state.status === "offline",
     place: room?.scope.label.project || "this project",
@@ -192,7 +229,10 @@ export function useOpenBlockers({ on, ctx, client, feed, typing = false, refresh
     help: (b, yes) => put([[helpId(b.key, me), yes ? about(b, "help") : null], ...(yes && saidNo(b) ? [[answerId(b.key, me), null] as const] : [])], yes ? "The others were not told that you can help." : "You are still down as helping."),
     clear: b => put([[clearedId(b.key), about(b, "cleared")]], "It is still on the list."),
     reopen: b => put([[clearedId(b.key), null]], "It was not put back on the list."),
-    me, needs, people,
+    me, needs, people, meetings,
+    where: b => where.get(b.key) ?? NOWHERE,
+    bring: (b, m) => put([[meetId(b.key, me), m ? { kind: "meet", who: b.who, words: b.words, name: myName, event: m.event, day: m.day, title: m.title, start: m.start, end: m.end } : null]], m ? "The others were not told about the meeting." : "The meeting still shows for everyone."),
+    still: (b, m) => put([[stillId(b.key), { kind: "still", who: b.who, words: b.words, name: myName, until: m.end }]], "That was not saved."),
     asked: b => asked.get(b.key) ?? NOBODY,
     ask: (b, to) => { const now = fresh(b.key, to), on = b.updates[0]; return on ? put(now.map(p => askOf(b, p, on)), notAsked(now)) : Promise.resolve(null); },
     stopAsking: b => {

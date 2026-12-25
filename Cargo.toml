@@ -99,6 +99,12 @@ opt-level = 3
 [profile.release.package.chacha20poly1305]
 opt-level = 3
 
+[profile.release.package.chacha20]
+opt-level = 3
+
+[profile.release.package.poly1305]
+opt-level = 3
+
 [profile.release.package.sha2]
 opt-level = 3
 
@@ -133,6 +139,12 @@ debug = 0
 strip = "debuginfo"
 
 [profile.dev.package.chacha20poly1305]
+opt-level = 2
+
+[profile.dev.package.chacha20]
+opt-level = 2
+
+[profile.dev.package.poly1305]
 opt-level = 2
 
 [profile.dev.package.sha2]

@@ -2,12 +2,12 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.agent",
   "name": "Agent",
-  "version": "1.78.0",
+  "version": "1.100.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
   },
-  "description": "Mini's built-in agent. Chat with it, and it uses your installed apps' actions to get things done, asking before anything external or destructive.",
+  "description": "Mini's built-in agent. Chat with it, and it uses your installed apps' actions to get things done, asking first before it sends anything out or deletes.",
   "icon": "icon.svg",
   "category": "agent",
   "entry": {
@@ -129,7 +129,7 @@
           "botModel": { "type": "string", "maxLength": 200 },
           "botAllowedActions": { "type": "array", "maxItems": 64, "items": { "type": "string", "minLength": 1, "maxLength": 100, "description": "An action pattern: letters, digits and . _ - : * (notes.*, teamboard.task.create.v1, *)." } },
           "persona": { "type": "string", "enum": ["concise", "thorough", "friendly", "skeptical", "custom"], "description": "How the bot writes and how much it checks." },
-          "fallbackModel": { "type": "string", "maxLength": 200, "description": "Model id to switch to when the bot's own model keeps failing." },
+          "fallbackModel": { "type": "string", "maxLength": 200, "description": "Backup model: goes on when the bot's own model is busy or down." },
           "thinking": { "type": "string", "enum": ["off", "on", "hard"] },
           "maxSteps": { "type": "integer", "minimum": 1, "maximum": 200, "description": "Most tool calls in one run of the bot." },
           "tokenBudget": { "type": "integer", "minimum": 0, "maximum": 10000000, "description": "Tokens one run of the bot may use. 0 turns the limit off." },
@@ -409,7 +409,7 @@
           },
           "conversationId": {
             "type": "string",
-            "description": "Continue an existing conversation."
+            "description": "Continue an existing conversation. An app that is not Mini's own may continue only one that it started."
           },
           "model": {
             "type": "string",
@@ -450,9 +450,14 @@
             "maxLength": 200,
             "description": "What started the run when it was not a person (a trigger id, webhook, heartbeat)."
           },
+          "startedBy": {
+            "type": "string",
+            "enum": ["app"],
+            "description": "Set by Recipes when another app started the recipe: the run then goes without the team's actions and private content, as that app's own ask does."
+          },
           "fallbackModel": {
             "type": "string",
-            "description": "Model id to switch to when the run's model keeps failing. Defaults to the app setting."
+            "description": "Backup model for when the run's model is busy or down. Used only when it is from the same AI service or is the backup chosen in Settings; else that one."
           },
           "handoffDepth": {
             "type": "integer",
@@ -2149,12 +2154,13 @@
         ]
       },
       "sideEffect": "none",
+      "reads": "sealed",
       "handler": "worker"
     },
     {
       "id": "agent.run.steer.v1",
       "title": "Steer the agent's run",
-      "description": "Sends a new message to a running task, which takes it at its next step as if the person had typed it. A pause or steer still waiting is kept. Pass an id to make a retried call deliver once.",
+      "description": "Sends a new message to a running task, which takes it at its next step as if the person had typed it, so another app may not send one. A pause or steer still waiting is kept. Pass an id to make a retried call deliver once.",
       "input": {
         "type": "object",
         "properties": {
@@ -2595,7 +2601,7 @@
     {
       "id": "agent.run.get.v1",
       "title": "Get one agent run",
-      "description": "The status of a run and, once it has finished, the plain text of its answer (so Voice can speak it) and the files it wrote. While it runs: its status, step count and, with card, its progress.",
+      "description": "The status of a run and, once it has finished, the plain text of its answer (so Voice can speak it) and the files it wrote; an app that is not Mini's own gets them for a chat it started, and else only how the run stands. While it runs: its status, step count and, with card, its progress.",
       "input": {
         "type": "object",
         "properties": {
@@ -2727,7 +2733,7 @@
     },
     {
       "id": "agent.health.printout.v1",
-      "title": "Run health printout",
+      "title": "Check how recent agent runs went",
       "description": "Diagnostic for the owner: which health rules fired on the last runs, as ids and counts only. The first call also records health stamps for finished runs that have none.",
       "input": {
         "type": "object",
@@ -2774,7 +2780,7 @@
     {
       "id": "agent.conversations.search.v1",
       "title": "Search agent conversations",
-      "description": "Full-text search of conversations with Mini's agent: every word in the title or the messages. Title hits first, then newest first. Each hit has a preview snippet showing the matched words. Give since and/or until to look only at chats last updated in a window of dates; with a window and no words every chat in it is listed. When Mini's own agent calls this it is a look back at the person's earlier chats: never a bot, mail, task, private or Room chat, never the chat it is in, at most 10 hits, and the words come back as untrusted data.",
+      "description": "Full-text search of conversations with Mini's agent: every word in the title or the messages. Title hits first, then newest first. Each hit has a preview snippet showing the matched words (left out for an app that is not Mini's own). Give since and/or until to look only at chats last updated in a window of dates; with a window and no words every chat in it is listed. When Mini's own agent calls this it is a look back at the person's earlier chats: never a bot, mail, task, private or Room chat, never the chat it is in, at most 10 hits, and the words come back as untrusted data.",
       "input": {
         "type": "object",
         "properties": {
@@ -2958,6 +2964,7 @@
         ]
       },
       "sideEffect": "none",
+      "reads": "sealed",
       "handler": "worker"
     },
     {
@@ -3375,7 +3382,7 @@
           },
           "aboutMe": {
             "type": "boolean",
-            "description": "It is about the person, not about this organization's work. Asks the person to confirm before it goes person-wide from an organization's workspace."
+            "description": "It is about the person, not about this organisation's work. Asks the person to confirm before it goes person-wide from an organisation's workspace."
           },
           "aliases": {
             "type": "array",
@@ -3408,7 +3415,7 @@
               "kind",
               "name"
             ],
-            "description": "The person, organization or decision this item is about, so items about the same one are kept together."
+            "description": "The person, organisation or decision this item is about, so items about the same one are kept together."
           }
         },
         "required": [
@@ -3571,7 +3578,7 @@
     {
       "id": "agent.coming.list.v1",
       "title": "List what's coming up",
-      "description": "Lists what is coming up on some days, in date order, from every app that holds dates: events in Schedule, trips, reminders, tasks on the Board, to-dos in Notes, bills, birthdays, chores, dinners, habits and things to return. One call in place of one for each app. Use it when the person asks what is coming up, about their week, or what they have on a day. It also says what is late and which apps could not be read. Today and the next six days unless from and to say otherwise.",
+      "description": "Lists what is coming up on some days, in date order, from every app that holds dates: events in Schedule, trips, reminders, tasks on the Board, to-dos in Notes, bills, shared costs, birthdays, chores, dinners, habits and things to return, with what a team shares in Chores and Bills. One call in place of one for each app. Use it when the person asks what is coming up, about their week, or what they have on a day. It also says what is late and which apps could not be read. Today and the next six days unless from and to say otherwise.",
       "input": {
         "type": "object",
         "properties": {
@@ -3585,6 +3592,10 @@
           },
           "tzOffsetMinutes": {
             "type": "integer",
+            "description": "Filled in by the Agent. Leave it out."
+          },
+          "timeZone": {
+            "type": "string",
             "description": "Filled in by the Agent. Leave it out."
           },
           "unattended": {
@@ -3810,6 +3821,13 @@
               ]
             }
           },
+          "teamListNotOpened": {
+            "type": "array",
+            "description": "Apps whose list shared with the team was not opened on this computer lately, so nothing of it is here. Say so only when the person asks about the team or whether this is everything",
+            "items": {
+              "type": "string"
+            }
+          },
           "onlyInSchedule": {
             "type": "array",
             "description": "Apps that show their dates to the person in Schedule and to no assistant. Mention them only when asked whether this is everything",
@@ -3925,7 +3943,308 @@
         }
       },
       "sideEffect": "none",
+      "reads": "sealed",
       "handler": "worker"
+    },
+    {
+      "id": "agent.report.write.v1",
+      "title": "Write a report from facts in several apps",
+      "description": "Writes a trip report, a monthly review, a status update or another summary as a note. Put every figure, date and name from an app in the text as {{name}} and say in facts where it is read. Mini reads it, copies or works it out, and puts its source under the text. Never type or add up such a figure yourself: it is refused. Look at each action's answer first, for its field names, and take a total the app gives over adding up rows. A list or table fact stands on a line of its own.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "description": "What the document is called"
+          },
+          "text": {
+            "type": "string",
+            "description": "Markdown with headings and your own words, and {{name}} where each fact goes"
+          },
+          "facts": {
+            "type": "array",
+            "maxItems": 40,
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "description": "Short, like spent. The text says {{spent}}"
+                },
+                "action": {
+                  "type": "string",
+                  "description": "Id of an action that only reads, like spending.month.v1"
+                },
+                "input": {
+                  "type": "object",
+                  "description": "Its input. Name the month, the trip or the ids, so that it means the same when it is read again"
+                },
+                "value": {
+                  "type": "string",
+                  "description": "Path of one value in the answer, like trip.dates"
+                },
+                "quote": {
+                  "type": "string",
+                  "description": "Instead of value: exact words of a page, file or note, copied from it"
+                },
+                "rows": {
+                  "type": "string",
+                  "description": "Instead of value: path of a list, like entries"
+                },
+                "where": {
+                  "type": "array",
+                  "description": "Only rows that pass every test",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "field": {
+                        "type": "string"
+                      },
+                      "is": {},
+                      "not": {},
+                      "has": {
+                        "type": "string"
+                      },
+                      "from": {},
+                      "to": {}
+                    },
+                    "required": [
+                      "field"
+                    ]
+                  }
+                },
+                "calc": {
+                  "type": "string",
+                  "enum": [
+                    "sum",
+                    "count",
+                    "average",
+                    "min",
+                    "max",
+                    "list",
+                    "table",
+                    "difference",
+                    "share",
+                    "change"
+                  ],
+                  "description": "With rows: sum, count, average, min, max, list or table. With of: sum, difference (first minus the rest), average, share (first in % of second), change (% from first to second)"
+                },
+                "field": {
+                  "type": "string",
+                  "description": "The number in each row, for sum, average, min and max"
+                },
+                "show": {
+                  "type": "array",
+                  "description": "The fields a list or table draws: a name, or {field, title, as}",
+                  "items": {}
+                },
+                "sort": {
+                  "type": "string",
+                  "description": "Field to sort by. -field for the highest first"
+                },
+                "most": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 100,
+                  "description": "At most this many rows"
+                },
+                "of": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "Instead of action: names of facts above that it is worked out from"
+                },
+                "as": {
+                  "type": "string",
+                  "enum": [
+                    "text",
+                    "number",
+                    "money",
+                    "date",
+                    "time",
+                    "duration",
+                    "percent"
+                  ],
+                  "description": "How it is written. money finds the currency in the answer; duration is minutes"
+                },
+                "currency": {
+                  "type": "string",
+                  "description": "Path of the currency, or a code, when the answer has no currency field"
+                }
+              },
+              "required": [
+                "name"
+              ]
+            }
+          },
+          "id": {
+            "type": "string",
+            "description": "A note to add this to, instead of a new one"
+          },
+          "heading": {
+            "type": "string",
+            "description": "With id: the heading to add it under"
+          }
+        },
+        "required": [
+          "text",
+          "facts"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The note's id"
+          },
+          "said": {
+            "type": "string",
+            "description": "What was written, with each fact's value"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "timeoutMs": 120000
+    },
+    {
+      "id": "agent.report.refresh.v1",
+      "title": "Update the facts of a report",
+      "description": "Reads the facts of a report made with agent.report.write.v1 again and puts the new values in its note. What the person wrote or changed stays, and the answer names it. Says what changed.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The note's id"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "changed": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "from": {
+                  "type": "string"
+                },
+                "to": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "kept": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Facts the person wrote over"
+          },
+          "notRead": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "why": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "said": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "timeoutMs": 120000
+    },
+    {
+      "id": "agent.report.facts.v1",
+      "title": "Facts of the open note",
+      "description": "For Notes: whether the open note is a document with facts, and its text with them read again. Answers only Notes, for the person.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string",
+            "description": "The note's text now. Left out, only says whether it has facts"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "known": {
+            "type": "boolean"
+          },
+          "at": {
+            "type": "number",
+            "description": "ms time they were last read"
+          },
+          "count": {
+            "type": "integer"
+          },
+          "text": {
+            "type": "string"
+          },
+          "changed": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "kept": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "notRead": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          }
+        },
+        "required": [
+          "known"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker",
+      "timeoutMs": 120000
     },
     {
       "id": "agent.receipt.review.v1",
@@ -4737,7 +5056,7 @@
     { "id": "host.process", "commands": ["sh", "bash", "node", "python3"], "roots": ["${workspace}"], "reason": "Run configured hooks, a bot schedule's check-first command and a worktree setup script you approved, through the host command allowlist with bounded output and a timeout." },
     {
       "id": "model",
-      "reason": "Talk to the model you chose in Settings › Models. Keys stay in Mini."
+      "reason": "Talk to the model you chose in Settings › Agent › Models. Keys stay in Mini."
     },
     {
       "id": "condense",
@@ -4762,7 +5081,7 @@
     },
     {
       "id": "storage.person",
-      "reason": "Keep what you tell the agent about yourself across your personal workspaces. Never shared with an organization."
+      "reason": "Keep what you tell the agent about yourself across your personal workspaces. Never shared with an organisation."
     },
     {
       "id": "host.git",
@@ -4789,12 +5108,12 @@
     },
     {
       "id": "collab.messages",
-      "reason": "Give each bot a mail address in a team workspace, so people and other bots can mail it and it can answer them as you."
+      "reason": "Give each bot a mail address in a team workspace, so people and other bots can mail it and it can answer them as you. Also tell a teammate in their inbox when you suggest a message for their shared chat, finish a step of it, ask them to take on a step of yours or say that you can't, say an answer in it isn't right, answer their question, or change a shared chat that they follow: one short message to them in your team's messages, with a link and none of the words, only when you press the button. Their own notices are marked read once they deal with it"
     },
     { "id": "schedule", "reason": "Run your bots' schedules on time with no Agent window open, catch up on runs missed while Mini was closed or paused, and keep the ones that wait for your Start on this device." },
     {
       "id": "portal.api",
-      "reason": "Let your bots take work on team boards: register the ones that can take work, run the tasks assigned to them while Mini runs in the background, and report back on the task as the bot. Also reads the bots your team publishes when it is about to offer you a new one, so it can suggest theirs."
+      "reason": "Let your bots take work on team boards: register the ones that can take work, run the tasks assigned to them while Mini runs in the background, and report back on the task as the bot. Also reads the bots your team publishes when it is about to offer you a new one, so it can suggest theirs, and the names of the people in your workspace or project when you pick whom to ask for a step of a shared chat."
     }
   ],
   "settings": [
@@ -4909,12 +5228,12 @@
     },
     { "key": "commands", "type": "string", "title": "Command files", "description": "Profile command files as a JSON list of {filename, content}.", "default": "" },
     { "key": "agents", "type": "string", "title": "Agent files", "description": "Profile agent files as a JSON list of {filename, content}. Each content is Markdown with frontmatter.", "default": "" },
-    { "key": "hooks", "type": "string", "title": "Hooks", "description": "For developers. The easy way is in the Agent: More, then Automatic checks, where ready-made ones are switches. This is the same setting as version 1 JSON, for hooks of your own. Personal hooks run before .mini/hooks.json project hooks. Fix invalid JSON before starting a new turn; the current turn stays read-only.", "default": "" },
+    { "key": "hooks", "type": "string", "title": "Hooks", "description": "For developers. The easy way is in the Agent: More, then Your rules, where you write rules in plain words and the ready-made ones are switches. This is the same setting as version 1 JSON, for hooks of your own. Personal hooks run before .mini/hooks.json project hooks. Fix invalid JSON before starting a new turn; the current turn stays read-only.", "default": "" },
     {
       "key": "defaultMode",
       "type": "enum",
-      "title": "Default mode",
-      "description": "Mode the composer starts in. Mini's agent mode setting decides what is enforced.",
+      "title": "New chats start with",
+      "description": "ask: asks first. full: makes changes in Mini. read: looks only. What you chose in Settings › Agent › Access always comes first.",
       "options": [
         "ask",
         "full",
@@ -4926,14 +5245,14 @@
       "key": "defaultModel",
       "type": "string",
       "title": "Default model",
-      "description": "A model id from Settings › Models. Empty uses Mini's default.",
+      "description": "A model id from Settings › Agent › Models. Empty uses Mini's default.",
       "default": ""
     },
     {
       "key": "fallbackModel",
       "type": "string",
-      "title": "Fallback model",
-      "description": "A model id from Settings › Models to switch to when the chosen model keeps failing. Empty: no fallback.",
+      "title": "Backup model",
+      "description": "Goes on by itself when your model is busy, over its limit or down. Your chat is then sent to that model. Empty: Mini waits, and asks you.",
       "default": ""
     },
     {
@@ -4947,7 +5266,7 @@
       "key": "easyModel",
       "type": "string",
       "title": "Model for easy steps",
-      "description": "A model id from Settings › Models. Empty lets Mini pick a cheaper one from the same AI service.",
+      "description": "A model id from Settings › Agent › Models. Empty lets Mini pick a cheaper one from the same AI service.",
       "default": ""
     },
     {
@@ -4982,6 +5301,13 @@
       "title": "Keep going on a long job",
       "description": "While its checklist is getting done, the agent goes on past the step limit by itself, up to four times as far. It costs more. Your spending limits still hold.",
       "default": false
+    },
+    {
+      "key": "afterRestart",
+      "type": "boolean",
+      "title": "Go on after Mini was closed",
+      "description": "A job that was cut off goes on by itself when the Agent opens again. A step that may already have happened is never repeated without asking you.",
+      "default": true
     },
     {
       "key": "maxConcurrentRuns",
@@ -5045,7 +5371,7 @@
     {
       "key": "autoCompact",
       "type": "boolean",
-      "title": "Summarize long chats automatically",
+      "title": "Summarise long chats automatically",
       "description": "When the conversation nears 75% of the model's window, older messages are replaced by a summary. /compact does it on demand.",
       "default": true
     },
@@ -5113,10 +5439,17 @@
       "default": true
     },
     {
+      "key": "suggestIdeas",
+      "type": "boolean",
+      "title": "Suggest what to ask",
+      "description": "A new chat offers a few things to ask, such as getting ready for a trip that is near. Worked out on this device; no model is asked.",
+      "default": true
+    },
+    {
       "key": "memoryPersonWide",
       "type": "boolean",
       "title": "Preferences follow me",
-      "description": "Preferences the agent learns in your personal workspaces, or that you mark \"about me\", apply in all of them. Never learned from or shared with an organization's workspace.",
+      "description": "Preferences the agent learns in your personal workspaces, or that you mark \"about me\", apply in all of them. Never learned from or shared with an organisation's workspace.",
       "default": true
     },
     {
@@ -5215,63 +5548,63 @@
       "key": "labsStain",
       "type": "boolean",
       "title": "Labs: Warn before web text is sent",
-      "description": "Text read from web pages keeps a mark, and a request that would send it somewhere says so. Off by default; also in Settings › Labs.",
+      "description": "Text read from web pages keeps a mark, and a request that would send it somewhere says so. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsStream",
       "type": "boolean",
       "title": "Labs: Notes as one timeline",
-      "description": "Agent › Stream shows everything you jot down in Notes as one timeline, grouped by day, with your #tags as lists. Off by default; also in Settings › Labs.",
+      "description": "Agent › Stream shows everything you jot down in Notes as one timeline, grouped by day, with your #tags as lists. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsReplay",
       "type": "boolean",
       "title": "Labs: Rewind an Agent chat",
-      "description": "Rewind a conversation to an earlier message, taking back the file changes made after it, with an undo. Off by default; also in Settings › Labs.",
+      "description": "Rewind a conversation to an earlier message, taking back the file changes made after it, with an undo. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsShades",
       "type": "boolean",
       "title": "Labs: Message box that shows the run",
-      "description": "The message box changes with the run: a live line of what the agent is doing, a request waiting for you docked on top, dictation where this device offers it, and Research or Ensemble as removable chips. Off by default; also in Settings › Labs.",
+      "description": "The message box changes with the run: a live line of what the agent is doing, a request waiting for you docked on top, dictation where this device offers it, and Research or Ensemble as removable chips. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsZoom",
       "type": "boolean",
       "title": "Labs: Pinch to shorten",
-      "description": "Pinch the chat to shorten long replies and fold the steps, pinch again for one line each, spread to read it all. Code stays word for word. Off by default; also in Settings › Labs.",
+      "description": "Pinch the chat to shorten long replies and fold the steps, pinch again for one line each, spread to read it all. Code stays word for word. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsCrew",
       "type": "boolean",
       "title": "Labs: See the Agent's helpers",
-      "description": "When the agent splits a task between helpers, see its plan, a live card for each helper and the merged summary with the time running at once saved. Off by default; also in Settings › Labs.",
+      "description": "When the agent splits a task between helpers, see its plan, a live card for each helper and the merged summary with the time running at once saved. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsHelperStory",
       "type": "boolean",
       "title": "Labs: A helper's work, told in order",
-      "description": "Open a helper and read its work as a story: what it looked at, what it did, then its answer. Press a figure in the answer to see where it was read, and choose which steps of its plan to send to the chat. Off by default; also in Settings › Labs.",
+      "description": "Open a helper and read its work as a story: what it looked at, what it did, then its answer. Press a figure in the answer to see where it was read, and choose which steps of its plan to send to the chat. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsNightCrew",
       "type": "boolean",
       "title": "Labs: Overnight tasks for helpers",
-      "description": "Three named colleagues work through a board of tasks while you are away, within a token budget you set, and leave a standup with what needs you at the top. They only read what you already let the Agent read; anything that needs your yes waits for you. Nothing runs until you press Run the night. Off by default; also in Settings › Labs.",
+      "description": "Three named colleagues work through a board of tasks while you are away, within a token budget you set, and leave a standup with what needs you at the top. They only read what you already let the Agent read; anything that needs your yes waits for you. Nothing runs until you press Run the night. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsWorktreeSeed",
       "type": "boolean",
       "title": "Labs: Worktree setup file",
-      "description": "When you make a worktree thread in a repository that has a .mini/worktree.json file, link the git-ignored folders it names from the main checkout (such as node_modules), copy the git-ignored files it names (such as .env.local) and offer to run its setup script in the new folder. The dialog shows all of it first, and a script runs only after you tick its box for that exact text. A linked folder is shared, so changes inside it reach the main checkout. Off by default; also in Settings › Labs.",
+      "description": "When you make a worktree thread in a repository that has a .mini/worktree.json file, link the git-ignored folders it names from the main checkout (such as node_modules), copy the git-ignored files it names (such as .env.local) and offer to run its setup script in the new folder. The dialog shows all of it first, and a script runs only after you tick its box for that exact text. A linked folder is shared, so changes inside it reach the main checkout. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
@@ -5285,70 +5618,84 @@
       "key": "labsAwayRecap",
       "type": "boolean",
       "title": "Labs: While you were away",
-      "description": "When you come back to a run that kept going while its view was hidden, a card says where it stands now and what it did meanwhile. Off by default; also in Settings › Labs.",
+      "description": "When you come back to a run that kept going while its view was hidden, a card says where it stands now and what it did meanwhile. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsSpendPace",
       "type": "boolean",
       "title": "Labs: Where today's spending is heading",
-      "description": "Under today's background AI spend, a sentence and a thin bar say where the day is heading at the pace so far: about how much by midnight, or around when it reaches the daily limit. Off by default; also in Settings › Labs.",
+      "description": "Under today's background AI spend, a sentence and a thin bar say where the day is heading at the pace so far: about how much by midnight, or around when it reaches the daily limit. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsCostSplit",
       "type": "boolean",
       "title": "Labs: Where the money went",
-      "description": "In a run's details, a small chart of the run's cost call by call, split into reading, reading from the cache, writing and helpers, with a sentence on where it went and what the cache saved. Off by default; also in Settings › Labs.",
+      "description": "In a run's details, a small chart of the run's cost call by call, split into reading, reading from the cache, writing and helpers, with a sentence on where it went and what the cache saved. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsPlanActual",
       "type": "boolean",
       "title": "Labs: How the plan went",
-      "description": "In a run's details, each checklist item shows how long it took, items added after the first plan are marked, and one line says how the plan went. Off by default; also in Settings › Labs.",
+      "description": "In a run's details, each checklist item shows how long it took, items added after the first plan are marked, and one line says how the plan went. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsTimeSplit",
       "type": "boolean",
       "title": "Labs: Where the time went",
-      "description": "Above each run's trace, a strip of the run's time coloured by what it was doing (thinking, using tools, waiting for you) and a sentence that says how long each took. Off by default; also in Settings › Labs.",
+      "description": "Above each run's trace, a strip of the run's time coloured by what it was doing (thinking, using tools, waiting for you) and a sentence that says how long each took. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsPorthole",
       "type": "boolean",
       "title": "Labs: A card for each run",
-      "description": "The live preview in the chat follows a run through every app it opens, keeps the places it has been, and stays for a while after the run ends. Without it the preview is there for Browser pages only. Off by default; also in Settings › Labs.",
+      "description": "The live preview in the chat follows a run through every app it opens, keeps the places it has been, and stays for a while after the run ends. Without it the preview is there for Browser pages only. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsNotebook",
       "type": "boolean",
       "title": "Labs: Memory as a notebook",
-      "description": "Memory reads as a notebook: every line says whether you said it or the agent inferred it, which chat it came from and when, and you can edit, strike out or forget it. Lines whose words came from a web page, a file or another tool, or that read like an instruction, wait for you and are not used until you keep them. Off by default; also in Settings › Labs.",
+      "description": "Memory reads as a notebook: every line says whether you said it or the agent inferred it, which chat it came from and when, and you can edit, strike out or forget it. Lines whose words came from a web page, a file or another tool, or that read like an instruction, wait for you and are not used until you keep them. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsWakeLater",
       "type": "boolean",
       "title": "Labs: Wake me later",
-      "description": "A bot can set its own next run, with a note to itself, to follow up on something that is not ready yet. It runs under the same rules and limits as its schedules. Off by default; also in Settings › Labs.",
+      "description": "A bot can set its own next run, with a note to itself, to follow up on something that is not ready yet. It runs under the same rules and limits as its schedules. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsGenUi",
       "type": "boolean",
       "title": "Labs: Answers you can press",
-      "description": "The Agent can put a small form, a set of choices or a short table in the chat, and what you press or fill in goes back to it as your answer. It is built only from Mini's own parts, so nothing in it can load or run anything. Off by default; also in Settings › Labs.",
+      "description": "The Agent can put a small form, a set of choices or a short table in the chat, and what you press or fill in goes back to it as your answer. It is built only from Mini's own parts, so nothing in it can load or run anything. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsCompare",
       "type": "boolean",
       "title": "Labs: Compare sources",
-      "description": "With 2 to 6 sources attached, Compare these answers your questions in a table with a column for each source. Mini looks for every quoted passage in its own source and says when it is not there. Off by default; also in Settings › Labs.",
+      "description": "With 2 to 6 sources attached, Compare these answers your questions in a table with a column for each source. Mini looks for every quoted passage in its own source and says when it is not there. Off by default; also in Settings › Advanced › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsLiveCards",
+      "type": "boolean",
+      "title": "Labs: Live cards under answers",
+      "description": "Under an answer about your tasks, calendar, lists or spending, Show it live puts the app's own widget there, with its ticks and its box. What it shows goes to your screen only, never to the model. Off by default; also in Settings › Advanced › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsPageAfter",
+      "type": "boolean",
+      "title": "Labs: Your page after a change",
+      "description": "When the Agent changed files and the page you are building is open in the Browser, the chat shows the page before and now, and how many errors it has. Only pages from this computer. The pictures stay in this window; nothing about the page goes to a model. Off by default.",
       "default": false
     },
     {
@@ -5401,6 +5748,11 @@
     },
     {
       "id": "editor.front",
+      "range": "^1.0.0",
+      "optional": true
+    },
+    {
+      "id": "coding.look",
       "range": "^1.0.0",
       "optional": true
     }

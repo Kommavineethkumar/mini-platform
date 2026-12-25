@@ -197,8 +197,8 @@ describe("copy list", () => {
     click("Copy these");
     await flush();
     expect(writeText).toHaveBeenCalledTimes(1);
-    expect(writeText.mock.calls[0]![0]).toContain("Open inbox");
-    expect(writeText.mock.calls[0]![0]).not.toContain("Dock pane");
+    expect(writeText.mock.calls[0][0]).toContain("Open inbox");
+    expect(writeText.mock.calls[0][0]).not.toContain("Dock pane");
     expect(toast).toHaveBeenCalledWith("Copied 1 action and their keys.");
   });
 });

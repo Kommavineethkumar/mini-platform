@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { newBill, paymentsIn } from "../src/core";
 import { lineExample, readBillLine, readingText } from "../src/readLine";
 
 const INR = { code: "INR", scale: 2 }, USD = { code: "USD", scale: 2 }, JPY = { code: "JPY", scale: 0 }, EUR = { code: "EUR", scale: 2 };
@@ -24,6 +25,33 @@ describe("a bill in one line", () => {
     ["Rent 900 on 2027-02-01", { name: "Rent", amount: 900, howOften: "1 month", next: "2027-02-01" }],
   ])("%s", (line, want) => { expect(bill(line)).toEqual(want); });
 
+  it.each([
+    ["Car insurance 600 a year in march", { name: "Car insurance", amount: 600, howOften: "1 year", next: "2027-03-01" }],
+    ["Boiler service 90 once a year in October", { name: "Boiler service", amount: 90, howOften: "1 year", next: "2027-10-01" }],
+    ["Insurance 480 every april", { name: "Insurance", amount: 480, howOften: "1 year", next: "2027-04-01" }],
+    ["Car tax 180 in may", { name: "Car tax", amount: 180, howOften: "1 year", next: "2027-05-01" }],
+    ["TV licence 170 yearly, june", { name: "TV licence", amount: 170, howOften: "1 year", next: "2027-06-01" }],
+    ["Gym 40 quarterly in feb", { name: "Gym", amount: 40, howOften: "3 month", next: "2027-02-01" }],
+    ["Phone 25 from may", { name: "Phone", amount: 25, howOften: "1 month", next: "2027-05-01" }],
+    ["Domain 12 a year in december", { name: "Domain", amount: 12, howOften: "1 year", next: "2026-12-24" }],
+    ["Passport 130 once in june 2028", { name: "Passport", amount: 130, howOften: "once", next: "2028-06-01" }],
+  ])("%s: a month alone is its first day", (line, want) => { expect(bill(line)).toEqual(want); });
+  it.each([
+    ["Amazon Prime 139 annual", { name: "Amazon Prime", amount: 139, howOften: "1 year", next: "2027-12-24" }],
+    ["Domain $12 per annum", { name: "Domain", amount: 12, howOften: "1 year", next: "2027-12-24" }],
+    ["Rent 1200 first of the month", { name: "Rent", amount: 1200, howOften: "1 month", next: "2027-01-01" }],
+    ["Cleaner 60 on fridays", { name: "Cleaner", amount: 60, howOften: "1 week", next: "2026-12-25" }],
+    ["Cleaner 60 every fri", { name: "Cleaner", amount: 60, howOften: "1 week", next: "2026-12-25" }],
+    ["Council tax 140 for 10 months", { name: "Council tax for 10 months", amount: 140, howOften: "1 month", next: "2027-01-24" }],
+    ["Loan 250 until June 2027", { name: "Loan until June 2027", amount: 250, howOften: "1 month", next: "2027-01-24" }],
+  ])("%s", (line, want) => { expect(bill(line)).toEqual(want); });
+  it("leaves words alone that only look like a day", () => {
+    expect(bill("Sun cream club 20")).toMatchObject({ name: "Sun cream club", howOften: "1 month" });
+    expect(bill("Marching band 20")).toMatchObject({ name: "Marching band" });
+    expect(bill("May 20")).toMatchObject({ name: "May", amount: 20 });
+    expect(help("Phone 12 months")).toContain("Add the amount");
+  });
+
   it("reads amounts as the currency writes them", () => {
     expect(bill("Rent ₹12,500 on the 1st", INR).amount).toBe(12500);
     expect(bill("rs 649 netflix", INR)).toMatchObject({ name: "Netflix", amount: 649 });
@@ -40,6 +68,42 @@ describe("a bill in one line", () => {
     expect(bill("Electricity about 60 on the 12th")).toEqual({ name: "Electricity", amount: 60, howOften: "1 month", next: "2027-01-12", changesEachTime: true });
     expect(readBillLine("Loan 100 on the 31st", USD, "2027-02-03")).toMatchObject({ bill: { next: "2027-02-28", lastDayOfMonth: true } });
     expect(bill("Loan 100 last day of the month")).toMatchObject({ name: "Loan", next: "2026-12-31" });
+  });
+  it("keeps the 31st when the first payment falls in a shorter month", () => {
+    expect(readBillLine("Netflix 10", USD, "2027-01-31")).toMatchObject({ bill: { next: "2027-02-28", lastDayOfMonth: true } });
+    expect(readBillLine("Loan 100 monthly from 31 January", USD, "2027-02-10")).toMatchObject({ bill: { next: "2027-02-28", lastDayOfMonth: true } });
+    expect(readBillLine("Netflix 10", USD, "2027-01-28")).toMatchObject({ bill: { next: "2027-02-28" } });
+    expect(readBillLine("Netflix 10", USD, "2027-01-28")).not.toHaveProperty("bill.lastDayOfMonth");
+  });
+  it("keeps the 29th and the 30th when the first payment falls in February", () => {
+    const on = (line: string, today: string) => { const r = readBillLine(line, USD, today); if (!r.ok) throw new Error(r.help); return paymentsIn(newBill("b", r.bill, USD, today), today, "2027-06-30").map((p) => p.date); };
+    expect(on("Rent 900 on the 30th", "2027-02-10")).toEqual(["2027-02-28", "2027-03-30", "2027-04-30", "2027-05-30", "2027-06-30"]);
+    expect(on("Rent 900 on the 29th", "2027-02-10").slice(0, 2)).toEqual(["2027-02-28", "2027-03-29"]);
+    expect(on("Rent 900 monthly from 30 January", "2027-02-10").slice(0, 2)).toEqual(["2027-02-28", "2027-03-30"]);
+    expect(on("Rent 900 on the 28th", "2027-02-10").slice(0, 2)).toEqual(["2027-02-28", "2027-03-28"]);
+    expect(on("Loan 100 on the 31st", "2027-02-10").slice(0, 2)).toEqual(["2027-02-28", "2027-03-31"]);
+  });
+  it("never takes the number of a day it cannot use for the amount", () => {
+    for (const s of ["Rent 900 31 feb", "Rent 900 feb 30", "Rent 900 31 april", "Rent 900 dec 32", "Rent 900 jan 2027"]) expect(help(s), s).toBe("Write a day that is in the calendar, like 5 March.");
+    for (const s of ["Rent 900 25.12.2026", "Rent 900 25-12-2026", "Rent 900 2026-02-30"]) expect(help(s), s).toBe("Write the day with its month in words, like 5 March.");
+    expect(help("Rent 900 5 jan 28")).toBe("Write the year in full, like 5 March 2027.");
+    expect(bill("Rent 900 dec 30")).toMatchObject({ name: "Rent", amount: 900, next: "2026-12-30" });
+    expect(bill("Rent 900 in 2 weeks")).toMatchObject({ name: "Rent", amount: 900, next: "2027-01-07" });
+    expect(bill("Trial 15 in 3 days")).toMatchObject({ name: "Trial", amount: 15, next: "2026-12-27" });
+    // The only other number is the amount, and one without a day beside it is a name.
+    expect(bill("Gym 40 dec")).toMatchObject({ amount: 40 });
+    expect(bill("Netflix 5 jan 15")).toMatchObject({ name: "Netflix", amount: 15, next: "2027-01-05" });
+  });
+  it("asks for an amount it could only take a part of", () => {
+    for (const s of ["Rent 2 lakh", "Rent ₹1.5 lakh", "Flat 2.5 cr a year", "Rent 50 k", "Rent 50k", "Rent 5 thousand"]) expect(help(s, INR), s).toBe("Write the whole amount in figures, like 150000.");
+    for (const s of ["Miete 1 234,56", "Miete € 1 234", "Miete €1 234.50 monthly", "Miete 1 234.50"]) expect(help(s, EUR), s).toBe("Write the amount without spaces, like 1234.50.");
+    expect(bill("Office 365 120.50")).toMatchObject({ name: "Office 365", amount: 120.5 });
+    expect(bill("Rent ₹1,50,000/- on the 1st", INR)).toMatchObject({ name: "Rent", amount: 150000 });
+    expect(bill("Rent rs 500/-", INR)).toMatchObject({ name: "Rent", amount: 500 });
+  });
+  it("never takes another currency for its own, also with a space between", () => {
+    for (const s of ["Hotel € 500", "Hotel 500 €", "Hotel 500 EUR", "EUR 500 hotel"]) expect(help(s), s).toMatch(/^Amounts here are in US dollars/);
+    expect(bill("VPN $ 5 monthly")).toMatchObject({ name: "VPN", amount: 5 });
   });
   it("says what is missing", () => {
     expect(help("Rent")).toBe("Add the amount, like Music 11 monthly on the 5th.");

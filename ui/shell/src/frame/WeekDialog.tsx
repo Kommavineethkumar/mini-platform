@@ -71,7 +71,7 @@ function Sheet({ scope, at }: { scope: CollabScope; at?: string }) {
   const sub = !read ? undefined : form ? "Taken from the work here. Nobody sees it before you share it." : recap ? `Shared by ${recap.by}, ${agoInline(recap.at)}` : undefined;
   return (
     <Dialog class="week" title={`How the week went in ${place}`} sub={sub} width={600} typed={form && changed} onClose={busy ? undefined : closeWeek} footer={<>
-      {!writing && !edit && <Button class="week-aside" kind="ghost" disabled={busy} onClick={() => { closeWeek(); openGoals(scope); }}>Goals…</Button>}
+      {!writing && !edit && <Button class="week-aside flush" kind="ghost" disabled={busy} onClick={() => { closeWeek(); openGoals(scope); }}>Goals…</Button>}
       {form && recap ? <Button onClick={leave} disabled={busy}>Back</Button> : <Button onClick={closeWeek} disabled={busy}>Close</Button>}
       {read && !form && recap && may && <Button onClick={() => { setEdit(true); go.current = "textarea"; }}>Change it</Button>}
       {form && says && <Button kind="primary" disabled={busy || nothing || (!!recap && !changed)} onClick={() => void act(() => shareRecap(scope, week, says, recap), recap ? "Recap changed" : `Everyone in ${place} can read this recap now`)}>

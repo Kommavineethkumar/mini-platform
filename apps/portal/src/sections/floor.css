@@ -66,8 +66,8 @@ span.floor-fixture { cursor: default; }
 .floor-traynote, .floor-traystatus, .floor-drynote { margin: 0; font-size: var(--fs-sm); }
 .floor-traystatus:empty { display: none; }
 .floor-trayrules { display: flex; flex-direction: column; gap: var(--sp-25); }
-.floor-trayrule { display: flex; flex-direction: column; gap: var(--sp-1); }
-.floor-trayfields { display: flex; flex-wrap: wrap; gap: var(--sp-1); align-items: center; }
+.floor-trayrule { display: flex; flex-direction: column; gap: var(--sp-15); }
+.floor-trayfields { display: flex; flex-wrap: wrap; gap: var(--sp-15); align-items: center; }
 .floor-trayfields .inp { height: var(--hit-sm); font-size: var(--fs-sm); flex: 1 1 8em; width: auto; min-width: 0; }
 .floor-trayfields .inp.mono { flex-basis: 100%; }
 /* A field in its own box shares the row by that box, so none runs out of the card. */

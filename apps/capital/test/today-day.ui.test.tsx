@@ -126,6 +126,19 @@ it("edits an hour in its place, with Undo by button or keyboard, and focus stays
   expect(root.querySelector("article form")).toBeNull();
 });
 
+it("keeps what was changed elsewhere while an hour was being edited", async () => {
+  seed("a", TODAY, "11:00", "Draft");
+  await open();
+  await press("More for Draft"); await press("Edit");
+  const input = () => root.querySelector("article form input") as HTMLInputElement;
+  await type(input(), "Draft the letter");
+  seed("a", TODAY, "17:00", "Draft", { updatedAt: "2026-12-24T12:00:00Z" });
+  await act(async () => { host.on["storage.changed"]?.({ key: "capital.hours.a", workspace: "local:one" }); await new Promise(r => setTimeout(r, 250)); });
+  await submit(input());
+  expect(hours()).toEqual(["17:00 Draft the letter"]);
+  expect(toast()).toContain("Saved “Draft the letter”");
+});
+
 it("leaves a change alone that was changed again before Undo, and says so", async () => {
   seed("a", TODAY, "11:00", "Draft");
   await open();
@@ -213,6 +226,7 @@ it("asks a team's Board for the person's own tasks, a personal one for all, and 
   expect(root.querySelector(".pd-from")?.textContent).toContain("Your Board tasks could not be read.");
   host.board = { "teamboard.tasks.list.v1": board };
   await press("Try again");
+  expect(document.activeElement?.id).toBe("plan-day-h");
   expect(root.querySelector(".pd-source legend")?.textContent).toBe("On the Board, due this week");
   expect(host.asked.filter(a => a.name.startsWith("teamboard.")).at(-1)?.input).toEqual({ assignee: "me", limit: 500 });
   // Another workspace: the panel closes with what was ticked in the first.
@@ -222,6 +236,18 @@ it("asks a team's Board for the person's own tasks, a personal one for all, and 
   expect(root.querySelector(".plan-day")).toBeNull();
   await press("Plan the day");
   expect(host.asked.filter(a => a.name.startsWith("teamboard.")).at(-1)?.input).toEqual({ limit: 500 });
+});
+
+it("puts the keyboard on the first task that Show more brings", async () => {
+  host.actions = ["teamboard.tasks.list.v1"];
+  host.board = { "teamboard.tasks.list.v1": { board: { columns: [{ id: "a" }, { id: "z" }] }, tasks: Array.from({ length: 7 }, (_, i) => ({ id: `t${i}`, title: `Task ${i}`, due: "2026-12-26", columnId: "a" })) } };
+  await open({ labsPlanDayHours: true });
+  await press("Plan the day");
+  const boxes = () => [...root.querySelectorAll<HTMLInputElement>(".pd-source input")];
+  expect(boxes()).toHaveLength(5);
+  await press("Show 2 more");
+  expect(boxes()).toHaveLength(7);
+  expect(document.activeElement).toBe(boxes()[5]);
 });
 
 it("says so when the working day has no hour left, or there is nothing to pick from", async () => {
@@ -255,4 +281,42 @@ it("goes by the person's own working hours from Schedule, in the free time and i
     expect(day()).toContain("4:00 PM – 6:00 PM · 2 free hours");
     act(() => render(null, root));
   }
+});
+
+it("starts an hour at the time typed with its words, tomorrow once that has passed, and keeps the time out of the name", async () => {
+  await open();
+  await type(field("What will you do?"), "Write the report 2pm");
+  expect(field("Start time").value).toBe("14:00");
+  await submit(field("What will you do?"));
+  expect(hours()).toEqual(["14:00 Write the report"]);
+  expect(field("Start time").value).toBe("11:00");
+  await type(field("What will you do?"), "Stretch at 9:00");
+  expect([field("Date").value, field("Start time").value]).toEqual(["2026-12-25", "09:00"]);
+  expect(plain(root.textContent)).toContain("9:00 AM has passed today, so this one is for tomorrow.");
+  await type(field("What will you do?"), "Read 3pm");
+  await type(field("Start time"), "16:00"); // a time picked by hand counts over one that was typed
+  await submit(field("What will you do?"));
+  expect(hours()).toEqual(["14:00 Write the report", "16:00 Read 3pm"]);
+});
+
+it("counts an hour as main work until another category is chosen", async () => {
+  await open();
+  await type(field("What will you do?"), "Send the invoices");
+  await submit(field("What will you do?"));
+  expect([...host.store.values()]).toMatchObject([{ intention: "Send the invoices", category: "Work & Domain Depth" }]);
+});
+
+it("shows what was planned or closed elsewhere while it is open, and only for its own workspace and lists", async () => {
+  await open();
+  expect(root.textContent).not.toContain("From the Agent");
+  seed("z", TODAY, "15:00", "From the Agent");
+  const reads = () => host.asked.filter(a => a.name === "capital.hour.list.v1").length, before = reads();
+  const changed = (key: string, workspace = "local:one") => act(async () => { host.on["storage.changed"]?.({ appId: "dev.mini.capital", key, workspace }); });
+  await changed("capital.hours.z", "local:two"); await changed("capital.targets");
+  await new Promise(r => setTimeout(r, 250));
+  expect(reads()).toBe(before);
+  await changed("capital.hours.z"); await changed("capital.hours.z");
+  await new Promise(r => setTimeout(r, 250)); await settle();
+  expect(root.textContent).toContain("From the Agent");
+  expect(reads()).toBe(before + 1); // several at once are one read
 });

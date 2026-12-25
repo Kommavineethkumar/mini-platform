@@ -8,9 +8,11 @@ import { whyNot } from "./model";
 import type { Compared, GitChanges } from "./useGitChanges";
 
 const NONE: DiffRow[] = [];
+/** What it is compared with, in words. */
+const COMMIT = { since: "your last commit", failed: "Can't compare with your last commit" };
 
 /** `stamp`: changes when the file on disk may have. `onRows`: the rows as they are shown, for the counts in the bar. `onShown`: all of what is shown, or undefined while nothing is. */
-export function CommitDiff({ git, path, from, name, stamp, onRows, onShown }: { git: Pick<GitChanges, "compare" | "head">; path: string; from?: string; name: string; stamp: unknown; onRows?(rows: DiffRow[]): void; onShown?(now: Compared | undefined): void }) {
+export function CommitDiff({ git, path, from, name, stamp, onRows, onShown, words = COMMIT }: { git: Pick<GitChanges, "compare" | "head">; path: string; from?: string; name: string; stamp: unknown; onRows?(rows: DiffRow[]): void; onShown?(now: Compared | undefined): void; words?: typeof COMMIT }) {
   const [got, setGot] = useState<{ path: string; now?: Compared; error?: string } | null>(null);
   const [tries, again] = useState(0);
   const told = useRef(onRows); told.current = onRows;
@@ -27,7 +29,7 @@ export function CommitDiff({ git, path, from, name, stamp, onRows, onShown }: { 
   useEffect(() => { showing.current?.(now); return () => showing.current?.(undefined); }, [now]);
 
   if (got?.path !== path) return <Waiting class="center"><Spinner color="var(--muted)" /></Waiting>;
-  if (!now) return <div class="center"><Empty icon="warn" title="Can't compare with your last commit" sub={got.error} action={<Button size="sm" icon="refresh" onClick={() => again((n) => n + 1)}>Try again</Button>} /></div>;
-  if (rows.length) return <DiffView rows={rows} note={now.note} label={`Changes to ${name} since your last commit`} />;
-  return <div class="center"><Empty icon="check" title={now.title ?? "No changes since your last commit"} sub={now.note} /></div>;
+  if (!now) return <div class="center"><Empty icon="warn" title={words.failed} sub={got.error} action={<Button size="sm" icon="refresh" onClick={() => again((n) => n + 1)}>Try again</Button>} /></div>;
+  if (rows.length) return <DiffView rows={rows} note={now.note} label={`Changes to ${name} since ${words.since}`} />;
+  return <div class="center"><Empty icon="check" title={now.title ?? `No changes since ${words.since}`} sub={now.note} /></div>;
 }

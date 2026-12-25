@@ -14,6 +14,7 @@ import type { PageProps } from "../common/shell";
 import { AGENT_MODES, asMode, useCoreSettings, type AgentMode } from "./core";
 import { ACTOR_KINDS, DECISIONS, draftOf, emptyDraft, isOrgRule, normalise, orderRules, ruleSource, scopeText, validateRule, type RuleDraft } from "./rules";
 import { Choice, ChoiceGroup, MoreOptions, RowMenu, SectionHead, Setting, SettingGroup } from "./SettingsUi";
+import { AgentApps } from "./AgentApps";
 import { TrustLedger } from "./TrustLedger";
 import "./settingsPages.css";
 import { ledgerAreasFrom } from "./trustLogic";
@@ -40,8 +41,8 @@ export function AgentAccess(props: PageProps) {
 
   return (
     <>
-      <SectionHead title="Agent and access" sub="How the agent acts, where, and what it needs to ask first." />
-      <SettingGroup id="agent-mode" title="Default mode" sub="The most any chat may do. A chat can be stricter, never looser.">
+      <SectionHead title="Access" sub="How the agent acts, where, and what it needs to ask first." />
+      <SettingGroup id="agent-mode" title="What it may do on its own" sub="The most any chat may do. A chat can be stricter, never looser.">
         {/* A mode is saved as soon as it is chosen, so the arrows only move between the cards; Space or Return chooses. */}
         <ChoiceGroup label="Default agent mode" selectOnMove={false} style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 210px), 1fr))", gap: "var(--sp-25)", padding: "var(--sp-2) 0 var(--sp-35)" }}>
           {AGENT_MODES.map((m) => (
@@ -50,6 +51,8 @@ export function AgentAccess(props: PageProps) {
         </ChoiceGroup>
         <ErrorNote error={modeAct.error ?? cs.error} />
       </SettingGroup>
+
+      <AgentApps />
 
       {/* Round two hundred and sixty-eight: a later read of the rules that failed is said by the ledger where its lines come from them. */}
       {rules.data && <TrustLedger rules={rules.data} orgNameOf={(id) => orgName(tree.data, id)} reload={() => void rules.reload()} toast={(t, o) => props.toast(t, undefined, o?.quiet ? "quiet" : undefined)}
@@ -68,7 +71,7 @@ export function AgentAccess(props: PageProps) {
             : rules.loading && !rules.data ? <Loading rows={3} />
             : (
               <Table<Rule> rows={list}
-                empty={<Empty icon="shield" title="No rules yet" sub="Without rules the agent follows its default mode. Add a rule to always allow, ask or deny a kind of action." />}
+                empty={<Empty icon="shield" title="No rules yet" sub="Without rules the agent follows the choice above. Add a rule to always allow, ask or deny a kind of action." />}
                 columns={[
                   { key: "a", title: "Action", render: (r) => <span class="mono" style={{ fontSize: "var(--fs-sm)" }}>{r.actionPattern}</span> },
                   { key: "who", title: "Who", render: (r) => ACTOR_KINDS.find((a) => a.value === r.actorKind)?.label.replace("The built-in agent", "Agent") ?? r.actorKind },
@@ -80,7 +83,7 @@ export function AgentAccess(props: PageProps) {
                         { text: "Edit", icon: "edit", run: () => setEditing({ id: r.id, draft: draftOf(r) }) },
                         { text: "Delete…", icon: "trash", danger: true, run: () => askConfirm({
                           title: "Delete this rule?",
-                          body: `Actions matching ${r.actionPattern} will follow the next matching rule, or the default mode. This cannot be undone.`,
+                          body: `Actions matching ${r.actionPattern} will follow the next matching rule, or what the agent may do on its own. This cannot be undone.`,
                           confirm: "Delete", danger: true,
                           run: async () => { const ok = await del.run(() => api.deleteRule(r.id)); if (ok !== undefined) { props.toast("Rule deleted"); void rules.reload(); } },
                         }) },

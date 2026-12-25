@@ -32,7 +32,7 @@ async function until(what: string, check: () => unknown) {
 }
 async function builder(team: ReturnType<typeof fakeTeam>, id: string, name: string, over: Partial<Host> = {}, canWrite = true) {
   const root = document.createElement("div"); document.body.appendChild(root); roots.push(root);
-  const store = new Store(null), shared = { show: vi.fn(), onOpen: vi.fn((_: (key: string) => void) => () => {}), did: vi.fn() };
+  const store = new Store(null), shared = { show: vi.fn(), onOpen: vi.fn((_: (key: string) => void) => () => {}), did: vi.fn(), gone: vi.fn() };
   let seen: unknown = null;
   const host: Host = {
     store, fs: null, fsState: Promise.resolve("standalone"), theme: () => "light", onTheme: () => {}, setTitle: () => {}, model, shared,
@@ -40,7 +40,9 @@ async function builder(team: ReturnType<typeof fakeTeam>, id: string, name: stri
   };
   const start = async (initial: Draft) => { act(() => { render(h(App, { initial, host }), root); }); await settle(); await settle(); };
   /** Everything on this person's screen: their own frame, and the dialog or menu that is open. */
-  const button = (words: string, within: ParentNode = root) => [...within.querySelectorAll<HTMLButtonElement>("button")].find((b) => (b.getAttribute("aria-label") ?? b.textContent ?? "").trim() === words);
+  const buttons = (within: ParentNode) => [...within.querySelectorAll<HTMLButtonElement>("button")];
+  // By its name, or by the words on it: a row's button is named after its row too ("Reply: Make it bigger").
+  const button = (words: string, within: ParentNode = root) => buttons(within).find((b) => (b.getAttribute("aria-label") ?? b.textContent ?? "").trim() === words) ?? buttons(within).find((b) => b.textContent?.trim() === words);
   return { root, store, shared, start, button, seen: () => seen };
 }
 const dialog = () => document.querySelector<HTMLElement>('[role="dialog"], [role="alertdialog"]');
@@ -176,7 +178,10 @@ describe("showing an app to the team", () => {
     await press(ben.root.querySelector<HTMLElement>(".bd-team-shelf .bd-app-open"));
     await until("the app", () => ben.root.querySelector("iframe"));
     await type(ben.root.querySelector("textarea"), "Make the title bigger");
+    const heard = (root: ParentNode | null | undefined) => [...(root?.querySelectorAll('.sr-only[role="status"]') ?? [])].map((e) => e.textContent).join("");
+    expect(heard(ben.root)).toBe("");
     await press(ben.button("Comment"));
+    await until("the word that it went", () => heard(ben.root) === "Comment posted");
     await press(ben.button("Apps"));
     const line = () => ben.root.querySelector(".bd-team-shelf")?.textContent ?? "";
     await until("the shelf again", () => line().includes("1 comment"));
@@ -190,10 +195,12 @@ describe("showing an app to the team", () => {
     team.state.refuse = "collab_forbidden";
     await press(asha.button("Send reply", document));
     expect(box?.value).toBe("How much bigger?");
+    expect(heard(dialog())).toBe("");
     team.state.refuse = undefined;
     await press(asha.button("Send reply", document));
     await until("the reply", () => dialog()?.querySelector(".bd-say-replies")?.textContent?.includes("How much bigger?"));
     expect(dialog()?.querySelector("textarea")).toBeNull();
+    expect(heard(dialog())).toBe("Reply posted");
 
     await until("the new reply on Ben's first screen", () => line().includes("1 new reply"));
     await press(ben.root.querySelector<HTMLElement>(".bd-team-shelf .bd-app-open"));
@@ -453,6 +460,36 @@ describe("showing an app to the team", () => {
     await until("one app in the list", () => vic.root.querySelectorAll(".bd-team-shelf .bd-app-open").length === 1);
     expect(vic.root.querySelector(".bd-team-shelf")?.textContent).toContain("Ben");
     chen.close();
+  });
+  it("says what is new from the team where there is no model either, and keeps the app's name for whoever carries on with it", async () => {
+    const none: Partial<Host> = { model: { ...model, catalog: async () => ({ access: "none" as const }) } };
+    const team = fakeTeam(), asha = await builder(team, "ua", "Asha", none), draft = await ashasApp(asha.store), needs = "Changing this app in words needs a model.";
+    await asha.start(draft);
+    await until("the line that stays", () => asha.root.textContent?.includes(needs));
+    const his = await openTeamApps(team.person("ub", "Ben")) as TeamApps, hers = await openTeamApps(team.person("ua", "Asha")) as TeamApps;
+    await hers.show({ projectId: draft.projectId ?? "", name: "Habits", about: "", number: 2, page: { header, html: page("Two") } });
+    const [app] = hers.list();
+    await his.say(app, "Bigger title");
+    await until("the comment", () => asha.root.textContent?.includes("There is a new comment on this app from your team."));
+    expect(asha.root.textContent).not.toContain(needs);
+    await press(asha.button("Read"));
+    await until("the dialog", dialog);
+    await press(asha.button("Close", dialog() ?? document));
+    // Read: what stays is said again.
+    await until("the line that stays", () => asha.root.textContent?.includes(needs));
+
+    // Ben has an app of that name already.
+    await hers.offerHand(app.key, "Chen waits for it");
+    const ben = await builder(team, "ub", "Ben", none);
+    await ben.store.create("Habits");
+    await ben.start(draftOf("focus"));
+    await until("the shelf", () => ben.root.querySelector(".bd-team-shelf .bd-app-open"));
+    await press(ben.root.querySelector<HTMLElement>(".bd-team-shelf .bd-app-open"));
+    await until("the app", () => ben.root.querySelector("iframe"));
+    await press(ben.button("Carry on with it"));
+    await until("his own", async () => (await ben.store.projects()).length === 2);
+    expect((await ben.store.projects()).map((x) => x.name)).toEqual(["Habits", "Habits"]);
+    hers.close(); his.close();
   });
   it("asks a teammate for an answer, and tells the maker before publishing", async () => {
     const { team, asha } = await shown();
@@ -720,6 +757,7 @@ describe("showing an app to the team", () => {
     expect(dialog()?.textContent).toContain("Stop showing Habits?");
     await press(asha.button("Stop showing it", dialog() ?? document));
     await until("the word that it is gone", () => ben.root.textContent?.includes("Asha stopped showing this app."));
+    expect(asha.shared.gone.mock.calls).toEqual([[key]]);
     await press(ben.button("Apps"));
     await act(async () => { open(key); });
     await until("the plain line", () => ben.root.textContent?.includes("This app isn't shown any more"));
@@ -932,6 +970,8 @@ describe("showing an app to the team", () => {
     expect(ben.root.textContent).not.toMatch(/isn't among your apps here|Pay me/);
     await press(ben.button("Cancel"));
     expect(ben.root.querySelector(".bd-team-asks textarea")).toBeNull();
+    // Nor does the reason come up once the box is closed: it was answered.
+    expect(ben.root.textContent).not.toContain("isn't among your apps here");
     await asha.start(draftOf("focus"));
     await act(async () => { hers(came); });
     await until("the app itself", () => asha.root.querySelector(".bd-thread-composer"));

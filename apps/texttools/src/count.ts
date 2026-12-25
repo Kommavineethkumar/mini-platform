@@ -1,0 +1,64 @@
+// Words, characters, sentences and the time it takes to read a text, in any script.
+export interface Counts { words: number; characters: number; sentences: number; lines: number; /** Whole minutes; 0 for less than one. */ minutes: number; longest: string[] }
+
+const WORDS_A_MINUTE = 230, LONGEST = 5;
+/** Scripts that write words without spaces: only a dictionary can tell the words apart. */
+const NO_SPACES = /[\p{sc=Thai}\p{sc=Lao}\p{sc=Khmer}\p{sc=Myanmar}\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}]/u;
+const WORD = /[\p{L}\p{N}][\p{L}\p{M}\p{N}]*(?:['’\p{Join_Control}.,:-](?=[\p{L}\p{N}])[\p{L}\p{M}\p{N}]+)*/gu;
+const EACH = /[\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}]|[\p{L}\p{N}](?:(?![\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}])[\p{L}\p{M}\p{N}'’])*/gu;
+/** What a person sees as one character, for a computer that cannot tell by itself. */
+const CLUSTER = /\r\n|\p{RI}\p{RI}|\p{Extended_Pictographic}[\p{M}\p{Emoji_Modifier}]*(?:\u200D\p{Extended_Pictographic}[\p{M}\p{Emoji_Modifier}]*)*|[^\p{M}](?:[\p{M}\p{Join_Control}])*|\p{M}+/gu;
+const SEGMENT_MAX = 100_000;
+type Kind = "word" | "grapheme";
+function segmenter(kind: Kind, size: number): Intl.Segmenter | null {
+  if (size > SEGMENT_MAX || typeof Intl === "undefined" || typeof Intl.Segmenter !== "function") return null;
+  try { return new Intl.Segmenter(undefined, { granularity: kind }); } catch { return null; }
+}
+
+export function wordsOf(text: string): string[] {
+  if (!NO_SPACES.test(text)) return text.match(WORD) ?? [];
+  const seg = segmenter("word", text.length);
+  if (!seg) return text.match(EACH) ?? [];
+  const out: string[] = [];
+  for (const s of seg.segment(text)) if (s.isWordLike) out.push(s.segment);
+  return out;
+}
+export function charactersOf(text: string): number {
+  // biome-ignore lint/suspicious/noControlCharactersInRegex: every character of plain English text, line breaks included.
+  if (/^[\x00-\x7f]*$/.test(text)) return text.length;
+  const seg = segmenter("grapheme", text.length);
+  let n = 0;
+  if (seg) for (const _ of seg.segment(text)) n += 1;
+  else for (const _ of text.matchAll(CLUSTER)) n += 1;
+  return n;
+}
+/** A full stop after one of these ends no sentence. */
+const SHORT = /(?:^|[\s(])(?:Mr|Mrs|Ms|Dr|Prof|St|vs|No|e\.g|i\.e|\p{Lu})\.$/u;
+export function sentencesOf(text: string): number {
+  let n = 0;
+  for (const part of text.split(/\n\s*\n/)) {
+    let from = 0;
+    const said = (to: number) => { const s = part.slice(from, to); if (!/[\p{L}\p{N}]/u.test(s) || SHORT.test(s.slice(-8))) return; n += 1; from = to; };
+    for (const m of part.matchAll(/[.!?…؟]+["'”’)\]]*(?=\s|$)|[।॥。！？]+/gu)) said((m.index ?? 0) + m[0].length);
+    if (/[\p{L}\p{N}]/u.test(part.slice(from))) n += 1;
+  }
+  return n;
+}
+
+export function count(raw: string): Counts {
+  const text = raw.replace(/\r\n?/g, "\n"), words = wordsOf(text), long = new Map<string, { word: string; size: number }>();
+  // An address is one long run of letters, but no word.
+  for (const w of text.includes("://") ? wordsOf(text.replace(/\S+:\/\/\S+/g, " ")) : words) {
+    if (/^[\p{N}.,:-]+$/u.test(w)) continue;
+    const key = w.toLowerCase();
+    if (!long.has(key)) long.set(key, { word: w, size: w.length });
+  }
+  const longest = [...long.values()].sort((a, b) => b.size - a.size).slice(0, LONGEST).map((x) => x.word);
+  return { words: words.length, characters: charactersOf(text), sentences: sentencesOf(text), lines: text ? text.split("\n").length : 0, minutes: Math.round(words.length / WORDS_A_MINUTE), longest };
+}
+
+/** A number with a comma at each thousand, the same wherever it is written. */
+export const num = (n: number): string => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+export const counted = (n: number, one: string, many = `${one}s`): string => `${num(n)} ${n === 1 ? one : many}`;
+export const readingTime = (c: Counts): string => (!c.words ? "nothing to read" : c.minutes < 1 ? "under a minute to read" : `about ${c.minutes < 90 ? counted(c.minutes, "minute") : counted(Math.round(c.minutes / 60), "hour")} to read`);
+export const countLine = (c: Counts): string => [counted(c.words, "word"), counted(c.characters, "character"), counted(c.sentences, "sentence"), readingTime(c)].join(", ");

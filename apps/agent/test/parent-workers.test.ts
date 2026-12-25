@@ -135,7 +135,7 @@ const turnIndex = (req: CompleteRequest) => req.messages.filter((m) => m.role ==
 const allText = (req: CompleteRequest) => JSON.stringify(req.messages);
 function lastToolResult(req: CompleteRequest, id: string) {
   const r = [...req.messages].reverse().flatMap((m) => (typeof m.content === "string" ? [] : m.content)).find((b) => b.type === "tool_result" && b.toolUseId === id);
-  if (!r || r.type !== "tool_result") throw new Error(`missing result for ${id}`);
+  if (r?.type !== "tool_result") throw new Error(`missing result for ${id}`);
   return { text: typeof r.content === "string" ? r.content : JSON.stringify(r.content), isError: !!r.isError };
 }
 const jobsIn = (req: CompleteRequest, id: string) => JSON.parse(lastToolResult(req, id).text) as ChildJob[];
@@ -180,7 +180,7 @@ function trackTimers() {
 
 async function childRun(p: FakePlatform, job: ChildJob) {
   expect(job.runId).toBeTruthy();
-  const run = await new AgentStore(p.store).getRun(job.runId!);
+  const run = await new AgentStore(p.store).getRun(job.runId);
   expect(run).toBeDefined();
   return run!;
 }
@@ -209,7 +209,7 @@ function route(p: FakePlatform, parent: Script, workers: Record<string, Script> 
     p.requests.push(req);
     const first = firstUser(req);
     const key = Object.keys(workers).find((k) => first.includes(k));
-    yield* key ? workers[key]!(req, signal) : parent(req, signal);
+    yield* key ? workers[key](req, signal) : parent(req, signal);
   };
 }
 const delegatedId = (req: CompleteRequest, toolUseId: string) => (JSON.parse(lastToolResult(req, toolUseId).text) as { id: string }).id;
@@ -236,10 +236,10 @@ async function normalPath(timers: ReturnType<typeof trackTimers>) {
   const r = await runTurn(p, { text: "Review src/greet.ts and propose a patch", options: opts({ maxSteps: 10 }) });
   expect(r.run.status).toBe("done");
   const [a, b] = r.run.childJobs ?? [];
-  const runB = await childRun(p, b!);
+  const runB = await childRun(p, b);
   const writes = p.invocations.filter((i) => i.action === "editor.write.v1").map((i) => (i.input as { path: string }).path);
   const step = runB.steps.find((s) => s.diff?.unified);
-  return { p, r, a: a!, b: b!, runB, writes, step, finalSeen, timers };
+  return { p, r, a: a, b: b, runB, writes, step, finalSeen, timers };
 }
 
 describe("Prompt 12: parent with two workers on a disposable repo", () => {
@@ -262,7 +262,7 @@ describe("Prompt 12: parent with two workers on a disposable repo", () => {
     expect(runA.steps.filter((s) => s.kind === "tool").map((s) => s.action)).toEqual(["editor.read.v1"]);
     expect(writes).toHaveLength(1);
     expect(writes[0]).toMatch(/^\.mini\/worktrees\/mini-child-[^/]+\/src\/greet\.ts$/);
-    const wt = join(repo, writes[0]!.replace(/\/src\/greet\.ts$/, ""));
+    const wt = join(repo, writes[0].replace(/\/src\/greet\.ts$/, ""));
     expect(readFileSync(join(wt, "src/greet.ts"), "utf8")).toBe(PATCHED);
     expect(readFileSync(join(repo, "src/greet.ts"), "utf8")).toBe(ORIGINAL);
     expect(git(wt, "diff", "--stat")).toContain("src/greet.ts | 2 +-");
@@ -295,7 +295,7 @@ describe("Prompt 12: parent with two workers on a disposable repo", () => {
   // larger than this prompt's smallest reversible fix. Flip to `it` when EditorReview carries the worktree.
   it.fails("names the worker's worktree branch in the Editor review (missing contract)", async () => {
     const { runB, step } = await normalPath(timers);
-    const branch = childBranches(repo)[0]!;
+    const branch = childBranches(repo)[0];
     expect(branch).toMatch(/^mini\/child-/);
     const review = reviewFor(step!, runB.id, undefined, undefined);
     expect(JSON.stringify(review)).toContain(branch);
@@ -344,7 +344,7 @@ describe("Prompt 12: parent with two workers on a disposable repo", () => {
     // The failed attempt's clean worktree was removed; only the retry's proposal is kept.
     const writes = p.invocations.filter((i) => i.action === "editor.write.v1");
     expect(writes).toHaveLength(1);
-    const wt = join(repo, (writes[0]!.input as { path: string }).path.replace(/\/src\/greet\.ts$/, ""));
+    const wt = join(repo, (writes[0].input as { path: string }).path.replace(/\/src\/greet\.ts$/, ""));
     expect(snapshot(repo)).toEqual(before);
     await expectNoOrphans(p, r.run, timers, [wt]);
   });
@@ -363,8 +363,8 @@ describe("Prompt 12: parent with two workers on a disposable repo", () => {
         // Timeout is not completion: the job is still running and carries no result.
         const [job] = jobsIn(req, "w1");
         expect(job).toMatchObject({ state: "running" });
-        expect(job!.resultRef).toBeUndefined();
-        yield tool("c", "agent_cancel", { id: job!.id }); yield done("tool_use");
+        expect(job.resultRef).toBeUndefined();
+        yield tool("c", "agent_cancel", { id: job.id }); yield done("tool_use");
       } else if (n === 3) {
         expect(lastToolResult(req, "c").isError).toBe(false);
         yield tool("w2", "agent_wait", {}); yield done("tool_use");
@@ -373,7 +373,7 @@ describe("Prompt 12: parent with two workers on a disposable repo", () => {
         yield text("Worker B timed out and was cancelled; no patch."); yield done();
       }
     }, {
-      "WORKER-B": async function* (req, signal) {
+      "WORKER-B": async function* (_req, signal) {
         await waitAbort(signal);
         bAborted = !!signal?.aborted;
         yield done();
@@ -383,7 +383,7 @@ describe("Prompt 12: parent with two workers on a disposable repo", () => {
     expect(r.run.status).toBe("done");
     expect(bAborted).toBe(true);
     expect(r.run.childJobs?.map((j) => j.state)).toEqual(["stopped"]);
-    expect((await childRun(p, r.run.childJobs![0]!)).status).toBe("stopped");
+    expect((await childRun(p, r.run.childJobs![0])).status).toBe("stopped");
     expect(p.invocations.filter((i) => i.action === "editor.write.v1")).toEqual([]);
     expect(snapshot(repo)).toEqual(before);
     await expectNoOrphans(p, r.run, timers);

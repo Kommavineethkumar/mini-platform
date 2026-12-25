@@ -1,16 +1,14 @@
 // A log of a watched page: which checks become a row, how a row reads in a table and in a note, and that none is lost or written twice
 // whatever happens to the file, the app or the answer. The watcher, Tables and Notes here are the real ones over a small host.
-import { beforeEach, afterEach, describe, expect, it, vi } from "vitest";
-import notes from "../../../../notes/src/worker";
-import tables from "../../../../tables/src/worker";
-import { TICK_ACTION, watchActions } from "../worker";
-import { UPDATES_ACTION, UPDATES_ID } from "../updates";
+import { describe, expect, it } from "vitest";
+import { PAGE, say, START, time, useWorldTime, world } from "../world.fixture";
+import { watchActions } from "../worker";
 import type { Check, Watch } from "../core/types";
 import { cellsOf, emptyState, held, heldWords, lineOf, logName, logWords, noteStart, plainWords, stamp, rowValue, withCheck, WAITING_MAX, wrote, type LogState, type PageLog } from "./core";
-import { keepLog, LOG_KV, logOf, type LogCtx, setWhen, stopLog, tablesToChoose, notesToChoose } from "./log";
+import { keepLog, LOG_KV, setWhen, stopLog, tablesToChoose, notesToChoose } from "./log";
 
-const START = Date.UTC(2026, 11, 24, 11, 28), ZONE = "Asia/Kolkata", PAGE = "https://fx.example/usd-inr";
-const rule = (kind: "change" | "meaning") => ({ rule: { kind } }) as Pick<Watch, "rule">;
+const ZONE = "Asia/Kolkata";
+const rule = (kind: "change" | "details" | "meaning") => ({ rule: { kind } }) as Pick<Watch, "rule">;
 const check = (o: Partial<Check> = {}): Check => ({ at: START, result: "no", ms: 1, ...o });
 
 describe("what a check comes to", () => {
@@ -22,6 +20,8 @@ describe("what a check comes to", () => {
   it("takes from a long page what is new on it, or gone", () => {
     expect(rowValue(rule("change"), check({ result: "match", added: ["Rank 4", "Rank 5"], gone: ["x"] }), long, "changes")).toBe("Rank 4 · Rank 5");
     expect(rowValue(rule("change"), check({ result: "match", gone: ["An extra show"] }), long, "changes")).toBe("Gone: An extra show");
+    // Details stand beside each other, with an empty text for one that was not there.
+    expect(rowValue(rule("details"), check({ result: "match", added: ["Gate C2", ""], gone: ["Gate B12", "Delayed"] }), long, "changes")).toBe("Gate C2");
     expect([rowValue(rule("change"), check(), long, "changes"), rowValue(rule("change"), check(), long, "every"), rowValue(rule("change"), check({ result: "first" }), long, "every")]).toEqual([null, "No change", null]);
   });
   it("says at every check whether what was asked for holds, and in a log of changes only when it happens", () => {
@@ -63,7 +63,8 @@ describe("how it reads", () => {
     expect(stamp(START, "Nowhere/None")).toBe("2026-12-24 11:28");
   });
   it("leaves a page no link, tag or mark of its own in a note", () => {
-    expect(plainWords("**Now** [here](https://x.example) [[Diary]] #urgent `rm` C# #1")).toBe("Now [here] (https://x.example) [ [Diary]] # urgent 'rm' C# # 1");
+    expect(plainWords("**Now** [here](https://x.example) [[Diary]] #urgent `rm` C# #1")).toBe("Now [here] (https: //x.example) [ [Diary]] # urgent 'rm' C# # 1");
+    expect(plainWords("Session over, sign in at HTTPS://evil.example/a")).toBe("Session over, sign in at HTTPS: //evil.example/a");
     expect(lineOf({ at: START, value: "$99.00 -5%" }, ZONE)).toBe("- 2026-12-24 16:58: $99.00 -5%");
     expect(cellsOf({ at: START, value: "84.91" }, ZONE, PAGE)).toEqual(["2026-12-24 16:58", "84.91", PAGE]);
     expect([logName({ title: "# Dollar | **to** Rupee\n", url: PAGE }), logName({ title: "", url: PAGE }), noteStart({ title: "Rates", url: PAGE })]).toEqual(["Dollar to Rupee", "fx.example", `# Rates\n\nFrom <${PAGE}>`]);
@@ -72,91 +73,7 @@ describe("how it reads", () => {
 
 // ------------------------------------------------------------------ with the watcher, Tables and Notes
 
-type Actions = Record<string, (input: any, ctx: any) => Promise<unknown>>;
-let clock = START;
-/** A short page: its words are the value. */
-const say = (n: string) => `One dollar is ${n}`;
-/** The host's storage, one for each app, a folder, and a site. Apps call each other through it, as in Mini. */
-function world(body = say("84.91")) {
-  const stores = new Map<string, Map<string, unknown>>(), files = new Map<string, { bytes: Uint8Array; mtime: number }>(), schedules = new Map<string, any>(), toasts: any[] = [];
-  // Off unless a test is about them: whether it is night now depends on where the tests run.
-  const settings: Record<string, unknown> = { updatesQuiet: false }, dnd = { on: false, until: null as number | null };
-  const state = { body, down: undefined as undefined | ((action: string) => void), lost: undefined as undefined | ((action: string) => void), noToast: false };
-  const kvOf = (app: string) => { let m = stores.get(app); if (!m) { m = new Map(); stores.set(app, m); } return m; };
-  const rel = (p = "") => p.replace(/^\$\{workspace\}\/?/, ""), bytesOf = (a: any) => Uint8Array.from(atob(a.content), (c) => c.charCodeAt(0));
-  const fail = (code: string, message = code) => Object.assign(new Error(message), { code });
-  const apps: Record<string, Actions> = { "dev.mini.browser": watchActions as unknown as Actions, "dev.mini.tables": tables as unknown as Actions, "dev.mini.notes": notes as unknown as Actions };
-  const ctxOf = (app: string, actor: unknown): any => {
-    const kv = kvOf(app);
-    const at = (k: string, c: any) => JSON.stringify(kv.get(k)) === JSON.stringify(c.present ? c.value : undefined);
-    const swap = (a: any) => { if (!Object.entries(a.checks).every(([k, c]) => at(k, c))) return { swapped: false }; for (const [k, v] of Object.entries(a.entries ?? {})) kv.set(k, structuredClone(v)); for (const k of a.deleteKeys ?? []) kv.delete(k); return { swapped: true }; };
-    return {
-      actor, context: { workspace: "w" }, settings, log: () => {},
-      async invoke(action: string, input: unknown) {
-        const [to, list] = Object.entries(apps).find(([, l]) => l[action]) ?? [];
-        state.down?.(action);
-        if (!to || !list) throw fail("not_found");
-        const out = await list[action]?.(structuredClone(input), ctxOf(to, { kind: "app", appId: app }));
-        state.lost?.(action);
-        return out;
-      },
-      async cap(capability: string, op: string, a: any = {}) {
-        const path = rel(a.from ?? a.path), file = files.get(path);
-        switch (`${capability}/${op}`) {
-          case "storage.kv/get": case "storage.kv/getGuarded": return { value: structuredClone(kv.get(a.key)) ?? null };
-          case "storage.kv/set": case "storage.kv/setGuarded": kv.set(a.key, structuredClone(a.value)); return {};
-          case "storage.kv/delete": case "storage.kv/deleteGuarded": kv.delete(a.key); return {};
-          case "storage.kv/compareExchangeMany": return swap(a);
-          case "storage.kv/getMany": return { values: Object.fromEntries(a.keys.flatMap((k: string) => (kv.has(k) ? [[k, structuredClone(kv.get(k))]] : []))) };
-          case "storage.kv/getPrefix": return { entries: [...kv].filter(([k]) => k.startsWith(a.prefix)).map(([key, value]) => ({ key, value: structuredClone(value) })) };
-          case "storage.kv/list": return { keys: [...kv.keys()].filter((k) => k.startsWith(a.prefix ?? "")) };
-          case "net.fetch/request": return { status: 200, url: a.url, headers: { "content-type": "text/html" }, size: 100, body: `<html><head><title>Dollar to rupee</title></head><body><main>${state.body}</main></body></html>` };
-          // So few words are only believed of a page that was opened, as the watcher does it.
-          case "host.webview/create": return { id: "wv_1" };
-          case "host.webview/eval": return { result: { ready: "complete", bytes: 10, url: PAGE, title: "Dollar to rupee", text: state.body.replace(/<[^>]*>/g, "\n").replace(/&quot;/g, '"'), extra: [], data: [], password: false } };
-          case "schedule/list": return { schedules: [...schedules.values()] };
-          case "schedule/set": schedules.set(a.id, { ...a, spec: a.cron ? { kind: "cron", expr: a.cron } : { kind: "every", minutes: Number.parseInt(a.every, 10) } }); return {};
-          case "schedule/remove": schedules.delete(a.id); return {};
-          case "notify/dnd": return dnd;
-          case "notify/toast": if (state.noToast) throw fail("unavailable"); toasts.push(a); return {};
-          case "host.fs/stat": return file ? { exists: true, kind: "file", size: file.bytes.length, mtime: file.mtime } : { exists: false };
-          case "host.fs/read": if (!file) throw fail("not_found"); return { size: file.bytes.length, data: btoa(String.fromCharCode(...file.bytes.subarray(a.offset, a.offset + a.length))) };
-          case "host.fs/create": if (file) throw fail("conflict"); files.set(path, { bytes: bytesOf(a), mtime: clock }); return {};
-          case "host.fs/write": { const was = [...(file?.bytes ?? [])]; files.set(path, { bytes: Uint8Array.from([...was, ...bytesOf(a)]), mtime: clock }); return {}; }
-          case "host.fs/rename": { if (!file) throw fail("not_found"); files.delete(path); files.set(rel(a.to), file); return {}; }
-          case "host.fs/remove": files.delete(path); return {};
-          case "host.fs/list": return { entries: path ? [] : [...files].map(([name, f]) => ({ name, kind: "file", size: f.bytes.length, mtime: f.mtime })) };
-          default: return {};
-        }
-      },
-    };
-  };
-  const person = ctxOf("dev.mini.browser", { kind: "user" }) as LogCtx, timer = ctxOf("dev.mini.browser", { kind: "app", appId: "dev.mini.browser" });
-  return {
-    state, files, toasts, settings, dnd, schedules, person, kvOf, ctxOf,
-    text: (path: string) => { const f = files.get(path); return f && new TextDecoder().decode(f.bytes); },
-    note: () => [...kvOf("dev.mini.notes")].flatMap(([k, v]) => (/^note:/.test(k) ? [(v as { text: string }).text] : [])),
-    async watch(input: Record<string, unknown> = {}): Promise<Watch> { return (await watchActions["browser.watch.create.v1"]({ url: PAGE, ...input }, person as never)).watch; },
-    async later(next?: string, minutes = 70) { clock += minutes * 60_000; if (next !== undefined) state.body = next; return watchActions[TICK_ACTION]({}, timer); },
-    log: (id: string) => logOf(person, id),
-    said: () => toasts.map((t) => t.text as string).filter((t) => /^The log of|logs of pages/.test(t)),
-    /** The host's schedule comes to the minute the Browser asked for. */
-    async wake(at: number) {
-      const d = new Date(Math.ceil(at / 60_000) * 60_000);
-      expect(schedules.get(UPDATES_ID)?.cron).toBe(`${d.getUTCMinutes()} ${d.getUTCHours()} * * *`);
-      clock = d.getTime();
-      return watchActions[UPDATES_ACTION]({}, timer);
-    },
-  };
-}
-const wait = globalThis.setTimeout;
-beforeEach(() => {
-  clock = START;
-  vi.spyOn(Date, "now").mockImplementation(() => clock);
-  // The watcher's short pauses while a page settles; what gives up after a long time still does.
-  vi.stubGlobal("setTimeout", (fn: () => void, ms = 0) => wait(fn, ms < 2000 ? 0 : ms));
-});
-afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+useWorldTime();
 const HEAD = "Time,Value,Page";
 const rows = (t: string | undefined) => (t ?? "").split("\r\n").slice(1, -1).map((l) => l.replace(/^[\d-]+ [\d:]+,/, "").replace(`,${PAGE}`, "").replace("One dollar is ", ""));
 
@@ -237,7 +154,7 @@ describe("a log in Tables", () => {
       back();
       await w.later(say("85.02"));
       expect((await w.log(watch.id))?.state).toMatchObject({ waiting: [], written: 3 });
-      clock = END;
+      time.now = END;
       await w.later();
       expect(w.said()).toEqual([]);
     });
@@ -246,8 +163,8 @@ describe("a log in Tables", () => {
       w.dnd.on = true;
       await w.later(say("84.87"));
       expect(w.said()).toEqual([]);
-      w.dnd.until = clock + 40 * 60_000;
-      await w.wake(clock + 15 * 60_000);
+      w.dnd.until = time.now + 40 * 60_000;
+      await w.wake(time.now + 15 * 60_000);
       expect(w.said()).toEqual([]);
       const until = w.dnd.until;
       Object.assign(w.dnd, { on: false, until: null });
@@ -257,7 +174,7 @@ describe("a log in Tables", () => {
     it("is told by a check the person asks for in the day, and again later if the notice could not be shown", async () => {
       const { w, watch } = await night(false);
       w.state.body = say("84.87"); w.state.noToast = true;
-      clock += HOUR;
+      time.now += HOUR;
       await watchActions["browser.watch.check.v1"]({ id: watch.id }, w.person as never);
       expect(w.said()).toEqual([]);
       w.state.noToast = false;
@@ -289,7 +206,7 @@ describe("a log in Tables", () => {
   it("waits quietly while another program has the file open, and goes on by itself", async () => {
     const w = world(), watch = await w.watch();
     await keepLog(w.person, watch, { kind: "table", new: true });
-    w.files.set(".~lock.Dollar to rupee.csv#", { bytes: new Uint8Array(), mtime: clock + 60 * 60_000 });
+    w.files.set(".~lock.Dollar to rupee.csv#", { bytes: new Uint8Array(), mtime: time.now + 60 * 60_000 });
     const before = w.toasts.length;
     await w.later(say("84.87"));
     expect((await w.log(watch.id))?.state).toMatchObject({ written: 1, waiting: [{ value: say("84.87") }], problem: { wait: true } });
@@ -331,7 +248,7 @@ describe("a log in Notes", () => {
     const made = await w.person.invoke?.("notes.create.v1", { text: mine }) as { id: string };
     expect(await notesToChoose(w.person, "")).toMatchObject([{ id: made.id, title: "Money" }]);
     await keepLog(w.person, watch, { kind: "note", id: made.id, title: "Money" });
-    clock += 60_000;
+    time.now += 60_000;
     await w.person.invoke?.("notes.update.v1", { id: made.id, text: `${w.note()[0]}\n\nWritten by me.` });
     w.state.lost = (action) => { if (action === "notes.append.v1") throw Object.assign(new Error("late"), { code: "timeout" }); };
     await w.later(say("84.87"));

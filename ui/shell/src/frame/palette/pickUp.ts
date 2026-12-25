@@ -39,6 +39,6 @@ export function placePickUp(groups: readonly PaletteGroup[], items: PaletteItem[
   const at = groups.reduce((last, g, i) => (g.key && OWN.has(g.key) ? i + 1 : last), 0);
   const own = groups.find((g) => g.key === OWN_GROUP_KEY), long = own && own.items.length > OWN_ABOVE + 1 ? own : undefined;
   const above = groups.slice(0, at).map((g) => (g === long ? { ...g, items: g.items.slice(0, OWN_ABOVE) } : g));
-  const more = long ? [{ ...long, key: `${OWN_GROUP_KEY}:more`, title: `More ${long.title[0]!.toLowerCase()}${long.title.slice(1)}`, items: long.items.slice(OWN_ABOVE) }] : [];
+  const more = long ? [{ ...long, key: `${OWN_GROUP_KEY}:more`, title: `More ${long.title[0].toLowerCase()}${long.title.slice(1)}`, items: long.items.slice(OWN_ABOVE) }] : [];
   return [...above, { kind: items[0].kind, key: PICK_UP_GROUP_KEY, title: PICK_UP_TITLE, items }, ...more, ...groups.slice(at)];
 }

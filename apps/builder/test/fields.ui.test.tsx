@@ -6,6 +6,7 @@ import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { type FieldRow, newRow } from "../src/core/fieldRows";
 import { composeApp } from "../src/core/ready/compose";
+import { TRADE } from "../src/core/ready/trade";
 import { WORK } from "../src/core/ready/work";
 import { FieldRows } from "../src/ui/FieldRows";
 import { FieldsPanel, type StageFields } from "../src/ui/FieldsPanel";
@@ -51,6 +52,22 @@ describe("the rows", () => {
     await press("More for Done");
     expect(button("Must be filled in")).toBeUndefined();
   });
+  it("take the kind the name of a new line says, until one is picked, and leave the first line and an app's own fields alone", async () => {
+    const kinds = () => [...root.querySelectorAll<HTMLSelectElement>(".bd-row-line select")].map((x) => x.value);
+    await show([newRow("Name"), newRow(), newRow(), { id: "seen", label: "Seen", type: "text" }]);
+    await type(field("Name of field 2"), "Next watering date");
+    await type(field("Name of field 3"), "Price");
+    expect(kinds()).toEqual(["text", "date", "number", "text"]);
+    await type(field("Name of field 2"), "Next watering date palm");
+    expect(kinds()[1]).toBe("text");
+    const pick = root.querySelectorAll<HTMLSelectElement>(".bd-row-line select")[2] as HTMLSelectElement;
+    await act(async () => { pick.value = "text"; pick.dispatchEvent(new Event("change", { bubbles: true })); });
+    await type(field("Name of field 3"), "Price paid");
+    await type(field("Name of field 3"), "Total price");
+    await type(field("Name of field 1"), "Due date");
+    await type(field("Name of field 4"), "Due date");
+    expect(kinds()).toEqual(["text", "text", "text", "text"]);
+  });
   it("give a choice its words, one to a line", async () => {
     await show([newRow("Stage", "choice", ["New", "Won"])]);
     await press("Change the words of Stage");
@@ -84,7 +101,7 @@ describe("the panel", () => {
     expect(got.show.mock.lastCall?.[0]).toContain('"labels": {"phone":"Mobile"}');
     expect(got.dirty).toHaveBeenLastCalledWith(true);
     await press("Keep");
-    expect(got.onKeep).toHaveBeenCalledWith(expect.stringContaining('"birthday": "text"'), "Change what it keeps: rename Phone to Mobile in customers, add Birthday in customers");
+    expect(got.onKeep).toHaveBeenCalledWith(expect.stringContaining('"birthday": "date"'), "Change what it keeps: rename Phone to Mobile in customers, add Birthday in customers");
     expect(got.onClose).toHaveBeenCalled();
   });
   it("puts the app back on Cancel, and closes on Escape only while nothing is changed", async () => {
@@ -122,8 +139,66 @@ describe("the panel", () => {
     await press("Add a field");
     await type(field("Name of field 8"), "Birthday");
     await press("Write it");
-    expect(got.onAsk).toHaveBeenCalledWith("Add a field “Birthday” to customers, of the kind text.");
+    expect(got.onAsk).toHaveBeenCalledWith("Add a field “Birthday” to customers, of the kind date.");
     expect(got.show).not.toHaveBeenCalledWith(expect.any(String));
+  });
+});
+
+describe("a field that is worked out from others", () => {
+  const html = composeApp(TRADE.find((s) => s.id === "stock") as (typeof TRADE)[number]).html;
+  const open = async (over: Partial<StageFields> = {}) => {
+    const got = { onKeep: vi.fn(), onAsk: vi.fn(), show: vi.fn() };
+    await act(async () => { render(<FieldsPanel fields={{ html, pages: () => [html], onKeep: async () => {}, onAsk: got.onAsk, ...over }} nudge={0} show={got.show} dirty={vi.fn()} onKeep={got.onKeep} onClose={vi.fn()} />, root); });
+    return got;
+  };
+  const menu = (name: string) => root.querySelector(`select[aria-label="${name}"]`) as HTMLSelectElement;
+  const words = (name: string) => [...menu(name).options].map((o) => o.text);
+  const pick = async (name: string, word: string) => { const s = menu(name); const o = [...s.options].find((x) => x.text === word); if (!o) throw new Error(`No "${word}" in ${words(name)}`); await act(async () => { s.value = o.value; s.dispatchEvent(new Event("change", { bubbles: true })); }); await wait(); };
+  const add = async (name: string) => { await press("Add a field"); await type([...root.querySelectorAll<HTMLInputElement>(".bd-row-line input")].at(-1) as HTMLInputElement, name); await pick(`Kind of ${name}`, "Worked out"); };
+  it("is picked from what is there, tried on a record, and kept", async () => {
+    const got = await open();
+    await add("Worth");
+    expect(at()).toBe("First part of Worth");
+    expect(root.textContent).toContain("For example:");
+    await pick("Second part of Worth", "Price");
+    expect(root.textContent).toContain("For example: 24 × 6.5 = 156");
+    expect(words("Second part of Worth")).toEqual(["Choose a field", "In stock", "Low at", "Price", "A number"]);
+    await press("Done");
+    expect(at()).toBe("Change how Worth is worked out: In stock times Price");
+    await wait(300);
+    await press("Keep");
+    expect(got.onKeep).toHaveBeenCalledWith(expect.stringContaining('"worth": "worked: inStock times price"'), "Change what it keeps: add Worth, worked out");
+  });
+  it("takes a number, and gives the keyboard to its box", async () => {
+    await open();
+    await add("Double");
+    await pick("Second part of Double", "A number");
+    expect(at()).toBe("The number in Double");
+    expect(root.textContent).toContain("Type a number, like 12 or 0.2.");
+    await type(field("The number in Double"), "2,5");
+    expect(root.textContent).toContain("For example: 24 × 2.5 = 60");
+  });
+  it("says so when two go round in a circle, and does not keep that", async () => {
+    const got = await open();
+    await add("Worth");
+    await add("Tax");
+    await pick("First part of Tax", "Worth");
+    await pick("First part of Worth", "Tax");
+    expect(root.textContent).toContain("This and “Tax” are worked out from each other, so neither has an answer.");
+    await press("Keep");
+    expect(got.onKeep).not.toHaveBeenCalled();
+  });
+  it("keeps a field it uses from being hidden, and says why", async () => {
+    await open();
+    await add("Worth");
+    await pick("Second part of Worth", "Price");
+    await press("More for Price");
+    expect(button("Hide").disabled).toBe(true);
+    expect(document.body.textContent).toContain("Worth is worked out from it");
+  });
+  it("is not offered where a list is only being started", async () => {
+    await act(async () => { render(<FieldRows rows={[newRow("Name"), newRow("Price", "number")]} onChange={vi.fn()} label="Fields" />, root); });
+    expect(words("Kind of Price")).not.toContain("Worked out");
   });
 });
 
@@ -136,6 +211,10 @@ describe("a list of one's own on Start", () => {
     expect(root.textContent).toContain("Say what it is a list of.");
     expect(onUseOwn).not.toHaveBeenCalled();
     await type(root.querySelector(".bd-own input") as HTMLInputElement, "Plants");
+    // A name used twice: the line that has it takes the keyboard.
+    await type(field("Name of field 2"), "Name");
+    await press("Make the app");
+    expect(onUseOwn).not.toHaveBeenCalled(); expect(document.activeElement).toBe(field("Name of field 2"));
     await type(field("Name of field 2"), "Room");
     await press("Make the app");
     expect(onUseOwn).toHaveBeenCalledWith({ name: "Plants", one: "plant", many: "plants", fields: [{ label: "Name", type: "text" }, { label: "Room", type: "text" }] });

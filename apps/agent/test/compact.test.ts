@@ -109,7 +109,7 @@ describe("compactConversation", () => {
     expect(first[2]).toEqual({ type: "text", text: "Book the first" });
     wellFormed(c.history);
     expect(c.compactions).toBe(1);
-    expect(c.items.at(-1)).toMatchObject({ kind: "note", text: "4 earlier messages summarized" });
+    expect(c.items.at(-1)).toMatchObject({ kind: "note", text: "4 earlier messages summarised" });
     expect(c.context).toMatchObject({ estimated: true, window: 1000 });
     // the request to the model carried the transcript, no tools, and the provider/model
     const req = p.requests[0];
@@ -172,11 +172,11 @@ describe("automatic compaction in a run", () => {
         [text("Answer."), done("end_turn", 60, 5)], // chat 2 continues with a smaller context
       ],
     });
-    const first = await runTurn(p, { text: "Hello there, a first message that is long enough " + "x".repeat(800), options: opts({ contextWindow: 600 }) });
+    const first = await runTurn(p, { text: `Hello there, a first message that is long enough ${"x".repeat(800)}`, options: opts({ contextWindow: 600 }) });
     expect(first.run.steps.filter((s) => s.action === "compact")).toHaveLength(0);
     const r = await runTurn(p, { text: "And now a second question", conversationId: first.conversation.id, options: opts({ contextWindow: 600 }) });
     const compact = r.run.steps.find((s) => s.action === "compact")!;
-    expect(compact).toMatchObject({ kind: "model", status: "ok", title: "Summarize earlier messages", summary: "2 messages summarized" });
+    expect(compact).toMatchObject({ kind: "model", status: "ok", title: "Summarise earlier messages", summary: "2 messages summarised" });
     expect(p.requests).toHaveLength(3);
     expect(p.requests[1].tools).toBeUndefined(); // the summary call
     const final = p.requests[2].messages;
@@ -232,13 +232,13 @@ describe("/compact", () => {
 
   it("the composer runs it, reports the result and refuses while the agent is working", async () => {
     const kv = new Map<string, unknown>();
-    const reqs: any[] = [];
+    const reqs: unknown[] = [];
     const mini = {
       context: { workspace: "w" }, settings: { planFirst: false }, on: () => () => {},
       kv: { get: async (k: string) => kv.get(k), set: async (k: string, v: unknown) => void kv.set(k, structuredClone(v)), delete: async (k: string) => void kv.delete(k) },
       model: { models: async () => [{ id: "m1", provider: "p", default: true, contextWindow: 4000 }] },
       cap: async (c: string, op: string) => (c === "storage.kv" && op === "compareExchange" ? Promise.reject(Object.assign(new Error("No such operation."), { code: "not_found" })) : c === "actions.invoke" && op === "list" ? { actions: [] } : {}),
-      capStream: async function* (_c: string, _o: string, req: any) {
+      capStream: async function* (_c: string, _o: string, req: unknown) {
         reqs.push(req);
         yield { type: "text", text: reqs.length === 3 ? "Summary." : "Reply." };
         yield { type: "done", stopReason: "end_turn", usage: { inputTokens: 2900, outputTokens: 100 } };
@@ -249,7 +249,7 @@ describe("/compact", () => {
        token: "t", hostUrl: "h", app: { id: "dev.mini.agent", version: "1" }, view: { id: "main", instance: "i", slot: "pane" }, context: { workspace: "w" }, theme: "light" } as never);
     await c.load({ openLast: false });
     await c.send("/compact");
-    expect(c.state.error).toMatch(/nothing to summarize/i);
+    expect(c.state.error).toMatch(/nothing to summarise/i);
     await c.send("first");
     await c.session.idle();
     await c.send("second");
@@ -257,7 +257,7 @@ describe("/compact", () => {
     // 3000 tokens of 4000 is the point where the meter says "near" (the prompt and tool descriptions take a good part of a small window)
     expect(c.contextMeter()).toMatchObject({ used: 3000, window: 4000, near: true, estimated: false });
     await c.send("/compact the decisions");
-    expect(c.state.info).toMatch(/Summarized \d+ earlier message/);
+    expect(c.state.info).toMatch(/Summarised \d+ earlier message/);
     expect(c.state.conv!.items.some((i) => i.kind === "note")).toBe(true);
     expect(c.contextMeter()?.estimated).toBe(true);
     c.dispose();

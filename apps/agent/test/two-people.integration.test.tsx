@@ -5,7 +5,13 @@ import type { Mini } from "@mini/sdk";
 import { render } from "preact";
 import { expect, it } from "vitest";
 import { team, until } from "../../../tools/e2e/two-people";
-import { withGuide } from "../src/core/team/guide";
+import type { CopyRoom, OpenRoom } from "../src/core/team/copy";
+import { type DeviceKv, deviceFor } from "../src/core/team/device";
+import { checkGuide, GUIDE_ROOM, guideOf, withGuide } from "../src/core/team/guide";
+import { type Desk, keepGuide, keepTop, type ListRoom, shareChat, takePart } from "../src/core/team/jobs";
+import { checkPart, PARTS_ROOM } from "../src/core/team/parts";
+import { CHATS_ROOM, checkChat } from "../src/core/team/shared";
+import { checkTop, TOP_ROOM } from "../src/core/team/top";
 import type { Conversation, Run } from "../src/core/types";
 import { Chat } from "../src/ui/Chat";
 import { Controller } from "../src/ui/controller";
@@ -288,4 +294,37 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("a team's guidelines are followed only b
     await vic.close();
     hers.close();
   } finally { await t.end(); }
+}, 90_000);
+
+it.skipIf(!process.env.MINI_E2E_BINARY)("what two teammates try at the same time stays with the one who got through, also when the other's connection was gone", async () => {
+  const t = await team({ people: ["Asha", "Ben", "Cy"], apps: [APP] });
+  const rooms: ListRoom[] = [];
+  try {
+    const signal = new AbortController().signal;
+    const seat = async (who: string) => {
+      const mini = await t.of(who).mini(APP), scope = mini.collab.scope(), me = { id: t.of(who).id, name: who };
+      const open: OpenRoom = async (name, check) => await mini.collab.room(name, { validate: check, presenceMs: 0, notifySetConfirmation: true }) as unknown as CopyRoom;
+      const [list, parts, top, guide] = await Promise.all([open(CHATS_ROOM, checkChat), open(PARTS_ROOM, checkPart), open(TOP_ROOM, checkTop), open(GUIDE_ROOM, checkGuide)]) as [ListRoom, ListRoom, ListRoom, ListRoom];
+      rooms.push(list, parts, top, guide);
+      const desk: Desk = { open, list, device: deviceFor(mini.kv as unknown as DeviceKv, mini.context.workspace, scope.key), scopeKey: scope.key, me, signal };
+      return { desk, me, list, parts, top, guide, all: [parts, top, guide] };
+    };
+    const [a, b, c] = await Promise.all([seat("Asha"), seat("Ben"), seat("Cy")]) as [Awaited<ReturnType<typeof seat>>, Awaited<ReturnType<typeof seat>>, Awaited<ReturnType<typeof seat>>];
+    const chat = await shareChat(a.desk, { title: "Launch plan", note: "", turns: [{ who: "person", text: "Is Tuesday right?" }], mine: { chat: "c1", sent: ["u1"], kept: [] } });
+    await until("the chat with everyone", () => [b, c].every((s) => s.list.get(chat.id)));
+
+    // Ben's Mini has not noticed yet that it cannot get out.
+    await t.of("Ben").offline();
+    const tried = await Promise.allSettled([takePart(b.desk, b.parts, chat.id, "Book the hall"), keepTop(b.desk, b.top, chat.id), keepGuide(b.guide, b.me, "Ben's own", 0, signal)]);
+    expect(tried.map((r) => r.status)).toEqual(["rejected", "rejected", "rejected"]);
+    await takePart(c.desk, c.parts, chat.id, "Book the hall");
+    await keepTop(c.desk, c.top, chat.id);
+    await keepGuide(c.guide, c.me, "Keep it short.", 0, signal);
+    await t.of("Ben").online();
+    const cys = (s: typeof a) => s.all.map((r) => r.entries().map((e) => e.by));
+    await until("all of it at Ben", () => b.all.every((r) => r.status === "live" && r.entries().length === 1 && !r.entries()[0]?.pending), 40_000);
+    await new Promise((r) => setTimeout(r, 1500));
+    for (const s of [a, b, c]) expect(cys(s)).toEqual([[c.me.id], [c.me.id], [c.me.id]]);
+    expect(guideOf(a.guide.entries() as never)?.guide.text).toBe("Keep it short.");
+  } finally { for (const room of rooms) room.close(); await t.end(); }
 }, 90_000);

@@ -108,35 +108,35 @@
       "key": "labsRows",
       "type": "boolean",
       "title": "Labs: Run once for each row",
-      "description": "Give a collection a table of values, pasted from a spreadsheet or from a .csv file, and Run all goes through it once for each row. The result is a grid, and one sentence says what the failing rows have in common, when they do. Up to 200 rows, with a stop button. Passwords and keys in a table are not kept. Off by default; also in Settings › Labs.",
+      "description": "Give a collection a table of values, pasted from a spreadsheet or from a .csv file, and Run all goes through it once for each row. The result is a grid, and one sentence says what the failing rows have in common, when they do. Up to 200 rows, with a stop button. Passwords and keys in a table are not kept. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsCompare",
       "type": "boolean",
       "title": "Labs: Compare two servers",
-      "description": "Send the same collection to two servers, such as the test server and the live one, and see which answers differ and how, in sentences. Answers are compared by what they mean, and what changes on every call is left out by itself. Only requests that read are sent, unless you say yes to the others each time. Off by default; also in Settings › Labs.",
+      "description": "Send the same collection to two servers, such as the test server and the live one, and see which answers differ and how, in sentences. Answers are compared by what they mean, and what changes on every call is left out by itself. Only requests that read are sent, unless you say yes to the others each time. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsWatchTests",
       "type": "boolean",
       "title": "Labs: Tests that run by themselves",
-      "description": "Let a collection run every few minutes, hours or once a day while Mini is open, and hear only when it starts failing or works again. Only requests that read are sent. One that changes data, or that Mini would have to ask you about, is named and never sent with nobody there. No agent and no model is used. Off by default; also in Settings › Labs.",
+      "description": "Let a collection run every few minutes, hours or once a day while Mini is open, and hear only when it starts failing or works again. Only requests that read are sent. One that changes data, or that Mini would have to ask you about, is named and never sent with nobody there. No agent and no model is used. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsPretend",
       "type": "boolean",
       "title": "Labs: Pretend server",
-      "description": "Let a collection stand in for the real server, at an address only this computer can reach, while Tests is open. Your own program gets the answers you kept, and you can make it slow, failing or down on purpose and see every call that comes in. Only you can start it, never an agent. Off by default; also in Settings › Labs.",
+      "description": "Let a collection stand in for the real server, at an address only this computer can reach, while Tests is open. Your own program gets the answers you kept, and you can make it slow, failing or down on purpose and see every call that comes in. Only you can start it, never an agent. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsAgentRuns",
       "type": "boolean",
       "title": "Labs: Let the Agent run your tests",
-      "description": "Ask Mini's Agent in a chat to run one of your collections. Mini asks you before every single run and shows what is sent and to which servers. The Agent hears what passed and what did not, never the answers. Runs with nobody there, other apps and agents outside Mini cannot start one. Off by default; also in Settings › Labs.",
+      "description": "Ask Mini's Agent in a chat to run one of your collections. Mini asks you before every single run and shows what is sent and to which servers. The Agent hears what passed and what did not, never the answers. Runs with nobody there, other apps and agents outside Mini cannot start one. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     }
   ],

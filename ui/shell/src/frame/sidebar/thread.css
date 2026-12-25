@@ -26,10 +26,12 @@
 .th-app .sb-ib:disabled { opacity: var(--op-disabled); }
 
 .th-lens { display: flex; align-items: center; gap: var(--sp-05); padding: var(--sp-05); border-radius: var(--c-seg-r, var(--r-md)); background: transparent; box-shadow: none; }
-.th-lens [role="radio"] { flex: 1; min-width: 0; min-height: var(--hit-sm, 24px); display: flex; align-items: center; justify-content: center; gap: 5px; padding: 0 var(--sp-15); border: 0; border-radius: var(--c-thumb-r, var(--r-sm)); background: transparent; color: var(--sb-label2); font-size: var(--fs-meta); font-weight: var(--fw-medium); transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease); }
-/* Under a finger the buttons beside the views are 40 px: each view then takes the room its own word needs, not a third of what is
-   left, so "Groups" stays whole beside a short "Day". */
-:root:not([data-pointer="fine"]) .th-lens [role="radio"] { flex: 1 1 auto; padding: 0 var(--sp-1); }
+.th-lens [role="radio"] { flex: 1 1 auto; min-width: var(--hit-sm, 24px); min-height: var(--hit-sm, 24px); display: flex; align-items: center; justify-content: center; gap: 5px; padding: 0 var(--sp-15); border: 0; border-radius: var(--c-thumb-r, var(--r-sm)); background: transparent; color: var(--sb-label2); font-size: var(--fs-meta); font-weight: var(--fw-medium); transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease); }
+/* Each view takes the room its own word needs, not a third of the row, and the chosen one never gives any up: at rest it is the only
+   one drawn, so "Gro…" beside an empty row would look broken. The others keep their places while they wait, so nothing moves when the
+   pointer comes. Under a finger the buttons beside the views are 40 px, so the words stand closer. */
+.th-lens [role="radio"][aria-checked="true"] { flex-shrink: 0; }
+:root:not([data-pointer="fine"]) .th-lens [role="radio"] { padding: 0 var(--sp-1); }
 .th-lens .th-lbl { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .th-lens [role="radio"]:hover { color: var(--sb-label); }
 /* Under a look the off segment also gets a soft tint on hover, so rest and hover differ by more than ink (no look: unchanged).
@@ -129,6 +131,8 @@
 .th-ghead:hover > svg { color: var(--sb-label); }
 .th-group[data-open] > .th-ghead > svg { transform: rotate(90deg); }
 .th-dot { width: 8px; height: 8px; border-radius: var(--r-round); flex: none; background: var(--c, var(--sb-label3)); }
+/* A group's mark at the end of a row, where a round dot means something new. */
+.th-dot.sq { border-radius: 2px; } /* style-ok: a square of 8 px keeps its corners at 2 */
 .th-gname { flex: 0 1 auto; min-width: 0; max-width: 9ch; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; margin-right: var(--sp-15); color: var(--sb-label3); font-size: var(--fs-meta); }
 .th-group[data-live] .th-ghead .th-dot { box-shadow: 0 0 0 3px color-mix(in srgb, var(--agent, var(--sb-accent)) 35%, transparent); }
 
@@ -173,3 +177,4 @@
 /* Reduced motion (docs/design/design-system/motion.md § 2): no travel and no scale; colour and opacity still ease. Both forms: Mini's own setting, and the system's unless the person picked Full. */
 :root[data-motion="reduced"] .th-card > svg, :root[data-motion="reduced"] .th-day .th-now .ln::after, :root[data-motion="reduced"] .th-ghead > svg { transition: none; }
 @media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .th-card > svg, :root:not([data-motion="full"]) .th-day .th-now .ln::after, :root:not([data-motion="full"]) .th-ghead > svg { transition: none; } }
+@media (forced-colors: active) { .th-cell[aria-pressed="true"] { outline: 2px solid Highlight; outline-offset: -2px; } }

@@ -128,7 +128,7 @@ pub fn put_mappings(tx: &mut Tx<'_>, user: &User, org_key: &str, body: Value) ->
         WsRole::parse(&m.role)?;
         let in_org = tx.workspace_by_id(&m.workspace_id)?.is_some_and(|w| w.org_id == org.id);
         if !in_org {
-            return Err(MiniError::invalid(format!("{} is not a workspace of this organization.", m.workspace_id)));
+            return Err(MiniError::invalid(format!("{} is not a workspace of this organisation.", m.workspace_id)));
         }
         if !seen.insert((group.clone(), m.workspace_id.clone())) {
             return Err(MiniError::invalid(format!("{group} is mapped to that workspace twice.")));
@@ -317,7 +317,7 @@ fn plan(tx: &mut Tx<'_>, org: &Org, groups: &BTreeMap<String, Vec<String>>) -> M
         if matches!(om.role, OrgRole::Owner | OrgRole::Admin) {
             p.protected_notes.push(json!({
                 "userId": uid, "email": find_user(tx, &uid)?.email,
-                "reason": format!("Kept in the organization because they are an org {}. Their access from the group is removed, but a provider change never removes someone who can run the organization.", if om.role == OrgRole::Owner { "owner" } else { "admin" }),
+                "reason": format!("Kept in the organisation because they are an org {}. Their access from the group is removed, but a provider change never removes someone who can run the organisation.", if om.role == OrgRole::Owner { "owner" } else { "admin" }),
             }));
             p.protected.push(uid);
             continue;
@@ -341,7 +341,7 @@ fn plan(tx: &mut Tx<'_>, org: &Org, groups: &BTreeMap<String, Vec<String>>) -> M
         .filter(|(m, _)| !p.removals.contains(&m.user_id))
         .count();
     if survivors == 0 {
-        return Err(conflict("This reconcile would leave the organization without an owner or admin, so nothing was changed."));
+        return Err(conflict("This reconcile would leave the organisation without an owner or admin, so nothing was changed."));
     }
     Ok(p)
 }
@@ -366,7 +366,7 @@ fn removal_effects(any: bool) -> Value {
         return Value::Null;
     }
     json!({
-        "revokes": "Workspace access the group gave. A person with no other access also loses organization membership, sign-in tokens and devices (the same final step as offboarding and access reviews).",
+        "revokes": "Workspace access the group gave. A person with no other access also loses organisation membership, sign-in tokens and devices (the same final step as offboarding and access reviews).",
         "keeps": "Everything the person wrote or created: tasks, comments, messages and audit history keep their author.",
     })
 }

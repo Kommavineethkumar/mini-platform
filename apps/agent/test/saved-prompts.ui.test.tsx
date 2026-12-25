@@ -47,6 +47,7 @@ it("keeps a message, brings it back from / without sending, and removes it again
   expect(item("Save as a prompt")).toBeUndefined();
   await act(() => must(item("Remove from saved prompts"), "Remove").click());
   await vi.waitFor(() => expect(v.data.get("ui:promptTemplates")).toEqual([]));
+  await vi.waitFor(() => expect(v.c.state.templates.some((t) => t.saved)).toBe(false));
   await type(box(), "/");
   expect(root.querySelector(".slash")?.textContent).not.toContain("Saved prompts");
 });
@@ -63,8 +64,8 @@ it("puts a removed prompt back as it was with Undo", async () => {
   expect(v.data.get("ui:promptTemplates")).toHaveLength(2);
   await act(() => button("Undo", root).click());
   await vi.waitFor(() => expect(v.data.get("ui:promptTemplates")).toEqual(before));
+  await vi.waitFor(() => expect(v.toasts).toContain("Put back"));
   expect(v.c.state.undoNote).toBeUndefined();
-  expect(v.toasts).toContain("Put back");
 });
 
 it("names a prompt after its first words, clear of names that are taken, in any script", () => {

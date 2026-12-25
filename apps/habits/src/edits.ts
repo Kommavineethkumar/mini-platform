@@ -1,7 +1,8 @@
 // What a person or the Agent may ask for, checked, and what it does to a habit. Every refusal is a plain sentence that says what
 // to do. Pure: the worker reads and writes.
-import { AMOUNT_MAX, type Every, type Habit, type Mark, NAME_MAX, oneLine, type Plan, planOn, pausedOn, pauseOn, type Ticker, TICKERS, type TicksWith, UNIT_MAX } from "./core";
-import { DAY_IDS, longDate, parseDate, wordList } from "./days";
+import { AMOUNT_MAX, type Every, type Habit, type Mark, NAME_MAX, oneLine, type Pause, type Plan, planOn, pausedOn, pauseOn, plannedPause, type Ticker, TICKERS, type TicksWith, UNIT_MAX } from "./core";
+import { isStill } from "@mini/sdk/undo";
+import { DAY_IDS, dateText, longDate, parseDate, wordList } from "./days";
 
 const problem = (code: string, message: string): Error => Object.assign(new Error(message), { code });
 export const invalid = (message: string): Error => problem("invalid_input", message);
@@ -91,20 +92,37 @@ export function edited(h: Habit, input: Details, today: number): Habit {
 
 /** Off from today until it is taken up again. */
 export function paused(h: Habit, on: boolean, today: number): Habit {
-  if (on === pausedOn(h, today)) return h;
+  // Started again before a planned pause began: the pause is called off.
+  if (!on && !pausedOn(h, today)) return plannedPause(h, today) ? { ...h, pauses: h.pauses.filter((p) => p.from <= today) } : h;
+  if (on && pausedOn(h, today)) return h;
   if (on) return { ...h, pauses: [...h.pauses.filter((p) => p.from < today), { from: today }] };
   // A pause that began today leaves nothing behind.
-  return { ...h, pauses: h.pauses.flatMap((p) => (p.to !== undefined && p.to <= today ? [p] : p.from >= today ? [] : [{ from: p.from, to: today }])) };
+  return { ...h, pauses: h.pauses.flatMap((p) => (p.to !== undefined && p.to <= today ? [p] : p.from > today ? [p] : p.from === today ? [] : [{ from: p.from, to: today }])) };
 }
 
-/** Off from today, or from when it was paused already, up to `until`, the first day it counts again. */
+/** A day a pause begins or ends on, which is still to come. */
+function dayToCome(v: unknown, today: number): number {
+  const day = parseDate(v);
+  if (day === null) throw invalid("Give the day as year, month and day, such as 2026-01-31.");
+  if (day <= today) throw invalid("Choose a day that is still to come.");
+  if (day > today + 366) throw invalid("Choose a day within a year.");
+  return day;
+}
+
+/** Off from today, or from when it was paused already, up to `until`, the first day it counts again. A planned pause that begins after that stays. */
 export function pausedUntil(h: Habit, until: unknown, today: number): Habit {
-  const to = parseDate(until);
-  if (to === null) throw invalid("Give the day as year, month and day, such as 2026-01-31.");
-  if (to <= today) throw invalid("Choose a day that is still to come.");
-  if (to > today + 366) throw invalid("Choose a day within a year.");
-  const now = pauseOn(h, today);
-  return { ...h, pauses: [...h.pauses.filter((p) => p !== now && p.from < today), { from: now?.from ?? today, to }] };
+  const to = dayToCome(until, today), now = pauseOn(h, today);
+  return { ...h, pauses: [...h.pauses.filter((p) => p !== now && (p.from < today || p.from >= to)), { from: now?.from ?? today, to }].sort((a, b) => a.from - b.from) };
+}
+
+/** Off from a later day, up to `until` or until it is started again. One pause is planned at a time: a new one takes its place. */
+export function pausedFrom(h: Habit, first: unknown, until: unknown, today: number): Habit {
+  if (parseDate(first) === today) return until === undefined ? paused(h, true, today) : pausedUntil(h, until, today);
+  const from = dayToCome(first, today), to = until === undefined ? undefined : dayToCome(until, today);
+  if (to !== undefined && to <= from) throw invalid("The day it counts again comes after the first day off.");
+  if (h.stopped !== undefined) throw invalid(`“${h.name}” is stopped, so there is nothing to pause.`);
+  if (pauseOn(h, from) && pausedOn(h, today)) throw invalid(`“${h.name}” is paused then already. Start it again first, or give only the day it counts again.`);
+  return { ...h, pauses: [...h.pauses.filter((p) => p.from <= today), { from, ...(to === undefined ? {} : { to }) }] };
 }
 
 /** No longer tracked, with everything kept; taken up again, the time between counts as a pause, so a run is still there. */
@@ -158,7 +176,7 @@ export function cleanDay(v: unknown, today: number): number {
   return day;
 }
 
-export interface TickInput { done?: boolean; amount?: number; add?: number }
+export interface TickInput { done?: boolean; amount?: number; add?: number; /** With `add`: the day was skipped before, and is again unless it is done. Only a way back asks for it. */ skip?: boolean }
 
 /**
  * The day after a tick. With nothing said, a habit that counts an amount goes up by one and any other is done. Whatever is ticked
@@ -169,7 +187,10 @@ export function ticked(h: Habit, day: number, was: Mark, input: TickInput): Mark
   const goal = planOn(h, day).amount;
   if (input.done === false) return { n: 0, skip: false };
   if (input.amount !== undefined) return { n: wholeNumber(input.amount, 0, 9999, "The amount is a whole number, 0 or more."), skip: false };
-  if (input.add !== undefined) return { n: Math.min(9999, Math.max(0, was.n + wholeNumber(input.add, -9999, 9999, "The number to add is a whole number."))), skip: false };
+  if (input.add !== undefined) {
+    const n = Math.min(9999, Math.max(0, was.n + wholeNumber(input.add, -9999, 9999, "The number to add is a whole number.")));
+    return { n, skip: input.skip === true && n < goal };
+  }
   if (input.done === true || goal === 1) return { n: Math.max(was.n, goal), skip: false };
   return { n: Math.min(9999, was.n + 1), skip: false };
 }
@@ -193,4 +214,69 @@ export function backTo(h: Habit, date: string, was: Mark, now: Mark, counted: bo
   const on = { id: h.id, date }, title = `Put “${h.name}” back as it was`;
   if (was.skip !== now.skip && (was.skip || was.n === now.n)) return { action: "habits.skip.v1", input: { ...on, skip: was.skip }, title };
   return { action: "habits.tick.v1", input: { ...on, ...(counted ? { add: was.n - now.n } : { amount: was.n }) }, title };
+}
+
+/** What a change of a habit may say, besides which one: its details, and whether it is paused or tracked. */
+export interface Change extends Details { paused?: boolean; pausedUntil?: string; pausedFrom?: string | null; stopped?: boolean }
+
+export function changed(h: Habit, input: Change, today: number): Habit {
+  const { paused: pause, pausedUntil: until, pausedFrom: first, stopped: stop, ...details } = input;
+  let next = Object.keys(details).length ? edited(h, details, today) : h;
+  if (typeof stop === "boolean") next = stopped(next, stop, today);
+  if (typeof pause === "boolean") next = paused(next, pause, today);
+  if (first === null) next = { ...next, pauses: next.pauses.filter((p) => p.from <= today) };
+  if (first != null) next = pausedFrom(next, first, until, today);
+  else if (until !== undefined) next = pausedUntil(next, until, today);
+  return next;
+}
+
+/** What a person would see of a habit: a rule or a pause kept in two pieces is one, and since when an app ticks it is not shown. */
+function seen(h: Habit): string {
+  const plans = h.plans.filter((p, i) => !i || !samePlan(p, h.plans[i - 1] as Plan)).map((p, i) => ({ ...p, from: i ? p.from : h.from }));
+  const pauses: Pause[] = [];
+  for (const p of [...h.pauses].sort((a, b) => a.from - b.from)) {
+    const last = pauses[pauses.length - 1];
+    if (last?.to !== undefined && last.to >= p.from) pauses[pauses.length - 1] = { from: last.from, ...(p.to === undefined ? {} : { to: p.to }) };
+    else pauses.push({ ...p });
+  }
+  return JSON.stringify([h.name, h.from, plans.map((p) => [p.from, p.every, p.days, p.times, p.amount, p.unit]), pauses.map((p) => [p.from, p.to]), h.stopped, h.ticksWith?.app, h.ticksWith?.name]);
+}
+
+/** The parts of a habit that a change is about, each as it stands now. */
+export function heldBy(h: Habit): Record<string, unknown> {
+  const p = h.plans[h.plans.length - 1] as Plan;
+  return { name: h.name, from: h.from, plan: [p.every, p.days, p.times, p.amount, p.unit], ticksWith: [h.ticksWith?.app, h.ticksWith?.name], stopped: h.stopped !== undefined, pauses: h.pauses.map((x) => [x.from, x.to]) };
+}
+
+/** The pause of `h` as a change gives it, from today or from the day it begins. */
+const pauseAsked = (p: Pause, today: number, now: Habit): Change => {
+  const until = p.to === undefined ? {} : { pausedUntil: dateText(p.to) };
+  if (p.from > today) return { pausedFrom: dateText(p.from), ...until };
+  return p.to === undefined ? (pausedOn(now, today) ? { paused: false, pausedFrom: dateText(today) } : { paused: true }) : until;
+};
+
+/**
+ * The way back from a change of a habit. It is tried first, so it is only offered when it does put the habit back: undefined when one
+ * more change cannot. Null when it was so already.
+ */
+export function changedBack(was: Habit, now: Habit, today: number): Undo | null | undefined {
+  if (seen(was) === seen(now)) return null;
+  const old = heldBy(was), expected = Object.fromEntries(Object.entries(heldBy(now)).filter(([k, v]) => !isStill({ [k]: v }, old)));
+  const input: Change = {}, plan = was.plans[was.plans.length - 1] as Plan, nowPlan = now.plans[now.plans.length - 1] as Plan;
+  if (was.name !== now.name) input.name = was.name;
+  if (was.from !== now.from) input.from = dateText(was.from);
+  if (!samePlan(plan, nowPlan)) Object.assign(input, { every: plan.every, ...(plan.every === "days" ? { days: plan.days.map((d) => DAY_IDS[d]) } : plan.every === "week" ? { times: plan.times } : {}), amount: plan.amount, unit: plan.unit });
+  if (was.ticksWith?.app !== now.ticksWith?.app || was.ticksWith?.name !== now.ticksWith?.name) input.ticksWith = was.ticksWith ? { app: was.ticksWith.app, ...(was.ticksWith.name ? { name: was.ticksWith.name } : {}) } : { app: "none" };
+  if ((was.stopped === undefined) !== (now.stopped === undefined)) input.stopped = was.stopped !== undefined;
+  const pause = pauseOn(was, today), later = plannedPause(was, today);
+  const pauses: Change[] = [{}, ...(pause ? [pauseAsked(pause, today, now)] : []), ...(later ? [pauseAsked(later, today, now), { paused: false, ...pauseAsked(later, today, now) }] : []), { paused: false }, { pausedFrom: null }, ...(pause ? [{ ...pauseAsked(pause, today, now), pausedFrom: null }] : [])];
+  for (const p of pauses) {
+    const asked = { ...input, ...p };
+    try {
+      const back = changed(now, asked, today);
+      // Stopped again, it is stopped from today: the days between were days off either way.
+      if (seen(back) === seen(was) || (input.stopped === true && back.name === was.name)) return { action: "habits.update.v1", input: { id: was.id, ...asked, expected }, title: `Put “${was.name}” back as it was` };
+    } catch { /* not one that is taken */ }
+  }
+  return undefined;
 }

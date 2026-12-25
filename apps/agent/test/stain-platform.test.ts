@@ -51,8 +51,8 @@ describe("the view platform", () => {
     const { p, invoke, cap } = uiPlatform();
     await p.invoke("notes.list.v1", {}, "run_1");
     await p.invoke("notes.list.v1", {}, "run_1", "full");
-    expect(invoke.mock.calls[0]![2]).toEqual({ task: "run_1", waitMs: 0 });
-    expect(cap.mock.calls[0]![2]).not.toHaveProperty("stain");
+    expect(invoke.mock.calls[0][2]).toEqual({ task: "run_1", waitMs: 0 });
+    expect(cap.mock.calls[0][2]).not.toHaveProperty("stain");
   });
 });
 
@@ -62,7 +62,7 @@ describe("the worker platform", () => {
     const p = createWorkerPlatform({ cap: async (_c: string, _o: string, args: Record<string, unknown>) => { calls.push(args); return OK; }, context: {} } as never);
     await p.invoke("mail.send.v1", {}, "run_1", "full", undefined, { stain: STAIN });
     await p.invoke("mail.send.v1", {}, "run_1", "full");
-    expect(calls[0]!.stain).toEqual(STAIN);
+    expect(calls[0].stain).toEqual(STAIN);
     expect(calls[1]).not.toHaveProperty("stain");
   });
 });

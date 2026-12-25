@@ -335,7 +335,7 @@ fn agent_here(state: &S, ctx: &Context, cap: &str) -> bool {
 }
 
 async fn agent_call(state: &S, ctx: &Context, action: &str, input: Value) -> MiniResult<InvokeResponse> {
-    let req = InvokeRequest { action: action.into(), input, context: Some(ctx.clone()), task: None, wait_ms: 0, stain: None, claim: None, idempotency_key: None, attended: false };
+    let req = InvokeRequest { action: action.into(), input, context: Some(ctx.clone()), task: None, wait_ms: 0, stain: None, private: None, claim: None, idempotency_key: None, attended: false };
     dispatch::invoke(state, Actor::App { app_id: AGENT_APP.into() }, req).await
 }
 
@@ -577,7 +577,7 @@ async fn drive_personal(state: &S, workspace: &str) -> MiniResult<()> {
             hold(state, (String::new(), workspace.to_string(), Kind::Personal));
             break;
         }
-        let req = InvokeRequest { action: PERSONAL_ACTION.into(), input: json!({}), context: Some(ctx.clone()), task: None, wait_ms: 0, stain: None, claim: None, idempotency_key: None, attended: false };
+        let req = InvokeRequest { action: PERSONAL_ACTION.into(), input: json!({}), context: Some(ctx.clone()), task: None, wait_ms: 0, stain: None, private: None, claim: None, idempotency_key: None, attended: false };
         let ran = match dispatch::invoke(state, Actor::App { app_id: TEAMBOARD_APP.into() }, req).await {
             Ok(InvokeResponse::Ok { output, .. }) => {
                 let ran = output["ran"].as_u64().unwrap_or(0);

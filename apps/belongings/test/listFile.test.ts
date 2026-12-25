@@ -19,6 +19,12 @@ const MINE: Thing[] = [
 ];
 const FIELDS = { a: { returnDays: 30, warrantyMonths: 24 } };
 
+it("leaves a price empty when its column says it is in other money", () => {
+  expect(read("Item,Price (USD)\nLamp,40\n")).toMatchObject({ things: [{ given: { name: "Lamp" } }], noPrice: 1 });
+  expect(given("Item,Price (USD)\nLamp,40\n")).toEqual([{ name: "Lamp" }]);
+  expect([given("Item,Price (EUR)\nLamp,40\n"), given("Item,Price (USD),Currency\nLamp,40,EUR\n"), given("Item,Purchase Price €\nLamp,40\n")]).toEqual(Array(3).fill([{ name: "Lamp", price: 40 }]));
+});
+
 describe("Belongings' own files", () => {
   it("the full list comes back whole, formulas and quotes included", () => {
     const out = read(listCsv(MINE, "EUR", (t) => t.photos.map((p) => `Photos/${p}.jpg`)));
@@ -126,9 +132,11 @@ describe("the ZIP with photos", () => {
     expect((await pictureFrom(entry)).photo).toBe("data:image/jpeg;base64,/9j/drawn");
     expect(z.photos.size).toBe(1);
   });
-  it("refuses an Excel file, a ZIP without a list, and one that is damaged", async () => {
+  it("reads the table in an Excel file, and refuses a ZIP without a list, and one that is damaged", async () => {
     const file = (name: string, b: Uint8Array<ArrayBuffer>) => openListFile({ path: name, file: new File([b], name) });
-    await expect(file("a.xlsx", zipFile([["xl/workbook.xml", ""]]))).rejects.toThrow("save it as CSV");
+    const book = zipFile([["xl/workbook.xml", '<w xmlns:r="r"><sheet name="A" r:id="a"/></w>'], ["xl/_rels/workbook.xml.rels", '<R><Relationship Id="a" Target="s.xml"/></R>'], ["xl/s.xml", '<s><row><c t="str"><v>Name</v></c><c t="str"><v>Price</v></c></row><row><c t="str"><v>Lamp</v></c><c><v>20</v></c></row></s>']]);
+    expect((await file("a.xlsx", book)).text).toBe("Name,Price\r\nLamp,20\r\n");
+    await expect(file("a.xlsx", zipFile([["xl/workbook.xml", ""]]))).rejects.toThrow("damaged");
     await expect(file("a.zip", zipFile([["a.jpg", "x"]]))).rejects.toThrow("no list in this ZIP");
     await expect(file("a.zip", new Uint8Array([0x50, 0x4b, 3, 4, 0]))).rejects.toThrow("damaged");
   });

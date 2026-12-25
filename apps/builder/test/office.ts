@@ -56,12 +56,16 @@ export function office(d: Draft) {
     };
     const send = (data: Record<string, unknown>) => win.dispatchEvent(new win.MessageEvent("message", { source: shell as never, data: { mini: 1, ...data } }));
     const files = unzipStored(installPackage(d)), page = files["ui/index.html"] ?? "", scripts = [...page.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/g)].filter((s) => !/json/.test(s[1] ?? "")).map((s) => s[2] ?? "");
-    win.document.write(page.replace(/<script\b[^>]*>[\s\S]*?<\/script>/g, ""));
+    // What the app declares about its tables stays in the page: its script reads it there.
+    win.document.write(page.replace(/<script\b(?![^>]*json)[^>]*>[\s\S]*?<\/script>/g, ""));
     const env = { window: win, globalThis: win, document: win.document, parent: shell, addEventListener: win.addEventListener.bind(win), fetch, MutationObserver: win.MutationObserver, WebSocket: undefined, navigator: win.navigator };
     const more = { Blob: win.Blob, URL: { createObjectURL: (b: { text(): Promise<string> }) => { saved.push(b); return "blob:x"; }, revokeObjectURL: () => {} } };
     // As in a page, what one script puts on the window is there for the next.
     new Function(...Object.keys(env), scripts[0] ?? "")(...Object.values(env));
-    new Function("window", "document", "__mb", scripts[1] ?? "")(win, win.document, (win as unknown as { __mb: unknown }).__mb);
+    // happy-dom has no Option constructor; every browser does.
+    // biome-ignore lint/complexity/useArrowFunction: the page calls it with new, which an arrow function does not allow
+    const Option = function (words: string, value: string) { const o = win.document.createElement("option"); o.textContent = words; o.setAttribute("value", value); return o; };
+    new Function("window", "document", "__mb", "Option", "scrollTo", scripts[1] ?? "")(win, win.document, (win as unknown as { __mb: unknown }).__mb, Option, () => {});
     // The window for records is a file beside the page: here it is there from the start.
     new Function("window", "document", ...Object.keys(more), files["ui/records.js"] ?? "")(win, win.document, ...Object.values(more));
     const context = o.team === false ? { workspace: "local:w" } : { workspace: "ws_1", account: "acc_1", org: "org_1" };

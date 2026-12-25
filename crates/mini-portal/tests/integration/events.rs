@@ -337,6 +337,11 @@ fn assigning_a_task_announces_it_and_notifies_the_assignee() {
     assert_eq!((e["target"]["id"].as_str(), e["scope"]["kind"].as_str(), e["actorId"].as_str()), (Some(to_bots.as_str()), Some("project"), Some(rahul.as_str())));
     assert_eq!(assigned(&c.rahul).len(), 4, "the project's people see it like any task change");
     assert!(assigned(&c.outsider).is_empty(), "nobody outside the project");
+    // what wrote it for him is said when a task changes hands too, as when it is added, so that no rule answers a rule
+    let ruled = p.ok(p.post(&tasks, &c.rahul, json!({"title": "Ruled"})))["task"]["id"].as_str().unwrap().to_string();
+    p.ok(p.patch(&format!("/tasks/{ruled}"), &c.rahul, json!({"assignee": format!("user:{rahul}"), "via": "Team rule"})));
+    let vias: Vec<Value> = assigned(&c.rahul).iter().map(|e| e["data"]["via"].clone()).collect();
+    assert_eq!((vias.last(), vias.iter().filter(|v| !v.is_null()).count()), (Some(&json!("Team rule")), 1), "{vias:?}");
 
     // the notification is read like a mention
     assert!(by_task(&to_bots)["readAt"].is_null());
@@ -1191,6 +1196,17 @@ fn a_task_that_no_longer_waits_on_somebody_is_read_in_their_inbox() {
     p.ok(p.patch(&format!("/tasks/{looked}"), &bob, json!({"column": "done"})));
     assert!(rows(&bob, &looked).iter().all(|r| r.ends_with("read/settled")), "{:?}", rows(&bob, &looked));
     assert_eq!(rows(&c.rahul, &looked).last().map(String::as_str), Some("task/read/settled"), "what was sent back is done too");
+
+    // What a rule of the team writes for him is not his answer: neither to a question, nor to a look he was asked for, nor to the task.
+    let ruled = give("A rule writes");
+    say(&c.rahul, &ruled, format!("@{{{bob_id}}} which colour?"));
+    say(&c.rahul, &ruled, format!("Ready for review. @{{{bob_id}}}"));
+    let before = rows(&bob, &ruled);
+    assert!(before.iter().all(|r| r.ends_with("/unread")), "{before:?}");
+    for body in ["Looks good.", "I have this.", "Team rule: Please look"] {
+        p.ok(p.post(&format!("/tasks/{ruled}/comments"), &bob, json!({"body": body, "via": "Team rule"})));
+        assert_eq!(rows(&bob, &ruled), before, "{body}");
+    }
 
     // Finished work that came back open waits, also after its comment was seen, until it is done again.
     let open = give("Not quite");

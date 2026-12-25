@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { Banner, Button, Field, Icon, IconButton, Spinner, LinkButton } from "@mini/kit";
 import { cleanLine } from "../core/teamPages";
 import { draw, lookedAt, pressed, WORDS_MOST, type Drawing, type Choice, type Place, type Running } from "../core/together";
-import { errorText } from "../core/lang/errors";
+import { errorText } from "@mini/moldscript";
 import type { TeamAccess } from "../services";
 import type { Inspect } from "./BasicViews";
 import { ConfirmDialog } from "./ConfirmDialog";

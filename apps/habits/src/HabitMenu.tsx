@@ -22,6 +22,7 @@ export function HabitMenu({ habit, onCommand, up, down, page, together, away, ai
           {habit.amount > 1 && habit.status === "active" && item("amount", "plus", "Enter an amount…")}
           {canSkip && (state === "skipped" ? item("unskip", "undo", "Do not skip today") : item("skip", "right", "Skip today"))}
           {!page && (habit.status === "paused" ? item("resume", "play", "Start again") : habit.status === "active" && item("pause", "pause", "Pause until I start again"))}
+          {habit.status === "active" && habit.nextPause && item("resume", "undo", "Call off the planned pause")}
           {!page && item("edit", "edit", "Edit")}
           {aims && <>
             {(canSkip || (habit.amount > 1 && habit.status === "active")) && <MenuSep />}
@@ -33,7 +34,7 @@ export function HabitMenu({ habit, onCommand, up, down, page, together, away, ai
           {(up || down) && <MenuSep />}
           {up && item("up", "up", "Move up")}
           {down && item("down", "down", "Move down")}
-          {(!page || canSkip || (!stopped && together)) && <MenuSep />}
+          {(!page || canSkip || !!habit.nextPause || (!stopped && together)) && <MenuSep />}
           {!stopped && item("stop", "stop", "Stop tracking")}
           {item("delete", "trash", "Delete", true)}
         </Popover>

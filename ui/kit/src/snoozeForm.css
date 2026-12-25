@@ -1,5 +1,9 @@
 /* The snooze picker (snoozeForm.tsx): a date and a time, "Repeat", and the choice said back. */
 .snz { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-15) var(--sp-2) var(--sp-2); }
+/* Two ways to come back: the choice sits over whichever panel it opens. */
+.snz-two { padding: var(--sp-2) 0 0; }
+.snz-two > [role="radiogroup"] { margin: 0 var(--sp-2); }
+.snz-two > .snz { padding-top: var(--sp-25); }
 .snz-fields { display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-2); }
 /* Seven equal days: the kit's small button, which draws a pressed one, with its word made strong. */
 .snz-days { display: grid; grid-template-columns: repeat(7, 1fr); gap: var(--sp-05); }
@@ -7,7 +11,6 @@
 .snz-days .btn[aria-pressed="true"] { font-weight: var(--fw-semibold); }
 .snz-days .btn[aria-pressed="false"] { color: var(--muted); }
 .snz-line { font-size: var(--fs-sm); color: var(--ink2); line-height: 1.45; }
-.snz-line strong { color: var(--ink); font-weight: var(--fw-semibold); }
 .snz-line.err { color: var(--danger-ink); }
 .snz-note { font-size: var(--fs-meta); color: var(--muted); }
 .snz-acts { display: flex; align-items: center; gap: var(--sp-15); padding-top: var(--sp-05); }

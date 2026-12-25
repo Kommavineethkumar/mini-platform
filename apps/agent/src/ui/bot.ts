@@ -285,6 +285,7 @@ const STARTER_WORDS: Record<string, string> = {
   replay: "Replay of an earlier trigger",
   playground: "Tried out in the bot's settings",
   test: "Run as a test",
+  addressbar: "Asked from the Browser's address bar",
 };
 
 /**
@@ -355,7 +356,7 @@ export const KNOWN_SCOPES: readonly BotScope[] = [
   { id: "editor.*", label: "Editor", sub: "Documents and code you edit", icon: "edit" },
   { id: "calendar.*", label: "Calendar", sub: "Events and invitations", icon: "cal" },
   { id: "mail.*", label: "Mail", sub: "Messages and drafts", icon: "mail" },
-  { id: "portal.*", label: "Portal", sub: "Projects and people in your organization", icon: "org" },
+  { id: "portal.*", label: "Portal", sub: "Projects and people in your organisation", icon: "org" },
 ];
 
 /** Action families that belong to the Agent itself (its worker's own actions), never offered as a scope. */
@@ -381,7 +382,7 @@ export function availableBotScopes(actions: readonly ActionInfo[] | undefined, s
   for (const [prefix, app] of [...apps].sort((a, b) => a[0].localeCompare(b[0]))) {
     const id = `${prefix}.*`;
     if (has(id)) continue;
-    const label = app.name || prefix[0]!.toUpperCase() + prefix.slice(1);
+    const label = app.name || prefix[0].toUpperCase() + prefix.slice(1);
     out.push({ id, label: label.slice(0, 40), sub: `${app.count} action${app.count === 1 ? "" : "s"} from ${label.slice(0, 40)}`, icon: "box" });
   }
   for (const id of selected) if (typeof id === "string" && !has(id)) out.push(id === "*" ? ANY_SCOPE : { id, label: id.replace(/\.\*$/, ""), sub: "Not installed right now", icon: "box" });
@@ -395,8 +396,8 @@ const ANY_SCOPE: BotScope = { id: "*", label: "Any action", sub: "Every app the 
 export const scopeLabel = (id: string): string => (id === "*" ? ANY_SCOPE.label : KNOWN_SCOPES.find((x) => x.id === id)?.label ?? id.replace(/\.\*$/, ""));
 
 export const MODE_CHOICES: readonly { value: Mode; label: string; sub: string }[] = [
-  { value: "read", label: "Read only", sub: "Looks and reports; never changes anything." },
-  { value: "ask", label: "Ask before acting", sub: "Asks you in Requests before it changes anything." },
+  { value: "read", label: "Look only", sub: "Looks and reports; never changes anything." },
+  { value: "ask", label: "Ask first", sub: "Asks you in Requests before it changes anything." },
 ];
 
 export interface BotBlueprint {
@@ -420,7 +421,7 @@ export interface BotBlueprint {
 export const BLUEPRINTS: readonly BotBlueprint[] = [
   {
     id: "morning", name: "Morning briefing", title: "Morning briefing", icon: "cal", mode: "read", scopes: ["notes.*", "teamboard.*"],
-    blurb: "Summarizes Tasks, Notes and Board updates.",
+    blurb: "Summarises Tasks, Notes and Board updates.",
     role: "Daily briefing writer",
     instructions: "Each morning, read what changed since the last briefing in my tasks, notes and the Board. Write a short briefing: what is due today, what changed, what needs me. Lead with anything urgent. If nothing changed, say so in one line.",
     checkIn: { when: "Weekdays at 08:30", prompt: "Write this morning's briefing." },
@@ -548,7 +549,7 @@ function identityPart(stored: unknown): Pick<BotConfig, "identity"> {
 
 /** Plain words for what a bot may do. */
 export function accessLine(cfg: Pick<BotConfig, "mode" | "scopes">): string {
-  const mode = cfg.mode === "read" ? "Read only" : cfg.mode === "full" ? "Full access" : "Asks before acting";
+  const mode = cfg.mode === "read" ? "Look only" : cfg.mode === "full" ? "Make changes in Mini" : "Ask first";
   const scopes = cfg.scopes.length ? cfg.scopes.map(scopeLabel).join(", ") : "any app";
   return `${mode} · ${scopes}`;
 }
@@ -594,14 +595,14 @@ export function scheduleArgsFromHint(when: string | undefined): ScheduleArgs | u
   if (m) {
     const n = Number(m[1]);
     if (n < 1) return undefined;
-    const unit = m[2]!;
+    const unit = m[2];
     if (unit.startsWith("h")) return { every: `${n}h` };
     return unit === "m" ? { every: `${n}m` } : { every: n };
   }
   // "<days> [at] <time>", or a time alone ("8:30am", "at 9"): every day.
   m = /^(?:(.*?) )??(at )?(\d{1,2}(?:[:.]\d{2})?(?: ?(?:am|pm|a\.m\.|p\.m\.))?)$/.exec(s);
   if (!m) return undefined;
-  const at = clockOf(m[3]!, !!m[2]);
+  const at = clockOf(m[3], !!m[2]);
   const head = (m[1] ?? "").trim();
   if (!at) return undefined;
   if (!head || /^(daily|every day|each day|everyday)$/.test(head)) return { daily: at };
@@ -651,7 +652,7 @@ export function scheduleFromDraft(d: ScheduleDraft): { when: string; args: Sched
   if (!days.length) return undefined;
   if (days.length === 7) return { when: `Daily at ${at}`, args: { daily: at } };
   if (days.join(",") === "1,2,3,4,5") return { when: `Weekdays at ${at}`, args: { daily: at, weekdays: true } };
-  return { when: `${listWords(days.map((x) => DAY_SHORT[x]!))} at ${at}`, args: { daily: at, days } };
+  return { when: `${listWords(days.map((x) => DAY_SHORT[x]))} at ${at}`, args: { daily: at, days } };
 }
 
 /** What a scheduled check-in says to the bot when neither a blueprint nor the bot gave a message. */

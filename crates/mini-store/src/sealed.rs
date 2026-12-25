@@ -32,13 +32,16 @@ impl Store {
         if !protect::kv_sealed(namespace) {
             return Ok(json.to_string());
         }
-        self.protection.seal("kv", &kv_aad(namespace, key), json)
+        let keys = [namespace, key];
+        let aad = mini_seal::AadRef::new("kv", "kv", "value", &keys);
+        self.protection.seal_ref("kv", aad, json)
     }
 
     /// Unseal and parse a stored kv value; the plaintext JSON is wiped once parsed.
     pub(crate) fn kv_value(&self, namespace: &str, key: &str, stored: &str) -> MiniResult<Value> {
-        self.protection
-            .open_with("kv", &kv_aad(namespace, key), stored, from_json)
+        let keys = [namespace, key];
+        let aad = mini_seal::AadRef::new("kv", "kv", "value", &keys);
+        self.protection.open_with_ref("kv", aad, stored, from_json)
     }
 
     /// Unseal and parse a stored kv value using a pre-fetched [`protect::BatchOpener`].
@@ -50,7 +53,9 @@ impl Store {
         key: &str,
         stored: &str,
     ) -> MiniResult<Value> {
-        opener.open_with(&kv_aad(namespace, key), stored, from_json)
+        let keys = [namespace, key];
+        let aad = mini_seal::AadRef::new("kv", "kv", "value", &keys);
+        opener.open_with_ref(aad, stored, from_json)
     }
 
     /// Compare a stored kv value against `expected`, short-circuiting without parsing JSON when a
@@ -69,7 +74,9 @@ impl Store {
             (None, Some(_)) => Ok(false),
             (Some(_), None) => Ok(false),
             (Some(s), Some(exp)) => {
-                opener.open_with(&kv_aad(namespace, key), s, |plain| {
+                let keys = [namespace, key];
+                let aad = mini_seal::AadRef::new("kv", "kv", "value", &keys);
+                opener.open_with_ref(aad, s, |plain| {
                     if expected_json.is_some_and(|ej| ej == plain) {
                         return Ok(true);
                     }
@@ -100,8 +107,9 @@ impl Store {
         if matches!(class, mini_seal::Classification::Damaged) {
             return Err(MiniError::internal("a stored value is damaged"));
         }
-        let aad = kv_aad(namespace, key);
-        self.protection.open_with("kv", &aad, stored, |plain| {
+        let keys = [namespace, key];
+        let aad = mini_seal::AadRef::new("kv", "kv", "value", &keys);
+        self.protection.open_with_ref("kv", aad, stored, |plain| {
             let keep = match class {
                 mini_seal::Classification::Sealed { kid, .. } => {
                     self.protection.active_kid("kv") == Some(kid.0)
@@ -111,15 +119,30 @@ impl Store {
             if keep {
                 Ok(Cow::Borrowed(stored))
             } else {
-                self.protection.seal("kv", &aad, plain).map(Cow::Owned)
+                self.protection.seal_ref("kv", aad, plain).map(Cow::Owned)
             }
         })
     }
 
     /// Unseal and parse a stored request; the plaintext JSON is wiped once parsed.
     pub(crate) fn request_value(&self, id: &str, stored: &str) -> MiniResult<ApprovalRequest> {
+        let keys = [id];
+        let aad = mini_seal::AadRef::new("requests", "requests", "json", &keys);
         self.protection
-            .open_with("requests", &req_aad(id), stored, from_json)
+            .open_with_ref("requests", aad, stored, from_json)
+    }
+
+    /// Batch variant of [`Self::request_value`] using a hoisted [`protect::BatchOpener`].
+    #[inline]
+    pub(crate) fn request_value_with(
+        &self,
+        opener: &protect::BatchOpener,
+        id: &str,
+        stored: &str,
+    ) -> MiniResult<ApprovalRequest> {
+        let keys = [id];
+        let aad = mini_seal::AadRef::new("requests", "requests", "json", &keys);
+        opener.open_with_ref(aad, stored, from_json)
     }
 
     /// `(summary, json)` as stored. While locked an audit row is still written, with its structure
@@ -129,12 +152,11 @@ impl Store {
             return Ok((e.summary.clone(), to_json(e)?));
         }
         if self.protection.is_ready() {
-            let s =
-                self.protection
-                    .seal("activity", &activity_aad(&e.id, "summary"), &e.summary)?;
-            let j = self
-                .protection
-                .seal("activity", &activity_aad(&e.id, "json"), &to_json(e)?)?;
+            let keys = [e.id.as_str()];
+            let s_aad = mini_seal::AadRef::new("activity", "activity", "summary", &keys);
+            let j_aad = mini_seal::AadRef::new("activity", "activity", "json", &keys);
+            let s = self.protection.seal_ref("activity", s_aad, &e.summary)?;
+            let j = self.protection.seal_ref("activity", j_aad, &to_json(e)?)?;
             return Ok((s, j));
         }
         let mut red = e.clone();
@@ -169,20 +191,39 @@ impl Store {
 
     /// Number of values per column that are not sealed yet (kv counts only namespaces that are sealed).
     pub fn count_unsealed(&self) -> MiniResult<Vec<(SealColumn, i64)>> {
+        let ready = self.protection.all_stores_ready();
+        let ep = self.protection.write_epoch().wrapping_add(1);
+        if ready
+            && self.all_sealed_clean_epoch.load(std::sync::atomic::Ordering::Acquire) == ep
+            && self.kv_cache_fresh()
+            && self.all_sealed_clean_epoch.load(std::sync::atomic::Ordering::Acquire) == ep
+        {
+            return Ok(SealColumn::ALL.iter().map(|&c| (c, 0)).collect());
+        }
+        if ready {
+            let _ = self.kv_cache_fresh();
+        }
         let conn = self.reader();
         let plain_list = protect::PLAIN_NAMESPACES
             .iter()
             .map(|n| format!("'{n}'"))
             .collect::<Vec<_>>()
             .join(",");
-        let mut out = Vec::new();
+        let mut out = Vec::with_capacity(SealColumn::ALL.len());
+        let mut total = 0i64;
         for c in SealColumn::ALL {
             let sql = match c {
                 SealColumn::KvValue => format!("SELECT COUNT(*) FROM kv WHERE value NOT LIKE 'mini-seal:%' AND namespace NOT IN ({plain_list})"),
                 _ => format!("SELECT COUNT(*) FROM {} WHERE {} NOT LIKE 'mini-seal:%'", c.table(), c.column()),
             };
             let n: i64 = conn.query_row(&sql, [], |r| r.get(0)).map_err(db_err)?;
+            total += n;
             out.push((c, n));
+        }
+        if total == 0 && ready && self.protection.all_stores_ready() && self.protection.write_epoch().wrapping_add(1) == ep {
+            self.all_sealed_clean_epoch.store(ep, std::sync::atomic::Ordering::Release);
+        } else {
+            self.all_sealed_clean_epoch.store(0, std::sync::atomic::Ordering::Release);
         }
         Ok(out)
     }
@@ -202,14 +243,23 @@ impl Store {
     pub fn checkpoint(&self) -> MiniResult<()> {
         let conn = self.conn();
         let _readers = self.readers.as_ref().map(|r| r.drain());
-        conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()))
-            .map_err(db_err)
+        let res = conn
+            .query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()))
+            .map_err(db_err);
+        if let Some(p) = &self.wal_shm {
+            p.invalidate_and_remap();
+        }
+        res
     }
 
     pub fn vacuum(&self) -> MiniResult<()> {
         let conn = self.conn();
         let _readers = self.readers.as_ref().map(|r| r.drain());
-        conn.execute_batch("VACUUM").map_err(db_err)
+        let res = conn.execute_batch("VACUUM").map_err(db_err);
+        if let Some(p) = &self.wal_shm {
+            p.invalidate_and_remap();
+        }
+        res
     }
 
     // ------------------------------------------------------------ retention deletes
@@ -274,7 +324,11 @@ impl Store {
             let n = {
                 let conn = self.conn();
                 let mut st = conn.prepare_cached(&sql).map_err(db_err)?;
-                st.execute(args).map_err(db_err)?
+                let n = st.execute(args).map_err(db_err)?;
+                if table == "kv" && n > 0 {
+                    self.kv_cache.clear_all();
+                }
+                n
             };
             total += n;
             if n < DELETE_BATCH {
@@ -287,6 +341,17 @@ impl Store {
 
     /// Every sealed kv row of the app namespaces, unsealed: `(namespace, key, value, updated_at)`. For export.
     pub fn kv_dump(&self) -> MiniResult<Vec<(String, String, Value, i64)>> {
+        let mut out = Vec::new();
+        self.kv_dump_each(|ns, k, v, at| {
+            out.push((ns.to_string(), k.to_string(), v, at));
+            Ok(())
+        })?;
+        Ok(out)
+    }
+
+    /// The same, one row at a time, so that what is made of a row can take the place of the row itself: a backup reads everything
+    /// once, and holding all of it as values beside the file would need several times its size.
+    pub fn kv_dump_each(&self, mut row: impl FnMut(&str, &str, Value, i64) -> MiniResult<()>) -> MiniResult<()> {
         let raw: Vec<(String, String, String, i64)> = {
             let conn = self.reader();
             let mut st = conn
@@ -297,14 +362,12 @@ impl Store {
                 .map_err(db_err)?;
             rows.collect::<Result<_, _>>().map_err(db_err)?
         };
-        let mut out = Vec::new();
         for (ns, k, v, at) in raw {
-            if !protect::kv_sealed(&ns) {
-                continue;
+            if protect::kv_sealed(&ns) {
+                row(&ns, &k, self.kv_value(&ns, &k, &v)?, at)?;
             }
-            out.push((ns.clone(), k.clone(), self.kv_value(&ns, &k, &v)?, at));
         }
-        Ok(out)
+        Ok(())
     }
 
     /// Namespaces of apps whose name starts with `app:<app_id>:` that hold `key`.
@@ -371,6 +434,8 @@ impl Store {
             drop(conn);
             // `execute_batch` runs its statements one by one: clear even when a later one failed.
             self.kv_cache.clear_all();
+            self.all_sealed_clean_epoch
+                .store(0, std::sync::atomic::Ordering::Release);
             self.docs_clear_prefix("");
             self.protection.history_index().invalidate();
             erased.map_err(db_err)?;
@@ -441,6 +506,7 @@ impl Store {
         let conn = self.conn();
         let _guard = self.protection.write_guard(epoch)?;
         insert_history(&conn, "INSERT", e, &url, &title)?;
+        self.refresh_shm_after_write(&conn);
         self.protection.history_index().inserted(e);
         Ok(())
     }
@@ -457,6 +523,7 @@ impl Store {
             .map_err(db_err)?;
         let changed = st.execute(params![id, t]).map_err(db_err)? > 0;
         if changed {
+            self.refresh_shm_after_write(&conn);
             self.protection.history_index().titled(id, title);
         }
         Ok(changed)

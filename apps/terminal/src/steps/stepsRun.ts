@@ -68,7 +68,7 @@ const codeOf = (e: unknown): string => String((e as { code?: unknown } | null)?.
 /** Why Notes did not answer, in one sentence. */
 export function notesProblem(e: unknown): string {
   const code = codeOf(e), message = (e as Error | null)?.message ?? "";
-  if (code === "capability_not_granted" || code === "capability_not_declared" || code === "forbidden") return "Terminal is not allowed to use your notes. Allow it for Terminal in Settings › Apps.";
+  if (code === "capability_not_granted" || code === "capability_not_declared" || code === "forbidden") return "Terminal is not allowed to use your notes. Allow it for Terminal in Library › Installed.";
   if (/no note with id/i.test(message)) return "This note is gone.";
   if (/in trash/i.test(message)) return "This note is in Trash.";
   if (code === "not_found") return "Notes is not installed, or it is turned off.";

@@ -76,7 +76,7 @@ export function PlanDialog({ day, dish, weeks, side, dishes, desk, onClose }: { 
             {!day && <Select label="Day" value={date} options={daysFrom(desk.today, DAYS).map((d) => ({ value: d, label: dayTitle(d) }))} onChange={setDate} />}
             <div ref={people}><NumberField label="For how many" value={servings} min={1} max={LIMITS.serves} steppers invalid={!!error} describedBy={`${id}-error`} onInput={(n) => { setServings(n); setError(""); }} /></div>
             {pickedClash && <p role="status">{`${pickedClash}.`}</p>}
-            {place && !team && <p class="muted">{`Everyone in ${place} sees this dish as it is now, with its ingredients and steps. Your notes stay with you.`}</p>}
+            {place && !team && <p class="muted" data-tells>{`Everyone in ${place} sees this dish as it is now, with its ingredients and steps. Your notes stay with you.`}</p>}
           </>
         ) : (
           <>
@@ -94,7 +94,7 @@ export function PlanDialog({ day, dish, weeks, side, dishes, desk, onClose }: { 
             {!typed && <div class="chips">{OWN_LINES.map((t) => <Chip key={t} onClick={() => void plan({ text: t })}>{t}</Chip>)}</div>}
             {rows > 0 && (
               <div ref={list} id={`${id}-list`} class="options" role="listbox" aria-label="Dishes">
-                {found.map((d, n) => <ListRow key={d.id} id={`${id}-${n}`} role="option" active={n === at} selected={n === at} title={<Words>{d.name}</Words>} tip={d.name} sub={<Dots text={[clash(d), "wishText" in d ? d.wishText : "", aboutRow(d)].filter(Boolean).join(" · ")} />} onClick={() => pick(d)} />)}
+                {found.map((d, n) => <ListRow key={d.id} id={`${id}-${n}`} role="option" active={n === at} selected={n === at} title={<Words>{d.name}</Words>} tip={d.name} sub={<Dots text={[clash(d), "wishText" in d ? d.wishText || d.lately : "", aboutRow(d)].filter(Boolean).join(" · ")} />} onClick={() => pick(d)} />)}
                 {own && <ListRow id={`${id}-${found.length}`} role="option" icon="note" active={at === found.length} selected={at === found.length} title={`Write down “${own}”`} sub={clash({ name: own }) || undefined} onClick={() => void plan({ text: own })} />}
               </div>
             )}

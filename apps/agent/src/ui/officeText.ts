@@ -1,38 +1,40 @@
-// Office files in the composer: which of the dropped or picked things they are, and what is said about the rest. Reading the words out of
-// one is `@mini/filetext/office`, which Mini's menu bar uses too.
+// PDF, Office and text files in the composer: which of the dropped or picked things they are, and what is said about the rest. Reading the words
+// out of one is `@mini/filetext/office`, which Mini's menu bar uses too, or `pdfWords.ts`.
 import { isOfficeName } from "@mini/filetext/office";
 import { MAX_ATTACHMENTS } from "../core/launch";
 
 export * from "@mini/filetext/office";
-export const OFFICE_ACCEPT = ".docx,.xlsx,.pptx";
+/** Text files the reader takes too. Told by name here and by their bytes once read, so a table that is no table is refused in words. */
+const TEXT_NAMES = ["txt", "md", "csv", "tsv", "json", "log"];
+export const OFFICE_ACCEPT = [".pdf,.docx,.xlsx,.pptx", ...TEXT_NAMES.map((x) => `.${x}`)].join(",");
 
 /** Words for the composer when Office files are picked or dropped. */
 export const OFFICE_ATTACH = {
   tooMany: `A message can carry up to ${MAX_ATTACHMENTS} files.`,
-  refused: "Only pictures and Word, Excel or PowerPoint files can be attached.",
-  /** A dropped PDF is not read (the Reader has it by path only); the chip reads the one the Reader has open. */
-  pdfDropped: "A dropped PDF can't be read yet. Open it in the Reader, then choose Add, Add context, PDF in Reader.",
+  refused: "Only pictures and PDF, Word, Excel, PowerPoint or text files can be attached.",
+  /** Linux windows get where a copied or dragged file is, and not the file. */
+  notHanded: "A file can't be pasted or dropped here on this computer. Press Add, then Attach files.",
 } as const;
 
-/** The Office files among picked or dropped things, by name (MIME types vary between browsers). Pictures and other files are left alone. */
-export function officeFiles(src: { files?: ArrayLike<File> | null; items?: ArrayLike<DataTransferItem> | null } | null | undefined): File[] {
+export const isPdfFile = (f: { name?: string; type?: string }): boolean => /\.pdf$/i.test(f.name ?? "") || f.type === "application/pdf";
+/** A text file by its name: notes, tables (CSV), data and logs. */
+export const isTextFile = (f: { name?: string }): boolean => TEXT_NAMES.includes(/\.([a-z]+)$/i.exec(f.name ?? "")?.[1]?.toLowerCase() ?? "");
+const readable = (f: File) => isOfficeName(f.name ?? "") || isPdfFile(f) || isTextFile(f);
+
+/** The PDF, Office and text files among picked or dropped things, by name (MIME types vary between browsers). Pictures and other files are left alone. */
+export function documentFiles(src: { files?: ArrayLike<File> | null; items?: ArrayLike<DataTransferItem> | null } | null | undefined): File[] {
   if (!src) return [];
   const out: File[] = [];
-  for (const f of Array.from(src.files ?? [])) if (f && isOfficeName(f.name ?? "")) out.push(f);
+  for (const f of Array.from(src.files ?? [])) if (f && readable(f)) out.push(f);
   if (!out.length) {
     for (const it of Array.from(src.items ?? [])) {
       if (it?.kind !== "file") continue;
       const f = it.getAsFile();
-      if (f && isOfficeName(f.name ?? "")) out.push(f);
+      if (f && readable(f)) out.push(f);
     }
   }
   return out;
 }
 
-/** Whether a PDF is among the dropped things, by name or type (it is told apart from other refused files only to say where PDFs can be read). */
-export function droppedPdf(src: { files?: ArrayLike<File> | null; items?: ArrayLike<DataTransferItem> | null } | null | undefined): boolean {
-  if (!src) return false;
-  const isPdf = (f: { name?: string; type?: string } | null | undefined) => !!f && (/\.pdf$/i.test(f.name ?? "") || f.type === "application/pdf");
-  if (Array.from(src.files ?? []).some(isPdf)) return true;
-  return Array.from(src.items ?? []).some((it) => it?.kind === "file" && (it.type === "application/pdf" || isPdf(it.getAsFile())));
-}
+/** A PDF that came as base64 with a hand-off (`Launch.pdfs`), as the file it was. */
+export const pdfFile = (x: { name: string; data: string }): File => new File([Uint8Array.from(atob(x.data), (c) => c.charCodeAt(0))], /\.pdf$/i.test(x.name) ? x.name : `${x.name}.pdf`, { type: "application/pdf" });

@@ -111,6 +111,31 @@ it("says what falls in the days right after such an event was added, in one line
   expect(line()).toBeNull();
 });
 
+const tells = () => buttons().filter((b) => b.textContent === "Say you are away…");
+const openDays = async () => { mark(); await start(); await openEvent("Holiday"); await type("Title", "Holiday in Goa"); await act(async () => { const f = field("Last day"); f.value = "2024-02-12"; f.dispatchEvent(new Event("input", { bubbles: true })); }); await press("Save"); await vi.waitFor(() => expect(line()).toBeTruthy()); };
+it("goes on to telling the team, with the days filled in and nothing else, and shares only on the press there", async () => {
+  await openDays();
+  await press("See them");
+  expect(tells()).toHaveLength(2);
+  await click(tells()[1] as HTMLElement, "the button in the list");
+  expect(document.querySelectorAll(".mini-dialog")).toHaveLength(1);
+  expect([field("First day").value, field("Last day").value]).toEqual(["2024-02-08", "2024-02-12"]);
+  expect(dialog()?.textContent).not.toContain("Goa");
+  expect(lab.away.update).not.toHaveBeenCalled();
+  await press("Share with everyone in Team");
+  expect(lab.away.update.mock.calls.map((c) => c[1])).toEqual([{ from: "2024-02-08", to: "2024-02-12", name: me.name }]);
+});
+
+it("does not offer to tell the team what it was told, nor to one who only reads", async () => {
+  lab.away.rows = [{ id: `k~${me.id}`, by: me.id, seq: 1, value: { from: "2024-02-08", to: "2024-02-09", name: me.name } }];
+  await openDays();
+  expect(tells()).toHaveLength(0);
+  await act(async () => { lab.away.rows = []; lab.away.readOnly = true; lab.away.tell(); });
+  expect(tells()).toHaveLength(0);
+  await act(async () => { lab.away.readOnly = false; lab.away.tell(); });
+  expect(tells()).toHaveLength(1);
+});
+
 it("says it again when a marked event gets other days, and keeps the mark when it becomes an Only me event", async () => {
   mark();
   await start();

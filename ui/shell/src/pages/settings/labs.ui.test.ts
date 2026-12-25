@@ -64,7 +64,7 @@ beforeEach(() => {
 });
 afterEach(() => { act(() => render(null, root)); root.remove(); apps.value = []; boot.value = { state: "loading" }; resetLabsForTest(); openLabGroups.value = new Set(); vi.restoreAllMocks(); });
 
-describe("Settings › Labs", () => {
+describe("Settings › Advanced › Labs", () => {
   it("opens as a short list of groups, all closed, with every lab once under its app or its part of Mini", async () => {
     await mount();
     const { parts, apps: appGroups } = labGroups();

@@ -2,6 +2,7 @@
 // back, both read the list of runs and write it again: the last one to write would take the other's run, and its undo, away.
 // So the write goes through only while the value is still the one that was read (`compareExchange`), and else starts over.
 import type { WorkerCtx } from "@mini/sdk/worker";
+import { canRead } from "./stored";
 
 const TRIES = 12;
 
@@ -9,7 +10,7 @@ const TRIES = 12;
 export async function changeKv<T>(ctx: WorkerCtx, key: string, to: (now: T | null) => T | undefined): Promise<void> {
   for (let i = 0; ; i++) {
     const now = (await ctx.cap<{ value?: T | null }>("storage.kv", "get", { key }))?.value ?? null;
-    const next = to(now);
+    const next = to(canRead(key, now) ? now : null);
     if (next === undefined) return;
     if (i < TRIES) {
       try {

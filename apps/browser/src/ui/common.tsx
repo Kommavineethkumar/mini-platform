@@ -16,7 +16,7 @@ export const SiteTile = memo(function SiteTile({ url, title, size = 16 }: { url:
   const host = isInternalUrl ? "" : (hostOf(url) || title || "?");
   const real = useComputed(() => (host ? siteIcons.value[host] : undefined)).value;
   if (isInternalUrl) {
-    const icon = url.includes("history") ? "history" : url.includes("bookmarks") ? "bookmark" : url.includes("readlater") ? "book" : url.includes("collections") ? "layers" : url.includes("extensions") ? "puzzle" : url.startsWith("mini://updates") ? "eye" : url.startsWith("mini://compare") ? "columns" : "globe";
+    const icon = url.includes("history") ? "history" : url.includes("bookmarks") ? "bookmark" : url.includes("readlater") ? "book" : url.includes("collections") ? "layers" : url === "mini://answers" ? "agent" : url === "mini://watched" ? "eye" : url.includes("extensions") ? "puzzle" : url.startsWith("mini://updates") ? "eye" : url.startsWith("mini://compare") ? "columns" : "globe";
     return <span aria-hidden="true" style={{ width: size, height: size, flex: "none", borderRadius: "var(--r-xs)", display: "inline-flex", alignItems: "center", justifyContent: "center", color: "var(--muted)" }}><Icon name={icon} size={size - 2} /></span>;
   }
   if (real) return <img aria-hidden="true" alt="" src={real} width={size} height={size} style={{ width: size, height: size, flex: "none", borderRadius: "var(--r-xs)", objectFit: "contain" }} />;
@@ -32,7 +32,7 @@ export const SiteBadge = memo(function SiteBadge({ url, title, initial }: { url:
   const real = useComputed(() => (host ? siteIcons.value[host] : undefined)).value;
   return (
     <span class="site-badge" aria-hidden="true">
-      {real ? <img alt="" src={real} width={16} height={16} /> : isInternalUrl ? <Icon name={url.includes("history") ? "history" : url.includes("bookmarks") ? "bookmark" : url.includes("readlater") ? "book" : url.includes("collections") ? "layers" : url.includes("extensions") ? "puzzle" : url.startsWith("mini://updates") ? "eye" : url.startsWith("mini://compare") ? "columns" : "globe"} size={14} /> : initial ?? siteLetter(host)}
+      {real ? <img alt="" src={real} width={16} height={16} /> : isInternalUrl ? <Icon name={url.includes("history") ? "history" : url.includes("bookmarks") ? "bookmark" : url.includes("readlater") ? "book" : url.includes("collections") ? "layers" : url === "mini://answers" ? "agent" : url === "mini://watched" ? "eye" : url.includes("extensions") ? "puzzle" : url.startsWith("mini://updates") ? "eye" : url.startsWith("mini://compare") ? "columns" : "globe"} size={14} /> : initial ?? siteLetter(host)}
     </span>
   );
 });

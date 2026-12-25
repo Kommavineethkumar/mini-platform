@@ -1,0 +1,114 @@
+// One title: where the person is with it, the next step, how it was, and what is written down about it. Beside the list where there is
+// room (App.tsx), else in a sheet over it. A number and a note are kept as they are typed.
+import { Button, Chip, ChipGroup, IconButton, MenuItem, MenuSep, NumberField, Popover, Segmented, TextArea, useKeepFocus } from "@mini/kit";
+import { useEffect, useRef, useState } from "preact/hooks";
+import { dateText, fullDate } from "./days";
+import { stepWord } from "./glances";
+import { KIND_WORD, LENGTH_WORD, type Row, STATE_WORD, VERDICT_WORD } from "./rows";
+import { type State, VERDICTS } from "./title";
+import { Tile } from "./Tile";
+import type { Dates, Details } from "./worker";
+
+const MENU = 250;
+/** Long enough to go on typing, short enough that a closed window loses nothing. */
+const SAVE_MS = 600;
+
+export interface TitlePageProps {
+  row: Row; today: string;
+  onMove: (row: Row, to: State, stopped?: boolean) => void; onNext: (row: Row, season?: boolean) => void; onEdit: (row: Row) => void; onDelete: (row: Row) => void;
+  /** Kept without a word: what was typed is its own sign. */
+  onKeep: (row: Row, fields: Details & Dates) => Promise<void>;
+}
+
+/** Holds what is typed until it is kept: a moment after the last key, when the field is left, or when the page closes. */
+function useTyped<T>(saved: T, keep: (v: T) => Promise<void>): [T, (v: T) => void, () => Promise<void>] {
+  const [typed, setTyped] = useState<{ v: T } | null>(null), latest = useRef<{ v: T } | null>(null), timer = useRef<ReturnType<typeof setTimeout>>(), keeping = useRef(keep);
+  keeping.current = keep;
+  const flush = async () => {
+    clearTimeout(timer.current);
+    const now = latest.current;
+    if (!now) return;
+    latest.current = null;
+    await keeping.current(now.v);
+    // Typed on meanwhile: the newer words stay.
+    if (!latest.current) setTyped(null);
+  };
+  const type = (v: T) => { latest.current = { v }; setTyped({ v }); clearTimeout(timer.current); timer.current = setTimeout(() => void flush(), SAVE_MS); };
+  useEffect(() => () => { void flush(); }, []);
+  return [typed ? typed.v : saved, type, flush];
+}
+
+type Place = Pick<Row, "season" | "episode" | "chapter" | "page" | "pages">;
+
+/** Season and episode, or chapter or page. Films and games have no such place. */
+function PlaceBox({ row, onKeep }: { row: Row; onKeep: (fields: Details) => Promise<void> }) {
+  const { season, episode, chapter, page, pages } = row, byPage = !!page;
+  const [at, type, flush] = useTyped<Place>({ season, episode, chapter, page, pages }, (p) => onKeep({
+    ...(row.kind === "series" ? { season: p.season ?? 0 } : {}), ...(row.kind === "book" ? (paged ? { page: p.page ?? 0, pages: p.pages ?? 0 } : { chapter: p.chapter ?? 0 }) : { episode: p.episode ?? 0 }),
+  }));
+  const [paged, setPaged] = useState(byPage);
+  useEffect(() => setPaged(byPage), [byPage]);
+  const number = (label: string, k: keyof Place, max?: number) => <NumberField label={label} value={at[k] ?? null} min={1} max={max} steppers={k !== "pages"} onInput={(n) => type({ ...at, [k]: n ?? undefined })} />;
+  if (row.kind === "film" || row.kind === "game") return null;
+  return (
+    <fieldset class="wr-place" onFocusOut={() => void flush()} onKeyDown={(e) => { if (e.key === "Enter" && e.target instanceof HTMLInputElement) { e.preventDefault(); void flush(); } }}>
+      <legend class="sr-only">Where you are</legend>
+      {row.kind === "book" && <Segmented kind="choice" label="Count by" value={paged ? "page" : "chapter"} onChange={(v) => setPaged(v === "page")} items={[{ value: "chapter", label: "Chapter" }, { value: "page", label: "Page" }]} />}
+      <div class="wr-pair">
+        {row.kind === "series" && number("Season", "season")}
+        {row.kind !== "book" && number("Episode", "episode")}
+        {row.kind === "book" && (paged ? <>{number("Page", "page", at.pages)}{number("Last page", "pages")}</> : number("Chapter", "chapter"))}
+      </div>
+    </fieldset>
+  );
+}
+
+function NotesBox({ notes, onKeep }: { notes: string; onKeep: (notes: string) => Promise<void> }) {
+  const [text, type, flush] = useTyped(notes, onKeep);
+  return <div onFocusOut={() => void flush()}><TextArea label="Notes" value={text} onInput={type} rows={3} placeholder="A line to remember it by" /></div>;
+}
+
+/** Where it stands, in one sentence. */
+function stateText(r: Row, today: string): string {
+  if (r.state === "waiting") return `Added ${dateText(r.added, today)}`;
+  if (r.state === "underway") return r.at ?? (r.began ? `Started ${dateText(r.began, today)}` : STATE_WORD.underway);
+  return `${r.stopped ? "Stopped halfway" : STATE_WORD.finished}${r.ended ? ` ${r.ended === today ? "today" : fullDate(r.ended)}` : ""}${r.stopped && r.at ? `, at ${r.at.toLowerCase()}` : ""}`;
+}
+
+export function TitlePage({ row, today, onMove, onNext, onEdit, onDelete, onKeep }: TitlePageProps) {
+  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null), page = useRef<HTMLDivElement>(null);
+  useKeepFocus(page);
+  const step = row.state === "underway" ? stepWord(row) : undefined, pick = (what: () => void) => () => { setMenu(null); what(); };
+  const facts = [
+    ["Told by", row.from], ["Where", row.where], ["By", row.by], ["Length", row.length && LENGTH_WORD[row.length]],
+    ["Added", row.state !== "waiting" && dateText(row.added, today)], ["Started", row.state !== "waiting" && row.began && (row.at || row.state === "finished") && dateText(row.began, today)],
+    ["Finished before", row.before?.map((d) => dateText(d, today)).join(", ")],
+  ].filter((f): f is [string, string] => !!f[1]);
+  return (
+    <div ref={page} class="wr-page">
+      <div class="wr-top"><Tile row={row} large /><div><p class="wr-state">{stateText(row, today)}</p><p class="muted">{[KIND_WORD[row.kind].one, row.year].filter(Boolean).join(", ")}</p></div></div>
+      <div class="wr-acts">
+        {step && <Button kind="primary" onClick={() => onNext(row)}>{step}</Button>}
+        {row.state === "waiting" && <Button kind="primary" onClick={() => onMove(row, "underway")}>Start</Button>}
+        {row.state !== "finished" ? <Button kind={row.state === "underway" && !step ? "primary" : ""} icon="check" onClick={() => onMove(row, "finished")}>Finished</Button>
+          : <Button onClick={() => onMove(row, "underway")}>{row.stopped ? "Go on with it" : row.kind === "series" && row.season ? "Next season" : "Start again"}</Button>}
+        <IconButton icon="more" label={`More for ${row.name}`} haspopup="menu" onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMenu({ x: Math.max(8, r.right - MENU), y: r.bottom + 4 }); }} />
+      </div>
+      {row.state === "underway" && <PlaceBox key={row.id} row={row} onKeep={(fields) => onKeep(row, fields)} />}
+      {row.state === "finished" && (
+        <section><h3 class="lbl" id="wr-was">How was it?</h3>
+          <ChipGroup labelledBy="wr-was">{VERDICTS.map((v) => <Chip key={v} pressed={row.verdict === v} onClick={() => void onKeep(row, { verdict: row.verdict === v ? "" : v })}>{VERDICT_WORD[v]}</Chip>)}</ChipGroup>
+        </section>
+      )}
+      <NotesBox key={`notes ${row.id}`} notes={row.notes ?? ""} onKeep={(notes) => onKeep(row, { notes })} />
+      {facts.length > 0 && <dl class="wr-facts">{facts.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>}
+      {menu && <Popover x={menu.x} y={menu.y} width={MENU} label={`More for ${row.name}`} onClose={() => setMenu(null)}>
+        <MenuItem icon="edit" onClick={pick(() => onEdit(row))}>Edit</MenuItem>
+        {row.state === "underway" && row.kind === "series" && <MenuItem icon="right" onClick={pick(() => onNext(row, true))}>Next season</MenuItem>}
+        {row.state === "underway" && <MenuItem icon="stop" onClick={pick(() => onMove(row, "finished", true))}>Stop halfway</MenuItem>}
+        {row.state !== "waiting" && <><MenuItem icon="undo" onClick={pick(() => onMove(row, "waiting"))}>{`Back to “${STATE_WORD.waiting}”`}</MenuItem><MenuSep /></>}
+        <MenuItem icon="trash" danger onClick={pick(() => onDelete(row))}>Delete</MenuItem>
+      </Popover>}
+    </div>
+  );
+}

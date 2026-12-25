@@ -48,9 +48,9 @@ export interface ListRead {
 }
 
 // A list mark at the start of a line: a bullet, a number, or a task box, alone or together ("- [ ] Book the room").
-const MARK = /^(?:[-*+•▪◦‣]\s+|\d{1,3}[.)]\s+|\[[ xX]\]\s+)/;
+const MARK = /^(?:[-*+•▪◦‣]\s+|\d{1,3}[.)]\s+|\[[ xX]?\]\s+)/;
 // A line that is only a mark, with nothing written after it.
-const BARE_MARK = /^(?:[-*+•▪◦‣]|\d{1,3}[.)]|\[[ xX]\])$/;
+const BARE_MARK = /^(?:[-*+•▪◦‣]|\d{1,3}[.)]|\[[ xX]?\])$/;
 const HEADING = /^#{1,6}\s+(.+)$/;
 
 /** A line's words: no list marks, no spaces at the ends, inner runs of spaces kept to one. */

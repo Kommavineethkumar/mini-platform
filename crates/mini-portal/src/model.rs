@@ -1367,8 +1367,9 @@ pub enum NotificationAbout<'a> {
     TaskComment { task: &'a str, comment: &'a str },
     /// A mention in a message.
     Message { conversation: &'a str, message: &'a str },
-    /// The task was assigned to `assignee`: the recipient, or one of the recipient's bots.
-    TaskAssigned { task: &'a str, assignee: &'a Address },
+    /// The task was assigned to `assignee`: the recipient, or one of the recipient's bots. `via`: the agent, or the team's rule, that
+    /// did it for the sender.
+    TaskAssigned { task: &'a str, assignee: &'a Address, via: Option<&'a str> },
     /// The bot `assignee` the recipient gave the task to moved its work to `state` (done, failed, waiting for its owner).
     TaskWork { task: &'a str, assignee: &'a Address, state: WorkState },
     /// Someone asked for the high-risk task's approval, and the recipient is one who can decide it.

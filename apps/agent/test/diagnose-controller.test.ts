@@ -198,7 +198,7 @@ describe("asking", () => {
     expect(bad.view().note).toBe("spend_unread");
   });
 
-  it("reads an organization's refusal as skipped: nothing is spent and the run is not touched", async () => {
+  it("reads an organisation's refusal as skipped: nothing is spent and the run is not touched", async () => {
     const h = await harness({ reply: [{ type: "error", error: { code: "denied_by_rule", message: "no", detail: { policy: "models.allowedProviders" } } } as ModelChunk] });
     await h.d.open("r1");
     await h.d.ask();

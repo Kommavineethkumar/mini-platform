@@ -127,54 +127,54 @@ describe("findInItems: scan order", () => {
 
 describe("findInItems: snippets", () => {
   it("pads a match in a long item on both sides", () => {
-    const snippet = findInItems(one("a".repeat(60) + " needle " + "b".repeat(60)), "needle", ANY)[0].snippet;
+    const snippet = findInItems(one(`${"a".repeat(60)} needle ${"b".repeat(60)}`), "needle", ANY)[0].snippet;
     expect(SNIPPET_PAD).toBe(40);
-    expect(snippet).toBe("…" + "a".repeat(39) + " needle " + "b".repeat(39) + "…");
+    expect(snippet).toBe(`…${"a".repeat(39)} needle ${"b".repeat(39)}…`);
   });
   it("has no ellipsis at the page's start or end and keeps case and accents", () =>
     expect(findInItems(one("Ünïcode Café: the NEEDLE"), "needle", ANY)[0].snippet).toBe("Ünïcode Café: the NEEDLE"));
   it("shows a line break as one space", () =>
     expect(findInItems({ strs: ["first line", "second needle"], eol: [true, false] }, "needle", ANY)[0].snippet).toBe("first line second needle"));
   it("trims white space at a cut", () =>
-    expect(findInItems(one("ab " + "c".repeat(39) + "needle"), "needle", ANY)[0].snippet).toBe("…" + "c".repeat(39) + "needle"));
+    expect(findInItems(one(`ab ${"c".repeat(39)}needle`), "needle", ANY)[0].snippet).toBe(`…${"c".repeat(39)}needle`));
   it("does not split a surrogate pair at the front cut", () =>
-    expect(findInItems(one("😀".repeat(30) + "xneedle"), "needle", ANY)[0].snippet).toBe("…" + "😀".repeat(19) + "xneedle"));
+    expect(findInItems(one(`${"😀".repeat(30)}xneedle`), "needle", ANY)[0].snippet).toBe(`…${"😀".repeat(19)}xneedle`));
   it("does not split a surrogate pair at the back cut", () =>
-    expect(findInItems(one("needlex" + "😀".repeat(30)), "needle", ANY)[0].snippet).toBe("needlex" + "😀".repeat(19) + "…"));
+    expect(findInItems(one(`needlex${"😀".repeat(30)}`), "needle", ANY)[0].snippet).toBe(`needlex${"😀".repeat(19)}…`));
   it("shows a long match as its first 200 characters", () => {
     const z = "z".repeat(250);
-    expect(findInItems(one("pre " + z + " post"), z, ANY)[0].snippet).toBe("z".repeat(200) + "…");
+    expect(findInItems(one(`pre ${z} post`), z, ANY)[0].snippet).toBe(`${"z".repeat(200)}…`);
   });
   it("leaves the page's leading white space out of the context", () =>
-    expect(findInItems(one("   " + "c".repeat(40) + "needle"), "needle", ANY)[0].snippet).toBe("c".repeat(40) + "needle"));
+    expect(findInItems(one(`   ${"c".repeat(40)}needle`), "needle", ANY)[0].snippet).toBe(`${"c".repeat(40)}needle`));
   it("does not split a surrogate pair at the cut of a long match", () => {
-    const long = "z".repeat(199) + "😀" + "z".repeat(10);
-    expect(findInItems(one(long), long, ANY)[0].snippet).toBe("z".repeat(199) + "…");
+    const long = `${"z".repeat(199)}😀${"z".repeat(10)}`;
+    expect(findInItems(one(long), long, ANY)[0].snippet).toBe(`${"z".repeat(199)}…`);
   });
   it("does not cut between a letter and its accent before the match", () =>
-    expect(findInItems(one("ab́" + "c".repeat(39) + "needle"), "needle", ANY)[0].snippet).toBe("…" + "c".repeat(39) + "needle"));
+    expect(findInItems(one(`ab́${"c".repeat(39)}needle`), "needle", ANY)[0].snippet).toBe(`…${"c".repeat(39)}needle`));
   it("does not cut between a letter and its accent after the match", () =>
-    expect(findInItems(one("needle" + "c".repeat(39) + "ézz"), "needle", ANY)[0].snippet).toBe("needle" + "c".repeat(39) + "…"));
+    expect(findInItems(one(`needle${"c".repeat(39)}ézz`), "needle", ANY)[0].snippet).toBe(`needle${"c".repeat(39)}…`));
   it("does not cut between a letter and its accent in a long match", () =>
-    expect(findInItems(one("y " + "z".repeat(199) + "ézzz"), "z".repeat(199) + "ezzz", ANY)[0].snippet).toBe("z".repeat(199) + "…"));
+    expect(findInItems(one(`y ${"z".repeat(199)}ézzz`), `${"z".repeat(199)}ezzz`, ANY)[0].snippet).toBe(`${"z".repeat(199)}…`));
   it("keeps the cut when the accents run past the window", () =>
-    expect(findInItems(one("z" + "́".repeat(250)), "z", ANY)[0].snippet).toBe("z" + "́".repeat(199) + "…"));
+    expect(findInItems(one(`z${"́".repeat(250)}`), "z", ANY)[0].snippet).toBe(`z${"́".repeat(199)}…`));
   it("does not start the context on a stray accent", () =>
-    expect(findInItems(one("yyyyyyyyyy ́" + "z".repeat(38) + "needle"), "needle", ANY)[0].snippet)
-      .toBe("…" + "z".repeat(38) + "needle"));
+    expect(findInItems(one(`yyyyyyyyyy ́${"z".repeat(38)}needle`), "needle", ANY)[0].snippet)
+      .toBe(`…${"z".repeat(38)}needle`));
   it("does not end the context on a stray accent", () =>
-    expect(findInItems(one("needle" + "z".repeat(38) + " ́zz"), "needle", ANY)[0].snippet)
-      .toBe("needle" + "z".repeat(38) + "…"));
+    expect(findInItems(one(`needle${"z".repeat(38)} ́zz`), "needle", ANY)[0].snippet)
+      .toBe(`needle${"z".repeat(38)}…`));
   it("does not end a long match on a stray accent", () => {
-    const long = "z".repeat(198) + " ́zz";
-    expect(findInItems(one(long), long, ANY)[0].snippet).toBe("z".repeat(198) + "…");
+    const long = `${"z".repeat(198)} ́zz`;
+    expect(findInItems(one(long), long, ANY)[0].snippet).toBe(`${"z".repeat(198)}…`);
   });
   it("keeps a letter's accent that ends the context", () =>
-    expect(findInItems(one("needle" + "z".repeat(38) + "ézz"), "needle", ANY)[0].snippet)
-      .toBe("needle" + "z".repeat(38) + "é…"));
+    expect(findInItems(one(`needle${"z".repeat(38)}ézz`), "needle", ANY)[0].snippet)
+      .toBe(`needle${"z".repeat(38)}é…`));
   it("does not split a surrogate pair whose accent is at the cut", () =>
-    expect(findInItems(one("needle" + "z".repeat(38) + "\u{1F600}́zz"), "needle", ANY)[0].snippet)
-      .toBe("needle" + "z".repeat(38) + "…"));
+    expect(findInItems(one(`needle${"z".repeat(38)}\u{1F600}́zz`), "needle", ANY)[0].snippet)
+      .toBe(`needle${"z".repeat(38)}…`));
   it("keeps a stray accent at the start of the page", () =>
     expect(findInItems(one("́ needle"), "needle", ANY)[0].snippet).toBe("́ needle"));
   it("keeps a stray accent at the end of the page", () =>
@@ -208,13 +208,13 @@ describe("findInItems: long runs of accents", () => {
   const marks = "\u0301".repeat(200_000);
   for (const [mode, opts] of [["matching case", { matchCase: true, wholeWord: true }], ["ignoring case", WORD]] as const) {
     it(`treats a letter's 200 000 accents as part of its word, ${mode}`, () =>
-      expect(findInItems(one("a" + marks + "b"), "b", opts)).toEqual([]));
+      expect(findInItems(one(`a${marks}b`), "b", opts)).toEqual([]));
     it(`ends a letter's word at the space after its 200 000 accents, ${mode}`, () =>
-      expect(findInItems(one("a" + marks + " b"), "b", opts).map(m => m.ranges)).toEqual([
+      expect(findInItems(one(`a${marks} b`), "b", opts).map(m => m.ranges)).toEqual([
         [{ item: 0, start: 200_002, end: 200_003 }],
       ]));
     it(`takes a letter's 200 000 accents into a whole-word match, ${mode}`, () =>
-      expect(findInItems(one("a" + marks), "a", opts).map(m => m.ranges)).toEqual([
+      expect(findInItems(one(`a${marks}`), "a", opts).map(m => m.ranges)).toEqual([
         [{ item: 0, start: 0, end: 200_001 }],
       ]));
   }

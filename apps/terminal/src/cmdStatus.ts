@@ -1,8 +1,20 @@
 // The small status pill in the tab bar: whether the focused session is running a command now, and how long it has run,
 // or how the last one ended and how long it took. Shell integration (OSC 133 C and D) tells us when a command starts and ends.
 
-/** What the focused session's last command is doing. `since` is when it started (ms); `took` is set once it finished. */
-export interface CmdRun { since: number; took?: number; exit?: number | null }
+/** What the focused session's last command is doing. `since` is when it started (ms); `took` is set once it finished.
+ * `readBack`: this window opened on the session later and read the start or the end from the screen, which does not say when. */
+export interface CmdRun { since: number; took?: number; exit?: number | null; readBack?: "start" | "end" }
+
+/** When the host saw the session's last command start and end. */
+export interface HostTimes { cmdFrom?: number; cmdTo?: number }
+
+/** A command that was read back, with the times the host kept. Without them it stays `readBack`, and the pill gives no time. */
+export function withTimes(run: CmdRun, host: HostTimes | undefined): CmdRun {
+  if (!run.readBack || !host?.cmdFrom) return run;
+  const { readBack, ...rest } = run;
+  if (readBack === "start") return { ...rest, since: host.cmdFrom };
+  return host.cmdTo ? { ...rest, since: host.cmdFrom, took: host.cmdTo - host.cmdFrom } : run;
+}
 
 /** A plain clock for elapsed time: "0:07", "2:05", "1:02:03". */
 export function elapsed(ms: number): string {
@@ -27,6 +39,11 @@ export type PillKind = "progress" | "ok" | "danger" | "neutral";
 
 /** The pill's words, tone and tooltip for a command's state at `now`. */
 export function cmdPill(run: CmdRun, now: number): { text: string; kind: PillKind; tip: string } {
+  if (run.readBack) {
+    if (run.took === undefined) return { text: "Running", kind: "progress", tip: "A command is running" };
+    if (run.exit === null || run.exit === undefined) return { text: "Stopped", kind: "neutral", tip: "The last command stopped" };
+    return run.exit === 0 ? { text: "Done", kind: "ok", tip: "The last command finished" } : { text: "Failed", kind: "danger", tip: `The last command failed with exit code ${run.exit}` };
+  }
   if (run.took === undefined) {
     const t = elapsed(now - run.since);
     return { text: `Running ${t}`, kind: "progress", tip: `A command has been running for ${t}` };
@@ -53,7 +70,7 @@ export const CMD_ALERT_MIN_MS = 30_000;
  * `command-failed`). Nothing while you are looking at that session, for a short command, or when the shell gave no exit code.
  */
 export function commandAlert(run: CmdRun | undefined, exit: number | null, now: number, watching: boolean, title: string, session?: string) {
-  if (!run || watching || exit === null || now - run.since < CMD_ALERT_MIN_MS) return null;
+  if (!run || run.readBack || watching || exit === null || now - run.since < CMD_ALERT_MIN_MS) return null;
   const name = title.slice(0, 60), d = took(now - run.since);
   return {
     name: "command.finished",
@@ -70,5 +87,5 @@ export const CMD_SAY_MIN_MS = 3_000;
 export function commandSaid(run: CmdRun): string {
   if (run.took === undefined || run.exit === null || run.exit === undefined) return "";
   if (run.exit !== 0) return `Command failed with exit code ${run.exit}`;
-  return run.took < CMD_SAY_MIN_MS ? "" : `Command finished in ${took(run.took)}`;
+  return run.readBack || run.took < CMD_SAY_MIN_MS ? "" : `Command finished in ${took(run.took)}`;
 }

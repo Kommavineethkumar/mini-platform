@@ -24,7 +24,12 @@ export function AgentIds({ wagServers, toast }: { wagServers: number; toast: Pag
   const data: AgentIdsStatus | undefined = st.data;
   // A new ID was signed somewhere in Mini, or a switch changed (this lab's, from another window): show it at once.
   useEffect(() => {
-    const tap = (ev: { type: string }) => { if (ev.type === "wag.issued" || ev.type === "settings.changed") void st.reload(); };
+    const tap = (ev: { type: string; keys?: unknown }) => {
+      if (ev.type === "wag.issued") { void st.reload(); return; }
+      if (ev.type !== "settings.changed") return;
+      const keys = Array.isArray(ev.keys) ? ev.keys : [];
+      if (!keys.length || keys.some((k) => typeof k === "string" && (k === "labs.agentids" || k === "labs" || k.startsWith("mcp.")))) void st.reload();
+    };
     eventTaps.add(tap);
     return () => { eventTaps.delete(tap); };
   }, []);

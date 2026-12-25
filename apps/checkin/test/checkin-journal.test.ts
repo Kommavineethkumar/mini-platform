@@ -44,7 +44,7 @@ it("keeps an old confirmation from clearing a replacement", async () => {
   expect(await journal.read()).toEqual(next);
 });
 
-it("isolates account, person, organization, workspace and exact project", async () => {
+it("isolates account, person, organisation, workspace and exact project", async () => {
   const kv = device(), journal = checkinJournal(kv, scope);
   const held = (await journal.hold(original, draft))!;
   for (const k of ["account", "author", "org", "project"] as const) {

@@ -23,6 +23,7 @@ import { makeBar, type MiniBar } from "./barPreview";
 import { listenHand } from "./hand";
 import { makeDuplicate } from "./viewDuplicate";
 import { makePages } from "./pages";
+import { makeFiles } from "./fileDrop";
 import { makePhone } from "./phone";
 import { makeWords } from "./words";
 import { makePlaces } from "./places";
@@ -48,6 +49,8 @@ import type { LayoutEditConnection } from "./layoutEdit";
 import { notifyLifecycle, setLifecycle } from "./lifecycle";
 import { installSelection, selectionPlace } from "./selection";
 import { installFirstFocus } from "./firstFocus";
+import { installPaneFocus } from "./paneFocus";
+import { installHiddenFocus } from "./hiddenFocus";
 import { installChromeWatch, installDismissWatch, installGlideKeys, installRecentsListener, installRunKeys, installShellKeys, installLabKeys } from "./shellKeys";
 import { isLabKey, isRunChord, isRunKey } from "@mini/types/shellKeys";
 import { installSwipeWatch } from "./swipes";
@@ -61,6 +64,12 @@ import { scrollView, VIEW_SCROLL } from "./viewScroll";
 import { ACCESS_CHANGED, hearAccess, type AccessChange } from "./accessChange";
 import { insertText, noteField, TEXT_INSERT } from "./textInsert";
 import { placeView, positionView, VIEW_POSITION, VIEW_POSITION_SET } from "./viewPosition";
+
+/** Which actions to list: those with these ids, and every action of these apps. Neither: all of them. */
+export interface ActionsWanted { ids?: readonly string[]; apps?: readonly string[] }
+
+export const actionsPath = (only?: ActionsWanted): string =>
+  `/api/v1/actions?context=current${(["ids", "apps"] as const).map((k) => (only?.[k]?.length ? `&${k}=${only[k].map(encodeURIComponent).join(",")}` : "")).join("")}`;
 
 export interface MiniEventMap {
   theme: Theme;
@@ -295,6 +304,8 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
   let audience: AudienceContext = {};
   /** Is this view on screen, as the shell last said (assumed so until it does). */
   let shown = true;
+  /** Hears each change of `shown` (hiddenFocus.ts). */
+  let tellFocus: (shown: boolean) => void = () => {};
   const emit = <K extends keyof MiniEventMap>(k: K, v: MiniEventMap[K]) => local.get(k)?.forEach((cb) => { try { cb(v); } catch (e) { console.error("[mini] listener failed", e); } });
 
   /** Liquid Glass sets `data-material="liquid"` on the root so an app's own CSS can follow; Classic removes it. */
@@ -640,7 +651,7 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
     if (setAudience(m.audience)) tell.push(() => emit("audience", audience));
     if ("team" in m && setTeam(m.team)) tell.push(() => emit("team", team));
     if ("room" in m && setRoom(m.room)) tell.push(() => emit("room", room));
-    if (typeof m.visible === "boolean" && m.visible !== shown) { shown = m.visible; tell.push(() => emit("visibility", shown)); }
+    if (typeof m.visible === "boolean" && m.visible !== shown) { shown = m.visible; tellFocus(shown); tell.push(() => emit("visibility", shown)); }
     if (setLifecycle(m.lifecycle)) tell.push(notifyLifecycle);
     // Each one reads the state as it stands then, so a change the shell posts in between is not undone.
     if (tell.length > 0) setTimeout(() => { for (const f of tell) f(); }, 0);
@@ -674,11 +685,26 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
       applyTheme(m.theme, s.material);
       emit("theme", m.theme);
     });
-    b.on("context", (m) => { if (isRecord(m.context)) { need().context = m.context as unknown as Context; kvApi.invalidate?.(); emit("context", need().context); } });
+    b.on("context", (m) => {
+      if (!isRecord(m.context)) return;
+      const next = m.context as unknown as Context;
+      const cur = need().context;
+      if (
+        cur &&
+        cur.workspace === next.workspace &&
+        cur.account === next.account &&
+        cur.org === next.org &&
+        cur.project === next.project
+      ) return;
+      need().context = next;
+      kvApi.invalidate?.();
+      emit("context", next);
+    });
     b.on("visibility", (m) => {
       const next = !!m.visible;
       if (next === shown) return;
       shown = next;
+      tellFocus(shown);
       if (shown) kvApi.invalidate?.();
       emit("visibility", shown);
     });
@@ -980,7 +1006,7 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
       // Living seams: a drop the app takes is reported by kind (drags between panes), unless the app's own `mini.seam.watch` decides.
       if (!opts.standalone && e.document?.defaultView && !stopSeamDrops) stopSeamDrops = seam.watchDrops(e.document);
       // The first key pressed in this frame reaches the field the app focused as it opened (WebKit refuses that call until then).
-      if (!opts.standalone && e.document?.defaultView && !firstFocusOn) { firstFocusOn = true; installFirstFocus(e.document); }
+      if (!opts.standalone && e.document?.defaultView && !firstFocusOn) { firstFocusOn = true; tellFocus = installHiddenFocus(e.document); tellFocus(shown); installFirstFocus(e.document); installPaneFocus(() => bridge?.post("focus"), e.document); }
       // The shell's global shortcuts (⌘K and friends) still work while keyboard focus is in this frame.
       if (!opts.standalone && e.document?.defaultView && !stopShellKeys) stopShellKeys = installShellKeys(bridge, e.document, { pointHere: () => pointRt.here() });
       // A link that opens outside Mini opens on macOS too, where the window's navigation rule cancels it as a plain link.
@@ -1029,6 +1055,7 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
       layoutEdit?.announce();
       shared.connected();
       pages.connected();
+      files.connected();
       phone.connected();
       words.connected();
       announceMode(); // a consumer that subscribed or left while the handshake was in flight
@@ -1187,6 +1214,7 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
     const b = bridge ?? (() => { throw notReady(); })();
     return (await b.request(type, payload, timeoutMs)) as Record<string, unknown>;
   };
+  const files = makeFiles({ post: (type, payload) => { if (!bridge || !state) return false; bridge.post(type, payload); return true; }, request: requestShell, handle: (name, fn) => mini.handle(name, fn) });
   const intents = makeIntents(requestShell, () => state?.view.params, () => seam.placeNow());
   const links = makeLinks(requestShell, (payload) => bridge?.post("links.open", payload));
   const addOns = makeAddOns(requestShell);
@@ -1209,6 +1237,7 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
     target: () => { const i = need(); return { account: i.context.account, org: i.context.org, self: i.collab?.self?.id }; },
     hostEvent,
     ready: () => readied,
+    waits: (count) => bridge?.post("collab.keeps", { room: "mini.messages", waiting: count }),
   }));
 
   // A parked iframe never sees `document.hidden` flip, so the frame is active only when the shell shows it too.
@@ -1363,9 +1392,10 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
     /**
      * Invocable actions visible to this app (`GET /api/v1/actions`), and `did`: tell a recipe being recorded that the person
      * just ran one of this app's own actions from its screen (`mini.actions.did(name, input)`). CONTRACT § 5, "Actions done in
-     * an app's own screen".
+     * an app's own screen". The whole list is a couple of megabytes: to know whether an action or an app is there, name it in
+     * `only`, and just those come back (an older host sends them all, so look for the one you want either way).
      */
-    actions: { list: () => http().request<any[]>("GET", "/api/v1/actions?context=current"), ...actionDid },
+    actions: { list: (only?: ActionsWanted) => http().request<any[]>("GET", actionsPath(only)), ...actionDid },
 
     kv: kvApi,
     fs: makeFs({ ...callerBase }, (type, cb) => on(type, cb)),
@@ -1397,8 +1427,10 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
     duplicate,
     /** Which item this view shows, so the team can see who has it open, discuss it and hand it over: `mini.shared.show({ key, title })`, with `ownPresence: true` while the app draws who has it open itself. CONTRACT § 5, "Shared items". */
     shared: shared.api,
-    /** Browser tabs dropped on this view: `mini.pages.into("note")` says what is shown takes them, `mini.pages.onTake(({ pages, at }) => …)` puts them there. CONTRACT § 5, "Pages dropped on a view". */
+    /** Browser tabs dropped on this view: `mini.pages.into("note")` says what is shown takes them, `mini.pages.onTake(({ pages, at }) => …)` puts them there; with `{ rows: "any" }` or some apps' ids it takes the sidebar's other rows too. CONTRACT § 5, "Pages dropped on a view". */
     pages: pages.api,
+    /** Files the person drags out of Files onto this view (Labs): `mini.files.take({ says: "note", accept, onFiles })`. CONTRACT § 5, "Files dropped on a view". */
+    files: files.api,
     /** A few buttons, and words only the person sees, on their paired phone while this view presents: `mini.phone.show({ title, step, back, next, notes })`. CONTRACT § 5, "A pad on the phone". */
     phone: phone.api,
     /** The words the team uses and what each means, to mark them where this app shows what people wrote: `useTeamWords(mini.words)` of `@mini/kit`. Empty outside a team workspace. CONTRACT § 5, "The team's words". */

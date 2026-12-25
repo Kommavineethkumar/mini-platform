@@ -14,7 +14,7 @@ function fake(replies: string[], access: "ready" | "none" | "denied" = "ready") 
   const model: HostModel = {
     complete: ((messages: { content: string }[]) => {
       prompts.push(messages.map((m) => m.content).join("\n"));
-      const text = replies[Math.min(i++, replies.length - 1)]!;
+      const text = replies[Math.min(i++, replies.length - 1)];
       return (async function* () { yield { type: "text", text }; yield { type: "done" }; })();
     }) as never,
     catalog: async () => ({ access }),
@@ -29,7 +29,7 @@ describe("themeMake", () => {
   });
 
   it("makes a theme from words, reading fenced replies", async () => {
-    const f = fake(["Here you go:\n```json\n" + JSON.stringify(good) + "\n```"]);
+    const f = fake([`Here you go:\n\`\`\`json\n${JSON.stringify(good)}\n\`\`\``]);
     const r = await makeTheme({ model: f.model }, "warm paper");
     expect(r).toMatchObject({ ok: true, from: "words" });
     if (r.ok) { expect(r.theme.name).toBe("Warm Paper"); expect(themeProblems(r.theme)).toEqual([]); }

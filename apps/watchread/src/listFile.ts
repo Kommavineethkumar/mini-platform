@@ -1,0 +1,174 @@
+// The list as a CSV file, in and out. In: what Goodreads and Letterboxd export, the file this app makes, and any table with a column of
+// titles. Out: everything, in columns this can read back. Pure.
+//
+// The column names of Goodreads and Letterboxd are written from what is known of their exports, not checked against a fresh one.
+import { readDay } from "./days";
+import { LENGTH_WORD, type Row, STATE_WORD, VERDICT_WORD } from "./rows";
+import { fold, type Kind, KINDS, LENGTHS, LINE_MAX, NAME_MAX, NOTES_MAX, Shelf, type State, STATES, type Title, TITLES_MAX, VERDICTS } from "./title";
+
+/** A title from a file, ready for the worker. */
+export type Given = Partial<Omit<Title, "v" | "id" | "in" | "kind" | "name">> & { name: string; kind: Kind };
+
+// ---------------------------------------------------------------- CSV text
+
+export interface Csv { rows: string[][]; /** The line of the file each row starts on. */ lines: number[]; /** The line of a quotation mark that never closes. */ unclosedAt?: number }
+
+/** Reads CSV leniently: commas, semicolons or tabs, quoted fields with line breaks, any line end. Blank lines are skipped. */
+export function parseCsv(text: string): Csv {
+  const s = text.replace(/^\ufeff/, ""), head = /^[^\r\n]*/.exec(s)?.[0].replace(/"[^"]*"/g, "") ?? "";
+  const sep = [",", ";", "\t"].reduce((best, c) => (head.split(c).length > head.split(best).length ? c : best));
+  const out: Csv = { rows: [], lines: [] };
+  let row: string[] = [], cell = "", line = 1, start = 1, quoteAt = 0;
+  const endRow = () => { row.push(cell); cell = ""; if (row.length > 1 || row[0]) { out.rows.push(row); out.lines.push(start); } row = []; };
+  for (let i = 0; i < s.length; i++) {
+    const c = s[i];
+    const newLine = c === "\n" || (c === "\r" && s[i + 1] !== "\n");
+    if (newLine) line++;
+    if (quoteAt) {
+      if (c !== '"') cell += c; else if (s[i + 1] === '"') { cell += '"'; i++; } else quoteAt = 0;
+    } else if (c === '"' && !cell) quoteAt = line;
+    else if (c === sep) { row.push(cell); cell = ""; }
+    else if (newLine) { endRow(); start = line; }
+    else if (c !== "\r") cell += c;
+  }
+  // What stands after a mark that never closes is not a row anybody wrote.
+  if (quoteAt) out.unclosedAt = quoteAt; else if (cell || row.length) endRow();
+  return out;
+}
+
+/** A cell that starts like this can run as a formula in a spreadsheet. An apostrophe in front keeps it text. */
+const FORMULA = /^'*[=+\-@\t\r]/;
+const field = (v: string | number | undefined): string => {
+  if (typeof v === "number") return String(v);
+  const text = v && FORMULA.test(v) ? `'${v}` : v ?? "";
+  return /[",;\r\n\t]|^\s|\s$/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
+};
+const toCsv = (rows: readonly (readonly (string | number | undefined)[])[]): string => `\ufeff${rows.map((r) => `${r.map(field).join(",")}\r\n`).join("")}`;
+
+// ---------------------------------------------------------------- out
+
+const COLUMNS: [string, (r: Row) => string | number | undefined][] = [
+  ["Title", (r) => r.name], ["Kind", (r) => r.kind], ["List", (r) => STATE_WORD[r.state]], ["By", (r) => r.by], ["Told by", (r) => r.from], ["Where", (r) => r.where], ["Year", (r) => r.year],
+  ["Length", (r) => r.length && LENGTH_WORD[r.length]], ["Season", (r) => r.season], ["Episode", (r) => r.episode], ["Chapter", (r) => r.chapter], ["Page", (r) => r.page], ["Pages", (r) => r.pages],
+  ["Added", (r) => r.added], ["Started", (r) => r.began], ["Finished on", (r) => r.ended], ["Stopped halfway", (r) => r.stopped && "yes"], ["How it was", (r) => r.verdict && VERDICT_WORD[r.verdict]],
+  ["Finished before", (r) => r.before?.join(" ")], ["Notes", (r) => r.notes],
+];
+export const listCsv = (rows: readonly Row[]): string => toCsv([COLUMNS.map(([name]) => name), ...rows.map((r) => COLUMNS.map(([, of]) => of(r)))]);
+
+// ---------------------------------------------------------------- in
+
+type Column = "name" | "kind" | "state" | "by" | "from" | "where" | "year" | "length" | "season" | "episode" | "chapter" | "page" | "pages" | "added" | "began" | "ended" | "stopped" | "rating" | "verdict" | "before" | "notes";
+/** The names a column can have, the best first, as `keyOf` makes them. */
+const NAMES: Record<Column, string[]> = {
+  name: ["title", "name", "film", "movie", "book", "booktitle", "originaltitle"], kind: ["kind", "type", "titletype", "mediatype", "category"], state: ["list", "exclusiveshelf", "status", "state", "shelf"],
+  by: ["by", "author", "authors", "director", "directors", "creator"], from: ["toldby", "recommendedby", "from"], where: ["where", "service", "platform"], year: ["originalpublicationyear", "year", "releaseyear", "yearpublished"],
+  length: ["length"], season: ["season"], episode: ["episode"], chapter: ["chapter"], page: ["page"], pages: ["pages", "numberofpages", "pagecount"], added: ["added", "dateadded", "date"], began: ["started", "datestarted", "startdate"],
+  ended: ["finishedon", "watcheddate", "dateread", "datewatched", "datefinished", "finished", "enddate"], stopped: ["stoppedhalfway"], rating: ["myrating", "yourrating", "rating", "stars"], verdict: ["howitwas"],
+  before: ["finishedbefore"], notes: ["notes", "myreview", "review", "comment", "comments"],
+};
+const keyOf = (s: string): string => fold(s).replace(/[^\p{L}\p{N}]+/gu, "");
+
+const KIND_CELL: [Kind, RegExp][] = [["series", /series|show|\btv(?!.?movie)|episode|anime/], ["film", /film|movie|documentary|short|video(?!.?game)/], ["podcast", /podcast/], ["game", /game/], ["book", /book|novel|comic|manga|poetry|fiction/]];
+const readKind = (cell: string): Kind | undefined => KIND_CELL.find(([, r]) => r.test(fold(cell)))?.[0];
+const STATE_CELL: Record<string, State | "stopped"> = Object.fromEntries([
+  ...["read", "finished", "watched", "done", "completed", "complete", "played", "seen", "heard", "listened"].map((k) => [k, "finished"]),
+  ...["currentlyreading", "currentlywatching", "currentlyplaying", "reading", "watching", "playing", "listening", "underway", "inprogress", "started"].map((k) => [k, "underway"]),
+  ...["toread", "towatch", "toplay", "tolisten", "towatchorread", "wanttoread", "wanttowatch", "wanttoplay", "plantowatch", "plantoread", "planned", "watchlist", "wishlist", "todo", "backlog", "tbr"].map((k) => [k, "waiting"]),
+  ...["dnf", "didnotfinish", "didntfinish", "abandoned", "dropped", "stopped", "gaveup", "unfinished"].map((k) => [k, "stopped"]),
+]);
+
+/** What the person said about a file that does not say it itself. */
+export interface Said { kind?: Kind; state?: State }
+export interface ListRead {
+  source: "Goodreads" | "Letterboxd" | "own" | "other";
+  items: Given[]; left: { line: number; text: string; why: string }[];
+  /** What the file does not say, and what goes for all of it until the person chooses. */
+  asks: { kind: boolean; state: boolean }; kind: Kind; state: State;
+  /** Sentences on what was changed, joined or left empty on the way. */
+  notes: string[];
+}
+
+const oneLine = (s: string, max: number): string => s.replace(/[\s\p{Cc}]+/gu, " ").trim().slice(0, max).replace(/[\ud800-\udbff]$/, "").trim();
+const plural = (n: number, one: string, many = `${one}s`): string => `${n} ${n === 1 ? one : many}`;
+
+export function readList(text: string, fileName: string, said: Said, today: string): ListRead | { help: string } {
+  const { rows, lines, unclosedAt } = parseCsv(text), keysOf = (r: readonly string[] = []) => r.map(keyOf);
+  if (!rows.length) return { help: "This file is empty." };
+  // Letterboxd's lists begin with a few lines about the list itself.
+  const head = rows.slice(0, 10).findIndex((r) => keysOf(r).some((k) => NAMES.name.slice(0, 2).includes(k)) && (r.length > 1 || rows.length > 1));
+  if (head < 0) return { help: "There is no column named Title or Name in this file. Choose a CSV file with one title in each row and a row of column names on top." };
+  const keys = keysOf(rows[head]), at = Object.fromEntries((Object.entries(NAMES) as [Column, string[]][]).map(([c, names]) => [c, names.map((n) => keys.indexOf(n)).find((i) => i >= 0) ?? -1])) as Record<Column, number>;
+  const data = rows.slice(head + 1), own = COLUMNS.slice(0, 7).every(([n], i) => keys[i] === keyOf(n));
+  if (!data.length) return { help: "This file has column names and no titles under them." };
+  if (data.length > TITLES_MAX) return { help: `This file has ${data.length} rows. Watch and read holds up to ${TITLES_MAX} titles, so split the file first.` };
+  const source = own ? "own" : keys.includes("exclusiveshelf") ? "Goodreads" : keys.includes("letterboxduri") || keys.includes("watcheddate") ? "Letterboxd" : "other";
+
+  const finishedFile = at.ended >= 0 || at.rating >= 0, file = fold(fileName);
+  const asks = { kind: source !== "Goodreads" && source !== "Letterboxd" && at.kind < 0, state: at.state < 0 && !(source === "Letterboxd" && finishedFile) };
+  const kind = said.kind ?? (source === "Goodreads" ? "book" : source === "Letterboxd" ? "film" : KINDS.find((k) => file.includes(k)) ?? "film");
+  const state = said.state ?? (finishedFile || /watched|\bread\b|finished|seen/.test(file) ? "finished" : "waiting");
+
+  const cellOf = (cells: readonly string[], c: Column): string => { const v = (cells[at[c]] ?? "").trim(); return own && /^'+[=+\-@]/.test(v) ? v.slice(1) : v; };
+  const ratings = data.map((r) => Number.parseFloat(cellOf(r, "rating").replace(",", "."))).filter(Number.isFinite), outOf = Math.max(5, ...ratings) > 5 ? 10 : 5;
+  const out: ListRead = { source, items: [], left: [], asks, kind, state, notes: [] };
+  let joined = 0, noDay = 0, shortened = 0, rated = 0;
+  const shelves = new Map<string, number>(), shelf = new Shelf<Given>([]);
+
+  data.forEach((cells, i) => {
+    const cell = (c: Column) => cellOf(cells, c), line = lines[head + 1 + i] ?? 0, name = oneLine(cell("name"), NAME_MAX);
+    const leave = (why: string) => { out.left.push({ line, text: oneLine(name || cells.filter((c) => c.trim()).join(", "), 100), why }); };
+    if (!name) { if (cells.some((c) => c.trim())) leave("It has no title"); return; }
+    const kindCell = cell("kind"), itsKind = !kindCell || at.kind < 0 ? kind : readKind(kindCell);
+    if (!itsKind) { leave(`Its kind, ${oneLine(kindCell, 30)}, is not a film, series, book, podcast or game`); return; }
+    const g: Given = { name, kind: itsKind };
+    for (const c of ["by", "from", "where"] as const) { const v = oneLine(cell(c), LINE_MAX); if (v) g[c] = v; }
+    const day = (c: Column): string | undefined => { const v = cell(c); if (!v) return undefined; const d = readDay(v); if (d && d !== "unclear" && d <= today) return d; noDay++; return undefined; };
+    const whole = (c: Column, max: number): number | undefined => { const n = Number(cell(c) || Number.NaN); return Number.isInteger(n) && n >= 1 && n <= max ? n : undefined; };
+    const year = whole("year", Number(today.slice(0, 4)) + 10);
+    if (year) g.year = year;
+    for (const c of ["season", "episode", "chapter", "page", "pages"] as const) { const n = whole(c, 9999); if (n) g[c] = n; }
+    if (g.page && g.pages && g.page > g.pages) delete g.pages;
+    const length = LENGTHS.find((l) => keyOf(LENGTH_WORD[l]) === keyOf(cell("length")));
+    if (length) g.length = length;
+
+    const shelfCell = cell("state"), known = STATES.find((s) => keyOf(STATE_WORD[s]) === keyOf(shelfCell)) ?? STATE_CELL[keyOf(shelfCell)];
+    if (shelfCell && !known) shelves.set(shelfCell, (shelves.get(shelfCell) ?? 0) + 1);
+    g.state = asks.state || (at.state < 0 && !shelfCell) ? state : known === "stopped" ? "finished" : known ?? "waiting";
+    const added = day("added"), began = day("began"), ended = day("ended");
+    if (added) g.added = added;
+    if (g.state !== "waiting" && began && !(ended && began > ended)) g.began = began;
+    if (g.state === "finished") {
+      if (ended) g.ended = ended;
+      if (known === "stopped" || cell("stopped")) g.stopped = true;
+      const stars = Number.parseFloat(cell("rating").replace(",", ".")) * (outOf === 10 ? 0.5 : 1), said = VERDICTS.find((v) => keyOf(VERDICT_WORD[v]) === keyOf(cell("verdict")));
+      if (said) g.verdict = said; else if (stars > 0) { g.verdict = stars >= 4 ? "loved" : stars >= 2.5 ? "fine" : "notForMe"; rated++; }
+    }
+    const before = cell("before").split(/\s+/).filter((d) => readDay(d) === d && d <= today);
+    if (before.length) g.before = before;
+    const notes = cell("notes").replace(/<br\s*\/?>/gi, "\n").replace(/<[^>]{1,200}>/g, "").replace(/\r\n?/g, "\n").trim();
+    if (notes.length > NOTES_MAX) shortened++;
+    if (notes) g.notes = notes.slice(0, NOTES_MAX).replace(/[\ud800-\udbff]$/, "").trim();
+
+    // A diary has a row for each time: the last one counts, and the others are days it was finished before.
+    const twin = shelf.find(g);
+    if (!twin) { shelf.add(g); out.items.push(g); return; }
+    joined++;
+    if (twin.state === "finished" && g.state === "finished") {
+      const days = [...new Set([...(twin.before ?? []), ...(g.before ?? []), twin.ended, g.ended].filter((d): d is string => !!d))].sort(), last = days.pop();
+      if (g.ended && g.ended === last && g.verdict) twin.verdict = g.verdict;
+      if (last) twin.ended = last;
+      if (days.length) twin.before = days;
+      if (g.notes && !twin.notes) twin.notes = g.notes;
+    }
+  });
+
+  out.notes = [
+    joined ? `${plural(joined, "row names", "rows name")} a title that is already in this file, so each title is added once.` : "",
+    rated ? `Stars become words: ${outOf === 10 ? "8 or more is" : "4 and 5 are"} “Loved it”, ${outOf === 10 ? "5 to 7 is" : "3 is"} “Fine”, fewer is “Not for me”.` : "",
+    ...[...shelves].slice(0, 3).map(([s, n]) => `${plural(n, "title is", "titles are")} on a shelf called “${oneLine(s, 40)}”, so ${n === 1 ? "it goes" : "they go"} to “${STATE_WORD.waiting}”.`),
+    noDay ? `${plural(noDay, "day")} could not be read for certain and ${noDay === 1 ? "is" : "are"} left empty.` : "",
+    shortened ? `${plural(shortened, "note")} longer than ${NOTES_MAX} characters ${shortened === 1 ? "is" : "are"} cut there.` : "",
+    unclosedAt ? `The file could be read only up to row ${unclosedAt}: a quotation mark there never closes.` : "",
+  ].filter(Boolean);
+  return out;
+}

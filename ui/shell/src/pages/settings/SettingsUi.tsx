@@ -220,13 +220,33 @@ const words = (s: string | null | undefined) => (s ?? "").replace(/\s+/g, " ").t
  * row's title as its name, a control named something else ("Change", "Test") is described by the title, and the first
  * control is also described by the line of explanation. A name or description a control already has is left alone.
  */
-function useRowWords(titleId: string, explainIds: readonly string[]) {
+function useRowWords(
+  titleId: string,
+  whatId: string,
+  subId: string,
+  titleRef: { current: HTMLSpanElement | null },
+  whatRef: { current: HTMLDivElement | null },
+  subRef: { current: HTMLDivElement | null },
+) {
   const row = useRef<HTMLDivElement>(null);
+  const lastSig = useRef("");
   useLayoutEffect(() => {
     const el = row.current;
     if (!el) return;
-    const title = words(el.querySelector(`[id="${titleId}"]`)?.textContent);
-    const explained = explainIds.filter((id) => el.querySelector(`[id="${id}"]`)).join(" ");
+    const titleRaw = titleRef.current?.textContent ?? "";
+    const hasWhat = Boolean(whatRef.current);
+    const hasSub = Boolean(subRef.current);
+    const subKids = subRef.current?.childElementCount ?? 0;
+    const last = el.lastElementChild;
+    const ctlTag = last && !last.classList.contains("tx") ? last.tagName : "";
+    const ctlKids = ctlTag ? last!.childElementCount : 0;
+    const ctlLabel = ctlTag ? (last!.getAttribute("aria-label") ?? "") : "";
+    const ctlText = ctlTag && ctlKids === 0 ? (last!.textContent ?? "") : "";
+    const sig = `${titleId}\0${titleRaw}\0${hasWhat ? 1 : 0}\0${hasSub ? 1 : 0}\0${subKids}\0${el.childElementCount}\0${ctlTag}\0${ctlKids}\0${ctlLabel}\0${ctlText}`;
+    if (sig === lastSig.current) return;
+    lastSig.current = sig;
+    const title = words(titleRaw);
+    const explained = hasWhat && hasSub ? `${whatId} ${subId}` : hasWhat ? whatId : hasSub ? subId : "";
     const controls = [...el.querySelectorAll<HTMLElement>(ROW_CONTROL)]
       .filter((c) => !c.closest(".tx") && !c.parentElement?.closest('[role="tablist"], [role="radiogroup"]') && c.closest(".set-row") === el);
     controls.forEach((c, i) => {
@@ -252,14 +272,17 @@ export function Setting({ id, title, what, sub, help, control, lock, flipKey }: 
   const label = typeof title === "string" ? title : "this setting";
   const uid = useId();
   const titleId = `set-row-t-${uid}`, whatId = `set-row-w-${uid}`, subId = `set-row-s-${uid}`;
-  const row = useRowWords(titleId, [whatId, subId]);
+  const titleRef = useRef<HTMLSpanElement>(null);
+  const whatRef = useRef<HTMLDivElement>(null);
+  const subRef = useRef<HTMLDivElement>(null);
+  const row = useRowWords(titleId, whatId, subId, titleRef, whatRef, subRef);
   const change = useContext(ChangedRows).get(id ?? "");
   return (
     <div ref={row} class="set-row" data-setting={id} data-flip-key={flipKey} data-locked={lock ? "" : undefined}>
       <div class="tx">
-        <div class="ti"><span id={titleId}>{title}</span>{change && <span class="set-changed" title="Changed from default"><span class="sr-only">Changed from default</span></span>}{(help || change) && <HelpTip label={label} change={change}>{help}</HelpTip>}</div>
-        {what && <div class="wh" id={whatId}>{what}</div>}
-        {sub && <div class="su" id={subId}>{sub}</div>}
+        <div class="ti"><span ref={titleRef} id={titleId}>{title}</span>{change && <span class="set-changed" title="Changed from default"><span class="sr-only">Changed from default</span></span>}{(help || change) && <HelpTip label={label} change={change}>{help}</HelpTip>}</div>
+        {what && <div ref={whatRef} class="wh" id={whatId}>{what}</div>}
+        {sub && <div ref={subRef} class="su" id={subId}>{sub}</div>}
         {lock && <div class="su"><OrgLock {...lock} /></div>}
       </div>
       {/* A locked setting keeps its control in view, showing the value the organisation chose, but nothing in it can be pressed. */}
@@ -366,6 +389,20 @@ export function focusSetting(id: string, root: ParentNode = document, { ms = 180
 }
 
 /**
+ * After a link has shown a row: the next Tab goes on from there, not from the top of the page, and a screen reader says the row. The
+ * row itself gets the keyboard, never its switch, and only while the keyboard is on nothing nearer than the page around the row.
+ */
+function goOnFrom(el: HTMLElement): void {
+  const at = document.activeElement;
+  if (at && at !== document.body && !(at !== el && at.contains(el))) return;
+  if (!el.hasAttribute("tabindex")) {
+    el.tabIndex = -1;
+    el.addEventListener("blur", () => el.removeAttribute("tabindex"), { once: true });
+  }
+  el.focus({ preventScroll: true });
+}
+
+/**
  * Told to the document, with the row's id, when a jump looks for a row its section is not showing. A section that can hide rows
  * behind a filter (Labs) listens and shows them all, so a link or a search pick still lands.
  */
@@ -393,17 +430,17 @@ export function useWanted(...ids: readonly string[]): boolean {
 /**
  * `focusSetting` for a row that is not on the page yet (the section is still loading): look again every `every` ms, up to `tries`
  * times. With `focus`, a row whose switch is still off limits (its value is being read) gets the keyboard once it can be used,
- * unless the person has moved on. Returns the cancel.
+ * unless the person has moved on. Without it, the row itself is where Tab goes on from (`goOnFrom`). Returns the cancel.
  */
 export function focusSettingSoon(id: string, root: ParentNode = document, { tries = 30, every = 100, focus = false }: { tries?: number; every?: number; focus?: boolean } = {}): () => void {
   let n = 0;
   let t: ReturnType<typeof setTimeout> | undefined;
   // A key, a press or typing since the pick means the person has moved on: the row still shows, and the keyboard stays with them.
-  let moved = !focus;
+  let moved = false;
   const MOVES = ["keydown", "input", "pointerdown"] as const;
   const onMove = (e: Event) => { if (!(e as KeyboardEvent).repeat) moved = true; };
   const done = () => { for (const type of MOVES) document.removeEventListener(type, onMove, true); };
-  if (focus) for (const type of MOVES) document.addEventListener(type, onMove, true);
+  for (const type of MOVES) document.addEventListener(type, onMove, true);
   const land = (from: Element | null) => {
     const el = settingEl(id, root);
     if (!el || moved || el.contains(document.activeElement) || document.activeElement !== from) { done(); return; }
@@ -413,7 +450,13 @@ export function focusSettingSoon(id: string, root: ParentNode = document, { trie
     done();
   };
   const look = () => {
-    if (focusSetting(id, root, { focus: !moved })) { land(document.activeElement); return; }
+    if (focusSetting(id, root, { focus: focus && !moved })) {
+      if (focus) { land(document.activeElement); return; }
+      const el = settingEl(id, root);
+      if (el && !moved) goOnFrom(el);
+      done();
+      return;
+    }
     if (++n >= tries) { done(); return; }
     if (n === 1) document.dispatchEvent(new CustomEvent(SETTING_WANTED, { detail: id }));
     t = setTimeout(look, every);

@@ -61,7 +61,7 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("share a thing, ask for it and hand it o
     await asha.anywhere("Share with");
     (await until("the box for its picture", () => document.querySelector<HTMLInputElement>("[role=dialog] input[type=checkbox]"))).click();
     await asha.anywhere("Share it");
-    for (const p of [ben, vic]) await p.says("Free · Cellar");
+    for (const p of [ben, vic]) await p.says("Free · ask Asha first · Cellar");
     const room = await ben.mini.collab.room("equipment", { presenceMs: 0 });
     for (const p of [ben, vic]) await until("the picture", () => p.root.querySelector(`img[src="${THUMB}"]`));
     const picture = await until("the picture in the room", () => room.get(`p:${thing.id}`));
@@ -129,7 +129,7 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("share a thing, ask for it and hand it o
     await until("her form closed", () => !document.querySelector("[role=dialog]"));
 
     // What Mini on Ben's computer keeps of the list is enough for his morning reminder, which runs without the page.
-    const [{ readCopies }, { entryProblem, morningOf }] = await Promise.all([import("../src/teamCopy"), import("../src/equipment")]);
+    const [{ readCopies }, { entryProblem, morningOf }] = await Promise.all([import("@mini/sdk/teamCopy"), import("../src/equipment")]);
     const copy = await until("Ben's copy with both bookings", async () => {
       const [c] = await readCopies<Value>({ cap: ben.mini.cap } as unknown as WorkerCtx, "equipment", entryProblem, days(0)), v = c?.entries[0]?.value;
       return v?.kind === "item" && v.next?.length === 2 ? c : undefined;

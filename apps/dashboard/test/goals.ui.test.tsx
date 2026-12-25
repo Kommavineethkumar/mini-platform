@@ -431,7 +431,7 @@ it("another workspace: the sheet closes, nothing is written there, and Undo is n
   expect([where("Theirs"), room.writes]).toEqual(["0 of 5", []]);
 });
 
-it("hiding is this person's own; the way back is under Edit, or More on a dashboard the organization set, and adding brings it back", async () => {
+it("hiding is this person's own; the way back is under Edit, or More on a dashboard the organisation set, and adding brings it back", async () => {
   interviews();
   const { mem } = await mount();
   await press("More for Team goals"); await item("Hide Team goals");

@@ -6,13 +6,24 @@ import { useLayoutEffect, useState } from "preact/hooks";
 
 export interface Fit {
   width: number; height: number;
+  /** What stands under the box in the same pane, its margins with it: a state line the place added. */
+  below: number;
   /** `--text-scale`: 1 at the usual text size. */
   scale: number;
   /** The font the rows are drawn in, for `textWidth`. */
   font?: string;
 }
 
-const NONE: Fit = { width: 0, height: 0, scale: 1 };
+const NONE: Fit = { width: 0, height: 0, below: 0, scale: 1 };
+
+function belowOf(el: Element): number {
+  let sum = 0;
+  for (let x = el.nextElementSibling; x; x = x.nextElementSibling) {
+    const s = getComputedStyle(x);
+    sum += ((x as HTMLElement).offsetHeight || 0) + (Number.parseFloat(s.marginTop) || 0) + (Number.parseFloat(s.marginBottom) || 0);
+  }
+  return Math.round(sum);
+}
 
 let pen: CanvasRenderingContext2D | null | undefined;
 /** How wide a line of medium-weight text is at `px`, in the font of `fit`; undefined where it cannot be measured. */
@@ -49,8 +60,8 @@ export function useFit(box: RefObject<HTMLElement>): Fit {
     const el = box.current;
     if (!el) return;
     const look = () => {
-      const next: Fit = { width: el.clientWidth, height: el.clientHeight, scale: textScaleNow(), font: getComputedStyle(el).fontFamily || undefined };
-      setFit((was) => (was.width === next.width && was.height === next.height && was.scale === next.scale && was.font === next.font ? was : next));
+      const next: Fit = { width: el.clientWidth, height: el.clientHeight, below: belowOf(el), scale: textScaleNow(), font: getComputedStyle(el).fontFamily || undefined };
+      setFit((was) => (was.width === next.width && was.height === next.height && was.below === next.below && was.scale === next.scale && was.font === next.font ? was : next));
     };
     look();
     const off = onRoot(look);

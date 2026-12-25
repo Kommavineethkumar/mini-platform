@@ -25,7 +25,7 @@ it("draws no line in a conversation that was never read, and none over the wrong
 
 it("says the day over its first message, and nothing over a conversation of today", () => {
   const list = [msg(1, bea, noon - 3 * DAY), msg(2, bea, noon - 3 * DAY + 60_000), msg(3, bea, noon - DAY), msg(4, bea, noon)];
-  const over = linesOver(list, list[3]!, noon);
+  const over = linesOver(list, list[3], noon);
   expect([...over.keys()]).toEqual([0, 2, 3]);
   expect(over.get(0)?.day).toContain("21");
   expect(over.get(2)).toEqual({ day: "Yesterday" });

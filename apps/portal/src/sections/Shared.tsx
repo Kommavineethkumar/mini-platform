@@ -4,7 +4,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { Button, Chip, ChipGroup, Dialog, Field, IconButton, KV, LinkButton, MenuItem, MenuSep, Pill, Popover, Section, Segmented, Select, Sheet, TextArea, Tile, ago } from "@mini/kit";
 import { TASK_LINK_ICON, TASK_LINK_LABEL } from "@mini/sdk/taskLink";
 import * as api from "../portal";
-import { Async, CopyButton, EmptyState, ErrorState, LoadingRows, MoreMenu, Note, Page, QuietSelect, SaysFound, SearchBox, confirmDialog, copyText, run, toast, useBusy, useResource, PageHead } from "../kitx";
+import { Async, confirmDialog, CopyButton, copyText, EmptyState, ErrorState, Failed, LoadingRows, MoreMenu, Note, Page, PageHead, QuietSelect, run, SaysFound, SearchBox, toast, useBusy, useResource } from "../kitx";
 import { PageText } from "../pageText";
 import { useLive, useSession } from "../session";
 import { EVIDENCE_LABEL, SKILL_MAX_BYTES, SKILL_MAX_PER_ORG, canDeleteSnapshot, canPublishScoped, canRetractScoped, canSeeSkillVersions, entryStatus, findSnapshots, fmtBytes, skillScopeLabel, skillErrors, skillSlug, skillUnchanged, snapshotIcon, snapshotKindCounts, snapshotLabel, snapshotWhere, utf8Bytes, viewOfSnapshot, type SnapshotView } from "../collab";
@@ -221,7 +221,7 @@ function SnapshotList({ q, kind, where, mine, onLoaded, onClear, takeLaunch }: {
               {olderReceipt === "added" ? "Older snapshots added to this list." : olderReceipt === "none" ? "No additional snapshots to show from this check." : null}
             </div>
             {more && <div>
-              {olderFailed && <p role="alert">Could not load older snapshots. The snapshots already loaded are still available.</p>}
+              {olderFailed && <Failed error="Could not load older snapshots. The snapshots already loaded are still available." />}
               <Button disabled={busy || res.loading} onClick={loadOlder}>{olderFailed ? "Retry older snapshots" : "Show older snapshots"}</Button>
             </div>}
           </>
@@ -421,7 +421,7 @@ function PacketReviewBody({ account, org, project, id, packet, current }: {
   const data = reviews.loading || reviews.error ? undefined : reviews.data;
   return <>
     {reviews.loading && <p role="status">Checking teammate reviews…</p>}
-    {reviews.error && <p role="alert">Could not load teammate reviews. <Button size="sm" onClick={retry}>Retry teammate reviews</Button></p>}
+    {reviews.error && <Failed error="Could not load teammate reviews."><Button size="sm" onClick={retry}>Retry teammate reviews</Button></Failed>}
     {data && <p role="status">{data.coverage === "partial" ? "Review history may be incomplete. Showing only the reviews Mini could check." : "Review history may be incomplete. Portal did not confirm the full history."}</p>}
     <SnapshotBody view={packet} reviews={data?.entries} reviewsUnavailable />
   </>;

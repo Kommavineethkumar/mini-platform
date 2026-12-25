@@ -3,7 +3,7 @@
 import { BusyButton, Chip, ChipGroup, EmptyPanel, Field, LinkButton, Select, useFirstField } from "@mini/kit";
 import { useRef, useState } from "preact/hooks";
 import { currencyOptions } from "./CostForm";
-import { currencyOf } from "./currencies";
+import { currencyOf } from "@mini/types/currencies";
 import { type FirstAt, type FirstCostValues, readFirst } from "./readFirst";
 import { ME, splitNames } from "./group";
 import { example } from "./money";

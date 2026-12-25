@@ -6,6 +6,8 @@ import {
   type BoardRead, type LinkEntry, type LinkRoom, type LinkValue, type MakeShapeTask,
 } from "../src/boardTasks";
 import type { Shape, ShapeId } from "../src/model";
+import { createCollabRoom } from "../../../sdk/js/src/collab";
+import { fakeCollabHost, fakePortal, teamScope as memberOf } from "../../../sdk/js/test/harness";
 
 const S = "asha1:1" as ShapeId, KEY = linkKey(S);
 const box = (o: Record<string, unknown>): Shape => ({ kind: "sticky", parent: { id: "root", pos: "V" }, x: 0, y: 0, w: 100, h: 100, rot: 0, fill: "accent", stroke: "accent", ...o }) as unknown as Shape;
@@ -85,7 +87,7 @@ describe("making a task once", () => {
   it("makes nothing offline, also when the room only kept the place on this device", async () => {
     expect(await make({ room: room("u1", { status: "offline" }) })).toMatchObject({ is: "refused" });
     const r = room("u1");
-    expect(await make({ room: { ...r, update: async (id, v, o) => ({ ...await r.update(id, v, o), pending: true }) } })).toMatchObject({ is: "refused" });
+    expect(await make({ room: { ...r, update: async (id, v, o) => { const e = { ...await r.update(id, v, o), seq: 0, pending: true as const }; entries.set(id, e); return e; } } })).toMatchObject({ is: "refused" });
     expect(create).not.toHaveBeenCalled();
     expect(entries.size).toBe(0);
   });
@@ -156,5 +158,24 @@ describe("the links", () => {
     const e: LinkEntry = { id: KEY, seq: 1, by: "u2", at: now, value: { kind: "task", shape: S, title: "Fix", name: "", state: "making" } };
     expect(linksOf([e], "u1", now).get(S)).toMatchObject({ state: "making", name: "Someone", mine: false });
     expect(linksOf([e], "u1", now + MAKING_MS).size).toBe(0);
+  });
+});
+
+describe("when the connection goes just as it is pressed", () => {
+  it("makes no task, and leaves the one a teammate made meanwhile on the shape", async () => {
+    const portal = fakePortal(), h = fakeCollabHost(memberOf("member"), { request: portal.request });
+    const open = () => createCollabRoom<LinkValue>(h.host, "canvas-tasks", { validate: linkProblem, presenceMs: 0 });
+    const mine = await open(), theirs: LinkValue = { kind: "task", shape: S, title: "Fix login", name: "Ben", state: "made", task: "tsk_ben" };
+    portal.up = false;
+    expect(await make({ room: mine as unknown as LinkRoom })).toMatchObject({ is: "refused" });
+    expect(create).not.toHaveBeenCalled();
+    portal.up = true;
+    portal.set(KEY, theirs);
+    mine.close();
+    // The next look at the room sends what still waited here.
+    const again = await open();
+    await new Promise((r) => setTimeout(r, 30));
+    expect(portal.entries[KEY]).toMatchObject({ value: theirs, by: "usr_other" });
+    again.close();
   });
 });

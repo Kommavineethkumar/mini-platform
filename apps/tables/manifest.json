@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.tables",
   "name": "Tables",
-  "version": "0.12.0",
+  "version": "0.17.0",
   "publisher": { "id": "mini", "name": "Mini" },
   "description": "Open Excel (.xlsx) and CSV files from your workspace as tables and ask them something in plain words: what was spent on each category, how many orders each month. Every figure is counted from the table, and pressing it shows the rows behind it. Find, sort, keep only some rows, change cells, rows and columns, and save back to the same file. Add columns from another table, or see what is new, gone and changed between two. Start a new table, paste one, or take one from a web page. In a team workspace, share a copy that several people edit at once.",
   "icon": "icon.svg",
@@ -58,8 +58,8 @@
     },
     {
       "id": "tables.launcher.open.v1",
-      "title": "Table files in the launcher",
-      "description": "The table files opened lately and the ones found in the workspace, as a screen of Mini's launcher, for the person only.",
+      "title": "Table files in the command bar",
+      "description": "The table files opened lately and the ones found in the workspace, as a screen of Mini's command bar, for the person only.",
       "input": { "type": "object", "properties": {} },
       "output": { "type": "object", "properties": { "screen": { "type": "string" } }, "required": ["screen"] },
       "sideEffect": "none",
@@ -67,8 +67,8 @@
     },
     {
       "id": "tables.launcher.find.v1",
-      "title": "Find a table in the launcher",
-      "description": "The table files opened lately, by name, for Mini's launcher and for the person only.",
+      "title": "Find a table in the command bar",
+      "description": "The table files opened lately, by name, for Mini's command bar and for the person only.",
       "input": { "type": "object", "properties": { "query": { "type": "string" } } },
       "output": { "type": "object", "properties": { "screen": { "type": "string" } }, "required": ["screen"] },
       "sideEffect": "none",
@@ -177,7 +177,7 @@
         },
         "required": ["name", "columns"]
       },
-      "output": { "type": "object", "properties": { "path": { "type": "string", "description": "Where the table is, or nothing when it could not be made" }, "words": { "type": "string" } }, "required": ["path"] },
+      "output": { "type": "object", "properties": { "path": { "type": "string", "description": "Where the table is, or nothing when it could not be made" }, "why": { "type": "string", "description": "Why it could not be made, as one word. noFolder: the workspace has no folder yet" }, "words": { "type": "string" } }, "required": ["path"] },
       "sideEffect": "local",
       "preview": { "kind": "text", "template": "Makes an empty table called {name} in the workspace folder" },
       "handler": "worker"
@@ -187,8 +187,117 @@
       "title": "Tables a log can go into",
       "description": "The names of the CSV tables in the workspace, newest first, for the list a person chooses a log's table from. Nothing that is in a file is answered. Agents cannot use it.",
       "input": { "type": "object", "properties": {} },
-      "output": { "type": "object", "properties": { "files": { "type": "array", "items": { "type": "object" } } }, "required": ["files"] },
+      "output": { "type": "object", "properties": { "files": { "type": "array", "items": { "type": "object" } }, "why": { "type": "string", "description": "noFolder: the workspace has no folder, so there are none" } }, "required": ["files"] },
       "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "tables.linked.items.v1",
+      "title": "Name team tables for a link",
+      "description": "For links between items of different apps: what the tables with these keys are called, or which ones a few words find, among those the team shares here. Never a file of the person's own, a column or a cell. Only Mini's own linking asks this, for the person: an assistant gets an empty list, which does not mean that there are none.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "keys": {
+            "type": "array",
+            "maxItems": 100,
+            "items": {
+              "type": "string",
+              "maxLength": 120
+            },
+            "description": "The items to name, by their keys. One that is gone, or that the caller may not see, is left out of the answer."
+          },
+          "query": {
+            "type": "string",
+            "maxLength": 200,
+            "description": "In place of keys: words of the item's name."
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 20,
+            "description": "With query: the most to answer. 8 when left out."
+          },
+          "unattended": {
+            "type": "boolean",
+            "description": "Filled in by the Agent for a run that nobody is in. Leave it out."
+          }
+        },
+        "additionalProperties": false
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "kind": {
+                  "type": "string"
+                },
+                "detail": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "key",
+                "title",
+                "kind"
+              ]
+            }
+          }
+        },
+        "required": [
+          "items"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "tables.page.start.v1",
+      "title": "Make a table that follows a web page",
+      "description": "Makes a CSV table with a web page's table in it, in the workspace folder, that can be brought up to date from the page later, for a page the person set up. A name that is taken is never written over. Agents cannot use it.",
+      "input": { "type": "object", "properties": { "id": { "type": "string", "description": "The caller's own name for the link" }, "url": { "type": "string", "description": "The page's address" }, "title": { "type": "string", "description": "What the page is called" }, "name": { "type": "string", "description": "What the table is called on the page, and the file after it" }, "when": { "type": "string", "description": "When the page was read, like 2026-12-24 16:58, on the person's clock" }, "table": { "type": "object", "description": "The page's table: columns (names), rows (lists of cells, in the order of columns), header (false when the page gave the columns no names) and part (true when the page had more rows than are here)", "properties": { "columns": { "type": "array", "items": { "type": "string" }, "minItems": 1, "maxItems": 60 }, "header": { "type": "boolean" }, "rows": { "type": "array", "items": { "type": "array", "items": { "type": "string" } }, "maxItems": 2000 }, "part": { "type": "boolean" } }, "required": ["columns", "rows"] }, "take": { "type": "array", "items": { "type": "integer" }, "description": "Which of its columns, by place. All when left out" }, "expectedWorkspace": { "type": "string", "description": "Reject the write if the active workspace has changed" } }, "required": ["id", "url", "title", "name", "when", "table"] },
+      "output": { "type": "object", "properties": { "path": { "type": "string", "description": "Where the table is, or nothing when it could not be made" }, "key": { "type": "array", "items": { "type": "string" }, "description": "The columns that tell its rows apart" }, "why": { "type": "string" }, "words": { "type": "string" } }, "required": ["path"] },
+      "sideEffect": "local",
+      "preview": { "kind": "text", "template": "Makes a table called {name} that follows {url}" },
+      "handler": "worker"
+    },
+    {
+      "id": "tables.page.update.v1",
+      "title": "Bring a page's table up to date",
+      "description": "Puts what changed in a web page's table into the CSV file that follows it, for a page the person set up. Cells the person changed, their own columns and their own rows stay. When the page is not laid out as before nothing is written and the answer says why. Agents cannot use it.",
+      "input": { "type": "object", "properties": { "id": { "type": "string", "description": "The caller's own name for the link" }, "when": { "type": "string", "description": "When the page was read, like 2026-12-24 16:58, on the person's clock" }, "table": { "type": "object", "description": "The page's table: columns (names), rows (lists of cells, in the order of columns), header (false when the page gave the columns no names) and part (true when the page had more rows than are here)", "properties": { "columns": { "type": "array", "items": { "type": "string" }, "minItems": 1, "maxItems": 60 }, "header": { "type": "boolean" }, "rows": { "type": "array", "items": { "type": "array", "items": { "type": "string" } }, "maxItems": 2000 }, "part": { "type": "boolean" } }, "required": ["columns", "rows"] }, "anyway": { "type": "boolean", "description": "The person saw why it was paused and wants the page as it is now" }, "expectedWorkspace": { "type": "string", "description": "Reject the write if the active workspace has changed" } }, "required": ["id"] },
+      "output": { "type": "object", "properties": { "path": { "type": "string" }, "at": { "type": "string" }, "changed": { "type": "number", "description": "Rows with cells the page changed" }, "added": { "type": "number" }, "gone": { "type": "number", "description": "Rows no longer on the page. They stay in the file" }, "back": { "type": "number" }, "kept": { "type": "number", "description": "Cells the page changed that stay as the person wrote them" }, "why": { "type": "string", "description": "Why the file is not up to date, as one word" }, "words": { "type": "string", "description": "The same in a sentence for the person" }, "wait": { "type": "boolean", "description": "true when it goes on by itself" }, "anyway": { "type": "boolean", "description": "true when the person can say that the page is right as it is now" }, "since": { "type": "string" } }, "required": ["path"] },
+      "sideEffect": "local",
+      "preview": { "kind": "text", "template": "Puts what changed on the page into its table; what you wrote stays" },
+      "handler": "worker"
+    },
+    {
+      "id": "tables.page.state.v1",
+      "title": "How a page's table stands",
+      "description": "When a table that follows a web page was last brought up to date, and why it is paused if it is. Nothing that is in the file is answered. Agents cannot use it.",
+      "input": { "type": "object", "properties": { "id": { "type": "string", "description": "The caller's own name for the link" } }, "required": ["id"] },
+      "output": { "type": "object", "properties": { "link": { "description": "path, at, changedAt, said, key and held {why, words, wait, anyway}, or null" } } },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "tables.page.stop.v1",
+      "title": "Stop following a page",
+      "description": "A table that follows a web page stays as it is from now on. Its file is not changed. Agents cannot use it.",
+      "input": { "type": "object", "properties": { "id": { "type": "string", "description": "The caller's own name for the link" }, "back": { "type": "boolean", "description": "Follow the page again: undo of this action" }, "expectedWorkspace": { "type": "string", "description": "Reject the write if the active workspace has changed" } }, "required": ["id"] },
+      "output": { "type": "object", "properties": { "done": { "type": "boolean" } }, "required": ["done"] },
+      "sideEffect": "local",
+      "preview": { "kind": "text", "template": "Stops bringing the table up to date; the file stays" },
       "handler": "worker"
     },
     {
@@ -266,12 +375,13 @@
     },
     { "intent": "open.table", "title": "Open in Tables", "view": "main" }
   ],
+  "provides": [{ "id": "linked.items", "version": "1.0.0" }],
   "settings": [
     {
       "key": "askModel",
       "type": "boolean",
       "title": "Use my model when a question is not clear",
-      "description": "Tables reads the questions you type here on this device. When it is not sure what one means, the question goes to the model you chose in Settings › Models, with the column names, how far numbers and dates run, and a few values that come up often, but never your rows. The model only works out the question: the figures are always counted from the table.",
+      "description": "Tables reads the questions you type here on this device. When it is not sure what one means, the question goes to the model you chose in Settings › Agent › Models, with the column names, how far numbers and dates run, and a few values that come up often, but never your rows. The model only works out the question: the figures are always counted from the table.",
       "default": true
     },
     {

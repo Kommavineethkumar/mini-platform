@@ -112,6 +112,59 @@ it("starts each close-out from its own hour, never from what was written for the
   expect(store.get("capital.hours.Two")).toMatchObject({ status: "planned" });
 });
 
+it("keeps a half-written close-out while another hour or section is looked at, until it is saved or cancelled", async () => {
+  keep("One"); keep("Two", { startTime: "09:00" });
+  await open();
+  const activity = () => host.querySelector<HTMLInputElement>("#close-activity")?.value, notes = () => host.querySelector<HTMLTextAreaElement>(".close-form textarea")?.value;
+  await press("Close out One");
+  await type("#close-activity", "Half of it"); await type(".close-form textarea", "The rest needs Priya");
+  await press("Backlog");
+  expect(activity()).toBeUndefined();
+  await press("Today");
+  expect([activity(), notes()]).toEqual(["Half of it", "The rest needs Priya"]);
+  await press("Close out Two");
+  expect([activity(), notes()]).toEqual(["Two", ""]);
+  await press("Close out One");
+  expect([activity(), notes()]).toEqual(["Half of it", "The rest needs Priya"]);
+  await act(async () => { document.querySelector("#close-activity")?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); }); await settle();
+  expect(activity()).toBeUndefined();
+  await press("Close out One");
+  expect(notes()).toBe("The rest needs Priya");
+  await submit("Save close-out");
+  expect(store.get("capital.hours.One")).toMatchObject({ status: "completed", actualActivity: "Half of it", notes: "The rest needs Priya" });
+  await press("Change One");
+  expect(notes()).toBe("The rest needs Priya");
+  await type(".close-form textarea", "Never mind");
+  await press("Cancel");
+  await press("Change One");
+  expect(notes()).toBe("The rest needs Priya");
+  // Nothing written: the form does not come back by itself.
+  await press("Backlog"); await press("Today");
+  expect(activity()).toBeUndefined();
+});
+
+it("puts right what was written when an hour was closed, on Today and in History, with Undo", async () => {
+  keep("One", { status: "completed", actualActivity: "Half a page", output: "A page", score: 2, focus: 4, energy: "High", interruptions: 1, notes: "Noisy" });
+  await open();
+  expect(host.querySelector("#close-activity")).toBeNull();
+  await press("Change One");
+  expect(host.querySelector("h2 + form.close-form")?.getAttribute("aria-label")).toBe("Change One");
+  expect([...host.querySelectorAll<HTMLInputElement>(".close-form :is(input:not([type=checkbox]), select, textarea)")].map(i => i.value)).toEqual(["Half a page", "A page", "2", "4", "High", "1", "", "Noisy"]);
+  await type('.close-form input[type="number"]', "5");
+  await submit("Save changes");
+  expect(store.get("capital.hours.One")).toMatchObject({ status: "completed", actualActivity: "Half a page", output: "A page", score: 5, focus: 4, energy: "High", interruptions: 1, notes: "Noisy" });
+  expect(plain(document.body.textContent)).toContain("Changed “One”");
+  expect(host.querySelector("#close-activity")).toBeNull();
+  await press("Undo");
+  expect(store.get("capital.hours.One")).toMatchObject({ score: 2 });
+  await press("History & backup");
+  await press("Change One");
+  await type("#close-activity", "A whole page");
+  await submit("Save changes");
+  expect(store.get("capital.hours.One")).toMatchObject({ actualActivity: "A whole page", score: 2 });
+  expect(host.querySelector("#close-activity")).toBeNull();
+});
+
 it("edits and deletes a backlog item, with Undo for both", async () => {
   await open();
   await press("Backlog");
@@ -321,4 +374,59 @@ it("moves what a press changed: the hour that goes, the close-out that comes, an
     expect(moved).toContain("left draft");
     expect(moved).toContain("review");
   } finally { delete proto.animate; at.mockRestore(); }
+});
+
+const titled = (label: string) => [...host.querySelectorAll("label")].find(l => l.textContent?.startsWith(label))?.querySelector("input") ?? host.querySelector<HTMLInputElement>('.plan-form input');
+const kept = () => [...store].filter(([k]) => k.startsWith("capital.backlog.")).map(([, v]) => v as { title: string; minutes: number });
+const typeIn = (el: HTMLInputElement | null | undefined, value: string) => act(async () => { if (!el) throw new Error("Missing field"); el.value = value; el.dispatchEvent(new Event("input", { bubbles: true })); });
+const minutes = () => host.querySelector<HTMLInputElement>('.plan-form input[type="number"]');
+
+it("lets the minutes be emptied and typed again, and asks for them when they are missing", async () => {
+  await open();
+  await press("Backlog");
+  await typeIn(titled("Title"), "Read the paper");
+  await typeIn(minutes(), "");
+  expect(minutes()?.value).toBe("");
+  await submit("Add to backlog");
+  expect(kept()).toEqual([]);
+  expect(host.textContent).toContain("Say how many minutes.");
+  expect(document.activeElement).toBe(minutes());
+  await typeIn(minutes(), "45");
+  expect(host.textContent).not.toContain("Say how many minutes.");
+  await submit("Add to backlog");
+  expect(kept()).toMatchObject([{ title: "Read the paper", minutes: 45 }]);
+  await press("More for Read the paper"); await press("Edit");
+  const edit = () => host.querySelector<HTMLInputElement>('article input[type="number"]');
+  await typeIn(edit(), "");
+  expect(edit()?.value).toBe("");
+  await submit("Save");
+  expect(host.querySelector("article")?.textContent).toContain("Say how many minutes.");
+  await typeIn(edit(), "30"); await submit("Save");
+  expect(kept()).toMatchObject([{ minutes: 30 }]);
+});
+
+it("says so when what was added is not in sight because of the search", async () => {
+  await open();
+  await press("Backlog");
+  await typeIn(titled("Title"), "Read the paper"); await submit("Add to backlog");
+  expect(document.body.textContent).not.toContain("hides it here");
+  await typeIn(host.querySelector<HTMLInputElement>('input[type="search"]'), "paper");
+  await typeIn(titled("Title"), "Call Priya"); await submit("Add to backlog");
+  expect(rows()).toEqual(["Read the paper"]);
+  expect(document.body.textContent).toContain("Added “Call Priya”. The search hides it here");
+  await typeIn(titled("Title"), "Paper clips"); await submit("Add to backlog");
+  expect(rows()).toHaveLength(2);
+});
+
+it("makes a change once when its button is pressed twice", async () => {
+  await open();
+  await press("Backlog");
+  await typeIn(titled("Title"), "Read the paper");
+  const form = named("Add to backlog")?.closest("form");
+  await act(async () => { for (let i = 0; i < 2; i++) form?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
+  await settle();
+  expect(kept()).toHaveLength(1);
+  // The same words later are another one.
+  await typeIn(titled("Title"), "Read the paper"); await submit("Add to backlog");
+  expect(kept()).toHaveLength(2);
 });

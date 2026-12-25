@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Field, KV, Section, TextArea } from "@mini/kit";
 import { toPortalError } from "../host";
-import { confirmDialog, Note } from "../kitx";
+import { confirmDialog, Failed, Note } from "../kitx";
 import * as api from "../portal";
 import { useSession } from "../session";
 import { fmtTime } from "../util";
@@ -286,7 +286,7 @@ function PrivateDrafts({ account, org, author }: { account: string; org: string;
     <Section title="Partner work-order drafts" sub="Review terms with your own Portal before sharing anything. Drafts are visible only to their author.">
       {unavailable ? <Note icon="info">This Portal version does not support partner work-order drafts yet.</Note> : <>
         {notice && <p role="status">{notice}</p>}
-        {problem && <p role="alert">{problem}</p>}
+        <Failed error={problem} />
         {loading && <p role="status">Loading private drafts…</p>}
         {page && <>
           <Field label="Partner address" value={terms.recipient} hint="For example: user:name@partner.example" disabled={busy || !!pending} onInput={v => change("recipient", v)} />
@@ -363,7 +363,7 @@ function PrivateDrafts({ account, org, author }: { account: string; org: string;
         {delivery && <p role="status">Proposal: {deliveryLabel(delivery.delivery)}. {validWithdrawal(delivery.withdrawal) ? "Withdrawn." : delivery.accepted ? "Accepted." : "Not accepted."}</p>}
       </>}
       {historyUnavailable && <Note icon="info">This Portal version does not support partner proposal history.</Note>}
-      {historyProblem && <p role="alert">{historyProblem.message}</p>}
+      {historyProblem && <Failed error={historyProblem.message} />}
       {!historyUnavailable && (historyProblem || !history && !page && !loading) &&
         <Button disabled={busy} onClick={() => void act(() => refreshHistory(historyProblem?.before, true))}>
           {historyProblem ? "Retry proposal history" : "Check proposal history"}

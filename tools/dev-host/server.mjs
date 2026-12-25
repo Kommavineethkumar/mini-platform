@@ -445,7 +445,7 @@ export async function startDevHost({ folder = arg("app"), noWorkspace = false, p
       }
       const file = join(app.dir, "worker.js");
       let mod = workerCache.get(file);
-      if (!mod) workerCache.set(file, (mod = await import(`${pathToFileURL(file).href}?v=${statSync(file).mtimeMs}`)));
+      if (!mod) { mod = await import(`${pathToFileURL(file).href}?v=${statSync(file).mtimeMs}`); workerCache.set(file, mod); }
       const ctx = { actor, context: { workspace: "local:dev" }, task: body.task, settings: { ...Object.fromEntries((app.manifest.settings ?? []).map((d) => [d.key, d.default])), ...settings.get(appId) }, cap: async (c, o, a) => { within(needs, c); return cap(app, c, o, a ?? {}); }, invoke: async (action, input) => {
         within(needs, "actions.invoke");
         const [status, out] = await invoke({ kind: "app", appId }, { action, input });

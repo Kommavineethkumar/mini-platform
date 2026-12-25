@@ -571,7 +571,7 @@ pub(crate) async fn release_gate(
     };
     if let Some(v) = via {
         if crate::release::mode(s, v) == "deny" {
-            return Err(ApiError(MiniError::new(ErrorCode::DeniedByRule, "Mini does not hand your private content to this channel (Settings, Privacy and data).").with_detail(json!({ "via": v }))));
+            return Err(ApiError(MiniError::new(ErrorCode::DeniedByRule, "Mini does not hand your private content to this channel (Settings › Privacy and security › Privacy and data).").with_detail(json!({ "via": v }))));
         }
         let wait = b["waitMs"].as_u64().unwrap_or(10 * 60 * 1000);
         let hash = crate::dispatch::input_hash(&bind);

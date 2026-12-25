@@ -50,6 +50,8 @@ function add(v: unknown): AddRef | undefined {
   if (isObj(v.input)) out.input = v.input;
   // The field for a day read out of the words, never the one the words go to.
   if (typeof v.day === "string" && v.day && v.day.length <= 60 && v.day !== field) out.day = v.day;
+  // The same for a time with its repeat, and for a length: one of the three.
+  else for (const k of ["when", "minutes"] as const) { const f = v[k]; if (typeof f === "string" && f && f.length <= 60 && f !== field) { out[k] = f; break; } }
   return out;
 }
 
@@ -72,7 +74,8 @@ function days(v: unknown): WidgetDays | undefined {
   const text = str(v.text, 120), from = str(v.from, 10), today = fin(v.today);
   const marks = Array.isArray(v.marks) && v.marks.length <= 14 && v.marks.every((m) => (DAY_MARKS as readonly unknown[]).includes(m)) ? (v.marks as WidgetDayMark[]) : undefined;
   const bars = !marks && Array.isArray(v.bars) && v.bars.length <= 31 && v.bars.every((n) => fin(n) !== undefined) ? (v.bars as number[]) : undefined;
-  return text && from && (marks || bars) ? { text, from, ...(marks ? { marks } : { bars }), ...(today !== undefined ? { today } : {}) } : undefined;
+  const values = bars && Array.isArray(v.values) && v.values.length === bars.length && v.values.every((s) => typeof s === "string") ? (v.values as string[]).map((s) => s.slice(0, 40)) : undefined;
+  return text && from && (marks || bars) ? { text, from, ...(marks ? { marks } : { bars }), ...(values ? { values } : {}), ...(today !== undefined ? { today } : {}) } : undefined;
 }
 
 function item(v: unknown): WidgetItem | null {
@@ -87,6 +90,8 @@ function item(v: unknown): WidgetItem | null {
   const badge = str(v.badge, 40); if (badge) it.badge = badge;
   const time = fin(v.time); if (time !== undefined) it.time = time;
   if (typeof v.clock === "string" && v.clock && v.clock.length <= 64) it.clock = v.clock;
+  // When it comes, or since when it runs: the kit keeps the badge from the clock.
+  for (const k of ["endsAt", "since"] as const) { const t = fin(v[k]); if (t !== undefined && t > 0) it[k] = t; }
   if (typeof v.tint === "string" && (TINTS as string[]).includes(v.tint)) it.tint = v.tint as Tint;
   const o = open(v.open); if (o) it.open = o;
   const a = action(v.action); if (a) it.action = a;
@@ -185,7 +190,7 @@ export function normalizeWidgetData(raw: unknown): WidgetData {
     }
     case "markdown": {
       const md = str(raw.markdown, LIMITS.md);
-      if (!md || !md.trim()) return { ...emptyData("Nothing to show."), ...(d.title ? { title: d.title } : {}) };
+      if (!md?.trim()) return { ...emptyData("Nothing to show."), ...(d.title ? { title: d.title } : {}) };
       d.markdown = md;
       break;
     }

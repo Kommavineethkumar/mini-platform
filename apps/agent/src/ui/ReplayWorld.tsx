@@ -133,7 +133,7 @@ function DiskNow({ label, id, readNow, scope }: { label: string; id: string; rea
           title="Read this file from disk now and compare it with how the runs left it. Nothing is written.">
           {busy ? "Reading…" : disk ? "Read it again" : "Read the file now"}
         </Button>
-        {!busy && differs && disk!.diff && (
+        {!busy && differs && disk.diff && (
           <Button size="sm" kind="ghost" expanded={diffOpen} describedBy={`${id}-l`} onClick={() => setOpenResult(diffOpen ? undefined : disk)}>
             {diffOpen ? "Hide the difference on disk" : "Show the difference on disk"}
           </Button>

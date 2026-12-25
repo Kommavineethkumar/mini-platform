@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CURRENCIES, guessCurrency } from "../src/currencies";
+import { CURRENCIES, guessCurrency } from "@mini/types/currencies";
 import { addDays, addMonths, aheadText, dateText, daysBetween, isDay, monthText } from "../src/days";
 import { insuranceList } from "../src/insurance";
 import { fromDecimal, plainMoney, readPrice, toDecimal, toKept } from "../src/money";
@@ -197,7 +197,7 @@ describe("coming up", () => {
       thing("In 60", { warrantyUntil: addDays(TODAY, 60) }), thing("In 61", { warrantyUntil: addDays(TODAY, 61) }), thing("In 14", { returnUntil: addDays(TODAY, 14) }), thing("In 15", { returnUntil: addDays(TODAY, 15) }),
       thing("Today", { returnUntil: TODAY }), thing("Over", { returnUntil: addDays(TODAY, -1), warrantyUntil: addDays(TODAY, -1) }), { ...thing("Sold", { warrantyUntil: TODAY }), gone: TODAY },
       lend(thing("Late"), { to: "Ana", since: "2026-12-01", back: "2026-12-20" }, false, TODAY), lend(thing("Later"), { to: "Ana", back: "2026-12-25" }, false, TODAY),
-    )).toEqual(["Late: Due back from Ana on 20 Dec", "Today: Return by today", "In 14: Return by 7 Jan", "In 60: Warranty ends 22 Feb"]);
+    )).toEqual(["Late: Was due back from Ana on 20 Dec", "Today: Return by today", "In 14: Return by 7 Jan", "In 60: Warranty ends 22 Feb"]);
   });
   it("can say two things about one thing", () => {
     expect(texts(thing("Boots", { returnUntil: "2026-12-30", warrantyUntil: "2027-01-30" }))).toEqual(["Boots: Return by 30 Dec", "Boots: Warranty ends 30 Jan"]);

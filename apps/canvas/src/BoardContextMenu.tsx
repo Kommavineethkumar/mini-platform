@@ -30,6 +30,10 @@ export interface ContextRow {
   part?: MorePart;
   /** An open lock beside the words. */
   unlocks?: boolean;
+  /** Said before the words where they cannot be seen: "Move to". */
+  before?: string;
+  /** A few muted words after them. */
+  sub?: string;
   /** It may wait behind "Less used…" when there are too many: it has a key, or is on the toolbar too. The lowest number goes first. */
   seldom?: number;
   /** The row opens these in place of the menu's own, rather than doing anything itself. */
@@ -59,6 +63,10 @@ export interface ContextActs {
   reshape(kind: ReshapeKind): void;
   /** Draw the words of the selected shapes at this size. */
   textSize(size: SizeChoice): void;
+  /** Keep how the one selected shape looks: its colours, its line, the size of its words. */
+  copyLook?(): void;
+  /** Give the selection the look that was copied; absent, none was. */
+  pasteLook?: (() => void) | undefined;
   /** Put the label of the one selected line back in its middle. */
   centreLabel(): void;
   /** Put a sticky note or a text box where the menu was opened, open for typing. */
@@ -104,9 +112,10 @@ export interface ContextMenu { groups: ContextRow[][]; more: ContextRow[] }
  * view-only board, whose short menu has no "More…". `dates` (TimelinePanels.tsx) are a timeline's own: its days, and the date of a thing on it.
  * `stand` (FrameState.tsx) says where a frame stands, and is not on a view-only board.
  */
-export function selectionRows(o: { doc: Doc; order: readonly ShapeId[]; selection: readonly ShapeId[]; readOnly: boolean; inList?: boolean; task?: ContextRow | null; time?: ContextRow | null; stand?: ContextRow | null; dates?: readonly ContextRow[]; /** "Save as a team layout…" (KeptLayouts.tsx), not on a view-only board. */ keep?: ContextRow | null; /** "Open in Board" on a card of another app's thing (useThings.tsx): in the place of Edit text, as its words are its app's. */ open?: ContextRow | null; /** How many shapes a tidy up would move. */ loose?: number }, a: ContextActs): ContextMenu {
+export function selectionRows(o: { doc: Doc; order: readonly ShapeId[]; selection: readonly ShapeId[]; readOnly: boolean; inList?: boolean; task?: ContextRow | null; time?: ContextRow | null; stand?: ContextRow | null; dates?: readonly ContextRow[]; /** "Save as a team layout…" (KeptLayouts.tsx), not on a view-only board. */ keep?: ContextRow | null; /** "Open in Board" on a card of another app's thing (useThings.tsx): in the place of Edit text, as its words are its app's. */ open?: ContextRow | null; /** What else that card can do: "Move to…", "Show more". Copy link gives its place to a second one, as it does to a task. */ card?: readonly ContextRow[]; /** How many shapes a tidy up would move. */ loose?: number }, a: ContextActs): ContextMenu {
   const only = o.selection.length === 1 ? o.selection[0] : undefined, frame = only !== undefined && o.doc.get(only)?.kind === "frame";
   const copy: ContextRow = { label: "Copy", icon: "copy", keys: "Mod+C", run: a.copy };
+  const cards = o.card ?? [], ten = !!o.task || cards.length > 1;
   const link: ContextRow = { label: frame ? "Copy link to this frame" : "Copy link to selection", icon: "link", seldom: 5, run: a.copyLink };
   const task: ContextRow[] = a.addToTask ? [{ label: ADD_WORK_LABEL, icon: ADD_WORK_ICON, run: a.addToTask }] : [];
   const zoom: ContextRow = { label: "Zoom to selection", icon: "eye", keys: "Shift+2", seldom: 1, run: a.zoomToSelection };
@@ -121,7 +130,7 @@ export function selectionRows(o: { doc: Doc; order: readonly ShapeId[]; selectio
   const made = o.task ? [o.task] : [];
   const time = o.time ? [o.time] : [];
   const stand = o.stand ? [o.stand] : [];
-  const opens = o.open ? [o.open] : [];
+  const opens = [...(o.open ? [o.open] : []), ...cards];
   if (o.readOnly) return { groups: [opens, [...made, ...time], [copy, link, ...task], [...same, zoom]], more: [] };
   const around: ContextRow[] = o.selection.some((id) => isBox(o.doc.get(id))) ? [{ label: "Put in a new frame", icon: "plus", keys: "Mod+G", seldom: 4, run: a.frame }] : [];
   const off: ContextRow[] = frame ? [{ label: "Remove frame, keep shapes", icon: "minus", run: a.unframe }] : [];
@@ -132,6 +141,10 @@ export function selectionRows(o: { doc: Doc; order: readonly ShapeId[]; selectio
   }] : [];
   const worded = sizableIn(o.doc, o.selection), size = sizeNow(o.doc, worded);
   const sizes: ContextRow[] = worded.length ? [{ label: "Text size…", run: () => {}, choices: TEXT_SIZES.map(([s, label]) => ({ label, now: s === size, run: () => a.textSize(s) })) }] : [];
+  const looks: ContextRow[] = [
+    ...(a.copyLook && only !== undefined && isKnown(o.doc.get(only)) ? [{ label: "Copy look", keys: "Mod+Alt+C", seldom: 3.5, run: a.copyLook }] : []),
+    ...(a.pasteLook ? [{ label: "Paste look", keys: "Mod+Alt+V", run: a.pasteLook }] : []),
+  ];
   const middle: ContextRow[] = labelOff(o.doc, o.selection) ? [{ label: "Put label in the middle", run: a.centreLabel }] : [];
   const steps: ContextRow[] = [
     { label: "Bring forward", keys: "Shift+]", seldom: 3, run: () => a.order("forward") },
@@ -149,11 +162,11 @@ export function selectionRows(o: { doc: Doc; order: readonly ShapeId[]; selectio
   const tidy: ContextRow[] = (o.loose ?? 0) > 1 ? [{ label: frame ? "Tidy up this frame" : "Tidy up", icon: "grid", keys: TIDY_UP_KEY, seldom: 7, run: a.tidyUp }] : [];
   return { more: atMostTen([
     ...under("Arrange", ...steps, ...(frame ? tidy : []), ...around, ...off),
-    ...under("Change", ...middle, ...change, ...sizes, ...flags),
+    ...under("Change", ...middle, ...change, ...sizes, ...looks, ...flags),
     ...under("Find", ...same, zoom),
-    ...under("Share and plan", ...stand, ...(o.task ? [link] : []), ...task, ...(o.keep ? [{ ...o.keep, ...(frame ? {} : { seldom: 1.5 }) }] : []), ...time, ...(o.dates ?? [])),
+    ...under("Share and plan", ...stand, ...(ten ? [link] : []), ...task, ...(o.keep ? [{ ...o.keep, ...(frame ? {} : { seldom: 2.6 }) }] : []), ...time, ...(o.dates ?? [])),
   ]), groups: [
-    opens.length ? opens : only !== undefined && isKnown(o.doc.get(only)) ? [{ label: editLabel(o.doc, only), icon: "edit", run: () => a.edit(only) }] : tidy,
+    opens.length ? opens : only !== undefined && isKnown(o.doc.get(only)) ? [{ label: editLabel(o.doc, only), icon: "edit", ...(o.inList ? {} : { keys: "Enter" }), run: () => a.edit(only) }] : tidy,
     [
       { label: "Cut", keys: "Mod+X", run: a.cut },
       copy,
@@ -164,7 +177,7 @@ export function selectionRows(o: { doc: Doc; order: readonly ShapeId[]; selectio
       { label: "Bring to front", icon: "up", keys: "]", run: () => a.order("front") },
       { label: "Send to back", icon: "down", keys: "[", run: () => a.order("back") },
     ],
-    o.task ? made : [link],
+    o.task ? made : ten ? [] : [link],
     [{ label: "Delete", icon: "trash", keys: "Delete", danger: true, run: a.remove }],
   ] };
 }
@@ -217,11 +230,20 @@ export function BoardContextMenu({ x, y, label, menu, onClose }: { x: number; y:
   // Once the menu has closed and the board has its focus back, so a row that opens a field keeps the focus there.
   const press = (row: ContextRow) => { onClose(); void Promise.resolve().then(row.run); };
   const item = (row: ContextRow) => (
-    <MenuItem key={row.label} icon={row.icon} shortcut={row.keys && hintText(row.keys)} danger={row.danger} check={row.now} onClick={() => { if (row.choices) setOpened(row); else press(row); }}>
-      {row.unlocks ? <span class="shape-pick"><OpenLock />{row.label}</span> : row.shape ? <span class="shape-pick"><ToolIcon tool={row.shape} />{row.label}</span> : row.label}
+    <MenuItem key={row.label} icon={row.icon} shortcut={row.keys && hintText(row.keys)} danger={row.danger} check={row.now} sub={row.sub} onClick={() => { if (row.choices) setOpened(row); else press(row); }}>
+      {row.unlocks ? <span class="shape-pick"><OpenLock />{row.label}</span> : row.shape ? <span class="shape-pick"><ToolIcon tool={row.shape} />{row.label}</span> : <>{row.before && <span class="sr-only">{row.before} </span>}{row.label}</>}
     </MenuItem>
   );
-  if (choices) return <Popover x={x} y={y} width={240} onClose={onClose} label={label}>{back(opened.label, () => setOpened(null))}{choices.map(item)}</Popover>;
+  if (choices) {
+    // What is being chosen, in the words of the row that opened it.
+    const what = opened.label.replace(/…$/, "");
+    return (
+      <Popover x={x} y={y} width={240} onClose={onClose} label={label}>
+        {back(opened.label, () => setOpened(null))}
+        <div role="group" aria-label={what}><div class="sec" aria-hidden="true">{what}</div>{choices.map(item)}</div>
+      </Popover>
+    );
+  }
   if (showAll) {
     const parts = [...new Set(menu.more.flatMap((r) => r.part ?? []))], rest = menu.more.filter((r) => !r.part);
     return (

@@ -200,7 +200,7 @@ export function routeAct(env: RouteEnv, op: string, key: string, action?: string
     if (a.proactive) {
       // A redacted card, or any card while Mini is locked, has inactive buttons (the same function that drew them says so).
       const shown = forAudience(a, ctx) as (LiveActivity & { interactive?: boolean }) | null;
-      if (!shown || shown.interactive !== true) return "ignored";
+      if (shown?.interactive !== true) return "ignored";
       // The manifest named an action of the app: it runs as the person, so the usual approvals and rules apply.
       if (def.action && env.invoke) { runButton(env, a, { ...def, action: def.action }); return "ok"; }
     } else if (def.action) {

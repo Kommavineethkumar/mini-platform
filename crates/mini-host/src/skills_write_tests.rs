@@ -55,7 +55,7 @@ fn install(fx: &Fx, id: &str, source: &str, granted: bool, skills: Option<&str>)
     let app = InstalledApp {
         id: id.into(),
         version: "1.0.0".into(),
-        manifest,
+        manifest: manifest.into(),
         scope: Scope { kind: ScopeKind::User, id: None },
         enabled: true,
         required: false,
@@ -395,7 +395,7 @@ async fn check_refused_when_not_granted() {
 async fn check_refused_when_not_declared() {
     let fx = fixture();
     let mut app = install(&fx, AGENT, "local", true, None);
-    app.manifest.capabilities.clear();
+    std::sync::Arc::make_mut(&mut app.manifest).capabilities.clear();
     fx.host.state.store.app_upsert(&app).unwrap();
     let e = call_as(&fx, window(AGENT), AGENT, here(), "check", json!({})).await.unwrap_err();
     assert_eq!(e.code, ErrorCode::CapabilityNotDeclared);

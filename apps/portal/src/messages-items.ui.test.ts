@@ -12,7 +12,7 @@ const me = "user:amy" as Address;
 const CANVAS = "dev.mini.canvas", NOTES = "dev.mini.notes";
 const world = vi.hoisted(() => ({
   convs: [] as { id: string }[], names: {} as Record<string, unknown>, apps: [] as unknown, opened: [] as unknown[], created: [] as unknown[], reads: [] as unknown[],
-  narrow: false, body: "", shelf: {} as Record<string, unknown>, shelfReads: 0,
+  narrow: false, body: "", linked: {} as Record<string, { from: string; body: string }>, asked: [] as unknown[][], hear: [] as ((e: unknown) => void)[], shelf: {} as Record<string, unknown>, shelfReads: 0,
 }));
 
 vi.mock("./portal", async (orig) => ({
@@ -20,6 +20,12 @@ vi.mock("./portal", async (orig) => ({
   people: async () => [{ userId: "amy", name: "Amy" }, { userId: "bea", name: "Bea Lund" }],
   orgFederation: async () => ({ portal: { enabled: false }, policy: { enabled: false, allow: [] } }),
   discussedItems: async (...a: unknown[]) => { world.reads.push(a); return { head: 1, entries: world.names }; },
+  messageById: async (...a: unknown[]) => {
+    world.asked.push(a);
+    const m = world.linked[String(a[3])];
+    if (!m) throw { code: "not_found", status: 404, message: "Not found." };
+    return { id: a[3], conversation: a[2], seq: 4, mentions: [], hops: 0, at: 4, ...m };
+  },
   shelvedItems: async () => { world.shelfReads++; return { head: 1, entries: world.shelf }; },
 }));
 vi.mock("./host", async (orig) => {
@@ -37,7 +43,7 @@ vi.mock("./host", async (orig) => {
   return {
     ...(await orig<typeof import("./host")>()),
     appsAt: async () => { if (world.apps instanceof Error) throw world.apps; return world.apps; },
-    mini: { messages, context: { account: "acct", org: "org1", workspace: "acct/ws1" }, on: () => () => {}, shared: { openItem: (o: unknown) => { world.opened.push(o); return true; } } },
+    mini: { messages, context: { account: "acct", org: "org1", workspace: "acct/ws1" }, on: (n: string, f: (e: unknown) => void) => { if (n === "portal.event") world.hear.push(f); return () => { world.hear = world.hear.filter((x) => x !== f); }; }, shared: { openItem: (o: unknown) => { world.opened.push(o); return true; } } },
   };
 });
 
@@ -53,7 +59,7 @@ const root = document.createElement("div");
 beforeEach(async () => {
   (await import("./fold")).forgetFolds();
   world.opened = []; world.created = []; world.reads = [];
-  world.body = "What about the date?"; world.shelf = {}; world.shelfReads = 0;
+  world.body = "What about the date?"; world.shelf = {}; world.shelfReads = 0; world.linked = {}; world.asked = []; world.hear = [];
   world.apps = [{ id: CANVAS, name: "Canvas", enabled: true }, { id: NOTES, name: "Notes", enabled: true }];
   world.names = { ...entry(CANVAS, "launch", "Launch plan"), ...entry(NOTES, "n1", "Meeting notes") };
   world.convs = [
@@ -201,6 +207,44 @@ describe("a link to an item in a message", () => {
     expect(world.shelfReads).toBe(1);
     await press(chips()[0]);
     expect(world.opened).toEqual([{ app: CANVAS, key: "launch", context: { account: "acct", org: "org1", workspace: "acct/ws1" } }]);
+  });
+
+  it("leaves a web address in the words one can press, without the sentence around it", async () => {
+    await read(`Both are at https://example.com/headlines. See ${to("launch")}`);
+    const links = [...(body()?.querySelectorAll("a") ?? [])];
+    expect(links.map((a) => [a.textContent, a.getAttribute("href"), a.target, a.rel])).toEqual([["https://example.com/headlines", "https://example.com/headlines", "_blank", "noopener noreferrer"]]);
+    expect(body()?.textContent).toBe("Both are at https://example.com/headlines. See Launch plan · Canvas");
+  });
+
+  it("to a message says who wrote it and what it says, for a reader who may read it, and follows a correction", async () => {
+    const link = to("message%3Ac7%2Fm9", "&ws=ws1", "dev.mini.portal"), hidden = to("message%3Ac8%2Fm1", "&ws=ws1", "dev.mini.portal");
+    world.linked = { m9: { from: "user:bea", body: "The hall is free\non Monday." } };
+    await read(`See ${link} and ${hidden}`);
+    expect(chips().map((b) => b.textContent)).toEqual(["Bea Lund The hall is free on Monday.", "A message in Portal"]);
+    expect(chips().map((b) => b.getAttribute("aria-label"))).toEqual(["Open the message from Bea Lund: The hall is free on Monday.", "Open a message in Portal"]);
+    expect(world.asked).toEqual([["acct", "org1", "c7", "m9"], ["acct", "org1", "c8", "m1"]]);
+    await press(chips()[0]);
+    expect(world.opened).toEqual([{ app: "dev.mini.portal", key: "message:c7/m9", context: { account: "acct", org: "org1", workspace: "acct/ws1" } }]);
+
+    const changed = async (message: string) => { await act(async () => { for (const f of world.hear) f({ action: "message.changed", account: "acct", orgId: "acct/org1", targetId: "c7", detail: { message, seq: 4 } }); }); await settle(); };
+    world.linked = { m9: { from: "user:bea", body: "The hall is free on Tuesday." } };
+    await changed("m2");
+    expect(chips()[0]?.textContent).toContain("Monday");
+    await changed("m9");
+    expect(chips()[0]?.textContent).toBe("Bea Lund The hall is free on Tuesday.");
+    world.linked = { m9: { from: "user:bea", body: "This message was taken back." } };
+    await changed("m9");
+    expect(chips()[0]?.textContent).toBe("Bea Lund This message was taken back.");
+    // Nobody may read it any more: nothing of it stays.
+    world.linked = {};
+    await changed("m9");
+    expect(chips()[0]?.textContent).toBe("A message in Portal");
+  });
+
+  it("to a message in a workspace the reader is not in asks for nothing", async () => {
+    await read(to("message%3Ac7%2Fm9", "&ws=ws9", "dev.mini.portal"));
+    expect(chips()[0]?.textContent).toBe("A message in Portal");
+    expect(world.asked).toEqual([]);
   });
 
   it("opens in the project it names, where the reader sees that project", async () => {

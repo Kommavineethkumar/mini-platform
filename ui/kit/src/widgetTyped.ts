@@ -17,9 +17,10 @@ export function typedDay(words: string, now = Date.now()): TypedDay | null {
   order ??= dateOrder();
   const d = dayInLine(words, { now, order });
   if (!d) return null;
-  const at = new Date(d.day);
-  return { title: d.title, day: `${at.getFullYear()}-${two(at.getMonth() + 1)}-${two(at.getDate())}` };
+  return { title: d.title, day: dayOfTime(d.day) };
 }
+/** The day a moment is on here, `YYYY-MM-DD`. */
+export const dayOfTime = (t: number): string => { const at = new Date(t); return `${at.getFullYear()}-${two(at.getMonth() + 1)}-${two(at.getDate())}`; };
 
 const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"], MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 /** "Fri 25 Dec", as a row's own menu says a day; with the year when it is more than half a year away. */

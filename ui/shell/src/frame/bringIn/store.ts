@@ -87,7 +87,8 @@ const MORE: ReadonlySet<FileKind> = new Set(["table", "text", "code", "other", "
 async function look(r: Row): Promise<void> {
   const { wordsFor } = await import("./places");
   const found = r.file ? await lookAt(r.file) : { kind: "folder" as const }, words = wordsFor(found);
-  const things = r.inside || (r.file && MORE.has(found.kind)) ? await lookInside(r, found.kind, words).catch(() => null) : null;
+  // Kindle and EndNote write some files in a two-byte encoding: named by what is in them, they are read all the same.
+  const things = r.inside || (r.file && (MORE.has(found.kind) || ("encoding" in found && found.encoding))) ? await lookInside(r, found.kind, words).catch(() => null) : null;
   // Left out, or put away, while it was looked at.
   if (!rows.peek().some((x) => x.id === r.id)) return;
   if (things) rows.value = rows.peek().flatMap((x) => (x.id === r.id ? things : [x]));
@@ -97,7 +98,7 @@ async function look(r: Row): Promise<void> {
 
 /** What a file, a ZIP or a folder holds, a row for each thing, or null when there is no more to say than its own kind. */
 async function lookInside(r: Row, kind: FileKind, alone: FileWords): Promise<Row[] | null> {
-  const [{ lookAt: lookThrough }, { leftWords, wordsForThing, worthBringing }] = await Promise.all([import("@mini/bring/look"), import("./things")]);
+  const [{ lookAt: lookThrough }, { leftWords, wordsForThing, worthBringing }, { NOTES_TOGETHER, HIGHLIGHTS_TOGETHER, REFERENCES_TOGETHER }] = await Promise.all([import("@mini/bring/look"), import("./things"), import("@mini/bring/kinds")]);
   const files = r.inside ? await r.inside() : r.file ? [{ file: r.file, path: r.file.name }] : [];
   const gone = () => !rows.peek().some((x) => x.id === r.id);
   const { things, left } = await lookThrough(files, { stopped: gone });
@@ -106,18 +107,20 @@ async function lookInside(r: Row, kind: FileKind, alone: FileWords): Promise<Row
   if (r.file && things.length === 1 && only) {
     const words = wordsForThing(only, alone);
     // A list of passwords that Vault cannot read goes nowhere, whatever else its columns look like. A plain text is a note already.
-    if ((kind === "passwordsOther" && !only.kind.secret && words?.places.length) || (kind === "text" && only.kind.to[0] === "notes")) return null;
+    if ((kind === "passwordsOther" && !only.kind.secret && words?.places.length) || (kind === "text" && only.kind.together === NOTES_TOGETHER)) return null;
+    if (kind === "broken" && only.kind.together !== HIGHLIGHTS_TOGETHER && only.kind.together !== REFERENCES_TOGETHER) return null;
     // The same row, so that nothing jumps: it is the same file, better known.
     return words && [row(only, words, { id: r.id, name: r.name, file: r.file, ...(only.kind.secret ? { found: { kind: "passwords" } } : {}) })];
   }
+  if (kind === "broken") return null;
   const [why] = left;
   if (r.file && !things.length && why && alone.places.length) return [{ ...r, found: { kind }, words: { icon: "warn", what: why.why.replace(/\.$/, ""), places: alone.places }, state: "ready" }];
   const known = things.map((t) => ({ t, words: wordsForThing(t) }));
   if (!known.some((k) => k.words?.places.length) || (r.inside && !worthBringing(things))) return null;
   const out = known.map(({ t, words }) => row(t, words ?? leftWords(t)));
-  // A folder can always be a workspace instead.
-  const [first] = out;
-  if (r.inside && !r.pile && first?.words) first.words = { ...first.words, places: [...first.words.places, { ...WORKSPACE, instead: "Make the folder a workspace" }] };
+  // A folder can be a workspace instead: said on the first row that stands for the folder. One file in it goes to its own app and says so.
+  const first = r.inside && !r.pile ? out[known.findIndex(({ t, words }) => t.count > 1 && words?.places.length)] : undefined;
+  if (first?.words) first.words = { ...first.words, places: [...first.words.places, { ...WORKSPACE, instead: "Make the folder a workspace" }] };
   return [...out, ...left.map((l): Row => ({ id: ++seq, name: l.name, words: { icon: "warn", what: l.why, places: [] }, pick: 0, state: "ready" }))];
 }
 const WORKSPACE: Place = { id: "workspace", will: "A folder becomes a workspace: you type where it is, and Files, Editor and Terminal start there.", verb: "Make a workspace" };

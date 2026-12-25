@@ -6,6 +6,7 @@ import { useRef, useState } from "preact/hooks";
 import { Button, MenuItem, useKeepFocus, useListMotion } from "@mini/kit";
 import { awayFor, awayWords, changeWords, dayIn, dayText, thenWords, untilWords, type AwayNow, type AwaySpan, type Covered, type Duty, type Person, type Turn } from "../core/duties";
 import { canHelp, coveredAhead, coveredWords, daysWords, gapIn, gapWords, helperFor, type Gap } from "../core/dutyAway";
+import type { Handed } from "../core/handedOver";
 import type { Duties } from "../dutiesState";
 import { modal } from "./ctx";
 import { useWanted } from "./goto";
@@ -126,7 +127,24 @@ function LineMenu({ team, d, me, now, gone, gaps, can }: { team: Duties; d: Duty
   );
 }
 
+const HANDED_SHOWN = 3;
 /** Who says that they are away today. It names nobody else, so it never says that the others are here. */
 export function AwayLine({ away }: { away: readonly AwayNow[] }) {
   return <p class="du-away" dir="auto"><span class="du-name">Away:</span> {awayWords(away)}</p>;
+}
+
+/** What those who are away handed over, and who has it: a line each, which leads to Check-ins. */
+export function HandedLines({ handed, onOpen }: { handed: readonly Handed[]; onOpen: () => void }) {
+  return (
+    <ul class="wu-lines du-handed" aria-label="Their work while they are away">
+      {handed.slice(0, HANDED_SHOWN).map((h) => (
+        <li key={h.name}>
+          <button type="button" class="wu-line" title="Open Check-ins" onClick={onOpen}>
+            <span class="wu-line-t" dir="auto"><span class="du-name">{h.yours ? "Your work:" : `${h.name}’s work:`}</span> {h.words}</span>
+          </button>
+        </li>
+      ))}
+      {handed.length > HANDED_SHOWN && <li><button type="button" class="wu-line tt-quiet" onClick={onOpen}>{`${handed.length - HANDED_SHOWN} more in Check-ins`}</button></li>}
+    </ul>
+  );
 }

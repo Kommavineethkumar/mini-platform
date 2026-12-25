@@ -456,3 +456,32 @@ fn nothing_but_a_page_can_be_changed_and_a_page_keeps_every_rule_for_sharing() {
     let (from, to) = (short["snapshot"]["createdAt"].as_i64().unwrap(), short["snapshot"]["expiresAt"].as_i64().unwrap());
     assert_eq!(to - from, 4 * 24 * 3600 * 1000);
 }
+
+#[test]
+fn a_link_ends_with_the_project_or_workspace_it_was_shared_from() {
+    let p = start();
+    let c = crew(&p);
+    let (org, eng) = (&c.w.org, &c.w.eng);
+    let share = |title: &str, project: Option<&str>, ws: Option<&str>| {
+        let b = json!({"title": title, "kind": "report", "content": "Numbers", "visibility": "link", "projectId": project, "workspaceId": ws});
+        token_of(&p.ok(p.post(&snaps(org), &c.w.op, b)))
+    };
+    let other = p.ok(p.post(&format!("/workspaces/{eng}/projects"), &c.w.op, json!({"name": "Billing"})))["project"]["id"].as_str().unwrap().to_string();
+    let (of_project, of_other) = (share("One", Some(&c.w.project), None), share("Two", Some(&other), None));
+    let (of_ws, of_support, of_org) = (share("Three", None, Some(eng)), share("Four", None, Some(&c.w.support)), share("Five", None, None));
+    let opens = |t: &str| p.call("GET", &format!("/snapshots/{t}"), None, None).0;
+    assert_eq!([&of_project, &of_other, &of_ws, &of_support, &of_org].map(|t| opens(t)), [200; 5]);
+
+    p.ok(p.delete(&format!("/projects/{}", c.w.project), &c.w.op));
+    assert_eq!([&of_project, &of_other, &of_ws, &of_support, &of_org].map(|t| opens(t)), [404, 200, 200, 200, 200]);
+    p.ok(p.delete(&format!("/workspaces/{eng}"), &c.w.op));
+    assert_eq!([&of_project, &of_other, &of_ws, &of_support, &of_org].map(|t| opens(t)), [404, 404, 404, 200, 200]);
+
+    // they are ended for good, not only unreachable
+    let state = p.portal.as_ref().unwrap().state().clone();
+    let id = org.clone();
+    let rows = p.rt.block_on(state.store.read(move |tx| tx.snapshots_for_org(&id))).unwrap();
+    let mut ended: Vec<&str> = rows.iter().filter(|s| s.revoked_at.is_some()).map(|s| s.title.as_str()).collect();
+    ended.sort();
+    assert_eq!(ended, ["One", "Three", "Two"]);
+}

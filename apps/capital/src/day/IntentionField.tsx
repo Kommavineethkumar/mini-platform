@@ -39,8 +39,8 @@ export function IntentionField({ value, onInput, tasks, today }: { value: string
       onInput={(e) => { const words = e.currentTarget.value; onInput(words); show(words); }}
       onFocus={() => { if (!value) show(""); }} onBlur={() => show(null)} onKeyDown={onKeyDown}/></label>
     {open && <div class="intent-tasks">
-      <p class="intent-tasks-h" aria-hidden="true">Your open tasks on Board</p>
-      <div id={LIST} role="listbox" aria-label="Your open tasks on Board">
+      <p class="intent-tasks-h" aria-hidden="true">Your open tasks in Board</p>
+      <div id={LIST} role="listbox" aria-label="Your open tasks in Board">
         {options.map((task, i) => <div key={task.title} class="intent-task" id={`${LIST}-${i}`} role="option" tabIndex={-1} aria-selected={i === at}
           onMouseDown={(e) => { e.preventDefault(); if (e.button === 0) pick(task); }}>
           <span class="intent-task-t">{task.title}</span>{task.due && <span class="intent-task-d">{dueWords(task.due, today)}</span>}

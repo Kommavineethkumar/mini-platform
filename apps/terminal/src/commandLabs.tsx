@@ -9,6 +9,7 @@ import { asSteps, type CmdEntry } from "./cmdLog";
 import { copyToClipboard, type LiveSession } from "./live";
 import type { Site } from "./localSite";
 import { LocalSiteButton } from "./localSiteButton";
+import { commandAndOutput } from "./copyBlock";
 import { lineCount } from "./paste";
 import { SNIPPET_MAX_CHARS, SNIPPETS_MAX, type Snippet } from "./profiles";
 import { maskedText } from "./secretCover";
@@ -235,6 +236,12 @@ function CommandsPane(p: PaneProps & { onFilter: ((e: CmdEntry) => void) | undef
     const n = lineCount(out.text);
     void copy(out.text, `Copied ${n} ${n === 1 ? "line" : "lines"}${out.cut ? ". The rest had scrolled out of the terminal" : ""}`);
   };
+  const copyBoth = (e: CmdEntry) => {
+    const out = p.read()?.output(e) ?? null;
+    if (out === null || e.command === null) { mini.ui.toast(scrolledAway); return; }
+    const { text, said } = commandAndOutput(e.command, out);
+    void copy(text, said);
+  };
   const toPrompt = async (e: CmdEntry) => {
     const pane = session();
     if (!pane || e.command === null || !(await putAtPrompt(pane, e.command, d().broadcasting(), terminal)) || session() !== pane) return;
@@ -250,7 +257,7 @@ function CommandsPane(p: PaneProps & { onFilter: ((e: CmdEntry) => void) | undef
   };
   return (
     <Panel cover={s?.covering ? maskedText : undefined} entries={log?.log.entries ?? []} shell={heard ? "ready" : d().settings().shellIntegration ? "silent" : "off"} over={p.over} focus={opening}
-      onGo={go} onCopyCommand={(e) => void copy(e.command ?? "", "Copied")} onCopyOutput={copyOutput} onPutAtPrompt={(e) => void toPrompt(e)}
+      onGo={go} onCopyCommand={(e) => void copy(e.command ?? "", "Copied")} onCopyOutput={copyOutput} onCopyBoth={copyBoth} onPutAtPrompt={(e) => void toPrompt(e)}
       {...(p.onShare ? { onShare: p.onShare } : {})}
       {...(p.onFilter ? { onFilterOutput: (e: CmdEntry) => { if (p.over) p.close(); p.onFilter?.(e); } } : {})}
       onSaveSnippet={saveSnippet} onCopySteps={(c) => void copy(asSteps(c), `Copied ${c.length} ${c.length === 1 ? "step" : "steps"}`)} onClose={p.close} />

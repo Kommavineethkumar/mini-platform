@@ -12,7 +12,7 @@ try {
     // The timeline's row; the intention is also offered again as a chip above the form.
     await frame.locator("article", {hasText:"Write a plan"}).waitFor();
     await frame.getByRole("button", {name:"Close out Write a plan"}).click();
-    await frame.getByLabel("Actual activity").fill("Wrote a plan");
+    await frame.getByLabel("What happened").fill("Wrote a plan");
     await frame.getByRole("button", {name:"Save close-out"}).click();
     await frame.getByText("completed", {exact:false}).first().waitFor();
   });
@@ -49,13 +49,13 @@ try {
   });
   await check("selects the handed-off hour on initial and repeated opens", async () => {
     const target = await t.open("dev.mini.capital", {w:320, params:{closeHourId:"imported"}});
-    await target.frame.getByLabel("Actual activity").waitFor();
+    await target.frame.getByLabel("What happened").waitFor();
     await target.frame.getByRole("button",{name:"Backlog",exact:true}).click();
     await target.page.evaluate(()=>window.__shell.send({type:"command",name:"view.params",args:{closeHourId:"imported",params:{closeHourId:"imported"}}}));
-    await target.frame.getByLabel("Actual activity").waitFor();
-    await target.frame.getByLabel("Actual activity").fill("Closed from Focus");
+    await target.frame.getByLabel("What happened").waitFor();
+    await target.frame.getByLabel("What happened").fill("Closed from Focus");
     await target.frame.getByRole("button",{name:"Save close-out"}).click();
-    await target.frame.getByLabel("Actual activity").waitFor({state:"hidden"});
+    await target.frame.getByLabel("What happened").waitFor({state:"hidden"});
     const downloadPromise=target.page.waitForEvent("download");
     await target.frame.getByRole("button",{name:"History & backup"}).click();
     await target.frame.getByRole("button",{name:"Export JSON"}).click();

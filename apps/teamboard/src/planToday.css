@@ -1,5 +1,7 @@
 /* Plan today (Labs): the view over the board (PlanToday.tsx) and the one line above it (useToday.tsx). */
 .pt { container-type: inline-size; }
+/* The day and the board are said whole, on a second line where one is too short. */
+.pt .tb-lab-where { white-space: normal; overflow-wrap: anywhere; }
 .pt .mini-disc-head { margin-left: calc(-1 * var(--sp-25)); }
 .pt .mini-disc-body { padding: var(--sp-1) 0 0; }
 .pt-sides { display: none; flex: none; padding: 0 var(--sp-3) var(--sp-2); }
@@ -69,6 +71,8 @@
   .pt-body { grid-template-columns: minmax(0, 1fr); }
   .pt-today { border-left: 0; background: transparent; }
   .pt-choose, .pt-today { padding: var(--sp-3) var(--sp-3) var(--sp-6); }
+  /* The words share a narrow row with their buttons, so they get more lines before they end in dots. */
+  .pt-t { -webkit-line-clamp: 4; }
   .pt-body[data-side="choose"] > .pt-today, .pt-body[data-side="today"] > .pt-choose { display: none; }
 }
 @media (forced-colors: active) {

@@ -24,7 +24,7 @@ describe("the conversation", () => {
   it("opens on one question with examples, and an empty card", () => {
     const t = startTalk(current);
     expect(t.lines).toHaveLength(1);
-    expect(t.lines[0]!.who).toBe("builder");
+    expect(t.lines[0].who).toBe("builder");
     expect(question(t)!.step).toBe("what");
     expect(question(t)!.offers.length).toBeGreaterThan(0);
     expect(rows(t).every((r) => !r.filled)).toBe(true);
@@ -67,9 +67,9 @@ describe("the conversation", () => {
     expect(t.plan!.blueprint).toBe("watch");
     expect(steps(t)).toContain("hosts");
     t = answer(t, t.plan!.name);
-    t = answer(t, question(t)!.offers[0]!.value);
+    t = answer(t, question(t)!.offers[0].value);
     expect(nextStep(t)).toBe("hosts");
-    expect(question(t)!.offers[0]!.value).toBe("status.example.com");
+    expect(question(t)!.offers[0].value).toBe("status.example.com");
     t = answer(t, "https://api.acme.io/health, javascript:alert(1), status.acme.io");
     expect(t.plan!.hosts).toEqual(["api.acme.io", "status.acme.io"]);
     const d = draftFrom(t)!;

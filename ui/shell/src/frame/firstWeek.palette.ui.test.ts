@@ -55,7 +55,7 @@ it("shows nothing when the host reports a model already connected", async () => 
   expect(group()).toBeNull();
 });
 
-it("opens Settings › Models when the step is chosen", async () => {
+it("opens Settings › Agent › Models when the step is chosen", async () => {
   act(() => render(h(Palette, {}), root));
   await flush();
   const step = [...(group() as HTMLElement).querySelectorAll<HTMLElement>(".pal-item")].find((r) => r.textContent?.includes("Connect a model"));

@@ -115,7 +115,7 @@ describe("boardOf", () => {
 
   it("keeps a card of another kind in the first lane", () => {
     const b = boardOf([card("a", { lane: "ideas" })], "review", "u1");
-    expect(b.lanes[0]!.cards.map((c) => c.id)).toEqual(["a"]);
+    expect(b.lanes[0].cards.map((c) => c.id)).toEqual(["a"]);
     expect(laneOf(card("a").value as Card, "review")).toBe(LANES.review[0]);
     expect(laneOf(card("a", { lane: "change" }).value as Card, "review").title).toBe("To change");
   });
@@ -123,16 +123,16 @@ describe("boardOf", () => {
   it("counts a person once per card and knows my vote", () => {
     const twice: Entry<Item> = { id: "dup", value: { t: "vote", card: "a", by: nova, at: T0 + 9 } };
     const b = boardOf([card("a"), card("b"), vote("a", nova, T0 + 2), vote("a", rico, T0 + 1), twice, vote("gone", rico)], "brainstorm", "u2");
-    const a = b.lanes[0]!.cards[0]!;
+    const a = b.lanes[0].cards[0];
     expect([a.votes, a.mine, a.voters]).toEqual([2, true, ["Rico", "Nova"]]);
-    expect(b.lanes[0]!.cards[1]).toMatchObject({ votes: 0, mine: false });
+    expect(b.lanes[0].cards[1]).toMatchObject({ votes: 0, mine: false });
     expect(b.votes).toBe(2);
   });
 
   it("goes by votes when asked, written order breaking ties", () => {
     const entries = [card("a", { at: T0 + 1 }), card("b", { at: T0 + 2 }), card("c", { at: T0 + 3 }), vote("c", rico), vote("c", nova), vote("b", rico)];
-    expect(boardOf(entries, "brainstorm", "u1", true).lanes[0]!.cards.map((c) => c.id)).toEqual(["c", "b", "a"]);
-    expect(boardOf(entries, "brainstorm", "u1").lanes[0]!.cards.map((c) => c.id)).toEqual(["a", "b", "c"]);
+    expect(boardOf(entries, "brainstorm", "u1", true).lanes[0].cards.map((c) => c.id)).toEqual(["c", "b", "a"]);
+    expect(boardOf(entries, "brainstorm", "u1").lanes[0].cards.map((c) => c.id)).toEqual(["a", "b", "c"]);
   });
 
   it("skips entries that are not ours", () => {
@@ -147,9 +147,9 @@ describe("keepViews", () => {
     const before = keepViews(null, boardOf(base(), "brainstorm", "u1"));
     const after = keepViews(before, boardOf([...base(), vote("b", nova)], "brainstorm", "u1"));
     expect(after).not.toBe(before);
-    expect(after.lanes[0]!.cards[0]).toBe(before.lanes[0]!.cards[0]);
-    expect(after.lanes[0]!.cards[1]).not.toBe(before.lanes[0]!.cards[1]);
-    expect(after.lanes[0]!.cards[1]).toMatchObject({ id: "b", votes: 1 });
+    expect(after.lanes[0].cards[0]).toBe(before.lanes[0].cards[0]);
+    expect(after.lanes[0].cards[1]).not.toBe(before.lanes[0].cards[1]);
+    expect(after.lanes[0].cards[1]).toMatchObject({ id: "b", votes: 1 });
     expect(after.lanes[1]).toBe(before.lanes[1]);
     expect(after.lanes[2]).toBe(before.lanes[2]);
     expect(after.votes).toBe(1);
@@ -163,16 +163,16 @@ describe("keepViews", () => {
   it("sees a card value changed in place as changed", () => {
     const entries = base();
     const before = keepViews(null, boardOf(entries, "brainstorm", "u1"));
-    (entries[0]!.value as Card).text = "Rewritten";
+    (entries[0].value as Card).text = "Rewritten";
     const after = keepViews(before, boardOf([...entries], "brainstorm", "u1"));
-    expect(after.lanes[0]!.cards[0]!.card.text).toBe("Rewritten");
-    expect(after.lanes[0]!.cards[0]).not.toBe(before.lanes[0]!.cards[0]);
+    expect(after.lanes[0].cards[0].card.text).toBe("Rewritten");
+    expect(after.lanes[0].cards[0]).not.toBe(before.lanes[0].cards[0]);
   });
 
   it("lays the cards out again for another kind of session", () => {
     const before = keepViews(null, boardOf(base(), "brainstorm", "u1"));
     const after = keepViews(before, boardOf(base(), "review", "u1"));
-    expect(after.lanes[0]!.lane).toBe(LANES.review[0]);
+    expect(after.lanes[0].lane).toBe(LANES.review[0]);
     expect(after.lanes[0]).not.toBe(before.lanes[0]);
   });
 });

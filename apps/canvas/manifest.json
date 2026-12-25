@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.canvas",
   "name": "Canvas",
-  "version": "0.29.0",
+  "version": "0.34.2",
   "publisher": { "id": "mini", "name": "Mini" },
   "description": "A shared board for sketching with your team: rectangles, ellipses, text and frames, with everyone's cursors, selections and drags live. In a personal workspace it stays on this device.",
   "icon": "icon.svg",
@@ -22,17 +22,17 @@
     { "id": "storage.kv", "reason": "Keep your canvas, and the changes you make offline, on this device" },
     { "id": "collab.messages", "reason": "Chat with the people on a shared canvas and mention them" },
     { "id": "portal.api", "reason": "Publish a workshop's decision and its follow-up tasks to your team's Teamboard, and list the people of this workspace or project so you can ask one of them to look at a comment and see who changed the board" },
-    { "id": "actions.invoke", "reason": "Make a note of the canvas in Notes when you press Make the note. Make a task on your team's Board from a sticky, a shape or a frame when you ask for it, list the people you can give it to, and show everyone on the canvas where those tasks, the ones a shape was added to and a workshop's follow-ups stand. Labs, off unless you turn them on: Cards from your other apps (list your tasks, notes, events and files so you can put them on a board, and read the ones that are on it again to show how they are now; only a card's title is kept on the board, and how a thing is now never goes to the Agent), Boards as notes, tables and files (keep a frame or a board as a note in Notes, or through Files as a table, a picture or slides in your workspace, when you ask for it; read that note or file again to say what changed, a table's text through the Editor where Files is older; and change it when you bring both up to date; list or search your notes and table files when you choose Lay out a note or table, and read the one you pick), Tag a bot on the board (list your bots and ask the one you tag in a comment to answer in its thread), Review round (ask Mini's agent, in read and plan mode, to draw a frame's next version from its comments), and Comments to the Agent (read how the Agent's run for a comment you sent is going, and its answer). Also the live board: when someone edits a task the Agent has drawn on the team board, tell the Agent of the edit, and pass on what you type, drop or choose for it on a chat's own board, pause and stop included. And Time on the board (ask Schedule for open times, add an Only me event for a shape when you choose a time, take it back on Undo, read when the shapes you planned are planned, read when the team's events made from shapes are, and read when the meetings that have a frame on the canvas are)" },
-    { "id": "model", "reason": "Labs, off unless you turn it on: Describe a diagram (your description, or the labels of the shapes you selected, goes to the model you chose in Settings › Models, which writes the diagram), and Talk to the board (what you type there, with the words of your notes, goes to the same model, which answers and may move, reword or add notes)" },
-    { "id": "shell.views", "reason": "Open Builder or Creative when you choose Make an app from this or Start a session about this, with the words of the shapes you selected, and open the session or app a board came from, or a task made from the canvas on the Board, or a meeting that has a frame there in Schedule. Open the task, note, event or file a card on your board stands for, in its own app. Open the page, PDF, note or chat a shape came from, and open Notes or the Agent with the words you chose when you press Write up as a note or Ask the Agent about this. Open Board when you choose Add to a task, with a title and a link back to the board. Open Schedule on the day of a time you set aside for a shape, or its form to pick one or to make an event for everyone from a shape. Also hand your canvas comments to the Agent (Labs: Comments to the Agent)" },
+    { "id": "actions.invoke", "reason": "Make a note of the canvas in Notes when you press Make the note. Make a task on your team's Board from a sticky, a shape or a frame when you ask for it, list the people you can give it to, give a task nobody has to the person you pick in What came of this board, and show everyone on the canvas where those tasks, the ones a shape was added to and a workshop's follow-ups stand. Labs, off unless you turn them on: Cards from your other apps (list your tasks, notes, events and files so you can put them on a board, and read the ones that are on it again to show how they are now; when you make a card larger, also what is inside: a note's words, the first rows of a table, a picture, the start of a text file, a task's notes, who is invited to an event; and move a task to another column of its Board when you choose one on its card. Only a card's title is kept on the board: the rest stays in memory while the card is there, and never goes to the Agent), Boards as notes, tables and files (keep a frame or a board as a note in Notes, or through Files as a table, a picture or slides in your workspace, when you ask for it; read that note or file again to say what changed, a table's text through the Editor where Files is older; and change it when you bring both up to date; list or search your notes and table files when you choose Lay out a note or table, and read the one you pick), Tag a bot on the board (list your bots and ask the one you tag in a comment to answer in its thread), Review round (ask Mini's agent, in read and plan mode, to draw a frame's next version from its comments), and Comments to the Agent (read how the Agent's run for a comment you sent is going, and its answer). Also the live board: when someone edits a task the Agent has drawn on the team board, tell the Agent of the edit, and pass on what you type, drop or choose for it on a chat's own board, pause and stop included. And Time on the board (ask Schedule for open times, add an Only me event for a shape when you choose a time, take it back on Undo, read when the shapes you planned are planned, read when the team's events made from shapes are, and read when the meetings that have a frame on the canvas are). And code you put here from the Editor: ask the Editor whether it still reads so, and how the files of a map stand now when you press See what changed" },
+    { "id": "model", "reason": "Labs, off unless you turn it on: Describe a diagram (your description, or the labels of the shapes you selected, goes to the model you chose in Settings › Agent › Models, which writes the diagram), and Talk to the board (what you type there, with the words of your notes, goes to the same model, which answers and may move, reword or add notes)" },
+    { "id": "shell.views", "reason": "Open Builder or Creative when you choose Make an app from this or Start a session about this, with the words of the shapes you selected, and open the session or app a board came from, or a task made from the canvas on the Board, or a meeting that has a frame there in Schedule. Open the task, note, event, file or other thing a card on your board stands for, in its own app. Open the page, PDF, note or chat a shape came from, and open Notes or the Agent with the words you chose when you press Write up as a note or Ask the Agent about this. Open Board when you choose Add to a task, with a title and a link back to the board. Open Schedule on the day of a time you set aside for a shape, or its form to pick one or to make an event for everyone from a shape. Also hand your canvas comments to the Agent (Labs: Comments to the Agent)" },
     { "id": "shell.sidebar", "create": "New board", "reason": "Show your boards in Mini's sidebar, so you can go from one to another" }
   ],
   "launcher": { "search": { "action": "canvas.launcher.boards.v1" } },
   "actions": [
     {
       "id": "canvas.launcher.boards.v1",
-      "title": "Find a board in the launcher",
-      "description": "How Mini's launcher finds a board the person made by its name. Names only, nothing that is on a board.",
+      "title": "Find a board in the command bar",
+      "description": "How Mini's command bar finds a board the person made by its name. Names only, nothing that is on a board.",
       "input": { "type": "object", "properties": { "query": { "type": "string" } } },
       "output": { "type": "object", "properties": { "screen": { "type": "string" } }, "required": ["screen"] },
       "sideEffect": "none",
@@ -53,6 +53,37 @@
       "description": "Which of your boards name a web page, for the Browser's count of what links to the page in front. Answers only the Browser acting for you; everyone else hears nothing.",
       "input": { "type": "object", "properties": {}, "additionalProperties": false },
       "output": { "type": "object", "properties": { "items": { "type": "array", "items": { "type": "object" } }, "more": { "type": "boolean" } }, "required": ["items"] },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "canvas.linked.items.v1",
+      "title": "Name boards for a link",
+      "description": "For links between items of different apps: what the boards with these keys are called, or which boards a few words find. Never what is on one. Only Mini's own linking asks this, for the person; an assistant gets none.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "keys": { "type": "array", "maxItems": 100, "items": { "type": "string", "maxLength": 120 }, "description": "The items to name, by their keys. One that is gone, or that the caller may not see, is left out of the answer." },
+          "query": { "type": "string", "maxLength": 200, "description": "In place of keys: words of the item's name." },
+          "limit": { "type": "integer", "minimum": 1, "maximum": 20, "description": "With query: the most to answer. 8 when left out." },
+          "unattended": { "type": "boolean", "description": "Filled in by the Agent for a run that nobody is in. Leave it out." }
+        },
+        "additionalProperties": false
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": { "key": { "type": "string" }, "title": { "type": "string" }, "kind": { "type": "string" }, "detail": { "type": "string" } },
+              "required": ["key", "title", "kind"]
+            }
+          }
+        },
+        "required": ["items"]
+      },
       "sideEffect": "none",
       "handler": "worker"
     },
@@ -182,7 +213,7 @@
     {
       "id": "canvas.kit.save.v1",
       "title": "Keep a board kit",
-      "description": "Keeps a board kit on this device: a team's own colors, words for the kinds of card, objects and scenes to start from. One with the same id is replaced. A kit with mistakes in it is not kept, and the answer names each one.",
+      "description": "Keeps a board kit on this device: a team's own colours, words for the kinds of card, objects and scenes to start from. One with the same id is replaced. A kit with mistakes in it is not kept, and the answer names each one.",
       "input": { "type": "object", "properties": { "kit": { "type": "object", "description": "The kit: v (1), id and name, and any of colors, words, objects and scenes." }, "use": { "type": "boolean", "description": "true: draw boards with it from now on." } }, "required": ["kit"] },
       "output": { "type": "object", "properties": { "saved": { "type": "boolean" }, "id": { "type": "string", "maxLength": 64 }, "problems": { "type": "array", "items": { "type": "string" } } }, "required": ["saved"] },
       "sideEffect": "local",
@@ -677,154 +708,154 @@
       "key": "labsTagBots",
       "type": "boolean",
       "title": "Labs: Tag a bot on the board",
-      "description": "Add your own bots to a board and tag one with @ in a frame comment; it reads the thread and the frame and answers there for everyone. Off by default; also in Settings › Labs.",
+      "description": "Add your own bots to a board and tag one with @ in a frame comment; it reads the thread and the frame and answers there for everyone. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsAnnotate",
       "type": "boolean",
       "title": "Labs: Comments to the Agent",
-      "description": "Comment on a shape and send it to the Agent with a picture of that part of the board; the answer comes back to a pin on the shape. Queued comments and answers stay on this device. Off by default; also in Settings › Labs.",
+      "description": "Comment on a shape and send it to the Agent with a picture of that part of the board; the answer comes back to a pin on the shape. Queued comments and answers stay on this device. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsReviewRound",
       "type": "boolean",
       "title": "Labs: Inspect and comment on shapes",
-      "description": "Edit any shape in Inspect and pin comments to the exact shape they are about; everyone on the board sees them. Off by default; also in Settings › Labs. Was called Review round.",
+      "description": "Edit any shape in Inspect and pin comments to the exact shape they are about; everyone on the board sees them. Off by default; also in Settings › Advanced › Labs. Was called Review round.",
       "default": false
     },
     {
       "key": "labsDoorway",
       "type": "boolean",
       "title": "Labs: People arriving and leaving",
-      "description": "Teammates who join or leave the board step in and out with a ring in their colour, and what changed while you were away is told when you look again. Off by default; also in Settings › Labs. Was called Doorway.",
+      "description": "Teammates who join or leave the board step in and out with a ring in their colour, and what changed while you were away is told when you look again. Off by default; also in Settings › Advanced › Labs. Was called Doorway.",
       "default": false
     },
     {
       "key": "labsPour",
       "type": "boolean",
       "title": "Labs: Quick Add on a board",
-      "description": "A small Add pill rests at the top of the board and wakes as you near it (or press Alt+A). It opens a sheet of shapes to add, and the new shape pours out of the pill into the middle of the view. Drag shapes onto the pill to keep a copy in its pocket, and pour the copy back out later. Off by default; also in Settings › Labs.",
+      "description": "A small Add pill rests at the top of the board and wakes as you near it (or press Alt+A). It opens a sheet of shapes to add, and the new shape pours out of the pill into the middle of the view. Drag shapes onto the pill to keep a copy in its pocket, and pour the copy back out later. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsBorrow",
       "type": "boolean",
       "title": "Labs: Borrow a look",
-      "description": "With shapes selected, hold Alt (Option on a Mac) and point at another shape: the selection shows wearing that shape's look, and the shape lending it is ringed. Click to keep the look, or let go of Alt to leave things as they were. A box lends its fill and outline, a line its colour, route, arrowheads and dashes; between a box and a line only the colour carries. Copy look and Paste look in the command menu (Mod+Alt+C, Mod+Alt+V) carry a look to shapes far apart. Off by default; also in Settings › Labs.",
+      "description": "With shapes selected, hold Alt (Option on a Mac) and point at another shape: the selection shows wearing that shape's look, and the shape lending it is ringed. Click to keep the look, or let go of Alt to leave things as they were. A box lends its fill and outline, a line its colour, route, arrowheads and dashes; between a box and a line only the colour carries. Copy look and Paste look are there without this. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsCursorChat",
       "type": "boolean",
       "title": "Labs: Cursor chat",
-      "description": "On a shared board, press ' (the apostrophe key) or choose Say something to the board in the command menu to open a small bubble beside your pointer. Everyone on the board sees your words as you type them, in your colour, and the bubble follows your pointer. Enter leaves it up a few seconds and then lets it fade; Escape closes it at once. Mod+Enter turns the words into a sticky note where the bubble is. Nothing is kept: the words travel with your pointer and are gone when the bubble closes. Off by default; also in Settings › Labs.",
+      "description": "On a shared board, press ' (the apostrophe key) or choose Say something to the board in the command menu to open a small bubble beside your pointer. Everyone on the board sees your words as you type them, in your colour, and the bubble follows your pointer. Enter leaves it up a few seconds and then lets it fade; Escape closes it at once. Mod+Enter turns the words into a sticky note where the bubble is. Nothing is kept: the words travel with your pointer and are gone when the bubble closes. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsLaser",
       "type": "boolean",
       "title": "Labs: Laser",
-      "description": "Press K on the board, or choose Laser pointer in the command menu, and drag: a bright trail in your colour follows the pointer for everyone on the board and fades behind it within a second. It changes nothing, so it works on a board you can only read. Draw a loop round some shapes and they glow for everyone for a moment. Press K again, Escape or Stop to put it down. Nothing is kept. Off by default; also in Settings › Labs.",
+      "description": "Press K on the board, or choose Laser pointer in the command menu, and drag: a bright trail in your colour follows the pointer for everyone on the board and fades behind it within a second. It changes nothing, so it works on a board you can only read. Draw a loop round some shapes and they glow for everyone for a moment. Press K again, Escape or Stop to put it down. Nothing is kept. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsEdgeMarks",
       "type": "boolean",
       "title": "Labs: Edge marks",
-      "description": "When a teammate's pointer is somewhere on the board you can't see, a small round tab in their colour sits on the edge of your view with their initial and an arrow pointing their way. Press it and the view glides to them. A tab gently pulses while its person is pointing with the laser, saying something by their pointer or moving shapes. It reads presence you already get; nothing is kept. Off by default; also in Settings › Labs.",
+      "description": "When a teammate's pointer is somewhere on the board you can't see, a small round tab in their colour sits on the edge of your view with their initial and an arrow pointing their way. Press it and the view glides to them. A tab gently pulses while its person is pointing with the laser, saying something by their pointer or moving shapes. It reads presence you already get; nothing is kept. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsFollow",
       "type": "boolean",
       "title": "Labs: Follow along",
-      "description": "Ride along with a teammate on a shared board. After an Edge marks tab takes you to someone, a note offers Follow (Shift-press the tab to follow at once). Your view then moves with theirs, at their zoom, until you press, scroll or zoom the board or press a key; a thin ring in their colour runs round the board while you follow. While this is on, the middle of your view and your zoom go out with your presence so others can follow you. Nothing is kept. Off by default; also in Settings › Labs.",
+      "description": "Ride along with a teammate on a shared board. After an Edge marks tab takes you to someone, a note offers Follow (Shift-press the tab to follow at once). Your view then moves with theirs, at their zoom, until you press, scroll or zoom the board or press a key; a thin ring in their colour runs round the board while you follow. While this is on, the middle of your view and your zoom go out with your presence so others can follow you. Nothing is kept. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsSpotlight",
       "type": "boolean",
       "title": "Labs: Spotlight",
-      "description": "Ask everyone on a shared board to follow you, for a walkthrough or a review. Run Spotlight from the command menu: each person on the board sees a note in your colour and chooses Follow or Not now; nobody's view moves until they press Follow. Your note says how many people are following, and Stop ends it for everyone. Followers stop on their own by moving the board, as with Follow along. Nothing is kept. Off by default; also in Settings › Labs.",
+      "description": "Ask everyone on a shared board to follow you, for a walkthrough or a review. Run Spotlight from the command menu: each person on the board sees a note in your colour and chooses Follow or Not now; nobody's view moves until they press Follow. Your note says how many people are following, and Stop ends it for everyone. Followers stop on their own by moving the board, as with Follow along. Nothing is kept. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsRollCall",
       "type": "boolean",
       "title": "Labs: Roll call",
-      "description": "See who is on a shared board, what each person is doing and where. The faces at the top of the board become a button that opens a short list: each person's name, what they are doing (presenting, pointing with the laser, typing a note, editing, quiet) and the frame they are in, with Go to glide to them and, with Follow along on, Follow. Read from presence; nothing is kept. Off by default; also in Settings › Labs.",
+      "description": "See who is on a shared board, what each person is doing and where. The faces at the top of the board become a button that opens a short list: each person's name, what they are doing (presenting, pointing with the laser, typing a note, editing, quiet) and the frame they are in, with Go to glide to them and, with Follow along on, Follow. Read from presence; nothing is kept. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsFrameHop",
       "type": "boolean",
       "title": "Labs: Frame hop",
-      "description": "Put a shape in or out of a frame from the keyboard. Arrow keys only move a shape; with this on, when a nudge leaves the selection over another frame (or off its own), that frame is outlined and a note says Press Enter to put it in (or take it out), and Escape leaves it as is. The command menu also has Put selection in the frame under it and Take selection out of its frame. The shapes never move on the board. Off by default; also in Settings › Labs.",
+      "description": "Put a shape in or out of a frame from the keyboard. Arrow keys only move a shape; with this on, when a nudge leaves the selection over another frame (or off its own), that frame is outlined and a note says Press Enter to put it in (or take it out), and Escape leaves it as is. The command menu also has Put selection in the frame under it and Take selection out of its frame. The shapes never move on the board. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsMapFaces",
       "type": "boolean",
       "title": "Labs: People on the overview",
-      "description": "See where everyone is on the overview, the small map of the board in the corner. Each person shows as a dot in their colour, with a thin outline of roughly what they see when they share their view. Someone out of view brings the overview up; point at a dot for their name, click it to glide there. Read from presence; nothing is kept. Off by default; also in Settings › Labs.",
+      "description": "See where everyone is on the overview, the small map of the board in the corner. Each person shows as a dot in their colour, with a thin outline of roughly what they see when they share their view. Someone out of view brings the overview up; point at a dot for their name, click it to glide there. Read from presence; nothing is kept. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsCheer",
       "type": "boolean",
       "title": "Labs: Quick reactions",
-      "description": "Say yes, nice or look here without typing. On a shared board, press E (or React on the board in the command menu) and pick one of six reactions with a number key or a click; it rises from your pointer for everyone on the board and fades. Nothing is added to the board and nothing is kept. Off by default; also in Settings › Labs.",
+      "description": "Say yes, nice or look here without typing. On a shared board, press E (or React on the board in the command menu) and pick one of six reactions with a number key or a click; it rises from your pointer for everyone on the board and fades. Nothing is added to the board and nothing is kept. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsPeek",
       "type": "boolean",
       "title": "Labs: Board peek",
-      "description": "Hold Z on the board to see all of it. A box follows your pointer to show where you will land, and over a frame it takes the frame's shape. Let go, or click, to dive in there; a quick tap or Escape puts you back. Off by default; also in Settings › Labs.",
+      "description": "Hold Z on the board to see all of it. A box follows your pointer to show where you will land, and over a frame it takes the frame's shape. Let go, or click, to dive in there; a quick tap or Escape puts you back. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsTimer",
       "type": "boolean",
       "title": "Labs: Board timer",
-      "description": "Keep a round to time. Start a 3, 5 or 10 minute timer from the command menu and a small clock counts down in the corner of the board, for you and for everyone on a shared board. Add a minute or stop it from the clock. Nothing is kept on the board. Off by default; also in Settings › Labs.",
+      "description": "Keep a round to time. Start a 3, 5 or 10 minute timer from the command menu and a small clock counts down in the corner of the board, for you and for everyone on a shared board. Add a minute or stop it from the clock. Nothing is kept on the board. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsBoardTalk",
       "type": "boolean",
       "title": "Labs: Talk to the board",
-      "description": "A small face at the foot of the board that opens into a box when you hover over it or tab to it. Ask about your notes, or say what to do with them: group these, make a plan, add three ideas. The words of your notes (the selected ones, or up to 120) go to the model you chose in Settings › Models. It can move, reword and add, and never deletes; each change is one Undo. Off by default; also in Settings › Labs.",
+      "description": "A small face at the foot of the board that opens into a box when you hover over it or tab to it. Ask about your notes, or say what to do with them: group these, make a plan, add three ideas. The words of your notes (the selected ones, or up to 120) go to the model you chose in Settings › Agent › Models. It can move, reword and add, and never deletes; each change is one Undo. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsMeasure",
       "type": "boolean",
       "title": "Labs: Measure spacing",
-      "description": "See the spacing round what you have selected. Hold Alt (Option on a Mac) and a line on each side shows how far it is to the nearest shape or to the edge of its frame; point at another shape to measure to that one. Sides that match turn green, so a centred card reads as centred. Nothing on the board changes. Off by default; also in Settings › Labs.",
+      "description": "See the spacing round what you have selected. Hold Alt (Option on a Mac) and a line on each side shows how far it is to the nearest shape or to the edge of its frame; point at another shape to measure to that one. Sides that match turn green, so a centred card reads as centred. Nothing on the board changes. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsFocus",
       "type": "boolean",
       "title": "Labs: Focus a frame",
-      "description": "Work on one frame with the rest of the board stepped back. Select a frame, or anything in it, and press Shift+F or choose Focus on this frame: the view settles on it and everything outside fades. Escape, Shift+F or Done steps back out to where you were. Only your view changes. Off by default; also in Settings › Labs.",
+      "description": "Work on one frame with the rest of the board stepped back. Select a frame, or anything in it, and press Shift+F or choose Focus on this frame: the view settles on it and everything outside fades. Escape, Shift+F or Done steps back out to where you were. Only your view changes. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsVote",
       "type": "boolean",
       "title": "Labs: Dot vote",
-      "description": "Let the room choose with dots. Start a dot vote from the command menu and everyone on the board gets three dots: click a note or shape to give it one, click again to take it back. Each person sees only their own dots until whoever started the vote shows them all at once, with counts. Nothing is written to the board. Off by default; also in Settings › Labs.",
+      "description": "Let the room choose with dots. Start a dot vote from the command menu and everyone on the board gets three dots: click a note or shape to give it one, click again to take it back. Each person sees only their own dots until whoever started the vote shows them all at once, with counts. Nothing is written to the board. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsLineUp",
       "type": "boolean",
       "title": "Labs: Line up",
-      "description": "After you tidy up a selection (Tidy up in the Arrange menu, or Alt+G), a small note switches it to colour columns or, while a dot vote's votes are shown, most dots first, and Put back returns everything. Each is one undo step. Off by default; also in Settings › Labs.",
+      "description": "After you tidy up a selection (Tidy up in the Arrange menu, or Alt+G), a small note switches it to colour columns or, while a dot vote's votes are shown, most dots first, and Put back returns everything. Each is one undo step. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
@@ -838,125 +869,125 @@
       "key": "labsListNotes",
       "type": "boolean",
       "title": "Labs: Notes from a list",
-      "description": "Paste a plain list onto the board and each line becomes a sticky note: one run of lines makes a grid, runs split by blank lines become columns in their own colours, and a run that starts with a heading becomes a frame of that name. Spreadsheet cells become columns named by their top row. Copy notes as a list writes notes back out. Off by default; also in Settings › Labs.",
+      "description": "Paste a plain list onto the board and each line becomes a sticky note: one run of lines makes a grid, runs split by blank lines become columns in their own colours, and a run that starts with a heading becomes a frame of that name. Spreadsheet cells become columns named by their top row. Copy notes as a list writes notes back out. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsOutAndBack",
       "type": "boolean",
       "title": "Labs: Boards as notes, tables and files",
-      "description": "Keep a frame or a whole board as a note, a table, a picture or slides, and bring either side up to date later without losing what you changed. Lay out a note or table puts one of yours on the board as frames and sticky notes, in step with it from then on. A small mark under the frame says what it became and how many changes there are, and nothing changes on either side until you choose what to bring over. Which note, table or file a board became is kept on this device only. Off by default; also in Settings › Labs.",
+      "description": "Keep a frame or a whole board as a note, a table, a picture or slides, and bring either side up to date later without losing what you changed. Lay out a note or table puts one of yours on the board as frames and sticky notes, in step with it from then on. A small mark under the frame says what it became and how many changes there are, and nothing changes on either side until you choose what to bring over. Which note, table or file a board became is kept on this device only. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsSpeakerNotes",
       "type": "boolean",
       "title": "Labs: Speaker notes",
-      "description": "Write what to say over each slide. Speaker notes in the command menu opens a small panel for the frame in hand and says how long the notes take to say. While you present, the notes show above your controls with the next slide and the pace, to you alone; people following along never see them. Copy speaker notes copies the whole talk in slide order. Off by default; also in Settings › Labs.",
+      "description": "Write what to say over each slide. Speaker notes in the command menu opens a small panel for the frame in hand and says how long the notes take to say. While you present, the notes show above your controls with the next slide and the pace, to you alone; people following along never see them. Copy speaker notes copies the whole talk in slide order. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsThings",
       "type": "boolean",
       "title": "Labs: Cards from your other apps",
-      "description": "Put a task from Board, a note, an event from Schedule or a file on a board as a card that shows how it is now and opens the real thing. Add from your apps… is in the shapes menu, in the board's right-click menu and in the command menu. On a board other people can open, only tasks from that board's own Board can be added. Canvas reads your other apps only to list what you can add and to show the cards on the open board, and keeps nothing but each card's title. Off by default; also in Settings › Labs.",
+      "description": "Put a task from Board, a note, an event from Schedule or a file on a board as a card that shows how it is now and opens the real thing. Add from your apps… is in the shapes menu, in the board's right-click menu and in the command menu. You can also drag a note, a task, a file, a chat or another board from Mini's sidebar onto the board, or paste a link to a task or a note. On a board other people can open, only tasks from that board's own Board can be added. Make a card larger to see what is inside: a note's words, the first rows of a table, a picture. On a task's card you can move the task to another column. Canvas reads your other apps only to list what you can add and to show the cards on the open board; what is inside is read only for a large card in sight. It keeps nothing but each card's title. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsBoardTime",
       "type": "boolean",
       "title": "Labs: Time on the board",
-      "description": "Right-click a sticky note, a shape with words or a frame and choose Plan time: it offers the next open times on your Schedule and sets one aside as an Only me event. The time shows under the shape, to you alone, and a press opens it in Schedule; the event leads back to the shape. On a team's or project's board, Make an event for everyone opens Schedule's form filled in from the shape, and everyone on the board then sees when it is. Open its board on an event in Schedule makes a frame for that meeting on the board, with what to talk about and room for notes, decisions and next steps; everyone comes back to the same frame, and it says when the meeting is. Add a timeline in the command menu is a frame that knows the days it covers: a note on it is on the day it stands on, dragging it changes its date, and Schedule shows those dates once you pick Canvas under Dates from your apps. Needs Schedule for all but the timeline. Off by default; also in Settings › Labs.",
+      "description": "Right-click a sticky note, a shape with words or a frame and choose Plan time: it offers the next open times on your Schedule and sets one aside as an Only me event. The time shows under the shape, to you alone, and a press opens it in Schedule; the event leads back to the shape. On a team's or project's board, Make an event for everyone opens Schedule's form filled in from the shape, and everyone on the board then sees when it is. Open its board on an event in Schedule makes a frame for that meeting on the board, with what to talk about and room for notes, decisions and next steps; everyone comes back to the same frame, and it says when the meeting is. Add a timeline in the command menu is a frame that knows the days it covers: a note on it is on the day it stands on, dragging it changes its date, and Schedule shows those dates once you pick Canvas under Dates from your apps. Needs Schedule for all but the timeline. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsTurn",
       "type": "boolean",
       "title": "Labs: Turn by a corner",
-      "description": "Just outside each corner of one selected shape, the pointer shows a small curved arrow: drag there to turn the shape about its centre. The angle shows beside the pointer, the shape settles on upright or a quarter turn when it comes within a few degrees, and holding Shift turns it in 15 degree steps. Escape puts it back. Off by default; also in Settings › Labs.",
+      "description": "Just outside each corner of one selected shape, the pointer shows a small curved arrow: drag there to turn the shape about its centre. The angle shows beside the pointer, the shape settles on upright or a quarter turn when it comes within a few degrees, and holding Shift turns it in 15 degree steps. Escape puts it back. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsSprout",
       "type": "boolean",
       "title": "Labs: Add the next shape",
-      "description": "With one shape selected, a small round + sits just outside each of its sides. Point at one to see, faintly, the shape that would grow there; click it to add that shape, joined by an arrow, and selected so you can type into it or click again. It is the same as quick-add with Alt and an arrow key. Off by default; also in Settings › Labs.",
+      "description": "With one shape selected, a small round + sits just outside each of its sides. Point at one to see, faintly, the shape that would grow there; click it to add that shape, joined by an arrow, and selected so you can type into it or click again. It is the same as quick-add with Alt and an arrow key. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsGaps",
       "type": "boolean",
       "title": "Distances while moving",
-      "description": "While you move a shape, see how far it is from the nearest shapes. In a row or a column it also settles where the spaces are equal, and marks them. Also in Settings › Labs, as Even gaps.",
+      "description": "While you move a shape, see how far it is from the nearest shapes. In a row or a column it also settles where the spaces are equal, and marks them.",
       "default": true
     },
     {
       "key": "labsTallies",
       "type": "boolean",
       "title": "Labs: Frame tallies",
-      "description": "Each frame on the board shows, after its name, how many things it holds, and when they are coloured in more than one way, a thin bar with each colour's share, so a column of done and doing notes reads as a progress bar. The count pulses when it changes, by you or by someone else. Off by default; also in Settings › Labs.",
+      "description": "Each frame on the board shows, after its name, how many things it holds, and when they are coloured in more than one way, a thin bar with each colour's share, so a column of done and doing notes reads as a progress bar. The count pulses when it changes, by you or by someone else. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsLoops",
       "type": "boolean",
       "title": "Labs: Lines that go back",
-      "description": "In a diagram, the line that goes back to an earlier step (a retry, a review that sends work back, a feedback loop) is drawn dashed, a little quieter, with soft corners and a small turning arrow, so the forward path reads first and every way back is easy to find. Off by default; also in Settings › Labs.",
+      "description": "In a diagram, the line that goes back to an earlier step (a retry, a review that sends work back, a feedback loop) is drawn dashed, a little quieter, with soft corners and a small turning arrow, so the forward path reads first and every way back is easy to find. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsPorts",
       "type": "boolean",
       "title": "Labs: Attach a line to a side",
-      "description": "While you draw a line, or drag one of its ends, the shapes near your pointer show a small dot on each side. Aim at a dot and the line lands on that side and stays there; a dot also catches the line from just outside its shape. Off by default; also in Settings › Labs.",
+      "description": "While you draw a line, or drag one of its ends, the shapes near your pointer show a small dot on each side. Aim at a dot and the line lands on that side and stays there; a dot also catches the line from just outside its shape. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsLantern",
       "type": "boolean",
       "title": "Labs: See where everyone points",
-      "description": "The board's dots brighten softly around your pointer, and in each collaborator's colour around where they are pointing or what they have selected, so you can see where everyone is working. Off by default; also in Settings › Labs.",
+      "description": "The board's dots brighten softly around your pointer, and in each collaborator's colour around where they are pointing or what they have selected, so you can see where everyone is working. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsOutsideBoards",
       "type": "boolean",
       "title": "Labs: Boards for outside agents",
-      "description": "Agents you connected to Mini, like Claude Code, Codex or Cursor, can draw their work on a board of their own in Canvas and hear what you change there. Only you see that board. On a team's shared board they draw only when it is open. Off by default; also in Settings › Labs.",
+      "description": "Agents you connected to Mini, like Claude Code, Codex or Cursor, can draw their work on a board of their own in Canvas and hear what you change there. Only you see that board. On a team's shared board they draw only when it is open. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsFlow",
       "type": "boolean",
       "title": "Labs: Follow the flow",
-      "description": "Select a shape in a diagram to see where it leads: dots travel down its arrows for a few seconds, each shape it reaches shows how many steps away it is, and the lines that lead in show quieter dots. Off by default; also in Settings › Labs.",
+      "description": "Select a shape in a diagram to see where it leads: dots travel down its arrows for a few seconds, each shape it reaches shows how many steps away it is, and the lines that lead in show quieter dots. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsDiagram",
       "type": "boolean",
       "title": "Labs: Describe a diagram",
-      "description": "Describe a flowchart or mind map and the model you chose in Settings › Models drafts it for you to preview and insert. Your description and the selected shapes' labels are sent to that model. Off by default.",
+      "description": "Describe a flowchart or mind map and the model you chose in Settings › Agent › Models drafts it for you to preview and insert. Your description and the selected shapes' labels are sent to that model. Off by default.",
       "default": false
     },
     {
       "key": "labsDroplet",
       "type": "boolean",
       "title": "Labs: Liquid selection bar",
-      "description": "The bar above a selection becomes liquid glass: it arrives as a drop that names what you picked, splits into its colour, the commands you use most for it, More and Done, and a drop swells into a menu when pressed. Off by default; also in Settings › Labs.",
+      "description": "The bar above a selection becomes liquid glass: it arrives as a drop that names what you picked, splits into its colour, the commands you use most for it, More and Done, and a drop swells into a menu when pressed. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsTrail",
       "type": "boolean",
       "title": "Labs: Where work has been",
-      "description": "What another app puts on a board keeps the path it came by: the notice shows every app it passed through as a line of chips, each opening that stop again, and Make an app from this or Start a session about this from those shapes carries the path on. The path is kept on this device. Off by default; also in Settings › Labs.",
+      "description": "What another app puts on a board keeps the path it came by: the notice shows every app it passed through as a line of chips, each opening that stop again, and Make an app from this or Start a session about this from those shapes carries the path on. The path is kept on this device. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     }
   ],
   "roles": ["desktop", "server"],
   "minHost": "0.1.0",
-  "provides": [{ "id": "dates.items", "version": "1.0.0" }, { "id": "kept.items", "version": "1.2.0", "features": ["list", "about"] }, { "id": "page.links", "version": "1.0.0", "features": [] }, { "id": "work.here.canvas", "version": "1.0.0" }, { "id": "work.feedback.canvas", "version": "1.12.0", "features": ["answered", "update", "ask", "screen", "made", "boards", "talk-key", "talk-board", "board"] }],
+  "provides": [{ "id": "dates.items", "version": "1.0.0" }, { "id": "linked.items", "version": "1.0.0" }, { "id": "kept.items", "version": "1.2.0", "features": ["list", "about"] }, { "id": "page.links", "version": "1.0.0", "features": [] }, { "id": "work.here.canvas", "version": "1.0.0" }, { "id": "work.feedback.canvas", "version": "1.12.0", "features": ["answered", "update", "ask", "screen", "made", "boards", "talk-key", "talk-board", "board"] }],
   "consumes": [
     { "id": "work.here.canvas", "range": "^1.0.0", "optional": true },
     { "id": "work.here.creative", "range": "^1.0.0", "optional": true },

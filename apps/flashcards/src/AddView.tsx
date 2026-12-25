@@ -10,6 +10,7 @@ import { isExample } from "./FirstDeck";
 import { Counted, useSettled } from "./motion";
 import { EditTwin, twinLine, Twins, useTwins } from "./Twins";
 import { siteOf, type WebPage } from "./page";
+import { kindWord, type SourceRef } from "./source";
 import type { ToKeep } from "./PageView";
 import { focusField, SideField, Top, useEscape, Words } from "./parts";
 import type { TeamDecks } from "./useTeamDecks";
@@ -20,7 +21,7 @@ import { type BadRow, type List, type Mark, MARK_WORDS, NO_SIDES, parseList, wit
 export interface Draft {
   deck: string; name: string; front: string; back: string; list: string; both: boolean;
   /** The text another app handed over, as it came. */ sent?: string;
-  /** The page that text was read on. `keep`: others are to find it with the answer. */ page?: WebPage; keep?: boolean;
+  /** The way back to it, which the card keeps. */ from?: SourceRef; /** The page that text was read on. `keep`: others are to find it with the answer. */ page?: WebPage; keep?: boolean;
 }
 /** Also once the screen is left: the draft outlives it. */
 type SetDraft = (patch: Partial<Draft> | ((now: Draft) => Partial<Draft>)) => void;
@@ -97,7 +98,7 @@ export function AddView({ deck, how, decks, stamp, draft, team, tell, forAll, re
     if (to === null || busy) return;
     setBusy(true); setError("");
     try {
-      const r = await addAll(to, pairs, d.both);
+      const r = await addAll(to, pairs, d.both, how === "one" ? draft.current.from : undefined);
       if (r.added) team?.did(chosen?.team?.id, "added cards");
       const { page, keep } = draft.current;
       if (how === "one" && page && keep && mayKeepPage) onKeep({ deck: r.deck.id, cards: r.undo.flatMap((u) => u.input.cards as string[]), page });
@@ -174,7 +175,7 @@ function OneByOne({ d, set, form, first, busy, add, ask, keepIn, cards, there, r
     }
     setMissing(null);
     await add([pair], (r) => {
-      set({ front: "", back: "", sent: undefined, page: undefined, keep: undefined });
+      set({ front: "", back: "", sent: undefined, from: undefined, page: undefined, keep: undefined });
       if (r.added) { setRecent((list) => [{ ...pair, undo: r.undo }, ...list].slice(0, 5)); setCount((n) => n + r.added); }
       setAdded(r.added ? `Added: ${pair.front}` : "");
       setSaid(r.added ? "" : `${r.deck.name} already has this card, so it was not added again.`);
@@ -186,21 +187,21 @@ function OneByOne({ d, set, form, first, busy, add, ask, keepIn, cards, there, r
     if (!ask || asking.current) return;
     asking.current = true;
     setMissing(null);
-    try { await ask.fronts([tidy(d.front)]); setSaid(""); set({ front: "", back: "", sent: undefined, page: undefined, keep: undefined }); setTurn((n) => n + 1); } catch (e) { setSaid(words(e)); }
+    try { await ask.fronts([tidy(d.front)]); setSaid(""); set({ front: "", back: "", sent: undefined, from: undefined, page: undefined, keep: undefined }); setTurn((n) => n + 1); } catch (e) { setSaid(words(e)); }
     asking.current = false;
   }
   async function undo(card: JustAdded) {
-    try { await takeBack(card.undo); setSaid("Card taken back out."); } catch (e) { setSaid(words(e)); }
+    try { await takeBack(card.undo); setAdded(""); setSaid("Card taken back out."); } catch (e) { setSaid(words(e)); }
     setRecent((list) => list.filter((c) => c !== card));
     setCount((n) => Math.max(0, n - (card.undo[0] ? (card.undo[0].input.cards as unknown[]).length : 0)));
     await refresh();
   }
   return (
     <>
-      {d.sent && !d.list && d.back.trim() && <p class="muted" role="status">{`The text you sent is on the back. Write a question or a word for it on the front.${tidy(d.back).length > TEXT_MAX ? ` It is long for a card: keep the part to learn, up to ${grouped(TEXT_MAX)} characters.` : ""}`}</p>}
-      <SideField label="Front" value={d.front} onInput={(front) => { set({ front }); setMissing(null); }} error={missing?.side === "front" ? missing.text : undefined} onEnter={() => focusField(form.current, first + 1)} />
+      {d.sent && !d.list && d.back.trim() && <p class="muted" role="status">{`The text you sent is on the back. Write a question or a word for it on the front.${d.from ? ` The card leads back to the ${kindWord(d.from)}.` : ""}${tidy(d.back).length > TEXT_MAX ? ` It is long for a card: keep the part to learn, up to ${grouped(TEXT_MAX)} characters.` : ""}`}</p>}
+      <SideField label="Front" value={d.front} onInput={(front) => { set({ front }); setMissing(null); setSaid(""); setAdded(""); }} error={missing?.side === "front" ? missing.text : undefined} onEnter={() => focusField(form.current, first + 1)} />
       <Twins cards={twins} who={there.who} onOpen={setOpen} />
-      <SideField label="Back" rows={d.sent && !d.list ? 5 : undefined} value={d.back} onInput={(back) => { set({ back }); setMissing(null); }} error={missing?.side === "back" ? missing.text : undefined} onEnter={save} />
+      <SideField label="Back" rows={d.sent && !d.list ? 5 : undefined} value={d.back} onInput={(back) => { set({ back, ...(back.trim() ? {} : { from: undefined }) }); setMissing(null); }} error={missing?.side === "back" ? missing.text : undefined} onEnter={save} />
       <BothWays on={d.both} set={set} />
       {d.page && keepIn && <Checkbox checked={!!d.keep} onChange={(keep) => set({ keep })} label="Keep the page it is from" sub={`${d.page.title ? `${d.page.title}, ` : ""}${siteOf(d.page.url)}. Everyone in ${keepIn} who has this deck can open it from the answer.`} />}
       <div class="do">
@@ -224,7 +225,7 @@ function OneByOne({ d, set, form, first, busy, add, ask, keepIn, cards, there, r
         await there.save(open, sides);
         setOpen(null);
         // What was typed is on that card now. Something else that was typed stays to be added.
-        if (done) { set({ front: "", back: "", sent: undefined, page: undefined, keep: undefined }); setSaid(""); setTurn((n) => n + 1); }
+        if (done) { set({ front: "", back: "", sent: undefined, from: undefined, page: undefined, keep: undefined }); setSaid(""); setTurn((n) => n + 1); }
       }} />}
     </>
   );
@@ -240,10 +241,14 @@ const Lines = ({ title, ask, rows }: { title: string; ask?: boolean; rows: reado
   </div>
 ));
 
-function PasteList({ d, set, cards, busy, ask, onAdd }: { ask?: Ask; d: Draft; set: SetDraft; cards: CardRow[]; busy: boolean; onAdd: (pairs: Pair[], left: string[]) => void }) {
+function PasteList({ d, set, cards: now, busy, ask, onAdd }: { ask?: Ask; d: Draft; set: SetDraft; cards: CardRow[]; busy: boolean; onAdd: (pairs: Pair[], left: string[]) => void }) {
   const [mark, setMark] = useState<Mark | "auto">("auto");
   const wanted = d.list.trim() !== "";
   const list: List = useMemo(() => parseList(d.list, mark === "auto" ? undefined : mark), [d.list, mark]);
+  // While a long list is being added it comes to the deck in parts, and those are not cards that were there before.
+  const held = useRef(now);
+  if (!busy) held.current = now;
+  const cards = held.current;
   const have = useMemo(() => new Set(cards.map(pairKey)), [cards]);
   /** Lines whose front the deck has, with another answer. Two meanings of one word are as good as a second try at one card, so the person says. */
   const twins = useMemo(() => new Map(list.rows.flatMap((r) => { const there = have.has(pairKey(r)) ? [] : sameFront(cards, r.front); return there[0] ? [[r, there[0].back] as const] : []; })), [cards, have, list]);
@@ -275,7 +280,7 @@ function PasteList({ d, set, cards, busy, ask, onAdd }: { ask?: Ask; d: Draft; s
   return (
     <>
       <TextArea label="Your list, one card on each line" rows={wanted ? 6 : 9} value={d.list} onInput={(v) => { set({ list: v }); setMark("auto"); }} placeholder={"das Brot - bread\nder Käse - cheese\ndie Milch - milk"}
-        hint="Put a dash, a colon, a semicolon, a comma or a tab between front and back. Two columns copied from a spreadsheet work too, and so do lines that begin with “Q:” and “A:”." />
+        hint="Put a dash, a colon, a semicolon, a comma or a tab between front and back. Two columns copied from a spreadsheet work too, and so does a question with its answer on the line under it." />
       {wanted && (
         <>
           {list.marks.length > 1 && <Select label="Front and back are split at" value={mark} onChange={setMark} width="min(100%, 260px)"

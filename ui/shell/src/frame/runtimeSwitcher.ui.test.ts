@@ -8,6 +8,7 @@ import { RuntimeSwitcher, closeRuntimeSwitcher, openRuntimeSwitcher, runtimeSwit
 import { runCommand } from "./commands";
 import { resetRuntimeBus, type RuntimeBus, type RuntimePeer } from "../state/runtimeBus";
 import type { ViewItem } from "../state/layout";
+import { getPages } from "../state/pages";
 import { apps, focusedId, layout, peerWindows, winW } from "../state/store";
 
 const app = (id: string, name: string) => ({ id, enabled: true, manifest: { name, views: [{ id: "main", title: name, slots: ["pane", "dock"] }] } }) as never;
@@ -55,24 +56,24 @@ it("draws every window as a card with a thumbnail of its panes", async () => {
   await open();
   const r = rows();
   expect(r.map((x) => x.dataset.window)).toEqual(["main", "win_2", "win_3"]);
-  expect(r[0]!.textContent).toContain("Main");
-  expect(r[0]!.textContent).toContain("2 panes · Alpha, Beta");
-  expect(r[0]!.textContent).toContain("This window");
-  expect(r[0]!.querySelectorAll(".rsw-thumb > span")).toHaveLength(2);
-  expect(r[1]!.textContent).toContain("Agent");
+  expect(r[0].textContent).toContain("Main");
+  expect(r[0].textContent).toContain("2 panes · Alpha, Beta");
+  expect(r[0].textContent).toContain("This window");
+  expect(r[0].querySelectorAll(".rsw-thumb > span")).toHaveLength(2);
+  expect(r[1].textContent).toContain("Agent");
   // By what it holds, never by its id.
-  expect(r[1]!.querySelector(".who small")!.textContent).toBe("2 panes · Beta");
-  expect(r[1]!.textContent).not.toContain("rt_");
-  expect([...r[1]!.querySelectorAll<HTMLElement>(".rsw-thumb > span")].map((s) => s.dataset.app)).toEqual(["g", "b"]);
-  expect(r[2]!.querySelector(".rsw-thumb")!.classList.contains("empty")).toBe(true);
-  expect(r[2]!.textContent).toContain("0 panes");
+  expect(r[1].querySelector(".who small")!.textContent).toBe("2 panes · Beta");
+  expect(r[1].textContent).not.toContain("rt_");
+  expect([...r[1].querySelectorAll<HTMLElement>(".rsw-thumb > span")].map((s) => s.dataset.app)).toEqual(["g", "b"]);
+  expect(r[2].querySelector(".rsw-thumb")!.classList.contains("empty")).toBe(true);
+  expect(r[2].textContent).toContain("0 panes");
   expect(document.querySelector(".rsw-list")!.getAttribute("role")).toBe("listbox");
-  expect(r[0]!.getAttribute("aria-selected")).toBe("true");
+  expect(r[0].getAttribute("aria-selected")).toBe("true");
 });
 
 it("Go to it brings a window forward and says what to do when the system refuses", async () => {
   await open();
-  act(() => button("Go to it", rows()[1]!)!.click());
+  act(() => button("Go to it", rows()[1])!.click());
   expect(focus).toHaveBeenCalledWith("win_2");
   expect(document.querySelector('.rsw-note[role="status"]')!.textContent).toContain("Agent");
   expect(dialog()).not.toBeNull();
@@ -81,16 +82,16 @@ it("Go to it brings a window forward and says what to do when the system refuses
 it("shows a hidden main window instead of focusing it", async () => {
   peerWindows.value = [{ windowId: "main", title: "Main", views: [], focusedAt: 0, main: true, hidden: true }];
   await open();
-  expect(rows()[1]!.textContent).toContain("Main (hidden)");
-  act(() => button("Show", rows()[1]!)!.click());
+  expect(rows()[1].textContent).toContain("Main (hidden)");
+  act(() => button("Show", rows()[1])!.click());
   expect(focus).not.toHaveBeenCalled();
-  expect(opened[0]![1]).toBe("mini-main");
+  expect(opened[0][1]).toBe("mini-main");
 });
 
 it("Bring it here pulls a window's views into this one and closes", async () => {
   await open();
-  expect(button("Bring it here", rows()[2]!)!.disabled).toBe(true);
-  act(() => button("Bring it here", rows()[1]!)!.click());
+  expect(button("Bring it here", rows()[2])!.disabled).toBe(true);
+  act(() => button("Bring it here", rows()[1])!.click());
   expect(pull).toHaveBeenCalledWith("win_2", "auto");
   expect(dialog()).toBeNull();
 });
@@ -105,7 +106,7 @@ it("Bring all windows here pulls every window that shows something", async () =>
 it("Open this pane in a new window tears it off into its own window", async () => {
   await open();
   act(() => button("Open this pane in a new window")!.click());
-  expect(String(opened[0]![0])).toContain("pop=a%2Fmain");
+  expect(String(opened[0][0])).toContain("pop=a%2Fmain");
   expect(layout.value.items.map((i) => i.id)).toEqual(["b1"]);
   expect(dialog()).toBeNull();
 });
@@ -115,6 +116,8 @@ it("keeps the layout practice page out of the dialog; its command still opens it
   expect(dialog()!.textContent).not.toContain("Lab");
   act(() => { runCommand("layoutLab"); });
   expect(layout.value.items.some((i) => i.appId === "core" && i.viewId === "layout-lab")).toBe(true);
+  // The launcher has the command alone, not the page beside it under another name.
+  expect(getPages().find((p) => p.id === "layout-lab")?.palette).toBe(false);
 });
 
 it("works from the keyboard: arrows move, Enter focuses, A attaches", async () => {
@@ -125,7 +128,7 @@ it("works from the keyboard: arrows move, Enter focuses, A attaches", async () =
   key("Enter");
   expect(focus).toHaveBeenCalledWith("win_2");
   key("ArrowDown"); key("ArrowDown");
-  expect(rows()[2]!.getAttribute("aria-selected")).toBe("true");
+  expect(rows()[2].getAttribute("aria-selected")).toBe("true");
   key("a");
   expect(pull).not.toHaveBeenCalled();
   key("ArrowUp");

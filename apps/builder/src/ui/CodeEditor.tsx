@@ -20,7 +20,7 @@ export function CodeEditor({ draft, set, issues, file, onFile }: { draft: Draft;
   useEffect(() => () => clearTimeout(timer.current), []);
   const on = (s: SurfaceId) => draft.surfaces.includes(s);
   const visible = FILES.filter((f) => (f.key === "worker" ? true : f.key === "skill" ? on("skill") : f.key === "bot" ? on("bot") : on("main")));
-  const cur = visible.find((f) => f.key === file) ?? visible[0]!;
+  const cur = visible.find((f) => f.key === file) ?? visible[0];
   const text = draft.files[cur.key];
   const mine = issues.filter((i) => i.path === `files.${cur.key}`);
   // The file as the draft started with it fits the whole blueprint to the draft: worked out once per file and blueprint, not per key.

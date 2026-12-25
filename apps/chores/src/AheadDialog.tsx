@@ -3,7 +3,7 @@ import { Button, Dialog, ListRow } from "@mini/kit";
 import { Fragment } from "preact";
 import { useMemo, useState } from "preact/hooks";
 import { aheadText, myTurns, turnParts, weekTitle, weeksAhead } from "./ahead";
-import { copyText } from "./copyText";
+import { copyText } from "@mini/kit/src/copyText";
 import { capital } from "./days";
 import type { Shared } from "./useShared";
 

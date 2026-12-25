@@ -36,8 +36,9 @@ function page() {
 }
 
 /** page-peek.js as the desktop installs it (crates/mini-desktop/src/native/pages.rs): `keys` are the run keys the person has moved. */
-const peek = (keys = []) => fs.readFileSync(path.join(here, '..', 'page-peek.js'), 'utf8')
-  .replace('__MINI_NONCE__', 'n1').replace('__MINI_PAGE_KEYS__', JSON.stringify(keys)).replace('__MINI_PAGE_KEYS_EVENT__', 'keys-1');
+const peek = (keys = [], browserKeys = false) => fs.readFileSync(path.join(here, '..', 'page-peek.js'), 'utf8')
+  .replace('__MINI_NONCE__', 'n1').replace('__MINI_PAGE_KEYS__', JSON.stringify(keys)).replace('__MINI_PAGE_KEYS_EVENT__', 'keys-1')
+  .replace('__MINI_BROWSER_KEYS__', String(browserKeys));
 
 test('log entries are buffered: no post per event, one batched post later', async () => {
   const { w, posts, entries } = page();
@@ -66,6 +67,24 @@ test('an error is posted soon even when nothing is attached', async () => {
   await sleep(250);
   assert.equal(posts.length, 1);
   assert.equal(entries()[0].l, 'error');
+  w.happyDOM.abort();
+});
+
+test('an error that is passed on says where it was made, past the libraries, and keeps its own words', async () => {
+  const { w, entries } = page();
+  w.eval(`{
+    const e = new TypeError('no beans');
+    e.stack = 'TypeError: no beans\\n    at render (https://shop.test/node_modules/lib/dom.js:9:1)\\n    at Plans (https://shop.test/src/Plans.jsx?t=1:12:5)';
+    console.error('Caught', e);
+    const f = new Error('late');
+    f.stack = 'load@https://shop.test/src/api.js:3:7\\n@https://shop.test/src/main.js:1:1';
+    window.dispatchEvent(Object.assign(new Event('unhandledrejection'), { reason: f }));
+  }`);
+  await sleep(250);
+  assert.deepEqual(entries().map(({ t, s, ln }) => ({ t, s, ln })), [
+    { t: 'Caught TypeError: no beans', s: 'https://shop.test/src/Plans.jsx?t=1', ln: 12 },
+    { t: 'Unhandled promise rejection: Error: late', s: 'https://shop.test/src/api.js', ln: 3 },
+  ]);
   w.happyDOM.abort();
 });
 
@@ -203,6 +222,85 @@ test('a page names a run key the person moved, the one it was made with or told 
   assert.deepEqual(named(), [{ k: 'shellChord', key: 'Mod+Alt+U' }]);
   w.document.body.addEventListener('keydown', (e) => e.preventDefault());
   press('KeyU');
+  assert.deepEqual(named(), []);
+  w.happyDOM.abort();
+});
+
+/** A page with the Browser's keys on, and `press(key, code, mods)`: the event, after it went through the page. */
+function keyed(on = true, moved = []) {
+  const { w, posts } = page();
+  w.eval(peek(moved, on));
+  const press = (key, code, mods = {}, at = w.document.body) => {
+    const e = new w.KeyboardEvent('keydown', { key, code, ctrlKey: true, bubbles: true, cancelable: true, composed: true, ...mods });
+    Object.defineProperty(e, 'isTrusted', { value: true });
+    // happy-dom calls every Alt an AltGr.
+    e.getModifierState = (m) => m === 'AltGraph' && !!mods.altGr;
+    at.dispatchEvent(e);
+    return e;
+  };
+  const named = () => posts.splice(0).map((p) => p.b[0]).filter((b) => b.k === 'browserKey').map((b) => b.key);
+  return { w, press, named };
+}
+
+test('a page names the Browser\'s keys by what they do, and takes them from the page', () => {
+  const { w, press, named } = keyed();
+  const shift = { shiftKey: true }, alt = { altKey: true }, bare = { ctrlKey: false };
+  const keys = [
+    ['f', 'KeyF', {}, 'find'], ['l', 'KeyL', {}, 'focusAddress'], ['t', 'KeyT', {}, 'newTab'], ['w', 'KeyW', {}, 'closeTab'], ['r', 'KeyR', {}, 'reload'],
+    ['=', 'Equal', {}, 'zoomIn'], ['+', 'Equal', shift, 'zoomIn'], ['-', 'Minus', {}, 'zoomOut'], ['0', 'Digit0', {}, 'zoomReset'],
+    ['T', 'KeyT', shift, 'reopenClosedTab'], ['N', 'KeyN', shift, 'newPrivateTab'], ['R', 'KeyR', shift, 'reader'], ['PageDown', 'PageDown', {}, 'nextTab'],
+    ['3', 'Digit3', {}, 'tab3'], ['9', 'Digit9', {}, 'tab9'], ['f', 'KeyF', alt, 'findInTabs'], ['T', 'KeyT', { ...alt, ...shift }, 'reopenWindow'],
+    ['ArrowLeft', 'ArrowLeft', { ...bare, ...alt }, 'back'], ['F12', 'F12', bare, 'inspect'],
+    ['\u0430', 'KeyF', {}, 'find'], // Russian types no Latin letter on that key
+    ['f', 'KeyY', {}, 'find'], // Dvorak's F
+  ];
+  for (const [key, code, mods, name] of keys) {
+    const e = press(key, code, mods);
+    assert.deepEqual(named(), [name], `${code} ${JSON.stringify(mods)}`);
+    assert.equal(e.defaultPrevented, true);
+  }
+  // Typing, copy and paste, select all, undo, the Windows key and AltGr are the page's.
+  for (const [key, code, mods] of [['f', 'KeyF', bare], ['c', 'KeyC'], ['v', 'KeyV'], ['a', 'KeyA'], ['z', 'KeyZ'], ['s', 'KeyS'], ['f', 'KeyF', { metaKey: true }], ['ArrowLeft', 'ArrowLeft'], ['constructor', 'F13'], ['\u0192', 'KeyF', { ...alt, altGr: true }]]) {
+    assert.equal(press(key, code, mods).defaultPrevented, false, code);
+  }
+  assert.deepEqual(named(), []);
+  w.happyDOM.abort();
+});
+
+test('a page that uses a key keeps it, save the ones no browser gives away', () => {
+  const { w, press, named } = keyed();
+  const heard = [];
+  w.addEventListener('keydown', (e) => { heard.push(e.key); e.preventDefault(); e.stopImmediatePropagation(); }, true);
+  for (const [key, code] of [['f', 'KeyF'], ['l', 'KeyL'], ['r', 'KeyR'], ['p', 'KeyP'], ['=', 'Equal'], ['1', 'Digit1']]) press(key, code);
+  assert.deepEqual(named(), []);
+  assert.deepEqual(heard.splice(0), ['f', 'l', 'r', 'p', '=', '1']);
+  press('t', 'KeyT'); press('w', 'KeyW'); press('T', 'KeyT', { shiftKey: true }); press('PageUp', 'PageUp');
+  assert.deepEqual(named(), ['newTab', 'closeTab', 'reopenClosedTab', 'prevTab']);
+  assert.deepEqual(heard, [], 'the page never hears of these');
+  w.happyDOM.abort();
+});
+
+test('a held key acts once, save zoom and stepping through tabs, and Alt+Left moves the caret in a field', () => {
+  const { w, press, named } = keyed();
+  const held = { repeat: true };
+  assert.equal(press('w', 'KeyW', held).defaultPrevented, true);
+  press('f', 'KeyF', held); press('=', 'Equal', held); press('PageDown', 'PageDown', held);
+  assert.deepEqual(named(), ['zoomIn', 'nextTab']);
+  const input = w.document.createElement('input');
+  w.document.body.append(input);
+  assert.equal(press('ArrowLeft', 'ArrowLeft', { ctrlKey: false, altKey: true }, input).defaultPrevented, false);
+  press('f', 'KeyF', {}, input);
+  assert.deepEqual(named(), ['find']);
+  w.happyDOM.abort();
+});
+
+test('with a native menu the page keeps all of these, and a run key moved onto one of them wins', () => {
+  const mac = keyed(false);
+  assert.equal(mac.press('f', 'KeyF').defaultPrevented, false);
+  assert.deepEqual(mac.named(), []);
+  mac.w.happyDOM.abort();
+  const { w, press, named } = keyed(true, [{ key: 'Mod+T', code: 'KeyT', ctrl: true, alt: false, shift: false, meta: false }]);
+  press('t', 'KeyT');
   assert.deepEqual(named(), []);
   w.happyDOM.abort();
 });

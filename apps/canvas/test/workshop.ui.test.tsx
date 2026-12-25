@@ -55,7 +55,7 @@ function relay(name = "canvas"): Relay {
   let head = 0, paused = false, allowed = Infinity, generation = 0;
   let queued = false, flush: (() => Promise<void>) | undefined;
   const rooms = new Map<string, Relay>();
-  const other = (room: string): Relay => { let r = rooms.get(room); if (!r) rooms.set(room, (r = relay(room))); return r; };
+  const other = (room: string): Relay => { let r = rooms.get(room); if (!r) { r = relay(room); rooms.set(room, r); } return r; };
   const entries = new Map<string, Stored>();
   const arrangement = new Map<string, Stored>();
   const members = new Set<{ user: string; deliver: (m: CollabDriverEvent) => void; held: CollabDriverEvent[] | null }>();
@@ -1596,7 +1596,7 @@ describe("a facilitated workshop", () => {
     expect(b.button("Remove your vote for: First rapid vote")).not.toBeNull();
     const writes = workshop.log.filter(op => op.op === "set" && op.id === id);
     expect(writes).toHaveLength(2);
-    expect((workshop.entries.get(id)?.value as { ideas: string[] }).ideas).toHaveLength(2);
+    expect((workshop.entries.get(id)?.value as { ideas: string[] } | undefined)?.ideas).toHaveLength(2);
   });
 
   it("does not cast a Canvas Workshop vote for an optimistic idea awaiting sharing confirmation", async () => {
@@ -1832,6 +1832,9 @@ describe("a facilitated workshop", () => {
     expect(a.text()).not.toContain("An onboarding checklist");
     expect(v.text()).not.toContain("Sample project");
     expect(v.text()).toContain("your role here is view-only");
+    // Nothing to press in it, so the panel's body itself takes focus for the keyboard to scroll it.
+    expect(v.host.querySelector<HTMLElement>(".wk-body")?.tabIndex).toBe(0);
+    expect(b.host.querySelector(".wk-body")?.hasAttribute("tabindex")).toBe(false);
     expect(v.host.querySelector('section[aria-labelledby="wk-drafts"]')).toBeNull();
 
     // Only the facilitator moves the workshop on. Ben is offered no control, and going round the panel does not help:
@@ -2227,18 +2230,18 @@ describe("a facilitated workshop", () => {
     await b.kv.set(key, next);
     const exchange = vi.spyOn(b.kv, "compareExchange");
     const writes = net.room(WORKSHOP_ROOM).log.length;
-    await b.click("Remove draft: " + first);
+    await b.click(`Remove draft: ${first}`);
     expect(await b.kv.get(key)).toEqual(next);
     expect(exchange).not.toHaveBeenCalled();
     await vi.waitFor(() => expect(b.text()).toContain("The saved ideas changed. Review the current copies before discarding."));
     expect(b.text()).toContain(updated.text);
     if (change === "sharing status") {
       expect(b.text()).toContain("Sharing not confirmed");
-      expect(b.button("Remove draft: " + updated.text)?.disabled).toBe(true);
-      await b.click("Remove draft: " + other);
+      expect(b.button(`Remove draft: ${updated.text}`)?.disabled).toBe(true);
+      await b.click(`Remove draft: ${other}`);
       expect(await b.kv.get(key)).toEqual([updated]);
     } else {
-      await b.click("Remove draft: " + updated.text);
+      await b.click(`Remove draft: ${updated.text}`);
       expect(await b.kv.get(key)).toEqual(next.filter(d => d.id !== original.id));
     }
     expect(exchange).toHaveBeenCalledTimes(1);
@@ -3351,4 +3354,39 @@ it("keeps a private counted-ballot check from starting after Workshop closes", a
   await reopened.click("Check counted ballot");
   expect(route).toHaveBeenCalledExactlyOnceWith("GET", expect.stringContaining("/workshop-ballot-receipt?"));
   expect(reopened.text()).toContain("No ballot from you was counted");
+});
+
+it("keeps the keyboard in the workshop as its buttons come and go", async () => {
+  vi.spyOn(HTMLElement.prototype, "getClientRects").mockReturnValue([{}] as unknown as DOMRectList);
+  const net = relay();
+  const a = await join(net, "admin", asha, fakeBoard().request);
+  const at = () => document.activeElement;
+  const press = async (name: string) => { a.button(name)?.focus(); expect(at()).toBe(a.button(name)); await a.click(name); };
+  await a.type(".wk-form input", "Which fix first?");
+  await press("Start workshop");
+  await vi.waitFor(() => expect(at()).toBe(a.host.querySelector(".wk-title")));
+
+  const idea = () => a.host.querySelector('section[aria-labelledby="wk-drafts"] textarea');
+  for (const text of ["A checklist", "A shorter form"]) {
+    await a.type('section[aria-labelledby="wk-drafts"] textarea', text);
+    await press("Add idea");
+    expect(at()).toBe(idea());
+  }
+  await press("Remove draft: A checklist");
+  expect(at()).toBe(a.button("Remove draft: A shorter form"));
+
+  await press("View earlier drafts");
+  expect(at()?.textContent).toBe("Earlier workshop drafts");
+  await press("Hide earlier drafts");
+  expect(at()).toBe(a.button("View earlier drafts"));
+
+  await press("Open review and vote");
+  await vi.waitFor(() => expect(at()).toBe(a.host.querySelector(".wk-title")));
+  await vi.waitFor(() => expect(a.ideas()).toEqual(["A shorter form"]));
+  await press("Close voting");
+  await vi.waitFor(() => expect(at()).toBe(a.host.querySelector(".wk-title")));
+
+  await press("Add follow-up");
+  await press("Remove follow-up 2");
+  expect(at()?.closest("fieldset")?.textContent).toContain("Follow-up tasks");
 });

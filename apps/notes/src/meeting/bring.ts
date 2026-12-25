@@ -5,6 +5,7 @@
 // What is kept (kv `BRING_KEY`, one small list per workspace on this device) is each line with the meeting it is for, where
 // it came from, and, once it is in a note, which note and exactly how it reads there. The last is what lets Undo take away
 // that line and nothing else, and a second press add nothing.
+import { oddRows } from "../unread";
 import { scanLines } from "../core";
 import { agendaLines, meetingOf } from "./model";
 import { isMeetingKey, isTime, sameMeeting, type Meeting } from "./record";
@@ -78,10 +79,10 @@ function fingerprint(text: string): string {
 /** What was asked, checked and cut. The id follows from the meeting, the source and the words, so a second press is the first one again. */
 export function bringOf(input: MeetingAddInput, by: string | undefined, now: number): Bring {
   const m = meetingOf(input, input?.start);
-  if (typeof input.title !== "string") throw new Error('"title" must be the event\'s title');
-  if (input.end !== undefined && (!isTime(input.end) || input.end <= m.start)) throw new Error('"end" must be a time after "start"');
+  if (typeof input.title !== "string") throw Object.assign(new Error('"title" must be the event\'s title'), { code: "invalid_input" });
+  if (input.end !== undefined && (!isTime(input.end) || input.end <= m.start)) throw Object.assign(new Error('"end" must be a time after "start"'), { code: "invalid_input" });
   const line = agendaLines(oneLine(input.text, WORDS))[0];
-  if (!line) throw new Error('"text" must say what to bring up');
+  if (!line) throw Object.assign(new Error('"text" must say what to bring up'), { code: "invalid_input" });
   const from = bringFrom(input.from);
   return {
     id: `b_${fingerprint(JSON.stringify([m.key, from?.app ?? "", Object.entries(from?.params ?? {}).sort(), line]))}`,
@@ -100,7 +101,11 @@ export function bringList(stored: unknown): Bring[] {
       && (b.noteId === undefined || (typeof b.noteId === "string" && /^n_[a-z0-9]{1,40}$/.test(b.noteId)));
   });
 }
-export const storedBring = (lines: readonly Bring[]): { lines: readonly Bring[] } => ({ lines });
+/** The list as it is stored in place of `was`. A line in it that cannot be read stays until its meeting is long over. */
+export function storedBring(lines: readonly Bring[], was: unknown, now: number): { lines: unknown[] } {
+  const odd = oddRows((was ?? undefined) && (rec(was)?.lines ?? "none"), (r) => bringList({ lines: [r] }).length > 0, "What you wanted to bring up in meetings");
+  return { lines: [...lines, ...odd.filter((r) => { const end = rec(r)?.end; return !isTime(end) || end + KEEP_DAYS * DAY > now; })] };
+}
 
 /** The lines of this very meeting, in the order they were added. */
 export const forMeeting = (all: readonly Bring[], m: Meeting): Bring[] => all.filter((b) => sameMeeting(b, m)).sort((a, b) => a.at - b.at);

@@ -10,14 +10,14 @@ import { problemWith } from "../src/comments/model";
 import { FakeRoom, Shared } from "./fakeComments";
 
 const mocks = vi.hoisted(() => ({
-  write: vi.fn(), stat: vi.fn(), read: vi.fn(), list: vi.fn(), toast: vi.fn(), toastError: vi.fn(), watch: vi.fn(),
+  write: vi.fn(), stat: vi.fn(), read: vi.fn(), list: vi.fn(), toast: vi.fn(), toastError: vi.fn(), openView: vi.fn(), watch: vi.fn(),
   settings: {} as Record<string, unknown>, heard: new Map<string, Set<(v: unknown) => void>>(), context: { workspace: "ws-a" }, kept: new Map<string, unknown>(),
   collab: undefined as unknown, shown: [] as unknown[], openers: new Set<(key: string) => unknown>(),
   call: vi.fn(), cap: vi.fn(), did: vi.fn(),
 }));
 vi.mock("../src/lang", () => ({ loadLang: async () => null }));
 vi.mock("@mini/sdk", () => ({ mini: {
-  fs: mocks, context: mocks.context, handle: () => () => {}, view: {}, ui: { setTitle: () => {}, toast: mocks.toast, toastError: mocks.toastError },
+  fs: mocks, context: mocks.context, handle: () => () => {}, view: {}, ui: { setTitle: () => {}, toast: mocks.toast, toastError: mocks.toastError, openView: mocks.openView },
   kv: { get: async (k: string) => mocks.kept.get(k) ?? null, set: async (k: string, v: unknown) => { mocks.kept.set(k, JSON.parse(JSON.stringify(v))); }, delete: async (k: string) => { mocks.kept.delete(k); } },
   get settings() { return mocks.settings; },
   get collab() { return mocks.collab; },
@@ -298,8 +298,10 @@ describe("with a teammate", () => {
     expect(document.activeElement).toBe(threads()[0]?.querySelector(".ed-cm-head"));
     expect(root.querySelector(".cm-commented")?.textContent).toBe("beta line two");
     await type(threads()[0]?.querySelector("textarea"), "Yes, done");
-    await press(button("Reply"));
+    // The button has nothing to send after it: the keyboard goes to the box, not nowhere.
+    button("Reply")?.focus(); await press(button("Reply"));
     await until(() => expect(sharedOf("w:ws-a").entries.size).toBe(2));
+    expect(document.activeElement).toBe(threads()[0]?.querySelector("textarea"));
     expect([...sharedOf("w:ws-a").entries.values()][1]).toMatchObject({ by: ADA.id, value: { on: id, text: "Yes, done", by: ADA } });
     await press(button("Resolve"));
     await until(() => expect(marked()).toHaveLength(0));
@@ -485,8 +487,9 @@ describe("when it cannot be as usual", () => {
     wrote("w:ws-a", "plan.txt", 2, "Hello");
     await mount(); await open("plan.txt"); await until(() => expect(marked()).toHaveLength(1)); await f7();
     await until(() => expect(text(panel())).toContain("Held back"));
-    await press(button("Let it go"));
+    button("Let it go")?.focus(); await press(button("Let it go"));
     await until(() => expect(text(panel())).not.toContain("Held back"));
+    await until(() => expect(document.activeElement).toBe(panel()?.querySelector("h2")));
   });
   it("offers to try again when the comments could not be opened", async () => {
     const api = mocks.collab as { room: ReturnType<typeof vi.fn> };
@@ -1017,10 +1020,8 @@ describe("a task from a comment", () => {
     await until(() => expect(document.activeElement).toBe(button("More for this comment")));
     expect(tasks).toEqual([{ id: "task_1", columnId: "todo", title: "Round this up", notes: `From a comment on plan.txt, line 2.\n\nOpen the comment: mini://open?app=dev.mini.editor&item=comment%3A${id}&ws=ws-a` }]);
     expect(text(threads()[0])).toContain("Task made by you");
-    const copy = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue(undefined);
-    await press(button("Copy link to task"));
-    expect(copy).toHaveBeenLastCalledWith("mini://open?app=dev.mini.teamboard&item=task%3Atask_1&ws=ws-a");
-    expect(mocks.toast).toHaveBeenLastCalledWith("Link copied. Paste it in Mini's search to open the task.");
+    await press(button("Open the task on the Board"));
+    expect(mocks.openView).toHaveBeenLastCalledWith({ app: "dev.mini.teamboard", view: "main", params: { task: "task_1" } });
     expect((await menuOf()).map((x) => text(x))).toEqual(["Copy link"]);
   });
   it("sends the lines and the person only when chosen", async () => {

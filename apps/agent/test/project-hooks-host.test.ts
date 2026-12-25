@@ -37,9 +37,9 @@ it.skipIf(!binary).each(["approve", "deny"] as const)(
       const url = await vi.waitFor(() => {
         const match = /Mini host running at (http:\/\/127\.0\.0\.1:\d+)/.exec(serverLog);
         expect(match?.[1], "provider-disabled fixture listening on loopback").toBeTruthy();
-        return match![1]!;
+        return match![1];
       }, { timeout: 8_000, interval: 30 });
-      const shellReply = await fetch(url + "/api/v1/dev/shell-token");
+      const shellReply = await fetch(`${url}/api/v1/dev/shell-token`);
       expect(shellReply.ok).toBe(true);
       const { token: shell } = await shellReply.json() as { token: string };
       const request = async <T,>(method: string, path: string, body?: unknown): Promise<T> => {
@@ -84,7 +84,7 @@ it.skipIf(!binary).each(["approve", "deny"] as const)(
       void turn.catch(() => {});
       await vi.waitFor(() => expect(offered).toHaveLength(1), { timeout: 5_000, interval: 25 });
       expect(p.requests).toHaveLength(0);
-      const approvedId = offered[0]!;
+      const approvedId = offered[0];
       const waiting = await request<{ status: string; action: string; detail: { input: { path: string }; context: { workspace: string } } }>(
         "GET", `/api/v1/requests/${approvedId}`);
       expect(waiting).toMatchObject({ status: "pending", action: "editor.read.v1",

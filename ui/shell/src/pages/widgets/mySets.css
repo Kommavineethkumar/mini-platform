@@ -1,6 +1,8 @@
-/* My sets (MySets.tsx), under the gallery's list of the sidebar's widgets: one quiet row per set. Tokens only. */
+/* My sets (MySets.tsx) and the widgets that wait for their app (Away.tsx), under the gallery's list of the sidebar's widgets: one quiet row per set. Tokens only. */
 .msets { display: flex; flex-direction: column; gap: var(--sp-15); margin-top: var(--sp-3); }
-.msets h3 { margin: 0; font-size: var(--fs-title); font-weight: var(--fw-semibold); letter-spacing: var(--track-title); line-height: var(--lh-tight); }
+.wg-away { display: flex; flex-direction: column; gap: var(--sp-15); margin-top: var(--sp-3); }
+.wg-away > p { margin: 0 0 var(--sp-1); font-size: var(--fs-sm); }
+.wg-away h3, .msets h3 { margin: 0; font-size: var(--fs-title); font-weight: var(--fw-semibold); letter-spacing: var(--track-title); line-height: var(--lh-tight); }
 .msets ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
 .mset { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-15) 0; min-height: var(--hit-sm); }
 .mset + .mset { border-top: .5px solid var(--hair); }

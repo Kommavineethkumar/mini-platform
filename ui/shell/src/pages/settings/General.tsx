@@ -18,6 +18,7 @@ import { Background } from "./Background";
 import { ChangedSettings } from "./ChangedSettings";
 import { QuicklinksEditor } from "./Quicklinks";
 import { LinkApps } from "./LinkApps";
+import { WhereYouAre } from "./WhereYouAre";
 import { TipsSoFar } from "./TipsSoFar";
 import { openBringIn } from "../../frame/bringIn/store";
 import { DEFAULTS_KEY, linkChoices } from "../../state/intents";
@@ -61,6 +62,16 @@ export function General(props: PageProps) {
       <SectionHead title="General" sub="Where Mini opens and how it is laid out." />
       {loading ? <Loading rows={3} /> : (
         <SettingGroup>
+          {/* What a person wants on the first day comes first: their own things, and a look round. */}
+          <Setting id="bring-in" title="Bring your things from other apps" sub="Notes, tasks, calendars, contacts, passwords and more, from files those apps exported. Mini finds the app here for each."
+            control={<Button onClick={() => openBringIn()}>Choose files</Button>} />
+          {labMoving.value && (
+            <Setting id="move-in" title="Move in from another browser" sub="Bring in the bookmarks your old browser exported."
+              control={<Button onClick={() => props.navigate("moving")}>Start moving in</Button>} />
+          )}
+          {/* Flow ONB-15: the tour over the shell as it is, not first-time setup again (that stays in the palette as "Welcome to Mini"). */}
+          <Setting id="welcome-tour" title="Welcome tour" sub="A short walk through the sidebar, the command bar and the agent. Nothing is changed."
+            control={<Button onClick={() => startTour()}>Replay tour</Button>} />
           <Setting id="start-page" title="Start page"
             sub={startLocked
               ? <><span style={{ display: "block" }}>Set by your organisation</span><span style={{ display: "block" }}>Your admin chose this. You can still open a new tab any time.</span></>
@@ -71,12 +82,6 @@ export function General(props: PageProps) {
           <Setting id="reopen-windows" title="Reopen windows and tabs" sub="Bring back what was open when you last closed Mini." control={
             <Toggle label="Reopen windows and tabs" on={cs.get("general.reopenWindowsAndTabs", true)} disabled={act.busy}
               onChange={(on) => void act.run(() => cs.save("general.reopenWindowsAndTabs", on))} />} />
-          <Setting id="bring-in" title="Bring your things from other apps" sub="Notes, tasks, calendars, contacts, passwords and more, from files those apps exported. Mini finds the app here for each."
-            control={<Button onClick={() => openBringIn()}>Choose files</Button>} />
-          {labMoving.value && (
-            <Setting id="move-in" title="Move in from another browser" sub="Bring in the bookmarks your old browser exported."
-              control={<Button onClick={() => props.navigate("moving")}>Start moving in</Button>} />
-          )}
           {labSeasons.value && (
             <Setting id="seasons" title="Seasons" sub={`${seasonWhyNow.value.title}.`} help="Name a few seasons of your week, like Work and Weekend. Each has its own room, start page, quiet and schedule."
               control={<Button onClick={() => props.navigate("seasons")}>Edit seasons</Button>} />
@@ -89,17 +94,15 @@ export function General(props: PageProps) {
             help="A tip can show a key, or do something for you in one press, when it can help: one a day at most. In your first week the command bar also suggests a step or two."
             control={<Toggle label="Show tips" on={!tipsOff.value} onChange={(v) => setTipsOff(!v)} />} />
           <TipsSoFar />
-          {/* Flow ONB-15: the tour over the shell as it is, not first-time setup again (that stays in the palette as "Welcome to Mini"). */}
-          <Setting id="welcome-tour" title="Welcome tour" sub="A short walk through the sidebar, the search bar and the agent. Nothing is changed."
-            control={<Button onClick={() => startTour()}>Replay tour</Button>} />
         </SettingGroup>
       )}
+      {!loading && <WhereYouAre busy={act.busy} save={(k, v) => act.run(async () => { await cs.save(k, v); return true; })} />}
       <Background key={putBack} toast={props.toast} />
       {!loading && <ChangedSettings navigate={props.navigate} onChanged={() => { void cs.reload(); setPutBack((n) => n + 1); }} />}
       {/* Simple first: the rows most people never change. Open by itself once one of them is in use (a layout mode other than
-          Workspace, an edited layout, starting with the sidebar only, a quicklink, a pin, a change to the launcher); search and links open it too (focusSetting). */}
+          Workspace, an edited layout, starting with the sidebar only, a quicklink, a pin, a change to the command bar); search and links open it too (focusSetting). */}
       {!loading && (
-        <MoreOptions groups name="general-more" summary="More options · layout, quicklinks and your launcher" open={moreSet}>
+        <MoreOptions groups name="general-more" summary="More options · layout, quicklinks, launcher" open={moreSet}>
           <SettingGroup title="Layout">
             <Setting id="layout-mode" title="Layout mode" sub={layoutMode.value === "shell" ? "Workspace shows everything." : `${mode?.hint ?? mode?.label}.`}
             help={layoutMode.value === "shell" ? `Workspace shows the sidebar, panes and every app. The others give one app the whole window; ${keys}` : `${mode?.hint}. ${keys}`}

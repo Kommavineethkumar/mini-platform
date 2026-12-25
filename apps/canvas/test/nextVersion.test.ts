@@ -30,7 +30,7 @@ describe("what a round reads", () => {
     const p = pieces(doc, tree, F)!;
     expect(p.map((s) => s.id)).toEqual([R, T]);
     expect(p[0]).toMatchObject({ x: 10, y: 20, w: 100, h: 50, rot: 0, fill: "accent" });
-    expect(p[1]!.text).toBe("Create account");
+    expect(p[1].text).toBe("Create account");
     expect(pieces(doc, tree, R)).toBeNull();
   });
 
@@ -91,10 +91,10 @@ describe("the agent's answer", () => {
     expect([p.w, p.h]).toEqual([420, 300]);
     expect(p.shapes).toHaveLength(4);
     expect(p.shapes[0]).toMatchObject({ from: R, fill: "ok", stroke: "neutral" });
-    expect(p.shapes[0]!.rot).toBeCloseTo(Math.PI / 2);
-    expect(p.shapes[1]!.from).toBeUndefined();
+    expect(p.shapes[0].rot).toBeCloseTo(Math.PI / 2);
+    expect(p.shapes[1].from).toBeUndefined();
     expect(p.shapes[2]).toMatchObject({ kind: "text", text: "Welcome", fill: "none" });
-    expect(p.shapes[3]!.from).toBeUndefined();
+    expect(p.shapes[3].from).toBeUndefined();
     expect(p.answers).toEqual([{ thread: "t:aaaaaaaa", done: true, note: "Green now" }, { thread: "t:bbbbbbbb", done: false, note: "Added" }]);
   });
 

@@ -12,7 +12,7 @@ export const desktopAccent = signal<Accent | null>(null);
 export function nearestAccent(hex: string): Accent | null {
   const m = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(hex);
   if (!m) return null;
-  const [r, g, b] = [m[1], m[2], m[3]].map((x) => parseInt(x!, 16) / 255) as [number, number, number];
+  const [r, g, b] = [m[1], m[2], m[3]].map((x) => parseInt(x, 16) / 255) as [number, number, number];
   const max = Math.max(r, g, b);
   const d = max - Math.min(r, g, b);
   if (d < 0.17) return "graphite";

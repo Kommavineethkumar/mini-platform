@@ -14,8 +14,8 @@ const START: Extract<LauncherOwnCommand, { do: "steps" }> = { id: "start", title
 
 describe("a command of several steps", () => {
   it("says how many there are, and each one whole on a line of its own", () => {
-    expect(ownCommandRows([START])[0]!.sub).toBe("3 steps");
-    expect(ownCommandRows([{ ...START, madeBy: { kind: "agent", name: "Agent" } }])[0]!.sub).toBe("Made by Agent · 3 steps");
+    expect(ownCommandRows([START])[0].sub).toBe("3 steps");
+    expect(ownCommandRows([{ ...START, madeBy: { kind: "agent", name: "Agent" } }])[0].sub).toBe("Made by Agent · 3 steps");
     expect(ownSentence(START, [ADD])).toBe('It does 3 things, one after another:\n1. It runs “Add” in Books with {"title":"Dune"}.\n2. It opens https://a.example/?q={input}\n3. It asks the agent: “Plan {input}\nand more”');
   });
 

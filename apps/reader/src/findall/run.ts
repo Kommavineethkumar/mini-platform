@@ -4,6 +4,7 @@
 import type { FoundPdf } from "../home/folderPdfs";
 import { foldText, inside, saysAll, termsOf, type Passage, type Term } from "./match";
 import { ALL_CHARS, dropPages, loadHeads, loadPages, sameFileAs, savePages, type Head, type Words, type WordsKv } from "./saved";
+import { byPath, newestFirst } from "../policy";
 
 export interface FoundDoc {
   path: string;
@@ -81,7 +82,7 @@ export class AllPdfs {
     const heads = await this.heads;
     if (!live()) return false;
     const early = new Map(first.map((p, i) => [p, i]));
-    const order = [...pdfs].sort((a, b) => (early.get(a.path) ?? first.length) - (early.get(b.path) ?? first.length) || b.mtime - a.mtime || a.path.localeCompare(b.path));
+    const order = [...pdfs].sort((a, b) => (early.get(a.path) ?? first.length) - (early.get(b.path) ?? first.length) || newestFirst(a, b) || byPath(a.path, b.path));
     const p: Progress = { total: pdfs.length, looked: 0, found: [], unread: [], part: 0, cut, done: false };
     for (const f of order) {
       const title = heads.get(f.path)?.title ?? "";

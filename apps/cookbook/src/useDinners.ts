@@ -6,7 +6,7 @@ import { type DishOut, dishOut } from "./answers";
 import { call, type Done, type WeekPlan } from "./api";
 import { dayInWords } from "./days";
 import {
-  BRING_MAX, bringKey, cookKey, type CookValue, dayFull, dinnerOf, type Dinner, dinnerKey, haveKey, LEFT_MAX, leftKey, leftOvers, type LeftValue, DINNERS, DINNERS_MAX, dinnerProblem, type DinnersEntry, dinnersOut, type DinnersOp, eatKey, type EatValue, GUESTS_MAX, type DinnersValue, type DinnerValue, type NewDinner, lostOps, mine, neededOf, type PlannedWeek, planOps,
+  BRING_MAX, bringKey, cookKey, type CookValue, dayFull, dinnerOf, type Dinner, dinnerKey, haveKey, LEFT_MAX, leftKey, leftOvers, type LeftValue, mayThank, thanksKey, thanksLines, DINNERS, DINNERS_MAX, dinnerProblem, type DinnersEntry, dinnersOut, type DinnersOp, dishKey, eatKey, type EatValue, GUESTS_MAX, type DinnersValue, type DinnerValue, type NewDinner, lostOps, mine, neededOf, type PlannedWeek, planOps,
   readDinners, removeOps, roomFor, shoppedKey, stateOf,
 } from "./dinners";
 import { oneLine } from "./dish";
@@ -19,7 +19,7 @@ import { clock, isClock } from "./remind";
 import { told } from "./told";
 import type { NotEaten } from "./useNotEaten";
 import type { SharedShopping } from "./useSharedList";
-import { placeName, problem, roomError, useTeamRoom } from "./useTeamRoom";
+import { asRead, CHANGED, codeOf, justGone, placeName, problem, putBack, roomError, stayed, undoError, useTeamRoom } from "./useTeamRoom";
 import { keepDish, ownDish, type TeamDishes, wholeDish } from "./useTeamDishes";
 
 export interface SharedDinners {
@@ -46,7 +46,6 @@ export interface SharedDinners {
 
 const NOBODY: readonly Eater[] = [];
 const GONE = "That is not on the shared week any more.";
-const CHANGED = "It was changed again since, so it was left as it is.";
 const newId = (): string => crypto.randomUUID().replaceAll("-", "").slice(0, 14);
 const plain = (e: unknown): Error => roomError(e, "week");
 
@@ -65,30 +64,47 @@ export function useDinners(team: CollabScope | undefined, shopping: SharedShoppi
   const valueAt = (id: string): DinnersValue | undefined => room?.get(id)?.value;
   /** The way back to what these entries say now. */
   const backTo = (keys: string[]): DinnersOp[] => keys.map((id): DinnersOp => { const value = valueAt(id); return value ? { op: "set", id, value } : { op: "del", id }; });
-  /** Several new dinners in one go. Dinners from long ago make room for them. */
-  const add = async (fresh: NewDinner[], idOf: (d: NewDinner) => string | undefined = () => undefined): Promise<{ ids: string[]; back: () => Promise<void> }> => {
+  /** Takes dinners off as they read here, each with its dish. The dish goes after its dinner: the Portal judges every entry on its own,
+   *  and a dinner that a teammate changed just then keeps its dish. Without a connection the dish waits for `lostOps`. */
+  const takeOff = async (ids: readonly string[]): Promise<void> => {
+    let refused: unknown;
+    try { await room?.batch(ids.map((id) => ({ op: "del", id: dinnerKey(id), ...asRead(room, dinnerKey(id)) }))); } catch (e) { refused = e; }
+    const gone = ids.map(dishKey).filter((key, i) => valueAt(key) && justGone(room, dinnerKey(ids[i] ?? "")));
+    if (gone.length) await room?.batch(gone.map((key) => ({ op: "del", id: key, ...asRead(room, key) }))).catch(() => { /* `lostOps` clears it */ });
+    if (refused) throw refused;
+  };
+  /** Several new dinners in one go. Dinners from long ago make room for them. `fresh`: the ones that are there now, which leaves out a named one that somebody else planned in the same moment. */
+  const add = async (fresh: NewDinner[], idOf: (d: NewDinner) => string | undefined = () => undefined): Promise<{ fresh: NewDinner[]; back: () => Promise<void> }> => {
     const have = readDinners(all()), old = roomFor(have, fresh.length, today);
     if (!old) throw problem(`The shared week holds up to ${DINNERS_MAX} dinners. Take some off first.`, "conflict");
     for (const date of new Set(fresh.map((d) => d.date))) if (dayFull(have, date, fresh.filter((d) => d.date === date).length)) throw problem(`A day holds up to ${DAY_MAX} entries.`, "conflict");
-    const made = fresh.map((d) => { const id = idOf(d); return { id: id ?? newId(), d, ...(id ? { only: true } : {}) }; });
-    await send([...lostOps(all(), today), ...removeOps(all(), old), ...made.flatMap(({ id, d, only }) => planOps(id, d).map((o) => (only ? { ...o, ifSeq: 0 } : o)))]);
+    let made = fresh.map((d) => { const id = idOf(d); return { id: id ?? newId(), d, ...(id ? { only: true } : {}) }; });
+    const ops: DinnersOp[] = [...lostOps(all(), today, (id) => justGone(room, dinnerKey(id))), ...removeOps(all(), old), ...made.flatMap(({ id, d, only }) => planOps(id, d).map((o) => (only ? { ...o, ifSeq: 0 } : o)))], taken = new Set<string>();
+    // The Portal judges every entry on its own: with one of them refused, the others are planned all the same.
+    try { await room?.batch(ops, { onApplied: (i) => { const op = ops[i]; if (op) taken.add(op.id); } }); } catch (e) {
+      const there = made.filter((m) => taken.has(dinnerKey(m.id)));
+      if (codeOf(e) !== "collab_conflict" || !there.length) throw plain(e);
+      made = there;
+    }
     const put = new Map(made.map((m) => [m.id, valueAt(dinnerKey(m.id))]));
     return {
-      ids: made.map((m) => m.id),
-      // What a teammate moved, changed or will cook since is theirs too by now.
+      fresh: made.map((m) => m.d),
+      // What a teammate moved or changed since, or will cook, eat or bring something to, is theirs too by now.
       async back() {
-        const here = readDinners(all()).filter((d) => put.has(d.id)), ours = here.filter((d) => same(valueAt(dinnerKey(d.id)), put.get(d.id)) && !d.cooks.some((c) => c.id !== meId));
-        await send(removeOps(all(), new Set(ours.map((d) => d.id))).map((o) => { const e = room?.get(o.id); return o.op === "del" && e && !e.pending ? { ...o, ifSeq: e.seq } : o; }));
-        const kept = here.length - ours.length;
-        if (kept) throw problem(put.size === 1 ? CHANGED : `${kept} of them ${kept === 1 ? "was" : "were"} changed since, so ${kept === 1 ? "it stays" : "they stay"}.`, "conflict");
+        const here = readDinners(all()).filter((d) => put.has(d.id)), ours = here.filter((d) => same(valueAt(dinnerKey(d.id)), put.get(d.id)) && ![...d.cooks, ...d.eats.yes, ...d.brings].some((p) => p.id !== meId));
+        try { await takeOff(ours.map((d) => d.id)); } catch (e) { if (codeOf(e) !== "collab_conflict") throw plain(e); }
+        // Those a teammate changed in this very moment stay too.
+        const kept = here.length - ours.filter((d) => !valueAt(dinnerKey(d.id))).length;
+        if (kept) throw stayed(kept, put.size);
       },
     };
   };
 
   const planned = async (fresh: NewDinner[], idOf?: (d: NewDinner) => string | undefined): Promise<Done> => {
-    const { back } = await add(fresh, idOf), [one] = fresh;
-    told({ dinners: fresh.length === 1 ? "planned a dinner" : `planned ${fresh.length} dinners` });
-    return { message: one && fresh.length === 1 ? `Planned ${one.name}${one.serves ? ` for ${one.serves}` : ""}, ${dayInWords(one.date, today)}.` : `Planned ${counted(fresh.length, "dinner")}.`, undo: back };
+    const { fresh: there, back } = await add(fresh, idOf), [one] = there, late = fresh.length - there.length;
+    told({ dinners: there.length === 1 ? "planned a dinner" : `planned ${there.length} dinners` });
+    const said = one && there.length === 1 ? `Planned ${one.name}${one.serves ? ` for ${one.serves}` : ""}, ${dayInWords(one.date, today)}.` : `Planned ${counted(there.length, "dinner")}.`;
+    return { message: late ? `${said} Someone else was first with ${late === 1 ? "one other" : `${late} others`}, so theirs ${late === 1 ? "stays" : "stay"}.` : said, undo: back };
   };
 
   return {
@@ -154,10 +170,14 @@ export function useDinners(team: CollabScope | undefined, shopping: SharedShoppi
       },
       async remove(m) {
         now(m.id);
-        const gone = removeOps(all(), new Set([m.id])).flatMap((o): DinnersOp[] => { const value = valueAt(o.id); return value ? [{ op: "set", id: o.id, value }] : []; });
-        await send(gone.map((o) => ({ op: "del", id: o.id })));
+        const was = [dinnerKey(m.id), dishKey(m.id)].flatMap((id) => { const value = valueAt(id); return value ? [{ id, value }] : []; });
+        try { await takeOff([m.id]); } catch (e) { throw plain(e); }
         told({ dinners: "took a dinner off" });
-        return { message: `Took ${m.name} off ${dayInWords(m.date, today)}.`, undo: () => send(gone) };
+        return { message: `Took ${m.name} off ${dayInWords(m.date, today)}.`, undo: async () => {
+          // Back already, it is as a teammate has it. Its dish waits for it here when it was taken off without a connection.
+          if (valueAt(dinnerKey(m.id)) && !same(valueAt(dinnerKey(m.id)), was[0]?.value)) throw problem(CHANGED, "conflict");
+          try { await putBack(room, was); } catch (e) { throw plain(e); }
+        } };
       },
       async takeOn(m, on) {
         const d = now(m.id), key = cookKey(m.id, meId), back = backTo([key]);
@@ -205,16 +225,17 @@ export function useDinners(team: CollabScope | undefined, shopping: SharedShoppi
       left: {
         all: leftOvers(dinners, meId, today),
         async say(m, portions) {
-          const d = now(m.id), key = leftKey(m.id), was = valueAt(key) as LeftValue | undefined, ifSeq = room?.get(key)?.seq ?? 0, what = `${d.name}, ${dayInWords(d.date, today)}`;
+          const d = now(m.id), key = leftKey(m.id), was = valueAt(key) as LeftValue | undefined, what = `${d.name}, ${dayInWords(d.date, today)}`;
           if (!Number.isInteger(portions) || portions < 0 || portions > LEFT_MAX) throw problem(`Choose a whole number from 1 to ${LEFT_MAX}.`);
           // Changed, it is still the same food, so who said they have some keeps it.
           const made: LeftValue | undefined = portions ? { portions, date: d.date, said: d.left && was ? was.said : newId() } : undefined;
-          await send(made ? [{ op: "set", id: key, value: made, ifSeq }] : was ? [{ op: "del", id: key, ifSeq }] : []);
+          const say = async (value: LeftValue | undefined): Promise<void> => { if (value) await room?.update(key, value); else if (valueAt(key)) await room?.batch([{ op: "del", id: key, ...asRead(room, key) }]); };
+          try { await say(made); } catch (e) { throw plain(e); }
           told({ dinners: portions ? "said that some of a dinner is left over" : "said that nothing is left over any more" });
           return { message: portions ? `${what}: ${counted(portions, "portion")} left over.` : `${what}: nothing left over.`, undo: async () => {
-            const cur = valueAt(key), since = room?.get(key)?.seq ?? 0;
+            const cur = valueAt(key);
             if (made ? !cur || !same(cur, made) : cur) throw problem(CHANGED, "conflict");
-            await send(was ? [{ op: "set", id: key, value: was, ifSeq: since }] : cur ? [{ op: "del", id: key, ifSeq: since }] : []);
+            try { await say(was); } catch (e) { throw plain(undoError(e)); }
           } };
         },
         async have(m, on) {
@@ -225,7 +246,22 @@ export function useDinners(team: CollabScope | undefined, shopping: SharedShoppi
           const { left } = now(m.id);
           if (on && !had && left && left.have.findIndex((p) => p.id === meId) >= left.portions) { await send(back); throw problem("Someone else has the last of it.", "conflict"); }
           told({ dinners: on ? "has some of what was left over" : "left some of a dinner for others" });
-          return { message: on ? `You have a portion of ${d.name}.` : `The portion of ${d.name} is for someone else.`, undo: () => send(back) };
+          return { message: on ? `You have a portion of ${d.name}.` : `The portion of ${d.name} is for someone else.`, undo: async () => {
+            // Left for others, it may be someone else's by now.
+            const l = now(m.id).left;
+            if (!on && had && l && l.have.length >= l.portions) throw problem("Someone else has the last of it.", "conflict");
+            await send(back);
+          } };
+        },
+      },
+      thanks: {
+        all: thanksLines(dinners, meId, today),
+        async say(m, on) {
+          const d = now(m.id), key = thanksKey(m.id, meId), back = backTo([key]), who = d.cooks.length === 1 ? d.cooks[0]?.name : "everyone who cooked";
+          if (on && !mayThank(d, meId, today)) throw problem("Nobody else is down as the cook of it any more.", "conflict");
+          await send([on ? { op: "set", id: key, value: { name: me.name, date: d.date } } : { op: "del", id: key }]);
+          told({ dinners: on ? "said thanks for a dinner" : "took back a thank you" });
+          return { message: on ? `You thanked ${who} for ${d.name}.` : `Took back your thanks for ${d.name}.`, undo: () => send(back) };
         },
       },
       async needs() {
@@ -239,11 +275,17 @@ export function useDinners(team: CollabScope | undefined, shopping: SharedShoppi
         const each = chosen.map((d) => ({ d, src: `meal:${d.id}`, serves: d.serves ?? 1, ...needsOf(d.dish ?? { name: d.name, serves: 1, ingredients: [] }, d.serves ?? 1, { src: `meal:${d.id}`, day: d.date }, {}, items) }));
         const { put, back } = await shopping.bring(each.flatMap((e) => e.needs), each.map((e) => e.src));
         // On the list first: a mark without the things would say they are there.
-        try { await send(each.map((e) => ({ op: "set", id: shoppedKey(e.d.id), value: { serves: e.serves } }))); } catch (e) { await back(); throw e; }
+        try { await send(each.map((e) => ({ op: "set", id: shoppedKey(e.d.id), value: { serves: e.serves } }))); } catch (e) { await back().catch(() => { /* what a teammate changed since stays */ }); throw e; }
         told({ dinners: `put what ${counted(chosen.length, "dinner")} need${chosen.length === 1 ? "s" : ""} on the shopping list` });
         return {
           message: neededText(put, chosen.map((d) => d.name), [], [...new Set(each.flatMap((e) => e.leftOut))]) || `There is nothing to buy for ${counted(chosen.length, "dish", "dishes")}.`,
-          undo: async () => { await back(); await send(each.map((e) => (e.d.shopped === undefined ? { op: "del", id: shoppedKey(e.d.id) } : { op: "set", id: shoppedKey(e.d.id), value: { serves: e.d.shopped } }))); },
+          undo: async () => {
+            const kept = await back().then(() => undefined, (e: unknown) => { if (codeOf(e) !== "conflict") throw e; return e; });
+            // A dinner keeps its mark while the list has something for it, and one that a teammate put on it since keeps theirs.
+            const ours = each.filter((e) => !shopping.holds(e.src) || e.d.shopped !== undefined).map((e) => ({ key: shoppedKey(e.d.id), was: e.d.shopped, made: { serves: e.serves } })).filter((e) => same(valueAt(e.key), e.made));
+            try { if (ours.length) await room?.batch(ours.map(({ key, was }) => (was === undefined ? { op: "del", id: key, ...asRead(room, key) } : { op: "set", id: key, value: { serves: was }, ...asRead(room, key) }))); } catch (e) { throw plain(undoError(e)); }
+            if (kept) throw kept;
+          },
         };
       },
     },

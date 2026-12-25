@@ -4,6 +4,7 @@
 import { act } from "preact/test-utils";
 import { render } from "preact";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import "./freshAsks";
 import type { BoardData, Task } from "../src/core";
 import { boardApi, type PortalClient } from "../src/portal";
 import { ADD_EVENT, LENGTH_KEY, OPEN_TIME, PLANNED, UNDO_EVENT } from "../src/taskTime";

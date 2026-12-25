@@ -91,9 +91,11 @@ export function TeamAppView({ team, appKey, theme, back, onBack, onCopy, onCarry
   const title = useRef<HTMLHeadingElement>(null);
   useEffect(() => { title.current?.focus({ preventScroll: true }); }, [appKey]);
 
+  // What only a screen reader needs to be told: the eye sees the comment in the list.
+  const [posted, setPosted] = useState("");
   const run = async (kind: "copy" | "say" | "use", work: () => Promise<void>): Promise<boolean> => {
     let went = false;
-    setBusy(kind); setSaid(undefined);
+    setBusy(kind); setSaid(undefined); setPosted("");
     try { await work(); went = true; } catch (e) { if (live.current) setSaid(e instanceof Error ? e.message : "That didn't work. Try again in a moment."); }
     if (live.current) setBusy(null);
     return went;
@@ -127,7 +129,8 @@ export function TeamAppView({ team, appKey, theme, back, onBack, onCopy, onCarry
     void team.page(twoOf, true).then((page) => { if (!gone) setGot({ app: { ...twoOf, ...second }, page }); }, () => { if (!gone) setSaid(`Version ${second.number} didn't arrive. Open this app again to compare the two.`); });
     return () => { gone = true; };
   }, [appKey, second?.version]);
-  const prefer = (version: string) => { if (twoOf && canSay && !busy) void run("say", () => team.pick(twoOf, picks.some((p) => p.mine && p.version === version) ? null : version)); };
+  const liked = (version: string) => picks.some((p) => p.mine && p.version === version);
+  const prefer = (version: string) => { if (twoOf && canSay && !busy) void run("say", () => team.pick(twoOf, liked(version) ? null : version)); };
   useEffect(() => {
     if (!target) { setShown(null); setSide("theirs"); return; }
     let gone = false;
@@ -162,11 +165,11 @@ export function TeamAppView({ team, appKey, theme, back, onBack, onCopy, onCarry
     const from = `Your copy has version ${copy?.number}`;
     if (!moved) return `${from}, and you haven't changed it. Use this version to bring it up to date.`;
     if (both) return `${from}. Both has what ${app?.by} changed after that, and your changes. Try it before you use it.`;
-    return `${from}.${together === "same" ? ` You and ${app?.by} changed the same part after that, so there is no version with both.` : ""} If you use this one, it takes the place of yours, and Undo brings yours back.`;
+    return `${from}.${together === "same" ? ` You and ${app?.by} changed the same part after that, so there is no version with both.` : ""} If you use ${app?.by}'s, it takes the place of yours, and Undo brings yours back.`;
   };
   const send = () => {
     if (!on || !canSay || !text.trim() || busy) return;
-    void run("say", async () => { await team.say(on.app, text, part ?? undefined); if (live.current) { setText((now) => unsent(now, text)); setPart((now) => (now === part ? null : now)); } });
+    void run("say", async () => { await team.say(on.app, text, part ?? undefined); if (live.current) { setPosted("Comment posted"); setText((now) => unsent(now, text)); setPart((now) => (now === part ? null : now)); } });
   };
   const comments = app ? team.comments(app.key) : [];
   // Words can be suggested for those that stand in the page itself, and shown in the version on screen where that has them still.
@@ -183,7 +186,7 @@ export function TeamAppView({ team, appKey, theme, back, onBack, onCopy, onCarry
   const sendWords = () => {
     if (!on || !canSay || busy || !part || says === undefined || wording === null) return;
     const w = readWords({ was: says, to: wording });
-    if (w) void run("say", async () => { await team.sayWords(on.app, w, part); if (live.current) setPart((now) => (now === part ? null : now)); });
+    if (w) void run("say", async () => { await team.sayWords(on.app, w, part); if (live.current) { setPosted("Suggestion sent"); setPart((now) => (now === part ? null : now)); } });
   };
   // Marked in the app are the comments on the version that is on screen.
   const spots = on && shownByMaker ? spotsOf(comments, on.app.version) : [];
@@ -228,7 +231,7 @@ export function TeamAppView({ team, appKey, theme, back, onBack, onCopy, onCarry
           <aside class="bd-team-side" aria-label="What people say">
             {(app.question || second) && (
               <p class="bd-team-question">
-                <b>{of ? (app.mine ? "You changed" : `${app.by} changed`) : app.mine ? "You asked" : `${app.by} asks`}</b> {app.question}
+                <b>{of ? (app.mine ? "You wrote" : `${app.by} wrote`) : app.mine ? "You asked" : `${app.by} asks`}</b> {app.question}
                 {second && <span {...(app.question ? { class: "bd-team-which" } : {})}>Which do you prefer, version {twoOf?.number} or version {second.number}?</span>}
               </p>
             )}
@@ -257,11 +260,12 @@ export function TeamAppView({ team, appKey, theme, back, onBack, onCopy, onCarry
             {team.canWrite() && !app.mine && (
               // biome-ignore lint/a11y/useSemanticElements: two buttons that answer one question; a fieldset is for form fields
               <div class="bd-team-answer" role="group" aria-label={second ? "Which do you prefer?" : "What do you think of this version?"}>
-                {second && twoOf ? [twoOf, second].map((v) => <Button key={v.version} size="sm" icon="check" pressed={picks.some((p) => p.mine && p.version === v.version)} disabled={!canSay} onClick={() => prefer(v.version)}>I prefer version {v.number}</Button>) : <>
+                {second && twoOf ? [twoOf, second].map((v) => <Button key={v.version} size="sm" {...(liked(v.version) ? { icon: "check" as const } : {})} pressed={liked(v.version)} disabled={!canSay} onClick={() => prefer(v.version)}>I prefer version {v.number}</Button>) : <>
                 <Button size="sm" icon="check" pressed={mine?.good === true} disabled={!canSay} onClick={() => answer(true)}>Looks good</Button>
                 <Button size="sm" icon="edit" pressed={mine?.good === false} disabled={!canSay} onClick={() => answer(false)}>Needs changes</Button></>}
               </div>
             )}
+            <span class="sr-only" role="status">{posted}</span>
             {team.canWrite() ? (
               <Composer text={text} onText={setText} part={part} onUnpart={() => setPart(null)} off={!canSay} busy={busy === "say"} pointing={pointing} onPointing={setPointing} onSend={send} focus={focus} {...(says !== undefined ? { own: says } : {})} other={wording} onOther={setWording} onSendOther={sendWords}
                 placeholder={part ? "What about this part?" : app.mine ? "Add a comment" : `Tell ${app.by} what you think`} />

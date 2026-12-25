@@ -9,7 +9,7 @@ const pages = signal<Record<string, unknown>>({ a: { wvId: "wv1", loadCompletion
 const tabs = signal<{ activeId: string; tabs: Record<string, unknown>[] }>({ activeId: "a", tabs: [] });
 const list = vi.fn<() => Promise<unknown>>(), openView = vi.fn(), quietToast = vi.fn(), evalIn = vi.fn();
 vi.mock("../pages", () => ({ pages, evalIn, control: vi.fn(), inspectTab: vi.fn(), reopenTab: vi.fn() }));
-vi.mock("../state", () => ({ tabs }));
+vi.mock("../state", () => ({ tabs, settings: { value: {} } }));
 vi.mock("../mini", () => ({ mini: { context: { workspace: "w" }, actions: { list }, ui: { openView }, on: vi.fn() }, isVisible: () => true }));
 vi.mock("../live", () => ({ quietToast }));
 vi.mock("../tabActions", () => ({ copyText: vi.fn(), openTab: vi.fn(), splitTab: vi.fn() }));
@@ -72,8 +72,7 @@ it("the band's menu lists what it is told, with the page's other rows and the sa
   };
   const labelsOf = (i: ToolbarInput) => toolbarMenu(i).map((m) => m.label);
   const shown = labelsOf({ ...input, followSite: true });
-  expect(shown.indexOf(FOLLOW)).toBeGreaterThan(shown.indexOf("More for this page"));
-  expect(shown.indexOf(FOLLOW)).toBeLessThan(shown.indexOf("Where you used this page"));
+  expect(shown.indexOf(FOLLOW)).toBeLessThan(shown.indexOf("More for this page"));
   expect(labelsOf(input)).not.toContain(FOLLOW);
   expect(toolbarMenu({ ...input, web: false, followSite: true }).some((m) => m.label === FOLLOW)).toBe(false);
 });

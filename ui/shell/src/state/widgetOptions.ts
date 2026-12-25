@@ -24,13 +24,13 @@ export const optionsOf = (w: Pick<Ref, "app" | "widget">): readonly WidgetOption
  * There is something to choose, and it may be shown now: the names of a person's notes and events stand in the sheet, so it follows the
  * widget's own buttons and is not there while Mini is locked, or while Presenting for a widget that is not public.
  */
-export const canChoose = (w: Pick<Ref, "app" | "widget">): boolean => optionsOf(w).length > 0 && audienceFilter({}, defOf(w)?.privacy, "sidebar").interactive;
+export const canChoose = (w: Ref): boolean => optionsOf(w).length > 0 && audienceFilter({}, defOf(w)?.privacy, "sidebar", instanceKey(w.app, w.widget, w.input)).interactive;
 
 /** What the data on screen says was chosen, only where the widget is shown in full. */
 function chosenOf(w: Ref): WidgetData["chosen"] {
   const st = widgetStates.value[instanceKey(w.app, w.widget, w.input)];
   if (!st?.data || st.status === "off" || !optionsOf(w).length) return undefined;
-  const f = audienceFilter(st.data, defOf(w)?.privacy, "sidebar");
+  const f = audienceFilter(st.data, defOf(w)?.privacy, "sidebar", instanceKey(w.app, w.widget, w.input));
   return f.level === "full" ? (f.data as unknown as WidgetData | undefined)?.chosen ?? undefined : undefined;
 }
 /** What the widget is called, in two parts: its own title, and what was chosen where its data says so ("Packing for Goa" alone, for an option that is the title). */

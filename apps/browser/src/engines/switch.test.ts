@@ -11,7 +11,7 @@ const changeTab = (id: string, update: Partial<FixtureTab>) => {
 const quietToast = vi.fn();
 vi.mock("../live", () => ({ quietToast }));
 const engineAction = vi.fn(async (_args: any): Promise<unknown> => ({}));
-const reopenTab = vi.fn(async (_id: string, _options: any) => {});
+const reopenTab = vi.fn(async (_id: string, _options: unknown) => {});
 vi.mock("../state", () => ({ tabs }));
 vi.mock("../pages", () => ({ reopenTab, engineOfTab: () => "chromium" }));
 vi.mock("./registry", () => ({ engines, engineAction, engineById: (id: string) => engines.value.find((e) => e.id === id), engineBusy: (e: any) => ["downloading", "unpacking", "warming"].includes(e?.download?.phase), loadEngines: async () => engines.value, startEngineEvents: () => {} }));

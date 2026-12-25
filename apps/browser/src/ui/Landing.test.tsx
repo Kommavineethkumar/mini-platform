@@ -64,9 +64,9 @@ describe("Downloads land", () => {
     await act(() => { live.noteDownload({ downloadId: "a", state: "completed", path: "/Users/me/Downloads/invoice-0412.pdf", totalBytes: 212_000 }, { wvId: "w1" }); });
     expect(strip()?.getAttribute("aria-label")).toBe("Downloads that landed");
     expect(cards()).toHaveLength(1);
-    expect(cards()[0]!.textContent).toContain("invoice-0412.pdf");
-    expect(cards()[0]!.textContent).toContain("Landed");
-    expect(cards()[0]!.textContent).toContain("212 KB");
+    expect(cards()[0].textContent).toContain("invoice-0412.pdf");
+    expect(cards()[0].textContent).toContain("Saved");
+    expect(cards()[0].textContent).toContain("212 KB");
     expect(mini.intents.send).not.toHaveBeenCalled();
   });
 
@@ -100,7 +100,7 @@ describe("Downloads land", () => {
     await finish("a", "crossings 2026.csv");
     const data = new Map<string, string>();
     const dt = { effectAllowed: "", dropEffect: "none", setData: (k: string, v: string) => data.set(k, v) };
-    const card = cards()[0]!;
+    const card = cards()[0];
     expect(card.getAttribute("draggable")).toBe("true");
     const ev = (n: string) => ("ondragstart" in card ? n : n === "dragstart" ? "DragStart" : "DragEnd");
     const start = new Event(ev("dragstart"), { bubbles: true }); Object.defineProperty(start, "dataTransfer", { value: dt });
@@ -133,7 +133,7 @@ describe("Downloads land", () => {
   it("a card without a saved path cannot be dragged", async () => {
     on(true); await show();
     await act(() => { live.noteDownload({ downloadId: "a", state: "completed", suggestedFilename: "a.txt" }, {}); });
-    expect(cards()[0]!.getAttribute("draggable")).not.toBe("true");
+    expect(cards()[0].getAttribute("draggable")).not.toBe("true");
     expect(btn("Copy the location of a.txt")).toBeUndefined();
   });
 
@@ -216,7 +216,7 @@ describe("Downloads land", () => {
     expect(cards()).toHaveLength(0);
     expect(root.textContent).toContain("The shelf is empty");
     expect(live.downloads.value).toHaveLength(1);
-    const id = live.downloads.value[0]!.id;
+    const id = live.downloads.value[0].id;
     await vi.waitFor(() => expect(storage.get("browser.downloadShelf")).toEqual([id]));
   });
 

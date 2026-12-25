@@ -10,6 +10,8 @@ import { DEFAULT_PREFS, type Prefs } from "../src/core";
 import { addExcerpt, studyMap, type Study } from "../src/study/model";
 import { StudyPanel } from "../src/study/StudyPanel";
 import type { StudyApi } from "../src/study/useStudy";
+import { RecallBar } from "../src/study/RecallBar";
+import type { RecallApi } from "../src/study/useRecall";
 
 const fx = vi.hoisted(() => ({ stat: vi.fn() }));
 vi.mock("@mini/sdk", () => ({
@@ -104,7 +106,7 @@ describe("Study", () => {
     const api = { on: true, lab: true, storedAt: null, goTo: () => {}, keeps: true, loaded: true, study, map: studyMap(study, []), open: true, setOpen: () => {}, focus, setFocus, fresh: null, excerpt: () => {},
       change: (fn: (s: Study) => Study) => setStudy(fn), go: () => {}, mapInCanvas: () => {}, arrive: () => {}, scroller: null } satisfies StudyApi;
     const all = { offered: false, scopes: [], scope: "this" as const, setScope: () => {}, query: "", setQuery: () => {}, found: [], missing: new Set<string>(), at: { path: "cells.pdf", id: null }, picked: new Set<string>(), pick: () => {}, chosen: [], go: async () => {}, countOf: () => 0, find: () => {} };
-    return <StudyPanel api={api} title="Cells" path="cells.pdf" all={all} share={{ toNotes: () => {}, ask: () => {}, toBoard: () => {}, copy: () => {}, save: () => {}, copyOne: () => {}, send: () => {} }} onClose={() => {}} onGoChapter={() => {}} />;
+    return <StudyPanel api={api} title="Cells" path="cells.pdf" all={all} share={{ toNotes: () => {}, ask: () => {}, toBoard: () => {}, copy: () => {}, save: () => {}, saveTable: () => {}, copyOne: () => {}, send: () => {} }} onClose={() => {}} onGoChapter={() => {}} />;
   }
   const quote = () => at().closest(".study-card")?.querySelector("blockquote")?.textContent;
   it("keeps the keyboard on the card that is hung under another, and goes to the next one after a removal", async () => {
@@ -122,6 +124,16 @@ describe("Study", () => {
     await act(() => { const undo = pick(".study-undo-btn"); undo.focus(); undo.click(); });
     expect(quote()).toBe("xb");
   });
+});
+
+it("a review stops at a long passage, which scrolls in its box, and not at a short one", async () => {
+  const stop = async (quote: string) => {
+    const api = { round: { total: 1, done: 0, shown: true }, current: { id: "x", quote }, words: null, cue: "", end: () => {}, show: () => {}, grade: () => {} } as unknown as RecallApi;
+    await act(() => render(<RecallBar api={api} />, root));
+    return pick(".recall-quote").getAttribute("tabindex");
+  };
+  expect(await stop("Cells divide.")).toBeNull();
+  expect(await stop("Cells divide. ".repeat(40))).toBe("0");
 });
 
 it("choosing a PDF on the start screen goes to the document, so the arrows and Page Down scroll it", async () => {

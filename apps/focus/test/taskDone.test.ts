@@ -14,6 +14,8 @@ it("says where a task stands, against the column the board calls done or else it
   expect(standingOf({ board: { columns }, tasks: [task("doing")] }, "tsk_2")).toBeNull();
   expect(standingOf({ board: { columns: [columns[0]] }, tasks: [task("todo")] }, "tsk_1")).toBeNull();
   for (const bad of [null, {}, { tasks: "x" }]) expect(standingOf(bad, "tsk_1")).toBeNull();
+  // Somebody who may only look at the board is not asked to move it.
+  expect(standingOf({ board: { columns, readOnly: true }, tasks: [task("doing")] }, "tsk_1")).toBeNull();
 });
 
 it("says a refusal plainly, never with the action's id", () => {

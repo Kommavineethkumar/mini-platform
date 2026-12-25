@@ -1,24 +1,25 @@
 // The organization's browser policy (CONTRACT § 4 "Org policy"): the verdict, and the places it is applied, against a fake host.webview.
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { hush, said, saidText } from "./test-support/said";
 
 const store = new Map<string, unknown>();
-const handlers = new Map<string, (i: any) => Promise<any>>();
-let events: ((e: any) => void) | null = null;
+const handlers = new Map<string, (i: unknown) => Promise<any>>();
+let events: ((e: unknown) => void) | null = null;
 let n = 0;
-let policyNow: any = { org: null, policy: {} };
+let policyNow: unknown = { org: null, policy: {} };
 const wv = {
-  create: vi.fn(async (_a: any) => { const id = `wv${++n}`; setTimeout(() => events?.({ type: "webview.event", id, event: "loaded" }), 5); return { id }; }),
+  create: vi.fn(async (_a: unknown) => { const id = `wv${++n}`; setTimeout(() => events?.({ type: "webview.event", id, event: "loaded" }), 5); return { id }; }),
   navigate: vi.fn(async (id: string) => { setTimeout(() => events?.({ type: "webview.event", id, event: "loaded" }), 5); return {}; }),
   setBounds: vi.fn(async () => ({})), show: vi.fn(async () => ({})), hide: vi.fn(async () => ({})), close: vi.fn(async () => ({})),
   stop: vi.fn(async () => ({})), cancelDownload: vi.fn(async (_id: string, _download: string) => ({})),
   answerDownload: vi.fn(async (_id: string, _download: string, _allow: boolean): Promise<object> => ({})),
-  eval: vi.fn(async (_id: string, _s: string): Promise<any> => ({})),
-  capture: vi.fn(async (_id: string): Promise<any> => { throw new Error("unsupported"); }),
+  eval: vi.fn(async (_id: string, _s: string): Promise<unknown> => ({})),
+  capture: vi.fn(async (_id: string): Promise<unknown> => { throw new Error("unsupported"); }),
   onEvent: vi.fn((fn: any) => { events = fn; return () => {}; }),
 };
 
 vi.mock("./webview", () => ({ wv }));
-vi.mock("./mini", () => ({
+vi.mock("./mini", async () => ({
   standalone: false,
   isVisible: () => true,
   iframeRect: async () => ({ x: 0, y: 0, w: 900, h: 700 }),
@@ -38,7 +39,7 @@ vi.mock("./mini", () => ({
       delete: async (k: string) => { store.delete(k); },
       list: async () => [],
     },
-    ui: { toast: vi.fn(), openView: vi.fn() },
+    ui: { ...(await import("./test-support/said")).sayingUi, openView: vi.fn() },
     cap: vi.fn(async () => ({})),
   },
 }));
@@ -51,9 +52,9 @@ const live = await import("./live");
 const { statusLine } = await import("./core/downloads");
 
 const pol = (browser: Record<string, unknown> = {}, agent: Record<string, unknown> = {}) => ({ org: "org_1", policy: { browser, agent } });
-const call = (action: string, input: any = {}) => handlers.get(action)!(input);
-const open = (id: string, url: string, extra: Record<string, unknown> = {}) => S.dispatch({ type: "open", id, url, now: Date.now(), ...extra } as any);
-const set = (info: any) => { policyNow = info; return O.loadOrgPolicy(); };
+const call = (action: string, input: unknown = {}) => handlers.get(action)!(input);
+const open = (id: string, url: string, extra: Record<string, unknown> = {}) => S.dispatch({ type: "open", id, url, now: Date.now(), ...extra } as never);
+const set = (info: unknown) => { policyNow = info; return O.loadOrgPolicy(); };
 const flush = () => new Promise((r) => setTimeout(r, 0));
 
 let stop: (() => void)[] = [];
@@ -232,10 +233,10 @@ describe("downloads", () => {
     dl("started");
     expect(wv.stop).toHaveBeenCalledWith("wv1");
     expect(live.downloads.value[0]).toMatchObject({ name: "f.zip", blocked: true });
-    expect(statusLine(live.downloads.value[0]!, Date.now())).toBe("Blocked by your organization");
+    expect(statusLine(live.downloads.value[0]!, Date.now())).toBe("Blocked by your organisation");
     dl("completed");
     expect(statusLine(live.downloads.value[0]!, Date.now())).toContain("Delete the file");
-    expect(live.toasts.value.some((t) => t.text.includes("was blocked"))).toBe(true);
+    expect(said(live).some((t) => t.text.includes("was blocked"))).toBe(true);
   });
 
   it("allow and ask do not stop anything; ask names the site", async () => {
@@ -245,10 +246,10 @@ describe("downloads", () => {
     expect(wv.stop).not.toHaveBeenCalled();
     expect(live.downloads.value[0]?.blocked).toBeUndefined();
     await set(pol({ downloads: "ask" }));
-    live.toasts.value = [];
+    hush(live);
     dl("started");
     expect(wv.stop).not.toHaveBeenCalled();
-    expect(live.toasts.value.map((t) => t.text).join(" ")).toContain("files.example sent you a file");
+    expect(saidText(live).join(" ")).toContain("files.example sent you a file");
   });
 });
 
@@ -270,17 +271,17 @@ describe("downloads the engine holds for an answer (CONTRACT § 3.1.1, CR F3-4)"
     expect(wv.stop).not.toHaveBeenCalled();
     expect(wv.cancelDownload).not.toHaveBeenCalled();
     expect(live.downloads.value[0]).toMatchObject({ name: "f.zip", blocked: true, state: "failed" });
-    const said = live.toasts.value.map((t) => t.text).join(" ");
-    expect(said).toContain("f.zip was blocked");
-    expect(said).not.toContain("delete it");
+    const words = saidText(live).join(" ");
+    expect(words).toContain("f.zip was blocked");
+    expect(words).not.toContain("delete it");
     // The engine's own end of the denied download changes nothing and stops nothing.
-    live.toasts.value = [];
+    hush(live);
     end("g1", "failed", { denied: true });
     await flush();
     expect(wv.stop).not.toHaveBeenCalled();
     expect(wv.cancelDownload).not.toHaveBeenCalled();
-    expect(live.toasts.value).toHaveLength(0);
-    expect(statusLine(first(), Date.now())).toBe("Blocked by your organization");
+    expect(said(live)).toHaveLength(0);
+    expect(statusLine(first(), Date.now())).toBe("Blocked by your organisation");
   });
 
   it("allow and ask: answers yes and the download goes on as before", async () => {
@@ -292,11 +293,11 @@ describe("downloads the engine holds for an answer (CONTRACT § 3.1.1, CR F3-4)"
     expect(live.downloads.value[0]).toMatchObject({ state: "completed" });
     expect(live.downloads.value[0]?.blocked).toBeUndefined();
     await set(pol({ downloads: "ask" }));
-    live.toasts.value = [];
+    hush(live);
     held("g3");
     await flush();
     expect(wv.answerDownload).toHaveBeenLastCalledWith("wv1", "g3", true);
-    expect(live.toasts.value.map((t) => t.text).join(" ")).toContain("files.example sent you a file");
+    expect(saidText(live).join(" ")).toContain("files.example sent you a file");
     expect(wv.stop).not.toHaveBeenCalled();
   });
 
@@ -365,4 +366,16 @@ it("cancels policy-blocked Chromium downloads by id, falling back to stop on old
   wv.cancelDownload.mockRejectedValueOnce(new Error("unsupported"));
   events!({ id, event: "download", downloadId: "d2", state: "started" });
   await flush(); expect(wv.stop).toHaveBeenCalledWith(id);
+});
+
+describe("warming up a connection", () => {
+  it("is left out for a site the organisation blocks", async () => {
+    const { mini } = await import("./mini");
+    const cap = mini.cap as unknown as ReturnType<typeof vi.fn>;
+    await set(pol({ blockedDomains: ["bad.example"] }));
+    cap.mockClear();
+    P.preconnectUrl("https://www.bad.example/x");
+    P.preconnectUrl("https://warm.example/x");
+    expect(cap.mock.calls.filter((c) => c[1] === "preconnect")).toEqual([["host.webview", "preconnect", { url: "https://warm.example" }]]);
+  });
 });

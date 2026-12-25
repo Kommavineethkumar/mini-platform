@@ -7,9 +7,10 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
+import { homeDates, homeWeek } from "@mini/types/region";
 import { IconButton, LinkButton } from "@mini/kit";
 import { api } from "../api";
-import { firstDayOf, type Clock } from "../finder/dates";
+import type { Clock } from "../finder/dates";
 import { useLabSwitch } from "../labSwitch";
 import { lazyPanel } from "../lazyPanel";
 import type { MoreRow } from "../MoreMenu";
@@ -27,7 +28,7 @@ const DWELL_MS = 1500;
 /** Kept folders inside this one that are looked into for their own dot, and how long the last look at them holds. */
 const INSIDE = 60, AT_ONCE = 4, INSIDE_OLD_MS = 4000;
 
-export const clockNow = (): Clock => { const locale = navigator.language || undefined; return { now: Date.now(), firstDay: firstDayOf(locale), locale }; };
+export const clockNow = (): Clock => ({ now: Date.now(), firstDay: homeWeek().first, locale: homeDates() || undefined });
 
 const diskOf = (workspace: string | undefined): KeepIo => ({
   all: async (prefix) => {

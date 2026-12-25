@@ -27,7 +27,7 @@ export const refKey = (r: LiveRef): string => `${r.k} ${r.id}`;
 // ---------------------------------------------------------------- what the apps list (never trusted)
 /** `teamboard.tasks.list.v1` of the person's own board: what was added, and what stands in the finished column. */
 export function taskThings(out: unknown): Thing[] {
-  const cols = isObj(out) && isObj(out.board) && Array.isArray(out.board.columns) ? out.board.columns.filter(isObj) : [], last = cols[cols.length - 1];
+  const cols = isObj(out) && isObj(out.board) && Array.isArray(out.board.columns) ? out.board.columns.filter(isObj) : [], asked = isObj(out) && isObj(out.board) ? out.board.doneColumn : undefined, last = cols.find((c) => typeof c.id === "string" && c.id === asked) ?? cols[cols.length - 1];
   return list(out, "tasks").flatMap((t): Thing[] => {
     const id = text(t.id, 200), title = text(t.title), made = time(t.createdAt), changed = time(t.updatedAt);
     if (!id || !title) return [];
@@ -75,7 +75,7 @@ const sentTo = (r: ActivityRow): { from: string; to: string } => {
   const m = /^(.+?) sent \S+ to (.+?)(?: \([^()]*\))?$/.exec(r.summary);
   return { from: m?.[1] ?? (r.byApp ? appNameFromId(r.byApp) : "another app"), to: m?.[2] ?? (r.appId ? appNameFromId(r.appId) : "another app") };
 };
-const HOST = new Set(["heartbeat", "worker.log", "retention.sweep", "request.created", "capability.call"]);
+const HOST = new Set(["app.stopped", "heartbeat", "worker.log", "retention.sweep", "request.created", "capability.call"]);
 
 /**
  * Whether a row of the log is something the person did or had done for them: what they sent, what they changed, what an agent changed.

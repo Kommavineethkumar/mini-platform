@@ -164,6 +164,16 @@ it("Undo keeps what others did meanwhile, and never makes a second one", async (
   expect(sheet().querySelector('[role="alert"]')).toBeNull();
 });
 
+it("offline, the toast after a removal says that it waits", async () => {
+  three();
+  await mount();
+  await now(() => { room.status = "offline"; room.say("status"); });
+  await press("Edit links"); await press("Remove Rota"); await press("Done");
+  expect(root.querySelector(".mini-toast")?.textContent).toContain("Rota is removed for everyone. It is sent when Mini is back online.");
+  await press("Undo");
+  expect(room.get("link.a")?.value).toMatchObject({ title: "Rota" });
+});
+
 it("closing the sheet after a removal leaves the Undo in the toast", async () => {
   three();
   await mount();
@@ -264,7 +274,7 @@ it("a link to an app has a title to edit and no address", async () => {
 it("a viewer opens links and is offered nothing else", async () => {
   scope = scopeOf("w1", false);
   await mount();
-  expect(tile().textContent).toContain("No team links yet.Members of the team can add them.");
+  expect(tile().textContent).toContain("No team links yetMembers of the team can add them.");
   await now(() => three());
   expect(shown()).toHaveLength(3);
   expect(tile().querySelectorAll(".wg-body button")).toHaveLength(3);

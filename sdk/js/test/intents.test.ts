@@ -25,8 +25,16 @@ describe("mini.intents", () => {
     const sent = shell.fromApp.find((m) => m.type === "intent.send");
     expect(sent).toMatchObject({ mini: 1, intent: "share.url", data: { url: "https://a.example", title: "A" } });
     expect(sent.choose).toBeUndefined();
+    expect(sent).not.toHaveProperty("to");
     shell.send({ type: "intent.result", re: sent.id, ok: true, handler: "dev.mini.notes/notes.create.v1", output: { id: "n1" }, status: "ok" });
     expect(await p).toEqual({ ok: true, handler: "dev.mini.notes/notes.create.v1", output: { id: "n1" }, status: "ok" });
+  });
+
+  it("names the app the button names", async () => {
+    const { mini, shell } = await readyMini();
+    void mini.intents.send({ intent: "share.text", to: "dev.mini.notes", data: { text: "a" } }).catch(() => {});
+    await tick(10);
+    expect(shell.fromApp.find((m) => m.type === "intent.send")).toMatchObject({ intent: "share.text", to: "dev.mini.notes" });
   });
 
   it("reports a cancelled chooser and validates input", async () => {
@@ -40,8 +48,8 @@ describe("mini.intents", () => {
     expect(r.ok).toBe(false);
     expect(r.handler).toBeNull();
     expect(r.error?.code).toBe("not_found");
-    await expect(mini.intents.send({ intent: "Bad Name", data: {} } as any)).rejects.toMatchObject({ code: "invalid_input" });
-    await expect(mini.intents.send({ intent: "share.text", data: "x" } as any)).rejects.toMatchObject({ code: "invalid_input" });
+    await expect(mini.intents.send({ intent: "Bad Name", data: {} } as never)).rejects.toMatchObject({ code: "invalid_input" });
+    await expect(mini.intents.send({ intent: "share.text", data: "x" } as never)).rejects.toMatchObject({ code: "invalid_input" });
   });
 
   it("delivers the open intent once and later hand-offs to mini.on('intent')", async () => {

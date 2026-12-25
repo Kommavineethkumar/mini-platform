@@ -31,13 +31,14 @@ const FRONT = /^(?:(?:the|a|an|each|every|its|their|my|our|column|value of|value
 /** Words that may stand after a percentage without meaning a column. */
 const EXTRA = "tax|taxes|vat|gst|sales tax|discount|fee|fees|tip|commission|interest|markup|mark-up|margin|surcharge|service charge|service|deposit|extra|more|off";
 const LESS = /\b(?:discount|off|rebate)\b/;
-const AMOUNT = /^([-−])?\s?(?:\p{Sc}|rs\.?|inr|usd|eur|gbp)?\s?(\d{1,3}(?:,\d{2,3})+|\d+)?(\.\d+)?\s?(k|%|percent|per cent)?\s?(?:\p{Sc})?$/iu;
+/** "1,250" and "1,00,000" are thousands; "12,50" is how much of Europe writes 12.50. */
+const AMOUNT = /^([-−])?\s?(?:\p{Sc}|rs\.?|inr|usd|eur|gbp)?\s?([1-9]\d{0,2}(?:,\d{2,3})*,\d{3}|\d+)?(\.\d+|(?<=\d),\d\d|(?<=(?<!\d)0),\d+)?\s?(k|%|percent|per cent)?\s?(?:\p{Sc})?$/iu;
 
 function numberIn(phrase: string): { n: number; percent?: boolean } | null {
   const s = phrase.trim(), words = NUMBERS.get(s.toLowerCase()), m = AMOUNT.exec(s);
   if (words !== undefined) return { n: words };
   if (!m || (m[2] === undefined && m[3] === undefined)) return null;
-  const n = Number(`${(m[2] ?? "0").replace(/,/g, "")}${m[3] ?? ""}`) * (m[4]?.toLowerCase() === "k" ? 1000 : 1) * (m[1] ? -1 : 1);
+  const n = Number(`${(m[2] ?? "0").replace(/,/g, "")}${m[3]?.replace(",", ".") ?? ""}`) * (m[4]?.toLowerCase() === "k" ? 1000 : 1) * (m[1] ? -1 : 1);
   return Number.isFinite(n) ? { n, ...(m[4] && m[4].toLowerCase() !== "k" ? { percent: true } : {}) } : null;
 }
 

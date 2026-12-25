@@ -23,7 +23,30 @@ extend an action in the same change, and correct the row here.
    person they have nothing.
 8. **Ids are kept.** A better name goes into the title and description. An action that is replaced keeps its id and still works.
 9. **Actions that only Mini or another app may call** (a scheduled tick, a feed for Schedule, the launcher) say so first in
-   their description, and are left out of the agent's tools (`apps/agent/src/core/not-for-agents.ts`).
+   their description, and name the action to use instead.
+10. **Say it once where people look.** A new job that a person would ask for by name gets one line in `sdk/types/agentIdeas.ts`
+   ([agent-ideas](../design/agent-ideas.md)). Without it only those who guess will ask.
+11. **An undo never writes over what came after it.** When `undo` puts old values back, it holds only the fields that the change
+   touched, and `expected` with what the change left in them. The action answers a `conflict` when they are not so any more
+   (`isStill` and `leftAs` in `sdk/js/src/undo.ts`). Keep its input under 8 KB and five levels deep, with no key named like a
+   secret (`token`, `pass`…): the Agent and the bar leave out an undo that is not. Add the app to `changed-since.test.ts`,
+   `taken-back.test.ts` and `undo-offered.test.ts` in the Agent's score.
+12. **Say what the answer holds.** The action's `output` in the manifest names its fields, ids and names first. A list of changes
+    puts one app's answer into the next app's input (`{{1.trip.id}}`), and is refused when the manifest names some fields and not
+    that one (`knownToLack` in `apps/agent/src/core/together.ts`). `test/harness-eval/tasks/taken-back.test.ts` holds each app's
+    chain of changes to it.
+
+## Changing what a team shares
+
+An app's worker cannot open a team's room, so a change to something shared is handled by the view (`handler: "ui"`), and Mini starts
+the view out of sight when the app is closed. Three rules keep it honest, as in `apps/chores/src/teamAction.ts` and
+`apps/sharedcosts/src/teamAction.ts`:
+
+- It is an action of its own with `external` as its effect, so the person is asked first. The action for the person's own things keeps
+  its lighter effect, refuses what is shared, and names the other one.
+- It goes through the same code as the buttons on screen, in a room opened for that one request. Without a connection it refuses,
+  rather than leave a change waiting that the person was told is there.
+- It speaks for the person alone: their turn, their note, their days away. It never writes in a teammate's name.
 
 ## The comparison
 
@@ -32,24 +55,24 @@ extend an action in the same change, and correct the row here.
 | App | Covered | Missing for the agent (most needed first) | State |
 | --- | --- | --- | --- |
 | Notes | Write, find, tick, tags in the text, versions, Trash | Rename or remove a tag everywhere; "Bring back" on a day; own templates | open |
-| Board | Create, change, comment, plan, import | Read a task's comments; tasks of another project; milestone and risk; "waits on" | being added |
+| Board | Create, change, comment, plan, import, read comments, any project here, milestone, risk, who has room; list request forms and send one | "Waits on"; make or change a request form | open |
 | Schedule | List, create for one day, type a line, open times | Change and remove (being added with the trip work); repeat; ids of private events; answer an invite; event reminders on | open |
 | People | Look one person up when asked | Everything else is refused on purpose ([the rule](../design/people.md)) | stays |
-| Keep in touch | All of a person's page | Morning reminder on or off | being added |
-| Trips | A personal trip in full | Changes in a shared trip; morning reminder | reminder being added |
-| Cookbook | Dishes, week, shopping list | Shared week and shared shopping list; morning reminder | reminder being added |
-| Bills | All of a person's bills | Morning reminder; the team's list (keep, cancel, look after) | reminder being added |
+| Keep in touch | All of a person's page; the morning reminder on or off | Nothing people need daily | stays |
+| Trips | A personal trip in full; the morning reminder on or off | Changes in a shared trip | open |
+| Cookbook | Dishes, week, shopping list, the morning reminder | Shared week and shared shopping list | open |
+| Bills | All of a person's bills, the morning reminder | The team's list (keep, cancel, look after) | open |
 | Spending | Everything on screen | A list of deleted entries, to bring one back | open |
-| Shared costs | Groups on this computer | Changes in a group shared with others | open |
-| Belongings | Things, loans, warranties | Morning reminder; photos from a file; the team's things | reminder being added |
-| Chores | A person's own chores | Morning reminder; a shared chore done or put off | being added |
-| Habits | A person's own habits | Evening reminder; habits kept together | reminder being added |
-| Check-ins | Draft and post | Read earlier ones; change or delete one's own; answer the team's questions | being added |
-| Focus | Start, pause, extend, end, totals | Clear names (nine actions share one description); weekly goal | names being fixed |
-| Capital | Plan, tick off, backlog, agent tasks | Rename or move a planned hour; allowed words for its inputs | being added |
+| Shared costs | Groups on this computer; a cost or payment in a group shared with others, which asks first | Other changes in a shared group: a question, a confirmation, a delete | open |
+| Belongings | Things, loans, warranties; the morning reminder on or off | Photos from a file; the team's things | open |
+| Chores | A person's own chores, the morning reminder; the team's shared chores, which asks first | Change what a shared chore is, or take it off the list | open |
+| Habits | A person's own habits, the evening reminder | Habits kept together | open |
+| Check-ins | Draft, post, read earlier ones, change or delete one's own in a personal workspace | Answer the team's questions | open |
+| Focus | Start, pause, extend, end, totals | Weekly goal | open |
+| Capital | Plan, rename or move, tick off, backlog, agent tasks | Change a queued agent task's words | open |
 | Flashcards | Decks and cards | Bring back cards it deleted itself. Reviewing stays the learner's | open |
-| Recipes | Make, run, pause, delete a routine | Change a routine's time, name or notices without making a new one | being added |
-| Dashboard | Add tiles, apply a layout | See which widgets there are; take off, resize or move any widget | being added |
+| Recipes | Make, change, run, pause, delete a routine | What a routine waits for, and what it may do without asking, stay with the person ([the rule](../../apps/recipes/src/routineUpdate.ts)) | stays |
+| Dashboard | See which widgets there are; add, take off, put back, resize and move them; apply a layout | A widget's own settings, like the links in Quick links | open |
 | Files | Find, read, write, move, tidy, Trash, kept versions | Rename many at once; zip and unzip. Office files are being added with the folder work | open |
 | Tables | Open, ask, log rows | Change cells, rows and columns | open |
 | Reader | Read, search, go to, cite | Bookmark a page. The list of recent PDFs is private on purpose | open |
@@ -57,7 +80,7 @@ extend an action in the same change, and correct the row here.
 | Terminal | Run, follow, show | Close a session that the agent opened | open |
 | Tests | Watch | Running tests is refused on purpose for now | stays |
 | Voice | Speak, listen | Speed, voice and language | open |
-| Mini's settings | None | Light or dark, Do Not Disturb with an end, text size, open an app for the person | open |
+| Mini's settings | Theme, accent, density, motion, contrast, transparency, start page, reopening, Do Not Disturb with an end | Text size, which each device keeps: the agent opens its row in the launcher. Security, privacy, spending and what an agent may do stay with the person | stays |
 | Portal | Admin steps stay with people | A project's status and dates; search the organisation's documents | open |
 | Canvas | Draws on its own live board | List boards, read one as text, add a note to one. Refused on purpose today | needs a decision |
 | Creative | None | Start a session, add an idea. Refused on purpose today | needs a decision |
@@ -75,7 +98,17 @@ extend an action in the same change, and correct the row here.
 | --- | --- | --- |
 | "Remind me at five" | `platform.reminder.set.v1` | `<app>.remind.v1`, which only Mini's own timer may call |
 | "Remind me each morning about my bills" | `bills.reminder.set.v1`, and the same in the other everyday apps | a reminder with fixed words |
+| "Do that routine at nine instead" | `recipes.routine.update.v1`, which keeps its history | `recipes.routine.create.v1`, which makes a second one |
+| "Put my notes on the Dashboard" | `dashboard.tile.add.v1`, for a widget an app has | `dashboard.widget.add.v1`, which makes a new one |
+| "Make that widget bigger" | `dashboard.tile.update.v1` | `dashboard.layout.apply.v1`, which replaces the whole Dashboard |
 | Write a file | `files.write.v1`, which keeps the version before | `editor.write.v1`, only for a write guarded by a checksum |
-| Run a command | `terminal.run.v1` in the person's shell, `platform.command.run.v1` for one result | `terminal.input.v1`, only to answer a prompt |
+| Read a file | `files.read.v1` | `editor.read.v1`, only for the checksum before a guarded write |
+| Find a file | `files.search.v1` | `files.find.open.v1`, which shows the person a search box and answers nothing |
+| Keep a file before a risky change | `files.checkpoint.create.v1`, or `files.folder.checkpoint.create.v1` for a folder | a copy beside it |
+| Run a command | `terminal.run.v1` in the person's shell, `terminal.task.run.v1` for one that takes long, `platform.command.run.v1` for one result | `terminal.input.v1`, only to answer a prompt |
+| "Dark mode, please", "quiet for an hour" | `platform.settings.set.v1` | `platform.launcher.open.v1`, only for a setting that is not in it |
+| "Mark the bins done", for a chore the team shares | `chores.team.change.v1` | `chores.done.v1`, for the person's own |
+| "Add the pizza to Flat", a group shared with others | `sharedcosts.team.cost.add.v1` | `sharedcosts.cost.add.v1`, for the person's own group |
 | Add a to-do with no note named | `notes.todo.add.v1` | `notes.append.v1`, for text in a named note |
 | Add an event | `schedule.event.create.v1` | `schedule.event.type.v1`, for a line typed by the person |
+| Ask a team with its request form | `teamboard.request.send.v1`, whose task the person follows | `teamboard.task.create.v1`, which skips the team's questions |

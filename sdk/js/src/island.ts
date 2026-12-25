@@ -6,7 +6,7 @@
 //
 // This file has no dependency on the rest of the SDK except the bridge environment, so it can be unit-tested with a fake window.
 import { MiniApiError } from "./errors";
-import { BridgeEnv, windowEnv } from "./bridge";
+import { type BridgeEnv, windowEnv } from "./bridge";
 import { PROTOCOL, isRecord } from "./protocol";
 
 export type IslandMode = "rest" | "bar" | "stage";

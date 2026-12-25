@@ -10,9 +10,10 @@ const splitTab = vi.fn();
 const scope = { workspace: "fixture/engineering" };
 const surface = { viewport: { width: 800, height: 600 } };
 const bindInput = vi.fn(() => ({ unbind: vi.fn(), focus: vi.fn() }));
-vi.mock("../pages", () => ({ pages, evalIn: vi.fn(), control: vi.fn(), inspectTab: vi.fn(), reopenTab: vi.fn() }));
-vi.mock("../state", () => ({ tabs }));
-vi.mock("../webview", () => ({ wv: { hitTest } }));
+vi.mock("../pages", () => ({ pages, evalIn: vi.fn(async () => null), control: vi.fn(), inspectTab: vi.fn(), reopenTab: vi.fn() }));
+vi.mock("../state", () => ({ tabs, settings: { value: {} } }));
+const edit = vi.fn(async (_id: string, _action: string, _text?: string) => ({ text: "some words" }));
+vi.mock("../webview", () => ({ wv: { hitTest, edit } }));
 vi.mock("../engines/offscreen", () => ({ attachCanvas: vi.fn(), bindInput, focusSurface: vi.fn(), surfaceOf: () => surface }));
 vi.mock("./common", () => ({ titleOf: (tab: any) => tab.title, Popup: ({ children, onClose }: { children: preact.ComponentChildren; onClose(): void }) => h("div", { onKeyDown: (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); } }, children) }));
 vi.mock("../mini", () => ({ mini: { context: scope, intents: { send }, ui: { openView } } }));
@@ -38,7 +39,7 @@ it("maps the context point to page pixels and includes the host hit result", asy
   const canvas = root.querySelector("canvas")!;
   canvas.getBoundingClientRect = () => ({ left: 10, top: 20, width: 400, height: 300 } as DOMRect);
   await act(async () => { canvas.dispatchEvent(new MouseEvent("contextmenu", { clientX: 110, clientY: 95, bubbles: true, cancelable: true })); });
-  expect(hitTest).toHaveBeenCalledWith("wv1", 200, 150);
+  expect(hitTest).toHaveBeenCalledWith("wv1", 200, 150, false);
   await vi.waitFor(() => expect(menu).toHaveBeenCalledTimes(1));
   expect(menu).toHaveBeenCalledWith(expect.objectContaining({ tabId: "a", x: 110, y: 95, pageX: 200, pageY: 150, hit: { linkUrl: "https://link.example/", selectionText: "Hello" } }));
 });
@@ -68,6 +69,37 @@ it("blocks context interactions and announces unavailable input while the agent 
   expect(root.querySelector("textarea")!.disabled).toBe(false);
   expect(bindInput).toHaveBeenLastCalledWith(surface, expect.anything(), expect.anything(), true);
   expect(menu).not.toHaveBeenCalled(); expect(hitTest).not.toHaveBeenCalled();
+});
+
+it("leaves a right-click the page took to the page, and opens the menu for a key", async () => {
+  const menu = vi.fn(); hitTest.mockResolvedValue({ menuTaken: true });
+  await act(async () => render(h(OffscreenPages, { shownId: "a", onContextMenu: menu }), root));
+  dispatchMenu(root);
+  await vi.waitFor(() => expect(hitTest).toHaveBeenCalledTimes(1));
+  await new Promise((r) => setTimeout(r, 0));
+  expect(menu).not.toHaveBeenCalled();
+  hitTest.mockResolvedValue({ linkUrl: "https://link.example/" });
+  root.querySelector("textarea")?.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
+  await vi.waitFor(() => expect(menu).toHaveBeenCalledWith(expect.objectContaining({ pageX: 24, pageY: 24, hit: { linkUrl: "https://link.example/" } })));
+});
+it("has the editing rows in a text field, and no Back or Reload", async () => {
+  const at = { tabId: "a", x: 0, y: 0, pageX: 1, pageY: 1 };
+  const { capturePageActionSource } = await import("../integrations");
+  const open = (hit: object) => act(async () => { const source = capturePageActionSource("a"); render(null, root); if (source) render(h(PageContextMenu, { menu: { ...at, source, hit }, onClose: vi.fn() }), root); });
+  const row = (name: string) => [...root.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((b) => b.textContent?.startsWith(name));
+  await open({ isEditable: true });
+  expect(["Back", "Reload"].map(row)).toEqual([undefined, undefined]);
+  expect(row("Cut")?.matches(":disabled, [aria-disabled=true]")).toBe(true);
+  Object.defineProperty(navigator, "clipboard", { configurable: true, value: { readText: async () => "from elsewhere" } });
+  await act(async () => { row("Paste")?.click(); });
+  await vi.waitFor(() => expect(edit).toHaveBeenCalledWith("wv1", "paste", "from elsewhere"));
+  await open({ isEditable: true, selectionText: "some words" });
+  await act(async () => { row("Cut")?.click(); });
+  await vi.waitFor(() => expect(copyText).toHaveBeenCalledWith("some words"));
+  expect(edit).toHaveBeenCalledWith("wv1", "cut");
+  await open({ isEditable: true });
+  await act(async () => { row("Select all")?.click(); });
+  await vi.waitFor(() => expect(edit).toHaveBeenCalledWith("wv1", "selectAll"));
 });
 
 const dispatchMenu = (target: ParentNode) => {

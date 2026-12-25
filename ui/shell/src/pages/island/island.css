@@ -14,10 +14,10 @@ html.isl-root, html.isl-root body, html.isl-root #root { background: transparent
 }
 .isl.notch { height: min(100%, var(--isl-top)); }
 .isl.open { width: 100%; height: 100%; transition: width var(--dur-base) var(--ease), height var(--dur-base) var(--ease), border-radius var(--dur-base) var(--ease); }
-:root[data-motion="reduced"] .isl.open { transition: none; }
 @media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .isl.open { transition: none; } }
 .isl.pill { border-radius: 14px; }
 .isl.open { border-radius: 0 0 22px 22px; }
+:root[data-motion="reduced"] .isl.open { transition: none; }
 .isl.pill.open { border-radius: 18px; }
 .isl:empty { background: transparent; }
 
@@ -37,7 +37,7 @@ html.isl-root, html.isl-root body, html.isl-root #root { background: transparent
 .isl-card { display: flex; flex-direction: column; gap: 8px; padding: 6px 14px 12px; min-height: 0; overflow-y: auto; scrollbar-width: none; }
 .isl-card::-webkit-scrollbar { display: none; }
 .isl-card > * { flex: none; }
-.isl-act { display: flex; flex-direction: column; gap: 6px; }
+.isl-card > .isl-act { display: flex; flex-direction: column; gap: 6px; }
 .isl-head { display: flex; flex-direction: column; gap: 1px; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: default; min-width: 0; }
 .isl-title { font-size: var(--fs-body); font-weight: var(--fw-semibold); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .isl-sub { color: rgba(255, 255, 255, 0.62); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

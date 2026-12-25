@@ -101,7 +101,7 @@ describe("microphone bridge", () => {
     expect(a.last("mic.level")).toMatchObject({ value: 0.25 });
     await bridge.handle(a.f, { type: "mic.stop", id: "m1" });
     expect(a.last("mic.clip")).toMatchObject({ re: "m1", audio: "QUJD", mime: "audio/webm;codecs=opus", peak: 0.25, reason: "stop" });
-    expect(mic.caps[0]!.finished).toBe(true);
+    expect(mic.caps[0].finished).toBe(true);
     expect(bridge.active.value).toBeNull();
     expect(bridge.holder()).toBeNull();
     const n = a.sent.length;
@@ -198,7 +198,7 @@ describe("microphone bridge", () => {
     await bridge.handle(a.f, { type: "mic.start", id: "m1" });
     const n = a.sent.length;
     bridge.release(a.f, "drop");
-    expect(mic.caps[0]!.aborted).toBe(true);
+    expect(mic.caps[0].aborted).toBe(true);
     expect(bridge.active.value).toBeNull();
     expect(bridge.holder()).toBeNull();
     vi.advanceTimersByTime(1000);
@@ -214,7 +214,7 @@ describe("microphone bridge", () => {
     bridge.release(a.f, "clip");
     await flush();
     expect(a.last("mic.clip")).toMatchObject({ re: "m1", reason: "hidden" });
-    expect(mic.caps[0]!.finished).toBe(true);
+    expect(mic.caps[0].finished).toBe(true);
     expect(b.sent).toEqual([]);
     expect(bridge.active.value).toBeNull();
   });
@@ -226,7 +226,7 @@ describe("microphone bridge", () => {
     bridge.releaseApp("dev.other");
     expect(bridge.holder()).toBe(a.f);
     bridge.releaseApp("dev.mini.voice");
-    expect(mic.caps[0]!.aborted).toBe(true);
+    expect(mic.caps[0].aborted).toBe(true);
     expect(a.last("mic.error")).toMatchObject({ re: "m1", name: "AbortError" });
     expect(bridge.active.value).toBeNull();
   });

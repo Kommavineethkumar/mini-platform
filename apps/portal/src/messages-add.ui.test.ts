@@ -54,12 +54,12 @@ beforeEach(() => {
 afterEach(() => { act(() => render(null, root)); root.remove(); document.body.innerHTML = ""; });
 
 const settle = async () => { for (let i = 0; i < 6; i++) await act(async () => { await new Promise((r) => setTimeout(r, 0)); }); };
-async function mount() {
+async function mount(at = { workspace: "member", project: "member" }) {
   const { SessionProvider } = await import("./session"), { ToastHost } = await import("./kitx");
   const { Messages } = await import("./sections/Messages");
   const s = {
     account: "acct", role: "member", isAdmin: false, seesAdmin: false, isOperator: false,
-    org: { id: "acct/org1", name: "Acme", role: "member", workspaces: [{ id: "acct/ws1", name: "Studio", role: "member", projects: [{ id: "acct/p1", name: "Launch", role: "member" }] }] },
+    org: { id: "acct/org1", name: "Acme", role: "member", workspaces: [{ id: "acct/ws1", name: "Studio", role: at.workspace, projects: [{ id: "acct/p1", name: "Launch", role: at.project }] }] },
     me: { user: { id: "amy", name: "Amy", email: "amy@acme.test" }, orgs: [] }, people: [], nav: { section: "messages", params: { conversation: "c1" } }, go: vi.fn(),
   } as unknown as Session;
   await act(async () => { render(h(SessionProvider, { session: s }, h(Messages, {}), h(ToastHost, {})), root); });
@@ -93,6 +93,16 @@ it("makes a task on the conversation's board that leads back, says nothing of wh
   await press(inForm("Add task"));
   expect(world.tasks[1]).toEqual([{ workspace: "ws1" }, { title: "Call the print shop", notes: `From a message: ${LINK("")}` }]);
   expect(world.sent).toEqual([{ body: "mini://open?app=dev.mini.teamboard&item=task%3At9&ws=ws1" }]);
+});
+
+it("offers only the boards the person may write on; one who may only look still keeps an event or a note, with the way back", async () => {
+  await mount({ workspace: "viewer", project: "viewer" });
+  await press(adds()[0]);
+  expect(inForm("Board")).toBeUndefined();
+  await press(inForm("Notes"));
+  await press(inForm("Add note"));
+  expect(world.invoked).toEqual([["notes.create.v1", expect.objectContaining({ text: `Call the print shop\n\nBea Lund wrote this in Messages. ${LINK()}` })]]);
+  expect(world.tasks).toHaveLength(0);
 });
 
 it("closes on a task that was made though the message showing it did not go, so it is not made twice", async () => {

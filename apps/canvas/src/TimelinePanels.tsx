@@ -20,7 +20,7 @@ import { clearMiddle, STARTER_GAP } from "./starters";
 import type { Layout } from "./spatial";
 import {
   columnOf, COLUMN, covers, dateOps, dayAt, daysOf, daysOps, daysPhrase, daysSaid, daysSentence, leftOut, makeOps, MARGIN, outside, RULER, showOf, SHOWS, SHOW_LABEL, sizeFor, startOf, stepOps,
-  timelineFor, timelineOf, timelineUnder, TIMELINE_NAME, todayKey, weekStart, type Show, type Timeline,
+  ruledTo, timelineFor, timelineOf, timelineUnder, TIMELINE_NAME, todayKey, weekStart, type Show, type Timeline,
 } from "./timeline";
 import { anyTimeline } from "./timelineAim";
 import type { Viewport } from "./tools";
@@ -94,7 +94,7 @@ export function useTimelines(host: TimelineHost): Timelines {
     if (readOnly || !idle() || !fits(withNotes ? 4 : 1)) return;
     const l = layout(), size = sizeFor(t), taken = [...l.doc.keys()].flatMap((id) => { const b = isBox(l.doc.get(id)) ? l.bounds(id) : undefined; return b ? [b] : []; });
     const at = clearMiddle(middle(), size, taken), id = nextId();
-    const frame: BoxShape = { kind: "frame", parent: { id: "root", pos: edgePos(l.doc, l.tree, "root", "front") }, x: Math.round(at.x - size.w / 2), y: Math.round(at.y - size.h / 2), ...size, rot: 0, ...DEFAULT_FILL.frame, text: TIMELINE_NAME, timeline: t };
+    const frame: BoxShape = { kind: "frame", parent: { id: "root", pos: edgePos(l.doc, l.tree, "root", "front") }, x: Math.round(at.x - size.w / 2), y: Math.round(at.y - size.h / 2), ...size, rot: 0, ...DEFAULT_FILL.frame, text: TIMELINE_NAME, timeline: ruledTo(t, size.w) };
     const ops: DocOp[] = [{ op: "create", id, shape: frame }];
     if (withNotes) {
       // Three empty notes show what it is for: one now, one next, and one that lasts.

@@ -1,16 +1,20 @@
 // The app's one screen: the entry line, a month (its numbers and its entries), and search in place of the month. App holds
 // what is on screen; every change goes through the worker's actions, and what the worker answers is what is shown.
-import { useBrought } from "@mini/bring/brought";
+import { useBrought, windowOpen } from "@mini/bring/brought";
 import type { BroughtFile } from "@mini/bring/drop";
 import { mini } from "@mini/sdk";
 import { onBroughtFiles } from "@mini/sdk/broughtFile";
-import { asksFirstStep, Button, Chip, EmptyPanel, ErrorNote, IconButton, LinkButton, MenuItem, MenuSep, pickReceipt, Popover, Skeleton, ToastStack, useFirstField, useKeepFocus, RollingFigures } from "@mini/kit";
+import { mineKey } from "@mini/sdk/linked";
+import { asksFirstStep, askTheAgent, Button, Chip, EmptyPanel, ErrorNote, IconButton, LinkButton, MenuItem, MenuSep, pickReceipt, Popover, Skeleton, ToastStack, useFirstField, useKeepFocus, RollingFigures } from "@mini/kit";
 import type { ComponentChildren, RefObject } from "preact";
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { type EntryOut, type MonthOut, nameOf } from "./answers";
+import { ASIDE_TEXT, asideKeys, newlyAside } from "./aside";
 import { MONTH_MAX } from "./book";
 import { CategoriesDialog, CurrencyDialog, LimitsDialog } from "./BookDialogs";
-import { currencyOf, guessCurrency } from "./currencies";
+import { CopiesDialog } from "./CopiesDialog";
+import { currencyOf } from "@mini/types/currencies";
+import { homeCurrency } from "@mini/types/region";
 import { addMonths, dayOf, isMonth, monthName, monthOf, monthTitle } from "./days";
 import { EntryForm } from "./EntryForm";
 import { EntryLine } from "./EntryLine";
@@ -23,7 +27,7 @@ import { SearchView } from "./SearchView";
 import { SoFarDialog } from "./SoFarDialog";
 import { type Desk, messageOf, minorOf, saveFile, type SetupOut, signedOf, spending, type Undo } from "./shared";
 import { starters } from "./money";
-import { moneyIn, spokenMoney } from "./viewMoney";
+import { moneyIn, spokenMoney } from "@mini/sdk/view-money";
 
 /** How long a message with a way back stays. */
 const TOAST_MS = 8000;
@@ -33,15 +37,7 @@ const MARK_MS = 4000;
 const SETTLE_MS = 120;
 
 interface Told { id: number; text: string; bad?: boolean; undo?: Undo | Undo[]; show?: { label: string; run: () => void } }
-type Panel = "so-far" | "limits" | "categories" | "currency" | "import";
-
-/** The person's languages with their likely country ("ja" is "ja-Jpan-JP"). */
-function languages(): string[] {
-  return (navigator.languages ?? [navigator.language]).map((l) => { try { return new Intl.Locale(l).maximize().toString(); } catch { return l; } });
-}
-function timeZone(): string | undefined {
-  try { return Intl.DateTimeFormat().resolvedOptions().timeZone; } catch { return undefined; }
-}
+type Panel = "so-far" | "limits" | "categories" | "currency" | "import" | "copies";
 
 /** Today, also past midnight while the app stays open and after the computer slept. */
 function useToday(): string {
@@ -91,7 +87,7 @@ export function App() {
     setBrought(files);
     setPanel("import");
   });
-  const [asked, setAsked] = useState<string | null>(null);
+  const [asked, setAsked] = useState<string | null>(null), [copies, setCopies] = useState(false);
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const [told, setTold] = useState<Told | null>(null);
   const [said, setSaid] = useState("");
@@ -112,7 +108,7 @@ export function App() {
     const read = () => Promise.all([spending.call("spending.setup.v1", {}), spending.call("spending.month.v1", { month: wanted.current, limit: MONTH_MAX })]);
     try {
       let [s, m] = await read();
-      const guess = guessCurrency(languages(), timeZone());
+      const guess = homeCurrency();
       if (!s.currency.decided && s.currency.code !== guess) {
         await spending.call("spending.currency.set.v1", { currency: guess });
         [s, m] = await read();
@@ -128,6 +124,13 @@ export function App() {
   }, []);
 
   useEffect(() => { void refresh(); }, [month, today, refresh]);
+  /** What could not be read was put aside: that is said once, and as long as there are copies the menu leads to them. */
+  async function lookAside(): Promise<void> {
+    const cap: Parameters<typeof asideKeys>[0] = (...a) => mini.cap(...a), keys = await asideKeys(cap);
+    setCopies(keys.length > 0);
+    if (await newlyAside(cap, keys)) tell(ASIDE_TEXT, undefined, seeCopies);
+  }
+  useEffect(() => { if (version) lookAside().catch(() => { /* asked again with the next change */ }); }, [version]);
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout>;
     const soon = (): void => { clearTimeout(timer); timer = setTimeout(() => void refresh(), SETTLE_MS); };
@@ -147,6 +150,26 @@ export function App() {
     const entry = data?.entries.find((e) => e.id === asked);
     if (entry) { setEditing(entry); setAsked(null); }
   }, [data, asked]);
+  // One that is linked to something in another app. It can be of any month, so they are looked through, the latest first.
+  const [linked, setLinked] = useState<string | null>(null), typed = useRef(false), onForm = useRef(false);
+  onForm.current = !!editing;
+  useEffect(() => mini.shared?.onOpen(setLinked), []);
+  useEffect(() => {
+    if (linked === null || !setup) return;
+    setLinked(null);
+    const problem = (text: string): void => setTold({ id: ++messages.current, text, bad: true });
+    const inTheWay = (): boolean => { const on = onForm.current ? typed.current : windowOpen(); if (on) problem("Finish or close what is open in Spending first."); return on; };
+    if (inTheWay()) return;
+    void (async () => {
+      for (const m of setup.months) {
+        const entry = (await spending.call("spending.month.v1", { month: m, limit: MONTH_MAX })).entries.find((e) => mineKey(e.id) === linked);
+        // The person may have begun something while the months were read.
+        if (entry) { if (!inTheWay()) setEditing(entry); return; }
+      }
+      problem("That entry is not there any more.");
+    })().catch((e) => problem(messageOf(e)));
+  }, [linked, setup]);
+  useEffect(() => { mini.shared?.linkable?.(editing ? { key: mineKey(editing.id), title: nameOf(editing) } : null); }, [editing?.id]);
 
   useEffect(() => {
     if (!newest) return;
@@ -170,12 +193,13 @@ export function App() {
     return (
       <main class="page mini-root" aria-busy={!error}><div class="column">
         <h1 class="sr-only">Spending</h1>
-        {error ? <EmptyPanel kind="error" title="Your spending could not be read" body={error} action={{ label: "Try again", onClick: () => void refresh() }} /> : <div class="waiting"><Skeleton height={34} /><Skeleton width="40%" height={24} /><Skeleton width="82%" /><Skeleton width="68%" /></div>}
+        {error ? <EmptyPanel fill kind="error" title="Your spending could not be read" body={error} action={{ label: "Try again", onClick: () => void refresh() }} /> : <div class="waiting"><Skeleton height={34} radius={8} /><Skeleton width="40%" height={24} /><Skeleton width="82%" /><Skeleton width="68%" /></div>}
       </div></main>
     );
   }
 
   const tell: Desk["tell"] = (message, undo, show) => setTold({ id: ++messages.current, text: message, undo, show });
+  const seeCopies = { label: "See copies", run: () => { setTold(null); setPanel("copies"); } };
   const fail: Desk["fail"] = (e) => setTold({ id: ++messages.current, text: messageOf(e), bad: true });
   const showMonth = (m: string): void => { setChosen(m === thisMonth ? null : m); setFilter(null); setNewest(null); };
   const amountOf = (e: EntryOut): string => money.say(minorOf(e.amount, money));
@@ -225,14 +249,15 @@ export function App() {
       <ErrorNote error={error} />
       <p class="sr-only" role="status">{only && !searching ? `${only}: ${entriesWord(entries.length)}, ${onlySaid}` : said}</p>
       <Under box={whole}>
-      {searching ? <SearchView desk={desk} version={version} onClose={closeSearch} /> : blank ? (
+      {searching ? <SearchView desk={desk} version={version} shown={data.entries} onClose={closeSearch} /> : blank ? (
         <EmptyPanel level={2} icon="note" title="Write down what you spend" body="Type an amount and what it was for, then press Enter."
           actions={starters(setup.currency.code).map((s) => <Chip key={s} onClick={() => { setText(s); line.current?.focus(); }}>{s}</Chip>)}>
           <div class="first-ways">
             <p class="muted">{`Or see where ${monthName(thisMonth, today)} went, all at once.`}</p>
             <div><Button haspopup="dialog" onClick={() => setPanel("so-far")}>Add the month so far</Button><Button icon="upload" haspopup="dialog" onClick={() => setPanel("import")}>Import a file</Button></div>
-            <p class="first-note muted">Have a receipt? <LinkButton size="inline" onClick={fromReceipt}>Add it from a photo</LinkButton></p>
+            <p class="first-note muted">Have a receipt? <LinkButton size="inline" onClick={fromReceipt}>Add it from a photo or PDF</LinkButton></p>
             <p class="first-note muted">{`Amounts are in ${setup.currency.name}. `}<LinkButton size="inline" onClick={() => setPanel("currency")}>Change currency</LinkButton></p>
+            {copies && <p class="first-note muted">Mini kept a copy of what it could not read. <LinkButton size="inline" onClick={() => setPanel("copies")}>See copies</LinkButton></p>}
           </div>
         </EmptyPanel>
       ) : (
@@ -265,18 +290,21 @@ export function App() {
           <MenuItem icon="tag" onClick={pick(() => setPanel("categories"))}>Categories</MenuItem>
           <MenuItem icon="globe" sub={currencyOf(setup.currency.code).code} onClick={pick(() => setPanel("currency"))}>Currency</MenuItem>
           <MenuSep />
+          {data.count > 0 && <MenuItem icon="agent" onClick={pick(() => void askTheAgent((ask) => mini.intents.send(ask), "left-to-spend", (m) => fail(new Error(m))))}>Ask the Agent what is left</MenuItem>}
           <MenuItem icon="image" onClick={pick(fromReceipt)}>Add from a receipt</MenuItem>
           <MenuItem icon="upload" onClick={pick(() => setPanel("import"))}>Import a file</MenuItem>
           {data.count > 0 && <MenuItem icon="download" onClick={pick(() => void download(month))}>{`Export ${monthName(month, today)}`}</MenuItem>}
           <MenuItem icon="download" onClick={pick(() => void download())}>Export everything</MenuItem>
+          {copies && <MenuItem icon="history" onClick={pick(() => setPanel("copies"))}>Kept copies</MenuItem>}
         </Popover>
       )}
       {panel === "so-far" && <SoFarDialog desk={desk} onClose={() => setPanel(null)} />}
       {panel === "limits" && <LimitsDialog desk={desk} onClose={() => setPanel(null)} />}
       {panel === "categories" && <CategoriesDialog desk={desk} onClose={() => setPanel(null)} />}
       {panel === "currency" && <CurrencyDialog desk={desk} onClose={() => setPanel(null)} />}
+      {panel === "copies" && <CopiesDialog desk={desk} onClose={() => setPanel(null)} />}
       {panel === "import" && <ImportDialog desk={desk} brought={brought} onClose={() => { setPanel(null); setBrought(undefined); }} />}
-      {editing && <EntryForm key={editing.id} desk={desk} entry={editing} onClose={() => setEditing(null)} />}
+      {editing && <EntryForm key={editing.id} desk={desk} entry={editing} onTyped={(on) => { typed.current = on; }} onClose={() => setEditing(null)} />}
       <ToastStack label="Messages" center pauseOnHover pauseWhenHidden onDismiss={() => setTold(null)} items={told ? [{
         id: told.id, text: told.text, duration: TOAST_MS, ...(told.bad ? { kind: "warn" as const, icon: "warn" } : {}),
         actions: [...(told.show ? [{ label: told.show.label, run: told.show.run }] : []), ...(told.undo ? [{ label: "Undo", run: () => takeBack(told.undo as Undo | Undo[]) }] : [])],

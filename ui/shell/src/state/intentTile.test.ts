@@ -48,7 +48,7 @@ describe("intent tiling: reading the words", () => {
     expect(p.cols.map((c) => c.ref)).toEqual([{ id: "n" }, { id: "t" }]);
     expect(p.weights).toEqual([2, 1]);
     expect(p.lead).toBe(0);
-    expect(p.cols[1]!.word).toBe("thread");
+    expect(p.cols[1].word).toBe("thread");
     expect(p.because).toBe("Because “write” gives Notes the most space and “thread” keeps Browser “Re: launch thread” beside it.");
     expect(p.lines[0]).toBe("Notes · 67%: you said “write”; you type here, so it gets the most space.");
   });
@@ -56,7 +56,7 @@ describe("intent tiling: reading the words", () => {
   it("opens an app's view when nothing of it is open, and reads the verb's usual app", () => {
     const p = panes("write the reply while reading the thread");
     expect(p.cols.map((c) => c.ref)).toEqual([{ open: NOTES_APP, view: "main" }, { open: BROWSER_APP, view: "main" }]);
-    expect(p.cols[1]!.word).toBe("reading");
+    expect(p.cols[1].word).toBe("reading");
   });
 
   it("“below” docks its clause, “just” leaves one view, “even” evens the split", () => {
@@ -144,9 +144,9 @@ describe("intent tiling: reading the words", () => {
     const p = panes("write the reply while reading the thread");
     const alts = alternatives(p, { views: [], apps: APPS, maxCols: 3 });
     expect(alts.map((a) => a.label)).toEqual(["Even split", "Browser leads"]);
-    expect(alts[0]!.plan.weights).toEqual([1, 1]);
-    expect(alts[1]!.plan.cols.map((c) => c.appId)).toEqual([BROWSER_APP, NOTES_APP]);
-    expect(alts[1]!.plan.lines[0]).toBe("You picked “Browser leads”. The lines below say what still holds.");
+    expect(alts[0].plan.weights).toEqual([1, 1]);
+    expect(alts[1].plan.cols.map((c) => c.appId)).toEqual([BROWSER_APP, NOTES_APP]);
+    expect(alts[1].plan.lines[0]).toBe("You picked “Browser leads”. The lines below say what still holds.");
     expect(alternatives(panes("just notes"), { views: [], apps: APPS, maxCols: 3 })).toEqual([]);
   });
 });
@@ -171,8 +171,8 @@ describe("intent tiling: the layout", () => {
     const out = tileLayout(l, r.plan, env);
     expect(out.layout.mode).toBe(2);
     expect(out.layout.items.map((i) => [i.id, i.slot])).toEqual([["new1", "pane"], ["n", "pane"], ["t", "pane"], ["x", "pane"], ["s", "sidebar-panel"]]);
-    expect(out.layout.items[1]!.size).toBe(2);
-    expect(out.layout.items[2]!.col).toBeUndefined();
+    expect(out.layout.items[1].size).toBe(2);
+    expect(out.layout.items[2].col).toBeUndefined();
     expect(out.focus).toBe("n");
     expect(out.layout.items.map((i) => i.id).sort()).toEqual(["n", "new1", "s", "t", "x"]); // nothing closed
   });

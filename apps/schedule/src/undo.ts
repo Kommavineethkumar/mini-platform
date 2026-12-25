@@ -27,8 +27,9 @@ export interface Undoable<R extends UndoRoom = UndoRoom> {
   day: number;
   /** A move or a resize: steps that follow each other closely are one change to take back. */
   step?: boolean;
-  /** What the message calls it: a "block" of time, unless it was added as an event. */
-  noun?: "event";
+  /** What the message calls it: a "block" of time, unless it was added as an event. The weekdays of one event (weekdays.ts) are taken back
+   *  together or not at all: with one of them changed since, the others alone would leave dates twice, or none. */
+  noun?: "event" | "weekday";
   /** Other events the same press changed: they are taken back with it. */
   also?: Undoable<R>[];
 }
@@ -79,10 +80,15 @@ export class UndoStack<R extends UndoRoom> {
   }
 }
 
+/** Whether the event is no longer as the change left it. */
+function changedSince(it: Undoable): boolean {
+  const now = it.room.get(it.id);
+  return it.after === undefined ? !!now : !now || !!now.pending || now.seq !== it.after;
+}
+
 /** Put the event back as it was. Throws what the room throws. */
 export async function takeBack(it: Undoable): Promise<{ result: TakenBack; seq: number }> {
-  const now = it.room.get(it.id);
-  if (it.after === undefined ? now : !now || now.pending || now.seq !== it.after) return { result: "changed", seq: 0 };
+  if (changedSince(it)) return { result: "changed", seq: 0 };
   if (it.value === null) { await it.room.remove(it.id, { ifSeq: it.after ?? 0 }); return { result: "done", seq: 0 }; }
   if (it.made) {
     // Gone first, so the date is never there twice; already gone is fine, and what makes trying again work.
@@ -99,6 +105,7 @@ export async function takeBackAll<R extends UndoRoom>(it: Undoable<R>): Promise<
   const { also = [], ...one } = it;
   const all: Undoable<R>[] = [one, ...also];
   const out = { done: [] as { it: Undoable<R>; seq: number }[], queued: 0, changed: 0 };
+  if (it.noun === "weekday" && all.some(changedSince)) return { ...out, changed: all.length };
   for (const [i, x] of all.entries()) {
     try {
       const { result, seq } = await takeBack(x);
@@ -116,15 +123,20 @@ const dayWords = (ts: number, now: number): string => new Date(ts).toLocaleDateS
 export const backSaid = (day: number, now: number): string => `Put back on ${dayWords(day, now)}`;
 
 /** The message after an undo of blocks of time (or events) that one press added, moved or took away. */
-export const blocksBackSaid = (n: number, noun = "block"): string => (n === 1 ? `Undone for 1 ${noun}` : `Undone for ${n} ${noun}s`);
+export const blocksBackSaid = (n: number, noun = "block"): string => (noun === "weekday" ? "Undone" : n === 1 ? `Undone for 1 ${noun}` : `Undone for ${n} ${noun}s`);
 /** What an undo left alone. */
 export const leftSaid = (n: number, of: number, noun = "block"): string =>
-  of === 1 ? "That event has changed since, so it was left as it is." : `${n} of ${of} ${noun}s changed since, so ${n === 1 ? "it was left as it is" : "they were left as they are"}.`;
+  of === 1 || noun === "weekday" ? "That event has changed since, so it was left as it is." : `${n} of ${of} ${noun}s changed since, so ${n === 1 ? "it was left as it is" : "they were left as they are"}.`;
 
-/** The message after a drag or its keys: where the event is now. A series says that every time of it changed. No title: it is on screen. */
-export function movedSaid(from: Span, to: Span, series: boolean, now: number, hour12: boolean): string {
+/** The message after a drag or its keys: where the event is now. A series says that every time of it changed, and with `oneDay` that
+ *  only this one of its weekdays did. No title: it is on screen. */
+export function movedSaid(from: Span, to: Span, series: boolean, now: number, hour12: boolean, oneDay = false): string {
   if (isWholeDays(to) && !series) return daysOf(to) === 1 ? `Moved to ${dayWords(to.start, now)}, all day` : `Moved to ${dayWords(to.start, now)} to ${dayWords(lastDayOf(to), now)}`;
   const times = isWholeDays(to) ? "all day" : rangeLabel(to.start, to.end, hour12);
+  if (series && oneDay) {
+    const day = (at: number) => new Date(at).toLocaleDateString(undefined, { weekday: "long" });
+    return `Changed every ${day(from.start)}${day(from.start) === day(to.start) ? "" : ` to ${day(to.start)}`}: ${times}`;
+  }
   if (series) return `Changed every time it repeats: ${times}`;
   if (from.start === to.start) return `Now ends at ${clock(to.end, hour12)}`;
   return dayKey(from.start) === dayKey(to.start) ? `Moved to ${times}` : `Moved to ${dayWords(to.start, now)}, ${times}`;
@@ -137,7 +149,9 @@ export function savedSaid(from: ScheduleEvent, to: ScheduleEvent, now: number, h
 }
 
 /** The message after a new event was saved on a day that is not on screen. */
-export const addedSaid = (at: Span, now: number, hour12: boolean): string => `Added to ${dayWords(at.start, now)}, ${isWholeDays(at) ? "all day" : rangeLabel(at.start, at.end, hour12)}`;
+export const addedSaid = (at: Span, now: number, hour12: boolean): string => (isWholeDays(at) && daysOf(at) > 1
+  ? `Added from ${dayWords(at.start, now)} to ${dayWords(lastDayOf(at), now)}, all day`
+  : `Added to ${dayWords(at.start, now)}, ${isWholeDays(at) ? "all day" : rangeLabel(at.start, at.end, hour12)}`);
 
 /** The message after one date of a series was changed by itself. */
 export const oneChangedSaid = (day: number, now: number): string => `Changed only ${dayWords(day, now)}`;

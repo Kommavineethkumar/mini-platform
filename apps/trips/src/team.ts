@@ -55,7 +55,7 @@ const todoRow = (t: Todo): Obj => ({ v: 1, text: t.text, day: t.day ?? "", by: t
 export type Part = PlanItem | Booking | Bring | DateIdea | Todo;
 const rowFor = (id: string, v: Part): Obj => (id.startsWith("p.") ? planRow(v as PlanItem) : id.startsWith("b.") ? bookingRow(v as Booking) : id.startsWith("d.") ? datesRow(v as DateIdea) : id.startsWith("j.") ? todoRow(v as Todo) : bringRow(v as Bring));
 
-function readHead(id: string, v: unknown): Trip | null {
+export function readHead(id: string, v: unknown): Trip | null {
   if (!isObj(v)) return null;
   const [from, to] = list(v.dates);
   return readTrip({ id, name: line(v.name, NAME_MAX), from, to, when: line(v.when, NAME_MAX), places: line(v.places, LINE_MAX), note: cut(v.note, NOTE_MAX) });
@@ -200,11 +200,11 @@ export function toOwn({ trip, contents }: Whole): Whole {
   return { trip: head, contents: { ...contents, plan: contents.plan.map(own), bookings: contents.bookings.map(own), packing: pack(contents), bring: [], dates: [], todo: contents.todo.map(todo), removed: contents.removed.map((r) => ({ ...r, plan: r.plan.map(own), bookings: r.bookings.map(own), packing: pack(r), bring: [], dates: [], todo: r.todo.map(todo) })) } };
 }
 
-/** What stays with a person when a trip is not shared with them any more: what they added themselves or said that they will book or do, and what they packed. Null when
+/** What stays with a person when a trip is not shared with them any more: what they added or booked themselves or said that they will book or do, a code that only they have, and what they packed. Null when
  *  that is nothing, but whoever shared the trip always keeps it, with its note. */
 export function leftWith(was: Whole, id: string): Whole | null {
   const me = was.trip.team?.self.id, sharer = was.trip.team?.by.id === me, ours = <T extends Part>(all: T[]): T[] => all.filter((x) => x.by?.id === me);
-  const contents: Contents = { ...was.contents, plan: ours(was.contents.plan), bookings: was.contents.bookings.filter((b) => (b.taker ?? b.by)?.id === me), bring: was.contents.bring.filter((b) => (b.who ?? b.by)?.id === me), dates: [], todo: was.contents.todo.filter((t) => (t.who ?? t.by)?.id === me), removed: [] };
+  const contents: Contents = { ...was.contents, plan: ours(was.contents.plan), bookings: was.contents.bookings.filter((b) => !!b.mine || b.who?.id === me || (b.taker ?? b.by)?.id === me), bring: was.contents.bring.filter((b) => (b.who ?? b.by)?.id === me), dates: [], todo: was.contents.todo.filter((t) => (t.who ?? t.by)?.id === me), removed: [] };
   const { from, to, name, places, when, note } = was.trip;
   if (!sharer && !contents.plan.length && !contents.bookings.length && !contents.packing.length && !contents.bring.length && !contents.todo.length) return null;
   return toOwn({ trip: { v: 1, id, name, ...(from ? { from, to } : {}), ...(when ? { when } : {}), ...(places ? { places } : {}), ...(sharer && note ? { note } : {}), team: was.trip.team }, contents });

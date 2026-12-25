@@ -6,11 +6,12 @@ import { AppIcon, Button, Empty, ErrorNote, Icon, ListRow, MenuItem, Popover, Ra
 import type { Message } from "@mini/types";
 import { api } from "../api/client";
 import { announce } from "../state/announce";
-import { decidedRows, decidedText, findDecided, type Actor, type DecidedRow, type Decision, type DiscussedItem, type DiscussionEntry } from "../state/itemDiscussionsLogic";
+import { closeDiscussions, entryOf, loadIndex } from "../state/itemDiscussions";
+import { decidedRows, decidedText, findDecided, type Actor, type DecidedRow, type Decision, type DiscussedItem, type DiscussionEntry, type TaskFrom } from "../state/itemDiscussionsLogic";
 import { linkOf } from "../state/itemLinks";
 import { answeredLine } from "../state/itemQuestions";
-import { TASK_TITLE_MAX, canMakeTask, madeTasks, makeTask, openTask, taskPeople } from "../state/itemTask";
-import { decide, lookFor, undecide, type Thread } from "../state/itemThread";
+import { TASK_TITLE_MAX, canMakeTask, canOpenTask, makeTask, openTask, taskPeople } from "../state/itemTask";
+import { decide, lookFor, noteTask, undecide, type Thread } from "../state/itemThread";
 import { NO_WORDS, dayAt, lineOf, shownDecisions, taskNotes, viaWords, type Looked } from "../state/itemThreadLogic";
 import { appById, toast } from "../state/store";
 import { useFirstNew } from "../pages/common/firstNew";
@@ -36,6 +37,12 @@ export async function setDecided(t: Thread, m: Message, was: Decision | undefine
   toast("No longer marked as decided.", { action: "Undo", undo: true, onAction: () => void undo() });
 }
 
+/** The first words of a comment, so that two by one person can be told apart by name. */
+const startOf = (line: string) => (line.length <= 40 ? line : `${line.slice(0, 40).replace(/\s+\S*$/, "")}…`);
+
+/** What a comment is called in the names of the buttons on it. */
+export const commentName = (m: Message, who: string, nameOf: NameOf): string => `${who}'s comment: ${startOf(lineOf(m, nameOf))}`;
+
 /** The one quiet button on a comment. Only one of them is a stop for Tab (`stop`); the arrow keys go from comment to comment. */
 export function CommentMenu({ m, t, decided, others, who, stop, nameOf, onTask }: { m: Message; t: Thread; decided: Decision | undefined; /** What else is decided about the item. */ others: readonly Decision[]; who: string; stop: boolean; nameOf: NameOf; onTask: (m: Message) => void }) {
   const [at, setAt] = useState<{ x: number; y: number } | null>(null);
@@ -46,7 +53,7 @@ export function CommentMenu({ m, t, decided, others, who, stop, nameOf, onTask }
   const replace = (d: Decision) => run(() => void setDecided(t, m, undefined, nameOf, d));
   return (
     <>
-      <Button class="idisc-more" size="sm" kind="ghost" icon="more" label={`Options for ${who}'s comment`} haspopup="menu" expanded={!!at} tabIndex={stop ? 0 : -1}
+      <Button class="idisc-more" size="sm" kind="ghost" icon="more" label={`Options for ${commentName(m, who, nameOf)}`} haspopup="menu" expanded={!!at} tabIndex={stop ? 0 : -1}
         onClick={(e) => { const b = (e.currentTarget as HTMLElement).getBoundingClientRect(); setWhich(false); setAt({ x: Math.max(8, b.right - MENU_W), y: b.bottom + 4 }); }} />
       {at && which && (
         <Popover key="which" x={Math.max(8, at.x + MENU_W - WHICH_W)} y={at.y} width={WHICH_W} onClose={() => setAt(null)} label="Decision to replace">
@@ -66,11 +73,19 @@ export function CommentMenu({ m, t, decided, others, who, stop, nameOf, onTask }
   );
 }
 
-/** Under a comment a task was made from, in this window. */
-export function TaskMade({ m, t }: { m: Message; t: Thread }) {
-  const made = madeTasks.value.get(m.id);
-  if (!made) return null;
-  return <div class="idisc-made"><Icon name="check" size={13} /><span>Task made</span><Button size="sm" kind="ghost" label={`Open the task ${made.title}`} onClick={() => { openTask(t.item.scope, made.id); }}>Open</Button></div>;
+/** Under a comment, the tasks somebody made from it, the first one first. Opening one puts the sheet away: the task's own panel is under it. `from`: the comment, as its menu calls it. */
+export function TasksMade({ tasks, t, from }: { tasks: readonly TaskFrom[]; t: Thread; from: string }) {
+  const mine = [...tasks].reverse(), scope = t.item.scope;
+  return (
+    <>
+      {mine.map((x, i) => (
+        <div key={x.task} class="idisc-made">
+          <Icon name="check" size={13} /><span>{x.by.id === scope.self?.id ? "You made a task" : `${x.by.name} made a task`}</span>
+          {canOpenTask() && <Button size="sm" kind="ghost" label={`Open ${mine.length > 1 ? `task ${i + 1}` : "the task"} from ${from}`} onClick={() => { if (openTask(scope, x.task)) closeDiscussions(); }}>Open</Button>}
+        </div>
+      ))}
+    </>
+  );
 }
 
 // ---------------------------------------------------------------- what was decided, at the top
@@ -122,6 +137,9 @@ export function TaskForm({ t, item, title: name, m, nameOf, onDone }: { t: Threa
   const [failed, setFailed] = useState<string | null>(null);
   const field = useRef<HTMLInputElement>(null);
   const id = useId(), scope = item.scope;
+  // The tasks made of this comment since the form was opened, by a teammate or in another window: nobody makes the same one twice without knowing.
+  const ofIt = () => entryOf(item)?.tasks?.filter((x) => x.id === m.id) ?? [], [before] = useState(() => new Set(ofIt().map((x) => x.task)));
+  const since = () => ofIt().filter((x) => !before.has(x.task)), by = (x: TaskFrom) => (x.by.id === scope.self?.id ? "You" : x.by.name), theirs = since().at(0);
   const load = () => { setPeople("busy"); taskPeople(scope).then(setPeople, () => setPeople("failed")); };
   // After the menu that opened this has given the keyboard back.
   useEffect(() => { load(); const wait = setTimeout(() => { field.current?.focus(); field.current?.select(); }, 0); return () => clearTimeout(wait); }, []);
@@ -131,11 +149,17 @@ export function TaskForm({ t, item, title: name, m, nameOf, onDone }: { t: Threa
     const words = title.trim();
     if (busy || !words) return;
     setBusy(true); setFailed(null);
+    if (!theirs) { await loadIndex(scope); if (since().length) { setBusy(false); return; } }
+    const had = new Set(since().map((x) => x.task));
     const via = viaWords(m.via), where = `From a comment by ${nameOf(m.from)}${via ? ` via ${via}` : ""} on ${name} in ${appById.peek().get(item.appId)?.manifest.name ?? "Mini"}.`;
-    const why = await makeTask(scope, m, { title: words, to, notes: taskNotes(m, nameOf, { title: words, where, link: linkOf({ appId: item.appId, viewId: item.viewId ?? "", key: item.key, scope }) }) });
+    const made = await makeTask(scope, { title: words, to, notes: taskNotes(m, nameOf, { title: words, where, link: linkOf({ appId: item.appId, viewId: item.viewId ?? "", key: item.key, scope }) }) });
+    if ("why" in made) { setBusy(false); setFailed(made.why); return; }
+    const noted = await noteTask(t, m.id, made.id), done = to ? `Task made for ${to.name}.` : "Task made.";
     setBusy(false);
-    if (why) { setFailed(why); return; }
-    announce(to ? `Task made for ${to.name}.` : "Task made.");
+    const same = since().find((x) => x.task !== made.id && !had.has(x.task));
+    if (noted && same) toast(`${by(same)} made a task from this comment at the same moment. Both are on the board.`, { icon: "info" });
+    else if (noted) announce(done);
+    else toast(`${done} Mini could not show it under the comment.`, { icon: "warn", action: "Open the task", onAction: () => { if (openTask(scope, made.id)) closeDiscussions(); } });
     onDone();
   };
   return (
@@ -152,11 +176,12 @@ export function TaskForm({ t, item, title: name, m, nameOf, onDone }: { t: Threa
               {found.map((p) => <Radio key={p.id} name={`${id}-to`} checked={to?.id === p.id} onChange={() => setTo(p)} label={p.id === scope.self?.id ? `${p.name} (you)` : p.name} />)}
             </div>
           </>}
+      {theirs && <p class="idisc-quiet" role="status">{`${by(theirs)} made a task from this comment just now.`}</p>}
       {failed && <ErrorNote error={`Not made. ${failed}`} />}
       <p class="idisc-quiet">{`It goes on the board of ${placeOf(t)}, with a link back to ${name}.`}</p>
       <div class="idisc-send">
         <Button size="sm" onClick={onDone}>Cancel</Button>
-        <Button type="submit" kind="primary" size="sm" busy={busy} disabled={busy || !title.trim()}>Make task</Button>
+        <Button type="submit" kind="primary" size="sm" busy={busy} disabled={busy || !title.trim()}>{theirs ? "Make another" : "Make task"}</Button>
       </div>
     </form>
   );

@@ -3,6 +3,9 @@ import { describe, expect, it } from "vitest";
 import { CAPABILITY_IDS as SHARED_IDS, capabilityInfo } from "@mini/types";
 import { AUTO_GRANTED, CAPABILITY_IDS, COMMON, newCapability, review, toManifestCapability, usedCapabilities, writesFiles } from "../src/core/capabilities";
 
+// The word a host path starts with, as the manifest and the calls write it.
+const WS = "${workspace}";
+
 const root = (p: string) => new URL(`../../../${p}`, import.meta.url);
 const text = (p: string) => readFileSync(root(p), "utf8");
 
@@ -44,11 +47,11 @@ describe("the install review preview", () => {
     expect(review({ id: "net.fetch", hosts: ["a.com", "b.com", "c.com", "d.com", "e.com"] }).sentence).toBe("Send and receive data with a.com, b.com, c.com and 2 more");
     expect(review({ id: "net.fetch", hosts: [] })).toMatchObject({ sentence: "Send and receive data over the internet", sensitive: true });
     expect(review({ id: "net.fetch", hosts: ["*"] })).toMatchObject({ sentence: "Send and receive data with any website", sensitive: true });
-    expect(review({ id: "host.fs", roots: ["${workspace}"], mode: "r" })).toMatchObject({ title: "Files (read)", sentence: "Read files in ${workspace}", sensitive: false });
-    expect(review({ id: "host.fs", roots: ["${workspace}"], mode: "rw" })).toMatchObject({ title: "Files (read and change)", sentence: "Read and change files in ${workspace}", sensitive: true });
+    expect(review({ id: "host.fs", roots: [WS], mode: "r" })).toMatchObject({ title: "Files (read)", sentence: "Read files in this workspace’s folder", sensitive: false });
+    expect(review({ id: "host.fs", roots: [WS], mode: "rw" })).toMatchObject({ title: "Files (read and change)", sentence: "Read and change files in this workspace’s folder", sensitive: true });
     expect(review({ id: "host.fs" }).sentence).toBe("Read files in folders you pick");
-    expect(review({ id: "host.git", roots: ["${workspace}"], mode: "r" })).toMatchObject({ title: "Git (read)", sentence: "See (status, diffs, history) git repositories in ${workspace}", sensitive: false });
-    expect(review({ id: "host.git", roots: ["${workspace}"], mode: "rw" })).toMatchObject({ title: "Git (read and change)", sensitive: true });
+    expect(review({ id: "host.git", roots: [WS], mode: "r" })).toMatchObject({ title: "Git (read)", sentence: "See (status, diffs, history) git repositories in this workspace’s folder", sensitive: false });
+    expect(review({ id: "host.git", roots: [WS], mode: "rw" })).toMatchObject({ title: "Git (read and change)", sensitive: true });
   });
   it("marks the careful ones", () => {
     for (const id of ["host.pty", "host.process", "host.service", "storage.person", "vault", "portal.api", "activity.read", "browser.data", "device.microphone"]) expect(review({ id }).sensitive, id).toBe(true);
@@ -59,14 +62,14 @@ describe("the install review preview", () => {
 
 describe("requests", () => {
   it("start with the constraint fields the capability needs", () => {
-    expect(newCapability("host.fs")).toMatchObject({ roots: ["${workspace}"], mode: "r" });
+    expect(newCapability("host.fs")).toMatchObject({ roots: [WS], mode: "r" });
     expect(newCapability("net.fetch").hosts).toEqual([]);
     expect(newCapability("storage.kv").reason).toBeTruthy();
   });
   it("go into the manifest with only what the host reads", () => {
     expect(toManifestCapability({ id: "storage.kv", reason: " Keep it. " })).toEqual({ id: "storage.kv", reason: "Keep it." });
     expect(toManifestCapability({ id: "net.fetch", hosts: ["a.com"], reason: "x", mode: "rw" })).toEqual({ id: "net.fetch", hosts: ["a.com"], reason: "x" });
-    expect(toManifestCapability({ id: "host.fs", reason: "x" })).toEqual({ id: "host.fs", roots: ["${workspace}"], mode: "r", reason: "x" });
+    expect(toManifestCapability({ id: "host.fs", reason: "x" })).toEqual({ id: "host.fs", roots: [WS], mode: "r", reason: "x" });
     expect(toManifestCapability({ id: "notify", reason: "" })).toEqual({ id: "notify" });
   });
 });

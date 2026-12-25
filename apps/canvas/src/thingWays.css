@@ -1,0 +1,3 @@
+/* The buttons under one selected card of another app's thing (ThingWays.tsx), side by side in one line. */
+.canvas-app .thing-ways { display: flex; gap: var(--sp-1); }
+.canvas-app .thing-ways .made-mark { flex: none; }

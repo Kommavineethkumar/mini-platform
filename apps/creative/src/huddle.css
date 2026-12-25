@@ -110,5 +110,6 @@
   .creative-app .huddle-face[data-talking] .huddle-chip, .creative-app .huddle-face[data-heard] .huddle-chip { border-width: 3px; border-color: Highlight; }
   .creative-app .huddle-face::before { display: none; }
   .creative-app .huddle-play { forced-color-adjust: none; border: 1px solid ButtonText; background: ButtonFace; color: ButtonText; }
+  .creative-app .huddle-icon[aria-pressed="true"] { outline: 2px solid Highlight; outline-offset: -2px; }
   .creative-app .huddle-halo { box-shadow: none; outline: 3px solid Highlight; animation: none; }
 }

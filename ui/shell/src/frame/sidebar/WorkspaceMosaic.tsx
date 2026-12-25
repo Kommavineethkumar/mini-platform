@@ -27,7 +27,7 @@ export function mosaicHash(seed: string): number {
 /** The palette and gradient angle a seed gets. */
 export function mosaicSpec(seed: string): { palette: readonly [string, string, string]; angle: number } {
   const h = mosaicHash(seed || "workspace");
-  return { palette: MOSAIC_PALETTES[h % MOSAIC_PALETTES.length]!, angle: ((h >>> 8) % 360) };
+  return { palette: MOSAIC_PALETTES[h % MOSAIC_PALETTES.length], angle: ((h >>> 8) % 360) };
 }
 
 /**
@@ -44,7 +44,7 @@ export function mosaicIndices(seed: string, size = MOSAIC_SIZE): Uint8Array {
       const t = Math.min(1, Math.max(0, ((x - half) * dx + (y - half) * dy) / (2 * reach) + 0.5)) * 2;
       const band = Math.min(1, Math.floor(t));
       const frac = t - band;
-      out[y * size + x] = band + (frac > (BAYER8[y % 8]![x % 8]! + 0.5) / 64 ? 1 : 0);
+      out[y * size + x] = band + (frac > (BAYER8[y % 8][x % 8] + 0.5) / 64 ? 1 : 0);
     }
   }
   return out;
@@ -62,7 +62,7 @@ export function WorkspaceMosaic({ seed, label }: { seed: string; /** Set when th
     if (!ctx || typeof ctx.createImageData !== "function") { setFallback(true); return; }
     const img = ctx.createImageData(MOSAIC_SIZE, MOSAIC_SIZE);
     const rgb = palette.map((hex) => [1, 3, 5].map((k) => parseInt(hex.slice(k, k + 2), 16)));
-    mosaicIndices(seed).forEach((stop, i) => { const [r, g, b] = rgb[stop]!; img.data.set([r!, g!, b!, 255], i * 4); });
+    mosaicIndices(seed).forEach((stop, i) => { const [r, g, b] = rgb[stop]; img.data.set([r, g, b, 255], i * 4); });
     ctx.putImageData(img, 0, 0);
   }, [seed, fallback]);
   const a11y = label ? { role: "img" as const, "aria-label": label } : { "aria-hidden": "true" as const };

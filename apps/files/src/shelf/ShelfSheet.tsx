@@ -1,5 +1,6 @@
 // "Shared files": what the team put here, newest first, and the one that is picked beside it. Narrow, it is one or the other.
-import { Banner, Button, EmptyPanel, Field, Icon, Sheet, useListMotion } from "@mini/kit";
+import { Banner, Button, EmptyPanel, Icon, Sheet, useListMotion } from "@mini/kit";
+import { mini } from "@mini/sdk";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { fileIcon, fileTone, relativeTime } from "../core";
 import { focusFell, useRowKeys } from "../focus";
@@ -9,15 +10,18 @@ import { filterNeeds } from "./asks";
 import { Detail, SAVED_MARK } from "./Detail";
 import { GroupHead } from "./GroupHead";
 import { RenameDialog } from "./GroupPick";
-import { type Group, groupOf } from "./groups";
+import { type Group, groupOf, named } from "./groups";
 import type { ShelfHost } from "./host";
 import { MARK_ALL_FROM } from "./look";
 import { MarkWord, Needed } from "./Needed";
 import { useSaid } from "./said";
+import { SearchField } from "../SearchField";
 import { FILTER_FROM, filterRows, plural, type SharedFile } from "./shelf";
 import { type Apart, groupWords, useGroups } from "./useGroups";
 
 const Tile = ({ name }: { name: string }) => { const entry = { kind: "file", name }; return <span class={`shelf-icon tone-${fileTone(entry)}`} aria-hidden="true"><Icon name={fileIcon(entry)} size={16} /></span>; };
+
+const apartWords = ({ name, partly }: Apart) => `${partly ? `Only part of “${name}” was taken apart.` : `“${name}” is no group any more.`} Its files are still shared.`;
 
 export function ShelfSheet({ host, first, sent, query: asked = "", narrow, onClose }: { host: ShelfHost; /** The share to start at. */ first?: string; /** `first` is a teammate's word (Mini opened it): it may be gone. A number that is new each time one comes. */ sent?: number; query?: string; narrow: boolean; onClose: () => void }) {
   const [pick, setPick] = useState<string | undefined>(first);
@@ -61,13 +65,32 @@ export function ShelfSheet({ host, first, sent, query: asked = "", narrow, onClo
   const [trouble, setTrouble] = useState("");
   const [busy, setBusy] = useState(false);
   const undo = useRef<HTMLButtonElement>(null);
-  const change = async (work: () => Promise<void>) => {
+  const alive = useRef(true);
+  useEffect(() => () => { alive.current = false; }, []);
+  const change = async (name: string, work: () => Promise<void>) => {
     if (busy) return;
     setBusy(true);
     setTrouble("");
-    try { await work(); } catch (e) { setTrouble(groupWords(e)); } finally { setBusy(false); }
+    // Shared files may be closed by now, and what went wrong has to reach the person all the same.
+    try { await work(); } catch (e) { if (alive.current) setTrouble(groupWords(e)); else mini.ui.toastError(`${name}: ${groupWords(e)}`); } finally { setBusy(false); }
   };
-  const renamed = sorted.find((g) => g.id === renaming);
+  const takeApart = (group: Group) => change(group.name, async () => {
+    const went = await groups.takeApart(group);
+    if (!alive.current) { if (went.partly) mini.ui.toastError(apartWords(went)); return; }
+    // The rest of one that went in part before: Undo brings back both.
+    const first = apart?.partly && named([group], apart.name) ? apart : undefined;
+    setApart(first ? { ...went, groups: [...first.groups, ...went.groups], places: [...first.places, ...went.places] } : went);
+    setQuiet(`${apartWords(went)} You can undo it.`);
+  });
+  const renamed = renaming === undefined ? undefined : sorted.find((g) => g.ids.includes(renaming));
+  // A group that went while its new name was typed takes the dialog with it, for good. A rename on its way says so itself.
+  const lastName = useRef(""), atIt = useRef(false);
+  if (renamed) lastName.current = renamed.name;
+  useEffect(() => {
+    if (renaming === undefined || renamed) return;
+    setRenaming(undefined);
+    if (!atIt.current && groups.state === "ready" && (host.state === "live" || host.state === "offline")) setTrouble(`“${lastName.current}” is no longer there, so it has no new name.`);
+  }, [renaming, !renamed]);
   const needs = useMemo(() => filterNeeds(asks.needs, query), [asks.needs, query]);
   const file = rows.find((r) => r.id === pick);
   if (file) last.current = file;
@@ -131,6 +154,8 @@ export function ShelfSheet({ host, first, sent, query: asked = "", narrow, onClo
   return <><Sheet title="Shared files" sub={sub} width={1040} scrim onClose={onClose}>
     <div class="sr-only" role="status">{said}</div>
     <div class="sr-only" role="status">{quiet}</div>
+    {/* The list changed under the filter, and only a screen reader did not know to what. */}
+    <div class="sr-only" role="status">{!filtered ? "" : found.size ? `${plural(found.size, "file")} found` : rows.length ? `No shared file matches “${query.trim()}”.` : ""}</div>
     {host.state === "loading" ? <EmptyPanel kind="loading" title="Opening shared files" />
       : host.state === "failed" ? <EmptyPanel kind="error" title="Shared files can't be opened right now" body="Check your connection, then try again." action={{ label: "Try again", icon: "refresh", onClick: host.retry }} />
         : host.state === "removed" ? <EmptyPanel icon="lock" title="You no longer have access" body={`Ask someone in ${host.team} if you need to see its shared files.`} />
@@ -141,26 +166,26 @@ export function ShelfSheet({ host, first, sent, query: asked = "", narrow, onClo
               : <div class="shelf-split">
                 {(both || !detail) && <div ref={side} class="shelf-side">
                   <div class="shelf-top">
-                    {wantsFilter && <Field ariaLabel="Filter shared files" icon="search" value={query} onInput={setQuery} placeholder={sorted.length ? "Filter by name, group or person" : "Filter by name, person or why"} />}
+                    {wantsFilter && <SearchField label="Filter shared files" value={query} onInput={setQuery} placeholder={sorted.length ? "Filter by name, group or person" : "Filter by name, person or why"} />}
                     {askFor && <Button size="sm" kind="ghost" icon={askFor.icon} haspopup="dialog" onClick={askFor.onClick}>{askFor.label}</Button>}
                     {host.news.length >= MARK_ALL_FROM && <Button size="sm" kind="ghost" icon="check" onClick={() => { host.look(host.news); setQuiet("All files marked as seen"); }}>Mark all as seen</Button>}
                   </div>
                   {asks.state === "failed" && <p class="shelf-quiet">Requests can't be opened right now. <button type="button" class="shelf-link" onClick={asks.retry}>Try again</button></p>}
+                  {groups.state === "failed" && rows.length > 0 && <p class="shelf-quiet">Groups can't be opened right now. <button type="button" class="shelf-link" onClick={groups.retry}>Try again</button></p>}
                   <Needed host={host.needed} needs={needs} now={now} onOpen={(f) => choose(f.id)} />
                   {needs.length > 0 && <h4 class="shelf-files">Files</h4>}
                   <ul ref={list} tabIndex={-1} class="shelf-rows" aria-label="Shared files" {...keys}>
                     {loose.map(line)}
                     {parts.map(({ group, files }) => <li key={group.id} class="shelf-group">
                       <GroupHead group={group} open={isOpen(group)} fixed={filtered} fresh={files.filter((f) => host.news.some((n) => n.id === f.id)).length} change={host.readOnly ? undefined : { online: groups.online && !busy }}
-                        onFold={() => fold(group.id, isOpen(group))} onRename={() => setRenaming(group.id)}
-                        onApart={() => void change(async () => { setApart(await groups.takeApart(group)); setQuiet(`“${group.name}” is no group any more. Its files are still shared. You can undo it.`); })} />
+                        onFold={() => fold(group.id, isOpen(group))} onRename={() => setRenaming(group.id)} onApart={() => void takeApart(group)} />
                       {isOpen(group) && <ul class="shelf-group-rows" aria-label={group.name}>{files.map(line)}</ul>}
                     </li>)}
                   </ul>
-                  {apart && <p class="shelf-quiet">“{apart.name}” is no group any more. Its files are still shared. <button ref={undo} type="button" class="shelf-link" disabled={busy || !groups.online} onClick={() => void change(async () => { await groups.putBack(apart); setApart(undefined); setQuiet(`“${apart.name}” is back`); })}>Undo</button></p>}
+                  {apart && <p class="shelf-quiet">{apartWords(apart)} <button ref={undo} type="button" class="shelf-link" disabled={busy || !groups.online} onClick={() => void change(apart.name, async () => { await groups.putBack(apart); setApart(undefined); setQuiet(`“${apart.name}” is back`); })}>Undo</button></p>}
                   {trouble && <Banner tone="danger" role="alert" onDismiss={() => setTrouble("")}>{trouble}</Banner>}
                   {!rows.length && <p class="shelf-quiet">Nothing shared yet.</p>}
-                  {!found.size && !!rows.length && query && <p class="shelf-quiet" role="status">No shared file matches “{query.trim()}”.</p>}
+                  {!found.size && !!rows.length && query && <p class="shelf-quiet">No shared file matches “{query.trim()}”.</p>}
                 </div>}
                 {(both || detail) && <section ref={pane} tabIndex={-1} class="shelf-pane" aria-label={file ? file.name : "Shared file"}>
                   {file ? <Detail key={file.id} host={host} file={file} groups={groups} told={told !== undefined} now={now} back={narrow ? () => choose(undefined) : undefined} />
@@ -172,5 +197,5 @@ export function ShelfSheet({ host, first, sent, query: asked = "", narrow, onClo
           </div>}
   </Sheet>
   {asking && askFor && <AskDialog team={host.team} people={asks.people} online={asks.online} ask={asks.ask} words={host.needed.words} onClose={() => setAsking(false)} />}
-  {renamed && <RenameDialog group={renamed} groups={sorted} team={host.team} online={groups.online} rename={async (name) => { await groups.rename(renamed, name); setQuiet(`The group is called ${name} now`); }} onClose={() => setRenaming(undefined)} />}</>;
+  {renamed && <RenameDialog group={renamed} groups={sorted} team={host.team} online={groups.online} rename={async (name) => { atIt.current = true; try { await groups.rename(renamed, name); setQuiet(`The group is called ${name} now`); } finally { atIt.current = false; } }} onClose={() => setRenaming(undefined)} />}</>;
 }

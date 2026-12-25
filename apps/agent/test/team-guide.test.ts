@@ -45,6 +45,19 @@ describe("team guidelines in the room", () => {
     await keepGuide(ben, BEN, "Again", 0, signal);
     await expect.poll(() => guideOf((amy as Entries).entries())?.guide.text).toBe("Again");
   });
+
+  it("stay when somebody whose connection was gone tried to write the first ones too", async () => {
+    const team = teamRooms(), one = team.person(AMY.id, AMY.name), two = team.person(BEN.id, BEN.name);
+    const opened = async (who: Person) => await who.collab.room(GUIDE_ROOM, { validate: checkGuide }) as never;
+    const amy = await opened(one), ben = await opened(two);
+    two.online(false);
+    await expect(keepGuide(ben, BEN, "Ben's", 0, signal)).rejects.toThrow();
+    await keepGuide(amy, AMY, WORDS, 0, signal);
+    two.online(true);
+    await expect.poll(() => guideOf((ben as Entries).entries())?.guide.text).toBe(WORDS);
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    expect(team.held(GUIDE_ROOM).map((e) => e.by)).toEqual([AMY.id]);
+  });
 });
 
 describe("what a run follows", () => {

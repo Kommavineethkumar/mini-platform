@@ -1,11 +1,14 @@
 // When a snoozed tab comes back: the presets ("Tonight", "Tomorrow" and "Next week", in the person's local time), a time they picked,
 // and a rule for a page that comes back again and again (@mini/types/snoozeRepeat). Pure.
 //
-// What brings a tab back is a time and nothing else here. A tab that should wait for something other than a time (a page that changes,
-// a page loaded shortly before) adds its own condition beside `returnsAt`, which the reducer's `wakeDue`, this view and the headless
-// worker all ask.
+// What brings a tab back is a time and nothing else here. A tab that waits for its page to change has a time too, the latest it stays
+// away; what brings it back sooner is in core/snoozeChange.ts.
 import { dayOf, momentOf, nextRepeat, sameRepeat, type SnoozeRepeat } from "@mini/types/snoozeRepeat";
+import type { SnoozeChange } from "./snoozeChange";
 import type { Tab } from "./types";
+
+/** "When it changes": how the choice and a tab that waits are named, everywhere. */
+export const WHEN_CHANGED = "When it changes";
 
 export type SnoozePreset = "tonight" | "tomorrow" | "nextweek";
 
@@ -68,13 +71,13 @@ export function snoozeLabel(until: number, now = Date.now()): string {
 // ---------------------------------------------------------------- a snooze on a tab, and one that repeats
 
 /** What a snooze puts on a tab. */
-export interface SnoozeState { snoozedUntil: number | null; snoozeRepeat?: SnoozeRepeat; snoozeDay?: string }
+export interface SnoozeState { snoozedUntil: number | null; snoozeRepeat?: SnoozeRepeat; snoozeDay?: string; snoozeChange?: SnoozeChange }
 
-export const snoozeStateOf = (t: Pick<Tab, "snoozedUntil" | "snoozeRepeat" | "snoozeDay">): SnoozeState =>
-  ({ snoozedUntil: t.snoozedUntil ?? null, snoozeRepeat: t.snoozeRepeat ?? undefined, snoozeDay: t.snoozeDay });
+export const snoozeStateOf = (t: Pick<Tab, "snoozedUntil" | "snoozeRepeat" | "snoozeDay" | "snoozeChange">): SnoozeState =>
+  ({ snoozedUntil: t.snoozedUntil ?? null, snoozeRepeat: t.snoozeRepeat ?? undefined, snoozeDay: t.snoozeDay, snoozeChange: t.snoozeChange });
 
 export const sameSnoozeState = (a: SnoozeState, b: SnoozeState): boolean =>
-  a.snoozedUntil === b.snoozedUntil && a.snoozeDay === b.snoozeDay && sameRepeat(a.snoozeRepeat, b.snoozeRepeat);
+  a.snoozedUntil === b.snoozedUntil && a.snoozeDay === b.snoozeDay && a.snoozeChange?.since === b.snoozeChange?.since && sameRepeat(a.snoozeRepeat, b.snoozeRepeat);
 
 /**
  * A tab's snooze until `until`. `repeat` is a new rule or null for none; left out, the tab keeps the one it has, so a page that comes
@@ -87,6 +90,10 @@ export function snoozeStateFor(t: Pick<Tab, "private" | "snoozeRepeat" | "snooze
   const day = dayOf(until);
   return { snoozedUntil: until, snoozeRepeat: rule, snoozeDay: rule && momentOf(day, rule.at) === until ? day : undefined };
 }
+
+/** The fields of a snooze that go when the tab is back, for any reason. */
+export const awake = (t: Pick<Tab, "snoozeDay" | "snoozeChange">): Pick<Tab, "snoozedUntil" | "snoozeDay" | "snoozeChange"> =>
+  ({ snoozedUntil: null, ...(t.snoozeDay ? { snoozeDay: undefined } : {}), ...(t.snoozeChange ? { snoozeChange: undefined } : {}) });
 
 /** When a snoozed tab comes back by the clock where the person is now; null when it is not snoozed. */
 export function returnsAt(t: Pick<Tab, "snoozedUntil" | "snoozeRepeat" | "snoozeDay">): number | null {

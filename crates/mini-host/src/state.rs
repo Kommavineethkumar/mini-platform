@@ -237,6 +237,48 @@ pub const APP_FILE_CACHE_MAX_ITEM: usize = 4 * 1024 * 1024;
 /// How many contexts keep an [`ActionIndex`] at once (the oldest goes first).
 pub const ACTION_INDEX_CONTEXTS: usize = 8;
 
+/// Fast word-at-a-time non-cryptographic hasher for internal bounded host caches (`ActionIndex`, `RuleIndex`, `HostCaches`).
+#[derive(Default)]
+pub struct FxHasher(u64);
+
+const FX_K: u64 = 0x517cc1b727220a95;
+
+impl FxHasher {
+    #[inline]
+    fn mix_u64(&mut self, word: u64) {
+        self.0 = (self.0.rotate_left(5) ^ word).wrapping_mul(FX_K);
+    }
+}
+
+impl std::hash::Hasher for FxHasher {
+    #[inline]
+    fn write(&mut self, bytes: &[u8]) {
+        let (chunks, rem) = bytes.as_chunks::<8>();
+        for &chunk in chunks {
+            self.mix_u64(u64::from_ne_bytes(chunk));
+        }
+        if !rem.is_empty() {
+            let mut tail = [0u8; 8];
+            tail[..rem.len()].copy_from_slice(rem);
+            self.mix_u64(u64::from_ne_bytes(tail));
+        }
+    }
+    #[inline]
+    fn write_u8(&mut self, i: u8) {
+        self.mix_u64(u64::from(i));
+    }
+    #[inline]
+    fn write_usize(&mut self, i: usize) {
+        self.mix_u64(i as u64);
+    }
+    #[inline]
+    fn finish(&self) -> u64 {
+        self.0
+    }
+}
+
+pub type FxHashMap<K, V> = HashMap<K, V, std::hash::BuildHasherDefault<FxHasher>>;
+
 /// Who answers an action id in one context ([`ActionIndex`]): indexes into [`ActionIndex::apps`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ActionSlot {
@@ -255,13 +297,13 @@ pub struct ActionIndex {
     pub workspace: String,
     pub project: Option<String>,
     pub org: Option<String>,
-    pub actions: HashMap<String, ActionSlot>,
+    pub actions: FxHashMap<String, ActionSlot>,
 }
 
 impl ActionIndex {
     /// Run [`crate::apps::visible_indices`] (the scope-winner and namespace rules) once and record each enabled winner's actions.
     fn build(apps: Arc<Vec<InstalledApp>>, ctx: &Context) -> Self {
-        let mut actions: HashMap<String, ActionSlot> = HashMap::new();
+        let mut actions: FxHashMap<String, ActionSlot> = FxHashMap::default();
         for (i, enabled) in crate::apps::visible_indices(&apps, ctx) {
             if !enabled {
                 continue;
@@ -402,7 +444,7 @@ pub struct HostCaches {
     pub active: RwLock<Option<(u64, Context)>>,
     pub rules: RwLock<CachedRules>,
     #[allow(clippy::type_complexity)]
-    pub(crate) grants: RwLock<(u64, HashMap<StrPairKey, (Arc<Vec<Grant>>, Option<i64>)>)>,
+    pub(crate) grants: RwLock<(u64, FxHashMap<StrPairKey, (Arc<Vec<Grant>>, Option<i64>)>)>,
     pub tokens: crate::token_cache::TokenCache,
     pub agent_touch: Mutex<HashMap<String, Instant>>,
     /// `(caller, idempotency key)` of every keyed call running in this host process (receipts.rs).
@@ -417,8 +459,8 @@ pub struct HostCaches {
     /// Bumped by [`HostState::forget_cached_workspaces`] after a write the store's revision does not count.
     pub workspaces_forgotten: std::sync::atomic::AtomicU64,
     pub accounts: RwLock<Option<(u64, Arc<Vec<AccountRow>>)>>,
-    pub data_versions: RwLock<(u64, HashMap<String, u32>)>,
-    pub app_settings: RwLock<(u64, HashMap<String, Arc<Value>>)>,
+    pub data_versions: RwLock<(u64, FxHashMap<String, u32>)>,
+    pub app_settings: RwLock<(u64, FxHashMap<String, Arc<Value>>)>,
     #[allow(clippy::type_complexity)]
     pub icons: RwLock<(u64, HashMap<String, (axum::body::Bytes, Arc<str>)>)>,
     /// Per-(app_id, workspace) in-memory sidebar entries cache with coalesced SQLite write-behind.
@@ -439,15 +481,15 @@ pub struct HostCaches {
     /// `(app_revision, (app_id, workspace, project, org) -> visible Arc<InstalledApp>)` — eliminates
     /// deep-cloning 80–135 KB manifests and per-lookup key String allocations on every capability call.
     #[allow(clippy::type_complexity)]
-    pub(crate) visible_apps: RwLock<(u64, HashMap<VisibleAppKey, Option<Arc<InstalledApp>>>)>,
+    pub(crate) visible_apps: RwLock<(u64, FxHashMap<VisibleAppKey, Option<Arc<InstalledApp>>>)>,
     /// `(kv_leash_flagged_revision, task -> flagged)` — O(1) check in `leash::run_flagged`.
-    pub leash_flagged: RwLock<(u64, HashMap<String, bool>)>,
+    pub leash_flagged: RwLock<(u64, FxHashMap<String, bool>)>,
     /// `(leash_revision, (line_id, task) -> flagged_when_counted)` — skips 500-row SQLite scan in `leash::note_use`.
     #[allow(clippy::type_complexity)]
-    pub leash_counted: RwLock<(u64, HashMap<(String, String), bool>)>,
+    pub leash_counted: RwLock<(u64, FxHashMap<(String, String), bool>)>,
     /// `((kv_core_revision, account_revision), (account, org) -> Arc<policy::Effective>)` — avoids deep-cloning org policy JSON on every agent dispatch.
     #[allow(clippy::type_complexity)]
-    pub effective_policy: RwLock<((u64, u64), HashMap<(String, String), Arc<crate::policy::Effective>>)>,
+    pub effective_policy: RwLock<((u64, u64), FxHashMap<(String, String), Arc<crate::policy::Effective>>)>,
 }
 
 pub struct CachedCatalogBody {
@@ -508,6 +550,8 @@ pub struct HostState {
     pub ended_tasks: Mutex<HashSet<String>>,
     /// Apps whose stored data is being moved to a new version or put back (Task 13): other writes to it are refused meanwhile.
     pub moving: crate::apps::migrate::Moving,
+    /// The changes agent runs listed first, and what the person's one yes to each list still covers (together.rs).
+    pub together: crate::together::Lists,
     /// Sessions apps publish with `notify/sessions` (chats, runs, anything with a view to reopen): app id → rows. In memory only: a
     /// session is a thing that is happening now, and an app republishes when it starts.
     pub app_sessions: Mutex<HashMap<String, Vec<Value>>>,
@@ -536,6 +580,8 @@ pub struct HostState {
     pub(crate) people_here: Mutex<crate::people_here::PeopleHere>,
     /// When the current activity-row window of each app's reads of another app's action started (dispatch.rs, CR KI3).
     pub cross_reads: Mutex<std::collections::HashMap<String, i64>>,
+    /// When the last logged round of each app's own action that found nothing to do was (dispatch.rs `idle_round_again`).
+    pub idle_rounds: Mutex<std::collections::HashMap<String, i64>>,
     /// MCP servers the host uses as a client (mcp_client.rs).
     pub mcp: Arc<crate::mcp_client::McpHub>,
     /// Background Mini: the pause, what the desktop reported, requests to show a window (background.rs).
@@ -952,15 +998,29 @@ impl HostState {
         Ok(val)
     }
 
+    /// Update a single app's cached raw `core:app-settings` entry in place when its write advanced
+    /// `kv_app_settings_revision` by 1, preserving all other apps' cached entries across Lab/setting toggles.
+    pub fn update_cached_app_settings(&self, app_id: &str, val: Arc<Value>, before_rev: u64, after_rev: u64) {
+        if let Ok(mut g) = self.caches.app_settings.write() {
+            if g.0 == before_rev && after_rev == before_rev.wrapping_add(1) && g.1.len() <= 256 {
+                g.0 = after_rev;
+                g.1.insert(app_id.to_string(), val);
+            } else {
+                g.0 = after_rev;
+                g.1.clear();
+                g.1.insert(app_id.to_string(), val);
+            }
+        }
+    }
+
     /// Cached live grants for `app_id × capability`, invalidated on grant mutations or earliest expiry.
     pub fn cached_grants_for(&self, app_id: &str, capability: &str) -> MiniResult<Arc<Vec<Grant>>> {
         let rev = self.store.grants_revision();
-        let now = now_ms();
         if let Ok(g) = self.caches.grants.read() {
             if g.0 == rev {
                 let lookup = StrPairLookup(app_id, capability);
                 if let Some((list, exp)) = g.1.get(&lookup as &dyn StrPairRef) {
-                    if exp.is_none_or(|e| now < e) {
+                    if exp.is_none_or(|e| now_ms() < e) {
                         return Ok(list.clone());
                     }
                 }
@@ -1043,42 +1103,6 @@ impl HostState {
             self.store.kv_delete(TEAM_FOLDERS, &workspace)?;
         }
         Ok(())
-    }
-
-    pub fn seed_starter_workspace(&self, ws_id: &str) -> MiniResult<LocalWorkspace> {
-        let missing = || MiniError::new(mini_contract::ErrorCode::NotFound, "That workspace does not exist.");
-        let ws = self.store.workspace_get(ws_id)?.ok_or_else(missing)?;
-        if ws.folder.as_deref().is_some_and(|folder| std::path::Path::new(folder).is_dir()) {
-            return Ok(ws);
-        }
-        let workspaces = self.profile.join("workspaces");
-        let dir = workspaces.join("personal");
-        let io_error = |e: std::io::Error| MiniError::new(mini_contract::ErrorCode::Internal, format!("Could not seed workspace: {e}"));
-        for path in [&workspaces, &dir] {
-            if !path.exists() {
-                std::fs::create_dir_all(path).map_err(io_error)?;
-                #[cfg(unix)]
-                {
-                    use std::os::unix::fs::PermissionsExt;
-                    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o700)).map_err(io_error)?;
-                }
-            }
-        }
-        let dir = dir.canonicalize().unwrap_or(dir);
-        for (name, content) in [
-            ("Welcome to Mini.md", include_str!("starter/welcome.md")),
-            ("Scratchpad.md", include_str!("starter/scratchpad.md")),
-        ] {
-            use std::io::Write;
-            match std::fs::OpenOptions::new().write(true).create_new(true).open(dir.join(name)) {
-                Ok(mut file) => file.write_all(content.as_bytes()).map_err(io_error)?,
-                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {},
-                Err(e) => return Err(io_error(e)),
-            }
-        }
-        let folder = dir.to_string_lossy().into_owned();
-        self.store.workspace_update(ws_id, None, Some(Some(folder.as_str())))?;
-        self.store.workspace_get(ws_id)?.ok_or_else(missing)
     }
 
     pub fn agent_mode(&self) -> String {

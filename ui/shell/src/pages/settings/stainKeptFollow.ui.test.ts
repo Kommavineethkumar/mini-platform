@@ -228,7 +228,7 @@ describe("the sheet", () => {
     expect(openPlace).toHaveBeenCalledWith(FILE);
   });
 
-  it("from Settings › Labs with the lab on: a rename this window heard and a note in Trash, through the real reads", async () => {
+  it("from Settings › Advanced › Labs with the lab on: a rename this window heard and a note in Trash, through the real reads", async () => {
     contexts.value = { local: [{ id: "ws-a", name: "Home" }], accounts: [], active: { workspace: "ws-a" } } as never;
     store([move("docs/refund.md", "docs/refund-final.md")]);
     vi.spyOn(api, "stainKept").mockResolvedValue({ entries: ENTRIES, more: 0 });
@@ -244,7 +244,7 @@ describe("the sheet", () => {
     expect(said()).toContain("is in Trash in Notes");
   });
 
-  it("from Settings › Labs with the lab off: nothing is asked, kept or shown", async () => {
+  it("from Settings › Advanced › Labs with the lab off: nothing is asked, kept or shown", async () => {
     store([move("docs/refund.md", "docs/refund-final.md")]);
     vi.spyOn(api, "stainKept").mockResolvedValue({ entries: ENTRIES, more: 0 });
     agentOn(false);

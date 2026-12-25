@@ -238,7 +238,7 @@ it("can go back to the previous member page while the next page is slow or unava
   await findText("alpha-broken-page@example.test");
 });
 
-it("dismisses a member removal when the organization changes, and requires a fresh review", async () => {
+it("dismisses a member removal when the organisation changes, and requires a fresh review", async () => {
   await findText("Open members");
   await click("Open members");
   await findText("alpha-first@example.test");
@@ -290,14 +290,14 @@ it("does not re-review a revoked invitation from a stale member list", async () 
   await vi.waitFor(() => expect(invited()).toBeDefined());
   await act(() => need(invited(), "Invited tab").click());
   await findText("guest@example.test");
-  await click("Revoke");
-  await click("Revoke invite");
+  await click("Take back");
+  await click("Take back invitation");
   const writes = () => state.requests.filter(r => r.method === "DELETE");
   await vi.waitFor(() => expect(writes()).toHaveLength(1));
   // The fixture keeps reporting the old pending invitation during the list refresh.
   await findText("guest@example.test");
-  await act(() => button("Revoke")?.click());
-  expect(button("Revoke invite")).toBeUndefined();
+  await act(() => button("Take back")?.click());
+  expect(button("Take back invitation")).toBeUndefined();
   expect(writes().map(r => r.path)).toEqual(["/orgs/alpha/invites/alpha-invite"]);
 });
 
@@ -310,9 +310,9 @@ it.each(["switch org", "invite accepted"])("discards an invitation revocation re
     await act(() => tab()!.click());
     await findText("guest@example.test");
   };
-  const confirm = () => [...document.querySelectorAll("button")].find(el => el.textContent === "Revoke invite");
+  const confirm = () => [...document.querySelectorAll("button")].find(el => el.textContent === "Take back invitation");
   await openInvites();
-  await click("Revoke");
+  await click("Take back");
   await vi.waitFor(() => expect(confirm()).toBeDefined());
   const old = confirm()!;
   if (transition === "switch org") {
@@ -322,13 +322,13 @@ it.each(["switch org", "invite accepted"])("discards an invitation revocation re
   } else {
     state.inviteStates.set("alpha", "accepted");
     await act(() => { window.dispatchEvent(new CustomEvent("mini:portal.invalidate", { detail: ["members"] })); });
-    await vi.waitFor(() => expect(button("Revoke")).toBeUndefined());
+    await vi.waitFor(() => expect(button("Take back")).toBeUndefined());
   }
   await act(async () => { old.click(); });
   expect(confirm()).toBeUndefined();
   expect(state.requests.filter(r => r.method === "DELETE")).toEqual([]);
   if (transition === "switch org") {
-    await click("Revoke");
+    await click("Take back");
     await vi.waitFor(() => expect(confirm()).toBeDefined());
     await act(async () => { const fresh = confirm()!; fresh.click(); fresh.click(); });
     expect(state.requests.filter(r => r.method === "DELETE").map(r => r.path)).toEqual(["/orgs/beta/invites/beta-invite"]);
@@ -425,7 +425,7 @@ it.skipIf(process.env.MINI_MEMBERS_REAL_PORTAL !== "1")("joins accessible same-n
     }, { timeout: 10000 });
     const password = randomUUID();
     const owner = await api<{ token: string }>("POST", "/auth/register", { email: "fixture-owner@example.test", name: "Fixture Operator", password, setupCode: code });
-    const { org } = await api<{ org: { id: string } }>("POST", "/orgs", { name: "Fixture Organization", slug: "fixture-members-roles" }, owner.token);
+    const { org } = await api<{ org: { id: string } }>("POST", "/orgs", { name: "Fixture Organisation", slug: "fixture-members-roles" }, owner.token);
     const membersPath = `/orgs/${org.id}/members`;
     const add = async (email: string) => {
       const invite = await api<{ token: string }>("POST", `/orgs/${org.id}/invites`, { email, role: "member" }, owner.token);
@@ -500,12 +500,12 @@ it.skipIf(process.env.MINI_MEMBERS_REAL_PORTAL !== "1")("joins accessible same-n
     const invited = () => [...root.querySelectorAll("button")].find(el => (el.textContent ?? "").startsWith("Invited"));
     await act(() => need(invited(), "Invited tab").click());
     await findText(email);
-    await click("Revoke");
+    await click("Take back");
     await vi.waitFor(() => expect(dialogText()).toContain(email), waits);
-    const staleRevoke = need([...document.querySelectorAll("button")].find(el => el.textContent === "Revoke invite"), "revoke confirmation");
+    const staleRevoke = need([...document.querySelectorAll("button")].find(el => el.textContent === "Take back invitation"), "revoke confirmation");
     const joined = await api<{ user: { id: string } }>("POST", "/auth/register", { email, name: "New Fixture", password, inviteToken: invite.token });
     await flushMembers();
-    await vi.waitFor(() => expect(button("Revoke")).toBeUndefined(), waits);
+    await vi.waitFor(() => expect(button("Take back")).toBeUndefined(), waits);
     await act(async () => { staleRevoke.click(); });
     expect(state.requests.filter(r => r.method === "DELETE")).toEqual([]);
     const { invites } = await api<{ invites: { email: string; acceptedAt?: number; revokedAt?: number | null }[] }>("GET", invitePath, undefined, owner.token);
@@ -574,5 +574,5 @@ it("keeps every Members control and fact reachable after the simpler layout", as
   expect([...root.querySelectorAll("thead th")].map((th) => th.textContent)).toEqual(["Person", "Role", "Status", "Actions"]);
   await act(() => need([...root.querySelectorAll("button")].find((b) => (b.textContent ?? "").startsWith("Invited")), "Invited tab").click());
   await findText("guest@example.test");
-  expect([...root.querySelectorAll("thead th")].map((th) => th.textContent)).toEqual(["Email", "Role", "Status", "Dates", "Actions"]);
+  expect([...root.querySelectorAll("thead th")].map((th) => th.textContent)).toEqual(["Email", "Role", "Dates", "Actions"]);
 });

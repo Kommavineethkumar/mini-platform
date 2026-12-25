@@ -21,6 +21,8 @@ export interface DryContext {
   profiles: readonly Profile[];
   /** Lines with text that a clear would take away in a session open here, or null when unknown. */
   linesOf?: (id: string) => number | null;
+  /** The folder of the project the person is in, where a new tab starts when nothing else says where (desk/model.ts). */
+  home?: string;
 }
 
 /** One line as it would be typed: shown with its control keys spelled out, and whether Return follows it. */
@@ -132,7 +134,7 @@ function startRun(ask: DryAsk, ctx: DryContext): { run: TermDryRun; label: strin
   const asked = text(ask.input.profile);
   const prof = ctx.profiles.find((p) => p.id === asked) ?? DEFAULT_PROFILE;
   const cwd = text(ask.input.cwd);
-  const where = cwd ? short(cwd, 60) : prof.cwd ? short(prof.cwd, 60) : "the workspace folder";
+  const where = cwd ? short(cwd, 60) : prof.cwd ? short(prof.cwd, 60) : ctx.home && !ask.input.split ? short(ctx.home, 60) : "the workspace folder";
   const name = text(ask.input.name) ? short(text(ask.input.name) as string) : null;
   const dir = ask.input.split === "right" || ask.input.split === "down" ? ask.input.split : null;
   const tab = ctx.tabs.find((t) => t.key === ctx.activeTab);

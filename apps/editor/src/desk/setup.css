@@ -1,0 +1,62 @@
+/* How projects are set up, side by side (SetupGrid.tsx). What is the same is quiet; what needs a look has full ink and a mark of its own. */
+.ed .setup-in { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; }
+.ed .setup-in:has(> .setup-scroll) { min-height: 0; }
+.ed .setup-in > * { flex: none; }
+.ed .setup-bar { display: flex; justify-content: flex-end; }
+.ed .setup-wait { display: flex; justify-content: center; padding: var(--sp-6) 0; }
+.ed .setup-n { display: inline-flex; align-items: center; gap: var(--sp-15); min-width: 0; }
+.ed .setup-n > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* The table scrolls by itself, both ways: the names of the projects stay above it, and in a narrow pane those of the files beside it. */
+.ed .setup-in > .setup-scroll { flex: 0 1 auto; min-width: 0; min-height: calc(120px * var(--text-scale)); overflow: auto; overscroll-behavior: contain; container-type: inline-size; scroll-padding: calc(34px * var(--text-scale)) 0 0 160px; }
+.ed .setup-t { width: 100%; border-collapse: separate; border-spacing: 0; font-size: var(--fs-sm); }
+.ed .setup-t :is(th, td) { padding: 0; text-align: left; font-weight: var(--fw-regular); border-bottom: 1px solid var(--hair); }
+.ed .setup-t tbody tr:last-child > * { border-bottom-color: transparent; }
+.ed .setup-t tr > th:first-child { position: sticky; left: 0; min-width: 130px; max-width: 260px; background: var(--sheet); }
+.ed .setup-t thead th { position: sticky; top: 0; z-index: 1; background: var(--sheet); } /* style-ok: above the files' names, which stay as well */
+.ed .setup-t thead th:first-child { z-index: 2; } /* style-ok: above the projects' names */
+.ed .setup-t td { height: calc(32px * var(--text-scale)); min-width: 130px; white-space: nowrap; }
+.ed .setup-t :is(td, .setup-f, .setup-h, .setup-go, .setup-copy):focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; border-radius: var(--r-sm); }
+
+.ed .setup-h { max-width: 170px; padding: var(--sp-15) var(--sp-2); border: 0; border-radius: var(--r-sm); background: none; color: var(--muted); font: inherit; font-weight: var(--fw-medium); cursor: default; }
+.ed .setup-h:is(:hover, [aria-pressed="true"]) { color: var(--ink); }
+.ed .setup-h:hover { background: var(--hover); }
+.ed .setup-h[aria-pressed="true"] { background: var(--sel); }
+
+.ed .setup-f { display: flex; align-items: center; gap: var(--sp-15); width: 100%; min-height: calc(32px * var(--text-scale)); padding: 0 var(--sp-2) 0 calc(var(--sp-25) + var(--sp-15)); border: 0; background: none; color: var(--ink); font: inherit; font-family: var(--mono); text-align: left; cursor: default; }
+.ed button.setup-f { padding-left: 0; }
+.ed button.setup-f:hover { background: var(--hover); }
+.ed .setup-f > span { overflow-wrap: anywhere; }
+.ed .setup-f > svg { flex: none; color: var(--muted); }
+
+.ed :is(.setup-s, .setup-go) { display: inline-flex; align-items: center; gap: var(--sp-15); padding: 0 var(--sp-2); color: var(--muted); }
+.ed .setup-go { min-height: calc(26px * var(--text-scale)); border: 0; border-radius: var(--r-sm); background: none; font: inherit; cursor: default; }
+.ed .setup-go:hover { background: var(--hover); color: var(--ink); }
+.ed .setup-m { flex: none; display: inline-flex; justify-content: center; width: 12px; font-family: var(--mono); }
+.ed .setup-t :is([data-kind="differs"], [data-kind="missing"]) .setup-w { color: var(--ink); font-weight: var(--fw-medium); }
+.ed .setup-t [data-kind="differs"] .setup-m { color: var(--warn-ink); font-weight: var(--fw-semibold); }
+.ed .setup-go:hover .setup-w { text-decoration: underline; }
+.ed .setup-c { color: var(--muted); font-size: var(--fs-meta); }
+.ed .setup-copy { min-height: calc(24px * var(--text-scale)); max-width: 150px; overflow: hidden; text-overflow: ellipsis; padding: 0 var(--sp-15); border: 0; border-radius: var(--r-sm); background: none; color: var(--muted); font: inherit; font-size: var(--fs-meta); cursor: default; }
+/* Into the project the person is in is the likely one; the others are quieter. */
+.ed .setup-copy[data-here] { background: var(--fill2); color: var(--ink); }
+.ed .setup-copy:hover { background: var(--press); color: var(--ink); }
+.ed .setup-copy:disabled { opacity: var(--op-disabled); }
+
+/* What differs, below its row. */
+.ed .setup-t .setup-more td { height: auto; white-space: normal; background: var(--fill); }
+.ed .setup-details { position: sticky; left: 0; box-sizing: border-box; max-width: 100cqi; display: flex; flex-wrap: wrap; gap: var(--sp-3) var(--sp-5); padding: var(--sp-2) var(--sp-2) var(--sp-3) calc(var(--sp-25) + var(--sp-15)); }
+.ed .setup-details section { flex: 1 1 260px; min-width: 0; }
+.ed .setup-details h3 { margin: 0 0 var(--sp-1); font-size: var(--fs-meta); font-weight: var(--fw-medium); color: var(--muted); }
+.ed .setup-details ul { margin: 0; padding: 0; list-style: none; }
+.ed .setup-details li { padding: var(--sp-05) 0; color: var(--ink2); overflow-wrap: anywhere; }
+.ed .setup-details b { font-weight: var(--fw-medium); color: var(--ink); }
+.ed .setup-details p { margin: var(--sp-05) 0 0; font-size: var(--fs-meta); }
+
+.ed .setup-said { flex: 1 1 200px; min-width: 0; font-size: var(--fs-sm); color: var(--muted); overflow-wrap: anywhere; }
+.ed .setup-list { display: flex; flex-direction: column; gap: var(--sp-3); }
+.ed .setup-list fieldset { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; margin: 0; padding: 0; border: 0; }
+.ed .setup-list p { margin: 0; font-size: var(--fs-sm); }
+.ed .setup-from { display: flex; align-items: center; gap: var(--sp-15); color: var(--muted); }
+.ed .setup-from .setup-n { color: var(--ink); }
+.ed .setup-from > .mini-seg { min-width: 0; }

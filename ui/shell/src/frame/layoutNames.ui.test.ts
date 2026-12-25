@@ -186,9 +186,9 @@ describe("Rename from the sidebar (SHL-15)", () => {
     const outside = document.createElement("button");
     document.body.append(outside);
     try {
-      const escape = () => field.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+      const pressEscape = () => field.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
       act(() => {
-        escape();
+        pressEscape();
         if (beforePaint) outside.focus();
       });
       if (!beforePaint) outside.focus();

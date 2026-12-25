@@ -12,6 +12,7 @@
 // shape drawn inside its box. A kind with no entry is left out of the picture; it never throws.
 import { CAPTION_H, CAPTION_SIZE, pictureOf, pictureRect } from "./pictures";
 import { cableOf, cableMarkup, cardMarkup, cardOf, ringMarkup } from "./cards";
+import { codeMarkup, codeOf } from "./codemap/look";
 import { NO_CLIP, type Clip } from "./clip";
 import { arrowhead } from "./connector";
 import { isSourceLine } from "./fromLine";
@@ -182,6 +183,9 @@ const withPicture = (write: ShapeWriter): ShapeWriter => (s, box, cx, id) => {
   return out;
 };
 
+/** A shape with an outline: a picture stays one whatever shape an older build made of it, and any other has its words. */
+const outlined = (write: ShapeWriter): ShapeWriter => withPicture(labelled(write));
+
 /** A text shape: its box, then its text wrapped to the box's width, each line placed as the canvas places it, clipped to the box. */
 const text: ShapeWriter = (s, box, cx, id) => {
   const out = rect(s, box, cx, id);
@@ -230,8 +234,8 @@ const frame: ShapeWriter = (s, box, cx, id) => {
  * compile; a kind this build has never heard of (a newer teammate's shape) has no entry and is skipped.
  */
 export const SHAPE_WRITERS: Record<BoxKind, ShapeWriter> = {
-  rect: withPicture(labelled(rect)), ellipse: labelled(ellipse), text, frame,
-  diamond: labelled(diamond), pill: labelled(pill), hexagon: labelled(hexagon), cylinder: labelled(cylinder), sticky: labelled(rect),
+  text, frame, rect: outlined(rect), ellipse: outlined(ellipse), diamond: outlined(diamond), pill: outlined(pill), hexagon: outlined(hexagon),
+  cylinder: outlined(cylinder), sticky: outlined(rect),
 };
 
 const writerOf = (kind: string): ShapeWriter | undefined => (Object.hasOwn(SHAPE_WRITERS, kind) ? SHAPE_WRITERS[kind as BoxKind] : undefined);
@@ -269,7 +273,9 @@ function shapeSvg(id: ShapeId, cx: SvgContext): string {
   const m = cx.layout.transform(id), write = s && writerOf(s.kind);
   if (!s || !isBox(s) || !m || !write || !m.every(Number.isFinite)) return "";
   const plain = isTranslation(m), card = cardOf(s), thing = card ? null : thingOf(s, cx.things?.shared === true);
-  const drawn = card ? cardMarkup(card, s, cx) : thing ? thingMarkup(thing, cx.things?.states.get(thingKey(thing)), s, cx, cx.things?.offered) : "";
+  const drawn = card ? cardMarkup(card, s, cx) : thing ? thingMarkup(thing, cx.things?.states.get(thingKey(thing)), s, cx, cx.things?.offered, cx.things?.inside?.get(thingKey(thing))) : "";
+  const code = drawn ? undefined : codeOf(s);
+  if (code) return `<g transform="matrix(${fine(m[0])} ${fine(m[1])} ${fine(m[2])} ${fine(m[3])} ${num(m[4])} ${num(m[5])})">\n${codeMarkup(s, code, cx.palette, (t, px) => cx.text.width(t, px))}\n</g>`;
   if (drawn) return `<g transform="matrix(${fine(m[0])} ${fine(m[1])} ${fine(m[2])} ${fine(m[3])} ${num(m[4])} ${num(m[5])})">\n${drawn}\n</g>`;
   const parts = write(s, { x: plain ? m[4] : 0, y: plain ? m[5] : 0, w: s.w, h: s.h }, cx, id);
   if (!parts.length) return "";

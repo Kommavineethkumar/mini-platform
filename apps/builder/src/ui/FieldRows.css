@@ -19,4 +19,10 @@
 .bd-words li { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: var(--sp-05); }
 .bd-words-acts { display: flex; gap: var(--sp-1); margin-top: var(--sp-1); }
 .bd-words-acts > :last-child { margin-inline-start: auto; }
-@media (forced-colors: active) { .bd-words { border-color: CanvasText; } }
+/* How a field is worked out: side, word, side, on one line where they fit. */
+.bd-calc { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--sp-1) var(--sp-15); min-width: 0; margin: var(--sp-15) 0 var(--sp-1) var(--sp-25); padding: 0 0 0 var(--sp-25); border: 0; border-left: 2px solid var(--hair); }
+.bd-calc-side { display: flex; flex: 1 1 100%; gap: var(--sp-1); min-width: 0; }
+.bd-calc-side > .inp { flex: 1 1 0; min-width: 0; }
+.bd-calc > .btn { margin-inline-start: auto; }
+@container bd-rows (min-width: 440px) { .bd-calc-side { flex: 1 1 100px; } .bd-calc > .bd-calc-op { flex: none; width: auto; } }
+@media (forced-colors: active) { .bd-words, .bd-calc { border-color: CanvasText; } }

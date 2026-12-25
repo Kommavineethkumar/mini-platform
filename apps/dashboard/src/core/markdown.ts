@@ -19,7 +19,7 @@ export function parseInline(src: string, depth = 0): Inline[] {
   let i = 0;
   while (i < src.length) {
     const ch = src[i];
-    if (ch === "\\" && i + 1 < src.length && /[\\`*_\[\]()#>-]/.test(src[i + 1])) { buf += src[i + 1]; i += 2; continue; }
+    if (ch === "\\" && i + 1 < src.length && /[\\`*_[\]()#>-]/.test(src[i + 1])) { buf += src[i + 1]; i += 2; continue; }
     if (ch === "`") {
       const end = src.indexOf("`", i + 1);
       if (end > i) { flush(); out.push({ t: "code", v: src.slice(i + 1, end) }); i = end + 1; continue; }

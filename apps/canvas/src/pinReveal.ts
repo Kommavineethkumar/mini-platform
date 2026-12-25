@@ -16,9 +16,13 @@ export function viewWithPin(pin: Box, stage: Box, v: Viewport): Viewport | null 
   return dx || dy ? { zoom: v.zoom, x: v.x + dx / v.zoom, y: v.y + dy / v.zoom } : null;
 }
 
-/** Where the board goes for the mark that has just taken the keyboard; null for a press, which is on what can be seen. */
-export function viewForFocus(target: EventTarget | null, stage: Element, v: Viewport): Viewport | null {
+/**
+ * Where the board goes for the mark that has just taken the keyboard; null for a press, which is on what can be seen.
+ * `place` puts the marks where they belong first: one out of sight is not moved along with the board (useDrawLoop.ts placePins).
+ */
+export function viewForFocus(target: EventTarget | null, stage: Element, v: Viewport, place: () => void): Viewport | null {
   const el = target as Element | null;
   if (!el?.closest?.(".fb-pins") || !el.matches(":focus-visible")) return null;
+  place();
   return viewWithPin(el.getBoundingClientRect(), stage.getBoundingClientRect(), v);
 }

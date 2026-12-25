@@ -13,9 +13,12 @@ import type { CollabEntry } from "@mini/types";
 import { laterKey } from "./core/readLater";
 import { TEAM_PAGES_MAX, TEAM_PAGES_ROOM, cleanWhy, findTeamPage, isNew, markedReads, teamOffer, teamPageName, teamRows, type Offer, type Person, type Refusal, type TeamEntry, type TeamPage, type TeamReads, type TeamRow } from "./core/teamPages";
 import { teamGroupRows, type TeamGroup, type TeamGroupPage, type TeamGroupRow } from "./core/teamGroups";
+import { teamOldRows, type TeamOld, type TeamOldRow } from "./core/teamOld";
 import { teamPassageRows, type TeamPassage, type TeamPassages } from "./core/teamPassages";
+import { teamReplyRows, type TeamReplies, type TeamReply } from "./core/teamReplies";
 import { teamSiteRows, type TeamSiteNote, type TeamSiteRow } from "./core/teamSites";
 import { teamTakeRows, type TeamTake, type TeamTakes } from "./core/teamTakes";
+import { teamWantRows, type TeamFind, type TeamWant, type TeamWantRow } from "./core/teamWants";
 import { teamLinkRows, type TeamLink, type TeamLinkRow } from "./core/teamLinks";
 import { teamRoomProblem } from "./core/teamRoom";
 import { isWalkKey, parseWalkKey, walkCallRows, type WalkCall, type WalkCallRow } from "./core/walkthroughCall";
@@ -35,14 +38,20 @@ export const teamPages = signal<readonly TeamRow[]>([]);
 export const teamGroups = signal<readonly TeamGroupRow[]>([]);
 /** The passages teammates point each other to on the pages of the list, by page (teamPassages.ts), also from that room. */
 export const teamPassages = signal<TeamPassages>({});
+/** The replies to those passages, by passage (teamReplies.ts), also from that room. */
+export const teamReplies = signal<TeamReplies>({});
 /** What people took from the pages of the list, by page (teamTakes.ts), also from that room. */
 export const teamTakes = signal<TeamTakes>({});
+/** What teammates look for, and the pages given for it (teamWants.ts), also from that room. */
+export const teamWants = signal<readonly TeamWantRow[]>([]);
 /** Who picked which pages of the shared groups, and what was chosen (teamPicks.ts), also from that room. */
 export const teamPicks = signal<TeamPicks>({});
 /** The notes the team keeps on sites (teamSites.ts), also from that room. */
 export const teamSites = signal<readonly TeamSiteRow[]>([]);
 /** The short names the team gave to pages (teamLinks.ts), also from that room. */
 export const teamLinks = signal<readonly TeamLinkRow[]>([]);
+/** The pages teammates say are out of date (teamOld.ts), also from that room. */
+export const teamOld = signal<readonly TeamOldRow[]>([]);
 /** The live walkthroughs teammates have open to everybody (walkthroughCall.ts), also from that room. */
 export const teamWalks = signal<readonly WalkCallRow[]>([]);
 /** The workspace or project whose list it is, by name, and whether the person may only look. */
@@ -59,7 +68,7 @@ const hidden = signal<ReadonlySet<string>>(new Set());
 /** The page being discussed, in the tab it is in. */
 const discussed = signal<{ key: string; tab: string; url: string } | null>(null);
 
-type Held = TeamEntry | TeamGroup | TeamGroupPage | TeamPassage | TeamPicked | TeamChoice | TeamSiteNote | TeamTake | TeamLink | WalkCall;
+type Held = TeamEntry | TeamGroup | TeamGroupPage | TeamPassage | TeamReply | TeamPicked | TeamChoice | TeamSiteNote | TeamTake | TeamWant | TeamFind | TeamLink | TeamOld | WalkCall;
 type Room = CollabRoom<Held, never>;
 const listEntries = (r: Room) => r.entries().filter((e): e is CollabEntry<TeamEntry> => /^[pr]:/.test(e.id));
 let room: Room | null = null;
@@ -96,16 +105,22 @@ function look() {
   if (JSON.stringify(rows) !== JSON.stringify(was)) teamPages.value = rows;
   if (JSON.stringify(groups) !== JSON.stringify(teamGroups.peek())) teamGroups.value = groups;
   if (JSON.stringify(passages) !== JSON.stringify(teamPassages.peek())) teamPassages.value = passages;
+  const replies = teamReplyRows(room.entries(), passages, me()?.id);
+  if (JSON.stringify(replies) !== JSON.stringify(teamReplies.peek())) teamReplies.value = replies;
   const takes = teamTakeRows(room.entries(), rows, me()?.id);
   if (JSON.stringify(takes) !== JSON.stringify(teamTakes.peek())) teamTakes.value = takes;
+  const wants = teamWantRows(room.entries(), me()?.id);
+  if (JSON.stringify(wants) !== JSON.stringify(teamWants.peek())) teamWants.value = wants;
   if (JSON.stringify(picks) !== JSON.stringify(teamPicks.peek())) teamPicks.value = picks;
   if (JSON.stringify(sites) !== JSON.stringify(teamSites.peek())) teamSites.value = sites;
   if (JSON.stringify(links) !== JSON.stringify(teamLinks.peek())) teamLinks.value = links;
+  const old = teamOldRows(room.entries(), me()?.id);
+  if (JSON.stringify(old) !== JSON.stringify(teamOld.peek())) teamOld.value = old;
   const walks = walkCallRows(room.entries(), me()?.id);
   if (JSON.stringify(walks) !== JSON.stringify(teamWalks.peek())) teamWalks.value = walks;
   const { label, projectId } = room.scope;
-  const place = { name: label.project ?? label.workspace, project: !!projectId, readOnly: room.readOnly }, old = teamPlace.peek();
-  if (place.name !== old.name || place.project !== old.project || place.readOnly !== old.readOnly) teamPlace.value = place;
+  const place = { name: label.project ?? label.workspace, project: !!projectId, readOnly: room.readOnly }, before = teamPlace.peek();
+  if (place.name !== before.name || place.project !== before.project || place.readOnly !== before.readOnly) teamPlace.value = place;
   if (teamPagesStatus.peek() !== "ready") teamPagesStatus.value = "ready";
   if (wanted) { const key = wanted; wanted = null; void openShared(key); }
 }
@@ -116,10 +131,13 @@ function leave() {
   teamPages.value = [];
   teamGroups.value = [];
   teamPassages.value = {};
+  teamReplies.value = {};
   teamTakes.value = {};
+  teamWants.value = [];
   teamPicks.value = {};
   teamSites.value = [];
   teamLinks.value = [];
+  teamOld.value = [];
   teamWalks.value = [];
   for (const ask of asks) ask.value = null;
   discussed.value = null;
@@ -183,6 +201,9 @@ export const canAskTeamPage = (t: Tab | null | undefined): boolean =>
   teamPagesStatus.value === "ready" && !teamPlace.value.readOnly && theirs(t) && typeof teamOffer(t) === "object";
 export const teamRowOf = (t: Tab | null | undefined): TeamRow | undefined => (theirs(t) ? findTeamPage(teamPages.value, t.url) : undefined);
 
+/** The row of the list for an address, when it is on it. */
+export const teamRowOfUrl = (url: string): TeamRow | undefined => findTeamPage(teamPages.value, url);
+
 /** Show what would be shared of a page, for the person to add, or say why it cannot be. Nothing has gone anywhere yet. */
 export function askTeamPage(p: { url: string; title: string; private?: boolean }): void {
   const offer = teamOffer(p);
@@ -213,6 +234,9 @@ export const editTeamPage = (row: TeamRow): void => {
 
 export const teamHere = () => (room && room.status !== "closed" && !room.readOnly ? { room, self: me() } : null);
 export const TEAM_CLOSED = "The team reading list is not open. Try again in a moment.";
+
+/** When the Portal took an entry of the list away, for the clean-up of what was on it. */
+export const goneAt = (at: Room) => (id: string): number | undefined => at.removedBy?.(id)?.at;
 
 /** Said by the shell: the dialog it was done in has closed, and a page the system draws would cover the Browser's own corner. */
 export const said = (at: Room, id: string, words: string) => { mini.ui.toast(at.get(id)?.pending ? `${words} The team sees it when you’re back online.` : words); };
@@ -249,7 +273,8 @@ export async function removeTeamPage(id: string): Promise<string | null> {
   if (!was) return null;
   // Two people who added one page at the same moment have an entry each, drawn as one row: with only the first gone, the row would be back.
   const same = "url" in was ? at.room.entries().filter((e) => e.id.startsWith("p:") && "url" in e.value && laterKey(e.value.url) === laterKey(was.url)).map((e) => e.id) : [id];
-  try { await at.room.batch(same.map((x) => ({ op: "del", id: x }))); return null; } catch (e) { return teamWhy(e, "That page was not removed."); }
+  // Mini lets go of the page's name in what it keeps for the team.
+  try { await at.room.batch(same.map((x) => ({ op: "del", id: x }))); for (const x of same) mini.shared?.gone?.(x); return null; } catch (e) { return teamWhy(e, "That page was not removed."); }
 }
 
 /** Put a page the person took off back as it was: theirs only, so it is in their own name again. */
@@ -298,7 +323,7 @@ export async function askMini(act: "discuss" | "handOver", still: () => boolean)
 }
 
 /** The page in the tab in front, in one that has it already, or in a new one: the tab, or undefined when it is not in front after all. */
-export async function frontTeamPage(row: TeamRow): Promise<Tab | undefined> {
+export async function frontTeamPage(row: { url: string }): Promise<Tab | undefined> {
   const has = (t: Tab | null | undefined) => theirs(t) && findTeamPage([row], t.url) !== undefined;
   const front = activeTab.peek();
   let id = has(front) ? front?.id : undefined;

@@ -96,6 +96,46 @@ export function aboutPart(p: Part): PartInfo {
   return { where: to > from ? `Lines ${from}–${to}` : `Line ${from}`, first: cut(oneLine(changed.find((r) => r.text.trim())?.text ?? ""), 80), added: now.length, removed: was.length, secret: rows.some((r) => mayHoldSecret(r.text)) };
 }
 
+/** Which of the changed parts are left out. */
+export interface Choice { parts: readonly Part[]; out: ReadonlySet<number>; /** Parts came that nobody had chosen from. */ other: boolean }
+/**
+ * The choice for the lines as they are now, from the one made before the file was read again. A part is known by its text: one left
+ * out stays out, and one that was not there before starts out. Of parts that read the same it is their order that tells them apart,
+ * so once there is another number of them, one left out could be any of them: all are out.
+ */
+export function choiceFor(parts: readonly Part[], had: Choice | null): Choice {
+  if (!had) return { parts, out: new Set(), other: false };
+  const was = new Map<string, boolean[]>(), now = new Map<string, number[]>(), out = new Set<number>();
+  had.parts.forEach((p, i) => { was.set(p.text, [...(was.get(p.text) ?? []), !had.out.has(i)]); });
+  parts.forEach((p, i) => { now.set(p.text, [...(now.get(p.text) ?? []), i]); });
+  let other = had.other;
+  for (const [text, list] of now) {
+    const on = was.get(text) ?? [], known = on.length === list.length || (on.length > list.length && on.every(Boolean));
+    if (!known) other = true;
+    list.forEach((i, k) => { if (!known || !on[k]) out.add(i); });
+  }
+  return { parts, out, other };
+}
+/**
+ * Where the choice for a next version starts. What was left out of the last one is not ticked again by itself: it stays out while its
+ * text (`left`) is still among the parts, once for each. Where that is not known, or it reads differently now, only what was in the
+ * last version is chosen. A version that left nothing out has nothing to go by, and all of it is chosen.
+ */
+export function nextChoice(parts: readonly Part[], was: Pick<Change, "parts" | "left"> | null, left: readonly string[] | null): Choice | null {
+  if (!was?.left) return null;
+  const n = (of: readonly string[], text: string) => of.filter((x) => x === text).length, now = parts.map((p) => p.text);
+  if (left?.length && left.every((t) => n(now, t) === n(left, t))) return { parts, out: new Set(now.flatMap((t, i) => (left.includes(t) ? [i] : []))), other: false };
+  return choiceFor(parts, { parts: was.parts, out: new Set(), other: false });
+}
+/** `text` still reads as the old side of these parts: what they changed was not saved to it since. A part that ends without three unchanged lines ended with the file. */
+export function standsOn(parts: readonly Part[], text: string): boolean {
+  const lines = text.split("\n");
+  return parts.every((p) => {
+    const rows = linesOf(p), old = rows.filter((r) => r.kind !== "add");
+    return old.every((r) => lines[(r.a ?? 0) - 1] === r.text) && (rows.slice(-3).every((r) => r.kind === "ctx") || lines.length === p.a + old.length - 1);
+  });
+}
+
 /** "14 changed lines and up to 3 around each". */
 export function sharedWords(parts: readonly Part[]): string {
   const n = parts.flatMap(linesOf).filter((r) => r.kind !== "ctx").length;

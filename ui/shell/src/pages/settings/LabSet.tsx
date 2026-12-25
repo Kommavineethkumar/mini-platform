@@ -1,11 +1,11 @@
-// One set of labs in Settings › Labs (state/labSets.ts): what it gives, how many of its switches are on, all on or all off at once,
-// and its switches one press away. It draws the page's own rows and turns them the page's own way, so it holds no state of theirs.
+// One set of labs in Settings › Labs (state/labSets.ts): what it gives, how many of its switches are on, and one button for all of
+// them. Its name opens the switches, so five sets are five short rows. It draws the page's own rows and turns them the page's own way, so it holds no state of theirs.
 import type { ComponentChildren } from "preact";
 import { useState } from "preact/hooks";
 import { Button, Icon } from "@mini/kit";
 import type { Lab } from "../../state/labs";
 import { labSetId, type LabSetInfo } from "../../state/labSets";
-import { MoreOptions, Setting } from "./SettingsUi";
+import { Setting } from "./SettingsUi";
 
 const countOf = (n: number) => (n === 1 ? "1 switch" : `${n} switches`);
 
@@ -41,22 +41,30 @@ export function LabSet({ set, labs, ready, isOn, needs, flip, was, toast, row }:
       if (!done.length) { if (not) toast(not); return; }
       const all = !not && done.length === can.length;
       toast([`${set.name}: ${all ? "all" : countOf(done.length)} ${to ? "on" : "off"}.`, not].filter(Boolean).join(" "), { label: "Undo", run: () => flip(done, (l) => before.get(l.id) ?? null, (undone, stuck) => {
-        if (stuck.length) toast(`${countOf(stuck.length)} could not be changed back. Look in Settings › Labs.`);
+        if (stuck.length) toast(`${countOf(stuck.length)} could not be changed back. Look in Settings › Advanced › Labs.`);
         else if (undone.length) toast("Your switches are as you had them.");
       }) });
     });
     if (started) setBusy(to ? "on" : "off");
   };
+  // One button: it turns on what is off, and only a set that is all on offers the way back there. It stays in place while a job runs,
+  // so the keyboard keeps it. A set that is partly on is turned off from inside.
+  const to = busy ? busy === "on" : off.length > 0 || can.length === 0;
+  const all = to ? "Turn on all" : "Turn off all";
+  const listId = `${labSetId(set.id)}-switches`;
   return (
     <>
-      <Setting id={labSetId(set.id)} title={<span class="lab-set-t"><Icon name={set.icon} size={16} />{set.name}</span>} what={set.gives}
-        sub={<><span class="num" role="status">{ready ? `${on.length} of ${labs.length} on.` : ""}</span>{away.length > 0 && ` Some need ${away.join(" and ")}, which ${away.length === 1 ? "is" : "are"} not available here.`}</>}
-        control={<span class="lab-set-acts">
-          {/* The two stay in one place each while a job runs, so the keyboard keeps its button. */}
-          {(off.length > 0 || busy === "on" || can.length === 0) && <Button size="sm" label={`Turn on all in ${set.name}`} busy={busy === "on"} disabled={!ready || !can.length || busy === "off"} onClick={() => turn(true)}>Turn on all</Button>}
-          {(on.length > 0 || busy === "off") && <Button size="sm" label={`Turn off all in ${set.name}`} busy={busy === "off"} disabled={!ready || busy === "on"} onClick={() => turn(false)}>Turn off all</Button>}
-        </span>} />
-      <MoreOptions name={labSetId(set.id)} summary={<>Choose one by one<span class="lab-count num">{countOf(labs.length)}</span></>} open={open}>{labs.map((l) => row(l))}</MoreOptions>
+      <Setting id={labSetId(set.id)} what={set.gives}
+        title={<span class="lab-set-h">
+          <button type="button" class="lab-set-t" aria-expanded={open} aria-controls={open ? listId : undefined} title={open ? "Hide the switches" : "Show the switches"} onClick={() => setOpen(!open)}><Icon name={set.icon} size={16} />{set.name}</button>
+          <span class="lab-count num" role="status">{ready ? `${on.length} of ${labs.length} on` : ""}</span>
+        </span>}
+        sub={away.length > 0 ? `Some need ${away.join(" and ")}, which ${away.length === 1 ? "is" : "are"} not available here.` : undefined}
+        control={<Button size="sm" label={`${all} in ${set.name}`} busy={!!busy} disabled={!ready || !can.length} onClick={() => turn(to)}>{all}</Button>} />
+      {open && <div class="lab-rows" id={listId}>
+        {labs.map((l) => row(l))}
+        {to && on.length > 0 && <div class="lab-set-off"><Button size="sm" kind="ghost" label={`Turn off all in ${set.name}`} disabled={!ready || !!busy} onClick={() => turn(false)}>Turn off all</Button></div>}
+      </div>}
     </>
   );
 }

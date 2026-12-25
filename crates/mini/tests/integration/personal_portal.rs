@@ -262,7 +262,7 @@ fn host_keeps_one_hidden_personal_account_across_restarts() {
     let mut host = serve(profile.path(), &stdout);
 
     let orgs = personal_orgs(profile.path(), &mut host);
-    assert_eq!(orgs.len(), 1, "one organization: {orgs:?}");
+    assert_eq!(orgs.len(), 1, "one organisation: {orgs:?}");
     assert_eq!(orgs[0]["name"], "Personal");
     let org = orgs[0]["id"].clone();
 
@@ -277,8 +277,8 @@ fn host_keeps_one_hidden_personal_account_across_restarts() {
     host.0.wait().unwrap();
     let mut host = serve(profile.path(), &stdout);
     let orgs = personal_orgs(profile.path(), &mut host);
-    assert_eq!(orgs.len(), 1, "no second organization after a restart: {orgs:?}");
-    assert_eq!(orgs[0]["id"], org, "the same organization after a restart");
+    assert_eq!(orgs.len(), 1, "no second organisation after a restart: {orgs:?}");
+    assert_eq!(orgs[0]["id"], org, "the same organisation after a restart");
 }
 
 #[test]

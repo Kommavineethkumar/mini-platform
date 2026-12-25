@@ -10,7 +10,7 @@
 // (the same pictures every full-window overlay uses); another room shows the one from when the desk last saw it, or a
 // labelled card (app, tab, site). Apps drawn inside Mini's own page have no picture and always show the card.
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { AppIcon, Icon, reducedMotion, useOverlayHold } from "@mini/kit";
+import { AppIcon, Icon, reducedMotion, useOverlayHold, useExit } from "@mini/kit";
 import { api } from "../api/client";
 import { CORE } from "../state/layout";
 import { labZoomOut } from "../state/labs";
@@ -57,7 +57,7 @@ function gridCols(grid: HTMLElement | null): number {
   if (!grid) return 1;
   const cards = [...grid.querySelectorAll<HTMLElement>(".zd-card")];
   if (cards.length < 2) return 1;
-  const top = cards[0]!.offsetTop;
+  const top = cards[0].offsetTop;
   const n = cards.findIndex((c) => c.offsetTop !== top);
   return n < 0 ? cards.length : Math.max(1, n);
 }
@@ -65,6 +65,7 @@ function gridCols(grid: HTMLElement | null): number {
 function ZoomDesk() {
   useOverlayHold("zoom-desk");
   const root = useRef<HTMLDivElement>(null);
+  useExit(root);
   const world = useRef<HTMLDivElement>(null);
   const grid = useRef<HTMLDivElement>(null);
   const returnTo = useRef<HTMLElement | null>(typeof document !== "undefined" ? (document.activeElement as HTMLElement | null) : null);
@@ -151,7 +152,7 @@ function ZoomDesk() {
       // Keep the keyboard on the desk while it covers the window.
       const all = [...root.current.querySelectorAll<HTMLElement>('button:not([disabled]), [tabindex="0"]')];
       if (!all.length) return;
-      const first = all[0]!; const last = all[all.length - 1]!;
+      const first = all[0]; const last = all[all.length - 1];
       if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
       else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
     }

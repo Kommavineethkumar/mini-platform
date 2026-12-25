@@ -1,4 +1,4 @@
-// Save what's on this page (Labs, `labsCollect`): the list over the page area. Documents are rows, pictures a grid in their own shapes; what was
+// Save what's on this page (`labsCollect`): the list over the page area. Documents are rows, pictures a grid in their own shapes; what was
 // there last time is folded away, so coming back shows what is new. The same rows then say how each file fares.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Badge, BusyButton, Button, Checkbox, EmptyPanel, Field, Icon, IconButton, ProgressLine } from "@mini/kit";

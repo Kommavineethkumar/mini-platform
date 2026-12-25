@@ -4,9 +4,11 @@ import type { KinLink } from "@mini/types";
 import { fallbackIcon, validIcon } from "./icon";
 import { accentHex } from "./pinAccent";
 import { readRepeat, type SnoozeRepeat } from "@mini/types/snoozeRepeat";
+import { defaultLatest, mayWait, OPEN_ENDED_MS } from "./snoozeChange";
 import { SNOOZE_PRESETS, isPreset, snoozeTime, validSnoozeUntil, type SnoozePreset } from "./snooze";
 import { getSingleReplace, MAX_TAB_NAME, tabName, tabSummary, type TabAction } from "./tabs";
 import type { Group, Tab, TabsState } from "./types";
+import { backWords } from "./groupFrom";
 import { engineActions, shortName, type EngineMenuCtx } from "../engines/model";
 import { hostOf, isWebUrl, pageTitle } from "./url";
 import { MAX_GROUP_NAME, suggestGroupName } from "./groupName";
@@ -15,8 +17,9 @@ import { COPY_LINKS_GROUP, COPY_LINKS_WINDOW, copyLinkFlags, copyRowsOf, linksOf
 import { UNDO_PLACE, atPlace, canAddPlace, canRestorePlace, canTakeBackPlace, hasSpot, isAway, isMoved, morePlaceNames, morePlaces, placeName, type Spot } from "./place";
 import { ASKING_BADGE } from "./askPulse";
 import { foundLinkOf } from "./kinFound";
-import { closedToday, isTabId, type ClosedTab } from "./closed";
+import { closedToday, isClosedId, isTabId, type ClosedTab } from "./closed";
 import { openedByLinkOf } from "./kinOpened";
+import { CHANGED, isUpdateId, updateTitle, updateWhat, type PageUpdate, type PlacedUpdates } from "./pageUpdates";
 
 export interface SidebarAction { id: string; label: string; destructive?: boolean }
 
@@ -43,6 +46,8 @@ export const ADD_PLACE = "addPlace";
 
 /** Snooze: the Browser's own picker (never published: the shell has its own), the end of a repeat, and the Undo of the last snooze. */
 export const SNOOZE_PICK = "snooze:pick";
+/** Until the page changes, for a month at most: the one-press choice. A row lists it when Mini may look at its page by itself. */
+export const SNOOZE_CHANGE = "snooze:change";
 export const SNOOZE_STOP = "snooze:stop";
 export const SNOOZE_UNDO = "snooze:undo";
 
@@ -64,7 +69,10 @@ export function fitActions(out: SidebarAction[], max = MAX_ACTIONS): SidebarActi
 }
 export interface SidebarEntry {
   id: string;
-  kind: "tab";
+  /** `item`: a watched page that changed and has no open tab (`updateEntries`). */
+  kind: "tab" | "item";
+  /** The row holds words of a page: Mini hides them while it is locked or Presenting. */
+  private?: boolean;
   title: string;
   subtitle?: string;
   badge?: string;
@@ -83,7 +91,9 @@ export interface SidebarEntry {
   lastActiveAt?: number;
   snoozedUntil?: number;
   snoozeRepeat?: SnoozeRepeat;
-  state?: { active?: boolean; loading?: boolean; audible?: boolean; sharing?: boolean; agent?: boolean; badge?: string };
+  /** The page comes back when it changes; `latest`: at `snoozedUntil` at the latest, by the person's own choice. */
+  snoozeChange?: { latest: boolean };
+  state?: { active?: boolean; loading?: boolean; audible?: boolean; sharing?: boolean; agent?: boolean; unread?: boolean; badge?: string };
   thumbnail?: string;
   /** The page's colour as #rrggbb, pinned web tabs only; the shell draws it on the selected pinned tile. */
   accent?: string;
@@ -136,6 +146,8 @@ export interface EntryEnv {
   mute?: Readonly<Record<string, TabMuteStatus>>;
   /** Compare pages (Labs) is on: ordinary web tabs offer to be compared. */
   compare?: boolean;
+  /** Open links together (Labs) is on: the tabs of a group whose links came from another app offer the way back. */
+  openLinks?: boolean;
   /** How many tabs this Browser view closed that "Reopen closed tabs" would bring back (0 when the Lab is off). */
   closedCount?: number;
   /** Whether a tab's site is muted (siteMute.ts): undefined for a tab with no site to mute, so its menu has no such row. */
@@ -146,6 +158,8 @@ export interface EntryEnv {
   closeGroups?: ReadonlySet<string>;
   /** The groups that have something to share with the team, each with what its row says. */
   shareGroups?: ReadonlyMap<string, string>;
+  /** Tabs whose page changed since the person last looked (core/pageUpdates.ts `placeUpdates`). */
+  changed?: Pick<ReadonlyMap<string, unknown>, "has">;
   /** The group whose tabs this view closed last (2 or more of them, see `closedGroups`): a normal tab's menu offers to reopen it. */
   reopenGroup?: ReopenGroupOffer | null;
 }
@@ -204,10 +218,17 @@ export const UNGROUP_ACTION = "ungroup";
  */
 export const COMPARE_ACTION = "comparePages";
 /**
+ * Open links together (Labs): "Back to Trip plan" on each ordinary tab of a group whose links came from another app
+ * (core/groupFrom.ts). Mini shows it in the group's header menu and in the tab's own.
+ */
+export const GROUP_BACK_ACTION = "groupBack";
+/**
  * "Share group with the team…" or "Share 2 more with the team…" in a group's header menu (../teamGroups.ts): it opens the dialog that lists
  * what would be shared. The shell keeps it out of a tab's own menu, as it does "Ungroup".
  */
 export const SHARE_GROUP_ACTION = "shareGroup";
+/** "Open at a set time…" in a group's header menu (../pageSets.ts): it opens the dialog that asks for the time. The shell keeps it out of a tab's own menu. */
+export const PAGE_SET_ACTION = "pageSet";
 /** The tab-menu rows that save the tab's group, or every tab, into a new bookmarks folder (apps/browser/src/sidebar.ts `bookmarkOpenTabs`). */
 export const BOOKMARK_TABS_GROUP = "bookmarkTabs:group";
 export const BOOKMARK_TABS_WINDOW = "bookmarkTabs:window";
@@ -224,7 +245,7 @@ const muteVerb = (muted: boolean) => (muted ? "mute" : "unmute");
 const muteNote = (m: TabMuteStatus) => (m.state === "pending" ? (m.muted ? "Muting…" : "Unmuting…") : `Couldn't ${muteVerb(m.muted)}`);
 
 /** Menu the sidebar shows for a tab (context menu). */
-export function tabActions(t: Tab, s: TabsState, eng?: EngineMenuCtx, inspect = false, mute?: TabMuteStatus, closedCount = 0, siteMute?: boolean, tidyReady = false, withRename = false, copy?: CopyLinkRows, closeGroup = false, reopenGroup?: SidebarAction, media?: "playing" | "paused", compare = false, shareGroup?: string): SidebarAction[] {
+export function tabActions(t: Tab, s: TabsState, eng?: EngineMenuCtx, inspect = false, mute?: TabMuteStatus, closedCount = 0, siteMute?: boolean, tidyReady = false, withRename = false, copy?: CopyLinkRows, closeGroup = false, reopenGroup?: SidebarAction, media?: "playing" | "paused", compare = false, shareGroup?: string, back = false): SidebarAction[] {
   const out: SidebarAction[] = [];
   if (t.agent && t.control !== "person") out.push({ id: "pause", label: "Pause agent" });
   if (t.agent) out.push(t.control === "person" ? { id: "resume", label: t.paused ? "Resume agent" : "Hand back to agent" } : { id: "takeover", label: "Take over this tab" });
@@ -237,11 +258,13 @@ export function tabActions(t: Tab, s: TabsState, eng?: EngineMenuCtx, inspect = 
   if (withRename && !t.private && !t.agent) {
     out.push({ id: RENAME_ACTION, label: "Rename tab…" });
     if (t.name) out.push({ id: RENAME_RESET_ACTION, label: "Reset name" });
-    if (t.group && s.groups.some((g) => g.id === t.group)) {
+    const group = t.group ? s.groups.find((g) => g.id === t.group) : undefined;
+    if (group) {
+      if (back && group.from) out.push({ id: GROUP_BACK_ACTION, label: backWords(group.from) });
       out.push({ id: RENAME_GROUP_ACTION, label: "Rename group…" });
       out.push({ id: UNGROUP_ACTION, label: "Ungroup" });
       if (shareGroup) out.push({ id: SHARE_GROUP_ACTION, label: shareGroup });
-      if (isWebUrl(t.url)) out.push({ id: READ_GROUP_LATER_ACTION, label: "Read this group later" });
+      if (isWebUrl(t.url)) out.push({ id: READ_GROUP_LATER_ACTION, label: "Read this group later" }, { id: PAGE_SET_ACTION, label: "Open at a set time…" });
     }
   }
   if (away) out.push({ id: "rehome", label: "Pin this page instead" });
@@ -255,7 +278,10 @@ export function tabActions(t: Tab, s: TabsState, eng?: EngineMenuCtx, inspect = 
     out.push(p.moved ? { id: `${MORE_PLACE_MOVED}${p.id}`, label: `Forget the moved place ${name}` } : { id: `${MORE_PLACE_OPEN}${p.id}`, label: `Back to ${name}` });
   }
   if (t.snoozedUntil) out.push({ id: "unsnooze", label: "Bring back now" });
-  else for (const p of SNOOZE_PRESETS) out.push({ id: `snooze:${p.id}`, label: `Snooze until ${p.label.toLowerCase()}` });
+  else {
+    for (const p of SNOOZE_PRESETS) out.push({ id: `snooze:${p.id}`, label: `Snooze until ${p.label.toLowerCase()}` });
+    if (mayWait(t)) out.push({ id: SNOOZE_CHANGE, label: "Snooze until it changes" });
+  }
   if (t.snoozeRepeat) out.push({ id: SNOOZE_STOP, label: "Stop repeating" });
   if (!t.private) {
     if (isWebUrl(t.url)) out.push({ id: READ_LATER_ACTION, label: "Read later" });
@@ -347,7 +373,7 @@ export function tabToEntry(t: Tab, s: TabsState, index: number, env: EntryEnv, i
     order: index,
     openedAt: t.openedAt ?? t.lastActive,
     lastActiveAt: t.lastActive,
-    actions: tabActions(t, s, env.engines, !!env.inspect?.(t.id), env.mute?.[t.id], env.closedCount, env.siteMuted?.(t), env.tidyReady === true, true, copy, offersCloseGroup(t, env.closeGroups), reopenGroupRow(env.reopenGroup), env.media?.[t.id], offersCompare(t, env.compare), t.group ? env.shareGroups?.get(t.group) : undefined),
+    actions: tabActions(t, s, env.engines, !!env.inspect?.(t.id), env.mute?.[t.id], env.closedCount, env.siteMuted?.(t), env.tidyReady === true, true, copy, offersCloseGroup(t, env.closeGroups), reopenGroupRow(env.reopenGroup), env.media?.[t.id], offersCompare(t, env.compare), t.group ? env.shareGroups?.get(t.group) : undefined, env.openLinks === true),
   };
   const mute = env.mute?.[t.id];
   const owner = env.owners?.[t.id];
@@ -394,6 +420,7 @@ export function tabToEntry(t: Tab, s: TabsState, index: number, env: EntryEnv, i
   if (t.pinned) e.pinned = true;
   if (t.snoozedUntil) e.snoozedUntil = t.snoozedUntil;
   if (t.snoozeRepeat) e.snoozeRepeat = t.snoozeRepeat;
+  if (t.snoozedUntil && t.snoozeChange) e.snoozeChange = { latest: t.snoozeChange.latest };
   const state: NonNullable<SidebarEntry["state"]> = {};
   if (env.activeId === t.id && !t.snoozedUntil) state.active = true;
   if (owner?.loading ?? env.loading?.has(t.id)) state.loading = true;
@@ -409,7 +436,20 @@ export function tabToEntry(t: Tab, s: TabsState, index: number, env: EntryEnv, i
     e.subtitle = cut(e.subtitle ? `${asking} · ${e.subtitle}` : asking, 200);
   }
   if (Object.keys(state).length) e.state = state;
-  return e;
+  return withChanged(e, !!env.changed?.has(t.id) && !t.private && !t.agent && !t.snoozedUntil);
+}
+
+/**
+ * A tab's row with, or without, the mark that its page changed since the person looked. The row says only that: a tab's row is not a
+ * private one, so what changed, which is the page's own words, is not on it. A waiting question keeps its place as the first words.
+ */
+function withChanged(e: SidebarEntry, on: boolean): SidebarEntry {
+  if (!!e.state?.unread === on) return e;
+  const { unread: _u, ...state } = e.state ?? {};
+  const { subtitle, state: _s, ...rest } = e;
+  if (on) return { ...rest, state: { ...state, unread: true }, subtitle: state.badge === ASKING_BADGE || !subtitle ? subtitle ?? CHANGED : cut(`${CHANGED} · ${subtitle}`, 200) };
+  const said = subtitle === CHANGED ? "" : subtitle?.startsWith(`${CHANGED} · `) ? subtitle.slice(CHANGED.length + 3) : subtitle;
+  return { ...rest, ...(said ? { subtitle: said } : {}), ...(Object.keys(state).length ? { state } : {}) };
 }
 
 /** Cache built entries and serialized bodies per Tab object when all entry inputs are unchanged. */
@@ -442,12 +482,14 @@ interface CachedTabEntry {
   closeGroup: boolean;
   shareGroup: string | undefined;
   compare: boolean;
+  openLinks: boolean;
   /** The "Reopen group" row's id and label as one string ("" for none), so an equal offer keeps the entry. */
   reopenGroup: string;
   copyAll: boolean;
   copyGroup: boolean;
   siteMute: boolean | undefined;
   media: "playing" | "paused" | undefined;
+  changed: boolean;
   entry: SidebarEntry;
   thumb: string | undefined;
   withThumb: SidebarEntry | undefined;
@@ -479,9 +521,11 @@ interface HoistedEnv {
   readonly closeGroups: EntryEnv["closeGroups"];
   readonly shareGroups: EntryEnv["shareGroups"];
   readonly compare: boolean;
+  readonly openLinks: boolean;
   readonly reopenGroup: string;
   readonly copy: CopyLinkFlags;
   readonly siteMuted: EntryEnv["siteMuted"];
+  readonly changed: EntryEnv["changed"];
   readonly media: EntryEnv["media"];
 }
 
@@ -512,10 +556,12 @@ function hoistEnv(s: TabsState, env: EntryEnv): HoistedEnv {
     closeGroups: env.closeGroups,
     shareGroups: env.shareGroups,
     compare: env.compare === true,
+    openLinks: env.openLinks === true,
     reopenGroup: reopenGroupKey(env.reopenGroup),
     copy: copyLinkFlags(s),
     siteMuted: env.siteMuted,
     media: env.media,
+    changed: env.changed,
   };
 }
 
@@ -547,9 +593,12 @@ function cachedTabToEntry(t: Tab, s: TabsState, index: number, h: HoistedEnv, ix
   const closeGroup = offersCloseGroup(t, h.closeGroups);
   const shareGroup = t.group ? h.shareGroups?.get(t.group) : undefined;
   const reopenGroup = t.private ? "" : h.reopenGroup;
-  const copyRows = copyRowsOf(t, h.copy);
+  const copyAllowed = !t.private && !t.agent;
+  const copyAll = copyAllowed && h.copy.all;
+  const copyGroup = copyAllowed && !!t.group && h.copy.groups.has(t.group);
   const siteMute = h.siteMuted ? h.siteMuted(t) : undefined;
   const media = h.media ? h.media[tid] : undefined;
+  const changed = h.changed ? h.changed.has(tid) : false;
 
   let icon: string | undefined;
   let sameIcon = false;
@@ -594,23 +643,26 @@ function cachedTabToEntry(t: Tab, s: TabsState, index: number, h: HoistedEnv, ix
     prev.closeGroup === closeGroup &&
     prev.shareGroup === shareGroup &&
     prev.compare === h.compare &&
+    prev.openLinks === h.openLinks &&
     prev.reopenGroup === reopenGroup &&
-    prev.copyAll === copyRows.all &&
-    prev.copyGroup === copyRows.group &&
+    prev.copyAll === copyAll &&
+    prev.copyGroup === copyGroup &&
     prev.siteMute === siteMute &&
-    prev.media === media
+    prev.media === media &&
+    prev.changed === changed
   ) {
     prev.iconsRef = h.icons;
     return prev.entry;
   }
 
+  const copyRows: CopyLinkRows = { all: copyAll, group: copyGroup };
   const entry = tabToEntry(t, s, index, h.env, needTabMap ? { tabs: tabMap, groups: ix.groups } : ix, copyRows);
   tabEntryCache.set(t, {
     index, active, isStateActive, loading, audible, sharing, asking, mute, ownerInstance, ownerEngine,
     group: g, groupsRef: h.groupsRef, parent, openerPrivate: opener?.private,
     originalId: original?.id, originalPrivate: original?.private,
     iconsRef: h.icons, icon, enginesList: h.enginesList, enginesCurrent: h.enginesCurrent, enginesRules: h.enginesRules, effectiveEngine,
-    inspect, reopenAll, tidyReady, closeGroup, shareGroup, compare: h.compare, reopenGroup, copyAll: copyRows.all, copyGroup: copyRows.group, siteMute, media, entry, thumb: undefined, withThumb: undefined,
+    inspect, reopenAll, tidyReady, closeGroup, shareGroup, compare: h.compare, openLinks: h.openLinks, reopenGroup, copyAll, copyGroup, siteMute, media, changed, entry, thumb: undefined, withThumb: undefined,
   });
   return entry;
 }
@@ -1029,6 +1081,73 @@ export function closedEntries(list: readonly ClosedTab[], env: { now: number; ic
   });
 }
 
+/** The sidebar id of a watched page's row is `update:<watch id>`. */
+const UPDATE_PREFIX = "update:";
+/** The row that stands for the updates past the ones shown: it opens "Page updates", which lists them all. */
+export const MORE_UPDATES_ID = "updates:more";
+/** "Mark as seen" in the menu of a watched page's row. */
+export const UPDATE_SEEN_ACTION = "updateSeen";
+/** What Mini lists the rows under, in the layouts that have a heading for them. */
+const UPDATES_GROUP = { id: "updates", title: "Page updates" };
+/** At most this many rows. */
+export const UPDATE_ROWS_MAX = 3;
+
+/** The watch a sidebar id stands for: its id, `null` for the row of all of them, undefined for any other row. */
+export function updateOfRow(id: unknown): string | null | undefined {
+  if (id === MORE_UPDATES_ID) return null;
+  if (typeof id !== "string" || !id.startsWith(UPDATE_PREFIX)) return undefined;
+  const own = id.slice(UPDATE_PREFIX.length);
+  return isUpdateId(own) ? own : undefined;
+}
+
+/**
+ * The rows of watched pages that changed and that no open tab shows (`placeUpdates().others`, newest first): the page's name and what
+ * is new. At most `UPDATE_ROWS_MAX` rows; past that the last one counts the others. Nothing new, no row. Each is private, and says
+ * no address, so all that a locked or shared screen shows is that there is something.
+ */
+export function updateEntries(others: readonly PageUpdate[], env: { icons?: Readonly<Record<string, string>>; room?: number } = {}): SidebarEntry[] {
+  const max = Math.min(UPDATE_ROWS_MAX, Math.max(0, env.room ?? UPDATE_ROWS_MAX));
+  const rows = others.length > max ? others.slice(0, Math.max(0, max - 1)) : others;
+  const out = rows.map((u, order): SidebarEntry => {
+    const host = hostOf(u.url);
+    const real = host ? env.icons?.[host] : undefined;
+    return {
+      id: `${UPDATE_PREFIX}${u.id}`, kind: "item", private: true, title: updateTitle(u), subtitle: updateWhat(u),
+      icon: validIcon(real) ? real : fallbackIcon(u.url, { title: u.title }),
+      group: UPDATES_GROUP, openedAt: u.at, lastActiveAt: u.at, order, state: { unread: true },
+      actions: [{ id: UPDATE_SEEN_ACTION, label: "Mark as seen" }],
+    };
+  });
+  const left = others.length - rows.length;
+  if (left > 0 && max > 0) {
+    const at = others[rows.length]?.at;
+    out.push({
+      id: MORE_UPDATES_ID, kind: "item", private: true, title: `${left} more ${left === 1 ? "update" : "updates"}`, group: UPDATES_GROUP, order: rows.length,
+      ...(at === undefined ? {} : { openedAt: at, lastActiveAt: at }), state: { unread: true },
+      actions: [{ id: UPDATE_SEEN_ACTION, label: "Mark all as seen" }],
+    });
+  }
+  return out;
+}
+
+/**
+ * What to send so that the rows the host holds say what changed, for when no Browser view is open to publish them (the page watcher
+ * runs in the worker). Only the marks and the rows of watched pages are touched; everything else stays as the view last sent it.
+ */
+export function updatePublish(held: readonly SidebarEntry[], placed: PlacedUpdates, icons?: Readonly<Record<string, string>>): { upsert: SidebarEntry[]; remove: string[] } {
+  const tabs = held.filter((e) => e.kind === "tab" && !isClosedId(e.id));
+  const old = new Map(held.filter((e) => updateOfRow(e.id) !== undefined).map((e) => [e.id, e]));
+  const rows = updateEntries(placed.others, { icons, room: MAX_ENTRIES - (held.length - old.size) });
+  const now = new Set(rows.map((e) => e.id));
+  return {
+    upsert: [
+      ...tabs.flatMap((e) => { const next = withChanged(e, placed.tabs.has(e.id) && !e.state?.agent && !e.snoozedUntil); return next === e ? [] : [next]; }),
+      ...rows,
+    ],
+    remove: [...old.keys()].filter((id) => !now.has(id)),
+  };
+}
+
 /** Compare image strings separately so each refresh avoids copying them into every row's JSON. */
 export interface SentEntry { body: string; thumb?: string; icon?: string; badge?: string }
 export type SentEntries = ReadonlyMap<string, SentEntry>;
@@ -1130,6 +1249,8 @@ export type Effect =
   | { kind: "closeGroup"; id: string; groupId: string }
   /** Ask what of a group the team should see (../teamGroups.ts). */
   | { kind: "shareGroup"; id: string; groupId: string }
+  /** Ask when the pages of a group should open by themselves (../pageSets.ts). */
+  | { kind: "pageSet"; id: string; groupId: string }
   /** A group was taken apart (`ungroup`): its tabs stay open. Only the words for the toast. */
   | { kind: "ungrouped"; id: string; name: string; count: number }
   /** Bring back the tabs of one closed group (`reopenSessionGroup`); the view reads the ring when it performs. */
@@ -1191,12 +1312,15 @@ export function planCommand(s: TabsState, name: string, args: unknown, env: Plan
     }
     case "sidebar.snooze": {
       const t = findTab(s, str(a.id, "id"));
-      const until = validSnoozeUntil(a.until, env.now);
+      const change = a.change === true;
+      // Until the page changes, with no latest day: a year on, so that no page is away for good.
+      const until = change && a.until == null ? env.now + OPEN_ENDED_MS : validSnoozeUntil(a.until, env.now);
       if (until == null) throw new CommandError("invalid_input", "until must be a time in the future (milliseconds), within a year.");
       const repeat = a.repeat === undefined || a.repeat === null ? a.repeat : readRepeat(a.repeat);
       if (repeat === null && a.repeat !== null) throw new CommandError("invalid_input", "repeat must be a time and the days it comes back on.");
       if (repeat && (t.private || t.agent)) throw new CommandError("conflict", "Only your own tabs that are not private can come back again and again.");
-      return snoozePlan(t, until, env, a.quiet === true, repeat);
+      if (change && repeat) throw new CommandError("invalid_input", "A page comes back when it changes or on a repeat, not both.");
+      return snoozePlan(t, until, env, a.quiet === true, repeat, change ? { latest: a.until != null } : undefined);
     }
     case "sidebar.move": {
       const t = findTab(s, str(a.id, "id"));
@@ -1346,9 +1470,10 @@ function morePlacePlan(t: Tab, action: string, env: PlanEnv): Plan {
 }
 
 /** `quiet`: the shell snoozes several picked tabs at once and says so itself, so this one raises no notice of its own. */
-function snoozePlan(t: Tab, until: number, env: PlanEnv, quiet = false, repeat?: SnoozeRepeat | null): Plan {
+function snoozePlan(t: Tab, until: number, env: PlanEnv, quiet = false, repeat?: SnoozeRepeat | null, change?: { latest: boolean }): Plan {
   if (t.agent && t.control !== "person") throw new CommandError("conflict", "The agent is using this tab. Take over first, or snooze it later.");
-  return { actions: [{ type: "snooze", id: t.id, until, now: env.now, ...(repeat !== undefined ? { repeat } : {}) }], effects: [{ kind: "snoozed", id: t.id, until, ...(quiet ? { quiet: true as const } : {}) }] };
+  if (change && !mayWait(t)) throw new CommandError("conflict", t.private ? "Mini never looks at the pages of private tabs by itself. Snooze it to a time instead." : "Only a page on the web can come back when it changes. Snooze this tab to a time instead.");
+  return { actions: [{ type: "snooze", id: t.id, until, now: env.now, ...(repeat !== undefined ? { repeat } : {}), ...(change ? { change } : {}) }], effects: [{ kind: "snoozed", id: t.id, until, ...(quiet ? { quiet: true as const } : {}) }] };
 }
 
 /**
@@ -1395,6 +1520,7 @@ export function planAction(s: TabsState, t: Tab, action: string, env: PlanEnv, a
   if (action.startsWith(KIN_RECLOSE_ACTION)) return kinReclosePlan(t, action.slice(KIN_RECLOSE_ACTION.length));
   if (action === SNOOZE_PICK) return { actions: [], effects: [{ kind: "askSnooze", id: t.id }] };
   if (action === SNOOZE_STOP) return t.snoozeRepeat ? { actions: [{ type: "stopRepeat", id: t.id }], effects: [{ kind: "stoppedRepeat", id: t.id }] } : { actions: [], effects: [] };
+  if (action === SNOOZE_CHANGE) return snoozePlan(t, defaultLatest(env.now), env, false, undefined, { latest: true });
   if (action.startsWith("snooze:")) {
     const p = action.slice(7);
     if (!isPreset(p)) throw new CommandError("invalid_input", `Unknown snooze time ${p}.`);
@@ -1493,6 +1619,11 @@ export function planAction(s: TabsState, t: Tab, action: string, env: PlanEnv, a
       if (t.agent) throw new CommandError("conflict", "The agent's tabs are not in a group of yours.");
       if (!t.group) throw new CommandError("conflict", "Put this tab in a group first.");
       return { actions: [], effects: [{ kind: "readGroupLater", id: t.id, groupId: t.group }] };
+    case PAGE_SET_ACTION:
+      if (t.private) throw new CommandError("conflict", "Private tabs can't open by themselves: Mini keeps nothing of them.");
+      if (t.agent) throw new CommandError("conflict", "The agent's tabs are not in a group of yours.");
+      if (!t.group) throw new CommandError("conflict", "Put this tab in a group first.");
+      return { actions: [], effects: [{ kind: "activate", id: t.id }, { kind: "pageSet", id: t.id, groupId: t.group }] };
     case COPY_LINKS_GROUP: case COPY_LINKS_WINDOW: {
       if (t.private) throw new CommandError("conflict", "Private tabs can't copy other tabs' links.");
       if (t.agent) throw new CommandError("conflict", "Agent tabs can't copy other tabs' links.");

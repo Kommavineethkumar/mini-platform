@@ -24,8 +24,7 @@ import { ready as init, mini } from "../mini";
 import { capturePageActionSource } from "../integrations";
 import { boot, dispatch, uid } from "../state";
 
-// biome-ignore lint/suspicious/noExplicitAny: a band command's input and answer are whatever that command takes
-const handlers = new Map<string, (input: any) => any>();
+const handlers = new Map<string, (input: unknown) => unknown>();
 const commands: Array<(c: { name: string }) => void> = [];
 let root: HTMLElement;
 const restore: Array<{ mockRestore(): void }> = [];

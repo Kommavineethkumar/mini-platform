@@ -90,7 +90,7 @@ export function Agents(props: PageProps) {
         </>}
         <Setting id="connect-agent-tools" title="What it can use once you connect it"
           sub={catalog.loading && !catalog.data ? "Reading the actions you can call here…" : `${tools.core.length} core tools, and ${tools.actions.length === 1 ? "1 tool" : `${tools.actions.length} tools`} for the actions you may call here.`}
-          help="Until you connect it, it gets the core tools only. Your rules, Ask/Full/Read mode and your organisation's policy still decide each call." />
+          help="Until you connect it, it gets the core tools only. Your rules, what the agent may do on its own and your organisation's policy still decide each call." />
         <div style={{ padding: "0 0 var(--sp-35)" }} data-testid="connect-tools">
           <details>
             <summary>Show the tool list</summary>

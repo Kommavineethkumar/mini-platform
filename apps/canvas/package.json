@@ -12,6 +12,7 @@
   },
   "dependencies": {
     "@mini/boardkit": "workspace:*",
+    "@mini/bring": "workspace:*",
     "@mini/deck": "workspace:*",
     "@mini/kit": "workspace:*",
     "@mini/sdk": "workspace:*",

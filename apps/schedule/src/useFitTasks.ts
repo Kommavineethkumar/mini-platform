@@ -12,7 +12,7 @@ import { write, type BlockRoom, type Change, type Written } from "./fitWrites";
 import { spacedTimes, takesTimeOf } from "./freeTime";
 import { MINUTE, dayKey, daysBetween, expandEvents, startOfDay, type Occurrence, type Person, type Span, type Stored } from "./model";
 import { QUICK, endWith, fitTogether } from "./quickThings";
-import { SLIPPED_DAYS, blocksOf, fitBlock, freeable, keeping, leftOf, refOf, setAside, slippedBlocks, sortTasks, titleOf, whenSaid, withoutTime, type PlanTask, type TaskBlock } from "./taskBlocks";
+import { SLIPPED_DAYS, blocksOf, fitBlock, freeable, isEarlier, keeping, leftOf, refOf, setAside, slippedBlocks, sortTasks, titleOf, whenSaid, withoutTime, type PlanTask, type TaskBlock } from "./taskBlocks";
 import { askedOf, type Replies } from "./RepliesView";
 import { isOut } from "./replies";
 import { useBoardTasks, type BoardState } from "./useBoardTasks";
@@ -56,6 +56,8 @@ export interface FitArgs {
   othersSeeBusy: boolean;
   stored: Stored[];
   allMine: boolean;
+  /** The dated to-dos of Notes that the calendar shows ("To-dos from your notes", Labs); null when it shows none of Notes. */
+  todosShown?: readonly PlanTask[] | null;
   /** What takes their time in other workspaces, as it is now (Labs, otherPlaces.ts): no task is put there. */
   alsoTaken?: () => readonly Span[];
   me: Person;
@@ -103,7 +105,7 @@ export interface Fit {
   left: (block: TaskBlock) => PlanTask[];
   freeable: TaskBlock[];
   /** Tasks due in the week shown with no time ahead. */
-  noTime: number;
+  noTime: { count: number; /** Some of them were due before it. */ earlier: boolean; /** Notes was not asked, so it says "Board tasks". */ board: boolean };
   aside: (taskId: string) => Span[];
   ticked: (taskId: string) => boolean;
   tick: (taskId: string, on: boolean) => void;
@@ -186,16 +188,19 @@ export function useFitTasks(a: FitArgs): Fit {
   const left = (b: TaskBlock): PlanTask[] => leftOf(b, blocks, tasks, now).flatMap((t) => known.get(t.key) ?? []);
   const only = asked?.day ?? null;
 
+  // A task whose block slipped is at the top of the panel, with what can be done about it: once is enough.
+  const above = useMemo(() => new Set(slipped.flatMap((b) => left(b).map((t) => t.id))), [slipped, blocks, known]);
   const { first, others } = useMemo(() => {
     if (!asked) {
-      // A task whose block slipped is at the top of the panel, with what can be done about it: once is enough.
-      const above = new Set(slipped.flatMap((b) => left(b).map((t) => t.id)));
       return sortTasks(tasks.filter((t) => !above.has(t.id)), a.week, now);
     }
     // What the other app said stands in for a task the Board did not answer about; what the Board says of a task it knows wins.
     const said = (t: AskedTask): PlanTask => known.get(t.id) ?? { id: t.id, title: t.title, done: false, mine: true };
     return { first: asked.tasks.map(said).filter((t) => !t.done), others: [] };
-  }, [asked, tasks, known, slipped, a.week.start, a.week.end, now]);
+  }, [asked, tasks, known, above, a.week.start, a.week.end, now]);
+  // The line counts what the panel would tick. While Notes has not been asked for the panel, what the calendar shows of it is as good.
+  const todos = notes.state === "ok" ? notes.todos : a.todosShown ?? null;
+  const untimed = useMemo(() => (a.week.end > now ? withoutTime([...board.tasks, ...(todos ?? [])].filter((t) => !above.has(t.id)), blocks, a.week, now) : []), [board.tasks, todos, above, blocks, a.week, now]);
   const listed = useMemo(() => new Map([...first, ...others].map((t) => [t.id, t])), [first, others]);
 
   const aside = (taskId: string): Span[] => setAside(blocks, taskId, now).map((b) => b.value);
@@ -362,7 +367,7 @@ export function useFitTasks(a: FitArgs): Fit {
     if (!ask || a.place === null) return;
     if (!on) {
       setAsk(null);
-      a.onCannot("Fit my tasks is off, so these tasks were not placed. Turn it on in Settings › Labs, then try again.");
+      a.onCannot("Fit my tasks is off, so these tasks were not placed. Turn it on in Settings › Advanced › Labs, then try again.");
       return;
     }
     if (!a.ready || !settled || placeNow.current !== place) return;
@@ -424,7 +429,7 @@ export function useFitTasks(a: FitArgs): Fit {
     tickOff: notes.canTick ? notes.tick : null,
     asked: asked ? { day: asked.day } : null, showAll: () => { setAsked(null); clear(); setChosen(new Map()); },
     first, others, left, slipped: asked ? [] : slipped, freeable: asked ? [] : free,
-    noTime: a.week.end > now ? withoutTime(board.tasks, blocks, a.week, now).length : 0,
+    noTime: { count: untimed.length, earlier: untimed.some((t) => isEarlier(t, a.week)), board: todos === null },
     aside, ticked, tick, length, setLength, proposals, shorts: shorts as Map<string, Short>, find, clear, useNear, leaveOut: (key) => { for (const t of proposals.find((p) => p.key === key)?.of ?? []) tick(t.id, false); }, move, otherTimes,
     clash: (key) => clashes.get(key) ?? null, add, moveOn, drop, free: freeAll, note, writing, ghosts, only,
   };

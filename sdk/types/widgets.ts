@@ -93,7 +93,7 @@ export const DEFAULT_WIDGET_STYLE: Readonly<WidgetStyle> = Object.freeze({ prese
 export function normalizeWidgetStyle(x: unknown): WidgetStyle {
   if (!x || typeof x !== "object" || Array.isArray(x)) return { ...DEFAULT_WIDGET_STYLE };
   const o = x as Record<string, unknown>;
-  const own = (k: string): unknown => (Object.prototype.hasOwnProperty.call(o, k) ? o[k] : undefined);
+  const own = (k: string): unknown => (Object.hasOwn(o, k) ? o[k] : undefined);
   const preset = own("preset"), mode = own("mode"), tint = own("tint"), split = own("split");
   const out: WidgetStyle = {
     preset: typeof preset === "string" && WIDGET_PRESETS.some((p) => p.id === preset) ? preset : DEFAULT_WIDGET_PRESET,
@@ -115,7 +115,7 @@ export function patchWidgetStyle(base: unknown, patch: { preset?: unknown; mode?
   const cur = normalizeWidgetStyle(base);
   const next: Record<string, unknown> = { ...cur };
   for (const k of ["preset", "mode", "tint", "split"] as const) {
-    if (!Object.prototype.hasOwnProperty.call(patch, k)) continue;
+    if (!Object.hasOwn(patch, k)) continue;
     const v = patch[k];
     if (v === undefined || v === null) { if (k === "tint") delete next.tint; else if (k === "split") next.split = true; else delete next[k]; } else next[k] = v;
   }

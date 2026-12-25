@@ -390,13 +390,15 @@ export function otherDateText(d: OtherDate, today: string): string {
 }
 
 /** The home screen in one line. */
-export function summaryText(coming: readonly Coming[], people: number): string {
+export function summaryText(coming: readonly Coming[], people: number, hello = 0): string {
   const now = coming.filter((c) => c.days === 0);
   if (now.length === 1 && now[0]) return now[0].kind === "birthday" ? `${now[0].title} is today` : `Today: ${now[0].title}`;
   if (now.length) return `${now.length} dates today`;
   if (coming.length) return `${coming.length} ${coming.length === 1 ? "date" : "dates"} in the next ${COMING_DAYS} days`;
-  return people ? `No dates in the next ${COMING_DAYS} days` : "Nobody here yet";
+  if (hello) return toGreet(hello);
+  return people ? `No birthdays or dates in the next ${COMING_DAYS} days` : "Nobody here yet";
 }
+const toGreet = (n: number): string => `${n === 1 ? "1 person" : `${n} people`} to say hello to`;
 
 /** The morning reminder: dates and promises for today and tomorrow, and how many people to say hello to. It can be seen by others, so it holds no name. */
 export function reminderText(coming: readonly { kind: Coming["kind"] | "promise"; days: number }[], hello: number): string | null {
@@ -405,7 +407,7 @@ export function reminderText(coming: readonly { kind: Coming["kind"] | "promise"
     const what = [b ? (b === 1 ? "a birthday" : `${b} birthdays`) : "", d ? (d === 1 ? "a date to remember" : `${d} dates to remember`) : "", p ? (p === 1 ? "a promise" : `${p} promises`) : ""].filter(Boolean).join(" and ");
     return what ? [`${what} ${when}`] : [];
   };
-  const said = [...on(0, "today"), ...on(1, "tomorrow"), ...(hello ? [`${hello === 1 ? "1 person" : `${hello} people`} to say hello to`] : [])].join(", ");
+  const said = [...on(0, "today"), ...on(1, "tomorrow"), ...(hello ? [toGreet(hello)] : [])].join(", ");
   return said ? said.charAt(0).toUpperCase() + said.slice(1) : null;
 }
 

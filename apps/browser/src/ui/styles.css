@@ -167,6 +167,7 @@ b, strong { font-weight: var(--fw-semibold); }
 
 .quiet-toasts { position: absolute; left: 50%; bottom: 12px; width: min(440px, calc(100% - 24px)); transform: translateX(-50%); z-index: 6; display: flex; flex-direction: column; gap: var(--sp-15); align-items: center; pointer-events: none; }
 .quiet-toast { pointer-events: auto; display: flex; align-items: center; gap: var(--sp-3); min-height: 32px; box-sizing: border-box; padding: var(--sp-1) var(--sp-3); border-radius: var(--r-md); background: var(--ink-fill); color: var(--on-ink); font-size: var(--fs-body); box-shadow: var(--pop-shadow); animation: mini-rise var(--t-move) var(--e-move); max-width: 100%; }
+@media (forced-colors: active) { .quiet-toast { border: 1px solid CanvasText; } }
 .quiet-toast:has(> button) { padding-right: var(--sp-15); }
 /* A long sentence wraps to three lines at most, rather than losing its end after one. */
 .quiet-toast span { min-width: 0; overflow: hidden; overflow-wrap: anywhere; line-height: var(--lh-tight, 1.25); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; }
@@ -193,6 +194,7 @@ b, strong { font-weight: var(--fw-semibold); }
 .hands-grab:active { cursor: grabbing; }
 .hands-grab:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .hands-hint { position: absolute; display: inline-flex; align-items: center; min-height: 22px; padding: 0 var(--sp-2); border-radius: var(--r-pill); background: var(--raised); box-shadow: var(--pill-shadow); font-size: var(--fs-meta); color: var(--ink2); white-space: nowrap; pointer-events: none; }
+@media (forced-colors: active) { .hands-hint { border: 1px solid CanvasText; } }
 :root[data-motion="reduced"] .hands-trail { transition: none; }
 @media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .hands-trail { transition: none; } }
 .agent-bar .ab-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
@@ -264,6 +266,8 @@ b, strong { font-weight: var(--fw-semibold); }
 .br-dialog-from[data-auth-open] .br-dialog-from-ic { color: inherit; }
 /* Lines about where a sign-in goes stand clear of each other and of the first field. */
 .br-dialog-from[data-auth-from], .br-dialog-from[data-auth-open] { margin-bottom: var(--sp-2); }
+/* The sign-in dialog's spoken line is there before it has words, so they are read out; empty, it takes no row (and no gap) in the dialog. */
+.br-dialog-status:empty { position: absolute; }
 .br-dialog-from[data-known="no"] { background: none; padding: 0; color: var(--muted); }
 /* Round twenty-nine: the page is held while the request waits; one quiet line under where it asked from says so. */
 .ask-held { margin-top: var(--sp-1); font-size: var(--fs-sm); }
@@ -356,6 +360,7 @@ b, strong { font-weight: var(--fw-semibold); }
 .bm-nav:hover, .bm-folder:hover .bm-nav { background: var(--c-row-hov-c, var(--hover)); }
 .bm-folder:focus-within .bm-nav { background: var(--hover); }
 .bm-nav[aria-current="page"], .bm-folder .bm-nav[aria-current="page"] { background: var(--sel); font-weight: var(--fw-semibold); }
+@media (forced-colors: active) { .bm-nav[aria-current="page"] { outline: 2px solid Highlight; outline-offset: -2px; } }
 .bm-folders { width: 200px; flex: none; display: flex; flex-direction: column; gap: var(--sp-05); }
 .bm-new { margin-top: var(--sp-2); }
 .bm-tools { display: flex; gap: var(--sp-2); align-items: center; margin-bottom: var(--sp-2); }
@@ -435,7 +440,7 @@ section:first-child > .start-sec { padding-top: var(--sp-1); }
 .hist-row .lnk.hist-group .ho { white-space: pre; font-variant-numeric: tabular-nums; }
 /* Empty pages: two even lines rather than one long line and a last word alone. */
 .int .mini-empty .es { text-wrap: balance; }
-/* Clear browsing data: one card, with its groups further apart than the choices in them. */
+/* Clear cookies and site data: one card, with its groups further apart than the choices in them. */
 /* A page's own buttons beside its heading: in a narrow pane they drop under it together, never one alone. */
 .head-acts { display: flex; align-items: center; gap: var(--sp-15); }
 .clear-data { display: flex; flex-direction: column; gap: var(--sp-3); padding: calc(var(--sp-4) + 1px); border: 0; border-radius: var(--c-card-r, var(--r-md)); background: var(--raised); box-shadow: var(--card-shadow); }
@@ -566,9 +571,10 @@ section:first-child > .start-sec { padding-top: var(--sp-1); }
 .reader mark.hl.hl-flash { animation: hl-flash 1.4s ease-out; }
 @keyframes hl-flash { 0%, 40% { outline: 4px solid var(--hl); } 100% { outline: 0 solid var(--hl); } }
 @media (prefers-reduced-motion: reduce) { .reader mark.hl.hl-flash { animation: none; outline: 2px solid var(--hl); } }
-.hl-bar { position: absolute; z-index: var(--z-hl-bar, 5); transform: translate(-50%, -100%); display: flex; align-items: center; gap: var(--sp-15); padding: var(--sp-15) var(--sp-2);
+.hl-bar { position: absolute; z-index: 5; /* style-ok: over the article it marks, inside the Reader only */ transform: translate(-50%, -100%); display: flex; align-items: center; gap: var(--sp-15); padding: var(--sp-15) var(--sp-2);
   border-radius: var(--r-pill); background: var(--c-pop-c, var(--pop)); color: var(--ink); box-shadow: var(--pop-shadow); font-family: var(--sans); }
 .hl-dot { width: 20px; height: 20px; border-radius: var(--r-round); border: 1px solid var(--line); background: var(--hl); cursor: pointer; padding: 0; }
+@media (forced-colors: active) { .hl-bar { border: 1px solid CanvasText; } }
 .hl-dot[aria-pressed="true"] { outline: 2px solid currentColor; outline-offset: 2px; }
 .hl-rail { width: 288px; position: sticky; top: 0; max-height: 100%; overflow: auto; box-sizing: border-box; padding: var(--sp-8) var(--sp-4) var(--sp-8) var(--sp-1); font-family: var(--sans); font-size: var(--fs-body); }
 .hl-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: var(--sp-2); }
@@ -609,11 +615,11 @@ section:first-child > .start-sec { padding-top: var(--sp-1); }
 button.hl-from-link { cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
 button.hl-from-link:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; border-radius: var(--r-2xs); }
 /* "Back to top" stays over the article, not over the rail's own buttons. */
-.reader.gathered .reader-top-row { right: calc(288px + var(--sp-3)); } /* style-ok: the rail's width */
+.reader.gathered .reader-top-lane { --reader-rail: 288px; } /* style-ok: the rail's width */
 /* A narrow pane: the highlights gather under the article instead of beside it. */
 @container (max-width: 900px) {
-  .reader.gathered .reader-top-row { right: var(--sp-3); }
-  .reader.gathered .hl-rail { grid-column: 1; width: auto; position: static; max-height: none; max-width: 680px; margin: 0 auto; padding: 0 var(--sp-6) var(--sp-12); }
+  .reader.gathered .reader-top-lane { --reader-rail: 0px; }
+  .reader.gathered .hl-rail { grid-column: 1; width: 100%; position: static; max-height: none; max-width: 680px; margin: 0 auto; padding: 0 var(--sp-6) var(--sp-12); }
 }
 @supports not (container-type: inline-size) { .reader.gathered { display: block; } .reader.gathered .hl-rail { width: auto; position: static; max-height: none; max-width: 680px; margin: 0 auto; padding: 0 var(--sp-6) var(--sp-12); } }
 .swatch { width: 26px; height: 26px; border-radius: var(--r-sm); border: 0; padding: 0; box-shadow: inset 0 0 0 1px var(--hair2); flex: none; }
@@ -836,6 +842,9 @@ input[type="range"].rng { flex: 1; accent-color: var(--ink); }
   .start-search, .start-shield, .start-scopes, .start-new-list, .qtile, .start-tile.qtile { box-shadow: 0 0 0 1px var(--hair3); }
   .br-chip[data-selected] { box-shadow: 0 0 0 var(--bw-md) var(--ink); }
 }
+/* The same where More contrast is chosen in Mini's own settings: the tiles are only a quiet fill there. */
+:root[data-contrast="more"] .start-tile.qtile { box-shadow: 0 0 0 1px var(--hair3); }
+:root[data-contrast="more"] .br-chip[data-selected] { box-shadow: 0 0 0 var(--bw-md) var(--ink); }
 @media (forced-colors: active) {
   :is(.qtile, .start-search, .start-shield, .start-scopes, .start-new-list, .start-late-btn, .omni-field, .site-badge, .br-chip[data-selected]) { border: 1px solid CanvasText; }
   :is(.start-scope[aria-checked="true"], .dl-chip[aria-pressed="true"]) { outline: 2px solid Highlight; outline-offset: -2px; }
@@ -1049,10 +1058,10 @@ input[type="range"].rng { flex: 1; accent-color: var(--ink); }
 
 /* The web, rewritten for you (Labs, ui/Rewrite.tsx): the rewrite in front of Reader, the original beside it with the passage a
    sentence came from lit, and what was dropped under it. A narrow pane keeps the original as a strip at the bottom. */
-.rw-entry { position: absolute; right: var(--sp-5); bottom: var(--sp-5); z-index: var(--z-hl-bar, 5); font-family: var(--sans); }
+.rw-entry { position: absolute; right: var(--sp-5); bottom: var(--sp-5); z-index: 5; /* style-ok: over the article, inside the page only */ font-family: var(--sans); }
 .rw-entry .btn { box-shadow: var(--pop-shadow); }
 .reader.rw { container-type: inline-size; font-family: var(--sans); }
-.rw-bar { position: sticky; top: 0; z-index: var(--z-hl-bar, 5); display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-2) var(--sp-4);
+.rw-bar { position: sticky; top: 0; z-index: 5; /* style-ok: over the rewrite that scrolls under it */ display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-2) var(--sp-4);
   background: inherit; border-bottom: 1px solid var(--line); font-size: var(--fs-sm); }
 .rw-h { margin: 0; font-size: var(--fs-body); font-weight: var(--fw-semibold); }
 .rw-by { color: var(--reader-soft); }

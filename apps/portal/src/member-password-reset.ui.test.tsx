@@ -48,10 +48,10 @@ it("asks first, then shows the one-time code once", async () => {
 });
 
 it("shows the portal's refusal in plain words and keeps the dialog open", async () => {
-  issue.mockRejectedValue(new PortalError("forbidden", "This person also belongs to another organization. Ask the portal operator to reset their password.", 403));
+  issue.mockRejectedValue(new PortalError("forbidden", "This person also belongs to another organisation. Ask the portal operator to reset their password.", 403));
   const onClose = await mount();
   await act(async () => { click("Make reset code"); });
-  await vi.waitFor(() => expect(view().querySelector("[role=alert]")?.textContent).toContain("another organization"));
+  await vi.waitFor(() => expect(view().querySelector("[role=alert]")?.textContent).toContain("another organisation"));
   expect(view().querySelector("[data-testid=reset-code]")).toBeNull();
   expect(onClose).not.toHaveBeenCalled();
 });

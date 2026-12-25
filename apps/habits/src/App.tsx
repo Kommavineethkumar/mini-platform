@@ -3,8 +3,10 @@ import { useBrought, windowOpen } from "@mini/bring/brought";
 import type { BroughtFile } from "@mini/bring/drop";
 import { mini } from "@mini/sdk";
 import { onBroughtFiles } from "@mini/sdk/broughtFile";
+import { crossing, tellFirstDone } from "@mini/sdk/firstDone";
+import { mineId, mineKey } from "@mini/sdk/linked";
 import { onStartWith } from "@mini/sdk/startWith";
-import { Button, ErrorNote, IconButton, type StackToast, ToastStack, useKeepFocus, useListMotion, UNDO_WINDOW_MS } from "@mini/kit";
+import { Button, EmptyPanel, ErrorNote, IconButton, type StackToast, ToastStack, useKeepFocus, useListMotion, UNDO_WINDOW_MS } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { AmountDialog } from "./AmountDialog";
 import { putInSchedule, useCalendar } from "./calendar";
@@ -19,9 +21,10 @@ import type { Command, OnCommand } from "./HabitMenu";
 import { HabitPage } from "./HabitPage";
 import { ImportHabits } from "./ImportHabits";
 import { useDayDone, useFolding } from "./motion";
-import { useRowStops } from "./rowStops";
+import { useRowStops } from "@mini/kit/src/rowStops";
 import type { OnTick } from "./Tick";
-import { clock, RemindDialog, useReminder } from "./RemindDialog";
+import { clock } from "./remind";
+import { RemindDialog, useReminder } from "./RemindDialog";
 import { restShows, TodayPage } from "./TodayPage";
 import { capital, type Meet, type Suggested, whenWords } from "./meet";
 import { MeetDialog, useNow } from "./MeetView";
@@ -65,7 +68,7 @@ export function App() {
   const [reminder, setReminder] = useReminder(), [reminding, setReminding] = useState(false);
   const [deleted, setDeleted] = useState(false), [counting, setCounting] = useState<{ habit: HabitView; date: string; was: number } | null>(null);
   const [restOpen, setRestOpen] = useState(false), [starting, setStarting] = useState(false);
-  const root = useRef<HTMLDivElement>(null), focus = useRef<Focus | null>(null), nextToast = useRef(0);
+  const root = useRef<HTMLDivElement>(null), focus = useRef<Focus | null>(null), nextToast = useRef(0), /** The message of the last import. */ imported = useRef(0);
   useKeepFocus(root);
   useRowStops(root);
 
@@ -84,6 +87,9 @@ export function App() {
 
   useEffect(() => { if (lists) mini.ui.setTitle("Habits", lists.habits.length ? state : undefined); }, [state, !lists, lists?.habits.length]);
   useEffect(() => { if (lists && !lists.habits.length) setStarting(true); }, [lists?.habits.length]);
+  // The first habit, made since Habits was opened: Mini may offer to tick it from the sidebar.
+  const begun = useRef(crossing()).current(mini.context?.workspace, !!lists, all.length > 0);
+  useEffect(() => tellFirstDone(begun ? { what: "habit.made" } : null), [begun]);
   // "Start something" elsewhere in Mini: the first habits to tick are ready for the keyboard. With habits here there is nothing to start.
   const [startAsked, setStartAsked] = useState(false);
   useEffect(() => onStartWith(mini, "first", () => setStartAsked(true)), []);
@@ -93,7 +99,15 @@ export function App() {
   // A widget, the launcher or a link asks for one habit.
   useEffect(() => mini.on("params", (params) => { if (typeof params.habit === "string") setPage({ at: "habit", id: params.habit, back: "today" }); }), []);
   // A teammate's link to a habit kept together: the person's own page of it, or its line in the list when they do not keep it.
-  useEffect(() => mini.shared?.onOpen((key) => setAsked(key)), []);
+  useEffect(() => mini.shared?.onOpen((key) => { const id = mineId(key); if (id) setLinked(id); else setAsked(key); }), []);
+  /** One of the person's own, from what it is linked to in another app. */
+  const [linked, setLinked] = useState("");
+  useEffect(() => {
+    if (!linked || !lists) return;
+    setLinked("");
+    if (all.some((h) => h.id === linked)) setPage({ at: "habit", id: linked, back: "today" }); else toast("That habit is not there any more.");
+  }, [linked, lists]);
+  useEffect(() => { mini.shared?.linkable?.(open ? { key: mineKey(open.id), title: open.name } : null); }, [open?.id, open?.name]);
   useEffect(() => {
     if (!asked || !lists || !together?.ready) return;
     setAsked("");
@@ -132,10 +146,19 @@ export function App() {
     setPage(to);
     root.current?.parentElement?.scrollTo?.({ top: 0 });
   }
-  /** `action`: something to do next, in place of Undo. */
-  function toast(text: string, undo?: () => Promise<unknown>, action?: { label: string; run: () => void }) {
+  // Escape goes back from a habit or from the stopped ones. A menu or dialog that is open takes the key first.
+  const leave = useRef<(() => void) | null>(null);
+  leave.current = page.at === "today" ? null : () => go({ at: page.at === "habit" ? page.back : "today" });
+  useEffect(() => {
+    const on = (e: KeyboardEvent) => { if (e.key === "Escape" && !e.isComposing && !e.defaultPrevented && !document.querySelector("[role=dialog], .mini-menu")) leave.current?.(); };
+    window.addEventListener("keydown", on);
+    return () => window.removeEventListener("keydown", on);
+  }, []);
+  /** `action`: something to do next, in place of Undo. Gives back the message's id. */
+  function toast(text: string, undo?: () => Promise<unknown>, action?: { label: string; run: () => void }): number {
     const id = ++nextToast.current, act = action && { label: action.label, run: () => { setToasts((x) => x.filter((t) => t.id !== id)); action.run(); } };
     setToasts((l) => [...l, { id, text, icon: "check", duration: UNDO_WINDOW_MS, ...(act ? { actions: [act] } : undo ? { actions: [{ label: "Undo", run: async () => { setToasts((x) => x.filter((t) => t.id !== id)); await undo(); await load(); } }] } : {}) }]);
+    return id;
   }
 
   const look = async () => { const { ticked } = await send("habits.follow.v1", {}); if (ticked.length) await load(); return ticked; };
@@ -165,7 +188,12 @@ export function App() {
     setSaid(`${h.name}: ${amount} of ${h.amount} on ${longDate(parseDate(date) ?? today, today)}.`);
   }
 
-  const update = (h: HabitView, details: { paused?: boolean; pausedUntil?: string; stopped?: boolean }) => run("habits.update.v1", { id: h.id, ...details });
+  const update = (h: HabitView, details: { paused?: boolean; pausedFrom?: string; pausedUntil?: string; stopped?: boolean }) => run("habits.update.v1", { id: h.id, ...details });
+  /** Takes a pause back. One that was planned for later made way for it, and is planned again. */
+  async function backOn(h: HabitView) {
+    await update(h, { paused: false });
+    if (h.nextPause) await update(h, { pausedFrom: h.nextPause.from, ...(h.nextPause.until ? { pausedUntil: h.nextPause.until } : {}) });
+  }
   async function move(h: HabitView, by: -1 | 1) {
     if (!lists) return;
     const beside = lists.habits.filter((x) => x.today.due === h.today.due), other = beside[beside.indexOf(h) + by];
@@ -182,23 +210,33 @@ export function App() {
     down: (h) => move(h, 1),
     skip: async (h) => { if (await change("habits.skip.v1", { id: h.id, date: lists?.date })) setSaid(`${h.name} skipped today. Its run stays as it is.`); },
     unskip: async (h) => { if (await change("habits.skip.v1", { id: h.id, date: lists?.date, skip: false })) setSaid(`${h.name} is back on today's list.`); },
-    pause: async (h) => { if (await update(h, { paused: true })) { await load(); toast(`${h.name} paused. Its run stays as it is.`, () => update(h, { paused: false })); } },
-    resume: async (h) => { if (await update(h, { paused: false })) { await load(); setSaid(`${h.name} started again.`); } },
+    pause: async (h) => { if (await update(h, { paused: true })) { await load(); toast(`${h.name} paused. Its run stays as it is.`, () => backOn(h)); } },
+    resume: async (h) => { if (await update(h, { paused: false })) { await load(); setSaid(h.status === "active" ? `The pause of ${h.name} is called off.` : `${h.name} started again.`); } },
     stop: async (h) => { if (await update(h, { stopped: true })) { if (page.at === "habit") go({ at: "today" }); await load(); toast(`Stopped tracking ${h.name}. Its history is kept.`, () => update(h, { stopped: false })); } },
-    restart: async (h) => { if (await update(h, { stopped: false })) { await load(); setSaid(`${h.name} is tracked again.`); } },
-    delete: async (h) => { if (await run("habits.delete.v1", { id: h.id })) { if (page.at === "habit") go({ at: page.back }); await load(); toast(`${h.name} deleted.`, () => run("habits.restore.v1", { id: h.id })); } },
+    restart: async (h) => {
+      const out = await update(h, { stopped: false });
+      if (!out) return;
+      // It leaves the list of stopped habits: the message says where it went, and leads there while others keep that list open.
+      const elsewhere = page.at === "stopped" && (lists?.stopped.length ?? 0) > 1;
+      await load();
+      toast(`${h.name} is tracked again.`, undefined, elsewhere ? { label: "Show it", run: () => { go({ at: "today" }); if (!out.habit.today.due) setRestOpen(true); focus.current = { id: h.id, on: ".habit-open" }; } } : undefined);
+    },
+    delete: async (h) => { if (await run("habits.delete.v1", { id: h.id })) { if (page.at === "habit") go({ at: page.back }); await load(); toast(`Deleted: ${h.name}`, () => run("habits.restore.v1", { id: h.id })); } },
     // One that others keep here by the same name is joined, not shared a second time.
     keep: (h) => setKeeping({ habit: h, group: toJoin(h.name) }),
     away: () => setLeaving(true),
     goal: (h) => setAiming(together?.of.get(h.id)?.group?.id ?? null),
     end: (h) => setEnding(together?.of.get(h.id)?.group?.id ?? null),
     leave: async (h) => {
-      const link = together?.of.get(h.id)?.link;
+      const { link, group } = together?.of.get(h.id) ?? {};
       if (!together || !link) return;
       const { behind, mayKeep, place } = together;
       await together.leave(link);
+      // Others who keep it still have it by its name. With nobody else it is no longer the team's.
+      const alone = mayKeep && !group?.people.some((p) => !p.me);
+      if (alone) mini.shared?.gone?.(link.id);
       // What others have of it goes with a write, which waits for the workspace, and for someone who may only look never comes.
-      toast(!mayKeep ? `${h.name} is not kept together any more. You may only look in ${place}, so what you did until now stays there.` : behind ? `${h.name} is only yours once ${place} can be reached again.` : `${h.name} is only yours again.`, () => together.relink(link));
+      toast(!mayKeep ? `${h.name} is not kept together any more. You may only look in ${place}, so what you did until now stays there.` : behind ? `${h.name} is only yours once ${place} can be reached again.` : `${h.name} is only yours again.`, async () => { await together.relink(link); if (alone) tellTeam(link.id, "shared it again"); });
     },
   };
   /** For the team's "What changed": what was agreed about a habit kept together. Never who did it or did not, nor who is away. Its name
@@ -227,7 +265,7 @@ export function App() {
     if (day && !own.today.due) setRestOpen(true);
     tellTeam(link.id, group ? "joined in" : day ? `shared it, to start on ${day}` : "shared it", group);
     await load();
-    toast(`${group ? `You keep ${own.name} too` : `${own.name} is kept together in ${t.place}`}${day ? `, from ${day}` : ""}.`, async () => { await t.leave(link); if (added) await run("habits.delete.v1", { id: own.id }); });
+    toast(`${group ? `You keep ${own.name} too` : `${own.name} is kept together in ${t.place}`}${day ? `, from ${day}` : ""}.`, async () => { await t.leave(link); if (!group) mini.shared?.gone?.(link.id); if (added) await run("habits.delete.v1", { id: own.id }); });
   }
   const onKeep = (group: Group) => setKeeping({ group, habit: sameName(all, group.habit.name) });
   async function cheer(group: Group, person: Person) {
@@ -371,7 +409,7 @@ export function App() {
     <>
       <main class="habits" data-page-scroll="">
         <div ref={root} class="column">
-          <ErrorNote error={error} />
+          {!lists && error ? <EmptyPanel fill kind="error" title="Your habits could not be read" body={error} action={{ label: "Try again", onClick: () => void load() }} /> : <ErrorNote error={error} />}
           {page.at === "habit" && open ? <HabitPage key={open.id} habit={open} version={version} today={today} onBack={() => go({ at: page.back })} onTick={onTick} onDay={onDay} onCommand={onCommand} together={kept ? "is" : together?.mayKeep ? "can" : undefined} away={together?.mayKeep ? !!together.away : undefined} aims={aims}>
               {together && kept?.group && <TogetherPart together={together} group={kept.group} changed={kept.changed} ownStart={open.status === "later" ? parseDate(open.from) ?? undefined : undefined} onStart={(day) => void startThen(open, day)} onChanged={(g, c, take) => void settleChange(kept.link, g, c, take)} today={today} onCheer={(g, p) => void cheer(g, p)} now={now} onMeet={(g) => setMeeting(g.id)} onJoin={(g, m, on) => void join(g, m, on)} inSchedule={inSchedule} {...(calendar ? { onSchedule: schedule } : {})} onEnd={(g) => setEnding(g.id)} onOn={(g) => void goOn(g)} onSay={(g) => setSaying(g.id)} onBack={() => void comeBack()} />}
             </HabitPage>
@@ -388,7 +426,7 @@ export function App() {
                   ))}
                 </ul>
               </>
-            ) : <TodayPage lists={lists} starting={starting} restOpen={restOpen} onRest={setRestOpen} onAdd={(from) => { setFilled(from); setForm("new"); }} onStart={start} onSkipRest={(left) => void skipRest(left)} onStopped={() => go({ at: "stopped" })} onImport={() => setImporting({})} onExport={() => void exportAll()} onDeleted={() => setDeleted(true)} reminding={reminder.on} onRemind={() => setReminding(true)}
+            ) : !lists && error ? null : <TodayPage lists={lists} starting={starting} restOpen={restOpen} onRest={setRestOpen} onAdd={(from) => { setFilled(from); setForm("new"); }} onStart={start} onSkipRest={(left) => void skipRest(left)} onStopped={() => go({ at: "stopped" })} onImport={() => setImporting({})} onExport={() => void exportAll()} onDeleted={() => setDeleted(true)} reminding={reminder.on} onRemind={() => setReminding(true)}
               together={together} now={now} onKeep={onKeep} onAway={() => setLeaving(true)} onTick={onTick} onDay={onDay} onCommand={onCommand} onOpen={(h) => go({ at: "habit", id: h.id, back: "today" })} />}
         </div>
         <p class="sr-only" role="status">{said}</p>
@@ -396,8 +434,10 @@ export function App() {
       {form && <HabitForm key={form === "new" ? "new" : form.id} habit={form === "new" ? undefined : form} start={filled} today={lists?.date ?? ""} save={save} team={form === "new" && together?.mayKeep ? { place: together.place, whose } : undefined} onClose={() => { clearError(); setForm(null); }} />}
       {importing && <ImportHabits brought={importing.brought} send={send} onClose={() => setImporting(null)} onFail={failed} onDone={async (message, undo) => {
         await load();
+        // One import at a time can be taken back: the message of the one before offers nothing any more.
+        setToasts((x) => x.filter((t) => t.id !== imported.current));
         // What stayed because it was changed since is said after an undo too.
-        toast(message, undo && (async () => { const r = await run("habits.import.undo.v1", { id: String(undo.input.id) }); if (r) toast(r.message); }));
+        imported.current = toast(message, undo && (async () => { const r = await run("habits.import.undo.v1", { id: String(undo.input.id) }); if (r) toast(r.message); }));
       }} />}
       {counting && <AmountDialog habit={counting.habit} was={counting.was} day={parseDate(counting.date) ?? today} today={today} onSave={count} onClose={() => setCounting(null)} />}
       {deleted && <DeletedDialog onRestore={async (id) => { const { habit } = await send("habits.restore.v1", { id }); await load(); setSaid(`${habit.name} is back.`); }} onClose={() => setDeleted(false)} />}

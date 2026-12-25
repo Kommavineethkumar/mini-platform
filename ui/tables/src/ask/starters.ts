@@ -3,11 +3,11 @@
 import type { Question, Sheet } from "../types";
 import { keysOf, NUMBER, once, wordsOf } from "./cells";
 import { canAdd, canAverage, fits } from "./fits";
-import { calendarOf, split } from "./groups";
+import { calendarOf, everyFor, split } from "./groups";
 import { keep, values } from "./rows";
 import { isId, isLevel, isMoneyColumn, isWho, outgoing, single, splitName, spread } from "./names";
 
-const MOST = 4, MANY = 12, MANY_ROWS = 20;
+const MOST = 4, MANY = 12, MANY_ROWS = 20, FEW_ROWS = 8;
 
 export const starters = (sheet: Sheet): Question[] => once(sheet, "starters", () => make(sheet)).map((q) => JSON.parse(JSON.stringify(q)) as Question);
 
@@ -32,11 +32,11 @@ function make(sheet: Sheet): Question[] {
 
   const kinds = columns.filter(({ c, i }) => (c.kind === "text" || c.kind === "yesno") && !isId(sheet, i)).flatMap(({ c, i }) => {
     const { different, filled } = spread(sheet, i);
-    // Notes, names met once, and columns that always say the same.
-    if (different < 2 || filled < sheet.rows * 0.3 || different >= filled || different > Math.max(filled * 0.6, 2) || (sheet.rows > 8 && filled / different < 1.5)) return [];
+    // Notes, names met once, and columns that always say the same. In a few rows two cells that repeat are enough: four shops for six rows.
+    if (different < 2 || filled < sheet.rows * 0.3 || different >= filled || different > Math.max(filled * 0.6, 2, sheet.rows <= FEW_ROWS ? filled - 2 : 0)) return [];
     let worth = different <= MANY ? 10 : different <= 40 ? 7 : 4;
     if (named(i, /^(category|type|status|kind|department|team|region|stage|group|country|city|source|channel|company|project|class)$/)) worth += 4;
-    if (named(i, /^(product|item|person|name|customer|client|employee|who|month|payee|merchant|by)$/)) worth += 3;
+    if (named(i, /^(product|item|person|name|customer|client|employee|who|month|payee|merchant|shop|store|vendor|supplier|by)$/)) worth += 3;
     if (named(i, /^(description|note|comment|detail|remark|address|title)$/)) worth -= 3;
     if (c.kind === "yesno") worth -= 2;
     return [{ i, different, worth: worth * (0.4 + 0.6 * (filled / sheet.rows)) }];
@@ -54,7 +54,9 @@ function make(sheet: Sheet): Question[] {
   // Money in and money out added together say little; what went out is what people look for.
   const went = outgoing(sheet), spent: Question["only"] = went && figures[0] && isMoneyColumn(sheet, figures[0].i) ? [{ column: went.col, is: "any", values: [went.value] }] : [];
   const out: Question[] = [], add = (q: Question): void => {
-    const checked = fits(sheet, q);
+    const checked = fits(sheet, q), by = checked?.by;
+    // It is offered in words ("each month"), so it stays by the month when a row more or less would call for another step.
+    if (by && sheet.columns[by.column].kind === "date") by.every ??= everyFor(sheet, by.column, keep(sheet, checked.only));
     if (checked && !out.some((o) => JSON.stringify(o) === JSON.stringify(checked))) out.push(checked);
   };
   const by = (k: { i: number; different: number }): Pick<Question, "by" | "order" | "top"> => ({ by: { column: k.i }, ...(calendarOf(sheet, k.i) ? { order: "own" } : { order: "most", ...(k.different > MANY ? { top: 10 } : {}) }) });

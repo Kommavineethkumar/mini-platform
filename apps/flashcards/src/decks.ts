@@ -6,7 +6,8 @@
 // A side of a card holds at most TEXT_MAX characters, so a full chunk of the longest cards stays well under the 1 MB of a value.
 import { counted, dayOf, grouped, inMinutes, nextMidnight, onDay } from "./days";
 import { type At, cleanPlan, isReady, learnReady, MINUTE, NEW_PLAN, type Plan } from "./schedule";
-import { cleanMark, cleanTeam, type Mark, type News, putBack, takenOut, type TeamLink, touched } from "./team";
+import { keptSource, type SourceRef } from "./source";
+import { cleanMark, cleanTeam, isDay, type Mark, type News, putBack, takenOut, type TeamLink, touched } from "./team";
 
 export const TEXT_MAX = 1000;
 export const NAME_MAX = 60;
@@ -20,8 +21,9 @@ export const MORE_NEW = 10;
 /** The deck a card goes to when there is none yet and none was named. */
 export const FIRST_DECK = "My cards";
 
-/** `shared`: which card of the workspace's deck this is, in a deck that is shared (team.ts). */
-export interface Card { id: string; front: string; back: string; paused?: true; plan: Plan; shared?: Mark }
+/** `shared`: which card of the workspace's deck this is, in a deck that is shared (team.ts). `source`: where it came from, with the words
+ *  it is from (source.ts), and `made`, what it said then. */
+export interface Card { id: string; front: string; back: string; paused?: true; plan: Plan; shared?: Mark; source?: SourceRef; made?: string }
 /** A card as its deck is read. `news`: what somebody else did to it since the person last looked. */
 export interface CardRow extends Card { news?: keyof News }
 export interface Pair { front: string; back: string }
@@ -48,6 +50,8 @@ export interface Deck {
   answers?: Record<string, number>;
   /** The workspace's deck this one is a copy of, when it is shared. */
   team?: TeamLink;
+  /** The day by which the person wants to have begun every card of a deck of their own. A shared deck has its own (`team.by`). */
+  by?: number;
 }
 
 /** A refusal in words for a person. */
@@ -141,7 +145,7 @@ export function cleanDeck(v: unknown): Deck | null {
     chunks: (Array.isArray(v.chunks) ? v.chunks : []).filter((c): c is [number, number] => Array.isArray(c) && Number.isInteger(c[0]) && whole(c[1]) > 0).map(([n, c]) => [n, c]),
     total: whole(v.total), paused: whole(v.paused), fresh: whole(v.fresh),
     learn: (Array.isArray(v.learn) ? v.learn : []).filter((t): t is number => typeof t === "number" && Number.isFinite(t)),
-    days, begun: { day: whole(begun.day), count: whole(begun.count), extra: whole(begun.extra) }, ...(Object.keys(answers).length ? { answers } : {}), ...(team ? { team } : {}),
+    days, begun: { day: whole(begun.day), count: whole(begun.count), extra: whole(begun.extra) }, ...(Object.keys(answers).length ? { answers } : {}), ...(team ? { team } : {}), ...(isDay(v.by) ? { by: v.by } : {}),
   };
 }
 
@@ -149,8 +153,8 @@ export function cleanCards(v: unknown): Card[] {
   const list = isObj(v) && Array.isArray(v.cards) ? v.cards : [];
   return list.flatMap((c: unknown) => {
     if (!isObj(c) || typeof c.id !== "string") return [];
-    const front = tidy(c.front), back = tidy(c.back), shared = cleanMark(c.shared);
-    return front && back ? [{ id: c.id, front, back, ...(c.paused === true ? { paused: true as const } : {}), plan: cleanPlan(c.plan), ...(shared ? { shared } : {}) }] : [];
+    const front = tidy(c.front), back = tidy(c.back), shared = cleanMark(c.shared), source = keptSource(c.source);
+    return front && back ? [{ id: c.id, front, back, ...(c.paused === true ? { paused: true as const } : {}), plan: cleanPlan(c.plan), ...(shared ? { shared } : {}), ...(source ? { source, ...(typeof c.made === "string" ? { made: c.made } : {}) } : {}) }] : [];
   });
 }
 
@@ -276,8 +280,10 @@ export function perDay(settings: Record<string, unknown> | undefined): number {
 /** How many new cards a day it takes to have begun `cards` of them by the end of the day `by`, from `day` on. */
 export const paceFor = (cards: number, by: number, day: number): number => (by < day ? 0 : Math.min(NEW_PER_DAY_MAX, Math.ceil(cards / (by - day + 1))));
 const begunOn = (deck: Deck, day: number): number => (deck.begun.day === day ? deck.begun.count : 0);
+/** The day it is to be known by: that of the workspace, once the person learns by it, or the person's own. */
+const dayOfDeck = (deck: Deck): number | undefined => (deck.team ? deck.team.by : deck.by);
 /** How many new cards a day this deck shows: the person's number, or more when they want to have begun them all by a day. */
-const newADay = (deck: Deck, now: At, limit: number): number => (deck.team?.by === undefined ? limit : Math.max(limit, paceFor(deck.fresh + begunOn(deck, now.day), deck.team.by, now.day)));
+export const newADay = (deck: Deck, now: At, limit: number): number => { const by = dayOfDeck(deck); return by === undefined ? limit : Math.max(limit, paceFor(deck.fresh + begunOn(deck, now.day), by, now.day)); };
 
 /** How many new cards this deck may still show today. */
 export function newLeft(deck: Deck, now: At, limit: number): number {
@@ -321,10 +327,34 @@ export function nextUp(decks: readonly Deck[], now: At, limit: number): Next | n
   const on = (day: number, n: number) => { if (day < first) { first = day; count = 0; } if (day === first) count += n; };
   for (const d of decks) {
     for (const day in d.days) if (+day > now.day && +day <= first) on(+day, d.days[day] ?? 0);
-    const left = d.fresh - newLeft(d, now, limit), fresh = Math.min(left, d.team?.by === undefined ? limit : Math.max(limit, paceFor(left, d.team.by, now.day + 1)));
+    const left = d.fresh - newLeft(d, now, limit), by = dayOfDeck(d), fresh = Math.min(left, by === undefined ? limit : Math.max(limit, paceFor(left, by, now.day + 1)));
     if (fresh > 0) on(now.day + 1, fresh);
   }
   return count ? { count, when: onDay(first, now.day) } : null;
+}
+
+export interface DayLoad { day: number; cards: number; minutes: number }
+/** Looks at a card take about this long, a new one twice. */
+const SECONDS_A_LOOK = 20;
+/**
+ * How many cards a person has to look at on each of the next `days` days, today first, and about how long it takes. New cards are
+ * counted on the days they will be shown, and once more the day after, when most of them come back. What a review moves further
+ * on is not known yet, so the days after tomorrow are a good guess and no more.
+ */
+export function loadAhead(decks: readonly Deck[], now: At, limit: number, days: number): DayLoad[] {
+  const looks = Array.from({ length: days + 1 }, () => ({ cards: 0, looks: 0 }));
+  const add = (i: number, n: number, each = 1) => { const at = looks[i]; if (at && n > 0) { at.cards += n; at.looks += n * each; } };
+  for (const d of decks) {
+    let left = d.fresh;
+    for (let i = 0; i < days; i++) {
+      const fresh = i === 0 ? newLeft(d, now, limit) : Math.min(left, newADay(d, { ...now, day: now.day + i }, limit));
+      left -= fresh;
+      add(i, fresh, 2); add(i + 1, fresh);
+    }
+    add(0, d.learn.length);
+    for (const day in d.days) if (+day < now.day + days) add(Math.max(0, +day - now.day), d.days[day] ?? 0);
+  }
+  return looks.slice(0, days).map((l, i) => ({ day: now.day + i, cards: l.cards, minutes: l.cards ? Math.max(5, Math.ceil((l.looks * SECONDS_A_LOOK) / 300) * 5) : 0 }));
 }
 
 /** "3 cards tomorrow", "1 card in 8 min". */
@@ -346,13 +376,23 @@ export interface DeckRow {
   /** The workspace or project it is shared with, `where` in words. `edits` goes up with every change that is for everyone. */
   team?: { place: string; id: string; where: string; edits: number; /** How many cards others added and changed since the person last looked. */ news?: { added: number; changed: number };
     /** Cards the person has not begun, and how many they began today. `by`: the day by which they want to have begun them all. */ fresh: number; begun: number; by?: number };
+  /** The same of a deck of the person's own that they want to know by a day. */ own?: { by: number; fresh: number; begun: number };
 }
 export function deckRow(deck: Deck, now: At, limit: number): DeckRow {
   const { added = [], changed = [] } = deck.team?.news ?? {}, news = added.length + changed.length > 0 && { added: added.length, changed: changed.length };
   const team = deck.team && { place: deck.team.place, id: deck.team.id, where: deck.team.where, edits: deck.team.edits, ...(news ? { news } : {}), fresh: deck.fresh, begun: begunOn(deck, now.day), ...(deck.team.by === undefined ? {} : { by: deck.team.by }) };
-  return { id: deck.id, name: deck.name, cards: deck.total, ready: readyIn(deck, now, limit), paused: deck.paused, newWaiting: deck.fresh - newLeft(deck, now, limit), next: nextText(nextUp([deck], now, limit)), ...(team ? { team } : {}) };
+  return { id: deck.id, name: deck.name, cards: deck.total, ready: readyIn(deck, now, limit), paused: deck.paused, newWaiting: deck.fresh - newLeft(deck, now, limit), next: nextText(nextUp([deck], now, limit)), ...(team ? { team } : {}), ...(!team && deck.by !== undefined && deck.by >= now.day ? { own: { by: deck.by, fresh: deck.fresh, begun: begunOn(deck, now.day) } } : {}) };
 }
-export const byName = (a: { name: string }, b: { name: string }): number => { const x = plain(a.name), y = plain(b.name); return x < y ? -1 : x > y ? 1 : 0; };
+/** Digits next to each other are read as one number, so Week 2 stands before Week 10. The worker has no `Intl`, so it is written here. */
+export const byName = (a: { name: string }, b: { name: string }): number => {
+  const x = plain(a.name).split(/(\d+)/), y = plain(b.name).split(/(\d+)/);
+  for (let i = 0; i < Math.min(x.length, y.length); i++) {
+    const p = x[i] as string, q = y[i] as string, by = i % 2 ? Number(p) - Number(q) || p.length - q.length : 0;
+    if (by) return by;
+    if (p !== q) return p < q ? -1 : 1;
+  }
+  return x.length - y.length;
+};
 
 const DECK_ID = /^d_[a-z0-9]{8,}$/;
 export const deckId = (ms: number): string => `d_${ms.toString(36)}${Math.floor(Math.random() * 36 ** 5).toString(36).padStart(5, "0")}`;

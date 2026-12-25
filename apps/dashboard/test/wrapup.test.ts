@@ -76,6 +76,16 @@ describe("what got done", () => {
 });
 
 describe("what is open, and tomorrow", () => {
+  it("says a task once when the first thing tomorrow is the time set aside for it", () => {
+    const day = (...events: object[]) => ({ installed: true, out: { events } }), ferry = { title: "Task a", start: "2026-01-15T08:00", private: true }, due = (id: string) => task(id, { due: "2026-01-15" });
+    const lines = (tasks: unknown[], ...events: object[]) => tomorrow(input({ board: board(tasks), schedule: day(...events) }))?.map((l) => l.replace(/^\S*8:00\S*(?: AM)?: /, ""));
+    expect(lines([due("a")], ferry)).toEqual(["Task a | Due tomorrow"]);
+    expect(lines([due("a"), due("b"), due("c")], ferry, { title: "Standup", start: "2026-01-15T09:00" })).toEqual(["Task a | Due tomorrow, 1 more after it", "2 more tasks due tomorrow"]);
+    // Somebody else's event of that name is not the person's time for it.
+    expect(lines([due("a")], { ...ferry, private: undefined })).toEqual(["Task a", "1 task due tomorrow"]);
+    expect(lines([due("b")], ferry)).toEqual(["Task a", "1 task due tomorrow"]);
+  });
+
   it("names the to-dos in Notes that were for today in one line, and none that are for later or may not be shown", () => {
     const notes = { installed: true, out: { todos: [], more: false } };
     const todo = (text: string, due: string, noteId = "n1") => ({ noteId, note: "Errands", text, due, open: `3:${text}` });
@@ -112,6 +122,23 @@ describe("what is open, and tomorrow", () => {
     const next = { kind: "timeline" as const, items: [{ title: "Dentist", time: at(9, 30, 15) }] };
     expect(tomorrow(input({ schedule, next }))?.[0]).toMatch(/Dentist/);
     expect(buildWrap(input({ schedule: { installed: true, out: { events: [] } } }), NOW).tomorrow).toEqual({ lines: [], empty: "Nothing on your schedule tomorrow." });
+  });
+
+  it("starts tomorrow with the first event that has a time, and says a whole day as one", () => {
+    const whole = (title: string) => ({ title, start: "2026-01-15T00:00", end: "2026-01-16T00:00" }), sync = { title: "Sync", start: "2026-01-15T09:30", end: "2026-01-15T10:00" };
+    const lines = (...events: object[]) => tomorrow(input({ schedule: { installed: true, out: { events } } }));
+    expect(lines(whole("Diwali"), sync, { ...sync, title: "Review", start: "2026-01-15T11:00", end: "2026-01-15T12:00" })?.[0]).toMatch(/^9:30\sAM: Sync \| 1 more after it, all day: Diwali$/);
+    expect(lines(whole("Diwali"))).toEqual(["All day: Diwali"]);
+    expect(lines(whole("Diwali"), whole("Leave"))).toEqual(["All day: Diwali | 1 more all day"]);
+    // Midnight itself is a time like any other when the event does not last the day.
+    expect(lines({ title: "Launch", start: "2026-01-15T00:00", end: "2026-01-15T01:00" })?.[0]).toMatch(/^12:00\sAM: Launch$/);
+  });
+
+  it("leaves an event of other people out of the person's tomorrow", () => {
+    const theirs = { title: "Interview", start: "2026-01-15T08:00", end: "2026-01-15T09:00", mine: false }, mine = { title: "Sync", start: "2026-01-15T09:30", end: "2026-01-15T10:00", mine: true };
+    const of = (...events: object[]) => buildWrap(input({ schedule: { installed: true, out: { events } } }), NOW).tomorrow;
+    expect(of(theirs, mine)?.lines.map(said)).toEqual([expect.stringMatching(/^9:30\sAM: Sync$/)]);
+    expect(of(theirs)).toEqual({ lines: [], empty: "Nothing on your schedule tomorrow." });
   });
 
   it("opens the one thing a line is about, and the app when it is about several", () => {

@@ -4,11 +4,11 @@
 // One record per bill under `bill:<id>`. Its `terms` say what held from which day on: a date to count from, how often, and how
 // much. A new price, date or rhythm adds a term, so the payments before it keep what they really were. Every date is counted from
 // the term's own start in one step, never from the payment before it, so the 31st stays the 31st after a February.
-import { type Cash, fromDecimal, MAX_WHOLE, readMoney } from "./money";
-import { currencyOf } from "./currencies";
+import { type Cash, fromDecimal, MAX_WHOLE, readMoney } from "@mini/sdk/money";
+import { currencyOf } from "@mini/types/currencies";
 import { addDays, dateText, dayOfMonth, daysBetween, fullDate, isDay, lastDayOf, monthOf, monthsBetween, monthsOn, type Unit } from "./days";
 import { guessKind, isKind, type Kind, KINDS } from "./kinds";
-import { answered, choose, chooseAgain, chooseNone, type Costs, fits, looked, type Look, pageAddress, type PricePage, readPage } from "./pricePage";
+import { answered, choose, chooseAgain, chooseNone, type Costs, fits, looked, type Look, pageAddress, type PricePage, readPage, webPage } from "./pricePage";
 
 export const BILLS_MAX = 300;
 const NAME_MAX = 60;
@@ -65,6 +65,8 @@ export interface Bill {
   kept?: string;
   /** The public page that says what it costs, and what was last seen there. It never changes the amount by itself. */
   page?: PricePage;
+  /** The web page it was added from, to open again. Nothing looks at it. */
+  from?: string;
   /** Goes up with every change by the person. A look at the page is none. */
   rev: number;
 }
@@ -98,13 +100,37 @@ export function readBill(v: unknown, cash: Cash): Bill | null {
     if (isDay(day) && isObj(e)) log[day] = { ...(isDay(e.paid) ? { paid: e.paid } : {}), ...(isAmount(e.amount) ? { amount: e.amount * grow } : {}) };
   }
   const day = (k: "ends" | "trial" | "manual" | "spend" | "kept") => (isDay(v[k]) ? { [k]: v[k] } : {});
-  const paidWith = text(v.paidWith), note = text(v.note), page = readPage(v.page);
+  const paidWith = text(v.paidWith), note = text(v.note), page = readPage(v.page), from = webPage(v.from);
   return {
     v: 1, id: v.id, name: v.name as string, kind: isKind(v.kind) ? v.kind : "Other", scale: cash.scale, terms, log, rev: isAmount(v.rev) ? v.rev : 0,
     ...(v.varies === true ? { varies: true } : {}), ...(paidWith ? { paidWith } : {}), ...(note ? { note } : {}),
-    ...(isAmount(v.cancelDays) && v.cancelDays <= CANCEL_DAYS_MAX ? { cancelDays: v.cancelDays } : {}), ...day("ends"), ...day("trial"), ...day("manual"), ...day("spend"), ...day("kept"), ...(page ? { page } : {}),
+    ...(isAmount(v.cancelDays) && v.cancelDays <= CANCEL_DAYS_MAX ? { cancelDays: v.cancelDays } : {}), ...day("ends"), ...day("trial"), ...day("manual"), ...day("spend"), ...day("kept"), ...(page ? { page } : {}), ...(from ? { from } : {}),
   };
 }
+
+/** Money is never begun again over something that could not be read: it is left as it is, and the person is told. */
+export const unreadable = (what: string): Error => problem(`${what} could not be read. Nothing was changed, and what was kept is still there. An update of Bills, or a backup, may bring it back.`, "conflict");
+
+const alike = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
+/** Whether its amounts are kept with the same decimals as `b` has them. */
+const sameScale = (kept: Record<string, unknown>, b: Bill): boolean => kept.scale === undefined || kept.scale === b.scale;
+/** A changed bill as it is written over `kept`. What the change left alone stays as it stands there, whether or not it can be read,
+ *  and so does one old price or one payment that cannot be. When none of the payments can be, they are not written over. */
+export function toStore(kept: unknown, before: Bill, after: Bill): Record<string, unknown> {
+  const out: Record<string, unknown> = { ...after }, was = before as unknown as Record<string, unknown>, raw = isObj(kept) ? kept : {};
+  for (const [k, v] of Object.entries(raw)) {
+    if (v === undefined || v === null || k === "v" || k === "scale" || k === "rev") continue;
+    if (k === "terms") out.terms = [...(Array.isArray(v) ? v.filter((t) => !readTerm(t, 1).length) : []), ...after.terms];
+    else if (k === "log" && isObj(v)) {
+      const stay = Object.entries(v).filter(([day]) => (sameScale(raw, before) ? alike(before.log[day], after.log[day]) : !before.log[day] && !after.log[day]));
+      out.log = { ...after.log, ...Object.fromEntries(stay) };
+    } else if (alike(was[k], out[k])) out[k] = v;
+    else if (k === "log") throw unreadable(`What you paid for “${before.name}”`);
+  }
+  return out;
+}
+/** The bill as it is stored, to put back later: read again it is the same one. */
+export const asStored = (kept: unknown, b: Bill): unknown => (isObj(kept) && sameScale(kept, b) ? { ...kept, scale: b.scale } : b);
 
 // ---------------------------------------------------------------- when its payments fall
 
@@ -206,8 +232,10 @@ export function prices(b: Bill): { from: string; amount: number }[] {
 /** What the actions take. All of it is optional for a change; a new bill needs a name, an amount and how often. */
 export interface BillInput {
   name?: string; amount?: number | string; changesEachTime?: boolean; howOften?: string; next?: string; lastDayOfMonth?: boolean;
+  /** For a new bill whose first payment is on the last day of a shorter month: the day it is paid on in the others, like the 30th in February. */ dayOfMonth?: number;
   kind?: string; paidWith?: string; payMyself?: boolean; freeTrial?: boolean; cancelDaysBefore?: number | null; ends?: string | null; note?: string; /** Write each payment into Spending by itself. */ intoSpending?: boolean;
   /** The address of its public price page. */ pricePage?: string | null;
+  /** The address of the page it was added from. */ fromPage?: string | null;
 }
 export interface PriceInput { /** The first day of a new price. */ priceFrom?: string; /** The old amount was a mistake: no price change is kept. */ correction?: boolean }
 
@@ -313,6 +341,11 @@ function withWords(b: Bill, i: BillInput): Bill {
       if (at.url !== b.page?.url) next.page = { url: at.url };
     }
   }
+  if (i.fromPage !== undefined) {
+    const at = i.fromPage ? webPage(i.fromPage) : "";
+    if (at === null) throw problem("The page it is from must be a web address, like https://example.com/order.");
+    if (at) next.from = at; else delete next.from;
+  }
   if (i.ends !== undefined) { if (i.ends) next.ends = givenDay(i.ends, "The day it ends"); else delete next.ends; }
   return next;
 }
@@ -353,15 +386,18 @@ function scheduled(b: Bill, i: BillInput, today: string): Bill {
   const at = standsAt(b, today), date = at?.date ?? today, term = termNow(b, date);
   const { every, unit, once } = i.howOften === undefined ? term : parseRhythm(i.howOften);
   const start = i.next === undefined ? date : givenDay(i.next, "The next date");
-  const monthly = unit === "month" || unit === "year";
-  const meant = start === date && i.lastDayOfMonth === undefined ? term.day ?? dayOfMonth(term.start) : i.lastDayOfMonth && start === lastDayOf(monthOf(start)) ? 31 : dayOfMonth(start);
+  const monthly = unit === "month" || unit === "year", wasMonthly = term.unit === "month" || term.unit === "year";
+  // Only a bill paid by the month means a day of it: the first day of a weekly one says nothing about the months.
+  const meant = start === date && wasMonthly && i.lastDayOfMonth === undefined ? term.day ?? dayOfMonth(term.start) : i.lastDayOfMonth && start === lastDayOf(monthOf(start)) ? 31 : dayOfMonth(start);
   const day = monthly && meant > dayOfMonth(start) ? meant : undefined;
   if (start === date && every === term.every && unit === term.unit && !once === !term.once && (!monthly || meant === (term.day ?? dayOfMonth(term.start)))) return b;
   const from = [start, date].sort()[0] ?? date;
-  const fresh: Term = { from, start, ...(day === undefined ? {} : { day }), every, unit, ...(once ? { once } : {}), amount: at?.amount ?? term.amount };
+  const fresh: Term = { from, start, ...(day === undefined ? {} : { day }), every, unit, ...(once ? { once } : {}), amount: b.varies || term.once ? at?.amount ?? term.amount : term.amount };
+  // What this one payment came to is no price: it goes with the payment when that moves, and the ones after it cost what was agreed.
+  const { [date]: own, ...others } = b.log, log = !b.varies && !term.once && start !== date && own?.amount !== undefined && !own.paid ? { ...others, [start]: own } : b.log;
   // A price that is already known to change later still does.
   const later = prices(b).filter((p) => p.from > date);
-  const next = { ...b, terms: tidy([...b.terms.filter((t) => t.from < from), fresh]), ...(b.manual !== undefined && start < b.manual ? { manual: start } : {}) };
+  const next = { ...b, log, terms: tidy([...b.terms.filter((t) => t.from < from), fresh]), ...(b.manual !== undefined && start < b.manual ? { manual: start } : {}) };
   return later.reduce((bill, p) => priced(bill, p.amount, p.from), next);
 }
 
@@ -371,7 +407,9 @@ export function newBill(id: string, i: BillInput, cash: Cash, today: string): Bi
   const { every, unit, once } = parseRhythm(i.howOften);
   if (once && !i.next) throw problem("Say on which day it is due.");
   const start = i.next ? givenDay(i.next, "The next date") : nth({ from: today, start: today, every, unit, amount }, 1);
-  const meant = i.lastDayOfMonth === true && start === lastDayOf(monthOf(start)) ? 31 : i.next ? 0 : dayOfMonth(today);
+  const ends = start === lastDayOf(monthOf(start));
+  if (i.dayOfMonth !== undefined && !(Number.isInteger(i.dayOfMonth) && i.dayOfMonth >= 1 && i.dayOfMonth <= 31)) throw problem("The day of the month is from 1 to 31.");
+  const meant = i.lastDayOfMonth === true && ends ? 31 : i.next ? (ends ? i.dayOfMonth ?? 0 : 0) : dayOfMonth(today);
   const day = (unit === "month" || unit === "year") && meant > dayOfMonth(start) ? { day: meant } : {};
   const term: Term = { from: start < today ? start : today, start, ...day, every, unit, ...(once ? { once } : {}), amount };
   const plain: Bill = { v: 1, id, name: "", kind: "Other", scale: cash.scale, terms: [term], log: {}, rev: 1 };

@@ -1,6 +1,7 @@
 // Where the keyboard goes when the control it was on goes away (its row was deleted, its notice dismissed), and lists that
 // are one Tab stop with arrow keys. Both watch the list itself, so rows that come and go on their own (a run that ends, a
 // search that answers) are covered too. Neither takes focus from anywhere: they act only when it would fall to the page.
+import { focusNear, focusPlace } from "@mini/kit";
 import type { RefObject } from "preact";
 import { useCallback, useEffect, useRef } from "preact/hooks";
 
@@ -83,6 +84,22 @@ export function useKeepFocus<T extends HTMLElement>(ref: RefObject<T>, next: (le
   useEffect(() => (ref.current ? keepFocus(ref.current, (left) => live.current(left), o) : undefined), []);
 }
 
+/**
+ * `useKeepFocus` that goes to the control nearest the one that left (the kit's `focusNear`), for a panel of many small parts.
+ * A button that only turns itself off for a while keeps the keyboard. `skip`: parts that look after the keyboard themselves.
+ */
+export function useKeepFocusNear<T extends HTMLElement>(ref: RefObject<T>, skip?: string): void {
+  useEffect(() => {
+    const root = ref.current;
+    if (!root) return;
+    let place: ReturnType<typeof focusPlace> = null;
+    const into = (e: FocusEvent) => { const t = e.target as HTMLElement; place = skip && t.closest(skip) ? null : focusPlace(t, root); };
+    root.addEventListener("focusin", into);
+    const stop = keepFocus(root, ({ gone }) => { if (place?.el === gone && root.isConnected) focusNear(place, root); return null; });
+    return () => { root.removeEventListener("focusin", into); stop(); };
+  }, []);
+}
+
 /** `useKeepFocus` for an element that is not there from the start, or is swapped for another: the ref to put on it. */
 export function useKeepFocusRef<T extends HTMLElement>(next: (left: LeftRow) => HTMLElement | null | undefined, o: KeepFocusOptions = {}): (el: T | null) => void {
   const live = useRef(next);
@@ -92,6 +109,28 @@ export function useKeepFocusRef<T extends HTMLElement>(next: (left: LeftRow) => 
     stop.current?.();
     stop.current = el ? keepFocus(el, (left) => live.current(left), o) : undefined;
   }, []);
+}
+
+/**
+ * A box with a height of its own takes a Tab stop while it holds more than it shows, so the arrow keys can scroll it (WebKit
+ * gives a scroller none by itself). What fits takes none. `named`: its role and name, when the element has none of its own.
+ * `again`: what brings the box, or changes what is in it.
+ */
+export function useScrollStop(ref: RefObject<HTMLElement>, named: { role?: string; label?: string }, again: unknown): void {
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const names = [["tabindex", "0"], ["role", named.role], ["aria-label", named.label]] as const;
+    const measure = () => {
+      const more = el.scrollHeight > el.clientHeight + 1;
+      for (const [name, value] of names) if (value) { if (more) el.setAttribute(name, value); else el.removeAttribute(name); }
+    };
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [again, named.role, named.label]);
 }
 
 /** The first control in `boxes` (in that order) that can take the keyboard now, else the first that will once it is on again. */
@@ -183,4 +222,16 @@ export function useDrawerKeys(open: boolean, close: () => void): void {
     document.addEventListener("keydown", key);
     return () => document.removeEventListener("keydown", key);
   }, [open]);
+}
+
+/**
+ * "Show more" goes with its own press once there is no more. Where that dropped the keyboard on the page, it goes on to the
+ * first row that came: `rows` inside what the button is in (`within`). `at`: where that row will be; else after those there were.
+ */
+export function onToNew(e: Event, within: string, rows: string, at?: number): void {
+  const box = (e.currentTarget as Element | null)?.closest(within), had = at ?? box?.querySelectorAll(rows).length ?? 0;
+  setTimeout(() => {
+    const now = document.activeElement;
+    if (box && document.hasFocus() && (!now || now === document.body)) box.querySelectorAll<HTMLElement>(rows)[had]?.focus();
+  }, 0);
 }

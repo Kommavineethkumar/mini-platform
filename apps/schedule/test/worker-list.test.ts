@@ -2,6 +2,7 @@
 // schedule. The shaping itself is in agent-events.test.ts.
 import { describe, expect, it, vi } from "vitest";
 import { collabScopeKey } from "@mini/types";
+import { liveKey } from "../src/liveKey";
 import { personKey } from "../src/openTime";
 import { ME_KEY } from "../src/reminders";
 import { READ_CAP } from "../src/widgets";
@@ -256,6 +257,13 @@ describe("the list action in the worker", () => {
     const events = { [`${teamPrefix()}/e/t1`]: saved({ attendees: [sam] }) };
     const with_ = (...entries: ReturnType<typeof shares>[]) => ({ ...events, [`${BUSY}/meta`]: { seq: 2 }, ...Object.fromEntries(entries) });
 
+    it("gives ids when asked, also of who no event names", async () => {
+      const kv = with_(shares("laptop-1", "u2", [[at(5, 14), at(5, 15)]]), shares("laptop-2", "u7", [[at(5, 16), at(5, 17)]]));
+      expect((await run(harness({ context: teamContext, kv }), { from: "2024-02-05", to: "2024-02-05", ids: true })).othersBusy).toEqual([
+        { person: "Sam", id: "u2", start: "2024-02-05T14:00", end: "2024-02-05T15:00" }, { person: "", id: "u7", start: "2024-02-05T16:00", end: "2024-02-05T17:00" },
+      ]);
+    });
+
     it("adds a name and a time for each, in the days asked for, and no more", async () => {
       const kv = with_(shares("laptop-1", "u2", [[at(5, 14), at(5, 15)], [at(6, 9), at(6, 10)]]), shares("laptop-2", "u7", [[at(5, 14), at(5, 15)]]), shares("forged-1", "u2", [[at(5, 16), at(5, 17)]], "u7"));
       const out = await run(harness({ context: teamContext, kv }));
@@ -272,6 +280,33 @@ describe("the list action in the worker", () => {
       expect(await run(h)).not.toHaveProperty("othersBusy");
       expect(h.reads.some((k) => k.startsWith(teamPrefix("other")))).toBe(false);
       expect(await run(harness({ context: teamContext, kv: events }))).not.toHaveProperty("othersBusy");
+    });
+  });
+
+  describe("a team whose schedule was never opened on this computer", () => {
+    const opened = async (kv: Record<string, unknown>, context: object = teamContext) => { const out = await run(harness({ context, kv } as never)); return [out.unopened, /has not been opened on this computer/.test(out.text)]; };
+    it("says that what the team shares is not known, also in words", async () => {
+      expect(await opened({})).toEqual([true, true]);
+      // Neither the person's own events nor another team's copy is one of this team.
+      expect(await opened({ [`${ONLY_ME}/e/m1`]: saved({}), [`${ONLY_ME}/meta`]: {}, [`${teamPrefix("other")}/meta`]: {}, [`${teamPrefix("other")}/e/x`]: saved({}) })).toEqual([true, true]);
+    });
+    it("says nothing once there is a copy, an empty one too, and never in a personal workspace", async () => {
+      for (const kv of [{ [`${teamPrefix()}/meta`]: { seq: 0 } }, { [`${teamPrefix()}-away/meta`]: { seq: 0 } }, { [`${teamPrefix()}/e/t1`]: saved({}) }]) expect(await opened(kv)).toEqual([undefined, false]);
+      expect(await opened({}, { workspace: "local:home" })).toEqual([undefined, false]);
+    });
+  });
+
+  describe("a copy that is days old", () => {
+    const key = liveKey(collabScopeKey("workspace", { account: "acc", orgId: "org", workspaceId: "ws1" })), copy = { [`${teamPrefix()}/e/t1`]: saved({}) };
+    const asOf = async (kv: Record<string, unknown>, context: object = teamContext) => { const out = await run(harness({ context, kv } as never)); return [out.asOf, /What the team shares is from (.*?),/.exec(out.text)?.[1]]; };
+    it("says from when it is, also in words, once that was a day ago or more", async () => {
+      expect(await asOf({ ...copy, [key]: at(2, 17, 5) })).toEqual(["2024-02-02T17:05", "Fri 2 Feb"]);
+      expect(await asOf({ ...copy, [key]: at(4, 18) })).toEqual([undefined, undefined]);
+    });
+    it("says nothing when it is not known, cannot be a time, or nothing of the team is here", async () => {
+      for (const kv of [copy, { ...copy, [key]: "yesterday" }, { ...copy, [key]: at(9, 8) }]) expect(await asOf(kv)).toEqual([undefined, undefined]);
+      expect(await asOf({ [key]: at(2, 17) })).toEqual([undefined, undefined]);
+      expect(await asOf({ [key]: at(2, 17) }, { workspace: "local:home" })).toEqual([undefined, undefined]);
     });
   });
 
@@ -308,6 +343,19 @@ describe("the list action in the worker", () => {
       // An empty copy of the schedule is the same, and so are Only me events, which name nobody here.
       expect((await run(harness({ context: teamContext, kv: { ...room, [`${teamPrefix()}/meta`]: { seq: 0 }, [`${ONLY_ME}/e/p1`]: saved({}) } }), days)).away).toEqual(out.away);
       expect(await run(harness({ context: { workspace: "local:home" }, kv: room }), days)).not.toHaveProperty("away");
+    });
+
+    it("gives ids when asked, also of who no event names, for an app that knows the team", async () => {
+      const kv = with_(says("k1", "u9", "2024-02-05", "2024-02-06", { cover: { id: "u8", name: "Max" } }), says("k2", "u2", "2024-02-07", "2024-02-07", { cover: kim }), says("k3", "u3", "2024-02-08", "2024-02-08", { cover: { id: "u3", name: "Kim" } }));
+      const out = await run(harness({ context: teamContext, kv }), { ...days, ids: true });
+      // Nobody is called what only their own entry says: the asker finds the name by the id.
+      expect(out.away).toEqual([
+        { person: "", id: "u9", from: "2024-02-05", to: "2024-02-06", coverId: "u8" }, { person: "Sam", id: "u2", from: "2024-02-07", to: "2024-02-07", cover: "Kim", coverId: "u3" },
+        { person: "Kim", id: "u3", from: "2024-02-08", to: "2024-02-08" },
+      ]);
+      expect(JSON.stringify(out)).not.toMatch(/clinic|Max|Someone/);
+      // Not unless it is asked for, and by nothing but true.
+      for (const ids of [undefined, false, "true", 1]) expect(JSON.stringify((await run(harness({ context: teamContext, kv }), { ...days, ids })).away)).not.toMatch(/"id"|"coverId"|"person":""/);
     });
 
     it("says which are the person's own, and does not read another workspace", async () => {

@@ -10,7 +10,7 @@ import { Ask } from "./dialogs";
 import { dayWords } from "./KnowBy";
 import { Dots, Words } from "./parts";
 import { LaterRoundMenu, laterRound } from "./RoundPlans";
-import { moveRows } from "./rowStops";
+import { moveRows } from "@mini/kit/src/rowStops";
 import type { Shared, TeamDecks } from "./useTeamDecks";
 
 /** Under a shared deck's name: what is everyone's here, and what is not. */
@@ -67,7 +67,7 @@ export function SharedDecks({ team, tell, focus, onFocused, onAdd }: { team: Tea
       <ul role="list" class="rows decks" ref={list} aria-labelledby={id} onKeyDown={moveRows}>
         {team.others.map((d) => (
           <li key={d.id} data-shared={d.id}>
-            <ListRow size="lg" title={<Words>{d.name}</Words>} tip={d.name} sub={<Dots facts={[counted(d.cards, "card"), <>Shared by <bdi>{d.who}</bdi></>, laterRound(team, d.id), ((by) => by && `Know it by ${dayWords(by.day, dayOf(Date.now()))}`)(team.dayFor(d.id))].filter(Boolean)} />}
+            <ListRow size="lg" wrap title={<Words>{d.name}</Words>} tip={d.name} sub={<Dots facts={[counted(d.cards, "card"), <>Shared by <bdi>{d.who}</bdi></>, laterRound(team, d.id), ((by) => by && `Know it by ${dayWords(by.day, dayOf(Date.now()))}`)(team.dayFor(d.id))].filter(Boolean)} />}
               actions={<span class="do" data-col="add"><BusyButton size="sm" busy={adding === d.id} label={`Add ${d.name} to my decks`} onClick={() => void add(d)}>Add to my decks</BusyButton><LaterRoundMenu team={team} id={d.id} tell={tell} /></span>} />
           </li>
         ))}

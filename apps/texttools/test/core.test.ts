@@ -1,0 +1,192 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { compare, comparedLine } from "../src/compare";
+import { applyStep, change, howMany, plainOrder, type Step, type StepName, stepProblem, stepTitle, TOOLS } from "../src/core";
+import { charactersOf, count, countLine, readingTime, sentencesOf, wordsOf } from "../src/count";
+
+const run = (name: StepName, text: string, more: Partial<Step> = {}) => applyStep(text, { do: name, ...more }, "en");
+afterEach(() => vi.unstubAllGlobals());
+
+describe("tidy", () => {
+  it("takes out extra spaces, spare empty lines and spaces nobody sees", () => {
+    expect(run("spaces", "  a \t b\u00a0 c \n\n\n\n d\u200b  \n")).toBe("a b c\n\nd");
+  });
+  it("keeps the joiners that Hindi and emoji are written with", () => {
+    expect(run("spaces", "क्\u200dष  👩\u200d💻")).toBe("क्\u200dष 👩\u200d💻");
+  });
+  it("removes empty lines", () => expect(run("blank", "a\n \n\nb")).toBe("a\nb"));
+  it("joins the broken lines of a paragraph, mends a cut word, and keeps paragraphs and lists", () => {
+    expect(run("join", "This is an exam-\nple of a\nbroken text.\n\n\nNext part\ngoes on.\n- one\n- two\nmore")).toBe("This is an example of a broken text.\n\nNext part goes on.\n- one\n- two more");
+  });
+  it("leaves a dash before a capital alone", () => expect(run("join", "Smith-\nJones")).toBe("Smith- Jones"));
+  it("turns quote marks straight and curly", () => {
+    expect(run("curly", "\"It's 'fine',\" she said ('90s)")).toBe("“It’s ‘fine’,” she said (’90s)");
+    expect(run("straight", "“It’s ‘fine’,” „ja“")).toBe("\"It's 'fine',\" \"ja\"");
+  });
+});
+
+describe("lines", () => {
+  it("sorts as a person would: accents beside their letter, numbers by size", () => {
+    expect(run("sort", "zebra\nÉcole\napple 10\n\neau\napple 9")).toBe("apple 9\napple 10\neau\nÉcole\nzebra");
+  });
+  it("sorts Hindi and Tamil, and takes the order of the person's language", () => {
+    expect(applyStep("ख\nक\nग", { do: "sort" }, "hi")).toBe("क\nख\nग");
+    expect(applyStep("z\nä", { do: "sort" }, "sv")).toBe("z\nä");
+  });
+  it("sorts the same way on a computer that knows no language, and with a language name nobody knows", () => {
+    expect(["zebra", "École", "apple 10", "eau", "apple 9"].sort(plainOrder)).toEqual(["apple 9", "apple 10", "eau", "École", "zebra"]);
+    expect(applyStep("b\na", { do: "sort" }, "not a language")).toBe("a\nb");
+    vi.stubGlobal("Intl", undefined);
+    expect(applyStep("b2\na\nb10", { do: "sort" })).toBe("a\nb2\nb10");
+  });
+  it("removes repeated lines, keeps the first and the empty lines", () => {
+    expect(run("unique", "milk\n\nBread\nmilk \n\ncafe\u0301\ncafé")).toBe("milk\n\nBread\n\ncafe\u0301");
+  });
+  it("takes Milk for a repeat of milk, but a link only letter for letter", () => {
+    expect(run("unique", "Milk\nmilk\nÉclair\néclair\nhttps://a.in/Xy\nhttps://a.in/xy")).toBe("Milk\nÉclair\nhttps://a.in/Xy\nhttps://a.in/xy");
+  });
+  it("takes the boxes of a checklist off too, and leaves brackets that are none", () => {
+    expect([run("flip", "\na\n\nb\nc\n\n"), change("b\nc\na", [{ do: "sort" }, { do: "flip" }])]).toEqual(["c\nb\n\na", "c\nb\na"]);
+    expect(run("unmark", "- [ ] milk\n* [x] eggs\n☐ tea\n- [1] note\n[ ] alone")).toBe("milk\neggs\ntea\n[1] note\n[ ] alone");
+  });
+  it("numbers lines, and takes numbers and bullets off again", () => {
+    expect(run("number", "a\n\n b")).toBe("1. a\n\n2. b");
+    expect(run("unmark", "1. a\n2) b\n- c\n• d\n१. e\n3.5 kg\n-5 degrees")).toBe("a\nb\nc\nd\ne\n3.5 kg\n-5 degrees");
+  });
+  it("makes a comma list and back, also of lines that hold a comma", () => {
+    expect(run("comma", "a\n b \n\nc,")).toBe("a, b, c");
+    expect(run("split", "a, b,, c")).toBe("a\nb\nc");
+    const names = "Rao, Meera\nLee, Sam";
+    expect(run("comma", names)).toBe("Rao, Meera; Lee, Sam");
+    expect(run("split", run("comma", names))).toBe(names);
+  });
+  it("keeps only lines with the words, whatever their capitals, or only as a whole word", () => {
+    expect(run("keep", "Art\nstart\nnone", { find: "art" })).toBe("Art\nstart");
+    expect(run("keep", "Art\nstart\nnone", { find: "art", wholeWords: true })).toBe("Art");
+  });
+});
+
+describe("letters", () => {
+  it("writes a capital where a sentence starts, keeps NASA and iPhone, and lowers a shouted text", () => {
+    expect(run("sentence", "hello There. how Is NASA? \"fine\", i'm on my iPhone\nnew line")).toBe("Hello there. How is NASA? \"Fine\", I'm on my iPhone\nNew line");
+    expect(run("sentence", "STOP NOW. GO HOME.")).toBe("Stop now. Go home.");
+  });
+  it("does not start a sentence inside 3.5 or e.mail", () => expect(run("sentence", "it is 3.5 km. ok")).toBe("It is 3.5 km. Ok"));
+  it("writes Title Case with small words small, but not at the ends", () => {
+    expect(run("title", "the lord of the rings\nwhat to look for")).toBe("The Lord of the Rings\nWhat to Look For");
+    expect(run("title", "élan and o'brien's day")).toBe("Élan and O'brien's Day");
+  });
+  it("leaves links, email addresses and names like @asha as they are", () => {
+    const t = "read https://a.in/list/Abc?a=1. then mail asha@example.in! ask @meera\nwww.shop.in/tea";
+    expect(run("sentence", t)).toBe("Read https://a.in/list/Abc?a=1. Then mail asha@example.in! Ask @meera\nwww.shop.in/tea");
+    expect(run("title", t)).toBe("Read https://a.in/list/Abc?a=1. Then Mail asha@example.in! Ask @meera\nwww.shop.in/tea");
+    expect(run("upper", "see https://a.in/Abc now")).toBe("SEE https://a.in/Abc NOW");
+    expect(run("lower", "SEE https://a.in/Abc or ASHA@Example.in")).toBe("see https://a.in/Abc or asha@example.in");
+    expect(run("sentence", "GO TO https://a.in/tea NOW")).toBe("Go to https://a.in/tea now");
+  });
+  it("is quick with a long text that has no spaces", () => {
+    const from = performance.now(), long = "字".repeat(200_000);
+    for (const s of ["sentence", "title", "upper", "lower", "unique"] as const) expect(run(s, long)).toBe(long);
+    expect(performance.now() - from).toBeLessThan(5000); // a few milliseconds alone; a slip to squared time takes minutes
+  });
+  it("changes capitals in the person's language and leaves other scripts alone", () => {
+    expect(applyStep("iş", { do: "upper" }, "tr")).toBe("İŞ");
+    expect(run("upper", "straße नमस्ते வணக்கம் 🙂")).toBe("STRASSE नमस्ते வணக்கம் 🙂");
+    expect(run("lower", "ÀB")).toBe("àb");
+  });
+});
+
+describe("find and replace", () => {
+  it("takes the words as they are, not as a pattern", () => {
+    expect(run("replace", "a.b a-b (1+1) $5", { find: "a.b", with: "$&" })).toBe("$& a-b (1+1) $5");
+    for (const find of ["(1+1)", "a-b", "[x]", "\\", "/", "$5", "^", "{2}"]) expect(run("replace", `<${find}>`, { find, with: "ok" })).toBe("<ok>");
+  });
+  it("finds whole words in any script", () => {
+    expect(run("replace", "art start Art, art's", { find: "art", with: "X", wholeWords: true })).toBe("X start X, X's");
+    expect(run("replace", "राम रामायण राम।", { find: "राम", with: "X", wholeWords: true })).toBe("X रामायण X।");
+    expect(howMany("milk Milk milky", { do: "replace", find: "milk" })).toBe(3);
+  });
+});
+
+describe("steps", () => {
+  it("runs each on what the one before made, and reads line breaks from Windows", () => {
+    expect(change("  b\r\na \r\nb", [{ do: "spaces" }, { do: "sort" }, { do: "unique" }, { do: "comma" }])).toBe("a, b");
+  });
+  it("says each step in words and what is wrong with one", () => {
+    for (const t of Object.values(TOOLS).flat()) expect(stepTitle({ do: t.do })).toBe(t.title);
+    expect(stepTitle({ do: "replace", find: "a", with: "b", wholeWords: true })).toBe("Replace “a” with “b”, whole words");
+    expect(stepTitle({ do: "replace", find: "x".repeat(50) })).toBe(`Remove “${"x".repeat(23)}…”`);
+    expect(stepProblem({ do: "replace" })).toBe("Say what to find.");
+    expect(stepProblem({ do: "dance" as StepName })).toMatch(/no step called “dance”/);
+    expect(stepProblem({ do: "sort" })).toBeNull();
+  });
+  it("leaves an empty text empty", () => {
+    for (const t of Object.values(TOOLS).flat()) expect(applyStep("", { do: t.do })).toBe("");
+  });
+});
+
+describe("count", () => {
+  it("counts words, characters, sentences, lines and the longest words", () => {
+    const c = count("Dr. Rao paid 3.50 for well-known tea. Was it good? Yes…\nIt's fine");
+    expect(c).toMatchObject({ words: 13, sentences: 4, lines: 2, minutes: 0 });
+    expect(c.longest[0]).toBe("well-known");
+    expect(countLine(count("Hello there."))).toBe("2 words, 12 characters, 1 sentence, under a minute to read");
+  });
+  it("counts Hindi, Tamil and Thai words, and the danda as the end of a sentence", () => {
+    expect(wordsOf("नमस्ते दुनिया")).toHaveLength(2);
+    expect(wordsOf("வணக்கம் உலகம்")).toHaveLength(2);
+    expect(wordsOf("สวัสดีครับ").length).toBeGreaterThan(0);
+    expect(sentencesOf("यह एक है। यह दो है।")).toBe(2);
+  });
+  it("counts what a person sees as one character, with or without the computer's help", () => {
+    const seen = "né👩‍💻🇮🇳👍🏽";
+    expect(charactersOf(seen)).toBe(5);
+    vi.stubGlobal("Intl", {});
+    expect(charactersOf(seen)).toBe(5);
+    expect(wordsOf("你好 world")).toEqual(["你", "好", "world"]);
+  });
+  it("says how long it takes to read", () => {
+    expect(readingTime(count(""))).toBe("nothing to read");
+    expect(readingTime(count("word ".repeat(230)))).toBe("about 1 minute to read");
+    expect(readingTime(count("word ".repeat(700)))).toBe("about 3 minutes to read");
+    expect(readingTime(count("word ".repeat(230 * 150)))).toBe("about 3 hours to read");
+  });
+  it("names no web address among the longest words", () => {
+    expect(count("See https://example.com/a-long-address-here please").longest).toEqual(["please", "See"]);
+  });
+});
+
+describe("compare", () => {
+  const side = (a: string, b: string, gone: "added" | "removed") => compare(a, b).parts.filter((p) => p.kind !== gone).map((p) => p.text).join("");
+  it("marks the words that changed, a run of them together", () => {
+    const c = compare("The meeting is on Monday at ten.", "The meeting is on Tuesday at ten.");
+    expect(c.parts).toEqual([{ kind: "same", text: "The meeting is on " }, { kind: "removed", text: "Monday" }, { kind: "added", text: "Tuesday" }, { kind: "same", text: " at ten." }]);
+    expect(comparedLine(c)).toBe("1 word added, 1 taken away");
+    expect(compare("a red car", "a big blue car").parts.filter((p) => p.kind === "added").map((p) => p.text.trim())).toEqual(["big blue"]);
+  });
+  it("gives back both texts whole, however they differ", () => {
+    const words = "one two three four five six".split(" ");
+    for (let i = 0; i < 60; i++) {
+      const make = (k: number) => Array.from({ length: 12 }, (_, j) => words[(i * k + j * j * k) % 6]).join(" ");
+      const a = make(3 + (i % 5)), b = make(1 + (i % 7));
+      if (side(a, b, "added") !== a || side(a, b, "removed") !== b) throw new Error(`${a} / ${b}`);
+    }
+    expect(side("", "new", "removed")).toBe("new");
+  });
+  it("says when nothing or only a mark differs", () => {
+    expect(comparedLine(compare("same", "same"))).toBe("The two texts are the same");
+    expect(comparedLine(compare("same.", "same!"))).toBe("Only spaces or marks differ");
+  });
+  it("shows texts with nothing in common as one change, without a long wait", () => {
+    const a = Array.from({ length: 6000 }, (_, i) => `a${i}`).join(" "), b = Array.from({ length: 6000 }, (_, i) => `b${i}`).join("\n");
+    const c = compare(a, b);
+    expect(c).toMatchObject({ rough: true, added: 6000, removed: 6000 });
+  });
+});
+
+it("takes a text of a million characters through steps and the count in a moment", () => {
+  const text = "Some  words of a longer text, with “quotes”.\n".repeat(23_000), from = performance.now();
+  const out = change(text, [{ do: "spaces" }, { do: "sentence" }, { do: "sort" }, { do: "unique" }]);
+  expect(out).toBe("Some words of a longer text, with “quotes”.");
+  expect(count(text).words).toBe(184_000);
+  expect(performance.now() - from).toBeLessThan(20_000); // about a second alone; a busy computer takes longer, a slip to squared time takes minutes
+}, 30_000);

@@ -24,6 +24,19 @@ export function guessColumns<K extends string>(columns: readonly string[], wante
   return out;
 }
 
+/** The money a column's name says its amounts are in, as a code or a sign: "Price (USD)", "Cost EUR", "Amount (€)". */
+export function moneySaid(column: string, known: (code: string) => boolean): string | undefined {
+  const name = column.normalize("NFKC").trim();
+  // In a name all in capitals the last word can be any word.
+  const code = /[([] ?([A-Z]{3}) ?[)\]]/.exec(name)?.[1] ?? (/\p{Ll}/u.test(name) ? / ([A-Z]{3})$/.exec(name)?.[1] : undefined);
+  return code !== undefined && known(code) ? code : /\p{Sc}/u.exec(name)?.[0];
+}
+/** Whether that is other money than the app's. */
+export function otherMoney(column: string, code: string, symbol: string, known: (code: string) => boolean): boolean {
+  const said = moneySaid(column, known);
+  return said !== undefined && said !== code && !symbol.includes(said);
+}
+
 /** The choice a window sent, held to the columns there are. Anything else counts as not chosen. */
 export function chosenColumns<K extends string>(guess: Record<K, number>, given: unknown, count: number): Record<K, number> {
   if (typeof given !== "object" || given === null) return guess;

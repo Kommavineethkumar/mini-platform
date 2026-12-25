@@ -110,9 +110,11 @@
 .creative-app .lead-place { display: inline-grid; place-items: center; width: var(--sp-4); height: var(--sp-4); border-radius: var(--r-pill); background: color-mix(in srgb, var(--accent) 22%, var(--raised)); font-weight: var(--fw-semibold); }
 
 /* The bracket. */
-.creative-app .game-bracket { margin: 0; list-style: none; display: flex; gap: var(--sp-3); overflow-x: auto; padding-bottom: var(--sp-1); font-size: var(--fs-meta); }
-.creative-app .bracket-round { display: flex; flex-direction: column; justify-content: space-around; gap: var(--sp-2); min-width: calc(var(--sp-12) * 3); }
+.creative-app .game-bracket { margin: 0 calc(-1 * var(--sp-1)); list-style: none; display: flex; gap: var(--sp-3); overflow-x: auto; padding: 0 var(--sp-1) var(--sp-1); /* room for the match on now, which stands a little larger */ font-size: var(--fs-meta); }
+/* Each round stands beside the last with its name on the one line over them all; the matches spread out below it. */
+.creative-app .bracket-round { position: relative; flex: 1 1 0; display: flex; flex-direction: column; justify-content: space-around; gap: var(--sp-2); min-width: calc(var(--sp-12) * 3); max-width: calc(var(--sp-12) * 5); padding-top: var(--sp-5); }
 .creative-app .bracket-name { text-transform: uppercase; letter-spacing: .06em; font-size: var(--fs-micro, var(--fs-meta)); }
+.creative-app .bracket-round > .bracket-name { position: absolute; top: 0; left: 0; }
 .creative-app .bracket-slot {
   display: flex; flex-direction: column; border-radius: var(--r-sm); background: var(--raised2, var(--raised)); overflow: hidden;
   box-shadow: inset 0 0 0 1px var(--hair); /* style-ok: a hairline ring, not an elevation */
@@ -120,7 +122,8 @@
 }
 .creative-app .bracket-slot.pass { opacity: .6; }
 .creative-app .bracket-slot.now { box-shadow: inset 0 0 0 2px var(--accent); transform: scale(1.03); /* style-ok: the match on now, a 2px ring drawn inside */ }
-.creative-app .slot-row { display: flex; align-items: center; gap: var(--sp-05); padding: var(--sp-05) var(--sp-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.creative-app .slot-row { display: block; padding: var(--sp-05) var(--sp-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.creative-app .slot-row > svg { margin-inline-end: var(--sp-05); vertical-align: -.1em; }
 .creative-app .slot-row + .slot-row { border-top: 1px solid var(--hair); }
 .creative-app .slot-row.won { font-weight: var(--fw-semibold); color: var(--ink); animation: creative-game-rise var(--dur-slow) var(--ease) both; }
 .creative-app .slot-row.lost { color: var(--muted); text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--muted) 60%, transparent); }
@@ -239,7 +242,8 @@
   .creative-app .champ-confetti { display: none; }
 }
 @media (forced-colors: active) {
-  .creative-app .game-stage, .creative-app .face-card, .creative-app .bracket-slot, .creative-app .seat-card { border: 1px solid CanvasText; }
+  .creative-app .game-stage, .creative-app .face-card, .creative-app .bracket-slot, .creative-app .seat-card, .game-sheet .game-mode, .creative-app .champ-card { border: 1px solid CanvasText; }
+  .game-sheet .game-mode.on { outline: 2px solid Highlight; outline-offset: -2px; }
   .creative-app .face-card.mine, .creative-app .face-card.won, .creative-app .bracket-slot.now { outline: 2px solid Highlight; }
   .creative-app .tug-a, .creative-app .pick-dot, .creative-app .build-face { background: Highlight; color: HighlightText; }
 }

@@ -67,7 +67,7 @@ export function parseDataUrl(url: unknown, quick = false): ImageData | undefined
   const m = DATA_URL_RE.exec(url);
   if (!m) return undefined;
   const data = clean(url.slice(m[0].length), quick);
-  const mediaType = normType(m[1]!);
+  const mediaType = normType(m[1]);
   return isImageType(mediaType) && validB64(data, quick) ? { mediaType, data } : undefined;
 }
 
@@ -103,7 +103,7 @@ export function imageAttachment(label: string, img: ImageData): ContextAttachmen
 
 /** `data:` URL of an image attachment (or of a stored message attachment), for a thumbnail. */
 export function imageSrc(a: { kind?: string; mediaType?: string; data?: string } | undefined): string | undefined {
-  if (!a || a.kind !== "image" || !isImageType(a.mediaType) || typeof a.data !== "string" || !a.data) return undefined;
+  if (a?.kind !== "image" || !isImageType(a.mediaType) || typeof a.data !== "string" || !a.data) return undefined;
   return `data:${a.mediaType};base64,${a.data}`;
 }
 
@@ -133,6 +133,12 @@ export function imageFiles(src: { files?: ArrayLike<File> | null; items?: ArrayL
 export function dragHasFiles(dt: DataTransfer | null | undefined): boolean {
   if (!dt) return false;
   return Array.from(dt.types ?? []).includes("Files") || (dt.files?.length ?? 0) > 0;
+}
+
+/** A dragged or copied file that the window was told of and not given, as on Linux: a list of addresses that reads as empty. A link's can be read. */
+export function fileNotHanded(dt: DataTransfer | null | undefined): boolean {
+  if (!dt || dragHasFiles(dt) || !Array.from(dt.types ?? []).includes("text/uri-list")) return false;
+  return !dt.getData("text/plain") && !dt.getData("text/uri-list");
 }
 
 /** An image payload as a Blob (to run a screenshot through the same checks and shrinking as a file). */

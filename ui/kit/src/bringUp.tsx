@@ -15,6 +15,7 @@ import {
   BRING_UP, BRING_UP_UNDO, FOR_EVERYONE, NEXT_MEETINGS, ONLY_NOTES, ONLY_YOU, SHARED_LIST, SHARE_POINT, SHARE_POINT_UNDO, bringUpInput, canBringUp, canShare, meetingSaid, readBroughtUp, readComing, readShared, readTakenBack,
   shareInput, whenSaid, willSee, type BringUpThing, type ComingMeeting,
 } from "./bringUpModel";
+import { actionsHere } from "./oneAsk";
 
 /** For a meeting that is open already, where the press needs no menu (Schedule's event dialog). */
 export { BRING_UP, BRING_UP_UNDO, FOR_EVERYONE, ONLY_NOTES, bringUpInput, canBringUp, readBroughtUp, readShared, readTakenBack, shareInput, willSee, type BringUpThing } from "./bringUpModel";
@@ -67,7 +68,7 @@ export function useBringUp(m: BringUpHost): { can: boolean; ask: (thing: BringUp
   useEffect(() => {
     let live = true;
     const look = () => {
-      void Promise.resolve().then(() => m.cap("actions.invoke", "list", {})).then((l) => { if (live) { setCan(canBringUp(l)); setShares(canShare(l)); } }, () => { /* cannot tell: as it was */ });
+      void Promise.resolve().then(() => actionsHere(m)).then((l) => { if (live) { setCan(canBringUp(l)); setShares(canShare(l)); } }, () => { /* cannot tell: as it was */ });
     };
     look();
     let off: (() => void) | undefined;

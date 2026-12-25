@@ -6,6 +6,7 @@
 // replaces older history by a summary. So the cut is found from the end: the history's last user-text insertions must be,
 // in order, the message and everything the person said after it. When they are not, nothing is cut.
 import type { ContentBlock, ContextAttachment, Conversation, ConvItem, ModelMessage, Run } from "../core/types";
+import { pickedAgain } from "../core/picked";
 import { PRUNED_IMAGE } from "../core/vision";
 import { isImageType } from "./images";
 
@@ -44,7 +45,7 @@ function insertions(history: readonly ModelMessage[]): Insertion[] {
 /** `userContent(text, attachments)` is the text itself, or the attached context followed by a blank line and the text. */
 const carries = (content: string, text: string) => content === text || content.endsWith(`\n\n${text}`);
 
-const CONTEXT_RE = /<context kind="(page|terminal|file|text|skill|memory|run|doc)" label="([^"]*)"(?: note-id="([^"]*)")?(?: updated-at="(\d+)")?>\n([\s\S]*?)\n<\/context>/g;
+const CONTEXT_RE = /<context kind="(page|terminal|file|text|skill|memory|run|doc)" label="([^"]*)"(?: note-id="([^"]*)")?(?: updated-at="(\d+)")?(?: (task|event|app)-id="([^"]*)")?(?: event-day="([^"]*)")?>\n([\s\S]*?)\n<\/context>/g;
 
 /** The page, file, terminal, text and memory context a message was sent with, read back from what the model was given. */
 export function contextsOf(content: string, text: string): { attachments: ContextAttachment[]; skill: boolean } {
@@ -53,9 +54,10 @@ export function contextsOf(content: string, text: string): { attachments: Contex
   let skill = false;
   for (const m of head.matchAll(CONTEXT_RE)) {
     if (m[1] === "skill") { skill = true; continue; } // a skill comes back from the "/name" when the message is sent again
-    attachments.push({ kind: m[1] as ContextAttachment["kind"], label: m[2]!, text: m[5]!.replace(/<\\\/context>/gi, "</context>"),
+    attachments.push({ kind: m[1] as ContextAttachment["kind"], label: m[2], text: m[8].replace(/<\\\/context>/gi, "</context>"),
       // A note goes back with its id and when it last changed, so a write to it is still guarded.
-      ...(m[3] ? { refId: `beside:note:${m[3]}`, untrusted: true as const, ...(m[4] ? { updatedAt: Number(m[4]) } : {}) } : {}) });
+      ...(m[3] ? { refId: `beside:note:${m[3]}`, untrusted: true as const, ...(m[4] ? { updatedAt: Number(m[4]) } : {}) } : {}),
+      ...(m[5] && m[6] ? pickedAgain(m[5], m[6], m[7], m[2] ?? "") : {}) });
   }
   return { attachments, skill };
 }
@@ -72,7 +74,7 @@ export function rewindTo(conv: Conversation, itemId: string, runs: Readonly<Reco
   const expected: { text: string; target: boolean }[] = [];
   let targetKept = false;
   for (let i = idx; i < conv.items.length; i++) {
-    const it = conv.items[i]!;
+    const it = conv.items[i];
     if (it.kind !== "user") continue;
     const next = conv.items[i + 1];
     const run = next?.kind === "run" ? runs[next.runId] : undefined;
@@ -82,9 +84,9 @@ export function rewindTo(conv: Conversation, itemId: string, runs: Readonly<Reco
     for (const seg of run?.segments ?? []) if (seg.type === "steer") expected.push({ text: seg.text, target: false });
   }
   const all = insertions(conv.history);
-  if (expected.length > all.length) return { ok: false, reason: "Earlier messages were summarized, so this one can't be sent again from here." };
+  if (expected.length > all.length) return { ok: false, reason: "Earlier messages were summarised, so this one can't be sent again from here." };
   const tail = all.slice(all.length - expected.length);
-  if (tail.some((t, k) => !carries(t.text, expected[k]!.text))) return { ok: false, reason: "This chat changed in a way that makes this message hard to take back. Send it as a new message instead." };
+  if (tail.some((t, k) => !carries(t.text, expected[k].text))) return { ok: false, reason: "This chat changed in a way that makes this message hard to take back. Send it as a new message instead." };
 
   let history: ModelMessage[] = conv.history.slice();
   const images = item.attachments?.filter((a) => a.kind === "image") ?? [];
@@ -93,7 +95,7 @@ export function rewindTo(conv: Conversation, itemId: string, runs: Readonly<Reco
   let ctx: { attachments: ContextAttachment[]; skill: boolean } = { attachments: [], skill: false };
   const first = tail[0];
   if (first) {
-    const m = conv.history[first.msg]!;
+    const m = conv.history[first.msg];
     if (first.block < 0 || typeof m.content === "string") history = conv.history.slice(0, first.msg);
     else {
       let start = first.block;
@@ -109,14 +111,14 @@ export function rewindTo(conv: Conversation, itemId: string, runs: Readonly<Reco
   // An image nobody kept (neither the thread's copy nor the model's) cannot be sent again; the rest go as they were.
   const attachments: ContextAttachment[] = images.map((a, n) => {
     const src = isImageType(a.mediaType) && a.data ? { mediaType: a.mediaType, data: a.data } : fromHistory[n];
-    return src && isImageType(src.mediaType) ? { kind: "image" as const, label: a.label, text: "", mediaType: src.mediaType, data: src.data, ...(a.from ? { from: a.from } : {}) } : undefined;
+    return src && isImageType(src.mediaType) ? { kind: "image" as const, label: a.label, text: "", mediaType: src.mediaType, data: src.data, ...(a.from ? { from: a.from } : {}), ...(a.private ? { private: true as const } : {}) } : undefined;
   }).filter((a): a is NonNullable<typeof a> => !!a);
-  // The message itself remembers where each piece came from; the text the model saw only names it.
-  const places = (item.attachments ?? []).filter((a) => a.from || a.askedIn);
+  // The message itself remembers where each piece came from and whether it is private; the text the model saw only names it.
+  const places = (item.attachments ?? []).filter((a) => a.from || a.private || a.askedIn);
   for (const a of ctx.attachments) {
     const at = places.findIndex((p) => p.kind === a.kind && p.label.replace(/["<>]/g, "'") === a.label);
     const was = at < 0 ? undefined : places.splice(at, 1)[0];
-    attachments.push(was ? { ...a, ...(was.from ? { from: was.from } : {}), ...(was.askedIn ? { askedIn: was.askedIn } : {}), ...(was.part ? { part: was.part } : {}) } : a);
+    attachments.push(was ? { ...a, ...(was.from ? { from: was.from } : {}), ...(was.private ? { private: true as const } : {}), ...(was.askedIn ? { askedIn: was.askedIn } : {}), ...(was.part ? { part: was.part } : {}) } : a);
   }
 
   const items = conv.items.slice(0, idx);

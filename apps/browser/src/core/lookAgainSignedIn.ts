@@ -1,4 +1,4 @@
-// Look again (Labs, browse.html#look-again): sites the person signed in to through Mini are not kept. The hub keeps a page's text
+// Look again (browse.html#look-again): sites the person signed in to through Mini are not kept. The hub keeps a page's text
 // "never [from] private windows, the Vault or your never-store list", and the Labs table names the gap: "sign-in detection is a
 // guess" (core/lookAgain.ts looksSignedIn reads a password field or an account address, and a members-only page at an ordinary
 // address slips through). Mini does know for certain when the person signs in through its own controls: a login filled from the

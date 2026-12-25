@@ -11,8 +11,10 @@ export const scenarios: Scenario[] = [
     const r = await e.run(p);
     expect(r.run.status).toBe("stopped"); expect(r.run.reason).toBe("no_progress");
     expect(p.invocations).toHaveLength(6);
-    expect(p.requests.map(req => (req.tail ?? "").includes("You are repeating successful tool calls"))).toEqual([false, false, false, true, true, true]);
-    for (const req of p.requests.slice(3)) expect((req.tail ?? "").match(/You are repeating successful tool calls/g)).toHaveLength(1);
+    expect(p.requests.map(req => (req.tail ?? "").includes("You are repeating successful tool calls"))).toEqual([false, false, false, true, true, true, false]);
+    // The last request asks for a final answer, without tools.
+    expect(p.requests[6].tail).toContain("no tool will run any more");
+    for (const req of p.requests.slice(3, 6)) expect((req.tail ?? "").match(/You are repeating successful tool calls/g)).toHaveLength(1);
   } },
   { name: "stall / changed result permits recovery", run: async e => {
     const p = new FakePlatform({ actions: [action("files.read.v1")], script: [...readScript(5), [text("Recovered with new evidence"), done()]], invoke: (_a, _i, n) => ({ status: "ok", output: n <= 3 ? "old" : "new" }) });

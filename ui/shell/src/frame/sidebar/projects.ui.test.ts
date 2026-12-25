@@ -28,7 +28,7 @@ const B = "dev.mini.browser", N = "dev.mini.notes", TERM = "dev.mini.terminal", 
 const app = (id: string, name: string) => ({ id, enabled: true, scope: { kind: "local" }, manifest: { id, name, capabilities: [], views: [{ id: "main", title: name, slots: ["pane"], default: "pane" }] } }) as never;
 const tab = (id: string, x: Partial<SbEntry> = {}): SbEntry => ({ appId: B, id, kind: "tab", title: `Page ${id}`, url: `https://${id}.test/`, ...x });
 const note = (id: string, x: Partial<SbEntry> = {}): SbEntry => ({ appId: N, id, kind: "item", title: `Note ${id}`, ...x });
-const tree = (active: object, team: { id: string; name: string }[] = []) => ({ active, local: [{ id: "local:w1", name: "Personal" }], accounts: [{ id: "a1", user: { name: "V" }, orgs: [{ id: "a1/o1", name: "Acme", workspaces: [{ id: "a1/w2", name: "Design", projects: team }] }] }] }) as never;
+const tree = (active: object, team: { id: string; name: string }[] = []) => ({ active, local: [{ id: "local:w1", name: "Personal" }], accounts: [{ id: "a1", user: { name: "V" }, orgs: [{ role: "member", id: "a1/o1", name: "Acme", workspaces: [{ id: "a1/w2", name: "Design", projects: team }] }] }] }) as never;
 
 let root: HTMLElement;
 const draw = () => act(() => render(h("div", {}, h(Sidebar, {} as never), h(ProjectPickMount, {})), root));
@@ -135,6 +135,15 @@ describe("in a project", () => {
     press($(".pj-offer .pj-put"));
     expect(saved()?.projects[0]?.items.map((i) => i.id)).toEqual(["a", "c"]);
     expect($(".pj-offer")).toBeNull();
+  });
+
+  it("an offered row's menu opens with Shift+F10", () => {
+    newProject([tab("a")], { name: "Trip", enter: true });
+    draw();
+    act(() => { sidebarEntries.value = [tab("a"), tab("c", { openedAt: Date.now() + 5 })]; });
+    expect(document.querySelector('[role="menu"]')).toBeNull();
+    act(() => { $(".pj-offer .sb-r")?.dispatchEvent(new KeyboardEvent("keydown", { key: "F10", shiftKey: true, bubbles: true, cancelable: true })); });
+    expect(document.querySelector('[role="menu"]')).not.toBeNull();
   });
 
   it("something made from inside it goes in once it has a page", () => {

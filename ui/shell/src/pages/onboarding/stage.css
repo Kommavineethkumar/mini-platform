@@ -105,6 +105,8 @@
 .onb-stage .onb-bento { margin-top: clamp(18px, 3.6cqh, 32px); } /* style-ok: closes up in a short window */
 .onb-stage :is(.onb-mode-card, .onb-engine) { padding: 0; background: transparent; box-shadow: none; border-radius: 0; border-bottom: 1px solid var(--hair); }
 .onb-stage :is(.onb-mode-card, .onb-engine)::after { display: none; }
+/* The pointer is answered by the ring or the tick (below), not by a box that touches the words. */
+.onb-stage .onb-engine:hover:not([aria-disabled="true"]), .onb-stage .onb-app:hover { box-shadow: none; }
 .onb-stage .onb-mode-hit { flex: none; gap: var(--sp-35); padding: var(--sp-4) 0; align-items: flex-start; min-height: 0; border-radius: var(--r-md); }
 .onb-stage .onb-engine { gap: var(--sp-35); padding: var(--sp-4) 0; }
 .onb-stage :is(.onb-mode-hit, .onb-engine) :is(.onb-tile, .lead-tile) { display: none; }
@@ -134,8 +136,8 @@
 .onb-stage .onb-app .ds { display: block; font-size: var(--fs-body); overflow: visible; }
 .onb-stage .onb-app .ck { width: 18px; height: 18px; border-radius: var(--r-sm); box-shadow: inset 0 0 0 1.5px var(--ctl-line); color: var(--on-accent); } /* style-ok: the empty box is a control outline, not a shadow */
 .onb-stage .onb-app.on .ck { background: var(--accent-fill); box-shadow: none; }
-/* An app that is here already is a plain row of the list too, not a grey box with an outline that its own words touch. */
-.onb-stage .onb-app.on[aria-disabled="true"] { background: none; box-shadow: none; }
+/* A picked app, or one that is here already, is a plain row of the list too: its tick says it, not a box with an outline that its own words touch. */
+.onb-stage .onb-app.on, .onb-stage .onb-app.on[aria-disabled="true"] { background: none; box-shadow: none; }
 .onb-stage .onb-app[aria-disabled="true"] .ck { width: auto; background: none; }
 .onb-stage .onb-body > .btn.ghost.sm { align-self: flex-start; margin-inline-start: calc(-1 * var(--sp-2)); color: var(--muted); }
 

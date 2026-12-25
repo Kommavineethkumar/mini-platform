@@ -141,7 +141,7 @@ describe("person sheet", () => {
   });
 
   it("lets a person set their own title but not their manager", async () => {
-    const onSaved = await mount(session("cal", "member"), people[2]!);
+    const onSaved = await mount(session("cal", "member"), people[2]);
     expect(root.textContent).toContain("Reports toBea › Amy");
     expect([...root.querySelectorAll("label")].some((l) => l.textContent === "Manager")).toBe(false);
     act(() => { const i = input("Title"); i.value = "Senior designer"; i.dispatchEvent(new Event("input", { bubbles: true })); });
@@ -176,7 +176,7 @@ describe("person sheet", () => {
 
   it.each(["title", "manager"] as const)("retains the edited %s without reverting a teammate's other update", async field => {
     const s = session("amy", "admin");
-    const cal = people[2]!;
+    const cal = people[2];
     const onSaved = vi.fn(async () => {});
     await mount(s, cal, onSaved);
     if (field === "title") {
@@ -236,7 +236,7 @@ describe("person sheet", () => {
   });
 
   it("is read-only for someone else", async () => {
-    await mount(session("dee", "member"), people[1]!);
+    await mount(session("dee", "member"), people[1]);
     expect(root.querySelector("input")).toBeNull();
     expect(button(/^Save/)).toBeUndefined();
     expect(root.textContent).toContain("Lead");
@@ -271,18 +271,18 @@ describe("staffing", () => {
     await mount();
     expect(root.textContent).toContain("Lead");
     choose(root.querySelector(`select[aria-label="Bea's role"]`) as HTMLSelectElement, "viewer");
-    await vi.waitFor(() => expect(calls.staffing).toEqual([["add", "project", "prj1", "bea", "viewer"]]));
+    await vi.waitFor(() => expect(calls.staffing).toEqual([["add", "project", "prj1", "bea", "viewer", "admin"]]));
     await vi.waitFor(() => expect(button(/^Remove Cal/).disabled).toBe(false));
     act(() => button(/^Remove Cal/).click());
     await vi.waitFor(() => expect(document.body.textContent).toContain("They stop being its lead."));
     await confirm();
-    await vi.waitFor(() => expect(calls.staffing.at(-1)).toEqual(["remove", "project", "prj1", "cal"]));
+    await vi.waitFor(() => expect(calls.staffing.at(-1)).toEqual(["remove", "project", "prj1", "cal", "member"]));
     const add = [...root.querySelectorAll("select")].find((s) => [...s.options].some((o) => o.textContent === "Dee, Analyst"))!;
     expect([...add.options].map((o) => o.value)).toEqual(["", "amy", "dee"]);
     await vi.waitFor(() => expect(button(/^Remove Bea/).disabled).toBe(false));
     choose(add, "dee");
     await act(async () => { ([...root.querySelectorAll("button")].find((b) => b.textContent === "Add") as HTMLButtonElement).click(); });
-    await vi.waitFor(() => expect(calls.staffing.at(-1)).toEqual(["add", "project", "prj1", "dee", "member"]));
+    await vi.waitFor(() => expect(calls.staffing.at(-1)).toEqual(["add", "project", "prj1", "dee", "member", null]));
     expect(calls.staffing.some((c) => (c as unknown[])[0] === "put")).toBe(false);
   });
 

@@ -11,16 +11,23 @@ import { answersFor, handedOver, type Answers } from "./inboxAnswerLogic";
 import { group, waitsOnMe, type InboxView } from "./inboxLogic";
 import { noteWords } from "./itemDiscussions";
 import { contexts } from "./store";
+import { rolesIn } from "./teamWrites";
 
 export interface Said { view: InboxView; can: Answers; /** Words, a question too, so it may be marked read; what was given waits for its answer. */ read: boolean; /** The item it hands over, `<app>|<key>`, for a hand-over in an item's discussion. */ item?: string }
 
-/** Unread, answerable where it is, what waits on the person first. */
-export const inboxWaiting = computed<readonly Said[]>(() => group(contexts.value, inboxHeard.value, Date.now(), noteWords).filter((g) => g.id !== "earlier").flatMap((g) => g.items).flatMap((view): Said[] => {
+const saidOf = (view: InboxView): Said[] => {
   const n = view.item.note, me = noteWords.me?.(view.item.account);
-  if (isAppNotification(n) || answerAt(view.item.key).phase === "done") return [];
+  if (isAppNotification(n) || rolesIn(view.item.account, view.item.org)?.role === "guest" || answerAt(view.item.key).phase === "done") return [];
   const can = answersFor(n, me), about = n.kind === "message" && handedOver(n, me) ? parseDiscussionTitle(n.title) : null;
   return can.reply || can.take ? [{ view, can, read: !waitsOnMe(n, me), ...(about ? { item: `${about.appId}|${about.key}` } : {}) }] : [];
-}));
+};
+/** Unread, answerable where it is, what waits on the person first. */
+export const inboxWaiting = computed<readonly Said[]>(() => group(contexts.value, inboxHeard.value, Date.now(), noteWords).filter((g) => g.id !== "earlier").flatMap((g) => g.items).flatMap(saidOf));
+/** The words with this key, while they are in a row that waits: more was said there since, and the row is about that now. */
+export function saidBefore(key: string): Said | undefined {
+  const item = inboxWaiting.peek().some((s) => s.view.keys.includes(key)) && inboxHeard.peek().find((i) => i.key === key);
+  return item ? group(contexts.peek(), [item], Date.now(), noteWords).flatMap((g) => g.items).flatMap(saidOf)[0] : undefined;
+}
 
 /** One of them as the phone gets it. */
 export function saidEntry({ view, can, read }: Said): Omit<TeamEntry, "id"> {

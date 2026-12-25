@@ -200,7 +200,7 @@ export function RequestsPage(props: PageProps) {
                   ? <Settled on={wentByAnswer}><Empty icon="check" title="Nothing waiting" sub="When an app or the agent needs you, it shows here and at the top of the window." /></Settled>
                   : shownPending.length === 0 ? <NoMatch onClear={() => setFilter({})} />
                   : shownPending.slice(0, fill.upTo).map((r) => <Row key={r.id} id={r.id} w={words(r)} selected={current?.id === r.id} stop={stopId === r.id} pick={setSel} />)
-              ) : allGroups.length === 0 ? <Empty icon="clock" title="No decisions yet" sub="Requests you allow or deny are kept here." />
+              ) : allGroups.length === 0 ? <Empty icon="clock" title="No decisions yet" sub="What you allow and do not allow is kept here." />
               : groups.length === 0 ? <NoMatch onClear={() => setFilter({})} />
               : drawnGroups(groups, fill.upTo).map((g) => (
                 <div key={g.heading}>
@@ -398,7 +398,7 @@ function Detail({ r, names, now, orgOf, onDecided, settle, follows }: { r: Appro
     // Round two hundred and sixty-five: a yes that leaves a line in the Trust ledger offers Open the Trust ledger, at that line,
     // as the approval card's toast does (frame/decidedLedger.ts); nothing is read until it is pressed.
     const ledger = decidedLedgerAction(r.id, d.decision);
-    onDecided(r.kind === "agent_connect" ? (d.decision === "deny" ? `${actorLabel(r.actor, names)} was not connected` : `${actorLabel(r.actor, names)} is connected`) : d.decision === "deny" ? "Denied" : d.decision === "allow_always" ? "Allowed, and a rule was added" : d.decision === "allow_task_site" ? `Allowed on ${taskSite(r)} for this task` : d.decision === "allow_task" ? "Allowed for this task" : "Allowed once",
+    onDecided(r.kind === "agent_connect" ? (d.decision === "deny" ? `${actorLabel(r.actor, names)} was not connected` : `${actorLabel(r.actor, names)} is connected`) : d.decision === "deny" ? "Not allowed" : d.decision === "allow_always" ? "Allowed, and a rule was added" : d.decision === "allow_task_site" ? `Allowed on ${taskSite(r)} for this task` : d.decision === "allow_task" ? "Allowed for this task" : "Allowed once",
       ledger && { label: ledger.action, run: ledger.onAction });
   };
 

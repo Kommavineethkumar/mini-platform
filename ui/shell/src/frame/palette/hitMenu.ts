@@ -8,6 +8,7 @@ import type { RowAction } from "../picker/Actions";
 import { keyIs } from "../picker/keys";
 import type { Place } from "../picker/Place";
 import { plain } from "../picker/rows";
+import { holdFloating } from "./floating";
 import { isRisky, riskSentence } from "./barRows";
 import { hitVerbs, openTitle, type HitDo, type HitVerb, type Picked } from "./hitActions";
 import { elsewhere, hitForPayload, readFor, runHit } from "./hitRun";
@@ -69,7 +70,7 @@ export function hitMenu(d: HitMenuDeps) {
     const no = elsewhere(h);
     if (no) { d.notice(no); return; }
     switch (x.do) {
-      case "copy": void navigator.clipboard.writeText(x.text).then(() => d.copied(x.said), () => d.notice("Mini could not copy that.")); d.close(); return;
+      case "copy": void holdFloating(navigator.clipboard.writeText(x.text).then(() => d.copied(x.said), () => d.notice("Mini could not copy that."))); d.close(); return;
       case "copyFrom": void copyFrom(x); return;
       case "open": d.close(); d.open(x.appId, x.params, x.beside); return;
       case "make":
@@ -99,7 +100,7 @@ export function hitMenu(d: HitMenuDeps) {
     return h ? hitVerbs(h, { actions: d.actions, installed: d.installed, now: Date.now() }).filter((v) => !(d.standalone && v.does.do === "open" && v.does.beside)).map((v) => row(h, v)) : [];
   };
   return {
-    rows,
+    rows, act,
     /** Join the call of an event, as its row's action does. */
     join: (h: CrossHit): void => {
       const v = hitVerbs(h, { actions: d.actions, installed: d.installed, now: Date.now() }).find((x) => x.id === "join");

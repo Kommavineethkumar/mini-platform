@@ -140,7 +140,7 @@ export function reviewColumn(t: Pick<WorkTask, "column" | "columns">): string | 
   const i = cols.findIndex((c) => c.id === "review" || /\breview\b/i.test(c.name));
   if (i < 0) return null;
   const at = cols.findIndex((c) => c.id === t.column);
-  return at >= 0 && at >= i ? null : cols[i]!.id;
+  return at >= 0 && at >= i ? null : cols[i].id;
 }
 
 /** The work done with its report, in one step the portal takes only from `from` as it holds it; then to review. */

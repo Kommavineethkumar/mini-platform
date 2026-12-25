@@ -3,7 +3,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { act } from "preact/test-utils";
-import { SnoozeForm, checkDraft, draftOf, draftRepeat, pickWords, repeatOptions } from "./index";
+import { SnoozeForm, checkDraft, draftOf, draftRepeat, pickSaid, pickWords, repeatOptions } from "./index";
 
 // Thursday, December 24 2026, 3:42 PM local time.
 const NOW = new Date(2026, 11, 24, 15, 42).getTime();
@@ -68,7 +68,7 @@ describe("the panel", () => {
     mount();
     type(labelled("Date"), "2026-12-30");
     type(labelled("Time"), "18:05");
-    expect(root.textContent).toContain(pickWords(at(12, 30, 18, 5)));
+    expect(root.querySelector(".snz-line")?.textContent).toBe(pickSaid(at(12, 30, 18, 5), Date.now()));
     submit();
     expect(onSnooze).toHaveBeenCalledExactlyOnceWith(at(12, 30, 18, 5), null);
   });
@@ -78,8 +78,8 @@ describe("the panel", () => {
     type(labelled("Date"), "2026-12-26"); // a Saturday
     repeat(/^Every weekday/);
     expect(labelled<HTMLInputElement>("Starts").value).toBe("2026-12-26");
-    expect(root.querySelector("strong")?.textContent).toMatch(/^Every weekday at 9:00/);
-    expect(root.textContent).toContain(`First: ${pickWords(at(12, 28, 9))}`);
+    // The rule and its time stand in the fields right above: only the first day is news, a Monday here.
+    expect(root.querySelector(".snz-line")?.textContent).toBe(`First: ${pickSaid(at(12, 28, 9), Date.now())}`);
     expect(root.textContent).toContain("Close the page when you’re done. It comes back next time.");
     submit();
     expect(onSnooze).toHaveBeenCalledExactlyOnceWith(at(12, 28, 9), { at: "09:00", days: [1, 2, 3, 4, 5] });
@@ -116,5 +116,49 @@ describe("the panel", () => {
     expect(root.querySelector(".mini-listbox")).toBeNull();
     submit();
     expect(onSnooze).toHaveBeenCalledExactlyOnceWith(at(12, 25, 9), undefined);
+  });
+
+  describe("until the page changes", () => {
+    const onChange = vi.fn();
+    beforeEach(() => onChange.mockClear());
+    const choose = (text: string) => act(() => must([...root.querySelectorAll<HTMLElement>('[role="radio"]')].find((b) => b.textContent === text), text).click());
+    const box = () => must(root.querySelector<HTMLInputElement>('input[type="checkbox"]'), "checkbox");
+
+    it("is a second way only where the page can wait, and has a latest day to begin with", () => {
+      mount();
+      expect(root.querySelector('[role="radiogroup"]')).toBeNull();
+      mount({ onChange });
+      expect(root.querySelector('[role="radiogroup"]')?.getAttribute("aria-label")).toBe("Come back");
+      choose("When it changes");
+      expect(root.querySelector("select")).toBeNull();
+      expect(labelled<HTMLInputElement>("Date").value).toBe("2027-01-23");
+      expect(root.textContent).toContain(`Back when the page changes, or ${pickWords(at(1, 23, 9, 0, 2027))} at the latest.`);
+      submit();
+      expect(onChange).toHaveBeenCalledExactlyOnceWith(at(1, 23, 9, 0, 2027));
+      expect(onSnooze).not.toHaveBeenCalled();
+    });
+
+    it("can go without a latest day, and refuses one that has passed", () => {
+      mount({ onChange });
+      choose("When it changes");
+      type(labelled("Date"), "2026-12-01");
+      submit();
+      expect(root.querySelector('[role="alert"]')?.textContent).toBe("That time has already passed. Pick a later one.");
+      act(() => box().click());
+      expect(root.querySelector('input[type="date"]')).toBeNull();
+      expect(root.textContent).toContain("Back when the page changes.");
+      submit();
+      expect(onChange).toHaveBeenCalledExactlyOnceWith(null);
+    });
+
+    it("opens on the wait the page has", () => {
+      mount({ onChange, from: { until: at(1, 5, 9, 0, 2027), change: { latest: true } } });
+      expect(labelled<HTMLInputElement>("Date").value).toBe("2027-01-05");
+      act(() => render(null, root));
+      mount({ onChange, from: { until: at(12, 20, 9, 0, 2027), change: { latest: false } } });
+      expect(box().checked).toBe(false);
+      choose("At a time"); // a year on is no time the person picked
+      expect(labelled<HTMLInputElement>("Date").value).toBe("2026-12-25");
+    });
   });
 });

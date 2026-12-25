@@ -5,6 +5,8 @@ import { MINUTE, addDays, dayKey, type Person, type ScheduleEvent } from "../src
 import { makeTask, taskInput, taskSince, type StepRoom } from "../src/stepTask";
 import { KEEP_DAYS, KEEP_LEFT_DAYS, homesOf, lastTime, linkId, pointId, readTalk, staleTalk, talkProblem, tickId, type Point, type TalkEntry } from "../src/talk";
 import { dayToOpen } from "../src/sharedEvent";
+import { createCollabRoom } from "../../../sdk/js/src/collab";
+import { fakeCollabHost, fakePortal, teamScope as memberOf } from "../../../sdk/js/test/harness";
 
 const at = (day: number, hour: number, minute = 0) => new Date(2024, 1, day, hour, minute).getTime();
 const asha: Person = { id: "u1", name: "Asha" }, ben: Person = { id: "u2", name: "Ben" };
@@ -209,5 +211,25 @@ describe("the day a shared event opens on", () => {
     expect(dayToOpen(event({ repeat: "daily", start: at(6, 22), end: at(7, 1) }), at(9, 0, 30))).toBe("2024-02-08");
     expect(dayToOpen(event({ repeat: "yearly" }), at(7, 9))).toBe("2025-02-06");
     expect(dayToOpen(event({ repeat: "weekly", count: 1, skipped: ["2024-02-06"] }), at(7, 9))).toBeNull();
+  });
+});
+
+describe("a task from a step when the connection goes just as it is pressed", () => {
+  it("makes none, and leaves the one a teammate made meanwhile", async () => {
+    const portal = fakePortal(), h = fakeCollabHost(memberOf("member"), { request: portal.request }), s = step(1), id = taskId(s.id);
+    portal.set(s.id, s.value);
+    const open = () => createCollabRoom(h.host, "talk", { validate: leftProblem, presenceMs: 0 });
+    const mine = await open(), theirs = { state: "made", name: "Ben", task: "t_ben" };
+    portal.up = false;
+    const create = async () => { throw new Error("no task should be made"); };
+    expect(await makeTask({ room: mine as unknown as StepRoom, step: s, input: { title: "Step 1", notes: "" }, name: "Asha", create, list: async () => ({ tasks: [] }), current: () => true })).toMatchObject({ is: "refused", why: expect.stringContaining("offline") });
+    portal.up = true;
+    portal.set(id, theirs);
+    mine.close();
+    // The next look at the room sends what still waited here.
+    const again = await open();
+    await new Promise((r) => setTimeout(r, 30));
+    expect(portal.entries[id]).toMatchObject({ value: theirs, by: "usr_other" });
+    again.close();
   });
 });

@@ -3,8 +3,9 @@
 import { useMemo, useState } from "preact/hooks";
 import { Button, Field, Icon } from "@mini/kit";
 import type { Draft } from "./form";
+import { localeDayFirst } from "./locale";
 import type { WeekStart } from "./model";
-import { NOTHING_FOUND, opensAs, repeatSaid, typedDraft, understood } from "./typeEvent";
+import { NOTHING_FOUND, opensAs, remindNote, repeatSaid, typedDraft, understood } from "./typeEvent";
 import { readTyped } from "./stretch";
 
 export interface StartLineProps {
@@ -21,12 +22,12 @@ export const readsEnglish = (language: string | undefined): boolean => /^en\b/i.
 
 function TypedStart({ base, names, now, weekStart, hour12, onOpen }: NonNullable<StartLineProps["typed"]>) {
   const [line, setLine] = useState("");
-  const read = useMemo(() => readTyped(line, { now, weekStart, names }), [line, now, weekStart, names]);
+  const read = useMemo(() => readTyped(line, { now, weekStart, names, dayFirst: localeDayFirst(), several: true }), [line, now, weekStart, names]);
   const often = repeatSaid(read, now);
   const open = () => {
     if (!line.trim()) return;
     // The clock may have moved on since the line was last drawn: "in 20 min" counts from the press.
-    const at = Date.now(), t = readTyped(line, { now: at, weekStart, names });
+    const at = Date.now(), t = readTyped(line, { now: at, weekStart, names, dayFirst: localeDayFirst(), several: true });
     onOpen(typedDraft(base(at), t), t.length !== null);
   };
   return (
@@ -34,7 +35,7 @@ function TypedStart({ base, names, now, weekStart, hour12, onOpen }: NonNullable
       <Field ariaLabel="Type an event" value={line} onInput={setLine} onEnter={open} icon="edit" width="100%" placeholder="Type an event: lunch with Sam Friday 1pm"
         trailing={line.trim() ? <Button size="sm" kind="primary" onClick={open}>Fill in the event</Button> : undefined} />
       <p class="start-said" role="status">{line.trim() === "" ? "" : understood(read)
-        ? <><Icon name="check" size={12} /><span>{opensAs(typedDraft(base(now), read), now, hour12)}{often && ` ${often}.`}</span></> : <span>{NOTHING_FOUND}</span>}</p>
+        ? <><Icon name="check" size={12} /><span>{opensAs(typedDraft(base(now), read), now, hour12)}{often && ` ${often}.`}{remindNote(line) && ` ${remindNote(line)}`}</span></> : <span>{NOTHING_FOUND}</span>}</p>
     </div>
   );
 }

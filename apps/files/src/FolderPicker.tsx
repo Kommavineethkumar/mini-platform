@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useId, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
 import { Button, Dialog, fileNameProblem, Icon, platformKind } from "@mini/kit";
 import { api, explain } from "./api";
 import { sortEntries } from "./core";
+import { LikelyPlaces } from "./belongs/LikelyPlaces";
 import { useFocusBack, useRowKeys } from "./focus";
 import { joinPath, requireLeafName } from "./policy";
 
@@ -43,6 +44,7 @@ export function FolderPicker({ verb, target, many, start, pending, error, onPick
   }, [folders]);
   // A folder that is not there yet can be made here and is entered at once, so what was picked still goes into it in one go.
   const [naming, setNaming] = useState<{ error: string; making: boolean }>();
+  const problemId = useId();
   const nameField = useRef<HTMLInputElement>(null);
   const addFolder = useRef<HTMLDivElement>(null);
   const making = !!naming?.making;
@@ -79,14 +81,15 @@ export function FolderPicker({ verb, target, many, start, pending, error, onPick
   const itself = (path: string) => !!many?.paths.includes(path);
   return <Dialog title={many?.title ?? `${verb} ${leafOf(target)}`} sub={many && many.paths.length > 1 ? "Choose where they go. Nothing is replaced: a name that is taken there gets a number." : `Choose where it goes. Nothing is replaced: if the name is taken there, this one gets a number.`} onClose={() => { if (!pending && !making) onClose(); }} canEscape={() => !askingNow.current}
     footer={<><Button disabled={pending || making} onClick={onClose}>Cancel</Button><Button kind="primary" disabled={pending || asking || samePlace || folders === undefined} onClick={() => onPick(folder)}>{verb === "Move" ? "Move here" : "Copy here"}</Button></>}>
-    <div class="picker-where" ref={addFolder} tabIndex={-1}>{folder && <Button size="sm" icon="up" disabled={pending || asking} onClick={() => enter(parentOf(folder), !parentOf(folder))}>Up</Button>}<strong aria-live="polite">In {here}</strong>{folder && <span class="muted">{folder}</span>}<span class="toolbar-grow" />{!asking && <Button size="sm" icon="plus" disabled={pending || folders === undefined || !!failed} onClick={() => setNaming({ error: "", making: false })}>New folder</Button>}</div>
+    <div class="picker-where" ref={addFolder} tabIndex={-1}>{folder && <Button size="sm" icon="up" disabled={pending || asking} onClick={() => enter(parentOf(folder), !parentOf(folder))}>Up</Button>}<strong aria-live="polite">In {here}</strong>{folder.includes("/") && <span class="muted">{folder}</span>}<span class="toolbar-grow" />{!asking && <Button size="sm" icon="plus" disabled={pending || folders === undefined || !!failed} onClick={() => setNaming({ error: "", making: false })}>New folder</Button>}</div>
     {naming && <fieldset class="picker-new" aria-label={`New folder in ${here}`} onKeyDown={(e) => { if (e.key === "Escape" && !e.isComposing) { e.preventDefault(); e.stopPropagation(); stopNaming(); } }}>
-      <input ref={nameField} class="name-input" aria-label="Folder name" placeholder="Folder name" readOnly={making} aria-invalid={naming.error ? true : undefined}
+      <input ref={nameField} class="name-input" aria-label="Folder name" placeholder="Folder name" readOnly={making} aria-invalid={naming.error ? true : undefined} aria-describedby={naming.error ? problemId : undefined}
         onKeyDown={(e) => { if (e.key === "Enter" && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); if (!e.repeat) void make(); } }} />
       <Button size="sm" disabled={making} onClick={stopNaming}>Not now</Button>
       <Button size="sm" kind="primary" disabled={making} onClick={() => void make()}>Create</Button>
     </fieldset>}
-    {naming?.error && <div class="error-note" role="alert"><Icon name="warn" size={13} />{naming.error}</div>}
+    {naming?.error && <div id={problemId} class="error-note" role="alert"><Icon name="warn" size={13} />{naming.error}</div>}
+    {verb === "Move" && !asking && <LikelyPlaces paths={many?.paths ?? [target]} shown={folder === start} disabled={pending} onGo={(next) => enter(next, true)} />}
     <section ref={list} {...keys} tabIndex={-1} class="picker-list" aria-label={`Folders in ${here}`}>
       {folders === undefined && <p class="muted" role="status">Reading folders…</p>}
       {folders?.map((f) => <button key={f.path} type="button" class={`file-row${itself(f.path) ? " pick-itself" : ""}`} disabled={pending || asking || itself(f.path)} onClick={() => enter(f.path, true)}><span class="ficon tone-folder" aria-hidden="true"><Icon name="folder" size={14} /></span><span class="file-name">{f.name}</span>{itself(f.path) && <span class="row-meta">Can’t go into itself</span>}</button>)}

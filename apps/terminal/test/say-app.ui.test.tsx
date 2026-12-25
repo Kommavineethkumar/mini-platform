@@ -153,8 +153,8 @@ it("what the person ran before is found with no model, and typed on Enter", asyn
   await openSay();
   await words("compose");
   expect(say()?.querySelector('[aria-selected="true"]')?.textContent).toContain("docker compose up -d");
-  expect(say()?.textContent).toContain("Choose a model in Settings › Models");
-  await press(button("Open Settings › Models"));
+  expect(say()?.textContent).toContain("Choose a model in Settings › Agent › Models");
+  await press(button("Open Models"));
   expect(f.opened).toHaveBeenCalledWith({ app: "core", view: "settings", params: { section: "models" } });
   await key(field(), "Enter");
   expect(socket("one").typed()).toBe("docker compose up -d");

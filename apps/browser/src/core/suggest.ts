@@ -1,15 +1,16 @@
 // Omnibox suggestions: open tabs, bookmarks, history, search. One ranked list.
+import { looksLikeJob } from "./jobs";
 import type { SiteScope } from "./siteSearch";
 import type { TeamFind } from "./teamFind";
 import type { Bookmark, HistoryEntry, SearchChoice, Tab } from "./types";
 import { displayUrl, hostOf, parseInput, parseUrl, searchName, searchUrl, unicodeHost, urlKey } from "./url";
 
-export type SuggestKind = "tab" | "bookmark" | "history" | "url" | "search" | "ask" | "site" | "team";
+export type SuggestKind = "tab" | "bookmark" | "history" | "url" | "search" | "ask" | "job" | "site" | "team";
 export interface Suggestion {
   kind: SuggestKind;
   title: string;
   url: string;
-  /** Right-aligned label: "Open tab", "History", "Bookmark", "Search Google" (the engine's name), "Go", "Ask Mini", "Press Tab" */
+  /** Right-aligned label: "Open tab", "History", "Bookmark", "Search Google" (the engine's name), "Go", "Ask Mini", "In the background", "Press Tab" */
   label: string;
   /** Secondary text after the title (host, folder, time) */
   sub?: string;
@@ -34,6 +35,8 @@ export interface SuggestInput {
   currentTab?: string | null;
   /** private browsing: only offer open private tabs from this mode; history is not offered */
   limit?: number;
+  /** Mini can do a job from here while the person keeps browsing (not in a private or an agent's tab): offered under words that read as one. */
+  jobs?: boolean;
 }
 
 /** At most this many of the team's pages under what was typed. */
@@ -89,7 +92,7 @@ function scoreOf(toks: string[], joined: string, t: string, key: string, host: s
   }
   let score = 0;
   for (let i = 0; i < n; i++) {
-    const tok = toks[i]!;
+    const tok = toks[i];
     const inTitle = t.indexOf(tok);
     const inUrl = key.indexOf(tok);
     if (inTitle < 0 && inUrl < 0) return -1;
@@ -211,7 +214,7 @@ function patchIndex(ix: PageIndex, list: readonly HistoryEntry[]): boolean {
   let d = -1;
   const scanMax = Math.min(prev.length, 64);
   for (let i = 0; i < scanMax; i++) {
-    if (sameHistoryEntry(prev[i]!, head)) { d = i; break; }
+    if (sameHistoryEntry(prev[i], head)) { d = i; break; }
   }
   if (d < 0) d = prev.indexOf(head, scanMax);
   if (d < 0 || prev.length - d > next.length) return false; // not a prefix drop, or the tail shrank
@@ -298,6 +301,9 @@ export function looksLikeQuestion(text: string): boolean {
 /** The "Ask Mini: …" row (BRW-02): pressing it, or Enter while it leads the list, asks the Agent instead of searching. */
 export const askRow = (q: string): Suggestion => ({ kind: "ask", title: `Ask Mini: ${q.trim()}`, url: "", label: "Ask Mini", score: 2000 });
 
+/** "Let Mini do it: …": the words become a job that runs while the person keeps browsing (core/jobs.ts). Never what a plain Enter takes. */
+export const jobRow = (q: string): Suggestion => ({ kind: "job", title: `Let Mini do it: ${q.trim()}`, url: "", label: "In the background", score: -1 });
+
 export function suggest(query: string, inp: SuggestInput): Suggestion[] {
   const q = query.trim();
   const now = inp.now ?? Date.now();
@@ -342,7 +348,7 @@ export function suggest(query: string, inp: SuggestInput): Suggestion[] {
   let keptSites: ReadonlySet<string | undefined> = new Set();
   const pages = historyPages(inp.history);
   for (let i = 0; i < pages.length; i++) {
-    const { h, n, a, t, hay } = pages[i]!;
+    const { h, n, a, t, hay } = pages[i];
     const sc = scoreOf(toks, joined, t, a.matchKey, a.lowHost, hay);
     if (sc < 0) continue;
     if (a.key === typedKey) known = true;
@@ -376,13 +382,15 @@ export function suggest(query: string, inp: SuggestInput): Suggestion[] {
   const go = extra.filter((e) => e.kind === "url");
   // A known page whose address starts with what was typed beats "Go to <typed>"; otherwise Go comes first.
   const knownFirst = !!rows[0] && !!typedKey && addrOf(rows[0].url).key.startsWith(typedKey.replace(/\/$/, ""));
-  const out = knownFirst ? [rows[0]!, ...go, ...rows.slice(1), ...extra.filter((e) => e.kind === "search")] : [...go, ...rows, ...extra.filter((e) => e.kind === "search")];
+  const out = knownFirst ? [rows[0], ...go, ...rows.slice(1), ...extra.filter((e) => e.kind === "search")] : [...go, ...rows, ...extra.filter((e) => e.kind === "search")];
   if (out[0] && !out.some((r) => r.top) && out[0].kind === "url") out[0] = { ...out[0], top: true };
   // A question leads with "Ask Mini: …" (BRW-02), above any page that merely matches its words; the web search stays below.
   if (parsed.kind === "search" && looksLikeQuestion(q)) out.unshift(askRow(q));
+  // The same words as a job stand under the web search (under "Ask Mini" for a question), so what Enter takes does not change.
+  if (inp.jobs && parsed.kind === "search" && looksLikeJob(q)) out.splice(out[0]?.kind === "ask" ? 1 : out.length, 0, jobRow(q));
   // The team's pages come last, so nothing above them moves and Enter means what it did. One that is listed already is not said twice.
   if (inp.team?.length) {
-    const listed = new Set(out.filter((r) => r.kind !== "search" && r.kind !== "ask").map((r) => addrOf(r.url).key));
+    const listed = new Set(out.filter((r) => r.kind !== "search" && r.kind !== "ask" && r.kind !== "job").map((r) => addrOf(r.url).key));
     const team = inp.team.flatMap((f): Suggestion[] => {
       const sc = scoreOf(toks, joined, f.text, f.addr.matchKey, f.addr.lowHost, f.hay);
       return sc < 0 || listed.has(f.addr.key) ? [] : [{ kind: "team", title: f.title, url: f.url, label: "From the team", sub: f.sub, score: sc }];

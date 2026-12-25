@@ -3,7 +3,7 @@
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { asha, button, click, lab, me, need, press, root, row, setUp, tearDown } from "./labsHarness";
+import { asha, button, click, lab, me, moment, need, press, root, row, setUp, tearDown } from "./labsHarness";
 import type { ScheduleEvent } from "../src/model";
 
 /** What asks again when the schedule is back in view. */
@@ -32,7 +32,7 @@ const start = async () => {
 };
 const reads = () => lab.call.mock.calls.filter(([a]) => a === TASKS).length;
 const undo = async () => { await act(async () => { need(lab.onCommand, "the command listener")({ name: "toast.action", args: { action: "Undo" } }); await new Promise((r) => setTimeout(r, 0)); }); };
-const back = async () => { await act(async () => { for (const fn of again) fn(); }); await settle(); await settle(); };
+const back = async () => { moment(); await act(async () => { for (const fn of again) fn(); }); await settle(); await settle(); };
 const card = (id = "p") => need(root.querySelector<HTMLElement>(`[data-event="${id}"]`), "the block");
 const toast = vi.fn<(text: string, action?: string) => void>();
 

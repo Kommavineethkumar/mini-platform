@@ -45,13 +45,14 @@
 .inbox-talk b { font-weight: var(--fw-medium); color: var(--ink2); }
 .inbox-talk > [data-here] { color: var(--ink); }
 .inbox-talk > [data-here] b { color: var(--ink); }
-/* A row of the team's work: the thing and its buttons on top, and under them what was said, where and when, and the answers, across the row's width. */
+/* A row of the team's work: who did what and the row's buttons on top, and under them the thing, what was said, where and when, and the answers, across the row's width. */
 .inbox-work { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; column-gap: var(--sp-25); row-gap: 0; }
 .inbox-work .inbox-text { display: contents; font-size: var(--fs-body); }
 .inbox-work .inbox-lead { grid-row: 1 / span 4; }
-.inbox-work .inbox-line, .inbox-work .inbox-title { grid-column: 2; }
-.inbox-work .inbox-actions { grid-area: 1 / 3 / span 2 / 4; align-self: start; }
-.inbox-work .inbox-said, .inbox-work .inbox-talk, .inbox-picks, .inbox-foot { grid-column: 2 / -1; }
+.inbox-work .inbox-line { grid-column: 2; align-self: center; }
+.inbox-work .inbox-actions { grid-area: 1 / 3; }
+.inbox-work .inbox-actions > span { display: inline-flex; }
+.inbox-work .inbox-title, .inbox-work .inbox-said, .inbox-work .inbox-talk, .inbox-picks, .inbox-foot { grid-column: 2 / -1; }
 .inbox-row.unread .inbox-title, .inbox-row.agent-needs .inbox-title { font-weight: var(--fw-semibold); }
 .inbox-row.agent-needs .inbox-actions { flex-direction: column; align-items: stretch; }
 /* Answering where it is: the choices at the end of the last line, and the box a reply is written in under it. */

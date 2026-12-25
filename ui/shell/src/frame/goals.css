@@ -24,7 +24,7 @@
 .goals-reached small { display: block; color: var(--muted); font-size: var(--fs-sm); }
 
 .goals-form { display: flex; flex-direction: column; gap: var(--sp-4); }
-.goals-words { display: grid; grid-template-columns: minmax(0, 1fr) 150px; gap: var(--sp-3); align-items: start; }
+.goals-words { display: grid; grid-template-columns: minmax(0, 1fr) calc(150px * var(--text-scale, 1)); gap: var(--sp-3); align-items: start; }
 .goals-pick { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; margin: 0; padding: 0; border: 0; }
 .goals-pick legend { padding: 0; font-size: var(--fs-body); font-weight: var(--fw-semibold); }
 .goals-pick > p, .goals-group > h4 { margin: 0; color: var(--muted); font-size: var(--fs-sm); line-height: var(--lh); }

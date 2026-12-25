@@ -135,6 +135,19 @@ fn inbox_brings_together_assignment_review_and_mention_once_per_work() {
     let again = rows(&c.priya);
     assert_eq!(again.len(), 1, "a repeated assignment is the same row");
     assert!(again[0]["readAt"].is_null(), "and it is unread again");
+    assert!(again[0].get("via").is_none(), "a person's own assignment names nothing else");
+
+    // one that a team's rule or an agent makes for somebody says so, however it is made, and settles like any other
+    p.ok(p.patch(&format!("/tasks/{assigned}"), &c.rahul, json!({"assignee": null})));
+    p.ok(p.patch(&format!("/tasks/{assigned}"), &c.rahul, json!({"assignee": format!("user:{priya_id}"), "via": "Team rule"})));
+    assert_eq!((rows(&c.priya).len(), rows(&c.priya)[0]["via"].as_str()), (1, Some("Team rule")));
+    p.ok(p.patch(&format!("/tasks/{assigned}"), &c.rahul, json!({"assignee": null})));
+    let settled = rows(&c.priya);
+    assert_eq!((settled[0]["settled"].as_bool(), settled[0].get("via")), (Some(true), None));
+    assert!(settled[0]["readAt"].is_i64());
+    let made = p.ok(p.post(&tasks, &c.rahul, json!({"title":"Check it","assignee": format!("user:{priya_id}"),"via":"Team rule"})))["task"]["id"].as_str().unwrap().to_string();
+    assert!(rows(&c.priya).iter().any(|n| n["taskId"] == made.as_str() && n["via"] == "Team rule"));
+    p.ok(p.delete(&format!("/tasks/{made}"), &c.rahul));
 
     // a review request reaches everyone who can decide it (Priya, workspace admin; the org owner), once per task,
     // and never the asker, a guest or someone outside the workspace

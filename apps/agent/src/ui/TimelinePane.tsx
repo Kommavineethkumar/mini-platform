@@ -27,8 +27,8 @@ function timelineScope(c: Controller): string {
 export function TimelinePane({ c, s }: { c: Controller; s: UiState }) {
   const conv = s.conv;
   const events = useMemo(() => (conv ? chatTimeline(conv, s.runs) : []), [conv, s.runs]);
-  if (!conv) return <EmptyPanel size="inline" icon={null} announce title="Open a chat to see its timeline." />;
-  if (!events.length) return <EmptyPanel size="inline" icon={null} announce title="Nothing has happened in this chat yet." />;
+  if (!conv) return <EmptyPanel size="inline" icon={null} announce title="Open a chat to see its timeline" />;
+  if (!events.length) return <EmptyPanel size="inline" icon={null} announce title="Nothing has happened in this chat yet" />;
   const scope = timelineScope(c);
   const waiting = waitingEvents(events);
   const target = (state: UiState) => {

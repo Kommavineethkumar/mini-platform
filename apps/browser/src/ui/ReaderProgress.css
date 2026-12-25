@@ -1,13 +1,22 @@
 /* Reading progress: a thin line at the top of the Reader that follows the scroll, and a calm "Back to top" pill once the
-   reader is more than a screen down, with a quiet "N min left" beside it. Neither takes room in the layout. */
-.reader-progress { position: sticky; top: 0; grid-column: 1 / -1; height: 0; font-family: var(--sans); }
-.reader-progress-bar { height: 3px; pointer-events: none; }
+   reader is more than a screen down, with a quiet "N min left" beside it. Neither takes room in the layout. Backgrounds are
+   inherited down to the row so it can take the paper's own colour (nothing is painted on the way: the boxes have no height). */
+.reader-progress { position: sticky; top: 0; z-index: 1; /* style-ok: over the article and the highlight cards that scroll under it */ grid-column: 1 / -1; height: 0; background: inherit; font-family: var(--sans); }
+.reader-progress-bar { position: relative; z-index: 1; /* style-ok: the line stays over the row's paper in a narrow pane */ height: 3px; pointer-events: none; }
 .reader-progress-fill { height: 100%; width: 100%; transform-origin: left center; background: var(--accent); opacity: .85; transition: transform var(--dur-fast) var(--ease-linear); }
 .reader.dark .reader-progress-fill { opacity: 1; }
+/* The width beside the highlights' rail, when there is one (--reader-rail, styles.css): what the row has to itself. */
+.reader-top-lane { position: absolute; top: 0; left: 0; right: var(--reader-rail, 0px); height: 0; background: inherit; container: reader-top / inline-size; }
 .reader-top-row { position: absolute; top: var(--sp-3); right: var(--sp-3); display: flex; align-items: center; gap: var(--sp-2); }
 .reader-left { color: var(--reader-soft); font-size: var(--fs-meta); font-variant-numeric: tabular-nums; white-space: nowrap; pointer-events: none; }
 .reader-top { min-height: var(--hit-sm); padding: 0 var(--sp-25); border: 0; border-radius: var(--r-pill); background: var(--fill2); box-shadow: inset 0 0 0 1px var(--line); color: var(--reader-soft); font: inherit; font-size: var(--fs-meta); cursor: pointer; backdrop-filter: blur(8px); }
 .reader-top:hover { color: var(--ink); background: var(--ground); }
 .reader-top:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+/* No free margin beside the article (680px and its padding, with the pill on both sides): the row is a strip of the paper across
+   the top, so the words scroll under a plain edge and are never read through the pill. */
+@container reader-top (max-width: 1040px) {
+  .reader-top-row { top: 0; left: 0; right: 0; justify-content: flex-end; padding: var(--sp-15) var(--sp-3); background: inherit; border-bottom: 1px solid var(--line); }
+  .reader-top { backdrop-filter: none; }
+}
 @media (prefers-reduced-motion: reduce) { .reader-progress-fill { transition: none; } }
 @media (forced-colors: active) { .reader-progress-fill { background: Highlight; } .reader-top { border: 1px solid ButtonText; } }

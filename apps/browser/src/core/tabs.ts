@@ -1,16 +1,22 @@
 // Tab state reducer. Pure; the UI persists the result to storage.kv (state.ts pushTabs) and reads it back through restoreTabs.
 // Optimized for 500–2,000+ tabs on 1 GB RAM devices: O(1) WeakMap id-index sharing across in-place updates,
 // O(1) settled/no-given fast-path tracking, zero-alloc single-pass neighbour() selection, and no-op bailouts.
-import { addPlace, dropStaleGiven, forgetPlace, forgetSpot, givePlace, isGivenPlace, isGonePlace, isMorePlaces, isSpot, keepSpot, markMoved, markPlaceMoved, matchesPrimarySpot, rehome, restorePlace, settleHome, settleHomes, takeBackPlace, type PrimarySpotReview, type Spot } from "./place";
+import { addPlace, dropStaleGiven, forgetPlace, forgetSpot, givePlace, isGivenPlace, isSpot, keepSpot, markMoved, markPlaceMoved, matchesPrimarySpot, rehome, restorePlace, settleHome, settleHomes, takeBackPlace, type PrimarySpotReview, type Spot } from "./place";
 import { momentOf, readRepeat, type SnoozeRepeat } from "@mini/types/snoozeRepeat";
-import { returnsAt, sameSnoozeState, snoozeStateFor, snoozeStateOf, type SnoozeState } from "./snooze";
-import { GROUP_COLORS, type Group, type Tab, type TabsState } from "./types";
+import { awake, returnsAt, sameSnoozeState, snoozeStateFor, snoozeStateOf, type SnoozeState } from "./snooze";
+import { isSnoozeBack, isSnoozeChange, type SnoozeBack } from "./snoozeChange";
+import { openSetNow, restoreSets, runSets, skipNext, SETS_MAX } from "./pageSets";
+import { GROUP_COLORS, type Group, type PageSet, type Tab, type TabsState } from "./types";
 import { historyTitle } from "./history";
 import { MAX_GROUP_NAME, suggestGroupNameFor } from "./groupName";
+import { readGroupFrom } from "./groupFrom";
 import { isWebUrl } from "./url";
 import { isFoundBy } from "./kinFound";
 import { isOpenedBy } from "./kinOpened";
+import { isTabHome, MAX_TAB_NAME, tabName } from "./tabName";
 import { missingTabs } from "./teamGroups";
+
+export { isTabHome, MAX_TAB_NAME, tabName };
 
 /** The item at a position the caller already knows is inside the list. A missing item is a broken assumption, so it throws instead of passing undefined along. */
 function nth<T>(list: readonly T[], i: number): T {
@@ -123,7 +129,7 @@ function propagateSummaryReplace(src: readonly Tab[], out: readonly Tab[], prevT
   const nPeek = nextTab.peek ? 1 : 0;
   const pSnooze = prevTab.snoozedUntil ? 1 : 0;
   const nSnooze = nextTab.snoozedUntil ? 1 : 0;
-  if (pPriv === nPriv && pAgent === nAgent && pPeek === nPeek && pSnooze === nSnooze && (!pSnooze || (prevTab.snoozedUntil === nextTab.snoozedUntil && prevTab.snoozeRepeat === nextTab.snoozeRepeat))) {
+  if (pPriv === nPriv && pAgent === nAgent && pPeek === nPeek && pSnooze === nSnooze && (!pSnooze || (prevTab.snoozedUntil === nextTab.snoozedUntil && prevTab.snoozeRepeat === nextTab.snoozeRepeat && prevTab.snoozeChange === nextTab.snoozeChange))) {
     summaryCache.set(out, prev);
     return;
   }
@@ -264,38 +270,11 @@ const numOrNull = (v: unknown): v is number | null => v === null || num(v);
 const bool = (v: unknown): v is boolean => typeof v === "boolean";
 const isRun = (v: unknown): v is NonNullable<Tab["run"]> => isObj(v) && str(v.id) && (v.name === undefined || str(v.name)) && (v.foundBy === undefined || isFoundBy(v.foundBy));
 const isControl = (v: unknown): v is "agent" | "person" => v === "agent" || v === "person";
-export const isTabHome = (v: unknown): v is NonNullable<Tab["home"]> =>
-  isObj(v) && str(v.url) && !!v.url && str(v.title) && (v.spot === undefined || isSpot(v.spot)) && (v.moved === undefined || v.moved === true)
-  && (v.more === undefined || isMorePlaces(v.more)) && (v.gone === undefined || isGonePlace(v.gone));
-
-/** The longest name a person can give a tab, in characters. */
-export const MAX_TAB_NAME = 60;
-
-/** Invisible format characters (zero-width space, bidi marks and overrides, soft hyphen, BOM...) are dropped; joiners and emoji tags stay because emoji need them. */
-const HIDDEN_FORMAT = /(?!\u200c|\u200d|[\u{e0000}-\u{e007f}])\p{Cf}/gu;
-/** Control characters, white space and the blank "filler" letters (Hangul fillers, Braille blank) all read as a space. */
-const SPACE_LIKE = /[\p{Cc}\s\u115f\u1160\u3164\uffa0\u2800]+/gu;
-/** Anything that can be seen: not a joiner or an emoji tag on its own. */
-const VISIBLE = /(?!\u200c|\u200d|[\u{e0000}-\u{e007f}])[\s\S]/u;
-
-/**
- * A name as it is kept: invisible format characters are removed, control characters, blank filler letters and runs of white
- * space become one space, the ends are trimmed, and it is cut to MAX_TAB_NAME whole characters (never half of an emoji).
- * Anything that is not text, or has nothing visible in it, gives "", which means no name.
- */
-export function tabName(v: unknown): string {
-  if (!str(v)) return "";
-  const clean = v.replace(HIDDEN_FORMAT, "").replace(SPACE_LIKE, " ").trim();
-  if (!VISIBLE.test(clean)) return "";
-  const chars = Array.from(clean);
-  return chars.length > MAX_TAB_NAME ? chars.slice(0, MAX_TAB_NAME).join("").trim() : clean;
-}
-
 /** Optional tab fields, each kept only when it has its declared type: a wrong one could break the tab strip or the page. */
 const OPTIONAL: { [K in keyof Tab]?: (v: unknown) => boolean } = {
   name: (v) => str(v) && v !== "" && tabName(v) === v,
   group: strOrNull, control: isControl, paused: bool, sleeping: bool, zoom: num, muted: bool, muteAsk: num, openedAt: num,
-  parentId: strOrNull, openedBy: isOpenedBy, forkedFrom: (v) => str(v) && !!v, snoozedUntil: numOrNull, snoozeRepeat: (v) => readRepeat(v) !== null, snoozeDay: (v) => str(v) && momentOf(v, "12:00") !== null, run: isRun, profile: str, engine: strOrNull, home: isTabHome, given: isGivenPlace,
+  parentId: strOrNull, openedBy: isOpenedBy, forkedFrom: (v) => str(v) && !!v, snoozedUntil: numOrNull, snoozeRepeat: (v) => readRepeat(v) !== null, snoozeDay: (v) => str(v) && momentOf(v, "12:00") !== null, snoozeChange: isSnoozeChange, snoozeBack: isSnoozeBack, snoozeSpot: isSpot, run: isRun, profile: str, engine: strOrNull, home: isTabHome, given: isGivenPlace,
 };
 
 const optionalFields = Object.entries(OPTIONAL) as [keyof Tab, (v: unknown) => boolean][];
@@ -314,11 +293,14 @@ function restoreTab(raw: unknown): Tab | null {
   return tab;
 }
 
+/** `from` as a group keeps it: only when it reads (core/groupFrom.ts). */
+const groupFrom = (raw: unknown): Pick<Group, "from"> => { const from = raw === undefined ? undefined : readGroupFrom(raw); return from ? { from } : {}; };
+
 /** Page ids a group remembers having been handed. The oldest go first, long after their pages have left the team's set. */
 const TEAM_HAD_MAX = 200;
 const restoreGroup = (raw: unknown): Group | null =>
   isObj(raw) && str(raw.id) && raw.id ? { id: raw.id, name: str(raw.name) ? raw.name : "", color: str(raw.color) ? raw.color : GROUP_COLORS[0], collapsed: raw.collapsed === true, ...(raw.autoNamed === true ? { autoNamed: true as const } : {}),
-    ...(Array.isArray(raw.team) ? { team: raw.team.filter(str).slice(0, TEAM_HAD_MAX) } : {}) } : null;
+    ...(Array.isArray(raw.team) ? { team: raw.team.filter(str).slice(0, TEAM_HAD_MAX) } : {}), ...groupFrom(raw.from) } : null;
 
 // UTF-8 takes at most three bytes per UTF-16 code unit. Only allocate a byte buffer near the host limit.
 function fitsStorage(raw: unknown): boolean {
@@ -363,7 +345,8 @@ export function restoreTabs(raw: unknown, kind: "shared" | "private", rootGroupI
   }
   const activeId = str(raw.activeId) && seen.has(raw.activeId) ? raw.activeId : null;
   // A pinned tab saved before places existed takes the page it is on as its place.
-  const settled = settleHomes({ tabs, groups, activeId, rev: num(raw.rev) && raw.rev >= 0 ? raw.rev : 0 });
+  const sets = wantPrivate || rootGroupIds ? undefined : restoreSets(raw.sets);
+  const settled = settleHomes({ tabs, groups, activeId, rev: num(raw.rev) && raw.rev >= 0 ? raw.rev : 0, ...(sets ? { sets } : {}) });
   settledArrays.add(settled.tabs);
   return settled;
 }
@@ -397,7 +380,9 @@ export type TabAction =
   | { type: "placeForget"; id: string; placeId: string; now: number }
   | { type: "placeRestore"; id: string; placeId: string; now: number }
   | { type: "setGroup"; id: string; group: string | null }
-  | { type: "createGroup"; id: string; name: string; tabId?: string; color?: string; ifMissing?: true; autoNamed?: true }
+  | { type: "createGroup"; id: string; name: string; tabId?: string; color?: string; ifMissing?: true; autoNamed?: true; from?: Group["from"] }
+  /** Open links together: where the group's links came from, as it is now (its title, and which tab is for which link). */
+  | { type: "setGroupFrom"; id: string; from: NonNullable<Group["from"]> }
   | { type: "renameGroup"; id: string; name: string }
   | { type: "setGroupColor"; id: string; color: string }
   | { type: "toggleGroup"; id: string }
@@ -417,20 +402,44 @@ export type TabAction =
   | { type: "control"; id: string; control: "agent" | "person"; paused?: boolean }
   | { type: "release"; id: string }
   /** `repeat`: a rule to come back on, null to come back once; left out, a tab that repeats goes on doing so. */
-  | { type: "snooze"; id: string; until: number; now: number; repeat?: SnoozeRepeat | null }
+  | { type: "snooze"; id: string; until: number; now: number; repeat?: SnoozeRepeat | null; /** Until the page changes; `latest`: the person chose `until` as the latest day. */ change?: { latest: boolean }; /** Where the person is on the page. */ spot?: Spot | null }
   /** The tab no longer comes back again and again. One that is snoozed still comes back this once. */
   | { type: "stopRepeat"; id: string }
   /** Undo of a snooze: the tab as it was, only while it is as that snooze left it. */
   | { type: "undoSnooze"; id: string; was: SnoozeState; expected: SnoozeState; now: number }
   | { type: "unsnooze"; id: string; now: number; expected?: SnoozeReview }
+  /** Brings back every tab whose time has come, and does what is due for the sets of pages that open by themselves (core/pageSets.ts). */
   | { type: "wakeDue"; now: number }
+  /** Keep a set, new or in place of the one it was. */
+  | { type: "saveSet"; set: PageSet }
+  /** The set no longer opens by itself. Its open tabs stay; the ones that were waiting for the time go. */
+  | { type: "dropSet"; id: string }
+  /** Leave out the next time a set opens, only while that is still `day`. */
+  | { type: "skipSet"; id: string; day: string; now: number }
+  | { type: "openSet"; id: string; now: number }
+  /** Tabs that waited for a change (`since` names the wait): back with a reason, or away until their latest day like any other. */
+  | { type: "snoozeChanged"; items: readonly { id: string; since: number; back?: SnoozeBack }[]; now: number }
+  /** The person has seen why a tab is back, or its page is at the place it was left at. */
+  | { type: "snoozeSeen"; id: string; what: "snoozeBack" | "snoozeSpot" }
   /** Sidebar drag: `groupId` string = into that group (made when missing), null = out of any group, undefined = unchanged; `order` = index in the tab list. */
   | { type: "moveTo"; id: string; groupId?: string | null; order?: number; name?: string; autoNamed?: true; now?: number }
   | { type: "closePrivate" }
-  | { type: "openMany"; items: readonly { id: string; url: string; title?: string; private?: boolean; agent?: boolean; group?: string | null; pinned?: boolean; sleeping?: boolean; profile?: string; now: number }[]; activateLast?: boolean }
+  /** `after`: the tabs go right behind this one (the end of a group they join) instead of at the end of the list. */
+  | { type: "openMany"; after?: string; items: readonly { id: string; url: string; title?: string; private?: boolean; agent?: boolean; group?: string | null; pinned?: boolean; sleeping?: boolean; profile?: string; now: number }[]; activateLast?: boolean }
   | { type: "replace"; state: TabsState };
 
 const bump = (s: TabsState, patch: Partial<TabsState>): TabsState => ({ ...s, ...patch, rev: s.rev + 1 });
+
+/** A set of pages goes by the name and colour of its group. */
+const setLike = (s: TabsState, id: string, patch: { name?: string; color?: string }): Partial<TabsState> =>
+  s.sets?.some((x) => x.id === id) && (patch.name || patch.color) ? { sets: s.sets.map((x) => (x.id === id ? { ...x, ...patch } : x)) } : {};
+/** The tab list without the tabs of a set that were made ready for a time that will not come; undefined when there are none. */
+const notYetOpen = (s: TabsState, set: PageSet): Tab[] | undefined => {
+  if (set.ready !== set.day) return undefined;
+  const ids = new Set(set.pages.map((p) => p.id));
+  const tabs = s.tabs.filter((t) => !(ids.has(t.id) && t.group === set.id && t.snoozedUntil && !t.snoozeRepeat));
+  return tabs.length < s.tabs.length ? tabs : undefined;
+};
 
 interface MruEntry {
   tab: Tab;
@@ -747,9 +756,12 @@ function reduce(s: TabsState, a: TabAction): TabsState {
         added.push(settleHome(tab));
       }
       if (added.length === 0) return s;
-      const tabs = new Array<Tab>(src.length + added.length);
-      for (let i = 0; i < src.length; i++) tabs[i] = nth(src, i);
-      for (let i = 0; i < added.length; i++) tabs[src.length + i] = nth(added, i);
+      const behind = a.after ? findTabIndex(src, a.after) : -1;
+      const tabs = behind >= 0 ? pinnedFirst([...src.slice(0, behind + 1), ...added, ...src.slice(behind + 1)]) : new Array<Tab>(src.length + added.length);
+      if (behind < 0) {
+        for (let i = 0; i < src.length; i++) tabs[i] = nth(src, i);
+        for (let i = 0; i < added.length; i++) tabs[src.length + i] = nth(added, i);
+      }
       if (settledArrays.has(src) || src.length === 0) settledArrays.add(tabs);
       if (noGivenArrays.has(src) || src.length === 0) noGivenArrays.add(tabs);
       const activeId = a.activateLast ? nth(added, added.length - 1).id : s.activeId;
@@ -866,7 +878,7 @@ function reduce(s: TabsState, a: TabAction): TabsState {
       const idx = findTabIndex(s.tabs, a.id);
       if (idx < 0) return s;
       const t = nth(s.tabs, idx);
-      const nextTab = { ...t, lastActive: a.now, sleeping: false, snoozedUntil: null, ...(t.snoozeDay ? { snoozeDay: undefined } : {}) };
+      const nextTab = { ...t, lastActive: a.now, sleeping: false, ...awake(t) };
       const tabs = replaceTabAt(s.tabs, idx, nextTab);
       setIndexHint(tabs, a.id, idx);
       return bump(s, { tabs, activeId: a.id });
@@ -966,7 +978,7 @@ function reduce(s: TabsState, a: TabAction): TabsState {
     }
     case "createGroup": {
       if (a.ifMissing && s.groups.some(g => g.id === a.id)) return s;
-      const g: Group = { id: a.id, name: a.name.trim() || "Group", color: a.color ?? nth(GROUP_COLORS, s.groups.length % GROUP_COLORS.length), collapsed: false, ...(a.autoNamed ? { autoNamed: true as const } : {}) };
+      const g: Group = { id: a.id, name: a.name.trim() || "Group", color: a.color ?? nth(GROUP_COLORS, s.groups.length % GROUP_COLORS.length), collapsed: false, ...(a.autoNamed ? { autoNamed: true as const } : {}), ...groupFrom(a.from) };
       let tabs = s.tabs;
       if (a.tabId) {
         const idx = findTabIndex(s.tabs, a.tabId);
@@ -989,10 +1001,14 @@ function reduce(s: TabsState, a: TabAction): TabsState {
       return bump(s, { groups: s.groups.map((g) => { if (g.id !== a.groupId) return g; const { team: _, ...rest } = g; return rest; }) });
     case "renameGroup":
       // A name the person gives is theirs: the group stops following its tabs, even when the text is the same.
-      return bump(s, { groups: s.groups.map((g) => { if (g.id !== a.id) return g; const { autoNamed: _, ...rest } = g; return { ...rest, name: a.name.trim() || g.name }; }) });
+      return bump(s, { groups: s.groups.map((g) => { if (g.id !== a.id) return g; const { autoNamed: _, ...rest } = g; return { ...rest, name: a.name.trim() || g.name }; }), ...setLike(s, a.id, { name: a.name.trim() }) });
     case "setGroupColor": {
       const g = s.groups.find((x) => x.id === a.id);
-      return !g || g.color === a.color ? s : bump(s, { groups: s.groups.map((x) => (x.id === a.id ? { ...x, color: a.color } : x)) });
+      return !g || g.color === a.color ? s : bump(s, { groups: s.groups.map((x) => (x.id === a.id ? { ...x, color: a.color } : x)), ...setLike(s, a.id, { color: a.color }) });
+    }
+    case "setGroupFrom": {
+      const from = readGroupFrom(a.from);
+      return !from || !s.groups.some((g) => g.id === a.id) ? s : bump(s, { groups: s.groups.map((g) => (g.id === a.id ? { ...g, from } : g)) });
     }
     case "toggleGroup":
       return bump(s, { groups: s.groups.map((g) => (g.id === a.id ? { ...g, collapsed: !g.collapsed } : g)) });
@@ -1043,7 +1059,11 @@ function reduce(s: TabsState, a: TabAction): TabsState {
       const idx = findTabIndex(s.tabs, a.id);
       if (idx < 0 || !(a.until > a.now)) return s;
       const t = nth(s.tabs, idx);
-      const tabs = replaceTabAt(s.tabs, idx, { ...t, ...snoozeStateFor(t, a.until, a.repeat), sleeping: false });
+      const tabs = replaceTabAt(s.tabs, idx, {
+        ...t, ...snoozeStateFor(t, a.until, a.repeat), sleeping: false,
+        ...(a.change ? { snoozeChange: { since: a.now, latest: a.change.latest } } : t.snoozeChange ? { snoozeChange: undefined } : {}),
+        ...(t.snoozeBack ? { snoozeBack: undefined } : {}), ...(a.spot ? { snoozeSpot: a.spot } : {}),
+      });
       const activeId = s.activeId === a.id ? neighbour(tabs, t) : s.activeId;
       return bump(s, { tabs, activeId });
     }
@@ -1064,9 +1084,43 @@ function reduce(s: TabsState, a: TabAction): TabsState {
       if (idx < 0) return s;
       const tab = nth(s.tabs, idx);
       if (!tab.snoozedUntil || (a.expected && !sameSnooze(tab, a.expected))) return s;
-      return bump(s, { tabs: replaceTabAt(s.tabs, idx, { ...tab, snoozedUntil: null, ...(tab.snoozeDay ? { snoozeDay: undefined } : {}), lastActive: a.now }) });
+      return bump(s, { tabs: replaceTabAt(s.tabs, idx, { ...tab, ...awake(tab), lastActive: a.now }) });
     }
+    case "snoozeChanged": {
+      let tabs = s.tabs;
+      for (const item of a.items) {
+        const idx = findTabIndex(tabs, item.id), t = idx < 0 ? undefined : nth(tabs, idx);
+        // Opened, closed or snoozed again meanwhile: the person's word stands.
+        if (!t || t.snoozeChange?.since !== item.since) continue;
+        tabs = replaceTabAt(tabs, idx, item.back ? { ...t, ...awake(t), snoozeBack: item.back, lastActive: item.back.at } : { ...t, snoozeChange: undefined });
+      }
+      return tabs === s.tabs ? s : bump(s, { tabs });
+    }
+    case "snoozeSeen": {
+      const idx = findTabIndex(s.tabs, a.id);
+      if (idx < 0 || !nth(s.tabs, idx)[a.what]) return s;
+      return bump(s, { tabs: replaceTabAt(s.tabs, idx, { ...nth(s.tabs, idx), [a.what]: undefined }) });
+    }
+    case "saveSet": {
+      const sets = s.sets ?? [], at = sets.findIndex((x) => x.id === a.set.id);
+      if (at < 0 && sets.length >= SETS_MAX) return s;
+      return bump(s, { sets: at < 0 ? [...sets, a.set] : sets.map((x) => (x.id === a.set.id ? a.set : x)) });
+    }
+    case "dropSet": {
+      const set = s.sets?.find((x) => x.id === a.id);
+      if (!set) return s;
+      const sets = s.sets?.filter((x) => x.id !== a.id), waiting = notYetOpen(s, set);
+      return bump(s, { sets: sets?.length ? sets : undefined, ...(waiting ? { tabs: waiting } : {}) });
+    }
+    case "skipSet": {
+      const set = s.sets?.find((x) => x.id === a.id);
+      if (!set || set.day !== a.day) return s;
+      const waiting = notYetOpen(s, set), next = skipNext(set, a.now);
+      return bump(s, { sets: s.sets?.map((x) => (x.id === a.id ? next : x)), ...(waiting ? { tabs: waiting } : {}) });
+    }
+    case "openSet": return openSetNow(s, a.id, a.now, reduce);
     case "wakeDue": {
+      if (s.sets) s = runSets(s, a.now, reduce);
       if (summaryCache.get(s.tabs)?.snoozedCount === 0) return s;
       let next: Tab[] | null = null;
       for (let i = 0; i < s.tabs.length; i++) {
@@ -1075,7 +1129,7 @@ function reduce(s: TabsState, a: TabAction): TabsState {
         if (!back || (back > a.now && back === x.snoozedUntil)) continue;
         if (!next) next = s.tabs.slice();
         // Not due: only its time moved, because the person's clock did (a trip, or a change of the clocks).
-        next[i] = back > a.now ? { ...x, snoozedUntil: back } : { ...x, snoozedUntil: null, ...(x.snoozeDay ? { snoozeDay: undefined } : {}), lastActive: a.now };
+        next[i] = back > a.now ? { ...x, snoozedUntil: back } : { ...x, ...awake(x), ...(x.snoozeChange ? { snoozeBack: { why: "date", at: a.now } } : {}), lastActive: a.now };
       }
       if (!next) return s;
       shareIndex(s.tabs, next);

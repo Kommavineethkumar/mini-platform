@@ -82,8 +82,9 @@ export function Chart({ d }: { d: WidgetData }) {
   const all = series.flatMap((s) => s.points.map((p) => p[1]));
   const summary = `${kind} chart${series.length === 1 && series[0].name ? ` of ${series[0].name}` : ""}, ${total} points, from ${fmtNumber(Math.min(...all))} to ${fmtNumber(Math.max(...all))}`;
   const idx = hover;
-  const hoverLabel = idx >= 0 && !geo.empty ? geo.lines[0].pts[idx]?.label : undefined;
-  const tip = hoverLabel !== undefined ? geo.lines.map((l, si) => ({ si, p: l.pts.find((p) => p.label === hoverLabel)! })).filter((x) => x.p) : [];
+  // By its place: several points can have the same words, as those of one day do.
+  const over = idx >= 0 && !geo.empty ? geo.lines[0].pts[idx]?.x : undefined;
+  const tip = over !== undefined ? geo.lines.map((l, si) => ({ si, p: l.pts.find((p) => p.x === over)! })).filter((x) => x.p) : [];
   const pointerMove = (e: PointerEvent) => {
     const r = (e.currentTarget as SVGElement).getBoundingClientRect();
     setHover(nearestIndex(geo, e.clientX - r.left));
@@ -95,7 +96,7 @@ export function Chart({ d }: { d: WidgetData }) {
         <title>{summary}</title>
         {geo.ticks.map((t) => <g><line x1={box.left} x2={w - box.right} y1={t.y} y2={t.y} class="gl" /><text x={box.left - 6} y={t.y + 3.5} class="ax num" text-anchor="end">{fmtShort(t.value)}</text></g>)}
         {geo.xTicks.map((t, i) => <text x={t.x} y={h - 5} class="ax num" text-anchor={i === 0 && kind !== "bar" ? "start" : i === geo.xTicks.length - 1 && kind !== "bar" ? "end" : "middle"}>{t.label}</text>)}
-        {kind === "bar" && geo.bars.map((b) => <rect x={b.x} y={b.y} width={b.w} height={b.h} rx={Math.min(3, b.w / 2)} fill={SERIES_COLORS[b.series % SERIES_COLORS.length]} opacity={idx >= 0 && geo.lines[0].pts[idx]?.label !== b.label ? 0.45 : 1} />)}
+        {kind === "bar" && geo.bars.map((b) => <rect x={b.x} y={b.y} width={b.w} height={b.h} rx={Math.min(3, b.w / 2)} fill={SERIES_COLORS[b.series % SERIES_COLORS.length]} opacity={over !== undefined && b.at !== over ? 0.45 : 1} />)}
         {kind !== "bar" && geo.lines.map((l, si) => (
           <g>
             {kind === "area" && <path d={l.area} fill={SERIES_COLORS[si % SERIES_COLORS.length]} fill-opacity="0.14" />}

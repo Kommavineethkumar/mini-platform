@@ -1,10 +1,11 @@
 // What the actions answer with: a group, its balances and its entries with people by name and amounts as plain numbers, the
 // text to paste into a chat, the CSV file, the widget and the launcher's screen. Pure.
 import type { LauncherAnswer, LauncherItem, WidgetData } from "@mini/types";
-import { currencyOf } from "./currencies";
+import { currencyOf } from "@mini/types/currencies";
 import { dayInWords, dayName } from "./days";
 import { balancesOf, confirmed, type Cost, effectsOf, type Entry, forMe, type Group, isPayment, ME, newestFirst, type Person, settleDay, type Share, type Split, tally, worthOf } from "./group";
 import { plainMoney, toDecimal } from "./money";
+import { comingUp } from "./monthly";
 import { type Move, settle } from "./split";
 import { budgetWords, called, capital, checkWords, confirmWords, forWords, groupState, needsCode, otherWords, paidWords, payWords, type Say, settleWords, splitWords, stateWords, titleOf } from "./words";
 
@@ -148,17 +149,19 @@ export function summary(g: Group, entries: readonly Entry[], withCosts: boolean,
 const FORMULA = /^\s*'*[=+\-@\t\r|]/;
 const cell = (text: string): string => `"${(FORMULA.test(text) ? `'${text}` : text).replaceAll('"', '""')}"`;
 
-/** The last column: how a cost is split, where the columns before it cannot say it. files.ts reads it back. */
+/** The last column: how a cost is split and that it comes every month, where the columns before it cannot say it. files.ts reads it back. */
 export const KEPT = "Kept by Mini";
-function keptOf(e: Entry, g: Group): string {
-  if (isPayment(e) || (e.split === "equally" && e.paid.length === 1 && !g.people.some((p) => p.name.includes(",")))) return "";
+function keptOf(e: Entry, g: Group, monthly?: number): string {
+  if (isPayment(e) || (!monthly && e.split === "equally" && e.paid.length === 1 && !g.people.some((p) => p.name.includes(",")))) return "";
   const named = (shares: readonly Share[]): [string, number][] => shares.map(([id, n]) => [nameOf(g, id), n]);
-  return cell(JSON.stringify({ paid: named(e.paid), split: e.split, of: named(e.of), ...(e.items ? { items: e.items.map((i) => [i.what, i.amount, i.for.map((id) => nameOf(g, id))]) } : {}) }));
+  return cell(JSON.stringify({ paid: named(e.paid), split: e.split, of: named(e.of), ...(e.items ? { items: e.items.map((i) => [i.what, i.amount, i.for.map((id) => nameOf(g, id))]) } : {}), ...(monthly ? { monthly } : {}) }));
 }
 
 /** Every entry as one row, oldest first, with a column for each person: what it did to their balance. The columns add up to the balances. */
 export function toCsv(g: Group, entries: readonly Entry[]): string {
   const { digits } = currencyOf(g.currency), fixed = (n: number): string => toDecimal(n, g.currency).toFixed(digits);
+  // Only the last of each kind is said to come again: the ones before it did.
+  const next = comingUp(entries);
   const names = (ids: readonly string[]): string => ids.map((id) => nameOf(g, id)).join(", ");
   const rows = [...entries].sort((a, b) => newestFirst(b, a)).map((e) => {
     const effects = effectsOf(e, g.currency), other = isPayment(e) ? undefined : e.other;
@@ -166,7 +169,7 @@ export function toCsv(g: Group, entries: readonly Entry[]): string {
       e.date, isPayment(e) ? "Payment" : "Cost", cell(isPayment(e) ? "" : e.what), cell(isPayment(e) ? nameOf(g, e.from) : names(e.paid.map(([id]) => id))), cell(isPayment(e) ? nameOf(g, e.to) : names(e.of.map(([id]) => id))),
       fixed(isPayment(e) ? e.amount : worthOf(e, g.currency)), g.currency,
       ...(other && !isPayment(e) ? [toDecimal(e.amount, other.currency).toFixed(currencyOf(other.currency).digits), other.currency, cell(`1 ${other.flipped ? g.currency : other.currency} = ${other.rate} ${other.flipped ? other.currency : g.currency}`)] : ["", "", ""]),
-      cell(e.note ?? ""), ...g.people.map((p) => { const x = effects.find((y) => y.person === p.id); return fixed(x ? x.paid - x.part : 0); }), keptOf(e, g),
+      cell(e.note ?? ""), ...g.people.map((p) => { const x = effects.find((y) => y.person === p.id); return fixed(x ? x.paid - x.part : 0); }), keptOf(e, g, !isPayment(e) && next.has(e.id) ? e.monthly : undefined),
     ].join(",");
   });
   const head = ["Date", "Kind", "What", "Paid by", "For", "Amount", "Currency", "Amount as paid", "Currency as paid", "Rate", "Note", ...g.people.map((p) => cell(p.name)), KEPT].join(",");
@@ -184,9 +187,9 @@ export function balancesWidget(groups: readonly Group[], app: string): WidgetDat
   const title = "Shared costs", open = groups.reduce((n, g) => n + g.sums.payments, 0);
   const glance = { text: open ? `${open} to settle` : "Nothing to settle", icon: "users" };
   if (!groups.length) return { kind: "empty", title, glance, empty: { text: "No groups yet. Open Shared costs to start one." } };
-  const more = groups.length - WIDGET_GROUPS, settle = groups.filter((g) => g.sums.payments > 0).length;
+  const more = groups.length - WIDGET_GROUPS;
   return {
-    kind: "list", title, glance, unit: settle ? "to settle" : groups.length === 1 ? "group" : "groups", value: settle || groups.length,
+    kind: "list", title, glance, unit: open ? "to settle" : groups.length === 1 ? "group" : "groups", value: open || groups.length,
     items: inOrder(groups).slice(0, WIDGET_GROUPS).map((g) => {
       const row = groupRow(g);
       return { id: g.id, title: g.name, subtitle: [mineOr(g, row), confirmWords(row.toConfirm), checkWords(row.toCheck)].filter(Boolean).join(". "), icon: "users", open: { app, view: "main", params: { group: g.id } } };

@@ -26,6 +26,7 @@ import { Fold } from "../fold";
 import { GaveOut } from "./GaveOut";
 import { List } from "../moves";
 import { WithYourTeams } from "./TeamItems";
+import { WaitingForOthers } from "./WaitingForOthers";
 
 /** Who Home greets: the first name, or the whole name when the first word is the organisation's ("Acme Admin" in Acme), so it never reads as greeting the company. */
 export function greetName(name: string | undefined, email: string | undefined, orgName: string): string {
@@ -105,7 +106,7 @@ export function Home() {
 }
 
 // Home, top to bottom: the greeting, "Needs you" (one list: approvals, decisions, due tasks and the inbox), "In your
-// other organisations" (only when something waits there), "Your work", "Work you gave out", "With your teams", "Your
+// other organisations" (only when something waits there), "Your work", "Work you gave out", "Waiting for others", "With your teams", "Your
 // workspaces and projects", then "More on Home": one closed fold holding the rest (apps, shared, team skills, news,
 // the catalog and outside mail), which opens by itself when something in it failed or a workspace was chosen.
 function HomeContent({ needs }: InboxLayoutProps) {
@@ -142,7 +143,7 @@ function HomeContent({ needs }: InboxLayoutProps) {
   const skills = useResource(() => api.skills(org), [org], false, ["policy"]);
   const currentSkills = skills.loading || skills.error ? undefined : skills.data;
   // Older Portals have no skills route; transient errors can be checked again.
-  const skillReadFailed = !!skills.error && skills.error.status !== 404 && !isForbidden(skills.error);
+  const skillReadFailed = !!skills.error && !s.offline && skills.error.status !== 404 && !isForbidden(skills.error);
   const skillScope = JSON.stringify([s.account, s.me.user.id, org]);
   const skillRetry = useRef({ scope: skillScope, pending: false });
   if (skillRetry.current.scope !== skillScope) skillRetry.current = { scope: skillScope, pending: false };
@@ -270,6 +271,7 @@ function HomeContent({ needs }: InboxLayoutProps) {
       </Section>}
 
       <GaveOut today={today} />
+      <WaitingForOthers tasks={tasks.data} />
       <WithYourTeams />
 
       <Section title="Your workspaces and projects" sub={wsList.length ? `${wsList.length}` : undefined}>

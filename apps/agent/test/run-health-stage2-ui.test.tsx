@@ -139,7 +139,7 @@ describe("gate 2: an Issue opens on 2 of the last 5", () => {
     await stampIt(badRun("r1", 1000));
     expect((await readIssues(x.kv)).issues).toHaveLength(0);
     await showIssues();
-    expect(root.textContent).toContain("No issues.");
+    expect(root.textContent).toContain("No issues");
 
     const r2 = await stampIt(badRun("r2", 2000));
     expect((await readIssues(x.kv)).issues).toHaveLength(1);

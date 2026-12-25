@@ -1,4 +1,4 @@
-// Mark up a page (Labs, `labsMarkup`): what leaves the editor, for each place it can go. Pure: no DOM, no SDK. The rule that matters: page
+// Mark up a page (`labsMarkup`): what leaves the editor, for each place it can go. Pure: no DOM, no SDK. The rule that matters: page
 // words come only from `shownWords` (words.ts), and the address only from `safeAddress`, so nothing under a cover is in any of them.
 import { BOARD_NOTES_MAX, BOARD_TITLE_MAX } from "../core/boardTask";
 import { covers, keptArea, meet, numbered, within, type Doc, type NotedMark, type Rect } from "./model";

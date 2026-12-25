@@ -62,14 +62,14 @@ describe("when the person has the page", () => {
   it("taken over: Hand back and Stop, no Pause", async () => {
     await show(h(ControlBar, { tab: tab({ control: "person" }) }));
     expect(root.textContent).toContain("You have control of this tab");
-    expect([...root.querySelectorAll("button")].map((b) => b.textContent!.trim())).toEqual(["Hand back", "Stop"]);
+    expect([...root.querySelectorAll("button")].map((b) => b.textContent.trim())).toEqual(["Hand back", "Stop"]);
     await click("Hand back");
     expect(agent.resume).toHaveBeenCalledWith("ag");
   });
   it("paused: Resume, Take over and Stop", async () => {
     await show(h(ControlBar, { tab: tab({ control: "person", paused: true }) }));
     expect(root.textContent).toContain("The agent is paused");
-    expect([...root.querySelectorAll("button")].map((b) => b.textContent!.trim())).toEqual(["Resume", "Take over", "Stop"]);
+    expect([...root.querySelectorAll("button")].map((b) => b.textContent.trim())).toEqual(["Resume", "Take over", "Stop"]);
     await click("Resume"); expect(agent.resume).toHaveBeenCalledWith("ag");
     await click("Take over"); expect(agent.takeOver).toHaveBeenCalledWith("ag");
   });

@@ -1,0 +1,7 @@
+{
+  "tasks": {
+    "a whole trip from one request": { "passed": true, "modelCalls": 5, "toolCalls": 5, "usd": 0.0507 },
+    "the trip moves a week": { "passed": true, "modelCalls": 12, "toolCalls": 12, "usd": 0.0893 },
+    "the trip is called off": { "passed": true, "modelCalls": 11, "toolCalls": 11, "usd": 0.0792 }
+  }
+}

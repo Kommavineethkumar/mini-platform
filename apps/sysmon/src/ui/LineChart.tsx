@@ -35,6 +35,9 @@ interface Props {
 const MIN_LEFT = 44;
 const BOX = (w: number, h: number, left = MIN_LEFT): Box => ({ w, h, left, right: 14, top: 10, bottom: 24 });
 
+/** A mark on the axis is a round number: "5%" beside "10%", not "5.0%". */
+const tick = (text: string): string => text.replace(/\.0(?=\D|$)/, "");
+
 export function LineChart({ times, series, format, floor, axisEnd = niceMax, label, height = 180 }: Props) {
   const wrap = useRef<HTMLDivElement>(null);
   const rectRef = useRef<{ left: number; width: number } | null>(null);
@@ -70,7 +73,7 @@ export function LineChart({ times, series, format, floor, axisEnd = niceMax, lab
   }, [series, floor, axisEnd]);
   const grid = useMemo(() => ticks(top, 4), [top]);
   const at = hover ?? (n ? n - 1 : null);
-  const x1 = n ? times[n - 1]! : 0;
+  const x1 = n ? times[n - 1] : 0;
   // Two points have no middle: without the dedupe the first label was drawn twice, on top of itself.
   const xTicks = useMemo(() => (n > 1 ? [...new Set([0, Math.floor((n - 1) / 2), n - 1])] : []), [n]);
   const area = useMemo(
@@ -123,13 +126,14 @@ export function LineChart({ times, series, format, floor, axisEnd = niceMax, lab
   return (
     <div class="lc" ref={wrap} onPointerEnter={cacheRect} onPointerLeave={() => { rectRef.current = null; clearHover(); }}>
       {/* biome-ignore lint/a11y/noNoninteractiveElementToInteractiveRole: the arrows, Home and End step through the samples, so it is a slider, not a still image. */}
-      <svg viewBox={`0 0 ${w} ${height}`} width={w} height={height} role="slider" tabIndex={0} aria-label={`${label}. Use the arrow keys to read each sample.`}
+      {/* biome-ignore lint/a11y/useFocusableInteractive: it takes focus; an SVG element needs the attribute in lower case, which the check does not read. */}
+      <svg viewBox={`0 0 ${w} ${height}`} width={w} height={height} role="slider" tabindex={0} aria-label={`${label}. Use the arrow keys to read each sample.`}
         aria-valuemin={0} aria-valuemax={100} aria-valuenow={stop?.pct ?? 100} aria-valuetext={stop?.text ?? "Latest sample"}
         onPointerMove={(e) => move(e.clientX)} onKeyDown={key as never} onBlur={clearHover}>
         {grid.map((g, i) => (
           <g key={i}>
             <line class="grid" x1={b.left} x2={w - b.right} y1={yAt(b, g, top)} y2={yAt(b, g, top)} />
-            <text class="axis y" x={b.left - 8} y={yAt(b, g, top) + 3.5} text-anchor="end">{format(g)}</text>
+            <text class="axis y" x={b.left - 8} y={yAt(b, g, top) + 3.5} text-anchor="end">{tick(format(g))}</text>
           </g>
         ))}
         {xTicks.map((i, k) => (
@@ -146,11 +150,11 @@ export function LineChart({ times, series, format, floor, axisEnd = niceMax, lab
       </svg>
       {showTip && at !== null && (
         <div class="tip" aria-hidden="true" style={{ left: `${Math.min(Math.max(tipX, 90), w - 90)}px` }}>
-          <div class="tip-t">{clock(times[at]!)} · {ago(times[at]!, x1)}</div>
+          <div class="tip-t">{clock(times[at])} · {ago(times[at], x1)}</div>
           {series.map((s) => (
             <div class="tip-r" key={s.id}>
               {series.length > 1 && <Key slot={s.slot} />}
-              <b class="num">{s.values[at] === null || s.values[at] === undefined ? "–" : format(s.values[at]!)}</b>
+              <b class="num">{s.values[at] === null || s.values[at] === undefined ? "–" : format(s.values[at])}</b>
               <span class="muted">{s.name}</span>
             </div>
           ))}

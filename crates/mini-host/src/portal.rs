@@ -991,20 +991,26 @@ pub async fn proxy(
         Some(q) if !q.is_empty() => format!("{path}?{q}"),
         _ => path.to_string(),
     };
+    write_through(state, &acct, method, &full, body).await
+}
+
+/// [`call`] for what a person, an app or an agent run asked for: a write also drops the kept reads, and one that read
+/// messages tells the shell's inbox.
+pub async fn write_through(state: &S, acct: &AccountRow, method: &str, path: &str, body: Option<(Vec<u8>, String)>) -> MiniResult<PortalResponse> {
     // Any write to the account's portal, by any app or the shell, may change what a kept read said (portal_reads.rs).
     // Dropped before the write and again after it, so a read that lands while the write is in flight is not kept stale.
     let write = !method.eq_ignore_ascii_case("GET") && !method.eq_ignore_ascii_case("HEAD");
     if write {
-        forget_reads(state, account_id);
+        forget_reads(state, &acct.id);
     }
-    let r = call(state, &acct, method, &full, body).await;
+    let r = call(state, acct, method, path, body).await;
     if write {
-        forget_reads(state, account_id);
+        forget_reads(state, &acct.id);
     }
     // Reading a conversation or a task's comments reads their inbox rows on the portal, which sends no event for it: tell the
     // shell to count again.
-    if write && reads_inbox_rows(path) && r.as_ref().is_ok_and(|r| r.status < 300) {
-        state.emit(Event::new("inbox.read", json!({ "account": account_id })));
+    if write && reads_inbox_rows(path.split('?').next().unwrap_or(path)) && r.as_ref().is_ok_and(|r| r.status < 300) {
+        state.emit(Event::new("inbox.read", json!({ "account": acct.id })));
     }
     r
 }
@@ -1211,7 +1217,7 @@ pub fn app_blocked(_method: &str, path: &str) -> bool {
 
 /// The refusal for [`app_blocked`], the same from the proxy and from `portal.api`.
 pub fn app_blocked_error() -> MiniError {
-    MiniError::forbidden("Apps cannot sign you out elsewhere. Do that in Settings, under Accounts.")
+    MiniError::forbidden("Apps cannot sign you out elsewhere. Do that in Settings › Accounts.")
         .with_detail(json!({ "reason": "portal_account_route" }))
 }
 
@@ -1437,7 +1443,19 @@ pub async fn org_config(state: &S, ctx: &Context, app_id: &str) -> MiniResult<Va
             "appId": app_id, "orgId": org, "level": v["level"], "values": v["values"], "sources": v["sources"],
             "fetchedAt": now_ms(), "stale": false,
         });
-        let _ = state.store.kv_set("core:orgconfig", &key, &out);
+        let unchanged = state
+            .store
+            .kv_get("core:orgconfig", &key)
+            .ok()
+            .flatten()
+            .is_some_and(|prev| {
+                prev["level"] == out["level"]
+                    && prev["values"] == out["values"]
+                    && prev["sources"] == out["sources"]
+            });
+        if !unchanged {
+            let _ = state.store.kv_set("core:orgconfig", &key, &out);
+        }
         return Ok(out);
     }
     match state.store.kv_get("core:orgconfig", &key)? {
@@ -1856,12 +1874,22 @@ pub async fn apply_templates(state: &S, ctx: &Context) -> MiniResult<Value> {
             suggested.push(it.clone());
         }
     }
-    state.store.kv_set(
-        "core:suggestions",
-        &ctx.workspace,
-        &Value::Array(suggested.clone()),
-    )?;
-    if !suggested.is_empty() || !installed.is_empty() {
+    let next_suggestions = Value::Array(suggested.clone());
+    let suggestions_changed = state
+        .store
+        .kv_get("core:suggestions", &ctx.workspace)
+        .ok()
+        .flatten()
+        .as_ref()
+        != Some(&next_suggestions);
+    if suggestions_changed {
+        state.store.kv_set(
+            "core:suggestions",
+            &ctx.workspace,
+            &next_suggestions,
+        )?;
+    }
+    if !installed.is_empty() || (suggestions_changed && !suggested.is_empty()) {
         state.emit(Event::new(
             "catalog.changed",
             json!({ "workspace": ctx.workspace, "installed": installed, "suggested": suggested }),
@@ -2184,11 +2212,11 @@ pub fn messages_target(
     match hits.len() {
         0 => Err(MiniError::new(
             ErrorCode::UpstreamError,
-            "Not connected to the portal of this organization.",
+            "Not connected to the portal of this organisation.",
         )),
         1 => Ok(hits.remove(0)),
         _ => Err(MiniError::invalid(
-            "Several organizations are connected: name one with org (and account).",
+            "Several organisations are connected: name one with org (and account).",
         )),
     }
 }
@@ -4345,10 +4373,10 @@ mod tests {
         };
         let find = |a: Option<&str>, o: Option<&str>| messages_target(s, a, o).map(|(acct, org)| (acct.id, org)).map_err(|e| e.code);
         s.store.account_upsert(&account("acc_1", "org_1")).unwrap();
-        assert_eq!(find(None, None), Err(ErrorCode::UpstreamError), "a personal workspace does not fall back to a team organization");
+        assert_eq!(find(None, None), Err(ErrorCode::UpstreamError), "a personal workspace does not fall back to a team organisation");
         s.store.account_upsert(&account(personal, "org_p")).unwrap();
         assert_eq!(find(None, None), Ok((personal.into(), "org_p".into())));
-        assert_eq!(find(None, Some("org_1")), Ok(("acc_1".into(), "org_1".into())), "a named organization is reached from anywhere");
+        assert_eq!(find(None, Some("org_1")), Ok(("acc_1".into(), "org_1".into())), "a named organisation is reached from anywhere");
 
         s.store.active_set(&Context { account: Some("acc_1".into()), org: Some("org_1".into()), workspace: "acc_1/ws_1".into(), project: None }).unwrap();
         assert_eq!(find(None, None), Ok(("acc_1".into(), "org_1".into())), "a team context never reaches the personal account unnamed");

@@ -59,7 +59,7 @@ describe("selectTargets", () => {
   });
 
   it("runs named paid models and reports unknown keys and local agents", () => {
-    expect(selectTargets(listed, { models: ["acp_1/x"] })[0]!.skip).toContain("local_agent");
+    expect(selectTargets(listed, { models: ["acp_1/x"] })[0].skip).toContain("local_agent");
     const out = selectTargets(listed, { models: ["a/m1", "a/m1", "gw/org/m", "nope/x", "bare"] });
     expect(out.map((t) => [t.key, t.skip ?? "run"])).toEqual([
       ["a/m1", "run"], ["gw/org/m", "run"], ["nope/x", "not configured on this host"], ["bare", "not a provider/model key"]]);

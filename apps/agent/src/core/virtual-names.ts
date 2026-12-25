@@ -11,6 +11,8 @@ export const GOAL_GET = "goal_get";
 export const GOAL_UPDATE = "goal_update";
 export const GOAL_COMPLETE = "goal_complete";
 export const ASK_TOOL = "ask_user";
+/** Several changes, in one app or more, made all together or not at all (core/together.ts). */
+export const CHANGE_TOGETHER = "change_together";
 /** Labs (generative UI): show the person a surface in the chat (core/surface.ts). */
 export const SHOW_UI_TOOL = "show_ui";
 /** Labs (Projects): look up the names of the person's projects and of what is in one (core/project-names.ts). */
@@ -28,6 +30,8 @@ export const ACTIVATE_TOOLS = "activate_tools";
 /** Load only the tools that fit a few words (core/find-tools.ts), in place of a whole app's. */
 export const FIND_TOOLS = "find_tools";
 export const ESCALATE_MODEL = "escalate_model";
+/** One script over many items, in place of a call for each (core/script.ts). */
+export const RUN_SCRIPT = "run_script";
 export const BOT_STATE_SET = "bot_state_set";
 export const BOT_STATE_GET = "bot_state_get";
 export const BOT_STATE_LIST = "bot_state_list";
@@ -37,6 +41,8 @@ export const BOT_SEEN = "bot_seen";
 export const BOT_MEMORY_TOOLS = new Set([BOT_STATE_GET, BOT_STATE_SET, BOT_STATE_LIST, BOT_STATE_DELETE, BOT_SEEN]);
 /** The loop's own tools that only read: they may run in a parallel wave with other reads. */
 export const READ_ONLY_VIRTUAL = new Set([BOT_STATE_GET, BOT_STATE_LIST, READ_OUTPUT_TOOL, GOAL_GET, PROJECTS_LOOK, TEAM_CHATS, SEARCH_APPS]);
+/** The loop's own tools that only look or load: the same call with the same answer is no progress, however often it comes. */
+export const LOOKS_AGAIN: ReadonlySet<string> = new Set([...READ_ONLY_VIRTUAL, FIND_TOOLS, ACTIVATE_TOOLS]);
 /** Run health: the agent tells the person what got in its way (core/run-health-reports.ts). Never a tracked tool id. */
 export const REPORT_ISSUE = "report_issue";
 /**
@@ -80,8 +86,8 @@ export const TASK_ASSIGN_TOOL = "task_assign";
 const OWN_TOOL_TITLES: Readonly<Record<string, string>> = {
   [TODO_TOOL]: "Update the checklist", [TODO_UPDATE_TOOL]: "Update the checklist", [PLAN_STEP_UPDATE]: "Update the plan", [CHECK_PLAN]: "Check the result against the plan", [START_PLAN]: "Start the plan",
   [GOAL_GET]: "Check the goal", [GOAL_UPDATE]: "Update the goal", [GOAL_COMPLETE]: "Finish the goal",
-  [ASK_TOOL]: "Ask you a question", [SHOW_UI_TOOL]: "Show a card", [PROJECTS_LOOK]: "Look at the names in your projects", [PROJECT_ASK]: "Ask another project", [TEAM_CHATS]: "Look in shared chats", [SEARCH_APPS]: "Search your apps", [DELEGATE_TOOL]: "Start a helper", [DELEGATE_PARALLEL_TOOL]: "Start helpers",
-  [READ_OUTPUT_TOOL]: "Read the full result", [ACTIVATE_TOOLS]: "Look up more tools", [FIND_TOOLS]: "Look up more tools", [ESCALATE_MODEL]: "Switch to the main model",
+  [ASK_TOOL]: "Ask you a question", [CHANGE_TOGETHER]: "Make changes together", [SHOW_UI_TOOL]: "Show a card", [PROJECTS_LOOK]: "Look at the names in your projects", [PROJECT_ASK]: "Ask another project", [TEAM_CHATS]: "Look in shared chats", [SEARCH_APPS]: "Search your apps", [DELEGATE_TOOL]: "Start a helper", [DELEGATE_PARALLEL_TOOL]: "Start helpers",
+  [READ_OUTPUT_TOOL]: "Read the full result", [ACTIVATE_TOOLS]: "Look up more tools", [FIND_TOOLS]: "Look up more tools", [ESCALATE_MODEL]: "Switch to the main model", [RUN_SCRIPT]: "Do many small steps",
   [BOT_STATE_SET]: "Save a note for next time", [BOT_STATE_GET]: "Read its notes", [BOT_STATE_LIST]: "Read its notes", [BOT_STATE_DELETE]: "Remove a note", [BOT_SEEN]: "Mark as seen",
   [REPORT_ISSUE]: "Report an issue", [BOARD_DRAW_TOOL]: "Draw on the board", [BOARD_RESPOND_TOOL]: "Answer on the board", [BOARD_OPEN_TOOL]: "Move to the canvas", [BOARD_GATE_TOOL]: "Wait at a stop point", [FINISH_QUIET_CHECK]: "Finish the check", [BRING_UPDATE]: "Tell you about it", [KEEP_JOB]: "Keep the steps of a job",
   [WAKE_SET]: "Set the next run", [WAKE_LIST]: "List the next runs", [WAKE_CANCEL]: "Cancel the next run",

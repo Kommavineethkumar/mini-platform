@@ -3,7 +3,7 @@
 // closes it, and focus returns to the button.
 import type { JSX } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { Button, frameHidden, peerHue, peerInitials, peerShape } from "@mini/kit";
+import { Button, frameHidden, Icon, peerHue, peerInitials, peerShape } from "@mini/kit";
 import { lineOf, peopleOf, type RollRow } from "./rollcall";
 
 // Distinguish reachable names using the place already printed on the row. People in the same place
@@ -34,7 +34,14 @@ function actionNames(rows: readonly RollRow[]): Map<string, string> {
   return labels;
 }
 
-export function RollCall(p: { rows: RollRow[]; go(row: RollRow): void; follow?: ((row: RollRow) => void) | null; /** How many faces the button shows before it counts. */ faces?: number }): JSX.Element | null {
+/** The same count where there is no roll call: it opens the board's own list of who is here. */
+export const HereCount = ({ n, expanded, onClick }: { n: number; expanded: boolean; onClick(): void }): JSX.Element => (
+  <button type="button" class="rollcall-open" aria-haspopup="dialog" aria-expanded={expanded} aria-label={`${n === 1 ? "1 other person" : `${n} other people`} here, show who`} onClick={onClick}>
+    <Icon name="users" /><span class="rollcall-count" aria-hidden="true">{n}</span>
+  </button>
+);
+
+export function RollCall(p: { rows: RollRow[]; go(row: RollRow): void; follow?: ((row: RollRow) => void) | null; /** How many faces the button shows before it counts; with none it is an icon and how many are here. */ faces?: number }): JSX.Element | null {
   const [open, setOpen] = useState(false);
   const wrap = useRef<HTMLDivElement>(null);
   const button = useRef<HTMLButtonElement>(null);
@@ -71,7 +78,8 @@ export function RollCall(p: { rows: RollRow[]; go(row: RollRow): void; follow?: 
             <span class="peer-glyph">{peerShape(r.hue)}</span>{peerInitials(r.name)}
           </span>
         ))}
-        {(n > faces || faces > 1) && <span class="rollcall-count" aria-hidden="true">{n > faces ? `+${n - faces}` : `${n} here`}</span>}
+        {faces === 0 && <Icon name="users" />}
+        {(n > faces || faces > 1) && <span class="rollcall-count" aria-hidden="true">{faces === 0 ? n : n > faces ? `+${n - faces}` : `${n} here`}</span>}
       </button>
       {open && (
         <div class="rollcall-list" ref={list}>

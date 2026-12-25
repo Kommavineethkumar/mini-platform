@@ -1212,7 +1212,8 @@ impl Scheduler {
             let mut seen = now_ms();
             me.realign_all(seen);
             let changes = changes_for(&me.state);
-            let first = me.tick_for_loop(&changes, seen);
+            let freed = Mutex::new(crate::give_back::GiveBack::default());
+            let first = me.tick_for_loop(&changes, seen, &freed);
             let events = me.state.events.subscribe();
             // Wake just after each minute boundary (never more than once a minute), and when a pause ends (Resume): what
             // durable schedules kept for it runs then, not at the next minute. With nothing scheduled, sleep until a `set`.
@@ -1224,7 +1225,7 @@ impl Scheduler {
                     me.realign_all(now);
                 }
                 seen = now;
-                me.tick_for_loop(&changes, now)
+                me.tick_for_loop(&changes, now, &freed)
             })
             .await;
         });
@@ -1264,10 +1265,13 @@ impl Scheduler {
 
     /// The minute loop's tick: `Some(n)` when nothing is scheduled any more, `n` being the [`Changes`] count seen before
     /// looking (the loop parks only if it has not moved since). An error never parks: the next minute tries again.
-    fn tick_for_loop(&self, changes: &Changes, now: i64) -> Option<u64> {
+    fn tick_for_loop(&self, changes: &Changes, now: i64, freed: &Mutex<crate::give_back::GiveBack>) -> Option<u64> {
         let seen = changes.n.load(Ordering::SeqCst);
         match self.tick_inner(now) {
-            Ok((_, idle)) => idle.then_some(seen),
+            Ok((runs, idle)) => {
+                crate::give_back::after_a_minute(freed, !runs.is_empty());
+                idle.then_some(seen)
+            }
             Err(e) => {
                 tracing::warn!(error = %e, "scheduler tick failed");
                 None
@@ -1699,7 +1703,7 @@ async fn fire(state: &S, e: Entry, wake: Wake, manual: bool, event: Option<Value
             args.extend(event.map(|ev| ("event".to_string(), ev)));
         }
     }
-    let req = InvokeRequest { action: e.action.clone(), input, context: Some(e.context.clone()), task: None, wait_ms: FIRE_WAIT_MS, stain: None, claim: None, idempotency_key: None, attended: false };
+    let req = InvokeRequest { action: e.action.clone(), input, context: Some(e.context.clone()), task: None, wait_ms: FIRE_WAIT_MS, stain: None, private: None, claim: None, idempotency_key: None, attended: false };
     let res = dispatch::invoke(state, actor.clone(), req).await;
     let (status, invocation, error, request) = match &res {
         Ok(InvokeResponse::Ok { invocation, .. }) => ("ok", Some(invocation.clone()), None, None),
@@ -1715,23 +1719,34 @@ async fn fire(state: &S, e: Entry, wake: Wake, manual: bool, event: Option<Value
         "denied" => format!("{what} {} was blocked", title_of(&e)),
         _ => format!("{what} {} failed", title_of(&e)),
     };
-    state.log(
-        &actor,
-        Some(&e.app_id),
-        "schedule.run",
-        Some(&e.action),
-        summary,
-        status,
-        {
-            let mut detail = json!({ "schedule": e.id, "label": e.label, "scheduledFor": due, "durationMs": ms, "invocation": invocation, "error": error, "request": request, "manual": manual });
-            if let Some(n) = files {
-                detail["files"] = json!(n); // how many, never which
-            }
-            detail
-        },
-        None,
-        Some(&e.context),
-    );
+    // A round that found nothing to do is logged once an hour: one a minute would grow the log by megabytes a day.
+    let idle_again = match &res {
+        Ok(InvokeResponse::Ok { output, .. }) if !manual && output["nothingToDo"] == true => apps::visible_app(state, &e.context, &e.app_id)
+            .ok()
+            .flatten()
+            .and_then(|app| app.manifest.action(&e.action).map(|def| dispatch::idle_round_again(state, &format!("schedule {}", e.id), &e.app_id, def, &e.context, output)))
+            .unwrap_or(false),
+        _ => false,
+    };
+    if !idle_again {
+        state.log(
+            &actor,
+            Some(&e.app_id),
+            "schedule.run",
+            Some(&e.action),
+            summary,
+            status,
+            {
+                let mut detail = json!({ "schedule": e.id, "label": e.label, "scheduledFor": due, "durationMs": ms, "invocation": invocation, "error": error, "request": request, "manual": manual });
+                if let Some(n) = files {
+                    detail["files"] = json!(n); // how many, never which
+                }
+                detail
+            },
+            None,
+            Some(&e.context),
+        );
+    }
     state.emit(Event::new("schedule.fired", json!({ "id": e.id, "status": status, "at": due })).for_app(&e.app_id));
     let answer = match res {
         Ok(InvokeResponse::Ok { output, .. }) => Some(output),
@@ -2393,7 +2408,7 @@ mod tests {
             .app_upsert(&mini_contract::InstalledApp {
                 id: "com.test.s".into(),
                 version: "1.0.0".into(),
-                manifest,
+                manifest: manifest.into(),
                 scope: mini_contract::Scope { kind: mini_contract::ScopeKind::User, id: None },
                 enabled: true,
                 required: false,

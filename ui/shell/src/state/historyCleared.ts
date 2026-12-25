@@ -1,4 +1,4 @@
-// Look again (Labs: the Browser app setting `labsLookAgain`, design hub browse.html#look-again): "To forget: this page's Forget
+// Look again (the Browser app setting `labsLookAgain`, whose switch is on Watched pages; design hub browse.html#look-again): "To forget: this page's Forget
 // button, or Settings › Privacy › Clear history for both." Delete browsing data runs here in the shell, and the host rewrites the
 // Browser's history list without telling the Browser, so a Browser pane open beside Settings went on showing "Changed since" for
 // pages whose visits were gone until it next came to the front. Every browsing-data clear the shell makes goes through this: once
@@ -73,12 +73,13 @@ function tellOtherWindows(args: ClearedRange): void {
 
 const toBrowsers = (args: ClearedRange) => broadcast({ type: "command", name: HISTORY_CLEARED_COMMAND, args }, (c) => c.appId === BROWSER_APP);
 
+/** Whether the Browser shows what changed since the last visit, and so keeps page text. Its own setting, read from the host. */
+export const lookAgainKeeps = async (): Promise<boolean> => (await api.settings(BROWSER_APP))?.labsLookAgain === true;
+
 /** Whether the Browser keeps page text at all: Look again, or Find pages by what they said, is on. False when neither can be read. */
 async function keepsPageText(): Promise<boolean> {
-  const on = await Promise.all((["lookagain", "pagewords"] as const).map(async (id) => {
-    const lab = labById(id);
-    try { return !!lab && await readLab(lab); } catch { return false; }
-  }));
+  const lab = labById("pagewords");
+  const on = await Promise.all([lookAgainKeeps(), lab ? readLab(lab) : false].map((x) => Promise.resolve(x).catch(() => false)));
   return on.includes(true);
 }
 

@@ -57,7 +57,7 @@ it.each([
   ["Mon, Wed at 9am", { kind: "On days", at: "09:00", days: ["Monday", "Wednesday"] }],
   ["Weekends 10:00", { kind: "On days", at: "10:00", days: ["Saturday", "Sunday"] }],
   ["Every weekday at 9:00", { kind: "Weekdays", at: "09:00" }],
-])("Customize… from Bot Studio starts the sheet from %s", async (schedule, want) => {
+])("Customise… from Bot Studio starts the sheet from %s", async (schedule, want) => {
   vi.spyOn(mini, "call").mockResolvedValue({ conversations: [{ id: "scout", title: "Scout", bot: true }] });
   const root = document.createElement("div"); document.body.append(root);
   await act(() => render(<HeartbeatSheet bot presetChat="scout" initialSchedule={schedule} onClose={() => {}} onSaved={() => {}} />, root));

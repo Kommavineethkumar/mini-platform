@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.habits",
   "name": "Habits",
-  "version": "0.16.0",
+  "version": "0.19.0",
   "publisher": {"id": "mini", "name": "Mini"},
   "description": "Keep a few things you want to do regularly, tick them when they are done, and see how it is going. Let one tick itself when you review in Flashcards or finish a focus block. Keep one together with people in your workspace, and cheer them on, say in a line how it went or find a time to do it together.",
   "audience": "person",
@@ -17,6 +17,7 @@
     {"id": "notify", "reason": "Show the evening reminder"},
     {"id": "actions.invoke", "reason": "See how much you reviewed in Flashcards and which blocks you finished in Focus, for a habit you let tick itself. Add a time to do a habit together to your Schedule when you ask for it", "actions": ["flashcards.answered.v1", "focus.digest.list.v1", "schedule.event.create.v1"]}
   ],
+  "provides": [{"id": "linked.items", "version": "1.0.0"}],
   "actions": [
     {
       "id": "habits.today.v1",
@@ -48,12 +49,13 @@
                 "howOften": {"type": "string", "description": "How often, in words"},
                 "ticksWith": {"type": "object", "description": "The app it ticks itself with, and in words when", "properties": {"app": {"type": "string", "enum": ["flashcards", "focus"]}, "name": {"type": "string"}, "text": {"type": "string"}}, "required": ["app", "text"]},
                 "pausedUntil": {"type": "string", "description": "The first day it counts again, as YYYY-MM-DD, for a pause that has an end"},
+                "nextPause": {"type": "object", "description": "A pause that begins on a later day, and the first day it counts again", "properties": {"from": {"type": "string"}, "until": {"type": "string"}}, "required": ["from"]},
                 "status": {"type": "string", "enum": ["active", "paused", "stopped", "later"]},
                 "today": {
                   "type": "object",
                   "properties": {
                     "due": {"type": "boolean"},
-                    "state": {"type": "string", "enum": ["done", "partly", "open", "notdone", "skipped", "paused", "off"]},
+                    "state": {"type": "string", "enum": ["done", "partly", "open", "notdone", "skipped", "paused", "off", "unread"]},
                     "amount": {"type": "integer"}
                   },
                   "required": ["due", "state", "amount"]
@@ -76,7 +78,7 @@
                     "type": "object",
                     "properties": {
                       "date": {"type": "string"},
-                      "state": {"type": "string", "enum": ["done", "partly", "open", "notdone", "skipped", "paused", "off"]},
+                      "state": {"type": "string", "enum": ["done", "partly", "open", "notdone", "skipped", "paused", "off", "unread"]},
                       "amount": {"type": "integer"}
                     },
                     "required": ["date", "state", "amount"]
@@ -121,12 +123,13 @@
                 "howOften": {"type": "string", "description": "How often, in words"},
                 "ticksWith": {"type": "object", "description": "The app it ticks itself with, and in words when", "properties": {"app": {"type": "string", "enum": ["flashcards", "focus"]}, "name": {"type": "string"}, "text": {"type": "string"}}, "required": ["app", "text"]},
                 "pausedUntil": {"type": "string", "description": "The first day it counts again, as YYYY-MM-DD, for a pause that has an end"},
+                "nextPause": {"type": "object", "description": "A pause that begins on a later day, and the first day it counts again", "properties": {"from": {"type": "string"}, "until": {"type": "string"}}, "required": ["from"]},
                 "status": {"type": "string", "enum": ["active", "paused", "stopped", "later"]},
                 "today": {
                   "type": "object",
                   "properties": {
                     "due": {"type": "boolean"},
-                    "state": {"type": "string", "enum": ["done", "partly", "open", "notdone", "skipped", "paused", "off"]},
+                    "state": {"type": "string", "enum": ["done", "partly", "open", "notdone", "skipped", "paused", "off", "unread"]},
                     "amount": {"type": "integer"}
                   },
                   "required": ["due", "state", "amount"]
@@ -149,7 +152,7 @@
                     "type": "object",
                     "properties": {
                       "date": {"type": "string"},
-                      "state": {"type": "string", "enum": ["done", "partly", "open", "notdone", "skipped", "paused", "off"]},
+                      "state": {"type": "string", "enum": ["done", "partly", "open", "notdone", "skipped", "paused", "off", "unread"]},
                       "amount": {"type": "integer"}
                     },
                     "required": ["date", "state", "amount"]
@@ -208,12 +211,13 @@
                 "howOften": {"type": "string", "description": "How often, in words"},
                 "ticksWith": {"type": "object", "description": "The app it ticks itself with, and in words when", "properties": {"app": {"type": "string", "enum": ["flashcards", "focus"]}, "name": {"type": "string"}, "text": {"type": "string"}}, "required": ["app", "text"]},
                 "pausedUntil": {"type": "string", "description": "The first day it counts again, as YYYY-MM-DD, for a pause that has an end"},
+                "nextPause": {"type": "object", "description": "A pause that begins on a later day, and the first day it counts again", "properties": {"from": {"type": "string"}, "until": {"type": "string"}}, "required": ["from"]},
                 "status": {"type": "string", "enum": ["active", "paused", "stopped", "later"]},
                 "today": {
                   "type": "object",
                   "properties": {
                     "due": {"type": "boolean"},
-                    "state": {"type": "string", "enum": ["done", "partly", "open", "notdone", "skipped", "paused", "off"]},
+                    "state": {"type": "string", "enum": ["done", "partly", "open", "notdone", "skipped", "paused", "off", "unread"]},
                     "amount": {"type": "integer"}
                   },
                   "required": ["due", "state", "amount"]
@@ -236,7 +240,7 @@
                     "type": "object",
                     "properties": {
                       "date": {"type": "string"},
-                      "state": {"type": "string", "enum": ["done", "partly", "open", "notdone", "skipped", "paused", "off"]},
+                      "state": {"type": "string", "enum": ["done", "partly", "open", "notdone", "skipped", "paused", "off", "unread"]},
                       "amount": {"type": "integer"}
                     },
                     "required": ["date", "state", "amount"]
@@ -281,12 +285,13 @@
                 "howOften": {"type": "string", "description": "How often, in words"},
                 "ticksWith": {"type": "object", "description": "The app it ticks itself with, and in words when", "properties": {"app": {"type": "string", "enum": ["flashcards", "focus"]}, "name": {"type": "string"}, "text": {"type": "string"}}, "required": ["app", "text"]},
                 "pausedUntil": {"type": "string", "description": "The first day it counts again, as YYYY-MM-DD, for a pause that has an end"},
+                "nextPause": {"type": "object", "description": "A pause that begins on a later day, and the first day it counts again", "properties": {"from": {"type": "string"}, "until": {"type": "string"}}, "required": ["from"]},
                 "status": {"type": "string", "enum": ["active", "paused", "stopped", "later"]},
                 "today": {
                   "type": "object",
                   "properties": {
                     "due": {"type": "boolean"},
-                    "state": {"type": "string", "enum": ["done", "partly", "open", "notdone", "skipped", "paused", "off"]},
+                    "state": {"type": "string", "enum": ["done", "partly", "open", "notdone", "skipped", "paused", "off", "unread"]},
                     "amount": {"type": "integer"}
                   },
                   "required": ["due", "state", "amount"]
@@ -309,7 +314,7 @@
                     "type": "object",
                     "properties": {
                       "date": {"type": "string"},
-                      "state": {"type": "string", "enum": ["done", "partly", "open", "notdone", "skipped", "paused", "off"]},
+                      "state": {"type": "string", "enum": ["done", "partly", "open", "notdone", "skipped", "paused", "off", "unread"]},
                       "amount": {"type": "integer"}
                     },
                     "required": ["date", "state", "amount"]
@@ -372,12 +377,13 @@
               "howOften": {"type": "string", "description": "How often, in words"},
               "ticksWith": {"type": "object", "description": "The app it ticks itself with, and in words when", "properties": {"app": {"type": "string", "enum": ["flashcards", "focus"]}, "name": {"type": "string"}, "text": {"type": "string"}}, "required": ["app", "text"]},
               "pausedUntil": {"type": "string", "description": "The first day it counts again, as YYYY-MM-DD, for a pause that has an end"},
+              "nextPause": {"type": "object", "description": "A pause that begins on a later day, and the first day it counts again", "properties": {"from": {"type": "string"}, "until": {"type": "string"}}, "required": ["from"]},
               "status": {"type": "string", "enum": ["active", "paused", "stopped", "later"]},
               "today": {
                 "type": "object",
                 "properties": {
                   "due": {"type": "boolean"},
-                  "state": {"type": "string", "enum": ["done", "partly", "open", "notdone", "skipped", "paused", "off"]},
+                  "state": {"type": "string", "enum": ["done", "partly", "open", "notdone", "skipped", "paused", "off", "unread"]},
                   "amount": {"type": "integer"}
                 },
                 "required": ["due", "state", "amount"]
@@ -400,7 +406,7 @@
                   "type": "object",
                   "properties": {
                     "date": {"type": "string"},
-                    "state": {"type": "string", "enum": ["done", "partly", "open", "notdone", "skipped", "paused", "off"]},
+                    "state": {"type": "string", "enum": ["done", "partly", "open", "notdone", "skipped", "paused", "off", "unread"]},
                     "amount": {"type": "integer"}
                   },
                   "required": ["date", "state", "amount"]
@@ -441,7 +447,7 @@
               "type": "object",
               "properties": {
                 "date": {"type": "string"},
-                "state": {"type": "string", "enum": ["done", "partly", "open", "notdone", "skipped", "paused", "off"]},
+                "state": {"type": "string", "enum": ["done", "partly", "open", "notdone", "skipped", "paused", "off", "unread"]},
                 "amount": {"type": "integer"}
               },
               "required": ["date", "state", "amount"]
@@ -489,6 +495,7 @@
       "output": {
         "type": "object",
         "properties": {
+          "undo": { "type": "object", "description": "How to take this change back: one of this app's own actions and its input, with what it does in a line.", "properties": { "action": { "type": "string" }, "input": { "type": "object", "properties": { "id": { "type": "string" }, "date": { "type": "string" }, "skip": { "type": "boolean" } } }, "title": { "type": "string" } }, "required": ["action", "input", "title"] },
           "habit": {
             "type": "object",
             "properties": {
@@ -503,12 +510,13 @@
               "howOften": {"type": "string", "description": "How often, in words"},
               "ticksWith": {"type": "object", "description": "The app it ticks itself with, and in words when", "properties": {"app": {"type": "string", "enum": ["flashcards", "focus"]}, "name": {"type": "string"}, "text": {"type": "string"}}, "required": ["app", "text"]},
               "pausedUntil": {"type": "string", "description": "The first day it counts again, as YYYY-MM-DD, for a pause that has an end"},
+              "nextPause": {"type": "object", "description": "A pause that begins on a later day, and the first day it counts again", "properties": {"from": {"type": "string"}, "until": {"type": "string"}}, "required": ["from"]},
               "status": {"type": "string", "enum": ["active", "paused", "stopped", "later"]},
               "today": {
                 "type": "object",
                 "properties": {
                   "due": {"type": "boolean"},
-                  "state": {"type": "string", "enum": ["done", "partly", "open", "notdone", "skipped", "paused", "off"]},
+                  "state": {"type": "string", "enum": ["done", "partly", "open", "notdone", "skipped", "paused", "off", "unread"]},
                   "amount": {"type": "integer"}
                 },
                 "required": ["due", "state", "amount"]
@@ -531,7 +539,7 @@
                   "type": "object",
                   "properties": {
                     "date": {"type": "string"},
-                    "state": {"type": "string", "enum": ["done", "partly", "open", "notdone", "skipped", "paused", "off"]},
+                    "state": {"type": "string", "enum": ["done", "partly", "open", "notdone", "skipped", "paused", "off", "unread"]},
                     "amount": {"type": "integer"}
                   },
                   "required": ["date", "state", "amount"]
@@ -568,7 +576,7 @@
     {
       "id": "habits.update.v1",
       "title": "Change a habit",
-      "description": "Use this to rename a habit, change how often it is due, pause it and start it again, or stop tracking it. Only what you give changes. A new rule holds from today; earlier days keep the one they had.",
+      "description": "Use this to rename a habit, change how often it is due, pause it now or from a later day and start it again, or stop tracking it. Only what you give changes. A new rule holds from today; earlier days keep the one they had.",
       "input": {
         "type": "object",
         "properties": {
@@ -595,9 +603,11 @@
           "unit": {"type": "string", "description": "What the amount counts, such as glasses or minutes", "maxLength": 20},
           "from": {"type": "string", "description": "The first day it is due, as YYYY-MM-DD"},
           "ticksWith": {"type": "object", "description": "Lets the habit tick itself: with flashcards on a day the person answers cards in Flashcards, with focus on a day they finish a focus block. An amount above 1 counts the answers, or the minutes focused. none: only the person ticks it.", "properties": {"app": {"type": "string", "enum": ["flashcards", "focus", "none"]}, "name": {"type": "string", "description": "Only decks, or focus blocks, with this in their name", "maxLength": 60}}, "required": ["app"]},
-          "paused": {"type": "boolean", "description": "true pauses it until it is started again; false starts it again. A pause never ends a run."},
+          "paused": {"type": "boolean", "description": "true pauses it until it is started again; false starts it again, or calls off a pause that has not begun. A pause never ends a run."},
           "pausedUntil": {"type": "string", "description": "Pauses it up to this day, the first one it counts again, as YYYY-MM-DD"},
-          "stopped": {"type": "boolean", "description": "true stops tracking it and keeps its history; false takes it up again."}
+          "pausedFrom": {"type": ["string", "null"], "description": "The first day off, for a pause that starts later, as YYYY-MM-DD. With pausedUntil when it has an end. Left out, a pause starts today. null calls off a pause that has not begun."},
+          "stopped": {"type": "boolean", "description": "true stops tracking it and keeps its history; false takes it up again."},
+          "expected": {"type": "object", "description": "For Undo only: what the change left. If it was changed again since, nothing happens.", "properties": {"name": {"type": "string"}, "from": {"type": "integer"}, "plan": {"type": "array"}, "ticksWith": {"type": "array"}, "stopped": {"type": "boolean"}, "pauses": {"type": "array"}}}
         }
       },
       "output": {
@@ -617,12 +627,13 @@
               "howOften": {"type": "string", "description": "How often, in words"},
               "ticksWith": {"type": "object", "description": "The app it ticks itself with, and in words when", "properties": {"app": {"type": "string", "enum": ["flashcards", "focus"]}, "name": {"type": "string"}, "text": {"type": "string"}}, "required": ["app", "text"]},
               "pausedUntil": {"type": "string", "description": "The first day it counts again, as YYYY-MM-DD, for a pause that has an end"},
+              "nextPause": {"type": "object", "description": "A pause that begins on a later day, and the first day it counts again", "properties": {"from": {"type": "string"}, "until": {"type": "string"}}, "required": ["from"]},
               "status": {"type": "string", "enum": ["active", "paused", "stopped", "later"]},
               "today": {
                 "type": "object",
                 "properties": {
                   "due": {"type": "boolean"},
-                  "state": {"type": "string", "enum": ["done", "partly", "open", "notdone", "skipped", "paused", "off"]},
+                  "state": {"type": "string", "enum": ["done", "partly", "open", "notdone", "skipped", "paused", "off", "unread"]},
                   "amount": {"type": "integer"}
                 },
                 "required": ["due", "state", "amount"]
@@ -645,7 +656,7 @@
                   "type": "object",
                   "properties": {
                     "date": {"type": "string"},
-                    "state": {"type": "string", "enum": ["done", "partly", "open", "notdone", "skipped", "paused", "off"]},
+                    "state": {"type": "string", "enum": ["done", "partly", "open", "notdone", "skipped", "paused", "off", "unread"]},
                     "amount": {"type": "integer"}
                   },
                   "required": ["date", "state", "amount"]
@@ -671,7 +682,8 @@
               "recent",
               "note"
             ]
-          }
+          },
+          "undo": {"type": ["object", "null"], "properties": {"action": {"type": "string"}, "input": {"type": "object", "description": "The id, and what was changed as it was before", "properties": {"id": {"type": "string"}, "expected": {"type": "object", "properties": {"name": {"type": "string"}, "from": {"type": "integer"}, "plan": {"type": "array"}, "ticksWith": {"type": "array"}, "stopped": {"type": "boolean"}, "pauses": {"type": "array"}}}, "name": {"type": "string"}, "every": {"type": "string"}, "days": {"type": "array", "items": {"type": "string"}}, "times": {"type": "integer"}, "amount": {"type": "integer"}, "unit": {"type": "string"}, "from": {"type": "string"}, "ticksWith": {"type": "object", "properties": {"app": {"type": "string"}, "name": {"type": "string"}}}, "paused": {"type": "boolean"}, "pausedUntil": {"type": "string"}, "pausedFrom": {"type": ["string", "null"]}, "stopped": {"type": "boolean"}}}, "title": {"type": "string"}}, "required": ["action", "input", "title"], "description": "How to take this change back: one of Habits' own actions and its input. Null when it was so already."}
         },
         "required": ["habit"]
       },
@@ -691,7 +703,8 @@
           "date": {"type": "string", "description": "The day it was done, as YYYY-MM-DD: today when left out, never a day to come."},
           "done": {"type": "boolean", "description": "true marks the whole day done; false takes the tick or the whole amount away"},
           "amount": {"type": "integer", "description": "How many were done that day in all, for a habit that counts an amount", "minimum": 0, "maximum": 9999},
-          "add": {"type": "integer", "description": "How many more were done; below 0 takes some away", "minimum": -9999, "maximum": 9999}
+          "add": {"type": "integer", "description": "How many more were done; below 0 takes some away", "minimum": -9999, "maximum": 9999},
+          "skip": { "type": "boolean", "description": "With add: skip the day again as well, unless it is done. For taking back a tick on a skipped day." }
         }
       },
       "output": {
@@ -711,12 +724,13 @@
               "howOften": {"type": "string", "description": "How often, in words"},
               "ticksWith": {"type": "object", "description": "The app it ticks itself with, and in words when", "properties": {"app": {"type": "string", "enum": ["flashcards", "focus"]}, "name": {"type": "string"}, "text": {"type": "string"}}, "required": ["app", "text"]},
               "pausedUntil": {"type": "string", "description": "The first day it counts again, as YYYY-MM-DD, for a pause that has an end"},
+              "nextPause": {"type": "object", "description": "A pause that begins on a later day, and the first day it counts again", "properties": {"from": {"type": "string"}, "until": {"type": "string"}}, "required": ["from"]},
               "status": {"type": "string", "enum": ["active", "paused", "stopped", "later"]},
               "today": {
                 "type": "object",
                 "properties": {
                   "due": {"type": "boolean"},
-                  "state": {"type": "string", "enum": ["done", "partly", "open", "notdone", "skipped", "paused", "off"]},
+                  "state": {"type": "string", "enum": ["done", "partly", "open", "notdone", "skipped", "paused", "off", "unread"]},
                   "amount": {"type": "integer"}
                 },
                 "required": ["due", "state", "amount"]
@@ -739,7 +753,7 @@
                   "type": "object",
                   "properties": {
                     "date": {"type": "string"},
-                    "state": {"type": "string", "enum": ["done", "partly", "open", "notdone", "skipped", "paused", "off"]},
+                    "state": {"type": "string", "enum": ["done", "partly", "open", "notdone", "skipped", "paused", "off", "unread"]},
                     "amount": {"type": "integer"}
                   },
                   "required": ["date", "state", "amount"]
@@ -804,12 +818,13 @@
               "howOften": {"type": "string", "description": "How often, in words"},
               "ticksWith": {"type": "object", "description": "The app it ticks itself with, and in words when", "properties": {"app": {"type": "string", "enum": ["flashcards", "focus"]}, "name": {"type": "string"}, "text": {"type": "string"}}, "required": ["app", "text"]},
               "pausedUntil": {"type": "string", "description": "The first day it counts again, as YYYY-MM-DD, for a pause that has an end"},
+              "nextPause": {"type": "object", "description": "A pause that begins on a later day, and the first day it counts again", "properties": {"from": {"type": "string"}, "until": {"type": "string"}}, "required": ["from"]},
               "status": {"type": "string", "enum": ["active", "paused", "stopped", "later"]},
               "today": {
                 "type": "object",
                 "properties": {
                   "due": {"type": "boolean"},
-                  "state": {"type": "string", "enum": ["done", "partly", "open", "notdone", "skipped", "paused", "off"]},
+                  "state": {"type": "string", "enum": ["done", "partly", "open", "notdone", "skipped", "paused", "off", "unread"]},
                   "amount": {"type": "integer"}
                 },
                 "required": ["due", "state", "amount"]
@@ -832,7 +847,7 @@
                   "type": "object",
                   "properties": {
                     "date": {"type": "string"},
-                    "state": {"type": "string", "enum": ["done", "partly", "open", "notdone", "skipped", "paused", "off"]},
+                    "state": {"type": "string", "enum": ["done", "partly", "open", "notdone", "skipped", "paused", "off", "unread"]},
                     "amount": {"type": "integer"}
                   },
                   "required": ["date", "state", "amount"]
@@ -876,7 +891,7 @@
         "properties": {"ids": {"type": "array", "description": "Habit ids, first one first", "items": {"type": "string"}}},
         "required": ["ids"]
       },
-      "output": {"type": "object", "properties": {"ids": {"type": "array", "items": {"type": "string"}}}, "required": ["ids"]},
+      "output": {"type": "object", "properties": {"ids": {"type": "array", "items": {"type": "string"}}, "undo": {"type": ["object", "null"], "description": "How to take this change back: one of Habits' own actions and its input. Null when nothing changed.", "properties": {"action": {"type": "string"}, "input": {"type": "object", "properties": {"ids": {"type": "array", "items": {"type": "string"}}}}, "title": {"type": "string"}}}}, "required": ["ids"]},
       "sideEffect": "local",
       "handler": "worker"
     },
@@ -891,7 +906,7 @@
           "name": {"type": "string", "description": "The habit's name, or a part of it that fits only one.", "maxLength": 200}
         }
       },
-      "output": {"type": "object", "properties": {"id": {"type": "string"}, "name": {"type": "string"}}, "required": ["id", "name"]},
+      "output": {"type": "object", "properties": {"undo": { "type": "object", "description": "How to take this change back: one of this app's own actions and its input, with what it does in a line.", "properties": { "action": { "type": "string" }, "input": { "type": "object", "properties": { "id": { "type": "string" }, "date": { "type": "string" }, "skip": { "type": "boolean" } } }, "title": { "type": "string" } }, "required": ["action", "input", "title"] },"id": {"type": "string"}, "name": {"type": "string"}}, "required": ["id", "name"]},
       "sideEffect": "destructive",
       "handler": "worker"
     },
@@ -939,12 +954,13 @@
               "howOften": {"type": "string", "description": "How often, in words"},
               "ticksWith": {"type": "object", "description": "The app it ticks itself with, and in words when", "properties": {"app": {"type": "string", "enum": ["flashcards", "focus"]}, "name": {"type": "string"}, "text": {"type": "string"}}, "required": ["app", "text"]},
               "pausedUntil": {"type": "string", "description": "The first day it counts again, as YYYY-MM-DD, for a pause that has an end"},
+              "nextPause": {"type": "object", "description": "A pause that begins on a later day, and the first day it counts again", "properties": {"from": {"type": "string"}, "until": {"type": "string"}}, "required": ["from"]},
               "status": {"type": "string", "enum": ["active", "paused", "stopped", "later"]},
               "today": {
                 "type": "object",
                 "properties": {
                   "due": {"type": "boolean"},
-                  "state": {"type": "string", "enum": ["done", "partly", "open", "notdone", "skipped", "paused", "off"]},
+                  "state": {"type": "string", "enum": ["done", "partly", "open", "notdone", "skipped", "paused", "off", "unread"]},
                   "amount": {"type": "integer"}
                 },
                 "required": ["due", "state", "amount"]
@@ -967,7 +983,7 @@
                   "type": "object",
                   "properties": {
                     "date": {"type": "string"},
-                    "state": {"type": "string", "enum": ["done", "partly", "open", "notdone", "skipped", "paused", "off"]},
+                    "state": {"type": "string", "enum": ["done", "partly", "open", "notdone", "skipped", "paused", "off", "unread"]},
                     "amount": {"type": "integer"}
                   },
                   "required": ["date", "state", "amount"]
@@ -993,6 +1009,31 @@
               "recent",
               "note"
             ]
+          },
+          "undo": {
+            "type": "object",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  }
+                }
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "action",
+              "input",
+              "title"
+            ],
+            "description": "How to take this back: run this action with this input"
           }
         },
         "required": ["habit"]
@@ -1001,9 +1042,81 @@
       "handler": "worker"
     },
     {
+      "id": "habits.reminder.set.v1",
+      "title": "Turn the evening reminder for habits on or off",
+      "description": "Turns Habits' own evening reminder on or off, and sets its time. It says how many habits are left today. Use this when the person asks to be told about their habits each evening. For one reminder at a time they name, use platform.reminder.set.v1. Works only while Mini is open.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "on": {
+            "type": "boolean",
+            "description": "true turns the reminder on, false turns it off."
+          },
+          "time": {
+            "type": "string",
+            "description": "When it comes, on a 24-hour clock, like 20:00. Leave it out to keep the time as it is."
+          }
+        },
+        "required": [
+          "on"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "on": {
+            "type": "boolean"
+          },
+          "time": {
+            "type": "string",
+            "description": "The time it is set to, like 20:00, also while it is off."
+          },
+          "message": {
+            "type": "string"
+          },
+          "undo": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "action",
+              "input",
+              "title"
+            ],
+            "description": "How to take this change back: one of Habits' own actions and its input, with what it does. Null when it was so already."
+          }
+        },
+        "required": [
+          "on",
+          "time",
+          "message",
+          "undo"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "ui",
+      "view": "main",
+      "preview": {
+        "kind": "text",
+        "template": "Turns your evening reminder for habits on or off"
+      }
+    },
+    {
       "id": "habits.remind.v1",
-      "title": "Send the evening reminder",
-      "description": "Scheduled once a day while the person has the evening reminder on: tells them how many habits are left today, at most once a day. Only Habits itself can run it.",
+      "title": "For Mini's own timer: send the evening reminder",
+      "description": "For Mini's own timer: once a day while the evening reminder is on, tells the person how many habits are left today. Only Habits itself can run it. To remind the person, use habits.reminder.set.v1.",
       "input": {"type": "object", "properties": {}},
       "output": {"type": "object", "properties": {"sent": {"type": "boolean"}}, "required": ["sent"]},
       "sideEffect": "local",
@@ -1207,6 +1320,33 @@
       "handler": "worker"
     },
     {
+      "id": "habits.linked.items.v1",
+      "title": "Name habits for a link",
+      "description": "For links between items of different apps: what the habits with these keys are called and how often they are, or which habits a few words find. Those that people keep together in a team workspace or project are named to the person alone. Never how it goes, or who keeps one. Only Mini's own linking asks this. To find out more, use habits.list.v1.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "keys": {"type": "array", "maxItems": 100, "items": {"type": "string", "maxLength": 120}, "description": "The items to name, by their keys. One that is gone, or that the caller may not see, is left out of the answer."},
+          "query": {"type": "string", "maxLength": 200, "description": "In place of keys: words of the item's name."},
+          "limit": {"type": "integer", "minimum": 1, "maximum": 20, "description": "With query: the most to answer. 8 when left out."},
+          "unattended": {"type": "boolean", "description": "Filled in by the Agent for a run that nobody is in. Leave it out."}
+        },
+        "additionalProperties": false
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {"type": "object", "properties": {"key": {"type": "string"}, "title": {"type": "string"}, "kind": {"type": "string"}, "detail": {"type": "string"}}, "required": ["key", "title", "kind"]}
+          }
+        },
+        "required": ["items"]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
       "id": "habits.widget.today.v1",
       "title": "Habits today, for the widget",
       "description": "The today widget's data. To read today's habits, use habits.today.v1.",
@@ -1217,8 +1357,8 @@
     },
     {
       "id": "habits.launcher.tick.v1",
-      "title": "Show habits to tick in the launcher",
-      "description": "Today's habits as a screen of Mini's launcher. To read them, use habits.today.v1.",
+      "title": "Show habits to tick in the command bar",
+      "description": "Today's habits as a screen of Mini's command bar. To read them, use habits.today.v1.",
       "input": {"type": "object", "properties": {}},
       "output": {"type": "object", "properties": {"screen": {"type": "string"}}, "required": ["screen"]},
       "sideEffect": "none",
@@ -1226,8 +1366,8 @@
     },
     {
       "id": "habits.launcher.find.v1",
-      "title": "Find a habit in the launcher",
-      "description": "The habits as a screen of Mini's launcher, opened first and ticked second. To read them, use habits.list.v1.",
+      "title": "Find a habit in the command bar",
+      "description": "The habits as a screen of Mini's command bar, opened first and ticked second. To read them, use habits.list.v1.",
       "input": {
         "type": "object",
         "properties": {

@@ -42,11 +42,15 @@ const TABLES: Record<string, { open?: string; close?: string; cells: "centre" | 
 /** A bracket as tall as the rows beside it. The sign itself is there to read and to copy; the line is what shows. */
 const SIDES: Record<string, string> = {
   "(": "M9 1C-1 25 -1 75 9 99", ")": "M1 1C11 25 11 75 1 99", "[": "M9 1H2V99H9", "]": "M1 1H8V99H1", "|": "M5 0V100", "‖": "M3 0V100M7 0V100",
+  "√": "M0 62L2.4 57L5 98L10 .5",
   "{": "M9 1C3 1 5 14 5 30S5 50 1 50C5 50 5 54 5 70S3 99 9 99", "}": "M1 1C7 1 5 14 5 30S5 50 9 50C5 50 5 54 5 70S7 99 1 99",
 };
 function Bracket({ sign }: { sign: string }) {
   return <span class="md-math-side"><span>{sign}</span><svg viewBox="0 0 10 100" preserveAspectRatio="none" aria-hidden="true"><path d={SIDES[sign]} /></svg></span>;
 }
+
+/** Marks that a line of text needs and a drawing does not, `(a + b)/2`: not seen, copied, and not read out. */
+const Said = ({ children }: { children: string }) => <span class="md-math-said" aria-hidden="true">{children}</span>;
 
 /** Whether what stands between two dollar signs is maths, and not two prices or shell names in one sentence. */
 export function looksLikeMath(s: string): boolean {
@@ -54,12 +58,20 @@ export function looksLikeMath(s: string): boolean {
   return /[\\^={}<>]/.test(s) || /[A-Za-z0-9)]_[A-Za-z0-9{]/.test(s) || /^[A-Za-z]$/.test(s.trim()) || (/[A-Za-z]/.test(s) && /[+\-*/()]/.test(s) && !/[A-Za-z]{3,}/.test(s));
 }
 
-/** The maths as nodes, or undefined when it holds something this does not know how to write. */
-export function mathNodes(source: string): ComponentChildren[] | undefined {
+/** Holds something taller than a line, so the brackets around it are drawn as tall as it is. */
+const TALL = /\\(?:[dc]?frac|binom|begin)(?![A-Za-z])/;
+
+/**
+ * The maths as nodes, or undefined when it holds something this does not know how to write. `display`: it stands on lines of its own,
+ * where a fraction is one number over another; in a sentence that would open the lines, so there it is `a/b`.
+ */
+export function mathNodes(source: string, display = false): ComponentChildren[] | undefined {
   let i = 0;
   let k = 0;
   let ok = true;
   let small = false;
+  /** Inside a fraction, where another one is written in the line: three storeys are hard to read. */
+  let flat = false;
   /** One argument: a `{group}`, a `\command`, or a single character. */
   const argument = (): ComponentChildren[] => {
     while (source[i] === " ") i++;
@@ -75,7 +87,7 @@ export function mathNodes(source: string): ComponentChildren[] | undefined {
     const m = /^\{([^{}]*)\}/.exec(source.slice(i));
     if (!m) { ok = false; return undefined; }
     i += m[0].length;
-    return m[1]!;
+    return m[1];
   };
   /** A thin space after a fraction that something is multiplied by, so 1/2 mv² does not read as 1/(2mv²). */
   const apart = (): string => {
@@ -87,14 +99,14 @@ export function mathNodes(source: string): ComponentChildren[] | undefined {
   /** The rows and columns of an environment, up to its `\end{name}`. */
   const table = (name: string): ComponentChildren[] => {
     const plain = name.replace(/\*$/, "");
-    const shape = Object.hasOwn(TABLES, plain) ? TABLES[plain]! : undefined;
+    const shape = Object.hasOwn(TABLES, plain) ? TABLES[plain] : undefined;
     if (!shape) { ok = false; return []; }
     if (plain === "array" || plain === "alignat" || plain === "alignedat") written();
     const was = small;
     small = false;
     const rows: ComponentChildren[][][] = [[]];
     while (ok) {
-      rows[rows.length - 1]!.push(run("cell"));
+      rows[rows.length - 1].push(run("cell"));
       if (source[i] === "&") { i++; continue; }
       if (source.startsWith("\\\\", i)) { i += 2; const gap = /^\*?\s*\[[^\]]*\]/.exec(source.slice(i)); if (gap) i += gap[0].length; rows.push([]); continue; }
       const end = /^\\end\s*\{([^{}]*)\}/.exec(source.slice(i));
@@ -117,22 +129,69 @@ export function mathNodes(source: string): ComponentChildren[] | undefined {
       </span>
     );
   };
+  /** A bracketed part whose brackets, or root, are drawn as tall as what they hold. */
+  const tall = (open: string, body: ComponentChildren[], close = "", root = false): ComponentChildren => (
+    <span key={k++} class={`md-math-tall${root ? " root" : ""}`}>{open && <Bracket sign={open} />}{root && <Said>(</Said>}<span>{body}</span>{root && <Said>)</Said>}{close && <Bracket sign={close} />}</span>
+  );
+  const fraction = (name: string): ComponentChildren[] => {
+    const stacked = display && !small && !flat && name !== "tfrac";
+    const was = flat;
+    if (name !== "cfrac") flat = true;
+    const top = argument();
+    const under = argument();
+    flat = was;
+    if (!stacked) return [...grouped(top), "/", ...grouped(under), apart()];
+    const [a, b] = [grouped(top) !== top, grouped(under) !== under];
+    const gap = apart();
+    return [
+      <span key={k++} class="md-math-frac">
+        <span>{a && <Said>(</Said>}{top}{a && <Said>)</Said>}</span>
+        <span class="md-math-rule"><Said>/</Said><span class="sr-only"> over </span></span>
+        <span>{b && <Said>(</Said>}{under}{b && <Said>)</Said>}{gap && <Said>{gap}</Said>}</span>
+      </span>,
+    ];
+  };
   const letter = (ch: string): ComponentChildren => (/[A-Za-z]/.test(ch) ? <i key={k++}>{ch}</i> : ch === "-" ? "−" : ch);
   const grouped = (nodes: ComponentChildren[]): ComponentChildren[] => (nodes.filter((n) => n !== "").length > 1 && !nodes.every((n) => typeof n === "string" && /^[\d.]+$/.test(n)) ? ["(", ...nodes, ")"] : nodes);
+  /** The bracket after `\left` or `\right`: "" for none (`.`), undefined for one this does not draw. */
+  const side = (): string | undefined => {
+    const m = /^\s*(?:([()[\]|.])|\\([{}|])|\\([lr]?[vV]ert|[lr]brac[ek])(?![A-Za-z]))/.exec(source.slice(i));
+    if (!m) return undefined;
+    i += m[0].length;
+    const sign = m[1] ?? (m[2] === "|" ? "‖" : m[2]) ?? SIGNS[m[3]];
+    return sign === "." ? "" : sign;
+  };
   const command = (): ComponentChildren[] => {
     i++;
     if (source[i] === "\\") { i++; return ["\n"]; }
     const name = /^[A-Za-z]+/.exec(source.slice(i))?.[0] ?? source[i] ?? "";
     i += name.length;
     if (name.length > 1 || /[A-Za-z]/.test(name)) while (source[i] === " ") i++;
-    if (name === "frac" || name === "dfrac" || name === "tfrac") { const top = argument(); const under = argument(); return [...grouped(top), "/", ...grouped(under), apart()]; }
+    if (name === "frac" || name === "dfrac" || name === "tfrac" || name === "cfrac") return fraction(name);
     if (name === "sqrt") {
       const root: ComponentChildren[] = [];
       if (source[i] === "[") { i++; const was = small; small = true; const nth = run("]"); small = was; root.push(<sup key={k++}>{nth}</sup>); }
-      return [...root, "√", ...grouped(argument())];
+      const from = i;
+      const body = argument();
+      return display && !small && !flat && TALL.test(source.slice(from, i)) ? [...root, tall("√", body, "", true)] : [...root, "√", ...grouped(body)];
+    }
+    if (name === "left" && display && !small && !flat) {
+      // `\left( … \right)` around something tall. Anything else keeps the plain brackets, as they were written.
+      const from = i;
+      const kept = k;
+      const open = side();
+      const start = i;
+      const body = open === undefined ? [] : run("right");
+      const inside = source.slice(start, i);
+      if (ok && open !== undefined && TALL.test(inside)) { i += "\\right".length; const close = side(); if (close !== undefined) return [tall(open, body, close)]; }
+      i = from;
+      k = kept;
+      ok = true;
+      if (source[i] === ".") i++;
+      return [];
     }
     if (name === "begin") { const env = written(); return env === undefined ? [] : table(env); }
-    if (name === "substack") { const at = /^\s*\{/.exec(source.slice(i)); if (!at) { ok = false; return []; } i += at[0].length; const rows: ComponentChildren[][][] = []; do rows.push([run("line")]); while (ok && source[i - 1] === "\\"); return ok ? [grid(rows, TABLES.substack!)] : []; }
+    if (name === "substack") { const at = /^\s*\{/.exec(source.slice(i)); if (!at) { ok = false; return []; } i += at[0].length; const rows: ComponentChildren[][][] = []; do rows.push([run("line")]); while (ok && source[i - 1] === "\\"); return ok ? [grid(rows, TABLES.substack)] : []; }
     if (name === "binom" || name === "dbinom" || name === "tbinom") { const top = argument(); const under = argument(); return ["(", stack(top, under), ")"]; }
     if (name === "overset" || name === "stackrel") { const over = argument(); return [stack(over, argument(), " over")]; }
     if (name === "underset") { const under = argument(); return [stack(argument(), under, " under")]; }
@@ -151,7 +210,7 @@ export function mathNodes(source: string): ComponentChildren[] | undefined {
       return [name === "overbrace" ? stack(said, <span class="md-math-brace over">{body}</span>, " over") : stack(<span class="md-math-brace">{body}</span>, said, " under")];
     }
     if (Object.hasOwn(MARKS, name)) {
-      const [one, many] = MARKS[name]!;
+      const [one, many] = MARKS[name];
       const from = i;
       const body = argument();
       // On one letter the mark is part of the letter; over more it is a line or a sign above them all.
@@ -178,9 +237,10 @@ export function mathNodes(source: string): ComponentChildren[] | undefined {
   const run = (end?: string): ComponentChildren[] => {
     const out: ComponentChildren[] = [];
     while (ok && i < source.length) {
-      const ch = source[i]!;
+      const ch = source[i];
       if (ch === end) { i++; return out; }
       if (end === "cell" && (ch === "&" || source.startsWith("\\\\", i) || /^\\end\s*\{/.test(source.slice(i, i + 12)))) return out;
+      if (end === "right" && /^\\right(?![A-Za-z])/.test(source.slice(i, i + 7))) return out;
       if (end === "line" && (ch === "}" || source.startsWith("\\\\", i))) { i += ch === "}" ? 1 : 2; return out; }
       if (ch === "}") { ok = false; return out; }
       if (ch === "{") { i++; out.push(...run("}")); continue; }
@@ -197,12 +257,12 @@ export function mathNodes(source: string): ComponentChildren[] | undefined {
       }
       i++;
       if (ch === "&" || ch === "~") { if (ch === "~") out.push(" "); continue; }
-      if (/[\d.]/.test(ch)) { let n = ch; while (/[\d.,]/.test(source[i] ?? "") && /\d/.test(source[i + 1] ?? source[i]!)) n += source[i++]; out.push(n); continue; }
+      if (/[\d.]/.test(ch)) { let n = ch; while (/[\d.,]/.test(source[i] ?? "") && /\d/.test(source[i + 1] ?? source[i])) n += source[i++]; out.push(n); continue; }
       // Spaces in the source mean nothing in maths: the signs bring their own, except in small raised or lowered text.
       if (ch === " ") continue;
       if (ch === ",") { out.push(source[i] === " " ? ", " : ","); continue; }
       const before = out[out.length - 1];
-      const opens = before === undefined || (typeof before === "string" && /[\s(\[/]$/.test(before));
+      const opens = before === undefined || (typeof before === "string" && /[\s([/]$/.test(before));
       // The sign a line is lined up at starts its column, and keeps its distance from what follows.
       if (/[=<>]/.test(ch) && end === "cell" && !out.length) { out.push(`${ch} `); continue; }
       if (/[=+<>-]/.test(ch) && !small && !opens) { out.push(` ${ch === "-" ? "−" : ch} `); continue; }

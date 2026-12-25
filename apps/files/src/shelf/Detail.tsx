@@ -7,6 +7,7 @@ import { focusFell, useFocusBack } from "../focus";
 import { MoreMenu, type MoreRow } from "../MoreMenu";
 import { Comments } from "./Comments";
 import { Earlier, WhatChanged } from "./Earlier";
+import { useSwapped } from "../motion";
 import { useGather } from "./gather";
 import { MoveDialog } from "./GroupPick";
 import { cleanGroup, groupOf, named, type Place } from "./groups";
@@ -169,9 +170,11 @@ export function Detail({ host, file, groups, told, now, back }: { host: ShelfHos
     return { now, next: { name: `version ${before.version}`, bytes, path: "", mtime: null, at: before.at } };
   };
 
-  // What a press answers with, "Saved as…" or what went wrong, comes in over the file, which makes room for it.
+  // What a press answers with, "Saved as…", why nothing was replaced or how far it is, comes in over the file, which makes room for it.
   const answers = useRef<HTMLElement | null>(null);
-  useMakesRoom(answers, [done?.words, note, error].filter(Boolean).join("\n"), ":scope > [data-said]");
+  useMakesRoom(answers, [done?.words, note, error, busy === "update" && "updating", old && kept?.version === file.version && kept.why].filter(Boolean).join("\n"), ":scope > [data-said]");
+  // The file, what changed in it, or the version before: one takes the place of the other.
+  useSwapped(inside, shown);
 
   const mark = host.mark(file) === SAVED_MARK ? SAVED_MARK : undefined, updated = file.version > 1;
   const canUpdate = !host.readOnly && mine && own?.kind === "changed", canReplace = !!old && host.canSave && kept?.version !== file.version;
@@ -184,7 +187,7 @@ export function Detail({ host, file, groups, told, now, back }: { host: ShelfHos
   };
   const more: MoreRow[] = [
     ...(host.readOnly || groups.state !== "ready" ? [] : [{ key: "group", label: "Move to a group…", icon: "folder", ...(group ? { sub: `In “${group.name}”` } : {}), disabled: !groups.online, onSelect: () => setAsking("group") }]),
-    ...(!host.readOnly && host.mayStop(file) ? [{ key: "stop", label: "Stop sharing…", icon: "x", disabled: !online || !!busy, onSelect: () => setAsking("stop") }] : []),
+    ...(!host.readOnly && host.mayStop(file) ? [{ key: "stop", label: "Stop sharing…", icon: "lock", disabled: !online || !!busy, onSelect: () => setAsking("stop") }] : []),
   ];
   return <>
     <header ref={(el) => { answers.current = el?.parentElement ?? null; }} class="shelf-head">
@@ -210,7 +213,7 @@ export function Detail({ host, file, groups, told, now, back }: { host: ShelfHos
     {canUpdate && <p class="shelf-note"><Icon name="info" size={13} /><span>Your file is different from this copy. Updating replaces the copy that teammates see.{host.draft(own.path) ? " Your unsaved edits are not included." : ""}</span></p>}
     {!host.readOnly && mine && own?.kind === "gone" && <p class="shelf-note"><Icon name="info" size={13} /><span>Your own file is no longer where it was, so this copy can't be updated. Teammates can still open it.</span></p>}
     {yours?.kind === "gone" && <p class="shelf-note"><Icon name="info" size={13} /><span>Your copy is no longer at {yours.path}. To have the new version, save a copy.</span></p>}
-    {old && kept?.version === file.version && <div class="shelf-kept" role="status">
+    {old && kept?.version === file.version && <div class="shelf-kept" data-said role="status">
       <p class="shelf-note"><Icon name="info" size={13} /><span>{kept.why === "draft" ? `${leafOf(old.path)} is open in Files with edits that are not saved, so nothing was replaced.` : `You changed ${leafOf(old.path)} since you saved it, so nothing was replaced.`}</span></p>
       <div class="shelf-actions"><Button size="sm" disabled={!ready || !!busy} onClick={() => void beside()}>Keep both</Button>{kept.why === "draft" && <Button size="sm" kind="ghost" onClick={() => setKept(undefined)}>Try again</Button>}</div>
     </div>}
@@ -229,7 +232,7 @@ export function Detail({ host, file, groups, told, now, back }: { host: ShelfHos
     <Comments key={file.id} file={file} scopeKey={host.scopeKey} me={host.me} mayWrite={{ role: !host.readOnly, online }} talk={talk} now={now} />
     {asking === "stop" && <Dialog title="Stop sharing this file?" sub={file.name} onClose={() => setAsking(undefined)}
       footer={<><Button onClick={() => setAsking(undefined)}>Cancel</Button><Button kind="danger" disabled={!online} onClick={() => { setAsking(undefined); void run("stop", async () => { await host.stop(file); groups.forget(file.id); }); }}>Stop sharing</Button></>}>
-      <p class="shelf-says">{mine ? "Teammates can no longer open this copy, and its comments go with it. Copies they already saved stay with them. Your own file stays where it is."
+      <p class="shelf-says" data-tells>{mine ? "Teammates can no longer open this copy, and its comments go with it. Copies they already saved stay with them. Your own file stays where it is."
         : `${file.by.name} shared this. No one can open this copy after that, and its comments go with it. Copies people already saved stay with them, and ${file.by.name} keeps the original file.`}{info.comments > 0 && " What was said in its discussion stays."}</p>
     </Dialog>}
     {asking === "group" && !host.readOnly && <MoveDialog file={file.name} team={host.team} groups={groups.groups} now={group} online={groups.online && online} move={move} onClose={() => setAsking(undefined)} />}

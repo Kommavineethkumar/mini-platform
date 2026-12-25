@@ -24,6 +24,10 @@ export const UNDO_LINE_MAX = 80;
 export const UNDO_DAYS = 30;
 /** The action that takes a run back. A recipe's step never runs it. */
 export const RUN_UNDO = "recipes.run.undo.v1";
+/** The same for a run whose way back deletes something: declared so, and Mini asks before it runs. */
+export const RUN_UNDO_ALL = "recipes.run.undo.delete.v1";
+const RUN_UNDOS: ReadonlySet<string> = new Set([RUN_UNDO, RUN_UNDO_ALL]);
+export const undoesRun = (action: string): boolean => RUN_UNDOS.has(action);
 const NAME_MAX = 80;
 
 /** A step's kept way back: one of the same app's own actions, its input and what it does in a line. */
@@ -65,7 +69,7 @@ export const rootOf = (action: string): string => (action.includes(".") ? action
 export function undoHintOf(action: string, output: unknown): StepUndo | undefined {
   if (!isObj(output) || !isObj(output.undo)) return undefined;
   const u = output.undo;
-  if (typeof u.action !== "string" || !ACTION_ID.test(u.action) || u.action === RUN_UNDO) return undefined;
+  if (typeof u.action !== "string" || !ACTION_ID.test(u.action) || undoesRun(u.action)) return undefined;
   if (!rootOf(action) || rootOf(u.action) !== rootOf(action)) return undefined;
   if (u.input !== undefined && !isObj(u.input)) return undefined;
   let input: Record<string, unknown>;

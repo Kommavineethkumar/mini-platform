@@ -131,7 +131,7 @@ it.each(["open", "unavailable"])("retires closed Home presence while a replaceme
   } finally { first.close(); next.close(); }
 });
 
-it("clears the old organization inbox immediately on switch, with no false caught-up state", async () => {
+it("clears the old organisation inbox immediately on switch, with no false caught-up state", async () => {
   const newer = deferred();
   world.request.mockResolvedValueOnce({ notifications: [row("First-team-only")] }).mockReturnValueOnce(newer.promise);
   await mount("alpha", "one");
@@ -144,7 +144,7 @@ it("clears the old organization inbox immediately on switch, with no false caugh
   expect(root.textContent).toContain("Second-team-only");
 });
 
-it("loads for the new account even when the organization ID matches, ignoring an old completion", async () => {
+it("loads for the new account even when the organisation ID matches, ignoring an old completion", async () => {
   const old = deferred();
   world.request.mockReturnValueOnce(old.promise).mockResolvedValueOnce({ notifications: [row("New-account-only")] });
   await mount("alpha", "same-id");

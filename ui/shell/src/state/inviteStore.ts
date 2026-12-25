@@ -1,5 +1,5 @@
 // Bringing somebody into a team's workspace: the way to the Portal's own invite dialog, and the line on Home for a person who is the
-// only one there. Nothing is sent from here. Who comes, as what and for how long is picked in the Portal, which sends the invite.
+// only one there. Nothing is sent from here. Who comes, as what and for how long is picked in the Portal, which makes the invite.
 import { computed, signal } from "@preact/signals";
 import { mayInvite, placeOf, readInvited } from "./comingStore";
 import { PORTAL_APP, bare } from "./inboxLogic";
@@ -13,11 +13,11 @@ export const canInvite = computed(() => {
   const s = activeTeamScope.value;
   return s?.kind === "workspace" && !!s.self && mayInvite(s) && connection.value === "online" && appById.value.get(PORTAL_APP)?.enabled === true;
 });
-/** Bring up the Portal's invite dialog with this workspace ticked. False when it did not open. */
-export function openInvite(): boolean {
+/** Bring up the Portal's invite dialog with this workspace ticked, and `mail` as the one it is for. False when it did not open. */
+export function openInvite(mail?: string): boolean {
   const s = activeTeamScope.peek();
   if (!s || !canInvite.peek()) return false;
-  return openView({ appId: PORTAL_APP, viewId: "main", params: { section: "members", workspace: bare(s.workspaceId), invite: String(Date.now()) } }) !== null;
+  return openView({ appId: PORTAL_APP, viewId: "main", params: { section: "members", workspace: bare(s.workspaceId), invite: String(Date.now()), ...(mail ? { mail } : {}) } }) !== null;
 }
 
 // ------------------------------------------------------------------ on Home

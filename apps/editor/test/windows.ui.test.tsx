@@ -5,6 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { EditorView } from "@codemirror/view";
+import { WORKSPACE } from "../src/paths";
 
 const mocks = vi.hoisted(() => ({ write: vi.fn(), stat: vi.fn(), read: vi.fn(), list: vi.fn(), cap: vi.fn() }));
 const view = vi.hoisted(() => ({ params: undefined as unknown }));
@@ -36,7 +37,7 @@ const save = async (view: EditorView) => {
   await act(() => { view.dispatch({ changes: { from: 0, to: 3, insert: "ONE" } }); });
   await act(async () => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "s", ctrlKey: true, metaKey: navigator.platform !== "Win32", bubbles: true, cancelable: true })); });
   await vi.waitFor(() => expect(mocks.write).toHaveBeenCalledOnce());
-  return mocks.write.mock.calls[0]![1];
+  return mocks.write.mock.calls[0][1];
 };
 beforeEach(() => { kv.get.mockReset().mockResolvedValue(undefined); mocks.write.mockReset().mockResolvedValue({}); mocks.cap.mockReset().mockResolvedValue({}); });
 afterEach(() => { act(() => render(null, root)); root.remove(); on(""); });
@@ -80,7 +81,7 @@ it("opens a file handed over by its full Windows path, as Terminal's links and t
   const { App } = await import("../src/App");
   view.params = { path: "c:\\Users\\Pat\\mini\\src\\a.txt", line: 2 };
   mocks.list.mockResolvedValue([{ name: "src", kind: "dir" }]);
-  mocks.stat.mockImplementation(async (p: string) => (p === "${workspace}" ? { exists: true, name: "Mini", kind: "dir", size: 0, mtime: 1 } : { exists: true, kind: "file", size: 9, mtime: 1 }));
+  mocks.stat.mockImplementation(async (p: string) => (p === WORKSPACE ? { exists: true, name: "Mini", kind: "dir", size: 0, mtime: 1 } : { exists: true, kind: "file", size: 9, mtime: 1 }));
   mocks.read.mockResolvedValue("one\r\ntwo\r\n");
   root = document.createElement("div"); document.body.appendChild(root);
   try {

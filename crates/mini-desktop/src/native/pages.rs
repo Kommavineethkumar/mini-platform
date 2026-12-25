@@ -154,8 +154,8 @@ impl Native {
 
     fn exec_sync(&mut self, cmd: NativeCmd) -> MiniResult<Value> {
         match cmd {
-            NativeCmd::Create { id, app_id, view_instance: _, window, url, bounds, store, visible, third_party, start_ground, start_hold } => {
-                self.create(&id, &app_id, &window, &url, bounds, store, visible, third_party, start_ground.as_deref(), &start_hold)?;
+            NativeCmd::Create { id, app_id, view_instance: _, window, url, bounds, store, visible, third_party, start_ground, start_hold, stay_out, way_out, page_menu } => {
+                self.create(&id, &app_id, &window, &url, bounds, store, visible, third_party, start_ground.as_deref(), &start_hold, stay_out, way_out, page_menu)?;
                 Ok(json!({ "id": id }))
             }
             NativeCmd::Adopt { id, app_id, view_instance, fence } => {
@@ -433,7 +433,7 @@ impl Native {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn create(&mut self, id: &str, app_id: &str, win: &str, url: &str, bounds: Bounds, store: Store, visible: bool, third_party: Option<CookiePolicy>, start_ground: Option<&str>, start_hold: &[String]) -> MiniResult<()> {
+    fn create(&mut self, id: &str, app_id: &str, win: &str, url: &str, bounds: Bounds, store: Store, visible: bool, third_party: Option<CookiePolicy>, start_ground: Option<&str>, start_hold: &[String], stay_out: Option<StayOut>, way_out: Option<u16>, page_menu: bool) -> MiniResult<()> {
         // The capability removes the registry entry when it gave up waiting; then there is nothing to build.
         if !self.registry.contains(id) {
             return Err(MiniError::new(ErrorCode::Conflict, "The page was cancelled before it opened."));
@@ -458,7 +458,7 @@ impl Native {
 
         // The person's own Browser pages listen for the run keys they moved; the agent's pages never hand Mini a key.
         let keys = shared.page_keys(win);
-        let keys_event = (app_id == "dev.mini.browser" && store != Store::Agent).then(|| format!("mini-keys-{}", &crate::ipc::new_nonce()[..16]));
+        let keys_event = (app_id == mini_contract::app_ids::BROWSER && store != Store::Agent).then(|| format!("mini-keys-{}", &crate::ipc::new_nonce()[..16]));
         // While its window is occluded a new page starts hidden; it appears when the overlay closes.
         let perf_t0 = page_perf_enabled().then(Instant::now);
         let load_t0 = Arc::new(Mutex::new(Instant::now()));
@@ -478,8 +478,20 @@ impl Native {
             .with_focused(false)
             .with_accept_first_mouse(true)
             .with_back_forward_navigation_gestures(true)
-            .with_navigation_handler(move |url| fixture_origin.as_deref()
-                .map_or_else(|| allow_child_navigation(&url), |origin| crate::ops::allow_shell_navigation(origin, &url)))
+            .with_navigation_handler({
+                let (reg, id) = (reg.clone(), id.to_string());
+                move |url| {
+                    // Asked before a redirect and a frame's address too. The page stays on the document it has.
+                    if let Some(rule) = &stay_out {
+                        let why = rule.refuses(&url);
+                        reg.note_set_out(&id, crate::ops::host_of(&url), why);
+                        if why.is_some() {
+                            return false;
+                        }
+                    }
+                    fixture_origin.as_deref().map_or_else(|| allow_child_navigation(&url), |origin| crate::ops::allow_shell_navigation(origin, &url))
+                }
+            })
             .with_on_page_load_handler({
                 let (em, reg, active, id, load_t0) = (em.clone(), reg.clone(), active.clone(), id.to_string(), load_t0.clone());
                 let (keys, shared, window, notify) = (keys_event.is_some().then(|| keys.clone()), shared.clone(), win.to_string(), self.notify.clone());
@@ -536,6 +548,15 @@ impl Native {
                 }
             });
 
+        // A hidden page's private context is its own, so its way out is no other page's (`way_out.rs`).
+        #[cfg(target_os = "linux")]
+        let builder = match way_out {
+            Some(port) => builder.with_proxy_config(wry::ProxyConfig::Socks5(wry::ProxyEndpoint { host: "127.0.0.1".into(), port: port.to_string() })),
+            None => builder,
+        };
+        #[cfg(not(target_os = "linux"))]
+        let _ = way_out;
+
         // macOS ends a background page's web content process to take its memory back (and one can crash). Without a
         // word the page stays a blank rectangle; `loadError` lets the Browser show its note with a way to reload.
         #[cfg(target_os = "macos")]
@@ -548,7 +569,7 @@ impl Native {
         });
 
         #[cfg(target_os = "macos")]
-        let builder = if app_id == "dev.mini.browser" {
+        let builder = if app_id == mini_contract::app_ids::BROWSER {
             builder.with_user_agent(SAFARI_USER_AGENT).with_initialization_script_for_main_only(SAFARI_NAVIGATOR, false)
         } else {
             builder
@@ -576,6 +597,7 @@ impl Native {
         let mut frame_hooks = automation::subframe_press_script(&nonce);
         if let Some(event) = &keys_event {
             let peek = include_str!("../../../../assets/automation/page-peek.js");
+            let peek = peek.replace("__MINI_BROWSER_KEYS__", if cfg!(target_os = "macos") { "false" } else { "true" });
             let peek = peek.replace("__MINI_NONCE__", &nonce).replace("__MINI_PAGE_KEYS__", &crate::scripts::page_keys_json(&keys));
             frame_hooks.push_str(&peek.replace("'__MINI_PAGE_KEYS_EVENT__'", &crate::scripts::js_string(event)));
         }
@@ -619,22 +641,39 @@ impl Native {
         let view = build_overlay_child(builder, &layer, id, first, shown);
         #[cfg(target_os = "linux")]
         let _ = &window;
+        #[cfg(not(target_os = "linux"))]
+        let _ = page_menu;
         let view = view.map_err(|e| MiniError::internal(format!("Could not open the page: {e}")))?;
         #[cfg(target_os = "linux")]
         if store == Store::Agent {
             crate::gtk_window::full_screen_key(&view);
         }
+        #[cfg(target_os = "linux")]
+        crate::gtk_window::page_menu(&view, page_menu.then(|| {
+            let (shared, page) = (shared.clone(), id.to_string());
+            Box::new(move |asked: Value| if let Some(em) = shared.emitter(&page) { em.emit("contextMenu", asked) }) as Box<dyn Fn(Value)>
+        }));
         let perf_after_build = perf_t0.map(|_| Instant::now());
         #[cfg(windows)]
         if let Err(error) = observe_frame_messages(&view, frame_hook) {
             tracing::warn!(%error, "Could not observe presses in embedded frames");
         }
         #[cfg(target_os = "macos")]
-        if app_id == "dev.mini.browser" {
+        if app_id == mini_contract::app_ids::BROWSER {
             crate::macos::configure_browser_page(&view.webview(), SAFARI_USER_AGENT);
         }
         #[cfg(target_os = "macos")]
         container.fit(&view.webview());
+        // A page that did not open (no internet, no such address): the Browser says so in its own words, with Try again, over
+        // WebKit's own error text. Another app's page keeps WebKit's, since that app may not say anything itself.
+        #[cfg(target_os = "linux")]
+        if app_id == mini_contract::app_ids::BROWSER {
+            let (em, reg, id) = (em.clone(), reg.clone(), id.to_string());
+            crate::auto_gtk::on_not_opened(&view, move |url, error| {
+                reg.set_loading(&id, false);
+                em.emit("loadError", json!({ "url": url, "error": error }));
+            });
+        }
         // Prompts, permissions, logins, file choosers and the network log; then the cookie policy.
         #[allow(clippy::let_unit_value)]
         let auto = attach_automation(&view, &shared, id);
@@ -839,8 +878,8 @@ fn build_overlay_child(builder: WebViewBuilder<'_>, layer: &Layer, id: &str, bou
     let scratch = gtk::Box::new(gtk::Orientation::Vertical, 0);
     let view = builder.build_gtk(&scratch)?;
     crate::gtk_compositing::guard(&view);
+    crate::gtk_window::free_when_closed(&view);
     crate::gtk_window::enable_spell_checking(&view);
-    crate::gtk_window::name_page_menu(&view);
     let gw = view.webview();
     scratch.remove(&gw);
     gw.set_widget_name(id);

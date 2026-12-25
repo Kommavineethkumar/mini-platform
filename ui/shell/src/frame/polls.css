@@ -1,0 +1,27 @@
+/* Polls: one with its answers (frame/PollCard.tsx), the dialog (frame/PollsDialog.tsx) and "Polls" on Home (frame/HomePolls.tsx). */
+.poll { display: flex; flex-direction: column; gap: var(--sp-1); min-width: 0; overflow-wrap: anywhere; }
+.poll-q { margin: 0; font-size: var(--fs-body); font-weight: var(--fw-semibold); line-height: 1.4; }
+.poll-q:focus, .poll-lists:focus { outline: none; }
+.poll-q:focus-visible { outline: var(--bw-strong) solid var(--focus-ring); outline-offset: var(--sp-05); border-radius: var(--r-sm); }
+.poll-line { margin: 0; color: var(--muted); font-size: var(--fs-sm); line-height: var(--lh); font-variant-numeric: tabular-nums; }
+.poll-acts { display: flex; flex-wrap: wrap; gap: var(--sp-15); margin-inline-start: calc(var(--sp-2) * -1); }
+/* A task made of what came out: a line of the card, not a card of its own. */
+.poll-made { margin-inline: calc(var(--sp-3) * -1); }
+.poll-made [data-done] .mini-lr { color: var(--muted); }
+.poll-list { display: flex; flex-direction: column; gap: var(--sp-3); margin: 0; padding: 0; list-style: none; }
+.poll-list > li { padding: var(--sp-3) var(--sp-35); border-radius: var(--r-md); background: var(--wash); }
+.poll-over { display: flex; flex-direction: column; gap: var(--sp-2); margin: var(--sp-5) 0 0; }
+.poll-over > h3 { margin: 0; font-size: var(--fs-body); font-weight: var(--fw-semibold); }
+.poll-over > .btn { align-self: flex-start; }
+.poll-form { display: flex; flex-direction: column; gap: var(--sp-4); }
+.poll-form > .mini-seg { align-self: flex-start; }
+.poll-part .idisc-answers { gap: var(--sp-15); }
+.poll-part .btn { margin-block-start: var(--sp-1); }
+
+/* The same card as the lists of Home (home.css, .home-list). */
+.poll-home { padding: var(--sp-3) var(--sp-4); border-radius: var(--r-xl); background: var(--raised); box-shadow: var(--home-edge); }
+.poll-home + .home-list { margin-block-start: var(--sp-2); }
+.poll-told { display: flex; align-items: center; gap: var(--sp-2); }
+.poll-told > .home-row { flex: 1; min-width: 0; }
+.poll-told > .btn { flex: none; }
+@media (forced-colors: active) { .poll-list > li, .poll-home { border: var(--bw) solid CanvasText; } }

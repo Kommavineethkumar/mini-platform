@@ -1,8 +1,10 @@
 import { type DatesInput, type DatesList, datesInRange, datesRefused, mayReadDates, parseDatesInput } from "@mini/sdk/dates";
 import { isNotesActor, type KeptList, type KeptListInput } from "@mini/sdk/kept";
+import { linkedItems, mineKey, whoAsksLinked, type LinkedItem } from "@mini/sdk/linked";
 import type { LauncherAnswer, WidgetData } from "@mini/types";
 import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
-import { currencyOf, guessCurrency, isCurrency } from "./currencies";
+import { isStill, leftAs } from "@mini/sdk/undo";
+import { currencyOf, guessCurrency, isCurrency } from "@mini/types/currencies";
 import { dateText, daysBetween, isDay, localDay } from "./days";
 import { entryProblem, morningOf as teamMorning, ROOM, type Value } from "./equipment";
 import { thingDates } from "./forSchedule";
@@ -13,9 +15,9 @@ import type { GivenThing } from "./listFile";
 import { keptList, NOTHING_KEPT } from "./kept";
 import { type Bin, binKey, COVER, type Cover, type Cut, CUT, cutKey, isPhoto, type Photo, photoKey, THUMB_MAX, URL_MAX } from "./photos";
 import { answerText, coming, countsOf, FILTERS, placesOf, rowOf, search, summaryText, type Coming, type Counts, type Filter, type ThingRow } from "./rows";
-import { morningOf, readReminded, reminder } from "./reminder";
-import { readCopies, readHere } from "./teamCopy";
-import { type SharedList, sharedList, type TeamCopy } from "./teamGlance";
+import { keepMorning, morningOf, readReminded, reminder } from "./reminder";
+import { readCopies, readHere } from "@mini/sdk/teamCopy";
+import { type SharedList, sharedList, type TeamCopy, teamLinks } from "./teamGlance";
 import {
   compareNames, findByName, giveBack, lend, newThing, PHOTOS_MAX, problem, readThing, THINGS_MAX, withFields, type LendFields, type PastLoan, type Thing, type ThingFields,
 } from "./thing";
@@ -33,8 +35,8 @@ export type Actions = {
   "belongings.get.v1": { input: Which; output: { thing: ThingRow; answer: string; currency: string; pastLoans: PastLoan[] } };
   "belongings.coming.v1": { input: Record<string, never>; output: { today: string; coming: Coming[] } };
   "belongings.add.v1": { input: ThingFields; output: Changed };
-  "belongings.update.v1": { input: ThingFields & { id: string }; output: Changed };
-  "belongings.lend.v1": { input: Which & LendFields & { change?: boolean }; output: Changed };
+  "belongings.update.v1": { input: ThingFields & { id: string; expected?: Record<string, unknown> }; output: Changed };
+  "belongings.lend.v1": { input: Which & LendFields & { change?: boolean; expected?: Record<string, unknown> }; output: Changed };
   "belongings.returned.v1": { input: Which & { on?: string; mistake?: boolean; /** For a widget's button: the loan its row showed. */ loan?: { to: string; since: string } }; output: Changed };
   "belongings.gone.v1": { input: Which & { gone?: boolean }; output: Changed };
   "belongings.delete.v1": { input: Which; output: { name: string; undo: Undo } };
@@ -44,7 +46,7 @@ export type Actions = {
   "belongings.photo.first.v1": { input: PhotoOf; output: Changed };
   "belongings.photo.remove.v1": { input: PhotoOf; output: Changed };
   "belongings.deleted.v1": { input: Record<string, never>; output: { deleted: Deleted[] } };
-  "belongings.restore.v1": { input: { id: string }; output: { name: string } };
+  "belongings.restore.v1": { input: { id: string }; output: { name: string; undo: Undo } };
   "belongings.deleted.clear.v1": { input: Record<string, never>; output: { cleared: number } };
   "belongings.import.v1": { input: { import?: string; name?: string; things: GivenThing[] }; output: { import?: string; /** The id each thing got, in the order given, or null for one that is there already. */ ids: (string | null)[]; undo?: Undo } };
   "belongings.import.photo.v1": { input: { import: string; id: string; photo: string; thumb: string }; output: { added: boolean } };
@@ -53,6 +55,7 @@ export type Actions = {
   "belongings.currency.set.v1": { input: { currency: string }; output: { currency: string; undo: Undo } };
   "belongings.kept.list.v1": { input: KeptListInput; output: KeptList };
   "belongings.dates.list.v1": { input: DatesInput; output: DatesList };
+  "belongings.linked.items.v1": { input: { keys?: string[]; query?: string; limit?: number }; output: { items: LinkedItem[] } };
   "belongings.remind.v1": { input: Record<string, never>; output: { sent: boolean; text?: string } };
   "belongings.shared.v1": { input: { query?: string }; output: SharedList };
   "belongings.widget.coming.v1": { input: Record<string, never>; output: WidgetData };
@@ -101,6 +104,23 @@ async function currencyIn(ctx: WorkerCtx): Promise<{ code: string; decided: bool
 /** What changes together with a thing: its pictures, and what waits in the bin. */
 interface Beside { entries?: Record<string, unknown>; deleteKeys?: string[] }
 
+/** The one field of a stored thing, read by itself. */
+const readField = (k: string, v: unknown): unknown => (readThing({ id: "x", name: "x", [k]: v }) as unknown as Record<string, unknown> | null)?.[k];
+/** A changed thing as it is written over `kept`. What the change left alone stays as it stands there, whether or not it can be read,
+ *  and so does one photo or loan that cannot be. When none of them can be, they are left as they are, and the person is told. */
+function toStore(kept: unknown, before: Thing, after: Thing): Record<string, unknown> {
+  const out: Record<string, unknown> = { ...after }, was = before as unknown as Record<string, unknown>;
+  for (const [k, v] of Object.entries(kept as Record<string, unknown>)) {
+    if (v === undefined || v === null) continue;
+    if (JSON.stringify(was[k]) === JSON.stringify(out[k])) out[k] = v;
+    else if (k === "photos" || k === "past") {
+      if (!Array.isArray(v)) throw problem(`${k === "photos" ? `The photos of ${quoted(before.name)}` : `Who had ${quoted(before.name)} before`} could not be read. Nothing was changed, and what was kept is still there. An update of Belongings, or a backup, may bring it back.`, "conflict");
+      out[k] = [...after[k], ...v.filter((x) => !(readField(k, [x]) as unknown[]).length)];
+    }
+  }
+  return out;
+}
+
 /** Changes one record as it is now. Someone else changing it in the same moment means reading it again, never overwriting them. */
 async function change(ctx: WorkerCtx, id: unknown, make: (t: Thing) => Thing | Promise<[Thing, Beside]>): Promise<{ before: Thing; after: Thing }> {
   const key = THING + String(id);
@@ -109,7 +129,7 @@ async function change(ctx: WorkerCtx, id: unknown, make: (t: Thing) => Thing | P
     if (!before) throw notThere();
     const made = await make(before);
     const [after, beside] = Array.isArray(made) ? made : [made, {}];
-    const r = await ctx.cap<{ swapped: boolean }>("storage.kv", "compareExchangeMany", { checks: { [key]: { present: true, value } }, entries: { ...beside.entries, [key]: after }, deleteKeys: beside.deleteKeys ?? [] });
+    const r = await ctx.cap<{ swapped: boolean }>("storage.kv", "compareExchangeMany", { checks: { [key]: { present: true, value } }, entries: { ...beside.entries, [key]: toStore(value, before, after) }, deleteKeys: beside.deleteKeys ?? [] });
     if (r.swapped) return { before, after };
   }
   throw busy();
@@ -168,6 +188,11 @@ function fieldsBefore(before: Thing, input: ThingFields, day: string): ThingFiel
   return was;
 }
 
+/** An undo leaves alone what was changed again since. */
+function asLeft(t: Thing, expected: unknown, now: object): void {
+  if (!isStill(expected, now)) throw problem(`${quoted(t.name)} was changed again since, so it was left as it is.`, "conflict");
+}
+
 export default defineWorker<Actions>({
   async "belongings.search.v1"(input, ctx) {
     const { query, place, filter, limit = 50 } = input ?? {};
@@ -201,21 +226,21 @@ export default defineWorker<Actions>({
   },
 
   async "belongings.update.v1"(input, ctx) {
-    const day = today(), { id, ...fields } = input ?? {}, { code } = await currencyIn(ctx);
-    const { before, after } = await change(ctx, id, (t) => withFields(t, fields, day, code));
-    return { thing: rowOf(after, day), undo: { action: "belongings.update.v1", input: { id, ...fieldsBefore(before, fields, day) }, title: `Change ${quoted(before.name)} back` } };
+    const day = today(), { id, expected, ...fields } = input ?? {}, { code } = await currencyIn(ctx);
+    const { before, after } = await change(ctx, id, (t) => { asLeft(t, expected, fieldsBefore(t, fields, day)); return withFields(t, fields, day, code); });
+    return { thing: rowOf(after, day), undo: { action: "belongings.update.v1", input: { id, ...fieldsBefore(before, fields, day), expected: leftAs(fieldsBefore(after, fields, day)) }, title: `Change ${quoted(before.name)} back` } };
   },
 
   async "belongings.lend.v1"(input, ctx) {
     const day = today();
-    const { before, after } = await change(ctx, await idOf(ctx, input), (t) => lend(t, input, input.change === true, day));
+    const { before, after } = await change(ctx, await idOf(ctx, input), (t) => { asLeft(t, input.expected, t.loan ?? {}); return lend(t, input, input.change === true, day); });
     const { id, name, loan } = after;
     return {
       thing: rowOf(after, day),
-      undo: before.loan ? { action: "belongings.lend.v1", input: { id, back: "", ...before.loan, change: true }, title: `Change the loan of ${quoted(name)} back` }
+      undo: before.loan ? { action: "belongings.lend.v1", input: { id, back: "", ...before.loan, change: true, expected: { ...loan } }, title: `Change the loan of ${quoted(name)} back` }
         // Going on with the last loan is taken back by saying again when it ended.
         : after.past.length < before.past.length ? { action: "belongings.returned.v1", input: { id, on: before.past[before.past.length - 1]?.returned }, title: `${quoted(name)} is back after all` }
-        : { action: "belongings.returned.v1", input: { id, mistake: true }, title: `${quoted(name)} was not lent to ${loan?.to}` },
+        : { action: "belongings.returned.v1", input: { id, mistake: true, ...(loan ? { loan: { to: loan.to, since: loan.since } } : {}) }, title: `${quoted(name)} was not lent to ${loan?.to}` },
     };
   },
 
@@ -243,7 +268,7 @@ export default defineWorker<Actions>({
     if (!thing) throw notThere();
     await sweep(ctx);
     // In one step: a thing is never in neither place. Its pictures stay where they are until the bin is emptied.
-    const { swapped } = await ctx.cap<{ swapped: boolean }>("storage.kv", "compareExchangeMany", { checks: { [THING + id]: { present: true, value } }, entries: { [binKey(id)]: { v: 1, on: today(), thing } satisfies Bin }, deleteKeys: [THING + id] });
+    const { swapped } = await ctx.cap<{ swapped: boolean }>("storage.kv", "compareExchangeMany", { checks: { [THING + id]: { present: true, value } }, entries: { [binKey(id)]: { v: 1, on: today(), thing: value } }, deleteKeys: [THING + id] });
     if (!swapped) throw busy();
     return { name: thing.name, undo: { action: "belongings.restore.v1", input: { id }, title: `Bring back ${quoted(thing.name)}` } };
   },
@@ -309,8 +334,9 @@ export default defineWorker<Actions>({
     const { things, cuts } = await readBin(ctx);
     const thing = things.find((b) => b.thing.id === input?.id)?.thing, cut = cuts.find((c) => c.photo === input?.id);
     if (thing) {
-      await ctx.cap("storage.kv", "compareExchangeMany", { checks: {}, entries: { [THING + thing.id]: thing }, deleteKeys: [binKey(thing.id)] });
-      return { name: thing.name };
+      const kept = (await get(ctx, binKey(thing.id))) as Bin | null;
+      await ctx.cap("storage.kv", "compareExchangeMany", { checks: {}, entries: { [THING + thing.id]: kept?.thing ?? thing }, deleteKeys: [binKey(thing.id)] });
+      return { name: thing.name, undo: { action: "belongings.delete.v1", input: { id: thing.id }, title: `Delete ${quoted(thing.name)} again` } };
     }
     if (!cut) throw problem("That was deleted for good, or is already back.", "not_found");
     if (things.some((b) => b.thing.id === cut.thing)) throw problem(`Bring back ${quoted(cut.name)} first, then its photo.`, "conflict");
@@ -319,7 +345,7 @@ export default defineWorker<Actions>({
       const photos = cut.first ? [cut.photo, ...t.photos] : [...t.photos, cut.photo];
       return [{ ...t, photos }, { ...await coverFor(ctx, t, photos), deleteKeys: [cutKey(cut.photo)] }];
     });
-    return { name: after.name };
+    return { name: after.name, undo: { action: "belongings.photo.remove.v1", input: { id: after.id, photo: cut.photo }, title: `Remove the photo of ${quoted(after.name)} again` } };
   },
 
   async "belongings.deleted.clear.v1"(_input, ctx) {
@@ -368,9 +394,20 @@ export default defineWorker<Actions>({
     return { icon: "box", dates: datesInRange(thingDates((await readAll(ctx)).map((t) => rowOf(t, day)), day), range) };
   },
 
+  // By name and place, never a price or a serial number: the list it is shown in may be on a shared screen.
+  async "belongings.linked.items.v1"(input, ctx) {
+    whoAsksLinked(ctx.actor, ctx.task);
+    const day = today(), [all, team] = await Promise.all([readAll(ctx), besides(ctx, day)]);
+    const own = all.sort(compareNames).map((t) => ({ key: mineKey(t.id), title: t.name, kind: "Belonging", ...(t.place ? { detail: t.place } : {}) }));
+    return linkedItems(input, [...own, ...(team ? teamLinks(team, day) : [])]);
+  },
+
   async "belongings.remind.v1"(_input, ctx) {
     if (ctx.actor.kind !== "app" || ctx.actor.appId !== APP || ctx.task) throw problem("Only Belongings itself can send its morning reminder.", "forbidden");
-    if (!morningOf(ctx.settings).on) return { sent: false };
+    const m = morningOf(ctx.settings), now = new Date();
+    await keepMorning(ctx.cap, m);
+    // A run missed yesterday and caught up in the small hours, or one set before a clock change, waits for its own time today.
+    if (!m.on || `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}` < m.at) return { sent: false };
     // What the team's list says must not keep the person from hearing about their own things.
     const day = today(), [was, { rows }, teams] = await Promise.all([get(ctx, REMINDED), dated(ctx, day), readCopies<Value>(ctx, ROOM, entryProblem, day).catch(() => [])]);
     const due = reminder(rows, readReminded(was), day, teams.map((t) => teamMorning(t.entries, t.me, day)));

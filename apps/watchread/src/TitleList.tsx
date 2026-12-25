@@ -1,0 +1,84 @@
+// The rows: what is under way, what waits, and what was finished, year by year. A row opens its title; its button does the one next thing.
+import { Button, ListRow, listStep, useAutoChunk, useKeepFocus, useListMotion } from "@mini/kit";
+import type { ComponentChildren } from "preact";
+import { useRef } from "preact/hooks";
+import { yearOf } from "./days";
+import { stepWord } from "./glances";
+import { type Row, STATE_WORD, type Year } from "./rows";
+import { useRowStops } from "@mini/kit/src/rowStops";
+import { Dots, Tile } from "./Tile";
+
+interface RowActions { openId: string | null; /** `keyboard`: opened with a key, so the keyboard goes along. */ onOpen: (row: Row, keyboard: boolean) => void; onStart: (row: Row) => void; onNext: (row: Row) => void; onFinish: (row: Row) => void }
+
+function TitleRow({ row, openId, onOpen, onStart, onNext, onFinish }: RowActions & { row: Row }) {
+  const step = stepWord(row);
+  const button = row.state === "waiting" ? <Button size="sm" label={`Start ${row.name}`} onClick={() => onStart(row)}>Start</Button>
+    : row.state === "finished" ? undefined
+    : step ? <Button size="sm" label={`${step} of ${row.name}`} onClick={() => onNext(row)}>{step}</Button>
+    // The page is typed on the title's own page.
+    : row.page ? <Button size="sm" label={`Set the page of ${row.name}`} onClick={() => onOpen(row, true)}>Set page</Button>
+    : <Button size="sm" label={`${row.name} is finished`} onClick={() => onFinish(row)}>Finished</Button>;
+  return (
+    <li data-id={row.id} data-flip-key={row.id} data-quiet={row.state === "underway" ? undefined : ""}>
+      <ListRow size="lg" wrap selected={row.id === openId} data-col="open" onClick={(e) => onOpen(row, (e as MouseEvent).detail === 0)} lead={<Tile row={row} />} title={row.name} sub={<Dots text={row.line} />}
+        actions={button && <span data-col="act">{button}</span>} />
+    </li>
+  );
+}
+
+/** Up and Down go to the same control of the next row, Home and End to the first and last (the kit's rowStops.ts has the Tab stops). */
+function moveRows(e: KeyboardEvent): void {
+  if (e.altKey || e.ctrlKey || e.metaKey) return;
+  const from = (e.target as HTMLElement).closest<HTMLElement>("[data-col]"), row = from?.closest("li");
+  if (!from || !row) return;
+  const rows = [...(e.currentTarget as HTMLElement).querySelectorAll("li")];
+  const next = rows[listStep(e.key, rows.indexOf(row), rows.length) ?? -1];
+  if (next === row) return;
+  const to = next?.querySelector<HTMLElement>(`[data-col="${from.dataset.col}"]`) ?? next?.querySelector<HTMLElement>('[data-col="open"]');
+  if (!to) return;
+  e.preventDefault();
+  (to.matches("button") ? to : to.querySelector<HTMLElement>("button"))?.focus();
+}
+
+interface Group { key: string; title: string; note?: string; rows: readonly Row[] }
+
+/** The groups in order. A long list is drawn a part at a time, as it is scrolled. */
+export function TitleList({ groups, view, beside, children, ...on }: RowActions & { groups: readonly Group[]; /** What was chosen above the list: when it changes these are other rows. */ view: string; /** What stands at the right of the last heading. */ beside?: ComponentChildren; /** What stands under that heading. */ children?: ComponentChildren }) {
+  const list = useRef<HTMLDivElement>(null), total = groups.reduce((n, g) => n + g.rows.length, 0);
+  const chunk = useAutoChunk(total, { resetKey: view });
+  useKeepFocus(list);
+  useRowStops(list);
+  useListMotion(list, groups.flatMap((g) => g.rows.map((r) => r.id)), { view });
+  let room = chunk.shown;
+  return (
+    // biome-ignore lint/a11y/noStaticElementInteractions: the arrow keys only move between the buttons inside
+    <div ref={list} class="wr-groups" onKeyDown={moveRows}>
+      {groups.map((g, i) => {
+        const shown = g.rows.slice(0, room), last = i === groups.length - 1;
+        room -= shown.length;
+        if (!shown.length && g.rows.length) return null;
+        return (
+          <section key={g.key} aria-labelledby={`wr-${g.key}`}>
+            <div class="wr-group"><h2 id={`wr-${g.key}`}>{g.title}</h2>{g.note && <span class="wr-count num">{g.note}</span>}{last && beside}</div>
+            {last && children}
+            {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
+            {shown.length > 0 && <ul role="list" class="wr-card">{shown.map((r) => <TitleRow key={r.id} row={r} {...on} />)}</ul>}
+          </section>
+        );
+      })}
+      {chunk.hasMore && <div ref={chunk.sentinelRef} class="wr-sentinel" aria-hidden="true" />}
+    </div>
+  );
+}
+
+export const openGroups = (rows: readonly Row[]): Group[] => (["underway", "waiting"] as const).flatMap((state) => {
+  const of = rows.filter((r) => r.state === state);
+  return of.length ? [{ key: state, title: STATE_WORD[state], note: String(of.length), rows: of }] : [];
+});
+
+/** By the year each was last finished in. `years` counts what was finished in each, a second time too. */
+export function finishedGroups(rows: readonly Row[], years: readonly Year[]): Group[] {
+  const by = new Map<number, Row[]>();
+  for (const r of rows) { const y = r.ended ? yearOf(r.ended) : 0, there = by.get(y); if (there) there.push(r); else by.set(y, [r]); }
+  return [...by].sort(([a], [b]) => b - a).map(([y, of]) => ({ key: `y${y}`, title: y ? String(y) : "Day not known", note: y ? years.find((x) => x.year === y)?.text ?? "" : String(of.length), rows: of }));
+}

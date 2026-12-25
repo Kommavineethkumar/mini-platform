@@ -34,6 +34,13 @@ describe("WidgetData renderers", () => {
     expect(act.run).toHaveBeenCalledWith({ id: "notes.done.v1", label: "Done", input: { id: 1 } });
   });
 
+  it("chart: the tip has the value under the pointer, also when several points are of one day", () => {
+    const at = (h: number) => new Date(2026, 0, 5, h).getTime();
+    draw({ kind: "chart", chart: "line", series: [{ name: "Load", points: [[at(8), 10], [at(12), 20], [at(16), 30]] }] });
+    q(".chart svg")?.dispatchEvent(new PointerEvent("pointermove", { clientX: 270, bubbles: true }));
+    return new Promise((done) => setTimeout(done, 0)).then(() => expect(q(".tip span")?.textContent).toBe("30"));
+  });
+
   it("table: header and rows", () => {
     draw({ kind: "table", columns: ["Name", "Qty"], rows: [["Oat milk", 2], ["Coffee", 1]] });
     expect(qa("th").map((x) => x.textContent)).toEqual(["Name", "Qty"]);
@@ -51,7 +58,7 @@ describe("WidgetData renderers", () => {
 
   it("timeline: one row per entry, in order", () => {
     draw({ kind: "timeline", items: [{ title: "Created", time: 1 }, { title: "Reviewed", time: 2 }] });
-    expect(host.textContent!.indexOf("Created")).toBeLessThan(host.textContent!.indexOf("Reviewed"));
+    expect(host.textContent.indexOf("Created")).toBeLessThan(host.textContent.indexOf("Reviewed"));
   });
 
   it("chart: hand-drawn SVG for line, bar and area, with a text summary", () => {
@@ -88,7 +95,7 @@ describe("WidgetData renderers", () => {
     const d = normalizeWidgetData({ kind: "list", items: Array.from({ length: 5000 }, (_, i) => ({ title: "x".repeat(5000) + i })) });
     draw(d);
     expect(qa(".wv-li").length).toBeLessThanOrEqual(100);
-    expect(host.textContent!.length).toBeLessThan(60_000);
+    expect(host.textContent.length).toBeLessThan(60_000);
   });
 
   it("the footer opens its target", () => {

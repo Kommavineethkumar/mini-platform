@@ -1,0 +1,163 @@
+// @vitest-environment happy-dom
+// The real view over the real worker, on the test host: what a person sees and presses.
+import { createTestHost } from "@mini/sdk/testing";
+import { render } from "preact";
+import { act } from "preact/test-utils";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import manifest from "../manifest.json";
+import worker from "../src/worker";
+
+type Listener = (v: unknown) => void;
+const shell = vi.hoisted(() => ({ call: (_a: string, _i: unknown): Promise<unknown> => Promise.resolve(), listeners: new Map<string, Set<Listener>>(), setTitle: vi.fn(), view: { params: {} as Record<string, unknown> }, linkable: [] as unknown[], open: undefined as ((key: string) => void) | undefined }));
+vi.mock("@mini/sdk", () => {
+  const call = (action: string, input: unknown) => shell.call(action, input);
+  return { mini: {
+    app: { id: "dev.mini.vehicles" }, context: { workspace: "local:ws_1" }, view: shell.view, ui: { setTitle: shell.setTitle }, onActive: () => () => {}, typed: () => ({ call }), call,
+    shared: { linkable: (i: unknown) => { shell.linkable.push(i); }, onOpen: (f: (key: string) => void) => { shell.open = f; return () => {}; } },
+    on: (name: string, fn: Listener) => { const set = shell.listeners.get(name) ?? new Set(); shell.listeners.set(name, set.add(fn)); return () => set.delete(fn); }, activeInterval: () => () => {},
+  } };
+});
+import { App } from "../src/App";
+
+let host: ReturnType<typeof createTestHost>, restore: () => void, root: HTMLElement;
+const settle = async (ms = 0) => { for (let i = 0; i < 6; i++) await act(async () => { await new Promise((r) => setTimeout(r, i ? 0 : ms)); }); };
+const run = <T = { id: string }>(action: string, input: unknown) => host.run<T>(worker, action, input);
+const nameOf = (e: Element) => e.getAttribute("aria-label") ?? e.textContent?.replace(/\u00a0/g, " ").trim() ?? "";
+const top = (): ParentNode => [...document.querySelectorAll('[role="dialog"]')].pop() ?? document;
+function button(name: string, at: ParentNode = document): HTMLElement {
+  const all = [...at.querySelectorAll<HTMLElement>("button,[role=menuitem],[role=radio]")], hit = all.find((b) => nameOf(b) === name) ?? all.find((b) => nameOf(b).includes(name));
+  if (!hit) throw new Error(`No “${name}” among ${all.map(nameOf).join(" | ")}`);
+  return hit;
+}
+const press = async (name: string, at: ParentNode = document) => { const b = button(name, at); await act(async () => { b.focus(); b.click(); }); await settle(); };
+function field(label: string): HTMLInputElement {
+  const el = [...document.querySelectorAll<HTMLInputElement>("input,select")].filter((i) => [...(i.labels ?? [])].some((l) => l.textContent?.startsWith(label)) || i.getAttribute("aria-label") === label).pop();
+  if (!el) throw new Error(`No field “${label}”`);
+  return el;
+}
+async function type(label: string, value: string) { const el = field(label); await act(async () => { el.focus(); el.value = value; el.dispatchEvent(new Event("input", { bubbles: true })); el.dispatchEvent(new Event("change", { bubbles: true })); }); return el; }
+const enter = async (el: Element) => { await act(async () => { el.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })); }); await settle(); };
+const text = () => (document.body.textContent ?? "").replace(/\u00a0/g, " ");
+const rows = () => [...root.querySelectorAll("li")].map((li) => (li.textContent ?? "").replace(/\u00a0/g, " "));
+const mount = async (params = {}) => { shell.view.params = params; await act(async () => { render(<App />, root); }); await settle(); };
+
+beforeEach(() => {
+  host = createTestHost({ manifest, now: new Date(2026, 11, 24, 10) }); restore = host.clock.install();
+  shell.call = (a, i) => host.run(worker, a, i); shell.listeners.clear(); shell.setTitle.mockClear(); shell.linkable.length = 0;
+  vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
+  root = document.createElement("div"); document.body.append(root);
+});
+afterEach(async () => { await act(async () => { render(null, root); }); root.remove(); document.body.replaceChildren(); restore(); vi.unstubAllGlobals(); });
+
+describe("the first time", () => {
+  it("asks what you drive; a name and Enter are enough", async () => {
+    await mount();
+    expect(text()).toContain("What do you drive or ride?");
+    await press("A scooter");
+    expect(button("Scooter", top()).getAttribute("aria-checked")).toBe("true");
+    await enter(await type("Name", "Activa"));
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    expect(root.querySelector("header")?.textContent).toContain("Activa");
+    expect(shell.setTitle).toHaveBeenLastCalledWith("Car and bike", "Activa");
+  });
+});
+
+describe("with a car", () => {
+  beforeEach(async () => { await run("vehicles.vehicle.v1", { name: "Swift", currency: "INR" }); });
+  it("writes down a fill-up and shows how far it goes only once it is known", async () => {
+    await mount();
+    await press("Add fill-up");
+    await type("Odometer", "23,010"); await type("Litres", "30"); await enter(await type("Cost", "3,120"));
+    expect(rows()).toEqual(["30 L · ₹3,12024 Dec · 23,010 km"]);
+    expect(text()).toContain("How far it goes shows after two full tanks");
+    await press("Add fill-up");
+    expect(text()).toContain("Last time it showed 23,010 km");
+    await type("Odometer", "23460"); await type("Litres", "25"); await type("Cost", "2,612.50");
+    expect(text()).toContain("₹104.50 for each litre");
+    await press("Add fill-up", top());
+    expect(rows()[0]).toBe("30 L · ₹3,12024 Dec · 23,010 km".replace("30 L · ₹3,120", "25 L · ₹2,612.50").replace("23,010 km", "23,460 km18 km/L"));
+    expect(root.querySelector("dl")?.textContent?.replace(/\u00a0/g, " ")).toBe("How far it goes18 km/LFuel cost₹5.81 per kmOdometer23,460 km");
+  });
+  it("keeps the form open with what is wrong, and what was typed", async () => {
+    await mount();
+    await press("Add fill-up");
+    await press("Add fill-up", top());
+    expect(top().querySelector('[role="alert"]')?.textContent).toContain("Type what the odometer shows.");
+    await type("Odometer", "12a"); await press("Add fill-up", top());
+    expect(top().textContent).toContain("Type the odometer as a number, like 23410.");
+    expect(field("Odometer").value).toBe("12a");
+  });
+  it("changes, deletes and undoes", async () => {
+    await run("vehicles.fill.v1", { odometer: 1000, amount: 30, cost: 3000 });
+    await mount();
+    await press("30 L");
+    await type("Cost", ""); await press("Save changes", top());
+    expect(rows()[0]).toMatch(/^30 L24 Dec/);
+    await press("Undo");
+    expect(rows()[0]).toMatch(/^30 L · ₹3,000/);
+    await press("30 L"); await press("Delete", top());
+    expect(rows()).toEqual([]);
+    expect(document.activeElement).not.toBe(document.body);
+    await press("Undo");
+    expect(rows()).toHaveLength(1);
+  });
+  it("adds a paper from a starter, renews it from the day it ends", async () => {
+    await mount();
+    await press("Insurance");
+    await type("Last day", "2027-01-05"); await press("Add", top().querySelector("footer") ?? top());
+    await settle();
+    if (!rows().length) await press("Add", top());
+    expect(rows()).toEqual(["Insurance12 days left · 5 JanSoon"]);
+    expect(shell.setTitle).toHaveBeenLastCalledWith("Car and bike", "1 due or soon");
+    await press("Insurance12"); await press("1 year on", top());
+    expect(field("Last day").value).toBe("2028-01-05");
+    await press("Save changes", top());
+    expect(rows()[0]).toContain("377 days left · 5 Jan 2028");
+  });
+  it("offers the odometer for a service, not for insurance", async () => {
+    await mount();
+    await press("Next service");
+    expect(() => field("Or when the odometer shows")).not.toThrow();
+    await press("Insurance", top());
+    expect(() => field("Or when the odometer shows")).toThrow();
+  });
+  it("shows a Select only with several, and follows the one a widget opens", async () => {
+    const { id } = await run("vehicles.vehicle.v1", { name: "Activa", kind: "scooter" });
+    await run("vehicles.work.v1", { vehicle: "Activa", what: "Battery" });
+    await mount();
+    expect(rows()).toEqual([]);
+    await act(async () => { for (const fn of shell.listeners.get("params") ?? []) fn({ vehicle: id }); }); await settle();
+    expect(field("Vehicle").value).toBe(id);
+    expect(rows()).toEqual(["Battery24 Dec"]);
+  });
+  it("reads again when something else wrote", async () => {
+    await mount();
+    await run("vehicles.work.v1", { what: "Service", cost: 5400 });
+    await act(async () => { for (const fn of shell.listeners.get("storage.changed") ?? []) fn({ appId: "dev.mini.vehicles", workspace: "local:ws_1", key: "work:x" }); }); await settle(90);
+    expect(rows()).toEqual(["Service24 Dec₹5,400"]);
+  });
+  it("deletes the vehicle with everything, and brings it back", async () => {
+    await run("vehicles.work.v1", { what: "Service" });
+    await mount();
+    await press("More"); await press("Change this vehicle"); await press("Delete", top());
+    expect(text()).toContain("What do you drive or ride?");
+    await press("Undo");
+    expect(rows()).toHaveLength(1);
+  });
+});
+
+describe("linked to something in another app", () => {
+  it("opens a vehicle from its link, tells Mini which one is on screen, and says so when it is gone", async () => {
+    const { id } = await run("vehicles.vehicle.v1", { name: "Swift", currency: "INR" }), { id: other } = await run("vehicles.vehicle.v1", { name: "Activa", currency: "INR" });
+    await mount();
+    expect(shell.linkable.at(-1)).toEqual({ key: `mine:${id}`, title: "Swift" });
+    const go = async (key: string) => { await act(async () => { shell.open?.(key); }); await settle(); };
+    await go(`mine:${other}`);
+    expect(shell.linkable.at(-1)).toEqual({ key: `mine:${other}`, title: "Activa" });
+    await go(id); await go("mine:car:gone");
+    expect(text()).toContain("That vehicle is not there any more.");
+    await press("Add fill-up"); await go(`mine:${id}`);
+    expect(text()).toContain("Finish or close what is open in Car and bike first.");
+    expect(shell.linkable.at(-1)).toEqual({ key: `mine:${other}`, title: "Activa" });
+  });
+});

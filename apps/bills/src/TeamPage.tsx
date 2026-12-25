@@ -52,7 +52,6 @@ export function TeamPage({ row, today, subs, onOwn, onKeep, onPlan, onCancelled,
         {mine && (over ? <Button onClick={() => onResume(row)}>Use it again</Button>
           : where === "cancel" ? <><Button icon="check" onClick={() => onCancelled(row)}>It is cancelled</Button><Button onClick={() => onKeep(row)}>Keep it after all</Button></>
           : <>{where === "decide" && <Button onClick={() => onKeep(row)}>Keep it</Button>}<Button onClick={() => onPlan(row)}>Plan to cancel</Button></>)}
-        <span class="bi-grow" />
         <IconButton icon="more" label={`More for ${sub.name}`} haspopup="menu" onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMenu({ x: r.right - MENU, y: r.bottom + 4 }); }} />
       </div>}
       {row.offer && <section class="bi-offer" aria-label="Who looks after it">

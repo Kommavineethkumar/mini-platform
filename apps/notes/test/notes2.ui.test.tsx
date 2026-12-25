@@ -9,22 +9,22 @@ const ROAD = { id: "n_2", text: "Roadmap\nback to [[Plan]] #home", title: "Roadm
 const GONE = { id: "n_9", text: "Old idea\n- [ ] never", title: "Old idea", pinned: false, createdAt: 1, updatedAt: 1_000, trashedAt: 1_500 };
 
 const apiMocks = vi.hoisted(() => ({
-  list: vi.fn(async () => [] as any[]),
+  list: vi.fn(async () => [] as unknown[]),
   search: vi.fn(async () => []),
   create: vi.fn(async (text: string) => ({ id: "n_new", note: { id: "n_new", text, title: text.trim(), pinned: false, createdAt: 9, updatedAt: 9 } })),
   update: vi.fn(async (id: string, patch: { text?: string }) => ({ id, text: patch.text ?? "", title: "Plan", pinned: false, createdAt: 1, updatedAt: 4_000 })),
   remove: vi.fn(async (_id: string, _ws?: string, _permanent?: boolean, _expectedTrashedAt?: number): Promise<boolean | undefined> => true),
   restore: vi.fn(async (id: string, _ws?: string) => ({ id, text: "Plan\nrestored", title: "Plan", pinned: false, createdAt: 1, updatedAt: 3_000 })),
-  trash: vi.fn(async () => [] as any[]),
-  revisions: vi.fn(async () => [] as any[]),
+  trash: vi.fn(async () => [] as unknown[]),
+  revisions: vi.fn(async () => [] as unknown[]),
   restoreRevision: vi.fn(),
 }));
-const sdk = vi.hoisted(() => ({ listeners: new Map<string, (a: any) => void>(), toast: vi.fn(), did: vi.fn(() => true), context: { workspace: "local:ws_1" }, params: { noteId: "n_1" } as Record<string, unknown> }));
+const sdk = vi.hoisted(() => ({ listeners: new Map<string, (a: unknown) => void>(), toast: vi.fn(), did: vi.fn(() => true), context: { workspace: "local:ws_1" }, params: { noteId: "n_1" } as Record<string, unknown> }));
 vi.mock("../src/api", () => ({ api: apiMocks, explain: (e: unknown) => String((e as Error)?.message ?? e) }));
 vi.mock("@mini/sdk", () => ({
   mini: {
     context: sdk.context, settings: {}, view: { get params() { return sdk.params; }, slot: "pane" },
-    on: (name: string, cb: (a: any) => void) => { sdk.listeners.set(name, cb); return () => {}; }, handle: () => () => {}, sidebar: { on: () => () => {} },
+    on: (name: string, cb: (a: unknown) => void) => { sdk.listeners.set(name, cb); return () => {}; }, handle: () => () => {}, sidebar: { on: () => () => {} },
     ui: { setTitle: vi.fn(), toast: sdk.toast, openView: vi.fn() },
     actions: { did: sdk.did },
   },
@@ -33,7 +33,7 @@ import { App } from "../src/App";
 import worker from "../src/worker";
 import { fakeCtx } from "./fake-ctx";
 
-if (!globalThis.ResizeObserver) globalThis.ResizeObserver = class { observe() {} disconnect() {} unobserve() {} } as any;
+if (!globalThis.ResizeObserver) globalThis.ResizeObserver = class { observe() {} disconnect() {} unobserve() {} } as never;
 const host = document.createElement("div");
 document.body.append(host);
 beforeEach(() => {
@@ -80,11 +80,11 @@ describe("Write / Split / Preview", () => {
     expect(boxes().map((b) => b.checked)).toEqual([false, false, true]);
     await click(boxes()[1]);
     const lines = PLAN_TEXT.split("\n"); lines[5] = "- [x] one";
-    expect(apiMocks.update).toHaveBeenCalledWith("n_1", { text: lines.join("\n") }, "local:ws_1");
+    expect(apiMocks.update).toHaveBeenCalledWith("n_1", { text: lines.join("\n") }, "local:ws_1", expect.any(Number));
     expect(boxes().map((b) => b.checked)).toEqual([false, true, true]);
     await click(boxes()[2]);
     lines[6] = "- [ ] done";
-    expect(apiMocks.update).toHaveBeenLastCalledWith("n_1", { text: lines.join("\n") }, "local:ws_1");
+    expect(apiMocks.update).toHaveBeenLastCalledWith("n_1", { text: lines.join("\n") }, "local:ws_1", expect.any(Number));
   });
 });
 
@@ -445,7 +445,7 @@ describe("Trash", () => {
     let finish!: (note: typeof PLAN) => void;
     const pending = new Promise<typeof PLAN>(resolve => { finish = resolve; });
     apiMocks.restore.mockImplementationOnce(() => pending);
-    const restore = buttons(/^Restore$/)[0]!;
+    const restore = buttons(/^Restore$/)[0];
     await act(() => { restore.click(); restore.click(); });
     const callsWhileWaiting = apiMocks.restore.mock.calls.length;
     await act(async () => { finish({ ...PLAN, id: GONE.id, text: GONE.text }); await pending; });
@@ -496,7 +496,7 @@ describe("Trash", () => {
     });
     await mount();
     await click(must(host.querySelector(".item")));
-    const restore = buttons(/^Restore$/)[0]!;
+    const restore = buttons(/^Restore$/)[0];
     await act(() => { restore.click(); restore.click(); });
     await tick();
     expect(apiMocks.restore.mock.calls).toEqual([[created.id, "local:ws_1"]]);

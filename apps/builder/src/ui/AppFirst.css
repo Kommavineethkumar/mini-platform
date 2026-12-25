@@ -65,7 +65,7 @@
 :root[data-material="liquid"] .bd-docked > .bd-thread-card { background: var(--pop); }
 .bd-docked .bd-thread-log { flex: 0 1 auto; gap: var(--sp-25); padding: var(--sp-3) var(--sp-35) var(--sp-05); }
 .bd-docked .bd-thread-log:empty { display: none; }
-.bd-docked[data-open="false"] :is(.bd-versions, .bd-thread-log, .bd-notes-line, .bd-notes-offer) { display: none; }
+.bd-docked[data-open="false"] :is(.bd-versions, .bd-thread-log, .bd-notes-line, .bd-notes-offer, .bd-going) { display: none; }
 .bd-docked .bd-thread-composer { margin: 0; border: 0; border-radius: 0; background: none; }
 .bd-docked .bd-thread-composer, .bd-docked .bd-thread-composer:focus-within { box-shadow: none; }
 .bd-docked .bd-thread-composer { padding: 0 var(--sp-1); }
@@ -79,7 +79,6 @@
 /* With its words out of sight the ask's row holds only the button that puts them back, so it takes no line of its own. */
 .bd-docked .bd-turn { position: relative; }
 .bd-docked .bd-turn-askrow { position: absolute; top: calc(-1 * var(--sp-1)); right: 0; }
-.bd-docked .bd-turn-askrow ~ .bd-turn-say { padding-right: var(--icon-hit); }
 /* The words of what is being made stay in sight until it is done: the box is empty by then. */
 .bd-docked :is(.bd-turn-question, .bd-asked, .bd-turn-unsent, .bd-turn[aria-busy="true"]) .bd-turn-ask { display: block; align-self: flex-start; max-width: 100%; padding: 0; background: none; color: var(--muted); font-size: var(--fs-sm); }
 .bd-docked :is(.bd-turn-run, .bd-turn-quiet) { padding-left: 0; }
@@ -87,10 +86,14 @@
 .bd-docked .bd-turn[aria-busy="true"] > .bd-turn-plan { margin-left: calc(-1 * var(--sp-15)); padding-left: 0; }
 .bd-docked .bd-versions { padding-inline: var(--sp-35); }
 .bd-docked .bd-notes-line { margin-inline: var(--sp-2); }
-.bd-dock-turn { display: flex; align-items: flex-start; gap: var(--sp-2); padding-bottom: var(--sp-2); border-bottom: 1px solid var(--hair); }
-.bd-dock-turn > .bd-turn-say { flex: 1; min-width: 0; margin: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+.bd-docked .bd-going { margin: var(--sp-1) var(--sp-35) 0; }
+.bd-dock-turn { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--sp-2); padding-bottom: var(--sp-2); border-bottom: 1px solid var(--hair); }
+.bd-dock-turn > .bd-turn-say { flex: 1 1 10em; min-width: 0; margin: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+.bd-docked .bd-turn-askrow ~ .bd-turn-say { padding-right: var(--icon-hit); }
 .bd-turn-mark.ok { color: var(--ok-ink); }
-.bd-dock-meta { flex: none; display: inline-flex; align-items: center; gap: var(--sp-05); min-height: calc(var(--fs-body) * var(--lh)); color: var(--muted); font-size: var(--fs-sm); }
+/* A narrow window with the app on show: the same line, over the box, until it is read or dismissed. */
+.bd-thread-news > .bd-dock-turn { flex-wrap: wrap; padding: var(--sp-2) var(--sp-3) 0; border-bottom: 0; }
+.bd-dock-meta { flex: 0 1 auto; min-width: 0; display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--sp-05); min-height: calc(var(--fs-body) * var(--lh)); color: var(--muted); font-size: var(--fs-sm); }
 .bd-dock-meta > .bd-turn-act { min-height: 0; }
 .bd-dock-turn > .ib { margin: calc(-1 * var(--sp-05)) 0; }
 
@@ -133,3 +136,7 @@
 .bd-map-keeps > ul { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--sp-15); margin: 0; padding: 0; list-style: none; }
 .bd-map-keep { min-height: var(--hit-sm); padding: 0 var(--sp-25); border: 0; border-radius: var(--r-pill); background: var(--raised); box-shadow: var(--card-shadow); color: var(--ink); font: inherit; font-size: var(--fs-sm); cursor: pointer; }
 .bd-map-keep:hover { box-shadow: var(--card-lift); }
+/* Windows contrast themes take fills and shadows away: the app's window, the box and the little pictures keep a drawn edge. */
+@media (forced-colors: active) {
+  .bd-working[data-room] .bd-stage-view:not(.phone, .tablet), .bd-working[data-room] .bd-stage-view:is(.phone, .tablet) .bd-stage-frame, .bd-docked > .bd-thread-card, .bd-shot, .bd-map-keep { border: 1px solid CanvasText; }
+}

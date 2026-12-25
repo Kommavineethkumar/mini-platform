@@ -138,9 +138,9 @@ describe("the controls", () => {
     const tiles = buttons('.qs-theme [role="radio"]');
     expect(tiles.map((t) => t.getAttribute("aria-label"))).toEqual(["Light", "Dark", "System"]);
     expect(tiles.every((t) => t.querySelector(".qs-wire"))).toBe(true);
-    act(() => tiles[1]!.click());
+    act(() => tiles[1].click());
     expect(themePref.value).toBe("dark");
-    key("ArrowRight", {}, tiles[1]!);
+    key("ArrowRight", {}, tiles[1]);
     expect(themePref.value).toBe("system");
   });
 
@@ -148,7 +148,7 @@ describe("the controls", () => {
     await open();
     const sw = buttons('[aria-label="Accent colour"] [role="radio"]');
     expect(sw.map((b) => b.getAttribute("aria-label"))).toEqual(["System", "Blue", "Violet", "Pink", "Red", "Orange", "Green", "Graphite"]);
-    act(() => sw[2]!.click());
+    act(() => sw[2].click());
     expect(accentPref.value).toBe("violet");
     expect(document.documentElement.getAttribute("data-accent")).toBe("violet");
     expect(save).toHaveBeenCalledWith("appearance.accent", "violet");
@@ -272,7 +272,7 @@ describe("Looks", () => {
 
   it("saves the current look under a name and deletes it; built-ins cannot be deleted", async () => {
     await open();
-    act(() => buttons('[aria-label="Accent colour"] [role="radio"]')[4]!.click()); // red
+    act(() => buttons('[aria-label="Accent colour"] [role="radio"]')[4].click()); // red
     act(() => byText(".qs-look-b", "Save current as Look").click());
     await settle();
     const input = inPanel<HTMLInputElement>('input[aria-label="Look name"]');
@@ -287,7 +287,7 @@ describe("Looks", () => {
     expect(byText(".qs-look-b", "Ruby").getAttribute("aria-pressed")).toBe("true");
     expect(buttons(".qs-look-x").map((b) => b.getAttribute("aria-label"))).toEqual(["Delete the Look Ruby"]);
     const boxes = vi.spyOn(HTMLElement.prototype, "getClientRects").mockReturnValue([{}] as unknown as DOMRectList); // happy-dom lays nothing out
-    const drop = buttons(".qs-look-x")[0]!;
+    const drop = buttons(".qs-look-x")[0];
     act(() => { drop.focus(); drop.click(); });
     expect(userLooks.value).toEqual([]);
     await settle();
@@ -299,7 +299,7 @@ describe("Looks", () => {
 describe("the footer", () => {
   it("Edit layout… closes the panel and starts the editor; Reset appearance goes back to the defaults; All settings… opens Appearance", async () => {
     await open();
-    act(() => buttons('[aria-label="Accent colour"] [role="radio"]')[3]!.click());
+    act(() => buttons('[aria-label="Accent colour"] [role="radio"]')[3].click());
     act(() => byText('[aria-label="Density"] button', "Compact").click());
     act(() => byText(".qs-switch", "Increase contrast").click());
     act(() => byText(".qs-switch", "Reduce transparency").click());

@@ -6,7 +6,7 @@ import type { Text } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
 import { formatShortcut } from "@mini/kit";
 import { type CollabRoom, type CollabScope, type CollabUnsentWrite, type MiniCollab, mini } from "@mini/sdk";
-import { copyText } from "../clipboard";
+import { copyText } from "@mini/kit/src/copyText";
 import { basename } from "../paths";
 import { didShared, nameShared } from "../sharedItem";
 import { textHash } from "../undo";

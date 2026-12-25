@@ -5,6 +5,7 @@
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { moment } from "./freshAsks";
 import type { Task } from "../src/core";
 
 type Ctx = { account?: string; org?: string; workspace: string; project?: string };
@@ -211,7 +212,7 @@ it("sends nothing when it is empty, too long, or Check-ins is not here", async (
   expect(form()?.textContent).toMatch(/characters too long for a check-in/);
   await press(byText("Post check-in"));
   await type("Completed", "Fine");
-  installed = false;
+  installed = false; moment();
   await press(byText("Post check-in"));
   expect(form()?.textContent).toContain("Nothing was sent. Check-ins is not installed here, or it is turned off.");
   expect(box("Completed").value).toBe("Fine");

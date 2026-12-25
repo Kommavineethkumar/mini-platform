@@ -1,8 +1,9 @@
 // The real HostApi: the SDK for what it covers (invoke, activity, kv, views), plain fetch with the app token for the rest.
-import { mini } from "@mini/sdk";
+import { oneAsk } from "@mini/kit";
+import { actionsPath, type ActionsWanted, mini } from "@mini/sdk";
 import type { Context } from "@mini/types";
 import type { Bridge } from "./bridge";
-import { BLOCKS_ACTION, DAY_ACTION, HOURS_ACTION, DashError, asDashError, hasApp, parseActions, parseActivity, parseRequests, parseWidgets, widgetsFromApps, type AppSummary, type HostApi, type OpenArgs, type PressOptions, type RequestsResult, type WidgetList } from "./client";
+import { BLOCKS_ACTION, DAY_ACTION, HOURS_ACTION, OUTCOMES_ACTION, DashError, asDashError, hasApp, parseActions, parseActivity, parseRequests, parseWidgets, widgetsFromApps, type AppSummary, type HostApi, type OpenArgs, type PressOptions, type RequestsResult, type WidgetList } from "./client";
 
 const code = (e: unknown) => (e as { code?: string })?.code ?? "";
 
@@ -55,8 +56,11 @@ export function createHost(bridge: Bridge): HostApi {
 
   /** Every action a tile, the widget builder or a pinned button names goes through here. */
   const named = (action: string, input: unknown, wait: boolean, o?: PressOptions, at?: Context) =>
-    action === BLOCKS_ACTION ? Promise.reject(new DashError("forbidden", "The time you set aside for tasks cannot be shown in a widget.")) : action === HOURS_ACTION ? Promise.reject(new DashError("forbidden", "Your working hours cannot be shown in a widget.")) : action === DAY_ACTION ? Promise.reject(new DashError("forbidden", "The day with its titles cannot be shown in a widget. Use Schedule's Up next widget.")) : unwrap(action, input, wait, o, at);
-  const listed = async () => parseActions(await get("/api/v1/actions?context=current"));
+    action === OUTCOMES_ACTION ? Promise.reject(new DashError("forbidden", "What came of your meetings cannot be shown in a widget.")) : action === BLOCKS_ACTION ? Promise.reject(new DashError("forbidden", "The time you set aside for tasks cannot be shown in a widget.")) : action === HOURS_ACTION ? Promise.reject(new DashError("forbidden", "Your working hours cannot be shown in a widget.")) : action === DAY_ACTION ? Promise.reject(new DashError("forbidden", "The day with its titles cannot be shown in a widget. Use Schedule's Up next widget.")) : unwrap(action, input, wait, o, at);
+  /** Only the named ones: the whole list is a couple of megabytes. Tiles that ask the same at the same moment share an answer. */
+  const listed = (only?: ActionsWanted) => oneAsk(mini, `listed ${JSON.stringify([mini.context ?? null, only ?? null])}`, async () => parseActions(await get(actionsPath(only))));
+  /** Whether an action only these reads call is there. A card that needs a few (the day, the working hours, the time set aside) asks each by itself: one answer serves all. */
+  const has = async (id: string) => (await listed({ ids: [DAY_ACTION, HOURS_ACTION, BLOCKS_ACTION, OUTCOMES_ACTION] })).some((a) => a.id === id);
 
   let requestsDenied = false;
   return {
@@ -78,12 +82,13 @@ export function createHost(bridge: Bridge): HostApi {
       catch (e) { throw asDashError(e); }
     },
     async widgetWatch(list) { try { await post("/api/v1/widgets/watch", { holder: "dashboard", keys: list }); } catch { /* an older host: nothing to watch */ } },
-    async actions() { try { return (await listed()).filter((a) => a.id !== DAY_ACTION && a.id !== HOURS_ACTION && a.id !== BLOCKS_ACTION); } catch (e) { throw asDashError(e); } },
+    async actions(only) { try { return (await listed(only)).filter((a) => a.id !== DAY_ACTION && a.id !== HOURS_ACTION && a.id !== BLOCKS_ACTION && a.id !== OUTCOMES_ACTION); } catch (e) { throw asDashError(e); } },
     invokeRead: (a, i, at) => named(a, i, false, undefined, at),
     invokePerson: (a, i, o) => named(a, i, true, o),
-    async readDay(input) { return (await listed().catch(() => [])).some((a) => a.id === DAY_ACTION) ? unwrap(DAY_ACTION, input, false) : null; },
-    async readHours(input) { return (await listed().catch(() => [])).some((a) => a.id === HOURS_ACTION) ? unwrap(HOURS_ACTION, input, false) : null; },
-    async readBlocks(input) { return (await listed().catch(() => [])).some((a) => a.id === BLOCKS_ACTION) ? unwrap(BLOCKS_ACTION, input, false) : null; },
+    async readDay(input) { return await has(DAY_ACTION).catch(() => false) ? unwrap(DAY_ACTION, input, false) : null; },
+    async readHours(input) { return await has(HOURS_ACTION).catch(() => false) ? unwrap(HOURS_ACTION, input, false) : null; },
+    async readBlocks(input) { return await has(BLOCKS_ACTION).catch(() => false) ? unwrap(BLOCKS_ACTION, input, false) : null; },
+    async readOutcomes(input) { return await has(OUTCOMES_ACTION) ? unwrap(OUTCOMES_ACTION, input, false) : null; },
     async activity(limit) { try { return parseActivity(await mini.activity.list({ limit })); } catch (e) { throw asDashError(e); } },
     async requests(): Promise<RequestsResult> {
       // An app token may not read requests today (CHANGE_REQUESTS DB3): ask once, then stop knocking.
@@ -110,7 +115,7 @@ export function createHost(bridge: Bridge): HostApi {
       }
     },
     appIconUrl: (id) => `${bridge.hostUrl() ?? mini.hostUrl}/api/v1/apps/${encodeURIComponent(id)}/icon`,
-    openView(a: OpenArgs) { mini.ui.openView({ app: a.app, view: a.view ?? "main", ...(a.slot ? { slot: a.slot as any } : {}), ...(a.beside ? { arrive: "glow" as const } : {}), ...(a.params !== undefined ? { params: a.params } : {}), ...(a.context ? { context: a.context } : {}) }); },
+    openView(a: OpenArgs) { mini.ui.openView({ app: a.app, view: a.view ?? "main", ...(a.slot ? { slot: a.slot as any } : {}), ...(a.params !== undefined ? { params: a.params } : {}), ...(a.context ? { context: a.context } : {}) }); },
     async askAgent(prompt, attachments, asked) {
       // The shell's chooser decides who takes `ask.agent`; "Always use this" is remembered there.
       const unconfirmed = () => new DashError("handoff_unconfirmed", "Couldn’t confirm the handoff. Check Agent and Requests before trying again.");

@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.articles",
   "name": "Articles",
-  "version": "0.5.0",
+  "version": "0.8.1",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -983,6 +983,157 @@
       "timeoutMs": 120000
     },
     {
+      "id": "articles.copies.list.v1",
+      "title": "List the copies of quoted pages",
+      "description": "Which of these pages have a saved copy, since when, and how many of the quotes are not in it. The text of a copy is not answered. Only for the person and for Notes, never for an agent.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "pages": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "url": {
+                  "type": "string",
+                  "description": "The page's address"
+                },
+                "quotes": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "The words quoted from it"
+                }
+              },
+              "required": [
+                "url"
+              ]
+            }
+          }
+        },
+        "required": [
+          "pages"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "copies": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          }
+        },
+        "required": [
+          "copies"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker",
+      "timeoutMs": 30000
+    },
+    {
+      "id": "articles.copies.keep.v1",
+      "title": "Keep a copy of a quoted page",
+      "description": "Saves the words of one page a note quotes, so that the quote can be checked later. A copy that is there already is left as it is, unless a newer one is asked for. Without cookies, from public addresses only. Only for the person and for Notes, never for an agent.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string",
+            "description": "The page's address"
+          },
+          "quotes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The words quoted from it"
+          },
+          "newer": {
+            "type": "boolean",
+            "description": "Put the page as it is now in the place of the copy"
+          }
+        },
+        "required": [
+          "url"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "copy": {
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "stop": {
+            "type": "string",
+            "description": "Why there is no copy"
+          }
+        },
+        "required": [
+          "copy"
+        ]
+      },
+      "sideEffect": "external",
+      "preview": {
+        "kind": "text",
+        "template": "Gets the page at {url} and keeps its words on this device."
+      },
+      "handler": "worker",
+      "timeoutMs": 60000
+    },
+    {
+      "id": "articles.copies.check.v1",
+      "title": "Check quotes against their page",
+      "description": "Reads the page again and says which of the quotes are still on it. For those that are not, or when it cannot be read, says whether the saved copy has them. Only for the person and for Notes, never for an agent.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string",
+            "description": "The page's address"
+          },
+          "quotes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The words quoted from it"
+          }
+        },
+        "required": [
+          "url",
+          "quotes"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "page": {
+            "type": "object"
+          },
+          "copy": {
+            "type": "object"
+          }
+        },
+        "required": [
+          "page"
+        ]
+      },
+      "sideEffect": "external",
+      "preview": {
+        "kind": "text",
+        "template": "Reads the page at {url}. Changes nothing."
+      },
+      "handler": "worker",
+      "timeoutMs": 60000
+    },
+    {
       "id": "articles.saved.list.v1",
       "title": "List saved pages",
       "description": "Saved pages, newest first, and the room all of them take. Only for the person, never for an agent.",
@@ -1447,8 +1598,8 @@
     },
     {
       "id": "articles.launcher.new.v1",
-      "title": "New posts in the launcher",
-      "description": "New posts by site, as a screen in Mini's launcher.",
+      "title": "New posts in the command bar",
+      "description": "New posts by site, as a screen in Mini's command bar.",
       "input": {
         "type": "object",
         "properties": {}
@@ -1469,8 +1620,8 @@
     },
     {
       "id": "articles.launcher.find.v1",
-      "title": "Find a site or saved page in the launcher",
-      "description": "The sites you follow and the pages you saved, by name, for Mini's launcher.",
+      "title": "Find a site or saved page in the command bar",
+      "description": "The sites you follow and the pages you saved, by name, for Mini's command bar.",
       "input": { "type": "object", "properties": { "query": { "type": "string" } } },
       "output": { "type": "object", "properties": { "screen": { "type": "string" } }, "required": ["screen"] },
       "sideEffect": "none",
@@ -1478,8 +1629,8 @@
     },
     {
       "id": "articles.launcher.saved.v1",
-      "title": "Saved pages in the launcher",
-      "description": "Saved pages, as a screen in Mini's launcher.",
+      "title": "Saved pages in the command bar",
+      "description": "Saved pages, as a screen in Mini's command bar.",
       "input": {
         "type": "object",
         "properties": {
@@ -1861,6 +2012,76 @@
       "handler": "worker"
     },
     {
+      "id": "articles.linked.items.v1",
+      "title": "Name saved articles for a link",
+      "description": "For links between items of different apps: what the saved pages with these keys are called and their site, or which ones a few words find. Never their text or address. Only Mini's own linking asks this. Only for the person, never for an agent.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "keys": {
+            "type": "array",
+            "maxItems": 100,
+            "items": {
+              "type": "string",
+              "maxLength": 120
+            },
+            "description": "The items to name, by their keys. One that is gone, or that the caller may not see, is left out of the answer."
+          },
+          "query": {
+            "type": "string",
+            "maxLength": 200,
+            "description": "In place of keys: words of the item's name."
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 20,
+            "description": "With query: the most to answer. 8 when left out."
+          },
+          "unattended": {
+            "type": "boolean",
+            "description": "Filled in by the Agent for a run that nobody is in. Leave it out."
+          }
+        },
+        "additionalProperties": false
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "kind": {
+                  "type": "string"
+                },
+                "detail": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "key",
+                "title",
+                "kind"
+              ]
+            }
+          }
+        },
+        "required": [
+          "items"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
       "id": "articles.kept.item.v1",
       "title": "One kept thing in full",
       "description": "For Notes (kept.items): one row of the list again, and for a highlight its whole words, its article and your note on it. Only for you and the Notes app acting for you, never for an agent.",
@@ -2134,7 +2355,7 @@
       "key": "labsShort",
       "type": "boolean",
       "title": "Labs: The short version",
-      "description": "Adds The short version to New when three or more posts are waiting: one line for each, by site, and posts about the same thing from several sites in one line. Press a line to read the post. The lines are written with your model when you press, one post at a time, and can miss things; without a model you see each post's own first sentence. Off by default; also in Settings › Labs.",
+      "description": "Adds The short version to New when three or more posts are waiting: one line for each, by site, and posts about the same thing from several sites in one line. Press a line to read the post. The lines are written with your model when you press, one post at a time, and can miss things; without a model you see each post's own first sentence. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
@@ -2159,6 +2380,10 @@
         "about",
         "item"
       ]
+    },
+    {
+      "id": "linked.items",
+      "version": "1.0.0"
     }
   ]
 }

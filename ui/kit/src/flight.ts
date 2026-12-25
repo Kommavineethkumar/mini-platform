@@ -37,14 +37,6 @@ export function copyLeaves(copy: Element): () => void { leaving.add(copy); retur
 /** End the motion `el` is in, if any: it is then simply as it is laid out. */
 export function land(el: Element): void { moving.get(el)?.(); fresh.delete(el as HTMLElement); }
 
-/** A CSS time as milliseconds. */
-export function toMs(raw: string, fallback: number): number {
-  const m = /^([\d.]+)(ms|s)$/.exec(raw.trim());
-  if (!m) return fallback;
-  const n = Number(m[1]) * (m[2] === "s" ? 1000 : 1);
-  return Number.isFinite(n) ? n : fallback;
-}
-
 /** Play `frames` on `el` once and leave nothing behind; `undo` runs however it ends. */
 export function play(el: HTMLElement, frames: Keyframe[], opts: KeyframeAnimationOptions, undo?: () => void): void {
   let anim: Animation;

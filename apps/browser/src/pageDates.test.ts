@@ -58,6 +58,7 @@ describe("what crosses", () => {
       await P.addPageDates("a");
       expect(send.mock.calls[0]?.[0].data).toMatchObject({ url: sent, back: { params: { url: sent } } });
     }
+    expect(P.datesToSend({ url: URL, title: "" }, { events: [{ title: "Gala", start: "2027-03-12", url: `${URL}/order?token=abc123def456` }, { title: "Tour", start: "2027-03-13", url: `${URL}?id=5` }], lines: [], url: URL, cut: false } as never).events.map((e) => e.url)).toEqual([`${URL}/order`, `${URL}?id=5`]);
   });
 });
 

@@ -3,7 +3,7 @@ import type { ActionInfo } from "@mini/types";
 import { describe, expect, it } from "vitest";
 import type { CrossHit, CrossKind } from "../../state/crossSearch";
 import { messagesOf, systemFor } from "./answerHere";
-import { ANSWER_TEXT, askRow, askWithThings, asksSomething, attachmentsOf, heldIn, labelFor, offered, putIn, takeOff, takeOut, spansOf, tokenAt, type Mention } from "./mention";
+import { ANSWER_TEXT, askRow, askWithThings, asksSomething, attachmentsOf, heldIn, labelFor, mentionAll, mentionAllSaid, offered, putIn, takeOff, takeOut, spansOf, tokenAt, type Mention } from "./mention";
 
 const APPS: Partial<Record<CrossKind, [string, string]>> = { note: ["dev.mini.notes", "notes.get.v1"], file: ["dev.mini.files", "files.read.v1"], recent: ["dev.mini.editor", "editor.read.v1"], event: ["dev.mini.schedule", "schedule.events.list.v1"], tab: ["dev.mini.browser", "browser.tabs.list.v1"] };
 const ACTIONS = Object.values(APPS).map(([appId, id]) => ({ id, appId, sideEffect: "none" }) as ActionInfo);
@@ -92,5 +92,20 @@ describe("what goes", () => {
     expect(systemFor(asked)).not.toContain("you cannot see the person's notes");
     expect(systemFor({ question: "x" })).toContain("you cannot see the person's notes");
     expect(askWithThings("q", [{ name: "Big", kind: "file", text: "x".repeat(ANSWER_TEXT * 2) }]).length).toBeLessThan(ANSWER_TEXT + 200);
+  });
+});
+
+describe("several picked things in one question", () => {
+  it("stand there by name up to the limit, and the rest is said", () => {
+    const r = mentionAll([...Array.from({ length: 7 }, (_, i) => hit("note", `Plan ${i + 1}`)), hit("folder", "Photos")], ACTIONS);
+    expect(r.text).toBe("@Plan 1 @Plan 2 @Plan 3 @Plan 4 @Plan 5 ");
+    expect(heldIn(r.text, r.held)).toHaveLength(5);
+    expect(mentionAllSaid(r)).toBe("The first 5 are in your question. At most 5 things go with one. “Photos” cannot go with a question.");
+  });
+  it("two of one name are told apart, a private one stays out, and nothing is said when all went in", () => {
+    const r = mentionAll([hit("note", "Plan"), hit("note", "Plan", { id: "other" }), hit("event", "Secret", { facts: { private: true } })], ACTIONS);
+    expect(r.text).toBe("@Plan @Plan (note) ");
+    expect(r.out.map((h) => h.title)).toEqual(["Secret"]);
+    expect(mentionAllSaid(mentionAll([hit("note", "Plan")], ACTIONS))).toBe("");
   });
 });

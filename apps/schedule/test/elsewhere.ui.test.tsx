@@ -100,3 +100,50 @@ it("clears the search from the box, with Escape or a press, and stays in it", as
   expect(box().value).toBe("");
   expect(root.querySelector('[data-event="plan"]')).toBeTruthy();
 });
+
+it("Enter goes to the first match on screen, and hours that show no match go to it", async () => {
+  await start();
+  const grid = need(root.querySelector<HTMLElement>(".grid-scroll"), "the hours");
+  // The hours show from 600 px on; Planning stands above them.
+  let top = 100;
+  grid.getBoundingClientRect = () => new DOMRect(0, 200, 800, 400);
+  const was = HTMLElement.prototype.getBoundingClientRect;
+  HTMLElement.prototype.getBoundingClientRect = function () { return this.classList.contains("ev-body") ? new DOMRect(0, top, 100, 40) : was.call(this); };
+  try {
+    grid.scrollTop = 600;
+    await look("planning");
+    expect(grid.scrollTop).toBeLessThan(500);
+    // A match that can be seen moves nothing.
+    top = 300; grid.scrollTop = 600;
+    await look("plann");
+    expect(grid.scrollTop).toBe(600);
+  } finally { HTMLElement.prototype.getBoundingClientRect = was; }
+  await act(async () => { box().focus(); box().dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })); });
+  expect(document.activeElement).toBe(root.querySelector('[data-day="2024-02-06"] [data-event="plan"]'));
+});
+
+it("T goes back to now when today is on screen already", async () => {
+  await start();
+  const grid = need(root.querySelector<HTMLElement>(".grid-scroll"), "the hours"), now = grid.scrollTop;
+  grid.scrollTop = now + 700;
+  await act(async () => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "t", cancelable: true })); });
+  expect(grid.scrollTop).toBe(now);
+});
+
+it("another week with nothing in the hours it opens on goes to its first event", async () => {
+  lab.shared.rows = [...lab.shared.rows, row("film", { title: "Film", start: on(2, 13, 21), end: on(2, 13, 23) })];
+  await start();
+  const grid = need(root.querySelector<HTMLElement>(".grid-scroll"), "the hours"), was = HTMLElement.prototype.getBoundingClientRect;
+  let top = 900;
+  grid.getBoundingClientRect = () => new DOMRect(0, 200, 800, 400);
+  HTMLElement.prototype.getBoundingClientRect = function () { return this.classList.contains("ev-body") ? new DOMRect(0, top, 100, 80) : was.call(this); };
+  try {
+    await press("Next week");
+    expect(root.querySelector('[data-day="2024-02-13"] [data-event="film"]')).toBeTruthy();
+    const evening = grid.scrollTop;
+    // One that can be seen moves nothing: the week opens on the morning.
+    top = 300;
+    await press("Previous week"); await press("Next week");
+    expect(evening).toBeGreaterThan(grid.scrollTop + 500);
+  } finally { HTMLElement.prototype.getBoundingClientRect = was; }
+});

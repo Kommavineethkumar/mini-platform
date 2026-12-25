@@ -51,6 +51,8 @@ hour at most, and may miss some." A real feed always wins: it is looked for firs
   person's reader opening one page that they chose, as a bookmark would, and nothing is passed on. A site that refuses us (403, 429) is
   left alone longer each time.
 * **What it cannot do.** Posts that only a page's script draws, release notes that are all on one page, and dates without a year.
+* Only to know that a site has something new, beside the other pages a person watches, the Browser's Watch this page does it with these same readers
+  ([new-posts.md](new-posts.md)).
 * The Browser offers "Follow this site" only on a page that names a feed. For other sites, Add is the way.
 
 ## Videos and podcasts
@@ -84,6 +86,14 @@ A video channel and a podcast offer their posts like any site. What comes is a d
   thing to learn. The page is read as the person sees it, so a page behind a sign-in is kept too.
 * **Follow this site** opens Add with the feed the page names. Nothing is followed until the person presses Follow there.
 * Private tabs are never handed over.
+
+## From Notes
+
+"Keep copies" in a note's sources saves the words of the pages it quotes here (`core/copies.ts`), so that a quote can still be checked when its
+page has changed or gone ([sources.md](sources.md), "In Notes"). It is a saved page like any other, without pictures: Saved says "Kept for a
+note" on it, and it is opened and removed there. The worker reads the page with the same extractor as the view, over a small document of its
+own (`core/pageDom.ts`). A quote from beside the article, or from far down a very long page, is put after it. A copy that is there is never replaced
+unasked. Notes hears ids, dates and which quotes were found, never a text.
 
 ## Moving in and out
 
@@ -150,6 +160,28 @@ Saved, so there is one way to search; the field under Sites only finds a site by
 * **In Notes' "Your sources"** (`core/kept.ts`, `kept.items`) the saved pages and the highlights stand beside what the Browser and the
   Reader keep, found by their words too, and a press quotes one with the article's address. Each opens here at its place. Only the person
   and Notes are answered; followed sites, their posts and the copies made to be ready offline are not listed.
+
+## A reading list the team shares
+
+In a team workspace or project, **Share with <place>…** in an article's menu puts it on one list that everyone there sees. In a personal
+workspace none of this shows and no room is opened.
+
+* **What goes along** is the title, the site, the address, the person's name and, if they write one, a line on why (280 characters). The
+  dialog shows the address in full before anything is sent, because an address can carry a code of the person's own. The text, the
+  highlights, the notes and how far somebody read never go.
+* **One page, one entry** (`core/teamReading.ts`): the room `reading` keeps it under the id its saved copy has, so the same page is there once,
+  whoever shares it. The address goes without its tracking and its "#", and an entry whose id is not made from its own address is not shown.
+* **The way in** stands at the top of Saved (and in New for a person who follows nothing), once there is something on the list. What a person has not
+  read comes first, newest first. What they shared themselves does not wait for them.
+* **Opening one** shows the copy the person keeps, else the post of a site they follow, else the page, fetched then and not kept. **Save** keeps
+  it as always. Nothing on the list is fetched before it is opened.
+* **"I've read this"** is a press, at the end of the article or in the row's menu, and a second press takes it back. Opening or scrolling says
+  nothing. Only a person's own word counts: a mark written by anyone else is not shown.
+* **Taking one off** is for who shared it and for the place's owner, admins and managers, with Undo. The marks come back with it, and go for good
+  when the next article is shared. At most 300 articles.
+* Mini gives a shared article a discussion, its link and the faces of who has it open, as it does for any item of a team. **Discuss**, after
+  the article's last line, opens that discussion and says how many messages it has. An article that is not on the list is never named to it.
+* The Agent cannot read the list, for the same reason as the rest of Articles.
 
 ## Read aloud
 

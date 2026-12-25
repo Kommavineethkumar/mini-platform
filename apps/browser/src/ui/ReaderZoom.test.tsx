@@ -117,7 +117,7 @@ describe("Reader: Pinch to shorten", () => {
     await press("Short");
     expect(calls).toHaveLength(1);
     expect(calls[0]).toMatchObject({ level: "short", kind: "article" });
-    expect(calls[0]!.text).toBe(`${article.blocks[0]!.text}\n\n${article.blocks[1]!.text}`);
+    expect(calls[0].text).toBe(`${article.blocks[0].text}\n\n${article.blocks[1].text}`);
     expect(root.querySelector(".zoom-text .zoom-sr")?.textContent).toContain("The miller checked the river");
     expect(root.querySelectorAll("[data-b]").length).toBe(0);
     await press("Full");

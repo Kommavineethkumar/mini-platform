@@ -1,6 +1,6 @@
 // Settings › Models › Agent harness (flow AGT-57): which engine runs the Agent's new chats. Mini's built-in loop, or one of
 // the external agents registered under Agent providers. There is no new switch behind this: choosing an external agent turns
-// it on in Agent (the same `allowTurns` the "Enable in Agent" button sets) and makes one of its models the Agent's default
+// it on in Agent (the same `allowTurns` the "Turn on in Agent" button sets) and makes one of its models the Agent's default
 // model (`defaultModel`, the same setting as the Agent's settings page), so new chats start on it through the model picker.
 import type { AcpRegistration, DetectedView, ModelProvider } from "../../api/client";
 

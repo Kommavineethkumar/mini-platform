@@ -4,7 +4,7 @@
 /** What an app submission's status is called, in the order the chips show them. */
 export const SUBMISSION_STATUS: Record<string, string> = { pending: "Pending", rejected: "Sent back", approved: "Approved", withdrawn: "Withdrawn", blocked: "Blocked" };
 /** The same for what an agent asked an admin. */
-export const AGENT_STATUS: Record<string, string> = { pending: "Waiting", allowed: "Allowed", denied: "Denied", expired: "Expired" };
+export const AGENT_STATUS: Record<string, string> = { pending: "Waiting", allowed: "Allowed", denied: "Not allowed", expired: "Expired" };
 
 export interface StatusChoice { value: string; label: string; n: number }
 

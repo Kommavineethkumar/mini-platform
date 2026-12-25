@@ -15,9 +15,9 @@ export function fmtShort(n: number): string {
   const a = Math.abs(n);
   // 999,960 rounds to 1000.0 thousands: say "1M", never "1000k"
   const fits = (unit: number) => Math.round(a / unit * 10) / 10 < 1000;
-  if (a >= 1e9 || (a >= 1e6 && !fits(1e6))) return trim(n / 1e9) + "B";
-  if (a >= 1e6 || (a >= 1e4 && !fits(1e3))) return trim(n / 1e6) + "M";
-  if (a >= 1e4) return trim(n / 1e3) + "k";
+  if (a >= 1e9 || (a >= 1e6 && !fits(1e6))) return `${trim(n / 1e9)}B`;
+  if (a >= 1e6 || (a >= 1e4 && !fits(1e3))) return `${trim(n / 1e6)}M`;
+  if (a >= 1e4) return `${trim(n / 1e3)}k`;
   return fmtNumber(n);
 }
 const trim = (n: number) => String(Math.round(n * 10) / 10);
@@ -52,11 +52,12 @@ export function clock(now: number): { time: string; date: string; part: "morning
   return {
     time: d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" }),
     date: d.toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" }),
-    part: h < 12 ? "morning" : h < 18 ? "afternoon" : "evening",
+    // The same hours as Mini's own greeting (ui/shell state/home.ts), so the two never wish a different time of day side by side.
+    part: h >= 5 && h < 12 ? "morning" : h >= 12 && h < 17 ? "afternoon" : "evening",
   };
 }
 
 /** A time of day as this person's clock says it, "3:05 PM" or "15:05". */
 export const timeOfDay = (ms: number): string => new Date(ms).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
 
-export function clip(s: string, n: number): string { return s.length > n ? s.slice(0, n - 1) + "…" : s; }
+export function clip(s: string, n: number): string { return s.length > n ? `${s.slice(0, n - 1)}…` : s; }

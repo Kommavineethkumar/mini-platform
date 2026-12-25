@@ -154,14 +154,14 @@ describe("StartScreen", () => {
     expect(props.onContinue).toHaveBeenCalledOnce();
   });
 
-  it("puts the open app first as a card marked Open now, in place of Continue; pressing it goes on with it", async () => {
+  it("puts the open app first as a card marked Last open, in place of Continue; pressing it goes on with it", async () => {
     const onOpenApp = vi.fn();
     const kept = (id: string, name: string, updatedAt: number) => ({ id, name, blueprint: "focus", updatedAt });
     let props!: StartScreenProps;
     await act(async () => { props = start({ recent: "Tally", openId: "b", onOpenApp, apps: [kept("a", "Chores", 3), kept("b", "Tally", 2), kept("c", "Leave", 1)] }); });
     const cards = [...root.querySelectorAll(".bd-app")];
     expect(cards.map((c) => c.querySelector(".bd-app-name")?.textContent)).toEqual(["Tally", "Chores", "Leave"]);
-    expect(cards.map((c) => c.textContent?.includes("Open now"))).toEqual([true, false, false]);
+    expect(cards.map((c) => c.textContent?.includes("Last open"))).toEqual([true, false, false]);
     expect(button("Continue Tally")).toBeUndefined();
     await act(async () => { cards[0].querySelector<HTMLButtonElement>(".bd-app-open")?.click(); });
     expect(props.onContinue).toHaveBeenCalledOnce();
@@ -198,6 +198,19 @@ describe("StartScreen", () => {
     expect(root.textContent).toContain("Builder needs a model to write it.");
     await act(async () => { click("Connect a model"); });
     expect(onChooseModel).toHaveBeenCalledOnce();
+  });
+
+  it("without a model the box has one button, and it says what it does; it leads once there are words", async () => {
+    await act(async () => { start({ model: { access: "none" }, onChooseModel: vi.fn() }); });
+    const connect = () => [...root.querySelectorAll<HTMLButtonElement>("button")].filter((b) => b.textContent?.trim() === "Connect a model");
+    expect(connect()).toHaveLength(1);
+    expect(connect()[0]?.closest(".bd-start-foot")).toBeTruthy();
+    expect(button("Make it")).toBeUndefined();
+    expect(root.querySelector(".bd-start-hint")?.textContent).toBe("");
+    expect(connect()[0]?.classList.contains("primary")).toBe(false);
+    await type("A habit tracker");
+    expect(connect()[0]?.classList.contains("primary")).toBe(true);
+    expect(root.querySelector(".bd-start-hint")?.textContent).toBe("Connect a model first. Your words stay here.");
   });
 
   it("when the model is refused: says so with the host's words and opens permissions", async () => {
@@ -328,9 +341,13 @@ describe("App with Start", () => {
   });
 });
 
-it("with apps of the person's own, a narrow window shows two ideas until More ideas is pressed", async () => {
+it("with apps of the person's own, a narrow window shows one row of ideas until More ideas is pressed", async () => {
   const css = (await import("node:fs")).readFileSync("src/styles.css", "utf8");
   expect(css).toMatch(/@media \(max-width: 720px\) \{ \.bd-start-col:has\(> \.bd-apps\) > \.bd-start-ideas:not\(\[data-more\]\) \.bd-start-cards > li:nth-child\(n \+ 3\) \{ display: none; \} \}/);
+  // Two in a row, or three: the third is back at the very width the cards stand three across.
+  const three = /@container bd-start-ideas \((min-width: \d+px)\) \{ \.bd \.bd-start-cards \{ grid-template-columns: repeat\(3,/.exec((await import("node:fs")).readFileSync("src/ui/StarterPictures.css", "utf8"))?.[1];
+  expect(three).toBeTruthy();
+  expect(css).toContain(`@container bd-start-ideas (${three}) { .bd-start-col:has(> .bd-apps) > .bd-start-ideas:not([data-more]) .bd-start-cards > li:nth-child(3) { display: flex; } }`);
   const at = document.body.appendChild(document.createElement("div"));
   await act(async () => { render(h(StartScreen, { model: null, onSend: () => {}, onContinue: () => {}, apps: [{ id: "a", name: "Tally", blueprint: "quick", updatedAt: 1 }] }), at); });
   const ideas = () => at.querySelector(".bd-start-ideas");

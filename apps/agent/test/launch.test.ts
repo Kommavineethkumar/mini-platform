@@ -78,17 +78,18 @@ describe("private launch state", () => {
   const SECRETS = { private: true, privateTab: "PRIVATE-TAB-MARKER", profile: "PRIVATE-PROFILE-MARKER", cookie: "PRIVATE-COOKIE-MARKER", memory: "PRIVATE-MEMORY-MARKER", systemPrompt: "PRIVATE-SYSTEM-MARKER", conversationId: "PRIVATE-CONV-MARKER" };
   const markers = (v: unknown) => Object.values(SECRETS).filter((x) => typeof x === "string" && JSON.stringify(v).includes(x));
 
-  it("takes in only the prompt and each attachment's kind, label, text, url, excerpt and source; any other field of the hand-off is dropped", () => {
+  it("takes in only the prompt and each attachment's kind, label, text, url, excerpt, source and the word that it is private; any other field of the hand-off is dropped", () => {
     const l = parseLaunch({ intent: "ask.agent", data: { prompt: "Why?", ...SECRETS, attachments: [{ kind: "page", title: "T", url: "https://a.example/", text: "Body", ...SECRETS }] } });
     expect(Object.keys(l).sort()).toEqual(["attachments", "prefill", "send", "source"]);
-    expect(Object.keys(l.attachments[0]).sort()).toEqual(["excerpt", "from", "kind", "label", "text", "url"]);
+    expect(Object.keys(l.attachments[0]).sort()).toEqual(["excerpt", "from", "kind", "label", "private", "text", "url"]);
+    expect(l.attachments[0]?.private).toBe(true);
     expect(markers(l)).toEqual([]);
   });
 
   it("keeps of a terminal attachment also the failed command, its folder and its session, each checked, and nothing beside them", () => {
     const ran = (r: unknown, kind = "terminal") => parseLaunch({ intent: "ask.agent", data: { prompt: "Fix", attachments: [{ kind, title: "npm test", text: "out", ran: r }] } }).attachments[0]?.ran;
     const full = parseLaunch({ intent: "ask.agent", data: { prompt: "Fix", attachments: [{ kind: "terminal", title: "npm test", text: "out", ran: { command: "npm test", cwd: "/w", session: "s1", ...SECRETS }, ...SECRETS }] } });
-    expect(full.attachments).toEqual([{ kind: "terminal", label: "npm test", text: "out", ran: { command: "npm test", cwd: "/w", session: "s1" } }]);
+    expect(full.attachments).toEqual([{ kind: "terminal", label: "npm test", text: "out", private: true, ran: { command: "npm test", cwd: "/w", session: "s1" } }]);
     expect(markers(full)).toEqual([]);
     for (const command of ["", "a\nb", "a\u001b[A", "ls \u202egnp", "x".repeat(2001), 7]) expect(ran({ command, cwd: "/w" })).toBeUndefined();
     expect(ran({ command: "npm test", cwd: "/w\n", session: "a b" })).toEqual({ command: "npm test" });
@@ -168,5 +169,24 @@ describe("parseAgentsLaunch", () => {
     expect(parseAgentsLaunch(agentsLaunchParams("c_1", "run_1", "st_1"))).toEqual({ runId: "run_1", id: "st_1" });
     // A launch with only these params carries nothing to put in the composer.
     expect(hasLaunch(parseLaunch(agentsLaunchParams("c_1", "run_1")))).toBe(false);
+  });
+});
+
+describe("the way back to what another app sent", () => {
+  const share = (data: Record<string, unknown>, from?: string) => parseLaunch({ intent: "share.text", data, ...(from ? { from } : {}) }).attachments[0];
+  it("keeps the page or the PDF shared words came from", () => {
+    expect(share({ title: "Tides", text: "High at six", url: "https://example.org/tides?utm_source=x" })?.from).toEqual({ kind: "page", url: "https://example.org/tides", title: "Tides" });
+    expect(share({ title: "Tides", text: "High at six", path: "papers/tides.pdf", page: 3, sourceTitle: "Tide tables" })?.from).toEqual({ kind: "document", path: "papers/tides.pdf", page: 3, title: "Tide tables" });
+    expect(share({ title: "Tides", text: "High at six" })).not.toHaveProperty("from");
+  });
+  it("takes the sender's own way back as the source, opened only in the app the host named", () => {
+    const back = { view: "main", params: { task: "tsk_1" } };
+    expect(share({ title: "Call the plumber", text: "The tap", back }, "dev.mini.teamboard")?.from).toEqual({ kind: "task", id: "tsk_1", title: "Call the plumber" });
+    for (const from of [undefined, "dev.acme.board"]) expect(share({ title: "Call the plumber", text: "The tap", back }, from)).not.toHaveProperty("from");
+  });
+  it("gives it to each attachment of a question that names no place of its own", () => {
+    const l = parseLaunch({ intent: "ask.agent", from: "dev.mini.schedule", data: { prompt: "Prepare me", back: { view: "main", params: { eventId: "e1", day: "2026-12-24" } }, attachments: [{ kind: "text", title: "Event", text: "Review at ten" }, { kind: "page", title: "Agenda", url: "https://example.org/a", text: "One" }] } });
+    expect(l.attachments.map((a) => a.from?.kind)).toEqual(["event", "page"]);
+    expect(l.send).toBe(false);
   });
 });

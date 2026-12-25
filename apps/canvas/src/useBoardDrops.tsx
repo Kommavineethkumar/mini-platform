@@ -7,6 +7,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { mayTake, readDrop, type Dropped } from "./linkCards";
 import { mayHoldPictures, pictureFiles } from "./pictures";
 import { pastePoint } from "./boardClipboard";
+import { looksLikeBoard } from "./bring/read";
 import type { Pt, Viewport } from "./tools";
 import "./run.css";
 
@@ -20,6 +21,8 @@ export interface BoardDropsHost {
   put: (dropped: Dropped, at: Pt) => void;
   /** Picture files dropped from the computer (pictures.ts). */
   putPictures?: (files: readonly File[], at: Pt) => void;
+  /** A board saved by Canvas or another tool (bring/read.ts): its import window opens. */
+  putBoard?: (file: File) => void;
   say: (text: string, ok: boolean) => void;
 }
 
@@ -54,8 +57,10 @@ export function useBoardDrops(host: BoardDropsHost): ComponentChildren {
       if (!h.ready()) return;
       const files = pictureFiles(d), at = pastePoint(stage, h.viewport(), { x: e.clientX, y: e.clientY });
       if (files.length && h.putPictures) { h.putPictures(files, at); return; }
+      const board = d.files.length === 1 && h.putBoard && looksLikeBoard(d.files[0]?.name ?? "") ? d.files[0] : undefined;
+      if (board) { h.putBoard?.(board); return; }
       const dropped = readDrop({ types: [...d.types], getData: (t) => d.getData(t) });
-      if (!dropped && d.types.includes("Files")) { h.say("Of the files on your computer, a board takes pictures.", false); return; }
+      if (!dropped && d.types.includes("Files")) { h.say("Of the files on your computer, a board takes pictures, and boards saved by other tools.", false); return; }
       if (!dropped) { h.say("There is nothing in that drag the board can hold.", false); return; }
       h.put(dropped, at);
     };

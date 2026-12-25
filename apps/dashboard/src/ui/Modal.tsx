@@ -4,9 +4,9 @@ import { IconButton, Scrim, useFocusScope } from "@mini/kit";
 import { useOverlayHold } from "@mini/kit";
 
 /** A roomy dialog for the gallery and the builder: the kit's Dialog is capped at 76 vh, which is too short for a live preview. */
-export function Modal({ title, sub, children, footer, width = 920, onClose, label }: { title: ComponentChildren; sub?: ComponentChildren; children: ComponentChildren; footer?: ComponentChildren; width?: number; onClose: () => void; label?: string }) {
+export function Modal({ title, sub, children, footer, width = 920, onClose, onEscape, label }: { title: ComponentChildren; sub?: ComponentChildren; children: ComponentChildren; footer?: ComponentChildren; width?: number; onClose: () => void; /** What Escape does, when it isn't simply to close. */ onEscape?: () => void; label?: string }) {
   const ref = useRef<HTMLDivElement>(null);
-  useFocusScope(ref, { onEscape: onClose, trap: true });
+  useFocusScope(ref, { onEscape: onEscape ?? onClose, trap: true });
   useOverlayHold("dialog");
   return (
     <>

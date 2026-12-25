@@ -10,8 +10,8 @@ import { sameMistake } from "../run/model";
 import { openRunError, runCard, runField, runNow, type Placed as RunPlaced } from "../run/runField";
 
 /** `i`: which of the run's errors it is. `line`: where it stands in this text now. `pass`: a warning beside errors, which nobody is taken to. */
-export interface RunMark { i: number; file: string; pass?: boolean; line: number; column?: number; words: string; warning: boolean }
-interface Placed extends Pick<RunMark, "i" | "file" | "pass" | "words" | "warning"> { from: number; to: number; column: boolean }
+export interface RunMark { i: number; file: string; pass?: boolean; line: number; column?: number; words: string; warning: boolean; /** A server that runs printed it: there is no run that ended. */ server?: true }
+interface Placed extends Pick<RunMark, "i" | "file" | "pass" | "words" | "warning" | "server"> { from: number; to: number; column: boolean }
 interface Shown { run: string; list: readonly Placed[]; dots: RangeSet<GutterMarker>; open: Placed | null }
 export interface RunCallbacks {
   /** Their lines were edited. */
@@ -32,7 +32,7 @@ const LINE = Decoration.mark({ class: "cm-lastrun-mark" }), SOFT = Decoration.ma
 function placeIn(doc: Text, m: RunMark): Placed | null {
   if (m.line > doc.lines) return null;
   const l = doc.line(m.line), lead = /^\s*/.exec(l.text)?.[0].length ?? 0, at = (m.column ?? 0) - 1;
-  const { i, file, pass, words, warning } = m, it = { i, file, words, warning, column: at >= 0, ...(pass ? { pass } : {}) };
+  const { i, file, pass, words, warning, server } = m, it = { i, file, words, warning, ...(server ? { server } : {}), column: at >= 0, ...(pass ? { pass } : {}) };
   if (at < 0 || at >= l.length) return { ...it, column: false, from: l.from + Math.min(lead, l.length), to: l.from + l.text.trimEnd().length };
   return { ...it, from: l.from + at, to: l.from + at + (/^(?:[\p{L}\p{N}_$]+|(["'`])(?:(?!\1).)*\1|.)/u.exec(l.text.slice(at))?.[0].length ?? 1) };
 }
@@ -51,7 +51,7 @@ function card(p: Placed): HTMLElement {
   const words = el.appendChild(document.createElement("p")), from = el.appendChild(document.createElement("p"));
   words.textContent = p.words;
   from.className = "ed-lastrun-from";
-  from.textContent = p.warning ? "A warning from your last run" : "From your last run";
+  from.textContent = p.server ? "From the server that is running" : p.warning ? "A warning from your last run" : "From your last run";
   return el;
 }
 const tip = (p: Placed, hover: boolean): Tooltip => ({ pos: p.from, ...(hover ? { end: p.to } : {}), above: false, strictSide: false, arrow: false, create: () => ({ dom: card(p) }) });
@@ -118,6 +118,9 @@ const extension = (cb: RunCallbacks): Extension => [
 
 /** Which run this buffer shows, null when none. */
 export const runShown = (view: EditorView): string | null => shown(view.state)?.run ?? null;
+
+/** What is marked in this buffer now, in the order of the text. */
+export const runMarksNow = (state: EditorState): readonly { from: number; to: number; words: string }[] => shown(state)?.list ?? [];
 
 /** Show the marks of a run in place of the last one's, or (null) take all of this out of the buffer. */
 export function showRunErrors(view: EditorView, run: { id: string; marks: readonly RunMark[] } | null, cb: RunCallbacks): void {

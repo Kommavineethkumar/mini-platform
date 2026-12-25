@@ -49,9 +49,9 @@ export function dayNamed(words: string, now: number): When | undefined {
 export interface Listen { id: string; at: number; source?: SourceRef }
 export function listenBack(what: ToRead, at: number): { view: "main"; params: { listen: Listen } } {
   const s = sourceOf(what);
-  // No title and no quote: ids only.
-  const place = s && (s.kind === "page" ? { kind: s.kind, url: s.url } : s.kind === "document" ? { kind: s.kind, path: s.path, ...(s.page ? { page: s.page } : {}) } : s.kind === "file" ? { kind: s.kind, path: s.path } : { kind: s.kind, id: s.id });
-  return { view: "main", params: { listen: { id: readId(what), at, ...(place ? { source: place as SourceRef } : {}) } } };
+  // No title, no quote and no workspace: ids only.
+  const { title: _title, quote: _quote, place: _place, ...place } = s ?? {};
+  return { view: "main", params: { listen: { id: readId(what), at, ...(s ? { source: place as SourceRef } : {}) } } };
 }
 /** The same read back: it comes from whoever opened this view, so it is checked field by field. */
 export function readListen(params: unknown): Listen | null {

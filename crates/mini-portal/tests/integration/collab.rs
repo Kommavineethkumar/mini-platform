@@ -232,6 +232,272 @@ fn viewers_and_guests_read_but_get_403_on_writes_and_outsiders_see_nothing() {
 }
 
 #[test]
+fn a_persons_own_switch_among_the_teams_rules_is_theirs_to_change() {
+    let p = start();
+    let c = crew(&p);
+    let rules = format!("/orgs/{}/collab/workspace/{}/core/rules", c.w.org, c.w.eng);
+    let (mine, off) = (format!("off-{}", c.rahul_id), json!({"v": 1, "off": true}));
+    let a = p.ok(ops(&p, &rules, &c.rahul, json!([{"op": "set", "id": mine, "value": off}])));
+    assert_eq!(a["rejected"], json!([]));
+    // Not even who runs the place changes it, and what else they send goes through.
+    let b = p.ok(ops(&p, &rules, &c.w.op, json!([
+        {"op": "del", "id": mine}, {"op": "set", "id": mine, "value": {"v": 1, "off": false}}, {"op": "set", "id": "rule-1", "value": {"v": 1}}
+    ])));
+    assert_eq!(b["rejected"], json!([{"i": 0, "code": "not_yours"}, {"i": 1, "code": "not_yours"}]));
+    assert_eq!(receipts(&b["applied"]), json!([{"i": 2, "seq": 2}]));
+    assert_eq!(p.ok(p.get(&rules, &c.rahul))["entries"][&mine]["value"], off);
+    // They take it back themselves, a teammate's rule is everybody's, and the same name in another room means nothing.
+    let mine_again = p.ok(ops(&p, &rules, &c.rahul, json!([{"op": "del", "id": mine}, {"op": "set", "id": "rule-1", "value": {"v": 1, "on": false}}])));
+    assert_eq!(mine_again["rejected"], json!([]));
+    p.ok(ops(&p, &room(&c, "rules"), &c.rahul, json!([{"op": "set", "id": mine, "value": 1}])));
+    assert_eq!(p.ok(ops(&p, &room(&c, "rules"), &c.w.op, json!([{"op": "del", "id": mine}])))["rejected"], json!([]));
+}
+
+#[test]
+fn a_team_row_names_its_writer_and_whoever_it_named_before() {
+    let p = start();
+    let c = crew(&p);
+    let core = |name: &str| room(&c, name).replace(APP, "core");
+    let (items, shelf) = (core("items"), core("shelf"));
+    let by = |id: &str, name: &str| json!({"by": id, "byName": name, "at": 1});
+    let set = |id: &str, value: Value| json!([{"op": "set", "id": id, "value": value}]);
+    let stored = |path: &str, id: &str| p.ok(p.get(path, &c.priya))["entries"][id]["value"].clone();
+
+    // a name nobody put there is stored as the writer's own, and the receipt says so
+    let r = p.ok(ops(&p, &items, &c.rahul, set("d", json!({"v": 1, "resolved": by(&c.priya_id, "priya"), "decided": [{"id": "m1", "text": "Go", "by": c.rahul_id, "byName": "Someone Else"}]}))));
+    let want = json!({"v": 1, "resolved": by(&c.rahul_id, "rahul"), "decided": [{"id": "m1", "text": "Go", "by": c.rahul_id, "byName": "rahul"}]});
+    assert_eq!((stored(&items, "d"), r["applied"][0]["value"].clone()), (want.clone(), want));
+
+    // what a teammate wrote keeps their name through somebody else's change, removal and Undo
+    let handed = json!({"v": 1, "with": {"to": c.rahul_id, "toName": "rahul", "by": c.priya_id, "byName": "priya", "at": 1}});
+    p.ok(ops(&p, &items, &c.priya, set("h", handed.clone())));
+    let done = json!({"v": 1, "done": {"by": c.rahul_id, "byName": "rahul", "from": c.priya_id, "fromName": "priya", "at": 2}});
+    p.ok(ops(&p, &items, &c.rahul, set("h", done.clone())));
+    assert_eq!(stored(&items, "h"), done);
+    p.ok(ops(&p, &items, &c.rahul, set("h", handed.clone())));
+    assert_eq!(stored(&items, "h"), handed);
+    let shared = json!({"v": 1, "title": "Plan", "by": c.priya_id, "byName": "priya"});
+    p.ok(ops(&p, &shelf, &c.priya, set("s", shared.clone())));
+    p.ok(ops(&p, &shelf, &c.rahul, json!([{"op": "del", "id": "s"}])));
+    let gone = p.ok(p.get(&shelf, &c.priya))["entries"]["s"].clone();
+    assert!(gone.get("value").is_none() && !gone.to_string().contains("priya"), "{gone}");
+    p.ok(ops(&p, &shelf, &c.rahul, set("s", shared.clone())));
+    assert_eq!(stored(&shelf, "s"), shared);
+
+    // a name alone, and people as an id with a name
+    p.ok(ops(&p, &core("words"), &c.rahul, set("word:1", json!({"v": 1, "word": "ARR", "byName": "priya", "asked": {"id": c.priya_id, "name": "priya"}}))));
+    assert_eq!(stored(&core("words"), "word:1"), json!({"v": 1, "word": "ARR", "byName": "rahul", "asked": {"id": c.rahul_id, "name": "rahul"}}));
+    p.ok(ops(&p, &core("goals"), &c.rahul, set("week", json!({"v": 1, "by": "priya", "words": "Good"}))));
+    assert_eq!(stored(&core("goals"), "week")["by"], "rahul");
+    let who = json!({"v": 1, "topics": [{"topic": "Pay", "who": {"id": c.priya_id, "name": "priya"}}], "byName": "rahul"});
+    p.ok(ops(&p, &core("starters"), &c.rahul, set("who-to-ask", who.clone())));
+    assert_eq!(stored(&core("starters"), "who-to-ask"), who);
+}
+
+#[test]
+fn an_entry_about_one_person_is_set_by_them() {
+    let p = start();
+    let c = crew(&p);
+    let core = |name: &str| room(&c, name).replace(APP, "core");
+    let (me, them) = (&c.rahul_id, &c.priya_id);
+    for (name, mine, theirs) in [
+        ("status", (format!("status:{me}"), json!({"v": 1})), (format!("status:{them}"), json!({"v": 1}))),
+        ("status", (format!("zone:{me}"), json!({"v": 1})), (format!("zone:{them}"), json!({"v": 1}))),
+        ("about", (format!("about-{me}"), json!({"v": 1})), (format!("about-{them}"), json!({"v": 1}))),
+        ("starters", (format!("hello-{them}~{me}"), json!({"v": 1})), (format!("hello-{me}~{them}"), json!({"v": 1}))),
+        ("activity", ("k1".into(), json!({"v": 1, "by": me, "byName": "rahul"})), ("k2".into(), json!({"v": 1, "by": them, "byName": "priya"}))),
+        ("ruleruns", ("run-1".into(), json!({"v": 1, "who": {"id": me, "name": "rahul"}})), ("run-2".into(), json!({"v": 1, "who": {"id": them, "name": "priya"}}))),
+    ] {
+        let r = core(name);
+        let set = |(id, value): &(String, Value)| json!([{"op": "set", "id": id, "value": value}]);
+        assert_eq!(p.ok(ops(&p, &r, &c.rahul, set(&mine)))["rejected"], json!([]), "{name}");
+        assert_eq!(p.ok(ops(&p, &r, &c.rahul, set(&theirs)))["rejected"], json!([{"i": 0, "code": "not_yours"}]), "{name}");
+        // a teammate's Mini may still tidy it away
+        assert_eq!(p.ok(ops(&p, &r, &c.priya, json!([{"op": "del", "id": mine.0}])))["rejected"], json!([]), "{name}");
+    }
+}
+
+fn creative(c: &Crew) -> String {
+    room(c, "session-1").replace(APP, "dev.mini.creative")
+}
+
+#[test]
+fn a_creative_card_without_a_name_says_nothing_about_who_wrote_it() {
+    let p = start();
+    let c = crew(&p);
+    let r = creative(&c);
+    let events = format!("/orgs/{}/events", c.w.org);
+    let base = p.ok(p.get(&events, &c.priya))["cursor"].as_u64().unwrap();
+    assert_eq!(p.ok(p.get(&r, &c.priya))["features"], json!(["unsigned"]));
+    let me = |id: &str, name: &str| json!({"id": id, "name": name});
+    let bare = json!({"t": "card", "text": "We ship too late", "lane": "a", "anon": true, "at": 1});
+    p.ok(ops(&p, &r, &c.rahul, json!([
+        {"op": "set", "id": "one", "value": bare},
+        {"op": "set", "id": "two", "value": bare},
+        {"op": "arr", "key": "place:one", "value": 5},
+        {"op": "set", "id": "named", "value": {"t": "card", "text": "Mine", "lane": "a", "by": me(&c.rahul_id, "rahul"), "at": 1}},
+    ])));
+    p.ok(ops(&p, &r, &c.rahul, json!([{"op": "del", "id": "two"}])));
+
+    let poll = p.ok(p.get(&format!("{events}?since={base}"), &c.priya));
+    let heard: Vec<&Value> = poll["events"].as_array().unwrap().iter().filter(|e| e["type"] == "collab.ops").collect();
+    assert_eq!(heard.len(), 2);
+    for e in heard {
+        assert!(e["actorId"].is_null() && e["data"].get("ops").is_none(), "{e}");
+        assert_eq!(e["data"]["session"], "");
+    }
+    for path in [r.clone(), format!("{r}?since=1"), format!("{r}?since=2")] {
+        let read = p.ok(p.get(&path, &c.priya));
+        if path == r {
+            assert_eq!((read["entries"]["one"]["by"].as_str(), read["entries"]["two"]["by"].as_str()), (Some(""), Some("")));
+            assert_eq!(read["arrangement"]["place:one"]["by"], "");
+            assert_eq!(read["entries"]["named"]["by"], c.rahul_id);
+        } else {
+            for op in read["ops"].as_array().unwrap() {
+                assert_eq!(op["by"], if op["id"] == "named" { c.rahul_id.as_str() } else { "" }, "{op}");
+            }
+        }
+    }
+
+    // only you put your own name on a card, and from then on it is an ordinary one
+    let sign = |id: &str, name: &str| json!([{"op": "set", "id": "one", "value": {"t": "card", "text": "We ship too late", "lane": "a", "anon": true, "at": 1, "by": me(id, name), "named": 2}}]);
+    let refused = p.ok(ops(&p, &r, &c.priya, sign(&c.rahul_id, "rahul")));
+    assert_eq!((refused["applied"].clone(), refused["rejected"].clone()), (json!([]), json!([{"i": 0, "code": "not_yours"}])));
+    assert_eq!(p.ok(ops(&p, &r, &c.rahul, sign(&c.rahul_id, "rahul")))["rejected"], json!([]));
+    assert_eq!(p.ok(p.get(&r, &c.priya))["entries"]["one"]["by"], c.rahul_id);
+}
+
+#[test]
+fn hidden_creative_votes_are_read_by_the_person_who_gave_them_until_shown() {
+    let p = start();
+    let c = crew(&p);
+    let r = creative(&c);
+    let events = format!("/orgs/{}/events", c.w.org);
+    let rules = |hidden: bool| json!([{"op": "set", "id": "rules", "value": {"t": "rules", "votes": 3, "hidden": hidden, "at": 1}}]);
+    let vote = |id: &str| json!([
+        {"op": "set", "id": format!("v:one:{id}"), "value": {"t": "vote", "card": "one", "by": {"id": id, "name": "x"}, "at": 1}},
+        {"op": "set", "id": format!("r:one:{id}:love"), "value": {"t": "react", "card": "one", "kind": "love", "by": {"id": id, "name": "x"}, "at": 1}},
+    ]);
+    p.ok(ops(&p, &r, &c.priya, json!([{"op": "set", "id": "one", "value": {"t": "card", "text": "A", "lane": "a", "by": {"id": c.priya_id, "name": "priya"}, "at": 1}}])));
+    p.ok(ops(&p, &r, &c.priya, rules(true)));
+    let base = p.ok(p.get(&events, &c.priya))["cursor"].as_u64().unwrap();
+    p.ok(ops(&p, &r, &c.rahul, vote(&c.rahul_id)));
+    p.ok(ops(&p, &r, &c.priya, vote(&c.priya_id)));
+    let mine = |id: &str| json!([format!("r:one:{id}:love"), format!("v:one:{id}")]);
+    let ballots = |doc: &Value| -> Value {
+        let mut ids: Vec<String> = doc["entries"].as_object().unwrap().keys().filter(|k| k.starts_with("v:") || k.starts_with("r:")).cloned().collect();
+        ids.sort();
+        json!(ids)
+    };
+    assert_eq!(ballots(&p.ok(p.get(&r, &c.priya))), mine(&c.priya_id));
+    assert_eq!(ballots(&p.ok(p.get(&r, &c.rahul))), mine(&c.rahul_id));
+    let delta = p.ok(p.get(&format!("{r}?since=2"), &c.priya));
+    assert!(delta["ops"].as_array().unwrap().iter().all(|o| o["by"] == c.priya_id), "{delta}");
+    for e in p.ok(p.get(&format!("{events}?since={base}"), &c.priya))["events"].as_array().unwrap() {
+        assert!(e["actorId"].is_null() && e["data"].get("ops").is_none(), "{e}");
+    }
+    // a clash over someone else's vote does not show it either
+    let clash = p.ok(ops(&p, &r, &c.priya, json!([{"op": "set", "id": format!("v:one:{}", c.rahul_id), "value": {"t": "vote"}, "ifSeq": 0}])));
+    assert_eq!(clash["rejected"], json!([{"i": 0, "code": "conflict"}]));
+
+    // showing the votes numbers them again: whoever read past them, the person who showed them included, reads them now
+    let shown = p.ok(ops(&p, &r, &c.priya, rules(false)));
+    let (at, head) = (shown["applied"][0]["seq"].as_i64().unwrap(), shown["head"].as_i64().unwrap());
+    assert_eq!(head, at + 4);
+    let delta = p.ok(p.get(&format!("{r}?since={at}"), &c.priya));
+    assert_eq!(delta["ops"].as_array().unwrap().len(), 4);
+    assert_eq!(ballots(&p.ok(p.get(&r, &c.priya))).as_array().unwrap().len(), 4);
+    assert_eq!(p.ok(p.get(&r, &c.rahul))["entries"][format!("v:one:{}", c.rahul_id)]["by"], c.rahul_id);
+}
+
+#[test]
+fn what_a_person_said_in_a_poll_or_a_look_back_is_theirs() {
+    let p = start();
+    let c = crew(&p);
+    let asked = format!("/orgs/{}/collab/workspace/{}/core/asked", c.w.org, c.w.eng);
+    let (rahul, priya) = (c.rahul_id.clone(), p.ok(p.get("/me", &c.priya))["user"]["id"].as_str().unwrap().to_string());
+    let now = mini_contract::now_ms();
+    let (poll, pick, note) = (format!("poll:lunch:{priya}"), format!("pick:lunch:{rahul}"), format!("note:launch:{rahul}:1"));
+    let question = json!({"v": 1, "text": "Which day?", "answers": ["Mon", "Tue"], "name": "Priya", "asked": now});
+    let answer = |n: Value| json!({"v": 1, "conversation": format!("poll.{priya}.abc-def"), "place": 1, "picks": n});
+    p.ok(ops(&p, &asked, &c.priya, json!([{"op": "set", "id": poll, "value": question}, {"op": "set", "id": format!("look:launch:{priya}"), "value": {"v": 1, "about": "Launch", "asked": now}}])));
+    let mine = p.ok(ops(&p, &asked, &c.rahul, json!([{"op": "set", "id": pick, "value": answer(json!([1]))}, {"op": "set", "id": note, "value": {"v": 1, "part": "well", "text": "On time", "asked": now}}])));
+    assert_eq!(mine["rejected"], json!([]));
+
+    // Neither whoever asked nor whoever runs the place writes it or takes it out, and the rest of what they send goes through.
+    for (n, t) in [&c.priya, &c.w.op].into_iter().enumerate() {
+        let a = p.ok(ops(&p, &asked, t, json!([
+            {"op": "set", "id": pick, "value": answer(json!([0]))}, {"op": "del", "id": pick}, {"op": "del", "id": note}, {"op": "set", "id": format!("too:launch:{rahul}"), "value": {"v": 1, "notes": []}},
+            {"op": "set", "id": format!("other-{n}"), "value": 1}
+        ])));
+        let refused: Vec<(i64, &str)> = a["rejected"].as_array().unwrap().iter().map(|r| (r["i"].as_i64().unwrap(), r["code"].as_str().unwrap())).collect();
+        assert_eq!(refused, [(0, "not_yours"), (1, "not_yours"), (2, "not_yours"), (3, "not_yours")]);
+        assert_eq!(a["applied"][0]["i"], 4);
+    }
+    let there = p.ok(p.get(&asked, &c.priya));
+    assert_eq!((&there["entries"][&pick]["value"]["picks"], &there["entries"][&pick]["by"]), (&json!([1]), &json!(rahul)));
+    assert_eq!(there["entries"][&note]["value"]["text"], "On time");
+
+    // An answer that came after the poll was closed never counted: whoever asked takes it out and opens the poll again.
+    let mut closed = question.clone();
+    closed["closed"] = json!(1);
+    p.ok(ops(&p, &asked, &c.priya, json!([{"op": "set", "id": poll, "value": closed}])));
+    assert_eq!(p.ok(ops(&p, &asked, &c.priya, json!([{"op": "del", "id": pick}])))["rejected"][0]["code"], "not_yours");
+    p.ok(ops(&p, &asked, &c.rahul, json!([{"op": "set", "id": pick, "value": answer(json!([0]))}])));
+    assert_eq!(p.ok(ops(&p, &asked, &c.w.op, json!([{"op": "del", "id": pick}])))["rejected"][0]["code"], "not_yours");
+    assert_eq!(p.ok(ops(&p, &asked, &c.priya, json!([{"op": "del", "id": pick}, {"op": "set", "id": poll, "value": question}])))["rejected"], json!([]));
+
+    // Each takes back their own, and the same names in an app's room mean nothing.
+    assert_eq!(p.ok(ops(&p, &asked, &c.rahul, json!([{"op": "set", "id": pick, "value": answer(json!([0])), "ifSeq": 0}, {"op": "del", "id": note}])))["rejected"], json!([]));
+    p.ok(ops(&p, &room(&c, "asked"), &c.rahul, json!([{"op": "set", "id": pick, "value": 1}])));
+    assert_eq!(p.ok(ops(&p, &room(&c, "asked"), &c.priya, json!([{"op": "del", "id": pick}])))["rejected"], json!([]));
+}
+
+#[test]
+fn what_is_one_persons_own_in_an_apps_room_stays_theirs() {
+    let p = start();
+    let c = crew(&p);
+    let at = |app: &str, name: &str| room(&c, name).replace(APP, app);
+    let (rahul, priya) = (c.rahul_id.clone(), p.ok(p.get("/me", &c.priya))["user"]["id"].as_str().unwrap().to_string());
+    let codes = |a: &Value| -> Vec<(i64, String)> { a["rejected"].as_array().unwrap().iter().map(|r| (r["i"].as_i64().unwrap(), r["code"].as_str().unwrap().to_string())).collect() };
+
+    // The days somebody is away: a teammate neither changes nor removes them, and the rest of what they send goes through.
+    let (away, key) = (at("dev.mini.schedule", "schedule-away"), format!("0f1e2d3c~{priya}"));
+    assert_eq!(codes(&p.ok(ops(&p, &away, &c.priya, json!([{"op": "set", "id": key, "value": {"from": "2026-12-28"}}])))), []);
+    let a = p.ok(ops(&p, &away, &c.rahul, json!([
+        {"op": "set", "id": key, "value": {"from": "2027-01-04"}}, {"op": "del", "id": key}, {"op": "set", "id": format!("aabb~{priya}"), "value": 1}, {"op": "set", "id": format!("ccdd~{rahul}"), "value": 1}
+    ])));
+    assert_eq!(codes(&a), [(0, "not_yours".into()), (1, "not_yours".into()), (2, "not_yours".into())]);
+    assert_eq!(receipts(&a["applied"]), json!([{"i": 3, "seq": 2}]));
+    let there = p.ok(p.get(&away, &c.rahul));
+    assert_eq!((&there["entries"][&key]["value"]["from"], &there["entries"][&key]["by"]), (&json!("2026-12-28"), &json!(priya)));
+    // Whoever runs the place takes one out, and writes nothing in their name.
+    assert_eq!(codes(&p.ok(ops(&p, &away, &c.w.op, json!([{"op": "set", "id": key, "value": 1}, {"op": "del", "id": key}])))), [(0, "not_yours".into())]);
+    // They say it again themselves, also over what was there, and take it back.
+    assert_eq!(codes(&p.ok(ops(&p, &away, &c.priya, json!([{"op": "set", "id": key, "value": 1}, {"op": "set", "id": key, "value": 2}, {"op": "del", "id": key}])))), []);
+
+    // What goes with a dish goes once the dish is out, in the same request too.
+    let (dishes, wish) = (at("dev.mini.cookbook", "dishes"), format!("w:d1:{priya}"));
+    p.ok(ops(&p, &dishes, &c.rahul, json!([{"op": "set", "id": "d:d1", "value": {"name": "Dal"}}])));
+    p.ok(ops(&p, &dishes, &c.priya, json!([{"op": "set", "id": wish, "value": 1}])));
+    assert_eq!(codes(&p.ok(ops(&p, &dishes, &c.rahul, json!([{"op": "del", "id": wish}])))), [(0, "not_yours".into())]);
+    assert_eq!(codes(&p.ok(ops(&p, &dishes, &c.rahul, json!([{"op": "del", "id": "d:d1"}, {"op": "del", "id": wish}])))), []);
+
+    // A vote: the card's, when somebody takes the card out and brings it back, and else the voter's.
+    let (board, vote) = (at("dev.mini.creative", "s.s1"), format!("v:c1:{priya}"));
+    let card = json!({"t": "card", "text": "Ship on Friday"});
+    p.ok(ops(&p, &board, &c.rahul, json!([{"op": "set", "id": "c1", "value": card}])));
+    p.ok(ops(&p, &board, &c.priya, json!([{"op": "set", "id": vote, "value": {"t": "vote"}}])));
+    assert_eq!(codes(&p.ok(ops(&p, &board, &c.rahul, json!([{"op": "del", "id": vote}, {"op": "set", "id": vote, "value": {"t": "vote", "n": 3}}])))), [(0, "not_yours".into()), (1, "not_yours".into())]);
+    assert_eq!(codes(&p.ok(ops(&p, &board, &c.rahul, json!([{"op": "del", "id": vote}, {"op": "del", "id": "c1"}])))), []);
+    assert_eq!(codes(&p.ok(ops(&p, &board, &c.rahul, json!([{"op": "set", "id": "c1", "value": card}, {"op": "set", "id": vote, "value": {"t": "vote"}}])))), []);
+
+    // The same ids in a room that has none of this mean nothing.
+    p.ok(ops(&p, &room(&c, "schedule-away"), &c.priya, json!([{"op": "set", "id": key, "value": 1}])));
+    assert_eq!(codes(&p.ok(ops(&p, &room(&c, "schedule-away"), &c.rahul, json!([{"op": "del", "id": key}])))), []);
+}
+
+#[test]
 fn a_project_viewer_reads_the_project_room_only() {
     let p = start();
     let c = crew(&p);

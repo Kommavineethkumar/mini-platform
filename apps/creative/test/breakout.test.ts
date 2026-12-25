@@ -44,8 +44,8 @@ describe("breakout groups", () => {
     expect(itemProblem({ ...b, ends: b.starts + MAX_BREAKOUT_MS + 1 })).not.toBeNull();
     expect(itemProblem({ ...b, groups: b.groups.slice(0, 1) })).not.toBeNull();
     // One person at two tables, or two tables with one id, is not a breakout.
-    expect(itemProblem({ ...b, groups: [b.groups[0]!, { ...b.groups[1]!, people: [ben] }] })).not.toBeNull();
-    expect(itemProblem({ ...b, groups: [b.groups[0]!, { ...b.groups[1]!, id: "g0" }] })).not.toBeNull();
+    expect(itemProblem({ ...b, groups: [b.groups[0], { ...b.groups[1], people: [ben] }] })).not.toBeNull();
+    expect(itemProblem({ ...b, groups: [b.groups[0], { ...b.groups[1], id: "g0" }] })).not.toBeNull();
     expect(itemProblem({ ...b, extra: 1 })).not.toBeNull();
   });
 
@@ -120,9 +120,9 @@ describe("breakout groups", () => {
 
   it("says where each person sits in plain words", () => {
     expect(namesText(["Asha", "Ben", "Kai", "Lee"])).toBe("Asha, Ben and 2 others");
-    expect(seatText(b.groups[0]!, [ben, asha], "ben")).toBe("You're at Ember with Asha.");
-    expect(seatText(b.groups[0]!, [ben], "ben")).toBe("You're at Ember on your own for now.");
-    expect(startText(b, b.groups[1]!, [kai, lee], "kai")).toBe("Breakout groups have started: 2 tables for 10 minutes. You're at Fern with Lee.");
+    expect(seatText(b.groups[0], [ben, asha], "ben")).toBe("You're at Ember with Asha.");
+    expect(seatText(b.groups[0], [ben], "ben")).toBe("You're at Ember on your own for now.");
+    expect(startText(b, b.groups[1], [kai, lee], "kai")).toBe("Breakout groups have started: 2 tables for 10 minutes. You're at Fern with Lee.");
     expect(startText(b, null, [], "me", true)).toMatch(/floating between the tables/);
     expect(startText(b, null, [], "zed")).toMatch(/Pick a table to join/);
   });

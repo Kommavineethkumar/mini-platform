@@ -67,6 +67,7 @@ describe("Recently closed groups on History", () => {
   });
 
   it("is hidden while a search or the You/Agent filter narrows the list", async () => {
+    S.history.value = [ { url: "https://agent.example/", title: "Agent page", visitedAt: Date.now(), by: "agent" }];
     await mount({ closedGroups: [grp(1)], onReopenGroup: async () => {} });
     const search = must(q<HTMLInputElement>('input[placeholder="Search history"]'));
     await act(() => { search.value = "docs"; search.dispatchEvent(new Event("input", { bubbles: true })); });

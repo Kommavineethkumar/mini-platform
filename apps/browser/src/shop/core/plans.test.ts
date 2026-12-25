@@ -25,6 +25,9 @@ describe("the plans of a price page", () => {
   it("a year billed once, with what it comes to a month beside the real monthly price", () => {
     expect(plans("Pro\nGive your daily routines structure\nUS $5 per month\n$60 billed yearly $7 per month\nbilled monthly\nEverything in Beginner, plus:", { url: "https://todo.example/pricing", lang: "en-US" })).toEqual(["Pro | 6000 USD | 1 year", "Pro | 700 USD | 1 month"]);
   });
+  it("a name that says how it is paid is that plan's, not the one before it", () => {
+    expect(plans("Family\n₹179 / month\nSolo, yearly\n₹1,189 / year\nDuo (monthly)\n₹149 / month\nPlus - billed yearly\n₹999 / year")).toEqual(["Family | 17900 INR | 1 month", "Solo | 118900 INR | 1 year", "Duo | 14900 INR | 1 month", "Plus | 99900 INR | 1 year"]);
+  });
   it("months sold in one go", () => { expect(plans("Mobile\n₹499 for 3 months\n₹1,499 per year")).toEqual(["Mobile | 49900 INR | 3 month", "Mobile | 149900 INR | 1 year"]); });
   it("by the month and by the year", () => {
     expect(plans("Cloud 200 GB\nMonthly\n€2.99\nYearly\n€29.99", { url: "https://cloud.example" })).toEqual(["Cloud 200 GB | 299 EUR | 1 month", "Cloud 200 GB | 2999 EUR | 1 year"]);

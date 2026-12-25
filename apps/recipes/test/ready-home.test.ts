@@ -101,10 +101,10 @@ describe("what they write", () => {
     const chores = [chore("Clean the filter", "due", "not done yet"), chore("Bins", "soon", "due today", day(0)), chore("Windows", "later", "in 5 weeks", day(35)), chore("Boiler", "paused", "paused", day(0))];
     const { note } = await run("chores-this-week", { ...FULL, "chores.list.v1": { chores } });
     expect(note).toMatchObject({ title: "Chores this week", replace: true });
-    expect(note?.text).toMatch(/\n\n## Due now\n\n- Clean the filter, not done yet\n\n## Later this week\n\n- Bins, due today$/);
+    expect(note?.text).toMatch(/\n\n### Due now\n\n- Clean the filter, not done yet\n\n### Later this week\n\n- Bins, due today$/);
   });
   it("a person never talked to stands apart from those it has been a while with", async () => {
-    expect((await run("people-to-greet")).note?.text).toMatch(/## Time to say hello\n\n- Leena, last talked 5 weeks ago\n\n## Not talked to yet\n\n- Omar\n\n## Birthdays and dates\n\n- Ravi's birthday, tomorrow, turns 40$/);
+    expect((await run("people-to-greet")).note?.text).toMatch(/### Time to say hello\n\n- Leena, last talked 5 weeks ago\n\n### Not talked to yet\n\n- Omar\n\n### Birthdays and dates\n\n- Ravi's birthday, tomorrow, turns 40$/);
   });
   it("the trip asks each app about its own days, and does without days it does not have", async () => {
     const { note, sent } = await run("before-my-trip");
@@ -122,7 +122,7 @@ describe("what they write", () => {
   });
   it("numbers reach the apps as numbers, and habits are told week by week", async () => {
     expect((await run("shopping-for-week", FULL, [], { days: "3" })).sent[0]?.input).toEqual({ days: 3 });
-    expect((await run("habits-this-week")).note).toMatchObject({ title: "My habits", heading: expect.stringMatching(/^Week up to \d{4}/), text: "- Read: 3 of 7" });
+    expect((await run("habits-this-week")).note).toMatchObject({ title: "My habits", heading: expect.stringMatching(/^Week up to \d{1,2} [A-Z][a-z]+ \d{4}$/), text: "- Read: 3 of 7" });
   });
 });
 

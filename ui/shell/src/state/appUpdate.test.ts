@@ -176,7 +176,7 @@ describe("Install and restart", () => {
 
 describe("the update toast", () => {
   it("says where the download is", () => {
-    expect(availableToastText("0.2.0")).toBe("Mini 0.2.0 is available. Settings, About holds the download.");
-    expect(availableToastText(undefined)).toBe("A new version of Mini is available. Settings, About holds the download.");
+    expect(availableToastText("0.2.0")).toBe("Mini 0.2.0 is available. Settings › About holds the download.");
+    expect(availableToastText(undefined)).toBe("A new version of Mini is available. Settings › About holds the download.");
   });
 });

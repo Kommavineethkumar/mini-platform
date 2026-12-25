@@ -44,7 +44,7 @@ export function groupsOf(records: readonly Rec[], isWhen: (x: unknown) => boolea
     return [...groups].map(([label, value]) => {
       const sums = numbers.map((n) => { const held = value.flatMap((r) => (typeof r[n] === "number" ? [r[n] as number] : [])); return { n: held.length, sum: held.reduce((a, b) => a + b, 0) }; });
       return { group: k, value, first: sums[0]?.sum ?? 0, cells: [label, value.length.toLocaleString("en-US"), share(value.length, records.length), ...sums.flatMap((s) => [numberSaid(s.sum), ...(averages ? [s.n ? numberSaid(Math.round((s.sum / s.n) * 100) / 100) : ""] : [])])] };
-    }).sort((a, b) => b.first - a.first || b.value.length - a.value.length || a.cells[0]!.localeCompare(b.cells[0]!))
+    }).sort((a, b) => b.first - a.first || b.value.length - a.value.length || a.cells[0].localeCompare(b.cells[0]))
       .map(({ first: _f, ...row }): GroupRow => row);
   });
   return { columns, rows };

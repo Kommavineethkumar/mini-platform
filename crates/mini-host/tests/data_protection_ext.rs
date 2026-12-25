@@ -18,6 +18,9 @@ use std::time::Duration;
 /// Look inside, choose, restore and undo, with this file's harness.
 #[path = "support/restore_cases.rs"]
 mod restore_cases;
+/// What else a backup brings to a new computer: settings, pictures, skills, the list of apps, one workspace.
+#[path = "support/newpc_cases.rs"]
+mod newpc_cases;
 
 const CANARY: &str = "CANARY-5d1e88-never-in-logs-or-files";
 const VAULT_PW: &str = "VAULT-PASSWORD-b27c41-hunter2";
@@ -177,6 +180,9 @@ impl T {
     }
     async fn put(&self, p: &str, b: Value) -> (u16, Value) {
         call("PUT", format!("{}{p}", self.host().url()), &self.shell, Some(b)).await
+    }
+    async fn call_patch(&self, p: &str, b: Value) -> (u16, Value) {
+        call("PATCH", format!("{}{p}", self.host().url()), &self.shell, Some(b)).await
     }
     async fn status(&self) -> Value {
         let (s, v) = self.get("/api/v1/data-protection/status").await;

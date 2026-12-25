@@ -69,6 +69,28 @@ describe("the list", () => {
     expect(field().getAttribute("aria-activedescendant")).toBe(rows()[2]?.id);
   });
 
+  it("goes further than a row with End, Home, the page keys and Mod+Down, and not while an input method chooses text", async () => {
+    installed = MANY; noteHandler("share.text", must(FEW[2]).id);
+    await start();
+    const told = () => rows().findIndex((r) => r.id === field().getAttribute("aria-activedescendant"));
+    await press("End", { isComposing: true }); expect(told()).toBe(0);
+    await press("End"); expect(told()).toBe(5);
+    await press("PageDown"); expect(told(), "a page stops at the end").toBe(5);
+    await press("PageUp"); expect(told()).toBe(0);
+    await press("ArrowDown", { ctrlKey: true });
+    expect(rows()[told()]?.previousElementSibling?.className, "the first of the apps not used before").toBe("ic-sep");
+    await press("Home"); expect(told()).toBe(0);
+  });
+
+  it("letters typed on one of its buttons go to the field, and closing it gives the keyboard back", async () => {
+    await start();
+    must(button("Cancel")).focus();
+    await press("n");
+    expect(document.activeElement).toBe(field());
+    await press("Escape");
+    await vi.waitFor(() => expect(document.activeElement).toBe(outside));
+  });
+
   it("finds an app as the person types, and Return and a number pick from what is found", async () => {
     await start();
     expect(root.querySelector(".ic-find")?.classList.contains("quiet")).toBe(true);
@@ -198,11 +220,11 @@ describe("the person's own words", () => {
   it("go to a view the shell opens itself: no app is named as the sender, and one that would act at once is not offered", async () => {
     installed = [app("notes", "Notes"), app("teamboard", "Board", "action")];
     apps.value = [NOTES]; layout.value = { mode: 1, items: [] };
-    const done = sendOwn("the launcher", "share.text", { text: "buy milk" });
+    const done = sendOwn("the command bar", "share.text", { text: "buy milk" });
     await vi.waitFor(() => expect(document.activeElement).toBe(field()));
     expect(asked).toEqual([expect.not.stringContaining("from=")]);
     expect(names()).toEqual(["Notes"]);
-    expect(root.textContent).toContain("From the launcher");
+    expect(root.textContent).toContain("From the command bar");
     await press("Enter");
     expect(await done).toMatchObject({ ok: true, status: "opened" });
     expect(delivered).toEqual([]);

@@ -19,7 +19,7 @@ import type { ViewItem } from "../../state/layout";
 import { entries } from "../../state/sidebar";
 import { keyOf, type SbEntry } from "../../state/sidebarModel";
 import { toolbarStates } from "../../state/toolbar";
-import { handPages, pageTakers, pagesOfDrag, pointInView, TAKE_WORDS } from "../../state/pageTakers";
+import { carriedBy, handOver, pageTakers, pointInView, takesCarried, TAKE_WORDS } from "../../state/pageTakers";
 import { clearPicked, dropPicksOutside, pickedRows } from "../../state/makeStack";
 import { keepable, keepOnHome } from "../../state/homeKeptStore";
 import { sidebarCommand } from "./commands";
@@ -476,14 +476,14 @@ export function restoreRowFocus(key: string, btn: HTMLElement | null) {
 export interface ExternalPaneDrag { appId: string; viewId?: string; params?: unknown; title: string; x: number; y: number; entry?: SbEntry }
 /** What is being dragged over the workspace, and where the pointer is. */
 export const externalPaneDrag = signal<ExternalPaneDrag | null>(null);
-/** The slot key under the pointer: `stage`, `slot:<i>`, `insert:<i>`, `swap:<i>`, `dock` or `tear`; or `take:<i>` (`take:dock`), the pane whose app takes the dragged tabs as pages. */
+/** The slot key under the pointer: `stage`, `slot:<i>`, `insert:<i>`, `swap:<i>`, `dock` or `tear`; or `take:<i>` (`take:dock`), the pane whose app takes what is dragged. */
 export const externalPaneHover = signal<string | null>(null);
 /** The pane a drop just placed (it plays the attach animation once). */
 export const lastAttached = signal<string | null>(null);
 /** A pointer must travel this far before a press on an app icon becomes a drag. */
 export const PANE_DRAG_THRESHOLD = 7;
 const PANE_KEY = /^(?:(?:slot|insert|swap):\d{1,2}|stage|dock|tear)$/;
-/** Not a slot: the pane stays as it is and its app takes the page (state/pageTakers.ts). Only a row's drag has one. */
+/** Not a slot: the pane stays as it is and its app takes the page or the row (state/pageTakers.ts). Only a row's drag has one. */
 const TAKE_KEY = /^take:(?:\d{1,2}|dock)$/;
 const takeItem = (key: string | null): ViewItem | null => {
   if (!key || !TAKE_KEY.test(key)) return null;
@@ -647,11 +647,11 @@ function rowDrop(ev: DragEvent) {
   const drop = k && ev.clientX > sidebarRight() - 8 && slotUnder(ev.clientX, ev.clientY) === k;
   // Read before endDrag forgets what was dragged.
   const keep = drop && k === KEEP_KEY ? keepable(sbDragAll.peek()) : [];
-  const into = drop ? takeItem(k) : null, pages = into ? pagesOfDrag(tabDrag.peek(), sbDragAll.peek()) : [];
+  const into = drop ? takeItem(k) : null, carried = carriedBy(tabDrag.peek(), sbDragAll.peek());
   ev.preventDefault();
   endDrag();
   if (keep.length) keepOnHome(keep);
-  else if (into) void handPages(into, pages, { source: d.entry?.ownerInstance, at: pointInView(into.id, ev.clientX, ev.clientY) });
+  else if (into) { if (takesCarried(into.id, carried)) void handOver(into, carried, { source: d.entry?.ownerInstance, at: pointInView(into.id, ev.clientX, ev.clientY) }); }
   else if (drop) placeExternal(d, k);
 }
 function watchRowDrag(on: boolean) {

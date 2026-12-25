@@ -96,3 +96,10 @@
   .ink-wet, .creative-app .ink-ghost, .creative-app .ink-ghost[data-gone], .creative-app .ink-sketch-btn:hover .ink-glyph, .ink-hint { animation: none; }
   .creative-app .ink-nib { transition: none; }
 }
+/* The pens' dots are their colours, so they keep them; the chosen tool, colour and width, a fill and a shadow, take an outline. */
+@media (forced-colors: active) {
+  .ink-group { border: 1px solid ButtonText; }
+  .ink-swatch > i { forced-color-adjust: none; }
+  .ink-width > i { forced-color-adjust: none; background: ButtonText; }
+  :is(.ink-tool, .ink-swatch, .ink-width)[aria-pressed="true"] { outline: 2px solid Highlight; outline-offset: -2px; }
+}

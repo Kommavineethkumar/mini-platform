@@ -1,4 +1,4 @@
-// Look again (Labs) in the address bar (browse.html#look-again, BRW-01): a suggestion for a page whose kept reading holds changes the
+// Look again in the address bar (browse.html#look-again, BRW-01): a suggestion for a page whose kept reading holds changes the
 // person has not looked at yet wears "2 changes since Tue", and Enter or a click on it opens the page at the change (the diff
 // panel and the changed passages marked in the page, as Look again in place of Reload does). The pure part: the words, and which
 // rows may wear a chip. The runtime (the lookup, opening at the change) is src/lookAgainBar.ts; the row is ui/Omnibox.tsx.

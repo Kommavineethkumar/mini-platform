@@ -153,7 +153,7 @@ export function useSurface(
     // a note that is already linked keeps what it last agreed on with the object; only a new link starts over
     if (!surfaceOf(surfRef.current, surfaceWs, open.id)) surfSync.current.base.delete(open.id);
     if (sf.put({ scope: surfaceWs, item: open.id, where: NOTES_WHERE, params: { noteId: open.id } }, text, to)) {
-      announce(to === CANVAS_APP ? "Putting this note on a canvas. It stays one note: edit it in either place." : "Putting this note on a board. Pick its column on the Team board. It stays one note: edit it in any place.");
+      announce(to === CANVAS_APP ? "Putting this note on a canvas. It stays one note: edit it in either place." : "Putting this note on a board. Pick its column in Board. It stays one note: edit it in any place.");
     }
   };
   /** The person keeps one of the versions kept from two places (0 the one shown now); the others go. */

@@ -5,6 +5,7 @@ import type { WorkerCtx } from "@mini/sdk/worker";
 import { joinPath, requireLeafName } from "../policy";
 import { alreadyIn } from "../tidy";
 import { coded, isKept, TIDY_ID, TIDY_KEPT_MS, TIDY_PREFIX, why, type Kept, type TidyHost } from "../tidyActions";
+import { type FilesUndo, undoTidy } from "../undo";
 import { fold, inUse, standing, type Entry } from "./plan";
 
 /** Files one call moves at most. */
@@ -19,7 +20,8 @@ export interface TidyMoveInput {
   /** The tidy these belong to: give the same one again and one Undo takes all of it back. */
   id?: string;
 }
-export interface TidyMoved { id: string; path: string; moved: string[]; skipped: { name: string; reason: string }[]; made: string[]; untracked?: true }
+/** `undo` takes back every part of the tidy, not only this one. */
+export interface TidyMoved { id: string; path: string; moved: string[]; skipped: { name: string; reason: string }[]; made: string[]; untracked?: true; undo?: FilesUndo }
 
 interface Ways {
   look: (ctx: WorkerCtx, path: string) => Promise<Entry[]>;
@@ -92,5 +94,5 @@ export async function tidyMove(host: TidyHost, ways: Ways, input: TidyMoveInput,
   } catch { /* The first list stands. */ }
   const now = new Map(done.map((step) => [joinPath(path, step.name), joinPath(path, `${step.folder}/${step.name}`)]));
   const tracked = !done.length || await host.retrack(ctx, (at) => now.get(at) ?? at);
-  return { id, path, moved: done.map((step) => step.name), skipped, made, ...(tracked ? {} : { untracked: true }) };
+  return { id, path, moved: done.map((step) => step.name), skipped, made, ...(tracked ? {} : { untracked: true }), ...(done.length ? { undo: undoTidy(id, path, was.moves.length + done.length) } : {}) };
 }

@@ -1,4 +1,4 @@
-// A finished download into the person's work (Labs, `labsDownloads`): the live half. One press asks the host for a copy in the
+// A finished download into the person's work (`labsDownloads`): the live half. One press asks the host for a copy in the
 // workspace's folder and hands that copy to the app for it, with `open.file` or `show.file` (CONTRACT § 3.8). Nothing here runs
 // without a press, the download itself stays where it was saved, and a private download never gets this far. The rules and the words
 // are in core/keepDownload.ts.
@@ -7,7 +7,7 @@ import { projectHere } from "@mini/kit";
 import { downloadOpenData, type Download } from "./core/downloads";
 import { APP_NAME, appFor, canKeep, folderOf, folderWords, keepProblem, mimeFor, placeFor, readKeptPath, reasonOf, type Kept } from "./core/keepDownload";
 import { downloadsLandOn } from "./landing";
-import { downloads, noteKept, openDownloadInReader, quietToast, reviewedDownload } from "./live";
+import { downloads, dropKeepId, noteKept, openDownloadInReader, quietToast, reviewedDownload } from "./live";
 import { mini } from "./mini";
 import { wv } from "./webview";
 
@@ -81,7 +81,12 @@ export async function keepAndOpen(d: Download, folder?: string): Promise<void> {
     } catch (e) {
       // Mini was started again since: the copy made before is still the one to open, unless another folder was asked for.
       if (reasonOf(e) === "not_known" && before && folder === undefined) path = before.path;
-      else { say(row.id, keepProblem(e)); return; }
+      else {
+        // The same press would fail the same way each time, so the button goes and the reason is said once.
+        if (reasonOf(e) === "not_known") { say(row.id, ""); dropKeepId(row.id); quietToast(keepProblem(e), undefined, 8000); return; }
+        say(row.id, keepProblem(e));
+        return;
+      }
     }
     if (!path) { say(row.id, keepProblem(null)); return; }
     // The copy went where the press was. Opening it here would look for it in the wrong folder.

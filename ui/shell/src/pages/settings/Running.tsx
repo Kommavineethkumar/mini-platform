@@ -20,7 +20,13 @@ export function Running(props: { toast: PageProps["toast"] }) {
   useEffect(() => {
     // Not while the window is hidden; on show it asks at once if a period went by, so "next run" is honest again.
     const stop = visibleInterval(() => { setNow(Date.now()); void load.reload(); }, 5000);
-    const tap = (ev: { type: string }) => { if (ev.type === "settings.changed") void load.reload(); };
+    const tap = (ev: { type: string; keys?: unknown }) => {
+      if (ev.type !== "settings.changed") return;
+      const keys = Array.isArray(ev.keys) ? ev.keys : [];
+      if (!keys.length || keys.some((k) => typeof k === "string" && (k === "background" || k.startsWith("background.") || k.startsWith("schedule.") || k.startsWith("services.") || k.startsWith("running.")))) {
+        void load.reload();
+      }
+    };
     eventTaps.add(tap as never);
     return () => { stop(); eventTaps.delete(tap as never); };
   }, []);
@@ -55,7 +61,7 @@ export function Running(props: { toast: PageProps["toast"] }) {
       <SectionHead title="Background tasks" sub="Services and tasks that run in the background, and what they use." />
       {banner && <Banner tone="warn" role="status" attrs={{ "data-testid": "running-paused" }}
         action={<Button size="sm" disabled={act.busy} onClick={() => void resumeAll()}>Resume now</Button>}>{banner}</Banner>}
-      {list && !list.policy.allowThirdParty && <Banner tone="warn" role="status" attrs={{ "data-testid": "running-blocked" }}>Your organization does not allow services from outside Mini.</Banner>}
+      {list && !list.policy.allowThirdParty && <Banner tone="warn" role="status" attrs={{ "data-testid": "running-blocked" }}>Your organisation does not allow services from outside Mini.</Banner>}
       {/* With nothing in the list, the empty note below says so; the line above the table would only say it twice. */}
       <SettingGroup id="running-list" title="Services and tasks" sub={list?.items.length ? summaryLine(list) : undefined}>
         <Setting id="running-how" title="When they run" sub="While Mini is running. Apps from outside Mini stay off until you turn them on."

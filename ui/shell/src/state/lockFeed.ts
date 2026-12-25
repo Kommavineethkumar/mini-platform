@@ -6,6 +6,7 @@ import { lockedNow, widgetsWhenLocked } from "./audience";
 import { lockFeed, publishLockWidget, removeLockWidget } from "./lockWidgets";
 import { appById } from "./store";
 import { widgetStates, sidebarWidgets } from "./widgets";
+import { widgetsCovered } from "./widgetsCovered";
 import { instanceKey } from "./widgetsModel";
 
 /** Start mirroring on-screen widget data into the lock feed. Returns the stop function. */
@@ -14,7 +15,8 @@ export function startLockFeed(): () => void {
     if (lockedNow.value) return;
     const whenLocked = widgetsWhenLocked.value;
     const states = widgetStates.value;
-    const list = sidebarWidgets.value;
+    // Covered, they are not on the lock screen either.
+    const list = widgetsCovered.value ? [] : sidebarWidgets.value;
     const apps = appById.value;
     untracked(() => {
       const live = new Set<string>();

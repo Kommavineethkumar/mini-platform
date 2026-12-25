@@ -11,7 +11,7 @@ describe("what to focus on", () => {
     expect(planSuggestions(null, now, String)).toEqual([]);
   });
   it("leaves out what a new board came with, and says why each task is here", () => {
-    const board = { board: { columns: [{ id: "a", name: "To do" }, { id: "z", name: "Done" }] }, tasks: [{ id: "1", title: "Hand a task to the Agent", columnId: "a" }, { id: "2", title: "Mine", columnId: "a" }, { id: "3", title: "Over", columnId: "z" }] };
+    const board = { board: { columns: [{ id: "a", name: "To do" }, { id: "z", name: "Done" }] }, tasks: [{ id: "1", title: "Hand a task to the Agent", columnId: "a", starter: true }, { id: "2", title: "Mine", columnId: "a" }, { id: "3", title: "Over", columnId: "z" }] };
     expect(boardSuggestions(board, now, true).map((s) => [s.title, s.why])).toEqual([["Mine", "On your Board"]]);
     expect(boardSuggestions({}, now, true)).toEqual([]);
   });

@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-// Look again (Labs) on the History page (BRW-18): a row whose page holds changes not looked at yet wears the address bar's chip,
+// Look again on the History page (BRW-18): a row whose page holds changes not looked at yet wears the address bar's chip,
 // "2 changes since Tue", and a plain click opens it at the change in a new tab (the diff and the marks); Option-click opens it as
 // it is now. Nothing shows, and nothing is read, with the switch off or in a private tab; Agent visits, pages already looked at and
 // never-store sites wear nothing.

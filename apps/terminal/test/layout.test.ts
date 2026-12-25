@@ -47,7 +47,7 @@ describe("split panes", () => {
 });
 
 describe("tabs", () => {
-  const t = (key: string, ...ids: string[]): Tab => ({ key, name: "", layout: ids.slice(1).reduce((l, id, i) => split(l, ids[i]!, id, "row"), pane(ids[0]!)), focus: ids[0]! });
+  const t = (key: string, ...ids: string[]): Tab => ({ key, name: "", layout: ids.slice(1).reduce((l, id, i) => split(l, ids[i], id, "row"), pane(ids[0])), focus: ids[0] });
 
   it("reorders by drag", () => {
     const tabs = [t("1", "a"), t("2", "b"), t("3", "c")];
@@ -58,7 +58,7 @@ describe("tabs", () => {
   it("closing a pane moves focus; closing the last pane closes the tab", () => {
     const tabs = [t("1", "a", "b"), t("2", "c")];
     const after = closePane(tabs, "a");
-    expect(after[0]!.focus).toBe("b");
+    expect(after[0].focus).toBe("b");
     expect(closePane(after, "c").map((x) => x.key)).toEqual(["1"]);
     expect(tabOf(tabs, "b")?.key).toBe("1");
   });
@@ -66,7 +66,7 @@ describe("tabs", () => {
     const saved = [t("1", "a", "gone"), t("2", "gone2"), t("3", "a")];
     const next = reconcile(saved, ["a", "new"]);
     expect(next.map((x) => [x.key.length > 0, panes(x.layout)])).toEqual([[true, ["a"]], [true, ["new"]]]);
-    expect(next[0]!.focus).toBe("a");
+    expect(next[0].focus).toBe("a");
   });
   it("on restore, a pane whose session is gone stays where it was and is named as ended (it is not dropped)", () => {
     const saved = [t("1", "a", "gone"), t("2", "gone2"), t("3", "gone")];

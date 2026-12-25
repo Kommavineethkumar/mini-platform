@@ -32,11 +32,23 @@ const FEW = 25;
 /** A page with more words than this is a page, also when it speaks of errors or sign-ins. */
 const NOTICE = 150;
 const HUMAN = /just a moment|verify(ing)? (that )?you('| a)re (a )?human|are you a (robot|human)|checking (your|if the site)|unusual traffic|captcha|security check|pardon our interruption/i;
+/** The same said by a page in another language, where its wording is known: docs/design/watch-languages.md. */
+const HUMAN_ELSE = /kein roboter|dass sie ein mensch sind|sicherheitsüberprüfung|vous êtes (?:un )?humain|pas un robot|vérification de sécurité|no soy un robot|eres (?:un )?humano|(?:comprobación|verificación) de seguridad|non sono un robot|(?:sei|sia) (?:un essere )?uman[oa]|verifica di sicurezza|não sou um robô|(?:é|você é) humano|verificação de segurança|geen robot|een mens bent|beveiligingscontrole|रोबोट नहीं हूं|रोबोट नहीं हूँ|आप इंसान हैं|सुरक्षा जांच|আমি রোবট নই|நான் ரோபோ அல்ல|నేను రోబోట్ కాదు|मी रोबोट नाही|હું રોબોટ નથી|میں روبوٹ نہیں/iu;
+const REFUSED_ELSE = /zugriff (?:verweigert|nicht gestattet)|accès (?:refusé|interdit)|acceso denegado|accesso negato|acesso negado|toegang geweigerd|एक्सेस अस्वीकृत|पहुंच अस्वीकृत/iu;
+const SCRIPT_ELSE = /javascript (?:ist |est |está |è |is )?(?:deaktiviert|erforderlich|désactivé|requis|nécessaire|desactivado|deshabilitado|disabilitato|desativado|desabilitado|uitgeschakeld|vereist|सक्षम)|(?:aktivieren sie(?: bitte)?|activer|activez|activa|active|habilit[ae]r?|abilitare|abilita|attiva|ative|ativar|schakel) (?:le |el |o |il )?javascript|जावास्क्रिप्ट/iu;
+const GONE_ELSE = /existiert nicht|nicht mehr verfügbar|page non trouvée|n['’]existe (?:pas|plus)|no encontrad[ao]|no existe|non trovat[ao]|non esiste|não encontrad[ao]|não existe|niet gevonden|bestaat niet|(?:पेज|पृष्ठ) नहीं मिला|पान सापडले नाही|(?:পেজ|পৃষ্ঠা)(?:টি)? পাওয়া যায়নি|பக்கம் (?:கிடைக்கவில்லை|காணப்படவில்லை)|పేజీ (?:కనుగొనబడలేదు|దొరకలేదు)|પેજ મળ્યું નથી|ಪುಟ ಕಂಡುಬಂದಿಲ್ಲ|പേജ് കണ്ടെത്തിയില്ല|ਪੰਨਾ ਨਹੀਂ ਮਿਲਿਆ|صفحہ نہیں ملا/iu;
+const DOWN_ELSE = /vorübergehend nicht (?:verfügbar|erreichbar)|dienst nicht verfügbar|(?:site|page) en maintenance|service (?:temporairement )?indisponible|en mantenimiento|servicio (?:temporalmente )?no disponible|in manutenzione|servizio (?:temporaneamente )?non disponibile|em manutenção|serviço (?:temporariamente )?indisponível|tijdelijk niet (?:beschikbaar|bereikbaar)|रखरखाव (?:चल रहा|के लिए बंद)|सेवा उपलब्ध नहीं/iu;
 const REFUSED = /access (is |to this page (has been )?)?denied|request blocked|enable (javascript|cookies)/i;
 const SCRIPT_ONLY = /(enable|requires?|needs?|turn on|without) (your )?javascript|javascript (is )?(disabled|required|not enabled)/i;
 // What a page's own name says when a site answers "200, all well" to a page that is not there, or while it is being worked on.
 const GONE = /\b(404|410)\b|\b(page|item|listing|product|article|content) (was |is |could )?(not|no longer|cannot|can't) (be )?(found|available|exist)|\bnot found\b|\bno longer (exists|available)\b|nicht gefunden|introuvable|no encontrada|non trovata|não encontrada/i;
 const DOWN = /\b50[0234]\b|\b(down for|under|scheduled) maintenance\b|\btemporarily unavailable\b|\bservice unavailable\b|\bbad gateway\b|\binternal server error\b|wartungsarbeiten/i;
+
+/** A line that is only there until the page is: "Loading…", "Please wait". The whole line, whatever dots, bars or per cents stand around it. Two of the words mean something else without their dots (a shop, a download). */
+const LOADING = /^[\s\p{P}\p{S}\d]*(?:(?:still |now )?loading(?: (?:page|content|data|results|your \p{L}+))?|please wait|one moment(?: please)?|hang on|wird geladen|l[äa]dt|(?:einen )?moment bitte|bitte warten|chargement(?: en cours)?|veuillez patienter|cargando|(?:por favor,? )?espere(?: por favor)?|caricamento(?: in corso)?|attendere(?: prego)?|carregando|a carregar|(?:por favor,? )?aguarde|laden(?=\s*(?:…|\.\.))|(?:even geduld|een ogenblik)(?: a\.?u\.?b| alstublieft)?|लोड हो रहा है|(?:कृपया )?प्रतीक्षा करें|(?:कृपया )?रुकें|ஏற்றுகிறது|ஏற்றப்படுகிறது|(?:தயவுசெய்து )?காத்திருக்கவும்|లోడ్ అవుతోంది|লোড হচ্ছে|लोड होत आहे|読み込み中(?:です)?|ロード中|(?:正在)?加载中?|(?:正在)?載入中?|로딩 ?중|불러오는 중(?:입니다)?|(?:идёт |идет )загрузка|загрузка(?=\s*(?:…|\.\.))|подождите)[\s\p{P}\p{S}\d]*$/iu;
+/** Whether a page may have more to show in a moment: a line of it says so, or it holds next to nothing. Of a page watched for one part (`whole` false), little may be all there is. */
+export const mayFill = (r: Reading, url: string, whole: boolean): boolean => saysLoading(r.lines) || (whole ? wordsOn(r.lines, FEW) < FEW : readingProblem(r, url) === "empty");
+const saysLoading = (lines: readonly string[]): boolean => lines.some((l) => l.length < 80 && LOADING.test(l.normalize("NFC")));
 
 interface At { host: string; path: string; front: boolean }
 const at = (url: string): At | null => {
@@ -68,15 +80,15 @@ export function readingProblem(r: Reading, asked = r.url, before?: Memory): Prob
   // Only an address that used to stay where it was can move. "Latest post" leads to another page every time, and that is news.
   const was = before?.url ? at(before.url) : null, stayed = !!was && was.host === from?.host && was.path === from.path;
   if (went && kept !== undefined && kept < 0.5 && stayed) return "moved";
-  const words = wordsOn(r.lines, 400), all = `${r.title}\n${r.lines.slice(0, 40).join("\n")}`;
+  const words = wordsOn(r.lines, 400), title = r.title.normalize("NFC"), all = `${title}\n${r.lines.slice(0, 40).join("\n")}`.normalize("NFC");
   if (r.password && (words < NOTICE || looksSignedIn(r.url))) return "sign_in";
-  if (words < 120 && (HUMAN.test(all) || (r.check === "box" && (words < FEW || (kept !== undefined && kept < 0.3))))) return "human_check";
-  if (words < 120 && REFUSED.test(all) && !SCRIPT_ONLY.test(all)) return "refused";
+  if (words < 120 && (HUMAN.test(all) || HUMAN_ELSE.test(all) || (r.check === "box" && (words < FEW || (kept !== undefined && kept < 0.3))))) return "human_check";
+  if (words < 120 && (REFUSED.test(all) || REFUSED_ELSE.test(all)) && !SCRIPT_ONLY.test(all) && !SCRIPT_ELSE.test(all)) return "refused";
   if (words < NOTICE) {
-    if (GONE.test(r.title)) return "gone";
-    if (DOWN.test(r.title)) return "site_error";
+    if (GONE.test(r.title) || GONE_ELSE.test(title)) return "gone";
+    if (DOWN.test(r.title) || DOWN_ELSE.test(title)) return "site_error";
   }
-  if (words === 0 || (words < FEW && (SCRIPT_ONLY.test(`${all}\n${r.extra.join("\n")}`) || r.via === "fetch"))) return "empty";
+  if (words === 0 || (words < FEW && (SCRIPT_ONLY.test(`${all}\n${r.extra.join("\n")}`) || SCRIPT_ELSE.test(`${all}\n${r.extra.join("\n")}`) || r.via === "fetch" || saysLoading(r.lines)))) return "empty";
   return null;
 }
 
@@ -86,13 +98,16 @@ export function readingProblem(r: Reading, asked = r.url, before?: Memory): Prob
  */
 export const worthOpening = (p: ProblemCode): boolean => p === "empty" || p === "refused" || p === "sign_in";
 
-/** Far less on the page than last time: half loaded, a notice in its place, or truly emptied. A second look decides. */
+/**
+ * Far less on the page than last time: half loaded, a notice in its place, or truly emptied. A second look decides. Also when it was read
+ * in another way than last time: what is kept of it now is what the next look is held against.
+ */
 export function muchLess(before: Memory | undefined, now: Reading): boolean {
-  if (!before || before.via !== now.via) return false;
+  if (!before) return false;
   const was = sizeOf(before.lines);
-  return was >= 600 && sizeOf(now.lines) < was * 0.25;
+  return was >= 300 && sizeOf(now.lines) < was * 0.25;
 }
 
-const LASTING: ReadonlySet<ProblemCode> = new Set<ProblemCode>(["gone", "moved", "sign_in", "human_check", "refused", "unsafe", "too_large", "not_a_page", "part_gone", "not_public", "blocked", "not_allowed", "no_model"]);
+const LASTING: ReadonlySet<ProblemCode> = new Set<ProblemCode>(["gone", "moved", "sign_in", "human_check", "refused", "unsafe", "too_large", "not_a_page", "part_gone", "table_gone", "not_public", "never_kept", "blocked", "not_allowed", "no_model"]);
 /** Problems that stay until the person does something. The others pass by themselves, or don't. */
 export const lasting = (p: ProblemCode): boolean => LASTING.has(p);

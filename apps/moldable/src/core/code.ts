@@ -153,8 +153,8 @@ function outlineMarkdown(lines: string[]): Sym[] {
   let fenced = false;
   lines.forEach((l, i) => {
     if (/^\s*(```|~~~)/.test(l)) fenced = !fenced;
-    const m = !fenced && /^#{1,6}\s+(.*?)(?:\s+#+)?\s*$/.exec(l);
-    if (m && m[1]) syms.push({ name: m[1], kind: "heading", line: i + 1, exported: false });
+    const m = fenced ? null : /^#{1,6}\s+(.*?)(?:\s+#+)?\s*$/.exec(l);
+    if (m?.[1]) syms.push({ name: m[1], kind: "heading", line: i + 1, exported: false });
   });
   return syms;
 }

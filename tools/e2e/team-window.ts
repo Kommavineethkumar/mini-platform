@@ -8,7 +8,8 @@ const MIN = 60_000;
 
 /** The team, its notes, and what Mini itself shares about them (`core/people`, `core/items`, `core/shelf`). */
 /** `as`: what the person whose window it is may do here; a member when left out. */
-export async function teamWindow({ apps = [NOTES], empty = false, as }: { apps?: string[]; empty?: boolean; as?: "admin" | "viewer" | "guest" } = {}) {
+export type TeamWindowAs = "org-admin" | "admin" | "viewer" | "guest";
+export async function teamWindow({ apps = [NOTES], empty = false, as }: { apps?: string[]; empty?: boolean; as?: TeamWindowAs } = {}) {
   const t = await team({ people: [{ name: "Asha", window: true, ...(as ? { role: as } : {}) }, "Ben", "Priya"], apps });
   const asha = t.of("Asha"), ben = t.of("Ben"), priya = t.of("Priya");
   type Person = typeof asha;
@@ -57,4 +58,17 @@ export async function teamWindow({ apps = [NOTES], empty = false, as }: { apps?:
   }
   const end = async () => { clearInterval(beating); await t.end(); };
   return { t, asha, ben, priya, ws, has, discuss, keep, write, end };
+}
+
+/** The same window before anybody else has come: the first hour of a team, for the person who starts it. */
+export async function firstWindow({ apps = [NOTES], as = "org-admin" }: { apps?: string[]; as?: TeamWindowAs } = {}) {
+  const t = await team({ people: [{ name: "Asha", window: true, role: as }], apps });
+  const asha = t.of("Asha");
+  await asha.call("PUT", "/settings", { onboarding: { done: true } });
+  // Whoever set the Portal up is in its first workspace too, and an organisation's admin may leave them out of it.
+  if (as === "org-admin") {
+    const members = `/portal/${asha.account}/workspaces/${encodeURIComponent(t.workspace)}/members`;
+    for (const m of (await asha.call("GET", members)).members) if (m.userId !== asha.id) await asha.call("DELETE", `${members}/${encodeURIComponent(m.userId)}?from=${encodeURIComponent(m.role)}`);
+  }
+  return { t, asha, end: t.end };
 }

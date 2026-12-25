@@ -111,8 +111,8 @@ describe("the draw loop while drawing", () => {
   const later = (ms: number) => { clock += ms; flush(); };
   let api: ReturnType<typeof useDrawLoop>;
   function Probe() { api = useDrawLoop(host); return null; }
-  const texts = (i: number) => drawn[i]!.calls.filter((c) => c.op === "fillText").map((c) => c.args[0]);
-  const lastPaint = () => drawn[drawn.length - 1]!;
+  const texts = (i: number) => drawn[i].calls.filter((c) => c.op === "fillText").map((c) => c.args[0]);
+  const lastPaint = () => drawn[drawn.length - 1];
   /** How far down the draft outline reaches, as the last paint traced it (after its dashes are set). */
   const draftBottom = () => {
     const calls = lastPaint().calls, from = calls.findIndex((c) => c.op === "setLineDash"), upto = calls.findIndex((c, i) => i > from && c.op === "stroke");
@@ -175,7 +175,7 @@ describe("the draw loop while drawing", () => {
   });
 
   it("draws the size above the point when a finger draws, and beside it for a mouse", () => {
-    const pill = (i: number) => drawn[i]!.calls.find((c) => c.op === "fillText")!.args[2] as number;
+    const pill = (i: number) => drawn[i].calls.find((c) => c.op === "fillText")!.args[2] as number;
     setFinger(host.mode, true);
     set({ kind: "drawing", shape: "rect", from, to: { x: 250, y: 130 } });
     expect(pill(0)).toBeLessThan(130);

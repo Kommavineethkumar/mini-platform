@@ -191,7 +191,7 @@ export function portalFailure(e: PortalError, o: PortalFailureOptions = {}): Por
     case "session": return {
       ...base, title: "Your portal sign-in ended",
       happened: "Your sign-in to this portal has ended, so Mini could not load this.",
-      todo: "Sign in again in Settings, under Accounts.",
+      todo: "Sign in again in Settings › Accounts.",
       action: "accounts",
     };
     case "forbidden": return {

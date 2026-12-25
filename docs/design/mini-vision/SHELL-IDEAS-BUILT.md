@@ -2399,6 +2399,7 @@ Same switch (`labs.baton`), still off by default; the Agent may do nothing new, 
   frame/sidebar/rooms.drift.ui.test.ts, state/labs.ui.test.ts.
 
 ## The extension-shaped hole (`browse.html#extensions`, v1 only; PRODUCT.md BRW-19: "no extension engine in v1, but ship the designed v1 answer")
+- Retired on 2026-12-24 (the owner's choice): the dashed piece, its panel and the switch `labsExtHole` are gone. The Extensions page keeps the list.
 - Switch: Browser app setting `labsExtHole` (Settings › Labs › The extension-shaped hole), off by default. It lives entirely in the
   Browser; no host change, no new capability. Mini still runs no extension code: nothing is installed, loaded or run, and v2 (an
   extension as a guest under the four-cell card) is not built.

@@ -67,9 +67,9 @@ describe("sentences", () => {
   it("a gesture is made on a touchpad on Windows, on a trackpad on a Mac", () => {
     on("windows");
     expect([...SWIPES, ...PRESSES].map((g) => g.sub).join(" ")).not.toContain("trackpad");
-    expect(SWIPES[0]!.sub).toBe("Two fingers on a touchpad, one on a touch screen.");
+    expect(SWIPES[0].sub).toBe("Two fingers on a touchpad, one on a touch screen.");
     on("mac");
-    expect(SWIPES[0]!.sub).toBe("Two fingers on a trackpad, one on a touch screen.");
+    expect(SWIPES[0].sub).toBe("Two fingers on a trackpad, one on a touch screen.");
   });
   it("why Alt alone cannot start an action: Windows opens menus with it, a Mac types with it", () => {
     const why = (os: "windows" | "mac") => checkChord("Alt+J", "closeView", "key", {}, { os, hyper: true });

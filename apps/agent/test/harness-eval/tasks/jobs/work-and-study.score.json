@@ -1,0 +1,8 @@
+{
+  "tasks": {
+    "hours that do not agree with the agreed rates": { "passed": true, "modelCalls": 5, "toolCalls": 6, "usd": 0.0415 },
+    "the same request, sent twice": { "passed": true, "modelCalls": 6, "toolCalls": 8, "usd": 0.057 },
+    "the first choice stays down, so the second is used": { "passed": true, "modelCalls": 10, "toolCalls": 9, "usd": 0.0678 },
+    "letters, turned into tasks": { "passed": true, "modelCalls": 5, "toolCalls": 7, "usd": 0.0519 }
+  }
+}

@@ -1,0 +1,39 @@
+/* Team rules (frame/RulesDialog.tsx): the rules and what they did, as the same card, and the form. */
+.rules-wait, .rules-box { display: flex; flex-direction: column; gap: var(--sp-3); }
+.rules-box > .mini-seg { align-self: flex-start; }
+.rules-list { display: flex; flex-direction: column; gap: var(--sp-2); margin: 0; padding: 0; list-style: none; }
+.rules-one { display: flex; flex-direction: column; gap: var(--sp-1); padding: var(--sp-3) var(--sp-35); border-radius: var(--r-md); background: var(--wash); overflow-wrap: anywhere; }
+.rules-one h3 { flex: 1; min-width: 0; margin: 0; font-size: var(--fs-body); font-weight: var(--fw-medium); line-height: 1.45; }
+.rules-one h3:focus { outline: none; }
+.rules-one h3:focus-visible { outline: var(--bw-strong) solid var(--focus-ring); outline-offset: var(--sp-05); border-radius: var(--r-sm); }
+.rules-one[data-off] h3 { color: var(--muted); }
+.rules-one p { margin: 0; color: var(--muted); font-size: var(--fs-sm); line-height: var(--lh); }
+.rules-one .rules-gone { color: var(--warn-ink); }
+.rules-words { display: flex; align-items: flex-start; gap: var(--sp-4); }
+.rules-words .mini-switch, .rules-state { flex: none; }
+.rules-state { color: var(--muted); font-size: var(--fs-sm); line-height: var(--lh); }
+.rules-acts { display: flex; margin-inline-start: calc(var(--sp-2) * -1); }
+.rules-item { max-width: 100%; margin-inline-start: calc(var(--sp-2) * -1); text-align: start; white-space: normal; }
+.rules-steps { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; font-size: var(--fs-sm); line-height: var(--lh); color: var(--ink2); }
+.rules-steps [data-not] { color: var(--warn-ink); }
+.rules-one[data-off] .rules-steps { color: var(--muted); }
+.rules-none > p { margin: 0 0 var(--sp-2); color: var(--muted); font-size: var(--fs-body); line-height: var(--lh); }
+.rules-ideas { margin: 0 calc(var(--sp-2) * -1); padding: 0; list-style: none; }
+.rules-take { display: flex; flex-direction: column; gap: var(--sp-3); margin: 0; padding: 0; list-style: none; }
+
+.rules-form, .rules-when, .rules-then { display: flex; flex-direction: column; min-width: 0; }
+.rules-form { gap: var(--sp-5); }
+.rules-when, .rules-then { gap: var(--sp-2); margin: 0; padding: 0; border: 0; }
+.rules-form legend { padding: 0 0 var(--sp-2); font-size: var(--fs-body); font-weight: var(--fw-semibold); }
+.rules-then ol { display: flex; flex-direction: column; gap: var(--sp-3); margin: 0; padding: 0; list-style: none; }
+.rules-then li { display: flex; flex-direction: column; gap: var(--sp-2); }
+.rules-then .idisc-answers { gap: var(--sp-15); }
+.rules-then li + li { padding-block-start: var(--sp-3); border-block-start: var(--bw) solid var(--hair); }
+.rules-kind { display: flex; align-items: center; gap: var(--sp-2); }
+.rules-kind > :first-child { flex: 1; min-width: 0; }
+.rules-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-3); }
+.rules-says { margin: var(--sp-5) 0 var(--sp-2); padding: var(--sp-3) var(--sp-35); border-radius: var(--r-md); background: var(--wash); font-size: var(--fs-body); line-height: var(--lh); overflow-wrap: anywhere; }
+.rules-hint { margin: 0; color: var(--muted); font-size: var(--fs-sm); line-height: var(--lh); }
+.rules-out { align-self: flex-start; margin-inline-start: calc(var(--sp-2) * -1); }
+@media (max-width: 480px) { .rules-pair { grid-template-columns: minmax(0, 1fr); } }
+@media (forced-colors: active) { .rules-one, .rules-says { border: var(--bw) solid CanvasText; } }

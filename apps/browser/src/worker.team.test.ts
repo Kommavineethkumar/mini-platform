@@ -5,6 +5,7 @@ import { checkWidgetData } from "@mini/sdk";
 import { checkManifest } from "@mini/sdk/vite";
 import { redactWidgetOutput } from "@mini/types/redaction";
 import manifest from "../manifest.json";
+import type { TeamAnswer } from "./core/teamAnswer";
 import { keepMe } from "./teamCopy";
 import worker from "./worker";
 
@@ -24,7 +25,7 @@ function device() {
     if (op === "getPrefix") return { entries: [...kv].filter(([k]) => k.startsWith(args.prefix as string)).map(([key, value]) => ({ key, value })) };
     throw new Error(op);
   });
-  return { kv, hold, cap, widget: (over: object = {}) => worker["browser.widget.team.v1"](undefined, { cap, context, ...over } as never), ask: (over: object = {}) => worker["browser.team.pages.v1"](undefined, { cap, context, ...over } as never) };
+  return { kv, hold, cap, widget: (over: object = {}) => worker["browser.widget.team.v1"](undefined, { cap, context, ...over } as never), ask: (over: object = {}) => worker["browser.team.pages.v1"](undefined, { cap, context, ...over } as never) as Promise<TeamAnswer> };
 }
 const page = (url: string, title: string, by: object, more: object = {}) => ({ v: 1, url, title, at, by, ...more });
 
@@ -116,7 +117,7 @@ describe("the Team pages widget", () => {
 
   it("holds six rows of any length, and says so when all is read, nobody shared, or there is no list here", async () => {
     const d = device();
-    expect(shown(await d.widget({ context: { workspace: "local" } })).empty.text).toContain("personal workspace");
+    expect(shown(await d.widget({ context: { workspace: "local" } })).empty.text).toBe("Pages a team shares show up here, in a team’s workspace.");
     expect(shown(await d.widget()).empty.text).toBe("Open the Browser here once to see what the team shares.");
     await keepMe(d.cap, scope, asha.id, "Harbour", NOW);
     expect(shown(await d.widget()).empty.text).toBe("Nobody in Harbour has shared a page yet.");

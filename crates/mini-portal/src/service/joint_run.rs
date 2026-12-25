@@ -152,7 +152,7 @@ pub fn propose(tx: &mut Tx<'_>, user: &User, org_key: &str, body: Value) -> Mini
         (&input.sponsor_workspace_id, "sponsoring workspace"),
     ] {
         if !tx.workspace_by_id(id)?.is_some_and(|w| w.org_id == org.id) {
-            return Err(MiniError::invalid(format!("The {what} is not a workspace of this organization.")));
+            return Err(MiniError::invalid(format!("The {what} is not a workspace of this organisation.")));
         }
     }
     if !acts_for(tx, user, &input.work_order.requesting_workspace_id)? {

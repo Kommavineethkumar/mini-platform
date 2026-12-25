@@ -223,7 +223,7 @@ function candidates(v: LifeView, _reason: DiscardReason, recent = 0): Tab[] {
     }
   } else {
     for (let i = 0; i < src.length; i++) {
-      const t = src[i]!;
+      const t = src[i];
       if (t.id === activeId || t.sleeping || t.snoozedUntil || t.agent || !v.hasPage(t.id) || kept.has(t.id)) continue;
       if (!v.audible.has(t.id) && !v.protect(t)) out.push(t);
     }
@@ -245,7 +245,7 @@ function excess(v: LifeView, max: number, limit = Infinity): number {
     return Math.max(0, open - max);
   }
   for (let i = 0; i < src.length; i++) {
-    const t = src[i]!;
+    const t = src[i];
     if (!t.sleeping && v.hasPage(t.id) && ++open >= stop) return limit;
   }
   return Math.max(0, open - max);
@@ -269,7 +269,7 @@ export function overBudget(v: LifeView, max: number, alternates = false, recent 
     }
   } else {
     for (let i = 0; i < src.length; i++) {
-      const t = src[i]!;
+      const t = src[i];
       if (t.sleeping || !v.hasPage(t.id)) continue;
       open++;
       if (t.id === activeId || t.snoozedUntil || t.agent || kept.has(t.id)) continue;
@@ -279,16 +279,16 @@ export function overBudget(v: LifeView, max: number, alternates = false, recent 
   const count = open - max;
   if (count <= 0 || list.length === 0) return [];
   if (!alternates && count === 1) {
-    let oldest = list[0]!;
+    let oldest = list[0];
     for (let i = 1; i < list.length; i++) {
-      if (list[i]!.lastActive < oldest.lastActive) oldest = list[i]!;
+      if (list[i].lastActive < oldest.lastActive) oldest = list[i];
     }
     return [oldest.id];
   }
   if (list.length > 1) list.sort((a, b) => a.lastActive - b.lastActive);
   const n = alternates ? list.length : Math.min(count, list.length);
   const out = new Array<string>(n);
-  for (let i = 0; i < n; i++) out[i] = list[i]!.id;
+  for (let i = 0; i < n; i++) out[i] = list[i].id;
   return out;
 }
 
@@ -300,7 +300,7 @@ export function forPressure(v: LifeView, level: PressureLevel, now = Date.now(),
   const list = cutoff === Infinity ? all : all.filter((t) => t.lastActive <= cutoff);
   const n = level === "warning" ? Math.ceil(list.length / 2) : list.length;
   const out = new Array<string>(n);
-  for (let i = 0; i < n; i++) out[i] = list[i]!.id;
+  for (let i = 0; i < n; i++) out[i] = list[i].id;
   return out;
 }
 
@@ -324,7 +324,7 @@ export function idleToDiscard(v: LifeView, now: number, minutes: number, visible
     return out;
   }
   for (let i = 0; i < src.length; i++) {
-    const t = src[i]!;
+    const t = src[i];
     if (t.id === activeId || t.sleeping || t.snoozedUntil || t.agent || kept.has(t.id)) continue;
     if (idleFor(t.lastActive) < limit || !v.hasPage(t.id)) continue;
     if (!v.audible.has(t.id) && !v.protect(t)) out.push(t.id);

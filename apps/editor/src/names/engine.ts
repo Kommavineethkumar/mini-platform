@@ -184,7 +184,7 @@ export function makeEngine(host: EngineHost) {
 
   return {
     index, define, uses, mentions, broughtIn, lookAt, folder, glance: (spot: Spot): Promise<Answer> => glance.at(spot),
-    async find(query: string, from: string): Promise<Found[]> { takeOpen(); return findNames(index, query, from); },
+    async find(query: string, from: string, holds?: (path: string) => boolean): Promise<Found[]> { takeOpen(); return findNames(index, query, from, undefined, holds); },
     /** Begin to read the folder, for a list that shows what there is so far. */
     begin: (from: string): Promise<void> => ready(from),
     async placeOf(f: Pick<Found, "path" | "from" | "name">): Promise<Place | null> {

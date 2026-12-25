@@ -335,7 +335,7 @@ export function TopBand() {
   // controls; among others each pane names itself, so the band only says what nothing else on screen does: the
   // workspace when the sidebar is not showing it, or the product while nothing is open.
   const solo = soloPane.value;
-  const workspace = sidebarMode.value === "full" ? "" : activeLabel.value.workspace;
+  const workspace = sidebarMode.value === "full" ? "" : [activeLabel.value.project, activeLabel.value.workspace].filter(Boolean).join(" · ");
   const title = focused.value ? workspace : "Mini";
   const sub = focused.value ? "" : workspace;
   const mode = Math.min(layout.value.mode, maxPanes.value);

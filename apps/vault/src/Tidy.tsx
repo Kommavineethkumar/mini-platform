@@ -46,7 +46,7 @@ function Compare({ row, onBack, onDelete, openSettings }: { row: TidyRow; onBack
     </ul>
     <div class="form-actions">
       <Button kind="ghost" class="tidy-back" onClick={onBack}>Back to the list</Button>
-      <Button onClick={openSettings}>Open Settings, Vault</Button>
+      <Button onClick={openSettings}>Open Vault settings</Button>
     </div>
   </div>;
 }

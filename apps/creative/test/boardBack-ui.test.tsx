@@ -57,9 +57,11 @@ function fakeCanvas(answer: unknown, features = ["boards", "board"]) {
 function fakeRoom() {
   const values = new Map<string, unknown>(ENTRIES.map((e) => [e.id, e.value]));
   const batches: unknown[] = [];
+  const apply = (ops: { op: string; id: string; value?: unknown }[]) => { for (const o of ops) if (o.op === "del") values.delete(o.id); else values.set(o.id, o.value); };
   return {
     batches, values,
-    room: { readOnly: false, status: "live", get: (id: string) => values.get(id), batch: vi.fn(async (ops: unknown[]) => { batches.push(ops); }) } as unknown as Room<Item>,
+    room: { readOnly: false, status: "live", get: (id: string) => (values.has(id) ? { id, value: values.get(id) } : undefined), entries: () => [...values].map(([id, value]) => ({ id, value })),
+      batch: vi.fn(async (ops: Parameters<typeof apply>[0]) => { batches.push(ops); apply(ops); }) } as unknown as Room<Item>,
   };
 }
 
@@ -113,6 +115,39 @@ describe("The board comes back", () => {
     expect(await removed.restore()).toBe(true);
     expect((r.batches[1] as { op: string }[]).map((o) => o.op)).toEqual(["del", "set"]);
     expect(readBoardBack(fx.kv.get(BOARD_BACK_KEY)).get("s1")?.aside).toEqual(["n4"]);
+  });
+
+  it("Undo leaves what a teammate did with those cards since, and says so", async () => {
+    fakeCanvas({ ok: true, notes: NOTES });
+    const onKept = vi.fn();
+    const r = await show({ onKept });
+    await press(button("Bring them in"));
+    await press(button("Bring in 3"));
+    const idOf = (text: string) => [...r.values].find(([, v]) => (v as { text?: string }).text === text)?.[0] ?? "";
+    const shop = idOf("Ask the shop"), schools = idOf("Partner with schools");
+    // Amy votes on one new card, and rewords the card that moved.
+    r.values.set("v1", { t: "vote", card: shop, by: { id: "amy", name: "Amy" }, at: 50 });
+    r.values.set("c2", { ...(r.values.get("c2") as object), text: "Pricing page for teams" });
+    const [, removed] = r.offerUndo.mock.calls[0] as [unknown, { restore: () => Promise<boolean> }];
+    expect(await removed.restore()).toBe(true);
+    expect(r.values.get(shop)).toMatchObject({ text: "Ask the shop" });
+    expect(r.values.has("v1")).toBe(true);
+    expect(r.values.has(schools)).toBe(false);
+    expect(r.values.get("c2")).toMatchObject({ text: "Pricing page for teams", lane: "ideas" });
+    expect(onKept).toHaveBeenCalledWith(1);
+  });
+
+  it("Undo leaves a card where a teammate moved it since", async () => {
+    fakeCanvas({ ok: true, notes: NOTES.slice(0, 2) });
+    const onKept = vi.fn();
+    const r = await show({ onKept });
+    await press(button("Bring them in"));
+    await press(button("Bring in 1"));
+    r.values.set("c2", { ...(r.values.get("c2") as object), lane: "decided" });
+    const [, removed] = r.offerUndo.mock.calls[0] as [unknown, { restore: () => Promise<boolean> }];
+    expect(await removed.restore()).toBe(false);
+    expect(r.values.get("c2")).toMatchObject({ lane: "decided" });
+    expect(onKept).toHaveBeenCalledWith(1);
   });
 
   it("Not now closes the sheet and changes nothing", async () => {

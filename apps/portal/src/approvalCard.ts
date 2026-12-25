@@ -62,7 +62,7 @@ export function decidedWords(r: AgentRequest): string {
 function taskOffer(card: Record<string, unknown>): { label: string } | undefined {
   if (text(card.blocked)) return undefined;
   const flags = Array.isArray(card.flags) ? card.flags : [];
-  if (flags.some((f) => f === "injection" || f === "stained")) return undefined;
+  if (flags.some((f) => f === "injection" || f === "stained" || f === "private")) return undefined;
   const offers = Array.isArray(card.offers) ? card.offers : [];
   const o = offers.find((x) => isRecord(x) && x.id === "task");
   if (!isRecord(o)) return undefined;

@@ -401,7 +401,7 @@ async fn org_policy_is_cached_enforced_in_the_org_and_team_skills_are_listed() {
     let (_, r) = t.cap(&agent, "actions.invoke", "invoke", json!({"action": "shop.visit.v1", "input": {"url": "https://ok.example"}, "task": "run_1"})).await;
     assert!(pending(&r) || r["status"] == "denied", "full mode is not allowed by the org: {r}");
     assert_eq!(r["status"], "denied", "highRisk blocked rule wins: {r}");
-    assert!(r["error"]["message"].as_str().unwrap_or_default().contains("organization"), "{r}");
+    assert!(r["error"]["message"].as_str().unwrap_or_default().contains("organisation"), "{r}");
     // the person is not limited by agent policy
     let (st, r) = t.sh("POST", "/api/v1/actions/invoke", Some(json!({"action": "shop.visit.v1", "input": {"url": "https://ok.example"}}))).await;
     assert_eq!(st, 200, "{r}");
@@ -828,16 +828,22 @@ async fn mcp_server_that_adds_a_tool_shows_it_without_a_restart() {
     assert!(!listed(&acts), "not there yet: {acts}");
     let (_, r) = t.sh("POST", "/api/v1/actions/invoke", Some(json!({"action": "mcp.fake.grow", "input": {}}))).await;
     assert_eq!(r["status"], "ok", "{r}");
-    let mut seen = false;
+    let mut later = Value::Null;
     for _ in 0..50 {
-        let (_, acts) = t.sh("GET", "/api/v1/actions", None).await;
-        if listed(&acts) {
-            seen = true;
+        let (_, l) = t.sh("GET", "/api/v1/mcp/servers", None).await;
+        if let Some(x) = l["servers"][0]["tools"].as_array().and_then(|a| a.iter().find(|x| x["name"] == "later")) {
+            later = x.clone();
             break;
         }
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
-    assert!(seen, "the new tool is listed after the server said its tools changed");
+    assert_eq!(later["change"], "new", "seen after the server said its tools changed, and it waits for the person: {later}");
+    let (_, acts) = t.sh("GET", "/api/v1/actions", None).await;
+    assert!(!listed(&acts), "not offered to anyone before that");
+    let (st, s) = t.sh("POST", "/api/v1/mcp/servers/fake/tools", Some(json!({"agree": {"later": later["fp"]}}))).await;
+    assert_eq!((st, s["agreed"].as_u64()), (200, Some(1)), "{s}");
+    let (_, acts) = t.sh("GET", "/api/v1/actions", None).await;
+    assert!(listed(&acts), "listed without a restart once the person agreed");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

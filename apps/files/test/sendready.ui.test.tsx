@@ -137,7 +137,8 @@ it("adds nothing and reads nothing while the switch is off, and the sheet goes w
   expect(menuItem("Get ready to send…")).toBeNull();
   await act(() => { document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
   await settle();
-  expect(studio.reads).toEqual([]);
+  // Once, to show the picture the menu is on.
+  expect(studio.reads.map((path) => path.split("/").at(-1))).toEqual(["Bike.jpg"]);
   await flip(true);
   await openAll();
   expect(sheet()).not.toBeNull();

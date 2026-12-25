@@ -29,6 +29,7 @@ import {
   sidebarSheet, toasts, windowAttended,
 } from "./store";
 import type { WidgetData } from "@mini/types";
+import { NEXT, type NextReady } from "./nextStepsModel";
 import { usageInfo } from "./usage";
 import { WIDGET_SETS } from "./widgetSets";
 import { ticks } from "./widgetsFind";
@@ -72,6 +73,13 @@ export function momentKnown(id: MomentId): void {
 }
 
 let track: Track = EMPTY_TRACK;
+/** What the person just finished and what it can lead to (frame/nextSteps.ts), until it has shown or is no longer so. */
+let next: NextReady | null = null;
+export const nextNow = (): NextReady | null => next;
+export function setNext(n: NextReady | null): void {
+  if (next && next.id !== n?.id) endMoment(next.id);
+  next = n;
+}
 let startedAt = Date.now();
 let session = startedAt;
 let typedAt = 0;
@@ -96,7 +104,7 @@ export function tickWidget(app: string | null): { id: string; title: string } | 
     .sort((a, b) => rank(a.id) - rank(b.id))[0];
   return w ? { id: w.id, title: w.title } : null;
 }
-const opensOf = (app: string): number => usageInfo.peek()?.enabled ? usageInfo.peek()?.apps.find((x) => x.app === app)?.opens ?? 0 : 0;
+export const opensOf = (app: string): number => usageInfo.peek()?.enabled ? usageInfo.peek()?.apps.find((x) => x.app === app)?.opens ?? 0 : 0;
 
 /** What the shell shows now, as the model reads it. */
 export function sceneNow(now = Date.now()): Scene {
@@ -106,6 +114,7 @@ export function sceneNow(now = Date.now()): Scene {
   const widget = tickWidget(front);
   return {
     widget: front && widget ? { ...widget, opens: opensOf(front) } : null,
+    next,
     now, front, panes: paneApps.peek(), roomBeside: maxPanes.peek() >= 2,
     pinned: pinnedNow.peek(), pinnedSelf: launcher.pinned.peek() !== null, savedLayouts: savedLayouts.peek().length, dnd: dnd.peek(),
     last: usable(lastApp(rows, front)), lastHasKey: !!keyFor(LAST_APP),
@@ -167,7 +176,7 @@ export function lookNow(now = Date.now()): Moment | null {
   const line = {
     id: m.id, lead: w.text, action: w.action, keys: chord ? chordKeys(chord, shortcutOs) : [], spokenKeys: chord ? spokenChord(chord, shortcutOs) : "",
     text: chord ? `${w.text} ${formatChord(chord, shortcutOs)}` : w.text,
-    spoken: `Tip: ${w.text}${chord ? ` ${spokenChord(chord, shortcutOs)}.` : ""} It is also in Settings, General, Tips so far.`,
+    spoken: `Tip: ${w.text}${chord ? ` ${spokenChord(chord, shortcutOs)}.` : ""} It is also in Settings › General › Tips so far.`,
   };
   const placed = () => remember((x) => markShown(x, m.id, dayOf(Date.now())));
   return showMoment(line, momentAnchor, { placed, run: () => run(m) }) ? m : null;
@@ -178,6 +187,7 @@ export function lookNow(now = Date.now()): Moment | null {
 /** An app came to the front. Exported for tests. */
 export function appInFront(app: string, now = Date.now()): void {
   track = noteFront(track, app, now, now - keyedAt < 500);
+  if (next && NEXT[next.id].from !== app) endMoment(next.id);
   if (launcherOpen.peek() || paletteOpen.peek() || now - listClosedAt < FROM_LIST_MS) remember((m) => noteOpened(m, app, session));
   lookSoon();
 }
@@ -268,6 +278,7 @@ export function resetMomentsForTest(up = 0): void {
   unwire = [];
   wired = false;
   track = EMPTY_TRACK;
+  next = null;
   startedAt = Date.now() - up;
   typedAt = listClosedAt = keyedAt = 0;
   kept = EMPTY_MOMENTS;

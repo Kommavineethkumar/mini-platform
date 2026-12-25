@@ -69,7 +69,7 @@ export function IssuesTab({ c, s }: { c: Controller; s: UiState }) {
   const body = !h || (h.loading && h.issues.length === 0) ? <p class="muted">Loading…</p>
     : !on ? <p class="muted">{OFF}</p>
     : h.unread ? <IssueReadRetry c={c} />
-    : h.issues.length === 0 ? <EmptyPanel size="compact" icon="check" title="No issues." body="Runs that go wrong again and again show up here." />
+    : h.issues.length === 0 ? <EmptyPanel size="compact" icon="check" title="No issues" body="Runs that go wrong again and again show up here." />
     : GROUP_ORDER.filter((g) => groups[g]).map((g) => {
       const id = `issues-group-${g}`;
       return (

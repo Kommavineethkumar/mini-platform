@@ -4,6 +4,8 @@
 // Pure: no DOM, no host. A goal's `open` is what `openView` takes. `params.startWith` names a start option inside the app; an
 // app that does not know the id ignores it and opens as usual, so a goal is never worse than opening the app.
 
+import * as MINI from "./appIds.ts";
+
 /** One view to open for a goal. The first of a goal's `open` is the one with focus; the second opens beside it. */
 export interface StartGoalOpen { app: string; view: string; params?: Record<string, unknown> }
 
@@ -26,11 +28,14 @@ export interface StartGoal {
   folder?: true;
 }
 
-const main = (app: string, startWith?: string): StartGoalOpen => ({ app: `dev.mini.${app}`, view: "main", ...(startWith ? { params: { startWith } } : {}) });
+const main = (app: keyof typeof MINI, startWith?: string): StartGoalOpen => ({ app: MINI[app], view: "main", ...(startWith ? { params: { startWith } } : {}) });
 /** Notes beside something else, with a new note already named for what it is for. */
-const notesFor = (title: string): StartGoalOpen => ({ app: "dev.mini.notes", view: "main", params: { startWith: "note", title } });
+const notesFor = (title: string): StartGoalOpen => ({ app: MINI.notes, view: "main", params: { startWith: "note", title } });
 /** Each of the small everyday apps opens at the first thing a person does in it. */
-const first = (app: string): [StartGoalOpen] => [main(app, "first")];
+const first = (app: keyof typeof MINI): [StartGoalOpen] => [main(app, "first")];
+
+/** The Reader's own sample document, by the path the Reader knows it under: a start is asked for once, and the path brings it back after a restart. */
+const SAMPLE: StartGoalOpen = { app: MINI.reader, view: "main", params: { startWith: "sample", path: "mini:reading-in-mini.pdf" } };
 
 /** The goals, most common first. A screen shows the first few (`GOALS_IN_SIGHT`) and keeps the rest behind "More". */
 export const START_GOALS: readonly StartGoal[] = [
@@ -38,10 +43,12 @@ export const START_GOALS: readonly StartGoal[] = [
     words: ["write", "writing", "note", "jot", "draft", "list"], open: [main("notes", "note")] },
   { id: "week", title: "Plan my week", sub: "Your week on one page, ready to fill in.", icon: "cal", at: "work",
     words: ["plan", "planning", "week", "weekly", "schedule", "agenda"], open: [main("schedule", "week")] },
+  { id: "ask", title: "Say what I need, in my own words", sub: "The Agent does it in your apps, and asks first.", icon: "agent", at: "work",
+    words: ["ask", "agent", "assistant", "ai"], open: [main("agent", "ideas")] },
   { id: "project", title: "Keep track of a project", sub: "A board for what is next, under way and done.", icon: "kanban", at: "work",
     words: ["project", "track", "tracking", "task", "todo", "board", "kanban"], open: [main("teamboard", "project")] },
   { id: "read", title: "Read a PDF and keep notes", sub: "A document to try, with your notes beside it.", icon: "reader", at: "work",
-    words: ["read", "reading", "pdf", "document", "paper", "highlight"], open: [main("reader", "sample"), notesFor("Notes from my reading")] },
+    words: ["read", "reading", "pdf", "document", "paper", "highlight"], open: [SAMPLE, notesFor("Notes from my reading")] },
   { id: "bills", title: "See which bills come next", sub: "What comes out soon, and what it costs in a year.", icon: "bell", at: "home",
     words: ["bill", "subscription", "renewal", "renew", "rent", "insurance"], also: ["track", "list", "cancel", "monthly", "month", "yearly", "pay", "due"], open: first("bills") },
   { id: "research", title: "Look something up and keep what matters", sub: "The web, with your notes beside it.", icon: "globe", at: "work",
@@ -52,7 +59,7 @@ export const START_GOALS: readonly StartGoal[] = [
     words: ["spreadsheet", "excel", "csv", "xlsx", "sheet"], also: ["file", "table", "data", "open", "numbers", "chart"], open: first("tables") },
   { id: "day", title: "Plan today hour by hour", sub: "What you mean to do, in the hours you have left.", icon: "sun", at: "work",
     words: ["today", "day", "hour", "hourly"], open: [main("capital", "day")] },
-  { id: "idea", title: "Sketch out an idea", sub: "A blank canvas, ready for your first thoughts.", icon: "edit", at: "work",
+  { id: "idea", title: "Sketch out an idea", sub: "Empty notes on a canvas, ready for your first thoughts.", icon: "edit", at: "work",
     words: ["sketch", "idea", "draw", "drawing", "brainstorm", "diagram", "canvas", "whiteboard", "mind"], open: [main("canvas", "brainstorm")] },
   { id: "code", title: "Work on code", sub: "An editor, with a terminal beside it.", icon: "code", at: "work",
     words: ["code", "coding", "program", "programming", "develop", "script"], open: [main("editor"), main("terminal")], folder: true },

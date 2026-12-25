@@ -1,0 +1,259 @@
+import type { LauncherAnswer, WidgetData } from "@mini/types";
+import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
+import { isStill, leftAs } from "@mini/sdk/undo";
+import { addDays, dateText, isDay, localDay } from "./days";
+import { findScreen, placeKey, underwayWidget } from "./glances";
+import type { Given } from "./listFile";
+import { compareRows, pickOne, type Row, rowOf, search, STATE_WORD, summaryText, type Wanted, type Year, yearsOf } from "./rows";
+import {
+  asGiven, fieldsBack, findByName, KINDS, type Length, type Move, moveTo, newTitle, nextOne, problem, quoted, readTitle, Shelf, type State, STATES, type Title, type TitleFields, TITLES_MAX, type Verdict, withFields,
+} from "./title";
+import { understandLines } from "./understand";
+
+/** How to take a change back: one of these actions with its input (CONTRACT, "Undo from the bar"). The view's toast runs it too. */
+export interface Undo { action: string; input: Record<string, unknown>; title: string }
+export interface Changed { title: Row; /** Null when nothing was changed. */ undo: Undo | null }
+export interface Deleted { id: string; name: string; when: string }
+export interface LastImport { id: string; name: string; on: string; count: number }
+interface Which { id?: string; name?: string }
+/** What a title is given with. An empty text or 0 takes a detail away. */
+export interface Details {
+  name?: string; kind?: Title["kind"]; by?: string; from?: string; where?: string; year?: number; length?: Length | ""; notes?: string;
+  season?: number; episode?: number; chapter?: number; page?: number; pages?: number;
+}
+export interface Dates { state?: State; added?: string; began?: string; ended?: string; stopped?: boolean; verdict?: Verdict | ""; before?: string[] }
+
+export type Actions = {
+  "watchread.add.v1": { input: Details & { text?: string }; output: { titles: Row[]; already: string[]; undo: Undo | null } };
+  "watchread.list.v1": { input: Wanted & { limit?: number }; output: { today: string; summary: string; titles: Row[]; count: number; total: number; years: Year[]; deleted: number } };
+  "watchread.pick.v1": { input: Omit<Wanted, "state" | "year"> & { not?: string[] }; output: { title: Row | null; of: number } };
+  "watchread.move.v1": { input: Which & { to: State; on?: string; stopped?: boolean; verdict?: Verdict | ""; notes?: string }; output: Changed };
+  "watchread.next.v1": { input: Which & { season?: boolean; /** For a button: the place it showed. */ at?: string }; output: Changed };
+  "watchread.update.v1": { input: Details & Dates & { id: string; expected?: Record<string, unknown> }; output: Changed };
+  "watchread.delete.v1": { input: Which & { ids?: string[] }; output: { names: string[]; undo: Undo } };
+  "watchread.deleted.v1": { input: Record<string, never>; output: { deleted: Deleted[] } };
+  "watchread.restore.v1": { input: { ids: string[] }; output: { names: string[] } };
+  "watchread.import.v1": { input: { import?: string; name?: string; titles: Given[] }; output: { import: string; added: string[]; already: string[]; undo: Undo | null } };
+  "watchread.import.last.v1": { input: Record<string, never>; output: { last: LastImport | null } };
+  "watchread.import.undo.v1": { input: { import: string }; output: { removed: number; message: string } };
+  "watchread.widget.underway.v1": { input: Record<string, never>; output: WidgetData };
+  "watchread.launcher.find.v1": { input: { query?: string; filter?: string }; output: LauncherAnswer };
+};
+
+const AT: Record<State, string> = { waiting: "w:", underway: "u:", finished: "f:" };
+const BIN = "bin:", IMPORTED = "import";
+const BIN_DAYS = 30;
+/** Keys in one step, and pairs in one read: the host's own limits. */
+const BATCH = 500, READ = 2000;
+/** Titles in one step that checks, writes and deletes: three keys each, under the host's limit of 500. */
+const SWAP = 160;
+/** Titles in one call. */
+const PART_MAX = 400;
+const TRIES = 5;
+
+const today = () => localDay(Date.now());
+const notThere = () => problem("That title is not in your list any more.", "not_found");
+const keyOf = (t: Pick<Title, "id" | "state">): string => AT[t.state] + t.id;
+/** Later ids sort after earlier ones; of titles added together the first one sorts last, so that it stands on top as it was written. */
+const newId = (at: number, nth = 0) => `${at.toString(36)}${(PART_MAX - nth).toString(36).padStart(2, "0")}${Math.random().toString(36).slice(2, 6).padEnd(4, "0")}`;
+
+const get = async (ctx: WorkerCtx, key: string): Promise<unknown> => (await ctx.cap<{ value: unknown }>("storage.kv", "get", { key })).value;
+const keysAt = async (ctx: WorkerCtx, prefix: string): Promise<string[]> => (await ctx.cap<{ keys: string[] }>("storage.kv", "list", { prefix })).keys;
+const chunks = <T>(all: readonly T[], n: number): T[][] => Array.from({ length: Math.ceil(all.length / n) }, (_, i) => all.slice(i * n, (i + 1) * n));
+
+async function readState(ctx: WorkerCtx, state: State): Promise<Title[]> {
+  const { entries } = await ctx.cap<{ entries: { key: string; value: unknown }[] }>("storage.kv", "getPrefix", { prefix: AT[state], limit: READ });
+  const values = entries.map((e) => e.value);
+  if (entries.length === READ) {
+    const last = entries[READ - 1]?.key ?? "", rest = (await keysAt(ctx, AT[state])).filter((k) => k > last);
+    for (const keys of chunks(rest, BATCH)) values.push(...Object.values((await ctx.cap<{ values: Record<string, unknown> }>("storage.kv", "getMany", { keys })).values));
+  }
+  return values.flatMap((v) => readTitle(v, state) ?? []);
+}
+const readAll = async (ctx: WorkerCtx, states: readonly State[] = STATES): Promise<Title[]> => (await Promise.all(states.map((s) => readState(ctx, s)))).flat();
+
+/** Writes and deletes together or not at all, as long as `checks` still hold. */
+const swap = async (ctx: WorkerCtx, checks: Record<string, unknown>, entries: Record<string, unknown>, deleteKeys: string[] = []): Promise<boolean> =>
+  (await ctx.cap<{ swapped: boolean }>("storage.kv", "compareExchangeMany", { checks: Object.fromEntries(Object.entries(checks).map(([k, value]) => [k, { present: true, value }])), entries, deleteKeys })).swapped;
+
+/** The stored titles with these ids, each with its key and its value as it is now. */
+async function stored(ctx: WorkerCtx, ids: readonly string[]): Promise<{ key: string; value: unknown; title: Title }[]> {
+  const found: { key: string; value: unknown; title: Title }[] = [];
+  for (const some of chunks(ids.flatMap((id) => STATES.map((s) => [AT[s] + id, s] as const)), 498)) {
+    const { values } = await ctx.cap<{ values: Record<string, unknown> }>("storage.kv", "getMany", { keys: some.map(([k]) => k) });
+    for (const [key, state] of some) { const title = readTitle(values[key], state); if (title) found.push({ key, value: values[key], title }); }
+  }
+  return found;
+}
+
+/** Changes one title as it is now. Someone else changing it in the same moment means reading it again, never overwriting them. */
+async function change(ctx: WorkerCtx, id: string, make: (t: Title) => Title): Promise<{ before: Title; after: Title }> {
+  for (let i = 0; i < TRIES; i++) {
+    const [now] = await stored(ctx, [id]);
+    if (!now) throw notThere();
+    const made = make(now.title);
+    if (made === now.title) return { before: made, after: made };
+    // Changed by the person: it stays when the import that brought it is taken back.
+    const { in: _in, ...after } = made, key = keyOf(after);
+    if (await swap(ctx, { [now.key]: now.value }, { [key]: after }, key === now.key ? [] : [now.key])) return { before: now.title, after };
+  }
+  throw problem("This title is being changed somewhere else. Try again in a moment.", "conflict");
+}
+
+async function idOf(ctx: WorkerCtx, i: Which | undefined): Promise<string> {
+  return typeof i?.id === "string" && i.id ? i.id : findByName(await readAll(ctx), i?.name).id;
+}
+
+function changed(before: Title, after: Title, words: string): Changed {
+  const input = fieldsBack(after, before);
+  return { title: rowOf(after, today()), undo: Object.keys(input).length ? { action: "watchread.update.v1", input: { id: after.id, ...input, expected: leftAs(asGiven(after, Object.keys(input))) }, title: words } : null };
+}
+
+/** Adds what is not there yet, and says what was. */
+async function addNew(ctx: WorkerCtx, given: readonly TitleFields[], mark?: string): Promise<{ added: Title[]; already: Title[] }> {
+  const at = Date.now(), day = today(), all = await readAll(ctx), shelf = new Shelf<Title>(all), added: Title[] = [], already: Title[] = [];
+  given.forEach((f, i) => {
+    const t = newTitle(newId(at, i), f, day), there = shelf.find(t);
+    if (there) { already.push(there); return; }
+    shelf.add(t); added.push(mark ? { ...t, in: mark } : t);
+  });
+  if (all.length + added.length > TITLES_MAX) throw problem(`Watch and read holds up to ${TITLES_MAX} titles, and there are ${all.length}. Delete some you no longer need first.`, "conflict");
+  if (added.length) await ctx.cap("storage.kv", "setMany", { entries: Object.fromEntries(added.map((t) => [keyOf(t), t])) });
+  return { added, already };
+}
+
+/** Where a title already stands, for the sentence that says why it was not added again. */
+const standsIn = (t: Title, day: string): string => (t.state === "finished" ? `finished${t.ended ? ` ${dateText(t.ended, day)}` : ""}` : t.state === "underway" ? "under way" : `in “${STATE_WORD.waiting}”`);
+
+// ---------------------------------------------------------------- deleted titles wait 30 days
+
+interface Bin { on: string; title: Title }
+async function readBin(ctx: WorkerCtx): Promise<{ key: string; bin: Bin }[]> {
+  const { entries } = await ctx.cap<{ entries: { key: string; value: unknown }[] }>("storage.kv", "getPrefix", { prefix: BIN, limit: READ });
+  return entries.flatMap(({ key, value }) => {
+    const v = value as { on?: unknown; title?: { state?: unknown } } | null, state = STATES.find((s) => s === v?.title?.state), title = state && readTitle(v?.title, state);
+    return title && isDay(v?.on) ? [{ key, bin: { on: v.on, title } }] : [];
+  });
+}
+
+async function remove(ctx: WorkerCtx, ids: readonly string[]): Promise<Title[]> {
+  const day = today(), gone: Title[] = [];
+  const old = (await readBin(ctx)).filter(({ bin }) => bin.on < addDays(day, -BIN_DAYS)).map(({ key }) => key);
+  for (const keys of chunks(old, BATCH)) await ctx.cap("storage.kv", "deleteMany", { keys });
+  for (const some of chunks(ids, SWAP)) {
+    const there = await stored(ctx, some);
+    // In one step: a title is never in neither place.
+    if (there.length && !await swap(ctx, Object.fromEntries(there.map((t) => [t.key, t.value])), Object.fromEntries(there.map(({ title }) => [BIN + title.id, { v: 1, on: day, title }])), there.map((t) => t.key))) throw problem("One of these is being changed somewhere else. Try again in a moment.", "conflict");
+    gone.push(...there.map((t) => t.title));
+  }
+  if (!gone.length) throw notThere();
+  return gone;
+}
+
+const lastImport = async (ctx: WorkerCtx): Promise<LastImport | null> => { const v = (await get(ctx, IMPORTED)) as Partial<LastImport> | null; return v && typeof v.id === "string" && typeof v.name === "string" && isDay(v.on) && Number.isInteger(v.count) ? v as LastImport : null; };
+const titles = (n: number): string => `${n} ${n === 1 ? "title" : "titles"}`;
+
+export default defineWorker<Actions>({
+  async "watchread.add.v1"(input, ctx) {
+    const { text, ...fields } = input ?? {}, day = today();
+    if (typeof text === "string" && text.length > 100_000) throw problem("That is too long to add at once. Add it in smaller parts.");
+    const lines = typeof text === "string" ? understandLines(text, await knownIn(ctx)) : [];
+    if (!lines.length && !fields.name) throw problem("Say what to add, like “Dune book from Ravi”.");
+    if (lines.length > PART_MAX) throw problem(`Add up to ${PART_MAX} titles at a time. These are ${lines.length}.`);
+    // A field given beside the text wins, and goes for every line.
+    const { added, already } = await addNew(ctx, lines.length ? lines.map(({ got }) => ({ ...got, ...fields })) : [fields]);
+    if (!added.length && already.length === 1 && already[0]) throw problem(`${quoted(already[0].name)} is already here: ${standsIn(already[0], day)}.`, "conflict");
+    const [one] = added;
+    return {
+      titles: added.map((t) => rowOf(t, day)), already: already.map((t) => t.name),
+      undo: one ? { action: "watchread.delete.v1", input: { ids: added.map((t) => t.id) }, title: `Remove ${added.length === 1 ? quoted(one.name) : titles(added.length)} again` } : null,
+    };
+  },
+
+  async "watchread.list.v1"(input, ctx) {
+    const { limit = 50, ...wanted } = input ?? {}, day = today();
+    const [all, bin] = await Promise.all([readAll(ctx), keysAt(ctx, BIN)]), rows = all.map((t) => rowOf(t, day)), found = search(rows, wanted).sort(compareRows);
+    return { today: day, summary: summaryText(rows), titles: found.slice(0, Math.min(TITLES_MAX, Math.max(1, Math.floor(limit)))), count: found.length, total: rows.length, years: yearsOf(rows), deleted: bin.length };
+  },
+
+  async "watchread.pick.v1"(input, ctx) {
+    const { not = [], ...wanted } = input ?? {}, day = today();
+    const fits = search((await readState(ctx, "waiting")).map((t) => rowOf(t, day)), wanted);
+    return { title: pickOne(fits, Array.isArray(not) ? not : [], Math.random()), of: fits.length };
+  },
+
+  async "watchread.move.v1"(input, ctx) {
+    const { to, ...how } = input ?? {}, { before, after } = await change(ctx, await idOf(ctx, input), (t) => moveTo(t, to, how satisfies Move, today()));
+    return changed(before, after, `Put ${quoted(after.name)} back as it was`);
+  },
+
+  async "watchread.next.v1"(input, ctx) {
+    const { before, after } = await change(ctx, await idOf(ctx, input), (t) => (input.at !== undefined && input.at !== placeKey(t) ? t : nextOne(t, input.season === true, today())));
+    return changed(before, after, `Move ${quoted(after.name)} back`);
+  },
+
+  async "watchread.update.v1"(input, ctx) {
+    const { id, expected, ...fields } = input ?? {};
+    const { before, after } = await change(ctx, String(id), (t) => {
+      if (!isStill(expected, asGiven(t, Object.keys(expected ?? {})))) throw problem(`${quoted(t.name)} was changed again since, so it was left as it is.`, "conflict");
+      return withFields(t, fields, today());
+    });
+    return changed(before, after, `Change ${quoted(before.name)} back`);
+  },
+
+  async "watchread.delete.v1"(input, ctx) {
+    const gone = await remove(ctx, Array.isArray(input?.ids) ? input.ids.map(String) : [await idOf(ctx, input)]), [one] = gone;
+    return { names: gone.map((t) => t.name), undo: { action: "watchread.restore.v1", input: { ids: gone.map((t) => t.id) }, title: `Bring back ${gone.length === 1 && one ? quoted(one.name) : titles(gone.length)}` } };
+  },
+
+  async "watchread.deleted.v1"(_input, ctx) {
+    const day = today(), all = (await readBin(ctx)).map(({ bin }) => bin).filter((b) => b.on >= addDays(day, -BIN_DAYS)).sort((a, b) => (a.on < b.on ? 1 : a.on > b.on ? -1 : 0));
+    return { deleted: all.map(({ on, title }) => ({ id: title.id, name: title.name, when: `Deleted ${dateText(on, day)}` })) };
+  },
+
+  async "watchread.restore.v1"(input, ctx) {
+    const ids = new Set(Array.isArray(input?.ids) ? input.ids.map(String) : []), back = (await readBin(ctx)).filter(({ bin }) => ids.has(bin.title.id));
+    if (!back.length) throw problem("That was deleted for good, or is already back.", "not_found");
+    for (const some of chunks(back, SWAP)) await swap(ctx, {}, Object.fromEntries(some.map(({ bin }) => [keyOf(bin.title), bin.title])), some.map(({ key }) => key));
+    return { names: back.map(({ bin }) => bin.title.name) };
+  },
+
+  async "watchread.import.v1"(input, ctx) {
+    const given: unknown = input?.titles;
+    if (!Array.isArray(given) || !given.length || given.length > PART_MAX) throw problem(`Import 1 to ${PART_MAX} titles at a time.`);
+    const id = typeof input.import === "string" && /^[a-z0-9]{8,24}$/.test(input.import) ? input.import : newId(Date.now()), name = (typeof input.name === "string" ? input.name.replace(/[\s\p{Cc}]+/gu, " ").trim().slice(0, 120) : "") || "a list";
+    const { added, already } = await addNew(ctx, given as TitleFields[], id), last = await lastImport(ctx);
+    if (added.length) await ctx.cap("storage.kv", "set", { key: IMPORTED, value: { id, name, on: today(), count: added.length + (last?.id === id ? last.count : 0) } satisfies LastImport });
+    return { import: id, added: added.map((t) => t.id), already: already.map((t) => t.name), undo: added.length ? { action: "watchread.import.undo.v1", input: { import: id }, title: `Take back the titles from ${name}`.slice(0, 80) } : null };
+  },
+
+  async "watchread.import.last.v1"(_input, ctx) { return { last: await lastImport(ctx) }; },
+
+  async "watchread.import.undo.v1"(input, ctx) {
+    const last = await lastImport(ctx), mine = input?.import ? (await readAll(ctx)).filter((t) => t.in === input.import) : [];
+    if (mine.length) await remove(ctx, mine.map((t) => t.id));
+    if (last?.id === input?.import) await ctx.cap("storage.kv", "delete", { key: IMPORTED });
+    const left = last?.id === input?.import ? (last?.count ?? 0) - mine.length : 0;
+    return { removed: mine.length, message: `${mine.length ? `${titles(mine.length)} taken back` : "Nothing was taken back"}.${left > 0 ? ` ${titles(left)} you changed or deleted since ${left === 1 ? "was" : "were"} left as ${left === 1 ? "it is" : "they are"}.` : ""}` };
+  },
+
+  async "watchread.widget.underway.v1"(_input, ctx) {
+    const day = today(), underway = (await readState(ctx, "underway")).map((t) => rowOf(t, day));
+    if (underway.length) return underwayWidget(underway, null, true);
+    // Only one of the many that wait is read: the same one all day.
+    const waiting = await keysAt(ctx, AT.waiting), key = waiting[[...day].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 1_000_003, 7) % Math.max(1, waiting.length)];
+    const idea = key ? readTitle(await get(ctx, key), "waiting") : null;
+    return underwayWidget([], idea && rowOf(idea, day), !!idea || (await keysAt(ctx, AT.finished)).length > 0);
+  },
+
+  async "watchread.launcher.find.v1"(input, ctx) {
+    const day = today();
+    return findScreen((await readAll(ctx)).map((t) => rowOf(t, day)), String(input?.query ?? ""), KINDS.find((k) => k === input?.filter), day);
+  },
+});
+
+/** Who told the person about titles, and where they find them, so far. Read from what is still open: the names they use now. */
+async function knownIn(ctx: WorkerCtx) {
+  const open = await readAll(ctx, ["waiting", "underway"]);
+  return { thisYear: Number(today().slice(0, 4)), from: open.flatMap((t) => t.from ?? []), where: open.flatMap((t) => t.where ?? []) };
+}

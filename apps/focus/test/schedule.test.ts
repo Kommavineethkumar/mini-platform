@@ -29,7 +29,7 @@ function fake(opts: { schedule?: boolean } = {}) {
     },
   } as unknown as WorkerCtx;
   const w = worker as unknown as Record<string, (i: Record<string, unknown>, c: WorkerCtx) => Promise<any>>;
-  return { ctx, sched, notes, call: (n: string, i: Record<string, unknown> = {}) => w[n]!(i, ctx) };
+  return { ctx, sched, notes, call: (n: string, i: Record<string, unknown> = {}) => w[n](i, ctx) };
 }
 
 describe("reliable completion", () => {

@@ -1,6 +1,6 @@
 // Pre-mended in the Browser (Labs, core setting `labs.premended`; design hub settings.html#premended and the flow STA-08
-// "Blocked by org policy": the message names the organisation and the policy area, and no workaround is offered; LABS-BUILT.md
-// "Pre-mended"). Today a tab whose address the organisation's policy stops shows a bare card (orgPolicy.ts `blockFor`: a title
+// "Blocked by org policy": the message names the organization and the policy area, and no workaround is offered; LABS-BUILT.md
+// "Pre-mended"). Today a tab whose address the organization's policy stops shows a bare card (orgPolicy.ts `blockFor`: a title
 // and one sentence). With the lab on, the page area shows the three-part card instead, and these are its words:
 //   ① what happened: whose policy stopped it and its area, as the Portal names areas (Browser, blocked sites; Browser, https
 //     only; Agent, sites the agent may work on), with the site's name;
@@ -9,7 +9,7 @@
 //     only says the page was closed;
 //   ③ the one thing to do, and a button only where pressing it does something the policy allows: "Open the https address"
 //     for an http address under https only (the same button the card already had, only on a press). A blocked site and a
-//     site the agent may not work on get no button at all: there is no way around an organisation's policy.
+//     site the agent may not work on get no button at all: there is no way around an organization's policy.
 // The policy key and the address sit behind Details. Pure: no preact, no SDK.
 import type { Blocked } from "../orgPolicy";
 
@@ -28,14 +28,14 @@ export interface PolicyBlockCard {
   details: string;
 }
 
-/** The organisation's policy key for each kind of stop (CONTRACT § 4 "Org policy"). */
+/** The organization's policy key for each kind of stop (CONTRACT § 4 "Org policy"). */
 export const POLICY_KEY: Record<Blocked["why"], string> = {
   blocked_domain: "browser.blockedDomains",
   https_only: "browser.httpsOnly",
   agent_domain: "agent.domains",
 };
 
-/** The area of the organisation's policy, as the Portal and the shell's cards name it. */
+/** The area of the organization's policy, as the Portal and the shell's cards name it. */
 export const POLICY_AREA: Record<Blocked["why"], string> = {
   blocked_domain: "Browser, blocked sites",
   https_only: "Browser, https only",
@@ -44,7 +44,7 @@ export const POLICY_AREA: Record<Blocked["why"], string> = {
 
 const site = (host: string) => host.replace(/^www\./, "") || "this site";
 
-/** The three-part card for a tab the organisation's policy stopped. `agent`: the tab is one an agent drives. */
+/** The three-part card for a tab the organization's policy stopped. `agent`: the tab is one an agent drives. */
 export function policyBlockCard(b: Blocked, ctx: { agent?: boolean } = {}): PolicyBlockCard {
   const host = site(b.host);
   const area = POLICY_AREA[b.why];

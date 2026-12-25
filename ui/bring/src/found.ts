@@ -15,6 +15,8 @@ export interface Found {
   /** "2 rows have no amount." */
   leftReasons: string[];
   leftRows: LeftRow[];
+  /** What `line` counts: rows of a table, unless this says "Line". */
+  counted?: "Line";
 }
 
 /** Each reason in words that go on from "1 row" and from "3 rows": ["has no amount", "have no amount"]. */
@@ -32,6 +34,9 @@ export function leftParts<K extends string>(left: readonly { line?: number; text
     leftRows: left.slice(0, ROWS_SHOWN).map(({ line, text, reason }) => ({ ...(line === undefined ? {} : { line }), text: short(text), reason: reasons[reason][0] })),
   };
 }
+
+/** A note for a table that stops at a quotation mark that never closes (`unclosedAt` in csv.ts), as in a file cut off while it was downloaded. */
+export const cutShort = (line: number): string => `The file could be read only up to row ${line}: a quotation mark there never closes, so nothing from that row on is here. Get the file again, or take that mark out, and choose it once more.`;
 
 export function short(text: string, max = TEXT_SHOWN): string {
   const t = text.replace(/\s+/g, " ").trim(), letters = Array.from(t.slice(0, max * 4));

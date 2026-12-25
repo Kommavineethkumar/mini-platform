@@ -3,8 +3,8 @@ import { describe, expect, it } from "vitest";
 import { collabScopeKey } from "@mini/types";
 import { appAsking, eventsFromApp, FROM_MAX } from "../src/fromApp";
 import { draftOf, eventOf } from "../src/form";
-import type { ScheduleEvent, Stored } from "../src/model";
-import { sharedOrigin } from "../src/origin";
+import { eventProblem, type ScheduleEvent, type Stored } from "../src/model";
+import { keptShared, originHere, sharedOrigin } from "../src/origin";
 import { readSent } from "../src/sentIn";
 
 const CANVAS = "dev.mini.canvas";
@@ -38,6 +38,30 @@ describe("what a shared event may say of where it was made", () => {
     expect(sent({ everyone: true })).toMatchObject({ everyone: true, origin: { app: CANVAS, title: "Workshop", everyone: true } });
     expect(JSON.stringify([sent({}), sent({ everyone: "true" }), sent({ everyone: true }, "share.text")])).not.toContain("everyone");
     expect(eventOf({ ...draftOf(event()), title: "Pay" }, { id: "u1", name: "Rico" }, [])?.from).toEqual(from);
+  });
+});
+
+describe("an event a teammate saved in an older Schedule", () => {
+  // The form there writes the fields it knows, and hands the stored host on as it is.
+  const older = ({ title: _title, kind, start, end, host, attendees, notes }: ScheduleEvent): ScheduleEvent => ({ title: "Salaries", kind, start, end, host, attendees, ...(notes ? { notes } : {}) });
+
+  it("still says which shape it came from, to everyone and to Canvas", () => {
+    const saved = older(keptShared(event(), here));
+    expect(saved.from).toBeUndefined();
+    expect(originHere(saved, here)?.back?.params).toEqual({ ...params, ws: "acc_ben/ws1" });
+    expect(eventsFromApp([stored("soon", saved)], CANVAS, here, now).events.map((e) => e.eventId)).toEqual(["soon"]);
+    // Saved again here, it is whole again.
+    expect(keptShared({ ...saved, from: originHere(saved, here)! }, here)).toEqual({ ...keptShared(event(), here), title: "Salaries" });
+  });
+
+  it("says nothing once the link was taken out here, or in another place, and people never carry it", () => {
+    const { from: _from, ...without } = keptShared(event(), here), kept = keptShared(without, here);
+    expect(kept.host).toEqual({ id: "u1", name: "Rico" });
+    expect(originHere(kept, here)).toBeNull();
+    expect(originHere(keptShared(event(), here), { workspace: "ws2", project: "prj1" })).toBeNull();
+    const host = keptShared(event(), here).host;
+    expect(keptShared(event({ from: undefined, attendees: [host] }), here).attendees).toEqual([{ id: "u1", name: "Rico" }]);
+    expect(eventProblem(keptShared(event(), here))).toBeNull();
   });
 });
 

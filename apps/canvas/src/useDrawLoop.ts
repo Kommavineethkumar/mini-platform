@@ -21,6 +21,7 @@ import { descendants, isBox, isConnector, isOpaque, shifted, toLocal, topLevel, 
 import { FLOW_RUN_MS, FLOW_STEP_MS, FLOW_TRAVEL_MS, followFlow, flowSummary, hushAt, type Flow } from "./flow";
 import { loopBacks } from "./loops";
 import { portMarks, type PortMark } from "./ports";
+import { checkedIn, type Checked } from "./checklist";
 import { talliesOf, tallyPulse, type ShownTally, type Tally } from "./tallies";
 import { sproutFor, sproutGhost } from "./sprout";
 import { cornerPoint, turnLabel, wrap, type Corner } from "./turn";
@@ -53,6 +54,11 @@ const LIGHT_MS = 1600;
 const MAX_DEPARTED = 500;
 /** How far past the stage's edge a comment marker may be (in stage pixels) and still be moved: more than half a marker. */
 const PIN_MARGIN = 64;
+/**
+ * The same sideways, where the mark of a frame's state or task reaches away from its corner by its whole width (16rem at most):
+ * with a smaller figure, one whose corner had just passed the edge was left standing on the board, away from its frame.
+ */
+const PIN_REACH = 400;
 
 export const raf = (cb: () => void): number => (typeof requestAnimationFrame === "function" ? requestAnimationFrame(cb) : (setTimeout(cb, 16) as unknown as number));
 export const unraf = (n: number) => (typeof cancelAnimationFrame === "function" ? cancelAnimationFrame(n) : clearTimeout(n));
@@ -193,7 +199,7 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
    * Where shapes are drawn away from the doc; `extra` shifts some top-level shapes further, by a world offset, and
    * `resized` is the box to draw the shape being resized at, when not where the hand has it (easing as Shift goes down or up).
    */
-  const placedWith = (extra?: ReadonlyMap<ShapeId, { dx: number; dy: number }>, resized?: Rect | null, tall?: { id: ShapeId; h: number } | null): Map<ShapeId, Placed> => {
+  const placedWith = (extra?: ReadonlyMap<ShapeId, { dx: number; dy: number }>, resized?: Rect | null, tall?: { id: ShapeId; h: number; up?: number | undefined } | null): Map<ShapeId, Placed> => {
     const layout = store.current, { doc, tree } = layout, changes = new Map<ShapeId, Shape>();
     const shift = (ids: ShapeId[], dx: number, dy: number, further = false) => {
       for (const id of topLevel(tree, ids.filter((i) => doc.has(i)))) {
@@ -222,8 +228,8 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
       if (isConnector(s) && op?.op === "update") changes.set(m.id, { ...s, ...op.patch } as Shape);
     }
     if (extra) for (const [id, o] of extra) shift([id], o.dx, o.dy, true);
-    // A sticky or text box growing to hold what is being typed into it (textFit.ts).
-    if (tall && m.kind === "editingText" && m.id === tall.id) { const s = doc.get(tall.id); if (isBox(s) && s.h !== tall.h) changes.set(tall.id, { ...s, h: tall.h }); }
+    // A box growing to hold what is being typed into it (textFit.ts).
+    if (tall && m.kind === "editingText" && m.id === tall.id) { const s = doc.get(tall.id); if (isBox(s) && s.h !== tall.h) changes.set(tall.id, { ...s, y: s.y - (tall.up ?? 0), h: tall.h }); }
     // A timeline pulled wider takes what stands on it along (timelineAim.ts).
     if (m.kind === "resizing") stretchPreview(layout, changes);
     return changes.size ? layout.preview(changes) : new Map();
@@ -238,7 +244,7 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
     const layout = store.current, v = vpRef.current, hidden = layout.hidden, at = pinAt.current;
     // Read before any marker is moved, so the size does not cost a layout. Unmeasured (0), every marker is placed.
     const stage = stageRef.current, sw = stage?.clientWidth ?? 0, sh = stage?.clientHeight ?? 0;
-    const off = (x: number, y: number) => sw > 0 && sh > 0 && (x < -PIN_MARGIN || y < -PIN_MARGIN || x > sw + PIN_MARGIN || y > sh + PIN_MARGIN);
+    const off = (x: number, y: number) => sw > 0 && sh > 0 && (x < -PIN_REACH || y < -PIN_MARGIN || x > sw + PIN_REACH || y > sh + PIN_MARGIN);
     const focused = typeof document !== "undefined" ? document.activeElement : null;
     // Comment markers on a frame's top-right corner; Comments to the Agent pins (Labs) on any shape's top-left one.
     // "Made in Builder" marks (Labs) just below a frame's bottom-left one, and task marks below any shape's bottom-right one.
@@ -654,6 +660,9 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
     }
     return { list, easing };
   };
+  // How far the checklists in each frame are, counted once for each doc.
+  const checkedSeen = useRef<{ doc: Doc; checked: Map<ShapeId, Checked> } | null>(null);
+  const checkedNow = (doc: Doc) => { if (checkedSeen.current?.doc !== doc) checkedSeen.current = { doc, checked: checkedIn(doc) }; return checkedSeen.current?.checked; };
   // Side dots (Labs): which dots show while a line is in hand, and when each taken one was taken, so it grows in.
   const portsTaken = useRef(new Map<string, number>());
   const portsNow = (t: number, m: Mode, layout: Layout, zoom: number): { list: (PortMark & { on: number })[] | null; easing: boolean } => {
@@ -734,8 +743,9 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
     palette.current ??= readPalette(stage);
     const m = mode.current, layout = store.current, { doc } = layout, t = now(), glidingNow = gliding(t, m.kind === "idle");
     const inFlight = drafting(t, m, shown().zoom), readout = readoutNow(t, inFlight.readout, m);
-    const fit = m.kind === "editingText" ? shownHeight(m.id, t) : null, tall = fit && m.kind === "editingText" ? { id: m.id, h: fit.h } : null;
-    if (tall) sizeEditor(tall.id, tall.h * shown().zoom);
+    const fit = m.kind === "editingText" ? shownHeight(m.id, t) : null, tall = fit && m.kind === "editingText" ? { id: m.id, h: fit.h, up: fit.up } : null;
+    // A shape that grows from its middle has its field at its new size at once (BoardView.tsx editorStyle): the words stand still.
+    if (tall && tall.up === undefined) sizeEditor(tall.id, tall.h * shown().zoom);
     const placed = glidingNow?.size || inFlight.resized || tall ? placedWith(glidingNow ?? undefined, inFlight.resized, tall) : moved();
     placePins(placed);
     welcome(t, doc, selRef.current);
@@ -749,6 +759,7 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
     const lighting = flat ? { list: null, easing: false } : lanternNow(t, m, layout, placed, palette.current);
     const docking = flat ? { list: null, easing: false } : portsNow(t, m, layout, shown().zoom);
     const looping = flat ? null : loopsNow(layout);
+    const checking = flat ? undefined : checkedNow(layout.doc);
     const counting = flat ? { list: null, easing: false } : talliesNow(t, layout);
     // Turn (Labs): a small curved arrow at the corner whose turning zone the pointer is in.
     const turnHint = ((): Scene["turnHint"] => {
@@ -807,6 +818,7 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
       ...(docking.list?.length ? { ports: docking.list } : {}),
       ...(looping?.size ? { loops: looping } : {}),
       ...(counting.list?.size ? { tallies: counting.list } : {}),
+      ...(checking?.size ? { checked: checking } : {}),
       ...(host.markedRef?.current.size ? { marked: host.markedRef.current } : {}),
       ...(turnHint ? { turnHint } : {}),
       ...(lendBox ? { lender: lendBox } : {}),

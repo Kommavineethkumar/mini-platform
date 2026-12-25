@@ -106,3 +106,45 @@ it("marks the column of finished work, whatever its place, so its dot is green",
   await mount([task("a", "todo")]);
   expect([...root.querySelectorAll(".col")].map((c) => c.classList.contains("completed"))).toEqual([false, true]);
 });
+
+it("puts the empty box for a new task away once the board turns view only, and keeps one with words in it", async () => {
+  let write = true;
+  const boxOf = () => root.querySelector<HTMLInputElement>('input[aria-label="New task in Doing"]');
+  const open = () => act(async () => root.querySelector<HTMLButtonElement>('.col-add[aria-label="Add a task to Doing"]')?.click());
+  const back = async (to: boolean) => {
+    write = to;
+    await act(async () => root.querySelector<HTMLButtonElement>('button[aria-label="More"]')?.click());
+    await act(async () => [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((b) => b.textContent?.startsWith("Refresh board"))?.click());
+  };
+  await mount([task("a", "todo")]);
+  const first = request.getMockImplementation();
+  request.mockImplementation(async (...a: unknown[]) => ({ ...(await first?.(...a) as object), can: { write } }));
+  await open();
+  expect(boxOf()).not.toBeNull();
+  await back(false);
+  await vi.waitFor(() => expect(root.querySelector(".col-add")).toBeNull());
+  expect(boxOf()).toBeNull();
+  await back(true);
+  await vi.waitFor(() => expect(root.querySelector(".col-add")).not.toBeNull());
+  await open();
+  await act(async () => { const i = boxOf(); if (i) { i.value = "Call the printer"; i.dispatchEvent(new Event("input", { bubbles: true })); } });
+  await back(false);
+  await vi.waitFor(() => expect(root.querySelector(".col-add")).toBeNull());
+  expect(boxOf()?.value).toBe("Call the printer");
+});
+
+it("takes a held card from the moment it comes over a column, and keeps an empty column as tall as it was", async () => {
+  await mount([task("a", "todo")]);
+  const card = root.querySelector('[data-task="a"]'), doing = [...root.querySelectorAll(".col")][1], empty = doing?.querySelector(".col-empty");
+  if (!card || !empty) throw new Error("Missing card or column");
+  // happy-dom has no "ondragenter", so Preact listens for the name as it is written.
+  const drag = async (on: Element, type: string) => { const e = new Event(`on${type.toLowerCase()}` in card ? type.toLowerCase() : type, { bubbles: true, cancelable: true }); await act(async () => { on.dispatchEvent(e); await new Promise((r) => setTimeout(r, 30)); }); return e.defaultPrevented; };
+  expect(await drag(empty, "DragEnter")).toBe(false); // nothing of the board's own is held
+  await drag(card, "DragStart");
+  // WebKit on Linux asks here, and refuses a drop until the pointer moves again when nobody answers.
+  expect(await drag(empty, "DragEnter")).toBe(true);
+  expect(doing?.classList.contains("over")).toBe(true);
+  expect(doing?.contains(empty)).toBe(true);
+  await drag(card, "DragEnd");
+  expect(doing?.classList.contains("over")).toBe(false);
+});

@@ -2,7 +2,7 @@
 import { mini } from "@mini/sdk";
 import { Icon, IconButton, LinkButton } from "@mini/kit";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { addBlock, beginBlock, cleanTitle, dayOf, noteCancelled, parsePlan, PLAN_KEY, PLAN_MAX, PLAN_MIN, removeBlock, stateOf, swapBlocks, timeNotes, timesFrom, type BlockPlan, type PlannedBlock, type PlannedTask, type TimerNow } from "./blockPlan";
+import { addBlock, beginBlock, cleanTitle, dayOf, noteCancelled, packPlan, parsePlan, PLAN_KEY, PLAN_MAX, PLAN_MIN, removeBlock, stateOf, swapBlocks, timeNotes, timesFrom, type BlockPlan, type PlannedBlock, type PlannedTask, type TimerNow } from "./blockPlan";
 import { placeOf } from "./focusTasks";
 import { useKept, type KeptKey } from "./useKept";
 
@@ -10,7 +10,7 @@ const readTask = (v: unknown): PlannedTask | undefined => {
   const o = typeof v === "object" && v !== null ? (v as Record<string, unknown>) : {}, place = placeOf(o.place);
   return place && typeof o.taskId === "string" && o.taskId ? { taskId: o.taskId, place } : undefined;
 };
-const KEPT: KeptKey<BlockPlan> = { key: PLAN_KEY, parse: (v) => parsePlan(v, dayOf(Date.now()), readTask), pack: (p) => (p.blocks.length ? p : undefined) };
+const KEPT: KeptKey<BlockPlan> = { key: PLAN_KEY, parse: (v) => parsePlan(v, dayOf(Date.now()), readTask), pack: (p, stored) => packPlan(p, stored, dayOf(Date.now())) };
 const newId = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
 const nameOf = (b: PlannedBlock) => b.title || "Focus block";
 
@@ -20,7 +20,7 @@ export function useBlockPlan(on: boolean, workspace: string | undefined, timer: 
   const [open, setOpen] = useState(false);
   const [cleared, setCleared] = useState<PlannedBlock[]>();
   const [finished, setFinished] = useState<string>();
-  const [problem, setProblem] = useState(false);
+  const [problem, setProblem] = useState("");
   const today = dayOf(Date.now());
   const blocks = kept.value?.day === today ? kept.value.blocks : [];
   const states = blocks.map((b) => stateOf(b, timer));
@@ -28,8 +28,8 @@ export function useBlockPlan(on: boolean, workspace: string | undefined, timer: 
   const allDone = blocks.length > 0 && states.every((s) => s === "done");
   const loaded = kept.value !== undefined;
 
-  useEffect(() => { setOpen(false); setCleared(undefined); setFinished(undefined); setProblem(false); }, [on, workspace]);
-  const save = async (fn: (p: BlockPlan) => BlockPlan) => { setProblem(false); const ok = await kept.change(fn); if (!ok) setProblem(true); return ok; };
+  useEffect(() => { setOpen(false); setCleared(undefined); setFinished(undefined); setProblem(""); }, [on, workspace]);
+  const save = async (fn: (p: BlockPlan) => BlockPlan) => { setProblem(""); const ok = await kept.change(fn); if (!ok) setProblem(kept.refused() || "Your plan could not be saved on this device. Try again."); return ok; };
   // A plan is for its own day.
   const stale = loaded && kept.value?.day !== today;
   useEffect(() => { if (stale) { setCleared(undefined); void kept.change((p) => (p.blocks.length ? p : { ...p })); } }, [stale]);
@@ -57,7 +57,7 @@ export function useBlockPlan(on: boolean, workspace: string | undefined, timer: 
     canStart: rest.length >= PLAN_MIN || (rest.length > 0 && states.some((s) => s !== "todo")),
     cleared: on && !showing ? cleared : undefined,
     finished: on && !showing && finished !== undefined && finished === startedAt && status === "completed",
-    problem: on && problem,
+    problem: on ? problem : "",
     open: () => { setOpen(true); setCleared(undefined); },
     add: (b: { title: string; minutes: number; task?: PlannedTask }) => {
       const block: PlannedBlock = { id: newId(), title: cleanTitle(b.title), minutes: b.minutes, ...(b.task ? { task: b.task } : {}) };
@@ -156,12 +156,12 @@ export function BlockPlanList(props: { lab: BlockPlanLab; breakUntil: number | u
       })}
     </ol>}
     <p class="plan-note">{!lab.begun && need > 0
-      ? `${rest.length ? "Add one more" : `Add ${PLAN_MIN} to ${PLAN_MAX} blocks`}: set an intention and a length above, then press Add to plan.`
+      ? `${rest.length ? "Add one more" : `Add ${PLAN_MIN} to ${PLAN_MAX} blocks`}: say what each is for and pick a length above, then press Add to plan.`
       : <>Times if you start {breakUntil === undefined ? "now" : "when your break ends"}{rest.length > 1 && `, with ${breakMin} min breaks between`}. Nothing starts by itself.</>}
       {rest.length > 0 && <Notes times={times} now={now} />}
       {lab.full && props.composing && ` ${PLAN_MAX} blocks is the most a plan holds.`}</p>
     <p class="sr-only" role="status">{said}</p>
-    {lab.problem && <p class="lab-line" role="alert">Your plan could not be saved on this device. Try again.</p>}
+    {lab.problem && <p class="lab-line" role="alert">{lab.problem}</p>}
     {first && lab.canStart && <button type="button" class="btn primary cta" disabled={disabled || !props.canStart} aria-describedby={`plan-${first.id}`} onClick={() => onStart(first)}><Icon name="play" size={14} />{lab.begun ? "Start next" : "Start first block"}</button>}
     <div class="plan-foot">
       {!props.composing && !lab.full && <LinkButton tone="muted" disabled={disabled} onClick={props.onAdd}>Add a block</LinkButton>}
@@ -174,7 +174,7 @@ export function BlockPlanList(props: { lab: BlockPlanLab; breakUntil: number | u
 export function BlockPlanStart({ lab, disabled, onOpen, onUndo }: { lab: BlockPlanLab; disabled: boolean; onOpen: () => void; onUndo: () => void }) {
   return <div class="plan-foot" data-plan-in>
     {lab.finished && <p class="lab-line" role="status">That was the last block of your plan.</p>}
-    {lab.problem && <p class="lab-line" role="alert">Your plan could not be saved on this device. Try again.</p>}
+    {lab.problem && <p class="lab-line" role="alert">{lab.problem}</p>}
     {lab.cleared ? <p class="lab-line"><span role="status">Plan cleared.</span> <LinkButton size="inline" onClick={() => { lab.undo(); onUndo(); }}>Undo</LinkButton></p>
       : <LinkButton tone="muted" disabled={disabled} onClick={onOpen}>Plan a few blocks</LinkButton>}
   </div>;

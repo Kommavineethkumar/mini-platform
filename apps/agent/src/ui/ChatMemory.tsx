@@ -1,8 +1,8 @@
 // What fills a chat's memory and what would save some: the short view that opens from the message box's meter (`MemoryPop`), and
 // the full one in the details' Context tab (`MemorySection`). The figures are core/context-fill.ts and core/session-waste.ts,
 // the words memoryWords.ts; everything is worked out in the view from the open chat, and only a press changes anything.
-import { Button, Icon, Spinner } from "@mini/kit";
-import { useMemo, useState } from "preact/hooks";
+import { Button, Icon, Spinner, useListMotion } from "@mini/kit";
+import { useMemo, useRef, useState } from "preact/hooks";
 import { biggestPieces, fillOf, type Piece } from "../core/context-fill";
 import type { Waste, WasteReport } from "../core/session-waste";
 import type { Run } from "../core/types";
@@ -47,7 +47,7 @@ function FillList({ rows, exact }: { rows: readonly FillRow[]; exact?: boolean }
   );
 }
 
-const SUMMARIZE = "Summarize older messages";
+const SUMMARIZE = "Summarise older messages";
 
 /**
  * The meter's popover: how full, what fills it, and the one thing to do about it. `inPlace`: the side panel has no details
@@ -94,7 +94,7 @@ function Way({ c, s, w }: { c: Controller; s: UiState; w: Waste }) {
   };
   const changes = fix?.kind === "shorten" || fix?.kind === "summarize";
   return (
-    <li data-way={w.kind}>
+    <li data-way={w.kind} data-flip-key={w.kind}>
       <div class="mem-title">{words.title}</div>
       <div>{words.why}</div>
       <div class="muted num">{words.size}</div>
@@ -106,10 +106,12 @@ function Way({ c, s, w }: { c: Controller; s: UiState; w: Waste }) {
 const WAYS_SHOWN = 3;
 function Ways({ c, s, report }: { c: Controller; s: UiState; report: WasteReport }) {
   const [first, rest] = [report.found.slice(0, WAYS_SHOWN), report.found.slice(WAYS_SHOWN)];
+  const list = useRef<HTMLUListElement>(null);
+  useListMotion(list, first.map((w) => w.kind));
   return (
     <div class="mem-block">
       <div class="cap">Ways to save</div>
-      {first.length === 0 ? <div class="muted" role="status">Nothing in this chat looks wasted.</div> : <ul class="mem-ways" aria-label="Ways to save in this chat">{first.map((w) => <Way key={w.kind} c={c} s={s} w={w} />)}</ul>}
+      {first.length === 0 ? <div class="muted" role="status">Nothing in this chat looks wasted.</div> : <ul ref={list} class="mem-ways" aria-label="Ways to save in this chat">{first.map((w) => <Way key={w.kind} c={c} s={s} w={w} />)}</ul>}
       {rest.length > 0 && <details class="ag-fold"><summary>{rest.length} more</summary><ul class="mem-ways" aria-label="More ways to save">{rest.map((w) => <Way key={w.kind} c={c} s={s} w={w} />)}</ul></details>}
     </div>
   );
@@ -118,14 +120,16 @@ function Ways({ c, s, report }: { c: Controller; s: UiState; report: WasteReport
 function Biggest({ c, s, pieces, runs, used }: { c: Controller; s: UiState; pieces: readonly Piece[]; runs: readonly Run[]; used: number }) {
   const steps = useMemo(() => stepsByCall(runs), [runs]);
   const locked = s.session.running || s.compacting;
+  const list = useRef<HTMLUListElement>(null);
+  useListMotion(list, pieces.map((p) => p.id));
   return (
     <details class="ag-fold">
       <summary>What takes the most room</summary>
-      <ul class="mem-big" aria-label="What takes the most room">
+      <ul ref={list} class="mem-big" aria-label="What takes the most room">
         {pieces.map((p) => {
           const name = pieceName(p, steps);
           return (
-            <li key={p.id}>
+            <li key={p.id} data-flip-key={p.id}>
               <span class="mem-name" title={name}>{name}</span>
               <span class="muted num" title={`About ${kTokens(p.tokens)} tokens`}>{shareWords(Math.round((p.tokens / Math.max(1, used)) * 100))}</span>
               {p.old ? <Button size="sm" kind="ghost" label={`Shorten ${name}`} disabled={locked} onClick={() => void c.shortenResults([p.id])}>Shorten</Button> : <span class="muted" title="The latest steps are still being used">In use</span>}

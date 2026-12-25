@@ -289,13 +289,16 @@ export function stateText(item: Item, me: Me, today: string): string {
     return next && daysBetween(today, next.from) <= SOON_DAYS ? `Free until ${dateText(next.from, today)}, then booked by ${next.id === me.id ? "you" : next.name}` : "Free";
   }
   const who = h.id === me.id ? "You have" : `${h.name} has`, since = h.since >= today ? "since today" : `since ${dateText(h.since, today)}`;
-  return `${who} it ${since}${!h.back ? "" : h.back < today ? `, due back ${dateText(h.back, today)}` : h.back === today ? ", back today" : `, back by ${dateText(h.back, today)}`}`;
+  return `${who} it ${since}${!h.back ? "" : h.back < today ? `, was due back ${dateText(h.back, today)}` : h.back === today ? ", back today" : `, back by ${dateText(h.back, today)}`}`;
 }
 export const asksText = (asks: readonly AskRow[]): string =>
   asks.length === 0 ? "" : asks.length === 1 ? `${asks[0]?.name} asks for it` : `${asks[0]?.name} and ${asks.length === 2 ? asks[1]?.name : `${asks.length - 1} others`} ask for it`;
+/** A free thing that somebody hands out themselves says so where it says it is free. */
+const asksFirst = ({ item, last }: Row, me: Me, today: string): string =>
+  item.ask && item.owner.id !== me.id && !item.holder && !item.fault && !last?.not && !bookedOn(item, today) ? `ask ${item.owner.name} first` : "";
 /** The second line of a row in the list. */
 export const rowText = (row: Row, me: Me, today: string): string =>
-  [(!row.item.holder && lostText(row, me, today)) || stateText(row.item, me, today), row.item.holder ? "" : row.item.place, asksText(row.asks.filter((a) => a.id !== me.id)), askedBackText(row, today), row.offer ? NEEDS : "", !row.item.fault && careDue(row.care, today) ? CARE_DUE : ""].filter(Boolean).join(" · ");
+  [(!row.item.holder && lostText(row, me, today)) || stateText(row.item, me, today), asksFirst(row, me, today), row.item.holder ? "" : row.item.place, asksText(row.asks.filter((a) => a.id !== me.id)), askedBackText(row, today), row.offer ? NEEDS : "", !row.item.fault && careDue(row.care, today) ? CARE_DUE : ""].filter(Boolean).join(" · ");
 export function sumText(rows: readonly Row[]): string {
   const out = rows.filter((r) => r.item.holder).length;
   return `${rows.length} ${rows.length === 1 ? "thing" : "things"}${out ? `, ${out} in use` : ""}`;

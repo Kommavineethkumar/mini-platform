@@ -70,7 +70,7 @@ describe("parsePdfDate", () => {
     for (const tail of ["Z24'00'", "Z00'60'", "Zx", "Z00'00'x"]) expect(parsePdfDate(`D:20240229103000${tail}`), tail).toBeNull();
   });
   it("is null, quickly, for a hostile million-character string", () => {
-    for (const s of ["D:2024" + "0".repeat(1_000_000), "D:20240229103000Z" + "0'".repeat(500_000), "D:" + "9".repeat(999_998) + "x"]) expect(parsePdfDate(s)).toBeNull();
+    for (const s of [`D:2024${"0".repeat(1_000_000)}`, `D:20240229103000Z${"0'".repeat(500_000)}`, `D:${"9".repeat(999_998)}x`]) expect(parsePdfDate(s)).toBeNull();
   });
 });
 
@@ -114,11 +114,11 @@ describe("docProperties", () => {
   it("cuts a long value to 500 characters with a closing ellipsis", () => {
     const t = docProperties({ Title: "x".repeat(600) }).title;
     expect(t).toHaveLength(500);
-    expect(t).toBe("x".repeat(499) + "…");
+    expect(t).toBe(`${"x".repeat(499)}…`);
   });
   it("does not cut a surrogate pair in half", () => {
-    const t = docProperties({ Title: "a".repeat(498) + "😀" + "b".repeat(200) }).title;
-    expect(t).toBe("a".repeat(498) + "…");
+    const t = docProperties({ Title: `${"a".repeat(498)}😀${"b".repeat(200)}` }).title;
+    expect(t).toBe(`${"a".repeat(498)}…`);
     expect(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])/.test(t)).toBe(false);
   });
   it("removes a right-to-left override from the middle of a title and leaves the rest as it was (ruling 17a-i)", () => {

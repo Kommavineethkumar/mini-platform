@@ -38,7 +38,7 @@ it("the pane header of a pane that is not focused names the site that waits; non
 
 it("a row shows the mark and says it in its label; the badge word is never drawn", () => {
   sidebarEntries.value = [tab()];
-  const e = entries.value[0]!;
+  const e = entries.value[0];
   act(() => render(h(EntryRow, { node: { entry: e, children: [] }, onMenu: () => {} }), root));
   expect(root.querySelector(".sb-ask")?.getAttribute("aria-label")).toBe("news.example is asking to use your camera");
   expect(root.querySelector(".sb-r")!.getAttribute("aria-label")).toContain("news.example is asking to use your camera");

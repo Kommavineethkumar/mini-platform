@@ -35,6 +35,6 @@ export function lastDays(log: readonly DoneBlock[], now: number, say: (minutes: 
   const usual = weeks >= WEEKS_MIN ? Math.round(minutes / weeks / 5) * 5 : 0, first = new Date(y, m, day - WEEK + 1);
   return {
     text: `${say(bars.reduce((n, b) => n + b, 0))} in ${WEEK} days${usual ? `, usually about ${say(usual)}` : ""}`,
-    from: `${first.getFullYear()}-${pad(first.getMonth() + 1)}-${pad(first.getDate())}`, bars,
+    from: `${first.getFullYear()}-${pad(first.getMonth() + 1)}-${pad(first.getDate())}`, bars, values: bars.map(say),
   };
 }

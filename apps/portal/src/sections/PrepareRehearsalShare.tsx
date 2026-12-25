@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Button, FilePicker } from "@mini/kit";
+import { Failed } from "../kitx";
 import { layoutBundle } from "@mini/types";
 import { mini, toPortalError } from "../host";
 import { agentRehearsals, getAccount, type ManagedAgentService, type RehearsalPreview,
@@ -299,8 +300,8 @@ export function PrepareRehearsalShare({ account, person, workspace, service, tea
   return <section aria-label="Prepare rehearsal review">
     <h4>{followUp ? "Prepare follow-up rehearsal" : "Prepare rehearsal"} · {service.name} · version {service.revision}</h4>
     {followUp && <p>In response to comparison <code>{followUp.previous.comparisonDigest.slice(0, 12)}</code>. The original review stays unchanged.</p>}
-    {shareError && <p role="alert">{shareError}</p>}
-    {receiptReadError && <div role="alert">{receiptReadError} <Button size="sm" onClick={() => void loadReceipt()}>Retry saved share check</Button></div>}
+    <Failed error={shareError} />
+    {receiptReadError && <Failed error={receiptReadError}><Button size="sm" onClick={() => void loadReceipt()}>Retry saved share check</Button></Failed>}
     {published && <p role="status">{published.previousReview?.publicationId !== respondingTo ? "Recovered a previous share; this preparation was not sent. " : ""}
       Shared with {published.reviewer.name} for version {published.service.revision}. Find it in Sent rehearsals.</p>}
     {pending && <section aria-label="Pending rehearsal share">
@@ -319,7 +320,7 @@ export function PrepareRehearsalShare({ account, person, workspace, service, tea
           emptyText={readingFile ? "Reading file on this device…" : fileError ? "File not loaded"
             : comparison ? "Offline rehearsal loaded. Nothing shared." : undefined}
           onFiles={fs => void read(fs[0])} />
-        {fileError && <p role="alert">{fileError}</p>}
+        <Failed error={fileError} />
         {comparison && <section class="hint" aria-label="Local comparison summary">
           Current: {profileLabels[comparison.names.current]} · Candidate: {profileLabels[comparison.names.candidate]} · Scored in both: {comparison.rows.filter(row => row.current && row.candidate).length} of {comparison.rows.length} fixtures.
         </section>}
@@ -329,7 +330,7 @@ export function PrepareRehearsalShare({ account, person, workspace, service, tea
           {allowed.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}
         </select></label>
         {loadingChoices && <p role="status">Checking eligible reviewers…</p>}
-        {audienceError && <p role="alert">{audienceError} {team && <Button size="sm" onClick={() => load(team)}>Reload reviewers</Button>}</p>}
+        {audienceError && <Failed error={audienceError}>{team && <Button size="sm" onClick={() => load(team)}>Reload reviewers</Button>}</Failed>}
         {choices && (choices.reviewers.length ? <label>Named reviewer
           <select disabled={shareBusy} value={reviewer} onChange={e => { clearPreview(); setReviewer(e.currentTarget.value); }}>
             <option value="">Choose a reviewer</option>
@@ -340,7 +341,7 @@ export function PrepareRehearsalShare({ account, person, workspace, service, tea
         {followUp && !audienceReady && <p>The original team is no longer eligible for this service.</p>}
         <Button size="sm" disabled={!comparison || !selected || !audienceReady || previewing || shareBusy} onClick={prepare}>Preview for reviewer</Button>
         {previewing && <p role="status">Preparing exact preview…</p>}
-        {previewError && <p role="alert">{previewError}</p>}
+        <Failed error={previewError} />
       </div>
       {preview && <section aria-label="Comparison preview">
         <RehearsalEvidence publication={preview} />

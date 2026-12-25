@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { ConnectDialog } from "../settings/Accounts";
-import { api } from "../../api/client";
+import { HostError, api } from "../../api/client";
 
 let root: HTMLDivElement | undefined;
 afterEach(() => { if (root) render(null, root); root?.remove(); root = undefined; document.body.innerHTML = ""; vi.restoreAllMocks(); });
@@ -21,7 +21,7 @@ describe("forgotten portal password", () => {
   it("shows what a person can do under the password in sign-in mode, in plain words", async () => {
     await open();
     const el = line();
-    expect(el?.textContent).toBe("Forgot your local portal password? Ask the server operator to verify your identity and issue a one-time recovery code, then choose Recover account. For single sign-on, contact your identity provider.");
+    expect(el?.textContent).toBe("Forgot your password? Ask whoever runs your organisation's portal for a recovery code, then choose Recover account. A work account's password is reset where you sign in to work.");
     expect(el?.textContent).not.toMatch(/!/);
     const pw = document.querySelector('input[name="password"]');
     expect(pw && el && (pw.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING)).toBeTruthy();
@@ -64,7 +64,7 @@ describe("forgotten portal password", () => {
       portalUrl: "https://portal.example.test", email: "user@example.test",
       password: "new-password", recoveryCode: "TEST-CODE",
     }), expect.anything());
-    expect(connect.mock.calls[0]![0]).not.toHaveProperty("register");
+    expect(connect.mock.calls[0][0]).not.toHaveProperty("register");
   });
 
   it("clears a submitted code when the person stops waiting and does not replay it", async () => {
@@ -101,5 +101,27 @@ describe("forgotten portal password", () => {
     expect(line()).toBeNull();
     await act(() => { (tab("Sign in") as HTMLElement).click(); });
     expect(line()).not.toBeNull();
+  });
+});
+
+describe("a portal that could not be reached", () => {
+  it("is said right under the address, which takes the keyboard, and not at the end of the form", async () => {
+    vi.spyOn(api, "connectAccount").mockRejectedValue(new HostError(502, { code: "upstream_error", message: "Could not reach the portal: io: failed to lookup address information" } as never));
+    await open();
+    const fill = async (name: string, value: string) => {
+      const el = document.querySelector(`input[name="${name}"]`) as HTMLInputElement;
+      await act(() => { el.value = value; el.dispatchEvent(new Event("input", { bubbles: true })); });
+    };
+    await fill("portal", "https://portal.example.test");
+    await fill("email", "user@example.test");
+    await fill("password", "a-password");
+    const submit = [...document.querySelectorAll("button")].filter((b) => b.textContent?.trim() === "Sign in").pop();
+    await act(async () => { (submit as HTMLElement).click(); await new Promise((r) => setTimeout(r, 0)); });
+    const note = document.querySelector("#connect-error"), portal = document.querySelector('input[name="portal"]'), email = document.querySelector('input[name="email"]');
+    expect(note?.textContent).toBe("Mini could not find that portal address. Check that you are online and that the address is right.");
+    expect(document.querySelectorAll("#connect-error")).toHaveLength(1);
+    expect(document.activeElement).toBe(portal);
+    expect(portal && note && portal.compareDocumentPosition(note) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(email && note && note.compareDocumentPosition(email) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 });

@@ -131,7 +131,7 @@ it("keeps a lone view movable: its band breadcrumb is the drag handle its missin
   expect(root.querySelector('.panes [data-drop="dock"]')).not.toBeNull();
   act(() => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
   expect(pane("t1").classList.contains("lifting")).toBe(false);
-  expect(layout.value.items[0]!.slot).toBe("pane");
+  expect(layout.value.items[0].slot).toBe("pane");
 
   // Dropped on the dock zone, the view moves there (and is no longer the solo view named by the band).
   ptr("pointerdown", 100, 20);
@@ -237,4 +237,22 @@ it("opens a lone view's options from the keyboard in the band", () => {
   Object.defineProperty(ev, "getModifierState", { value: () => false });
   act(() => { window.dispatchEvent(ev); });
   expect(document.querySelector('[role="menu"][aria-label="View options"]')).not.toBeNull();
+});
+
+it("names the project you are in, and the workspace it is in", () => {
+  const at = (project?: string) => act(() => {
+    contexts.value = {
+      active: { account: "account", org: "org", workspace: "ws", ...(project ? { project } : {}) }, local: [],
+      accounts: [{ id: "account", portalUrl: "https://portal.example", user: { id: "me", name: "Asha", email: "asha@example.com" },
+        orgs: [{ id: "org", name: "Team", role: "member", workspaces: [{ id: "ws", name: "Studio", role: "member", projects: [{ id: "p", name: "Website" }] }] }] }],
+    } as never;
+  });
+  const place = () => root.querySelector<HTMLElement>(".sidebar .ctx-btn");
+  at("p");
+  expect(place()?.querySelector(".t")?.textContent).toBe("Website");
+  expect(place()?.querySelector(".ctx-in")?.textContent).toBe("Studio");
+  expect(place()?.getAttribute("aria-label")).toBe("Project: Website in Studio. Switch workspace");
+  at();
+  expect(place()?.textContent).toBe("Studio");
+  expect(place()?.getAttribute("aria-label")).toBe("Workspace: Studio. Switch workspace");
 });

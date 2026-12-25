@@ -94,7 +94,7 @@ it("moves focus into the comparison and returns it on explicit close", async () 
 
 it("does not take focus from elsewhere when returning to the window clears the comparison", async () => {
   const load = vi.fn<() => Promise<readonly [string, string]>>().mockResolvedValue(["Original", "Revised"]);
-  await act(() => render(<><button>Other action</button><AgentPlanComparison from={2} to={3} current={() => true} load={load} /></>, root));
+  await act(() => render(<><button type="button">Other action</button><AgentPlanComparison from={2} to={3} current={() => true} load={load} /></>, root));
   await click("Compare versions 2 and 3");
   const other = button("Other action");
   other?.focus();

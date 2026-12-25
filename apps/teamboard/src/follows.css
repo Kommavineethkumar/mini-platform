@@ -3,4 +3,4 @@
 .follow { display: inline-flex; align-items: center; gap: var(--sp-1); min-width: 0; margin-block: calc(-1 * var(--sp-15)); }
 .follow > .btn { flex: none; }
 .follow-who { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.follow-mark { flex: none; display: inline-flex; align-items: center; color: var(--muted); }
+.follow-mark { flex: none; display: inline-flex; align-items: center; gap: var(--sp-05); color: var(--muted); }

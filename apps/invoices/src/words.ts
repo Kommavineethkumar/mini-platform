@@ -1,0 +1,104 @@
+// What is said about invoices: where one stands, what waits, and one invoice as plain text for an email. The worker and the
+// view say the same things and only write amounts in their own way (`Writer`). Pure.
+import { dueText, longDay, shortDay } from "./days";
+import { isOpen, lastPaid, leftOf, paidOf, type Row, type State, stateOf, type Waiting } from "./invoice";
+import { digitsOf, plainMoney, rateWords } from "./money";
+
+export interface Writer {
+  /** In a sentence: whole amounts without decimals. */
+  say: (minor: number, code: string) => string;
+  /** In a total: always the currency's own decimals. */
+  full: (minor: number, code: string) => string;
+  /** In a column under the currency's name: the number alone. */
+  bare: (minor: number, code: string) => string;
+  number: (n: number) => string;
+}
+const full = (minor: number, code: string): string => plainMoney(minor, code, digitsOf(code));
+export const plainWriter: Writer = { say: (m, c) => plainMoney(m, c), full, bare: full, number: String };
+
+export const invoicesWord = (n: number): string => `${n} invoice${n === 1 ? "" : "s"}`;
+/** "€20", "€20 and $5", "€20, $5 and £1" */
+export const joined = (all: readonly string[]): string => (all.length < 3 ? all.join(" and ") : `${all.slice(0, -1).join(", ")} and ${all[all.length - 1]}`);
+
+/** "€4,200 and $300 to be paid", or what is so when nothing waits. */
+export const waitingText = (all: readonly Waiting[], w: Writer): string => (all.length ? `${joined(all.map((x) => w.say(x.total, x.currency)))} to be paid` : "Nothing is waiting to be paid");
+/** How much of it is late, and from how many invoices all of it is: "€1,200 overdue" and "3 invoices in all". */
+export function overdueSum(all: readonly Waiting[], w: Writer): { late: string; rest: string } {
+  const late = all.filter((x) => x.overdueCount), n = all.reduce((k, x) => k + x.overdueCount, 0), count = all.reduce((k, x) => k + x.count, 0);
+  if (!n) return { late: "", rest: count ? `${invoicesWord(count)}, none overdue` : "" };
+  return n === count ? { late: count === 1 ? "Overdue" : "All of it overdue", rest: invoicesWord(count) } : { late: `${joined(late.map((x) => w.say(x.overdue, x.currency)))} overdue`, rest: `${invoicesWord(count)} in all` };
+}
+
+export const STATE_NAME: Record<State, string> = { draft: "Draft", waiting: "Waiting to be paid", partly: "Partly paid", overdue: "Overdue", paid: "Paid", cancelled: "Cancelled", replaced: "Replaced" };
+
+/** Where an invoice stands, in a few words: "Overdue 3 days", "Due 29 Dec, €200 of €500 paid", "Paid 3 Dec", "Draft". */
+export function standsText(r: Row, today: string, w: Writer): string { return [whenText(r, today), partText(r, today, w)].filter(Boolean).join(", "); }
+
+/** "Overdue 3 days", "Due 29 Dec", "Paid 3 Dec" */
+export function whenText(r: Row, today: string): string {
+  const s = stateOf(r, today);
+  if (s === "draft") return "Draft";
+  if (s === "paid") return r.payments.length ? `Paid ${shortDay(lastPaid(r), today)}` : "Nothing to pay";
+  if (!isOpen(s)) return s === "replaced" ? `Replaced by ${r.over?.by?.number}` : "Cancelled";
+  return dueText(r.due, today);
+}
+/** "€200 of €500 paid", while more is to come. */
+export const partText = (r: Row, today: string, w: Writer): string => (isOpen(stateOf(r, today)) && r.payments.length ? `${w.say(paidOf(r), r.currency)} of ${w.say(r.total, r.currency)} paid` : "");
+
+// ------------------------------------------------------------------ one invoice
+
+export interface PaperLine { what: string; quantity: number; price: number; amount: number }
+/** An invoice with everything that stands on it, amounts in smallest parts. */
+export interface Sheet {
+  title: string; number: string; state: State; currency: string;
+  from: { name: string; address: string; taxLabel: string; taxNumber: string; howToPay: string };
+  client: { name: string; address: string; taxNumber: string };
+  date: string; due: string;
+  lines: PaperLine[];
+  subtotal: number; discount: number; /** Thousandths of a percent, when it is a share. */ discountRate: number | null;
+  beforeTax: number; taxes: { name: string; rate: number; amount: number }[]; inclusive: boolean; total: number;
+  payments: { date: string; amount: number }[];
+  note: string;
+  /** The number of the one this takes the place of. */
+  corrects: string | null;
+}
+
+export const discountName = (rate: number | null): string => (rate === null ? "Discount" : `Discount ${rateWords(rate)}`);
+/** The rows between the lines and the total: what they are called and what they come to. */
+export function sumRows(s: Sheet): { label: string; amount: number; quiet?: boolean }[] {
+  const discount = s.discount ? [{ label: discountName(s.discountRate), amount: -s.discount }] : [];
+  if (s.inclusive || !s.taxes.length) return s.discount ? [{ label: "Subtotal", amount: s.subtotal }, ...discount] : [];
+  return [{ label: "Subtotal", amount: s.subtotal }, ...discount, ...s.taxes.map((t) => ({ label: `${t.name} ${rateWords(t.rate)}`, amount: t.amount }))];
+}
+/** With prices that have the tax in them: the tax that is in the total. */
+export const insideRows = (s: Sheet): { label: string; amount: number }[] =>
+  (s.inclusive && s.taxes.length ? [{ label: "Total before tax", amount: s.beforeTax }, ...s.taxes.map((t) => ({ label: `${t.name} ${rateWords(t.rate)} in the total`, amount: t.amount }))] : []);
+
+/** A few words for a client who has not paid in time, to paste into an email or a message. */
+export function reminderText(s: Sheet, w: Writer): string {
+  const money = (n: number): string => w.full(n, s.currency), left = leftOf(s), part = left < s.total;
+  return [
+    s.client.name ? `Hello ${s.client.name},` : "Hello,",
+    `A reminder about invoice ${s.number} for ${money(s.total)}. It was due on ${longDay(s.due)}, and ${part ? `${money(left)} of it is still to be paid` : "it has not been paid yet"}.`,
+    ...(s.from.howToPay ? [`How to pay:\n${s.from.howToPay}`] : []),
+    "If you have paid it in the meantime, thank you, and please ignore this.",
+    ...(s.from.name ? [s.from.name] : []),
+  ].join("\n\n");
+}
+
+/** One invoice as text for an email or a message. */
+export function invoiceText(s: Sheet, w: Writer): string {
+  const money = (n: number): string => w.full(n, s.currency), left = leftOf(s);
+  const lines = s.lines.map((l) => { const what = l.what || "Item"; return l.quantity === 1000 ? `${what}: ${money(l.amount)}` : `${what}: ${w.number(l.quantity / 1000)} × ${money(l.price)} = ${money(l.amount)}`; });
+  const parts = [
+    [`${s.title} ${s.number}`, `Date: ${longDay(s.date)}`, `Due: ${longDay(s.due)}`, ...(s.corrects ? [`Replaces ${s.corrects}`] : [])],
+    s.from.name || s.from.address ? [`From: ${s.from.name}`.trim(), ...(s.from.address ? [s.from.address] : []), ...(s.from.taxNumber ? [`${s.from.taxLabel}: ${s.from.taxNumber}`] : [])] : [],
+    s.client.name ? [`To: ${s.client.name}`, ...(s.client.address ? [s.client.address] : []), ...(s.client.taxNumber ? [`${s.from.taxLabel}: ${s.client.taxNumber}`] : [])] : [],
+    lines,
+    [...sumRows(s).map((r) => `${r.label}: ${money(r.amount)}`), `Total: ${money(s.total)}`, ...insideRows(s).map((r) => `${r.label}: ${money(r.amount)}`),
+      ...s.payments.map((p) => `Paid ${longDay(p.date)}: ${money(p.amount)}`), ...(s.payments.length ? [`Still to pay: ${money(left)}`] : [])],
+    s.from.howToPay && left > 0 ? ["How to pay:", s.from.howToPay] : [],
+    s.note ? [s.note] : [],
+  ];
+  return parts.filter((p) => p.length).map((p) => p.join("\n")).join("\n\n");
+}

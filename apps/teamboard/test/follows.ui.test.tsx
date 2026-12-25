@@ -91,7 +91,7 @@ it("shows a teammate who follows, and tells them once when the task moves, never
   expect(document.querySelector(".follow-who")?.textContent).toBe("You and Priya follow this");
   await move("t1");
   await vi.waitFor(() => expect(portal.inbox).toEqual([{ to: "priya", title: "the task “Task 1”" }]));
-  expect(portal.bodies[0]).toMatch(/^Moved from To do to Doing\. Followed by @\{user:priya\}\nmini:\/\/open/);
+  expect(portal.bodies[0]).toMatch(/^@\{user:priya\}: Moved from To do to Doing\.\nmini:\/\/open/);
   expect(portal.convs[0]?.scope).toEqual({ kind: "project", id: "prj_1" });
   await move("t2");
   expect(portal.bodies).toHaveLength(1);
@@ -104,7 +104,7 @@ it("tells followers of a comment", async () => {
   const box = document.querySelector<HTMLInputElement>('[aria-label="Write a comment"]');
   await act(async () => { if (box) { box.value = "The page is up"; box.dispatchEvent(new InputEvent("input", { bubbles: true })); } });
   await press([...document.querySelectorAll("button")].find((b) => b.textContent === "Comment" || b.getAttribute("aria-label") === "Post comment" || b.textContent === "Post"));
-  await vi.waitFor(() => expect(portal.bodies[0]).toMatch(/^New comment: “The page is up” Followed by @\{user:priya\}/));
+  await vi.waitFor(() => expect(portal.bodies[0]).toMatch(/^@\{user:priya\}: New comment: “The page is up”\n/));
 });
 
 it("tells nobody when the move is refused", async () => {
@@ -123,6 +123,22 @@ it("keeps the move and says so in one line when a follower could not be told", a
   await move("t1");
   await vi.waitFor(() => expect(h.toast).toHaveBeenCalledWith("Saved, but Priya, who follows this task, could not be told."));
   expect(tasks[0]?.column).toBe("doing");
+});
+
+it("names whom that change was for when one that waited for a connection is refused, not whom the first one was for", async () => {
+  await mount();
+  const priya = await follow(PRIYA, "t1");
+  await move("t1");
+  await vi.waitFor(() => expect(portal.bodies).toHaveLength(1));
+  await act(async () => { await priya.remove(followKey("t1", "priya")); });
+  await follow(ASHA, "t1");
+  portal.away = true;
+  await move("t1");
+  await vi.waitFor(async () => expect(await (h.messages as { pending(): Promise<unknown[]> }).pending()).toHaveLength(1));
+  expect(h.toast).not.toHaveBeenCalled();
+  portal.away = false; portal.refuse = true;
+  await act(async () => { await (h.messages as { flush(): Promise<void> }).flush(); }); await settle();
+  expect(h.toast.mock.calls.map((c) => c[0])).toEqual(["Saved, but Asha, who follows this task, could not be told."]);
 });
 
 it("puts the button back when following was not kept, and does not believe an entry written for somebody else", async () => {

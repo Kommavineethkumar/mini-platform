@@ -195,7 +195,7 @@ pub fn parse_list(field: &str, raw: &[String], org_id: &mut dyn FnMut(&str) -> M
         let e = match split(&s) {
             Some((PortalPattern::Is(Peer::Local), Some(slug))) if is_slug(slug) => match org_id(slug)? {
                 Some(id) => Entry { portal: PortalPattern::Is(Peer::Local), org: Some(id) },
-                None => return Err(bad("names no organization on this portal.")),
+                None => return Err(bad("names no organisation on this portal.")),
             },
             Some((PortalPattern::Is(Peer::Local), Some(_))) => return Err(bad(shape)),
             _ => Entry::parse(&s).ok_or_else(|| bad(shape))?,

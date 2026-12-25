@@ -366,7 +366,7 @@ it.each(["idle", "idle with outside focus", "another PDF", "another workspace"] 
 it("Save page to Notes hands Notes' capture sheet the page with the PDF's path and page", async () => {
   await open("papers/paper.pdf");
   await press("Save page to Notes");
-  expect(fx.sent).toEqual([{ intent: "share.text", data: { text: "Section 1 of the paper, with words of its own for page 1.", title: "paper", sourceTitle: "paper", app: "Reader", path: "papers/paper.pdf", page: 1 } }]);
+  expect(fx.sent).toEqual([{ intent: "share.text", to: "dev.mini.notes", data: { text: "Section 1 of the paper, with words of its own for page 1.", title: "paper", sourceTitle: "paper", app: "Reader", path: "papers/paper.pdf", page: 1 } }]);
   // Nothing is saved until the person presses Save in Notes, so nothing claims it was.
   expect(fx.toasts).toEqual([]);
 });

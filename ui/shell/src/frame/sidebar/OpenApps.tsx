@@ -9,7 +9,6 @@ import "./openApps.css";
 import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useRef } from "preact/hooks";
 import { AppIcon, gridStep, Icon, useScrollEdges } from "@mini/kit";
-import { sidebarCreateLabel } from "@mini/types";
 import { api, type ShellApp } from "../../api/client";
 import { categoryIcon } from "../../state/launcher";
 import { AGENT_APP } from "../../state/labs";
@@ -21,6 +20,7 @@ import type { RunPhase } from "../../state/agentRow";
 import { appById, winH } from "../../state/store";
 import { useAppButton } from "./appButton";
 import { sidebarCreate } from "./commands";
+import { newLabel } from "../../state/teamWrites";
 import { ARROW_LISTS, focusStop, stopsOf } from "./listStops";
 import { PHASE_WORDS, RunMark } from "./RunMark";
 import { EarlierFold, SectionHead, onListKey, useOpen } from "./rows";
@@ -47,6 +47,9 @@ const itemsOpen = (r: OpenRow): boolean => (r.shown ? !folded.value.has(`app:${r
  */
 const showItems = (r: OpenRow, open: boolean): void =>
   setFolds(r.shown ? { [`app:${r.appId}`]: !open, ...(open ? {} : { [`open:app:${r.appId}`]: false }) } : { [`open:app:${r.appId}`]: open, ...(open ? { [`app:${r.appId}`]: false } : {}) });
+
+/** How long an app that starts may be without the rows it had. */
+const STARTS_MS = 1500;
 
 /** What an open app holds in the Browser layout: how many rows, whether one of them is the selected one, and the rows. */
 export interface AppItems { count: number; /** One of them waits for the person or has something new. */ calls?: boolean; /** The most pressing run among them. */ run?: RunPhase | null; selected: boolean; noun: string; body: () => ComponentChildren }
@@ -78,7 +81,7 @@ const hint = (r: OpenRow): string => (r.title ? `${r.name}\n${r.title}` : r.name
 
 function Row({ r, a, items, above }: { r: OpenRow; a: ShellApp; items?: AppItems; /** A switch above the list, whose own selected row is the current one. */ above?: boolean }) {
   const btn = useAppButton(a);
-  const create = sidebarCreateLabel(a.manifest);
+  const create = newLabel(a);
   const has = !!items?.count;
   const open = has && itemsOpen(r);
   // The line that is selected is the item when it is in sight, else the app.
@@ -91,14 +94,22 @@ function Row({ r, a, items, above }: { r: OpenRow; a: ShellApp; items?: AppItems
   ].filter(Boolean).join(", ");
   // A press anywhere on the row. An app that is not in front comes to the front with its list open; on the app in front, the press
   // folds the list and the next one opens it. With Alt or Shift, and for an app with no list, the button does what it always does.
+  // An app that starts takes its rows back for a moment before it lists them again: a press in that moment still counts.
+  const listed = useRef(false);
+  useEffect(() => {
+    if (has) { listed.current = true; return; }
+    const t = setTimeout(() => { listed.current = false; }, STARTS_MS);
+    return () => clearTimeout(t);
+  }, [has]);
   const here = has && r.front && shellStageMode.value !== "launcher-strip";
   const came = useRef(false);
   const press: typeof btn.props.onClick = (e) => {
-    if (has && !e.altKey && !e.shiftKey) {
+    if ((has || listed.current) && !e.altKey && !e.shiftKey) {
       // The second press of a double click that brought the app here is not a press on the app in front.
       if (e.detail > 1 && came.current) return;
-      came.current = !here;
-      if (here) { showItems(r, !open); return; }
+      const inFront = here || (!has && r.front);
+      came.current = !inFront;
+      if (inFront) { showItems(r, !itemsOpen(r)); return; }
       setFolds({ [`app:${r.appId}`]: false }); // its list is open where it is going: on screen
     }
     btn.props.onClick(e);

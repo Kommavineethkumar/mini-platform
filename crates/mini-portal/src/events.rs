@@ -102,6 +102,7 @@ pub struct MessageReaders {
 #[derive(Debug, Clone)]
 pub struct CollabDraft {
     pub org_id: String,
+    /// Empty: the event does not say who acted.
     pub actor_id: String,
     pub workspace_id: String,
     /// Set for a project room.
@@ -121,7 +122,7 @@ impl CollabDraft {
                 None => Audience::Workspace(self.workspace_id.clone()),
             },
             at: now_ms(),
-            actor_id: Some(self.actor_id),
+            actor_id: (!self.actor_id.is_empty()).then_some(self.actor_id),
             target_kind: std::borrow::Cow::Borrowed("collab"),
             target_id: self.target_id,
             workspace_id: Some(self.workspace_id),
@@ -472,14 +473,99 @@ struct QueuedFrame {
     bytes: Bytes,
 }
 
-struct ConnQueue {
+#[derive(Default)]
+struct ConnBuffers {
     frames: VecDeque<QueuedFrame>,
     ephemeral: VecDeque<Bytes>,
+}
+
+/// Lazily allocates frame/ephemeral ring buffers on first delivery so idle connections stay 56 bytes smaller
+/// (~560 MiB saved across 10M idle connections).
+struct ConnQueue {
+    pending: Option<Box<ConnBuffers>>,
     lagged: bool,
     last_pushed_seq: u64,
     last_pushed_ephemeral: u64,
     waker: Option<std::task::Waker>,
 }
+
+impl ConnQueue {
+    #[inline]
+    fn buffers_mut(&mut self) -> &mut ConnBuffers {
+        self.pending.get_or_insert_with(|| Box::new(ConnBuffers::default()))
+    }
+
+    #[inline]
+    fn clear_all(&mut self) {
+        self.pending = None;
+    }
+
+    #[inline]
+    fn clear_frames(&mut self) {
+        if let Some(b) = &mut self.pending {
+            b.frames.clear();
+            if b.ephemeral.is_empty() {
+                self.pending = None;
+            }
+        }
+    }
+
+    #[inline]
+    fn pop_next(&mut self) -> Option<QueuedFrame> {
+        let b = self.pending.as_mut()?;
+        if let Some(item) = b.frames.pop_front() {
+            if b.frames.is_empty() && b.frames.capacity() > 16 {
+                b.frames.shrink_to(8);
+            }
+            Some(item)
+        } else {
+            let ev = b.ephemeral.pop_front().map(|bytes| QueuedFrame {
+                seq: 0,
+                ephemeral: true,
+                bytes,
+            });
+            if b.ephemeral.is_empty() && b.ephemeral.capacity() > 16 {
+                b.ephemeral.shrink_to(8);
+            }
+            ev
+        }
+    }
+
+    #[cfg(test)]
+    #[inline]
+    fn frames_len(&self) -> usize {
+        self.pending.as_ref().map_or(0, |b| b.frames.len())
+    }
+
+    #[cfg(test)]
+    #[inline]
+    fn ephemeral_len(&self) -> usize {
+        self.pending.as_ref().map_or(0, |b| b.ephemeral.len())
+    }
+}
+
+/// Identity hasher for `u64` keys derived from cryptographic SHA-256 token prefixes (avoids SipHash with zero DoS risk).
+#[derive(Default)]
+struct IdentityU64Hasher(u64);
+
+impl std::hash::Hasher for IdentityU64Hasher {
+    #[inline]
+    fn write(&mut self, bytes: &[u8]) {
+        if bytes.len() >= 8 {
+            self.0 = u64::from_ne_bytes(bytes[..8].try_into().unwrap_or([0; 8]));
+        }
+    }
+    #[inline]
+    fn write_u64(&mut self, i: u64) {
+        self.0 = i;
+    }
+    #[inline]
+    fn finish(&self) -> u64 {
+        self.0
+    }
+}
+
+type BuildIdentityU64 = std::hash::BuildHasherDefault<IdentityU64Hasher>;
 
 const FLAG_REVOKED: u8 = 1 << 0;
 const FLAG_SCOPES_DIRTY: u8 = 1 << 1;
@@ -554,7 +640,11 @@ impl ConnIds {
     }
 }
 
-fn map_insert_conn_id<K: Eq + std::hash::Hash>(map: &mut HashMap<K, ConnIds>, key: K, id: u32) {
+fn map_insert_conn_id<K: Eq + std::hash::Hash, S: std::hash::BuildHasher>(
+    map: &mut HashMap<K, ConnIds, S>,
+    key: K,
+    id: u32,
+) {
     match map.entry(key) {
         std::collections::hash_map::Entry::Vacant(e) => {
             e.insert(ConnIds::One(id));
@@ -565,10 +655,11 @@ fn map_insert_conn_id<K: Eq + std::hash::Hash>(map: &mut HashMap<K, ConnIds>, ke
     }
 }
 
-fn map_remove_conn_id<K, Q>(map: &mut HashMap<K, ConnIds>, key: &Q, id: u32)
+fn map_remove_conn_id<K, Q, S>(map: &mut HashMap<K, ConnIds, S>, key: &Q, id: u32)
 where
     K: Eq + std::hash::Hash + std::borrow::Borrow<Q>,
     Q: Eq + std::hash::Hash + ?Sized,
+    S: std::hash::BuildHasher,
 {
     let empty = match map.get_mut(key) {
         Some(ids) => ids.remove(id),
@@ -579,12 +670,14 @@ where
     }
 }
 
-/// Slim per-connection push mailbox (~128 bytes; zero heap allocation while idle).
+/// Slim per-connection push mailbox (~104 bytes; zero heap allocation while idle).
 struct StreamConn {
     user_id: Arc<str>,
     token_digest: [u8; 32],
     phase: u8,
     flags: std::sync::atomic::AtomicU8,
+    /// Index inside `OrgTopics::phases[phase]` for O(1) disconnect (fits in existing 6-byte padding).
+    phase_pos: std::sync::atomic::AtomicU32,
     queue: Mutex<ConnQueue>,
 }
 
@@ -602,9 +695,9 @@ impl StreamConn {
             token_digest,
             phase,
             flags: std::sync::atomic::AtomicU8::new(f),
+            phase_pos: std::sync::atomic::AtomicU32::new(u32::MAX),
             queue: Mutex::new(ConnQueue {
-                frames: VecDeque::new(),
-                ephemeral: VecDeque::new(),
+                pending: None,
                 lagged: false,
                 last_pushed_seq: head,
                 last_pushed_ephemeral: 0,
@@ -683,20 +776,25 @@ impl StreamConn {
                     return;
                 }
                 q.last_pushed_ephemeral = ephemeral_id;
-                if q.ephemeral.len() >= EPHEMERAL_QUEUE_CAPACITY {
-                    q.ephemeral.pop_front();
+                let buf = q.buffers_mut();
+                if buf.ephemeral.len() >= EPHEMERAL_QUEUE_CAPACITY {
+                    buf.ephemeral.pop_front();
                 }
-                q.ephemeral.push_back(bytes.clone());
+                buf.ephemeral.push_back(bytes.clone());
             } else {
                 if seq <= q.last_pushed_seq {
                     return;
                 }
                 q.last_pushed_seq = seq;
-                if q.frames.len() >= CONN_QUEUE_CAPACITY {
+                let over_cap = q
+                    .pending
+                    .as_ref()
+                    .is_some_and(|b| b.frames.len() >= CONN_QUEUE_CAPACITY);
+                if over_cap {
                     q.lagged = true;
-                    q.frames.clear();
+                    q.clear_frames();
                 } else {
-                    q.frames.push_back(QueuedFrame {
+                    q.buffers_mut().frames.push_back(QueuedFrame {
                         seq,
                         ephemeral: false,
                         bytes: bytes.clone(),
@@ -819,8 +917,8 @@ impl ConnEntry {
 struct OrgTopics {
     conns: Slab<ConnEntry>,
     by_user: HashMap<Arc<str>, ConnIds>,
-    /// Keyed by 64-bit token digest prefix (full 256-bit digest verified on `StreamConn`).
-    by_token: HashMap<u64, ConnIds>,
+    /// Keyed by 64-bit token digest prefix (full 256-bit digest verified on `StreamConn`), using an identity hasher.
+    by_token: HashMap<u64, ConnIds, BuildIdentityU64>,
     /// All active connections partitioned across the 64 keepalive wheel phases (64x less wake CPU, 0 extra RAM).
     phases: [Vec<u32>; KEEPALIVE_PHASES],
     org_admins: Vec<u32>,
@@ -839,7 +937,7 @@ impl Default for OrgTopics {
         Self {
             conns: Slab::default(),
             by_user: HashMap::new(),
-            by_token: HashMap::new(),
+            by_token: HashMap::with_hasher(BuildIdentityU64::default()),
             phases: std::array::from_fn(|_| Vec::new()),
             org_admins: Vec::new(),
             org_approvers: Vec::new(),
@@ -926,6 +1024,8 @@ impl OrgTopics {
         let phase = (conn.phase as usize) & (KEEPALIVE_PHASES - 1);
         let is_admin = conn.is_admin();
         let is_approver = conn.is_approver();
+        let phase_pos = self.phases[phase].len() as u32;
+        conn.phase_pos.store(phase_pos, Ordering::Relaxed);
 
         // Populate topic indices before moving arcs into ConnEntry (zero redundant Vec clones!).
         let extra = if extra_ws.is_empty() && proj_arcs.is_empty() && conv_arcs.is_empty() {
@@ -972,9 +1072,25 @@ impl OrgTopics {
         map_remove_conn_id(&mut self.by_user, entry.conn.user_id.as_ref(), id);
         map_remove_conn_id(&mut self.by_token, &token_key(&entry.conn.token_digest), id);
         let phase = (entry.conn.phase as usize) & (KEEPALIVE_PHASES - 1);
-        vec_remove_u32(&mut self.phases[phase], id);
-        vec_remove_u32(&mut self.org_admins, id);
-        vec_remove_u32(&mut self.org_approvers, id);
+        let pos = entry.conn.phase_pos.load(Ordering::Relaxed) as usize;
+        let bucket = &mut self.phases[phase];
+        if pos < bucket.len() && bucket[pos] == id {
+            bucket.swap_remove(pos);
+            if pos < bucket.len() {
+                let swapped_id = bucket[pos];
+                if let Some(swapped) = self.conns.get(swapped_id) {
+                    swapped.conn.phase_pos.store(pos as u32, Ordering::Relaxed);
+                }
+            }
+        } else {
+            vec_remove_u32(bucket, id);
+        }
+        if entry.conn.is_admin() {
+            vec_remove_u32(&mut self.org_admins, id);
+        }
+        if entry.conn.is_approver() {
+            vec_remove_u32(&mut self.org_approvers, id);
+        }
         let (ws, projs, convs) = entry.take_all_scopes();
         for w in ws {
             if let Some(v) = self.workspaces.get_mut(&w) {
@@ -1015,18 +1131,24 @@ impl OrgTopics {
             return;
         }
         let Some(old) = self.conns.get_mut(id) else { return };
+        let was_admin = old.conn.is_admin();
+        let was_approver = old.conn.is_approver();
         old.conn.set_roles(scopes.is_admin, scopes.is_approver);
         let (old_ws, old_proj, old_conv) = old.take_all_scopes();
 
-        if scopes.is_admin {
-            vec_push_unique_u32(&mut self.org_admins, id);
-        } else {
-            vec_remove_u32(&mut self.org_admins, id);
+        if scopes.is_admin != was_admin {
+            if scopes.is_admin {
+                vec_push_unique_u32(&mut self.org_admins, id);
+            } else {
+                vec_remove_u32(&mut self.org_admins, id);
+            }
         }
-        if scopes.is_approver {
-            vec_push_unique_u32(&mut self.org_approvers, id);
-        } else {
-            vec_remove_u32(&mut self.org_approvers, id);
+        if scopes.is_approver != was_approver {
+            if scopes.is_approver {
+                vec_push_unique_u32(&mut self.org_approvers, id);
+            } else {
+                vec_remove_u32(&mut self.org_approvers, id);
+            }
         }
         for w in old_ws {
             if let Some(v) = self.workspaces.get_mut(&w) {
@@ -1674,8 +1796,10 @@ impl EventHub {
                     let logs = hub.logs.read().unwrap_or_else(|e| e.into_inner());
                     logs.values()
                         .filter_map(|s| match s {
-                            OrgSlot::Live(b) => Some(b.clone()),
-                            OrgSlot::Pruned(_) => None,
+                            OrgSlot::Live(b) if b.active_conns.load(Ordering::Relaxed) > 0 => {
+                                Some(b.clone())
+                            }
+                            _ => None,
                         })
                         .collect()
                 };
@@ -2260,7 +2384,8 @@ impl EventHub {
         let replay = if resync {
             Vec::new()
         } else {
-            log.buf.iter().filter(|e| e.seq > since).cloned().collect()
+            let start = log.buf.partition_point(|e| e.seq <= since);
+            log.buf.range(start..).cloned().collect()
         };
         (conn_id, conn, replay, head, resync)
     }
@@ -2292,13 +2417,12 @@ impl EventHub {
         let (cid, conn, _, _, _) = self.register_stream(org_id, user_id, token_digest, scopes, None);
         let drain = Box::new(move || {
             let mut q = conn.queue.lock().unwrap_or_else(|e| e.into_inner());
-            let n = q.frames.len();
-            q.frames.clear();
+            let n = q.frames_len() + q.ephemeral_len();
+            q.clear_all();
             n
         });
         (cid, drain)
     }
-
     /// Captures replay events after `since` while resetting a lagged connection's push watermark atomically.
     fn catch_up_stream(&self, org_id: &str, conn: &StreamConn, since: u64) -> (Vec<Arc<Event>>, u64, bool) {
         let bus = self.org_log(org_id);
@@ -2307,7 +2431,7 @@ impl EventHub {
         {
             let mut q = conn.queue.lock().unwrap_or_else(|e| e.into_inner());
             q.lagged = false;
-            q.frames.clear();
+            q.clear_frames();
             q.last_pushed_seq = head;
         }
         let oldest = log.buf.front().map(|e| e.seq).unwrap_or(head + 1);
@@ -2315,7 +2439,8 @@ impl EventHub {
         let replay = if resync {
             Vec::new()
         } else {
-            log.buf.iter().filter(|e| e.seq > since).cloned().collect()
+            let start = log.buf.partition_point(|e| e.seq <= since);
+            log.buf.range(start..).cloned().collect()
         };
         (replay, head, resync)
     }
@@ -2342,7 +2467,8 @@ impl EventHub {
         let replay = if resync {
             Vec::new()
         } else {
-            log.buf.iter().filter(|e| e.seq > since).cloned().collect()
+            let start = log.buf.partition_point(|e| e.seq <= since);
+            log.buf.range(start..).cloned().collect()
         };
         Subscription {
             replay,
@@ -2372,7 +2498,8 @@ impl EventHub {
         if resync {
             return (Vec::new(), head, true, false);
         }
-        let mut it = log.buf.iter().filter(|e| e.seq > since);
+        let start = log.buf.partition_point(|e| e.seq <= since);
+        let mut it = log.buf.range(start..);
         let page: Vec<Arc<Event>> = it.by_ref().take(limit).cloned().collect();
         let more = it.next().is_some();
         (page, head, resync, more)
@@ -2443,7 +2570,8 @@ fn translate(a: &AuditRow) -> Vec<Draft> {
         return Vec::new();
     };
     let kind: &'static str = match a.action.as_str() {
-        "task.create" => "task.created",
+        // a deleted task brought back: to whoever has the board open, a task is there that was not
+        "task.create" | "task.restore" => "task.created",
         "task.update" => "task.updated",
         "task.move" => "task.moved",
         "task.assign" => "task.assigned",
@@ -3277,8 +3405,7 @@ impl futures_util::Stream for EventStream {
             if this.conn.take_scopes_dirty() {
                 {
                     let mut q = this.conn.queue.lock().unwrap_or_else(|e| e.into_inner());
-                    q.frames.clear();
-                    q.ephemeral.clear();
+                    q.clear_all();
                     q.lagged = false;
                 }
                 this.start_scopes_refresh();
@@ -3290,26 +3417,15 @@ impl futures_util::Stream for EventStream {
                 let mut q = this.conn.queue.lock().unwrap_or_else(|e| e.into_inner());
                 if q.lagged {
                     q.lagged = false;
-                    q.frames.clear();
-                    q.ephemeral.clear();
+                    q.clear_all();
                     Some(Err(()))
-                } else if let Some(item) = q.frames.pop_front() {
-                    if q.frames.is_empty() && q.frames.capacity() > 8 {
-                        q.frames.shrink_to_fit();
-                    }
+                } else if let Some(item) = q.pop_next() {
                     Some(Ok(item))
-                } else if let Some(bytes) = q.ephemeral.pop_front() {
-                    if q.ephemeral.is_empty() && q.ephemeral.capacity() > 8 {
-                        q.ephemeral.shrink_to_fit();
-                    }
-                    Some(Ok(QueuedFrame {
-                        seq: 0,
-                        ephemeral: true,
-                        bytes,
-                    }))
                 } else {
                     // Register waker before checking keepalive/shutdown/revocation to prevent lost wakeups.
-                    q.waker = Some(cx.waker().clone());
+                    if !q.waker.as_ref().is_some_and(|w| w.will_wake(cx.waker())) {
+                        q.waker = Some(cx.waker().clone());
+                    }
                     None
                 }
             };
@@ -3337,7 +3453,7 @@ impl futures_util::Stream for EventStream {
             if this.conn.take_scopes_dirty() {
                 {
                     let mut q = this.conn.queue.lock().unwrap_or_else(|e| e.into_inner());
-                    q.frames.clear();
+                    q.clear_frames();
                     q.lagged = false;
                 }
                 this.start_scopes_refresh();
@@ -4113,12 +4229,12 @@ mod tests {
         println!(
             "[WAVE7 GUARD portal/EventHub 500 presence flood] avg={us_per_presence:.2}us/presence lagged={} durable_kept={} ephemeral_ring={}",
             q.lagged,
-            q.frames.len(),
-            q.ephemeral.len()
+            q.frames_len(),
+            q.ephemeral_len()
         );
         assert!(!q.lagged, "ephemeral presence bursts must never mark durable stream as lagged");
-        assert_eq!(q.frames.len(), 10, "all 10 durable collab.ops frames must remain intact");
-        assert_eq!(q.ephemeral.len(), EPHEMERAL_QUEUE_CAPACITY, "ephemeral ring must stay strictly bounded");
+        assert_eq!(q.frames_len(), 10, "all 10 durable collab.ops frames must remain intact");
+        assert_eq!(q.ephemeral_len(), EPHEMERAL_QUEUE_CAPACITY, "ephemeral ring must stay strictly bounded");
     }
 
     #[test]

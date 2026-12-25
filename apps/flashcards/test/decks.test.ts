@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  byName,
   addCard, allCards, at, begin, type Book, type Card, cardIn, chunkOf, chunksFor, CHUNK_CARDS, cleanCards, cleanDeck, type Deck, DECK_CARDS_MAX, findCards, learnMore, newDeck,
   newLeft, nextText, nextUp, pairKey, perDay, pickDeck, planAdd, readyCards, readyIn, removeCard, replaceCard, returnCard, tidy,
 } from "../src/decks";
@@ -154,4 +155,13 @@ describe("reading what is stored", () => {
     expect(cleanCards({ cards: [null, { id: "1-1", front: "a", back: "b", plan: "?" }, { id: "1-2", front: "a" }] })).toEqual([{ id: "1-1", front: "a", back: "b", plan: NEW_PLAN }]);
   });
   it("an odd learning time never hides a card", () => { expect(learnReady(T + 99_999_999, T) && isReady({ ...NEW_PLAN, k: "learn", due: T - 1 }, now)).toBe(true); });
+});
+
+describe("the order of decks", () => {
+  it("counts numbers as numbers, and is the alphabet otherwise", () => {
+    const sorted = (names: string[]) => names.map((name) => ({ name })).sort(byName).map((d) => d.name);
+    expect(sorted(["Week 10", "week 2", "Week 1", "Week 02", "Week"])).toEqual(["Week", "Week 1", "week 2", "Week 02", "Week 10"]);
+    expect(sorted(["Zoology", "3 a day", "Art", "12 verbs", "artist"])).toEqual(["3 a day", "12 verbs", "Art", "artist", "Zoology"]);
+    expect(sorted([`Part ${"9".repeat(400)}`, `Part ${"9".repeat(401)}`, "Part 1"]).map((n) => n.length)).toEqual([6, 405, 406]);
+  });
 });

@@ -1,6 +1,8 @@
 // Looking in one place by typing it: "in notes budget" or "notes: budget" searches only Notes, "in settings theme" only
 // Settings. The words that say where leave the field and stand beside it as a chip ("Only in Notes"), so what is left is
 // what is looked for. Pure: what was typed and which apps can answer, in; where to look, out. PlaceFilter.tsx holds the rest.
+import * as MINI from "@mini/types/appIds";
+import { headOf } from "../../state/headOf";
 import type { ActionInfo } from "@mini/types";
 import { CROSS_MIN_CHARS, type CrossKind } from "../../state/crossSearch";
 import type { PaletteItem } from "../../state/rank";
@@ -34,7 +36,7 @@ export const TYPED_PLACES: readonly TypedPlace[] = [
   { word: "bookmarks", label: "Bookmarks", icon: "bookmark", kinds: ["bookmark"], asks: [/^browser\.bookmarks\.list\.v/] },
   { word: "team", label: "Team pages", icon: "users", kinds: ["teampage"], asks: [/^browser\.team\.pages\.v/] },
   { word: "events", label: "Events", icon: "cal", kinds: ["event"], asks: [/^schedule\.events\.list\.v/] },
-  { word: "sessions", also: "creative", label: "Creative sessions", icon: "users", kinds: ["live"], app: "dev.mini.creative" },
+  { word: "sessions", also: "creative", label: "Creative sessions", icon: "users", kinds: ["live"], app: MINI.creative },
   { word: "settings", label: "Settings", icon: "gear", scope: "settings" },
   { word: "apps", label: "Apps", icon: "grid", scope: "apps" },
   { word: "recipes", label: "Recipes", icon: "wand", kinds: ["recipe"], asks: [/^recipes\.list\.v/] },
@@ -77,13 +79,13 @@ export const offerRows = (places: readonly TypedPlace[]): PaletteItem[] => place
 export const offeredBy = (it: PaletteItem | undefined): TypedPlace | null => (it?.id.startsWith(OFFER) ? (it.data as { place: TypedPlace }).place : null);
 
 /** The one way on when a place has nothing. */
-export const widenRow = (query: string): PaletteItem => ({ id: WIDEN_ID, kind: "view", title: `Search everywhere for “${query.length > 40 ? `${query.slice(0, 40)}…` : query}”`, icon: "search", data: {} });
+export const widenRow = (query: string): PaletteItem => ({ id: WIDEN_ID, kind: "view", title: `Search everywhere for “${query.length > 40 ? `${headOf(query, 40)}…` : query}”`, icon: "search", data: {} });
 
 export const onlyIn = (p: Pick<TypedPlace, "label">): string => `Only in ${p.label}`;
 /** What the list says while it has none of the place's rows. */
 export function placeSays(p: Pick<TypedPlace, "label">, query: string, looking: boolean): string {
   const q = query.trim();
   if (q.length < CROSS_MIN_CHARS) return `${onlyIn(p)}. Type what to look for.`;
-  const short = q.length > 60 ? `${q.slice(0, 60)}…` : q;
+  const short = q.length > 60 ? `${headOf(q, 60)}…` : q;
   return looking ? `Looking for “${short}” in ${p.label}…` : `Nothing in ${p.label} matches “${short}”.`;
 }

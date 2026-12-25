@@ -76,9 +76,13 @@ export const collabStatus = signal<Readonly<Record<string, CollabStatusReport>>>
 /** Changes each view still has to send, room by room: a view can hold several rooms, and its last report speaks for one of them. */
 const waitingByRoom = signal<Readonly<Record<string, Readonly<Record<string, number>>>>>({});
 
+/** Changes this view still has to send in one of its rooms, or in something of its own that is not a room (`collab.keeps`). */
+export function recordWaiting(itemId: string, room: string, waiting: number) {
+  const was = waitingByRoom.peek()[itemId] ?? {};
+  if ((was[room] ?? 0) !== waiting) waitingByRoom.value = { ...waitingByRoom.peek(), [itemId]: { ...was, [room]: waiting } };
+}
 export function recordCollabStatus(itemId: string, report: CollabStatusReport) {
-  const was = waitingByRoom.peek()[itemId] ?? {}, now = report.waiting ?? 0;
-  if ((was[report.room] ?? 0) !== now) waitingByRoom.value = { ...waitingByRoom.peek(), [itemId]: { ...was, [report.room]: now } };
+  recordWaiting(itemId, report.room, report.waiting ?? 0);
   collabStatus.value = { ...collabStatus.peek(), [itemId]: report };
 }
 export function forgetCollabStatus(itemId: string) {

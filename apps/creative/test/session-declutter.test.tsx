@@ -176,10 +176,19 @@ it("keeps move, edit and delete behind each card's More", async () => {
   expect(root.querySelector('textarea[aria-label="Card text"]')).not.toBeNull();
 });
 
+it("shows no list of one in a session on this device, and still has it in More", async () => {
+  fx.snap = hosting();
+  await open();
+  expect(root.querySelector("main.creative-app.alone")).not.toBeNull();
+  expect(root.querySelector('aside[aria-label="People"]')).toBeNull();
+  await click(named(root, "More"));
+  await click(item("Show people"));
+  expect(root.querySelector('aside[aria-label="People"]')).not.toBeNull();
+});
+
 it("offers to put a card on screen to the host of a running session", async () => {
   fx.snap = hosting();
   await open();
-  expect(root.querySelector('aside[aria-label="People"]')).not.toBeNull();
   await click(named(cardOf("Hack week"), "More for Hack week"));
   expect(items().map((i) => i.textContent?.trim())).toEqual(["Voted by Amy", "Put on screen", "Edit", "CopyCtrl+C", "SelectX", "Label", "Move to Shortlist", "Move to Decided", "More for this card", "Delete"]);
   // The ways on wait one step behind, and Back returns to the row that opened them.

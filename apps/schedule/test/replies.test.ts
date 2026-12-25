@@ -2,8 +2,8 @@
 import { describe, expect, it } from "vitest";
 import { MINUTE, addDays, dayKey, type Person, type ScheduleEvent } from "../src/model";
 import {
-  KEEP_DAYS, NOTE_MAX, answeredEvent, askSaid, askWords, dayOfReply, hasOthers, noteOf, readReplies, replyId, replyProblem, staleReplies, turnoutOf,
-  type Reply, type ReplyEntry,
+  KEEP_DAYS, NOTE_MAX, answeredEvent, askSaid, askWords, dayOfReply, hasOthers, lateChoices, lateSaid, noteOf, readReplies, replyId, replyProblem, staleReplies, turnoutOf,
+  type Reply, type ReplyEntry, type Turnout,
 } from "../src/replies";
 
 const at = (day: number, hour: number, minute = 0) => new Date(2024, 1, day, hour, minute).getTime();
@@ -144,5 +144,34 @@ describe("staleReplies", () => {
   it("takes at most one request's worth", () => {
     const many = Array.from({ length: 80 }, (_, i) => said(ben, "yes", { event: `x${i}` }));
     expect(staleReplies(many, ben.id, at(7, 9), () => false)).toHaveLength(50);
+  });
+});
+
+describe("running late", () => {
+  const start = 1_000 * 3_600_000, end = start + 3_600_000, MIN = 60_000;
+  const person = (id: string, o: Partial<Turnout["people"][number]> = {}) => ({ person: { id, name: id }, answer: "yes" as const, host: false, assumed: false, me: false, changed: false, pending: false, ...o });
+  const t = (...people: Turnout["people"]): Turnout => ({ people, mine: people.find((p) => p.me) ?? null, asks: false, coming: null });
+
+  it("says who, until they are due", () => {
+    const one = t(person("Asha", { me: true }), person("Ben", { late: 10 }));
+    expect(lateSaid(one, start, start)).toBe("Ben will be about 10 min late.");
+    expect(lateSaid(one, start, start + 10 * MIN)).toBe("");
+    expect(lateSaid(t(person("Ben", { late: 10 }), person("Cara", { late: 5 })), start, start)).toBe("Running late: Cara about 5 min, Ben about 10 min.");
+    expect(lateSaid(t(...["A", "B", "C", "D"].map((n, i) => person(n, { late: 5 + i }))), start, start)).toBe("4 people are running late, A about 5 min.");
+    expect(lateSaid(t(person("Asha", { me: true, late: 5 })), start, start)).toBe("");
+  });
+  it("offers three times still ahead, before the end, and none to somebody who is not coming or alone", () => {
+    const me = person("Asha", { me: true }), ben = person("Ben");
+    expect(lateChoices(t(me, ben), { start, end, now: start - 5 * MIN })).toEqual([5, 10, 15]);
+    expect(lateChoices(t(me, ben), { start, end, now: start + 12 * MIN })).toEqual([15, 20, 30]);
+    expect(lateChoices(t(me, ben), { start, end: start + 15 * MIN, now: start })).toEqual([5, 10]);
+    expect(lateChoices(t(me), { start, end, now: start })).toEqual([]);
+    expect(lateChoices(t(person("Asha", { me: true, answer: "no" }), ben), { start, end, now: start })).toEqual([]);
+    expect(lateChoices(t(ben), { start, end, now: start })).toEqual([]);
+  });
+  it("takes minutes only with Coming", () => {
+    const v = { answer: "yes", start, of: start, name: "Ben" };
+    expect(replyProblem({ ...v, late: 10 })).toBeNull();
+    for (const bad of [{ ...v, late: 0 }, { ...v, late: 500 }, { ...v, late: "10" }, { ...v, answer: "no", late: 10 }]) expect(replyProblem(bad)).toBeTruthy();
   });
 });

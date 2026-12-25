@@ -4,7 +4,7 @@
 import type { SharedView } from "../state/sharedItems";
 import { focused, paletteOpen } from "../state/store";
 import { keepForTeam, keptEntry, openShelf, shelfRows, takeOffShelf } from "../state/teamShelf";
-import { hasShelf } from "../state/teamSize";
+import { hasShelf, nobodyIn } from "../state/teamSize";
 import { discussable } from "./discussionCommands";
 import { focusFrontView } from "./focusReturn";
 
@@ -13,10 +13,10 @@ export const SHELF_KEEP = "shelf.keep", SHELF_TAKE_OFF = "shelf.takeOff", SHELF_
 
 type Row = { name: string; title: string; sub: string; keywords: string[]; icon: string; available: () => boolean };
 
-/** What a view shows, when its team can keep it and this person may change the shelf. */
+/** What a view shows, when its team can keep it and this person may change the shelf. Somebody alone keeps nothing for a team, but can take off what is there. */
 export function keepable(itemId: string | undefined): SharedView | null {
   const v = discussable(itemId);
-  return v?.scope.capabilities.canWrite ? v : null;
+  return v?.scope.capabilities.canWrite && (!nobodyIn(v.scope) || keptEntry(v)) ? v : null;
 }
 const front = () => keepable(focused.value?.id);
 

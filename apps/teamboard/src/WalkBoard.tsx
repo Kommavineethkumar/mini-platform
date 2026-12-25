@@ -221,7 +221,7 @@ function PersonStop({ stop, away, personal, names, today, since, open, onMore, o
         {stop.kind === "person" && !personal && (away ? <Button size="sm" onClick={onBack}>Bring back</Button> : <Button size="sm" kind="ghost" onClick={onAway}>Mark away</Button>)}
       </div>
       {shown.length === 0
-        ? <EmptyPanel size="compact" icon={null} title="Nothing to go over on this board right now." />
+        ? <EmptyPanel size="compact" icon={null} title="Nothing to go over on this board right now" />
         : <div class="wb-secs">{shown.map((s) => {
             const key = `${stop.key} ${s.id}`;
             const list = stop[s.id];
@@ -269,7 +269,7 @@ function Summary({ stops, seen, away, today, since, elapsed, where, heading, nam
         {stops.length > 0 && <Button kind="primary" icon="copy" onClick={copy}>Copy summary</Button>}
       </div>
       {failed && <div class="wb-copy">
-        <p class="wb-sec-hint" role="status">Copying is not available here. Select the text below and copy it.</p>
+        <p class="wb-sec-hint" role="alert">Copying is not available here. Select the text below and copy it.</p>
         <textarea class="inp notes" aria-label="Summary to copy" rows={8} readOnly value={text} onFocus={(e) => e.currentTarget.select()} />
       </div>}
       {checkin}

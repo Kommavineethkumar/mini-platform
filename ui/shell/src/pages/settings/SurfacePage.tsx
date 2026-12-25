@@ -24,7 +24,7 @@ export function SurfacePage({ page, height }: { page: Placed; height?: number })
   const AppFrame = useFrame();
   const app = appById.value.get(page.appId);
   const view = page.surface.view;
-  if (!app || !app.enabled || !view) return <div class="muted" style={{ fontSize: "var(--fs-body)" }}>{page.appName} is not available.</div>;
+  if (!app?.enabled || !view) return <div class="muted" style={{ fontSize: "var(--fs-body)" }}>{page.appName} is not available.</div>;
   const item = { id: surfaceItemId(page), appId: page.appId, viewId: view, slot: "pane" as const };
   return (
     <div class="surface-page" data-testid="surface-page" data-surface={`${page.appId}/${page.surface.id}`} style={height ? { height } : undefined}>

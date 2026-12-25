@@ -43,6 +43,9 @@ const countWord = (n: number) => COUNT[n] ?? String(n);
 /** One running thing, as the island names it: "Download: harbour-2.4.dmg · 71%". */
 export const workLine = (i: TailItem): string => (i.line && i.line !== i.label ? `${i.label}: ${i.line}` : i.label);
 
+/** What is said when an Agent job is among it: it is not lost, and it is not over either. */
+export const goesOnLater = (work: readonly TailItem[]): string => (work.some((i) => i.kind === "agent") ? " An Agent job goes on when you open the Agent again." : "");
+
 /** The question to ask before quitting, or null when nothing is running (then Quit quits at once, as it always did). */
 export function quitQuestion(work: readonly TailItem[]): QuitQuestion | null {
   if (!work.length) return null;
@@ -51,7 +54,7 @@ export function quitQuestion(work: readonly TailItem[]): QuitQuestion | null {
   const more = n - shown.length;
   return {
     title: "Quit Mini?",
-    body: n === 1 ? "One thing is still running. Quitting stops it." : `${countWord(n)} things are still running. Quitting stops them.`,
+    body: (n === 1 ? "One thing is still running. Quitting stops it." : `${countWord(n)} things are still running. Quitting stops them.`) + goesOnLater(work),
     list: more > 0 ? [...shown, `and ${more} more`] : shown,
   };
 }

@@ -76,7 +76,7 @@ const range = (from: number, to: number) => Array.from({ length: Math.max(0, to 
  * The files a pasted path means, best first: that very file, then one that ends in it (a tool that ran in a folder further in),
  * then one it ends in (a full path, or a tool that ran further out), then what the letters match as when typing a name.
  */
-export function filesAt(files: readonly string[], path: string, limit = 40): Match[] {
+export function filesAt(files: readonly string[], path: string, limit = 40, mine?: (path: string) => boolean): Match[] {
   if (!path) return [];
   // Windows does not tell `C:\Work\A.ts` from `c:\work\a.ts`.
   const fold = /^[a-zA-Z]:\//.test(path) || path.startsWith("//") ? (s: string) => s.toLowerCase() : (s: string) => s;
@@ -88,33 +88,39 @@ export function filesAt(files: readonly string[], path: string, limit = 40): Mat
     else if (own.endsWith(`/${want}`)) inner.push({ path: file, score: 2, positions: range(file.length - path.length, file.length) });
     else if (want.endsWith(`/${own}`)) outer.push({ path: file, score: 1, positions: range(0, file.length) });
   }
-  inner.sort((a, b) => a.path.length - b.path.length || a.path.localeCompare(b.path));
+  inner.sort((a, b) => (mine ? Number(mine(b.path)) - Number(mine(a.path)) : 0) || a.path.length - b.path.length || a.path.localeCompare(b.path));
   // The longest one shares the most of the path, so it is the likeliest.
   outer.sort((a, b) => b.path.length - a.path.length);
   const sure = [...exact, ...inner, ...outer];
   if (isAbsolute(path)) return sure.slice(0, limit);
   const seen = new Set(sure.map((m) => m.path));
-  return [...sure, ...rankFiles([...files], path, limit).filter((m) => !seen.has(m.path))].slice(0, limit);
+  return [...sure, ...rankFiles([...files], path, limit, mine).filter((m) => !seen.has(m.path))].slice(0, limit);
+}
+
+/** What Quick open lists before anything is typed: the open files, then those of the project shown, then the rest. */
+export function filesFirst(files: readonly string[], open: readonly string[], limit = 30, mine?: (path: string) => boolean): string[] {
+  const seen = new Set(open), rest = files.filter((f) => !seen.has(f));
+  return [...open, ...(mine ? [...rest.filter(mine), ...rest.filter((f) => !mine(f))] : rest).slice(0, limit)];
 }
 
 /**
  * What Quick open lists for `query`. A name that really holds a ":" comes first as itself, without a line. `current` is the
- * file in front, which ":12" goes to.
+ * file in front, which ":12" goes to. `mine`: the files of the project shown, first among equally good matches.
  */
-export function findFiles(files: readonly string[], query: string, current?: string, limit = 40): FileHit[] {
+export function findFiles(files: readonly string[], query: string, current?: string, limit = 40, mine?: (path: string) => boolean): FileHit[] {
   const typed = query.trim();
   if (!typed) return [];
   const ref = parseLineRef(typed);
   if (ref.line === undefined) {
     // An ordinary name is ranked as ever; only a path that was pasted with something around it is read as a path.
-    return ref.path === typed && !isAbsolute(typed) ? rankFiles([...files], typed, limit) : filesAt(files, ref.path, limit);
+    return ref.path === typed && !isAbsolute(typed) ? rankFiles([...files], typed, limit, mine) : filesAt(files, ref.path, limit, mine);
   }
   const at = { line: ref.line, ...(ref.column ? { column: ref.column } : {}) };
   if (!ref.path) return current ? [{ path: current, score: 0, positions: [], ...at }] : [];
   // Every letter typed must be in the name, so this is empty unless a name really holds the ":" or "(".
-  const asTyped = rankFiles([...files], typed, limit);
+  const asTyped = rankFiles([...files], typed, limit, mine);
   const seen = new Set(asTyped.map((m) => m.path));
   // "Error in src/a.ts:12": the words before the path are not part of it.
-  const word = ref.path.slice(ref.path.lastIndexOf(" ") + 1), whole = filesAt(files, ref.path, limit);
-  return [...asTyped, ...(whole.length || word === ref.path ? whole : filesAt(files, word, limit)).filter((m) => !seen.has(m.path)).map((m) => ({ ...m, ...at }))].slice(0, limit);
+  const word = ref.path.slice(ref.path.lastIndexOf(" ") + 1), whole = filesAt(files, ref.path, limit, mine);
+  return [...asTyped, ...(whole.length || word === ref.path ? whole : filesAt(files, word, limit, mine)).filter((m) => !seen.has(m.path)).map((m) => ({ ...m, ...at }))].slice(0, limit);
 }

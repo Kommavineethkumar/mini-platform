@@ -1,6 +1,7 @@
 import { BusyButton, Button, Icon, Sheet, useMakesRoom } from "@mini/kit";
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
+import { problemLines } from "../core/app/problemWords";
 import type { SmokeResult } from "../core/app/smoke";
 import type { AppFace } from "../core/appIcon";
 import { inMini, keptThings, reachOf, screensOf, whatItDoes } from "../core/appDetails";
@@ -47,6 +48,8 @@ export interface AppDetailsProps {
   onAsk: (ask: string) => void;
   /** Opens the fields of a list, to change them by hand. Absent: a press starts an ask instead. */
   onFields?: (list: string) => void;
+  /** Opens the screens to change them by hand: one by its name, or a new one. Absent: a press starts an ask instead. */
+  onScreens?: (at: { name?: string; add?: boolean }) => void;
   /** Save the app as a file. */
   onDownload: () => void;
   /** The file is being made, or how that went. The message itself shows over the working screen (ui/useDownload.tsx). */
@@ -92,8 +95,8 @@ function List({ name, fields, byHand, onPress }: { name: string; fields: string;
 }
 
 /** The screens as they look. A press on one opens it in the app; an app with one screen shows that, and where a second would go. */
-function Screens({ screens, pictures, onScreen, onChange, onAdd }: {
-  screens: readonly { name: string; about: string }[]; pictures: readonly ScreenPicture[]; onScreen?: (name: string) => void; onChange: (name: string) => void; onAdd: () => void;
+function Screens({ screens, pictures, onScreen, onChange, onAdd, starts }: {
+  screens: readonly { name: string; about: string }[]; pictures: readonly ScreenPicture[]; onScreen?: (name: string) => void; onChange: (name: string) => void; onAdd: () => void; /** What a press on Change or Add does. */ starts: string;
 }) {
   const one = screens.length === 0;
   const wide = shotWidth();
@@ -115,20 +118,20 @@ function Screens({ screens, pictures, onScreen, onChange, onAdd }: {
             {picture && onScreen ? <button type="button" class="bd-map-open" aria-label={`Open the ${s.name} screen`} onClick={() => onScreen(picture.name)}>{shot}</button> : shot}
             <span class="bd-map-foot">
               <span class="bd-map-text"><b class="ell">{s.name}</b>{about && <span class="bd-map-about muted">{about}</span>}</span>
-              <Button size="sm" label={`Change the ${s.name} screen`} title={STARTS} onClick={() => onChange(s.name)}>Change</Button>
+              <Button size="sm" label={`Change the ${s.name} screen`} title={starts} onClick={() => onChange(s.name)}>Change</Button>
             </span>
           </li>
         );
       })}
       <li>
-        <button type="button" class="bd-map-add" style={{ width: `${wide}px`, aspectRatio: `${SHOT_WIDTH} / ${SHOT_HEIGHT}` }} title={STARTS} onClick={onAdd}><Icon name="plus" size={16} />Add a screen</button>
+        <button type="button" class="bd-map-add" style={{ width: `${wide}px`, aspectRatio: `${SHOT_WIDTH} / ${SHOT_HEIGHT}` }} title={starts} onClick={onAdd}><Icon name="plus" size={16} />Add a screen</button>
       </li>
     </ul>
   );
 }
 
 /** What the app is, what it keeps, what it does in Mini, what it can use, a check and a copy to keep. */
-export function AppDetails({ name, face, version, description, app, pictures, names = [], onScreen, check, onAsk, onFields, onDownload, downloading = false, downloaded, onName, origin, onClose }: AppDetailsProps) {
+export function AppDetails({ name, face, version, description, app, pictures, names = [], onScreen, check, onAsk, onFields, onScreens, onDownload, downloading = false, downloaded, onName, origin, onClose }: AppDetailsProps) {
   const [state, setState] = useState<Check>({ kind: "idle" });
   const [all, setAll] = useState(false);
   const lines = useRef<HTMLUListElement>(null);
@@ -142,6 +145,9 @@ export function AppDetails({ name, face, version, description, app, pictures, na
   const { now, offers } = inMini(app);
   const reach = reachOf(app);
   const ask = (text: string) => { onClose(); onAsk(text); };
+  const changeScreen = (n: string) => { if (onScreens) { onClose(); onScreens({ name: n }); } else ask(`On the ${n} screen, `); };
+  const addScreen = () => { if (onScreens) { onClose(); onScreens({ add: true }); } else ask("Add a screen that shows "); };
+  const starts = onScreens ? "Opens it beside your app" : STARTS;
 
   const start = async () => {
     run.current?.abort();
@@ -183,16 +189,16 @@ export function AppDetails({ name, face, version, description, app, pictures, na
         <Section title={pictures && screens.length === 0 ? "Its screen" : "Its screens"}>
           {pictures ? (
             <Screens screens={screens} pictures={pictures} {...(onScreen ? { onScreen: (n: string) => { onClose(); onScreen(n); } } : {})}
-              onChange={(n) => ask(`On the ${n} screen, `)} onAdd={() => ask("Add a screen that shows ")} />
+              onChange={changeScreen} onAdd={addScreen} starts={starts} />
           ) : <>
           {screens.length > 0
             ? (
               <dl class="bd-about-kept">
-                {screens.map((v) => <Part key={v.name} name={v.name} about={v.about} act="Change" title={`Change the ${v.name} screen`} onPress={() => ask(`On the ${v.name} screen, `)} />)}
+                {screens.map((v) => <Part key={v.name} name={v.name} about={v.about} act="Change" title={`Change the ${v.name} screen`} onPress={() => changeScreen(v.name)} />)}
               </dl>
             )
             : <p class="muted">As the app grows, give a part of it a screen of its own.</p>}
-          <Button size="sm" title={STARTS} onClick={() => ask("Add a screen that shows ")}><Icon name="plus" size={14} />Add a screen</Button>
+          <Button size="sm" title={starts} onClick={addScreen}><Icon name="plus" size={14} />Add a screen</Button>
           </>}
         </Section>
         {kept.length > 0 && (
@@ -227,7 +233,7 @@ export function AppDetails({ name, face, version, description, app, pictures, na
               <div role="status">
                 <b>{state.kind === "running" ? "Checking the app…" : state.kind === "passed" ? "No problems found" : state.kind === "failed" ? "It has a problem" : "Check that it works"}</b>
                 {state.kind === "failed"
-                  ? <ul class="bd-about-list">{state.problems.slice(0, 3).map((p) => <li key={p}>{p}</li>)}</ul>
+                  ? <ul class="bd-about-list">{problemLines(state.problems).slice(0, 3).map((p) => <li key={p.words} title={p.exact}>{p.words}</li>)}</ul>
                   : <span class="muted">{state.kind === "passed" ? "It started and its buttons ran without an error." : "Opens the app out of sight and looks for errors."}</span>}
               </div>
               {state.kind === "failed"

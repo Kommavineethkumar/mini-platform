@@ -20,7 +20,7 @@ vi.mock("../src/ui/Suggested", () => ({ watchSuggestions: () => {}, wireSuggesti
 vi.mock("../src/host", () => ({ createHost: () => ({}) }));
 vi.mock("../src/startPublisher", () => ({ watchStart: (...a: unknown[]) => h.watchStart(...a) })); // the Browser's note is not what this file is about; only that it is wired
 vi.mock("../src/client", () => ({ explain: String, parseWidgets: () => [] }));
-vi.mock("../src/bridge", () => ({ createBridge: () => ({ onLibrary: () => {}, onDashWrite: () => () => {}, send: () => {} }), watchPortal: () => () => {} }));
+vi.mock("../src/bridge", () => ({ createBridge: () => ({ onLibrary: () => {}, onStarted: () => () => {}, onDashWrite: () => () => {}, send: () => {} }), watchPortal: () => () => {} }));
 vi.mock("@mini/sdk", () => ({ mini: {
   ready: async () => ({}), kv: {}, settings: {}, context: { workspace: "ws-a" },
   handle: () => () => {}, // Copy as call (ui/pastedTile.ts) answers the shell through a handler

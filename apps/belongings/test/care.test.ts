@@ -2,6 +2,7 @@
 import { expect, it } from "vitest";
 import { type Care, careDone, careDue, careKey, careOf, careProblem, careText, comesText, dueText, lastText, nextCare } from "../src/care";
 import { broken, entryProblem, type Entry, type Item, leftOver, type Me, morningOf, needsMe, type Row, rowsOf, rowText, search } from "../src/equipment";
+import { comingWidget } from "../src/glances";
 import { sharedList, teamComing } from "../src/teamGlance";
 
 const DAY = "2026-12-24";
@@ -61,4 +62,8 @@ it("is told where Belongings is not open", () => {
   const held = (back: string) => copy("u1", "2026-09-28", { holder: { ...by(asha), since: "2026-12-01", back } });
   expect([lines(held("2026-12-26")), lines(held("2026-12-30"))]).toEqual([["Due back 26 Dec"], ["Clean the filter. Next by 28 Dec"]]);
   expect(sharedList(copy("u1", "2026-09-28"), "purifier", DAY).things[0]?.regularCare).toEqual({ what: "Clean the filter", every: "every 3 months", lastDone: "2026-09-28", lastDoneBy: "Ben", dueOn: "2026-12-28" });
+});
+it("someone with nothing of their own is not told that nothing is written down, where the team shares things", () => {
+  const copy = { me: "u2", name: "Studio", day: DAY, entries: [at("i:1", purifier)] };
+  expect([comingWidget([], 0, DAY, copy).empty?.text, comingWidget([], 0, DAY, { ...copy, entries: [] }).empty?.text]).toEqual(["Nothing the team shares waits for you.", "Nothing written down yet. Open Belongings to add the first thing."]);
 });

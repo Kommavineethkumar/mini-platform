@@ -7,7 +7,8 @@
 // does not say so in its words, so these checks do not see that; the sheet says so.
 import { commandParts, programOf, type CommandPart } from "./customs-reach";
 import { looksSecret } from "./memory/safety";
-import type { HookEvent, HookOutput, RiskClass, Run } from "./types";
+import type { HookEvent, HookOutput, RiskClass, Run, Step } from "./types";
+import { unresolvedLabels } from "./unresolved";
 
 /** What a builtin may keep between its own calls in one run. */
 export type HookMemory = Map<string, unknown>;
@@ -30,7 +31,7 @@ const base = (p: string) => p.replace(/\\/g, "/").split("/").pop()!.toLowerCase(
 
 // ---------------------------------------------------------------- reading a command
 
-interface Command { program: string; args: string[]; words: string[]; /** The program whose output is piped into this one. */ from?: string }
+export interface Command { program: string; args: string[]; words: string[]; /** The program whose output is piped into this one. */ from?: string }
 
 const SHELLS = new Set(["sh", "bash", "zsh", "dash", "ksh", "fish", "cmd", "powershell", "pwsh"]);
 const ADMIN = new Set(["sudo", "doas", "pkexec", "runas"]);
@@ -118,8 +119,8 @@ export function deletes(c: Command): boolean {
   return false;
 }
 
-const MAILERS = new Set(["mail", "mailx", "sendmail", "mutt", "msmtp", "swaks"]);
-const DOWNLOADERS = new Set(["curl", "wget", "http", "https", "xh"]);
+export const MAILERS = new Set(["mail", "mailx", "sendmail", "mutt", "msmtp", "swaks"]);
+export const DOWNLOADERS = new Set(["curl", "wget", "http", "https", "xh"]);
 /** Programs that talk to another computer. */
 const NETWORK = new Set([...MAILERS, ...DOWNLOADERS, "ssh", "scp", "sftp", "rsync", "nc", "ncat", "telnet", "ftp", "gh", "aws", "gcloud"]);
 
@@ -135,10 +136,15 @@ export function sends(c: Command): boolean {
   }
   if (program === "wget") return args.some((a) => /^--(post|body)-(data|file)/.test(a) || /^--method=(?!get|head)/i.test(a));
   if (program === "http" || program === "https" || program === "xh") return args.some((a) => /^(POST|PUT|PATCH|DELETE)$/.test(a));
-  if (program === "git") return gitWords(c)[0] === "push" && !gitWords(c).includes("--dry-run");
+  if (program === "git") return (gitWords(c)[0] === "push" || gitWords(c)[0] === "send-email") && !gitWords(c).includes("--dry-run");
+  if (program === "aws") return args.some((a) => /^(?:send-[\w-]*|publish)$/.test(a));
   if (program === "npm" || program === "pnpm" || program === "yarn" || program === "bun" || program === "cargo" || program === "vsce" || program === "poetry") return args.includes("publish") && !args.includes("--dry-run");
   if (program === "twine") return firstWord(c) === "upload";
   if (program === "docker" || program === "podman") return args.includes("push");
+  if (program === "gh" && args[0] === "api") {
+    const method = args.find((_, i) => /^(-X|--method)$/.test(args[i - 1] ?? ""));
+    return method ? !/^get$/i.test(method) : args.some((a) => /^(?:-[fF]|--(?:raw-)?field|--input)(?:=|$)/.test(a));
+  }
   if (program === "gh") return /^(pr|issue|release|gist|repo)$/.test(args[0] ?? "") && /^(create|comment|merge|close|reopen|edit|review|upload|delete)$/.test(args[1] ?? "") ;
   return false;
 }
@@ -231,9 +237,23 @@ const OWN_BUSINESS = /^(agent\.(bot\.|send\.|report\.|todo)|browser\.tabs?\.|pla
 const PASS: HookOutput = {};
 const askFirst = (reason: string): HookOutput => ({ decision: "ask", reason });
 
-const CHECK_WORK = `<check>
-Before you finish, look at the work once more. Read what the person asked for, and compare each part with what you did. Read back what you changed. Put right anything that is missing or wrong. Then give your final answer again in full, short, and say plainly what you could not do or check.
-</check>`;
+/**
+ * The second look, told what Mini knows already: a change the app's answer showed is not read back again, and one that came
+ * out other than asked is named. What is left for the agent is what only it can judge: is this what the person asked for?
+ */
+function checkWork(steps: readonly Step[]): string {
+  const changes = steps.filter((s) => s.kind === "tool" && s.status === "ok" && !!s.risk && s.risk !== "read" && !s.simulated && !s.virtual);
+  const off = changes.filter((s) => s.check || s.unsettled), unseen = changes.filter((s) => !s.shown && !s.check && !s.unsettled);
+  const some = (list: readonly Step[]) => `${[...new Set(list.map((s) => s.title))].slice(0, 8).join("; ")}${list.length > 8 ? "; and others" : ""}`;
+  return [
+    "<check>",
+    "Before you finish, look at the work once more. Read what the person asked for, and compare each part with what you did.",
+    changes.some((s) => s.shown) && !unseen.length && !off.length ? "The apps' answers show that every change was saved: do not read them back."
+      : `${unseen.length ? `Read back what no answer has shown yet: ${some(unseen)}.` : ""}${off.length ? ` Not as asked: ${unresolvedLabels(off).slice(0, 8).join("; ")}.` : ""}${changes.some((s) => s.shown) ? " The other changes were saved: do not read them back." : ""}`.trim(),
+    "Put right anything that is missing or wrong. Then give your final answer again in full, short, and say plainly what you could not do or check.",
+    "</check>",
+  ].filter(Boolean).join("\n");
+}
 
 export const READY_HOOKS: readonly ReadyHook[] = [
   {
@@ -280,9 +300,9 @@ export const READY_HOOKS: readonly ReadyHook[] = [
     run: (p, memory) => {
       const run = p.run as Run | undefined;
       const changed = run?.steps?.some((s) => s.kind === "tool" && s.status === "ok" && !!s.risk && s.risk !== "read" && !s.simulated);
-      if (!changed || memory.get("asked")) return PASS;
+      if (!run || !changed || memory.get("asked")) return PASS;
       memory.set("asked", true);
-      return { decision: "continue", reason: CHECK_WORK };
+      return { decision: "continue", reason: checkWork(run.steps) };
     },
   },
 ];

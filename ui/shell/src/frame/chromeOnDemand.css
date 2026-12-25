@@ -7,11 +7,11 @@
 /* The band: a seam-high box (the strip still drags the window); what it holds is not painted and takes no pointer. */
 .shell[data-chrome="seam"] > .topband { height: var(--cod-seam-h); }
 .shell[data-chrome="seam"] > .topband > * { opacity: 0; transition: opacity var(--dur-base) var(--ease); }
+.shell[data-chrome="seam"] > .topband * { pointer-events: none; }
 /* The lead has no box of its own (display: contents, styles.css), so its parts go out one by one: the sidebar button stood half cut over the page. */
 .shell[data-chrome="seam"] > .topband > .tb-lead > * { opacity: 0; }
 /* The resting island has a dimmed form of its own (styles.css), which outweighed the line above and left its dot standing over the seam. */
 .shell[data-chrome="seam"] > .topband > .tb-center.idle:not(:focus-within):not(:hover) { opacity: 0; }
-.shell[data-chrome="seam"] > .topband * { pointer-events: none; }
 
 /* The stage takes the band's room (and keeps the resume strip and the docked band below the seam). */
 .shell[data-chrome="seam"] > .main { --band-h: var(--cod-seam-h); top: calc(var(--cod-seam-h) + var(--safe-top)); }

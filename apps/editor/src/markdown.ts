@@ -38,19 +38,19 @@ export function safeHref(href: string): string | null {
 
 const ALNUM = /[A-Za-z0-9]/;
 const SPACE = /\s/;
-const LINK = /^\[((?:[^\[\]\\]|\\.)*)\]\(\s*<?([^\s<>()]*(?:\([^\s<>()]*\)[^\s<>()]*)*)>?(?:\s+(?:"[^"]*"|'[^']*'))?\s*\)/;
+const LINK = /^\[((?:[^[\]\\]|\\.)*)\]\(\s*<?([^\s<>()]*(?:\([^\s<>()]*\)[^\s<>()]*)*)>?(?:\s+(?:"[^"]*"|'[^']*'))?\s*\)/;
 
 /** Where the emphasis opened at `i` with `marker` closes, or -1. */
 function closeOf(src: string, i: number, marker: string): number {
-  const c = marker[0]!, len = marker.length;
+  const c = marker[0], len = marker.length;
   const after = src[i + len];
   if (after === undefined || SPACE.test(after)) return -1;
-  if (c === "_" && i > 0 && ALNUM.test(src[i - 1]!)) return -1;
+  if (c === "_" && i > 0 && ALNUM.test(src[i - 1])) return -1;
   let k = src.indexOf(marker, i + len);
   while (k >= 0) {
     if (len === 1 && src[k + 1] === c) { k = src.indexOf(marker, k + 2); continue; } // a `**` inside `*…*`
     if (len === 2 && src[k + 2] === c) k++; // `***` at the end: the last two close
-    const closes = k > i + len && !SPACE.test(src[k - 1]!) && !(c === "_" && src[k + len] !== undefined && ALNUM.test(src[k + len]!));
+    const closes = k > i + len && !SPACE.test(src[k - 1]) && !(c === "_" && src[k + len] !== undefined && ALNUM.test(src[k + len]));
     if (closes) return k;
     k = src.indexOf(marker, k + 1);
   }
@@ -68,7 +68,7 @@ function bareUrlOf(raw: string): string {
   }
   let end = raw.length;
   while (end > 0) {
-    const ch = raw[end - 1]!;
+    const ch = raw[end - 1];
     if (ch === ")" && parens < 0) parens++;
     else if (ch === "]" && brackets < 0) brackets++;
     else if (!/[.,;:!?'"]/.test(ch)) break;
@@ -83,8 +83,8 @@ export function parseInline(src: string): Inline[] {
   const flush = () => { if (buf) { out.push(buf); buf = ""; } };
   const emit = (...nodes: Inline[]) => { flush(); out.push(...nodes); };
   while (i < src.length) {
-    const c = src[i]!;
-    if (c === "\\" && i + 1 < src.length && /[\\`*_{}[\]()#+\-.!~|<>]/.test(src[i + 1]!)) { buf += src[i + 1]; i += 2; continue; }
+    const c = src[i];
+    if (c === "\\" && i + 1 < src.length && /[\\`*_{}[\]()#+\-.!~|<>]/.test(src[i + 1])) { buf += src[i + 1]; i += 2; continue; }
     if (c === "`") {
       let n = 1;
       while (src[i + n] === "`") n++;
@@ -110,15 +110,15 @@ export function parseInline(src: string): Inline[] {
       const at = c === "!" ? i + 1 : i; // an image is shown as a link to it: the preview loads nothing from the network
       const m = LINK.exec(src.slice(at, at + 2000));
       if (m) {
-        const href = safeHref(m[2]!);
+        const href = safeHref(m[2]);
         if (c === "!") {
           // Named by its own words, or its file's name when it has none.
-          const children = parseInline(m[1]!.trim() || (/^data:/i.test(m[2]!) ? "picture" : m[2]!.split(/[?#]/)[0]!.split("/").pop() || "picture"));
+          const children = parseInline(m[1].trim() || (/^data:/i.test(m[2]) ? "picture" : m[2].split(/[?#]/)[0].split("/").pop() || "picture"));
           emit(href ? { t: "link", href, image: true, children } : { t: "image", children });
           i = at + m[0].length;
           continue;
         }
-        const children = parseInline(m[1]!);
+        const children = parseInline(m[1]);
         const file = href ? null : localHref(m[2] ?? "");
         if (href) emit({ t: "link", href, children }); else if (file) emit({ t: "file", href: file, children }); else emit(...children);
         i = at + m[0].length;
@@ -127,9 +127,9 @@ export function parseInline(src: string): Inline[] {
     }
     if (c === "<") {
       const m = /^<(https?:\/\/[^\s<>]+)>/.exec(src.slice(i, i + 2000));
-      if (m) { emit({ t: "link", href: m[1]!, children: [m[1]!] }); i += m[0].length; continue; }
+      if (m) { emit({ t: "link", href: m[1], children: [m[1]] }); i += m[0].length; continue; }
     }
-    if (c === "h" && (i === 0 || /[\s(]/.test(src[i - 1]!)) && (src.startsWith("http://", i) || src.startsWith("https://", i))) {
+    if (c === "h" && (i === 0 || /[\s(]/.test(src[i - 1])) && (src.startsWith("http://", i) || src.startsWith("https://", i))) {
       const url = bareUrlOf(/^https?:\/\/[^\s<>]+/.exec(src.slice(i, i + 2000))?.[0] ?? "");
       if (url.length > 8) { emit({ t: "link", href: url, children: [url] }); i += url.length; continue; }
     }
@@ -155,7 +155,7 @@ const indentOf = (l: string): number => l.length - l.trimStart().length;
 function startsBlock(l: string): boolean {
   if (FENCE.test(l) || HEADING.test(l) || RULE.test(l) || QUOTE.test(l)) return true;
   const m = ITEM.exec(l);
-  return !!m && (!/\d/.test(m[2]!) || /^1[.)]$/.test(m[2]!));
+  return !!m && (!/\d/.test(m[2]) || /^1[.)]$/.test(m[2]));
 }
 
 function cells(line: string): string[] {
@@ -180,43 +180,43 @@ function blocks(lines: string[], depth: number, from = 0): Block[] {
   /** The block that began at `began` and has just been read, up to line `i`. */
   const add = (b: Block) => { out.push(from ? { ...b, line: from + began, end: from + i - 1 } : b); };
   while (i < lines.length) {
-    const line = lines[i]!;
+    const line = lines[i];
     if (!line.trim()) { i++; continue; }
     began = i;
     let m: RegExpExecArray | null;
 
     if ((m = FENCE.exec(line))) {
-      const close = new RegExp(`^ {0,3}${m[1]![0] === "`" ? "`" : "~"}{${m[1]!.length},}\\s*$`);
+      const close = new RegExp(`^ {0,3}${m[1][0] === "`" ? "`" : "~"}{${m[1].length},}\\s*$`);
       const body: string[] = [];
-      for (i++; i < lines.length && !close.test(lines[i]!); i++) body.push(lines[i]!);
+      for (i++; i < lines.length && !close.test(lines[i]); i++) body.push(lines[i]);
       i++; // the closing fence (or the end of the text: an unclosed fence runs to the end)
       if (i > lines.length) i = lines.length;
-      add({ t: "code", lang: m[2]!, text: body.join("\n") });
+      add({ t: "code", lang: m[2], text: body.join("\n") });
       continue;
     }
-    if ((m = HEADING.exec(line))) { i++; add({ t: "heading", level: m[1]!.length, children: parseInline(m[2] ?? "") }); continue; }
+    if ((m = HEADING.exec(line))) { i++; add({ t: "heading", level: m[1].length, children: parseInline(m[2] ?? "") }); continue; }
     if (RULE.test(line)) { i++; add({ t: "rule" }); continue; }
 
     if (depth < MAX_DEPTH && QUOTE.test(line)) {
       const inner: string[] = [];
-      for (; i < lines.length && (m = QUOTE.exec(lines[i]!)); i++) inner.push(m[1]!);
+      for (; i < lines.length && (m = QUOTE.exec(lines[i])); i++) inner.push(m[1]);
       add({ t: "quote", children: blocks(inner, depth + 1, from && from + began) });
       continue;
     }
 
-    if (depth < MAX_DEPTH && (m = ITEM.exec(line)) && m[1]!.length <= 3) {
-      const base = m[1]!.length, ordered = /\d/.test(m[2]!);
-      const list: Block & { t: "list" } = { t: "list", ordered, start: ordered ? parseInt(m[2]!, 10) : 1, items: [] };
+    if (depth < MAX_DEPTH && (m = ITEM.exec(line)) && m[1].length <= 3) {
+      const base = m[1].length, ordered = /\d/.test(m[2]);
+      const list: Block & { t: "list" } = { t: "list", ordered, start: ordered ? parseInt(m[2], 10) : 1, items: [] };
       for (;;) {
-        const content = base + m[2]!.length + (m[3]!.length > 4 ? 1 : m[3]!.length);
+        const content = base + m[2].length + (m[3].length > 4 ? 1 : m[3].length);
         const at = i; // every line read adds one to `body`, so line k of it is line at + k of these
-        const body: string[] = [lines[i]!.slice(content)];
+        const body: string[] = [lines[i].slice(content)];
         for (i++; i < lines.length; i++) {
-          const l = lines[i]!;
+          const l = lines[i];
           if (!l.trim()) {
             let k = i;
             while (blank(lines[k])) k++;
-            if (k < lines.length && indentOf(lines[k]!) >= content) { body.push(""); continue; }
+            if (k < lines.length && indentOf(lines[k]) >= content) { body.push(""); continue; }
             break;
           }
           const ind = indentOf(l);
@@ -226,15 +226,15 @@ function blocks(lines: string[], depth: number, from = 0): Block[] {
           body.push(l.trim()); // a paragraph line that was not indented
         }
         const item: ListItem = { children: [] };
-        const task = /^\[([ xX])\]\s+(.*)$/.exec(body[0]!);
-        if (task) { item.checked = task[1] !== " "; body[0] = task[2]!; }
+        const task = /^\[([ xX])\]\s+(.*)$/.exec(body[0]);
+        if (task) { item.checked = task[1] !== " "; body[0] = task[2]; }
         item.children = blocks(body, depth + 1, from && from + at);
         if (from) { item.line = from + at; item.end = from + i - 1; }
         list.items.push(item);
         let k = i;
         while (blank(lines[k])) k++;
-        const next = k < lines.length ? ITEM.exec(lines[k]!) : null;
-        if (!next || next[1]!.length > base + 1 || /\d/.test(next[2]!) !== ordered || RULE.test(lines[k]!)) break;
+        const next = k < lines.length ? ITEM.exec(lines[k]) : null;
+        if (!next || next[1].length > base + 1 || /\d/.test(next[2]) !== ordered || RULE.test(lines[k])) break;
         m = next;
         i = k;
       }
@@ -242,12 +242,12 @@ function blocks(lines: string[], depth: number, from = 0): Block[] {
       continue;
     }
 
-    if (line.includes("|") && lines[i + 1] !== undefined && lines[i + 1]!.includes("-") && TABLE_SEP.test(lines[i + 1]!) && cells(lines[i + 1]!).length === cells(line).length) {
+    if (line.includes("|") && lines[i + 1] !== undefined && lines[i + 1].includes("-") && TABLE_SEP.test(lines[i + 1]) && cells(lines[i + 1]).length === cells(line).length) {
       const head = cells(line).map(parseInline);
-      const align = cells(lines[i + 1]!).map((c) => (c.endsWith(":") ? (c.startsWith(":") ? "center" : "right") : c.startsWith(":") ? "left" : undefined) as Align | undefined);
+      const align = cells(lines[i + 1]).map((c) => (c.endsWith(":") ? (c.startsWith(":") ? "center" : "right") : c.startsWith(":") ? "left" : undefined) as Align | undefined);
       const rows: Inline[][][] = [];
-      for (i += 2; i < lines.length && lines[i]!.trim() && lines[i]!.includes("|"); i++) {
-        const row = cells(lines[i]!).slice(0, head.length);
+      for (i += 2; i < lines.length && lines[i].trim() && lines[i].includes("|"); i++) {
+        const row = cells(lines[i]).slice(0, head.length);
         while (row.length < head.length) row.push("");
         rows.push(row.map(parseInline));
       }
@@ -257,9 +257,9 @@ function blocks(lines: string[], depth: number, from = 0): Block[] {
 
     const para: string[] = [line.trim()];
     let heading = 0;
-    for (i++; i < lines.length && lines[i]!.trim(); i++) {
-      const l = lines[i]!;
-      if ((m = SETEXT.exec(l))) { heading = m[1]![0] === "=" ? 1 : 2; i++; break; }
+    for (i++; i < lines.length && lines[i].trim(); i++) {
+      const l = lines[i];
+      if ((m = SETEXT.exec(l))) { heading = m[1][0] === "=" ? 1 : 2; i++; break; }
       if (startsBlock(l)) break;
       para.push(l.trim());
     }

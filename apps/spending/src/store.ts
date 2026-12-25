@@ -3,8 +3,9 @@
 // without opening one, and can never disagree with them. Every change reads what it touches, works on it, and is written in
 // one step only if nothing else changed it meanwhile; otherwise it starts again.
 import type { WorkerCtx } from "@mini/sdk/worker";
+import { ASIDE } from "./aside";
 import { type Book, type Entry, readBook, readMonth, writeBook, writeMonth, MONTH_MAX, newestFirst } from "./book";
-import { guessCurrency } from "./currencies";
+import { guessCurrency, isCurrency } from "@mini/types/currencies";
 import { isMonth, monthOf, monthTitle } from "./days";
 
 const BOOK = "book";
@@ -44,17 +45,31 @@ export async function read(ctx: WorkerCtx, months: readonly string[] = []): Prom
   return { book, months: new Map(months.map((m) => [m, readMonth(values[MONTH + m], m, book.cash)])) };
 }
 
-export interface Imported { id: string; name: string; at: number; count: number; months: string[] }
+export interface Imported {
+  id: string; name: string; at: number; count: number; months: string[];
+  /** Categories it brought, to take back with it while nothing else uses them. */
+  made?: { id: string; name: string }[];
+}
 interface Trashed { at: number; scale: number; entry: Entry }
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const listIn = (v: unknown, key: string): unknown[] => { const l = isObj(v) ? v[key] : undefined; return Array.isArray(l) ? l : []; };
 
+/** Something is kept here, and not all of the list in it was read. */
+const partly = (v: unknown, key: string, read: number): boolean => v !== undefined && v !== null && !(isObj(v) && Array.isArray(v[key]) && v[key].length === read);
+/** The same of the book, where a list of categories may be missing: then it has the built-in ones. */
+function bookPartly(v: unknown, book: Book): boolean {
+  if (v === undefined || v === null) return false;
+  if (!isObj(v) || !isCurrency(v.currency)) return true;
+  return v.categories !== undefined && !(Array.isArray(v.categories) && v.categories.every((c) => isObj(c) && book.categories.some((k) => k.id === c.id)));
+}
+
 function readTrash(v: unknown): Trashed[] {
   return listIn(v, "items").filter((t): t is Trashed => isObj(t) && typeof t.at === "number" && typeof t.scale === "number" && isObj(t.entry) && typeof t.entry.id === "string");
 }
 function readImports(v: unknown): Imported[] {
-  return listIn(v, "files").filter((f): f is Imported => isObj(f) && typeof f.id === "string" && typeof f.name === "string" && typeof f.at === "number" && typeof f.count === "number" && Array.isArray(f.months) && f.months.every(isMonth));
+  return listIn(v, "files").filter((f): f is Imported => isObj(f) && typeof f.id === "string" && typeof f.name === "string" && typeof f.at === "number" && typeof f.count === "number" && Array.isArray(f.months) && f.months.every(isMonth)
+    && (f.made === undefined || (Array.isArray(f.made) && f.made.every((c) => isObj(c) && typeof c.id === "string" && typeof c.name === "string"))));
 }
 
 /** What a change works on. Entries put into a month that was not asked for are refused, so nothing is written unread. */
@@ -64,10 +79,14 @@ export class Draft {
   imports: Imported[];
   readonly months = new Map<string, Entry[]>();
   private readonly touched = new Set<string>();
+  /** The keys that would lose something when they are written. */
+  private readonly unread = new Set<string>();
 
   constructor(private readonly before: Values, months: readonly string[], readonly now: number) {
     this.book = readBook(before[BOOK], firstGuess());
     for (const m of months) this.months.set(m, readMonth(before[MONTH + m], m, this.book.cash));
+    if (bookPartly(before[BOOK], this.book)) this.unread.add(BOOK);
+    for (const [m, entries] of this.months) if (partly(before[MONTH + m], "entries", entries.length)) this.unread.add(MONTH + m);
     this.trash = readTrash(before[TRASH]);
     this.imports = readImports(before[IMPORTS]);
   }
@@ -127,6 +146,8 @@ export class Draft {
       if (list.length) set(MONTH + m, writeMonth(list.sort(newestFirst), this.book.cash));
       else if (Object.hasOwn(this.before, MONTH + m)) deleteKeys.push(MONTH + m);
     }
+    // What could not be read whole is put aside as it was, in the same step that writes over it.
+    for (const key of this.unread) if (Object.hasOwn(entries, key) || deleteKeys.includes(key)) entries[`${ASIDE}${key}:${this.now}`] = this.before[key];
     return { checks, entries, deleteKeys };
   }
 }

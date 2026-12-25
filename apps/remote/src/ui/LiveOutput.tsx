@@ -1,6 +1,6 @@
 import { Chip, Icon } from "@mini/kit";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
-import { AGENT_APP_ID, actionProvided, isObj } from "../model";
+import { AGENT_APP_ID, actionProvided, isObj, notHere } from "../model";
 import { PICTURE_KEEP } from "../photo";
 import { TERM_KEYS, keyInput, type TermKey } from "../termkeys";
 import { isLong } from "@mini/sdk/write-down";
@@ -8,6 +8,10 @@ import { keepsIn } from "../keep";
 import { KeepRow, KeepSaid, KeepSlot, useKeep } from "./KeepAs";
 import { PhotoButton, PhotoSaid, usePhotoSend } from "./SendPhoto";
 import type { RemoteCtl } from "./state";
+import { useKept } from "./kept";
+
+/** The action that hands words to the Agent. */
+const ASK = "agent.ask.v1";
 
 /** Whether a prompt sent from here makes the desktop show (and keep showing) its chat. A per-device convenience. */
 export const FOLLOW_PROMPTS_KEY = "mini.remote.followPrompts";
@@ -20,6 +24,9 @@ const LIFECYCLE_WORDS: Record<string, string> = { sending: "Sending…", complet
 /** Something is there to send to: the Agent, a session, or (from a phone) an app on the computer that takes pictures or what is written down. */
 export const canSend = (ctl: RemoteCtl): boolean =>
   ctl.snapshot.apps.some((a) => a.id === AGENT_APP_ID) || ctl.snapshot.sessions.some((s) => s.kind === "terminal") || (ctl.via !== "mini" && (actionProvided(ctl.snapshot, PICTURE_KEEP) || keepsIn(ctl.snapshot).length > 0));
+
+/** How long a press of Paste waits before it says what else to do. */
+const PASTE_WAIT_MS = 1200;
 
 export function LiveOutput({ ctl }: { ctl: RemoteCtl }) {
   const sessions = [
@@ -42,8 +49,8 @@ export function LiveOutput({ ctl }: { ctl: RemoteCtl }) {
       ];
     }),
   ];
-  const [target, setTarget] = useState("");
-  const [text, setText] = useState("");
+  const [target, setTarget] = useKept("prompt:to", "");
+  const [text, setText] = useKept("prompt", "");
   const [armed, setArmed] = useState("");
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState("");
@@ -60,7 +67,7 @@ export function LiveOutput({ ctl }: { ctl: RemoteCtl }) {
   const keeper = useKeep(ctl);
   const [pasted, setPasted] = useState(false);
   const keeps = ctl.via !== "mini" && !terminal && keepsIn(ctl.snapshot).length > 0;
-  const asks = ctl.snapshot.apps.some((a) => a.actions?.some((x) => x.id === "agent.ask.v1"));
+  const asks = ctl.snapshot.apps.some((a) => a.actions?.some((x) => x.id === ASK));
   const blank = !text.trim();
   const box = useRef<HTMLTextAreaElement>(null);
   // The box is one line until there is more in it.
@@ -77,6 +84,8 @@ export function LiveOutput({ ctl }: { ctl: RemoteCtl }) {
   const hasChoice = sessions.length > 0 || (!!target && !chosen);
   const send = async () => {
     if (!text.trim() || busy) return;
+    // Nobody to ask: said once, under the box, with the words kept. Sent anyway, it would come back as three messages.
+    if (!terminal && !actionProvided(ctl.snapshot, ASK)) { setStatus(notHere(ASK, here)); return; }
     setBusy(true);
     setStatus(here ? "Sending…" : "Sending to your desktop…");
     if (!terminal && follow) {
@@ -86,7 +95,7 @@ export function LiveOutput({ ctl }: { ctl: RemoteCtl }) {
     const result = await ctl.send(
       terminal
         ? { op: "invoke_action", action: "terminal.input.v1", input: { sessionId: chosen.id, data: text, appendNewline: true } }
-        : { op: "invoke_action", action: "agent.ask.v1", input: { prompt: text, ...(conversationId ? { conversationId } : {}) }, follow },
+        : { op: "invoke_action", action: ASK, input: { prompt: text, ...(conversationId ? { conversationId } : {}) }, follow },
       "remote-prompt",
     );
     setBusy(false);
@@ -183,13 +192,23 @@ export function LiveOutput({ ctl }: { ctl: RemoteCtl }) {
           type="button"
           class="tb-btn"
           onClick={() => {
-            if (!mayPaste) { setStatus("Paste from your clipboard into the message field."); return; }
+            const byHand = (why = "") => { setStatus(`${why}Paste from your clipboard into the message field.`); if (here) box.current?.focus(); };
+            if (!mayPaste) { byHand(); return; }
+            setStatus("");
+            // A phone may still be asking the person: say the other way, and take the words if they come.
+            const slow = setTimeout(byHand, PASTE_WAIT_MS);
             void navigator.clipboard
               .readText()
-              .then((v) => write(v, true))
-              .catch(() =>
-                setStatus("Paste from your clipboard into the message field."),
-              );
+              // Beside what is typed already, where the keyboard is, never in place of it.
+              .then((v) => {
+                // Nothing on it, or a window that does not hand it over (Linux says no words then too).
+                if (!v) { byHand("No text came. "); return; }
+                setStatus("");
+                const el = box.current, now = el?.value ?? "", at = el?.selectionStart ?? now.length, end = el?.selectionEnd ?? at;
+                if (now.trim()) write(now.slice(0, at) + v + now.slice(end)); else write(v, true);
+              })
+              .catch(() => byHand())
+              .finally(() => clearTimeout(slow));
           }}
         >
           {keeps ? "Paste" : "Paste clipboard"}

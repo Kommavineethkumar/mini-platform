@@ -89,7 +89,7 @@ describe("manifest and code agree", () => {
   });
   it("is read-only on files and asks for nothing else but the optional Portal reach for reviews, its own sidebar rows, named actions of other apps and saving one PDF from the web", () => {
     expect(manifest.capabilities.map((c) => c.id)).toEqual(["host.fs", "storage.kv", "actions.invoke", "portal.api", "shell.views", "shell.sidebar", "web.pdf"]);
-    expect(manifest.capabilities[3]!.reason).toMatch(/reading PDFs works without it/);
+    expect(manifest.capabilities[3].reason).toMatch(/reading PDFs works without it/);
     expect(manifest.capabilities[0]).toMatchObject({ roots: ["${workspace}"], mode: "r" });
     // Save PDF to Notes and Where you used this PDF open Notes, which needs the person's say-so like any other view.
     expect(manifest.capabilities[4]?.reason).toMatch(/Open Notes when you choose/);
@@ -127,11 +127,11 @@ describe("manifest and code agree", () => {
       { intent: "open.pdf", title: "Open in Reader", view: "main" },
       { intent: "open.review", title: "Open review in Reader", view: "main" },
     ]);
-    expect(manifest.widgets[0]!.action).toBe("reader.widget.continue.v1");
+    expect(manifest.widgets[0].action).toBe("reader.widget.continue.v1");
   });
   it("keeps what you read private: a private widget whose preview marks the file name", () => {
     expect((manifest.widgets[0] as { privacy?: string }).privacy).toBe("private");
-    expect(manifest.widgets[0]!.preview.items[0]).toMatchObject({ private: true });
+    expect(manifest.widgets[0].preview.items[0]).toMatchObject({ private: true });
   });
 });
 
@@ -213,7 +213,7 @@ describe.each(["atomic", "old"] as const)("library and progress (%s host)", (kin
     const w = await worker["reader.widget.continue.v1"](undefined, ctx);
     expect(w.glance).toEqual({ text: "Reading · 42%", icon: "reader" });
     expect([w.value, w.subtitle]).toEqual([57, "pages left"]);
-    expect(w.glance!.text.length).toBeLessThanOrEqual(24);
+    expect(w.glance.text.length).toBeLessThanOrEqual(24);
     expect(w.items!.every((i) => (i as { private?: boolean }).private === true)).toBe(true);
     // Nothing a redacted audience can see (widget-level fields) names a file.
     expect(JSON.stringify({ title: w.title, subtitle: w.subtitle, glance: w.glance })).not.toMatch(/Divorce|Novel|\.pdf/);

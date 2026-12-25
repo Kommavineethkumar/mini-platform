@@ -197,15 +197,17 @@ export function finishedRound(comments: readonly HandoverComment[], holder: stri
 // ends with the task's status, which is how Board knows that it still holds.
 
 const HOW = /^@\{(?:user:)?([^{}:\s]+)\} How is this going\?$/;
-const TELL = /^@\{(?:user:)?([^{}:\s]+)\} (?:@\{[^{}\s]+\} )*(On track|Slower than planned|I'm stuck)(?:\.|: (.+))$/;
+/** Without a name in front, the holder said it by themselves and nobody in particular is told. */
+const TELL = /^(?:@\{(?:user:)?([^{}:\s]+)\} (?:@\{[^{}\s]+\} )*)?(On track|Slower than planned|I'm stuck)(?:\.|: (.+))$/;
 const STATUS = "Status: ", DUE = "New due date: ";
 const KINDS = { "On track": "track", "Slower than planned": "slow", "I'm stuck": "stuck" } as const;
 export type ProgressKind = (typeof KINDS)[keyof typeof KINDS];
 /** `words` as they stand after a name: "On track", "Stuck: waiting for the printer", "Moved to Friday 8 January, was Monday 4". */
-export interface Progress { kind: ProgressKind; /** Who is told. */ to: string; words: string }
+export interface Progress { kind: ProgressKind; /** Who is told, "" when it names nobody. */ to: string; words: string }
 
 /** One line in which an @ tells nobody: a word joiner, which nobody sees, keeps it from being a mention. */
-const statusLine = (place: string | null | undefined) => `${STATUS}${line(place ?? "").replace(/@/g, "@\u2060") || "not known"}`;
+const placeWords = (place: string | null | undefined) => line(place ?? "").replace(/@/g, "@\u2060") || "not known";
+const statusLine = (place: string | null | undefined) => STATUS + placeWords(place);
 const tellBody = (asker: string, say: keyof typeof KINDS, words: string, more: string[], place: string | null | undefined) =>
   [`${mention(asker)} ${say}${line(words) ? `: ${line(words)}` : "."}`, ...more, statusLine(place)].join("\n");
 export const askHowBody = (holder: string) => `${mention(holder)} How is this going?`;
@@ -218,13 +220,19 @@ export const movedBody = (asker: string, from: string | null | undefined, to: st
 
 /** Whom this text asks how a task is going. For a list that has the text but not who wrote it. */
 export const asksHow = (body: string): string | undefined => HOW.exec(body.trim())?.[1];
+/** The same text as a person reads it in a list: without the last line, which is for Board, and with a new date said once. */
+export function progressRead(body: string): string {
+  const [first = "", ...more] = body.trim().split("\n");
+  if (!TELL.test(first) || !more.at(-1)?.startsWith(STATUS) || more.slice(0, -1).some(l => !l.startsWith(DUE))) return body;
+  return [first, ...(/ moved to /.test(first) ? [] : more.slice(0, -1))].join("\n");
+}
 export function progressNote(c: HandoverComment): Progress | undefined {
   if (c.from) return undefined;
   const [first = "", ...more] = c.body.trim().split("\n"), m = TELL.exec(first), status = more.pop();
-  if (!m?.[1] || !status?.startsWith(STATUS) || more.some(l => !l.startsWith(DUE))) return undefined;
+  if (!m || !status?.startsWith(STATUS) || more.some(l => !l.startsWith(DUE))) return undefined;
   const say = m[2] as keyof typeof KINDS, said = m[3] ?? "", name = say === "I'm stuck" ? "Stuck" : say;
   const moved = /^moved to /.test(said), due = more[0]?.slice(DUE.length);
-  return { kind: KINDS[say], to: m[1], words: moved ? said.replace(/^m/, "M") : [said ? `${name}: ${said}` : name, due && `due ${due} now`].filter(Boolean).join(", ") };
+  return { kind: KINDS[say], to: m[1] ?? "", words: moved ? said.replace(/^m/, "M") : [said ? `${name}: ${said}` : name, due && `due ${due} now`].filter(Boolean).join(", ") };
 }
 
 // Days, in words. A task's date is a calendar day (`2027-01-08`); a comment's time is read on this person's own clock.
@@ -256,6 +264,9 @@ export function saidDay(ms: number, now: number): string {
   const day = localDay(ms), ago = localDay(now) - day, p = parts(day);
   return ago <= 0 ? "today" : ago === 1 ? "yesterday" : ago < 7 ? p.weekday : `${p.date} ${p.month}`;
 }
+
+/** The same inside a sentence: "today", "on Monday". */
+const onDay = (ms: number, now: number): string => { const day = saidDay(ms, now); return day === "today" || day === "yesterday" ? day : `on ${day}`; };
 
 /** Working days without news before a task counts as quiet, and how close its date is when one day is enough. */
 export const QUIET_WORKDAYS = 3;
@@ -291,7 +302,8 @@ const names = (body: string, id: string) => body.includes(mention(id)) || body.i
 export function goingOf(comments: readonly HandoverComment[], o: { giver: string; holder: string; changedAt: number }): Going {
   const own = comments.filter(c => !c.from).sort((a, b) => a.createdAt - b.createdAt);
   const since = own.slice(own.map(c => handoverOf(c)?.to === o.holder).lastIndexOf(true) + 1);
-  const asked = since.filter(c => c.author.id === o.giver && names(c.body, o.holder) && !handoverOf(c) && !OWN_NOTE.test(c.body)).at(-1);
+  const reminded = (c: HandoverComment) => { const r = remindNote(c.body); return r?.about === "answer" && r.to === o.holder; };
+  const asked = since.filter(c => c.author.id === o.giver && ((names(c.body, o.holder) && !handoverOf(c) && !OWN_NOTE.test(c.body)) || reminded(c))).at(-1);
   const theirs = since.filter(c => c.author.id === o.holder);
   const said = theirs.filter(c => progressNote(c) || (asked && c.createdAt >= asked.createdAt && !TOOK.test(c.body))).at(-1);
   // Told to the giver, so their own name in front of the words or behind Mini's says nothing.
@@ -306,10 +318,9 @@ export function goingOf(comments: readonly HandoverComment[], o: { giver: string
 export function goingWords(g: Going, o: { name: string; due: string | null | undefined; now: number; /** Names a person mentioned in what was said. */ nameOf?: (id: string) => string | undefined }): { words: string; ask: boolean } {
   const quiet = isQuietSince(g.newsAt, o.due, o.now), open = g.askedAt !== undefined && g.askedAt > g.newsAt;
   const ask = quiet && (g.askedAt === undefined || isQuietSince(g.askedAt, o.due, o.now));
-  const on = (day: string) => (day === "today" || day === "yesterday" ? day : `on ${day}`);
   const text = g.said?.words.replace(/@\{(?:user:)?([^{}\s]+)\}/g, (_, id: string) => o.nameOf?.(id) ?? "someone") ?? "";
   const words = Array.from(text), said = words.length > 160 ? `${words.slice(0, 159).join("").trimEnd()}…` : text;
-  if (open) return { words: `You asked ${on(saidDay(g.askedAt ?? 0, o.now))}. No answer yet`, ask };
+  if (open) return { words: `You asked ${onDay(g.askedAt ?? 0, o.now)}. No answer yet`, ask };
   if (quiet) return { words: `No news since ${saidDay(g.newsAt, o.now)}${said && g.said && g.said.at >= g.newsAt ? `, when ${o.name} said: ${said}` : ""}`, ask };
   return { words: said && g.said ? `${o.name}, ${saidDay(g.said.at, o.now)}: ${said}` : "", ask: false };
 }
@@ -324,6 +335,108 @@ export function askedOf(comments: readonly HandoverComment[], me: string): { id:
 export function toldBy(comments: readonly HandoverComment[], me: string): (Progress & { at: number }) | undefined {
   const last = comments.filter(c => c.author.id === me && progressNote(c)).sort((a, b) => a.createdAt - b.createdAt).at(-1), note = last && progressNote(last);
   return note && { ...note, at: last.createdAt };
+}
+
+// ---------------------------------------------------------------- stuck, and who can help
+//
+// Whoever has a task says that they are stuck, and everybody who sees the task reads it. "I can help" is one comment under that
+// answer which names the holder, so they are told. Board and Portal's Project Home show both from here.
+
+const HELP = /^I can help\. @\{(?:user:)?([^{}:\s]+)\}$/;
+export const canHelpBody = (holder: string): string => `I can help. ${mention(holder)}`;
+/** Whom this text offers help. For a list that has the text but not who wrote it. */
+export const helpOffer = (body: string): string | undefined => HELP.exec(body.trim())?.[1];
+
+/** How long "I'm stuck" is shown: the day it was said always stands beside it. */
+export const STUCK_MS = 30 * DAY;
+export interface Helper { id: string; name: string; at: number; /** The comment that says so, for a reply. */ comment: string; /** The holder has answered it. */ answered?: true }
+export interface Stuck { /** The comment that says it. */ id: string; by: { id: string; name: string }; at: number; /** What is in the way, "" when they did not say. */ words: string; /** The status the task had then, as the comment has it. */ place: string; /** Each once, in the order they offered. */ helpers: Helper[] }
+
+/**
+ * What stands in the holder's way, when that is the newest thing they said about how it goes. Another answer, "Finished", "Ready
+ * for review" and any change of hands end it. An offer counts for the answer it was made to: a new "I'm stuck" may be about
+ * something else.
+ */
+export function stuckOf(comments: readonly HandoverComment[], holder: string): Stuck | undefined {
+  let stuck: Stuck | undefined;
+  for (const c of [...comments].sort((a, b) => a.createdAt - b.createdAt)) {
+    if (c.from) continue;
+    const mine = c.author.id === holder, said = mine ? progressNote(c) : undefined;
+    if (said) stuck = said.kind === "stuck"
+      ? { id: c.id, by: c.author, at: c.createdAt, words: said.words.replace(/^Stuck(?:: )?/, ""), place: c.body.trim().split("\n").at(-1)?.slice(STATUS.length).trim() ?? "", helpers: [] } : undefined;
+    else if (handoverOf(c) || BACK.test(c.body) || (mine && (finishedNote(c) !== undefined || readyNote(c) !== undefined))) stuck = undefined;
+    else if (mine) { const to = stuck?.helpers.find(h => h.comment === c.thread?.parentId); if (to) to.answered = true; }
+    else if (stuck && helpOffer(c.body) === holder && !stuck.helpers.some(h => h.id === c.author.id)) stuck.helpers.push({ id: c.author.id, name: c.author.name, at: c.createdAt, comment: c.id });
+  }
+  return stuck;
+}
+/**
+ * Does it still hold of an open task that its holder has now? Moving the card does not say that the way is free, it may have gone
+ * to "Blocked"; work that has gone on to a review since then does.
+ */
+export const stillStuck = (s: Pick<Stuck, "at" | "place">, task: { place: string | null | undefined; inReview: boolean }, now: number): boolean =>
+  now - s.at < STUCK_MS && (!task.inReview || s.place === placeWords(task.place));
+
+const several = (names: readonly string[]) => names.length < 2 ? names[0] ?? "" : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
+/** "Cy is helping", "You and Cy are helping", and to the holder "Cy can help". "" when nobody offered. The words are the ones Check-ins has. */
+export function helpingWords(helpers: readonly { id: string; name: string }[], me: string, holder: string): string {
+  const others = helpers.filter(h => h.id !== me).map(h => h.name), all = [...(others.length < helpers.length ? ["You"] : []), ...others];
+  const names = several(all.length > 3 ? [...all.slice(0, 2), `${all.length - 2} others`] : all);
+  return !names ? "" : me === holder ? `${names} can help` : `${names} ${all.length === 1 && others.length ? "is" : "are"} helping`;
+}
+
+// ---------------------------------------------------------------- a reminder
+//
+// Somebody asked for a look, handed a task over or asked for approval, and nothing came back. The reminder is one short comment
+// under what was asked. It is no new ask: whatever answers the ask answers the reminder too.
+
+/** What is waited for: a look at the work, an answer to a hand-over, or a decision on an approval. */
+export type WaitsFor = "look" | "answer" | "decision";
+const REMINDS = /^Still waiting for your (look|answer|decision)\. @\{(?:user:)?([^{}:\s]+)\}$/;
+const READY_FOR = /^Ready for review\. @\{(?:user:)?([^{}:\s]+)\}/;
+export const remindBody = (to: string, about: WaitsFor): string => `Still waiting for your ${about}. ${mention(to)}`;
+/** Whom this text reminds, and of what. For a list that has the text but not who wrote it. */
+export function remindNote(body: string): { about: WaitsFor; to: string } | undefined {
+  const m = REMINDS.exec(body.trim());
+  return m?.[2] ? { about: m[1] as WaitsFor, to: m[2] } : undefined;
+}
+
+/** Something that was asked and has no answer yet. */
+export interface OpenAsk {
+  about: WaitsFor;
+  /** The comment that asks, by whom and when. */
+  id: string; by: { id: string; name: string }; at: number;
+  /** Who was asked; nobody by name for an approval, which any approver may give. */
+  to?: string;
+  /** The newest reminder, or question how it goes, since then. */
+  remindedAt?: number;
+}
+/**
+ * The newest ask of this kind, while nothing came back: undefined once whoever was asked wrote anything on the task, or, for a
+ * look, once a teammate said that it looks good. Whether the task itself still waits (its column, who has it, its approval) is
+ * for the caller to say.
+ */
+export function openAsk(comments: readonly HandoverComment[], about: WaitsFor): OpenAsk | undefined {
+  const own = comments.filter(c => !c.from).sort((a, b) => a.createdAt - b.createdAt);
+  const asks = (c: HandoverComment) => about === "look" ? readyNote(c) !== undefined : about === "answer" ? handoverOf(c) !== undefined : askedNote(c) !== undefined || sentBackNote(c) !== undefined;
+  const at = own.map(asks).lastIndexOf(true), ask = own[at];
+  if (!ask || (about === "decision" && askedNote(ask) === undefined)) return undefined;
+  const to = about === "look" ? READY_FOR.exec(ask.body)?.[1] : about === "answer" ? handoverOf(ask)?.to : undefined, by = ask.author.id;
+  if (about !== "decision" && (!to || to === by)) return undefined;
+  const after = own.slice(at + 1);
+  if (to && after.some(c => c.author.id === to || (about === "look" && c.author.id !== by && looksGoodTo(own, ask, c)))) return undefined;
+  const reminds = (c: HandoverComment) => { const r = remindNote(c.body); return r ? r.about === about && (!to || r.to === to) : about === "answer" && asksHow(c.body) === to; };
+  const last = after.filter(reminds).at(-1);
+  return { about, id: ask.id, by: ask.author, at: ask.createdAt, ...(to ? { to } : {}), ...(last ? { remindedAt: last.createdAt } : {}) };
+}
+
+/** "Reminded today", for the one who waits and for the one who is reminded; "" when nobody was. */
+export const remindedWords = (at: number | undefined, now: number): string => (at ? `Reminded ${onDay(at, now)}` : "");
+/** What whoever asked reads, whether that is worth saying yet (`late`), and whether a reminder is worth a press now: once a day at most. */
+export function waitWords(ask: OpenAsk, o: { /** Who was asked. */ name: string; due: string | null | undefined; now: number }): { words: string; late: boolean; remind: boolean } {
+  const quiet = isQuietSince(ask.at, o.due, o.now), on = onDay(ask.at, o.now), reminded = remindedWords(ask.remindedAt, o.now);
+  const said = ask.about === "look" ? `${o.name} has not looked yet. Asked ${on}` : ask.about === "answer" ? `${o.name} has not answered yet. Handed over ${on}` : `Nobody has decided yet. Asked ${on}`;
+  return { words: reminded ? `${said}. ${reminded}` : said, late: quiet || !!reminded, remind: quiet && !(ask.remindedAt && localDay(ask.remindedAt) >= localDay(o.now)) };
 }
 
 /** A comment as the Portal answers it, or null for one that is not whole. An account's id stands before a person's own inside Mini; it is cut off. */

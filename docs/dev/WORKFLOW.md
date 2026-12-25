@@ -13,6 +13,7 @@ When you are unsure who owns a path, look at [REPO_LAYOUT](REPO_LAYOUT.md), then
 * `main` is always releasable: the `build` workflow is green on it, and it is what gets tagged.
 * Work on a **short-lived branch** from `main`, named for the area and the topic: `shell/palette-calculator`, `host/intents-delivery`, `docs/dev-guide`.
 * One branch, one purpose. If you find a second problem, make a second branch.
+* Raise the version of an app you change with a file, and leave the generated files alone: [MERGING](MERGING.md).
 * Rebase on `main` before you open the pull request. Resolve conflicts in your own files; if the conflict is in someone else's area, stop and ask.
 * Do not force-push to a branch someone else is reviewing or building on.
 * In the shared checkout used by parallel agents, **no one runs git**: the integrator creates commits (see [Parallel agents](#parallel-agents-one-checkout-many-workers)).
@@ -98,7 +99,7 @@ Releases are tagged from a green `main`. The full procedure, with version rules,
 3. Tag `v<version>` and push the tag; `release.yml` verifies the tag matches the crate version, builds on macOS, Windows and Linux, packages, signs where secrets exist, and **drafts** a release.
 4. Check the artifacts on real machines, edit the notes, and publish the draft by hand.
 
-Apps are versioned separately (`manifest.json`, semver) and a Mini release does not renumber them.
+Apps are versioned separately (semver: `manifest.json` raised by `apps/<app>/changes/`, [MERGING](MERGING.md)) and a Mini release does not renumber them. The build works each version out, so there is nothing to do for a release.
 
 ## Quick reference
 
@@ -108,5 +109,6 @@ Apps are versioned separately (`manifest.json`, semver) and a Mini release does 
 | Change another area | Add a row to `docs/CHANGE_REQUESTS.md` |
 | Add a contract field | Row for the integrator: `mini-contract`, `sdk/types`, `docs/CONTRACT.md` together |
 | Learn who owns a path | [REPO_LAYOUT](REPO_LAYOUT.md), `docs/AGENTS.md` |
+| Raise an app's version, or get through a clash | [MERGING](MERGING.md) |
 | Run the checks for my change | [TESTING](TESTING.md) |
 | Cut a release | `docs/RELEASING.md` |

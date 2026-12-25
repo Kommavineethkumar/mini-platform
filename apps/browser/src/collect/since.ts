@@ -1,4 +1,4 @@
-// Save what's on this page (Labs, `labsCollect`): coming back to a page. What Mini remembers of a save is short marks of the files that
+// Save what's on this page (`labsCollect`): coming back to a page. What Mini remembers of a save is short marks of the files that
 // were on the page (never their addresses or names), so that it can say next time which are new and which changed. Pure.
 import type { Found, Item } from "./found";
 import { everything, keyOf } from "./found";

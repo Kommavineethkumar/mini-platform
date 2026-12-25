@@ -55,6 +55,19 @@ function stateOf(values: Values): State {
   return { rows: new Map(shelf.flatMap((r) => { const row = readRow(r); return row ? [[row.id, row]] : []; })), dishes, meals, shopping: readShopping(values[SHOPPING]), basics: readBasics(values[BASICS]), avoid: readAvoid(values[AVOID]), beside: {} };
 }
 
+/** The list inside a stored value, or null when the value is there and has none: then it cannot be read. */
+const listIn = (v: unknown, field: string): unknown[] | null => (v === undefined || v === null ? [] : isObj(v) && Array.isArray(v[field]) ? v[field] : null);
+const unreadable = (what: string): Error => refuse(`${what} could not be read. Nothing was changed, and what was kept is still there. An update of Cookbook, or a backup, may bring it back.`, "conflict");
+/** What is about to be written over must have been read: what was not is left as it is, and the person is told. Answers with the
+ *  rows in it that cannot be read, which go along as they are. */
+function odd(v: unknown, field: string, what: string, reads: (row: unknown) => boolean): unknown[] {
+  const list = listIn(v, field);
+  if (!list) throw unreadable(what);
+  return list.filter((row) => !reads(row));
+}
+const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+const monthName = (month: string): string => `${MONTHS[Number(month.slice(5)) - 1]} ${month.slice(0, 4)}`;
+
 const readAvoid = (v: unknown): string[] => (isObj(v) && Array.isArray(v.items) ? v.items.filter((w): w is string => typeof w === "string" && !!w.trim()).slice(0, AVOID_MAX) : []);
 
 export const read = async (ctx: WorkerCtx, want: Want = {}): Promise<State> => stateOf(await getMany(ctx, keysFor(want)));
@@ -69,7 +82,7 @@ export async function plannedFrom(ctx: WorkerCtx, day: string): Promise<Set<stri
 
 /** Records as they were before a change: `null` for one that was not there. */
 interface Before { dishes: Records; meals: Records; lines: Records; shopped: Records; groups: Records; basics?: string[]; avoid?: string[] }
-interface Kept { id: string; at: number; before: Before; /** What the change left, as short marks: undone only while dishes and meals are still so. */ after: Record<string, string>; days: string[] }
+interface Kept { id: string; at: number; before: Before; /** What the change left, as short marks: undone only while dishes and meals are still so. */ after: Record<string, string>; days: string[]; /** It was undone: `before` is what the undo replaced, so the change can be made again. */ undone?: true }
 
 const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
 export function mark(v: unknown): string {
@@ -102,20 +115,20 @@ function trimmed(list: readonly Kept[], now: number): Kept[] {
   return list.slice(0, UNDO_MAX).filter((k, i) => { room -= JSON.stringify(k).length; return i === 0 || (room > 0 && k.at > now - UNDO_MS); });
 }
 
-/** Puts back what a change replaced, unless a dish or a planned meal was changed again since. */
-export async function takeBack(ctx: WorkerCtx, id: string): Promise<void> {
-  const gone = refuse("That can no longer be undone.", "not_found");
-  const kept = readKept((await getMany(ctx, [UNDO]))[UNDO]).find((k) => k.id === id);
+/** Puts back what a change replaced, unless a dish or a planned meal was changed again since. With `again`, makes a change again that was undone. */
+export async function takeBack(ctx: WorkerCtx, id: string, again = false): Promise<void> {
+  const gone = refuse(again ? "That change can no longer be made again." : "That can no longer be undone.", "not_found"), is = (k: Kept): boolean => k.id === id && !!k.undone === again;
+  const kept = readKept((await getMany(ctx, [UNDO]))[UNDO]).find(is);
   if (!kept) throw gone;
   await write(ctx, { dishes: Object.keys(kept.before.dishes), days: kept.days, shopping: true }, (s, all) => {
-    const k = all.find((x) => x.id === id);
+    const k = all.find(is);
     if (!k) throw gone;
-    const b = k.before, put = <T>(to: Record<string, T>, from: Records | undefined): void => { for (const [key, v] of Object.entries(from ?? {})) if (v === null) delete to[key]; else to[key] = v as T; };
+    const was = copyOf(s), b = k.before, put = <T>(to: Record<string, T>, from: Records | undefined): void => { for (const [key, v] of Object.entries(from ?? {})) if (v === null) delete to[key]; else to[key] = v as T; };
     for (const [key, was] of Object.entries(k.after)) if (mark(s.dishes[key] ?? s.meals[key]) !== was) throw refuse("It was changed again since, so it was left as it is.", "conflict");
     put(s.dishes, b.dishes); put(s.meals, b.meals); put(s.shopping.lines, b.lines); put(s.shopping.meals, b.shopped); put(s.shopping.groups, b.groups);
     if (b.basics) s.basics = b.basics;
     if (b.avoid) s.avoid = b.avoid;
-    return { undo: all.filter((x) => x !== k) };
+    return { undo: all.map((x) => (x === k ? { ...keep(id, k.at, was, s), ...(again ? {} : { undone: true as const }) } : x)) };
   });
 }
 
@@ -134,20 +147,24 @@ async function write<T>(ctx: WorkerCtx, want: Want, work: (s: State, kept: Kept[
     for (const key of want.beside ?? []) if (Object.hasOwn(values, key)) s.beside[key] = values[key];
     const out = work(s, kept);
     for (const [id, d] of Object.entries(s.dishes)) if (!same(d, was.dishes[id])) s.rows.set(id, rowOf(d));
-    for (const id of want.dishes ?? []) if (!s.dishes[id]) s.rows.delete(id);
+    // A dish that is there and cannot be read was not taken off the shelf: it stays, and is not written over.
+    const unread = new Set((want.dishes ?? []).filter((id) => values[DISH + id] !== undefined && values[DISH + id] !== null && !was.dishes[id]));
+    for (const id of want.dishes ?? []) if (!s.dishes[id] && !unread.has(id)) s.rows.delete(id);
     check(s, was);
 
     const entries: Values = {}, deleteKeys: string[] = [];
     const set = (key: string, value: unknown): void => { if (!same(values[key], value)) entries[key] = value; };
-    if (!same([...was.rows.values()], [...s.rows.values()])) set(SHELF, { v: 1, rows: [...s.rows.values()] });
-    for (const id of new Set([...(want.dishes ?? []), ...Object.keys(s.dishes)])) { const d = s.dishes[id]; if (d) set(DISH + id, d); else if (Object.hasOwn(values, DISH + id)) deleteKeys.push(DISH + id); }
+    if (!same([...was.rows.values()], [...s.rows.values()])) set(SHELF, { v: 1, rows: [...odd(values[SHELF], "rows", "Your list of dishes", (r) => readRow(r) !== null).filter((r) => !(isObj(r) && s.rows.has(String(r.id)))), ...s.rows.values()] });
+    for (const id of new Set([...(want.dishes ?? []), ...Object.keys(s.dishes)])) { const d = s.dishes[id]; if (unread.has(id)) { if (d) throw unreadable(d.name); } else if (d) set(DISH + id, d); else if (Object.hasOwn(values, DISH + id)) deleteKeys.push(DISH + id); }
     for (const month of new Set((want.days ?? []).map(monthOf))) {
-      const meals = inOrder(Object.values(s.meals).filter((m) => monthOf(m.date) === month));
+      const now = inOrder(Object.values(s.meals).filter((m) => monthOf(m.date) === month)), kept = values[PLAN + month];
+      if (!now.length && !listIn(kept, "meals")) continue;
+      const meals = [...odd(kept, "meals", `What you planned for ${monthName(month)}`, (m) => readMeals({ meals: [m] }).some((x) => monthOf(x.date) === month)), ...now];
       if (meals.length) set(PLAN + month, { v: 1, meals }); else if (Object.hasOwn(values, PLAN + month)) deleteKeys.push(PLAN + month);
     }
-    if (want.shopping && !same(was.shopping, s.shopping)) set(SHOPPING, { v: 1, lines: linesOf(s.shopping), meals: s.shopping.meals, groups: s.shopping.groups });
-    if (!same(was.basics, s.basics)) set(BASICS, { v: 1, items: s.basics });
-    if (!same(was.avoid, s.avoid)) set(AVOID, { v: 1, items: s.avoid });
+    if (want.shopping && !same(was.shopping, s.shopping)) set(SHOPPING, { v: 1, lines: [...odd(values[SHOPPING], "lines", "Your shopping list", (l) => linesOf(readShopping({ lines: [l] })).length > 0), ...linesOf(s.shopping)], meals: s.shopping.meals, groups: s.shopping.groups });
+    if (!same(was.basics, s.basics) && odd(values[BASICS], "items", "What you always have at home", () => true)) set(BASICS, { v: 1, items: s.basics });
+    if (!same(was.avoid, s.avoid) && odd(values[AVOID], "items", "The foods you leave out", () => true)) set(AVOID, { v: 1, items: s.avoid });
     for (const key of want.beside ?? []) if (s.beside[key] !== undefined) set(key, s.beside[key]); else if (Object.hasOwn(values, key)) deleteKeys.push(key);
     if (out.undo) set(UNDO, { v: 1, items: out.undo });
     // A new dish has a key that was not read: it must still be free.

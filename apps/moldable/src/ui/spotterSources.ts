@@ -24,7 +24,7 @@ function cachedFiles(ws: Workspace) {
   return files.found;
 }
 
-const firstText = (page: Page) => page.snippets.find((s) => s.kind === "text")?.source.replace(/\s+/g, " ").slice(0, 80);
+const firstText = (page: Page) => page.snippets.find((s) => s.kind === "text")?.source.replace(/\s+/g, " ").slice(0, 160);
 
 export function useCandidates(s: Services): Candidate[] {
   const [parts, setParts] = useState<Partial<Record<Group, Candidate[]>>>({});

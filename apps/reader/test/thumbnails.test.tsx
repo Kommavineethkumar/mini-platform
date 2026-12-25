@@ -120,7 +120,7 @@ function fakeDoc(sizes: Size[], o: { broken?: number[]; auto?: boolean; sticky?:
     getPage: async (n: number) => {
       asked.push(n);
       if (o.broken?.includes(n)) throw new Error(`page ${n} is broken`);
-      return pageOf(n, sizes[n - 1]!);
+      return pageOf(n, sizes[n - 1]);
     },
   } as unknown as PdfDocument;
   return { doc, draws, asked };
@@ -182,7 +182,7 @@ describe("Thumbnails", () => {
     expect(boxH()).toEqual(["170px", "170px", "170px"]);
     await flush();
     expect(new Set(boxH()).size).toBe(1);
-    expect(parseFloat(boxH()[0]!)).toBeCloseTo(cellHeight(LETTER), 3);
+    expect(parseFloat(boxH()[0])).toBeCloseTo(cellHeight(LETTER), 3);
   });
 
   it("watches its own scroll container with a margin of one container height", async () => {
@@ -206,10 +206,10 @@ describe("Thumbnails", () => {
       "thumb:4": THUMB_PRIORITY + 1, "thumb:5": THUMB_PRIORITY + 2, "thumb:6": THUMB_PRIORITY + 3,
     });
     expect(draws.map((d) => d.page)).toEqual([3]);
-    draws[0]!.finish();
+    draws[0].finish();
     await flush();
     expect(draws.map((d) => d.page)).toEqual([3, 2]);
-    draws[1]!.finish();
+    draws[1].finish();
     await flush();
     // Page 3 fills the width; landscape page 2 is as wide and shorter, both centred in the same box.
     const c3 = pic(3)!, c2 = pic(2)!;
@@ -259,33 +259,33 @@ describe("Thumbnails", () => {
     await show({ doc, current: 1, gen: 1 });
     await flush();
     await near([1, 2, 3]);
-    draws[0]!.finish();
+    draws[0].finish();
     await flush();
     const old = pic(1)!;
     expect(old).not.toBeNull();
     expect(draws.map((d) => d.page)).toEqual([1, 2]);
     // A new generation: page 2's draw is cancelled but finishes anyway, and page 1's picture goes.
     await show({ doc, current: 1, gen: 2 });
-    expect(draws[1]!.cancelled).toBe(true);
-    draws[1]!.finish();
+    expect(draws[1].cancelled).toBe(true);
+    draws[1].finish();
     await flush();
     expect(old.isConnected).toBe(false);
     expect(old.width).toBe(0);
     expect(pic(2)).toBeNull();
     // The near items are asked for again.
     expect(draws.map((d) => d.page)).toEqual([1, 2, 1]);
-    draws[2]!.finish();
+    draws[2].finish();
     await flush();
     expect(pics()).toEqual([1]);
     // A new rotation does the same, and draws turned.
     await show({ doc, current: 1, gen: 2, rotation: 90 });
     const turnedFrom = draws.length;
-    expect(draws[3]!.cancelled).toBe(true);
-    draws[3]!.finish();
+    expect(draws[3].cancelled).toBe(true);
+    draws[3].finish();
     await flush();
     expect(pics()).toEqual([]);
     expect(draws.slice(turnedFrom).map((d) => [d.page, d.rotation])).toEqual([[1, 90]]);
-    draws[turnedFrom]!.finish();
+    draws[turnedFrom].finish();
     await flush();
     expect(pics()).toEqual([1]);
     expect(parseFloat(pic(1)!.style.width)).toBeCloseTo(120, 3);
@@ -297,13 +297,13 @@ describe("Thumbnails", () => {
     await show({ doc, current: 1 });
     await flush();
     await near([1, 2, 3]);
-    draws[0]!.finish();
+    draws[0].finish();
     await flush();
     const shown = pic(1)!;
     await act(() => { render(null, host); });
     expect(cancel).toHaveBeenCalledWith("thumb:2");
     expect(cancel).toHaveBeenCalledWith("thumb:3");
-    expect(draws[1]!.cancelled).toBe(true);
+    expect(draws[1].cancelled).toBe(true);
     expect(shown.width).toBe(0);
     expect(queue.pending).toBe(0);
   });

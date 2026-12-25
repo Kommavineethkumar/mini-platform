@@ -114,8 +114,8 @@ it("shows only exact saved requirements and never holds or changes Block", async
 it.each([
   ["wrong envelope", { rows: [] }],
   ["wrong requirement type", { templates: [template("Untrusted requirement", "1.0.0", "false")] }],
-  ["wrong organization", { templates: [template("Unrelated org requirement", "1.0.0", true, "org_b", "org_b")] }],
-  ["wrong organization scope", { templates: [{ ...template("Unconfirmed scope", "1.0.0"), scopeKind: "org", scopeId: "org_b" }] }],
+  ["wrong organisation", { templates: [template("Unrelated org requirement", "1.0.0", true, "org_b", "org_b")] }],
+  ["wrong organisation scope", { templates: [{ ...template("Unconfirmed scope", "1.0.0"), scopeKind: "org", scopeId: "org_b" }] }],
 ])("does not turn a %s into either a match or an empty result", async (_label, body) => {
   request.mockResolvedValueOnce(body);
   await paint();
@@ -138,7 +138,7 @@ it("keeps a refused read unknown and retries only when asked", async () => {
   expect(root.textContent).toContain("No saved templates require this exact version.");
 });
 
-it("offers no preview outside the approved organization listing of the current admin", async () => {
+it("offers no preview outside the approved organisation listing of the current admin", async () => {
   for (const outside of [
     listing({ scopeKind: "workspace", scopeId: "w_design" }),
     listing({ scopeKind: "public", scopeId: null, orgId: null }),
@@ -157,7 +157,7 @@ it("offers no preview outside the approved organization listing of the current a
   expect(request).not.toHaveBeenCalled();
 });
 
-it("drops an old response across account and organization A–B–A, even for the same listing ID", async () => {
+it("drops an old response across account and organisation A–B–A, even for the same listing ID", async () => {
   const first = hold();
   request.mockReturnValueOnce(first.promise).mockResolvedValueOnce({ templates: [template("Current requirement", "1.0.0")] });
   await paint();
@@ -240,8 +240,10 @@ it("matches each saved pin to just its own direct listing and retires a held pri
   };
   try {
     await show();
+    const said = must(evidence()?.querySelector('[role="status"]'), "line for the answer");
     await click("Check workspace listing versions");
     await vi.waitFor(() => expect(textByApp()).toHaveLength(3));
+    expect(said.textContent).toContain("Pinned version 1.0.0");
     expect(textByApp()[0]).toContain("Pinned version 1.0.0 not found in these direct listings");
     expect(textByApp()[0]).toContain("1.1.0");
     expect(textByApp()[1]).toContain("Pinned version 1.0.0 found in these direct listings");

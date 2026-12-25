@@ -259,7 +259,7 @@ function BotDetail({ data, bot, onSelect, onOpenTask, onAssign, onBotSettings }:
         <Section title="Recent work">
           <div style={S.list}>
             {bot.recent.map((t, i) => {
-              const st = STATE_PILL[t.state] ?? STATE_PILL.queued!;
+              const st = STATE_PILL[t.state] ?? STATE_PILL.queued;
               return (
                 <button key={t.taskId} type="button" style={{ ...S.listRow, borderTop: i ? "1px solid var(--hair)" : 0 }} onClick={() => onOpenTask(t.taskId)}>
                   <span style={{ flex: 1, minWidth: 0 }}>

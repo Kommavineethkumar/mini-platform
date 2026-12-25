@@ -224,6 +224,16 @@ describe("Keep this", () => {
     expect(document.activeElement).toBe(button("Keep this"));
   });
 
+  it("keeps the keyboard when there is no more to add before it, so Escape still closes it", async () => {
+    await upTo(PAGE, 1); await click("Keep this");
+    must(button("Add the sentence before")).focus(); await click("Add the sentence before");
+    expect(button("Add the sentence before")).toBeUndefined();
+    await flush();
+    expect(root.querySelector(".rd-keep")?.contains(document.activeElement)).toBe(true);
+    await key("Escape", must(document.activeElement));
+    expect(root.querySelector(".rd-keep")).toBeNull();
+  });
+
   it("offers the day a sentence names, takes the one before along, and leads back to that place here", async () => {
     await upTo(PAGE, 2);
     await key("k");
@@ -393,6 +403,21 @@ describe("up next", () => {
     expect(texts()).toHaveLength(2);
   });
 
+  it("the last one taken off, and a Cancel, leave the keyboard on the text that is open, and both are said", async () => {
+    await mount(); await arrive(NOTE); await arrive(NEXT(1));
+    const said = () => root.querySelector('.reader > .sr-only[role="status"]')?.textContent;
+    expect(said()).toContain("Text 1");
+    await click("Show");
+    must(button("Remove “Text 1”")).focus(); await click("Remove “Text 1”");
+    expect(rows()).toEqual([]);
+    expect(said()).toBe("Removed Text 1.");
+    expect(document.activeElement).toBe(button("Play"));
+    await click("More");
+    await act(async () => { must([...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((m) => m.textContent?.includes("Read another text next"))).click(); }); await flush();
+    must(button("Cancel")).focus(); await click("Cancel");
+    expect(document.activeElement).toBe(button("Play"));
+  });
+
   it("takes a typed text too, holds ten, and is still there after Close and a restart", async () => {
     await mount(); await arrive(NOTE); await click("More");
     await act(async () => { must([...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((m) => m.textContent?.includes("Read another text next"))).click(); }); await flush();
@@ -420,10 +445,10 @@ describe("when there is no sound", () => {
     // The text is there to read, and what stands in the place of Play is the way to a voice.
     expect(root.querySelector(".rd-text")?.textContent).toContain("We ship Friday.");
     expect(button("Play")).toBeUndefined();
-    expect([...root.querySelectorAll("button.primary")].map((b) => b.textContent?.trim())).toEqual(["Open Settings › Models"]);
+    expect([...root.querySelectorAll("button.primary")].map((b) => b.textContent?.trim())).toEqual(["Open Models"]);
     await key(" ");
     expect(voice.said).toEqual([]);
-    await click("Open Settings › Models");
+    await click("Open Models");
     expect(h.opened).toEqual([{ app: "core", view: "settings", params: { section: "models" } }]);
     // One was added there: Play is back as soon as the person is.
     speakers = [{ id: "openai", kind: "openai", name: "OpenAI", model: "tts" }];
@@ -435,7 +460,7 @@ describe("when there is no sound", () => {
     hasTts = false; packs = { supported: true, items: [{ id: "w", role: "transcribe", name: "Listen", detail: "", bytes: 1, licence: "", state: "available" }] };
     await mount(); await act(async () => { must(root.querySelectorAll<HTMLElement>('[role="tab"]')[1]).click(); }); await flush();
     expect(root.querySelector("textarea")).toBeNull();
-    expect(button("Open Settings › Models")).toBeTruthy();
+    expect(button("Open Models")).toBeTruthy();
     packs.items.push({ id: "k", role: "speak", name: "Speak", detail: "", bytes: 1, licence: "", state: "available" });
     await act(async () => { must(root.querySelectorAll<HTMLElement>('[role="tab"]')[0]).click(); }); await flush();
     // Reading is not among the things that are ready here.
@@ -467,7 +492,7 @@ describe("the start screen", () => {
   const tab = async () => { await act(async () => { must(root.querySelectorAll<HTMLElement>('[role="tab"]')[1]).click(); }); await flush(); };
   it("is one press from a first look at Voice, and reads what is pasted at once", async () => {
     await mount({ engineLabel: "No voice model" });
-    expect([...root.querySelectorAll("button.primary")].map((b) => b.textContent?.trim())).toEqual(["Open Settings › Models"]);
+    expect([...root.querySelectorAll("button.primary")].map((b) => b.textContent?.trim())).toEqual(["Open Models"]);
     await act(async () => { must([...root.querySelectorAll<HTMLElement>(".starter")].find((b) => b.textContent?.includes("Read something aloud"))).click(); }); await flush();
     const box = must(root.querySelector<HTMLTextAreaElement>('textarea[aria-label="Text to read aloud"]'));
     expect(must([...root.querySelectorAll<HTMLButtonElement>("button.primary")][0]).disabled).toBe(true);
@@ -504,6 +529,17 @@ describe("the start screen", () => {
     await click("Close");
     await click("Remove “Launch plan”");
     expect([...h.kv.keys()].filter((k) => k.startsWith("voice.read."))).toEqual([]);
+  });
+
+  it("keeps the keyboard on the page when Close or a Remove goes with its own press", async () => {
+    await mount(); await arrive(NOTE); await click("Play");
+    await act(async () => { await voice.end(); }); await flush();
+    must(button("Close")).focus(); await click("Close");
+    const box = must(root.querySelector('textarea[aria-label="Text to read aloud"]'));
+    expect(document.activeElement).toBe(box);
+    must(button("Remove “Launch plan”")).focus(); await click("Remove “Launch plan”");
+    await flush();
+    expect(document.activeElement).toBe(box);
   });
 
   it("says when a kept text is gone", async () => {

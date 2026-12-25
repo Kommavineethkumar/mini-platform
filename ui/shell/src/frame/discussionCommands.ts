@@ -6,7 +6,7 @@ import { activeTeamScope, openDiscussion, openDiscussionList, yoursIn } from "..
 import { copyItemLink, linkOf } from "../state/itemLinks";
 import { sharedInfoOf, sharedViews, type SharedView } from "../state/sharedItems";
 import { focused, paletteOpen } from "../state/store";
-import { alone, hasDiscussions } from "../state/teamSize";
+import { hasDiscussions, nobodyIn } from "../state/teamSize";
 
 export const DISCUSS = "discuss.item";
 export const HAND_OVER = "discuss.handOver";
@@ -14,18 +14,28 @@ export const LOOK = "discuss.look";
 export const COPY_LINK = "discuss.copyLink";
 export const DISCUSSION_NAMES: readonly string[] = [DISCUSS, HAND_OVER, LOOK, COPY_LINK];
 
-const nobodyFor = (v: SharedView): boolean => alone.value && v.scope.key === activeTeamScope.value?.key;
 /** What a pane shows, when its team can open it too and there is somebody in the team. */
 export function shareable(itemId: string | undefined): SharedView | null {
   const v = itemId ? sharedViews.value.get(itemId) : undefined;
-  return v && !nobodyFor(v) ? v : null;
+  return v && !nobodyIn(v.scope) ? v : null;
 }
 /** The same, when its team can discuss it. Comments that are there already can be read by somebody alone too. */
 export function discussable(itemId: string | undefined): SharedView | null {
   const v = itemId ? sharedViews.value.get(itemId) : undefined, info = v && sharedInfoOf(v);
-  return v && info?.available && (info.comments || !nobodyFor(v)) ? v : null;
+  return v && info?.available && (info.comments || !nobodyIn(v.scope)) ? v : null;
+}
+/** The same, to talk about it here: not while its app has its own place for that and nobody has written here yet. */
+export function talkable(itemId: string | undefined): SharedView | null {
+  const v = discussable(itemId);
+  return v && (v.discussion !== "handOver" || sharedInfoOf(v).comments) ? v : null;
+}
+/** The same, when it can be given to somebody: they may write there, and somebody else is there. */
+export function handable(itemId: string | undefined): SharedView | null {
+  const v = discussable(itemId);
+  return v?.scope.capabilities.canWrite && !nobodyIn(v.scope) ? v : null;
 }
 const front = () => discussable(focused.value?.id);
+const toHand = () => handable(focused.value?.id);
 /** The same, for a link: someone who may only look can pass an item on too. */
 const linkable = (): SharedView | null => { const v = shareable(focused.value?.id); return v && linkOf(v) ? v : null; };
 
@@ -48,13 +58,13 @@ export function discussionPaletteCommands(): Row[] {
   const link = l ? [{ name: COPY_LINK, title: `Copy link to ${l.title}`, sub: "Send it to a teammate, who opens the same thing", keywords: ["copy", "link", "url", "share", "send", ...words], icon: "link", available: () => !!linkable() }] : [];
   if (!v) return link;
   return [
-    { name: DISCUSS, title: `Discuss ${v.title}`, sub: "Open its comments beside it", keywords: ["discuss", "comment", "comments", "talk", "mention", ...words], icon: "chat", available: () => !!front() },
-    ...(v.scope.capabilities.canWrite ? [{
+    ...(talkable(focused.value?.id) ? [{ name: DISCUSS, title: `Discuss ${v.title}`, sub: "Open its comments beside it", keywords: ["discuss", "comment", "comments", "talk", "mention", ...words], icon: "chat", available: () => !!talkable(focused.value?.id) }] : []),
+    ...(toHand() ? [{
       name: HAND_OVER, title: `Hand ${v.title} to a teammate…`, sub: "Pick someone, who gets a notification",
-      keywords: ["hand", "hand over", "give", "pass", "assign", "teammate", ...words], icon: "users", available: () => !!front()?.scope.capabilities.canWrite,
+      keywords: ["hand", "hand over", "give", "pass", "assign", "teammate", ...words], icon: "users", available: () => !!toHand(),
     }, {
       name: LOOK, title: `Ask for a look at ${v.title}…`, sub: "See who says it looks good and who has not looked",
-      keywords: ["ask", "look", "review", "check", "approve", "approval", "sign off", "sign-off", "feedback", "teammate", ...words], icon: "eye", available: () => !!front()?.scope.capabilities.canWrite,
+      keywords: ["ask", "look", "review", "check", "approve", "approval", "sign off", "sign-off", "feedback", "teammate", ...words], icon: "eye", available: () => !!toHand(),
     }] : []),
     ...link,
   ];
@@ -70,7 +80,7 @@ export function runDiscussionCommand(name: string): boolean {
     return true;
   }
   const v = front();
-  if (!v || !DISCUSSION_NAMES.includes(name) || ((name === HAND_OVER || name === LOOK) && !v.scope.capabilities.canWrite)) return false;
+  if (!v || !DISCUSSION_NAMES.includes(name) || ((name === HAND_OVER || name === LOOK) && !toHand()) || (name === DISCUSS && !talkable(focused.value?.id))) return false;
   paletteOpen.value = false;
   openDiscussion(v, name === HAND_OVER ? { hand: true } : name === LOOK ? { look: true } : {});
   return true;

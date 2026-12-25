@@ -275,3 +275,46 @@ it("says when an agent gave somebody's answer", async () => {
   expect(lines.find((l) => l?.includes("Ben"))).toContain("with Claude");
   expect(lines.find((l) => l?.includes("Asha"))).not.toContain("with ");
 });
+
+const lateBox = () => root.querySelector<HTMLElement>(".next .late");
+const soon = (o: Partial<ScheduleEvent> = {}) => planning({ start: on(7, 9, 5), end: on(7, 10), ...o });
+const SOON = { start: on(7, 9, 5), of: on(7, 9, 5) };
+
+it("says in two presses that this person will be late, keeps their note, and takes it back", async () => {
+  lab.shared.rows = [soon()];
+  lab.replies.rows = [says(me, "maybe", { ...SOON, note: "From the train" })];
+  await start();
+  await press("I’ll be late", need(lateBox(), "the line"));
+  expect(buttons(lateBox() as HTMLElement).map((b) => b.textContent)).toEqual(["5 min", "10 min", "15 min"]);
+  expect(document.activeElement?.textContent).toBe("5 min");
+  await press("10 min", lateBox() as HTMLElement);
+  expect(value()).toEqual({ answer: "yes", ...SOON, name: "Rico", note: "From the train", late: 10 });
+  expect(lateBox()?.textContent).toContain("You will be about 10 min late. The others see it.");
+  expect(document.activeElement?.textContent).toBe("Take it back");
+
+  // The same answer keeps it; Can’t clears it.
+  await openFolds();
+  await press("Take it back", lateBox() as HTMLElement);
+  expect(value()).toEqual({ answer: "yes", ...SOON, name: "Rico", note: "From the train" });
+  expect(document.activeElement?.textContent).toBe("I’ll be late");
+});
+
+it("shows who else is late on the card and beside their name, and not for an old time of the event", async () => {
+  lab.shared.rows = [soon()];
+  lab.replies.rows = [says(ben, "yes", { ...SOON, late: 15 })];
+  await start();
+  expect(lateBox()?.textContent).toContain("Ben will be about 15 min late.");
+  await openEvent();
+  expect(groups().Coming).toContain("Ben · about 15 min late");
+  await act(async () => { lab.shared.rows = [soon({ start: on(7, 9, 8) })]; lab.shared.tell(); });
+  expect(lateBox()?.textContent).not.toContain("Ben");
+});
+
+it("offers it to nobody who only reads, and on no event of one's own", async () => {
+  lab.shared.rows = [soon()];
+  lab.replies.readOnly = true;
+  await start();
+  expect(lateBox()).toBeNull();
+  await act(async () => { lab.replies.readOnly = false; lab.shared.rows = [soon({ host: me, attendees: [] })]; lab.shared.tell(); });
+  expect(lateBox()).toBeNull();
+});

@@ -118,6 +118,7 @@ export function addUsage(total: Usage, u: Usage): Usage {
 
 export class ModelStreamError extends Error {
   code: string;
+  detail?: Record<string, unknown>;
   constructor(message: string, code = "upstream_error") {
     super(message);
     this.code = code;
@@ -245,7 +246,10 @@ export class TurnAssembler {
       case "error": {
         const e = c.error as { message?: string; code?: string } | string | undefined;
         const msg = typeof e === "string" ? e : e?.message ?? str(c.message) ?? "The model returned an error.";
-        throw new ModelStreamError(msg, (typeof e === "object" && e?.code) || "upstream_error");
+        const failed = new ModelStreamError(msg, (typeof e === "object" && e?.code) || str(c.code) || "upstream_error");
+        // What the host knows of it: the status, the service's code, when to come back.
+        if (c.detail && typeof c.detail === "object") failed.detail = c.detail as Record<string, unknown>;
+        throw failed;
       }
       default:
         return "";

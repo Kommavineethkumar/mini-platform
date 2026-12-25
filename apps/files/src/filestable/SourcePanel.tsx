@@ -1,6 +1,6 @@
 // Make a table from these files (Labs): the file beside its row, at the place a cell was read from, with those words marked. Pressing other
 // words on the page puts them into the cell's field.
-import type { ComponentChildren } from "preact";
+import type { ComponentChildren, RefObject } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { IconButton, Spinner, reducedMotion } from "@mini/kit";
 import { explain } from "../api";
@@ -14,7 +14,7 @@ type Open = { item: Item; source?: Source; failed?: string };
 const pct = (n: number) => `${Math.round(n * 1e4) / 100}%`;
 const boxOf = ([x, y, w, h]: readonly [number, number, number, number], pad = 0) => ({ left: pct(x - pad), top: pct(y - pad * 0.5), width: pct(w + pad * 2), height: pct(h + pad) });
 
-export function SourcePanel({ item, at, onPick, children }: { item: Item; at?: Place; onPick?: (picked: Picked) => void; children?: ComponentChildren }) {
+export function SourcePanel({ item, at, onPick, paper, children }: { item: Item; at?: Place; onPick?: (picked: Picked) => void; /** Its words, once they are read: typed ones are looked up in them. */ paper?: RefObject<Paper>; children?: ComponentChildren }) {
   const [open, setOpen] = useState<Open>({ item }), [page, setPage] = useState(0), box = useRef<HTMLElement>(null);
   useEffect(() => {
     let live = true, mine: Source | undefined;
@@ -25,6 +25,7 @@ export function SourcePanel({ item, at, onPick, children }: { item: Item; at?: P
   const wanted = at && "page" in at ? at.page : 0;
   useEffect(() => { setPage(wanted); }, [item, at]);
   const here = open.item === item ? open : { item }, source = here.source;
+  if (paper) paper.current = source && source.kind !== "picture" ? source.paper : null;
 
   // The mark comes into sight, a third of the way down, once it is there to be seen.
   const show = () => {
@@ -76,7 +77,9 @@ function PageSource({ source, page, at, onPick, onDrawn }: { source: Source & { 
   if (drawn?.page !== page) return <p class="ft-blank" role="status"><Spinner size={14} label="" />Drawing the page…</p>;
   return <div class="ft-page" style={{ aspectRatio: String(drawn.ratio) }}>
     <img src={drawn.url} alt={`Page ${page + 1}`} onLoad={onDrawn} />
-    {/* Pressing words is a shortcut for the pointer; the field beside it takes the same by typing. */}
+    {/* The page is a picture, so its words are here for a screen reader. */}
+    <div class="sr-only">{source.paper.lines.filter((l) => l.page === page).map((l, i) => <p key={i}>{l.text}</p>)}</div>
+    {/* Pressing words is a shortcut for the pointer; typed into the field beside it, they are found here too. */}
     {onPick && words.map(({ line, cell, place }, i) => /* biome-ignore lint/a11y/noStaticElementInteractions lint/a11y/useKeyWithClickEvents: a shortcut for the pointer, the field beside takes the same */ <span key={i} class="ft-word" style={boxOf(place.box, 0.003)} title="Use these words" onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); onPick(pickFrom(source.paper, line, cell, (e.clientX - r.left) / Math.max(1, r.width))); }} />)}
     {mark && <mark class="ft-mark" data-here="" style={boxOf(mark, 0.006)}><span class="sr-only">Read from here</span></mark>}
   </div>;

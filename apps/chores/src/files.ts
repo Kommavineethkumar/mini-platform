@@ -132,7 +132,9 @@ export function readChoresFile(text: string, choices: FileChoices, today: string
   const extra = { ...guessColumns(table.columns, MORE) };
   for (const k of Object.keys(extra) as (keyof typeof extra)[]) if (Object.values(used).includes(extra[k])) extra[k] = -1;
   const at = (cells: readonly string[], i: number): string => (i < 0 ? "" : unguard((cells[i] ?? "").trim()));
-  const days = readDays(table.rows.map((r) => at(r.cells, used.last)), choices.dayFirst, usualDayFirst), dueAt = extra.putOff >= 0 ? extra.putOff : extra.due, dues = readDays(table.rows.map((r) => at(r.cells, dueAt)), days.dayFirst).days;
+  const dueAt = extra.putOff >= 0 ? extra.putOff : extra.due, count = table.rows.length;
+  // Read together: a day in one of the two columns can say for both which number is the month.
+  const days = readDays([used.last, dueAt].flatMap((c) => table.rows.map((r) => at(r.cells, c))), choices.dayFirst, usualDayFirst), dues = days.days.slice(count);
   const out: FileRead = {
     columns: table.columns, used, chores: [], left: [], undone: 0, people: 0, dayFirst: days.dayFirst, ...(days.unclear ? { dayUnclear: days.unclear } : {}),
     unused: table.columns.filter((c, i) => c && !Object.values(used).includes(i) && !Object.values(extra).includes(i)),

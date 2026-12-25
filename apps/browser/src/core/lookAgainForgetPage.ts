@@ -1,4 +1,4 @@
-// Look again (Labs), forget one page (browse.html#look-again): "one button forgets it all" lives on the History page, and "Never keep
+// Look again, forget one page (browse.html#look-again): "one button forgets it all" lives on the History page, and "Never keep
 // this site" in the change panel takes a whole site. Neither lets the person drop what Mini kept of the one page in front of them,
 // and a page with no changes has no panel at all. The site panel (the address's own button) now says what Mini kept of the page
 // and offers "Forget this page". The pure part: what the panel says. The runtime is src/lookAgain.ts `forgetKeptPage`; the section

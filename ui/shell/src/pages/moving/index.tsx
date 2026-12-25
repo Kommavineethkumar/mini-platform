@@ -2,6 +2,7 @@
 // moved only on the Move in press, and each with an undo. Behind the Moving day lab (Settings › Labs). Bookmarks from an
 // exported file move today through the Browser app; boxes Mini cannot read yet say why and stay disabled, with no made-up
 // counts. Opened from Settings › General and from the last first-run step.
+import * as MINI from "@mini/types/appIds";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Button, Chip, ChipGroup, Empty, Field, Icon, PageHead, ProgressLine, Segmented, Toggle } from "@mini/kit";
 import { labMoving } from "../../state/labSignals";
@@ -61,7 +62,7 @@ export function MovingPage(props: PageProps) {
   const ready = plan(m).length > 0;
   const going = m.boxes.some((b) => b.state === "moving");
   // Without the Browser app bookmarks have nowhere to unpack: the box that says so also takes you to it.
-  const needsBrowser = !apps.value.some((a) => a.id === "dev.mini.browser");
+  const needsBrowser = !apps.value.some((a) => a.id === MINI.browser);
   return (
     <Page><Body max={860}>
       <PageHead icon="box" title="Move in from another browser" sub={`Mini only reads. Nothing in ${src.kind === "file" ? "the file or your old browser" : src.name} is changed or removed.`} />

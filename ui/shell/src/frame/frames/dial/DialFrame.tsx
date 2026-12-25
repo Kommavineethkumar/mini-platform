@@ -26,6 +26,7 @@ import type { FrameDef, PaneHeadProps } from "../registry";
 import {
   AGENT_APP,
   appStatusLabel,
+  RowRun,
   BROWSER_APP,
   entryHint,
   entrySub,
@@ -125,6 +126,7 @@ function CardRow({ e, current, onPick, onClose }: { e: SbEntry; current: boolean
         <i class="dl-pd" aria-hidden="true" />
         <span class="dl-rt">{e.title}</span>
         {sub && <em>{sub}</em>}
+        <RowRun e={e} />
       </button>
       <TabCloseButton entry={e} class="dl-x" size={14} onClose={onClose} />
     </li>

@@ -3,7 +3,7 @@
 .arr-list { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .arr-tools { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); }
 .arr-tools .arr-gap { width: var(--sp-2); }
-.arr-say { flex: none; display: flex; align-items: center; gap: var(--sp-2); min-height: var(--hit-lg); margin-top: var(--sp-1); font-size: var(--fs-sm); color: var(--muted); }
+.arr-say { flex: none; display: flex; align-items: center; gap: var(--sp-2); box-sizing: border-box; min-height: var(--hit-lg); margin-top: var(--sp-1); padding-block: var(--sp-1); font-size: var(--fs-sm); color: var(--muted); }
 .arr-say > [role="status"] { min-width: 0; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .arr-say > [role="status"]:empty { display: none; }
 .arr-say > .arr-hint { min-width: 0; line-height: var(--lh); }
@@ -34,6 +34,8 @@
 .arr-title, .arr-first { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: var(--lh); }
 .arr-title { font-size: var(--fs-body); font-weight: var(--fw-medium); color: var(--ink); }
 .arr-first { min-height: 1.4em; font-size: var(--fs-sm); color: var(--muted); }
+/* A part with nothing under its heading: its title stands in the middle of the row. */
+.arr-first:empty { display: none; }
 .arr-meta { flex: none; margin-left: var(--sp-2); display: flex; flex-direction: column; align-items: flex-end; font-size: var(--fs-sm); line-height: var(--lh); color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .arr-drop { position: absolute; z-index: 1; left: calc(var(--sp-05) + 14px + var(--depth) * var(--sp-5)); right: var(--sp-2); height: 2px; margin-top: -1px; border-radius: var(--r-pill); background: var(--accent); pointer-events: none; } /* style-ok: the line where the part will stand */
 .arr-drop::before { content: ""; position: absolute; left: calc(-1 * var(--sp-1)); top: -3px; width: 4px; height: 4px; border: 2px solid var(--accent); border-radius: var(--r-round); background: var(--sheet); } /* style-ok: the ring at the start of that line */
@@ -58,13 +60,13 @@
 
 /* The mark stands in the margin, so a heading keeps its place; where the margin is small it goes to the end of the line. */
 .notes .md :is(h1, h2, h3, h4, h5, h6):has(> .fold-mark) { position: relative; }
-.notes .fold-mark { position: absolute; left: calc(-1 * var(--sp-6)); top: calc((var(--lh-tight) * 1em - var(--hit-sm)) / 2); display: inline-flex; align-items: center; justify-content: center; width: var(--hit-sm); height: var(--hit-sm); padding: 0; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--faint); cursor: pointer; }
+.notes .fold-mark { position: absolute; inset-inline-start: calc(-1 * var(--sp-6)); top: calc((var(--lh-tight) * 1em - var(--hit-sm)) / 2); display: inline-flex; align-items: center; justify-content: center; width: var(--hit-sm); height: var(--hit-sm); padding: 0; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--faint); cursor: pointer; }
 .notes .fold-mark:hover { background: var(--hover); color: var(--ink); }
 .notes .fold-mark[aria-expanded="false"] { color: var(--ink); }
 .notes .fold-mark:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .notes .fold-holds { margin-left: var(--sp-2); font-size: var(--fs-sm); font-weight: var(--fw-regular); color: var(--muted); white-space: nowrap; }
-.notes.compact .md :is(h1, h2, h3, h4, h5, h6):has(> .fold-mark) { padding-right: var(--hit); }
-.notes.compact .fold-mark { left: auto; right: calc(-1 * var(--sp-1)); }
+.notes.compact .md :is(h1, h2, h3, h4, h5, h6):has(> .fold-mark) { padding-inline-end: var(--hit); }
+.notes.compact .fold-mark { inset-inline: auto calc(-1 * var(--sp-1)); }
 
 .notes .parts-done { flex: none; display: flex; align-items: center; gap: var(--sp-2); min-height: var(--hit-lg); padding: var(--sp-05) var(--sp-2) var(--sp-05) var(--sp-35); border-top: 1px solid var(--hair); font-size: var(--fs-sm); color: var(--ink2); animation: mini-fade var(--dur-base) var(--ease); }
 .notes .parts-done > span { flex: 1; min-width: 0; line-height: var(--lh); overflow-wrap: anywhere; }

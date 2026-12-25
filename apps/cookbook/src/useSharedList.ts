@@ -7,11 +7,11 @@ import type { BuyAgain } from "./BuyAgainDialog";
 import { type Bought, keepOf, needAgain, toOffer } from "./buyAgain";
 import { oneLine } from "./dish";
 import { typedText, counted } from "./sentences";
-import { backTo, entryProblem, getsKey, gotKey, keyOf, lineKey, myName, opsBetween, type Person, readShared, PARTS_MAX, readBought, ROOM, SHARED_MAX, type SharedEntry, sharedOut, type SharedOp, type SharedValue, signed } from "./shared";
+import { backTo, entryProblem, getsKey, gotKey, keyOf, lineKey, lineValue, myName, opsBetween, type Person, readShared, PARTS_MAX, readBought, ROOM, SHARED_MAX, type SharedEntry, sharedOut, type SharedOp, type SharedValue, signed } from "./shared";
 import { capital, changeLine, isLeft, type Line, lineText, linesOf, type Need, type Put, put, takeOut, type Shopping, THING_MAX, typedNeeds } from "./shopping";
 import { foodKey, groupName } from "./food";
 import { told } from "./told";
-import { codeOf, placeName, problem, roomError, useTeamRoom } from "./useTeamRoom";
+import { asRead, CHANGED, codeOf, placeName, problem, putBack, roomError, stayed, undoError, useTeamRoom, writeAsRead } from "./useTeamRoom";
 
 export interface SharedShopping {
   /** The workspace's or project's name. */
@@ -28,10 +28,12 @@ export interface SharedShopping {
   take(lines: readonly Line[]): Promise<() => Promise<void>>;
   /** Puts what shared dinners need on it. What it holds for the dinners in `again` (their `src`) is replaced. */
   bring(needs: readonly Need[], again: readonly string[]): Promise<{ put: Put; back: () => Promise<void> }>;
+  /** Whether anything on it is for this dinner. */
+  holds(src: string): boolean;
 }
 
 const plain = (e: unknown): Error => roomError(e, "list");
-const GONE = "That is not on the shopping list any more.";
+const GONE = "That is not on the shopping list any more.", GOT = "Someone got that already.";
 const TRIES = 3;
 const newId = (): string => crypto.randomUUID().replaceAll("-", "").slice(0, 14);
 
@@ -48,31 +50,56 @@ export function useSharedList(team: CollabScope | undefined, today: string): Sha
     if (!room) throw problem("The shared list is still opening. Try again in a moment.");
     return readShared(room.entries() as readonly SharedEntry[]).shopping;
   };
+  /** A tick, or word of who gets a thing, goes with the thing, once that is really off the list: the Portal judges every entry on its own, so
+   *  one that a teammate changed just then stays, and all that was said of it. One can also arrive for a thing taken off in the same moment. */
+  const tidy = async (): Promise<void> => {
+    if (room?.status !== "live") return;
+    const have = new Set(room.entries().map((e) => e.id)), lost = [...have].filter((id) => { const k = keyOf(id); return k && k.kind !== "l" && !have.has(lineKey(k.line)); });
+    if (lost.length) await room.batch(lost.map((id) => ({ op: "del", id }))).catch(() => { /* it goes with the next change */ });
+  };
   const send = async (ops: SharedOp[]): Promise<void> => {
     if (!room || !ops.length) return;
-    // A tick, or word of who gets a thing, can arrive for one that someone took off in the same moment. It goes with the next change, and
-    // who would get a thing goes with the thing.
-    const have = room.entries().map((e) => e.id), done = new Set(ops.map((o) => o.id)), off = new Set(ops.flatMap((o) => (o.op === "del" ? [o.id] : [])));
-    const lost = have.filter((id) => { const k = keyOf(id); return k && k.kind !== "l" && !done.has(id) && (off.has(lineKey(k.line)) || !have.includes(lineKey(k.line))); });
-    await room.batch([
+    const off = new Set(ops.flatMap((o) => (o.op === "del" ? [o.id] : []))), said = (id: string): boolean => { const k = keyOf(id); return k?.kind === "g" && off.has(lineKey(k.line)); };
+    await room.batch(ops.filter((o) => !said(o.id)).map((o) =>
       // The base is the entry as it stands, so the Portal keeps what someone else changes beside this.
-      ...ops.map((o) => (o.op === "set" && o.base ? { ...o, base: room.get(o.id)?.value ?? o.base } : o)),
-      ...lost.map((id): SharedOp => ({ op: "del", id })),
-    ]);
+      o.op === "set" ? (o.base ? { ...o, base: room.get(o.id)?.value ?? o.base } : o) : keyOf(o.id)?.kind === "g" ? o : { ...o, ...asRead(room, o.id) }));
+    await tidy();
+  };
+  /** Takes things off as they read here, and answers with those that went: one that a teammate changed, or put back, just then stays. */
+  const takeOff = async (gone: readonly Line[], also: SharedOp[]): Promise<Line[]> => {
+    if (!room) return [];
+    let went = [...gone];
+    try { await room.batch([...gone.map((l): SharedOp => ({ op: "del", id: lineKey(l.id), ...asRead(room, lineKey(l.id)) })), ...also]); } catch (e) {
+      if (codeOf(e) !== "collab_conflict") throw plain(e);
+      went = went.filter((l) => !room.get(lineKey(l.id)) && room.removedBy?.(lineKey(l.id))?.by === meId);
+      if (!went.length) throw plain(e);
+    }
+    const again = went.filter((l) => !isLeft(l) && !room.get(gotKey(l.id)));
+    if (again.length) await putBack(room, again.map((l) => ({ id: lineKey(l.id), value: lineValue(l) }))).catch((e) => { throw plain(e); });
+    await tidy();
+    return went.filter((l) => !again.includes(l));
   };
   /** Works on the list as it is, writes what differs, and gives the way back. `work` may run again. */
   const change = async <T,>(work: (s: Shopping) => T, also: (out: T) => SharedOp[] = () => []): Promise<{ out: T; back: () => Promise<void> }> => {
+    let had: { was: Shopping; next: Shopping } | undefined;
     for (let i = 1; ; i++) {
-      const was = now(), next = structuredClone(was), out = work(next), count = linesOf(next).length;
+      // Of a try that was refused some may be on the list already: this one is made on the list without it.
+      const cur = now(), was: Shopping = had ? backTo(had.was, had.next, cur) : cur, next = structuredClone(was), out = work(next), count = linesOf(next).length;
       if (count > SHARED_MAX && count > linesOf(was).length) throw problem(`The shared list holds up to ${SHARED_MAX} things. Clear what is ticked first.`, "conflict");
       const long = linesOf(next).find((l) => l.parts.length > PARTS_MAX);
       if (long) throw problem(`${long.name} was added too many times to add more. Change its amount instead.`, "conflict");
-      try { await send([...opsBetween(was, next, me.name), ...also(out)]); } catch (e) {
+      try { await send([...opsBetween(cur, next, me.name), ...also(out)]); } catch (e) {
+        had = { was, next };
         // Two people added to the same thing: once more, on what the list says now.
         if (codeOf(e) === "collab_conflict" && i < TRIES) continue;
         throw plain(e);
       }
-      return { out, back: async () => { const cur = now(); try { await send(opsBetween(cur, backTo(was, next, cur), "")); } catch (e) { throw plain(e); } } };
+      return { out, back: async () => {
+        const { shopping, got, gets } = readShared((room?.entries() ?? []) as readonly SharedEntry[]), theirs = [got, gets].flatMap((said) => Object.keys(said).filter((id) => said[id]?.id !== me.id));
+        const to = backTo(was, next, shopping, new Set(theirs));
+        try { await send(opsBetween(shopping, to, "")); } catch (e) { throw plain(undoError(e)); }
+        if (to.kept) throw stayed(to.kept, to.all);
+      } };
     }
   };
   const kept = (): Bought[] => readBought((room?.entries() ?? []) as readonly SharedEntry[]);
@@ -99,6 +126,7 @@ export function useSharedList(team: CollabScope | undefined, today: string): Sha
       });
       return { put: out, back };
     },
+    holds: (src) => linesOf(now()).some((l) => l.parts.some((p) => p.src === src)),
     again: {
       things,
       async put(ids) {
@@ -108,9 +136,9 @@ export function useSharedList(team: CollabScope | undefined, today: string): Sha
         return { message: typedText(out, "the list"), ...(out.lines.length ? { undo } : {}) };
       },
       async forget(ids): Promise<Done> {
-        const gone = offered(ids), say = async (ops: SharedOp[]): Promise<void> => { try { await send(ops); } catch (e) { throw plain(e); } };
-        await say(gone.map(({ id }) => ({ op: "del", id })));
-        return { message: `${gone.length === 1 ? gone[0]?.name : counted(gone.length, "thing")} ${gone.length === 1 ? "is" : "are"} not offered any more.`, undo: () => say(gone.map(keep)) };
+        const gone = offered(ids);
+        try { await send(gone.map(({ id }) => ({ op: "del", id }))); } catch (e) { throw plain(e); }
+        return { message: `${gone.length === 1 ? gone[0]?.name : counted(gone.length, "thing")} ${gone.length === 1 ? "is" : "are"} not offered any more.`, undo: async () => { try { await putBack(room, gone.map(({ id, ...value }) => ({ id, value }))); } catch (e) { throw plain(e); } } };
       },
     },
     shop: list && {
@@ -125,21 +153,33 @@ export function useSharedList(team: CollabScope | undefined, today: string): Sha
       },
       async tick(id, ticked) {
         const s = now(), l = lineIn(s, id);
-        try { await send([ticked ? { op: "set", id: gotKey(id), value: { name: me.name } } : { op: "del", id: gotKey(id) }]); } catch (e) { throw plain(e); }
+        try {
+          // Two who tick it in the same moment: whoever was first got it.
+          if (!ticked) await send([{ op: "del", id: gotKey(id) }]);
+          else if (room && isLeft(l)) { await writeAsRead(room, [{ id: gotKey(id), value: { name: me.name } }]); await tidy(); }
+        } catch (e) { throw ticked && codeOf(e) === "collab_conflict" ? problem(GOT, "conflict") : plain(e); }
         if (ticked) told({ shopping: "got something" });
         const left = linesOf(s).filter((x) => x.id !== id && isLeft(x)).length;
         return ticked ? `Ticked ${l.name}. ${left ? `${counted(left, "thing")} left.` : "That was the last one."}` : `${l.name} is back on the list.`;
       },
       async get(ids, on) {
         if (!room) throw problem("The shared list is still opening. Try again in a moment.");
-        const { shopping, gets } = readShared(room.entries() as readonly SharedEntry[]), lines = ids.map((id) => lineIn(shopping, id)), say = (to: boolean): Promise<void> =>
-          send(lines.map((l): SharedOp => (to ? { op: "set", id: getsKey(l.id), value: { name: me.name } } : { op: "del", id: getsKey(l.id) })));
-        if (on && lines.some((l) => !isLeft(l))) throw problem("Someone got that already.", "conflict");
+        const { shopping, gets } = readShared(room.entries() as readonly SharedEntry[]), asked = ids.map((id) => lineIn(shopping, id));
+        const say = (to: boolean, which = asked): Promise<void> => (to ? writeAsRead(room, which.map((l) => ({ id: getsKey(l.id), value: { name: me.name } }))) : send(which.map((l) => ({ op: "del", id: getsKey(l.id) }))));
+        if (on && asked.some((l) => !isLeft(l))) throw problem(GOT, "conflict");
+        try { await say(on); } catch (e) { if (codeOf(e) !== "collab_conflict") throw plain(e); }
+        // Whoever said in the same moment that they get it, does. Left to others, that is as good.
+        const { gets: since } = readShared(room.entries() as readonly SharedEntry[]), lines = on ? asked.filter((l) => since[l.id]?.id === me.id) : asked;
+        if (!lines.length) throw problem("Someone else just said that they get it.", "conflict");
         // What someone else had said is theirs, so there is no way back to it.
         const theirs = lines.some((l) => gets[l.id] && gets[l.id]?.id !== me.id), what = lines.length === 1 ? (lines[0]?.name ?? "") : counted(lines.length, "thing");
-        try { await say(on); } catch (e) { throw plain(e); }
         told({ shopping: on ? "said what they get" : "left something to others" });
-        return { message: on ? `Everyone in ${placeName(team)} sees that you get ${what}.` : `${what} ${lines.length === 1 ? "is" : "are"} left to others.`, ...(theirs ? {} : { undo: async () => { try { await say(!on); } catch (e) { throw plain(e); } } }) };
+        return { message: on ? `Everyone in ${placeName(team)} sees that you get ${what}.` : `${what} ${lines.length === 1 ? "is" : "are"} left to others.`, ...(theirs ? {} : { undo: async () => {
+          // Whoever said since that they get it, does; and what was got or taken off needs nobody.
+          const cur = readShared(room.entries() as readonly SharedEntry[]), still = lines.filter((l) => (on ? cur.gets[l.id]?.id === me.id : cur.shopping.lines[l.id] && !cur.got[l.id] && !cur.gets[l.id]));
+          if (!still.length) throw problem(CHANGED, "conflict");
+          try { await say(!on, still); } catch (e) { throw plain(undoError(e)); }
+        } }) };
       },
       async change(id, to) {
         const name = to.name === undefined ? undefined : capital(oneLine(to.name)).slice(0, THING_MAX), amount = to.amount === undefined ? undefined : oneLine(to.amount);
@@ -153,14 +193,18 @@ export function useSharedList(team: CollabScope | undefined, today: string): Sha
         return { message: `${lineText(out.line)}${out.moved ? ` is now under ${groupName(out.line.group)}` : " is saved"}.`, undo: back };
       },
       async remove(what) {
-        const { out, back } = await change((s) => {
-          const gone = linesOf(s).filter((l) => ("ids" in what ? what.ids.includes(l.id) : "ticked" in what ? !isLeft(l) : true));
-          if (!gone.length) throw problem("ids" in what ? GONE : "ticked" in what ? "Nothing is ticked." : "The shopping list is empty.", "not_found");
-          for (const l of gone) delete s.lines[l.id];
-          return gone;
-        }, keepBought);
+        const read = () => readShared((room?.entries() ?? []) as readonly SharedEntry[]), was = read().gets;
+        const gone = linesOf(now()).filter((l) => ("ids" in what ? what.ids.includes(l.id) : "ticked" in what ? !isLeft(l) : true));
+        if (!gone.length) throw problem("ids" in what ? GONE : "ticked" in what ? "Nothing is ticked." : "The shopping list is empty.", "not_found");
+        const out = await takeOff(gone, keepBought(gone));
+        if (!out.length) throw problem("Someone else just put that back on the list.", "conflict");
         told({ shopping: "everything" in what ? "emptied it" : "ticked" in what ? "cleared what was bought" : out.length === 1 ? "took a thing off" : `took ${out.length} things off` });
-        return { message: "everything" in what ? "Emptied the shared list." : out.length === 1 ? `Took ${out[0]?.name} off the list.` : `Took ${counted(out.length, "ticked thing")} off the list.`, undo: back };
+        return { message: "everything" in what && out.length === gone.length ? "Emptied the shared list." : out.length === 1 ? `Took ${out[0]?.name} off the list.` : `Took ${counted(out.length, "ticked" in what ? "ticked thing" : "thing")} off the list.`, undo: async () => {
+          try { await putBack(room, out.flatMap((l) => [{ id: lineKey(l.id), value: lineValue(l) }, ...(isLeft(l) ? [] : [{ id: gotKey(l.id), value: { name: "" } }])])); } catch (e) { throw plain(e); }
+          // Back on the list, it is mine to get again. What someone else had said is theirs to say.
+          const cur = read(), again = out.filter((l) => was[l.id]?.id === me.id && !cur.gets[l.id] && cur.shopping.lines[l.id] && !cur.got[l.id]);
+          try { if (room && again.length) await writeAsRead(room, again.map((l) => ({ id: getsKey(l.id), value: { name: me.name } }))); } catch (e) { throw plain(undoError(e)); }
+        } };
       },
     },
   };

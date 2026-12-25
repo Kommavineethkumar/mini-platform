@@ -20,7 +20,7 @@ export const DEFAULT_STACK = SYSTEM_STACK;
 export const WINDOWS_STACK = '"Segoe UI Variable Text", "Segoe UI", "Mini Windows Symbols", var(--cjk), system-ui, sans-serif';
 /** Linux: `--sans` in linux.css. Only `-webkit-system-font` is the desktop's interface font in WebKitGTK; there `system-ui` is
  *  fontconfig's default sans, and "Segoe UI" is answered with a stand-in ahead of it. "Mini Emoji" is linux.css's colour emoji face. */
-export const LINUX_STACK = '"Mini Emoji", -webkit-system-font, system-ui, var(--cjk), sans-serif';
+export const LINUX_STACK = '-webkit-system-font, "Mini Emoji", system-ui, var(--cjk), sans-serif';
 const WEB_FACES = '"Google Sans", "Product Sans"';
 /** The bundled face ahead of the system stack. Only this stack makes the page fetch the web font. */
 export const WEB_FONT_STACK = `${WEB_FACES}, ${SYSTEM_STACK}`;

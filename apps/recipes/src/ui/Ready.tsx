@@ -33,7 +33,7 @@ export function ReadyLines({ team, ready, onTab, onShare }: { team: Team; ready:
         <div key={item.key} class="rt-line">
           <span class="rt-say">{onTab ? <>“<bdi>{title}</bdi>” has a result from {fromWhen(run.at)} that is ready to share.</> : <>The result from {fromWhen(run.at)} is ready to share.</>}</span>
           <Button size="sm" kind="ghost" label={of("Not this one")} disabled={busy} onClick={() => void trying(() => team.putAway(item, run.at))}>Not this one</Button>
-          <Button size="sm" icon="users" label={of("Share result…")} disabled={busy} onClick={() => onShare(recipe, run)}>Share result…</Button>
+          <Button size="sm" icon="share" label={of("Share result…")} disabled={busy} onClick={() => onShare(recipe, run)}>Share result…</Button>
         </div>
       );
     })}

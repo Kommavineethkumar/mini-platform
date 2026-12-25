@@ -260,8 +260,10 @@ html.mini-linux .palette.standalone { box-sizing: border-box; background: var(--
 /* With a preview beside it the list has little room: the row in hand gives the key's place to its own words, since the foot names
    the same key beside what it does. */
 @container pal-list (max-width: 32em) { .pal-item[aria-selected="true"] > .kbd[aria-hidden="true"] { display: none; } }
-/* In a very narrow window the foot stays on one line: the name of the group gives way first, then a long word for Return. */
+/* In a very narrow window the foot stays on one line: the hints for a keyboard step out, then the name of the group gives way, then a
+   long word for Return. */
 @container pal-root (max-width: 36em) {
+  .pal-root > .pal-foot > :is(.pal-tip, .pal-tip-esc, .pal-call-toggle) { display: none; }
   .pal-root > .pal-foot { flex-wrap: nowrap; }
   .pal-foot > .lp-foot-name { flex-basis: 0; }
   .pal-foot > .pal-foot-main.pal-foot-main:not(.pal-retry) { min-width: 0; flex: 0 1 auto; }

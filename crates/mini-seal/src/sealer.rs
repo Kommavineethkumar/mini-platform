@@ -8,16 +8,48 @@
 //!   crate makes itself on secret material use `subtle`.
 //! * Keys are zeroized on drop (`DataKey`, and the cipher through the `zeroize` feature of the dependency).
 
-use crate::aad::Aad;
-use crate::envelope::{Envelope, KeyId, NONCE_LEN, TAG_LEN, TEXT_PREFIX, VERSION};
+use crate::aad::{Aad, AadRef};
+use crate::envelope::{Envelope, KeyId, HEADER_LEN, MAGIC, NONCE_LEN, TAG_LEN, TEXT_PREFIX, VERSION};
 use crate::error::{Result, SealError};
-use crate::util::{b64_append, random, unb64};
-use chacha20poly1305::aead::{Aead, KeyInit, Payload};
+use crate::util::{b64_append, random, random_nonce, unb64, unb64_slice};
+use chacha20poly1305::aead::{Aead, AeadInOut, KeyInit, Payload};
 use chacha20poly1305::{XChaCha20Poly1305, XNonce};
 use std::collections::BTreeMap;
-use std::fmt::Write as _;
 use subtle::ConstantTimeEq;
-use zeroize::Zeroizing;
+use zeroize::{Zeroize, Zeroizing};
+
+/// Small stack tier covers typical KV entries (<= 256 B) without zeroing a 2 KiB stack frame.
+const STACK_SMALL_MAX: usize = 256;
+const STACK_SMALL_SEAL_BUF: usize = NONCE_LEN + STACK_SMALL_MAX + TAG_LEN;
+const STACK_SMALL_OPEN_BUF: usize = NONCE_LEN + STACK_SMALL_MAX + TAG_LEN + 4;
+/// Medium stack tier for in-place text sealing/opening without intermediate heap buffers.
+const STACK_SEAL_MAX: usize = 2048;
+const STACK_OPEN_BUF: usize = NONCE_LEN + STACK_SEAL_MAX + TAG_LEN + 4;
+
+/// Safe RAII guard that wipes only the exact active slice of a stack buffer on scope exit.
+struct WipeOnDrop<'a>(&'a mut [u8]);
+impl Drop for WipeOnDrop<'_> {
+    fn drop(&mut self) {
+        self.0.zeroize();
+    }
+}
+
+#[inline]
+fn push_u32_ascii(out: &mut String, mut n: u32) {
+    let mut digits = [0u8; 10];
+    let mut i = digits.len();
+    loop {
+        i -= 1;
+        digits[i] = b'0' + (n % 10) as u8;
+        n /= 10;
+        if n == 0 {
+            break;
+        }
+    }
+    if let Ok(s) = std::str::from_utf8(&digits[i..]) {
+        out.push_str(s);
+    }
+}
 
 /// A 256-bit data key. Never printed, never cloned implicitly, wiped on drop.
 pub struct DataKey(Zeroizing<[u8; 32]>);
@@ -75,7 +107,10 @@ pub trait Sealer: Send + Sync {
         let bin = Envelope::from_text(sealed)?.to_bytes();
         let mut plain = self.open_bytes(&bin, aad)?;
         // Move the bytes without copying them out of a Zeroizing buffer.
-        let s = String::from_utf8(std::mem::take(&mut *plain)).map_err(|_| SealError::OpenFailed)?;
+        let s = String::from_utf8(std::mem::take(&mut *plain)).map_err(|e| {
+            let _ = Zeroizing::new(e.into_bytes());
+            SealError::OpenFailed
+        })?;
         Ok(Zeroizing::new(s))
     }
 }
@@ -83,6 +118,7 @@ pub trait Sealer: Send + Sync {
 /// XChaCha20-Poly1305 sealer holding every data key of one store: the active key seals, any held key opens.
 pub struct XChaChaSealer {
     active: KeyId,
+    active_cipher: XChaCha20Poly1305,
     keys: BTreeMap<KeyId, XChaCha20Poly1305>,
 }
 
@@ -90,20 +126,245 @@ impl XChaChaSealer {
     /// `keys` must contain `active`.
     pub fn new(active: KeyId, keys: &[(KeyId, &DataKey)]) -> Result<Self> {
         let mut map = BTreeMap::new();
+        let mut active_cipher = None;
         for (kid, key) in keys {
             let c = XChaCha20Poly1305::new_from_slice(key.expose())
                 .map_err(|_| SealError::Crypto("bad key length"))?;
+            if *kid == active {
+                active_cipher = Some(
+                    XChaCha20Poly1305::new_from_slice(key.expose())
+                        .map_err(|_| SealError::Crypto("bad key length"))?,
+                );
+            }
             map.insert(*kid, c);
         }
-        if !map.contains_key(&active) {
+        let Some(active_cipher) = active_cipher else {
             return Err(SealError::UnknownKey { kid: active.0 });
-        }
-        Ok(Self { active, keys: map })
+        };
+        Ok(Self {
+            active,
+            active_cipher,
+            keys: map,
+        })
     }
 
     /// A sealer with one key, for tests and tools.
     pub fn single(kid: KeyId, key: &DataKey) -> Result<Self> {
         Self::new(kid, &[(kid, key)])
+    }
+
+    #[inline]
+    fn cipher_for(&self, kid: KeyId) -> Result<&XChaCha20Poly1305> {
+        if kid == self.active {
+            Ok(&self.active_cipher)
+        } else {
+            self.keys.get(&kid).ok_or(SealError::UnknownKey { kid: kid.0 })
+        }
+    }
+
+    #[inline]
+    fn seal_into_slice(
+        &self,
+        nonce: [u8; NONCE_LEN],
+        pt: &[u8],
+        aad_bytes: &[u8],
+        buf: &mut [u8],
+        out: &mut String,
+    ) -> Result<()> {
+        let ct_end = NONCE_LEN + pt.len();
+        let payload_len = ct_end + TAG_LEN;
+        buf[..NONCE_LEN].copy_from_slice(&nonce);
+        buf[NONCE_LEN..ct_end].copy_from_slice(pt);
+        let tag = self
+            .active_cipher
+            .encrypt_inout_detached(
+                &XNonce::from(nonce),
+                aad_bytes,
+                (&mut buf[NONCE_LEN..ct_end]).into(),
+            )
+            .map_err(|_| SealError::Crypto("could not encrypt"))?;
+        buf[ct_end..payload_len].copy_from_slice(tag.as_slice());
+        b64_append(&buf[..payload_len], out);
+        Ok(())
+    }
+
+    fn seal_text_with_aad(&self, plaintext: &str, aad_bytes: &[u8]) -> Result<String> {
+        let nonce = random_nonce()?;
+        let pt = plaintext.as_bytes();
+        let payload_len = NONCE_LEN + pt.len() + TAG_LEN;
+        let b64_len = payload_len.div_ceil(3) * 4;
+        let mut out = String::with_capacity(TEXT_PREFIX.len() + 16 + b64_len);
+        out.push_str(TEXT_PREFIX);
+        push_u32_ascii(&mut out, u32::from(VERSION));
+        out.push(':');
+        push_u32_ascii(&mut out, self.active.0);
+        out.push(':');
+        if pt.len() <= STACK_SMALL_MAX {
+            let mut stack = [0u8; STACK_SMALL_SEAL_BUF];
+            self.seal_into_slice(nonce, pt, aad_bytes, &mut stack, &mut out)?;
+        } else if pt.len() <= STACK_SEAL_MAX {
+            let mut stack = [0u8; NONCE_LEN + STACK_SEAL_MAX + TAG_LEN];
+            self.seal_into_slice(nonce, pt, aad_bytes, &mut stack, &mut out)?;
+        } else {
+            let mut payload = Vec::with_capacity(payload_len);
+            payload.extend_from_slice(&nonce);
+            payload.extend_from_slice(pt);
+            let tag = self
+                .active_cipher
+                .encrypt_inout_detached(
+                    &XNonce::from(nonce),
+                    aad_bytes,
+                    (&mut payload[NONCE_LEN..]).into(),
+                )
+                .map_err(|_| SealError::Crypto("could not encrypt"))?;
+            payload.extend_from_slice(tag.as_slice());
+            b64_append(&payload, &mut out);
+        }
+        Ok(out)
+    }
+
+    #[inline]
+    fn open_in_stack_with<R>(
+        cipher: &XChaCha20Poly1305,
+        p: &str,
+        aad_bytes: &[u8],
+        stack: &mut [u8],
+        f: impl FnOnce(&str) -> R,
+    ) -> Result<R> {
+        let decoded_len = unb64_slice(p, stack).ok_or(SealError::BadEnvelope("bad encoding"))?;
+        if decoded_len < NONCE_LEN + TAG_LEN {
+            return Err(SealError::BadEnvelope("too short"));
+        }
+        let mut nonce = [0u8; NONCE_LEN];
+        nonce.copy_from_slice(&stack[..NONCE_LEN]);
+        let plain_end = decoded_len - TAG_LEN;
+        let mut tag_bytes = [0u8; TAG_LEN];
+        tag_bytes.copy_from_slice(&stack[plain_end..decoded_len]);
+        // Only the decrypted plaintext region holds secret material; wipe it even on UTF-8 error or panic.
+        let wipe = WipeOnDrop(&mut stack[NONCE_LEN..plain_end]);
+        cipher
+            .decrypt_inout_detached(
+                &XNonce::from(nonce),
+                aad_bytes,
+                (&mut *wipe.0).into(),
+                (&tag_bytes).into(),
+            )
+            .map_err(|_| SealError::OpenFailed)?;
+        let s = std::str::from_utf8(wipe.0).map_err(|_| SealError::OpenFailed)?;
+        Ok(f(s))
+    }
+
+    fn open_text_with_aad_cb<R>(
+        &self,
+        kid: KeyId,
+        p: &str,
+        aad_bytes: &[u8],
+        f: impl FnOnce(&str) -> R,
+    ) -> Result<R> {
+        let cipher = self.cipher_for(kid)?;
+        // Tiered stack fast paths avoid heap allocation and wipe only the exact decrypted plaintext slice.
+        if p.len() <= (STACK_SMALL_OPEN_BUF / 3) * 4 {
+            let mut stack = [0u8; STACK_SMALL_OPEN_BUF];
+            return Self::open_in_stack_with(cipher, p, aad_bytes, &mut stack, f);
+        }
+        if p.len() <= (STACK_OPEN_BUF / 3) * 4 {
+            let mut stack = [0u8; STACK_OPEN_BUF];
+            return Self::open_in_stack_with(cipher, p, aad_bytes, &mut stack, f);
+        }
+        let mut buf = unb64(p).ok_or(SealError::BadEnvelope("bad encoding"))?;
+        if buf.len() < NONCE_LEN + TAG_LEN {
+            return Err(SealError::BadEnvelope("too short"));
+        }
+        let mut nonce = [0u8; NONCE_LEN];
+        nonce.copy_from_slice(&buf[..NONCE_LEN]);
+        let plain_end = buf.len() - TAG_LEN;
+        let mut tag_bytes = [0u8; TAG_LEN];
+        tag_bytes.copy_from_slice(&buf[plain_end..]);
+        let wipe = WipeOnDrop(&mut buf[NONCE_LEN..plain_end]);
+        cipher
+            .decrypt_inout_detached(
+                &XNonce::from(nonce),
+                aad_bytes,
+                (&mut *wipe.0).into(),
+                (&tag_bytes).into(),
+            )
+            .map_err(|_| SealError::OpenFailed)?;
+        let s = std::str::from_utf8(wipe.0).map_err(|_| SealError::OpenFailed)?;
+        Ok(f(s))
+    }
+
+    fn open_text_with_aad(
+        &self,
+        kid: KeyId,
+        p: &str,
+        aad_bytes: &[u8],
+    ) -> Result<Zeroizing<String>> {
+        let cipher = self.cipher_for(kid)?;
+        if p.len() <= (STACK_SMALL_OPEN_BUF / 3) * 4 {
+            let mut stack = [0u8; STACK_SMALL_OPEN_BUF];
+            return Self::open_in_stack_with(cipher, p, aad_bytes, &mut stack, |s| {
+                Zeroizing::new(s.to_owned())
+            });
+        }
+        if p.len() <= (STACK_OPEN_BUF / 3) * 4 {
+            let mut stack = [0u8; STACK_OPEN_BUF];
+            return Self::open_in_stack_with(cipher, p, aad_bytes, &mut stack, |s| {
+                Zeroizing::new(s.to_owned())
+            });
+        }
+        let mut buf = Zeroizing::new(unb64(p).ok_or(SealError::BadEnvelope("bad encoding"))?);
+        if buf.len() < NONCE_LEN + TAG_LEN {
+            return Err(SealError::BadEnvelope("too short"));
+        }
+        let mut nonce = [0u8; NONCE_LEN];
+        nonce.copy_from_slice(&buf[..NONCE_LEN]);
+        let plain_end = buf.len() - TAG_LEN;
+        let mut tag_bytes = [0u8; TAG_LEN];
+        tag_bytes.copy_from_slice(&buf[plain_end..]);
+        cipher
+            .decrypt_inout_detached(
+                &XNonce::from(nonce),
+                aad_bytes,
+                (&mut buf[NONCE_LEN..plain_end]).into(),
+                (&tag_bytes).into(),
+            )
+            .map_err(|_| SealError::OpenFailed)?;
+        let plain_len = plain_end - NONCE_LEN;
+        buf.copy_within(NONCE_LEN..plain_end, 0);
+        buf[plain_len..].fill(0);
+        buf.truncate(plain_len);
+        let s = String::from_utf8(std::mem::take(&mut *buf)).map_err(|e| {
+            let _ = Zeroizing::new(e.into_bytes());
+            SealError::OpenFailed
+        })?;
+        Ok(Zeroizing::new(s))
+    }
+
+    /// Zero-AAD-allocation text seal using a borrowed [`AadRef`].
+    pub fn seal_text_ref(&self, plaintext: &str, aad: AadRef<'_>) -> Result<String> {
+        let aad_buf = aad.encode_buf(VERSION, self.active);
+        self.seal_text_with_aad(plaintext, aad_buf.as_slice())
+    }
+
+    /// Zero-AAD-allocation text open using a borrowed [`AadRef`].
+    pub fn open_text_ref(&self, sealed: &str, aad: AadRef<'_>) -> Result<Zeroizing<String>> {
+        let (version, kid, p) = Envelope::parse_text_header(sealed)?;
+        let aad_buf = aad.encode_buf(version, kid);
+        self.open_text_with_aad(kid, p, aad_buf.as_slice())
+    }
+
+    /// Open a text envelope and pass the plaintext slice directly to `f`, wiping the plaintext
+    /// buffer immediately on return without allocating an owned `String` (for payloads <= 2 KiB,
+    /// zero heap allocations occur).
+    pub fn open_text_ref_with<R>(
+        &self,
+        sealed: &str,
+        aad: AadRef<'_>,
+        f: impl FnOnce(&str) -> R,
+    ) -> Result<R> {
+        let (version, kid, p) = Envelope::parse_text_header(sealed)?;
+        let aad_buf = aad.encode_buf(version, kid);
+        self.open_text_with_aad_cb(kid, p, aad_buf.as_slice(), f)
     }
 }
 
@@ -124,45 +385,41 @@ impl Sealer for XChaChaSealer {
     }
 
     fn can_open(&self, kid: KeyId) -> bool {
-        self.keys.contains_key(&kid)
+        kid == self.active || self.keys.contains_key(&kid)
     }
 
     fn seal_bytes(&self, plaintext: &[u8], aad: &Aad) -> Result<Vec<u8>> {
-        let cipher = self
-            .keys
-            .get(&self.active)
-            .ok_or(SealError::UnknownKey { kid: self.active.0 })?;
-        let nonce = random::<NONCE_LEN>()?;
-        let body = cipher
-            .encrypt(
-                &XNonce::from(*nonce),
-                Payload {
-                    msg: plaintext,
-                    aad: &aad.encode(VERSION, self.active),
-                },
+        let nonce = random_nonce()?;
+        let aad_buf = aad.encode_buf(VERSION, self.active);
+        let mut out = Vec::with_capacity(HEADER_LEN + NONCE_LEN + plaintext.len() + TAG_LEN);
+        out.extend_from_slice(&MAGIC);
+        out.push(VERSION);
+        out.extend_from_slice(&self.active.0.to_be_bytes());
+        out.extend_from_slice(&nonce);
+        let ct_start = out.len();
+        out.extend_from_slice(plaintext);
+        let tag = self
+            .active_cipher
+            .encrypt_inout_detached(
+                &XNonce::from(nonce),
+                aad_buf.as_slice(),
+                (&mut out[ct_start..]).into(),
             )
             .map_err(|_| SealError::Crypto("could not encrypt"))?;
-        Ok(Envelope {
-            version: VERSION,
-            kid: self.active,
-            nonce: *nonce,
-            body,
-        }
-        .to_bytes())
+        out.extend_from_slice(tag.as_slice());
+        Ok(out)
     }
 
     fn open_bytes(&self, envelope: &[u8], aad: &Aad) -> Result<Zeroizing<Vec<u8>>> {
-        let env = Envelope::from_bytes(envelope)?;
-        let cipher = self
-            .keys
-            .get(&env.kid)
-            .ok_or(SealError::UnknownKey { kid: env.kid.0 })?;
+        let (version, kid, nonce, body) = Envelope::parse_bytes_parts(envelope)?;
+        let cipher = self.cipher_for(kid)?;
+        let aad_buf = aad.encode_buf(version, kid);
         cipher
             .decrypt(
-                &XNonce::from(env.nonce),
+                &XNonce::from(nonce),
                 Payload {
-                    msg: &env.body,
-                    aad: &aad.encode(env.version, env.kid),
+                    msg: body,
+                    aad: aad_buf.as_slice(),
                 },
             )
             .map(Zeroizing::new)
@@ -170,54 +427,14 @@ impl Sealer for XChaChaSealer {
     }
 
     fn seal_text(&self, plaintext: &str, aad: &Aad) -> Result<String> {
-        let cipher = self
-            .keys
-            .get(&self.active)
-            .ok_or(SealError::UnknownKey { kid: self.active.0 })?;
-        let nonce = random::<NONCE_LEN>()?;
-        let body = cipher
-            .encrypt(
-                &XNonce::from(*nonce),
-                Payload {
-                    msg: plaintext.as_bytes(),
-                    aad: &aad.encode(VERSION, self.active),
-                },
-            )
-            .map_err(|_| SealError::Crypto("could not encrypt"))?;
-        let mut payload = Vec::with_capacity(NONCE_LEN + body.len());
-        payload.extend_from_slice(&*nonce);
-        payload.extend_from_slice(&body);
-        let b64_len = payload.len().div_ceil(3) * 4;
-        let mut out = String::with_capacity(TEXT_PREFIX.len() + 16 + b64_len);
-        let _ = write!(out, "{TEXT_PREFIX}{VERSION}:{}:", self.active.0);
-        b64_append(&payload, &mut out);
-        Ok(out)
+        let aad_buf = aad.encode_buf(VERSION, self.active);
+        self.seal_text_with_aad(plaintext, aad_buf.as_slice())
     }
 
     fn open_text(&self, sealed: &str, aad: &Aad) -> Result<Zeroizing<String>> {
         let (version, kid, p) = Envelope::parse_text_header(sealed)?;
-        let payload = unb64(p).ok_or(SealError::BadEnvelope("bad encoding"))?;
-        if payload.len() < NONCE_LEN + TAG_LEN {
-            return Err(SealError::BadEnvelope("too short"));
-        }
-        let cipher = self
-            .keys
-            .get(&kid)
-            .ok_or(SealError::UnknownKey { kid: kid.0 })?;
-        let mut nonce = [0u8; NONCE_LEN];
-        nonce.copy_from_slice(&payload[..NONCE_LEN]);
-        let mut plain = cipher
-            .decrypt(
-                &XNonce::from(nonce),
-                Payload {
-                    msg: &payload[NONCE_LEN..],
-                    aad: &aad.encode(version, kid),
-                },
-            )
-            .map(Zeroizing::new)
-            .map_err(|_| SealError::OpenFailed)?;
-        let s = String::from_utf8(std::mem::take(&mut *plain)).map_err(|_| SealError::OpenFailed)?;
-        Ok(Zeroizing::new(s))
+        let aad_buf = aad.encode_buf(version, kid);
+        self.open_text_with_aad(kid, p, aad_buf.as_slice())
     }
 }
 
@@ -375,5 +592,69 @@ mod tests {
         let s = XChaChaSealer::single(KeyId(5), &key).unwrap();
         assert_eq!(&**s.open_text(&env, &a).unwrap(), "pinned");
         assert_eq!(a.encode(1, KeyId(5)).len(), 62);
+    }
+
+    #[test]
+    #[ignore]
+    fn bench_mini_seal_hot_paths() {
+        use crate::envelope::classify_text;
+        use std::hint::black_box;
+        use std::time::Instant;
+
+        let k1 = DataKey::from_bytes([7; 32]);
+        let k2 = DataKey::from_bytes([9; 32]);
+        let s = XChaChaSealer::new(KeyId(2), &[(KeyId(1), &k1), (KeyId(2), &k2)]).unwrap();
+        let a = Aad::new("kv", "kv", "value").key("app:dev.mini.notes:local:home").key("note:12345");
+        let small = r#"{"id":"note_123","title":"Meeting Notes","tags":["work","perf"],"updatedAt":1700000000000,"body":"Short note payload for KV latency test."}"#;
+        let large = format!("{{\"body\":\"{}\"}}", "x".repeat(32_768));
+        let sealed_small = s.seal_text(small, &a).unwrap();
+        let sealed_large = s.seal_text(&large, &a).unwrap();
+
+        let bench = |name: &str, iters: u64, mut f: Box<dyn FnMut()>| {
+            for _ in 0..iters.min(500) {
+                f();
+            }
+            let t0 = Instant::now();
+            for _ in 0..iters {
+                f();
+            }
+            let ns = t0.elapsed().as_nanos() as f64 / iters as f64;
+            println!("BENCH {name:<36} {ns:>10.1} ns/op ({iters} iters)");
+        };
+
+        let a_ref = AadRef::new("kv", "kv", "value", &["app:dev.mini.notes:local:home", "note:12345"]);
+        bench("seal::aad_encode", 200_000, Box::new(|| {
+            black_box(a.encode(VERSION, KeyId(2)));
+        }));
+        bench("seal::aad_ref_encode_buf", 500_000, Box::new(|| {
+            black_box(a_ref.encode_buf(VERSION, KeyId(2)).as_slice().len());
+        }));
+        bench("seal::seal_text_150b", 20_000, Box::new(|| {
+            black_box(s.seal_text(black_box(small), black_box(&a)).unwrap());
+        }));
+        bench("seal::seal_text_ref_150b", 20_000, Box::new(|| {
+            black_box(s.seal_text_ref(black_box(small), black_box(a_ref)).unwrap());
+        }));
+        bench("seal::open_text_150b", 50_000, Box::new(|| {
+            black_box(s.open_text(black_box(&sealed_small), black_box(&a)).unwrap());
+        }));
+        bench("seal::open_text_ref_150b", 50_000, Box::new(|| {
+            black_box(s.open_text_ref(black_box(&sealed_small), black_box(a_ref)).unwrap());
+        }));
+        bench("seal::open_text_ref_with_150b", 50_000, Box::new(|| {
+            black_box(s.open_text_ref_with(black_box(&sealed_small), black_box(a_ref), |pt| pt.len()).unwrap());
+        }));
+        bench("seal::seal_text_32kb", 2_000, Box::new(|| {
+            black_box(s.seal_text(black_box(&large), black_box(&a)).unwrap());
+        }));
+        bench("seal::open_text_32kb", 2_000, Box::new(|| {
+            black_box(s.open_text(black_box(&sealed_large), black_box(&a)).unwrap());
+        }));
+        bench("seal::open_text_ref_with_32kb", 2_000, Box::new(|| {
+            black_box(s.open_text_ref_with(black_box(&sealed_large), black_box(a_ref), |pt| pt.len()).unwrap());
+        }));
+        bench("seal::classify_text_32kb", 20_000, Box::new(|| {
+            black_box(classify_text(black_box(&sealed_large)));
+        }));
     }
 }

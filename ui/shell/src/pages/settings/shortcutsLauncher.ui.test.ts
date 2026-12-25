@@ -26,7 +26,7 @@ const FIND = "launch:dev.t.books/find";
 let root: HTMLElement;
 const flush = async (ms = 0) => { await act(async () => { await new Promise((r) => setTimeout(r, ms)); }); };
 const mount = async () => { act(() => render(h(Shortcuts, { navigate: () => {}, toast: () => {}, openApp: () => {} } as never), root)); await flush(); await flush(10); };
-const rows = () => [...root.querySelectorAll<HTMLElement>('[role="group"][aria-label="Launcher"] [data-cmd]')];
+const rows = () => [...root.querySelectorAll<HTMLElement>('[role="group"][aria-label="Command bar"] [data-cmd]')];
 const recBox = () => root.querySelector<HTMLElement>(".sc-rec-box");
 
 beforeEach(() => {
@@ -46,8 +46,8 @@ describe("the launcher's rows in Shortcuts", () => {
     launcherSettings.value = { ...NO_LAUNCHER_SETTINGS, aliases: { [FIND]: "b" }, pins: ["command:openInbox"], commands: [{ id: "plan", title: "Plan my day", do: "ask", prompt: "x" }] };
     await mount();
     expect(rows().map((r) => r.dataset.cmd)).toEqual(["row:own:plan", `row:${FIND}`]);
-    expect(rows()[1]!.textContent).toContain("Search my shelf");
-    expect(rows()[1]!.textContent).toContain("Your word: b");
+    expect(rows()[1].textContent).toContain("Search my shelf");
+    expect(rows()[1].textContent).toContain("Your word: b");
   });
 
   it("records a key for the row its Actions menu named", async () => {
@@ -58,7 +58,7 @@ describe("the launcher's rows in Shortcuts", () => {
     expect(rows().map((r) => r.dataset.cmd)).toEqual([`row:${FIND}`]);
     act(() => { recBox()!.dispatchEvent(new KeyboardEvent("keydown", { code: "KeyJ", key: "J", shiftKey: true, bubbles: true, cancelable: true, ...mod })); }); await flush();
     expect(shortcutPrefs.value.overrides).toEqual({ [`row:${FIND}`]: { key: "Mod+Shift+J" } });
-    expect(rows()[0]!.dataset.cmd).toBe(`row:${FIND}`);
+    expect(rows()[0].dataset.cmd).toBe(`row:${FIND}`);
   });
 
   it("records on the key a command or an app already has in the list", async () => {
@@ -83,6 +83,6 @@ describe("the rules", () => {
     expect(cmdForRow("app:dev.t.books", has)).toBe("open:dev.t.books");
     expect(cmdForRow("app:dev.t.gone", has)).toBe("row:app:dev.t.gone");
     const [gone] = rowEntries(NO_LAUNCHER_SETTINGS, { "row:own:old": { key: "Mod+Shift+J" } }, [], base, new Map([[FIND, "x"]]));
-    expect(gone).toMatchObject({ cmd: "row:own:old", title: "old", sub: "Not in the launcher right now" });
+    expect(gone).toMatchObject({ cmd: "row:own:old", title: "old", sub: "Not in the command bar right now" });
   });
 });

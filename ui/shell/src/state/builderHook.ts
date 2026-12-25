@@ -1,4 +1,5 @@
 // Opens Builder with a widget prefill, or with a sentence for an app to build, and receives requests for the normal install review.
+import * as MINI from "@mini/types/appIds";
 import { signal } from "@preact/signals";
 import type { Context } from "@mini/types";
 import { type CarryParcel, readParcel } from "./carryApp";
@@ -21,7 +22,7 @@ export interface BuilderPrefill {
 }
 
 /** The Builder app's id (AK15). */
-export const BUILDER_APP = "dev.mini.builder";
+export const BUILDER_APP = MINI.builder;
 /** The request the stand-in dialog is showing, if any. */
 export const builderRequest = signal<BuilderPrefill | null>(null);
 
@@ -137,7 +138,7 @@ function openInBuilder(params: Record<string, unknown>): boolean {
 }
 
 /** The Agent app's id: the one chat that takes an unsent draft through view params (`apps/agent/src/core/launch.ts`, `parseLaunch`). */
-export const AGENT_APP = "dev.mini.agent";
+export const AGENT_APP = MINI.agent;
 /**
  * The draft the Agent starts from to build an app: it installs the built-in `mini-app` skill (`mini skill install`), reads the file
  * it wrote into its own context (installing alone does not load it) and follows it. The skill itself says where an app folder may

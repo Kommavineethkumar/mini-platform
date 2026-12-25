@@ -1,0 +1,206 @@
+// The rules of Text tools: what each step does to a text. Pure, the same for the view, the Agent and the launcher.
+
+/** The longest text one action takes, in characters. The screen itself has no limit. */
+export const TEXT_MAX = 200_000;
+export const STEPS_MAX = 20;
+export const FIND_MAX = 500;
+
+export const STEP_NAMES = ["spaces", "blank", "join", "straight", "curly", "sort", "flip", "unique", "number", "unmark", "comma", "split", "keep", "sentence", "title", "upper", "lower", "replace"] as const;
+export type StepName = (typeof STEP_NAMES)[number];
+export interface Step { do: StepName; /** What to look for, for `keep` and `replace`. */ find?: string; with?: string; wholeWords?: boolean }
+export type Group = "Tidy" | "Lines" | "Letters";
+
+export interface Tool { do: StepName; title: string; /** One plain line: what comes out. */ sub: string }
+export const TOOLS: Record<Group, Tool[]> = {
+  Tidy: [
+    { do: "spaces", title: "Tidy spaces", sub: "Takes out extra spaces and spare empty lines" },
+    { do: "blank", title: "Remove empty lines", sub: "Leaves only lines with words" },
+    { do: "join", title: "Join broken lines", sub: "For text copied from a PDF or an email" },
+    { do: "straight", title: "Straight quotes", sub: "“Hello” becomes \"Hello\"" },
+    { do: "curly", title: "Curly quotes", sub: "\"Hello\" becomes “Hello”" },
+  ],
+  Lines: [
+    { do: "sort", title: "Sort A to Z", sub: "Numbers in order too, so 9 is before 10" },
+    { do: "flip", title: "Last line first", sub: "Turns the order around: after a sort, Z to A" },
+    { do: "unique", title: "Remove repeated lines", sub: "Keeps the first of each, whatever its capitals" },
+    { do: "number", title: "Number the lines", sub: "1. 2. 3. in front of each line" },
+    { do: "unmark", title: "Remove numbers and bullets", sub: "Boxes to tick too, off the front of each line" },
+    { do: "comma", title: "Lines to a comma list", sub: "One line, with commas between" },
+    { do: "split", title: "Comma list to lines", sub: "Each item on its own line" },
+  ],
+  Letters: [
+    { do: "sentence", title: "Sentence case", sub: "A capital only where a sentence starts" },
+    { do: "title", title: "Title Case", sub: "A Capital on Each Main Word" },
+    { do: "upper", title: "UPPER CASE", sub: "Every letter a capital, but not in links" },
+    { do: "lower", title: "lower case", sub: "No capitals, but links stay as they are" },
+  ],
+};
+const TITLES = new Map(Object.values(TOOLS).flat().map((t) => [t.do, t.title]));
+const short = (s: string, max = 24): string => { const all = [...s]; return all.length > max ? `${all.slice(0, max - 1).join("")}…` : s; };
+
+/** A step in words: "Tidy spaces", "Replace “colour” with “color”". */
+export function stepTitle(s: Step): string {
+  const find = short(s.find ?? "");
+  if (s.do === "keep") return `Only lines with “${find}”`;
+  if (s.do === "replace") return `${s.with ? `Replace “${find}” with “${short(s.with)}”` : `Remove “${find}”`}${s.wholeWords ? ", whole words" : ""}`;
+  return TITLES.get(s.do) ?? s.do;
+}
+
+/** What is wrong with a step, as a sentence, or null. */
+export function stepProblem(s: Step): string | null {
+  if (!STEP_NAMES.includes(s.do)) return `There is no step called “${short(String(s.do))}”. The steps are: ${STEP_NAMES.join(", ")}.`;
+  if ((s.do === "keep" || s.do === "replace") && !s.find) return s.do === "keep" ? "Say which words the lines you keep should have." : "Say what to find.";
+  if ((s.find?.length ?? 0) > FIND_MAX || (s.with?.length ?? 0) > FIND_MAX) return `Keep what you find and what you put there under ${FIND_MAX} characters.`;
+  return null;
+}
+
+const escaped = (s: string): string => s.replace(/[.*+?^${}()|[\]\\/-]/g, "\\$&");
+/** Finds plain words, whatever their capitals. A whole word has no letter, mark or digit of any script beside it. */
+export function finder(find: string, whole = false): RegExp {
+  const body = escaped(find).replace(/\\-/g, "\\x2d");
+  return new RegExp(whole ? `(?<![\\p{L}\\p{M}\\p{N}_])${body}(?![\\p{L}\\p{M}\\p{N}_])` : body, "giu");
+}
+export const howMany = (text: string, s: Step): number => { let n = 0; for (const _ of text.matchAll(finder(s.find ?? "", s.wholeWords))) n += 1; return n; };
+
+const SPACES = /[^\S\n]+/g;
+const linesOf = (t: string): string[] => t.split("\n");
+const mapLines = (t: string, f: (line: string) => string): string => linesOf(t).map(f).join("\n");
+const filled = (t: string): string[] => linesOf(t).filter((l) => l.trim());
+const spaces = (t: string): string => mapLines(t.replace(/[\u200B\uFEFF]/g, ""), (l) => l.replace(SPACES, " ").trim()).replace(/\n{3,}/g, "\n\n").trim();
+
+const MARK = /^\s*(?:[-*•‣▪–☐☑☒]|\p{Nd}{1,4}[.)])\s+/u;
+/** The box of a checklist, as "- [ ] milk" has it. */
+const TICK = /^\[[ xX]?\]\s+/;
+/** Lines of one paragraph become one line; an empty line still ends it, and a list keeps its rows. A word cut by a hyphen is whole again. */
+function join(t: string): string {
+  const out: string[] = [];
+  let open = false;
+  for (const raw of linesOf(t)) {
+    const line = raw.replace(SPACES, " ").trim();
+    if (!line) { if (out.length && out[out.length - 1] !== "") out.push(""); open = false; continue; }
+    const last = out[out.length - 1] ?? "";
+    if (!open || MARK.test(line)) out.push(line);
+    else if (/\p{L}\u00AD$/u.test(last) || (/\p{L}[-‐]$/u.test(last) && /^\p{Ll}/u.test(line))) out[out.length - 1] = last.slice(0, -1) + line;
+    else out[out.length - 1] = `${last} ${line}`;
+    open = true;
+  }
+  return out.join("\n").trim();
+}
+
+const straight = (t: string): string => t.replace(/[“”„‟]/g, "\"").replace(/[‘’‚‛]/g, "'");
+const curly = (t: string): string => t
+  .replace(/(^|[\s([{—–/“‘])"/gmu, "$1“").replace(/"/g, "”")
+  .replace(/(^|[\s([{—–/“])'(?=\p{Nd}\p{Nd}s?\b)/gmu, "$1’")
+  .replace(/(^|[\s([{—–/“])'/gmu, "$1‘").replace(/'/g, "’");
+
+/** Order of lines as a person's language has it. Where the computer knows no language, capitals and accents still do not count. */
+export function order(lang?: string): (a: string, b: string) => number {
+  if (typeof Intl !== "undefined" && typeof Intl.Collator === "function") {
+    try { return new Intl.Collator(lang, { numeric: true, sensitivity: "variant" }).compare; } catch { /* A name of a language it does not know. */ }
+    return new Intl.Collator(undefined, { numeric: true }).compare;
+  }
+  return plainOrder;
+}
+const plain = (s: string): string => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+export function plainOrder(a: string, b: string): number {
+  const x = plain(a).match(/\d+|\D+/g) ?? [], y = plain(b).match(/\d+|\D+/g) ?? [];
+  for (let i = 0; i < Math.min(x.length, y.length); i++) {
+    const p = x[i] ?? "", q = y[i] ?? "";
+    if (p === q) continue;
+    const n = Number(p) - Number(q);
+    return Number.isFinite(n) && n ? n : p < q ? -1 : 1;
+  }
+  return x.length - y.length || (a < b ? -1 : a > b ? 1 : 0);
+}
+function sort(t: string, lang?: string): string {
+  const by = order(lang);
+  return filled(t).map((l) => ({ l, k: l.trim() })).sort((a, b) => by(a.k, b.k)).map((x) => x.l).join("\n");
+}
+/** Spare empty lines around the text stay out, or the last of them would stand first. */
+const flip = (t: string): string => linesOf(t.replace(/^(?:[^\S\n]*\n)+|(?:\n[^\S\n]*)+$/g, "")).reverse().join("\n");
+/** "Milk" repeats "milk", as it does for finding and sorting. A link is the same only letter for letter. */
+function unique(t: string, lang?: string): string {
+  const seen = new Set<string>();
+  return linesOf(t).filter((l) => { const k = lower(l.trim().normalize("NFC"), lang); if (!k) return true; if (seen.has(k)) return false; seen.add(k); return true; }).join("\n");
+}
+function number(t: string): string { let n = 0; return mapLines(t, (l) => (l.trim() ? `${++n}. ${l.trim()}` : l)); }
+/** Items that hold a comma themselves are kept apart by semicolons, which `split` reads back. */
+const comma = (t: string): string => { const all = filled(t).map((l) => l.trim().replace(/[,;]$/, "")); return all.join(all.some((l) => l.includes(",")) ? "; " : ", "); };
+const split = (t: string): string => t.split(t.includes(";") ? /[;\n]/ : /[,،、\n]/).map((x) => x.trim()).filter(Boolean).join("\n");
+
+/** A web address opens another page, or none, once its capitals change, so no step touches them. Looked for only where a word begins: a long text without spaces stays quick. */
+const LINK = /(?<!\S)\S*?(?:https?:\/\/|www\.)\S+/giu;
+const besideLinks = (t: string, f: (part: string) => string): string => {
+  let at = 0, out = "";
+  for (const m of t.matchAll(LINK)) { out += f(t.slice(at, m.index)) + m[0]; at = m.index + m[0].length; }
+  return out + f(t.slice(at));
+};
+const upper = (t: string, lang?: string): string => besideLinks(t, (p) => { try { return p.toLocaleUpperCase(lang); } catch { return p.toUpperCase(); } });
+const lower = (t: string, lang?: string): string => besideLinks(t, (p) => { try { return p.toLocaleLowerCase(lang); } catch { return p.toLowerCase(); } });
+const WORD = /[\p{L}\p{N}][\p{L}\p{M}\p{N}]*(?:['’\p{Join_Control}][\p{L}\p{M}\p{N}]+)*/gu;
+/** A link, an email address or a name like @asha, which are no words of a sentence; or else a word. */
+const ADDRESS = /(?<!\S)\S*?(?:https?:\/\/|www\.|@)\S+/iu;
+const PIECE = new RegExp(`${ADDRESS.source}|${WORD.source}`, "giu");
+const isAddress = (w: string): boolean => ADDRESS.test(w);
+/** The marks behind an address belong to the sentence it stands in. */
+const bare = (address: string): string => address.replace(/[.!?…।॥。！？؟"'”’)\]]+$/u, "");
+const shouted = (given: string): boolean => { const t = given.replace(new RegExp(ADDRESS.source, "giu"), " "); return /\p{Lu}{2}/u.test(t) && !/\p{Ll}/u.test(t); };
+/** NASA and iPhone keep their letters, unless the whole text is in capitals. */
+const ownLetters = (w: string): boolean => /^.+\p{Lu}/u.test(w);
+const first = (w: string, lang?: string): string => { const c = [...w][0] ?? ""; return upper(c, lang) + w.slice(c.length); };
+
+function sentence(t: string, lang?: string): string {
+  const loud = shouted(t);
+  let at = 0, start = true;
+  return t.replace(PIECE, (w, i: number) => {
+    const between = t.slice(at, i);
+    if (/[.!?…।॥。！？؟]["'”’)\]]*\s|[。！？]|\n/u.test(between)) start = true;
+    const was = start;
+    at = i + (isAddress(w) ? bare(w) : w).length; start = false;
+    if (isAddress(w)) return w;
+    if (!loud && ownLetters(w)) return w;
+    const low = lower(w, lang);
+    return was || /^i(?:['’](?:m|ll|d|ve))?$/.test(low) ? first(low, lang) : low;
+  });
+}
+const SMALL = new Set("a an and as at but by for from in into nor of on or per the to via with".split(" "));
+function title(t: string, lang?: string): string {
+  const loud = shouted(t);
+  return mapLines(t, (line) => {
+    const last = [...line.matchAll(PIECE)].at(-1)?.index;
+    let head = true;
+    return line.replace(PIECE, (w, i: number) => {
+      const edge = head || i === last || /[:.!?]\s+["“‘(]*$/.test(line.slice(Math.max(0, i - 6), i));
+      head = false;
+      if (isAddress(w)) return w;
+      if (!loud && ownLetters(w)) return w;
+      const low = lower(w, lang);
+      return !edge && SMALL.has(low) ? low : first(low, lang);
+    });
+  });
+}
+
+export function applyStep(t: string, s: Step, lang?: string): string {
+  switch (s.do) {
+    case "spaces": return spaces(t);
+    case "blank": return filled(t).join("\n");
+    case "join": return join(t);
+    case "straight": return straight(t);
+    case "curly": return curly(t);
+    case "sort": return sort(t, lang);
+    case "flip": return flip(t);
+    case "unique": return unique(t, lang);
+    case "number": return number(t);
+    case "unmark": return mapLines(t, (l) => (MARK.test(l) ? l.replace(MARK, "").replace(TICK, "") : l));
+    case "comma": return comma(t);
+    case "split": return split(t);
+    case "keep": { const f = new RegExp(finder(s.find ?? "", s.wholeWords).source, "iu"); return linesOf(t).filter((l) => f.test(l)).join("\n"); }
+    case "sentence": return sentence(t, lang);
+    case "title": return title(t, lang);
+    case "upper": return upper(t, lang);
+    case "lower": return lower(t, lang);
+    case "replace": { const put = s.with ?? ""; return t.replace(finder(s.find ?? "", s.wholeWords), () => put); }
+  }
+}
+/** Every step in turn, each on what the one before it made. */
+export const change = (text: string, steps: readonly Step[], lang?: string): string => steps.reduce((t, s) => applyStep(t, s, lang), text.replace(/\r\n?/g, "\n"));

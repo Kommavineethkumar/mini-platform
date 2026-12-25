@@ -233,6 +233,31 @@ describe("worker actions in a local workspace", () => {
     expect((await list({ query: "van" }, ctx)).tasks).toHaveLength(0);
   });
 
+  it("a change says how to put the task back, its place in the column too, and not over what was changed since", async () => {
+    const { ctx } = localCtx(), all = async () => (await list({}, ctx)).tasks.map(({ updatedAt: _, ...t }) => t);
+    const { task } = await create({ title: "Pack", notes: "Tent", labels: ["Trip"], due: "2026-12-30" }, ctx);
+    await create({ title: "Under it" }, ctx);
+    const before = await all(), id = task.id;
+    for (const change of [{ column: "Done" }, { title: "Pack it all", notes: "Tent, lamp" }, { due: null, labels: [], assignee: "me" }, { fields: { Priority: "high" } }, { column: "Doing", title: "x", due: "2027-01-02" }]) {
+      const { undo } = await update({ id, ...change }, ctx);
+      expect(undo, JSON.stringify(change)).toMatchObject({ action: "teamboard.task.update.v1", input: { id } });
+      await update(undo!.input as Parameters<typeof update>[0], ctx);
+      expect(await all(), JSON.stringify(change)).toEqual(before);
+    }
+    expect((await update({ id, title: "Pack" }, ctx)).undo).toBeNull();
+    const { undo } = await update({ id, title: "Pack more" }, ctx);
+    await update({ id, title: "Mine" }, ctx);
+    await expect(update(undo!.input as Parameters<typeof update>[0], ctx)).rejects.toMatchObject({ code: "conflict" });
+    // All taken back, a new task can still be taken away again.
+    const later = async <T>(x: T) => { await new Promise((r) => { setTimeout(r, 3); }); return x; };
+    const made = await later(await create({ title: "Van" }, ctx)), first = await later(await update({ id: made.task.id, title: "The van" }, ctx)), second = await later(await update({ id: made.task.id, column: "Done" }, ctx));
+    const away = () => worker["teamboard.task.delete.v1"](made.undo!.input, ctx);
+    for (const back of [second, first]) { await expect(away()).rejects.toThrow("That task changed since"); await later(await update(back.undo!.input as Parameters<typeof update>[0], ctx)); }
+    expect(await away()).toEqual({ deleted: true });
+    // A risk can't be taken off again, and a bot's task handed back would start anew.
+    expect(await update({ id, risk: "low" }, ctx)).not.toHaveProperty("undo");
+  });
+
   it("list, create, update, comment and delete work against storage.kv and never the portal", async () => {
     const { ctx, calls } = localCtx();
     const seeded = await list({}, ctx);
@@ -309,6 +334,8 @@ describe("worker actions in a local workspace", () => {
     await create({ title: "Sort the photos", assignee: "agent:Helper" }, ctx);
     expect(await mine()).toEqual(["Water the plants"]);
     const [starter] = (await list({ query: "Move this card" }, ctx)).tasks;
+    // The list other apps read says which these are, until they are touched.
+    expect((await list({}, ctx)).tasks.filter((t) => t.starter)).toHaveLength(3);
     await new Promise((r) => setTimeout(r, 2));
     await update({ id: starter?.id ?? "", column: "doing" }, ctx);
     expect(await mine()).toEqual(["Move this card to Doing", "Water the plants"]);
@@ -323,7 +350,7 @@ describe("worker actions in a local workspace", () => {
     const { task } = await create({ title: "Org task" }, ctx);
     expect(task.title).toBe("Org task");
     expect(p.calls.map((c) => c.path)).toEqual(["projects/prj_1/tasks", "projects/prj_1/board"]);
-    await expect(worker["teamboard.task.delete.v1"]({ id: p.tasks[0]!.id }, ctx)).rejects.toMatchObject({ code: "forbidden" });
+    await expect(worker["teamboard.task.delete.v1"]({ id: p.tasks[0].id }, ctx)).rejects.toMatchObject({ code: "forbidden" });
     expect(p.tasks).toHaveLength(1);
   });
 });
@@ -331,7 +358,7 @@ describe("worker actions in a local workspace", () => {
 // ---------------------------------------------------------------- Run with Agent
 
 const sample = (over: Partial<Task> = {}): Task => ({
-  ...seedState("local:ws_1", 1_000).tasks[0]!,
+  ...seedState("local:ws_1", 1_000).tasks[0],
   title: "Fix the flaky login test", column: "doing", notes: "Fails one run in five on CI.\nSee test/login.spec.ts.", fields: { priority: "high" }, due: "2026-12-01", labels: ["Bug"],
   ...over,
 });
@@ -389,15 +416,15 @@ describe("Board view in a local workspace", () => {
     expect(cols.map((c) => c.querySelector(".col-head .name")?.textContent)).toEqual(["To do", "Doing", "Done"]);
     expect(host.querySelectorAll("[data-task]")).toHaveLength(3);
     expect(sdk.kv.has(personalKey("local:ws_ui"))).toBe(true);
-    expect(sdk.mini.kv.set.mock.calls[0]![2]).toBe("local:ws_ui"); // writes are guarded by the workspace
+    expect(sdk.mini.kv.set.mock.calls[0][2]).toBe("local:ws_ui"); // writes are guarded by the workspace
     expect(sdk.mini.portal.request).not.toHaveBeenCalled();
 
     const run = host.querySelector('.t-run[aria-label="Run with Agent"]') as HTMLButtonElement;
     const titleId = run.getAttribute("aria-describedby")!;
-    const title = host.querySelector(`#${titleId}`)!.textContent!;
+    const title = host.querySelector(`#${titleId}`)!.textContent;
     await act(async () => { run.click(); });
     expect(sdk.mini.ui.openView).toHaveBeenCalledTimes(1);
-    const opts = sdk.mini.ui.openView.mock.calls[0]![0] as ReturnType<typeof agentHandoff>;
+    const opts = sdk.mini.ui.openView.mock.calls[0][0] as ReturnType<typeof agentHandoff>;
     expect(opts).toMatchObject({ app: "dev.mini.agent", view: "panel", slot: "sidebar-panel", params: { send: false, source: "teamboard" } });
     expect(opts.params.prompt).toContain(`Task: ${title}`);
     expect(opts.params.prompt).toContain("Status: To do");

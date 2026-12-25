@@ -23,7 +23,7 @@ afterEach(() => { act(() => render(null, root)); root.remove(); vi.useRealTimers
 
 it("has a switch in the manifest for each, all off", () => {
   expect(manifest.settings.map((s) => s.key).sort()).toEqual([...KEYS].sort());
-  expect(manifest.settings.every((s) => s.default === false && s.description.endsWith("Off by default; also in Settings › Labs."))).toBe(true);
+  expect(manifest.settings.every((s) => s.default === false && s.description.endsWith("Off by default; also in Settings › Advanced › Labs."))).toBe(true);
 });
 
 it("plans from a next step, runs quietly, and asks what comes next between blocks", async () => {

@@ -89,22 +89,22 @@ describe("a chat on Chat, asked in words for a drawing", () => {
 });
 
 describe("looking for a way to draw among the Canvas app's own tools", () => {
-  const after = async (liveBoard?: LiveBoardOptions) => {
+  const reasonAfter = async (liveBoard?: LiveBoardOptions) => {
     const p = platform([look, end]);
     await runTurn(p, { text: ASK, options: opts(liveBoard ? { liveBoard } : {}) });
     return said(p.requests[1]);
   };
   it("on Canvas: names the tool that draws", async () => {
-    expect(await after({ mode: "ask", canvas: true })).toMatch(/only read.*board_draw/);
+    expect(await reasonAfter({ mode: "ask", canvas: true })).toMatch(/only read.*board_draw/);
   });
   it("on Chat: names the tool that moves the chat to Canvas", async () => {
-    expect(await after(chat())).toMatch(/only read.*board_open/);
+    expect(await reasonAfter(chat())).toMatch(/only read.*board_open/);
   });
   it("in a run nobody typed: says where the switch is", async () => {
-    expect(await after({ mode: "ask" })).toMatch(/only read.*Chat \| Canvas/);
+    expect(await reasonAfter({ mode: "ask" })).toMatch(/only read.*Chat \| Canvas/);
   });
   it("with the lab off: says which lab draws", async () => {
-    const got = await after();
+    const got = await reasonAfter();
     expect(got).toMatch(/only read.*Live board.*Settings/);
     expect(got).not.toMatch(/board_/);
   });
@@ -114,10 +114,10 @@ describe("looking for a way to draw among the Canvas app's own tools", () => {
       await runTurn(p, { text: ASK, options: opts(liveBoard ? { liveBoard } : {}) });
       return p.requests[0].system ?? "";
     };
-    expect(await list(chat())).toMatch(/canvas \(\d+\).*only read.*board_open/);
-    expect(await list({ mode: "ask", canvas: true })).toMatch(/canvas \(\d+\).*only read.*board_draw/);
+    expect(await list(chat())).toMatch(/activate_tools.*only read.*board_open/);
+    expect(await list({ mode: "ask", canvas: true })).toMatch(/activate_tools.*only read.*board_draw/);
     const off = await list();
-    expect(off).toMatch(/canvas \(\d+\)/);
+    expect(off).toMatch(/Installed apps you can use:.*Canvas/);
     expect(off).not.toMatch(/only read|Live board/); // with the lab off, nothing is added
   });
   it("says nothing of it when other tools were asked for", async () => {

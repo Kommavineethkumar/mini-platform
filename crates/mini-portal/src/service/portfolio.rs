@@ -98,14 +98,23 @@ fn find_portfolio(tx: &mut Tx<'_>, id: &str) -> MiniResult<PortfolioRow> {
         .ok_or_else(|| MiniError::not_found("Portfolio not found."))
 }
 
-/// The lead sees the whole portfolio; a listed viewer sees the limited view. Anyone else gets "not found" so the
+/// How `user` reads the portfolio as things stand now: `true` is the whole of it, `false` the limited view. Both are for
+/// active members of the organization. The lead reads the whole while they can open every project in it, the limited view
+/// while they can open some of them; a listed viewer reads the limited view. Anyone else gets "not found" so the
 /// portfolio's existence does not leak.
-fn access(p: &PortfolioRow, user: &User) -> MiniResult<bool> {
-    if p.lead_user_id == user.id {
-        return Ok(true);
-    }
-    if p.viewer_ids.contains(&user.id) {
-        return Ok(false);
+fn access(tx: &mut Tx<'_>, p: &PortfolioRow, user: &User) -> MiniResult<bool> {
+    if perm::can(tx, user, Perm::ReadOrg, &Target::Org(p.org_id.clone()))? {
+        if p.lead_user_id == user.id {
+            let mut open = 0;
+            for id in &p.project_ids {
+                open += usize::from(perm::can(tx, user, Perm::ViewProject, &Target::Project(id.clone()))?);
+            }
+            if open > 0 || p.project_ids.is_empty() {
+                return Ok(open == p.project_ids.len());
+            }
+        } else if p.viewer_ids.contains(&user.id) {
+            return Ok(false);
+        }
     }
     Err(MiniError::not_found("Portfolio not found."))
 }
@@ -139,7 +148,7 @@ pub fn create_portfolio(
     viewer_ids.dedup();
     viewer_ids.retain(|v| v != &user.id);
     for id in &viewer_ids {
-        if tx.org_member(&org.id, id)?.is_none() {
+        if !tx.org_member(&org.id, id)?.is_some_and(|m| m.status == MemberStatus::Active) {
             return Err(MiniError::invalid("A viewer must be a member of the org."));
         }
     }
@@ -172,7 +181,12 @@ pub fn list_portfolios(tx: &mut Tx<'_>, user: &User, org_key: &str) -> MiniResul
     let mut out = Vec::new();
     for id in tx.portfolio_ids_for_user(&org.id, &user.id)? {
         let p = find_portfolio(tx, &id)?;
-        let role = if p.lead_user_id == user.id { "lead" } else { "viewer" };
+        let role = match access(tx, &p, user) {
+            Ok(true) => "lead",
+            Ok(false) => "viewer",
+            Err(e) if e.code == ErrorCode::NotFound => continue,
+            Err(e) => return Err(e),
+        };
         out.push(json!({"id": p.id, "name": p.name, "role": role}));
     }
     Ok(json!({"portfolios": out}))
@@ -507,7 +521,7 @@ pub struct ReviewIn {
 /// Record only what the lead saw, not edits or another review that arrived after the lead opened the view.
 pub fn record_review(tx: &mut Tx<'_>, user: &User, portfolio_id: &str, input: ReviewIn) -> MiniResult<Value> {
     let p = find_portfolio(tx, portfolio_id)?;
-    if !access(&p, user)? {
+    if !access(tx, &p, user)? {
         return Err(MiniError::forbidden("Only the portfolio lead can mark it reviewed."));
     }
     let Some(expected) = input.review_version.as_deref() else {
@@ -569,7 +583,7 @@ fn decision_owner(tx: &mut Tx<'_>, p: &PortfolioRow, blocker_project_id: &str) -
 /// both of its ends are shared; no review mark, no risk, no counts.
 pub fn read_portfolio(tx: &mut Tx<'_>, user: &User, portfolio_id: &str) -> MiniResult<Value> {
     let p = find_portfolio(tx, portfolio_id)?;
-    let lead = access(&p, user)?;
+    let lead = access(tx, &p, user)?;
     let shares = tx.portfolio_shares(&p.id)?;
     let deps = tx.portfolio_dependencies(&p.id)?;
     let mut projects = Vec::new();

@@ -205,7 +205,7 @@ describe("resend after a restore", () => {
     const b2 = portal.backup();
     delete b2.entries.c2;
     portal.restore(b2);
-    const conflicts: any[] = [];
+    const conflicts: unknown[] = [];
     room.subscribe("conflict", (e) => conflicts.push(e));
     const real = portal.request;
     portal.request = async (method, path, body) => {

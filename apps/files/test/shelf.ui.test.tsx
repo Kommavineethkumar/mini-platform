@@ -11,7 +11,7 @@ import { GROUPS_ROOM } from "../src/shelf/groups";
 import { LOOKED_MS, openedRoom } from "../src/shelf/opened";
 import { type Version, VERSIONS_ROOM } from "../src/shelf/versions";
 import { fakeCtx } from "./fake-ctx";
-import { type FakeClient, FakeRooms, type FakeScope } from "./fake-rooms";
+import { err, type FakeClient, FakeRooms, type FakeScope } from "./fake-rooms";
 import { closeMore, menuItem, openMore, press } from "./menus";
 
 const place = vi.hoisted(() => ({ folder: true }));
@@ -38,6 +38,8 @@ vi.mock("../src/api", async () => {
 const sdk = vi.hoisted(() => ({
   toast: vi.fn(), toastError: vi.fn(), openView: vi.fn(), mayOpen: false, settings: {} as Record<string, unknown>, context: { workspace: "fixture" }, params: {} as Record<string, unknown>,
   listeners: new Map<string, Set<(value: unknown) => void>>(), collab: undefined as unknown, shared: undefined as unknown, handlers: new Map<string, unknown>(),
+  /** What the shell says about this app being in front. Undefined: an SDK that does not know. */
+  visible: undefined as boolean | undefined, active: new Set<() => void>(),
 }));
 vi.mock("@mini/sdk", async () => {
   const { parseIntentBack } = await vi.importActual<typeof import("../../../sdk/js/src/intents")>("../../../sdk/js/src/intents");
@@ -47,6 +49,7 @@ vi.mock("@mini/sdk", async () => {
     view: { get params() { return sdk.params; }, slot: "full-page" },
     on: (event: string, fn: (value: unknown) => void) => { const all = sdk.listeners.get(event) ?? new Set(); sdk.listeners.set(event, all.add(fn)); return () => { all.delete(fn); }; },
     handle: (id: string, fn: unknown) => { sdk.handlers.set(id, fn); return () => {}; },
+    get visible() { return sdk.visible; }, get onActive() { return sdk.visible === undefined ? undefined : (fn: () => void) => { sdk.active.add(fn); fn(); return () => { sdk.active.delete(fn); }; }; },
     cap, intents: { send: async () => ({ ok: true }) },
     fs: {
       watch: async () => () => {}, stat: (path: string) => cap("host.fs", "stat", { path }), list: async (path: string) => (await cap("host.fs", "list", { path })).entries,
@@ -68,7 +71,7 @@ globalThis.ResizeObserver = class { constructor(private cb: (entries: unknown[])
 const root = document.body.appendChild(document.createElement("div"));
 let server: FakeRooms, amy: FakeClient;
 const AMY = { id: "u-amy", name: "Amy" }, BEN = { id: "u-ben", name: "Ben" };
-afterEach(async () => { await act(() => render(null, root)); sdk.toast.mockClear(); sdk.toastError.mockClear(); sdk.openView.mockClear(); sdk.shared = undefined; sdk.settings = {}; sdk.params = {}; sdk.context = { workspace: "fixture" }; size.width = 1000; });
+afterEach(async () => { await act(() => render(null, root)); sdk.toast.mockClear(); sdk.toastError.mockClear(); sdk.openView.mockClear(); sdk.shared = undefined; sdk.visible = undefined; sdk.settings = {}; sdk.params = {}; sdk.context = { workspace: "fixture" }; size.width = 1000; });
 // The dialogs are fetched when first opened. Once they are here, opening one takes no longer than a turn.
 beforeAll(async () => { await Promise.all([import("../src/shelf/ShelfSheet"), import("../src/shelf/ShareDialog"), import("../src/shelf/ShareMany"), import("../src/shelf/ChooseFile")]); });
 const settle = async (turns = 8) => { for (let i = 0; i < turns; i++) await act(async () => { await new Promise((done) => setTimeout(done, 0)); }); };
@@ -843,7 +846,7 @@ it("opens nothing for a key that is no share, with the switch off, or alone", as
   await act(() => render(null, root));
   await mount({ on: false });
   await mini.go(newToken());
-  expect(sdk.toast).toHaveBeenLastCalledWith("Shared files is off. Turn it on in Settings › Labs.");
+  expect(sdk.toast).toHaveBeenLastCalledWith("Shared files is off. Turn it on in Settings › Advanced › Labs.");
   expect(server.opened).toEqual([]);
   expect(mini.shows().filter(Boolean)).toEqual([]);
 });
@@ -971,6 +974,20 @@ it("does not count as looked at what arrives while the page is hidden", async ()
     await act(() => { document.dispatchEvent(new Event("visibilitychange")); }); await settle();
     expect(marks()).toEqual([]);
   } finally { state.mockRestore(); }
+});
+
+it("does not count as looked at what arrives while another app is in front", async () => {
+  sdk.visible = true;
+  await mount();
+  const front = async (on: boolean) => { sdk.visible = on; await act(() => { for (const fn of [...sdk.active]) fn(); }); await settle(); };
+  const file = await bens("Agenda.md", "# Agenda");
+  await openShelf(); await pick("Agenda.md");
+  expect(marks()).toEqual([]);
+  await front(false);
+  await act(async () => { await bens("Agenda.md", "# Agenda 2", { id: file.id, version: 2 }); }); await settle(12);
+  expect(marks()).toEqual(["Updated"]);
+  await front(true);
+  expect(marks()).toEqual([]);
 });
 
 it("clears every file mark with one press once there are more than three, and keeps it for the next time and place", async () => {
@@ -1374,9 +1391,9 @@ it("shows the first lines of long words, then all of them", async () => {
 // ------------------------------------------------------------------ "What changed", and what an agent can read
 
 it("tells Mini what this person did to the file on show, and not what a teammate did or what is in it", async () => {
-  const did: (string | undefined)[] = [];
+  const did: (string | undefined)[] = [], gone: string[] = [];
   await mount();
-  sdk.shared = { show: () => {}, onOpen: () => () => {}, onInfo: () => () => {}, discuss: () => {}, did: (w?: string) => { did.push(w); } };
+  sdk.shared = { show: () => {}, onOpen: () => () => {}, onInfo: () => () => {}, discuss: () => {}, did: (w?: string) => { did.push(w); }, gone: (key: string) => { gone.push(key); } };
   await openShare("server.txt"); await press(button(share(), "Share file")); await settle(20);
   // It was shared, but it is not on show.
   expect(did).toEqual([]);
@@ -1396,6 +1413,11 @@ it("tells Mini what this person did to the file on show, and not what a teammate
   await act(async () => { await bens("Agenda.md", "# Agenda"); }); await settle();
   await pick("Agenda.md");
   expect(did).toHaveLength(2);
+  // What stopped being shared leaves no name behind in what Mini keeps for the team.
+  const id = listed().find((f) => f.name === "server.txt")?.id;
+  await pick("server.txt"); await paneRow("Stop sharing…");
+  await press(button(dialog("Stop sharing this file?"), "Stop sharing")); await settle(12);
+  expect(gone).toEqual([id]); expect(did).toHaveLength(2);
 });
 
 const ask = async (id: string, input: unknown = {}, context: Record<string, unknown> = { workspace: "fixture" }) => await (sdk.handlers.get(id) as (i: unknown, c: unknown) => Promise<Record<string, unknown>>)(input, { context, actor: { kind: "agent" } });
@@ -1609,6 +1631,146 @@ it("shows groups and changes none offline, or to who may only look, and refuses 
   expect([...amy.open].every((r) => r.scope.key === "ws2")).toBe(true);
 });
 
+/** What Mini does with Amy's next changes of the groups, by the entry they are about. "lost": it arrives and the answer does not. */
+const meddle = (tell: (id: string) => "lost" | "offline" | undefined) => {
+  for (const room of amy.open) if (room.name === GROUPS_ROOM) {
+    const it = room as unknown as { writeNow: (op: { id: string }) => Promise<number> }, real = it.writeNow.bind(it);
+    it.writeNow = async (op) => { const how = tell(op.id); if (how === "offline") throw err("collab_offline"); const seq = await real(op); if (how === "lost") throw err("collab_offline"); return seq; };
+  }
+};
+const CANT_TELL = "The connection dropped, so Files can't tell if this went through.";
+const bensDrop = (id: string) => { server.drop("ws1", GROUPS_ROOM, id); };
+
+it("says it can't tell when the answer to a change of the groups is lost", async () => {
+  await mount();
+  bensGroup(PRESS, "Press kit", await bens("Logo.txt", "logo"));
+  await openShelf();
+  meddle(() => "lost");
+  await groupRow("Press kit", "Rename group…"); await type(groupName(), "Media");
+  await press(button(dialog("Rename group"), "Rename")); await settle();
+  expect(dialog("Rename group")?.textContent).toContain(CANT_TELL);
+  await press(button(dialog("Rename group"), "Cancel"));
+  await groupRow("Media", "Take the group apart");
+  expect(sheet()?.textContent).toContain(CANT_TELL);
+});
+
+it("says what went wrong with a group also when the dialog or Shared files is closed by then", async () => {
+  await mount();
+  bensGroup(PRESS, "Press kit", await bens("Logo.txt", "logo"));
+  await openShelf();
+  let go = () => {};
+  const held = () => { const wait = new Promise<void>((done) => { go = done; }); for (const room of amy.open) if (room.name === GROUPS_ROOM) (room as unknown as { writeNow: () => Promise<number> }).writeNow = async () => { await wait; throw err("collab_offline"); }; };
+  held();
+  await groupRow("Press kit", "Rename group…"); await type(groupName(), "Media");
+  await press(button(dialog("Rename group"), "Rename")); await press(button(dialog("Rename group"), "Cancel"));
+  expect(dialog("Rename group")).toBeNull();
+  await act(() => go()); await settle();
+  expect(sdk.toastError).toHaveBeenLastCalledWith(expect.stringContaining(`Press kit: ${CANT_TELL}`));
+  sdk.toastError.mockClear();
+  held();
+  await groupRow("Press kit", "Take the group apart"); await press(button(sheet(), "Close")); await settle();
+  expect(sheet()).toBeNull();
+  await act(() => go()); await settle();
+  expect(sdk.toastError.mock.calls).toEqual([[expect.stringContaining(`Press kit: ${CANT_TELL}`)]]);
+});
+
+it("offers Undo for the part of a group that went when the rest did not", async () => {
+  await mount();
+  const logo = await bens("Logo.txt", "logo"), facts = await bens("Facts.txt", "facts");
+  bensGroup(PRESS, "Press kit", logo); bensGroup(OLD, "press kit", facts);
+  const before = groupRoom();
+  await openShelf();
+  let broken = true;
+  meddle((id) => broken && id === OLD ? "offline" : undefined);
+  await groupRow("Press kit", "Take the group apart");
+  expect(Object.keys(groupRoom())).not.toContain(PRESS);
+  expect(sheet()?.textContent).toContain("Only part of “Press kit” was taken apart. Its files are still shared.");
+  // The rest goes at the next try, and Undo knows both parts.
+  broken = false;
+  await groupRow("press kit", "Take the group apart");
+  expect(outline().filter((name) => name?.startsWith("#"))).toEqual([]);
+  await press(button(sheet(), "Undo")); await settle();
+  expect(groupRoom()).toEqual(before);
+});
+
+it("keeps a picked group whichever of its ids it goes by, and says so when it is gone", async () => {
+  await mount();
+  const logo = await bens("Logo.txt", "logo"), facts = await bens("Facts.txt", "facts");
+  bensGroup(OLD, "Press kit", logo);
+  await openShare("Plan.md"); await choose("Group (optional)", "Press kit");
+  const field = () => share()?.querySelector("select");
+  // Somebody else started one of the same name, and that one's id comes first.
+  await act(() => { bensGroup(PRESS, "Press kit", facts); }); await settle();
+  expect(field()?.selectedOptions[0]?.text).toBe("Press kit");
+  expect(share()?.textContent).not.toContain("no longer there");
+  await act(() => { bensDrop(PRESS); bensDrop(OLD); }); await settle();
+  expect(field()?.selectedOptions[0]?.text).toBe("No group");
+  expect(share()?.querySelector('[role="status"]')?.textContent).toBe("“Press kit” is no longer there. Pick another group, or leave it at “No group”.");
+});
+
+it("closes the rename of a group that is gone, says so, and does not open it again by itself", async () => {
+  await mount();
+  const logo = await bens("Logo.txt", "logo"), facts = await bens("Facts.txt", "facts");
+  bensGroup(OLD, "Press kit", logo);
+  await openShelf();
+  await groupRow("Press kit", "Rename group…"); await type(groupName(), "Media");
+  await act(() => { bensGroup(PRESS, "Press kit", facts); }); await settle();
+  expect(groupName()?.value).toBe("Media");
+  await act(() => { bensDrop(PRESS); bensDrop(OLD); }); await settle();
+  expect(dialog("Rename group")).toBeNull();
+  expect(sheet()?.textContent).toContain("“Press kit” is no longer there, so it has no new name.");
+  await act(() => { bensGroup(OLD, "Press kit", logo); }); await settle();
+  expect(dialog("Rename group")).toBeNull();
+});
+
+it("does not say a rename or a move worked when the group was taken apart at that moment", async () => {
+  await mount();
+  const logo = await bens("Logo.txt", "logo"), facts = await bens("Facts.txt", "facts");
+  bensGroup(PRESS, "Press kit", logo); bensGroup(OLD, "Archive", facts);
+  await openShelf();
+  const gone = "Somebody took this group apart a moment ago, so nothing changed.";
+  // The file moves from the one to the other while Ben takes that one apart: it stays where it was.
+  let first = true;
+  meddle((id) => { if (id === facts.id && first) { first = false; bensDrop(PRESS); } return undefined; });
+  await pick("Facts.txt"); await paneRow("Move to a group…"); await choose("Group", "Press kit");
+  await press(button(dialog("Move to a group"), "Move")); await settle();
+  expect(dialog("Move to a group")?.textContent).toContain(gone);
+  expect(groupRoom()[facts.id]?.group).toBe(OLD);
+  await press(button(dialog("Move to a group"), "Cancel"));
+
+  meddle((id) => { if (id === OLD) bensDrop(OLD); return undefined; });
+  await groupRow("Archive", "Rename group…"); await type(groupName(), "Media");
+  await press(button(dialog("Rename group"), "Rename")); await settle(); await wait(100); await settle();
+  expect(sdk.toastError.mock.calls).toEqual([[`Archive: ${gone}`]]);
+  expect(sheet()?.textContent).not.toContain("The group is called");
+  expect(groupRoom()[OLD]).toBeUndefined();
+});
+
+it("says so when the groups can't be opened, and tries again", async () => {
+  await mount();
+  bensGroup(PRESS, "Press kit", await bens("Logo.txt", "logo"));
+  const real = amy.collab.room;
+  let broken = true;
+  amy.collab.room = async (name, options) => { if (broken && name === GROUPS_ROOM) throw err("collab_offline"); return await real(name, options); };
+  await openShelf();
+  expect(outline()).toEqual(["Logo.txt"]);
+  const said = () => [...(sheet()?.querySelectorAll<HTMLElement>(".shelf-quiet") ?? [])].find((p) => p.textContent?.startsWith("Groups can't be opened right now."));
+  expect(said()).toBeDefined();
+  broken = false;
+  await press(button(said() ?? null, "Try again")); await settle();
+  expect(outline()).toEqual(["# Press kit", "Logo.txt"]);
+  expect(said()).toBeUndefined();
+});
+
+it("says why there is no group to choose while sharing, when the groups can't be opened", async () => {
+  await mount();
+  const real = amy.collab.room;
+  amy.collab.room = async (name, options) => { if (name === GROUPS_ROOM) throw err("collab_offline"); return await real(name, options); };
+  await openShare("Plan.md"); await settle();
+  expect(share()?.textContent).toContain("Groups can't be opened right now. The file is shared without one, and can be moved to one later.");
+  expect(share()?.textContent).not.toContain("Group (optional)");
+});
+
 // ------------------------------------------------------------------ who has opened it
 
 const wait = async (ms: number) => { await act(async () => { await new Promise((done) => setTimeout(done, ms)); }); };
@@ -1682,4 +1844,21 @@ it("tells who opened it and when, starts again after an update, and believes nob
   await act(() => { says(BEN.id, "Ben", 2); }); await settle();
   expect(line()).toBe("Opened by Ben");
   expect(pane()?.querySelector(".shelf-opened-who")?.textContent).toContain("Before the last update<i>Priya</i>");
+});
+
+it("says that your comment was added or deleted, and how many files a filter leaves", async () => {
+  await mount();
+  await bens("Agenda.md", "# Agenda");
+  for (let i = 0; i < 9; i++) await bens(`Other ${i}.txt`, "x");
+  await openShelf();
+  const said = () => [...(sheet()?.querySelectorAll('.sr-only[role="status"]') ?? [])], lines = said();
+  await type(sheet()?.querySelector<HTMLInputElement>('input[aria-label="Filter shared files"]') ?? null, "agenda"); await settle();
+  expect(lines.map((el) => el.textContent)).toContain("1 file found");
+  await pick("Agenda.md");
+  const talk = [...(pane()?.querySelectorAll('.shelf-talk .sr-only[role="status"]') ?? [])];
+  await type(pane()?.querySelector("textarea") ?? null, "Fine by me");
+  await press(button(pane(), "Add comment")); await settle();
+  expect(talk.map((el) => el.textContent)).toContain("Comment added");
+  await press(pane()?.querySelector<HTMLButtonElement>('button[aria-label^="Delete your comment"]') ?? null); await settle();
+  expect(talk.map((el) => el.textContent)).toContain("Comment deleted. You can undo it.");
 });

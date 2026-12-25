@@ -32,8 +32,8 @@ describe("the kept list", () => {
     expect(d.boards.map((b) => b.id)).toEqual([B]);
     expect(lapsed(d, 100 + UNDO_MS - 1)).toEqual([]);
     expect(lapsed(d, 100 + UNDO_MS).map((b) => b.id)).toEqual([A]);
-    expect(restored(d, two.boards[0]!, 0)).toEqual(two);
-    expect(restored(forgotten(d, [A]), two.boards[0]!, 0).boards).toHaveLength(1); // emptied: it does not come back as a blank
+    expect(restored(d, two.boards[0], 0)).toEqual(two);
+    expect(restored(forgotten(d, [A]), two.boards[0], 0).boards).toHaveLength(1); // emptied: it does not come back as a blank
   });
   it("keeps a board another pane added meanwhile", async () => {
     const store = new Map<string, unknown>([[boardsKey("w"), two]]);
@@ -72,7 +72,7 @@ describe("the rows", () => {
   it("send only what changed, and leave a pinned row alone until the pins are read", () => {
     const have = kept(rows({ pins: [pin("other", "Team")] }));
     expect(boardChanges(have, rows({ have, pins: [pin("other", "Team")] }), true)).toEqual({ upsert: [], remove: [] });
-    const fewer = rows({ have, boards: [two.boards[0]!] });
+    const fewer = rows({ have, boards: [two.boards[0]] });
     expect(boardChanges(have, fewer, false).remove).toEqual([B]);
     expect(boardChanges(have, fewer, true).remove).toEqual(["other", B]);
   });

@@ -166,7 +166,7 @@ describe("off", () => {
   it("says so when Schedule opens a planned sitting, and reads nothing", async () => {
     keep();
     await emit("params", { task: "sit:abcdefghij12" });
-    expect(fx.toasts).toEqual(["“Read to here” is off. Turn it on in Settings › Labs to open this."]);
+    expect(fx.toasts).toEqual(["“Read to here” is off. Turn it on in Settings › Advanced › Labs to open this."]);
     expect(fx.kvAsked.filter((k) => k.includes("sitting"))).toEqual([]);
     expect(host.querySelector(".reader")?.getAttribute("data-status")).toBe("idle");
   });

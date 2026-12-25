@@ -82,6 +82,18 @@ it("stops asking about two different people, and goes on to the next pair", asyn
   expect(says()).not.toContain("may be the same person");
 });
 
+it("takes back that two cards are two people, also after the page was closed", async () => {
+  await mount(App, pair());
+  await press(/^Look/);
+  await press("Two different people");
+  expect(says()).toContain("Kept as two people: Asha Rao");
+  await press("Done");
+  expect(maybe(/^Look/)).toBeUndefined();
+  await press("Undo");
+  expect(calls("people.notsame.v1").at(-1)).toMatchObject({ again: true });
+  expect(maybe(/^Look/)).toBeTruthy();
+});
+
 it("lists recent changes with an Undo each, and closes with Escape back to More", async () => {
   await mount(App, [person("Zoe Park"), person("Ben Okafor")]);
   await press(/^ZPZoe Park/);
@@ -107,4 +119,20 @@ it("saves everyone as a file", async () => {
   expect(await file?.text()).toContain("Zoe Park");
   expect(went).toHaveBeenCalledOnce();
   made.mockRestore(); went.mockRestore();
+});
+
+it("offers to try again when the recent changes cannot be read, and gives the keyboard to the list", async () => {
+  await mount(App, [person("Zoe Park"), person("Ben Okafor")]);
+  await press(/^ZPZoe Park/);
+  root.querySelector<HTMLElement>('main [aria-haspopup="menu"][aria-label="More"]')?.click(); await flush();
+  await press("Remove from People");
+  store.fail.set("people.changes.v1", { message: "Mini was busy." });
+  await press("More");
+  await press("Recent changes…");
+  expect(says()).toContain("Mini was busy.");
+  store.fail.clear();
+  await press("Try again");
+  expect(says()).not.toContain("Mini was busy.");
+  expect(maybe("Try again")).toBeUndefined();
+  expect(document.activeElement).toBe(button("Undo: Removed 1"));
 });

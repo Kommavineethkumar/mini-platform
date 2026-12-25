@@ -8,8 +8,8 @@
 
 .ask-form { display: flex; align-items: flex-end; gap: var(--sp-15); flex: none; margin: 0 var(--sp-3) var(--sp-3); padding: var(--sp-1); border-radius: var(--r-lg); background: var(--field); box-shadow: var(--c-field-sh, var(--field-ring)); }
 .ask-form:focus-within { box-shadow: 0 0 0 var(--bw-md) var(--focus-ring); }
-.ask-form textarea { box-sizing: border-box; flex: 1; min-width: 0; min-height: 0; padding: var(--sp-1) var(--sp-15); border: 0; outline: 0; resize: none; background: transparent; color: var(--ink); font: inherit; font-size: var(--fs-body); line-height: var(--lh); }
-.ask-form textarea::placeholder { color: var(--faint); }
+.ask-form textarea { align-self: center; box-sizing: border-box; flex: 1; min-width: 0; min-height: 0; padding: var(--sp-1) var(--sp-15); border: 0; outline: 0; resize: none; background: transparent; color: var(--ink); font: inherit; font-size: var(--fs-body); line-height: var(--lh); }
+.ask-form textarea::placeholder { color: var(--muted); }
 
 .ask-body { flex: 1; min-height: 0; overflow: auto; padding: 0 var(--sp-3) var(--sp-4); }
 .ask-body :is(h3, h4) { margin: 0; font-family: inherit; letter-spacing: inherit; font-size: var(--fs-meta); font-weight: var(--fw-semibold); color: var(--muted); }

@@ -6,6 +6,7 @@ import type { ReapplyResult } from "../core/replay";
 import { allUndone, runReceipt } from "../core/rewind-files";
 import type { Controller, RestoreFilesResult } from "./controller";
 import { planName } from "./GoBack";
+import { useScrollStop } from "./keyFocus";
 import { shownMasked } from "./numbersShown";
 import { pathName } from "@mini/kit/src/nativePath";
 
@@ -46,6 +47,8 @@ function RewindPanel({ c, cp, locked, active }: { c: Controller; cp: RunCheckpoi
   }, [c, cp.id]);
   const plan = check.status === "done" ? check.plan : undefined;
   const steps = plan?.steps ?? [];
+  const list = useRef<HTMLUListElement>(null);
+  useScrollStop(list, {}, plan);
   const checkError = check.status === "failed" ? check.message : plan?.errors.length
     ? steps.length ? "Some files could not be checked. Unchecked files will be left alone." : plan.errors.join(" ")
     : "";
@@ -80,7 +83,7 @@ function RewindPanel({ c, cp, locked, active }: { c: Controller; cp: RunCheckpoi
       </>}
       {plan && steps.length > 0 && (
         <>
-          <ul aria-label="What undoing would do">
+          <ul ref={list} aria-label="What undoing would do">
             {steps.map((st) => {
               const [label, kind] = REWIND_OP[st.op] ?? [st.op, "neutral"];
               return <li key={st.path} title={st.reason}><Pill kind={kind}>{label}</Pill><span class="p">{shownMasked(planName(st))}</span>{st.reason && <span class="muted ag-rewind-why">{st.reason}</span>}</li>;
@@ -171,7 +174,7 @@ export function receiptWords(files: readonly FileSnapshot[], n: number): { count
  * back as the receipt names it ("this note"); Review shows the plan item by item first. Things edited since are left alone.
  * Once undone, Redo changes them again (`Controller.redoCheckpointFiles`), also after a reload.
  */
-export function Rewind({ c, cp, locked, see, after }: { c: Controller; cp: RunCheckpoint; locked: boolean; /** One more link, and a line below, both gone once the changes are undone (afterChanges.tsx). */ see?: ComponentChildren; after?: ComponentChildren }) {
+export function Rewind({ c, cp, locked, listed, see, after }: { c: Controller; cp: RunCheckpoint; locked: boolean; /** What was changed is named just before it: the count is only for a screen reader. */ listed?: boolean; /** One more link, and a line below, both gone once the changes are undone (afterChanges.tsx). */ see?: ComponentChildren; after?: ComponentChildren }) {
   const [at, setAt] = useState<{ x: number; y: number; id: string; controller: Controller; key: number } | null>(null);
   const openAt = useRef<typeof at>(null);
   const openNumber = useRef(0);
@@ -282,9 +285,9 @@ export function Rewind({ c, cp, locked, see, after }: { c: Controller; cp: RunCh
     : edited ? `Put back ${doable} of ${words.counted(n)}?${leftAlone}`
       : "Undo what this reply changed?";
   return <>
-    <div class="ag-rewind-row" ref={row}>
+    <div class="ag-rewind-row" ref={row} data-listed={listed && !receipt.lines ? "" : undefined}>
       <span class="ag-receipt">
-        {what}
+        {listed && !receipt.lines ? <span class="visually-hidden">{what}</span> : what}
         {receipt.lines && <> <span class="add">+{receipt.lines.added}</span> <span class="del">−{receipt.lines.removed}</span></>}
       </span>
       {some.length > 0 && <><span class="ag-receipt-dot" aria-hidden="true">·</span><span title={shownMasked(some.join(", "))}>{some.length === 1 ? shownMasked(pathName(some[0] ?? "")) : some.length} put back</span></>}

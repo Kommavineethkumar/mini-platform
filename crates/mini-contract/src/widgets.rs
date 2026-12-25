@@ -421,6 +421,10 @@ fn good_time(v: &Value) -> bool {
 /// The latest `WidgetData.endsAt` (year 2100), as for an activity's times (CONTRACT § 3.11).
 pub const ENDS_AT_MAX: f64 = 4_102_444_800_000.0;
 
+fn good_end(v: &Value) -> bool {
+    v.as_f64().is_some_and(|n| n.fract() == 0.0 && n > 0.0 && n <= ENDS_AT_MAX)
+}
+
 /// Most buttons a widget may have for itself (`WidgetData.actions`).
 pub const ACTIONS_MAX: usize = 3;
 /// Most entries a row's "More" menu may have (`items[].more`).
@@ -471,12 +475,19 @@ fn check_acts(o: &serde_json::Map<String, Value>) -> MiniResult<()> {
                 && ["placeholder", "done"].iter().all(|k| text_or_none(a, k))
                 && a.get("input").is_none_or(|v| v.is_null() || v.is_object()) =>
         {
-            // `day`: the input field that takes a day read out of the words. It cannot be the one the words go to.
-            match a.get("day") {
-                None | Some(Value::Null) => Ok(()),
-                Some(Value::String(d)) if !d.is_empty() && a.get("field").and_then(Value::as_str) != Some(d.as_str()) => Ok(()),
-                Some(_) => Err(inv("add.day must name another field than add.field")),
+            // The input field that takes a day, a time or a length read out of the words. It cannot be the one the words go to.
+            let mut reads = 0;
+            for k in ["day", "when", "minutes"] {
+                match a.get(k) {
+                    None | Some(Value::Null) => {}
+                    Some(Value::String(d)) if !d.is_empty() && a.get("field").and_then(Value::as_str) != Some(d.as_str()) => reads += 1,
+                    Some(_) => return Err(inv(format!("add.{k} must name another field than add.field"))),
+                }
             }
+            if reads > 1 {
+                return Err(inv("add takes one of day, when and minutes"));
+            }
+            Ok(())
         }
         Some(_) => Err(inv("add needs id, label and field")),
     }
@@ -545,7 +556,7 @@ pub fn validate_data(v: &Value) -> MiniResult<()> {
         }
     }
     if let Some(t) = o.get("endsAt").filter(|t| !t.is_null()) {
-        if !t.as_f64().is_some_and(|n| n.fract() == 0.0 && n > 0.0 && n <= ENDS_AT_MAX) {
+        if !good_end(t) {
             return Err(inv("endsAt must be a time in milliseconds"));
         }
     }
@@ -577,6 +588,11 @@ pub fn validate_data(v: &Value) -> MiniResult<()> {
             if let Some(c) = io.get("clock").filter(|c| !c.is_null()) {
                 if !c.as_str().is_some_and(zone_shaped) {
                     return Err(inv(format!("{at}.clock must be a time zone such as Asia/Tokyo")));
+                }
+            }
+            for k in ["endsAt", "since"] {
+                if io.get(k).is_some_and(|t| !t.is_null() && !good_end(t)) {
+                    return Err(inv(format!("{at}.{k} must be a time in milliseconds")));
                 }
             }
             check_open(io.get("open"), &at)?;

@@ -66,7 +66,9 @@ export function followWords(follows: readonly StoredFollow[], people: readonly P
 
 type Was = Pick<Task, "column" | "assignee" | "assigneeLabel" | "due">;
 /** One change this person made to a task, saved. `was` is the task before it. */
-export type Heard = { task: Task; was: Was; sent: Pick<TaskPatch, "column" | "assignee" | "due"> } | { task: Task; comment: Comment };
+export type Heard = { task: Task; was: Was; sent: Pick<TaskPatch, "column" | "assignee" | "due"> } | { task: Task; comment: Comment }
+  /** A request made with a form (forms.ts) that the team did not take on, with the reason or "", or that is on the board again. Its asker hears of it, follower or not. */
+  | { task: Task; asker: string; no: string } | { task: Task; asker: string; back: true };
 
 /** Words that tell nobody: the Portal reads `@Name`, `@email` and `@{id}` as a mention wherever they stand. On one line, cut to `most`. */
 export function plain(text: string, most: number, people: readonly Pick<Person, "id" | "name">[] = []): string {
@@ -74,13 +76,15 @@ export function plain(text: string, most: number, people: readonly Pick<Person, 
   const line = named.replace(/@(?=\{)|(^|[^\p{L}\p{N}])@+/gu, "$1").replace(/\s+/g, " ").trim(), all = [...line];
   return all.length > most ? `${all.slice(0, most - 1).join("").trimEnd()}…` : line;
 }
-const NAME_CHARS = 60, QUOTE_CHARS = 200;
+const NAME_CHARS = 60, QUOTE_CHARS = 200, WHY_CHARS = 500;
 
 type Saved = Extract<Heard, { was: Was }>;
 const handed = ({ task, was, sent }: Saved): boolean => sent.assignee !== undefined && assigneeInValue(sent.assignee) === assigneeValue(task) && assigneeValue(task) !== assigneeValue(was);
 /** What happened, one short sentence each. Only what this person sent counts: the rest of the answer may be a teammate's. */
 export function heardWords(h: Heard, board: Pick<Board, "columns" | "reviewWorkflow">, people: readonly Pick<Person, "id" | "name">[]): string[] {
   if ("comment" in h) return [`New comment: “${plain(h.comment.body, QUOTE_CHARS, people)}”`];
+  if ("no" in h) return [`Not taken on${h.no ? `: “${plain(h.no, WHY_CHARS, people)}”` : ", with no reason given"}`];
+  if ("back" in h) return ["It is back on the board."];
   const { task, was, sent } = h, out: string[] = [];
   const column = (id: string) => plain(board.columns.find((c) => c.id === id)?.name ?? "another column", NAME_CHARS);
   if (sent.column !== undefined && task.column === sent.column && task.column !== was.column) {
@@ -101,8 +105,9 @@ export function heardWords(h: Heard, board: Pick<Board, "columns" | "reviewWorkf
 export function followersToTell(h: Heard, follows: readonly StoredFollow[], people: readonly Person[], meId: string): Person[] {
   const known = new Set("comment" in h ? told(h.comment.body, people, meId).map((p) => p.id) : []);
   // Whoever is given a task hears that from the Portal.
-  if (!("comment" in h) && handed(h)) known.add(assignedUserId(h.task) ?? "");
-  return follows.flatMap((f) => { const p = people.find((x) => x.id === f.person); return p && p.id !== meId && !known.has(p.id) ? [p] : []; });
+  if ("was" in h && handed(h)) known.add(assignedUserId(h.task) ?? "");
+  const who = new Set([..."asker" in h ? [h.asker] : [], ...follows.map((f) => f.person)]);
+  return [...who].flatMap((id) => { const p = people.find((x) => x.id === id); return p && p.id !== meId && !known.has(p.id) ? [p] : []; });
 }
 
 // ---------------------------------------------------------------- the message
@@ -116,9 +121,12 @@ export function followNotice(h: Heard, o: { board: Pick<Board, "columns" | "revi
   const people = followersToTell(h, o.follows, o.people, o.meId).filter((p) => userAddress(p.id));
   const words = people.length ? heardWords(h, o.board, o.people) : [];
   if (!words.length) return null;
-  const link = itemLink({ app: APP, key: `task:${h.task.id}`, workspace: o.scope.workspaceId, ...(o.scope.projectId ? { project: o.scope.projectId } : {}) });
+  const link = "no" in h ? "" : itemLink({ app: APP, key: `task:${h.task.id}`, workspace: o.scope.workspaceId, ...(o.scope.projectId ? { project: o.scope.projectId } : {}) });
   const names = people.flatMap((p) => { const a = userAddress(p.id); return a ? [mentionToken(a)] : []; });
-  return { people, channel: channelOf(h.task.title), body: `${words.join(" ")} Followed by ${names.join(" ")}${link ? `\n${link}` : ""}` };
+  // The inbox draws a name as "@you" or "@teammate" and leaves "@you" out where the message starts with it: one follower reads only what
+  // happened. Several share one message, so the channel says it once, and their names come last, after why they are told.
+  const said = names.length === 1 ? `${names[0]}: ${words.join(" ")}` : `${words.join(" ")}${"comment" in h || "no" in h ? "." : ""} For those who follow this task: ${names.join(" ")}`;
+  return { people, channel: channelOf(h.task.title), body: `${said}${link ? `\n${link}` : ""}` };
 }
 
 /**

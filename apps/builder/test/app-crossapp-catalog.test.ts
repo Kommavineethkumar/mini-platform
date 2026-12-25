@@ -61,10 +61,11 @@ const ASKS: { ask: string; first?: string[]; also?: string[] }[] = [
   { ask: "One page with my notes, tasks, meetings and habits", also: ["notes.list.v1", "teamboard.tasks.list.v1", "schedule.events.list.v1", "habits.today.v1"] },
   { ask: "recent commits in the repo", first: ["platform.git.log.v1"] },
   { ask: "what did the team do while I was away", first: ["platform.team.recap.v1"] },
+  { ask: "a countdown to new year", first: ["countdowns.list.v1"] },
 ];
 const UNRELATED = [
   "a tip calculator", "A tally counter", "tic tac toe", "a unit converter", "a random colour palette picker", "a word game with letters",
-  "a password generator", "a countdown to new year", "a running log with distance and pace", "water intake tracker", "a metronome", "a dice roller for a game at home",
+  "a password generator", "a running log with distance and pace", "water intake tracker", "a metronome", "a dice roller for a game at home",
 ];
 const FRONT = ["notes.list.v1", "teamboard.tasks.list.v1", "schedule.events.list.v1", "files.list.v1"];
 

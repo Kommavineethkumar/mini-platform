@@ -1,4 +1,4 @@
-/* The Automatic checks sheet (Hooks.tsx). */
+/* The Your rules sheet (Hooks.tsx, Rules.tsx). */
 .hk-sheet { display: flex; flex-direction: column; gap: var(--sp-4); min-width: 0; }
 .hk-row { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-2); }
 .hk-h { margin: 0; font-size: var(--fs-title); font-weight: 650; line-height: 1.3; }
@@ -7,3 +7,12 @@
 .hk-commands .mem-file { margin-top: var(--sp-05); max-height: 160px; overflow: auto; }
 .hk-entry { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); padding: var(--sp-15) 0; }
 .hk-waiting { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-3); }
+.yr-form, .yr-parts, .yr-edit, .yr-when { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; }
+.yr-form .ag-fold > .yr-parts { margin-top: var(--sp-2); gap: var(--sp-3); }
+.yr-when { border: 0; margin: 0; padding: 0; }
+.yr-reads { display: flex; align-items: flex-start; gap: var(--sp-2); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.yr-reads > svg { flex: none; margin-top: calc(var(--sp-1) / 2); }
+.yr-edit { padding: var(--sp-3) 0; }
+.yr-edit > .btn { align-self: flex-start; }
+.yr-at { align-items: flex-end; }
+.hk-about { margin: 0; padding-left: var(--sp-4); display: flex; flex-direction: column; gap: var(--sp-1); }

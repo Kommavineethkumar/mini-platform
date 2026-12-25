@@ -93,7 +93,7 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("a shared chore, its turns and a thank y
     await vic.says("Asha's turn");
 
     // What Mini on Asha's computer keeps of the list is enough for her morning reminder, which runs without the page.
-    const [{ readCopies }, { entryProblem, waitingFor }] = await Promise.all([import("../src/teamCopy"), import("../src/shared")]);
+    const [{ readCopies }, { entryProblem, waitingFor }] = await Promise.all([import("@mini/sdk/teamCopy"), import("../src/shared")]);
     const day = new Date().toISOString().slice(0, 10), [y, ...md] = day.split("-"), later = [Number(y) + 1, ...md].join("-");
     await until("her turn in Asha's copy", async () => {
       const [c] = await readCopies<SharedValue>({ cap: asha.mini.cap } as unknown as WorkerCtx, "chores", entryProblem, day);
@@ -150,5 +150,48 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("a shared chore, its turns and a thank y
       ["c", id("Asha")], ["p", id("Asha")], ["p", id("Ben")], ["d", id("Ben")], ["n", id("Ben")], ["o", id("Ben")]].sort());
     room.close();
     for (const p of [asha, ben, vic]) p.close();
+  } finally { vi.doUnmock("@mini/sdk"); await t.end(); }
+}, 60_000);
+
+it.skipIf(!process.env.MINI_E2E_BINARY)("a correction or an Undo never takes away what somebody else said or did", async () => {
+  const t = await team({ people: ["Asha", "Ben"], apps: [APP] });
+  try {
+    const open = async (who: string) => { const mini = await t.of(who).mini(APP); return { mini, ...(await openChores(mini)) }; };
+    const asha = await open("Asha"), ben = await open("Ben"), pages = [asha, ben];
+    const inDialog = async (name: string) => { (await until(name, () => [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].filter((b) => b.textContent?.trim().startsWith(name) && !b.disabled).at(-1))).click(); };
+    const item = async (name: string) => { (await until(name, () => [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((b) => b.textContent?.includes(name)))).click(); };
+    const fill = async (label: string, value: string) => {
+      const el = await until(label, () => [...document.querySelectorAll<HTMLInputElement>('[role="dialog"] input, [role="dialog"] textarea')].find((i) => [...(i.labels ?? [])].some((l) => l.textContent === label)));
+      el.value = value; el.dispatchEvent(new Event("input", { bubbles: true })); await new Promise((r) => setTimeout(r, 50));
+    };
+    const quiet = () => until("no dialog", () => !document.querySelector('[role="dialog"]'));
+    const add = async (p: typeof ben, name: string) => { await p.press("Add"); await fill("What needs doing", name); await inDialog("Add chore"); await quiet(); await p.says(name); };
+
+    // Both did it, Asha leaves a note for next time, and then Ben puts his own entry right.
+    await add(asha, "Take out the bins"); await ben.press("Mark Take out the bins done"); await asha.says("last done today by Ben");
+    for (const p of pages) await p.press("Take out the bins");
+    await asha.press("I did it too"); await ben.says("Asha");
+    await asha.press("Leave a note"); const words = await until("the box for the note", () => document.querySelector<HTMLTextAreaElement>('[role="dialog"] textarea'));
+    words.value = "The lid is loose"; words.dispatchEvent(new Event("input", { bubbles: true })); await inDialog("Leave note"); await ben.says("The lid is loose");
+    await ben.press("Change "); await fill("Note (optional)", "New bags"); await inDialog("Save changes"); await quiet(); await asha.says("New bags");
+    for (const p of pages) await p.says("The lid is loose");
+    // He takes his entry off and thinks better of it: the note still is for next time.
+    await ben.press("Change "); await inDialog("Remove"); await until("the bins not done", () => !asha.root.textContent?.includes("New bags")); await ben.says("Entry removed"); await ben.press("Undo"); await asha.says("New bags");
+    for (const p of pages) { await p.says("The lid is loose"); await p.press("Close"); }
+
+    // Asha does what Ben has just added: his Undo leaves it with her.
+    await add(ben, "Water the plants"); await asha.press("Mark Water the plants done"); await until("that Asha did it", () => /last done today by Asha(?! and)/.test(ben.root.textContent ?? "")); await ben.press("Undo");
+    await ben.says("Someone else has used it since, so it stays on the list."); await asha.says("Water the plants");
+
+    // Ben has no connection and says where the bins are. Meanwhile Asha says which bags: both stay, also when Ben takes his part back.
+    const edit = async (p: typeof ben, label: string, value: string) => { await p.press("More for Take out the bins"); await item("Edit"); await fill(label, value); await inDialog("Save changes"); await quiet(); };
+    await t.of("Ben").offline(); await ben.says("You are offline.");
+    await edit(ben, "Place or group", "Yard"); await edit(asha, "Notes", "Blue bags");
+    await t.of("Ben").online(); await until("Ben to be back", () => !ben.root.textContent?.includes("You are offline."));
+    const room = await asha.mini.collab.room<SharedValue>("chores", { presenceMs: 0 }), bins = () => room.entries().find((e) => e.id.startsWith("c:") && e.value.name === "Take out the bins")?.value;
+    await until("what both said", () => { const v = bins(); return v && "place" in v && v.place === "Yard" && "notes" in v && v.notes === "Blue bags"; });
+    await ben.press("Undo"); await until("Asha's part alone", () => { const v = bins(); return v && !("place" in v && v.place) && "notes" in v && v.notes === "Blue bags"; });
+    room.close();
+    for (const p of pages) p.close();
   } finally { vi.doUnmock("@mini/sdk"); await t.end(); }
 }, 60_000);

@@ -1,0 +1,8 @@
+/* The paper the pointer carries (sheet.ts). A still picture is taken of it, so nothing here moves. */
+.files .carry { position: fixed; top: -400px; left: 0; width: 148px; height: 104px; pointer-events: none; }
+.carry-sheet { position: absolute; top: 14px; left: 20px; display: flex; flex-direction: column; justify-content: space-between; width: 104px; height: 72px; padding: var(--sp-2); overflow: hidden; border-radius: var(--r-sm); background: var(--raised); box-shadow: 0 0 0 1px var(--hair2), var(--card-shadow); color: var(--ink); transform: rotate(-4deg); }
+.carry-sheet.at-1 { transform: rotate(3deg) translate(5px, 1px); }
+.carry-sheet.at-2 { transform: rotate(9deg) translate(9px, 1px); }
+.carry-ending { color: var(--muted); font-size: var(--fs-meta); font-weight: var(--fw-medium); }
+.carry-name { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; font-size: var(--fs-sm); line-height: 1.25; overflow-wrap: anywhere; }
+.carry-count { position: absolute; top: 4px; left: 8px; min-width: 20px; padding: 0 var(--sp-15); border-radius: var(--r-pill); background: var(--accent-fill); color: var(--on-accent); font-size: var(--fs-meta); font-weight: var(--fw-semibold); line-height: 20px; text-align: center; font-variant-numeric: tabular-nums; }

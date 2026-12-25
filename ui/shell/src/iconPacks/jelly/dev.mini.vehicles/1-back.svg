@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><title>Car and bike, layer 1</title>
+<defs>
+  <linearGradient id="vehicles-back" gradientUnits="userSpaceOnUse" x1="32" y1="8" x2="32" y2="58">
+    <stop offset="0" stop-color="#FF7455"/>
+    <stop offset="1" stop-color="#AF2E0F"/>
+  </linearGradient>
+</defs>
+<path d="M22 8H42A9 9 0 0 1 50.5 14L56 30V54A4 4 0 0 1 52 58H48A4 4 0 0 1 44 54V50H20V54A4 4 0 0 1 16 58H12A4 4 0 0 1 8 54V30L13.5 14A9 9 0 0 1 22 8Z" fill="url(#vehicles-back)"/>
+</svg>

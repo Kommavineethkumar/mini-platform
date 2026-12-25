@@ -1,6 +1,4 @@
 /* Tidy your tags (labs): the way in above the notes list, the Tags page in the editor's place, and the review of a change. */
-.notes .tags-way { flex: none; padding: 0 var(--sp-15) var(--sp-15); }
-.notes .todo-way + .tags-way { margin-top: calc(-1 * var(--sp-1)); }
 .notes .tags-way .rail-row { min-height: 30px; padding: 0 var(--sp-25); }
 .notes .tags-way .rail-row[aria-pressed="true"] { background: var(--c-row-sel-c, var(--sel)); color: var(--ink); font-weight: var(--fw-semibold); }
 .notes .tags-way .rail-row[aria-pressed="true"] .rail-count { color: var(--ink2); }

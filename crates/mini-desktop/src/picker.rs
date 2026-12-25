@@ -5,6 +5,9 @@
 //!
 //! The `accept` list of an `<input type=file>` (MIME types such as `image/*`, extensions such as `.txt`) is turned into
 //! a file-type filter by [`filter_for`]; the dialog always lets the person switch to "All files", as browsers do.
+//!
+//! [`pick_folder`] is the same dialog for one folder: Browse beside a folder field of the shell's own pages (`folder.pick`, ipc.rs).
+//! It opens nothing to anyone by itself; the path goes into the field, and the person saves it.
 
 use std::path::PathBuf;
 
@@ -111,6 +114,11 @@ pub fn filter_name(accept: &[String]) -> String {
     }
 }
 
+/// The folder dialog's title and the button that takes the folder.
+#[cfg_attr(target_os = "macos", allow(dead_code))]
+const FOLDER_TITLE: &str = "Choose a folder";
+const FOLDER_TAKE: &str = "Choose";
+
 /// Called once with the chosen paths (empty when the person cancelled).
 pub type Done = Box<dyn FnOnce(Vec<PathBuf>) + 'static>;
 
@@ -128,7 +136,7 @@ pub fn pick_alone(done: Done) {
         #[allow(deprecated)]
         objc2_app_kit::NSApplication::sharedApplication(mtm).activateIgnoringOtherApps(true);
     }
-    pick_in(None, true, false, &[], done);
+    pick_in(None, true, Offer::Files, &[], done);
 }
 
 #[cfg(windows)]
@@ -222,6 +230,31 @@ pub fn pick_gtk(parent: Option<&gtk::Window>, multiple: bool, filter: Option<gtk
     chooser.show();
 }
 
+/// One folder, in the desktop's own dialog, which can also make a new one.
+#[cfg(target_os = "linux")]
+pub fn pick_folder(window: &tao::window::Window, done: Done) {
+    use gtk::prelude::*;
+    use std::cell::RefCell;
+    use std::rc::Rc;
+    use tao::platform::unix::WindowExtUnix as _;
+    let parent: &gtk::Window = window.gtk_window().upcast_ref();
+    let chooser = gtk::FileChooserNative::new(Some(FOLDER_TITLE), Some(parent), gtk::FileChooserAction::SelectFolder, Some(FOLDER_TAKE), Some("Cancel"));
+    chooser.set_modal(true);
+    chooser.set_create_folders(true);
+    // GTK would open on "Recent", which holds files.
+    chooser.set_current_folder(gtk::glib::home_dir());
+    let keep: Rc<RefCell<Option<gtk::FileChooserNative>>> = Rc::new(RefCell::new(Some(chooser.clone())));
+    let done = RefCell::new(Some(done));
+    chooser.connect_response(move |c, response| {
+        let paths = if response == gtk::ResponseType::Accept { c.filename().into_iter().collect() } else { Vec::new() };
+        if let Some(d) = done.borrow_mut().take() {
+            d(paths);
+        }
+        keep.borrow_mut().take();
+    });
+    chooser.show();
+}
+
 /// The picture under the pointer at the side of the dialog, as other GTK apps show it. The desktop's own dialog (KDE) has
 /// previews of its own and ignores this one.
 #[cfg(target_os = "linux")]
@@ -249,20 +282,37 @@ fn show_previews(chooser: &gtk::FileChooserNative) {
 
 // ------------------------------------------------------------------------------------------------ macOS
 
+/// What the open panel lets the person choose.
+#[cfg(target_os = "macos")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Offer {
+    Files,
+    FilesAndFolders,
+    /// One folder, which can be made in the panel.
+    Folder,
+}
+
+#[cfg(target_os = "macos")]
+fn ns_window_of(window: &tao::window::Window) -> Option<objc2::rc::Retained<objc2_app_kit::NSWindow>> {
+    use tao::platform::macos::WindowExtMacOS as _;
+    let ns = window.ns_window() as *mut objc2_app_kit::NSWindow;
+    // SAFETY: tao's window pointer is a live NSWindow for as long as the tao window is, and we are on the main thread.
+    unsafe { objc2::rc::Retained::retain(ns) }
+}
+
 #[cfg(target_os = "macos")]
 pub fn pick(window: &tao::window::Window, multiple: bool, accept: &[String], done: Done) {
-    use objc2::rc::Retained;
-    use objc2_app_kit::NSWindow;
-    use tao::platform::macos::WindowExtMacOS as _;
-    let ns = window.ns_window() as *mut NSWindow;
-    // SAFETY: tao's window pointer is a live NSWindow for as long as the tao window is, and we are on the main thread.
-    let ns: Option<Retained<NSWindow>> = unsafe { Retained::retain(ns) };
-    pick_in(ns, multiple, false, accept, done)
+    pick_in(ns_window_of(window), multiple, Offer::Files, accept, done)
+}
+
+#[cfg(target_os = "macos")]
+pub fn pick_folder(window: &tao::window::Window, done: Done) {
+    pick_in(ns_window_of(window), false, Offer::Folder, &[], done)
 }
 
 /// The open panel as a sheet on `ns` (or free-standing when there is no window). `done` gets no paths when the person cancels.
 #[cfg(target_os = "macos")]
-pub fn pick_in(ns: Option<objc2::rc::Retained<objc2_app_kit::NSWindow>>, multiple: bool, directories: bool, accept: &[String], done: Done) {
+pub fn pick_in(ns: Option<objc2::rc::Retained<objc2_app_kit::NSWindow>>, multiple: bool, offer: Offer, accept: &[String], done: Done) {
     use block2::RcBlock;
     use objc2::rc::Retained;
     use objc2_app_kit::{NSModalResponse, NSModalResponseOK, NSOpenPanel};
@@ -279,8 +329,12 @@ pub fn pick_in(ns: Option<objc2::rc::Retained<objc2_app_kit::NSWindow>>, multipl
         tracing::warn!("macOS gave no file chooser (NSOpenPanel openPanel returned nil twice), so the pick is cancelled");
         return done(Vec::new());
     };
-    panel.setCanChooseFiles(true);
-    panel.setCanChooseDirectories(directories);
+    panel.setCanChooseFiles(offer != Offer::Folder);
+    panel.setCanChooseDirectories(offer != Offer::Files);
+    if offer == Offer::Folder {
+        panel.setCanCreateDirectories(true);
+        panel.setPrompt(Some(&NSString::from_str(FOLDER_TAKE)));
+    }
     panel.setAllowsMultipleSelection(multiple);
     let f = filter_for(accept);
     if !f.extensions.is_empty() {
@@ -323,33 +377,44 @@ fn panel_or_retry<T>(mut make: impl FnMut() -> Option<T>) -> Option<T> {
 #[cfg(windows)]
 pub fn pick(window: &tao::window::Window, multiple: bool, accept: &[String], done: Done) {
     use tao::platform::windows::WindowExtWindows as _;
-    done(show_dialog(window.hwnd(), multiple, accept).unwrap_or_default());
+    done(show_dialog(window.hwnd(), multiple, false, accept).unwrap_or_default());
+}
+
+#[cfg(windows)]
+pub fn pick_folder(window: &tao::window::Window, done: Done) {
+    use tao::platform::windows::WindowExtWindows as _;
+    done(show_dialog(window.hwnd(), false, true, &[]).unwrap_or_default());
 }
 
 /// The same dialog over a window known only by its handle (the WebView2 controller's parent), for the built-in engine's file chooser.
 #[cfg(windows)]
 pub fn pick_hwnd(hwnd: isize, multiple: bool, accept: &[String], done: Done) {
-    done(show_dialog(hwnd, multiple, accept).unwrap_or_default());
+    done(show_dialog(hwnd, multiple, false, accept).unwrap_or_default());
 }
 
-/// The Windows common item dialog (`IFileOpenDialog`), modal to `hwnd`. Blocks until the person closes it.
+/// The Windows common item dialog (`IFileOpenDialog`), for files or for one `folder`, modal to `hwnd`. Blocks until the person closes it.
 #[cfg(windows)]
-fn show_dialog(hwnd: isize, multiple: bool, accept: &[String]) -> windows::core::Result<Vec<PathBuf>> {
+fn show_dialog(hwnd: isize, multiple: bool, folder: bool, accept: &[String]) -> windows::core::Result<Vec<PathBuf>> {
     use windows::core::{HSTRING, PCWSTR};
     use windows::Win32::Foundation::HWND;
     use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CoTaskMemFree, CLSCTX_ALL, COINIT_APARTMENTTHREADED};
     use windows::Win32::UI::Shell::Common::COMDLG_FILTERSPEC;
-    use windows::Win32::UI::Shell::{FileOpenDialog, IFileOpenDialog, FOS_ALLOWMULTISELECT, FOS_FILEMUSTEXIST, FOS_FORCEFILESYSTEM, SIGDN_FILESYSPATH};
+    use windows::Win32::UI::Shell::{FileOpenDialog, IFileOpenDialog, FOS_ALLOWMULTISELECT, FOS_FILEMUSTEXIST, FOS_FORCEFILESYSTEM, FOS_PICKFOLDERS, SIGDN_FILESYSPATH};
     // SAFETY: COM calls on the UI thread; every pointer handed over lives until the call returns.
     unsafe {
         let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
         let dlg: IFileOpenDialog = CoCreateInstance(&FileOpenDialog, None, CLSCTX_ALL)?;
         let mut opts = dlg.GetOptions()?;
-        opts |= FOS_FORCEFILESYSTEM | FOS_FILEMUSTEXIST;
+        opts |= FOS_FORCEFILESYSTEM | if folder { FOS_PICKFOLDERS } else { FOS_FILEMUSTEXIST };
         if multiple {
             opts |= FOS_ALLOWMULTISELECT;
         }
         dlg.SetOptions(opts)?;
+        if folder {
+            let (title, take) = (HSTRING::from(FOLDER_TITLE), HSTRING::from(FOLDER_TAKE));
+            dlg.SetTitle(PCWSTR(title.as_ptr()))?;
+            dlg.SetOkButtonLabel(PCWSTR(take.as_ptr()))?;
+        }
         let f = filter_for(accept);
         let patterns = f.extensions.iter().map(|e| format!("*.{e}")).collect::<Vec<_>>().join(";");
         let (allowed, allowed_pat, all, all_pat) = (HSTRING::from("Allowed files"), HSTRING::from(patterns), HSTRING::from("All files"), HSTRING::from("*.*"));

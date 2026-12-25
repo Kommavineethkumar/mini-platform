@@ -100,6 +100,8 @@ try {
     await page.waitForSelector(`[data-setting="lab-${id}"] [role=switch][aria-checked="${on}"]:not([disabled])`);
     await settle(400);
   };
+  /** Show what changed since the last visit left Labs: its switch is on the Browser's Watched pages, the same setting as before. */
+  const setLookAgain = async (on) => { await api("PUT", `/api/v1/apps/${BROWSER}/settings`, { labsLookAgain: on }); await settle(800); };
   /** Reload, then say what the lab's switch reads. */
   const reloaded = async (id) => {
     await page.reload(); await boot(); await openLabs();
@@ -134,8 +136,6 @@ try {
       assert.equal(await labSwitch(id).isDisabled(), false, `${id} can be switched`);
       assert.equal(await labSwitch(id).getAttribute("aria-checked"), String(on), `${id} default`);
     }
-    assert.equal(await labSwitch("lookagain").count(), 1, "one switch for lookagain");
-    assert.equal(await labSwitch("lookagain").isDisabled(), false, "lookagain can be switched (the Browser is installed)");
     await labSwitch("pointlive").scrollIntoViewIfNeeded();
     await snap(page, "labs-pr106-page");
   });
@@ -300,7 +300,7 @@ try {
   // ---------------------------------------------------------------- lookagain: change counts in the address bar
   if (wants("lookagain")) {
     await check("lookagain on: a page Mini saw change wears \"2 changes since …\" in the address bar's suggestions", async () => {
-      await setLab("lookagain", true);
+      await setLookAgain(true);
       await openApp("Browser");
       await goTo(`${SITE}/ledger`);
       await goTo(`${SITE}/plain`);
@@ -348,9 +348,9 @@ try {
       await goTo(`${SITE}/ledger`);
       await goTo(`${SITE}/plain`);
       await typeAddress("tide");
-      assert.equal(await bandNotes.count(), 1, "a new unseen change wears a count while the lab is on");
+      assert.equal(await bandNotes.count(), 1, "a new unseen change wears a count while it is on");
       await page.keyboard.press("Escape");
-      await setLab("lookagain", false);
+      await setLookAgain(false);
       await openApp("Browser");
       await typeAddress("tide");
       assert.ok(await page.locator(".bb-sug [role=option]").count() >= 1, "the suggestions are open");
@@ -358,7 +358,8 @@ try {
       assert.match(await page.locator(".bb-foot").textContent() ?? "", /(↵|Enter) go/);
       await snap(page, "labs-pr106-lookagain-off");
       await page.keyboard.press("Escape");
-      assert.equal(await reloaded("lookagain"), false, "switch off after reload");
+      await page.reload(); await boot();
+      assert.equal((await appSettings(BROWSER)).labsLookAgain, false, "switch off after reload");
       await openApp("Browser");
       await typeAddress("tide");
       assert.equal(await bandNotes.count(), 0, "still no count after a reload");

@@ -10,7 +10,7 @@ function apply(t: string, origin: string, px: number, py: number) {
   const bx = Number(tr[1]), by = Number(tr[2]);
   const [ox, oy] = origin.split(" ").map((s) => parseFloat(s)) as [number, number];
   const m = t.match(/matrix\(([^)]+)\)/);
-  const [a, b, c, d, e, f] = m ? m[1]!.split(",").map(Number) as [number, number, number, number, number, number] : [1, 0, 0, 1, 0, 0];
+  const [a, b, c, d, e, f] = m ? m[1].split(",").map(Number) as [number, number, number, number, number, number] : [1, 0, 0, 1, 0, 0];
   // O + translate + M(p - O)
   const qx = px - ox, qy = py - oy;
   return { x: ox + bx + a * qx + c * qy + e, y: oy + by + b * qx + d * qy + f };

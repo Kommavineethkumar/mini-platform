@@ -2,7 +2,7 @@
 // who picked what, what came of it, a decision's line, and which open questions to look for. What a question, a pick and a count are
 // is sdk/types/itemQuestion.ts, which agents' tools read too. `itemQuestions.ts` feeds these.
 import type { Message } from "@mini/types";
-import { isOpenAsk, parseQuestion, questionText, tallyOf, winnerOf, type Question, type Slot, type Tally } from "@mini/types/itemQuestion";
+import { OPEN_MS, isOpenAsk, parseQuestion, questionText, tallyOf, winnerOf, type Question, type Slot, type Tally } from "@mini/types/itemQuestion";
 import { SHARED_TITLE_MAX } from "@mini/types/sharedItem";
 import { previewText } from "@mini/sdk/conversations";
 import { untilChoices } from "./inboxSnoozeLogic";
@@ -38,6 +38,12 @@ export function resultWords(q: Question, t: Tally): string {
 /** When a question can close by itself: the times the inbox puts a row off to, each once. */
 export const closeChoices = (now: number): { id: string; label: string; until: number }[] =>
   untilChoices(now).filter((c, i, all) => all.findIndex((x) => x.until === c.until) === i).map((c) => ({ id: c.id, label: c.at ? `${c.words}, ${c.at}` : c.words, until: c.until }));
+/** The same for a question already asked, as what a press does: "Close tomorrow, 9:00 AM". Only what is within the 30 days of a question; none when those are over. */
+export const endChoices = (m: Pick<Message, "at">, now: number): { id: string; label: string; until?: number }[] => {
+  const last = m.at + OPEN_MS;
+  if (now >= last) return [];
+  return [...closeChoices(now).filter((c) => c.until < last).map((c) => ({ ...c, label: `Close ${c.label.charAt(0).toLowerCase()}${c.label.slice(1)}`.replace(/^Close weekend/, "Close at the weekend") })), { id: "self", label: "Close it myself" }];
+};
 /** "Closes tomorrow at 9:00 AM.", with the time written as beside a comment. */
 export function closesWords(until: number, now: number): string {
   const day = snoozeLabel(until, now).replace(clock(until), "").trim().replace(/^To/, "to");

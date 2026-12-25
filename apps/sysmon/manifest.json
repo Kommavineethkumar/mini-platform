@@ -106,7 +106,7 @@
   ],
   "settings": [
     { "key": "refresh", "type": "enum", "title": "Refresh every", "description": "How often the open view looks again. This controls open views; widgets refresh separately.", "options": ["2 seconds", "5 seconds", "10 seconds"], "default": "2 seconds" },
-    { "key": "labsPond", "type": "boolean", "title": "Labs: See what is heavy in Mini", "description": "Diagnostics opens on a pond: each part of Mini is a creature whose size is its memory and whose ripples are its processor use; a part using more than Mini expects sinks and glows warm, and a plain sentence says what it is using and why. List shows the same as text, and Numbers is the usual page. It only reads. Off by default; also in Settings › Labs.", "default": false }
+    { "key": "labsPond", "type": "boolean", "title": "Labs: See what is heavy in Mini", "description": "Diagnostics opens on a pond: each part of Mini is a creature whose size is its memory and whose ripples are its processor use; a part using more than Mini expects sinks and glows warm, and a plain sentence says what it is using and why. List shows the same as text, and Numbers is the usual page. It only reads. Off by default; also in Settings › Advanced › Labs.", "default": false }
   ],
   "roles": ["desktop", "server"],
   "minHost": "0.1.0"

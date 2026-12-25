@@ -1,7 +1,7 @@
 import { useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
 import { MenuItem } from "@mini/kit";
-import { copyText } from "./clipboard";
+import { copyText } from "@mini/kit/src/copyText";
 import { openTerminalIn, showInFiles, type Neighbours } from "./handOff";
 import { basename, dirname } from "./paths";
 

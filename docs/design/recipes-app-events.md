@@ -13,8 +13,9 @@ events of the everyday apps, how Recipes learns of them, how often a routine may
 | `spending.limit.passed` | you pass your limit for the month, once a month | Recipes looks (`spending.month.v1`) | the month |
 | `trips.trip.soon` | a trip is a week away | Recipes looks (`trips.list.v1`) | its name, first and last day |
 | `trips.trip.ended` | the day after a trip | Recipes looks (`trips.list.v1`) | its name, first and last day |
+| `recipes.record.changed` | something changes in an app the person made | Recipes looks, every 5 minutes ([recipes-made-apps.md](recipes-made-apps.md)) | any field of the record |
 
-Never an amount, a note or an address. A bill that a recipe, an agent or a task added is not told: only what the person did counts.
+Never an amount, a note or an address from the first six. A bill that a recipe, an agent or a task added is not told: only what the person did counts.
 
 **The look** (`src/appLooks.ts`, `src/lookHost.ts`). A day comes by itself, so there is no moment at which an app could tell. One
 host entry for the workspace, `when:apps`, asks those apps once an hour, there only while a routine that is on needs it. The ones

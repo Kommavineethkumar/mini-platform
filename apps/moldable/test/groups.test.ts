@@ -23,7 +23,7 @@ describe("groups", () => {
       ["paid", "true", "5", "83%", "121", "30.25"],
       ["paid", "false", "1", "17%", "20", "20"],
     ]);
-    expect(g.rows[0]!.value).toEqual([ORDERS[1], ORDERS[4]]);
+    expect(g.rows[0].value).toEqual([ORDERS[1], ORDERS[4]]);
   });
 
   it("puts the column with the fewest kinds first", () => {

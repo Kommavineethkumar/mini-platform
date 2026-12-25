@@ -1,6 +1,6 @@
 // Tidy a folder: every folder and every file is shown before anything moves, and any of them can be left out.
 import type { ComponentChildren } from "preact";
-import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useEffect, useId, useMemo, useRef, useState } from "preact/hooks";
 import { Banner, Button, Checkbox, EmptyPanel, Icon, IconButton, Segmented, Sheet, Spinner, useMakesRoom } from "@mini/kit";
 import { api, explain } from "../api";
 import { fileIcon } from "../core";
@@ -57,6 +57,7 @@ export function TidySheet({ folder, last, onBack, onTidy, onClose }: {
   const [out, setOut] = useState<ReadonlySet<string>>(new Set());
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
   const [naming, setNaming] = useState<string>();
+  const wrongId = useId();
   const [refused, setRefused] = useState("");
   /** Why this folder's files are left alone, and the tidy that can be taken back. */
   const [alone, setAlone] = useState<string>();
@@ -146,7 +147,7 @@ export function TidySheet({ folder, last, onBack, onTidy, onClose }: {
         <Checkbox checked={taking} disabled={!can.length} onChange={() => leave(can.map((file) => file.path), taking)} label={<span class="sr-only">Move files into {title}</span>} />
         <Icon name="folder" size={14} />
         {naming === group.id
-          ? <input class="inp tidy-name" aria-label="Folder name" aria-invalid={!!group.problem} value={group.name} ref={(el) => { if (el && el.ownerDocument.activeElement !== el && !el.dataset.met) { el.dataset.met = "1"; el.focus(); el.select(); } }}
+          ? <input class="inp tidy-name" aria-label="Folder name" aria-invalid={!!group.problem} aria-describedby={group.problem ? wrongId : undefined} value={group.name} ref={(el) => { if (el && el.ownerDocument.activeElement !== el && !el.dataset.met) { el.dataset.met = "1"; el.focus(); el.select(); } }}
               onInput={(e) => rename(group.id, e.currentTarget.value)} onBlur={() => { if (!group.problem) setNaming(undefined); }}
               onKeyDown={(e) => {
                 if (e.isComposing || (e.key !== "Enter" && e.key !== "Escape")) return;
@@ -158,7 +159,7 @@ export function TidySheet({ folder, last, onBack, onTidy, onClose }: {
         <span class="toolbar-grow" />
         <span class="tidy-count">{group.exists && !group.problem && <span class="tidy-exists">Existing folder</span>}{group.problem || group.moving === group.files.length ? plural(group.files.length, "file") : `${group.moving} of ${plural(group.files.length, "file")}`}</span>
       </div>
-      {group.problem && <p class="tidy-wrong" role="alert"><Icon name="warn" size={12} /> {group.problem}</p>}
+      {group.problem && <p id={naming === group.id ? wrongId : undefined} class="tidy-wrong" role="alert"><Icon name="warn" size={12} /> {group.problem}</p>}
       <Files all={all}>{shown.map((file) => <li key={file.path} class={file.clash || file.out ? "left" : undefined}>
         <Checkbox checked={!file.out && !file.clash} disabled={!!file.clash} onChange={(take) => leave([file.path], !take)}
           label={<span class="tidy-file"><Icon name={fileIcon({ kind: "file", name: file.name })} size={14} /><span class="tidy-file-name" title={file.name}>{file.name}</span>{file.clash && <span class="tidy-clash">{file.clash}</span>}</span>} />
@@ -176,9 +177,11 @@ export function TidySheet({ folder, last, onBack, onTidy, onClose }: {
     {loose.length > 0 && <div ref={ways} class="tidy-way"><Segmented kind="choice" label="How to group the files" items={WAYS} value={way} onChange={(next) => { setWay(next); setNaming(undefined); }} /></div>}
     {failed && <Banner tone="danger" role="alert" action={<Button size="sm" onClick={() => setAttempt((n) => n + 1)}>Retry</Button>}>{failed}</Banner>}
     {refused && <Banner tone="danger" role="alert" dismissLabel="Dismiss message" onDismiss={() => setRefused("")}>{refused}</Banner>}
+    {/* Another way to group drew other folders, or none, and nothing said so. */}
+    <span class="sr-only" role="status">{!entries ? "" : groups.length ? `${plural(groups.length, "folder")}. ${say}` : alone ? "This folder stays as it is" : loose.length && !settled ? NO_GROUPS[way][0] : ""}</span>
     {!entries && !failed && <p class="tidy-wait" role="status"><Spinner /> Reading {here}…</p>}
     {entries && <>
-      {groups.length > 0 && <p class="tidy-say" role="status">{say}</p>}
+      {groups.length > 0 && <p class="tidy-say">{say}</p>}
       {alone ? <EmptyPanel size="compact" icon="folder" title="This folder stays as it is" body={alone} />
         : !loose.length ? <EmptyPanel size="compact" icon="folder" title={bare ? "This folder is empty" : "No loose files here"} body={bare ? "There is nothing to tidy." : "Everything here stays where it is."} />
         : !groups.length && <EmptyPanel size="compact" icon="folder" title={settled ? "These files are in the right folder" : NO_GROUPS[way][0]} body={settled ? OTHER_WAY[way] : NO_GROUPS[way][1]} />}

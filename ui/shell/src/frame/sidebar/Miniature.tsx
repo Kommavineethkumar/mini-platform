@@ -4,11 +4,11 @@
 // the room list) is a picture only and hidden from assistive tech. Nothing real is drawn in a cell: no screenshots, so
 // nothing private shows in the sidebar.
 import { useRef, useState } from "preact/hooks";
-import { AppIcon } from "@mini/kit";
+import { AppIcon, Icon } from "@mini/kit";
 import { api } from "../../api/client";
 import { announce } from "../../state/announce";
 import { CORE, DETENTS, columns, weights as colWeights } from "../../state/layout";
-import { pageTitle } from "../../state/pages";
+import { pageIcon, pageTitle } from "../../state/pages";
 import { cellsOf, type Cell, type PaneKey, type Room } from "../../state/rooms";
 import { beginRoomResize, endRoomResize, focusRoomPane, resizeRoomPanes, toggleZoom } from "../../state/roomsStore";
 import { appName } from "../../state/sidebar";
@@ -17,6 +17,8 @@ import { appById, layout, maxPanes, sidebarWidth, tabletMode, winW } from "../..
 import { endDrag, placeExternal, sbDrag } from "./dnd";
 
 const paneName = (c: Pick<Cell, "appId" | "viewId">) => (c.appId === CORE ? pageTitle(c.viewId) : appName(c.appId));
+/** A page of Mini has no app icon of its own: its mark is the page's, as in the pane's own bar. */
+const PaneMark = ({ x, size }: { x: Pick<Cell, "appId" | "viewId">; size: number }) => (x.appId === CORE ? <Icon name={pageIcon(x.viewId.split("/")[0] ?? "")} size={size} /> : <AppIcon src={api.iconUrl(x.appId)} size={size} fallback="box" />);
 const installed = (appId: string) => { const a = appById.value.get(appId); return appId === CORE || (!!a && a.enabled !== false); };
 /** Drawn weights are floored so a 25% pane still shows in the small miniature; the real layout is not changed. */
 const FLOOR = 0.18;
@@ -73,7 +75,7 @@ export function Miniature({ room, size, loose, focusKey, ring }: MiniatureProps)
     const style = isDock ? { gridColumn: c.dock?.span === "all" ? "1 / -1" : "1", gridRow: 2 } : { gridColumn: withGrips ? k * 2 + 1 : k + 1, gridRow: 1 };
     const attrs = { "data-key": `cell:${room.id}:${x.key}`, "data-hidden": hidden ? "" : undefined, "data-missing": missing ? "" : undefined, "data-dock": isDock ? "" : undefined, "data-kin": kin ? "" : undefined, style };
     if (!big) {
-      return <span class="rm-cell" {...attrs}><AppIcon src={api.iconUrl(x.appId)} size={10} fallback="box" /></span>;
+      return <span class="rm-cell" {...attrs}><PaneMark x={x} size={10} /></span>;
     }
     const focused = (focusKey ?? null) === x.key;
     return (
@@ -84,8 +86,8 @@ export function Miniature({ room, size, loose, focusKey, ring }: MiniatureProps)
           const to = ev.key === "Home" ? 0 : ev.key === "End" ? order.length - 1 : ev.key === "ArrowRight" ? (at + 1) % order.length : ev.key === "ArrowLeft" ? (at + order.length - 1) % order.length : -1;
           if (to >= 0) {
             ev.preventDefault();
-            setActive(order[to]!.value);
-            boxRef.current?.querySelector<HTMLElement>(`[data-key="cell:${room.id}:${order[to]!.value}"]`)?.focus();
+            setActive(order[to].value);
+            boxRef.current?.querySelector<HTMLElement>(`[data-key="cell:${room.id}:${order[to].value}"]`)?.focus();
           } else if (ev.key === "z" || ev.key === "Z") { ev.preventDefault(); if (!loose) toggleZoom(x.key); }
         }}
         onZoom={() => { if (!loose) toggleZoom(x.key); }} />
@@ -137,7 +139,7 @@ function CellButton({ x, attrs, label, focused, tab, missing, zoomed, onKey, onZ
       onDragOver={(ev: DragEvent) => { if (!sbDrag.value) return; ev.preventDefault(); if (ev.dataTransfer) ev.dataTransfer.dropEffect = "move"; const z = zone(ev); if (z !== over) setOver(z); }}
       onDragLeave={(ev: DragEvent) => { if (!(ev.relatedTarget instanceof Node && ev.currentTarget instanceof Node && ev.currentTarget.contains(ev.relatedTarget))) setOver(null); }}
       onDrop={drop}>
-      <span class="hd"><AppIcon src={api.iconUrl(x.appId)} size={12} fallback="box" /><span class="t">{x.title ?? paneName(x)}</span></span>
+      <span class="hd"><PaneMark x={x} size={12} /><span class="t">{x.title ?? paneName(x)}</span></span>
       <span class="hero" aria-hidden="true" />
       <span class="ln" aria-hidden="true" /><span class="ln short" aria-hidden="true" />
     </button>

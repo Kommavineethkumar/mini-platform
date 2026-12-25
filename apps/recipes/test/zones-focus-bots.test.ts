@@ -53,7 +53,7 @@ describe("time zones", () => {
   });
   it("a routine created with a timeZone registers a date-exact host entry", async () => {
     const { ctx, sched } = fakeCtx();
-    const out: any = await worker["recipes.routine.create.v1"]({ conversationId: "c", prompt: "p", daily: "09:00", timeZone: LA } as any, ctx);
+    const out: any = await worker["recipes.routine.create.v1"]({ conversationId: "c", prompt: "p", daily: "09:00", timeZone: LA } as never, ctx);
     expect(out.routine.schedule.timeZone).toBe(LA);
     const e = sched.get(out.routine.id);
     expect(e.cron).toMatch(/^0 9 \d+ \d+ \*$/);
@@ -96,7 +96,7 @@ describe("bot triggers: core", () => {
   });
 });
 
-const botInvoke = (log: any[], reply: any = { triggered: true, runId: "br1" }) => (a: string, i: any) => {
+const botInvoke = (log: unknown[], reply: unknown = { triggered: true, runId: "br1" }) => (a: string, i: unknown) => {
   if (a === BOT_TRIGGER) { log.push(i); if (reply instanceof Error) throw reply; return reply; }
   return {};
 };
@@ -105,8 +105,8 @@ describe("bot triggers: routines", () => {
   it("fires the routine's Bot after a run with the routine key", async () => {
     const calls: any[] = [];
     const { ctx } = fakeCtx({ actions: [{ id: BOT_TRIGGER, appId: "dev.mini.agent", sideEffect: "local" }], invoke: botInvoke(calls) });
-    const c: any = await worker["recipes.routine.create.v1"]({ conversationId: "c", prompt: "p", every: 30, botTrigger: { botId: "bot1", botTitle: "B" } } as any, ctx);
-    const rec: any = await Promise.resolve(worker["recipes.routine.fire.v1"]({ routineId: c.routine.id }, ctx)).catch((e: any) => e);
+    const c: any = await worker["recipes.routine.create.v1"]({ conversationId: "c", prompt: "p", every: 30, botTrigger: { botId: "bot1", botTitle: "B" } } as never, ctx);
+    const rec: unknown = await Promise.resolve(worker["recipes.routine.fire.v1"]({ routineId: c.routine.id }, ctx)).catch((e: unknown) => e);
     expect(calls.length).toBe(1);
     expect(calls[0].botId).toBe("bot1");
     expect(calls[0].event).toBe("recipes.routine.fired");
@@ -115,15 +115,15 @@ describe("bot triggers: routines", () => {
   });
   it("rejects a bad botTrigger on create", async () => {
     const { ctx } = fakeCtx();
-    await expect(worker["recipes.routine.create.v1"]({ conversationId: "c", prompt: "p", every: 30, botTrigger: {} } as any, ctx)).rejects.toThrow(/botTrigger: pick a Bot/);
+    await expect(worker["recipes.routine.create.v1"]({ conversationId: "c", prompt: "p", every: 30, botTrigger: {} } as never, ctx)).rejects.toThrow(/botTrigger: pick a Bot/);
   });
 });
 
 describe("Focus-aware routines", () => {
   const setup = async (focus: (a: string) => unknown, extra: Record<string, unknown> = {}) => {
-    const asks: any[] = [];
+    const asks: unknown[] = [];
     const f = fakeCtx({ invoke: (a, i) => { if (a === "agent.ask.v1") { asks.push(i); return { text: "done" }; } return focus(a); } });
-    const c: any = await worker["recipes.routine.create.v1"]({ conversationId: "c", prompt: "p", daily: "08:00", respectFocus: true, ...extra } as any, f.ctx);
+    const c: any = await worker["recipes.routine.create.v1"]({ conversationId: "c", prompt: "p", daily: "08:00", respectFocus: true, ...extra } as never, f.ctx);
     return { ...f, asks, id: c.routine.id as string };
   };
   afterEach(() => { vi.useRealTimers(); });

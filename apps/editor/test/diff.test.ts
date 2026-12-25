@@ -6,7 +6,7 @@ const numbered = (n: number) => Array.from({ length: n }, (_, i) => `line ${i + 
 describe("changedParts", () => {
   const parts = (before: string, after: string) => {
     const rows = diffLines(before, after);
-    return [...changedParts(rows)].map(([i, [s, e]]) => { const r = rows[i]!; return `${r.kind} ${r.text.slice(s, e)}`; });
+    return [...changedParts(rows)].map(([i, [s, e]]) => { const r = rows[i]; return `${r.kind} ${r.text.slice(s, e)}`; });
   };
   it("marks whole words that changed in a changed line, on both sides", () => {
     expect(parts("const total = 12;", "const total = 1200;")).toEqual(["del 12", "add 1200"]);

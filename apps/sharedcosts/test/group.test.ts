@@ -5,7 +5,7 @@ import { addDays } from "../src/days";
 import { balancesOf, type Cost, effectsOf, type Entry, find, type Group, nameProblem, NO_SUMS, readEntry, readGroup, readMonth, settleDay, splitNames, type Split, sumsOf, worthOf } from "../src/group";
 import { plainMoney } from "../src/money";
 import { settle } from "../src/split";
-import { beyondWords, budgetWords, costSentence, forWords, otherWords, type Say, settleWords, wentOver } from "../src/words";
+import { beyondWords, budgetWords, costSentence, forWords, foundWords, otherWords, type Say, settleWords, wentOver } from "../src/words";
 
 const TODAY = "2026-12-20";
 const say: Say = (n, code) => plainMoney(n, code);
@@ -39,7 +39,7 @@ describe("a cost from what was typed", () => {
     expect(Object.values(parts(c)).sort()).toEqual([3333, 3333, 3334]);
   });
   it.each<[CostFields, string]>([
-    [{ amount: "" }, "amount: Type the amount as a number, like 12.50."],
+    [{ amount: "" }, "amount: Type the amount as a number, like 600."],
     [{ amount: undefined }, "amount: Type the amount."],
     [{ amount: 0 }, "amount: Type an amount above 0."],
     [{ what: "  " }, "what: Write what it was for, like dinner."],
@@ -269,6 +269,8 @@ describe("names", () => {
   it("are read from one line", () => {
     expect(splitNames(" Ana,  Ben and Carla;Dan & ana,, ")).toEqual(["Ana", "Ben", "Carla", "Dan"]);
     expect(splitNames("Sandy, Andrew")).toEqual(["Sandy", "Andrew"]);
+    expect(splitNames("ana & émile, van der Berg, ana")).toEqual(["Ana", "Émile", "van der Berg"]);
+    expect(splitNames("dj4, ben@example.com, अना")).toEqual(["dj4", "ben@example.com", "अना"]);
   });
   it("cannot be empty, too long, mine or taken", () => {
     expect(nameProblem("", [])).toBe("Type a name.");
@@ -307,5 +309,18 @@ describe("a budget", () => {
   it("is read only when it is an amount", () => {
     expect(readGroup({ ...G, budget: 500 })).toMatchObject({ budget: 500 });
     for (const budget of [0, -5, 1.5, "500", null]) expect(readGroup({ ...G, budget })).toEqual(readGroup(G));
+  });
+});
+
+describe("what a search comes to", () => {
+  const say: Say = (n, code) => `${n / 100} ${code}`, cost = (value: number, mine: number) => ({ kind: "cost", value, mine }), payment = { kind: "payment", value: 5000, mine: 0 };
+  it("adds the costs up with my share, and never a payment", () => {
+    expect(foundWords([cost(6000, 2000), cost(2400, 800)], "INR", say, true)).toBe("2 costs found, 84 INR in all. Your share is 28 INR.");
+    expect(foundWords([cost(6000, 2000), payment], "INR", say, true)).toBe("1 cost found, 60 INR in all, and 1 payment. Your share is 20 INR.");
+    expect(foundWords([payment, payment], "INR", say, true)).toBe("2 payments found.");
+  });
+  it("says no share to who is not in the group, and nothing where nothing was found", () => {
+    expect(foundWords([cost(6000, 0)], "INR", say, false)).toBe("1 cost found, 60 INR in all.");
+    expect(foundWords([], "INR", say, true)).toBe("");
   });
 });

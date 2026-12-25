@@ -1,15 +1,16 @@
 // The Dishes tab. In a team workspace there are two cookbooks: the person's own, and one that everyone there adds dishes to. One's
 // own dishes stay on this device until they are shared, and a shared one is a copy: one's own keeps its notes and its tags.
-import { Avatar, BusyButton, Button, Checkbox, Dialog, EmptyPanel, ErrorNote, Field, ListRow, Skeleton, useAutoChunk, useListMotion, Waiting } from "@mini/kit";
+import { Avatar, BusyButton, Button, Checkbox, Dialog, EmptyPanel, ErrorNote, SearchField, ListRow, Skeleton, useAutoChunk, useListMotion, Waiting } from "@mini/kit";
 import type { ComponentChildren } from "preact";
 import { useMemo, useRef, useState } from "preact/hooks";
 import { aboutRow } from "./answers";
 import { type Desk, words } from "./api";
 import { type DishRow, findDishes } from "./dish";
+import { type Look, useShownBefore } from "./look";
 import { useScrolledOn } from "./motion";
 import { Dots, More, type MoreItem, Words } from "./parts";
 import type { Side } from "./PlanDialog";
-import { moveRows } from "./rowStops";
+import { moveRows } from "@mini/kit/src/rowStops";
 import { counted } from "./sentences";
 import { SideSwitch } from "./SideSwitch";
 import type { TeamRow } from "./teamDishes";
@@ -37,9 +38,11 @@ export function Wished({ row }: { row: TeamRow }) {
 
 const notice = (s: TeamDishes): string => (s.offline ? "You are offline. What you change is sent when you are back." : s.dishes && !s.mayWrite ? "You can look at these dishes but not change them." : "");
 
-export function DishesTab({ yours, shared, rows, side, onSide, own, acts, onShare }: {
+export function DishesTab({ yours, shared, rows, side, onSide, own, acts, onShare, look }: {
   /** The person's own dishes, drawn. */
   yours: ComponentChildren; shared?: TeamDishes; rows: readonly TeamRow[]; side: Side; onSide: (s: Side) => void; own: number; acts: TeamActs; onShare: () => void;
+  /** The shared list as it was left (look.ts). */
+  look?: Look;
 }) {
   const onShared = !!shared && side === "shared", ready = onShared && !!shared.dishes;
   // Mini draws who else has it open around the shared dishes. Nothing of one's own has a name for anyone else.
@@ -54,17 +57,18 @@ export function DishesTab({ yours, shared, rows, side, onSide, own, acts, onShar
           : <Waiting class="waiting" aria-busy="true"><Skeleton width="40%" height={24} /><Skeleton height={44} radius={8} /><Skeleton height={44} radius={8} /></Waiting>)
         : <>
           {note && <p class="muted" role="status">{note}</p>}
-          {rows.length > 0 ? <TeamList rows={rows} mayWrite={shared.mayWrite} acts={acts} onShare={own > 0 ? onShare : undefined} />
-            : <EmptyPanel size="compact" icon="users" title="A cookbook for all of you" body={!shared.mayWrite ? "Nothing is in it yet." : own ? `Share the dishes you cook. Everyone in ${shared.place} can cook them, plan them and say which they would like.` : "Add a dish under Yours first. Then you can share it here."}
-              {...(shared.mayWrite && own ? { action: { label: "Share your dishes", onClick: onShare } } : {})} />}
+          {rows.length > 0 ? <TeamList look={look} rows={rows} mayWrite={shared.mayWrite} acts={acts} onShare={own > 0 ? onShare : undefined} />
+            : <EmptyPanel size="compact" icon="users" title="A cookbook for all of you" body={!shared.mayWrite ? "Nothing is in it yet." : own ? `Share the dishes you cook. Everyone in ${shared.place} can cook them, plan them and say which they would like.` : "Add a dish of your own first. Then you can share it here."}
+              {...(shared.mayWrite ? { action: own ? { label: "Share your dishes", onClick: onShare } : { label: "Go to your dishes", onClick: () => onSide("yours") } } : {})} />}
         </>}
     </>
   );
 }
 
-function TeamList({ rows, mayWrite, acts, onShare }: { rows: readonly TeamRow[]; mayWrite: boolean; acts: TeamActs; onShare?: () => void }) {
-  const [query, setQuery] = useState(""), list = useRef<HTMLUListElement>(null), search = useRef<HTMLDivElement>(null);
-  const found = useMemo(() => findDishes(rows, query) as TeamRow[], [rows, query]), chunk = useAutoChunk(found.length, { resetKey: query });
+function TeamList({ rows, mayWrite, acts, onShare, look }: { look?: Look; rows: readonly TeamRow[]; mayWrite: boolean; acts: TeamActs; onShare?: () => void }) {
+  const [query, setQuery] = useState(look?.query ?? ""), list = useRef<HTMLUListElement>(null), search = useRef<HTMLDivElement>(null);
+  const found = useMemo(() => findDishes(rows, query) as TeamRow[], [rows, query]), chunk = useAutoChunk(found.length, { resetKey: query, minShown: useShownBefore(look, query) });
+  if (look) Object.assign(look, { query, shown: chunk.shown });
   useListMotion(list, found.slice(0, chunk.shown).map((d) => d.id), { view: query ? "found" : "", still: useScrolledOn(found.length, chunk.shown) });
   return (
     <>
@@ -72,7 +76,7 @@ function TeamList({ rows, mayWrite, acts, onShare }: { rows: readonly TeamRow[];
         <h1>{query.trim() ? `${counted(found.length, "dish", "dishes")} found` : counted(rows.length, "dish", "dishes")}</h1>
         {mayWrite && onShare && <Button kind="primary" icon="share" onClick={onShare}>Share your dishes</Button>}
       </header>
-      {(rows.length >= SEARCH_FROM || query) && <div class="finders" ref={search}><Field icon="search" type="search" ariaLabel="Search by name or ingredient" placeholder="Search by name or ingredient" value={query} onInput={setQuery} /></div>}
+      {(rows.length >= SEARCH_FROM || query) && <div class="finders" ref={search}><SearchField label="Search by name or ingredient" value={query} onInput={setQuery} /></div>}
       {/* Nothing found is said by the panel below. */}
       <p class="sr-only" role="status">{query.trim() && found.length > 0 ? `${counted(found.length, "dish", "dishes")} found` : ""}</p>
       {found.length === 0 && <EmptyPanel size="compact" announce title="No dish has all of these" secondary={{ label: "Show all dishes", onClick: () => { setQuery(""); search.current?.querySelector("input")?.focus(); } }} />}
@@ -80,7 +84,7 @@ function TeamList({ rows, mayWrite, acts, onShare }: { rows: readonly TeamRow[];
       <ul ref={list} class="rows" role="list" aria-label="Shared dishes" onKeyDown={moveRows}>
         {found.slice(0, chunk.shown).map((d) => (
           <li key={d.id} data-flip-key={d.id}>
-            <ListRow size="lg" title={<Words>{d.name}</Words>} tip={d.name} sub={<><Dots text={`${aboutRow(d)} · From ${d.from}`} /><Wished row={d} /></>} data-dish={d.id} data-col="open" onClick={() => acts.open(d)}
+            <ListRow size="lg" wrap title={<Words>{d.name}</Words>} tip={d.name} sub={<><Dots text={[aboutRow(d), `From ${d.from}`, d.lately].filter(Boolean).join(" · ")} /><Wished row={d} /></>} data-dish={d.id} data-col="open" onClick={() => acts.open(d)}
               actions={<>
                 {mayWrite && !d.planned && <span data-col="wish"><WishButton row={d} acts={acts} /></span>}
                 <span data-col="menu"><More label={`More for ${d.name}`} items={[...(acts.plan && mayWrite ? [{ label: "Plan for a day", icon: "cal" as const, onSelect: () => acts.plan?.(d) }] : []), ...teamMenu(d, acts, mayWrite)]} /></span>
@@ -116,9 +120,9 @@ export function ShareDishesDialog({ dishes, one, shared, rows, desk, onDone, onC
     <Dialog title={again ? `Share your newest ${one.name}` : one ? `Share ${one.name}` : "Share your dishes"} width={440} typed={[...chosen].sort()} onClose={onClose}
       footer={<><Button onClick={onClose}>Cancel</Button><BusyButton kind="primary" busy={busy} busyLabel="Sharing…" disabled={!shared.live} onClick={() => void go()}>{one || !chosen.size ? "Share" : `Share ${counted(chosen.size, "dish", "dishes")}`}</BusyButton></>}>
       <div class="fields">
-        <p>{`Everyone in ${shared.place} sees ${one ? "this dish as it is now, with its" : "the dishes you choose as they are now, with their"} ingredients and steps.${again ? " It takes the place of the one you shared before." : ""}`}</p>
+        <p data-tells>{`Everyone in ${shared.place} sees ${one ? "this dish as it is now, with its" : "the dishes you choose as they are now, with their"} ingredients and steps.${again ? " It takes the place of the one you shared before." : ""}`}</p>
         <p class="muted">Your notes and tags stay with you.</p>
-        {!one && dishes.length >= SEARCH_FROM && <Field icon="search" type="search" ariaLabel="Search your dishes" placeholder="Search your dishes" value={query} onInput={setQuery} />}
+        {!one && dishes.length >= SEARCH_FROM && <SearchField label="Search your dishes" value={query} onInput={setQuery} />}
         {!one && (
           // biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none
           <ul class="ticks options" role="list" aria-label="Your dishes">

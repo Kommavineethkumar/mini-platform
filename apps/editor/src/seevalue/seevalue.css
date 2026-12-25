@@ -1,0 +1,16 @@
+/* See a value when it runs (Labs, seevalue/): the note at the end of a line, the count in the status bar, the last values. */
+.ed .ed-value { display: inline-flex; align-items: baseline; gap: var(--sp-15); max-width: min(72ch, 70%); margin-left: var(--sp-3); padding: 0 var(--sp-15); border-radius: var(--r-sm); background: var(--fill2); color: var(--ink); font-size: var(--fs-sm); line-height: 1.45; vertical-align: baseline; white-space: nowrap; cursor: pointer; user-select: none; }
+.ed .ed-value.quiet { background: none; color: var(--muted); }
+.ed .ed-value:hover { box-shadow: inset 0 0 0 var(--bw) var(--hair2); }
+.ed .ed-value .v { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-family: var(--mono); }
+.ed .ed-value .w { flex: none; color: var(--muted); font-family: var(--sans, inherit); }
+.ed .ed-values { display: inline-flex; align-items: center; gap: var(--sp-1); border: 0; padding: 0; background: none; color: inherit; font: inherit; white-space: nowrap; cursor: pointer; }
+.ed .ed-values:hover { color: var(--ink); text-decoration: underline; }
+.ed .ed-values:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; border-radius: var(--r-xs); }
+.ed-values-row { display: inline-block; max-width: 62%; vertical-align: bottom; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ed-values-head { padding: var(--sp-15) var(--sp-2) var(--sp-05); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-body); color: var(--ink); }
+.ed-values-note { margin: 0; padding: var(--sp-05) var(--sp-2) var(--sp-1); font-size: var(--fs-meta); line-height: var(--lh); color: var(--muted); }
+.ed-values-list { max-height: calc(220px * var(--text-scale)); margin: 0; padding: 0 var(--sp-2) var(--sp-1); overflow: auto; list-style: none; }
+.ed-values-list li { padding: var(--sp-05) 0; border-top: var(--bw) solid var(--hair); color: var(--ink); font-size: var(--fs-sm); line-height: var(--lh); overflow-wrap: anywhere; }
+.ed-values-list li:first-child { border-top: 0; }
+@container (max-width: 42em) { .ed .status:has(.ed-values) > .sb.lines { display: none; } }

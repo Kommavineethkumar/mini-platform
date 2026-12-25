@@ -32,6 +32,9 @@ body { background: transparent; }
 .vi[data-soft] .vi-text { color: rgba(242, 243, 247, .88); font-weight: var(--fw-regular); }
 .vi[data-face="error"] .vi-text { color: #ffb4b0; }
 .vi[data-face="error"] .vi-text, .vi[data-face="error"] .vi-st-words { white-space: normal; }
+/* An error takes two lines in the bar, three smaller ones in a narrow window: more were centred over its edges, so the first one was cut. */
+.vi[data-face="error"] .vi-text { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; line-height: var(--lh-tight); }
+@media (max-width: 900px) { .vi[data-face="error"] .vi-text { -webkit-line-clamp: 3; line-clamp: 3; font-size: var(--fs-sm); } }
 .vi-bar-btns { position: absolute; right: calc(50px + var(--safe-r)); top: 0; height: 48px; display: flex; align-items: center; gap: 6px; }
 .w { display: inline-block; white-space: pre; animation: vi-word 220ms cubic-bezier(.2, .8, .2, 1) both; animation-delay: calc(var(--i, 0) * 14ms); }
 @keyframes vi-word { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
@@ -119,6 +122,7 @@ button.pill:hover { background: var(--c-row-hov-c, var(--hover)); }
 @keyframes d-rec { 50% { opacity: .4; } }
 .d-line { position: absolute; left: 14px; right: 14px; bottom: 2px; height: 1.5px; background: var(--hair2); border-radius: 1px; overflow: hidden; pointer-events: none; }
 .d-line i { display: block; height: 100%; background: var(--ink2); transition: width 240ms cubic-bezier(.2, .8, .2, 1); }
+.row-bar i { display: block; height: 100%; background: var(--ink2); transition: width 240ms cubic-bezier(.2, .8, .2, 1); }
 .d-line.ind i { width: 30%; animation: d-ind 1.4s ease-in-out infinite; }
 @keyframes d-ind { from { transform: translateX(-100%); } to { transform: translateX(340%); } }
 /* Press and hold opens the shell's island controls (model/hold.ts): a long press selects nothing and opens no system menu. */
@@ -132,6 +136,10 @@ button.pill:hover { background: var(--c-row-hov-c, var(--hover)); }
 /* An urgent pill has its own ring, which already ends it: no second line beside the curve. */
 .pill[data-urgent] + .vbtn::before { display: none; }
 .vbtn:hover { background: var(--c-row-hov-c, var(--hover)); color: var(--ink); }
+/* Under a finger the pill is as tall as the band's own controls there (44 px; the shell keeps that slot and centres it). */
+:root[data-pointer="coarse"] .pill-wrap { height: var(--hit); border-radius: var(--c-card-r, 999px); } /* style-ok: the pill radius, which a look hook takes only as a length */
+:root[data-pointer="coarse"] .pill { height: calc(var(--hit) - 2px); border-radius: var(--c-row-r, 999px); } /* style-ok: the pill radius, which a look hook takes only as a length */
+:root[data-pointer="coarse"] .vbtn { height: calc(var(--hit) - 2px); border-radius: 0 var(--r-pill) var(--r-pill) 0; }
 /* Under Liquid Glass the pill is one of the band's glass capsules (data-glass, Dock.tsx): as tall as they are, with
    their hairline edge in the theme's ink (solid under Increase Contrast), no surface or shadow of its own (the glass
    draws both), and its resting words in the full ink at the title's weight, as the shell writes its own pill. */
@@ -182,8 +190,7 @@ button.pill:hover { background: var(--c-row-hov-c, var(--hover)); }
 .row-sub { font-size: var(--fs-sm); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .row-end { flex: none; font-size: var(--fs-sm); color: var(--ink2, var(--ink)); font-variant-numeric: tabular-nums; }
 .row[data-ended] .row-end { color: var(--muted); }
-.row-bar { flex-basis: 100%; height: 2px; margin: 0 8px 4px 34px; border-radius: 1px; background: var(--hair2); overflow: hidden; }
-.row-bar i { display: block; height: 100%; background: var(--ink2); transition: width 240ms cubic-bezier(.2, .8, .2, 1); }
+.row-bar { flex-basis: 100%; height: 2px; margin: 0 8px 4px 30px; border-radius: 1px; background: var(--hair2); overflow: hidden; }
 .act { min-height: 24px; padding: 0 10px; border: 0; border-radius: var(--c-btn-r, var(--r-sm)); background: var(--fill2); box-shadow: var(--c-btn-sh, none); color: var(--ink); font: inherit; font-size: var(--fs-sm); font-weight: var(--fw-medium); cursor: pointer; }
 .act:hover { background: var(--sel-strong); }
 .act:disabled { opacity: var(--op-disabled); pointer-events: none; }
@@ -203,8 +210,12 @@ button.pill:hover { background: var(--c-row-hov-c, var(--hover)); }
 .dock .row:hover .act-more:disabled, .dock .row:focus-within .act-more:disabled { opacity: var(--op-disabled); }
 .row-rest { flex-shrink: 0; display: block; width: 100%; border: 0; background: transparent; padding: 6px 10px 6px 34px; text-align: left; font: inherit; font-size: var(--fs-sm); color: var(--muted); border-radius: var(--c-row-r, var(--r-md)); cursor: pointer; } /* style-ok: the left padding lines the text up with the row titles past their icon */
 .row-rest:hover { background: var(--c-row-hov-c, var(--hover)); color: var(--ink); }
-.row-body { flex-basis: 100%; padding: 0 8px 4px 34px; font-size: var(--fs-sm); color: var(--muted); overflow-wrap: anywhere; }
-.row-kv { flex-basis: 100%; display: flex; justify-content: space-between; gap: 12px; padding: 0 8px 2px 34px; font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+/* Under a progress line the buttons start a row of their own: they line up with the words above them, as the details do. */
+.row-bar + .act { margin-inline-start: 30px; }
+:root[data-pointer="coarse"] .dock .row :is(.act, .x, .row-more), :root[data-pointer="coarse"] .row-rest { min-height: var(--hit); }
+:root[data-pointer="coarse"] .dock .row :is(.x, .row-more) { width: var(--hit); }
+.row-body { flex-basis: 100%; padding: 0 8px 4px 30px; font-size: var(--fs-sm); color: var(--muted); overflow-wrap: anywhere; }
+.row-kv { flex-basis: 100%; display: flex; justify-content: space-between; gap: 12px; padding: 0 8px 2px 30px; font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
 .row-kv span { min-width: 0; overflow-wrap: anywhere; }
 .row-kv span:first-child { color: var(--muted); }
 .row-kv span:last-child { text-align: end; }
@@ -226,7 +237,7 @@ button.pill:hover { background: var(--c-row-hov-c, var(--hover)); }
 .ih .note strong { color: var(--ink); font-weight: var(--fw-semibold); }
 .ih .off { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--sp-15); max-width: 280px; }
 .ih .keys { margin: 0; font-size: var(--fs-sm); line-height: var(--lh-loose); color: var(--muted); }
-.ih kbd { display: inline-block; min-width: 18px; padding: 1px var(--sp-15); border-radius: var(--r-xs); font: var(--fw-medium) var(--fs-meta)/var(--lh) var(--font, system-ui, sans-serif); text-align: center; color: var(--ink); background: var(--raised); box-shadow: 0 0 0 1px var(--hair), 0 1px 0 var(--hair); }
+.ih kbd { display: inline-block; margin-inline: 1px; min-width: 18px; padding: 1px var(--sp-15); border-radius: var(--r-xs); font: var(--fw-medium) var(--fs-meta)/var(--lh) var(--font, system-ui, sans-serif); text-align: center; color: var(--ink); background: var(--raised); box-shadow: 0 0 0 1px var(--hair), 0 1px 0 var(--hair); }
 .ih .none { display: none; }
 .ih .note.warn { background: var(--warn-wash); box-shadow: none; color: var(--warn-ink); }
 

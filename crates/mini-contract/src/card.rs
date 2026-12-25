@@ -85,6 +85,8 @@ pub struct Offer {
 pub enum CardFlag {
     Injection,
     Stained,
+    /// The call would show others something private the task read (`ApprovalCard::private`): only Allow once and Don't allow.
+    Private,
     OutsideOrg,
     Public,
     Sudo,
@@ -211,6 +213,9 @@ pub struct ApprovalCard {
     /// The line under the cells for a flag that needs words (a stained call: "Has text from … that would be sent to …").
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub note: Option<String>,
+    /// The line for the flag `private`: which fact, from which app, and who would see it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub private: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub via: Option<String>,
     pub routed_to: String,
@@ -278,6 +283,44 @@ pub struct ActionCardHint {
     /// Extra declared input keys for Where, with the same roles as `url` and `path`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub where_from: Vec<String>,
+}
+
+// ---------------------------------------------------------------- private facts (docs/design/agent-private-facts.md)
+
+/// The most facts a private note names; the rest are counted in `more`.
+pub const MAX_PRIVATE_FACTS: usize = 3;
+
+/// One fact the task read: its words, and where they were read ("your Schedule").
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PrivateFact {
+    pub text: String,
+    pub from: String,
+}
+
+/// What a call would show to others that only the person sees now. Kept on the request as `detail.private`.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PrivateNote {
+    pub facts: Vec<PrivateFact>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub more: Option<u32>,
+    /// Who would see it, to start a sentence: "Everyone in Launch".
+    pub seen_by: String,
+}
+
+impl PrivateNote {
+    pub fn parse(v: &Value) -> Result<PrivateNote, String> {
+        let n: PrivateNote = serde_json::from_value(v.clone()).map_err(|_| "private must be { facts: [{ text, from }], more?, seenBy }".to_string())?;
+        let fits = |s: &str, max: usize| !s.trim().is_empty() && s.chars().count() <= max && !s.chars().any(char::is_control);
+        if n.facts.is_empty() || n.facts.len() > MAX_PRIVATE_FACTS || n.facts.iter().any(|f| !fits(&f.text, 80) || !fits(&f.from, 60)) {
+            return Err(format!("private.facts must name 1 to {MAX_PRIVATE_FACTS} facts, each one short line"));
+        }
+        if !fits(&n.seen_by, 100) {
+            return Err("private.seenBy must be one short line".into());
+        }
+        Ok(n)
+    }
 }
 
 // ---------------------------------------------------------------- stain (TRUST-HOST.md Part 2)
@@ -511,6 +554,25 @@ impl RuleConstraints {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn a_private_note_names_one_to_three_short_facts_and_who_would_see_them() {
+        let fact = json!({ "text": "Dentist, Dr Rao", "from": "your Schedule" });
+        let ok = PrivateNote::parse(&json!({ "facts": [fact], "more": 2, "seenBy": "Everyone in Launch" })).unwrap();
+        assert_eq!((ok.facts[0].text.as_str(), ok.more, ok.seen_by.as_str()), ("Dentist, Dr Rao", Some(2), "Everyone in Launch"));
+        for bad in [
+            json!({ "facts": [], "seenBy": "x" }),
+            json!({ "facts": [fact, fact, fact, fact], "seenBy": "x" }),
+            json!({ "facts": [fact] }),
+            json!({ "facts": [fact], "seenBy": " " }),
+            json!({ "facts": [{ "text": "two\nlines", "from": "Notes" }], "seenBy": "x" }),
+            json!({ "facts": [{ "text": "a".repeat(81), "from": "Notes" }], "seenBy": "x" }),
+            json!({ "facts": [fact], "seenBy": "x", "extra": 1 }),
+            json!("Dentist"),
+        ] {
+            assert!(PrivateNote::parse(&bad).is_err(), "{bad}");
+        }
+    }
 
     #[test]
     fn a_stain_takes_one_to_eight_lower_case_hosts_and_nothing_else() {

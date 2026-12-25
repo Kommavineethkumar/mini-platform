@@ -1,0 +1,48 @@
+/* To-dos in your code (Labs, todos/): the tint on the word, what stands at the end of its line, the list, and the line that asks. */
+.ed .cm-todo { border-radius: var(--r-2xs); background: color-mix(in srgb, var(--warn) 16%, transparent); }
+.ed :is(.cm-todo-make, .cm-todo-task) {
+  position: sticky; right: 0; /* on a line longer than the pane it stays in sight */
+  display: inline-flex; align-items: center; gap: var(--sp-1); margin: 0 0 0 var(--sp-2); padding: 0 var(--sp-15); border: 0; border-radius: var(--r-xs);
+  background: var(--ground-solid); color: var(--muted); font: var(--fw-medium) var(--fs-meta)/1.5 var(--sans); vertical-align: baseline; cursor: pointer; user-select: none;
+}
+.ed .cm-todo-make { visibility: hidden; /* it keeps its place, so nothing moves when it shows */ box-shadow: inset 0 0 0 var(--bw) var(--hair2); }
+.ed .cm-activeLine > .cm-todo-make { visibility: visible; }
+.ed .cm-todo-make:hover { color: var(--ink); box-shadow: inset 0 0 0 var(--bw) var(--muted); }
+.ed .cm-todo-task { background: none; }
+.ed .cm-todo-task:hover { color: var(--ink); text-decoration: underline; }
+.ed .cm-todo-task .tk-dot { width: 7px; height: 7px; }
+
+.ed .td .qo-in input { min-width: 0; }
+.ed .td .qo-in > :not(input) { flex: none; }
+.ed .td .td-row { display: flex; align-items: center; gap: var(--sp-2); min-height: calc(28px * var(--text-scale)); box-sizing: border-box; padding: 0 var(--sp-25); border-radius: var(--c-row-r, var(--r-sm)); font-size: var(--fs-sm); color: var(--ink); cursor: pointer; }
+.ed .td .td-row[aria-selected="true"] { background: var(--c-row-sel-c, var(--sel)); }
+.ed .td :is(.td-tick, .td-held) { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 20px; align-self: stretch; }
+.ed .td .td-w { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ed .td :is(.td-s, .td-l, .td-when) { flex: none; color: var(--muted); font-size: var(--fs-meta); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ed .td .td-s { flex: 0 1 auto; max-width: 30%; overflow: hidden; text-overflow: ellipsis; }
+.ed .td .td-l { max-width: 34%; overflow: hidden; text-overflow: ellipsis; }
+.ed .td .td-when { min-width: 16ch; text-align: right; opacity: 0; }
+.ed .td .td-when[data-in] { opacity: 1; }
+.ed .td .td-acts { margin-left: auto; display: inline-flex; gap: var(--sp-15); }
+.ed .td .td-where { flex: 1 0 100%; text-align: right; }
+.ed.compact .td .td-when { min-width: 0; }
+
+/* At the top: what Mini says itself, as "Saved", is at the bottom. */
+.ed .td-gone { position: absolute; right: 14px; top: 10px; z-index: 16; /* style-ok: over the text and its selection bar, under a list */ display: flex; align-items: center; gap: var(--sp-2); width: max-content; max-width: min(600px, calc(100% - 28px)); box-sizing: border-box; padding: var(--sp-1) var(--sp-15) var(--sp-1) var(--sp-3); border-radius: var(--r-md); background: linear-gradient(var(--raised), var(--raised)), var(--ground-solid); box-shadow: var(--pop-shadow); color: var(--ink); font-size: var(--fs-sm); }
+.ed .td-gone p { min-width: 0; margin: 0; overflow-wrap: anywhere; }
+.ed .td-gone p[role="alert"] { color: var(--danger-ink); }
+.ed .td-gone .td-more { color: var(--muted); }
+.ed .td-gone .mini-btn { flex: none; }
+
+/* A to-do that became a task: its dot fills from a ring. */
+@keyframes td-fill {
+  from { background: transparent; box-shadow: inset 0 0 0 1.5px var(--peer); /* style-ok: the ring */ }
+  60% { background: transparent; box-shadow: inset 0 0 0 2.5px var(--peer); /* style-ok: the ring */ }
+  to { background: var(--peer); box-shadow: inset 0 0 0 4px var(--peer); /* style-ok: the ring, closed */ }
+}
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-motion="reduced"]) .ed .fresh > .tk-dot { animation: td-fill 180ms var(--ease); /* style-ok: as long as a ring takes to close */ }
+  :root:not([data-motion="reduced"]) .ed .td .td-when { transition: opacity var(--dur-fast) var(--ease); }
+}
+@media (pointer: coarse) { .ed .td .td-row { min-height: var(--hit-sm); } .ed .td .td-tick { width: var(--hit-sm); } }
+@media (forced-colors: active) { .ed .cm-todo { outline: 1px solid CanvasText; } .ed .td .td-row[aria-selected="true"] { outline: 1px solid Highlight; } .ed .td-gone { border: 1px solid CanvasText; } }

@@ -1,8 +1,10 @@
 /* Read later (ReadLater.tsx) and its few rows on the new tab page (StartLater.tsx). Tokens only. */
 .rl-page { container: read-later / inline-size; }
+/* The copy of a row that leaves is placed in the list. The line that says what was done then slides the list, which must not become a new measure for it. */
+.rl-page .hist-rows { position: relative; }
 .rl-tools { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-2); }
+.rl-tools:empty { display: none; }
 .rl-tools .lff { flex: 1 1 12rem; max-width: 320px; }
-.rl-order { width: 150px; margin-inline-start: auto; }
 .rl-said { display: flex; align-items: center; gap: var(--sp-15); }
 .rl-said:empty { display: none; }
 .rl-more { display: flex; justify-content: center; }
@@ -21,7 +23,6 @@
   .rl-row .row-acts { opacity: 1; } /* there is no room to leave empty for a button that hides */
   .rl-row .rl-trash { display: none; } /* Remove is in the row's More menu too */
   .rl-tools .lff { max-width: none; }
-  .rl-order { margin-inline-start: 0; }
 }
 /* How far a started page was read: a short line before the words "3 min left". */
 .rl-prog { display: inline-block; width: 36px; height: 3px; margin-inline-end: var(--sp-15); border-radius: var(--r-pill); background: var(--fill2); overflow: hidden; vertical-align: middle; }

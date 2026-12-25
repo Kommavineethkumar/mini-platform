@@ -6,6 +6,7 @@ import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { lossesBetween } from "../core/app/keeps";
 import { applyFields, fieldsAsk, fieldsChanged, fieldsModelAsk, readFields, type TableRows, takenIn } from "../core/fieldsEdit";
 import { type FieldRow, rowProblem } from "../core/fieldRows";
+import { examplesIn, examplesOf, workExample } from "../core/workExample";
 import { FieldRows } from "./FieldRows";
 import { LossNote } from "./LossNote";
 import "./FieldsPanel.css";
@@ -29,7 +30,7 @@ export interface StageFields {
 const WAIT_MS = 250;
 const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
-export function FieldsPanel({ fields, table, nudge, show, dirty, onKeep, onClose }: {
+export function FieldsPanel({ fields, table, nudge, show, dirty, onKeep, onClose, sample }: {
   fields: StageFields;
   /** The list to start with. */
   table?: string;
@@ -41,6 +42,8 @@ export function FieldsPanel({ fields, table, nudge, show, dirty, onKeep, onClose
   dirty: (is: boolean) => void;
   onKeep: (html: string, ask: string) => void;
   onClose: () => void;
+  /** The records in the preview, as its storage has them: a worked-out field is tried on one. */
+  sample?: Record<string, unknown>;
 }) {
   const { html } = fields;
   const was = useMemo(() => readFields(html), [html]);
@@ -69,6 +72,7 @@ export function FieldsPanel({ fields, table, nudge, show, dirty, onKeep, onClose
   useEffect(() => { root.current?.focus({ preventScroll: true }); }, []);
 
   const now = tables.find((t) => t.name === at) ?? tables[0];
+  const records = useMemo(() => (now ? [...examplesOf(sample, now.name), ...examplesIn(html, now.name)] : []), [sample, html, now?.name]);
   if (!was || !now) return null;
   const old = from.find((t) => t.name === now.name);
   const put = (rows: readonly FieldRow[]) => setTables(tables.map((t) => {
@@ -104,7 +108,7 @@ export function FieldsPanel({ fields, table, nudge, show, dirty, onKeep, onClose
         {tables.length > 1 && (tables.length <= 3
           ? <Segmented label="List" value={now.name} onChange={setAt} items={tables.map((t) => ({ value: t.name, label: capital(t.many) }))} />
           : <select class="inp" aria-label="List" value={now.name} onChange={(e) => setAt(e.currentTarget.value)}>{tables.map((t) => <option key={t.name} value={t.name} selected={t === now}>{capital(t.many)}</option>)}</select>)}
-        <FieldRows key={now.name} rows={now.rows} onChange={put} label={`What is kept of each ${now.one}`} strict={tried} note={note}
+        <FieldRows key={now.name} rows={now.rows} onChange={put} label={`What is kept of each ${now.one}`} strict={tried} note={note} worked={(r) => workExample(r, now.rows, records)}
           removeWord={(r) => (old?.rows.some((x) => x.id === r.id) ? "Hide" : "Remove")} max={30 - now.hidden.length} />
         {now.hidden.length > 0 && (
           <div class="bd-fields-hidden">

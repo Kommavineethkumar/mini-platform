@@ -129,7 +129,7 @@ describe("Capture on the phone", () => {
 
   it("with the lab off on your computer nothing is sent, and the tab says how to turn it on", async () => {
     await show({ d: null, online: true });
-    expect(q(".sl-note")?.textContent).toContain("Settings › Labs");
+    expect(q(".sl-note")?.textContent).toContain("Settings › Advanced › Labs");
     await type("buy milk");
     expect(q(".sl-chip.unsure")).toBeNull(); // no Rooms known: it lands in what is open
     await press(q(".sl-send"));

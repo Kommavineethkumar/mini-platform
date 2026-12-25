@@ -34,6 +34,14 @@ which a closed command does not have, and need Linux 6.12. Because nobody is ask
 of `KEPT`, by name or through a link, and a folder that turns into a link before the command starts is refused. Use them for
 building an app in its own folder; everything else goes through the operations above. One piece of code for both is still to do.
 
+## Programs that stay running
+
+An outside tool source that runs a program (an MCP server, `mcp_client.rs`) can be held by the same walls for as long as it lives
+(`sandbox/held.rs`, `hold`): online, with its own folder (`<profile>/mcp/<name>`) as the place it works in. It may also change the
+files and folders its command names (`mcp_setup.rs`, `opens`), and read where its program lies. The question before it starts names
+those places. It ends with Mini. It cannot reach a database or another server on this computer on ports other than 80, 443 and 53.
+One without `sandbox: true` runs as it always did, and the question says that it can open anything the person can.
+
 ## How each system does it
 
 | System | How | Tried |
@@ -55,7 +63,7 @@ Linux needs 5.13 or later for closed commands and 6.7 or later for online ones.
 * **Hard links.** A file in the folder that is also linked elsewhere (pnpm's store) is the same file in both places.
 * **Using up memory or disk.** There is a time limit, an output limit and a limit on the number of processes, no others.
 * **A flaw in the system's kernel.**
-* **Anything that is not one of these commands:** Terminal, coding agents such as Claude Code, hooks, a worktree's setup script.
+* **Anything that is not one of these commands:** Terminal, coding agents such as Claude Code, an MCP server that is not kept to its folder, hooks, a worktree's setup script.
 * **In strict mode** a command also sees the list of running programs and their command lines. There, `chmod` and changes of
   owner or times by name fail, and it has no network at all, so a test that starts a server needs a wider reach.
 * **On macOS** a program that moved to a session of its own is not stopped with the command. It stays held in.

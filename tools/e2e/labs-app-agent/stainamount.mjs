@@ -37,12 +37,11 @@ export default async function stainAmount(t) {
       if (!said) trace(`${cue}: no cue among ${JSON.stringify(users.map((u) => u.text.slice(0, 90)))}`);
       if ([...(said?.text.matchAll(/\b(AMOUNT[A-Z]+) /g) ?? [])].at(-1)?.[1] !== cue) return undefined;
       const turn = ctx.messages.slice(said.i + 1).filter((m) => m.role !== "user");
-      const note = users.findLast((u) => u.text.includes("Additional tool namespaces"))?.text ?? "";
       const called = turn.flatMap((m) => (m.tool_calls ?? []).map((c) => c.function?.name));
       const answered = turn.filter((m) => m.role === "tool").length;
       if (answered < called.length) return undefined;
       if (!ctx.tools.has(READ) || !ctx.tools.has(SEND)) {
-        const spaces = [...(/Additional tool namespaces: ([^\n]*)\./.exec(note)?.[1] ?? "").matchAll(/([\w.:-]+) \(\d+\)/g)].map((m) => m[1]).filter((n) => /mcp|harbourdesk|postbox/.test(n));
+        const spaces = ["mcp.harbourdesk", "mcp.postbox"];
         trace(`${cue}: loading ${spaces.join(", ") || "nothing"}`);
         if (called.includes("activate_tools") || !spaces.length || !ctx.tools.has("activate_tools")) return { text: `${cue} NO DESK TOOLS` };
         return { tool: ["activate_tools", { namespaces: spaces }] };

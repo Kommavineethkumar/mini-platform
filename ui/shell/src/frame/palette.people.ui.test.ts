@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { apps, contexts, eventTaps, layout, paletteOpen, toasts } from "../state/store";
+import { protection } from "../state/lock";
 import { usageInfo } from "../state/usage";
 import { dispatchPalettePayload, paletteSession } from "../state/desktopBridge";
 import { __resetPeopleHereForTests, wirePeopleHere } from "../state/peopleHere";
@@ -27,7 +28,7 @@ vi.mock("../api/client", async (orig) => {
   const m = await orig<typeof import("../api/client")>();
   return { ...m, api: { ...m.api, actions: async () => listed, coreSettings: async () => ({}), saveCoreSettings: async () => ({}), usage: async () => ({ enabled: true, apps: [] }), usageRecord: async () => ({}), iconUrl: () => "",
     portal: async (_a: string, method: string, path: string) => { portal.push(`${method} ${path}`); return path.includes("conversations") ? { conversations: [{ id: "dm1", kind: "dm", members: ["user:me", "user:sam"], lastAt: Date.now() - 60_000, mine: [{ address: "user:me", unread: 1 }], last: { from: "user:sam", body: "Budget looks fine" } }] } : {}; },
-    invoke: async (r: { action: string; input: Record<string, unknown> }) => { calls.push(r); return { status: "ok", invocation: "i", output: answers[r.action]?.(r.input) ?? {} }; } } };
+    invoke: async (r: { action: string; input: Record<string, unknown> }) => { calls.push(r); return { status: "ok", invocation: "i", output: (await answers[r.action]?.(r.input)) ?? {} }; } } };
 });
 vi.mock("../state/desktopBridge", async (orig) => ({ ...(await orig<typeof import("../state/desktopBridge")>()), dispatchPalettePayload: vi.fn(), closeFloatingPalette: vi.fn() }));
 vi.mock("../state/coreRooms", async (orig) => ({ ...(await orig<typeof import("../state/coreRooms")>()), beatCoreRoom: async () => undefined }));
@@ -86,6 +87,13 @@ describe("a name", () => {
   it("starts a message to someone you have none with", async () => {
     await open("message bea"); expect(selected()).toBe("Message Bea Cole"); await key("Enter");
     expect(layout.value.items[0]?.params).toEqual({ section: "messages", to: "Bea Cole" });
+  });
+  it("offers a guest of the organisation no message to anyone", async () => {
+    contexts.value = JSON.parse(JSON.stringify(tree(TEAM)).replace('"role":"member"', '"role":"guest"'));
+    await open("sam lee");
+    expect(people().join()).toContain("Sam Lee");
+    await key("k", { ctrlKey: true });
+    expect(root.textContent).not.toContain("Message Sam");
   });
   it("says who is here now, and lists no second row to go to them", async () => {
     await act(async () => { for (const t of [...eventTaps]) t({ type: "portal.collab.presence", account: "acc", orgId: "org", mine: false, scope: { kind: "workspace", workspaceId: "acc/ws", projectId: null }, target: { kind: "collab", id: "core/people" }, data: { session: "s", peer: { id: "sam", name: "Sam Lee", live: { v: 1, app: BOARD, view: "main", key: "k", title: "Sprint plan", since: Date.now() } } } } as never); });
@@ -204,10 +212,48 @@ describe("where it stays quiet", () => {
     expect(people()).toEqual([]);
     expect(calls).toEqual([]);
   });
+  it("forgets the names from Keep in touch and People when Mini locks, and when the workspace changes", async () => {
+    apps.value = [...apps.value, app(CONTACTS, "People")] as never;
+    answers["people.launcher.names.v1"] = () => ({ people: [{ id: "c3", name: "Sam Tailor", has: ["phone"] }] });
+    const silent = () => { answers["keepintouch.people.search.v1"] = answers["people.launcher.names.v1"] = () => new Promise(() => {}); };
+    const names = { ...answers };
+    await open("sam", { standalone: true });
+    expect(people()).toEqual(expect.arrayContaining(["Sam Ortiz", "Sam Tailor"]));
+    // Asked again and not answered yet: nothing read before may stand in for the answer.
+    silent();
+    await act(async () => { paletteSession.value = { ...paletteSession.value, locked: true }; }); await flush();
+    expect(people()).toEqual([]);
+    await act(async () => { paletteSession.value = { ...paletteSession.value, locked: false }; }); await flush();
+    if (field().value !== "sam") await type("sam");
+    expect(people()).not.toEqual(expect.arrayContaining(["Sam Ortiz"])); expect(people()).not.toEqual(expect.arrayContaining(["Sam Tailor"]));
+    act(() => render(null, root)); answers = { ...names };
+    await open("sam"); expect(people()).toEqual(expect.arrayContaining(["Sam Ortiz", "Sam Tailor"]));
+    silent();
+    await act(async () => { contexts.value = tree({ workspace: "local" }); }); await flush();
+    expect(people()).toEqual([]);
+  });
+  it("shows nobody in the window while Mini is locked", async () => {
+    const was = protection.value;
+    await open("sam"); expect(people()).toContain("Sam Ortiz");
+    await act(async () => { protection.value = { state: "locked" } as never; }); await flush();
+    expect(people()).toEqual([]);
+    protection.value = was;
+  });
   it("the floating launcher sends the pick to the main window and never says who is away", async () => {
     await open("sam lee", { standalone: true });
     expect(root.querySelector('[data-group="launcher:people"]')?.textContent).toContain("In this workspace");
     await key("Enter");
     expect(dispatchPalettePayload).toHaveBeenCalledWith({ kind: "view", appId: PORTAL, params: { section: "messages", conversation: "dm1" } });
   });
+});
+
+it("a person who is found late does not come under Return in place of the row that was there", async () => {
+  let answer = () => {}; const slow = new Promise<void>((ok) => { answer = ok; });
+  listed = [...ACTIONS, A("notes.beacon.v1", "dev.mini.notes", "Notes")].map((a) => (a.id === "notes.beacon.v1" ? { ...a, title: "Message beacon" } : a));
+  answers["teamboard.project.people.v1"] = () => slow.then(() => ({ people: [{ id: "bea", name: "Bea Cole" }] }));
+  await open("message bea"); await flush(400);
+  expect(selected()).toBe("Message beacon");
+  answer(); await flush(50);
+  expect(people()).toEqual(["Message Bea Cole"]);
+  expect(selected()).toBe("Message beacon");
 });

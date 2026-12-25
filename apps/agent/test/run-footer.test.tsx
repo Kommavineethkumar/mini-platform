@@ -28,10 +28,10 @@ const show = async (run: Run, runs: Record<string, Run> = {}) => {
   await act(async () => { render(<RunBody run={run} c={c} />, root); });
 };
 
-it("leads the footer with the time and nothing changed, and keeps the step count for the tooltip", async () => {
+it("leads the footer with the time, says nothing changed only after a run that took steps, and keeps the step count for the tooltip", async () => {
   await show({ ...base, status: "done", endedAt: 4300 });
   const foot = root.querySelector(".run-foot");
-  expect(foot?.querySelector(".run-summary")?.textContent).toBe("3s · Nothing changed on your computer");
+  expect(foot?.querySelector(".run-summary")?.textContent).toBe("3s");
   expect(foot?.querySelector(".run-facts")?.getAttribute("title")).toContain("4 steps");
   expect(foot?.querySelector(".run-summary")?.textContent).not.toMatch(/step/);
   expect(foot?.textContent).toContain("1.2k in / 300 out");
@@ -46,7 +46,7 @@ it("says what a run changed, counting its sub-task's record", async () => {
   const sub = { ...base, id: "sub", steps: [step("m", { action: "mail.send.v1", risk: "send_publish" })], status: "done" } as Run;
   await show({ ...base, status: "done", endedAt: 2000, files: [{ action: "notes.create.v1", app: "dev.mini.notes", id: "n1", existed: false, at: 0 }],
     steps: [step("w", { action: "notes.create.v1", risk: "write_local" }), step("t", { action: "browser.open.v1", risk: "write_local" }), step("s", { virtual: "delegate", subRunId: "sub" })] }, { sub });
-  expect(root.querySelector(".run-summary")?.textContent).toBe("1s · 1 note written, 1 tab opened, 1 message sent");
+  expect(root.querySelector(".run-summary")?.textContent).toBe("1s · 1 tab opened, 1 message sent");
 });
 
 it("has no footer while the run is going", async () => {
@@ -75,7 +75,7 @@ it("puts no price line above the reply, and none on the footer when the run has 
 
 it("shows the price on the footer line only against a spending cap, as an estimate when it is one", async () => {
   await show({ ...base, status: "done", endedAt: 4300, cost: { usd: 0.114, unpriced: true }, costBudgetUsd: 2 });
-  expect(root.querySelector(".run-summary")?.textContent).toBe("3s · Nothing changed on your computer · about $0.11 of $2.00");
+  expect(root.querySelector(".run-summary")?.textContent).toBe("3s · about $0.11 of $2.00");
   expect(root.querySelector(".run-facts")?.getAttribute("title")).toContain("Cost about $0.11 of $2.00");
   // Read aloud once.
   expect(root.querySelector(".run-facts")?.textContent?.match(/\$0\.11/g)).toHaveLength(1);

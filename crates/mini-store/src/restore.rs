@@ -48,6 +48,10 @@ pub struct WayBackSize {
     pub newer: usize,
 }
 
+/// The setting that is there from the write of a restore until its vault items are in the vault too: the mark of the vault
+/// file that has to follow.
+pub const VAULT_MARK: &str = "restore.vaultMark";
+
 /// What a restore writes. The vault is a file of its own: its items are only named here, so the way back knows them.
 #[derive(Default)]
 pub struct RestoreInput<'a> {
@@ -56,14 +60,41 @@ pub struct RestoreInput<'a> {
     pub activity: Vec<ActivityEvent>,
     pub requests: Vec<ApprovalRequest>,
     pub history: Vec<HistoryEntry>,
-    /// `(id, updatedAt)` of the vault items the caller adds right after.
+    /// `(id, updatedAt)` of the vault items the caller adds with it.
     pub vault: Vec<(String, i64)>,
+    pub settings: Vec<RestoreSetting<'a>>,
+    /// Files the caller has just written. They are only named here, so the way back knows them.
+    pub files: Vec<RestoredFile>,
+    /// `(workspace, folder)`: folders the caller has just made for workspaces that had none.
+    pub folders: Vec<(String, String)>,
+    /// Kept as [`VAULT_MARK`] in the same transaction. Empty: no vault file has to follow.
+    pub vault_mark: String,
+}
+
+/// One setting of a backup: Mini's own, or one an app declares.
+#[derive(Debug, Clone, Copy)]
+pub struct RestoreSetting<'a> {
+    pub app: Option<&'a str>,
+    pub key: &'a str,
+    pub value: &'a Value,
+}
+
+/// A file a restore wrote, by its whole path and the hash of what is in it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RestoredFile {
+    pub path: String,
+    pub sha256: String,
 }
 
 #[derive(Default)]
 pub struct RestoreOptions {
     /// A value here that differs is replaced when the backup's is newer. Off: what is here stays.
     pub newer_wins: bool,
+    /// The workspace here that holds nothing of the person's yet: what the backup brings into it replaces what an app put there by
+    /// itself when it was opened.
+    pub untouched: Option<String>,
+    /// The same for settings, which have no time to go by. Off: a setting that is set here stays.
+    pub settings_win: bool,
     /// Go on when the way back would be too large to keep. Off: such a restore is refused before anything is written.
     pub without_way_back: bool,
     /// Facts about this restore kept with its way back (when the backup was made, the apps' data versions).
@@ -80,11 +111,88 @@ pub struct RestoreDone {
     pub activity: usize,
     pub requests: usize,
     pub history: usize,
+    /// For each setting given, in order: what it was before the write (`HereNewer`: another value is set here).
+    pub settings: Vec<RowState>,
     /// The id of the way back, when one was kept.
     pub undo: Option<String>,
 }
 
+impl RestoreOptions {
+    /// Whether the backup's copy replaces the one here.
+    fn replaces(&self, state: RowState, namespace: &str) -> bool {
+        let seeded = || self.untouched.as_deref().is_some_and(|ws| namespace.strip_suffix(ws).is_some_and(|rest| rest.ends_with(':')));
+        match state {
+            RowState::BackupNewer => self.newer_wins || seeded(),
+            RowState::HereNewer => seeded(),
+            RowState::Missing | RowState::Same => false,
+        }
+    }
+}
+
+const APP_SETTINGS: &str = "core:app-settings";
+
+/// A setting as it is stored now.
+pub(crate) fn read_setting(tx: &Connection, store: &Store, app: Option<&str>, key: &str) -> MiniResult<Option<Value>> {
+    match app {
+        None => {
+            let text: Option<String> = tx.prepare_cached("SELECT value FROM settings WHERE key = ?1").map_err(db_err)?.query_row([key], |r| r.get(0)).optional().map_err(db_err)?;
+            text.as_deref().map(from_json).transpose()
+        }
+        Some(id) => Ok(read_app_settings(tx, store, id)?.get_mut(key).map(Value::take)),
+    }
+}
+
+fn read_app_settings(tx: &Connection, store: &Store, app: &str) -> MiniResult<Value> {
+    let mut st = tx.prepare_cached(READ_ROW).map_err(db_err)?;
+    match read_row(&mut st, APP_SETTINGS, app)? {
+        Some((text, _)) => store.kv_value(APP_SETTINGS, app, &text),
+        None => Ok(Value::Object(serde_json::Map::new())),
+    }
+}
+
+/// Write one setting, or take it away.
+pub(crate) fn write_setting(tx: &Connection, store: &Store, app: Option<&str>, key: &str, value: Option<&Value>, now: i64) -> MiniResult<()> {
+    let Some(id) = app else {
+        return match value {
+            Some(v) => tx
+                .prepare_cached("INSERT INTO settings (key, value) VALUES (?1, ?2) ON CONFLICT(key) DO UPDATE SET value = excluded.value")
+                .map_err(db_err)?
+                .execute(params![key, to_json(v)?]),
+            None => tx.prepare_cached("DELETE FROM settings WHERE key = ?1").map_err(db_err)?.execute([key]),
+        }
+        .map(|_| ())
+        .map_err(db_err);
+    };
+    let mut all = read_app_settings(tx, store, id)?;
+    let Some(map) = all.as_object_mut() else { return Ok(()) };
+    match value {
+        Some(v) => map.insert(key.to_string(), v.clone()),
+        None => map.remove(key),
+    };
+    let sealed = store.kv_seal(APP_SETTINGS, id, &to_json(&all)?)?;
+    tx.prepare_cached(WRITE_ROW).map_err(db_err)?.execute(params![APP_SETTINGS, id, sealed, now]).map(|_| ()).map_err(db_err)
+}
+
 impl Store {
+    /// Compare a backup's settings with those here, without writing.
+    pub fn restore_compare_settings(&self, settings: &[RestoreSetting<'_>]) -> MiniResult<Vec<RowState>> {
+        let conn = self.reader();
+        settings
+            .iter()
+            .map(|s| Ok(setting_state(read_setting(&conn, self, s.app, s.key)?.as_ref(), s.value)))
+            .collect()
+    }
+
+    /// The kv rows apps keep in one workspace, by namespace and key, up to `most`: enough to tell whether it was used.
+    pub fn restore_rows_in(&self, workspace: &str, most: usize) -> MiniResult<Vec<(String, String)>> {
+        let conn = self.reader();
+        let mut st = conn
+            .prepare_cached("SELECT namespace, key FROM kv WHERE namespace >= 'app:' AND namespace < 'app;' AND substr(namespace, -length(?1)) = ?1 LIMIT ?2")
+            .map_err(db_err)?;
+        let rows = st.query_map(params![format!(":{workspace}"), most as i64], |r| Ok((r.get(0)?, r.get(1)?))).map_err(db_err)?;
+        rows.collect::<Result<_, _>>().map_err(db_err)
+    }
+
     /// Compare a backup's kv rows with what is here, without writing. Rows of plain namespaces count as `Same`:
     /// a restore never writes them.
     pub fn restore_compare(&self, rows: &[RestoreRow<'_>]) -> MiniResult<(Vec<RowState>, WayBackSize)> {
@@ -179,7 +287,7 @@ impl Store {
                 done.kv.push(state);
                 match (state, &here) {
                     (RowState::Missing, _) => back.push(Entry::added(row)?)?,
-                    (RowState::BackupNewer, Some((v, at))) if opts.newer_wins => back.push(Entry::replaced(row, v, *at)?)?,
+                    (_, Some((v, at))) if opts.replaces(state, row.namespace) => back.push(Entry::replaced(row, v, *at)?)?,
                     _ => continue,
                 }
                 let sealed = self.kv_seal(row.namespace, row.key, &to_json(row.value)?)?;
@@ -208,10 +316,40 @@ impl Store {
         for (id, updated_at) in &input.vault {
             back.push(Entry::vault(id, *updated_at)?)?;
         }
+        if !input.vault_mark.is_empty() {
+            tx.execute(
+                "INSERT INTO settings (key, value) VALUES (?1, ?2) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                params![VAULT_MARK, to_json(&input.vault_mark)?],
+            )
+            .map_err(db_err)?;
+        }
+        let mut settings_written = false;
+        for s in &input.settings {
+            let here = read_setting(&tx, self, s.app, s.key)?;
+            let state = setting_state(here.as_ref(), s.value);
+            done.settings.push(state);
+            if state == RowState::Missing || state == RowState::HereNewer && opts.settings_win {
+                back.push(Entry::setting(s, here.as_ref())?)?;
+                write_setting(&tx, self, s.app, s.key, Some(s.value), opts.now)?;
+                settings_written = true;
+            }
+        }
+        for f in &input.files {
+            back.push(Entry::file(f)?)?;
+        }
+        for (ws, folder) in &input.folders {
+            let set = tx.execute("UPDATE local_workspaces SET folder = ?2 WHERE id = ?1 AND folder IS NULL", params![ws, folder]).map_err(db_err)?;
+            if set > 0 {
+                back.push(Entry::folder(ws, folder)?)?;
+            }
+        }
         done.undo = restore_undo::keep(self, &tx, back, &opts.about, opts.now)?;
         self.kv_commit(tx, Some(epoch))?;
         drop(conn);
-        self.restore_wrote(written > 0 || done.undo.is_some(), done.workspaces > 0, done.history > 0);
+        self.restore_wrote(written > 0 || settings_written || done.undo.is_some(), done.workspaces > 0 || !input.folders.is_empty(), done.history > 0);
+        if settings_written {
+            self.settings_revision.fetch_add(1, Ordering::SeqCst);
+        }
         Ok(done)
     }
 
@@ -285,6 +423,14 @@ impl Store {
             .map_err(db_err)?;
         let rows = st.query_map([], |r| r.get(0)).map_err(db_err)?;
         rows.collect::<Result<_, _>>().map_err(db_err)
+    }
+}
+
+fn setting_state(here: Option<&Value>, theirs: &Value) -> RowState {
+    match here {
+        None => RowState::Missing,
+        Some(v) if v == theirs => RowState::Same,
+        Some(_) => RowState::HereNewer,
     }
 }
 
@@ -501,6 +647,59 @@ mod tests {
         assert_eq!(s.restore_compare(&[row("ink", &copy, dumped.3)]).unwrap().0, [RowState::Same]);
         apply(&s, vec![row("drawing", &copy, 1)], false, 10);
         assert_eq!(undo_last(&s, 11), crate::UndoDone { removed: 1, ..Default::default() });
+    }
+
+    #[test]
+    fn settings_come_back_go_away_again_and_what_was_set_here_stays_unless_the_backup_wins() {
+        let s = Store::open_in_memory().unwrap();
+        s.setting_set("theme", &json!("dark")).unwrap();
+        s.kv_set(APP_SETTINGS, "a.notes", &json!({ "sort": "name" })).unwrap();
+        let (light, compact, date, on) = (json!("light"), json!("compact"), json!("date"), json!(true));
+        let set = |app, key, value| RestoreSetting { app, key, value };
+        let settings = || vec![set(None, "theme", &light), set(None, "density", &compact), set(Some("a.notes"), "sort", &date), set(Some("a.notes"), "tags", &on), set(Some("a.new"), "x", &on)];
+        let run = |win, now| s.restore_apply(RestoreInput { settings: settings(), ..Default::default() }, &RestoreOptions { settings_win: win, now, ..Default::default() }).unwrap();
+        use RowState::*;
+        let states = [HereNewer, Missing, HereNewer, Missing, Missing];
+        assert_eq!(s.restore_compare_settings(&settings()).unwrap(), states);
+
+        let revision = s.settings_revision();
+        assert_eq!(run(false, 10).settings, states);
+        assert!(s.settings_revision() > revision, "whoever cached the settings reads them again");
+        assert_eq!((s.setting_get("theme").unwrap(), s.setting_get("density").unwrap()), (Some(json!("dark")), Some(json!("compact"))));
+        assert_eq!(s.kv_get(APP_SETTINGS, "a.notes").unwrap(), Some(json!({ "sort": "name", "tags": true })));
+        assert_eq!(undo_last(&s, 11), crate::UndoDone { removed: 3, ..Default::default() });
+        assert_eq!(s.setting_get("density").unwrap(), None);
+        assert_eq!(s.kv_get(APP_SETTINGS, "a.notes").unwrap(), Some(json!({ "sort": "name" })));
+
+        run(true, 20);
+        assert_eq!(s.setting_get("theme").unwrap(), Some(json!("light")));
+        let record = s.restore_undo_records(20).unwrap().remove(0);
+        assert_eq!((record.added, record.replaced), (3, 2));
+        s.setting_set("density", &json!("comfortable")).unwrap();
+        assert_eq!(undo_last(&s, 21), crate::UndoDone { removed: 2, put_back: 2, changed: 1, ..Default::default() });
+        assert_eq!((s.setting_get("theme").unwrap(), s.setting_get("density").unwrap()), (Some(json!("dark")), Some(json!("comfortable"))));
+        assert_eq!(s.kv_get(APP_SETTINGS, "a.notes").unwrap(), Some(json!({ "sort": "name" })));
+    }
+
+    #[test]
+    fn into_an_untouched_workspace_the_backup_replaces_what_apps_put_there_themselves() {
+        let s = Store::open_in_memory().unwrap();
+        s.workspace_insert(&workspace()).unwrap();
+        s.kv_set(NS, "board", &json!("as it came")).unwrap();
+        s.kv_set("app:dev.mini.notes:~person", "board", &json!("mine")).unwrap();
+        let theirs = json!("theirs");
+        let rows = vec![row("board", &theirs, 1), RestoreRow { namespace: "app:dev.mini.notes:~person", key: "board", value: &theirs, updated_at: 1 }];
+        let input = RestoreInput { kv: rows, folders: vec![("local:ws_restore".into(), "/made".into())], files: vec![RestoredFile { path: "/made/Pictures/a.png".into(), sha256: "ab".into() }], ..Default::default() };
+        s.restore_apply(input, &RestoreOptions { untouched: Some("local:ws_restore".into()), now: 5, ..Default::default() }).unwrap();
+        assert_eq!(s.kv_get(NS, "board").unwrap(), Some(theirs));
+        assert_eq!(s.kv_get("app:dev.mini.notes:~person", "board").unwrap(), Some(json!("mine")));
+        assert_eq!(s.workspace_get("local:ws_restore").unwrap().unwrap().folder.as_deref(), Some("/made"));
+        let outside = s.restore_undo_outside(&s.restore_undo_records(5).unwrap()[0]).unwrap();
+        assert_eq!(outside.folders, [("local:ws_restore".to_string(), "/made".to_string())]);
+        assert_eq!(outside.files[0].path, "/made/Pictures/a.png");
+        assert_eq!(undo_last(&s, 6).put_back, 1);
+        assert_eq!(s.kv_get(NS, "board").unwrap(), Some(json!("as it came")));
+        assert_eq!(s.restore_rows_in("local:ws_restore", 5).unwrap(), [(NS.to_string(), "board".to_string())]);
     }
 
     #[test]

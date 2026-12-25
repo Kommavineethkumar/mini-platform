@@ -22,7 +22,7 @@ import type { ViewState } from "./viewState";
 import { rectOnPage, type PageRect } from "../placeLight";
 import { lineBoxes, type Box, type Hue } from "../study/model";
 import { dotAt } from "./dotPlace";
-import { rangeText } from "../selectionPages";
+import { rangeText, wholeWords } from "../selectionPages";
 
 export interface PageScrollerHandle {
   /** Bring `page` into view. `pos` is a point on the page as fractions of its box (0..1 from the left and from the top);
@@ -714,8 +714,8 @@ export function PageScroller({ doc, view, labels, gen, queue, onPage, onZoom, on
     if (!on) return null;
     const box = (b: DOMRect) => ({ left: b.left, top: b.top, width: b.width, height: b.height });
     // Only the boxes on the page the words start on: a selection running on keeps its words, and is lit where it starts.
-    const rects = lineBoxes(Array.from(on.r.getClientRects(), box), box(on.at.getBoundingClientRect()));
-    const quote = rangeText(on.r);
+    const r = wholeWords(on.r), rects = lineBoxes(Array.from(r.getClientRects(), box), box(on.at.getBoundingClientRect()));
+    const quote = rangeText(r);
     return quote.trim() ? { page: on.page, rects, quote } : null;
   }, [pickedOnPage]);
   const selectionEnd = useCallback((): { x: number; y: number; top: number } | null => {
@@ -787,7 +787,7 @@ function StudyLayer({ layout, near, study, rotation }: { layout: Layout; near: R
         const b = boxes.get(m.page);
         const first = m.rects[0];
         if (!b || !near.has(m.page) || !first) return null;
-        const dot = dotAt(first, b, rotation, m.peer?.slot);
+        const dot = dotAt(first, b, rotation, m.peer?.slot, m.rects);
         return (
           <div key={m.id} class="studyMarks" data-hue={m.peer ? undefined : m.hue} data-peer-hue={m.peer?.hue} data-turned={m.peer && rotation ? rotation : undefined} data-focused={m.focused ? "" : undefined} data-covered={m.covered ? "" : undefined}>
             {m.rects.map((r, i) => (

@@ -17,9 +17,10 @@ import {
   isWorkspaceArtifactName,
   pruneOldIncrementalSessions,
 } from "./build.mjs";
+import { raise } from "./app-version.mjs";
 import { buildJs } from "./build-js.mjs";
 
-test("local builds keep the checked-in catalog intact and pair generated packages with their catalog", async (t) => {
+test("local builds pair generated packages with their catalog, and pack again for a raised version", async (t) => {
   const root = mkdtempSync(join(tmpdir(), "mini-local-catalog-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const apps = join(root, "apps", "example");
@@ -29,24 +30,24 @@ test("local builds keep the checked-in catalog intact and pair generated package
   writeFileSync(join(apps, "package.json"), JSON.stringify({ name: "example" }));
   writeFileSync(join(apps, "manifest.json"), JSON.stringify(manifest));
   writeFileSync(join(apps, "dist", "manifest.json"), JSON.stringify(manifest));
-  const checkedIn = join(root, "packages", "catalog.json");
-  writeFileSync(checkedIn, "checked-in reference\n");
   const run = () => buildJs({ root, quiet: true, runCheckCase: () => {} });
   await run();
   const local = join(root, "packages", ".local");
   const [entry] = JSON.parse(readFileSync(join(local, "catalog.json"), "utf8"));
   const pkg = readFileSync(join(local, "dev.test.example.minipkg"));
   assert.equal(entry.sha256, createHash("sha256").update(pkg).digest("hex"));
-  assert.equal(readFileSync(checkedIn, "utf8"), "checked-in reference\n");
-  // A pull can update the reference while the local build cache is warm.
-  writeFileSync(checkedIn, "updated upstream reference\n");
   assert.equal((await run()).skippedAll, true);
   manifest.version = "1.0.10";
   writeFileSync(join(apps, "manifest.json"), JSON.stringify(manifest));
   writeFileSync(join(apps, "dist", "manifest.json"), JSON.stringify(manifest));
   await run();
   assert.equal(JSON.parse(readFileSync(join(local, "catalog.json"), "utf8"))[0].version, manifest.version);
-  assert.equal(readFileSync(checkedIn, "utf8"), "updated upstream reference\n");
+  // A pull can bring only a change that raises the version (tools/app-version.mjs): the app is packed again, not built again.
+  raise(apps, "minor", "Something new");
+  const again = await run();
+  assert.deepEqual([again.rebuilt, again.packed], [[], ["example"]]);
+  assert.equal(JSON.parse(readFileSync(join(local, "catalog.json"), "utf8"))[0].version, "1.1.0");
+  assert.equal((await run()).skippedAll, true);
 });
 
 test("expandReverseDependents propagates workspace changes transitively without touching unrelated crates", () => {

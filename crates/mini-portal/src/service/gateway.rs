@@ -340,7 +340,7 @@ pub fn put(tx: &mut Tx<'_>, user: &User, org_key: &str, body: Value) -> MiniResu
         let m = v.as_object().ok_or_else(|| MiniError::invalid("workspaceBudgetsMicros maps workspace ids to micro-USD."))?;
         let mut out = Map::new();
         for (ws, n) in m {
-            let w = tx.workspace_by_id(ws)?.filter(|w| w.org_id == org.id).ok_or_else(|| MiniError::invalid("A workspace budget names a workspace that is not in this organization."))?;
+            let w = tx.workspace_by_id(ws)?.filter(|w| w.org_id == org.id).ok_or_else(|| MiniError::invalid("A workspace budget names a workspace that is not in this organisation."))?;
             let n = micros(n, "A workspace budget")?;
             if n > 0 {
                 out.insert(w.id, json!(n));
@@ -506,10 +506,10 @@ pub fn meter(tx: &mut Tx<'_>, user: &User, org_key: &str, body: Value) -> MiniRe
     };
     let cfg = Config::load(tx.gateway_config(&org.id)?.as_ref());
     if !cfg.enabled {
-        return Err(denied("gateway_disabled", "The organization model gateway is turned off.".into(), json!({})));
+        return Err(denied("gateway_disabled", "The organisation model gateway is turned off.".into(), json!({})));
     }
     if !cfg.allowed_models.is_empty() && !cfg.allowed_models.contains(&model) {
-        return Err(denied("model_not_allowed", format!("The model '{model}' is not allowed by your organization."), json!({"model": model, "allowedModels": cfg.allowed_models})));
+        return Err(denied("model_not_allowed", format!("The model '{model}' is not allowed by your organisation."), json!({"model": model, "allowedModels": cfg.allowed_models})));
     }
     let now = now_ms();
     let (month, day) = month_and_day(now);
@@ -595,7 +595,7 @@ fn pick_provider<'a>(cfg: &'a Config, wire: Wire, model: &str, kind_hint: Option
     hinted
         .or_else(|| cfg.providers.iter().find(|p| speaks(p) && p.secret.is_some()))
         .map(|p| (p, model.to_string()))
-        .ok_or_else(|| MiniError::invalid("The organization has no upstream provider with a key for this API."))
+        .ok_or_else(|| MiniError::invalid("The organisation has no upstream provider with a key for this API."))
 }
 
 /// The caller-supplied part of a proxied request that [`proxy_preflight`] checks.
@@ -626,13 +626,13 @@ pub fn proxy_preflight(tx: &mut Tx<'_>, user: &User, wire: Wire, ask: &ProxyAsk<
     };
     let cfg = Config::load(tx.gateway_config(&org.id)?.as_ref());
     if !cfg.enabled {
-        return Err(denied("gateway_disabled", "The organization model gateway is turned off.".into(), json!({})));
+        return Err(denied("gateway_disabled", "The organisation model gateway is turned off.".into(), json!({})));
     }
     let (provider, model) = pick_provider(&cfg, wire, &sent, kind_hint)?;
     if !cfg.allowed_models.is_empty() && !cfg.allowed_models.contains(&sent) && !cfg.allowed_models.contains(&model) {
-        return Err(denied("model_not_allowed", format!("The model '{model}' is not allowed by your organization."), json!({"model": model, "allowedModels": cfg.allowed_models})));
+        return Err(denied("model_not_allowed", format!("The model '{model}' is not allowed by your organisation."), json!({"model": model, "allowedModels": cfg.allowed_models})));
     }
-    let secret = provider.secret.clone().ok_or_else(|| MiniError::invalid("The organization's provider has no key set."))?;
+    let secret = provider.secret.clone().ok_or_else(|| MiniError::invalid("The organisation's provider has no key set."))?;
     // Tell an authorized retry about an existing outcome even if the hold now consumes its budget.
     super::gateway_log::check_duplicate(tx, &org.id, &user.id, client_request_id)?;
     let now = now_ms();

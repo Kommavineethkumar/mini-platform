@@ -4,17 +4,17 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const store = new Map<string, unknown>();
-let events: ((e: any) => void) | null = null;
+let events: ((e: unknown) => void) | null = null;
 let n = 0;
 
 const wv = {
-  create: vi.fn(async (_a: any) => ({ id: `wv${++n}` })),
+  create: vi.fn(async (_a: unknown) => ({ id: `wv${++n}` })),
   navigate: vi.fn(async () => ({})), setBounds: vi.fn(async () => ({})), show: vi.fn(async () => ({})), hide: vi.fn(async () => ({})), close: vi.fn(async () => ({})), zoom: vi.fn(async () => ({})),
-  eval: vi.fn(async (_id: string, _s: string): Promise<any> => ({})),
+  eval: vi.fn(async (_id: string, _s: string): Promise<unknown> => ({})),
   capture: vi.fn(), overlay: vi.fn(async () => ({})),
   setStorePolicy: vi.fn(async (_s: string, _p: string) => ({})),
   inspect: vi.fn(async (_id: string) => ({})),
-  answerDialog: vi.fn(async () => ({})), answerPermission: vi.fn(async (..._a: any[]) => ({})), answerFileChooser: vi.fn(async () => ({})), answerAuth: vi.fn(async () => ({})),
+  answerDialog: vi.fn(async () => ({})), answerPermission: vi.fn(async (..._a: unknown[]) => ({})), answerFileChooser: vi.fn(async () => ({})), answerAuth: vi.fn(async () => ({})),
   onEvent: vi.fn((fn: any) => { events = fn; return () => {}; }),
 };
 
@@ -42,8 +42,8 @@ const A = await import("./askWhere");
 const Reg = await import("./engines/registry");
 const { DEFAULT_SETTINGS } = await import("./core/types");
 
-const open = (id: string, url: string, extra: Record<string, unknown> = {}) => S.dispatch({ type: "open", id, url, now: Date.now(), ...extra } as any);
-const ready = async (tabId: string) => { await vi.waitFor(() => expect(P.pages.value[tabId]?.wvId, tabId).toBeTruthy()); return P.pages.value[tabId]!.wvId!; };
+const open = (id: string, url: string, extra: Record<string, unknown> = {}) => S.dispatch({ type: "open", id, url, now: Date.now(), ...extra } as never);
+const ready = async (tabId: string) => { await vi.waitFor(() => expect(P.pages.value[tabId]?.wvId, tabId).toBeTruthy()); return P.pages.value[tabId].wvId!; };
 const tabOf = (id: string) => S.tabs.value.tabs.find((t) => t.id === id)!;
 const flush = () => new Promise((r) => setTimeout(r, 0));
 

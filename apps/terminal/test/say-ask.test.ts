@@ -104,7 +104,7 @@ describe("what comes back", () => {
   });
   it("a failure is said plainly", () => {
     expect(askFailed(new Error("Overloaded"), "Bee")).toBe("Bee did not answer. Overloaded.");
-    expect(askFailed({ code: "capability_not_granted", message: "x" }, "Bee")).toMatch(/Settings › Apps/);
+    expect(askFailed({ code: "capability_not_granted", message: "x" }, "Bee")).toMatch(/Library › Installed/);
     expect(askFailed({ code: "network_error" }, "Bee")).toMatch(/cannot be reached/);
     expect(askFailed(undefined, "Bee")).toBe("Bee did not answer.");
   });

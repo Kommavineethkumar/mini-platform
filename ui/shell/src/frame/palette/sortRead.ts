@@ -82,7 +82,7 @@ const SPENT = new RegExp(`^(?:(?:i|we)(?:['’]ve|\\s+have)?\\s+)?(?:just\\s+)?(
 const PAID_FOR = new RegExp(`^(?:(?:i|we)\\s+)?(?:just\\s+)?paid\\s+(?:for\\s+)?(\\S.*?)[,:]?\\s+(${AMOUNT})$`, "i");
 const MONEY_FOR = new RegExp(`^(${AMOUNT})\\s+(?:on|for)\\s+(\\S.*)$`, "i");
 /** "Spent 3 hours on the report", "paid 2 people". */
-const NOT_MONEY = /^(?:hours?|hrs?|minutes?|mins?|days?|nights?|weeks?|months?|years?|times?|people|persons?|percent|k|thousand|lakhs?|crores?|million)\b|^%/i;
+const NOT_MONEY = /^(?:hours?|hrs?|minutes?|mins?|days?|nights?|weeks?|months?|years?|times?|people|persons?|percent|k|thousand|lakhs?|lacs?|crores?|cr|million)\b|^%/i;
 const OWED = /\b(?:owes?|back|deposit|will|should|going\s+to)\b/i;
 
 function spendingOf(s: string): Pick<SortPart, "title" | "money"> | null {
@@ -92,7 +92,7 @@ function spendingOf(s: string): Pick<SortPart, "title" | "money"> | null {
   return { title: capital(what), money: `${amount} ${what}` };
 }
 
-const SHOPPING = /^(?:(?:please|can\s+you|could\s+you)\s+)?(?:(?:(?:we|i)\s+)?(?:need|have)\s+to\s+|remember\s+to\s+|don['’]?t\s+forget\s+to\s+)?(?:buy|pick\s+up\s+some|get\s+some|grab\s+some)\s+(\S.*)$|^(?:we(?:['’]re|\s+are)\s+|i['’]m\s+)?(?:(?:all\s+)?out\s+of|running\s+(?:low\s+on|out\s+of))\s+(\S.*)$|^add\s+(\S.*?)\s+to\s+(?:the\s+|my\s+|our\s+)?shopping(?:\s+list)?$|^(?:shopping(?:\s+list)?|groceries|buy)\s*:\s*(\S.*)$/i;
+const SHOPPING = /^(?:(?:please|can\s+you|could\s+you)\s+)?(?:(?:(?:we|i)\s+)?(?:need|have)\s+to\s+|remember\s+to\s+|don['’]?t\s+forget\s+to\s+)?(?:buy|pick\s+up\s+some|get\s+some|grab\s+some)\s+(\S.*)$|^(?:we(?:['’]re|\s+are)\s+|i['’]m\s+)?(?:(?:all\s+)?out\s+of(?!\s+(?:the\s+)?(?:office|town|date|order|sync)\b)|running\s+(?:low\s+on|out\s+of))\s+(\S.*)$|^add\s+(\S.*?)\s+to\s+(?:the\s+|my\s+|our\s+)?shopping(?:\s+list)?$|^(?:shopping(?:\s+list)?|groceries|buy)\s*:\s*(\S.*)$/i;
 /** Bought once and planned, not picked up in a shop. */
 const NOT_GROCERIES = /\b(?:gifts?|presents?|tickets?|flights?|house|flat|apartment|car|insurance|domain|shares?|stocks?|laptop|phone|time)\b/i;
 

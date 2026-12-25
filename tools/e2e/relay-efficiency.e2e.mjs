@@ -235,7 +235,7 @@ scenarios: try {
   startPhase("focus");
   await check("Focus: start, pause, resume, cancel", async () => {
     await openApp(A.page, "Focus"); const f = await appFrame(A.page, "dev.mini.focus");
-    await f.getByLabel("Intention (optional)").fill("Relay E2E");
+    await f.getByLabel("What will you work on? (optional)").fill("Relay E2E");
     const start = f.getByRole("button", { name: /^Start \d+m focus$|Deep block/ });
     await start.click();
     await f.getByRole("region", { name: "Focus timer" }).waitFor();
@@ -376,7 +376,6 @@ scenarios: try {
 result.meta.finishedAt = new Date().toISOString();
 const sessions = { A: meter.report("A") };
 for (const s of ["B", "C"]) if (meter.http.some((r) => r.session === s)) sessions[s] = meter.report(s);
-const totalsOf = (r) => r.total;
 writeFileSync(join(out, "metrics.json"), JSON.stringify({ ...result, measuredSession: "A", sessions, rpc: meter.rpc, pageEvents: meter.events, problems: meter.problems.slice(0, 100) }, null, 2));
 writeFileSync(join(out, "checks.json"), JSON.stringify(checks, null, 2));
 writeFileSync(join(out, "requests.jsonl"), meter.http.map((r) => JSON.stringify(r)).join("\n") + "\n");

@@ -1,4 +1,4 @@
-// Look again (Labs) on the way back to a place (browse.html#look-again with sidebar.html#places, queue rows 7 and 12): when the
+// Look again on the way back to a place (browse.html#look-again with sidebar.html#places, queue rows 7 and 12): when the
 // person goes back to a pinned tab's place and Look again kept an earlier reading of that page, the return says whether the page
 // changed since they were last there ("Changed since you were here: 2 passages") and offers Show changes. The pure part: the
 // words, and when "you were here" was. The runtime is src/lookAgainPlace.ts, the state src/lookAgain.ts (`placeReturn`).

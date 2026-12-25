@@ -1,0 +1,59 @@
+// Calendar days as `YYYY-MM-DD` and the plain words for them. Pure. A day is counted by its calendar place, never by hours, so a
+// clock change neither skips nor repeats one. The words are written here, not by Intl: the worker's runtime has none.
+
+const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+const DAY_MS = 86_400_000;
+const pad = (n: number, width = 2) => String(n).padStart(width, "0");
+
+/** The person's own day at `at` (their local date, not UTC's). */
+export function localDay(at: number): string {
+  const d = new Date(at);
+  return `${pad(d.getFullYear(), 4)}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
+const parts = (day: string): [number, number, number] => [Number(day.slice(0, 4)), Number(day.slice(5, 7)), Number(day.slice(8, 10))];
+/** A day's place in the calendar: the next day is one more. */
+const serial = (day: string): number => { const [y, m, d] = parts(day); return Date.UTC(y, m - 1, d) / DAY_MS; };
+const ofSerial = (n: number): string => { const d = new Date(n * DAY_MS); return `${pad(d.getUTCFullYear(), 4)}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}`; };
+
+/** A day that exists: `2027-02-29` is not one. */
+export const isDay = (v: unknown): v is string => typeof v === "string" && /^(19|20|21)\d\d-\d\d-\d\d$/.test(v) && ofSerial(serial(v)) === v;
+
+export const addDays = (day: string, n: number): string => ofSerial(serial(day) + n);
+/** Whole days from `a` to `b`: positive when `b` is later. */
+export const daysBetween = (a: string, b: string): number => serial(b) - serial(a);
+export const yearOf = (day: string): number => parts(day)[0];
+
+const monthName = (day: string): string => MONTHS[parts(day)[1] - 1] ?? "";
+/** "2 Nov". */
+export const shortDate = (day: string): string => `${parts(day)[2]} ${monthName(day).slice(0, 3)}`;
+/** "today", "yesterday", "2 Nov", and with its year once that is not this one. */
+export function dateText(day: string, today: string): string {
+  const ago = daysBetween(day, today);
+  return ago === 0 ? "today" : ago === 1 ? "yesterday" : yearOf(day) === yearOf(today) ? shortDate(day) : `${shortDate(day)} ${yearOf(day)}`;
+}
+/** "2 November 2026". */
+export const fullDate = (day: string): string => `${parts(day)[2]} ${monthName(day)} ${yearOf(day)}`;
+
+/**
+ * Days as other programs write them in a file: 2026-03-12, 2026/03/12, 12 Mar 2026, March 12, 2026, 12.03.2026. Null when it is not a
+ * day, "unclear" for 03/12/2026, which is two different days.
+ */
+export function readDay(text: string): string | "unclear" | null {
+  const t = text.trim().slice(0, 40).replace(/[T ,]+\d{1,2}:\d\d.*$/, "");
+  const make = (y: number, m: number, d: number) => { const day = `${pad(y, 4)}-${pad(m)}-${pad(d)}`; return isDay(day) ? day : null; };
+  const month = (w = "") => MONTHS.findIndex((m) => m.slice(0, 3).toLowerCase() === w.slice(0, 3).toLowerCase()) + 1;
+  let m = /^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})$/.exec(t);
+  if (m) return make(Number(m[1]), Number(m[2]), Number(m[3]));
+  m = /^(\d{1,2})\.(\d{1,2})\.(\d{4})$/.exec(t);
+  if (m) return make(Number(m[3]), Number(m[2]), Number(m[1]));
+  m = /^(\d{1,2})[-/](\d{1,2})[-/](\d{4})$/.exec(t);
+  if (m) {
+    const [a, b, y] = [Number(m[1]), Number(m[2]), Number(m[3])], dayFirst = make(y, b, a), monthFirst = make(y, a, b);
+    return dayFirst && monthFirst && dayFirst !== monthFirst ? "unclear" : dayFirst ?? monthFirst;
+  }
+  m = /^(\d{1,2})(?:st|nd|rd|th)? ([A-Za-z]{3,9})\.?,? (\d{4})$/.exec(t);
+  if (m) return make(Number(m[3]), month(m[2]), Number(m[1]));
+  m = /^([A-Za-z]{3,9})\.? (\d{1,2})(?:st|nd|rd|th)?,? (\d{4})$/.exec(t);
+  return m ? make(Number(m[3]), month(m[1]), Number(m[2])) : null;
+}

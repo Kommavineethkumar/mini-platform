@@ -7,8 +7,8 @@
 .creative-app .live-ahead-head .grow { flex: 1; }
 .creative-app .live-ahead-empty { margin: 0; padding: var(--sp-3); background: var(--fill); border-radius: var(--r-md); font-size: var(--fs-sm); }
 
-/* A row that scrolls sideways and snaps to each ticket, so two or eight read the same. */
-.creative-app .tickets { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(17rem, 21rem); gap: var(--sp-3); margin: 0; padding: var(--sp-1) var(--sp-05) var(--sp-2); list-style: none; overflow-x: auto; scroll-snap-type: x proximity; overscroll-behavior-x: contain; }
+/* A row that scrolls sideways and snaps to each ticket, so two or eight read the same. A ticket is wide enough for its three answers on one line. */
+.creative-app .tickets { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(min(19rem, 88%), 21rem); gap: var(--sp-3); margin: 0; padding: var(--sp-1) var(--sp-05) var(--sp-2); list-style: none; overflow-x: auto; scroll-snap-type: x proximity; scroll-padding-inline: var(--sp-1); overscroll-behavior-x: contain; }
 
 /* ---------------------------------------------------------------- the ticket */
 
@@ -46,6 +46,7 @@
 
 .creative-app .ticket-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); margin-block-start: auto; padding-block-start: var(--sp-1); }
 .creative-app .ticket-answers { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); min-width: 0; margin: 0; padding: 0; border: 0; }
+.creative-app .ticket-answers > .btn.ghost { padding-inline: var(--sp-15); }
 .creative-app .ticket-answer.out { color: var(--muted); }
 .creative-app .ticket-mine { display: inline-flex; align-items: center; gap: var(--sp-05); padding: var(--sp-05) var(--sp-15); border-radius: var(--r-pill); background: var(--k-wash); color: var(--k-ink); font-size: var(--fs-sm); font-weight: var(--fw-semibold); animation: ticket-in var(--dur-base) var(--ease-pop) both; }
 .creative-app .ticket-mine.out { background: transparent; color: var(--muted); }

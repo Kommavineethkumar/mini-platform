@@ -43,3 +43,4 @@
   .act-list .tbl tbody tr:not(.sel):hover { background: var(--hover); }
   .act-list .tbl tbody tr.sel { background: var(--sel); }
 }
+@media (forced-colors: active) { .act-top button[aria-pressed="true"] { outline: 2px solid Highlight; outline-offset: -2px; } }

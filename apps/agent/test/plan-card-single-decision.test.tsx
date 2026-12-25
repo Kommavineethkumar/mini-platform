@@ -121,7 +121,7 @@ it.each(["revision editor", "another plan"] as const)("keeps keyboard focus in t
 
     expect(root.querySelector(".plan-revise")).toBeNull();
     expect(revise).not.toHaveBeenCalled();
-    const again = root.querySelectorAll<HTMLButtonElement>(".plan-acts button")[1]!;
+    const again = root.querySelectorAll<HTMLButtonElement>(".plan-acts button")[1];
     expect(document.activeElement).toBe(where === "revision editor" ? again : other);
     await act(() => again.click());
     expect(root.querySelector<HTMLInputElement>(".plan-revise input")?.value).toBe("Use the shorter heading");

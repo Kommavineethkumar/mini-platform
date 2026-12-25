@@ -1,4 +1,4 @@
-// Look again (Labs): a sign-in on the page's own form puts the site on the signed-in list, like one through Mini's own controls
+// Look again: a sign-in on the page's own form puts the site on the signed-in list, like one through Mini's own controls
 // (lookAgain.ts noteSignedIn). The rule is in core/lookAgainPageSignIn.ts; this is the live half.
 //
 // With the switch of either on, while the Browser is on screen and the tab in front shows a web page that is neither private nor the Agent's,

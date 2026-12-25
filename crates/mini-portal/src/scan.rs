@@ -171,7 +171,7 @@ pub fn scan(bytes: &[u8]) -> ScanResult {
     if let Ok(raw) = serde_json::from_slice::<Value>(&manifest_bytes) {
         match crate::appconfig::parse_org_settings(&raw) {
             Ok(defs) if !defs.is_empty() => {
-                r.add(Level::Info, "org_settings", format!("Declares {} organization setting{}.", defs.len(), if defs.len() == 1 { "" } else { "s" }));
+                r.add(Level::Info, "org_settings", format!("Declares {} organisation setting{}.", defs.len(), if defs.len() == 1 { "" } else { "s" }));
                 r.org_settings = raw.get("orgSettings").cloned();
             }
             Ok(_) => {}

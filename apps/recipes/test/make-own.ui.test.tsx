@@ -100,7 +100,7 @@ it("what a step was allowed for goes with it, and a step that would be left out 
   await type('[aria-label="Recipe editor"] input', "Web");
   await press("Add a step");
   await press("Search the web");
-  expect(document.querySelector(".rc-stands")?.textContent).toBe("A run leaves this step out, because it sends something outside Mini. Choose “Full” under Mode to let it run.");
+  expect(document.querySelector(".rc-stands")?.textContent).toBe("A run leaves this step out, because it sends something outside Mini. Choose “Run every step” to let it run.");
   await press("Another step…").catch(() => press("Add a step"));
   await press("Find my open to-dos");
   await act(() => all(".rc-step-h")[0]?.click());

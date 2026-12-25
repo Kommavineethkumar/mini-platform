@@ -110,6 +110,8 @@
 .bd-start-ideas > :is(.bd-start-ideas-head, .bd-start-chips) { width: 100%; max-width: 640px; margin-inline: auto; box-sizing: border-box; }
 /* A narrow window: with apps of the person's own under them, two ideas are enough, and More ideas shows the rest. */
 @media (max-width: 720px) { .bd-start-col:has(> .bd-apps) > .bd-start-ideas:not([data-more]) .bd-start-cards > li:nth-child(n + 3) { display: none; } }
+/* Where three stand in a row (StarterPictures.css), the third stays, so the row has no hole. */
+@media (max-width: 720px) { @container bd-start-ideas (min-width: 500px) { .bd-start-col:has(> .bd-apps) > .bd-start-ideas:not([data-more]) .bd-start-cards > li:nth-child(3) { display: flex; } } }
 .bd-start-ideas-head { display: flex; align-items: center; gap: var(--sp-1); }
 .bd-start-cap { flex: 1; min-width: 0; margin: 0; padding-left: var(--sp-1); font-weight: var(--fw-regular); }
 .bd-start-ideas-head > .btn:not(:hover) { color: var(--muted); }
@@ -216,6 +218,7 @@
 .bd-notes-line:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: var(--sp-05); }
 .bd-notes-line > svg { flex: none; margin-inline: 1px; }
 .bd-notes-line.has-notes > svg { color: var(--accent); }
+p.bd-going { margin: var(--sp-2) var(--sp-3) 0; text-wrap: pretty; }
 .bd-notes-offer { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-15); margin: var(--sp-15) var(--sp-3) 0; padding: var(--sp-2) var(--sp-25); border: 1px solid var(--hair); border-radius: var(--r-in); }
 .bd-notes-offer > p { margin: 0; }
 /* The box grows with what is typed (field-sizing), up to a third of the window; then it scrolls. */
@@ -574,6 +577,8 @@ ul.bd-changes { display: flex; flex-direction: column; gap: var(--sp-1); margin:
 /* Capability rows are `.bd-cap`: the kit's `.cap` is its uppercase caption style and must not reach them. */
 .bd-cap + .bd-cap { border-top: 1px solid var(--hair); }
 .cap-h .txt b { font-size: var(--fs-body); }
+.bd-cap-title { overflow-wrap: anywhere; }
+.bd-cap-title .mono { font-size: var(--fs-meta); }
 .cap-b { display: grid; gap: var(--sp-2); padding: var(--sp-05) var(--sp-25) var(--sp-3) var(--sp-25); }
 .hint-row { display: flex; gap: var(--sp-15); align-items: flex-start; color: var(--muted); font-size: var(--fs-sm); }
 .hint-row svg { flex: none; margin-top: var(--sp-05); }
@@ -1093,9 +1098,10 @@ p.bd-another-from, p.bd-notes-before { margin: 0 0 var(--sp-3); }
 :is(.calls, .more, .bd-last, .sa-try, .km-more, .ws-list details, .stage details) > summary::-webkit-details-marker { display: none; }
 :is(.calls, .more, .bd-last, .sa-try, .km-more, .ws-list details, .stage details) > summary::before { content: ""; flex: none; box-sizing: border-box; width: var(--sp-15); height: var(--sp-15); margin: 0 var(--sp-05); border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(-45deg); }
 :is(.calls, .more, .bd-last, .sa-try, .km-more, .ws-list details, .stage details)[open] > summary::before { transform: rotate(45deg); }
-/* The four typefaces share the row, so the track has no empty end. */
-.bd-look > .mini-seg > button { flex: 1; }
+/* The four typefaces share the row, so the track has no empty end; close enough that all four fit at the largest text size. */
+.bd-look > .mini-seg > button { flex: 1; padding-inline: var(--sp-1); }
 
 /* Forced colours drop the shadow that draws these edges, so each takes a line of the system's. */
 @media (forced-colors: active) { .bd-start-box:focus-within, .bd-thread-composer:focus-within { outline: 2px solid Highlight; outline-offset: -1px; } }
 @media (forced-colors: active) { .bd-start-box, .bd-app, .bd-thread-composer, .bd-build, .bd-compare-tag, .panel, .skill, .tile, .rp-take, .fo-tile, .pv-toast, .palette, .fo-note { border: 1px solid CanvasText; } }
+@media (forced-colors: active) { .draftbar, .db-sheet, .st-talk, .sa, .kind { border: 1px solid CanvasText; } .bd-name-glyph[aria-pressed="true"] { outline: 2px solid Highlight; outline-offset: -2px; } }

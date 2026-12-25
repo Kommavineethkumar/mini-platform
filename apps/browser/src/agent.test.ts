@@ -4,19 +4,19 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const store = new Map<string, unknown>();
 type CompareExchangeArgs = { key: string; expected: { present: boolean; value?: unknown }; replacement: { value: unknown } };
 let roleNow: string | null = null;
-const handlers = new Map<string, (i: any) => Promise<any>>();
-let events: ((e: any) => void) | null = null;
+const handlers = new Map<string, (i: unknown) => Promise<any>>();
+let events: ((e: unknown) => void) | null = null;
 let n = 0;
 const wv = {
-  create: vi.fn(async (_a: any) => {
+  create: vi.fn(async (_a: unknown) => {
     const id = `wv${++n}`;
     setTimeout(() => events?.({ type: "webview.event", id, event: "loaded" }), 5);
     return { id };
   }),
   navigate: vi.fn(async (id: string) => { setTimeout(() => events?.({ type: "webview.event", id, event: "loaded" }), 5); return {}; }),
   setBounds: vi.fn(async () => ({})), show: vi.fn(async () => ({})), hide: vi.fn(async () => ({})), close: vi.fn(async () => ({})),
-  eval: vi.fn(async (_id: string, _s: string): Promise<any> => ({})),
-  capture: vi.fn(async (_id: string): Promise<any> => { throw Object.assign(new Error("unsupported"), { code: "unsupported" }); }),
+  eval: vi.fn(async (_id: string, _s: string): Promise<unknown> => ({})),
+  capture: vi.fn(async (_id: string): Promise<unknown> => { throw Object.assign(new Error("unsupported"), { code: "unsupported" }); }),
   onEvent: vi.fn((fn: any) => { events = fn; return () => {}; }),
 };
 
@@ -65,8 +65,8 @@ const S = await import("./state");
 const A = await import("./agent");
 const Acc = await import("./access");
 
-const call = (action: string, input: any = {}) => handlers.get(action)!(input);
-const open = (id: string, url: string, extra: Record<string, unknown> = {}) => S.dispatch({ type: "open", id, url, now: Date.now(), ...extra } as any);
+const call = (action: string, input: unknown = {}) => handlers.get(action)!(input);
+const open = (id: string, url: string, extra: Record<string, unknown> = {}) => S.dispatch({ type: "open", id, url, now: Date.now(), ...extra } as never);
 const agentTab = () => S.tabs.value.tabs.find((t) => t.agent);
 // The shell reads each loaded page's own colour for its strip with the same evaluate call; that read is not an agent read.
 const isColourRead = (script: unknown) => typeof script === "string" && script.includes("theme-color");
@@ -323,7 +323,7 @@ describe("Chromium screenshots and guards", () => {
     await call("browser.navigate.v1", { url: "https://a.example/" });
     const tab = agentTab()!;
     P.mode.value = "iframe";
-    P.pages.value = { ...P.pages.value, [tab.id]: { ...P.pages.value[tab.id]!, adapter: "offscreen" } };
+    P.pages.value = { ...P.pages.value, [tab.id]: { ...P.pages.value[tab.id], adapter: "offscreen" } };
     wv.capture.mockResolvedValueOnce({ dataUrl: "data:image/png;base64,Q0hST01JVU0=" });
     expect(await call("browser.screenshot.v1", { tabId: tab.id })).toMatchObject({ mime: "image/png", data: "Q0hST01JVU0=" });
   });

@@ -26,7 +26,7 @@ async function open(script: string, seed: Record<string, unknown> = {}, first?: 
   // The window's own shadow root is closed to the page; the test holds on to it.
   let root: any = null;
   const attach = win.Element.prototype.attachShadow;
-  win.Element.prototype.attachShadow = function (this: any, init: any) { root = attach.call(this, init); return root; };
+  win.Element.prototype.attachShadow = function (this: unknown, init: any) { root = attach.call(this, init); return root; };
   win.document.body.innerHTML = "<main>the app</main>";
   new Function("window", "document", appBootSource(surfacesOf(html), html))(win, win.document);
   const mb = (win as any).__mb;
@@ -166,7 +166,7 @@ describe("what arrives from outside", () => {
     const run = (view: object) => {
       const win = new Window({ url: "http://127.0.0.1:1/" });
       const parent = { postMessage: () => undefined };
-      const listeners: Array<(e: any) => void> = [];
+      const listeners: Array<(e: unknown) => void> = [];
       const host = new Function("window", "parent", "document", "addEventListener", "fetch", "setInterval", "clearInterval", `return (${installedHost.toString()})()`)(
         win, parent, win.document, (_t: string, fn: any) => listeners.push(fn), () => undefined, () => 0, () => undefined,
       ) as ReturnType<typeof installedHost>;

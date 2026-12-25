@@ -30,7 +30,7 @@ describe("the Recent activity widget (AK8)", () => {
     expect(activityWidget(Array.from({ length: 9 }, (_, i) => row(String(i), "x")), 3).items).toHaveLength(3);
   });
   it("is declared for the sidebar only and ships a valid preview", () => {
-    const w = manifest.widgets[0]!;
+    const w = manifest.widgets[0];
     expect(w.placements).toEqual(["sidebar"]);
     expect(checkWidgetData(w.preview)).toBeNull();
   });

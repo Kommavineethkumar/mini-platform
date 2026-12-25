@@ -13,12 +13,12 @@ describe("boxes per source", () => {
     const m = newMove("file", FILE_OK);
     expect(m.boxes.map((b) => b.kind)).toEqual(["bookmarks"]);
     expect(m.boxes[0]).toMatchObject({ state: "packed", available: true, count: null, bring: true });
-    expect(boxCount(m.boxes[0]!)).toBe("Choose a file");
+    expect(boxCount(m.boxes[0])).toBe("Choose a file");
   });
 
   it("without the Browser app the file box is disabled with a reason", () => {
     expect(newMove("file").boxes[0]).toMatchObject({ available: false, why: "Needs the Browser app. Add it from the Library." });
-    expect(newMove("file", { ...NO_READERS, bookmarksWhy: "Needs a newer Browser app." }).boxes[0]!.why).toBe("Needs a newer Browser app.");
+    expect(newMove("file", { ...NO_READERS, bookmarksWhy: "Needs a newer Browser app." }).boxes[0].why).toBe("Needs a newer Browser app.");
     // A file is not a browser: the summary does not call it one.
     expect(summary(newMove("file"))).toBe("Nothing can move from a file yet.");
     expect(summary(newMove("file", { ...NO_READERS, bookmarksFile: true }))).toBe("Choose the file your old browser exported.");
@@ -29,7 +29,7 @@ describe("boxes per source", () => {
     expect(m.boxes.map((b) => b.kind)).toEqual(["bookmarks", "history", "passwords", "cookies"]);
     for (const b of m.boxes) { expect(b.available).toBe(false); expect(b.why).toContain("Needs Mini's desktop app to read Chrome's profile."); expect(b.count).toBeNull(); }
     expect(boxOf(newMove("safari"), "passwords")!.why).toMatch(/^Safari keeps logins in iCloud Keychain\./);
-    expect(boxStatus(m.boxes[0]!)).toBe("Can't read yet");
+    expect(boxStatus(m.boxes[0])).toBe("Can't read yet");
     expect(summary(m)).toBe("Mini can't read this browser yet.");
   });
 

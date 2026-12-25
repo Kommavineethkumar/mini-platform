@@ -6,6 +6,7 @@
 import { addrOf, type Addr } from "./suggest";
 import { linkWords, type TeamLinkRow } from "./teamLinks";
 import type { TeamGroupRow } from "./teamGroups";
+import { oldMark, type TeamOldRow } from "./teamOld";
 import { teamPageName, type TeamRow } from "./teamPages";
 import { hostOf, unicodeHost } from "./url";
 
@@ -23,7 +24,7 @@ function find(url: string, title: string, who: string, about: string): TeamFind 
 }
 
 /** Every page once, the reading list first: there somebody said why. One with a short name is found by that too, wherever else it is. */
-export function teamFinds(pages: readonly TeamRow[], groups: readonly TeamGroupRow[], links: readonly TeamLinkRow[] = []): TeamFind[] {
+export function teamFinds(pages: readonly TeamRow[], groups: readonly TeamGroupRow[], links: readonly TeamLinkRow[] = [], old: readonly TeamOldRow[] = []): TeamFind[] {
   const once = new Map<string, TeamFind>();
   const add = (f: TeamFind) => { if (!once.has(f.addr.key)) once.set(f.addr.key, f); };
   for (const p of pages) add(find(p.url, teamPageName(p), p.mine ? "You" : p.by.name || "A teammate", p.why ?? ""));
@@ -33,5 +34,6 @@ export function teamFinds(pages: readonly TeamRow[], groups: readonly TeamGroupR
     // Listed already: the row says what it said, and the name finds it too.
     once.set(f.addr.key, has ? { ...has, hay: `${linkWords(l.name)} ${has.hay}` } : f);
   }
-  return [...once.values()];
+  // An old page is still found, and says so before anything else about it.
+  return [...once.values()].map((f) => (oldMark(old, f.url) ? { ...f, sub: `Out of date · ${f.sub}` } : f));
 }

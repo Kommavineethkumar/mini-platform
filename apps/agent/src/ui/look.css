@@ -112,3 +112,4 @@ legend.ag-look-title { font-weight: var(--fw-semibold); letter-spacing: .01em; }
 .ag-tree-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ag-tree-note { padding: var(--sp-1) var(--sp-2); font-size: var(--fs-meta); }
 @media (pointer: coarse) { .ag-tree-row { min-height: 36px; } }
+@media (forced-colors: active) { .ag-look-seg button[aria-pressed="true"] { outline: 2px solid Highlight; outline-offset: -2px; } }

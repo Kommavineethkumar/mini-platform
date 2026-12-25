@@ -56,7 +56,8 @@
 .lg-box:focus-visible .lg-row[aria-current="true"] { box-shadow: inset 0 0 0 2px var(--focus-ring); /* style-ok: inside the row, so its neighbours do not cover it */ border-radius: var(--r-xs); }
 .lg-chev { display: inline-flex; flex: none; align-items: center; justify-content: center; align-self: stretch; width: 18px; margin-right: calc(-1 * var(--sp-15)); color: var(--muted); }
 .lg-when { flex: none; min-width: 8ch; color: var(--muted); font-variant-numeric: tabular-nums; }
-.lg-day { margin-right: var(--sp-15); color: var(--ink); }
+/* "8 Dec" and "28 Dec" take the same room, so the columns after them stand straight. */
+.lg-day { display: inline-block; min-width: 6.5ch; margin-right: var(--sp-15); text-align: end; color: var(--ink); }
 .lg-level { display: inline-flex; flex: none; align-items: center; gap: var(--sp-1); width: 76px; font-family: var(--font); font-size: var(--fs-meta); color: var(--muted); }
 .lg-error .lg-level { color: var(--danger-ink); font-weight: var(--fw-medium); }
 .lg-warning .lg-level { color: var(--warn-ink); font-weight: var(--fw-medium); }
@@ -73,6 +74,7 @@
 .lg-ref { padding: 0; border: 0; background: transparent; color: var(--link); font: inherit; text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--link) 45%, transparent); text-underline-offset: 2px; cursor: pointer; }
 .lg-ref:hover { text-decoration-color: currentColor; }
 .lg-jump { position: absolute; right: var(--sp-4); bottom: var(--sp-3); display: inline-flex; align-items: center; gap: var(--sp-15); min-height: var(--hit); padding: 0 var(--sp-3) 0 var(--sp-25); border: 0; border-radius: var(--r-pill); background: var(--pop); box-shadow: var(--card-lift); color: var(--ink); font: inherit; font-variant-numeric: tabular-nums; cursor: pointer; }
+@media (forced-colors: active) { .lg-find, .lg-jump { border: 1px solid CanvasText; } }
 .lg-jump:hover { background: linear-gradient(var(--hover), var(--hover)), var(--pop); }
 
 .lg-foot { display: flex; flex: none; align-items: center; gap: var(--sp-05); min-height: calc(var(--hit) + var(--sp-1)); padding: 0 var(--sp-1) 0 var(--sp-3); border-top: 1px solid var(--hair); }

@@ -2,7 +2,7 @@ import { expect, it } from "vitest";
 import { around } from "../src/find/around";
 
 it("starts a found line close to the match, at the start of a word", () => {
-  expect(around("ago is this week.md Call the plumber. Book the hotel in Lisbon before Friday.", "lisbon")).toEqual({ before: "…the hotel in ", hit: "Lisbon", after: " before Friday." });
+  expect(around("ago is this week.md Call the plumber. Book the hotel in Lisbon before Friday.", "lisbon")).toEqual({ before: "…in ", hit: "Lisbon", after: " before Friday." });
   expect(around(" the kickoff is on Monday ", "kickoff")).toEqual({ before: "the ", hit: "kickoff", after: " is on Monday" });
 });
 

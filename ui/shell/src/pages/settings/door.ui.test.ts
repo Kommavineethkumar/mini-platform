@@ -72,7 +72,7 @@ describe("the door: lab off", () => {
     await click(button("Join and register"));
     await settle();
     expect(join).toHaveBeenCalledTimes(1);
-    expect(join.mock.calls[0]![0]).toEqual(connectBody(FORM));
+    expect(join.mock.calls[0][0]).toEqual(connectBody(FORM));
     expect(previewCalls()).toHaveLength(0);
     expect(onDone).toHaveBeenCalledWith("You joined the organisation", { id: "acct_1" });
     expect(document.querySelector("[data-door]")).toBeNull();
@@ -89,7 +89,7 @@ describe("the door: lab on", () => {
     await settle();
     expect(join).not.toHaveBeenCalled();
     expect(previewCalls()).toHaveLength(1);
-    expect(String(previewCalls()[0]![0])).toBe("https://portal.fieldwork.test/portal/v1/invites/abcdefghijklmnop1234/preview");
+    expect(String(previewCalls()[0][0])).toBe("https://portal.fieldwork.test/portal/v1/invites/abcdefghijklmnop1234/preview");
     expect(document.querySelector("[data-door]")).toBeTruthy();
     expect(text()).toContain("Fieldwork Studio");
     expect(text()).toContain("Invited by Priya Nair");
@@ -133,7 +133,7 @@ describe("the door: lab on", () => {
     await settle();
     expect(previewCalls()).toHaveLength(0);
     expect(join).not.toHaveBeenCalled();
-    expect(text()).toContain("Paste the invite link or token you were sent.");
+    expect(text()).toContain("Paste the invite link or code you were sent.");
   });
 
   it("Accept runs the existing join once, with the same body, then the lobby shows what is being set up", async () => {
@@ -144,7 +144,7 @@ describe("the door: lab on", () => {
     await click(button("Accept and step inside"));
     await settle();
     expect(join).toHaveBeenCalledTimes(1);
-    expect(join.mock.calls[0]![0]).toEqual(connectBody(FORM));
+    expect(join.mock.calls[0][0]).toEqual(connectBody(FORM));
     expect(document.querySelector("[data-lobby]")).toBeTruthy();
     expect(text()).toContain("Welcome to Fieldwork Studio");
     expect(text()).toContain("Joined as Member");

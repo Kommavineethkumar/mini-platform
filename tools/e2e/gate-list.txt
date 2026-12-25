@@ -276,10 +276,18 @@ canvas-plan-time.e2e.mjs
 # back, a new name, last time's frame, Undo, narrow and dark, and nothing with it off. 9 of 9 checks, three runs in a row. Needs
 # packed apps. About 80 seconds.
 canvas-meeting-board.e2e.mjs
+
+# Added 2026-12-24: a note, a task and an event made from a file: the handle that stands in for its path finds it after a rename, a move and
+# Trash; an outside agent and another app are refused. A few seconds. Needs packed apps (`pnpm build`), and no browser.
+file-make.e2e.mjs
 # Added 2026-12-24 with a log of a watched page in Tables and Notes (docs/design/page-watch.md, "A log"): rows and lines sent as the Browser
-# sends them, with the file open, changed and not saved, held by another program, moved and 18 MB long. 6 of 6 checks, two runs in a row.
-# Needs packed apps. About 20 seconds.
+# sends them, with the file open, changed and not saved, held by another program, moved and 18 MB long, and a log started in Mini's own window
+# in a workspace that has no folder yet. 7 of 7 checks, two runs in a row. Needs packed apps. About 30 seconds.
 watch-log.e2e.mjs
+# Added 2026-12-24 with a table that follows a web page (docs/design/page-tables.md): the tick in the Browser's panel, the file that Tables'
+# worker makes and updates in Mini's own runtime, columns moved, the person's own cells and order, changes not saved, a pause, two people
+# saving the same file twenty times, a spreadsheet program's way of writing numbers, and 2,000 rows. 9 of 9. Needs packed apps. About 40 seconds.
+page-table.e2e.mjs
 
 # Added 2026-12-24 with an event for everyone from the board ("Time on the board", Labs): two people at two hosts on one real Portal.
 # Alice makes it from a frame, Bob sees when it is, goes to it and back, it moves and goes; three marks on one note, narrow and dark, and
@@ -289,3 +297,16 @@ canvas-team-event.e2e.mjs
 # date, Undo, over several days, other days, Schedule showing it and leading back, forty notes, dark, narrow, far out, and switched off.
 # 10 of 10 checks, three runs in a row. Needs packed apps. About 70 seconds.
 canvas-timeline.e2e.mjs
+# Added 2026-12-24 with reports from facts (docs/design/agent-reports.md): the Agent writes one from Spending and Bills, and Update facts in
+# Notes reads the apps again and keeps what the person wrote. Scripted model, no key.
+agent-report.e2e.mjs
+
+# Added 2026-12-24 with widgets in a team: one Portal, three people at three hosts, one organisation and two projects. A task given and
+# ticked, two ticks in one moment, another project, shared and own events, a release, the team's chores, subscriptions and belongings,
+# someone who may only look, the Portal gone and back, signed out, and someone taken out. No browser, about 30 seconds. Needs packed apps
+# and the binary built with them (`pnpm build`, then the binary).
+widgets-team.e2e.mjs
+
+# Added 2026-12-24 with errors an agent can act on: every action of every app called wrongly on the real host (about 1,150 calls), none
+# may come back as a fault of the app. Needs built apps (`pnpm build`). About 10 seconds.
+action-errors.e2e.mjs

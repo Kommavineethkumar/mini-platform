@@ -28,7 +28,7 @@ export class LineTracker {
     this.pending = "";
     let i = 0;
     while (i < s.length) {
-      const c = s[i]!;
+      const c = s[i];
       if (c === "\x1b") {
         const rest = s.slice(i);
         if (CSI_PARTIAL.test(rest) || rest === "\x1bO") { this.pending = rest; break; }

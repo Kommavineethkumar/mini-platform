@@ -279,7 +279,7 @@ it("says in one sentence why there is nothing: no commands, no Notes, not allowe
   await more(); await press("Work through a note…");
   await vi.waitFor(() => expect(panel()?.textContent).toContain("Put commands in a code block in a note, and they show here as steps."));
   await press("Close work through a note");
-  for (const [code, words] of [["not_found", "Notes is not installed, or it is turned off."], ["capability_not_granted", "Allow it for Terminal in Settings › Apps."]] as const) {
+  for (const [code, words] of [["not_found", "Notes is not installed, or it is turned off."], ["capability_not_granted", "Allow it for Terminal in Library › Installed."]] as const) {
     f.refuse = { code, message: "no" };
     await more(); await press("Work through a note…");
     await vi.waitFor(() => expect(panel()?.textContent).toContain(words));

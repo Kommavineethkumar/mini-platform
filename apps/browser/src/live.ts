@@ -10,6 +10,7 @@ import { readAskFrom, type AskFrom } from "./core/askAnchor";
 import { mini } from "./mini";
 import { wv } from "./webview";
 import { blockFor } from "./orgPolicy";
+import { overPage, sayOverPage } from "./pageNotice";
 
 // ---------------------------------------------------------------- downloads
 
@@ -285,6 +286,13 @@ export function noteKept(id: string, kept: Kept): void {
   void saveDownloadHistory();
 }
 
+/** Mini no longer has the id it gave this download (it was started again since), so a copy is not offered for it any more. */
+export function dropKeepId(id: string): void {
+  if (!downloads.peek().some(d => d.id === id && d.keepId)) return;
+  downloads.value = downloads.peek().map(({ keepId, ...d }) => d.id === id || !keepId ? d : { ...d, keepId });
+  void saveDownloadHistory();
+}
+
 export async function loadDownloads(): Promise<boolean> {
   const revision = historyRevision;
   try {
@@ -428,13 +436,14 @@ export async function loadSitePerms() {
   } catch { /* none */ }
 }
 
-// ---------------------------------------------------------------- quiet toasts (inside the Browser, not the shell's)
+// ---------------------------------------------------------------- quiet toasts (inside the Browser; over a native page, the shell's)
 
 export interface QuietToast { id: number; text: string; action?: { label: string; run(): void } }
 export const toasts = signal<QuietToast[]>([]);
 let toastN = 0;
 export function quietToast(text: string, action?: QuietToast["action"], ms = 4200) {
   const id = ++toastN;
+  if (overPage()) { sayOverPage(text, action); return id; }
   toasts.value = [...toasts.value.slice(-2), { id, text, action }];
   setTimeout(() => dismissToast(id), ms);
   return id;

@@ -32,6 +32,13 @@
 .home-ask-input::placeholder { overflow: hidden; color: var(--muted); opacity: 1; white-space: nowrap; text-overflow: ellipsis; }
 .home-ask .btn.home-ask-go { flex: none; min-height: var(--hit); margin-block: max(0px, calc((var(--sp-12) - 2 * var(--sp-15) - var(--hit)) / 2)); padding-inline: var(--sp-35); border-radius: var(--r-md); }
 
+/* Ideas under the question, while the person is new to the Agent (HomeIdeas.tsx) */
+.home-ideas { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15); margin-top: calc(-1 * var(--sp-2)); }
+.home-idea { min-height: var(--hit-sm); padding: var(--sp-05) var(--sp-25); border: 0; border-radius: var(--r-md); background: var(--fill2); color: var(--ink); font: inherit; font-size: var(--fs-body); text-align: start; }
+.home-idea:hover { background: var(--press); }
+.home-idea-more { background: none; color: var(--muted); }
+.home-idea-more:hover { color: var(--ink); }
+
 /* Sections and rows */
 .home-sec { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; }
 .home-sec-head { display: flex; align-items: center; justify-content: space-between; min-height: var(--hit-sm); padding-inline: var(--sp-1); }
@@ -125,7 +132,8 @@
   .home-main:has(> .home-side > .home-sec) .home-pairs .home-row { background: transparent; box-shadow: none; }
   .home-main:has(> .home-side > .home-sec) .home-pairs .home-row:hover { background: var(--hover); }
   .home-main:has(> .home-side > .home-sec) .home-pairs .home-row:active { background: var(--press); }
-  .home-main:has(.home-sec) ~ .home-sec .home-apps { grid-template-columns: repeat(auto-fit, minmax(calc(var(--sp-12) * 1.5 * var(--text-scale)), 1fr)); }
+  /* Seven or more spread over the row. Fewer stay side by side from the left: two alone would stand half a page apart. */
+  .home-main:has(.home-sec) ~ .home-sec .home-apps:has(> :nth-child(7)) { grid-template-columns: repeat(auto-fit, minmax(calc(var(--sp-12) * 1.5 * var(--text-scale)), 1fr)); }
 }
 /* Compact density, for a mouse: the same page, closer. */
 :root[data-density="compact"][data-pointer="fine"] .home-row { padding-block: var(--sp-1); }
@@ -146,7 +154,7 @@
 @media (prefers-contrast: more) { .home { --home-edge: 0 0 0 var(--bw) var(--ink2); --home-plain-edge: var(--home-edge); } }
 :root[data-contrast="more"] .home { --home-edge: 0 0 0 var(--bw) var(--ink2); --home-plain-edge: var(--home-edge); }
 @media (forced-colors: active) {
-  .home-ask, .home-list:not(.home-pairs), .home-pairs .home-row, .home-app-icon { border: var(--bw) solid ButtonText; }
+  .home-ask, .home-idea, .home-list:not(.home-pairs), .home-pairs .home-row, .home-app-icon { border: var(--bw) solid ButtonText; }
   .home-ask:focus-within { outline: var(--bw-strong) solid Highlight; }
   .home-row[data-state] .home-state::before { background: ButtonText; }
 }

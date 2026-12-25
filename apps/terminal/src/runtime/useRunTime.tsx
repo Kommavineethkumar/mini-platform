@@ -14,6 +14,7 @@ import type { LiveSession } from "../live";
 import type { TerminalAsk } from "../openTerminal";
 import type { SessionView } from "../sessions";
 import type { TermSettings } from "../settings";
+import { withUnread } from "../unread";
 import type { Draft } from "./PlanDialogs";
 import type { OnSchedule, Plan } from "./plan";
 import type { Book, Usual } from "./usual";
@@ -92,8 +93,8 @@ export function useRunTime(d: RunTimeDeps): RunTime {
     return run;
   };
   const changePlans = (next: (list: Plan[]) => Plan[]): Promise<void> => inTurn(async () => {
-    const c = await load(), list = next(c.readPlans(await mini.kv.get<unknown>(c.PLANS_KEY)));
-    await mini.kv.set(c.PLANS_KEY, list);
+    const c = await load(), stored = await mini.kv.get<unknown>(c.PLANS_KEY), list = next(c.readPlans(stored));
+    await mini.kv.set(c.PLANS_KEY, withUnread(list, stored, (row) => c.readPlans([row]).length > 0, "Your planned commands"));
     if (!dead.current) setPlans(list);
   });
 
@@ -270,7 +271,7 @@ export function useRunTime(d: RunTimeDeps): RunTime {
     if (!press || seen.current === press.at) return;
     seen.current = press.at;
     if (going()) now.current.open(find(press));
-    else mini.ui.toast(`Turn on ${NAME} in Settings › Labs to put this command at the prompt`);
+    else mini.ui.toast(`Turn on ${NAME} in Settings › Advanced › Labs to put this command at the prompt`);
   };
 
   useEffect(() => {

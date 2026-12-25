@@ -3,7 +3,7 @@
 // reader as a typed event (typeEvent.ts), so English words for days, and it takes a line for no more than it says: a time under a
 // line that is only a day belongs to that day, and a line without a time is a whole day, or one event over the days it names ("Jan 5 to 9").
 import { dateInput, minuteOfInput, timeInput, type Draft } from "./form";
-import { LIMITS, MINUTE, atMinute, dayFromKey, daysBetween, startOfDay, type Person, type Repeat, type ScheduleEvent, type Stored, type WeekStart } from "./model";
+import { LIMITS, MINUTE, addDays, atMinute, dayFromKey, daysBetween, startOfDay, type Person, type Repeat, type ScheduleEvent, type Stored, type WeekStart } from "./model";
 import { cutTo } from "./origin";
 import { CLOCK_WORDS, DAY_WORDS, bare, plainDates, spokenTimes, type Sent } from "./sentIn";
 import { readStretch } from "./stretch";
@@ -43,6 +43,31 @@ export interface Many { rows: ManyRow[]; /** Lines whose day is over. */ past: n
 
 /** "6pm: Light", "10:00: Check in": the colon is no part of the time. */
 const AFTER_TIME = /(\d\s*[ap]\.?m\.?|\d[:.]\d\d)\s*:(?=\s)/gi;
+/** "9 Gym", "10-11 Team meeting", "11-12:30: Report": an hour that nothing in the line says is one. */
+const HOUR_FIRST = /^(\d{1,2}(?:\s*(?:-|–|—|to)\s*\d{1,2}(?::\d\d)?)?)(?:\s*[:–—-])?\s+(?=\p{L}{2})/u;
+/** A weekday that stands for a day by itself: "Thu", "Wednesday:". */
+const WEEKDAY = /^\W*(?:on\s+)?(sun|mon|tue|wed|thu|fri|sat)/i;
+const OTHER_DAY = /\b(?:today|tomorrow|this|next|last|coming)\b|\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\b|\d(?:st|nd|rd|th)\b|\d[/-]\d+[/-]?/i;
+const WEEKDAYS = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
+
+interface Line { line: string; typed: Typed | null; last: number | null }
+/**
+ * A week written down from its first day to its last is one week. "Mon, Tue, Wed, Thu" on a Thursday is next Monday to next Thursday:
+ * by itself that "Thu" would be today, and its events over.
+ */
+function oneWeek(read: Line[], weekStart: WeekStart): void {
+  const days = read.flatMap(({ line, typed, last }) => {
+    const word = typed?.dayNamed && typed.day !== null && last === null && !OTHER_DAY.test(line) ? WEEKDAY.exec(line)?.[1] : undefined;
+    return typed && word ? [{ typed, at: (WEEKDAYS.indexOf(word.toLowerCase()) - weekStart + 7) % 7 }] : [];
+  });
+  if (days.some(({ at }, i) => at < (days[i - 1]?.at ?? 0))) return;
+  let before = 0;
+  for (const { typed } of days) {
+    if (typed.day !== null && typed.day < before) typed.day = addDays(typed.day, 7);
+    before = typed.day ?? before;
+  }
+}
+
 /** What is left of a line once its day and time are out: a name, without the dashes, bars and brackets that held them apart. */
 export const nameOf = (t: Typed): string => cutTo(t.title.replace(/^[\s,;:|.()–—-]+/, "").replace(/[\s,;:|(–—-]+$/, "").replace(/\(\s*\)/g, "").replace(/\s+/g, " ").trim(), LIMITS.title);
 const names = (s: string): boolean => /\p{L}{2}/u.test(s);
@@ -58,29 +83,36 @@ export function findMany(s: Pick<Sent, "text" | "title" | "reads">, o: { now: nu
     .map((l) => bare((/^\s*\|/.test(l) || l.includes("\t") ? l.split(/[|\t]/).map((c) => c.trim()).filter((c) => c && !/^:?-+:?$/.test(c)).join(", ") : l).slice(0, MAX_LINE)))
     .filter((l) => /[\p{L}\p{N}]/u.test(l));
   const reading = { now: o.now, weekStart: o.weekStart, names: [] };
-  const read = lines.map((line) => {
+  const read = lines.map((line): Line => {
     if (!DAY_WORDS.test(line) && !CLOCK_WORDS.test(line)) return { line, typed: null, last: null };
     // "Jan 5 to 9: Lisbon" is one event over those days.
     const several = readStretch(line, reading);
     return { line, typed: several?.typed ?? readLine(plainDates(line).replace(AFTER_TIME, "$1 "), reading), last: several?.last ?? null };
   });
+  oneWeek(read, o.weekStart);
+  // "9 Gym" under a day is at 9 where other lines there have times that can be nothing else.
+  const clocks = read.some(({ line, typed }) => typed?.start !== null && CLOCK_WORDS.test(line));
   const today = startOfDay(o.now), taken = new Set(o.stored.map((x) => `${x.value.title.trim().toLowerCase()}@${x.value.start}`));
   const rows: ManyRow[] = [];
-  let under: { day: number; name: string; line: string } | null = null, past = 0, rest = 0, used = 0;
-  for (const [i, { line, typed, last }] of read.entries()) {
+  let under: { day: number; name: string; line: string; /** The time of the line above, under the same day. */ at: number } | null = null, past = 0, rest = 0, used = 0;
+  for (const [i, { line, typed: plain, last }] of read.entries()) {
+    const hour: Typed | null = clocks && under && plain?.start === null && !plain.dayNamed && HOUR_FIRST.test(line) ? readLine(line.replace(HOUR_FIRST, "at $1 "), reading) : null;
+    // The lines of a day follow each other: "2 bags to check" under 15:00 is no time.
+    const bareHour: boolean = typeof hour?.start === "number" && under !== null && hour.start >= under.at, typed: Typed | null = bareHour ? hour : plain;
     if (typed?.repeat !== "none") continue;
     const named = typed.dayNamed && typed.day !== null && (last !== null || DAY_WORDS.test(line));
-    const timed = typed.start !== null && CLOCK_WORDS.test(line);
+    const timed = typed.start !== null && (bareHour || CLOCK_WORDS.test(line));
     if (!named && !(timed && under)) continue;
     const name = nameOf(typed), next = read[i + 1]?.typed;
     if (named && !timed && typed.day !== null) {
       // "Mon 28 Dec", or "Day 1: Mon 28 Dec, Lisbon" with times under it: the day of the lines that follow.
       const heads = !names(name) || COUNTS.test(name) || !!next && !next.dayNamed && next.start !== null && CLOCK_WORDS.test(read[i + 1]?.line ?? "");
-      under = heads ? { day: typed.day, name: COUNTS.test(name) ? "" : name, line } : null;
+      under = heads ? { day: typed.day, name: COUNTS.test(name) ? "" : name, line, at: 0 } : null;
       if (heads) { used++; continue; }
     }
     const day = named ? typed.day : under?.day ?? null;
     if (day === null) continue;
+    if (under && !named && typed.start !== null) under.at = typed.start;
     // "Sat 9 Jan 15:00" with nothing beside it: called what the text or its part is called.
     const title = names(name) && !COUNTS.test(name) ? name : under?.name || s.title;
     if (!title) continue;

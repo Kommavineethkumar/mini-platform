@@ -9,7 +9,7 @@ import { progressText } from "./packs";
 import { whatOf } from "./plan";
 import { dots } from "./parts";
 import { goingText } from "./Together";
-import { useRowStops } from "./rowStops";
+import { useRowStops } from "@mini/kit/src/rowStops";
 import type { TripList } from "./worker";
 
 function MainTrip({ row, list, onOpen }: { row: TripRow; list: TripList; onOpen: (id: string, tab?: Tab) => void }) {
@@ -36,7 +36,7 @@ function MainTrip({ row, list, onOpen }: { row: TripRow; list: TripList; onOpen:
   );
 }
 
-export function TripsPage({ list, column, first: asked, onFirst, onOpen, onAdd, onImport, onMore }: { list: TripList; /** How often Mini asked for the first step. */ first: number; onFirst: (v: FirstTripValues) => Promise<void>; /** What holds this page, and stays. */ column: RefObject<HTMLElement>; onOpen: (id: string, tab?: Tab) => void; onAdd: () => void; onImport: () => void; onMore: (e: MouseEvent) => void }) {
+export function TripsPage({ list, column, past: open, onPast, first: asked, onFirst, onOpen, onAdd, onImport, onAsk, onMore }: { list: TripList; /** Whether the past trips are unfolded, once the person said so. */ past: boolean | null; onPast: (open: boolean) => void; /** How often Mini asked for the first step. */ first: number; onFirst: (v: FirstTripValues) => Promise<void>; /** What holds this page, and stays. */ column: RefObject<HTMLElement>; onOpen: (id: string, tab?: Tab) => void; onAdd: () => void; onImport: () => void; /** The Agent, with the words to finish. */ onAsk: () => void; onMore: (e: MouseEvent) => void }) {
   const { trips } = list, first = trips[0], main = first && isAhead(first) ? first : undefined;
   const others = trips.filter((t) => t !== main && isAhead(t)), theirs = trips.filter((t) => isTheirs(t) && t.status !== "past"), past = trips.filter((t) => t.status === "past");
   // The first one is drawn large. The trip that takes its place there settles in: its small row does not grow into it.
@@ -50,7 +50,7 @@ export function TripsPage({ list, column, first: asked, onFirst, onOpen, onAdd, 
   if (!trips.length) return (
     <EmptyPanel fill level={1} icon="map" title="Where to next?" body="Say where and when. You get the days to plan and a packing list to go with them.">
       <FirstTrip today={list.today} asked={asked} onMake={onFirst} />
-      <div class="tr-first-more"><p class="muted">{"Do you have a calendar file from an airline or a planner? "}<LinkButton size="inline" onClick={onImport}>Import it</LinkButton>{". Rather fill in a form? "}<LinkButton size="inline" haspopup="dialog" onClick={onAdd}>Add trip</LinkButton></p>{more}</div>
+      <div class="tr-first-more"><p class="muted">{"Do you have a calendar file from an airline or a planner? "}<LinkButton size="inline" onClick={onImport}>Import it</LinkButton>{". Rather fill in a form? "}<LinkButton size="inline" haspopup="dialog" onClick={onAdd}>Add trip</LinkButton>{". More to arrange than that? "}<LinkButton size="inline" onClick={onAsk}>Ask the Agent to set it up</LinkButton></p>{more}</div>
     </EmptyPanel>
   );
   return <>
@@ -58,6 +58,6 @@ export function TripsPage({ list, column, first: asked, onFirst, onOpen, onAdd, 
     {main ? <MainTrip row={main} list={list} onOpen={onOpen} /> : <EmptyPanel size="compact" icon="map" title="No trip coming up" />}
     {others.length > 0 && <section aria-labelledby="tr-others"><h2 id="tr-others" class="tr-sec">Later</h2>{rows(others)}</section>}
     {theirs.length > 0 && <section aria-labelledby="tr-theirs"><h2 id="tr-theirs" class="tr-sec">{`Also in ${theirs[0]?.shared?.with}`}</h2>{rows(theirs)}</section>}
-    {past.length > 0 && <Disclosure title={`Past trips (${past.length})`} defaultOpen={!main && !others.length && !theirs.length}>{rows(past)}</Disclosure>}
+    {past.length > 0 && <Disclosure title={`Past trips (${past.length})`} open={open ?? (!main && !others.length && !theirs.length)} onToggle={onPast}>{rows(past)}</Disclosure>}
   </>;
 }

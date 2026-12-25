@@ -15,6 +15,7 @@ import { useHeld } from "./drafts";
 import { MAX_STEPS, PromptRefs, StepCard, StepError, checkSteps, inputOf, stepAt, useSteps, useWords } from "./StepCard";
 import { StepFail } from "./StepFail";
 import { ShowFinds, StepFinds, canShow, foundWords, shownSteps, useFinds } from "./StepFinds";
+import { madeTables, madeTitle } from "../made";
 import { PickStep } from "./PickStep";
 import { TokenField } from "./TokenField";
 import { type Next, type NewStep, canBeStep, choicesOf, forEachOne, nextAfter, sayOf, startInput } from "../stepChoices";
@@ -72,7 +73,7 @@ const formOf = (r: Recipe): RecipeForm => ({
   steps: r.steps.map((s) => ({ action: s.action, label: s.label ?? "", input: JSON.stringify(s.input ?? {}, null, 2), ...(s.ask ? { ask: true } : {}), ...(s.onFail ? { onFail: s.onFail } : {}), ...(s.each ? { each: s.each } : {}), ...(s.when ? { when: s.when } : {}), ...(s.action === BOT_TRIGGER ? { bot: botDraft(s.input) } : {}) })),
 });
 
-/** Ask, for the person choosing it. (`MODE_INFO` is also what the agent is told.) */
+/** "Make changes in Mini", for the person choosing it. (`MODE_INFO` is also what the agent is told.) */
 const ASK_HINT = "Changes inside Mini go ahead. The agent asks you before it sends something out or deletes it. A step that would do that is skipped.";
 /** An input as it is edited, as the recipe keeps it. */
 const asInput = ({ optionsText, ...i }: RecipeForm["inputs"][number]): RecipeInput => ({ ...i, options: i.type === "choice" ? (optionsText ?? "").split(",").map((o) => o.trim()).filter(Boolean) : undefined });
@@ -134,7 +135,7 @@ export function Editor({ recipe, draft, actions, routines = NO_ROUTINES, recipes
   const nowWritten = JSON.stringify([title, icon, inputs, picked, steps.map((s) => [s.action, s.label, s.ask])]);
   const written = useMemo((): Recipe => ({ ...BLANK, id: base.id, title, icon, mode, actions: picked, inputs: inputs.map(asInput), steps: steps.map((s) => ({ action: s.action, label: s.label || actionsNamed(s.action), ...(s.ask ? { ask: true } : {}) })), ...(base.suggested ? { suggested: base.suggested } : {}) }), [nowWritten]);
   const itsRoutines = useMemo(() => (recipe ? routines.filter((r) => r.recipeId === recipe.id && !r.note) : []), [recipe, routines]);
-  const runs = useEditorWhen({ recipe: written, kept: start.runs, rows: itsRoutines, recipes, routines, installed });
+  const runs = useEditorWhen({ recipe: written, kept: start.runs, rows: itsRoutines, recipes, routines, installed, actions });
   const form: RecipeForm = { title, description, icon, category, mode, prompt, picked, inputs, steps, ...(runs.kept ? { runs: runs.kept } : {}) };
   const words = JSON.stringify(form);
   const changed = words !== asSaved;
@@ -207,7 +208,9 @@ export function Editor({ recipe, draft, actions, routines = NO_ROUTINES, recipes
   const own: readonly ActionInfo[] = useMemo(() => OWN_ACTIONS.map((o) => ({ ...o, ...actions.find((a) => a.id === o.id) })), [actions]);
   const known = useMemo(() => [...actions.filter((a) => !own.some((o) => o.id === a.id)), ...own], [actions, own]);
   // The steps that read a document are offered with their switch in Labs on, and where a recipe has one already.
-  const offered = (a: ActionInfo) => readsInside || (a.id !== FILE_TEXT && a.id !== TEXT_FIND) || start.picked.includes(a.id);
+  // So is what only Mini calls of an app the person made (../made.ts).
+  const made = useMemo(() => madeTables(actions), [actions]);
+  const offered = (a: ActionInfo) => (madeTitle(a, made) !== null && (readsInside || (a.id !== FILE_TEXT && a.id !== TEXT_FIND))) || start.picked.includes(a.id);
   const byApp = useMemo(() => {
     const m = new Map<string, ActionInfo[]>();
     for (const a of [...actions.filter((a) => a.appId !== "dev.mini.recipes" && a.appId !== AGENT_APP), ...own.filter((o) => o.id !== QUESTION)].filter(offered)) m.set(a.appId, [...(m.get(a.appId) ?? []), a]);
@@ -251,8 +254,8 @@ export function Editor({ recipe, draft, actions, routines = NO_ROUTINES, recipes
     if (!stepAllowed(picked, s.action)) return { why: "This recipe is not allowed to do this step yet, so it can’t be saved.", allow: true };
     const a = known.find((x) => x.id === s.action);
     if (!a || mayRun(mode, a.sideEffect)) return undefined;
-    return { why: mode === "read" ? "A run leaves this step out: with Mode on “Read” it changes nothing. Choose “Ask” or “Full” under Mode to let it run."
-      : `A run leaves this step out, because it ${a.sideEffect === "destructive" ? "deletes or replaces something" : "sends something outside Mini"}. Choose “Full” under Mode to let it run.` };
+    return { why: mode === "read" ? "A run leaves this step out: with “Look only” it changes nothing. Choose “Make changes in Mini” or “Run every step” to let it run."
+      : `A run leaves this step out, because it ${a.sideEffect === "destructive" ? "deletes or replaces something" : "sends something outside Mini"}. Choose “Run every step” to let it run.` };
   };
   const tried: Recipe | null = useMemo(() => {
     const read = steps.map((s) => (s.bot ? {} : readInput(s.input)));
@@ -394,8 +397,8 @@ export function Editor({ recipe, draft, actions, routines = NO_ROUTINES, recipes
       </div>
       <PromptRefs prompt={prompt} words={stepWords} />
       <div>
-        <div class="lbl">Mode</div>
-        <Segmented<Mode> kind="choice" label="Mode" value={mode} onChange={changeMode} items={(["read", "ask", "full"] as Mode[]).map((m) => ({ value: m, label: MODE_INFO[m].label }))} />
+        <div class="lbl">What it may do</div>
+        <Segmented<Mode> kind="choice" label="What it may do" value={mode} onChange={changeMode} items={(["read", "ask", "full"] as Mode[]).map((m) => ({ value: m, label: MODE_INFO[m].label }))} />
         <div class="hint">{mode === "ask" ? ASK_HINT : MODE_INFO[mode].sub}</div>
       </div>
       <details class="rc-more" open={moreOpen} onToggle={(e) => setMoreOpen((e.currentTarget as HTMLDetailsElement).open)}>

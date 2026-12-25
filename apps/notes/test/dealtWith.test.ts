@@ -24,6 +24,10 @@ describe("the main view's params", () => {
     expect(await onceOnly({ noteId: "n_1", rename: true }, true)).toEqual({ noteId: "n_1", rename: true });
     await settle();
     expect(await onceOnly({ noteId: "n_1", rename: true }, true)).toEqual({ noteId: "n_1" });
+    // A note another app made is laid out once (madeByApp.ui.test.tsx).
+    expect(await onceOnly({ noteId: "n_1", made: "app" }, true)).toEqual({ noteId: "n_1", made: "app" });
+    await settle();
+    expect(await onceOnly({ noteId: "n_1", made: "app" }, true)).toEqual({ noteId: "n_1" });
     expect(JSON.stringify([...m.kv])).not.toContain("n_1");
   });
   it("leave everything else as it is, and go on when storage cannot be read", async () => {

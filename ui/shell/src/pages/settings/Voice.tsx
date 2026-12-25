@@ -210,13 +210,13 @@ export function VoiceSettings(props: PageProps) {
         <Setting id="voice-input" title="Input device" sub="The microphone to record from."
           control={<Select ariaLabel="Input device" width={220} value={prefs.inputDevice} options={inputOptions} onChange={(inputDevice) => save({ inputDevice })} />} />
         <MicTest deviceId={prefs.inputDevice} lang={micTestLanguage(load.data, typeof navigator === "undefined" ? undefined : navigator.language)} />
-        <Setting id="voice-engine" title="Speech recognition" sub="Who turns your voice into words." help="Automatic picks a speech model from Settings › Models, else the browser's own recognition. Audio goes only to the provider you pick."
+        <Setting id="voice-engine" title="Speech recognition" sub="Who turns your voice into words." help="Automatic picks a speech model from Settings › Agent › Models, else the browser's own recognition. Audio goes only to the provider you pick."
           control={<Select ariaLabel="Speech recognition" width={220} value={prefs.provider} options={engineOptions(providers.data, prefs.provider)} onChange={(provider) => save({ provider })} />} />
         <Setting id="voice-autosend" title="Send after I stop talking" sub="Sends after two seconds of silence."
           control={<Toggle label="Send after I stop talking" on={prefs.autoSend} onChange={(autoSend) => save({ autoSend })} />} />
       </SettingGroup>
       <SettingGroup title="Speaking">
-        <Setting id="voice-speak" title="Speak replies" sub={canSpeak ? "Read confirmations and answers aloud." : "This window has no speech synthesis."}
+        <Setting id="voice-speak" title="Speak replies" sub={canSpeak ? "Read confirmations and answers aloud." : "This computer has no voice that Mini can use, so it can't read aloud."}
           control={<Toggle label="Speak replies" on={prefs.speakReplies} disabled={!canSpeak} onChange={(speakReplies) => save({ speakReplies })} />} />
         <Setting id="voice-voice" title="Voice" sub="The voice Mini speaks with."
           control={<Select ariaLabel="Voice" width={220} value={prefs.voice} options={voiceOptions} disabled={!canSpeak} onChange={(voice) => save({ voice })} />} />

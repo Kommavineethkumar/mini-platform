@@ -33,14 +33,14 @@ export function shortBuild(id: string | undefined): string {
 }
 
 export function versionLine(f: BuildFacts): string {
-  return f.version ? `Mini ${f.version}` : "Mini (the host did not say which version)";
+  return f.version ? `Mini ${f.version}` : "Mini (version unknown)";
 }
 
 /** "Shell 1a2b3c4d5e6f · Linux", or what is known of it. */
 export function buildLine(f: BuildFacts, os: ShellOs): string {
   const id = shortBuild(f.shellBuild);
   const parts = [id ? `Shell ${id}` : "", OS_NAME[os], f.dev ? "development build" : ""].filter(Boolean);
-  return parts.length ? parts.join(" · ") : "The host did not say which build this is.";
+  return parts.length ? parts.join(" · ") : "This build is not known.";
 }
 
 /** "mini-host 1.4.2 · API v1 · the desktop app". */

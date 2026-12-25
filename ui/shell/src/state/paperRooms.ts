@@ -163,7 +163,7 @@ export function findPlaced(room: Room, place: Pick<PanePlace, "key" | "appId" | 
   if (is(paneAt(s, place.key))) return place.key as PaneKey;
   const keys: PaneKey[] = [...(s.panes ?? []).map((p) => `c${p.col}` as PaneKey), "dock"];
   const hits = keys.filter((k) => k !== place.key && is(paneAt(s, k)));
-  return hits.length === 1 ? hits[0]! : null;
+  return hits.length === 1 ? hits[0] : null;
 }
 
 /**

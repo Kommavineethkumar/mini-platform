@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { columnDecimals, moneyIn } from "../src/viewMoney";
+import { columnDecimals, moneyIn } from "@mini/sdk/view-money";
 
 const plain = (s: string): string => s.replace(/[\u00a0\u202f]/g, " ");
 afterEach(() => vi.restoreAllMocks());

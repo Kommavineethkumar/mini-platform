@@ -284,6 +284,14 @@ vi.mock("./phoneChanges", async () => {
   const { signal } = await import("@preact/signals");
   return { phoneChangesDigest: signal(null), takeChangesFromPhone: vi.fn() };
 });
+vi.mock("./phoneUpdates", async () => {
+  const { signal } = await import("@preact/signals");
+  return { phoneUpdatesDigest: signal(null), takeUpdatesFromPhone: vi.fn(), wirePhoneUpdates: vi.fn() };
+});
+vi.mock("./phoneShelf", async () => {
+  const { signal } = await import("@preact/signals");
+  return { phoneShelfDigest: signal(null), takeShelfFromPhone: vi.fn() };
+});
 vi.mock("./phoneMates", async () => {
   const { signal } = await import("@preact/signals");
   return { phoneMatesDigest: signal(null), takeMatesFromPhone: vi.fn(async () => {}) };
@@ -598,6 +606,46 @@ describe("reactive bridge", () => {
     await vi.advanceTimersByTimeAsync(60);
     expect(transport.req.mock.calls.at(-1)?.[2]).toMatchObject({ statusItems: [] });
     (changes.phoneChangesDigest as unknown as { value: unknown }).value = null;
+  });
+  it("hands what a phone says of page updates (focus_app core/pageupdates) over only from a paired phone, and publishes the list", async () => {
+    const { store, send } = await setup();
+    const updates = await import("./phoneUpdates");
+    const params = { updates: 1, kind: "seen", place: "p1", marks: [{ id: "w_1", upTo: 5 }] };
+    const cmd = { op: "focus_app" as const, appId: "core", viewId: "pageupdates", params, openIfClosed: false };
+    send(cmd);
+    send({ ...cmd, via: "host" });
+    send({ ...cmd, via: "paired", targetRelaySession: "mrs_1" });
+    expect(updates.takeUpdatesFromPhone).not.toHaveBeenCalled();
+    send({ ...cmd, via: "paired" });
+    expect(updates.takeUpdatesFromPhone).toHaveBeenCalledWith(params);
+    const digest = { v: 1, place: "p1", items: [], more: 0, last: null };
+    (updates.phoneUpdatesDigest as unknown as { value: unknown }).value = digest;
+    await vi.advanceTimersByTimeAsync(60);
+    expect(transport.req.mock.calls.at(-1)?.[2]).toMatchObject({ statusItems: [{ appId: "core.pageupdates", updates: digest }] });
+    (store.relaySessionId as unknown as { value: string | null }).value = "mrs_1";
+    await vi.advanceTimersByTimeAsync(60);
+    expect(transport.req.mock.calls.at(-1)?.[2]).toMatchObject({ statusItems: [] });
+    (updates.phoneUpdatesDigest as unknown as { value: unknown }).value = null;
+  });
+  it("hands a thing on the team's shelf (focus_app core/shelf) over only from a paired phone, and publishes the shelf", async () => {
+    const { store, send } = await setup();
+    const shelf = await import("./phoneShelf");
+    const params = { shelf: 1, place: "p-1", id: "p-2", cmd: "c1" };
+    const cmd = { op: "focus_app" as const, appId: "core", viewId: "shelf", params, openIfClosed: false };
+    send(cmd);
+    send({ ...cmd, via: "host" });
+    send({ ...cmd, via: "paired", targetRelaySession: "mrs_1" });
+    expect(shelf.takeShelfFromPhone).not.toHaveBeenCalled();
+    send({ ...cmd, via: "paired" });
+    expect(shelf.takeShelfFromPhone).toHaveBeenCalledWith(params);
+    const digest = { v: 1, place: "p-1", where: "Design", items: [], last: null };
+    (shelf.phoneShelfDigest as unknown as { value: unknown }).value = digest;
+    await vi.advanceTimersByTimeAsync(60);
+    expect(transport.req.mock.calls.at(-1)?.[2]).toMatchObject({ statusItems: [{ appId: "core.shelf", shelf: digest }] });
+    (store.relaySessionId as unknown as { value: string | null }).value = "mrs_1";
+    await vi.advanceTimersByTimeAsync(60);
+    expect(transport.req.mock.calls.at(-1)?.[2]).toMatchObject({ statusItems: [] });
+    (shelf.phoneShelfDigest as unknown as { value: unknown }).value = null;
   });
   it("hands a message to a teammate (focus_app core/mates) over only from a paired phone, opening nothing, and publishes it", async () => {
     const { store, send } = await setup();

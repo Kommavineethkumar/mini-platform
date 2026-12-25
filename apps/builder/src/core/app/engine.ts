@@ -35,6 +35,7 @@ import {
 } from "./plan";
 import { hasStyle, planFocus, rulesOf, styleOf, type TryStep, tryLines } from "./planread";
 import { armTries } from "./tries";
+import { fixingWords } from "./problemWords";
 import { type Accent, drawIcon, drawPicture } from "../draw/draw";
 import { type Art, applyArt, artIn, artWanted, EMPTY_ART, withoutArt } from "../draw/pictureArt";
 import { ACCESS_CODES, hueOf } from "@mini/draw";
@@ -292,7 +293,6 @@ const WINDOW_SLACK_TOKENS = 512;
 const PROGRESS_EVERY_CHARS = 2048;
 
 const writingLines = (lines: number) => `${PROGRESS.writing} (${lines} ${lines === 1 ? "line" : "lines"})`;
-const fixingProblem = (message: string) => `Fixing a problem: ${message}`;
 
 class Stopped extends Error {}
 
@@ -435,7 +435,7 @@ export async function runTurn(request: TurnRequest): Promise<TurnResult> {
     let problems = await findProblems(request, candidate);
     let unused: string | undefined;
     for (let round = 0; problems.length > 0 && round < MAX_PROBLEM_REPAIRS; round += 1) {
-      request.emit(problems[0].code === "html.size" ? PROGRESS.shorter : fixingProblem(problems[0].message));
+      request.emit(problems[0].code === "html.size" ? PROGRESS.shorter : fixingWords(problems[0]));
       // The line numbers are the checked file's, which is not the reply the model wrote, so each problem quotes its line.
       sent = repairMessages(sent, reply, { kind: "problems", problems: withSource(problems, candidate.html), ...(unused ? { unused } : {}) });
       reply = await stream(request, sent, candidate.html, { onText: watched() });

@@ -57,6 +57,12 @@ describe("welcome words", () => {
     expect(headline(list({}), NOW, [], true)).toBe("Start a session, then add your thoughts as cards.");
     expect(headline(list({}), NOW, [], false)).toBe("Start a session and everyone here can join it.");
   });
+
+  it("asks nobody to start a session who may only look", () => {
+    expect(headline(list({}), NOW, [], false, undefined, false)).toBe("Nothing is on right now. When someone starts a session, you can join it here.");
+    expect(headline(list({}), NOW, ["Ben"], false, undefined, false)).toBe("Ben is in Creative.");
+    expect(headline(list({ earlier: [row("Old", { at: NOW - 86_400_000 })] }), NOW, [], false, undefined, false)).toBe("It is quiet here. Pick up an earlier session.");
+  });
 });
 
 describe("just started and starting soon", () => {

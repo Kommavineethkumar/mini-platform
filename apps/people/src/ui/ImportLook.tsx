@@ -61,7 +61,7 @@ export function ImportLook({ fileName, read, plan, there, list, onDone, onImport
   );
   return (
     <div class="pp-page pp-import" ref={root}>
-      <header class="pp-page-head">{back}<h1>{list !== undefined ? `Add ${peopleSaid(list)}` : source ? `Bring in from ${source}` : "Import contacts"}</h1></header>
+      <header class="pp-page-head">{back}<h1>{list !== undefined ? `Add ${peopleSaid(list)}` : source ? `Import from ${source}` : "Import contacts"}</h1></header>
       {!source && <p class="pp-quiet pp-import-file"><bdi>{fileName}</bdi></p>}
       {faces > 0 && (
         <div class="pp-faces" aria-hidden="true">

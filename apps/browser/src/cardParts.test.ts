@@ -29,7 +29,7 @@ beforeEach(() => {
 
 it("starts from the part that was right-clicked and follows the pick", async () => {
   expect(await m.startParts("t", { at: { x: 3, y: 4 } })).toBe(true);
-  expect(pickParts.mock.calls[0]![1]).toMatchObject({ max: 4, at: { x: 3, y: 4 } });
+  expect(pickParts.mock.calls[0][1]).toMatchObject({ max: 4, at: { x: 3, y: 4 } });
   o.onChange(picked("#s"));
   expect(m.partsPicking.value).toMatchObject({ host: "scores.example", parts: [{ path: "#s" }], want: "" });
 });

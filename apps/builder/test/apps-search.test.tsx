@@ -26,6 +26,9 @@ describe("Your apps search", () => {
     await act(async () => { render(h(StartScreen, { model: null, onSend: vi.fn(), onContinue: vi.fn(), apps: APPS }), root); });
     const field = search();
     expect(field).toBeTruthy();
+    // A screen reader hears the count: the line is there from the start, and only its words change.
+    const said = field!.closest(".bd-apps-head")!.querySelector('.sr-only[role="status"]')!;
+    expect(said.textContent).toBe("");
     expect(field!.placeholder).toBe("Search 4 apps");
     // "/" from the describe box is a character, not the shortcut.
     (document.activeElement as HTMLElement | null)?.blur();
@@ -33,8 +36,10 @@ describe("Your apps search", () => {
     expect(document.activeElement).toBe(field);
     await act(async () => { field!.value = "habit"; field!.dispatchEvent(new Event("input", { bubbles: true })); });
     expect(names()).toEqual(["Habit tracker", "Habit coach"]);
+    expect(said.textContent).toBe("2 of 4 apps");
     await act(async () => { field!.value = "zzz"; field!.dispatchEvent(new Event("input", { bubbles: true })); });
     expect(root.textContent).toContain("No apps match “zzz”.");
+    expect(said.isConnected && said.textContent).toBe("No apps match “zzz”.");
     await act(async () => { field!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
     expect(names()).toHaveLength(4);
   });
@@ -105,7 +110,7 @@ describe("Duplicate an app", () => {
 describe("Surprise me and Clear", () => {
   it("fills a fresh idea, and Clear empties the box", async () => {
     const { SURPRISES, surprise } = await import("../src/core/examples");
-    expect(surprise(SURPRISES[0]!, 0)).not.toBe(SURPRISES[0]);
+    expect(surprise(SURPRISES[0], 0)).not.toBe(SURPRISES[0]);
     expect(SURPRISES).toContain(surprise("", 0.999));
     const onSend = vi.fn();
     await act(async () => { render(h(StartScreen, { model: null, onSend, onContinue: vi.fn() }), root); });
@@ -212,6 +217,8 @@ describe("Describe hint", () => {
     expect(startHint("")).toMatch(/^Enter to make it/);
     expect(startHint("timer")).toMatch(/^A few more words help/);
     expect(startHint("a timer for my tea")).toMatch(/^Enter to make it/);
+    expect(startHint("", [], true)).toBe("Tap Make it when you are ready");
+    expect(startHint("timer", [], true)).toMatch(/^A few more words help/);
     const { WORK_STARTERS } = await import("../src/core/examples");
     expect(WORK_STARTERS.map((x) => startHint(x.text))).toContain("Change any of it first, or make it as it is");
   });

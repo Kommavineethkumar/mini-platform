@@ -19,6 +19,8 @@ export function qs(o: Record<string, string | number | undefined | null>): strin
   return p.length ? `?${p.join("&")}` : "";
 }
 
+/** A task somebody deleted from the board, still kept (docs/PORTAL_API.md § Deleted tasks). */
+export interface GoneTask { id: string; title: string; comments: number; deletedAt: number; deletedBy: { id: string; name: string }; column: string | null; /** The caller may delete it for good. */ canForget: boolean }
 export interface TaskDeletionReview { taskId: string; title: string; commentCount: number; reviewedDeletion: string }
 
 export const APP_ID = "dev.mini.teamboard";
@@ -156,7 +158,7 @@ function exactRevisedPlanDecision(reply: unknown, expected: AssignedAgentPlanSig
   if (r.decision === "signed-off" && r.feedback === null) return {decision:r.decision};
   if (r.decision === "changes-requested" && typeof r.feedback === "string" && planFeedback(r.feedback) === r.feedback)
     return {decision:r.decision,feedback:r.feedback};
-  throw new Error("Portal did not return a recognized revised decision.");
+  throw new Error("Portal did not return a recognised revised decision.");
 }
 
 export type AssignedPlanCompletion =
@@ -214,7 +216,7 @@ function readCompletionReference(value: unknown): CompletionReference | undefine
   return { revision, availability, item: { kind, number, title, state } };
 }
 export interface CompletionReceipt { column: string; receipt: { recordedAt: number } | null }
-export interface TaskPatch { base?: Partial<Task>; reviewedRevision?: string; title?: string; notes?: string; column?: string; workflowRevision?: string; index?: number; assignee?: AssigneeIn | null; assigneeLabel?: string; due?: string | null; milestoneId?: string | null; risk?: Risk | null; labels?: string[]; fields?: Record<string, unknown>; force?: boolean; via?: string; viaApp?: string }
+export interface TaskPatch { base?: Partial<Task> & { was?: number }; reviewedRevision?: string; title?: string; notes?: string; column?: string; workflowRevision?: string; index?: number; assignee?: AssigneeIn | null; assigneeLabel?: string; due?: string | null; milestoneId?: string | null; risk?: Risk | null; labels?: string[]; fields?: Record<string, unknown>; force?: boolean; via?: string; viaApp?: string }
 export interface MoveArgs { column: string; index?: number; force?: boolean; workflowRevision?: string }
 export interface MilestoneIn { title: string; description?: string; dueDate?: string | null }
 export interface MilestonePatch { title?: string; description?: string; dueDate?: string | null; status?: "open" | "closed" }
@@ -431,6 +433,11 @@ export function boardApi(c: PortalClient, ctx: Ctx) {
       const receipt = await c.request<{ ok?: boolean }>("POST", `/tasks/${enc(id)}/deletion-review`, { reviewedDeletion });
       if (receipt?.ok !== true) throw new Error("Portal did not confirm the deletion.");
     },
+    /** What was deleted from this board in the last 30 days, newest first; only where the board says `can.restore`. */
+    goneTasks: () => c.request<{ tasks: GoneTask[] }>("GET", `${base()}/board/deleted`).then((r) => r.tasks),
+    /** Puts a deleted task back where it was, with its comments. */
+    bringBackTask: (id: string) => c.request<{ task: Task }>("POST", `/tasks/${enc(id)}/restore`, {}).then((r) => r.task),
+    forgetTask: (id: string) => c.request("DELETE", `/tasks/${enc(id)}/deleted`),
     task: (id: string) => c.request<TaskReview & { comments: Comment[] }>("GET", `/tasks/${enc(id)}`),
     comments: (id: string) => c.request<{ comments: Comment[] }>("GET", `/tasks/${enc(id)}/comments`).then((r) => r.comments),
     /** Clears this person's inbox rows about the comments up to that one; a question or a hand-over stays there until it is answered. */
@@ -473,9 +480,9 @@ export function boardApi(c: PortalClient, ctx: Ctx) {
   };
 }
 type SharedBoardApi = ReturnType<typeof boardApi>;
-type PortalOnly = "readPublishedAgentSuccessor" | "assignedSuccessorDecision" | "assignedAgentPlanSignoff" | "assignedRevisedPlanDecision" | "readPublishedAgentRevision" | "assignedAgentPlanChange" | "readAssignedAgentReviewPlan" | "reviewCoverage" | "readTaskReview" | "readCompletionReceipt" | "proposals" | "previewDeletion" | "deleteReviewedTask";
+type PortalOnly = "readPublishedAgentSuccessor" | "assignedSuccessorDecision" | "assignedAgentPlanSignoff" | "assignedRevisedPlanDecision" | "readPublishedAgentRevision" | "assignedAgentPlanChange" | "readAssignedAgentReviewPlan" | "reviewCoverage" | "readTaskReview" | "readCompletionReceipt" | "proposals" | "previewDeletion" | "deleteReviewedTask" | "goneTasks" | "bringBackTask" | "forgetTask";
 export type BoardApi = Omit<SharedBoardApi, PortalOnly> & Partial<Pick<SharedBoardApi, PortalOnly>> & {
-  /** The personal board only: puts a task back as `deleteTask` answered it (`was`). A portal cannot. */
+  /** The personal board only: puts a task back as `deleteTask` answered it (`was`). A Portal keeps a deleted task itself: `bringBackTask`. */
   restoreTask?: (deleted: DeletedTask) => Promise<Task>;
   /** The personal board only: adds a whole plan in one change, in the place of the samples nobody touched (projectPlan.ts). */
   setUpProject?: (plan: ProjectPlan) => Promise<ProjectMade>;

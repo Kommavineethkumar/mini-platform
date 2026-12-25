@@ -1,7 +1,7 @@
 // BLD-01: start something new. "What are you making?" (App, Add-on, Theme, Widget), then "Name your …" with Create. App and
 // Widget are made here from the starter blueprints, as a project of their own; the one open now is kept. An add-on and a theme are
 // not made in Builder, and the start says where they are made. A theme is made here: described, previewed, applied to Mini.
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { Banner, Field, Icon, Select, Sheet } from "@mini/kit";
 import { BOARD_KIT, KINDS, LIVE_CARD, addonCommand, checkName, draftForKind, kindInfo, starterFor, startersFor, type MakeKind } from "../core/kinds";
 import { blueprint } from "../core/blueprints";
@@ -42,6 +42,9 @@ export function StartNew({ draft, onCreate, onClose, model, themeNow, onTheme, b
   const info = kind ? kindInfo(kind) : null;
   const made = info?.made === "builder";
   const [inUse, setInUse] = useState(false);
+  // The sheet hands the keyboard over only as it opens; the Name field comes a step later, so it takes the keyboard itself.
+  const form = useRef<HTMLDivElement>(null);
+  useEffect(() => { if (kind) form.current?.querySelector("input")?.focus(); }, [kind]);
   useEffect(() => {
     if (!boardKits?.off || !boardKits.shelf) return;
     let live = true;
@@ -102,12 +105,12 @@ export function StartNew({ draft, onCreate, onClose, model, themeNow, onTheme, b
         kitMod ? <kitMod.KitMaker model={model} shelf={boardKits?.shelf} {...(boardKits?.team && !boardKits.off ? { team: boardKits.team } : {})} theme={themeNow} onTheme={onTheme} />
           : failed ? <Banner class="note" tone="warn" role="alert">{failed}</Banner> : <p class="muted small" role="status">Opening the kit maker…</p>
       ) : (
-        <div class="stack">
-          <Field label="Name" value={name} placeholder={kind === "widget" ? "Focus today" : "Focus timer"} autoFocus error={error}
+        <div class="stack" ref={form}>
+          <Field label="Name" value={name} placeholder={kind === "widget" ? "Focus today" : "Focus timer"} error={error}
             onInput={(v) => { setName(v); setError(undefined); }} onEnter={() => void create()} />
           {kind === "addon" ? (
             <div class="stack" data-testid="start-addon">
-              <p class="muted small">An add-on puts a panel inside another app, so it starts from the terminal, not in Builder. Run this, then link the folder in Settings › Developer:</p>
+              <p class="muted small">An add-on puts a panel inside another app, so it starts from the terminal, not in Builder. Run this, then link the folder in Settings › Advanced › Developer:</p>
               <pre class="code mono ro">{addonCommand(name)}</pre>
               <div class="row-gap"><CopyButton text={() => addonCommand(name)} label="Copy the command" word="Copy command" /></div>
             </div>

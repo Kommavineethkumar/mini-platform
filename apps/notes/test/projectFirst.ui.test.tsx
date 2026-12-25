@@ -10,19 +10,19 @@ const notes = Array.from({ length: COUNT }, (_, i) => {
 });
 
 const apiMocks = vi.hoisted(() => ({
-  list: vi.fn(async () => [] as any[]),
-  search: vi.fn(async () => [] as any[]),
+  list: vi.fn(async () => [] as unknown[]),
+  search: vi.fn(async () => [] as unknown[]),
   create: vi.fn(),
-  update: vi.fn(async (_id: string, _patch: { text?: string }) => ({}) as any),
+  update: vi.fn(async (_id: string, _patch: { text?: string }) => ({}) as unknown),
   remove: vi.fn(),
   restore: vi.fn(),
-  trash: vi.fn(async () => [] as any[]),
-  revisions: vi.fn(async () => [] as any[]),
+  trash: vi.fn(async () => [] as unknown[]),
+  revisions: vi.fn(async () => [] as unknown[]),
   restoreRevision: vi.fn(),
 }));
 /** Per-row work the list does while it renders: the preview text and the relative time. */
 const rowWork = vi.hoisted(() => ({ previewOf: vi.fn(), ago: vi.fn() }));
-const sdk = vi.hoisted(() => ({ listeners: new Map<string, (a: any) => void>() }));
+const sdk = vi.hoisted(() => ({ listeners: new Map<string, (a: unknown) => void>() }));
 vi.mock("../src/api", () => ({ api: apiMocks, explain: (e: unknown) => String((e as Error)?.message ?? e) }));
 vi.mock("../src/core", async (original) => {
   const core = await original<typeof import("../src/core")>();
@@ -37,20 +37,20 @@ vi.mock("@mini/kit", async (original) => {
 vi.mock("@mini/sdk", () => ({
   mini: {
     context: { workspace: "local:ws_1" }, settings: {}, view: { params: { noteId: "n_1" }, slot: "pane" },
-    on: (name: string, cb: (a: any) => void) => { sdk.listeners.set(name, cb); return () => {}; }, handle: () => () => {}, sidebar: { on: () => () => {} },
+    on: (name: string, cb: (a: unknown) => void) => { sdk.listeners.set(name, cb); return () => {}; }, handle: () => () => {}, sidebar: { on: () => () => {} },
     ui: { setTitle: vi.fn(), toast: vi.fn(), openView: vi.fn() },
   },
 }));
 import { parseProjectHere, setProjectHere } from "@mini/kit";
 import { App } from "../src/App";
 
-if (!globalThis.ResizeObserver) globalThis.ResizeObserver = class { observe() {} disconnect() {} unobserve() {} } as any;
+if (!globalThis.ResizeObserver) globalThis.ResizeObserver = class { observe() {} disconnect() {} unobserve() {} } as never;
 const host = document.createElement("div");
 document.body.append(host);
 beforeEach(() => {
   vi.clearAllMocks(); sdk.listeners.clear();
   apiMocks.list.mockResolvedValue(notes); apiMocks.trash.mockResolvedValue([]); apiMocks.search.mockResolvedValue([]);
-  apiMocks.update.mockImplementation(async (id, patch) => ({ ...notes.find((n) => n.id === id)!, text: patch.text ?? "", title: (patch.text ?? "").split("\n")[0]!, updatedAt: 20_000 }));
+  apiMocks.update.mockImplementation(async (id, patch) => ({ ...notes.find((n) => n.id === id)!, text: patch.text ?? "", title: (patch.text ?? "").split("\n")[0], updatedAt: 20_000 }));
 });
 afterEach(() => render(null, host));
 const tick = async (n = 6) => { for (let i = 0; i < n; i++) await act(async () => { await Promise.resolve(); }); };

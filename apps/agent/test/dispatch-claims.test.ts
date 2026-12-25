@@ -41,11 +41,11 @@ describe("a stop never loses a message, and an admission answered after it never
     expect(s2.snapshot).toMatchObject({ running: false, waiting: false });
     expect(s2.snapshot.queue.map((q) => q.id)).toEqual(["kept_two"]);
     expect(admit).not.toHaveBeenCalled();
-    gates[0]!();
+    gates[0]();
     await s1.idle();
     s2.resume();
     await tick();
-    gates[1]!();
+    gates[1]();
     await s2.idle();
     expect(admit).toHaveBeenCalledTimes(1);
     expect(p.requests).toHaveLength(2);
@@ -61,7 +61,7 @@ describe("a stop never loses a message, and an admission answered after it never
     s.send("also this", undefined, "steer", "kept_steer", a.admit);
     expect(s.snapshot.steered).toEqual(["kept_steer"]);
     s.stop();
-    gates[0]!();
+    gates[0]();
     await s.idle();
     expect(s.snapshot.running).toBe(false);
     // Admitted only now: the run it was meant for is over and the person stopped it.
@@ -73,7 +73,7 @@ describe("a stop never loses a message, and an admission answered after it never
     // The next explicit resume sends it, once (already admitted: not asked again).
     s.resume();
     await tick();
-    gates[1]!();
+    gates[1]();
     await s.idle();
     expect(p.requests).toHaveLength(2);
     expect(a.asked).toHaveBeenCalledTimes(1);
@@ -89,7 +89,7 @@ describe("a stop never loses a message, and an admission answered after it never
     s.stop();
     a.answer(true);
     await tick();
-    gates[0]!();
+    gates[0]();
     await s.idle();
     await tick(5);
     expect(s.snapshot.running).toBe(false);
@@ -123,7 +123,7 @@ describe("a stop never loses a message, and an admission answered after it never
     expect(s.snapshot.queue.map((q) => q.id)).toEqual(["kept_two"]);
     s.resume();
     await tick();
-    gates[0]!();
+    gates[0]();
     await s.idle();
     expect(p.requests).toHaveLength(1);
   });
@@ -187,7 +187,7 @@ describe("an admitted attempt is an execution claim no lease or clock hands to a
     await a.commit("att");
     await a.close();
     expect(stored(d)[0]).toMatchObject({ id: "att", dispatch: t });
-    expect(stored(d)[0]!.owner).toBeUndefined();
+    expect(stored(d)[0].owner).toBeUndefined();
     const b = new UnsentStore(kv, host(new Map()), () => t + 1);
     await b.load();
     expect(await b.claim("att")).toEqual({ error: "uncertain" });
@@ -196,7 +196,7 @@ describe("an admitted attempt is an execution claim no lease or clock hands to a
     const got = await b.claim("att", { resolve: true });
     expect("rec" in got && got.rec).toMatchObject({ id: "att", kind: "sending", text: "Ship it" });
     expect(stored(d)[0]).toMatchObject({ id: "att", owner: b.me });
-    expect(stored(d)[0]!.dispatch).toBeUndefined();
+    expect(stored(d)[0].dispatch).toBeUndefined();
     await b.close();
   });
 

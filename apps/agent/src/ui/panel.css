@@ -111,6 +111,7 @@
 .ag-panel .pn-results { display: flex; flex-direction: column; gap: var(--sp-15); min-width: 0; }
 .ag-panel .pn-card { display: flex; align-items: center; gap: var(--sp-2); width: 100%; min-width: 0; min-height: var(--hit); box-sizing: border-box; padding: var(--sp-1) var(--sp-25); border: 0; border-radius: var(--c-card-r, var(--r-lg)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); color: var(--ink); font: inherit; font-size: var(--fs-sm); text-align: left; animation: mini-line-in var(--dur-enter) var(--ease) backwards; }
 .ag-panel .pn-card > svg { flex: none; color: var(--faint); transition: transform var(--dur-fast) var(--ease); }
+.ag-panel .pn-agents > svg { flex: none; }
 .ag-panel .pn-card:hover > svg { color: var(--ink); transform: translateX(var(--sp-05)); }
 .ag-panel .pn-card:active { opacity: .8; }
 .ag-panel .pn-card-lead { flex: none; min-width: var(--sp-4); display: inline-flex; align-items: center; justify-content: center; color: var(--faint); }
@@ -125,7 +126,6 @@
 .ag-panel .pn-agents:hover { color: var(--ink); }
 .ag-panel .pn-agents-lead { flex: none; display: inline-flex; align-items: center; }
 .ag-panel .pn-agents-t { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ag-panel .pn-agents > svg { flex: none; }
 
 /* Jump to latest, for a reader who scrolled up: the strip has no height of its own. It lays the panel's ground (the
    page's --ground: the panel paints no surface of its own) over the foot of the thread, solid from the bottom up to the

@@ -298,7 +298,7 @@ pub fn resolve_scope(state: &HostState, kind: ScopeKind, id: Option<String>) -> 
         ScopeKind::User => None,
         ScopeKind::Workspace => Some(id.unwrap_or(ctx.workspace)),
         ScopeKind::Project => Some(id.or(ctx.project).ok_or_else(|| bad("No active project for a project install."))?),
-        ScopeKind::Org => Some(id.or(ctx.org).ok_or_else(|| bad("No active organization."))?),
+        ScopeKind::Org => Some(id.or(ctx.org).ok_or_else(|| bad("No active organisation."))?),
         ScopeKind::Public => return Err(bad("Apps cannot be installed with public scope.")),
     };
     Ok(Scope { kind, id })
@@ -461,6 +461,16 @@ pub fn list_json_view(state: &HostState, ctx: &Context, view: ManifestView) -> M
             }
             v
         })
+        .collect())
+}
+
+/// `GET /api/v1/apps` for an app, which may only see which apps are here: each row of [`list_json`] without its
+/// manifest and where it came from.
+pub fn overview_rows(state: &HostState, ctx: &Context) -> MiniResult<Vec<Value>> {
+    Ok(visible_installs(state, ctx)?
+        .into_iter()
+        .map(|(_, installs)| runtime_guard(installs[0].clone()))
+        .map(|a| json!({ "id": a.id, "name": a.manifest.name, "version": a.version, "icon": icon_url(&a.id), "kind": a.manifest.effective_kind(), "enabled": a.enabled, "required": a.required }))
         .collect())
 }
 
@@ -710,13 +720,17 @@ mod slim {
     }
 }
 
+fn icon_url(id: &str) -> String {
+    format!("/api/v1/apps/{id}/icon")
+}
+
 /// [`app_json`] with the manifest in `view`.
 pub fn app_json_view(app: &InstalledApp, view: ManifestView) -> Value {
     let mut v = json!({
         "id": app.id,
         "version": app.version,
         "name": app.manifest.name,
-        "icon": format!("/api/v1/apps/{}/icon", app.id),
+        "icon": icon_url(&app.id),
         "iconLayers": icon_layer_count(&app.manifest),
         "kind": app.manifest.effective_kind(),
         "manifest": manifest_json(&app.manifest, view),
@@ -776,7 +790,7 @@ pub(crate) fn capability_label(c: &mini_contract::CapabilityRequest) -> String {
         "actions.invoke" => "Can use actions of other apps".into(),
         id if id == mini_contract::topbar_activities::CONSENT_ID => mini_contract::topbar_activities::CONSENT_LABEL.into(),
         "storage.kv" => "Keep its own data".into(),
-        "storage.person" => "Keep notes that follow you into every workspace (never shared with an organization)".into(),
+        "storage.person" => "Keep notes that follow you into every workspace (never shared with an organisation)".into(),
         "host.fs" => {
             let mode = c.constraints.get("mode").and_then(|v| v.as_str()).unwrap_or("r");
             let roots = c.constraints.get("roots").map(|v| v.to_string()).unwrap_or_else(|| "[]".into());
@@ -825,12 +839,13 @@ pub(crate) fn capability_label(c: &mini_contract::CapabilityRequest) -> String {
         "notify" => "Show notifications".into(),
         "web.pdf" => "Save a PDF you choose, from a public web address or your Downloads, into the PDFs folder of your workspace".into(),
         "speech" => "Download speech models to this computer when you ask, and remove them".into(),
-        "portal.api" => "Act on your organization's portal".into(),
+        "portal.api" => "Act on your organisation's portal".into(),
         "collab.messages" => "Read and send your team chats, mentions and mail as you".into(),
         "channels.read" => "See which chat channels are connected".into(),
         "channels.send" => "Send you messages through your connected chat channels".into(),
         "skills.write" => "Save and change skills in your skills folder after you approve it".into(),
-        "shell.launcher" => "Arrange your launcher and add commands to it. You are asked before one first runs".into(),
+        "shell.launcher" => "Arrange your command bar and add commands to it. You are asked before one first runs".into(),
+        "shell.settings" => "Change how Mini looks, where it opens and Do Not Disturb. Mini's own apps only".into(),
         "shell.views" => "Open other apps and hand them what to do (for example, ask the Agent)".into(),
         "schedule" => "Run its own actions on a schedule while Mini is open".into(),
         "device.microphone" => "Use your microphone while you talk to it".into(),
@@ -1120,6 +1135,24 @@ pub fn quarantine_namespace_violations(state: &HostState) -> MiniResult<Vec<Stri
     Ok(off)
 }
 
+/// The bundled packages' checksums by id. Every start reads them before the window opens, so the manifests around them, nearly
+/// all of the catalogue, are passed over and not built.
+#[cfg(not(feature = "bundled-catalog-from-disk"))]
+fn bundled_checksums() -> std::collections::HashMap<String, String> {
+    #[derive(serde::Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Row {
+        package_id: String,
+        sha256: String,
+    }
+    let rows: Vec<Row> = serde_json::from_slice(&crate::bundled::bundled().local_catalog()).unwrap_or_default();
+    rows.into_iter().map(|r| (r.package_id, r.sha256)).collect()
+}
+#[cfg(feature = "bundled-catalog-from-disk")]
+fn bundled_checksums() -> std::collections::HashMap<String, String> {
+    local_catalog().into_iter().filter_map(|l| Some((l.package_id, l.sha256?))).collect()
+}
+
 /// At startup: refresh any installed first-party (`local`) app whose bundled `.minipkg` changed at the same
 /// version without adding permissions (for example when Mini ships refreshed icons or UI bundles under the same
 /// semver). Preserves scope, enabled/required flags, grants, settings, and KV data.
@@ -1128,20 +1161,14 @@ pub fn refresh_bundled_installs(state: &HostState) -> Vec<String> {
     if installed.is_empty() {
         return Vec::new();
     }
-    let catalog = local_catalog();
-    let mut catalog_sha: std::collections::HashMap<&str, &str> = std::collections::HashMap::with_capacity(catalog.len());
-    for item in &catalog {
-        if let Some(sha) = item.sha256.as_deref() {
-            catalog_sha.insert(item.package_id.as_str(), sha);
-        }
-    }
+    let catalog_sha = bundled_checksums();
     let mut refreshed = Vec::new();
     for prev in installed {
         if !is_first_party(&prev) {
             continue;
         }
         // Fast path: compare against the build-time precomputed catalog SHA-256 without copying or hashing the .minipkg bytes.
-        if let Some(&expected_sha) = catalog_sha.get(prev.id.as_str()) {
+        if let Some(expected_sha) = catalog_sha.get(prev.id.as_str()) {
             if prev.sha256.eq_ignore_ascii_case(expected_sha) {
                 let marker_ok = std::fs::read_to_string(prev.dir.join(".sha256"))
                     .map(|s| s.trim().eq_ignore_ascii_case(expected_sha))
@@ -1210,7 +1237,7 @@ fn refresh_one_with_sha(state: &HostState, prev: InstalledApp, bytes: Vec<u8>, p
     let app = InstalledApp {
         id: prev.id.clone(),
         version: pkg.manifest.version.clone(),
-        manifest: pkg.manifest,
+        manifest: pkg.manifest.into(),
         scope: prev.scope.clone(),
         enabled: prev.enabled,
         required: prev.required,
@@ -1277,7 +1304,7 @@ pub fn catalog_entry_allowed(entry: &Value) -> bool {
 
 /// Action ids are global: refuse a package that declares one another installed app declares.
 pub(crate) fn check_action_ids(state: &HostState, manifest: &Manifest) -> MiniResult<()> {
-    for other in state.store.app_list()? {
+    for other in state.cached_apps()?.iter() {
         if other.id == manifest.id {
             continue;
         }
@@ -1367,7 +1394,7 @@ pub fn begin_install_with_options(
     // is shown to the person first (a background block still does nothing until turned on). An unchanged reinstall keeps the answer
     // already given, so it is not asked again. Mini's own apps (a first-party source) are trusted and never asked (D23.1).
     let same_scope = state.store.app_get(&pkg.manifest.id, &scope)?;
-    let prev_manifest = same_scope.as_ref().map(|a| &a.manifest);
+    let prev_manifest = same_scope.as_ref().map(|a| &*a.manifest);
     let third_party = !is_first_party_source(source);
     let force_review = third_party && (background_new_or_changed(prev_manifest, &pkg.manifest) || alerts_new_or_changed(prev_manifest, &pkg.manifest));
     let needs_review = replaces.is_some() || pkg.manifest.capabilities.iter().any(|c| !AUTO_GRANTED.contains(&c.id.as_str())) || force_review;
@@ -1588,7 +1615,7 @@ fn finish_authorized_install(
     let app = InstalledApp {
         id: pkg.manifest.id.clone(),
         version: pkg.manifest.version.clone(),
-        manifest: pkg.manifest,
+        manifest: pkg.manifest.into(),
         scope: scope.clone(),
         enabled: previous.as_ref().map(|p| p.enabled).unwrap_or(true),
         required: required || previous.as_ref().map(|p| p.required).unwrap_or(false),
@@ -2159,7 +2186,7 @@ pub fn dev_link(state: &HostState, folder: &Path) -> MiniResult<InstalledApp> {
     let app = InstalledApp {
         id: manifest.id.clone(),
         version: manifest.version.clone(),
-        manifest,
+        manifest: manifest.into(),
         scope,
         enabled: true,
         required: false,
@@ -2222,7 +2249,10 @@ pub fn put_app_settings(state: &HostState, app: &InstalledApp, patch: &Value) ->
             stored[k] = v.clone();
         }
     }
+    let before_rev = state.store.kv_app_settings_revision();
     state.store.kv_set("core:app-settings", &app.id, &stored)?;
+    let after_rev = state.store.kv_app_settings_revision();
+    state.update_cached_app_settings(&app.id, std::sync::Arc::new(stored), before_rev, after_rev);
     crate::stain_origins::settings_changed(state, &app.id);
     let current = app_settings(state, app)?;
     state.emit(Event::new("app.settings", json!({ "appId": app.id, "settings": current })).for_app(&app.id));
@@ -2623,7 +2653,7 @@ mod express_install_tests {
         let state = &host.state;
         let scope = Scope { kind: ScopeKind::User, id: None };
         let InstallOutcome::Installed(mut app) = begin_install(state, local_package_bytes("dev.mini.notes").unwrap(), scope, "local", false, true).unwrap() else { panic!("install") };
-        app.manifest.capabilities.push(serde_json::from_value(json!({"id": "vault", "reason": "Verification codes"})).unwrap());
+        Arc::make_mut(&mut app.manifest).capabilities.push(serde_json::from_value(json!({"id": "vault", "reason": "Verification codes"})).unwrap());
         state.store.app_upsert(&app).unwrap();
         let mut events = state.events.subscribe();
         let state = state.clone();
@@ -2649,7 +2679,7 @@ mod express_install_tests {
         let state = &host.state;
         let scope = Scope { kind: ScopeKind::User, id: None };
         let InstallOutcome::Installed(mut app) = begin_install(state, local_package_bytes("dev.mini.notes").unwrap(), scope.clone(), "local", false, true).unwrap() else { panic!("install") };
-        app.manifest.capabilities.push(serde_json::from_value(json!({"id": "vault", "reason": "A glance"})).unwrap());
+        Arc::make_mut(&mut app.manifest).capabilities.push(serde_json::from_value(json!({"id": "vault", "reason": "A glance"})).unwrap());
         state.store.app_upsert(&app).unwrap();
         let call = |state: std::sync::Arc<crate::state::HostState>| { let app_id = app.id.clone(); async move {
             crate::caps::call(&state, Actor::App { app_id: app_id.clone() }, app_id, None, "vault", "status", json!({})).await
@@ -2719,7 +2749,7 @@ mod express_install_tests {
         };
         std::fs::write(app.dir.join(".sha256"), "0".repeat(64)).unwrap();
         app.sha256 = "0".repeat(64);
-        app.manifest.data_version += 1;
+        Arc::make_mut(&mut app.manifest).data_version += 1;
         state.store.app_upsert(&app).unwrap();
         migrate::set_recorded(state, &app.id, app.manifest.data_version).unwrap();
 
@@ -2970,7 +3000,7 @@ mod express_install_tests {
                 migrate::check_open(state, &other).unwrap();
                 // A final workspace edit lands between the next preflight and the write hold.
                 let mut candidate = app.clone();
-                candidate.manifest.data_version = to;
+                Arc::make_mut(&mut candidate.manifest).data_version = to;
                 migrate::check_before(state, Some(&app), &candidate.manifest).unwrap();
                 state.store.kv_set(&workspace, "late", &json!("keep this")).unwrap();
                 let hold = migrate::Hold::new(state, &app.id);

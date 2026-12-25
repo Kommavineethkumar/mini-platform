@@ -1,13 +1,11 @@
 .bring-body { display: flex; flex-direction: column; gap: var(--sp-4); }
 .bring-body p { margin: 0; text-wrap: pretty; }
-.bring-found { display: grid; gap: var(--sp-25); min-width: 0; }
 .bring-found > .mini-disc, .bring-body > .mini-disc { margin-inline: calc(-1 * var(--sp-2)); }
 .bring-sample { width: 100%; border-collapse: collapse; font-size: var(--fs-sm); }
 .bring-sample td { padding: var(--sp-1) var(--sp-2) var(--sp-1) 0; border-top: 1px solid var(--hair-0); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
 /* The name takes the room that is left, and is the one that is cut. */
 .bring-sample td:first-child { width: 100%; max-width: 0; color: var(--ink); }
 .bring-sample td:last-child { padding-inline-end: 0; text-align: end; }
-.bring-left { display: grid; gap: var(--sp-1); margin: 0; padding: var(--sp-1) 0 0; list-style: none; font-size: var(--fs-sm); overflow-wrap: anywhere; }
 .bring-ask { display: grid; justify-items: start; gap: var(--sp-15); }
 .bring-columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: var(--sp-3); }
 .bring-columns > * { min-width: 0; }

@@ -73,12 +73,12 @@ function notesOf(text: string): Notes {
     fence = FENCE.exec(line)?.[1] ?? "";
     if (fence) continue;
     const m = NOTE_LINE.exec(line);
-    if (m) said.set(m[1]!, plainWords(m[2]!));
+    if (m) said.set(m[1], plainWords(m[2]));
     else prose.push(line);
   }
   const out = new Map<string, { n: number; text: string }>();
   const add = (label: string) => { if (!out.has(label) && (said.has(label) || /^\d{1,3}$/.test(label))) out.set(label, { n: out.size + 1, text: said.get(label) ?? "" }); };
-  for (const m of prose.join("\n").replace(/`[^`\n]*`/g, "").matchAll(/\[\^([^\]\s]+)\]/g)) add(m[1]!);
+  for (const m of prose.join("\n").replace(/`[^`\n]*`/g, "").matchAll(/\[\^([^\]\s]+)\]/g)) add(m[1]);
   for (const label of said.keys()) add(label);
   return out;
 }
@@ -236,7 +236,7 @@ function mathBlockAt(lines: string[], i: number): { nodes: ComponentChildren[]; 
   for (let j = i; j < lines.length && lines[j].trim(); j++) {
     const line = j === i && !env ? first.slice(2) : lines[j].trimEnd();
     if (!line.endsWith(end)) { body.push(line); continue; }
-    const nodes = mathNodes([...body, env ? line : line.slice(0, -2)].map((x) => x.trim()).filter(Boolean).join(" "));
+    const nodes = mathNodes([...body, env ? line : line.slice(0, -2)].map((x) => x.trim()).filter(Boolean).join(" "), true);
     return nodes && { nodes, next: j + 1 };
   }
   return undefined;
@@ -487,7 +487,7 @@ function blocksOf(lines: string[], depth = 0): ComponentChildren[] {
       const align = (c: number): JSX.CSSProperties => ({ textAlign: table.aligns[c] ?? "left" });
       blocks.push(
         <div key={k++} class="md-table-box">
-          <div class="md-table-wrap" tabIndex={0} role="region" aria-label={`Table: ${table.head.filter(Boolean).join(", ")}`}>
+          <section class="md-table-wrap" tabIndex={0} aria-label={`Table: ${table.head.filter(Boolean).join(", ")}`}>
             <table class="md-table">
               <thead>
                 <tr>{table.head.map((c, j) => <th key={j} scope="col" class={c.length <= 24 ? "short" : undefined} style={align(j)}>{cellContent(c)}</th>)}</tr>
@@ -498,7 +498,7 @@ function blocksOf(lines: string[], depth = 0): ComponentChildren[] {
                 ))}
               </tbody>
             </table>
-          </div>
+          </section>
           <IconSwapButton class="md-table-copy" icon="copy" activeIcon="check" label="Copy table" activeLabel="Copied" size={14} onClick={copyTable} />
         </div>,
       );
@@ -515,10 +515,10 @@ function blocksOf(lines: string[], depth = 0): ComponentChildren[] {
       while (i < lines.length) {
         const m = NOTE_LINE.exec(lines[i]);
         if (!m) break;
-        let words = m[2]!;
+        let words = m[2];
         i++;
         while (i < lines.length && lines[i].trim() && !startsBlock(lines, i)) words += ` ${lines[i++].trim()}`;
-        rows.push(<li key={rows.length} value={noteNumber(m[1]!)?.n}>{inline(words)}</li>);
+        rows.push(<li key={rows.length} value={noteNumber(m[1])?.n}>{inline(words)}</li>);
         // A blank line between two notes does not end the list of them.
         let j = i;
         while (j < lines.length && !lines[j].trim()) j++;

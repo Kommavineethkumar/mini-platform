@@ -6,7 +6,8 @@
 // new name across files (../names/RenamePanel) are both this list with their own words around it.
 import type { ComponentChild } from "preact";
 import { useEffect, useId, useLayoutEffect, useMemo, useReducer, useRef, useState } from "preact/hooks";
-import { Button, Icon, Kbd, ProgressLine } from "@mini/kit";
+import { Button, type DeskProject, Icon, Kbd, ProgressLine } from "@mini/kit";
+import { OfProject, otherWords } from "../desk/FindViews";
 import { fileIcon } from "../fileIcon";
 import { basename, dirname } from "../paths";
 import type { ResultTarget } from "../search";
@@ -39,7 +40,8 @@ export function useSheet(host: ReplaceHost, groups: readonly SheetGroup[], reset
   /** How the last job went takes the list's place until something is typed or looked for again. */
   const [showEnd, setShowEnd] = useState(false);
   const list = useRef<HTMLDivElement>(null), go = useRef<HTMLDivElement>(null), id = useId();
-  useEffect(() => { setTurned(new Set()); setAt(0); }, [reset]);
+  // Before the list can be pressed: an effect that ran after it was drawn took back a tick made right away.
+  useLayoutEffect(() => { setTurned(new Set()); setAt(0); }, [reset]);
 
   const rows = useMemo(() => groups.flatMap((g): Row[] => [...(g.title ? [{ g }] : []), ...g.files.flatMap((f): Row[] => [{ g, f }, ...f.matches.map((m) => ({ g, f, m }))])]), [groups]);
   const here = rows.length ? Math.min(at, rows.length - 1) : -1;
@@ -90,8 +92,8 @@ export function SheetSummary({ sheet, all, doing, children }: { sheet: Sheet; al
   );
 }
 
-/** The places, or how far the job is, or what became of each file. `next`: what a place without words of its own becomes. */
-export function SheetList({ sheet, next, doing, label, onPick }: { sheet: Sheet; next: string; doing: string; label: string; onPick(target: ResultTarget): void }) {
+/** The places, or how far the job is, or what became of each file. `next`: what a place without words of its own becomes. `otherOf`: the other project a file is in (../desk/finding.ts). */
+export function SheetList({ sheet, next, doing, label, otherOf, onPick }: { sheet: Sheet; next: string; doing: string; label: string; otherOf?(path: string): DeskProject | null; onPick(target: ResultTarget): void }) {
   const { host, groups, busy, ending, rows, here, setAt, flip, isOn, list, id } = sheet;
   // How many letters of a line fit, so what changes is in sight in a narrow pane too: the words before it give way.
   const [letters, setLetters] = useState(Infinity), shown = !busy && !ending && rows.length > 0;
@@ -116,7 +118,7 @@ export function SheetList({ sheet, next, doing, label, onPick }: { sheet: Sheet;
   };
   const fileRow = (path: string, note: ComponentChild, right: ComponentChild) => {
     const name = host.nameOf(path) ?? basename(path), dir = path.startsWith("draft:") ? "" : dirname(path);
-    return <><Icon name={fileIcon(name)} size={14} /><span class="n">{name}</span><span class="d">{dir}</span>{note}<span class="c">{right}</span></>;
+    return <><Icon name={fileIcon(name)} size={14} /><span class="n">{name}</span><span class="d">{dir}</span><OfProject of={otherOf?.(path)} />{note}<span class="c">{right}</span></>;
   };
   if (busy) return <div class="rep-run"><ProgressLine color="var(--accent)" value={busy.total ? busy.done / busy.total : 0} label={busy.undo ? "Putting back" : doing} /></div>;
   if (ending) return (
@@ -143,8 +145,8 @@ export function SheetList({ sheet, next, doing, label, onPick }: { sheet: Sheet;
             {g.files.map((f) => {
               const k = i++, own = ticks(g, f.matches), { on } = own;
               return (
-                <div key={f.path} role="group" aria-label={f.path}>
-                  <div id={`${id}-${k}`} class="fif-file" role="option" aria-selected={k === here} aria-checked={own.checked} aria-label={`${f.path}, ${on} of ${f.matches.length} ticked${host.unsaved(f.path) ? ", has unsaved edits, will not be saved" : ""}`} onClick={() => { setAt(k); flip(g, f.matches); }}>
+                <div key={f.path} role="group" aria-label={`${f.path}${otherWords(otherOf?.(f.path))}`}>
+                  <div id={`${id}-${k}`} class="fif-file" role="option" aria-selected={k === here} aria-checked={own.checked} aria-label={`${f.path}${otherWords(otherOf?.(f.path))}, ${on} of ${f.matches.length} ticked${host.unsaved(f.path) ? ", has unsaved edits, will not be saved" : ""}`} onClick={() => { setAt(k); flip(g, f.matches); }}>
                     {own.tick}
                     {fileRow(f.path, host.unsaved(f.path) && <span class="odd" title="This file has edits you have not saved. It is changed in its tab, and saving stays with you.">unsaved edits, won’t be saved</span>, on === f.matches.length ? on : `${on} of ${f.matches.length}`)}
                   </div>

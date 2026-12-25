@@ -23,7 +23,7 @@ interface Look { action: string; input: (d: Record<string, string>) => Record<st
 const has = (key: string) => (out: Record<string, unknown>) => (Array.isArray(out[key]) ? (out[key] as unknown[]).length > 0 : Number(out[key]) > 0);
 
 const EVENTS: Look = { action: "schedule.events.list.v1", input: (d) => ({ from: d.today, to: d.weekAhead, limit: 1 }), some: has("events") };
-const DATED: Look = { action: "notes.todos.dated.v1", input: (d) => ({ from: d.weekAgo, to: d.weekAhead, today: d.today }), some: has("todos") };
+const DATED: Look = { action: "notes.todos.dated.v1", input: (d) => ({ from: d.monthAgo, to: d.weekAhead, today: d.today }), some: has("todos") };
 const TODOS: Look = { action: "notes.todos.open.v1", input: () => ({ limit: 1 }), some: has("count") };
 
 interface Candidate {

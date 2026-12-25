@@ -132,7 +132,7 @@ export function setUpMise(p: MiseProposal): boolean {
     icon: skipped ? "warn" : "check",
     ...(withUndo ? { action: "Put it back", onAction: () => { if (miseLastSet.peek() === done) putBackMise(); } } : {}),
   });
-  announce(`Desk set for ${p.name}.${withUndo ? " Put it back is in the palette for 10 minutes." : ""}`);
+  announce(`Desk set for ${p.name}.${withUndo ? " Put it back is in the command bar for 10 minutes." : ""}`);
   return true;
 }
 

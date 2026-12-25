@@ -156,7 +156,7 @@ const CANT_READ: Problem = { text: "Mini can't read this page's text.", step: TR
 /** Why the model did not answer, as a sentence with one next step. */
 export function problemOf(e: unknown, offline: boolean): Problem {
   const code = e instanceof MiniApiError ? e.code : "";
-  if (code === "not_found") return { text: "Translating needs an AI model. Add one in Settings › Models.", step: { do: "models", label: "Open Models" } };
+  if (code === "not_found") return { text: "Translating needs an AI model. Add one in Settings › Agent › Models.", step: { do: "models", label: "Open Models" } };
   if (offline || code === "network_error") return { text: "You are offline. What isn't translated yet stays as it was.", step: TRY_AGAIN };
   if (code === "timeout") return { text: "Your model took too long to answer.", step: TRY_AGAIN };
   const said = e instanceof MiniApiError ? e.message.trim() : "";
@@ -382,7 +382,7 @@ export async function takeStep(tabId: string, step: ProblemStep, openTab: (url: 
   if (!t) return;
   if (step === "models") {
     void mini.ui.openView({ app: "core", view: "settings", params: { section: "models" } });
-    patch(tabId, { problem: { text: "Add a model in Settings › Models, then try again.", step: TRY_AGAIN } });
+    patch(tabId, { problem: { text: "Add a model in Settings › Agent › Models, then try again.", step: TRY_AGAIN } });
     return;
   }
   if (step === "anyway") { await startTranslate(tabId, { to: t.to, anyway: true }); return; }

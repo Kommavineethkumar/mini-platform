@@ -14,6 +14,8 @@
 //   Notes would not guess, one of `SENDER_KINDS`.)
 //   (`picture: { path, title? }`, in either shape: a picture the sender has already kept in this workspace with
 //   `files.picture.keep.v1`, by the path that answered. The saved note shows it above the text.)
+//   (`source` and `lang`, in either shape: the selection is code, the lines of a file a `SourceRef` of kind `code` names (the
+//   Editor's "Save to Notes"). It is kept as a block of code with that place under it, see code/block.ts.)
 //   A sender's own entry in `kinFrom` (an Agent chat, by its sidebar id, as Mini's shell stamped it) is cited by the note,
 //   the way a note jotted in "Kept about this" cites it, so that panel finds it under "Notes that cite it".
 //   (`path` and `page`: a document with no web address, e.g. the Reader's workspace PDF; see `docOf` at the end.)
@@ -21,7 +23,9 @@
 // Everything here is untrusted text from another app: only the fields named above are read, each is cut to a length,
 // control characters are dropped and anything malformed is left out rather than thrown. Nothing is saved by reading it:
 // the sheet shows what arrived and the person presses Save.
+import { codePlace, isCodeSource, parseSource, type CodeSource } from "@mini/sdk";
 import { kinCitedPage, kinSourceOf } from "@mini/types";
+import { codeMarkdown } from "../code/block";
 import { APP_ID, MAX_TEXT, provenanceLine, safeUrl, type NoteKind, type NoteSource, type UndoHint } from "../core";
 import { pictureLink, pictureName, picturePath, type NotePicture } from "../pictures/model";
 
@@ -63,6 +67,8 @@ export interface Capture {
   prefer?: CaptureMode;
   /** A document with no web address it came from (a workspace path and the page), cited in the note so "Kept about this" finds it. */
   doc?: CaptureDoc;
+  /** The selection is these lines of a file, kept as code. `source.to` always fits the text. `lang`: the code block's language tag. */
+  code?: { source: CodeSource; lang?: string };
   /** A picture of this workspace that goes above the text: its path there, and what it is called. */
   picture?: NotePicture;
   /** The selection is already Markdown quotes (with thoughts between them): kept as it is, not quoted again. */
@@ -155,7 +161,9 @@ export function parseCapture(params: unknown, readBack?: (value: unknown) => Cap
   } else return null;
   if (!selection.trim()) selection = "";
   if (!pageText.trim()) pageText = "";
-  const doc = url ? undefined : docOf(data ?? flat);
+  const code = url ? undefined : codeOf(data ?? flat);
+  if (code) selection = code.text;
+  const doc = url || code ? undefined : docOf(data ?? flat);
   const picture = pictureOf(data ?? flat);
   if (!url && !selection && !pageText && !doc && !picture) return null;
   // Kin: the shell (openView) or the host (an intent) says who sent it; the data never does.
@@ -173,7 +181,8 @@ export function parseCapture(params: unknown, readBack?: (value: unknown) => Cap
   const kind = SENDER_KINDS.includes(asked as NoteKind) ? (asked as NoteKind) : undefined;
   const c: Capture = {
     title, selection, pageText, ...(pageText && pageCut ? { pageCut: true as const } : {}), ...(url ? { url } : {}), ...(app ? { app } : {}), ...(fromApp ? { fromApp } : {}), ...(kin ? { kin } : {}), ...(doc ? { doc } : {}),
-    ...(picture ? { picture } : {}), ...(cites ? { cites } : {}), ...(quoted && selection ? { quoted: true as const } : {}), ...(kind ? { kind } : {}), ...((data ?? flat)?.into === "existing" ? { into: "existing" as const } : {}), ...(back ? { back } : {}),
+    ...(code ? { code: { source: code.source, ...(code.lang ? { lang: code.lang } : {}) } } : {}),
+    ...(picture ? { picture } : {}), ...(cites ? { cites } : {}), ...(quoted && selection && !code ? { quoted: true as const } : {}), ...(kind ? { kind } : {}), ...((data ?? flat)?.into === "existing" ? { into: "existing" as const } : {}), ...(back ? { back } : {}),
   };
   const modes = captureModes(c);
   return modes.includes(prefer as CaptureMode) ? { ...c, prefer: prefer as CaptureMode } : c;
@@ -216,12 +225,12 @@ const KNOWN_APPS: Record<string, string> = {
   "dev.mini.focus": "Focus", "dev.mini.moldable": "Moldable", "dev.mini.recipes": "Recipes", "dev.mini.schedule": "Schedule", "dev.mini.teamboard": "Board",
 };
 /** The app as the citation names it ("via Browser"). */
-export const appLabel = (c: Capture): string => c.app || (c.fromApp && KNOWN_APPS[c.fromApp]?.replace(/^the /, "")) || "";
+export const appLabel = (c: Pick<Capture, "app" | "fromApp">): string => c.app || (c.fromApp && KNOWN_APPS[c.fromApp]?.replace(/^the /, "")) || "";
 
 /** The line under the title: "From the Browser · github.com". Empty when neither is known. */
 export function sourceLine(c: Capture): string {
   const who = (c.fromApp && KNOWN_APPS[c.fromApp]) || c.app || "";
-  const host = hostOf(c.url) || (c.doc ? docWhere(c.doc) : "");
+  const host = hostOf(c.url) || (c.doc ? docWhere(c.doc) : c.code ? codePlace(c.code.source) : "");
   return who ? `From ${who}${host ? ` · ${host}` : ""}` : host ? `From ${host}` : "";
 }
 
@@ -230,11 +239,12 @@ const quote = (s: string): string => s.trim().split("\n").map((l) => `> ${l}`.tr
 /** What `provenanceLine` cites it by. */
 export const citation = (c: Capture) => ({ url: c.url, title: c.title, app: appLabel(c) });
 
-/** What is kept of the capture itself for a choice: its picture, then the quote, the page's text, or nothing more than its source. */
+/** What is kept of the capture itself for a choice: its picture, then the quote, the page's text, or nothing more than its source. Code comes with its source, in one quote. */
 export function kept(c: Capture, mode: CaptureMode): string {
   return [c.picture ? pictureLink(c.picture.label, c.picture.path) : "", keptText(c, mode)].filter(Boolean).join("\n\n");
 }
 function keptText(c: Capture, mode: CaptureMode): string {
+  if (c.code) return codeMarkdown({ code: c.selection, ...c.code, via: appLabel(c) || undefined });
   return mode === "clip" ? (c.quoted ? c.selection.trim() : quote(c.selection)) : mode === "page" ? c.pageText.trim() : "";
 }
 
@@ -263,6 +273,7 @@ export function createInput(c: Capture, mode: CaptureMode, line: string, expecte
   // A text that starts with its own name is not named twice.
   const named = mode === "page" && !own && plainLine(text.split("\n")[0] ?? "") === plainLine(title);
   const body = [named ? "" : title, own, text].filter(Boolean).join("\n\n");
+  if (c.code) return { text: body, kind: kindFor(c, mode), ...(expectedWorkspace ? { expectedWorkspace } : {}) };
   // A document has no web address for the worker to cite: its citation, path and page included, is written here.
   if (c.doc) return { text: `${body}\n\n${docCitation(c)}`, kind: kindFor(c, mode), ...(expectedWorkspace ? { expectedWorkspace } : {}) };
   const app = appLabel(c);
@@ -280,7 +291,7 @@ export function createInput(c: Capture, mode: CaptureMode, line: string, expecte
 /** The block added at the end of an existing note: the person's own line, what was kept, and the citation. */
 export function appendBlock(c: Capture, mode: CaptureMode, line: string): string {
   const body = [cleanLine(line), kept(c, mode)].filter(Boolean).join("\n\n");
-  const cite = c.doc ? docCitation(c) : provenanceLine(citation(c));
+  const cite = c.code ? "" : c.doc ? docCitation(c) : provenanceLine(citation(c));
   return [body, cite].filter(Boolean).join("\n\n") || captureTitle(c);
 }
 
@@ -296,8 +307,26 @@ export function appendedText(current: string, block: string): string {
 
 /** A short preview of what a choice keeps, for the sheet. */
 export function previewOf(c: Capture, mode: CaptureMode, max = 360): { text: string; cut: boolean; length: number } {
-  const full = mode === "clip" ? c.selection.trim() : mode === "page" ? c.pageText.trim() : "";
+  // Code keeps the indent of its first line.
+  const full = c.code ? c.selection : mode === "clip" ? c.selection.trim() : mode === "page" ? c.pageText.trim() : "";
   return { text: full.length > max ? `${full.slice(0, max).trimEnd()}…` : full, cut: full.length > max, length: full.length };
+}
+
+/**
+ * The code named by `source` in a hand-off, with its text: whole lines, without empty ones at the ends, as many as a selection
+ * may be long. Untrusted: only a `SourceRef` of kind `code` counts. The line numbers are made to fit the text that is kept.
+ */
+function codeOf(raw: unknown): { source: CodeSource; lang: string; text: string } | undefined {
+  const r = rec(raw), from = rec(r?.source), given = r?.selection ?? r?.text, source = from && parseSource(from);
+  if (!isCodeSource(source) || typeof given !== "string") return undefined;
+  let lines = text(given, MAX_SELECTION + 1).split("\n");
+  if (lines.join("\n").length > MAX_SELECTION) lines = lines.slice(0, -1);
+  while (lines.length && !lines.at(-1)?.trim()) lines.pop();
+  const first = lines.findIndex((l) => l.trim());
+  if (first < 0) return undefined;
+  lines = lines.slice(first);
+  const { quote: _, ...place } = source, line = source.line + first;
+  return { source: { ...place, line, to: line + lines.length - 1 }, lang: oneLine(r?.lang, 20), text: lines.map((l) => l.trimEnd()).join("\n") };
 }
 
 const UNDO_ACTIONS: ReadonlySet<string> = new Set(["notes.delete.v1", "notes.restore.v1", "notes.revisions.restore.v1"]);

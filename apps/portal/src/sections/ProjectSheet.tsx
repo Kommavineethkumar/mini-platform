@@ -2,12 +2,13 @@
 // for project managers, workspace admins and org admins (PORTAL_API § Project management, migration 9).
 import type { ComponentChildren } from "preact";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import { PageText } from "../pageText";
 import { Button, DateField, Dialog, Field, IconButton, KV, LinkButton, Pill, RadioGroup, Section, SegBar, Select, Sheet, Tabs, TextArea, Who, ago, useTeamWords } from "@mini/kit";
 import * as api from "../portal";
 import { looksLikeSecret } from "../approvalCard";
 import { addHappened, foundAny, happenedWords, healthHint, wordingAsk, whatHappened } from "../checkinDraft";
 import { mini, toPortalError } from "../host";
-import { Async, EmptyState, MoreMenu, Note, confirmDialog, run, toast, useBusy, useResource } from "../kitx";
+import { Async, confirmDialog, EmptyState, Failed, MoreMenu, Note, run, toast, useBusy, useResource } from "../kitx";
 import { useSession } from "../session";
 import { milestoneDay, milestoneEvent, targetDay, targetEvent } from "../projectDates";
 import { projectDid, useSharedProject } from "../sharedProject";
@@ -179,7 +180,7 @@ function Overview({ row, tasks, today }: { row: ProjectRow; tasks: OrgTask[] | u
 
       <Section title="Members" sub={row.manages ? "You can change who is here." : undefined}>
         {row.kind === "project" && row.projectId
-          ? <MembershipEditor kind="project" id={row.projectId} editable={row.manages} leadUserId={row.leadUserId} />
+          ? <MembershipEditor kind="project" id={row.projectId} workspace={row.workspaceName ? { id: row.workspaceId, name: row.workspaceName } : undefined} editable={row.manages} leadUserId={row.leadUserId} />
           : <MembershipEditor kind="workspace" id={row.workspaceId} editable={row.manages} />}
       </Section>
     </>
@@ -278,7 +279,7 @@ function EditProject({ row, onClose, onSaved }: { row: ProjectRow; onClose: () =
 const inFront = (workspace: string): boolean => { try { return bare(mini.context?.workspace) === bare(workspace); } catch { return false; /* not hosted yet */ } };
 
 function UpdateBody({ u, at }: { u: ProjectUpdate; /** The project's workspace: the words marked are those of the one in front, and another may mean something else by them. */ at: string }) {
-  const mark = useTeamWords(mini.words);
+  const words = useTeamWords(mini.words), seen = new Set<string>(), mark = inFront(at) ? (text: string) => words(text, seen) : undefined;
   const h = isHealth(u.health) ? u.health : "on_track";
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-15)" }}>
@@ -286,7 +287,8 @@ function UpdateBody({ u, at }: { u: ProjectUpdate; /** The project's workspace: 
         <Pill kind={HEALTH_KIND[h]} dot>{HEALTH_LABEL[h]}</Pill>
         {u.title && <b style={{ fontWeight: "var(--fw-semibold)", minWidth: 0, overflowWrap: "anywhere" }}>{u.title}</b>}
       </div>
-      <p class="portal-prose">{inFront(at) ? mark(u.body) : u.body}</p>
+      {/* Check-ins writes its parts under "## Completed" and the like: those are drawn as headings and lists. Anything else shows as it was typed. */}
+      {/^## \S/m.test(u.body) ? <PageText text={u.body} title="" mark={mark} /> : <p class="portal-prose">{mark ? mark(u.body) : u.body}</p>}
     </div>
   );
 }
@@ -529,7 +531,7 @@ function CheckInDialog({ row, tasks, today, lastPosted, onClose, onPosted }: Che
       {confirmation && <div class="portal-fieldset">
         <p role="status">Portal did not confirm this check-in. Your draft is still here. Check recent posts before trying again.</p>
         <Button disabled={busy} onClick={() => void checkRecent()}>{busy ? "Checking…" : "Check recent posts"}</Button>
-        {confirmation.error && <p role="alert">Could not load recent check-ins. Your draft has not been resent.</p>}
+        {confirmation.error && <Failed error="Could not load recent check-ins. Your draft has not been resent." />}
         {confirmation.recent && (confirmation.recent.length ? <>
           <p>These are recent posts, not a receipt. Posting again could create a duplicate.</p>
           <ul aria-label="Recent check-ins">{confirmation.recent.map((update) =>
@@ -620,13 +622,14 @@ function Milestones({ row, today, fromRoadmap, fromLink, onChanged }: { row: Pro
     <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-3)" }}>
       <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)" }}>
         <span class="muted" style={{ flex: 1, fontSize: "var(--fs-sm)" }}>Checkpoints with a due date. Tasks are linked to a milestone on the board.</span>
-        {may && <Button kind="primary" icon="plus" size="sm" onClick={() => setEditing({})}>New milestone</Button>}
+        {/* As with check-ins: with none yet the empty state holds the button. */}
+        {may && res.data?.length !== 0 && <Button kind="primary" icon="plus" size="sm" onClick={() => setEditing({})}>New milestone</Button>}
       </div>
       {latestListMissing && <Note icon="info">{fromRoadmap ? "The milestone you opened from the roadmap isn't in this list." : "The milestone you opened isn't in this list. It may have been deleted."}</Note>}
       {linked && <div><Button size="sm" kind="ghost" pressed={first}
         onClick={() => setUnpinnedId(first ? linked.id : undefined)}>Selected milestone first</Button></div>}
       <Async res={res} rows={3} isEmpty={(d) => d.length === 0}
-        empty={<EmptyState icon="flag" title="No milestones yet" sub={may ? "Press New milestone to add the first checkpoint this project is working towards." : "A project manager adds milestones."} />}>
+        empty={<EmptyState icon="flag" title="No milestones yet" sub={may ? "Add the first checkpoint this project is working towards." : "A project manager adds milestones."} action={may ? <Button kind="primary" onClick={() => setEditing({})}>New milestone</Button> : undefined} />}>
         {(list) => {
           const shown = first && linked ? [linked, ...sortMilestones(list.filter(m => m !== linked))] : sortMilestones(list);
           return (

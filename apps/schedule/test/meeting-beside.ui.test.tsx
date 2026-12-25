@@ -61,9 +61,9 @@ it("shows the next one of today when none is on, says so when there is none, and
   await vi.waitFor(() => expect(panel()?.querySelector("h1")?.textContent).toBe("Planning"));
   expect(panel()?.textContent).toContain("Next, ");
   await act(async () => { lab.shared.rows = lab.shared.rows.slice(0, 1); lab.shared.tell(); });
-  expect(panel()?.textContent).toContain("No more meetings today.");
+  expect(panel()?.textContent).toContain("No more meetings today");
   await press("Open Schedule");
   expect(lab.openView).toHaveBeenLastCalledWith({ app: "dev.mini.schedule", view: "main", params: {} });
   await setLabs({});
-  expect(panel()?.textContent).toContain("Turn on “While a meeting is on” in Settings, under Labs.");
+  expect(panel()?.textContent).toContain("Turn on “While a meeting is on” in Settings › Advanced › Labs.");
 });

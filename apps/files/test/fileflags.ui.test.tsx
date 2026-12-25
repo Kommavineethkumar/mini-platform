@@ -62,9 +62,9 @@ const FILES: Record<string, string> = { "Contracts/Lease.md": "# Lease\n", "Cont
 const settle = async (ms = 0) => { for (let i = 0; i < 6; i++) await act(async () => { await new Promise((done) => setTimeout(done, ms / 6)); }); };
 const tell = async (event: string, value: unknown) => { await act(async () => { for (const fn of sdk.listeners.get(event) ?? []) fn(value); }); await settle(); };
 const changed = async () => { await tell("storage.changed", { key: markKey("x"), workspace: "fixture" }); await settle(150); };
-async function mount(on = true, marks: Record<string, object> = {}) {
+async function mount(on = true, marks: Record<string, object> = {}, files = FILES) {
   sdk.settings = on ? { labsFlags: true } : {};
-  disk.fake = fakeCtx(FILES);
+  disk.fake = fakeCtx(files);
   (disk.fake.ctx as { settings: unknown }).settings = sdk.settings;
   for (const [path, mark] of Object.entries(marks)) disk.fake.store.set(markKey(path), { path, kind: "file", mark: "rose", at: 1, ...mark });
   await act(() => render(<App />, root));
@@ -155,6 +155,18 @@ it("the page: by day and by mark, one mark at a time, Done with Undo, and back",
   expect(page()).toBeNull(); expect(document.activeElement?.getAttribute("aria-label")).toBe("More");
 });
 
+it("the button for more marks goes with the last of them, and the keyboard goes on to the first it brought", async () => {
+  const old = Array.from({ length: 205 }, (_, i) => `Old/${i}.md`);
+  await mount(true, Object.fromEntries(old.map((path) => [path, {}])), Object.fromEntries(old.map((path) => [path, "x"])));
+  await openPage();
+  const more = button("Show 5 more", page());
+  more?.focus();
+  await act(() => { more?.click(); }); await settle(20);
+  const rows = page()?.querySelectorAll(".flag-open");
+  expect(rows).toHaveLength(205);
+  expect(document.activeElement).toBe(rows?.[200]);
+});
+
 it("a file that went elsewhere is said, found by its name and size, and that can be taken back", async () => {
   await mount(true, { "Old/Lease.md": { size: 8 }, "Plan.md": {}, "Nowhere.md": { size: 999 } });
   await openPage();
@@ -177,6 +189,20 @@ it("the names are the person's to change, and an empty one is Files' own again",
   await type(inputs()[0], "Sign here"); await type(inputs()[1], ""); await send();
   expect(disk.fake.store.get(NAMES_KEY)).toEqual({ v: 1, names: { rose: "Sign here" } });
   expect(page()?.textContent).toContain("Sign here");
+});
+
+it("names that cannot be read are not written over, and an odd one stays with the rest", async () => {
+  const newer = { v: 2, list: [{ mark: "rose", name: "Sign by Friday" }] }, odd = { teal: "Ask Ravi", amber: { en: "Waiting on them" } };
+  await mount(true, { "Plan.md": {} });
+  const say = async (words: string) => { await press(button("Names of the marks", page())); await vi.waitFor(() => expect(form()).not.toBeNull()); await type(form()?.querySelectorAll("input")[0], words); await send(); };
+  await openPage();
+  disk.fake.store.set(NAMES_KEY, newer);
+  await say("Sign here");
+  expect(disk.fake.store.get(NAMES_KEY)).toEqual(newer);
+  expect(sdk.toastError).toHaveBeenCalledWith(expect.stringContaining("could not be read. Nothing was changed"));
+  disk.fake.store.set(NAMES_KEY, { v: 1, names: odd });
+  await say("Sign now");
+  expect(disk.fake.store.get(NAMES_KEY)).toEqual({ v: 1, names: { ...odd, rose: "Sign now" } });
 });
 
 it("marks belong to their workspace, and one moved to Trash waits there", async () => {

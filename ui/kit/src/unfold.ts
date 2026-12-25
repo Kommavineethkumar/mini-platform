@@ -14,7 +14,8 @@
 import type { RefObject } from "preact";
 import { useLayoutEffect, useRef } from "preact/hooks";
 import { personActed } from "./acted";
-import { carry, further, land, play, pushedSince, slide, slidesBegun, toMs } from "./flight";
+import { carry, further, land, play, pushedSince, slide, slidesBegun } from "./flight";
+import { toMs } from "./ms";
 import { motionLevel } from "./motion";
 import { ASIDE, beside, isEl, landIfScrolled, placedElsewhere, places, type Place } from "./neighbours";
 

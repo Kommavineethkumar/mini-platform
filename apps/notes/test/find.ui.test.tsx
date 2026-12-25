@@ -126,7 +126,7 @@ describe("find in a note", () => {
     expect(bar()?.querySelector(".find-field[data-said] .find-count")?.textContent).toBe("Replaced 3");
     expect(count()).toBe("No matches");
     expect(document.activeElement).toBe(field());
-    await vi.waitFor(() => expect(apiMocks.update).toHaveBeenLastCalledWith("n_a", { text: box().value }, "local:ws_1"), { timeout: 2_000 });
+    await vi.waitFor(() => expect(apiMocks.update).toHaveBeenLastCalledWith("n_a", { text: box().value }, "local:ws_1", expect.any(Number)), { timeout: 2_000 });
   });
 
   it("in Preview it finds in the page, across bold words, and offers no Replace", async () => {

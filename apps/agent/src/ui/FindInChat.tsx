@@ -1,4 +1,5 @@
-import { Icon, IconButton, rovingNext } from "@mini/kit";
+import { Icon, IconButton, rovingNext, useExit } from "@mini/kit";
+import type { RefObject } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { ConvItem, Run } from "../core/types";
 import { messageBox } from "./keyFocus";
@@ -84,6 +85,9 @@ export function hitLine(query: string, at: number, total: number): string {
   return total ? `${at + 1} of ${total}` : "No matches";
 }
 
+/** Drawn in the bar, so the picture that fades is left when the bar goes, not when the chat does. */
+function Leaves({ bar }: { bar: RefObject<HTMLElement> }) { useExit(bar); return null; }
+
 /** Find in this chat: a pill search over the thread, opened with "/" (outside the message box). Enter and Shift+Enter step through matches; Escape closes. */
 export function FindInChat({ target, chatId, rest }: { target: () => HTMLElement | null; chatId: string;
   /** A long chat's items in order, and the words of those not mounted (`key` changes with them). A match there is mounted when the person goes to it. */
@@ -163,6 +167,7 @@ export function FindInChat({ target, chatId, rest }: { target: () => HTMLElement
   const line = hitLine(query, at, hits.length);
   return (
     <div ref={bar} class="ag-find" role="search" aria-label="Find in this chat" onKeyDown={(e) => { if (e.key === "Escape" && !e.defaultPrevented && !e.isComposing) { e.preventDefault(); e.stopPropagation(); close(); } }}>
+      <Leaves bar={bar} />
       <Icon name="search" size={14} />
       <input ref={input} class="ag-find-input" type="search" aria-label="Find in this chat" placeholder={findPlaceholder(total)} value={query}
         onInput={(e) => setQuery(e.currentTarget.value)}

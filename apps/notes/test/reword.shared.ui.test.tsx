@@ -3,6 +3,7 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { act } from "preact/test-utils";
+import { showWords } from "./showWords";
 import type { CollabRole } from "@mini/types";
 import type { MiniCollab } from "@mini/sdk";
 import type { Note } from "../src/core";
@@ -63,7 +64,7 @@ it("a teammate's edit in my words ends it, and their words stay", async () => {
   expect(box().value).toContain("We go to the lake early");
 });
 it("a viewer is not offered it, and nothing is sent", async () => {
-  await open("viewer");
+  await open("viewer"); await showWords(host);
   const ta = box();
   await act(async () => { ta.focus(); ta.setSelectionRange(0, 4); ta.dispatchEvent(new KeyboardEvent("keydown", { key: "j", ctrlKey: true, bubbles: true, cancelable: true })); }); await tick(200);
   expect(document.querySelector(".reword-beside, .format-bar")).toBeNull();

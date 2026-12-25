@@ -6,10 +6,13 @@ import type { ActionInfo } from "@mini/types";
 import type { CrossHit, CrossKind } from "../../state/crossSearch";
 import { fold } from "../../state/words";
 import { titleMatch, type PaletteItem } from "../../state/rank";
+import { named } from "./hitActions";
 import { sendSource } from "./sendContent";
 
 /** What "@" finds, by the word said for it. */
 const KIND_WORDS: Partial<Record<CrossKind, string>> = { note: "Note", file: "File", recent: "File", task: "Task", event: "Event", tab: "Tab", bookmark: "Bookmark", chat: "Chat" };
+/** Pages that "@" does not list by themselves, but that a person may have picked. */
+const PAGE_WORDS: Partial<Record<CrossKind, string>> = { history: "Page", teampage: "Page" };
 export const MENTION_KINDS: ReadonlySet<CrossKind> = new Set(Object.keys(KIND_WORDS) as CrossKind[]);
 /** Things that go with one question. The Agent takes six attachments, and "Continue in the Agent" adds the answer to them. */
 export const MENTIONS_MAX = 5;
@@ -19,7 +22,7 @@ export const MENTION_LETTERS = 2;
 
 /** A thing in the question, and how it stands in the words. */
 export interface Mention { hit: CrossHit; label: string }
-export const kindOf = (h: Pick<CrossHit, "kind">): string => KIND_WORDS[h.kind] ?? "Thing";
+export const kindOf = (h: Pick<CrossHit, "kind">): string => KIND_WORDS[h.kind] ?? PAGE_WORDS[h.kind] ?? "Thing";
 export const nameOf = (m: Mention): string => m.label.slice(1);
 
 // ---------------------------------------------------------------- the words
@@ -105,10 +108,33 @@ function namedBy(query: string, title: string): number {
   return t === q.trim() && q === q.trim() ? 3 : t.startsWith(q) || t.includes(` ${q}`) ? 2 : 0;
 }
 
+const mayGo = (h: CrossHit, actions: readonly ActionInfo[]): boolean => !h.facts?.private && !!sendSource({ id: h.id, kind: h.kind, title: h.title, data: h }, { typed: "", selection: null }, actions);
+
+/** Several picked things as a question that names them ("@Budget @Plan "), up to the most that go with one; the others by what keeps them. */
+export function mentionAll(hits: readonly CrossHit[], actions: readonly ActionInfo[]): { text: string; held: Mention[]; full: number; out: CrossHit[] } {
+  const seen = new Set<string>(), held: Mention[] = [], out: CrossHit[] = [];
+  let full = 0;
+  for (const hit of hits) {
+    if (!mayGo(hit, actions) || !(KIND_WORDS[hit.kind] ?? PAGE_WORDS[hit.kind])) { out.push(hit); continue; }
+    if (seen.has(same(hit))) continue;
+    seen.add(same(hit));
+    if (held.length >= MENTIONS_MAX) full++; else held.push({ hit, label: labelFor(hit, held) });
+  }
+  return { text: held.map((m) => `${m.label} `).join(""), held, full, out };
+}
+/** What is said when not all of them went in. Nothing when they did. */
+export function mentionAllSaid(r: { held: readonly Mention[]; full: number; out: readonly CrossHit[] }): string {
+  const first = r.out[0];
+  return [
+    r.full ? `The first ${r.held.length} are in your question. At most ${MENTIONS_MAX} things go with one.` : "",
+    first ? `${r.out.length === 1 ? named(first.title) : `${r.out.length} of them`} cannot go with a question.` : "",
+  ].filter(Boolean).join(" ");
+}
+
 /** The things to offer for the letters after "@": named by them, that may be handed on, and not in the question yet. */
 export function offered(query: string, found: readonly CrossHit[], held: readonly Mention[], actions: readonly ActionInfo[]): CrossHit[] {
   const seen = new Set(held.map((m) => same(m.hit)));
-  const may = (h: CrossHit) => MENTION_KINDS.has(h.kind) && !h.facts?.private && !!sendSource({ id: h.id, kind: h.kind, title: h.title, data: h }, { typed: "", selection: null }, actions);
+  const may = (h: CrossHit) => MENTION_KINDS.has(h.kind) && mayGo(h, actions);
   return found.map((h, i) => ({ h, i, n: query ? namedBy(query, h.title) : 1 }))
     .filter((x) => x.n > 0 && may(x.h)).sort((a, b) => b.n - a.n || a.i - b.i)
     .filter((x) => !seen.has(same(x.h)) && seen.add(same(x.h))).slice(0, ROWS_MAX).map((x) => x.h);
@@ -132,7 +158,7 @@ export function goesOf(h: Pick<CrossHit, "kind">): string {
     case "file": case "recent": return "Its text. A long file, a picture or a PDF goes as its name and folder only";
     case "task": return "Its title, notes and due date";
     case "event": return "Its title, time and notes";
-    case "tab": case "bookmark": return "Its title and address, not the page itself";
+    case "tab": case "bookmark": case "history": case "teampage": return "Its title and address, not the page itself";
     case "chat": return "Mini's last answer in it";
     default: return "Its name";
   }
@@ -145,6 +171,7 @@ export function namesSaid(held: readonly Mention[]): string {
 
 const SENT: Partial<Record<string, [one: string, many: (n: number) => string]>> = {
   Note: ["a note's text", (n) => `the text of ${n} notes`], File: ["a file's text", (n) => `the text of ${n} files`], Task: ["a task", (n) => `${n} tasks`],
+  Page: ["a page's address", (n) => `the addresses of ${n} pages`],
   Bookmark: ["a bookmark's address", (n) => `the addresses of ${n} bookmarks`], Event: ["an event", (n) => `${n} events`], Tab: ["a tab's address", (n) => `the addresses of ${n} tabs`], Chat: ["a chat's last answer", (n) => `the last answers of ${n} chats`],
 };
 /** "your question, a note's text and 2 tasks": said on the row too, since a small window has no room beside the list. */

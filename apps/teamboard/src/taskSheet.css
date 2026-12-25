@@ -8,8 +8,9 @@
 /* A date in one press on the left, time for the task on the right; what comes later has its place already. */
 .due-time { display: flex; flex-wrap: wrap; margin-inline-start: auto; }
 .person-acts { margin-inline: 0; gap: 0 var(--sp-1); }
-.person-acts .hg > .btn { margin-inline-start: calc(-1 * var(--sp-2)); }
 .due-acts .btn, .notes-acts > .btn, .person-acts .btn { flex: none; color: var(--muted); font-weight: var(--fw-regular); }
+.about .btn { color: var(--ink2); }
+.person-acts .hg > .btn { margin-inline-start: calc(-1 * var(--sp-2)); }
 .due-acts .btn:hover, .notes-acts > .btn:hover, .person-acts .btn:hover { color: var(--ink); }
 .notes-acts:empty { display: none; }
 .notes-part { display: flex; flex-direction: column; gap: var(--sp-15); min-width: 0; }
@@ -17,18 +18,21 @@
 .notes-field { gap: var(--sp-3); }
 .parts { display: flex; flex-direction: column; gap: var(--sp-4); min-width: 0; }
 .kv-more > .blockers { margin-top: var(--sp-25); }
-.plan-line { min-height: var(--hit-sm); display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--sp-15); font-variant-numeric: tabular-nums; }
+.plan-line, .away-line { min-height: var(--hit-sm); display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--sp-15); font-variant-numeric: tabular-nums; }
+.away-line[hidden] { display: none; }
 /* Quiet lines, one under the other, each as tall as the next whether it holds a button or not. */
 .about { display: flex; flex-direction: column; color: var(--muted); font-size: var(--fs-sm); }
 .about > * { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--sp-15); min-height: var(--hit-sm); margin: 0; font-variant-numeric: tabular-nums; }
 .about > .from-notes { display: block; align-content: center; }
-.about .btn { color: var(--ink2); }
 .about > .tb-surface { padding: 0; border: 0; }
 /* In a narrow pane the names give their column's spare room to the values, so Today and Tomorrow stay side by side, and what else
    goes with the date starts under them, not at the far edge. The one long button of the foot (Run with Agent, Request approval; the
    More button is after it) has a line of its own above, so Delete, More, Close and Save are always one line. */
 @media (max-width: 440px) {
-  .mini-sheet .kv { grid-template-columns: 80px minmax(0, 1fr); column-gap: var(--sp-2); }
+  .mini-sheet .kv { grid-template-columns: max(80px, 4.8em) minmax(0, 1fr); column-gap: var(--sp-2); }
   .due-time { margin-inline-start: 0; }
   .mini-sheet > .df > .grow:empty + .btn:has(+ .ib) { order: -1; flex: 1 0 100%; }
 }
+/* A request that is turned down: why, and what happens to the task. */
+.ts-refuse { display: flex; flex-direction: column; gap: var(--sp-3); }
+.ts-refuse p { margin: 0; }

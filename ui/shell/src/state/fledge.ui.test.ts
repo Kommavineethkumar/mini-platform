@@ -93,11 +93,11 @@ describe("Open as an app", () => {
 
   it("keeps the pane and says why in plain words when the host refuses", async () => {
     desktop(true); labFledge.value = true;
-    reqMock.mockRejectedValue(new Error("The launcher folder is not writable."));
+    reqMock.mockRejectedValue(new Error("The command bar folder is not writable."));
     const ok = await openAsApp({ id: "a", appId: NOTES, viewId: "main" }, { icons: fakeDeps(null) });
     expect(ok).toBe(false);
     expect(layout.value.items.map((i) => i.id)).toEqual(["a", "b"]);
-    expect(toasts.value.at(-1)?.text).toBe("Notes could not open as an app of its own. The launcher folder is not writable.");
+    expect(toasts.value.at(-1)?.text).toBe("Notes could not open as an app of its own. The command bar folder is not writable.");
   });
 });
 

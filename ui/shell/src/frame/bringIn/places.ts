@@ -1,19 +1,23 @@
 // Where each kind of file goes, in the words a person reads before they press. Pure. The first place is the one Mini
 // proposes; the second, where there is one, is offered beside it. A list of passwords has one place, Vault, and is never
 // copied into a folder: the copy would lie there in plain text.
+import * as MINI from "@mini/types/appIds";
 import type { FileKind, Found } from "./recognise";
 
 export const APP = {
-  reader: { id: "dev.mini.reader", name: "Reader" }, schedule: { id: "dev.mini.schedule", name: "Schedule" },
-  vault: { id: "dev.mini.vault", name: "Vault" }, browser: { id: "dev.mini.browser", name: "Browser" },
-  notes: { id: "dev.mini.notes", name: "Notes" }, files: { id: "dev.mini.files", name: "Files" },
-  editor: { id: "dev.mini.editor", name: "Editor" },
-  board: { id: "dev.mini.teamboard", name: "Board" }, spending: { id: "dev.mini.spending", name: "Spending" },
-  people: { id: "dev.mini.keepintouch", name: "Keep in touch" },
-  flashcards: { id: "dev.mini.flashcards", name: "Flashcards" }, cookbook: { id: "dev.mini.cookbook", name: "Cookbook" },
-  belongings: { id: "dev.mini.belongings", name: "Belongings" }, bills: { id: "dev.mini.bills", name: "Bills" },
-  trips: { id: "dev.mini.trips", name: "Trips" }, sharedcosts: { id: "dev.mini.sharedcosts", name: "Shared costs" },
-  habits: { id: "dev.mini.habits", name: "Habits" }, chores: { id: "dev.mini.chores", name: "Chores" },
+  reader: { id: MINI.reader, name: "Reader" }, schedule: { id: MINI.schedule, name: "Schedule" },
+  vault: { id: MINI.vault, name: "Vault" }, browser: { id: MINI.browser, name: "Browser" },
+  notes: { id: MINI.notes, name: "Notes" }, files: { id: MINI.files, name: "Files" },
+  editor: { id: MINI.editor, name: "Editor" },
+  board: { id: MINI.teamboard, name: "Board" }, spending: { id: MINI.spending, name: "Spending" },
+  people: { id: MINI.keepintouch, name: "Keep in touch" },
+  flashcards: { id: MINI.flashcards, name: "Flashcards" }, cookbook: { id: MINI.cookbook, name: "Cookbook" },
+  belongings: { id: MINI.belongings, name: "Belongings" }, bills: { id: MINI.bills, name: "Bills" },
+  tables: { id: MINI.tables, name: "Tables" }, trips: { id: MINI.trips, name: "Trips" }, sharedcosts: { id: MINI.sharedcosts, name: "Shared costs" },
+  habits: { id: MINI.habits, name: "Habits" }, chores: { id: MINI.chores, name: "Chores" }, canvas: { id: MINI.canvas, name: "Canvas" },
+  workouts: { id: MINI.workouts, name: "Workouts" }, watchread: { id: MINI.watchread, name: "Watch and read" }, vehicles: { id: MINI.vehicles, name: "Car and bike" },
+  contacts: { id: MINI.people, name: "People" }, articles: { id: MINI.articles, name: "Articles" },
+  agent: { id: MINI.agent, name: "Agent" },
 } as const;
 export type AppKey = keyof typeof APP;
 
@@ -65,7 +69,8 @@ export function wordsFor(f: Found & { count?: number; unreadable?: true }): File
     picture: () => ({ icon: "image", what: "Picture", places: [JUST_KEEP] }),
     code: () => ({ icon: "code", what: "Text file", places: [keep("editor"), JUST_KEEP] }),
     package: () => ({ icon: "box", what: "Mini app", places: [{ id: "package", will: "Mini shows what it asks for before it is added.", verb: "Continue" }] }),
-    sheet: () => ({ icon: "columns", what: "Spreadsheet. Mini can't open it yet; saved as CSV, it opens as a table", places: [JUST_KEEP] }),
+    sheet: () => (f.old ? { icon: "columns", what: "Spreadsheet of a kind Mini can't open; saved as .xlsx or CSV, it opens in Tables", places: [JUST_KEEP] }
+      : { icon: "columns", what: "Spreadsheet", places: [keep("tables"), JUST_KEEP] }),
     folder: () => ({ icon: "folder", what: "Folder", places: [{ id: "workspace", will: "A folder becomes a workspace: you type where it is, and Files, Editor and Terminal start there.", verb: "Make a workspace" }] }),
     other: () => ({ icon: "file", what: "Mini has no app for this kind of file", places: [JUST_KEEP] }),
     empty: () => ({ icon: "file", what: "This file is empty, so there is nothing to bring in.", places: [] }),

@@ -21,7 +21,7 @@ const ev = (n: number, summary: string, over: Partial<ActivityEvent> = {}): Acti
 
 const mount = async (pages: ActivityEvent[][]) => {
   let n = 0;
-  const read = vi.spyOn(api, "activity").mockImplementation(async (f) => (f?.before ? pages[++n] ?? [] : pages[0]!));
+  const read = vi.spyOn(api, "activity").mockImplementation(async (f) => (f?.before ? pages[++n] ?? [] : pages[0]));
   vi.spyOn(api, "activityStats").mockResolvedValue({ days: [], totals: {} });
   vi.spyOn(api, "agents").mockResolvedValue([]);
   act(() => { render(h(ActivityPage, { navigate: vi.fn(), openApp: () => {}, toast: () => {}, params: {} } as unknown as PageProps), root); });

@@ -109,7 +109,10 @@ var h=((document.body&&document.body.innerText)||'').toLowerCase();
 var n=0,i=0;while((i=h.indexOf(t,i))>=0){n++;i+=t.length;}return {count:n};
 })()`;
 
-export const clearFindScript = `(function(){try{window.getSelection().removeAllRanges();}catch(e){}return true;})()`;
+/** Take the match off. The caret of a box that is being typed in stays where it was: without one, what is typed next goes nowhere. */
+export const clearFindScript = `(function(){try{var s=window.getSelection(),a=document.activeElement;if(!s||s.isCollapsed)return true;
+if(a&&a.isContentEditable&&a.contains(s.anchorNode)){s.collapseToEnd();return true;}
+s.removeAllRanges();if(a&&/^(INPUT|TEXTAREA)$/.test(a.tagName)&&a.selectionStart!=null)a.setSelectionRange(a.selectionStart,a.selectionEnd);}catch(e){}return true;})()`;
 
 /** Reads title and href for sync after navigation events that lack them. */
 export const pageInfoScript = `({url:location.href,title:document.title||''})`;

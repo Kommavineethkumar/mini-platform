@@ -119,7 +119,7 @@ export function nearness(starts: number, now: number): number {
  * The one sentence under the greeting: what is going on, made from the list. The most pressing thing first: a session on now,
  * then one starting soon, then who else is here, then what the list holds.
  */
-export function headline(list: SessionList, now: number, here: readonly string[], personal: boolean, selfId?: string): string {
+export function headline(list: SessionList, now: number, here: readonly string[], personal: boolean, selfId?: string, canStart = true): string {
   const live = list.now;
   if (live.length === 1) {
     const s = live[0] as Listed;
@@ -136,9 +136,10 @@ export function headline(list: SessionList, now: number, here: readonly string[]
   if (fresh.length > 1) return `${fresh.length} sessions just started. Hop into one.`;
   const next = list.next.find((s) => s.starts !== undefined && s.starts - now < SOON_MS);
   if (next && next.starts !== undefined) return `Nothing is on right now. “${next.title}” starts ${startsText(next.starts, now)}.`;
-  if (here.length > 0) return `${namesText(here)} ${here.length === 1 ? "is" : "are"} in Creative. Start something they can join.`;
+  if (here.length > 0) return `${namesText(here)} ${here.length === 1 ? "is" : "are"} in Creative.${canStart ? " Start something they can join." : ""}`;
   const count = list.now.length + list.next.length + list.earlier.length;
-  if (count > 0) return "It is quiet here. Pick up an earlier session, or start a new one.";
+  if (count > 0) return `It is quiet here. Pick up an earlier session${canStart ? ", or start a new one" : ""}.`;
+  if (!canStart) return "Nothing is on right now. When someone starts a session, you can join it here.";
   return personal ? "Start a session, then add your thoughts as cards." : "Start a session and everyone here can join it.";
 }
 

@@ -1,23 +1,18 @@
 // @vitest-environment happy-dom
 // The part registry for "Change it by pointing" (BUILD.md queue row 3): every row a part names resolves in Settings search (a value of
 // ROW_IDS, found by one of its keywords) and exists on a Settings page; every part is a region the shell draws.
-import { readdirSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { ROW_IDS, SECTION_KEYWORDS, searchSettings } from "../../pages/settings/search";
-import { PARTS, SECTION_LABELS, allPartSettings, partFor, rowResolves } from "./partRegistry";
+import { walkFiles } from "../../testCss";
+import { PARTS, SECTION_LABELS, allPartSettings, partFor } from "./partRegistry";
+import { rowResolves } from "./partRows";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const src = join(here, "..", "..");
-function sources(dir: string, out: string[] = []): string[] {
-  for (const e of readdirSync(dir, { withFileTypes: true })) {
-    const p = join(dir, e.name);
-    if (e.isDirectory()) sources(p, out);
-    else if (/\.tsx?$/.test(e.name) && !/\.test\.tsx?$/.test(e.name)) out.push(p);
-  }
-  return out;
-}
+const sources = (dir: string): string[] => walkFiles(dir, (n) => /\.tsx?$/.test(n) && !/\.test\.tsx?$/.test(n));
 
 describe("part registry", () => {
   it("words the sidebar layout row with the current layout names", () => {
@@ -37,14 +32,14 @@ describe("part registry", () => {
   });
 
   it("every (section, row) resolves in Settings search", () => {
-    const sections = Object.keys(SECTION_LABELS).map((value) => ({ value, label: SECTION_LABELS[value]!, icon: "gear" }));
+    const sections = Object.keys(SECTION_LABELS).map((value) => ({ value, label: SECTION_LABELS[value], icon: "gear" }));
     for (const { region, setting: s } of allPartSettings()) {
       const where = `${region} → ${s.section}/${s.row}`;
       expect(SECTION_KEYWORDS[s.section], where).toBeDefined();
       expect(SECTION_LABELS[s.section], where).toBeDefined();
       expect(rowResolves(s.section, s.row), where).toBe(true);
       // Typing one of the row's keywords into Settings search opens this section on this row.
-      const kws = Object.entries(ROW_IDS[s.section]!).filter(([, row]) => row === s.row).map(([k]) => k);
+      const kws = Object.entries(ROW_IDS[s.section]).filter(([, row]) => row === s.row).map(([k]) => k);
       const found = kws.some((k) => searchSettings(sections, k).find((h) => h.value === s.section)?.row === s.row);
       expect(found, `${where}: no keyword in Settings search lands on this row`).toBe(true);
     }

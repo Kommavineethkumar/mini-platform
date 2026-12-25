@@ -1,4 +1,4 @@
-// Look again (Labs, browse.html#look-again), a step for removed paragraphs: the pure part. A paragraph that was removed and replaced
+// Look again (browse.html#look-again), a step for removed paragraphs: the pure part. A paragraph that was removed and replaced
 // nothing (not a rewrite, core/lookAgainBefore.ts `rewritePairs`) is no longer on the page, so it can never be marked there, and until
 // now only its row in the diff panel or "Mark all as seen" could count it as seen. The hub's rule is that the baseline moves once
 // every change has been seen, by stepping to it among others. So each such paragraph becomes a stop among the marks, in reading

@@ -1,5 +1,4 @@
 // The portal's setup page (setup_page.rs). It keeps the setup code, the password and the sign-in only in this page's memory.
-"use strict";
 (() => {
   const byId = (id) => document.getElementById(id);
   const SCREENS = ["loading", "account", "signin", "team", "ready"];

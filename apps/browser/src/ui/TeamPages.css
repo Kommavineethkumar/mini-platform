@@ -9,18 +9,24 @@
 /* The day a page is needed by: said a little stronger than who added it, and in the colour of a warning from the day itself on. */
 .tp-needed { color: var(--ink2); font-weight: var(--fw-medium); }
 .tp-needed.now { color: var(--warn-ink); }
+.tp-old { color: var(--warn-ink); font-weight: var(--fw-medium); }
 .tp-look { list-style-type: ""; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-15); font-size: var(--fs-sm); }
 .tp-look li { display: flex; gap: var(--sp-2); }
 .tp-look svg { flex: none; margin-top: var(--sp-05); color: var(--warn-ink); }
 .tp-has { display: flex; flex-direction: column; gap: var(--sp-15); overflow-wrap: anywhere; }
 .tp-has p { margin: 0; }
 .tp-note .prompt-t { overflow-wrap: anywhere; }
+.tl-page b { font-weight: var(--fw-semibold); overflow-wrap: anywhere; }
+.ts-has b { font-weight: var(--fw-semibold); }
+.tq-say b { font-weight: var(--fw-semibold); }
+.tk-say b { font-weight: var(--fw-semibold); color: var(--ink); }
 .tp-note .prompt-t b { font-weight: var(--fw-semibold); }
 .tp-acts { flex: none; display: inline-flex; align-items: center; gap: var(--sp-1); }
 /* The tab groups the team shares (TeamGroups.tsx): the reading list's row, with its pages under it when it is opened up. */
 .int-in .tp-sec { margin: var(--sp-2) 0 0; padding-inline: 0; font-size: var(--fs-title); color: var(--ink); }
 .tg-fold { width: 16px; flex: none; align-self: stretch; display: inline-flex; align-items: center; justify-content: center; color: var(--muted); cursor: pointer; }
 .tg-fold svg { transition: transform var(--dur-fast) var(--ease); }
+.tw-no svg { flex: none; margin-top: var(--sp-05); color: var(--warn-ink); }
 .tg-fold.open svg { transform: rotate(90deg); }
 .tg-pages { padding: 0 var(--sp-2) var(--sp-2) calc(16px + var(--sp-25) + var(--sp-2)); display: flex; flex-direction: column; gap: var(--sp-1); } /* style-ok: lines up under the group's name, past its 16px arrow */
 .tg-pages ul { list-style-type: ""; margin: 0; padding: 0; }
@@ -46,12 +52,10 @@
 @media (max-width: 520px) { .tp-note .tp-acts { flex: 0 1 auto; flex-wrap: wrap; justify-content: flex-end; } }
 @media (prefers-reduced-motion: reduce) { .tg-fold svg { transition: none; } }
 /* What teammates point out on a page: under its row on the list, and in the line over the page. The rule at its side marks a quote. */
-.tl-page b { font-weight: var(--fw-semibold); overflow-wrap: anywhere; }
 .tp-ask > [role="status"]:empty { position: absolute; }
 .tl-has { margin: 0; font-size: var(--fs-sm); color: var(--ink2); overflow-wrap: anywhere; }
 .tl-go { font-weight: var(--fw-semibold); color: var(--ink); }
 .ts-has { list-style-type: ""; margin: 0; padding: 0; max-height: 9.5em; overflow-y: auto; display: flex; flex-direction: column; gap: var(--sp-15); font-size: var(--fs-sm); overflow-wrap: anywhere; }
-.ts-has b { font-weight: var(--fw-semibold); }
 .tp-row .ts-text { -webkit-line-clamp: 4; }
 .tp-quote { margin: 0; max-height: 9.5em; overflow-y: auto; padding-inline-start: var(--sp-3); border-inline-start: 2px solid var(--accent); overflow-wrap: anywhere; }
 .tp-small { font-size: var(--fs-sm); overflow-wrap: anywhere; }
@@ -59,7 +63,7 @@
 .tp-at { margin-inline: var(--sp-1); white-space: nowrap; font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
 .tp-q { color: var(--ink2); }
 .tq-list { list-style-type: ""; margin: 0; padding: 0 var(--sp-2) var(--sp-2) calc(16px + var(--sp-25) + var(--sp-1)); display: flex; flex-direction: column; gap: var(--sp-05); } /* style-ok: lines up with the page's name, past its 16px icon */
-.tq-list li { display: flex; align-items: center; gap: var(--sp-1); }
+.tq-list > li { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--sp-1); }
 .tq-lnk { flex: 1; min-width: 0; min-height: var(--hit); display: flex; flex-direction: column; justify-content: center; gap: 1px; padding: var(--sp-1) var(--sp-2) var(--sp-1) var(--sp-25); border: 0; border-radius: var(--c-row-r, 7px); background: transparent; color: var(--ink); font: inherit; font-size: var(--fs-sm); text-align: start; cursor: pointer; position: relative; }
 .tq-lnk::before { content: ""; position: absolute; inset-block: var(--sp-15); inset-inline-start: var(--sp-05); width: 2px; background: var(--hair3); }
 .tq-lnk:hover { background: var(--hover); }
@@ -67,17 +71,31 @@
 .tq-lnk:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .tq-words { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
 .tq-say { color: var(--muted); overflow-wrap: anywhere; }
-.tq-say b { font-weight: var(--fw-semibold); }
+/* What was said back on a passage: on a line of its own under it, set in from the rule that marks the words. */
+.ty-list { list-style-type: ""; margin: 0; padding: var(--sp-05) 0 var(--sp-1) var(--sp-4); flex: 0 0 100%; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-05); font-size: var(--fs-sm); outline: none; }
+.ty-list li { display: flex; align-items: center; gap: var(--sp-1); }
+.ty-list li > button:first-child { margin-inline-start: calc(-1 * var(--sp-2)); }
 /* What people took from a page: their own words, so no rule at the side as a quote has, and a small heading that says what they are. */
 .tk-box { padding: 0 var(--sp-2) var(--sp-2) calc(16px + var(--sp-25) + var(--sp-2)); display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-05); font-size: var(--fs-sm); } /* style-ok: lines up with the page's name, past its 16px icon */
 .tk-head { margin: 0; font-size: var(--fs-sm); font-weight: var(--fw-medium); color: var(--muted); }
 .tk-box ul { list-style-type: ""; margin: 0; padding: 0; width: 100%; display: flex; flex-direction: column; gap: var(--sp-05); }
 .tk-box li { display: flex; align-items: center; gap: var(--sp-1); }
 .tk-say { min-width: 0; overflow-wrap: anywhere; color: var(--ink2); }
-.tk-say b { font-weight: var(--fw-semibold); color: var(--ink); }
 .tg-new { flex: none; color: var(--accent-text); font-size: var(--fs-sm); font-weight: var(--fw-medium); white-space: nowrap; }
+/* What somebody on the team looks for (TeamWants.tsx): words and not a link, so the row takes no press, with the pages given for it under it. */
+.tn-tools > button { margin-inline-start: auto; }
+.hist-row.tn-row .lnk { cursor: default; }
+.tn-finds .ti, .tn-tabs .ti { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hist-row.tn-row .ti { white-space: normal; overflow-wrap: anywhere; }
+.tn-icon { width: 16px; flex: none; display: inline-flex; justify-content: center; color: var(--muted); }
+.tn-finds { padding: 0 var(--sp-2) var(--sp-2) calc(16px + var(--sp-25) + var(--sp-2)); } /* style-ok: lines up with the words above, past their 16px icon */
+.tn-finds, .tn-tabs { list-style-type: ""; margin: 0; }
+.tn-tabs { padding: var(--sp-1) 0; }
+.tn-finds li, .tn-tabs li { display: flex; align-items: center; gap: var(--sp-1); }
+.tn-finds .ho, .tn-tabs .ho { flex: 0 9 auto; min-width: 30%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: var(--fs-sm); }
+.tn-tabs .tg-lnk[aria-pressed="true"] { background: var(--sel); }
+@media (forced-colors: active) { .tn-tabs .tg-lnk[aria-pressed="true"] { outline: 2px solid Highlight; outline-offset: -2px; } }
 /* A page before it is watched for the team (TeamWatchDialog.tsx): what anybody sees there, or why it can not be. */
 .tw-seen { overflow-wrap: anywhere; }
 .tw-seen:empty { display: none; }
 .tw-no { display: flex; gap: var(--sp-2); }
-.tw-no svg { flex: none; margin-top: var(--sp-05); color: var(--warn-ink); }

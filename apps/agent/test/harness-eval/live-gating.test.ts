@@ -102,23 +102,22 @@ describe("live eval opt-in", () => {
     expect(r.report).toMatch(/\| \w+ \| anthropic \| SKIPPED \| token budget 10 exhausted/);
   }, 90_000);
 
-  it("keeps the host backend off, with no host or network call, unless every gate is set", async () => {
-    // Each case drops exactly one gate from an otherwise complete set; port 9 would refuse, but nothing may dial it.
-    const full = { HARNESS_EVAL_BACKEND: "host", HARNESS_EVAL_LIVE: "1", HARNESS_EVAL_BUDGET_TOKENS: "10000", HARNESS_EVAL_HOST_URL: "http://127.0.0.1:9", HARNESS_EVAL_HOST_TOKEN: "app-token", HARNESS_EVAL_MODELS: "mock/model-1" };
-    for (const env of [
-      { HARNESS_EVAL_BACKEND: undefined, HARNESS_EVAL_LIVE: undefined, HARNESS_EVAL_HOST_URL: undefined, HARNESS_EVAL_HOST_TOKEN: undefined, HARNESS_EVAL_MODELS: undefined },
-      { ...full, HARNESS_EVAL_BACKEND: undefined },
-      { ...full, HARNESS_EVAL_BACKEND: "anthropic" },
-      { ...full, HARNESS_EVAL_LIVE: undefined },
-      { ...full, HARNESS_EVAL_BUDGET_TOKENS: undefined },
-      { ...full, HARNESS_EVAL_BUDGET_TOKENS: "lots" },
-      { ...full, HARNESS_EVAL_HOST_TOKEN: undefined },
-      { ...full, HARNESS_EVAL_MODELS: undefined },
-    ]) {
-      const r = await runLive({ ...env, EVAL_REPORT: undefined }, false, "test/harness-eval/host-live.test.ts");
-      expect(r.stdout).toMatchObject({ numTotalTests: 1, numPendingTests: 1, numPassedTests: 0, numFailedTests: 0 });
-      expect(r.marker).toBeUndefined();
-    }
+  // Each case drops exactly one gate from an otherwise complete set; port 9 would refuse, but nothing may dial it. A case starts a test run
+  // of its own, so each has the time that the other cases here have.
+  const full = { HARNESS_EVAL_BACKEND: "host", HARNESS_EVAL_LIVE: "1", HARNESS_EVAL_BUDGET_TOKENS: "10000", HARNESS_EVAL_HOST_URL: "http://127.0.0.1:9", HARNESS_EVAL_HOST_TOKEN: "app-token", HARNESS_EVAL_MODELS: "mock/model-1" };
+  it.each<[string, Record<string, string | undefined>]>([
+    ["no gate at all", { HARNESS_EVAL_BACKEND: undefined, HARNESS_EVAL_LIVE: undefined, HARNESS_EVAL_HOST_URL: undefined, HARNESS_EVAL_HOST_TOKEN: undefined, HARNESS_EVAL_MODELS: undefined }],
+    ["no backend", { ...full, HARNESS_EVAL_BACKEND: undefined }],
+    ["another backend", { ...full, HARNESS_EVAL_BACKEND: "anthropic" }],
+    ["live runs off", { ...full, HARNESS_EVAL_LIVE: undefined }],
+    ["no budget", { ...full, HARNESS_EVAL_BUDGET_TOKENS: undefined }],
+    ["a budget that is no number", { ...full, HARNESS_EVAL_BUDGET_TOKENS: "lots" }],
+    ["no host token", { ...full, HARNESS_EVAL_HOST_TOKEN: undefined }],
+    ["no models", { ...full, HARNESS_EVAL_MODELS: undefined }],
+  ])("keeps the host backend off, with no host or network call, unless every gate is set: %s", async (_, env) => {
+    const r = await runLive({ ...env, EVAL_REPORT: undefined }, false, "test/harness-eval/host-live.test.ts");
+    expect(r.stdout).toMatchObject({ numTotalTests: 1, numPendingTests: 1, numPassedTests: 0, numFailedTests: 0 });
+    expect(r.marker).toBeUndefined();
   }, 90_000);
 
   it("preserves live results when offline and live reports write concurrently", async () => {

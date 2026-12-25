@@ -20,6 +20,7 @@ function world(settings: Record<string, unknown> = on, o: { refuse?: boolean; sw
     if (op === "get") return { value: structuredClone(m.get(a.key)) };
     if (op === "set") { m.set(a.key, structuredClone(a.value)); return {}; }
     if (op === "delete") { m.delete(a.key); return {}; }
+    if (op === "getPrefix") return { entries: [...m].flatMap(([key, value]) => (key.startsWith(a.prefix ?? "") ? [{ key, value: structuredClone(value) }] : [])) };
     if (op === "list") return { keys: [...m.keys()].filter((k) => k.startsWith(a.prefix ?? "")) };
     if (op === "compareExchange" && o.swap) {
       const same = a.expected?.present ? JSON.stringify(m.get(a.key)) === JSON.stringify(a.expected?.value) : !m.has(a.key);

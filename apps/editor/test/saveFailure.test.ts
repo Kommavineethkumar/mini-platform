@@ -77,7 +77,7 @@ describe("the one thing to do", () => {
   it("read-only access for Editor is named and left to the person: no button widens it", () => {
     const c = saveFailureCard({ name: "a.txt", error: host("forbidden", "this app only has read access to its folders"), wrote: true, kept: false });
     expect(c.happened).toBe("Editor has read-only access to your workspace folder, so it cannot save.");
-    expect(c.todo).toContain("Settings › Apps");
+    expect(c.todo).toContain("Library › Installed");
     expect(c.action).toBeUndefined();
   });
 

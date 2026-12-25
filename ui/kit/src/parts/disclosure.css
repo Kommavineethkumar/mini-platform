@@ -16,11 +16,11 @@
   transition: background-color var(--dur-fast) var(--ease);
 }
 .mini-disc-head:hover { background: var(--hover); }
+.mini-disc-chev { display: flex; flex: none; align-items: center; justify-content: center; color: var(--muted); transition: transform var(--dur-base) var(--ease), color var(--dur-fast) var(--ease); }
 .mini-disc-head:hover .mini-disc-chev { color: var(--ink2); }
 .mini-disc-head:active { background: var(--press); }
 .mini-disc-head:focus-visible { outline-offset: calc(-1 * var(--bw-strong)); }
 
-.mini-disc-chev { display: flex; flex: none; align-items: center; justify-content: center; color: var(--muted); transition: transform var(--dur-base) var(--ease), color var(--dur-fast) var(--ease); }
 /* Right-to-left: the closed chevron points the other way; open, it points down in both directions. */
 [dir="rtl"] .mini-disc-chev { transform: scaleX(-1); }
 .mini-disc-head[aria-expanded="true"] .mini-disc-chev { transform: rotate(90deg); }

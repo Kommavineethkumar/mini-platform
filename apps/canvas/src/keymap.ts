@@ -33,7 +33,7 @@ export interface KeyActs {
   frame?(): void;
   /** > and < draw the words of the selection one size larger or smaller; false when nothing selected has words. */
   textStep?(by: 1 | -1): boolean;
-  /** Borrow a look (Labs): copy the selection's look or paste the copied one; false when the switch is off. */
+  /** Copy the selection's look or paste the copied one. */
   borrowKey?(what: "copy" | "paste"): boolean;
   /** Cursor chat (Labs): open the bubble beside the pointer; false when the switch is off. */
   sayKey?(): boolean;
@@ -109,6 +109,16 @@ export interface KeyHost {
   annotating: { current: { allowed: boolean; picking: boolean } };
   /** The toolbar's tools, each with the key that picks it. */
   tools: readonly ToolEntry[];
+}
+
+/**
+ * For the mousedown of a bar beside the board: a press on one of its buttons leaves the keyboard on the board, so the arrows, Delete and
+ * the tool letters go on right after Undo, a colour or a menu. Only when the board has the keyboard: words being written are finished as
+ * the field loses it, and somebody who came to the bar with Tab stays there.
+ */
+export function keepBoardKeys(e: MouseEvent, canvas: HTMLElement | null): void {
+  const button = (e.target as Element | null)?.closest?.("button"), doc = button?.ownerDocument;
+  if (doc && (doc.activeElement === canvas || doc.activeElement === doc.body)) e.preventDefault();
 }
 
 /** Selection shortcuts act only while the canvas or the layer list has focus: arrows elsewhere move focus. */
@@ -187,7 +197,7 @@ export function useBoardKeys(host: KeyHost): void {
       // Enter on one selected shape types into it, as a double-click does, with the caret after its words: a line's label, a
       // frame's name, a session board card's fields.
       if (e.key === "Enter" && !e.shiftKey && onStage && writes && selRef.current.length === 1) {
-        const id = selRef.current[0]!, s = store.current.doc.get(id);
+        const id = selRef.current[0], s = store.current.doc.get(id);
         if (s && (isKnown(s) || cardOf(s))) { e.preventDefault(); if (isLocked(s)) a.stays?.(); else a.dispatch({ type: "edit", id }); return; }
       }
       const by = e.shiftKey ? 10 : 1;

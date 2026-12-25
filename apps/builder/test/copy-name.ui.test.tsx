@@ -6,7 +6,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { ProjectInfo } from "../src/core/persist";
 
 const copyText = vi.fn(async (_text: string) => true);
-vi.mock("../src/ui/clipboard", () => ({ copyText }));
+vi.mock("@mini/kit/src/copyText", () => ({ copyText }));
 const { StartScreen } = await import("../src/ui/StartScreen");
 
 let root: HTMLElement;

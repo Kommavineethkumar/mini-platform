@@ -54,34 +54,48 @@ const found = signal<{ place: string; scope: CollabScope; who: Member[]; free: n
 /** When each place was last asked about: Home comes up often, and people join seldom. */
 const asked = new Map<string, number>();
 const AGAIN_MS = 10 * 60_000;
+/** The Portal says that who belongs somewhere in this organisation has changed. */
+export const crewChanged = (ev: MiniEvent, scope: CollabScope): boolean => ev.type === "portal.invalidate" && ev.account === scope.account && bare(String(ev.orgId ?? "")) === bare(scope.orgId ?? "") && Array.isArray(ev.scopes) && ev.scopes.includes("members");
+/** Which look is the latest: an older one that comes in after it says nothing. */
+let look = 0;
 
 const countFree = (b: OnBoard): number => { const f = freeTasks(b); return f.shown.length + f.more; };
-/** Look who is here, and whether somebody is new. Asked when Home comes up. */
-export async function lookWhoJoined(): Promise<void> {
+/** Look who is here, and whether somebody is new. Asked when Home comes up. `again`: who is here has changed. */
+export async function lookWhoJoined(again = false): Promise<void> {
   const scope = activeTeamScope.peek(), place = placeOf(scope), me = scope?.self?.id;
-  if (!scope || !place || !me || !scope.capabilities.canWrite || connection.peek() !== "online" || Date.now() - (asked.get(place) ?? 0) < AGAIN_MS) return;
+  if (!scope || !place || !me || !scope.capabilities.canWrite || connection.peek() !== "online" || (!again && Date.now() - (asked.get(place) ?? 0) < AGAIN_MS)) return;
   asked.set(place, Date.now());
+  const mine = ++look;
   try {
     const members = await membersIn(scope, placePath(scope));
-    if (members.length > CREW_MAX) return;
+    if (mine !== look || members.length > CREW_MAX) return;
     const was = book()[place], crew = lookAt(was, members.map((m) => m.userId), Date.now());
     if (!was || JSON.stringify(was) !== JSON.stringify(crew)) save(place, crew);
     if (!Object.keys(crew.since).length) { if (found.peek()?.place === place) found.value = null; return; }
     const [about, hellos, board] = await Promise.all([get(scope, placePath(scope)), readHellos(scope, members), get(scope, `${placePath(scope)}/board`)]);
+    if (mine !== look) return;
     const it = isObj(about) && isObj(about[scope.kind]) ? (about[scope.kind] as Record<string, unknown>) : {}, str = (v: unknown) => (typeof v === "string" ? v : null);
     const who = isTold(members, me, { lead: str(it.leadUserId), createdBy: str(it.createdBy) }) ? newcomers(crew, members, me, hellos) : [];
     found.value = who.length ? { place, scope, who, free: countFree(parseBoard(board)), ahead: hellos.filter((h) => h.ahead && h.by.id === me && who.some((m) => m.userId === h.to)) } : null;
   } catch { asked.delete(place); }
 }
+/** Somebody joined or left while Home is up. */
+export function crewCame(ev: MiniEvent): void { const scope = activeTeamScope.peek(); if (scope && crewChanged(ev, scope)) void lookWhoJoined(true); }
 /** The people Home names, in the place in front. */
 export const joined = computed(() => { const f = found.value; return f && f.place === placeOf(activeTeamScope.value) ? f : null; });
-/** They are no news any more: helped, or the person said not now. */
-export function settled(scope: CollabScope, ids: readonly string[]): void {
+/** They are no news any more: helped, or the person said not now. The answer makes them news again, for help that is taken back. */
+export function settled(scope: CollabScope, ids: readonly string[]): () => void {
   const place = placeOf(scope), f = found.peek();
-  if (!place) return;
-  const crew = book()[place];
+  if (!place) return () => { /* nothing was said */ };
+  const crew = book()[place], were = Object.entries(crew?.since ?? {}).filter(([id]) => ids.includes(id));
   if (crew) save(place, noNews(crew, ids));
   if (f?.place === place) { const who = f.who.filter((m) => !ids.includes(m.userId)); found.value = who.length ? { ...f, who } : null; }
+  return () => {
+    const now = book()[place];
+    if (!now || !were.length) return;
+    save(place, { ...now, since: { ...now.since, ...Object.fromEntries(were) } });
+    if (placeOf(activeTeamScope.peek()) === place) void lookWhoJoined(true);
+  };
 }
 /** A teammate helped somebody while the card was up. */
 export function helpedElsewhere(ev: MiniEvent): void {
@@ -110,7 +124,7 @@ export async function readFirstDay(scope: CollabScope): Promise<FirstDay> {
 
 /** Why it was not done, in words. */
 export class NotDone extends Error {}
-export interface Given { to: Member; task?: { id: string; title: string; updatedAt: number }; event?: { id: string; seq: number }; hello?: { seq: number; was: unknown } }
+export interface Given { to: Member; task?: { id: string; title: string; updatedAt: number; /** It was written here, so taking it back takes it off the board. */ made?: true }; event?: { id: string; seq: number }; hello?: { seq: number; was: unknown } }
 const session = `firstday-${randomWord(12)}`;
 const write = async (scope: CollabScope, op: { op: "set"; id: string; value: unknown; ifSeq: number } | { op: "del"; id: string; ifSeq: number }): Promise<number | null> => {
   const path = teamRoomPath(scope, STARTER_APPS.event.id, "schedule", "/ops");
@@ -134,10 +148,27 @@ export const readTimes = async (scope: CollabScope): Promise<TimesRead> => {
 };
 /** The same once more, right before somebody is invited: busy times that cannot be read now are taken as they were a moment ago. */
 export const readTimesAgain = async (scope: CollabScope, was: TimesRead): Promise<TimesRead> => { const now = await readTimes(scope); return now.missing && !was.missing ? { ...was, events: now.events } : now; };
+const UNSURE = "Mini lost the connection, so the task may be on the board all the same. Look there before you try again.";
+export interface Put { id: string; title: string; updatedAt: number }
+/** Put a new task on the place's board, for somebody or for nobody yet. */
+export async function putTask(scope: CollabScope, title: string, forWho?: string): Promise<Put> {
+  const r = await api.portal<{ task?: { id?: string; updatedAt?: number } }>(scope.account ?? "", "POST", `${placePath(scope)}/tasks`, { title, ...(forWho ? { assignee: `user:${forWho}` } : {}) })
+    // The Portal does not know a second try from a second task.
+    .catch((e) => { throw e instanceof HostError && e.code !== "upstream_error" && e.code !== "timeout" ? e : new NotDone(UNSURE); });
+  if (!r?.task?.id) throw new NotDone(UNSURE);
+  return { id: r.task.id, title, updatedAt: r.task.updatedAt ?? 0 };
+}
+/** Take it off again. False when somebody has worked on it since, or it could not be taken off. */
+export async function dropTask(scope: CollabScope, put: Put, now?: Record<string, unknown>): Promise<boolean> {
+  const it = now ?? list(await get(scope, `${placePath(scope)}/board`), "tasks").find((t) => t.id === put.id);
+  if (!it) return true;
+  if (it.updatedAt !== put.updatedAt || Number(it.commentCount ?? 0) > 0) return false;
+  return api.portal(scope.account ?? "", "DELETE", `tasks/${encodeURIComponent(put.id)}`).then(() => true, (e: unknown) => e instanceof HostError && e.status === 404);
+}
 const nobody = { assignee: null, assigneeLabel: null };
 
 /** Give the task, set the event and leave the hello. Throws `NotDone` with the reason, and then nothing is left of it. */
-export async function giveFirstDay(scope: CollabScope, to: Member, pick: { task?: BoardTask; event?: unknown; words?: string }): Promise<Given> {
+export async function giveFirstDay(scope: CollabScope, to: Member, pick: { task?: BoardTask; /** The name of a task to put on the board for them. */ write?: string; event?: unknown; words?: string }): Promise<Given> {
   const me = { id: scope.self?.id ?? "", name: scope.self?.name || "A teammate" }, given: Given = { to }, at = Date.now();
   try {
     if (pick.task) {
@@ -146,6 +177,7 @@ export async function giveFirstDay(scope: CollabScope, to: Member, pick: { task?
         .catch((e) => { throw e instanceof HostError && e.status === 409 ? new NotDone(`Somebody took “${title}” a moment ago. Choose another task.`) : e; });
       given.task = { id, title, updatedAt: r?.task?.updatedAt ?? 0 };
     }
+    if (!pick.task && pick.write) given.task = { ...(await putTask(scope, pick.write, to.userId)), made: true };
     if (pick.event) given.event = await putEvent(scope, pick.event);
     const doc = (await readCoreRoom(scope, "starters"))?.entries ?? [], id = helloId(to.userId, me.id), was = doc.find((e) => e.id === id);
     const value = helloValue({ to: to.userId, byName: me.name, at, words: cleanWords(pick.words), task: given.task ? { id: given.task.id, title: given.task.title } : null, event: given.event?.id ?? null });
@@ -176,7 +208,9 @@ export async function takeBack(scope: CollabScope, given: Given): Promise<string
   const left: string[] = [], { task, event, hello, to } = given;
   if (task) {
     const now = list(await get(scope, `${placePath(scope)}/board`), "tasks").find((t) => t.id === task.id);
-    if (now && now.assignee === `user:${to.userId}`) {
+    if (now && task.made) {
+      if (!(await dropTask(scope, task, now))) left.push(`the task “${task.title}”`);
+    } else if (now && now.assignee === `user:${to.userId}`) {
       if (now.updatedAt !== task.updatedAt) left.push(`the task “${task.title}”`);
       else await api.portal(scope.account ?? "", "PATCH", `tasks/${encodeURIComponent(task.id)}`, { assignee: null, base: { assignee: `user:${to.userId}` } }).catch(() => { left.push(`the task “${task.title}”`); });
     }
@@ -192,11 +226,12 @@ export async function takeBack(scope: CollabScope, given: Given): Promise<string
   }
   return left;
 }
-export async function undoFirstDay(scope: CollabScope, given: Given): Promise<void> {
+export async function undoFirstDay(scope: CollabScope, given: Given): Promise<boolean> {
   try {
     const left = await takeBack(scope, given);
     toast(left.length ? `Taken back, except ${left.join(" and ")}: someone has worked on it since` : "Taken back", left.length ? { ttl: 10_000 } : {});
-  } catch { toast("Mini cannot reach your team right now, so nothing was taken back. Try again when you are connected.", { icon: "warn" }); }
+    return true;
+  } catch { toast("Mini cannot reach your team right now, so nothing was taken back. Try again when you are connected.", { icon: "warn" }); return false; }
 }
 
 /** For tests: forget everything this window holds. */

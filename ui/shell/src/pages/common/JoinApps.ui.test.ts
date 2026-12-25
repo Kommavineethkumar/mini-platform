@@ -59,7 +59,7 @@ beforeEach(() => {
   host.installs.length = 0; host.catalogReads = 0;
   host.catalog = [entry("dev.mini.notes", "Notes", true), entry("dev.mini.terminal", "Terminal", true), entry("dev.mini.capital", "Capital", false)];
   localStorage.clear(); templateResults.value = {}; joinAppsFor.value = null; toasts.value = []; onboarded.value = false;
-  apps.value = [app("dev.mini.agent", "Agent"), app("dev.mini.teamboard", "Team board")];
+  apps.value = [app("dev.mini.agent", "Agent"), app("dev.mini.teamboard", "Board")];
   contexts.value = {
     local: [], active: { account: "acct_1", org: "acme", workspace: WS },
     accounts: [{ id: "acct_1", portalUrl: "https://acme.test", user: { id: "u", email: "a@acme.test", name: "A" }, status: "online",
@@ -78,8 +78,8 @@ describe("after joining (ACC-03, ACC-04, ACC-06)", () => {
     expect(text()).toContain("Applying your organisation's template");
     template(["dev.mini.agent", "dev.mini.teamboard"], ["dev.mini.notes", "dev.mini.terminal"]);
     await settle();
-    expect(text()).toContain("Your organisation's template installed Agent and Team board.");
-    expect(text()).toContain("Sidebar updated: 2 apps added (Agent and Team board).");
+    expect(text()).toContain("Your organisation's template installed Agent and Board.");
+    expect(text()).toContain("Sidebar updated: 2 apps added (Agent and Board).");
   });
 
   it("keeps a silent template unconfirmed after the wait and shows a late positive report", async () => {

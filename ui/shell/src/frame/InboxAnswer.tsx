@@ -8,18 +8,22 @@ import type { InboxItem } from "../state/inboxLogic";
 import { isAppNotification } from "@mini/types";
 import { noteWords } from "../state/itemDiscussions";
 import { pressed } from "../state/itemQuestionLogic";
+import { rolesIn } from "../state/teamWrites";
 
-/** Whether a row can be answered where it is. */
+/** Whether a row can be answered where it is. A guest of the organisation only reads: the Portal takes no message and no comment from them. */
 export function answerable(it: InboxItem): Answers {
-  return isAppNotification(it.note) ? NO_ANSWERS : answersFor(it.note, noteWords.me?.(it.account));
+  return isAppNotification(it.note) || rolesIn(it.account, it.org)?.role === "guest" ? NO_ANSWERS : answersFor(it.note, noteWords.me?.(it.account));
 }
+
+/** Whether a new row has an answer to press. */
+export const offersAnswer = (it: InboxItem): boolean => { const can = answerable(it); return can.reply || can.take || !!can.good || !!can.nod || !!picksIn(it); };
 
 /** What a row shows while it is answered, and after (`NoteWords.answer`). */
 export const answerState = (key: string): "open" | "done" | undefined => { const a = answerAt(key); return a.phase === "done" ? "done" : a.open ? "open" : undefined; };
 
 /** What a row says was said: its own words, and while it is answered what was said around them, so an answer needs no trip to the conversation. */
 export function InboxSaid({ it, said, fresh }: { it: InboxItem; said: string | undefined; fresh: boolean }) {
-  const a = answerAt(it.key), open = a.phase !== "done" && a.open, lines = open ? a.lines : undefined, el = useRef<HTMLUListElement>(null);
+  const a = answerAt(it.key), open = a.phase !== "done" && a.open, lines = open ? a.lines : undefined, el = useRef<HTMLUListElement>(null), one = useRef<HTMLDivElement>(null);
   // Long ones scroll: the words answered are in view then, and Tab reaches the list.
   useEffect(() => {
     const ul = el.current;
@@ -27,6 +31,15 @@ export function InboxSaid({ it, said, fresh }: { it: InboxItem; said: string | u
     ul.tabIndex = 0;
     ul.querySelector("[data-here]")?.scrollIntoView?.({ block: "nearest" });
   }, [lines]);
+  // The one thing that was said scrolls too, and was out of reach of the keys.
+  useEffect(() => {
+    const div = one.current;
+    if (!div || !open || div.scrollHeight <= div.clientHeight) return;
+    div.tabIndex = 0;
+    div.setAttribute("role", "group");
+    div.setAttribute("aria-label", "What was said");
+    return () => { for (const n of ["tabindex", "role", "aria-label"]) div.removeAttribute(n); };
+  }, [open, said, lines?.length]);
   if (lines?.length) return (
     <ul ref={el} class="inbox-talk" aria-label="What was said">
       {lines.map((l) => <li key={l.id} data-here={l.here ? "" : undefined} aria-current={l.here ? "true" : undefined}><b>{l.who}</b> {l.words}</li>)}
@@ -34,7 +47,7 @@ export function InboxSaid({ it, said, fresh }: { it: InboxItem; said: string | u
   );
   // Its answers are the buttons below.
   const words = open || !fresh ? said : askedIn(it) ?? said;
-  return words && (fresh || open) ? <div class="inbox-said" data-whole={open ? "1" : undefined}>{words}</div> : null;
+  return words && (fresh || open) ? <div ref={one} class="inbox-said" data-whole={open ? "1" : undefined}>{words}</div> : null;
 }
 
 /** The rows that say who sees a pick: the first question of each team. Under every question the same words would only be noise. */

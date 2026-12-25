@@ -32,12 +32,12 @@ describe("the toggles", () => {
     expect(loginView(i)).toMatchObject({ on: false, disabled: false, locked: false });
     expect(keepView(i).sub).toContain("menu bar");
   });
-  it("lock off together when the organization says so", () => {
+  it("lock off together when the organisation says so", () => {
     const i = backgroundOf({ ...base, allowed: false, keepRunning: false, startAtLogin: false });
     expect(blocker(i)).toEqual({ text: LOCKED_MESSAGE, locked: true });
     for (const v of [keepView(i), loginView(i)]) expect(v).toMatchObject({ on: false, disabled: true, locked: true, sub: LOCKED_MESSAGE });
   });
-  it("an organization lock wins over a stored choice", () => {
+  it("an organisation lock wins over a stored choice", () => {
     const i = backgroundOf({ ...base, allowed: false, keepRunning: true, startAtLogin: true });
     expect(keepView(i).on).toBe(false);
     expect(loginView(i).on).toBe(false);
@@ -77,7 +77,7 @@ describe("pauseLine", () => {
     expect(pauseLine(backgroundOf(base), 1000, fmt)).toBeUndefined();
   });
 
-  it("offers the island only on your computer desktop app, whatever the organization says about background Mini", () => {
+  it("offers the island only on your computer desktop app, whatever the organisation says about background Mini", () => {
     expect(backgroundOf(base).island).toBe(false);
     expect(backgroundOf({ ...base, island: "yes" }).island).toBe(false);
     expect(islandView(backgroundOf(base))).toMatchObject({ on: false, disabled: false, locked: false });

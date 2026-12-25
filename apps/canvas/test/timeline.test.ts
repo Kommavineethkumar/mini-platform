@@ -211,7 +211,7 @@ describe("a frame made a timeline", () => {
   it("grows as far as there is room and spreads what it holds over the days it stood at", () => {
     const doc = board(frame(undefined, { w: 800, h: 300 }), { [A]: box({ x: 24, y: 24 }), [B]: box({ x: 420, y: 24 }), [C]: box({ kind: "text", x: 24, y: 200, h: 30 }) }), tree = buildTree(doc);
     const next = run(doc, makeOps(doc, tree, F, days)), f = next.get(F) as BoxShape;
-    expect([f.w, timelineOf(f), f.h]).toEqual([14 * 176, days, 300 + (RULER + 12 - 24)]);
+    expect([f.w, timelineOf(f), f.h]).toEqual([14 * 176, { ...days, w: 14 * 176 }, 300 + (RULER + 12 - 24)]);
     expect([on(next, A), on(next, B)]).toEqual([{ day: "2027-01-04", until: "2027-01-04" }, { day: "2027-01-11", until: "2027-01-11" }]);
     expect(on(next, C)).toBeNull();
     // Something stands 300 to the right of it: it goes no further than that, and its columns are narrower.

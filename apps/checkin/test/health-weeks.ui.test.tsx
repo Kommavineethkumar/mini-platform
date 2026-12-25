@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { body, button, cap, click, local, LOCAL, mount, must, post, reset, root, saveLocal, send, SHARED, state } from "./labsHarness";
+import { body, button, cap, click, local, LOCAL, mount, must, post, reset, root, saveLocal, send, SHARED, state, type } from "./labsHarness";
 vi.mock("@mini/sdk", async () => ({ mini: (await import("./labsHarness")).fake }));
 import { App } from "../src/App";
 
@@ -90,6 +90,7 @@ it("lets go of the week when it is turned off, when a check-in is posted, and in
   await send("settings", ON);
   expect(entries()).toHaveLength(4);
   await act(() => week(6).click());
+  await type("Completed", "Sorted the shelf");
   await click("Post check-in");
   expect(root.querySelectorAll(".entry")).toHaveLength(5);
   await act(() => week(6).click());

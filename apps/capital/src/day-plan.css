@@ -2,7 +2,7 @@
 .day-plan > .quiet { margin: 0 0 var(--sp-3); }
 .day-plan form { display: block; }
 .day-plan ol { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--sp-2); }
-.day-plan li { display: grid; grid-template-columns: 108px minmax(0, 1fr); /* style-ok: one column for the ticks and their times */ align-items: center; gap: var(--sp-25); }
+.day-plan li { display: grid; grid-template-columns: calc(108px * var(--text-scale)) minmax(0, 1fr); /* style-ok: one column for the ticks and their times */ align-items: center; gap: var(--sp-25); }
 .day-plan li .time { font-variant-numeric: tabular-nums; font-size: var(--fs-sm); font-weight: var(--fw-medium); }
 .day-plan li.off .time { color: var(--muted); font-weight: var(--fw-regular); }
 .day-plan li.off input:not([type="checkbox"]):not(:focus) { color: var(--muted); }

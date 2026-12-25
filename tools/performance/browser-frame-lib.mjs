@@ -2,7 +2,7 @@
 import { spawn } from "node:child_process";
 import { createServer } from "node:http";
 import { createServer as netServer, createConnection } from "node:net";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { tmpdir } from "node:os";
@@ -43,19 +43,31 @@ x.fillStyle='#fff';x.font='28px monospace';x.fillText('${name} #'+n,12,40);reque
   return { port, state, url: (p) => `http://localhost:${port}${p}`, close: () => srv.close() };
 }
 
-/** Start the real release host with the headless-shell Chromium as the engine pack, Browser + engine installed. */
-export async function startHost({ ui } = {}) {
+/** The engine pack as a copy dated today. The host refuses a pack that is some weeks behind Chrome's security updates (ER1); here the
+ *  engine is the Chrome in CHROME, it opens only pages these scripts serve, and the profile is thrown away (as tools/e2e/labs-pagecheck.e2e.mjs). */
+function packDatedToday(dir) {
+  const { unzipSync, zipSync, strFromU8, strToU8 } = createRequire(join(REPO, "sdk/js/package.json"))("fflate");
+  const pack = unzipSync(readFileSync(join(PKGS, `${ENGINE}.minipkg`))), manifest = JSON.parse(strFromU8(pack["manifest.json"]));
+  manifest.engine.minUpstream = new Date().toISOString().slice(0, 10);
+  pack["manifest.json"] = strToU8(JSON.stringify(manifest));
+  const out = join(dir, `${ENGINE}.minipkg`);
+  writeFileSync(out, zipSync(pack));
+  return out;
+}
+
+/** Start the real release host with the headless-shell Chromium as the engine pack, Browser + engine installed.
+ *  `desktop` starts the real window instead (it needs a display, such as xvfb-run) and leaves its built-in engine chosen. `engine: false` installs no engine, so pages are frames. */
+export async function startHost({ ui, desktop = false, engine = !desktop } = {}) {
   const hash = (p) => createHash("sha256").update(readFileSync(p)).digest("hex");
   const build = { binarySha256: hash(BIN), catalogSha256: hash(join(PKGS, "catalog.json")), shellIndexSha256: hash(join(resolve(ui ?? process.env.MINI_DEV_UI ?? join(REPO, "ui/shell/dist")), "index.html")) };
   const tmp = mkdtempSync(join(tmpdir(), "mini-two-views-"));
-  const port = await freePort();
-  const H = `http://127.0.0.1:${port}`;
+  let port = await freePort();
   const env = {
     ...process.env, MINI_HOME: join(tmp, "home"), RUST_LOG: "warn", MINI_KEYSTORE: "keyfile",
     MINI_ENGINE_LOCAL_DEV_MINI_ENGINE_CHROMIUM: CHROME,
     MINI_DEV_UI: resolve(ui ?? process.env.MINI_DEV_UI ?? join(REPO, "ui/shell/dist")),
   };
-  const host = spawn(BIN, ["serve", "--port", String(port), "--profile", join(tmp, "home"), "--dev"], { env, stdio: ["ignore", "ignore", "pipe"] });
+  const host = spawn(BIN, desktop ? ["--profile", join(tmp, "home")] : ["serve", "--port", String(port), "--profile", join(tmp, "home"), "--dev"], { env, stdio: ["ignore", "ignore", "pipe"] });
   let stderr = "";
   host.stderr.on("data", (d) => { stderr = (stderr + d).slice(-20000); });
   const stop = async () => {
@@ -68,8 +80,13 @@ export async function startHost({ ui } = {}) {
     rmSync(tmp, { recursive: true, force: true });
   };
   try {
+    // The window takes the port it likes and writes it down, with the shell's token.
+    const runtime = join(tmp, "home/runtime.json");
+    if (desktop) for (let i = 0; i < 200 && !existsSync(runtime); i++) await sleep(100);
+    if (desktop) port = JSON.parse(readFileSync(runtime, "utf8")).port;
+    const H = `http://127.0.0.1:${port}`;
     for (let i = 0; i < 200; i++) { try { await fetch(H + "/api/v1/status"); break; } catch { await sleep(100); } }
-    const { token: shell } = await (await fetch(H + "/api/v1/dev/shell-token")).json();
+    const shell = desktop ? JSON.parse(readFileSync(runtime, "utf8")).shellToken : (await (await fetch(H + "/api/v1/dev/shell-token")).json()).token;
     const api = async (method, path, body, tok = shell) => {
       const t0 = now();
       const r = await fetch(H + path, { method, headers: { "content-type": "application/json", authorization: "Bearer " + tok }, body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(15000) });
@@ -77,8 +94,8 @@ export async function startHost({ ui } = {}) {
       let json = null; try { json = text ? JSON.parse(text) : null; } catch { json = text; }
       return { status: r.status, body: json, ms: now() - t0 };
     };
-    for (const id of [ENGINE, "dev.mini.browser", "dev.mini.notes"]) {
-      let r = await api("POST", "/api/v1/apps/install", { source: { kind: "file", path: join(PKGS, `${id}.minipkg`) }, scope: { kind: "user" } });
+    for (const id of [...(engine ? [ENGINE] : []), "dev.mini.browser", ...(desktop ? [] : ["dev.mini.notes"])]) {
+      let r = await api("POST", "/api/v1/apps/install", { source: { kind: "file", path: id === ENGINE ? packDatedToday(tmp) : join(PKGS, `${id}.minipkg`) }, scope: { kind: "user" } });
       if (r.body?.status === "review") {
         const rev = r.body.review;
         const caps = (rev.capabilities ?? rev.requested ?? []).map((c) => c.id ?? c.capability).filter(Boolean);
@@ -86,7 +103,7 @@ export async function startHost({ ui } = {}) {
       }
       if (r.body?.status !== "installed") throw new Error(`install ${id}: ${JSON.stringify(r.body).slice(0, 400)}`);
     }
-    const set = await api("PUT", "/api/v1/settings", { "browser.engine": ENGINE });
+    const set = engine ? await api("PUT", "/api/v1/settings", { "browser.engine": ENGINE }) : { status: 200 };
     if (set.status !== 200) throw new Error("set engine: " + JSON.stringify(set.body));
     return { H, port, shell, api, host, stop, tmp, build, stderr: () => stderr };
   } catch (e) { await stop(); throw e; }

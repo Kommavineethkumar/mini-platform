@@ -22,7 +22,7 @@ import { sidebarCommand } from "../sidebar/commands";
 import { isRisky } from "./barRows";
 import { FILE_OPEN, NOTE_CREATE, PAGE_OPEN, TASK_CREATE, askText, counted, eachOf, groupVerbs, noteText, planOpen, saidOf, taskInputs, wasOf, wentWords, type EachVerb, type GroupContext, type Went } from "./groupActions";
 import { named } from "./hitActions";
-import { elsewhere, readFor, tabRow } from "./hitRun";
+import { changedSince, elsewhere, readFor, tabRow } from "./hitRun";
 import { PICKS_MAX } from "./pickState";
 
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
@@ -31,11 +31,11 @@ const why = (e: unknown): string => (e instanceof Error && !("code" in e) ? e.me
 const installed = (id: string) => appById.peek().get(id)?.enabled === true;
 
 /** Why nothing may be done to it now: another workspace came to the front, or Mini was locked, while the ones before it ran. */
-const stopped = (h: CrossHit): string | null => (showsLock(protection.peek()) ? LOCKED : elsewhere(h));
+export const stopped = (h: CrossHit): string | null => (showsLock(protection.peek()) ? LOCKED : elsewhere(h));
 
-type Ran = { is: "ok"; output: unknown } | { is: "waiting"; request: string } | { is: "out"; why: string };
+export type Ran = { is: "ok"; output: unknown } | { is: "waiting"; request: string } | { is: "out"; why: string };
 /** One action as the person, without a notice of its own. `asked`: they said yes to the whole group in the question. */
-async function run(a: ActionInfo, input: Record<string, unknown>, asked: boolean): Promise<Ran> {
+export async function run(a: ActionInfo, input: Record<string, unknown>, asked: boolean): Promise<Ran> {
   try {
     const r = await api.invoke({ action: a.id, input });
     recordAction(a.appId, a.id);
@@ -47,7 +47,7 @@ async function run(a: ActionInfo, input: Record<string, unknown>, asked: boolean
 
 interface Tally { ok: CrossHit[]; waiting: string[]; out: { hit: CrossHit; why: string }[] }
 /** Do `one` to each, in order. */
-async function forEach<T extends { hit: CrossHit }>(list: readonly T[], one: (x: T) => Promise<Ran>): Promise<Tally> {
+export async function forEach<T extends { hit: CrossHit }>(list: readonly T[], one: (x: T) => Promise<Ran>): Promise<Tally> {
   const t: Tally = { ok: [], waiting: [], out: [] };
   for (const x of list) {
     const no = stopped(x.hit);
@@ -60,7 +60,7 @@ async function forEach<T extends { hit: CrossHit }>(list: readonly T[], one: (x:
 }
 
 /** The one notice. `act`: Undo, or the way to what was made. */
-function tell(t: Pick<Tally, "waiting" | "out">, w: Pick<Went, "said" | "already">, act?: { label: string; undo?: true; run: () => unknown }): void {
+export function tell(t: Pick<Tally, "waiting" | "out">, w: Pick<Went, "said" | "already">, act?: { label: string; undo?: true; run: () => unknown }): void {
   if (t.waiting.length) void refreshRequests().catch(() => {});
   const request = t.waiting[0], review = request ? { label: "Review", run: () => { reviewRequestId.value = request; } } : null;
   const first = act?.undo ? { ...act, run: takesBack(w.said ?? "", act.run) } : act ?? review;
@@ -71,7 +71,7 @@ function tell(t: Pick<Tally, "waiting" | "out">, w: Pick<Went, "said" | "already
 }
 
 /** Take back what was done, the last first. */
-async function takeBack(list: readonly { hit: CrossHit; back: () => Promise<Ran> }[]): Promise<boolean> {
+export async function takeBack(list: readonly { hit: CrossHit; back: () => Promise<Ran> }[]): Promise<boolean> {
   const t = await forEach([...list].reverse(), (x) => x.back());
   tell(t, { said: t.ok.length ? `Put ${counted(t.ok)} back.` : null });
   return t.ok.length + t.waiting.length > 0;
@@ -86,7 +86,10 @@ async function each(v: EachVerb, hits: readonly CrossHit[], c: GroupContext, act
     if (!a) return { is: "out", why: "No app provides that action." };
     const r = await run(a, does.input, asked), back = does.back;
     // The same place and the same kind of change they just agreed to, so their press of Undo is the whole question.
-    if (r.is === "ok" && back) backs.push({ hit, back: () => run(a, back.input, asked) });
+    if (r.is === "ok" && back) backs.push({ hit, back: async () => {
+      try { if (await changedSince(back, actions)) return { is: "out", why: "It was changed since, so it stays as it is." }; } catch (e) { return { is: "out", why: why(e) }; }
+      return run(a, back.input, asked);
+    } });
     return r;
   });
   const undo = backs.length > 0 && backs.length === t.ok.length;
@@ -97,11 +100,15 @@ async function each(v: EachVerb, hits: readonly CrossHit[], c: GroupContext, act
 async function closeAll(hits: readonly CrossHit[]): Promise<void> {
   const backs: { hit: CrossHit; back: () => Promise<Ran> }[] = [];
   const t = await forEach(hits.map((hit) => ({ hit })), async ({ hit }) => {
-    const row = tabRow(hit), answer = await sidebarCommand(row, "close");
-    if (answer === null) return { is: "out", why: "The Browser did not close it." };
+    let no = "The Browser did not close it.";
+    const row = tabRow(hit), answer = await sidebarCommand(row, "close", {}, undefined, (why) => { no = why; });
+    if (answer === null) return { is: "out", why: no };
     if (isObj(answer) && answer.closed === false) return { is: "out", why: "It asks you something first." };
     const undo = closeUndoOf(answer);
-    if (undo) backs.push({ hit, back: async () => ((await sidebarCommand(row, "action", { action: undo })) === null ? { is: "out", why: "The Browser did not bring it back." } : { is: "ok", output: null }) });
+    if (undo) backs.push({ hit, back: async () => {
+      let still = "The Browser did not bring it back.";
+      return (await sidebarCommand(row, "action", { action: undo }, undefined, (why) => { still = why; })) === null ? { is: "out", why: still } : { is: "ok", output: null };
+    } });
     return { is: "ok", output: answer };
   });
   const undo = backs.length > 0 && backs.length === t.ok.length;
@@ -191,7 +198,10 @@ async function openAll(hits: readonly CrossHit[], c: GroupContext, actions: read
       await viewReady(there);
       return whenStarted(() => run(a, web(hit) ? { url: hit.url } : { path: hit.ref, ...(hit.line ? { line: hit.line } : {}) }, false));
     }
-    if (there !== undefined) return (await sidebarCommand(tabRow(hit), "activate")) === null ? { is: "out", why: "The Browser did not show it." } : { is: "ok", output: null };
+    if (there !== undefined) {
+      let no = "The Browser did not show it.";
+      return (await sidebarCommand(tabRow(hit), "activate", {}, undefined, (why) => { no = why; })) === null ? { is: "out", why: no } : { is: "ok", output: null };
+    }
     const id = nextView(target, opened);
     if (id === null) return { is: "out", why: "Its app did not open." };
     opened.set(share ?? hit.id, id);
@@ -224,6 +234,7 @@ export async function runGroup(hits: readonly CrossHit[], id: string, o: { actio
       case "note": if (a?.id === NOTE_CREATE) await intoNote(hits, text, a, o.actions, o.asked); return;
       case "tasks": if (a?.id === TASK_CREATE) await intoTasks(hits, a, o.actions, o.asked); return;
       case "ask": await toAgent(hits, text, o.actions); return;
+      case "send": { const m = await import("./groupSend"); await m.sendGroup(hits, o.actions); return; }
       case "copy": return; // The launcher copies by itself, on the press.
     }
   } catch (e) { failToast(e); }

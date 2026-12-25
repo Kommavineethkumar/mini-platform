@@ -104,7 +104,7 @@ export function settledShort(how: SettledHow, kind: ApprovalRequest["kind"]): st
   switch (how) {
     case "phone": return `${thing} was answered on your phone.`;
     case "lock": return `${thing} was answered on your phone's lock screen.`;
-    case "org": return `${thing} was answered by an admin of your organization.`;
+    case "org": return `${thing} was answered by an admin of your organisation.`;
     default: return `${thing} expired with no answer.`;
   }
 }

@@ -167,6 +167,7 @@ fn event_kind_bit(kind: &str) -> Option<u64> {
         "accounts.changed" => 40,
         "history.changed" => 41,
         "pty.exit" => 42,
+        "activity.appended" => 43,
         _ => return None,
     };
     Some(1u64 << idx)
@@ -278,15 +279,17 @@ async fn ws_send(socket: &mut WebSocket, msg: Message) -> bool {
     matches!(tokio::time::timeout(WS_SEND_LIMIT, socket.send(msg)).await, Ok(Ok(())))
 }
 
-async fn ws_send_batch(socket: &mut WebSocket, msgs: Vec<Message>) -> bool {
+async fn ws_send_batch(socket: &mut WebSocket, msgs: &mut Vec<Message>) -> bool {
     use futures_util::SinkExt as _;
     let fut = async {
-        for msg in msgs {
+        for msg in msgs.drain(..) {
             socket.feed(msg).await?;
         }
         socket.flush().await
     };
-    matches!(tokio::time::timeout(WS_SEND_LIMIT, fut).await, Ok(Ok(())))
+    let ok = matches!(tokio::time::timeout(WS_SEND_LIMIT, fut).await, Ok(Ok(())));
+    msgs.clear();
+    ok
 }
 
 #[derive(serde::Deserialize)]
@@ -599,6 +602,7 @@ async fn events_loop(s: S, caller: Caller, delivery: Option<crate::delivery::Del
             let mut ping = tokio::time::interval(WS_PING_EVERY);
             ping.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
             ping.tick().await;
+            let mut batch: Vec<Message> = Vec::new();
             'events: loop {
                 if !live.is_live() { break; }
                 tokio::select! {
@@ -741,15 +745,17 @@ async fn events_loop(s: S, caller: Caller, delivery: Option<crate::delivery::Del
                             if !live.is_live() {
                                 break;
                             }
-                            if !ws_send(&mut socket, frame_message(&first, binary)).await {
-                                break;
-                            }
                             if let Some(list) = extra {
+                                batch.clear();
+                                batch.push(frame_message(&first, binary));
                                 for f in list {
-                                    if !ws_send(&mut socket, frame_message(&f, binary)).await {
-                                        break 'events;
-                                    }
+                                    batch.push(frame_message(&f, binary));
                                 }
+                                if !ws_send_batch(&mut socket, &mut batch).await {
+                                    break;
+                                }
+                            } else if !ws_send(&mut socket, frame_message(&first, binary)).await {
+                                break;
                             }
                         }
                         Err(RecvError::Lagged(n)) => {
@@ -777,7 +783,7 @@ async fn events_loop(s: S, caller: Caller, delivery: Option<crate::delivery::Del
                     },
                     ev = next_wire(&mut rx, &mut shared_rx) => match ev {
                         Ok(wire) => {
-                            let mut batch: Vec<Message> = Vec::new();
+                            batch.clear();
                             let mut lagged_n: Option<u64> = None;
                             let mut closed = false;
                             let mut cur = Ok(wire);
@@ -810,7 +816,7 @@ async fn events_loop(s: S, caller: Caller, delivery: Option<crate::delivery::Del
                                 let ok = if batch.len() == 1 {
                                     ws_send(&mut socket, batch.pop().unwrap()).await
                                 } else {
-                                    ws_send_batch(&mut socket, batch).await
+                                    ws_send_batch(&mut socket, &mut batch).await
                                 };
                                 if !ok { break; }
                             }

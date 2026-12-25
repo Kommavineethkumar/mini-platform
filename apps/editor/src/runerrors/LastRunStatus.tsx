@@ -2,11 +2,13 @@
 // by file, with the command to run again and the way to the Agent. A run that passes says so for a moment and is gone.
 import { useEffect, useState } from "preact/hooks";
 import { formatShortcut, Icon, MenuItem, MenuSep, Popover } from "@mini/kit";
-import { CHANGED, listNote, runWords } from "./model";
+import { CHANGED, goesOn, listNote, runWords } from "./model";
 import type { RunErrors } from "./useRunErrors";
 
 /** Rows of the list before "Show more". */
 const ROWS = 8;
+
+const LIST = (run: { server?: true }) => (run.server ? "List what your server printed" : "List what your last run found");
 
 /** `onPick`: Run and fix is on too, and gives up its place in the bar meanwhile: its list of commands opens from here. */
 export function LastRunStatus({ runs, onPick }: { runs: RunErrors; onPick?: () => void }) {
@@ -22,7 +24,7 @@ export function LastRunStatus({ runs, onPick }: { runs: RunErrors; onPick?: () =
         <button type="button" class="ed-lastrun-next" title={errors.length ? `Go to the next one (${formatShortcut("F8")})` : "See what ran"} onClick={(e) => { if (!errors.length || !runs.step(1)) show(e); }}>
           <Icon name={run.running ? "clock" : tone === "danger" ? "danger" : "warn"} size={12} />{words}
         </button>
-        <button type="button" class="ed-lastrun-more" aria-label="List what your last run found" title="List what your last run found" aria-haspopup="menu" aria-expanded={!!list} onClick={show}><Icon name="up" size={12} /></button>
+        <button type="button" class="ed-lastrun-more" aria-label={LIST(run)} title={LIST(run)} aria-haspopup="menu" aria-expanded={!!list} onClick={show}><Icon name="up" size={12} /></button>
       </span>
     ))}
     {/* Said once a run ends, not while the person types; the words at the place itself are drawn where a screen reader is not told of them. */}
@@ -39,7 +41,7 @@ function RunList({ runs, at, onPick, onClose }: { runs: RunErrors; at: { x: numb
   const rows = all || errors.length <= ROWS + 1 ? errors : errors.slice(0, ROWS), note = listNote(run, errors);
   const act = (fn: () => void) => () => { onClose(); fn(); };
   return (
-    <Popover x={at.x} y={at.y} up width={Math.min(420, window.innerWidth - 16)} label="What your last run found" onClose={onClose}>
+    <Popover x={at.x} y={at.y} up width={Math.min(420, window.innerWidth - 16)} label={run.server ? "What your server printed" : "What your last run found"} onClose={onClose}>
       <div class="ed-lastrun-head"><span class="mono" title={run.command ?? undefined}>{run.command ?? "A command that was not kept"}</span></div>
       {note && <p class="ed-lastrun-note">{note}</p>}
       {rows.map((e, i) => <>
@@ -48,10 +50,11 @@ function RunList({ runs, at, onPick, onClose }: { runs: RunErrors; at: { x: numb
       </>)}
       {rows.length < errors.length && <MenuItem icon="down" onClick={() => setAll(true)}>Show {errors.length - rows.length} more</MenuItem>}
       <MenuSep />
-      {run.watching ? <p class="ed-lastrun-note">It checks again by itself when a file is saved.</p>
+      {run.watching ? <p class="ed-lastrun-note">{goesOn(run)}</p>
         : runs.canRun && run.command !== null && <MenuItem icon="refresh" sub="Put at the prompt in Terminal, for you to start" onClick={act(() => void runs.again())}>Run again</MenuItem>}
       {onPick && <MenuItem icon="play" onClick={act(onPick)}>Run something else…</MenuItem>}
       <MenuItem icon="agent" agent sub="With the errors and the code around them" onClick={act(() => void runs.ask())}>Ask the Agent</MenuItem>
+      {run.server && <MenuItem icon="x" onClick={act(runs.dismiss)}>Dismiss</MenuItem>}
     </Popover>
   );
 }

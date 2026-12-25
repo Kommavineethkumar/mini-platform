@@ -6,7 +6,8 @@
 import type { WorkerCtx } from "@mini/sdk/worker";
 import { whoText, type Names } from "@mini/sdk/conversations";
 import { parseConversation, parseMessage, userAddress, type MailItem } from "@mini/types";
-import { decidedRows, parseEntry, type DiscussionEntry } from "@mini/types/discussionIndex";
+import type { CoreDoc } from "@mini/types/coreRoom";
+import { decidedRows, parseEntry, type Actor, type DiscussionEntry } from "@mini/types/discussionIndex";
 import { discussionTitle } from "@mini/types/itemDiscussion";
 import { parseShelfEntry, type ShelfEntry } from "@mini/types/teamShelf";
 import { bounded, coded } from "./core";
@@ -31,6 +32,8 @@ export interface TeamFound {
   /** There are more of these than this answer holds. */
   more?: ("decisions" | "messages" | "items" | "tasks")[];
   gaps: string[]; note?: string; untrusted: Untrusted;
+  /** Only for the launcher's screen, which lists them in place of the gap that names some: discussions the person never opened, newest first. */
+  unopened?: { total: number; items: FoundItem[] };
 }
 
 const enc = encodeURIComponent;
@@ -86,32 +89,35 @@ async function readThrough(ctx: WorkerCtx, at: Place, mine: readonly MailItem[],
   return { hits: hits.slice(0, limit), names, more: hits.length > limit, ...(whole ? {} : { gap: `This team's Portal is an older one that cannot search messages, so only the last ${MAX.back} messages of the ${MAX.look} newest discussions were looked through.` }) };
 }
 
-export async function searchTeam(ctx: WorkerCtx, input: { query?: unknown; person?: unknown; limit?: unknown }): Promise<TeamFound> {
+/** What the launcher's screen already has: where it looks, the two rooms it read, and the person or the app it was narrowed to. */
+export interface Narrowed { at: Place; items: Promise<CoreDoc>; shelf: Promise<CoreDoc>; by?: Actor; app?: string }
+
+export async function searchTeam(ctx: WorkerCtx, input: { query?: unknown; person?: unknown; limit?: unknown }, on?: Narrowed): Promise<TeamFound> {
   const { query, words: ws } = askedWords(input.query), limit = bounded(input.limit, 20, 1, 50);
-  const at = await placeOf(ctx), me = at.me.id, one = await askedPerson(ctx, at, input.person);
+  const at = on?.at ?? await placeOf(ctx), me = at.me.id, one = on?.by ?? await askedPerson(ctx, at, input.person), app = on?.app;
   const gaps: string[] = [], failures: unknown[] = [];
   const part = async <T>(what: string, read: Promise<T>): Promise<T | null> => {
     try { return await read; } catch (e) { failures.push(e); gaps.push(`${what} could not be read: ${(e as Error).message}`); return null; }
   };
   const [talkDoc, shelfDoc, listed, board, asked] = await Promise.all([
-    part("The list of discussions", readRoom(ctx, at, "items")),
-    one ? null : part("The team shelf", readRoom(ctx, at, "shelf")),
+    part("The list of discussions", on?.items ?? readRoom(ctx, at, "items")),
+    on ? part("The team shelf", on.shelf) : one ? null : part("The team shelf", readRoom(ctx, at, "shelf")),
     part("Which discussions the person is in", portal<{ conversations?: unknown }>(ctx, "GET", orgPath(at, "conversations?kind=channel"))),
-    one ? null : part("The task board", portal(ctx, "GET", `${at.kind}s/${enc(at.id)}/board`)),
+    one || (app && app !== BOARD) ? null : part("The task board", portal(ctx, "GET", `${at.kind}s/${enc(at.id)}/board`)),
     part("What the team said", searched(ctx, at, query, one?.id, limit).then((r) => r ?? "older" as const)),
   ]);
   const here = list(listed?.conversations).map(parseConversation).filter((c): c is MailItem => c?.scope.kind === at.kind && c.scope.id === at.id);
   const said = asked === "older" ? listed && await part("What the team said", readThrough(ctx, at, here, ws, one?.id, limit)) : asked;
   if (!talkDoc && !shelfDoc && !board && !said) throw failures[0];
 
-  const talks = (talkDoc?.entries ?? []).map(parseEntry).filter((e): e is DiscussionEntry => e !== null);
+  const talks = (talkDoc?.entries ?? []).map(parseEntry).filter((e): e is DiscussionEntry => e !== null && (!app || e.app === app));
   const byTitle = new Map(talks.map((e) => [discussionTitle(e.app, e.key), e]));
   const itemOf = (e: DiscussionEntry): FoundItem => ({ app: e.app, key: e.key, title: e.title, ...linkTo(at, e) });
 
   // What it was before counts, so that the old words lead to what holds now. An item's title counts too: "launch date" finds "Friday the 9th" decided on the Launch board, if it also says date.
   const decided = decidedRows(talks).flatMap((e) => e.decided.filter((d) => (!one || d.by.id === one.id) && holds(ws, d.text, d.was?.text, e.title)).map((d) => ({ d, e }))).sort((a, b) => b.d.at - a.d.at);
   const self = userAddress(me) ?? undefined;
-  const messages = (said?.hits ?? []).map((h): FoundMessage => {
+  const messages = (said?.hits ?? []).filter((h) => !app || byTitle.has(h.title)).map((h): FoundMessage => {
     const e = byTitle.get(h.title), text = around(words(h.text, said!.names), ws);
     return {
       text: `${h.cutBefore && !text.startsWith("…") ? "…" : ""}${text}${h.cutAfter && !text.endsWith("…") ? "…" : ""}`, from: whoText(h.from, said!.names, self), at: iso(h.at), seq: h.seq,
@@ -120,8 +126,8 @@ export async function searchTeam(ctx: WorkerCtx, input: { query?: unknown; perso
     };
   });
 
-  const shelf = (shelfDoc?.entries ?? []).map(parseShelfEntry).filter((e): e is ShelfEntry => e !== null);
-  const items = one ? [] : teamItems(shelf, talks, at, "all").filter((i) => holds(ws, i.title, i.shelf?.note));
+  const shelf = (shelfDoc?.entries ?? []).map(parseShelfEntry).filter((e): e is ShelfEntry => e !== null && (!app || e.app === app));
+  const items = one && !on ? [] : teamItems(shelf, talks, at, "all", one).filter((i) => holds(ws, i.title, i.shelf?.note));
   const columns = new Map((isObj(board?.board) ? list(board.board.columns) : []).map((c) => [c.id, str(c.name)]));
   const tasks = list(board?.tasks).filter((t) => str(t.id) && holds(ws, str(t.title), str(t.notes))).sort((a, b) => Number(b.updatedAt) - Number(a.updatedAt)).map((t): FoundTask => {
     const column = columns.get(t.column), assignee = str(t.assigneeLabel), notes = str(t.notes);
@@ -130,8 +136,9 @@ export async function searchTeam(ctx: WorkerCtx, input: { query?: unknown; perso
 
   if (said?.gap) gaps.push(said.gap);
   const joined = new Set(here.map((c) => c.title)), shut = listed ? talks.filter((e) => !joined.has(discussionTitle(e.app, e.key))) : [];
-  if (shut.length) {
-    const some = shut.sort((a, b) => b.lastAt - a.lastAt).slice(0, MAX.names).map((e) => `“${e.title}”`).join(", "), rest = shut.length - MAX.names;
+  shut.sort((a, b) => b.lastAt - a.lastAt);
+  if (shut.length && !on) {
+    const some = shut.slice(0, MAX.names).map((e) => `“${e.title}”`).join(", "), rest = shut.length - MAX.names;
     gaps.push(`${shut.length === 1 ? "One discussion here was" : `${shut.length} discussions here were`} never opened by ${at.me.name}, so what was said there was not searched: ${some}${rest > 0 ? ` and ${rest} more` : ""}.`);
   }
   const over = ([["decisions", decided.length > MAX.decisions], ["messages", said?.more === true], ["items", items.length > MAX.items], ["tasks", tasks.length > MAX.tasks]] as const).filter(([, more]) => more).map(([k]) => k);
@@ -141,6 +148,6 @@ export async function searchTeam(ctx: WorkerCtx, input: { query?: unknown; perso
     decisions: decided.slice(0, MAX.decisions).map(({ d, e }) => ({ ...decisionOf(d, me), item: itemOf(e) })),
     messages, items: items.slice(0, MAX.items), tasks: tasks.slice(0, MAX.tasks), ...(over.length ? { more: over } : {}), gaps,
     ...(none ? { note: ws.length > 1 ? "Nothing holds all of these words. Try fewer, or the words a teammate would have used." : "Nothing holds this word. Try another a teammate would have used." } : {}),
-    untrusted: TEAM_WORDS,
+    untrusted: TEAM_WORDS, ...(on && shut.length ? { unopened: { total: shut.length, items: shut.slice(0, MAX.names).map(itemOf) } } : {}),
   };
 }

@@ -25,7 +25,7 @@ export function devModeOf(body: unknown): DevModeInfo {
   return { enabled: b.developerMode === true, allowed: b.developerModeAllowed !== false, reloadPages: pages };
 }
 
-export const LOCKED_MESSAGE = "Your organization has turned developer mode off, so pages cannot be inspected.";
+export const LOCKED_MESSAGE = "Your organisation has turned developer mode off, so pages cannot be inspected.";
 
 /** What turning it on does, in plain words (Settings shows this too). */
 export const TURNS_ON = [

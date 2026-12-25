@@ -3,6 +3,7 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Banner, Button, Icon, IconButton, Spinner } from "@mini/kit";
+import { onToNew } from "../keepFocus";
 import { answerText, howMany, plural, unsureWords, type Part } from "./answer";
 import type { Passage } from "./model";
 import type { Asked } from "./useAsk";
@@ -92,7 +93,7 @@ export function AskPage({ asked, typed, setTyped, compact, busy, notice, landing
     <section class="ask-lines" aria-label={name}>
       {title}
       <ul>{(all ? lines : lines.slice(0, FEW)).map((l) => <li key={l.key}><Source l={l} at={`near:${l.key}`} since={since} onOpen={openLine} /></li>)}</ul>
-      {!all && lines.length > FEW && <Button size="sm" kind="ghost" onClick={() => setAll(true)}>Show {lines.length - FEW} more</Button>}
+      {!all && lines.length > FEW && <Button size="sm" kind="ghost" onClick={(e) => { onToNew(e, ".ask-lines", "li button"); setAll(true); }}>Show {lines.length - FEW} more</Button>}
     </section>
   );
   // A line that two sentences rest on is quoted once, and named again beside the second.
@@ -133,7 +134,7 @@ export function AskPage({ asked, typed, setTyped, compact, busy, notice, landing
             {busy && same ? <Button key="stop" icon="stop" onClick={stop}>Stop</Button>
               : <Button key="ask" type="submit" kind={asked && same ? undefined : "primary"} disabled={!typed.trim()}>{asked && same ? "Ask again" : "Ask"}</Button>}
           </form>
-          {!asked && <p class="ask-about">Your question, and the lines of your notes that may answer it, go to the model you chose in Settings › Models. Nothing in your notes changes.</p>}
+          {!asked && <p class="ask-about">Your question, and the lines of your notes that may answer it, go to the model you chose in Settings › Agent › Models. Nothing in your notes changes.</p>}
           {asked && !same && <p class="ask-about">Below is what was found for “{asked.q}”.</p>}
           {asked && asked.also.length > 0 && <p class="ask-about">Also looked for: {asked.also.join(", ")}</p>}
           {working && <p class="ask-working"><Spinner label="" color="currentColor" />{working}</p>}

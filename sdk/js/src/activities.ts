@@ -99,11 +99,11 @@ const FIELDS = ["op", "id", "kind", "title", "subtitle", "progress", "startedAt"
 const SHARED = ["title", "subtitle", "progress", "startedAt", "endsAt", "staleAt", "actions", "priority", "icon", "tint", "compact", "expanded"];
 const LIMIT = { id: 64, title: 80, subtitle: 120, actions: 3, actionLabel: 24, actionName: 128, actionDone: 80, compactText: 24, body: 300, rows: 4, rowLabel: 32, rowValue: 80, bytes: 4096, time: 4_102_444_800_000, dismiss: 30_000 };
 export const DISMISS_DEFAULT_MS = 5000;
-const ID = /^[A-Za-z0-9._:\-]{1,64}$/;
+const ID = /^[A-Za-z0-9._:-]{1,64}$/;
 const ACTION_ID = /^[a-z0-9._-]{1,64}$/;
 const ICON = /^[a-z0-9-]{1,40}$/;
 // eslint-disable-next-line no-control-regex
-const CONTROL = /[\u0000-\u001f\u007f-\u009f]/;
+const CONTROL = /\p{Cc}/u;
 
 class Bad extends Error {}
 const bad = (m: string): never => { throw new Bad(m); };
@@ -476,7 +476,7 @@ export function makeActivities(c: CapCaller, handle: Handle): MiniActivities {
   const api: MiniActivities = {
     get support() { return support; },
     async trigger(name, data, fallback) {
-      if (typeof name !== "string" || !/^[A-Za-z0-9._:\-]{1,64}$/.test(name)) throw new MiniApiError("invalid_input", "`name` is 1 to 64 characters of letters, digits and . _ : -");
+      if (typeof name !== "string" || !/^[A-Za-z0-9._:-]{1,64}$/.test(name)) throw new MiniApiError("invalid_input", "`name` is 1 to 64 characters of letters, digits and . _ : -");
       if (proactive !== "no") {
         try {
           await c.request("POST", "/api/v1/app-events", data ? { name, data } : { name });

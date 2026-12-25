@@ -139,9 +139,9 @@ export function saveQueue(cap: Cap, limits: typeof SAVE_LIMITS) {
    * Two open copies of an app that change different fields of one record at the same moment both keep theirs. Not when the page is
    * going away (`leave`), where there is no time to look first. What is kept here stays as the page has it: the next try looks again.
    */
-  const merged = async (): Promise<Map<string, Entry>> => {
-    const out = new Map(going);
-    const keys = Array.from(going).filter(([, e]) => e.from).map(([k]) => k);
+  const merged = async (of: Map<string, Entry>, together = false): Promise<Map<string, Entry>> => {
+    const out = new Map(of);
+    const keys = Array.from(of).filter(([, e]) => e.from).map(([k]) => k);
     for (let i = 0; i < keys.length; i += limits.entries) {
       const part = keys.slice(i, i + limits.entries);
       const res = (await cap("getMany", { keys: part }, { ms: Math.min(limits.patienceMs * 2 ** tries, limits.patienceMax) }).catch((err: SaveError) => {
@@ -149,10 +149,12 @@ export function saveQueue(cap: Cap, limits: typeof SAVE_LIMITS) {
         return null;
       })) as { values?: Record<string, unknown> } | null;
       for (const k of part) {
-        const entry = going.get(k);
+        const entry = of.get(k);
         const now = res?.values?.[k] as Record<string, unknown> | null | undefined;
         const mine = entry?.value as Record<string, unknown> | undefined;
         const from = entry?.from as Record<string, unknown> | undefined;
+        // One of many that someone removed a moment ago does not come back.
+        if (together && res?.values && now === undefined) out.delete(k);
         if (!now || typeof now !== "object" || !mine || !from || now.updatedAt === from.updatedAt) continue;
         const next: Record<string, unknown> = { ...now };
         for (const f of new Set([...Object.keys(mine), ...Object.keys(from)])) if (JSON.stringify(mine[f]) !== JSON.stringify(from[f])) next[f] = mine[f];
@@ -171,7 +173,7 @@ export function saveQueue(cap: Cap, limits: typeof SAVE_LIMITS) {
       tell();
     }, limits.slowMs);
     try {
-      const [sets, drops] = split(await merged());
+      const [sets, drops] = split(await merged(going));
       for (const part of [...parts(sets, limits.size), ...parts(drops, limits.size)]) await deliver(part);
       tries = 0;
       failure = null;
@@ -221,14 +223,14 @@ export function saveQueue(cap: Cap, limits: typeof SAVE_LIMITS) {
    * Changes that belong together (an import, its undo, a copy put back), for a caller that tells the person how it went. They go
    * out now, behind what waited, in parts that Mini keeps whole or not at all. The first part that does not arrive ends it, and
    * none of it is tried again. `kept` hears of each part; `sure` is false for one without an answer, which may be there. A value
-   * of null removes.
+   * of null removes. With what it was before, only the fields that changed go over what is stored by then, as in `change`.
    */
-  const batch = async (changes: Array<[string, unknown]>, kept: (keys: string[], sure: boolean) => void): Promise<void> => {
+  const batch = async (changes: Array<[string, unknown, object?]>, kept: (keys: string[], sure: boolean) => void): Promise<void> => {
     await flush();
     while (running) await running;
     // What waits by now was changed after this began (the app draws, and keeps its widget): it is newer, and goes after.
     if (!opened || tries > 0) throw new Error("Mini could not save the last change yet. Try again in a moment.");
-    const entries = new Map(changes.map(([k, value]): [string, Entry] => [k, value === null ? { gone: true } : { value, gone: false }]));
+    const entries = new Map(changes.map(([k, value, from]): [string, Entry] => [k, value === null ? { gone: true } : { value, gone: false, ...(from ? { from } : {}) }]));
     const run = async () => {
       const [sets, drops] = split(entries);
       for (const part of [...parts(sets, limits.part), ...parts(drops, limits.part)]) {
@@ -236,7 +238,8 @@ export function saveQueue(cap: Cap, limits: typeof SAVE_LIMITS) {
         // On its way like any other change, so what Mini tells about these keys meanwhile is looked at afterwards.
         for (const [k, e] of part) going.set(k, e);
         try {
-          await send(part, { ms: limits.patienceMs });
+          const now = await merged(new Map(part), true);
+          if (now.size > 0) await send(Array.from(now), { ms: limits.patienceMs });
           for (const k of keys) refused.delete(k);
         } catch (err) {
           if (!isNo(err as SaveError)) kept(keys, false);

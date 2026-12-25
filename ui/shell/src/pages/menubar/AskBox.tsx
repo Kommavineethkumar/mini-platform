@@ -39,7 +39,7 @@ export interface AskBoxProps {
   busy?: boolean;
   voice?: boolean;
   /** Answers with why it could not begin, or nothing. */
-  onVoice?: () => Promise<string | undefined> | void;
+  onVoice?: () => Promise<string | undefined> | undefined;
   hint?: string;
   /** What Up brings back into an empty box: the last message sent. */
   recall?: string;

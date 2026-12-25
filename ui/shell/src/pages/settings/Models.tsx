@@ -6,6 +6,7 @@ import { contexts, modelsTick, vaultTick } from "../../state";
 import { appById } from "../../state/store";
 import { visibleInterval } from "../../state/visibleInterval";
 import { watchSignIn } from "../../state/signInWatch";
+import { foundRows, type FoundRow } from "../../frame/connectModelLogic";
 import { labPremended } from "../../state/labSignals";
 import { connectError, modelKeyError, planFix, routingError } from "../common/fixPlanners";
 import { keepFix, scopeOf } from "../common/fixKeep";
@@ -21,9 +22,9 @@ import { AgentHarness, EnableRuntimeDialog } from "./AgentHarness";
 import { HARNESS_LINES, RUNTIME_PRESETS, ownDetails, protocolOf, technicalError, type RuntimePreset } from "./harnessLogic";
 import { Choice, ChoiceGroup, MoreOptions, RowMenu, SectionHead, Setting, SettingGroup, useWanted } from "./SettingsUi";
 import { SettingsNone } from "./SettingsNone";
-import { ProviderKeyDialog } from "./ProviderKeyDialog";
+import { GetKey, ProviderKeyDialog } from "./ProviderKeyDialog";
 import { ProviderModelsDialog } from "./ProviderModelsDialog";
-import { checkService, connectedText, pickModels } from "./serviceCheck";
+import { canCheck, checkConnected, checkService, connectedText, pickModels, worksText } from "./serviceCheck";
 import { canRestore, clearRoutes, movesOnRemoval, restoreProvider, routesLost, voiceUse } from "./providerUse";
 import { VOICE_APP_ID } from "./voiceModel";
 import { keyWhen, takesKey } from "./providerKey";
@@ -51,6 +52,14 @@ export function Models(props: PageProps) {
   const anyKey = !!providers.data?.some((p) => p.apiKeyItem);
   const keys = useLoad(() => (anyKey ? api.vaultItems().catch(() => []) : Promise.resolve([])), [anyKey]);
   useWatch(() => vaultTick.value, () => { void keys.reload(); });
+  // What a connected service answered when it was last asked, said under the table.
+  const [check, setCheck] = useState<{ id: string; busy?: boolean; ok?: boolean; say?: string }>();
+  const ask = async (p: ModelProvider) => {
+    setCheck({ id: p.id, busy: true });
+    const said = await checkConnected(p);
+    setCheck((c) => (c?.id === p.id ? { id: p.id, ...said } : c));
+  };
+  const said = check && providers.data?.some((p) => p.id === check.id) ? check : undefined;
   const rm = useAction();
   const route = useAction();
   const opts = [
@@ -149,10 +158,14 @@ export function Models(props: PageProps) {
                   { key: "m", title: "Models", render: (p) => <span title={p.models.join(", ")}>{modelsText(p.models)}</span> },
                   { key: "x", title: "", align: "right", width: 150, render: (p) => <span class="set-row-acts">
                     {takesKey(p) && <Button size="sm" label={`${p.apiKeyItem ? "Change key" : "Add key"} for ${kindLabel(p.kind)}`} onClick={() => setKeying(p)}>{p.apiKeyItem ? "Change key" : "Add key"}</Button>}
-                    <RowMenu label={`More for ${kindLabel(p.kind)}`} items={[{ text: "Edit models", icon: "edit", run: () => setEditing(p) }, { text: "Remove", icon: "trash", danger: true, run: () => { rm.setError(undefined); setRemoving(p); } }]} />
+                    {canCheck(p) && !takesKey(p) && <Button size="sm" label={`Check ${kindLabel(p.kind)}`} disabled={said?.busy} onClick={() => void ask(p)}>{said?.busy && said.id === p.id ? "Checking…" : "Check"}</Button>}
+                    <RowMenu label={`More for ${kindLabel(p.kind)}`} items={[...(canCheck(p) && takesKey(p) ? [{ text: "Check", icon: "refresh", run: () => void ask(p) }] : []), { text: "Edit models", icon: "edit", run: () => setEditing(p) }, { text: "Remove", icon: "trash", danger: true, run: () => { rm.setError(undefined); setRemoving(p); } }]} />
                   </span> },
                 ]} />
             )}
+          <div role="status">{said && <p class="pm-said" data-ok={said.ok ? "" : undefined}>
+            {!said.busy && <Icon name={said.ok ? "check" : "warn"} size={14} />}{said.busy ? "Checking…" : said.say}
+          </p>}</div>
         </div>
       </SettingGroup>
 
@@ -169,7 +182,7 @@ export function Models(props: PageProps) {
         <ErrorNote error={route.error ?? routing.error} />
       </SettingGroup>}
 
-      <RunCostsGroup />
+      <RunCostsGroup providers={providers.data} />
 
       {/* Simple first: which assistant runs the chats and the assistants on this computer are for people who use more than
           Mini's own. Open by itself once an assistant is registered or one is being set up. */}
@@ -182,7 +195,7 @@ export function Models(props: PageProps) {
         <AcpRegistrations registrations={registrations} openApp={props.openApp} navigate={props.navigate} toast={props.toast} preset={preset} onPresetOpened={() => setPreset(undefined)} />
       </MoreOptions>
 
-      {adding && <ProviderDialog onClose={() => setAdding(false)} onSaved={(said) => { setAdding(false); props.toast(said); void providers.reload(); }} />}
+      {adding && <ProviderDialog have={providers.data} onClose={() => setAdding(false)} onSaved={(said) => { setAdding(false); props.toast(said); void providers.reload(); }} />}
       {keying && <ProviderKeyDialog provider={keying} onClose={() => setKeying(undefined)} onSaved={() => {
         props.toast(keying.apiKeyItem ? `The ${kindLabel(keying.kind)} key was changed.` : `${kindLabel(keying.kind)} has a key now.`);
         setKeying(undefined);
@@ -209,9 +222,11 @@ export function Models(props: PageProps) {
   );
 }
 
+const NONE: readonly ModelProvider[] = [];
+
 /** Connecting a service asks for what it needs and no more: a key, or an address. The service is asked before it is kept (serviceCheck.ts),
  *  and its own list fills in the models. Naming them, and the models for speech, wait under More details. */
-export function ProviderDialog({ onClose, onSaved, initialKind = "anthropic" }: { onClose: () => void; onSaved: (said: string) => void; initialKind?: ProviderKind }) {
+export function ProviderDialog({ onClose, onSaved, initialKind = "anthropic", have = NONE }: { onClose: () => void; onSaved: (said: string) => void; initialKind?: ProviderKind; /** What is connected already. */ have?: readonly ModelProvider[] }) {
   const meta = (k: ProviderKind) => PROVIDER_KINDS.find((p) => p.value === k)!;
   const init = (k: ProviderKind): ProviderForm => ({ kind: k, baseUrl: meta(k).defaultUrl ?? "", apiKey: "", models: "" });
   const [f, setF] = useState<ProviderForm>(init(initialKind));
@@ -222,7 +237,21 @@ export function ProviderDialog({ onClose, onSaved, initialKind = "anthropic" }: 
   const act = useAction();
   const catalog = useAction();
   const form = useRef<HTMLDivElement>(null);
+  // Apps on this computer that answer with models of their own need no key and no address: one press connects them.
+  const local = useLoad(() => api.discoverProviders(), []);
+  const [joining, setJoining] = useState<string>();
+  const found = foundRows(undefined, local.data, [...have]).filter((r) => r.step === "connect");
   const m = meta(f.kind), busy = act.busy || checking;
+  const join = async (r: FoundRow) => {
+    if (busy || !r.runtime) return;
+    const kind = r.runtime;
+    setJoining(r.key);
+    const p = await act.run(() => api.autoConnectProvider({ kind }).catch((e) => {
+      throw e instanceof HostError && /not reachable/i.test(e.message) ? new HostError(e.status, { code: "upstream_error", message: `${r.name} stopped answering. Open it, then try again.` }) : e;
+    }));
+    setJoining(undefined);
+    if (p) onSaved(worksText(r.name, p.models.length));
+  };
   const set = (patch: Partial<ProviderForm>) => { setF((x) => ({ ...x, ...patch })); setErrs({}); setUnsure(undefined); };
   const fetchModels = async () => {
     const { kind, baseUrl, apiKey } = providerBody(f);
@@ -262,14 +291,22 @@ export function ProviderDialog({ onClose, onSaved, initialKind = "anthropic" }: 
     <Dialog title="Connect an AI service" sub="Mini checks that it works before it connects." width={520} onClose={() => { if (!busy) onClose(); }}
       footer={<><Button onClick={onClose} disabled={busy}>Cancel</Button>
         {unsure && <Button onClick={() => void save(true)} disabled={busy}>Connect anyway</Button>}
-        <Button kind="primary" onClick={() => void save()} disabled={busy}>{checking ? "Checking…" : act.busy ? "Connecting…" : unsure ? "Check again" : "Connect"}</Button></>}>
+        <Button kind="primary" onClick={() => void save()} disabled={busy}>{checking ? "Checking…" : act.busy && !joining ? "Connecting…" : unsure ? "Check again" : "Connect"}</Button></>}>
       <div ref={form} style={{ display: "contents" }}>
+        {found.length > 0 && <section class="pm-found" aria-labelledby="pm-found">
+          <h3 id="pm-found" class="lbl">On this computer</h3>
+          <ul class="pm-list">{found.map((r) => <li key={r.key} class="pm-row" data-found={r.key}>
+            <span class="pm-n"><b>{r.name}</b><span class="muted">{r.sub}</span></span>
+            <Button size="sm" label={`Connect ${r.name}`} disabled={busy} onClick={() => void join(r)}>{joining === r.key ? "Connecting…" : "Connect"}</Button>
+          </li>)}</ul>
+        </section>}
         <ChoiceGroup label="AI service" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "var(--sp-2)" }}>
           {PROVIDER_KINDS.map((p) => <Choice key={p.value} selected={f.kind === p.value} title={p.label} sub={p.sub} onClick={() => { if (f.kind !== p.value) { set(init(p.value)); act.setError(undefined); } }} />)}
         </ChoiceGroup>
         {(f.kind === "ollama" || f.kind === "openai_compatible") && <Field label="Address" value={f.baseUrl} onInput={(v) => set({ baseUrl: v })} onEnter={() => void save()} mono placeholder="http://localhost:11434" error={errs.baseUrl} />}
-        {m.keyed && <Field label={f.kind === "openai_compatible" ? "API key (if the server needs one)" : "API key"} type="password" value={f.apiKey} onInput={(v) => set({ apiKey: v })} onEnter={() => void save()} mono placeholder="Paste your key" error={errs.apiKey}
-          hint={<span style={{ display: "inline-flex", gap: 5, alignItems: "center" }}><Icon name="lock" size={12} />Stored in the vault. The agent never sees it.</span>} />}
+        {m.keyed && <div><Field label={f.kind === "openai_compatible" ? "API key (if the server needs one)" : "API key"} type="password" value={f.apiKey} onInput={(v) => set({ apiKey: v })} onEnter={() => void save()} mono placeholder="Paste your key" error={errs.apiKey}
+          hint={<span style={{ display: "inline-flex", gap: 5, alignItems: "center" }}><Icon name="lock" size={12} />Stored in the vault. The agent never sees it.</span>} />
+          <GetKey kind={f.kind} onOpened={onClose} disabled={busy} /></div>}
         <MoreOptions name="provider-more" summary={hasSpeech(f.kind) ? "More details · models, speech" : "More details · models"} open={!!(errs.models || errs.transcribe || errs.speak || errs.voice)}>
           <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-3)", paddingBottom: "var(--sp-2)" }}>
             <Field label="Models" value={f.models} onInput={(v) => set({ models: v })} mono placeholder={m.sample} error={errs.models} hint="Leave this empty to use what the service offers. Or name models, separated by commas, the default first." />
@@ -472,8 +509,8 @@ export function AcpRegistrations({ registrations, openApp, navigate, toast, pres
       toast(result.instruction ?? `Sign in to ${row.name} in the Terminal. Mini sees when you are done.`);
       watchSignIn({ id: row.id, sessionId: result.sessionId, name: row.name, used: row.allowTurns });
     } },
-    enable: { text: "Enable in Agent", icon: "check", run: (row) => { action.setError(undefined); setEnabling(row); } },
-    disable: { text: "Disable in Agent", icon: "pause", run: (row) => setTurns(row, false) },
+    enable: { text: "Turn on in Agent", icon: "check", run: (row) => { action.setError(undefined); setEnabling(row); } },
+    disable: { text: "Turn off in Agent", icon: "pause", run: (row) => setTurns(row, false) },
   };
   const add = async () => {
     const row = await action.run(() => api.registerAcp({ name: name.trim(), command: command.trim(), args, profile: profileKey && profilePath.trim() ? [profileKey, profilePath.trim()] : undefined }));
@@ -552,7 +589,7 @@ export function AcpRegistrations({ registrations, openApp, navigate, toast, pres
       toast(`${removing.name} removed.`);
       await registrations.reload();
     }} />}
-    {enabling && <EnableRuntimeDialog name={enabling.name} busy={action.busy} error={plainReason(action.error)} confirm="Enable"
+    {enabling && <EnableRuntimeDialog name={enabling.name} busy={action.busy} error={plainReason(action.error)} confirm="Turn on"
       onCancel={() => setEnabling(undefined)} onConfirm={() => void setTurns(enabling, true)} />}
     {adding && <Dialog title="Add an assistant" width={520} onClose={() => setAdding(false)} footer={<>
       <Button onClick={() => setAdding(false)} disabled={action.busy}>Cancel</Button>

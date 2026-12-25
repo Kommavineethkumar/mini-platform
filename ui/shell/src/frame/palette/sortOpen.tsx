@@ -1,5 +1,6 @@
 // The launcher's side of "Sort into your apps": when its row is offered, what stands beside it, and the view it opens
 // (picker/SortPlace.tsx). sortRead.ts reads the words, sortRun.ts puts them. Nothing is sent and nothing is made before Return.
+import * as MINI from "@mini/types/appIds";
 import { useEffect, useMemo, useRef } from "preact/hooks";
 import type { ActionInfo } from "@mini/types";
 import { Icon } from "@mini/kit";
@@ -15,7 +16,7 @@ import { LAST_SORT_MS, lastSort, startSort, type SortSession } from "./sortRun";
 import { EXCERPT } from "./sortWords";
 import "./sortOpen.css";
 
-const AGENT_APP = "dev.mini.agent", ROW_ID = "sort:text", LAST_ID = "sort:last";
+const AGENT_APP = MINI.agent, ROW_ID = "sort:text", LAST_ID = "sort:last";
 export const SORT_TITLE = "Sort into your apps";
 /** The rows beside the list; more are counted. */
 const SHOWN = 6;

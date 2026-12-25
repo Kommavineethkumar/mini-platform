@@ -16,12 +16,17 @@
 //   Tide:          { conversationId, prefill, source: "tide" }  (the shell, after the person's press of "Write in its chat"
 //                  on a lapsed request whose run had ended; the line they would have told the run, as a draft in that
 //                  run's chat, never sent, whatever else it says)
+//   Elsewhere:     { prefill, attachments?, source: "elsewhere", crossing, data: { project } }  (the Agent itself, after the person's
+//                  press on a place under "Ask in another project…"; the words of their own message, in a new chat with a
+//                  draft of its own, never sent; `crossing` is used once, and `project` is the one they picked, "" for a
+//                  workspace; core/askElsewhere.ts)
 //   Agents:        { conversationId, agents: "1", agentRun?, agentId? }  (the side panel's sub-agent strip and its
 //                  "sub-agents used" card; only the view moves: that chat's inspector opens on its Agents tab, at the
 //                  run's list or at one sub-agent of it; `parseAgentsLaunch`)
 //
 // An attachment (and `page`) may say where its words came from in `from`, a `SourceRef` (docs/design/sources.md): it stays with
-// the message as a source of the answer.
+// the message as a source of the answer. It may say `private: true` for what only the person can see. A sender can only add that
+// mark: nothing it sends takes it off a chip that has it.
 //
 //   Ask about these: { attachments, askedIn, source: "sources" }  (Notes and Canvas, `askSources` of the SDK: the sources gathered
 //                  there, each with `from` and `part`; a new chat, never sent, answered from them alone; core/askSet.ts)
@@ -30,8 +35,8 @@
 // one page attachment) show as chips and go to the model as context with the next message. `send: true` sends right away,
 // and so does `source: "palette"`, where the person already pressed Enter. Everything here is untrusted input from another
 // app: strings are bounded, unknown kinds become "text", and anything malformed is dropped rather than thrown.
-import { ASKED_PARTS, parseAskedIn, parseSource, type AskedIn } from "@mini/sdk";
-import { crossingOf, type Crossing } from "./customs-arrival";
+import { ASKED_PARTS, parseAskedIn, parseIntentBack, parseSource, sourceOfView, type AskedIn, type SourceRef } from "@mini/sdk";
+import { CROSSING_ID, crossingOf, type Crossing } from "./customs-arrival";
 import { COMMIT_MESSAGE } from "./commitMessage";
 import { MAX_PROVENANCE_EXCERPT, type ContextAttachment, type Mode, type RanCommand, type ReplyTo } from "./types";
 import { normalizedImageType } from "./vision";
@@ -46,6 +51,8 @@ export const MAX_LAUNCH_IMAGE_B64 = Math.ceil((4 * 1024 * 1024) / 3) * 4;
 export interface Launch {
   prefill: string;
   attachments: ContextAttachment[];
+  /** PDFs handed over as they are (`{kind: "file", mediaType: "application/pdf", data}`): the view reads their words and attaches those. */
+  pdfs?: { name: string; data: string }[];
   send: boolean;
   source?: string;
   /** RC4: a mode the hand-off asks for. It can only make the run stricter than the person's mode (see `stricterMode`). */
@@ -56,9 +63,12 @@ export interface Launch {
   crossing?: Crossing;
   /** `ask.agent` for a chat that began here: its id, or `NEW_CHAT` for one of its own. The chat is looked up before it is used. */
   chat?: string;
+  /** "Ask in another project…": the once-only id it came with, and the project the person picked ("" for a workspace). */
+  elsewhere?: Elsewhere;
   /** "Ask about these": where the attached sources were gathered (core/askSet.ts). */
   askedIn?: AskedIn;
 }
+export interface Elsewhere { id: string; project: string }
 
 export const NEW_CHAT = "new";
 
@@ -110,12 +120,22 @@ function placeOf(v: Record<string, unknown>, body: string): Pick<ContextAttachme
   return from ? { from } : {};
 }
 
+/** The sender's word that only the person can see it. Anything but `true` says nothing. */
+const privateOf = (v: Record<string, unknown>): Pick<ContextAttachment, "private"> => (v.private === true ? { private: true } : {});
+
 /** A picture another view hands over (Lasso's captured area): a known image type and plain base64 within the size limit, or nothing. */
 function imageOf(v: Record<string, unknown>): ContextAttachment | undefined {
   const mediaType = normalizedImageType(str(v.mediaType));
   const data = str(v.data);
   if (!mediaType || !data || data.length > MAX_LAUNCH_IMAGE_B64 || !/^[A-Za-z0-9+/]+={0,2}$/.test(data)) return undefined;
-  return { kind: "image", label: label(str(v.title) || v.label, "Image"), text: "", mediaType, data, ...placeOf(v, "") };
+  return { kind: "image", label: label(str(v.title) || v.label, "Image"), text: "", mediaType, data, ...placeOf(v, ""), ...privateOf(v) };
+}
+
+/** A PDF another view hands over ("Add from a receipt"): plain base64 within the size limit, or nothing. */
+function pdfOf(v: unknown): { name: string; data: string } | undefined {
+  if (!isRecord(v) || v.kind !== "file" || v.mediaType !== "application/pdf") return undefined;
+  const data = str(v.data);
+  return data && data.length <= MAX_LAUNCH_IMAGE_B64 && /^[A-Za-z0-9+/]+={0,2}$/.test(data) ? { name: label(str(v.title) || v.label, "PDF"), data } : undefined;
 }
 
 const MAX_COMMAND = 2000, MAX_FOLDER = 4096;
@@ -157,7 +177,7 @@ function attachmentOf(v: unknown): ContextAttachment | undefined {
   const fallback = kind === "page" ? "This page" : kind === "terminal" ? "Terminal output" : kind === "file" ? "File" : "Context";
   const ran = kind === "terminal" ? ranOf(v.ran) : undefined;
   const part = ASKED_PARTS.find((x) => x === v.part);
-  return { kind, label: label(str(v.title) || v.label, fallback), text: text.slice(0, MAX_ATTACHMENT_TEXT), ...provenance(url, body), ...placeOf(v, body), ...(ran ? { ran } : {}), ...(part ? { part } : {}) };
+  return { kind, label: label(str(v.title) || v.label, fallback), text: text.slice(0, MAX_ATTACHMENT_TEXT), ...provenance(url, body), ...placeOf(v, body), ...privateOf(v), ...(ran ? { ran } : {}), ...(part ? { part } : {}) };
 }
 
 /** `{url, title, text}` from the Browser as one page attachment. The URL leads the text so the model can cite it. */
@@ -174,7 +194,18 @@ function pageAttachment(v: unknown): ContextAttachment | undefined {
     text: (head ? `${head}\n\n${body}` : body).slice(0, MAX_ATTACHMENT_TEXT),
     ...provenance(url, body),
     ...placeOf(v, body),
+    ...privateOf(v),
   };
+}
+
+/** Where shared words came from, as the sender said it: a source of its own, or the page or PDF named beside the words. */
+const sharedFrom = (d: Record<string, unknown>): SourceRef | null =>
+  parseSource(d.from) ?? parseSource({ kind: "page", url: d.url, title: d.sourceTitle ?? d.title }) ?? parseSource({ kind: "document", path: d.path, page: d.page, title: d.sourceTitle });
+
+/** The thing the sender says to open again (`data.back`), as a source. `app` is the sender as the host named it, never as the data does. */
+function backFrom(app: unknown, d: Record<string, unknown>): SourceRef | null {
+  const back = parseIntentBack(d.back);
+  return back ? sourceOfView(app, back.params, { title: d.title }) : null;
 }
 
 /** The app whose own box takes a question to the Agent: what is typed there and sent with Ask is asked, as from the palette. */
@@ -191,19 +222,29 @@ function fromIntent(p: Record<string, unknown>): Record<string, unknown> {
   const d = p.data;
   // "Ask the Agent about it": a shared page or text becomes context; the person writes the question.
   if (p.intent === "share.url") return { page: { url: str(d.url), title: str(d.title), text: str(d.excerpt) }, source: "intent" };
-  if (p.intent === "share.text") return { attachments: [{ kind: "text", label: str(d.title) || "Shared text", text: str(d.text) }], source: "intent" };
+  if (p.intent === "share.text") return { attachments: [{ kind: "text", label: str(d.title) || "Shared text", text: str(d.text), url: d.url, from: sharedFrom(d) ?? backFrom(p.from, d) }], source: "intent" };
   if (p.intent !== "ask.agent") return p;
-  return { prompt: str(d.prompt), attachments: d.attachments, source: "intent", replies: replyOf(d.reply, p.from), ...(typeof d.chat === "string" && AGENT_REF.test(d.chat) ? { chat: d.chat } : {}), ...(d.asked === true && p.from === ASKS ? { send: true } : {}) };
+  // One way back for the whole hand-off: it is the source of each thing that names none of its own.
+  const from = backFrom(p.from, d);
+  const attachments = from && Array.isArray(d.attachments) ? d.attachments.map((a) => (isRecord(a) && !a.from && !a.url ? { ...a, from } : a)) : d.attachments;
+  return { prompt: str(d.prompt), attachments, source: "intent", replies: replyOf(d.reply, p.from), ...(typeof d.chat === "string" && AGENT_REF.test(d.chat) ? { chat: d.chat } : {}), ...(d.asked === true && p.from === ASKS ? { send: true } : {}) };
 }
 
 /** Hand-offs that are only ever a draft for the person to read and send: `send` is ignored for these. */
-export const DRAFT_ONLY: ReadonlySet<string> = new Set(["customs", "cable", "ink", "seam", "tide", "project"]);
+export const DRAFT_ONLY: ReadonlySet<string> = new Set(["customs", "cable", "ink", "seam", "tide", "project", "elsewhere"]);
+
+function elsewhereOf(p: Record<string, unknown>, prefill: string): Elsewhere | undefined {
+  if (p.source !== "elsewhere" || !prefill.trim() || typeof p.crossing !== "string" || !CROSSING_ID.test(p.crossing)) return undefined;
+  const project = isRecord(p.data) ? str(p.data.project) : "";
+  return { id: p.crossing, project: AGENT_REF.test(project) ? project : "" };
+}
 
 /** Read the launch hand-off from view params (or a `view.params` command). Never throws. */
 export function parseLaunch(params: unknown): Launch {
   const p = fromIntent(isRecord(params) ? params : {});
   const prefill = (str(p.prefill) || str(p.prompt) || str(p.text)).slice(0, MAX_PREFILL);
   const attachments: ContextAttachment[] = [];
+  const pdfs = Array.isArray(p.attachments) ? p.attachments.map(pdfOf).filter((x) => !!x).slice(0, MAX_ATTACHMENTS) : [];
   // Set by `fromIntent` alone: params that say it themselves are no hand-off of an app.
   const reply = p !== params ? (p.replies as ReplyTo | undefined) : undefined;
   const page = pageAttachment(p.page);
@@ -221,14 +262,15 @@ export function parseLaunch(params: unknown): Launch {
   // does what a patch cable carried (labs, core/cable.ts) and a block the person circled with a pen (Circle it, labs).
   // Sources gathered elsewhere come with no question, so there is nothing to send yet.
   const askedIn = attachments.length ? parseAskedIn(p.askedIn) : null;
-  const send = !askedIn && !DRAFT_ONLY.has(source ?? "") && (p.send === true || (source === "palette" && !!prefill.trim()));
+  // What came as a PDF is still to be read, so the message waits for the person.
+  const send = !askedIn && !pdfs.length && !DRAFT_ONLY.has(source ?? "") && (p.send === true || (source === "palette" && !!prefill.trim()));
   // Customs, round fifty-nine: a fresh start carries nothing at all, whatever else the params say.
-  const crossing = crossingOf(p, prefill);
+  const crossing = crossingOf(p, prefill), elsewhere = elsewhereOf(p, prefill);
   if (crossing?.fresh) return { prefill: "", attachments: [], send: false, source, crossing };
   // Only the intent names a chat of its own; it stays a draft there.
   const chat = source === "intent" && typeof p.chat === "string" && AGENT_REF.test(p.chat) ? p.chat : undefined;
   const taken = attachments.slice(0, MAX_ATTACHMENTS).map(({ part, ...a }) => (askedIn ? { ...a, askedIn, ...(part ? { part } : {}) } : a));
-  return { prefill, attachments: taken, send: send && !chat, ...(askedIn ? { askedIn } : {}), source, ...(chat ? { chat } : {}), ...(mode ? { mode } : {}), ...(recipe ? { recipe } : {}), ...(crossing ? { crossing } : {}) };
+  return { prefill, attachments: taken, ...(pdfs.length ? { pdfs } : {}), send: send && !chat, ...(askedIn ? { askedIn } : {}), source, ...(chat ? { chat } : {}), ...(mode ? { mode } : {}), ...(recipe ? { recipe } : {}), ...(crossing ? { crossing } : {}), ...(elsewhere ? { elsewhere } : {}) };
 }
 
 /** A run id or a sub-agent's id as view params may carry it: printable, with no spaces, and bounded. */
@@ -256,15 +298,22 @@ export function agentsLaunchParams(conversationId: string, runId?: string, id?: 
 }
 
 /** True when the params carry something to act on (a prompt or context), so the Agent should start a fresh chat for it. */
-export const hasLaunch = (l: Launch) => !!l.prefill.trim() || l.attachments.length > 0 || !!l.crossing;
+export const hasLaunch = (l: Launch) => !!l.prefill.trim() || l.attachments.length > 0 || !!l.pdfs?.length || !!l.crossing;
 
-/** Keep different captured passages, even from the same address. Identical replays keep their original position. */
+/** Keep different captured passages, even from the same address. Identical replays keep their original position. What takes the place of a private chip is private too. */
 export function mergeAttachments(cur: ContextAttachment[], add: ContextAttachment[]): ContextAttachment[] {
   const captured = (a: ContextAttachment) => (a.kind === "page" && !!a.url) || (a.kind !== "image" && !!a.from);
   const out = cur.filter((c) => captured(c) || !add.some((a) => !captured(a) && a.kind === c.kind && a.label === c.label));
   for (const a of add) {
-    if (captured(a) && out.some((b) => b.kind === a.kind && b.url === a.url && b.label === a.label && b.text === a.text && b.excerpt === a.excerpt)) continue;
-    out.push(a);
+    const same = captured(a) ? out.findIndex((b) => b.kind === a.kind && b.url === a.url && b.label === a.label && b.text === a.text && b.excerpt === a.excerpt) : -1;
+    if (same >= 0) {
+      // The same words again: the chip there stays, and takes the mark when only the new one has it.
+      const had = out[same];
+      if (had && a.private && !had.private) out[same] = { ...had, private: true };
+      continue;
+    }
+    const was = !a.private && !captured(a) && cur.some((c) => c.private && !captured(c) && c.kind === a.kind && c.label === a.label);
+    out.push(was ? { ...a, private: true } : a);
   }
   return out.slice(-MAX_ATTACHMENTS);
 }

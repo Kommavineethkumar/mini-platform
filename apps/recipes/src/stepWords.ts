@@ -15,11 +15,12 @@ const GONE = "removed";
 const DATE_WORDS: Readonly<Record<string, string>> = {
   today: "Today’s date", yesterday: "Yesterday’s date", weekday: "Day of the week", now: "Date and time now", time: "Time now",
   nowMs: "Time now, as a number", weekAgoMs: "A week ago, as a number",
-  tomorrow: "Tomorrow’s date", weekAgo: "The date a week ago", weekAhead: "The date six days from now", monthAgoMs: "A month ago, as a number",
+  date: "Today’s date in words", tomorrowDate: "Tomorrow’s date in words",
+  tomorrow: "Tomorrow’s date", weekAgo: "The date a week ago", weekAhead: "The date six days from now", monthAgo: "The date a month ago", monthAgoMs: "A month ago, as a number",
   dayStartMs: "Start of today, as a number", dayEndMs: "End of today, as a number", weekEndMs: "End of this week, as a number",
 };
 /** Dates added later: an input that is called like one of them is what a run fills in (`templateVars`, core.ts). */
-const LATER_DATES: ReadonlySet<string> = new Set(["tomorrow", "weekAgo", "weekAhead", "monthAgoMs", "dayStartMs", "dayEndMs", "weekEndMs", "time"]);
+const LATER_DATES: ReadonlySet<string> = new Set(["date", "tomorrowDate", "tomorrow", "weekAgo", "weekAhead", "monthAgo", "monthAgoMs", "dayStartMs", "dayEndMs", "weekEndMs", "time"]);
 /** What a step that goes through a list has for each thing in it (stepEach.ts). */
 const itemWords = (head: string, rest: readonly string[]): string | undefined =>
   head === "itemNumber" ? "Its number in the list" : head !== "item" ? undefined : rest.length ? `${rest.map((k, i) => (i ? valueWords(k).toLowerCase() : valueWords(k))).join(", ")} of each one` : "Each one in the list";

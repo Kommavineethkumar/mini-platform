@@ -23,14 +23,14 @@ describe("pane rules", () => {
     panes = pushPane(panes, "b", "B", 0);
     panes = pushPane(panes, "c", "C", 1);
     expect(panes.map((p) => p.label)).toEqual(["A", "B", "C"]);
-    panes[2]!.pinned = true;
+    panes[2].pinned = true;
     expect(pushPane(panes, "d", "D", 0).map((p) => p.label)).toEqual(["A", "C", "D"]);
     expect(pushPane(panes, "d", "D", 1).map((p) => p.label)).toEqual(["A", "B", "C", "D"]);
   });
 
   it("opening from a surface replaces every unpinned pane", () => {
     const panes = pushPane(pushPane([], "a", "A"), "b", "B", 0);
-    panes[0]!.pinned = true;
+    panes[0].pinned = true;
     expect(pushPane(panes, "c", "C").map((p) => p.label)).toEqual(["A", "C"]);
   });
 
@@ -38,12 +38,12 @@ describe("pane rules", () => {
     let panes: PaneState[] = [];
     for (let i = 0; i < MAX_PANES + 3; i++) panes = pushPane(panes, i, `P${i}`, i - 1);
     expect(panes).toHaveLength(MAX_PANES);
-    expect(panes[0]!.label).toBe("P3");
-    expect(panes[MAX_PANES - 1]!.label).toBe(`P${MAX_PANES + 2}`);
+    expect(panes[0].label).toBe("P3");
+    expect(panes[MAX_PANES - 1].label).toBe(`P${MAX_PANES + 2}`);
   });
 
   it("labels a pane with a preview of the value when no label is given", () => {
-    expect(pushPane([], [1, 2, 3])[0]!.label).toBe("Array(3)");
+    expect(pushPane([], [1, 2, 3])[0].label).toBe("Array(3)");
   });
 });
 
@@ -58,6 +58,24 @@ describe("copy as a table", () => {
     await settle();
     expect(services.copy).toHaveBeenCalledWith('name\tnote\nAna\t\nBo\t"two\nlines"');
     expect(t.q(".mo-pane-said")!.textContent).toBe("Copied 2 rows.");
+  });
+  it("copies it as Markdown too, and says when only the first rows fit", async () => {
+    const { services } = fakeServices();
+    const t = showPane(services, [{ name: "Bo", n: 2 }, { name: "Ana", n: 1 }]);
+    await settle();
+    click(must(t.q("th button")));
+    click(must(t.q('button[aria-label="More"]')));
+    click(menuItem("Copy as a Markdown table"));
+    await settle();
+    expect(services.copy).toHaveBeenCalledWith("| name | n |\n| --- | ---: |\n| Ana | 1 |\n| Bo | 2 |\n");
+    expect(t.q(".mo-pane-said")?.textContent).toBe("Copied 2 rows as Markdown.");
+    t.unmount();
+    const many = showPane(services, Array.from({ length: 1200 }, (_, n) => ({ n, even: n % 2 === 0 })));
+    await settle();
+    click(must(many.q('button[aria-label="More"]')));
+    click(menuItem("Copy as a Markdown table"));
+    await settle();
+    expect(many.q(".mo-pane-said")?.textContent).toBe("Copied the first 200 of 1,200 rows.");
   });
   it("is not offered for a view that is not a table", async () => {
     const { services } = fakeServices();
@@ -98,7 +116,7 @@ describe("a chart as a picture", () => {
     await settle();
     expect(names).toHaveLength(1);
     expect(names[0]).toMatch(/\.csv$/);
-    expect(await made[0]!.text()).toContain("city,n\r\nOslo,2\r\nRome,1\r\n");
+    expect(await made[0].text()).toContain("city,n\r\nOslo,2\r\nRome,1\r\n");
     expect(t.q(".mo-pane-said")?.textContent).toBe("Sent 2 rows to your downloads.");
     url.mockRestore(); press.mockRestore();
   });
@@ -188,7 +206,7 @@ describe("a view that fails", () => {
     expect(current!.q('[aria-live="assertive"]')!.textContent).toContain("This view failed. Showing Raw instead.");
     expect(selectedTab()).toBe("Raw");
     expect(current!.q('[role="treegrid"]')).not.toBeNull();
-    expect(services.session.listTools()[0]!.enabled).toBe(false);
-    expect(services.session.listTools()[0]!.error).toContain("deeper");
+    expect(services.session.listTools()[0].enabled).toBe(false);
+    expect(services.session.listTools()[0].error).toContain("deeper");
   });
 });

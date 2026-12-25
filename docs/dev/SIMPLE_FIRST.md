@@ -86,6 +86,7 @@ Use what is already here before inventing a pattern.
 | Extra rows in a sidebar list | The shared `EarlierFold` row in `frame/sidebar/rows.tsx`. Chats, tasks and sessions keep about five rows in sight: every row that is open, working, waiting on you, unread or badged stays, however many there are, and the most recent from this part of the day fill what is left of the five (`splitEarlierNodes` / `splitEarlierEntries` in `state/sidebarModel.ts`); the rest sit in an "Earlier today" / "Earlier" row that opens in place and remembers being opened on this device. |
 | An overflow menu in an app | The kit's `Popover` + `MenuItem` (+ `MenuSep`) opened by an `IconButton icon="more" label="More"` with `haspopup`. |
 | A technical detail | A muted secondary line, a `title`, or `<details><summary>Technical details</summary>`. |
+| Help people find something the Agent can do | One line in `sdk/types/agentIdeas.ts`. Home, a new chat, the side panel and the Agent's list all draw from it, so do not add a banner, a tip or a card of your own ([agent-ideas](../design/agent-ideas.md)). |
 | A new default-on feature | Add it to `docs/design/default-surface.md` and keep that budget at ten. |
 
 **Change labels, not ids.** Routes, section ids, action ids, `data-setting` keys and aliases stay the same so links,
@@ -101,6 +102,11 @@ These are names we use while building. Show the plain words instead; the old wor
 
 | Internal word | Say instead |
 | --- | --- |
+| Launcher, command palette, palette, search bar (⌘K) | Command bar |
+| Ask, Full and Read mode; Full access | Ask first, Make changes in Mini, Look only (a recipe that also sends and deletes: Run every step) |
+| Always allow (when it ends) | Allow for a while |
+| Denied | Not allowed |
+| organization, summarize, customize | organisation, summarise, customise |
 | Kin | Related tabs |
 | Lasso | Select part of the page / Selection shortcuts |
 | Rail | Icons only |
@@ -140,6 +146,10 @@ These are names we use while building. Show the plain words instead; the old wor
 | Wipe (a theme) | Sweep |
 | Ambient rim | Light on busy panes |
 | Stain | Web text (kept, or about to be sent) |
+
+`ui/shell/src/oneName.test.ts` fails when one of the first names in this table comes back, and
+`ui/shell/src/pages/settings/settingsPaths.test.ts` when a message names a place in Settings that is not there. Write the whole
+path, as Settings shows it ("Settings › Advanced › Labs").
 
 ## Before and after
 

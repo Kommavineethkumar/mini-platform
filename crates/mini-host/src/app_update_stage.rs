@@ -311,12 +311,52 @@ fn signed_checksum(pubkey: &str, version: &str, name: &str, sums: &str, sig: &st
 /// and name this release, and the file must still hash to the value that list gives. Nothing recorded earlier is trusted,
 /// so a file, a list or a record changed after the download is refused. The `Err` is a sentence for the person.
 pub fn verify_staged(profile: &Path, version: &str, name: &str, pubkey: Option<&str>) -> Result<PathBuf, String> {
-    let pubkey = configured(pubkey).ok_or(NO_KEY)?;
+    verify_staged_inner(profile, version, name, pubkey, None)
+}
+
+/// Like [`verify_staged`], also checking that the single SHA-256 pass matches `recorded_sha256` from the
+/// download stage record (so installing does not hash a 100–500 MB release artifact twice).
+pub(crate) fn verify_staged_matching(
+    profile: &Path,
+    version: &str,
+    name: &str,
+    pubkey: Option<&str>,
+    recorded_sha256: &str,
+) -> Result<PathBuf, String> {
+    verify_staged_inner(profile, version, name, pubkey, Some(recorded_sha256))
+}
+
+fn verify_staged_inner(
+    profile: &Path,
+    version: &str,
+    name: &str,
+    pubkey: Option<&str>,
+    recorded_sha256: Option<&str>,
+) -> Result<PathBuf, String> {
+    let pubkey_checked = if recorded_sha256.is_none() {
+        Some(configured(pubkey).ok_or(NO_KEY)?)
+    } else {
+        None
+    };
     // Both come from a stored record: neither may name anything outside the folder for this version.
     if semver::Version::parse(version).is_err() || Path::new(name).file_name().and_then(|n| n.to_str()) != Some(name) {
         return Err(CHANGED.into());
     }
     let dir = dir_for(profile, version);
+    let path = dir.join(name);
+    if !std::fs::symlink_metadata(&path).is_ok_and(|m| m.is_file()) {
+        return Err(CHANGED.into());
+    }
+    let actual = sha256_file(&path).map_err(|_| CHANGED)?;
+    if let Some(rec) = recorded_sha256 {
+        if actual != rec {
+            return Err(CHANGED.into());
+        }
+    }
+    let pubkey = match pubkey_checked {
+        Some(k) => k,
+        None => configured(pubkey).ok_or(NO_KEY)?,
+    };
     let read = |file: &str, max: u64| -> Result<String, String> {
         let path = dir.join(file);
         let meta = std::fs::symlink_metadata(&path).map_err(|_| CHANGED)?;
@@ -328,8 +368,7 @@ pub fn verify_staged(profile: &Path, version: &str, name: &str, pubkey: Option<&
     let sums = read(SUMS_FILE, MAX_SUMS)?;
     let sig = read(SIG_FILE, MAX_SIG)?;
     let expected = signed_checksum(pubkey, version, name, &sums, &sig).map_err(|_| CHANGED)?;
-    let path = dir.join(name);
-    if !std::fs::symlink_metadata(&path).is_ok_and(|m| m.is_file()) || sha256_file(&path).map_err(|_| CHANGED)? != expected {
+    if actual != expected {
         return Err(CHANGED.into());
     }
     Ok(path)

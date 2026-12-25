@@ -1,6 +1,7 @@
 // A copy for Read later, and "Follow this site": the Browser's way into the Articles app (docs/design/articles.md), which is
-// optional. The row shows and copies are made only while Articles is installed and turned on here, learned from the same list of actions every app
-// can read (`mini.actions.list`), and only on an ordinary web page.
+// optional. Copies are made only while Articles is installed and turned on here, learned from the same list of actions every app
+// can read (`mini.actions.list`), and only on an ordinary web page. Without it "Follow this site" is the Browser's own: a watch for new
+// posts (docs/design/new-posts.md), whose form opens filled in. Nothing leaves the Browser then.
 //
 // This is a place the Browser sends tab data out (docs/design/cross-app-flow.md), so it follows the rule of every other exit: a
 // private tab is refused before anything of it is read, and a page that changed while it was being read is not handed over. The page
@@ -17,6 +18,8 @@ import { articleBlocks } from "./core/articleBlocks";
 import { FEED_LINKS_SCRIPT, likelyHasFeed, siteFeed } from "./core/articleFeed";
 import { urlLooksSecret } from "./core/share";
 import { hostOf, isWebUrl } from "./core/url";
+import { NEW_POSTS } from "./watch/posts/words";
+import { askWatch, canWatch, watchesOf } from "./watchPages";
 
 export const ARTICLES_APP = "dev.mini.articles";
 export const FOLLOW_SITE_LABEL = "Follow this site";
@@ -49,7 +52,7 @@ export async function lookForArticles(maxAge = FRESH_MS): Promise<void> {
   const mine = { at: Date.now(), workspace };
   asked = mine;
   try {
-    const found = articlesIn(await mini.actions.list());
+    const found = articlesIn(await mini.actions.list({ apps: [ARTICLES_APP] }));
     if (mine === asked) here.value = { workspace, ...found };
   } catch { if (mine === asked) asked = undefined; /* no list: the rows stay as they were, and the next menu asks again */ }
 }
@@ -92,12 +95,14 @@ const namedBy = (tabId: string) => {
   return n && n.source.tabId === tabId && isCurrentPageActionSource(n.source) ? n : null;
 };
 
-/** Is Articles on in this workspace, and may this tab's page go to it? Never a private tab, or a page that is not on the web. */
+/** Is it known what this workspace has, and may this tab's page be followed? Never a private tab, or a page that is not on the web. */
 const mayGo = (tab: RowTab | null | undefined): tab is RowTab => !!tab && !tab.private && isWebUrl(tab.url) && here.value.workspace === workspaceNow();
 
 /** Does a tab's menu offer to follow its site? */
 export function canFollow(tab: RowTab | null | undefined): boolean {
-  if (!mayGo(tab) || !here.value.follow) return false;
+  if (!mayGo(tab)) return false;
+  // Without Articles no page is asked for its feed, so the address alone says whether there may be posts.
+  if (!here.value.follow) return likelyHasFeed(tab.url) && canWatch({ ...tab, title: tab.title ?? "" });
   // Compared by address only: a menu is drawn from this, and must not be drawn again on every page event. `followSite` checks fully.
   const n = named.value;
   return likelyHasFeed(tab.url) || (!!n?.feed && n.source.tabId === tab.id && n.source.url === tab.url);
@@ -200,10 +205,16 @@ function siteAddress(url: string): string {
   } catch { return url; }
 }
 
-/** Open Articles' Add with this site filled in. Nothing is followed here. */
+/** Open Articles' Add with this site filled in, or without Articles the watch form with new posts. Nothing is followed here. */
 export async function followSite(tabId: string, captured?: PageActionSource): Promise<void> {
   const begun = start(tabId, captured);
   if (!begun) return;
+  await lookForArticles();
+  if (!here.peek().follow) {
+    const { url, title } = begun.tab, have = watchesOf(url).find((w) => w.rule.kind === "posts");
+    askWatch({ url, title, tabId, ...(have ? { watch: have } : { ask: NEW_POSTS }) });
+    return;
+  }
   try {
     const known = namedBy(tabId);
     const feed = known ? known.feed : await readFeed(begun.source);

@@ -382,7 +382,7 @@ pub(super) fn create_with_service(tx: &mut Tx<'_>, user: &User, ws_id: &str, inp
     let to = tx
         .workspace_by_id(input.to.trim())?
         .filter(|t| t.org_id == from.org_id)
-        .ok_or_else(|| MiniError::not_found("That team is not in this organization."))?;
+        .ok_or_else(|| MiniError::not_found("That team is not in this organisation."))?;
     if to.id == from.id {
         return Err(MiniError::invalid("A work order goes to another team. Use a task for your own."));
     }

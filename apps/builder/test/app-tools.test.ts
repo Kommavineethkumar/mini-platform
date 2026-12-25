@@ -110,7 +110,7 @@ describe("a tool in the page", () => {
 
 describe("for the Agent and other apps", () => {
   it("is an action with checked inputs and an honest side effect, in a manifest Mini takes", () => {
-    const m = draftToManifest(draft()) as { actions: Array<Record<string, any>> };
+    const m = draftToManifest(draft()) as { actions: Array<Record<string, unknown>> };
     const byId = Object.fromEntries(m.actions.map((a) => [String(a.id).replace("com.acme.money.", ""), a]));
     expect(byId["convert.v1"]).toMatchObject({
       title: "Convert money",

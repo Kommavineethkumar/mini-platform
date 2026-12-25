@@ -7,7 +7,7 @@ import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import type { Run, Source, Step } from "../src/core/types";
 import type { Controller } from "../src/ui/controller";
-import { RunBody } from "../src/ui/parts";
+import { ResultView, RunBody } from "../src/ui/parts";
 
 const step = (id: string, p: Partial<Step> = {}): Step => ({ id, kind: "tool", title: id, status: "ok", startedAt: 0, ...p });
 const base = {
@@ -36,7 +36,17 @@ it("says only how long it thought on the thinking row, and keeps the length in t
   expect(text(summary)).toBe("Thought for 8s");
   expect(summary?.textContent).not.toMatch(/characters|short/i);
   expect(summary?.getAttribute("title")).toBe("0.9k characters");
-  expect(root.querySelector(".think-body")?.textContent).toBe(reasoning);
+  const body = root.querySelector<HTMLElement>(".think-body");
+  expect(body?.textContent).toBe(reasoning);
+  expect([body?.tabIndex, body?.getAttribute("role"), body?.getAttribute("aria-label")]).toEqual([0, "group", "Reasoning"]); // it scrolls
+});
+
+it("lets the keyboard into what a step was given and what it gave back, which scroll", async () => {
+  for (const [value, label] of [["Row\n".repeat(80), undefined], [{ rows: Array.from({ length: 80 }, (_, i) => i) }, "Input"]] as const) {
+    await act(async () => { render(<ResultView value={value} label={label} />, root); });
+    const box = root.querySelector<HTMLElement>(".result");
+    expect([box?.tabIndex, box?.getAttribute("role"), box?.getAttribute("aria-label")]).toEqual([0, "group", label ?? "Result"]);
+  }
 });
 
 it("says a short summary in the tooltip, not on the line", async () => {
@@ -95,7 +105,8 @@ it("puts the sources directly under the reply, above the footer, as a plain labe
   const foot = root.querySelector(".run-foot");
   const follows = (a: Element | null | undefined, b: Element | null | undefined) => !!a && !!b && !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
   expect(follows(root.querySelector(".msg-agent"), box)).toBe(true);
-  expect(follows(root.querySelector(".msg-actions"), box)).toBe(true);
+  // The reply's own buttons lead the one line under it.
+  expect(foot?.firstElementChild?.className).toBe("msg-actions");
   expect(follows(box, foot)).toBe(true);
 });
 

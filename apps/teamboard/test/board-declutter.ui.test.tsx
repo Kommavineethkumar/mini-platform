@@ -8,10 +8,13 @@ import { afterEach, expect, it, vi } from "vitest";
 import { Board } from "../src/Board";
 import type { Task } from "../src/core";
 import { keyIntent, SHORTCUTS } from "../src/keys";
+import { ViaPill } from "../src/ViaPill";
 
 const request = vi.hoisted(() => vi.fn());
+const labs = vi.hoisted(() => ({ settings: {} as Record<string, unknown> }));
+const openView = vi.hoisted(() => vi.fn());
 vi.mock("@mini/sdk", async (original) => ({ ...(await original<object>()), mini: {
-  view: { id: "main" }, kv: { get: async () => undefined }, ui: { toast() {} },
+  get settings() { return labs.settings; }, view: { id: "main" }, kv: { get: async () => undefined }, ui: { toast() {}, openView },
   on: () => () => {}, onActive: () => () => {}, activeInterval: () => () => {}, portal: { request },
 } }));
 vi.mock("../src/live", () => ({ useLiveSync: () => false }));
@@ -28,6 +31,7 @@ document.body.append(root);
 afterEach(async () => {
   await act(() => render(null, root));
   request.mockReset();
+  labs.settings = {};
 });
 
 async function mount(tasks: Task[]) {
@@ -70,7 +74,31 @@ it("keeps the filters row hidden at rest and opens it from Filters", async () =>
 it("puts every action that left the toolbar in More", async () => {
   await mount([task(0)]);
   await act(() => (toolbar().querySelector('button[aria-label="More"]') as HTMLButtonElement).click());
-  expect(menuRows()).toEqual(["Milestones", "Import tasks", "Export tasks", "Share snapshot", "Board settings", "Mentions", "Keyboard shortcuts?", "Refresh board"]);
+  expect(menuRows()).toEqual(["Milestones", "Request forms", "Team rules", "Import tasks", "Export tasks", "Share snapshot", "Board settings", "Mentions", "Keyboard shortcuts?", "Refresh board"]);
+});
+
+it("opens the team's rules in Mini's own dialog", async () => {
+  await mount([task(0)]);
+  await act(() => (toolbar().querySelector('button[aria-label="More"]') as HTMLButtonElement).click());
+  await act(() => [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((b) => b.textContent?.trim() === "Team rules")?.click());
+  expect(openView).toHaveBeenCalledWith({ app: "core", view: "settings", params: { section: "team-rules" } });
+  expect(menuRows()).toEqual([]);
+  // What a rule wrote says so, and leads to what rules did.
+  await act(async () => render(<ViaPill via="Team rule" />, root));
+  await act(() => root.querySelector("button")?.click());
+  expect(openView).toHaveBeenLastCalledWith({ app: "core", view: "settings", params: { section: "team-rules", did: true } });
+});
+
+it("puts what brings tasks in and out under one name once the menu grows long", async () => {
+  labs.settings = { labsWalkBoard: true, labsWhoHasRoom: true, labsTasksFromList: true, labsSeveralTasks: true, labsPlanToday: true };
+  await mount([task(0)]);
+  await act(() => (toolbar().querySelector('button[aria-label="More"]') as HTMLButtonElement).click());
+  expect(menuRows()).toEqual(["Plan todayT", "Walk the board", "Who has room", "Milestones", "Request forms", "Team rules", "Select tasks", "Import and share", "Board settings", "Mentions", "Keyboard shortcuts?", "Refresh board"]);
+  const group = [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((b) => b.textContent?.trim() === "Import and share");
+  expect(group?.getAttribute("aria-expanded")).toBe("false");
+  await act(() => group?.click());
+  const inside = document.querySelector('[role="group"][aria-label="Import and share"]');
+  expect([...(inside?.querySelectorAll('[role="menuitem"]') ?? [])].map((b) => b.textContent?.trim())).toEqual(["Add from a list", "Import tasks", "Export tasks", "Share snapshot"]);
 });
 
 it("shows Mentions as an open panel when picked from More", async () => {

@@ -53,7 +53,7 @@ function walk(cur: unknown, segs: Seg[]): unknown {
       if (!Array.isArray(cur)) return undefined;
       cur = cur[s < 0 ? cur.length + s : s];
     } else {
-      if (FORBIDDEN.has(s) || !isObj(cur) || !Object.prototype.hasOwnProperty.call(cur, s)) return undefined;
+      if (FORBIDDEN.has(s) || !isObj(cur) || !Object.hasOwn(cur, s)) return undefined;
       cur = cur[s];
     }
     if (cur === undefined) return undefined;
@@ -187,7 +187,7 @@ const previewOf = (v: unknown): string => {
   if (Array.isArray(v)) return `${v.length} item${v.length === 1 ? "" : "s"}`;
   if (isObj(v)) return `{${Object.keys(v).slice(0, 3).join(", ")}${Object.keys(v).length > 3 ? ", …" : ""}}`;
   const s = typeof v === "string" ? v : String(v);
-  return s.length > 40 ? s.slice(0, 39) + "…" : s;
+  return s.length > 40 ? `${s.slice(0, 39)}…` : s;
 };
 
 /** Every path in a sample, for the picker. Arrays are shown through their first element (`$.notes[0].title`); `$` itself is first. */
@@ -208,7 +208,7 @@ export function listPaths(sample: unknown, opts: { maxDepth?: number; max?: numb
 /** An array path usable as `items` / `rows`: `$.notes[0]` → `$.notes`; `$.notes[0].tags` → `$.notes[0].tags`. */
 export function arrayPaths(sample: unknown): PathInfo[] { return listPaths(sample, { maxDepth: 3 }).filter((p) => p.type === "array" && !p.path.includes("[0]")); }
 
-const FIRST = (obj: Record<string, unknown>, names: string[]) => names.find((n) => Object.prototype.hasOwnProperty.call(obj, n));
+const FIRST = (obj: Record<string, unknown>, names: string[]) => names.find((n) => Object.hasOwn(obj, n));
 
 /** A first guess at a map for a template, from a sample of the output. People fix what it gets wrong. */
 export function suggestMap(kind: Kind, sample: unknown): MapSpec {
@@ -250,7 +250,7 @@ export function suggestMap(kind: Kind, sample: unknown): MapSpec {
         const nums = Object.keys(sample).filter((n) => typeof sample[n] === "number");
         const v = nums.find((n) => /done|value|count|completed/i.test(n)) ?? nums[0];
         const mx = nums.find((n) => /total|max|of/i.test(n) && n !== v);
-        return { value: kp(v), max: kp(mx), label: "{{" + (kp(v) ?? "$") + "}} of {{" + (kp(mx) ?? "$") + "}}" };
+        return { value: kp(v), max: kp(mx), label: `{{${kp(v) ?? "$"}}} of {{${kp(mx) ?? "$"}}}` };
       }
       return {};
     }

@@ -5,7 +5,7 @@ import type { Recipe, Routine } from "../core";
 import { runsWords } from "../routineWords";
 import { saidSchedule } from "../saidSchedule";
 import { watchesPage } from "../watchPage";
-import type { RoutineRow } from "./api";
+import type { ActionInfo, RoutineRow } from "./api";
 import { type WhenKind, WhenSwitch } from "./EventWhen";
 import { type KeptWhen, WhenChoice, WhenGiven, WhenNote, useRoutineForm } from "./routineForm";
 import { useLab } from "./useLab";
@@ -13,8 +13,8 @@ import { useLab } from "./useLab";
 const AT_FIRST = "08:30";
 
 /** `recipe`: as it is written now. `rows`: the routines that run it already, which are changed where they are. */
-export function useEditorWhen({ recipe, kept, rows, recipes, routines, installed }: { recipe: Recipe; kept?: KeptWhen | undefined; rows: readonly RoutineRow[]; recipes: readonly Recipe[]; routines: readonly RoutineRow[]; installed: ReadonlySet<string> }) {
-  const f = useRoutineForm({ recipe, kept, recipes, routines, installed });
+export function useEditorWhen({ recipe, kept, rows, recipes, routines, installed, actions }: { recipe: Recipe; kept?: KeptWhen | undefined; rows: readonly RoutineRow[]; recipes: readonly Recipe[]; routines: readonly RoutineRow[]; installed: ReadonlySet<string>; actions: readonly ActionInfo[] }) {
+  const f = useRoutineForm({ recipe, kept, recipes, routines, installed, actions });
   const [by, setBy] = useState<WhenKind | "hand">(kept?.by ?? "hand");
   const watching = useLab("labsPageWatch");
   /** A page can be checked by itself only with its lab on, as on the recipe's own sheet. */
@@ -48,7 +48,7 @@ export function WhenRow({ w, recipe }: { w: EditorWhen; recipe: Recipe }) {
   const shown = useRef(w.by);
   useEffect(() => { if (shown.current !== w.by) box.current?.scrollIntoView?.({ block: "nearest" }); shown.current = w.by; }, [w.by]);
   if (w.rows.length) return <div class="rc-sub">When: {w.rows.map((r) => `${runsWords(r)}${r.enabled ? "" : " (paused)"}`).join("; ")}. Change it under Routines.</div>;
-  if (w.byHandOnly) return <div class="rc-sub">When: by hand. Checking a page by itself is still being tried out: turn on “Check a web page by itself” in Settings › Labs.</div>;
+  if (w.byHandOnly) return <div class="rc-sub">When: by hand. Checking a page by itself is still being tried out: turn on “Check a web page by itself” in Settings › Advanced › Labs.</div>;
   const now = w.on ? w.routine(recipe) : null;
   const says = !w.on ? "by hand" : typeof now === "string" || !now ? (w.by === "event" ? "something happens" : "at a time") : runsWords(now).replace(/^when /, "");
   return (

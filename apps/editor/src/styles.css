@@ -1,10 +1,13 @@
 html, body, #app { height: 100%; }
 body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-font-smoothing: antialiased; }
+/* The browser's own placeholder grey reads at 2.4:1: Quick open, Find in files, the find bar and Go to line all showed it. */
+:is(input, textarea)::placeholder { color: var(--muted); opacity: 1; }
 .boot-error { margin: var(--sp-6); color: var(--muted); max-width: 460px; }
 
 .ed {
   /* The bar over the file and the head of the file list: one height, with room for a finger's buttons, so the lines under the two meet. */
   --bar-h: max(36px, calc(var(--hit) + var(--sp-1)));
+  --status-h: calc(26px * var(--text-scale)); /* the bar at the foot; what stands over the file stops above it */
   display: flex;
   height: 100%;
   min-width: 0;
@@ -239,6 +242,8 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .ed .cm-editor .cm-fold-arrow { display: flex; width: 16px; justify-content: center; cursor: pointer; color: var(--faint); }
 .ed .cm-editor .cm-fold-arrow.folded { color: var(--ink); }
 .ed .cm-editor .cm-fold-arrow:hover { color: var(--ink); background: var(--fill2); border-radius: var(--r-xs); }
+/* Nothing in this file: there is no next one to go to, and "Look in all files" stands where those buttons were (matchCount.ts). */
+.ed .cm-editor .cm-panel.cm-search:has(.cm-look-all) :is([name=next], [name=prev], [name=select]) { display: none; }
 /* The find bar where the pane has no room for every word (a narrow window, or one with the file list beside it): Next and
    Previous become arrows, their words still their names for a screen reader, so finding keeps to one or two rows. */
 @media (max-width: 1000px) {
@@ -260,6 +265,11 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
   .ed .cm-editor .cm-panel.cm-search .cm-button + label { margin-left: 0; }
   .ed .cm-editor .cm-panel.cm-search::before { content: ""; flex-basis: 100%; height: 0; order: 1; }
 }
+/* A finger's size for the find bar: its fields and buttons stood 26 px tall. */
+:root[data-pointer="coarse"] .ed .cm-editor .cm-panel.cm-search :is(.cm-textfield, .cm-button) { min-height: var(--hit-sm); }
+:root[data-pointer="coarse"] .ed .cm-editor .cm-panel.cm-search .cm-textfield { font-size: var(--field-fs); }
+:root[data-pointer="coarse"] .ed .cm-editor .cm-panel.cm-search :is([name=next], [name=prev]) { width: var(--hit-sm); }
+:root[data-pointer="coarse"] .ed .cm-editor .cm-panel.cm-search label { min-height: var(--hit-sm); }
 /* In a narrow window a notice's buttons go under its words, which they had squeezed into a thin column. */
 @media (max-width: 560px) {
   .ed .ed-ext { flex-wrap: wrap; }
@@ -287,14 +297,13 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
   max-width: 320px;
   padding: var(--sp-6);
 }
-.ed .welcome-icon { color: var(--faint); margin-bottom: var(--sp-05); }
 .ed .welcome-t { margin: 0; font-size: var(--fs-title); font-weight: var(--fw-semibold); letter-spacing: var(--track-title); color: var(--ink); }
 .ed .welcome-s { margin: 0 0 var(--sp-2); font-size: var(--fs-sm); line-height: var(--lh); color: var(--muted); }
 .ed .welcome-a { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--sp-15); }
 
 /* Crisp status bar: 26px, and taller with larger text */
 .ed .status {
-  min-height: calc(26px * var(--text-scale));
+  min-height: var(--status-h);
   flex: none;
   display: flex;
   align-items: center;
@@ -306,6 +315,10 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
   color: var(--muted);
 }
 .ed .status .grow { flex: 1; }
+/* The words on the bar keep their size; a finger's press reaches the bar's whole height and a little past the words. */
+:root[data-pointer="coarse"] .ed { --status-h: max(var(--hit-sm), calc(26px * var(--text-scale))); }
+:root[data-pointer="coarse"] .ed .status button { position: relative; }
+:root[data-pointer="coarse"] .ed .status button::after { content: ""; position: absolute; inset: calc((1lh - var(--hit-sm)) / 2) calc(-1 * var(--sp-15)); }
 .ed .status .sb { display: inline-flex; align-items: center; gap: var(--sp-1); flex: none; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .ed .status .sb.sel { display: block; flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--ink); }
 /* In a narrow pane the bar wrapped onto two cut lines: what the file says for itself gives way first. */
@@ -410,6 +423,7 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .ed .fif-status { flex: none; overflow-wrap: anywhere; /* what was looked for can be one long word: it was cut at the panel's edge */ padding: var(--sp-2) var(--sp-35) 0; font-size: var(--fs-sm); color: var(--muted); }
 .ed .fif-status:empty { display: none; }
 .ed .fif-status:last-of-type:not(:has(~ .qo-list > *)) { padding-bottom: var(--sp-15); }
+.ed .fif-status:has(> button) { padding-bottom: var(--sp-15); } /* the empty list below has its own ground: it covered the button's edge and its focus ring */
 .ed .fif-status.err { color: var(--danger-ink); }
 .ed .fif-file { display: flex; align-items: center; gap: var(--sp-2); min-height: calc(28px * var(--text-scale)); padding: 0 var(--sp-25); font-size: var(--fs-body); border-radius: var(--c-row-r, var(--r-md)); margin-top: var(--sp-05); }
 /* The file a line is in stays in sight while its lines scroll under it. */
@@ -464,6 +478,7 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 /* Solid: the lines behind it showed through its words. */
 .ed .sel-actions[data-surface] { background: linear-gradient(var(--raised), var(--raised)), var(--ground-solid); -webkit-backdrop-filter: none; backdrop-filter: none; }
 .ed .sel-actions .what { color: var(--muted); margin: 0 var(--sp-1); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.ed .there { margin-top: var(--sp-2); }
 .ed .asking { display: flex; align-items: center; gap: var(--sp-2); color: var(--muted); font-size: var(--fs-body); }
 
 /* Preview and Diff take the editor's place */
@@ -577,6 +592,7 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .ed-cmp h3 { margin: 0 0 var(--sp-15); font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--ink2); }
 /* biome-ignore lint/style/noDescendingSpecificity: rule order is part of the shipped cascade; reordering was not shown cascade-neutral on this visual release */
 .ed-cmp pre { margin: 0; padding: var(--sp-2) var(--sp-25); max-height: 42vh; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--mono); font-size: var(--fs-sm); line-height: var(--lh); color: var(--ink); background: var(--wash); border-radius: var(--r-md); box-shadow: inset 0 0 0 1px var(--hair); }
+@media (forced-colors: active) { .ed-cmp pre { border: 1px solid CanvasText; } }
 .ed-cmp pre:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 @media (max-width: 560px) { .ed-cmp { grid-template-columns: minmax(0, 1fr); } }
 

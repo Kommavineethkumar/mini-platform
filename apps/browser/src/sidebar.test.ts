@@ -4,8 +4,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const store = new Map<string, unknown>();
 const caps: { cap: string; op: string; args: any }[] = [];
 let capFail: Error | null = null;
-const handlers = new Map<string, (i: any) => Promise<any>>();
-const listeners = new Set<(m: any) => void>();
+const handlers = new Map<string, (i: unknown) => Promise<any>>();
+const listeners = new Set<(m: unknown) => void>();
 /** A press on a notice's button, as the shell sends it. */
 const press = (action: string) => { for (const f of [...listeners]) f({ name: "toast.action", args: { action } }); };
 const toast = vi.fn();
@@ -19,10 +19,10 @@ vi.mock("./mini", () => ({
   standalone: false, isVisible: () => true, iframeRect: async () => ({ x: 250, y: 50, w: 900, h: 700 }), refreshRect: async () => ({ x: 250, y: 50, w: 900, h: 700 }),
   hostRole: async () => "server", viewId: () => "main", viewInstance: () => "i1", viewParams: () => ({}), ready: async () => ({ view: { id: "main", instance: "i1", slot: "pane" }, settings: {} }),
   mini: {
-    handle: (a: string, f: any) => handlers.set(a, f), on: (name: string, f: any) => { listeners.add(f); return () => listeners.delete(f); },
+    handle: (a: string, f: any) => handlers.set(a, f), on: (_name: string, f: any) => { listeners.add(f); return () => listeners.delete(f); },
     kv: { get: async (k: string) => store.get(k), set: async (k: string, v: unknown) => { store.set(k, JSON.parse(JSON.stringify(v))); }, delete: async (k: string) => { store.delete(k); }, list: async () => [] },
     ui: { toast, toastError, openView: vi.fn(), focus: vi.fn() },
-    cap: vi.fn(async (cap: string, op: string, args: any) => { if (capFail && cap === "shell.sidebar") throw capFail; caps.push({ cap, op, args }); return {}; }),
+    cap: vi.fn(async (cap: string, op: string, args: unknown) => { if (capFail && cap === "shell.sidebar") throw capFail; caps.push({ cap, op, args }); return {}; }),
   },
 }));
 
@@ -34,7 +34,7 @@ const I = await import("./icons");
 const CL = await import("./closedTabsLab");
 const TA = await import("./tabActions");
 
-const open = (id: string, extra: Record<string, unknown> = {}) => S.dispatch({ type: "open", id, url: `https://${id}.example/`, title: `Title ${id}`, now: Date.now(), ...extra } as any);
+const open = (id: string, extra: Record<string, unknown> = {}) => S.dispatch({ type: "open", id, url: `https://${id}.example/`, title: `Title ${id}`, now: Date.now(), ...extra } as never);
 const sidebarCalls = () => caps.filter((c) => c.cap === "shell.sidebar");
 const cmd = (name: string, args: unknown) => handlers.get(name)!(args);
 
@@ -78,7 +78,7 @@ describe("publishing tabs as shell.sidebar entries", () => {
     await B.publishNow();
     expect(sidebarCalls()).toHaveLength(1);
     expect(sidebarCalls()[0]).toMatchObject({ op: "set" });
-    expect(sidebarCalls()[0]!.args.entries.map((e: any) => e.id)).toEqual(["a", "b"]);
+    expect(sidebarCalls()[0].args.entries.map((e: any) => e.id)).toEqual(["a", "b"]);
 
     await B.publishNow();
     expect(sidebarCalls()).toHaveLength(1); // nothing changed
@@ -87,7 +87,7 @@ describe("publishing tabs as shell.sidebar entries", () => {
     await B.publishNow();
     const rest = sidebarCalls().slice(1);
     expect(rest.map((c) => c.op)).toEqual(["set"]);
-    expect(rest[0]!.args.entries.map((e: any) => [e.id, e.title])).toEqual([["a", "Renamed"]]);
+    expect(rest[0].args.entries.map((e: any) => [e.id, e.title])).toEqual([["a", "Renamed"]]);
   });
 
   it("closes a middle tab in one frame, preserving the order of surviving tabs", async () => {
@@ -112,7 +112,7 @@ describe("publishing tabs as shell.sidebar entries", () => {
     T.setThumb("a", "data:image/jpeg;base64,/9j/xx");
     await S.dispatch({ type: "activate", id: "b", now: Date.now() });
     await B.publishNow();
-    const entries = sidebarCalls()[0]!.args.entries as any[];
+    const entries = sidebarCalls()[0].args.entries as any[];
     const b = entries.find((e) => e.id === "b"), a = entries.find((e) => e.id === "a");
     expect(b).toMatchObject({ icon: "data:image/png;base64,AAAA", state: { active: true, loading: true, audible: true } });
     expect(a.thumbnail).toBe("data:image/jpeg;base64,/9j/xx");
@@ -231,7 +231,7 @@ describe("answering the sidebar", () => {
 
   it("close removes the tab and its page", async () => {
     await open("a"); await open("b");
-    await P.ensurePage(S.tabs.value.tabs[0]!);
+    await P.ensurePage(S.tabs.value.tabs[0]);
     // The tab is kept in recently closed tabs, so the answer names the Undo the shell may offer (flow TAB-03).
     expect(await cmd("sidebar.close", { id: "a" })).toEqual({ ok: true, undo: "undoClose" });
     expect(S.tabs.value.tabs.map((t) => t.id)).toEqual(["b"]);
@@ -301,6 +301,16 @@ describe("answering the sidebar", () => {
       expect(tab("b")).toBeUndefined();
     });
 
+    it("reads the place in the page it was at, and nothing of a private one", async () => {
+      await open("a"); await open("b"); await open("c", { private: true });
+      P.pages.value = { ...P.pages.value, b: { wvId: "wv_b", loading: false }, c: { wvId: "wv_c", loading: false } };
+      wv.eval.mockClear();
+      const read = () => (wv.eval.mock.calls as unknown[][]).map((c) => c[0]);
+      await cmd("sidebar.snooze", { id: "b", until: until() });
+      expect(read()).toContain("wv_b");
+      await cmd("sidebar.snooze", { id: "c", until: until() });
+      expect(read()).not.toContain("wv_c");
+    });
     it("Undo takes the last snooze back: open and in front again, or away until the time before", async () => {
       await open("a"); await open("b"); // b is in front
       await cmd("sidebar.snooze", { id: "b", until: until(), repeat: EVERY_DAY });
@@ -369,6 +379,23 @@ describe("answering the sidebar", () => {
     expect(await S.wakeSnoozed(soon + 2)).toEqual([]);
   });
 
+  it("a tab that the worker or another view brought back first is not told of again here", async () => {
+    await open("a"); await open("b");
+    const soon = Date.now() + 40_000, asked = soon + 30;
+    await S.dispatch({ type: "snooze", id: "a", until: soon, now: Date.now() });
+    S.noteSnoozed();
+    const held = store.get("browser.tabs") as import("./core/types").TabsState;
+    store.set("browser.tabs", { ...(await import("./core/tabs")).tabsReducer(held, { type: "wakeDue", now: soon + 5 }) });
+    await S.refreshTabs();
+    const back = await S.wakeSnoozed(asked);
+    expect(back.map((t) => t.id)).toEqual(["a"]); // the new tab page still names it
+    expect(S.backByThisView(back, asked)).toEqual([]);
+    // One that this view brings back itself is told of here.
+    await S.dispatch({ type: "snooze", id: "b", until: soon + 60_000, now: Date.now() });
+    S.noteSnoozed();
+    expect(S.backByThisView(await S.wakeSnoozed(soon + 60_001), soon + 60_001).map((t) => t.id)).toEqual(["b"]);
+  });
+
   it("move puts a tab in a group (made on the fly), and null takes it out: the Stacks pile operations", async () => {
     await open("a"); await open("b");
     await cmd("sidebar.move", { id: "a", groupId: "pile1" });
@@ -381,7 +408,7 @@ describe("answering the sidebar", () => {
     await cmd("sidebar.move", { id: "b", groupId: null });
     expect(S.tabs.value.tabs.find((t) => t.id === "b")!.group).toBeNull();
     await cmd("sidebar.move", { id: "b", order: 0 });
-    expect(S.tabs.value.tabs[0]!.id).toBe("b");
+    expect(S.tabs.value.tabs[0].id).toBe("b");
   });
 
   it("actions: pin, new group, duplicate, copy link, sleep", async () => {
@@ -390,7 +417,7 @@ describe("answering the sidebar", () => {
     expect(S.tabs.value.tabs.find((t) => t.id === "a")!.pinned).toBe(true);
     await cmd("sidebar.action", { id: "b", action: "group:new" });
     expect(S.tabs.value.groups).toHaveLength(1);
-    expect(S.tabs.value.tabs.find((t) => t.id === "b")!.group).toBe(S.tabs.value.groups[0]!.id);
+    expect(S.tabs.value.tabs.find((t) => t.id === "b")!.group).toBe(S.tabs.value.groups[0].id);
     await cmd("sidebar.action", { id: "a", action: "duplicate" });
     expect(S.tabs.value.tabs.filter((t) => t.url === "https://a.example/")).toHaveLength(2);
   });
@@ -537,7 +564,7 @@ describe("Labs, Ask from where it asked: a waiting permission card on the tab's 
     const L = await import("./live");
     await open("a"); await open("b");
     L.prompts.value = [];
-    L.queuePrompt({ kind: "permission", requestId: "q1", wvId: "w", tabId: "a", at: Date.now(), origin: "https://a.example", permission: "camera" } as any);
+    L.queuePrompt({ kind: "permission", requestId: "q1", wvId: "w", tabId: "a", at: Date.now(), origin: "https://a.example", permission: "camera" } as never);
     expect(B.currentEntries().find((e) => e.id === "a")?.state?.badge).toBeUndefined();
     S.settings.value = { ...S.settings.value, labsAskWhere: true };
     try {

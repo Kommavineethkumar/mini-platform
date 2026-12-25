@@ -1,8 +1,8 @@
 /* Notebook, Examples, Tools, Code and the Spotter. Everything is under .sf so it cannot leak into the shell. */
 .sf { color: var(--ink); font-size: var(--fs-sm); height: 100%; min-height: 0; box-sizing: border-box; container-type: inline-size; }
 .sf [hidden] { display: none !important; }
-.sf .ib { width: 28px; height: 28px; }
-.sf .btn.sm { height: auto; min-height: 28px; }
+.sf .ib { width: max(28px, var(--hit-sm)); height: max(28px, var(--hit-sm)); }
+.sf .btn.sm { height: auto; min-height: max(28px, var(--hit-sm)); }
 /* the kit switch is 18px tall: widen its hit area to 28px */
 .sf [role="switch"]::after { content: ""; position: absolute; inset: -5px -2px; }
 .sf-center { display: grid; place-items: center; padding: var(--sp-6); }
@@ -36,7 +36,10 @@
 
 /* notebook */
 .sf-nb { display: grid; grid-template-columns: 220px minmax(0, 1fr); }
-.sf-pages { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-2); border-right: 1px solid var(--hair); overflow: auto; }
+.sf-pages { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-2); overflow: auto; }
+/* The list stays in reach while a long page or script scrolls beside it; the rule between them belongs to the page, so it runs to the bottom. */
+:is(.sf-nb > .sf-pages, .sf-tools > .sf-tool-list) { position: sticky; top: 0; align-self: start; max-height: calc(100vh - var(--sp-10)); }
+:is(.sf-nb, .sf-tools) > .sf-main { border-left: 1px solid var(--hair); }
 /* Two groups where a team shares pages: the person's own, and the team's. */
 .sf-group { display: flex; flex-direction: column; gap: var(--sp-1); min-width: 0; }
 .sf-group + .sf-group { margin-top: var(--sp-2); }
@@ -98,7 +101,7 @@
 .sf-diff-fold { margin: 0; padding: 0 var(--sp-2); }
 .sf-snip[data-found]:focus { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .sf-snips { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-2) var(--sp-3); }
-.sf-snip { border: 0; border-radius: var(--c-card-r, var(--r-md)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); padding: calc(var(--sp-1) + 1px) calc(var(--sp-2) + 1px) calc(var(--sp-2) + 1px); }
+.sf-snip { border: 0; border-radius: var(--c-card-r, var(--r-md)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); padding: calc(var(--sp-15) + 1px) calc(var(--sp-2) + 1px) calc(var(--sp-2) + 1px); }
 @media (forced-colors: active) { .sf-snip { border: 1px solid CanvasText; } }
 .sf-snip-head { display: flex; gap: var(--sp-15); align-items: center; justify-content: flex-end; }
 /* The snippet's card has the edge: its script is a fill in it. */
@@ -108,12 +111,13 @@
 .sf-snip.text > .sf-snip-head { position: absolute; top: var(--sp-1); right: var(--sp-2); }
 .sf-snip.text > .sf-prose { padding-right: calc(var(--hit-sm) + var(--sp-2)); }
 .sf-kind { margin-right: auto; font-size: var(--fs-meta); color: var(--muted); }
-/* A snippet's More waits for a pointer or focus on the snippet; always there on touch and in forced colours. Opacity, not
+/* The More of a text waits for a pointer or focus on it; always there beside Run (its empty place left Run adrift), on touch and in forced colours. Opacity, not
    display/visibility, so it stays in the tab order. */
 .sf-snip-more { display: inline-flex; opacity: 0; }
-.sf-snip:hover .sf-snip-more, .sf-snip:focus-within .sf-snip-more, .sf-snip-more:has([aria-expanded="true"]) { opacity: 1; }
+.sf-snip:not(.text) .sf-snip-more, .sf-snip:hover .sf-snip-more, .sf-snip:focus-within .sf-snip-more, .sf-snip-more:has([aria-expanded="true"]) { opacity: 1; }
 @media (hover: none), (forced-colors: active) { .sf-snip-more { opacity: 1; } }
 .sf-prose { min-height: 28px; padding: var(--sp-05) var(--sp-1); border-radius: var(--c-row-r, var(--r-sm)); font-size: var(--fs-body); line-height: var(--lh); }
+.sf-snip.text > .sf-prose { padding-right: calc(var(--hit-sm) + var(--sp-2)); }
 .sf-prose:hover { background: var(--c-row-hov-c, var(--hover)); }
 .sf-still-prose:hover { background: none; }
 .sf-prose p, .sf-prose ul, .sf-prose ol, .sf-prose blockquote { margin: var(--sp-1) 0; }
@@ -123,12 +127,14 @@
 .sf-ex-list li { display: flex; gap: var(--sp-2); align-items: center; flex-wrap: wrap; }
 .sf-back { padding: var(--sp-2) var(--sp-3) var(--sp-4); display: flex; flex-wrap: wrap; gap: var(--sp-1); align-items: center; border-top: 1px solid var(--hair); }
 .sf-back h4 { margin: 0 var(--sp-2) 0 0; font-size: var(--fs-meta); color: var(--muted); font-weight: var(--fw-semibold); }
-/* The notebook is a surface itself, and a box is never asked about its own width: the box around it is. */
-.mo-fill:has(> .sf-nb) { container-type: inline-size; }
+/* The notebook and the tools are a surface themselves, and a box is never asked about its own width: the box around it is. */
+.mo-fill:has(> :is(.sf-nb, .sf-tools)) { container-type: inline-size; }
 @container (max-width: 640px) {
-  .sf-nb, .sf-tools, .sf-files, .sf-outline { grid-template-columns: minmax(0, 1fr); }
-  .sf-nb { grid-template-rows: auto minmax(0, 1fr); }
-  .sf-pages { border-right: 0; border-bottom: 1px solid var(--hair); max-height: 40vh; }
+  .sf-nb { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
+  .sf-nb > .sf-pages { position: static; border-bottom: 1px solid var(--hair); max-height: 40vh; }
+  .sf-nb > .sf-main { border-left: 0; }
+  /* The title has the row to itself, and the page's buttons are together under it. */
+  .sf-page > .sf-toolbar > .sf-grow { flex-basis: 100%; }
 }
 
 /* examples */
@@ -140,16 +146,18 @@
 .sf-table tbody td { border-bottom-color: var(--hair-0); }
 .sf-table tbody tr:last-child td { border-bottom: 0; }
 .sf-table tr[aria-current="true"] { background: var(--c-row-sel-c, var(--sel)); }
-.sf-th { display: inline-flex; gap: var(--sp-1); align-items: center; min-height: 28px; border: 0; background: none; padding: 0; font: inherit; font-size: var(--fs-meta); font-weight: var(--fw-semibold); color: var(--muted); }
+.sf-th { display: inline-flex; gap: var(--sp-1); align-items: center; min-height: max(28px, var(--hit-sm)); border: 0; background: none; padding: 0; font: inherit; font-size: var(--fs-meta); font-weight: var(--fw-semibold); color: var(--muted); }
 .sf-th:hover, .sf-table th:is([aria-sort="ascending"], [aria-sort="descending"]) .sf-th { color: var(--ink); }
 .sf-num { font-family: var(--mono); white-space: nowrap; }
 /* A table cell, not a flex box, so the row's line runs under it at one height. */
 .sf-table td.sf-actions { text-align: end; white-space: nowrap; }
 .sf-actions > * + * { margin-inline-start: var(--sp-15); }
+/* What an example runs after: a column where there is room, a line under its name where there is not. */
+.sf-after { display: none; color: var(--muted); font-size: var(--fs-meta); }
 
 /* tools */
 .sf-tools { display: grid; grid-template-columns: 260px minmax(0, 1fr); }
-.sf-tool-list { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-2); border-right: 1px solid var(--hair); overflow: auto; }
+.sf-tool-list { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-2); overflow: auto; }
 /* With no view yet the templates are the screen, each a button that starts one. */
 .sf-tool-start { width: min(100%, 640px); margin: 0 auto; padding: var(--sp-8) var(--sp-4); }
 .sf-tool-start ul { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 1fr)); gap: var(--sp-2); margin: var(--sp-4) 0 0; padding: 0; list-style: none; }
@@ -159,7 +167,7 @@
 .sf-tool-start li span { color: var(--muted); font-size: var(--fs-sm); }
 .sf-tool-list ul { list-style: none; margin: 0; padding: 0; }
 .sf-tool-row { display: flex; gap: var(--sp-2); align-items: center; min-height: 32px; }
-.sf-tool-title { flex: 1; min-width: 0; min-height: 28px; text-align: left; border: 0; border-radius: var(--c-row-r, var(--r-sm)); background: none; font: inherit; color: var(--ink); overflow: hidden; text-overflow: ellipsis; }
+.sf-tool-title { flex: 1; min-width: 0; min-height: max(28px, var(--hit-sm)); text-align: left; border: 0; border-radius: var(--c-row-r, var(--r-sm)); background: none; font: inherit; color: var(--ink); overflow: hidden; text-overflow: ellipsis; }
 .sf-tool-title:hover { background: var(--c-row-hov-c, var(--hover)); }
 .sf-tool-title[aria-current="true"] { background: var(--c-row-sel-c, var(--sel)); }
 .sf-tool-team { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); padding: 0 var(--sp-3); font-size: var(--fs-sm); color: var(--muted); overflow-wrap: anywhere; }
@@ -188,6 +196,7 @@ button.sf-pick:hover { background: var(--c-row-hov-c, var(--hover)); }
 /* A question on a page: what is asked, the answer, who changed it last. */
 .sf-ask { padding: var(--sp-05) var(--sp-1); overflow-wrap: anywhere; }
 .sf-ask-what { padding-inline-end: calc(var(--hit-sm) + var(--sp-2)); margin-bottom: var(--sp-1); font-weight: var(--fw-medium); }
+.sf-tool-edit > .sf-muted { margin-inline: var(--sp-3); }
 .sf-preview { display: flex; flex-direction: column; gap: var(--sp-2); padding: 0 var(--sp-3); }
 /* Moldable by talking (Labs): the request, the proposed changes with their before and after, and the kept changes. */
 .sf-talk, .sf-talked { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-2) 0 0; border-top: 1px solid var(--hair); }
@@ -216,14 +225,30 @@ button.sf-pick:hover { background: var(--c-row-hov-c, var(--hover)); }
 .sf-found { max-height: 30%; overflow: auto; padding: 0 var(--sp-3); border-bottom: 1px solid var(--hair); }
 .sf-files { display: grid; grid-template-columns: 260px minmax(0, 1fr); gap: var(--sp-3); height: 100%; }
 .sf-outline { display: grid; grid-template-columns: 260px minmax(0, 1fr); gap: var(--sp-3); }
+.sf-outline > .mo-code { align-self: start; } /* as tall as its script, as under Files */
 /* Files and Outline fill the panel, so the tree's column rule runs to the bottom. */
 .sf-panel:has(> :is(.sf-files, .sf-outline)) { display: flex; flex-direction: column; }
 .sf-panel > :is(.sf-files, .sf-outline) { flex: 1 0 auto; height: auto; }
 .sf-tree { overflow: auto; border-right: 1px solid var(--hair); }
-.sf-node { display: flex; align-items: center; gap: var(--sp-15); min-height: 28px; padding-right: var(--sp-2); border-radius: var(--c-row-r, var(--r-sm)); white-space: nowrap; }
+.sf-node { display: flex; align-items: center; gap: var(--sp-15); min-height: max(28px, var(--hit-sm)); padding-right: var(--sp-2); border-radius: var(--c-row-r, var(--r-sm)); white-space: nowrap; }
+.sf-node > svg { flex: none; }
+.sf-node > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .sf-node:hover { background: var(--c-row-hov-c, var(--hover)); }
+.sf-node:focus-visible { outline-offset: -2px; }
 .sf-node[aria-selected="true"] { background: var(--c-row-sel-c, var(--sel)); }
 .sf-viewer { min-width: 0; overflow: auto; display: flex; flex-direction: column; gap: var(--sp-2); }
+
+/* Beside each other these need a wide pane: in a narrow one the list is over what it opens. */
+@container (max-width: 640px) {
+  .sf-tools, .sf-files, .sf-outline { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
+  .sf-tools > .sf-tool-list { position: static; max-height: 40vh; border-bottom: 1px solid var(--hair); }
+  .sf-tools > .sf-main { border-left: 0; }
+  .sf-tree { max-height: 40vh; border-right: 0; border-bottom: 1px solid var(--hair); }
+  .sf-tree { padding-bottom: var(--sp-2); }
+  .sf-table :is(th, td):nth-child(4) { display: none; }
+  .sf-after { display: block; }
+  .sf-ex .sf-search { flex: 1 1 100%; }
+}
 
 /* spotter */
 .sf-spot { display: flex; flex-direction: column; gap: var(--sp-2); height: auto; position: relative; }
@@ -236,10 +261,10 @@ button.sf-pick:hover { background: var(--c-row-hov-c, var(--hover)); }
 .sf-still-lines { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
 .sf-still-indent { padding-left: calc(var(--level, 0) * 14px); } /* style-ok: the tree view's own indent step */
 
-/* Pill search for the Examples table: press / to focus, Escape to clear. Its edge is --faint, which is 3:1 on the page in both themes. */
-.sf-search { display: inline-flex; align-items: center; gap: var(--sp-15); min-height: 28px; padding: 0 var(--sp-25); border-radius: var(--r-pill); border: 1px solid var(--faint); background: var(--field); color: var(--muted); transition: border-color var(--dur-fast) var(--ease); }
-.sf-search:focus-within { border-color: var(--focus-ring); outline: 1px solid var(--focus-ring); }
-.sf-search input { all: unset; width: 11.5em; font: inherit; font-size: var(--fs-sm); color: var(--ink); }
+/* Search for the Examples table, in the shape of the app's other fields: press / to focus, Escape to clear. Its edge is --faint, which is 3:1 on the page in both themes. */
+.sf-search { display: inline-flex; align-items: center; gap: var(--sp-15); min-height: max(28px, var(--hit-sm)); padding: 0 var(--sp-25); border-radius: min(var(--c-field-r, var(--r-md)), 16px); /* style-ok: clamp for a tall box */ border: 1px solid var(--faint); background: var(--field); color: var(--muted); }
+.sf-search:focus-within { outline: 2px solid var(--focus-ring); }
+.sf-search input { all: unset; flex: 1; min-width: 0; width: 11.5em; font: inherit; font-size: var(--fs-sm); color: var(--ink); }
 .sf-search input::placeholder { color: var(--muted); opacity: 1; }
 .sf-search input::-webkit-search-cancel-button { display: none; }
 .sf-search kbd { font: var(--fs-meta)/1 var(--mono); padding: var(--sp-05) var(--sp-15); border-radius: var(--r-xs); border: 1px solid var(--hair2); color: var(--muted); }
@@ -256,5 +281,9 @@ button.sf-pick:hover { background: var(--c-row-hov-c, var(--hover)); }
 /* Forced colours drop the wash every chosen page, example, tool, file and Spotter option is marked with, and the badge's fill. */
 @media (forced-colors: active) {
   :is(.sf-opt, .sf-spot-opt, .sf-node)[aria-selected="true"], .sf-tool-title[aria-current="true"], .sf-pick:is([aria-pressed="true"], [data-on]), .sf-table tr[aria-current="true"] { outline: 2px solid Highlight; outline-offset: -2px; }
-  .sf-new { border: 1px solid CanvasText; }
+  .sf-new, .sf-tool-start li button, .sf-hunk, .sf-printed, .sf-fence, .sf-error, .sf-talk-missed { border: 1px solid CanvasText; }
 }
+
+/* More contrast: a group that stands on its fill alone gets a drawn edge, since the fill is too close to the ground to show one. */
+@media (prefers-contrast: more) { :root :is(.sf-printed, .sf-fence, .sf-error, .sf-talk-missed, .mo-error, .sf-snip > .mo-editor) { box-shadow: inset 0 0 0 var(--bw) var(--hair2); } }
+:root[data-contrast="more"] :is(.sf-printed, .sf-fence, .sf-error, .sf-talk-missed, .mo-error, .sf-snip > .mo-editor) { box-shadow: inset 0 0 0 var(--bw) var(--hair2); }

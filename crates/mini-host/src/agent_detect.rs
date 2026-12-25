@@ -72,7 +72,29 @@ pub fn detect() -> Vec<DetectedAgent> {
             (path.is_absolute() && is_executable(&path)).then_some(path)
         },
     };
-    detect_with(&probe)
+    let rows = detect_with(&probe);
+    if let Ok(mut g) = DETECT_CACHE.get_or_init(|| std::sync::Mutex::new(None)).lock() {
+        *g = Some((std::time::Instant::now(), rows.clone()));
+    }
+    rows
+}
+
+static DETECT_CACHE: std::sync::OnceLock<std::sync::Mutex<Option<(std::time::Instant, Vec<DetectedAgent>)>>> =
+    std::sync::OnceLock::new();
+
+/// Cached `detect()` with a 60s TTL so repeated Settings › Models opens do not spawn keychain
+/// probes or re-stat every PATH directory on each load. Explicit rescans call [`detect`] directly
+/// and refresh this cache.
+pub fn detect_cached() -> Vec<DetectedAgent> {
+    const TTL: std::time::Duration = std::time::Duration::from_secs(60);
+    if let Ok(g) = DETECT_CACHE.get_or_init(|| std::sync::Mutex::new(None)).lock() {
+        if let Some((at, ref rows)) = *g {
+            if at.elapsed() < TTL {
+                return rows.clone();
+            }
+        }
+    }
+    detect()
 }
 
 /// Install dirs agent CLIs commonly use that a GUI-launched process's PATH may lack.

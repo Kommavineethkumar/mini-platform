@@ -348,7 +348,7 @@ pub fn offers_for(kind: ActionKind, risk: Risk, opts: &OfferOpts) -> Vec<Offer> 
     let risk = risk_for_kind(kind, risk);
     let cell = matrix(kind, risk);
     let mut out = vec![deny, offer(OfferId::Once, Decision::AllowOnce, if connect { "Connect" } else { "Allow once" })];
-    let flagged = opts.flags.iter().any(|f| matches!(f, CardFlag::Injection | CardFlag::Stained));
+    let flagged = opts.flags.iter().any(|f| matches!(f, CardFlag::Injection | CardFlag::Stained | CardFlag::Private));
     if !flagged && opts.task.unwrap_or(true) {
         if cell.contains("T*") {
             // A bound task yes needs a place to bind to; without one there is no task yes (never an unbound one in its stead).
@@ -564,7 +564,7 @@ mod tests {
                 if lasting_needs_ledger(kind) {
                     assert!(!ids.contains(&OfferId::Always));
                 }
-                for flag in [CardFlag::Injection, CardFlag::Stained] {
+                for flag in [CardFlag::Injection, CardFlag::Stained, CardFlag::Private] {
                     let flagged = OfferOpts { flags: vec![flag], ..bound.clone() };
                     let ids: Vec<OfferId> = offers_for(kind, risk, &flagged).into_iter().map(|o| o.id).collect();
                     assert_eq!(ids, [OfferId::Deny, OfferId::Once], "{kind:?} {risk:?} {flag:?}");

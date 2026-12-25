@@ -180,8 +180,8 @@ describe("the edit session", () => {
     startEdit(); confirmScope();
     patchRegion({ owner: "shell" }, "shell.sidebar.footer", { padding: { b: 8 } });
     expect(await saveLayout(["w2"])).toBe(true);
-    const [payload] = vi.mocked(api.saveCoreSettings).mock.calls[0]!;
-    const v = (payload as Record<string, LayoutEditStore>)[LAYOUT_EDIT_KEY]!;
+    const [payload] = vi.mocked(api.saveCoreSettings).mock.calls[0];
+    const v = (payload as Record<string, LayoutEditStore>)[LAYOUT_EDIT_KEY];
     expect(v.workspaces).toEqual(["w2"]);
     expect(v.enabled).toBe(true);
     expect(v.shell["shell.sidebar.footer"]).toEqual({ padding: { b: 8 } });
@@ -211,7 +211,7 @@ describe("the edit session", () => {
     expect(saved.value.enabled).toBe(false);
     expect(saved.value.shell).toEqual(store().shell);
     expect(css()).toBe("");
-    expect(vi.mocked(api.saveCoreSettings).mock.calls[0]![0]).toEqual({ [LAYOUT_EDIT_KEY]: { ...store(), enabled: false } });
+    expect(vi.mocked(api.saveCoreSettings).mock.calls[0][0]).toEqual({ [LAYOUT_EDIT_KEY]: { ...store(), enabled: false } });
   });
 
   it("hides and moves top-bar actions through their own setting, previewed until Save", async () => {
@@ -223,7 +223,7 @@ describe("the edit session", () => {
     expect(storedSettings.value["topbar.actions.dev.t.app"]).toBeTruthy();
     expect(summarize(unsaved.value)).toEqual(["Top-bar actions"]);
     await saveLayout("all");
-    expect(Object.keys(vi.mocked(api.saveCoreSettings).mock.calls[0]![0] as object)).toEqual([LAYOUT_EDIT_KEY, "topbar.actions.dev.t.app"]);
+    expect(Object.keys(vi.mocked(api.saveCoreSettings).mock.calls[0][0] as object)).toEqual([LAYOUT_EDIT_KEY, "topbar.actions.dev.t.app"]);
   });
 
   it("puts the strip back when the session is discarded", () => {

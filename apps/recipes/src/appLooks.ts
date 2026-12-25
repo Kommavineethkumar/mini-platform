@@ -3,7 +3,7 @@
 // tells of these, because nothing happens in them at that moment: one look an hour reads the app's own list, only while a
 // routine that is on waits for it. Which app is asked, what counts, and once for each thing. Pure; the worker does the rest
 // (lookHost.ts).
-import { APP_LOOKED } from "./events";
+import { APP_LOOKED, RECORD } from "./events";
 
 /** One thing that happened. `key` names it for good, so it starts a routine once: a trip whose days moved is another. */
 export interface Seen { key: string; payload: Record<string, string | number> }
@@ -84,7 +84,8 @@ const LOOKS: Readonly<Record<string, Look>> = {
 
 /** What to ask for this event, or undefined for one that its app tells of itself. */
 export const lookFor = (event: string | undefined): Look | undefined => (event && APP_LOOKED.has(event) ? LOOKS[event] : undefined);
-export const isLookedFor = (r: { triggerOnEvent?: string } | null | undefined): boolean => lookFor(r?.triggerOnEvent) !== undefined;
+/** Does Recipes look for what this routine waits for: here, or in an app the person made (recordLook.ts)? */
+export const isLookedFor = (r: { triggerOnEvent?: string } | null | undefined): boolean => r?.triggerOnEvent === RECORD || lookFor(r?.triggerOnEvent) !== undefined;
 /** Is it the time of day for it? */
 export const isTime = (look: Pick<Look, "from">, now: number): boolean => new Date(now).getHours() >= (look.from ?? 0);
 

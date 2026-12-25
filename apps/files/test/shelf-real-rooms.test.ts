@@ -5,7 +5,8 @@ import { fakeCollabHost, fakeKv, fakePortal, teamScope } from "../../../sdk/js/t
 import { type CopyRoom, fetchCopy, type OpenRoom } from "../src/shelf/copy";
 import { deviceFor } from "../src/shelf/device";
 import { openRoom } from "../src/shelf/rooms";
-import { type Desk, type ListRoom, shareFile, stopSharing, sweep, updateCopy } from "../src/shelf/jobs";
+import { type Desk, type ListRoom, putNow, shareFile, stopSharing, sweep, updateCopy } from "../src/shelf/jobs";
+import { checkGroup } from "../src/shelf/groups";
 import { checkFile, copyRoom, SHELF_ROOM, shelfRows } from "../src/shelf/shelf";
 import { VERSIONS_ROOM } from "../src/shelf/versions";
 
@@ -73,6 +74,21 @@ it("sends nothing later when the connection drops half way", async () => {
   await sweep(desk);
   expect(holds(room)).toBe(0);
   expect(await desk.device.read("loose")).toEqual({});
+});
+
+it("leaves a file in the group a teammate put it in while this person's own try had no connection", async () => {
+  const id = "e".repeat(20), into = (letter: string) => ({ v: 1, kind: "in", id, group: letter.repeat(20) });
+  const mine = await open("shelf-groups", checkGroup) as ListRoom, held = () => Object.values(portal("shelf-groups").entries).map((e) => [e.tomb === true, e.value]);
+  up = false;
+  await expect(putNow(mine, id, into("a"))).rejects.toThrow("offline");
+  up = true; portal("shelf-groups").up = true;
+  await portal("shelf-groups").request("POST", "/api/collab/x/rooms/shelf-groups/ops", { ops: [{ op: "set", id, value: into("b") }] });
+  mine.close();
+  // The next look at the room sends what still waited here.
+  const again = await open("shelf-groups", checkGroup) as ListRoom;
+  await calm();
+  expect(held()).toEqual([[false, into("b")]]);
+  again.close();
 });
 
 it("hears that its own words arrived, so nothing stays on Sending", async () => {

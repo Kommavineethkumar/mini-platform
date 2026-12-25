@@ -36,6 +36,23 @@
 /* A note with a button: the words, then the button, on one line while both fit. */
 .pt-note-act { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15) var(--sp-3); }
 .pt-note-act > div:first-child { flex: 1 1 14rem; min-width: 0; }
+/* What the keyboard scrolls to stops a step inside the edge, so its ring is whole. */
+nav:has(> .row, > * > .row), .mini-sheet > .db, .mini-dialog > .db { scroll-padding-block: var(--sp-2); }
+/* What went wrong, then the button that tries again: the same shape. The words stand off a button above or below them. */
+.pt-failed { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15) var(--sp-25); }
+.pt-failed > .mini-error-note { flex: 1 1 14rem; min-width: 0; }
+/* What could not be read offline: one line, since the page says why on top. */
+.pt-away { margin: 0; padding: var(--sp-15) 0; font-size: var(--fs-meta); }
+.btn + .pt-failed, .pt-failed:has(+ .btn) { margin-block: var(--sp-2); }
+/* A rollout's states, and its buttons: each on one line, a step apart. */
+.pt-rollout-line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15); margin-block: var(--sp-2); }
+.pt-rollout-line:empty { display: none; }
+.pt-rollouts { display: flex; flex-direction: column; gap: var(--sp-6); }
+/* What a policy draft would change, one case after another: the action and its two answers, then which case and why. */
+.pt-impact { list-style: none; margin: var(--sp-1) 0 0; padding: 0; font-size: var(--fs-sm); }
+.pt-impact > li { display: flex; flex-direction: column; padding: var(--sp-15) 0; overflow-wrap: anywhere; }
+.pt-impact > li + li { border-top: 1px solid var(--hair); }
+.pt-impact > li > span:first-child > .mono { margin-inline-end: var(--sp-2); }
 .pt-meta { font-size: var(--pt-fs-sm); color: var(--muted); }
 .pt-lead { font-size: var(--pt-fs-lead); line-height: var(--lh); }
 /* Buttons at the vision's size: 34px, a hairline border, 14px of side padding. Small and large keep the kit's sizes. */
@@ -77,7 +94,7 @@
 
 /* Home › Your workspaces and projects: a workspace's projects under its name, on its own left edge. */
 .portal-projectlinks { display: flex; flex-wrap: wrap; gap: 0 var(--sp-15); margin: 0; padding: 0 0 0 calc(var(--sp-8) + var(--sp-1)); list-style: none; min-width: 0; }
-.portal-projectlinks > li { max-width: 100%; min-width: 0; }
+.portal-projectlinks > li { display: flex; max-width: 100%; min-width: 0; }
 .portal-projectlinks-old { padding-left: calc(var(--sp-8) + var(--sp-3)); font-size: var(--fs-sm); }
 
 /* List on the left, detail on the right; stacks in narrow panes. */
@@ -120,7 +137,7 @@
 .portal-fit { margin: var(--sp-05) 0 0; font-size: var(--fs-sm); }
 .portal-fit > div { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--sp-15); }
 .portal-fit > div + div { margin-top: var(--sp-05); }
-.portal-fit dd { margin: 0; min-width: 0; }
+.portal-fit dd { margin: 0; min-width: 0; text-wrap: wrap; } /* a short value: balancing its lines broke them with room to spare */
 /* The first column takes what the others leave; its long name ends in an ellipsis (hover says it whole). */
 .pt-lead-col .tbl td:first-child { width: 100%; max-width: 0; }
 .pt-cell-cap { display: block; max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -193,6 +210,7 @@ b.pt-who-name { font-weight: var(--fw-semibold); }
 
 /* Workspaces to open or ask for: what a row lets you do is in sight, at one width, so how each row stands lines up; on a phone it goes under the words. */
 .pt-asks .mini-lr-actions { opacity: 1; gap: var(--sp-3); box-sizing: border-box; min-width: 8em; justify-content: flex-end; padding-left: var(--sp-2); }
+.decide-row .mini-lr-actions { gap: var(--sp-15); }
 .pt-asks[aria-label="Workspaces you are in"] .mini-lr-actions { min-width: 0; }
 @container (max-width: 520px) {
   .pt-asks .mini-lr[data-actions] { flex-wrap: wrap; }
@@ -212,7 +230,6 @@ b.pt-who-name { font-weight: var(--fw-semibold); }
 .portal-parts > span { display: inline-block; white-space: pre-wrap; }
 /* A row you must decide on keeps Approve and Deny in view; the kit shows row actions only on hover. */
 .portal-list .decide-row .mini-lr-actions { opacity: 1; }
-.decide-row .mini-lr-actions { gap: var(--sp-15); }
 
 /* A card that is a button: one real <button>, no nested controls. */
 .portal-cardbtn {
@@ -284,6 +301,8 @@ b.pt-who-name { font-weight: var(--fw-semibold); }
 .portal-chart:not(:has([aria-expanded])) .portal-chart-spacer { display: none; } /* nobody has reports to open, so names start on the page's edge */
 /* A name that opens another person: a real button that reads as a link. */
 .portal-linkbtn { border: 0; margin: 0; padding: 0; background: none; font: inherit; color: var(--link); text-align: left; text-decoration: underline; text-underline-offset: 2px; }
+/* In a table's cell a name too long for it ends in an ellipsis, like the plain names beside it. */
+.tbl td .portal-linkbtn { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: inherit; }
 .portal-linkbtn:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; border-radius: var(--r-xs); }
 
 .portal-cardbtn:focus-visible, .portal-rowbtn:focus-visible {
@@ -386,6 +405,9 @@ b.pt-who-name { font-weight: var(--fw-semibold); }
 .portal-subtabs { display: flex; min-width: 0; max-width: 100%; overflow-x: auto; scrollbar-width: none; }
 .portal-subtabs::-webkit-scrollbar { display: none; }
 .portal-page .portal-subtabs { scrollbar-width: none; } /* outranks the kit's thin bar, which was drawn over the labels */
+/* No connection: said over the page, in line with it. */
+.portal-offline { flex: none; padding: var(--sp-3) 26px 0; } /* style-ok: the page's 26px side padding, as above */
+@container (max-width: 520px) { .portal-offline { padding-left: var(--sp-3); padding-right: var(--sp-3); } }
 /* Side nav footer: the live indicator. */
 .portal-navfoot { display: flex; align-items: center; gap: var(--sp-15); padding: var(--sp-2) var(--sp-35) var(--sp-1); font-size: var(--fs-meta); min-width: 0; }
 .portal-navfoot-live { display: inline-flex; align-items: center; gap: var(--sp-1); flex: none; }
@@ -601,6 +623,9 @@ b.pt-who-name { font-weight: var(--fw-semibold); }
   .portal-quiet { min-height: 44px; }
 }
 
+/* A link alone on its line is as tall as a finger there, but it reads like any line: the room above and below is the page's gap, not twice that. */
+@media (max-width: 520px), (pointer: coarse) { .portal-page > .btn.mini-linkbtn { margin-block: calc(-1 * var(--sp-25)); } }
+
 /* The remove button on an email chip in the invite dialog. */
 .portal-chip-x { all: unset; box-sizing: border-box; cursor: pointer; margin-left: var(--sp-05); color: var(--muted); display: inline-flex; align-items: center; justify-content: center; }
 .portal-chip-x:hover:not(:disabled) { color: var(--ink); }
@@ -614,6 +639,8 @@ div:has(> #invite-emails) > .chip { box-sizing: border-box; max-width: 100%; hei
 .portal-rolehelp dt { font-weight: var(--fw-semibold); color: var(--ink); }
 .portal-rolehelp dd { margin: 0; color: var(--muted); }
 .portal-rolecards { display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-2); margin-top: var(--sp-1); }
+.portal-invite-acts { display: inline-flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--sp-1); }
+.portal-invite-more { display: flex; flex-direction: column; gap: var(--sp-35); }
 .portal-rolecards .portal-cardbtn { display: flex; flex-direction: column; gap: var(--sp-05); font-size: var(--pt-fs-sm); }
 .portal-rolecards .portal-cardbtn b { font-weight: var(--fw-semibold); font-size: var(--fs-body); }
 /* Narrow: only the chosen role spells out what it can do; the info button under the member filters lists them all. */
@@ -650,7 +677,8 @@ div:has(> #invite-emails) > .chip { box-sizing: border-box; max-width: 100%; hei
 @media (forced-colors: active) {
   .portal-page .card, .portal-stats > *, .portal-cardbtn, .portal-table, .portal-roadmap, .portal-chip, .portal-callout { border: 1px solid CanvasText; box-shadow: none; }
   .portal-shell > nav .row[aria-current="page"] { outline: 1px solid CanvasText; box-shadow: none; }
-  .portal-cardbtn[aria-pressed="true"], .portal-cardbtn[aria-current="true"], .portal-rowbtn[aria-pressed="true"] { outline: 2px solid Highlight; outline-offset: -2px; }
+  .portal-gate, .pt-secret, .portal-pre { border: 1px solid CanvasText; }
+  .portal-choice[aria-checked="true"], .portal-cardbtn[aria-pressed="true"], .portal-cardbtn[aria-current="true"], .portal-rowbtn[aria-pressed="true"] { outline: 2px solid Highlight; outline-offset: -2px; }
   /* Drawn fills carry the data here, so they keep a system colour (a meter's level) or their own (the roadmap's legend). */
   .portal-meter { border: 1px solid CanvasText; }
   .portal-meter > span { forced-color-adjust: none; background: Highlight; }
@@ -1145,6 +1173,8 @@ details > summary:focus-visible { outline: 2px solid var(--focus-ring); outline-
 /* A row, a column or a grid spaces its own children: a margin there doubles the gap, or lifts a line off its button's middle. */
 :where(.portal-page, .portal-page .portal-view, .mini-sheet > .db, .mini-dialog > .db, .portal-policy-nav, .portal-policy-main, .portal-fold-stack, .pt-touch-areas, .adm-list-detail, .pt-bundle, .pt-bundle-last, .pt-queue-detail, .msg-note, .msg-more, .msg-list-head) > :where(p, h3, h4, h5, ul, ol, dl, section, article, label) { margin-block: 0; }
 :where(.portal-page, .mini-sheet, .mini-dialog) :where([style*="display: flex"], [style*="display: grid"]) > :where(p, h3, h4, h5, ul, ol, dl, section, article, label, input, select, textarea) { margin-block: 0; }
+/* A button that says a row's whole name wraps inside its row, instead of pushing the row's state out of the dialog. */
+:is(.mini-sheet, .mini-dialog) li > .btn:not(.mini-linkbtn) { max-width: 100%; height: auto; padding-block: var(--sp-1); white-space: normal; overflow-wrap: anywhere; text-align: start; }
 /* A lone button in a column is as wide as its words, not a bar across the page or the dialog. */
 :where(.portal-page, .mini-sheet > .db, .mini-dialog > .db, .msg-members-add, :is(.portal-page, .adm-queue-main, .mini-sheet, .mini-dialog) [style*="flex-direction: column"]:not([style*="align-items"])) > :where(.btn) { align-self: flex-start; }
 /* So is a switch between two views: stretched, its grey track ran on past the last choice. */
@@ -1197,6 +1227,9 @@ details > summary:focus-visible { outline: 2px solid var(--focus-ring); outline-
 .pt-gave-ask { display: flex; flex-direction: column; gap: var(--sp-2); padding-block: var(--sp-1) var(--sp-15); }
 .pt-gave-acts { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--sp-2); }
 .pt-gave-acts .btn { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+
+/* Waiting for others (sections/WaitingForOthers.tsx): while it has nothing to say it only tells whether it is in view, and takes no gap of the page. */
+.pt-wait:empty { margin-block-start: -18px; }
 
 /* What a team is working from (sections/TeamItems.tsx): an app's icon, two lines, and when on the right. */
 .pt-team-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }

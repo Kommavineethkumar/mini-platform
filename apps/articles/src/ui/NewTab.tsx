@@ -56,7 +56,7 @@ export function NewTab({ store, state, reading, onOpen, onShort }: { store: Stor
     </FoldList>
   );
   const cut = watched.length > WATCHED_SHOWN + 1 ? WATCHED_SHOWN : watched.length;
-  const waiting = state.waiting ? state.waiting.length - state.news.length : 0;
+  const waiting = useMemo(() => { const shown = new Set(state.news.map((p) => p.id)); return state.waiting?.filter((p) => !shown.has(p.id)).length ?? 0; }, [state.waiting, state.news]);
   return (
     <>
       {edition.total > 0 && (
@@ -65,7 +65,12 @@ export function NewTab({ store, state, reading, onOpen, onShort }: { store: Stor
           {onShort ? <div class="edition-more"><p><RollingFigures text={editionWords(edition)} /></p><Button kind="ghost" size="sm" class="to-short" onClick={onShort}>The short version</Button></div> : <p><RollingFigures text={editionWords(edition)} /></p>}
         </div>
       )}
-      {waiting > 0 && <div class="arrived"><Button size="sm" onClick={() => store.showWaiting()}>{`Show ${plural(waiting, "more new post")}`}</Button></div>}
+      {waiting > 0 && <div class="arrived"><Button size="sm" onClick={(e) => {
+        const page = (e.currentTarget as HTMLElement).closest(".page");
+        store.showWaiting();
+        // The button is gone with that: the keyboard goes on with the first post.
+        requestAnimationFrame(() => page?.querySelector<HTMLElement>("[data-row]")?.focus({ preventScroll: true }));
+      }}>{`Show ${plural(waiting, "more new post")}`}</Button></div>}
       <Rows keys={[...watched, ...groups.flatMap((g) => [...g.shown, ...g.folded])].map((p) => keyOf({ kind: "post", siteId: p.siteId, id: p.id }))}>
         {watched.length > 0 && (
           <section class="group" aria-labelledby="watched">
@@ -84,7 +89,8 @@ export function NewTab({ store, state, reading, onOpen, onShort }: { store: Stor
         <Sun done={1} size={56} />
         <p class="end-title">{edition.total ? "That's everything new." : "Nothing new right now."}</p>
         <p class="end-sub">{lookWords(state)}</p>
-        <Button kind="ghost" onClick={() => void store.look()} disabled={state.looking} busy={state.looking}>{slow ? <><Spinner color="currentColor" label="" /> Looking…</> : "Look again"}</Button>
+        {/* It stays on while Mini looks, so it keeps the keyboard; a second press meanwhile does nothing. */}
+        <Button kind="ghost" onClick={() => void store.look()} busy={state.looking}>{slow ? <><Spinner color="currentColor" label="" /> Looking…</> : "Look again"}</Button>
         <LeftLine store={store} state={state} />
       </div>
     </>

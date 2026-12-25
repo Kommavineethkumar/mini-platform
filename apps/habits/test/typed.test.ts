@@ -17,6 +17,15 @@ describe("a habit from one line", () => {
     ["Drink water, 8 glasses", { name: "Drink water", amount: 8, unit: "glasses" }],
     ["Read, 20 pages, twice a week", { name: "Read", every: "week", times: 2, amount: 20, unit: "pages" }],
   ])("reads %s", (line, out) => { expect(readLine(line)).toEqual(out); });
+  it("never drops words it could not use", () => {
+    expect(readLine("Walk, 10,000 steps")).toEqual({ name: "Walk, 10,000 steps" });
+    expect(readLine("Read, 0 pages")).toEqual({ name: "Read, 0 pages" });
+    expect(readLine("Stretch 9 times a week")).toEqual({ name: "Stretch 9 times a week" });
+  });
+  it("reads a stretch of weekdays as each of them", () => {
+    for (const s of ["Gym mon to fri", "Gym Mon-Fri", "Gym on Monday – Friday", "Gym every Mon through Fri"]) expect(readLine(s), s).toEqual({ name: "Gym", every: "days", days: ["mon", "tue", "wed", "thu", "fri"] });
+    expect(readLine("Gym Sat to Mon")).toEqual({ name: "Gym", every: "days", days: ["mon", "sat", "sun"] });
+  });
   it("leaves what it does not know in the name, and never makes one of only a rhythm", () => {
     expect(readLine("Read 20 pages")).toEqual({ name: "Read 20 pages" });
     expect(readLine("Call Sunita")).toEqual({ name: "Call Sunita" });

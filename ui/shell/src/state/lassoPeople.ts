@@ -4,13 +4,14 @@
 //
 // Strict on purpose. A button that shows for an order number is worse than one that stays away from an odd phone number, which
 // can still go to People through "Send to…". What the text says about the person is People's to read (apps/people core/typed.ts).
+import * as MINI from "@mini/types/appIds";
 import type { LassoAction } from "./lassoActions";
 
-const PEOPLE = "dev.mini.people";
+const PEOPLE = MINI.people;
 /** The built-in's id, kept in the person's saved shortcuts. */
 export const ADD_PERSON = "add-person";
 /** People's "Add to People" as an intent handler (`<appId>/view:<view>`, apps/people/manifest.json `share.text`). */
-export const PEOPLE_ADD = "dev.mini.people/view:main";
+export const PEOPLE_ADD = `${MINI.people}/view:main`;
 /** What Settings says of it. */
 export const ADD_PERSON_SUMMARY = "Opens People's Add form with the selected text. Shows when the text has an email address or a phone number, and People is on.";
 

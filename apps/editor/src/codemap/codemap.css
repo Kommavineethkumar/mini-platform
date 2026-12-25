@@ -1,0 +1,49 @@
+/* The sheet that draws code on a canvas (Labs, codemap/): the drawing in small, the code of a card, and where it goes. */
+.cmap { display: flex; flex-direction: column; gap: var(--sp-25); min-width: 0; }
+.cmap > [role="radiogroup"] { align-self: flex-start; max-width: 100%; }
+.cmap-look { display: grid; place-items: center; height: min(34vh, 330px); padding: var(--sp-2); border-radius: var(--r-md); background: var(--ground); box-shadow: inset 0 0 0 1px var(--hair); overflow: hidden; }
+.cmap-wait { display: flex; align-items: center; gap: var(--sp-2); color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+.cmap-svg { display: block; width: 100%; height: 100%; min-height: 0; }
+.cmap-svg text { font-family: var(--font); fill: var(--ink); }
+.cmap-svg .n { font-weight: 600; }
+.cmap-svg .s, .cmap-frame text { fill: var(--muted); }
+.cmap-svg [data-tint="progress"] { --t: var(--progress); --w: var(--progress-wash); }
+.cmap-svg [data-tint="ok"] { --t: var(--ok); --w: var(--ok-wash); }
+.cmap-svg [data-tint="private"] { --t: var(--private); --w: var(--private-wash); }
+.cmap-svg [data-tint="accent"] { --t: var(--accent); --w: var(--sel); }
+.cmap-svg [data-tint="neutral"] { --t: var(--faint); --w: var(--raised); }
+.cmap-frame rect { fill: var(--raised); stroke: var(--t); stroke-opacity: .6; }
+.cmap-card rect { fill: var(--w); stroke: var(--t); stroke-opacity: .6; }
+.cmap-card .under { fill: var(--ground); stroke: none; }
+.cmap-card[data-main] rect:not(.under) { stroke-width: 2; stroke-opacity: 1; }
+.cmap-card[data-as="outside"] rect:not(.under) { stroke-dasharray: 4 3; }
+.cmap-arrow path { fill: none; stroke: var(--faint); stroke-width: 1.5; stroke-linejoin: round; }
+.cmap-arrow[data-circle] path { stroke: var(--danger); }
+.cmap-said { display: flex; flex-direction: column; gap: var(--sp-05); min-height: 2.6em; margin: 0; font-size: var(--fs-body); }
+.cmap-said b { font-weight: var(--fw-semibold); }
+.cmap-said span { color: var(--muted); font-size: var(--fs-sm); }
+.cmap-label { display: block; margin-bottom: var(--sp-15); font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--muted); }
+.cmap-goals { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: var(--sp-2); }
+.cmap-goal { display: flex; align-items: flex-start; gap: var(--sp-2); padding: var(--sp-15) var(--sp-2); border: 0; border-radius: var(--r-md); box-shadow: inset 0 0 0 1px var(--hair); background: none; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+.cmap-goal:hover { background: var(--hover); }
+.cmap-goal[aria-checked="true"] { background: var(--sel); }
+.cmap-goal:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -1px; }
+.cmap-goal i { flex: none; box-sizing: border-box; width: 14px; height: 14px; margin-top: var(--sp-05); border: 1.5px solid var(--faint); border-radius: var(--r-round); }
+.cmap-goal[aria-checked="true"] i { border: 4.5px solid var(--accent); }
+.cmap-goal span { display: flex; flex-direction: column; min-width: 0; }
+.cmap-goal b { font-weight: var(--fw-medium); font-size: var(--fs-body); overflow-wrap: anywhere; }
+.cmap-goal small { color: var(--muted); font-size: var(--fs-sm); }
+.cmap-lines { margin: 0; border-radius: var(--r-md); background: var(--ground); box-shadow: inset 0 0 0 1px var(--hair); overflow: hidden; }
+.cmap-lines figcaption { display: flex; flex-direction: column; padding: var(--sp-2) var(--sp-3); border-bottom: 1px solid var(--hair); font-size: var(--fs-body); }
+.cmap-lines figcaption b { font-weight: var(--fw-semibold); overflow-wrap: anywhere; }
+.cmap-lines figcaption span { color: var(--muted); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.cmap-lines pre { max-height: 260px; margin: 0; padding: var(--sp-2) var(--sp-3); overflow: auto; font-size: var(--fs-sm); line-height: 1.5; tab-size: 2; }
+.cmap-lines pre:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+
+/* The arrows are drawn once, from what uses to what is used. */
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-motion="reduced"]) .cmap-arrow path:first-child { stroke-dasharray: 1; animation: cmap-draw var(--dur-slow) var(--ease) both; }
+  :root:not([data-motion="reduced"]) .cmap-arrow .h { animation: cmap-head var(--dur-fast) var(--dur-slow) both; }
+}
+@keyframes cmap-draw { from { stroke-dashoffset: 1; } }
+@keyframes cmap-head { from { opacity: 0; } }

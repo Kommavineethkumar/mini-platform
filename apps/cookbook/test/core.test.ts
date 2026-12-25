@@ -57,6 +57,8 @@ describe("food words", () => {
     };
     for (const [group, names] of Object.entries(groups)) for (const n of names.split(",")) expect(guessGroup(n), n).toBe(group);
     expect(guessGroup("tomatoes", true)).toBe("spice");
+    for (const n of ["tinned tomatoes", "Tinned black beans", "canned tuna", "chopped tinned tomatoes", "chickpeas in a tin"]) expect(guessGroup(n), n).toBe("spice");
+    expect(guessGroup("tin foil")).toBe("home"); expect(guessGroup("cherry tomatoes")).toBe("veg");
   });
   it("knows the basics and plain kinds of them, and nothing more", () => {
     const basics = ["Salt", "Water", "Oil"];

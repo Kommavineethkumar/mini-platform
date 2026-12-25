@@ -71,6 +71,18 @@ it("hands Board the saved event's title and the way back, and nothing else", asy
   expect(lab.shared.update).not.toHaveBeenCalled();
 });
 
+it("shows someone whose access is view only the tasks that are there, and no way to add, which Board would refuse", async () => {
+  lab.mayWrite = false;
+  await start();
+  await openEvent("Workshop");
+  expect(line()).toBeNull();
+  answer = async () => ({ tasks: [LOGIN], total: 1 });
+  await back();
+  expect(line()?.textContent).toBe("On the Board: Fix login · In progress · Priya");
+  await click(line()?.querySelector<HTMLElement>("button"), "the task");
+  expect(rows().map((r) => r.textContent)).toEqual([expect.stringContaining("Fix login")]);
+});
+
 it("adds a repeating event from the day that was opened", async () => {
   await start();
   await openEvent("Standup", 2);

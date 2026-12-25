@@ -91,7 +91,7 @@ An engine pack is a normal `.minipkg` (marketplace, portal approval, install rev
   "engine": {
     "protocol": "mini.webview/1",            // host.webview ops + events (CONTRACT § 3.1, § 3.6)
     "family": "chromium",                    // chromium | webkit
-    "version": "157.0.8103.38",
+    "version": "159.0.8154.112",
     "artifacts": {                           // fetched on first use, never inside the .minipkg
       "mac-arm64": { "url": "https://…/engine-mac-arm64.zip", "sha256": "…", "size": 141000000, "entry": "Mini Engine.app/Contents/MacOS/Mini Engine", "teamId": "XXXXXXXXXX" },
       "linux64":   { "url": "https://…/engine-linux64.tar.zst", "sha256": "…", "size": 340000000, "entry": "engine/mini-engine" },

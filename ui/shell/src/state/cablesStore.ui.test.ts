@@ -80,7 +80,7 @@ describe("a selection crossing", () => {
     now += 300; await vi.advanceTimersByTimeAsync(300);
     await settle("b1", "a quoted line");
     expect(calls.map((c) => [c.item, c.name, c.args.text])).toEqual([["n1", "cable.in", "a quoted line"], ["a1", "cable.in", "a quoted line"]]);
-    expect(calls[0]!.args).toEqual({ text: "a quoted line", from: "Browser", port: "note-line" });
+    expect(calls[0].args).toEqual({ text: "a quoted line", from: "Browser", port: "note-line" });
     expect(crossings.value.map((x) => x.state)).toEqual(["landed", "landed"]);
     expect(Object.values(cableBeads.value)).toEqual([1, 1]);
   });
@@ -102,9 +102,9 @@ describe("a selection crossing", () => {
   });
   it("nothing crosses a held cable, a parked one, or with the lab off", async () => {
     plugCable(browser, notes);
-    pauseCable(cables.value[0]!.id, true);
+    pauseCable(cables.value[0].id, true);
     await settle("b1", "held");
-    pauseCable(cables.value[0]!.id, false);
+    pauseCable(cables.value[0].id, false);
     visibleFrames.value = new Set(["b1"]);
     expect(liveCables.value).toEqual([]);
     now += MIN_GAP_MS; await settle("b1", "parked");
@@ -133,18 +133,18 @@ describe("a selection crossing", () => {
 describe("limits", () => {
   it("too much too fast holds the cable until the person lets it go on", async () => {
     plugCable(browser, notes);
-    const c = cables.value[0]!;
+    const c = cables.value[0];
     for (let i = 0; i < BURST_MAX; i++) { now += MIN_GAP_MS; await cross(c, `line ${i}`); }
     now += MIN_GAP_MS;
     expect(await cross(c, "one too many")).toBeNull();
-    expect(cables.value[0]!.paused).toBe("busy");
+    expect(cables.value[0].paused).toBe("busy");
     pauseCable(c.id, false);
     now += MIN_GAP_MS;
-    expect((await cross(cables.value[0]!, "again"))?.state).toBe("landed");
+    expect((await cross(cables.value[0], "again"))?.state).toBe("landed");
   });
   it("two crossings closer than the gap: the second waits", async () => {
     plugCable(browser, notes);
-    const c = cables.value[0]!;
+    const c = cables.value[0];
     expect(await cross(c, "first")).not.toBeNull();
     now += 10;
     expect(await cross(c, "second")).toBeNull();
@@ -155,10 +155,10 @@ describe("undo and unplug", () => {
   it("asks the input app to take the text back, and says when it could not", async () => {
     plugCable(browser, notes);
     await settle("b1", "take me back");
-    const id = crossings.value[0]!.id;
+    const id = crossings.value[0].id;
     expect(await undoCrossing(id)).toBe(true);
     expect(calls[1]).toEqual({ item: "n1", name: "cable.undo", args: { text: "take me back", port: "note-line" } });
-    expect(crossings.value[0]!.state).toBe("undone");
+    expect(crossings.value[0].state).toBe("undone");
     expect(await undoCrossing(id)).toBe(false);
   });
   it("a second Undo pressed while the first is still being answered asks once and leaves it taken back", async () => {
@@ -179,13 +179,13 @@ describe("undo and unplug", () => {
     plugCable(browser, notes);
     await settle("b1", "edited since");
     answer = (_i, name) => (name === "cable.undo" ? { output: { ok: false, reason: "That line is no longer in the note open in Notes." } } : { output: { ok: true } });
-    expect(await undoCrossing(crossings.value[0]!.id)).toBe(false);
+    expect(await undoCrossing(crossings.value[0].id)).toBe(false);
     expect(crossings.value[0]).toMatchObject({ state: "landed", note: "That line is no longer in the note open in Notes." });
   });
   it("unplugging forgets the list and carries nothing more", async () => {
     plugCable(browser, notes);
     await settle("b1", "first");
-    unplugCable(cables.value[0]!.id);
+    unplugCable(cables.value[0].id);
     expect(crossings.value).toEqual([]);
     now += MIN_GAP_MS; await settle("b1", "after");
     expect(calls.map((c) => c.args.text)).toEqual(["first"]);

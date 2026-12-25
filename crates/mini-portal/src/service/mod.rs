@@ -119,7 +119,7 @@ impl Caller {
     /// `403 forbidden` with `detail.code = "device_pending"`: what a pending device gets from every
     /// endpoint except the ones that let it show "waiting for approval".
     pub fn pending_error(&self) -> MiniError {
-        MiniError::forbidden("This device is waiting for approval by an administrator of your organization.")
+        MiniError::forbidden("This device is waiting for approval by an administrator of your organisation.")
             .with_detail(json!({"code": "device_pending", "reason": "device_pending", "deviceId": self.device_id}))
     }
 }
@@ -226,13 +226,22 @@ pub fn conflict(msg: impl Into<String>) -> MiniError {
     MiniError::new(ErrorCode::Conflict, msg)
 }
 
+/// A change to somebody's access that names the role it was made from (`from`, null for nobody) is refused when that is not their role
+/// any more: a teammate changed it in the meantime, and the list the change was made on is old.
+pub fn still_their_role(from: Option<Option<&str>>, now: Option<&str>) -> MiniResult<()> {
+    if from.is_none_or(|was| was == now) {
+        return Ok(());
+    }
+    Err(conflict("Someone else changed their access in the meantime.").with_detail(json!({"code": "access_changed", "role": now})))
+}
+
 /// Org by id or slug.
 pub fn find_org(tx: &mut Tx<'_>, key: &str) -> MiniResult<Org> {
     if let Some(o) = tx.org_by_id(key)? {
         return Ok(o);
     }
     tx.org_by_slug(key)?
-        .ok_or_else(|| MiniError::not_found("Organization not found."))
+        .ok_or_else(|| MiniError::not_found("Organisation not found."))
 }
 
 pub fn find_user(tx: &mut Tx<'_>, id: &str) -> MiniResult<User> {

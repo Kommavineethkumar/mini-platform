@@ -10,12 +10,13 @@ import worker from "../src/worker";
 
 const h = vi.hoisted(() => ({
   host: null as unknown as TestHost, title: "" as string | undefined, params: {} as Record<string, unknown>, listeners: new Map<string, Set<(e: unknown) => void>>(), refuse: null as string | null, copied: "",
-  apps: [] as unknown, notes: [] as { text: string }[], opened: [] as unknown[], handoff: undefined as unknown, answer: null as Promise<void> | null,
+  apps: [] as unknown, notes: [] as { text: string }[], timers: [] as { name: string; minutes: number }[], opened: [] as unknown[], handoff: undefined as unknown, answer: null as Promise<void> | null,
 }));
 vi.mock("@mini/sdk", () => {
   const call = async (action: string, input: unknown) => {
     if (h.refuse && action.includes(h.refuse)) throw new Error("Mini is not answering. Try again in a moment.");
     if (action === "notes.create.v1") { await h.answer; h.notes.push(input as { text: string }); return { id: `n_${h.notes.length}` }; }
+    if (action === "platform.timer.start.v1") { const t = input as { name: string; minutes: number }; h.timers.push(t); return { id: "t", nextAt: Date.now() + t.minutes * 60_000 }; }
     return JSON.parse(JSON.stringify(await h.host.run(worker, action, input)));
   };
   const on = (name: string, fn: (e: unknown) => void) => { const set = h.listeners.get(name) ?? new Set(); h.listeners.set(name, set.add(fn)); return () => set.delete(fn); };
@@ -67,6 +68,29 @@ const rows = (): string[] => [...document.querySelectorAll("[data-dish]")].map((
 const items = (): string[] => [...document.querySelectorAll("[data-item]")].map((e) => `${e.hasAttribute("data-ticked") ? "x " : ""}${[...e.querySelectorAll(".item-text > *")].map((s) => s.textContent).join(", ")}`);
 
 describe("dishes", () => {
+  it("finds the list as it was left when Back is pressed: what was searched for, how far down, and the dish itself", async () => {
+    for (let i = 1; i <= 70; i++) await add(`Soup ${String(i).padStart(2, "0")}`);
+    await add("Paneer and peas");
+    // Coming near the end of the rows draws the next ones, as scrolling does.
+    vi.stubGlobal("IntersectionObserver", class { constructor(private readonly met: (e: { isIntersecting: boolean }[]) => void) {} observe() { this.met([{ isIntersecting: true }]); } disconnect() {} });
+    try {
+      await open();
+      await write("Search by name, ingredient or tag", "soup");
+      expect(rows()).toHaveLength(70);
+      const page = document.querySelector(".cookbook") as HTMLElement;
+      page.scrollTop = 3100;
+      await press(/^Soup 68/);
+      expect([h1(), page.scrollTop]).toEqual(["Soup 68", 0]);
+      vi.stubGlobal("IntersectionObserver", undefined); // Back must not wait for the rows to be scrolled to again
+      await press("All dishes");
+      expect([(find("Search by name, ingredient or tag") as HTMLInputElement).value, rows().length, page.scrollTop]).toEqual(["soup", 70, 3100]);
+      expect(focused()).toMatch(/^Soup 68/);
+      // Another tab is another start: the whole list, from its top.
+      await press("This week"); await press("Dishes");
+      expect([(find("Search by name, ingredient or tag") as HTMLInputElement).value, rows()[0]]).toEqual(["", "Paneer and peas"]);
+    } finally { vi.unstubAllGlobals(); }
+  });
+
   it("plans a first week with its shopping list from the dishes that are ticked, and takes it all back", async () => {
     await open();
     expect(h1()).toBe("What is for dinner this week?");
@@ -213,7 +237,7 @@ describe("cooking", () => {
     expect(text()).toContain("Step 2 of 3"); expect(document.querySelector(".cook-text")?.textContent).toBe("Fry for 10 minutes.");
     await press("1 cup dal");
     expect(text()).toContain("1 of 2 ticked");
-    await key("Escape"); await press("Cook");
+    await key("Escape"); await press("Carry on cooking");
     expect(text()).toContain("Step 2 of 3"); expect(text()).toContain("1 of 2 ticked");
     await press("Next step"); await press("Finish");
     expect(h1()).toBe("Dal"); expect(has("Cook")).toBe(true);
@@ -221,6 +245,34 @@ describe("cooking", () => {
     expect(text()).toContain("Step 1 of 3");
     await press("All steps");
     expect(document.querySelectorAll(".cook-all li")).toHaveLength(3);
+  });
+  it("can be finished with all steps on screen too, which clears the ticks for the next time", async () => {
+    await open({ dish: await add("Dal", ["1 cup dal", "2 onions"]), cook: true });
+    await press("1 cup dal"); await press("All steps");
+    expect(text()).toContain("1 of 2 ticked"); expect(controls().filter((e) => nameOf(e) === "Finish")).toHaveLength(1);
+    await press("Finish"); expect(h1()).toBe("Dal");
+    await press("Cook"); expect(text()).not.toContain("ticked"); expect(text()).toContain("Step 1 of 3");
+  });
+  it("starts a timer for a time a step names, and says when it is up, also after going to another step", async () => {
+    h.timers = [];
+    const dal = await add("Dal", ["1 cup dal"]);
+    await open({ dish: dal, cook: true }); await press("Next step");
+    expect(text()).toContain("Fry for 10 minutes."); expect(has("Start a timer for 10 minutes")).toBe(false);
+    await press("Stop cooking"); await act(async () => { render(null, root); }); h.apps = [{ id: "dev.mini.platform", enabled: true }];
+    await open({ dish: dal, cook: true });
+    h.refuse = "timer"; await press("Start a timer for 10 minutes");
+    expect(text()).toContain("Mini is not answering."); expect(h.timers).toEqual([]);
+    h.refuse = null; await press("Start a timer for 10 minutes");
+    expect(h.timers).toEqual([{ name: "Dal, step 2", minutes: 10 }]); expect(text()).toContain("Timer for 10 minutes is up at"); expect(text()).not.toContain("not answering");
+    await press("Next step"); expect(text()).not.toContain("is up at"); await press("All steps");
+    expect(text()).toContain("Timer for 10 minutes is up at"); expect(has("Start a timer for 10 minutes")).toBe(false);
+  });
+  it("shows the person's own notes beside the steps, and nothing where there are none", async () => {
+    await open({ dish: await add("Dal", ["1 cup dal"], { notes: "Less salt than it says.\nSoak it overnight." }), cook: true });
+    expect(document.querySelector(".cook-side .lines")?.textContent).toBe("Less salt than it says.\nSoak it overnight.");
+    await press("Next step"); expect(text()).toContain("Soak it overnight.");
+    await press("Stop cooking"); await open({ dish: await add("Rice", ["1 cup rice"]), cook: true });
+    expect(has("Notes")).toBe(false);
   });
 });
 
@@ -295,17 +347,47 @@ describe("the week", () => {
     await press("Add the rest: 1 dish");
     await press("Show list");
     expect(items()).toEqual(["Onions, 5", "Dal, 1 cup"]);
-    await press("This week"); await press("Add this week to shopping");
-    expect(text()).toContain("Everything planned here was added to your list already.");
+    // With all of it there the button goes to the list; adding it again is in the menu.
+    await press("This week"); expect(has("Add this week to shopping")).toBe(false);
+    await press("More"); await press("Add to shopping again");
+    expect(text()).toContain("Everything planned here was added to your list already."); await press("Close");
+    await press("Show shopping list");
+    expect(items()).toEqual(["Onions, 5", "Dal, 1 cup"]);
+    // A dinner for more people needs more, so there is something to add.
+    await press("This week"); await press("More for Pie"); await press(/^Change servings/); await write("For how many", "8"); await press("Save");
+    expect(has("Show shopping list")).toBe(false); expect(has("Add this week to shopping")).toBe(true);
   });
 });
 
 describe("shopping", () => {
+  const paste = async (value: string): Promise<boolean> => {
+    const e = Object.assign(new Event("paste", { bubbles: true, cancelable: true }), { clipboardData: { getData: () => value } });
+    await act(async () => { find("Add something to buy").dispatchEvent(e); }); await settle(); return e.defaultPrevented;
+  };
+  const entry = (): HTMLInputElement => find("Add something to buy") as HTMLInputElement;
+  it("keeps the lines of a pasted list apart, shows them first, and adds each as its own thing", async () => {
+    await open({ tab: "shopping" });
+    entry().focus(); expect(await paste("- 2 onions\r\n\r\n\u2022 milk\npaneer, cubed\n")).toBe(true);
+    expect(entry().tagName).toBe("TEXTAREA"); expect(entry().value).toBe("- 2 onions\n\u2022 milk\npaneer, cubed"); expect(document.activeElement).toBe(entry()); expect(items()).toEqual([]);
+    await key("Enter");
+    expect(items().map((i) => i.toLowerCase()).sort()).toEqual(["milk", "onions, 2", "paneer"].sort());
+    expect(entry().tagName).toBe("INPUT"); expect(entry().value).toBe(""); expect(document.activeElement).toBe(entry());
+    await press("Undo"); expect(items()).toEqual([]);
+  });
+  it("leaves one pasted line to the box, and a list that is too long says so", async () => {
+    await open({ tab: "shopping" });
+    expect(await paste("milk\n")).toBe(false);
+    await paste(Array(500).fill("two onions").join("\n")); expect(text()).toContain("Paste a shorter list."); expect(entry().tagName).toBe("INPUT");
+  });
   it("adds by typing, ticks, moves ticked things down with the focus on the next one, and clears with a way back", async () => {
     await open({ tab: "shopping" });
     for (const t of ["2 onions", "carrots", "milk"]) { await write("Add something to buy", t); await key("Enter"); expect(focused()).toBe("Add something to buy"); }
     expect(items()).toEqual(["Onions, 2", "Carrots", "Milk"]);
+    // The line under the heading is there before the first tick, so that nothing moves with it.
+    const line = () => document.querySelector(".head-text p")?.textContent;
+    expect(line()).toBe("Tick what you have.");
     await press(/^Onions2$/);
+    expect(line()).toBe("1 tickedClear ticked");
     expect(items()).toEqual(["Carrots", "x Onions, 2", "Milk"]); expect(focused()).toBe("Carrots");
     expect(h.title).toBe("2 things to buy");
     await key("ArrowDown"); expect(focused()).toBe("Onions2"); await key("End"); expect(focused()).toBe("Milk");
@@ -355,7 +437,11 @@ it("says when the cookbook cannot be read, and tries again", async () => {
   await open();
   expect(text()).toContain("Your cookbook could not be read");
   h.refuse = null;
+  const lay = vi.spyOn(HTMLElement.prototype, "getClientRects").mockReturnValue([{}] as unknown as DOMRectList);
   await press("Try again");
+  // The button went with the message: the keyboard goes on in what came in its place.
+  expect(document.activeElement === document.body ? "nothing" : document.activeElement?.closest("main")?.tagName).toBe("MAIN");
+  lay.mockRestore();
   expect(h1()).toBe("What is for dinner this week?");
 });
 
@@ -440,6 +526,15 @@ describe("a week that plans itself", () => {
     expect(text()).toContain("write what you do not eat, like meat, fish");
     expect((find("Leave out") as HTMLInputElement).value).toBe("vegan");
   });
+});
+
+it("copies one's own week as text, and offers it only once something is planned", async () => {
+  await open({ tab: "week" }); await press("More"); expect(has("Copy this week as text")).toBe(false);
+  await act(async () => { render(null, root); });
+  await run("cookbook.week.plan.v1", { text: "Leftovers" });
+  await open({ tab: "week" }); await press("More"); await press("Copy this week as text");
+  expect(h.copied).toBe("Dinners, 24 to 30 December\n\nThursday 24 December: Leftovers");
+  expect(text()).toContain("Copied these days.");
 });
 
 describe("into a note", () => {

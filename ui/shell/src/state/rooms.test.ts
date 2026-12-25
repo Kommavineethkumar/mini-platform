@@ -96,7 +96,7 @@ describe("making and entering a room", () => {
     const out = roomLayout(r, now, benv());
     expect(columns(out.layout).map((c) => c.appId)).toEqual(["browser", "editor"]);
     expect(out.focusKey).toBe("c1");
-    expect(out.focus).toBe(columns(out.layout)[1]!.id);
+    expect(out.focus).toBe(columns(out.layout)[1].id);
     expect(out.closed.map((c) => c.id)).toEqual(["x"]);
     expect(isRoomOnScreen(r, out.layout, 3)).toBe(true);
     expect(isRoomOnScreen(r, now, 3)).toBe(false);
@@ -182,7 +182,7 @@ describe("the miniature", () => {
     const l: ShellLayout = { mode: 2, items: [v("a", "a", "pane", { size: 2 }), v("b", "b", "pane", { size: 1 }), v("d", "t", "dock"), v("s", "n", "sidebar-panel")], dockSpan: "all" };
     const c = cellsOf(room({}, l, []));
     expect(c.cols.map((x) => Math.round(x.w * 100))).toEqual([67, 33]);
-    expect(Math.round(c.cols[1]!.x * 100)).toBe(67);
+    expect(Math.round(c.cols[1].x * 100)).toBe(67);
     expect(c.dock).toMatchObject({ appId: "t", span: "all", w: 1 });
     expect(c.side?.appId).toBe("n");
   });
@@ -194,7 +194,7 @@ describe("the miniature", () => {
     const wider = resizeRoom(r, 0, 0.16, { stageW: 1200, now: T0 + 1 });
     expect(cellsOf(wider).cols.map((x) => Math.round(x.w * 100))).toEqual([67, 33]);
     const free = resizeRoom(r, 0, 0.6, { stageW: 1200, free: true, now: T0 + 1 });
-    expect(Math.round(cellsOf(free).cols[1]!.w * 1200)).toBeGreaterThanOrEqual(280);
+    expect(Math.round(cellsOf(free).cols[1].w * 1200)).toBeGreaterThanOrEqual(280);
     expect(resizeRoom(r, 5, 0.1, { stageW: 1200, now: T0 })).toBe(r);
   });
 });
@@ -214,7 +214,7 @@ describe("the list", () => {
     expect(orderedRooms(moved.rooms).map((r) => r.name)).toEqual(["A", "B", "C"]);
     expect(orderedRooms(unpinRoom(moved, "rm_aaaa0001", T0).rooms).map((r) => r.name)).toEqual(["B", "C", "A"]);
     const visited = visitRoom(three(), "rm_aaaa0001", T0 + 5);
-    expect(orderedRooms(visited.rooms)[0]!.name).toBe("A");
+    expect(orderedRooms(visited.rooms)[0].name).toBe("A");
   });
 
   it("refuses a 25th room and a taken id", () => {
@@ -239,10 +239,10 @@ describe("the list", () => {
 
   it("drops an autosave older than what is stored", () => {
     const s = three();
-    const r = s.rooms[0]!;
-    expect(putRoom(s, { ...r, name: "old", updatedAt: r.updatedAt - 1 }).rooms[0]!.name).toBe(r.name);
-    expect(putRoom(s, { ...r, name: "new", updatedAt: r.updatedAt + 1 }).rooms[0]!.name).toBe("new");
-    expect(zoomRoom(s, r.id, "c1", T0).rooms[0]!.zoom).toBe("c1");
+    const r = s.rooms[0];
+    expect(putRoom(s, { ...r, name: "old", updatedAt: r.updatedAt - 1 }).rooms[0].name).toBe(r.name);
+    expect(putRoom(s, { ...r, name: "new", updatedAt: r.updatedAt + 1 }).rooms[0].name).toBe("new");
+    expect(zoomRoom(s, r.id, "c1", T0).rooms[0].zoom).toBe("c1");
   });
 });
 
@@ -263,14 +263,14 @@ describe("membership", () => {
   it("keeps at most forty members", () => {
     let s = addRoom(emptyRooms(), room({}, split, []));
     for (let i = 0; i < MAX_MEMBERS + 5; i++) s = addMember(s, "rm_aaaa1111", e("notes", `n${i}`), T0);
-    expect(s.rooms[0]!.members).toHaveLength(MAX_MEMBERS);
+    expect(s.rooms[0].members).toHaveLength(MAX_MEMBERS);
   });
 
   it("lists a room's live rows, focused pane first, and leaves the rest in the hallway", () => {
     const r = room();
     const rows = roomRows(r, tabs);
     expect(rows.map((x) => x.entry.id)).toEqual(["f1", "f2", "t1", "t2"]);
-    expect(rows[0]!.pane).toBe("c1");
+    expect(rows[0].pane).toBe("c1");
     const loose = e("notes", "n1");
     const { loose: hall } = hallway([r], [...tabs, loose]);
     expect(hall.map((x) => x.id)).toEqual(expect.arrayContaining(["n1", "t3"]));
@@ -306,7 +306,7 @@ describe("suggesting a room", () => {
     expect(shouldSuggest({ ...s, suggestedAt: T0 + DAY - 1 }, l, 3, T0 + DAY)).toBe(false);
     expect(shouldSuggest({ ...s, suggestedAt: T0 + DAY - SUGGEST_GAP - 1 }, l, 3, T0 + DAY)).toBe(true);
     s = addRoom(s, room());
-    expect(s.seen[sigOfSaved(s.rooms[0]!.layout)]).toBeUndefined();
+    expect(s.seen[sigOfSaved(s.rooms[0].layout)]).toBeUndefined();
     expect(shouldSuggest(s, l, 3, T0 + DAY)).toBe(false);
   });
 
@@ -332,7 +332,7 @@ describe("storage", () => {
     const s = addRoom(emptyRooms(), room());
     const back = parseRooms(serializeRooms(s));
     expect(back.rooms).toHaveLength(1);
-    expect(back.rooms[0]!.tabs.c0?.active?.id).toBe("t1");
+    expect(back.rooms[0].tabs.c0?.active?.id).toBe("t1");
     expect(parseRooms("{bad json")).toEqual(emptyRooms());
     expect(parseRooms({ v: 2, rooms: [] })).toEqual(emptyRooms());
     const junk = parseRooms({ v: 1, rooms: [{ id: "nope" }, { ...s.rooms[0], id: "rm_x!" }, s.rooms[0], s.rooms[0]], seen: { k: { n: "x" } }, dismissed: [1, "a"] });
@@ -345,7 +345,7 @@ describe("storage", () => {
     const s = addRoom(emptyRooms(), room());
     const raw = JSON.parse(serializeRooms(s));
     raw.rooms[0].tabs.c0.active.url = "https://ex.com/a?secret=1";
-    expect(parseRooms(raw).rooms[0]!.tabs.c0?.active?.url).toBe("https://ex.com/a");
+    expect(parseRooms(raw).rooms[0].tabs.c0?.active?.url).toBe("https://ex.com/a");
   });
 
   it("trims recents first to stay under the cap", () => {

@@ -3,6 +3,7 @@
 Start here, then read the pages it points to.
 
 - **Working rules, ownership and the quality bar:** [`docs/AGENTS.md`](docs/AGENTS.md) and [`CONTRIBUTING.md`](CONTRIBUTING.md).
+- **Before you change an app or merge:** [`docs/dev/MERGING.md`](docs/dev/MERGING.md). An app's version goes up with `node tools/app-version.mjs raise <app> <major|minor|patch> "What changed"`, never by hand in its `manifest.json`.
 - **Code, words, security and budgets:** [`docs/dev/CONVENTIONS.md`](docs/dev/CONVENTIONS.md).
 - **Simple first (every change a person can see):** [`docs/dev/SIMPLE_FIRST.md`](docs/dev/SIMPLE_FIRST.md). Mini has many
   features; a person should still meet a calm screen with one clear next step and plain words. Keep toolbars, navs, menus,

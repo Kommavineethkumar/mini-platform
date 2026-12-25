@@ -70,6 +70,7 @@ describe("the start sheet", () => {
     for (const k of ["App", "Add-on", "Theme", "Widget"]) expect(text()).toContain(k);
     await act(async () => { ([...document.querySelectorAll(".kind")].find((b) => b.textContent?.startsWith("App")) as HTMLElement).click(); });
     expect(text()).toContain("Name your app");
+    expect(document.activeElement).toBe(document.querySelector(".mini-sheet input"));
     await press("Create");
     expect(onCreate).not.toHaveBeenCalled();
     expect(text()).toContain("Give it a name.");

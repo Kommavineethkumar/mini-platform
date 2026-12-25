@@ -16,7 +16,7 @@ const GIT_CAP = "host.git";
 const SETTLE_MS = 300;
 
 /** The person's ticks and the file they were on, kept while the view is closed, for the workspace they are in. */
-export interface ViewMemory { ticks: Ticks; at: string | null; /** Opens with the keyboard in the message. */ write?: boolean; /** Opens on that file's change where the list and the change take turns. */ read?: boolean; /** What was waved off for this commit (leftovers.ts). */ fine?: ReadonlySet<string> }
+export interface ViewMemory { ticks: Ticks; at: string | null; /** Opens with the keyboard in the message. */ write?: boolean; /** Opens on that file's change where the list and the change take turns. */ read?: boolean; /** What was waved off for this commit (leftovers.ts). */ fine?: ReadonlySet<string>; /** The task in hand the person left out of the next commit, by its id. */ without?: string }
 
 export interface CommitView {
   on: boolean;

@@ -33,7 +33,7 @@ describe("quick-add rows", () => {
   it("sets a reminder for its moment, or on its repeat", () => {
     const [r] = rows("remind me to call mum at 5pm");
     expect(r?.title).toBe("Remind me: Call mum · Today, 5:00 PM");
-    expect(quickOf(r)).toMatchObject({ action: REMIND, input: { text: "Call mum", at: new Date(at(2026, 12, 24, 17)).toISOString() }, made: "Mini will remind you today, 5:00 PM: Call mum" });
+    expect(quickOf(r)).toMatchObject({ action: REMIND, input: { text: "Call mum", at: new Date(at(2026, 12, 24, 17)).toISOString() }, made: "Mini will remind you today at 5:00 PM: “Call mum”." });
     expect(quickOf(rows("remind me every day at 9 to take pills")[0])?.input).toEqual({ text: "Take pills", daily: "09:00", tzOffsetMinutes: -new Date(NOW).getTimezoneOffset() });
     expect(rows("remind me every 2 hours to drink water")[0]?.title).toBe("Remind me: Drink water · Every 2 hours");
   });
@@ -62,6 +62,17 @@ describe("quick-add rows", () => {
     expect(rows("remind me every day at 9 to take pills", [EVENT, OLD_REMIND])).toHaveLength(1);
     // Until the action's own form has been read, no row rather than one that changes under the press.
     expect(rows("remind me to call mum at 5pm", [EVENT, A("platform.reminder.set.v1", "Platform tools", "local", null)])).toEqual([]);
+  });
+  it("says afterwards, in one plain sentence, what was made and when", () => {
+    const made = (s: string, actions = ALL) => quickOf(rows(s, actions)[0])?.made;
+    expect(made("task: laundry")).toBe("Added “Laundry” to the board.");
+    expect(made("send invoice by friday")).toBe("Added “Send invoice” to the board, due tomorrow, Fri Dec 25.");
+    expect(made("lunch with Sam tomorrow 1pm")).toBe("Added “Lunch with Sam” to your calendar for tomorrow, Fri Dec 25, at 1:00 PM.");
+    expect(made("lunch with Sam today 1pm")).toBe("Added “Lunch with Sam” to your calendar for today at 1:00 PM.");
+    expect(made("remind me to call mum at 5pm", [EVENT])).toBe("Added “Call mum” to your calendar for today at 5:00 PM.");
+    expect(made("remind me to call mum on 30 dec at 5pm")).toBe("Mini will remind you on Wed Dec 30 at 5:00 PM: “Call mum”.");
+    expect(made("remind me every day at 9 to take pills")).toBe("Mini will remind you every day at 9:00 AM: “Take pills”.");
+    expect(made("focus 90 min on the report")).toBe("Focus block started: The report, 1 hour 30 minutes.");
   });
   it("gives a task its day and a focus block its length", () => {
     expect(rows("send invoice by friday")[0]?.title).toBe("Add to the board: Send invoice · Due tomorrow, Fri Dec 25");

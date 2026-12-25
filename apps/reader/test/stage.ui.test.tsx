@@ -129,7 +129,8 @@ describe("on", () => {
     await tap("next");
     expect(pad()).toMatchObject({ line: "Costs", step: { at: 2, of: 3 }, notes: `Page 2 of 3\n\n${NOTE}\n“The buyer pays.”` });
     expect(JSON.stringify(h.pads)).not.toContain("secret");
-    expect(h.sent).toEqual([]);
+    // Study asked Notes whether it can compare in a table, with nothing of the PDF in the question (src/notebook/readingTable.tsx).
+    expect(h.sent).toEqual([["notes.beside.find.v1", {}]]);
     // The audience sees neither the notes nor the excerpt's mark.
     expect(document.body.textContent).not.toContain(NOTE);
     expect(document.body.textContent).not.toContain("The buyer pays.");

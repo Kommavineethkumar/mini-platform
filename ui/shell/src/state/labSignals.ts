@@ -183,6 +183,8 @@ export const labTypedFields = signal(false);
 
 /** Projects (labs.projects): named groups of things from any app, in the sidebar (state/projectsStore.ts; docs/design/projects.md). Off: none is shown, and what was saved is kept. */
 export const labProjects = signal(false);
+/** A project keeps its own files and terminals (labs.projectdesk): the Editor and Terminal keep their tabs apart by project (frame/projectDeskFrames.ts). Off: neither hears of it, and every tab is in one row as before. */
+export const labProjectDesk = signal(false);
 /** Events in projects (labs.projectEvents): a project can hold events of Schedule, listed by when they are next (state/projectEvents.ts; docs/design/projects.md, "Events"). Off: they are neither offered, shown nor counted, and what was saved is kept. */
 export const labProjectEvents = signal(false);
 /** Your events from other workspaces (labs.otherSchedules): Schedule shows the person's own events of their other workspaces beside this one's (frame/otherScheduleFrames.ts; docs/design/other-schedules.md). Off: nothing is read or told. */
@@ -193,6 +195,8 @@ export const labPagesAcross = signal(false);
 export const labTabCards = signal(false);
 /** Live cards for websites (labs.sitecards): resting on a web tab shows a card of facts from its open page, made by the person or ready-made (frame/sidebar/siteCard.tsx; docs/design/live-cards.md). Off: no page is read for a card. */
 export const labSiteCards = signal(false);
+/** Drag a file into another app (labs.filedrag): what is dragged out of Files may be dropped on another open pane that takes it (state/fileCarry.ts). Off: a file moves within Files only. */
+export const labFileDrag = signal(false);
 /** Live pieces (labs.pieces): working parts of web pages in a small window, the sidebar or on another site's page (frame/piecesBrowser.ts; docs/design/live-pieces.md). Off: none is offered or opened. */
 export const labPieces = signal(false);
 /** Make an app from this (labs.makeapp): a note, a table, a task, an event, a file or a page opens Builder with what it holds (frame/makeApp.ts; docs/design/cross-app-flow.md). Off: no app offers it and nothing is handed over. */
@@ -218,3 +222,5 @@ export const labKeepWidget = signal(false);
 
 /** Sites that wait while you focus (labs.siteswait): during a focus block the Browser keeps the sites the person chose in Focus for later (frame/sitesWait.ts tells both apps). Off: neither hears of it. */
 export const labSitesWait = signal(false);
+/** Open links together (labs.openlinks): the links of a note or a meeting open as one tab group that knows the way back; the shell tells the apps that share it (frame/openLinksApps.ts; docs/design/open-links.md). Off: no app offers it. */
+export const labOpenLinks = signal(false);

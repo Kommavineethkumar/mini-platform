@@ -5,6 +5,7 @@
 //   1. asks `admit` right before each load, and when the answer is no, waits until `retryAt`;
 //   2. while the page loads, asks `overLimit` and closes the page as soon as it answers;
 //   3. always closes the page once it has been read, and writes `started` / `finished` into the ledger.
+// Before it opens a page in an engine (a plain request needs none of this), it also waits `restBefore`.
 // `nextCheckAt` spaces the checks of one page. The numbers and how they were measured: docs/performance/background-pages.md.
 
 const MIN = 60_000;
@@ -18,6 +19,10 @@ export const BACKGROUND_LIMITS = {
   loadMs: 30_000,
   /** After the load event, a page gets this long to draw itself before it is read and closed. */
   settleMs: 3_000,
+  /** The same for a page that is still bare or says "Loading": what was asked for is not there yet. */
+  bareMs: 12_000,
+  /** From closing one page to opening the next. The engine holds on to a closed page's memory for up to half a minute. */
+  restMs: 15_000,
   /** Data one load may bring. */
   loadBytes: 10 * MB,
   /** Data all background loads together may bring in one day (the person's own day). */
@@ -30,7 +35,7 @@ export const BACKGROUND_LIMITS = {
   slotMs: 5 * MIN,
   /** A page that keeps failing is asked for less and less often, up to this. */
   backOffMs: 24 * HOUR,
-  /** No load starts with less free memory than this. */
+  /** No load starts with less free memory than this: room for a private Chromium and two heavy pages. */
   freeMemoryBytes: 600 * 1024 * 1024,
   /** No load starts while the processor is this busy (percent of all cores)... */
   busyCpuPct: 70,
@@ -50,6 +55,8 @@ export interface Conditions {
   cpuUsedPct?: number;
   /** "Pause background work" is on, or the organization does not allow it. */
   paused?: boolean;
+  /** False when the computer has no way out to any site. */
+  online?: boolean;
 }
 
 export interface Load {
@@ -66,7 +73,7 @@ export interface Ledger {
   open: Load[];
 }
 
-export type Hold = "paused" | "saving" | "memory" | "open" | "data" | "busy";
+export type Hold = "paused" | "offline" | "saving" | "memory" | "open" | "data" | "busy";
 export type Verdict = { go: true; loadMs: number; loadBytes: number } | { go: false; why: Hold; retryAt: number };
 
 export interface Ask {
@@ -91,9 +98,12 @@ const nextDay = (now: number): number => {
 
 export const emptyLedger = (now: number): Ledger => ({ day: dayOf(now), bytes: 0, loads: 0, open: [] });
 
+/** A load on the books for longer than this was cut short: more than the plain request, the rest, the page and a model's answer take. */
+const LOST_MS = BACKGROUND_LIMITS.loadMs * 5;
+
 /** The ledger as it stands now: a new day starts at zero, and a load that outlived its time (Mini quit meanwhile) is let go. */
 export function current(l: Ledger, now: number): Ledger {
-  const open = l.open.filter((o) => o.startedAt <= now && now - o.startedAt < BACKGROUND_LIMITS.loadMs * 2);
+  const open = l.open.filter((o) => o.startedAt <= now && now - o.startedAt < LOST_MS);
   const day = dayOf(now);
   if (l.day !== day) return { day, bytes: 0, loads: 0, open };
   return open.length === l.open.length ? l : { ...l, open };
@@ -106,6 +116,7 @@ export function admit(ledger: Ledger, ask: Ask, now: number, c: Conditions = {})
   const hold = (why: Hold, ms: number): Verdict => ({ go: false, why, retryAt: now + ms });
   if (!ask.byPerson) {
     if (c.paused) return hold("paused", L.everyMs);
+    if (c.online === false) return hold("offline", L.slotMs);
     if (c.power === "saving") return hold("saving", L.everyMs);
   }
   const free = num(c.availableMemoryBytes);
@@ -133,6 +144,12 @@ export function finished(ledger: Ledger, id: string, now: number, bytes?: number
 export function overLimit(used: { startedAt: number; bytes?: number }, now: number, allowed: { loadMs: number; loadBytes: number } = BACKGROUND_LIMITS): "time" | "data" | undefined {
   if (now - used.startedAt >= allowed.loadMs) return "time";
   return (num(used.bytes) ?? 0) > allowed.loadBytes ? "data" : undefined;
+}
+
+/** How long to wait before the next page is opened. 0 when none was closed lately. */
+export function restBefore(closedAt: number | undefined, now: number): number {
+  const since = now - (num(closedAt) ?? 0);
+  return since >= 0 && since < BACKGROUND_LIMITS.restMs ? BACKGROUND_LIMITS.restMs - since : 0;
 }
 
 /** When a page checked at `lastAt` is due again: never sooner than allowed, later after failures, on a mark shared with the others. */

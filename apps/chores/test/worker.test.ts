@@ -1,5 +1,6 @@
 import { checkWidgetData } from "@mini/sdk";
 import { createTestHost } from "@mini/sdk/testing";
+import type { WorkerCtx } from "@mini/sdk/worker";
 import { checkActionPreview } from "@mini/types/actionPreview";
 import { checkLauncherScreen, launcherActionAllowed, launcherCommandsOf, launcherSearchOf, type LauncherAction, type LauncherItem } from "@mini/types/launcher";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -26,7 +27,7 @@ const names = async () => (await run("chores.list.v1", {})).chores.map((c) => c.
 
 describe("the manifest", () => {
   it("describes exactly the actions the worker has, with previews that hold", () => {
-    expect(manifest.actions.map((a) => a.id).sort()).toEqual(Object.keys(worker).sort());
+    expect(manifest.actions.filter((a) => a.handler === "worker").map((a) => a.id).sort()).toEqual(Object.keys(worker).sort());
     for (const a of manifest.actions) {
       if (a.sideEffect === "none") continue;
       expect(checkActionPreview((a as { preview?: unknown }).preview, a.input), a.id).toMatchObject({ ok: true });
@@ -253,7 +254,7 @@ describe("looking", () => {
   });
   it("counts the rows a full widget leaves out", async () => {
     for (let i = 0; i < 15; i++) await add(`Chore ${i}`);
-    expect(await run("chores.widget.due.v1", {})).toMatchObject({ footer: { text: "5 more" } });
+    expect(await run("chores.widget.due.v1", {})).toMatchObject({ value: 17, footer: { text: "All chores" } });
   });
   it("finds a chore for the launcher's search, and Return opens it instead of marking it done", async () => {
     await add("Wash the car");
@@ -287,4 +288,19 @@ describe("looking", () => {
     expect((await run("chores.widget.due.v1", {})).kind).toBe("list");
     expect(performance.now() - at).toBeLessThan(500);
   });
+});
+
+describe("chores.linked.items.v1", () => {
+  const ask = (input: Actions["chores.linked.items.v1"]["input"], actor: WorkerCtx["actor"]) => host.run(worker, "chores.linked.items.v1", input, { actor });
+  const PERSON = { kind: "app", appId: "dev.mini.platform" } as const;
+  it("names chores by their key or by words, with when they are due, and leaves out one that is gone", async () => {
+    const { id } = await add("Change the water filter", "every 3 months", { lastDone: "2026-11-02", notes: "Under the sink" });
+    await add("Wash the car");
+    const row = { key: `mine:${id}`, title: "Change the water filter", kind: "Chore", detail: "Due 2 Feb" };
+    expect(await ask({ keys: [`mine:${id}`, id, "mine:gone"] }, PERSON)).toEqual({ items: [row] });
+    expect(await ask({ query: "filter" }, { kind: "agent", runId: "r1", appId: "dev.mini.agent" })).toEqual({ items: [row] });
+    await run("chores.delete.v1", { id });
+    expect(await ask({ keys: [`mine:${id}`] }, PERSON)).toEqual({ items: [] });
+  });
+  it("refuses another app", async () => { await expect(ask({ query: "filter" }, { kind: "app", appId: "dev.acme.spy" })).rejects.toMatchObject({ code: "forbidden" }); });
 });

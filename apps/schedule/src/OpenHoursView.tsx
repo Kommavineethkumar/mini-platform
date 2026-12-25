@@ -15,6 +15,7 @@ import {
 import { ownZone, zoneOf } from "./secondClock";
 import type { Team } from "./useTurns";
 import type { WorkHours } from "./workHours";
+import { useChanged } from "./useChanged";
 
 type OpenRoom = CollabRoom<OpenValue, never>;
 type EventRoom = CollabRoom<ScheduleEvent, never>;
@@ -361,14 +362,14 @@ function Mine({ hours, work, place, now, hour12, onShared, onClose }: OpenHoursD
     setSaid({ text: `${hours.offline ? "Stopped here. The others stop seeing it once you are back online." : "Stopped. Nobody can take these times any more."} Times that were taken stay on the schedule.`, undo: back });
   }, "This was not stopped.");
   const undo = (back: () => Promise<void>) => void run(async () => { await back(); wanted.current = ".open-add"; if (alive.current) setSaid({ text: "It is offered again." }); }, "This could not be brought back.");
+  const changed = useChanged(draft) && !working;
   const close = () => { if (!working) onClose(); };
   const form = (d: OpenDraft | null, change?: Offer) => { setDraft(d); setOf(change ? { offer: change, was: change.value } : null); setTried(false); setProblem(null); setSaid(null); wanted.current = d ? ".open-form input" : ".open-add"; };
 
   return (
-    <Dialog title={draft ? (of ? "Change your open hours" : "Offer times to meet") : "Your open hours"} width={460} onClose={close}
+    <Dialog title={draft ? (of ? "Change your open hours" : "Offer times to meet") : "Your open hours"} width={460} typed={changed} onClose={close}
       footer={draft ? <>
-        {hours.mine.length > 0 ? <Button kind="ghost" icon="left" disabled={working} onClick={() => form(null)}>Your open hours</Button> : <Button disabled={working} onClick={close}>Cancel</Button>}
-        <span class="grow" />
+        {hours.mine.length > 0 ? <><Button kind="ghost" icon="left" disabled={working} onClick={() => form(null)}>Your open hours</Button><span class="grow" /></> : <><span class="grow" /><Button disabled={working} onClick={close}>Cancel</Button></>}
         <Button kind="primary" class="away-share" disabled={working || hours.offline || hours.readOnly} onClick={share}>{of ? "Save for" : "Share with"} everyone in {place}</Button>
       </> : <>
         <Button kind="ghost" icon="plus" class="open-add" disabled={working || hours.readOnly || hours.mine.length >= MINE_MAX} onClick={() => form(blankDraft(now, work))}>Offer more times</Button>
@@ -379,7 +380,7 @@ function Mine({ hours, work, place, now, hour12, onShared, onClose }: OpenHoursD
         {draft ? (
           <form class="event-form open-form" onSubmit={(e) => { e.preventDefault(); share(); }}>
             <Field label="What it is for (optional)" value={draft.words} disabled={working} placeholder="Design questions" error={wrong("words")} onInput={(words) => patch({ words })} />
-            <div class="open-when">
+            <div class="when-row">
               <Field label="Day" type="date" value={draft.day} disabled={working} error={wrong("day")} onInput={(day) => patch({ day })} />
               <Field label="From" type="time" value={draft.from} disabled={working} error={wrong("from")} onInput={(from) => patch({ from })} />
               <Field label="To" type="time" value={draft.to} disabled={working} error={wrong("to")} onInput={(to) => patch({ to })} />
@@ -389,14 +390,13 @@ function Mine({ hours, work, place, now, hour12, onShared, onClose }: OpenHoursD
             <p class="which-say" role="status">{value ? `${count} ${count === 1 ? "time" : "times"}: ${whenSaid(value, now, hour12)}.` : ""}{outside.length > 0 && <> <bdi>{outsideSaid(outside, hours.me, hour12)}</bdi></>}</p>
             {free && <p class="which-clash" role="status"><Icon name="info" size={12} /><span><bdi>{hitSaid(free, hour12)}</bdi> Times then are not offered.</span></p>}
             <p class="which-say">{hours.readOnly ? "Your role can no longer share anything here." : hours.offline ? "You are offline. You can share this when you are back online."
-              : `Everyone in ${place} sees your name and these times, on their own clock (${zone === hours.zone ? "yours is" : "the hours above are on the one in"} ${zoneOf(zone).city}), and can take one. It becomes an event with the two of you, which everyone here can see.`}</p>
-            {!hours.readOnly && !hours.offline && <p class="which-say">{hours.countsOnlyMe ? "Times when you are busy or away are left out, those of your Only me events on this computer too. Nobody is told why."
-              : "Your Only me events can’t be read right now, so the times they take are not left out yet."}</p>}
+              : <>Everyone in {place} sees your name and these times{zone === hours.zone ? "" : `, in ${zoneOf(zone).city} time`}. A time that is taken becomes an event with both names, which everyone here can see. {hours.countsOnlyMe
+                ? "Times when you are busy or away are left out, also for your Only me events on this computer, and nobody is told why." : "Your Only me events can’t be read right now, so the times they take are not left out yet."}</>}</p>
             {/* Enter in a field shares, as the button does. */}
             <button type="submit" hidden disabled={hours.offline || hours.readOnly} />
           </form>
         ) : <>
-          <p class="which-say">Everyone in {place} can take these.</p>
+          <p class="which-say" data-tells>Everyone in {place} can take these.</p>
           {/* biome-ignore lint/a11y/noRedundantRoles: WebKit takes the list role off a list drawn without bullets. */}
           {hours.mine.length > 0 ? <ul role="list" class="team-list away-own">
             {hours.mine.map(({ offer: o, times, taken }, i) => {

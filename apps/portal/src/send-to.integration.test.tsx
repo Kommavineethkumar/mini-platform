@@ -94,10 +94,10 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("sends a shared item to a teammate who t
     page = await portal(b, ben.account, { section: "home" });
     await page.press("Review the run Asha offers: Compare price pages");
     await page.says("Which price?");
-    await page.says("Run handoffs (1)");
+    await page.says("Handed-over work (1)");
     await page.press("Accept handoff");
     await page.says("Portal recorded the handoff.");
-    await until("the count to go", () => !document.body.textContent?.includes("Run handoffs (1)"));
+    await until("the count to go", () => !document.body.textContent?.includes("Handed-over work (1)"));
     await over();
 
     page = await portal(a, asha.account, { section: "home" });

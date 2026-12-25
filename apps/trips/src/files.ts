@@ -132,9 +132,11 @@ function ownPiece(e: IcsFound): Piece | null {
   const booking: Bare<Booking> = { type, title: cutTo(e.title, LINE_MAX), from: e.start.day };
   if (start.time) booking.fromTime = start.time;
   if (m[2] === "full") { if (end.day && end.day > e.start.day) booking.to = end.day; if (end.time) booking.toTime = end.time; }
-  const lines = e.note.split("\n");
-  const head = (words: string): string | undefined => { const l = lines[0]; if (!l?.startsWith(words)) return undefined; lines.shift(); return l.slice(words.length).trim(); };
-  const starts = head(HEADS.starts), ends = head(HEADS.ends), code = head(HEADS.code), phone = head(HEADS.phone), open = lines[0]?.trim() === OPEN && !!lines.shift(), note = block(lines.join("\n"), NOTE_MAX);
+  const lines = e.note.split("\n"), above = lines.slice(0, [...lines, ""].indexOf(""));
+  // Lines of Trips' own stand by themselves, with a blank one under them. Anything else is a note that only begins like one.
+  const own = above.every((l) => l.trim() === OPEN || Object.values(HEADS).some((h) => l.startsWith(h)));
+  const head = (words: string): string | undefined => { const l = lines[0]; if (!own || !l?.startsWith(words)) return undefined; lines.shift(); return l.slice(words.length).trim(); };
+  const starts = head(HEADS.starts), ends = head(HEADS.ends), code = head(HEADS.code), phone = head(HEADS.phone), open = own && lines[0]?.trim() === OPEN && !!lines.shift(), note = block(lines.join("\n"), NOTE_MAX);
   if (isTime(starts)) booking.fromTime = starts;
   if (isTime(ends)) booking.toTime = ends;
   if (open) booking.open = true;

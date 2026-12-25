@@ -345,7 +345,7 @@ fn resolve_with(
     if let Some(org_id) = &org_id {
         // Workspace and Project rows already reference a valid org via FK; only Org targets need an existence check.
         if kind == TargetKind::Org && tx.org_by_id(org_id)?.is_none() {
-            return Err(MiniError::not_found("Organization not found."));
+            return Err(MiniError::not_found("Organisation not found."));
         }
         if let Some(m) = tx.org_member(org_id, &user.id)? {
             if m.status == MemberStatus::Active {

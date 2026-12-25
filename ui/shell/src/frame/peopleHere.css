@@ -10,7 +10,8 @@ button.tb-presence:focus-visible { outline: 2px solid var(--focus-ring); outline
 .tb-follow-note { color: var(--muted); }
 @media (max-width: 1000px) { .tb-follow-note { display: none; } .tb-follow { max-width: 200px; } }
 @media (max-width: 720px) { .tb-follow-t, .tb-follow .sep { display: none; } }
-/* The list wears the inbox's rows (inbox.css). */
+/* The list wears the inbox's rows (inbox.css). Taller than it: with "More" open the teammates above still show whole. */
+.inbox.people { max-height: min(calc(80 * var(--dvh)), 640px); }
 .people-h { margin: 0; font-size: var(--fs-body); font-weight: var(--fw-semibold); }
 .people-row { align-items: center; }
 .people-name, .people-place { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -18,6 +19,8 @@ button.tb-presence:focus-visible { outline: 2px solid var(--focus-ring); outline
 .people-name-row { display: flex; align-items: baseline; gap: var(--sp-2); min-width: 0; }
 .people-there { flex: none; font-size: var(--fs-sm); color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
 .people-place { font-size: var(--fs-sm); color: var(--muted); }
+/* What they have open takes a second line before it is cut: with larger text one line lost the name. */
+.people-row .people-place { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; white-space: normal; overflow-wrap: anywhere; }
 .people-note { color: var(--ink2); }
 /* What someone says of themselves: their words, a step above what they have open. */
 .people-status { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-sm); color: var(--ink2); }

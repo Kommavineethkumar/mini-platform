@@ -1,6 +1,6 @@
 // The rows of "Choose what it shows…" (`widgets[].options`, CONTRACT § 3.7): one for each thing the app lets a person choose. What it
-// needs from its place is how to ask the app (`ask`) and what to do with a choice. The Dashboard's sheet draws these;
-// ui/shell/src/frame/WidgetChoices.tsx still has rows of its own that say and do the same.
+// needs from its place is how to ask the app (`ask`) and what to do with a choice. Drawn by the shell's sheet
+// (ui/shell/src/frame/WidgetChoices.tsx) and the Dashboard's (apps/dashboard/src/ui/ChoicesDialog.tsx).
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { widgetOptionDefault, widgetOptionValue, type WidgetChoice, type WidgetOption } from "@mini/types";

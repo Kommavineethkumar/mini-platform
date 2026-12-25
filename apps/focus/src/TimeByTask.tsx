@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { saveCsv } from "@mini/bring/save";
 import { dayStamp } from "@mini/bring/text";
 import { blocksCsv } from "./blocksCsv";
-import { copyText } from "./copyText";
+import { copyText } from "@mini/kit/src/copyText";
 import { blocksSaid, DAYS_BACK, KEPT_BLOCKS, keptSaid, rowSaid, shownRows, spentOf, weekOf, weekSaid, weekStart, weekText, type Spent } from "./spentTime";
 
 const dateOf = (ms: number): string => new Date(ms).toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" });

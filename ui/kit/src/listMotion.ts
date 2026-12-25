@@ -14,7 +14,8 @@ import type { RefObject } from "preact";
 import { useLayoutEffect, useRef } from "preact/hooks";
 import { personActed } from "./acted";
 import { leaveRow, sameLook, type RowPlace } from "./exit";
-import { begun, drawnOff, further, land, play, pushedSince, slide, slidesBegun, toMs } from "./flight";
+import { begun, drawnOff, further, land, play, pushedSince, slide, slidesBegun } from "./flight";
+import { toMs } from "./ms";
 import { motionLevel } from "./motion";
 import { ASIDE, beside, FEW, isEl, landIfScrolled, placedElsewhere, places, type Place } from "./neighbours";
 import { SETTLE_SM, settle } from "./settle";
@@ -40,6 +41,8 @@ export interface ListMotionOptions {
   ready?: boolean;
   /** Keep this one change still: rows that came or went by themselves, though a press was just made for something else. */
   still?: boolean;
+  /** The rows are whole columns, each scrolled to a place of its own: they go sideways only, never the way they are scrolled. */
+  aside?: boolean;
 }
 
 interface Row extends RowPlace {
@@ -139,6 +142,7 @@ interface Change {
   keys: readonly string[];
   /** It shows other rows now. */
   swapped: boolean;
+  aside: boolean;
 }
 
 /** Where `el` is laid out now, whatever a slide begun a moment ago makes of it. */
@@ -251,7 +255,7 @@ function run(changes: readonly Change[], pushed: ReadonlyMap<HTMLElement, number
       const now = after.get(k) as Row, old = was.get(k);
       if (!old) continue;
       // A row held at its right edge that became wider or narrower stands still sideways.
-      const dx = Math.abs(old.x + old.w - now.x - now.w) < 0.5 ? 0 : old.x - now.x, dy = old.y - now.y;
+      const dx = Math.abs(old.x + old.w - now.x - now.w) < 0.5 ? 0 : old.x - now.x, dy = c.aside ? 0 : old.y - now.y;
       if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5) continue;
       // A row that travels only outside the window has nothing to show.
       if (Math.max(now.y, old.y) + now.h <= 0 || Math.min(now.y, old.y) >= vh) continue;
@@ -347,11 +351,11 @@ function answer(): void {
  * The rows may sit in several groups inside `container`: one that changes group travels there.
  */
 export function useListMotion(container: RefObject<HTMLElement | null>, keys: readonly string[], opts: ListMotionOptions = {}): void {
-  const { selector = "[data-flip-key]", view = "", layout = "", ready = true, still = false } = opts;
+  const { selector = "[data-flip-key]", view = "", layout = "", ready = true, still = false, aside = false } = opts;
   const rows = keys.length > LIST_MAX ? String(keys.length) : keys.join("\u0001");
   const sig = `${view}\u0002${layout}\u0002${rows}`;
   const last = useRef({ sig, view, keys });
-  const before = useRef<Omit<Change, "root" | "selector" | "keys" | "swapped"> | null>(null);
+  const before = useRef<Omit<Change, "root" | "selector" | "keys" | "swapped" | "aside"> | null>(null);
   const read = useRef(false);
   // The places to come from are read while the old rows are still on the page: a render runs before its own changes
   // reach the document. Rows under way are read where they are drawn, so a second change carries on from there.
@@ -371,7 +375,7 @@ export function useListMotion(container: RefObject<HTMLElement | null>, keys: re
     const was = before.current, root = container.current;
     before.current = null;
     if (!was) return;
-    if (root) drawn.push({ root, ...was, selector, keys, swapped });
+    if (root) drawn.push({ root, ...was, selector, keys, swapped, aside });
     reading.delete(before);
     if (!reading.size) answer();
   }, [sig]);

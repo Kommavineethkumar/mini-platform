@@ -2,19 +2,25 @@
 
 <!-- Written by tools/build-actions-list.mjs from the app's manifest. Do not edit this page: change the manifest and run the tool again. -->
 
-Learn words, names and facts with cards that come back when it is time. Share a deck with your workspace, fill it together, and answer it together in a live round. Its id is `dev.mini.flashcards`. How to declare and call an action, and what to do when it fails: [What Mini's apps offer](../actions-list.md).
+Learn words, names and facts with cards that come back when it is time. Make cards from a note, an article or a PDF, each with a link back to it. Share a deck with your workspace, fill it together, and answer it together in a live round. Its id is `dev.mini.flashcards`. How to declare and call an action, and what to do when it fails: [What Mini's apps offer](../actions-list.md).
 
 | Action | What it does | |
 | --- | --- | --- |
 | [List flashcard decks](#list-flashcard-decks) | Lists the person's flashcard decks: how many cards each has, how many are ready to review now, how many are paused, how many new cards wait for another day, and in words when the next cards come. | Reads |
 | [See which flashcards are due](#see-which-flashcards-are-due) | Tells how many flashcards are ready to review now, in each deck and in all, and when the next ones come. | Reads |
+| [See how long flashcard reviews take on the coming days](#see-how-long-flashcard-reviews-take-on-the-coming-days) | Tells for each of the next days, today first, about how many cards there are to review and how many minutes that takes. | Reads |
 | [See how many cards were reviewed](#see-how-many-cards-were-reviewed) | Tells how many answers the person gave in reviews on each of the last 7 days, today first, and in which decks. | Reads |
-| [Find flashcards](#find-flashcards) | Finds cards by words on either side, in one deck or in all of them. | Reads |
+| [Find flashcards](#find-flashcards) | Finds cards by words on either side, in one deck or in all of them, or the cards made from one source. | Reads |
 | [Read flashcards from a note](#read-flashcards-from-a-note) | Finds the cards in a text, one on each line with its two sides split by a dash, a tab or a colon (hola - hello), and gives a deck name made from its title. | Reads |
+| [See which flashcards wait to be checked](#see-which-flashcards-wait-to-be-checked) | Lists the cards made from a note, an article or a PDF that the person has not checked yet, by their source. | Reads |
+| [Read flashcards that wait to be checked](#read-flashcards-that-wait-to-be-checked) | Returns the suggested cards from one source with the words each is from, and what a card that changes says now. | Reads |
+| [See what a flashcard deck was made from](#see-what-a-flashcard-deck-was-made-from) | Lists the notes, pages and PDFs that a deck's cards are from, with how many cards each has. | Reads |
 | [Read a flashcard deck](#read-a-flashcard-deck) | Returns a deck with all its cards and when each comes back. | Reads |
 | [List the flashcards to review now](#list-the-flashcards-to-review-now) | Returns the cards that are ready now, with both sides. | Reads |
 | [See the last import of flashcards](#see-the-last-import-of-flashcards) | Tells which file was imported last and how many cards it added, or that there is none to take back. | Reads |
-| [Add flashcards](#add-flashcards) | Adds 1 to 200 cards to a deck, and makes the deck when there is none with that name. | Changes |
+| [Add flashcards](#add-flashcards) | Adds 1 to 200 cards to a deck at once, and makes the deck when there is none with that name. | Changes |
+| [Make flashcards from a note, an article or a PDF](#make-flashcards-from-a-note-an-article-or-a-pdf) | Suggests 1 to 100 cards made from one source: a note, a web page or article, or a PDF. | Changes |
+| [Discard suggested flashcards](#discard-suggested-flashcards) | Takes the suggested cards from one source away before they were checked. | Changes |
 | [Change a flashcard](#change-a-flashcard) | Changes the text of one card, or pauses it: a paused card is kept but not shown in reviews. | Changes |
 | [Move flashcards to another deck](#move-flashcards-to-another-deck) | Moves cards to another deck that exists. | Changes |
 | [Rename a flashcard deck](#rename-a-flashcard-deck) | Gives a deck another name. | Changes |
@@ -99,6 +105,34 @@ const out = await ctx.invoke("flashcards.due.v1", {});
 | `next` | string or null |  |
 | `text` | string |  |
 
+## See how long flashcard reviews take on the coming days
+
+`flashcards.review.days.v1`
+
+Tells for each of the next days, today first, about how many cards there are to review and how many minutes that takes. Use it to find times to review: ask schedule.time.open.v1 for open times of that length on those days, offer them, and add only the ones the person wants with schedule.event.create.v1, called "Review flashcards: " and the deck. To review right now with a timer, focus.session.start.v1.
+
+**Changes nothing. Nobody is asked.**
+
+```js
+const out = await ctx.invoke("flashcards.review.days.v1", {});
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `deck` | string | One deck, by its name or its id. Leave it out for all decks. |
+| `days` | integer | How many days (default 7). 1 to 14. |
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `days` | list of objects |  |
+| `days[].date` | string | YYYY-MM-DD. |
+| `days[].cards` | integer | At least 0. |
+| `days[].minutes` | integer | At least 0. |
+
 ## See how many cards were reviewed
 
 `flashcards.answered.v1`
@@ -129,7 +163,7 @@ It takes nothing.
 
 `flashcards.cards.search.v1`
 
-Finds cards by words on either side, in one deck or in all of them. Accents and capitals do not matter. Use this when the person asks about a card, or before you change or delete one.
+Finds cards by words on either side, in one deck or in all of them, or the cards made from one source. Accents and capitals do not matter. Use this when the person asks about a card, or before you change or delete one.
 
 **Changes nothing. Nobody is asked.**
 
@@ -144,6 +178,12 @@ const out = await ctx.invoke("flashcards.cards.search.v1", {});
 | `query` | string | Words the card must have. Leave it out to list cards. At most 200 characters. |
 | `deck` | string | One deck, by its name or its id. Leave it out for all decks. |
 | `limit` | integer | Most cards to return (default 20). 1 to 100. |
+| `source` | object | Only the cards made from this: a note by its id, a web page by its url, a PDF or file by its path. |
+| `source.kind` | "note", "page", "document", "file" |  |
+| `source.id` | string | A note's id. |
+| `source.url` | string | A web page's address. |
+| `source.path` | string | A PDF's or a file's path in the workspace. |
+| `source.title` | string | Its title. |
 
 **What comes back**
 
@@ -157,6 +197,14 @@ const out = await ctx.invoke("flashcards.cards.search.v1", {});
 | `cards[].back` | string |  |
 | `cards[].paused` | boolean |  |
 | `cards[].comesBack` | string |  |
+| `cards[].source` | object | Where it is from, and the words there. |
+| `cards[].source.kind` | string |  |
+| `cards[].source.id` | string |  |
+| `cards[].source.url` | string |  |
+| `cards[].source.path` | string |  |
+| `cards[].source.title` | string |  |
+| `cards[].source.page` | integer |  |
+| `cards[].source.quote` | string |  |
 | `total` | integer | At least 0. |
 
 ## Read flashcards from a note
@@ -188,6 +236,119 @@ const out = await ctx.invoke("flashcards.cards.read.v1", { text: "Call the plumb
 | `cards[].back` | string |  |
 | `count` | integer | At least 0. |
 | `left` | integer | Lines that are not in cards: they have no two sides, or are past the 200 that can be added at once. At least 0. |
+
+## See which flashcards wait to be checked
+
+`flashcards.suggested.list.v1`
+
+Lists the cards made from a note, an article or a PDF that the person has not checked yet, by their source.
+
+**Changes nothing. Nobody is asked.**
+
+```js
+const out = await ctx.invoke("flashcards.suggested.list.v1", {});
+```
+
+It takes nothing.
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `waiting` | list of objects |  |
+| `waiting[].id` | string |  |
+| `waiting[].at` | number |  |
+| `waiting[].title` | string |  |
+| `waiting[].kind` | string |  |
+| `waiting[].deck` | string |  |
+| `waiting[].new` | integer | At least 0. |
+| `waiting[].changed` | integer | At least 0. |
+| `waiting[].gone` | integer | At least 0. |
+
+## Read flashcards that wait to be checked
+
+`flashcards.suggested.get.v1`
+
+Returns the suggested cards from one source with the words each is from, and what a card that changes says now.
+
+**Changes nothing. Nobody is asked.**
+
+```js
+const out = await ctx.invoke("flashcards.suggested.get.v1", { id: "<its id>" });
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `id` (needed) | string | Its id, from See which flashcards wait to be checked. |
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `id` | string |  |
+| `source` | object |  |
+| `source.kind` | string |  |
+| `source.id` | string |  |
+| `source.url` | string |  |
+| `source.path` | string |  |
+| `source.title` | string |  |
+| `source.page` | integer |  |
+| `source.quote` | string |  |
+| `deck` | object |  |
+| `deck.id` | string |  |
+| `deck.name` | string |  |
+| `checked` | boolean |  |
+| `rows` | list of objects |  |
+| `rows[].n` | integer |  |
+| `rows[].kind` | "new", "change", "gone" |  |
+| `rows[].front` | string |  |
+| `rows[].back` | string |  |
+| `rows[].quote` | string |  |
+| `rows[].page` | integer |  |
+| `rows[].odd` | list of strings | Numbers in the answer that the source does not have. |
+| `rows[].was` | object |  |
+| `rows[].was.front` | string |  |
+| `rows[].was.back` | string |  |
+| `rows[].was.deckName` | string |  |
+| `rows[].was.where` | string |  |
+| `rows[].was.yours` | boolean |  |
+
+## See what a flashcard deck was made from
+
+`flashcards.sources.check.v1`
+
+Lists the notes, pages and PDFs that a deck's cards are from, with how many cards each has. For a note it also names, in stale, the cards whose words the note no longer has: read it again and suggest those cards anew.
+
+**Changes nothing. Nobody is asked.**
+
+```js
+const out = await ctx.invoke("flashcards.sources.check.v1", { deck: "…" });
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `deck` (needed) | string | The deck, by its name or its id. |
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `sources` | list of objects |  |
+| `sources[].source` | object |  |
+| `sources[].source.kind` | string |  |
+| `sources[].source.id` | string |  |
+| `sources[].source.url` | string |  |
+| `sources[].source.path` | string |  |
+| `sources[].source.title` | string |  |
+| `sources[].source.page` | integer |  |
+| `sources[].source.quote` | string |  |
+| `sources[].cards` | integer | At least 0. |
+| `sources[].stale` | list of strings |  |
+| `sources[].missing` | boolean | The note is gone or in Trash. |
 
 ## Read a flashcard deck
 
@@ -245,6 +406,15 @@ const out = await ctx.invoke("flashcards.deck.get.v1", { deck: "…" });
 | `cards[].shared.id` | string |  |
 | `cards[].shared.as` | string |  |
 | `cards[].news` | "added", "changed" | Set when somebody else added or changed it since the person last looked. |
+| `cards[].source` | object | Where it is from, and the words there. |
+| `cards[].source.kind` | string |  |
+| `cards[].source.id` | string |  |
+| `cards[].source.url` | string |  |
+| `cards[].source.path` | string |  |
+| `cards[].source.title` | string |  |
+| `cards[].source.page` | integer |  |
+| `cards[].source.quote` | string |  |
+| `cards[].made` | string | A mark of what it said when it came from there. |
 
 ## List the flashcards to review now
 
@@ -278,6 +448,8 @@ const out = await ctx.invoke("flashcards.review.list.v1", {});
 | `cards[].card.paused` | boolean |  |
 | `cards[].card.plan` | object |  |
 | `cards[].card.shared` | object |  |
+| `cards[].card.source` | object | Where it is from, and the words there. |
+| `cards[].card.made` | string | A mark of what it said when it came from there. |
 
 ## See the last import of flashcards
 
@@ -307,7 +479,7 @@ It takes nothing.
 
 `flashcards.cards.add.v1`
 
-Adds 1 to 200 cards to a deck, and makes the deck when there is none with that name. Use this when the person wants to learn or remember something, also to turn their notes, a word list or a page into cards: read it first, use only what it says, and put one fact on each card, a short question or term on the front and a short answer on the back. A card the deck already has is left out and returned in skipped. Give cards, or front and back for a single card. In a deck shared with a workspace the cards change for everyone there.
+Adds 1 to 200 cards to a deck at once, and makes the deck when there is none with that name. Use this for cards the person words themselves, and for a word list. To make cards from what a note, an article or a PDF says, use flashcards.cards.suggest.v1 instead: it keeps the way back to the source, and the person checks them first. A card the deck already has is left out and returned in skipped. Give cards, or front and back for a single card. In a deck shared with a workspace the cards change for everyone there.
 
 **Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.**
 
@@ -341,6 +513,81 @@ const out = await ctx.invoke("flashcards.cards.add.v1", {});
 | `skipped[].back` | string | The answer side. At most 1000 characters. |
 | `undo` | object |  |
 
+## Make flashcards from a note, an article or a PDF
+
+`flashcards.cards.suggest.v1`
+
+Suggests 1 to 100 cards made from one source: a note, a web page or article, or a PDF. They wait in Flashcards, each beside the words it is from, until the person has checked them there: nothing is added before that. Read the source first and use only what it says: one fact on each card, a short question or term on the front, a short answer on the back, and in quote the exact words of the source that say it, copied, at most 600 characters. A note or a PDF is read again, and a card whose quote does not stand there is left out and returned in leftOut. Making cards from the same source again changes the cards that are there and never doubles them: look them up first with flashcards.cards.search.v1 and its source, keep the front of a card that is still right, and put a card you word anew in replaces. Then tell the person how many wait in Flashcards. When they want a time to review, see flashcards.review.days.v1.
+
+**Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.**
+
+```js
+const out = await ctx.invoke("flashcards.cards.suggest.v1", { source: { kind: "note" }, cards: [ { front: "…", back: "…", quote: "…" } ] });
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `source` (needed) | object | Where it is from: {kind: note, id}, {kind: page, url}, or {kind: document, path} for a PDF and {kind: file, path} for another file, by its path in the workspace. |
+| `source.kind` | "note", "page", "document", "file" |  |
+| `source.id` | string | A note's id. |
+| `source.url` | string | A web page's address. |
+| `source.path` | string | A PDF's or a file's path in the workspace. |
+| `source.title` | string | Its title. |
+| `deck` | string | The deck they go to, by its name or its id. A new name makes a new deck. Without it: the deck that has cards from this source, else one named after it. At most 60 characters. |
+| `cards` (needed) | list of objects | The cards. At most 100. |
+| `cards[].front` | string | The question side: a short question or a term. At most 1000 characters. |
+| `cards[].back` | string | The answer side, in few words. At most 1000 characters. |
+| `cards[].quote` | string | The exact words of the source that say this. At most 600 characters. |
+| `cards[].page` | integer | The page of a PDF. At least 1. |
+| `cards[].replaces` | object | The card this one takes the place of, from Find flashcards. |
+| `cards[].replaces.deck` | string | Its deck's id. |
+| `cards[].replaces.card` | string | Its id. |
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `id` | string |  |
+| `deck` | object |  |
+| `deck.id` | string |  |
+| `deck.name` | string |  |
+| `new` | integer | At least 0. |
+| `changed` | integer | At least 0. |
+| `gone` | integer | At least 0. |
+| `same` | integer | Cards that are there already. At least 0. |
+| `leftOut` | list of objects |  |
+| `leftOut[].front` | string |  |
+| `leftOut[].why` | string |  |
+| `checked` | boolean | The source was read again, and each quote stands in it. |
+| `text` | string |  |
+| `undo` | object |  |
+
+## Discard suggested flashcards
+
+`flashcards.suggested.dismiss.v1`
+
+Takes the suggested cards from one source away before they were checked. Cards that are in a deck stay as they are. Use this only when the person does not want them.
+
+**Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.**
+
+```js
+const out = await ctx.invoke("flashcards.suggested.dismiss.v1", { id: "<its id>" });
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `id` (needed) | string | Its id, from Make flashcards from a note, an article or a PDF. |
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `id` | string |  |
+
 ## Change a flashcard
 
 `flashcards.cards.update.v1`
@@ -362,11 +609,16 @@ const out = await ctx.invoke("flashcards.cards.update.v1", { deck: "…", card: 
 | `front` | string | The new question side. At most 1000 characters. |
 | `back` | string | The new answer side. At most 1000 characters. |
 | `paused` | boolean | true pauses the card, false shows it again. |
+| `expected` | object | For an undo: changes the card only while it still reads like this. |
+| `expected.front` | string |  |
+| `expected.back` | string |  |
+| `expected.paused` | boolean |  |
 
 **What comes back**
 
 | Field | Type | What it is |
 | --- | --- | --- |
+| `undo` | object or null | How to take this change back: one of Flashcards' own actions and its input. Null when it was so already. |
 | `card` | object |  |
 | `card.id` | string |  |
 | `card.front` | string |  |
@@ -383,6 +635,15 @@ const out = await ctx.invoke("flashcards.cards.update.v1", { deck: "…", card: 
 | `card.shared` | object |  |
 | `card.shared.id` | string |  |
 | `card.shared.as` | string |  |
+| `card.source` | object | Where it is from, and the words there. |
+| `card.source.kind` | string |  |
+| `card.source.id` | string |  |
+| `card.source.url` | string |  |
+| `card.source.path` | string |  |
+| `card.source.title` | string |  |
+| `card.source.page` | integer |  |
+| `card.source.quote` | string |  |
+| `card.made` | string | A mark of what it said when it came from there. |
 
 ## Move flashcards to another deck
 
@@ -408,6 +669,7 @@ const out = await ctx.invoke("flashcards.cards.move.v1", { deck: "…", cards: [
 
 | Field | Type | What it is |
 | --- | --- | --- |
+| `undo` | object | How to take this change back: one of Flashcards' own actions and its input. |
 | `deck` | object |  |
 | `deck.id` | string |  |
 | `deck.name` | string |  |
@@ -431,11 +693,13 @@ const out = await ctx.invoke("flashcards.deck.rename.v1", { deck: "…", name: "
 | --- | --- | --- |
 | `deck` (needed) | string | The deck, by its name or its id. |
 | `name` (needed) | string | The new name. At most 60 characters. |
+| `expected` | string | For an undo: renames the deck only while it is still called this. |
 
 **What comes back**
 
 | Field | Type | What it is |
 | --- | --- | --- |
+| `undo` | object or null | How to take this change back: one of Flashcards' own actions and its input. Null when it was so already. |
 | `deck` | object |  |
 | `deck.id` | string |  |
 | `deck.name` | string |  |
@@ -581,7 +845,7 @@ const out = await ctx.invoke("flashcards.import.undo.v1", { import: "…" });
 
 `flashcards.cards.delete.v1`
 
-Deletes cards from a deck, with what was learned about them. Use this only when the person asks for it. To stop showing a card without losing it, pause it instead. In a deck shared with a workspace the cards change for everyone there.
+Deletes cards from a deck, with what was learned about them. They can be put back for 30 days. Use this only when the person asks for it. To stop showing a card without losing it, pause it instead. In a deck shared with a workspace the cards change for everyone there.
 
 **Deletes or overwrites something. The person is not asked when your app calls it, unless they made a rule; an agent asks first. Ask on your own screen before you call it.**
 
@@ -601,6 +865,7 @@ const out = await ctx.invoke("flashcards.cards.delete.v1", { deck: "…", cards:
 
 | Field | Type | What it is |
 | --- | --- | --- |
+| `undo` | object | How to take this change back: one of Flashcards' own actions and its input. |
 | `removed` | list of objects |  |
 | `removed[].id` | string |  |
 | `removed[].front` | string |  |
@@ -617,6 +882,15 @@ const out = await ctx.invoke("flashcards.cards.delete.v1", { deck: "…", cards:
 | `removed[].shared` | object |  |
 | `removed[].shared.id` | string |  |
 | `removed[].shared.as` | string |  |
+| `removed[].source` | object | Where it is from, and the words there. |
+| `removed[].source.kind` | string |  |
+| `removed[].source.id` | string |  |
+| `removed[].source.url` | string |  |
+| `removed[].source.path` | string |  |
+| `removed[].source.title` | string |  |
+| `removed[].source.page` | integer |  |
+| `removed[].source.quote` | string |  |
+| `removed[].made` | string | A mark of what it said when it came from there. |
 | `deckRemoved` | boolean |  |
 
 ## Delete a flashcard deck

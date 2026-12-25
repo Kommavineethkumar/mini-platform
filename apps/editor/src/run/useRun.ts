@@ -7,6 +7,9 @@ import type { EditorState, Text } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
 import { mini } from "@mini/sdk";
 import { libraryTargetFor } from "@mini/sdk/access-taken";
+import { LAST_RUN_ENDED, LAST_RUN_LINK, LAST_RUN_RANGE } from "@mini/sdk/last-run";
+import type { LinkConsumer } from "@mini/sdk/link";
+import type { SincePass } from "@mini/sdk/since-pass";
 import { formatShortcut, isApplePlatform, platformKind } from "@mini/kit";
 import type { CodeSelection } from "../ask";
 import { loadedEditorCore } from "../editorCoreLazy";
@@ -34,6 +37,8 @@ export interface RunParts {
   save(path: string): Promise<boolean>;
   open(path: string, at?: { line?: number; column?: number }): Promise<string>;
   ask(about: CodeSelection): void;
+  /** Show the files that changed since the command last passed. */
+  since(pass: SincePass): void;
   /** Why nothing runs here now (the folder was taken back, or there is none), or null. */
   refusal(): string | null;
 }
@@ -57,6 +62,8 @@ export interface Run {
   again(): void;
   goTo(error: RunError): Promise<void>;
   askFix(error: RunError): Promise<void>;
+  /** The files that changed since the last command passed, one after another, each beside how it was. */
+  seeSince(): Promise<void>;
   /** A file was saved. */
   saved(): void;
   /** The words of the error the person went to, for a screen reader. */
@@ -71,7 +78,7 @@ const code = (e: unknown) => (e as { code?: unknown } | null)?.code;
 const GONE = "Terminal is not installed, or it is turned off. Runs need it.";
 
 async function noTerminal(): Promise<NoTerminal | null> {
-  const [caps, actions] = await Promise.all([mini.capabilities().catch(() => null), mini.actions.list().catch(() => null)]);
+  const [caps, actions] = await Promise.all([mini.capabilities().catch(() => null), mini.actions.list({ apps: [TERMINAL] }).catch(() => null)]);
   if (caps?.["host.pty"]?.available === false) return { line: "Mini can't open terminals where it runs now, so it can't run commands here.", library: false };
   if (!Array.isArray(actions)) return null; // not known: the run itself will say
   const own = actions.filter((a: { appId?: unknown }) => a?.appId === TERMINAL);
@@ -91,6 +98,8 @@ export function useRun(parts: RunParts, front: string | null, busy: boolean): Ru
   const [said, setSaid] = useState<string | null>(null), [markSaid, setMarkSaid] = useState<string | null>(null);
   const [at, setAt] = useState<Runnable | null>(null);
   const marksRef = useRef<Marks | null>(null);
+  /** To Terminal, while something runs from here. */
+  const link = useRef<LinkConsumer | null>(null);
   /** The person closed the results of this command: runs after a save do not open them again. */
   const shut = useRef(false);
 
@@ -125,6 +134,7 @@ export function useRun(parts: RunParts, front: string | null, busy: boolean): Ru
       remembered: { load: async (ws) => mini.kv?.get(KEPT + encodeURIComponent(ws), ws), save: async (ws, list) => { await mini.kv?.set(KEPT + encodeURIComponent(ws), list, ws); } },
       toast: (text) => { mini.ui.toast(text); },
       explain: (e) => (code(e) === "not_found" && /action/i.test((e as Error).message ?? "") ? GONE : code(e) === "network_error" ? explain(e) : (e as Error)?.message || "It could not be started."),
+      ended: async (run) => link.current?.call(LAST_RUN_ENDED, run),
       now: () => Date.now(),
     };
 
@@ -169,6 +179,7 @@ export function useRun(parts: RunParts, front: string | null, busy: boolean): Ru
         if (s.phase !== phase) { phase = s.phase; if ((phase === "failed" || phase === "refused" || phase === "closed" || phase === "untold") && !shut.current) setPanelState(true); else if (phase === "idle") setPanelState(false); }
       });
       deskRef.current = d;
+      link.current ??= mini.link?.consume?.(LAST_RUN_LINK, { range: LAST_RUN_RANGE }) ?? null;
       marksRef.current?.follow(d);
       setDesk(d);
       return d;
@@ -206,6 +217,12 @@ export function useRun(parts: RunParts, front: string | null, busy: boolean): Ru
         const { aroundError, fixInstruction, saidBy } = await import("./model");
         line = Math.min(line, lines.length);
         p.ask({ ...aroundError(error.path, lines, line, extname(error.path) || undefined), about: { ask: fixInstruction(what.command, error.path, line), said: saidBy(what.command, error, line) } });
+      },
+      seeSince: async () => {
+        const s = deskRef.current?.state();
+        if (!s?.what || !s.before?.since) return;
+        const { failedNow } = await import("./model");
+        now.current.since({ ...s.before.since, failed: failedNow(s.what.command, s.exit, s.result?.found ?? null, s.tail) });
       },
       /** The next place to look at: in the file in front first, among both kinds of marks, then in the next file of the list. */
       step: (dir: 1 | -1) => {
@@ -256,6 +273,9 @@ export function useRun(parts: RunParts, front: string | null, busy: boolean): Ru
     return () => {
       window.removeEventListener("keydown", key, true); away();
       // Switched off, or the Editor closes: a command that runs goes on in Terminal, and nothing is followed here any more.
+      // Errors from your last run (../runerrors) shares the link, and closing it here would close it there.
+      if (!mini.settings?.labsRunErrors) link.current?.close();
+      link.current = null;
       deskRef.current?.close(); deskRef.current = null; loading.current = null; make.endMarks();
       setDesk(null); setPicker(false); setPanelState(false); setSaid(null); setMarkSaid(null); setAt(null); shut.current = false;
     };
@@ -263,7 +283,7 @@ export function useRun(parts: RunParts, front: string | null, busy: boolean): Ru
 
   return {
     on, desk, picker: on && picker, panel: on && panel && !!desk, said: said ?? markSaid, at,
-    openPicker: make.openPicker, closePicker: make.closePicker, setPanel: make.setPanel, pick: make.pick, here: async () => (await (await make.marks())?.here())?.run ?? null, again: make.again, goTo: make.goTo, askFix: make.askFix,
+    openPicker: make.openPicker, closePicker: make.closePicker, setPanel: make.setPanel, pick: make.pick, here: async () => (await (await make.marks())?.here())?.run ?? null, again: make.again, goTo: make.goTo, askFix: make.askFix, seeSince: make.seeSince,
     saved: () => { deskRef.current?.saved(); }, noTerminal,
     openLibrary: () => { mini.ui.openView(libraryTargetFor(TERMINAL, Date.now())); },
   };

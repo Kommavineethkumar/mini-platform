@@ -1,7 +1,7 @@
 // Who a message or a task is for: the person somebody typed or said, found among the people of the workspace. Pure: no room, no
 // storage, no DOM. What is kept is the name with the portal's id beside it. The id only decides on whose screen "For you" stands, and
 // proves nothing: everybody there can read a message, and take a task, whoever it is for.
-import { isPerson, parseKey, plain, type TeamHandoff } from "./teamHandoff";
+import { isPerson, ownerOf, parseKey, plain, type HandoffTask, type TeamHandoff } from "./teamHandoff";
 import { parseMessageKey, TO_MOST, type TeamMessage } from "./teamSay";
 
 export interface Person { id: string; name: string; /** Tells two people of one name apart. */ email?: string }
@@ -36,6 +36,21 @@ export function fitting(typed: string, people: readonly Person[]): Person[] {
   if (!t) return [...people];
   const fits = people.filter((p) => { const n = same(p.name); return n.startsWith(t) || n.split(/[\s-]+/).some((w) => w.startsWith(t)); });
   return [...fits.filter((p) => same(p.name) === t), ...fits.filter((p) => same(p.name) !== t)];
+}
+
+/** Everybody who is called exactly this. */
+export const calledExactly = (name: string, people: readonly Person[]): Person[] => (same(name) ? people.filter((p) => same(p.name) === same(name)) : []);
+
+/** Whom a task is plainly for on the Board, among `everybody` there: who took it, else who was picked for it, else the only one called exactly what it says. Never a guess: somebody who was picked and is gone is not taken for another of that name. */
+export function plainlyFor(t: HandoffTask, me: string, everybody: readonly Person[]): Person | undefined {
+  const id = ownerOf(t, me)?.replace(/^user:/, ""), fits = id ? everybody.filter((p) => p.id === id) : calledExactly(t.for ?? "", everybody);
+  return fits.length === 1 ? fits[0] : undefined;
+}
+
+/** The task as it goes to the Board: for this person, or for nobody. The name it had stays in words only where nobody was chosen instead. */
+export function givenTo(t: HandoffTask, who: Person | undefined, chosen: boolean): HandoffTask {
+  const { for: name, forId: _, ...rest } = t;
+  return { ...rest, taken: null, ...(who ? { for: who.name, forId: who.id } : name && !chosen ? { for: name } : {}) };
 }
 
 /** What to call each on a list, so that two of one name are told apart. */

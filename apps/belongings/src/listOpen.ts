@@ -2,6 +2,7 @@
 // this window; the photos are read from this app's own storage and go nowhere but into the file the person saves.
 import type { BroughtFile } from "@mini/bring";
 import { decodeText, FileRefusal, fileTitle, readBytes, uniqueNames } from "@mini/bring/text";
+import { readTableText, tableText } from "@mini/bring/sheet";
 import { isZip, openZip, type ZipEntry } from "@mini/bring/unzip";
 import { type ZipItem, zipFile } from "@mini/bring/zip";
 import { jpegOf, type Picture, readPictures } from "./image";
@@ -18,10 +19,11 @@ export async function openListFile({ file }: BroughtFile): Promise<OpenedList> {
   const bytes = await readBytes(file, ZIP_BYTES);
   if (!isZip(bytes)) {
     if (bytes.length > LIST_BYTES) throw new FileRefusal("This list is larger than 5 MB. Split it, or leave out columns you do not need.", "too-big");
-    return { text: decodeText(bytes), photos: new Map() };
+    return { text: await tableText(bytes), photos: new Map() };
   }
   const { entries } = openZip(bytes, { each: 20 * 1024 * 1024, total: ZIP_BYTES });
-  if (entries.some((e) => e.path === "xl/workbook.xml") || /\.(?:xlsx|numbers|ods)$/i.test(file.name)) throw new FileRefusal("This is a spreadsheet file. Open it in your spreadsheet, save it as CSV, then import that file.", "not-text");
+  if (entries.some((e) => e.path === "xl/workbook.xml")) return { text: await readTableText(file, LIST_BYTES), photos: new Map() };
+  if (/\.(?:xlsx|numbers|ods)$/i.test(file.name)) throw new FileRefusal("This is a spreadsheet file. Open it in your spreadsheet, save it as CSV, then import that file.", "not-text");
   const list = entries.filter((e) => /\.(?:csv|tsv)$/i.test(e.name)).sort((a, b) => a.path.split("/").length - b.path.split("/").length)[0];
   if (!list) throw new FileRefusal("There is no list in this ZIP file. It needs a CSV file with one thing in each row.", "not-text");
   const text = await list.bytes();

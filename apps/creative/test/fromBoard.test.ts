@@ -1,10 +1,11 @@
 // The board comes back (Trail, Labs; src/fromBoard.ts). What changed on the board a session was put on, worked out by words
 // against the session's own cards: stickies added in its frames, and cards moved from one frame to another. Brought in as one
 // step that can be taken back. What this device remembers is the card words it has seen (hashed) and what was set aside.
+import { CARD_ID } from "../src/landing";
 import { describe, expect, it } from "vitest";
 import type { WorkBoardNote } from "@mini/sdk";
 import {
-  BOARD_BACK_LIMITS, boardBackPlan, boardBackWords, bringInOps, keepBoardBack, moveKey, readBoardBack, seenKey, sessionCardsOf, wordsKey,
+  BOARD_BACK_LIMITS, boardBackPlan, boardBackWords, bringInOps, keepBoardBack, moveKey, readBoardBack, seenKey, sessionCardsOf, takeBackOps, wordsKey,
 } from "../src/fromBoard";
 import type { Card, Item } from "../src/model";
 
@@ -79,10 +80,23 @@ describe("bringing it in, as one step", () => {
     const out = bringInOps(plan, new Set(["n1", moveKey("n2", "shortlist")]), (id) => room.get(id), ME, 100, newId);
     expect(out.ops).toEqual([
       { op: "set", id: "new1", value: { t: "card", text: "Ask the shop", lane: "ideas", by: ME, at: 100 } },
-      { op: "set", id: "c2", value: card("Pricing page", "shortlist", { label: "idea" }) },
+      { op: "set", id: "c2", value: card("Pricing page", "shortlist", { label: "idea" }), base: card("Pricing page", "ideas", { label: "idea" }) },
     ]);
-    expect(out.back).toEqual([{ op: "del", id: "new1" }, { op: "set", id: "c2", value: card("Pricing page", "ideas", { label: "idea" }) }]);
-    expect([out.added, out.moved]).toEqual([["new1"], ["c2"]]);
+    expect([out.added.map((c) => c.id), out.moved.map((m) => m.card)]).toEqual([["new1"], ["c2"]]);
+    const after = new Map(room);
+    for (const op of out.ops) if (op.op === "set") after.set(op.id, op.value);
+    const now = { entries: () => [...after].map(([id, value]) => ({ id, value })), get: (id: string) => { const value = after.get(id); return value && { id, value }; } } as unknown as Parameters<typeof takeBackOps>[0];
+    expect(takeBackOps(now, out, ME.id)).toEqual({ ops: [{ op: "del", id: "new1" }, { op: "set", id: "c2", value: card("Pricing page", "ideas", { label: "idea" }), base: card("Pricing page", "shortlist", { label: "idea" }) }], kept: 0 });
+  });
+
+  it("two people who bring in the same sticky at the same moment make one card, and it stays when one of them takes it back", () => {
+    const amy = { id: "amy", name: "Amy" }, both = new Map(room);
+    const mine = bringInOps(plan, new Set(["n1"]), (id) => both.get(id), ME, 100), hers = bringInOps(plan, new Set(["n1"]), (id) => both.get(id), amy, 101);
+    for (const op of [...mine.ops, ...hers.ops]) if (op.op === "set") both.set(op.id, op.value);
+    expect([...both.values()].filter((v) => v.t === "card" && v.text === "Ask the shop")).toHaveLength(1);
+    expect(mine.added[0]?.id).toMatch(CARD_ID); // a link can lead to it
+    const now = { entries: () => [...both].map(([id, value]) => ({ id, value })), get: (id: string) => { const value = both.get(id); return value && { id, value }; } } as unknown as Parameters<typeof takeBackOps>[0];
+    expect(takeBackOps(now, mine, ME.id)).toEqual({ ops: [], kept: 1 });
   });
 
   it("a card someone moved or deleted here meanwhile is left as it is", () => {

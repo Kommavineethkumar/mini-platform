@@ -1,0 +1,56 @@
+/* Watch this page (WatchDialog.tsx) and the list of watched pages (WatchedPages.tsx). Tokens only. */
+.wd-form { display: flex; flex-direction: column; gap: var(--sp-35); }
+.wd-form p { margin: 0; }
+.wd-chips { margin-top: var(--sp-2); }
+.wd-chips .mini-chip-t { white-space: normal; text-align: start; }
+/* What is so now: one quiet block that keeps its place while the words change. */
+.wd-now { display: flex; align-items: flex-start; gap: var(--sp-2); padding: var(--sp-25) var(--sp-3); border-radius: var(--c-card-r, var(--r-md)); background: var(--fill); font-size: var(--fs-sm); }
+.wd-now > :first-child { flex: none; margin-top: var(--sp-05); color: var(--muted); }
+.wd-now > div { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-15); }
+.wd-now > div > .wd-chips { margin-top: var(--sp-05); }
+.wd-now[data-tone="warn"] > :first-child { color: var(--warn-ink); }
+.wd-q { display: block; color: var(--ink2); overflow-wrap: anywhere; }
+.wd-now .wd-q { margin-top: var(--sp-05); }
+.wd-busy { display: flex; align-items: center; gap: var(--sp-15); color: var(--muted); }
+.wd-err { color: var(--danger-ink); }
+.wd-pace { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: var(--sp-2) var(--sp-3); }
+.wd-pace > div { min-width: 0; }
+.wd-more { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--sp-3); }
+.wd-more > * { flex: 1 1 140px; min-width: 0; }
+.wd-more > .wd-when { flex-basis: 100%; }
+.wd-when p { margin-top: var(--sp-15); font-size: var(--fs-sm); }
+.wd-checks { list-style-type: ""; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-15); font-size: var(--fs-sm); }
+.wd-checks li { display: grid; grid-template-columns: 11em minmax(0, 1fr); gap: var(--sp-2); }
+
+.wp-head { display: flex; align-items: center; gap: var(--sp-1); }
+.wp-groups { display: flex; flex-direction: column; gap: var(--sp-4); }
+.wp-visited { padding-inline: var(--sp-2); }
+.wp-groups .sec-title { margin: 0; padding-inline: var(--sp-2); }
+.wp-groups .wp-visited .sec-title { padding-inline: 0; }
+.hist-row.wp-row { min-height: 64px; }
+.wp-row > [aria-hidden] { align-self: flex-start; margin-top: var(--sp-25); }
+.wp-line { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+.wp-line[data-tone="news"] { color: var(--ink); }
+.wp-line[data-tone="note"] { white-space: normal; }
+.wp-line[data-tone="warn"] { color: var(--warn-ink); white-space: normal; }
+@container read-later (max-width: 520px) {
+  .hist-row.wp-row .lnk { display: flex; }
+  .wp-row .lnk .ho, .wp-line { white-space: normal; }
+}
+@media (max-width: 420px) { .wd-checks li { grid-template-columns: minmax(0, 1fr); gap: 0; } }
+@media (forced-colors: active) { .wd-now { border: 1px solid CanvasText; } }
+/* A table that is kept up to date (WatchTable.tsx). */
+.wt-acts { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-15); flex: none; }
+.wt-held .wt-acts { margin-top: var(--sp-2); }
+.wt-held p { margin: 0; overflow-wrap: anywhere; }
+
+/* Watch with your sign-in (SignedWatch.tsx): what is allowed stands in one block, in sight. */
+.wd-form .wd-hint { margin-top: var(--sp-2); font-size: var(--fs-sm); color: var(--muted); }
+.wd-hint[data-tone="warn"] { color: var(--warn-ink); }
+.wd-refresh p { margin: var(--sp-05) 0 0; padding-inline-start: var(--sp-6); font-size: var(--fs-sm); }
+.wd-allow { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-3); border-radius: var(--c-card-r, var(--r-md)); background: var(--fill); font-size: var(--fs-sm); }
+.wd-allow h3 { margin: 0; font-weight: var(--fw-semibold); overflow-wrap: anywhere; }
+.wd-allow ul { list-style-type: ""; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-15); }
+.wd-allow li { display: flex; align-items: flex-start; gap: var(--sp-2); }
+.wd-allow li > :first-child { flex: none; margin-top: var(--sp-05); color: var(--muted); }
+@media (forced-colors: active) { .wd-allow { border: 1px solid CanvasText; } }

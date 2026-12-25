@@ -131,3 +131,60 @@ it("More has the way back only for an app that has one, and stays within ten row
   expect(moreRows({ ...scope, from: "table" }).find((r) => r.to === "origin")?.label).toBe("Open the table it came from");
   expect(moreRows({ ...scope, from: "table" }).length).toBeLessThanOrEqual(10);
 });
+
+// ------------------------------------------------------------------ a table comes with its rows
+
+const table: AppSeedInput = {
+  kind: "note", title: "Suppliers", back: { view: "main", params: { noteId: "n1" } },
+  table: { columns: [{ name: "Company" }, { name: "Paid" }, { name: "Since" }], rows: Array.from({ length: 12 }, (_, i) => [`Zebra ${i}`, i % 2 ? "[x]" : "[ ]", `2026-01-${10 + i}`]), count: 12 },
+};
+const noModel = { complete, catalog: async () => ({ access: "none" as const }) } as unknown as HostModel;
+const until = async (what: string, ok: () => unknown) => { for (let i = 0; i < 200; i++) { if (ok()) return; await settle(); } throw new Error(`timed out: ${what}`); };
+
+it("a table opens on the card of a spreadsheet, and becomes an app with its rows and no model", { timeout: 30_000 }, async () => {
+  const kv = new Map<string, unknown>();
+  const f = fake({ model: noModel, rows: { kv: { get: async (k) => kv.get(k), set: async (k, v) => { kv.set(k, v); }, delete: async (k) => kv.delete(k), list: async (p = "") => [...kv.keys()].filter((k) => k.startsWith(p)) }, call: async () => null } });
+  await f.start();
+  await f.send(makeAppRequest(table).data);
+  await until("the card", () => button("Make the app"));
+  expect(root.querySelector("h1")?.textContent).toBe("Your table as an app");
+  expect(root.querySelector(".bd-sheet")?.textContent).toContain("Notes · 12 rows");
+  expect([...root.querySelectorAll<HTMLSelectElement>(".bd-sheet-cols select")].map((s) => s.value)).toEqual(["text", "yesno", "date"]);
+  // One way on: no box, no words, no other card.
+  expect(root.querySelector<HTMLElement>(".bd-start-box")?.hidden).toBe(true);
+  expect([root.querySelector(".bd-seed"), root.querySelector(".bd-start-ideas"), button("Describe it in words instead")]).toEqual([null, null, undefined]);
+  await press("Make the app");
+  await until("the app", () => /Version 1/.test(root.querySelector("header")?.textContent ?? ""));
+  expect(complete).not.toHaveBeenCalled();
+  expect([...kv.values()].map((v) => JSON.stringify(v)).join()).toContain("Zebra 11");
+  expect(JSON.stringify(f.kept.v)).not.toContain("Zebra");
+  expect(f.kept.v).toMatchObject({ origins: [{ kind: "note", title: "Suppliers", app: "dev.mini.notes", back: { view: "main", params: { noteId: "n1" } } }] });
+  await press("More"); await press("About this app");
+  expect(document.body.textContent).toContain("Made from your note “Suppliers” in Notes");
+});
+
+it("with a model, it can still be said in words, and then goes as it did", async () => {
+  const f = fake();
+  await f.start();
+  await f.send(makeAppRequest(table).data);
+  await until("the card", () => button("Describe it in words instead"));
+  await press("Describe it in words instead");
+  expect(root.querySelector(".bd-sheet")).toBeNull();
+  expect(root.querySelector(".bd-seed")?.textContent).toContain("From Notes · 12 rows, 3 columns");
+  expect(root.querySelector<HTMLElement>(".bd-start-box")?.hidden).toBe(false);
+  expect(box()?.value).toContain("Suppliers");
+  await press("Make it");
+  for (let i = 0; i < 20 && !asked.length; i++) await settle();
+  expect(asked[0]).toContain("Zebra 4");
+  expect(asked[0]).not.toContain("Zebra 5");
+});
+
+it("closing the card leaves Start as it was, with an empty box", async () => {
+  const f = fake();
+  await f.start();
+  await f.send(makeAppRequest(table).data);
+  await until("the card", () => button("Make the app"));
+  await press("Close");
+  expect([root.querySelector(".bd-sheet"), root.querySelector(".bd-seed"), box()?.value]).toEqual([null, null, ""]);
+  expect(root.querySelector(".bd-start-ideas")).toBeTruthy();
+});

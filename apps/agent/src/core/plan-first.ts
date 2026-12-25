@@ -28,7 +28,7 @@ export function planFirstFor(o: { chat?: boolean; setting: boolean; mode: Mode; 
 
 /** What the run is told from its first step. The same words all run, so the provider's cache keeps them. */
 export const PLAN_FIRST_PROMPT = [
-  "Small requests: just do them. Before a big job, show the person a plan and change nothing until they start it. A job is big when it takes four or more separate changes, reaches across several apps or files, or is hard to put back.",
+  "Small requests: just do them. Before a big job, show the person a plan and change nothing until they start it. A job is big when it takes four or more separate changes, reaches across several apps or files, or is hard to put back. Changes you know already and that fit one change_together list need no plan: the person sees the list.",
   "For a big job: read what you need first, then call submit_plan once. Write it for someone who is not technical: a short title, 2 to 7 steps in plain words that say what they will get, and only the risks they should know before they say yes. Do not describe a plan in your reply and wait; submit it.",
 ].join("\n");
 

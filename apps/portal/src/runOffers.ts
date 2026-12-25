@@ -3,7 +3,7 @@
 import type { HandoffInbox, RunHandoff } from "./runHandoffs";
 import { bare } from "./util";
 
-/** An answer older than this is history: it stays in Requests, Run handoffs. */
+/** An answer older than this is history: it stays in Requests, Handed-over work. */
 export const ANSWER_MS = 14 * 86_400_000;
 /** Seen answers remembered; older ones are past `ANSWER_MS` long before this many. */
 export const SEEN_CAP = 200;

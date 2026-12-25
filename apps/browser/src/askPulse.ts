@@ -13,5 +13,6 @@ export const askingLines = computed<Record<string, string>>(() => {
   const next = askWhereOn.value ? askingByTab(prompts.value, tabs.value.tabs) : {};
   const a = Object.keys(next), b = Object.keys(last);
   if (a.length === b.length && a.every((k) => last[k] === next[k])) return last;
-  return (last = next);
+  last = next;
+  return last;
 });

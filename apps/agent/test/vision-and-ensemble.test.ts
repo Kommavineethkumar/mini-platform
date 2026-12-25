@@ -34,10 +34,10 @@ class Ensemble extends FakePlatform {
     if (req.messages.length === 1) {
       if (++this.arrived === 4) this.release();
       await this.barrier;
-      yield tool(team + member, "forum__exchange__v1", { text: team + ":" + member });
+      yield tool(team + member, "forum__exchange__v1", { text: `${team}:${member}` });
       yield done("tool_use");
     } else {
-      yield text(this.answers[team + ":" + member] ?? "Answer " + team + ":" + member);
+      yield text(this.answers[`${team}:${member}`] ?? `Answer ${team}:${member}`);
       yield done();
     }
   }
@@ -102,7 +102,7 @@ describe("multimodal vision", () => {
     const direct = new FakePlatform({
       actions: [action("browser.screenshot.v1")],
       script: [[tool("snap", "browser__screenshot__v1", {}), done("tool_use")], [text("This is the screenshot."), done()]],
-      invoke: async () => ({ status: "ok", output: "data:image/jpg;base64," + payload }),
+      invoke: async () => ({ status: "ok", output: `data:image/jpg;base64,${payload}` }),
     });
     await runTurn(direct, { text: "Inspect the screenshot", options: opts() });
     const directResult = blocks(direct.requests[1].messages.at(-1)!).find((block) => block.type === "tool_result");
@@ -215,7 +215,7 @@ describe("live ensemble", () => {
     const winner = '{"ok":true,"count":2}';
     verified.answers = { "0:0": winner, "0:1": '{"ok":true,"count":10}', "1:0": '{"ok":false}', "1:1": '{"ok":true,"count":3}' };
     const spec = JSON.stringify({ task: "Return JSON", mustInclude: ['"ok":true'] });
-    const exact = await runTurn(verified, { text: "team: verify: " + spec, options: opts() });
+    const exact = await runTurn(verified, { text: `team: verify: ${spec}`, options: opts() });
     expect(exact.text).toBe(winner);
     expect(JSON.parse(exact.text)).toEqual({ ok: true, count: 2 });
     expect(verified.synthesisRequests).toHaveLength(0);

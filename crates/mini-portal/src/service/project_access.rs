@@ -207,7 +207,7 @@ fn reasons(r: &Roles, ws: &Workspace) -> Vec<Value> {
     }
     if let Some(role) = r.org.filter(|o| o.is_admin()) {
         out.push(json!({"kind": "org", "role": role,
-            "text": format!("is an organization {role}, which opens every project in the organization")}));
+            "text": format!("is an organisation {role}, which opens every project in the organisation")}));
     }
     if let Some(role) = r.workspace.filter(|_| counted) {
         out.push(json!({"kind": "workspace", "role": role, "scopeId": ws.id, "scopeName": ws.name,
@@ -274,7 +274,7 @@ pub fn access(tx: &mut Tx<'_>, caller: &User, project_id: &str) -> MiniResult<Va
         "project": {"id": s.project.id, "name": s.project.name, "workspaceId": s.workspace.id, "workspaceName": s.workspace.name},
         "surfaces": surfaces_meta(),
         "people": people,
-        "operatorNote": "Portal operators can open every project, as organization owners do. They are listed only when they hold a role in this organization.",
+        "operatorNote": "Portal operators can open every project, as organisation owners do. They are listed only when they hold a role in this organisation.",
         "fingerprint": view_fingerprint(tx, &s)?,
     }))
 }
@@ -408,7 +408,7 @@ fn withdrawal() -> Value {
             {"key": "downloads", "text": "Files and copies they already saved or exported, such as Canvas or Notes files, audit CSVs and snapshot text they opened, stay on their devices."},
             {"key": "browserPackets", "text": "Research packets and pages kept in their own Browser profile stay there. Only the copy shared to the Portal closes."},
             {"key": "agentRuns", "text": "Work their Agents already ran keeps its local run logs and files on their devices. Reports already posted stay on the task."},
-            {"key": "webhooks", "text": "Audit events the organization's webhooks already delivered stay with those receivers."},
+            {"key": "webhooks", "text": "Audit events the organisation's webhooks already delivered stay with those receivers."},
             {"key": "federation", "text": "Messages already relayed to a partner Portal stay there."},
         ],
     })
@@ -458,12 +458,12 @@ fn workspace_json(tx: &mut Tx<'_>, s: &Scope, person: &User, others: &[Other]) -
 }
 
 const WORKSPACE_ADMIN_ONLY: &str =
-    "Removing someone from the workspace takes a workspace admin or an organization admin. You can preview it but not apply it.";
+    "Removing someone from the workspace takes a workspace admin or an organisation admin. You can preview it but not apply it.";
 
 fn plan(tx: &mut Tx<'_>, caller: &User, project_id: &str, change: &Change) -> MiniResult<Plan> {
     let scope = Scope::open(tx, caller, project_id)?;
     // One answer for "no such user" and "a user of another organization", so user ids cannot be probed from here.
-    let outside = || MiniError::not_found("That person is not in this organization.");
+    let outside = || MiniError::not_found("That person is not in this organisation.");
     if tx.org_member(scope.org_id(), change.user_id())?.is_none() {
         return Err(outside());
     }
@@ -579,10 +579,10 @@ fn make(tx: &mut Tx<'_>, caller: &User, s: &Scope, change: &Change) -> MiniResul
     };
     match change {
         Change::SetProjectRole { user_id, role } => {
-            orgs::add_scope_member(tx, caller, scope, id, MemberIn { user_id: user_id.clone(), role: role.clone() })?;
+            orgs::add_scope_member(tx, caller, scope, id, MemberIn { user_id: user_id.clone(), role: role.clone(), from: None })?;
         }
         _ => {
-            orgs::remove_scope_member(tx, caller, scope, id, change.user_id())?;
+            orgs::remove_scope_member(tx, caller, scope, id, change.user_id(), None)?;
         }
     }
     Ok(())

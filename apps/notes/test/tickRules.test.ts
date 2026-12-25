@@ -1,6 +1,6 @@
 // Ticking and making to-dos where a note is written: what a press on a box and Mod+Enter do to the text and the caret.
 import { describe, expect, it } from "vitest";
-import { checklistOf, tickAt, tickLines, type Ticked } from "../src/insert/tickRules";
+import { boxTyped, checklistOf, tickAt, tickLines, type Ticked } from "../src/insert/tickRules";
 
 /** The text after a change, with "|" at the caret, or "<" and ">" around what is chosen. */
 const after = (text: string, t: Ticked | null): string => {
@@ -60,4 +60,19 @@ describe("Mod+Enter", () => {
 it("makes a checklist of every line under the title, only for a plain list", () => {
   expect(checklistOf("Shop\nmilk\n- tea\n\n## Later\n1. rice")).toEqual({ text: "Shop\n- [ ] milk\n- [ ] tea\n\n## Later\n1. [ ] rice", made: 3 });
   for (const text of ["Shop", "Shop\nmilk", "Meeting\nWe keep the plan.\nSee you\n- [ ] Ask Sam", `Journal\n${"words ".repeat(40)}\nmore`]) expect(checklistOf(text)).toBeNull();
+});
+
+describe("a box typed at the start of a line", () => {
+  /** What a space at "|" makes of the text, with the caret after it. */
+  const space = (marked: string): string | null => {
+    const pos = marked.indexOf("|"), text = marked.replace("|", ""), made = boxTyped(text, pos)?.edit;
+    if (!made) return null;
+    const now = text.slice(0, made.from) + made.insert + text.slice(made.to);
+    return `${now.slice(0, made.selFrom)}|${now.slice(made.selTo)}`;
+  };
+  it.each([
+    ["Shop\n[]|", "Shop\n- [ ] |"], ["Shop\n[ ]|", "Shop\n- [ ] |"], ["Shop\n[x]|", "Shop\n- [x] |"], ["Shop\n- []|", "Shop\n- [ ] |"], ["Shop\n-[]|", "Shop\n- [ ] |"], ["Shop\n1. []|", "Shop\n1. [ ] |"],
+    ["Shop\n  []|", "Shop\n  - [ ] |"], ["Shop\n[]|milk\ntea", "Shop\n- [ ] |milk\ntea"], ["Shop\n[]| milk", "Shop\n- [ ] |milk"], ["[]|", "- [ ] |"],
+  ])("%j becomes %j", (was, now) => expect(space(was)).toBe(now));
+  it.each(["Shop\n- [ ]|", "Shop\nlist = []|", "Shop\n[a]|", "Shop\n[|]", "Shop\n```\n[]|\n```", "Shop\n|"])("%j takes the space as it is", (was) => expect(space(was)).toBeNull());
 });

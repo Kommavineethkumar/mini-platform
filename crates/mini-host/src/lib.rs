@@ -22,6 +22,7 @@ pub mod app_update_install; // "Install and restart": the held download checked 
 pub mod app_update_stage; // a newer Mini fetched, checked against the release key and held ready
 pub mod app_update_swap; // the swap on disk: install kinds, safe unpacking, the kept old copy, roll back
 pub mod apps;
+pub mod app_limits; // which apps agents may use, only read, or not use: the person's choice, before every rule
 mod app_words; // an app by name in the sentences a person reads, never by its id
 mod assets;
 pub mod bundled;
@@ -41,11 +42,13 @@ pub mod caps;
 pub mod events_allowlist; // AK11: the host events third-party code may listen to
 pub mod delivery; // P3d: native notification delivery
 pub mod dispatch;
+mod damage; // part of the database is damaged on the disk: the copy that was kept, and the notice
 mod dataapi;
 pub mod engines;
 pub mod env;
 pub mod environments;
 pub mod error;
+mod give_back; // memory Mini has freed goes back to the system (Linux)
 mod grants; // per-app file grants: an app's files reach only its own frame
 pub mod hygiene;
 mod packet_presence;
@@ -58,6 +61,11 @@ pub mod listing;
 pub mod logfile;
 mod logs_api;
 pub mod mcp_client;
+mod mcp_oauth;
+mod mcp_setup;
+mod mcp_sign_in;
+mod mcp_tools;
+mod mcp_wire;
 pub mod metrics;
 pub mod net_ask; // `net.fetch`: own-network addresses and saved keys, asked about one by one
 pub mod own_apps; // Labs "Fledge": a Mini app opened as an app of its own, with its own launcher (docs/design/fledge.md)
@@ -81,6 +89,7 @@ pub mod local_portal;
 pub mod orgdata;
 pub mod personscope;
 pub mod policy;
+mod power;
 pub mod portal;
 mod people_here;
 pub mod portal_reads; // a short, opt-in memory of `portal.api` GET answers (CHANGE_REQUESTS portal-kept-PK1)
@@ -88,6 +97,7 @@ pub mod portal_gateway; // the org model gateway summary cached per org, lent to
 pub mod live_entries; // CONTRACT § 3.11: the live entries that are up, for a shell that starts or comes back
 pub mod proactive; // AK18: proactive top-bar activities, the trigger engine
 pub mod launcher; // the core setting `launcher` and the capability `shell.launcher`: aliases, pins, own commands
+pub mod everyday; // the capability `shell.settings`: the everyday settings an agent may change for the person
 pub mod quicklinks; // the core setting `palette.quicklinks`: the palette's own links, checked on write
 pub mod protect;
 pub mod receipts;
@@ -106,6 +116,7 @@ pub mod card; // Trust: the approval card the host builds for a request (TRUST-S
 pub mod sidebar;
 pub mod skills;
 pub mod state;
+mod starter; // the folder Mini makes for a workspace that has none, with two short notes in it
 pub mod terminals_quit; // the quit prompt's host half: keep the running terminals or end them
 pub mod surfaces; // AK7: the person's surface picker, status data, surface tokens
 pub mod guest; // Trust: guests, external agents over MCP (TRUST-HOST.md Part 5)
@@ -116,6 +127,7 @@ pub mod stain_stats; // Trust: Labs "Stain" health check, counts and vouch speed
 pub mod leash; // Trust: earned leash, proposals on top of the ledger (TRUST-SPEC.md 6.12)
 pub mod trust_model; // Trust: kind, risk and how long a yes lasts
 pub mod sysread; // AK7b: `system.read`
+pub mod together; // one yes for a list of changes in several apps (CONTRACT § 4.3)
 pub mod ask_every; // `asks: "every-time"`: an action the person allows run by run (CONTRACT § 4.2)
 pub mod desktop_gate; // Labs "Hands on the desk": `host.desktop`, what is decided before the provider is called
 pub mod updates;
@@ -159,6 +171,8 @@ pub const DEFAULT_PORT: u16 = 7410;
 pub struct HostBuilder {
     pub profile_dir: PathBuf,
     pub port: u16,
+    /// Nobody chose the port: come back on the one this profile first had, `<profile>/port` (default true).
+    pub keep_port: bool,
     pub dev: bool,
     pub role: String,
     pub capabilities: Vec<Arc<dyn Capability>>,
@@ -208,6 +222,7 @@ impl HostBuilder {
         Self {
             profile_dir: profile_dir.into(),
             port: DEFAULT_PORT,
+            keep_port: true,
             dev: false,
             role: "server".into(),
             capabilities: Vec::new(),
@@ -235,8 +250,10 @@ impl HostBuilder {
         self.personal_portal = yes;
         self
     }
+    /// A port the caller chose. Without this call the profile keeps the port it first had.
     pub fn port(mut self, port: u16) -> Self {
         self.port = port;
+        self.keep_port = false;
         self
     }
     pub fn dev(mut self, dev: bool) -> Self {
@@ -306,7 +323,7 @@ impl HostBuilder {
         std::fs::create_dir_all(&self.profile_dir)?;
         restrict_dir(&self.profile_dir);
         let profile_lock = ProfileLock::acquire(&self.profile_dir)?;
-        let store = Arc::new(Store::open_protected(&self.profile_dir.join("mini.db")).map_err(|e| anyhow::anyhow!(e.message))?);
+        let store = Arc::new(Store::open_protected(&self.profile_dir.join("mini.db")).map_err(NotStarted)?);
         let keystore = self.os_keystore.take().unwrap_or_else(|| protect::keystore_from_env(&self.profile_dir.join("keys")));
         let keystore: Arc<dyn mini_seal::OsKeyStore> = Arc::from(keystore);
         // The desktop's remote environments: records only until one is opened (no port, no dial, no keystore read).
@@ -325,8 +342,9 @@ impl HostBuilder {
         #[cfg(feature = "caps")]
         {
             // The vault follows the keyring: locked when it is, opened (and a version 1 vault migrated) when it opens.
-            vaultkeys::register(&protection, &self.profile_dir);
+            vaultkeys::register(&protection, &store, &self.profile_dir);
             if self.vault.is_none() {
+                caps_adapters::finish_restore(&store, &self.profile_dir);
                 self.vault = caps_adapters::open_vault(&self.profile_dir);
             }
             if self.pty.is_none() {
@@ -335,9 +353,9 @@ impl HostBuilder {
         }
         // Shell, CLI and app tokens are valid for one host run.
         for k in [TokenKind::Shell, TokenKind::Cli, TokenKind::App, TokenKind::AgentRun] {
-            store.tokens_delete_kind(k).map_err(|e| anyhow::anyhow!(e.message))?;
+            store.tokens_delete_kind(k).map_err(NotStarted)?;
         }
-        store.tokens_delete_expired().map_err(|e| anyhow::anyhow!(e.message))?;
+        store.tokens_delete_expired().map_err(NotStarted)?;
         let (events, _) = broadcast::channel(1024);
         // Each page has at most `FRAME_WINDOW` frames unacknowledged, so a few pages' worth is plenty; a small ring also
         // bounds the pictures a slow socket keeps alive.
@@ -379,7 +397,7 @@ impl HostBuilder {
                     created_at: mini_contract::now_ms(),
                     expires_at: None,
                 })
-                .map_err(|e| anyhow::anyhow!(e.message))?;
+                .map_err(NotStarted)?;
             Ok(t)
         };
         let shell_token = session_token(TokenKind::Shell, "msh")?;
@@ -417,6 +435,7 @@ impl HostBuilder {
             reviews: Mutex::new(HashMap::new()),
             ended_tasks: Mutex::new(Default::default()),
             moving: Default::default(),
+            together: Default::default(),
             app_sessions: Mutex::new(Default::default()),
             net_asks: Default::default(),
             task_owners: Mutex::new(Default::default()),
@@ -431,6 +450,7 @@ impl HostBuilder {
             portal_reads: Mutex::new(Default::default()),
             people_here: Mutex::new(Default::default()),
             cross_reads: Mutex::new(Default::default()),
+            idle_rounds: Mutex::new(Default::default()),
             mcp: mcp_client::McpHub::new(&self.profile_dir),
             background: background::Shared::default(),
             links: links::Inbox::default(),
@@ -445,7 +465,7 @@ impl HostBuilder {
             token_changed: tokio::sync::Notify::new(),
             caches: Default::default(),
         });
-        state.current_context().map_err(|e| anyhow::anyhow!(e.message))?;
+        state.current_context().map_err(NotStarted)?;
         // A harness line appeared, was struck or ended with its agent: the ledger changed (TRUST-HOST.md Part 3).
         let me = Arc::downgrade(&state);
         state.acp_sessions.harness().on_change(move |line| {
@@ -490,9 +510,21 @@ impl HostBuilder {
         if let Some(environments) = &environments {
             environments.attach(state.clone());
         }
-        Ok(Host { state, profile_lock, port: self.port, extra: self.extra_routes, routes_with: self.routes_with.take(), write_runtime: self.write_runtime_file, services, engines, environments })
+        Ok(Host { state, profile_lock, port: self.port, keep_port: self.keep_port, extra: self.extra_routes, routes_with: self.routes_with.take(), write_runtime: self.write_runtime_file, services, engines, environments })
     }
 }
+
+/// The profile's data could not be opened: what the store said, with its `reason`, for the desktop to put in plain words.
+#[derive(Debug)]
+pub struct NotStarted(pub mini_contract::MiniError);
+
+impl std::fmt::Display for NotStarted {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0.message)
+    }
+}
+
+impl std::error::Error for NotStarted {}
 
 struct ProfileLock(std::fs::File);
 
@@ -522,6 +554,7 @@ pub struct Host {
     environments: Option<Arc<environments::Manager>>,
     profile_lock: ProfileLock,
     port: u16,
+    keep_port: bool,
     extra: Option<axum::Router>,
     routes_with: Option<RoutesWith>,
     write_runtime: bool,
@@ -543,7 +576,7 @@ impl Host {
     pub async fn serve(self) -> anyhow::Result<RunningHost> {
         // Background, bounded, best-effort: a GUI launch sees the PATH and keys from the login shell.
         shell_env::start();
-        let listener = bind(self.port).await?;
+        let listener = if self.keep_port { bind_home(&self.state.profile, self.port).await? } else { bind(self.port).await? };
         let addr = listener.local_addr()?;
         let state = self.state;
         state.set_port(addr.port());
@@ -657,9 +690,8 @@ impl Host {
         housekeeping::spawn(state.clone(), stop_rx.clone());
         // The personal portal (local_portal.rs): started with the host when `personal_portal` is on, stopped with it.
         local_portal::spawn(state.clone(), stop_rx.clone());
-        // Data protection: seal legacy plaintext (once the recovery key is saved) and run the daily retention job. The first
-        // sweep is `spawn_migration`'s; the hourly check starts an hour later.
-        spawn_migration(state.clone());
+        // Data protection: the daily retention job. The first sweep is `spawn_migration`'s (below); the hourly check starts an
+        // hour later.
         {
             let s = state.clone();
             let mut stop = stop_rx.clone();
@@ -673,7 +705,12 @@ impl Host {
                     if s.protection.is_unlocked() && retention::due(&s, mini_contract::now_ms()) {
                         let s2 = s.clone();
                         // The other classes still ran; the failed ones are tried at the next daily sweep. Say why in the log.
-                        if let Ok(Err(e)) = tokio::task::spawn_blocking(move || retention::sweep(&s2, mini_contract::now_ms())).await {
+                        let sweep = move || {
+                            let swept = retention::sweep(&s2, mini_contract::now_ms());
+                            damage::look(&s2);
+                            swept
+                        };
+                        if let Ok(Err(e)) = tokio::task::spawn_blocking(sweep).await {
                             tracing::warn!(error = %e.message, "retention sweep failed");
                         }
                     }
@@ -701,6 +738,9 @@ impl Host {
         remote::spawn(state.clone(), stop_rx.clone());
         // Native notifications (P3d): follows host events, decides, hands the result to the desktop's sink.
         delivery.spawn(stop_rx.clone());
+        // After the notifications listen: both may have something to say (damage.rs).
+        damage::at_start(&state);
+        spawn_migration(state.clone());
         // Helpers die with their app (stop/disable/uninstall) and with the host.
         self.services.watch(state.clone(), stop_rx.clone());
         self.engines.watch(state.clone(), stop_rx.clone());
@@ -807,7 +847,7 @@ pub struct RunningHost {
     own_apps: Arc<own_apps::OwnApps>,
 }
 
-const REOPEN_SETTING: &str = "general.reopenWindowsAndTabs";
+pub(crate) const REOPEN_SETTING: &str = "general.reopenWindowsAndTabs";
 
 fn reopen_windows_and_tabs(state: &state::HostState) -> mini_contract::MiniResult<bool> {
     Ok(state.store.setting_get(REOPEN_SETTING)?.and_then(|v| v.as_bool()).unwrap_or(true))
@@ -964,6 +1004,27 @@ async fn bind(port: u16) -> anyhow::Result<tokio::net::TcpListener> {
     Err(anyhow::anyhow!("ports {port}–{} are all in use: {:?}", port.saturating_add(19), last))
 }
 
+/// The port this profile's window is at home on. The window keeps things on its own address (the apps left open, the text
+/// size, how the sidebar was left), so an address with another port starts as if Mini were new. The first port a profile
+/// got is remembered and tried first; when something else has it once, the next start is home again.
+async fn bind_home(profile: &std::path::Path, port: u16) -> anyhow::Result<tokio::net::TcpListener> {
+    let file = profile.join("port");
+    let home = std::fs::read_to_string(&file).ok().and_then(|s| s.trim().parse::<u16>().ok()).filter(|p| *p >= 1024);
+    if let Some(home) = home {
+        match tokio::net::TcpListener::bind(("127.0.0.1", home)).await {
+            Ok(l) => return Ok(l),
+            Err(e) => tracing::warn!(port = home, error = %e, "Mini's usual port is taken; starting on another one this time"),
+        }
+    }
+    let l = bind(port).await?;
+    if home.is_none() {
+        if let Err(e) = std::fs::write(&file, l.local_addr()?.port().to_string()) {
+            tracing::warn!(error = %e, "could not remember Mini's port");
+        }
+    }
+    Ok(l)
+}
+
 fn restrict_dir(p: &std::path::Path) {
     #[cfg(unix)]
     {
@@ -1097,18 +1158,26 @@ pub fn spawn_migration(s: S) {
     tokio::task::spawn_blocking(move || {
         let st = s.clone();
         let progress = move |v: &serde_json::Value| st.emit(mini_contract::Event::new("dataProtection.progress", v.clone()));
+        let mut look = false;
         match s.protection.migrate(&s.store, mini_seal::migrate::DEFAULT_BATCH, None, &progress) {
             Ok((done, report)) => {
                 if done {
                     s.emit(mini_contract::Event::new("dataProtection.progress", serde_json::json!({ "done": true, "report": report })));
                 }
             }
-            Err(e) => tracing::warn!(error = %e.message, "sealing existing data stopped; it resumes at the next start"),
+            Err(e) => {
+                tracing::warn!(error = %e.message, "sealing existing data stopped; it resumes at the next start");
+                look = true;
+            }
         }
         if retention::due(&s, mini_contract::now_ms()) {
+            look = true;
             if let Err(e) = retention::sweep(&s, mini_contract::now_ms()) {
                 tracing::warn!(error = %e.message, "retention sweep failed; the next daily sweep tries again");
             }
+        }
+        if look {
+            damage::look(&s);
         }
     });
 }

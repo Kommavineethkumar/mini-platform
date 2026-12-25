@@ -11,14 +11,17 @@ import { moveWidgetOnHome, takeWidgetOff } from "../state/homeWidgetsStore";
 import { appColor } from "../state/projects";
 import { recordWidgetUse } from "../state/usage";
 import { audienceFilter } from "../state/widgetAudience";
+import { isCovered } from "../state/widgetsCovered";
 import { runWidgetButton } from "../state/widgetButton";
 import { fixWidget, widgetLine } from "../state/widgetLine";
 import { titleWithChoice } from "../state/widgetOptions";
 import { appById, openWidgetTarget, readWidget, unwatchWidgets, watchWidgets, widgetStates, wireWidgets } from "../state/widgets";
 import { instanceKey, pausedByAppOff, type SidebarWidget } from "../state/widgetsModel";
+import { CopyWidgetText } from "./CopyWidgetText";
 import { menuAt } from "./HomeSection";
 import { Detail } from "./sidebar/Widgets";
 import { peekWords } from "./TopbarPeek";
+import { WidgetCovered } from "./WidgetCovered";
 import { RedactedView, WidgetView } from "./WidgetView";
 import "./homeProject.css";
 import "./homeWidgets.css";
@@ -47,16 +50,16 @@ function useOnScreen(list: readonly SidebarWidget[]) {
 
 function Card({ w, index, count, onMove }: { w: SidebarWidget; index: number; count: number; onMove: (dir: -1 | 1) => void }) {
   const app = appById.value.get(w.app), def = app?.manifest.widgets?.find((x) => x.id === w.widget);
-  const st = widgetStates.value[instanceKey(w.app, w.widget, w.input)];
+  const key = instanceKey(w.app, w.widget, w.input), covered = isCovered(key), st = widgetStates.value[key];
   const live = useCountdown(st?.data);
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const [detail, setDetail] = useState(false);
   const title = titleWithChoice(w, def?.title ?? "Widget"), name = app?.manifest.name ?? "its app";
-  const f = live && st?.status !== "off" ? audienceFilter(live, def?.privacy, "sidebar") : null;
+  const f = live && st?.status !== "off" ? audienceFilter(live, def?.privacy, "sidebar", key) : null;
   const full = f?.level === "full" ? f.data as unknown as WidgetData | undefined : undefined;
   const state = widgetLine(w, st);
   // What it shows is chosen where it was set, in the sidebar or the top bar: here the line only says so.
-  const line = state.line, fix = line?.action && line.action !== "choose" && line.actionLabel ? { label: line.actionLabel, onClick: () => fixWidget(w, state) } : undefined;
+  const line = covered ? null : state.line, fix = line?.action && line.action !== "choose" && line.actionLabel ? { label: line.actionLabel, onClick: () => fixWidget(w, state) } : undefined;
   const words = full && (full.kind === "list" || full.kind === "timeline") ? peekWords(full) : "";
   const says = pausedByAppOff(st) ? `${title} is paused while ${name} is off.`
     : f?.level === "hidden" ? "Hidden while Mini is locked or presenting."
@@ -85,7 +88,7 @@ function Card({ w, index, count, onMove }: { w: SidebarWidget; index: number; co
         <span class="hk-more" data-rest="hover"><IconButton icon="more" label={`More for ${title}`} title="More" haspopup="menu" expanded={!!menu} onClick={(e) => { const b = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMenu({ x: b.left, y: b.bottom }); }} /></span>
       </div>
       <div class="hkw-body" aria-live="off">
-        {says ? <div class="wv wv-empty">{f?.level === "glance" && f.glance?.icon && <Icon name={f.glance.icon} size={13} />} {says}</div>
+        {covered ? <WidgetCovered k={key} title={title} /> : says ? <div class="wv wv-empty">{f?.level === "glance" && f.glance?.icon && <Icon name={f.glance.icon} size={13} />} {says}</div>
           : f?.level === "redacted" && f.data ? <RedactedView data={f.data} limitedBy={f.limitedBy} rows={ROWS} />
           : full && <WidgetView data={full} size={homeSize(full, def?.sizes)} rows={ROWS} interactive={f?.interactive} app={w.app} onOpen={openWidgetTarget} onAction={(a) => runWidgetButton(w.app, a, () => void readWidget(w, true))} />}
         {line && <WidgetStateLine tone={line.tone === "info" ? "muted" : line.tone} text={line.text} action={fix} />}
@@ -93,6 +96,7 @@ function Card({ w, index, count, onMove }: { w: SidebarWidget; index: number; co
       {menu && (
         <Popover x={menu.x} y={menu.y} width={220} onClose={() => setMenu(null)} label={title}>
           <MenuItem icon="popout" onClick={pick(open)}>Open</MenuItem>
+          <CopyWidgetText w={w} title={title} onDone={() => setMenu(null)} />
           {count > 1 && <MenuSep />}
           {index > 0 && <MenuItem icon="left" shortcut={formatShortcut("Alt+ArrowLeft")} onClick={pick(() => onMove(-1))}>Move left</MenuItem>}
           {index < count - 1 && <MenuItem icon="right" shortcut={formatShortcut("Alt+ArrowRight")} onClick={pick(() => onMove(1))}>Move right</MenuItem>}
@@ -100,7 +104,7 @@ function Card({ w, index, count, onMove }: { w: SidebarWidget; index: number; co
           <MenuItem icon="x" onClick={pick(() => takeWidgetOff(w))}>Take off Home</MenuItem>
         </Popover>
       )}
-      {detail && <Detail w={w} title={title} onClose={() => setDetail(false)} />}
+      {detail && !covered && <Detail w={w} title={title} onClose={() => setDetail(false)} />}
     </li>
   );
 }

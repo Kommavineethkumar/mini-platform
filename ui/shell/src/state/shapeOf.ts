@@ -6,9 +6,9 @@ import { REPEATS, eventProblem, type ScheduleEvent } from "../../../../apps/sche
 import type { Step } from "./firstSteps";
 import { cleanName, dayFromKey, dayKey, repeatWords, type SetEvent, type SetRepeat, type SetStep, type SetTopic, type StarterSet } from "./starterSets";
 import type { Topic } from "./whoToAsk";
+import { oneLine } from "@mini/types/oneLine";
 
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
-const oneLine = (v: unknown, max: number): string => (typeof v === "string" ? [...v.replace(/[\s\p{Cc}\p{Cf}]+/gu, " ").trim()].slice(0, max).join("").trim() : "");
 
 /** What fits in a set. More is left out, and the dialog says how many. */
 export const SHAPE_MAX = { task: 40, note: 6, event: 12, column: 6, step: 10, topic: 30 } as const;

@@ -20,6 +20,11 @@ const app = (id: string, version: string) => ({ id, version, enabled: true, sour
 const offer = (appId: string, o: Partial<UpdateOffer> = {}): UpdateOffer => ({ appId, name: appId.toUpperCase(), from: "1.0.0", to: "1.1.0", added: [], policy: "click", locked: false, ...o });
 const entry = (id: string) => ({ packageId: id, name: id.toUpperCase(), version: "1.1.0", source: "portal:p", scopeKind: "user", availability: "available", installed: true, installedVersion: "1.0.0", updateAvailable: true, permissionsAdded: [], updatePolicy: { value: "click", source: "default", locked: false }, summary: "", manifest: { id, name: id, capabilities: [] } });
 const never = new Promise<never>(() => {});
+// Reads of the updates list that are still under way. A later read joins one that is, so each test ends its own.
+let reads: (() => void)[] = [];
+const unanswered = () => new Promise<never>((_, no) => { reads.push(() => no(new Error("offline"))); });
+/** Ends the reads under way, and the one that waited for them (state/updates.ts). */
+const endReads = async () => { do { for (const end of reads.splice(0)) end(); await flush(); } while (reads.length); };
 const flush = () => act(async () => { await new Promise((r) => setTimeout(r, 0)); });
 const icon = (id: string, at: ParentNode = document) => at.querySelector<HTMLButtonElement>(`.upd-btn[data-app="${id}"]`);
 const tip = () => document.querySelector<HTMLElement>(".upd-tip");
@@ -32,7 +37,8 @@ beforeEach(() => {
   updateOffers.value = { a: offer("a"), b: offer("b") };
   vi.spyOn(api, "apps").mockResolvedValue([]);
 });
-afterEach(() => {
+afterEach(async () => {
+  await endReads();
   act(() => { render(null, root); }); root.remove(); document.getElementById("mini-overlay-root")?.remove();
   vi.restoreAllMocks(); vi.unstubAllGlobals(); apps.value = []; updateOffers.value = {}; recentUpdates.value = {}; toasts.value = [];
 });
@@ -40,7 +46,7 @@ afterEach(() => {
 describe("the update icon after an update", () => {
   it("goes in every place at once, while the updates list is still being read", async () => {
     vi.spyOn(api, "updateApp").mockResolvedValue({ status: "updated", app: {} as never });
-    vi.spyOn(api, "updates").mockReturnValue(never);
+    vi.spyOn(api, "updates").mockImplementation(unanswered);
     act(() => { render(h("div", {}, h("aside", {}, h(UpdateButton, { appId: "a" }), h(UpdateButton, { appId: "b" })), h(Launcher, {})), root); });
     expect(root.querySelectorAll('.upd-btn[data-app="a"]').length).toBeGreaterThan(1);
     act(() => { must(icon("a", must(root.querySelector(".lc-panel")))).click(); });
@@ -61,7 +67,7 @@ describe("the update icon after an update", () => {
   it("goes in the Library: the card's button, the count, the line of updates and the Updates row", async () => {
     vi.spyOn(api, "catalogWithStatus").mockResolvedValueOnce({ entries: [entry("a"), entry("b")], uncheckedUpdates: [] } as never).mockReturnValue(never);
     vi.spyOn(api, "updateApp").mockResolvedValue({ status: "updated", app: {} as never });
-    vi.spyOn(api, "updates").mockReturnValue(never);
+    vi.spyOn(api, "updates").mockImplementation(unanswered);
     await act(async () => { render(h(LibraryPage, { params: { tab: "updates" }, navigate: vi.fn(), openApp: vi.fn(), toast: vi.fn() }), root); });
     await flush();
     expect(root.querySelectorAll("[data-update-row]").length).toBe(2);
@@ -85,7 +91,7 @@ describe("the update icon after an update", () => {
 
   it("stays after a try that failed, and says so", async () => {
     vi.spyOn(api, "updateApp").mockRejectedValue(new Error("It could not start."));
-    vi.spyOn(api, "updates").mockReturnValue(never);
+    vi.spyOn(api, "updates").mockImplementation(unanswered);
     act(() => { render(h(UpdateButton, { appId: "a" }), root); });
     act(() => { must(icon("a")).click(); });
     await flush();
@@ -93,7 +99,7 @@ describe("the update icon after an update", () => {
   });
 
   it("pressed from the keyboard, hands the focus to the app beside it, or takes it back after a failed try", async () => {
-    vi.spyOn(api, "updates").mockReturnValue(never);
+    vi.spyOn(api, "updates").mockImplementation(unanswered);
     const send = vi.spyOn(api, "updateApp").mockRejectedValueOnce(new Error("It could not start.")).mockResolvedValue({ status: "updated", app: {} as never });
     act(() => { render(h(Launcher, {}), root); });
     const press = async () => {
@@ -110,7 +116,7 @@ describe("the update icon after an update", () => {
   });
 
   it("closes the launcher when the update asks for more, so its review is not under the panel", async () => {
-    vi.spyOn(api, "updates").mockReturnValue(never);
+    vi.spyOn(api, "updates").mockImplementation(unanswered);
     vi.spyOn(api, "updateApp").mockResolvedValue({ status: "review", review: { reviewId: "r1", app: { id: "a", name: "A", version: "1.1.0" }, capabilities: [] } } as never);
     launcher.show();
     act(() => { render(h(Launcher, {}), root); });
@@ -122,7 +128,7 @@ describe("the update icon after an update", () => {
 
   it("comes back for the same version after the app went back to the one before, and for a newer version", async () => {
     vi.spyOn(api, "updateApp").mockResolvedValue({ status: "updated", app: {} as never });
-    const read = vi.spyOn(api, "updates").mockReturnValue(never);
+    const read = vi.spyOn(api, "updates").mockImplementation(unanswered);
     act(() => { render(h(UpdateButton, { appId: "a" }), root); });
     act(() => { must(icon("a")).click(); });
     await flush();
@@ -131,6 +137,7 @@ describe("the update icon after an update", () => {
     act(() => { apps.value = [app("a", "1.0.0")]; }); // rolled back
     expect(icon("a")).not.toBeNull();
     act(() => { apps.value = [app("a", "1.1.0")]; });
+    await endReads();
     read.mockResolvedValue({ updates: [{ appId: "a", name: "A", installedVersion: "1.1.0", version: "1.2.0", permissionsAdded: [], policy: { value: "click", source: "default", locked: false } }] } as never);
     await act(async () => { await refreshUpdates(); });
     expect(icon("a")).not.toBeNull();
@@ -156,7 +163,7 @@ describe("the update icon's tip", () => {
 
   it("goes when the list under it scrolls, when the window changes size, and with its icon", async () => {
     vi.spyOn(api, "updateApp").mockResolvedValue({ status: "updated", app: {} as never });
-    vi.spyOn(api, "updates").mockReturnValue(never);
+    vi.spyOn(api, "updates").mockImplementation(unanswered);
     act(() => { render(h("div", { class: "list" }, h(UpdateButton, { appId: "a" })), root); });
     const over = () => act(() => { must(icon("a")).dispatchEvent(new MouseEvent("mouseenter")); });
     over();

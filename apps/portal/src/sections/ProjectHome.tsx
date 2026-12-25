@@ -18,6 +18,7 @@ import { HOME_LIMIT, canPin, evidenceIsCurrent, ofProject, pinCandidates, projec
 import type { OrgTask, SnapshotMeta } from "../types";
 import { LINK_LIMIT, MAX_PORTFOLIOS_READ, linkLine, projectLinks, type LinkData, type LinkRow } from "../portfolioLinks";
 import { openBoard } from "./Projects";
+import { NeedHelp } from "./NeedHelp";
 import { DocumentReviews } from "./DocumentReviews";
 import { Rows, List } from "../moves";
 import { mayDecideTask, mayWriteTasks } from "../answerHere";
@@ -72,6 +73,8 @@ export function ProjectHome({ row, tasks, today, onTab }: { row: ProjectRow; tas
           ? <div class="muted" style={{ fontSize: "var(--pt-fs-sm)" }}>No open tasks outside review. Add the next piece of work on the project board.</div>
           : <NextTasks items={home.next} today={today} label={`Next tasks in ${row.name}`} onOpen={openTask} />}
       </Section>
+
+      <NeedHelp key={JSON.stringify([s.account, s.me.user.id, org, pid])} row={row} tasks={tasks} onOpen={openTask} />
 
       {/* The target date and its "Add to Schedule" are in Overview. */}
       <ProjectComingUp row={row} today={today} onTarget={() => onTab("overview")} />
@@ -274,7 +277,7 @@ function Pinned({ row, list, pinned, pinsKnown, checking, unavailable, onChanged
                     <span class="muted ell" style={{ display: "block", fontSize: "var(--fs-meta)" }}>{snapshotLabel(m.kind)} · {m.authorName ?? s.nameOf(m.authorId)} · {ago(m.createdAt)}</span>
                   </span>
                 </button>
-                {mayPin(m) && <Button size="sm" kind="ghost" disabled={busy} onClick={() => void setPin(m.id, false)}>Unpin</Button>}
+                {mayPin(m) && <Button size="sm" kind="ghost" disabled={busy} label={`Unpin ${m.title}`} onClick={() => void setPin(m.id, false)}>Unpin</Button>}
               </li>
             ))}
           </Rows>

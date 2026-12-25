@@ -43,7 +43,7 @@ function listing(first: { id: string; value: SessionInfo }[]) {
     as: (me: Person) => ({
       ...sharedRoom().as(me), entries: () => rows, get: (id: string) => rows.find((r) => r.id === id),
       subscribe: (type: string, cb: () => void) => { if (type === "change") subs.add(cb); return () => { subs.delete(cb); }; },
-      update: async (id: string, value: SessionInfo) => { if (gate.fail) throw gate.fail; rows = [...rows, { id, value, seq: 1 }]; for (const f of [...subs]) f(); },
+      update: async (id: string, value: SessionInfo) => { if (gate.fail) throw gate.fail; const e = { id, value, seq: rows.length + 1 }; rows = [...rows, e]; for (const f of [...subs]) f(); return e; },
     }),
   };
 }

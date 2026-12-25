@@ -11,6 +11,7 @@
 //           to build); it expires at `until`.
 //   Blocked while locked, Presenting, in Do Not Disturb, when the organisation says `dashboard.proactive: off`, and for usage suggestions
 //           when the person switched them off. A blocked suggestion is dropped at intake and hidden if already waiting.
+import * as MINI from "@mini/types/appIds";
 import { SUGGESTION_LIMITS as L, cleanReason, relevanceHolds, relevanceOf, type SuggestionCard, type SuggestionKind, type SuggestionSource } from "@mini/types";
 
 const HOUR = 3_600_000;
@@ -74,7 +75,7 @@ export type Outcome = { accepted: true; refreshed?: boolean } | { accepted: fals
 
 /** The words for a dropped suggestion (returned to the app that sent it). */
 export const DROP_TEXT: Record<DropReason, string> = {
-  policy: "Your organization has turned suggestions off.", locked: "Mini is locked.", presenting: "Mini is in Presenting mode.", focus: "Do Not Disturb is on.",
+  policy: "Your organisation has turned suggestions off.", locked: "Mini is locked.", presenting: "Mini is in Presenting mode.", focus: "Do Not Disturb is on.",
   never: "The person asked not to be shown suggestions for this app.", usage_off: "Usage suggestions are off.", added: "This widget was already added.",
   dismissed: "The person dismissed this suggestion twice.", snoozed: "The person said not now.", expired: "The suggestion had already expired.",
   one_visible: "This app already has a suggestion on screen.", app_hour: "At most one suggestion an hour from one app.",
@@ -205,7 +206,7 @@ export interface UsageApp { app: string; opens: number; actions: { action: strin
 const key = (app: string, widget: string) => `${app}/${widget}`;
 
 /** Everyone opens the Dashboard often, and what it offers as a widget stands on it already: the card would be shown above that very tile. */
-const HOME_APP = "dev.mini.dashboard";
+const HOME_APP = MINI.dashboard;
 
 /**
  * Mini's own suggestions from the counters. Per app at most one: an action pressed often (build a widget for it), else an app opened
@@ -332,7 +333,7 @@ export function relevanceCandidates(apps: Iterable<AppInfo>, data: ReadonlyMap<s
 
 /** What an app's own `mini.widgets.suggest({widget, reason, until, level})` becomes. The widget must be one of the app's. */
 export function appCandidate(app: AppInfo | undefined, msg: { widget: string; reason: string; until?: number; level?: string }): Candidate | null {
-  if (!app || !app.enabled) return null;
+  if (!app?.enabled) return null;
   if (msg.level !== undefined && msg.level !== "glance") return null; // suggestions are shown at glance level: nothing else is accepted
   if (!app.widgets.some((w) => w.id === msg.widget)) return null;
   return { id: `app:${key(app.id, msg.widget)}`, source: "app", kind: "add", app: app.id, widget: msg.widget, reason: msg.reason, until: msg.until };

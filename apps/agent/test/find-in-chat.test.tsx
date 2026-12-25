@@ -107,7 +107,7 @@ it("moves Find in Chat scope with arrow keys and keeps keyboard focus within the
     });
     const [all, you, agent] = radios();
     expect(count()).toBe("1 of 3");
-    all!.focus();
+    all.focus();
     await press("ArrowRight");
     expect(state()).toEqual(["You"]);
     expect(document.activeElement).toBe(you);
@@ -125,9 +125,9 @@ it("moves Find in Chat scope with arrow keys and keeps keyboard focus within the
     expect(document.activeElement).toBe(all);
     await press("End");
     expect(state()).toEqual(["Agent"]);
-    await act(() => { agent!.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 0 })); });
+    await act(() => { agent.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 0 })); });
     expect(document.activeElement).toBe(agent);
-    await act(() => { you!.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1 })); });
+    await act(() => { you.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1 })); });
     expect(document.activeElement).toBe(input);
     expect(state()).toEqual(["You"]);
     expect(input.value).toBe("deploy");

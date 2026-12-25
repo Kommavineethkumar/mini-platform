@@ -1,7 +1,7 @@
 // Pictures ready to send (Labs): what the pictures weigh now and after, what they give away, and one button that makes the copies.
 import type { ComponentChildren } from "preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Banner, Button, Checkbox, Disclosure, Icon, NumberField, ProgressLine, Radio, Segmented, Select, Sheet } from "@mini/kit";
+import { Banner, Button, Checkbox, Disclosure, Icon, NumberField, ProgressLine, Radio, Segmented, Select, Sheet, useMakesRoom } from "@mini/kit";
 import { formatBytes } from "../core";
 import { ComparePicture } from "./ComparePicture";
 import type { OutKind, Want, Way } from "./make";
@@ -38,7 +38,8 @@ export function ReadySheet({ pictures, more, onMake, onClose }: {
   const [compared, setCompared] = useState<string>();
   const [refused, setRefused] = useState("");
   const [webp, setWebp] = useState(false);
-  const options = useRef<HTMLDivElement>(null);
+  const options = useRef<HTMLDivElement>(null), ways = useRef<HTMLFieldSetElement>(null);
+  useMakesRoom(ways, way === "form" ? "limit" : "", ".ready-limit");
   useEffect(() => { let live = true; void writesWebp().then((can) => { if (live) setWebp(can); }); return () => { live = false; }; }, []);
 
   const limit = size === "other" ? limitOf(typed) : Number(size) * MEGABYTE, side = longest !== null && longest >= 100 && longest <= 16_000 ? Math.round(longest) : undefined;
@@ -104,7 +105,7 @@ export function ReadySheet({ pictures, more, onMake, onClose }: {
         : <span class="ready-bar" aria-hidden="true"><i style={{ transform: `scaleX(${Math.min(1, Math.max(0.01, sum.after / Math.max(1, sum.before)))})` }} /></span>)}
     </div>
 
-    <fieldset class="ready-ways"><legend class="sr-only">What are they for?</legend>
+    <fieldset ref={ways} class="ready-ways"><legend class="sr-only">What are they for?</legend>
       {WAYS.map((choice) => <div key={choice.way} class="ready-way">
         <Radio name="ready-way" checked={way === choice.way} onChange={() => setWay(choice.way)} label={choice.label} sub={choice.sub} />
         {choice.way === "form" && way === "form" && <div class="ready-limit">

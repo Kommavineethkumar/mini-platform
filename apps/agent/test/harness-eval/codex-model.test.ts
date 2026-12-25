@@ -44,7 +44,7 @@ it("fences system, conversation, tool calls/results and tool specifications as d
   expect(JSON.parse(payload)).toEqual({ system: req.system, conversation: req.messages, tools: req.tools });
 });
 it("parses the last complete object, including escaped braces and trailing partial data", () => {
-  expect(parseLastObject('{"text":"first"}{"text":"brace } and \\\"", "nested":{}}{"partial":')).toEqual({ text: 'brace } and "', nested: {} });
+  expect(parseLastObject('{"text":"first"}{"text":"brace } and \\"", "nested":{}}{"partial":')).toEqual({ text: 'brace } and "', nested: {} });
   expect(() => parseLastObject("nothing")).toThrow("no complete JSON");
 });
 it("maps duplicated output to tool chunks, estimates usage, and cleans up", async () => {

@@ -211,12 +211,12 @@ pub async fn seed(s: &PortalState, seed_packages: &[Vec<u8>]) -> MiniResult<Demo
                     .scope_members(scope, id)?
                     .into_iter()
                     .filter(|m| m.user_id != user)
-                    .map(|m| orgs::MemberIn { user_id: m.user_id, role: m.role })
+                    .map(|m| orgs::MemberIn { user_id: m.user_id, role: m.role, from: None })
                     .collect();
                 if tx.scope_member_role(scope, id, user)?.as_deref() == Some(role) {
                     return Ok(());
                 }
-                members.push(orgs::MemberIn { user_id: user.into(), role: role.into() });
+                members.push(orgs::MemberIn { user_id: user.into(), role: role.into(), from: None });
                 orgs::put_scope_members(tx, op, scope, id, orgs::MembersIn { members }).map(|_| ())
             };
             set(tx, MemberScope::Workspace, &eng_id, &priya, "admin")?;

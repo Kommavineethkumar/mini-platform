@@ -25,6 +25,7 @@ import {
 import type { BoardMaking, CardTasks } from "./CardTask";
 import { oneLine, type Card, type CardView, type Entry, type Item, type Kind, type Person } from "./model";
 import type { Room } from "./rooms";
+import { RecapRow, type GoToCard } from "./RecapGo";
 import { runTasks } from "./taskRun";
 import { addressOf, boardPersonOf, dayOf, dueLong, dueWords, isDay, quickDays, type BoardPerson } from "./whoWhen";
 import "./actionItems.css";
@@ -387,7 +388,9 @@ function ActionTray({ ai, cardText }: { ai: ActionItems; cardText: (card: string
  * It stands alone, so the session's recap and the wrap-up at its end can both show it; with no `ai` it reads the
  * session's own (the context). Nothing while the lab is off or there are no action items.
  */
-export function ActionItemsRecap({ ai: given, rowStyle, heading = "Action items" }: {
+export function ActionItemsRecap({ ai: given, rowStyle, heading = "Action items", onCard }: {
+  /** Goes to an item's card on the board, as every row of the recap does. */
+  onCard?: GoToCard;
   ai?: ActionItems | null; rowStyle?: (i: number) => JSX.CSSProperties; heading?: string;
 }) {
   const here = useActionItemsHere();
@@ -402,7 +405,7 @@ export function ActionItemsRecap({ ai: given, rowStyle, heading = "Action items"
       </h3>
       <ul class="ai-recap-list">
         {ai.actions.map((a, i) => (
-          <li key={a.card} class={`ai-recap-item${a.task ? " sent" : ""}${ai.fresh.get(a.card) === "sent" ? " fresh-sent" : ""}`} style={rowStyle?.(i)}>
+          <RecapRow key={a.card} id={a.card} text={a.text} onGo={onCard} class={`ai-recap-item${a.task ? " sent" : ""}${ai.fresh.get(a.card) === "sent" ? " fresh-sent" : ""}`} style={rowStyle?.(i)}>
             <Face person={a.owner} hues={ai.hues} />
             <span class="ai-recap-body">
               <span class="ai-recap-text">{oneLine(a.text, 90) || "A card"}</span>
@@ -416,7 +419,7 @@ export function ActionItemsRecap({ ai: given, rowStyle, heading = "Action items"
                 <Icon name="check" size={12} />In Tasks
               </Button>
             )}
-          </li>
+          </RecapRow>
         ))}
       </ul>
       {ai.canSend && waiting.length > 0 && (

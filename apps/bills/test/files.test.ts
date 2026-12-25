@@ -60,17 +60,40 @@ describe("a CSV of its own", () => {
     expect(await bring(await csv())).toMatchObject({ added: 0, alreadyHere: 6 });
   });
   it("keeps amounts with more decimals than the currency has", async () => {
-    await run("bills.currency.set.v1", { currency: "KWD" });
+    expect((await run("bills.currency.set.v1", { currency: "KWD" })).undo).toMatchObject({ action: "bills.currency.set.v1", title: expect.stringContaining("Back to ") });
     await run("bills.add.v1", { name: "Fibre", amount: "1.234", howOften: "1 month", next: "2027-01-05" });
     await run("bills.currency.set.v1", { currency: "USD" });
     const text = await csv(), before = kept();
     await run("bills.delete.v1", { name: "Fibre" });
     await bring(text);
     expect(kept()).toEqual(before);
+    // An app that never held dinars has no place for the last decimal. It is left out, and never taken for one thousand and more.
+    restore(); start(); await run("bills.currency.set.v1", { currency: "USD" });
+    expect(await look(text)).toMatchObject({ adds: 0, leftRows: [{ text: "Fibre", reason: "has an amount that was not understood" }] });
   });
 });
 
 describe("lists from elsewhere", () => {
+  it("leaves out amounts whose column says they are in other money", async () => {
+    await run("bills.currency.set.v1", { currency: "INR" });
+    await run("bills.add.v1", { name: "Rent", amount: 900, howOften: "1 month", next: "2027-01-05" });
+    expect(await look("Name,Price (USD)\nFilms,15\n")).toMatchObject({ adds: 0, leftRows: [{ text: "Films", reason: "is in another currency" }] });
+    expect(await look("Name,Price (INR)\nFilms,15\n")).toMatchObject({ adds: 1, sample: [["Films", "24 Jan", "every month", "₹15"]] });
+  });
+  it("goes by the last day of a bill too to see which number is the month", async () => {
+    await run("bills.currency.set.v1", { currency: "INR" });
+    const p = await look("Name,Amount,Next payment,Ends\nGym,30,1/2/2027,6/30/2027\n");
+    expect([p.sample[0]?.[1], p.dayExample, p.dayFirst]).toEqual(["2 Jan", undefined, false]);
+  });
+  it("reads a cell in quotes that stands a space after the comma", async () => {
+    expect((await look('Name, Price, Next payment\n"Rent", "1,200.00", 2027-01-05\n')).sample).toEqual([["Rent", "5 Jan", "every month", "$1,200"]]);
+  });
+
+  it("says where a damaged file stops", async () => {
+    const p = await look('Name,Price\nRent,1200\n"Films,15\nMusic,10\n');
+    expect([p.adds, p.notes[0]]).toEqual([1, "The file could be read only up to row 3: a quotation mark there never closes, so nothing from that row on is here. Get the file again, or take that mark out, and choose it once more."]);
+    expect((await look("Name,Price\nRent,1200\n")).notes.join()).not.toContain("quotation");
+  });
   it("reads a tracker's export, says what does not come, and leaves rows out with a reason", async () => {
     // Shapes from memory of common trackers' exports, not of one named tool.
     const text = "Subscription,Price,Currency,Billing Cycle,Next Billing Date,Logo,Status\nCloud,$2.99,USD,Monthly,01/15/2027,x.png,Active\nPaper,\"$1,040.00\",USD,Yearly,03/02/2027,,Active\nOld,5,USD,Monthly,01/02/2027,,Cancelled\nTéléphone,20,EUR,Monthly,01/02/2027,,Active\nGift,20,USD,Once,01/02/2026,,Active\nFree,0,USD,Monthly,01/02/2027,,Active\n,3,USD,Monthly,01/02/2027,,Active\nOdd,3,USD,sometimes,01/02/2027,,Active\nBad,3,USD,Monthly,31/31/2027,,Active\nWords,lots,USD,Monthly,,,Active\n";

@@ -4,6 +4,7 @@
 import type { ComponentChildren, Ref } from "preact";
 import { useRef, useState } from "preact/hooks";
 import { Icon, gridStep, useListMotion, useSettle } from "@mini/kit";
+import { BY_KEY } from "@mini/kit/src/rowStops";
 import { iconFor, kindSaid } from "./about";
 import { addDays, clock, dayKey, rangeLabel, repeatSaid, startOfDay, startOfMonth, statusOf, type Occurrence } from "./model";
 import { folded } from "./appDates";
@@ -70,7 +71,7 @@ export function MonthGrid({ weeks, month, entries, overlays, marks = [], onOpenM
     const to = gridStep(e.key, cells.findIndex((c) => c.contains(e.target as Node)), cells.length, { columns: weeks[0]?.length ?? 7, ctrl, rtl: getComputedStyle(box).direction === "rtl" });
     if (to === null) return;
     e.preventDefault();
-    cells[to]?.querySelector<HTMLElement>(".month-open")?.focus();
+    cells[to]?.querySelector<HTMLElement>(".month-open")?.focus(BY_KEY);
   };
   const onClick = (e: MouseEvent) => {
     const at = e.target as HTMLElement;

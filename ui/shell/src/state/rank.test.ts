@@ -25,16 +25,28 @@ describe("palette ranking", () => {
 
   it("prefix beats substring, exact beats prefix", () => {
     const r = rankItems(items, "terminal");
-    expect(r[0]!.id).toBe("p1"); // exact title
+    expect(r[0].id).toBe("p1"); // exact title
     expect(r.slice(0, 4).map((x) => x.id)).toEqual(expect.arrayContaining(["a1", "a2", "s1"]));
   });
   it("requires every token to match", () => {
     expect(rankItems(items, "start term").map((x) => x.id)).toEqual(["a1"]);
     expect(rankItems(items, "start zzz")).toEqual([]);
   });
+  it("reads a question for the words that count, and never lists by the small ones alone", () => {
+    const rows: PaletteItem[] = [
+      { id: "here", kind: "view", title: "Here now", sub: "Teammates online now", keywords: ["who", "online"] },
+      { id: "files", kind: "app", title: "Files" },
+      { id: "todo", kind: "app", title: "Board", keywords: ["to do"] },
+    ];
+    const ids = (q: string) => rankItems(rows, q).map((x) => x.id);
+    for (const q of ["who is online", "who's online", "who\u2019s online", "who are online"]) expect([q, ids(q)]).toEqual([q, ["here"]]);
+    expect(ids("the files")).toEqual(["files"]);
+    expect(ids("to do")).toEqual(["todo"]);
+    expect([ids("is the"), ids("the zebra")]).toEqual([[], []]);
+  });
   it("matches ids, keywords and fuzzy subsequences", () => {
-    expect(rankItems(items, "notes.create")[0]!.id).toBe("a3");
-    expect(rankItems(items, "theme")[0]!.id).toBe("s2");
+    expect(rankItems(items, "notes.create")[0].id).toBe("a3");
+    expect(rankItems(items, "theme")[0].id).toBe("s2");
     expect(rankItems(items, "tmsn").map((x) => x.id)).toContain("a1");
   });
   it("does not find a word's letters scattered over a sentence, but forgives a slip in a title", () => {
@@ -51,7 +63,7 @@ describe("palette ranking", () => {
     expect(first("ter")).toBe("app:dev.mini.terminal");
   });
   it("is case and accent insensitive", () => {
-    expect(rankItems(items, "TERMINAL")[0]!.id).toBe("p1");
+    expect(rankItems(items, "TERMINAL")[0].id).toBe("p1");
     expect(scoreItem(it_("x", "app", "Café"), "cafe")).toBeGreaterThan(0);
   });
   it("scopes restrict the kinds", () => {
@@ -67,6 +79,11 @@ describe("palette ranking", () => {
   it("ties break by kind order then original order", () => {
     const r = rankItems([it_("s", "setting", "Notes"), it_("a", "app", "Notes")], "notes");
     expect(r.map((x) => x.id)).toEqual(["a", "s"]);
+  });
+  it("of actions that fit equally, puts the one that opens something first", () => {
+    const act = (id: string, title: string, handler: string, required: string[] = []): PaletteItem => ({ id, kind: "action", title, data: { id, handler, input: { type: "object", required } } });
+    const all = [act("a", "Move a file or folder to Trash", "worker", ["path"]), act("b", "List Trash", "worker"), act("c", "Open Trash", "ui"), act("d", "Keep in Trash", "ui", ["id"])];
+    expect(rankItems(all, "trash").map((i) => i.id)).toEqual(["c", "a", "b", "d"]);
   });
   it("groups for display", () => {
     expect(groupByKind(rankItems(items, "")).map((g) => g.title)).toEqual(["Actions", "Apps", "Views", "Settings"]);

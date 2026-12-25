@@ -5,7 +5,7 @@
 // from it that takes a quote (state/seamQuote.ts); only that press carries the selection, with its source, into that pane.
 // "Add to People" shows only beside someone's contact details, while People is on (state/lassoPeople.ts).
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { Button, Icon, ListRow, Portal, Spinner, useOverlayHold, useOverlayReady } from "@mini/kit";
+import { Button, Icon, ListRow, Portal, Spinner, useOverlayHold, useOverlayReady, useExit } from "@mini/kit";
 import { addSelection, addToLabel } from "../state/addTo";
 import { visibleActions, type LassoContext } from "../state/lassoActions";
 import {
@@ -69,6 +69,7 @@ function LassoPanel({ sel }: { sel: LassoSelection }) {
   const [typed, setTyped] = useState("");
   const [pos, setPos] = useState<{ left: number; top: number; side: Side } | null>(null);
   const root = useRef<HTMLDivElement>(null);
+  useExit(root);
   useOverlayHold("lasso"); // native pages are swapped for pictures while this is up, so the card sits above them
   const ready = useOverlayReady();
   const idle = run.status === "idle";
@@ -170,7 +171,8 @@ function LassoPanel({ sel }: { sel: LassoSelection }) {
       ) : (
         <div class="ls-run">
           {run.status === "running" && <div class="ls-busy" role="status" aria-live="polite"><Spinner />{run.label ? `${run.label}…` : "Working…"}</div>}
-          {run.status === "done" && <section class="ls-answer" data-selectable="" aria-label="Answer">{run.answer}</section>}
+          {/* biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling block must take focus so the keyboard can scroll it. */}
+          {run.status === "done" && <section class="ls-answer" data-selectable="" tabIndex={0} aria-label="Answer">{run.answer}</section>}
           {run.status === "error" && <div class="ls-error" role="alert"><Icon name="warn" size={14} />{run.error}</div>}
           {run.status !== "running" && (
             <div class="ls-actions">

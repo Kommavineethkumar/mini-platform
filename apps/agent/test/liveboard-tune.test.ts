@@ -1,6 +1,6 @@
 // Live board: what the person sets on the board about the run itself: the mark, compacting now, the kept lines, and helpers on cards.
 import { describe, expect, it } from "vitest";
-import { nowOf, type RunNow } from "../src/core/liveboard/now";
+import type { RunNow } from "../src/core/liveboard/now";
 import { foundIn, helpersOf, leaveTune, parseTune, type TuneAsk } from "../src/core/liveboard/tune";
 import { APPLY_ACTION, type ApplyInput } from "../src/core/liveboard/types";
 import { runTurn } from "../src/core/loop";

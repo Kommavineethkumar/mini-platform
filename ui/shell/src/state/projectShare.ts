@@ -1,9 +1,10 @@
 // Sharing one thing of a project with the team (labs.projects; docs/design/projects.md, "Sharing"): the pure part. What can be shared,
 // the words that are sent, and what the team's Portal answers. A shared thing is one of Portal's shared snapshots in the team's project,
 // so who can open it, how long it lasts and who can stop it are Portal's own rules. Nothing here sends anything; projectShareStore.ts does.
+import * as MINI from "@mini/types/appIds";
 import { pageUrl, type Project, type ProjectItem } from "./projects";
 
-export const NOTES_APP = "dev.mini.notes";
+export const NOTES_APP = MINI.notes;
 /** The Browser's words for a link sent to a teammate (apps/browser/src/core/share.ts `teammateShare`), so both read the same. */
 const LINK_WORDS = "Link to a live page (not a copy): ";
 const MAX_TITLE = 120;

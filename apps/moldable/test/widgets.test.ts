@@ -80,12 +80,12 @@ describe("Recent pages shaping", () => {
     const pages = Array.from({ length: 9 }, (_, i) => page(`p${i}`, i === 0 ? "t".repeat(300) : i === 1 ? "  " : `<img onerror=x> ${i}`, i + 1));
     const many = recentPagesWidget(pages, 20);
     expect(many.items).toHaveLength(MAX_ROWS);
-    expect(many.items![0]!.time).toBe(9);
+    expect(many.items![0].time).toBe(9);
     expect(many.items!.map((i) => i.time)).toEqual([9, 8, 7, 6, 5]);
     expect([many.value, many.subtitle]).toEqual([20, "pages"]);
     expect(many.glance.text).toBe("20 pages");
-    const odd = recentPagesWidget([pages[0]!, pages[1]!], 2);
-    expect(odd.items![0]!.title.length).toBeLessThanOrEqual(60);
+    const odd = recentPagesWidget([pages[0], pages[1]], 2);
+    expect(odd.items![0].title.length).toBeLessThanOrEqual(60);
     expect(odd.items!.some((i) => i.title === "Untitled page")).toBe(true);
     expect(checkWidgetData(many)).toBeNull();
     expect(many.glance.text.length).toBeLessThanOrEqual(24);
@@ -98,7 +98,7 @@ describe("moldable.widget.recent.v1", () => {
     const w = await worker["moldable.widget.recent.v1"](undefined, ctx);
     expect(checkWidgetData(w)).toBeNull();
     expect(w.items!.map((i) => i.title)).toEqual(["New", "Old"]);
-    expect(w.items![0]!.subtitle).toBe("1 script · 1 example");
+    expect(w.items![0].subtitle).toBe("1 script · 1 example");
     expect(w.glance.text).toBe("4 pages");
     expect(calls).toEqual(["storage.kv.list", "storage.kv.getPrefix"]);
   });

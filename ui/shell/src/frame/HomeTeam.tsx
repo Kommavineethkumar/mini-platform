@@ -4,7 +4,7 @@ import type { RefObject } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { AppIcon, Avatar, Button, Icon } from "@mini/kit";
 import { api } from "../api/client";
-import { AWAY_MS, TEAM_SHOWN, inSight, markSeen, seenRows, type Look, type Sight, type TeamRow, type Thing } from "../state/homeTeam";
+import { AWAY_MS, TEAM_SHOWN, inSight, markSeen, saidOnCards, seenRows, type Look, type Sight, type TeamRow, type Thing } from "../state/homeTeam";
 import { pressedHere, readLook, saveSeen, teamNews, teamPlace } from "../state/homeTeamStore";
 import { inboxItems, openInboxItem } from "../state/inbox";
 import { workKey } from "../state/inboxLogic";
@@ -30,8 +30,9 @@ export interface TeamNews {
 /**
  * The rows, and the mark of what was seen. The mark is read when the page comes up and written when it is left (closed, another
  * workspace, the window hidden or locked), so nothing goes while it is being read. `on`: false while titles are held back.
+ * `onCard`: a card above says that this task was given to the person. That is not said here too, nor once the card is gone.
  */
-export function useTeamNews(on: boolean, covered: (t: Thing) => boolean, now: number, page: RefObject<HTMLElement>): TeamNews {
+export function useTeamNews(on: boolean, covered: (t: Thing) => boolean, now: number, page: RefObject<HTMLElement>, onCard: (t: Thing) => boolean = () => false): TeamNews {
   const place = on ? teamPlace() : null;
   const [, draw] = useState(0);
   const [all, setAll] = useState(false);
@@ -39,7 +40,11 @@ export function useTeamNews(on: boolean, covered: (t: Thing) => boolean, now: nu
   const mark = useRef<{ place: string | null; look: Look | null }>({ place: null, look: null });
   if (mark.current.place !== place) mark.current = { place, look: place ? readLook(place) : null };
   const setLook = (look: Look | null) => { mark.current = { place: mark.current.place, look }; draw((n) => n + 1); };
-  const rows = place ? teamNews(mark.current.look, covered, now) : [];
+  // What a card said on this look, by row: it stays said when "Got it" takes the card away.
+  const carded = useRef<{ place: string | null; rows: Map<string, TeamRow> }>({ place, rows: new Map() });
+  if (carded.current.place !== place) carded.current = { place, rows: new Map() };
+  const { rows, said } = saidOnCards(place ? teamNews(mark.current.look, covered, now) : [], (t, stamp) => onCard(t) || carded.current.rows.get(thingRef(t.appId, t.key))?.stamp === stamp);
+  for (const r of said) if (r.thing) carded.current.rows.set(thingRef(r.thing.appId, r.thing.key), r);
   const latest = useRef<readonly TeamRow[]>(rows);
   latest.current = rows;
   const sight = useRef<Sight>(new Map());
@@ -49,7 +54,8 @@ export function useTeamNews(on: boolean, covered: (t: Thing) => boolean, now: nu
   useEffect(() => {
     if (!place) return;
     let hiddenAt = 0;
-    const leave = () => { saveSeen(place, seenRows(sight.current, lastInput.current)); sight.current = new Map(); };
+    const onCards = carded.current.rows;
+    const leave = () => { saveSeen(place, [...seenRows(sight.current, lastInput.current), ...onCards.values()]); sight.current = new Map(); };
     const input = () => {
       const t = Date.now();
       if (t - lastInput.current < 250) return;
@@ -75,10 +81,10 @@ export function useTeamNews(on: boolean, covered: (t: Thing) => boolean, now: nu
     };
   }, [place]);
   // An item with a row here is not counted a second time, also while "Show more" holds its row back.
-  const listed = new Set(rows.flatMap((r) => (r.thing ? [thingRef(r.thing.appId, r.thing.key)] : [])));
+  const listed = new Set([...rows, ...said].flatMap((r) => (r.thing ? [thingRef(r.thing.appId, r.thing.key)] : [])));
   const inFront = all ? rows : rows.slice(0, TEAM_SHOWN);
   return {
-    rows, all, setAll, changed: place ? activityNews((appId, key) => listed.has(thingRef(appId, key))) : null, things: inFront.flatMap((r) => (r.thing ? [r.thing] : [])),
+    rows, all, setAll, changed: place ? activityNews((appId, key) => listed.has(thingRef(appId, key))) : null, things: [...inFront, ...said].flatMap((r) => (r.thing ? [r.thing] : [])),
     pressed: (row) => {
       if (row.kind === "here" || row.kind === "talk") pressedHere(row);
       if (row.kind !== "here" && place) { saveSeen(place, [row]); setLook(markSeen(mark.current.look, [row], Date.now())); }

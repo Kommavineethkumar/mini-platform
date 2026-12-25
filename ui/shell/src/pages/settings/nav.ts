@@ -100,7 +100,7 @@ export function visibleTabs(item: NavItem, flags: NavFlags, current?: string): N
 
 /** The section an item opens on when picked from the side list: its first tab. */
 export function firstSection(item: NavItem, flags: NavFlags): Section {
-  return (visibleTabs(item, flags)[0] ?? item.tabs[0]!).section;
+  return (visibleTabs(item, flags)[0] ?? item.tabs[0]).section;
 }
 
 /** A section's own name: its tab's name ("Models"); an item with one section has the item's name ("General"). */

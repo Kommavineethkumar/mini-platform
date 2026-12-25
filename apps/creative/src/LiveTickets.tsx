@@ -274,7 +274,7 @@ export function LiveTickets({ st, onGo, listedNow, canPlan }: { st: LiveAheadSta
             onAnswered={(s, ans) => { if (ans === "in") setPunched((p) => new Set(p).add(s)); }} />)}
         </ul>
       ) : (
-        <p class="live-ahead-empty muted">{quiet ?? (st.reach === "loading" ? "Looking at the Schedule…" : "No live sessions planned in the next two weeks. Plan one, and people can say they're coming before it starts.")}</p>
+        <p class="live-ahead-empty muted">{quiet ?? (st.reach === "loading" ? "Looking at the Schedule…" : `No live sessions planned in the next two weeks.${canPlan ? " Plan one, and people can say they're coming before it starts." : ""}`)}</p>
       )}
     </section>
   );

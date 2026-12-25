@@ -14,7 +14,7 @@ import { outsideAgentOf } from "../../core/rehearsal";
 import { stricterMode } from "../../core/guard";
 import type { RunStamp } from "../../core/run-health";
 import { readStamps } from "../../core/run-health-strip";
-import { readSettings } from "../../core/settings";
+import { backupOptions, readSettings } from "../../core/settings";
 import { parseModelKey } from "../../core/tools";
 import type { AgentPlatform, BotHealth, BotMemoryDoc, BotMemoryEntry, BotPackV2, BotRunEntry, BotTestCase, BotTestInput, BotTestOutput, BotTrigger, Conversation, ModelInfo } from "../../core/types";
 import { windowFor } from "../../platform/common";
@@ -207,7 +207,7 @@ export async function exportBots(c: Controller, ids: readonly string[], o: { inc
 
 /** A pack's file name: the bot's own for one bot, the workspace's for several. */
 export function packFileName(pack: BotPackV2): string {
-  return `${pack.bots.length === 1 ? pack.bots[0]!.slug : "bots"}.bot.json`;
+  return `${pack.bots.length === 1 ? pack.bots[0].slug : "bots"}.bot.json`;
 }
 
 /** Hand a pack to the browser as a file. False where the frame cannot download. */
@@ -244,7 +244,6 @@ export function sandboxSetup(c: Controller, bot: Conversation, asked?: string): 
   const mainModel = bot.botModel ?? (s.model || cfg.model || undefined);
   const { provider, model } = parseModelKey(startModel);
   const stepCap = bot.botMaxSteps ? Math.max(1, Math.min(200, Math.floor(bot.botMaxSteps))) : Math.min(100, cfg.maxSteps);
-  const fallbackModel = bot.botFallbackModel?.trim().slice(0, BOT_LIMITS.model) || s.fallbackModel || cfg.fallbackModel || undefined;
   return {
     startModel, mainModel,
     options: {
@@ -262,7 +261,7 @@ export function sandboxSetup(c: Controller, bot: Conversation, asked?: string): 
       memoryConfig: cfg.memoryConfig,
       context: { workspace: c.mini.context?.workspace, project: c.mini.context?.project, org: c.mini.context?.org },
       origin: "worker",
-      ...(fallbackModel ? { fallbackModel } : {}),
+      ...backupOptions(bot.botFallbackModel, s.fallbackModel || cfg.fallbackModel),
     },
   };
 }

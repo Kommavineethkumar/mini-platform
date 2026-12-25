@@ -17,14 +17,17 @@ import { installLinkOpen } from "./ui/openLink";
 import { installItemOpen } from "./ui/ItemRefLink";
 import { installFileOpen } from "./ui/openPlace";
 import { installToTerminal } from "./ui/toTerminal";
+import { installPageWatch } from "./ui/pageafter/watch";
 import { publishSidebar } from "./ui/sidebar";
 import { watchKinMoved } from "./ui/kinMovedHeard";
 import { offerSelectionWords } from "./ui/selectionWords";
 import { offerWhereFrom } from "./ui/whereFromAsk";
 import { answerSeams, placeChatSeams, watchSeams } from "./seams";
 import { watchPageDrops } from "./ui/pageDrop";
+import { watchFileDrops } from "./ui/fileDrop";
 import { watchPointParts } from "./pointParts";
 import { answerDuplicates } from "./duplicate";
+import { takeChats } from "./ui/takeChats";
 import { answerChanges } from "./changesLink";
 import { watchCopyCall } from "./ui/copyCall";
 import { watchGravity } from "./ui/gravity";
@@ -108,6 +111,7 @@ async function boot() {
   // So does an item of the team, in its own app.
   installItemOpen(c);
   installToTerminal(c, runShown);
+  installPageWatch(c);
   // Stain (labs): Mini's window tells of a file the person renamed in Files, so the memory sheet opens it where it is now.
   // Listen before anything awaits: a view that gets ready is told at once the renames it missed (round one hundred and
   // twenty-two), and the SDK keeps no command for a listener that comes later. It answers whether it followed each, so the
@@ -133,7 +137,7 @@ async function boot() {
   if (view === "nightcrew") {
     const { nightCrewOn } = await import("./core/nightcrew");
     if (!nightCrewOn(init.settings)) {
-      render(<Empty icon="kanban" title="Overnight tasks are off" sub="Turn it on in Settings › Labs › Overnight tasks for helpers." />, root);
+      render(<Empty icon="kanban" title="Overnight tasks are off" sub="Turn it on in Settings › Advanced › Labs › Overnight tasks for helpers." />, root);
       return;
     }
     const { NightCrew } = await import("./ui/NightCrew");
@@ -185,6 +189,8 @@ async function boot() {
   offerSelectionWords(mini);
   // A Browser tab dropped on the chat waits on the message as a chip, as its "@" pick does. Nothing is sent.
   watchPageDrops(c, mini.pages);
+  // So does a file dragged out of Files, as a file picked by its path does.
+  watchFileDrops(c, mini.files);
   // ⌘K palette, ⌘/ shortcuts, ⌘I inspector, ⌘⇧B Bot Studio, ⌘⇧M memory, ⌘. stop. All need ⌘ or Ctrl, so typing is never taken.
   installShortcuts(c);
   // Opened by another view with a prompt or context (Browser "Ask the agent", Terminal hand-off, the palette): start a fresh chat for it.
@@ -194,7 +200,8 @@ async function boot() {
   // "Tell the Agent it still fails", from Terminal: in the chat that worked on it.
   const ownChat = params.conversationId ?? (await c.chatOfLaunch(handed));
   await c.load({ conversationId: ownChat, openLast: !hasLaunch(handed) || !!params.conversationId });
-  if (handed.chat && ownChat) c.applyResult(handed); else c.applyLaunch(handed);
+  if (handed.elsewhere) await c.takeElsewhere(handed);
+  else if (handed.chat && ownChat) c.applyResult(handed); else c.applyLaunch(handed);
   if (!ownChat) c.sayNewChat(handed);
   c.showAnswer(init.view?.params);
   // Replay (labs): opened from a step of the run inspector's trace, at that step of this chat. It only looks.
@@ -210,6 +217,8 @@ async function boot() {
   if (keptNote) void c.openMemory(keptNote);
   // Opened by the bar's "Browse skills" when no Agent was open (view param `skills`): the Skills sheet.
   if ((init.view?.params as { skills?: unknown } | undefined)?.skills === true) void c.openSkills();
+  // Opened for "What the Agent can do", or for one idea of it: the sheet, or that idea in the message box, never sent.
+  c.ideas.fromParams(init.view?.params);
   // Opened from what "Send to…" sent on (ui/sendTo.ts), with no Agent open yet: the chat is shown, now at that answer.
   const sentFrom = seamItemOf(init.view?.params);
   if (sentFrom) void c.seamGoBack(sentFrom.convId, sentFrom.item);
@@ -231,6 +240,8 @@ async function boot() {
   // Passing paper (labs, src/duplicate.ts): only on the person's press of Copy does the shell ask for a copy of the chat in front;
   // it is a new chat with the thread up to now, and no run starts. Only their second press after Undo asks to delete it.
   answerDuplicates(mini, c);
+  // "Bring something in" (the shell): an export of chats opens the import window with it. Nothing is added before the press there.
+  takeChats(mini, c);
 }
 
 void boot();

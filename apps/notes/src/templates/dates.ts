@@ -1,6 +1,7 @@
 // "Your own templates" (labs): dates and times in a note's words. Finds them in the styles people write (12 Dec 2026,
 // December 12, 12/12/26, 2026-12-12, 2026年12月12日, 14:30), says whether one is a given day, and writes another day the
 // same way. Pure: month and weekday names come from Intl, in the person's own language and in English.
+import { homeDates } from "@mini/types/region";
 
 export interface Day { y: number; m: number; d: number }
 type PartKind = "d" | "m" | "y" | "month" | "weekday" | "suffix";
@@ -11,7 +12,7 @@ export interface FoundDate { from: number; to: number; text: string; /** "month"
 interface Names { style: string[]; at: number }
 interface Words { months: string[][]; weekdays: string[][]; month: Map<string, Names>; weekday: Map<string, Names>; dmy: RegExp; mdy: RegExp; my: RegExp }
 
-const languages = (): string[] => { try { return [...(navigator.languages ?? []), navigator.language].filter(Boolean); } catch { return []; } };
+const languages = (): string[] => { try { return [homeDates(), ...(navigator.languages ?? []), navigator.language].filter((l): l is string => !!l); } catch { return []; } };
 const known = new Map<string, Words>();
 const plain = (s: string) => s.replace(/[.*+?^${}()|[\]\\/-]/g, "\\$&");
 const bare = (s: string) => s.normalize("NFC").replace(/\.$/, "").toLowerCase();
@@ -74,9 +75,9 @@ export function findDates(line: string, locales: readonly string[] = languages()
   const out: FoundDate[] = [];
   const free = (from: number, to: number) => !out.some((o) => from < o.to && to > o.from);
   const span = (m: RegExpMatchArray, i: number): [number, number] => (m as unknown as { indices: [number, number][] }).indices[i] ?? [0, 0];
-  const push = (m: RegExpMatchArray, unit: "day" | "month", reads: FoundDate["reads"]) => {
-    const from = m.index ?? 0, to = from + m[0].length;
-    if (reads.length && free(from, to)) out.push({ from, to, text: m[0], unit, reads });
+  const push = (m: RegExpMatchArray, unit: "day" | "month", reads: FoundDate["reads"], text = m[0]) => {
+    const from = m.index ?? 0, to = from + text.length;
+    if (reads.length && free(from, to)) out.push({ from, to, text, unit, reads });
   };
   const numbered = (m: RegExpMatchArray, y: number | null, mo: number, d: number): FoundDate["reads"][number] | null => {
     const M = Number(m[mo]), D = Number(m[d]);
@@ -96,13 +97,19 @@ export function findDates(line: string, locales: readonly string[] = languages()
   }
   if (/\p{L}/u.test(line)) {
     const w = wordsFor(locales);
+    // A point after a short name is part of it ("14 Jan."). After a whole name or a number it ends the sentence ("on 14 January."),
+    // but for Hungarian, which writes "január 14.".
+    // "May" is whole: it is so in the list with the long names.
+    const whole = (name: string, at: number) => w.months.some((l) => bare(l[at] ?? "") === name && l.some((n) => n.length > 5));
+    const own = (last: PartKind | undefined, name: string, at: number) => (last === "month" ? !whole(name, at) : /^hu\b/i.test(locales[0] ?? ""));
     for (const [re, unit] of [[w.dmy, "day"], [w.mdy, "day"], [w.my, "month"]] as const) {
       for (const m of line.matchAll(re)) {
         const g = m.groups ?? {}, at = (m as unknown as { indices: { groups: Record<string, [number, number] | undefined> } }).indices.groups;
         const name = w.month.get(bare(g.month ?? ""));
         if (!name || !real(name.at + 1, g.d ? Number(g.d) : undefined)) continue;
         const pieces = (["weekday", "d", "suffix", "month", "y"] as const).flatMap((kind) => (at[kind] ? [{ kind, from: at[kind][0] - (m.index ?? 0), to: at[kind][1] - (m.index ?? 0) }] : [])).sort((a, b) => a.from - b.from);
-        push(m, unit, [{ m: name.at + 1, ...(g.d ? { d: Number(g.d) } : {}), ...(g.y ? { y: Number(g.y) } : {}), pieces }]);
+        push(m, unit, [{ m: name.at + 1, ...(g.d ? { d: Number(g.d) } : {}), ...(g.y ? { y: Number(g.y) } : {}), pieces }],
+          m[0].endsWith(".") && !own(pieces.at(-1)?.kind, bare(g.month ?? ""), name.at) ? m[0].slice(0, -1) : m[0]);
       }
     }
   }
@@ -158,7 +165,8 @@ export function writeDay(style: string, day: Day, locales: readonly string[] = l
   if (LETTERS.test(s) && new Set(s.replace(/[^DMY]/g, "")).size === 3) {
     return s.replace(/YYYY|YY|DD?|MM?/g, (k) => (k[0] === "Y" ? String(day.y).slice(-k.length) : String(k[0] === "D" ? day.d : day.m).padStart(k.length, "0")));
   }
-  const f = findDates(s, locales).find((x) => x.from === 0 && x.to === s.length), r = f?.reads[0];
+  // A style kept with the point that ended its sentence is still read.
+  const f = findDates(s, locales).find((x) => x.from === 0 && (x.to === s.length || s.slice(x.to) === ".")), r = f?.reads[0];
   return f && r ? rewrite(s, r.pieces, day, locales, false) : null;
 }
 

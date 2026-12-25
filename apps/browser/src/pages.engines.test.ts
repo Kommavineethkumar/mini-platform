@@ -2,17 +2,17 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const store = new Map<string, unknown>();
-const busHandlers = new Map<string, (e: any) => void>();
-let evHandler: ((e: any) => void) | null = null;
+const busHandlers = new Map<string, (e: unknown) => void>();
+let evHandler: ((e: unknown) => void) | null = null;
 let n = 0;
 const wv = {
-  create: vi.fn(async (_a: any): Promise<any> => ({ id: `wv${++n}` })),
-  navigate: vi.fn(async () => ({})), setBounds: vi.fn(async (..._a: any[]) => ({})), show: vi.fn(async () => ({})), hide: vi.fn(async () => ({})),
+  create: vi.fn(async (_a: any): Promise<unknown> => ({ id: `wv${++n}` })),
+  navigate: vi.fn(async () => ({})), setBounds: vi.fn(async (..._a: unknown[]) => ({})), show: vi.fn(async () => ({})), hide: vi.fn(async () => ({})),
   back: vi.fn(async () => ({})), forward: vi.fn(async () => ({})), reload: vi.fn(async () => ({})), stop: vi.fn(async () => ({})),
-  syncCookies: vi.fn(async () => ({})), adopt: vi.fn(async (): Promise<any> => ({ adopted: false })),
+  syncCookies: vi.fn(async () => ({})), adopt: vi.fn(async (): Promise<unknown> => ({ adopted: false })),
   setMuted: vi.fn(async (_id: string, muted: boolean) => ({ ok: true, muted })),
   close: vi.fn(async () => ({})), zoom: vi.fn(async () => ({})), find: vi.fn(async () => ({ found: true })),
-  eval: vi.fn(async (_id: string, _s: string): Promise<any> => ({})),
+  eval: vi.fn(async (_id: string, _s: string): Promise<unknown> => ({})),
   capture: vi.fn(), list: vi.fn(),
   frameAck: vi.fn(async () => ({})), input: vi.fn(async () => ({})),
   onEvent: vi.fn((fn: any) => { evHandler = fn; return () => {}; }),
@@ -20,7 +20,7 @@ const wv = {
 
 let desktopShell: boolean | null = null;
 vi.mock("./webview", () => ({ wv }));
-vi.mock("./mini", () => ({
+vi.mock("./mini", async () => ({
   standalone: false,
   isDesktopShell: () => desktopShell,
   isVisible: () => true,
@@ -35,14 +35,14 @@ vi.mock("./mini", () => ({
   ready: async () => ({ view: { id: "main", instance: "i1", slot: "pane" }, settings: {} }),
   mini: {
     app: { id: "dev.mini.browser" },
-    on: (ev: string, fn: (e: any) => void) => { busHandlers.set(ev, fn); return () => { busHandlers.delete(ev); }; },
+    on: (ev: string, fn: (e: unknown) => void) => { busHandlers.set(ev, fn); return () => { busHandlers.delete(ev); }; },
     kv: {
       get: async (k: string) => store.get(k),
       set: async (k: string, v: unknown) => { store.set(k, JSON.parse(JSON.stringify(v))); },
       delete: async (k: string) => { store.delete(k); },
       list: async () => [],
     },
-    ui: { toast: vi.fn(), openView: vi.fn() },
+    ui: { ...(await import("./test-support/said")).sayingUi, openView: vi.fn() },
     cap: vi.fn(async () => ({})),
   },
 }));
@@ -53,12 +53,13 @@ const R = await import("./engines/registry");
 const O = await import("./engines/offscreen");
 const L = await import("./live");
 import type { EngineInfo } from "./engines/model";
+import { said } from "./test-support/said";
 
 const sys: EngineInfo = { id: "system", family: "webkit", label: "System", builtIn: true, installed: true, downloaded: true, available: true };
 const chr: EngineInfo = { id: "dev.mini.engine.chromium", family: "chromium", label: "Chromium", builtIn: false, installed: true, downloaded: true, available: true };
 
 const flush = () => new Promise((r) => setTimeout(r, 0));
-const open = (id: string, url: string, extra: Record<string, unknown> = {}) => S.dispatch({ type: "open", id, url, now: Date.now(), ...extra } as any);
+const open = (id: string, url: string, extra: Record<string, unknown> = {}) => S.dispatch({ type: "open", id, url, now: Date.now(), ...extra } as never);
 const tab = (id: string) => S.tabs.value.tabs.find((t) => t.id === id)!;
 const created = () => wv.create.mock.calls.map((c) => c[0]);
 
@@ -114,7 +115,7 @@ describe("adapter selection", () => {
     P.visible.value = true;
     await vi.waitFor(() => expect(wv.show).toHaveBeenCalledWith("cef_a"));
     expect(wv.setBounds).toHaveBeenCalledWith("cef_a", { x: 110, y: 90, w: 800, h: 600 });
-    expect(wv.setBounds.mock.invocationCallOrder[0]).toBeLessThan(wv.show.mock.invocationCallOrder[0]!);
+    expect(wv.setBounds.mock.invocationCallOrder[0]).toBeLessThan(wv.show.mock.invocationCallOrder[0]);
     expect(created()).toHaveLength(1);
   });
 
@@ -145,7 +146,7 @@ describe("adapter selection", () => {
     P.setContainer(box);
     await vi.waitFor(() => expect(wv.show).toHaveBeenCalledWith("wv1"));
     expect(wv.setBounds).toHaveBeenCalledWith("wv1", { x: 110, y: 90, w: 800, h: 600 });
-    expect(wv.setBounds.mock.invocationCallOrder[0]).toBeLessThan(wv.show.mock.invocationCallOrder[0]!);
+    expect(wv.setBounds.mock.invocationCallOrder[0]).toBeLessThan(wv.show.mock.invocationCallOrder[0]);
     expect(created()).toHaveLength(1);
   });
 
@@ -284,8 +285,8 @@ describe("adapter selection", () => {
     await open("b", "https://b.example/");
     await P.ensurePage(tab("a")); await P.ensurePage(tab("b"));
     await P.reopenTab("b", { engine: chr.id });
-    expect(P.pages.value.a!.adapter).toBe("native");
-    expect(P.pages.value.b!.adapter).toBe("offscreen");
+    expect(P.pages.value.a.adapter).toBe("native");
+    expect(P.pages.value.b.adapter).toBe("offscreen");
   });
 
   it("believes the host when it says how it made the page", async () => {
@@ -340,7 +341,7 @@ describe("an engine that cannot start", () => {
     await open("a", "https://a.example/");
     await vi.waitFor(() => expect(P.pages.value.a?.failed).toBeTruthy());
     expect(P.pages.value.a).toMatchObject({ failed: macRefusal.message, failedEngine: chr.id, loading: false, starting: undefined });
-    expect(P.pages.value.a!.wvId).toBeUndefined();
+    expect(P.pages.value.a.wvId).toBeUndefined();
     expect(O.surfaceCount()).toBe(0);
     await P.retryPage("a");
     await vi.waitFor(() => expect(P.pages.value.a?.wvId).toBe("wv1"));
@@ -353,10 +354,10 @@ describe("an engine that cannot start", () => {
     wv.create.mockImplementationOnce(() => new Promise((r) => { release = () => r({ id: "wv1" }); }));
     await open("a", "https://a.example/");
     await vi.waitFor(() => expect(P.pages.value.a?.starting).toBe("Chromium"));
-    expect(P.pages.value.a!.wvId).toBeUndefined();
+    expect(P.pages.value.a.wvId).toBeUndefined();
     release();
     await vi.waitFor(() => expect(P.pages.value.a?.wvId).toBe("wv1"));
-    expect(P.pages.value.a!.starting).toBeUndefined();
+    expect(P.pages.value.a.starting).toBeUndefined();
   });
 
   it("\"Open in Built-in\" opens this tab in the built-in engine and leaves the others alone", async () => {
@@ -378,12 +379,12 @@ describe("an engine that cannot start", () => {
     wv.create.mockRejectedValueOnce(Object.assign(new Error("nope"), { code: "capability_not_granted" }));
     await open("a", "https://a.example/");
     await vi.waitFor(() => expect(P.pages.value.a?.failed).toMatch(/allowed the Browser to show web pages/));
-    expect(P.pages.value.a!.failedEngine).toBeUndefined();
+    expect(P.pages.value.a.failedEngine).toBeUndefined();
     useEngines("system");
     wv.create.mockRejectedValueOnce(new Error("The page took too long to answer."));
     await open("b", "https://b.example/");
     await vi.waitFor(() => expect(P.pages.value.b?.failed).toBe("The page took too long to answer."));
-    expect(P.pages.value.b!.failedEngine).toBeUndefined();
+    expect(P.pages.value.b.failedEngine).toBeUndefined();
   });
 });
 
@@ -434,7 +435,7 @@ describe("switching engines reopens the tabs", () => {
     useEngines(chr.id);
     wv.create.mockResolvedValueOnce({ id: "scroll-destination", loading: true });
     await P.reopenAll(chr.id);
-    const fresh = P.pages.value.a!.wvId!;
+    const fresh = P.pages.value.a.wvId!;
     expect(wv.eval.mock.calls.some((c) => String(c[1]).includes("scrollTo"))).toBe(false);
     evHandler!({ type: "webview.event", id: fresh, event: "loaded" });
     await vi.waitFor(() => expect(wv.eval).toHaveBeenCalledWith(fresh, "window.scrollTo(0, 340)"));
@@ -445,7 +446,7 @@ describe("switching engines reopens the tabs", () => {
     await open("a", "https://a.example/");
     await P.ensurePage(tab("a"));
     await P.reopenTab("a", { engine: chr.id });
-    expect(P.pages.value.a!.adapter).toBe("offscreen");
+    expect(P.pages.value.a.adapter).toBe("offscreen");
     await P.reopenAll("system");
     expect(tab("a").engine ?? null).toBeNull();
     expect(P.pages.value.a).toMatchObject({ adapter: "native", engine: "system" });
@@ -492,7 +493,7 @@ describe("always open this site in …", () => {
     await P.acceptEngine("a");
     expect(created()[0]).toMatchObject({ engine: chr.id, url: "https://meet.example/room" });
     expect(P.pages.value.a).toMatchObject({ adapter: "offscreen" });
-    expect(P.pages.value.a!.askEngine).toBeUndefined();
+    expect(P.pages.value.a.askEngine).toBeUndefined();
   });
 
   it("stays in the usual engine when the person says Stay here, and does not ask again for that site in that tab", async () => {
@@ -501,7 +502,7 @@ describe("always open this site in …", () => {
     await vi.waitFor(() => expect(P.pages.value.a?.askEngine).toBeDefined());
     await P.declineEngine("a");
     expect(created()[0]).toMatchObject({ engine: "system" });
-    expect(P.pages.value.a!.askEngine).toBeUndefined();
+    expect(P.pages.value.a.askEngine).toBeUndefined();
   });
 
   it("Always open this site in …: opens there now, saves the rule and the answer, and does not ask again in another tab (ENG-06)", async () => {
@@ -514,8 +515,8 @@ describe("always open this site in …", () => {
     expect(P.pages.value.a?.askEngine).toBeUndefined();
     expect(store.get("browser.siteEngines")).toEqual({ "meet.example": chr.id });
     expect(store.get("browser.siteEnginesAlways")).toEqual({ "meet.example": chr.id });
-    const { toasts } = await import("./live");
-    expect(toasts.value.some((t) => t.text.includes("meet.example now always opens in Chromium, without asking"))).toBe(true);
+    const live = await import("./live");
+    expect(said(live).some((t) => t.text.includes("meet.example now always opens in Chromium, without asking"))).toBe(true);
     await open("b", "https://app.meet.example/other");
     await vi.waitFor(() => expect(created().some((c) => c.url === "https://app.meet.example/other")).toBe(true));
     expect(P.pages.value.b?.askEngine).toBeUndefined();
@@ -581,23 +582,23 @@ describe("always open this site in …", () => {
 describe("transactional engine switching", () => {
   it("copies cookies and creates the destination before closing the live source", async () => {
     useEngines("system"); await open("a", "https://a.example/"); await P.ensurePage(tab("a"));
-    const old = P.pages.value.a!.wvId;
+    const old = P.pages.value.a.wvId;
     wv.close.mockClear(); wv.create.mockClear(); wv.syncCookies.mockClear();
-    let finish!: (made: any) => void;
+    let finish!: (made: unknown) => void;
     wv.create.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
     const switched = P.reopenTab("a", { engine: chr.id });
     await vi.waitFor(() => expect(wv.create).toHaveBeenCalled());
     expect(wv.syncCookies).toHaveBeenCalledWith("system", chr.id, "personal");
-    expect(wv.syncCookies.mock.invocationCallOrder[0]).toBeLessThan(wv.create.mock.invocationCallOrder[0]!);
+    expect(wv.syncCookies.mock.invocationCallOrder[0]).toBeLessThan(wv.create.mock.invocationCallOrder[0]);
     expect(wv.close).not.toHaveBeenCalled();
-    expect(P.pages.value.a!.wvId).toBe(old);
+    expect(P.pages.value.a.wvId).toBe(old);
     finish({ id: "destination", kind: "offscreen", loading: false }); await switched;
     expect(wv.close).toHaveBeenCalledWith(old);
-    expect(P.pages.value.a!.wvId).toBe("destination");
+    expect(P.pages.value.a.wvId).toBe("destination");
   });
   it("keeps the source and manual engine choice intact when creation fails", async () => {
     useEngines("system"); await open("a", "https://a.example/"); await P.ensurePage(tab("a"));
-    const old = P.pages.value.a!.wvId;
+    const old = P.pages.value.a.wvId;
     wv.close.mockClear(); wv.create.mockRejectedValueOnce(new Error("Engine unavailable"));
     await P.reopenTab("a", { engine: chr.id });
     expect(wv.close).not.toHaveBeenCalled();
@@ -605,8 +606,8 @@ describe("transactional engine switching", () => {
     expect(tab("a").engine).not.toBe(chr.id);
     await P.navigate("a", "https://a.example/still-usable");
     expect(wv.navigate).toHaveBeenCalledWith(old, "https://a.example/still-usable");
-    const { toasts } = await import("./live");
-    expect(toasts.value.some((t) => t.action?.label === "Retry")).toBe(true);
+    const live = await import("./live");
+    expect(said(live).some((t) => t.action?.label === "Retry")).toBe(true);
   });
   it("never copies cookies out of a private store", async () => {
     useEngines("system"); await open("a", "https://a.example/", { private: true }); await P.ensurePage(tab("a"));
@@ -632,14 +633,14 @@ describe("transactional engine switching", () => {
     useEngines("system", { "meet.example": chr.id });
     S.settings.value = { ...S.settings.value, askBeforeEngineSwitch: false };
     await open("a", "https://meet.example/"); await P.ensurePage(tab("a"));
-    evHandler!({ type: "webview.event", id: P.pages.value.a!.wvId, event: "navigated", url: "https://ordinary.example/", loading: false });
+    evHandler!({ type: "webview.event", id: P.pages.value.a.wvId, event: "navigated", url: "https://ordinary.example/", loading: false });
     await vi.waitFor(() => expect(P.pages.value.a?.engine).toBe("system"));
   });
   it("a declined rule still navigates the source to the requested address", async () => {
     useEngines("system", { "meet.example": chr.id });
     await open("a", "https://a.example/"); await P.ensurePage(tab("a"));
     await P.navigate("a", "https://meet.example/"); await P.declineEngine("a");
-    expect(wv.navigate).toHaveBeenCalledWith(P.pages.value.a!.wvId, "https://meet.example/");
+    expect(wv.navigate).toHaveBeenCalledWith(P.pages.value.a.wvId, "https://meet.example/");
     expect(P.pages.value.a?.engine).toBe("system");
   });
 });
@@ -822,7 +823,7 @@ it.each([
   await S.dispatch({ type: "update", id: "a", patch: { engine: "system" } });
   const old = P.pages.value.a.wvId!;
   evHandler!({ id: old, event: "audible", audible: true });
-  wv.setMuted.mockImplementationOnce(async (_id: string, _m: boolean, requestId?: string) => ({ state: "pending", requestId }) as any);
+  wv.setMuted.mockImplementationOnce(async (_id: string, _m: boolean, requestId?: string) => ({ state: "pending", requestId }) as never);
   await P.setTabMuted("a", true);
   const requestId = (wv.setMuted.mock.calls as unknown as [string, boolean, string][]).find(([id]) => id === old)![2];
   expect(P.muteStatus.value.a).toEqual({ muted: true, state: "pending" });

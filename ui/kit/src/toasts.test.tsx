@@ -2,6 +2,7 @@
 // ToastStack measures each toast's natural height (scrollHeight, a forced layout) only when the toasts or their
 // content change, or when a ResizeObserver reports a card resized; a hover or a re-render with the same toasts reads
 // no layout.
+import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { act } from "preact/test-utils";
@@ -153,6 +154,39 @@ describe("ToastStack layout reads", () => {
       p.remove();
       await frame();
       expect(section().hasAttribute("data-yield")).toBe(false);
+    });
+
+    it("is behind a dialog from the moment it opens, behind the command bar when that is all there is, and in front again after", async () => {
+      show([{ id: 1, text: "Synced" }]);
+      const behind = () => section().getAttribute("data-behind"), told = () => act(async () => { await Promise.resolve(); });
+      expect(behind()).toBeNull();
+      const p = menu("palette");
+      await told();
+      expect(behind()).toBe("picker");
+      const d = menu("mini-dialog");
+      await told();
+      expect(behind()).toBe("dialog");
+      d.remove();
+      await told();
+      expect(behind()).toBe("picker");
+      p.remove();
+      await told();
+      expect(behind()).toBeNull();
+    });
+
+    it("is behind a dialog that was open before the toast came", () => {
+      const d = menu("mini-dialog");
+      show([{ id: 1, text: "Synced" }]);
+      expect(section().getAttribute("data-behind")).toBe("dialog");
+      d.remove();
+    });
+
+    // WebKit restyles the whole page for such a rule whenever a dialog comes or goes.
+    it("asks the page for a dialog only where the stack does not mark itself", () => {
+      const css = readFileSync("src/tokens.css", "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+      expect(css.match(/^:root[^{\n]*:has\(\.(?:mini-dialog|palette)\)[^{]*/gm)?.filter((s) => !s.startsWith(":root:not([data-toasts-marked]):has(") || s.includes(":not(:has("))).toEqual([]);
+      show([]);
+      expect(document.documentElement.hasAttribute("data-toasts-marked")).toBe(true);
     });
 
     it("steps aside for a menu that was already open when the toast arrived", async () => {

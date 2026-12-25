@@ -2,7 +2,7 @@
 // for it; under it, what is inside.
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { ComponentChildren } from "preact";
-import { Button, Disclosure, EmptyPanel, Icon, IconButton, ProgressLine } from "@mini/kit";
+import { Button, Disclosure, EmptyPanel, Icon, IconButton, ProgressLine, useMakesRoom } from "@mini/kit";
 import { explain } from "../api";
 import { nextFreeName, type FileEntry } from "../core";
 import { failedWords, progressWords, type JobResult } from "../pick/job";
@@ -102,6 +102,9 @@ export function ZipView(p: ZipViewProps) {
     if (!shown && (!at || at === document.body)) card.current?.querySelector<HTMLElement>("button")?.focus({ preventScroll: true });
   }, [step]);
 
+  // Files ticked, the work, how it went: the card says something else, and the list under it follows when it is taller. More files ticked is the same.
+  useMakesRoom(card, step === "rest" && ticked.size ? "ticked" : step, ":scope > .zip-card > *");
+
   if (failed) return <EmptyPanel fill kind="error" title="This zip can’t be opened" body={failed} action={{ label: "Try again", icon: "refresh", onClick: () => setTurn(turn + 1) }} />;
   if (!open || !layout) return <EmptyPanel fill kind="loading" title="Looking inside" />;
 
@@ -124,7 +127,7 @@ export function ZipView(p: ZipViewProps) {
     }
     if (p.ended && !p.ended.undo) {
       const { said, failed: missed, done, folder, file } = p.ended, bad = missed.length > 0, made = done.length > 0;
-      return <Card icon={bad ? "warn" : "check"} tone={bad ? "warn" : "ok"} live title={said && !/\. /.test(said) ? said.replace(/\.$/, "") : said}
+      return <Card icon={bad ? "warn" : "check"} tone={bad ? "warn" : "ok"} title={said && !/\. /.test(said) ? said.replace(/\.$/, "") : said}
         acts={<>{made && folder !== undefined && folder !== p.folder && <Button size="sm" kind="primary" onClick={() => p.onOpen(folder, file ? "file" : "folder")}>{file ? "Open file" : "Open folder"}</Button>}
           {made && <Button size="sm" disabled={p.busy} onClick={p.onUndo}>Undo</Button>}
           {made && !bad && !p.ended.stopped && <Button size="sm" kind="ghost" disabled={p.busy} onClick={p.onTrash}>Move the zip to Trash</Button>}
@@ -156,14 +159,16 @@ export function ZipView(p: ZipViewProps) {
   const back = () => { setShown(undefined); requestAnimationFrame(() => list.current?.focus({ preventScroll: true })); };
   if (shown) return <ZipFile open={open} item={shown} copy={p.copy} busy={p.busy} state={stateWords(here?.states[items.indexOf(shown)])} onBack={back} onUnpack={() => { setShown(undefined); p.onUnpack(open, [shown]); }} />;
   return <div class="zip-view">
+    {/* The card is drawn anew when the work ends, so how it went was not read out. */}
+    <span class="sr-only" role="status">{p.running ? "" : p.ended?.said}</span>
     <div class="zip-top" ref={card}>{theCard()}</div>
     {stay.length > 0 && <Disclosure class="zip-left" title={`${countFiles(stay.length)} ${stay.length === 1 ? "stays" : "stay"} in the zip`}>
       <ul class="zip-stay">{stay.slice(0, 100).map((one, i) => <li key={i}><b>{one.name}</b><span>{one.why}</span></li>)}</ul>
       {stay.length > 100 && <p class="zip-more">And {(stay.length - 100).toLocaleString("en-US")} more.</p>}
     </Disclosure>}
-    {items.length >= FILTER_FROM && <label class="search-row zip-find"><Icon name="search" size={14} /><input value={words} placeholder="Filter this zip…" aria-label="Filter what is in this zip" onInput={(e) => { setWords(e.currentTarget.value); top.current = 0; if (list.current) list.current.scrollTop = 0; }}
+    {items.length >= FILTER_FROM && <label class="search-row zip-find"><Icon name="search" size={14} /><input value={words} placeholder="Filter this zip" aria-label="Filter what is in this zip" onInput={(e) => { setWords(e.currentTarget.value); top.current = 0; if (list.current) list.current.scrollTop = 0; }}
       onKeyDown={(e) => { if (e.key === "Escape" && words && !e.isComposing) { e.preventDefault(); e.stopPropagation(); setWords(""); } else if (e.key === "ArrowDown") { e.preventDefault(); list.current?.focus(); } }} />
-      {words && <span class="muted" role="status">{countFiles(rows.length)}</span>}</label>}
+      <span class="muted" role="status">{words && countFiles(rows.length)}</span></label>}
     {rows.length > 0 ? <ZipList rows={rows} items={items} states={here?.states} ticked={ticked} cursor={cursor} label="What is in this zip" boxRef={list} top={top}
       onCursor={setCursor} onTick={tick} onToggle={toggle} onClear={() => setTicked(new Set())} onOpen={(row) => { const item = items[row.item ?? -1]; if (item) setShown(item); }} />
       : words && <EmptyPanel size="compact" fill icon="search" title="No matches" body="Try a shorter name." />}

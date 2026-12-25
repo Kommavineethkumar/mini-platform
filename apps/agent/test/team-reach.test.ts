@@ -7,8 +7,8 @@ const sent = (ids: string[], kept: string[] = []) => ({ s1: { chat: "c1", sent: 
 
 describe("how far the team can read", () => {
   it("is after the last message that was there, with how many were left out", () => {
-    expect(reachesOf(chat("u1", "r1", "u2", "r2", "u3"), sent(["u1", "r2"], ["r1", "u2"]))).toEqual([{ share: "s1", after: "r2", without: 2 }]);
-    expect(reachesOf(chat("u1", "r1", "u2", "r2"), sent(["u1"], ["r1"]))).toEqual([{ share: "s1", after: "r1", without: 1 }]);
+    expect(reachesOf(chat("u1", "r1", "u2", "r2", "u3"), sent(["u1", "r2"], ["r1", "u2"]))).toEqual([{ share: "s1", after: "r2", went: 2, without: 2 }]);
+    expect(reachesOf(chat("u1", "r1", "u2", "r2"), sent(["u1"], ["r1"]))).toEqual([{ share: "s1", after: "r1", went: 1, without: 1 }]);
   });
   it("is not said when nothing came after, or only a line of the chat's own", () => {
     expect(reachesOf(chat("u1", "r1"), sent(["u1", "r1"]))).toEqual([]);

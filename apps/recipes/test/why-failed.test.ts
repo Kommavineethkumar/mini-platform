@@ -13,7 +13,7 @@ describe("why a run did not finish", () => {
   });
 
   it("offers the step that fits, and nothing when there is only trying again", () => {
-    expect(fixStep({ reason: "No installed app provides notes.append.v1.", action: "notes.append.v1" })).toEqual({ kind: "library", q: "Notes", label: "Find Notes in Library" });
+    expect(fixStep({ reason: "No installed app provides notes.append.v1.", action: "notes.append.v1" })).toEqual({ kind: "library", app: "dev.mini.notes", label: "Find Notes in Library" });
     expect(fixStep({ reason: "Browser did not answer within 30 s. Is its view open?", action: "browser.navigate.v1" })).toEqual({ kind: "open", app: "dev.mini.browser", label: "Open Browser" });
     expect(fixStep({ reason: "The folder Gone does not exist.", action: "files.tidy.plan.v1" }, inputs("folder"))).toEqual({ kind: "edit", label: "Choose the folder again" });
     expect(fixStep({ reason: "Note not found.", action: "notes.get.v1" }, inputs("note"))).toEqual({ kind: "edit", label: "Choose the note again" });

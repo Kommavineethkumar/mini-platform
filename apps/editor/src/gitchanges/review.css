@@ -19,6 +19,7 @@
 .ed .rv-what .c, .ed .rv-what > button { margin-left: auto; }
 /* It comes and goes with what can be done, and the lines under it stay where they are. */
 .ed .rv-what > button { margin-block: calc(-1 * var(--sp-1)); }
+.ed .rv-end li button { grid-row: 1 / 3; grid-column: 2; }
 .ed .rv-what > .c + button { margin-left: 0; }
 .ed .rv-body { flex: 1; min-height: 0; position: relative; overflow: auto; outline: none; }
 .ed .rv-body .dr[data-at] { box-shadow: inset 0 1px 0 var(--focus-ring), inset 0 -1px 0 var(--focus-ring); }
@@ -46,7 +47,6 @@
 .ed .rv-end li + li { border-top: 1px solid var(--hair); }
 .ed .rv-end li .w { color: var(--ink); overflow-wrap: anywhere; }
 .ed .rv-end li .d { grid-row: 2; overflow-wrap: anywhere; font-size: var(--fs-sm); }
-.ed .rv-end li button { grid-row: 1 / 3; grid-column: 2; }
 .ed .rv-end .rv-acts { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--sp-2); }
 /* No room for both: the actions go under the file's name, across the bar. */
 @container (max-width: 700px) {

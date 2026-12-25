@@ -1,9 +1,10 @@
-// The menu of one task, wherever it stands on the board, in the table or on the timeline: another column or another day in two
-// presses, without opening it. A right-click, the button in a card's corner, or M on the task that has the keyboard.
+// The menu of one task, wherever it stands on the board, in the table or on the timeline: another column, another day or your own
+// name in two presses, without opening it. A right-click, the button in a card's corner, or M on the task that has the keyboard.
 import type { RefObject } from "preact";
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import { Icon, MenuItem, MenuSep, Popover } from "@mini/kit";
 import type { Column, Task } from "./core";
+import { assigneeValue } from "./core";
 import { columnsFor, daysFor } from "./cardDays";
 import "./cardMenu.css";
 
@@ -42,9 +43,10 @@ export function useCardMenu(page: RefObject<HTMLElement>, on: boolean): CardMenu
   return { at, openAt, close: useCallback(() => setAt(null), []) };
 }
 
-export function CardMenu({ menu, tasks, columns, done, today, onMove, onDue }: {
+export function CardMenu({ menu, tasks, columns, done, today, onMove, onDue, onTake }: {
   menu: CardMenuState; tasks: readonly Task[]; columns: readonly Column[]; done: string | undefined; today: string;
   onMove: (id: string, column: string) => void; onDue: (t: Task, due: string | null) => void;
+  /** Gives a task that nobody has to the person. Undefined where tasks have no assignee (your own board). */ onTake: ((t: Task) => void) | undefined;
 }) {
   const shown = useRef<Task>();
   const task = menu.at ? tasks.find((t) => t.id === menu.at?.id) : undefined;
@@ -59,6 +61,7 @@ export function CardMenu({ menu, tasks, columns, done, today, onMove, onDue }: {
     <Popover x={menu.at.x} y={menu.at.y} width={WIDTH} label={task.title} onClose={menu.close}>
       {to.map((c) => <MenuItem key={c.id} icon={c.id === done ? "check" : "right"} onClick={pick((t) => onMove(t.id, c.id))}>Move to {c.name}</MenuItem>)}
       {!finished && <MenuSep />}
+      {!finished && onTake && !assigneeValue(task) && <MenuItem icon="users" onClick={pick(onTake)}>Assign to me</MenuItem>}
       {!finished && daysFor(task, today).map((d) => <MenuItem key={d.label} icon={d.due ? "cal" : "x"} sub={d.day} onClick={pick((t) => onDue(t, d.due))}>{d.label}</MenuItem>)}
     </Popover>
   );

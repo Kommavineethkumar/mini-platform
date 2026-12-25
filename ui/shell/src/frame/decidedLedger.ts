@@ -1,5 +1,5 @@
 // Round two hundred and fifty-six (TRUST-SPEC.md 5.9 and 6.11): from the approval card to the line it made. A yes for this
-// task or Always allow… on the review dialog leaves a line in the Trust ledger, and the toast after it said only
+// task or Allow for a while… on the review dialog leaves a line in the Trust ledger, and the toast after it said only
 // "Allowed for a while. You can take it back in Settings." (or "Allowed."), with no way there: a person who wanted to see what
 // they had just allowed, or to take it back, had to find Settings › Agent and access and then the line among the others.
 // While What it can touch is on, that toast now has Open the Trust ledger. Nothing is read until it is pressed; the press reads
@@ -18,7 +18,7 @@ import { openCore } from "../state/store";
 import { PANE_TRUST_BUTTON, WHOLE_LEDGER_PARAMS } from "../pages/settings/trustForApp";
 import { openLedgerLinkOr } from "./PaneTouch";
 
-/** The decisions that leave a line in the ledger: a yes for this task (bound or not) and Always allow…. */
+/** The decisions that leave a line in the ledger: a yes for this task (bound or not) and Allow for a while…. */
 const LASTING: readonly Decision[] = ["allow_task", "allow_task_site", "allow_task_where", "allow_always"];
 
 /** Whether a decision leaves a line in the ledger (Allow once and Don't allow leave none a person can strike). */

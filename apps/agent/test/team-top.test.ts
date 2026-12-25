@@ -63,6 +63,19 @@ it("ends well when two people put the same chat there at once", async () => {
   expect(b.seen()).toEqual([one.id]);
 });
 
+it("stays where a teammate put it while the connection of somebody else who tried was gone", async () => {
+  const a = await seat(amy), b = await seat(ben), one = await share(a);
+  await calm();
+  ben.online(false);
+  await expect(keepTop(b.desk, b.top, one.id)).rejects.toThrow();
+  await keepTop(a.desk, a.top, one.id);
+  ben.online(true);
+  await expect.poll(() => b.seen()).toEqual([one.id]);
+  await calm();
+  expect(a.seen()).toEqual([one.id]);
+  expect(team.held(TOP_ROOM).map((e) => e.by)).toEqual([amy.id]);
+});
+
 it("holds a few, and says so when it is full", async () => {
   const a = await seat(amy), ids: string[] = [];
   for (let i = 0; i <= MAX_TOP; i++) ids.push((await share(a, `Chat ${i}`)).id);

@@ -5,7 +5,12 @@
 //   const put = boardHandoff({ from: "reader", title, groups: [{ title: chapter, items: [{ text, from }] }] });
 //   if (put) { const sent = await putOnBoard(mini, put); if (!sent.ok) say(sent.message); else if (put.left) say(boardLeftOut(put.left)); }
 //
+// When what is sent is one whole thing (a note, a task, an event, a file), say which with `thing`: with Canvas's "Cards from your other
+// apps" on (Labs), and on the person's own board, it lands as a live card in place of the notes. Anywhere else, and in an older
+// Canvas, the groups land as they always did, so they are sent too; without any, the title is the one note.
+//
 // Everything but `putOnBoard` is pure. A private tab is never in `groups`: the app leaves it out before it calls this.
+import * as MINI from "@mini/types/appIds";
 import { parseSource, type SourceRef } from "./source";
 
 /** The most Canvas takes at once: groups, notes in a group, notes in all, and characters. */
@@ -15,11 +20,17 @@ export type BoardSender = "browser" | "reader" | "notes" | "agent";
 /** One sticky note: its words, and where they came from when that can be opened again. */
 export interface BoardNote { text: string; from?: SourceRef | null }
 export interface BoardGroup { title: string; items: readonly BoardNote[] }
-export interface BoardPutInput { from: BoardSender; title: string; about?: string; groups: readonly BoardGroup[] }
+/** One thing of an app, by what names it there. `day` is `YYYY-MM-DD`; `path` is in the workspace. */
+export type BoardThing =
+  | { kind: "task" | "note"; id: string; title: string }
+  | { kind: "event"; id: string; day: string; title: string }
+  | { kind: "file"; path: string; title: string };
+export interface BoardPutInput { from: BoardSender; title: string; about?: string; groups: readonly BoardGroup[]; /** The one whole thing this is, for a live card. */ thing?: BoardThing | null }
 
 export interface BoardHandoff {
   v: 1; id: string; at: number; from: BoardSender; title: string; about?: string;
   groups: { title: string; items: { text: string; from?: SourceRef }[] }[];
+  thing?: BoardThing;
 }
 export interface BoardPut {
   /** The view params for Canvas. */
@@ -49,6 +60,19 @@ export function boardQuote(quote: string, own: { before?: string; after?: string
   // Own words of almost a whole sticky leave no room for a quote worth reading; its source still opens it.
   const room = max - said - 2, passage = room >= 24 || room >= words.length ? `“${cutWords(words, room)}”` : "";
   return cutWords([before, words ? passage : "", after].filter(Boolean).join("\n\n"), max);
+}
+
+const THING_TITLE_MAX = 200;
+/** A thing as another side sent it, or null when it does not name one: an id or a path that reads, a real day, one line of title. */
+export function boardThing(raw: unknown): BoardThing | null {
+  if (!raw || typeof raw !== "object") return null;
+  const r = raw as Record<string, unknown>, title = typeof r.title === "string" ? cutWords(oneLine(r.title.slice(0, THING_TITLE_MAX * 8)), THING_TITLE_MAX) : "";
+  if (!title) return null;
+  if (r.kind === "file") { const at = parseSource({ kind: "document", path: r.path }); return at?.kind === "document" && at.path === r.path ? { kind: "file", path: at.path, title } : null; }
+  const at = parseSource({ kind: "note", id: r.id });
+  if (at?.kind !== "note" || !at.id.trim()) return null;
+  if (r.kind === "task" || r.kind === "note") return { kind: r.kind, id: at.id, title };
+  return r.kind === "event" && typeof r.day === "string" && /^\d{4}-\d{2}-\d{2}$/.test(r.day) && !Number.isNaN(new Date(`${r.day}T00:00`).getTime()) ? { kind: "event", id: at.id, day: r.day, title } : null;
 }
 
 /** A new hand-off id: random letters and digits, new for every press. */
@@ -88,18 +112,19 @@ function shares(groups: readonly Clean[]): number[] {
 export const boardLeftOut = (left: number): string => `${left} more did not fit on the board.`;
 
 /**
- * The hand-off for these groups, or null when none of them has a word in it. Empty notes and empty groups go, a source that
+ * The hand-off for these groups, or null when none of them has a word in it and no thing is named. Empty notes and empty groups go, a source that
  * does not read is no source, everything is cut to what Canvas takes, and the line under the title says when some did not fit.
  */
 export function boardHandoff(input: BoardPutInput, now: { id?: string; at?: number } = {}): BoardPut | null {
-  const L = BOARD_PUT_LIMITS;
-  const clean = input.groups.map((g) => ({
+  const L = BOARD_PUT_LIMITS, thing = boardThing(input.thing);
+  const read = (from: readonly BoardGroup[]) => from.map((g) => ({
     title: cutWords(oneLine(g.title), L.groupTitle) || "Notes",
     items: g.items.flatMap((i) => {
       const text = cutWords(tidy(i.text), L.item), from = parseSource(i.from);
       return text ? [{ text, ...(from ? { from } : {}) }] : [];
     }),
   })).filter((g) => g.items.length > 0);
+  const words = read(input.groups), clean = words.length || !thing ? words : read([{ title: input.title, items: [{ text: thing.title }] }]);
   const all = clean.reduce((n, g) => n + g.items.length, 0);
   if (!all) return null;
   const fit = fitGroups(clean), keep = shares(fit);
@@ -108,14 +133,14 @@ export function boardHandoff(input: BoardPutInput, now: { id?: string; at?: numb
   const more = left ? boardLeftOut(left) : "";
   const about = [cutWords(tidy(input.about ?? ""), L.about - more.length - 1), more].filter(Boolean).join("\n");
   return {
-    params: { handoff: { v: 1, id: now.id ?? boardPutId(), at: now.at ?? Date.now(), from: input.from, title: cutWords(oneLine(input.title), L.title) || "Notes", ...(about ? { about } : {}), groups } },
+    params: { handoff: { v: 1, id: now.id ?? boardPutId(), at: now.at ?? Date.now(), from: input.from, title: cutWords(oneLine(input.title), L.title) || "Notes", ...(about ? { about } : {}), groups, ...(thing ? { thing } : {}) } },
     count, left,
   };
 }
 
 // ---------------------------------------------------------------- opening Canvas
 
-const CANVAS = "dev.mini.canvas";
+const CANVAS = MINI.canvas;
 /** The little this needs of `mini`, so a test can stand in for the shell. */
 export interface BoardHost {
   request(method: string, path: string): Promise<unknown>;

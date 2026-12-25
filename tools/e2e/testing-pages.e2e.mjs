@@ -116,7 +116,7 @@ try {
   await check("a page that changed: the step that failed, and Show in Browser", async () => {
     site.broken = true;
     await b("Run").click();
-    await f.getByText("Failed at step 3", { exact: true }).waitFor({ timeout: 45000 });
+    await f.getByRole("region", { name: "Result" }).getByText("Failed at step 3", { exact: true }).waitFor({ timeout: 45000 });
     await snap(page, "pages-failed");
     await b("Run all in My requests").click();
     await f.getByRole("heading", { name: "1 of 3 passed." }).waitFor({ timeout: 45000 });
@@ -145,7 +145,7 @@ try {
     await page.keyboard.press("Escape");
     await page.getByRole("button", { name: /Search, open or ask/ }).first().click();
     await page.waitForTimeout(400);
-    await page.getByPlaceholder("Do something here, or search everything").fill("run test"); await page.waitForTimeout(900);
+    await page.getByRole("combobox", { name: "Search, open or ask" }).fill("run test"); await page.waitForTimeout(900);
     await snap(page, "pages-launcher");
   });
 } catch (e) { console.log(`  FAIL ${e.stack}`); process.exitCode = 1; } finally {

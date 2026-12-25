@@ -16,6 +16,9 @@ import { selectionUrl, type BarSelection } from "./barRows";
 import { shortAddress } from "./plainWords";
 import { textToSend } from "./textToolRows";
 
+/** Free in the launcher. Outside it, away from a Mac, it groups the picked tabs, which means nothing while the launcher has the keyboard. */
+export const SEND_TO_KEY = "Mod+Shift+S";
+
 /** What "Send to…" sends for a row: something an app holds, or words the person typed, copied or selected. */
 export type SendSource =
   | { kind: "hit"; hit: CrossHit }
@@ -51,7 +54,7 @@ export function sendSource(it: PaletteItem | undefined, words: { typed: string; 
   const sel = words.selection;
   if (it.id.startsWith("sel:")) return sel?.text.trim() ? { kind: "words", text: sel.text, label: "Send the selected text to…", from: sel.from, ...(sel.appId ? { appId: sel.appId } : {}) } : null;
   const typed = words.typed.trim();
-  return typed && (it.kind === "typed" || TYPED_ROWS.has(it.id)) ? { kind: "words", text: typed, label: "Send what you typed to…", from: "the launcher" } : null;
+  return typed && (it.kind === "typed" || TYPED_ROWS.has(it.id)) ? { kind: "words", text: typed, label: "Send what you typed to…", from: "the command bar" } : null;
 }
 
 // ---------------------------------------------------------------- reading it
@@ -108,7 +111,7 @@ function previewText(preview: unknown): string | null {
   const p = preview as { kind?: unknown; content?: unknown; source?: unknown } | null;
   switch (p?.kind) {
     case "text": case "code": case "markdown": return typeof p.content === "string" ? p.content : null;
-    case "json": case "html": return typeof p.source === "string" ? p.source : null;
+    case "json": case "html": case "csv": return typeof p.source === "string" ? p.source : null;
     default: return null;
   }
 }
@@ -177,7 +180,7 @@ async function read(h: CrossHit, ask: (id: string, input: Record<string, unknown
       return textData(str(n.text), str(n.title));
     }
     case "file": {
-      const r = await ask(id, { path: ref, maxBytes: FILE_TEXT_MAX, trackRecent: false }) as { preview?: unknown } | null;
+      const r = await ask(id, { path: ref, maxBytes: FILE_TEXT_MAX, trackRecent: false, source: true }) as { preview?: unknown } | null;
       const text = previewText(r?.preview);
       return textData(text?.trim() ? text : ref, h.title);
     }

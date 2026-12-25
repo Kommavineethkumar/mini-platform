@@ -1,4 +1,4 @@
-// Look again (Labs): kept page text goes once History has no visit to the page any more (core/lookAgainHistoryTie.ts), and the
+// Look again: kept page text goes once History has no visit to the page any more (core/lookAgainHistoryTie.ts), and the
 // store's two ways to forget by row and by profile.
 import { describe, expect, it } from "vitest";
 import { HISTORY_TIE_GRACE_MS, clearCovers, clearedVerdict, readHistoryCleared, tieVerdict, visitBook, visitFor } from "./lookAgainHistoryTie";

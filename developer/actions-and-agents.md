@@ -99,11 +99,23 @@ The host validates input against your schema **before** your code runs, and an a
 mini: water.log.v1 does not take path. (invalid_input)
 ```
 
-Still validate in the handler. The schema is a first line of defence and a hint; your code is what protects your data. Throw an `Error` with a message a person can read, and it comes back to the caller as `worker_error`:
+Still validate in the handler. The schema is a first line of defence and a hint; your code is what protects your data. Throw an `Error` with a message a person can read and a `code` that says what kind of failure it is:
 
-```text
-mini: "ml" must be a whole number between 1 and 5000 (worker_error)
+```js
+throw Object.assign(new Error('"ml" must be a whole number between 1 and 5000'), { code: "invalid_input" });
 ```
+
+The code decides what an agent does next, so a slip is mended in one step instead of tried again or given up on:
+
+| `code` | Throw it when | What Mini's agent is told to do |
+| --- | --- | --- |
+| `invalid_input` | The request is wrong. Name the field and what it takes | Put that field right and call again |
+| `not_found` | Nothing goes by that id or name | Look it up with your list or search action, never guess |
+| `conflict` | It exists, but not in a state that allows this (locked, changed since, already done) | Read how things stand, then decide |
+| `forbidden` | This caller may not do it, whatever it sends | Stop. It is not tried again or worked around |
+| none, or any other | Your app itself failed. It arrives as `worker_error` | Change what the message names, or tell the person |
+
+If the work did not happen, throw. A result such as `{ "saved": false }` reads as a success to a caller that only looks whether the call went through.
 
 ## Side-effect classes
 
@@ -184,6 +196,8 @@ An agent never calls a capability directly. It reaches one in two ways:
 2. **The Platform tools app.** The bundled app `dev.mini.platform` offers the raw capabilities as `platform.*` actions: `platform.web.fetch.v1`, `platform.command.run.v1` (held to the workspace folder, no internet; `platform.command.online.v1` and `platform.command.outside.v1` reach further and ask for it), `platform.git.status.v1`, `platform.store.set.v1`, `platform.model.ask.v1`, `platform.reminder.set.v1`, `platform.notify.v1`, `platform.activity.recent.v1` and the rest. `platform.guide.v1` returns the guide: what each capability does, when to use it and which tool to call. Over MCP the same guide is the core tool `mini_capabilities`.
 
    It also reaches what Mini itself does for a team. An item your app names with `mini.shared.show` is one an agent can find: `platform.team.items.v1` lists what is on the team shelf, being discussed or handed over in the workspace or project the person is in, and with `show: "on_screen"` the items their window shows now, so that "hand this to Ben" works in your app as soon as it names its item, and `platform.team.discussion.read.v1` reads what was said about one item. `platform.team.discussion.reply.v1`, `platform.team.discussion.resolve.v1`, `platform.team.item.handover.v1`, `platform.team.item.done.v1`, `platform.team.shelf.keep.v1` and `platform.team.shelf.remove.v1` do what the person could do there; the person is asked each time, and teammates see the agent's name beside theirs. The agent sees what that person sees. Your app does nothing more for it.
+
+   It can go from one item to what belongs with it in other apps: `platform.items.linked.v1` reads that, and `platform.items.link.v1` links them. Let your items take part with [`linked.items`](linked-items.md).
 
 Both are ordinary actions, so the table above, the person's rules and approvals apply the same way.
 

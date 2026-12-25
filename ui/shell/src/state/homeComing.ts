@@ -4,6 +4,7 @@
 //
 // Schedule knows an event's thing by the way back its app gave with "Send to…", so only a thing with such a way back is asked about. An
 // event only the person can see comes without its title and is "Busy", as in "Today across your workspaces" (acrossDay.ts).
+import * as MINI from "@mini/types/appIds";
 import { plainName } from "@mini/types/projectNames";
 import { clock } from "./acrossDay";
 import type { Got } from "./askApp";
@@ -32,7 +33,7 @@ const WAY: Readonly<Record<string, (id: string) => Record<string, string> | null
   [NOTES_APP]: (id) => (NOTE_ID.test(id) ? { noteId: id } : null),
   [CANVAS_APP]: (id) => (OWN_BOARD.test(id) ? { board: id } : null),
   [CREATIVE_APP]: (id) => (SESSION_ID.test(id) ? { session: id } : null),
-  "dev.mini.agent": (id) => ({ conversationId: id }),
+  [MINI.agent]: (id) => ({ conversationId: id }),
   // A folder's row ends with a slash; the way back of what was sent from it does not.
   [FILES_APP]: (id) => (id.endsWith("/") ? { folder: afterOpen(id).slice(0, -1) } : file(id)),
   [READER_APP]: file,

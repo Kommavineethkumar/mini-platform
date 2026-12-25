@@ -16,13 +16,13 @@ import { onNativeFocus, onNativePagePress } from "../state/menusCore";
 import { frameById } from "./bridge";
 import { focusItsFrame } from "./focusReturn";
 import { PaneMenu } from "./ViewActions";
-import { popOut, openBeside } from "../state/store";
 import type { ViewItem } from "../state/layout";
 import { sidebarCommand } from "./sidebar/commands";
 import { sidebarGlidingIn, sidebarGlidingOut, sidebarSliding } from "./sidebarSlide";
 import { MENU_BUDGET, MORE_LABEL, folds, useMoreFold } from "./menuFold";
 import "./browserBand.css";
 import { focusFrontView } from "./focusReturn";
+import { bandPressed } from "./pageBack";
 
 // ---------------------------------------------------------------- room
 
@@ -155,7 +155,7 @@ function anchorFor(el: Element | null | undefined, itemId: string) {
 /** Presses that put a field in the Browser's own frame to write in: the keyboard goes along, or the first words would be lost here. */
 const WRITES_NEXT: ReadonlySet<string> = new Set(["videoNotes", "menu:videoNotes"]);
 const press = (view: BandView, id: string, el?: Element | null) => {
-  void toolbarCall(view.itemId, "toolbar.item", { id, anchor: anchorFor(el, view.itemId) });
+  void toolbarCall(view.itemId, "toolbar.item", { id, anchor: anchorFor(el, view.itemId), byKey: bandPressed(el) });
   if (WRITES_NEXT.has(id)) focusFrontView();
 };
 
@@ -248,7 +248,8 @@ export function BandLeft({ view, fit, hidden, variant = "filled", part = "all", 
             </button>
           )}
           <button type="button" class="bb-text" aria-label={`Address: ${label}${showLock ? ", not secure" : ""}${s.title && !blank ? `, ${s.title}` : ""}. Search or type an address`} aria-expanded={open} title={[s.url, ...unsaid].filter(Boolean).join(" · ") || undefined} onClick={() => setOpen(true)}
-            onContextMenu={(e) => { e.preventDefault(); setMenu({ ...menuAt(e), key: viewTabKey }); }}>
+            onContextMenu={(e) => { e.preventDefault(); setMenu({ ...menuAt(e), key: viewTabKey }); }}
+            onKeyDown={(e) => { if (isMenuKey(e)) { e.preventDefault(); setMenu({ ...menuUnder(e), key: viewTabKey }); } }}>
             {showIndicator && <span class="bb-ic" aria-hidden="true">{indicator}</span>}
             {!iconOnly && <span class={`bb-t${blank ? " ph" : ""}`}>{label}</span>}
             {title && <><span class="bb-rule" aria-hidden="true" /><span class="bb-title">{title}</span></>}
@@ -343,7 +344,7 @@ function ReloadButton({ view }: { view: BandView }) {
   );
 }
 
-const ROW_ICON: Record<string, string> = { search: "search", history: "history", bookmark: "bookmark", tab: "layers", url: "globe", ask: "agent", site: "search", team: "users" };
+const ROW_ICON: Record<string, string> = { search: "search", history: "history", bookmark: "bookmark", tab: "layers", url: "globe", ask: "agent", job: "clock", site: "search", team: "users" };
 
 /** One key hint in the suggestions' footer: the keys as this computer writes them (⌘↵ on a Mac, Ctrl+Enter elsewhere), then what they do. */
 const KeyHint = ({ keys, children }: { keys: readonly string[]; children: ComponentChildren }) => (
@@ -351,7 +352,7 @@ const KeyHint = ({ keys, children }: { keys: readonly string[]; children: Compon
 );
 
 /** What the footer says Enter does with the row it would take: ask Mini on the Browser's "Ask Mini" row (BRW-02), open at the change, or go. */
-export const enterWord = (r: ToolbarSuggestion | undefined) => r?.scope ? `search ${r.scope.name}` : r?.kind === "ask" ? "ask Mini" : r?.note ? "open at the change" : "go";
+export const enterWord = (r: ToolbarSuggestion | undefined) => r?.scope ? `search ${r.scope.name}` : r?.kind === "ask" ? "ask Mini" : r?.kind === "job" ? "start it" : r?.note ? "open at the change" : "go";
 
 /** The panes stage: the area a page lives in, the shield's reach. */
 const stageOf = (shell: Element | null) => shell?.querySelector<HTMLElement>(".panes") ?? shell?.querySelector<HTMLElement>(".main") ?? null;
@@ -392,10 +393,14 @@ function addressGeometry(pill: HTMLElement | null, pane?: HTMLElement | null, op
 
 /** Where a context menu opens: at the pointer, or at the element's bottom-left when it came from the keyboard (the Menu key, Shift+F10). */
 function menuAt(e: MouseEvent): { x: number; y: number } {
-  if (e.clientX !== 0 || e.clientY !== 0) return { x: e.clientX, y: e.clientY };
+  return e.clientX !== 0 || e.clientY !== 0 ? { x: e.clientX, y: e.clientY } : menuUnder(e);
+}
+function menuUnder(e: Event): { x: number; y: number } {
   const r = (e.currentTarget as Element).getBoundingClientRect();
   return { x: r.left, y: r.bottom };
 }
+/** A Mac sends no contextmenu for Shift+F10 and has no Menu key, so the address menu was out of reach there: the keys are read here. */
+const isMenuKey = (e: KeyboardEvent) => (e.key === "ContextMenu" || (e.key === "F10" && e.shiftKey)) && !e.altKey && !e.ctrlKey && !e.metaKey;
 
 /** The address bar's small menu: Paste and go, and Copy link while the bar shows the page's own address on a web page. */
 function AddressMenu({ view, at, copy, onClose, onPick }: { view: BandView; at: { x: number; y: number }; copy: boolean; onClose: () => void; onPick?: () => void }) {
@@ -580,6 +585,7 @@ function AddressPanel({ view, pill, openWidth, selectRequest, onClose }: { view:
       e.stopPropagation();
       return;
     }
+    if (!fromOtherControl && isMenuKey(e)) { e.preventDefault(); setMenu(menuUnder(e)); return; }
     const active = suggestedFor.current === currentText.current ? rows : [];
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
       if (!active.length || e.shiftKey || e.altKey || e.ctrlKey || e.metaKey) return;
@@ -891,7 +897,7 @@ export function BandRight({ view, fit, hidden, pane }: { view: BandView; fit: Ba
   // What stands in sight: a group is one row until it is opened.
   const pieces = menuPieces(menu), inSight = (p: Piece) => "group" in p || isRow(p.row);
   const menuRows = pieces.filter(inSight).length;
-  const tail = rare.length + 1 + (pane ? 3 : 0); // the rare items, Customize toolbar…, and a lone pane's own three rows
+  const tail = rare.length + 1 + Number(!!pane); // the rare items, Customize toolbar…, and a lone pane's View options…
   const room = Math.min(menuRows, Math.max(0, MENU_BUDGET - 1 - lead));
   const fits = !folds(lead + room, menuRows - room + tail);
   // Where More… cuts the app's menu: after its first `room` rows (a heading or separator just before the cut goes with the rest).
@@ -936,15 +942,9 @@ export function BandRight({ view, fit, hidden, pane }: { view: BandView; fit: Ba
           {folded ? <MenuItem icon="more" onClick={reveal}>{MORE_LABEL}</MenuItem> : (
             <>
               <MenuSep />
-              <MenuItem icon="gear" onClick={() => { close(); setCustomize(true); }}>Customize toolbar…</MenuItem>
-              {pane && (
-                <>
-                  <MenuSep />
-                  <MenuItem icon="popout" onClick={() => { close(); popOut({ appId: pane.appId, viewId: pane.viewId, params: pane.params }); }}>Open in new window</MenuItem>
-                  <MenuItem icon="beside" onClick={() => { close(); openBeside(pane.id); }}>Open beside</MenuItem>
-                  <MenuItem icon="sliders" onClick={() => { const at0 = at; close(); setViewMenu({ x: at0?.x ?? 8, y: at0?.y ?? 52 }); }}>View options…</MenuItem>
-                </>
-              )}
+              <MenuItem icon="gear" onClick={() => { close(); setCustomize(true); }}>Customise toolbar…</MenuItem>
+              {/* Open in new window and Open beside are in that menu: here too, they were two rows for one thing. */}
+              {pane && <MenuItem icon="sliders" onClick={() => { const at0 = at; close(); setViewMenu({ x: at0?.x ?? 8, y: at0?.y ?? 52 }); }}>View options…</MenuItem>}
             </>
           )}
         </Popover>
@@ -966,7 +966,7 @@ function Customize({ view, fit, onClose }: { view: BandView; fit: Fit | null; on
   const wanted = placed?.band.length ?? 0;
   const fits = fit ? fit.shown.length : wanted;
   return (
-    <Dialog title="Customize toolbar" sub={`Choose where each ${name} item goes: in the top bar, in the More menu, or nowhere. ${wanted > fits ? `${fits} of ${wanted} fit at this width; the rest wait in the menu.` : "Items that don't fit at a narrow width wait in the menu."}`} width={520} onClose={onClose}
+    <Dialog title="Customise toolbar" sub={`Choose where each ${name} item goes: in the top bar, in the More menu, or nowhere. ${wanted > fits ? `${fits} of ${wanted} fit at this width; the rest wait in the menu.` : "Items that don't fit at a narrow width wait in the menu."}`} width={520} onClose={onClose}
       footer={<><Button kind="ghost" disabled={!hasToolbarItemChoices(appId)} onClick={() => void resetToolbarItems(appId)}>Reset to default</Button><span style={{ flex: 1 }} /><Button kind="primary" onClick={onClose}>Done</Button></>}>
       <ul class="bb-cust" aria-label="Items">
         {all.map((it, i) => (

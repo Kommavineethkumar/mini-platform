@@ -8,7 +8,7 @@ import { formatShortcut, isApplePlatform, platformKind, type PlatformKind } from
 export type CommandId =
   | "next" | "prev" | "first" | "last" | "gotoPage" | "goBack" | "toggleView" | "cycleMode" | "toggleHdr"
   | "sizeUp" | "sizeDown" | "zoomReset" | "rotateRight" | "rotateLeft" | "toggleHand" | "lineHeight" | "toggleSidebar" | "find" | "escape"
-  | "present" | "bookmark" | "properties" | "print" | "saveCopy" | "shortcuts";
+  | "present" | "selectText" | "bookmark" | "properties" | "print" | "saveCopy" | "shortcuts";
 /** Keys that are not commands of the Reader's own: each works with its lab on, one while presenting (stage/), one on the pages (cutout/),
  *  two with a review open (tasks/). */
 export type BindingId = CommandId | "blackScreen" | "cutOut" | CommentKeyId;
@@ -24,7 +24,7 @@ export interface KeyBinding<Id extends BindingId = CommandId> {
   /** Live on the start screen and while a document opens, not only once one is ready. */
   noDocument?: true;
 }
-export interface KeyContext { ready: boolean; typing: boolean; view: "page" | "reflow"; presenting: boolean }
+export interface KeyContext { ready: boolean; typing: boolean; view: "page" | "reflow"; presenting: boolean; /** Words are selected: Shift with an arrow, Home or End takes more of them, as in any text. */ selecting?: boolean }
 export interface KeyLike { key: string; shiftKey: boolean; altKey: boolean; ctrlKey: boolean; metaKey: boolean }
 
 export const BINDINGS: readonly KeyBinding[] = [
@@ -51,6 +51,7 @@ export const BINDINGS: readonly KeyBinding[] = [
   // Line spacing only shapes the reading view, so the key does nothing, and changes nothing, in page view.
   { id: "lineHeight", keys: ["l"], label: "Line spacing", group: "View", view: "reflow" },
   { id: "toggleSidebar", keys: ["s"], label: "Contents and search results", group: "Tools" },
+  { id: "selectText", keys: ["m"], label: "Select a paragraph (Shift and arrows take more)", group: "Tools" },
   { id: "bookmark", keys: ["b"], label: "Bookmark this page, or remove its bookmark", group: "Tools" },
   { id: "find", keys: ["Mod+f", "/"], label: "Find in PDF", group: "Find", noDocument: true },
   { id: "properties", keys: ["Mod+i"], label: "Properties", group: "Tools" },
@@ -77,7 +78,7 @@ interface Parsed { mod: boolean; shift: boolean; alt: boolean; key: string }
 function parse(spec: string): Parsed {
   const parts = spec.split("+");
   // A bare "+" key splits into two empty strings; it is the key itself.
-  const key = spec.endsWith("++") || spec === "+" ? "+" : parts[parts.length - 1]!;
+  const key = spec.endsWith("++") || spec === "+" ? "+" : parts[parts.length - 1];
   const flags = spec.endsWith("+") ? parts.slice(0, -2) : parts.slice(0, -1);
   return { mod: flags.includes("Mod"), shift: flags.includes("Shift"), alt: flags.includes("Alt"), key };
 }
@@ -88,6 +89,7 @@ const PARSED = BINDINGS.map((b) => ({ b, specs: b.keys.map(parse) }));
 // modifiers. With no document ready, only a binding marked `noDocument` is.
 export function matchKey(e: KeyLike, ctx: KeyContext): CommandId | null {
   const mod = e.metaKey || e.ctrlKey;
+  if (ctx.selecting && e.shiftKey && /^(Arrow|Home$|End$)/.test(e.key)) return null;
   for (const { b, specs } of PARSED) {
     if (b.view && b.view !== ctx.view) continue;
     if (ctx.presenting && b.id !== "escape") continue;

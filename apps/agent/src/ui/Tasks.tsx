@@ -3,7 +3,7 @@
 // toast, and the section titles of the flow (In progress, Queued for a slot, Last 7 days).
 // AGT-09: a going run's Pause, Take over, Hand back and Stop sit in one row menu with a help sentence each (`RunMenu`).
 import { agoInline } from "./agoInline";
-import { Button, Card, Empty, Icon, LinkButton, Pill, Popover, Skeleton, ago } from "@mini/kit";
+import { Button, Card, Empty, Icon, LinkButton, Pill, Popover, Skeleton, ago, Waiting, useListMotion } from "@mini/kit";
 import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { RunSummary } from "../core/types";
@@ -115,7 +115,7 @@ function QueuedRow({ c, q, onRemove }: { c: Controller; q: QueuedTask; onRemove:
   const mine = c.ownsWaiting(q);
   const removable = mine && c.canRemoveWaiting(q);
   return (
-    <div class="trow" style={{ flexWrap: "wrap", rowGap: "var(--sp-15)" }}>
+    <div class="trow" data-flip-key={`queued-${q.id}`} style={{ flexWrap: "wrap", rowGap: "var(--sp-15)" }}>
       <div style={{ flex: "1 1 180px", minWidth: 0 }}>
         <div class="t" title={q.title}>{q.title}</div>
         <div class="s muted">{mine ? `Waits for a free slot. Queued ${agoInline(q.at)}.` : `Waits for a free slot in another Agent pane: remove it there. Queued ${agoInline(q.at)}.`}</div>
@@ -133,7 +133,7 @@ function QueuedRow({ c, q, onRemove }: { c: Controller; q: QueuedTask; onRemove:
 /** A run just taken out of the queue, with Undo while its message is still held unsent in its chat. */
 function RemovedRow({ c, id, title }: { c: Controller; id: string; title: string }) {
   return (
-    <div class="trow" role="status" style={{ flexWrap: "wrap", rowGap: "var(--sp-15)" }}>
+    <div class="trow" data-flip-key={`removed-${id}`} role="status" style={{ flexWrap: "wrap", rowGap: "var(--sp-15)" }}>
       <div style={{ flex: "1 1 180px", minWidth: 0 }}>
         <div class="t" title={title}>{title}</div>
         <div class="s muted">Removed from the queue. It never started; its message waits in its chat, unsent.</div>
@@ -222,7 +222,7 @@ function RunRow({ c, r, onOpenChat, openTaskChat, chatStatus, recoveryOpening, c
     : going ? `started ${agoInline(r.startedAt)}`
     : r.endedAt ? `took ${dur(r.endedAt - r.startedAt)}, ${agoInline(r.endedAt)}` : ago(r.startedAt);
   return (
-    <div class="trow" style={{ flexWrap: "wrap", rowGap: "var(--sp-15)" }}>
+    <div class="trow" data-flip-key={r.id} style={{ flexWrap: "wrap", rowGap: "var(--sp-15)" }}>
       <div style={{ flex: "1 1 180px", minWidth: 0 }}>
         <div class="t" title={name}>{name}</div>
         {(bot || (r.interactionMode && r.interactionMode !== "act") || r.dryRun || r.triggerSource) && (
@@ -356,6 +356,11 @@ export function Tasks({ c, onOpenChat }: { c: Controller; onOpenChat: () => void
     if (gone.matches(".ag-look-reset")) return page.current?.querySelector<HTMLElement>(".tasks-picks .pick");
     return same || firstControl([row, ...rows.slice(Math.max(0, at)), rows[at - 1], page.current]);
   }, { rows: ".trow" });
+  // Remove, Undo, Dismiss and Stop: the row goes, and what is under it closes up. Recent runs are a list of their own, so another choice of them settles that list alone.
+  useListMotion(page, [...going.map((r) => r.id), ...shownQueued.map((q) => `queued-${q.id}`), ...removed.map((r) => `removed-${r.id}`), ...interrupted.map((r) => r.id)],
+    { ready: t.loaded, selector: ":not(.tasks-recent) > .trow[data-flip-key]" });
+  const recentBox = useRef<HTMLDivElement>(null);
+  useListMotion(recentBox, recentShown.map((r) => r.id), { ready: t.loaded, view: recentPick });
   // With nothing going on, the empty page itself offers the one next step, and the head does not say it twice.
   const idle = t.loaded && !t.readError && !t.queueReadError && !slotsWithoutRow && going.length === 0 && shownQueued.length === 0;
   const newChat = (kind?: "primary") => <Button {...(kind ? { kind } : { size: "sm" as const })} icon="plus" onClick={() => { c.newChat(); onOpenChat(); }}>New chat</Button>;
@@ -388,7 +393,7 @@ export function Tasks({ c, onOpenChat }: { c: Controller; onOpenChat: () => void
           </div>
         )}
         {!t.loaded ? (
-          !t.readError && <><Skeleton width="70%" /><Skeleton width="50%" /></>
+          !t.readError && <Waiting style={{ display: "flex", flexDirection: "column", gap: "var(--sp-35)" }}><Skeleton width="70%" /><Skeleton width="50%" /></Waiting>
         ) : (
           <>
             <Group title="In progress" label="tasks-in-progress" count={going.length} sub={`up to ${limit} at once`}>
@@ -420,7 +425,7 @@ export function Tasks({ c, onOpenChat }: { c: Controller; onOpenChat: () => void
                   ))}
                 </span>
               )}>
-                {recentShown.length ? recentShown.map(runRow) : <p class="muted">No runs here. <button type="button" class="ag-look-reset" onClick={() => setRecentPick("all")}>Show all</button></p>}
+                <div ref={recentBox} class="tasks-group tasks-recent">{recentShown.length ? recentShown.map(runRow) : <p class="muted">No runs here. <button type="button" class="ag-look-reset" onClick={() => setRecentPick("all")}>Show all</button></p>}</div>
               </Group>
             )}
           </>

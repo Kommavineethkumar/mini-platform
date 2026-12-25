@@ -1,4 +1,8 @@
 import { describe, expect, it } from "vitest";
+import { outcomeId } from "../../../../apps/schedule/src/cameOfIt";
+import { decidedWords } from "../../../../apps/notes/src/board/decided";
+import { DECISION_LABEL } from "../../../../apps/teamboard/src/decisions";
+import { pollKey, pollPickId, pollPickValue, pollValue } from "@mini/types/teamPolls";
 import { workOf, type Goal } from "./goals";
 import { chosen, latestRecap, likelyWeek, linesFor, mergeLines, oldRecaps, parseRecap, recapId, recapValue, recapsOf, saysNothing, startOff, weekChoices, weekKey, weekStart, type Lines } from "./weekRecap";
 
@@ -66,6 +70,32 @@ describe("the lines Mini offers", () => {
   it("says what was decided that week, with what it is about", () => {
     const o = offer([], { items: [{ title: "Pricing note", decided: [{ text: "Yearly plans only", at: at(23) }, { text: "Old", at: at(9) }] }, { title: "Launch", decided: [{ text: "We go in January", at: at(21) }] }, { title: "Quiet" }] });
     expect(linesFor(o, "2026-12-21", NOW).decided).toEqual(["Launch: We go in January", "Pricing note: Yearly plans only"]);
+  });
+  it("says what a meeting decided, by the meeting, and nothing of one that is gone", () => {
+    const start = at(22), place = { event: "e1", start, of: start }, event = { title: "Design review", kind: "meeting", start, end: start + 36e5, host: { id: "u_asha", name: "Asha" }, attendees: [] };
+    const row = (id: string, value: unknown) => ({ id, value, seq: 1, by: "u_asha", at: NOW }), o = (key: string, text: string, t: number, more: object = {}) => row(outcomeId(`p~${key}~u_asha`, start), { ...place, text, at: t, name: "Asha", ...more });
+    const talk = [o("aaaaaaaa", "We open on a Tuesday", at(22), { about: "Which day?" }), o("bbbbbbbb", "From last week", at(16)), o("cccccccc", "Of an event that is gone", at(22), { event: "e2" }), row("p~dddddddd~u_asha", { ...place, text: "Only a point", at: at(22), name: "Asha" }), row("o~x~nonsense", 4)];
+    const got = linesFor({ ...offer([]), events: [row("e1", event), row("e3", null)], talk }, "2026-12-21", NOW);
+    expect(got).toEqual({ ...NONE, decided: ["Design review: We open on a Tuesday"] });
+    expect(JSON.stringify(got)).not.toContain("Asha");
+  });
+  it("says what a poll came to in the week it closed, and nothing of one that is open or level", () => {
+    const poll = (id: string, text: string, picks: number[], closed: number | null, asked = at(20)) => {
+      const q = { id, by: "u_ben", asked, question: { text, answers: ["Soup", "Pizza"], several: false } };
+      return [...picks.map((n, i) => ({ id: pollPickId(q, `u_${i}`), by: `u_${i}`, seq: i + 1, at: at(20, 11), value: pollPickValue(q, [n]) })),
+        { id: pollKey(id, q.by), by: q.by, seq: 9, at: closed ?? asked, value: pollValue({ ...q, byName: "Ben", ...(closed ? { closed: { people: picks.length } } : {}) }) }];
+    };
+    const asked = [...poll("a", "Where do we eat?", [1, 1, 0], at(22)), ...poll("b", "Level?", [0, 1], at(22)), ...poll("c", "Nobody?", [], at(22)), ...poll("d", "Open?", [1], null), ...poll("e", "Last week?", [0], at(20, 15))];
+    expect(linesFor({ ...offer([]), asked }, "2026-12-21", NOW).decided).toEqual(["Poll: Where do we eat? Pizza"]);
+    expect(linesFor({ ...offer([]), asked }, "2026-12-14", NOW).decided).toEqual(["Poll: Last week? Soup"]);
+  });
+  it("takes a decision on the board as decided once it says so, and not as work that is open or finished", () => {
+    const made = { labels: ["decision"], createdAt: at(22) }, note = decidedWords("2026-12-22", "Launch meeting", "2026-12-24");
+    const o = offer([
+      task("a", "Yearly plans only", "todo", at(23), { labels: [DECISION_LABEL], createdAt: at(22), notes: note }), task("b", "Which name?", "todo", at(23), made), task("c", "We rent the room", "done", at(23), made),
+      task("d", "Ship in two steps", "todo", at(23), { labels: ["Decision", "Workshop"], createdAt: at(23, 12) }), task("e", "Of last week", "todo", at(23), { ...made, createdAt: at(16), notes: note }), task("f", "Call the printer", "done", at(23), { notes: "Decided on the phone" }),
+    ]);
+    expect(linesFor(o, "2026-12-21", NOW)).toEqual({ ...NONE, done: ["Call the printer"], decided: ["Yearly plans only", "We rent the room", "Ship in two steps"], open: ["1 open task on the board"] });
   });
   it("says how far each goal is, and which one was reached", () => {
     const o = offer([task("a", "A", "done", at(22)), task("b", "B", "todo", at(22))], { open: [goal("Open the beta", { tasks: ["a", "b"], day: "2026-12-23" }), goal("Learn")], reached: [goal("Hire", { reached: at(22) }), goal("Old", { reached: at(2) })] });

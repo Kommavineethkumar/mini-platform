@@ -3,7 +3,7 @@
 // cards lights those cards on the board; a theme can be stacked with one press. Everything it writes is a note in the
 // session, so everyone reads the same words, and every note says who asked.
 import type { JSX } from "preact";
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from "preact/hooks";
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { BotAvatar, Button, IconButton, MenuItem, MenuSep, Popover, motionLevel, type BotAvatarState } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import {
@@ -14,6 +14,7 @@ import {
 import { oneLine, RULES_ID, stackId, stackNameId, type Board, type CardView, type Entry, type Item, type Kind, type Person } from "./model";
 import type { Room } from "./rooms";
 import type { Stacks } from "./stacks";
+import { focusLost, useKeepFocus } from "./keepFocus";
 import "./helper.css";
 
 /** Creative's `labsHelper` setting, followed live; off when Creative is not hosted. */
@@ -152,12 +153,29 @@ export function SessionHelper(p: SessionHelperProps) {
   const seen = useRef<Set<string> | null>(null);
   if (seen.current === null) seen.current = new Set(notes.map((n) => n.id));
   const fresh = shown !== null && !seen.current.has(shown.id);
-  useEffect(() => { if (shown) seen.current?.add(shown.id); }, [shown]);
+  // A new note is read out on every screen: it came in silence, also for the person who asked.
+  const [heard, setHeard] = useState("");
+  useEffect(() => {
+    if (!shown) return;
+    if (!seen.current?.has(shown.id)) setHeard(`Helper: ${[shown.value.text, ...(shown.value.asks ?? [])].join(" ")}`);
+    seen.current?.add(shown.id);
+  }, [shown]);
   // The notes under the one on show lie as a small stack behind the line; "Earlier" fans them out.
   const earlier = useMemo(() => earlierOf(notes, shown?.id ?? null), [notes, shown]);
   const [open, setOpen] = useState(false);
   const earlierId = useId();
   useEffect(() => { if (earlier.length === 0) setOpen(false); }, [earlier.length]);
+
+  // "Put this note away" goes with its note, and Ask is off while the helper thinks: the keyboard stays on this line.
+  const strip = useRef<HTMLElement>(null);
+  const toActions = () => strip.current?.querySelector<HTMLElement>(".helper-actions button:not(:disabled)")?.focus({ preventScroll: true });
+  useKeepFocus(strip, toActions);
+  const asked = useRef(false);
+  useLayoutEffect(() => {
+    if (thinking || !asked.current) return;
+    asked.current = false;
+    if (focusLost()) toActions();
+  }, [thinking]);
 
   // "Ago" moves on by itself.
   const [now, setNow] = useState(() => Date.now());
@@ -204,6 +222,7 @@ export function SessionHelper(p: SessionHelperProps) {
     } else {
       body = { text: promptText(b, k, v, `${self.id}:${at}`) };
     }
+    asked.current = true;
     setThinking(true);
     const wait = motionLevel() === "off" ? 0 : THINK_MS;
     setTimeout(() => {
@@ -272,8 +291,9 @@ export function SessionHelper(p: SessionHelperProps) {
   const canRead = !roundOn && board.cards > 0;
 
   return (
-    <section class={`helper-strip${thinking ? " thinking" : ""}${open ? " open" : ""}`} aria-label="Session helper"
+    <section ref={strip} class={`helper-strip${thinking ? " thinking" : ""}${open ? " open" : ""}`} aria-label="Session helper"
       data-under={open ? undefined : String(Math.min(earlier.length, 2))}>
+      <span class="sr-only helper-heard" role="status">{heard}</span>
       <span class="helper-face"><BotAvatar seed={`creative-helper:${kind}`} state={state} size="md" /></span>
       <div class="helper-body">
         <p class="helper-head">

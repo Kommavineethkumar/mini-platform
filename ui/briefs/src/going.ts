@@ -16,8 +16,8 @@ export interface GoingPorts<T extends GoingTask = GoingTask> extends CommentPort
 }
 interface Common<T extends GoingTask> { ports: GoingPorts<T>; meId: string; /** Gets the task as it was just read. */ seen(r: GoingRead<T>): void }
 
-const holderOf = (t: GoingTask): string | undefined => { const p = typeof t.assignee === "string" ? addressParts(t.assignee) : null; return p?.kind === "user" && p.host === null ? p.id : undefined; };
-const whoHas = (t: GoingTask): string => `${t.assigneeLabel?.trim() || (holderOf(t) ? "Somebody else" : "Nobody")} has this task now`;
+export const holderOf = (t: GoingTask): string | undefined => { const p = typeof t.assignee === "string" ? addressParts(t.assignee) : null; return p?.kind === "user" && p.host === null ? p.id : undefined; };
+export const whoHas = (t: GoingTask): string => `${t.assigneeLabel?.trim() || (holderOf(t) ? "Somebody else" : "Nobody")} has this task now`;
 const why = (ports: CommentPorts, e: unknown): string => (ports.reason ?? reasonOf)(e);
 const stop = (key: string, notice: string) => setAnswer(key, { phase: "idle", notice });
 

@@ -69,7 +69,7 @@ const flush = (ms = 0) => act(async () => { await new Promise((r) => setTimeout(
 const mount = async () => { act(() => { render(h(TrustLedger, { rules: [], orgNameOf: () => "Halden Studio", reload: () => {}, toast }), root); }); await flush(); await flush(); };
 const button = (t: string) => [...document.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === t);
 const said = () => root.querySelector('[role="status"].tl-said')?.textContent;
-const openMenu = (i = 0) => act(() => { root.querySelectorAll<HTMLButtonElement>('button[aria-label^="More for: "]')[i]!.click(); });
+const openMenu = (i = 0) => act(() => { root.querySelectorAll<HTMLButtonElement>('button[aria-label^="More for: "]')[i].click(); });
 const menuItem = (t: string) => [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((b) => b.textContent?.trim() === t);
 const field = (label: string) => {
   const l = [...root.querySelectorAll("label")].find((x) => x.textContent?.trim() === label)!;
@@ -354,7 +354,7 @@ describe("legacy permissions (step 13)", () => {
   it("keeps one legacy yes from its row, and says how many when one is skipped", async () => {
     lines = [legacy("a"), legacy("b")];
     await mount();
-    await act(async () => { root.querySelectorAll<HTMLButtonElement>(".tl-act button")[0]!.click(); await Promise.resolve(); });
+    await act(async () => { root.querySelectorAll<HTMLButtonElement>(".tl-act button")[0].click(); await Promise.resolve(); });
     await flush();
     expect(keepTrust).toHaveBeenCalledWith({ ids: ["rule:a"], days: 30 });
     keepTrust.mockImplementationOnce(async () => ({ kept: [legacy("a")], skipped: [{ id: "rule:b", reason: "has_end" }] }));
@@ -467,7 +467,7 @@ describe("guests (TRUST-HOST.md Part 5)", () => {
     expect(buttonsIn(row, "Remove")).toEqual([]);
     await openMenu();
     expect([...document.querySelectorAll('[role="menuitem"]')].map((m) => m.textContent?.trim())).toEqual(["Details"]);
-    act(() => { buttonsIn(row, "Disconnect")[0]!.click(); });
+    act(() => { buttonsIn(row, "Disconnect")[0].click(); });
     expect(document.body.textContent).toContain("Disconnect Claude Code?");
     expect(document.body.textContent).toContain("its permissions for panes are removed");
     expect(revokeAgent).not.toHaveBeenCalled();
@@ -510,11 +510,11 @@ describe("guests (TRUST-HOST.md Part 5)", () => {
     await openMenu();
     expect(menuItem("Disconnect Claude Code")).toBeTruthy();
     act(() => { menuItem("Details")!.click(); });
-    const details = row.querySelector(".tl-details")!.textContent!;
+    const details = row.querySelector(".tl-details")!.textContent;
     expect(details).toContain("Claude Code (ag_1)");
     expect(details).toContain("Over MCP");
     expect(details).toContain("mcp_s1, started 5 min ago");
-    await act(async () => { buttonsIn(row, "Remove")[0]!.click(); await Promise.resolve(); });
+    await act(async () => { buttonsIn(row, "Remove")[0].click(); await Promise.resolve(); });
     await flush();
     expect(revoke).toHaveBeenCalledWith("rule:p1");
     expect(revokeAgent).not.toHaveBeenCalled(); // the session goes on: the next call asks

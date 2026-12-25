@@ -12,6 +12,7 @@ import { layoutMode } from "../state/layoutModeModel";
 import { glanceManual } from "../state/glanceSafeStore";
 import { labGlance } from "../state/labSignals";
 import { NOW_SHOWN } from "../state/home";
+import { HOME_IDEAS_KEY, homeIdeasOff } from "../state/homeIdeas";
 import { homeRequests } from "../state/homeShown";
 import { now } from "../state/sidebar";
 import { apps, contexts, layout, pendingRequests, recents, reviewRequestId, winW } from "../state/store";
@@ -61,6 +62,28 @@ it("first use: the greeting, the question and the apps, with no empty heading", 
   expect([...root.querySelectorAll(".home-app-name")].map((b) => b.textContent)).toEqual(["Agent", "Notes", "Library"]);
   expect(root.querySelector(".home-ask-input")?.getAttribute("aria-label")).toBe("Ask the Agent");
   expect(root.querySelector<HTMLButtonElement>(".home-ask-go")?.disabled).toBe(true);
+});
+
+it("offers a person who is new to the Agent three ideas: one asks, one to finish opens the Agent unsent, and × is for good", async () => {
+  apps.value = [app(AGENT, "Agent"), app("dev.mini.schedule", "Schedule"), app("dev.mini.trips", "Trips"), app("dev.mini.spending", "Spending")];
+  show();
+  const ideas = () => [...root.querySelectorAll<HTMLButtonElement>(".home-idea")], press = (t: string) => act(async () => { ideas().find((b) => b.textContent === t)?.click(); await flush(); });
+  expect(ideas()).toHaveLength(4);
+  expect(ideas().at(-1)?.textContent).toBe("More ideas");
+  await press("Plan my day");
+  expect(layout.value.items).toEqual([expect.objectContaining({ appId: AGENT, params: expect.objectContaining({ source: "palette" }) })]);
+  layout.value = emptyLayout(); show();
+  await press("More ideas");
+  expect(layout.value.items).toEqual([expect.objectContaining({ appId: AGENT, params: { ideas: true } })]);
+  layout.value = emptyLayout(); show();
+  act(() => { root.querySelector<HTMLButtonElement>(".home-ideas [aria-label=\"Don't show ideas here\"]")?.click(); });
+  expect(ideas()).toHaveLength(0);
+  expect(localStorage.getItem(HOME_IDEAS_KEY)).toBe("off");
+  homeIdeasOff.value = false; localStorage.removeItem(HOME_IDEAS_KEY);
+  // Three chats on, the person knows how to ask.
+  sb.entries.value = [1, 2, 3].map((n) => ({ ...run(String(n), false), kind: "item" }) as SbEntry);
+  show();
+  expect(ideas()).toHaveLength(0);
 });
 
 it("without an Agent there is no question to ask it", () => {
@@ -218,10 +241,40 @@ it("a request the page is showing has no toast on top of it; it gets one when th
   expect(requestToasts(false, NOW)).toHaveLength(1);
 });
 
+it("a request of the chat on screen has no toast on top of its card; it gets one when another view takes its place", () => {
+  const pane = (appId: string, viewId = "main"): ShellLayout => ({ ...emptyLayout(), items: [{ id: "p1", appId, viewId, slot: "pane", params: {} }] }) as never;
+  const chat: SbEntry = { appId: AGENT, id: "conv_1", kind: "chat", title: "Set up Lisbon", state: { active: true }, lastActiveAt: NOW };
+  pendingRequests.value = [request as never];
+  sb.entries.value = [chat, { ...run("x", true), parentId: "conv_1" }];
+  layout.value = pane(AGENT);
+  expect(requestToasts(false, NOW)).toEqual([]);
+  // Another chat is open in the same view.
+  sb.entries.value = [{ ...chat, state: { active: false } }, { ...run("x", true), parentId: "conv_1" }];
+  expect(requestToasts(false, NOW)).toHaveLength(1);
+  sb.entries.value = [chat, { ...run("x", true), parentId: "conv_1" }];
+  layout.value = pane(NOTES);
+  expect(requestToasts(false, NOW)).toHaveLength(1);
+  // The Agent's panel beside another app has the card too.
+  const agent = apps.value[0];
+  apps.value = [{ ...agent, manifest: { ...agent.manifest, views: [...agent.manifest.views, { id: "panel", title: "Agent", entry: "ui/index.html", slots: ["pane", "sidebar-panel"] }] } } as never, ...apps.value.slice(1)];
+  layout.value = pane(AGENT, "panel");
+  expect(requestToasts(false, NOW)).toEqual([]);
+  // The page of a run has no card to answer.
+  layout.value = pane(AGENT, "run");
+  expect(requestToasts(false, NOW)).toHaveLength(1);
+});
+
 it("a row has the menu it has in the sidebar", () => {
   sb.entries.value = [{ ...note, actions: [{ id: "pin", label: "Pin note" }] }];
   show();
   act(() => { rows("recent")[0]?.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 10, clientY: 10 })); });
+  expect(document.body.textContent).toContain("Pin note");
+});
+
+it("Shift+F10 on a row opens that menu too", () => {
+  sb.entries.value = [{ ...note, actions: [{ id: "pin", label: "Pin note" }] }];
+  show();
+  act(() => { rows("recent")[0]?.dispatchEvent(new KeyboardEvent("keydown", { key: "F10", shiftKey: true, bubbles: true, cancelable: true })); });
   expect(document.body.textContent).toContain("Pin note");
 });
 

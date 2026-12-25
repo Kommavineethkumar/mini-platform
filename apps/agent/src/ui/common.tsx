@@ -1,12 +1,16 @@
 // Small shared pieces of the Agent UI with no other UI imports: the state hook, opening views, formatting, the checklist.
 // `parts.tsx`, `Composer.tsx` and `AskCard.tsx` build on these (and `parts.tsx` re-exports them for older imports).
-import { Icon, Pill } from "@mini/kit";
+import { Avatar, Icon, LinkButton, Pill, SETTLE_SM, useUnfold } from "@mini/kit";
+import { createContext } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { ChangeSet } from "../core/change-set";
-import type { Conversation, Run, Step, TodoItem, TodoStatus } from "../core/types";
-import { newlyDone } from "./motion";
+import { REF_ICON } from "../core/sources";
+import type { Helper } from "../core/team/parts";
+import type { ContextAttachment, Conversation, Run, Step, TodoItem, TodoStatus } from "../core/types";
+import { newlyDone, useActedSettle } from "./motion";
 import type { Controller, UiState } from "./controller";
 import { tookWords } from "./agents/family";
+import { useScrollStop } from "./keyFocus";
 import type { PlanActual, PlanRow } from "./planActualModel";
 import { spoken } from "./timeSplitModel";
 
@@ -25,7 +29,8 @@ export function useCtl(c: Controller): UiState {
 /** Whether this view runs in a frame of Mini's shell. The shell then shows the app's name, the view's title and the chats itself. */
 export { inShell } from "@mini/kit";
 
-export function openView(c: Controller, spec: { app?: string; view: string; params?: unknown; slot?: "pane" | "full-page"; undoName?: string }) {
+/** `context`: the workspace and project the thing is in, when that is not where the person is. The shell goes there first. */
+export function openView(c: Pick<Controller, "mini">, spec: { app?: string; view: string; params?: unknown; slot?: "pane" | "full-page"; undoName?: string; context?: { workspace: string; project?: string } }) {
   try {
     c.mini.ui.openView(spec as never);
   } catch {
@@ -73,16 +78,19 @@ const posInt = (n: number | undefined) => (typeof n === "number" && Number.isFin
  * Open a file in the Editor, at a line (and column) when one is given. The shell opens the Editor's view; where there
  * is no shell (or it refuses), the Editor's own open action is asked instead. False when neither took it. `kinFrom` is
  * this app's own sidebar row it was opened from (a chat, `chatKinFrom`): the shell adds that the Agent sent it (Kin).
+ * `place`: the workspace the file is in when it is not this one (core/worksIn.ts). Mini goes there first, where that row is
+ * not, and nothing else is tried: the Editor's own action would open a file of the same name in this one.
  */
-export function openInEditor(c: Pick<Controller, "mini">, path: string, line?: number, column?: number, kinFrom?: string): boolean {
+export function openInEditor(c: Pick<Controller, "mini">, path: string, line?: number, column?: number, kinFrom?: string, place?: { workspace: string; project?: string }): boolean {
   if (!path) return false;
   const at = { ...(posInt(line) ? { line: posInt(line) } : {}), ...(posInt(column) ? { column: posInt(column) } : {}) };
   try {
-    c.mini.ui.openView({ app: EDITOR_APP, view: "main", params: { path, ...at, ...(kinFrom ? { kinFrom } : {}) } } as never);
+    c.mini.ui.openView({ app: EDITOR_APP, view: "main", params: { path, ...at, ...(kinFrom && !place ? { kinFrom } : {}) }, ...(place ? { context: place } : {}) } as never);
     return true;
   } catch {
     // no shell: ask the Editor itself
   }
+  if (place) return false;
   try {
     void Promise.resolve(c.mini.invoke("editor.open.v1", { path, ...at })).catch(() => undefined);
     return true;
@@ -230,6 +238,12 @@ export function kTokens(n: number): string {
 }
 
 export const attIcon = (kind: string) => (kind === "page" ? "doc" : kind === "terminal" ? "term" : kind === "skill" ? "wand" : kind === "image" ? "eye" : "file");
+/** The same for a chip: a picked task, event or app shows as its own app does. */
+export const chipIcon = (a: Pick<ContextAttachment, "from"> & { kind: string }): string => (a.from?.kind === "task" || a.from?.kind === "event" || a.from?.kind === "app" ? REF_ICON[a.from.kind] : attIcon(a.kind));
+/** The small lock at the end of a chip whose words only the person can see, as props for its `Chip`. */
+export const chipLock = (a: Pick<ContextAttachment, "private">) => (a.private ? { count: <span class="ag-chip-lock" role="img" aria-label="Private"><Icon name="lock" size={11} /></span> } : {});
+/** Its line in the tooltip. A chat is shared with a team only when every run in it may share (`shareRefusal`), and one given this may not. */
+export const PRIVATE_CHIP = "Private: a chat that carries this can't be shared with a team";
 
 // ---------------------------------------------------------------- the checklist
 
@@ -265,6 +279,19 @@ export function checklistOverBox(items: readonly TodoItem[], run: Pick<Run, "tod
   return { folded: run.status !== "running" && run.status !== "waiting" };
 }
 
+export interface ChecklistHelp { on: ReadonlyMap<string, Helper>; /** Puts words for the agent in the message box. */ tell: (text: string, name: string) => void; /** Opens the shared chat, where someone else can be asked. */ see: (chat: string) => void }
+/** The same, for the steps of the open chat's plan. */
+export const PlanHelp = createContext<ChecklistHelp | undefined>(undefined);
+export function HelpLine({ item, help }: { item: Pick<TodoItem, "text" | "status">; help: ChecklistHelp }) {
+  const who = item.status === "done" ? undefined : help.on.get(item.text);
+  if (!who) return null;
+  return <span class="todo-help">
+    <Avatar name={who.name} size={16} /><span>{who.is === "asked" ? `You asked ${who.name}` : `${who.name} ${who.is === "done" ? "did this" : who.is === "no" ? "can't do this" : "is on this"}`}</span>
+    {who.is === "on" && <LinkButton size="sm" label={`Tell my agent that ${who.name} is on this: ${item.text}`} title="Puts it in your message box. You send it." onClick={() => help.tell(item.text, who.name)}>Tell my agent</LinkButton>}
+    {who.is === "no" && <LinkButton size="sm" label={`Ask someone else to do this: ${item.text}`} title="Opens the shared chat, where you pick someone" onClick={() => help.see(who.chat)}>Ask someone else…</LinkButton>}
+  </span>;
+}
+
 /**
  * The checklist the model keeps for the task. Shown above the composer (where it can be folded) and, `expanded`, in the
  * inspector and the run view with every note and owner in full.
@@ -274,9 +301,14 @@ export function checklistOverBox(items: readonly TodoItem[], run: Pick<Run, "tod
  * along the way and puts one line under the list; one row of `plan.rows` per item, in order.
  */
 /** `folded`: shown as its one line (Chat and Vibe, core/chat-mode.ts; a finished one, `checklistOverBox`); the person's own click wins from then on. */
-export function TodoList({ items, expanded, folded, plan }: { items: TodoItem[]; expanded?: boolean; folded?: boolean; plan?: PlanActual | null }) {
+/** `help`: the lines teammates took on or were asked for, in a chat its owner shared (team/TipLine.tsx). */
+export function TodoList({ items, expanded, folded, plan, help }: { items: TodoItem[]; expanded?: boolean; folded?: boolean; plan?: PlanActual | null; help?: ChecklistHelp }) {
   const [chosen, setChosen] = useState<boolean | undefined>(undefined);
   const open = chosen ?? !folded;
+  const box = useRef<HTMLElement>(null);
+  // Among other things it is a fold like any. Over the message box it grows upwards, so its heading would cross its own rows: there the card settles as a whole.
+  const fold = useUnfold(box, open);
+  useActedSettle(box, expanded ? undefined : chosen, { ...SETTLE_SM, opacity: 0.4 });
   // An item done while the list is on screen: its tick pops in its own box. Ticks that were already there do not.
   const before = useRef<Map<string, string>>();
   const ticked = useRef(new Set<string>());
@@ -284,11 +316,13 @@ export function TodoList({ items, expanded, folded, plan }: { items: TodoItem[];
   for (const k of newlyDone(before.current, now)) ticked.current.add(k);
   for (const k of ticked.current) if (now.get(k) !== "done") ticked.current.delete(k);
   useLayoutEffect(() => { before.current = now; });
+  const list = useRef<HTMLUListElement>(null);
+  useScrollStop(list, { label: "Checklist" }, open ? items : undefined);
   if (!items.length) return null;
   const p = todoProgress(items);
   return (
-    <section class={`todo${expanded ? " expanded" : ""}`} aria-label="Task checklist">
-      <button type="button" class="todo-head" aria-expanded={open} onClick={() => { ticked.current.clear(); setChosen(!open); }}>
+    <section ref={box} class={`todo${expanded ? " expanded" : ""}`} aria-label="Task checklist">
+      <button type="button" class="todo-head" aria-expanded={open} onClick={() => { ticked.current.clear(); if (expanded) fold(); setChosen(!open); }}>
         <Icon name="check" size={12} />
         <b>Checklist</b>
         <span class="muted">{p.done} of {p.total} done</span>
@@ -297,7 +331,7 @@ export function TodoList({ items, expanded, folded, plan }: { items: TodoItem[];
         <Icon name={open ? "down" : "up"} size={12} />
       </button>
       {open && (
-        <ul>
+        <ul ref={list}>
           {items.map((i, n) => (
             <li key={i.id ?? n} class={i.status} data-status={i.status} data-ticked={ticked.current.has(i.id ?? `${n}:${i.text}`) ? "" : undefined}>
               <span class="box" aria-hidden="true">{i.status === "done" ? <Icon name="check" size={10} /> : i.status === "in_progress" ? <span class="dot" /> : i.status === "blocked" ? <Icon name="warn" size={10} /> : null}</span>
@@ -306,6 +340,7 @@ export function TodoList({ items, expanded, folded, plan }: { items: TodoItem[];
                 {i.owner && <span class="todo-owner" title={`Owner: ${i.owner}`}><Icon name="user" size={12} />{i.owner}</span>}
                 {i.status === "blocked" && <span class="todo-reason"><Pill kind="warn">Blocked</Pill>{i.blockedReason && <span class="r">{i.blockedReason}</span>}</span>}
                 {i.note && <span class="todo-note">{i.note}</span>}
+                {help && <HelpLine item={i} help={help} />}
               </span>
               <span class="visually-hidden">{TODO_SPOKEN[i.status] ?? "to do"}</span>
               {plan?.rows[n] && <PlanMarks row={plan.rows[n]} />}

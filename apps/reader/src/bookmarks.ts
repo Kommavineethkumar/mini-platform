@@ -2,6 +2,7 @@
 // needs no pin. Kept in the Reader's own storage on this device, in one list for each workspace and signed-in person, as
 // page numbers under a fingerprint of the file's place or bytes: never its name, its title or its words, so the list says
 // nothing of what was read, and no action or widget hands it out. What a row says is read from the open PDF.
+import { UNREAD } from "./stored";
 import type { OutlineItem } from "./reading/queries";
 import type { ReadingModel } from "./reading/model";
 import type { PlaceKv } from "./filePlace";
@@ -18,11 +19,11 @@ export const bookmarksKey = (account: string | undefined): string => `mini.reade
 const isPage = (n: unknown): n is number => typeof n === "number" && Number.isSafeInteger(n) && n >= 1;
 const tidy = (pages: readonly unknown[]) => [...new Set(pages.filter(isPage))].sort((a, b) => a - b).slice(0, MAX_PAGES);
 
+const isLine = (e: Partial<Kept> | null): e is Kept => !!e && typeof e.id === "string" && /^[0-9a-f]{32}$/.test(e.id) && Array.isArray(e.pages) && typeof e.at === "number" && Number.isFinite(e.at);
 /** A stored list read back defensively: malformed lines are dropped, the newest first. */
 export function readBookmarks(raw: unknown): Kept[] {
   if (!Array.isArray(raw)) return [];
-  return raw.flatMap((e: Partial<Kept> | null): Kept[] => (e && typeof e.id === "string" && /^[0-9a-f]{32}$/.test(e.id) && Array.isArray(e.pages) && typeof e.at === "number" && Number.isFinite(e.at)
-    ? [{ id: e.id, pages: tidy(e.pages), at: e.at }] : []))
+  return raw.filter(isLine).map((e) => ({ id: e.id, pages: tidy(e.pages), at: e.at }))
     .filter((k) => k.pages.length).sort((a, b) => b.at - a.at).slice(0, MAX_PDFS);
 }
 
@@ -39,8 +40,11 @@ async function change({ kv, workspace, account }: Omit<Shelf, "id">, fn: (all: r
   for (let i = 0; i < TRIES; i++) {
     const cur = await kv.get(key, workspace), next = fn(readBookmarks(cur));
     if (!next) return;
-    const swapped = kv.compareExchange ? await kv.compareExchange(key, cur ?? undefined, next.slice(0, MAX_PDFS), workspace) : undefined;
-    if (swapped === undefined) await kv.set(key, next.slice(0, MAX_PDFS), workspace);
+    // What could not be read is not written over, and a line of it stays with the rest.
+    if (cur !== undefined && cur !== null && !Array.isArray(cur)) throw new Error(UNREAD);
+    const all: unknown[] = [...next.slice(0, MAX_PDFS), ...(Array.isArray(cur) ? cur : []).filter((e) => e !== null && !isLine(e))];
+    const swapped = kv.compareExchange ? await kv.compareExchange(key, cur ?? undefined, all, workspace) : undefined;
+    if (swapped === undefined) await kv.set(key, all, workspace);
     if (swapped !== false) return;
   }
   throw new Error("The bookmarks changed in another window. Try again.");

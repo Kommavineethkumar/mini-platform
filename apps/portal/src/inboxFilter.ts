@@ -56,14 +56,17 @@ export function newMentions<T extends Pick<OrgNotification, "id" | "kind" | "rea
   return rows.filter((r) => !r.readAt && inboxKind(r) === "mention" && !seen.has(r.id));
 }
 
-/** What the row is about, as the person should read it: a channel Mini keeps for an item or a canvas is said in words. */
-export const noticeTitle = (r: Told): string | null =>
-  (r.kind === "message" ? conversationPhrase(r.title) : null) ?? r.title ?? (r.why ? "a message" : null);
+/**
+ * What the row is about, as the person should read it: a channel Mini keeps for an item is called what the item is called
+ * (`item`, once that is known), else, like a canvas's chat, it is said in words.
+ */
+export const noticeTitle = (r: Told, item?: string | null): string | null =>
+  (r.kind === "message" ? item || conversationPhrase(r.title) : null) ?? r.title ?? (r.why ? "a message" : null);
 type Told = { kind?: OrgNotification["kind"]; title: string | null; why?: "reply" | "direct" };
 
 /** "Marcus Lee mentioned you in #atlas-release". */
-export const mentionToast = (r: Told & { sender: string }): string => {
-  const title = noticeTitle(r);
+export const mentionToast = (r: Told & { sender: string }, item?: string | null): string => {
+  const title = noticeTitle(r, item);
   if (r.why) return `${r.sender} ${notificationWords(r as OrgNotification).action} ${title}`;
   return title ? `${r.sender} mentioned you in ${title}` : `${r.sender} mentioned you`;
 };

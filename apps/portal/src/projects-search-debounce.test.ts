@@ -258,7 +258,7 @@ it.each(["title", "description"] as const)("changes only the edited Portal miles
 
 it("does not report an old empty check-in list while checking or after the refresh fails", async () => {
   const workspaces: MeWorkspace[] = [{ id: "ws_1", name: "Engineering", role: "admin", projects: [{ id: "p1", name: "Payments", role: "manager" }] }];
-  const row = rollupProjects({ workspaces, tasks: [], meId: "u1", today: "2026-12-08", orgAdmin: true })[0]!;
+  const row = rollupProjects({ workspaces, tasks: [], meId: "u1", today: "2026-12-08", orgAdmin: true })[0];
   await act(() => render(h(ProjectSheet, { row, initialTab: "updates", tasks: [], today: "2026-12-08", onClose: () => {}, onChanged: async () => {} }), root));
   const button = (label: string) => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === label);
   await advance(0);
@@ -484,7 +484,7 @@ it.each(["updates", "milestones"] as const)("cancels the old %s delete when the 
 
 it("keeps a check-in draft from being resent before checking after an unconfirmed reply", async () => {
   const row = rollupProjects({ workspaces:[{ id:"eng", name:"Engineering", role:"admin",
-    projects:[{ id:"p1", name:"Release", role:"manager" }] }], tasks:[], meId:"u1", today:"2026-12-08", orgAdmin:true })[0]!;
+    projects:[{ id:"p1", name:"Release", role:"manager" }] }], tasks:[], meId:"u1", today:"2026-12-08", orgAdmin:true })[0];
   spy.postCheckIn.mockRejectedValue(new Error("No reply"));
   await act(() => render(h(ProjectSheet, { row, initialTab:"updates", tasks:[], today:"2026-12-08",
     onClose:() => {}, onChanged:async () => {} }), root));
@@ -514,7 +514,7 @@ it("keeps a check-in draft from being resent before checking after an unconfirme
 it("checks Portal directly rather than replaying the cached check-in list after a lost post reply", async () => {
   const { setAccount, clearPortalGetCache } = await import("./portal");
   const row = rollupProjects({ workspaces: [{ id: "eng", name: "Engineering", role: "admin",
-    projects: [{ id: "p1", name: "Release", role: "manager" }] }], tasks: [], meId: "u1", today: "2026-12-08", orgAdmin: true })[0]!;
+    projects: [{ id: "p1", name: "Release", role: "manager" }] }], tasks: [], meId: "u1", today: "2026-12-08", orgAdmin: true })[0];
   const button = (label: string) => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === label);
   let recorded = false;
   spy.useRealUpdates = true;
@@ -796,7 +796,7 @@ it.each([false, true])("does not incidentally dismiss a project metadata draft (
 
 it("keeps a private project check-in draft after accidental dismissal", async () => {
   const row = rollupProjects({ workspaces:[{ id:"eng", name:"Engineering", role:"admin",
-    projects:[{ id:"p1", name:"Release", role:"manager" }] }], tasks:[], meId:"u1", today:"2026-12-08", orgAdmin:true })[0]!;
+    projects:[{ id:"p1", name:"Release", role:"manager" }] }], tasks:[], meId:"u1", today:"2026-12-08", orgAdmin:true })[0];
   const button = (label: string) => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === label);
   const editor = () => root.querySelector('[role="dialog"][aria-label="Check in on Release"]');
   await act(() => render(h(ProjectSheet, { row, initialTab:"updates", tasks:[], today:"2026-12-08",

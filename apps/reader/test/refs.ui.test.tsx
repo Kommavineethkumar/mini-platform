@@ -206,6 +206,18 @@ describe("the References list", () => {
     expect(panel()).toBeNull();
   });
 
+  it("empties its search with Escape and stays open", async () => {
+    await show();
+    const box = must(panel()?.querySelector<HTMLInputElement>('input[aria-label="Search the references"]'));
+    await act(async () => { box.focus(); box.value = "coast 2021"; box.dispatchEvent(new Event("input", { bubbles: true })); });
+    await flush();
+    expect(rows()).toHaveLength(1);
+    await act(async () => { box.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
+    await flush();
+    expect(panel()).toBeTruthy();
+    expect([box.value, rows().length]).toEqual(["", 6]);
+  });
+
   it("is searched, and saves what is ticked to Notes with boxes", async () => {
     await show();
     const box = must(panel()?.querySelector<HTMLInputElement>('input[aria-label="Search the references"]'));

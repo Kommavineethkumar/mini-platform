@@ -51,6 +51,7 @@ import { UNPLACED_STAY, placeWords, unplacedLine } from "../core/historyWhere";
 import { setEveryWorkspace, workspaceNames } from "../historyWhere";
 import type { TrailTaken } from "../projectTrail";
 import { useLinkedByName, useRowLinks } from "./RowLinks";
+import { useDrawnRows } from "./drawnRows";
 import { LookAgainForget } from "./LookAgainForget";
 import { ClosedGroupsList } from "./ClosedGroupsList";
 import type { ClosedGroupRow } from "../core/closed";
@@ -520,7 +521,7 @@ export function ImportBookmarksButton({ size = "sm", kind, label = "Import bookm
   return (
     <span class="imp" ref={root}>
       <Button size={size} kind={kind} icon="upload" disabled={held} onClick={() => input.current?.click()}>{label}</Button>
-      <input ref={input} type="file" accept=".html,.htm,.json,.txt,text/html,application/json,text/plain" class="imp-file" tabIndex={-1} aria-hidden="true" onChange={onFile} />
+      <input ref={input} type="file" accept=".html,.htm,.json,.txt,.csv,text/html,application/json,text/plain" class="imp-file" tabIndex={-1} aria-hidden="true" onChange={onFile} />
       <span class={`imp-status${status.done && !busy ? " done" : ""}`} role="status" aria-live="polite">{busy ? "Reading the file…" : status.text}</span>
       {imported && !busy && <Button size="sm" kind="ghost" title="Remove the bookmarks and folders this import added" onClick={(e) => void undoImport(imported, e.currentTarget)}>Undo</Button>}
       {/* On the page's body, not in here: a header can be a containing block that would trap a fixed dialog. */}
@@ -755,7 +756,7 @@ function PageTile({ kept, url, title, viewer, onOpen, onOpenAtChange, onOpenBack
 }
 
 /**
- * The new tab. `viewer` is the tab it is shown in: with Look again on (Labs), a Bookmarks or Recently visited tile whose page holds
+ * The new tab. `viewer` is the tab it is shown in: with Look again on, a Bookmarks or Recently visited tile whose page holds
  * changes not looked at yet in that tab's profile wears the count, and a plain click opens it there at the change (`onOpenAtChange`);
  * Option-click opens it as it is now. A private or Agent tab shows no counts.
  */
@@ -937,7 +938,7 @@ const LazyPageWordsKept = lazyModule(() => import("./PageWords").then((m) => m.P
 const VISITS_BESIDE_WORDS = 8;
 
 /**
- * History rows say which profile a visit was in, and open again in that profile (Prompt 33). With Look again on (Labs), a row whose
+ * History rows say which profile a visit was in, and open again in that profile (Prompt 33). With Look again on, a row whose
  * page holds changes not looked at yet wears "2 changes since Tue", and a plain click opens it at the change (`onOpenAtChange`);
  * Option-click opens it as it is now. `viewer` is the tab History is shown in: a private or Agent tab shows no counts.
  */
@@ -948,6 +949,8 @@ export function HistoryPage({ onOpen, onOpenWords, onOpenAtChange, onOpenBackgro
   onShown?(): void }) {
   const [q, setQ] = useState("");
   const [by, setBy] = useState<"all" | "you" | "agent">("all");
+  // Who opened it is a choice only once an agent has opened a page (docs/dev/SIMPLE_FIRST.md).
+  const agentOpened = useMemo(() => allHistory.value.some((h) => h.by === "agent"), [allHistory.value]);
   // One site's visits ("More from this site" in a row's menu), and one day's (the Day list). "" is all of them.
   const [site, setSite] = useState("");
   const [pickedDay, setDay] = useState("");
@@ -1149,7 +1152,9 @@ export function HistoryPage({ onOpen, onOpenWords, onOpenAtChange, onOpenBackgro
     day && { since: day.day, until: day.end }, named ?? undefined), [visits, q, by, limit, site, day, named]);
   const older = matching.length > limit;
   const rows = useMemo(() => older ? matching.slice(0, limit) : matching, [matching, older, limit]);
-  const groups = useMemo(() => groupByDay(rows), [rows]);
+  const olderFocus = useRef<{ trigger: HTMLButtonElement; at: number }>();
+  const { drawn, rest } = useDrawnRows(rows.length, `${by}\u0001${q}\u0001${site}\u0001${day?.day ?? ""}\u0001${project.on}\u0001${where.hereOnly}`, olderFocus.current ? olderFocus.current.at + 1 : 0);
+  const groups = useMemo(() => groupByDay(rows.slice(0, drawn)), [rows, drawn]);
   const words = useMemo(() => q.toLowerCase().split(/\s+/).filter(Boolean), [q]);
   const links = useRowLinks(viewer, rows, named, words);
   const narrowed = !!words.length || by !== "all" || !!site || !!day;
@@ -1207,7 +1212,6 @@ export function HistoryPage({ onOpen, onOpenWords, onOpenAtChange, onOpenBackgro
   }, [busy, rows]);
   const rowLinks = () => Array.from(list.current?.querySelectorAll<HTMLButtonElement>(".hist-row .lnk") ?? []);
   // "Show older pages" gives its focus to the first page it brings in, so the keyboard goes on from there.
-  const olderFocus = useRef<{ trigger: HTMLButtonElement; at: number }>();
   useLayoutEffect(() => {
     const from = olderFocus.current;
     olderFocus.current = undefined;
@@ -1275,7 +1279,7 @@ export function HistoryPage({ onOpen, onOpenWords, onOpenAtChange, onOpenBackgro
           <div ref={clearActions} style={{ display: "contents" }}>{headRight}</div>
           {/* PAR10: cookies, cached files and site data, by time and site; a private or Agent tab offers none of it. */}
           {!viewer?.private && !viewer?.agent && !confirm && !choosing &&
-            <Button size="sm" kind="ghost" expanded={clearingData} onClick={() => setClearingData((open) => !open)}>Clear browsing data</Button>}
+            <Button size="sm" kind="ghost" expanded={clearingData} onClick={() => setClearingData((open) => !open)}>Clear cookies and site data</Button>}
         </div>} />
       {clearingData && <ClearDataPanel onClose={() => setClearingData(false)} />}
       <LookAgainForget />
@@ -1296,7 +1300,7 @@ export function HistoryPage({ onOpen, onOpenWords, onOpenAtChange, onOpenBackgro
       <div class="hist-tools">
         <div ref={searchBox} data-page-search="" class="hist-search"><Field icon="search" value={q} onInput={setQ} placeholder={byWords ? "Search history and words in pages" : "Search history"} trailing={slashHint(q)} /></div>
         {(days.length > 1 || day) && <div class="hist-day"><Select ariaLabel="Day" value={day ? String(day.day) : ""} onChange={setDay} options={[{ value: "", label: "Any day" }, ...days.map((d) => ({ value: String(d.day), label: d.label }))]} /></div>}
-        {!nothing && <Segmented kind="choice" label="Who opened it" value={by} onChange={setBy} items={[{ value: "all", label: "All" }, { value: "you", label: "You" }, { value: "agent", label: "Agent" }]} />}
+        {!nothing && (agentOpened || by !== "all") && <Segmented kind="choice" label="Who opened it" value={by} onChange={setBy} items={[{ value: "all", label: "All" }, { value: "you", label: "You" }, { value: "agent", label: "Agent" }]} />}
         {narrowed && rows.length > 0 && !wordsShown && <span class="hist-found num" role="status">{older ? `First ${rows.length.toLocaleString()} shown` : `${rows.length.toLocaleString()} found`}</span>}
         {site && <span ref={siteChip} class="hist-site"><Button size="sm" label={`Only ${site}. Show every site`} onClick={() => { setSite(""); toSearch(); }}><span class="hist-site-n">{site}</span><Icon name="x" size={12} /></Button></span>}
       </div>
@@ -1340,6 +1344,7 @@ export function HistoryPage({ onOpen, onOpenWords, onOpenAtChange, onOpenBackgro
           </ul>
         </section>
       ))}
+      {rest}
       {older && <div style={{ display: "flex", justifyContent: "center" }}><Button size="sm" kind="ghost" onClick={showOlder}>Show older pages</Button></div>}
       {byWords && q.trim() && onOpenWords && <LazyPageWordsResults asked={{ q, site: site || undefined, since: day?.day, until: day?.end }} onOpen={onOpenWords} onOpenBackground={onOpenBackground}
         onFound={(n, open) => setSaid({ n, open })} onKey={rowKey} />}
@@ -1388,7 +1393,7 @@ export function folderGoneText(name: string, count: number): string {
 }
 
 /**
- * The Bookmarks page. `viewer` is the tab it is shown in: with Look again on (Labs), a bookmark whose page holds changes not looked at
+ * The Bookmarks page. `viewer` is the tab it is shown in: with Look again on, a bookmark whose page holds changes not looked at
  * yet in that tab's profile wears the count, and a plain click opens it at the change in a new tab (`onOpenAtChange`); Option-click
  * opens it as it is now. A private or Agent tab shows no counts.
  */
@@ -1592,7 +1597,14 @@ export function BookmarksPage({ onOpen, onOpenAtChange, onOpenBackground, onOpen
     ? b.items.find((item) => item.id === renaming.id)
     : undefined;
   const retainedDraft = editingBookmark && !shownItems.some((item) => item.id === editingBookmark.id) ? editingBookmark : undefined;
-  const visibleRows = retainedDraft ? [...shownItems, retainedDraft] : shownItems;
+  const revealFocus = useRef<{ trigger: HTMLButtonElement; id: string }>();
+  const broughtBack = useRef<string>();
+  // Drawn wherever they are in the list: the name being written, and the row that takes the keyboard after this draw.
+  const needed = [editingBookmark?.id, revealFocus.current?.id, broughtBack.current].filter((id) => id !== undefined);
+  const { drawn, rest } = useDrawnRows(shownItems.length, [folder, search, order, project.on].join("\u0001"),
+    needed.length ? shownItems.reduce((last, item, i) => (needed.includes(item.id) ? i + 1 : last), 0) : 0);
+  const drawnItems = drawn < shownItems.length ? shownItems.slice(0, drawn) : shownItems;
+  const visibleRows = retainedDraft ? [...drawnItems, retainedDraft] : drawnItems;
   const bookmarkList = useRef<HTMLDivElement>(null);
   // The rows, with the line above them that says what was just done (its Undo). All matches are named, not only those drawn so
   // far: "Show more" adds rows under the last one and moves nothing.
@@ -1601,7 +1613,6 @@ export function BookmarksPage({ onOpen, onOpenAtChange, onOpenBackground, onOpen
     { ready: readStatus !== "loading", view: [folder, search, order, project.on].join("\u0001"), layout: [openProblem, groupOpened, renaming?.id ?? ""].join("\u0001") });
   const foldersBox = useRef<HTMLElement>(null);
   useListMotion(foldersBox, [...b.folders.map((f) => f.id), "new"], { ready: readStatus !== "loading", layout: `${creating}${deletingFolder}` });
-  const revealFocus = useRef<{ trigger: HTMLButtonElement; id: string }>();
   useLayoutEffect(() => {
     const reveal = revealFocus.current;
     revealFocus.current = undefined;
@@ -1654,7 +1665,6 @@ export function BookmarksPage({ onOpen, onOpenAtChange, onOpenBackground, onOpen
     (left[Math.min(at, left.length - 1)] ?? bookmarksHeading.current)?.focus({ preventScroll: true });
   }, [moved]);
   // Undo goes away once it has worked: focus goes to the bookmark it brought back.
-  const broughtBack = useRef<string>();
   useLayoutEffect(() => {
     const id = broughtBack.current;
     if (removed || moved || several || renamed || id === undefined) return;
@@ -2063,6 +2073,7 @@ export function BookmarksPage({ onOpen, onOpenAtChange, onOpenBackground, onOpen
               </span>}
             </li>
           ))}</ul>}
+          {rest}
           <Told words={groupOpened ? [...told, groupOpened] : told} />
           </div>
           {items.length > shownItems.length && (

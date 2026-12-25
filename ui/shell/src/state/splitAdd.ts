@@ -6,6 +6,7 @@ import { announce } from "./announce";
 import { columns } from "./layout";
 import { openOnStage } from "./stageMode";
 import { agentApp, appById, isRuntimeWindow, layout, maxPanes, openView, toast } from "./store";
+import { mayMake } from "./teamWrites";
 
 export type SplitAddKind = "page" | "note" | "chat";
 export interface SplitAddChoice { kind: SplitAddKind; label: string; icon: string; appId: string }
@@ -29,7 +30,7 @@ export function splitAddChoices(): SplitAddChoice[] {
   if (isRuntimeWindow) return [];
   const out: SplitAddChoice[] = [];
   if (on(BROWSER_APP_ID)) out.push({ kind: "page", label: "Add a web page", icon: "globe", appId: BROWSER_APP_ID });
-  if (on(NOTES_APP)) out.push({ kind: "note", label: "Add a note", icon: "note", appId: NOTES_APP });
+  if (on(NOTES_APP) && mayMake(NOTES_APP)) out.push({ kind: "note", label: "Add a note", icon: "note", appId: NOTES_APP });
   const chat = agentApp.value;
   if (chat) out.push({ kind: "chat", label: "Add a chat", icon: "agent", appId: chat.id });
   return out;

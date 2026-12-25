@@ -1,4 +1,4 @@
 /* Share to Board: a quiet title counter that warms past the soft limit. */
 dialog > h2 { margin: 0 0 var(--sp-2); font-size: var(--fs-lead); font-weight: var(--fw-semibold); line-height: var(--lh-tight); }
-.share-count { display: block; margin-top: var(--sp-1); color: var(--muted); font-size: var(--fs-meta); font-variant-numeric: tabular-nums; }
+.share-count { display: block; margin-top: calc(-1 * var(--sp-15)); color: var(--muted); font-size: var(--fs-meta); font-variant-numeric: tabular-nums; }
 .share-count[data-over="true"] { color: var(--danger-ink); }

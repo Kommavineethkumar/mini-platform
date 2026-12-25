@@ -67,16 +67,18 @@ export async function nearFiles(c: Pick<Controller, "mini" | "state">): Promise<
 /** `key`: the open list, undefined while it is closed or cannot hold files. */
 export function useFileMentions(c: Controller, key: string | undefined, at: AtMention | undefined): { files: FileHit[]; waiting: boolean } {
   const query = at?.query.trim() ?? "", name = fileNameOf(placeQuery(query).path);
-  const can = key !== undefined && typeof c.searchFiles === "function" && name.length >= MIN_LETTERS;
+  const on = key !== undefined && typeof c.searchFiles === "function", can = on && name.length >= MIN_LETTERS;
+  // `@file:` starts with the files that are open or changed; a search waits for two letters.
+  const wanted = can || (on && at?.kind === "file");
   const [near, setNear] = useState<{ key: string; files: NearFile[] }>();
   const [found, setFound] = useState<{ key: string; name: string; files: FileMatch[] }>();
   const halted = useRef<string>();
   useEffect(() => {
-    if (!can || key === undefined || near?.key === key) return;
+    if (!wanted || key === undefined || near?.key === key) return;
     let stale = false;
     void nearFiles(c).then((files) => { if (!stale) setNear({ key, files }); });
     return () => { stale = true; };
-  }, [c, can, key]);
+  }, [c, wanted, key]);
   useEffect(() => {
     const q = can && halted.current !== key ? fileSearchQuery(name) : undefined;
     if (!q || key === undefined || (found?.key === key && found.name === name)) return;
@@ -87,7 +89,7 @@ export function useFileMentions(c: Controller, key: string | undefined, at: AtMe
     }, WAIT_MS);
     return () => { stale = true; clearTimeout(t); };
   }, [c, can, key, name]);
-  if (!can) return { files: [], waiting: false };
+  if (!wanted) return { files: [], waiting: false };
   const mine = found?.key === key ? found : undefined;
-  return { files: fileHits(near?.key === key ? near.files : [], mine?.files ?? [], query), waiting: halted.current !== key && mine?.name !== name };
+  return { files: fileHits(near?.key === key ? near.files : [], mine?.files ?? [], query), waiting: can ? halted.current !== key && mine?.name !== name : near?.key !== key };
 }

@@ -31,9 +31,9 @@
 /* In the Browser layout the list is one column of app rows, which keep their height. The items of an app sit under its name, in line
    with it, and give up room first: past what fits they scroll in their own box, down to four rows, so every open app stays in view. */
 .sidebar.l-browser:not(.rail) .sb-scroll { display: flex; flex-direction: column; }
-.sidebar.l-browser:not(.rail) .sb-scroll > * { flex: none; }
+.sb-appitems { padding-left: var(--sp-3); display: flex; flex-direction: column; overflow-x: hidden; overflow-y: auto; }
 .sidebar.l-browser:not(.rail) .sb-scroll > .sb-appitems {
   flex: 0 1 auto; min-height: calc(min(var(--rows, 1), 4) * (max(36px, var(--row, 28px)) + var(--sp-05)));
 }
-.sb-appitems { padding-left: var(--sp-3); display: flex; flex-direction: column; overflow-x: hidden; overflow-y: auto; }
 .sb-appitems > * { flex: none; }
+.sidebar.l-browser:not(.rail) .sb-scroll > * { flex: none; }

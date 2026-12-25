@@ -4,6 +4,7 @@
 .voice .debrief .deb-said { padding: 0 var(--sp-05); font-size: var(--fs-sm); }
 .voice .debrief .deb-hint { margin-top: calc(-1 * var(--sp-1)); }
 .voice .debrief .rec-time { font-size: var(--fs-lg); font-weight: var(--fw-semibold); }
+.voice .deb-step { scroll-margin-top: var(--sp-35); }
 .voice .deb-draft { gap: var(--sp-4); }
 .voice .deb-group { display: flex; flex-direction: column; gap: var(--sp-15); min-width: 0; }
 /* The fold's own padding hangs outside the column, so its arrow lines up with the headings around it. */
@@ -94,6 +95,7 @@
 /* Which tasks go to the Board (ToBoard.tsx). */
 .voice .ho-board { display: flex; flex-direction: column; gap: var(--sp-3); min-width: 0; }
 .voice .ho-board ul { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--sp-25); }
+.voice .ho-board li > .who-for { margin-top: var(--sp-15); }
 .voice .ho-words { padding: var(--sp-1) var(--sp-2); line-height: var(--lh-loose); }
 .voice .ho-foot { margin-inline-start: calc(-1 * var(--sp-2)); }
 @media (forced-colors: active) { .voice .ho-new::before { forced-color-adjust: none; background: Highlight; } }
@@ -102,6 +104,7 @@
 .voice .say-list .mini-lr-actions { opacity: 1; }
 .voice .say-box, .voice .say-form { display: flex; flex-direction: column; gap: var(--sp-25); min-width: 0; }
 .voice .say-box > .btns { align-items: center; }
+.voice .say-problem { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-2); min-width: 0; }
 .voice .say-interim { overflow-wrap: anywhere; }
 .voice .say-words { flex: none; margin: 0; font-size: var(--fs-lg); }
 
@@ -121,3 +124,7 @@
 /* It is only marked here, not something to press. The room is for what stands over the page while it is read. */
 .voice .ho-read { scroll-margin-block: calc(4 * var(--sp-6)) calc(8 * var(--sp-6)); }
 @media (forced-colors: active) { .voice .ho-list li[data-reading] { outline: 1px solid Highlight; outline-offset: -1px; } }
+/* A line's menu stands level with its tick; the day a task is due stands under its words. */
+.voice .line-row > .icon-btn { flex: none; margin-top: var(--sp-05); }
+.voice .line-body > .line-due { padding-inline-start: var(--sp-25); }
+.voice .deb-keep { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-2); min-width: 0; }

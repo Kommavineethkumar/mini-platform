@@ -2,13 +2,16 @@
 // the days that come next). In a narrow pane they take turns. What is where, and every write, is decided here.
 import type { ComponentChildren } from "preact";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useBrought, windowOpen } from "@mini/bring/brought";
 import { mini } from "@mini/sdk";
+import { onBroughtFiles } from "@mini/sdk/broughtFile";
 import { startWithOf } from "@mini/sdk/startWith";
 import { Button, Chip, ChipGroup, EmptyPanel, ErrorNote, Field, Icon, IconButton, Kbd, MenuItem, MenuSep, openedFrom, Popover, Skeleton, type StackToast, ToastStack } from "@mini/kit";
 import { call, explain } from "../client";
 import { anyoneThere, readEveryone } from "../keepintouch-client";
-import { coming } from "../core/days";
+import { coming, passed } from "../core/days";
 import { readContactsFile } from "../core/file";
+import { readWorkbook } from "@mini/bring/sheet";
 import { findPeople } from "../core/find";
 import { fits, type Lack, lacks, lacksOf, type Only } from "../core/lacks";
 import { byPerson, type Connection, connectionsOf } from "../core/links";
@@ -19,8 +22,10 @@ import type { Change, Contact, Draft, Filled, FileRead, ImportPlan, Link, Mine }
 import { AddSomeone, type Adding, hasTyped, NOTHING_TYPED } from "./AddSomeone";
 import { CardCode } from "./CardCode";
 import { useAgentRow } from "./AgentRow";
-import { ComingUp, COMING_DAYS, SoonSaid } from "./ComingUp";
-import { copyText, saveFile } from "./device";
+import { ComingUp, COMING_DAYS, PASSED_DAYS, SoonSaid } from "./ComingUp";
+import { copyText } from "@mini/kit/src/copyText";
+import { TypedBack, useKeptForm } from "@mini/kit/src/keptForm";
+import { saveFile } from "./device";
 import { saysPicture } from "./drawPhoto";
 import { isoDay } from "./days";
 import { partFrom, settleInto } from "./flight";
@@ -59,6 +64,13 @@ const hasFiles = (e: DragEvent) => !!e.dataTransfer && [...e.dataTransfer.types]
 /** Only pictures are held. A window that does not say what is held before it is dropped answers no. */
 const holdsPicture = (e: DragEvent) => { const held = [...(e.dataTransfer?.items ?? [])]; return held.length > 0 && held.every((i) => i.type.startsWith("image/")); };
 
+/** A table in a spreadsheet is read like a CSV file with the same rows. */
+async function readChosen(f: File): Promise<FileRead> {
+  const bytes = new Uint8Array(await f.arrayBuffer());
+  const book = /\.xlsx$/i.test(f.name) ? await readWorkbook(bytes).catch(() => null) : null;
+  return readContactsFile(book ? new TextEncoder().encode(book.text) : bytes, f.name);
+}
+
 export function App() {
   const [people, setPeople] = useState<Contact[] | null>(null);
   const [links, setLinks] = useState<Link[] | null>(null);
@@ -78,6 +90,8 @@ export function App() {
   const [adding, setAdding] = useState<Adding>(NOTHING_TYPED);
   const [ready, setReady] = useState(false);
   const [forms, setForms] = useState<Readonly<Record<string, Form>>>({});
+  /** The card being added, and the cards being edited: back after Mini closed on them. */
+  const kept = useKeptForm(mini, "people", "", { adding, forms }, (v) => { setAdding(v.adding); setForms(v.forms); });
   const [toasts, setToasts] = useState<(StackToast & { change?: string })[]>([]);
   const [menu, setMenu] = useState<{ x: number; y: number; order?: true } | null>(null);
   const [changesOpen, setChangesOpen] = useState(false);
@@ -185,8 +199,11 @@ export function App() {
   const groups = useMemo(() => (wanted ? (found.length ? [{ key: "found", label: "", people: found }] : []) : grouped(found)), [found, wanted, sorting, today]);
   const pairs = useMemo(() => samePairs(all, apart), [people, apart]);
   const mine = me ? all.find((c) => c.id === me.id) : undefined;
+  // Mini closed while someone was being added: the page is there again. What People was opened for goes first.
+  useEffect(() => { if (kept.back && ready && hasTyped(adding) && !Object.keys(params.current ?? {}).length) setPlace({ at: "add" }); }, [kept.back, ready]);
   const soon = useMemo(() => coming(all, today, COMING_DAYS), [people, today]);
   const near = useMemo(() => soon.filter((c) => c.inDays <= SOON), [soon]);
+  const past = useMemo(() => passed(all, today, PASSED_DAYS), [people, today]);
   const openId = place.at === "person" ? place.id : null;
   const contact = openId ? all.find((c) => c.id === openId) : undefined;
   const order = useMemo(() => groups.flatMap((g) => g.people.map((c) => c.id)), [groups]);
@@ -422,7 +439,7 @@ export function App() {
     const fileName = files.length === 1 ? (files[0] as File).name : `${files.length} files`;
     let read: FileRead;
     try {
-      const each = await Promise.all(files.map(async (f) => readContactsFile(new Uint8Array(await f.arrayBuffer()), f.name)));
+      const each = await Promise.all(files.map(async (f) => readChosen(f)));
       const leftOut: Record<string, number> = {};
       for (const r of each) for (const [k, n] of Object.entries(r.left)) leftOut[k] = (leftOut[k] ?? 0) + n;
       const sum = (k: "empty" | "shortened") => each.reduce((n, r) => n + r[k], 0), drafts = each.flatMap((r) => r.drafts);
@@ -469,6 +486,12 @@ export function App() {
   const fileOf = (c: Contact) => `${shownName(c).replace(/[\\/:*?"<>|]+/g, " ").trim() || "contact"}.vcf`;
   const saveOne = (c: Contact) => saveAs([c], fileOf(c));
   const choose = () => file.current?.click();
+  useBrought((take) => onBroughtFiles(mini, take), (given) => {
+    if (!people) return false;
+    if (windowOpen()) return "Finish what is open in People first.";
+    void readFiles(given.map((f) => f.file));
+    return undefined;
+  });
 
   // Files dropped anywhere on the app. Leaving is counted, since every element on the way says it too.
   const over = useRef(0);
@@ -500,10 +523,17 @@ export function App() {
   useEffect(() => { const h = (e: KeyboardEvent) => keys.current(e); window.addEventListener("keydown", h); return () => window.removeEventListener("keydown", h); }, []);
 
   // ---- drawing
+  /** A line over the list went with the button in it: the keyboard goes on in the list. */
+  const onInList = () => requestAnimationFrame(() => { if (!document.activeElement || document.activeElement === document.body) list.current?.focus(); });
+  const again = () => {
+    setFailed(null);
+    // The button goes while they are read: the keyboard goes on in the list, or on the button again when they still cannot be.
+    void load().then(() => requestAnimationFrame(() => { if (document.activeElement && document.activeElement !== document.body) return; if (list.current) list.current.focus(); else root.current?.querySelector<HTMLElement>("button")?.focus(); }));
+  };
   if (!people || !ready) return (
     <div class="pp mini-root" ref={root} data-narrow={narrow ? "" : undefined}>
       {failed
-        ? <div class="pp-center"><EmptyPanel kind="error" title="Your contacts could not be opened" body={failed} action={{ label: "Try again", onClick: () => { setFailed(null); void load(); } }} /></div>
+        ? <div class="pp-center"><EmptyPanel kind="error" title="Your contacts could not be opened" body={failed} action={{ label: "Try again", onClick: again }} /></div>
         : <div class="pp-side"><div class="pp-skel-rows" role="status" aria-label="Opening your contacts">{Array.from({ length: 8 }, (_, i) => <div key={i}><Skeleton width={32} height={32} radius={16} /><span><Skeleton height={11} width={`${64 - (i * 13) % 30}%`} /><Skeleton height={9} width={`${46 - (i * 7) % 20}%`} /></span></div>)}</div></div>}
     </div>
   );
@@ -523,15 +553,19 @@ export function App() {
   const hiddenBy = [wanted && "your search", tagNow && "the tag you chose", onlyNow && "what you chose to see"].filter(Boolean).join(", ").replace(/, ([^,]*)$/, " and $1");
 
   let page: ComponentChildren = null;
-  if (place.at === "add" || first) page = <AddSomeone key={sent.box} note={sent.note} adding={adding} onAdding={setAdding} people={all} today={today} tags={tags.map((t) => t.tag)} onSave={add} onOpen={openPerson} onFill={fill} back={back}
+  if (place.at === "add" || first) page = <AddSomeone key={sent.box} note={sent.note ?? (hasTyped(adding) && <TypedBack kept={{ ...kept, startOver: () => setAdding(NOTHING_TYPED) }} />)} adding={adding} onAdding={setAdding} people={all} today={today} tags={tags.map((t) => t.tag)} onSave={add} onOpen={openPerson} onFill={fill} back={back}
     onList={(list) => lookOver(list, () => setAdding(({ photo }) => ({ ...NOTHING_TYPED, ...(photo ? { photo } : {}) })))}
     picture={{ over: dropping === "picture", busy: drawing > 0, onFiles: (files) => void addPhoto(files), onRemove: () => setAdding(({ photo: _gone, ...was }) => was) }}
-    first={first ? { ways: <><Button kind="ghost" onClick={choose}>Import a contacts file</Button>{inTouch && <Button kind="ghost" onClick={() => void bringIn()}>Bring in from Keep in touch</Button>}</> } : undefined} />;
+    first={first ? { ways: <><Button kind="ghost" onClick={choose}>Import a contacts file</Button>{inTouch && <Button kind="ghost" onClick={() => void bringIn()}>Import from Keep in touch</Button>}</> } : undefined} />;
   else if (place.at === "import") page = <ImportLook key={place.fileName} fileName={place.fileName} read={place.read} plan={place.plan} there={place.there} list={place.list?.count} back={back} onImport={(a, f) => importAll(place.fileName, a, f, place.list?.kept)} onClose={() => close()} onOther={choose}
     onDone={place.list && (() => { place.list?.kept(); close(true); })} />;
   else if (place.at === "same") page = <SamePeople pairs={pairs} people={all} back={back} onDone={(last) => (last ? openPerson(last) : close())}
     onMerge={async (keep, drop, result) => { const r = await call("people.merge.v1", { keep: keep.id, drop: drop.id, result }); if (left.current.person === drop.id) left.current = { ...left.current, person: keep.id }; await load(); say(`Merged into ${shownName(r.contact)}`, { change: r.change }); }}
-    onApart={async (a, b) => { await call("people.notsame.v1", { a: a.id, b: b.id }); await load(); }} />;
+    onApart={async (a, b) => {
+      const pair = { a: a.id, b: b.id }, names = [...new Set([a, b].map(shownName))];
+      await call("people.notsame.v1", pair); await load();
+      say(`Kept as two people: ${names.join(" and ")}`, { actions: [{ label: "Undo", run: async () => { try { await call("people.notsame.v1", { ...pair, again: true }); await load(); } catch (e) { say(explain(e), { kind: "danger" }); } } }] });
+    }} />;
   else if (place.at === "complete") page = <ToComplete people={all} onPick={pickLack} back={back} />;
   else if (contact) page = <PersonPage key={contact.id} contact={contact} today={today} tags={tags.map((t) => t.tag)} back={back}
     form={forms[contact.id] ?? null} onForm={(f) => setForms((was) => { const { [contact.id]: _gone, ...rest } = was; return f ? { ...rest, [contact.id]: f } : rest; })}
@@ -543,14 +577,14 @@ export function App() {
     onSaveFile={() => saveOne(contact)} onSay={say} company={atCompany > 1 ? { count: atCompany, onShow: () => showCompany(contact) } : undefined} mine={contact.id === mine?.id} onShowCode={() => setShowing(contact.id)}
     onMine={() => void (contact.id === mine?.id ? markMe(null, "No longer marked as you") : markMe({ id: contact.id }, "Marked as you. “Show my card” is under More, above the list"))}
     onYes={asking && !mine ? () => void markMe({ id: contact.id }, "Marked as you").then((ok) => { if (ok) setShowing(contact.id); }) : undefined} />;
-  else page = <ComingUp list={soon} photoOf={(id) => all.find((c) => c.id === id)?.photo} onOpen={openPerson} back={back} />;
+  else page = <ComingUp list={soon} past={past} photoOf={(id) => all.find((c) => c.id === id)?.photo} onOpen={openPerson} back={back} />;
 
   const several = picks.on && <SeveralPeople picks={picks} shown={order.length} hiddenBy={hiddenBy} tags={tags.map((t) => t.tag)} bar={narrow}
     onTag={tagSeveral} onCopy={copySeveral} onRemove={removeSeveral} onClose={() => stopPicking()} onSaveFile={() => { const [one] = picks.picked; if (one) saveAs(picks.picked, picks.picked.length === 1 ? fileOf(one) : `${peopleSaid(picks.picked.length)}.vcf`); }} />;
 
   return (
     <div class="pp mini-root" ref={root} data-narrow={narrow ? "" : undefined} {...drag}>
-      <input ref={file} type="file" hidden multiple accept=".vcf,.vcard,.csv,text/vcard,text/csv" aria-hidden="true" tabIndex={-1} onChange={(e) => { const el = e.currentTarget, files = [...(el.files ?? [])]; el.value = ""; void readFiles(files); }} />
+      <input ref={file} type="file" hidden multiple accept=".vcf,.vcard,.csv,.xlsx,text/vcard,text/csv" aria-hidden="true" tabIndex={-1} onChange={(e) => { const el = e.currentTarget, files = [...(el.files ?? [])]; el.value = ""; void readFiles(files); }} />
       {empty && (
         <div class="pp-center">
           <EmptyPanel level={1} icon="user" title="Add your own card first" body="Type your name and how to reach you. It stays on this device, and you choose what a code shows."
@@ -571,8 +605,8 @@ export function App() {
             <Button kind={picks.on ? undefined : "primary"} onClick={() => open({ at: "add" })}>{hasTyped(adding) && place.at !== "add" ? "Go on adding" : "Add someone"}</Button>
             <IconButton icon="more" label="More" haspopup="menu" expanded={!!menu} onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMenu({ x: r.left, y: r.bottom + 4 }); }} />
           </div>
-          {failed && <div class="pp-note"><ErrorNote error={`${failed} This is how your contacts were a moment ago.`} /><Button size="sm" onClick={() => void load()}>Try again</Button></div>}
-          {asking && !mine && <div class="pp-lines"><div class="pp-line pp-line-same"><Icon name="user" size={14} /><span class="pp-line-text" role="status">Pick your own card, or add it.</span><IconButton icon="x" size={14} label="Not now" onClick={() => setAsking(false)} /></div></div>}
+          {failed && <div class="pp-note"><ErrorNote error={`${failed} This is how your contacts were a moment ago.`} /><Button size="sm" onClick={() => void load().then(onInList)}>Try again</Button></div>}
+          {asking && !mine && <div class="pp-lines"><div class="pp-line pp-line-same"><Icon name="user" size={14} /><span class="pp-line-text" role="status">Pick your own card, or add it.</span><IconButton icon="x" size={14} label="Not now" onClick={() => { setAsking(false); onInList(); }} /></div></div>}
           {onlyNow && <OnlyChip only={onlyNow} company={onlyNow.kind === "company" ? companies.get(onlyNow.key)?.name : undefined} count={onlyCount} onEnd={endOnly} />}
           {!wanted && tags.length > 0 && (
             <div class="pp-filter"><ChipGroup label="Show one tag">
@@ -580,18 +614,20 @@ export function App() {
               {tags.length > inSight && <Chip size="sm" expanded={allTags} onClick={() => setAllTags(!allTags)}>{allTags ? "Fewer" : "More"}</Chip>}
             </ChipGroup></div>
           )}
-          {!wanted && !tagNow && !onlyNow && (near.length > 0 || pairs.length > 0) && (
+          {!wanted && !tagNow && !onlyNow && (near.length + past.length > 0 || pairs.length > 0) && (
             <div class="pp-lines">
-              {near.length > 0 && <button type="button" class="pp-line" aria-current={!picks.on && (place.at === "coming" || (place.at === "none" && !narrow)) ? "true" : undefined} onClick={() => open({ at: "coming" })}><Icon name="cal" size={14} /><span class="pp-line-text"><b>Coming up</b><span class="pp-row-under"><SoonSaid list={near} /></span></span></button>}
+              {near.length + past.length > 0 && <button type="button" class="pp-line" aria-current={!picks.on && (place.at === "coming" || (place.at === "none" && !narrow)) ? "true" : undefined} onClick={() => open({ at: "coming" })}><Icon name="cal" size={14} /><span class="pp-line-text"><b>{near.length ? "Coming up" : "Just passed"}</b><span class="pp-row-under"><SoonSaid list={near.length ? near : past} /></span></span></button>}
               {pairs.length > 0 && place.at !== "same" && <div class="pp-line pp-line-same"><Icon name="usercopy" size={14} /><span class="pp-line-text">{sameSaid(pairs)}</span><Button size="sm" label={`Look: ${sameSaid(pairs)}`} onClick={() => open({ at: "same" })}>Look</Button></div>}
             </div>
           )}
-          {wanted && found.length > 0 && <p class="pp-found" role="status">{peopleSaid(found.length)}</p>}
+          {wanted && found.length > 0 && <p class="pp-found" aria-hidden="true">{peopleSaid(found.length)}</p>}
+          <span class="sr-only" role="status">{(wanted || tagNow) && found.length > 0 ? peopleSaid(found.length) : ""}</span>
           {found.length > 0
-            ? <PeopleList groups={groups} openId={openId} onOpen={openPerson} start={left.current.top} handle={list} picks={picks} view={`${wanted}|${tagNow ?? ""}|${onlyNow ? JSON.stringify(onlyNow) : ""}|${sorting}`} typedFor={sorting === "last" ? lastNameOf : undefined} onScroll={(top) => { if (wanted || tagNow || onlyNow) return; left.current = { ...left.current, top }; keepLeftAt(left.current); }} />
+            ? <PeopleList groups={groups} openId={openId} onOpen={openPerson} start={left.current.top} handle={list} picks={picks} narrowed={!!(wanted || tagNow || onlyNow)} view={`${wanted}|${tagNow ?? ""}|${onlyNow ? JSON.stringify(onlyNow) : ""}|${sorting}`} typedFor={sorting === "last" ? lastNameOf : undefined} onScroll={(top) => { if (wanted || tagNow || onlyNow) return; left.current = { ...left.current, top }; keepLeftAt(left.current); }} />
             : !wanted && onlyNow
             ? <OnlyEmpty only={onlyNow} tag={onlyCount > 0 ? tagNow : null} others={lacksOf(all).length > 0} focus={narrow} onEnd={endOnly} onOthers={() => { setOnly(null); open({ at: "complete" }); }} onAllTags={() => setTag(null)} />
-            : <EmptyPanel size="compact" icon="search" announce title={`No one found for “${wanted}”`} body="Search looks at names, companies, tags, numbers and addresses." action={{ label: "Clear the search", onClick: () => { setQuery(""); search.current?.querySelector("input")?.focus(); } }} />}
+            : <EmptyPanel size="compact" icon="search" announce title={`No one found for “${wanted}”`} body="Search looks at names, companies, tags, numbers and addresses." action={{ label: "Clear the search", onClick: () => { setQuery(""); search.current?.querySelector("input")?.focus(); } }}
+              secondary={wanted ? { label: `Add “${wanted.length > 30 ? `${wanted.slice(0, 29)}…` : wanted}”`, icon: "plus", onClick: () => { if (!hasTyped(adding)) setAdding({ ...NOTHING_TYPED, text: wanted }); setQuery(""); open({ at: "add" }); } } : undefined} />}
           {narrow && several}
         </aside>
       )}
@@ -604,7 +640,7 @@ export function App() {
         <Popover x={menu.x} y={menu.y} width={250} label="More" onClose={() => setMenu(null)}>
           {mine && <><MenuItem icon="qr" onClick={() => { setMenu(null); setShowing(mine.id); }}>Show my card…</MenuItem><MenuSep /></>}
           <MenuItem icon="upload" onClick={() => { setMenu(null); choose(); }}>Import contacts…</MenuItem>
-          {inTouch && <MenuItem icon="users" onClick={() => { setMenu(null); void bringIn(); }}>Bring in from Keep in touch…</MenuItem>}
+          {inTouch && <MenuItem icon="users" onClick={() => { setMenu(null); void bringIn(); }}>Import from Keep in touch…</MenuItem>}
           <MenuItem icon="download" onClick={() => { setMenu(null); saveAs(all, "contacts.vcf"); }}>Save all as a file…</MenuItem>
           {all.length > 1 && <MenuItem icon="check" onClick={() => { setMenu(null); if (picks.on) stopPicking(); else { picks.begin(); requestAnimationFrame(() => list.current?.focus()); } }}>{picks.on ? "Stop selecting" : "Select people"}</MenuItem>}
           <MenuSep />

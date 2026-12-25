@@ -130,7 +130,7 @@ describe("memberNews", () => {
   it("lists recent policy and skill publishes, newest first, for any member", () => {
     const news = memberNews({ policies: { agent: { version: 3, publishedAt: now - day, publishedBy: { id: "u", name: "Priya" } }, browser: { version: 1, publishedAt: now - 30 * day } } }, [skill("release-notes", 1, now - 2 * day), skill("triage", 4, now - 3 * 3600_000)], now);
     expect(news.map((n) => n.title)).toEqual(["triage v4 updated", "Agent policy v3 published", "release-notes v1 added"]);
-    expect(news[1]!.who).toBe("Priya");
+    expect(news[1].who).toBe("Priya");
   });
   it("is empty when nothing is recent or nothing loaded", () => {
     expect(memberNews(undefined, undefined, now)).toEqual([]);

@@ -1,5 +1,7 @@
 // Adding a chore, and changing one. The optional fields wait under "More details", open when one of them is filled in.
-import { BusyButton, Button, Chip, ChipGroup, DateField, Dialog, Disclosure, ErrorNote, Field, NumberField, Segmented, Select, TextArea } from "@mini/kit";
+import { BusyButton, Button, Chip, ChipGroup, DateField, Dialog, Disclosure, ErrorNote, Field, NumberField, Segmented, Select, TextArea, textPx } from "@mini/kit";
+import { TypedBack, useKeptForm } from "@mini/kit/src/keptForm";
+import { mini } from "@mini/sdk";
 import { useRef, useState } from "preact/hooks";
 import type { ChoreFields, ChoreRow } from "./core";
 import { addDays, MONTHS, type Unit } from "./days";
@@ -10,7 +12,7 @@ export interface FormValues { name: string; rhythm: string; place: string; notes
 type Last = "unknown" | "today" | "date";
 const PLACES_SHOWN = 6;
 
-export function ChoreForm({ row, sub, parts: had, places, today, onSave, onClose }: { row?: ChoreRow; /** Who sees it, for a shared one. */ sub?: string; /** Its parts, or "" for none yet. Absent: a chore of one's own, which has none. */ parts?: string; places: readonly string[]; today: string; /** `changed`: only what the person changed, for a chore that others change too. */ onSave: (v: FormValues, changed: ChoreFields & { parts?: string }) => Promise<void>; onClose: () => void }) {
+export function ChoreForm({ form, row, sub, parts: had, places, names = [], today, onSave, onClose }: { /** Which form it is, for what was typed in it when Mini closes (kit keptForm). */ form?: string; row?: ChoreRow; /** Who sees it, for a shared one. */ sub?: string; /** Its parts, or "" for none yet. Absent: a chore of one's own, which has none. */ parts?: string; places: readonly string[]; /** The chores there are, so a name used twice is said while it is typed. */ names?: readonly string[]; today: string; /** `changed`: only what the person changed, for a chore that others change too. */ onSave: (v: FormValues, changed: ChoreFields & { parts?: string }) => Promise<void>; onClose: () => void }) {
   const from: Partial<ChoreRow> & { name: string; every: number; unit: Unit } = row ?? { name: "", every: 1, unit: "month" };
   const [name, setName] = useState(from.name);
   const [every, setEvery] = useState<number | null>(from.every);
@@ -21,15 +23,21 @@ export function ChoreForm({ row, sub, parts: had, places, today, onSave, onClose
   const [notes, setNotes] = useState(from.notes ?? "");
   const [months, setMonths] = useState<number[]>(from.months ?? []);
   const [parts, setParts] = useState(had ?? "");
+  const [day] = useState(today);
+  const kept = useKeptForm(mini, form, name.trim(), { name, every, unit, last, date, place, notes, months, parts, day }, (v) => {
+    // "Today" was the day it was typed on, which can be a while ago.
+    const then = v.last === "today" && v.day !== day;
+    setName(v.name); setEvery(v.every); setUnit(v.unit); setLast(then ? "date" : v.last); setDate(then ? v.day : v.date); setPlace(v.place); setNotes(v.notes); setMonths(v.months); setParts(v.parts);
+  }, {}, ["date", "day"]);
   const [start] = useState({ name, rhythm: `${every} ${unit}`, place, notes, months, parts });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(""), [nameError, setNameError] = useState("");
-  const form = useRef<HTMLFormElement>(null);
+  const box = useRef<HTMLFormElement>(null);
 
   async function save() {
     if (busy) return;
-    if (!name.trim()) { setNameError("Give the chore a name, like “Change the water filter”."); form.current?.querySelector("input")?.focus(); return; }
-    if (every === null) { setError("Say how often, as a number of days, weeks, months or years."); return; }
+    if (!name.trim()) { setNameError("Give the chore a name, like “Change the water filter”."); box.current?.querySelector("input")?.focus(); return; }
+    if (every === null) { setError("Say how often, as a number of days, weeks, months or years."); box.current?.querySelector<HTMLElement>(".ch-every input")?.focus(); return; }
     setBusy(true); setError("");
     try {
       const v = { name, rhythm: `${every} ${unit}`, place, notes, months, ...(had === undefined ? {} : { parts }) };
@@ -37,29 +45,31 @@ export function ChoreForm({ row, sub, parts: had, places, today, onSave, onClose
     } catch (e) { setError(explain(e)); setBusy(false); }
   }
   const flip = (m: number) => setMonths((all) => (all.includes(m) ? all.filter((x) => x !== m) : [...all, m].sort((a, b) => a - b)));
+  const same = (n: string) => n.trim().toLowerCase(), taken = !!name.trim() && same(name) !== same(row?.name ?? "") && names.some((n) => same(n) === same(name));
   const known = places.filter((p) => p.toLowerCase() !== place.trim().toLowerCase()).slice(0, PLACES_SHOWN);
 
   return (
-    <Dialog title={row ? "Edit chore" : "Add chore"} sub={sub} width={440} typed={[name, every, unit, last, date, place, notes, months]} onClose={onClose}
+    <Dialog title={row ? "Edit chore" : "Add chore"} sub={sub} width={440} typed={[name, every, unit, last, date, place, notes, months, parts]} onClose={onClose}
       footer={<><Button onClick={onClose}>Cancel</Button><BusyButton kind="primary" busy={busy} busyLabel="Saving…" onClick={() => void save()}>{row ? "Save changes" : "Add chore"}</BusyButton></>}>
-      <form ref={form} class="ch-form" onSubmit={(e) => e.preventDefault()} onKeyDown={onEnter(() => void save())}>
-        <Field label="What needs doing" value={name} error={nameError || undefined} onInput={(v) => { setName(v); setNameError(""); }} placeholder="Change the water filter" autoFocus />
+      <form ref={box} class="ch-form" onSubmit={(e) => e.preventDefault()} onKeyDown={onEnter(() => void save())}>
+        <TypedBack kept={kept} />
+        <Field label="What needs doing" value={name} error={nameError || undefined} hint={taken ? "You have a chore with this name already." : undefined} onInput={(v) => { setName(v); setNameError(""); }} placeholder="Change the water filter" autoFocus />
         <fieldset class="ch-field">
           <legend class="lbl">How often</legend>
           <div class="ch-every">
             <span aria-hidden="true">Every</span>
-            <NumberField ariaLabel="Every how many" value={every} onInput={setEvery} min={1} max={365} steppers width={84} invalid={!!error && every === null} describedBy="ch-says" />
-            <Select ariaLabel="Days, weeks, months or years" value={unit} onChange={setUnit} width={112}
+            <NumberField ariaLabel="Every how many" value={every} onInput={setEvery} min={1} max={365} steppers width={textPx(84)} invalid={!!error && every === null} describedBy="ch-says" />
+            <Select ariaLabel="Days, weeks, months or years" value={unit} onChange={setUnit} width={textPx(112)}
               options={(["day", "week", "month", "year"] as const).map((u) => ({ value: u, label: every === 1 ? u : `${u}s` }))} />
           </div>
         </fieldset>
         {!row && <div class="ch-field">
           <span class="lbl" aria-hidden="true">Last done</span>
           <Segmented kind="choice" label="Last done" value={last} onChange={setLast} items={[{ value: "unknown", label: "I don't know" }, { value: "today", label: "Today" }, { value: "date", label: "Earlier" }]} />
-          {last === "date" ? <DateField ariaLabel="The day it was last done" value={date} max={today} onInput={setDate} width={170} />
+          {last === "date" ? <DateField ariaLabel="The day it was last done" value={date} max={today} onInput={setDate} width={textPx(170)} />
             : <p class="hint">{last === "today" ? "The next date counts from today." : "It starts under Due, as not done yet."}</p>}
         </div>}
-        <Disclosure title="More details" defaultOpen={!!(from.place || from.notes || from.months || had)}>
+        <Disclosure key={String(kept.back)} title="More details" defaultOpen={!!(place || notes || months.length || parts)}>
           <div class="ch-form">
             <div class="ch-field">
               <Field label="Place or group" value={place} onInput={setPlace} placeholder="Kitchen" />

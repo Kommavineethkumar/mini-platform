@@ -52,6 +52,8 @@
 .notes .nc-name[data-me] { padding: 0 var(--sp-05); border-radius: var(--r-xs); background: var(--info-wash); color: var(--info-ink); }
 .notes .nc-notes + .nc-note { margin-top: var(--sp-2); }
 .notes .nc-write { margin-top: var(--sp-2); }
+/* A comment being edited has a row of buttons at its foot, so the reply box under it stands further off. */
+.notes .nc-notes:has(.nc-write) ~ .nc-write { margin-top: var(--sp-4); }
 .notes .nc-write + .nc-note { margin-top: var(--sp-2); }
 .notes .nc-field { position: relative; }
 .notes .nc-field textarea { width: 100%; height: auto; min-height: 0; box-sizing: border-box; padding: var(--sp-2) var(--sp-25); resize: vertical; }

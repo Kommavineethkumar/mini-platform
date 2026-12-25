@@ -1,6 +1,8 @@
 // Spending's actions. The one place that writes: the view, the launcher and the Agent all come through here, so they follow
 // the same rules. The rules themselves are in the pure modules beside this file; storage is in store.ts.
+import { type LinkedItem, linkedItems, mineKey, parseLinkedAsk, whoAsksLinked } from "@mini/sdk/linked";
 import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
+import { isStill, leftAs } from "@mini/sdk/undo";
 import type { LauncherAnswer, WidgetData } from "@mini/types";
 import {
   type CurrencyOut, currencyOut, type EntryOut, entryOut, type MonthOut, monthOut, findScreen, monthScreen, monthWidget, nameOf, previousMonth, savedWords, sayIn,
@@ -8,9 +10,10 @@ import {
 import {
   type Book, type Category, CATEGORIES_MAX, categoryName, type Entry, findCategory, MONTH_MAX, NAME_MAX, newCategory, NOTE_MAX, OTHER, sameName, sum, visible, withCurrency, withNew,
 } from "./book";
-import { type FileRead, readFile, toCsv } from "./csv";
-import { currencyOf, isCurrency } from "./currencies";
-import { dayOf, isDay, isMonth, monthOf, monthTitle } from "./days";
+import { bringBack, copyFile, type CopyOut, deleteCopy, listCopies } from "./copies";
+import { FILE_MAX, type FileChoices, type FileRead, readFile, ROWS_MAX, toCsv } from "./csv";
+import { currencyOf, isCurrency } from "@mini/types/currencies";
+import { dayOf, dayTitle, isDay, isMonth, monthOf, monthTitle } from "./days";
 import { oneLine, readEntry, WHAT_MAX } from "./entryText";
 import { chosenBefore, guessCategory, type Learned, learn } from "./guess";
 import { addWords, entriesWord, knownWords, leftWords, markOf, monthsOf, planImport } from "./importPlan";
@@ -41,7 +44,20 @@ export interface SetupOut {
   learned: Learned;
   lastImport: { id: string; name: string; count: number; at: number } | null;
 }
-export interface FileInput { text: string; dayFirst?: boolean; spentHasMinus?: boolean }
+export interface FileInput { text: string; name?: string; dayFirst?: boolean; spentHasMinus?: boolean; theirCategories?: boolean }
+/** One file, or several at once in `files`. */
+export type FilesInput = FileInput | { files: FileInput[] };
+/** What one of the files is, and how it was read where it could be read in two ways. */
+export interface FileOut {
+  name: string;
+  /** The app it came from, like YNAB, when that is known. */
+  from?: string;
+  rows: number;
+  dayFirst: boolean;
+  dayExample: { text: string; date: string } | null;
+  spentHasMinus: boolean;
+  signsMixed: boolean;
+}
 export interface PreviewOut {
   adds: number;
   message: string;
@@ -49,14 +65,19 @@ export interface PreviewOut {
   leftOut: number;
   /** A sentence for each reason rows are left out, and the rows themselves (the first 100). */
   leftReasons: string[];
-  leftRows: { line: number; reason: string; text: string }[];
+  leftRows: { line: number; reason: string; text: string; /** Which file, when there are several. */ file?: string }[];
   newCategories: string[];
+  /** Categories of another app that find no room here. */
+  noRoom: string[];
+  /** Whether a file has categories of its own that are not here, so the person can choose to leave them behind. */
+  hasTheirCategories: boolean;
   sample: EntryOut[];
+  /** How the first file was read. `files` says it for each. */
   dayFirst: boolean;
-  /** Set when 03/12 in this file could be either way round: how one date was read. */
   dayExample: { text: string; date: string } | null;
   spentHasMinus: boolean;
   signsMixed: boolean;
+  files: FileOut[];
 }
 
 export type Actions = {
@@ -64,19 +85,25 @@ export type Actions = {
   "spending.month.v1": { input: { month?: string; limit?: number }; output: MonthOut };
   "spending.overview.v1": { input: { month?: string }; output: OverviewOut };
   "spending.search.v1": { input: { query: string; limit?: number }; output: { entries: EntryOut[]; count: number; total: number; currency: string; more: number } };
-  "spending.update.v1": { input: { id: string } & EntryFields; output: Saved };
+  "spending.update.v1": { input: { id: string; expected?: Record<string, unknown> } & EntryFields; output: Omit<Saved, "undo"> & { /** Null when nothing changed. */ undo: Undo | null } };
+  "spending.categories.set.v1": { input: { entries: { id: string; category: string }[] }; output: { changed: number; message: string; undo?: Undo } };
   "spending.delete.v1": { input: { id: string }; output: Saved };
-  "spending.restore.v1": { input: { id: string }; output: { entry: EntryOut; message: string } };
+  "spending.restore.v1": { input: { id: string }; output: { entry: EntryOut; message: string; /** Left out where the entry was in Spending already. */ undo?: Undo } };
   "spending.linked.v1": { input: { prefix?: string }; output: { currency: string; entries: LinkedOut[] } };
   "spending.linked.update.v1": { input: { key: string; currency?: string; amount?: number; what?: string; date?: string; remove?: boolean }; output: { result: LinkedResult } };
   "spending.setup.v1": { input: Record<string, never>; output: SetupOut };
-  "spending.limit.set.v1": { input: { limit: number | null; category?: string }; output: { limit: number | null; category?: string; message: string } };
-  "spending.currency.set.v1": { input: { currency: string }; output: { currency: CurrencyOut } };
-  "spending.category.save.v1": { input: { category?: string; name?: string; hidden?: boolean }; output: { category: CategorySetup } };
+  "spending.limit.set.v1": { input: { limit: number | null; category?: string; expected?: Record<string, unknown> }; output: { limit: number | null; category?: string; message: string; undo: Undo } };
+  "spending.currency.set.v1": { input: { currency: string }; output: { currency: CurrencyOut; undo: Undo | null } };
+  "spending.category.save.v1": { input: { category?: string; name?: string; hidden?: boolean }; output: { category: CategorySetup; undo: Undo | null } };
   "spending.export.v1": { input: { month?: string }; output: { name: string; csv: string; rows: number } };
-  "spending.import.preview.v1": { input: FileInput; output: PreviewOut };
-  "spending.import.v1": { input: FileInput & { name?: string }; output: { id: string; added: number; alreadyHere: number; leftOut: number; months: string[]; message: string; undo?: Undo } };
+  "spending.import.preview.v1": { input: FilesInput; output: PreviewOut };
+  "spending.import.v1": { input: FilesInput; output: { id: string; added: number; alreadyHere: number; leftOut: number; months: string[]; message: string; undo?: Undo } };
   "spending.import.undo.v1": { input: { id: string }; output: { removed: number; message: string } };
+  "spending.linked.items.v1": { input: { keys?: string[]; query?: string; limit?: number }; output: { items: LinkedItem[] } };
+  "spending.copy.list.v1": { input: Record<string, never>; output: { copies: CopyOut[] } };
+  "spending.copy.restore.v1": { input: { id: string }; output: { added: number; message: string } };
+  "spending.copy.file.v1": { input: { id: string }; output: { name: string; text: string } };
+  "spending.copy.delete.v1": { input: { id: string }; output: { message: string } };
   "spending.launcher.month.v1": { input: Record<string, never>; output: LauncherAnswer };
   "spending.launcher.find.v1": { input: { query?: string }; output: LauncherAnswer };
   "spending.widget.month.v1": { input: Record<string, never>; output: WidgetData };
@@ -89,6 +116,8 @@ const SEARCH_LIMIT = 50;
 const MONTH_LIMIT = 50;
 const LIST_MAX = MONTH_MAX;
 const LEFT_ROWS = 100;
+/** Entries one step puts in another category, and the months it writes together. */
+const SET_MAX = 500, SET_MONTHS = 6;
 /** Entries one step of an import writes together: with what is there already, well under storage's 4 MB for a step. */
 const IMPORT_STEP = 6000;
 
@@ -174,12 +203,37 @@ function sameCurrency(given: unknown, book: Book): void {
   if (given !== undefined && given !== book.cash.code) throw refuse(`Amounts in Spending are in ${currencyOf(book.cash.code).name}, so one in another currency cannot be added.`, "conflict");
 }
 
-function fileOf(input: FileInput | undefined, cash: Cash): FileRead {
-  if (typeof input?.text !== "string") throw refuse("text must be the content of a CSV file.");
-  const file = readFile(input.text, cash, { ...(input.dayFirst === undefined ? {} : { dayFirst: input.dayFirst === true }), ...(input.spentHasMinus === undefined ? {} : { spentHasMinus: input.spentHasMinus === true }) });
-  if ("help" in file) throw refuse(file.help);
-  return file;
+const FILES_MAX = 24;
+interface Given { name: string; read: FileRead }
+
+/** Reads what the window sent, one file or several. One that cannot be read stops all of them, by its name. */
+function filesOf(input: FilesInput | undefined, cash: Cash): Given[] {
+  const list: unknown = input && "files" in input ? input.files : [input];
+  if (!Array.isArray(list) || !list.length) throw refuse("files must be a list of files, each with its text.");
+  if (list.length > FILES_MAX) throw refuse(`Up to ${FILES_MAX} files can be imported at once.`);
+  const some = list as (Partial<FileInput> | null | undefined)[];
+  let size = 0, rows = 0;
+  const given = some.map((f, i): Given & { again: (dayFirst: boolean) => FileRead } => {
+    if (typeof f?.text !== "string") throw refuse("text must be the content of the file.");
+    size += f.text.length;
+    if (some.length > 1 && size > FILE_MAX + 1_000_000) throw refuse("These files are too large to read together. Import them a few at a time.");
+    const name = oneLine(typeof f.name === "string" ? f.name.slice(0, 1000) : "", 120) || (some.length > 1 ? `File ${i + 1}` : "a file");
+    const choice = (key: "dayFirst" | "spentHasMinus" | "theirCategories"): Partial<Record<typeof key, boolean>> => (f[key] === undefined ? {} : { [key]: f[key] === true });
+    const text = f.text, open = (more: FileChoices): FileRead => {
+      const read = readFile(text, cash, { ...more, ...choice("dayFirst"), ...choice("spentHasMinus"), ...choice("theirCategories") });
+      if ("help" in read) throw refuse(some.length > 1 ? `${name}: ${read.help}` : read.help);
+      return read;
+    }, read = open({});
+    rows += read.rows.length;
+    if (rows > 2 * ROWS_MAX) throw refuse(`These files have more than ${2 * ROWS_MAX} rows together. Import them a few at a time.`);
+    return { name, read, again: (dayFirst) => open({ dayFirst }) };
+  });
+  // Months of one account often come as a file each, and only some of them have a day above 12 to go by: those speak for the rest.
+  const told = new Set(given.filter((g) => g.read.daySettled).map((g) => g.read.dayFirst)), [dayFirst] = told;
+  return given.map(({ name, read, again }) => ({ name, read: told.size === 1 && dayFirst !== undefined && read.dayFirstUnclear ? again(dayFirst) : read }));
 }
+const allRows = (files: readonly Given[]): FileRead["rows"] => files.flatMap((f) => f.read.rows);
+const inMonths = (files: readonly Given[], months: readonly string[]): FileRead[] => files.map(({ read: f }) => ({ ...f, rows: f.rows.filter((r) => months.includes(monthOf(r.date))) }));
 
 const categorySetup = (c: Category, cash: Cash): CategorySetup => ({ id: c.id, name: c.name, hidden: !!c.hidden, limit: c.limit ? toDecimal(c.limit, cash) : null });
 
@@ -246,6 +300,9 @@ export default defineWorker<Actions>({
     const id = needId(input?.id);
     const move = input.date !== undefined && isDay(input.date) ? [monthOf(input.date)] : [];
     return onEntry(ctx, id, move, (d, was) => {
+      /** Its fields as `spending.update.v1` takes them. */
+      const fieldsOf = (x: Entry): EntryFields => { const o = entryOut(x, d.book); return { amount: o.amount, what: o.what, category: o.category, date: o.date, moneyBack: o.moneyBack, note: o.note ?? "" }; }, all = fieldsOf(was);
+      if (!isStill(input.expected, all)) throw refuse(`${nameOf(entryOut(was, d.book))} was changed again since, so it was left as it is.`, "conflict");
       const e = applyFields(was, input, d.book, true);
       // An imported entry that was edited is the person's own: undoing the import leaves it. What its row said is kept, so the
       // same file does not bring it in again.
@@ -253,9 +310,44 @@ export default defineWorker<Actions>({
       d.take(was);
       d.put(e);
       const before = entryOut(was, d.book), entry = entryOut(e, d.book);
-      const back: EntryFields = { amount: before.amount, what: before.what, category: before.category, date: before.date, moneyBack: before.moneyBack, note: before.note ?? "" };
-      return { entry, message: saying("Saved", entry, e.amount, d.book), undo: { action: "spending.update.v1", input: { id, ...back }, title: `Put ${nameOf(before)} back as it was` } };
+      // Only what this changed, so what else is changed later stays.
+      const now = fieldsOf(e), only = (f: EntryFields) => Object.fromEntries(Object.entries(f).filter(([k]) => now[k as keyof EntryFields] !== all[k as keyof EntryFields])), back = only(all);
+      return { entry, message: saying("Saved", entry, e.amount, d.book), undo: !Object.keys(back).length ? null : { action: "spending.update.v1", input: { id, ...back, expected: leftAs(only(now)) }, title: `Put ${nameOf(before)} back as it was` } };
     });
+  },
+
+  async "spending.categories.set.v1"(input, ctx) {
+    const list: unknown = input?.entries;
+    if (!Array.isArray(list) || !list.length) throw refuse("entries must be a list, each with the id of an entry and its new category.");
+    if (list.length > SET_MAX) throw refuse(`Up to ${SET_MAX} entries can change at once.`);
+    const { book } = await read(ctx);
+    const wanted = new Map((list as ({ id?: unknown; category?: unknown } | null)[]).map((e) => [needId(e?.id), categoryOf(e?.category, book, true)]));
+    const months: string[] = [];
+    await eachMonth(ctx, (month, entries) => { if (entries.some((e) => wanted.has(e.id))) months.push(month); });
+    const was: { id: string; category: string }[] = [], into = new Set<string>();
+    for (let i = 0; i < months.length; i += SET_MONTHS) {
+      const done = await change(ctx, months.slice(i, i + SET_MONTHS), (d) => {
+        const step: typeof was = [];
+        for (const entries of d.months.values()) for (const e of [...entries]) {
+          const cat = wanted.get(e.id);
+          if (!cat || cat === e.cat) continue;
+          step.push({ id: e.id, category: entryOut(e, d.book).category });
+          const next: Entry = { ...e, cat };
+          // As with one entry: what the person changed is theirs, and stays when its import is taken back.
+          if (e.from) { delete next.from; next.src = e.src ?? markOf(e, d.book.cash); }
+          d.take(e);
+          d.put(next);
+          into.add(entryOut(next, d.book).category);
+        }
+        return step;
+      });
+      was.push(...done);
+    }
+    const [only] = into;
+    return {
+      changed: was.length, message: was.length ? `Moved ${entriesWord(was.length)}${into.size === 1 ? ` to ${only}` : ""}.` : "Nothing had to change.",
+      ...(was.length ? { undo: { action: "spending.categories.set.v1", input: { entries: was }, title: `Put ${entriesWord(was.length)} back in ${was.length === 1 ? "its category" : "their categories"}` } } : {}),
+    };
   },
 
   async "spending.delete.v1"(input, ctx) {
@@ -281,7 +373,7 @@ export default defineWorker<Actions>({
       if (there) { const entry = entryOut(there, d.book); return { entry, message: `${nameOf(entry)} is in Spending already.` }; }
       d.put(e);
       const entry = entryOut(e, d.book);
-      return { entry, message: saying("Brought back", entry, e.amount, d.book) };
+      return { entry, message: saying("Brought back", entry, e.amount, d.book), undo: { action: "spending.delete.v1", input: { id }, title: `Delete ${nameOf(entry)} again` } };
     });
   },
 
@@ -327,21 +419,31 @@ export default defineWorker<Actions>({
     return change(ctx, [], (d) => {
       const limit = input.limit === null ? null : amountOf(input.limit, d.book.cash);
       const say = limit === null ? "No limit" : `A limit of ${plainMoney(limit, d.book.cash)} a month`;
+      // The limit there was before, to go back to.
+      const undo = (was: number | null | undefined, name?: string): Undo => ({ action: "spending.limit.set.v1", input: { limit: was ? toDecimal(was, d.book.cash) : null, ...(name ? { category: name } : {}), expected: { limit: input.limit } }, title: `Put back the limit${name ? ` for ${name}` : ""}` });
+      const asLeft = (now: number | null | undefined) => { if (!isStill(input.expected, { limit: now ? toDecimal(now, d.book.cash) : null })) throw refuse("The limit was changed again since, so it was left as it is.", "conflict"); };
       if (input.category === undefined) {
+        const was = d.book.limit;
+        asLeft(was);
         d.book = { ...d.book, limit };
-        return { limit: input.limit, message: `${say}.` };
+        return { limit: input.limit, message: `${say}.`, undo: undo(was) };
       }
-      const cat = categoryOf(input.category, d.book);
+      const cat = categoryOf(input.category, d.book), was = d.book.categories.find((c) => c.id === cat)?.limit;
+      asLeft(was);
       d.book = { ...d.book, categories: d.book.categories.map((c) => { if (c.id !== cat) return c; const { limit: _was, ...rest } = c; return limit === null ? rest : { ...rest, limit }; }) };
       const category = categoryName(d.book, cat);
-      return { limit: input.limit, category, message: `${say} for ${category}.` };
+      return { limit: input.limit, category, message: `${say} for ${category}.`, undo: undo(was, category) };
     });
   },
 
   async "spending.currency.set.v1"(input, ctx) {
     const code = typeof input?.currency === "string" ? input.currency.trim().toUpperCase() : "";
     if (!isCurrency(code)) throw refuse("currency must be a three-letter code in use today, like INR, EUR or USD.");
-    return change(ctx, [], (d) => { d.book = withCurrency(d.book, code); return { currency: currencyOut(d.book) }; });
+    return change(ctx, [], (d) => {
+      const was = d.book.cash.code;
+      d.book = withCurrency(d.book, code);
+      return { currency: currencyOut(d.book), undo: was === code ? null : { action: "spending.currency.set.v1", input: { currency: was }, title: `Back to ${currencyOf(was).name}` } };
+    });
   },
 
   async "spending.category.save.v1"(input, ctx) {
@@ -359,7 +461,9 @@ export default defineWorker<Actions>({
       if (input?.hidden === true) next.hidden = true;
       if (input?.hidden === false) delete next.hidden;
       d.book = { ...d.book, categories: was ? d.book.categories.map((c) => (c.id === was.id ? next : c)) : withNew(d.book.categories, [next]) };
-      return { category: categorySetup(next, d.book.cash) };
+      const undo = !was ? { input: { category: next.name, hidden: true }, title: `Hide “${next.name}” again` } : was.name === next.name && !!was.hidden === !!next.hidden ? null
+        : { input: { category: next.name, name: was.name, hidden: !!was.hidden }, title: `Put the category “${was.name}” back as it was` };
+      return { category: categorySetup(next, d.book.cash), undo: undo && { action: "spending.category.save.v1", ...undo } };
     });
   },
 
@@ -373,71 +477,106 @@ export default defineWorker<Actions>({
 
   async "spending.import.preview.v1"(input, ctx) {
     const { book } = await read(ctx);
-    const file = fileOf(input, book.cash);
-    const [{ months }, words] = await Promise.all([read(ctx, monthsOf(file.rows)), learned(ctx)]);
-    const plan = planImport(file, [...months.values()].flat(), book, words);
+    const files = filesOf(input, book.cash), reads = files.map((f) => f.read);
+    const [{ months }, words] = await Promise.all([read(ctx, monthsOf(allRows(files))), learned(ctx)]);
+    const plan = planImport(reads, [...months.values()].flat(), book, words);
     const shown: Book = { ...book, categories: withNew(book.categories, plan.newCategories) };
+    const about = files.map(({ name, read: f }): FileOut => ({ name, ...(f.from ? { from: f.from } : {}), rows: f.rows.length + f.left.length, dayFirst: f.dayFirst, dayExample: f.dayFirstUnclear, spentHasMinus: f.spentHasMinus, signsMixed: f.signsMixed }));
+    const [first] = about;
+    const left = files.flatMap((f) => f.read.left.map((l) => ({ ...l, file: f.name })));
     return {
-      adds: plan.entries.length, message: addWords(plan, today(), sayIn(book)), alreadyHere: plan.known, leftOut: file.left.length,
-      leftReasons: leftWords(file.left), leftRows: file.left.slice(0, LEFT_ROWS).map((l) => ({ ...l, reason: leftWords([l])[0]?.slice(6) ?? "" })),
-      newCategories: plan.newCategories.map((c) => c.name), sample: plan.entries.slice(0, 5).map((e) => entryOut({ ...e, id: "", at: 0 }, shown)),
-      dayFirst: file.dayFirst, dayExample: file.dayFirstUnclear, spentHasMinus: file.spentHasMinus, signsMixed: file.signsMixed,
+      adds: plan.entries.length, message: addWords(plan, today(), sayIn(book)), alreadyHere: plan.known, leftOut: left.length,
+      leftReasons: leftWords(left), leftRows: left.slice(0, LEFT_ROWS).map(({ file, ...l }) => ({ ...l, reason: leftWords([l])[0]?.slice(6) ?? "", ...(files.length > 1 ? { file } : {}) })),
+      newCategories: plan.newCategories.map((c) => c.name), noRoom: plan.noRoom,
+      hasTheirCategories: reads.some((f) => f.from !== undefined && !f.own) && (!!plan.newCategories.length || !!plan.noRoom.length || reads.some((f) => f.from !== undefined && !f.makes)),
+      sample: plan.entries.slice(0, 5).map((e) => entryOut({ ...e, id: "", at: 0 }, shown)),
+      dayFirst: first?.dayFirst ?? true, dayExample: first?.dayExample ?? null, spentHasMinus: first?.spentHasMinus ?? false, signsMixed: first?.signsMixed ?? false, files: about,
     };
   },
 
   async "spending.import.v1"(input, ctx) {
     const { book } = await read(ctx);
-    const file = fileOf(input, book.cash);
-    const months = monthsOf(file.rows), words = await learned(ctx);
+    const files = filesOf(input, book.cash), all = allRows(files);
+    const months = monthsOf(all), words = await learned(ctx);
     const { months: kept } = await read(ctx, months);
-    const sizes = months.map((m) => ({ month: m, rows: file.rows.filter((r) => monthOf(r.date) === m).length, kept: kept.get(m)?.length ?? 0 }));
-    const full = sizes.find((s) => planImport({ ...file, rows: file.rows.filter((r) => monthOf(r.date) === s.month) }, kept.get(s.month) ?? [], book, words).entries.length + s.kept > MONTH_MAX);
+    const sizes = months.map((m) => ({ month: m, rows: all.filter((r) => monthOf(r.date) === m).length, kept: kept.get(m)?.length ?? 0 }));
+    // Which categories are made is settled for all of it, as in the preview: the steps below each see only some of the rows.
+    const whole = planImport(files.map((f) => f.read), [...kept.values()].flat(), book, words), allow = new Set(whole.newCategories.map((c) => c.name.toLowerCase()));
+    const full = sizes.find((s) => whole.entries.filter((e) => monthOf(e.date) === s.month).length + s.kept > MONTH_MAX);
     if (full) throw refuse(`${monthTitle(full.month)} would have more than ${MONTH_MAX} entries, the most a month holds. Nothing was added.`, "conflict");
 
-    const id = newId("i"), at = Date.now(), name = oneLine(typeof input.name === "string" ? input.name : "", 120) || "a file";
+    const id = newId("i"), at = Date.now(), name = files.length === 1 ? files[0]?.name ?? "a file" : `${files.length} files`;
+    const made: { id: string; name: string }[] = [];
     let added = 0, alreadyHere = 0;
     const touched: string[] = [];
     while (sizes.length) {
       const step = [sizes.shift()].flatMap((s) => (s ? [s] : []));
       let size = step.reduce((n, s) => n + s.rows + 2 * s.kept, 0);
       while (sizes[0] && size + sizes[0].rows + 2 * sizes[0].kept <= IMPORT_STEP) { size += sizes[0].rows + 2 * sizes[0].kept; step.push(...sizes.splice(0, 1)); }
-      const part = step.map((s) => s.month), rows = file.rows.filter((r) => part.includes(monthOf(r.date)));
-      const before = { added, months: touched };
+      const part = step.map((s) => s.month), some = inMonths(files, part);
+      const before = { added, months: touched, made: [...made] };
       // Planned again on what is there at the moment of writing, so an entry added meanwhile is not doubled.
       const done = await change(ctx, part, (d) => {
-        const plan = planImport({ ...file, rows }, [...d.months.values()].flat(), d.book, words);
+        const plan = planImport(some, [...d.months.values()].flat(), d.book, words, allow);
         if (plan.newCategories.length) d.book = { ...d.book, categories: withNew(d.book.categories, plan.newCategories) };
         // The rows' order in the file is kept inside a day.
         plan.entries.forEach((e, i) => { d.put({ ...e, id: newId("e"), at: at + i / 1000, from: id }); });
-        const total = before.added + plan.entries.length;
-        if (total) d.imported({ id, name, at, count: total, months: [...before.months, ...monthsOf(plan.entries)] });
-        return { added: plan.entries.length, known: plan.known, months: monthsOf(plan.entries) };
+        const total = before.added + plan.entries.length, fresh = [...before.made, ...plan.newCategories.map((c) => ({ id: c.id, name: c.name }))];
+        if (total) d.imported({ id, name, at, count: total, months: [...before.months, ...monthsOf(plan.entries)], ...(fresh.length ? { made: fresh } : {}) });
+        return { added: plan.entries.length, known: plan.known, months: monthsOf(plan.entries), made: fresh };
       });
       added += done.added;
       alreadyHere += done.known;
       touched.push(...done.months);
+      made.splice(0, made.length, ...done.made);
     }
     const message = [added ? `Added ${entriesWord(added)} from ${name}.` : "Nothing was added.", knownWords(alreadyHere)].filter(Boolean).join(" ");
-    return { id, added, alreadyHere, leftOut: file.left.length, months: touched, message, ...(added ? { undo: { action: "spending.import.undo.v1", input: { id }, title: `Take back the ${entriesWord(added)} from ${name}`.slice(0, 80) } } : {}) };
+    return { id, added, alreadyHere, leftOut: files.reduce((n, f) => n + f.read.left.length, 0), months: touched, message, ...(added ? { undo: { action: "spending.import.undo.v1", input: { id }, title: `Take back the ${entriesWord(added)} from ${name}`.slice(0, 80) } } : {}) };
   },
 
   async "spending.import.undo.v1"(input, ctx) {
     const id = needId(input?.id);
     const file = await look(ctx, (d) => d.imports.find((f) => f.id === id));
     if (!file) throw refuse("That import can no longer be taken back.", "not_found");
-    let removed = 0;
+    let removed = 0, categories = 0;
     for (let i = 0; i < file.months.length; i += 6) {
       const months = file.months.slice(i, i + 6), last = i + 6 >= file.months.length;
       removed += await change(ctx, months, (d) => {
         const gone = [...d.months.values()].flat().filter((e) => e.from === id);
         for (const e of gone) d.take(e);
-        if (last) d.imports = d.imports.filter((f) => f.id !== id);
+        if (last && !file.made?.length) d.imports = d.imports.filter((f) => f.id !== id);
+        return gone.length;
+      });
+    }
+    // Its categories go too, but only those nothing uses any more and the person did not rename, hide or give a limit.
+    if (file.made?.length) {
+      const used = new Set<string>();
+      await eachMonth(ctx, (_month, entries) => { for (const e of entries) used.add(e.cat); });
+      categories = await change(ctx, [], (d) => {
+        const binned = new Set(d.trash.map((t) => t.entry.cat));
+        const gone = d.book.categories.filter((c) => file.made?.some((m) => m.id === c.id && m.name === c.name) && !used.has(c.id) && !binned.has(c.id) && !c.hidden && c.limit === undefined).map((c) => c.id);
+        d.book = { ...d.book, categories: d.book.categories.filter((c) => !gone.includes(c.id)) };
+        d.imports = d.imports.filter((f) => f.id !== id);
         return gone.length;
       });
     }
     const stayed = file.count - removed;
-    return { removed, message: `Took back ${entriesWord(removed)} from ${file.name}.${stayed > 0 ? ` ${stayed === 1 ? "1 you changed or deleted since was" : `${stayed} you changed or deleted since were`} left as ${stayed === 1 ? "it is" : "they are"}.` : ""}` };
+    return { removed, message: `Took back ${entriesWord(removed)} from ${file.name}.${stayed > 0 ? ` ${stayed === 1 ? "1 you changed or deleted since was" : `${stayed} you changed or deleted since were`} left as ${stayed === 1 ? "it is" : "they are"}.` : ""}${categories ? ` ${categories === 1 ? "A category" : `${categories} categories`} it brought went too.` : ""}` };
   },
+
+  async "spending.linked.items.v1"(input, ctx) {
+    whoAsksLinked(ctx.actor, ctx.task);
+    const ask = parseLinkedAsk(input), most = "keys" in ask ? ask.keys.length : ask.limit, now = today(), { book } = await read(ctx), found: LinkedItem[] = [];
+    await eachMonth(ctx, (_month, entries) => {
+      found.push(...linkedItems(input, entries.map((e) => { const category = categoryName(book, e.cat); return { key: mineKey(e.id), title: e.what || category, kind: e.back ? "Refund" : "Payment", detail: `${dayTitle(e.date, now)}, ${category}` }; })).items);
+      return found.length >= most;
+    });
+    return { items: found.slice(0, most) };
+  },
+  async "spending.copy.list.v1"(_input, ctx) { return { copies: await listCopies(ctx) }; },
+  async "spending.copy.restore.v1"(input, ctx) { return bringBack(ctx, input?.id); },
+  async "spending.copy.file.v1"(input, ctx) { return copyFile(ctx, input?.id); },
+  async "spending.copy.delete.v1"(input, ctx) { return deleteCopy(ctx, input?.id); },
 
   async "spending.launcher.month.v1"(_input, ctx) {
     const now = today(), month = monthOf(now);

@@ -231,6 +231,9 @@ describe("the list", () => {
     await type("Search your things", "tv");
     expect(rows("Sold or gone")).toHaveLength(1);
     await type("Search your things", "piano");
+    await press("Add “piano”");
+    expect(document.querySelector<HTMLInputElement>('[role="dialog"] input')?.value).toBe("piano");
+    await press("Cancel");
     await press("Show all things");
     expect(rows()).toHaveLength(7);
     await press("Lent out");
@@ -303,6 +306,15 @@ describe("one thing", () => {
     await press("It's back", top() ?? document);
     expect(top()?.textContent).toContain("Lent before");
     expect(top()?.textContent).toContain("1 Dec to 24 December 2026");
+  });
+  it("says on its page that a loan was due back, once that day is over", async () => {
+    const { thing } = await run("belongings.add.v1", { name: "Tent" });
+    await run("belongings.lend.v1", { id: thing.id, to: "Ana", since: "2026-12-05", back: "2026-12-19" });
+    await mount({ thing: thing.id });
+    expect(top()?.textContent).toContain("Lent to Ana since 5 Dec, was due back 19 Dec");
+    await run("belongings.lend.v1", { id: thing.id, to: "Ana", back: "2026-12-24", change: true });
+    await act(async () => render(null, root)); await mount({ thing: thing.id });
+    expect(top()?.textContent).toContain("since 5 Dec, due back today");
   });
   it("copies the serial number with one press", async () => {
     const writeText = vi.fn(async () => {});
@@ -442,22 +454,21 @@ describe("under More", () => {
 
 describe("the morning reminder", () => {
   const sets = () => shell.schedule.filter((s) => s.op === "set").map((s) => s.args);
-  const offset = -new Date(2026, 11, 24, 10).getTimezoneOffset();
+  const offset = 0 - new Date(2026, 11, 24, 10).getTimezoneOffset();
   const menu = async () => { await press("More"); await press("Remind me in the morning"); };
   it("is off until it is turned on, then runs once each day at the time given, and can be turned off", async () => {
     await run("belongings.add.v1", { name: "Boots" });
     await mount();
     expect(shell.schedule).toEqual([]);
     await menu();
-    const box = top()?.querySelector<HTMLInputElement>("input[type=checkbox]");
-    expect(box?.checked).toBe(false); expect(top()?.textContent).toContain("Only while Mini is open.");
-    await act(async () => { box?.click(); });
-    await type("At", "08:15"); await press("Save");
+    const box = top()?.querySelector<HTMLElement>("[role=switch]");
+    expect(box?.getAttribute("aria-checked")).toBe("true"); expect(top()?.textContent).toContain("Only while Mini is open.");
+    await type("Time", "08:15"); await press("Save");
     expect(shell.settings).toEqual({ remind: true, remindAt: "08:15" });
     expect(sets()).toEqual([{ id: "morning", action: "belongings.remind.v1", daily: "08:15", enabled: true, label: "Morning reminder", tzOffsetMinutes: offset }]);
     expect(text()).toMatch(/Reminder on, at 0?8:15/);
     await menu();
-    await act(async () => { top()?.querySelector<HTMLInputElement>("input[type=checkbox]")?.click(); }); await press("Save");
+    await act(async () => { top()?.querySelector<HTMLElement>("[role=switch]")?.click(); }); await press("Save");
     expect(shell.schedule.at(-1)).toEqual({ op: "remove", args: { id: "morning" } }); expect(shell.settings).toMatchObject({ remind: false });
   });
   it("is set again after a clock change, and left alone otherwise", async () => {
@@ -472,7 +483,6 @@ describe("the morning reminder", () => {
   it("stays as it was, and says why, when Mini refuses", async () => {
     await run("belongings.add.v1", { name: "Boots" });
     await mount(); await menu();
-    await act(async () => { top()?.querySelector<HTMLInputElement>("input[type=checkbox]")?.click(); });
     shell.refuse = "Mini did not allow it."; await press("Save");
     expect(top()?.textContent).toContain("Mini did not allow it."); expect(shell.settings).toEqual({});
   });
@@ -492,5 +502,21 @@ describe("what moves", () => {
     const names = [...root.querySelectorAll<HTMLElement>("li[data-flip-key]")].map((e) => e.dataset.flipKey);
     expect(names).toHaveLength(2);
     expect(new Set(names).size).toBe(2);
+  });
+  it("offers to try again when the list cannot be opened", async () => {
+    await run("belongings.add.v1", { name: "Drill" });
+    const real = shell.call;
+    shell.call = () => Promise.reject(new Error("Mini was busy."));
+    await mount();
+    expect(text()).toContain("Your things could not be opened");
+    expect(text()).toContain("Mini was busy.");
+    shell.call = real;
+    const lay = vi.spyOn(HTMLElement.prototype, "getClientRects").mockReturnValue([{}] as unknown as DOMRectList);
+    await press("Try again");
+    // The button went with the message: the keyboard goes on in what came in its place.
+    expect(document.activeElement === document.body ? "nothing" : document.activeElement?.closest("main")?.tagName).toBe("MAIN");
+    lay.mockRestore();
+    expect(text()).not.toContain("could not be opened");
+    expect(text()).toContain("Drill");
   });
 });

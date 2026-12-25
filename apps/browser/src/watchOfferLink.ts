@@ -10,7 +10,7 @@ import type { WatchAsk } from "./watchOfferNow";
 /** The first look opens the page and can take half a minute. */
 const FIRST_LOOK_MS = 90_000;
 /** What waiting won't help: watching such a page would only end in "Mini can't check it". */
-const HOPELESS = new Set(["refused", "sign_in", "not_a_page", "too_large", "empty", "gone", "not_public"]);
+const HOPELESS = new Set(["refused", "sign_in", "not_a_page", "too_large", "empty", "gone", "not_public", "never_kept"]);
 const TITLE_MAX = 120;
 /** A look that takes longer than this is said, so the press never seems lost. */
 const SLOW_MS = 2_000;

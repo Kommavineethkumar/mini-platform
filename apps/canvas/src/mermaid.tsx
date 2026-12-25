@@ -14,11 +14,14 @@ import { canvasTextMeasure } from "./exportImage";
 import { insideFrame, lossWords, type PlaceResult } from "./graphBoard";
 import { mermaidKind } from "./graph/mermaid";
 import { TEXT_SIZE, type Measure } from "./graph/measure";
-import { MermaidImport } from "./MermaidImport";
+import type { MermaidImportProps } from "./MermaidImport";
+import { lateView } from "./late";
 import { boardMermaid, copyWords, costWords, placeMermaid, readMermaid, type MermaidRead } from "./mermaidBoard";
 import { frameAt, toLocal, type DocOp, type ParentId, type ShapeId, type World } from "./model";
 import { copyText, isTyping } from "./navigation";
 import type { Pt, Viewport } from "./tools";
+
+const MermaidImport = lateView("Import Mermaid", () => import("./MermaidImport").then((m) => m.MermaidImport), (p: MermaidImportProps) => p.onClose());
 
 export interface MermaidHost {
   /** The board is loaded. */

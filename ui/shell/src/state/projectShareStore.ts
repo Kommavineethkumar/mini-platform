@@ -98,6 +98,8 @@ export const readSheet = signal<TeamShare | null>(null);
 /** The team's projects a thing of `p` can be shared in: the one it is, or for a project of the person's own any of the team's. */
 export function targetsFor(p: Project): ShareTarget[] {
   if (!labProjects.value || projectsLocked.value || !onlyYou.value) return [];
+  const act = activeContext.value, org = contexts.value?.accounts.find((a) => a.id === act?.account)?.orgs.find((o) => o.id === act?.org);
+  if (org?.role === "guest") return [];
   return (p.team ? [p.team] : teamProjects.value.map((t) => t.id)).flatMap((id) => targetOf(id) ?? []);
 }
 export const canShare = (p: Project, i: ProjectItem): boolean => !!shareKind(i) && targetsFor(p).length > 0 && !(p.team && teamShares.value.state === "off");
@@ -117,7 +119,7 @@ export function shareProblem(e: unknown): string {
   if (e instanceof HostError) {
     if ((e.detail as { code?: unknown } | undefined)?.code === "secrets_detected") return "This has something that looks like a password or key in it. Take that out, then share it.";
     if (e.status === 403) return "Your role in this team can't share things. An admin can change that.";
-    if (/RetentionDays/.test(e.message)) return "Your organization keeps shared things for less time than that. Pick a shorter time.";
+    if (/RetentionDays/.test(e.message)) return "Your organisation keeps shared things for less time than that. Pick a shorter time.";
     if (/limited to/.test(e.message)) return "This note is too long to share as a copy.";
   }
   return e instanceof Error && !(e instanceof HostError) && !(e instanceof TypeError) ? e.message : explain(e);

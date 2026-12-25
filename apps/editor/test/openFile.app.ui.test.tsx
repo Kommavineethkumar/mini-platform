@@ -17,6 +17,7 @@ const f = vi.hoisted(() => ({
   send: vi.fn(async () => ({ ok: true })),
   openView: vi.fn(),
   toast: vi.fn(),
+  besideItem: vi.fn(() => () => {}),
 }));
 const ROOT = "/home/ada/mini", CODE = "one\ntwo words\nthree\nfour\n";
 const files: Record<string, string> = { "src/a.ts": CODE, "b.txt": "b\n", Makefile: "all:\n\techo hi\n", "pic.png": "\0png" };
@@ -43,7 +44,7 @@ vi.mock("@mini/sdk", () => ({ mini: {
     write: async () => ({}), watch: async () => () => {},
   },
   kv: { get: async (k: string, ws?: string) => f.kv.get(`${ws}|${k}`), set: async (k: string, v: unknown, ws?: string) => { f.kv.set(`${ws}|${k}`, structuredClone(v)); }, delete: async () => {} },
-  intents: { send: f.send }, ui: { setTitle: () => {}, toast: f.toast, openView: f.openView },
+  intents: { send: f.send }, ui: { setTitle: () => {}, toast: f.toast, openView: f.openView, besideItem: f.besideItem },
   sidebar: { set: async () => 0, on: () => () => {} },
   // As the SDK: the hand-off the view was opened with reaches the first listener.
   on: (event: string, cb: (data: unknown) => void) => {
@@ -123,6 +124,14 @@ it("hands a picture to Files, which any app may do", async () => {
   await act(async () => { button.click(); });
   expect(f.send).toHaveBeenCalledWith({ intent: "show.file", data: { path: `${WORKSPACE}/pic.png` } });
   expect(f.openView).not.toHaveBeenCalled();
+});
+
+it("tells Mini which file is in front, by its path and name", async () => {
+  await open();
+  expect(f.besideItem).toHaveBeenLastCalledWith(null);
+  await hand({ path: "src/a.ts" });
+  await vi.waitFor(() => expect(front()).toBe("src/a.ts"));
+  expect(f.besideItem).toHaveBeenLastCalledWith({ kind: "file", path: "src/a.ts", title: "a.ts" });
 });
 
 it("the hand-off a view was opened with is not done again after a restart: the file the person went on to stays in front", async () => {

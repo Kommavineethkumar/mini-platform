@@ -1,0 +1,7 @@
+/* Saved views (SavedViewsControl.tsx): one control at the end of the filters row. */
+.sv { display: inline-flex; align-items: center; flex-wrap: wrap; gap: var(--sp-1) var(--sp-2); min-width: 0; max-width: 100%; }
+.sv > .btn { min-width: 0; max-width: 100%; }
+.sv-name { min-width: 0; max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sv-state { flex: none; color: var(--muted); }
+.sv-gone { min-width: 0; }
+.sv-keeps { margin: var(--sp-2) 0 0; overflow-wrap: anywhere; }

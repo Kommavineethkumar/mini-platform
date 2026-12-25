@@ -4,13 +4,13 @@ import { watchDpr } from "../src/dpr";
 import { fontsReady } from "../src/fonts";
 import { FIND_CLOSED, findLabel } from "../src/FindBar";
 
-const fakeBuf = (lines: string[]) => ({ length: lines.length, getLine: (i: number) => (lines[i] === undefined ? undefined : { translateToString: () => lines[i]!.replace(/\s+$/, "") }) });
+const fakeBuf = (lines: string[]) => ({ length: lines.length, getLine: (i: number) => (lines[i] === undefined ? undefined : { translateToString: () => lines[i].replace(/\s+$/, "") }) });
 
 describe("bufferTail", () => {
   it("returns the last lines without reading the whole scrollback", () => {
     const lines = Array.from({ length: 10000 }, (_, i) => `line ${i}`).concat(["", "", ""]);
     let reads = 0;
-    const buf = { length: lines.length, getLine: (i: number) => { reads++; return { translateToString: () => lines[i]! }; } };
+    const buf = { length: lines.length, getLine: (i: number) => { reads++; return { translateToString: () => lines[i] }; } };
     expect(bufferTail(buf, 3)).toBe("line 9997\nline 9998\nline 9999");
     expect(reads).toBeLessThan(20);
   });
@@ -66,17 +66,17 @@ describe("watchDpr", () => {
     const w = fakeWin(2);
     const seen: number[] = [];
     const off = watchDpr(w, (d) => seen.push(d));
-    expect(w.queries[0]!.q).toBe("(resolution: 2dppx)");
+    expect(w.queries[0].q).toBe("(resolution: 2dppx)");
     w.devicePixelRatio = 1;
-    w.queries[0]!.cbs.forEach((f) => f());
+    w.queries[0].cbs.forEach((f) => f());
     expect(seen).toEqual([1]);
-    expect(w.queries[1]!.q).toBe("(resolution: 1dppx)");
-    expect(w.queries[0]!.cbs.size).toBe(0);
+    expect(w.queries[1].q).toBe("(resolution: 1dppx)");
+    expect(w.queries[0].cbs.size).toBe(0);
     w.devicePixelRatio = 2;
-    w.queries[1]!.cbs.forEach((f) => f());
+    w.queries[1].cbs.forEach((f) => f());
     expect(seen).toEqual([1, 2]);
     off();
-    expect(w.queries[2]!.cbs.size).toBe(0);
+    expect(w.queries[2].cbs.size).toBe(0);
   });
 });
 

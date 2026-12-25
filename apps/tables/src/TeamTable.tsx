@@ -1,12 +1,14 @@
 // One table of the team, edited by several people at once: the same grid as a file, with who is on which cell in it. It is not a
 // file: nothing is saved, every change goes to the team as it is made. The columns are fixed. No model and no agent sees a row.
-import { Banner, Button, Dialog, formatShortcut, Icon, IconButton, MenuItem, MenuSep, Popover, Spinner, useDelayed } from "@mini/kit";
+import { Banner, BusyButton, Button, Dialog, Field, formatShortcut, Icon, IconButton, MenuItem, MenuSep, Popover, Spinner, useDelayed } from "@mini/kit";
+import { DeletedShared } from "@mini/past";
 import type { CollabScope } from "@mini/sdk";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Grid, RowMenu } from "./parts";
-import { copyOf, type Listed } from "./teamTables";
+import { copyOf, type Listed, nameFor, removedWords } from "./teamTables";
 import { told, useOnShow } from "./told";
 import { type Said, type TeamRows, useTeamRows } from "./useTeamRows";
+import { roomWords } from "./useTeamRoom";
 import type { TeamTables } from "./useTeamTables";
 import { count } from "./words";
 
@@ -20,7 +22,7 @@ export interface TeamTableProps {
 export function TeamTable({ scope, team, table, onHome, onCopy, onTakeOff, say }: TeamTableProps) {
   useOnShow(table.id, table.name);
   const t = useTeamRows(scope, table, { ...say, did: (words) => told(words) });
-  const [finding, setFinding] = useState(false), [asking, setAsking] = useState(false);
+  const [finding, setFinding] = useState(false), [asking, setAsking] = useState(false), [removed, setRemoved] = useState(false), [naming, setNaming] = useState(false);
   const [rowMenu, setRowMenu] = useState<{ rows: number[]; row: number; at: { x: number; y: number }; key: number } | null>(null);
   const [scrolled, setScrolled] = useState<{ top: number; left: number }>();
   const grid = useRef<Reveal | null>(null), find = useRef<HTMLInputElement>(null);
@@ -60,7 +62,7 @@ export function TeamTable({ scope, team, table, onHome, onCopy, onTakeOff, say }
           {t.words && <button type="button" class="find-x" aria-label="Clear the words" title="Clear the words" onClick={() => { t.setWords(""); find.current?.focus(); }}><Icon name="x" size={12} /></button>}
         </div>
         <span class="find-open"><IconButton icon="search" label="Find" shortcut="Mod+F" pressed={finding || !!t.words} onClick={() => { if (finding || t.words) { setFinding(false); t.setWords(""); } else startFind(); }} /></span>
-        <More canUndo={t.canUndo && write} onUndo={() => void t.undo()} onCopy={() => onCopy(copyOf(table, t.placed))} onTakeOff={team.mayTakeOff(table) && team.mayWrite ? () => setAsking(true) : undefined} />
+        <More canUndo={t.canUndo && write} onUndo={() => void t.undo()} onRename={team.mayWrite && write ? () => setNaming(true) : undefined} onRemoved={t.removed && write ? () => setRemoved(true) : undefined} onCopy={() => onCopy(copyOf(table, t.placed))} onTakeOff={team.mayTakeOff(table) && team.mayWrite ? () => setAsking(true) : undefined} />
       </>}
     </div>
     <div class="line"><Line t={t} id={table.id} place={team.place} columns={table.columns.length} by={table.by.id === team.me.id ? "" : table.by.name} /></div>
@@ -76,20 +78,45 @@ export function TeamTable({ scope, team, table, onHome, onCopy, onTakeOff, say }
     {t.peers.length > 0 && <p class="sr-only">{t.peers.map((p) => `${p.name} is ${p.typing ? "typing in" : "on"} ${table.columns[p.col]?.name || `column ${p.col + 1}`}, row ${t.live.number(p.row)}.`).join(" ")}</p>}
     {sheet && <span class="sr-only" role="status">{rows.length !== all.length ? `${rows.length.toLocaleString("en-US")} of ${count(all.length, "row")}` : ""}</span>}
     {rowMenu && write && <RowMenu key={rowMenu.key} count={rowMenu.rows.length} at={rowMenu.at} onInsert={(below) => void t.insertRow(rowMenu.row, below).then(go)} onRemove={() => void t.removeRows(rowMenu.rows)} onClose={() => setRowMenu(null)} />}
+    {naming && <Rename team={team} table={table} onClose={() => setNaming(false)} />}
+    {removed && t.removed && <DeletedShared past={t.removed} what="rows" place={team.place} there={() => false} describe={(some) => removedWords(some, table.columns)}
+      sure="Delete it for good? Nobody can bring it back then." onBack={(g) => t.bringBack(g.value)} onClose={() => setRemoved(false)} />}
     {asking && <Dialog alert title={`Take “${table.name}” off?`} sub={`It goes away for everyone in ${team.place}. Save a copy first if somebody still needs it.`} width={400} onClose={() => setAsking(false)}
       footer={<><Button onClick={() => setAsking(false)}>Keep it</Button><Button kind="danger" onClick={() => { setAsking(false); onTakeOff(table); }}>Take it off</Button></>} />}
   </>;
 }
 
+/** Another name for the table. Whoever may change what is in it may change this too, as with a file two people share. */
+function Rename({ team, table, onClose }: { team: TeamTables; table: Listed; onClose: () => void }) {
+  const [name, setName] = useState(table.name), [busy, setBusy] = useState(false), [error, setError] = useState("");
+  const go = async () => {
+    if (busy) return;
+    const next = nameFor(name);
+    if (!next) { setError("Give the table a name."); return; }
+    if (next === table.name) { onClose(); return; }
+    setBusy(true);
+    try { await team.rename(table, next); told("renamed it", { key: table.id, title: next }); onClose(); }
+    catch (e) { setBusy(false); setError(`${roomWords(e)} The name was not changed.`); }
+  };
+  return (
+    <Dialog title="Rename the table" sub={`Everyone in ${team.place} sees the new name.`} width={400} typed={[name]} onClose={busy ? () => { /* it is on its way */ } : onClose}
+      footer={<><Button disabled={busy} onClick={onClose}>Cancel</Button><BusyButton kind="primary" busy={busy} busyLabel="Renaming…" onClick={() => void go()}>Rename</BusyButton></>}>
+      <Field label="Name" value={name} onInput={(v) => { setName(v.slice(0, 80)); setError(""); }} onEnter={() => void go()} error={error || undefined} autoFocus />
+    </Dialog>
+  );
+}
+
 const MORE_W = 232;
-function More({ canUndo, onUndo, onCopy, onTakeOff }: { canUndo: boolean; onUndo: () => void; onCopy: () => void; onTakeOff?: () => void }) {
+function More({ canUndo, onUndo, onRename, onRemoved, onCopy, onTakeOff }: { canUndo: boolean; onUndo: () => void; onRename?: () => void; onRemoved?: () => void; onCopy: () => void; onTakeOff?: () => void }) {
   const [at, setAt] = useState<{ x: number; y: number }>();
   const pick = (go: () => void) => () => { setAt(undefined); go(); };
   return <>
     <IconButton icon="more" label="More" haspopup="menu" expanded={!!at} onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setAt(at ? undefined : { x: Math.max(8, r.right - MORE_W), y: r.bottom + 4 }); }} />
     {at && <Popover x={at.x} y={at.y} width={MORE_W} label="More" onClose={() => setAt(undefined)}>
       {canUndo && <><MenuItem icon="undo" shortcut={formatShortcut("Mod+Z")} onClick={pick(onUndo)}>Undo</MenuItem><MenuSep /></>}
+      {onRename && <MenuItem icon="edit" onClick={pick(onRename)}>Rename…</MenuItem>}
       <MenuItem icon="copy" onClick={pick(onCopy)}>Save a copy…</MenuItem>
+      {onRemoved && <MenuItem icon="history" onClick={pick(onRemoved)}>Recently deleted…</MenuItem>}
       {onTakeOff && <MenuItem icon="trash" onClick={pick(onTakeOff)}>Take it off…</MenuItem>}
     </Popover>}
   </>;

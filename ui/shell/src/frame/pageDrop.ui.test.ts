@@ -17,7 +17,8 @@ import { apps, dragging, focusedId, layout, toasts, winW } from "../state/store"
 import { labSeams, resetLabsForTest } from "../state/labs";
 import { clearSeams, seamLog } from "../state/seamsSession";
 import { setTabDrag, tabDrag } from "../state/tabDrag";
-import { pageTakers, takersFor, takesPages } from "../state/pageTakers";
+import { carriedBy, pageTakers, rowTakers, takersFor, takesPages } from "../state/pageTakers";
+import { sidebarEntries } from "../state/sidebar";
 import type { SbEntry } from "../state/sidebarModel";
 import { endDrag, externalPaneHover, startDrag } from "./sidebar/dnd";
 import { EntryMenu } from "./sidebar/rows";
@@ -27,7 +28,7 @@ const B = "dev.mini.browser", N = "dev.mini.notes";
 const tab = { appId: B, tabId: "t1", title: "Tides", url: "https://tides.example/a?token=abc#x", sourceInstance: "b" };
 const row = (over: Partial<SbEntry> = {}): SbEntry => ({ appId: B, id: "t1", kind: "tab", title: "Tides", url: tab.url, ownerInstance: "b", ...over });
 const PAGE = { url: "https://tides.example/a", title: "Tides", tabId: "t1" };
-const app = (id: string, name: string) => ({ id, enabled: true, manifest: { name, views: [{ id: "main", slots: ["pane"] }], entry: {}, actions: [] } });
+const app = (id: string, name: string) => ({ id, enabled: true, manifest: { name, views: [{ id: "main", title: name, slots: ["pane"] }], entry: {}, actions: [] } });
 const root = document.createElement("div");
 document.body.append(root);
 let under: Element | null = null;
@@ -40,7 +41,7 @@ beforeEach(() => {
   layout.value = { mode: 2, items: [{ id: "b", appId: B, viewId: "main", slot: "pane" }, { id: "n", appId: N, viewId: "main", slot: "pane" }] };
   takesPages("n", "note");
 });
-afterEach(() => { act(() => render(null, root)); endDrag(); setTabDrag(null); pageTakers.value = new Map(); dragging.value = null; under = null; clearSeams(); resetLabsForTest(); });
+afterEach(() => { act(() => render(null, root)); endDrag(); setTabDrag(null); pageTakers.value = new Map(); rowTakers.value = new Map(); sidebarEntries.value = []; dragging.value = null; under = null; clearSeams(); resetLabsForTest(); });
 
 const show = (t = tab) => act(() => { setTabDrag(t); render(h(Panes, {}), root); });
 const labels = () => [...root.querySelectorAll<HTMLElement>("[data-tab-drop]")].map((z) => z.dataset.tabDrop);
@@ -122,6 +123,68 @@ describe("from the sidebar", () => {
     over(null);
     expect(root.querySelector('[data-drop="swap:1"]')).not.toBeNull();
     expect(root.querySelector('[data-drop^="take:"]')).toBeNull();
+  });
+});
+
+describe("another row of the sidebar", () => {
+  const C = "dev.mini.canvas", TASK_APP = "dev.mini.teamboard";
+  const note = (over: Partial<SbEntry> = {}): SbEntry => ({ appId: N, id: "n_1", kind: "item", title: "Plan", subtitle: "Edited today", ownerInstance: "n", ...over });
+  const task = note({ appId: TASK_APP, id: "tsk_1", kind: "task", title: "Fix login", ownerInstance: undefined });
+  const lift = (e: SbEntry) => act(() => { render(h(Panes, {}), root); startDrag(e, { dataTransfer: { setData: () => {}, effectAllowed: "" }, preventDefault: () => {} } as unknown as DragEvent); });
+  const over = (key: string | null) => { under = key ? root.querySelector(`[data-drop="${key}"]`) : null; fire(root, "dragover"); };
+  const take = () => root.querySelector('[data-drop^="take:"]');
+  beforeEach(() => {
+    apps.value = [app(B, "Browser"), app(N, "Notes"), app(C, "Canvas"), app(TASK_APP, "Board")] as never;
+    layout.value = { mode: 2, items: [{ id: "n", appId: N, viewId: "main", slot: "pane" }, { id: "c", appId: C, viewId: "main", slot: "pane" }] };
+    focusedId.value = "c";
+    pageTakers.value = new Map(); takesPages("c", "board", "any");
+  });
+
+  it("goes into the board that takes it, by its app, id, kind and title and nothing else", async () => {
+    lift(note()); over(null);
+    expect(take()?.textContent).toBe("Add to this board");
+    expect(take()?.getAttribute("data-drop")).toBe("take:1");
+    expect(root.querySelector('[data-drop="swap:1"]')?.textContent).toBe("Replace Canvas");
+    over("take:1");
+    expect(call).not.toHaveBeenCalled();
+    const before = layout.value;
+    fire(root, "drop"); await settle();
+    expect(call.mock.calls[0]?.slice(1, 3)).toEqual(["pages.take", { pages: [], rows: [{ app: N, id: "n_1", kind: "item", title: "Plan" }] }]);
+    expect(call.mock.calls[0]?.[0]).toMatchObject({ itemId: "c" });
+    expect(layout.value).toBe(before);
+  });
+  it("has no area over a view that takes pages alone, or not the rows of that app, or that shows the row itself", () => {
+    takesPages("c", "board"); lift(note()); over(null);
+    expect(take()).toBeNull();
+    act(() => takesPages("c", "board", [TASK_APP])); over(null);
+    expect(take()).toBeNull();
+    lift(task); over(null);
+    expect(take()).not.toBeNull();
+    act(() => takesPages("c", "board", "any"));
+    lift(note({ appId: C, id: "canvas.copy.a", title: "Mine", ownerInstance: "c" })); over(null);
+    expect(take()).toBeNull();
+    lift(note({ appId: C, id: "canvas.copy.b", title: "Another", ownerInstance: undefined })); over(null);
+    expect(take()).not.toBeNull();
+  });
+  it("is never a private or hidden one, a run, or one that only repeats a link", () => {
+    for (const o of [{ private: true }, { redacted: true }, { kind: "run" as const }, { id: "found:c:1" }, { id: "closed:4" }]) {
+      expect(carriedBy(null, [note(o)]).rows, JSON.stringify(o)).toEqual([]);
+      lift(note(o)); over(null);
+      expect(take(), JSON.stringify(o)).toBeNull();
+    }
+  });
+  it("is in the row's menu while the board is on screen, and says why when the app could not take it", async () => {
+    expect(takersFor(note()).map((r) => r.words)).toEqual(["Add to the open board"]);
+    expect(takersFor(note({ private: true }))).toEqual([]);
+    act(() => { sidebarEntries.value = [note()] as never; });
+    act(() => render(h(EntryMenu, { m: { e: note(), x: 1, y: 1 }, onClose: () => {}, onSnooze: () => {} }), root));
+    call.mockResolvedValueOnce({ output: { ok: false, reason: "This board is view only, so it was not added." } });
+    act(() => { [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((r) => r.textContent?.includes("Add to the open board"))?.click(); });
+    await settle();
+    expect(call.mock.calls[0]?.[2]).toEqual({ pages: [], rows: [{ app: N, id: "n_1", kind: "item", title: "Plan" }] });
+    expect(toasts.value.at(-1)?.text).toBe("This board is view only, so it was not added.");
+    act(() => takesPages("c", null));
+    expect([takersFor(note()), rowTakers.value.size]).toEqual([[], 0]);
   });
 });
 

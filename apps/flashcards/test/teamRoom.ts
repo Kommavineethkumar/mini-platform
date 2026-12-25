@@ -46,7 +46,7 @@ export function createTeam() {
         get status() { return closed ? "closed" : state.status; },
         entries: good, arrangement: () => ({}), presence: () => (here.get(key) ?? []).filter((p) => p.session !== "own"),
         setPresence: ({ live }: { live: object | null }) => { sit(key, live ? [{ id: scope.self?.id ?? "", name: scope.self?.name ?? "", role: scope.role, session: "own", hue: 0, live }] : [], "own"); }, get: (id: string) => good().find((e) => e.id === id),
-        batch, update: async (id: string, value: unknown) => { await batch([{ op: "set", id, value }]); return at(key).get(id); }, remove: (id: string, o: { ifSeq?: number } = {}) => batch([{ op: "del", id, ...o }]),
+        batch, update: async (id: string, value: unknown, o: { ifSeq?: number } = {}) => { await batch([{ op: "set", id, value, ...o }]); return at(key).get(id); }, remove: (id: string, o: { ifSeq?: number } = {}) => batch([{ op: "del", id, ...o }]),
         subscribe: (type: string, cb: (e: unknown) => void) => { const s = subs.get(type) ?? new Set(); subs.set(type, s.add(cb)); return () => { s.delete(cb); }; },
         close: () => { if (closed) return; closed = true; rooms.delete(me); me.emit("status", { status: "closed" }); },
       };

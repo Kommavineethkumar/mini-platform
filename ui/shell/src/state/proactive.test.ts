@@ -37,7 +37,7 @@ describe("a proactive activity is drawn for whoever is looking", () => {
     receiveActivity(proactive(), 1000);
     const [a] = buildPresented(activityState.value, [], (id) => id, 1000, calm);
     expect(a).toMatchObject({ title: "Nightly backup did not finish", subtitle: "exit 2" });
-    expect(a!.actions).toEqual([{ id: "retry", label: "Run again" }, { id: "talk", label: "Details" }]);
+    expect(a.actions).toEqual([{ id: "retry", label: "Run again" }, { id: "talk", label: "Details" }]);
     expect(JSON.stringify(a)).not.toContain("recipes.run.v1");
   });
   it("while locked, or Presenting, a private alert says only that there is one, and its buttons are off", () => {
@@ -45,20 +45,20 @@ describe("a proactive activity is drawn for whoever is looking", () => {
     for (const ctx of [{ ...calm, locked: true }, { ...calm, presenting: true }]) {
       const [a] = buildPresented(activityState.value, [], (id) => id, 1000, ctx);
       expect(a).toMatchObject({ title: "Details hidden" });
-      expect(a!.subtitle).toBeUndefined();
-      expect(a!.expanded).toBeUndefined();
-      expect(a!.compact?.text).toBe("Routine failed"); // the band's short text is a glance and stays
-      expect(a!.actions!.every((x) => x.disabled === true)).toBe(true);
+      expect(a.subtitle).toBeUndefined();
+      expect(a.expanded).toBeUndefined();
+      expect(a.compact?.text).toBe("Routine failed"); // the band's short text is a glance and stays
+      expect(a.actions!.every((x) => x.disabled === true)).toBe(true);
     }
   });
   it("a public alert keeps its words and buttons while Presenting, but not while locked", () => {
     receiveActivity(proactive("public"), 1000);
     const [p] = buildPresented(activityState.value, [], (id) => id, 1000, { ...calm, presenting: true });
-    expect(p!.title).toBe("Nightly backup did not finish");
-    expect(p!.actions!.some((x) => x.disabled)).toBe(false);
+    expect(p.title).toBe("Nightly backup did not finish");
+    expect(p.actions!.some((x) => x.disabled)).toBe(false);
     const [l] = buildPresented(activityState.value, [], (id) => id, 1000, { ...calm, locked: true });
-    expect(l!.title).toBe("Nightly backup did not finish");
-    expect(l!.actions!.every((x) => x.disabled === true)).toBe(true);
+    expect(l.title).toBe("Nightly backup did not finish");
+    expect(l.actions!.every((x) => x.disabled === true)).toBe(true);
   });
   it("a secret alert is a glance while Presenting and is not drawn when the lock screen is set to show nothing; an app's own activities are never touched", () => {
     receiveActivity(proactive("secret"), 1000);
@@ -67,7 +67,7 @@ describe("a proactive activity is drawn for whoever is looking", () => {
     expect(pres.find((a) => a.id !== "t")).toMatchObject({ title: "Details hidden" });
     const hidden = buildPresented(activityState.value, [], (id) => id, 1000, { ...calm, locked: true, widgetsWhenLocked: "hide" });
     expect(hidden.map((a) => a.id)).toEqual(["t"]);
-    expect(hidden[0]!.actions).toEqual([{ id: "x", label: "Stop" }]);
+    expect(hidden[0].actions).toEqual([{ id: "x", label: "Stop" }]);
   });
 });
 
@@ -155,8 +155,8 @@ describe("the settings model", () => {
     expect(M.overviewOf(null)).toEqual({ dnd: false, policyAllowed: true, apps: [] });
     const o = M.overviewOf({ dnd: true, policy: { allowed: false }, apps: [{ appId: "a", name: "A", consent: true, muted: false, urgent: { allowed: false }, dropped: { dnd: 2, muted: 1 }, activities: [{ id: "x", title: "X", triggers: [{ id: "t", key: "x/t", on: "app:done", minIntervalSec: 120, off: true }] }] }] });
     expect(o).toMatchObject({ dnd: true, policyAllowed: false });
-    expect(o.apps[0]!.activities[0]!.triggers[0]).toMatchObject({ key: "x/t", off: true });
-    expect(M.droppedLine(o.apps[0]!.dropped)).toBe("2 held by Do Not Disturb, 1 muted");
+    expect(o.apps[0].activities[0].triggers[0]).toMatchObject({ key: "x/t", off: true });
+    expect(M.droppedLine(o.apps[0].dropped)).toBe("2 held by Do Not Disturb, 1 muted");
   });
   it("says in words when a trigger fires", () => {
     expect(M.describeTrigger({ on: "app:session.ended", minIntervalSec: 300 })).toBe("when the app reports session.ended, at most once every 5 min");

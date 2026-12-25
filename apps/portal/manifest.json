@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.portal",
   "name": "Portal",
-  "version": "0.28.0",
+  "version": "0.34.0",
   "publisher": { "id": "mini", "name": "Mini" },
   "description": "Your organisations on a Mini portal: messages, people, workspaces, requests, and for admins members, policies, catalog, approvals, devices and audit.",
   "icon": "icon.svg",
@@ -31,7 +31,7 @@
     {"id": "portal.dates.list.v1", "title": "Give Schedule its dates", "description": "For the person's Schedule: the target dates of the projects they can see in their organisation, and the due dates of open milestones, by name. Never a description, a task or a person. Schedule asks only when the person picked Portal there; other apps and assistants are refused.", "input": {"type": "object", "properties": {"from": {"type": "string", "description": "First day, YYYY-MM-DD, local."}, "to": {"type": "string", "description": "Last day, YYYY-MM-DD, local, included. At most 400 days in all."}}, "required": ["from", "to"]}, "output": {"type": "object", "properties": {"icon": {"type": "string"}, "dates": {"type": "array", "items": {"type": "object", "properties": {"id": {"type": "string"}, "title": {"type": "string"}, "day": {"type": "string"}, "until": {"type": "string"}, "time": {"type": "string"}, "minutes": {"type": "integer"}, "detail": {"type": "string"}, "open": {"type": "object"}}, "required": ["id", "title", "day", "open"]}}}, "required": ["dates"]}, "sideEffect": "none", "handler": "worker"},
     {"id": "portal.page.publish.v1", "title": "Publish a page to your organisation", "description": "Publishes a note's title and text as a page that everyone in the current team workspace's organisation can read, or replaces a page you published with its next revision (pageId and revision). Answers only the Notes app acting for you: no agent and no other app can publish. Text that looks like a password or key is refused.", "input": {"type": "object", "properties": {"title": {"type": "string", "minLength": 1, "maxLength": 200}, "content": {"type": "string"}, "pageId": {"type": "string"}, "revision": {"type": "integer", "minimum": 1}}, "required": ["title", "content"]}, "output": {"type": "object", "properties": {"pageId": {"type": "string"}, "revision": {"type": "integer"}, "organisation": {"type": "string"}}, "required": ["pageId", "revision"]}, "preview": {"kind": "text", "template": "Publishes {title} for everyone in your organisation to read"}, "sideEffect": "external", "handler": "worker"},
     {"id": "portal.page.takeDown.v1", "title": "Take down an organisation page", "description": "Takes down a page you published, so nobody in the organisation can open it. The note it came from is not changed. Answers only the Notes app acting for you.", "input": {"type": "object", "properties": {"pageId": {"type": "string"}}, "required": ["pageId"]}, "output": {"type": "object", "properties": {"ok": {"type": "boolean"}}, "required": ["ok"]}, "preview": {"kind": "text", "template": "Takes down a page in your organisation"}, "sideEffect": "external", "handler": "worker"},
-    {"id": "portal.launcher.search.v1", "title": "Find in your organisation in the launcher", "description": "Projects, what your teams work from, people and shared pages of your organisation as a screen of Mini's launcher. Answers only you, from Mini's own search; an agent or another app gets nothing.", "input": {"type": "object", "properties": {"query": {"type": "string"}}}, "output": {"type": "object", "properties": {"screen": {"type": "string"}}, "required": ["screen"]}, "sideEffect": "none", "handler": "worker"}
+    {"id": "portal.launcher.search.v1", "title": "Find in your organisation in the command bar", "description": "Projects, what your teams work from, people and shared pages of your organisation as a screen of Mini's command bar. Answers only you, from Mini's own search; an agent or another app gets nothing.", "input": {"type": "object", "properties": {"query": {"type": "string"}}}, "output": {"type": "object", "properties": {"screen": {"type": "string"}}, "required": ["screen"]}, "sideEffect": "none", "handler": "worker"}
   ],
   "launcher": {
     "commands": [
@@ -60,21 +60,21 @@
       "key": "labsPolicyRead",
       "type": "boolean",
       "title": "Labs: Policy you can read",
-      "description": "Show your organisation's policy as plain sentences on Home, each with what it changes for you and where it comes from, and let admins read a policy draft the same way as they edit it. Only reads; nothing is saved, published or sent. Off by default; also in Settings › Labs.",
+      "description": "Show your organisation's policy as plain sentences on Home, each with what it changes for you and where it comes from, and let admins read a policy draft the same way as they edit it. Only reads; nothing is saved, published or sent. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsFloor",
       "type": "boolean",
       "title": "Labs: Your organisation as a floor plan",
-      "description": "Show your organisation as a floor plan: teams as rooms, members in them, agents as small figures, shared compute and the AI Gateway along the wall, with who has a request waiting, which agent run is going and which team is over budget. Admins see it on Overview, everyone else on Home, each only what their role already sees. Pressing anything opens its Portal section. Admins who may edit policies also get a tray of draft agent rules to drop on a team for a dry run, which never saves, publishes or applies the rule (Portal cannot replay a rule against one team's past yet, so the dry run says what is missing). Nothing is changed or sent. Off by default; also in Settings › Labs.",
+      "description": "Show your organisation as a floor plan: teams as rooms, members in them, agents as small figures, shared compute and the AI Gateway along the wall, with who has a request waiting, which agent run is going and which team is over budget. Admins see it on Overview, everyone else on Home, each only what their role already sees. Pressing anything opens its Portal section. Admins who may edit policies also get a tray of draft agent rules to drop on a team for a dry run, which never saves, publishes or applies the rule (Portal cannot replay a rule against one team's past yet, so the dry run says what is missing). Nothing is changed or sent. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsMessagesBrief",
       "type": "boolean",
       "title": "Labs: Portal messages as briefs",
-      "description": "Reads each conversation in Messages like a brief, as the Inbox in Board can. The list says whose turn it is, and the questions that wait for you come first. A conversation starts with what is still asked, the next date it names and what was agreed, a mail reads as a letter, and Answer beside a question replies to that line alone. Done takes a conversation out of the list until someone writes, and the clock brings it back on a day you pick; both are kept on this device for Portal alone, so Board's Inbox does not know of them. What you send waits five seconds with an Undo, and goes at once when you send another, leave the conversation or hide the window. J and K move through the list, E is done, L is later, R replies and Z takes back. Add to… on a message makes a task on the board, or an event in your own Schedule, from one of its lines when you press for it. Give to a bot hands a line to one of your bots as a task on the board: it drafts a reply, takes care of it or finds out more, and its progress and report show beside the line. Questions a bot could look up, and lists it could put together, say so; Mini works that out on this device, and nothing starts until you press. The first time you pick the bot; after that it is one press, with a few seconds to take it back. A bot keeps its own rules, and nothing it writes is sent unless you send it. It is worked out on this device with no AI model, and agreed or settled is read from English words only. Off by default; also in Settings › Labs.",
+      "description": "Reads each conversation in Messages like a brief, as the Inbox in Board can. The list says whose turn it is, and the questions that wait for you come first. A conversation starts with what is still asked, the next date it names and what was agreed, a mail reads as a letter, and Answer beside a question replies to that line alone. Done takes a conversation out of the list until someone writes, and the clock brings it back on a day you pick; both are kept on this device for Portal alone, so Board's Inbox does not know of them. What you send waits five seconds with an Undo, and goes at once when you send another, leave the conversation or hide the window. J and K move through the list, E is done, L is later, R replies and Z takes back. Add to… on a message makes a task on the board, or an event in your own Schedule, from one of its lines when you press for it. Give to a bot hands a line to one of your bots as a task on the board: it drafts a reply, takes care of it or finds out more, and its progress and report show beside the line. Questions a bot could look up, and lists it could put together, say so; Mini works that out on this device, and nothing starts until you press. The first time you pick the bot; after that it is one press, with a few seconds to take it back. A bot keeps its own rules, and nothing it writes is sent unless you send it. It is worked out on this device with no AI model, and agreed or settled is read from English words only. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     }
   ],
@@ -192,7 +192,7 @@
       "preview": {
         "kind": "list",
         "title": "Organisation",
-        "subtitle": "Acme \u00b7 Admin",
+        "value": 6, "unit": "to review", "subtitle": "to review",
         "items": [
           {
             "title": "Members",
@@ -264,7 +264,7 @@
           }
         ],
         "footer": {
-          "text": "Open the Portal",
+          "text": "Open the Portal · Acme",
           "open": {
             "app": "dev.mini.portal",
             "view": "main"

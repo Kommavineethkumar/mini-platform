@@ -1,0 +1,36 @@
+html, body, #app { height: 100%; }
+body { margin: 0; overflow: hidden; background: var(--ground); }
+.boot-error { margin: var(--sp-6); max-width: 420px; color: var(--muted); }
+
+.qrcodes { box-sizing: border-box; height: 100%; overflow: auto; container-type: inline-size; background: var(--ground); color: var(--ink); font-size: var(--fs-body); }
+:where(.qrcodes, .mini-dialog) :where(p, h1, h2, ul) { margin: 0; padding: 0; }
+:where(.qrcodes) :where(ul) { list-style: none; }
+.qr-main { display: flex; flex-direction: column; gap: var(--sp-4); box-sizing: border-box; width: 100%; max-width: 720px; margin: 0 auto; padding: var(--sp-5) var(--sp-4) var(--sp-8); }
+.qr-head { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); min-height: 28px; }
+.qr-title { min-width: 0; overflow-wrap: anywhere; font-size: var(--fs-head); font-weight: var(--fw-semibold); line-height: var(--lh-tight); letter-spacing: var(--track-head); }
+.qr-note { color: var(--muted); font-size: var(--fs-meta); }
+
+/* ---------------------------------------------------------------- making one: the form, and the code beside it */
+.qr-maker { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; gap: var(--sp-5); padding: var(--sp-4); border-radius: var(--c-card-r, var(--r-lg)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); }
+@container (max-width: 560px) { .qr-maker { grid-template-columns: minmax(0, 1fr); } }
+.qr-form, .qr-out { display: flex; flex-direction: column; gap: var(--sp-3); min-width: 0; }
+.qr-out { align-items: center; }
+.qr-svg, .qr-empty { box-sizing: border-box; width: 100%; max-width: 300px; aspect-ratio: 1; border-radius: var(--r-md); }
+.qr-svg { display: block; border: 1px solid var(--hair-0); }
+.qr-light { fill: white; } /* style-ok: a camera needs black on white in every theme */
+.qr-dark { fill: black; } /* style-ok: a camera needs black on white in every theme */
+.qr-empty { display: grid; place-items: center; padding: var(--sp-5); border: 1px dashed var(--hair); color: var(--muted); text-align: center; overflow-wrap: anywhere; }
+/* In a narrow pane the saved codes stand under this: an empty square would push them out of sight. */
+@container (max-width: 560px) { .qr-empty { aspect-ratio: auto; } }
+.qr-acts { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--sp-2); }
+.qr-out > .qr-acts { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); width: 100%; max-width: 300px; }
+.qr-out > .qr-acts > :last-child:nth-child(odd) { grid-column: 1 / -1; }
+.qr-large { display: flex; flex-direction: column; align-items: center; gap: var(--sp-3); color: var(--muted); text-align: center; overflow-wrap: anywhere; }
+.qr-large .qr-svg { max-width: min(100%, 50vh); }
+
+/* ---------------------------------------------------------------- saved */
+.qr-group { padding: 0 0 var(--sp-15); color: var(--muted); font-size: var(--fs-meta); font-weight: var(--fw-semibold); letter-spacing: .01em; }
+.qr-search { padding-bottom: var(--sp-2); }
+.qr-card { overflow: hidden; border-radius: var(--c-card-r, var(--r-lg)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); }
+.qr-card > li + li { border-top: 1px solid var(--hair-0); }
+.qr-card .mini-lr-actions { opacity: 1; }

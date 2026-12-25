@@ -13,11 +13,11 @@ import { insideWords, itemKey, type Held, type Project } from "../state/projects
 import { expectMade, leaveProject, openKept } from "../state/projectsStore";
 import { appName, entries, now } from "../state/sidebar";
 import type { SbEntry } from "../state/sidebarModel";
-import { appById } from "../state/store";
+import { appById, failToast } from "../state/store";
 import { HomeSection, menuProps, type OnMenu } from "./HomeSection";
-import { runMake } from "./palette/makeRun";
 import { sidebarCommand, sidebarCreate } from "./sidebar/commands";
 import { canAskAboutProject, startChat } from "./sidebar/projectAsk";
+import { mayMake } from "../state/teamWrites";
 import { ProjectTile } from "./sidebar/Projects";
 import { canStartTerminal, startTerminal } from "./sidebar/projectSetup";
 import { EntryIcon } from "./sidebar/rows";
@@ -42,7 +42,7 @@ export function ProjectHello({ p }: { p: Project }) {
 export function ProjectStart({ p }: { p: Project }) {
   const has = (id: string) => !!appById.value.get(id)?.enabled;
   const env = p.env?.folder && canStartTerminal(p.env) ? p.env : null;
-  const chat = canAskAboutProject(), note = !env && has(NOTES_APP), tab = has(BROWSER_APP);
+  const chat = canAskAboutProject(), note = !env && has(NOTES_APP) && mayMake(NOTES_APP), tab = has(BROWSER_APP);
   if (!chat && !env && !note && !tab) return null;
   return (
     // biome-ignore lint/a11y/useSemanticElements: a row of buttons, not a form; a fieldset brings a form's box and disabled semantics
@@ -50,8 +50,9 @@ export function ProjectStart({ p }: { p: Project }) {
       {chat && <Button size="sm" title="A chat with this project attached" onClick={() => startChat(p)}>New chat</Button>}
       {env && <Button size="sm" title={`A terminal in ${env.folder}`} onClick={() => void startTerminal(p, env)}>New terminal</Button>}
       {note && <Button size="sm" onClick={() => { expectMade(p.id, NOTES_APP); void sidebarCreate(NOTES_APP); }}>New note</Button>}
-      {/* The Browser lists no "New" of its own for the sidebar, so its tab is made as the command bar makes one. */}
-      {tab && <Button size="sm" onClick={() => { expectMade(p.id, BROWSER_APP); void runMake({ make: "tab" }); }}>New tab</Button>}
+      {/* The Browser lists no "New" of its own for the sidebar, so its tab is made as the command bar makes one,
+          with the command bar's code loaded on the press as its own rows do. */}
+      {tab && <Button size="sm" onClick={() => { expectMade(p.id, BROWSER_APP); void import("./palette/makeRun").then((m) => m.runMake({ make: "tab" }), failToast); }}>New tab</Button>}
     </div>
   );
 }

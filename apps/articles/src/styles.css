@@ -331,13 +331,24 @@ body { overflow: hidden; }
 .mark-color:hover { background: var(--hover); }
 .mark-color[aria-checked="true"] { background: var(--sel); }
 .mark-color[aria-checked="true"] .mark-ink { outline: 2px solid var(--ink2); outline-offset: 1px; }
+@media (forced-colors: active) { .mark-chip { border: 1px solid CanvasText; } .mark-pen, .mark-ink { forced-color-adjust: none; border: 1px solid CanvasText; box-sizing: border-box; box-shadow: none; } .mark-color[aria-checked="true"] .mark-ink { outline-color: Highlight; } }
 .mark-note { display: flex; gap: var(--sp-2); margin: 0; padding: var(--sp-2) var(--sp-25) var(--sp-15); font-size: var(--fs-body); line-height: var(--lh); color: var(--ink2); white-space: pre-line; overflow-wrap: anywhere; }
 .mark-note > svg { flex: none; height: 1lh; color: var(--muted); }
 .mark-note-edit { display: flex; flex-direction: column; gap: var(--sp-4); }
 .mark-quote { margin: 0; padding-inline-start: var(--sp-3); border-inline-start: 3px solid var(--mark); font-family: var(--read); font-size: var(--fs-title); line-height: 1.5; color: var(--ink2); white-space: pre-line; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; }
 .to-marks { display: flex; align-items: center; gap: var(--sp-1); padding: 0 var(--sp-05) var(--sp-4); }
 .to-marks > span { font-size: var(--fs-sm); color: var(--muted); font-variant-numeric: tabular-nums; }
+.to-marks:has(+ .to-marks) { padding-bottom: var(--sp-1); }
 .marks { display: flex; flex-direction: column; flex: 1; }
+/* what a team reads together: a person's words about an article are set in the reading face, between quotes */
+.team-why { font-family: var(--read); font-size: var(--fs-body); line-height: 1.5; color: var(--ink2); overflow-wrap: anywhere; }
+.row .team-why { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+.team-line { display: flex; flex-direction: column; gap: var(--sp-1); margin-top: var(--sp-4); padding: var(--sp-3) var(--sp-4); border-radius: var(--r-lg); background: var(--fill); font-family: var(--font); font-size: var(--fs-body); line-height: var(--lh); color: var(--muted); }
+.team-read { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-3); margin-top: calc(var(--sp-12) * 1.4); font-family: var(--font); font-size: var(--fs-sm); line-height: var(--lh); color: var(--muted); }
+.team-share { display: flex; flex-direction: column; gap: var(--sp-4); }
+.team-title { font-family: var(--read); font-size: var(--fs-title); line-height: 1.4; color: var(--ink); overflow-wrap: anywhere; }
+.team-address { margin-top: var(--sp-1); max-height: calc(4 * 1lh); overflow: auto; font-size: var(--fs-sm); line-height: var(--lh); color: var(--muted); overflow-wrap: anywhere; }
+.team-note { font-size: var(--fs-sm); line-height: var(--lh); color: var(--muted); }
 .marks-head { display: flex; flex-direction: column; gap: var(--sp-1); padding: var(--sp-2) var(--sp-25) var(--sp-6); }
 .marks-head .site-title:focus { outline: none; }
 .marks .filter { padding-top: 0; }

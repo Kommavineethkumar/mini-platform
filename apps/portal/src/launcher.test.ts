@@ -203,10 +203,9 @@ describe("what a row opens", () => {
     const r = await find("gus", { table: table({ people: { people: [{ userId: "usr_9", name: "Gus", email: "gus@x.test", role: "guest" }] } }) });
     expect(r.items[0]?.actions?.map((a) => a.title)).toEqual(["Open person", "Write a message"]);
   });
-  it("a guest, who sees names only, writes to a person instead of opening a sheet they do not have", async () => {
+  it("a guest, who sees names only and may not write, is offered neither a message nor a sheet they do not have", async () => {
     const r = await find("lena", { table: table({ me: me({ role: "guest" }), people: { people: [{ userId: "usr_1", name: "Lena" }] } }) });
-    expect(r.items[0]?.actions?.map((a) => a.title)).toEqual(["Write a message", "Open People"]);
-    expect(launcherPlace(paramsOf(r.items[0]?.actions?.[0]))?.params).toEqual({ to: "Lena" });
+    expect(r.items[0]?.actions?.map((a) => a.title)).toEqual(["Open People"]);
   });
   it("params are read safely, and an old one opens no form and does not go on to Board", () => {
     const now = 1_800_000_000_000, at = String(now - 1000), old = String(now - FRESH_MS - 1);
@@ -217,6 +216,8 @@ describe("what a row opens", () => {
     // The project and the person themselves still open.
     expect(launcherPlace({ section: "members", invite: at, workspace: "ws_1" }, now)).toEqual({ section: "members", params: { invite: "1", inviteTo: "ws_1" } });
     expect(launcherPlace({ section: "members", invite: at, workspace: "a/b" }, now)?.params).toEqual({ invite: "1" });
+    expect(launcherPlace({ section: "members", invite: at, mail: "drew@mini.test" }, now)?.params).toEqual({ invite: "1", inviteMail: "drew@mini.test" });
+    for (const mail of ["drew", "a@mini.test, b@mini.test", "a@mini.test b@mini.test", 7]) expect(launcherPlace({ section: "members", invite: at, mail }, now)?.params).toEqual({ invite: "1" });
     for (const invite of [old, "1", 1, undefined]) expect(launcherPlace({ section: "members", workspace: "ws_1", invite }, now)).toBeUndefined();
     for (const give of [old, "yes", 1, undefined]) expect(launcherPlace({ section: "people", person: "u1", give }, now)?.params).toEqual({ person: "u1" });
     expect(placeOf({ section: "projects", project: "p1", board: old })?.params).toEqual({ project: "p1" });

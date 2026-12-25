@@ -273,9 +273,21 @@ export function keepCurrentText(from: string | undefined, to: string, stays: boo
   return stays ? `${still} ${to || "The update"} stays in Updates until you accept it.` : still;
 }
 
+/** Tiles named by what they do, said as something to reach. */
+const REACHED: Readonly<Record<string, string>> = {
+  condense: "text shortening or translation",
+  "host.process": "programs on this computer",
+  "net.listen": "programs that ask it",
+};
+/**
+ * A tile name in the middle of a plain sentence: "Team messages" reads "team messages"; Portal, Vault, Mini and Git are names
+ * and keep their capital, and so do "AI models" and "PDFs from the web".
+ */
+const midSentence = (name: string): string => (/^(Portal|Vault|Mini|Git)\b/.test(name) ? name : lowerFirst(name));
+
 /** The ready screen's line on what a just-installed app can reach, by tile name. */
 export function reachSentence(ids: readonly string[]): string {
-  const names = [...new Set(ids.filter((id) => id !== "shell.sidebar"))].map((id) => inSentence(tileName(id)));
+  const names = [...new Set(ids.filter((id) => id !== "shell.sidebar"))].map((id) => REACHED[id] ?? midSentence(tileName(id)));
   return names.length ? `It can reach ${andList(names)}, and nothing else.` : "It reaches nothing outside itself.";
 }
 
@@ -704,7 +716,7 @@ export function holdText(h: Pick<Holder<unknown>, "how" | "since">, now = Date.n
   switch (h.how) {
     case "auto": return "Automatic. Mini allows this without asking, so there is nothing to revoke.";
     case "install": return `Allowed when you installed it${when}.`;
-    case "request": return `Always allowed when it asked${when}.`;
+    case "request": return `Allowed when it asked${when}.`;
     case "dev": return `Allowed for a linked development folder${when}.`;
     default: return `Allowed${when}.`;
   }

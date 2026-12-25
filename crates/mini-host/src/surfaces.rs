@@ -45,7 +45,7 @@ fn setting_key(app_id: &str) -> String {
 
 /// The raw choice record of an app: `{<surfaceId>: {on?, placement?}}`.
 fn choices(state: &HostState, app_id: &str) -> Map<String, Value> {
-    state.store.setting_get(&setting_key(app_id)).ok().flatten().and_then(|v| v.as_object().cloned()).unwrap_or_default()
+    state.setting_cached(&setting_key(app_id)).ok().flatten().and_then(|v| v.as_object().cloned()).unwrap_or_default()
 }
 
 /// Is the surface on? The person's switch, else the app's `defaultOn`.
@@ -120,7 +120,10 @@ pub fn router(state: S) -> Router {
 
 async fn list(State(s): State<S>, c: Caller) -> ApiResult<Json<Value>> {
     c.need_sc()?;
-    Ok(Json(Value::Array(list_json(&s)?)))
+    let rows = tokio::task::spawn_blocking(move || list_json(&s))
+        .await
+        .map_err(|e| err(ErrorCode::Internal, format!("Surfaces list failed: {e}")))??;
+    Ok(Json(Value::Array(rows)))
 }
 
 /// `PUT /api/v1/apps/{id}/surfaces/{surface}` `{on?: bool, placement?: string}`: the person's switch and placement.
@@ -196,7 +199,7 @@ async fn status(State(s): State<S>, c: Caller, Path((app_id, surface)): Path<(St
     }
     let action = def.action.clone().unwrap_or_default();
     let claim = Claim::new(&app, &def);
-    let req = InvokeRequest { action, input: json!({}), context: None, task: None, wait_ms: 0, stain: None, claim: None, idempotency_key: None, attended: false };
+    let req = InvokeRequest { action, input: json!({}), context: None, task: None, wait_ms: 0, stain: None, private: None, claim: None, idempotency_key: None, attended: false };
     let resp = with_claim(claim, dispatch::invoke(&s, Actor::App { app_id: app.id.clone() }, req)).await?;
     let output = match resp {
         InvokeResponse::Ok { output, .. } => output,

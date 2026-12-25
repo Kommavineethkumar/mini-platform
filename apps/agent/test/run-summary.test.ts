@@ -181,7 +181,7 @@ describe("the footer line", () => {
 
   it("leaves out a time it does not have", () => {
     expect(runSummaryLine(run({ status: "done", steps: [step({ action: "notes.create.v1", risk: "write_local" })], files: [file({ id: "n" })], endedAt: 1500 }), undefined, dur)).toBe("0.5s · 1 note written");
-    expect(runSummaryLine(run({ status: "done", endedAt: 2000 }), undefined, dur)).toBe("1.0s · Nothing changed on your computer");
+    expect(runSummaryLine(run({ status: "done", endedAt: 2000 }), undefined, dur)).toBe("1.0s");
     expect(runSummaryLine(run({ status: "interrupted" }), undefined, dur)).toBe("Nothing changed on your computer");
   });
 

@@ -1,4 +1,4 @@
-// Look again (Labs): with the switch off nothing is read or kept; on, a loaded page's Reader text is kept (never for a private or
+// Look again: with the switch off nothing is read or kept; on, a loaded page's Reader text is kept (never for a private or
 // agent tab); turning the switch off, or starting with it off, forgets everything.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { signal } from "@preact/signals";

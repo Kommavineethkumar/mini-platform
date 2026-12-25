@@ -16,7 +16,7 @@ export type TeamRow = Record<string, string> & { o: string };
 export type Listed = TeamTable & { id: string };
 
 /** A room holds 2,000 entries and 4 MB. A shared table starts below both, so that a team can go on in it. */
-export const CAP = { shared: 1_500, rows: 1_900, columns: 50, bytes: 3_000_000, row: 28_000, cell: 8_000 } as const;
+export const CAP = { shared: 1_500, rows: 1_900, columns: 50, bytes: 3_000_000, row: 28_000, cell: 8_000, /** Removed rows in one entry of the room that keeps them; it takes 64 KB. */ kept: 56_000 } as const;
 
 const ID = /^[0-9a-z]{4,20}$/, ORDER = /^[0-9a-z]{1,200}$/;
 const record = (v: unknown): Record<string, unknown> | null => (v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : null);
@@ -50,6 +50,32 @@ export function badRow(key: string, v: unknown): string | null {
   if (!r || typeof r.o !== "string" || !ORDER.test(r.o)) return "a row needs its place";
   for (const [k, cell] of Object.entries(r)) if (k !== "o" && (!/^c[0-9]{1,3}$/.test(k) || typeof cell !== "string" || cell.length > CAP.cell)) return "a cell holds words";
   return null;
+}
+
+// ---------------------------------------------------------------- rows somebody removed
+/** The room beside a table's own that keeps the rows its team removed (@mini/past). */
+export const pastOf = (id: string): string => `${roomOf(id)}-past`;
+/** Why this is not what one person removed at once, or null when it is. */
+export function badRemoved(_key: string, v: unknown): string | null {
+  if (!Array.isArray(v) || !v.length || v.length > CAP.rows) return "removed rows";
+  for (const p of v) { const r = record(p); if (!r || typeof r.id !== "string" || badRow(rowKey(r.id), r.row)) return "a removed row"; }
+  return null;
+}
+/** Removed rows in as few entries as they fit in. A row that says nothing is no loss, and is left out. */
+export function toKeep(rows: readonly Placed[]): Placed[][] {
+  const out: Placed[][] = [];
+  let bytes = 0;
+  for (const p of rows) {
+    if (Object.keys(p.row).length < 2) continue;
+    const more = size(p) + 1, last = out.at(-1);
+    if (last && bytes + more <= CAP.kept) { last.push(p); bytes += more; } else { out.push([p]); bytes = more; }
+  }
+  return out;
+}
+/** What the list of removed rows calls them: what the first one says, and how many went with it. */
+export function removedWords(rows: readonly Placed[], columns: readonly TeamColumn[]): { title: string; line?: string } {
+  const row = rows[0]?.row, words = columns.map((c) => row?.[c.id]).filter(Boolean).join(", ").replace(/\s+/g, " "), more = rows.length - 1;
+  return { title: words.length > 80 ? `${words.slice(0, 80).trimEnd()}…` : words || "A row", ...(more ? { line: `with ${more.toLocaleString("en-US")} more ${more === 1 ? "row" : "rows"}` } : {}) };
 }
 
 // ---------------------------------------------------------------- where a row stands
@@ -86,6 +112,8 @@ export interface Placed { id: string; row: TeamRow }
 export const inOrder = (a: Placed, b: Placed): number => (a.row.o < b.row.o ? -1 : a.row.o > b.row.o ? 1 : a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 
 // ---------------------------------------------------------------- sharing one
+/** A table's name as it goes to the team, on one line. "" when nothing is left of it. */
+export const nameFor = (v: string): string => clean(v, MAX.name);
 export interface Ready { id: string; table: TeamTable; rows: Placed[] }
 /** What the dialog has to say no to, in words for the person; or the table as it goes into the rooms. Rows with nothing in them stay behind. */
 export function toShare(from: Making & { name: string }, by: TeamTable["by"], now: number): { no: string } | Ready {
@@ -111,7 +139,7 @@ export function toShare(from: Making & { name: string }, by: TeamTable["by"], no
     rows.push({ id: newKey(), row });
   }
   if (bytes > CAP.bytes) return { no: "This table holds too much for a team’s table. Share a smaller part of it." };
-  return { id: newKey(), table: { name: clean(from.name, MAX.name) || "Table", columns, by, at: now, rows: count }, rows };
+  return { id: newKey(), table: { name: nameFor(from.name) || "Table", columns, by, at: now, rows: count }, rows };
 }
 
 /** The table's own order as a table of its own, to save or open. */

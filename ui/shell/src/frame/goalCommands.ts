@@ -2,15 +2,16 @@
 // two rows, only for words that plainly mean a goal (@mini/types `searchGoals`), and never above something named by the same
 // words: an app, a command or a page the person typed the name of, or an everyday word for ("calendar" for Schedule), keeps
 // its place, and the goals follow it.
-import { goalMissing, searchGoals, startGoal } from "@mini/types";
-import { loadBundledApps } from "../state/bundledApps";
-import { launchable, openView } from "../state/store";
+import * as MINI from "@mini/types/appIds";
+import { agentIdea, goalMissing, ideaNeeds, searchGoals, startGoal } from "@mini/types";
+import { bundledApps, loadBundledApps } from "../state/bundledApps";
+import { launchable, openView, refreshApps, toast } from "../state/store";
 import { DASHBOARD_APP_ID } from "../state/startPage";
 import { OTHER_WORDS } from "../state/otherWords";
 import type { PaletteItem } from "../state/rank";
 import type { PaletteGroup } from "./palette/bar";
 import { focusFrontView } from "./focusReturn";
-import { goalAdds, goalMakesFolder, goalSub, goalsNow, startGoalWithToast } from "../state/startGoals";
+import { addApp, goalAdds, goalMakesFolder, goalSub, goalsNow, startGoalWithToast } from "../state/startGoals";
 
 export const GOAL_PREFIX = "goal.";
 export const GOALS_GROUP_KEY = "goals";
@@ -39,16 +40,51 @@ export function runGoalCommand(name: string): boolean {
 }
 
 /**
- * `openView` of the Library with a `goal`: the Dashboard's first card naming a goal whose app is not installed yet. Only the
- * Dashboard may ask, and only for a goal of Mini's own list whose apps come with Mini; everything else opens the Library as asked.
+ * `openView` of the Library with a `goal`: the Dashboard's first card naming a goal whose app is not installed yet, or one of two apps: asked
+ * for one by one those could arrive in either order, and one then took the other's place. Only the Dashboard may ask, and only for a
+ * goal of Mini's own list whose apps come with Mini; everything else opens the Library as asked.
  */
 export function startGoalFor(from: string, view: string, params: unknown): boolean {
   if (from !== DASHBOARD_APP_ID || view !== "library" || !params || typeof params !== "object") return false;
   const g = startGoal(String((params as { goal?: unknown }).goal));
-  if (!g || !goalMissing(g, launchable.peek().map((a) => a.id)).length) return false;
+  if (!g) return false;
+  if (!goalMissing(g, launchable.peek().map((a) => a.id)).length) {
+    if (g.open.length < 2) return false;
+    void startGoalWithToast(g, false).then((open) => { if (open) focusFrontView(); });
+    return true;
+  }
   void loadBundledApps().then(async () => {
     if (!goalsNow().includes(g)) openView({ appId: "core", viewId: view, params });
     else if (await startGoalWithToast(g, false)) focusFrontView();
+  });
+  return true;
+}
+
+const AGENT_APP_ID = MINI.agent;
+/** Opens the Agent at what it can do, or with one idea in its message box. Nothing is sent. */
+export const openIdeas = (idea?: string): unknown => openView({ appId: AGENT_APP_ID, params: idea ? { idea } : { ideas: true } });
+
+/**
+ * `openView` of the Library with an `idea`: the Agent's list of what it can do (@mini/types agentIdeas.ts), where the person pressed
+ * one that said "Adds Trips first". Only the Agent may ask, and only for an app of Mini's own list that comes with Mini; it is added,
+ * and the person is back in the Agent with the idea in the message box.
+ */
+export function startIdeaFor(from: string, view: string, params: unknown): boolean {
+  if (from !== AGENT_APP_ID || view !== "library" || !params || typeof params !== "object") return false;
+  const idea = agentIdea((params as { idea?: unknown }).idea), here = () => launchable.peek().map((a) => a.id);
+  const needs = idea && ideaNeeds(idea, here());
+  if (!idea || !needs) return false;
+  const library = (action?: string) => { if (action) toast(action, { icon: "warn", action: "Open the Library", onAction: () => openView({ appId: "core", viewId: "library" }) }); else openView({ appId: "core", viewId: "library" }); };
+  void loadBundledApps().then(async () => {
+    const name = bundledApps.peek().get(needs)?.name;
+    if (!name) { library(); return; }
+    toast(`Adding ${name}…`, { icon: "download" });
+    const problem = await addApp(needs);
+    if (problem) { library(problem); return; }
+    // As for a goal: the host's own news of an added app may start a newer read of the list.
+    for (let tries = 0; tries < 5 && !here().includes(needs); tries++) { if (tries) await new Promise((r) => setTimeout(r, 100 * tries)); await refreshApps().catch(() => {}); }
+    openIdeas(idea.id);
+    focusFrontView();
   });
   return true;
 }
@@ -64,7 +100,9 @@ export function withGoals(groups: PaletteGroup[], goals: readonly PaletteItem[],
   const at = groups.findIndex((g) => g.kind !== "calc" && g.kind !== "quicklink");
   if (at < 0) return [...groups, mine];
   const typed = words(query), said = query.trim().toLowerCase();
-  const own = (i: PaletteItem | undefined) => !!i && i.kind !== "agent" && i.kind !== "verb" && i.kind !== "web" && (names(i.title, typed) || !!OTHER_WORDS[i.id]?.includes(said));
+  // A whole sentence that found an installed app by what it is for: the goal opens that same app, so the app keeps its place.
+  const itsApp = (i: PaletteItem | undefined) => typed.length > 3 && i?.kind === "app" && goals.every((x) => startGoal(x.id.slice(GOAL_PREFIX.length))?.open.every((o) => i.id === o.app || i.id === `app:${o.app}`));
+  const own = (i: PaletteItem | undefined) => itsApp(i) || !!i && i.kind !== "agent" && i.kind !== "verb" && i.kind !== "web" && (names(i.title, typed) || !!OTHER_WORDS[i.id]?.includes(said));
   let to = at;
   // Two groups at most, so a common word ("focus") does not bury them.
   while (to < Math.min(groups.length, at + 2) && own(groups[to]?.items[0])) to++;

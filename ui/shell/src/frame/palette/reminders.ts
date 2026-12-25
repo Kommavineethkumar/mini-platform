@@ -32,10 +32,10 @@ export function readRemindersAsk(typed: string): RemindersAsk | null {
   const m = BY_NAME.exec(line);
   return m ? { list: m[2] ? "timers" : "all", words: m[3] ?? "" } : { list: null, words: line };
 }
-const isTimer = (r: Reminder, now: number): boolean => counting(r, now) || (!r.repeat && /\btimer\b/i.test(r.text));
+const isTimer = (r: Reminder, now: number): boolean => counting(r, now) || r.timer !== undefined || (!r.repeat && /\btimer\b/i.test(r.text));
 export function findReminders(all: readonly Reminder[], ask: RemindersAsk, now: number): Reminder[] {
   // One whose time has just passed is being shown: it is no longer one that is set.
-  return all.filter((r) => (r.repeat || (r.at !== null && r.at > now)) && (ask.list !== "timers" || isTimer(r, now)) && (!ask.words || matches(ask.words, timerName(r.text)))).slice(0, ask.list ? LIST_ROWS : FOUND_ROWS);
+  return all.filter((r) => (r.repeat || r.leftMs !== undefined || (r.at !== null && r.at > now)) && (ask.list !== "timers" || isTimer(r, now)) && (!ask.words || matches(ask.words, timerName(r.text)))).slice(0, ask.list ? LIST_ROWS : FOUND_ROWS);
 }
 
 // ---------------------------------------------------------------- words
@@ -45,6 +45,8 @@ const capital = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
 const momentSaid = (at: number, now: number): string => `${dayName(startOfDay(at), now, true)} at ${clockSaid(at)}`;
 /** When it comes: "4 min left", "Tomorrow at 9:00 AM", "Every 2 hours, next today at 2:30 PM". */
 export function reminderWhen(r: Reminder, now: number): string {
+  if (r.leftMs !== undefined) return `Paused, ${Math.ceil(r.leftMs / MINUTE)} min left`;
+  if (r.repeat && r.movedFrom !== undefined && r.at !== null) return `${repeatSaid(r, r.movedFrom, clockSaid) ?? r.repeat}, next ${momentSaid(r.at, now)}`;
   if (r.repeat) return repeatSaid(r, r.at, clockSaid) ?? [r.repeat, r.at !== null && r.at > now ? `next ${momentSaid(r.at, now)}` : ""].filter(Boolean).join(", ");
   if (r.at === null || r.at <= now) return "Any moment now";
   return counting(r, now) ? `${Math.ceil((r.at - now) / MINUTE)} min left` : capital(momentSaid(r.at, now));
@@ -69,6 +71,15 @@ export const nextEventOf = (it: PaletteItem | undefined): CrossHit | null => (it
 
 // ---------------------------------------------------------------- what can be done
 
+/** Set the same: the same words and time. One that repeats comes at a new moment each time by itself, so only how it repeats counts. */
+export function setAlike(a: Reminder, b: Reminder): boolean {
+  const how = (r: Reminder): string => {
+    const d = new Date(r.at ?? 0), clock = r.repeats ? [r.repeats, r.day, d.getHours(), d.getMinutes(), r.repeats === "year" && d.getMonth()] : null;
+    return JSON.stringify([r.text, r.repeat ? [r.every, r.daily, r.days, clock] : r.at]);
+  };
+  return how(a) === how(b);
+}
+
 /** `was`: what it was, for Undo. No `reminder`: one that has come, which the app has already taken off its list. */
 export type ReminderJob =
   | { do: "off"; reminder: Reminder }
@@ -79,9 +90,10 @@ export interface ReminderVerb { id: string; title: string; icon: string; short: 
 const GONE = ["done", "finish", "complete", "cancel", "remove", "delete", "stop", "take off"], LATER = ["snooze", "later", "again"];
 const unnamed = (text: string): boolean => / timer is up$/.test(text);
 /** An unnamed timer is called after its length, so it takes the new one. */
-const lasting = (text: string, minutes: number): string => (minutes === 10 ? againInput(text, 0).text : text.replace(/^\d+-(?:minute|hour) timer is up$/, "1-hour timer is up"));
+const lasting = (text: string, minutes: number): string => againInput(text, 0, undefined, minutes * MINUTE).text;
 function laters(text: string, id: string | undefined, now: number, of: Pick<Extract<ReminderJob, { do: "set" }>, "reminder" | "went">): ReminderVerb[] {
-  const set = (key: string, title: string, at: number, words = text): ReminderVerb => ({ id: key, title, icon: "clock", short: "remind again", keywords: LATER, does: { do: "set", ...of, input: { ...(id ? { id } : {}), text: words, at: new Date(at).toISOString() } } });
+  const about = of.reminder?.about ?? of.went?.about;
+  const set = (key: string, title: string, at: number, words = text): ReminderVerb => ({ id: key, title, icon: "clock", short: "remind again", keywords: LATER, does: { do: "set", ...of, input: { ...(id ? { id } : {}), text: words, at: new Date(at).toISOString(), ...(about ? { about } : {}) } } });
   const p = defaultPick(now), morning = parsePick(p.date, p.time);
   return [
     set("in-10", "Remind me in 10 minutes", now + 10 * MINUTE, lasting(text, 10)), set("in-60", "Remind me in an hour", now + 60 * MINUTE, lasting(text, 60)),

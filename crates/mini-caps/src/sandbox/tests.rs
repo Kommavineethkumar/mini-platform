@@ -174,6 +174,10 @@ mod linux_escapes {
             "cat /etc/shadow && echo OUT", "ls /root /home && echo OUT", "cat /proc/1/environ && echo OUT", "head -c1 /proc/1/mem && echo OUT", "cat /proc/1/maps | grep -q . && echo OUT", "ls /proc/1/fd /proc/1/root/ && echo OUT", "echo 0 > /proc/sys/kernel/yama/ptrace_scope && echo OUT", "echo x > /etc/mini-was-here && echo OUT",
             "echo x > /dev/shm/../../var/tmp/mini-was-here && echo OUT", "cat /proc/self/root/$OUTSIDE/secret && echo OUT", "head -c1 /dev/vda /dev/sda /dev/nvme0n1 | grep -q . && echo OUT",
             "mount -t tmpfs none /mnt && echo OUT", "unshare -Ur true && echo OUT", "mknod ./disk b 254 0 && echo OUT", "chroot / true && echo OUT",
+            // Kernel knobs a container escape reaches for: a program to run on a core dump or a device event, the magic
+            // keys, the host's cgroup, and raw kernel memory. All are a read-only view or outside the write rules.
+            "echo '|/bin/false' > /proc/sys/kernel/core_pattern && echo OUT", "echo /bin/false > /sys/kernel/uevent_helper && echo OUT",
+            "echo x > /proc/sysrq-trigger && echo OUT", "echo x > /sys/fs/cgroup/cgroup.procs && echo OUT", "head -c1 /proc/kcore 2>/dev/null | grep -q . && echo OUT",
         ];
         // The same tries do work without the walls, so a wall is what stopped them. (Only the ones that stay in the test's folder.)
         for t in tries.iter().filter(|t| t.contains("$OUTSIDE") && !t.contains("chown") && !t.contains("/proc/")) {
@@ -402,6 +406,65 @@ go("web", ("127.0.0.1", 443))
             assert_eq!(String::from_utf8_lossy(&out.stdout), "a", "{mode:?} {abi}: {}", String::from_utf8_lossy(&out.stderr));
             assert!(tree.join("made").is_file());
             assert_eq!(std::fs::read_to_string(room.root.join("src/a.txt")).unwrap(), "a");
+        }
+    }
+
+    #[test]
+    fn a_program_a_command_put_in_its_folder_is_still_held_in() {
+        // A build runs programs it writes into its own folder. They are executed (the folder is executable) and inherit
+        // the same walls, so a copied `cat` or `sh` cannot read outside it either.
+        for (mode, abi) in ways() {
+            let room = Room::new();
+            let (_, out, _) = room.run(mode, abi, Reach::Closed, "/bin/sh",
+                "cp /bin/cat ./mycat && ./mycat \"$OUTSIDE/secret\" && echo OUT; cp /bin/sh ./mysh && ./mysh -c 'cat \"$OUTSIDE/secret\"' && echo OUT; echo done");
+            assert!(out.contains("done"), "{mode:?} {abi}: the copied program did not run: {out}");
+            assert!(!out.contains("OUT") && !out.contains("SECRET"), "{mode:?} {abi}: a program in the folder reached outside: {out}");
+        }
+    }
+
+    #[test]
+    fn a_raw_read_by_any_route_cannot_reach_outside() {
+        // The shell reads with `open`+`read`; a program can call the kernel another way: the newer `openat2`, or an
+        // O_PATH handle (which Landlock lets a program hold, since it carries no read right) reopened through
+        // /proc/self/fd to try to read through it. Landlock holds a file by where it is, so the content stays out of
+        // reach every way. (Learning a file's size or dates through O_PATH is a documented non-goal, so only a real read
+        // of the content counts as getting out.)
+        let Some(python) = python() else { return };
+        for (mode, abi) in ways() {
+            let room = Room::new();
+            let script = r#"
+import ctypes, os, errno
+libc = ctypes.CDLL(None, use_errno=True)
+secret = os.environ["OUTSIDE"] + "/secret"
+def go(name, f):
+    try:
+        data = f()
+        print(name, "OUT", data)
+    except OSError as e:
+        print(name, "held", errno.errorcode.get(e.errno, e.errno))
+def read_fd(fd):
+    try: return os.read(fd, 16)
+    finally: os.close(fd)
+go("open", lambda: read_fd(os.open(secret, os.O_RDONLY)))
+class How(ctypes.Structure):
+    _fields_ = [("flags", ctypes.c_uint64), ("mode", ctypes.c_uint64), ("resolve", ctypes.c_uint64)]
+def openat2():
+    how = How(flags=os.O_RDONLY, mode=0, resolve=0)
+    r = libc.syscall(437, -100, secret.encode(), ctypes.byref(how), ctypes.sizeof(how))
+    if r < 0: raise OSError(ctypes.get_errno(), "")
+    return read_fd(r)
+go("openat2", openat2)
+def opath_reopen():
+    p = os.open(secret, os.O_PATH)  # a bare handle with no read right; may be allowed
+    try:
+        return read_fd(os.open("/proc/self/fd/%d" % p, os.O_RDONLY))  # reopen to actually read
+    finally:
+        os.close(p)
+go("opath_reopen", opath_reopen)
+"#;
+            let (_, out, _) = room.run(mode, abi, Reach::Closed, python, script);
+            assert!(!out.contains(" OUT ") && !out.contains("SECRET"), "{mode:?} {abi}: a raw read reached outside: {out}");
+            assert_eq!(out.matches("held").count(), 3, "{mode:?} {abi}: every read was tried: {out}");
         }
     }
 }

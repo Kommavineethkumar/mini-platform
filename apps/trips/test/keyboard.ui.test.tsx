@@ -19,7 +19,7 @@ vi.mock("@mini/sdk", () => {
   const on = (name: string, fn: Listener) => { const set = shell.listeners.get(name) ?? new Set(); shell.listeners.set(name, set.add(fn)); return () => set.delete(fn); };
   return { mini: {
     app: { id: "dev.mini.trips" }, context: { workspace: "local:ws_1" }, view: { id: "main", slot: "pane" }, ui: { setTitle: shell.setTitle, openView: shell.openView }, typed: () => ({ call }), call, on,
-    onViewParams: (fn: Listener) => { fn(shell.params); return on("params", fn); },
+    activities: { onOpen: () => () => {} }, onViewParams: (fn: Listener) => { fn(shell.params); return on("params", fn); },
     get settings() { return shell.settings; }, cap: (c: string, op: string, args: unknown) => shell.cap(c, op, args),
     updateSettings: async (patch: object) => { shell.settings = { ...shell.settings, ...patch }; return shell.settings; },
     request: async () => { if (shell.apps instanceof Error) throw shell.apps; return shell.apps; },
@@ -145,6 +145,20 @@ describe("Enter in the forms", () => {
     await key(dialog()?.querySelector('input[type="number"]') ?? null, "Enter");
     expect(dialog()).toBeNull();
   });
+});
+
+it("brings the focus to the box that something is wrong with", async () => {
+  await mount(); await press("Add trip");
+  // Asked from the last box, so the first thing missing is far from where the keyboard is.
+  await act(async () => { field("Places (optional)").focus(); }); await key(field("Places (optional)"), "Enter");
+  await settle(20);
+  expect(text() + document.body.textContent).toContain("Give the trip a name"); expect(document.activeElement).toBe(field("Name"));
+  await act(async () => { field("Places (optional)").focus(); }); await key(field("Places (optional)"), "Enter"); await settle(20);
+  expect(document.activeElement).toBe(field("Name"));
+  await type("Name", "Tuscany"); await key(field("Name"), "Enter"); await settle(20);
+  expect(document.body.textContent).toContain("Give the first day");
+  expect(document.activeElement?.closest("[aria-invalid=true]") ?? document.activeElement).not.toBe(field("Name")); expect(document.activeElement?.closest("[role=dialog]")).not.toBeNull();
+  expect((document.activeElement?.getAttribute("aria-label") ?? "") + (document.activeElement?.parentElement?.closest("[aria-label]")?.getAttribute("aria-label") ?? "") + [...((document.activeElement as HTMLInputElement).labels ?? [])].map((l) => l.textContent).join()).toContain("First day");
 });
 
 it("shows Alt and the arrows beside the moves they make", async () => {

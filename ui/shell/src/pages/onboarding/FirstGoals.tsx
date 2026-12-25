@@ -26,15 +26,16 @@ export function FirstGoals({ goals, art, chosen, waitingFor, onPick, onLook }: {
   const groups = goalGroups(goals.slice(GOALS_IN_SIGHT), (g) => g);
   // In the order they are drawn: the arrow keys walk this.
   const shown = [...goals.slice(0, GOALS_IN_SIGHT), ...(all ? groups.flatMap((x) => x.goals) : [])];
-  const more = goals.length - shown.length;
-  const count = shown.length + (more ? 1 : 0);
+  const rest = goals.length - Math.min(goals.length, GOALS_IN_SIGHT);
+  const count = shown.length + (rest ? 1 : 0);
   // The step gives its focus to the first goal, so the arrow keys and Enter work at once. Never taken from somewhere else.
   useEffect(() => {
     const a = document.activeElement;
     if (!a || a === document.body || a.matches(".onb-step")) refs.current[0]?.focus({ preventScroll: true });
   }, []);
-  const opened = useRef(false);
-  useEffect(() => { if (all && opened.current) { opened.current = false; refs.current[GOALS_IN_SIGHT]?.focus(); } }, [all]);
+  // The row that opens the rest is also the one that folds them, below the last: the keyboard goes to what opened, or stays with it.
+  const pressed = useRef(false);
+  useEffect(() => { if (pressed.current) { pressed.current = false; refs.current[GOALS_IN_SIGHT]?.focus(); } }, [all]);
   const look = (i: number) => { setAt(i); const g = shown[i]; if (g) onLook(g); };
   const onKey = (e: KeyboardEvent, i: number) => {
     // A held Enter from the button before must not choose for the person.
@@ -57,20 +58,23 @@ export function FirstGoals({ goals, art, chosen, waitingFor, onPick, onLook }: {
       </li>
     );
   };
+  const fold = (
+    <li>
+      <button type="button" class="onb-goal more onb-press" ref={(el) => { refs.current[shown.length] = el; }} data-goals-more aria-expanded={all} onKeyDown={(e) => onKey(e as unknown as KeyboardEvent, shown.length)}
+        onClick={() => { pressed.current = true; if (all) setAt(0); setAll(!all); }}>
+        <span class="onb-goal-art" aria-hidden="true"><Icon name="more" size={16} /></span>
+        <span class="onb-goal-tx"><b>{all ? "Show fewer" : "More things to do"}</b></span>
+        <span class="onb-goal-go" aria-hidden="true"><Icon name={all ? "up" : "down"} size={14} /></span>
+      </button>
+    </li>
+  );
   return (
     <div data-onb-goals>
+      {/* A button that changes its words while it has the keyboard is not read again. */}
+      <div class="sr-only" role="status">{chosen && waitingFor ? `Getting ${waitingFor} ready` : ""}</div>
       <ul class="onb-goals" aria-label="What do you want to do first">
         {goals.slice(0, GOALS_IN_SIGHT).map(row)}
-        {more > 0 && (
-          <li>
-            <button type="button" class="onb-goal more onb-press" ref={(el) => { refs.current[shown.length] = el; }} data-goals-more onKeyDown={(e) => onKey(e as unknown as KeyboardEvent, shown.length)}
-              onClick={() => { opened.current = true; setAll(true); }}>
-              <span class="onb-goal-art" aria-hidden="true"><Icon name="more" size={16} /></span>
-              <span class="onb-goal-tx"><b>More things to do</b></span>
-              <span class="onb-goal-go" aria-hidden="true"><Icon name="down" size={14} /></span>
-            </button>
-          </li>
-        )}
+        {rest > 0 && !all && fold}
       </ul>
       {all && groups.map((x, n) => (
         <section class="onb-goals-more" key={x.title ?? "all"} aria-labelledby={x.title ? `${id}-${n}` : undefined}>
@@ -78,6 +82,7 @@ export function FirstGoals({ goals, art, chosen, waitingFor, onPick, onLook }: {
           <ul class="onb-goals" aria-label={x.title ?? "More things to do"}>{x.goals.map((g) => row(g, shown.indexOf(g)))}</ul>
         </section>
       ))}
+      {all && rest > 0 && <ul class="onb-goals">{fold}</ul>}
     </div>
   );
 }

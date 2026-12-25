@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Message } from "@mini/types";
 import {
-  OPEN_MS, ROOM_KEEP, ROOM_MAX, answerIn, answerWords, askId, askValue, askedElsewhere, closeChoices, closesWords, decidedLine, endedOf, goneOps, myPicks, namesOf, openQuestionWords, outcomeWords, parsePickSlot, parseQuestion, pickId, pickValue, pressed,
+  OPEN_MS, ROOM_KEEP, ROOM_MAX, SHUT_MS, answerIn, answerWords, askId, askValue, askedElsewhere, closeChoices, closesWords, decidedLine, endChoices, endedOf, goneOps, myPicks, namesOf, openQuestionWords, outcomeWords, parsePickSlot, parseQuestion, pickId, pickValue, pressed,
   questionBody, questionLine, readyQuestion, resultWords, tallyOf, tidyOps, waiting, winnerOf, withMine, type Question, type Slot,
 } from "./itemQuestionLogic";
 import { lineOf, shownDecisions } from "./itemThreadLogic";
@@ -180,6 +180,13 @@ describe("a question that closes by itself", () => {
     const words = (me: string) => [...openQuestionWords([...slots, asked("leo", undefined, { ...ask, id: "msg_9" })], AT + 100, me).values()];
     expect([words("priya"), words("leo")]).toEqual([["Your question closed, 1 answer"], ["1 open question, no answer yet"]]);
   });
+  it("offers no end past the 30 days of a question, and none once those are over", () => {
+    const now = AT + OPEN_MS - 2 * 3_600_000, words = (at: number) => endChoices(ask, at).map((c) => c.label);
+    expect(words(AT)).toContain("Close in an hour");
+    expect(words(AT).at(-1)).toBe("Close it myself");
+    expect(endChoices(ask, now).every((c) => !c.until || c.until < AT + OPEN_MS)).toBe(true);
+    expect(words(AT + OPEN_MS)).toEqual([]);
+  });
   it("offers each time once, and says when it is", () => {
     const at = (day: number, h: number, min = 0) => new Date(2027, 0, day, h, min).getTime();
     // A Wednesday, then a Friday and a Sunday, when tomorrow is the weekend or the next week.
@@ -215,7 +222,9 @@ describe("tidying", () => {
     const of = (n: number, closed: boolean) => { const m = message(colour, { id: `m${n}` }); return [...Array.from({ length: 50 }, (_, i) => picked(`u${i}`, [0], { m })), asked("priya", closed ? 50 : undefined, m)]; };
     const all = [of(0, false), of(1, true), of(2, true), of(3, true), ...[4, 5, 6, 7].map((n) => of(n, false))].flat();
     expect(all.length).toBeGreaterThan(ROOM_MAX);
-    const out = tidyOps(all, AT + 1);
+    // One closed a moment ago stays, for whoever has yet to read what came of it.
+    expect(tidyOps(all, AT + 1)).toEqual([]);
+    const out = tidyOps(all, AT + SHUT_MS);
     expect(all.length - out.length).toBeLessThanOrEqual(ROOM_KEEP);
     expect([...new Set(out.map((o) => o.id.split(":")[1]))]).toEqual(["m1", "m2"]);
     expect(out[50].id).toBe("ask:m1");

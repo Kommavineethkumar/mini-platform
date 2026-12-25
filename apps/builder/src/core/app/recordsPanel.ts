@@ -10,6 +10,8 @@
 import { columnReader } from "../sheet/columns";
 import { SHEET_LIMITS, sheetReader, type Book, type Sheet } from "../sheet/read";
 import { cellReader, COPY_KIND, type Goes, recordWriter, type RowProblem, rowTaker, type Taken, type WordMeans } from "./bring";
+import { recordBulk } from "./bulk";
+import { BULK_CSS, recordsBulkScreens } from "./bulkPanel";
 import type { AppRecord, Move, RecordsIo, TableField, TableSpec } from "./records";
 
 /** The window's file in the package, beside the page, and the name it puts itself under. */
@@ -40,7 +42,7 @@ const CSS = [
   "dialog[open]{display:flex;flex-direction:column}",
   "dialog::backdrop{background:var(--scrim-modal,transparent)}",
   "header{display:flex;align-items:center;gap:var(--sp-3);padding:var(--sp-4) var(--sp-3) 0 var(--sp-6)}",
-  "h2{flex:1;margin:0;font-size:var(--fs-head,1.4em);font-weight:600;line-height:1.3;outline:0}",
+  "h2{flex:1;margin:0;font-size:var(--fs-head,1.4em);font-weight:600;line-height:1.3}h2:focus-visible{outline:0}",
   "h3{margin:0;font:inherit;font-weight:600}",
   "p{margin:0}",
   ".x{width:32px;height:32px;padding:var(--sp-2);border:0;border-radius:var(--r-md);background:transparent;color:var(--muted,inherit);cursor:pointer}",
@@ -68,6 +70,9 @@ const CSS = [
   "label{display:grid;gap:var(--sp-15)}",
   "label.c{display:flex;align-items:center;gap:var(--sp-2);cursor:pointer}",
   "label.c input{flex:none;width:16px;height:16px;margin:0;accent-color:var(--accent,auto)}",
+  // Some browsers draw an empty one white, also in the dark.
+  "input:is([type=checkbox],[type=radio]):not(:checked,:indeterminate){appearance:none;border:1px solid var(--muted,currentColor);border-radius:var(--r-xs,3px);background:transparent}",
+  "input[type=radio]:not(:checked){border-radius:var(--r-round,50%)}",
   ".drop{display:grid;justify-items:center;gap:var(--sp-3);padding:var(--sp-8) var(--sp-4);border:1px dashed var(--border,currentColor);border-radius:var(--r-xl);text-align:center}",
   ".drop.over{border-color:var(--accent,currentColor);background:var(--accent-soft,transparent)}",
   ".two{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:var(--sp-3);width:100%}",
@@ -82,6 +87,7 @@ const CSS = [
   "th,td{padding:var(--sp-2) 0 var(--sp-2) var(--sp-3);border-top:1px solid var(--border,currentColor);text-align:right;font-weight:400}",
   "thead th{border-top:0;color:var(--muted,inherit);font-size:var(--fs-body,1em)}",
   "th:first-child{padding-left:0;text-align:left}",
+  BULK_CSS,
   "@media (max-width:480px){header{padding-left:var(--sp-4)}.body{padding:var(--sp-3) var(--sp-4) var(--sp-4)}footer{padding:var(--sp-3) var(--sp-4)}.map{grid-template-columns:minmax(0,1fr) minmax(0,150px)}}",
   "@media (pointer:coarse){.b,select{min-height:44px}}",
 ].join("");
@@ -99,6 +105,8 @@ interface PanelKit {
   cells: typeof cellReader;
   taker: typeof rowTaker;
   writer: typeof recordWriter;
+  bulk: typeof recordBulk;
+  screens: typeof recordsBulkScreens;
 }
 
 const json = (v: unknown) => JSON.stringify(v).replace(/</g, "\\u003c").replace(/\u2028/g, "\\u2028").replace(/\u2029/g, "\\u2029");
@@ -109,8 +117,8 @@ export const recordsWaySource = (): string => `(io)=>(${recordsWay.toString()})(
 /** The window, as the text of `PANEL_FILE`. */
 export function recordsPanelSource(app: string): string {
   const config: PanelConfig = { app, css: CSS, limits: SHEET_LIMITS, kind: COPY_KIND };
-  const kit = `{sheets:(${sheetReader.toString()}),columns:(${columnReader.toString()}),cells:(${cellReader.toString()}),taker:(${rowTaker.toString()}),writer:(${recordWriter.toString()})}`;
-  return `// Mini's own: brings records in from a spreadsheet, saves them as one, and keeps a copy.\nwindow.${PANEL_NAME}=(io)=>(${recordsPanel.toString()})(window,io,${json(config)},${kit});\n`;
+  const kit = `{sheets:(${sheetReader.toString()}),columns:(${columnReader.toString()}),cells:(${cellReader.toString()}),taker:(${rowTaker.toString()}),writer:(${recordWriter.toString()}),bulk:(${recordBulk.toString()}),screens:(${recordsBulkScreens.toString()})}`;
+  return `// Mini's own: brings records in from a spreadsheet, saves them as one, keeps a copy, and looks after many at once.\nwindow.${PANEL_NAME}=(io)=>(${recordsPanel.toString()})(window,io,${json(config)},${kit});\n`;
 }
 
 function recordsWay(win: Window, io: RecordsIo, cfg: { css: string; file: string; name: string }) {
@@ -153,7 +161,10 @@ function recordsWay(win: Window, io: RecordsIo, cfg: { css: string; file: string
 
   /** Beside the line that says who sees the records, where there is one; else at the top of the page, in the room above the title. */
   const place = () => {
-    const line = doc.querySelector("[data-mini-team-bar]:not([hidden]):not([data-open])>.mt-row");
+    const bar = doc.querySelector("[data-mini-team-bar]:not([hidden])");
+    const line = bar && !bar.hasAttribute("data-open") ? bar.querySelector(":scope>.mt-row") : null;
+    // While the person has something open in the line, it is away: at the top of the page it would push everything down.
+    if (bar?.getAttribute("data-open")) return way.remove();
     const page = doc.querySelector(".page") ?? doc.body;
     if (way.parentNode === (line ?? page)) return;
     if (line) {
@@ -271,7 +282,8 @@ function recordsPanel(win: Window, io: RecordsIo, cfg: PanelConfig, kit: PanelKi
   // The app's own keys and drops are for the app: nothing typed or dropped here reaches it.
   for (const type of ["keydown", "keyup", "keypress", "paste", "dragover", "drop", "input", "change", "click"]) host.addEventListener(type, (e) => e.stopPropagation());
 
-  const show = (title: string, content: Child[], buttons: Child[] = []) => {
+  const show = (title: string, content: Child[], buttons: Child[] = [], wide = false) => {
+    dialog.classList.toggle("wide", wide);
     const was = heading.textContent;
     // The same screen drawn again: the keyboard stays where it was.
     const at = shadow.activeElement;
@@ -295,7 +307,7 @@ function recordsPanel(win: Window, io: RecordsIo, cfg: PanelConfig, kit: PanelKi
   /** Runs something that takes a while, then what `work` answers with: the next screen. What went wrong goes to `failed`, in words. */
   const during = async (words: string, work: () => Promise<() => void>, failed: (message: string) => void) => {
     busy = true;
-    show(words, [el("p", { class: "sub", role: "status" }, "One moment.")]);
+    show(words, [el("p", { class: "sub", role: "status" }, "One moment.")], [], dialog.classList.contains("wide"));
     await breathe();
     const next = await work().catch((err: unknown) => () => failed(said(err)));
     busy = false;
@@ -305,42 +317,55 @@ function recordsPanel(win: Window, io: RecordsIo, cfg: PanelConfig, kit: PanelKi
   /** The last thing done here, which can be taken back until the app is closed. */
   let last: { words: string; at: string; moves: Move[]; shared: boolean } | null = null;
   const sharedNow = () => io.sharing() !== null;
-  const same = (t: TableSpec, a: AppRecord | null, b: AppRecord | null) => a === b || (!!a && !!b && t.fields.every((f) => JSON.stringify(a[f.name]) === JSON.stringify(b[f.name])));
+  const alike = (a: unknown, b: unknown) => a === b || JSON.stringify(a) === JSON.stringify(b);
+  const same = (t: TableSpec, a: AppRecord | null, b: AppRecord | null) => a === b || (!!a && !!b && t.fields.every((f) => alike(a[f.name], b[f.name])));
 
-  const undo = () => {
+  /** `back`: the screen it was asked from, which hears how it went. */
+  const undo = (back: (words: string, bad?: boolean) => void) => {
     const done = last;
-    if (!done) return home();
+    if (!done) return back("");
     void during("Taking it back", async () => {
-      const back: Move[] = [];
+      const moves: Move[] = [];
       let kept = 0;
       for (const t of io.tables) {
         const now = new Map(io.rows(t.name).map((r) => [r.id, r]));
         for (const m of done.moves) {
           if (m.table !== t.name) continue;
           const here = now.get((m.to ?? m.from)?.id ?? "") ?? null;
-          // Changed since: that change is newer than what is taken back.
-          if (same(t, here, m.to)) back.push({ table: t.name, from: here, to: m.from });
-          else kept++;
+          if (same(t, here, m.to)) {
+            moves.push({ table: t.name, from: here, to: m.from });
+            continue;
+          }
+          // Changed since: what was changed then goes back, unless that is what is newer. The other fields stay as they are.
+          const { from, to } = m;
+          const mine = from && to && here ? t.fields.filter((f) => !alike(from[f.name], to[f.name])) : [];
+          const back = here && from ? mine.filter((f) => alike(here[f.name], to?.[f.name])) : [];
+          if (here && from && back.length > 0) moves.push({ table: t.name, from: here, to: { ...here, ...Object.fromEntries(back.map((f) => [f.name, from[f.name]])), updatedAt: Date.now() } });
+          if (back.length < mine.length || mine.length === 0) kept++;
         }
       }
-      await io.apply(back);
+      await io.apply(moves);
       last = null;
-      return () => home(`It is as it was before.${kept > 0 ? ` ${num(kept)} ${are(kept, "record was", "records were")} changed since, so ${are(kept, "it stays", "they stay")}.` : ""}`);
-    }, (message) => home(message, true));
+      return () => back(`It is as it was before.${kept > 0 ? ` ${num(kept)} ${are(kept, "record was", "records were")} changed since, so ${are(kept, "it stays", "they stay")}.` : ""}`);
+    }, (message) => back(message, true));
+  };
+  const note = (back: (words: string, bad?: boolean) => void) => {
+    if (last && last.shared !== sharedNow()) last = null;
+    return last && el("div", { class: "note" }, el("p", { role: "status" }, `${last.at}: ${last.words}`), button("Undo", () => undo(back)));
   };
 
   // ---- the first screen
 
   const home = (word = "", bad = false) => {
     const with_ = io.sharing();
-    if (last && last.shared !== sharedNow()) last = null;
     const full = io.tables.filter((t) => io.rows(t.name).length > 0);
     const files = io.file && io.tables.some((t) => t.fields.some((f) => f.type === "file"));
     show("Records", [
       word && el("p", { class: bad ? "bad" : "", role: bad ? "alert" : "status" }, word),
-      last && el("div", { class: "note" }, el("p", {}, `${last.at}: ${last.words}`), button("Undo", undo)),
+      note(home),
       with_ && el("p", {}, with_.problem ?? `These records are shared with ${with_.workspace}. What you bring in, everyone there sees.`),
-      el("section", {}, el("h3", {}, "Bring in"), el("p", { class: "sub" }, "From Excel, Numbers, Google Sheets or a .csv file."), button("Bring in from a spreadsheet", () => bring(), "go", { disabled: !!with_?.problem })),
+      full.length > 0 && el("section", {}, el("h3", {}, "Look after many at once"), el("p", { class: "sub" }, "Search, sort, change or delete them in a table, and find the same one twice."), button("Open the table", () => screens.open(), "go")),
+      el("section", {}, el("h3", {}, "Bring in"), el("p", { class: "sub" }, "From Excel, Numbers, Google Sheets or a .csv file."), button("Bring in from a spreadsheet", () => bring(), full.length > 0 ? "" : "go", { disabled: !!with_?.problem })),
       full.length > 0 && el("section", {}, el("h3", {}, "Save as a spreadsheet"), el("p", { class: "sub" }, "A file you can open in Excel, Numbers or Google Sheets."), el("div", { class: "row" }, ...full.map((t) => button(`${capital(t.many)} (${num(io.rows(t.name).length)})`, () => home(`Saved as ${save(`${fileName(capital(t.many))} ${today()}.csv`, "text/csv;charset=utf-8", writer.csv(io.tables, t, io.rows))}. Look in your downloads.`), "", { "aria-label": `Save the ${t.many} as a spreadsheet` })))),
       el("section", {}, el("h3", {}, "Keep a copy"), el("p", { class: "sub" }, `One file with everything this app keeps${files ? ", pictures and files too" : ""}. Save one before a big change.`), el("div", { class: "row" }, full.length > 0 && button("Save a copy of everything", saveCopy), button("Put a copy back", () => pickFile(".json,application/json", restore), "", { disabled: !!with_?.problem }))),
     ]);
@@ -429,7 +454,7 @@ function recordsPanel(win: Window, io: RecordsIo, cfg: PanelConfig, kit: PanelKi
   const match = (j: Job) => {
     const { t, cols } = j;
     const again = (change: Partial<Job>) => match(lay({ from: j.from, book: j.book, which: j.which, sheet: j.sheet, t, ...(j.named === undefined ? {} : { named: j.named }), ...change }));
-    const fields = t.fields.filter((f) => f.type !== "file");
+    const fields = t.fields.filter((f) => f.type !== "file" && !f.works);
     const joins = (f: TableField | undefined) => f?.type === "text" || f?.type === "long";
     const missing = t.fields.filter((f) => f.required && f.type !== "choice" && f.type !== "yesno" && !j.map.includes(f.name));
     const rows = j.read.rows.length;
@@ -481,7 +506,7 @@ function recordsPanel(win: Window, io: RecordsIo, cfg: PanelConfig, kit: PanelKi
     const kept = new Map<string, AppRecord[]>();
     const rowsOf = (name: string) => {
       let rows = kept.get(name);
-      if (!rows) kept.set(name, (rows = io.rows(name)));
+      if (!rows) { rows = io.rows(name); kept.set(name, rows); }
       return rows;
     };
     const goes = cells.goes(t, j.map);
@@ -645,7 +670,7 @@ function recordsPanel(win: Window, io: RecordsIo, cfg: PanelConfig, kit: PanelKi
         el("p", { role: "status" }, last?.words),
         p.problems.length > 0 && el("section", {}, el("h3", {}, `${num(p.problems.length)} ${are(p.problems.length, "row was", "rows were")} left out`), listOf(p.problems)),
         el("p", { class: "sub" }, "You can take this back until you close the app."),
-      ], [button("Undo", undo), button("Done", close, "go")]);
+      ], [button("Undo", () => undo(home)), button("Done", close, "go")]);
     }, (message) => show("It was not saved", [el("p", { class: "bad", role: "alert" }, message)], [button("Back", () => void check(j))]));
 
   // ---- a copy of everything
@@ -698,7 +723,7 @@ function recordsPanel(win: Window, io: RecordsIo, cfg: PanelConfig, kit: PanelKi
             for (const [id, address] of Object.entries(copy.files)) io.file?.put(id, address);
             await io.apply(moves);
             move(how === "add" ? `${num(moves.length)} ${are(moves.length, "record was", "records were")} put back.` : "Everything was replaced with the copy.", moves);
-            return () => show("Done", [el("p", { role: "status" }, last?.words), el("p", { class: "sub" }, "You can take this back until you close the app.")], [button("Undo", undo), button("Done", close, "go")]);
+            return () => show("Done", [el("p", { role: "status" }, last?.words), el("p", { class: "sub" }, "You can take this back until you close the app.")], [button("Undo", () => undo(home)), button("Done", close, "go")]);
           }, (message) => home(message, true));
         show("Put a copy back", [
           el("p", {}, `A copy of ${copy.app || "an app"}${copy.savedAt ? `, saved ${new Date(copy.savedAt).toLocaleString(undefined, { dateStyle: "long", timeStyle: "short" })}` : ""}.`),
@@ -712,7 +737,23 @@ function recordsPanel(win: Window, io: RecordsIo, cfg: PanelConfig, kit: PanelKi
       return draw;
     }, (message) => home(message, true));
 
-  dialog.addEventListener("close", () => io.back?.());
+  const screens = kit.screens(win, io, {
+    el, button, choose, show, home: () => home(), num, count, capital, label, said, breathe, note,
+    act: async (words, moves) => {
+      busy = true;
+      try {
+        await io.apply(moves);
+        move(words, moves);
+      } finally {
+        busy = false;
+      }
+    },
+  }, kit.bulk(tools, io.tables, io.rows));
+
+  dialog.addEventListener("close", () => {
+    screens.away();
+    io.back?.();
+  });
   return {
     open: () => {
       if (!host.isConnected) doc.documentElement.append(host);
@@ -721,6 +762,9 @@ function recordsPanel(win: Window, io: RecordsIo, cfg: PanelConfig, kit: PanelKi
       // The app's own accent and surfaces: it may set them on its body, which this window is beside.
       const look = win.getComputedStyle(doc.body);
       for (const name of ["page", "card", "border", "text", "muted", "accent", "accent-soft", "on-accent", "danger"]) host.style.setProperty(`--${name}`, look.getPropertyValue(`--${name}`));
+      // Without it the boxes to tick are white in the dark.
+      const mode = doc.documentElement.classList;
+      host.style.colorScheme = mode.contains("dark") || (!mode.contains("light") && win.matchMedia?.("(prefers-color-scheme:dark)").matches) ? "dark" : "light";
       dialog.showModal();
       if (all() > 0 || io.sharing()?.problem) home();
       else bring();

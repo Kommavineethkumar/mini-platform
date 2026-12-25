@@ -47,13 +47,17 @@ pub struct Seen {
     pub detail: String,
 }
 
+#[repr(align(64))]
+#[derive(Default)]
+struct CachePadded<T>(T);
+
 #[derive(Default)]
 struct EventsLive {
-    open: AtomicUsize,
-    ever: AtomicBool,
-    last_activity: AtomicI64,
-    last_closed: AtomicI64,
-    last_lag: AtomicI64,
+    open: CachePadded<AtomicUsize>,
+    ever: CachePadded<AtomicBool>,
+    last_activity: CachePadded<AtomicI64>,
+    last_closed: CachePadded<AtomicI64>,
+    last_lag: CachePadded<AtomicI64>,
 }
 
 #[derive(Default)]
@@ -77,33 +81,45 @@ impl HealthBoard {
         f(&mut g)
     }
 
-    // ---- collaboration events: lock-free atomics so 100k+ concurrent SSE streams never contend
+    // ---- collaboration events: cache-line-isolated lock-free atomics so 1M+ concurrent SSE streams never false-share
 
     pub fn stream_opened(&self, at: i64) {
-        self.events.open.fetch_add(1, Ordering::Relaxed);
-        self.events.ever.store(true, Ordering::Release);
-        self.events.last_activity.fetch_max(at, Ordering::Relaxed);
+        self.events.open.0.fetch_add(1, Ordering::Relaxed);
+        if !self.events.ever.0.load(Ordering::Relaxed) {
+            self.events.ever.0.store(true, Ordering::Release);
+        }
+        let prev = self.events.last_activity.0.load(Ordering::Relaxed);
+        if at > prev {
+            self.events.last_activity.0.fetch_max(at, Ordering::Relaxed);
+        }
     }
 
     /// A stream sent a heartbeat or delivered an event.
     pub fn stream_alive(&self, at: i64) {
-        let prev = self.events.last_activity.load(Ordering::Relaxed);
+        let prev = self.events.last_activity.0.load(Ordering::Relaxed);
         if at > prev {
-            self.events.last_activity.fetch_max(at, Ordering::Relaxed);
+            self.events.last_activity.0.fetch_max(at, Ordering::Relaxed);
         }
     }
 
     /// A stream fell behind the hub and had to be caught up from the replay buffer.
     pub fn stream_lagged(&self, at: i64) {
-        self.events.last_lag.fetch_max(at, Ordering::Relaxed);
+        let prev = self.events.last_lag.0.load(Ordering::Relaxed);
+        if at > prev {
+            self.events.last_lag.0.fetch_max(at, Ordering::Relaxed);
+        }
     }
 
     pub fn stream_closed(&self, at: i64) {
         let _ = self
             .events
             .open
+            .0
             .try_update(Ordering::Relaxed, Ordering::Relaxed, |n| Some(n.saturating_sub(1)));
-        self.events.last_closed.fetch_max(at, Ordering::Relaxed);
+        let prev = self.events.last_closed.0.load(Ordering::Relaxed);
+        if at > prev {
+            self.events.last_closed.0.fetch_max(at, Ordering::Relaxed);
+        }
     }
 
     /// `None` until a stream has ever opened. With no stream open the answer is `Stale`, never `Down`: a client leaving and a
@@ -111,13 +127,13 @@ impl HealthBoard {
     /// reserved for the hub being shut down (the caller checks that). Telling the two apart would need the stream to record
     /// *why* it ended (an error path in `events.rs` versus the client closing).
     pub fn events_seen(&self, now: i64) -> Option<Seen> {
-        if !self.events.ever.load(Ordering::Acquire) {
+        if !self.events.ever.0.load(Ordering::Acquire) {
             return None;
         }
-        let open = self.events.open.load(Ordering::Relaxed);
-        let last_activity = self.events.last_activity.load(Ordering::Relaxed);
-        let last_closed = self.events.last_closed.load(Ordering::Relaxed);
-        let last_lag = self.events.last_lag.load(Ordering::Relaxed);
+        let open = self.events.open.0.load(Ordering::Relaxed);
+        let last_activity = self.events.last_activity.0.load(Ordering::Relaxed);
+        let last_closed = self.events.last_closed.0.load(Ordering::Relaxed);
+        let last_lag = self.events.last_lag.0.load(Ordering::Relaxed);
         Some(if open == 0 {
             Seen { signal: Signal::Stale, observed_at: last_closed, detail: "No client is subscribed to collaboration events, so delivery is not currently observed (the last stream closed). Normal when nobody is online; a client leaving cannot be told apart from a stream failing.".into() }
         } else if last_lag > 0 && now - last_lag <= HEALTH_FRESH_MS {

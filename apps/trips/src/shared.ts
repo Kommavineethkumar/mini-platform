@@ -6,6 +6,7 @@ import { problem } from "./core";
 import { suggestDates } from "./dates";
 import { localDay } from "./days";
 import { giveUpSeats, handOver, takeBack, takeSeats, type Seat } from "./leaving";
+import { andFollow } from "./schedule";
 import { shownOf } from "./team";
 import type { Gone, Past } from "@mini/past";
 import type { Kept, Made, TeamTrips } from "./teamRooms";
@@ -30,6 +31,11 @@ export function did(id: string, words: string): void {
   if (id === shown) mini.shared?.did(words);
   else soon = { id, words, at: Date.now() };
 }
+/** It is no longer shared: Mini lets go of its name in what it keeps for the team. */
+export function gone(id: string): void {
+  if (soon?.id === id) soon = null;
+  mini.shared?.gone?.(id);
+}
 
 /** The actions that change what a team sees of a trip. The packing list is the person's own, so those run where they always do. */
 const CHANGES = /^trips\.(plan|booking|todo)\.|^trips\.(update|remove|putback)\./;
@@ -38,7 +44,10 @@ const own = mini.typed<Actions>();
 export const trips = {
   async call<K extends keyof Actions & string>(action: K, input: Actions[K]["input"], made?: Made): Promise<Actions[K]["output"]> {
     const run = worker[action] as (input: Actions[K]["input"], ctx: ReturnType<TeamTrips["ctx"]>) => Promise<Actions[K]["output"]>, { trip } = (input ?? {}) as { trip?: unknown };
-    return team && typeof trip === "string" && CHANGES.test(action) && await team.owns(trip) ? team.run((ctx) => run(input, ctx), made, input as object) : own.call(action, input);
+    const rooms = team;
+    if (!rooms || typeof trip !== "string" || !CHANGES.test(action) || !await rooms.owns(trip)) return own.call(action, input);
+    const change = () => rooms.run((ctx) => run(input, ctx), made, input as object);
+    return action === "trips.update.v1" ? andFollow(change as () => Promise<Actions["trips.update.v1"]["output"]>, input as Actions["trips.update.v1"]["input"]) as ReturnType<typeof change> : change();
   },
   /** For a form that shows `thing`: on a shared trip its change gives way when a teammate made one meanwhile. `row`: the entry of the trip's room. */
   reading: (row: string, thing: object): Made => ({ read: { id: row, was: shownOf(row, thing) } }),
@@ -105,7 +114,7 @@ export interface Place { trip: string; tab: Tab }
 /** What a part of the view asks App for. */
 export interface Desk {
   /** Says what was done, with a way back: an action, or work of its own that may answer with something to say. */
-  tell: (text: string, undo?: Undo | (() => Promise<string | undefined>), sub?: string) => void;
+  tell: (text: string, undo?: Undo | (() => Promise<string | undefined>), sub?: string, /** A way to what was made, in another app. */ see?: { label: string; run: () => void }) => void;
   fail: (e: unknown) => void;
   /** Takes something back that the trip on screen may go away with: that is then no news. Shows the list instead of a trip that went. */
   takingBack: <T extends { deletedTrip?: string } | null>(work: () => Promise<T>) => Promise<T>;
@@ -171,18 +180,7 @@ export function useTrips(open: string | null, alone: () => boolean, onGone: (was
   return { ...state, trip: state.asked === open ? state.trip : null, reload };
 }
 
-/** Copies text; false when this window cannot. */
-export async function copyText(text: string): Promise<boolean> {
-  try { await navigator.clipboard.writeText(text); return true; } catch { /* the frame may not use it: the older way below */ }
-  const back = document.activeElement as HTMLElement | null, box = document.createElement("textarea");
-  box.value = text;
-  box.className = "sr-only";
-  document.body.append(box);
-  box.select();
-  try { return document.execCommand("copy"); } catch { return false; } finally { box.remove(); back?.focus(); }
-}
-
-/** Up and Down go to the same control of the row above or below (rowStops.ts has the Tab stops). */
+/** Up and Down go to the same control of the row above or below (the kit's rowStops.ts has the Tab stops). */
 export function moveRows(e: KeyboardEvent): void {
   if ((e.key !== "ArrowDown" && e.key !== "ArrowUp") || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
   const from = (e.target as HTMLElement).closest<HTMLElement>("[data-col]"), row = from?.closest("li");

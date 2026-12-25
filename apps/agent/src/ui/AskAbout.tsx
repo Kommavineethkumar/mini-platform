@@ -6,8 +6,8 @@ import type { Controller } from "./controller";
 import { quoteText } from "./MessageMenu";
 import { selectionIn } from "./notesFromChat";
 
-/** Controls and fields in a message keep what is selected in them to themselves. */
-const OWN = "button, input, textarea, [contenteditable='true']";
+/** Controls, fields and live cards (LiveCard.tsx) in a message keep what is selected in them to themselves. */
+const OWN = "button, input, textarea, [contenteditable='true'], .ag-live";
 
 /** The words selected in the conversation (`[data-item]`s under `root`), over one message or several; "" for none. */
 export function pickedWords(root: Element | null | undefined): string {

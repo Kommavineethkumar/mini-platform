@@ -78,11 +78,10 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("a line one person writes is on the othe
     await b.write("Invoices");
     await until("Asha reads Ben's", () => a.rows()[0]?.startsWith("BenInvoices"));
 
-    // The Portal says who wrote: a line put under another person's name is nobody's, and a viewer cannot write at all.
+    // The Portal takes no line from Ben under another person's name, and a viewer cannot write at all.
     const raw = await mb.collab.room<TeamLine>(TEAM_ROOM), look = await mv.collab.room<TeamLine>(TEAM_ROOM);
     expect(raw.get(asha.id)?.by).toBe(asha.id);
-    await raw.update(vic.id, { text: "Not from Vic", name: "Vic", until: dayEnd(now) });
-    await until("it reaches Asha's host", async () => (await ma.collab.room(TEAM_ROOM)).get(vic.id));
+    await expect(raw.update(vic.id, { text: "Not from Vic", name: "Vic", until: dayEnd(now) })).rejects.toThrow("not_yours");
     await expect(look.update(vic.id, { text: "x", name: "Vic", until: dayEnd(now) })).rejects.toMatchObject({ collabCode: "collab_forbidden" });
     expect(a.text()).not.toContain("Not from Vic");
 
@@ -215,13 +214,12 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("a notice: Asha puts it up, Ben sees it 
     expect(raw.entries().map((e) => e.id.split(".")[0]).sort()).toEqual(["notice", "seen"]);
     expect(raw.presence()).toEqual([]);
 
-    // Ben's page written over hers, or saying Got it for Vic, shows nowhere as hers or his; a viewer can write nothing.
+    // The Portal takes no notice from Ben in her name, and no Got it for Vic; a viewer can write nothing.
     const mine = raw.entries().find((e) => e.id.startsWith("notice."));
     if (!mine) throw new Error("no notice");
     const key = mine.id.split(".")[1];
-    await raw.update(`seen.${key}.${t.of("Vic").id}`, { to: mine.by, rev: 1, name: "Vic" });
-    await raw.update(`notice.fake.${mine.by}`, { ...mine.value, text: "Not from Asha" });
-    await until("it reaches Asha's host", async () => (await a.m.collab.room("notices", { presenceMs: 0 })).get(`notice.fake.${mine.by}`));
+    await expect(raw.update(`seen.${key}.${t.of("Vic").id}`, { to: mine.by, rev: 1, name: "Vic" })).rejects.toThrow("not_yours");
+    await expect(raw.update(`notice.fake.${mine.by}`, { ...mine.value, text: "Not from Asha" })).rejects.toThrow("not_yours");
     for (const x of [a, b, v]) expect(x.text()).not.toMatch(/Not from Asha|Got it:.*Vic/);
     await expect(look.update(`seen.${key}.${t.of("Vic").id}`, { to: mine.by, rev: 1, name: "Vic" })).rejects.toMatchObject({ collabCode: "collab_forbidden" });
 
@@ -292,6 +290,8 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("dates: Asha adds one, everyone counts t
     // Removed for everyone, and back for everyone.
     await b.press("More for Release 2.4"); await b.item("Remove for everyone");
     await until("gone everywhere", () => [a, b, v].every((x) => x.card() === null));
+    // The Undo of what came before may still be there until the Portal has this.
+    await until("its own Undo", () => b.p.root.textContent?.includes("Release 2.4 is removed for everyone."));
     await b.press("Undo");
     await until("back everywhere", () => [a, b, v].every((x) => x.lines() === "in 3 days: Release 2.4"));
 
@@ -362,8 +362,7 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("ask the team: everyone's counts move as
     if (!asked) throw new Error("no question");
     const key = asked.id.split(".")[1], forVic = `answer.${key}.${t.of("Vic").id}`, value = { to: asked.by, rev: 1, picks: [0], name: "Vic" };
     expect(raw.entries().map((e) => e.id.split(".")[0]).sort()).toEqual(["answer", "answer", "ask"]);
-    await raw.update(forVic, value); await raw.update(`ask.fake.${asked.by}`, { ...asked.value, ask: "Not from Asha" });
-    await until("it reaches Asha's host", async () => (await a.m.collab.room("questions", { presenceMs: 0 })).get(`ask.fake.${asked.by}`));
+    await expect(raw.update(forVic, value)).rejects.toThrow("not_yours"); await expect(raw.update(`ask.fake.${asked.by}`, { ...asked.value, ask: "Not from Asha" })).rejects.toThrow("not_yours");
     for (const x of [a, b, c, v]) { expect(x.text()).not.toContain("Not from Asha"); expect(x.text()).not.toContain("Vic"); }
     await expect(look.update(forVic, value)).rejects.toMatchObject({ collabCode: "collab_forbidden" });
     expect(raw.presence()).toEqual([]);
@@ -463,11 +462,15 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("team goals: presses at the same moment 
     // Away once more, and both type a number: one of the two is the number for everyone, and the other person is told.
     await t.portal.stop();
     for (const [x, n] of [[a, "8"], [b, "9"]] as const) { await x.press("Customers interviewed"); await x.type("to", n); await x.press("Save"); await until("their own", () => x.where() === `${n} of 20 customers`, 45_000); }
+    // The line that tells it goes away by itself, maybe before the third Mini is back: it is looked for from here on.
+    const told = new Set<unknown>(), watching = setInterval(() => { for (const x of [a, b]) if (x.p.root.textContent?.includes("Someone else set “Customers interviewed” while you were offline, so theirs was kept.")) told.add(x); }, 40);
+    pages.push({ leave: () => clearInterval(watching) });
     await t.portal.start();
     const kept = await until("one number", () => { const [first = "", ...rest] = all.map((x) => x.where()); return rest.every((w) => w === first) && all.every((x) => !x.text().includes("Offline")) ? first : ""; }, 45_000);
     expect(["8 of 20 customers", "9 of 20 customers"]).toContain(kept);
     const loser = kept.startsWith("8") ? b : a;
-    await until("the other is told", () => loser.p.root.textContent?.includes("Someone else set “Customers interviewed” while you were offline, so theirs was kept."));
+    await until("the other is told", () => told.has(loser));
+    clearInterval(watching);
     await loser.press("Customers interviewed"); await loser.type("to", "20.5"); await loser.press("Save");
     await until("set again", () => all.every((x) => x.where().startsWith("20.5 ")));
 
@@ -504,8 +507,7 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("team goals: presses at the same moment 
     expect(raw.entries().filter((e) => e.id.startsWith("step.") && e.by === t.of("Asha").id).length).toBeLessThanOrEqual(20);
 
     // Nobody can add up for somebody else, and a viewer can write nothing.
-    await mine.update(`sum.${key}.${t.of("Ben").id}`, { n: -99_000, in: raw.entries().filter((e) => e.id.startsWith("step.") && e.by === t.of("Ben").id).map((e) => e.id.split(".")[2]), upto: 9999 });
-    await until("it reaches Vic's host", () => look.get(`sum.${key}.${t.of("Ben").id}`));
+    await expect(mine.update(`sum.${key}.${t.of("Ben").id}`, { n: -99_000, in: raw.entries().filter((e) => e.id.startsWith("step.") && e.by === t.of("Ben").id).map((e) => e.id.split(".")[2]), upto: 9999 })).rejects.toThrow("not_yours");
     for (const x of all) expect(x.where()).toMatch(/^55\.5 /);
     await expect(look.update(`step.${key}.vic`, { d: 1000, name: "Vic" })).rejects.toMatchObject({ collabCode: "collab_forbidden" });
     expect(raw.presence()).toEqual([]);
@@ -673,6 +675,8 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("duties: two people change the same turn
     // Removed by Ben, gone for all; his Undo brings it back with the turns that were handed over.
     await b.pick("More for Support", "Remove for everyone");
     await until("gone", () => [a, b, v].every((x) => x.lines().length === 0));
+    // The Undo of what came before may still be there until the Portal has this.
+    await until("its own Undo", () => b.p.root.textContent?.includes("Support is removed for everyone."));
     await b.press("Undo");
     await until("back", () => [a, b, v].every((x) => x.lines()[0]?.startsWith("Support: Cleo, for ")));
   } finally { for (const p of pages) p.leave(); await t.end(); }

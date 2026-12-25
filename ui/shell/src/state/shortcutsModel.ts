@@ -89,7 +89,7 @@ export function eventKey(e: Pick<KeyboardEvent, "key" | "code">): string | null 
   if (/^Key[A-Z]$/.test(code)) return code.slice(3);
   if (/^Digit[0-9]$/.test(code)) return code.slice(5);
   if (/^Numpad[0-9]$/.test(code)) return code.slice(6);
-  if (CODE_KEYS[code]) return CODE_KEYS[code]!;
+  if (CODE_KEYS[code]) return CODE_KEYS[code];
   if (code && NAMED.has(code)) return code;
   if (e.key === " ") return "Space";
   return keyOf(e.key);
@@ -386,7 +386,7 @@ export function conflicts(list: readonly Binding[]): { chord: string; winner: Bi
   for (const [chord, bs] of by) {
     if (bs.length < 2) continue;
     const sorted = [...bs].sort((a, b) => Number(b.user) - Number(a.user) || Number(a.builtin) - Number(b.builtin));
-    out.push({ chord, winner: sorted[0]!, others: sorted.slice(1) });
+    out.push({ chord, winner: sorted[0], others: sorted.slice(1) });
   }
   return out;
 }
@@ -459,7 +459,7 @@ export function reservedChords(os: Os): Reserved[] {
       ? [["Alt+F4", "Close window"], ["Alt+Tab", "Switch windows"], ["Mod+Escape", "Start menu"], ["Mod+Shift+Escape", "Task Manager"], ["Mod+Alt+Delete", "Security options"], ...["W", "X", "P", "O", "T", "Y", "D", "N", "L"].map((k) => [`Hyper+${k}`, "Office apps"])]
       : [["Alt+F4", "Close window"], ["Alt+Tab", "Switch windows"], ["Alt+Shift+Tab", "Switch windows"], ["Alt+`", "Switch windows of one app"], ["Alt+F1", "App menu"], ["Alt+F2", "Run a command"], ["Alt+F3", "Window menu"], ["Alt+F7", "Move window"], ["Alt+F8", "Resize window"], ["Alt+Space", "Window menu or search"], ["Mod+Alt+T", "Terminal"], ["Mod+Alt+Delete", "Log out"], ["Mod+Alt+L", "Lock screen"], ["Mod+Shift+U", "Unicode entry (GTK and IBus)"]];
   const sysName = os === "mac" ? "macOS" : os === "windows" ? "Windows" : "your desktop";
-  return [...sys.map(([c, what]) => r(c!, sysName, `${what}. The system gets it before Mini does.`)), ...text, ...browser, ...arrange, ...workspace];
+  return [...sys.map(([c, what]) => r(c, sysName, `${what}. The system gets it before Mini does.`)), ...text, ...browser, ...arrange, ...workspace];
 }
 
 export type Check =

@@ -18,7 +18,7 @@ describe("builder theme → shell parse", () => {
   for (const [label, text] of [["good", reply], ["unreadable (auto-fixed)", bad]] as const) {
     it(label, async () => {
       const r = await makeTheme({ model: fake(text) }, "an ocean at dusk");
-      if (!r.ok) throw new Error("make failed: " + r.error);
+      if (!r.ok) throw new Error(`make failed: ${r.error}`);
       const p = parseThemePack(toPackFile(r.theme));
       if (!p.ok) console.log(label, p.errors);
       expect(p.ok).toBe(true);

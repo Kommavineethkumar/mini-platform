@@ -1,4 +1,4 @@
-// Save what's on this page (Labs, `labsCollect`): what is on the page. One script, run in the page, looks through its links, pictures,
+// Save what's on this page (`labsCollect`): what is on the page. One script, run in the page, looks through its links, pictures,
 // players and drawn backgrounds in the order they stand in, and answers a short list. It loads nothing and changes nothing. It looks at
 // this page and the frames of the same site in it, and never at another page. Its answer is untrusted: `readScan` takes only what is
 // shaped like the list, and addresses only when they are http or https. Pure.

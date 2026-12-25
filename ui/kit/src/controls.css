@@ -52,9 +52,9 @@ select.inp[multiple], select.inp[size]:not([size="1"]) { height: auto; padding-r
 
 /* TextArea: no browser grip (resizing is opt-in and uses the themed grip below) and a themed scrollbar. */
 textarea.inp { resize: none; line-height: var(--lh-body, 1.45); }
+textarea.inp { vertical-align: top; }
 :root:not([data-platform="mac"]) textarea.inp { scrollbar-width: thin; scrollbar-color: var(--faint) transparent; }
 /* A text area sits on the text baseline by default, which left a line's descent under it: the hint stood 6 px further off than a field's. */
-textarea.inp { vertical-align: top; }
 textarea.inp[data-resizable] { resize: vertical; }
 :root:not([data-platform="mac"]) textarea.inp::-webkit-scrollbar { width: 10px; height: 10px; }
 :root:not([data-platform="mac"]) textarea.inp::-webkit-scrollbar-thumb { background: var(--faint); border-radius: var(--r-round); border: 3px solid var(--field); }
@@ -103,6 +103,9 @@ textarea.inp::-webkit-resizer {
 .mini-fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
 .mini-fieldset > legend { float: left; width: 100%; padding: 0; }
 .mini-fieldset > .mini-fieldset-in { clear: both; }
+/* The same double count for any other group with a legend in view, laid out as a column or a grid: a window opened that much too tall and shrank
+   at the first press. No taller than its own content is always right for a group, and it takes the extra out of the sum. */
+:where(fieldset:has(> legend:not(.sr-only, .sr, .visually-hidden))) { max-height: max-content; }
 
 /* ---------------------------------------------------------------- NumberField */
 .mini-num { position: relative; }
@@ -144,6 +147,15 @@ textarea.inp::-webkit-resizer {
 .inp[type="datetime-local"] ::-webkit-datetime-edit-month-field:focus, .inp[type="datetime-local"] ::-webkit-datetime-edit-day-field:focus, .inp[type="datetime-local"] ::-webkit-datetime-edit-year-field:focus,
 .inp[type="datetime-local"] ::-webkit-datetime-edit-hour-field:focus, .inp[type="datetime-local"] ::-webkit-datetime-edit-minute-field:focus, .inp[type="datetime-local"] ::-webkit-datetime-edit-ampm-field:focus {
   background: var(--accent-fill); color: var(--on-accent); border-radius: var(--r-xs); outline: none;
+}
+/* WebKit (the Mac, iPhone and Linux apps) fills an empty field with today's date and the time now, in grey, so it read as already
+   answered. It says "Day" or "Time" until the keyboard is in it, or a part is typed (then it is :invalid). Chromium shows mm/dd/yyyy.
+   The parts keep their box: a part with no box cannot take the keyboard. */
+@supports (-webkit-nbsp-mode: space) {
+  .mini-datetime[data-empty]:is(:valid, [required]):not(:focus)::-webkit-datetime-edit { position: absolute; opacity: 0; }
+  .mini-datetime[data-empty]:is(:valid, [required]):not(:focus)::before { content: "Day"; color: var(--muted); }
+  .mini-datetime[type="time"][data-empty]:is(:valid, [required]):not(:focus)::before { content: "Time"; }
+  .mini-datetime[type="datetime-local"][data-empty]:is(:valid, [required]):not(:focus)::before { content: "Day and time"; }
 }
 /* Right to left turned the parts themselves round: 09:30 was shown as 30:09. */
 [dir="rtl"] .inp::-webkit-datetime-edit { direction: ltr; }
@@ -233,3 +245,10 @@ textarea.inp::-webkit-resizer {
 .versions-text { margin: 0; padding: var(--sp-2) var(--sp-3); border: 1px solid var(--hair); border-radius: var(--r-md); color: var(--ink); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 12em; overflow: auto; }
 /* The colour of the project the person is in, beside the words over its things (projectHere.ts). */
 .mini-project-dot { flex: none; display: inline-block; width: 8px; height: 8px; border-radius: var(--r-pill); }
+/* The project whose tabs an app shows, at the front of its tab strip, and a project's colour as a tile (projectChip.tsx). */
+.mini-project-tile { flex: none; display: inline-block; box-sizing: border-box; width: 11px; height: 11px; border-radius: var(--r-xs); }
+.mini-project-tile[data-none] { border: 1.5px solid currentColor; opacity: .55; }
+.mini-project-chip { flex: none; display: inline-flex; align-items: center; gap: var(--sp-15); max-width: 180px; min-height: 24px; padding: 0 var(--sp-15); border: 0; border-radius: var(--r-sm); background: none; color: var(--muted); font: inherit; font-size: var(--fs-sm); cursor: default; }
+.mini-project-chip:hover, .mini-project-chip[aria-expanded="true"] { background: var(--hover); color: var(--ink); }
+.mini-project-chip[data-here] { color: var(--ink); font-weight: 600; }
+.mini-project-chip-n { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

@@ -1,4 +1,5 @@
 // What a routine does, in a sentence: when it runs, when it runs next and how the last run went. Pure.
+import { saidAt } from "./saidClock";
 import { type Routine, type RunRecord, type ScheduleForm, formatWhen, scheduleDays } from "./core";
 import { calendarWords } from "./calendar";
 import { afterWords } from "./chainWords";
@@ -13,22 +14,22 @@ export function scheduleWords(f: ScheduleForm): string {
   switch (f.kind) {
     case "minutes": return every === 1 ? "Every minute" : `Every ${every} minutes`;
     case "hours": return every === 1 ? "Every hour" : `Every ${every} hours`;
-    case "daily": return `Every day at ${f.at}`;
-    case "weekdays": return `Every weekday at ${f.at}`;
+    case "daily": return `Every day at ${saidAt(f.at)}`;
+    case "weekdays": return `Every weekday at ${saidAt(f.at)}`;
     case "cron": return "On its own schedule";
     case "event": return "When something happens";
     case "monthly": case "weeks": case "once": return calendarWords(f);
     default: {
       const days = scheduleDays(f);
-      if (days.length === 7) return `Every day at ${f.at}`;
+      if (days.length === 7) return `Every day at ${saidAt(f.at)}`;
       // Monday first, as the day buttons are.
-      return `Every ${namesOf([...days.filter((d) => d > 0), ...days.filter((d) => d === 0)].map((d) => DAY_NAME[d] as string))} at ${f.at}`;
+      return `Every ${namesOf([...days.filter((d) => d > 0), ...days.filter((d) => d === 0)].map((d) => DAY_NAME[d] as string))} at ${saidAt(f.at)}`;
     }
   }
 }
 
 /** When a routine runs: at its times, when something happens, or both. */
-export function startWords(r: Pick<Routine, "schedule" | "triggerOnEvent" | "after" | "when" | "watch">): string {
+export function startWords(r: Pick<Routine, "schedule" | "triggerOnEvent" | "after" | "when" | "watch" | "record">): string {
   const when = waitWords(r), after = afterWords(r);
   if (after) return r.schedule.kind === "event" ? after : `${scheduleWords(r.schedule)}, and ${after.replace(/^A/, "a")}`;
   if (r.schedule.kind === "event") return when ? `When ${when}` : "Waits for something to happen";
@@ -43,7 +44,7 @@ export function inWords(ms: number, tz: number, now: number, zone?: string): str
   const said = formatWhen(ms, tz, now, zone);
   if (/^(Today|Tomorrow) /.test(said)) return said.charAt(0).toLowerCase() + said.slice(1);
   // Within the week the day alone says which one, so it is written out.
-  const name = /^(\w{3}) (\d{2}:\d{2})$/.exec(said);
+  const name = /^(\w{3}) (\d{1,2}:\d{2}.*)$/.exec(said);
   const day = name && DAY_NAME.find((d) => d.startsWith(name[1] as string));
   return name && day ? `${day} ${name[2]}` : said;
 }

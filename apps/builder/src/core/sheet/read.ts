@@ -292,7 +292,7 @@ export function sheetReader(limits: SheetLimits) {
   const seen = new Map<string, RegExp>();
   const attr = (attrs: string, name: string): string => {
     let re = seen.get(name);
-    if (!re) seen.set(name, (re = new RegExp(`\\s(?:\\w+:)?${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)')`)));
+    if (!re) { re = new RegExp(`\\s(?:\\w+:)?${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)')`); seen.set(name, re); }
     const m = re.exec(attrs);
     return m ? plain(m[1] ?? m[2] ?? "") : "";
   };
@@ -337,7 +337,7 @@ export function sheetReader(limits: SheetLimits) {
     const main = [...parts.keys()].find((n) => /^xl\/workbook\w*\.xml$/.test(n));
     if (!main) throw no([...parts.keys()].some((n) => n === "content.xml" || n.endsWith(".iwa") || n.endsWith("workbook.bin")) ? "other" : "kind");
     const targets = new Map<string, string>();
-    scan(await read(main.replace("xl/", "xl/_rels/") + ".rels"), (tag, attrs) => {
+    scan(await read(`${main.replace("xl/", "xl/_rels/")}.rels`), (tag, attrs) => {
       const to = attr(attrs, "Target").toLowerCase();
       if (tag === "Relationship") targets.set(attr(attrs, "Id"), to.startsWith("/") ? to.slice(1) : `xl/${to.replace(/^\.\//, "")}`);
     });

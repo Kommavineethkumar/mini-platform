@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { dayOf } from "@mini/types/snoozeRepeat";
 import worker from "./worker";
 import { KV, type BookmarksState, type HistoryEntry, type TabsState } from "./core/types";
 
@@ -321,7 +322,7 @@ describe("browser.snooze.wake.v1", () => {
       }
       return cap(capability, op, args);
     };
-    expect(await worker["browser.snooze.wake.v1"]({}, c)).toEqual({ woken: 0 });
+    expect(await worker["browser.snooze.wake.v1"]({}, c)).toEqual({ woken: 0, nothingToDo: true });
     expect((c.kv.get(KV.tabs) as TabsState).tabs.map((t) => t.id)).toEqual(["a", "t"]);
     expect(c.calls.filter((x) => x.cap === "shell.sidebar" || x.cap === "notify")).toEqual([]);
   });
@@ -331,7 +332,7 @@ describe("browser.snooze.wake.v1", () => {
     await worker["browser.snooze.wake.v1"]({}, c);
     expect(c.calls.find((x) => x.cap === "schedule")).toMatchObject({ op: "remove", args: { id: "snooze.wake" } });
     const idle = wctx({ [KV.tabs]: base(Date.now() + 9e6) });
-    expect(await worker["browser.snooze.wake.v1"]({}, idle)).toEqual({ woken: 0 });
+    expect(await worker["browser.snooze.wake.v1"]({}, idle)).toEqual({ woken: 0, nothingToDo: true });
     expect(idle.calls.filter((x) => x.cap !== "storage.kv")).toEqual([]);
   });
 
@@ -349,10 +350,27 @@ describe("browser.snooze.wake.v1", () => {
       if (capability === "schedule" && op === "set") scheduled = true;
       return cap(capability, op, args);
     };
-    expect(await worker["browser.snooze.wake.v1"]({}, c)).toEqual({ woken: 0 });
+    expect(await worker["browser.snooze.wake.v1"]({}, c)).toEqual({ woken: 0, nothingToDo: true });
     expect((c.kv.get(KV.tabs) as TabsState).tabs.find(t => t.id === "s")?.snoozedUntil).toBe(until);
     expect(scheduled).toBe(true);
     expect(c.calls.at(-1)).toMatchObject({ cap: "schedule", op: "set", args: { id: "snooze.wake", action: "browser.snooze.wake.v1" } });
+  });
+
+  it("opens a set of pages at its time with no Browser view open, says so once, and keeps its clock", async () => {
+    const s = base(null), now = new Date();
+    const at = new Date(now.getTime() - 60_000), hm = `${String(at.getHours()).padStart(2, "0")}:${String(at.getMinutes()).padStart(2, "0")}`;
+    s.sets = [{ id: "g1", name: "Morning", color: "#2f6fe4", when: { at: hm }, day: dayOf(at.getTime()), pages: [{ id: "n", url: "https://news.example/", title: "News" }, { id: "w", url: "https://weather.example/", title: "Weather" }] }];
+    const c = wctx({ [KV.tabs]: s });
+    expect(await worker["browser.snooze.wake.v1"]({}, c)).toEqual({ woken: 2 });
+    const saved = c.kv.get(KV.tabs) as TabsState;
+    expect(saved.activeId).toBe("a");
+    expect(saved.tabs.filter((t) => t.group === "g1").map((t) => t.id)).toEqual(["n", "w"]);
+    expect(must(c.calls.find((x) => x.cap === "shell.sidebar" && x.op === "upsert"), "sidebar upsert").args.entries.map((e: { id: string; group?: { title: string } }) => [e.id, e.group?.title])).toEqual([["n", "Morning"], ["w", "Morning"]]);
+    expect(c.calls.filter((x) => x.cap === "notify").map((x) => x.args.text)).toEqual(["Morning is ready: 2 pages"]);
+    expect(c.calls.some((x) => x.cap === "schedule")).toBe(false); // it opens again tomorrow
+    const again = c.calls.length;
+    expect(await worker["browser.snooze.wake.v1"]({}, c)).toEqual({ woken: 0, nothingToDo: true });
+    expect(c.calls.slice(again).filter((x) => x.cap !== "storage.kv")).toEqual([]);
   });
 
   it("never touches private tabs (their list is not the worker's to read)", async () => {
@@ -405,6 +423,15 @@ describe("browser.page.snooze.v1", () => {
     expect(saved(c)).toEqual([]);
     expect(c.calls.at(-1)).toEqual({ cap: "shell.sidebar", op: "remove", args: { ids: [a.tabId] } });
     expect(await worker["browser.page.snooze.undo.v1"](a.undo.input, c)).toMatchObject({ undone: false });
+  });
+  it("comes back on a rule, and the undo puts the earlier rule back", async () => {
+    const c = sctx(), first = later(1), second = later(5), daily = { at: "09:00" }, monthly = { at: "10:30", monthDay: 1 };
+    const a = await worker["browser.page.snooze.v1"]({ url, until: first, repeat: daily }, c), b = await worker["browser.page.snooze.v1"]({ url, until: second, repeat: monthly }, c);
+    expect(saved(c)).toEqual([expect.objectContaining({ id: a.tabId, snoozedUntil: Date.parse(second), snoozeRepeat: monthly })]);
+    expect(must(c.calls.filter((x) => x.op === "upsert").at(-1)).args.entries).toEqual([expect.objectContaining({ snoozeRepeat: monthly })]);
+    expect(await worker["browser.page.snooze.undo.v1"](b.undo.input, c)).toMatchObject({ undone: true });
+    expect(saved(c)).toEqual([expect.objectContaining({ id: a.tabId, snoozedUntil: Date.parse(first), snoozeRepeat: daily })]);
+    for (const repeat of ["daily", {}, { at: "9am" }, { at: "09:00", days: [9] }, { at: "09:00", days: [1], monthDay: 2 }]) await expect(worker["browser.page.snooze.v1"]({ url, until: first, repeat }, c)).rejects.toMatchObject({ code: "invalid_input" });
   });
   it("uses the profile new tabs open in, and the personal one when that profile is gone", async () => {
     const profiles = [{ key: "acme", projectId: "p1", name: "Acme", createdAt: 1 }];
@@ -483,7 +510,7 @@ describe("browser.tabs.group.v1", () => {
   it("rejects bad input before touching storage", async () => {
     const c = ctx({ [KV.tabs]: many });
     for (const bad of [{ groups: [{ name: "", tabIds: ["a"] }] }, { groups: [{ name: "x", tabIds: [] }] }, { groups: [{ name: "x", tabIds: [1] }] }, { groups: [{ name: "n".repeat(41), tabIds: ["a"] }] }, { ungroup: "a" }, { groups: Array.from({ length: 21 }, () => ({ name: "x", tabIds: ["a"] })) }]) {
-      await expect(worker["browser.tabs.group.v1"](bad as any, c)).rejects.toMatchObject({ code: "invalid_input" });
+      await expect(worker["browser.tabs.group.v1"](bad as never, c)).rejects.toMatchObject({ code: "invalid_input" });
     }
     expect(c.kv.get(KV.tabs)).toBe(many);
   });

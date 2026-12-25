@@ -18,9 +18,9 @@ const key = (i: Instance) => (i.ref.t === "builtin" ? i.ref.id : i.ref.t === "ap
 const keys = (d: Doc) => d.items.map(key);
 
 describe("layout presets", () => {
-  it("offers Default, Today and Minimal, and Today is still found as Command Center", () => {
+  it("offers Default, Today and Minimal, and says Today in plain words", () => {
     expect(PRESETS.map((p) => p.title)).toEqual(["Default", "Today", "Minimal"]);
-    expect(PRESETS.find((p) => p.id === "today")?.description).toMatch(/^Command Center/);
+    expect(PRESETS.find((p) => p.id === "today")?.description).toMatch(/^Your day in one place/);
   });
 
   it("the Today built-in is a real widget an org layout or an import may name", () => {
@@ -35,7 +35,7 @@ describe("layout presets", () => {
     expect(doc.edited).toBe(false);
   });
 
-  it("Today (Command Center) leads with the briefing and the bot fleet", () => {
+  it("Today leads with the briefing and the bots", () => {
     const { doc, missing } = presetDoc("today", ALL);
     expect(missing).toEqual([]);
     expect(keys(doc)).toEqual(["today", "needs-you", "dev.mini.agent:bots", "dev.mini.agent:runs", "dev.mini.focus:active", "dev.mini.teamboard:due-soon", "dev.mini.recipes:next-routines", "links"]);
@@ -48,7 +48,7 @@ describe("layout presets", () => {
     const { doc, missing } = presetDoc("today", ALL.filter((w) => w.appId === "dev.mini.agent"));
     expect(keys(doc)).toEqual(["today", "needs-you", "dev.mini.agent:bots", "dev.mini.agent:runs", "links"]);
     expect(missing).toEqual(["Focus", "Due soon", "Next routines"]);
-    expect(presetDoc("today", []).missing).toEqual(["Bot fleet", "Agent runs", "Focus", "Due soon", "Next routines"]);
+    expect(presetDoc("today", []).missing).toEqual(["Bots", "Agent runs", "Focus", "Due soon", "Next routines"]);
   });
 
   it("only uses sizes a widget offers, and skips widgets that may not sit on a dashboard", () => {
@@ -63,11 +63,11 @@ describe("layout presets", () => {
   });
 });
 
-describe("add Today and Bot fleet in one click", () => {
-  it("puts Today first and the Bot fleet right after it, keeping the rest", () => {
+describe("add Today and Bots in one click", () => {
+  it("puts Today first and Bots right after it, keeping the rest", () => {
     const before = defaultDoc(ALL);
     const r = addCommandCenter(before, ALL);
-    expect(r.added).toEqual(["Today", "Bot fleet"]);
+    expect(r.added).toEqual(["Today", "Bots"]);
     expect(keys(r.doc)).toEqual(["today", "dev.mini.agent:bots", ...keys(before)]);
     expect(r.doc.edited).toBe(true);
   });
@@ -82,7 +82,7 @@ describe("add Today and Bot fleet in one click", () => {
   it("adds Today alone when the Agent is not installed", () => {
     const r = addCommandCenter(defaultDoc([]), []);
     expect(r.added).toEqual(["Today"]);
-    expect(r.missing).toEqual(["Bot fleet"]);
+    expect(r.missing).toEqual(["Bots"]);
     expect(keys(r.doc)[0]).toBe("today");
   });
 
@@ -160,26 +160,26 @@ describe("Store: presets and the Today briefing", () => {
     s.dispose();
   });
 
-  it("adds the command center cards once", async () => {
+  it("adds the Today and Bots cards once", async () => {
     const s = new Store({ host: host(ALL), kv: memory() }); await s.load();
     const before = s.doc.value!.items.length;
     s.addCommandCenter();
     expect(keys(s.doc.value!).slice(0, 2)).toEqual(["today", "dev.mini.agent:bots"]);
-    expect(s.toastText.value).toBe("Added Today and Bot fleet.");
+    expect(s.toastText.value).toBe("Added Today and Bots.");
     s.addCommandCenter();
     expect(s.doc.value!.items.length).toBe(before + 2);
-    expect(s.toastText.value).toBe("Today and Bot fleet are already on your dashboard.");
+    expect(s.toastText.value).toBe("Today and Bots are already on your dashboard.");
     s.dispose();
   });
 
-  it("never changes a dashboard the organization fixed", async () => {
+  it("never changes a dashboard the organisation fixed", async () => {
     const s = new Store({ host: host(ALL, { orgConfig: async () => ({ values: { layout: { items: ["builtin:clock"] }, layoutMode: "fixed" } }) }), kv: memory() });
     await s.load();
     expect(s.fixed.value).toBe(true);
     const before = s.doc.value;
     s.applyPreset("today"); s.addCommandCenter(); s.applyPreset("minimal");
     expect(s.doc.value).toBe(before);
-    expect(s.toastText.value).toContain("Your organization sets this dashboard");
+    expect(s.toastText.value).toContain("Your organisation sets this dashboard");
     s.dispose();
   });
 

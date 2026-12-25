@@ -26,7 +26,7 @@ it("shows a recorded step error in Timeline without assuming how the review or a
     await act(() => render(<TimelinePane c={c} s={s} />, root));
     const labels = [...root.querySelectorAll(".ag-timeline-body .l")].map(node => node.textContent);
     expect(labels).toContain("Allowed: Read the confirmed brief");
-    expect(labels).toContain("Denied: Read a declined brief");
+    expect(labels).toContain("Not allowed: Read a declined brief");
     expect(labels).toContain("Stopped: Read a stopped brief");
     expect(labels).toContain("Needs your OK: Read the next brief");
     expect(root.querySelector('[role="status"]')?.textContent).toContain("1 step needs you");

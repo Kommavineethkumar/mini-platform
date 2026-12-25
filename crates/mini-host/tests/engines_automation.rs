@@ -42,6 +42,10 @@ fn init() {
             std::env::set_var("MINI_ENGINE_IDLE_MS", "60000");
             // Prompts get their safe answer after 4 s (dialogs, permissions) / 8 s (sign-in, files) instead of 60 / 120.
             std::env::set_var("MINI_PROMPT_BACKSTOP_MS", "4000");
+            // With a proxy a page keeps the engine's own way out.
+            for name in ["HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy", "ALL_PROXY", "all_proxy"] {
+                std::env::remove_var(name);
+            }
         }
     });
 }
@@ -654,6 +658,43 @@ async fn native_input_works_on_background_pages_and_dialogs_wait_for_answers() {
     t.until(&id, "document.getElementById('out').textContent === 'alert:done'", "the alert").await;
 }
 
+/// Pages are tabs of one window, and Chrome draws only the one in front. A page behind it is pictured at once all the same, also
+/// right after it went somewhere, and the page a person looks at goes on drawing meanwhile.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_page_behind_another_is_pictured_at_once_and_the_one_in_front_goes_on() {
+    if !ready() {
+        return;
+    }
+    let mut t = start().await;
+    // First with nothing but the blank page the host keeps ready in front, which draws nothing itself. A picture of the whole page
+    // or of a part changes the page's size for a moment, and the next one needs a new frame: that is the one that could wait.
+    let behind = t.open(&t.page("/click.html"), false).await;
+    t.loaded(&behind, "/click.html").await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let mut slow = Vec::new();
+    for n in 0..8 {
+        t.goto(&behind, &t.page(if n % 2 == 0 { "/search.html" } else { "/click.html" })).await;
+        for area in [json!("viewport"), json!("fullPage"), json!({"x": 0, "y": 0, "w": 100, "h": 50}), json!({"x": 10, "y": 10, "w": 60, "h": 30})] {
+            let at = Instant::now();
+            t.ok("capture", json!({ "id": behind, "area": area })).await;
+            slow.push(at.elapsed());
+        }
+    }
+    // Chrome gives up waiting for a frame after some three seconds; one slow picture on a busy computer is not that.
+    assert!(slow.iter().filter(|d| **d > Duration::from_secs(2)).count() <= 1, "pictures waited for a frame: {slow:?}");
+
+    let front = t.open(&t.page("/search.html"), true).await;
+    t.loaded(&front, "/search.html").await;
+    t.eval(&front, "window.n=0;(function f(){window.n++;requestAnimationFrame(f)})();true").await;
+    for path in ["/search.html", "/click.html", "/search.html"] {
+        let before = t.eval(&front, "window.n").await.as_u64().unwrap();
+        t.goto(&behind, &t.page(path)).await;
+        let shot = t.ok("capture", json!({ "id": behind })).await;
+        assert_eq!((shot["width"].clone(), shot["height"].clone()), (json!(800), json!(600)));
+        t.until(&front, &format!("window.n > {before} + 5"), "the page in front goes on drawing").await;
+    }
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn fixture_c_ac2_site_permissions_and_http_auth() {
     assert!(ready(), "AC-2 requires real Chrome and the automation pages");
@@ -990,4 +1031,122 @@ async fn held_prompts_outlive_the_backstop_and_eval_and_overlay_do_not_wait_behi
     }
     assert!(t1.elapsed() > Duration::from_secs(2), "not dismissed early: {:?}", t1.elapsed());
     assert_eq!(t.wv("answerDialog", json!({ "id": id, "requestId": rq2, "accept": true })).await.code(), "not_found");
+}
+
+#[tokio::test]
+async fn a_page_that_stays_out_keeps_its_document_and_the_other_site_is_never_asked() {
+    if !ready() {
+        return;
+    }
+    let mut t = start().await;
+    let there = |t: &T, tag: &str| format!("http://localhost:{}/pixel?tag={tag}", t.web.b);
+    let asked = |t: &T, tag: &str| t.web.seen.lock().unwrap().iter().any(|(p, _)| p.contains(tag));
+    let create = json!({ "url": t.page("/react.html"), "bounds": {"x":0,"y":0,"w":800,"h":600}, "viewInstance": "v1", "visible": false });
+    let mut kept = create.clone();
+    kept["stayOut"] = json!({ "sites": ["localhost"] });
+
+    // Without it a page's own script goes where it likes.
+    let free = t.ok("create", create).await["id"].as_str().unwrap().to_string();
+    t.loaded(&free, "/react.html").await;
+    let url = there(&t, "free");
+    t.eval(&free, &format!("location.href = {url:?}; 1")).await;
+    for _ in 0..100 {
+        if asked(&t, "free") {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert!(asked(&t, "free"));
+
+    let id = t.ok("create", kept).await["id"].as_str().unwrap().to_string();
+    t.loaded(&id, "/react.html").await;
+    let (frame, top) = (there(&t, "frame"), there(&t, "top"));
+    t.eval(&id, &format!("(() => {{ const f = document.createElement('iframe'); f.src = {frame:?}; document.body.append(f); return 1 }})()")).await;
+    t.eval(&id, &format!("location.href = {top:?}; 1")).await;
+    let mut row = Value::Null;
+    for _ in 0..100 {
+        row = t.ok("list", json!({})).await["webviews"].as_array().unwrap().iter().find(|r| r["id"] == id.as_str()).cloned().unwrap();
+        if row["stayedOut"].is_string() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert_eq!(row["stayedOut"], "site", "{row}");
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert!(!asked(&t, "frame") && !asked(&t, "top"), "{:?}", t.web.seen.lock().unwrap());
+    // No error page took its place: it still reads as the page it was.
+    assert!(t.eval(&id, "location.pathname").await.as_str().unwrap().ends_with("/react.html"));
+    t.ok("close", json!({ "id": id })).await;
+    t.ok("close", json!({ "id": free })).await;
+}
+
+/// A page that stays out of the person's network has a way out of its own, where every connection is looked at. It needs a page on a
+/// public address of this machine and a public name that leads to 127.0.0.1, both of which only a prepared one has
+/// (tools/e2e/page-watch.mjs says how); anywhere else this is left out.
+#[tokio::test]
+async fn what_a_page_loads_and_a_name_that_leads_inside_reach_nothing_on_the_own_network() {
+    const PUBLIC: &str = "93.184.216.34";
+    const INSIDE: &str = "inside.mini-watch.example";
+    if !ready() {
+        return;
+    }
+    let prepared = tokio::net::lookup_host((INSIDE, 80)).await.is_ok_and(|mut a| a.next().is_some_and(|a| a.ip().is_loopback()));
+    let Ok(l) = tokio::net::TcpListener::bind((PUBLIC, 0)).await else {
+        eprintln!("skipped: {PUBLIC} is not an address of this machine");
+        return;
+    };
+    if !prepared {
+        eprintln!("skipped: {INSIDE} does not lead here");
+        return;
+    }
+    let mut t = start().await;
+    let at = l.local_addr().unwrap().port();
+    tokio::spawn(serve(l, at, at, t.web.seen.clone()));
+    let asked = |t: &T| t.web.seen.lock().unwrap().iter().filter(|(p, _)| p.starts_with("/pixel")).map(|(p, _)| p.clone()).collect::<Vec<_>>();
+    let id = t.ok("create", json!({ "url": format!("http://{PUBLIC}:{at}/react.html"), "bounds": {"x":0,"y":0,"w":800,"h":600}, "viewInstance": "v1", "visible": false, "private": true, "stayOut": { "ownNetwork": true } })).await["id"].as_str().unwrap().to_string();
+    t.loaded(&id, "/react.html").await;
+    // From its own site a picture comes as ever; from this machine none does, whatever name it is asked by.
+    for (host, port) in [(PUBLIC, at), ("127.0.0.1", t.web.a), ("localhost", t.web.a), (INSIDE, t.web.a)] {
+        t.eval(&id, &format!("new Image().src = 'http://{host}:{port}/pixel?from={host}'; fetch('http://{host}:{port}/pixel?fetch={host}', {{ mode: 'no-cors' }}).catch(() => 0); 1")).await;
+    }
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    let mut came = asked(&t);
+    came.sort();
+    assert_eq!(came, [format!("/pixel?fetch={PUBLIC}"), format!("/pixel?from={PUBLIC}")]);
+    t.eval(&id, &format!("location.href = 'http://{INSIDE}:{}/pixel?top'; 1", t.web.a)).await;
+    let mut row = Value::Null;
+    for _ in 0..100 {
+        row = t.ok("list", json!({})).await["webviews"].as_array().unwrap().iter().find(|r| r["id"] == id.as_str()).cloned().unwrap();
+        if row["stayedOut"].is_string() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert_eq!(row["stayedOut"], "ownNetwork", "{row}");
+    assert_eq!(asked(&t).len(), 2);
+    t.ok("close", json!({ "id": id })).await;
+
+    // A private page the person opened keeps the engine's own way out, and is held to nothing.
+    let free = t.ok("create", json!({ "url": t.page("/react.html"), "bounds": {"x":0,"y":0,"w":800,"h":600}, "viewInstance": "v1", "visible": false, "private": true })).await["id"].as_str().unwrap().to_string();
+    t.loaded(&free, "/react.html").await;
+    t.eval(&free, &format!("new Image().src = 'http://{INSIDE}:{}/pixel?free'; 1", t.web.b)).await;
+    for _ in 0..100 {
+        if asked(&t).len() == 3 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert!(asked(&t).contains(&"/pixel?free".to_string()));
+    t.ok("close", json!({ "id": free })).await;
+
+    // A page in the person's own store shares it, sign-ins and way out, with their other pages: only its addresses are held.
+    let own = t.ok("create", json!({ "url": format!("http://{PUBLIC}:{at}/react.html"), "bounds": {"x":0,"y":0,"w":800,"h":600}, "viewInstance": "v1", "visible": false, "stayOut": { "ownNetwork": true } })).await["id"].as_str().unwrap().to_string();
+    t.loaded(&own, "/react.html").await;
+    t.eval(&own, "document.cookie = 'mine=1; path=/'; 1").await;
+    let beside = t.ok("create", json!({ "url": format!("http://{PUBLIC}:{at}/react.html"), "bounds": {"x":0,"y":0,"w":800,"h":600}, "viewInstance": "v1", "visible": false })).await["id"].as_str().unwrap().to_string();
+    t.loaded(&beside, "/react.html").await;
+    assert!(t.eval(&beside, "document.cookie").await.as_str().unwrap().contains("mine=1"));
+    for id in [own, beside] {
+        t.ok("close", json!({ "id": id })).await;
+    }
 }

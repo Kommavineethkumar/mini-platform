@@ -60,7 +60,7 @@ describe("address bar work", () => {
       const plain = { id: "here", url: "https://home.example/", title: "Home", pinned: false, private: false, agent: false, lastActive: NOW };
       const named = { ...plain, id: "named", url: "https://docs.example/expense-sheet", title: "Quarterly budget", name: "Renewals" };
       const source = { ...input([]), tabs: [plain, named] };
-      const query = "@tabs " + term;
+      const query = `@tabs ${term}`;
       const rows = addressSuggestions(query, plain, source);
       expect(rows).toHaveLength(1);
       expect(rows[0]).toMatchObject({ tabId: "named", title: "Renewals", url: named.url });

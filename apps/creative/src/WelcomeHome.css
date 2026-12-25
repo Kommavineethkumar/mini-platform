@@ -148,22 +148,22 @@
 }
 .creative-app .tpl-card:nth-child(1) { z-index: 3; /* style-ok: local stacking, the first card is on top of its deck */ }
 .creative-app .tpl-card:nth-child(2) { z-index: 2; /* style-ok: local stacking, the second card under the first */ }
-.creative-app .tpl-open:is(:hover, :focus-visible):not(:disabled) .tpl-card {
-  transform: translateX(calc(-50% + (var(--n) - 1) * 2.6rem)) translateY(calc(var(--sp-1) * -1 + (var(--n) - 1) * (var(--n) - 1) * 4px)) rotate(calc((var(--n) - 1) * 11deg));
-}
 .creative-app .tpl.picked .tpl-card {
   transform: translateX(-50%) translateY(-3rem) scale(.9) rotate(0deg); opacity: 0;
   transition: transform var(--dur-slow) var(--e-glide, var(--ease)), opacity var(--dur-slow) var(--ease);
   transition-delay: calc(var(--n) * var(--t-stagger));
 }
+.creative-app .tpl-open:is(:hover, :focus-visible):not(:disabled) .tpl-card {
+  transform: translateX(calc(-50% + (var(--n) - 1) * 2.6rem)) translateY(calc(var(--sp-1) * -1 + (var(--n) - 1) * (var(--n) - 1) * 4px)) rotate(calc((var(--n) - 1) * 11deg));
+}
 .creative-app .tpl-who { font-size: var(--fs-sm); }
 
 /* ---------------------------------------------------------------- reduced motion */
 @media (prefers-reduced-motion: reduce) {
-  .creative-app :is(.welcome-words > *, .drift-card, .live-tile, .live-tile-open::after, .tpl, .soon-tile, .soon-ring) { animation: none; }
+  .creative-app :is(.welcome-words > *, .drift-card, .live-tile, .live-tile-open, .live-tile-open::after, .tpl, .soon-tile, .soon-ring) { animation: none; }
   .creative-app :is(.tpl-card, .tpl-open, .live-tile-open, .live-tile-go, .soon-tile-open, .soon-ring, .soon-go) { transition: none; }
 }
-:root[data-motion="reduced"] .creative-app :is(.welcome-words > *, .drift-card, .live-tile, .live-tile-open::after, .tpl, .soon-tile, .soon-ring) { animation: none; }
+:root[data-motion="reduced"] .creative-app :is(.welcome-words > *, .drift-card, .live-tile, .live-tile-open, .live-tile-open::after, .tpl, .soon-tile, .soon-ring) { animation: none; }
 :root[data-motion="reduced"] .creative-app :is(.tpl-card, .tpl-open, .live-tile-open, .live-tile-go, .soon-tile-open, .soon-ring, .soon-go) { transition: none; }
 
 /* Narrow panes: the picture goes, the tiles and templates take one column. */

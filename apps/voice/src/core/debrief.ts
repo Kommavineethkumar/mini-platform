@@ -31,10 +31,11 @@ export interface Draft {
   keepTranscript: boolean;
   project: Project | null;
   members: Member[];
+  /** When it was said, in milliseconds: "tomorrow" is the day after that one, also when the draft is finished later. */
+  said?: number;
 }
 
 export const MAX_TASK_TITLE = 200;
-const MAX_TASKS = 25;
 
 // ------------------------------------------------------------------ what looks sensitive
 
@@ -61,11 +62,23 @@ export function wordsProblem(texts: readonly string[], most: number): string | n
 
 const norm = (t: string) => t.replace(/\s+/g, " ").trim();
 export function sentences(text: string): string[] {
-  return (norm(text).match(/[^.!?]+(?:[.!?]+|$)/g) ?? []).map((s) => s.trim()).filter((s) => /[\p{L}\p{N}]/u.test(s));
+  // A line of its own is a thing of its own: a list typed without full stops stays a list.
+  return text.split(/\n+/).flatMap((line) => norm(line).match(/[^.!?]+(?:[.!?]+|$)/g) ?? []).map((s) => s.trim().replace(/^(?:[-*•]|\[[ x]?\])\s+/i, "")).filter((s) => /[\p{L}\p{N}]/u.test(s));
 }
 
 const QUESTION = /\?\s*$|^(?:open question|question|not sure|unclear|do we know|does anyone know|who owns|we still (?:need|have) to (?:find out|decide|check))\b/i;
 const TASK = /^(?:todo|to-do|action item|action)\b|\b(?:assign(?:ed)? .* to|need(?:s)? to|has to|have to|should|must|let'?s|follow up|going to|will)\b/i;
+// "Call the driver tomorrow", "buy milk": how people say a thing to do to themselves. Many of these words can also name a thing ("Call
+// with Ravi went well", "Order arrived"), so those count only before what they are done to.
+const FIRST = /^(?:(?:and|then|so|also|but|please|remember to|don['’]?t forget to)\s+)+/i;
+const DO = /^(?:buy|send|ask|tell|remind|bring|renew|cancel|arrange|confirm|pick up|drop off|reply to|write to)\s+[\p{L}\p{N}]/iu;
+const DO_TO = /^(?:(call|phone|ring|email|message|text|pay|meet|thank)|book|order|check|fix|clean|return|print|schedule|plan|review|prepare|finish|find|get|make|move|write|sign|update|collect)\s+(\S+)/i;
+const THE = /^(?:the|a|an|my|our|his|her|their|your|this|that|these|those|some|it|them|him|all|both|another|\d+)$/i, WHOM = /^(?!(?:Mon|Tues|Wednes|Thurs|Fri|Satur|Sun)day\b)\p{Lu}\p{Ll}/u;
+function toDo(sentence: string): boolean {
+  const s = sentence.replace(FIRST, ""), to = DO_TO.exec(s);
+  return DO.test(s) || (!!to?.[2] && (THE.test(to[2]) || (!!to[1] && WHOM.test(to[2]))));
+}
+
 const NOT_NAMES = new Set(["i", "we", "you", "they", "he", "she", "it", "this", "that", "there", "someone", "somebody", "everyone", "everybody", "nobody", "anyone", "team", "which", "who", "what", "then", "also", "and", "so", "but", "that'll", "which'll", "one"]);
 
 const NAME = "([A-Za-z][\\w'’-]*(?: [A-Za-z][\\w'’-]*)?)";
@@ -73,8 +86,11 @@ const ASSIGN = /\bassign(?:ed)?\b(.*)$/i;
 const TO_NAME = new RegExp(`\\bto ${NAME}`, "gi");
 const SUBJECT = new RegExp(`^(?:and |then |so |also )?${NAME} (?:will|needs? to|should|is going to|can|to)\\b`, "i");
 
+/** "I need to", "we should", "let's": how people say a task, and no part of what it is. "We will not …" is left whole. */
+const SAYING = /^(?:(?:and|then|so|also|but)\s+)*(?:(?:i|we)(?:\s+(?:still|also))?\s+(?:(?:will|must|should|need to|have to|has to|got to)|(?:am|are) going to)|(?:i|we)['’](?:ll|m going to|re going to|ve got to)|let['’]?s)\s+(?!not\b|never\b|be\b|have\b|see\b)(?=\S)/i;
+
 export function taskTitle(sentence: string): string {
-  const s = norm(sentence).replace(/^(?:todo|to-do|action item|action)\s*[:,-]?\s*/i, "").replace(/[.!\s]+$/, "");
+  const s = norm(sentence).replace(/^(?:todo|to-do|action item|action)\s*[:,-]?\s*/i, "").replace(SAYING, "").replace(/[.!\s]+$/, "");
   const t = s.charAt(0).toUpperCase() + s.slice(1);
   return t.length > MAX_TASK_TITLE ? `${t.slice(0, MAX_TASK_TITLE - 1).trimEnd()}…` : t;
 }
@@ -95,7 +111,8 @@ function spokenNames(sentence: string): string[] {
     if (to.length === 1) add(to[0]);
     else if (to.length > 1) return [];
   }
-  const subject = SUBJECT.exec(sentence);
+  // "Ask Priya to send it" is for who says it, not for somebody called "Ask Priya".
+  const subject = toDo(sentence) ? null : SUBJECT.exec(sentence);
   if (!out.length && subject) add(subject[1]);
   return out;
 }
@@ -116,7 +133,7 @@ export function resolveAssignee(sentence: string, members: Member[]): Assignee {
   return { member: null, heard: /^[A-Z]/.test(heard) ? heard : null, note: /^[A-Z]/.test(heard) ? `"${heard}" is not a member of this project.` : null };
 }
 
-export function buildDraft(args: { id: string; transcript: string; today: string; members?: Member[]; project?: Project | null }): Draft {
+export function buildDraft(args: { id: string; transcript: string; today: string; said?: number; members?: Member[]; project?: Project | null }): Draft {
   const members = args.members ?? [];
   const excerpts: Excerpt[] = sentences(args.transcript).map((text, i) => ({ id: `x${i + 1}`, text, removed: false, flagged: false }));
   for (const x of excerpts) if (looksSensitive(x.text)) { x.flagged = true; x.removed = true; }
@@ -126,10 +143,15 @@ export function buildDraft(args: { id: string; transcript: string; today: string
   for (const x of excerpts) {
     const line = { text: x.text, from: x.id, included: true };
     if (QUESTION.test(x.text)) questions.push({ id: `q${questions.length + 1}`, ...line, text: x.text.replace(/^(?:open question|question)\s*[:,-]?\s*/i, "") });
-    else if (TASK.test(x.text) && tasks.length < MAX_TASKS) tasks.push({ id: `t${tasks.length + 1}`, ...line, text: taskTitle(x.text), assignee: resolveAssignee(x.text, members) });
-    else if (summary.length < 4) summary.push({ id: `s${summary.length + 1}`, ...line });
+    else if (TASK.test(x.text) || toDo(x.text)) {
+      // Said again in the same words, it is still one thing to do.
+      const text = taskTitle(x.text);
+      if (!tasks.some((t) => lc(t.text) === lc(text))) tasks.push({ id: `t${tasks.length + 1}`, ...line, text, assignee: resolveAssignee(x.text, members) });
+    }
+    // Every other sentence is in the summary: one left out would be lost without a word.
+    else summary.push({ id: `s${summary.length + 1}`, ...line });
   }
-  return { id: args.id, title: `Debrief ${args.today}`, excerpts, summary, questions, tasks, keepTranscript: false, project: args.project ?? null, members };
+  return { id: args.id, title: `Debrief ${args.today}`, excerpts, summary, questions, tasks, keepTranscript: false, project: args.project ?? null, members, ...(args.said === undefined ? {} : { said: args.said }) };
 }
 
 /** A handoff that could not be shared after all, as a draft again: the same lines, and the transcript only if it was in it. */
@@ -197,7 +219,18 @@ export function setExcerptRemoved(d: Draft, id: string, removed: boolean): Draft
   return { ...d, excerpts: d.excerpts.map((x) => (x.id === id ? { ...x, removed, flagged: removed ? x.flagged : false } : x)) };
 }
 
-type Group = "summary" | "questions" | "tasks";
+export type LineGroup = "summary" | "questions" | "tasks";
+type Group = LineGroup;
+/** A line that was sorted wrong goes to the group it belongs in, at its end, with its words, its tick and the transcript line it came from. */
+export function moveLine(d: Draft, from: Group, id: string, to: Group, nextId: () => string): Draft {
+  const line = (d[from] as Line[]).find((l) => l.id === id);
+  if (!line || from === to) return d;
+  const base: Line = { id: nextId(), text: to === "tasks" ? taskTitle(line.text) : line.text, from: line.from, included: line.included };
+  const said = d.excerpts.find((x) => x.id === line.from)?.text ?? line.text;
+  const moved = to === "tasks" ? { ...base, assignee: resolveAssignee(said, d.members) } : base;
+  return { ...d, [from]: (d[from] as Line[]).filter((l) => l !== line), [to]: [...(d[to] as Line[]), moved] } as Draft;
+}
+
 export function editLine(d: Draft, group: Group, id: string, patch: { text?: string; included?: boolean }): Draft {
   const apply = <T extends Line>(l: T): T => (l.id === id ? { ...l, ...(patch.text !== undefined ? { text: patch.text } : {}), ...(patch.included !== undefined ? { included: patch.included } : {}) } : l);
   return { ...d, [group]: (d[group] as Line[]).map(apply) } as Draft;

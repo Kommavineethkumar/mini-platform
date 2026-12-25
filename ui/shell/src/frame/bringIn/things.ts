@@ -1,19 +1,21 @@
 // What other tools export, on top of the kinds recognise.ts knows: a Trello board, a Google Takeout, a folder of notes, a bank's
 // table. `@mini/bring/look` tells them by what is in them, opens ZIPs and folders and lists each thing apart; this puts them in the
 // sheet's words. Pure: which app gets what, and never anything out of a file that holds passwords.
-import type { Taker } from "@mini/bring/kinds";
+import { REFERENCES_TOGETHER, type Taker } from "@mini/bring/kinds";
 import type { Thing } from "@mini/bring/look";
 import { APP, type AppKey, type FileWords, type Place, vaultPlace } from "./places";
 
 /** The apps whose import opens with files handed to it (`file.bring`, CONTRACT § 5). An app that takes them is added here. */
-export const HANDS: readonly AppKey[] = ["notes", "board", "vault", "schedule", "spending", "people", "browser", "flashcards", "cookbook", "belongings", "bills", "trips", "sharedcosts", "habits", "chores"];
+export const HANDS: readonly AppKey[] = ["notes", "board", "vault", "schedule", "spending", "people", "browser", "flashcards", "cookbook", "belongings", "bills", "trips", "sharedcosts", "habits", "chores", "canvas", "workouts", "watchread", "vehicles", "contacts", "articles", "agent"];
 
 const ICON: Partial<Record<Taker, string>> = {
   notes: "note", board: "list", vault: "key", schedule: "cal", spending: "columns", people: "users", browser: "bookmark", flashcards: "layers", cookbook: "book", belongings: "box",
-  bills: "columns", trips: "map", sharedcosts: "users", habits: "check", chores: "check", restore: "history",
+  reader: "book", bills: "columns", trips: "map", sharedcosts: "users", habits: "check", chores: "check", canvas: "layers", workouts: "zap", watchread: "book", vehicles: "map", contacts: "users", articles: "book", agent: "chat", restore: "history",
 };
 const hand = (app: AppKey): Place => (app === "vault" ? vaultPlace()
   : { id: "hand", app, will: `${APP[app].name} shows what it found and asks before it adds anything.`, verb: `Continue in ${APP[app].name}`, instead: `Add to ${APP[app].name}` });
+/** Reader opens a PDF as it is, and shows what is in a file of references first. */
+const takes = (t: Taker, together?: string): boolean => (HANDS as readonly Taker[]).includes(t) || (t === "reader" && together === REFERENCES_TOGETHER);
 const RESTORE: Place = { id: "restore", will: "Settings opens it with its password, and shows what is inside before anything comes back.", verb: "Continue in Settings" };
 const either = (names: string[]): string => (names.length < 2 ? names[0] ?? "" : `${names.slice(0, -1).join(", ")} or ${names[names.length - 1]}`);
 
@@ -23,7 +25,7 @@ const either = (names: string[]): string => (names.length < 2 ? names[0] ?? "" :
  */
 export function wordsForThing({ kind }: Pick<Thing, "kind">, alone?: FileWords): FileWords | null {
   const what = kind.amount ? `${kind.what}, ${kind.amount}` : kind.what;
-  const hands = kind.to.flatMap((t): Place[] => (t === "restore" ? [RESTORE] : (HANDS as readonly Taker[]).includes(t) ? [hand(t as AppKey)] : []));
+  const hands = kind.to.flatMap((t): Place[] => (t === "restore" ? [RESTORE] : takes(t, kind.together) ? [hand(t as AppKey)] : []));
   const icon = ICON[kind.to[0] ?? "files"] ?? alone?.icon ?? "file";
   const [keep] = kind.secret ? [] : alone?.places ?? [];
   if (!hands.length) return kind.note && !kind.to.length ? { icon: kind.secret ? "key" : "file", what: `${what}. ${kind.note}`, places: [] } : null;

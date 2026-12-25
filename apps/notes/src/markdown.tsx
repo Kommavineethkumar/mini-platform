@@ -1,13 +1,18 @@
 // A note's Markdown as vnodes: nothing is ever set as HTML, and a link is only a link when its URL passes `safeUrl`.
 // Task lines carry their line number, so ticking a box in the preview changes exactly that line of the note.
 import { Component, isValidElement, type ComponentChildren, type VNode } from "preact";
-import { Checkbox } from "@mini/kit";
+import { Checkbox, Icon } from "@mini/kit";
+import { appWords } from "@mini/types/itemDiscussion";
 import { TASK_LINE, safeUrl } from "./core";
 import { INLINE_RE, trimBareLinkTail } from "./inline";
+import { footnotesOf, type Footnote, type Footnotes, type Place, placeOfLink } from "./facts/footnotes";
 import { FoldMark, foldId } from "./parts/FoldMark";
 import type { FoldView } from "./parts/folds";
+import { linkedFile } from "./files/model";
 import type { NotePicture } from "./pictures/model";
 import { citesOf } from "./sources/parse";
+import { codeBlocks, type CodeBlock } from "./code/block";
+import { CodeCard, type CodeCards } from "./code/CodeCard";
 import { QuoteOpen, SourceLine, sourceMarks, type OpenSource, type SourceMarks } from "./sources/QuoteSource";
 import { showStain, stainParts, stainPressWords, stainWords, type StainMark } from "./stainMarks";
 
@@ -42,6 +47,12 @@ export interface MarkdownProps {
   pictures?: PictureDraw;
   /** A quote's source was pressed (sources/): open the page or PDF again. Without it a source line is drawn as any other text. */
   onSource?: OpenSource;
+  /** The name of an app was pressed where a footnote says which one a fact is from. Without it, its name alone is drawn. */
+  onApp?: (place: Place) => void;
+  /** A link to a file of this workspace was pressed (files/, Labs). Without it such a link is its words alone, as it always was. */
+  onFile?: (path: string) => void;
+  /** Code kept from the Editor (code/) is drawn as a card, beside its file. Without it, as the quote it is. Keep it the same object between renders. */
+  code?: CodeCards;
   /** Folding the parts of a note (Labs): what is under a folded heading is left out. Keep it the same object between renders. */
   folds?: FoldView;
   /** Draws a table of the note in place of `plain`, the way it is drawn without this (tablecard/). Tables inside a quote stay plain. */
@@ -79,7 +90,7 @@ export interface PictureDraw {
 
 type Line = { text: string; n: number };
 /** `inLink`: the text sits inside a link, whose press opens the link (a mark there is not pressed on its own). */
-type Ctx = Omit<MarkdownProps, "text"> & { inLink?: boolean; sources?: SourceMarks };
+type Ctx = Omit<MarkdownProps, "text"> & { inLink?: boolean; sources?: SourceMarks; foot?: Footnotes | null; /** The code kept in the note, by the line it starts on. */ pieces?: ReadonlyMap<number, CodeBlock> };
 
 const FENCE = /^\s*(`{3,}|~{3,})(.*)$/;
 const HEADING = /^\s{0,3}(#{1,6})\s+(.*?)\s*#*\s*$/;
@@ -142,8 +153,15 @@ function inline(text: string, c: Ctx): ComponentChildren[] {
     } else if (m[5] !== undefined) {
       const picture = c.pictures && m[0].startsWith("!") ? c.pictures.inline(m[5], m[6] ?? "") : null;
       if (picture) { out.push(picture); continue; }
+      const place = placeOfLink(m[6]);
+      if (place && m[5]) {
+        out.push(c.onApp ? <button type="button" class="md-wiki" title={place.item ? `Open ${m[5]} in ${appWords(place.app)}` : `Open ${m[5]}`} onClick={() => c.onApp?.(place)}>{m[5]}</button> : <span>{m[5]}</span>);
+        continue;
+      }
       const url = safeUrl(m[6]);
-      const label = inline(m[5] || m[6]!, { ...c, onWikiLink: undefined, inLink: !!url });
+      const file = !url && c.onFile && !c.inLink && !m[0].startsWith("!") ? linkedFile(m[6]) : null;
+      const label = inline(m[5] || m[6], { ...c, onWikiLink: undefined, inLink: !!url || !!file });
+      if (file) { out.push(<button type="button" class="md-wiki md-file" title={`Open ${file} in Files`} onClick={(e) => { e.preventDefault(); c.onFile?.(file); }}><Icon name="file" size={12} />{label}</button>); continue; }
       // A link whose address is not http(s) or mailto is shown as its text, never as something to press.
       out.push(url ? <a href={url} target="_blank" rel="noopener noreferrer" onClick={follow(url, c)}>{label}</a> : <span>{label}</span>);
     } else if (m[7] !== undefined) out.push(<strong>{inline(m[7], c)}</strong>);
@@ -163,6 +181,10 @@ function inline(text: string, c: Ctx): ComponentChildren[] {
       if (tag.length < m[12].length) out.push(m[12].slice(tag.length));
     } else if (m[13] !== undefined) out.push(<strong>{inline(m[13], c)}</strong>);
     else if (m[14] !== undefined) out.push(<em>{inline(m[14], c)}</em>);
+    else if (m[15] !== undefined) {
+      const note = c.foot?.of.get(m[15]);
+      out.push(note ? <FootMark note={note} still={c.inLink === true} /> : m[0]);
+    }
   }
   if (at < text.length) out.push(marked(text.slice(at), c));
   return out;
@@ -196,8 +218,41 @@ const alignOf = (rule: string): "left" | "center" | "right" | undefined => {
   const r = rule.trim();
   return r.startsWith(":") && r.endsWith(":") ? "center" : r.endsWith(":") ? "right" : r.startsWith(":") ? "left" : undefined;
 };
-const isTableStart = (lines: Line[], i: number) => lines[i]!.text.includes("|") && lines[i + 1] !== undefined && lines[i + 1]!.text.includes("-") && TABLE_RULE.test(lines[i + 1]!.text) && cells(lines[i + 1]!.text).length === cells(lines[i]!.text).length;
-const startsBlock = (lines: Line[], i: number) => { const t = lines[i]!.text; return FENCE.test(t) || HEADING.test(t) || RULE.test(t) || QUOTE.test(t) || ITEM.test(t) || isTableStart(lines, i); };
+const isTableStart = (lines: Line[], i: number) => lines[i].text.includes("|") && lines[i + 1] !== undefined && lines[i + 1].text.includes("-") && TABLE_RULE.test(lines[i + 1].text) && cells(lines[i + 1].text).length === cells(lines[i].text).length;
+const startsBlock = (lines: Line[], i: number) => { const t = lines[i].text; return FENCE.test(t) || HEADING.test(t) || RULE.test(t) || QUOTE.test(t) || ITEM.test(t) || isTableStart(lines, i); };
+
+/** A press goes to the words at the end and back again; resting on it shows them. `still`: inside a link, whose press is the link's. */
+function FootMark({ note, still }: { note: Footnote; still: boolean }) {
+  const words = withoutMarks(note.text);
+  if (still) return <sup class="md-foot-mark" title={words}>{note.no}</sup>;
+  return (
+    <sup class="md-foot-mark">
+      <button type="button" title={words} aria-label={`Where this comes from: ${words}`} data-foot={note.name} onClick={(e) => { e.preventDefault(); goFoot(e.currentTarget, `[data-foot-line="${note.name}"]`); }}>{note.no}</button>
+    </sup>
+  );
+}
+const withoutMarks = (text: string) => text.replace(/!?\[([^\]\n]*)\]\([^)\s]*\)/g, "$1");
+/** The other end of a footnote in the same preview gets the keyboard, and with it comes into sight. */
+function goFoot(from: HTMLElement, to: string) { from.closest(".md")?.querySelector<HTMLElement>(to)?.focus(); }
+
+/** What the footnotes say, at the end of the note and in the order the text comes to them. */
+function FootNotes({ foot, c }: { foot: Footnotes; c: Ctx }) {
+  return (
+    <section class="md-foot" aria-label="Where this comes from">
+      <ol>
+        {foot.list.map((f) => (
+          <li key={f.name} data-block-line={f.line} data-foot-line={f.name} tabIndex={-1}>
+            <span class="md-marker" aria-hidden="true">{f.no}</span>
+            <span>{inline(f.text, { ...c, foot: null })} <button type="button" class="md-wiki" title="Back to the text" aria-label={`Back to ${f.no} in the text`} onClick={(e) => goFoot(e.currentTarget, `[data-foot="${f.name}"]`)}>Back</button></span>
+          </li>
+        ))}
+      </ol>
+    </section>
+  );
+}
+
+/** "rtl" for text that starts in Arabic, Hebrew or a script like them: `dir="auto"` passes over parts that say their own direction, as the cells of a table do. */
+const sideOf = (text: string): "rtl" | undefined => (/^[^\p{L}]*[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFC]/u.test(text) ? "rtl" : undefined);
 
 function blocks(lines: Line[], c: Ctx): ComponentChildren[] {
   const out: ComponentChildren[] = [], tables = new Map<string, number>();
@@ -214,10 +269,10 @@ function blocks(lines: Line[], c: Ctx): ComponentChildren[] {
       while (lines[i] && !lines[i]?.text.trim()) i++;
     }
     const first = lines[i];
-    if (first?.text.trim() && first.text.trim().length <= TITLE_MAX && !starts(i)) { out.push(<h1 data-block-line={first.n}>{inline(first.text.trim(), c)}</h1>); i++; }
+    if (first?.text.trim() && first.text.trim().length <= TITLE_MAX && !starts(i)) { out.push(<h1 dir="auto" data-block-line={first.n}>{inline(first.text.trim(), c)}</h1>); i++; }
   }
   while (i < lines.length) {
-    const { text } = lines[i]!;
+    const { text } = lines[i];
     if (!text.trim()) { i++; continue; }
 
     const fence = text.match(FENCE);
@@ -226,23 +281,23 @@ function blocks(lines: Line[], c: Ctx): ComponentChildren[] {
       const body: string[] = [];
       i++;
       while (i < lines.length) {
-        const close = lines[i]!.text.match(FENCE);
-        if (close && close[1]![0] === fence[1]![0] && close[1]!.length >= fence[1]!.length && !close[2]!.trim()) { i++; break; }
-        body.push(lines[i]!.text); i++;
+        const close = lines[i].text.match(FENCE);
+        if (close && close[1][0] === fence[1][0] && close[1].length >= fence[1].length && !close[2].trim()) { i++; break; }
+        body.push(lines[i].text); i++;
       }
-      const lang = fence[2]!.trim().split(/\s+/)[0];
+      const lang = fence[2].trim().split(/\s+/)[0];
       out.push(<pre class="md-code" data-lang={lang || undefined} data-block-line={at} tabIndex={0} aria-label={lang ? `Code, ${lang}` : "Code"}><code>{body.join("\n")}</code></pre>);
       continue;
     }
 
     const h = text.match(HEADING);
     if (h) {
-      const level = h[1]!.length;
+      const level = h[1].length;
       // The note line it came from, so a place kept at this heading (place.ts) can be scrolled back to in the preview.
-      const n = lines[i]!.n;
-      const fold = c.note ? c.folds?.at(n) : undefined, kids = inline(h[2]!, c);
+      const n = lines[i].n;
+      const fold = c.note ? c.folds?.at(n) : undefined, kids = inline(h[2], c);
       const H = `h${level}` as "h1";
-      out.push(<H data-line={n} data-block-line={n} aria-labelledby={fold && foldId(n)}>{fold && c.folds ? <FoldMark line={n} fold={fold} view={c.folds}>{kids}</FoldMark> : kids}</H>);
+      out.push(<H dir="auto" data-line={n} data-block-line={n} aria-labelledby={fold && foldId(n)}>{fold && c.folds ? <FoldMark line={n} fold={fold} view={c.folds}>{kids}</FoldMark> : kids}</H>);
       if (fold?.folded) while ((lines[i + 1]?.n ?? fold.end) < fold.end) i++;
       i++; continue;
     }
@@ -251,27 +306,28 @@ function blocks(lines: Line[], c: Ctx): ComponentChildren[] {
 
     if (QUOTE.test(text)) {
       const inner: Line[] = [];
-      const at = lines[i]?.n;
-      while (i < lines.length && QUOTE.test(lines[i]!.text)) { inner.push({ text: lines[i]!.text.match(QUOTE)![1]!, n: lines[i]!.n }); i++; }
+      const at = lines[i]?.n, piece = c.code && at !== undefined ? c.pieces?.get(at) : undefined;
+      if (piece && c.code) { out.push(<CodeCard block={piece} cards={c.code} />); while ((lines[i]?.n ?? Infinity) <= piece.to) i++; continue; }
+      while (i < lines.length && QUOTE.test(lines[i].text)) { inner.push({ text: lines[i].text.match(QUOTE)![1], n: lines[i].n }); i++; }
       // Tasks inside a quote are shown, but the line they came from starts with `>`, so they are not tickable here.
       const own = c.onSource && at !== undefined ? c.sources?.quotes.get(at) : undefined;
-      out.push(<blockquote class={own && "md-quote-from"} data-block-line={at}>{blocks(inner, { ...c, readOnly: true, note: false, table: undefined, lineEnd: undefined })}{own && c.onSource && <QuoteOpen {...own} onOpen={c.onSource} />}</blockquote>);
+      out.push(<blockquote dir={sideOf(inner[0]?.text ?? "")} class={own && "md-quote-from"} data-block-line={at}>{blocks(inner, { ...c, readOnly: true, note: false, table: undefined, lineEnd: undefined })}{own && c.onSource && <QuoteOpen {...own} onOpen={c.onSource} />}</blockquote>);
       continue;
     }
 
     if (isTableStart(lines, i)) {
       const names = cells(text), from = lines[i]?.n ?? 0;
-      const align = cells(lines[i + 1]!.text).map(alignOf);
+      const align = cells(lines[i + 1].text).map(alignOf);
       i += 2;
       const body: string[][] = [];
-      while (i < lines.length && lines[i]!.text.trim() && lines[i]!.text.includes("|")) { body.push(cells(lines[i]!.text)); i++; }
+      while (i < lines.length && lines[i].text.trim() && lines[i].text.includes("|")) { body.push(cells(lines[i].text)); i++; }
       const draw = (raw: string) => ({ raw, shown: inline(raw, c) });
       const head = names.map(draw), rows = body.map((r) => names.map((_, k) => draw(r[k] ?? "")));
       const plain = (
-        <div class="md-table" role="region" aria-label="Table" tabIndex={0} data-block-line={from}>
+        <div class="md-table" dir={sideOf(names.join(" "))} role="region" aria-label="Table" tabIndex={0} data-block-line={from}>
           <table>
-            <thead><tr>{head.map((h2, k) => <th scope="col" style={align[k] ? { textAlign: align[k] } : undefined}>{h2.shown}</th>)}</tr></thead>
-            <tbody>{rows.map((r) => <tr>{r.map((d, k) => <td style={align[k] ? { textAlign: align[k] } : undefined}>{d.shown}</td>)}</tr>)}</tbody>
+            <thead><tr>{head.map((h2, k) => <th scope="col" dir="auto" style={align[k] ? { textAlign: align[k] } : undefined}>{h2.shown}</th>)}</tr></thead>
+            <tbody>{rows.map((r) => <tr>{r.map((d, k) => <td dir="auto" style={align[k] ? { textAlign: align[k] } : undefined}>{d.shown}</td>)}</tr>)}</tbody>
           </table>
         </div>
       );
@@ -290,25 +346,25 @@ function blocks(lines: Line[], c: Ctx): ComponentChildren[] {
       // Numbers share one column as wide as the longest of the list, so the text after "9." and "10." starts at one edge.
       let digits = 1;
       for (let k = i; ; k++) { const mark = lines[k]?.text.match(ITEM)?.[2]; if (!mark) break; digits = Math.max(digits, mark.length - 1); }
-      while (i < lines.length && ITEM.test(lines[i]!.text)) {
-        const line = lines[i]!;
+      while (i < lines.length && ITEM.test(lines[i].text)) {
+        const line = lines[i];
         const m = line.text.match(ITEM)!;
-        const depth = Math.min(6, Math.floor(m[1]!.replace(/\t/g, "  ").length / 2));
+        const depth = Math.min(6, Math.floor(m[1].replace(/\t/g, "  ").length / 2));
         const task = line.text.match(TASK_LINE);
-        const style = depth ? { marginLeft: `${depth * 1.4}em` } : undefined;
+        const style = depth ? { marginInlineStart: `${depth * 1.4}em` } : undefined;
         if (task) {
           const done = task[2] !== " ";
-          const body = task[3]!.slice(1).trim();
+          const body = task[3].slice(1).trim();
           const kids = c.names ? inline(body, c).map((k) => (typeof k === "string" ? c.names?.(k) : k)) : inline(body, c);
           items.push(
-            <li class={`md-task${done ? " done" : ""}`} style={style} data-line={line.n} data-block-line={line.n}>
+            <li dir="auto" class={`md-task${done ? " done" : ""}`} style={style} data-line={line.n} data-block-line={line.n}>
               <Checkbox checked={done} disabled={c.readOnly || !c.onToggleTask} onChange={(v) => c.onToggleTask?.(line.n, v)} label={<span class="md-task-text">{body ? (done ? doneWords(kids) : kids) : <span class="md-faint">Empty task</span>}</span>} />
               {body && c.lineEnd?.(line.n)}
             </li>,
           );
         } else {
-          const ordered = DIGIT_RE.test(m[2]!);
-          items.push(<li style={style} data-block-line={line.n}><span class="md-marker" aria-hidden="true" style={ordered && digits > 1 ? { minWidth: `calc(${digits}ch + .35em)` } : undefined}>{ordered ? m[2]!.replace(")", ".") : "•"}</span><span>{inline(m[3]!, c)}</span></li>);
+          const ordered = DIGIT_RE.test(m[2]);
+          items.push(<li dir="auto" style={style} data-block-line={line.n}><span class="md-marker" aria-hidden="true" style={ordered && digits > 1 ? { minWidth: `calc(${digits}ch + .35em)` } : undefined}>{ordered ? m[2].replace(")", ".") : "•"}</span><span>{inline(m[3], c)}</span></li>);
         }
         i++;
       }
@@ -329,14 +385,14 @@ function blocks(lines: Line[], c: Ctx): ComponentChildren[] {
 
     const para: ComponentChildren[] = [];
     const at = lines[i]?.n;
-    while (i < lines.length && lines[i]!.text.trim() && (para.length === 0 || !starts(i))) {
+    while (i < lines.length && lines[i].text.trim() && (para.length === 0 || !starts(i))) {
       if (para.length) para.push(<br />);
       const cite = c.sources?.lines.get(lines[i]?.n ?? -1);
       if (cite && c.onSource) para.push(<SourceLine cite={cite} onOpen={c.onSource} words={(t) => marked(t, c)} />);
-      else para.push(...inline(lines[i]!.text.trim(), c));
+      else para.push(...inline(lines[i].text.trim(), c));
       i++;
     }
-    out.push(<p data-block-line={at}>{para}</p>);
+    out.push(<p dir="auto" data-block-line={at}>{para}</p>);
   }
   return out;
 }
@@ -355,6 +411,9 @@ export class Markdown extends Component<MarkdownProps> {
       next.lineEnd !== p.lineEnd ||
       next.onLink !== p.onLink ||
       next.onSource !== p.onSource ||
+      next.onApp !== p.onApp ||
+      next.onFile !== p.onFile ||
+      next.code !== p.code ||
       next.stain !== p.stain ||
       next.table !== p.table ||
       next.pictures !== p.pictures ||
@@ -366,7 +425,11 @@ export class Markdown extends Component<MarkdownProps> {
   }
   render({ text, ...c }: MarkdownProps) {
     const lines = text.split("\n").map((t, n) => ({ text: t.endsWith("\r") ? t.slice(0, -1) : t, n }));
-    const out = blocks(lines, c.onSource ? { ...c, sources: sourceMarks(citesOf(text)) } : c);
+    const pieces = c.code && new Map(codeBlocks(text).map((b) => [b.from, b]));
+    const foot = text.includes("[^") ? footnotesOf(lines.map((l) => l.text)) : null;
+    const ctx: Ctx = { ...c, pieces, ...(c.onSource ? { sources: sourceMarks(citesOf(text)) } : {}), foot };
+    const out = blocks(foot ? lines.filter((l) => !foot.lines.has(l.n)) : lines, ctx);
+    if (foot) out.push(<FootNotes foot={foot} c={ctx} />);
     return <div class="md">{out.length ? out : <p class="md-faint">Nothing to preview yet.</p>}</div>;
   }
 }

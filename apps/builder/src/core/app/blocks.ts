@@ -90,7 +90,7 @@ export const BLOCKS: Readonly<Record<string, string>> = {
     const m = /^([a-z]+)\s*(!?)\s*(?::\s*([\s\S]*?))?\s*(!?)$/i.exec(String(t.fields[name]).trim().replace(/^([a-z]+ *!?) +unique/i, "$1")) || [];
     const type = String(m[1]).toLowerCase(), more = m[3] || "", label = t.labels && t.labels[name] ? String(t.labels[name]) : words(name), had = from[name], pick = type === "choice" || type === "link";
     const need = Boolean(m[2] || m[4]) && !/^(choice|yesno|file)$/.test(type);
-    if (type === "file" && !(host && host.keepFile)) continue;
+    if (type === "worked" || (type === "file" && !(host && host.keepFile))) continue;
     fields.count = (fields.count || 0) + 1;
     const id = "mini-field-" + fields.count, f = { name, label, type, had, file: had || null };
     const kind = { number: "number", date: "date", datetime: "datetime-local", yesno: "checkbox", email: "email", url: "url", file: "file" }[type] || "text";
@@ -578,6 +578,7 @@ export const COMPOSED: Readonly<Record<string, string>> = {
     if (v === null || v === undefined || v === "") return "";
     if (k === "date") return say.date(v);
     if (k === "datetime") return new Date(v).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+    if (k === "worked" && typeof v === "number" && !plain) return v.toLocaleString(undefined, { maximumFractionDigits: 20 });
     if (k === "link") return say.name(after(f)[0], v);
     if (k === "list") return v.join(", ");
     if (k === "file") return plain ? v.name : file(v);
@@ -587,6 +588,7 @@ export const COMPOSED: Readonly<Record<string, string>> = {
     has, label, renamed, shown,
     words: (f) => kind(f) === "choice" ? after(f) : null,
     added: (r) => more.filter((f) => kind(f) !== "yesno").map((f) => shown(f, r, true)),
+    worked: (r) => more.filter((f) => kind(f) === "worked" && shown(f, r)).slice(0, 2).map((f) => label(f) + " " + shown(f, r)).join(" · "),
     addedChoices: more.filter((f) => kind(f) === "choice"),
     lines: (r, own, texts) => {
       const names = Object.keys(t.fields).filter((f) => has(f) && (own.includes(f) || (more.includes(f) && long(f) === Boolean(texts)))), one = (f) => [label(f), shown(f, r)];

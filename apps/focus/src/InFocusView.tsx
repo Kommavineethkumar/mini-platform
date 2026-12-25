@@ -97,13 +97,13 @@ export function InFocusView({ me, focus, notes, together, began, usual, lengths,
     if (!mine || !notes) return;
     back.current = mine;
     setDraft(undefined); setLost(""); setSaid("");
-    if (await notes.leave(to, mine.text, now)) { setSaid(`Your note for ${to.name} is left.`); return; }
+    if (await notes.leave(to, mine.text, now)) { setSaid(notes.offline ? `Your note for ${to.name} goes out when Mini can reach ${place} again.` : `Your note for ${to.name} is left.`); return; }
     if (written.current) setLost(`Your note for ${to.name} was not left: “${mine.text}”`);
     else setDraft({ ...mine, problem: "Your note was not left. Try again." });
   };
   const takeBack = async (n: { id: string; who: string }) => {
     setLost(""); setSaid("");
-    if (await notes?.remove([n.id])) setSaid(`Your note for ${n.who} is taken back.`);
+    if (await notes?.remove([n.id])) setSaid(notes?.offline ? `Your note for ${n.who} is taken back when Mini can reach ${place} again.` : `Your note for ${n.who} is taken back.`);
     else setLost(`Your note for ${n.who} could not be taken back. Try again.`);
   };
 

@@ -14,24 +14,24 @@ const env = { now: 5000, uid: (p: string) => `${p}_n` };
 describe("tab context menu: engines", () => {
   it("adds Reopen in … and Always open … in … when more than one engine is ready", () => {
     const s = open(emptyTabs(), "a");
-    const ids = tabActions(s.tabs[0]!, s, ctx()).map((a) => a.id);
+    const ids = tabActions(s.tabs[0], s, ctx()).map((a) => a.id);
     expect(ids).toContain("reopen:dev.mini.engine.chromium");
     expect(ids).toContain("site:dev.mini.engine.chromium");
     expect(ids.indexOf("reopen:dev.mini.engine.chromium")).toBeLessThan(ids.indexOf("close"));
-    expect(tabActions(s.tabs[0]!, s, ctx()).find((a) => a.id === "reopen:dev.mini.engine.chromium")!.label).toBe("Reopen in Chromium");
+    expect(tabActions(s.tabs[0], s, ctx()).find((a) => a.id === "reopen:dev.mini.engine.chromium")!.label).toBe("Reopen in Chromium");
   });
   it("in Chromium the first item is Reopen in Built-in", () => {
     const s = open(emptyTabs(), "a");
-    expect(tabActions(s.tabs[0]!, s, ctx("dev.mini.engine.chromium")).find((a) => a.id.startsWith("reopen:"))).toEqual({ id: "reopen:system", label: "Reopen in Built-in" });
+    expect(tabActions(s.tabs[0], s, ctx("dev.mini.engine.chromium")).find((a) => a.id.startsWith("reopen:"))).toEqual({ id: "reopen:system", label: "Reopen in Built-in" });
   });
   it("is unchanged without engines, and never for an agent's tab", () => {
     const s = open(open(emptyTabs(), "a"), "b", { agent: true, activate: false });
-    expect(tabActions(s.tabs[0]!, s).some((a) => /^(reopen|site):/.test(a.id))).toBe(false);
-    expect(tabActions(s.tabs[1]!, s, ctx()).some((a) => /^(reopen|site):/.test(a.id))).toBe(false);
+    expect(tabActions(s.tabs[0], s).some((a) => /^(reopen|site):/.test(a.id))).toBe(false);
+    expect(tabActions(s.tabs[1], s, ctx()).some((a) => /^(reopen|site):/.test(a.id))).toBe(false);
   });
   it("goes into the sidebar entry the shell draws its context menu from", () => {
     const s = open(emptyTabs(), "a");
-    const e = buildEntries(s, { now: 1, engines: ctx() })[0]!;
+    const e = buildEntries(s, { now: 1, engines: ctx() })[0];
     expect(e.actions!.some((a) => a.id === "reopen:dev.mini.engine.chromium")).toBe(true);
   });
 });

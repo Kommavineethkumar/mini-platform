@@ -503,7 +503,7 @@ fn upstream_failures_keep_their_shape_and_never_reveal_the_key() {
         assert!(r.text.contains("rejected its key"), "{}", r.text);
     }
     // a 403 that is about access to the model, not the key, is not blamed on the key
-    let denied = upstream(|_| Reply { status: 403, content_type: "application/json", body: json!({"type": "error", "error": {"type": "permission_error", "message": "Your organization does not have access to this model"}}).to_string(), extra: vec![], slow: false });
+    let denied = upstream(|_| Reply { status: 403, content_type: "application/json", body: json!({"type": "error", "error": {"type": "permission_error", "message": "Your organisation does not have access to this model"}}).to_string(), extra: vec![], slow: false });
     setup(&p, &c, json!([]), json!({"providers": [{"kind": "anthropic", "secret": ANTHROPIC_KEY, "baseUrl": denied.base}]}));
     for stream in [false, true] {
         let r = messages(&p, &c, &c.rahul, None, &claude_request(stream));

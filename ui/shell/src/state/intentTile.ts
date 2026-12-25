@@ -314,7 +314,7 @@ export function explain(p: Omit<PanesPlan, "because" | "lines">, kept: readonly 
   const bits: string[] = [];
   if (p.alt) lines.push(`You picked “${p.alt}”. The lines below say what still holds.`);
   p.cols.forEach((c, k) => {
-    const place = p.cols.length === 1 ? "the whole stage" : pct(p.weights[k]!, tot);
+    const place = p.cols.length === 1 ? "the whole stage" : pct(p.weights[k], tot);
     const reason = p.compare && p.cols.length > 1 ? "compared side by side at the same size" : p.even && p.cols.length > 1 ? "an even split, because you asked for one" : k === p.lead && p.cols.length > 1 ? ROLE_REASON[c.role] : c.role === "write" || c.role === "code" ? ROLE_REASON.named : ROLE_REASON[c.role];
     lines.push(`${c.label} · ${place}: you said “${c.word}”; ${reason}.`);
     if (p.cols.length === 1) bits.push(p.single ? `“just” leaves ${c.label} alone on stage` : `“${c.word}” puts ${c.label} on the whole stage`);
@@ -394,7 +394,7 @@ export function readIntent(i: TileInput): TileResult {
   cols = cols.slice(0, limit);
   const writeAt = cols.findIndex((c) => c.role === "write");
   const codeAt = cols.findIndex((c) => c.role === "code");
-  const lead = writeAt >= 0 ? writeAt : codeAt >= 0 ? codeAt : 0;
+  const lead = writeAt >= 0 ? writeAt : Math.max(codeAt, 0);
   const weights = cols.map((_, k) => (even || cols.length === 1 ? 1 : k === lead ? 2 : 1));
   const placed = new Set([...cols, ...(dock ? [dock] : [])].flatMap((p) => ("id" in p.ref ? [p.ref.id] : [])));
   const evenWord = all.find((w) => COMPARE_WORDS.has(w)) ?? all.find((w) => EVEN_WORDS.has(w)) ?? null;
@@ -418,8 +418,8 @@ export function alternatives(p: TilePlan, i: Pick<TileInput, "views" | "apps" | 
   const { because: _b, lines: _l, alt: _a, ...rest } = p;
   if (!p.even) out.push(make("Even split", { ...rest, even: true, evenWord: "even split", weights: p.cols.map(() => 1) }));
   const other = p.lead === 0 ? 1 : 0;
-  const order = [p.cols[other]!, ...p.cols.filter((_, k) => k !== other)];
-  out.push(make(`${p.cols[other]!.label} leads`, { ...rest, cols: order, lead: 0, even: false, compare: false, weights: order.map((_, k) => (k === 0 ? 2 : 1)) }));
+  const order = [p.cols[other], ...p.cols.filter((_, k) => k !== other)];
+  out.push(make(`${p.cols[other].label} leads`, { ...rest, cols: order, lead: 0, even: false, compare: false, weights: order.map((_, k) => (k === 0 ? 2 : 1)) }));
   return out;
 }
 
@@ -468,7 +468,7 @@ export function screenSig(l: ShellLayout, maxCols: Mode): string {
   const ws = slots.map((v) => v?.size ?? 1);
   const tot = ws.reduce((a, b) => a + b, 0) || 1;
   const d = dockOf(l);
-  return `${n}|${slots.map((v, k) => `${v ? `${v.appId}:${v.viewId}:${v.id}` : "-"}@${round3(ws[k]! / tot)}`).join(",")}|${d ? `${d.appId}:${d.id}` : ""}`;
+  return `${n}|${slots.map((v, k) => `${v ? `${v.appId}:${v.viewId}:${v.id}` : "-"}@${round3(ws[k] / tot)}`).join(",")}|${d ? `${d.appId}:${d.id}` : ""}`;
 }
 
 /** The views of a layout as the reader sees them. */

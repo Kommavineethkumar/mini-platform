@@ -113,9 +113,9 @@ describe("session helper", () => {
     expect(strip()!.classList.contains("thinking")).toBe(true);
     await act(async () => { await new Promise((r) => setTimeout(r, 700)); });
     const ops = (room.batch.mock.calls.at(-1) as unknown as [unknown])[0] as { op: string; id: string; value: { t: string; kind: string; groups: { cards: string[] }[] } }[];
-    expect(ops[0]!.id.startsWith("hn:")).toBe(true);
-    expect(ops[0]!.value).toMatchObject({ t: "helpnote", kind: "groups", why: "asked", by });
-    expect(ops[0]!.value.groups[0]!.cards.sort()).toEqual(["a", "b"]);
+    expect(ops[0].id.startsWith("hn:")).toBe(true);
+    expect(ops[0].value).toMatchObject({ t: "helpnote", kind: "groups", why: "asked", by });
+    expect(ops[0].value.groups[0].cards.sort()).toEqual(["a", "b"]);
   });
 
   it("shows the newest note, and its themes light their cards", async () => {
@@ -183,6 +183,28 @@ describe("session helper", () => {
     expect(list.textContent).toContain("Two cards so far.");
     expect(toggle.getAttribute("aria-expanded")).toBe("true");
     expect(strip()!.dataset.under).toBeUndefined();
+  });
+
+  it("reads a new note out, never one that was there, and keeps the keyboard on its line", async () => {
+    const note = (id: string, text: string, at: number): Row => ({ id, value: { t: "helpnote", kind: "other", why: "asked", text, asks: ["Who pays for it?"], by: ben, at } });
+    const list = [...alike(1), helperRow(), note("hn:a", "Two cards so far.", Date.now() - 60_000)];
+    const room = await open({ labsHelper: true }, list);
+    const heard = () => strip()!.querySelector('.helper-heard[role="status"]')!.textContent;
+    expect(heard()).toBe("");
+    await act(async () => { list.push(note("hn:b", "It may cost more.", Date.now())); room.entries = () => [...list]; room.change(); await Promise.resolve(); });
+    expect(heard()).toBe("Helper: It may cost more. Who pays for it?");
+
+    const ask = [...strip()!.querySelectorAll("button")].find((b) => b.textContent === "Ask")!;
+    const away = strip()!.querySelector<HTMLButtonElement>('[aria-label="Put this note away"]')!;
+    away.focus();
+    await press(away);
+    expect(document.activeElement).toBe(ask);
+
+    await press(ask);
+    await press(items().find((i) => i.textContent === "Give us a prompt"));
+    (document.activeElement as HTMLElement).blur(); // a browser takes the keyboard from a button that turns off
+    await act(async () => { await new Promise((r) => setTimeout(r, 700)); });
+    expect(document.activeElement).toBe(ask);
   });
 
   it("says what came of a prompt, live", async () => {

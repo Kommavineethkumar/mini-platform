@@ -6,6 +6,7 @@
 .ed .g-filter input { flex: 1; min-width: 0; padding: 0; border: 0; background: transparent; color: var(--ink); font: inherit; font-size: var(--fs-sm); outline: none; }
 .ed .g-filter input::placeholder { color: var(--muted); }
 .ed .g-filter:focus-within { outline: 2px solid var(--focus-ring); }
+@media (forced-colors: active) { .ed .g-filter { border: 1px solid CanvasText; } }
 /* A narrow window: what the view is goes on a line of its own under the field, as in Diff; it was drawn over the first rows. */
 @media (max-width: 560px) { .ed .g-bar { gap: var(--sp-1) var(--sp-2); } .ed .g-bar .grow { display: none; } .ed .g-bar .g-filter { flex: 1 1 120px; } .ed .g-bar .what { padding-bottom: var(--sp-05); } }
 .ed .g-bar .btn { flex: none; }

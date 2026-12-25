@@ -2,7 +2,7 @@
 // a whole app's at once: the Browser's alone are about 13,700 tokens, sent again with every step that follows. `find_tools`
 // takes a few words about what is to be done and loads only the handful of tools that fit them. It looks at names, titles,
 // descriptions and argument names with the word index memory search uses (./memory/text.ts), on this device: no model call.
-import { stem } from "./memory/text";
+import { stem, wordsIn } from "./memory/text";
 import { actionNamespace, isConnectAction, type ToolMap } from "./tools";
 import type { ActionInfo } from "./types";
 
@@ -12,7 +12,10 @@ export const FIND_TOOLS_MAX = 12;
 /** Actions that feed a widget, the launcher or another app's list. An app's own action does the same for a model, and says more. */
 const PLUMBING = /\.(?:widget|launcher|kept)\./;
 /** An action that says it answers one app or the person, and refuses an agent: offered, it would take the place of the one that answers. */
-const NOT_FOR_AGENTS = /\brefused to every other app\b|(?<!\boutside )\b(?:agents|assistants)(?: and (?:other apps|outside assistants))? are refused\b|\bevery assistant is refused\b|\banswer(?:s|ed) only (?:to )?(?:the|that|those|you|board|schedule|notes)\b|\bonly [\w ]+ itself can run it\b/i;
+const NOT_FOR_AGENTS = /\brefused to every other app\b|(?<!\boutside )\b(?:agents|assistants)(?: and (?:other apps|outside assistants))? are refused\b|\bevery assistant is refused\b|\banswer(?:s|ed) only (?:to )?(?:the|that|those|you|board|schedule|notes)\b|\bonly [\w ]+ itself can run it\b|^For the [\w ]+ only, when the person\b/i;
+/** Takes back one earlier change and needs what that change answered: beside the action that makes the change it is only in the way. */
+const TAKES_BACK = /\.(?:undo|restore)\./;
+const WANTS_BACK = /\b(?:undo|undone|revert|restore|recover|back)\b/i;
 /** How much a match in each part of an action counts, with the description at 1. */
 const WEIGHT = { name: 3, title: 3, app: 2.5, text: 1, input: 0.6 } as const;
 type Part = keyof typeof WEIGHT;
@@ -27,7 +30,7 @@ const KEEP_ABOVE = 0.3;
 /** Memory search leaves out "note" and "remember" as words that say nothing; here they name an app and an action. */
 const NOTHING = new Set("a an the and or but if so to of in on at by for with from into my me i it its this that is are be do does did what which when where why how can could should please".split(" "));
 const words = (text: string): string[] =>
-  text.toLowerCase().normalize("NFKC").replace(/['’]s\b/g, "").split(/[^\p{L}\p{N}]+/u).filter((w) => w.length > 1 && !NOTHING.has(w)).map(stem);
+  wordsIn(text.toLowerCase().normalize("NFKC").replace(/['’]s\b/g, "")).filter((w) => w.length > 1 && !NOTHING.has(w)).map(stem);
 
 /** Words people and actions use for the same thing. Everyday ones only, so nothing is made to match by force. */
 const SAME: readonly (readonly string[])[] = [
@@ -93,6 +96,9 @@ function docOf(a: ActionInfo): Doc {
 
 /** The actions of `offered` that fit `query`, best first (BM25 over the parts of an action, each with its own weight). */
 export function findTools(offered: readonly ActionInfo[], query: string, limit = FIND_TOOLS_LIMIT): ActionInfo[] {
+  // Asked for by its very name: that one, and nothing beside it.
+  const named = query.trim(), exact = offered.find((a) => a.id === named || a.id.replaceAll(".", "__") === named);
+  if (exact) return [exact];
   const asked = [...new Set(words(query))];
   if (!asked.length || !offered.length) return [];
   const docs = offered.map(docOf);
@@ -113,6 +119,7 @@ export function findTools(offered: readonly ActionInfo[], query: string, limit =
     return tf / (1.5 + tf);
   };
   const wanted = new Set(asked.flatMap((w) => [w, ...(GROUP.get(w) ?? [])]));
+  const wantsBack = WANTS_BACK.test(query);
   const wantsPlumbing = /\b(?:widget|launcher)s?\b/i.test(query);
   const ranked = docs.map((d) => {
     let score = 0;
@@ -128,7 +135,7 @@ export function findTools(offered: readonly ActionInfo[], query: string, limit =
     const name = [...d.counts.name.keys()];
     score *= 0.5 + (0.5 * hit) / asked.length;
     score *= 0.5 + (0.5 * name.filter((w) => wanted.has(w)).length) / Math.max(1, name.length);
-    return { a: d.a, score: (PLUMBING.test(d.a.id) ? !wantsPlumbing : NOT_FOR_AGENTS.test(d.a.description ?? "")) ? score * PLUMBING_SHARE : score };
+    return { a: d.a, score: (PLUMBING.test(d.a.id) ? !wantsPlumbing : (TAKES_BACK.test(d.a.id) && !wantsBack) || NOT_FOR_AGENTS.test(d.a.description ?? "")) ? score * PLUMBING_SHARE : score };
   }).filter((r) => r.score > 0).sort((x, y) => y.score - x.score || x.a.id.localeCompare(y.a.id));
   const best = ranked[0]?.score ?? 0;
   const most = Math.max(1, Math.min(FIND_TOOLS_MAX, Math.floor(limit)));
@@ -151,7 +158,7 @@ export function findAll(offered: readonly ActionInfo[], queries: readonly string
   if (queries.length < 2) return findTools(offered, queries[0] ?? "", limit);
   const lists = queries.map((q) => findTools(offered, q, limit ?? EACH_OF_SEVERAL));
   const found = new Set<ActionInfo>();
-  for (let i = 0; i < Math.max(...lists.map((l) => l.length)); i++) for (const l of lists) if (l[i] && found.size < FIND_TOOLS_MAX) found.add(l[i]!);
+  for (let i = 0; i < Math.max(...lists.map((l) => l.length)); i++) for (const l of lists) if (l[i] && found.size < FIND_TOOLS_MAX) found.add(l[i]);
   return [...found];
 }
 

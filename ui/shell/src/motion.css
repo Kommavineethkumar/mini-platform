@@ -25,6 +25,22 @@
 .lock-screen { --exit-dur: var(--dur-slow); --exit-ease: var(--ease-in-out); }
 /* In a narrow window the Look panel is a bottom sheet: it leaves downwards. */
 @media (max-width: 720px) { .qs { --exit-y: calc(var(--motion-shift) * 2); --exit-scale: 1; } }
+/* Cards that point at something or answer it, and the panel of a part being edited: they came in with a small rise, and go back
+   down it (or up it, where they hang under what they are about). The tour's card and the prompts at the window's foot sink. */
+.first-hint { --exit: on; --exit-y: var(--first-hint-rise, 4px); }
+.flk, .ls { --exit: on; --exit-y: -2px; }
+.ls[data-side="above"] { --exit-y: 2px; }
+.rh-wrap, .cs-wrap, .ink-prompt, .welcome-tour { --exit: on; --exit-y: var(--motion-shift); }
+.pt-panel, .lp-actions, .desktab, .molt-note, .kw, .tide-tray, .magnet-banner, .dt-preview { --exit: on; }
+/* The layout editor's bar goes back down, and its questions, with every dialog the shell draws itself, fade with their backdrop. */
+.ed-toolbar { --exit: on; --exit-y: calc(var(--motion-shift) * 2); }
+.ed-insp.floating { --exit: on; --exit-x: calc(var(--motion-shift) * 2); }
+.ed-modal, .sl-modal { --exit: on; }
+/* What covers the window gives it back with a fade: the desk from above, the Hyper map, a screenshot, a phone's Rooms and its fan, away. */
+.zd, .hyper-map, .lightbox, .ph-home, .pf-scrim, .pf-box, .tr-scrim, .gl-away { --exit: on; }
+.pf-box { --exit-y: calc(var(--motion-shift) * 2); }
+/* The tablet's Rooms sheet leaves by the bottom edge it rose from. */
+.tr-sheet { --exit: on; --exit-y: calc(var(--motion-shift) * 4); }
 /* The sidebar's floating sheet goes back to the edge it came from: the left, or the bottom where a pack puts it there
    (sidebar.css, data-pack-narrow="sheet"). The docked sidebar is in flow and takes no part. */
 .sidebar.sheet { --exit: on; --exit-x: calc(var(--motion-shift) * -2); }

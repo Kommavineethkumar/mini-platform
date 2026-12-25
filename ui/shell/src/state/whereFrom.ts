@@ -2,7 +2,7 @@
 // can answer for these words (`whereFrom`, CONTRACT § 5 "Selection report"), as the Agent does for an answer that read pages or
 // PDFs. The press sends that one pane the command `selection.where`, with nothing in it: the app has the selection, looks in
 // what it kept, and shows the passages itself. The shell sees neither the passages nor the sources.
-import { SELECTION_WHERE } from "@mini/sdk";
+import { SELECTION_WHERE } from "@mini/sdk/selection";
 import { callFrame, frameById } from "../frame/bridge";
 import type { FrameCommandReply } from "./bridgeMsg";
 import { closeLasso, lassoSelection } from "./lasso";

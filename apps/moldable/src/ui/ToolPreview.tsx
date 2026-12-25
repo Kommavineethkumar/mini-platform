@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "preact/hooks";
 import { Select } from "@mini/kit";
 import type { Session, Tool } from "../core/session";
-import { errorText } from "../core/lang/errors";
+import { errorText } from "@mini/moldscript";
 import type { ViewSpec } from "../core/views";
 import type { SurfaceProps } from "../services";
 import { TryOut } from "../core/together";

@@ -41,13 +41,17 @@ const LOOKING_FOR: Record<string, string> = {
   "files.trash.v1": "put a file in the trash", "files.write.v1": "write text to a file", "files.search.v1": "search files",
   "files.folder.read.v1": "read all the documents in a folder",
   "schedule.events.list.v1": "what is on my calendar", "schedule.event.create.v1": "add an event to my calendar",
+  "schedule.day.plan.v1": "plan my day around my meetings", "schedule.day.save.v1": "save my day plan", "focus.session.start.v1": "start a focus session",
   "schedule.meeting.brief.v1": "prepare me for a meeting", "schedule.meeting.steps.v1": "next steps from my meeting notes",
   "spending.add.v1": "write down money I spent", "spending.update.v1": "correct an amount I wrote down", "spending.search.v1": "find what I spent on something", "spending.month.v1": "what I spent this month", "spending.overview.v1": "what is left of my money this month after the bills",
   "bills.upcoming.v1": "bills that are due soon", "bills.paid.v1": "mark a bill as paid",
   "agent.receipt.review.v1": "sort a receipt into spending, belongings and bills",
   "teamboard.tasks.list.v1": "list the tasks on the board", "teamboard.task.create.v1": "add a task to the board", "teamboard.task.update.v1": "change a task on the board",
+  "agent.report.write.v1": "write a report with figures from several apps", "agent.report.refresh.v1": "update the figures of a report",
   "cookbook.week.fill.v1": "plan dinners for the week", "cookbook.shopping.list.v1": "what is on the shopping list", "cookbook.avoid.change.v1": "keep a food to leave out",
   "platform.reminder.set.v1": "set a reminder", "browser.navigate.v1": "open a web page", "browser.read.v1": "read the text of a web page",
+  "browser.watch.plan.v1": "plan a page watch", "browser.watch.create.v1": "tell me when a web page changes", "browser.watch.list.v1": "what my page watches found", "browser.watch.remove.v1": "stop watching a page",
+  "browser.watch.edit.v1": "change a page watch", "browser.watch.pause.v1": "pause a page watch",
 };
 
 const wordsFor = (action: string) => LOOKING_FOR[action] ?? installedActions().find((a) => a.id === action)?.title ?? action.replaceAll(".", " ");
@@ -60,18 +64,24 @@ export interface Call { action: string; input: Record<string, unknown> }
 export class Moves {
   constructor(private lastId: () => string[]) {}
 
-  /** Call apps' actions side by side, loading the ones that are not offered yet. */
-  *all(calls: Call[]): Step<Shown[]> {
-    const names = calls.map((c) => sanitizeToolName(c.action));
+  /** Look up the actions that are not offered yet, all at once. */
+  *ready(actions: string[]): Step<Seen> {
     let seen: Seen = yield { tools: [] };
-    const missing = () => [...new Set(calls.map((c) => c.action))].filter((action) => !seen.offers(sanitizeToolName(action)));
+    const missing = () => [...new Set(actions)].filter((action) => !seen.offers(sanitizeToolName(action)));
     // Several things looked for at once, as the tool asks for; one that was not found is looked for alone.
     if (missing().length > 1 && seen.offers("find_tools")) seen = yield { tools: [{ name: "find_tools", input: { queries: missing().map((action) => wordsFor(action)) } }] };
     for (const action of missing()) {
       seen = yield* this.load(action, seen);
       if (!seen.offers(sanitizeToolName(action))) throw new Stuck(`${action} was not offered after looking for it`);
     }
-    seen = yield { tools: calls.map((c, i): ReplyTool => ({ name: names[i], input: c.input })) };
+    return seen;
+  }
+
+  /** Call apps' actions side by side, loading the ones that are not offered yet. */
+  *all(calls: Call[]): Step<Shown[]> {
+    const names = calls.map((c) => sanitizeToolName(c.action));
+    yield* this.ready(calls.map((c) => c.action));
+    const seen: Seen = yield { tools: calls.map((c, i): ReplyTool => ({ name: names[i], input: c.input })) };
     return this.lastId().map((id) => seen.result(id));
   }
 
@@ -90,6 +100,20 @@ export class Moves {
 
   *use(action: string, input: Record<string, unknown> = {}): Step<Shown> {
     return (yield* this.all([{ action, input }]))[0];
+  }
+
+  /** Many calls written as one script (`run_script`), with the actions it needs loaded first. */
+  *script(title: string, script: string, needs: string[]): Step<Shown> {
+    yield* this.ready(needs);
+    return (yield* this.raw({ name: "run_script", input: { title, script } }))[0];
+  }
+
+  /** Changes in one list, made all together or not at all; the ones that are not offered yet are loaded first. */
+  *together(title: string, calls: Call[]): Step<Shown> {
+    let seen: Seen = yield { tools: [] };
+    for (const c of calls) if (!seen.offers(sanitizeToolName(c.action))) seen = yield* this.load(c.action, seen);
+    if (!seen.offers("change_together")) throw new Stuck("there is no way to make changes together");
+    return (yield* this.raw({ name: "change_together", input: { title, changes: calls.map((c) => ({ tool: sanitizeToolName(c.action), input: c.input })) } }))[0];
   }
 
   /** A call as it is, even to a tool that was never offered: for the players that get things wrong. */

@@ -4,6 +4,7 @@
 import { act } from "preact/test-utils";
 import { render } from "preact";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { moment } from "./freshAsks";
 import type { BoardData, Task } from "../src/core";
 import { boardApi, type PortalClient } from "../src/portal";
 
@@ -58,7 +59,7 @@ it("asks nothing for a task that is no decision, or without a Notes that can say
   await show({ labels: ["money"] });
   expect(line()).toBeNull();
   act(() => render(null, root));
-  apps.here = [];
+  apps.here = []; moment();
   await show();
   expect(line()).toBeNull();
   expect(apps.calls).toEqual([]);

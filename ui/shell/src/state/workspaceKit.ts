@@ -262,15 +262,16 @@ export interface KitDiff {
   summary: string[];
 }
 
-/** A short description of a kit's arrangement: columns of views, a dock, a sidebar panel. */
-export function describeKitLayout(l: KitLayout): string {
-  const cols = Array.from({ length: l.mode }, (_, c) => l.panes.filter((p) => p.col === c).map((p) => `${p.appId}/${p.viewId}`).join("+") || "empty");
+/** A short description of a kit's arrangement: columns of views, a dock, a sidebar panel. `name` says a view as a person knows it. */
+export function describeKitLayout(l: KitLayout, name: (appId: string, viewId?: string) => string = (a, v) => `${a}/${v}`): string {
+  const cols = Array.from({ length: l.mode }, (_, c) => l.panes.filter((p) => p.col === c).map((p) => name(p.appId, p.viewId)).join(" + ") || "empty");
   const pct = (() => { const sum = l.weights.reduce((a, b) => a + b, 0) || 1; return l.weights.map((w) => Math.round((w / sum) * 100)).join("/"); })();
-  return `${cols.join(" | ")} (${l.mode === 1 ? "single" : pct})${l.dock ? ` + dock ${l.dock.appId ? `${l.dock.appId}/${l.dock.viewId}` : ""}`.trimEnd() : ""}${l.sidePanel ? ` + side ${l.sidePanel.appId}/${l.sidePanel.viewId}` : ""}`;
+  return `${cols.join(" | ")} (${l.mode === 1 ? "single" : pct})${l.dock ? ` + dock ${l.dock.appId ? name(l.dock.appId, l.dock.viewId) : ""}`.trimEnd() : ""}${l.sidePanel ? ` + side ${name(l.sidePanel.appId, l.sidePanel.viewId)}` : ""}`;
 }
 
 /** What changes going from `from` (the version the workspace was made from; null when unknown) to `to`. */
-export function diffKits(from: KitBody | null, to: KitBody): KitDiff {
+export function diffKits(from: KitBody | null, to: KitBody, name?: (appId: string, viewId?: string) => string): KitDiff {
+  const say = (list: string[]) => list.map((id) => (name ? name(id) : id)).join(", ");
   const a = from ?? { format: 1 as const, apps: [], layout: { mode: 1 as Mode, weights: [1], dock: null, panes: [], sidePanel: null }, links: [] };
   const ids = (k: KitBody) => k.apps.map((x) => x.appId);
   const req = (k: KitBody) => new Set(k.apps.filter((x) => x.required === true).map((x) => x.appId));
@@ -281,8 +282,8 @@ export function diffKits(from: KitBody | null, to: KitBody): KitDiff {
   const both = ids(to).filter((id) => ids(a).includes(id));
   const nowRequired = both.filter((id) => rb.has(id) && !ra.has(id));
   const nowOptional = both.filter((id) => !rb.has(id) && ra.has(id));
-  const la = describeKitLayout(a.layout);
-  const lb = describeKitLayout(to.layout);
+  const la = describeKitLayout(a.layout, name);
+  const lb = describeKitLayout(to.layout, name);
   const layoutChanged = JSON.stringify(a.layout) !== JSON.stringify(to.layout);
   const urls = (k: KitBody) => (k.links ?? []).map((l) => l.url);
   const linkAdded = (to.links ?? []).filter((l) => !urls(a).includes(l.url));
@@ -296,10 +297,10 @@ export function diffKits(from: KitBody | null, to: KitBody): KitDiff {
 
   const summary: string[] = [];
   if (host) summary.push(mb ? `Needs Mini ${mb} or newer${ma ? ` (was ${ma})` : ""}.` : "No longer needs a minimum Mini version.");
-  if (added.length) summary.push(`Adds ${added.join(", ")}.`);
-  if (removed.length) summary.push(`Drops ${removed.join(", ")}.`);
-  if (nowRequired.length) summary.push(`${nowRequired.join(", ")} now required.`);
-  if (nowOptional.length) summary.push(`${nowOptional.join(", ")} now optional.`);
+  if (added.length) summary.push(`Adds ${say(added)}.`);
+  if (removed.length) summary.push(`Drops ${say(removed)}.`);
+  if (nowRequired.length) summary.push(`${say(nowRequired)} now required.`);
+  if (nowOptional.length) summary.push(`${say(nowOptional)} now optional.`);
   if (layoutChanged) summary.push(`Layout changes from ${la} to ${lb}.`);
   for (const l of linkAdded) summary.push(`Adds the link “${l.title}”.`);
   for (const l of linkRemoved) summary.push(`Drops the link “${l.title}”.`);

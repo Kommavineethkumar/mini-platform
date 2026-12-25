@@ -184,4 +184,15 @@ describe("Popover with a role", () => {
     expect(document.querySelector('[role="menu"]')).not.toBeNull();
     expect(document.querySelector('[role="listbox"]')).toBeNull();
   });
+
+  it("opens no narrower than its rows were said to need", () => {
+    const width = (menuWidth?: number) => {
+      act(() => { render(<Listbox ariaLabel="Hand to" value="" options={OPTIONS} onChange={() => {}} width={150} menuWidth={menuWidth} />, root); });
+      click(field());
+      const w = list()?.style.width;
+      act(() => { render(null, root); });
+      return w;
+    };
+    expect([width(), width(380), width(100)]).toEqual(["220px", "380px", "220px"]);
+  });
 });

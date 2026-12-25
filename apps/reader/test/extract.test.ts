@@ -12,7 +12,7 @@ describe("font names without drawing", () => {
   it("reads the bold table header of the structured fixture as bold", async () => {
     const { doc, model } = await fixtureModel("structured-fixture.pdf");
     const table = model!.blocks.find((b) => b.type === "table");
-    expect(table?.type === "table" && table.rows[0]!.every((c) => c.header)).toBe(true);
+    expect(table?.type === "table" && table.rows[0].every((c) => c.header)).toBe(true);
     const fresh = await openFixture("structured-fixture.pdf");
     const items = (await extractPage(fresh, 1, null)).items;
     for (const word of ["Feature", "Status"]) {
@@ -55,16 +55,16 @@ describe("a font that never resolves", () => {
     const { doc, opList } = fakeDoc();
     const first = extractPage(doc, 1, null);
     await vi.advanceTimersByTimeAsync(FONT_WAIT_MS + 1);
-    expect((await first).items[0]!.fontName).toBe("Sans");
-    expect((await extractPage(doc, 2, null)).items[0]!.fontName).toBe("Sans"); // no second wait: it is remembered
+    expect((await first).items[0].fontName).toBe("Sans");
+    expect((await extractPage(doc, 2, null)).items[0].fontName).toBe("Sans"); // no second wait: it is remembered
     expect(opList).toHaveBeenCalledTimes(1);
     expect(fakeDoc().opList).not.toHaveBeenCalled(); // memory is per document
   });
 
   it("treats a failed operator list as missing fonts, not as a failed page", async () => {
     const { doc, opList } = fakeDoc({ opList: async () => { throw new Error("worker gone"); } });
-    expect((await extractPage(doc, 1, null)).items[0]!.fontName).toBe("Sans");
-    expect((await extractPage(doc, 2, null)).items[0]!.fontName).toBe("Sans");
+    expect((await extractPage(doc, 1, null)).items[0].fontName).toBe("Sans");
+    expect((await extractPage(doc, 2, null)).items[0].fontName).toBe("Sans");
     expect(opList).toHaveBeenCalledTimes(2); // a failed load is not remembered: the next page tries again
   });
 

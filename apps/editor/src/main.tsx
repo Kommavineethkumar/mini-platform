@@ -1,4 +1,4 @@
-import { watchProjectHere } from "@mini/kit";
+import { watchProjectDesk, watchProjectHere } from "@mini/kit";
 import { render } from "preact";
 import { mini } from "@mini/sdk";
 import { App } from "./App";
@@ -24,6 +24,8 @@ watchStain(mini);
 watchKinMoves(mini);
 // Projects (labs): the project the person is in, for its files first on the welcome screen (@mini/kit projectHere.ts).
 watchProjectHere(mini);
+// Projects (labs): which project the person is in, so its open files are kept together (@mini/kit projectDesk.ts).
+watchProjectDesk(mini);
 mini.ready().then(
   () => { render(<App />, root); watchSeams(); watchPointParts(); provideSaved(); },
   (e) => { const p = document.createElement("p"); p.className = "boot-error"; p.textContent = (e as Error).message; root.append(p); },

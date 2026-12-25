@@ -3,9 +3,11 @@
 // words are in theyFinishedLogic.ts; it reads the discussions' index, so nothing is fetched. Like what is handed to the person
 // (state/handed.ts, whose answers it shares), it waits for a calm screen and never reaches the menu bar; the phone lists it by itself (state/phoneTeam.ts).
 import { computed, effect, untracked } from "@preact/signals";
+import type { CollabScope } from "@mini/types";
 import { announce } from "./announce";
 import { answered, calm, handedPlace, keepAnswer, openWithDiscussion, reading } from "./handed";
 import { activityState, receiveActivity, shellActivities } from "./islandActivities";
+import { cameIn, cameSeen, forgetHanded } from "./awayHanded";
 import { activeTeamScope, indexOf } from "./itemDiscussions";
 import { appById } from "./store";
 import { DONE_ID, DONE_KEY, DONE_OWNER, OK, doneRef, finishedActivity, finishedNow, finishedSays, type Finished } from "./theyFinishedLogic";
@@ -15,6 +17,16 @@ const clear = (): void => { if (activityState.peek().items[DONE_KEY]) receiveAct
 export function seen(f: Finished): void {
   const scope = activeTeamScope.peek();
   if (scope) keepAnswer(doneRef(handedPlace(scope), f.entry), f.at);
+}
+/** "While you were away…" was read in "What changed": what it said is finished is no news in the island either. */
+export function awayRead(scope: CollabScope): void {
+  untracked(() => {
+    if (activeTeamScope.peek()?.key === scope.key) {
+      const told = cameIn(scope).filter((c) => c.kind === "finished");
+      for (const f of finishedForMe.peek()) if (told.some((c) => c.gone.app === f.entry.app && c.gone.key === f.entry.key)) seen(f);
+    }
+    cameSeen(scope);
+  });
 }
 /** What is still news in the workspace on screen, wherever it may be shown. */
 export const finishedForMe = computed<readonly Finished[]>(() => {
@@ -32,6 +44,9 @@ export function wireTheyFinished(): void {
     const f = shown;
     if (!f) return;
     seen(f);
+    // And the other way round: answered here, "While you were away…" does not say it again.
+    const scope = activeTeamScope.peek();
+    if (scope) forgetHanded({ scope, appId: f.entry.app, key: f.entry.key });
     if (op !== "dismiss" && action !== OK) openWithDiscussion(f.entry);
   });
   stops = [

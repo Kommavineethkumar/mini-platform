@@ -8,6 +8,7 @@ import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { csvOf } from "./answerFile";
 import type { Place } from "./api";
 import type { OpenFile, SheetView } from "./desk";
+import { FindFile } from "./FindFile";
 import { fileNameOf } from "./made";
 import { bestSheet, type Choice, likeScore, openOther, type Other, pairScore } from "./others";
 import { type Compared, compareTables, CompareSentence, differenceRows, Differences, FewCells, foundWords, matchNotes, matchRows, MatchSentence, namesFor, type Older, type Pair, sharedColumns, type Steps, suggestKey, suggestPairs, unmatched } from "./parts";
@@ -58,12 +59,15 @@ function Chooser({ kind, title, sub, place, file, taken, problem, opening, onCho
   // Two lists to compare are most often called alike: "Prices June" and "Prices July".
   const files = [...lately.map((r) => ({ path: r.path, unsaved: r.unsaved })), ...rest.map((f) => ({ path: f.path, unsaved: undefined }))].sort((a, b) => (kind === "compare" ? common(b) - common(a) : 0));
   const shown = all || words.trim() ? files : files.slice(0, FIRST), waiting = recent === null || (look.state === "looking" && !look.files.length), none = !open.length && !sheets.length && !files.length;
-  const box = useStart(!none, ".files-open");
+  // With a box to find one, typing is the quickest way: the keyboard starts there, and Down goes on to the files.
+  const start = ".start-find .inp, .files-open", box = useStart(!none, start), many = files.length + open.length > FIRST || !!words;
+  // The files of the workspace come a moment after the ones opened lately, and the box with them: from the first row, where nobody has moved yet, the keyboard goes up to it.
+  useEffect(() => { if (many && document.activeElement && document.activeElement === box.current?.querySelector(".files-open")) box.current?.querySelector<HTMLElement>(".start-find .inp")?.focus({ preventScroll: true }); }, [many]);
   const computer = <><input ref={input} type="file" accept=".csv,.tsv,.xlsx" class="sr-only" tabIndex={-1} aria-hidden="true" onChange={(e) => { const i = e.currentTarget, f = i.files?.[0]; i.value = ""; if (f) onChoose({ is: "computer", file: f }); }} /><Button onClick={() => input.current?.click()}>From this computer</Button></>;
   const body = () => opening ? <div class="bring bring-wait" role="status">{slow && <><Spinner size={18} label="" /><p>Opening the other table…</p>{opening.done > 0 && opening.done < 1 && <ProgressLine value={opening.done} color="var(--accent)" label="Opening the other table" style={{ width: 200 }} />}<Button onClick={onStop}>Stop</Button></>}</div> : (
     <div class="bring bring-choose" ref={box}>
       {problem && <p class="paste-error" role="alert">{problem}</p>}
-      {(files.length + open.length > FIRST || words) && <div class="start-find"><Icon name="search" size={14} /><input class="inp" type="text" value={words} placeholder="Find a file" aria-label="Find a file" spellcheck={false} onInput={(e) => setWords(e.currentTarget.value)} /></div>}
+      {many && <FindFile words={words} onWords={setWords} list=".bring" />}
       {sheets.length > 0 && <section aria-label="In this workbook"><h3>In this workbook</h3><ul class="files">{sheets.map((s) => <Pick key={s.index} name={s.name} note="Sheet" onPick={() => onChoose({ is: "sheet", index: s.index })} />)}</ul></section>}
       {open.length > 0 && <section aria-label="Open now"><h3>Open now</h3><ul class="files">{open.map((f) => <Pick key={f.id} name={f.name} note={f.made ? "Not saved yet" : folderOf(f.path)} onPick={() => onChoose({ is: "open", file: f })} />)}</ul></section>}
       {shown.length > 0 && <section aria-label="In this workspace"><h3>In this workspace</h3><ul class="files">{shown.map((f) => <Row key={f.path} path={f.path} time="" note={f.unsaved ? `${count(f.unsaved, "change")} not saved` : ""} onOpen={(path) => onChoose({ is: "file", path, unsaved: f.unsaved })} />)}</ul></section>}
@@ -71,7 +75,7 @@ function Chooser({ kind, title, sub, place, file, taken, problem, opening, onCho
       {none && !waiting && <p class="start-note" role="status">{words.trim() ? `No table has “${words.trim()}” in its name.` : "There is no other table in this workspace. Choose one from this computer."}</p>}
     </div>
   );
-  return <Dialog title={title} sub={sub} width={720} first=".files-open" onClose={onClose} footer={opening ? undefined : <>{computer}<span class="grow" /></>}>{body()}</Dialog>;
+  return <Dialog title={title} sub={sub} width={720} first={start} onClose={onClose} footer={opening ? undefined : <>{computer}<span class="grow" /></>}>{body()}</Dialog>;
 }
 const Pick = ({ name, note, onPick }: { name: string; note: string; onPick: () => void }) => <li><button type="button" class="files-open" onClick={onPick} title={name}><Icon name="grid" size={15} /><span class="files-name">{name}</span><span class="files-folder">{note}</span></button></li>;
 

@@ -5,11 +5,16 @@
 //   launcher.search     the same action, asked by Mini's own search once the person lets it look in this app
 //   <app>.launcher.records.v1   the action that answers both: rows with a second line, tags, every field in words and what can
 //                       be done with a record. It only reads. What changes a record is the table's own actions.
+//   <app>.launcher.undo.v1      takes out again what the person just added (`undoAdded`)
+//
+// What was typed can be a record too: "Ana Ruiz, call Friday, Talking" (quickWords.ts, docs/design/builder-quick-add.md). The
+// answer then has one row more, which says all that was understood. Only a press on it adds anything, through the add action.
 //
 // `recordScreens` is serialised into worker.js with `toString()`, so it may reference nothing outside its own body. A record's
 // text is the person's, or a file's, or another app's: it is cut and cleaned until Mini takes every row (sdk/types/launcher.ts).
 // Pure: no DOM, no Preact.
 import type { recordWords } from "./openRecord";
+import type { QuickRead, quickWords } from "./quickWords";
 import type { AppRecord, kvRecordStore, RecordWorkerConfig, recordTools, TableField, TableSpec } from "./records";
 
 export const LAUNCH_LIMITS = {
@@ -28,12 +33,19 @@ export const LAUNCH_LIMITS = {
   /** A choice of more words than this, or of longer ones, is set in the form. */
   marks: 6,
   markWord: 24,
+  /** Characters of a question. A longer one is no search, and cut short it would add half of what was typed. */
+  typed: 500,
+  /** An app that was added to this long ago may offer to add a line that does not name it (ms). */
+  lately: 14 * 24 * 60 * 60 * 1000,
+  /** How long an addition can be taken back, as long as Mini offers it (ms). */
+  undo: 10 * 60 * 1000,
 } as const;
 
 export const launcherActionId = (ns: string): string => `${ns}.launcher.records.v1`;
+export const launcherUndoId = (ns: string): string => `${ns}.launcher.undo.v1`;
 
 /** Characters that draw nothing or turn the text around: Mini refuses a manifest whose titles hold one. */
-const HIDDEN = /[\u00ad\u061c\u115f\u1160\u180b-\u180f\u200b-\u200f\u2028-\u202e\u2060-\u2069\u2800\u3164\ufeff\uffa0]/g;
+const HIDDEN = /[\u180b-\u180f\u00ad\u061c\u115f\u1160\u200b-\u200f\u2028-\u202e\u2060-\u2069\u2800\u3164\ufeff\uffa0]/g;
 /** One line for the manifest, without half a character at its end; "" when nothing of it can be seen. */
 const line = (v: string, max: number): string => {
   const s = v.replace(HIDDEN, "").replace(/[\s\p{Cc}]+/gu, " ").replace(/\p{Cs}/gu, "").trim();
@@ -66,7 +78,7 @@ export function busiestFirst(tables: readonly TableSpec[], html: string): TableS
 /** "Add a customer". A table where nothing must be given has no form of its own accord, so the command asks for what names it. */
 function addCommand(t: TableSpec, action: string): Record<string, unknown> {
   const one = line(t.one, 40) || words(t.name);
-  const asked = t.fields.some(must) ? [] : [t.title, ...t.fields.filter((f) => f.name !== t.title && ["text", "number", "email", "url", "date"].includes(f.type)).map((f) => f.name)].slice(0, 3);
+  const asked = t.fields.some(must) ? [] : [t.title, ...t.fields.filter((f) => f.name !== t.title && !f.works && ["text", "number", "email", "url", "date"].includes(f.type)).map((f) => f.name)].slice(0, 3);
   return {
     id: `add-${t.name}`,
     title: `Add ${an(one)}`,
@@ -79,7 +91,7 @@ function addCommand(t: TableSpec, action: string): Record<string, unknown> {
 }
 
 /** What the tables add to an app's manifest: the action and the `launcher` block (crates/mini-contract/src/launcher.rs). */
-export function launcherManifest(ns: string, app: string, tables: readonly TableSpec[], html: string): { action: Record<string, unknown>; launcher: Record<string, unknown> } | null {
+export function launcherManifest(ns: string, app: string, tables: readonly TableSpec[], html: string): { actions: Record<string, unknown>[]; launcher: Record<string, unknown> } | null {
   if (tables.length === 0) return null;
   const action = launcherActionId(ns);
   const name = line(app, 30) || "the app";
@@ -99,14 +111,14 @@ export function launcherManifest(ns: string, app: string, tables: readonly Table
   const both = order.flatMap((t) => [searchOf(t), addCommand(t, `${ns}.${t.name}.add.v1`)]);
   const everything = { id: "search-all", title: `Search everything in ${name}`, icon: "search", keywords: order.map((t) => line(t.many, 40) || words(t.name)).slice(0, 12), mode: "screen", action };
   return {
-    action: {
+    actions: [{
       id: action,
       title: `Find in ${name}`,
       description: `Answers Mini's own launcher and search with the ${tables.map((t) => t.many).join(", ")} of ${name}. To read them, use the list actions.`,
       input: {
         type: "object",
         properties: {
-          query: { type: "string", maxLength: 200, description: "Words to look for in any field" },
+          query: { type: "string", maxLength: LAUNCH_LIMITS.typed, description: "Words to look for in any field" },
           table: { type: "string", enum: tables.map((t) => t.name), description: "Only these. Without it: all of them" },
           cursor: { type: "string", maxLength: 12, description: "The next page, as the last answer gave it" },
         },
@@ -115,7 +127,20 @@ export function launcherManifest(ns: string, app: string, tables: readonly Table
       output: { type: "object" },
       sideEffect: "none",
       handler: "worker",
-    },
+    }, {
+      id: launcherUndoId(ns),
+      title: `Undo adding to ${name}`,
+      description: `Takes out again what the person just added to ${name} from Mini. Only for the person, for ten minutes, and only while it is as it was added. Mini's Undo fills this in. To remove anything else, use the remove actions.`,
+      input: {
+        type: "object",
+        properties: { table: { type: "string", enum: tables.map((t) => t.name), description: "What it is" }, id: { type: "string", minLength: 1, maxLength: 200, description: "Its id, as the add action gave it" } },
+        required: ["table", "id"],
+        additionalProperties: false,
+      },
+      output: { type: "object" },
+      sideEffect: "local",
+      handler: "worker",
+    }],
     launcher: { commands: both.length <= LAUNCH_LIMITS.commands ? both : [...both.slice(0, LAUNCH_LIMITS.commands - 1), everything], search: { action, title: name } },
   };
 }
@@ -132,10 +157,10 @@ export interface LaunchWorkerConfig {
   records: RecordWorkerConfig;
   limits: typeof LAUNCH_LIMITS;
 }
-type WorkerCtx = { cap(capability: string, op: string, args?: Record<string, unknown>): Promise<unknown> };
+type WorkerCtx = { actor?: { kind?: string }; cap(capability: string, op: string, args?: Record<string, unknown>): Promise<unknown> };
 type Row = Record<string, unknown>;
 
-export function recordScreens(cfg: LaunchWorkerConfig, tools: ReturnType<typeof recordTools>, makeStore: typeof kvRecordStore, words: ReturnType<typeof recordWords>): Record<string, (input: unknown, ctx: WorkerCtx) => Promise<unknown>> {
+export function recordScreens(cfg: LaunchWorkerConfig, tools: ReturnType<typeof recordTools>, makeStore: typeof kvRecordStore, words: ReturnType<typeof recordWords>, read: ReturnType<typeof quickWords>): Record<string, (input: unknown, ctx: WorkerCtx) => Promise<unknown>> {
   const { tables, app } = cfg.records;
   const { cap, an } = words;
   const label = (f: TableField) => one(words.label(f), 40) || "Field";
@@ -177,7 +202,7 @@ export function recordScreens(cfg: LaunchWorkerConfig, tools: ReturnType<typeof 
       const q = wanted.join(" ");
       return !q ? 0 : s.startsWith(q) ? 3 : s.includes(` ${q}`) ? 2 : wanted.every((w) => s.includes(w)) ? 1 : 0;
     };
-    const found = own
+    const find = (wanted: string[]) => own
       .filter((r) => {
         if (wanted.length === 0) return true;
         const hay = fold(t.fields.map((f) => (f.type === "yesno" ? (r[f.name] === true ? tools.say(f) : "") : said(f, r, linked))).join(" "));
@@ -186,7 +211,7 @@ export function recordScreens(cfg: LaunchWorkerConfig, tools: ReturnType<typeof 
       .map((r) => ({ r, n: at(tools.title(t, r)) }))
       .sort((a, b) => b.n - a.n || b.r.updatedAt - a.r.updatedAt || (a.r.id < b.r.id ? -1 : 1))
       .map((x) => x.r);
-    return { found, card: (r: AppRecord) => card(t, r, linked, shared) };
+    return { own, find: (q: string) => find(fold(q).split(/\s+/).filter(Boolean)), found: find(wanted), card: (r: AppRecord) => card(t, r, linked, shared) };
   };
 
   /** What the buttons of a row call. Shared records have actions of their own; without them a row only opens and copies. */
@@ -220,7 +245,7 @@ export function recordScreens(cfg: LaunchWorkerConfig, tools: ReturnType<typeof 
 
     const use = verbs(t, shared);
     const actions: Row[] = [{ do: "open", title: one(`Open ${t.one}`, 60), icon: "right", view: "main", params: { table: t.name, record: r.id } }];
-    const settable = t.fields.filter((f) => f.type !== "file");
+    const settable = t.fields.filter((f) => f.type !== "file" && !f.works);
     if (use && JSON.stringify(r).length <= cfg.limits.form) {
       const now: Row = { id: r.id };
       for (const f of settable) {
@@ -271,10 +296,62 @@ export function recordScreens(cfg: LaunchWorkerConfig, tools: ReturnType<typeof 
     }];
   };
 
+  /** What was typed as a record of `t`: null where nothing in it can be one, or its action cannot be called from here. */
+  const readAs = async (t: TableSpec, typed: string, rowsOf: Rows, linked: Map<string, Map<string, AppRecord>>, shared: boolean): Promise<QuickRead | null> => {
+    if (!typed || !verbs(t, shared)) return null;
+    for (const f of t.fields) if (f.type === "link" && f.table && !linked.has(f.table)) linked.set(f.table, new Map((await rowsOf(f.table, true)).map((r) => [r.id, r])));
+    return read(t, typed, { app, now: new Date(), names: (table) => {
+      const to = tables.find((o) => o.name === table);
+      return to ? Array.from(linked.get(table)?.values() ?? []).map((r) => tools.title(to, r)) : [];
+    } });
+  };
+  /**
+   * The row that adds it. With something missing a press opens the form, filled in with the rest. `own`: the records there are. One
+   * that has the same where no two may is shown instead, since adding would only be refused.
+   */
+  const quickRow = (t: TableSpec, got: QuickRead, own: AppRecord[], shared: boolean): Row | null => {
+    const use = verbs(t, shared), name = one(got.name, 120);
+    if (!use || (!name && got.said.length === 0)) return null;
+    const there = own.find((r) => t.fields.some((f) => f.unique && got.values[f.name] !== undefined && fold(String(r[f.name] ?? "")).trim() === fold(String(got.values[f.name])).trim()));
+    if (there) return { id: `quick:${t.name}`, title: one(`Already in ${app}: ${tools.title(t, there) || t.one}`, 200), subtitle: one(`No two ${t.many} can have the same ${t.fields.filter((f) => f.unique).map((f) => tools.say(f)).join(" or ")}`, 200), icon: "info", actions: [{ do: "open", title: one(`Open ${t.one}`, 60), icon: "right", view: "main", params: { table: t.name, record: there.id } }] };
+    const again = name !== "" && own.some((r) => fold(tools.title(t, r)) === fold(got.name));
+    const lacks = got.missing.map((f) => tools.say(f)).slice(0, 3).join(", ");
+    const facts = got.said.map((x) => ({ label: one(x.label, 40) || "Field", value: one(x.value, 300) })).filter((x) => x.value);
+    const second = [
+      ...facts.map((x) => one(`${x.label} ${x.value}`, 80)),
+      ...(lacks ? [`Still needs: ${lacks}`] : []),
+      ...(again ? [`There is already ${an(t.one)} with this name`] : []),
+    ].join(" \u00b7 ");
+    // The form's own button says this too.
+    const form: Row = { do: "form", title: one(lacks ? `Add ${an(t.one)}` : "Add with changes", 60), icon: "edit", action: use.add, input: got.values };
+    return {
+      id: `quick:${t.name}`,
+      title: name ? one(`Add to ${one(app, 60)}: ${name}`, 200) : one(`Add ${an(t.one)} to ${app}`, 200),
+      ...(second ? { subtitle: one(second, 290) } : {}),
+      icon: "plus",
+      detail: { facts: [...(name ? [{ label: one(cap(t.one), 40) || "Name", value: one(got.name, 300) }] : []), ...facts].slice(0, 20) },
+      actions: lacks ? [form] : [{ do: "run", title: one(`Add ${an(t.one)}`, 60), icon: "plus", action: use.add, input: got.values }, form],
+    };
+  };
+
   return {
+    /** The person's Undo of an addition: the record goes only as it was added, so nothing done to it since is lost. */
+    [cfg.records.undo]: async (input, ctx) => {
+      const q = (input && typeof input === "object" && !Array.isArray(input) ? input : {}) as Row;
+      if (ctx.actor?.kind !== "user") throw new Error("Only the person can undo this. To remove a record, use its remove action.");
+      const t = tables.find((o) => o.name === q.table);
+      const key = `${cfg.records.prefix}${t?.name}:${String(q.id)}`;
+      const r = t && typeof q.id === "string" && q.id ? tools.read(t, ((await ctx.cap("storage.kv", "get", { key })) as { value?: unknown } | null)?.value) : null;
+      if (!t || !r) throw new Error(`It is no longer in ${app}.`);
+      if (r.updatedAt !== r.createdAt) throw new Error(`This ${t.one} was changed since, so it was left as it is.`);
+      if (Date.now() - r.createdAt > cfg.limits.undo) throw new Error(`This ${t.one} was added a while ago. Open ${app} to remove it.`);
+      for (const o of tables) for (const f of o.fields) if (f.type === "link" && f.table === t.name && (await makeStore(ctx as unknown as Parameters<typeof kvRecordStore>[0], cfg.records.prefix).load(o.name, (v) => tools.read(o, v)?.[f.name] === r.id)).some(Boolean)) throw new Error(`Some ${o.many} belong to this ${t.one} now, so it was left as it is.`);
+      await ctx.cap("storage.kv", "delete", { key });
+      return { message: `Took ${(t.fields.some((f) => f.name === t.title && (f.type === "text" || f.type === "long")) && one(tools.title(t, r), 80)) || `the ${t.one}`} out of ${app} again.` };
+    },
     [cfg.action]: async (input, ctx) => {
       const q = (input && typeof input === "object" && !Array.isArray(input) ? input : {}) as Row;
-      const typed = typeof q.query === "string" ? tools.text(q.query, 200, false) : "";
+      const typed = typeof q.query === "string" ? tools.text(q.query, cfg.limits.typed, false) : "";
       const skip = typeof q.cursor === "string" && /^\d{1,6}$/.test(q.cursor) ? Number(q.cursor) : 0;
       const only = q.table === undefined || q.table === null || q.table === "" ? null : tables.find((t) => t.name === String(q.table).toLowerCase());
       if (only === undefined) throw new Error(`${app} keeps no list of that name.`);
@@ -289,7 +366,7 @@ export function recordScreens(cfg: LaunchWorkerConfig, tools: ReturnType<typeof 
         if (!t) return [];
         const take = (saved: unknown) => {
           const r = tools.read(t, saved);
-          return r && slim ? { id: r.id, [t.title]: r[t.title] } : r;
+          return !r ? r : slim ? { id: r.id, [t.title]: r[t.title] } : tools.work(t, r);
         };
         return ((copy ? (await copy(name)).map(take) : await store.load(name, take)) as Array<AppRecord | null>).filter((r): r is AppRecord => r !== null);
       };
@@ -308,11 +385,13 @@ export function recordScreens(cfg: LaunchWorkerConfig, tools: ReturnType<typeof 
       };
 
       if (only) {
-        const { found, card: make } = await cards(only, rowsOf, linked, typed, !!copy);
+        const { own, found, card: make } = await cards(only, rowsOf, linked, typed, !!copy);
         const items = fill(found, skip, cfg.limits.page, make);
         const end = skip + items.length >= found.length;
         const exact = found.some((r) => fold(tools.title(only, r)) === fold(typed));
-        if (end && (typed ? !exact : found.length === 0)) items.push(...adder(only, typed, !!copy));
+        const got = end && !exact ? await readAs(only, typed, rowsOf, linked, !!copy) : null;
+        const quick = got && (got.said.length > 0 || got.named) ? quickRow(only, got, own, !!copy) : null;
+        if (end && (typed ? !exact : found.length === 0)) items.push(...(quick ? [quick] : adder(only, typed, !!copy)));
         const many = one(only.many, 40) || "records";
         return {
           screen: "list", search: "app", placeholder: `Search ${many}`, items,
@@ -322,8 +401,19 @@ export function recordScreens(cfg: LaunchWorkerConfig, tools: ReturnType<typeof 
       }
 
       const sections: Row[] = [];
+      // At most one row that adds, in the table the line fits best; the first of the app's where it fits several.
+      let best: { n: number; row: Row; offer: boolean } | null = null;
       for (const t of tables) {
-        const { found, card: make } = await cards(t, rowsOf, linked, typed, !!copy);
+        const { own, find, found: all, card: make } = await cards(t, rowsOf, linked, typed, !!copy);
+        const got = await readAs(t, typed, rowsOf, linked, !!copy);
+        // "customer Kim" may mean the one there is, who is shown before a row that would add another.
+        const found = all.length === 0 && got?.named && got.name && got.said.length === 0 ? find(got.name) : all;
+        const n = got ? (got.named ? 100 : 0) + (got.fits ? 10 : 0) + got.matched - got.missing.length : 0;
+        if (got && (!best || n > best.n) && (got.named || got.said.length > 0)) {
+          const row = quickRow(t, got, own, !!copy);
+          // Not named: only an app that is in use, and only for a line it understood.
+          if (row) best = { n, row, offer: got.named || (got.fits && own.some((r) => r.createdAt > Date.now() - cfg.limits.lately)) };
+        }
         const items = fill(found, 0, cfg.limits.perTable, make);
         const more = found.length - items.length;
         const title = one(cap(t.many), 40) || "Records";
@@ -331,7 +421,10 @@ export function recordScreens(cfg: LaunchWorkerConfig, tools: ReturnType<typeof 
       }
       const add = tables.flatMap((t) => adder(t, "", !!copy));
       if (!typed && add.length) sections.push({ title: "Add", items: add });
-      return { screen: "list", search: "app", placeholder: one(`Search ${app}`, 60), sections, empty: { title: typed ? "Nothing matches" : "Nothing here yet", text: one(typed ? "Try fewer words." : `Open ${app} to add something.`, 300) } };
+      if (best?.offer) sections.push({ title: "Add", items: [best.row] });
+      // Not sure enough to stand among everything Mini found. In here, with nothing else to show, it is one button away.
+      const instead = best && !best.offer ? { action: (best.row.actions as Row[])[0] } : {};
+      return { screen: "list", search: "app", placeholder: one(`Search ${app}`, 60), sections, empty: { ...instead, title: typed ? "Nothing matches" : "Nothing here yet", text: one(best ? [best.row.title, best.row.subtitle].filter(Boolean).join(" \u00b7 ") : typed ? "Try fewer words." : `Open ${app} to add something.`, 300) } };
     },
   };
 }

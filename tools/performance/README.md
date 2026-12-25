@@ -22,6 +22,17 @@ OUT=/tmp/browser-protocol.json pnpm --filter @mini/sdk exec node ../../tools/per
 OUT=/tmp/browser-ui.json pnpm --filter @mini/sdk exec node ../../tools/performance/browser-frame-ui.mjs
 ```
 
+What pages loaded in the background cost, in about four minutes each: one page of three kinds (kept open, just closed, half a minute
+later), and a round of the Browser's page watcher over many watches. `ENGINE=built-in` under `xvfb-run` measures the real window's own
+engine; that needs a `mini` built with the window. Node 22.18 or newer. The limits, the last numbers and what they do not show:
+`docs/performance/background-pages.md`.
+
+```sh
+OUT=/tmp/browser-background.json node tools/performance/browser-background.mjs
+WATCHES=30 OUT=/tmp/browser-watches.json node tools/performance/browser-watches.mjs
+ENGINE=built-in WEBKIT_DISABLE_COMPOSITING_MODE=1 xvfb-run -a -s "-screen 0 1440x900x24" node tools/performance/browser-watches.mjs
+```
+
 App open times (first open and second instance of five apps, with p95 budgets; `BUDGET_SCALE=2` on a slower machine):
 
 ```sh

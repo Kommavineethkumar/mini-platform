@@ -22,7 +22,7 @@ export function SnoozedGroup({ back }: { back: () => void }) {
           const v = view(contexts.value, [...rows].sort((a, b) => b.note.createdAt - a.note.createdAt), snoozeNow.value, noteWords), key = snoozeKey(s);
           return (
             <li key={key}>
-              <ListRow title={v.title} sub={`${snoozeLabel(s.until, snoozeNow.value)} · ${v.who} ${v.what}`} onClick={() => openInboxItem(v.item.key)}
+              <ListRow title={v.title} sub={`${snoozeLabel(s.until, snoozeNow.value)} · ${v.by} ${v.what}`} onClick={() => openInboxItem(v.item.key)}
                 actions={<Button size="sm" kind="ghost" label={`Bring back ${v.title}`} onClick={() => { void end(key); }}>Bring back</Button>} />
             </li>
           );

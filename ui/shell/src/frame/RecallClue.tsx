@@ -95,12 +95,12 @@ function PanePicker({ entry, picks, onToggle, onRestore, onCancel, when }: { ent
   };
   const toggle = (i: number, label: string) => (
     <button key={i} type="button" class="rcl-pane" aria-pressed={picks.includes(i)} tabIndex={i === at ? 0 : -1}
-      style={i < cols ? { flexGrow: entry.weights[sortedCols[i]!.col] ?? 1 } : undefined}
+      style={i < cols ? { flexGrow: entry.weights[sortedCols[i].col] ?? 1 } : undefined}
       onFocus={() => setAt(i)} onClick={() => { setAt(i); onToggle(i); }}>{label}</button>
   );
   const n = picks.length;
   return (
-    <div class="rcl-pick" role="region" aria-label="Pick the panes to bring back">
+    <section class="rcl-pick" aria-label="Pick the panes to bring back">
       <div class="rcl-pick-head">
         <b>Bring back part of this layout</b>
         <span class="muted">{when}. Pick the panes you want back. What is on screen now is replaced, and Undo puts it back.</span>
@@ -113,7 +113,7 @@ function PanePicker({ entry, picks, onToggle, onRestore, onCancel, when }: { ent
         <Button size="sm" kind="primary" icon="history" disabled={!n} onClick={onRestore}>{n === views.length ? "Restore all" : n ? `Restore these (${n})` : "Restore these"}</Button>
         <Button size="sm" kind="ghost" onClick={onCancel}>Cancel</Button>
       </div>
-    </div>
+    </section>
   );
 }
 
@@ -381,7 +381,7 @@ export function RecallClue({ seed, onBack, onPick, hidden: hiddenBefore, notItSa
   }
 
   return (
-    <div class="rcl" ref={root} role="region" aria-label="Layouts I had: narrow it down">
+    <section class="rcl" ref={root} aria-label="Layouts I had: narrow it down">
       {head}
       <div class="rcl-clues">
         {choices.apps.length > 0 && <ChipGroup id="rcl-apps" label="Apps that were open" chips={choices.apps.map((a) => ({ id: a.id, label: a.name }))} picked={clues.apps} onPick={toggleApp}
@@ -478,6 +478,6 @@ export function RecallClue({ seed, onBack, onPick, hidden: hiddenBefore, notItSa
         <span><Kbd>←→</Kbd> chips</span><span><Kbd>space</Kbd> pick</span><span><Kbd>S</Kbd> sure or maybe</span><span><Kbd>{formatShortcut("Tab")}</Kbd> next</span><span><Kbd>↑↓</Kbd> layouts</span>
         <span><Kbd>{formatShortcut("Enter")}</Kbd> bring back</span><span><Kbd>→</Kbd> pick panes</span><span><Kbd>{formatShortcut("Backspace")}</Kbd> not it</span>{cur?.notIt ? <span><Kbd>T</Kbd> take back</span> : null}<span><Kbd>{formatShortcut("Shift+Backspace")}</Kbd> forget</span><span style={{ flex: 1 }} /><span><Kbd>esc</Kbd> back to search</span>
       </div>
-    </div>
+    </section>
   );
 }

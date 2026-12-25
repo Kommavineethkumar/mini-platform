@@ -190,7 +190,7 @@ describe("tint, wallpaper and config", () => {
       }
       // The share of the wallpaper that comes through (1 − alpha) grows by the same factor at each step.
       const through = [0, 25, 50, 75, 100].map((c) => 1 - at(c));
-      for (let i = 1; i < 4; i++) expect(through[i + 1]! / through[i]!).toBeCloseTo(through[i]! / through[i - 1]!, 1);
+      for (let i = 1; i < 4; i++) expect(through[i + 1] / through[i]).toBeCloseTo(through[i] / through[i - 1], 1);
       // A clarity out of range, or not a number, never thins the glass past the floor.
       expect(at(250)).toBe(TINT_FLOOR[kind][theme]);
       expect(at(-40)).toBe(TINT_FLOOR_DENSE[kind][theme]);
@@ -208,8 +208,8 @@ describe("tint, wallpaper and config", () => {
     const o = { contrast: false, dark: true, clarity: 100, accent: [0, 0.5, 1] as [number, number, number] };
     // Black at .78 over accent at 40 % strength (alpha .2): alpha .78 + .2 × .22 = .824, colour (accent × .2 × .22) / .824.
     expect(floorTint(tintRgba("accent", 40, o), "content", o)).toEqual([0, 0.027, 0.053, 0.824]);
-    const lum = ([r, g, b]: readonly number[]) => 0.2126 * r! + 0.7152 * g! + 0.0722 * b!; // monotone enough to order greys
-    const over = (t: readonly number[], w: readonly number[]) => w.map((c, i) => t[i]! * t[3]! + c * (1 - t[3]!));
+    const lum = ([r, g, b]: readonly number[]) => 0.2126 * r + 0.7152 * g + 0.0722 * b; // monotone enough to order greys
+    const over = (t: readonly number[], w: readonly number[]) => w.map((c, i) => t[i] * t[3] + c * (1 - t[3]));
     for (const tint of ["dark", "light", "accent"] as const) for (const contrast of [false, true]) for (const dark of [false, true]) {
       for (const kind of ["chrome", "content"] as const) for (const strength of [30, 100]) for (const clarity of [0, 50, 100]) {
         const f = { contrast, dark, clarity };
@@ -222,7 +222,7 @@ describe("tint, wallpaper and config", () => {
         const worst = over(base, dark ? [1, 1, 1] : [0, 0, 0]);
         for (const wall of [[1, 1, 1], [0, 0, 0], [1, 0.2, 0.6]]) {
           const seen = over(out, wall);
-          if (dark) expect(seen.every((c, i) => c <= worst[i]! + 1e-3)).toBe(true);
+          if (dark) expect(seen.every((c, i) => c <= worst[i] + 1e-3)).toBe(true);
           else expect(lum(seen)).toBeGreaterThanOrEqual(lum(worst) - 1e-3);
         }
       }
@@ -271,8 +271,8 @@ describe("fog over a measured wallpaper", () => {
     expect(band).toBe(TINT_FLOOR.chrome.dark); // over white it keeps the full floor
     expect(stage).toBe(look.tint.content[3]);
     // Without the window's size there is nothing to place the panels on: the look's own tints.
-    expect(buildPanels([m("s.sidebar", 0, 0, 50, 100)], fogged)[0]!.tint).toEqual(look.tint.chrome);
-    expect(fogTint({ x: 0, y: 0, w: 50, h: 100 }, fogged.fog!, win)).toEqual(out[0]!.tint);
+    expect(buildPanels([m("s.sidebar", 0, 0, 50, 100)], fogged)[0].tint).toEqual(look.tint.chrome);
+    expect(fogTint({ x: 0, y: 0, w: 50, h: 100 }, fogged.fog!, win)).toEqual(out[0].tint);
   });
 
   it("measures the meter over the hardest patch, and against the worst wallpaper without a backdrop", () => {

@@ -3,10 +3,11 @@
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
 import { Button, ErrorNote, LinkButton } from "@mini/kit";
-import { askBackBody, takeBackBody } from "@mini/briefs/handover";
+import { askBackBody } from "@mini/briefs/handover";
 import { lookAt } from "@mini/briefs/look-over";
 import type { Comment, MyTask } from "./core";
-import { noteAgain, passOne, sayOne, type Pass, type PassApi, type Step } from "./handSeveral";
+import { backOne, takePass, type BackJob } from "./cameBack";
+import { noteAgain, type Pass, type PassApi, type Step } from "./handSeveral";
 import { standing } from "./handing";
 import { AskPress, unanswered, useBoardAsk, type GoingApi } from "./ListAsk";
 
@@ -62,15 +63,13 @@ export function HandedBack({ api, task, meId, holder, comments, canWrite, onSaid
     const since = tried.current[what], again = since !== undefined, first = since ?? Date.now();
     tried.current[what] = first;
     const nameOf = (id: string) => (id === holder.id ? holder.name : "Somebody else");
-    const body = what === "ask" ? askBackBody(holder.id) : takeBackBody(holder.id);
-    const pass: Pass = { id: task.id, from: holder.id, to: meId, me: meId, body, since: first,
-      unless: (now, said) => { const n = standing(now, said); return n?.answer === "taken" || n?.replied ? `${holder.name} answered a moment ago, so it stays with them. Ask for it back instead.` : null; } };
-    const { step } = what === "ask" ? await sayOne(api, { id: task.id, holder: holder.id, me: meId, body, since: first, again }, nameOf) : await passOne(api, pass, nameOf, again);
+    const job: BackJob = { id: task.id, title: task.title, way: what, holder, me: meId, since: first };
+    const { step } = await backOne(api, job, nameOf, again);
     if (step.at === "done") {
       setOpen("");
-      if (what === "ask") { mini.ui.toast(`Asked ${holder.name}`); onSaid(body); back(); }
+      if (what === "ask") { mini.ui.toast(`Asked ${holder.name}`); onSaid(askBackBody(holder.id)); back(); }
       else { mini.ui.toast(`You have it again, and ${holder.name} was told.`); onBack(); }
-    } else if (step.at === "unsent") { setOpen(""); setUnsent({ pass, step }); onStuck(true); back(); }
+    } else if (step.at === "unsent") { setOpen(""); setUnsent({ pass: takePass(job), step }); onStuck(true); back(); }
     else if (step.at === "kept") setError(step.why);
   });
 

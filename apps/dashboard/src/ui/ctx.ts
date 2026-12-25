@@ -45,8 +45,17 @@ export const gridRef: { current: import("./gridctl").GridCtl | null } = { curren
 /** The wrap-up card (Labs, `labsWrapup`) is open: the suggestion shelves wait behind one button meanwhile. */
 export const wrapOpen = signal(false);
 
+/** The day in one line stands in the greeting (DayLine.tsx), so its tile is that much taller (gridctl.ts). */
+export const dayShown = signal(false);
+
 /** The week ahead (Labs, `labsWeekahead`): set while its card is there, so that the bar's menu can bring back one that was hidden. */
 export const weekAhead = signal<{ hidden: boolean; show(): void } | null>(null);
+
+/**
+ * Your week in review (Labs, `labsWeekreview`): set while it has its days. `open`: its card is the big one, so The week ahead and
+ * Wrap up the day wait behind one button each; `aside` folds it when one of those is asked for instead.
+ */
+export const weekReview = signal<{ hidden: boolean; open: boolean; show(): void; aside(): void } | null>(null);
 
 /** Only what changed (Labs, `labsCalmboard`): tiles that say the same as the last look today, and those that do not. Empty while it is off. */
 export const calmMarks = signal<ReadonlyMap<string, "same" | "changed">>(new Map());

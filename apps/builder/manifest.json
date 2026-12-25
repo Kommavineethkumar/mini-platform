@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.builder",
   "name": "Builder",
-  "version": "1.16.0",
+  "version": "1.19.0",
   "publisher": { "id": "mini", "name": "Mini" },
   "description": "A studio for making a Mini app. Start from a working blueprint, tick what it may use and read exactly what a person will be asked, describe what you want and review the draft, edit the code beside a live preview with a widget tile, and export a folder that builds.",
   "icon": "icon.svg",
@@ -34,8 +34,8 @@
   "actions": [
     {
       "id": "builder.launcher.apps.v1",
-      "title": "Find an app in the launcher",
-      "description": "How Mini's launcher finds an app the person makes in Builder by its name, and the ready-made apps that fit. To read the person's apps, use builder.apps.list.v1.",
+      "title": "Find an app in the command bar",
+      "description": "How Mini's command bar finds an app the person makes in Builder by its name, and the ready-made apps that fit. To read the person's apps, use builder.apps.list.v1.",
       "input": { "type": "object", "properties": { "query": { "type": "string" } } },
       "output": { "type": "object", "properties": { "screen": { "type": "string" } }, "required": ["screen"] },
       "sideEffect": "none",
@@ -160,8 +160,8 @@
     },
     {
       "id": "builder.launcher.make.v1",
-      "title": "Ready-made apps in the launcher",
-      "description": "The ready-made apps as a screen of Mini's launcher. To start an app from a person's own words, use builder.draft.create.v1.",
+      "title": "Ready-made apps in the command bar",
+      "description": "The ready-made apps as a screen of Mini's command bar. To start an app from a person's own words, use builder.draft.create.v1.",
       "input": {
         "type": "object",
         "properties": {
@@ -445,7 +445,7 @@
       "key": "labsSetupTalk",
       "type": "boolean",
       "title": "Labs: Set up by talking",
-      "description": "Start a new app with a short conversation: Builder asks one thing at a time and a card beside it fills in as you answer, every field changeable by hand, and nothing changes until you press Create app. Off by default; also in Settings › Labs.",
+      "description": "Start a new app with a short conversation: Builder asks one thing at a time and a card beside it fills in as you answer, every field changeable by hand, and nothing changes until you press Create app. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
@@ -459,14 +459,14 @@
       "key": "labsFirstLook",
       "type": "boolean",
       "title": "Labs: A note with a new app version",
-      "description": "Write a short note that introduces your app to the people in your organisation the first time they open each new version, and see the notes of apps your organisation publishes. Off by default; also in Settings › Labs.",
+      "description": "Write a short note that introduces your app to the people in your organisation the first time they open each new version, and see the notes of apps your organisation publishes. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsSentenceApp",
       "type": "boolean",
       "title": "Labs: Start an app from a sentence",
-      "description": "Start an app from one sentence: it forms beside the sentence, each phrase lights the part of the app it made (and says plainly what Builder could not make), and publishing is one review sheet of what it can touch and who gets it. Nothing is written or sent until you press Submit. Off by default; also in Settings › Labs.",
+      "description": "Start an app from one sentence: it forms beside the sentence, each phrase lights the part of the app it made (and says plainly what Builder could not make), and publishing is one review sheet of what it can touch and who gets it. Nothing is written or sent until you press Submit. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
@@ -480,72 +480,72 @@
       "key": "labsPointAt",
       "type": "boolean",
       "title": "Labs: Point at your app",
-      "description": "Press Point above your app's preview, then click any part of it (a button, a list, a heading) to talk about just that part. Shift adds up to three; each gets a number, a plain name and a few one-press changes, and the parts you pointed at glow once the new version shows. Clicks while pointing never press your app's buttons. Off by default; also in Settings › Labs."
+      "description": "Press Point above your app's preview, then click any part of it (a button, a list, a heading) to talk about just that part. Shift adds up to three; each gets a number, a plain name and a few one-press changes, and the parts you pointed at glow once the new version shows. Clicks while pointing never press your app's buttons. Off by default; also in Settings › Advanced › Labs."
     },
     {
       "key": "labsCompare",
       "type": "boolean",
       "title": "Labs: Before and now",
-      "description": "Press Compare above your app's preview to lay the version before your last change over the app as it is now, split by a line you drag or move with the arrow keys: left of the line is before, right of it is now. Neither copy takes clicks while you compare. Off by default; also in Settings › Labs."
+      "description": "Press Compare above your app's preview to lay the version before your last change over the app as it is now, split by a line you drag or move with the arrow keys: left of the line is before, right of it is now. Neither copy takes clicks while you compare. Off by default; also in Settings › Advanced › Labs."
     },
     {
       "key": "labsFanOut",
       "type": "boolean",
       "title": "Labs: Fan out",
-      "description": "Write one thing per line and Builder makes an app for each, side by side, each running in the preview. Make one bigger, star the ones you like, change one line's words, then keep them as projects or make one app of them all. Creative can send its To build cards here. Nothing is kept until you say. Off by default; also in Settings › Labs.",
+      "description": "Write one thing per line and Builder makes an app for each, side by side, each running in the preview. Make one bigger, star the ones you like, change one line's words, then keep them as projects or make one app of them all. Creative can send its To build cards here. Nothing is kept until you say. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsWords",
       "type": "boolean",
       "title": "Labs: Edit text in place",
-      "description": "Press Edit text above your app's preview, click any text in your app and type over it: Enter keeps it, Esc puts it back. The change is made in the app's page at once and saved as its own step, so Undo and Before and now treat it like any other change. When the words are not written once in the page, Builder asks the AI instead, pointing at the place you clicked. Off by default; also in Settings › Labs."
+      "description": "Press Edit text above your app's preview, click any text in your app and type over it: Enter keeps it, Esc puts it back. The change is made in the app's page at once and saved as its own step, so Undo and Before and now treat it like any other change. When the words are not written once in the page, Builder asks the AI instead, pointing at the place you clicked. Off by default; also in Settings › Advanced › Labs."
     },
     {
       "key": "labsPour",
       "type": "boolean",
       "title": "Labs: Quick Add in Builder",
-      "description": "A small Add pill rests at the top of the visual studio and wakes as you near it (or press Alt+A). It opens a sheet of blocks to add, and the new block pours out of the pill onto the artboard. Drag a block onto the pill to keep a copy in its pocket, and pour it back out later. Off by default; also in Settings › Labs.",
+      "description": "A small Add pill rests at the top of the visual studio and wakes as you near it (or press Alt+A). It opens a sheet of blocks to add, and the new block pours out of the pill onto the artboard. Drag a block onto the pill to keep a copy in its pocket, and pour it back out later. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsLook",
       "type": "boolean",
       "title": "Labs: Quick style",
-      "description": "Press Style above your app's preview to try another accent colour or typeface: each press shows on your app at once, Keep saves it as its own step (no wait for the AI), and Cancel puts it back. Light and dark themes both follow. Off by default; also in Settings › Labs."
+      "description": "Press Style above your app's preview to try another accent colour or typeface: each press shows on your app at once, Keep saves it as its own step (no wait for the AI), and Cancel puts it back. Light and dark themes both follow. Off by default; also in Settings › Advanced › Labs."
     },
     {
       "key": "labsIdeas",
       "type": "boolean",
       "title": "Labs: Ideas from your app",
-      "description": "The ideas offered after each change in the chat come from your app itself, like a search box for a list that has none or names for buttons that show only an icon, and each says why. A press only fills the chat box. Off by default; also in Settings › Labs."
+      "description": "The ideas offered after each change in the chat come from your app itself, like a search box for a list that has none or names for buttons that show only an icon, and each says why. A press only fills the chat box. Off by default; also in Settings › Advanced › Labs."
     },
     {
       "key": "labsTrail",
       "type": "boolean",
       "title": "Labs: Where work has been in Builder",
-      "description": "An app made from a board or a session keeps the path it came by: a line of chips shows every app the work passed through, each opening that stop again, and Send to… carries the path on. The path is kept on this device. Off by default; also in Settings › Labs.",
+      "description": "An app made from a board or a session keeps the path it came by: a line of chips shows every app the work passed through, each opening that stop again, and Send to… carries the path on. The path is kept on this device. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsAnother",
       "type": "boolean",
       "title": "Labs: Try another way",
-      "description": "Make a copy of your app from any version to try a different direction, like calmer, bolder or simpler, and open it. The app you started from stays as it was. Off by default; also in Settings › Labs.",
+      "description": "Make a copy of your app from any version to try a different direction, like calmer, bolder or simpler, and open it. The app you started from stays as it was. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsCarry",
       "type": "boolean",
       "title": "Labs: Copy an app to another workspace",
-      "description": "An app you made in one of your workspaces can be copied to another, to go on with there: the app as it is now, its name and its icon. What people put in it, your chat and the earlier versions stay where they are. Off by default; also in Settings › Labs.",
+      "description": "An app you made in one of your workspaces can be copied to another, to go on with there: the app as it is now, its name and its icon. What people put in it, your chat and the earlier versions stay where they are. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsAppPictures",
       "type": "boolean",
       "title": "Labs: App pictures",
-      "description": "Your apps on the Start screen shows a small picture of each app's own first screen instead of its first letter. The picture runs none of the app's scripts and loads nothing from the internet. Off by default; also in Settings › Labs.",
+      "description": "Your apps on the Start screen shows a small picture of each app's own first screen instead of its first letter. The picture runs none of the app's scripts and loads nothing from the internet. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
@@ -579,28 +579,28 @@
       "key": "labsSends",
       "type": "boolean",
       "title": "Labs: Apps that add to your other apps",
-      "description": "Ask for an app whose buttons add a task to Board or save a note in Notes, or send an event to an app that takes them. Each press asks you first: Mini shows what is sent and which app takes it. An app that has such a button keeps it when you turn this off. Off by default; also in Settings › Labs.",
+      "description": "Ask for an app whose buttons add a task to Board or save a note in Notes, or send an event to an app that takes them. Each press asks you first: Mini shows what is sent and which app takes it. An app that has such a button keeps it when you turn this off. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsOpens",
       "type": "boolean",
       "title": "Labs: Open things in their own app",
-      "description": "Ask for an app that shows your notes, tasks, events or files, and press one to open it in Notes, Board, Schedule or Files, beside the app. An app that can do this keeps it when you turn this off. Off by default; also in Settings › Labs.",
+      "description": "Ask for an app that shows your notes, tasks, events or files, and press one to open it in Notes, Board, Schedule or Files, beside the app. An app that can do this keeps it when you turn this off. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsSources",
       "type": "boolean",
       "title": "Labs: Choose what an app reads",
-      "description": "An app you made that reads your other apps gets a panel at its foot, From your other apps. There you choose what it gets: only pinned notes, one folder, one column of the board, or nothing at all. Publish the app again to give it the panel. Your choices stay when you turn this off. Off by default; also in Settings › Labs.",
+      "description": "An app you made that reads your other apps gets a panel at its foot, From your other apps. There you choose what it gets: only pinned notes, one folder, one column of the board, or nothing at all. Publish the app again to give it the panel. Your choices stay when you turn this off. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsRealPreview",
       "type": "boolean",
       "title": "Labs: Your own data in the preview",
-      "description": "An app you make that reads your notes, tasks or files can show the real ones before you add it to Mini. Press Use my data under the app. The preview is closed off while it shows them: nothing in it is saved or sent. Off by default; also in Settings › Labs.",
+      "description": "An app you make that reads your notes, tasks or files can show the real ones before you add it to Mini. Press Use my data under the app. The preview is closed off while it shows them: nothing in it is saved or sent. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {

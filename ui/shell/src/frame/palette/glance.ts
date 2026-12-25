@@ -1,6 +1,7 @@
 // The launcher's answer to a question about the days ahead ("today", "what's next", "free tomorrow"), in words and rows: one
 // line that sums it up, then the things themselves as ordinary found rows, so Return opens them, the side previews them and the
 // Actions menu works as after any search. What the question is and which things answer it: state/dayGlance.ts. Pure.
+import { headOf } from "../../state/headOf";
 import type { WorkingDays } from "@mini/kit";
 import type { ActionInfo } from "@mini/types";
 import type { CrossHit } from "../../state/crossSearch";
@@ -10,6 +11,7 @@ import { addDays, atMinute, clockSaid, startOfDay } from "../../state/quickAdd";
 import type { PaletteItem, PaletteKind } from "../../state/rank";
 import { readReminders, type Reminder } from "../../pages/reminders/logic";
 import type { PaletteGroup } from "./bar";
+import { hiddenWords } from "./onlyYours";
 import { lengthSaid, rangeSaid } from "./quickAdd";
 
 export const GLANCE_GROUP_KEY = "launcher:glance";
@@ -20,7 +22,7 @@ export const GLANCE_ROWS = 10;
 const LATE_ROWS = 3;
 /** An agenda longer than this is one to open in Schedule. */
 const AGENDA_LINES = 40;
-const MINUTE = 60_000, SOON = 3 * 60 * MINUTE;
+const MINUTE = 60_000, SOON = 3 * 60 * MINUTE, DAY = 24 * 60 * MINUTE;
 
 export interface AgendaLine { when: string; what: string; more?: string; is?: "over" | "late" | "now" | "free" }
 export interface Agenda { parts: { heading?: string; lines: AgendaLine[] }[]; says: string[] }
@@ -60,7 +62,7 @@ export function dayName(day: number, now: number, short = false): string {
 const onDay = (day: number, now: number): string => { const d = dayName(day, now); return d === "today" || d === "tomorrow" ? d : `on ${d}`; };
 const capital = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
 const many = (n: number, one: string, more = `${one}s`): string => `${n} ${n === 1 ? one : more}`;
-const clip = (s: string, max = 48): string => (s.length > max ? `${s.slice(0, max - 1).trimEnd()}…` : s);
+const clip = (s: string, max = 48): string => (s.length > max ? `${headOf(s, max - 1).trimEnd()}…` : s);
 const listed = (parts: readonly string[]): string => (parts.length < 2 ? parts.join("") : `${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1]}`);
 const isDue = (t: Thing): boolean => t.kind === "task" || t.kind === "todo";
 const onNow = (t: Thing, now: number): boolean => t.kind === "event" && !t.over && t.at !== null && t.at <= now;
@@ -73,11 +75,14 @@ function whenSaid(t: Thing, now: number): string {
   return t.at > now && (t.day === startOfDay(now) || t.at - now < SOON) ? `in ${lengthSaid(Math.ceil((t.at - now) / MINUTE))}` : `${day} at ${clockSaid(t.at)}`;
 }
 
+/** When what is on now is over: a time today or in the night, else the day too. */
+const untilSaid = (end: number, now: number): string => (end - now > DAY ? `${dayName(startOfDay(end), now, true)} at ${clockSaid(end)}` : clockSaid(end));
+
 /** The second line of a thing's row. `day`: more than one day is listed, so each says its own. */
 function lineOf(t: Thing, now: number, day: boolean): string {
   if (t.kind === "date") return [[day ? capital(dayName(t.day, now, true)) : "", t.at !== null && t.end !== null ? rangeSaid(t.at, t.end) : ""].filter(Boolean).join(", "), t.where].filter(Boolean).join(" · ");
   const time = t.kind === "event"
-    ? onNow(t, now) ? `Now, until ${clockSaid(t.end ?? now)}` : t.at !== null && t.end !== null ? rangeSaid(t.at, t.end) : t.end !== null && t.end < addDays(t.day, 1) ? `Until ${clockSaid(t.end)}` : "All day"
+    ? onNow(t, now) ? `Now, until ${untilSaid(t.end ?? now, now)}` : t.at !== null && t.end !== null ? rangeSaid(t.at, t.end) : t.end !== null && t.end < addDays(t.day, 1) ? `Until ${clockSaid(t.end)}` : "All day"
     : t.kind === "reminder" ? `Reminder at ${clockSaid(t.at ?? now)}` : t.kind === "routine" ? `Runs at ${clockSaid(t.at ?? now)}`
       : t.late ? `Overdue, was due ${dayName(t.day, now)}` : `Due ${dayName(t.day, now, true)}`;
   const said = day && !isDue(t) && !onNow(t, now) ? `${capital(dayName(t.day, now, true))}, ${time.charAt(0).toLowerCase()}${time.slice(1)}` : time;
@@ -130,7 +135,7 @@ function daysSum(g: Extract<Glance, { ask: "day" | "week" }>, look: Look, unsure
 function nextSum(look: Look, unsure: boolean, calendar: boolean, now: number): Sum {
   const on = look.things.find((t) => onNow(t, now)), first = look.things.find((t) => !onNow(t, now));
   const then = first ? `${clip(first.title)}${first.at !== null && whenSaid(first, now).startsWith("in ") ? " " : ", "}${whenSaid(first, now)}` : "";
-  if (on) return { title: `On now: ${clip(on.title)}, until ${clockSaid(on.end ?? now)}`, sub: then ? `Then ${then}` : "Nothing after it in the next 30 days." };
+  if (on) return { title: `On now: ${clip(on.title)}, until ${untilSaid(on.end ?? now, now)}`, sub: then ? `Then ${then}` : "Nothing after it in the next 30 days." };
   if (first && isDue(first)) return { title: `Next: ${then}` };
   if (first) return { title: `Next: ${then}`, sub: lineOf(first, now, first.day !== startOfDay(now)) };
   return unsure ? { title: "What's next" } : !calendar ? { title: "Nothing is due" } : { title: "Nothing is coming up", sub: "The next 30 days are clear." };
@@ -190,8 +195,9 @@ function waiting(g: Glance, now: number): string {
   }
 }
 
-/** The rows for `g`, or none when no installed app can answer it. `answer`: null while the apps are being asked. */
-export function glanceItems(g: Glance, answer: GlanceAnswer | null, actions: readonly ActionInfo[], at: number): PaletteItem[] {
+const isPrivate = (t: Thing): boolean => t.hit?.facts?.private === true;
+/** The rows for `g`, or none when no installed app can answer it. `answer`: null while the apps are being asked. `hide`: somebody else may see the screen. */
+export function glanceItems(g: Glance, answer: GlanceAnswer | null, actions: readonly ActionInfo[], at: number, hide = false): PaletteItem[] {
   const sources = glanceSources(g, actions), now = answer?.now ?? at;
   if (!sources.size) return [];
   const app = (kind: ThingKind, day: number | null) => { const a = sources.get(kind); return a ? { appId: a.appId, name: a.appName || "its app", day } : null; };
@@ -201,13 +207,18 @@ export function glanceItems(g: Glance, answer: GlanceAnswer | null, actions: rea
   });
   const from = "from" in g ? g.from : startOfDay(now);
   if (!answer) return [summary({ title: waiting(g, now), sub: "Looking…" }, { parts: [], says: [] }, from)];
-  const unsure = answer.missing.length > 0, days = g.ask !== "day", calendar = sources.has("event"), seen = lookAt(g, answer.known, now);
+  const unsure = answer.missing.length > 0, days = g.ask !== "day", calendar = sources.has("event");
+  const known = hide ? { ...answer.known, things: answer.known.things.filter((t) => !isPrivate(t)) } : answer.known, seen = lookAt(g, known, now);
+  const kept = hide ? lookAt(g, answer.known, now).things.filter((t) => isPrivate(t) && !t.over).length : 0, keeps = kept ? `${hiddenWords(kept, "event")}.` : "";
   // Time nobody could check is not free.
   const look = unsure ? { ...seen, gaps: [], afterGap: null } : seen;
-  const sum = g.ask === "next" ? nextSum(look, unsure, calendar, now) : g.ask === "due" ? dueSum(g, look, unsure, now) : g.ask === "free" ? freeSum(g, look, unsure, now, answer.known.working) : daysSum(g, look, unsure, calendar, now);
+  // With something hidden a day is not called empty.
+  const said = g.ask === "next" ? nextSum(look, unsure || !!keeps, calendar, now) : g.ask === "due" ? dueSum(g, look, unsure, now) : g.ask === "free" ? freeSum(g, look, unsure, now, answer.known.working) : daysSum(g, look, unsure || !!keeps, calendar, now);
+  const sum = said.sub || !keeps || g.ask === "free" ? said : { ...said, sub: keeps };
   const left = look.things.filter((t) => !t.over);
   const events = left.filter((t) => t.kind === "event"), join = g.ask === "next" || g.ask === "day" ? canJoin(events.find((t) => canJoin(t, now)), now) : null;
   const says = [
+    ...(keeps && sum.sub !== keeps ? [keeps] : []),
     ...(look.others ? [`${look.others} more ${look.others === 1 ? "is" : "are"} for other people.`] : []),
     ...(look.incomplete ? ["Schedule could not read all of its events, so some may be missing."] : []),
     ...(answer.failed.length ? [`${listed(answer.failed)} did not answer, so this may not be all of it.`] : []),

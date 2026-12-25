@@ -4,7 +4,7 @@
 //   CHROME=/path/to/chromium node tools/e2e/builder-saves.e2e.mjs [--binary target/debug/mini] [--out DIR] [--old FILE.minipkg]
 // Not exercised: a model writing the app (a stand-in on this computer answers with a fixed page). `--old`: a package that an earlier
 // Builder really made; without it, the same app sends what such a page sends.
-import { check, must, plan, run, sleep, team, until, written } from "./builder-rig.mjs";
+import { check, must, plan, run, sleep, team, until, words, written } from "./builder-rig.mjs";
 
 const page = `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Site visits</title></head><body><main class="page"><h1>Site visits</h1>
 <form id="add" class="toolbar"><input id="who" class="field grow" aria-label="Customer" placeholder="Customer"><button class="button primary">Add visit</button></form><ul id="list" class="list"></ul>
@@ -26,7 +26,7 @@ await run(async () => {
   let id;
   const app = () => asha.frame(id);
   const line = () => app().locator("[data-mini-saves] section");
-  const said = async () => ((await line().count()) ? (await line().innerText()).replace(/\s+/g, " ") : "");
+  const said = async () => ((await line().count()) ? (await words(line())).replace(/\s+/g, " ") : "");
   const add = async (who) => { await app().getByLabel("Customer").fill(who); await app().getByRole("button", { name: "Add visit" }).click(); };
   const note = (text) => app().getByLabel("Notes for the team").fill(text);
   const open = async () => { await asha.view.getByRole("button", { name: "Site visits", exact: true }).first().click(); await until("the app", async () => (await app().locator("#list").count()) === 1); await sleep(300); };
@@ -43,7 +43,7 @@ await run(async () => {
     await asha.says("Site visits is ready");
     id = (await asha.apps()).find((a) => a.manifest.name === "Site visits").id;
     await asha.press("Open Site visits");
-    await until("the app", async () => (await app().locator("h1").innerText()) === "Site visits");
+    await until("the app", async () => (await words(app().locator("h1"))) === "Site visits");
     await add("Harbor Dental");
     await note("Meet at the side door.");
     await sleep(600);
@@ -61,7 +61,7 @@ await run(async () => {
     await add("Birch Street School");
     await note("Bring the spare projector. Ask Meena for the gate code.");
     await until("Mini's line", async () => /Your latest changes aren't saved Mini isn't answering\. Keep this open/.test(await said()), 8000);
-    must((await app().locator("#list").innerText()).includes("Birch Street School"), "the visit is gone from the list");
+    must((await words(app().locator("#list"))).includes("Birch Street School"), "the visit is gone from the list");
     await asha.picture("1-no-connection");
     await asha.view.emulateMedia({ colorScheme: "dark" });
     await asha.picture("2-no-connection-dark");
@@ -124,7 +124,7 @@ await run(async () => {
     await menu(asha.view, "Close and stop the app");
     const ask = dialog(asha.view, "Stop Site visits?");
     await ask.waitFor({ timeout: 5000 });
-    must((await ask.innerText()).includes("Your latest changes in Site visits aren't saved. If you stop it now, you lose them."), await ask.innerText());
+    must((await words(ask)).includes("Your latest changes in Site visits aren't saved. If you stop it now, you lose them."), await words(ask));
     await sleep(300);
     await asha.picture("6-close-and-stop");
     await ask.getByRole("button", { name: "Cancel" }).click();
@@ -156,7 +156,7 @@ await run(async () => {
     must((await popNote().inputValue()) === "Before the move.", "the window opened without the note");
     await offline(true);
     await popNote().fill("Typed in the other window.");
-    await until("Mini's line", async () => (await inPop().locator("[data-mini-saves] section").innerText().catch(() => "")).includes("isn't saved"), 9000);
+    await until("Mini's line", async () => (await words(inPop().locator("[data-mini-saves] section")).catch(() => "")).includes("isn't saved"), 9000);
     const closed = { yes: false, browser: "" };
     pop.on("close", () => { closed.yes = true; });
     pop.on("dialog", (d) => { closed.browser = d.type(); void d.dismiss(); });

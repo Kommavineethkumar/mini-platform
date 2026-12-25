@@ -1,4 +1,4 @@
-// Look again (Labs): a sign-in through Mini's own controls (signIns.ts) puts the site on the signed-in list. Nothing more of it
+// Look again: a sign-in through Mini's own controls (signIns.ts) puts the site on the signed-in list. Nothing more of it
 // is read, what was kept of it goes with its chip, the list is kept outside Forget, a visit renews it, History can take a site off,
 // and nothing is noted for a private or Agent tab or with the switch off, which also clears the list.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";

@@ -138,10 +138,13 @@ const normalizeQuote = (s: string) => s.replace(/\s+/g, " ").trim().slice(0, 400
 /** Estimated reading time in minutes for a text length (230 words a minute, 5.7 characters a word). */
 export const readingMinutes = (chars: number) => Math.max(1, Math.round(chars / 5.7 / 230));
 
-/** First lines of a document: a title guess for files whose PDF metadata has none. */
+/** A heading that names one part of a document: "Chapter 1. How soil begins", "2.1 Method", "Contents". */
+const PART = /^(?:(?:chapter|part|section|unit|lesson|appendix)\s+(?:\d+|[ivxlc]+|[a-z]|one|two|three|four|five)\b|\d{1,2}(?:\.\d{1,2})+\s|\d{1,2}[.)]\s|(?:\d{1,2}\s+)?(?:(?:table of )?contents|abstract|introduction|preface|foreword|(?:executive )?summary|acknowledge?ments?|list of (?:figures|tables))$)/i;
+
+/** First lines of a document: a title guess for files whose PDF metadata has none. A heading of one part says less than the file's name. */
 export function guessTitle(model: ReadingModel | null, fallback: string): string {
   const h = model?.headings.find((x) => x.level === 1 && x.page <= 3) ?? model?.headings.find((x) => x.page <= 2);
-  return h && h.text.length >= 3 ? h.text.slice(0, 120) : fallback;
+  return h && h.text.length >= 3 && !PART.test(h.text.trim()) ? h.text.slice(0, 120) : fallback;
 }
 
 /** A PDF's metadata title, or "" when it is the placeholder an authoring tool left behind ("untitled", "Microsoft Word - a.docx", a file name). */

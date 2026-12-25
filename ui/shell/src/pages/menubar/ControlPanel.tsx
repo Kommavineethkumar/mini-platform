@@ -63,7 +63,7 @@ export interface ControlPanelProps {
   /** Go to the box, ready for this. */
   onWrite: (to: GlanceAskTo) => void;
   /** Talk here, or in Mini where this window cannot listen. Answers with why it could not begin, or nothing. */
-  onTalk: () => Promise<string | undefined> | void;
+  onTalk: () => Promise<string | undefined> | undefined;
 }
 
 export function ControlPanel({ model, paused, modes, onWrite, onTalk }: ControlPanelProps) {

@@ -370,7 +370,7 @@ describe("update dialog", () => {
     await mount(h(KitUpdateDialog, { workspace: ws }));
     expect(text()).toContain("Version 2 is available");
     expect(text()).toContain("stays exactly as it is until you adopt it");
-    expect(text()).toMatch(/dev\.mini\.notes/);
+    expect(text()).toMatch(/Adds Notes/);
     expect(layout.value).toBe(before);
     expect(adoptionOf(ws)?.version).toBe(1);
     await click(/Adopt version 2/);

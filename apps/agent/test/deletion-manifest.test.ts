@@ -75,7 +75,7 @@ describe("deletion run manifest (review P1)", () => {
     const a = new AgentStore(kv);
     await chat(a, "c2");
     const g = gate();
-    kv.hold = (key) => (key === K.run("idx_c2") && !g.done ? (g.done = true, g.wait()) : undefined);
+    kv.hold = (key) => { if (key !== K.run("idx_c2") || g.done) return undefined; g.done = true; return g.wait(); };
     const first = a.deleteConversation("c2");
     await g.reached;
     const b = new AgentStore(kv);

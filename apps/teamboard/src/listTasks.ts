@@ -3,6 +3,7 @@
 //
 // It only takes off what it is sure of: a mark at the start, and "@name" or a date at the end. Anything it cannot read for
 // certain ("5/3", a name nobody here has) stays in the title, with a word about it. What it took off can be put back.
+import { homeDates } from "@mini/types/region";
 import type { Person } from "./core";
 import { parseDay } from "@mini/briefs/day";
 
@@ -66,7 +67,7 @@ const twoDays = (words: string): boolean => /^\d{1,2}\/\d{1,2}(\/\d{2,4})?$/.tes
 /** "Fri, Mar 13", with the year when it is another one. */
 export function dayWords(day: string, today: string): string {
   const [y, m, d] = day.split("-").map(Number);
-  return new Date(Date.UTC(y ?? 0, (m ?? 1) - 1, d ?? 1)).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", timeZone: "UTC", ...(day.slice(0, 4) !== today.slice(0, 4) ? { year: "numeric" } : {}) });
+  return new Date(Date.UTC(y ?? 0, (m ?? 1) - 1, d ?? 1)).toLocaleDateString(homeDates() ?? "en-US", { weekday: "short", month: "short", day: "numeric", timeZone: "UTC", ...(day.slice(0, 4) !== today.slice(0, 4) ? { year: "numeric" } : {}) });
 }
 
 // ---------------------------------------------------------------- what stands at the end of a line
@@ -75,10 +76,11 @@ const cut = (text: string, at: number): { text: string; words: string } => {
   const head = text.slice(0, at).replace(/[\s,;:(–—|-]+$/u, "");
   return { text: head, words: text.slice(head.length) };
 };
-const LOOSE_BEFORE = new Set(["for", "from", "of", "on", "since", "until", "till", "before", "after", "at", "the", "to", "and", "or", "in", "with", "by"]);
+export const LOOSE_BEFORE: ReadonlySet<string> = new Set(["for", "from", "of", "on", "since", "until", "till", "before", "after", "at", "the", "to", "and", "or", "in", "with", "by"]);
 
 type Taken<T> = ({ text: string; words: string } & T) | { hint: string } | null;
-function takeDue(text: string, today: string): Taken<{ day: string }> {
+/** A due date at the end of a line, also read by one line as a task (lineRead.ts). */
+export function takeDue(text: string, today: string): Taken<{ day: string }> {
   const said = /^(?:.*[\s,;(–—|-])?((?:due|by)\b:?\s*(?:on\s+)?([^@()]{2,28}?)\)?[.;]?)$/iu.exec(text);
   if (said?.[1] && said[2]) {
     const day = parseDay(said[2], today), at = text.length - said[1].length;
@@ -99,7 +101,7 @@ function takeDue(text: string, today: string): Taken<{ day: string }> {
 
 const fold = (s: string): string => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(/\s+/g, " ").trim();
 
-function takeWho(text: string, c: ListContext): Taken<{ id: string; name: string }> {
+export function takeWho(text: string, c: ListContext): Taken<{ id: string; name: string }> {
   const m = /(?:^|[\s,;(])(@([\p{L}\p{N}][^@()]*?)\)?[.,;]?)$/u.exec(text);
   if (!m?.[1] || !m[2]) return null;
   const name = fold(m[2]);

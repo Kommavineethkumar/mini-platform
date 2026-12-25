@@ -257,7 +257,7 @@ fn create_at_id(
     }
     let page = input.kind == PAGE_KIND;
     if page && (visibility != "org" || input.project_id.as_deref().is_some_and(|p| !p.is_empty())) {
-        return Err(MiniError::invalid("A page is for the whole organization or one of its workspaces, and is opened by signing in."));
+        return Err(MiniError::invalid("A page is for the whole organisation or one of its workspaces, and is opened by signing in."));
     }
     if page && (input.expires_at.is_some() || input.expires_in_sec.is_some()) {
         return Err(MiniError::invalid("A page stays until it is taken down."));
@@ -291,14 +291,14 @@ fn create_at_id(
     if let Some(pid) = &project_id {
         let p = tx.project_by_id(pid)?.ok_or_else(|| MiniError::not_found("Project not found."))?;
         if p.org_id != org.id || workspace_id.as_ref().is_some_and(|w| w != &p.workspace_id) {
-            return Err(MiniError::invalid("The project does not belong to this organization / workspace."));
+            return Err(MiniError::invalid("The project does not belong to this organisation / workspace."));
         }
         perm::require(tx, user, Perm::ViewProject, &Target::Project(p.id.clone()))?;
         workspace_id = Some(p.workspace_id);
     } else if let Some(wid) = &workspace_id {
         let w = tx.workspace_by_id(wid)?.ok_or_else(|| MiniError::not_found("Workspace not found."))?;
         if w.org_id != org.id {
-            return Err(MiniError::invalid("The workspace does not belong to this organization."));
+            return Err(MiniError::invalid("The workspace does not belong to this organisation."));
         }
         perm::require(tx, user, Perm::ViewWorkspace, &Target::Workspace(w.id.clone()))?;
     }
@@ -379,7 +379,7 @@ pub fn update_page(tx: &mut Tx<'_>, user: &User, org_key: &str, id: &str, input:
         .filter(|s| admin || s.created_by == user.id || scope_visible(tx, user, s))
         .ok_or_else(|| MiniError::not_found("This page does not exist or was taken down."))?;
     if page.created_by != user.id && !admin {
-        return Err(MiniError::forbidden("Only the person who published this page or an organization admin can change it."));
+        return Err(MiniError::forbidden("Only the person who published this page or an organisation admin can change it."));
     }
     if !scope_visible(tx, user, &page) {
         return Err(MiniError::forbidden("You are no longer in the workspace this page is for."));
@@ -592,7 +592,7 @@ pub fn revoke(tx: &mut Tx<'_>, user: &User, org_key: &str, id: &str) -> MiniResu
     perm::require(tx, user, Perm::ReadOrg, &Target::Org(org.id.clone()))?;
     let s = tx.snapshot_by_id(id)?.filter(|s| s.org_id == org.id).ok_or_else(|| MiniError::not_found("Snapshot not found."))?;
     if s.created_by != user.id && !perm::can(tx, user, Perm::ManageOrg, &Target::Org(org.id.clone()))? {
-        return Err(MiniError::forbidden("Only the person who shared this snapshot or an organization admin can revoke it."));
+        return Err(MiniError::forbidden("Only the person who shared this snapshot or an organisation admin can revoke it."));
     }
     let changed = tx.revoke_snapshot(&s.id, now_ms(), &user.id)?;
     if changed {

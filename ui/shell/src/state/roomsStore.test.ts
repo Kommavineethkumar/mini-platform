@@ -4,9 +4,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { markReady, registerFrame } from "../frame/bridge";
 import { columns, type ViewItem } from "./layout";
 import {
-  CURRENT_KEY, SAVE_DELAY, __resetRoomsForTests, currentRoom, currentRoomId, deleteRoomWithUndo, dismissRoomSuggestion, enterRoom, flushRooms, leaveRoom, renameRoomTo,
+  CURRENT_KEY, SAVE_DELAY, __resetRoomsForTests, currentRoom, currentRoomId, deleteRoomWithUndo, dismissRoomSuggestion, enterRoom, flushRooms, leaveRoom, renameRoomTo, roomsIn,
   resizeRoomPanes, rooms, roomsKey, roomsState, saveAsRoom, suggestion,
 } from "./roomsStore";
+import { parseRooms, serializeRooms, type RoomsState } from "./rooms";
 import { sidebarEntries } from "./sidebar";
 import type { SbEntry } from "./sidebarModel";
 import { apps, focusedId, hooks, layout, layoutHistory, toasts, undoLayout, winW } from "./store";
@@ -123,11 +124,65 @@ describe("the rooms store", () => {
     other.rooms[0].name = "Renamed elsewhere";
     localStorage.setItem(key, JSON.stringify(other));
     window.dispatchEvent(new StorageEvent("storage", { key }));
-    expect(rooms.value[0]!.name).toBe("Renamed elsewhere");
+    expect(rooms.value[0].name).toBe("Renamed elsewhere");
     other.rooms = [];
     localStorage.setItem(key, JSON.stringify(other));
     window.dispatchEvent(new StorageEvent("storage", { key }));
     expect(currentRoomId.value).toBeNull();
+  });
+
+  /** Another window's save: it writes the whole list, and this window hears of it. `heard` false: the word of it is still on its way. */
+  const elsewhere = (change: (s: RoomsState) => RoomsState, heard = true) => {
+    localStorage.setItem(key, serializeRooms(change(parseRooms(localStorage.getItem(key)))));
+    if (heard) window.dispatchEvent(new StorageEvent("storage", { key }));
+  };
+  const names = () => parseRooms(localStorage.getItem(key)).rooms.map((r) => r.name).sort();
+
+  it("keeps a room made here when another window saves its own a moment later", () => {
+    layout.value = { mode: 2, items: [v("a", "agent"), v("n", "notes")] };
+    const first = must(saveAsRoom({ name: "First" }));
+    flushRooms();
+    leaveRoom();
+    const mine = must(saveAsRoom({ name: "Mine" }));
+    vi.advanceTimersByTime(100);
+    elsewhere((s) => ({ ...s, rooms: [...s.rooms.map((r) => ({ ...r, name: "First, renamed there" })), { ...first, id: "rm_there001", name: "Theirs" }] }));
+    expect(rooms.value.map((r) => r.name).sort()).toEqual(["First, renamed there", "Mine", "Theirs"]);
+    expect(currentRoomId.value).toBe(mine.id);
+    vi.advanceTimersByTime(SAVE_DELAY);
+    expect(names()).toEqual(["First, renamed there", "Mine", "Theirs"]);
+  });
+
+  it("does not write over a room another window saved before the word of it arrives", () => {
+    layout.value = { mode: 2, items: [v("a", "agent"), v("n", "notes")] };
+    const first = must(saveAsRoom({ name: "First" }));
+    flushRooms();
+    renameRoomTo(first.id, "Renamed here");
+    elsewhere((s) => ({ ...s, rooms: [...s.rooms, { ...first, id: "rm_there001", name: "Theirs" }] }), false);
+    vi.advanceTimersByTime(SAVE_DELAY);
+    expect(names()).toEqual(["Renamed here", "Theirs"]);
+    expect(rooms.value.map((r) => r.name).sort()).toEqual(["Renamed here", "Theirs"]);
+  });
+
+  it("leaves out what either window deleted, and a delete here is not undone by the other window's save", () => {
+    layout.value = { mode: 2, items: [v("a", "agent"), v("n", "notes")] };
+    const a = must(saveAsRoom({ name: "A" }));
+    leaveRoom();
+    const b = must(saveAsRoom({ name: "B" }));
+    flushRooms();
+    deleteRoomWithUndo(a.id);
+    elsewhere((s) => ({ ...s, rooms: s.rooms.filter((r) => r.id !== b.id) }));
+    vi.advanceTimersByTime(SAVE_DELAY);
+    expect(names()).toEqual([]);
+  });
+
+  it("a delete made here stands after the rooms of another workspace were looked at (Kept copies in Settings does)", () => {
+    layout.value = { mode: 2, items: [v("a", "agent"), v("n", "notes")] };
+    const a = must(saveAsRoom({ name: "A" }));
+    flushRooms();
+    deleteRoomWithUndo(a.id);
+    expect(roomsIn("ws_other")).toEqual([]);
+    vi.advanceTimersByTime(SAVE_DELAY);
+    expect(names()).toEqual([]);
   });
 
   it("keeps working in memory when storage refuses writes", () => {

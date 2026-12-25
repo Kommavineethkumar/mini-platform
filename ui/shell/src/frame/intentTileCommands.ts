@@ -20,7 +20,7 @@ export function intentTilePaletteItems(query: string): PaletteItem[] {
   const text = query.replace(/\s+/g, " ").trim().slice(0, MAX_TEXT);
   if (!labIntentTile.value || !text) return [];
   const p = previewIntent(text);
-  if (!p || !p.result.ok || !p.result.plan.strong || p.same) return [];
+  if (!p?.result.ok || !p.result.plan.strong || p.same) return [];
   return [{
     id: `command:${TILE_PREFIX}${text}`,
     kind: "view",
@@ -67,7 +67,7 @@ export function runIntentTileCommand(name: string): boolean {
   if (name === TILE_OPEN) { paletteOpen.value = false; setTimeout(openField, 0); return true; }
   if (!name.startsWith(TILE_PREFIX)) return false;
   const p = previewIntent(name.slice(TILE_PREFIX.length));
-  if (!p || !p.result.ok) return false;
+  if (!p?.result.ok) return false;
   const plan = p.result.plan;
   paletteOpen.value = false;
   openOnStage(() => { arrangeIntent(plan); });

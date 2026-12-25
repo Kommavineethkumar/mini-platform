@@ -313,7 +313,7 @@ const plural = (n: number, one: string, many: string): string => `${n} ${n === 1
 /** "Asha", "Asha and Ben", "Asha, Ben and Kai", "Asha, Ben and 3 others". */
 export function namesText(names: readonly string[], most = 3): string {
   if (names.length === 0) return "";
-  if (names.length === 1) return names[0]!;
+  if (names.length === 1) return names[0];
   if (names.length <= most) return `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
   return `${names.slice(0, most - 1).join(", ")} and ${plural(names.length - (most - 1), "other", "others")}`;
 }

@@ -20,9 +20,14 @@
 .ic-line.ic-mark { display: flex; align-items: center; gap: var(--sp-2); }
 .ic-dot { flex: none; display: inline-flex; justify-content: center; min-width: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .ic-dot > i { display: inline-flex; align-items: center; justify-content: center; width: 12px; height: 12px; border: 1px solid var(--muted); border-radius: var(--r-xs, 3px); }
-.ic-mark.done .ic-line-text { color: var(--muted); }
 .ic-line-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ic-mark.done .ic-line-text { color: var(--muted); }
 .ic-sent-also { font-size: var(--fs-sm); color: var(--muted); }
+/* Several things at once: the ones that stay, and how the app in hand gets the others. */
+.ic-left { flex: none; display: flex; flex-direction: column; gap: var(--sp-1); padding: 0 var(--sp-1); color: var(--ink2); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.ic-left p { display: flex; align-items: baseline; gap: var(--sp-2); margin: 0; }
+.ic-left svg { flex: none; color: var(--warn); transform: translateY(1px); }
+.ic-how { flex: none; margin: 0; padding: 0 var(--sp-1); color: var(--ink2); font-size: var(--fs-sm); }
 /* The field that finds an app. Out of sight with few apps, until something is typed; the marked row then shows where the keyboard is. */
 .ic-find { flex: none; display: flex; align-items: center; gap: var(--sp-2); min-height: max(32px, var(--hit)); padding: 0 var(--sp-25); border-radius: var(--r-md); background: var(--fill); }
 .ic-find input { flex: 1; min-width: 0; padding: 0; border: 0; background: transparent; color: var(--ink); font: inherit; font-size: var(--field-fs); outline: none; }

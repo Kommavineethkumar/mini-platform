@@ -66,6 +66,7 @@ export const LOCAL_BUILD = {
   renamed: (from: string, to: string) => (from === to ? `${to} has its new icon` : `${from} is now ${to}`),
   note: "Installed on this computer only. Not signed, not shared.",
   next: "To give it to other people, press Share in Builder.",
+  updated: "Updated on this computer only. If you shared it, press Share in Builder to send people this version.",
 } as const;
 
 export function InstallFlow(props: {
@@ -112,12 +113,14 @@ export function InstallFlow(props: {
   const finish = (app: InstalledApp, reach?: string[], had?: ShellApp) => {
     // A new name or icon for an app that is here is said in one line; there is nothing to open or to turn on.
     if (had && target.naming) { props.toast(LOCAL_BUILD.renamed(had.manifest.name, app?.manifest?.name || target.name)); props.onDone(app); return; }
-    props.toast(target.updating || had ? `${target.name} updated` : `${target.name} installed`);
+    const said = () => props.toast(target.updating || had ? `${target.name} updated` : `${target.name} installed`);
     if (target.updating && target.appId) noteUpdated(target.appId, app?.version || review?.r.app.version || target.updateOffer?.version, target.updating.version);
-    if (target.local && !target.updating) { setLocal(app); return; }
+    if (target.local && !target.updating) { said(); setLocal(app); return; }
     // A service from outside Mini does nothing until it is turned on: the ready screen says so and offers it.
     const offers = review?.r.background?.needsEnable ?? (Boolean(app?.manifest?.background) && (app as { firstParty?: boolean }).firstParty !== true);
+    // Its own screen says that it is in, so no notice says it again.
     if ((labTouch.value || offers || target.shared || fromFile) && !target.updating) { setReady({ app, reach: reach ?? autoReach(app) }); return; }
+    said();
     props.onDone(app);
   };
 
@@ -148,7 +151,7 @@ export function InstallFlow(props: {
   useEffect(() => { if (fixed && !pressFirst && !confirming) void start(); }, []);
 
   if (local) return <LocalDoneDialog app={local} had={before.get(local?.id)?.manifest} name={target.name} onDone={() => props.onDone(local)} />;
-  if (ready) return <ReadyDialog app={ready.app} had={before.get(ready.app?.id)?.manifest} settle={fromFile || Boolean(target.shared)} reach={ready.reach} about={target.about} plain={Boolean(target.shared)} name={target.name} tree={tree} onDone={() => props.onDone(ready.app)} />;
+  if (ready) return <ReadyDialog app={ready.app} alone={alone} had={before.get(ready.app?.id)?.manifest} settle={fromFile || Boolean(target.shared)} reach={ready.reach} about={target.about} plain={Boolean(target.shared)} name={target.name} tree={tree} onDone={() => props.onDone(ready.app)} />;
 
   const pickedScope: Scope = fixed ?? opts.find((o) => o.value === pick)?.scope ?? { kind: "user" };
   const where = scopeLabel(pickedScope, tree);
@@ -171,7 +174,7 @@ export function InstallFlow(props: {
   }
 
   if (review) {
-    return <ReviewDialog target={target} review={review.r} lines={review.lines} tree={tree} busy={confirmation.busy} error={confirmation.error}
+    return <ReviewDialog target={target} alone={alone} review={review.r} lines={review.lines} tree={tree} busy={confirmation.busy} error={confirmation.error}
       updating={Boolean(target.updating)} had={review.had} onChange={(lines) => setReview({ ...review, lines })} onConfirm={confirmation.confirm}
       previous={target.updating?.manifest?.capabilities?.map((c) => c.id)} onKeep={target.updating ? keep : undefined}
       onCheckUpdates={confirmation.stale ? props.onCheckUpdates ?? props.onClose : undefined} onClose={props.onClose} />;
@@ -197,7 +200,7 @@ export function InstallFlow(props: {
 
   const confirmable = (!fixed || alone) && !target.updating && Boolean(target.version);
   if (confirming && confirmable && target.version) {
-    const copy = confirmCopy({ name: target.name, version: target.version, where, asks: target.asks });
+    const copy = confirmCopy({ name: target.name, version: target.version, where, asks: target.asks, alone });
     const final = copy.button !== "Continue";
     return (
       <Dialog title={`Install ${target.name}?`} sub={`Version ${target.version}`} width={480} onClose={props.onClose}
@@ -375,6 +378,8 @@ function WhyNot({ error }: { error?: string }) {
 
 export function ReviewDialog(props: {
   target: InstallTarget; review: InstallReview; lines: ReviewLine[]; tree: ContextsTree | undefined; updating: boolean; busy: boolean; error?: string;
+  /** Nobody else could be meant (a Mini with one workspace, the person's own), so nothing says who it is for. */
+  alone?: boolean;
   onChange: (l: ReviewLine[]) => void; onConfirm: (l: ReviewLine[]) => void; onCheckUpdates?: () => void; onClose: () => void;
   /** An update: the installed version's capability ids, so the map marks what this version no longer asks for. */
   previous?: readonly string[];
@@ -385,7 +390,7 @@ export function ReviewDialog(props: {
   /** A local build of an app that is here: the app as it is now. */
   had?: ShellApp;
 }) {
-  const { review, lines, target } = props;
+  const { review, lines, target, alone } = props;
   const stale = Boolean(props.onCheckUpdates);
   const recovery = useRef<HTMLSpanElement>(null);
   useEffect(() => { if (stale) recovery.current?.querySelector("button")?.focus(); }, [stale]);
@@ -411,10 +416,10 @@ export function ReviewDialog(props: {
   // A local build of an app that is here. A change of name or icon is called that only when it asks for nothing more.
   const had = localBuild ? props.had : undefined;
   const renaming = Boolean(had && target.naming && !hasNew);
-  const title = replaces ? `Replace ${replaces.name}` : had ? (renaming ? LOCAL_BUILD.rename(had.manifest.name, review.app.name) : LOCAL_BUILD.update(review.app.name)) : localBuild ? LOCAL_BUILD.title(review.app.name, review.app.version) : needsMore ? `${review.app.name} ${review.app.version} needs more` : props.updating ? "Review update" : "Review install";
+  const title = replaces ? `Replace ${replaces.name}` : had ? (renaming ? LOCAL_BUILD.rename(had.manifest.name, review.app.name) : LOCAL_BUILD.update(review.app.name)) : localBuild ? LOCAL_BUILD.title(review.app.name, review.app.version) : needsMore ? `${review.app.name} ${review.app.version} needs more` : props.updating ? "Review update" : alone ? `Install ${review.app.name}?` : "Review install";
   const plainSub = had ? (hasNew ? "Added access is marked. Nothing changes until you accept." : LOCAL_BUILD.kept) : localBuild ? LOCAL_BUILD.sub : needsMore ? "Added access is marked. Nothing installs until you accept."
     : fromFile ? "From a file · publisher not verified. Nothing changes until you accept."
-    : props.updating && hasNew ? "New permissions are marked. Nothing changes until you accept." : "Nothing changes until you accept.";
+    : props.updating && hasNew ? "New permissions are marked. Nothing changes until you accept." : alone ? "Nothing changes until you press Install." : "Nothing changes until you accept.";
   // Flow LIB-06: a review raised outside this window names that in its heading, unless a replace or added access is the headline.
   const away = props.elsewhere && !replaces && !needsMore && !localBuild
     ? elsewhereHeading({ name: review.app.name, version: review.app.version, source: review.source, updating: props.updating, where }) : undefined;
@@ -422,7 +427,7 @@ export function ReviewDialog(props: {
   const working = lab ? (props.updating ? "Updating…" : "Installing…") : "Working…";
   const permsHead = `perms-${useId()}`;
   const primary = props.busy ? working : replaces ? "Replace and install" : props.updating ? (needsMore ? "Accept and update" : "Update and allow")
-    : had ? (renaming ? (had.manifest.name === review.app.name ? "Change icon" : "Rename") : "Update") : localBuild ? "Install" : fromFile ? "Install anyway" : lab ? `Install for ${forWhom(where)}` : n ? "Install and allow" : "Install";
+    : had ? (renaming ? (had.manifest.name === review.app.name ? "Change icon" : "Rename") : "Update") : localBuild ? "Install" : fromFile ? "Install anyway" : alone ? "Install" : lab ? `Install for ${forWhom(where)}` : n ? "Install and allow" : "Install";
   return (
     <Dialog title={away?.title ?? title} sub={sub} width={600} onClose={props.onClose}
       footer={<>
@@ -530,18 +535,18 @@ const autoReach = (app: InstalledApp): string[] => (app?.manifest?.capabilities 
  * in one line what it can reach. What it added (screens, a widget, a background part) is one press away. Open is offered once
  * the app is in the shell's list with a view to open; nothing else happens on its own.
  */
-export function ReadyDialog(props: { app: InstalledApp; /** The person or someone they know brought this app: offer what it can do in their day. */ settle?: boolean; had?: ShellApp["manifest"]; reach: readonly string[]; /** What it does, in its own words: the reason to open it. */ about?: string; /** Leave out the parts it added: someone who was given an app wants to open it. */ plain?: boolean; name: string; tree: ContextsTree | undefined; onDone: () => void }) {
+export function ReadyDialog(props: { app: InstalledApp; /** Nobody else could be meant, so who it is for is not said. */ alone?: boolean; /** The person or someone they know brought this app: offer what it can do in their day. */ settle?: boolean; had?: ShellApp["manifest"]; reach: readonly string[]; /** What it does, in its own words: the reason to open it. */ about?: string; /** Leave out the parts it added: someone who was given an app wants to open it. */ plain?: boolean; name: string; tree: ContextsTree | undefined; onDone: () => void }) {
   const { app } = props;
   const name = app?.manifest?.name || props.name;
   const shell = app?.id ? appById.value.get(app.id) : undefined;
   const openable = Boolean(shell?.enabled && shell.manifest.views?.length);
   const doneRef = useRef<HTMLSpanElement>(null);
   useEffect(() => { doneRef.current?.querySelector("button")?.focus(); }, []);
-  const scope = app?.scope ? forYou(scopeLabel(app.scope, props.tree)) : undefined;
+  const scope = app?.scope && !props.alone ? forYou(scopeLabel(app.scope, props.tree)) : undefined;
   const about = props.about?.trim() || app?.manifest?.description?.trim();
   const added = props.plain ? [] : addedLines(shell?.manifest ?? app?.manifest);
   return (
-    <Dialog title={`${name} is ready`} sub={scope ? `Installed for ${scope}.` : "Installed."} width={460} onClose={props.onDone}
+    <Dialog title={`${name} is ready`} sub={scope ? `Installed for ${scope}.` : props.alone ? undefined : "Installed."} width={460} onClose={props.onDone}
       footer={<>
         <span ref={doneRef}><Button kind={openable ? undefined : "primary"} onClick={props.onDone}>Done</Button></span>
         {openable && shell && <Button kind="primary" onClick={() => { openApp(shell); props.onDone(); }}>Open {name}</Button>}
@@ -580,7 +585,7 @@ export function LocalDoneDialog(props: { app: InstalledApp; had?: ShellApp["mani
       </>}>
       <div data-testid="install-local" style={{ display: "flex", alignItems: "center", gap: "var(--sp-3)", fontSize: "var(--fs-sm)" }}>
         <AppIcon appId={props.app?.id} name={name} category={props.app?.manifest?.category} size={44} />
-        <div class="muted" style={{ flex: 1, minWidth: 0 }}>{LOCAL_BUILD.note} {LOCAL_BUILD.next}</div>
+        <div class="muted" style={{ flex: 1, minWidth: 0 }}>{props.had ? LOCAL_BUILD.updated : `${LOCAL_BUILD.note} ${LOCAL_BUILD.next}`}</div>
       </div>
       {props.app?.id && <SettleIn appId={props.app.id} had={props.had} />}
     </Dialog>

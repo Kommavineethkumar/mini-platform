@@ -59,6 +59,8 @@ export interface Ask {
   after?: ReplyId;
   /** When they said they are on it. */
   on?: number;
+  /** The ids of the notices before this one, when the same question was asked again: their lines open this thread too. */
+  earlier?: string[];
 }
 export type VersionId = `v:${string}`;
 export const isVersionId = (id: unknown): id is VersionId => typeof id === "string" && /^v:[a-z0-9]{8,32}$/.test(id);
@@ -123,9 +125,12 @@ export function validNote(id: string, value: unknown): string | null {
 }
 
 /** What a later Canvas adds to an ask is let through: refusing it would hide the whole thread here. */
+/** The most earlier notices of one question that are kept. */
+export const EARLIER_MAX = 5;
 export function isAsk(a: unknown): a is Ask {
   return isRecord(a) && !authorProblem(a.to) && !authorProblem(a.by) && isTime(a.at) && typeof a.note === "string" && /^[A-Za-z0-9-]{8,64}$/.test(a.note) &&
-    (a.after === undefined || (typeof a.after === "string" && NOTE_ID.test(a.after) && a.after[0] === "r")) && (a.on === undefined || isTime(a.on));
+    (a.after === undefined || (typeof a.after === "string" && NOTE_ID.test(a.after) && a.after[0] === "r")) && (a.on === undefined || isTime(a.on)) &&
+    (a.earlier === undefined || (Array.isArray(a.earlier) && a.earlier.length <= EARLIER_MAX && a.earlier.every((n) => typeof n === "string" && n.length <= 64)));
 }
 
 /** An app's mark on a question: exactly Builder, a time and `ask: true`; nothing else, so no person can ride along in it. */

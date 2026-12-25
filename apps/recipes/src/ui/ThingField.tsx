@@ -140,7 +140,9 @@ export function FolderField({ label, value, required, onChange, error }: ThingFi
     foldersIn(".").then((r) => { if (live) setTop(r); }, () => { if (live) setTop("gone"); });
     return () => { live = false; };
   }, []);
-  if (top === "gone") return <Field label={label} value={value} onInput={onChange} icon="folder" error={error} placeholder="docs/plans" hint="Your folders can’t be listed here. Type the folder’s path inside the workspace." />;
+  // The whole workspace is kept as ".", which says nothing to a person: it reads as an empty field that says so.
+  const whole = value === ".";
+  if (top === "gone") return <Field label={label} value={whole ? "" : value} onInput={(v) => onChange(whole && !v.trim() ? value : v)} icon="folder" error={error} placeholder={whole ? ROOT : "docs/plans"} hint="Your folders can’t be listed here. Type where the folder is, such as docs/plans." />;
   return (
     <Closed label={label} icon="folder" error={error} empty="Choose a folder" shown={value === "." ? ROOT : value} onClear={!required && value ? () => onChange("") : undefined}>
       {(close) => <FolderList top={top} start={value} onPick={(p) => { onChange(p); close(); }} />}

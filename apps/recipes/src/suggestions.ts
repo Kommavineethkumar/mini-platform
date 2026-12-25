@@ -53,7 +53,7 @@ export function offerOf(copy: Recipe, shared: Recipe): Offer {
   const kept = copy.inputs.filter((i) => i.default && i.default !== out.inputs.find((o) => o.name === i.name)?.default);
   return {
     file: JSON.parse(text), opened: readRecipeFile(text),
-    left: [...left, ...kept.map((i) => `The value filled in for “${i.label}”, which stays yours.`), ...(copy.mode === "full" ? ["Full mode. Everyone turns that on for themselves."] : [])],
+    left: [...left, ...kept.map((i) => `The value filled in for “${i.label}”, which stays yours.`), ...(copy.mode === "full" ? ["“Run every step”. Everyone turns that on for themselves."] : [])],
   };
 }
 

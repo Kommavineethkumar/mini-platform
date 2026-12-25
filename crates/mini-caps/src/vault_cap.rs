@@ -1,7 +1,7 @@
 //! `vault` capability for apps: manage metadata, fill a login into a webview, and (host-internal) use a secret.
 //! Apps never receive a secret from here.
 use crate::util::*;
-use crate::vault::Vault;
+use crate::vault::{minis_own, Vault};
 use mini_contract::*;
 use rand::{seq::SliceRandom, Rng};
 use serde_json::{json, Value};
@@ -52,13 +52,14 @@ impl Capability for VaultCap {
         Box::pin(async move {
             match call.op.as_str() {
                 // Whether the vault is locked and how many items it holds, and nothing about any item: no names,
-                // sites, kinds or ids (CHANGE_REQUESTS WG-VAULT1). A locked vault reads as zero items, as `list` does.
+                // sites, kinds or ids (CHANGE_REQUESTS WG-VAULT1). A locked vault reads as zero items, as `list` does. What
+                // Mini keeps there for itself is not counted: Vault shows it apart from the person's things.
                 "status" => {
                     let dir = call.env.profile_dir();
                     let (locked, count) = blocking(move || {
                         let vault = Vault::open(&dir)?;
                         let locked = vault.status().locked;
-                        Ok((locked, if locked { 0 } else { vault.list(None).len() }))
+                        Ok((locked, if locked { 0 } else { vault.list(None).iter().filter(|m| !minis_own(&m.kind, m.username.as_deref())).count() }))
                     })
                     .await?;
                     json(json!({ "locked": locked, "count": count }))

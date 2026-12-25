@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-// "What do you want to do first?": the first card of a new Dashboard, from its goals to stepping back and going away.
+// "What do you want to do?": the first card of a new Dashboard, from its goals to stepping back and going away.
 import { afterEach, assert, describe, expect, it, vi } from "vitest";
 import { START_GOALS } from "@mini/types";
 import { render } from "preact";
@@ -8,7 +8,7 @@ import { Store } from "../src/store";
 import { App } from "../src/ui/App";
 import { modal } from "../src/ui/ctx";
 import { SETUP_DISMISSED_KEY, SETUP_PROGRESS_KEY } from "../src/core/setup";
-import { cardGoals, goalOpens, underWay } from "../src/core/firstCard";
+import { cardGoals, goalOpens, nextGoal, underWay } from "../src/core/firstCard";
 import type { ActivityRow, HostApi } from "../src/client";
 import { DOC_KEY } from "../src/core/doc";
 
@@ -50,12 +50,23 @@ describe("what it offers", () => {
     expect(cardGoals(ALL).slice(0, 4).every((g) => !g.gets)).toBe(true);
     const few = cardGoals(["dev.mini.browser", "dev.mini.editor", "dev.mini.terminal", "dev.mini.notes"]);
     expect(few.slice(0, 4).map((g) => [g.goal.id, g.gets])).toEqual([["write", undefined], ["research", undefined], ["code", undefined], ["week", "dev.mini.schedule"]]);
-    expect(goalOpens(few[3]!)).toEqual([{ app: "core", view: "library", params: { tab: "apps", show: "dev.mini.schedule", goal: "week" } }]);
+    expect(goalOpens(few[3])).toEqual({ app: "core", view: "library", params: { tab: "apps", show: "dev.mini.schedule", goal: "week" } });
   });
-  it("opens a goal's two apps side by side", () => {
+  it("has Mini open a goal's two apps together, so one never takes the other's place", () => {
     const read = cardGoals(ALL).find((g) => g.goal.id === "read");
     assert(read);
-    expect(goalOpens(read).map((o) => [o.app, !!o.beside])).toEqual([["dev.mini.reader", false], ["dev.mini.notes", true]]);
+    expect(goalOpens(read)).toEqual({ app: "core", view: "library", params: { tab: "apps", show: "dev.mini.reader", goal: "read" } });
+  });
+  it("has one fitting next goal for each, never one already started", () => {
+    const all = cardGoals(null);
+    for (const g of START_GOALS) {
+      const { next, rest } = nextGoal(all, [g.id]);
+      expect(next && next.goal.id !== g.id, g.id).toBe(true);
+      expect(rest.length).toBe(START_GOALS.length - 2);
+    }
+    expect(nextGoal(all, ["project", "week", "write"]).next?.goal.id).not.toBe("project");
+    expect(nextGoal(all, START_GOALS.map((g) => g.id))).toEqual({ next: undefined, rest: [] });
+    expect(nextGoal(all, []).next).toBeUndefined();
   });
   it("counts asking the agent as one thing started", () => {
     expect([underWay({ goals: ["write"] }, false), underWay({ goals: ["write"] }, true), underWay({ goals: ["write", "week"] }, false)]).toEqual([false, true, true]);
@@ -65,8 +76,8 @@ describe("what it offers", () => {
 describe("on the Dashboard", () => {
   it("shows four goals, the rest behind More, and opens the app ready to work", async () => {
     const { openView, m } = await mount();
-    expect(card()?.textContent).toContain("What do you want to do first?");
-    expect(goals()).toEqual(["write", "week", "project", "read"]);
+    expect(card()?.textContent).toContain("What do you want to do?");
+    expect(goals()).toEqual(["write", "week", "ask", "project"]);
     await press(button("More to do"));
     expect(goals().length).toBe(START_GOALS.length);
     expect([...root.querySelectorAll(".fc h3")].map((x) => x.textContent)).toEqual(["At work", "At home"]);
@@ -91,12 +102,36 @@ describe("on the Dashboard", () => {
   it("steps back to one line after two, and can start something else", async () => {
     await mount({ model: false });
     await press(root.querySelector('[data-goal="write"]'));
-    expect(goals().length).toBe(4);
-    await press(root.querySelector('[data-goal="week"]'));
+    expect(goals()).toEqual(["project"]);
+    await press(root.querySelector('[data-goal="project"]'));
     expect(goals()).toEqual([]);
     expect(card()?.textContent).toContain("Finish setting up");
     await press(button("Start something else"));
     expect(goals().length).toBe(4);
+  });
+
+  it("moves on by itself after the first thing, to one that goes with it, and keeps the rest behind More", async () => {
+    await mount({ model: false });
+    await press(root.querySelector('[data-goal="project"]'));
+    expect(card()?.textContent).toContain("What you could do next");
+    expect(goals()).toEqual(["week"]);
+    await press(button("More to do"));
+    expect(card()?.textContent).toContain("What do you want to do next?");
+    expect(goals()[0]).toBe("week");
+    expect(goals()).not.toContain("project");
+    expect(goals().length).toBe(START_GOALS.length - 1);
+    await press(button("Show less"));
+    expect(goals()).toEqual(["week"]);
+  });
+
+  it("knows what was started in first run", async () => {
+    const { s } = await mount({ model: false });
+    await act(async () => { s.heardGoals(["trip"]); });
+    expect(goals()).toEqual(["bills"]);
+    // Also when the shell said it before the Dashboard had read what it keeps.
+    s.setup.value = null;
+    await act(async () => { await s.loadSetup(); });
+    expect(goals()).toEqual(["bills"]);
   });
 
   it("goes once two things were started and setup is done", async () => {
@@ -136,6 +171,12 @@ describe("the Ask box on a new Mini", () => {
     render(null, root);
     await mount({ model: true, activity: [agentDid] });
     expect(chips()?.[0]).toBe("What needs my attention today?");
+  });
+  it("answers what it can do with the Agent's own list, with no question asked", async () => {
+    const { openView, m } = await mount({ model: false });
+    await press([...root.querySelectorAll("button")].find((b) => b.textContent === "What can you do for me?"));
+    expect(openView).toHaveBeenCalledExactlyOnceWith({ app: "dev.mini.agent", view: "main", params: { ideas: true } });
+    expect(m.get(SETUP_PROGRESS_KEY)).toBeUndefined();
   });
   it("says the question waits in the Agent when there is no model, and does not count it as asked", async () => {
     const { m } = await mount({ model: false });

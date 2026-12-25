@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 // The film in the real Canvas, written by the real Agent worker: it plays by itself, the person takes over, asks, and is answered.
-import { describe, expect, it, vi } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 import { act } from "preact/test-utils";
 
 const mocks = vi.hoisted(() => ({
@@ -36,7 +36,11 @@ import worker from "../../agent/src/worker";
 import { boardPane } from "../../agent/src/ui/boardModel";
 import { ON, call, fakeCtx, say, type CapArgs } from "../../agent/test/liveboardHost";
 import { STEER } from "../src/useFilm";
+import { loadEvery } from "../src/late";
 import { joinHarness, tick, until } from "./liveboardJoin";
+
+// What is fetched when it is first used is here already; its coming has a test of its own (late.ui.test.tsx).
+beforeAll(loadEvery, 60_000);
 
 const join = joinHarness(mocks);
 const CHAT = "conv_44444444-aaaa-4bbb-8ccc-000000000004";

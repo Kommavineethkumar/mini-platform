@@ -49,10 +49,10 @@ describe("snapshot", () => {
 
 describe("the voice activity", () => {
   it("is absent at rest, never carries the words, and is more urgent for an error", () => {
-    expect(activityFor("off", 0)).toBeNull();
-    expect(JSON.stringify(activityFor("listening", 0))).not.toMatch(/interim|heard/);
-    expect(activityFor("error", 0)!.priority).toBe("urgent");
-    expect(activityFor("muted", 0)!.compactText).toBe("Muted");
+    expect(activityFor("off")).toBeNull();
+    expect(JSON.stringify(activityFor("listening"))).not.toMatch(/interim|heard/);
+    expect(activityFor("error")!.priority).toBe("urgent");
+    expect(activityFor("muted")!.compactText).toBe("Muted");
   });
 });
 

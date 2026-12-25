@@ -656,6 +656,31 @@ describe("Comments to the Agent, switched on", () => {
   });
 
 
+  it("a retry pressed from the keyboard hands it to the queue that came back, or keeps it when the read fails again", async () => {
+    await mount(true);
+    await enterComments();
+    await comment(150, 120, "Previously queued", { metaKey: true });
+    const key = queueKey(SCOPE.key, SCOPE.self?.id ?? "me");
+    const get = kv.get.bind(kv);
+    let fail = true;
+    vi.spyOn(kv, "get").mockImplementation(async (name) => {
+      if (fail && name === key) throw new Error("Temporary storage read error");
+      return get(name);
+    });
+    await act(() => { render(null, host); });
+    await mount(true, true);
+    const retry = () => button("Retry loading annotations");
+    retry()?.focus();
+    await click(retry());
+    expect(retry()).toBeTruthy();
+    expect(document.activeElement).toBe(retry());
+    fail = false;
+    await click(retry());
+    expect(retry()).toBeNull();
+    expect(pill()?.textContent).toBe("1 annotation");
+    expect(document.activeElement).toBe(pill());
+  });
+
   it("keeps annotations and Agent replies on their exact Canvas room when copied shapes share IDs", async () => {
     await mount(true);
     await enterComments();
@@ -895,6 +920,8 @@ describe("Comments to the Agent, switched on", () => {
     expect(card.querySelector(".annot-said")?.textContent).toBe("You Make this heading easier to scan.");
     expect(card.querySelector(".annot-state")?.textContent).toBe("The Agent answered.");
     expect(card.querySelector(".annot-reply")?.textContent).toBe("Try a 32px heading and a shorter line.");
+    // A long answer scrolls in its list, so the list takes the keyboard.
+    expect(card.querySelector<HTMLElement>('[aria-label="Comments you sent about this shape"]')?.tabIndex).toBe(0);
     await click([...card.querySelectorAll("button")].find((b) => b.textContent === "Open the Agent") ?? null);
     expect(mocks.openView).toHaveBeenLastCalledWith({ app: "dev.mini.agent", view: "panel", slot: "sidebar-panel" });
     await act(async () => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })); });
@@ -1036,5 +1063,34 @@ describe("Comments to the Agent, switched on", () => {
     await act(async () => { canvas().dispatchEvent(new KeyboardEvent("keydown", { key: "c", bubbles: true })); });
     await tick();
     expect(host.querySelector(".annot-composer")?.getAttribute("aria-label")).toBe("Comment for the Agent on Rectangle");
+  });
+
+  it("closing the composer, the queue or an answer keeps the keyboard on the board", async () => {
+    const pressEscape = async () => { await act(async () => { must(document.activeElement).dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); }); await tick(); };
+    await mount(true);
+    await clickAt(450, 150);
+    await act(async () => { canvas().focus(); canvas().dispatchEvent(new KeyboardEvent("keydown", { key: "c", bubbles: true })); });
+    await tick();
+    expect(document.activeElement).toBe(composer());
+    await pressEscape();
+    expect(composer()).toBeNull();
+    expect(document.activeElement).toBe(canvas());
+
+    await enterComments();
+    await comment(450, 150, "Darker fill", { metaKey: true });
+    await click(pill());
+    await act(() => { must(host.querySelector<HTMLInputElement>(".annot-tray input"), "the comment's box").focus(); });
+    await pressEscape();
+    expect(host.querySelector(".annot-tray")).toBeNull();
+    expect(document.activeElement).toBe(pill());
+
+    await comment(150, 120, "Shorter", {});
+    const mark = must(host.querySelector<HTMLButtonElement>(".annot-sent"), "the sent mark");
+    await click(mark);
+    const x = must(button("Close the Agent's answers"), "close");
+    await act(() => { x.focus(); });
+    await click(x);
+    expect(host.querySelector(".annot-answer")).toBeNull();
+    expect(document.activeElement).toBe(mark);
   });
 });

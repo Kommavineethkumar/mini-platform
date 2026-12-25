@@ -1,11 +1,12 @@
 import { RunAnnouncer } from "./RunAnnouncer";
+import { usdWords } from "../core/backup-model";
 import { costLabel } from "../core/pricing";
 import { runModeWords } from "../core/chat-mode";
 // A4 · Run inspector (AGT-08): big step count with where the steps reached, step list, trace on a shared time axis, what
 // it can touch, and the receipt (Reversible or not, a short table, then the Activity rows).
 import type { ActivityEvent } from "@mini/types";
 import { isMiniError } from "@mini/sdk";
-import { Banner, Button, Chip, Empty, EmptyPanel, ErrorNote, IconSwapButton, LinkButton, Pill, RollingNumber, Skeleton, StepsBar, Tile, textPx } from "@mini/kit";
+import { Banner, Button, Empty, EmptyPanel, ErrorNote, IconSwapButton, LinkButton, Pill, RollingNumber, Skeleton, StepsBar, Tile, textPx } from "@mini/kit";
 import { Fragment } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { accessFor } from "../core/access";
@@ -23,6 +24,7 @@ import type { Controller, SavedRecipe } from "./controller";
 import { copyText, replyText } from "./copy";
 import { ChangeSetCard } from "./ChangeSetCard";
 import { AgentSaid, Noticed } from "./Noticed";
+import { AppsUsedList } from "./AppsUsed";
 import { saveRunMessage } from "./composerAdd";
 import { PlanCard } from "./PlanCard";
 import { ReviewCard } from "./PlanReviewCards";
@@ -36,6 +38,7 @@ import { InterruptedRunActions, RunClock, StatusPill, StepList, TodoList, dur, k
 import { preciseDur, toastError } from "./common";
 import { ReplayTraceActions, useTraceReplay } from "./ReplayStepEntry";
 import { NumbersMasked, shownMasked, stepTitleMasked } from "./numbersShown";
+import { RunHistory, RunRecordActions, stepShown } from "./RunHistory";
 import { CustomsCarrying } from "./CustomsCarrying";
 import { TimeSplitStrip, useTimeSplit } from "./TimeSplit";
 import { CostWaterfall, useCostSplit } from "./CostSplit";
@@ -87,7 +90,7 @@ function Trace({ c, run }: { c: Controller; run: Run }) {
       }, run.endedAt !== undefined && Number.isFinite(run.endedAt) ? Math.max(t0, run.endedAt) : t0);
   const span = Math.max(1, end - t0);
   const rows = run.steps.filter((s) => s.kind === "tool" || (s.endedAt ?? 0) - s.startedAt > 0 || s.status === "running");
-  if (!rows.length) return <EmptyPanel size="inline" icon={null} title="Nothing to trace yet." />;
+  if (!rows.length) return <EmptyPanel size="inline" icon={null} title="Nothing to trace yet" />;
   // A real table for assistive tech: each row wraps its cells (`display: contents` keeps the shared grid), and what the
   // bar shows (when, how long, how many tokens) is also there as text.
   return (
@@ -147,7 +150,9 @@ function Attempts({ attempts, live }: { attempts: RunAttempt[]; live: boolean })
             <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "var(--sp-15)" }}>
               <b class="num" style={{ fontWeight: "var(--fw-semibold)" }}>Attempt {a.attempt}</b>
               <span class="muted num">{[a.model, a.endedAt ? dur(a.endedAt - a.startedAt) : live ? "going" : "No end recorded"].filter(Boolean).join(" · ")}</span>
-              {a.fallback && <Pill kind="warn">Fallback model</Pill>}
+              {a.fallback && <Pill kind="warn">Backup model</Pill>}
+              {a.asked && <Pill kind="neutral">You chose it</Pill>}
+              {a.reread && <span class="muted">{`Read the chat again${usdWords(a.reread.usd) ? `, ${usdWords(a.reread.usd)}` : ""}`}</span>}
               {a.compacted && <Pill kind="neutral">Compacted first</Pill>}
               {a.errorClass ? <Pill kind="danger">{ERROR_CLASS_WORDS[a.errorClass] ?? "Error"}</Pill> : a.endedAt && !a.error ? <Pill kind="ok">OK</Pill> : null}
             </div>
@@ -202,7 +207,7 @@ function SaveRecipe({ c, run, live }: { c: Controller; run: Run; live: boolean }
         </div>
       )}
       {error && <div role="alert" style={{ fontSize: "var(--fs-sm)", color: "var(--danger-ink)" }}>{error}</div>}
-      <Button icon="wand" disabled={live || !run.prompt || busy} onClick={() => void save()} style={{ width: "100%" }}>{busy ? "Saving…" : saved?.where === "recipes" ? "Save again" : "Save as recipe"}</Button>
+      <Button icon="wand" disabled={live || !run.prompt || busy} onClick={() => void save()}>{busy ? "Saving…" : saved?.where === "recipes" ? "Save again" : "Save as recipe"}</Button>
     </>
   );
 }
@@ -291,6 +296,13 @@ function RunReplyCopy({ reply, interrupted, current }: { reply: string; interrup
     onClick={() => copyText(reply, () => mounted.current && current())}>{label}</IconSwapButton>;
 }
 
+const TECH_KEY = "agent.run.technical";
+/** Whether the technical part is open, as the person left it on this device. */
+function useTechnical(): [boolean, (open: boolean) => void] {
+  const [open, setOpen] = useState(() => { try { return localStorage.getItem(TECH_KEY) === "1"; } catch { return false; } });
+  return [open, (next) => { setOpen(next); try { if (next) localStorage.setItem(TECH_KEY, "1"); else localStorage.removeItem(TECH_KEY); } catch { /* for this page only */ } }];
+}
+
 /**
  * Round two hundred and thirty: the run inspector shows every step's title, line, input, output and diff, the trace's names
  * and the run's activity lines with a card or routing number masked (`NumbersMasked`); the run and its steps are unchanged.
@@ -310,6 +322,7 @@ function RunDetails({ c, runId }: Parameters<typeof RunView>[0]) {
   const planOn = usePlanActual(c);
   const costSplitShown = useCostSplit(c);
   const awayOn = useAwayRecap(c);
+  const [technical, setTechnical] = useTechnical();
   const [run, setRun] = useState<Run | null | undefined>(undefined);
   const [readIssue, setReadIssue] = useState<"failed" | "retrying">();
   const readFailed = readIssue !== undefined;
@@ -544,7 +557,7 @@ function RunDetails({ c, runId }: Parameters<typeof RunView>[0]) {
   }, [visibleTrigger]);
 
   if (!runId) return <Empty icon="list" title="No run selected" sub="Open a run from a chat to inspect it." />;
-  if (readFailed) return <div ref={retryRegion} tabIndex={-1} role="region" aria-label="Saved run details" style={{ padding: "var(--sp-6)" }}>
+  if (readFailed) return <section ref={retryRegion} tabIndex={-1} aria-label="Saved run details" style={{ padding: "var(--sp-6)" }}>
     {readIssue === "retrying" ? <p class="muted" role="status">Checking saved run details…</p>
       : <ErrorNote error="Could not read this run. Checking again will not restart it." />}
     <Button size="sm" disabled={readIssue === "retrying"} busy={readIssue === "retrying"} onClick={event => {
@@ -553,11 +566,11 @@ function RunDetails({ c, runId }: Parameters<typeof RunView>[0]) {
       if (region && event.currentTarget === region.ownerDocument.activeElement) region.focus({ preventScroll: true });
       retryRead.current();
     }}>Retry run details</Button>
-  </div>;
+  </section>;
   if (run === undefined || (run && run.id !== runId)) return <div style={{ padding: "var(--sp-6)", display: "flex", flexDirection: "column", gap: "var(--sp-25)" }}><Skeleton width="50%" height={18} /><Skeleton /><Skeleton width="70%" /></div>;
-  if (run === null) return <div ref={node => { recoveredHeading.current = node; }} tabIndex={-1} role="region" aria-label="This run is gone">
+  if (run === null) return <section ref={node => { recoveredHeading.current = node; }} tabIndex={-1} aria-label="This run is gone">
     <Empty icon="list" title="This run is gone" sub="It may have been deleted with its chat." />
-  </div>;
+  </section>;
   // Whose run this is (when its chat is a bot this view lists) and who started it, in words.
   const bot = s.convs.find((x) => x.id === run.conversationId && x.bot);
   const startedBy = runStartedBy(run, { triggers: visibleTrigger?.list, convs: s.convs });
@@ -619,7 +632,6 @@ function RunDetails({ c, runId }: Parameters<typeof RunView>[0]) {
   const elapsed = live ? dur((run.endedAt ?? Date.now()) - run.startedAt) : finishedAt === undefined ? "" : dur(finishedAt - run.startedAt);
   const used = [...new Set(tools.map((x) => x.action).filter(Boolean) as string[])];
   const infos: Pick<ActionInfo, "id" | "sideEffect" | "appName" | "title">[] = used.map((id) => s.actions.find((a) => a.id === id) ?? { id, sideEffect: tools.some((x) => x.action === id && x.risk !== "read") ? "local" : "none", appName: "", title: recordedName(tools.find((x) => x.action === id)) ?? id });
-  const apps = [...new Set(infos.map((a) => a.appName).filter(Boolean))];
   const reply = live ? "" : replyText(run);
   // The saved reply may still be painted after a context event or a newer observation of the same run.
   const mayCopy = () => {
@@ -636,7 +648,7 @@ function RunDetails({ c, runId }: Parameters<typeof RunView>[0]) {
     cost: costLabel(run.cost, run.costBudgetUsd), t: reach, checkpoint: !!run.checkpointId, grants: run.grantsUsed.length });
 
   return (
-    <div class="run"><div class="run-body">
+    <div class="run"><div class="run-body" data-tech={technical && !run.cleared ? "" : undefined}>
       <div class="run-main" data-mini-region="run" data-mini-region-label="Run details">
         <RunAnnouncer s={s} conv={undefined} run={run} name={bot?.title.trim() || undefined} />
         <div class="run-head">
@@ -646,7 +658,7 @@ function RunDetails({ c, runId }: Parameters<typeof RunView>[0]) {
             <div class="muted" style={{ fontSize: "var(--fs-sm)", marginTop: 3 }}>
               {bot && <><b class="run-bot">{bot.title.trim() || "This bot"}</b> · </>}{from
                 ? <button type="button" class="lnk run-started" onClick={goBack}>{from.botId && <BotFaceOf s={s} id={from.botId} otherwise={null} />}{from.words}</button>
-                : <span class="run-started" ref={triggerLabel} tabIndex={triggerSource ? -1 : undefined}>{startedBy}</span>} · {runModeWords(run)}{run.model ? ` · ${run.model}` : ""} · <span style={{ whiteSpace: "nowrap" }}>started {fmtTime(run.startedAt)}</span>{(run.cost?.usd ?? 0) > 0 && <> · <span class="num">{costLabel(run.cost, run.costBudgetUsd)}</span></>}
+                : <span class="run-started" ref={triggerLabel} tabIndex={triggerSource ? -1 : undefined}>{startedBy}</span>} · {runModeWords(run)}{run.model ? ` · ${run.model}` : ""} · <span style={{ whiteSpace: "nowrap" }}>started {fmtTime(run.startedAt)}</span>{run.costBudgetUsd !== undefined && (run.cost?.usd ?? 0) > 0 && <> · <span class="num">{costLabel(run.cost, run.costBudgetUsd)}</span></>}
             </div>
           </div>
           {live && (run.takenOver
@@ -662,21 +674,6 @@ function RunDetails({ c, runId }: Parameters<typeof RunView>[0]) {
           <Button onClick={() => openView(c, { view: "main", slot: "full-page", params: { conversationId: chatId } })}>Open chat</Button>
         </div>
 
-        <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-4)" }}>
-          <div class="run-count" style={{ display: "flex", flexDirection: "column", gap: "var(--sp-1)", minWidth: 0 }}>
-            <div class="num" style={{ fontSize: textPx(34), fontWeight: "var(--fw-semibold)", lineHeight: "var(--lh-flat)" }}>
-              {live
-                ? <><RollingNumber value={done} /><span style={{ fontSize: "var(--fs-lead)", color: "var(--muted)", fontWeight: "var(--fw-medium)" }}> of {Math.max(tools.length, done + 1)}</span></>
-                : <><RollingNumber value={tools.length} /><span style={{ fontSize: "var(--fs-lead)", color: "var(--muted)", fontWeight: "var(--fw-medium)" }}> step{tools.length === 1 ? "" : "s"}</span></>}
-            </div>
-            {reachLine(reach) && <div class="run-reach muted num" style={{ fontSize: "var(--fs-sm)" }}>{reachLine(reach)}</div>}
-          </div>
-          <div style={{ flex: 1 }}>{live && tools.length > 0 && <StepsBar done={done} total={Math.max(tools.length, 1)} current={current >= 0 ? current : undefined} />}</div>
-          {live && <span class="muted"><RunClock run={run} /></span>}
-          {run.dryRun && <Pill kind="warn">Dry run</Pill>}
-          {run.escalatedAt && <Pill kind="agent" icon="zap">Escalated</Pill>}
-          <StatusPill status={run.status} />
-        </div>
         {interrupted && reply && <Banner role="note">This run was interrupted. The saved reply may be incomplete.</Banner>}
         {run.dryRun && <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>A dry run: actions that change things were recorded, not carried out.</div>}
         {awayOn && <AwayRecapCard c={c} run={run} />}
@@ -702,16 +699,41 @@ function RunDetails({ c, runId }: Parameters<typeof RunView>[0]) {
         <Noticed run={run} c={c} />
         <AgentSaid run={run} c={c} />
 
-        <div>
-          {tools.length === 0 ? <div class="muted" style={{ fontSize: "var(--fs-body)", padding: "var(--sp-2) 0" }}>No actions used{live ? " yet" : ""}.</div> : <div class="steps run-steps" role="group" aria-label={`${tools.length} steps`}><StepList steps={tools} c={c} trace marks={marks} /></div>}
-          {tools.some((x) => x.status === "waiting") && (
-            <div style={{ marginTop: "var(--sp-25)" }}><Button size="sm" kind="primary" onClick={() => reviewRequest(c, tools.find((x) => x.status === "waiting")?.request)}>Review the request</Button></div>
-          )}
-        </div>
+        <RunHistory c={c} run={run} />
+        {tools.some((x) => x.status === "waiting") && (
+          <div><Button size="sm" kind="primary" onClick={() => reviewRequest(c, tools.find((x) => x.status === "waiting")?.request)}>Review the request</Button></div>
+        )}
 
         {run.plan && <PlanCard plan={run.plan} />}
         {run.review && <ReviewCard review={run.review} />}
         <ChangeSetCard c={c} run={run} />
+        <div class="run-next">
+          {!run.cleared && <SaveRecipe key={run.id} c={c} run={run} live={live} />}
+          <PlaybookRunPanel key={`pb-${run.id}`} c={c} run={run} />
+        </div>
+
+        {/* Without its steps the count, the trace and the receipt would say that nothing was done. */}
+        {!run.cleared && <details class="ag-fold run-tech" open={technical} onToggle={(e) => { const now = e.currentTarget.open; if (now !== technical) setTechnical(now); }}>
+          <summary>Technical details</summary>
+          <div class="run-tech-body">
+        <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-4)" }}>
+          <div class="run-count" style={{ display: "flex", flexDirection: "column", gap: "var(--sp-1)", minWidth: 0 }}>
+            <div class="num" style={{ fontSize: textPx(34), fontWeight: "var(--fw-semibold)", lineHeight: "var(--lh-flat)" }}>
+              {live
+                ? <><RollingNumber value={done} /><span style={{ fontSize: "var(--fs-lead)", color: "var(--muted)", fontWeight: "var(--fw-medium)" }}> of {Math.max(tools.length, done + 1)}</span></>
+                : <><RollingNumber value={tools.length} /><span style={{ fontSize: "var(--fs-lead)", color: "var(--muted)", fontWeight: "var(--fw-medium)" }}> step{tools.length === 1 ? "" : "s"}</span></>}
+            </div>
+            {reachLine(reach) && <div class="run-reach muted num" style={{ fontSize: "var(--fs-sm)" }}>{reachLine(reach)}</div>}
+          </div>
+          <div style={{ flex: 1 }}>{live && tools.length > 0 && <StepsBar done={done} total={Math.max(tools.length, 1)} current={current >= 0 ? current : undefined} />}</div>
+          {live && <span class="muted"><RunClock run={run} /></span>}
+          {run.dryRun && <Pill kind="warn">Dry run</Pill>}
+          {run.escalatedAt && <Pill kind="agent" icon="zap">Escalated</Pill>}
+          <StatusPill status={run.status} />
+        </div>
+        <div>
+          {tools.length === 0 ? <div class="muted" style={{ fontSize: "var(--fs-body)", padding: "var(--sp-2) 0" }}>No actions used{live ? " yet" : ""}.</div> : <div class="steps run-steps" role="group" aria-label={`${tools.length} steps`}><StepList steps={tools.map((s) => stepShown(s, run))} run={run} c={c} trace marks={marks} /></div>}
+        </div>
         {run.attempts && (run.attempts.length > 1 || run.attempts.some((a) => a.error || a.errorClass || a.fallback || a.compacted)) && <Attempts attempts={run.attempts} live={live} />}
 
         <section style={{ display: "flex", flexDirection: "column", gap: "var(--sp-25)" }}>
@@ -723,14 +745,17 @@ function RunDetails({ c, runId }: Parameters<typeof RunView>[0]) {
           </div>
           {timeSplit && <TimeSplitStrip run={run} />}
           {costSplitShown && <CostWaterfall run={run} />}
-          <Trace c={c} run={run} />
+          <Trace c={c} run={{ ...run, steps: run.steps.map((s) => (s.kind === "model" ? s : stepShown(s, run))) }} />
         </section>
+        <RunRecordActions c={c} run={run} />
+          </div>
+        </details>}
       </div>
 
       <aside class="run-side" aria-label="What it can touch">
         <div class="cap">What it can touch</div>
         <div>
-          {infos.length === 0 && <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>Nothing yet. {run.mode === "read" ? "Read mode: only read-only actions are offered." : "Read-only actions are allowed; anything that changes things follows your mode and rules."}</div>}
+          {infos.length === 0 && <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>Nothing yet. {run.mode === "read" ? "Look only: it can read, and change nothing." : "Read-only actions are allowed; anything that changes things follows your mode and rules."}</div>}
           {infos.map((a) => {
             const acc = accessFor(a, run.mode, run.grantsUsed);
             return (
@@ -747,12 +772,7 @@ function RunDetails({ c, runId }: Parameters<typeof RunView>[0]) {
             <LinkButton style={{ marginTop: "var(--sp-2)" }} onClick={() => openView(c, { app: "core", view: "settings", params: { section: "permissions" } })}>Manage rules</LinkButton>
           )}
         </div>
-        {apps.length > 0 && (
-          <>
-            <div class="cap">It can see</div>
-            <div class="chips">{apps.map((a) => <Chip icon="box">{a}</Chip>)}</div>
-          </>
-        )}
+        <AppsUsedList c={c} run={run} heading="Apps it used" />
         {c.state.customsLab && <CustomsCarrying run={run} />}
         {(run.skills?.length ?? 0) > 0 && <RunSkills key={run.id} c={c} run={run} />}
         <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)" }}>
@@ -778,7 +798,7 @@ function RunDetails({ c, runId }: Parameters<typeof RunView>[0]) {
           <Button size="sm" busy={shownActivity.retrying} onClick={event => retryActivity.current(event.currentTarget instanceof HTMLButtonElement ? event.currentTarget : undefined)}>Retry run activity</Button>
         </div>}
         {(events.length > 0 || shownActivity?.checked) && (
-          <div ref={activityRegion} role="region" aria-label="Run activity" tabIndex={-1} style={{ display: "flex", flexDirection: "column", gap: "var(--sp-15)" }}>
+          <section ref={activityRegion} aria-label="Run activity" tabIndex={-1} style={{ display: "flex", flexDirection: "column", gap: "var(--sp-15)" }}>
             {events.length === 0 && <p class="muted">No activity was returned for this run.</p>}
             {events.slice(0, 8).map((e) => (
               <div style={{ display: "flex", gap: "var(--sp-2)", fontSize: "var(--fs-sm)" }}>
@@ -788,11 +808,8 @@ function RunDetails({ c, runId }: Parameters<typeof RunView>[0]) {
               </div>
             ))}
             {events.length > 0 && <LinkButton style={{ alignSelf: "flex-start" }} onClick={() => openView(c, { app: "core", view: "activity", params: { task: run.id } })}>Open in Activity</LinkButton>}
-          </div>
+          </section>
         )}
-        <span style={{ flex: 1 }} />
-        <SaveRecipe key={run.id} c={c} run={run} live={live} />
-        <PlaybookRunPanel key={`pb-${run.id}`} c={c} run={run} />
       </aside>
     </div>
       {s.diagnose && <LazyDiagnose c={c} s={s} />}

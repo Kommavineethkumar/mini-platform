@@ -138,7 +138,7 @@ describe("replies", () => {
     let many: StreamReply[] = [];
     for (let i = 0; i < MAX_REPLIES + 5; i++) many = addReply(many, r(`n${i}`, "a", i));
     expect(many).toHaveLength(MAX_REPLIES);
-    expect(many[0]!.noteId).toBe("n5");
+    expect(many[0].noteId).toBe("n5");
     expect(repliesByNote(list).get("n1")?.map((x) => x.botId)).toEqual(["b", "a"]);
     expect(readReplies([r("n", "a", 1), { nope: true }, null])).toHaveLength(1);
     expect(readReplies("junk")).toEqual([]);

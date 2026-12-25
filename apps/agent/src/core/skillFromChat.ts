@@ -6,6 +6,7 @@
 //  - an order planted for an AI, and words copied from a page the chat read: those lines go;
 //  - an address, a phone number, an account number: `{{email}}` stands in, and Mini asks for it each time the skill runs.
 // Pure. The window makes the one model call and the person reads the result before it is saved (skillDraft.ts).
+import { wordsIn } from "./memory/text";
 import { inspectResult, scanText } from "./guard";
 import { screen } from "./memory/safety";
 import { toolActions } from "./skillHints";
@@ -89,7 +90,7 @@ export function withoutPrivate(text: string, blanks: Map<string, string> = new M
 
 // ---------------------------------------------------------------- words that are not the person's
 
-const wordsOf = (s: string): string[] => s.toLowerCase().normalize("NFKC").split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+const wordsOf = (s: string): string[] => wordsIn(s.toLowerCase().normalize("NFKC"));
 
 function stringsIn(v: unknown, out: string[], depth = 0): void {
   if (out.length > 4000 || depth > 8) return;
@@ -201,7 +202,7 @@ const shortLine = (text: string): string => plainDescription(text.split(/(?<=[.!
 export function cleanDraft(d: SkillDraft, lesson: Pick<ChatLesson, "leftOut">, runs: readonly Pick<Run, "steps">[]): { draft: SkillDraft; leftOut: LeftOut[] } | undefined {
   const found = new Set<LeftOut>(lesson.leftOut);
   const pages = pageWords(runs);
-  const body = withoutPrivate(d.body.split("\n").filter((l) => !copied(l, pages) || (found.add("copied"), false)).join("\n"), new Map(), found).trim();
+  const body = withoutPrivate(d.body.split("\n").filter((l) => { const own = !copied(l, pages); if (!own) found.add("copied"); return own; }).join("\n"), new Map(), found).trim();
   const said = withoutPrivate(d.description, new Map(), found);
   const description = shortLine(said) || plainDescription(said.replace(/\{\{[a-z0-9_]+\}\}/g, "").replace(/\s+/g, " "));
   return body && description ? { draft: { ...d, body, description }, leftOut: [...found] } : undefined;

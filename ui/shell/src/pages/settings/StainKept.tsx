@@ -724,7 +724,7 @@ export function StainKeptSheet({ onClose, scrim = false, focus, labOn = stainLab
           {load.error && <ErrorNote error={load.error} />}
           {empty && <Empty icon="shield" title="Nothing kept from web pages" sub="When the Agent reads a web page, its addresses, amounts and numbers show here for a day." />}
           {finding && (
-            <div data-stain-kept-find ref={findBox} onKeyDown={(e) => { if (e.key === "Escape" && words !== "" && (e.target as HTMLElement).tagName === "INPUT") { e.preventDefault(); e.stopPropagation(); setWords(""); } }}>
+            <div role="search" data-stain-kept-find ref={findBox} onKeyDown={(e) => { if (e.key === "Escape" && words !== "" && (e.target as HTMLElement).tagName === "INPUT") { e.preventDefault(); e.stopPropagation(); setWords(""); } }}>
               <Field type="search" icon="search" ariaLabel="Find a value or site" placeholder="Find a value or site" value={words} onInput={setWords}
                 trailing={words === "" ? <span class="muted" title="Press / to search" aria-hidden="true" style={{ display: "inline-flex", pointerEvents: "none" }}><Kbd>/</Kbd></span> : <LinkButton tone="muted" size="sm" class="stain-find-clear" label="Clear the search" onClick={() => { setWords(""); askFocus("find"); }}>Clear</LinkButton>} />
               {filtered && <div class="muted" role="status" data-stain-kept-found>{keptFoundSaid(shownEntries.length, list.entries.length, words)}</div>}

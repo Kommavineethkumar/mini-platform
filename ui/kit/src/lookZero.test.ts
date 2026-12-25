@@ -18,6 +18,38 @@ const GOLDEN = join(here, "lookGolden.json");
  * contains `var(--c-`, and a rule has the same entry whether or not it carries its hooks.
  */
 const ADDED_RULES: readonly string[] = [
+  // A name in Arabic or Hebrew begins where the other rows of a list begin (parts/listRow.css).
+  ".mini-lr :is(.mini-lr-title, .mini-lr-sub){text-align: -webkit-match-parent;text-align: match-parent;}",
+  // A menu's line with no row on one of its sides: the rows beside it are held back from somebody who may not use them.
+  ".mi-sep + .mi-sep, .mini-menu-rows > .mi-sep:first-child, .mini-menu-rows > .mi-sep:last-child{display: none;}",
+  // A small widget card with a state line: the line's first words, a short button, and a ring beside its label (widgets.css).
+  '.wv-state-s, .wg[data-wsize="s"] .wv-state-l, .wg[data-wsize="s"] .wv-state > svg{display: none;}',
+  '.wg[data-wsize="s"] .wv-state-s{display: inline;}',
+  '.wg[data-wsize="s"] .wv-state{gap: var(--sp-05);padding-inline-end: var(--sp-05);}',
+  '.wg-body:has(+ .wv-state) .wv-small.center{flex-direction: row;align-items: center;justify-content: flex-start;gap: var(--sp-2);}',
+  '.wg-body:has(+ .wv-state) .wv-small.center > .wv-cap{white-space: normal;}',
+  '.wg-body:has(+ .wv-state) .wv-s:has(.wv-acts) .wv-metric > .wv-cap, .wg-body:has(+ .wv-state) .wv-s:has(.wv-acts) .wv-progress:has(> .wv-ptext) > .wv-ring{display: none;}',
+  // A small widget card with a button leaves its first row out while a state line stands under it (widgets.css).
+  ".wg-body:has(+ .wv-state) .wv-s:has(.wv-acts) :is(.wv-first, .wv-when){display: none;}",
+  // A widget card with rows beside its summary keeps its tools in the summary's head, off the first row (widgets.css).
+  '.wg[data-split][data-wlay="side"] > .wg-tools{top: var(--sp-4);right: auto;inset-inline-end: calc(100% - var(--wg-glass-w, 42%) + var(--sp-1));color: var(--wg-ink-3);}',
+  '.wg[data-split][data-wlay="side"]:has(> .wg-tools):is(:hover, :focus-within) .wg-hd{padding-inline-end: 52px;}',
+  // A page's picture that turns from before to now, in the Editor and the Agent (pageShot.css).
+  ".mini-pageshot{position: relative;display: block;width: 100%;max-height: 300px;padding: 0;border: 0;border-radius: var(--r-md);overflow: hidden;background: var(--fill);cursor: pointer;}",
+  '.mini-pageshot::after{content: "";position: absolute;inset: 0;border-radius: inherit;box-shadow: inset 0 0 0 var(--bw) var(--hair);}',
+  ".mini-pageshot img{position: absolute;inset: 0;width: 100%;height: 100%;object-fit: cover;object-position: top;}",
+  ".mini-pageshot-was{opacity: 0;}",
+  '.mini-pageshot[data-side="was"] .mini-pageshot-was{opacity: 1;}',
+  ".mini-pageshot-spot{position: absolute;box-sizing: content-box;margin: calc(-1 * var(--sp-15));padding: var(--sp-1);border: 2px solid var(--accent);border-radius: var(--r-sm);}",
+  ".mini-pageshot:focus-visible{outline: 2px solid var(--focus-ring);outline-offset: 1px;}",
+  '@media (prefers-reduced-motion: no-preference){:root:not([data-motion="reduced"]) .mini-pageshot-was{transition: opacity var(--dur-slow) var(--ease);}}',
+  // Asking the model the person set up (askModel.css).
+  ".say-ask{display: flex;flex-direction: column;gap: var(--sp-2);padding: var(--sp-3);border-radius: var(--r-md);background: var(--fill2);color: var(--ink);}",
+  ".say-ask :is(p, h3){margin: 0;overflow-wrap: anywhere;text-wrap: pretty;}",
+  ".say-ask h3{font-size: var(--fs-sm);font-weight: var(--fw-semibold);}",
+  ".say-row{display: flex;flex-wrap: wrap;align-items: center;gap: var(--sp-15);}",
+  ".say-none{display: flex;flex-direction: column;align-items: flex-start;gap: var(--sp-15);color: var(--muted);}",
+  ".say-none p{margin: 0;overflow-wrap: anywhere;text-wrap: pretty;}",
   // A list with a box to type in, for a widget with many choices (choicePick.css).
   ".mini-find-in{flex: none;display: flex;align-items: center;gap: var(--sp-2);min-height: var(--hit-lg);margin-bottom: var(--sp-1);padding: 0 var(--sp-2);border-bottom: var(--bw) solid var(--hair2);color: var(--muted);}",
   ".mini-find-in input{flex: 1;min-width: 0;border: 0;outline: none;background: none;color: var(--ink);font: inherit;}",
@@ -29,6 +61,20 @@ const ADDED_RULES: readonly string[] = [
   ".mini-find-row[data-lit] .mini-opt-sub{color: inherit;}",
   ".mini-find-said{margin: 0;padding: 0 var(--sp-2);color: var(--muted);font-size: var(--fs-sm);}",
   "@media (forced-colors: active){.mini-find-row[data-lit]{background: Highlight;color: HighlightText;forced-color-adjust: none;}}",
+  // Small widget cards at large text (widgets.css).
+  ".wg[data-wsize=\"s\"]:not([data-split]) .wg-chip{font-size: min(var(--fs-sm), calc(var(--sp-3) * 1.12));}",
+  ".wg:not([data-split]) .wg-chip-t.wg-chip-t{text-wrap: nowrap;}",
+  ".wv-value[data-clock]{white-space: nowrap;}",
+  ".wv-s .wv-value[style*=\"--wv-chars\"]{white-space: nowrap;font-size: min(calc(var(--fs-lead) * 2), calc(var(--sp-5) * 12.5 / var(--wv-chars)));}",
+  ".wg[data-wsize=\"m\"] .wv-sum .wv-value[data-clock]{font-size: min(calc(var(--fs-title) * 2), calc(var(--sp-3) * 2.55));}",
+  ".wv-s .wv-small:has(> .wv-mrow){flex-flow: column wrap;overflow: hidden;}",
+  ".wv-s .wv-small:has(> .wv-mrow) > :is(.wv-mrow, .wv-when, .wv-first){flex: none;width: 100%;}",
+  ".wv-s .wv-small > .wv-when{order: 1;}",
+  ".wv-s .wv-first:has(> .wv-badge) > .wv-title{-webkit-line-clamp: 1;line-clamp: 1;}",
+  ".wv-s .wv-first:has(> .wv-badge) > :first-child:not(.wv-title){display: none;}",
+  ".wv-s .wv-say .wv-headline{font-size: min(var(--fs-lead), calc(var(--sp-4) * 1.05));}",
+  ".wv-s .wv-empty-t{display: -webkit-box;-webkit-box-orient: vertical;-webkit-line-clamp: 4;line-clamp: 4;overflow: hidden;}",
+  ".wv-s:has(.wv-acts) .wv-empty-t{-webkit-line-clamp: 3;line-clamp: 3;}",
   // A strip of days in a widget (widgets.css, widgetDays.tsx).
   ".wv-days{display: inline-flex;flex: none;align-items: flex-end;max-width: 100%;min-width: 0;line-height: 1;--d-done: var(--ok-fill);--d-line: var(--wv-ink-2);--d-now: var(--wg-accent, var(--accent));--d-bar: color-mix(in srgb, var(--wv-ink-2) 72%, transparent);}",
   ".wv-days[data-of=\"marks\"]{gap: var(--sp-1);}",
@@ -75,6 +121,8 @@ const ADDED_RULES: readonly string[] = [
   ".wv-add-more{flex: 1 0 100%;display: flex;align-items: center;flex-wrap: wrap;gap: var(--sp-1) var(--sp-15);min-width: 0;padding-inline-start: var(--sp-5);padding-block-end: var(--sp-05);font-size: var(--fs-meta);}",
   ".wv-add-few{flex: 1 0 100%;display: -webkit-box;-webkit-box-orient: vertical;-webkit-line-clamp: 2;line-clamp: 2;min-width: 0;box-sizing: border-box;margin-block-end: var(--sp-1);padding-inline-start: var(--sp-5);overflow: hidden;font-size: var(--fs-meta);text-wrap: pretty;overflow-wrap: anywhere;}",
   ".wv-add-q{flex: 1 1 0;min-height: 26px;display: flex;align-items: center;color: var(--wv-ink);font-size: var(--fs-sm);}",
+  // How many rows a card had no room for, at the end of the line that adds one.
+  ".wv-add-rest{flex: none;padding-inline-end: var(--sp-1);color: var(--wv-ink-2);font-size: var(--fs-meta);}",
   ".wv-day{flex: none;display: inline-flex;align-items: center;gap: var(--sp-1);min-height: 20px;padding: 0 var(--sp-2);border: 0;border-radius: var(--r-pill);background: var(--fill2);color: var(--wv-ink-2);font: inherit;font-variant-numeric: tabular-nums;white-space: nowrap;}",
   ".wv-day:hover{color: var(--wv-ink);}",
   ".wv-day:focus-visible{outline: 2px solid var(--focus-ring, var(--accent));outline-offset: -1px;}",
@@ -124,6 +172,13 @@ const ADDED_RULES: readonly string[] = [
   ".mini-banner.mini-offer .mini-banner-actions{max-width: none;}",
   // Projects (Labs): the colour of the project the person is in, beside the words over its things (projectHere.ts).
   ".mini-project-dot{flex: none;display: inline-block;width: 8px;height: 8px;border-radius: var(--r-pill);}",
+  // Projects (Labs): the project whose tabs the Editor or Terminal shows, and its colour as a tile (projectChip.tsx).
+  '.mini-project-tile{flex: none;display: inline-block;box-sizing: border-box;width: 11px;height: 11px;border-radius: var(--r-xs);}',
+  '.mini-project-tile[data-none]{border: 1.5px solid currentColor;opacity: .55;}',
+  '.mini-project-chip{flex: none;display: inline-flex;align-items: center;gap: var(--sp-15);max-width: 180px;min-height: 24px;padding: 0 var(--sp-15);border: 0;border-radius: var(--r-sm);background: none;color: var(--muted);font: inherit;font-size: var(--fs-sm);cursor: default;}',
+  '.mini-project-chip:hover, .mini-project-chip[aria-expanded="true"]{background: var(--hover);color: var(--ink);}',
+  '.mini-project-chip[data-here]{color: var(--ink);font-weight: 600;}',
+  '.mini-project-chip-n{min-width: 0;overflow: hidden;text-overflow: ellipsis;white-space: nowrap;}',
   // Live cards for websites (Labs): a hover card wide enough for a part of a page, and that part's box (hovercard.css, pageCopy.css).
   ".mini-hovercard[data-wide]{width: 320px;}",
   ".mini-pagecopy{flex: none;overflow: hidden;contain: strict;pointer-events: none;user-select: none;border-radius: var(--r-xs);}",
@@ -470,6 +525,13 @@ const ADDED_RULES: readonly string[] = [
   '@media (pointer: coarse){:root:not([data-pointer="fine"]){--field-mono-fs: var(--field-fs);}}',
   ':root[data-pointer="coarse"] .mi:not(.mini-opt, .mi-stack) > .t{display: -webkit-box;-webkit-box-orient: vertical;-webkit-line-clamp: 2;line-clamp: 2;white-space: normal;line-height: var(--lh-tight);overflow-wrap: anywhere;}',
   ".mini-dialog, .mini-sheet{overflow: clip;}",
+  // An empty date or time field says "Day" or "Time" where WebKit shows today's date and the time now, as if it were filled in (controls.css).
+  '@supports (-webkit-nbsp-mode: space){.mini-datetime[data-empty]:is(:valid, [required]):not(:focus)::-webkit-datetime-edit{position: absolute;opacity: 0;}}',
+  '@supports (-webkit-nbsp-mode: space){.mini-datetime[data-empty]:is(:valid, [required]):not(:focus)::before{content: "Day";color: var(--muted);}}',
+  '@supports (-webkit-nbsp-mode: space){.mini-datetime[type="time"][data-empty]:is(:valid, [required]):not(:focus)::before{content: "Time";}}',
+  '@supports (-webkit-nbsp-mode: space){.mini-datetime[type="datetime-local"][data-empty]:is(:valid, [required]):not(:focus)::before{content: "Day and time";}}',
+  // The second text of a notice stays inside it in an app (tokens.css).
+  ".mini-toast .td{box-sizing: border-box;}",
   // Under a finger a checkbox is level with its label's first line, a menu row has no key hint and a stepped number keeps its room; a dialog with no body leaves none (tokens.css, controls.css).
   ".mini-num[data-steppers]{min-width: calc(var(--hit-sm) * 2 + var(--sp-10));}",
   ':root[data-pointer="coarse"] .mi > .mi-k[aria-hidden="true"]{display: none;}',
@@ -488,6 +550,8 @@ const ADDED_RULES: readonly string[] = [
   ".mini-toast.acts:not(:has(> .td)):not(:has(.ta > :nth-child(2))) > .ta{order: 0;width: auto;margin-inline-start: auto;}",
   ".mini-toast.acts:not(:has(> .td)):not(:has(.ta > :nth-child(2))):has(> .tx){padding-inline-end: calc(var(--hit-sm) + var(--sp-35));}",
   ".mini-toast.acts:not(:has(> .td)):not(:has(.ta > :nth-child(2))) > .tx{position: absolute;inset-block-start: calc(50% - var(--hit-sm) / 2);inset-inline-end: var(--sp-2);}",
+  // A short second text of a menu row goes to its next line whole under a finger (tokens.css).
+  ':root[data-pointer="coarse"] .mi:not(.mi-stack) .mi-sub{display: inline-block;max-width: 100%;}',
   // The "+3" after the faces has no ring under a finger (tokens.css).
   ':root[data-pointer="coarse"] .presence-more{margin-left: 0;}',
   ':root[data-pointer="coarse"] .presence-more:not(:hover, :active){border-color: transparent;background: transparent;}',
@@ -509,8 +573,16 @@ const ADDED_RULES: readonly string[] = [
   // No key caps under a finger, and cut words in a one-line field end in an ellipsis.
   ':root[data-pointer="coarse"] :is(.btn .kbd, button > .kbd, [role="option"] .kbd, [aria-hidden="true"][title^="Press / "], [aria-hidden="true"][class$="-key"]){display:none}',
   ":where(input:not(:focus)){text-overflow:ellipsis}",
+  // The toasts mark themselves as behind a dialog or the command bar; asking the page is left for a kit that does not (toastsBehind.ts).
+  ':root .mini-toasts[data-behind="dialog"]{z-index: var(--z-dialog-scrim);}',
+  ':root .mini-toasts[data-behind="picker"]{z-index: var(--z-picker-scrim);}',
   // No icon slot in a menu where no row has an icon.
   ":is(.mini-menu, .mini-menu-rows):not(:has(.mi > .mi-ic:first-child:not(:empty))) .mi > .mi-ic:first-child{display: none;}",
+  // A text button that starts a line: its words start where the line does (tokens.css).
+  ".btn.ghost.flush{margin-inline-start:-12px}",
+  ".btn.ghost.sm.flush{margin-inline-start:-9px}",
+  // A window's group with a name is as tall as what it holds, on Linux too (controls.css).
+  ":where(fieldset:has(> legend:not(.sr-only, .sr, .visually-hidden))){max-height: max-content;}",
 ];
 
 /** Comments out, whitespace collapsed to one space, and none left around braces and semicolons. */

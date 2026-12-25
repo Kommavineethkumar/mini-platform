@@ -14,6 +14,7 @@ import { dirname, extname, join, normalize } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright-core";
 import { chromePath } from "../../chrome-path.mjs";
+import { homepage } from "./versions.mjs";
 
 /** Where site.css turns the links into the Menu panel: `@media (max-width: 900px)`. */
 export const MENU_BREAKPOINT = 900;
@@ -29,7 +30,7 @@ function serve() {
     let file = normalize(join(root, decodeURIComponent(new URL(req.url, "http://x").pathname)));
     if (!file.startsWith(root)) { res.writeHead(403).end(); return; }
     try { if (statSync(file).isDirectory()) file = join(file, "index.html"); } catch { /* 404 below */ }
-    try { res.writeHead(200, { "content-type": TYPES[extname(file)] ?? "application/octet-stream" }).end(readFileSync(file)); } catch { res.writeHead(404).end(); }
+    try { res.writeHead(200, { "content-type": TYPES[extname(file)] ?? "application/octet-stream" }).end(file === join(root, "index.html") ? homepage() : readFileSync(file)); } catch { res.writeHead(404).end(); }
   });
   return new Promise((resolve) => server.listen(0, "127.0.0.1", () => resolve(server)));
 }

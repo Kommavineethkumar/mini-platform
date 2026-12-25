@@ -1,9 +1,9 @@
-// "What do you want to do first?": the first card on a new Dashboard. Four things to get done, each one press that opens the
-// right apps ready to work; the rest behind More; and under them one quiet line with the setup steps. After two of them it steps
-// back to one line, once setup is done too it is gone, and dismissing it hides it for good in this workspace.
+// "What do you want to do?": the first card on a new Dashboard. Four things to get done, each one press that opens the
+// right apps ready to work; the rest behind More; and under them one quiet line with the setup steps. After the first it offers the
+// one thing that goes well with it. After two of them it steps back to one line, once setup is done too it is gone, and dismissing it hides it for good in this workspace.
 import { Button, Disclosure, Icon, IconButton, useUnfold } from "@mini/kit";
 import { useEffect, useId, useRef, useState } from "preact/hooks";
-import { FIRST_GOALS, cardGoals, cardGroups, goalAppName, goalOpens, underWay, type CardGoal } from "../core/firstCard";
+import { FIRST_GOALS, cardGoals, cardGroups, goalAppName, goalOpens, nextGoal, underWay, type CardGoal } from "../core/firstCard";
 import { agentTried, setupSteps, type SetupStep } from "../core/setup";
 import type { Store } from "../store";
 
@@ -19,7 +19,7 @@ function tryAgent(store: Store): void {
 }
 
 function start(store: Store, g: CardGoal): void {
-  try { for (const o of goalOpens(g)) store.host.openView(o); }
+  try { store.host.openView(goalOpens(g)); }
   catch { store.say(`Couldn't open ${goalAppName(g.gets ?? g.goal.open[0].app)}.`); return; }
   // One that needs an app counts once the app is here (below).
   if (!g.gets) store.noteGoal(g.goal.id);
@@ -67,7 +67,9 @@ export function FirstCard({ store }: { store: Store }) {
   const done = known.filter((s) => s.done).length;
   const quiet = underWay(flags, agentTried(seen));
   if (quiet && done === known.length) return null;
-  const goals = cardGoals(have);
+  const { next, rest: goals } = nextGoal(cardGoals(have), flags.goals);
+  // One fitting thing after the first; the list comes when it is asked for.
+  const one = !quiet && !more ? next : undefined, listed = next && !one ? [next, ...goals] : goals;
   const tile = (g: CardGoal) => (
     <li key={g.goal.id}>
       <button type="button" class="fc-goal" data-goal={g.goal.id} title={g.gets ? `Adds ${goalAppName(g.gets)} first` : undefined} onClick={() => press(g)}>
@@ -82,9 +84,9 @@ export function FirstCard({ store }: { store: Store }) {
       <section class="fc" ref={root} aria-labelledby={open ? `${id}-h` : undefined} aria-label={open ? undefined : "First steps"} data-quiet={quiet ? "" : undefined}>
         {open && (
           <>
-            <h2 class="fc-h" id={`${id}-h`}>{quiet ? "What do you want to do next?" : "What do you want to do first?"}</h2>
-            <ul class="fc-goals">{goals.slice(0, FIRST_GOALS).map(tile)}</ul>
-            {more && cardGroups(goals.slice(FIRST_GOALS)).map((x) => (
+            <h2 class="fc-h" id={`${id}-h`}>{one ? "What you could do next" : flags.goals.length ? "What do you want to do next?" : "What do you want to do?"}</h2>
+            <ul class="fc-goals" data-one={one ? "" : undefined}>{one ? tile(one) : listed.slice(0, FIRST_GOALS).map(tile)}</ul>
+            {more && cardGroups(listed.slice(FIRST_GOALS)).map((x) => (
               <div class="fc-group" key={x.title ?? "all"}>
                 {x.title && <h3 class="fc-cap muted">{x.title}</h3>}
                 <ul class="fc-goals" aria-label={x.title ?? "More to do"}>{x.goals.map(tile)}</ul>
@@ -98,7 +100,7 @@ export function FirstCard({ store }: { store: Store }) {
             <ul class="fc-steps">{known.map((s) => <Step key={s.id} store={store} s={s} />)}</ul>
             {links.length > 0 && <><p class="fc-cap muted">When you need it</p><ul class="fc-steps">{links.map((s) => <Step key={s.id} store={store} s={s} />)}</ul></>}
           </Disclosure>
-          {open && goals.length > FIRST_GOALS && <Button size="sm" kind="ghost" class="fc-more" expanded={more} onClick={() => { moreUnfold(); setMore(!more); }}>{more ? "Show less" : "More to do"}</Button>}
+          {open && (one ? goals.length > 0 : listed.length > FIRST_GOALS) && <Button size="sm" kind="ghost" class="fc-more" expanded={more} onClick={() => { moreUnfold(); setMore(!more); }}>{more ? "Show less" : "More to do"}</Button>}
           {!open && goals.length > 0 && <Button size="sm" kind="ghost" class="fc-more" expanded={false} onClick={() => { againUnfold(); setAgain(true); }}>Start something else</Button>}
         </div>
       </section>

@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><title>Text tools</title>
+<g>
+<rect x="17" y="7" width="40" height="42" rx="11" fill="#4455C2" transform="rotate(8 37 28)"/>
+</g>
+<g>
+<defs>
+  <linearGradient id="texttools-body-2" gradientUnits="userSpaceOnUse" x1="18" y1="12" x2="42" y2="60">
+    <stop offset="0" stop-color="#CAD6FF"/>
+    <stop offset="1" stop-color="#859DFF"/>
+  </linearGradient>
+</defs>
+<rect x="6" y="13" width="46" height="46" rx="12" fill="url(#texttools-body-2)"/>
+</g>
+<g>
+<path d="M14 38L20.5 22L27 38M16.4 33H24.6M34 28.5H44M15 48H43" fill="none" stroke="#29347B" stroke-linecap="round" stroke-linejoin="round" stroke-width="4.6"/>
+</g>
+</svg>

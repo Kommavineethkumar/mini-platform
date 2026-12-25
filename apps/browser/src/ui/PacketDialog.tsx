@@ -29,7 +29,7 @@ function staleBase(error: unknown): boolean {
   return statusOf(error) === 409 && e?.detail?.code === "stale_packet_revision";
 }
 function messageOf(error: unknown): string {
-  return error instanceof Error ? error.message : "The Portal did not take the packet.";
+  return error instanceof Error ? error.message : "The Portal did not take the pack.";
 }
 
 export function PacketDialog(props: DialogProps) {
@@ -53,10 +53,12 @@ function PacketForm({ excerptOf, onClose, revisionLink, scope, contextProject, c
     && mini.context?.project === contextProject && mini.context?.org === contextOrg;
   const [destinations, setDestinations] = useState<{ account: string; choices: ProjectChoice[] } | null>(null);
   const choices = destinations && destinations.account === account ? destinations.choices : null;
+  /** Where a new pack can go. */
+  const mayTake = choices?.filter((c) => !c.guest);
   const [destinationError, setDestinationError] = useState<string | null>(null);
   const retryDestinations = useRef<() => void>(() => {});
   const [project, setProject] = useState("");
-  const [title, setTitle] = useState("Research packet");
+  const [title, setTitle] = useState("Research pack");
   const [base, setBase] = useState<ResearchPacket | null>(null);
   const [baseError, setBaseError] = useState<string | null>(null);
   const [baseCanRetry, setBaseCanRetry] = useState(false);
@@ -139,7 +141,7 @@ function PacketForm({ excerptOf, onClose, revisionLink, scope, contextProject, c
         const c = await projectChoices(mini.portal, account);
         if (!live || !isCurrent()) return;
         setDestinations({ account, choices: c });
-        setProject(p => c.some(choice => choice.projectId === p) ? p : c[0]?.projectId ?? "");
+        setProject(p => { const to = c.filter(choice => !choice.guest); return to.some(choice => choice.projectId === p) ? p : to[0]?.projectId ?? ""; });
       } catch (e) {
         if (live && isCurrent()) { failed = true; setDestinationError(messageOf(e)); }
       } finally { reading = false; }
@@ -182,7 +184,7 @@ function PacketForm({ excerptOf, onClose, revisionLink, scope, contextProject, c
   useEffect(() => {
     if (!revisionLink) return;
     if (account !== revisionLink.account) {
-      setBaseError("Open the packet from Portal in its original account.");
+      setBaseError("Open the pack from Portal in its original account.");
       return;
     }
     let live = true, reading = false, retryable = false;
@@ -423,7 +425,7 @@ function PacketForm({ excerptOf, onClose, revisionLink, scope, contextProject, c
     if (!account) return;
     setDestinations({ account, choices: c });
     // Losing a project must not silently redirect the reviewed draft to the first remaining project.
-    setProject(id => c.some(choice => choice.projectId === id) ? id : "");
+    setProject(id => c.some(choice => choice.projectId === id && !choice.guest) ? id : "");
   };
 
   async function refreshRevisionSupport() {
@@ -491,7 +493,7 @@ function PacketForm({ excerptOf, onClose, revisionLink, scope, contextProject, c
       if (hasPreparation && (!priorPrepare || !activePreparation || !receiptForActive ||
           priorPrepare.request.prepareKey !== activePreparation.request.prepareKey || !latest.recoverablePacketPrepare)) {
         if (priorPrepare) setPreparation(priorPrepare); else setOtherPreparation(true);
-        setError("Check the existing packet preparation first. Nothing was sent.");
+        setError("Check the existing pack preparation first. Nothing was sent.");
         return;
       }
       if (target.versionedPackets) {
@@ -605,7 +607,7 @@ function PacketForm({ excerptOf, onClose, revisionLink, scope, contextProject, c
       if (attempt && posted && !refusedStaleRevision && (heldDraftScope || status < 400 || status === 408 || status >= 500)) {
         if (isCurrent()) {
           setPending(attempt);
-          setError("Mini didn’t get a confirmation. Check what Portal saved before sending another packet.");
+          setError("Mini didn’t get a confirmation. Check what Portal saved before sending another pack.");
         }
       } else {
         // A definite refusal releases this reservation. A failed local clear never releases a different send.
@@ -651,7 +653,7 @@ function PacketForm({ excerptOf, onClose, revisionLink, scope, contextProject, c
       setNotFound(absent && mayForget);
       setError(absent
         ? "Portal couldn’t confirm this send. It may not have saved yet, or you may no longer have access. Nothing was sent again."
-        : "Mini couldn’t check with Portal. You can check again without sending the packet.");
+        : "Mini couldn’t check with Portal. You can check again without sending the pack.");
     } finally { submitting.current = false; if (mounted.current) setBusy(false); }
   }
 
@@ -680,12 +682,12 @@ function PacketForm({ excerptOf, onClose, revisionLink, scope, contextProject, c
     const legacy = sent.legacy;
     const projectLabel = sent.projectName ? `“${sent.projectName}”` : "the project";
     return (
-      <Dialog title={sent.readable ? "Packet sent" : "Packet was saved"} sub={sent.readable
+      <Dialog title={sent.readable ? "Pack sent" : "Pack was saved"} sub={sent.readable
         ? `Everyone who can view ${projectLabel} can open it, read-only, from Shared in the Portal.`
         : `Portal confirmed the send to ${projectLabel}, but that revision is no longer available.`} width={480} {...(busy ? {} : { onClose })}
         footer={<>{legacy && <Button onClick={async () => await copyAndToast(legacy.url ?? legacy.path, "Link copied", "Couldn't copy the link")}>Copy link</Button>}<Button kind="primary" disabled={busy} onClick={() => void finishCheck()}>Done</Button></>}>
         <div style={{ fontSize: "var(--fs-sm)" }}>{sent.revision === undefined
-          ? "This standalone packet can’t be edited. It stays as it was until it expires or you revoke it in Shared."
+          ? "This standalone pack can’t be edited. It stays as it was until it expires or you revoke it in Shared."
           : `This is revision ${sent.revision}. The copy saved in Shared can’t be edited.`}</div>
         {error && <div role="alert" style={{ fontSize: "var(--fs-sm)", color: "var(--danger-ink)", marginTop: "var(--sp-15)" }}>{error}</div>}
       </Dialog>
@@ -698,9 +700,9 @@ function PacketForm({ excerptOf, onClose, revisionLink, scope, contextProject, c
   // Ticking a page opens a line for its note: the pages under it move down to make room, and back.
   useListMotion(pagesBox, rows.filter((r) => r.url).map(pageKey), { layout: picked.map(pageKey).join("\u0001") });
   if (checking) return (
-    <Dialog title="Check packet send" sub={checkedProject ? `Check what Portal saved for “${checkedProject}”.` : "Check what Portal saved for the previous send."}
+    <Dialog title="Check pack send" sub={checkedProject ? `Check what Portal saved for “${checkedProject}”.` : "Check what Portal saved for the previous send."}
       width={480} footer={<><Button onClick={onClose} disabled={busy}>Close</Button><Button kind="primary" disabled={busy} onClick={() => void checkSend()}>{busy ? "Checking…" : "Check Portal"}</Button></>}>
-      <div style={{ fontSize: "var(--fs-sm)" }}>Checking never sends the packet again. You can close this and check again in this workspace later.</div>
+      <div style={{ fontSize: "var(--fs-sm)" }}>Checking never sends the pack again. You can close this and check again in this workspace later.</div>
       {error && <div role="alert" style={{ fontSize: "var(--fs-sm)", color: "var(--danger-ink)", marginTop: "var(--sp-15)" }}>{error}</div>}
       {notFound && <div class="pkt-acts">
         {confirmForget && <div role="status">Forgetting removes only Mini’s local check. It does not cancel the earlier send or prove that nothing was saved.</div>}
@@ -734,21 +736,21 @@ function PacketForm({ excerptOf, onClose, revisionLink, scope, contextProject, c
     onClose();
   };
   return (
-    <Dialog title={revisionLink ? "Revise research packet" : "Send research packet"} sub="A reading list for a Portal project: links, with your notes." width={560} class="pkt" {...(busy ? {} : { onClose: dismiss })}
-      footer={<><Button onClick={dismiss} disabled={busy}>Cancel</Button><Button kind="primary" disabled={composing || !plan || !journalReady || !prepareReady || busy || stale || otherPreparation || (!!preparation && !receiptForActive)} onClick={() => void send()}>{busy ? "Sending…" : receiptForActive ? "Send reviewed packet" : target?.recoverablePacketPrepare && savedDraft ? "Prepare saved packet"
-        : revisionLink ? "Send revised packet" : target?.versionedPackets ? "Send new packet" : "Send"}</Button></>}>
-      {closeBlocked && <p role="status">Finish typing before closing the packet.</p>}
+    <Dialog title={revisionLink ? "Revise a pack of pages" : "Send a pack of pages"} sub="A reading list for a Portal project: links, with your notes." width={560} class="pkt" {...(busy ? {} : { onClose: dismiss })}
+      footer={<><Button onClick={dismiss} disabled={busy}>Cancel</Button><Button kind="primary" disabled={composing || !plan || !journalReady || !prepareReady || busy || stale || otherPreparation || (!!preparation && !receiptForActive)} onClick={() => void send()}>{busy ? "Sending…" : receiptForActive ? "Send reviewed pack" : target?.recoverablePacketPrepare && savedDraft ? "Prepare saved pack"
+        : revisionLink ? "Send revised pack" : target?.versionedPackets ? "Send new pack" : "Send"}</Button></>}>
+      {closeBlocked && <p role="status">Finish typing before closing the pack.</p>}
       {journalFailed && <div class="pkt-acts">
-        <p role="alert">Mini couldn't read the previous packet check. Nothing was sent.</p>
-        <Button size="sm" onClick={() => retryJournal.current()}>Retry previous packet check</Button>
+        <p role="alert">Mini couldn't read the previous pack check. Nothing was sent.</p>
+        <Button size="sm" onClick={() => retryJournal.current()}>Retry previous pack check</Button>
       </div>}
       {prepareFailed && <div class="pkt-acts">
-        <p role="alert">Mini couldn't verify a previous packet preparation. Nothing was sent.</p>
+        <p role="alert">Mini couldn't verify a previous pack preparation. Nothing was sent.</p>
         <Button size="sm" onClick={() => retryPreparation.current()}>Retry previous preparation check</Button>
       </div>}
-      {(otherPreparation || (preparation && !activePreparation)) && <p role="status">A previous packet preparation needs to be checked in its original account and project.</p>}
+      {(otherPreparation || (preparation && !activePreparation)) && <p role="status">A previous pack preparation needs to be checked in its original account and project.</p>}
       {activePreparation && <div class="pkt-acts">
-        <p role="status">{receiptForActive ? "Preparation confirmed. Review the saved draft before sending." : "A saved preparation needs a check. Checking Portal will not send the packet."}</p>
+        <p role="status">{receiptForActive ? "Preparation confirmed. Review the saved draft before sending." : "A saved preparation needs a check. Checking Portal will not send the pack."}</p>
         <Button size="sm" disabled={busy} onClick={() => void recoverPreparation("check")}>Check preparation</Button>
         {discardReview && discardReview.key === activePreparation.request.prepareKey ? <>
           <Button size="sm" disabled={busy} onClick={() => reviewDiscard()}>Keep preparation</Button>
@@ -761,26 +763,26 @@ function PacketForm({ excerptOf, onClose, revisionLink, scope, contextProject, c
         <Button size="sm" disabled={composing} onClick={() => void copyDraftNotes()}>Copy draft notes</Button>
         {copyStatus && <div role="status">{copyStatus}</div>}
       </div>}
-      {!account && <div role="status" style={{ fontSize: "var(--fs-sm)" }}>Sign in to a Portal account (Portal app) to send a packet.</div>}
+      {!account && <div role="status" style={{ fontSize: "var(--fs-sm)" }}>Sign in to a Portal account (Portal app) to send a pack.</div>}
       {account && !choices && (destinationError ? <div class="pkt-acts">
         <p role="alert">Couldn’t load Portal projects. {destinationError}</p>
         <Button size="sm" onClick={() => retryDestinations.current()}>Retry loading projects</Button>
       </div> : <p role="status">Loading Portal projects…</p>)}
-      {account && choices && !choices.length && !error && <div role="status" style={{ fontSize: "var(--fs-sm)" }}>You are not in any Portal project yet.</div>}
+      {account && choices && !(revisionLink ? choices : mayTake)?.length && !error && <div role="status" style={{ fontSize: "var(--fs-sm)" }}>{choices.length ? "You are a guest in your Portal projects. You can open the packs sent to you there, but not send one." : "You are not in any Portal project yet."}</div>}
       {revisionLink && !base && <div class="pkt-acts">
-        {baseError ? <p role="alert">{baseError}</p> : <p role="status">Checking the packet you opened in Portal…</p>}
+        {baseError ? <p role="alert">{baseError}</p> : <p role="status">Checking the pack you opened in Portal…</p>}
         {baseCanRetry && <button type="button" class="btn sm" aria-disabled={!baseError || undefined}
           onClick={() => { if (baseError) retryBase.current(); }}>Retry loading this revision</button>}
       </div>}
       {revisionLink && base && !target?.versionedPackets && <div class="pkt-acts">
-        <p role="status">This destination cannot accept packet revisions right now. Your draft is still here.</p>
+        <p role="status">This destination cannot accept pack revisions right now. Your draft is still here.</p>
         <Button size="sm" disabled={busy} onClick={() => void refreshRevisionSupport()}>Check Portal again</Button>
       </div>}
       {revisionLink && base && target?.versionedPackets && <div role="status">Based on revision {revisionLink.revision}. This sends a new copy to {target?.projectName ?? "the original project"} without changing the earlier one.</div>}
-      {!revisionLink && choices && choices.length > 0 && (
-        <Select label="Project" value={project} disabled={busy} options={[...(!project ? [{ value: "", label: "Choose a project" }] : []), ...choices.map((c) => ({ value: c.projectId, label: `${c.projectName} · ${c.orgName} / ${c.workspaceName}` }))]} onChange={value => editPacket(() => setProject(value))} />
+      {!revisionLink && mayTake && mayTake.length > 0 && (
+        <Select label="Project" value={project} disabled={busy} options={[...(!project ? [{ value: "", label: "Choose a project" }] : []), ...mayTake.map((c) => ({ value: c.projectId, label: `${c.projectName} · ${c.orgName} / ${c.workspaceName}` }))]} onChange={value => editPacket(() => setProject(value))} />
       )}
-      {draftAllowed && <section aria-label="Private packet draft" class="pkt-acts">
+      {draftAllowed && <section aria-label="Private pack draft" class="pkt-acts">
         <Button size="sm" disabled={composing || busy || stale || (!!revisionLink && !base)} onClick={() => void draftAction(saveDraft)}>Save draft on this device</Button>
         <Button size="sm" disabled={composing || busy} onClick={() => void draftAction(findDraft)}>Find saved draft</Button>
         {savedDraft && <>
@@ -798,25 +800,25 @@ function PacketForm({ excerptOf, onClose, revisionLink, scope, contextProject, c
         {missing.map(page => <div key={pageKey(page)} class="pkt-gone-page">
           <strong>{page.title || page.url}</strong><div>{page.url}</div>
           {(notes[pageKey(page)] ?? page.note) && <div>Note: {notes[pageKey(page)] ?? page.note}</div>}
-          <Button size="sm" disabled={editingDisabled} onClick={() => editPacket(() => removePage(page))}>Remove {page.title || "changed page"} from packet</Button>
+          <Button size="sm" disabled={editingDisabled} onClick={() => editPacket(() => removePage(page))}>Remove {page.title || "changed page"} from pack</Button>
         </div>)}
       </section>}
       <fieldset ref={pagesBox} aria-label="Pages to include" class="pkt-pages" style={{ maxHeight: 220 }}>
         {rows.filter((r) => r.url).map((r) => (
           <div key={pageKey(r)} data-flip-key={pageKey(r)} class="pkt-page">
-            <Checkbox checked={isPicked(r)} disabled={editingDisabled} onChange={checked => editPacket(() => choosePage(r, checked))} label={`${r.title || r.url}`} sub={`${r.source === "tab" ? (r.private ? "Private tab" : "Open tab") : r.source === "saved" ? "From the saved packet" : "Bookmark"} · ${r.url}`} />
+            <Checkbox checked={isPicked(r)} disabled={editingDisabled} onChange={checked => editPacket(() => choosePage(r, checked))} label={`${r.title || r.url}`} sub={`${r.source === "tab" ? (r.private ? "Private tab" : "Open tab") : r.source === "saved" ? "From the saved pack" : "Bookmark"} · ${r.url}`} />
             {isPicked(r) && !missing.some(page => pageKey(page) === pageKey(r)) && <Field ariaLabel={`Note for ${r.title || r.url}`} value={notes[pageKey(r)] ?? r.note ?? ""} disabled={editingDisabled} onInput={(v) => editPacket(() => setNotes((n) => ({ ...n, [pageKey(r)]: v })))}
               onCompositionStart={() => compose(true)} onCompositionEnd={v => { compose(false); editPacket(() => setNotes(n => ({ ...n, [pageKey(r)]: v }))); }} placeholder="Why it matters (optional)" />}
           </div>
         ))}
       </fieldset>
       {plan?.excluded.some(page => page.reason === "over-limit") && <div role="status" style={{ fontSize: "var(--fs-sm)" }}>
-        Only the first {PACKET_MAX_ENTRIES} eligible pages go in this packet. The review below shows what was left out.
+        Only the first {PACKET_MAX_ENTRIES} eligible pages go in this pack. The review below shows what was left out.
       </div>}
       {plan ? (
         <section aria-label="What will be sent" style={{ fontSize: "var(--fs-sm)", lineHeight: "var(--lh)" }}>
           {plan.confirm.slice(0, -1).map((l, i) => <div key={i} style={{ paddingTop: "var(--sp-05)" }}>{l}</div>)}
-          <div style={{ paddingTop: "var(--sp-05)" }}>{revisionLink ? "The earlier revision will stay exactly as it was." : target?.versionedPackets ? "This starts a new packet, even if another has the same title." : "This Portal shares a standalone copy, not a revision history."}</div>
+          <div style={{ paddingTop: "var(--sp-05)" }}>{revisionLink ? "The earlier revision will stay exactly as it was." : target?.versionedPackets ? "This starts a new pack, even if another has the same title." : "This Portal shares a standalone copy, not a revision history."}</div>
           <ol style={{ paddingInlineStart: "var(--sp-5)" }}>
             {plan.packet.entries.map((entry, i) => (
               <li key={i} style={{ marginBlock: "var(--sp-2)", overflowWrap: "anywhere" }}>

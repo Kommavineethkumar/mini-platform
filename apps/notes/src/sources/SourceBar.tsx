@@ -93,7 +93,7 @@ export function SourceBar({ taRef, text, noteId, onOpen }: {
       <div class="sr-only" role="status" aria-live="polite">{said}</div>
       {shown && at && (
         <Portal>
-          <div ref={bar} class="source-bar" style={{ left: place?.left ?? 0, top: place?.top ?? 0, visibility: place ? undefined : "hidden" }}
+          <div ref={bar} role="toolbar" aria-label="Source" class="source-bar" style={{ left: place?.left ?? 0, top: place?.top ?? 0, visibility: place ? undefined : "hidden" }}
             onPointerDown={(e) => e.preventDefault()} onMouseDown={(e) => e.preventDefault()}
             onKeyDown={(e) => { if (e.key !== "Escape" && e.key !== "Tab") return; e.preventDefault(); e.stopPropagation(); back(); }}>
             <Button size="sm" kind="ghost" icon="popout" title={`${at.quote ? "Open where this quote came from" : "Open the source"} (${formatShortcut("Alt+F10")})`} onClick={() => onOpen(at.open)}>{sourceOpenLabel(at.open)}</Button>

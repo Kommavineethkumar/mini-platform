@@ -2,10 +2,11 @@ import { describe, expect, it, vi } from "vitest";
 import type { LayoutEditFromApp } from "@mini/types/layoutEdit";
 import { PageEditRelay } from "./siteLayoutRelay";
 import { slotName, stopScript } from "./siteLayout";
+import { runScript } from "./core/testScript";
 
 const setURL = (u: string) => (window as unknown as { happyDOM: { setURL(u: string): void } }).happyDOM.setURL(u);
 /** The desktop's eval, in this test's document (happy-dom stands in for the page's main world). */
-const evalPage = async (s: string) => (0, eval)(`(\n${s}\n)`);
+const evalPage = async (s: string) => runScript(`(\n${s}\n)`);
 const tick = () => new Promise((r) => setTimeout(r, 0));
 const settle = async () => { for (let i = 0; i < 10; i++) await tick(); };
 
@@ -38,7 +39,7 @@ describe("PageEditRelay", () => {
     expect(h.out[0]).toEqual({ type: "layoutEdit.ready", supported: true });
     // the queued enter went in, cut to the site's auto: regions
     expect(fake().got[0]).toMatchObject({ type: "layoutEdit.enter", overrides: { "auto:main": { gap: 4 } } });
-    expect(Object.keys(fake().got[0]!.overrides as object)).toEqual(["auto:main"]);
+    expect(Object.keys(fake().got[0].overrides as object)).toEqual(["auto:main"]);
     // an answer on the same call
     h.relay.send({ type: "layoutEdit.select" });
     await settle();
@@ -85,7 +86,7 @@ describe("PageEditRelay", () => {
     const h = harness();
     await h.relay.start(); await settle();
     // The page's own script finds the slot (it is in the same world) and forges messages.
-    const slot = (window as unknown as Record<string, { d(): unknown[] }>)[slotName("abcdefghijklmnop1234")]!;
+    const slot = (window as unknown as Record<string, { d(): unknown[] }>)[slotName("abcdefghijklmnop1234")];
     expect(slot).toBeTruthy();
     for (const m of [
       { type: "layoutEdit.key", combo: "Mod+Shift+E" }, { type: "layoutEdit.change", id: "shell.sidebar", patch: { hidden: true } },

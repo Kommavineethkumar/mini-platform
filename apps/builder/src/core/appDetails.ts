@@ -6,6 +6,7 @@ import { hasFiles } from "./app/files";
 import type { TableSpec } from "./app/records";
 import { surfaceNotes, surfacesOf } from "./app/surfaces";
 import { AUTO_GRANTED, review } from "./capabilities";
+import { madeAbout } from "./screensRead";
 import { appCapabilities } from "./generate";
 import type { AppDraft } from "./types";
 
@@ -85,10 +86,11 @@ export function screensOf(app: Pick<AppDraft, "html" | "turns" | "head">): PlanV
   const tabs = tabsIn(app.html);
   if (tabs.length === 0) return viewsOf(app.turns[0]?.plan);
   if (tabs.length === 1) return [];
+  const made = madeAbout(app.html);
   return tabs.map((tab) => {
     const key = nameKey(tab);
     const plan = planned.find((v) => nameKey(v.name) === key) ?? planned.find((v) => nameKey(v.name).split(" ").includes(key));
-    return { name: /^[a-z]/.test(tab) ? capital(key) : tab, about: plan?.about ?? "" };
+    return { name: /^[a-z]/.test(tab) ? capital(key) : tab, about: made.get(tab) ?? plan?.about ?? "" };
   });
 }
 

@@ -1,10 +1,11 @@
 // Small parts used on several tabs: the glyph of a booking's kind, a copy button, and the line to type into under a day or a group.
-import { Avatar, Button, ErrorNote, Field, Icon, useFieldId } from "@mini/kit";
+import { Avatar, Button, ErrorNote, Field, Icon, TextArea, useFieldId } from "@mini/kit";
 import { type ComponentChildren, Fragment, type JSX } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { BookingType } from "./core";
 import { useLineOpens } from "./motion";
-import { attempt, copyText, explain, type Desk } from "./shared";
+import { copyText } from "@mini/kit/src/copyText";
+import { attempt, explain, type Desk } from "./shared";
 
 const GLYPHS: Partial<Record<BookingType, JSX.Element>> = {
   flight: <path d="M12 2.5c-1 0-1.6 1-1.6 2.6v4L3 13.7v2l7.4-2.3v4.3l-2.2 1.7v1.6L12 20l3.8 1v-1.6l-2.2-1.7v-4.3L21 15.7v-2l-7.4-4.6v-4c0-1.6-.6-2.6-1.6-2.6z" />,
@@ -57,27 +58,53 @@ export function CopyButton({ text, what, onFail }: { text: string; what: string;
   </>;
 }
 
-/** One line to type into. Enter adds and stays for the next one; Escape, or leaving it empty, puts it away. */
+/** More at once is a slip of the clipboard, not a list for a trip. */
+const LINES_MAX = 60;
+const MARK = /^\s*(?:[-*+•‣◦▪●·–—]\s+|\d{1,3}[.)]\s+)?(?:\[[ xX✓✔]?\]\s*|[☐☑☒✓✔✅]\s*)?/u;
+/** The things in a copied list, one from each line, without their bullets, numbers and boxes. */
+export const linesOf = (text: string): string[] => text.split(/\r\n?|\n/).map((l) => l.replace(MARK, "").trim()).filter(Boolean);
+
+/** One line to type into. Enter adds and stays for the next one; Escape, or leaving it empty, puts it away.
+ *  A list pasted into it keeps its lines, in a box that shows them, and each line is added as a thing of its own. */
 function AddLine({ label, placeholder, reads, onAdd, onClose }: { label: string; placeholder: string; reads?: (text: string) => string; onAdd: (text: string) => Promise<unknown>; onClose: (back: boolean) => void }) {
   const [text, setText] = useState("");
   const [error, setError] = useState(""), errorId = useFieldId("tr-error");
   /** For a screen reader only: the line below shows it, and the focus stays here. */
   const [said, setSaid] = useState("");
-  const busy = useRef(false), box = useRef<HTMLFieldSetElement>(null), read = reads?.(text) ?? "";
-  useEffect(() => { box.current?.querySelector("input")?.focus(); }, []);
+  const busy = useRef(false), box = useRef<HTMLFieldSetElement>(null), read = text.includes("\n") ? "" : reads?.(text) ?? "";
+  const several = text.includes("\n"), entry = () => box.current?.querySelector<HTMLInputElement | HTMLTextAreaElement>("input, textarea");
+  useLayoutEffect(() => { const el = entry(); el?.focus(); el?.setSelectionRange(el.value.length, el.value.length); }, [several]);
   async function add() {
     if (busy.current) return;
-    if (!text.trim()) { onClose(true); return; }
+    const things = several ? linesOf(text) : [text];
+    if (!text.trim() || !things.length) { onClose(true); return; }
     busy.current = true;
-    try { await onAdd(text); setSaid(`Added: ${text.trim()}`); setText(""); setError(""); box.current?.querySelector("input")?.focus(); } catch (e) { setError(explain(e)); }
+    // One after the other, so they stand in the order of the list. What did not go stays in the box, with why.
+    const left: string[] = [];
+    let wrong = "";
+    for (const thing of things) try { await onAdd(thing); } catch (e) { left.push(thing); wrong ||= explain(e); }
+    const added = things.length - left.length;
+    if (added) setSaid(things.length === 1 ? `Added: ${text.trim()}` : `Added ${added} of ${things.length}`);
+    setText(left.join("\n")); setError(wrong);
+    entry()?.focus();
     busy.current = false;
+  }
+  function paste(e: ClipboardEvent) {
+    const el = e.target, lines = (e.clipboardData?.getData("text/plain") ?? "").split(/\r\n?|\n/).filter((l) => l.trim());
+    if (!(el instanceof HTMLInputElement) || lines.length < 2) return;
+    e.preventDefault();
+    if (lines.length > LINES_MAX) { setError(`That is ${lines.length} lines. Paste at most ${LINES_MAX} at a time.`); return; }
+    setError("");
+    setText(`${text.slice(0, el.selectionStart ?? text.length)}${lines.join("\n")}${text.slice(el.selectionEnd ?? text.length)}`);
   }
   return (
     <fieldset ref={box} class="tr-add" aria-label={label}
-      onKeyDown={(e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); onClose(true); } }}
+      onKeyDown={(e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); onClose(true); } else if (several && e.key === "Enter" && (e.ctrlKey || e.metaKey) && !e.repeat) { e.preventDefault(); void add(); } }}
+      onPaste={paste}
       onFocusOut={(e) => { if (!text.trim() && e.relatedTarget && !box.current?.contains(e.relatedTarget as Node)) onClose(false); }}>
-      <div class="tr-grow"><Field ariaLabel={label} invalid={!!error} describedBy={errorId} placeholder={placeholder} value={text} onInput={setText} onEnter={() => void add()} /></div>
-      <Button onClick={() => void add()}>Add</Button>
+      <div class="tr-grow">{several ? <TextArea ariaLabel={`${label}, one on each line`} invalid={!!error} describedBy={errorId} rows={Math.min(text.split("\n").length, 8)} value={text} onInput={setText} />
+        : <Field ariaLabel={label} invalid={!!error} describedBy={errorId} placeholder={placeholder} value={text} onInput={setText} onEnter={() => void add()} />}</div>
+      <Button onClick={() => void add()}>{several ? `Add ${linesOf(text).length}` : "Add"}</Button>
       {read && <span class="tr-read muted tr-small num" aria-hidden="true">{read}</span>}
       <ErrorNote id={errorId} error={error} />
       <span class="sr-only" role="status">{read || said}</span>
@@ -121,15 +148,22 @@ export function useOpened(on = true): boolean {
 }
 
 /** Saving from a form: one at a time, and a problem stays in the form, beside what was typed. `wrong` is for the field that the
- *  problem is about, when that field is empty; the note takes `errorId`. */
+ *  problem is about, when that field is empty: it takes the focus, so the next key fills it in. The note takes `errorId`. */
 export function useSaving(work: () => Promise<void>): { busy: boolean; error: string; errorId: string; wrong: (value: string) => { invalid: boolean; describedBy: string }; save: () => void } {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const going = useRef(false), errorId = useFieldId("tr-error");
+  /** How often it could not be saved: the same problem twice brings the focus back twice. */
+  const [failed, setFailed] = useState(0);
+  useEffect(() => {
+    if (!failed) return;
+    const field = document.querySelector<HTMLElement>(`[aria-invalid="true"][aria-describedby~="${errorId}"]`);
+    (field?.matches("input, textarea, select, [tabindex]") ? field : field?.querySelector<HTMLElement>("input, [tabindex]"))?.focus();
+  }, [failed]);
   const save = async () => {
     if (going.current) return;
     going.current = true; setBusy(true); setError("");
-    try { await work(); } catch (e) { setError(explain(e)); setBusy(false); }
+    try { await work(); } catch (e) { setError(explain(e)); setBusy(false); setFailed((n) => n + 1); }
     going.current = false;
   };
   return { busy, error, errorId, wrong: (value) => ({ invalid: !!error && !value.trim(), describedBy: errorId }), save: () => void save() };

@@ -43,7 +43,7 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { JSX } from "preact";
 import { effect } from "@preact/signals";
-import { Button, Icon } from "@mini/kit";
+import { Button, Icon, useLeaving } from "@mini/kit";
 import { sidebarMode, sidebarSheet, sidebarWidth, activeWorkspaceId, appById, clearTide, dropTideItems, endTideActions, focusView, focusedId, keepTideItems, layout, livePending, maxPanes, openView, restoreTideItems, runTideAction, tide, tideActionLeft, withPane, type NoticeSource, type TideItem } from "../state/store";
 import { labTide } from "../state/labSignals";
 import { TideAsks, tideAsks, tideCountLabel, tideCountText } from "./tideAsks";
@@ -271,7 +271,7 @@ function usePlacement(root: { current: HTMLDivElement | null }, open: boolean, n
         setX(at == null || Math.abs(at - mid) < 1 ? null : at);
         setFoot(fits ? window.innerHeight - (room.y + room.h / 2) : null);
       }
-      const tray = boxOf(el.querySelector(".tide-tray"));
+      const tray = boxOf(el.querySelector(".tide-tray:not([data-exit])"));
       const trayOver = !!tray && overlapsAny([tray], pages);
       setOver((o) => (o.count === covered && o.tray === trayOver ? o : { count: covered, tray: trayOver }));
     };
@@ -319,6 +319,7 @@ export function TideLine() {
   const root = useRef<HTMLDivElement>(null);
   const count = useRef<HTMLButtonElement>(null);
   const tray = useRef<HTMLElement>(null);
+  const leaving = useLeaving(tray);
   const trayId = useId();
   const headId = useId();
   const asksHeadId = useId();
@@ -382,8 +383,7 @@ export function TideLine() {
   const after = (index: number) => {
     requestAnimationFrame(() => {
       const rows = tray.current?.querySelectorAll<HTMLElement>(".tide-item");
-      if (!rows?.length) return;
-      (rows[Math.min(index, rows.length - 1)] ?? tray.current)?.focus();
+      (rows?.[Math.min(index, rows.length - 1)] ?? tray.current)?.focus();
     });
   };
   const run = (g: TideGroup, index: number) => {
@@ -497,7 +497,7 @@ export function TideLine() {
         {tideCountText(n, w)}
       </button>
       {open && (
-        <section ref={tray} id={trayId} class="tide-tray" aria-labelledby={w ? asksHeadId : headId} tabIndex={-1} data-waiting={ready ? undefined : ""}>
+        <section ref={leaving} id={trayId} class="tide-tray" aria-labelledby={w ? asksHeadId : headId} tabIndex={-1} data-waiting={ready ? undefined : ""}>
           <TideAsks asks={asks} now={now} headId={asksHeadId} onLeave={() => close(false)} />
           {(n > 0 || !!lastDone) && <><div class="tide-head">
             <h2 id={headId} class="tide-title">Missed while you were away</h2>

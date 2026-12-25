@@ -41,7 +41,7 @@ export function PinnedMessages({ pins, names, me, onFind, onNone }: { pins: Pins
     <section ref={box} class="msg-pins" aria-label="Pinned messages" data-open={open ? "" : undefined}
       onKeyDown={(e) => { if (open && e.key === "Escape") { e.stopPropagation(); setOpen(false); box.current?.querySelector<HTMLElement>("[aria-expanded]")?.focus(); } }}>
       <div class="msg-pins-line">
-        {open ? <span class="msg-pins-head">Pinned for everyone here</span> : one(list[0]!)}
+        {open ? <span class="msg-pins-head">Pinned for everyone here</span> : one(list[0])}
         {list.length > 1 && <Button size="sm" kind="ghost" icon={open ? "up" : "down"} expanded={open} label={open ? "Show only the last pinned message" : `Show all ${list.length} pinned messages`} onClick={() => setOpen(!open)}>{open ? "Show less" : `${list.length} pinned`}</Button>}
       </div>
       {open && <ul>{list.map((p) => <li key={p.id}>{one(p)}</li>)}</ul>}

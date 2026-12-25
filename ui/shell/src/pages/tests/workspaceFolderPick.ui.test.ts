@@ -68,11 +68,21 @@ describe("folderPickFrom", () => {
   });
 });
 
-describe("Settings › Workspaces, opened by Choose folder", () => {
+describe("Settings › Accounts › Workspaces, opened by Choose folder", () => {
   it("opens the named workspace on its folder field", async () => {
     await open({ section: "workspaces", edit: "local:ws_2", focus: "folder", n: 1 });
     expect(dialog()?.textContent).toContain("Choose a folder for Ferry notes");
     expect(document.activeElement).toBe(folderInput());
+  });
+
+  it("asks for the folder alone, and says so when there is none yet", async () => {
+    await open({ section: "workspaces", edit: "local:ws_2", focus: "folder", n: 1 });
+    expect(dialog()?.querySelectorAll("input")).toHaveLength(1);
+    await press("Save");
+    expect(dialog()?.textContent).toContain("Choose a folder first.");
+    expect(api.updateLocalWorkspace).not.toHaveBeenCalled();
+    await act(() => { const i = folderInput(); i.value = "~/harbour"; i.dispatchEvent(new Event("input", { bubbles: true })); });
+    expect(dialog()?.textContent).not.toContain("Choose a folder first.");
   });
 
   it("saves the folder with the workspace's own update and says so", async () => {
@@ -83,6 +93,60 @@ describe("Settings › Workspaces, opened by Choose folder", () => {
     expect(api.updateLocalWorkspace).toHaveBeenCalledWith("local:ws_2", { name: "Ferry notes", folder: "~/harbour" });
     expect(toast).toHaveBeenCalledWith("Folder set for Ferry notes");
     expect(dialog()).toBeNull();
+  });
+
+  describe("Browse", () => {
+    type Win = { __MINI__?: unknown; ipc?: unknown; __MINI_SHELL__?: { folderPicked?: (m: unknown) => boolean } };
+    const w = window as unknown as Win;
+    const sent: { type: string; id: string }[] = [];
+    const desktop = (pickFolder: boolean) => {
+      w.__MINI__ = { desktop: true, pickFolder };
+      w.ipc = { postMessage: (s: string) => { const m = JSON.parse(s); if (m.type === "folder.pick") sent.push(m); } };
+      w.__MINI_SHELL__ = {};
+    };
+    const answer = async (path: string | null, id = sent.at(-1)?.id) => { await act(async () => { w.__MINI_SHELL__?.folderPicked?.({ id, path }); }); };
+    beforeEach(() => { sent.length = 0; });
+    afterEach(() => { delete w.__MINI__; delete w.ipc; delete w.__MINI_SHELL__; });
+
+    it("puts the picked folder in the field, and Mini gets it only on Save", async () => {
+      desktop(true);
+      await open({ section: "workspaces", edit: "local:ws_2", focus: "folder", n: 1 });
+      await press("Browse…");
+      expect(sent).toHaveLength(1);
+      expect(button("Browse…")?.disabled).toBe(true);
+      await answer("/home/asha/Harbour papers");
+      expect(folderInput().value).toBe("/home/asha/Harbour papers");
+      expect(api.updateLocalWorkspace).not.toHaveBeenCalled();
+      // Typing still works after a pick.
+      await act(() => { const i = folderInput(); i.value = "~/harbour"; i.dispatchEvent(new Event("input", { bubbles: true })); });
+      await press("Save");
+      await settle();
+      expect(api.updateLocalWorkspace).toHaveBeenCalledWith("local:ws_2", { name: "Ferry notes", folder: "~/harbour" });
+    });
+
+    it("leaves the field as it was on Cancel, and takes no answer it did not ask for", async () => {
+      desktop(true);
+      local = [{ id: "local:ws_2", name: "Ferry notes", folder: "/harbour" }];
+      await open({ section: "workspaces", edit: "local:ws_2", focus: "folder", n: 1 });
+      await press("Browse…");
+      await answer("/etc", "folder_someone_else");
+      expect(folderInput().value).toBe("/harbour");
+      await answer(null);
+      expect(folderInput().value).toBe("/harbour");
+      expect(button("Browse…")?.disabled).toBe(false);
+      await answer("/etc");
+      expect(folderInput().value).toBe("/harbour");
+    });
+
+    it("is not offered where there is no folder dialog: a web browser, or another computer's Mini", async () => {
+      await open({ section: "workspaces", edit: "local:ws_2", focus: "folder", n: 1 });
+      expect(button("Browse…")).toBeUndefined();
+      render(null, root);
+      desktop(false);
+      await open({ section: "workspaces", edit: "local:ws_2", focus: "folder", n: 2 });
+      expect(button("Browse…")).toBeUndefined();
+      expect(folderInput()).toBeTruthy();
+    });
   });
 
   it("keeps a closed dialog closed, and opens nothing for an unknown workspace", async () => {

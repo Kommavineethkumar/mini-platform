@@ -48,7 +48,7 @@ export async function loadIcons() {
 export function learnIcon(host: string, dataUrl: string) {
   if (!host || !validIcon(dataUrl) || siteIcons.value[host] === dataUrl) return;
   const keys = Object.keys(siteIcons.value);
-  const base = keys.length >= MAX_ICONS && !(host in siteIcons.value) ? Object.fromEntries(keys.slice(-(MAX_ICONS - 1)).map((k) => [k, siteIcons.value[k]!])) : siteIcons.value;
+  const base = keys.length >= MAX_ICONS && !(host in siteIcons.value) ? Object.fromEntries(keys.slice(-(MAX_ICONS - 1)).map((k) => [k, siteIcons.value[k]])) : siteIcons.value;
   siteIcons.value = { ...base, [host]: dataUrl };
   save(host, dataUrl);
 }

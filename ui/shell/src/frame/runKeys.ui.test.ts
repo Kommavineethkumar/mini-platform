@@ -112,7 +112,7 @@ describe("which run keys a frame forwards", () => {
     expect(runKeysFor(CAPITAL)).toContain(STACK);
   });
 
-  it("a key moved away in Settings › Shortcuts is no longer forwarded by its old name, and a frame hears the change", () => {
+  it("a key moved away in Settings › General › Shortcuts is no longer forwarded by its old name, and a frame hears the change", () => {
     const notes = recorder(NOTES);
     const before = notes.lists().length;
     shortcutPrefs.value = { ...EMPTY_PREFS, overrides: assign({}, workspaceGoCommand(3), "key", "Mod+Shift+Y", { os: shortcutOs, hyper: false }) };

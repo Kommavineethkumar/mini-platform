@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.bills",
   "name": "Bills",
-  "version": "0.25.0",
+  "version": "0.30.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -66,6 +66,10 @@
   ],
   "provides": [
     {
+      "id": "linked.items",
+      "version": "1.0.0"
+    },
+    {
       "id": "dates.items",
       "version": "1.0.0"
     }
@@ -91,6 +95,13 @@
       "title": "Tell me at once what is for me",
       "description": "A notice when a teammate asks the team to pay for something and you look after the workspace, answers what you asked for, asks if you use a subscription, or decides about one you look after or use. Only while Bills is open behind another app.",
       "default": true
+    }
+  ],
+  "intents": [
+    {
+      "intent": "create.bill",
+      "title": "Add to Bills",
+      "view": "main"
     }
   ],
   "actions": [
@@ -778,6 +789,23 @@
                     "site",
                     "state"
                   ]
+                },
+                "fromPage": {
+                  "type": "object",
+                  "description": "The web page the bill was added from, to open again",
+                  "properties": {
+                    "url": {
+                      "type": "string"
+                    },
+                    "site": {
+                      "type": "string",
+                      "description": "Like “music.example”"
+                    }
+                  },
+                  "required": [
+                    "url",
+                    "site"
+                  ]
                 }
               },
               "required": [
@@ -1222,6 +1250,23 @@
                   "site",
                   "state"
                 ]
+              },
+              "fromPage": {
+                "type": "object",
+                "description": "The web page the bill was added from, to open again",
+                "properties": {
+                  "url": {
+                    "type": "string"
+                  },
+                  "site": {
+                    "type": "string",
+                    "description": "Like “music.example”"
+                  }
+                },
+                "required": [
+                  "url",
+                  "site"
+                ]
               }
             },
             "required": [
@@ -1610,6 +1655,12 @@
             "type": "boolean",
             "description": "With a next day that is the last of a short month: every payment is on the last day of its month"
           },
+          "dayOfMonth": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 31,
+            "description": "With a next day that is the last of a short month: the day the other payments are on, like 30 for a bill on the 30th that starts in February"
+          },
           "note": {
             "type": "string",
             "maxLength": 1000
@@ -1625,6 +1676,14 @@
             ],
             "maxLength": 2000,
             "description": "The address of the public page that shows its price, for a bill that comes again with the same amount. Only one the person gave. Bills looks at it and says when the price changes. null takes it away."
+          },
+          "fromPage": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 2000,
+            "description": "The address of the web page it was added from, such as an order or a plan page, to open it again. Only one the person gave. null takes it away."
           }
         },
         "required": [
@@ -1991,6 +2050,23 @@
                   "site",
                   "state"
                 ]
+              },
+              "fromPage": {
+                "type": "object",
+                "description": "The web page the bill was added from, to open again",
+                "properties": {
+                  "url": {
+                    "type": "string"
+                  },
+                  "site": {
+                    "type": "string",
+                    "description": "Like “music.example”"
+                  }
+                },
+                "required": [
+                  "url",
+                  "site"
+                ]
               }
             },
             "required": [
@@ -2159,6 +2235,14 @@
             ],
             "maxLength": 2000,
             "description": "The address of the public page that shows its price, for a bill that comes again with the same amount. Only one the person gave. Bills looks at it and says when the price changes. null takes it away."
+          },
+          "fromPage": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 2000,
+            "description": "The address of the web page it was added from, such as an order or a plan page, to open it again. Only one the person gave. null takes it away."
           }
         },
         "required": [
@@ -2522,6 +2606,23 @@
                   "url",
                   "site",
                   "state"
+                ]
+              },
+              "fromPage": {
+                "type": "object",
+                "description": "The web page the bill was added from, to open again",
+                "properties": {
+                  "url": {
+                    "type": "string"
+                  },
+                  "site": {
+                    "type": "string",
+                    "description": "Like “music.example”"
+                  }
+                },
+                "required": [
+                  "url",
+                  "site"
                 ]
               }
             },
@@ -2978,6 +3079,23 @@
                   "site",
                   "state"
                 ]
+              },
+              "fromPage": {
+                "type": "object",
+                "description": "The web page the bill was added from, to open again",
+                "properties": {
+                  "url": {
+                    "type": "string"
+                  },
+                  "site": {
+                    "type": "string",
+                    "description": "Like “music.example”"
+                  }
+                },
+                "required": [
+                  "url",
+                  "site"
+                ]
               }
             },
             "required": [
@@ -3006,7 +3124,10 @@
             "description": "What was done, in a sentence"
           },
           "undo": {
-            "type": ["object", "null"],
+            "type": [
+              "object",
+              "null"
+            ],
             "properties": {
               "action": {
                 "type": "string"
@@ -3425,6 +3546,23 @@
                   "url",
                   "site",
                   "state"
+                ]
+              },
+              "fromPage": {
+                "type": "object",
+                "description": "The web page the bill was added from, to open again",
+                "properties": {
+                  "url": {
+                    "type": "string"
+                  },
+                  "site": {
+                    "type": "string",
+                    "description": "Like “music.example”"
+                  }
+                },
+                "required": [
+                  "url",
+                  "site"
                 ]
               }
             },
@@ -3865,6 +4003,23 @@
                   "url",
                   "site",
                   "state"
+                ]
+              },
+              "fromPage": {
+                "type": "object",
+                "description": "The web page the bill was added from, to open again",
+                "properties": {
+                  "url": {
+                    "type": "string"
+                  },
+                  "site": {
+                    "type": "string",
+                    "description": "Like “music.example”"
+                  }
+                },
+                "required": [
+                  "url",
+                  "site"
                 ]
               }
             },
@@ -4314,6 +4469,23 @@
                   "site",
                   "state"
                 ]
+              },
+              "fromPage": {
+                "type": "object",
+                "description": "The web page the bill was added from, to open again",
+                "properties": {
+                  "url": {
+                    "type": "string"
+                  },
+                  "site": {
+                    "type": "string",
+                    "description": "Like “music.example”"
+                  }
+                },
+                "required": [
+                  "url",
+                  "site"
+                ]
               }
             },
             "required": [
@@ -4761,6 +4933,23 @@
                   "site",
                   "state"
                 ]
+              },
+              "fromPage": {
+                "type": "object",
+                "description": "The web page the bill was added from, to open again",
+                "properties": {
+                  "url": {
+                    "type": "string"
+                  },
+                  "site": {
+                    "type": "string",
+                    "description": "Like “music.example”"
+                  }
+                },
+                "required": [
+                  "url",
+                  "site"
+                ]
               }
             },
             "required": [
@@ -5207,6 +5396,23 @@
                   "url",
                   "site",
                   "state"
+                ]
+              },
+              "fromPage": {
+                "type": "object",
+                "description": "The web page the bill was added from, to open again",
+                "properties": {
+                  "url": {
+                    "type": "string"
+                  },
+                  "site": {
+                    "type": "string",
+                    "description": "Like “music.example”"
+                  }
+                },
+                "required": [
+                  "url",
+                  "site"
                 ]
               }
             },
@@ -5716,6 +5922,23 @@
                   "site",
                   "state"
                 ]
+              },
+              "fromPage": {
+                "type": "object",
+                "description": "The web page the bill was added from, to open again",
+                "properties": {
+                  "url": {
+                    "type": "string"
+                  },
+                  "site": {
+                    "type": "string",
+                    "description": "Like “music.example”"
+                  }
+                },
+                "required": [
+                  "url",
+                  "site"
+                ]
               }
             },
             "required": [
@@ -5851,8 +6074,8 @@
     },
     {
       "id": "bills.restore.v1",
-      "title": "Take back the last change to a bill",
-      "description": "Puts a bill back as it was before its last change, or brings back one that was deleted.",
+      "title": "Take back a change to a bill",
+      "description": "Puts a bill back as it was before one of its last eight changes, newest first, or brings back one that was deleted. It is refused when the bill was changed again since.",
       "input": {
         "type": "object",
         "properties": {
@@ -5863,6 +6086,10 @@
           "change": {
             "type": "integer",
             "description": "The number of the change, from the answer that made it"
+          },
+          "again": {
+            "type": "boolean",
+            "description": "Make the change again after it was taken back. Only as the undo of that take-back gives it"
           }
         },
         "required": [
@@ -5884,6 +6111,26 @@
           "spending": {
             "type": "string",
             "description": "What became of the entries written into Spending, when the change touched any."
+          },
+          "undo": {
+            "type": "object",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "action",
+              "input",
+              "title"
+            ],
+            "description": "How to take this back: run this action with this input"
           }
         },
         "required": [
@@ -5896,7 +6143,7 @@
       "handler": "worker",
       "preview": {
         "kind": "text",
-        "template": "Puts the bill back as it was before its last change"
+        "template": "Puts the bill back as it was before the change"
       }
     },
     {
@@ -5920,6 +6167,21 @@
       "output": {
         "type": "object",
         "properties": {
+          "undo": {
+            "type": ["object", "null"],
+            "description": "How to take this change back: one of this app's own actions and its input. Null when nothing changed.",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            }
+          },
           "currency": {
             "type": "object",
             "properties": {
@@ -6191,9 +6453,151 @@
       "handler": "worker"
     },
     {
+      "id": "bills.linked.items.v1",
+      "title": "Name bills for a link",
+      "description": "For links between items of different apps: what the bills with these keys are called, or which bills a few words find: the person's own, and the subscriptions of the team in front. Never an amount. Only Mini's own linking asks this. To find out more, use bills.bill.v1, or bills.team.v1 for the team's.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "keys": {
+            "type": "array",
+            "maxItems": 100,
+            "items": {
+              "type": "string",
+              "maxLength": 120
+            },
+            "description": "The items to name, by their keys. One that is gone, or that the caller may not see, is left out of the answer."
+          },
+          "query": {
+            "type": "string",
+            "maxLength": 200,
+            "description": "In place of keys: words of the item's name."
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 20,
+            "description": "With query: the most to answer. 8 when left out."
+          },
+          "unattended": {
+            "type": "boolean",
+            "description": "Filled in by the Agent for a run that nobody is in. Leave it out."
+          }
+        },
+        "additionalProperties": false
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "kind": {
+                  "type": "string"
+                },
+                "detail": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "key",
+                "title",
+                "kind"
+              ]
+            }
+          }
+        },
+        "required": [
+          "items"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "bills.reminder.set.v1",
+      "title": "Turn the morning reminder for bills on or off",
+      "description": "Turns Bills' own morning reminder on or off, and sets its time. It says how many bills are to pay and when a free trial or a last day to cancel is near. Use this when the person asks to be told about their bills each morning. For one reminder at a time they name, use platform.reminder.set.v1. Works only while Mini is open.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "on": {
+            "type": "boolean",
+            "description": "true turns the reminder on, false turns it off."
+          },
+          "time": {
+            "type": "string",
+            "description": "When it comes, on a 24-hour clock, like 09:00. Leave it out to keep the time as it is."
+          }
+        },
+        "required": [
+          "on"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "on": {
+            "type": "boolean"
+          },
+          "time": {
+            "type": "string",
+            "description": "The time it is set to, like 09:00, also while it is off."
+          },
+          "message": {
+            "type": "string"
+          },
+          "undo": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "action",
+              "input",
+              "title"
+            ],
+            "description": "How to take this change back: one of Bills' own actions and its input, with what it does. Null when it was so already."
+          }
+        },
+        "required": [
+          "on",
+          "time",
+          "message",
+          "undo"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "ui",
+      "view": "main",
+      "preview": {
+        "kind": "text",
+        "template": "Turns your morning reminder for bills on or off"
+      }
+    },
+    {
       "id": "bills.remind.v1",
-      "title": "Send the morning reminder",
-      "description": "Scheduled once a day while the person has the morning reminder on: tells them how many bills are to pay, and that a free trial or a last day to cancel is near, also for a team subscription they look after, at most once a day. Only Bills itself can run it.",
+      "title": "For Mini's own timer: send the morning reminder",
+      "description": "For Mini's own timer: once a day while the morning reminder is on, tells the person how many bills are to pay, and that a free trial or a last day to cancel is near, also for a team subscription they look after. Only Bills itself can run it. To remind the person, use bills.reminder.set.v1.",
       "input": {
         "type": "object",
         "properties": {}
@@ -6611,8 +7015,8 @@
     },
     {
       "id": "bills.launcher.upcoming.v1",
-      "title": "Show the bills in the launcher",
-      "description": "The bills as a screen of Mini's launcher, the next ones first. To read them, use bills.upcoming.v1.",
+      "title": "Show the bills in the command bar",
+      "description": "The bills as a screen of Mini's command bar, the next ones first. To read them, use bills.upcoming.v1.",
       "input": {
         "type": "object",
         "properties": {}
@@ -6896,8 +7300,8 @@
     },
     {
       "id": "bills.launcher.find.v1",
-      "title": "Find a bill in the launcher",
-      "description": "The bills as a screen of Mini's launcher, opened first and marked paid second. To read them, use bills.list.v1.",
+      "title": "Find a bill in the command bar",
+      "description": "The bills as a screen of Mini's command bar, opened first and marked paid second. To read them, use bills.list.v1.",
       "input": {
         "type": "object",
         "properties": {

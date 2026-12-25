@@ -181,3 +181,29 @@ it.each([["beside the list", true], ["in a sheet", false]])("puts an empty line 
   await settle(20);
   expect(document.querySelector(".kt-page")).toBeNull();
 });
+
+describe.each([["beside the list", true], ["in a sheet", false]])("words not added yet, %s", (_where, room) => {
+  const line = (label: string) => document.querySelector<HTMLInputElement>(`input[aria-label="${label}"]`);
+  const twice = async (from: Element) => { await key(from, "Escape"); await key(document.activeElement ?? root, "Escape"); await settle(20); };
+
+  it.each([["Something worth remembering", "Add this note"], ["A gift idea", "Add this gift idea"]])("are in “%s” again after the person was put away, until they are added", async (label, button) => {
+    wide = room;
+    await add("Ana"); await add("Ben");
+    await mount();
+    await press("Ana");
+    if (label === "A gift idea") await press("Add a gift idea");
+    await twice(await type(label, "A kite"));
+    expect(document.querySelector(".kt-page")).toBeNull();
+    await press("Ben");
+    expect(line(label)?.value ?? "").toBe("");
+    await twice(document.activeElement ?? root);
+    await press("Ana");
+    expect(line(label)?.value).toBe("A kite");
+    // Opened to look, not to go on writing: the keyboard is where it always is.
+    expect(document.activeElement).not.toBe(line(label));
+    await press(button);
+    expect(line(label)?.value).toBe("");
+    await press("Ben"); await press("Ana");
+    expect(line(label)?.value).toBe("");
+  });
+});

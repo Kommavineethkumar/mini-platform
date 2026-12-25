@@ -214,3 +214,78 @@ fn remove_and_restore_in_either_order_leave_a_clear_result() {
     assert_eq!(p.post(&restore_path(&w.org, &ana), &w.op, json!({})).0, 200);
     assert_eq!(restore_rows(&p, &w.op, &w.org), 2);
 }
+
+/// The status of every invite of the org, by address.
+fn invite_statuses(p: &TestPortal, op: &str, org: &str) -> Vec<(String, String)> {
+    let list = p.ok(p.get(&format!("/orgs/{org}/invites"), op));
+    let mut out: Vec<(String, String)> = list["invites"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|i| (i["email"].as_str().unwrap().to_string(), i["status"].as_str().unwrap().to_string()))
+        .collect();
+    out.sort();
+    out
+}
+
+#[test]
+fn removing_someone_closes_the_invites_to_them_and_the_ones_they_sent() {
+    let p = start();
+    let w = world(&p);
+    let invites = format!("/orgs/{}/invites", w.org);
+    let invite = |by: &str, email: &str, ws: &str| p.ok(p.post(&invites, by, json!({"email": email, "workspaceIds": [ws]})))["token"].as_str().unwrap().to_string();
+    // two open invites to the same person: joining with one leaves the other, which adds its workspace
+    let (first, second) = (invite(&w.op, "ana@acme.test", &w.eng), invite(&w.op, "ana@acme.test", &w.support));
+    let (_, v) = p.register("ana@acme.test", "Ana", Some(&first));
+    let ana = v["user"]["id"].as_str().unwrap().to_string();
+    let (boss, boss_id) = p.join(&w.op, &w.org, "boss@acme.test", "admin", &[]);
+    let sent = invite(&boss, "new@acme.test", &w.eng);
+    let kept = invite(&w.op, "kept@acme.test", &w.eng);
+
+    p.ok(remove(&p, &w.op, &w.org, &ana));
+    p.ok(remove(&p, &w.op, &w.org, &boss_id));
+    let is = |email: &str, status: &str| (email.to_string(), status.to_string());
+    assert_eq!(
+        invite_statuses(&p, &w.op, &w.org),
+        [is("ana@acme.test", "accepted"), is("ana@acme.test", "revoked"), is("boss@acme.test", "accepted"), is("kept@acme.test", "pending"), is("new@acme.test", "revoked")]
+    );
+    let back = p.login("ana@acme.test");
+    assert_eq!(p.post("/invites/accept", &back, json!({"token": second})).0, 400);
+    let new = json!({"email": "new@acme.test", "name": "New", "password": "correct horse", "inviteToken": sent});
+    assert_eq!(p.call("POST", "/auth/register", None, Some(new)).0, 400);
+    p.register("kept@acme.test", "Kept", Some(&kept));
+    // a new invite brings a removed person back as before
+    let again = invite(&w.op, "ana@acme.test", &w.eng);
+    p.ok(p.post("/invites/accept", &back, json!({"token": again})));
+}
+
+#[test]
+fn scheduling_an_offboarding_closes_the_invites_already_out_to_that_person() {
+    let p = start();
+    let w = world(&p);
+    let (ana, ana_id) = p.join(&w.op, &w.org, "ana@acme.test", "member", &[&w.eng]);
+    let state = p.portal.as_ref().unwrap().state().clone();
+    // an invite from before they joined, still open
+    let open = {
+        let (org, op) = (w.org.clone(), w.op.clone());
+        let by = p.ok(p.get("/me", &op))["user"]["id"].as_str().unwrap().to_string();
+        let now = mini_portal::mini_contract::now_ms();
+        p.rt.block_on(state.store.write(move |tx| {
+            let i = mini_portal::model::Invite {
+                id: "inv_open".into(), org_id: org, email: "ana@acme.test".into(), role: mini_portal::model::OrgRole::Member,
+                workspace_ids: vec![], project_ids: vec![], message: None, created_by: by, created_at: now, expires_at: now + DAY,
+                accepted_at: None, accepted_by: None, revoked_at: None,
+            };
+            tx.insert_invite(&i, &mini_portal::service::hash_token("open-token"))
+        }))
+        .unwrap();
+        "open-token"
+    };
+    let later = mini_portal::mini_contract::now_ms() + DAY;
+    p.ok(p.post(&format!("/orgs/{}/members/{ana_id}/offboard", w.org), &w.op, json!({"at": later})));
+    assert_eq!(p.post("/invites/accept", &ana, json!({"token": open})).0, 400);
+    // asking them back by a new invite still calls the offboarding off
+    let token = p.ok(p.post(&format!("/orgs/{}/invites", w.org), &w.op, json!({"email": "ana@acme.test"})))["token"].clone();
+    p.ok(p.post("/invites/accept", &ana, json!({"token": token})));
+    assert_eq!(status_of(&p, &w.op, &w.org, &ana_id), "active");
+}

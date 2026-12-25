@@ -7,7 +7,7 @@ import { fullDate, inDays, MONTHS, weekday } from "./days";
 import { capital } from "./glances";
 import { useOpensRest } from "./motion";
 import { menuAt, type MenuAt } from "./PersonMenu";
-import { useRowStops } from "./rowStops";
+import { useRowStops } from "@mini/kit/src/rowStops";
 
 /** People marked talked to a moment ago, as they were before: they keep their place, so nothing moves under a second press. */
 export type Held = ReadonlyMap<string, PersonRow>;
@@ -17,7 +17,7 @@ const COMING_SHOWN = 5;
 const HELLO_SHOWN = 4;
 const PROMISES_SHOWN = 3;
 
-/** Up and Down go to the same control of the next row, Home and End to the first and last (rowStops.ts has the Tab stops). */
+/** Up and Down go to the same control of the next row, Home and End to the first and last (the kit's rowStops.ts has the Tab stops). */
 export function moveRows(e: KeyboardEvent): void {
   if (e.altKey || e.ctrlKey || e.metaKey) return;
   const from = (e.target as HTMLElement).closest<HTMLElement>("[data-col]"), row = from?.closest("li");
@@ -71,7 +71,7 @@ export function ComingList({ coming, today, openId, onOpen }: { coming: readonly
           <li key={keys[i]} data-flip-key={keys[i]}>
             <ListRow size="lg" wrap selected={c.id === openId} data-col="open" onClick={() => onOpen(c.id)} aria-label={c.text}
               lead={<Leaf date={c.date} today={c.days === 0} />}
-              title={c.kind === "birthday" ? c.title : `${c.title} · ${c.name}`}
+              title={c.kind === "birthday" ? <><bdi>{c.name}</bdi>&#39;s birthday</> : <><bdi>{c.title}</bdi> · <bdi>{c.name}</bdi></>}
               sub={<Facts facts={[c.days === 0 ? "today" : c.days === 1 ? `tomorrow, ${weekday(c.date)}` : `${weekday(c.date)}, ${inDays(c.date, today)}`, c.years, c.hint]} />} />
           </li>
         ))}
@@ -88,7 +88,7 @@ export function PassedList({ passed, openId, onOpen }: { passed: readonly Passed
     <Group id="passed" title="Just passed">
       {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
       <ul role="list" ref={list} class="kt-card">
-        {shown.map((p) => <li key={p.id} data-flip-key={`passed ${p.id}`}><ListRow size="lg" wrap selected={p.id === openId} data-col="open" onClick={() => onOpen(p.id)} aria-label={[p.title, p.when, p.years].filter(Boolean).join(", ")} lead={<Leaf date={p.date} />} title={p.title} sub={<Facts facts={[p.when, p.years]} />} /></li>)}
+        {shown.map((p) => <li key={p.id} data-flip-key={`passed ${p.id}`}><ListRow size="lg" wrap selected={p.id === openId} data-col="open" onClick={() => onOpen(p.id)} aria-label={[p.title, p.when, p.years].filter(Boolean).join(", ")} lead={<Leaf date={p.date} />} title={<><bdi>{p.name}</bdi>&#39;s birthday</>} sub={<Facts facts={[p.when, p.years]} />} /></li>)}
       </ul>
       {more}
     </Group>
@@ -110,11 +110,12 @@ export function PromiseList({ promises, openId, onOpen, onDone }: { promises: re
   );
 }
 
-function Row({ row, sub, held, openId, onOpen, onTalked, onMenu, quiet, list }: Omit<RowActions, "held"> & { row: PersonRow; sub: ComponentChildren; held: boolean; quiet?: boolean; /** The list it stands in: a person can be in two. */ list: string }) {
+function Row({ row, sub, held, openId, onOpen, onTalked, onMenu, quiet, above, list }: Omit<RowActions, "held"> & { row: PersonRow; sub: ComponentChildren; held: boolean; quiet?: boolean; /** "Say hello" is above this list. */ above?: boolean; /** The list it stands in: a person can be in two. */ list: string }) {
   // Just pressed: it stays a button, so the keyboard stays on it and a second press of a double click does nothing.
   const talked = held ? <Button size="sm" class="kt-did" icon="check" label={`Talked to ${row.name}, noted`} pressed>Talked</Button>
     : row.talkedToday ? <span class="kt-did"><Icon name="check" size={14} />Talked</span>
-      : <Button size="sm" label={`Talked to ${row.name} today`} onClick={() => onTalked(row)}>Talked today</Button>;
+      // Under "Say hello" the same person has this button already.
+      : above && row.hello ? null : <Button size="sm" label={`Talked to ${row.name} today`} onClick={() => onTalked(row)}>Talked today</Button>;
   return (
     <li data-id={row.id} data-flip-key={`${list} ${row.id}`} data-quiet={quiet && !held ? "" : undefined}>
       <ListRow size="lg" wrap selected={row.id === openId} title={row.name} sub={sub} lead={<Avatar name={row.name} size={28} />} data-col="open" onClick={() => onOpen(row.id)}
@@ -136,12 +137,12 @@ export function HelloList({ people, ...on }: RowActions & { people: readonly Per
 
 const plainSub = (r: PersonRow): ComponentChildren => (talkFacts(r).length ? <Facts facts={talkFacts(r)} /> : r.how ? capital(r.how) : r.birthday ? `Birthday ${fullDate(r.birthday)}` : r.circles?.join(", "));
 
-export function EveryoneList({ people, found, title, resetKey, ...on }: RowActions & { people: readonly PersonRow[]; found: ReadonlyMap<string, string>; title: string; resetKey: string }) {
+export function EveryoneList({ people, found, title, resetKey, above, ...on }: RowActions & { above: boolean; people: readonly PersonRow[]; found: ReadonlyMap<string, string>; title: string; resetKey: string }) {
   const { shown, hasMore, sentinelRef } = useAutoChunk(people.length, { resetKey });
   return (
     <Group id="all" title={title} count={people.length}>
       {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
-      <ul role="list" class="kt-card">{people.slice(0, shown).map((r) => { const inside = found.get(r.id); return <Row key={r.id} {...on} list="all" row={r} held={on.held.has(r.id)} quiet sub={inside ? `“${inside}”` : plainSub(r)} />; })}</ul>
+      <ul role="list" class="kt-card">{people.slice(0, shown).map((r) => { const inside = found.get(r.id); return <Row key={r.id} {...on} list="all" row={r} held={on.held.has(r.id)} quiet above={above} sub={inside ? `“${inside}”` : plainSub(r)} />; })}</ul>
       {hasMore && <div ref={sentinelRef} />}
     </Group>
   );

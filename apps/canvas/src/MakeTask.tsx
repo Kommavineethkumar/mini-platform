@@ -101,7 +101,7 @@ export function MakeTaskDialog(p: MakeTaskProps) {
           <summary>Notes</summary>
           <TextArea ariaLabel="Notes" rows={3} value={fields.notes} maxLength={NOTES_MAX} disabled={busy} onInput={(v) => set({ notes: v })} />
         </details>
-        <p>Everyone in {p.where} can see it on the Board.{who && who.id !== p.me ? ` ${who.name} will be told it is theirs.` : ""}</p>
+        <p data-tells>Everyone in {p.where} can see it on the Board.{who && who.id !== p.me ? ` ${who.name} will be told it is theirs.` : ""}</p>
         {taken && <p role="status">{taken.state === "made" ? `${taken.mine ? "You" : taken.name} already made a task from this ${p.from}.` : `${taken.mine ? "You are" : `${taken.name} is`} making a task from this ${p.from} right now.`}</p>}
         {p.gone && !taken && <p role="status">This {p.from} is no longer on the board, so a task cannot be linked to it. Copy the words you want to keep.</p>}
         <ErrorNote error={problem} />
@@ -137,6 +137,10 @@ export interface BoardTasks {
   links: ReadonlyMap<ShapeId, ShapeTask>; place: TaskPlace | undefined;
   /** The links are still being read. */
   reading: boolean;
+  /** Makes one task without the dialog, for the list of what came of the board; null for someone who may not. */
+  makeOne: ((shape: ShapeId, input: NewTask, back: boolean) => Promise<Outcome>) | null;
+  /** Look at the Board again: something here changed a task. */
+  again(): void;
   marks: preact.ComponentChild;
   dialog: preact.ComponentChild;
 }
@@ -187,18 +191,20 @@ export function useBoardTasks(o: {
   shown.current = asking;
   const from = (id: ShapeId) => { const s = doc.get(id); return (s && s.kind in KIND_NAME ? KIND_NAME[s.kind as keyof typeof KIND_NAME] : "shape").toLowerCase(); };
   const make = (id: ShapeId) => { if (canvas) setAsking({ shape: id, from: from(id), canvas, start: kept.current.get(id) ?? { ...taskWords(doc.get(id)), who: "", due: "" } }); };
+  /** `back`: it is a shape, and the task leads back to it. An idea of a workshop (voteLeads.ts) is none. */
+  const makeOne = async (shape: ShapeId, input: NewTask, back: boolean): Promise<Outcome> => (!room || !place ? { is: "gone" } : makeShapeTask({
+    room: room as LinkRoom, shape, name: scope?.self?.name ?? "", input,
+    read: () => boardNow(place),
+    // Named here, so a switch of project in between cannot send the task to another board.
+    create: (task) => mini.call(CREATE_TASK, back ? { ...task, work: madeFrom(scope && boardsHere(scope).name, shape, canvas?.name) } : task, { context: { ...place }, timeoutMs: CREATE_MS }),
+    current: () => here.current.canvas === canvas && here.current.room === room,
+  }));
   const create = async (fields: TaskFields): Promise<Outcome> => {
     if (!asking || !room || !place) return { is: "gone" };
     const { shape } = asking;
     const input: NewTask = { title: fields.title, ...(fields.notes.trim() ? { notes: fields.notes.trim() } : {}), ...(fields.who ? { assignee: `user:${fields.who}` } : {}), ...(fields.due ? { due: fields.due } : {}) };
     kept.current.set(shape, fields);
-    const out = await makeShapeTask({
-      room: room as LinkRoom, shape, name: scope?.self?.name ?? "", input,
-      read: () => boardNow(place),
-      // Named here, so a switch of project in between cannot send the task to another board.
-      create: (task) => mini.call(CREATE_TASK, { ...task, work: madeFrom(scope && boardsHere(scope).name, shape, canvas?.name) }, { context: { ...place }, timeoutMs: CREATE_MS }),
-      current: () => here.current.canvas === canvas && here.current.room === room,
-    });
+    const out = await makeOne(shape, input, true);
     const still = shown.current === asking;
     if (out.is === "made") {
       kept.current.delete(shape);
@@ -233,7 +239,7 @@ export function useBoardTasks(o: {
   const askingHere = asking && asking.canvas === canvas ? asking : null;
   return {
     marked: new Set((tasks ?? []).map((t) => t.shape)),
-    row, links, place, reading: reads.installed && !!place && !ready,
+    row, links, place, reading: reads.installed && !!place && !ready, makeOne: ready && !o.readOnly && !state.readOnly ? makeOne : null, again: reads.again,
     marks: <TaskMarks tasks={tasks} layer={o.layer} place={o.place} stage={o.stage} vp={o.vp} bounds={o.bounds} open={(t) => open(t.task)} />,
     dialog: askingHere && place && <MakeTaskDialog key={askingHere.shape} from={askingHere.from} start={askingHere.start} me={me}
       where={scope?.label.project ?? scope?.label.workspace ?? "this workspace"} taken={taskOf(askingHere.shape)} gone={!doc.has(askingHere.shape)}

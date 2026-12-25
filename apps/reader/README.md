@@ -72,7 +72,7 @@ vendor/pdfjs/        pdf.js 4.5.136 (Apache-2.0), minified; see its README
 
 ## Labs tools beside the page (`src/labs/`)
 
-Each is off until its switch in the app's settings (or Settings › Labs) is on, opens from *More*, and runs on this device. Only
+Each is off until its switch in the app's settings (or Settings › Advanced › Labs) is on, opens from *More*, and runs on this device. Only
 one shows at a time, and never with Study or a review (`useReaderLabs.ts`). Going to a row lights its passage: `passage.ts`
 matches the reading model's words to the page's text items on letters and figures alone, so hyphens, ligatures and line breaks
 do not matter, and `MarksLayer` draws it where Find's marks go.

@@ -4,7 +4,7 @@ import type { WidgetData } from "./types";
 
 export interface Box { w: number; h: number; left: number; right: number; top: number; bottom: number }
 export interface Pt { x: number; y: number; label: string; value: number; series: number }
-export interface Bar { x: number; y: number; w: number; h: number; label: string; value: number; series: number }
+export interface Bar { /** Where its point stands on the axis: the same for every series. */ at: number; x: number; y: number; w: number; h: number; label: string; value: number; series: number }
 export interface ChartGeo {
   labels: string[]; ticks: { value: number; y: number }[]; xTicks: { label: string; x: number }[];
   lines: { name: string; d: string; area: string; pts: Pt[] }[]; bars: Bar[]; baseline: number; empty: boolean;
@@ -45,7 +45,7 @@ export function buildChart(series: NonNullable<WidgetData["series"]>, kind: "lin
       for (const p of pts) {
         const x = p.x - group / 2 + si * bw;
         const top = Math.min(p.y, baseline), h = Math.max(1, Math.abs(baseline - p.y));
-        bars.push({ x: r(x + 0.5), y: r(top), w: r(Math.max(2, bw - 1)), h: r(h), label: p.label, value: p.value, series: si });
+        bars.push({ at: p.x, x: r(x + 0.5), y: r(top), w: r(Math.max(2, bw - 1)), h: r(h), label: p.label, value: p.value, series: si });
       }
       lines.push({ name: s.name, d: "", area: "", pts });
       return;
@@ -54,12 +54,16 @@ export function buildChart(series: NonNullable<WidgetData["series"]>, kind: "lin
     const area = pts.length ? `${d} L${pts[pts.length - 1].x} ${r(baseline)} L${pts[0].x} ${r(baseline)} Z` : "";
     lines.push({ name: s.name, d, area, pts });
   });
-  // At most ~6 x labels, evenly spread, always including the first and last.
-  const want = Math.max(2, Math.min(6, Math.floor(pw / 64)));
-  const picks = new Set<number>();
-  if (n <= want) for (let i = 0; i < n; i++) picks.add(i);
-  else for (let k = 0; k < want; k++) picks.add(Math.round((k * (n - 1)) / (want - 1)));
-  const xTicks = [...picks].sort((a, b) => a - b).map((i) => ({ label: labels[i].label, x: r(xOf(i)) }));
+  // At most 7 x labels, as many as their words leave room for, always with the first and last: a week shows its seven days. Where some
+  // are left out they are the same step apart when a step fits, and spread as evenly as they can be when none does.
+  const widest = labels.reduce((m, l) => Math.max(m, l.label.length), 1) * 6 + 14;
+  const want = Math.max(2, Math.min(n <= 7 ? 7 : 6, Math.floor(pw / widest)));
+  let step = 1;
+  while (step < n - 1 && ((n - 1) % step || (n - 1) / step + 1 > want)) step++;
+  const even = n <= 2 || (n - 1) / step >= 2 || want === 2;
+  const picks = even ? Array.from({ length: Math.round((n - 1) / step) + 1 }, (_, k) => k * step)
+    : [...new Set(Array.from({ length: want }, (_, k) => Math.round((k * (n - 1)) / (want - 1))))];
+  const xTicks = picks.map((i) => ({ label: labels[i].label, x: r(xOf(i)) }));
   return { labels: labels.map((l) => l.label), ticks: ticks.map((v) => ({ value: v, y: r(yOf(v)) })), xTicks, lines, bars, baseline: r(baseline), empty: false };
 }
 

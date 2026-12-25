@@ -128,12 +128,26 @@ describe("what you can type", () => {
     expect(document.activeElement).toBe(field());
     expect(options()[0]?.closest("[data-group]")?.getAttribute("data-group")).toBe("quick:add");
   });
-  it("comes first for help, and its place example turns into the search of that place", async () => {
-    await mount(); await search("help");
-    expect(title(options()[0])).toBe("in notes budget");
+  it("narrows while typing after ?, and its place example turns into the search of that place", async () => {
+    await mount(); await search("? only");
+    expect(options().map(title)).toEqual(["in notes budget"]); expect(text()).toContain(SHEET_LINE);
     await key("Enter"); await flush();
     expect(root.querySelector("#pal-place")?.textContent).toContain("Only in Notes");
     expect(field().value).toBe("budget");
+  });
+  it("is one row for a plain question, and Return on it shows the sheet for that subject", async () => {
+    await mount(); await search("help with numbers");
+    expect(options().filter((o) => title(o) === "What you can type")).toHaveLength(1);
+    expect(title(options()[0])).toBe("What you can type"); expect(text()).not.toContain("Nothing in Mini matches"); expect(text()).not.toContain(SHEET_LINE);
+    await key("Enter"); await flush();
+    expect(field().value).toBe("? numbers"); expect(text()).toContain(SHEET_LINE); expect(options().map(title)).toContain("18% of 240");
+  });
+  it("runs nothing on Return: an example that changes a setting only stands in the field", async () => {
+    await mount(); await search("? setting");
+    const before = JSON.stringify([stored, launcherSettings.value]), at = options().findIndex((o) => title(o) === "text size large");
+    for (let i = 0; i < at; i++) await key("ArrowDown");
+    await key("Enter");
+    expect(field().value).toBe("text size large"); expect(JSON.stringify([stored, launcherSettings.value])).toBe(before);
   });
   it("is found by what it is called, and opens from there", async () => {
     await mount(); await search("examples");

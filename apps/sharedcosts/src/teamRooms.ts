@@ -3,7 +3,7 @@
 // the other, so the copy kept on this computer is right for the list, the widget and the launcher. A change goes to the room
 // first and into the copy after it.
 import { createPast, type Gone, PAST_LIMITS, type Past, pastProblem, pastRoomName, type PastValue } from "@mini/past";
-import type { CollabOp, CollabRoom, CollabScope, MiniCollab } from "@mini/sdk";
+import type { CollabEntry, CollabOp, CollabRoom, CollabScope, MiniCollab } from "@mini/sdk";
 import type { WorkerCtx } from "@mini/sdk/worker";
 import { entryOut, type EntryOut } from "./answers";
 import { didWords } from "./did";
@@ -22,6 +22,8 @@ const SEND_MS = 3000;
 const READ_AGAIN_MS = 60_000;
 /** A list that did not open is tried again after this long, and then again after a longer while. */
 const AGAIN_MS = 5000, AGAIN_MOST_MS = 5 * 60_000;
+/** The copy of a group that ends is saved again after this long, when that did not go through. */
+const AGAIN_PUT_MS = 50;
 
 /** What a change was made on: an undo gives way to what a teammate did since, and so does a form (`read`: the entry as it shows it). */
 export interface Made {
@@ -47,10 +49,13 @@ export interface TeamDeps {
   tell: (text: string) => void;
   /** The person changed a shared group, and the team has it: `words` go on from their name (did.ts). */
   did: (id: string, words: string) => void;
+  /** The team no longer shares a group. */
+  gone?: (id: string) => void;
 }
 
 const nameOf = (s: CollabScope): string => (s.kind === "project" ? `the project ${s.label.project ?? ""}`.trim() : s.label.workspace);
 const codeOf = (e: unknown): string => (e as { collabCode?: string } | null)?.collabCode ?? "";
+const pause = (ms: number): Promise<void> => new Promise((ok) => setTimeout(ok, ms));
 const offline = (): Error => Object.assign(new Error("There is no connection."), { collabCode: "collab_offline" });
 const newId = (): string => `p_${crypto.randomUUID().replaceAll("-", "").slice(0, 12)}`;
 const settled = (r: Room, done: () => boolean, ms: number): Promise<void> => new Promise((ok) => {
@@ -262,10 +267,12 @@ export class TeamGroups {
   /** Puts a deleted cost or payment back for everyone, where it is still gone. One that a teammate put back first stays as it is. */
   bringBack(id: string, gone: Pick<Gone<Kept>, "of" | "value">): Promise<void> {
     return this.within(id, async (r) => {
-      this.writable(r, this.listed(id)?.name ?? "This group");
+      const name = this.listed(id)?.name ?? "This group";
+      this.writable(r, name);
       if (r.get(gone.of)) return;
       if (r.entries().filter((e) => e.id.startsWith("e.")).length >= TEAM_ENTRIES_MAX) throw refuse(`The group is full: a shared group holds up to ${TEAM_ENTRIES_MAX} entries.`, "conflict");
       try { await this.send(r, [{ op: "set", id: gone.of, value: gone.value, ifSeq: 0 }]); } catch (e) { if (codeOf(e) !== "collab_conflict") throw e; return; }
+      this.tooLate(r, [gone.of], name);
       // An Undo that is still on screen is from before this: it gives way.
       this.wrote.delete(`${id}/${gone.of}`);
       const group = this.wholeOf(id, r)?.group;
@@ -403,6 +410,12 @@ export class TeamGroups {
     if (done.size < ops.length) throw offline();
   }
 
+  /** After a change was sent: when the group went from the room and the change stands there alone, it came after whoever ended the sharing had
+   *  taken everything along, so nobody has it. */
+  private tooLate(r: Room, rows: readonly string[], name: string): void {
+    if (r.status === "live" && !r.get("g") && rows.some((row) => r.get(row))) throw refuse(`“${name}” is not shared with you any more.`, "conflict");
+  }
+
   private commit(before: Whole, after: Whole, made: Made): Promise<boolean> {
     const { id, name } = before.group, self = this.scope?.self;
     return this.within(id, async (r) => {
@@ -441,6 +454,7 @@ export class TeamGroups {
         this.wrote.set(key(op), { sent: reads(op.id, op.op === "set" ? op.value : undefined), before: were[i], others, by });
         if (!made.undo) made.seen?.set(key(op), others);
       });
+      this.tooLate(r, changes.map((c) => c.id), name);
       await this.first;
       const listing = this.tellList(after.group);
       if (changes.some((c) => c.id === "g")) await listing;
@@ -468,6 +482,7 @@ export class TeamGroups {
     if (!list) throw this.plain(offline());
     const was = await open(this.ctx(), id), { name } = was.group;
     if (was.group.team) throw refuse(`“${name}” is shared already.`, "conflict");
+    was.mustBeWhole();
     if (was.entries.length > TEAM_ENTRIES_MAX) throw refuse(`“${name}” has ${was.entries.length} entries. Up to ${TEAM_ENTRIES_MAX} can be shared. Settle it and start a new group to share.`, "conflict");
     const next = toShare({ group: was.group, entries: was.entries }, self, newId()), rows = rowsFor(next, self);
     await this.within(id, async (r) => {
@@ -496,17 +511,30 @@ export class TeamGroups {
     if (!list || !this.canStop(id)) throw refuse("Only whoever shared this group, or an owner of the workspace, can stop sharing it.", "conflict");
     await this.within(id, async (r) => {
       if (r.status !== "live" || list.status !== "live") throw offline();
-      const whole = this.wholeOf(id, r), past = this.past(id);
+      /** What the room holds now, each thing with its version: so what came since can be told from what was read. */
+      const read = (): Map<string, CollabEntry<Value>> => new Map(r.entries().map((e) => [e.id, e]));
+      const first = read(), whole = this.wholeOf(id, r), past = this.past(id);
       if (!whole) throw refuse("This group could not be read. Try again.", "conflict");
       const put = async (next: Whole): Promise<boolean> => this.inLine(async () => putInPlace(this.ctx(), await open(this.ctx(), id), next));
       if (!(await put(toOwn(whole)))) throw refuse("The group was changed from another place at the same moment. Try again.", "conflict");
       // Gone from the list here means that it is on its way out, even when the answer did not come.
       try { await this.sendAll(list, [{ op: "del", id }]); } catch (e) { if (list.get(id)) { await put(whole); throw e; } }
       this.copies.delete(id);
-      // What a teammate wrote in the last moment comes along.
-      const late = fromRoom(id, r.entries(), whole.group.team ?? this.meta({ id: "", name: "" }));
-      if (late && !same(late.entries, whole.entries)) await put(toOwn(late));
-      await this.clear(r);
+      this.deps.gone?.(id);
+      // What a teammate wrote in the last moment comes along, also what comes while this computer saves its copy: the room is emptied once
+      // the copy has all of it, only of what was read, and then read again.
+      const all = read(), team = whole.group.team ?? this.meta({ id: "", name: "" });
+      let late = all.size !== first.size || [...all].some(([row, e]) => first.get(row)?.seq !== e.seq);
+      const more = (): boolean => { for (const [row, e] of read()) if (e.pending || all.get(row)?.seq !== e.seq) { all.set(row, e); late = true; } return late; };
+      for (let tries = 8; tries-- && r.entries().length;) {
+        if (more()) {
+          const now = fromRoom(id, [...all.values()], team);
+          late = !!now && !(await put(toOwn(now)).catch(() => false));
+          if (late) await pause(AGAIN_PUT_MS);
+          if (more()) continue;
+        }
+        await this.send(r, [...read()].map(([row, { seq }]): Op => ({ op: "del", id: row, ifSeq: seq }))).catch(() => {});
+      }
       await past?.empty().catch(() => {});
       this.letPasts(null);
     });

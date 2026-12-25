@@ -4,7 +4,7 @@
 import type { ComponentChildren, RefObject } from "preact";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { isCollabPermissionError, mini } from "@mini/sdk";
-import { Button, ErrorNote, frameHidden, IconButton, Pill, Segmented, Spinner, LinkButton } from "@mini/kit";
+import { Avatar, Button, ErrorNote, frameHidden, IconButton, Pill, Segmented, Spinner, LinkButton } from "@mini/kit";
 import { clipChoice, clipOps } from "./clip";
 import type { EditConfirmation } from "./edits";
 import { MAX_COMMENT, newThread, noteId, textProblem, type Author, type Note, type Thread, type ThreadId, type ThreadView } from "./feedback";
@@ -233,6 +233,12 @@ function Section(p: { title: string; titleRef?: RefObject<HTMLHeadingElement> | 
   );
 }
 
+/** The button just pressed is about to go: its field takes the keyboard, which would fall to the page. */
+function giveTo(field: RefObject<HTMLElement> | undefined, e: MouseEvent): void {
+  const button = e.currentTarget;
+  if (button instanceof HTMLElement && button.ownerDocument.activeElement === button) field?.current?.focus({ preventScroll: true });
+}
+
 type NumberCommit = "applied" | "reset" | "refused";
 
 /** Ordinary edits commit on Enter or blur. A newer board value needs deliberate review first. */
@@ -338,7 +344,8 @@ function NumberEdit(p: { field: NumberField; label: string; unit: string; value:
           if (target?.isConnected && !target.disabled && target.ownerDocument === doc &&
               doc.hasFocus() && !frameHidden(doc) && doc.activeElement === source) target.focus({ preventScroll: true });
         }}>Use board {p.label.toLowerCase()}</Button>
-        <Button size="sm" disabled={p.disabled} onClick={() => {
+        <Button size="sm" disabled={p.disabled} onClick={(e) => {
+          giveTo(field, e);
           if (draft && draft === draftNow.current && field.current) commit(field.current, true, draft);
         }}>Apply my {p.label.toLowerCase()}</Button>
       </div>}
@@ -443,14 +450,17 @@ function TextEdit(p: { value: string; disabled: boolean; clearable: boolean; onC
         if (target?.isConnected && !target.disabled && target.ownerDocument === doc && doc.hasFocus() && doc.activeElement === source)
           target.focus({ preventScroll: true });
       }}>Use board text</Button>
-      <Button size="sm" disabled={p.disabled} onClick={() => {
+      <Button size="sm" disabled={p.disabled} onClick={(e) => {
+        giveTo(field, e);
         if (draft && draft === draftNow.current && field.current) commit(field.current.value, true, draft);
       }}>Apply my text</Button>
-    </div> : p.clearable && draft && !draft.text.trim() && p.value && refused === undefined ? <Button size="sm" disabled={p.disabled} onClick={() => {
+    </div> : p.clearable && draft && !draft.text.trim() && p.value && refused === undefined ? <Button size="sm" disabled={p.disabled} onClick={(e) => {
+      giveTo(field, e);
       if (draft === draftNow.current && field.current) commit(field.current.value, true, draft);
     }}>Clear label</Button> : refused !== undefined && <div>
       <p class="review-hint" id={statusId} role="status">Could not save this text edit. Your edit was kept.</p>
-      <Button size="sm" disabled={p.disabled} onClick={() => {
+      <Button size="sm" disabled={p.disabled} onClick={(e) => {
+        giveTo(field, e);
         if (attempted.current?.text === refused && field.current?.value === refused) commit(refused, true);
       }}>Retry text edit</Button>
     </div>}
@@ -494,13 +504,25 @@ function PinnedComments(p: ReviewPanelProps & {
   const box = useRef<HTMLTextAreaElement>(null);
   const composing = useRef(false);
   useLayoutEffect(() => { composing.current = false; }, [p.drafts]);
+  // The box is off while a comment is sent, and the browser drops the keyboard then: it comes back with the answer.
+  const sentFrom = useRef(false);
+  const problemId = useId();
+  const sending = !!p.drafts.get(p.draftKey)?.pending;
+  useLayoutEffect(() => {
+    if (sending || !sentFrom.current) return;
+    sentFrom.current = false;
+    const field = box.current, at = document.activeElement;
+    if (field && document.hasFocus() && (!at || at === document.body || at.matches(":disabled"))) field.focus({ preventScroll: true });
+  });
   const { room, status, error, onRetryOpen } = p.comments;
   const accessEnded = status === "access-removed" || status === "closed";
   if (error || accessEnded) {
     return <Section title="Comments here" titleRef={p.commentsTitleRef}>
       <ErrorNote error={error ?? "Comments are no longer available here."} />
-      {error && !accessEnded && onRetryOpen && <Button type="button" size="sm" kind="ghost" onClick={() => {
-        if (p.isOpen()) onRetryOpen();
+      {error && !accessEnded && onRetryOpen && <Button type="button" size="sm" kind="ghost" onClick={(e) => {
+        if (!p.isOpen()) return;
+        giveTo(p.commentsTitleRef, e);
+        onRetryOpen();
       }}>Retry opening comments</Button>}
     </Section>;
   }
@@ -535,6 +557,7 @@ function PinnedComments(p: ReviewPanelProps & {
     const why = textProblem(draft);
     if (why) { edit({ ...read(), problem: why }); return; }
     const pending = { id: noteId("t"), note: newThread(frame, p.me, draft, Date.now(), p.shape) };
+    sentFrom.current = !!box.current.closest(".chat-compose")?.contains(document.activeElement);
     edit({ text: draft, pending });
     try {
       const saved = await room.update(pending.id, pending.note);
@@ -551,7 +574,7 @@ function PinnedComments(p: ReviewPanelProps & {
   };
   return (
     <Section title="Comments here" titleRef={p.commentsTitleRef}>
-      <ErrorNote error={problem} />
+      <ErrorNote id={problemId} error={problem} />
       {busy && <p class="chat-note" role="status">Waiting for confirmation of your comment…</p>}
       {status === "offline" && <p class="chat-note" role="status">You are offline. Comments may be out of date.</p>}
       {p.threads.length > 0
@@ -561,7 +584,7 @@ function PinnedComments(p: ReviewPanelProps & {
         <ol class="review-threads" aria-label="Threads pinned here">
           {p.threads.map((v) => (
             <li key={v.id} class="chat-msg" data-resolved={v.value.resolved && !v.pending ? "" : undefined}>
-              <div class="chat-meta">{v.value.author ? <span class="chat-who">{v.value.author.id === p.me.id ? "You" : v.value.author.name || "Someone"}</span> : <QuestionFrom />}
+              <div class="chat-meta fb-by">{v.value.author ? <><Avatar name={v.value.author.name || "?"} size={22} /><span class="chat-who">{v.value.author.id === p.me.id ? "You" : v.value.author.name || "Someone"}</span></> : <QuestionFrom />}
                 {v.pending ? <Pill kind="warn">Awaiting confirmation</Pill> : v.value.resolved ? <Pill kind="ok" icon="check">Resolved</Pill> : v.replies.length > 0 && <span>{v.replies.length === 1 ? "1 reply" : `${v.replies.length} replies`}</span>}</div>
               <p class="chat-body">{v.value.text}</p>
             </li>
@@ -596,7 +619,7 @@ function PinnedComments(p: ReviewPanelProps & {
       {canWrite && (
         <div class="chat-compose">
           <label class="chat-input">
-            <textarea ref={box} class="inp" rows={2} aria-label={`Comment on this ${p.kind.toLowerCase()}`} placeholder={`Comment on this ${p.kind.toLowerCase()}`} value={text} maxLength={MAX_COMMENT} disabled={!!busy}
+            <textarea ref={box} class="inp" rows={2} aria-label={`Comment on this ${p.kind.toLowerCase()}`} placeholder={`Comment on this ${p.kind.toLowerCase()}`} value={text} maxLength={MAX_COMMENT} disabled={!!busy} aria-describedby={problem ? problemId : undefined}
               onInput={(e) => edit({ ...read(), text: (e.currentTarget as HTMLTextAreaElement).value })}
               onCompositionStart={() => { composing.current = true; }}
               onCompositionEnd={() => { composing.current = false; }}
@@ -664,11 +687,11 @@ export function NextVersion(p: NextVersionProps) {
     <>
       <Section title="Next version" titleRef={heading}>
         {p.historyError && <ErrorNote error={p.historyError} />}
-        {p.onRetryHistory && <Button size="sm" kind="ghost" onClick={p.onRetryHistory}>Retry opening version history</Button>}
+        {p.onRetryHistory && <Button size="sm" kind="ghost" onClick={(e) => { giveTo(heading, e); p.onRetryHistory?.(); }}>Retry opening version history</Button>}
         {p.draft?.status === "drafting" && (
           <p class="chat-note review-drafting" role="status"><Spinner /> Mini is drawing the next version from {plural(p.open, "comment")}…</p>
         )}
-        {p.draft?.status === "problem" && <p class="chat-note" role="alert">{p.draft.problem}</p>}
+        {p.draft?.status === "problem" && <ErrorNote error={p.draft.problem} />}
         {ready ? (
           <>
             {ready.proposal.summary && <p class="review-summary">{ready.proposal.summary}</p>}
@@ -772,7 +795,7 @@ function PieceMark(p: { s: Piece; mark?: string; dashed?: boolean }) {
   const shape = s.kind === "ellipse"
     ? <ellipse cx={s.x + s.w / 2} cy={s.y + s.h / 2} rx={s.w / 2} ry={s.h / 2} fill={fill} stroke={line} vector-effect="non-scaling-stroke" />
     : <rect x={s.x} y={s.y} width={s.w} height={s.h} fill={s.kind === "frame" ? "none" : fill} stroke={s.kind === "frame" ? "var(--hair3)" : line} vector-effect="non-scaling-stroke" />;
-  const words = s.kind === "text" && s.text?.trim() ? s.text.trim().split("\n")[0]!.slice(0, 60) : "";
+  const words = s.kind === "text" && s.text?.trim() ? s.text.trim().split("\n")[0].slice(0, 60) : "";
   return (
     <g transform={turn}>
       {shape}

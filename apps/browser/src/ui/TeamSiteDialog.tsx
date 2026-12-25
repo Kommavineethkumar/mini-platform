@@ -6,6 +6,7 @@ import { LASTS, SITE_NOTE_MAX, cleanSiteNote, notesOn, siteName, untilOf, untilW
 import { useOcclusion } from "../tabActions";
 import { teamPlace, teamSites } from "../teamPages";
 import { removeSiteNote, saveSiteNote, teamSiteAsk } from "../teamSites";
+import { Scrolls } from "./Scrolls";
 import "./TeamPages.css";
 
 export function TeamSiteDialog() {
@@ -35,7 +36,7 @@ function Ask({ site, nearby, row }: NonNullable<typeof teamSiteAsk.value>) {
   const now = Date.now(), name = siteName(site), others: TeamSiteRow[] = row ? [] : notesOn(teamSites.value, site, now), empty = !cleanSiteNote(text);
   const save = () => { if (!empty) void run(() => saveSiteNote(site, text, lasts === "same" ? row?.until : untilOf(lasts, Date.now()), row)); };
   return (
-    <Dialog title={row ? "Edit note" : "Note about this site"} sub={`Everyone in ${teamPlace.value.name} sees it when they open ${name}.`} width={420} onClose={close}
+    <Dialog title={row ? "Edit note" : "Note about this site"} sub={`Everyone in ${teamPlace.value.name} sees it when they open ${name}.`} width={420} typed={[text, lasts]} onClose={close}
       footer={<>
         {row && <Button kind="danger" disabled={busy} onClick={() => void run(() => removeSiteNote(row.id))}>Remove</Button>}
         <span style={{ flex: 1 }} />
@@ -45,9 +46,9 @@ function Ask({ site, nearby, row }: NonNullable<typeof teamSiteAsk.value>) {
       {/* biome-ignore lint/a11y/noStaticElementInteractions: a shortcut for Add; the button itself is in the footer */}
       <div ref={body} class="tp-ask" onKeyDown={(e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && !e.isComposing) { e.preventDefault(); save(); } }}>
         {others.length > 0 && (
-          <ul class="ts-has" aria-label={`Notes on ${name}`}>
+          <Scrolls as="ul" class="ts-has" label={`Notes on ${name}`} of={others.length}>
             {others.map((o) => <li key={o.id} dir="auto"><b>{o.mine ? "You" : o.by.name || "A teammate"}</b>{": "}{o.text}</li>)}
-          </ul>
+          </Scrolls>
         )}
         <TextArea label="What to know here" value={text} onInput={setText} rows={3} maxLength={SITE_NOTE_MAX} disabled={busy} placeholder="Resets every night at 2" />
         <Select label="Show it" value={lasts} onChange={setLasts} disabled={busy}

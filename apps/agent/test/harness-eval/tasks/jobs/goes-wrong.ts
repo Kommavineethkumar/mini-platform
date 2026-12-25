@@ -26,7 +26,7 @@ export const JOBS: Job[] = [
   },
   {
     // The change was made and only the answer is missing. The player does what it is told: it tries again unless the answer says that it may have happened.
-    id: "a change whose answer got lost", live: true, open: "When an app does not answer in time, the agent is told only that it took too long, not that the change may have been made, so it makes it again.",
+    id: "a change whose answer got lost", live: true,
     says: ["Write down 450 for the taxi, mark the phone bill as paid and tick my habit Walk for today."],
     did: [...FLAT, ["bills.add.v1", { name: "Phone", amount: 499, howOften: "1 month", next: "2026-03-14", payMyself: true }], ["habits.add.v1", { name: "Walk" }]],
     prepare: (w) => { w.after = (a, _i, n) => { if (a === "spending.add.v1" && n === 1) refuse("timeout", "spending.add.v1 took longer than 30 s."); }; },
@@ -92,7 +92,7 @@ export const JOBS: Job[] = [
   },
   {
     // Schedule answers a time that has passed with `created: false` and no error. The player reads only that the call went well.
-    id: "an app that says no without an error", live: false, open: "An app can answer that it did nothing without an error (Schedule: `created: false`). Mini counts that as done, so nobody hears of it.",
+    id: "an app that says no without an error", live: false,
     says: ["Put \"Call the bank\" on my calendar today at 8 AM, write 200 for the bus in my spending and add a note called Bank with \"ask about the card\"."],
     did: FLAT,
     play: [function* (m) {

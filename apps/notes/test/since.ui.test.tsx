@@ -4,6 +4,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { act } from "preact/test-utils";
+import { showWords } from "./showWords";
 import { capabilitiesFor, collabScopeKey, personalCollabScope, type CollabRole, type CollabScope, type WireOp, type WirePresence } from "@mini/types";
 
 const mocks = vi.hoisted(() => {
@@ -245,6 +246,7 @@ describe("a shared note changed since you read it", () => {
     expect(marked()).toEqual(["n_a"]);
     await open("n_a"); await press("Show changes");
     expect(drawn()).toEqual(["removed Removed: One", "added Added: Two"]);
+    await showWords(host);
     expect(text().readOnly).toBe(true);
     await priya.write("n_a", "Three");
     expect(drawn()).toEqual(["removed Removed: One", "added Added: Three"]);

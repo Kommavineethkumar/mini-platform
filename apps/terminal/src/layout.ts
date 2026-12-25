@@ -19,6 +19,8 @@ export interface Tab {
   broadcast?: boolean;
   /** The pane with the keyboard fills the tab, and the others wait behind it. Not kept: Terminal opens with every pane showing. */
   filled?: boolean;
+  /** The project it belongs to (Labs, desk/model.ts), by an id that stays. Kept while that project is not known: its delete can be undone. */
+  project?: string;
 }
 
 export const isFilled = (t: Tab): boolean => t.filled === true && t.layout.kind === "split";
@@ -179,7 +181,7 @@ export function reconcile(saved: Tab[], sessionIds: string[]): Tab[] {
     for (const id of panes(t.layout)) if (!live.has(id) || seen.has(id)) layout = layout && remove(layout, id);
     if (!layout) continue;
     const ids = panes(layout);
-    ids.forEach((x) => seen.add(x));
+    for (const x of ids) seen.add(x);
     out.push({ ...t, layout, focus: ids.includes(t.focus) ? t.focus : ids[0]! });
   }
   for (const id of sessionIds) if (!seen.has(id)) out.push({ key: newTabKey(), name: "", layout: pane(id), focus: id });
@@ -213,7 +215,7 @@ export function readTabs(raw: unknown): Tab[] {
     if (!t || typeof t !== "object") continue;
     const o = t as Record<string, unknown>;
     if (typeof o.key !== "string" || !isLayout(o.layout)) continue;
-    out.push({ key: o.key, name: typeof o.name === "string" ? o.name.slice(0, 80) : "", layout: o.layout, focus: typeof o.focus === "string" ? o.focus : panes(o.layout)[0]!, ...(o.broadcast === true ? { broadcast: true } : {}) });
+    out.push({ key: o.key, name: typeof o.name === "string" ? o.name.slice(0, 80) : "", layout: o.layout, focus: typeof o.focus === "string" ? o.focus : panes(o.layout)[0]!, ...(o.broadcast === true ? { broadcast: true } : {}), ...(typeof o.project === "string" && o.project && o.project.length <= 200 ? { project: o.project } : {}) });
   }
   return out;
 }
@@ -251,7 +253,7 @@ export function reopenTab(c: ClosedTab): { tab: Tab; places: Record<string, Plac
   const ids = new Map(panes(c.tab.layout).map((id, i) => [id, `${key}-pane-${i}`]));
   const walk = (l: Layout): Layout => (l.kind === "pane" ? pane(ids.get(l.id)!) : { ...l, a: walk(l.a), b: walk(l.b) });
   return {
-    tab: { key, name: c.tab.name, layout: walk(c.tab.layout), focus: ids.get(c.tab.focus) ?? [...ids.values()][0]! },
+    tab: { key, name: c.tab.name, layout: walk(c.tab.layout), focus: ids.get(c.tab.focus) ?? [...ids.values()][0]!, ...(c.tab.project ? { project: c.tab.project } : {}) },
     places: Object.fromEntries([...ids].flatMap(([old, id]) => (Object.hasOwn(c.places, old) ? [[id, c.places[old]!]] : []))),
   };
 }

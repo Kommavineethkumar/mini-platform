@@ -68,7 +68,8 @@ const personOf = (x: unknown): Person | null =>
  * a profile only needs the id, the title and who made the original. Anything else, or nothing, is null.
  */
 export function remixFrom(info: unknown): RemixFrom | null {
-  const f = isRecord(info) ? info.from : undefined;
+  // An older version may have left only the copy with who started it (model.ts, `Starter`).
+  const f = isRecord(info) ? info.from ?? (isRecord(info.by) ? info.by.from : undefined) : undefined;
   if (!isRecord(f) || typeof f.title !== "string") return null;
   // Remix a session (Labs) names the original in `from.session` (model.ts, `RemixFrom`); `from.id` is read as well.
   const id = typeof f.id === "string" && f.id !== "" ? f.id : typeof f.session === "string" && f.session !== "" ? f.session : null;

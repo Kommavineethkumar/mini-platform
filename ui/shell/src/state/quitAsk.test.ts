@@ -70,7 +70,7 @@ describe("the question", () => {
 
   it("counts several and lists each, as the mock does", () => {
     const q = quitQuestion([item("agent", "Agent run", "Release bot: tests · working"), item("download", "Download", "harbour-2.4.dmg · 71%")]);
-    expect(q?.body).toBe("Two things are still running. Quitting stops them.");
+    expect(q?.body).toBe("Two things are still running. Quitting stops them. An Agent job goes on when you open the Agent again.");
     expect(q?.list).toEqual(["Agent run: Release bot: tests · working", "Download: harbour-2.4.dmg · 71%"]);
   });
 

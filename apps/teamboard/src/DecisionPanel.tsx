@@ -275,20 +275,21 @@ function DecisionRecordView({ task, api, meId, people, tasks, draftDirty, maySub
                 {!v.current && <VersionBody v={v} />}
                 {v.status === "suggested" && v.canDecide && (
                   <div class="t-labels">
-                    {!v.stale && <Button size="sm" kind="primary" icon="check" disabled={busy || unavailable} onClick={() => void act(() => api.decideDecision(task.id, v.version, "approve"))}>Approve</Button>}
-                    <Button size="sm" disabled={busy || unavailable} onClick={() => void act(() => api.decideDecision(task.id, v.version, "decline"))}>Decline</Button>
+                    {!v.stale && <Button size="sm" kind="primary" icon="check" label={`Approve version ${v.version}`} disabled={busy || unavailable} onClick={() => void act(() => api.decideDecision(task.id, v.version, "approve"))}>Approve</Button>}
+                    <Button size="sm" label={`Decline version ${v.version}`} disabled={busy || unavailable} onClick={() => void act(() => api.decideDecision(task.id, v.version, "decline"))}>Decline</Button>
                     {binding && exactScope && <Button size="sm" disabled={busy || unavailable || ownImpact?.state === "waiting"}
                       onClick={() => void previewImpact(exactScope, binding)}>Preview affected work</Button>}
                   </div>
                 )}
-                {ownImpact && <section class="dr-work" aria-label="Affected work preview">
-                  {ownImpact.state === "waiting" ? <p role="status">Checking affected work…</p> :
+                {/* The whole of it is the status: the work that was found took the place of the line that said "Checking". */}
+                {ownImpact && <section class="dr-work" aria-label="Affected work preview" aria-live="polite">
+                  {ownImpact.state === "waiting" ? <p>Checking affected work…</p> :
                     ownImpact.state === "ready" ? <>
                       <p>Approving version {ownImpact.request.binding.version} would supersede version {ownImpact.request.binding.base}.</p>
                       {ownImpact.rows.length ? <ul>{ownImpact.rows.map(row => <li key={row.id}>{row.title}</li>)}</ul>
                         : <p>No visible task reviews on this version.</p>}
                       <p class="muted">Read-only preview. Nothing was changed.</p>
-                    </> : <p role="status">Affected work is unavailable for this suggestion.</p>}
+                    </> : <p>Affected work is unavailable for this suggestion.</p>}
                   <Button size="sm" onClick={() => { if (impactRequest.current === ownImpact.request) closeImpact(); }}>Close preview</Button>
                 </section>}
               </li>;
@@ -384,13 +385,13 @@ function DecisionRecordView({ task, api, meId, people, tasks, draftDirty, maySub
 }
 
 /** On ordinary work: the decisions it was reviewed under, and a way to record a review under a board decision. */
-type WorkDecisionProps = { task: Task; api: BoardApi; tasks: Task[]; canEdit: boolean };
+type WorkDecisionProps = { task: Task; api: BoardApi; tasks: Task[]; canEdit: boolean; /** No connection: a read that fails is no error, and is made again when it is back. */ offline?: boolean };
 
 export function WorkDecisionsPanel(p: WorkDecisionProps) {
   return <WorkDecisionsView key={JSON.stringify([p.task.workspaceId, p.task.projectId, p.task.id, p.canEdit])} {...p} />;
 }
 
-function WorkDecisionsView({ task, api, tasks, canEdit }: WorkDecisionProps) {
+function WorkDecisionsView({ task, api, tasks, canEdit, offline = false }: WorkDecisionProps) {
   const [items, setItems] = useState<WorkDecision[] | null>(null);
   const [recordedReview, setRecordedReview] = useState<{ title: string; version: number; added: boolean }>();
   const [error, setError] = useState<string | null>(null);
@@ -419,7 +420,7 @@ function WorkDecisionsView({ task, api, tasks, canEdit }: WorkDecisionProps) {
     } catch (e) { if (live.current) setLoadError(explain(e)); }
     finally { readFlight.current = false; if (live.current) setReading(false); }
   };
-  useEffect(() => { void load(); }, []);
+  useEffect(() => { if (!verifiedRead.current) void load(); }, [offline]);
 
   const decisions = tasks.filter((t) => t.id !== task.id && isDecision(t));
   const availablePick = decisions.some(d => d.id === pick) ? pick : "";
@@ -427,7 +428,7 @@ function WorkDecisionsView({ task, api, tasks, canEdit }: WorkDecisionProps) {
     // A previously removed decision should not come back as an already chosen option.
     if (pick && !availablePick && selected.current === pick) setPick("");
   }, [pick, availablePick]);
-  if ((items?.length ?? 0) === 0 && !(canEdit && decisions.length > 0) && !recordedReview && !error && !loadError) return null;
+  if ((items?.length ?? 0) === 0 && !(canEdit && decisions.length > 0) && !recordedReview && !error && (!loadError || offline)) return null;
 
   const record = async () => {
     const exact = selected.current;
@@ -497,7 +498,8 @@ function WorkDecisionsView({ task, api, tasks, canEdit }: WorkDecisionProps) {
           <Button size="sm" disabled={busy || reading || !!loadError || !availablePick} onClick={() => void record()}>Record review</Button>
         </div>
       )}
-      {loadError && <>
+      {loadError && offline && !items?.length && <div class="muted" role="status">Recorded reviews show when you are online.</div>}
+      {loadError && !offline && <>
         <div class="muted" role="status">Decisions could not be loaded: {loadError}{items?.length ? " Showing the last confirmed reviews." : ""}</div>
         <Button size="sm" disabled={busy || reading} onClick={() => { if (!active.current && !verifiedRead.current) void load(); }}>Retry review history</Button>
       </>}

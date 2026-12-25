@@ -252,3 +252,53 @@ describe("finding it", () => {
     expect(vic.people).not.toHaveBeenCalled();
   });
 });
+
+describe("asking the same question again", () => {
+  const T = "t:aaaaaaaaaaaaaaa1", old = Date.now() - 9 * 86_400_000;
+  const start = async (asha: Awaited<ReturnType<typeof person>>, o: object = {}) => {
+    await act(async () => { await asha.room.update(T, { ...newThread(FRAME, ASHA, "@Ben is 12 right?", old), ask: { to: BEN, by: ASHA, at: old, note: "note-0001", ...o } } as Note, { ifSeq: 0 }); });
+    await tick(20);
+  };
+  const again = async (p: Awaited<ReturnType<typeof person>>) => { let out: unknown; await act(async () => { out = await p.asks?.again(T); }); await tick(20); return out; };
+
+  it("tells them once more under a new notice, from whoever pressed, once a working day for everybody; the first notice still opens the thread", async () => {
+    const net = relay(), asha = await person(net, ASHA), cleo = await person(net, { id: "u_cleo", name: "Cleo" }), ben = await person(net, BEN);
+    await start(asha, { on: old });
+    // Both press at the same moment: one of them asks, the other is told that it changed.
+    let both: unknown[] = [];
+    await act(async () => { both = await Promise.all([asha.asks?.again(T), cleo.asks?.again(T)]); });
+    await tick(30);
+    expect([...both].sort()).toEqual(["changed", "told"]);
+    expect([...asha.sent, ...cleo.sent].map((s) => s.body)).toEqual(["@{user:u_ben} Question on the Design board, about Pricing: is 12 right?"]);
+    const ask = (ben.room.get(T) as unknown as { value: { ask: { note: string; on?: number; earlier: string[] } } }).value.ask;
+    expect(ask.on).toBeUndefined();
+    expect(ask.earlier).toEqual(["note-0001"]);
+    expect(ben.asks?.opener("note-0001")).not.toBeNull();
+    expect(ben.asks?.opener(ask.note)).not.toBeNull();
+    expect(await again(cleo)).toBe("changed");
+    expect(ben.asks?.mine.size).toBe(1);
+  });
+
+  it("tells nobody when it was answered meanwhile, by a viewer or offline, and says when the notice did not go", async () => {
+    const net = relay(), asha = await person(net, ASHA, { chat: { send: async () => undefined } as Partial<CanvasChat> }), vic = await person(net, { id: "u_vic", name: "Vic" }, { role: "viewer", chat: { canWrite: false } });
+    await start(asha);
+    expect(await again(vic)).toBe("offline");
+    expect((vic.room.get(T) as unknown as { value: { ask: { note: string } } }).value.ask.note).toBe("note-0001");
+    expect(await again(asha)).toBe("not");
+    expect(asha.text()).toContain("Ben has not been told yet");
+
+    const net2 = relay(), a2 = await person(net2, ASHA), ben = await person(net2, BEN);
+    await start(a2);
+    await act(async () => { await ben.room.update("r:aaaaaaaaaaaaaaa1", { kind: "reply", thread: T, author: BEN, text: "Yes", created: Date.now() } as Note, { ifSeq: 0 }); });
+    await tick(20);
+    expect(await again(a2)).toBe("changed");
+    expect(a2.sent).toEqual([]);
+  });
+
+  it("opens the answer box of the thread when it is opened to be answered", async () => {
+    const net = relay(), asha = await person(net, ASHA), ben = await person(net, BEN, { focus: null });
+    await start(asha);
+    await act(async () => { ben.asks?.open(T, true); }); await tick(30);
+    expect(document.activeElement?.closest("form[aria-label^=Reply]")).not.toBeNull();
+  });
+});

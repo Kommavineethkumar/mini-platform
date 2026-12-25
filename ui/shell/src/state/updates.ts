@@ -58,15 +58,40 @@ export const updateReview = signal<{ review: InstallReview; appId: string } | nu
 
 let timer: ReturnType<typeof setTimeout> | undefined;
 let lastFocusRefresh = 0;
-export async function refreshUpdates(): Promise<void> {
+let refreshInFlight: Promise<void> | null = null;
+/** The one asked for while another was under way. It began before what this one is about, so it is made once that has ended. */
+let refreshNext: Promise<void> | null = null;
+let batchUpdating = 0;
+/** Hold automatic `apps.changed` update refreshes during a multi-app Update All pass; `endUpdateBatch` runs one refresh. */
+export function beginUpdateBatch(): void { batchUpdating++; }
+export function endUpdateBatch(): void {
+  if (batchUpdating > 0) batchUpdating--;
+  if (batchUpdating === 0) void refreshUpdates();
+}
+/** Ask the host what is on offer: one question at a time, and one more after it for everybody who asked meanwhile. */
+export function refreshUpdates(): Promise<void> {
+  if (refreshInFlight) {
+    refreshNext ??= refreshInFlight.then(() => { refreshNext = null; return refreshUpdates(); });
+    return refreshNext;
+  }
   const began = Date.now();
   lastFocusRefresh = began;
-  try {
-    const p = await api.updates();
-    const offers = parseOffers(p);
-    // Asked after an update, the host still offers that version: it did not stay in (it was put back at once), so it is on offer.
-    batch(() => { updateOffers.value = offers; probation.value = parseProbation(p); settle((id, u) => u.at <= began && offers[id]?.to === u.to); });
-  } catch { /* keep what we had: offline is fine */ }
+  const p = (async () => {
+    try {
+      const res = await api.updates();
+      const offers = parseOffers(res);
+      // Asked after an update, the host still offers that version: it did not stay in (it was put back at once), so it is on offer.
+      batch(() => { updateOffers.value = offers; probation.value = parseProbation(res); settle((id, u) => u.at <= began && offers[id]?.to === u.to); });
+    } catch { /* keep what we had: offline is fine */ }
+  })().finally(() => {
+    if (refreshInFlight === p) refreshInFlight = null;
+  });
+  refreshInFlight = p;
+  return p;
+}
+export function refreshUpdatesIfStale(maxAgeMs = 30_000): Promise<void> {
+  if (wired && lastFocusRefresh > 0 && Date.now() - lastFocusRefresh < maxAgeMs) return Promise.resolve();
+  return refreshUpdates();
 }
 const later = () => { clearTimeout(timer); timer = setTimeout(() => void refreshUpdates(), 400); };
 const onFocus = () => { if (Date.now() - lastFocusRefresh >= 15_000) later(); };
@@ -78,7 +103,10 @@ export function wireUpdates() {
   wireAppUpdate();
   wireBackupNotice();
   void refreshUpdates();
-  eventTaps.add((ev) => { if (ev.type === "apps.changed" || ev.type === "catalog.changed" || ev.type === "portal.status" || ev.type === "contexts.changed" || ev.type === "app.update.failed") later(); });
+  eventTaps.add((ev) => {
+    if (ev.type === "apps.changed" && batchUpdating > 0) return;
+    if (ev.type === "apps.changed" || ev.type === "catalog.changed" || ev.type === "portal.status" || ev.type === "contexts.changed" || ev.type === "app.update.failed") later();
+  });
   if (typeof window !== "undefined") {
     window.addEventListener("focus", onFocus);
     // No host call while the window is hidden; one at once on showing it if ten minutes have passed.
@@ -92,7 +120,7 @@ const fail = (id: string, failure?: UpdateFailure) => { const f = { ...updateFai
 type UpdateAttempt = "updated" | "review" | "already-updating" | "unconfirmed" | "failed";
 
 /** `failure`: the caller shows a failed try itself, with Retry. `all`: it says the whole outcome itself (Update all). */
-export interface UpdateSay { quiet?: "failure" | "all" }
+export interface UpdateSay { quiet?: "failure" | "all"; /** Skip the trailing `refreshUpdates()` (used by batch Update All, which refreshes once at the end). */ skipRefresh?: boolean }
 
 /** Return what this invocation did; another update can already own the app. */
 export async function startUpdate(appId: string, offer: UpdateOffer, say: UpdateSay = {}): Promise<UpdateAttempt> {
@@ -128,7 +156,7 @@ export async function startUpdate(appId: string, offer: UpdateOffer, say: Update
     return "failed";
   } finally {
     mark(appId, false);
-    void refreshUpdates();
+    if (!say.skipRefresh) void refreshUpdates();
   }
 }
 

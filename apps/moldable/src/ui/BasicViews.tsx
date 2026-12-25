@@ -1,30 +1,38 @@
 // The five views that need no drawing: text, code, list, table and tree. Composite widgets use one tab stop and arrow keys.
+import type { ComponentChildren, Ref } from "preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Field, Icon } from "@mini/kit";
 import { cellBar, compareCells, groupName, groupRuns, groupSize } from "../core/molds";
+import { columnFoot } from "../core/columnFoot";
 import { rowsWith } from "../core/tableText";
 import { preview, typeName, type Row, type Tone, type TreeNode, type ViewSpec } from "../core/views";
+import { useHeadInSight } from "./headInSight";
 import { LIMIT, press, useLimit, useRoving } from "./lists";
 
 export type Inspect = (value: unknown, label: string) => void;
 type Spec<K extends ViewSpec["kind"]> = Extract<ViewSpec, { kind: K }>;
 
+/** Text kept as typed, in a box the keyboard can scroll. */
+function Kept(p: { class: string; label: string; box?: Ref<HTMLPreElement>; children: ComponentChildren }) {
+  return <pre ref={p.box} class={p.class} role="region" aria-label={p.label} tabIndex={0}>{p.children}</pre>;
+}
+
 export function TextView({ text }: Spec<"text">) {
-  return <pre class="mo-text" role="region" aria-label="Text" tabIndex={0}>{text}</pre>;
+  return <Kept class="mo-text" label="Text">{text}</Kept>;
 }
 
 export function CodeView({ source, line }: Spec<"code">) {
   const ref = useRef<HTMLPreElement>(null);
   useEffect(() => { ref.current?.querySelector("[aria-current]")?.scrollIntoView?.({ block: "center" }); }, [source, line]);
   return (
-    <pre ref={ref} class="mo-code" role="region" aria-label="Code" tabIndex={0}>
+    <Kept box={ref} class="mo-code" label="Code">
       {source.split("\n").map((text, i) => (
         <span class="mo-line" aria-current={i + 1 === line ? "true" : undefined}>
           <span class="mo-gutter" aria-hidden="true">{i + 1 === line && <Icon name="warn" size={12} />}</span>
           {text || " "}
         </span>
       ))}
-    </pre>
+    </Kept>
   );
 }
 
@@ -79,6 +87,8 @@ const FILTER_FROM = 8;
  * columns drawn as small bars in their cells. `shownRows` is told which rows are in it now, in order, for "Copy as a table". `max`: a glance at
  * the first rows, without the search.
  */
+const count = (n: number): string => n.toLocaleString("en-US");
+
 export function TableView({ columns, rows: every, groupBy, groups, bars, onInspect, shownRows, max }: Spec<"table"> & { onInspect: Inspect; max?: number; shownRows?: { current?: Spec<"table">["rows"] } }) {
   const [query, setQuery] = useState("");
   const rows = useMemo(() => rowsWith(every, query), [every, query]);
@@ -97,10 +107,12 @@ export function TableView({ columns, rows: every, groupBy, groups, bars, onInspe
     if (shownRows) shownRows.current = sorted;
     return () => { if (shownRows) shownRows.current = undefined; };
   }, [shownRows, sorted]);
-  const roving = useRoving(Math.min(max ?? limit, rows.length), "tbody tr.mo-item");
-  const cycle = (col: number) => setSort(sort?.col !== col ? { col, dir: 1 } : sort.dir === 1 ? { col, dir: -1 } : null);
+  const roving = useRoving(Math.min(max ?? limit, rows.length), "tbody tr.mo-item"), { box, toFirst } = useHeadInSight();
+  const cycle = (col: number) => { setSort(sort?.col !== col ? { col, dir: 1 } : sort.dir === 1 ? { col, dir: -1 } : null); toFirst(); };
   const shown = sorted.slice(0, max ?? limit);
   const nums = useMemo(() => numberColumns({ columns, rows: every }), [columns, every]);
+  // The column it is sorted by is the one the person looks at. A search narrows what is counted.
+  const foot = useMemo(() => (sort && max === undefined ? columnFoot(columns[sort.col] ?? "", rows, sort.col) : null), [sort, max, columns, rows]);
   const line = (row: Spec<"table">["rows"][number], i: number) => (
     <tr {...roving.item(i)} class={`mo-item${toneClass(row.tone)}`} {...press(() => onInspect(row.value, row.cells[0] ?? ""))}>
       {row.cells.map((cell, k) => <td class={nums[k] ? "mo-num" : undefined}>{k === 0 && row.note && <RowNote tone={row.tone} note={row.note} />}<Cell table={{ bars }} column={columns[k] ?? ""} cell={cell} /></td>)}
@@ -112,10 +124,10 @@ export function TableView({ columns, rows: every, groupBy, groups, bars, onInspe
       {max === undefined && every.length >= FILTER_FROM && (
         <div class="mo-find">
           <Field placeholder="Search rows" icon="search" value={query} onInput={setQuery} />
-          <span class="mo-find-n" role="status">{!query.trim() ? `${every.length} rows` : rows.length ? `${rows.length} of ${every.length} rows` : "No matches"}</span>
+          <span class="mo-find-n" role="status">{!query.trim() ? `${count(every.length)} rows` : rows.length ? `${count(rows.length)} of ${count(every.length)} rows` : "No matches"}</span>
         </div>
       )}
-      <div class="mo-scroll">
+      <div class="mo-scroll" ref={box}>
         <table class="tbl mo-table" onKeyDown={roving.onKeyDown}>
           <thead>
             <tr>
@@ -138,8 +150,10 @@ export function TableView({ columns, rows: every, groupBy, groups, bars, onInspe
             );
           })}
         </table>
+        {/* In the box, so that a wide table, which scrolls there, brings its next rows when its end comes near. */}
+        {max === undefined && more(rows.length)}
       </div>
-      {max === undefined && more(rows.length)}
+      {foot && <p class="mo-foot">{foot}</p>}
     </>
   );
 }
@@ -150,7 +164,7 @@ export function GroupHead({ columns, groupBy, name, size }: { columns: number; g
     <tr class="mo-group-head">
       <th scope="rowgroup" colSpan={columns}>
         <span class="mo-group-name">{groupBy}: {groupName(name)}</span>
-        <span class="mo-group-count">{size === 1 ? "1 row" : `${size} rows`}</span>
+        <span class="mo-group-count">{size === 1 ? "1 row" : `${count(size)} rows`}</span>
       </th>
     </tr>
   );

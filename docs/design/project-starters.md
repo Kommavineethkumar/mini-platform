@@ -87,7 +87,8 @@ product tour (`state/welcomeTour.ts`), which shows Mini itself.
 * **What it says.** The place and what it is for, who started it and with which set. Up to six people: who leads it first, then who is
   here now, then who looks after it. Up to three things: a task that is already theirs, then what the team keeps on its shelf, then a
   task nobody has. The first of them is marked "Start here" and has the button. Opening it moves the mark to the next, and after the
-  last the card goes. With nothing to open it offers to go to what a teammate has open.
+  last the card goes. With nothing to open it offers to go to what a teammate has open. In a place with nothing to open, read or ask
+  about yet, it offers "See what your team can do" (below), the one place that list is mentioned unasked.
 * **Who gets it.** Mini keeps, on this computer and for each account, which places the person knows. The first time it looks, somebody
   who joined the organisation in the last two weeks is new in all of them, and everybody else in none. A place added later is new.
   Whoever made the place is not welcomed to it, nor is somebody alone in it.
@@ -127,7 +128,8 @@ with three things, all optional: a first task, a time to say hello, and a few wo
   place of up to 12 everyone is told, in a larger one only whoever leads it, made it or looks after it. Never a viewer, and nobody
   while they are being welcomed themselves. It goes with "Not now", after three days, or when a teammate has helped. The dialog is
   also in the command bar, for anybody in the place, at any time.
-* **A first task** is an open one that nobody has, the one due first on top. A viewer is offered none.
+* **A first task** is an open one that nobody has, the one due first on top, or a new one written there, which goes on the board with
+  their name. In a board with none free the field for a new one is all there is. A viewer is offered none.
 * **A hello** is 30 minutes, at the times Schedule's own "Find a time" would give for the two, with the same words about what they go
   by. It becomes an ordinary event in Schedule, so it reminds both of them, and is held in Mini where Creative is turned on.
 * **Nothing is chosen beforehand**, and the button says what it will do. All of it is done or none: when a teammate took the task a
@@ -147,6 +149,9 @@ The rules are in `state/firstDay.ts` and `state/firstDayTimes.ts` (pure), what i
 A week after a teammate got somebody started, Home says so to that teammate, and to nobody else (`frame/WeekInCard.tsx`): "You got Ben
 started in Atlas a week ago". It stays for a week, until "Got it", or until they leave Ben something new.
 
+It comes sooner when Ben has done all of the first steps: "Ben has done the first steps in Atlas". That is the moment to choose what comes
+next, so there is no second line after the week. Somebody who had done them before the hello is not named.
+
 * **It says what everybody in the place can read already:** whether the first task is finished or open, how many of the first steps are
   ticked, and how many other open tasks are theirs. When no step is ticked it says nothing about steps, because ticking them is up to
   the person. Ben is not told that somebody looks, and nothing is counted or kept.
@@ -158,9 +163,9 @@ The rules are in `state/weekIn.ts` (pure), what is read in `state/weekInStore.ts
 
 ## Someone is coming
 
-The day can be ready before the person is. "Get ready for someone who is coming…" in the command bar keeps a first task and a few words
-for somebody who has not joined the workspace or project yet (`frame/ComingDialog.tsx`). When they open Mini here for the first time,
-both are on their Home.
+The day can be ready before the person is. "Get ready for someone who is coming…" in the command bar keeps a first task, which can
+be written there too, and a few words for somebody who has not joined the workspace or project yet (`frame/ComingDialog.tsx`).
+When they open Mini here for the first time, both are on their Home.
 
 * **Who it is for** is found by the address they will join with, so they need not have been invited yet. The address is not kept where
   the team can read it: what is written is a hash of it that is of no use in another organisation. The name is only for the team, until
@@ -193,15 +198,19 @@ Somebody who makes a workspace is alone in it until they invite people, and that
 ## What your team can do
 
 Most of what a team has in Mini is found only by somebody who knows its name. "What your team can do here…" in the command bar, and the
-last row of "Here now" › More, name nine everyday jobs in three groups, each one press from what does it (`frame/CanDoDialog.tsx`,
+last row of "Here now" › More, name eleven everyday jobs in three groups, each one press from what does it (`frame/CanDoDialog.tsx`,
 `state/canDoStore.ts`).
 
 * **A job, not a feature.** "Find out who to ask", and never the name of a dialog. One short line under it says what is there.
-* **Only what works now.** Somebody who may only look is not offered "Say you are going away", and with something shared in front the first
-  row is about that: "Talk about “Launch plan”". The list goes away when another place comes to the front.
-* **Never pushed.** It does not open by itself, has no badge and does not count what was tried. Somebody alone is not offered it.
+* **Only what works now.** Somebody who may only look is not offered "Say you are going away", and reads "See what everyone was asked" where
+  a teammate who may write reads "Ask everyone a question". With something shared in front the first row is about that: "Talk about “Launch plan”". The list goes away when another place comes to the front.
+* **Never pushed.** It does not open by itself, has no badge and does not count what was tried. Somebody alone is not offered it. The
+  welcome mentions it once, only when it has nothing better to offer.
 * **"Try new things for teams…"** opens Settings › Labs at the Team set. It turns nothing on.
-* **Nine is the most.** A new feature takes the place of a line, or waits in the command bar.
+* **Nine is the most.** A new feature takes the place of a line, is named in the line under the job it belongs to, or waits in the command
+  bar. Decisions and open questions are in the list of discussions, and the recap of the week opens from the goals.
+* **After an update** the "What's new" note names up to four of these jobs under "New for your team", when they came after the version the
+  person had (`state/newForTeam.ts`). Each opens in one press, and the note leads to the whole list. Nobody working alone sees that part.
 
 ## First steps
 
@@ -396,7 +405,7 @@ What the team here is working toward, in words, and how far it is (`frame/GoalsD
   dialog says so and keeps what was typed. Somebody who may only look sees them without the buttons.
 
 A goal is an entry `goal-<id>` in the room `goals` of the place (Mini's own, app id `core`): its words, its day and the ids of what it is linked to. No title
-of a task or an item is copied there, so a name that changes or is taken back is not left behind. The rules are in `state/goals.ts` (pure), the reads and
+of a task or an item is copied there, so a name that changes or is taken back is not left behind. The rules are in `sdk/types/teamGoals.ts` and their words in `state/goals.ts` (both pure), the reads and
 writes in `state/goalsStore.ts`, and `goals.e2e.test.ts` has one person set a goal, another move it by finishing a task, and a third only look.
 
 ## How the week went
@@ -404,9 +413,11 @@ writes in `state/goalsStore.ts`, and `goals.e2e.test.ts` has one person set a go
 A short recap of a week that a person shares with everyone in the place (`frame/WeekDialog.tsx`, "How the week went…" in the command bar and in
 "Goals"). Mini finds the lines and a person decides which ones to say, so that nobody has to write it from nothing and nothing is said by itself.
 
-* **The lines come from the work,** in four parts: how far each goal is and which one was reached; what was finished; what was marked as decided in
-  the comments, with the item it is about; and what is still open, by its day when that is past or within a week, the rest as a number. All of it is
+* **The lines come from the work,** in four parts: how far each goal is and which one was reached; what was finished; what was decided; and what is still open, by its day when that is past or within a week, the rest as a number. All of it is
   already shared here. A board keeps no list of when a task was finished, so one counts in the week it last changed, and can be unticked.
+* **What was decided comes from four places:** what was marked as decided in the comments, with the item it is about; what a meeting decided, with
+  the meeting (Schedule's room `schedule-talk`); what a poll came to, in the week it closed, unless two answers were level; and the Board's decisions, which are then not counted as tasks. A task labelled "Decision" is one
+  once it says when it was decided, came from a workshop, or is in the last column. Until then it is a question, and stays an open task.
 * **Nothing is sent by itself.** Every line can be taken out, and there is a field for a person's own words. Nobody sees any of it before "Share recap".
 * **It is about the work, not about people.** No line says who did a thing, and nothing is counted for a person.
 * **This week or the last one.** On a Monday or Tuesday it opens at the week that is over. Earlier weeks are in the same list when they have a recap.

@@ -24,6 +24,13 @@ describe("finding a tool by its everyday name", () => {
     expect(titles("qr")).toEqual(["QR code"]);
     expect(titles("url encode a b")).toEqual(["Encode for a web address"]);
   });
+  it("takes out empty lines, turns a list round and numbers it, asked for in plain words", () => {
+    for (const t of ["remove empty lines", "delete blank lines"]) expect(titles(t), t).toEqual(["Remove empty lines"]);
+    expect(titles("reverse the lines")).toEqual(["Reverse the lines"]);
+    expect(titles("number the lines")).toEqual(["Make a numbered list"]);
+    expect(result(rows("reverse lines", { selection: sel("one\n\ntwo") })[0])).toBe("two\none");
+    expect(titles("reverse the decision")).toEqual([]);
+  });
   it("finds it by the beginning of its name, behind what Mini found", () => {
     expect(findTools("upper")).toMatchObject([{ tool: { id: "upper" }, named: false }]);
     expect(titles("rand")).toEqual(["New UUID", "New random password", "Random number"]);
@@ -50,12 +57,12 @@ describe("which text it works on", () => {
   it("asks for the words when there is nothing to work on, and puts its name in the field", () => {
     const it = rows("uppercase")[0];
     expect(data(it).fill).toBe("uppercase ");
-    expect(result(it)).toBe("(Type the words after “uppercase”, or select some text before you open the launcher.)");
+    expect(result(it)).toBe("(Type the words after “uppercase”, or select some text before you open the command bar.)");
     expect(wayOf(data(it), { caret: true, selected: false })).toBe("type");
   });
   it("never puts part of a long selection back over the whole", () => {
     const part = sel("x".repeat(4000), { whole: false });
-    expect(result(rows("uppercase", { selection: part })[0])).toMatch(/^\(Apps give the launcher at most 4,000 characters/);
+    expect(result(rows("uppercase", { selection: part })[0])).toMatch(/^\(Apps give the command bar at most 4,000 characters/);
     // Copied in full by the person: that is used, and the result is only copied.
     const full = rows("uppercase", { selection: part, copied: "x".repeat(5000) })[0];
     expect(result(full)).toHaveLength(5000);
@@ -166,5 +173,18 @@ describe("where the rows stand", () => {
     expect(order(placeTextTools([g("app", "Sorter"), g("action", "Set shortcut"), g("verb", "Sort this"), g("agent", "Ask")], loose, "sort"))).toEqual(["app", "TOOLS", "action", "verb", "agent"]);
     const keyed: PaletteGroup = { kind: "setting", title: "setting", items: [{ id: "s", kind: "setting", title: "Security", keywords: ["password"] }] };
     expect(order(placeTextTools([keyed], textToolRows(ctx("password")), "password"))).toEqual(["setting", "TOOLS"]);
+  });
+});
+
+describe("looking at a long selection as the launcher opens", () => {
+  it("does not hold the window up, whatever the text is", () => {
+    const at = performance.now();
+    for (const text of ["漢字".repeat(10_000), "a".repeat(100_000), "[".repeat(100_000), "![".repeat(50_000), "QUJD".repeat(25_000)]) fitting(text);
+    expect(performance.now() - at).toBeLessThan(1_500);
+  });
+  it("still knows words in capitals and a Markdown link", () => {
+    expect(fitting("PLEASE READ THIS")).toEqual(["sentence"]);
+    expect(fitting("NASA")).toEqual([]);
+    expect(fitting("see [the [plan](https://a.test)")).toContain("plain");
   });
 });

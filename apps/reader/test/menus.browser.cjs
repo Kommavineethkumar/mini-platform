@@ -226,7 +226,7 @@ run('menus', async ({ page, startOptions, openDoc, goto, topOf, until, reports, 
   const rows = await sheetRows('D7');
   assert.equal(await page.evaluate((s) => document.querySelector(s).textContent.includes('viewer.pdf'), SHEET), true, 'D7: the sheet names the file');
   assert.equal(rows['File name'], 'viewer.pdf', 'D7: the file name row');
-  assert.equal(rows['Pages'], '5', 'D7: the page count row');
+  assert.equal(rows.Pages, '5', 'D7: the page count row');
   assert.match(rows['File size'], /^\d+(\.\d)? (bytes|KB|MB)/, `D7: a file size (${rows['File size']})`);
   assert.equal(rows['Page size (page 1)'], '216 × 279 mm (Letter, portrait)', 'D7: page 1\'s size');
 

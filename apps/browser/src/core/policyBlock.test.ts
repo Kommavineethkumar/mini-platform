@@ -1,4 +1,4 @@
-// Pre-mended in the Browser, STA-08 (settings.html#premended): a tab the organisation's policy stopped says whose policy and
+// Pre-mended in the Browser, STA-08 (settings.html#premended): a tab the organization's policy stopped says whose policy and
 // its area, claims "nothing was sent" only when Mini stopped it before asking for the address, and offers no way around it.
 import { afterEach, describe, expect, it } from "vitest";
 import { blockFor, blockedTabs, enforceTab, NO_POLICY, type BrowserPolicy } from "../orgPolicy";

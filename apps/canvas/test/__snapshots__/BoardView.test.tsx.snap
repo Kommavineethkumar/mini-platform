@@ -192,6 +192,7 @@ exports[`the board view > draws a board with shapes, one selected and the layer 
 </button>
 <button type="button" data-fill="private" title="Purple" aria-label="Purple" aria-pressed="false" class="colour-chip">
 </button>
+<button type="button" title="Double-click the shape or press Enter to write in it" class="size-chip add-text">Add text</button>
 </div>
 </div>
 <div class="layers-pane">
@@ -543,6 +544,9 @@ exports[`the board view > draws an empty board with its first-run card 1`] = `
 </button>
 </li>
 </ul>
+<div class="first-run-more">
+<button type="button" class="btn ghost sm">Import a board</button>
+</div>
 <p class="first-run-keys">
 <span class="first-run-key">
 <span class="kbd">S</span> Sticky note</span>

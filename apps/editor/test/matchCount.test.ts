@@ -3,7 +3,7 @@ import { openSearchPanel, search, SearchQuery, setSearchQuery } from "@codemirro
 import { EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { afterEach, expect, test, vi } from "vitest";
-import { matchCount, matchCountLabel } from "../src/matchCount";
+import { lookInAllFiles, matchCount, matchCountLabel } from "../src/matchCount";
 
 const asked = (doc: string, find: string, opts: { sel?: [number, number]; regexp?: boolean; caseSensitive?: boolean } = {}) => {
   const [anchor, head] = opts.sel ?? [0, 0];
@@ -42,5 +42,26 @@ test("the count stands in the open bar and follows an edit", () => {
   vi.runAllTimers();
   expect(view.dom.querySelectorAll(".cm-match-count")).toHaveLength(1);
   expect(view.dom.querySelector(".cm-match-count")?.textContent).toBe("3 matches");
+  view.destroy();
+});
+
+test("with none in this file, a button looks for the same words in all of them", () => {
+  vi.useFakeTimers();
+  const look = vi.fn();
+  const view = new EditorView({ parent: document.body, state: EditorState.create({ doc: "sum sum", extensions: [search({ top: true }), matchCount, lookInAllFiles.of(look)] }) });
+  const button = () => view.dom.querySelector<HTMLButtonElement>(".cm-look-all");
+  const ask = (text: string, regexp = false) => { view.dispatch({ effects: setSearchQuery.of(new SearchQuery({ search: text, regexp })) }); vi.runAllTimers(); };
+  openSearchPanel(view);
+  ask("sum");
+  expect(button()).toBeNull();
+  ask("total ");
+  expect(button()?.textContent).toBe("Look in all files");
+  button()?.click();
+  expect(look).toHaveBeenCalledExactlyOnceWith("total");
+  // A pattern is read by this bar only, and one letter is too little to look for everywhere.
+  ask("t.tal", true);
+  expect(button()).toBeNull();
+  ask("z");
+  expect(button()).toBeNull();
   view.destroy();
 });

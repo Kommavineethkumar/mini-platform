@@ -117,3 +117,4 @@
 :root[data-motion="reduced"] .wrapup .wu-n::after { display: none; animation: none; }
 :root[data-motion="reduced"] .wrapup .wu-place[data-place="1"] .wu-card::before { animation: none; opacity: .55; }
 :root[data-motion="reduced"] .wrapup .wu-tile, :root[data-motion="reduced"] .wrapup .wu-tile::after, :root[data-motion="reduced"] .wrapup .wu-beat { transition: none; }
+@media (forced-colors: active) { .wrapup .wu-card { border: 1px solid CanvasText; } }

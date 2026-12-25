@@ -83,8 +83,8 @@ describe("a public tab handed to Recipes", () => {
   });
 });
 
-describe("a research packet", () => {
-  it("leaves a private page out of the packet and out of the message that carries it, with only a label in the left-out list", () => {
+describe("a pack of pages", () => {
+  it("leaves a private page out of the pack and out of the message that carries it, with only a label in the left-out list", () => {
     const candidates = [
       { url: "https://public.example/post", title: "Public post", private: false },
       { url: PRIVATE_URL, title: PRIVATE_TITLE, note: PRIVATE_TEXT, excerpt: PRIVATE_TEXT, private: true },
