@@ -342,6 +342,19 @@ describe("with the keyboard", () => {
     await press("Search all months");
     expect(page()).not.toContain("Type an amount and what it was for, like 200 coffee.");
   });
+  it("reaches the oldest of many that were found, and starts again from the newest for other words", async () => {
+    const day = (i: number) => new Date(Date.UTC(2026, 11, 19) - i * 864e5).toISOString().slice(0, 10);
+    await run("spending.import.v1", { name: "bank.csv", text: `Date,Description,Amount\n${Array.from({ length: 320 }, (_, i) => `${day(i)},Corner shop ${i},-5.00`).join("\n")}` });
+    await open();
+    await press("Search all months");
+    await type("Search all months", "corner"); await settle(200);
+    expect([page().includes("320 entries, ₹1,600 in all. Showing the newest 300"), rows().length]).toEqual([true, 300]);
+    await press("Show 20 more"); await settle(200);
+    expect(rows()).toHaveLength(320);
+    expect(page()).not.toContain("Showing the newest");
+    await type("Search all months", "shop"); await settle(200);
+    expect(rows()).toHaveLength(300);
+  });
   it("searches all months and gives the keyboard back to the button", async () => {
     await run("spending.add.v1", { text: "75 tea 2025-03-02" });
     await open();

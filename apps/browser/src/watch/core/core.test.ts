@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Watch } from "./types";
 import { atOf, everyOf, everyWords, isDue, mended, nextAfterFail, nextCheck, retryAfterMs, tickMinutes } from "./cadence";
-import { readingProblem, statusProblem } from "./health";
+import { muchLess, readingProblem, statusProblem } from "./health";
 import { answerOf, linesToSend, question, SEND_CHARS, SYSTEM } from "./meaning";
 import { readAnswer, readHtml, watchUrl } from "./page";
 import { diffLines, judge, lineWith, ruleOf } from "./rule";
@@ -109,6 +109,16 @@ describe("whether it is the page at all", () => {
     expect(readingProblem(page(prose, { url: "https://shop.example/" }), "https://shop.example/tickets")).toBe("gone");
     expect(readingProblem(page([...prose, ...prose], { password: true }))).toBeNull();
     expect(readingProblem(page(prose))).toBeNull();
+  });
+  it("knows a page that is still loading, whichever way it was read, from one that speaks of loading", () => {
+    const opened = (...lines: string[]) => readingProblem(page(lines, { via: "page" }));
+    for (const line of ["Loading", "Loading…", "Loading page...", "Please wait", "0% Loading", "Wird geladen …", "Chargement en cours…", "Cargando...", "Caricamento…", "Carregando…", "Laden…", "लोड हो रहा है...", "ஏற்றுகிறது…", "読み込み中", "加载中...", "로딩 중", "Загрузка…"]) expect([line, opened("Menu", line)]).toEqual([line, "empty"]);
+    for (const line of ["Laden", "Загрузка", "Loading dock open from 8", "Sold out", "Please wait outside the hall"]) expect([line, opened("Menu", line)]).toEqual([line, null]);
+    expect(opened("Loading…", ...prose)).toBeNull(); // the page is there, one corner of it is not
+  });
+  it("takes a second look when far less is there, also when the page was read in another way before", () => {
+    const was = (via: "fetch" | "page") => ({ lines: prose, at: 1, via, url: "https://shop.example/tickets" }), little = page(["Back soon."], { via: "page" });
+    expect([muchLess(was("page"), little), muchLess(was("fetch"), little), muchLess(was("fetch"), page(prose, { via: "page" })), muchLess(undefined, little)]).toEqual([true, true, false, false]);
   });
   it("reads an answer's number", () => {
     expect([200, 204, 401, 403, 404, 410, 429, 500, 503].map(statusProblem)).toEqual([null, null, "sign_in", "refused", "gone", "gone", "slow_down", "site_error", "site_error"]);

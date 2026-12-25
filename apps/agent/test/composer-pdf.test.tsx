@@ -279,4 +279,21 @@ describe("PDF in Reader: a PDF dropped into the box", () => {
   it("other files are refused as before", async () => {
     expect((await drop(withRow, new File(["x"], "notes.txt"))).set).toHaveBeenCalledWith({ error: OFFICE_ATTACH.refused });
   });
+
+  it("is attached when its copy is pasted, also with its name beside it, and a file that cannot be read says so", async () => {
+    const paste = async (words: string, ...files: File[]) => {
+      const r = await drop([], pdf);
+      // The box takes a paste once the chat's draft was read.
+      await act(async () => { await new Promise((done) => setTimeout(done, 0)); });
+      r.attachDocumentFiles.mockClear();
+      const e = new Event("paste", { bubbles: true, cancelable: true });
+      Object.defineProperty(e, "clipboardData", { value: { files, items: [], types: ["Files"], getData: (k: string) => (k === "text/plain" ? words : "") } });
+      await act(() => { must(root.querySelector("textarea")).dispatchEvent(e); });
+      return r;
+    };
+    expect((await paste("", pdf)).attachDocumentFiles).toHaveBeenCalledWith([pdf]);
+    expect((await paste("report.pdf", pdf)).attachDocumentFiles).toHaveBeenCalledWith([pdf]);
+    expect((await paste("Words copied with a file of them", pdf)).attachDocumentFiles).not.toHaveBeenCalled();
+    expect((await paste("", new File(["x"], "notes.txt"))).set).toHaveBeenCalledWith({ error: OFFICE_ATTACH.refused });
+  });
 });

@@ -1266,7 +1266,7 @@ function Thread({ brief, keep, botLines, turn, land, aside, box, id, summary, de
   useEffect(() => { if (brief && highlight) b.go(highlight); }, [brief, highlight]);
 
   // One's own message, corrected or taken back; what others do to theirs comes in the same way.
-  const [changing, setChanging] = useState<{ id: string; /** The message box, when it was opened from there. */ from?: HTMLElement } | null>(null);
+  const [changing, setChanging] = useState<{ id: string; /** The message box, when it was opened from there. */ from?: HTMLElement; /** Its words from before another conversation was opened. */ draft?: string } | null>(() => book.begun.get(id) ?? null);
   const changed = (now: Message[]) => {
     setItems((l) => now.reduce((all, m) => (l.some((x) => !x.pending && x.id === m.id) ? upsert(all, m) : all), l));
     if (now.some((m) => m.removed && m.id === replying?.id)) setReplying(null);
@@ -1284,6 +1284,7 @@ function Thread({ brief, keep, botLines, turn, land, aside, box, id, summary, de
   // the person went on elsewhere while it was saved.
   const closeChange = (m: Message, back: boolean) => {
     const from = changing?.from;
+    book.begun.delete(id);
     setChanging(null);
     requestAnimationFrame(() => {
       const row = [...(log.current?.querySelectorAll<HTMLElement>(".msg-item[data-id]") ?? [])].find((el) => el.dataset.id === m.id), doc = row?.ownerDocument;
@@ -1296,7 +1297,7 @@ function Thread({ brief, keep, botLines, turn, land, aside, box, id, summary, de
     const correct = canCorrect(m);
     return { correct,
       onPress: () => { if (correct) setChanging({ id: m.id }); else void askTakeBack().then((yes) => { if (yes) void takeBack(m); }); },
-      ...(correct && changing?.id === m.id ? { editor: <MessageEditor m={m} names={names} people={people} onSave={(body) => change(api.correctMessage(s.account, bare(s.org.id), id, m.id, body))}
+      ...(correct && changing?.id === m.id ? { editor: <MessageEditor key={m.id} m={m} names={names} people={people} begun={changing.draft} onDraft={(draft) => book.begun.set(id, { id: m.id, draft })} onSave={(body) => change(api.correctMessage(s.account, bare(s.org.id), id, m.id, body))}
         onTakeBack={() => takeBack(m)} onClose={(back) => closeChange(m, back)} /> } : {}) };
   };
   const correctLast = (from: HTMLElement) => {
