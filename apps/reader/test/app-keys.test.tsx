@@ -757,6 +757,17 @@ it("ties what is wrong with a PDF password to its field, and says a wrong one", 
   } finally { await act(() => { reader.state = before; reader.observe(149); }); }
 });
 
+it("gives the keyboard back to the password box after a wrong password", async () => {
+  const reader = session(), before = reader.state;
+  try {
+    await act(() => { reader.state = { ...before, status: "password", name: "plan.pdf", passwordRetry: false }; reader.observe(149); });
+    await act(() => { reader.state = { ...reader.state, status: "loading" }; reader.observe(148); });
+    expect(host.querySelector('input[aria-label="PDF password"]')).toBeNull();
+    await act(() => { reader.state = { ...reader.state, status: "password", passwordRetry: true }; reader.observe(147); });
+    expect(document.activeElement?.getAttribute("aria-label")).toBe("PDF password");
+  } finally { await act(() => { reader.state = before; reader.observe(149); }); }
+});
+
 it("heads the page view with the document's title", () => {
   expect(host.querySelector("main h1")?.textContent).toBe(session().state.title);
 });

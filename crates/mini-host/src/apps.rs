@@ -845,6 +845,7 @@ pub(crate) fn capability_label(c: &mini_contract::CapabilityRequest) -> String {
         "channels.send" => "Send you messages through your connected chat channels".into(),
         "skills.write" => "Save and change skills in your skills folder after you approve it".into(),
         "shell.launcher" => "Arrange your command bar and add commands to it. You are asked before one first runs".into(),
+        "shell.settings" => "Change how Mini looks, where it opens and Do Not Disturb. Mini's own apps only".into(),
         "shell.views" => "Open other apps and hand them what to do (for example, ask the Agent)".into(),
         "schedule" => "Run its own actions on a schedule while Mini is open".into(),
         "device.microphone" => "Use your microphone while you talk to it".into(),

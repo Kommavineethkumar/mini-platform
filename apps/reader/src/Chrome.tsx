@@ -147,7 +147,7 @@ export function Bar(p: BarProps) {
     <>
     <Glass hidden={p.hidden} onFocusIn={p.hidden ? p.onReveal : undefined} role="toolbar" aria-label="Reader controls" data-mini-region="toolbar" data-mini-region-label="Toolbar">
       <div class="grp">
-        <Tool icon="sidebar" label="Contents and search results" pressed={p.sidebar} onClick={p.onSidebar} command="toggleSidebar" />
+        <Tool icon="sidebar" label={SIDEBAR_LABEL} pressed={p.sidebar} onClick={p.onSidebar} command="toggleSidebar" />
         <Tool icon="search" label="Find in PDF" pressed={p.findOpen} onClick={p.onFind} command="find" />
       </div>
       <div class="grp nav">
@@ -372,6 +372,8 @@ export interface SidebarProps<H extends ResultHit> {
   pagesPanel?: ComponentChildren;
 }
 
+export const SIDEBAR_LABEL = "Contents and search results";
+
 export function Sidebar<H extends ResultHit>(p: SidebarProps<H>) {
   const hasPages = p.pagesPanel !== undefined && p.pagesPanel !== null;
   const tab: SidebarTab = p.tab === "pages" && !hasPages ? "outline" : p.tab;
@@ -392,6 +394,12 @@ export function Sidebar<H extends ResultHit>(p: SidebarProps<H>) {
     if (above < 0 || below > 0) box.scrollTop += placed.current ? (above < 0 ? above - 6 : below + 6) : above - (box.clientHeight - at.height) / 2;
     placed.current = true;
   }, [tab, chapter]);
+  // Opened with Enter on its button, the keyboard goes to the chapter that is on the page. Escape takes it back (App.tsx).
+  useLayoutEffect(() => {
+    const from = body.current?.ownerDocument.activeElement;
+    if (tab === "outline" && from?.getAttribute("aria-label") === SIDEBAR_LABEL && from.matches(":focus-visible"))
+      body.current?.querySelector<HTMLElement>('.outline button[tabindex="0"]')?.focus({ preventScroll: true });
+  }, []);
   const contentsMessage = !p.textReady ? p.progress
     : p.outlineRead === "pending" ? "Checking PDF bookmarks…"
     : p.outlineRead === "unavailable" ? "Couldn’t read this PDF’s bookmarks."

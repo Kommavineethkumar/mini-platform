@@ -874,7 +874,7 @@ it("uses normal clean-document error recovery if matching historical bytes canno
     await expandEarlier();
     await chooseEarlier();
     await vi.waitFor(() => expect(host.querySelector(".reader")?.getAttribute("data-status")).toBe("error"), { timeout: 8000 });
-    expect(host.textContent).toContain("This file could not be opened as a PDF.");
+    expect(host.textContent).toContain("This PDF could not be opened.");
     const back = [...host.querySelectorAll("button")].find(button => button.textContent?.trim() === "Back");
     if (!back) throw new Error("Normal Reader error recovery is missing");
     expect(host.textContent).not.toContain("Opened revision 2");
