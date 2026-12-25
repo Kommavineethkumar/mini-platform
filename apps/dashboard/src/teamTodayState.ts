@@ -131,12 +131,12 @@ export class TeamToday {
     this.draft.value = null;
     if ((was?.text ?? "") === words) return true;
     const place = this.place();
-    const write = async (r: Room) => { if (!words) { await r.remove(self.id); return false; } return (await r.update(self.id, newLine(words, self.name, this.now()))).pending === true; };
+    const write = async (r: Room) => { if (!words) { await r.remove(self.id); return r.status === "offline"; } return (await r.update(self.id, newLine(words, self.name, this.now()))).pending === true; };
     this.saving++;
     try {
       // My other window may have written since: the words typed last are the ones to keep.
       const waits = await write(room).catch((e) => { if (codeOf(e) === "collab_conflict" && gen === this.gen && room) return write(room); throw e; });
-      this.store.announce.value = !words ? "Your line is removed." : waits ? "Saved. It is sent when Mini is back online." : `Saved. Everyone in ${place} can see it.`;
+      this.store.announce.value = !words ? `Your line is removed.${waits ? " It is sent when Mini is back online." : ""}` : waits ? "Saved. It is sent when Mini is back online." : `Saved. Everyone in ${place} can see it.`;
       return true;
     } catch (e) {
       if (gen !== this.gen) { this.store.say("The workspace changed, so your line may not have been saved there.", "warn"); return false; }

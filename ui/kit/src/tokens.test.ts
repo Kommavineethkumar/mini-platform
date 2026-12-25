@@ -590,3 +590,9 @@ describe("one hover for an icon button", () => {
     expect(present(rules[0])[2]).toMatch(/color:\s*var\(--ink\)/);
   });
 });
+
+describe("the ring round what needs the person", () => {
+  it("calls a few times and then stands still: it stands on glass, which is painted again with every frame for as long as something waits", () => {
+    expect(css).toMatch(/\.mini-attn \{[^}]*animation: mini-attn 1\.8s var\(--ease\) 3;/);
+  });
+});

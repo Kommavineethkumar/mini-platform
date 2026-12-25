@@ -7,6 +7,7 @@ import { carryChat } from "./carry";
 import { checkCheck, type Checks, CHECKS_ROOM, checksOf, NO_CHECKS } from "./checks";
 import { type CopyRoom, fetchCopy, type OpenRoom } from "./copy";
 import type { Device } from "./device";
+import { type Names, named } from "./names";
 import { chatRows, checkChat, CHATS_ROOM, copyRoom, messages, parseCopy, type Row, type SharedChat, type SharedCopy, TOKEN } from "./shared";
 
 export const teamChatsSpec = (): ToolSpec => ({
@@ -67,6 +68,8 @@ function matchOf(chat: SharedChat, copy: SharedCopy | undefined, words: readonly
 export interface LookDesk {
   open: OpenRoom; scopeKey: string; device: Pick<Device, "read" | "forget">;
   link: (chat: SharedChat) => string | null;
+  /** What the portal calls people, when it can be asked. */
+  names?: () => Promise<Names | undefined>;
   /** Copies read by an earlier look, by their id. */
   held: Map<string, SharedCopy>;
 }
@@ -121,12 +124,12 @@ export async function rowsNow(open: OpenRoom, name: string, check: (id: string, 
 }
 /** The list as it is now, or nothing: offline it may name a chat its owner has stopped sharing since. */
 async function listNow(desk: LookDesk, signal: AbortSignal): Promise<SharedChat[] | undefined> {
-  const rows = await rowsNow(desk.open, CHATS_ROOM, checkChat, desk.scopeKey, signal);
-  return rows && chatRows(rows);
+  const [rows, names] = await Promise.all([rowsNow(desk.open, CHATS_ROOM, checkChat, desk.scopeKey, signal), desk.names?.().catch(() => undefined)]);
+  return rows && chatRows(named(rows, names));
 }
 /** What teammates said about one chat's answers. Without it the chat can still be read, so a failure only leaves it out. */
-export async function checksNow(open: OpenRoom, scopeKey: string, chat: Pick<SharedChat, "id">, signal: AbortSignal): Promise<Checks> {
-  return checksOf(await rowsNow(open, CHECKS_ROOM, checkCheck, scopeKey, signal) ?? [], [chat]).get(chat.id) ?? NO_CHECKS;
+export async function checksNow(open: OpenRoom, scopeKey: string, chat: Pick<SharedChat, "id">, signal: AbortSignal, names?: Names): Promise<Checks> {
+  return checksOf(named(await rowsNow(open, CHECKS_ROOM, checkCheck, scopeKey, signal) ?? [], names), [chat]).get(chat.id) ?? NO_CHECKS;
 }
 
 /** One look. `own` is the chat that asks: a copy of itself is not something to find. */
@@ -144,7 +147,7 @@ export async function lookInChats(desk: LookDesk, ask: LookAsk, own: string | un
     if (ask.chat !== undefined) {
       const chat = TOKEN.test(ask.chat) ? rows.find((r) => r.id === ask.chat) : undefined;
       if (!chat) return { is: "gone" };
-      const [copy, checks] = await Promise.all([readCopy(desk, chat, stop.signal), checksNow(desk.open, desk.scopeKey, chat, stop.signal)]);
+      const [copy, checks] = await Promise.all([readCopy(desk, chat, stop.signal), checksNow(desk.open, desk.scopeKey, chat, stop.signal, await desk.names?.().catch(() => undefined))]);
       if (!copy) return { is: "offline" };
       const { chip, cutFrom } = carryChat(chat, copy, CHAT_CHARS, checks);
       return { is: "chat", chat: listed(desk, chat), text: chip.text ?? "", cut: cutFrom !== undefined };

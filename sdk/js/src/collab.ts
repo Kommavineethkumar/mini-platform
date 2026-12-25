@@ -1734,6 +1734,8 @@ export async function createCollabRoom<T = unknown, A = unknown>(host: CollabHos
    * The `ifSeq` predates it, so `rebase` moves it on once its `fate` is known (AP-15, ruling 24).
    */
   const readOver = new WeakMap<WireOp, WireOp>();
+  /** The version of the entry each removal of mine was made on. */
+  const takenAt = new WeakMap<WireOp, number>();
   /**
    * What became of a write of mine: the seq it was stored at as sent, or the code it was refused or not stored with.
    * One the portal merged has neither: what is stored is not what the later write was built on.
@@ -2323,14 +2325,20 @@ export async function createCollabRoom<T = unknown, A = unknown>(host: CollabHos
         return set;
       }
       if (op.op === "set") {
-        const set: WireOp = { op: "set", id: op.id, value: checkValue(op.id, op.value), ...(op.base !== undefined ? {base:checkValue(op.id,op.base)} : {}), ...(op.ifSeq !== undefined ? { ifSeq: op.ifSeq } : {}) };
+        // "Only where nothing stands", said of an entry that my own removal took away, still waiting to be stored (Undo without a
+        // connection): it goes by the version the removal was made on, so somebody else's change since is still a conflict.
+        const waiting = pending.get(`e:${op.id}`), gone = op.ifSeq === 0 && waiting?.op === "del" ? waiting : undefined;
+        const ifSeq = gone ? takenAt.get(gone) ?? op.ifSeq : op.ifSeq;
+        const set: WireOp = { op: "set", id: op.id, value: checkValue(op.id, op.value), ...(op.base !== undefined ? {base:checkValue(op.id,op.base)} : {}), ...(ifSeq !== undefined ? { ifSeq } : {}) };
         // The room read this `ifSeq` (`update`, `patch`): it predates my own write of the entry still unstored, if any.
-        const prior = roomRead.has(op) ? pending.get(`e:${op.id}`) : undefined;
+        const prior = roomRead.has(op) || gone ? waiting : undefined;
         if (prior) readOver.set(set, prior);
         return set;
       }
       if (op.op !== "del" || !validId(op.id)) throw new CollabError("collab_invalid", 'Each op is {op: "set" | "del" | "arr", …} with a string id or key.');
-      return { op: "del", id: op.id, ...(op.ifSeq !== undefined ? { ifSeq: op.ifSeq } : {}) };
+      const del: WireOp = { op: "del", id: op.id, ...(op.ifSeq !== undefined ? { ifSeq: op.ifSeq } : {}) };
+      takenAt.set(del, liveSeq(doc.entries[op.id]));
+      return del;
     });
     // Compare-and-set against what we know: a stale `ifSeq` never leaves this device, unless the portal is to merge it.
     for (const op of wire) {

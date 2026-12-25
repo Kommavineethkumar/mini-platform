@@ -1068,7 +1068,7 @@ export function App() {
   const refs: NotesRefs = { selRef, shownSel, draftRef, notesRef, taRef, previewRef, workspace, store, readOnlyRef, conflictRef, deletingRef, pending, saving, timer, navigation, listVersion };
   undo.current = useSharedUndo(refs, { rootRef, composing: composingNote, onInput, announce });
   const current = sel.kind === "note" ? notes?.find((n) => n.id === sel.id) : undefined;
-  const notePast = useNotePast(room, { noteId: sel.kind === "note" ? sel.id : null, asked: confirmDelete && room ? room.get(confirmDelete.id)?.value : null, announce, setError });
+  const notePast = useNotePast(room, { noteId: sel.kind === "note" ? sel.id : null, asked: confirmDelete && room ? room.get(confirmDelete.id)?.value : null, announce, setError, reload: load });
   keepsPast.current = notePast;
   const pinChanges = useRef(new Set<string>());
   const togglePin = async () => {

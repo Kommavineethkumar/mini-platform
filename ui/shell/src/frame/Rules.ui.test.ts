@@ -96,6 +96,27 @@ describe("a day that comes", () => {
   });
 });
 
+describe("somebody who joins", () => {
+  it("is offered with first tasks for them, and named in what the rule did", async () => {
+    await open(); await click(button("Add a rule"));
+    await choose("What starts the rule", "joined");
+    expect(named("In which app")).toBeUndefined(); expect(named("Which tasks")).toBeUndefined();
+    expect(offered("What the rule does")).toEqual(["Add a task", "Start a note", "Put a time on the Schedule"]);
+    expect(offered("For")).toEqual(["Nobody yet", "Whoever joined", "Ben (you)", "Priya"]);
+    expect(dialog()?.querySelector(".rules-hint")?.textContent).toContain("from now on");
+    await type("Name of the new task", "Read how we work"); await choose("For", "who");
+    expect(says()).toBe("When somebody joins, add a task “Read how we work” for whoever joined.");
+    await click(button("Save rule"));
+    expect(kept()[0]).toMatchObject({ when: { on: "joined" } });
+    expect(toasts.value[0]?.text).toBe("The rule is on, for whoever joins from now on");
+  });
+  it("is no link in what a rule did, which says in whose Mini", async () => {
+    rule("r"); put("ruleruns", "run-1", runValue({ rule: "r", words: "w", item: { app: "core", key: "member:u_zoe", title: "Zoe" }, steps: [], state: "done", day: "joined", who: ASHA, at: Date.now() })); await open(true);
+    expect(button("Zoe")).toBeUndefined();
+    expect(dialog()?.textContent).toContain("Zoe"); expect(dialog()?.textContent).toMatch(/Mini/);
+  });
+});
+
 describe("a goal that is reached and a poll that closes", () => {
   it("are offered with what goes with them, for whoever asked", async () => {
     await open(); await click(button("Add a rule"));
