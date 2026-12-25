@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { coming, dayWords, isRealDay, readDay } from "../src/core/days";
+import { passed, coming, dayWords, isRealDay, readDay } from "../src/core/days";
 import type { Contact } from "../src/types";
 
 const person = (id: string, more: Partial<Contact>): Contact => ({ id, name: id, emails: [], phones: [], links: [], addresses: [], tags: [], dates: [], createdAt: 0, updatedAt: 0, ...more });
