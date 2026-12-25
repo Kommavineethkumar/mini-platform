@@ -158,6 +158,19 @@ export function cleanCards(v: unknown): Card[] {
   });
 }
 
+/** A card as it stands, in a few characters: when it is still the same, nobody has changed or practised it since. */
+export function markOf(c: Card): string {
+  const p = c.plan, text = JSON.stringify([c.front, c.back, !!c.paused, p.k, p.step, p.due, p.ivl, p.ease, p.reps, p.lapses]);
+  return short(text);
+}
+function short(text: string): string {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 0x01000193);
+  return `${text.length.toString(36)}.${(h >>> 0).toString(36)}`;
+}
+/** The same for a whole deck: its name, its day, whom it is shared with, and every card. Not when it was saved, so a change that was taken back leaves it the same. */
+export const deckMark = (b: Book): string => short(JSON.stringify([b.deck.name, b.deck.by ?? null, b.deck.team?.id ?? null, allCards(b).map((c) => [c.id, markOf(c)]).sort(([a = ""], [z = ""]) => (a < z ? -1 : 1))]));
+
 // ---------------------------------------------------------------- changing a deck
 
 /** A deck and those of its chunks that were read. `touched` are the chunks to write back. */
