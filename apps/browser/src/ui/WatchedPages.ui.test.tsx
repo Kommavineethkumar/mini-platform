@@ -11,6 +11,8 @@ vi.mock("../live", async (real) => ({ ...(await real<object>()), quietToast: (te
 
 import { pageHtml, watchHost } from "../test-support/watchHost";
 import { historyShown, loadWatched, startWatch, startWatched, watchAsk, watchLabel, watchTab, watched } from "../watchPages";
+import { describePart } from "../core/pagePart";
+import { treeOfHtml, wordsOf } from "../core/pagePartTree";
 import { DEFAULT_SETTINGS } from "../core/types";
 import { settings } from "../state";
 import { watchOffer } from "../watchOfferNow";
@@ -246,6 +248,40 @@ describe("a page that can’t be checked", () => {
     await broken({ code: "no_site" });
     await press("Change address: Shop");
     expect(watchAsk.value).toMatchObject({ url: "", watch: { title: "Shop" } });
+  });
+});
+
+describe("a watched part that is gone from its page", () => {
+  const rate = (inner: string) => pageHtml(`<h2>Exchange rate</h2><div>${inner}</div>`, "Rates");
+  const menuRows = () => [...document.querySelectorAll('[role="menuitem"]')].map((m) => m.textContent);
+  const whole = async () => { await press("More for Rates"); await act(async () => { [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((m) => m.textContent === "Watch the whole page")?.click(); }); await settle(20); };
+  beforeEach(async () => {
+    const body = rate("<span>One dollar:</span> <b>84.91</b>"), tree = treeOfHtml(body), el = tree.els.filter((e) => wordsOf(tree, e) === "84.91").at(-1), d = describePart(tree, el?.i ?? -1);
+    if (!d.ok) throw new Error(d.why);
+    host.now.state.site = { body };
+    await host.now.mini.call("browser.watch.create.v1", { url: "https://rates.example/page", part: d.ref });
+  });
+  it("offers nothing of the kind while the part is there", async () => {
+    await show(); await press("More for Rates");
+    expect(rows()[0]?.querySelector(".ho")?.textContent).toMatch(/^One dollar: /);
+    expect(menuRows()).toContain("Pause"); expect(menuRows()).not.toContain("Watch the whole page");
+  });
+  it("watches the whole page instead in one press, and Undo goes back to the part", async () => {
+    host.now.state.site = { body: rate("<p>We no longer show rates here, and never will again.</p>") };
+    await host.now.mini.call("browser.watch.check.v1", { id: watched.value[0]?.id ?? "" });
+    await show(); expect(watched.value[0]?.problem?.code).toBe("part_gone");
+    await whole();
+    expect(watched.value[0]?.part).toBeUndefined(); expect(watched.value[0]?.problem).toBeUndefined();
+    expect(rows()[0]?.querySelector(".ho")?.textContent).not.toContain("One dollar");
+    expect(toasts.at(-1)?.text).toBe("Watching all of “Rates”.");
+    await act(async () => { toasts.at(-1)?.action?.run(); }); await settle(20);
+    expect(watched.value[0]?.part?.name).toBe("One dollar"); expect(toasts.at(-1)?.text).toBe("Watching only “One dollar” again.");
+  });
+  it("stays as it is when that could not be saved, and says so", async () => {
+    host.now.state.site = { body: rate("<p>We no longer show rates here, and never will again.</p>") };
+    await host.now.mini.call("browser.watch.check.v1", { id: watched.value[0]?.id ?? "" });
+    await show(); host.now.state.fail.add("browser.watch.edit.v1"); await whole();
+    expect(watched.value[0]?.part?.name).toBe("One dollar"); expect(host.now.errors).toEqual(["Couldn’t change that. Try again."]);
   });
 });
 

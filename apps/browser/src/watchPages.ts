@@ -14,7 +14,7 @@ import { mini } from "./mini";
 import type { PageNow, PostsNow } from "./watch/core/ask";
 import { watchOffer } from "./watchOfferNow";
 import { everyWords } from "./watch/core/cadence";
-import { clockWords, whenSaid } from "./watch/core/list";
+import { clockWords, partName, whenSaid } from "./watch/core/list";
 import { hostName, cut, watchUrl } from "./watch/core/page";
 import type { Check, PricePoint, ProblemCode, ShopState } from "./watch/core/types";
 import { forgetLog, logOf, putLogBack, type LogCtx, type LogView } from "./watch/log/log";
@@ -224,6 +224,13 @@ export async function checkNow(w: ShownWatch): Promise<void> {
 export async function followWatch(w: ShownWatch): Promise<void> {
   try { await call("edit", { id: w.id, url: w.problem?.to }); await loadWatched(); quietToast("Watching the new page."); }
   catch { sorry("Couldn’t watch the new page. Try again."); }
+}
+/** The part that was watched is gone: the page itself is watched for the same words. Undo goes back to the part. */
+export async function watchWholePage(w: ShownWatch): Promise<void> {
+  const part = async (to: ShownWatch["part"] | null) => { await call("edit", { id: w.id, part: to }); await loadWatched(); };
+  try { await part(null); } catch { sorry("Couldn’t change that. Try again."); return; }
+  void call("check", { id: w.id }, 125_000).then(loadWatched, () => { /* it is due, so the schedule takes it */ });
+  quietToast(`Watching all of “${nameOf(w)}”.`, { label: "Undo", run: () => { void part(w.part).then(() => quietToast(`Watching only “${partName(w)}” again.`), () => sorry("Couldn’t change that back. Try again.")); } }, 8000);
 }
 /** Where the Browser's permissions are, and where an AI service is chosen. */
 export const openPermissions = (): void => { mini.ui.openView({ app: "core", view: "library", params: { appId: "dev.mini.browser" } }); };
