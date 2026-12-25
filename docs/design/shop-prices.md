@@ -82,6 +82,9 @@ What it never does:
 * **Compare two kinds of money**, or a price per month with a price. That is `other_money` or `no_price`, told after three checks like any trouble.
 * **Guess which price.** With several, the watch needs `shop: {size}` or `{pick}` from the reader's `choices`. Without it, `no_price`.
 
+A page with only a few words is most often one that its script has yet to fill, and is opened to find out. A shop's page that shows its price is
+taken as it is (`showsPrice` in `watch/core/health.ts`): a name, a price and a button can be all of it.
+
 The watch keeps `shop`: the size or number picked, `from` (what a drop is counted from), `seen` (the last price) and `stock`. The match event,
 the check and `lastMatch` carry `price: {n, u, per?, was?}`, so a sink needs no page text to say what happened.
 
