@@ -36,7 +36,7 @@ it("a change keeps what cannot be read beside what was changed, and the way back
   expect(kept(work)).toMatchObject({ what: "Big service", cost: { paid: 900 }, garage: "Ravi" });
   await run("vehicles.vehicle.v1", { id: car, name: "Swift VXI" });
   expect(kept(car)).toMatchObject({ name: "Swift VXI", plate: "TS 09 AB 1234" });
-  await run("vehicles.restore.v1", { id: String(c.undo.input.id) });
+  await run("vehicles.restore.v1", { id: String(c.undo?.input.id) });
   expect(kept(id)).toEqual(was);
   // One that is given a value takes it.
   await run("vehicles.fill.v1", { id, cost: 3100 });
