@@ -1,6 +1,6 @@
 // Writing a dish down: plain fields, with ingredients and steps typed or pasted as lines. "Paste a whole recipe" takes a text
 // apart into the same fields, so the person sees and corrects what was read before anything is saved.
-import { BusyButton, Button, Chip, ChipGroup, Dialog, Disclosure, ErrorNote, Field, NumberField, TextArea } from "@mini/kit";
+import { BusyButton, Button, Chip, ChipGroup, Dialog, Disclosure, ErrorNote, Field, NumberField, TextArea, useUnsaved } from "@mini/kit";
 import { Fragment } from "preact";
 import type { MutableRef } from "preact/hooks";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
@@ -64,6 +64,7 @@ export function DishForm({ id, paste, sent, tags, unsaved, onSaved, onBack }: {
 
   const dirty = d !== null && JSON.stringify(d) !== JSON.stringify(start) || text.trim() !== (sent?.text ?? "");
   useEffect(() => { unsaved.current = dirty; });
+  useUnsaved(dirty);
   useEffect(() => () => { unsaved.current = false; }, []);
   const leave = (): void => { if (dirty) setLeaving(true); else onBack(); };
   useEscape(leave);

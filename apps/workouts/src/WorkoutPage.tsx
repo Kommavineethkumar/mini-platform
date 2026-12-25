@@ -1,5 +1,5 @@
 // One workout that is done: what was in it, and correcting it.
-import { BusyButton, Button, ListRow, Skeleton, Waiting } from "@mini/kit";
+import { BusyButton, Button, ListRow, Skeleton, useUnsaved, Waiting } from "@mini/kit";
 import { useEffect, useMemo, useState } from "preact/hooks";
 import type { WorkoutOut } from "./answers";
 import { call, type Desk, isGone, lastMap, messageOf } from "./api";
@@ -55,6 +55,7 @@ export function EditWorkout({ desk, workout: w, onSaved, onBack }: { desk: Desk;
   const open = doneItems(form.items, (ex) => exercises.get(ex)?.kind), changed = form !== first;
   const leave = (): void => { if (changed) setLeaving(true); else onBack(); };
   useEscape(leave);
+  useUnsaved(changed);
 
   async function save(): Promise<void> {
     if (open.begun) { desk.fail(new Error(`${counted(open.begun, "set")} ${open.begun === 1 ? "has" : "have"} no reps or time yet. Fill ${open.begun === 1 ? "it" : "them"} in, or clear the weight.`)); return; }
