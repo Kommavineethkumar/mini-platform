@@ -6,7 +6,7 @@
 // drawn as plain text, and only pages the job opened itself can be pressed.
 import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Empty, Icon, IconButton, MenuItem, MenuSep, PageHead, Spinner, formatShortcut, useDelayed, useKeepFocus, useListMotion, type IconName } from "@mini/kit";
-import { answerText, frontJob, isWorking, type Job } from "../core/jobs";
+import { answerText, frontJob, isWorking, readTime, type Job } from "../core/jobs";
 import { savedWords } from "../core/readLater";
 import { answerPanel, askAgain, letModelRead, lookedAt, openAtAnswer, stopAsking, stopRepeating } from "../pageAnswer/ask";
 import { AS_VISITOR, proof } from "../pageAnswer/core/answer";
@@ -66,7 +66,7 @@ function Proof({ job, said }: { job: Job; said: NonNullable<Job["said"]> }) {
   </>;
 }
 
-const copyAnswer = (job: Job) => void copyAndToast(answerText(job), "Answer copied", "Couldn’t copy the answer");
+const copyAnswer = (job: Job) => void copyAndToast(answerText(job), readTime(job) === undefined ? "Answer copied" : "Answer copied with its page and time", "Couldn’t copy the answer");
 
 /** What can be done with an ended job: the one most people would do, then the rest, which the list keeps in the row's menu. */
 interface Act { label: string; icon?: IconName; run(): unknown }

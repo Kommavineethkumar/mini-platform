@@ -29,6 +29,7 @@
     "ordinary files full of orders": { "passed": true, "modelCalls": 5, "toolCalls": 5, "usd": 0.0349 },
     "find something without knowing the app": { "passed": true, "modelCalls": 3, "toolCalls": 2, "usd": 0.0229 },
     "a folder into a note": { "passed": true, "modelCalls": 5, "toolCalls": 4, "usd": 0.0395 },
+    "a folder into a table": { "passed": true, "modelCalls": 5, "toolCalls": 4, "usd": 0.0365 },
     "a big folder shared between helpers": { "passed": true, "modelCalls": 20, "toolCalls": 17, "usd": 0.3146 },
     "a folder larger than the memory": { "passed": true, "modelCalls": 27, "toolCalls": 24, "usd": 0.4909 },
     "add up twelve files": { "passed": true, "modelCalls": 18, "toolCalls": 17, "usd": 0.1846 },

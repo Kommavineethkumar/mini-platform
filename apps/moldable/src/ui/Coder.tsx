@@ -92,7 +92,7 @@ export function Coder(p: SurfaceProps) {
       {found && (
         <section class="sf-found" aria-label="Symbols found">
           {found.kind === "list" && found.rows.length ? <ViewHost spec={found} onInspect={(v) => { const f = v as Found; setQuery(""); show(f.path, f.line); }} />
-            : <p class="sf-muted">No matches. Symbols come from the files you have opened or scanned under Imports.</p>}
+            : <p class="sf-muted">No symbol matches. Symbols come from the files you have opened or scanned under Imports.</p>}
         </section>
       )}
       <div role="tabpanel" aria-label="Files" hidden={tab !== "files"} class="sf-panel">
