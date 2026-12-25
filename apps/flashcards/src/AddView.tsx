@@ -240,10 +240,14 @@ const Lines = ({ title, ask, rows }: { title: string; ask?: boolean; rows: reado
   </div>
 ));
 
-function PasteList({ d, set, cards, busy, ask, onAdd }: { ask?: Ask; d: Draft; set: SetDraft; cards: CardRow[]; busy: boolean; onAdd: (pairs: Pair[], left: string[]) => void }) {
+function PasteList({ d, set, cards: now, busy, ask, onAdd }: { ask?: Ask; d: Draft; set: SetDraft; cards: CardRow[]; busy: boolean; onAdd: (pairs: Pair[], left: string[]) => void }) {
   const [mark, setMark] = useState<Mark | "auto">("auto");
   const wanted = d.list.trim() !== "";
   const list: List = useMemo(() => parseList(d.list, mark === "auto" ? undefined : mark), [d.list, mark]);
+  // While a long list is being added it comes to the deck in parts, and those are not cards that were there before.
+  const held = useRef(now);
+  if (!busy) held.current = now;
+  const cards = held.current;
   const have = useMemo(() => new Set(cards.map(pairKey)), [cards]);
   /** Lines whose front the deck has, with another answer. Two meanings of one word are as good as a second try at one card, so the person says. */
   const twins = useMemo(() => new Map(list.rows.flatMap((r) => { const there = have.has(pairKey(r)) ? [] : sameFront(cards, r.front); return there[0] ? [[r, there[0].back] as const] : []; })), [cards, have, list]);
