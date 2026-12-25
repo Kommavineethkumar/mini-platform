@@ -146,9 +146,9 @@ export function lookupsFor(action: ActionInfo, offered: readonly ActionInfo[], m
 export function nameForId(input: unknown, schema: unknown): string {
   const props = isRecord(schema) && isRecord(schema.properties) ? schema.properties : {};
   for (const [k, v] of Object.entries(isRecord(input) ? input : {})) {
-    // An id that an app gives has a number in it. Some take the name in the same field, and say so.
-    if (!/^(?:id|\w+Id)$/.test(k) || typeof v !== "string" || !v || /\d/.test(v) || /\bname\b/i.test(text(isRecord(props[k]) ? props[k].description : undefined) ?? "")) continue;
-    return ` ${k} takes an id and ${shown(v)} reads like a name, so this does not mean that it is gone.`;
+    // An id that an app gives has a number or a prefix (`n_shop`) in it. Some take the name in the same field, and say so.
+    if (!/^(?:id|\w+Id)$/.test(k) || typeof v !== "string" || !v || /[\d_]/.test(v) || /\bname\b/i.test(text(isRecord(props[k]) ? props[k].description : undefined) ?? "")) continue;
+    return ` ${k} takes an id and ${shown(v)} reads like a name, so this does not mean that it is gone:`;
   }
   return "";
 }
@@ -162,12 +162,12 @@ function next({ action, input, failure, offered, retried }: FailedCall): string 
   switch (failure.kind) {
     case "input": {
       const named = nameForId(input, action.input), names = named ? lookupsFor(action, offered).map((a) => sanitizeToolName(a.id)) : [];
-      return names.length ? `${named} Get the id with ${names.join(" or ")}.${inputHint(input, action.input)}` : inputHint(input, action.input);
+      return names.length ? `${named} look it up with ${names.join(" or ")}.${inputHint(input, action.input)}` : inputHint(input, action.input);
     }
     case "missing": {
       const names = lookupsFor(action, offered).map((a) => sanitizeToolName(a.id));
       const named = nameForId(input, action.input);
-      if (named && names.length) return `${named} Get the id with ${names.join(" or ")}. If nothing there fits, say so.`;
+      if (named && names.length) return `${named} look it up with ${names.join(" or ")}. If nothing there fits, say so.`;
       return names.length ? ` Do not guess another id or name: look it up with ${names.join(" or ")}. If it is not there, say so.` : " Do not guess another id or name. Use one that an earlier result gave you, or say that it was not found.";
     }
     case "state": return " The same call will fail the same way: read how things stand now, then decide whether something else is needed.";
