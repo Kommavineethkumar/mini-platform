@@ -20,7 +20,7 @@ import { Tidy, tidyStart, type TidyPlace } from "./Tidy";
 import { nameList, tidyGroups, type TidyRow } from "./tidyCore";
 import { SAVED_KEY } from "./saved";
 import { LAST_IMPORT_KEY, readLastImport } from "./importUndo";
-import { focusFell, useFocusBack } from "./focus";
+import { afterPress, focusFell, useFocusBack } from "./focus";
 import { heldDelete } from "./heldDelete";
 import { NewPassword } from "./NewPassword";
 import { NoteFields } from "./NoteFields";
@@ -1070,7 +1070,7 @@ export function App() {
               {siteError && <p id="vault-site-error" class="error" role="alert">Give the site as a web address, such as example.com.</p>}
               <label class="field">Username<input autoComplete="username" autoCapitalize="none" autoCorrect="off" spellcheck={false} value={form.username} onInput={e => setForm(current => ({ ...current, username: e.currentTarget.value }))} /></label>
               <NewPassword value={form.password} describedBy={easy ? "vault-easy" : undefined} hideSignal={hideSignal} fleeting={inMainArea()} onCopy={copyAndReport}
-                onLeave={() => setPasswordTyped(!!currentForm.current.password)} onInput={password => setForm(current => ({ ...current, password }))}
+                onLeave={() => afterPress(() => setPasswordTyped(!!currentForm.current.password))} onInput={password => setForm(current => ({ ...current, password }))}
                 suggest={<UseGeneratedButton store={generatedStore} onUse={password => setForm(current => ({ ...current, password }))} />} />
               <p id="vault-easy" class="easy-note" role="status">{easy && `Easy to guess: ${easy}. Suggest password makes a strong one.`}</p>
               <Disclosure id="vault-more-details" title="More details" sub="Name, 2FA setup key, notes" open={detailsOpen} onToggle={setDetailsOpen}>
