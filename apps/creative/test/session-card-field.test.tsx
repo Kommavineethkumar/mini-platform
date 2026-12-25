@@ -325,6 +325,8 @@ it("keeps the field in sight while more of a pasted list waits in it", async () 
     await act(async () => { room.arrive(25); await new Promise((r) => setTimeout(r, 30)); });
     expect(lane("Ideas").querySelectorAll("[data-card]").length).toBe(26);
     expect(seen.mock.contexts.some((c) => (c as HTMLElement).matches("form.lane-add"))).toBe(true);
+    // With room under it for the message about them.
+    expect(root.querySelectorAll("form.lane-add[data-waits]").length).toBe(1);
     // Not the first card that was added, as after a single one: that would take the field away again.
     expect(seen.mock.contexts.some((c) => (c as HTMLElement).matches("[data-card]"))).toBe(false);
     // Once the keyboard is elsewhere the page is the person's own to scroll.
