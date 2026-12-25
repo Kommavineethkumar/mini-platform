@@ -16,6 +16,8 @@ export interface Past { days: readonly string[]; putOff?: string }
 /** `parts`: one on each line. */
 export type SharedFields = ChoreFields & { parts?: string };
 export interface Shared {
+  /** Whose list it is: a workspace or a project. */
+  listKey: string;
   /** The workspace's or project's name. */
   place: string;
   me: Person;
@@ -109,7 +111,7 @@ export function useShared(team: CollabScope | undefined, today: string): Shared 
   if (!team?.self) return undefined;
   const me = { id: team.self.id, name: myName(team.self.name) };
   return {
-    place: placeName(team), me, list, entries, gone,
+    listKey: team.key, place: placeName(team), me, list, entries, gone,
     mayWrite: !!room && !rs.readOnly && rs.status !== "access-removed" && rs.status !== "closed",
     live: rs.status === "live", offline: rs.status === "offline", unreachable: unopened,
     ...(away ? { away } : {}), takesTurns: !!list?.some((c) => c.line.some((p) => p.id === me.id)),
@@ -129,7 +131,7 @@ export interface ChangesOn {
   today: string;
 }
 export type ChoresRoom = Pick<CollabRoom<SharedValue, never>, "batch" | "get" | "entries">;
-export type SharedChanges = Omit<Shared, "place" | "me" | "list" | "entries" | "gone" | "mayWrite" | "live" | "offline" | "unreachable" | "away" | "takesTurns">;
+export type SharedChanges = Omit<Shared, "listKey" | "place" | "me" | "list" | "entries" | "gone" | "mayWrite" | "live" | "offline" | "unreachable" | "away" | "takesTurns">;
 
 /** Every change to the shared chores. Each goes to the room first, and answers with the way back. */
 export function sharedChanges({ quiet, room, me, list, entries, gone, today }: ChangesOn): SharedChanges {

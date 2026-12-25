@@ -1,6 +1,6 @@
 // Adding someone, and changing what is kept about them. Only the name is needed; what few people fill in waits under "More details".
 import { Button, Chip, ChipGroup, DateField, Disclosure, Field, IconButton, NumberField, Select, TextArea, useKeepFocus, useListMotion, textPx } from "@mini/kit";
-import { TypedBack, useKeptForm } from "@mini/kit/src/keptForm";
+import { useKeptForm } from "@mini/kit/src/keptForm";
 import { mini } from "@mini/sdk";
 import { useRef, useState } from "preact/hooks";
 import { CIRCLE_MAX, dateOfParts, fold, leapText, STARTER_CIRCLES, type OtherDate } from "./core";
@@ -87,9 +87,8 @@ export function PersonForm({ person, start = "", toBirthday, known, names, today
   const change = (key: number, v: Partial<EditDate>) => setDates((all) => all.map((d) => (d.key === key ? { ...d, ...v } : d)));
   const taken = !!name.trim() && names.some((n) => fold(n) === fold(name.trim()) && n !== person?.name);
   return (
-    <FormDialog title={person ? "Edit person" : "Add person"} width={440} save={person ? "Save changes" : "Add person"} first={toBirthday ? '[aria-label="Birthday: day"]' : undefined} typed={[name, circles, fresh ?? "", birthday, every, last, how, filled.map(({ key: _key, ...d }) => d), phone, email, address]} onSave={async () => save()} onClose={onClose}>
+    <FormDialog kept={kept} title={person ? "Edit person" : "Add person"} width={440} save={person ? "Save changes" : "Add person"} first={toBirthday ? '[aria-label="Birthday: day"]' : undefined} typed={[name, circles, fresh ?? "", birthday, every, last, how, filled.map(({ key: _key, ...d }) => d), phone, email, address]} onSave={async () => save()} onClose={onClose}>
       {(wrong) => <>
-      <TypedBack kept={kept} />
       <Field label="Name" {...wrong} invalid={wrong.invalid && !name.trim()} value={name} onInput={setName} autoFocus={!toBirthday} hint={taken ? "Someone with this name is here already. A surname helps to tell them apart." : undefined} />
       <CirclePicker value={circles} known={known} fresh={fresh} onFresh={setFresh} onChange={setCircles} />
       <DateParts legend="Birthday" value={birthday} onInput={setBirthday} />
