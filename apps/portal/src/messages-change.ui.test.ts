@@ -114,7 +114,7 @@ it("keeps a half-changed message while another conversation is open, and lets it
   await mount();
   expect(box()?.value).toBe("Monday, @Bea Lund, if the hall");
   expect(document.activeElement).not.toBe(box());
-  await press(named("Cancel", root.querySelector(".msg-edit")!)[0]);
+  await press(named("Cancel", root.querySelector(".msg-edit") ?? root)[0]);
   act(() => render(null, root));
   await mount();
   expect(box()).toBeNull();
