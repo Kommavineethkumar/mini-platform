@@ -6,6 +6,7 @@ pub const ARTICLES: &str = "dev.mini.articles";
 pub const BELONGINGS: &str = "dev.mini.belongings";
 pub const BROWSER: &str = "dev.mini.browser";
 pub const CANVAS: &str = "dev.mini.canvas";
+pub const CREATIVE: &str = "dev.mini.creative";
 pub const DASHBOARD: &str = "dev.mini.dashboard";
 pub const MOLDABLE: &str = "dev.mini.moldable";
 pub const NOTES: &str = "dev.mini.notes";

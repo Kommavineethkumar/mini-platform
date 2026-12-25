@@ -249,6 +249,7 @@ export function createUiPlatform(o: UiPlatformOptions): AgentPlatform {
         (keys) => mini.cap("storage.kv", "getMany", { keys, ...(workspace === undefined ? {} : { expectedWorkspace: workspace }) }),
         (key) => mini.kv.get(key, workspace),
       ),
+      list: (prefix) => mini.kv.list(prefix, workspace),
       set: (k, v) => mini.kv.set(k, v, workspace),
       delete: (k) => mini.kv.delete(k, workspace),
     },
