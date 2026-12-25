@@ -42,7 +42,8 @@ function ListLook({ list }: { list: readonly SeedItem[] }) {
   const shown = all ? list : list.slice(0, SEED_LINES);
   return (
     <>
-      <ul class="bd-seed-list">
+      {/* biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling block must take focus so the keyboard can scroll it. */}
+      <ul class="bd-seed-list" tabIndex={all ? 0 : undefined}>
         {shown.map((i, at) => (
           <li key={at} class={i.done ? "done" : undefined}>
             <span class={i.done === undefined ? "bd-seed-dot" : "bd-seed-tick"} aria-hidden="true">{i.done && <Icon name="check" size={10} />}</span>
@@ -60,7 +61,8 @@ function TextBeside({ text, word }: { text: string; word: string }) {
   const [open, setOpen] = useState(false);
   return (
     <>
-      {open && <p class="bd-seed-text all">{text}</p>}
+      {/* biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling block must take focus so the keyboard can scroll it. */}
+      {open && <p class="bd-seed-text all" tabIndex={0}>{text}</p>}
       <button type="button" class={linkButtonClass("muted", "inline", "hover", "bd-seed-more")} aria-expanded={open} onClick={() => setOpen(!open)}>{open ? "Hide the text" : word}</button>
     </>
   );
@@ -72,7 +74,8 @@ function TextLook({ text }: { text: string }) {
   const long = text.length > 280 || text.split("\n").length > 4;
   return (
     <>
-      <p class={all ? "bd-seed-text all" : "bd-seed-text"}>{all ? text : text.replace(/\n{2,}/g, "\n")}</p>
+      {/* biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling block must take focus so the keyboard can scroll it. */}
+      <p class={all ? "bd-seed-text all" : "bd-seed-text"} tabIndex={all ? 0 : undefined}>{all ? text : text.replace(/\n{2,}/g, "\n")}</p>
       {long && <button type="button" class={linkButtonClass("muted", "inline", "hover", "bd-seed-more")} aria-expanded={all} onClick={() => setAll(!all)}>{all ? "Show less" : "Show all of it"}</button>}
     </>
   );

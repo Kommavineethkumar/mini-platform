@@ -141,18 +141,18 @@ export function SnippetPicker(props: {
   const tools = (s: Snippet | TeamSnippet, tab: 0 | -1) => {
     if (isTeams(s)) {
       if (s.mine) return team?.canShare && <>
-        <LinkButton tabIndex={tab} onClick={(e) => act(e, () => team.onChange(s))}>Change</LinkButton>
-        <LinkButton tone="danger" tabIndex={tab} onClick={(e) => act(e, () => team.onStop(s))}>Stop sharing</LinkButton>
+        <LinkButton label={`Change ${s.name}`} tabIndex={tab} onClick={(e) => act(e, () => team.onChange(s))}>Change</LinkButton>
+        <LinkButton tone="danger" label={`Stop sharing ${s.name}`} tabIndex={tab} onClick={(e) => act(e, () => team.onStop(s))}>Stop sharing</LinkButton>
       </>;
       // Through the form, so the whole text is read before it is one of the person's own.
       return !props.snippets.some((x) => x.name === s.name && x.text === s.text)
-        && <LinkButton tabIndex={tab} onClick={(e) => { e.stopPropagation(); setAdding({ id: "", name: s.name, text: s.text, run: false }); }}>Save a copy</LinkButton>;
+        && <LinkButton label={`Save a copy of ${s.name}`} tabIndex={tab} onClick={(e) => { e.stopPropagation(); setAdding({ id: "", name: s.name, text: s.text, run: false }); }}>Save a copy</LinkButton>;
     }
     const name = plainName(s.name), text = plainText(s.text).trim(), already = shared.some((x) => x.mine && x.name === name && x.text === text);
     return <>
-      <LinkButton tabIndex={tab} onClick={(e) => { e.stopPropagation(); if (list.current.current.includes(s)) setAdding(s); }}>Edit</LinkButton>
-      {team?.canShare && !already && <LinkButton tabIndex={tab} onClick={(e) => act(e, () => team.onShare(s))}>Share…</LinkButton>}
-      <LinkButton tone="danger" tabIndex={tab} onClick={(e) => act(e, () => remove(s))}>Delete</LinkButton>
+      <LinkButton label={`Edit ${s.name}`} tabIndex={tab} onClick={(e) => { e.stopPropagation(); if (list.current.current.includes(s)) setAdding(s); }}>Edit</LinkButton>
+      {team?.canShare && !already && <LinkButton label={`Share ${s.name}…`} tabIndex={tab} onClick={(e) => act(e, () => team.onShare(s))}>Share…</LinkButton>}
+      <LinkButton tone="danger" label={`Delete ${s.name}`} tabIndex={tab} onClick={(e) => act(e, () => remove(s))}>Delete</LinkButton>
     </>;
   };
   const row = (s: Snippet | TeamSnippet, n: number) => (

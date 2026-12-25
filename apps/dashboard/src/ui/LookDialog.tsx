@@ -52,7 +52,8 @@ function Look({ store, inst }: { store: Store; inst: Instance }) {
         <span class="c-spacer" />
         {app?.name && <Button icon="popout" onClick={() => store.open({ app: app.id })}>{`Open ${app.name}`}</Button>}
       </>}>
-      <div class="lc wg-themed" data-kind={kind ?? "builtin"} data-testid="lookcloser">
+      {/* biome-ignore lint/a11y/noNoninteractiveTabindex: what it shows can be longer than the dialog, and the arrow keys scroll it from here. */}
+      <div class="lc wg-themed" role="group" aria-label={title} tabIndex={0} data-kind={kind ?? "builtin"} data-testid="lookcloser">
         {builtin ? <BuiltinView inst={inst} state={st} id={builtin} />
           : r.level === "full" ? <Whole data={withoutOwnFooter(normalizeWidgetData(r.data), app?.id, app?.name)} act={r.interactive ? act : null} />
           : data && <AudienceView data={data} privacy={privacy} act={act} />}

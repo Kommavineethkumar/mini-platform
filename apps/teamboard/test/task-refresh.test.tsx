@@ -933,6 +933,8 @@ it("shows only this Board's exact scoped task events in its activity stream", as
     emit("Release task", {});
   });
   expect([...root.querySelectorAll(".collab-disclosure li")].map(row => row.textContent)).toEqual(["Release task: updated"]);
+  // The list has a height of its own: it takes the keyboard so that it can be scrolled.
+  expect(root.querySelector<HTMLElement>('.collab-disclosure ul[aria-label="Recent activity"]')?.tabIndex).toBe(0);
 });
 
 describe("board mentions", () => {

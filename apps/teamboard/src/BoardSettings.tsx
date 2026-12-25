@@ -454,7 +454,7 @@ function FieldEditor({ def, isNew, others, onCancel, onDone }: { def: FieldDef; 
       <div>
         <label class="lbl" for="fe-name">Name</label>
         <input id="fe-name" class="inp" value={d.name} maxLength={40} ref={focusOnMount} placeholder="e.g. Priority" aria-invalid={!!nameError} aria-describedby={nameError ? "fe-name-bad" : undefined} {...textEvents(name => set({ name }))} />
-        {nameError && <div id="fe-name-bad" class="hint err">{nameError}</div>}
+        {nameError && <div id="fe-name-bad" class="hint err" role="alert">{nameError}</div>}
       </div>
       <div>
         <div class="lbl" id="fe-type-l">Type</div>

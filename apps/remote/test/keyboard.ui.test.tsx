@@ -183,3 +183,37 @@ it("lets the arrows move the caret in an answer typed in the strip", async () =>
   expect(arrow("ArrowLeft").defaultPrevented).toBe(false);
   expect(document.activeElement).toBe(field);
 });
+
+it("goes on to Cancel, not to nothing, when Enter in a field of the strip brings the question", async () => {
+  vi.spyOn(document, "hasFocus").mockReturnValue(true);
+  const snap = m.state.snap as ReturnType<typeof snapshot>;
+  m.state.snap = { ...snap, apps: snap.apps.map((a) => (a.id === "dev.mini.notes" ? { ...a, topbarActions: [], actions: [
+    { id: "notes.send.v1", title: "Send a note", sideEffect: "external", handler: "worker", input: { type: "object", properties: { to: { type: "string" } }, required: ["to"] } }] } : a)) };
+  await open("dock");
+  await press(needsMore());
+  const field = must(".tb.sub form input") as HTMLInputElement;
+  act(() => field.focus());
+  await act(async () => { field.value = "Sam"; field.dispatchEvent(new Event("input", { bubbles: true })); });
+  await act(async () => { must(".tb.sub form").dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
+  expect(document.querySelector(".sheet-confirm")).not.toBeNull();
+  expect(document.activeElement).toBe(button("Cancel", must(".tb.sub")));
+  expect(m.state.acts.some((a) => a.op === "invoke_action")).toBe(false);
+  await pressEscape();
+  expect(document.querySelector(".tb.sub")).toBeNull();
+  vi.restoreAllMocks();
+});
+
+it("says that an action went well, which the bar shows only as a tick, and nothing of the sort when it waits for approval", async () => {
+  await open("pane");
+  const said = () => must(".remote > p[role=status]").textContent;
+  expect(said()).toBe("");
+  await press(button("Sync notes"));
+  expect(said()).toBe("Done.");
+  const real = m.mini.request;
+  m.mini.request = async (method, path, body) => (path === "/api/v1/remote/act" ? { ok: true, status: "pending", output: {} } : real(method, path, body));
+  try {
+    await press(button("Sync notes"));
+    expect(must(".remote > .notice").textContent).toContain("Waiting for approval");
+    expect(said()).toBe("");
+  } finally { m.mini.request = real; }
+});

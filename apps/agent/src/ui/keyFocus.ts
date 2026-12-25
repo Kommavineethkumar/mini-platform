@@ -94,6 +94,28 @@ export function useKeepFocusRef<T extends HTMLElement>(next: (left: LeftRow) => 
   }, []);
 }
 
+/**
+ * A box with a height of its own takes a Tab stop while it holds more than it shows, so the arrow keys can scroll it (WebKit
+ * gives a scroller none by itself). What fits takes none. `named`: its role and name, when the element has none of its own.
+ * `again`: what brings the box, or changes what is in it.
+ */
+export function useScrollStop(ref: RefObject<HTMLElement>, named: { role?: string; label?: string }, again: unknown): void {
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const names = [["tabindex", "0"], ["role", named.role], ["aria-label", named.label]] as const;
+    const measure = () => {
+      const more = el.scrollHeight > el.clientHeight + 1;
+      for (const [name, value] of names) if (value) { if (more) el.setAttribute(name, value); else el.removeAttribute(name); }
+    };
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [again, named.role, named.label]);
+}
+
 /** The first control in `boxes` (in that order) that can take the keyboard now, else the first that will once it is on again. */
 export function firstControl(boxes: Iterable<ParentNode | null | undefined>): HTMLElement | undefined {
   const all = [...boxes].flatMap((b) => (b ? [...b.querySelectorAll<HTMLElement>(CONTROLS)] : [])).filter((x) => x.tabIndex >= 0 && !(x as HTMLInputElement).hidden);

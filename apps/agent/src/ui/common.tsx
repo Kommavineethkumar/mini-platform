@@ -10,6 +10,7 @@ import type { ContextAttachment, Conversation, Run, Step, TodoItem, TodoStatus }
 import { newlyDone, useActedSettle } from "./motion";
 import type { Controller, UiState } from "./controller";
 import { tookWords } from "./agents/family";
+import { useScrollStop } from "./keyFocus";
 import type { PlanActual, PlanRow } from "./planActualModel";
 import { spoken } from "./timeSplitModel";
 
@@ -315,6 +316,8 @@ export function TodoList({ items, expanded, folded, plan, help }: { items: TodoI
   for (const k of newlyDone(before.current, now)) ticked.current.add(k);
   for (const k of ticked.current) if (now.get(k) !== "done") ticked.current.delete(k);
   useLayoutEffect(() => { before.current = now; });
+  const list = useRef<HTMLUListElement>(null);
+  useScrollStop(list, { label: "Checklist" }, open ? items : undefined);
   if (!items.length) return null;
   const p = todoProgress(items);
   return (
@@ -328,7 +331,7 @@ export function TodoList({ items, expanded, folded, plan, help }: { items: TodoI
         <Icon name={open ? "down" : "up"} size={12} />
       </button>
       {open && (
-        <ul>
+        <ul ref={list}>
           {items.map((i, n) => (
             <li key={i.id ?? n} class={i.status} data-status={i.status} data-ticked={ticked.current.has(i.id ?? `${n}:${i.text}`) ? "" : undefined}>
               <span class="box" aria-hidden="true">{i.status === "done" ? <Icon name="check" size={10} /> : i.status === "in_progress" ? <span class="dot" /> : i.status === "blocked" ? <Icon name="warn" size={10} /> : null}</span>

@@ -108,7 +108,9 @@ export function UpdateCard({ c, conv, u, locked }: { c: Controller; conv: Conver
         {u.ready && (
           <div class="look-ready">
             <div class="look-ready-head"><span>{u.ready.title}<span class="muted"> · not sent</span></span><Button size="sm" icon="copy" onClick={() => void copyText(u.ready?.text ?? "").then((ok) => toast(c, ok ? "Copied" : "It could not be copied"))}>Copy</Button></div>
-            <div class="look-ready-text">{u.ready.text}</div>
+            {/* biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling block must take focus so the keyboard can scroll it. */}
+            {/* biome-ignore lint/a11y/useSemanticElements: a named box to scroll, not a section of the page */}
+            <div class="look-ready-text" role="group" aria-label={u.ready.title} tabIndex={0}>{u.ready.text}</div>
           </div>
         )}
         <div class="look-foot">

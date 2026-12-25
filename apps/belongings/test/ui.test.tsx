@@ -511,7 +511,11 @@ describe("what moves", () => {
     expect(text()).toContain("Your things could not be opened");
     expect(text()).toContain("Mini was busy.");
     shell.call = real;
+    const lay = vi.spyOn(HTMLElement.prototype, "getClientRects").mockReturnValue([{}] as unknown as DOMRectList);
     await press("Try again");
+    // The button went with the message: the keyboard goes on in what came in its place.
+    expect(document.activeElement === document.body ? "nothing" : document.activeElement?.closest("main")?.tagName).toBe("MAIN");
+    lay.mockRestore();
     expect(text()).not.toContain("could not be opened");
     expect(text()).toContain("Drill");
   });

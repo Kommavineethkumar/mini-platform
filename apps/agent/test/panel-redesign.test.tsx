@@ -140,6 +140,21 @@ describe("the panel's transcript, as words", () => {
 });
 
 describe("the panel's transcript, drawn", () => {
+  it("a long message of the person's can be scrolled with the keyboard; a short one is no Tab stop", async () => {
+    const all = vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockReturnValue(120);
+    const seen = vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(120);
+    try {
+      const { c } = await setup();
+      await seed(c, chat(), [run("r1")]);
+      await show(c);
+      expect(one(".pn-prompt").hasAttribute("tabindex")).toBe(false);
+      all.mockReturnValue(900);
+      await seed(c, chat({ id: "conv_2", items: [user("m2", "Read this\n".repeat(60)), runItem("i2", "r2")], lastRunId: "r2" }), [run("r2")]);
+      const words = one(".pn-prompt");
+      expect([words.tabIndex, words.getAttribute("aria-label")]).toEqual([0, "Your message"]);
+    } finally { all.mockRestore(); seen.mockRestore(); }
+  });
+
   it("a finished run: its steps fold under one summary line that opens to the steps", async () => {
     const { c } = await setup();
     await seed(c, chat(), [run("r1", { steps: seven })]);

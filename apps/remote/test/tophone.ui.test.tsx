@@ -189,6 +189,7 @@ describe("on the computer, with no phone paired", () => {
     expect(modal?.querySelector(".devices")).toBeNull();
     w.pairing = paired();
     await w.publish();
+    expect(modal?.querySelector(".modal > [role=status]")?.textContent).toContain("Mobile Safari is connected.");
     expect(modal?.querySelector(".pair-joined")?.textContent).toContain("Mobile Safari is connected. “Ferry times” is on its way to it.");
     w.held = markSeen(w.held, sendOf(w).id, "iPhone", Date.now());
     await w.publish();

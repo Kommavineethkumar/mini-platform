@@ -86,6 +86,24 @@ describe("Draw together", () => {
     expect(root.querySelector(".card-ink")?.getAttribute("aria-label")).toMatch(/Ann Lee is drawing on a card/);
   });
 
+  it("closes with Escape, and asks first when a sketch would be lost", () => {
+    const { room } = fakeRoom([]);
+    show(true, room, []);
+    const pad = () => document.querySelector(".ink-dialog:not([inert])");
+    const escape = () => act(() => { (document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
+    act(() => root.querySelector<HTMLButtonElement>(".ink-sketch-btn")?.click());
+    expect(pad()).not.toBeNull();
+    escape();
+    expect(pad()).toBeNull();
+    act(() => root.querySelector<HTMLButtonElement>(".ink-sketch-btn")?.click());
+    const caption = pad()?.querySelector<HTMLInputElement>(".ink-caption");
+    if (!caption) throw new Error("no caption");
+    act(() => { caption.value = "A rocket"; caption.dispatchEvent(new Event("input", { bubbles: true })); });
+    escape();
+    expect(pad()).not.toBeNull();
+    expect(document.body.textContent).toContain("Leave without saving?");
+  });
+
   it("shows a faint card in the lane while someone sketches a new one", () => {
     const { room, setPeers } = fakeRoom([], []);
     show(true, room, []);

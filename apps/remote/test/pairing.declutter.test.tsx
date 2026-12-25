@@ -138,3 +138,37 @@ describe("separate same-network setup from connection status", () => {
     } else expect(badge?.querySelector('[role="status"]')?.textContent).toContain("Relay");
   });
 });
+
+describe("what a press here did, for a person who does not see the dialog", () => {
+  const phone: PairingStatus["devices"][number] = { id: "sample", name: "Test phone", via: "direct", pairedAt: 1, lastSeenAt: 2 };
+  const said = (root: HTMLElement) => root.querySelector(".modal > [role=status]")?.textContent;
+
+  it("says the new code, a phone that was revoked, and that sharing stopped, in a line that was there before", async () => {
+    const { root, pairing } = mount({ active: true, mode: "direct", pairCode: "K7QX-29MF", directPairingUrl: "https://desktop.example.test/pairing", devices: [phone] });
+    expect(said(root)).toBe("");
+    pairing.rotate.mockResolvedValueOnce(status({ active: true, pairCode: "ABCD-EFGH" }));
+    await act(() => { button(root, "Get a new code").click(); });
+    await settle();
+    expect(said(root)).toBe("The new code is ABCD-EFGH.");
+    await act(() => { button(root, "Disconnect").click(); });
+    await settle();
+    expect(said(root)).toBe("Test phone is no longer connected.");
+    await act(() => { button(root, "Stop sharing").click(); });
+    await settle();
+    expect(said(root)).toBe("Sharing has stopped.");
+  });
+
+  it("ties a refused address to its field until it is changed", async () => {
+    const { root, pairing } = mount();
+    const input = field<HTMLInputElement>(root, "Custom relay URL");
+    const type = (v: string) => act(() => { input.value = v; input.dispatchEvent(new Event("input", { bubbles: true })); });
+    await type("http://mini.example.com/path");
+    await act(() => { button(root, "Connect through this address").click(); });
+    expect(pairing.start).not.toHaveBeenCalled();
+    expect(input.getAttribute("aria-invalid")).toBe("true");
+    expect(document.getElementById(input.getAttribute("aria-describedby") ?? "")?.textContent).toContain("without a path");
+    await type("https://mini.example.com");
+    expect(input.hasAttribute("aria-invalid")).toBe(false);
+    expect(root.querySelector("#pair-error")).toBeNull();
+  });
+});

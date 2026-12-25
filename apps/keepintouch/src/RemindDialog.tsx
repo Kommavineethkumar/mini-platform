@@ -49,11 +49,11 @@ export function RemindDialog({ was, onSave, onClose }: { was: Reminder; onSave: 
         <div>
           <SettingRow first title="Morning reminder" sub="Says when there is a birthday, another date or a promise for today or tomorrow, without the name. Only while Mini is open." control={<Toggle on={on} onChange={setOn} label="Morning reminder" />} />
           {on && <>
-            <SettingRow title="Time" control={<TimeField ariaLabel="Time" value={at} onInput={setAt} width={textPx(130)} />} />
+            <SettingRow title="Time" control={<TimeField ariaLabel="Time" invalid={!!error && !isClock(at)} describedBy="remind-says" value={at} onInput={setAt} width={textPx(130)} />} />
             <SettingRow title="Also tell me on Mondays who I have not talked to in a while" sub="Says how many people are under Say hello." control={<Toggle on={hello} onChange={setHello} label="Also tell me on Mondays who I have not talked to in a while" />} />
           </>}
         </div>
-        <ErrorNote error={error} />
+        <ErrorNote id="remind-says" error={error} />
       </form>
     </Dialog>
   );
