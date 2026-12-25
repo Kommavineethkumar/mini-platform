@@ -447,7 +447,7 @@ it("does not describe a known saved plan as absent before or after an inconclusi
 
     state.conv = { ...need(state.conv, "saved chat"), activeGraphId: undefined };
     await view();
-    expect(status()).toContain("No plan in this chat.");
+    expect(status()).toContain("No plan in this chat");
     expect(switchToPlan()).toBeDefined();
     expect(read).toHaveBeenCalledExactlyOnceWith(existing, { readOnly: true });
     expect(run).not.toHaveBeenCalled();

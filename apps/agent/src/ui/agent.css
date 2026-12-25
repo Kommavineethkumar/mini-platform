@@ -9,6 +9,9 @@ body { background: var(--ground); overflow: hidden; }
 
 .ag-shell { flex: 1; min-height: 0; display: flex; position: relative; }
 .ag-list { width: 232px; flex: none; border-right: 1px solid var(--hair); display: flex; flex-direction: column; background: var(--side); }
+/* The list is a set width, so with larger text "New bot" gives its words up first: New chat at the end was cut off. */
+.ag-list-top { container-type: inline-size; flex: none; display: flex; align-items: center; padding: var(--sp-25) var(--sp-2) var(--sp-15) var(--sp-35); font-size: var(--fs-body); }
+@container (max-width: 15em) { .ag-list-word { display: none; } } /* style-ok: the width all of them take, in their own text size */
 .ag-list .row { margin: 0 var(--sp-15); border: 0; background: transparent; width: calc(100% - 12px); text-align: left; }
 /* The kit's row hover loses to the transparent rule above; under a look the hover wash is put back so hover differs from rest. It sits before the selected rule, so a selected row keeps its own fill. */
 @media not ((forced-colors: active) or (prefers-contrast: more)) {
