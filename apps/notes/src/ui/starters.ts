@@ -1,14 +1,15 @@
 // What a new note can start from: the text, today's date in it, and where the caret goes. The first three are offered as cards
 // while there are no notes at all (FirstNote.tsx); every one of them stays in "Start from a template…" (EditorMenus.tsx).
 // Pure: no UI, no SDK.
+import { homeWeek } from "@mini/types/region";
 
 /** A note to begin with, and where in it the person starts writing. Never a selection: selected words bring up Mini's menu for them. */
 export interface StartNote { text: string; caret: number }
 export interface Starter { id: string; label: string; icon: string; /** Said under the label on a card. */ about: string; make(now: Date, locale?: string): StartNote }
 
 const day = (d: Date, locale?: string) => d.toLocaleDateString(locale, { weekday: "long", day: "numeric", month: "long" });
-/** The Monday of `now`'s week, at noon so a clock change never moves it. */
-const monday = (now: Date) => new Date(now.getFullYear(), now.getMonth(), now.getDate() - ((now.getDay() + 6) % 7), 12);
+/** The first day of `now`'s week, as the person's weeks begin, at noon so a clock change never moves it. */
+const weekOf = (now: Date, locale?: string) => new Date(now.getFullYear(), now.getMonth(), now.getDate() - ((now.getDay() + 7 - homeWeek(locale).first) % 7), 12);
 
 /** `|` marks the caret, and goes; without one it is at the end. */
 function withCaret(marked: string): StartNote {
@@ -24,7 +25,7 @@ export const FIRST_STARTERS: readonly Starter[] = [
   },
   {
     id: "week", label: "Things to do this week", icon: "check", about: "What must happen, and what can wait",
-    make: (now, locale) => withCaret(`# Week of ${monday(now).toLocaleDateString(locale, { day: "numeric", month: "long" })}\n\n## Must happen\n- [ ] |\n- [ ] \n- [ ] \n\n## If there is time\n- [ ] \n\n## Waiting for someone\n- [ ] `),
+    make: (now, locale) => withCaret(`# Week of ${weekOf(now, locale).toLocaleDateString(locale, { day: "numeric", month: "long" })}\n\n## Must happen\n- [ ] |\n- [ ] \n- [ ] \n\n## If there is time\n- [ ] \n\n## Waiting for someone\n- [ ] `),
   },
   {
     id: "project", label: "A page about a project", icon: "folder", about: "The aim, next steps and links in one place",

@@ -12,7 +12,7 @@ import { NAME_MAX, WHAT_MAX } from "./invoice";
 import { inField, readAmount, readQuantity, readRate, type Said, toDecimal } from "./money";
 import { api, messageOf, w } from "./shared";
 import { sumsOf } from "./sums";
-import type { Changed, ClientOut, SetupOut } from "./worker";
+import type { Added, ClientOut, SetupOut } from "./worker";
 
 /** Clients offered under the box while a name is typed. */
 const OFFERED = 5;
@@ -29,7 +29,7 @@ const short = (s: string): string => { const all = [...s]; return all.length > 2
 const partsIn = (r: Said): number => ("value" in r ? r.value : 0);
 const rateText = (t: { name: string; rate: number }): Rate => ({ name: t.name, rate: String(t.rate) });
 
-export function Editor({ setup, of, onSaved, onClose, onDetails }: { setup: SetupOut; /** The one that is changed; a new one without it. */ of?: InvoiceOut; onSaved: (r: Changed) => void; onClose: () => void; onDetails: () => void }) {
+export function Editor({ setup, of, onSaved, onClose, onDetails }: { setup: SetupOut; /** The one that is changed; a new one without it. */ of?: InvoiceOut; onSaved: (r: Added) => void; onClose: () => void; onDetails: () => void }) {
   const today = dayOf(new Date()), startTaxes = of?.taxes ?? setup.taxes, startCode = of?.currency ?? setup.currency.code;
   const [client, setClient] = useState(of?.client ?? ""), [address, setAddress] = useState(of?.clientAddress ?? ""), [taxNumber, setTaxNumber] = useState(of?.clientTaxNumber ?? "");
   const keys = useRef(0), blank = (): LineText => ({ key: ++keys.current, what: "", quantity: "1", price: "" });
@@ -57,7 +57,7 @@ export function Editor({ setup, of, onSaved, onClose, onDetails }: { setup: Setu
   const sums = useMemo(() => {
     const cut = off === "percent" ? partsIn(readRate(discount)) : partsIn(readAmount(discount, code));
     return sumsOf({
-      lines: lines.map((l) => ({ what: l.what, quantity: partsIn(readQuantity(l.quantity)), price: partsIn(readAmount(l.price, code)) })),
+      lines: lines.map((l) => ({ what: l.what, quantity: partsIn(readQuantity(l.quantity.trim() || "1")), price: partsIn(readAmount(l.price, code)) })),
       ...(cut ? { discount: off === "percent" ? { percent: cut } : { amount: cut } } : {}), taxes: rates.map((t) => ({ name: t.name, rate: partsIn(readRate(t.rate)) })), inclusive,
     });
   }, [typed]);

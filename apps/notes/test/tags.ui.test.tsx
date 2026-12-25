@@ -217,6 +217,14 @@ describe("nearly the same", () => {
     expect([text("n_1"), text("n_2"), text("n_4")]).toEqual(["Kickoff with Asha\nAgenda #meetings #proj", "Budget\nnumbers #meetings", "Standup #meetings"]);
     expect(host.querySelector(".tags-near")).toBeNull();
   });
+  it("Keep both does not write over earlier choices that cannot be read, and says so", async () => {
+    const newer = { v: 2, apart: { budget: ["budgets"] } };
+    mocks.kv.set("tags:apart", newer);
+    await start(); await press(way());
+    await press(button("Keep both #meetings and #meeting"));
+    expect(mocks.kv.get("tags:apart")).toEqual(newer);
+    expect(host.textContent).toContain("could not be read. Nothing was changed");
+  });
   it("Keep both is remembered, and can be asked again", async () => {
     await start(); await press(way());
     await press(button("Keep both #meetings and #meeting"));

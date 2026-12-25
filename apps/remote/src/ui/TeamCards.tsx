@@ -6,6 +6,7 @@ import { Button, TextArea, ago, useListMotion } from "@mini/kit";
 import type { RemoteCommandResult } from "../protocol";
 import { newCmdId } from "../runcard";
 import { TEAM_REPLY_MAX, entrySays, entryWhere, lockedSays, type TeamDigest, type TeamEntry, type TeamPress, type TeamWire } from "../teamcard";
+import { useKept } from "./kept";
 
 export interface TeamCardsProps {
   /** What the computer publishes; null while nothing waits. */
@@ -24,14 +25,14 @@ const MAY_NOT = "This phone may not do that. Connect it again with full access t
 
 export function TeamCards({ digest, online, send, haptic, newId = newCmdId }: TeamCardsProps) {
   /** The last press and what the link said of it. What the computer did comes in the digest. */
-  const [mine, setMine] = useState<{ cmd: string; item: string; say: string } | null>(null);
+  const [mine, setMine] = useKept<{ cmd: string; item: string; say: string } | null>("team:press", null);
   const latest = useRef(""), box = useRef<HTMLElement>(null);
   /** The reply being written. The entry is kept with it: it may leave the list meanwhile, and the words must not go with it. */
-  const [draft, setDraft] = useState<{ entry: TeamEntry; text: string } | null>(null);
+  const [draft, setDraft] = useKept<{ entry: TeamEntry; text: string } | null>("team", null);
   /** The words of each reply that was begun, for when another one is written first. */
-  const begun = useRef(new Map<string, string>());
-  const write = (entry: TeamEntry, text: string) => { begun.current.set(entry.id, text); setDraft({ entry, text }); };
-  const letGo = () => { if (draft) begun.current.delete(draft.entry.id); setDraft(null); };
+  const [begun, setBegun] = useKept<Readonly<Record<string, string>>>("team:begun", {});
+  const write = (entry: TeamEntry, text: string) => { setBegun((all) => ({ ...all, [entry.id]: text })); setDraft({ entry, text }); };
+  const letGo = () => { if (draft) setBegun(({ [draft.entry.id]: _, ...rest }) => rest); setDraft(null); };
   // One that was answered leaves, and the rest close up. One that a teammate hands over meanwhile moves nothing.
   useListMotion(box, digest?.items.map((e) => e.id) ?? []);
   const last = digest?.last && digest.last.cmd === mine?.cmd ? digest.last : null;
@@ -52,7 +53,7 @@ export function TeamCards({ digest, online, send, haptic, newId = newCmdId }: Te
     latest.current = cmd;
     // Asking who reads a reply is not an answer to wait for: what comes of it is in the entry.
     setMine({ cmd, item: what === "look" ? "" : e.id, say: "" });
-    const failed = (say: string) => { if (latest.current === cmd) setMine({ cmd, item: "", say }); };
+    const failed = (say: string) => setMine((m) => (m?.cmd === cmd ? { cmd, item: "", say } : m));
     void send({ team: 1, item: e.id, press: what, ...more, cmd }).then((r) => { if (!r.ok) failed(r.error?.code === "forbidden" ? MAY_NOT : r.error?.message ?? NOT_TAKEN); }, () => failed(NOT_TAKEN));
   };
   const items = writing && !waits.some((e) => e.id === writing.entry.id) ? [writing.entry, ...waits] : waits;
@@ -62,7 +63,7 @@ export function TeamCards({ digest, online, send, haptic, newId = newCmdId }: Te
       {digest?.locked && count > 0 && <p>{lockedSays(count)}</p>}
       {items.map((e) => {
         // Sent, and not answered yet by the computer.
-        const busy = mine?.item === e.id && answered.current !== mine.cmd;
+        const busy = mine?.item === e.id && latest.current === mine.cmd && answered.current !== mine.cmd;
         return (
           <article key={e.id} data-flip-key={e.id} class="tm-one" aria-label={`${entrySays(e)}: ${entryWhere(e)}`} aria-busy={busy || undefined}>
             <span class="tm-who"><span>{entrySays(e)}</span>{e.kind !== "join" && e.at > 0 && <span class="num">{ago(e.at)}</span>}</span>
@@ -79,7 +80,7 @@ export function TeamCards({ digest, online, send, haptic, newId = newCmdId }: Te
                 ] : [
                   e.reply && ["reply", "On it"], ["open", e.kind === "join" ? "Join on computer" : "Open on computer"], ["later", e.kind === "done" ? "OK" : "Not now"],
                 ]).map((b) => b && (
-                  <button key={b[0]} type="button" class="tb-btn" disabled={!online || busy} onClick={() => { if (b[0] === "look") write(e, begun.current.get(e.id) ?? ""); press(e, b[0] as TeamPress); }}>{b[1]}</button>
+                  <button key={b[0]} type="button" class="tb-btn" disabled={!online || busy} onClick={() => { if (b[0] === "look") write(e, begun[e.id] ?? ""); press(e, b[0] as TeamPress); }}>{b[1]}</button>
                 ))}
               </div>
             )}

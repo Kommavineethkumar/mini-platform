@@ -17,6 +17,8 @@ it("says ages and sizes shortly", () => {
 });
 it("counts the edition down", () => {
   expect(editionWords({ total: 7, left: 7, sites: 4, minutes: 22 })).toBe("7 new from 4 sites, about 22 minutes");
+  expect(editionWords({ total: 90, left: 40, sites: 9, minutes: 119 })).toBe("40 of 90 left, about 119 minutes");
+  expect(editionWords({ total: 6741, left: 6741, sites: 125, minutes: 20198 })).toBe("6,741 new from 125 sites, about 337 hours");
   expect(editionWords({ total: 7, left: 1, sites: 4, minutes: 1 })).toBe("1 of 7 left, about 1 minute");
   expect(editionWords({ total: 7, left: 0, sites: 4, minutes: 0 })).toBe("All 7 read");
 });

@@ -112,6 +112,37 @@ it("starts each close-out from its own hour, never from what was written for the
   expect(store.get("capital.hours.Two")).toMatchObject({ status: "planned" });
 });
 
+it("keeps a half-written close-out while another hour or section is looked at, until it is saved or cancelled", async () => {
+  keep("One"); keep("Two", { startTime: "09:00" });
+  await open();
+  const activity = () => host.querySelector<HTMLInputElement>("#close-activity")?.value, notes = () => host.querySelector<HTMLTextAreaElement>(".close-form textarea")?.value;
+  await press("Close out One");
+  await type("#close-activity", "Half of it"); await type(".close-form textarea", "The rest needs Priya");
+  await press("Backlog");
+  expect(activity()).toBeUndefined();
+  await press("Today");
+  expect([activity(), notes()]).toEqual(["Half of it", "The rest needs Priya"]);
+  await press("Close out Two");
+  expect([activity(), notes()]).toEqual(["Two", ""]);
+  await press("Close out One");
+  expect([activity(), notes()]).toEqual(["Half of it", "The rest needs Priya"]);
+  await act(async () => { document.querySelector("#close-activity")?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); }); await settle();
+  expect(activity()).toBeUndefined();
+  await press("Close out One");
+  expect(notes()).toBe("The rest needs Priya");
+  await submit("Save close-out");
+  expect(store.get("capital.hours.One")).toMatchObject({ status: "completed", actualActivity: "Half of it", notes: "The rest needs Priya" });
+  await press("Change One");
+  expect(notes()).toBe("The rest needs Priya");
+  await type(".close-form textarea", "Never mind");
+  await press("Cancel");
+  await press("Change One");
+  expect(notes()).toBe("The rest needs Priya");
+  // Nothing written: the form does not come back by itself.
+  await press("Backlog"); await press("Today");
+  expect(activity()).toBeUndefined();
+});
+
 it("puts right what was written when an hour was closed, on Today and in History, with Undo", async () => {
   keep("One", { status: "completed", actualActivity: "Half a page", output: "A page", score: 2, focus: 4, energy: "High", interruptions: 1, notes: "Noisy" });
   await open();
