@@ -83,7 +83,7 @@ export function BotFirstWordsFields({ id, d, onEdit }: FieldsProps) {
         <legend class="lbl">Starters</legend>
         <div class="muted bot-create-hint">Things to ask it, offered as buttons in an empty chat.</div>
         {STARTER_SLOTS.map((i) => (
-          <input key={i} class="inp" aria-label={`Starter ${i + 1}`} value={d.starters[i] ?? ""} maxLength={BOT_LIMITS.starter} placeholder={i === 0 ? "Summarize what changed today" : "Another thing to ask (optional)"} onInput={(e) => setStarter(i, e.currentTarget.value)} />
+          <input key={i} class="inp" aria-label={`Starter ${i + 1}`} value={d.starters[i] ?? ""} maxLength={BOT_LIMITS.starter} placeholder={i === 0 ? "Summarise what changed today" : "Another thing to ask (optional)"} onInput={(e) => setStarter(i, e.currentTarget.value)} />
         ))}
       </fieldset>
     </>

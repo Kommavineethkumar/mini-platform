@@ -69,7 +69,7 @@ afterEach(() => {
 });
 
 describe("what counts as answered elsewhere", () => {
-  it("the phone, its lock screen, or the organization; never this computer's own surfaces", () => {
+  it("the phone, its lock screen, or the organisation; never this computer's own surfaces", () => {
     expect(answeredWhere(phone())).toBe("phone");
     expect(answeredWhere(phone({}, "lock"))).toBe("lock");
     expect(answeredWhere(req({ status: "allowed", decidedBy: "org:acme", routedTo: "org:acme" }))).toBe("org");
@@ -97,9 +97,9 @@ describe("what counts as answered elsewhere", () => {
     expect(answeredText(phone({ kind: "question", status: "denied", decision: "deny", summary: "" }), "phone", name))
       .toBe("You cancelled a question from Release bot on your phone.");
     expect(answeredText(req({ status: "allowed", decision: "allow_once" }), "org", name))
-      .toBe("An admin of your organization allowed a request from Release bot: git push to harbour/api.");
+      .toBe("An admin of your organisation allowed a request from Release bot: git push to harbour/api.");
     expect(answeredText(req({ status: "denied", decision: "deny", actor: { kind: "user" } as ApprovalRequest["actor"] }), "org", name))
-      .toBe("An admin of your organization did not allow your request: git push to harbour/api.");
+      .toBe("An admin of your organisation did not allow your request: git push to harbour/api.");
   });
 });
 
@@ -124,13 +124,13 @@ describe("the notice, under Tide", () => {
     expect(toasts.value).toHaveLength(1);
   });
 
-  it("an organization's answer is told; a no carries the cross", () => {
+  it("an organisation's answer is told; a no carries the cross", () => {
     labTide.value = true;
     pendingRequests.value = [req({ routedTo: "org:acme" })];
     draw();
     fire(decided(req({ routedTo: "org:acme", status: "denied", decision: "deny", decidedBy: "org:acme" })));
     expect(toasts.value).toHaveLength(1);
-    expect(toasts.value[0].text).toBe("An admin of your organization did not allow a request from Bot (not from Mini): git push to harbour/api.");
+    expect(toasts.value[0].text).toBe("An admin of your organisation did not allow a request from Bot (not from Mini): git push to harbour/api.");
     expect(toasts.value[0].icon).toBe("x");
   });
 

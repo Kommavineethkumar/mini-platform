@@ -39,9 +39,8 @@ export function TeamDishPage({ id, servings, shared, eaters, row, acts, desk, on
         {plan && <Button onClick={() => plan({ ...row, serves: dish.servings })}>Plan</Button>}
         <More label="More" items={[...teamMenu(row, acts, mayWrite), { label: "Copy as text", icon: "copy", onSelect: () => void copying(desk)(textOfDish(dish), `Copied ${dish.name}.`) }]} />
       </Top>
-      <About dish={dish} copy={copying(desk)} />
+      <About dish={dish} first={`${row.mine ? "You shared it" : `Shared by ${row.from}`}${row.lately && `. ${row.lately}`}`} copy={copying(desk)} />
       <div class="hint">
-        <p class="muted">{row.mine ? "You shared it" : `Shared by ${row.from}`}{row.lately && `. ${row.lately}`}</p>
         <Wished row={row} />
         {mayWrite && <WishButton row={row} acts={acts} />}
       </div>

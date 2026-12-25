@@ -34,7 +34,7 @@ export function SpeakBox({ label, value, max, onText, speech, onStart, onBusy, d
         </Button>
         {listening && <><Pill kind="danger" dot>Listening</Pill><ListenTimer /></>}
       </div>
-      {deaf && !d.problem && <p class="sub">To say it instead, Voice needs a speech model. Add one in Settings › Models.</p>}
+      {deaf && !d.problem && <p class="sub">To say it instead, Voice needs a speech model. Add one in Settings › Agent › Models.</p>}
       {sentTo && <p class="sub">{sentTo} writes down what you say. The recording is sent there.</p>}
       <div class="sr-only" role="status">{listening ? "Listening" : d.phase === "working" ? "Writing down what you said" : ""}</div>
       {d.problem && <div class="say-problem" role="alert">

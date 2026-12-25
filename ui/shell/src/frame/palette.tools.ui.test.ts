@@ -297,7 +297,6 @@ describe("Palette · link", () => {
   const CANVAS = "dev.mini.canvas", NOTES = "dev.mini.notes";
   const LINK = "mini://open?app=dev.mini.canvas&view=main&go=s1:2";
 
-  let unregister: (() => void) | null = null;
   const flush = async () => { for (let i = 0; i < 4; i++) await act(async () => { await new Promise((r) => setTimeout(r, 0)); }); };
   const input = () => must(env.root.querySelector<HTMLInputElement>(".pal-head input"), "palette input");
   const type = async (text: string) => {
@@ -365,7 +364,6 @@ describe("Palette · link", () => {
       const win = { postMessage: vi.fn() };
       const reg = registerFrame({ itemId: "c1", appId: CANVAS, win: win as unknown as Window, hostOrigin: "http://localhost", handler: () => {} });
       reg.ctx.ready = true;
-      unregister = reg.unregister;
       await show();
       await type(LINK);
       await press("Enter");

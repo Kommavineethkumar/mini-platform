@@ -79,6 +79,7 @@ import { effect } from "@preact/signals";
 import { useEffect, useMemo, useRef } from "preact/hooks";
 import { Button, useExit } from "@mini/kit";
 import { focusNewFields } from "@mini/kit/src/fieldFocus";
+import { keepFocusInView } from "@mini/kit/src/focusInView";
 import { columns, sidePanelOf } from "../state/layout";
 import {
   apps, dragging, finishOnboarding, skipOnboarding, focusView, focused, appById, itemTitle, layout, paletteOpen,
@@ -399,6 +400,7 @@ export function Frame() {
   useEffect(() => installFocusKeeper(), []);
   useEffect(() => installPageBack(), []);
   useEffect(() => focusNewFields(), []);
+  useEffect(() => keepFocusInView(), []);
   // The first run opened the Agent: its frame takes keyboard focus once (the Agent then moves it into its message box), so a new
   // person can type straight away. A cold first load can take longer than a switch, so the wait is longer than the default.
   const focusAgent = firstRunFocusAgent.value;
@@ -513,7 +515,7 @@ export function Frame() {
     // Glance-safe (Labs): the window title shows outside the window (Mission Control, the Window menu, a shared window), so it
     // gets the short line the sidebar gives a row whenever the sidebar would.
     const shown = cur ? glanceWindowTitle(t, itemTitle(cur).app, glanceAudience.value) : t;
-    document.title = [shown, activeLabel.value.workspace, "Mini"].filter(Boolean).join(" · ");
+    document.title = [shown, activeLabel.value.project, activeLabel.value.workspace, "Mini"].filter(Boolean).join(" · ");
     // Linux shows the title in the title bar, the taskbar and the window switcher: the desktop makes it "Notes - Mini".
     if (onLinuxDesktop()) setNativeTitle(shown);
   }), []);

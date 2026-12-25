@@ -88,7 +88,7 @@ export function ShelfDetail({ shelf, entry, compact, onOpen, onNewNote, onInsert
           {item.pinned && <Pill icon="pin">Pinned</Pill>}
           <span class="lives">{keptIn(app, entry.private)}</span>
         </div>
-        {!titleInText && <h1 class="shelf-h">{item.title}</h1>}
+        {!titleInText && <h1 class="shelf-h" dir="auto">{item.title}</h1>}
         {text
           ? <>{titleInText && <h2 class="cap">{entry.private ? "What it remembers" : "In full"}</h2>}<p class={titleInText ? "shelf-text lead" : "shelf-text"}>{text}</p></>
           : item.snippet && <p class="shelf-text">{item.snippet}</p>}

@@ -7,7 +7,7 @@ import type { ComponentChildren } from "preact";
 import { Avatar, Button, ErrorNote, Field, Icon } from "@mini/kit";
 import { fetchInvitePreview } from "../../state/door";
 import { CONNECT_ERROR_ID, ConnectProgress, type useConnect } from "../settings/Accounts";
-import { normalisePortalUrl, parseInvite } from "../settings/accountsLogic";
+import { inviteFields, normalisePortalUrl, parseInvite } from "../settings/accountsLogic";
 import { inviterName, invitedNote, invitedTitle, invitedTo, orgName, privateLine, stageOf, usedSub, type InviteStage } from "./inviteWords";
 import "./joinInvite.css";
 
@@ -39,7 +39,7 @@ export function useJoinInvite({ conn, busy, arrived, onBack, onJoin, onByHand, p
   }, [shown]);
   const read = async () => {
     if (conn.composing.current || s.stage === "reading") return;
-    if (!inv) { setMissing(conn.f.invite.trim() ? "That is not an invite link. Copy the whole link from the message you were sent." : "Paste the invite link you were sent."); return; }
+    if (!inv) { setMissing(conn.f.invite.trim() ? "There is no invite in that. Paste the link, or the whole message you were sent." : "Paste the invite link you were sent."); return; }
     if (!portal) { setMissing("This is only the code. Type your team’s address too, like acme.mini.host."); return; }
     setMissing(undefined);
     reading.current?.abort();
@@ -91,10 +91,10 @@ export function useJoinInvite({ conn, busy, arrived, onBack, onJoin, onByHand, p
   }
   const host = inv?.portalUrl ? new URL(inv.portalUrl).host : undefined;
   return {
-    title: "Join your team", sub: arrived ? `You opened an invite${host ? ` from ${host}` : ""}. Next you see who sent it. You join only when you say so.` : "Paste the invite link you were sent. Next you see who sent it.",
+    title: "Join your team", sub: arrived ? `You opened an invite${host ? ` from ${host}` : ""}. Next you see who sent it. You join only when you say so.` : "Paste the invite link you were sent, or the whole message it came in. Next you see who sent it.",
     body: (
       <div class="join-form" onCompositionStart={() => { conn.composing.current = true; }} onCompositionEnd={() => { conn.composing.current = false; }}>
-        <Field label="Invite link" name="invite" value={conn.f.invite} onInput={(v) => { conn.set({ invite: v }); setMissing(undefined); }} onEnter={() => void read()} placeholder="https://acme.mini.host/invite/…" error={missing} autoFocus={!arrived} />
+        <Field label="Invite link" name="invite" value={conn.f.invite} onInput={(v) => { conn.set(inviteFields(v)); setMissing(undefined); }} onEnter={() => void read()} placeholder="https://acme.mini.host/invite/…" error={missing} autoFocus={!arrived} />
         {inv && !inv.portalUrl && <Field label="Your team’s address" name="portal" value={conn.f.portal} onInput={(v) => { conn.set({ portal: v }); setMissing(undefined); }} onEnter={() => void read()} placeholder="acme.mini.host" />}
         {!conn.f.invite && paste}
         <Button kind="ghost" size="sm" class="join-aside" onClick={() => onByHand("signin")}>No link? Sign in with a work account</Button>

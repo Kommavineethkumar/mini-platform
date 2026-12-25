@@ -9,7 +9,7 @@ export const LASSO_CAPTURE_SHORTCUT = "Mod+Shift+2";
 /** Pick an area and ask the app under it for a picture; the palette is closed first so it is not in the way. */
 export function captureWithLasso(): void {
   paletteOpen.value = false;
-  if (!startLassoCapture()) toast("Selection shortcuts are off. Turn them on in Settings › Selection shortcuts to capture an area.", { icon: "warn" });
+  if (!startLassoCapture()) toast("Selection shortcuts are off. Turn them on in Settings › Agent › Selection shortcuts to capture an area.", { icon: "warn" });
 }
 
 export const LASSO_COMMANDS: Record<string, () => void> = { "lasso.capture": captureWithLasso };

@@ -90,7 +90,7 @@ button.fact-page[aria-current="true"] { box-shadow: inset 0 0 0 1px var(--accent
 .term-foot { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); margin-top: var(--sp-05); font-variant-numeric: tabular-nums; }
 .term-row-name { font-weight: var(--fw-semibold); }
 .term-row-text { display: -webkit-box; -webkit-line-clamp: 5; -webkit-box-orient: vertical; overflow: hidden; }
-.term-back { position: absolute; z-index: 13; top: calc(54px + env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: var(--sp-05); padding: var(--sp-05); border-radius: var(--r-md); background: var(--pop); color: var(--ink); box-shadow: var(--pop-shadow); white-space: nowrap; /* style-ok: under the toolbar where the find bar goes, as going to a definition puts Find away */ }
+.term-back { position: absolute; z-index: 13; top: calc(54px + var(--bar-more) + env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: var(--sp-05); padding: var(--sp-05); border-radius: var(--r-md); background: var(--pop); color: var(--ink); box-shadow: var(--pop-shadow); white-space: nowrap; /* style-ok: under the toolbar where the find bar goes, as going to a definition puts Find away */ }
 .term-back .tool { color: var(--ink); }
 .term-back .tool:hover { background: var(--hover); }
 @media (min-width: 761px) { .reader:has(.side) > .term-back { left: calc(50% + (var(--pad-l) - var(--pad-r)) / 2); } }

@@ -61,10 +61,13 @@ import { rulesSheet } from "./teamRulesOpen";
 import { happened, heard, resetRulesForTests, resumeRules, runRule, undoRun } from "./teamRulesRun";
 import { lookForFree, lookForLate } from "./teamRulesLate";
 import { lookForDays } from "./teamRulesTime";
+import { already, alreadyWords, doForThese, idFor, saidOn } from "./teamRulesAlready";
 import { looksOf } from "@mini/types/lookBacks";
-import { pollPickId, pollPickValue, pollsOf } from "@mini/types/teamPolls";
+import { goalId, goalValue } from "@mini/types/teamGoals";
+import { parsePoll, pollKey, pollPickId, pollPickValue, pollValue, pollsOf } from "@mini/types/teamPolls";
 import { forgetRules } from "./teamRulesStore";
-import { ruleMayStart } from "./teamRulesOpen";
+import { mayEnd, ruleMayStart } from "./teamRulesOpen";
+import { END_SETTLE_MS, endHeard, lookForEnds, resetEndsForTests } from "./teamRulesEnds";
 import { OWED_KEY } from "./teamRulesOwed";
 import { resetShelfForTests } from "./teamShelf";
 
@@ -86,7 +89,7 @@ const REVIEW = { id: "review", name: "Review" };
 
 beforeEach(() => {
   vi.useFakeTimers({ now: new Date("2027-03-01T09:00:00") });
-  localStorage.clear(); resetRulesForTests(); resetShelfForTests();
+  localStorage.clear(); resetRulesForTests(); resetShelfForTests(); resetEndsForTests();
   Object.assign(portal, { rooms: {}, tasks: {}, words: {}, seq: 0, calls: [], bodies: [], refuse: {}, down: false, before: null, me: "u_ben" });
   Object.assign(talk, { said: [], no: null, during: null }); apps.value = [];
   status.value = "online" as never; toasts.value = []; rulesSheet.value = null; contexts.value = tree();
@@ -582,6 +585,88 @@ describe("a day that comes", () => {
   });
 });
 
+describe("a goal that is reached and a poll that closes", () => {
+  const DAY = 864e5, SETTLE = END_SETTLE_MS + 1000;
+  const put = (room: string, id: string, value: unknown, by: string, at = Date.now()) => { portal.rooms[room] = { ...portal.rooms[room], [id]: { value, seq: ++portal.seq, by, at } }; };
+  const goal = (id: string, title: string, reached?: number, by = "u_priya") => put("goals", goalId(id), goalValue({ title, tasks: [], milestones: [], shelf: [], pos: 1, ...(reached ? { reached } : {}) }), by);
+  const Q = { text: "Where do we meet?", answers: ["Here", "At the lake"], several: false };
+  const poll = (o: { asked?: number; until?: number; closed?: { people: number }; via?: string } = {}, by = "u_priya", id = "p1") => put("asked", pollKey(id, by), pollValue({ question: Q, byName: "Priya", asked: Date.now(), ...o }), by);
+  const polls = () => pollsOf(Object.entries(portal.rooms.asked ?? {}).map(([id, e]) => ({ id, ...e })), Date.now());
+  const pick = (who: string, n: number, id = "p1") => { const e = Object.entries(portal.rooms.asked ?? {}).find(([k]) => k.startsWith(`poll:${id}:`)); const p = e && parsePoll({ id: e[0], ...e[1] }); if (!p) throw new Error("no poll"); put("asked", pollPickId(p, who), pollPickValue(p, [n]), who); };
+  const look = async () => { await lookForEnds(); await wait(1200); };
+  const REACHED: RuleWords = { when: { on: "reached" }, does: [{ do: "look" }, { do: "task", title: "Tell everybody", to: PRIYA }] };
+  const CLOSED: RuleWords = { when: { on: "closed" }, does: [{ do: "task", title: "Carry out", to: "who", days: 1 }] };
+  const before = new Date("2027-02-20T09:00:00").getTime();
+
+  it("sees to a goal once, a moment after somebody said so, in whoever's Mini is open", async () => {
+    rule("r", REACHED, true, before); goal("g1", "Launch in spring", Date.now());
+    await look();
+    expect(portal.bodies).toEqual([]);
+    await wait(SETTLE); await look(); await look();
+    expect(portal.bodies).toEqual([{ title: "Tell everybody: Launch in spring", notes: "About the goal “Launch in spring”.", via: "Team rule", assignee: "user:u_priya" }]);
+    expect(did()).toEqual([["Started a look back on “Launch in spring”", "Added the task “Tell everybody: Launch in spring” for Priya"]]);
+    expect(runs()[0]).toMatchObject({ day: "reached", who: BEN, item: { app: "core", key: "goal:g1", title: "Launch in spring" }, words: expect.stringMatching(/^When a goal is reached, start a look back on it/) });
+  });
+  it("leaves alone a goal that is not reached after all, one from before the rule, and one of long ago", async () => {
+    goal("old", "From before", Date.now() - 1000); await wait(10);
+    rule("r", REACHED, true, Date.now()); rule("b", { when: { on: "reached" }, does: [{ do: "look" }] }, true, before);
+    goal("ago", "Long ago", Date.now() - 9 * DAY);
+    delete portal.rooms.goals?.[goalId("old")];
+    goal("g1", "Launch", Date.now()); await wait(5000); goal("g1", "Launch");
+    await wait(SETTLE); await look();
+    expect(runs()).toEqual([]);
+    goal("late", "Before", Date.now() - 60_000); const e = portal.rooms.goals?.[goalId("late")]; if (e) e.at = Date.now() - 60_000;
+    await look();
+    expect(runs().map((r) => r.rule)).toEqual(["b"]);
+  });
+  it("makes a task of a poll for whoever asked, says what came out, and notes it on the poll", async () => {
+    rule("r", CLOSED, true, before); poll(); pick("u_zoe", 1); pick("u_ben", 1);
+    await look(); await wait(SETTLE); await look();
+    expect(portal.bodies).toEqual([]);
+    poll({ asked: Date.now() - 50_000, closed: { people: 2 } }); await wait(SETTLE); await look(); await look();
+    expect(portal.bodies).toEqual([{ title: "Carry out: Where do we meet? At the lake", notes: expect.stringMatching(/^From the poll “Where do we meet\?”\. .*At the lake/), via: "Team rule", assignee: "user:u_priya", due: "2027-03-02" }]);
+    expect(did()).toEqual([["Added the task “Carry out: Where do we meet? At the lake” for Priya"]]);
+    expect(runs()[0]).toMatchObject({ day: "closed", who: BEN, item: { app: "core", key: "poll:p1:u_priya", title: "Where do we meet?" } });
+    expect(polls().over[0]?.made?.map((m) => [m.by, m.title])).toEqual([["u_ben", "Carry out: Where do we meet? At the lake"]]);
+  });
+  it("hears that a poll closes by itself while Mini is open, without a further look at every place", async () => {
+    rule("r", CLOSED, true, before); poll({ until: Date.now() + 3600_000 }); pick("u_zoe", 0);
+    await look(); await wait(3600_000);
+    expect(portal.bodies).toEqual([]);
+    await wait(SETTLE + 2000);
+    expect(portal.bodies.map((b) => b.title)).toEqual(["Carry out: Where do we meet? Here"]);
+  });
+  it("leaves alone a poll nobody answered, one a rule asked, and what somebody ended who has rules off", async () => {
+    rule("r", CLOSED, true, before); rule("g", REACHED, true, before);
+    poll({ closed: { people: 0 } }); await wait(SETTLE); await look();
+    poll({ via: "Team rule" }, "u_priya", "p2"); pick("u_zoe", 0, "p2"); poll({ via: "Team rule", closed: { people: 1 } }, "u_priya", "p2");
+    put("rules", "off-u_zoe", { v: 1, off: true }, "u_zoe"); forgetRules(); goal("g1", "Launch", Date.now(), "u_zoe");
+    await wait(SETTLE); await look();
+    expect(runs()).toEqual([]);
+  });
+  it("does nothing for somebody who may only look, or wants no rules", async () => {
+    rule("r", REACHED, true, before); goal("g1", "Launch", Date.now()); await wait(SETTLE);
+    contexts.value = tree("viewer"); await look(); contexts.value = tree();
+    put("rules", "off-u_ben", { v: 1, off: true }, "u_ben"); forgetRules(); await look();
+    expect(runs()).toEqual([]);
+    delete portal.rooms.rules?.["off-u_ben"]; forgetRules(); await look();
+    expect(runs()).toHaveLength(1);
+  });
+  it("is heard from what this person did, in a goal, a poll or a rule, and from nothing else", async () => {
+    const heardOf = (room: string, id: string, value: object, by = "u_ben") => ({ type: "portal.collab.ops", account: "acc", orgId: "org", scope: { kind: "workspace", workspaceId: "acc/ws", projectId: null }, target: { kind: "collab", id: `core/${room}` }, data: { head: 9, ops: [{ op: "set", id, value, seq: 9, by, at: 1 }] } }) as never;
+    expect([heardOf("goals", "goal-1", { reached: 5 }), heardOf("goals", "goal-1", {}), heardOf("goals", "goal-1", { reached: 5 }, "u_priya"), heardOf("asked", "poll:p1:u_ben", {}), heardOf("asked", "pick:p1:u_ben", {}), heardOf("rules", "rule-1", {}), heardOf("rules", "off-u_ben", {}), heardOf("shelf", "x", {}), ev("task.moved", "t1")].map(mayEnd)).toEqual([true, false, false, true, false, true, false, false, false]);
+    rule("r", REACHED, true, before); goal("g1", "Launch", Date.now(), "u_ben");
+    endHeard(heardOf("goals", goalId("g1"), { reached: 5 })); await wait(SETTLE + 2000);
+    expect(runs()).toHaveLength(1);
+  });
+  it("can be taken back", async () => {
+    rule("r", REACHED, true, before); goal("g1", "Launch", Date.now()); await wait(SETTLE); await look();
+    const [run] = runs();
+    expect(run && await undoRun(activeTeamScope.value as never, run)).toBe("What the rule did is taken back");
+    expect(portal.tasks).toEqual({});
+  });
+});
+
 describe("taking it back", () => {
   const ALL: RuleWords = { when: { on: "moved", column: REVIEW }, does: [{ do: "task", title: "Check it", to: "none" }, { do: "give", to: PRIYA }, { do: "shelf" }] };
   const undo = async () => { const t = toasts.value.find((x) => x.action === "Undo"); t?.onAction?.(); await wait(200); };
@@ -725,5 +810,57 @@ describe("about any item", () => {
     rule("r", { when: { on: "decided" }, does: [{ do: "note", title: "Notes on" }, { do: "event", title: "Talk", days: 1, at: 600 }] });
     await act({ m: "decided", text: "Yes" });
     expect(did()).toEqual([["No note was started: Notes is not on in your Mini", "Nothing was put on the Schedule: it is not on in your Mini"]]);
+  });
+});
+
+describe("what is so already when a rule is written", () => {
+  const PLACE = { done: "done", people: [BEN, PRIYA] }, TODO = { id: "todo", name: "To do" }, DAY = 864e5, SAY = [{ do: "say", text: "Look" }] as const;
+  const find = (w: RuleWords) => already(w, idFor(w, null), { tasks: structuredClone(Object.values(portal.tasks)) }, PLACE, runs(), (id) => saidOn(must(activeTeamScope.value), id));
+  const must = <T,>(v: T | null | undefined): T => { if (v == null) throw new Error("not there"); return v; };
+  const ids = async (w: RuleWords["when"], does: RuleWords["does"] = [...SAY]) => (await find({ when: w, does })).map((f) => f.id);
+  it("finds the late ones somebody has, however long ago, the last to become late first", async () => {
+    task("old", { due: "2026-11-02", assignee: "user:u_priya" }); task("new", { due: "2027-02-27", assignee: "user:u_ben", labels: ["Web"] });
+    task("nobody", { due: "2027-02-27" }); task("bot", { due: "2027-02-27", assignee: "bot:x" }); task("today", { due: "2027-03-01", assignee: "user:u_ben" }); task("done", { due: "2027-02-27", assignee: "user:u_ben", column: "done" });
+    expect(await ids({ on: "late" })).toEqual(["new", "old"]);
+    expect(await ids({ on: "late", label: "web" })).toEqual(["new"]);
+    expect(await ids({ on: "soon" })).toEqual(["today"]);
+    // One the rule would change nothing about is not counted.
+    expect(await ids({ on: "late" }, [{ do: "give", to: PRIYA }])).toEqual(["new"]);
+    expect(await ids({ on: "done" })).toEqual([]);
+    expect(await ids({ on: "added" })).toEqual([]);
+  });
+  it("finds what stands in a column, what stands still there, and what nobody takes", async () => {
+    const at = Date.now();
+    task("a", { column: "review", updatedAt: at - 5 * DAY, assignee: "user:u_priya" }); task("b", { column: "review", updatedAt: at - DAY, assignee: "user:u_ben" }); task("c", { updatedAt: at - 40 * DAY });
+    task("d", { column: "review", updatedAt: at - 5 * DAY, assignee: "user:u_priya", commentCount: 1 }); portal.words.d = [{ createdAt: at - DAY }];
+    expect(await ids({ on: "moved", column: REVIEW })).toEqual(["b", "a", "d"]);
+    expect(await ids({ on: "still", column: REVIEW, days: 3 })).toEqual(["a"]);
+    expect(await ids({ on: "free", column: TODO, days: 3 })).toEqual(["c"]);
+    expect(alreadyWords({ when: { on: "free", column: TODO, days: 7 }, does: [] }, 1)).toBe("the task in To do that nobody has taken for a week");
+    expect(alreadyWords({ when: { on: "late" }, does: [] }, 3)).toBe("the 3 tasks that are late already");
+    expect(alreadyWords({ when: { on: "moved", column: REVIEW }, does: [] }, 23)).toBe("the last 10 tasks that are in Review now");
+  });
+  it("does it for those once, for whoever has each, and not again by itself", async () => {
+    task("t", { title: "Draft", due: "2027-02-20", assignee: "user:u_priya" }); task("gone", { due: "2027-02-20", assignee: "user:u_priya" });
+    const words: RuleWords = { when: { on: "late" }, does: [{ do: "task", title: "Ask about", to: "who" }] }, id = idFor(words, null), found = await find(words);
+    rule(id, words, true, Date.now());
+    (portal.tasks.gone as Task).due = "2027-04-01";
+    await doForThese(must(activeTeamScope.value), id, found); await wait(1200);
+    expect(did()).toEqual([["Added the task “Ask about: Draft” for Priya"]]);
+    expect(runs()[0]).toMatchObject({ asked: true, day: "late", who: BEN, item: { key: "t" } });
+    expect(await find(words)).toEqual([]);
+    (portal.tasks.t as Task).assignee = "user:u_ben";
+    await lookForLate(); await wait(1200);
+    expect(runs()).toHaveLength(1);
+  });
+  it("leaves the rest when the rule is taken back, and does ten at most", async () => {
+    for (let i = 0; i < 12; i++) task(`t${i}`, { column: "review", updatedAt: i + 1 });
+    const words: RuleWords = { when: { on: "moved", column: REVIEW }, does: [...SAY] }, id = idFor(words, null), found = await find(words), scope = must(activeTeamScope.value);
+    await doForThese(scope, id, found);
+    expect(runs()).toHaveLength(0);
+    rule(id, words);
+    await doForThese(scope, id, found); await wait(1200);
+    expect(runs()).toHaveLength(10);
+    expect(await find(words)).toHaveLength(2);
   });
 });

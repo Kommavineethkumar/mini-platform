@@ -591,7 +591,7 @@ pub fn propose_at(tx: &mut Tx<'_>, user: &User, work_order_id: &str, input: Prop
     };
     let separation = input.separation.unwrap_or(true);
     if !separation && !perm::can(tx, user, Perm::ManageOrg, &Target::Org(s.order.org_id.clone()))? {
-        return Err(MiniError::forbidden("Only an organization admin can let one person approve for both teams."));
+        return Err(MiniError::forbidden("Only an organisation admin can let one person approve for both teams."));
     }
     let mut r = Release {
         id: new_id("rel"),

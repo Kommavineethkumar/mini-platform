@@ -47,7 +47,7 @@ describe("Controller.sendPage reading captions", () => {
     const { c, inv, send } = start(async () => captions());
     expect(await c.sendPage(tab, asked)).toBe(true);
     expect(inv.mock.calls).toEqual([["browser.page.transcript.v1", { tabId: "t1" }]]);
-    expect(send.mock.calls[0]?.[0]).toBe("Summarize this video from its captions");
+    expect(send.mock.calls[0]?.[0]).toBe("Summarise this video from its captions");
     const chip = chipOf(send);
     expect(chip).toMatchObject({ kind: "page", label: "Morning news", refId: "t1" });
     expect(chip.text).toContain("[0:00] Hello\n[0:31] Second");

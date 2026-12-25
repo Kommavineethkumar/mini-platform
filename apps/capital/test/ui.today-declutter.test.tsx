@@ -3,7 +3,7 @@
 import { formatShortcut } from "@mini/kit";
 import { render } from "preact";
 import { act } from "preact/test-utils";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const send = vi.hoisted(() => vi.fn());
 vi.mock("@mini/sdk", () => ({
@@ -26,6 +26,8 @@ const sections = () => [...host.querySelectorAll("section")];
 // By its heading, not its place: between 9 and 10 the planned hour also has a card of its own above the others.
 const closeOut = () => sections().find(s => s.querySelector("h2")?.textContent === "Close out");
 
+// Late in the day the form is for tomorrow, and opens More options to say so.
+beforeEach(() => { vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(new Date(2026, 11, 24, 9, 30)); });
 afterEach(() => { render(null, host); vi.useRealTimers(); vi.clearAllMocks(); });
 
 describe("Capital Today, decluttered", () => {
