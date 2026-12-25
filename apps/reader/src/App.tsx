@@ -847,8 +847,9 @@ export function App() {
     setPopover(""); setReview(null);
     const hadPath = !!session.state.path;
     const recentAtClose = recentRequest.current;
-    const context = activeContext(), visit = commentsContextVisit.current;
+    const context = activeContext(), visit = commentsContextVisit.current, backAt = session.comesBackAt();
     const progressSettled = session.close();
+    if (backAt) mini.ui.toast(`To go on at page ${backAt}, open this PDF again.`);
     const idleGeneration = session.state.generation;
     if (ownsFocus) setFocusAfterClose({ generation: idleGeneration, visit });
     // Close now, but refresh from the stored page only after its queued write has settled.

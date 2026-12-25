@@ -74,6 +74,15 @@ beforeEach(() => {
   vi.spyOn(HTMLElement.prototype, "scrollTop", "set").mockImplementation((v: number) => { top = v; });
 });
 
+it("goes to the very top for the first page, so the title above it is not under the toolbar", () => {
+  const pane = document.createElement("main");
+  pane.innerHTML = '<article class="reflow"><h1 class="rtitle">A title</h1><section class="rpage" data-page="150"></section><section class="rpage" data-page="151"></section></article>';
+  scrollWithin(pane, pane.querySelector('[data-page="151"]') as HTMLElement);
+  expect(pane.scrollTop).toBe(at["151"] - READING_LINE);
+  scrollWithin(pane, pane.querySelector('[data-page="150"]') as HTMLElement);
+  expect(pane.scrollTop).toBe(0);
+});
+
 afterEach(() => {
   render(null, host);
   vi.restoreAllMocks();

@@ -1140,7 +1140,7 @@ export const LABS: readonly Lab[] = [
   {
     id: "cursorchat",
     name: "Cursor chat",
-    sentence: "Press ' on a shared board to type a short bubble beside your pointer that everyone sees as you type; Mod+Enter keeps it as a sticky note.",
+    get sentence() { return `Press ' on a shared board to type a short bubble beside your pointer that everyone sees as you type; ${formatShortcut("Mod+Enter")} keeps it as a sticky note.`; },
     where: "Canvas, shared boards",
     switch: { kind: "app", app: CANVAS_APP, key: "labsCursorChat" },
   },
@@ -3040,7 +3040,7 @@ export const LABS: readonly Lab[] = [
     id: "printnote",
     name: "Print a note",
     sentence: "Print the open note, or save it as a PDF from the print window. Headings, to-dos, tables and pictures come out in black on white, with a page number and none of Mini around them.",
-    where: "Notes: a note's More, \"Print or save as PDF\", or Mod+P",
+    get where() { return `Notes: a note's More, "Print or save as PDF", or ${formatShortcut("Mod+P")}`; },
     switch: { kind: "app", app: NOTES_APP, key: "labsPrint" },
   },
   {
