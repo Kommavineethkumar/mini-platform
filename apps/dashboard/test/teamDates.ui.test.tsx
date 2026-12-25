@@ -386,6 +386,8 @@ it("offline: it says so, a new one waits, and one the Portal never took keeps it
   expect(card()?.textContent).toContain("Offline. This is as you last saw it.");
   await press("More for Release 2.4"); await item("Remove for everyone");
   expect(toast()).toBe("Release 2.4 is removed for everyone. It is sent when Mini is back online.");
+  await press("Undo");
+  expect(room.get("date.a")?.value).toMatchObject({ title: "Release 2.4" });
   await now(() => { room.kept = [{ op: "set", id: "date.q", value: { title: "Lost", day: "2026-02-01", name: "Ben" } }]; room.say("unsent"); });
   expect(toast()).toBe("“Lost” did not reach your team. Its words are kept for when you add a date again.");
   expect(room.dropped).toBe(1);

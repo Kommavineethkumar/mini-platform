@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { estimateTokens } from "../src/core/compact";
 import { activateActions, findTools, foundWords } from "../src/core/find-tools";
-import { actionNamespace, buildTools, initialActiveTools } from "../src/core/tools";
+import { actionNamespace, buildTools, initialActiveTools, letGoOfTools } from "../src/core/tools";
 import { realActions } from "./harness-eval/cost-eval";
 
 /** What a person or a model would say, and the actions that do it: any one of them is right. */
@@ -171,6 +171,15 @@ describe("find_tools", () => {
     expect(foundWords(found, [], allTools)).toContain("You already have notes__create__v1");
   });
 
+  it("lets go of what only a summarized part of the chat had loaded, as the next message would", () => {
+    const every = buildTools(all, { mode: "ask" }), name = (id: string) => every.nameOf.get(id) ?? "", ACTS = ["bills.add.v1", "spending.add.v1"], [bills, spending] = ACTS;
+    const history = ACTS.map((id) => ({ role: "user" as const, content: [{ type: "tool_result" as const, toolUseId: id, content: "ok", tools: [name(id)] }] }));
+    const { tools, activeActionIds } = initialActiveTools(offered, every, history, true), before = tools.specs.length, spaces = new Set(["bills"]);
+    expect(letGoOfTools(offered, every, tools, activeActionIds, spaces, history)).toBe(false);
+    expect(letGoOfTools(offered, every, tools, activeActionIds, spaces, history.slice(1))).toBe(true);
+    expect([tools.specs.length, tools.byName.has(name(bills ?? "")), tools.byName.has(name(spending ?? "")), activeActionIds.has(bills ?? ""), spaces.size]).toEqual([before - 1, false, true, false, 0]);
+    expect(tools).toEqual(initialActiveTools(offered, every, history.slice(1), true).tools);
+  });
   it("finds nothing for words that match nothing, and says what to try", () => {
     expect(findTools(offered, "the of and")).toEqual([]);
     expect(foundWords([], [], map)).toMatch(/other words.*activate_tools/);

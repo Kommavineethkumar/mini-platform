@@ -43,7 +43,10 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("a passage somebody deleted comes back b
     const pa = await page(a); pages.push(pa);
     const pb = await page(b); pages.push(pb);
     const pv = await page(v); pages.push(pv);
-    await pa.open(); await pb.open(); await pv.open();
+    await pa.open(); await pb.open();
+    // Someone who may only read sees it laid out, with no text box.
+    pv.root.querySelector<HTMLElement>(".item")?.click();
+    await until("the note to read", () => pv.root.querySelector(".panes.mode-preview")?.textContent?.includes("bread"));
 
     // Ben takes the food out; what was there is kept as he does.
     pb.write("Plan\n\nPlaces\n- park");
