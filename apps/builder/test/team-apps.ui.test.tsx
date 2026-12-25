@@ -40,7 +40,9 @@ async function builder(team: ReturnType<typeof fakeTeam>, id: string, name: stri
   };
   const start = async (initial: Draft) => { act(() => { render(h(App, { initial, host }), root); }); await settle(); await settle(); };
   /** Everything on this person's screen: their own frame, and the dialog or menu that is open. */
-  const button = (words: string, within: ParentNode = root) => [...within.querySelectorAll<HTMLButtonElement>("button")].find((b) => (b.getAttribute("aria-label") ?? b.textContent ?? "").trim() === words);
+  const buttons = (within: ParentNode) => [...within.querySelectorAll<HTMLButtonElement>("button")];
+  // By its name, or by the words on it: a row's button is named after its row too ("Reply: Make it bigger").
+  const button = (words: string, within: ParentNode = root) => buttons(within).find((b) => (b.getAttribute("aria-label") ?? b.textContent ?? "").trim() === words) ?? buttons(within).find((b) => b.textContent?.trim() === words);
   return { root, store, shared, start, button, seen: () => seen };
 }
 const dialog = () => document.querySelector<HTMLElement>('[role="dialog"], [role="alertdialog"]');
@@ -176,7 +178,10 @@ describe("showing an app to the team", () => {
     await press(ben.root.querySelector<HTMLElement>(".bd-team-shelf .bd-app-open"));
     await until("the app", () => ben.root.querySelector("iframe"));
     await type(ben.root.querySelector("textarea"), "Make the title bigger");
+    const heard = (root: ParentNode | null | undefined) => [...(root?.querySelectorAll('.sr-only[role="status"]') ?? [])].map((e) => e.textContent).join("");
+    expect(heard(ben.root)).toBe("");
     await press(ben.button("Comment"));
+    await until("the word that it went", () => heard(ben.root) === "Comment posted");
     await press(ben.button("Apps"));
     const line = () => ben.root.querySelector(".bd-team-shelf")?.textContent ?? "";
     await until("the shelf again", () => line().includes("1 comment"));
@@ -190,10 +195,12 @@ describe("showing an app to the team", () => {
     team.state.refuse = "collab_forbidden";
     await press(asha.button("Send reply", document));
     expect(box?.value).toBe("How much bigger?");
+    expect(heard(dialog())).toBe("");
     team.state.refuse = undefined;
     await press(asha.button("Send reply", document));
     await until("the reply", () => dialog()?.querySelector(".bd-say-replies")?.textContent?.includes("How much bigger?"));
     expect(dialog()?.querySelector("textarea")).toBeNull();
+    expect(heard(dialog())).toBe("Reply posted");
 
     await until("the new reply on Ben's first screen", () => line().includes("1 new reply"));
     await press(ben.root.querySelector<HTMLElement>(".bd-team-shelf .bd-app-open"));
