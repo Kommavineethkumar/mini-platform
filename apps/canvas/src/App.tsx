@@ -295,7 +295,9 @@ export function App() {
   laserRef.current = laserOn && laserLabOn;
   const laserHandle = useRef<LaserHandle | null>(null);
   // Edge marks (Labs, edgeMarks.ts): tabs on the edge of the view for teammates whose pointers are out of it.
-  const [edgeOn, setEdgeOn] = useState(() => { try { return edgeLab(mini.settings); } catch { return false; /* not hosted yet */ } });
+  const [edgeState, setEdgeState] = useState(() => { try { return { on: edgeLab(mini.settings) }; } catch { return { on: false }; /* not hosted yet */ } });
+  const edgeOwner = useRef(edgeState);
+  const edgeOn = edgeState.on;
   const door = useDoorway(rs.peers, { returnSource: doorwayOn ? room : undefined });
   // The liquid selection bar (Labs): the Canvas's own `labsDroplet` setting, followed live; off, the colour bar as before.
   const [dropletOn, setDropletOn] = useState(() => { try { return dropletLab(mini.settings); } catch { return false; /* not hosted yet */ } });
@@ -475,7 +477,13 @@ export function App() {
     }
     setLaserLabOn(on);
   }), []);
-  useEffect(() => mini.on("settings", (s) => setEdgeOn(edgeLab(s))), []);
+  useEffect(() => mini.on("settings", (s) => {
+    const on = edgeLab(s);
+    if (on === edgeOwner.current.on) return;
+    const next = { on };
+    edgeOwner.current = next;
+    setEdgeState(next);
+  }), []);
 
   const setSelection = (ids: ShapeId[]) => {
     selRef.current = ids;
@@ -1524,6 +1532,8 @@ export function App() {
   return (
     <BoardView incomplete={incomplete} setIncomplete={setIncomplete} selectLayer={selectLayer} pour={pour}
       edges={edgeOn ? { go: (at: { x: number; y: number }) => {
+        if (edgeOwner.current !== edgeState || !room || roomRef.current !== room || boardEpoch.current !== layerEpoch ||
+            !room.capabilities.canRead || (room.status !== "live" && room.status !== "offline")) return;
         const st = stageRef.current, w = st?.clientWidth ?? 0, h = st?.clientHeight ?? 0;
         if (w && h) easeTo(centredOn(at, vpRef.current, w, h), { ms: COMMENT_GLIDE_MS });
       } } : null}

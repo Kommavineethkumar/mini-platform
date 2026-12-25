@@ -102,7 +102,7 @@ async function mountFocusedEdge() {
   if (!edge || !canvas) throw new Error("missing edge tab or board");
   edge.focus();
   expect(document.activeElement).toBe(edge);
-  return { edge, canvas, peer: asha };
+  return { edge, canvas, peer: asha, net };
 }
 
 it("moves keyboard focus back to the board when activating a tab makes it disappear", async () => {
@@ -130,4 +130,27 @@ it("does not steal newer focus when a teammate's tab disappears", async () => {
   await tick(150);
   expect(tab()).toBeNull();
   expect(document.activeElement).toBe(elsewhere);
+});
+
+it("does not glide from a painted edge tab after its Lab visit retires before repaint", async () => {
+  const { edge, peer, net } = await mountFocusedEdge();
+  const before = peer.entries(), writes = net.log.length;
+  await act(() => {
+    fixture.settings = { labsEdgeMarks: false };
+    for (const listener of fixture.listeners) listener(fixture.settings);
+    edge.click();
+    fixture.settings = { labsEdgeMarks: true };
+    for (const listener of fixture.listeners) listener(fixture.settings);
+  });
+  await tick(900);
+  const fresh = tab();
+  if (!fresh) throw new Error("The retired edge tab moved the view");
+  expect(peer.entries()).toEqual(before);
+  expect(net.log).toHaveLength(writes);
+
+  await act(() => fresh.click());
+  await tick(900);
+  expect(tab()).toBeNull();
+  expect(peer.entries()).toEqual(before);
+  expect(net.log).toHaveLength(writes);
 });
