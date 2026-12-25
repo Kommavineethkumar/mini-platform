@@ -123,7 +123,7 @@ export function dateOfParts(day: number | null, month: number, year: number | nu
   if (!Number.isInteger(day) || !isMonthDay(md)) throw problem("That day is not in the calendar. Check the day and the month.");
   if (year === null) return md;
   const date = `${String(year).padStart(4, "0")}-${md}`;
-  if (!isDay(date)) throw problem(isLeapDay(md) && year >= 1800 && year < 2200 ? `There was no 29 February in ${year}. Check the year, or leave it out.` : "Give the year with four digits, like 1986, or leave it out.");
+  if (!isDay(date)) throw problem(isLeapDay(md) && year >= 1800 && year < 2200 ? `There was no ${fullDate("02-29")} in ${year}. Check the year, or leave it out.` : "Give the year with four digits, like 1986, or leave it out.");
   return date;
 }
 
@@ -320,7 +320,6 @@ export interface Coming {
   /** "Ravi's birthday, Saturday 2 Jan, turns 40" */
   text: string;
 }
-const LEAP_HINT = "born on 29 February";
 
 export function comingFor(c: Card, today: string, days: number): Coming[] {
   const until = addDays(today, days), out: Coming[] = [];
@@ -331,7 +330,7 @@ export function comingFor(c: Card, today: string, days: number): Coming[] {
     // A yearly date set for a year still ahead has not begun.
     if (n < 0) return;
     const years = n > 0 ? (kind === "birthday" ? `turns ${n}` : `${n} ${n === 1 ? "year" : "years"}`) : undefined;
-    const hint = yearly && isLeapDay(date) && !isLeapDay(on) ? (kind === "birthday" ? LEAP_HINT : "on 29 February in a leap year") : undefined;
+    const hint = yearly && isLeapDay(date) && !isLeapDay(on) ? (kind === "birthday" ? `born on ${fullDate("02-29")}` : `on ${fullDate("02-29")} in a leap year`) : undefined;
     const left = daysBetween(today, on);
     const when = left < 2 ? inDays(on, today) : weekdayText(on, today);
     out.push({
@@ -381,7 +380,7 @@ export function birthdayText(birthday: string, today: string): string {
   return `${fullDate(birthday)} · ${n > 0 ? `turns ${n} ${when}` : when}`;
 }
 /** Where 29 February goes in a year without one, for the form and the person's page. */
-export const leapText = (date: string): string => (isLeapDay(date) ? "In a year without a 29 February it shows on 28 February." : "");
+export const leapText = (date: string): string => (isLeapDay(date) ? `In a year without a ${fullDate("02-29")} it shows on ${fullDate("02-28")}.` : "");
 /** An other date on the person's page: "2 June 2014 · 13 years in 160 days", or only its day once it is past. */
 export function otherDateText(d: OtherDate, today: string): string {
   if (!d.yearly) return `${fullDate(d.date)}${d.date >= today ? ` · ${inDays(d.date, today)}` : ""}`;

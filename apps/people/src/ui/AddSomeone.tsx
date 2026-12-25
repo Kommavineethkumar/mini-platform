@@ -120,7 +120,7 @@ export function AddSomeone({ adding, onAdding, people, today, tags, onSave, onOp
           <div class="pp-add-both">
             <TypedText boxRef={area} value={text} pieces={pieces} lit={lit} maxLength={LIST_TEXT} onSave={() => void save()}
               onInput={(v) => { setError(null); onAdding({ ...adding, text: v, fixes: v.trim() ? fixes : {} }); }}
-              label="Type what you know, or paste an email signature" placeholder={first ? FIRST_LINE : "Asha Rao, asha@example.com, 4 May"} hint="Put a comma or a new line between things. It becomes a card when you save." />
+              label="Type what you know, or paste an email signature" placeholder={first ? FIRST_LINE : `Asha Rao, asha@example.com, ${dayWords({ month: 5, day: 4 })}`} hint="Put a comma or a new line between things. It becomes a card when you save." />
             <div class="pp-add-card">
               <div class="pp-paper" ref={paper} data-empty={something ? undefined : ""}>
                 {something

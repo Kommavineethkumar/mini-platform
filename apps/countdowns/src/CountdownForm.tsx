@@ -1,4 +1,5 @@
 // Adding is one line, read as it is typed and shown before it is saved. Changing one shows its fields. The options are the same in both.
+import { sayDate } from "@mini/sdk/days";
 import { BusyButton, Button, Checkbox, Chip, ChipGroup, DateField, Dialog, Disclosure, ErrorNote, Field, TextArea, TimeField, useFieldId } from "@mini/kit";
 import { useEffect, useMemo, useState } from "preact/hooks";
 import { newCountdown, NOTE_MAX, rowOf, TONES, type Fields, type Row, type Tone } from "./core";
@@ -66,12 +67,12 @@ export function CountdownForm({ row, line: startLine = "", onTyped, onSave, onDe
           <Field label="Name" value={name} onInput={setName} autoFocus />
           <div class="cd-two"><DateField label="Day" value={date} onInput={setDate} /><TimeField label="Time (optional)" value={time} onInput={setTime} /></div>
         </> : <>
-          <Field label="What, and which day" value={line} onInput={(v) => { setLine(v); setSwapped(false); setError(""); }} placeholder="Exam 14 March" autoFocus invalid={!!error} describedBy={errorId} />
+          <Field label="What, and which day" value={line} onInput={(v) => { setLine(v); setSwapped(false); setError(""); }} placeholder={`Exam ${sayDate(14, "March")}`} autoFocus invalid={!!error} describedBy={errorId} />
           {read && !read.date && <DateField label="Day" value={date} onInput={setDate} hint="Pick it here, or write it in the line." />}
         </>}
         <div class="cd-reads" role="status">
           {shown && <>{!row && <span class="cd-name">{fields.name}</span>}<span>{shown}</span></>}
-          {!shown && !row && <span class="muted">{line.trim() ? "" : "A day to come, or one that has been: “Stopped smoking 1 Jan”."}</span>}
+          {!shown && !row && <span class="muted">{line.trim() ? "" : `A day to come, or one that has been: “Stopped smoking ${sayDate(1, "Jan")}”.`}</span>}
         </div>
         {shown && other && <div><Button size="sm" onClick={() => setSwapped((v) => !v)}>{`Use ${fullDate(other)} instead`}</Button></div>}
         {onSchedule && shown && (yearly || said >= today) && <div class="cd-remind"><Button size="sm" icon="cal" disabled={busy} onClick={() => void run(async () => { await onSchedule(fields); setBusy(false); })}>Add to Schedule</Button><span class="muted">Schedule can remind you of it.</span></div>}
