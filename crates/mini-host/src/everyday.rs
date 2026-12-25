@@ -140,7 +140,7 @@ fn set(state: &S, call: &CapCall) -> MiniResult<Value> {
             "startPage" => {
                 let page = v.as_str().unwrap_or_default();
                 if start(state)?.1 {
-                    return Err(MiniError::new(ErrorCode::DeniedByRule, "Your organization decides where Mini opens in its workspaces.").with_detail(json!({ "policy": "dashboard.startPage" })));
+                    return Err(MiniError::new(ErrorCode::DeniedByRule, "Your organisation decides where Mini opens in its workspaces.").with_detail(json!({ "policy": "dashboard.startPage" })));
                 }
                 if !start_pages(state, &call.context)?.iter().any(|p| p["value"] == page) {
                     return Err(MiniError::invalid("startPage must be one of the values that get lists under startPages."));
