@@ -92,6 +92,7 @@ it("says which column a teammate chose, and saves over it only when asked", asyn
   await act(() => { status.value = one?.id as string; status.dispatchEvent(new Event("change", { bubbles: true })); });
   teammate({ column: two?.id as string });
   await press("Save");
+  expect(note()).toContain("A teammate changed the status too");
   expect(note()).toContain(`On the board now: ${two?.name}. Nothing is saved yet.`);
   expect(stored.column).toBe(two?.id);
   await press("Save yours");

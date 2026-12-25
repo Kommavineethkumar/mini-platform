@@ -22,7 +22,7 @@ export function ClashNote({ clash, edited, agent, data, milestones, defs, busy, 
 }) {
   const box = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => { box.current?.scrollIntoView?.({ block: "nearest" }); }, [clash]);
-  const what = clash.field === "fields" ? "the same detail" : FIELD[clash.field] ?? "a detail";
+  const what = clash.field === "fields" ? "the same detail" : clash.field === "column" ? "the status" : FIELD[clash.field] ?? "a detail";
   const now = clash.field === "fields" ? Object.fromEntries(edited.map((id) => [id, (clash.theirs as Record<string, unknown> | null)?.[id] ?? null])) : clash.theirs;
   return (
     <div ref={box} class="ts-clash">
