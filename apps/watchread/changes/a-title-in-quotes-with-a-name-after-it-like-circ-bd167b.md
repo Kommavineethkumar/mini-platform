@@ -1,0 +1,1 @@
+patch: A title in quotes with a name after it, like “Circe” - Madeline Miller, is read as a title and who made it. Ctrl and Enter adds a pasted list, and the filters stay side by side beside an open title.

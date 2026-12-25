@@ -112,7 +112,7 @@ function MoveDialog({ meals, shared, onMove, onClose }: { meals: Planned[]; shar
   return (
     <Dialog title="Move to the shared week" width={400} onClose={onClose} footer={<><Button onClick={onClose}>Cancel</Button><BusyButton kind="primary" busy={busy} busyLabel="Moving…" disabled={!shared.live} onClick={() => void go()}>{`Move ${counted(meals.length, "dinner")}`}</BusyButton></>}>
       <div class="fields">
-        <p>{`What you planned for these days moves from your week. Everyone in ${shared.place} sees it, and each dish with its ingredients and steps.`}</p>
+        <p data-tells>{`What you planned for these days moves from your week. Everyone in ${shared.place} sees it, and each dish with its ingredients and steps.`}</p>
         <p class="muted">Your dishes stay in your cookbook, and your notes on them stay with you.</p>
         {!shared.live && <p role="status">{shared.offline ? "You are offline. Move it when you are back online." : "The shared week is still opening."}</p>}
         <ErrorNote error={error} />

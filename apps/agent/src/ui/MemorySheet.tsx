@@ -187,8 +187,8 @@ function Row({ c, s, it, ask }: { c: Controller; s: UiState; it: MemoryItem; ask
           </>
         ) : it.status === "proposed" ? (
           <>
-            <Button size="sm" kind="primary" onClick={() => void c.acceptMemory(it.id)}>Save</Button>
-            <Button size="sm" onClick={() => void c.declineMemory(it.id)}>No thanks</Button>
+            <Button size="sm" kind="primary" label={`Save: ${it.text}`} onClick={() => void c.acceptMemory(it.id)}>Save</Button>
+            <Button size="sm" label={`No thanks: ${it.text}`} onClick={() => void c.declineMemory(it.id)}>No thanks</Button>
           </>
         ) : (
           <>

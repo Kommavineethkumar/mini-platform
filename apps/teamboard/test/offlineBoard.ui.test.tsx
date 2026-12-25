@@ -9,11 +9,11 @@ import type { Task } from "../src/core";
 const must = <T,>(v: T | null | undefined, what = "it"): T => { if (v == null) throw new Error(`${what} is not on the page`); return v; };
 const { request, kv, keeps, toast, tasksOf } = vi.hoisted(() => {
   const held = new Map<string, string>();
-  return { request: vi.fn(), keeps: vi.fn(), toast: vi.fn(), tasksOf: { now: [] as unknown[], up: true }, kv: { held, get: async (k: string) => { const v = held.get(k); return v === undefined ? undefined : JSON.parse(v) as unknown; }, set: async (k: string, v: unknown) => { held.set(k, JSON.stringify(v)); }, delete: async (k: string) => { held.delete(k); } } };
+  return { request: vi.fn(), keeps: vi.fn(), toast: vi.fn(), tasksOf: { now: [] as unknown[], said: [] as unknown[], up: true }, kv: { held, get: async (k: string) => { const v = held.get(k); return v === undefined ? undefined : JSON.parse(v) as unknown; }, set: async (k: string, v: unknown) => { held.set(k, JSON.stringify(v)); }, delete: async (k: string) => { held.delete(k); } } };
 });
 vi.mock("@mini/sdk", async (original) => ({ ...(await original<object>()), mini: {
-  view: { id: "main" }, kv, ui: { toast, toastError: toast, openView: vi.fn() }, collab: { keeps, room: () => new Promise(() => {}), onScope: () => () => {}, scope: () => ({ kind: "personal" }), setMode: () => {} },
-  on: () => () => {}, onActive: () => () => {}, activeInterval: () => () => {}, portal: { request }, request: async () => ({ comments: [] }),
+  view: { id: "main" }, context: { account: "acct", org: "acct/org_1", workspace: "acct/ws_1", project: "acct/prj_1" }, kv, ui: { toast, toastError: toast, openView: vi.fn() }, collab: { keeps, room: () => new Promise(() => {}), onScope: () => () => {}, scope: () => ({ kind: "personal" }), setMode: () => {} },
+  on: () => () => {}, onActive: () => () => {}, activeInterval: () => () => {}, portal: { request }, request: (...a: unknown[]) => request("acct", ...a),
 } }));
 vi.mock("../src/live", async (original) => ({ ...(await original<object>()), useLiveSync: () => false }));
 vi.mock("../src/viewStore", async (original) => ({ ...(await original<object>()), viewStore: () => kv }));
@@ -33,13 +33,18 @@ const offline = () => Object.assign(new Error("The portal could not be reached."
 
 beforeEach(() => {
   kv.held.clear(); toast.mockReset(); keeps.mockReset();
-  tasksOf.now = [mk("a", "Task a", "todo")]; tasksOf.up = true;
+  tasksOf.now = [mk("a", "Task a", "todo")]; tasksOf.said = []; tasksOf.up = true;
   request.mockImplementation(async (_account: string, method: string, path: string, body?: Record<string, unknown>) => {
     if (!tasksOf.up) throw offline();
     if (method === "GET" && path.endsWith("/board")) return structuredClone({ board: { id: "b1", workspaceId: "ws_1", projectId: "prj_1", onboarded: true, columns, fields: [] }, tasks: tasks(), people: [{ id: "u1", name: "Asha" }], can: { write: true, delete: true, columns: true } });
-    if (path === "/me" || path.endsWith("/me")) return { user: { id: "u1", name: "Asha" } };
+    if (/(^|\/)me$/.test(path)) return { user: { id: "u1", name: "Asha" } };
     if (method === "GET" && path.includes("/milestones")) return { milestones: [] };
     if (method === "POST" && path.endsWith("/tasks")) { const t = { ...mk(`n${tasks().length}`, String(body?.title), String(body?.column)), createdBy: { id: "u1", name: "Asha" } }; tasks().push(t); return { task: structuredClone(t) }; }
+    if (path.endsWith("tasks/a/comments")) {
+      if (method === "GET") return { comments: structuredClone(tasksOf.said) };
+      const c = { id: `c${tasksOf.said.length + 1}`, taskId: "a", author: { id: "u1", name: "Asha" }, via: null, body: body?.body, createdAt: Date.now() }; tasksOf.said.push(c); tasks()[0].commentCount++;
+      return { comment: c };
+    }
     if (method === "PATCH") {
       const t = must(tasks().find((x) => path.endsWith(`/${x.id}`))), base = body?.base as { title?: string } | undefined;
       if (body?.title && base && base.title !== t.title) throw Object.assign(new Error("A teammate changed title."), { code: "conflict", detail: { reason: "field_conflict", field: "title", current: t.title } });
@@ -103,4 +108,39 @@ it("keeps a teammate's newer words and lets the person use their own after all",
   expect(root.querySelector('section[aria-label="Changes that were not sent"]')).toBeNull();
   await refresh();
   expect(card("Mine")).toBeTruthy();
+});
+
+it("shows the comments read last without a connection, keeps what is written, and sends it when it is back", async () => {
+  tasksOf.said = [{ id: "c1", taskId: "a", author: { id: "u2", name: "Ben" }, via: null, body: "Two boxes came", createdAt: 5 }];
+  await mount();
+  const openTask = async () => { await act(async () => must(card("Task a").querySelector<HTMLElement>(".t-title")).click()); await vi.waitFor(() => must(document.querySelector(".comments"))); await settle(120); };
+  const sheet = () => must(document.querySelector<HTMLElement>(".comments"), "the comments").textContent ?? "";
+  await openTask();
+  expect(sheet()).toContain("Two boxes came");
+  await act(() => render(null, root));
+  tasksOf.up = false;
+  await mount(); await openTask();
+  expect(sheet()).toContain("Two boxes came");
+  expect(sheet()).toContain("Newer ones show when you are online.");
+  expect(document.body.textContent).not.toMatch(/Retry|could not be reached/i);
+  const box = must(document.querySelector<HTMLTextAreaElement>(".cm-new textarea, .cm-new input"));
+  const write = async (words: string) => { await act(async () => { box.focus(); box.value = words; box.dispatchEvent(new Event("input", { bubbles: true })); }); await settle(); };
+  const heard = () => [...document.querySelectorAll('.comments > .sr-only[role="status"]')].map((e) => e.textContent).join("|");
+  expect(heard()).toBe("");
+  await write("Thr"); await press("Post comment");
+  expect(heard()).toBe("Not sent yet. It goes out when you are online.");
+  expect(must(document.querySelector(".offline-says b")).textContent).toBe("Asha");
+  expect(sheet()).toContain("Not sent. It goes out when you are online");
+  expect(box.value).toBe("");
+  await write("ee now"); await press("Edit: Thr");
+  expect(box.value).toBe("Thr ee now");
+  expect(sheet()).not.toContain("Not sent.");
+  expect(heard()).toBe("");
+  await write("Three now"); await press("Post comment");
+  await vi.waitFor(() => expect(keeps).toHaveBeenLastCalledWith("tasks", 1));
+  tasksOf.up = true;
+  await press("Try now"); await settle(150);
+  expect(tasksOf.said).toMatchObject([{ body: "Two boxes came" }, { body: "Three now" }]);
+  expect(sheet()).toContain("Three now");
+  expect(sheet()).not.toMatch(/Not sent|online/);
 });

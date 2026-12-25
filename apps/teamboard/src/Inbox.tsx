@@ -631,7 +631,7 @@ function InboxBody({ ctx, id, me }: { ctx: Ctx; id: MessagesIdentity; me: Addres
         {brief && convs.length > 0
           ? <TriageSum t={triage} />
           : <span class="grow" />}
-        <IconButton icon="kanban" label="Open the board" onClick={() => mini.ui.openView({ view: "main" })} />
+        <Button size="sm" kind="ghost" icon="kanban" title="Open the board" onClick={() => mini.ui.openView({ view: "main" })}>Board</Button>
         {!nothingYet && writes.start && <Button size="sm" icon="plus" title="New conversation" onClick={() => setCreating("dm")}>New</Button>}
       </div>
       <search class="tb-in-tools" hidden={nothingYet && !q}>

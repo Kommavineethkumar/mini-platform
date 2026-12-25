@@ -68,7 +68,7 @@ function DropOld({ row, onClose, onDrop }: { row: TeamOldRow; onClose(): void; o
   return (
     <Dialog alert title="Is this page up to date?" width={380} onClose={onClose}
       footer={<><Button onClick={onClose}>Cancel</Button><Button kind="primary" onClick={onDrop}>It’s up to date</Button></>}>
-      <p>{`${row.by.name || "A teammate"} said “${teamPageName(row)}” is out of date. Teammates who open it won’t be told any more.`}</p>
+      <p data-tells>{`${row.by.name || "A teammate"} said “${teamPageName(row)}” is out of date. Teammates who open it won’t be told any more.`}</p>
     </Dialog>
   );
 }

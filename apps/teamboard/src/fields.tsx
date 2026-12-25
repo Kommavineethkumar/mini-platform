@@ -40,7 +40,7 @@ export function FieldControl(p: ControlProps) {
       return <textarea id={id} class="inp notes" rows={3} maxLength={10000} value={typeof value === "string" ? value : ""} disabled={disabled} {...wrong} onInput={(e) => onChange((e.target as HTMLTextAreaElement).value || undefined)} />;
     case "number":
       return (
-        <NumberField ariaLabel={def.name} step={0.01} min={def.min} max={def.max} value={typeof value === "number" ? value : null} disabled={disabled} invalid={p.invalid}
+        <NumberField ariaLabel={def.name} step={0.01} min={def.min} max={def.max} value={typeof value === "number" ? value : null} disabled={disabled} invalid={p.invalid} describedBy={p.errorId}
           placeholder={def.min !== undefined && def.max !== undefined ? `${def.min} to ${def.max}` : undefined}
           onInput={(n) => onChange(n === null || Number.isNaN(n) ? undefined : n)} />
       );
@@ -63,7 +63,7 @@ export function FieldControl(p: ControlProps) {
     case "date":
       return (
         <div class="due-row">
-          <DateOrNone ariaLabel={def.name} value={typeof value === "string" ? value : ""} disabled={disabled} min="1970-01-01" max="2200-12-31" onInput={(v) => onChange(v || undefined)} />
+          <DateOrNone ariaLabel={def.name} value={typeof value === "string" ? value : ""} disabled={disabled} invalid={p.invalid} describedBy={p.errorId} min="1970-01-01" max="2200-12-31" onInput={(v) => onChange(v || undefined)} />
           {value && !disabled && <button type="button" class="btn ghost sm" onClick={() => onChange(undefined)}>Clear</button>}
         </div>
       );
@@ -80,7 +80,7 @@ export function FieldControl(p: ControlProps) {
     case "agent":
       return (
         <>
-          <input id={id} class="inp" list={`${id}-agents`} value={typeof value === "string" ? value : ""} maxLength={60} disabled={disabled} placeholder="Agent name" onInput={(e) => onChange((e.target as HTMLInputElement).value.trim() ? (e.target as HTMLInputElement).value : undefined)} />
+          <input id={id} class="inp" list={`${id}-agents`} value={typeof value === "string" ? value : ""} maxLength={60} disabled={disabled} placeholder="Agent name" {...wrong} onInput={(e) => onChange((e.target as HTMLInputElement).value.trim() ? (e.target as HTMLInputElement).value : undefined)} />
           <datalist id={`${id}-agents`}>{p.agents.map((a) => <option value={a} />)}</datalist>
         </>
       );
@@ -94,12 +94,12 @@ export function FieldControl(p: ControlProps) {
         </div>
       );
     case "tags":
-      return <TagsInput id={id} value={Array.isArray(value) ? value : []} disabled={disabled} onChange={(t) => onChange(t.length ? t : undefined)} />;
+      return <TagsInput id={id} name={def.name} wrong={wrong} value={Array.isArray(value) ? value : []} disabled={disabled} onChange={(t) => onChange(t.length ? t : undefined)} />;
   }
 }
 
 /** Tags as removable chips and an input: Enter or a comma adds, Backspace on an empty input removes the last. */
-function TagsInput({ id, value, onChange, disabled }: { id: string; value: string[]; onChange: (t: string[]) => void; disabled?: boolean }) {
+function TagsInput({ id, name, wrong, value, onChange, disabled }: { id: string; name: string; wrong: { "aria-invalid": boolean | undefined; "aria-describedby": string | undefined }; value: string[]; onChange: (t: string[]) => void; disabled?: boolean }) {
   const [text, setText] = useState("");
   const composing = useRef(false);
   const add = (raw: string) => {
@@ -117,7 +117,7 @@ function TagsInput({ id, value, onChange, disabled }: { id: string; value: strin
         <Chip key={t} onRemove={disabled ? undefined : () => onChange(value.filter((x) => x !== t))}>{t}</Chip>
       ))}
       {!disabled && (
-        <input id={id} class="tag-in" value={text} placeholder={value.length ? "" : "Add a tag"} maxLength={40} aria-label="Add a tag"
+        <input id={id} class="tag-in" value={text} placeholder={value.length ? "" : "Add a tag"} maxLength={40} aria-label={`${name}: add a tag`} {...wrong}
           onCompositionStart={() => { composing.current = true; }}
           onCompositionEnd={(e) => { composing.current = false; setText(e.currentTarget.value); }}
           onInput={(e) => {

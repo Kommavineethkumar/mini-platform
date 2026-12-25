@@ -91,6 +91,9 @@ export function readPage(v: unknown): YearPage {
   };
 }
 
+/** A stored year whose ticks cannot be read at all. It is left as it is, and its days are shown as such, never as not done. */
+export const pageUnread = (v: unknown): boolean => v !== undefined && v !== null && !(isRecord(v) && isRecord(v.days));
+
 const pageKey = (day: number) => dateText(day).slice(5).replace("-", "");
 export const markIn = (page: YearPage, day: number): Mark => ({ n: page.days[pageKey(day)] ?? 0, skip: page.skipped.includes(pageKey(day)) });
 
@@ -111,19 +114,23 @@ export function withMark(page: YearPage, day: number, mark: Mark): YearPage {
 export class Marks {
   short = false;
   private days = new Map<number, Mark>();
+  /** The years whose ticks could not be read. */
+  private lost = new Set<number>();
   private start = Number.POSITIVE_INFINITY;
   /** The earliest day with anything on it, of what is loaded. */
   first: number | undefined;
 
   /** Takes in one more year. Years come from the newest back, without a gap. */
-  add(year: number, page: YearPage): this {
+  add(year: number, page: YearPage, unread = false): this {
     this.start = dayOf(year, 1, 1);
+    if (unread) this.lost.add(year);
     this.short = false;
     const at = (key: string) => dayOf(year, Number(key.slice(0, 2)), Number(key.slice(2)));
     for (const key in page.days) this.set(at(key), { n: page.days[key] ?? 0, skip: false });
     for (const key of page.skipped) this.set(at(key), { n: page.days[key] ?? 0, skip: true });
     return this;
   }
+  unread(day: number): boolean { return this.lost.has(yearOf(day)); }
   private set(day: number, mark: Mark) {
     this.days.set(day, mark);
     if (this.first === undefined || day < this.first) this.first = day;
@@ -165,9 +172,9 @@ export function dueToday(h: Habit, marks: Marks, today: number): boolean {
 
 /**
  * What a day counts as. `open`: today, due and not done yet. `notdone`: it was due and was not done. `off`: nothing was asked,
- * because the habit was not due, had not started or had ended.
+ * because the habit was not due, had not started or had ended. `unread`: there may be a tick, and it could not be read.
  */
-export type DayState = "done" | "partly" | "open" | "notdone" | "skipped" | "paused" | "off";
+export type DayState = "done" | "partly" | "open" | "notdone" | "skipped" | "paused" | "off" | "unread";
 
 export function stateOn(h: Habit, marks: Marks, day: number, today: number): DayState {
   const mark = marks.at(day), plan = planOn(h, day);
@@ -176,6 +183,7 @@ export function stateOn(h: Habit, marks: Marks, day: number, today: number): Day
   if (mark.n > 0) return "partly";
   if (pausedOn(h, day)) return "paused";
   if (!trackedOn(h, day)) return "off";
+  if (marks.unread(day)) return "unread";
   if (day === today) return dueToday(h, marks, today) ? "open" : "off";
   if (plan.every === "week") return "off";
   return plan.every === "day" || plan.days.includes(weekdayOf(day)) ? "notdone" : "off";
@@ -196,7 +204,7 @@ function dayStep(h: Habit, marks: Marks, day: number, today: number): Step {
   const s = stateOn(h, marks, day, today);
   if (s === "done") return "adds";
   if (day < h.from) return "ends";
-  if (s === "notdone") return "ends";
+  if (s === "notdone" || s === "unread") return "ends";
   // Some of the amount on a day that asked for all of it: a run ends there, but not before today is over.
   if (s === "partly" && day !== today && trackedOn(h, day) && planned(planOn(h, day), day)) return "ends";
   return "keeps";
@@ -295,7 +303,7 @@ const offWords = (habit: Pick<HabitView, "every" | "from">, date: string): strin
 export function dayWords(day: { date: string; state: DayState; amount: number }, habit: Pick<HabitView, "amount" | "unit" | "every" | "from">, today: number): string {
   const n = parseDate(day.date) ?? today;
   const amount = `${day.amount} of ${habit.amount}${habit.unit ? ` ${habit.unit}` : ""}`;
-  const words: Record<DayState, string> = { done: "done", partly: amount, open: "not done yet", notdone: "not done", skipped: "skipped", paused: "paused", off: offWords(habit, day.date) };
+  const words: Record<DayState, string> = { done: "done", partly: amount, open: "not done yet", notdone: "not done", skipped: "skipped", paused: "paused", off: offWords(habit, day.date), unread: "could not be read" };
   return `${longDate(n, today)}: ${words[day.state]}`;
 }
 
@@ -333,6 +341,7 @@ function noteFor(v: Omit<HabitView, "note">, h: Habit, plan: Plan, today: number
   if (v.status === "paused" && v.pausedUntil) return `Paused until ${longDate(parseDate(v.pausedUntil) ?? today, today)}`;
   if (v.status === "paused") return on("Paused since", h.pauses.find((p) => p.to === undefined || today < p.to)?.from);
   if (v.status === "later") return on("Starts on", h.from);
+  if (v.today.state === "unread") return `The ticks of ${yearOf(today)} could not be read`;
   const now = v.today.state === "skipped" ? "Skipped today"
     : plan.every === "week" ? `${v.week.done} of ${plan.times} this week`
     : !v.today.due && v.today.state === "off" ? nextDue(plan, today) : "";
@@ -368,9 +377,9 @@ export function habitView(h: Habit, marks: Marks, today: number): HabitView {
 
 /** Today on the habit's own page, where the run has a place of its own. */
 export function todayWords(h: HabitView): string {
-  if (h.status !== "active") return h.note;
+  if (h.status !== "active" || h.today.state === "unread") return h.note;
   const { state, amount } = h.today;
-  const words: Record<DayState, string> = { done: "Done today", partly: `${amount} of ${h.amount}${h.unit ? ` ${h.unit}` : ""} today`, open: h.amount > 1 ? `0 of ${h.amount}${h.unit ? ` ${h.unit}` : ""} today` : "Not done yet today", notdone: "Not done today", skipped: "Skipped today", paused: "Paused", off: "Not due today" };
+  const words: Record<DayState, string> = { done: "Done today", partly: `${amount} of ${h.amount}${h.unit ? ` ${h.unit}` : ""} today`, open: h.amount > 1 ? `0 of ${h.amount}${h.unit ? ` ${h.unit}` : ""} today` : "Not done yet today", notdone: "Not done today", skipped: "Skipped today", paused: "Paused", off: "Not due today", unread: h.note };
   if (h.every === "week" && state === "off") return `${h.week.done} of ${h.week.of} this week`;
   return h.every === "week" ? `${words[state]} · ${h.week.done} of ${h.week.of} this week` : words[state];
 }
@@ -380,8 +389,8 @@ export interface Tally { done: number; total: number; skipped: number; text: str
 export function tally(habits: readonly Pick<HabitView, "today">[]): Tally {
   const due = habits.filter((h) => h.today.due);
   const skipped = due.filter((h) => h.today.state === "skipped").length, done = due.filter((h) => h.today.state === "done").length;
-  const total = due.length - skipped;
-  const text = [total ? `${done} of ${total} done` : skipped ? "" : "Nothing due today", skipped ? `${skipped} skipped` : ""].filter(Boolean).join(", ");
+  const unread = due.filter((h) => h.today.state === "unread").length, total = due.length - skipped - unread;
+  const text = [total ? `${done} of ${total} done` : skipped ? "" : unread ? "Ticks could not be read" : "Nothing due today", skipped ? `${skipped} skipped` : ""].filter(Boolean).join(", ");
   return { done, total, skipped, text };
 }
 

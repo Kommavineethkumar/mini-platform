@@ -10,6 +10,11 @@ export const MINE = "mine:";
 export const mineKey = (id: string): string => `${MINE}${id}`;
 /** The id in such a key, or null when the key names something else. */
 export const mineId = (key: string): string | null => (key.startsWith(MINE) && key.length > MINE.length ? key.slice(MINE.length) : null);
+/**
+ * Whether `asked` means the item with this key: the key itself, or the id that the app's own actions give for a team's item, where the
+ * key has a word in front of it (`task:<id>`). Never for the person's own: those are asked for with `mineKey`.
+ */
+export const meansKey = (asked: string, key: string): boolean => asked === key || (mineId(key) === null && /^[a-z]+:/.test(key) && key.slice(key.indexOf(":") + 1) === asked);
 export interface ItemRef { app: string; key: string }
 
 /** The app that keeps which items belong together (Platform tools), and its actions. */

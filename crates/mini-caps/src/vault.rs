@@ -38,6 +38,8 @@ use zeroize::{Zeroize, Zeroizing};
 
 const FILE_NAME: &str = "vault.json.enc";
 const KEY_FILE: &str = "master.key";
+/// The vault with the items of a backup in it, until what else that backup holds is written ([`Vault::import_items`]).
+const NEXT_NAME: &str = "vault.json.enc.next";
 /// The Keychain item older versions kept the master key in (read and deleted by the migration only).
 const KEYCHAIN_SERVICE: &str = "mini.vault";
 const MAX_FIELD: usize = 16 * 1024;
@@ -648,6 +650,41 @@ fn write_private(path: &Path, data: &[u8]) -> MiniResult<()> {
     res.map_err(|e| MiniError::internal(format!("could not write the vault: {e}")))
 }
 
+fn mark_of(bytes: &[u8]) -> String {
+    use sha2::{Digest, Sha256};
+    hex::encode(Sha256::digest(bytes))
+}
+
+/// Give a finished file the vault's name. Needs no room on the disk.
+fn take_place(next: &Path, path: &Path) -> MiniResult<()> {
+    std::fs::rename(next, path).map_err(|e| {
+        let _ = std::fs::remove_file(next);
+        MiniError::internal(format!("could not write the vault: {e}"))
+    })?;
+    if let Some(dir) = path.parent().and_then(|dir| std::fs::File::open(dir).ok()) {
+        let _ = dir.sync_all();
+    }
+    Ok(())
+}
+
+/// Finish or drop an [`Vault::import_items`] that a stop cut off. `mark` is the one kept with what was written elsewhere:
+/// with it the items follow, without it nothing was written and they go. Call before the vault of this profile is opened.
+pub fn finish_import(profile_dir: &Path, mark: Option<&str>) -> MiniResult<bool> {
+    let dir = vault_dir(profile_dir);
+    let next = dir.join(NEXT_NAME);
+    let bytes = match std::fs::read(&next) {
+        Ok(bytes) => bytes,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(false),
+        Err(e) => return Err(MiniError::internal(format!("could not read the vault: {e}"))),
+    };
+    if mark != Some(mark_of(&bytes).as_str()) {
+        let _ = std::fs::remove_file(&next);
+        return Ok(false);
+    }
+    take_place(&next, &dir.join(FILE_NAME))?;
+    Ok(true)
+}
+
 fn load_legacy_key(dir: &Path) -> MiniResult<Key> {
     let mut found: Option<Zeroizing<String>> = None;
     if keychain_enabled() {
@@ -853,6 +890,10 @@ impl Inner {
                 }
                 None => dropped += 1,
             }
+        }
+        if items.is_empty() && dropped > 0 {
+            // Not one opens: the key does not fit. Going on would write an empty vault over them and remove the key.
+            return Err(MiniError::internal("the vault's master key does not open anything in it, so the vault was left as it is"));
         }
         let mut nf = file;
         nf.version = 2;
@@ -1362,26 +1403,46 @@ impl Vault {
     /// Add an item from a backup, keeping its id and times. An id that is already here is left alone (`false`).
     pub fn import_item(&self, item: VaultItem) -> MiniResult<bool> {
         item.data.validate()?;
+        self.import_items(vec![item], &mut |_| Ok(())).map(|added| added == 1)
+    }
+
+    /// Add items from a backup, keeping their ids and times, all of them together with what `write` writes elsewhere (the
+    /// rest of the backup, in the database): both, or neither. The new vault file is on disk before `write` runs, so a full
+    /// disk stops everything, and only takes the vault's place after it. `write` gets a mark to keep with what it writes: if
+    /// Mini stops between the two, [`finish_import`] knows by it that the vault still has to follow.
+    ///
+    /// An id that is already here, an item that is damaged, and one too many are left out; returns how many were added.
+    pub fn import_items(&self, items: Vec<VaultItem>, write: &mut dyn FnMut(&str) -> MiniResult<()>) -> MiniResult<usize> {
         let mut i = self.inner();
         if i.file.is_none() {
             i.ensure_initialized()?;
         }
         let s = i.sealer()?;
-        if i.file.as_ref().is_some_and(|f| f.items.iter().any(|e| e.id == item.id)) {
-            return Ok(false);
+        let mut file = i.file.clone().ok_or_else(|| MiniError::internal("vault not initialized"))?;
+        let before = file.items.len();
+        for item in items {
+            if item.data.validate().is_err() || file.items.len() >= MAX_ITEMS || file.items.iter().any(|e| e.id == item.id) {
+                continue;
+            }
+            file.items.push(i.seal_item(&s, &item)?);
         }
-        if i.file.as_ref().map(|f| f.items.len()).unwrap_or(0) >= MAX_ITEMS {
-            return Err(MiniError::new(ErrorCode::Conflict, "the vault is full"));
+        let added = file.items.len() - before;
+        if added == 0 {
+            write("")?;
+            return Ok(0);
         }
-        let enc = i.seal_item(&s, &item)?;
-        i.file.as_mut().expect("initialized").items.push(enc);
-        if let Err(e) = i.save() {
-            i.file.as_mut().expect("initialized").items.pop();
+        let bytes = serde_json::to_vec(&file).map_err(|e| MiniError::internal(e.to_string()))?;
+        let next = i.dir.join(NEXT_NAME);
+        write_private(&next, &bytes)?;
+        if let Err(e) = write(&mark_of(&bytes)) {
+            let _ = std::fs::remove_file(&next);
             return Err(e);
         }
+        take_place(&next, &i.path())?;
+        i.file = Some(file);
         i.meta_ready = false;
         i.sync();
-        Ok(true)
+        Ok(added)
     }
 
     /// One field of an item (`password`, `username`, `key`, `token`, `totpSecret`, `notes`, `text`, `site`, …).

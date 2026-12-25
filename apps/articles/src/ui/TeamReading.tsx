@@ -101,7 +101,7 @@ export function ShareDialog({ store, team, article, onClose, onList }: { store: 
       <div class="team-share">
         <div><p class="team-title" dir="auto">{article.title}</p><p class="team-address">{address}</p></div>
         <TextArea ariaLabel="Why it is worth reading" placeholder="Why it is worth reading, if you like" rows={3} maxLength={WHY_MAX} value={why} onInput={setWhy} />
-        <p class="team-note">{`Everyone in ${team.place} sees the title, this address, your line and your name. Your highlights, and how far you read, stay with you.`}{address.includes("?") && " Look at the address first: what comes after the “?” is sometimes a code of your own."}</p>
+        <p class="team-note" data-tells>{`Everyone in ${team.place} sees the title, this address, your line and your name. Your highlights, and how far you read, stay with you.`}{address.includes("?") && " Look at the address first: what comes after the “?” is sometimes a code of your own."}</p>
         {error && <ErrorNote error={error} />}
       </div>
     </Dialog>

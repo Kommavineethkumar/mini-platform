@@ -2862,7 +2862,7 @@
     {
       "id": "belongings.linked.items.v1",
       "title": "Name belongings for a link",
-      "description": "For links between items of different apps: what the person's things with these keys are called and where they are kept, or which things a few words find. Never a price or a serial number, and never what a team shares. Only Mini's own linking asks this. To find out more, use belongings.get.v1.",
+      "description": "For links between items of different apps: what the things with these keys are called and where they are kept, or which things a few words find: the person's own, and what the team in front shares. Never a price, a serial number or who has a thing. Only Mini's own linking asks this. To find out more, use belongings.get.v1, or belongings.shared.v1 for the team's.",
       "input": {
         "type": "object",
         "properties": {

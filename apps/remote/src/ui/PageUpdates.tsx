@@ -23,7 +23,7 @@ export const AGAIN_MS = 15_000;
 export const ROWS_FIRST = 3;
 /** Buzzes are at least this far apart, as the computer's own notices are. */
 export const BUZZ_GAP_MS = 10 * 60_000;
-const MAY_NOT = "This phone may only read. Pair it again with full access to mark pages as seen here.";
+const MAY_NOT = "This phone may only read. Connect it again with full access to mark pages as seen here.";
 
 export const keptKey = (sessionId: string) => `mini.remote.${sessionId}.pageupdates`;
 const readKept = (sessionId: string): KeptMark[] => { try { const v = globalThis.localStorage?.getItem(keptKey(sessionId)); return v ? parseKept(JSON.parse(v), Date.now()) : []; } catch { return []; } };
@@ -140,7 +140,7 @@ export interface PageUpdatesProps { updates: PageUpdatesApi; online: boolean; se
 export function PageUpdates({ updates, online, send, haptic, newId = newCmdId }: PageUpdatesProps) {
   const { digest, items, may, waiting, undoable, shown } = updates;
   const [all, setAll] = useState(false), rows = useRef<HTMLUListElement>(null);
-  const { busy, said, press } = usePress({ last: digest?.last, online, newId, mayNot: "This phone may only read. Pair it again with full access to open pages on your computer from it." });
+  const { busy, said, press } = usePress({ last: digest?.last, online, newId, mayNot: "This phone may only read. Connect it again with full access to open pages on your computer from it." });
   useEffect(() => {
     shown();
     document.addEventListener("visibilitychange", shown);

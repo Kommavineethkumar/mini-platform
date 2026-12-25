@@ -55,7 +55,7 @@ describe.skipIf(!process.env.MINI_E2E_BINARY)("in the same moment", () => {
   /** What a task looks like to Asha. */
   const seen = async (id: string) => ((await asha.call("GET", `/portal/${asha.account}/tasks/${id}`)) as { task: { assignee: string | null; column: string; labels: string[] } }).task;
   const rule = async (...does: Step[]): Promise<Rule> => { const { id } = await keepRule(scope, { when: { on: "added" }, does }, null), r = (await readRules(scope)).rules.find((x) => x.id === id); if (!r) throw new Error("no rule"); return r; };
-  const runs = async (r: Rule, id: string) => { const now = await readTask(ben.account, id); if (!now) throw new Error("no task"); return runRule(scope, r, `e2e ${id}`, { item: { app: "dev.mini.teamboard", key: id, title: now.title }, words: now.title, now }); };
+  const runs = async (r: Rule, id: string) => { const now = await readTask(ben.account, id); if (!now) throw new Error("no task"); return runRule(scope, r, `e2e ${id}`, { item: { app: "dev.mini.teamboard", key: id, title: now.title }, words: now.title, now }, true); };
   const did = async (id: string) => { const r = (await readRules(scope)).runs.find((x) => x.item.key === id); if (!r) throw new Error("nothing was done"); return r; };
   const to = (p: One) => ({ id: p.id, name: p.name });
 

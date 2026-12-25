@@ -198,6 +198,10 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
   text-overflow: ellipsis;
   font-size: var(--fs-body);
 }
+/* A long name in two parts (App.tsx `wholeEnd`): the start gives way, the end stays. */
+.file-name:has(> .file-name-end) { display: flex; }
+.file-name-start { min-width: 0; overflow: hidden; white-space: pre; text-overflow: ellipsis; }
+.file-name-end { flex: none; white-space: pre; }
 /* biome-ignore lint/style/noDescendingSpecificity: rule order is part of the shipped cascade; reordering was not shown cascade-neutral on this visual release */
 .row-meta {
   flex: none;

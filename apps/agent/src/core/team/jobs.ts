@@ -5,7 +5,7 @@ import type { Device, Mine } from "./device";
 import { rowsNow } from "./look";
 import { chatRows, checkChat, CHATS_ROOM, cleanLine, cleanText, copyRoom, encodeCopy, isOver, MAX_COPY_BYTES, newToken, type Person, piecesFor, type Row, sha256, type SharedChat, type SharedTurn, type StandItem } from "./shared";
 import { redactSecrets } from "../memory/safety";
-import { ANSWER_CHARS, type Ask, ASK_CHARS, asksOf, checkAsk, CHOICE_CHARS, MAX_PICKS, OPEN_EACH, type Reply, staleAsks } from "./asks";
+import { ANSWER_CHARS, type Ask, ASK_CHARS, asksOf, checkAsk, CHOICE_CHARS, type End, END_CHARS, MAX_PICKS, MAX_USED, OPEN_EACH, type Reply, staleAsks } from "./asks";
 import { answerMark, type Check, checkCheck, CHECKS_EACH, checksIn, checksOf, correction, staleChecks, WRONG_CHARS } from "./checks";
 import { checkGuide, GUIDE_CHARS, GUIDE_ID, type Guide, guideOf } from "./guide";
 import { checkNext, type Next, staleNext } from "./next";
@@ -640,7 +640,27 @@ export async function closeAsk(room: ListRoom, me: Person, id: string, signal: A
   if (ask.closed === undefined) await changeNow(room, signal, { op: "set", id, value: { ...ask, closed: Math.max(at, ask.at) }, ifSeq: row.seq ?? 0 });
 }
 
-/** Take a question off the list with everything answered to it. */
+/** The asker tells those who answered how it ended, or changes what they said: then false. Only their own press does this. */
+export async function endAsk(room: ListRoom, me: Person, askId: string, e: { used?: readonly string[]; text?: string }, signal: AbortSignal, at = Date.now()): Promise<boolean> {
+  ready(room);
+  const { ask } = askAt(room, askId), text = cleanText(e.text ?? ""), now = asksOf(room.entries() as Row[], at).find((x) => x.id === askId);
+  if (ask.by.id !== me.id) throw new ShareProblem("Only the person who asked can say how this ended.");
+  if (!now) throw new ShareProblem(ASK_GONE);
+  if (ask.closed === undefined) throw new ShareProblem("Close this question first.");
+  if (!e.used && !text) throw new ShareProblem("Pick what you went with, or write it.");
+  if (text.length > END_CHARS) throw new ShareProblem("This is too long. Shorten it and try again.");
+  if (redactSecrets(text).count) throw new ShareProblem(HOLDS_KEY);
+  const used = e.used && now.replies.map((r) => r.id).filter((id) => e.used?.includes(id)).slice(0, MAX_USED);
+  // An answer taken back since is no "none of them".
+  if (used && !used.length && e.used?.length) throw new ShareProblem("That answer is no longer there.");
+  const before = now.end, row = before && room.get(before.id);
+  const id = before?.id ?? `e${newToken()}`, value: End = { v: 1, id, ask: askId, by: { id: me.id, name: me.name }, at, ...(used ? { used } : {}), ...(text ? { text } : {}) };
+  if (checkAsk(id, value) !== null) throw new ShareProblem("This can't be sent.");
+  await (row ? changeNow(room, signal, { op: "set", id, value, ifSeq: row.seq ?? 0 }) : add(room, id, value)).catch((x) => { throw roomy(x); });
+  return !before;
+}
+
+/** Take a question off the list with everything said to it. */
 export async function removeAsk(room: ListRoom, me: Person, role: string | undefined, id: string, signal: AbortSignal): Promise<void> {
   ready(room);
   const { row, ask } = askAt(room, id);

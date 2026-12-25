@@ -413,7 +413,7 @@ export const PALETTE_COMMANDS: { name: string; title: string; sub: string; keywo
   // Handled by the palette too: it shows the form (frame/picker/customize.ts).
   { name: "launcher.newCommand", title: "New command…", sub: "Make your own: ask the agent something, or open a link", keywords: ["create", "quicklink", "prompt", "launcher", "custom", "add command"], icon: "plus", available: () => true },
   // Handled by the palette too: it types "?" (frame/palette/typeSheet.ts).
-  { name: "launcher.whatToType", title: "What you can type", sub: "Examples to try in this field", keywords: ["help", "examples", "how to", "what can i do", "what can i type", "tips", "guide"], icon: "info", available: () => true },
+  { name: "launcher.whatToType", title: "What you can type", sub: "Examples to try in this field", keywords: ["help", "examples", "calculator", "calculate", "how to", "what can i do", "what can i type", "tips", "guide"], icon: "info", available: () => true },
   { name: "openAgentsInbox", title: "Agents", sub: "What your agents need, are doing and have finished", keywords: ["agents", "attention", "needs you", "working", "finished", "approvals", "requests", "inbox"], icon: "bell", available: () => true },
   // Agent storage (the Browser's view of what agents saved for the site in front): listed only while the Browser is in front, since it needs a tab.
   { name: "browser.agentStorage", title: "Agent storage", sub: "See what agents saved for this site", keywords: ["agents", "agent", "storage", "saved", "site", "notes", "remember", "memory", "data", "browser"], icon: "agent", available: () => !!frontBrowserView(), shortcut: "Mod+Alt+K" },

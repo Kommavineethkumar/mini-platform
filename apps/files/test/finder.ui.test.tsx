@@ -162,8 +162,10 @@ it("keeps a search with its name, shows it at the start, and removing it can be 
   expect(sdk.saved.get("fixture:files:searches")).toMatchObject({ items: [{ name: "Papers", text: "pdf", kinds: [], root: "" }] });
   expect(panel()?.querySelector(".finder-kept")).not.toBeNull();
   await press(button("Start over")); await settle(260);
+  button("Remove Papers")?.focus();
   await press(button("Remove Papers")); await settle();
   expect(sdk.saved.get("fixture:files:searches")).toMatchObject({ items: [] });
+  expect(document.activeElement).toBe(button("Undo removing Papers"));
   await press(button("Undo")); await settle();
   await press(panel()?.querySelector<HTMLElement>(".finder-saved .finder-pick")); await settle(260);
   expect(field().value).toBe("pdf"); expect(names()).toEqual(["Tickets.pdf"]);

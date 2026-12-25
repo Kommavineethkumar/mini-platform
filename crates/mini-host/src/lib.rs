@@ -42,6 +42,7 @@ pub mod caps;
 pub mod events_allowlist; // AK11: the host events third-party code may listen to
 pub mod delivery; // P3d: native notification delivery
 pub mod dispatch;
+mod damage; // part of the database is damaged on the disk: the copy that was kept, and the notice
 mod dataapi;
 pub mod engines;
 pub mod env;
@@ -59,7 +60,9 @@ pub mod listing;
 pub mod logfile;
 mod logs_api;
 pub mod mcp_client;
+mod mcp_oauth;
 mod mcp_setup;
+mod mcp_sign_in;
 mod mcp_tools;
 mod mcp_wire;
 pub mod metrics;
@@ -334,6 +337,7 @@ impl HostBuilder {
             // The vault follows the keyring: locked when it is, opened (and a version 1 vault migrated) when it opens.
             vaultkeys::register(&protection, &self.profile_dir);
             if self.vault.is_none() {
+                caps_adapters::finish_restore(&store, &self.profile_dir);
                 self.vault = caps_adapters::open_vault(&self.profile_dir);
             }
             if self.pty.is_none() {
@@ -666,9 +670,8 @@ impl Host {
         housekeeping::spawn(state.clone(), stop_rx.clone());
         // The personal portal (local_portal.rs): started with the host when `personal_portal` is on, stopped with it.
         local_portal::spawn(state.clone(), stop_rx.clone());
-        // Data protection: seal legacy plaintext (once the recovery key is saved) and run the daily retention job. The first
-        // sweep is `spawn_migration`'s; the hourly check starts an hour later.
-        spawn_migration(state.clone());
+        // Data protection: the daily retention job. The first sweep is `spawn_migration`'s (below); the hourly check starts an
+        // hour later.
         {
             let s = state.clone();
             let mut stop = stop_rx.clone();
@@ -682,7 +685,12 @@ impl Host {
                     if s.protection.is_unlocked() && retention::due(&s, mini_contract::now_ms()) {
                         let s2 = s.clone();
                         // The other classes still ran; the failed ones are tried at the next daily sweep. Say why in the log.
-                        if let Ok(Err(e)) = tokio::task::spawn_blocking(move || retention::sweep(&s2, mini_contract::now_ms())).await {
+                        let sweep = move || {
+                            let swept = retention::sweep(&s2, mini_contract::now_ms());
+                            damage::look(&s2);
+                            swept
+                        };
+                        if let Ok(Err(e)) = tokio::task::spawn_blocking(sweep).await {
                             tracing::warn!(error = %e.message, "retention sweep failed");
                         }
                     }
@@ -710,6 +718,9 @@ impl Host {
         remote::spawn(state.clone(), stop_rx.clone());
         // Native notifications (P3d): follows host events, decides, hands the result to the desktop's sink.
         delivery.spawn(stop_rx.clone());
+        // After the notifications listen: both may have something to say (damage.rs).
+        damage::at_start(&state);
+        spawn_migration(state.clone());
         // Helpers die with their app (stop/disable/uninstall) and with the host.
         self.services.watch(state.clone(), stop_rx.clone());
         self.engines.watch(state.clone(), stop_rx.clone());
@@ -1106,18 +1117,26 @@ pub fn spawn_migration(s: S) {
     tokio::task::spawn_blocking(move || {
         let st = s.clone();
         let progress = move |v: &serde_json::Value| st.emit(mini_contract::Event::new("dataProtection.progress", v.clone()));
+        let mut look = false;
         match s.protection.migrate(&s.store, mini_seal::migrate::DEFAULT_BATCH, None, &progress) {
             Ok((done, report)) => {
                 if done {
                     s.emit(mini_contract::Event::new("dataProtection.progress", serde_json::json!({ "done": true, "report": report })));
                 }
             }
-            Err(e) => tracing::warn!(error = %e.message, "sealing existing data stopped; it resumes at the next start"),
+            Err(e) => {
+                tracing::warn!(error = %e.message, "sealing existing data stopped; it resumes at the next start");
+                look = true;
+            }
         }
         if retention::due(&s, mini_contract::now_ms()) {
+            look = true;
             if let Err(e) = retention::sweep(&s, mini_contract::now_ms()) {
                 tracing::warn!(error = %e.message, "retention sweep failed; the next daily sweep tries again");
             }
+        }
+        if look {
+            damage::look(&s);
         }
     });
 }

@@ -79,8 +79,8 @@ export function AskTeam({ team, offline, taken, onAdd, change, onClose }: Props)
     <Dialog title={was ? "Change the question" : "Ask the team"} width={440} typed={[ask, list, own, was && kind]} onClose={() => { if (!busy) onClose(); }}
       footer={<><Button disabled={busy} onClick={onClose}>Cancel</Button><Button kind="primary" busy={busy} disabled={busy || !ready} onClick={() => void save()}>{was ? "Save the question" : "Add the question"}</Button></>}>
       <div class="sf-share">
-        {!was ? <p class="sf-p">Everyone who can change this page in {team} can fill in the answer. There is one answer for all, and scripts on this page can use it.</p>
-          : team && <p class="sf-p">Everyone in {team} sees the question as you save it.</p>}
+        {!was ? <p class="sf-p" data-tells>Everyone who can change this page in {team} can fill in the answer. There is one answer for all, and scripts on this page can use it.</p>
+          : team && <p class="sf-p" data-tells>Everyone in {team} sees the question as you save it.</p>}
         <Field label="Question" value={ask} placeholder="Budget for May" onInput={(v) => { setError(""); setAsk(Array.from(v).slice(0, ASK_MOST).join("")); }} />
         <Segmented kind="choice" label="The answer is" items={KINDS} value={kind} onChange={(k) => { setError(""); setKind(k); }} />
         {kind === "choice" && <TextArea label="Choices, one on each line" rows={4} value={list} onInput={(v) => { setError(""); setList(v); }} error={many} hint="At least two." />}

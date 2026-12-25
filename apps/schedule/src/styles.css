@@ -40,12 +40,20 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 @container sched-app (max-width: 360px) { .schedule-app .bar > .presence-stack:has(> li:nth-child(3)) { display: none; } }
 /* The smallest phones: the week's number alone took a whole line. */
 @container sched-app (max-width: 340px) { .schedule-app .bar > .range + :not(.grow) { position: absolute; clip-path: inset(50%); } }
+/* Larger text: the week's number gives its room to New event, which was left alone on a second line. 81.6em is 1060px at the usual size. */
+@container sched-app (min-width: 1060.02px) and (max-width: 81.6em) { .schedule-app .bar > .range + :not(.grow) { position: absolute; clip-path: inset(50%); } }
 .schedule-app .bar .group { display: inline-flex; align-items: center; gap: var(--sp-05); }
 .schedule-app .range { margin: 0 var(--sp-1); font: inherit; font-size: var(--fs-head); font-weight: var(--fw-semibold); line-height: var(--lh-tight); letter-spacing: var(--track-head); min-width: 0; text-wrap: balance; text-align: start; }
 /* The days on screen are a button: a press goes to any date. It lines up as the plain title did. */
 .schedule-app .range button { display: inline-flex; align-items: center; gap: var(--sp-1); margin: 0 calc(-1 * var(--sp-1)); padding: 0 var(--sp-1); border: 0; border-radius: var(--r-sm); background: none; color: inherit; font: inherit; letter-spacing: inherit; text-align: inherit; cursor: pointer; }
 .schedule-app .range button:hover, .schedule-app .range button[aria-expanded="true"] { background: var(--hover); }
 .schedule-app .range svg { flex: none; color: var(--muted); }
+/* On a phone the dates stand on the line of the arrows, with Today beside them. The week's number is then said to a screen reader only: it took a line of its own. */
+@container sched-app (max-width: 420px) {
+  .schedule-app .bar { column-gap: var(--sp-1); }
+  .schedule-app .range { font-size: var(--fs-lg); }
+  .schedule-app .bar:has(> .group > .btn) > .range + :not(.grow) { position: absolute; clip-path: inset(50%); }
+}
 .go-to-date { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-2); }
 .schedule-app .notice { flex: none; }
 .schedule-app p.hint { flex: none; margin: 0; padding: var(--sp-2) var(--sp-35); color: var(--muted); font-size: var(--fs-sm); }
@@ -105,6 +113,8 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .schedule-app .day-head.today { color: var(--ink); }
 .schedule-app .day-head .day-count { align-self: baseline; min-width: 18px; padding: 0 var(--sp-1); border-radius: var(--r-pill); background: var(--hair); color: var(--muted); font-size: var(--fs-micro); font-variant-numeric: tabular-nums; text-align: center; letter-spacing: 0; }
 .schedule-app .grid-scroll { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scroll-padding-bottom: var(--sp-6); isolation: isolate; }
+/* A stop for the keyboard only while no event is there to be one: the arrows then go through the hours. */
+.schedule-app .grid-scroll:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .schedule-app .grid-body { position: relative; display: flex; }
 .schedule-app .hour { position: absolute; right: 8px; transform: translateY(-50%); color: var(--muted); font-size: var(--fs-micro); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .schedule-app .cols { flex: 1; min-width: 0; display: grid; }

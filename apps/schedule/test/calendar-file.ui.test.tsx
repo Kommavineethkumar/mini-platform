@@ -3,6 +3,7 @@
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { dayToShow } from "../src/CalendarImport";
 import type { ScheduleEvent } from "../src/model";
 
 // Monday 5 February 2024, 9:30 in the morning.
@@ -335,6 +336,13 @@ it("takes the last import back later, from the import window", async () => {
   await openImport();
   await act(async () => { await Promise.resolve(); });
   expect(said()).not.toContain("Last import");
+});
+
+it("shows the day of the first event still to come, else of the latest one", () => {
+  const day = 86_400_000, e = (id: string, start: number) => ({ id, value: ev({ start, end: start + 3_600_000 }) });
+  expect(dayToShow([e("c", at(9) + 9 * day), e("a", at(9) - 30 * day), e("b", at(9) + 3 * day)], at(9, 30))).toBe(at(9) + 3 * day);
+  expect(dayToShow([e("a", at(9) - 30 * day), e("b", at(9) - 2 * day)], at(9, 30))).toBe(at(9) - 2 * day);
+  expect(dayToShow([], at(9, 30))).toBeNull();
 });
 
 it("keeps the way back when it is asked for before the schedule has opened", async () => {

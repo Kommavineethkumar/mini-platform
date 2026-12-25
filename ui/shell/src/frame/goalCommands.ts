@@ -40,13 +40,19 @@ export function runGoalCommand(name: string): boolean {
 }
 
 /**
- * `openView` of the Library with a `goal`: the Dashboard's first card naming a goal whose app is not installed yet. Only the
- * Dashboard may ask, and only for a goal of Mini's own list whose apps come with Mini; everything else opens the Library as asked.
+ * `openView` of the Library with a `goal`: the Dashboard's first card naming a goal whose app is not installed yet, or one of two apps: asked
+ * for one by one those could arrive in either order, and one then took the other's place. Only the Dashboard may ask, and only for a
+ * goal of Mini's own list whose apps come with Mini; everything else opens the Library as asked.
  */
 export function startGoalFor(from: string, view: string, params: unknown): boolean {
   if (from !== DASHBOARD_APP_ID || view !== "library" || !params || typeof params !== "object") return false;
   const g = startGoal(String((params as { goal?: unknown }).goal));
-  if (!g || !goalMissing(g, launchable.peek().map((a) => a.id)).length) return false;
+  if (!g) return false;
+  if (!goalMissing(g, launchable.peek().map((a) => a.id)).length) {
+    if (g.open.length < 2) return false;
+    void startGoalWithToast(g, false).then((open) => { if (open) focusFrontView(); });
+    return true;
+  }
   void loadBundledApps().then(async () => {
     if (!goalsNow().includes(g)) openView({ appId: "core", viewId: view, params });
     else if (await startGoalWithToast(g, false)) focusFrontView();

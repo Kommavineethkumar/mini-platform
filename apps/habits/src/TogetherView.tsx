@@ -227,7 +227,7 @@ export function KeepDialog({ place, habit, group, today, onKeep, onClose }: { pl
         {group && habit && start && <p>You start together on {from}. Yours goes on as it is until then.</p>}
         {!group && start && <p>It starts on {from}. Until then others can join, and you all start on the same day.</p>}
         {group && untilWords(group, today) && <p>{names(rest)} {rest.length === 1 ? "keeps" : "keep"} it {untilWords(group, today)}. You can go on after that.</p>}
-        <p>People in {place} will see {group ? "that you keep it" : "its name, how often it is, and that you keep it"}, and the days you do it from {start ? "then" : "today"} on.</p>
+        <p data-tells>People in {place} will see {group ? "that you keep it" : "its name, how often it is, and that you keep it"}, and the days you do it from {start ? "then" : "today"} on.</p>
         <p class="muted">They do not see your earlier days, the days you skip, or your other habits.</p>
         <ErrorNote error={error} />
       </div>
@@ -252,7 +252,7 @@ export function SayDialog({ group, place, today, onSave, onClose }: { group: Gro
       footer={<><Button onClick={onClose}>Cancel</Button><BusyButton kind="primary" busy={busy} busyLabel="Saving…" onClick={() => void save()}>{removes ? "Remove" : "Save"}</BusyButton></>}>
       <div class="form">
         <Field label="In a line" value={text} placeholder="Two chapters, the good part" onInput={(v) => setText([...v].slice(0, WORDS_MAX).join(""))} onEnter={() => void save()} autoFocus />
-        <p class="muted">People in {place} see it beside your name until the day after.</p>
+        <p class="muted" data-tells>People in {place} see it beside your name until the day after.</p>
         <ErrorNote error={error} />
       </div>
     </Dialog>
@@ -281,7 +281,7 @@ export function AwayDialog({ place, was, kept, paused, today, onSave, onClose }:
       <form class="form" onSubmit={(e) => e.preventDefault()} onKeyDown={(e) => { if (e.key === "Enter" && !e.isComposing && !e.repeat && e.target instanceof HTMLInputElement) { e.preventDefault(); void save(); } }}>
         <DateField label="Back on" value={text} min={dateText(today + 1)} onInput={setText} required />
         {kept.length > 0 && <Checkbox checked={pause} onChange={setPause} label={`Pause ${names(kept)} until then`} sub={kept.length === 1 ? "Its run stays as it is." : "Their runs stay as they are."} />}
-        <p class="muted">People who keep a habit with you in {place} see when you are back. A goal for the week asks less of you all while you are away.</p>
+        <p class="muted" data-tells>People who keep a habit with you in {place} see when you are back. A goal for the week asks less of you all while you are away.</p>
         <ErrorNote error={error} />
       </form>
     </Dialog>
@@ -311,7 +311,7 @@ export function EndDialog({ group, today, onSave, onClose }: { group: Group; tod
       footer={<>{was !== undefined && <Button kind="ghost" class="goal-none" disabled={busy} onClick={() => void save(null)}>Remove last day</Button>}<Button onClick={onClose}>Cancel</Button><BusyButton kind="primary" busy={busy} busyLabel="Saving…" onClick={choose}>Save last day</BusyButton></>}>
       <form class="form" onSubmit={(e) => e.preventDefault()} onKeyDown={(e) => { if (e.key === "Enter" && !e.isComposing && !e.repeat && e.target instanceof HTMLInputElement) { e.preventDefault(); choose(); } }}>
         <DateField label="Last day" value={text} min={dateText(first + 1)} onInput={setText} required />
-        <p class="muted">Everyone who keeps it sees the day, and how often you did it by then, added up. After that you choose whether to go on.</p>
+        <p class="muted" data-tells>Everyone who keeps it sees the day, and how often you did it by then, added up. After that you choose whether to go on.</p>
         <ErrorNote error={error} />
       </form>
     </Dialog>

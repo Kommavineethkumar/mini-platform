@@ -62,6 +62,26 @@ async function burst() {
 beforeEach(() => { vi.useFakeTimers(); sdk.setVisible(true); });
 afterEach(() => { render(null, root); vi.useRealTimers(); sdk.handlers.clear(); sdk.active.clear(); vi.clearAllMocks(); });
 
+it("an open task of your own follows its status and day when they change elsewhere, and keeps what you were changing", async () => {
+  const board = data(true);
+  board.board.columns = [{ id: "todo", name: "To do" }, { id: "doing", name: "Doing" }, { id: "done", name: "Done" }];
+  const api = boardApi({ request: (async () => ({ members: [], comments: [] })) as PortalClient["request"] }, { account: "acct", org: "org_1", workspace: "w1" });
+  const show = (t: Task) => act(async () => {
+    render(<TaskSheet task={t} data={{ ...board, tasks: [t] }} meId="p" api={api} today="2026-12-03" agents={[]} onClose={() => {}} onSaved={() => {}} onCommented={() => {}} onDeleted={() => {}} />, root);
+    await vi.advanceTimersByTimeAsync(10);
+  });
+  const status = () => must([...root.querySelectorAll("select")].find((s) => [...s.options].some((o) => o.value === "done")), "the status");
+  await show(task);
+  expect(status().value).toBe("todo");
+  await show({ ...task, column: "done", due: "2026-12-05", updatedAt: 2 }); // ticked on the Dashboard
+  expect(status().value).toBe("done");
+  expect(must(root.querySelector<HTMLInputElement>('input[type="date"]')).value).toBe("2026-12-05");
+  expect(must([...root.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Save")).disabled).toBe(true);
+  await act(async () => { status().value = "doing"; status().dispatchEvent(new Event("change", { bubbles: true })); });
+  await show({ ...task, column: "todo", due: "2026-12-05", updatedAt: 3 });
+  expect(status().value).toBe("doing");
+});
+
 it("retries a private held bot report read without posting or declining the report", async () => {
   const held: Task = { ...task, work: { state: "waiting_owner", wait: "result" } };
   const api = boardApi({ request: (async () => ({ members: [], comments: [] })) as PortalClient["request"] },
@@ -913,6 +933,8 @@ it("shows only this Board's exact scoped task events in its activity stream", as
     emit("Release task", {});
   });
   expect([...root.querySelectorAll(".collab-disclosure li")].map(row => row.textContent)).toEqual(["Release task: updated"]);
+  // The list has a height of its own: it takes the keyboard so that it can be scrolled.
+  expect(root.querySelector<HTMLElement>('.collab-disclosure ul[aria-label="Recent activity"]')?.tabIndex).toBe(0);
 });
 
 describe("board mentions", () => {

@@ -281,14 +281,16 @@ export const whenColumn = (w: When): Column | undefined => (w.on === "moved" || 
 /** The app an item has to be in, if the rule asks for one. */
 export const whenApp = (w: When): App | undefined => ("app" in w ? w.app : undefined);
 /** What a rule names that is no longer here: its column, its milestone, or somebody who has left. Null when it can do all it says. */
-export function missingIn(r: RuleWords, place: { columns: readonly Column[]; people: readonly Actor[]; milestones?: readonly Milestone[] }): string | null {
+/** What this board asks of every new task that a rule cannot say, in words. Null when there is nothing, or the rule adds none. */
+export const askedOfNew = (needs: readonly string[] | undefined): string | null => (needs?.length ? `Every new task here needs ${new Intl.ListFormat("en").format(needs)}, which a rule cannot fill in.` : null);
+export function missingIn(r: RuleWords, place: { columns: readonly Column[]; people: readonly Actor[]; milestones?: readonly Milestone[]; needs?: readonly string[] }): string | null {
   const cols = new Set(place.columns.map((c) => c.id)), who = new Set(place.people.map((p) => p.id));
   const named = [whenColumn(r.when), ...r.does.map((s) => (s.do === "move" ? s.column : undefined))].filter((c) => c !== undefined);
   const people = [whenPerson(r.when), ...r.does.map(stepPerson)].filter((p) => p !== undefined);
   const c = named.find((x) => !cols.has(x.id)), p = people.find((x) => !who.has(x.id));
   const m = whenMilestone(r.when);
   if (m && place.milestones && !place.milestones.some((x) => x.id === m.id)) return `The milestone ${m.name} is no longer here.`;
-  return c ? `${c.name} is no longer on the board.` : p ? `${p.name} is no longer here.` : null;
+  return c ? `${c.name} is no longer on the board.` : p ? `${p.name} is no longer here.` : r.does.some((s) => s.do === "task") ? askedOfNew(place.needs) : null;
 }
 /** The rule with the names its columns, people, milestone and app have now, for a list that says them. */
 export function withNames<T extends RuleWords>(r: T, place: { columns: readonly Column[]; people: readonly Actor[]; apps?: readonly App[]; milestones?: readonly Milestone[] }): T {
@@ -335,6 +337,8 @@ export function wholeSet(w: When, raw: unknown): string[] | null {
 export type Moment =
   | { m: "kept" | "good" | "changes" | "settled" } | { m: "handed"; to: Actor } | { m: "decided"; /** The line that was written down. */ text: string };
 export const fitsMoment = (w: When, d: Moment, app: string): boolean => w.on === d.m && (whenApp(w)?.id ?? app) === app && (w.on !== "handed" || !w.to || (d.m === "handed" && w.to.id === d.to.id));
+/** What the list of tasks says is enough to know that this rule has nothing to do with this one: it has not the label, or all the rule gives is there. */
+export const notForIt = (r: RuleWords, labels: readonly string[] | undefined): boolean => !!labels && (!labelFits(r.when, labels) || r.does.every((s) => s.do === "label" && hasLabel(labels, s.label)));
 /**
  * A step that would change nothing is not done, and not told: the task is there already, or has this person already. Nor does a task that a
  * rule added get another one from a rule: "Check it" finished would be checked, and that again, with no end.
@@ -366,6 +370,7 @@ export interface Run {
   id: string; rule: string; /** What the rule said then. A rule that was changed or taken out keeps its history. */ words: string;
   item: RunItem; steps: StepDone[]; /** "doing": claimed; its Mini may have been closed in the middle. */ state: "doing" | "done" | "undone";
   /** It ran because the task was late, due soon or standing still, and `who` had it; or because nobody took it, a day came, a goal was reached, a poll closed or somebody joined, in `who`'s Mini. They need not have done anything to set it off. */ day?: Day | "free" | "time" | "joined" | Ending;
+  /** While it is "doing": which of the rule's steps comes next. */ next?: number;
   /** Since when nothing had happened to the task. */ since?: number;
   /** It was so before the rule was set, and whoever saved the rule had it do this once for what was there. */ asked?: true;
   /** All tasks of a set were finished. */ set?: true;
@@ -373,7 +378,7 @@ export interface Run {
 }
 /** The same thing done once has the same run in every Mini that hears of it, so only the first to write it goes on. */
 export const runId = (rule: string, what: string): string => `${RUN}${shortHash(`${rule}\u0000${what}`)}`;
-export const runValue = (r: Omit<Run, "id" | "seq">): Record<string, unknown> => ({ v: 1, rule: r.rule, words: r.words, item: r.item, steps: r.steps, state: r.state, who: r.who, at: r.at, ...(r.day ? { [r.day]: true } : {}), ...(r.since ? { since: r.since } : {}), ...(r.asked ? { asked: true } : {}), ...(r.set ? { set: true } : {}) });
+export const runValue = (r: Omit<Run, "id" | "seq">): Record<string, unknown> => ({ v: 1, rule: r.rule, words: r.words, item: r.item, steps: r.steps, state: r.state, who: r.who, at: r.at, ...(r.day ? { [r.day]: true } : {}), ...(r.since ? { since: r.since } : {}), ...(r.asked ? { asked: true } : {}), ...(r.set ? { set: true } : {}), ...(r.state === "doing" && r.next ? { next: r.next } : {}) });
 
 const text = (v: unknown, max = 128): string | null => (typeof v === "string" && v.length > 0 && v.length <= max ? v : null);
 function parseBack(v: unknown): Back | undefined {
@@ -403,10 +408,15 @@ export function parseRun(e: CoreEntry): Run | null {
   });
   const state = v.state === "undone" ? "undone" : v.state === "done" ? "done" : "doing";
   // Taking it back writes it again: it ran when it ran.
-  return { id: e.id, rule: v.rule, words, item: { app, key, title }, steps, state, ...(v.late === true ? { day: "late" as const } : v.soon === true ? { day: "soon" as const } : v.time === true ? { day: "time" as const } : v.joined === true ? { day: "joined" as const } : v.reached === true || v.closed === true ? { day: v.reached === true ? "reached" as const : "closed" as const } : v.still === true || v.free === true ? { day: v.still === true ? "still" as const : "free" as const, ...(typeof v.since === "number" && v.since > 0 ? { since: v.since } : {}) } : {}), ...(v.asked === true ? { asked: true as const } : {}), ...(v.set === true ? { set: true as const } : {}), who, at: state === "undone" && typeof v.at === "number" && v.at <= e.at && v.at > e.at - RUNS_MS ? v.at : e.at, seq: e.seq };
+  return { id: e.id, rule: v.rule, words, item: { app, key, title }, steps, state, ...(v.late === true ? { day: "late" as const } : v.soon === true ? { day: "soon" as const } : v.time === true ? { day: "time" as const } : v.joined === true ? { day: "joined" as const } : v.reached === true || v.closed === true ? { day: v.reached === true ? "reached" as const : "closed" as const } : v.still === true || v.free === true ? { day: v.still === true ? "still" as const : "free" as const, ...(typeof v.since === "number" && v.since > 0 ? { since: v.since } : {}) } : {}), ...(v.asked === true ? { asked: true as const } : {}), ...(v.set === true ? { set: true as const } : {}), ...(state === "doing" && typeof v.next === "number" && v.next > 0 && v.next < STEPS_MAX ? { next: v.next } : {}), who, at: state === "undone" && typeof v.at === "number" && v.at <= e.at && v.at > e.at - RUNS_MS ? v.at : e.at, seq: e.seq };
 }
 /** Newest first. */
 export const runsOf = (entries: readonly CoreEntry[]): Run[] => entries.flatMap((e) => parseRun(e) ?? []).sort((a, b) => b.at - a.at || b.seq - a.seq);
+/** A run that was begun and got no further for this long: Mini was closed, or its computer went to sleep. Whoever hears of the same thing again goes on with it. */
+export const LEFT_MS = 5 * 60_000;
+export const leftHalf = (r: Run, now: number): boolean => r.state === "doing" && now - r.at > LEFT_MS;
+/** What was seen to, or is being seen to, by the names of the runs. */
+export const seenTo = (entries: readonly CoreEntry[], now: number): Set<string> => new Set(runsOf(entries).filter((r) => !leftHalf(r, now)).map((r) => r.id));
 /** What to take out with the next write, so that the room stays small. What is no run goes too. */
 export function oldRuns(entries: readonly CoreEntry[], now: number): CoreEntry[] {
   // What was done about a late task stays until the task is too late for rules, or it would be done again; about one that is due soon, until
@@ -423,12 +433,12 @@ const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const dayFrom = (due: string, days: number): number => { const [y = 0, m = 1, d = 1] = due.split("-").map(Number); return new Date(y, m - 1, d + days).getTime(); };
 /** When a task due on this day became late, on this person's clock, as the day after it began; or due soon, as the day before it did. */
 export const daySince = (day: DueDay, due: string): number => dayFrom(due, day === "late" ? 1 : -1);
-export interface TaskAt { id: string; workspace: string; project: string | null }
+export interface TaskAt { /** Those it had when it was listed, where the list says. */ labels?: string[]; id: string; workspace: string; project: string | null }
 export interface LateTask extends TaskAt { due: string }
 /** One the Portal listed, when it is open and says where it is. */
 function openAt(t: Record<string, unknown>): TaskAt | null {
   const scope = isObj(t.scope) ? t.scope : {}, ws = isObj(scope.workspace) ? text(scope.workspace.id) : null, project = isObj(scope.project) ? text(scope.project.id) : null, id = text(t.id);
-  return t.done !== true && id && ws ? { id, workspace: ws, project } : null;
+  return t.done !== true && id && ws ? { id, workspace: ws, project, ...(Array.isArray(t.labels) ? { labels: t.labels.filter((l): l is string => typeof l === "string") } : {}) } : null;
 }
 const tasksIn = (raw: unknown): Record<string, unknown>[] => (isObj(raw) && Array.isArray(raw.tasks) ? raw.tasks.filter(isObj) : []);
 /** Those of a person's tasks, as the Portal lists them (`GET /orgs/{org}/tasks`), that are late, or due soon, and that rules may still see to.
@@ -451,7 +461,7 @@ export const stillTasks = (raw: unknown, now: number): StillTask[] => tasksIn(ra
   return at && column && typeof t.updatedAt === "number" && t.updatedAt > 0 && stillFrom(t.updatedAt, 1) <= now ? [{ ...at, column, at: t.updatedAt, comments: typeof t.commentCount === "number" ? t.commentCount : 0 }] : [];
 }).sort((a, b) => b.at - a.at || a.id.localeCompare(b.id));
 /** Those of a place nobody has, not a bot either, nor somebody it only names. The board as the Portal answers it. */
-export const freeTasks = (raw: unknown, at: Omit<TaskAt, "id">, now: number): StillTask[] =>
+export const freeTasks = (raw: unknown, at: Omit<TaskAt, "id" | "labels">, now: number): StillTask[] =>
   stillTasks({ tasks: tasksIn(raw).filter((t) => !t.assignee && !t.assigneeLabel).map((t) => ({ ...t, commentCount: 0, scope: { workspace: { id: at.workspace }, project: at.project ? { id: at.project } : null } })) }, now);
 /** When something nobody touched since `last` has stood still for so many days: the same hour, on this person's clock. */
 export const stillFrom = (last: number, days: number): number => { const d = new Date(last); d.setDate(d.getDate() + days); return d.getTime(); };

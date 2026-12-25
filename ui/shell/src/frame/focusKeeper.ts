@@ -104,14 +104,26 @@ function placeNow(p: Place): HTMLElement | null {
   return null;
 }
 
-/** Put focus in the view in front, waiting for one that is still being opened or for a dialog on its way out; with no view, on the shell's own controls. */
-export function focusFront(until = Date.now() + FRONT_VIEW_WAIT_MS): void {
+/** Put focus in the view in front, waiting for one that is still being opened or for a dialog on its way out; with no view, on the shell's own controls. A caller can stop the wait with `mayFocus`. */
+export function focusFront(until = Date.now() + FRONT_VIEW_WAIT_MS, mayFocus = () => true): void {
+  if (!mayFocus()) return;
   const waiting = Date.now() < until;
-  if (waiting && document.querySelector('[aria-modal="true"]')) { requestAnimationFrame(() => focusFront(until)); return; }
+  if (waiting && document.querySelector('[aria-modal="true"]')) { requestAnimationFrame(() => focusFront(until, mayFocus)); return; }
   const to = frontView(!waiting || !focused.peek());
   if (to) giveFocus(to);
-  else if (waiting && focused.peek()) requestAnimationFrame(() => focusFront(until));
+  else if (waiting && focused.peek()) requestAnimationFrame(() => focusFront(until, mayFocus));
   else giveFocus(noViewStop());
+}
+
+/**
+ * An app's frame went out of sight, as when one app opened another ("Run a recipe on this…"). It is kept running, and an engine may
+ * leave the keyboard in it, where typing goes into a note nobody sees. If it had the keyboard, the view in front gets it. Left alone
+ * when the frame did not have it, or when the person has gone to another control meanwhile.
+ */
+export function frameHidden(frame: HTMLElement): void {
+  if (document.activeElement !== frame) return;
+  const there = () => { const a = document.activeElement; return !a || a === document.body || a === frame; };
+  requestAnimationFrame(() => focusFront(undefined, there));
 }
 
 /** Watch `root` (the shell). Returns the function that stops. */

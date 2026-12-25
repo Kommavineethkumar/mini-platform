@@ -259,11 +259,13 @@ export function useBoardSurface(d: BoardSurfaceDeps): BoardSurface {
           </fieldset>
         ) : null;
       }
+      const long = tooLong(d.data?.tasks.find((t) => t.id === taskId) ?? { title: "", notes: "" }) ? TOO_LONG_HERE : longLine(link);
       return (
         <fieldset class="tb-surface" aria-label="Where else this card lives" data-mini-region="sheet/surface" data-mini-region-label="Also on">
           <Icon name="link" size={12} />
           <span class="tb-surface-also">{alsoOnLine(link) || (link.pending ? `On its way to ${link.pending.appName}…` : "")}</span>
-          {tooLong(d.data?.tasks.find((t) => t.id === taskId) ?? { title: "", notes: "" }) ? <span class="tb-surface-warn">{TOO_LONG_HERE}</span> : longLine(link) ? <span class="tb-surface-warn">{longLine(link)}</span> : null}
+          {/* Always here, so that a warning that comes while the card is open is read out. */}
+          <span role="status" class={long ? "tb-surface-warn" : "sr-only"}>{long}</span>
           {link.elsewhere.map((e) => <Button key={e.app} size="sm" kind="ghost" onClick={() => surfaceApi()?.open(link.id, e.app)}>{openLabel(e)}</Button>)}
           {putButtons(taskId, link)}
           <span class="grow" />

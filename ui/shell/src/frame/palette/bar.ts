@@ -75,7 +75,7 @@ export const OWN_GROUP_KEY = "bar:own";
  * - `own` given (nothing typed): those rows lead, in the order given; they were left out of `groups` by the caller.
  * - Otherwise (typing): the app's rows found in `groups` lead only when the best of them, lifted by `BAR_BOOST`, scores at
  *   least as well as the best other scored row; they are then taken out of their kind groups. When something else matches
- *   clearly better, the groups are returned unchanged.
+ *   clearly better, or the app has only rows that take any words, the groups are returned unchanged.
  * Either way the calculation and quicklinks stay on top.
  */
 export function leadWithApp(groups: PaletteGroup[], opts: { appId: string; title: string; own?: PaletteItem[]; score: (item: PaletteItem) => number }): PaletteGroup[] {
@@ -91,7 +91,8 @@ export function leadWithApp(groups: PaletteGroup[], opts: { appId: string; title
       if (isOwnItem(it, opts.appId)) mine.push({ item: it, s: (SCORED.has(it.kind) ? opts.score(it) : 0) + BAR_BOOST, idx: idx++ });
       else if (SCORED.has(it.kind)) bestOther = Math.max(bestOther, opts.score(it));
     }
-    if (!mine.length) return groups;
+    // A row that takes any words ("Save a quick note: …") was not found by them: alone it never goes above what was.
+    if (!mine.some((m) => SCORED.has(m.item.kind))) return groups;
     const best = Math.max(...mine.map((m) => m.s));
     if (best < bestOther) return groups;
     // A command the app wrote for the launcher goes before its bare action of the same score: it asks for what it needs.

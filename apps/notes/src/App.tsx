@@ -1665,8 +1665,8 @@ export function App() {
   // The control with the keyboard went away with the view it was in: on to what took its place. While the same note stays
   // open, its own panels (History, View changes since opening) say where the keyboard goes, and so does the strip of days.
   useKeepFocus(rootRef, `${sel.kind}:${selId}:${viewScope}`, (region, moved, lost) => {
-    // An answered conflict notice hands on to the text it was about.
-    if (region === "editor/day" || (!moved && !region.startsWith("note-list") && !lost.closest(".conflict"))) return;
+    // An answered notice over the text, or Retry beside "Not saved", hands on to the text it was about.
+    if (region === "editor/day" || (!moved && !region.startsWith("note-list") && region !== "editor/status-bar" && !lost.closest(".conflict, .notes-save-fail"))) return;
     const near = (sel: string) => rootRef.current?.querySelector<HTMLElement>(sel);
     const text = region.startsWith("editor") ? taRef.current ?? previewRef.current : null;
     (text ?? (showList ? near('.list .item[tabindex="0"]:not([data-exit])') ?? near(".list-head button:not(:disabled)") : near('.editor .bar [aria-label="Back to notes"]')))?.focus();

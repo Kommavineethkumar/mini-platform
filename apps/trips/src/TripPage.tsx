@@ -52,7 +52,7 @@ export function TripPage({ data, tab: asked, desk, sharing, onTab, onBack, onOpe
     await desk.reload();
     desk.tell("Emptied the packing list", r.undo);
   });
-  const toSchedule = () => attempt(desk, async () => { const text = await calendar.press(); if (text) desk.tell(text); });
+  const toSchedule = () => attempt(desk, async () => { const done = await calendar.press(); if (done) desk.tell(done.text, undefined, undefined, done.see); });
   /** After the person said that they do not go: what they left to the others, and the seats that are free again. */
   const left = (r: { left: number; key: string } | null, seats: readonly Seat[]) => {
     const free = seats.length ? `Free again: your seat in ${names(seats.map((s) => `“${s.title}”`))}` : "", back = () => goAfterAll(trip.id, seats, r?.key);

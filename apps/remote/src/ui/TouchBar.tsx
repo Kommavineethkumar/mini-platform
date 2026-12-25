@@ -416,8 +416,8 @@ export function TouchBar({ ctl, layout, onPair, onExpand, expandLabel, onDetach 
             </button>
           )}
           {onPair && (
-            <button type="button" class={`tb-btn pair${paired ? " icon live" : named ? "" : " icon"}`} data-mini-region="bar/pair" data-mini-region-label="Phone pairing" aria-label={paired ? "Paired phones" : "Pair a phone"} title={paired ? "Paired phones" : "Pair a phone"} onClick={onPair}>
-              <Icon name="qr" size={14} />{named && <span class="pair-word">Pair a phone</span>}{paired && <span class="live-dot" aria-hidden="true" />}
+            <button type="button" class={`tb-btn pair${paired ? " icon live" : named ? "" : " icon"}`} data-mini-region="bar/pair" data-mini-region-label="Connect a phone" aria-label={paired ? "Connected phones" : "Connect a phone"} title={paired ? "Connected phones" : "Connect a phone"} onClick={onPair}>
+              <Icon name="qr" size={14} />{named && <span class="pair-word">Connect a phone</span>}{paired && <span class="live-dot" aria-hidden="true" />}
             </button>
           )}
           {rows.length > 0 && (

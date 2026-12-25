@@ -1,5 +1,6 @@
 // What the team pays for: what has to be decided or cancelled, what runs on, and what is over folded away.
-import { Button, Disclosure, EmptyPanel, Field, IconButton, ListRow, Skeleton, useListMotion, RollingFigures } from "@mini/kit";
+import { Button, Disclosure, EmptyPanel, Field, IconButton, LinkButton, ListRow, Skeleton, useListMotion, RollingFigures } from "@mini/kit";
+import { mini } from "@mini/sdk";
 import { Fragment } from "preact";
 import { useMemo, useRef, useState } from "preact/hooks";
 import { AheadPart } from "./AheadPart";
@@ -34,7 +35,8 @@ export function TeamNote({ subs }: { subs: TeamSubs }) {
     : subs.state === "removed" ? `You no longer have access to what ${team} pays for.`
     : subs.stale ? "You are offline. This is the list as it was last read here, so nothing can be changed just now."
     : subs.viewOnly ? `You can look at what ${team} pays for. Changing it needs edit access to the workspace.` : "";
-  return <p class="hint bi-team-note" role="status">{words}</p>;
+  const ask = subs.state === "ready" && !subs.stale && subs.viewOnly;
+  return <p class="hint bi-team-note" role="status">{words}{ask && <> <LinkButton onClick={() => mini.collab.who?.({ ask: true })}>Ask for access…</LinkButton></>}</p>;
 }
 
 /** What it all costs in a year, in place of the person's own sums. */
@@ -73,7 +75,7 @@ export function TeamList({ subs, today, openKey, onOpen, onAdd, onKeep, onPlan, 
 
   const add = { label: "Add a subscription", onClick: onAdd, haspopup: "dialog" as const };
   if (rows.length === 0 && wishes.length === 0) return <>
-    <EmptyPanel fill level={2} icon="users" title={`What does ${team} pay for?`} body="The design tool, the hosting, the shared mailbox. Everyone sees what each one costs, who looks after it, and when to keep or cancel it, and can ask for a new one. Bills never pays or cancels anything itself." {...(can ? { action: add } : {})} />
+    <EmptyPanel fill level={2} icon="users" title={`What does ${team} pay for?`} body={subs.viewOnly ? "Nothing is listed yet. What a teammate adds shows here, with what it costs and who looks after it." : "The design tool, the hosting, the shared mailbox. Everyone sees what each one costs, who looks after it, and when to keep or cancel it, and can ask for a new one. Bills never pays or cancels anything itself."} {...(can ? { action: add } : {})} />
     <TeamNote subs={subs} />
   </>;
 
