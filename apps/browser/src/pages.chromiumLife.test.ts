@@ -208,6 +208,26 @@ describe("remount", () => {
   });
 });
 
+describe("a page that did not open, when this view starts again", () => {
+  it("is still told in Mini's words, not left on the engine's own error page", async () => {
+    await open("a", "https://a.example/");
+    await vi.waitFor(() => expect(P.pages.value.a?.wvId).toBeTruthy());
+    const id = must(P.pages.value.a?.wvId);
+    must(evHandler)({ id, event: "loadError", url: "https://a.example/", error: "Name or service not known" });
+    const lease = () => [...store.entries()].find(([, v]) => v && typeof v === "object" && (v as Lease).a?.wvId === id);
+    await vi.waitFor(() => expect((must(lease())[1] as Lease).a).toMatchObject({ failed: "Name or service not known" }));
+    const [key, kept] = must(lease());
+    for (const t of stop) t(); stop = [];
+    await P.closePage("a").catch(() => {});
+    store.set(key, { a: { ...(kept as Lease).a, instance: "i1", at: Date.now() - 60_000 } });
+    wv.list.mockImplementation(async () => ({ webviews: [{ id, nativeCef: true, engine: "cef", loading: false }] }));
+    P.pages.value = {};
+    stop = P.startPageEffects();
+    await P.ensurePage(tab("a"));
+    await vi.waitFor(() => expect(P.pages.value.a).toMatchObject({ wvId: id, failed: "Name or service not known" }));
+  });
+});
+
 describe("a page hidden behind a cover when its window goes off screen", () => {
   it("is told to the host as occluded, once, so the governor keeps it awake", async () => {
     await open("a", "https://a.example/");

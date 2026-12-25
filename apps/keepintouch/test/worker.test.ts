@@ -345,7 +345,7 @@ describe("the widget", () => {
     const w = await data();
     expect(checkWidgetData(w)).toBeNull();
     expect(w.items?.map((i) => [i.title, i.subtitle, i.private])).toEqual([["Ravi's birthday", "Tomorrow · turns 39", true], ["Say hello to Ann", "Last talked 7 weeks ago · every week", true], ["Say hello to Ben", "Last talked 7 weeks ago · every week", true]]);
-    expect(w).toMatchObject({ glance: { text: "Birthday tomorrow" }, footer: { text: "1 more" } });
+    expect(w).toMatchObject({ glance: { text: "Birthday tomorrow" }, value: 4, footer: { text: "All people" } });
     expect(JSON.stringify([w.title, w.subtitle, w.glance, w.footer])).not.toMatch(/Ravi|Ann/);
     await undo(w.items?.[1]?.action && { action: w.items[1].action.id, input: w.items[1].action.input as Record<string, unknown> });
     expect((await data()).items?.[1]?.title).toBe("Say hello to Ben");

@@ -61,7 +61,7 @@ export function TagPicker({ at, texts, tags, onChange, onClose }: {
     {/* biome-ignore lint/a11y/noStaticElementInteractions: arrow keys move between the boxes inside; Tab reaches each of them too */}
     <div class="pick-tags" onKeyDown={walk}>
       <Field ariaLabel="Find or make a tag" placeholder="Find or make a tag" icon="tag" value={typed} onInput={setTyped} onEnter={enter} />
-      {find && !tag && !found.length && <p class="pick-note">A tag starts with a letter from A to Z, then letters, numbers, - or /.</p>}
+      {find && !tag && !found.length && <p class="pick-note">A tag starts with a letter, then letters, numbers, - or /.</p>}
       <div ref={list} class="pick-tag-rows">
         {/* biome-ignore lint/a11y/useSemanticElements: a whole row is the box, with a third state and the kit's ring; a native input has neither */}
         {isNew && <button type="button" class="pick-tag" role="checkbox" aria-checked={false} onClick={() => { press(tag); setTyped(""); }}>

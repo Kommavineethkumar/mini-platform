@@ -28,18 +28,24 @@ type NoteRowProps = {
   back?: string;
   /** Picked with others (picknotes/): said with the title, as the box beside the row is not where the keyboard is. */
   picked?: boolean;
+  /** The time the whole list goes by, moved on once a minute. Without it, rows drawn at different moments would say "2 min ago" above "Just now". */
+  now?: number;
   /** Stable for the life of the list, or every row re-renders with it. */
   onPick: (note: NoteView, inTrash: boolean) => void;
 };
+
+/** How long ago the note was changed, or put in Trash. */
+const whenOf = (n: NoteView, inTrash: boolean, now?: number): string =>
+  inTrash ? `deleted ${ago(n.trashedAt ?? n.updatedAt, now).replace(/^(Just now|Yesterday)$/, (w) => w.toLowerCase())}` : ago(n.updatedAt, now);
 
 /** One entry of the notes list. It re-renders only when one of its props changes, so typing in the open note does not re-preview every row. */
 export class NoteRow extends Component<NoteRowProps> {
   /** Every prop must be compared here: a prop left out would leave its row stale. */
   shouldComponentUpdate(next: NoteRowProps) {
     const p = this.props;
-    return next.note !== p.note || next.query !== p.query || next.selected !== p.selected || next.inTrash !== p.inTrash || next.peer !== p.peer || next.changed !== p.changed || next.asked !== p.asked || next.tabStop !== p.tabStop || next.picked !== p.picked || next.back !== p.back || next.onPick !== p.onPick;
+    return next.note !== p.note || next.query !== p.query || next.selected !== p.selected || next.inTrash !== p.inTrash || next.peer !== p.peer || next.changed !== p.changed || next.asked !== p.asked || next.tabStop !== p.tabStop || next.picked !== p.picked || next.back !== p.back || next.onPick !== p.onPick || next.now !== p.now;
   }
-  render({ note: n, query, selected, inTrash, peer, changed, asked, tabStop, picked, back, onPick }: NoteRowProps) {
+  render({ note: n, query, selected, inTrash, peer, changed, asked, tabStop, picked, back, now, onPick }: NoteRowProps) {
     const marked = inTrash ? "" : query;
     const kind = kindOf(n);
     const tasks = inTrash ? 0 : openTaskCount(n.text);
@@ -53,7 +59,7 @@ export class NoteRow extends Component<NoteRowProps> {
           {kind !== "note" && <span class="kind" role="img" aria-label={KIND_LABEL[kind]} title={KIND_LABEL[kind]}><Icon name={KIND_ICON[kind]} size={11} /></span>}
           {agentsOnlyRead(n) && <span class="kind" role="img" aria-label="Agents can only read" title="Agents can only read"><Icon name="lock" size={11} /></span>}
           {n.pinned && <span class="pin" role="img" aria-label="Pinned" title="Pinned"><Icon name="pin" size={11} /></span>}
-          <span class="when" title={new Date(inTrash ? (n.trashedAt ?? n.updatedAt) : n.updatedAt).toLocaleString()}>{inTrash ? `deleted ${ago(n.trashedAt ?? n.updatedAt).replace(/^(Just now|Yesterday)$/, (w) => w.toLowerCase())}` : ago(n.updatedAt)}</span>
+          <span class="when" title={new Date(inTrash ? (n.trashedAt ?? n.updatedAt) : n.updatedAt).toLocaleString()}>{whenOf(n, inTrash, now)}</span>
         </div>
         <div class="second">
           <div class="sub" dir="auto"><Highlight text={n.snippet || previewOf(n.text) || "No additional text"} query={marked} /></div>

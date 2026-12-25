@@ -18,6 +18,7 @@ import { CAIRN_COMMANDS, CAIRN_PALETTE_COMMANDS } from "./cairnCommands";
 import { recordLabCommand } from "../state/labUse";
 import { RECEIPT_COMMANDS, RECEIPT_PALETTE_COMMANDS } from "./receiptCommands";
 import { BACKUP_COMMANDS, BACKUP_PALETTE_COMMANDS } from "./backupCommands";
+import { REGION_COMMANDS, REGION_PALETTE_COMMANDS } from "./regionCommands";
 import { SLOW_MOMENT_COMMANDS, SLOW_MOMENT_PALETTE_COMMANDS } from "./slowMomentCommands";
 import { GLANCE_COMMANDS, GLANCE_PALETTE_COMMANDS } from "./glanceCommands";
 import { QUIET_COMMANDS, QUIET_PALETTE_COMMANDS } from "./quietCommands";
@@ -346,6 +347,8 @@ export const COMMANDS: Record<string, () => void> = {
   ...SLOW_MOMENT_COMMANDS,
   // Make or restore a backup: opens its row in Settings (frame/backupCommands.ts).
   ...BACKUP_COMMANDS,
+  // The country, and with it dates, clock, numbers and weeks: opens its row in Settings (frame/regionCommands.ts).
+  ...REGION_COMMANDS,
   // Glance-safe: who's looking (labs.glance; frame/glanceCommands.ts).
   ...GLANCE_COMMANDS,
   ...QUIET_COMMANDS,
@@ -502,6 +505,7 @@ export const PALETTE_COMMANDS: { name: string; title: string; sub: string; keywo
   ...RECEIPT_PALETTE_COMMANDS,
   ...SLOW_MOMENT_PALETTE_COMMANDS,
   ...BACKUP_PALETTE_COMMANDS,
+  ...REGION_PALETTE_COMMANDS,
   ...TAPE_PALETTE_COMMANDS,
   ...WIPE_PALETTE_COMMANDS,
   ...THEME_STRENGTH_PALETTE_COMMANDS,

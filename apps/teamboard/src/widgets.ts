@@ -145,6 +145,11 @@ function item(t: Task, data: BoardData, today: string, o: { who?: string; tick: 
 const counted = (word: string, overdue: number): string => `${word}${overdue ? `, ${overdue} overdue` : ""}`;
 // Days compare as plain text; comparing them as words of a language is many times slower, and a long board has thousands.
 const byDue = (a: Task, b: Task): number => { const x = a.due ?? "9999", y = b.due ?? "9999"; return x < y ? -1 : x > y ? 1 : a.order - b.order; };
+/** As a card shows them, which has room for a few: what slipped over a week ago stands last, newest first, so that a long backlog does not push today off the card. */
+function nowFirst(tasks: readonly Task[], today: string): Task[] {
+  const stale = addDays(today, -7), old = (t: Task) => !!t.due && t.due < stale;
+  return [...tasks.filter((t) => !old(t)).sort(byDue), ...tasks.filter(old).sort((a, b) => -byDue(a, b))];
+}
 
 /** Open tasks due within `days` (overdue first, then soonest), anyone's. `meId`: whose tasks may be ticked here, besides nobody's. */
 export function dueSoonWidget(whole: BoardData, input: ({ days?: number; limit?: number } & Chosen) | undefined, now = Date.now(), meId = ""): TaskWidget {
@@ -153,7 +158,7 @@ export function dueSoonWidget(whole: BoardData, input: ({ days?: number; limit?:
   const today = dayString(new Date(now));
   const until = addDays(today, days);
   const last = boardDoneColumn(data.board);
-  const due = data.tasks.filter((t) => t.due && t.column !== last && t.due <= until).sort(byDue);
+  const due = nowFirst(data.tasks.filter((t) => t.due && t.column !== last && t.due <= until), today);
   const add = addLine(data, "Add a task for today", { due: "today" }, c);
   const base = { title: "Due soon", updatedAt: now, ...chosenWords(data, c), ...(add ? { add } : {}) };
   if (!due.length) return { ...base, kind: "empty", empty: { text: days === 1 ? "Nothing due in the next day." : `Nothing due in the next ${days} days.`, icon: "check" } };
@@ -164,13 +169,13 @@ export function dueSoonWidget(whole: BoardData, input: ({ days?: number; limit?:
   };
 }
 
-/** This person's tasks that are not done (`mineOf`): overdue first, then soonest due, then board order. */
+/** This person's tasks that are not done (`mineOf`): just overdue first, then soonest due, then board order. */
 export function myOpenWidget(whole: BoardData, input: ({ limit?: number } & Chosen) | undefined, now = Date.now()): TaskWidget {
   const limit = clampInt(input?.limit, 6, 1, 20);
   const c = input ?? {}, data = chosenTasks(whole, c);
   const today = dayString(new Date(now));
   const last = boardDoneColumn(data.board);
-  const open = mineOf(data).filter((t) => t.column !== last).sort(byDue);
+  const open = nowFirst(mineOf(data).filter((t) => t.column !== last), today);
   const add = addLine(data, "Add a task", { assignee: "me" }, c);
   const base = { title: "My open tasks", updatedAt: now, ...chosenWords(data, c), ...(add ? { add } : {}) };
   if (!open.length) return { ...base, kind: "empty", empty: { text: data.board.personal ? "Nothing open. Add a task when one comes up." : "Nothing assigned to you is open.", icon: "check" } };

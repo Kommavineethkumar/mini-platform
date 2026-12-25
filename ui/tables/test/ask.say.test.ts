@@ -58,6 +58,13 @@ describe("the sentence", () => {
 });
 
 describe("starters", () => {
+  it("stay by the step they were offered in when a row goes", () => {
+    const rows = [["2026-11-02", "210"], ["2026-10-12", "340"], ["2026-12-01", "128"], ["2026-09-20", "265"], ["2026-12-20", "190"]];
+    const of = (some: string[][]) => sheetOf([date("Bought"), number("Pages")], some);
+    const q = starters(of(rows)).find((s) => s.by)!;
+    expect(said(of(rows), q)).toContain("for each month of Bought");
+    expect(said(of(rows.filter((r) => r[1] !== "265")), q)).toContain("for each month of Bought");
+  });
   const list = (s: Sheet): string[] => starters(s).map((q) => said(s, q));
   it("asks what a person would ask of each table", () => {
     expect(list(budget())).toEqual(["Add up Amount for each Category, highest first", "Add up Amount for each month of Date, earliest first", "Add up Amount for each Person, only where Paid is no, highest first", "Add up Amount for each Person, highest first"]);
