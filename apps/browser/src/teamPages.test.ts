@@ -58,6 +58,8 @@ type Held = TeamEntry | TeamPassage | TeamReply | TeamTake | TeamWant | TeamFind
 let entries: Map<string, CollabEntry<Held>>;
 let listeners: Set<() => void>;
 let seq = 0, offline = false;
+/** What happens at the team while a change of the person is on its way. */
+let meanwhile: (() => void) | undefined;
 let scope: CollabScope, scopeListeners: Set<(s: CollabScope) => void>;
 const people = { asha: { id: "u_asha", name: "Asha" }, ben: { id: "u_ben", name: "Ben" } };
 const scopeOf = (role: CollabRole = "member", over: Partial<CollabScope> = {}): CollabScope => ({ kind: "workspace", key: "w:acc/org/ws", workspaceId: "ws", label: { workspace: "Harbour" }, role, capabilities: capabilitiesFor(role, "workspace"), self: people.asha, ...over });
@@ -76,7 +78,7 @@ const collab = {
     return {
       scope: at, readOnly: !at.capabilities.canWrite, status: "live",
       get: (id: string) => entries.get(id), entries: () => [...entries.values()],
-      update: async (id: string, value: Held) => { guard(id, value); write(need(at.self).id, id, value); },
+      update: async (id: string, value: Held) => { guard(id, value); await null; meanwhile?.(); write(need(at.self).id, id, value); },
       remove: async (id: string) => { guard(id); entries.delete(id); for (const l of [...listeners]) l(); },
       batch: async (ops: ({ op: "del"; id: string } | { op: "set"; id: string; value: Held })[]) => { for (const o of ops) { guard(o.id, "value" in o ? o.value : undefined); if ("value" in o) write(need(at.self).id, o.id, o.value); else entries.delete(o.id); } for (const l of [...listeners]) l(); },
       subscribe: (ev: string, cb: () => void) => { if (ev === "change") listeners.add(cb); return () => { listeners.delete(cb); }; },
@@ -623,6 +625,18 @@ describe("a reply to a passage", () => {
     expect(note()).toBeNull();
     await act(async () => { write("u_ben", "y:tide:ask3:two2", reply("And Saturday?", 40)); await wait(); });
     expect(note()?.textContent).toContain("Ben replies: And Saturday?");
+  });
+
+  it("stays new when it came while the page was being marked as read", async () => {
+    write("u_ben", "p:tide", bens()); write("u_asha", "q:tide:ask6", passage(people.asha));
+    await open("k1", { url: "https://tides.example/tables" });
+    meanwhile = () => { meanwhile = undefined; write("u_ben", "y:tide:ask6:one1", reply("It moved to one", 20)); };
+    await press("Mark as read", need(note()));
+    meanwhile = undefined;
+    await list();
+    expect(root.querySelector(".tp-row .lnk")?.textContent).toMatch(/^New: /);
+    await press("Mark as read: Tide tables");
+    expect(root.querySelector(".tp-row .lnk")?.textContent).not.toMatch(/^New: /);
   });
 
   it("stands under its passage on the list, the last ones first shown, and one’s own can be taken off", async () => {

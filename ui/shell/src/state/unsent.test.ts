@@ -93,6 +93,24 @@ describe("what is said", () => {
     expect(said()).toEqual([]);
     expect(localStorage.length).toBe(0);
   });
+  it("has no messages left to tell of in a project once the app sent them from elsewhere in the workspace", () => {
+    const P1 = "j:acc/org/ws/p1";
+    noteUnsent(CHORES, P1, offline(1, MESSAGES)); noteUnsent(CHORES, P1, offline(2));
+    noteUnsent(CHORES, "w:acc/org/ws2", offline(1, MESSAGES)); noteUnsent("dev.mini.notes", P1, offline(1, MESSAGES));
+    // One queue for the whole workspace: opened in another of its projects, or in all of it, the app sends what waits.
+    noteUnsent(CHORES, TEAM, live(MESSAGES));
+    const kept = JSON.parse(localStorage.getItem("mini.unsentTeamChanges.v1") ?? "[]") as Unsent[];
+    expect(kept.map((u) => [u.appId, u.scopeKey, u.rooms])).toEqual([[CHORES, "w:acc/org/ws2", { [MESSAGES]: 1 }], ["dev.mini.notes", P1, { [MESSAGES]: 1 }], [CHORES, P1, { chores: 2 }]]);
+    // Two workspaces whose ids begin with their account are two.
+    noteUnsent(CHORES, "j:acc/org/acc/ws/p1", offline(3, MESSAGES)); noteUnsent(CHORES, "w:acc/org/acc/ws2", live(MESSAGES));
+    expect(localStorage.getItem("mini.unsentTeamChanges.v1")).toContain("j:acc/org/acc/ws/p1");
+    noteUnsent(CHORES, "w:acc/org/acc/ws", live(MESSAGES));
+    expect(localStorage.getItem("mini.unsentTeamChanges.v1")).not.toContain("j:acc/org/acc/ws/p1");
+    // Offline again elsewhere, the same messages are counted there, once.
+    localStorage.clear();
+    noteUnsent(CHORES, P1, offline(1, MESSAGES)); noteUnsent(CHORES, TEAM, offline(1, MESSAGES)); noteUnsent(CHORES, TEAM, live(MESSAGES));
+    expect(localStorage.length).toBe(0);
+  });
   it("says it once each time the account comes back, with a way to open the app", () => {
     noteUnsent(CHORES, TEAM, offline(2));
     contexts.value = tree({ status: "offline" });

@@ -516,16 +516,41 @@ describe("going on with a teammate's chat", () => {
       await until(() => team.held(WANTS_ROOM).length === 0);
     });
 
-    const doneNow = async (amy: Awaited<ReturnType<typeof shareWith>>) => {
+    it("does not come back with the question whom to ask once a teammate took the line on and gave it back", async () => {
+      await shareWith();
+      await opens();
+      await until(() => button(ask, pane())?.disabled === false);
+      await press(ask, pane());
+      await until(() => dialog()?.querySelector("select"));
+      const id = partId(list()[0]?.id ?? "", "Book the hall");
+      await act(() => team.put(PARTS_ROOM, id, { v: 1, id, by: { id: "usr_ben", name: "Ben" }, at: Date.now(), is: "on" }, "usr_ben"));
+      await until(() => !dialog() && line().includes("Ben is on this"));
+      await press("Clear", pane());
+      await until(() => button(ask, pane()));
+      await settle(4);
+      expect(dialog()).toBeNull();
+    });
+
+    const doneNow = async (amy: Awaited<ReturnType<typeof shareWith>>, meanwhile?: () => void) => {
       const conv = amy.c.state.conv;
       if (!conv?.todo) throw new Error("no checklist");
       await amy.c.store.saveConversation({ ...structuredClone(conv), todo: conv.todo.map((t) => t.text === "Book the hall" ? { ...t, status: "done" } : t).concat({ ...structuredClone(conv.todo[0]), text: "Send the invites", status: "pending" } as never) } as never);
       await until(() => button("Update…", pane()));
       await press("Update…", pane());
       await until(() => dialog()?.textContent?.includes("Send the invites") && !button("Update shared chat", dialog())?.disabled);
-      await press("Update shared chat", dialog());
+      await act(async () => { button("Update shared chat", dialog())?.click(); meanwhile?.(); });
       await until(() => !dialog());
     };
+    it("keeps who did a line when they say so while the update that has it done goes out", async () => {
+      const amy = await shareWith();
+      await opens();
+      const id = partId(list()[0]?.id ?? "", "Book the hall"), says = (is: Part["is"]) => team.put(PARTS_ROOM, id, { v: 1, id, by: { id: "usr_ben", name: "Ben" }, at: Date.now(), is }, "usr_ben");
+      await act(() => says("on"));
+      await until(() => line().includes("Ben is on this"));
+      await doneNow(amy, () => says("done"));
+      await settle(10);
+      expect(team.held(PARTS_ROOM)).toMatchObject([{ value: { is: "done" } }]);
+    });
     it("asks nobody any more once an update has the line done", async () => {
       const amy = await shareWith();
       await opens();
