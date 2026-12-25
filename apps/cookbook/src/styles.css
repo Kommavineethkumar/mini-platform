@@ -38,6 +38,8 @@ body { background: var(--ground); color: var(--ink); }
 :is(.head, .top) h1 { padding-block: max(0px, calc((var(--hit) - 1lh) / 2)); }
 .top > .ib, .week-nav > .ib { height: var(--hit); }
 .head > h1, .head-text { flex: 1 1 7em; min-width: 0; }
+/* Beside its buttons as long as its longest word fits there, also at a larger text size. */
+.head > h1 { flex-basis: min-content; }
 .head-text p { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--sp-2); font-size: var(--fs-sm); }
 /* As high as the link that comes with the first tick. */
 .head-text p.ticks-line { min-height: var(--hit-sm); }
