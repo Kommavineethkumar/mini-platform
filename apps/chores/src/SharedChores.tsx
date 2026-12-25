@@ -3,7 +3,7 @@ import { mini } from "@mini/sdk";
 import { Button, EmptyPanel, IconButton, MenuItem, Popover, Skeleton } from "@mini/kit";
 import { useWide } from "@mini/kit/src/useWide";
 import type { ComponentChildren } from "preact";
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { AheadDialog } from "./AheadDialog";
 import { AwayDialog } from "./AwayDialog";
 import { ChoreForm, type FormValues } from "./ChoreForm";
@@ -37,7 +37,7 @@ export function listed(c: SharedChore, me: string, today: string): ListedChore {
 }
 
 export function SharedChores({ shared, today, switcher, reminding: [reminder, setReminder], own, onShareOwn, wanted, onWanted }: { shared: Shared; today: string; switcher: ComponentChildren; reminding: ReturnType<typeof useReminder>; /** One's own chores, and the way to move some of them here. */ own: readonly ChoreRow[]; onShareOwn: (rows: ChoreRow[]) => Promise<{ ids: string[]; back: Back }>; wanted: string | null; onWanted: () => void }) {
-  const wide = useWide();
+  const wide = useWide(), nowShared = useRef(shared); nowShared.current = shared;
   const [openId, setOpenId] = useState<string | null>(null);
   const [added, setAdded] = useState("");
   const [dialog, setDialog] = useState<Open | null>(null);
@@ -107,7 +107,7 @@ export function SharedChores({ shared, today, switcher, reminding: [reminder, se
   const edit = async (was: SharedChore, changed: Parameters<Shared["edit"]>[1]) => {
     try { return await shared.edit(was, changed); } catch (e) { const id = was.chore.id, now = find(id); if (now) setDialog({ kind: "edit", id, was: now }); throw e; }
   };
-  async function add(v: FormValues) { const r = await shared.add(v); setDialog(null); setAdded(r.id); say(`Added: ${r.name}`, `Everyone in ${shared.place} sees it.`, r.back); }
+  async function add(v: FormValues) { const r = await shared.add(v); setDialog(null); setAdded(r.id); say(`Added: ${r.name}`, nowShared.current.offline ? "It is sent once you are back online." : `Everyone in ${shared.place} sees it.`, r.back); }
   async function addIdeas(ideas: Idea[]) {
     const r = await shared.addMany(ideas);
     setDialog(null); setAdded(r.ids[0] ?? "");

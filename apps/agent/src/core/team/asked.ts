@@ -1,5 +1,6 @@
 // Whether a teammate already shared a chat about what a person is typing. It goes by the names and notes on the shared list, on this
 // device: what is typed goes nowhere, and no copy is read to find out. docs/design/agent-shared-chats.md
+import { wordsIn } from "../memory/text";
 import type { SharedChat } from "./shared";
 
 /** Words that say nothing of what a chat is about. In other languages the ones a team's chats have in common are found by counting. */
@@ -17,7 +18,7 @@ const root = (word: string): string => {
   return short.length < 3 ? word : short.replace(/([bdfgklmnprt])\1$/, "$1");
 };
 /** What the words are about, each once. */
-export const topicOf = (text: string): Set<string> => new Set(text.normalize("NFKC").toLocaleLowerCase().replace(/['’]s\b|['’]/g, "").split(/[^\p{L}\p{N}]+/u)
+export const topicOf = (text: string): Set<string> => new Set(wordsIn(text.normalize("NFKC").toLocaleLowerCase().replace(/['’]s\b|['’]/g, ""))
   .filter((w) => (w.length > 2 || /\p{N}/u.test(w)) && !PLAIN.has(w)).map(root));
 
 /** Long enough to look at. A command is not a question. */

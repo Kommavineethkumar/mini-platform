@@ -217,6 +217,20 @@ describe("useListMotion", () => {
     expect(of("c")[0]?.frames[0]).toEqual({ transform: "translate(0px, -100px)" });
   });
 
+  it("columns that are scrolled go sideways only", () => {
+    let beside = false, reads = 0;
+    vi.mocked(HTMLElement.prototype.getBoundingClientRect).mockImplementation(function (this: HTMLElement) {
+      const left = beside ? 40 : 0, top = beside ? -1600 : 0; // The page is scrolled anew by the time the new places are read.
+      return { left, top, right: left + 100, bottom: top + 9000, width: 100, height: 9000, x: left, y: top, toJSON: () => ({}) } as DOMRect;
+    });
+    show(["a"], { layout: "", aside: true }); press();
+    const read = vi.mocked(HTMLElement.prototype.getBoundingClientRect);
+    const place = read.getMockImplementation() as (this: HTMLElement) => DOMRect;
+    read.mockImplementation(function (this: HTMLElement) { if (++reads > 1) beside = true; return place.call(this); });
+    show(["a"], { layout: "beside", aside: true });
+    expect(of("a")[0]?.frames[0]).toEqual({ transform: "translate(-40px, 0px)" });
+  });
+
   it("reduced motion keeps the fades and slides nothing; off does nothing", () => {
     applyMotion("reduced");
     show(["a", "b", "c"]); press(); show(["a", "c", "d"]);
