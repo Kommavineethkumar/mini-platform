@@ -2389,6 +2389,8 @@ export function handleEvent(ev: MiniEvent) {
       }
       toast(text, {
         action: label,
+        // An app that tells of its own accord ("1 bill is due today") may do so while the person looks elsewhere: it waits as long as a reminder.
+        ...(ev.deliver === true && !undo ? { icon: "bell", ttl: NOTICE_MS } : {}),
         ...(ev.tone === "error" ? { icon: "warn" as const } : {}),
         // The host says which app raised it (no pane); its action is that app's own Undo only when it names one.
         ...(from ? { source: { app: from } } : {}),
