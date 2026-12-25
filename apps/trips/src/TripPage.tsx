@@ -16,7 +16,7 @@ import { dots } from "./parts";
 import { PlanTab } from "./PlanTab";
 import { type Seat, stillTheirs } from "./leaving";
 import { names } from "./people";
-import { attempt, goAfterAll, trips, under, type Desk, type Sharing, type Tab } from "./shared";
+import { attempt, goAfterAll, trips, under, type Desk, type Place, type Sharing, type Tab } from "./shared";
 import type { Made } from "./teamRooms";
 import { NotGoing, SharedLines, ShareTrip, StopSharing } from "./Together";
 import type { TripOut } from "./worker";
@@ -24,7 +24,7 @@ import type { TripOut } from "./worker";
 const MENU = 280;
 type Open = "edit" | "copy" | "duplicate" | "save" | "share" | "stop" | "leave" | "export" | "deleted";
 
-export function TripPage({ data, tab: asked, desk, sharing, onTab, onBack, onOpen, onImport }: { data: TripOut; tab: Tab; desk: Desk; /** Null outside a team. */ sharing: Sharing | null; onTab: (t: Tab) => void; onBack: () => void; onOpen: (id: string) => void; onImport: () => void }) {
+export function TripPage({ data, tab: asked, at, desk, sharing, onTab, onBack, onOpen, onImport }: { data: TripOut; tab: Tab; /** The booking to bring into sight (shared.ts `Place`). */ at?: Place["at"]; desk: Desk; /** Null outside a team. */ sharing: Sharing | null; onTab: (t: Tab) => void; onBack: () => void; onOpen: (id: string) => void; onImport: () => void }) {
   const { trip, packing } = data, { shared } = trip, { fixed } = desk;
   const costs = useTripCosts(data, !sharing, asked === "costs"), tab: Tab = asked === "costs" && costs === null ? "plan" : asked;
   const pages = usePages(data, desk);
@@ -36,6 +36,7 @@ export function TripPage({ data, tab: asked, desk, sharing, onTab, onBack, onOpe
   /** What they do for the trip, as it was when they said that they do not go. */
   const [theirs, setTheirs] = useState<ReturnType<typeof stillTheirs>>([]);
   const [show, setShow] = useState<string | null>(null), [toDo, setToDo] = useState(false);
+  useEffect(() => { if (at) setShow(at.booking); }, [at]);
   const title = useRef<HTMLHeadingElement>(null), panel = useRef<HTMLDivElement>(null);
   useSettle(panel, tab, SETTLE_SM);
   useEffect(() => title.current?.focus({ preventScroll: true }), []);
