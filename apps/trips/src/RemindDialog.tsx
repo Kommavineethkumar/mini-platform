@@ -44,9 +44,9 @@ export function RemindDialog({ was, onSave, onClose }: { was: Reminder; onSave: 
       <form class="tr-form" onSubmit={(e) => e.preventDefault()} onKeyDown={(e) => { if (e.key === "Enter" && e.target instanceof HTMLInputElement) { e.preventDefault(); save(); } }}>
         <div>
           <SettingRow first title="Morning reminder" sub="Says when a trip starts tomorrow and how much is left to pack or do, what is due before it, and on its days how much is planned. Only while Mini is open." control={<Toggle on={on} onChange={setOn} label="Morning reminder" />} />
-          {on && <SettingRow title="Time" control={<TimeField ariaLabel="Time" value={at} onInput={setAt} width={textPx(130)} />} />}
+          {on && <SettingRow title="Time" control={<TimeField ariaLabel="Time" invalid={!!error && !isTime(at)} describedBy="remind-says" value={at} onInput={setAt} width={textPx(130)} />} />}
         </div>
-        <ErrorNote error={error} />
+        <ErrorNote id="remind-says" error={error} />
       </form>
     </Dialog>
   );

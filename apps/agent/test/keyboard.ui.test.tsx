@@ -6,11 +6,13 @@ import { useState } from "preact/hooks";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { MemoryItem } from "../src/core/memory";
-import type { Step } from "../src/core/types";
+import type { Step, TodoItem } from "../src/core/types";
 import { AskCard, RequestCard } from "../src/ui/AskCard";
+import { RecoveryBanner } from "../src/ui/BotStudio";
 import { ChangesPane } from "../src/ui/ChangesPane";
 import { Chat } from "../src/ui/Chat";
 import { Queue } from "../src/ui/Composer";
+import { TodoList } from "../src/ui/common";
 import { Controller, type UiState } from "../src/ui/controller";
 import { FilesTree } from "../src/ui/FilesTree";
 import { FindInChat } from "../src/ui/FindInChat";
@@ -404,6 +406,36 @@ it("code wider than the chat can be scrolled with the keyboard; code that fits i
     await settle();
     expect(root.querySelector(".md-pre")?.hasAttribute("tabindex")).toBe(false);
   } finally { wide.mockRestore(); room.mockRestore(); }
+});
+
+/** Every box holds this much more than it shows, for as long as `fn` runs. */
+const tall = async (fn: (fits: () => void) => Promise<void>) => {
+  const all = vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockReturnValue(900);
+  const seen = vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(150);
+  try { await fn(() => { all.mockReturnValue(100); }); } finally { all.mockRestore(); seen.mockRestore(); }
+};
+
+it("a checklist longer than its box can be scrolled with the keyboard; one that fits is no Tab stop", () => tall(async (fits) => {
+  const items = (n: number) => Array.from({ length: n }, (_, i) => ({ id: `t${i}`, text: `Task ${i}`, status: "pending" })) as TodoItem[];
+  await act(() => render(<TodoList items={items(30)} />, root));
+  await settle();
+  const list = byLabel("Checklist");
+  expect([list.tagName, list.tabIndex]).toEqual(["UL", 0]);
+  // Folded and opened again it is another list.
+  await press(button("Checklist"));
+  await press(button("Checklist"));
+  expect(byLabel("Checklist").tabIndex).toBe(0);
+  fits();
+  await act(() => render(<TodoList items={items(2)} />, root));
+  await settle();
+  expect(root.querySelector("ul")?.hasAttribute("tabindex")).toBe(false);
+}));
+
+it("the words of a message to a bot that was not confirmed can be scrolled with the keyboard", async () => {
+  const conv = { id: "b", title: "Scout", bot: {}, items: [] };
+  await act(() => render(<RecoveryBanner c={{} as never} s={{ conv, sessions: {}, failedSend: { id: "q", text: "Book the room" } } as never} conv={conv as never} />, root));
+  const quote = byLabel("Your message to Scout");
+  expect([quote.tagName, quote.tabIndex]).toEqual(["BLOCKQUOTE", 0]);
 });
 
 describe("the Changes pane", () => {

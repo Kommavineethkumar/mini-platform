@@ -348,12 +348,24 @@ export function WeekGrid({ days, entries: events, toNow, overlays, marks, onOpen
     return { "data-cell": key, tabIndex: key === tabStop ? 0 : -1, onFocus: () => setStop(key) };
   };
 
+  // An event moved or made longer from the keyboard stays in sight: the hours follow it, as they do under a pointer's drag.
+  const nudged = useRef<{ id: string; end: boolean; at: number } | null>(null);
+  useLayoutEffect(() => {
+    const n = nudged.current, el = scroller.current, v = n && entries.find((o) => o.id === n.id)?.value;
+    nudged.current = null;
+    if (!n || !el || !v || Date.now() - n.at > 2000) return; // a later change, by somebody else, scrolls nothing
+    const top = px(minuteOfDay(v.start)), bottom = Math.min(px(DAY_MINUTES), top + px((v.end - v.start) / MINUTE));
+    if (bottom > el.scrollTop + el.clientHeight) el.scrollTop = bottom - el.clientHeight;
+    if (!n.end && top < el.scrollTop) el.scrollTop = top;
+  }, [entries]);
+
   const nudge = (e: KeyboardEvent, entry: Occurrence, locked: boolean) => {
     if (locked || !e.altKey || e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
     const dir = e.key === "ArrowUp" ? -1 : e.key === "ArrowDown" ? 1 : 0;
     const side = e.key === "ArrowLeft" ? -1 : e.key === "ArrowRight" ? 1 : 0;
     if (!dir && !side) return;
     e.preventDefault();
+    nudged.current = { id: entry.id, end: e.shiftKey, at: Date.now() };
     const v = entry.value;
     const day = startOfDay(v.start);
     if (e.shiftKey) {

@@ -42,9 +42,9 @@ export function RemindDialog({ was, team, onSave, onClose }: { was: Reminder; /*
       <form class="fields" onSubmit={(e) => e.preventDefault()} onKeyDown={(e) => { if (e.key === "Enter" && e.target instanceof HTMLInputElement) { e.preventDefault(); void save(); } }}>
         <div>
           <SettingRow first title="Morning reminder" sub={`Says what you planned for tonight${team ? ", when you cook a shared dinner or bring something to it, and when nobody cooks it yet" : ""}. Nothing on other days, and only while Mini is open.`} control={<Toggle on={on} onChange={setOn} label="Morning reminder" />} />
-          {on && <SettingRow title="Time" control={<TimeField ariaLabel="Time" value={at} onInput={setAt} width={textPx(130)} />} />}
+          {on && <SettingRow title="Time" control={<TimeField ariaLabel="Time" invalid={!!error && !isClock(at)} describedBy="remind-says" value={at} onInput={setAt} width={textPx(130)} />} />}
         </div>
-        <ErrorNote error={error} />
+        <ErrorNote id="remind-says" error={error} />
       </form>
     </Dialog>
   );

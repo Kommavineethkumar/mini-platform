@@ -1,6 +1,8 @@
 // A live view of a terminal on the computer, on the paired phone. Asking raises a request on the computer; nothing shows
 // until the person allows it there. View-only unless the person asked for (and was given) typing.
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { formatShortcut } from "@mini/kit";
+import { focusFree } from "./bits";
 import type { RemoteCtl } from "./state";
 import { TERM_KEYS } from "../termkeys";
 import { createTerminalView, viewMessage, type TerminalView, type ViewState } from "../terminalview";
@@ -29,10 +31,11 @@ export function termTheme(style: Pick<CSSStyleDeclaration, "getPropertyValue">):
   return theme;
 }
 
-/** The options for the real terminal: no blinking cursor when the person asked for less motion, and the kit's colours. */
+/** The options for the real terminal: no blinking cursor when the person asked for less motion, the kit's colours, and its text
+ *  where a screen reader can read it (the drawn screen is a picture to one). */
 export function termOptions(env: { matchMedia?: (q: string) => { matches: boolean }; style?: Pick<CSSStyleDeclaration, "getPropertyValue"> }) {
   const reduce = env.matchMedia?.("(prefers-reduced-motion: reduce)").matches === true;
-  return { convertEol: false, cursorBlink: !reduce, fontSize: TERM_TEXT_PX, scrollback: 2000, allowProposedApi: false, theme: env.style ? termTheme(env.style) : {} };
+  return { convertEol: false, cursorBlink: !reduce, fontSize: TERM_TEXT_PX, scrollback: 2000, allowProposedApi: false, screenReaderMode: true, theme: env.style ? termTheme(env.style) : {} };
 }
 
 const loadXterm: TermLoader = async () => {
@@ -61,9 +64,26 @@ export function PhoneTerminal({ ctl, loadTerm = loadXterm }: { ctl: RemoteCtl; l
     const v = view.current;
     if (live && v && host.current && !term.current) void mount(v, state.phase === "live" && state.write);
   }, [live]);
+  const busy = state.phase === "asking" || state.phase === "waiting" || live;
+  // "See it" and "Close" take each other's place: the keyboard goes on to what came.
+  const row = useRef<HTMLDivElement>(null);
+  const wasBusy = useRef(busy);
+  useLayoutEffect(() => {
+    if (wasBusy.current === busy) return;
+    wasBusy.current = busy;
+    if (focusFree()) row.current?.querySelector<HTMLElement>("button")?.focus({ preventScroll: true });
+  }, [busy]);
   if (!link || sessions.length === 0) return null;
   const target = sessions.some((s) => s.id === chosen) ? chosen : sessions[0].id;
-  const busy = state.phase === "asking" || state.phase === "waiting" || state.phase === "live";
+  const types = state.phase === "live" && state.write;
+  /** The screen takes Tab for the shell. While it is only looked at Tab goes on, and typing is left with the keys that leave Terminal itself. */
+  const leave = (e: KeyboardEvent) => {
+    if (e.key === "Tab" && !types) { e.stopPropagation(); return; }
+    if (e.key.toLowerCase() !== "x" || !e.shiftKey || e.altKey || e.ctrlKey === e.metaKey) return;
+    e.preventDefault();
+    e.stopPropagation();
+    row.current?.querySelector<HTMLElement>("button")?.focus();
+  };
 
   const start = async (write: boolean) => {
     ctl.haptic();
@@ -93,6 +113,7 @@ export function PhoneTerminal({ ctl, loadTerm = loadXterm }: { ctl: RemoteCtl; l
     term.current = t;
     for (const [bytes, reset] of pending.current.splice(0)) { if (reset) t.reset(); t.write(bytes); }
     if (write) {
+      host.current.querySelector("textarea")?.setAttribute("aria-describedby", "phone-term-leave");
       subs.current.push(t.onData((d) => { void v.send(d); }));
       subs.current.push(t.onResize((z) => { void v.resize(z.cols, z.rows); }));
       void v.resize(t.cols, t.rows);
@@ -103,7 +124,7 @@ export function PhoneTerminal({ ctl, loadTerm = loadXterm }: { ctl: RemoteCtl; l
   return (
     <section class="phone-terminal" aria-label="Terminal on your computer">
       <h2 class="m-h">Terminal</h2>
-      <div class="m-row">
+      <div class="m-row" ref={row}>
         {sessions.length > 1 ? (
           <select aria-label="Terminal to see" value={target} disabled={busy} onChange={(e) => setChosen((e.currentTarget as HTMLSelectElement).value)}>
             {sessions.map((s, i) => <option key={s.id} value={s.id}>{s.title || `Terminal ${i + 1}`}</option>)}
@@ -112,7 +133,7 @@ export function PhoneTerminal({ ctl, loadTerm = loadXterm }: { ctl: RemoteCtl; l
           <span class="muted">{sessions[0]?.title || "Terminal 1"}</span>
         )}
         {busy ? (
-          <button type="button" class="btn" onClick={() => { view.current?.close(); }}>Close</button>
+          <button type="button" class="btn" title={types ? `${formatShortcut("Mod+Shift+X")} comes here from the terminal` : undefined} onClick={() => { view.current?.close(); }}>Close</button>
         ) : (
           <>
             <button type="button" class="btn" onClick={() => void start(false)}>{state.phase === "idle" ? "See it" : "Ask again"}</button>
@@ -122,8 +143,9 @@ export function PhoneTerminal({ ctl, loadTerm = loadXterm }: { ctl: RemoteCtl; l
       </div>
       {message && <p role="status" class="m-note" data-phase={state.phase}>{message}</p>}
       {state.phase === "live" && !typing && <p class="m-note">View only. Ask with “See and type” to type from here.</p>}
-      <section ref={host} class="phone-terminal-screen" aria-label="Terminal output" hidden={!live} />
-      {state.phase === "live" && state.write && (
+      <section ref={host} class="phone-terminal-screen" aria-label="Terminal output" hidden={!live} onKeyDownCapture={leave} />
+      {types && <p id="phone-term-leave" class="sr-only">To leave the terminal with the keyboard, press {formatShortcut("Mod+Shift+X")}.</p>}
+      {types && (
         <fieldset class="phone-term-keys" aria-label="Terminal keys">
           {TERM_KEYS.map((k) => <button key={k.id} type="button" class="btn phone-term-key" title={k.title} aria-label={k.title} onClick={() => void view.current?.send(k.data)}>{k.label}</button>)}
         </fieldset>

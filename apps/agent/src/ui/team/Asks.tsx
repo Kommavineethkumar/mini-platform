@@ -14,9 +14,13 @@ import { whenHere } from "./told";
 
 const own = (desk: AskDesk, ask: TeamAsk) => ask.replies.find((r) => r.by.id === desk.me?.id);
 
+/** What this person can do about it now, in the words of its row. */
+export const askNeeds = (desk: AskDesk, ask: TeamAsk): string | undefined => ask.closed !== undefined ? undefined
+  : ask.by.id === desk.me?.id ? ask.replies.length ? answers(ask.replies.length) : undefined : !desk.readOnly && !own(desk, ask) ? "Needs an answer" : undefined;
+
 export function AskRow({ desk, ask, now, picked, onPick }: { desk: AskDesk; ask: TeamAsk; now: number; picked: boolean; onPick: () => void }) {
   const mine = ask.by.id === desk.me?.id, open = ask.closed === undefined;
-  const needs = mine ? open && ask.replies.length > 0 && answers(ask.replies.length) : open && !desk.readOnly && !own(desk, ask) && "Needs an answer";
+  const needs = askNeeds(desk, ask);
   const else_ = !open ? "Closed" : !mine && own(desk, ask) ? "You answered" : undefined;
   return <li data-flip-key={ask.id}><button type="button" class={`tc-row${picked ? " picked" : ""}`} aria-current={picked ? "true" : undefined} onClick={onPick}>
     <Avatar name={ask.by.name} size={28} />
@@ -31,6 +35,15 @@ export function AskPane({ c, door, desk, ask, when, back, onOpenChat }: { c: Con
   const mine = ask.by.id === desk.me?.id, open = ask.closed === undefined, said = own(desk, ask), live = desk.state === "live";
   const [picks, setPicks] = useState<readonly number[]>(said?.picks ?? []);
   const [text, setText] = useState(said?.text ?? "");
+  // An answer sent from this person's other device fills the form too, unless they are writing one here.
+  const shown = useRef(said);
+  useEffect(() => {
+    const last = shown.current;
+    shown.current = said;
+    if (text !== (last?.text ?? "") || picks.join() !== (last?.picks ?? []).join()) return;
+    setPicks(said?.picks ?? []);
+    setText(said?.text ?? "");
+  }, [said?.id, said?.at]);
   const [busy, setBusy] = useState(false);
   const [removing, setRemoving] = useState(false);
   const [error, setError] = useState("");

@@ -46,6 +46,22 @@ it("edits in place, asks before leaving changes out, and gives focus back to Edi
   expect(first()?.company).toBeUndefined();
 });
 
+it("ties what is wrong with a day or a place to its box while a card is changed", async () => {
+  await open();
+  await press("Edit");
+  const about = (label: string) => (field(label).getAttribute("aria-describedby") ?? "").split(" ").map((id) => document.getElementById(id)?.textContent ?? "").join(" ");
+  await type("Year of the birthday, if you know it", "12"); await type("Day of the birthday", "4");
+  await press("Save");
+  expect(field("Month of the birthday").getAttribute("aria-invalid")).toBe("true");
+  expect(about("Day of the birthday")).toMatch(/^Give the birthday a day and a month/);
+  await type("Day of the birthday", ""); await type("Year of the birthday, if you know it", "");
+  await type("Their time", "Nowhere at all");
+  await press("Save");
+  expect(field("Their time").getAttribute("aria-invalid")).toBe("true");
+  expect(about("Their time")).toContain("Choose a place from the list under");
+  expect(field("Day of the birthday").getAttribute("aria-invalid")).toBeNull();
+});
+
 it("keeps unsaved fields while someone else is looked at", async () => {
   await open();
   await press("Edit");

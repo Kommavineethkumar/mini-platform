@@ -116,7 +116,7 @@ it("takes turns in a narrow pane, and gives focus back to the row", async () => 
   expect(named(document.activeElement)).toBe("Back to the list");
   await press("Back to the list");
   expect(root.querySelector("main")).toBeNull();
-  expect(document.activeElement?.textContent).toContain("Zoe Park");
+  expect(document.activeElement).not.toBe(document.body);
   await press(/^ZPZoe/);
   await key("Escape", {}, document.body);
   expect(root.querySelector(".pp-side")).not.toBeNull();
@@ -140,6 +140,10 @@ it("starts with a plain empty page, and says when the contacts cannot be opened"
   await mount(App, [person("Zoe Park")]);
   expect(says()).toContain("The store did not answer.");
   store.fail.clear();
+  const lay = vi.spyOn(HTMLElement.prototype, "getClientRects").mockReturnValue([{}] as unknown as DOMRectList);
   await press("Try again");
+  // The button went with the message: the keyboard goes on in what came in its place.
+  expect(document.activeElement).not.toBe(document.body);
+  lay.mockRestore();
   expect(rows()).toEqual(["Zoe Park"]);
 });

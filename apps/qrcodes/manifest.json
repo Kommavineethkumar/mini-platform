@@ -28,6 +28,22 @@
       "default": "pane"
     }
   ],
+  "intents": [
+    {
+      "intent": "share.url",
+      "title": "Make a QR code",
+      "view": "main",
+      "schemes": [
+        "http",
+        "https"
+      ]
+    },
+    {
+      "intent": "share.text",
+      "title": "Make a QR code",
+      "view": "main"
+    }
+  ],
   "actions": [
     {
       "id": "qrcodes.make.v1",
