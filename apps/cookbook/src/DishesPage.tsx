@@ -6,6 +6,7 @@ import type { Desk } from "./api";
 import { type DishRow, findDishes, flat } from "./dish";
 import { FirstWeek } from "./FirstWeek";
 import type { FirstDish } from "./firstDinners";
+import { type Look, useShownBefore } from "./look";
 import { useScrolledOn } from "./motion";
 import { Dots, More, type MoreItem, Words } from "./parts";
 import { moveRows } from "@mini/kit/src/rowStops";
@@ -26,17 +27,20 @@ function dishMenu(d: DishRow, desk: Desk): MoreItem[] {
   ];
 }
 
-export function DishesPage({ dishes, tags, desk, asked, onAdd, onPlanWeek }: {
+export function DishesPage({ dishes, tags, desk, asked, onAdd, onPlanWeek, look }: {
   dishes: DishRow[]; tags: { name: string; count: number }[]; desk: Desk; onAdd: (paste: boolean) => void;
   /** How often Mini asked for the first step, and the first week made from the dishes that were ticked. */
   asked: number; onPlanWeek: (picks: FirstDish[], people: number) => Promise<void>;
+  /** The list as it was left, kept up to date for the way back. */
+  look?: Look;
 }) {
-  const [query, setQuery] = useState(""), [chosen, setChosen] = useState<string | null>(null), [allTags, setAllTags] = useState(false);
+  const [query, setQuery] = useState(look?.query ?? ""), [chosen, setChosen] = useState<string | null>(look?.tag ?? null), [allTags, setAllTags] = useState(look?.allTags ?? false);
   const search = useRef<HTMLDivElement>(null), list = useRef<HTMLUListElement>(null);
   // The last dish with a tag may be deleted or changed while the tag is chosen.
   const tag = chosen !== null && tags.some((t) => flat(t.name) === flat(chosen)) ? chosen : null;
   const found = useMemo(() => findDishes(dishes, query, tag), [dishes, query, tag]);
-  const chunk = useAutoChunk(found.length, { resetKey: `${query}|${tag}` });
+  const chunk = useAutoChunk(found.length, { resetKey: `${query}|${tag}`, minShown: useShownBefore(look, `${query}|${tag}`) });
+  if (look) Object.assign(look, { query, tag, allTags, shown: chunk.shown });
   useListMotion(list, found.slice(0, chunk.shown).map((d) => d.id), { view: tag ?? "", still: useScrolledOn(found.length, chunk.shown) });
   const narrowed = query.trim() !== "" || tag !== null;
 

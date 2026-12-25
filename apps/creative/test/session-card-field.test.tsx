@@ -28,12 +28,16 @@ vi.mock("@mini/sdk", async original => {
 
 const by = { id: "me", name: "Rico" };
 function fakeRoom() {
+  const told = new Set<() => void>();
   const entries = [{ id: "c1", value: { t: "card", text: "Hack week", lane: "ideas", by, at: 1 } }];
   return {
     scope: { kind: "personal", key: "k", label: { workspace: "k" }, self: by }, status: "live", readOnly: false,
     capabilities: { canArrange: true, canRead: true },
     entries: () => [...entries], arrangement: () => ({}), presence: () => [], setPresence: vi.fn(), arrange: async () => {},
-    subscribe: () => () => {}, get: (id: string) => entries.find((e) => e.id === id), close: vi.fn(),
+    subscribe: (on: string, f: () => void) => { if (on === "change") told.add(f); return () => { told.delete(f); }; },
+    /** The cards that were added come back from the room, as they do live. */
+    arrive: (n: number) => { for (let i = 0; i < n; i++) entries.push({ id: `n${entries.length}`, value: { t: "card", text: `Card ${entries.length}`, lane: "ideas", by, at: 10 + entries.length } }); for (const f of told) f(); },
+    get: (id: string) => entries.find((e) => e.id === id), close: vi.fn(),
     patch: vi.fn(async () => {}), batch: vi.fn(async () => {}), update: vi.fn(async () => {}),
   };
 }
@@ -309,6 +313,25 @@ it("adds a long pasted list a group at a time, in its own order, and loses none 
   expect(times.every((at, i) => i === 0 || at > (times[i - 1] ?? 0))).toBe(true);
   expect(field.value).toBe("");
   expect(lane("Ideas").querySelector(".card-field-foot button")).toBeNull();
+});
+
+it("keeps the field in sight while more of a pasted list waits in it", async () => {
+  const seen = vi.spyOn(HTMLElement.prototype, "scrollIntoView").mockImplementation(() => {});
+  try {
+    const room = await open();
+    await paste(addField(), ideas(57).join("\n"));
+    await act(() => { button(lane("Ideas"), "Add the first 25 of 57 cards")?.click(); });
+    seen.mockClear();
+    await act(async () => { room.arrive(25); await new Promise((r) => setTimeout(r, 30)); });
+    expect(lane("Ideas").querySelectorAll("[data-card]").length).toBe(26);
+    expect(seen.mock.contexts.some((c) => (c as HTMLElement).matches("form.lane-add"))).toBe(true);
+    // Not the first card that was added, as after a single one: that would take the field away again.
+    expect(seen.mock.contexts.some((c) => (c as HTMLElement).matches("[data-card]"))).toBe(false);
+    // Once the keyboard is elsewhere the page is the person's own to scroll.
+    addField().blur(); seen.mockClear();
+    await act(async () => { room.arrive(3); await new Promise((r) => setTimeout(r, 30)); });
+    expect(seen.mock.contexts.some((c) => (c as HTMLElement).matches("form.lane-add"))).toBe(false);
+  } finally { seen.mockRestore(); }
 });
 
 it("adds the cards on Enter too when the list does not fit one card, rather than one card cut short", async () => {
