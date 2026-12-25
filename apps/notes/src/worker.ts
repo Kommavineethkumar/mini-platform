@@ -34,7 +34,8 @@ import { MEETING_KEY } from "./meeting/record";
 import { teamMeetingId } from "./meeting/team";
 import { openAnswer, openAsk, openTodos, type OpenTodo } from "./todos/list";
 import { appendAsk, appendPut, foldName, foldedTitle, newRunningNote, notYetIn } from "./append";
-import { NOTE_GONE, ONLY_READ, addedLines, linesHint, markOf, takeOut, undoAppend } from "./appendUndo";
+import { NOTE_GONE, ONLY_READ, addedLines, linesHint, takeOut, undoAppend } from "./appendUndo";
+import { markOf } from "./mark";
 import { copiedText, copyAsk } from "./copyNote";
 import { type UnchangedNote, unchangedAnswer, unchangedAsk, unchangedIn } from "./unchanged";
 import { backupAsk, backupPage } from "./backup";
@@ -140,7 +141,10 @@ async function listKeys(ctx: WorkerCtx, prefix = KEY_PREFIX): Promise<string[]> 
   return r.keys.filter((k): k is string => typeof k === "string");
 }
 
-const isNote = (n: unknown): n is Note => !!n;
+/** One whose words cannot be read (cut short, or written by a newer Notes) is left out of every list, so it never hides the rest. */
+const isNote = (n: unknown): n is Note => typeof (n as Note | null | undefined)?.text === "string";
+/** What is about to be written over must have been read: what was not is left as it is, and the person is told. */
+const unread = (what: string) => Object.assign(new Error(`${what} could not be read. Nothing was changed, and what was kept is still there. An update of Notes, or a backup, may bring it back.`), { code: "conflict" });
 /** Whether a note passes a `kind` filter: any note when none was asked for. */
 const ofKind = (n: Note, kind: NoteKind | undefined): boolean => kind === undefined || kindOf(n) === kind;
 
@@ -186,7 +190,9 @@ async function eachWindow(read: ReturnType<typeof manyReader>, { keys, have }: O
 const kv = {
   get: async (ctx: WorkerCtx, id: string, expectedWorkspace?: string): Promise<Note | null> => {
     const r = await ctx.cap<{ value?: Note | null }>("storage.kv", expectedWorkspace === undefined ? "get" : "getGuarded", { key: KEY_PREFIX + id, expectedWorkspace });
-    return r?.value ?? null;
+    const note = r?.value ?? null;
+    if (note !== null && !isNote(note)) throw unread("That note");
+    return note;
   },
   set: (ctx: WorkerCtx, n: Note, expectedWorkspace?: string) => ctx.cap("storage.kv", expectedWorkspace === undefined ? "set" : "setGuarded", { key: KEY_PREFIX + n.id, value: n, expectedWorkspace }),
 };
@@ -225,7 +231,7 @@ async function indexedLive(ctx: WorkerCtx, order: DocumentOrder, limit: number, 
   const notes: Note[] = [];
   for (const row of rows) {
     const n = got.get(row.key) as Note | undefined;
-    if (!n || n.id !== row.key.slice(KEY_PREFIX.length) || isTrashed(n)
+    if (!isNote(n) || n.id !== row.key.slice(KEY_PREFIX.length) || isTrashed(n)
         || n.pinned !== row.pinned || n.updatedAt !== row.updatedAt || !ofKind(n, kind)) return undefined;
     notes.push(n);
   }
@@ -379,9 +385,12 @@ async function search(ctx: WorkerCtx, query: string, limit: number, kind?: NoteK
 
 /** Each note's earlier versions: one key per note, a bounded list, guarded like the note itself. */
 const revs = {
+  stored: async (ctx: WorkerCtx, id: string, expectedWorkspace?: string): Promise<unknown> =>
+    (await ctx.cap<{ value?: unknown }>("storage.kv", expectedWorkspace === undefined ? "get" : "getGuarded", { key: REV_PREFIX + id, expectedWorkspace }))?.value ?? null,
+  /** Those that can be read. `keep` writes on what is stored, so one that cannot be read stays among them. */
   get: async (ctx: WorkerCtx, id: string, expectedWorkspace?: string): Promise<Revision[]> => {
-    const r = await ctx.cap<{ value?: Revision[] | null }>("storage.kv", expectedWorkspace === undefined ? "get" : "getGuarded", { key: REV_PREFIX + id, expectedWorkspace });
-    return Array.isArray(r?.value) ? r.value : [];
+    const list = await revs.stored(ctx, id, expectedWorkspace);
+    return Array.isArray(list) ? list.filter((r): r is Revision => typeof r?.id === "string" && typeof r.text === "string") : [];
   },
   set: (ctx: WorkerCtx, id: string, list: Revision[], expectedWorkspace?: string) => ctx.cap("storage.kv", expectedWorkspace === undefined ? "set" : "setGuarded", { key: REV_PREFIX + id, value: list, expectedWorkspace }),
   /**
@@ -391,7 +400,8 @@ const revs = {
    */
   async keep(ctx: WorkerCtx, prev: Note, nextText: string, expectedWorkspace?: string, force = false, always = false): Promise<Revision[] | null> {
     try {
-      const list = await revs.get(ctx, prev.id, expectedWorkspace);
+      const list = await revs.stored(ctx, prev.id, expectedWorkspace) ?? [];
+      if (!Array.isArray(list)) throw unread("The earlier versions of this note");
       const next = recordRevision(list, prev, nextText, Date.now(), { force: force || always });
       if (next) await revs.set(ctx, prev.id, next, expectedWorkspace);
       return next ?? list;
@@ -852,7 +862,7 @@ const worker: WorkerActions<NotesActions> = withWholeText(defineWorker<NotesActi
       const left = takeOut(cur.text, added, cur.updatedAt === added.updatedAt);
       if ("why" in left) throw Object.assign(new Error(left.why), { code: "conflict" });
       try {
-        const { note, undo } = await worker["notes.update.v1"]({ id, text: left.text, expectedUpdatedAt: cur.updatedAt, ...(input.expectedWorkspace === undefined ? {} : { expectedWorkspace: input.expectedWorkspace }) }, ctx);
+        const { note, undo } = await worker["notes.update.v1"]({ id, text: left.text, expectedUpdatedAt: cur.updatedAt, ...(input.expectedWorkspace === undefined ? {} : { expectedWorkspace: input.expectedWorkspace }), keepVersion: true }, ctx);
         return { note, removed: true, ...(undo ? { undo } : {}) };
       } catch (e) {
         if ((e as Error)?.message !== CHANGED_SINCE || attempt === APPEND_ATTEMPTS) throw e;
@@ -1043,9 +1053,10 @@ const worker: WorkerActions<NotesActions> = withWholeText(defineWorker<NotesActi
     if (!cur) throw Object.assign(new Error("That note is no longer here."), { code: "not_found" });
     if (isTrashed(cur)) throw inTrash(IN_TRASH);
     const left = withoutTodo(cur.text, input);
-    if (left.bare) await worker["notes.delete.v1"]({ id, expectedUpdatedAt: cur.updatedAt, expectedWorkspace: input.expectedWorkspace }, ctx);
-    else await worker["notes.update.v1"]({ id, text: left.text, expectedUpdatedAt: cur.updatedAt, expectedWorkspace: input.expectedWorkspace }, ctx);
-    return { removed: true };
+    const { undo } = left.bare
+      ? await worker["notes.delete.v1"]({ id, expectedUpdatedAt: cur.updatedAt, expectedWorkspace: input.expectedWorkspace }, ctx)
+      : await worker["notes.update.v1"]({ id, text: left.text, expectedUpdatedAt: cur.updatedAt, expectedWorkspace: input.expectedWorkspace, keepVersion: true }, ctx);
+    return { removed: true, ...(undo ? { undo } : {}) };
   },
 
   async "notes.launcher.search.v1"(input, ctx) {
@@ -1068,7 +1079,7 @@ const worker: WorkerActions<NotesActions> = withWholeText(defineWorker<NotesActi
     if (!cur) throw noNote(id);
     mayChange(cur, ctx);
     if (isTrashed(cur)) throw inTrash(IN_TRASH);
-    if (input.expectedUpdatedAt !== undefined && input.expectedUpdatedAt !== cur.updatedAt) throw changedSince();
+    if (input.expectedUpdatedAt !== undefined && input.expectedUpdatedAt !== cur.updatedAt && (input.expectedMark === undefined || markOf(cur.text) !== input.expectedMark)) throw changedSince();
     const rev = (await revs.get(ctx, id, input.expectedWorkspace)).find((r) => r.id === revisionId);
     if (!rev) throw Object.assign(new Error("That revision is no longer kept. Notes keeps the last 10 versions of each note."), { code: "not_found" });
     if (rev.text === cur.text) return { note: view(cur), restored: false };

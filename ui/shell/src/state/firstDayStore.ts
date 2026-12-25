@@ -54,25 +54,33 @@ const found = signal<{ place: string; scope: CollabScope; who: Member[]; free: n
 /** When each place was last asked about: Home comes up often, and people join seldom. */
 const asked = new Map<string, number>();
 const AGAIN_MS = 10 * 60_000;
+/** The Portal says that who belongs somewhere in this organisation has changed. */
+export const crewChanged = (ev: MiniEvent, scope: CollabScope): boolean => ev.type === "portal.invalidate" && ev.account === scope.account && bare(String(ev.orgId ?? "")) === bare(scope.orgId ?? "") && Array.isArray(ev.scopes) && ev.scopes.includes("members");
+/** Which look is the latest: an older one that comes in after it says nothing. */
+let look = 0;
 
 const countFree = (b: OnBoard): number => { const f = freeTasks(b); return f.shown.length + f.more; };
-/** Look who is here, and whether somebody is new. Asked when Home comes up. */
-export async function lookWhoJoined(): Promise<void> {
+/** Look who is here, and whether somebody is new. Asked when Home comes up. `again`: who is here has changed. */
+export async function lookWhoJoined(again = false): Promise<void> {
   const scope = activeTeamScope.peek(), place = placeOf(scope), me = scope?.self?.id;
-  if (!scope || !place || !me || !scope.capabilities.canWrite || connection.peek() !== "online" || Date.now() - (asked.get(place) ?? 0) < AGAIN_MS) return;
+  if (!scope || !place || !me || !scope.capabilities.canWrite || connection.peek() !== "online" || (!again && Date.now() - (asked.get(place) ?? 0) < AGAIN_MS)) return;
   asked.set(place, Date.now());
+  const mine = ++look;
   try {
     const members = await membersIn(scope, placePath(scope));
-    if (members.length > CREW_MAX) return;
+    if (mine !== look || members.length > CREW_MAX) return;
     const was = book()[place], crew = lookAt(was, members.map((m) => m.userId), Date.now());
     if (!was || JSON.stringify(was) !== JSON.stringify(crew)) save(place, crew);
     if (!Object.keys(crew.since).length) { if (found.peek()?.place === place) found.value = null; return; }
     const [about, hellos, board] = await Promise.all([get(scope, placePath(scope)), readHellos(scope, members), get(scope, `${placePath(scope)}/board`)]);
+    if (mine !== look) return;
     const it = isObj(about) && isObj(about[scope.kind]) ? (about[scope.kind] as Record<string, unknown>) : {}, str = (v: unknown) => (typeof v === "string" ? v : null);
     const who = isTold(members, me, { lead: str(it.leadUserId), createdBy: str(it.createdBy) }) ? newcomers(crew, members, me, hellos) : [];
     found.value = who.length ? { place, scope, who, free: countFree(parseBoard(board)), ahead: hellos.filter((h) => h.ahead && h.by.id === me && who.some((m) => m.userId === h.to)) } : null;
   } catch { asked.delete(place); }
 }
+/** Somebody joined or left while Home is up. */
+export function crewCame(ev: MiniEvent): void { const scope = activeTeamScope.peek(); if (scope && crewChanged(ev, scope)) void lookWhoJoined(true); }
 /** The people Home names, in the place in front. */
 export const joined = computed(() => { const f = found.value; return f && f.place === placeOf(activeTeamScope.value) ? f : null; });
 /** They are no news any more: helped, or the person said not now. */

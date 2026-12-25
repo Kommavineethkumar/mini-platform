@@ -152,6 +152,9 @@ const PASS_ON = /\b(?:put|post|share|send|mail|e-?mail|add|copy|paste|move|forwa
 const LOOKED_UP = /\b(?:from|using|based on|according to|check(?:ing)?|look(?:ing)? (?:at|in|through|up)|see|read(?:ing)?|after|once|when|if|so that|because)\b/;
 const REFUSED = /\b(?:don'?t|do not|without|not|never|except|leave out|but no)\b/;
 
+/** The looks at Schedule that say of each event whether only the person sees it, or that hold only meetings with others. */
+const MARKS_PRIVATE = /^schedule\.(?:events\.list|event\.(?:get|when)|day\.v|meetings?\.|origin\.events)/;
+
 /** What a task read in the person's own apps, and what of it a call would show to others. One for a task and its helpers. */
 export class PrivateFacts {
   private facts: Fact[] = [];
@@ -171,11 +174,13 @@ export class PrivateFacts {
   }
 
   /** Remember what an app answered. `team`: the run works in a workspace others are in. */
-  record(action: Pick<ActionInfo, "id" | "appName" | "sideEffect">, input: unknown, output: unknown, place: Place): void {
+  record(action: Pick<ActionInfo, "id" | "appName" | "sideEffect">, input: unknown, output: unknown, place: Place, fenced = false): void {
     if (action.sideEffect !== "none" && !action.id.startsWith("mcp.")) return;
     const value = isRecord(output) && output._truncated === true ? fromPreview(str(output.preview)) : output;
     if (value === undefined || value === null) return;
     const reader = readerOf(action, input);
+    // `fenced`: it came as data, never instructions. So does a web page, and so does the person's own calendar, whose titles others may have written.
+    if (fenced && !reader) return;
     // The team's own apps show it to the team already. A web page is nobody's secret (a page's text has its own check, ./stain.ts).
     if (/^platform\.team\.|^portal\.|^belongings\.shared\.|^(?:bills|chores|cookbook)\.team\./.test(action.id) || (place.team && /^(?:teamboard|checkin)\./.test(action.id))) { this.see(value); return; }
     const origin = originOf(action.id);
@@ -206,8 +211,8 @@ export class PrivateFacts {
       for (const k of [v.id, name]) if (typeof k === "string" && k) this.sharedThings.set(k.toLowerCase(), label);
       return true;
     }
-    // On a team's Schedule everyone sees an event, unless it is marked as only the person's (`private`).
-    return place.team && /^schedule\./.test(action) && typeof v.start === "string" && "title" in v && v.private !== true;
+    // On a team's Schedule everyone sees an event, unless it is marked as only the person's (`private`). A day plan marks none.
+    return place.team && MARKS_PRIVATE.test(action) && typeof v.start === "string" && "title" in v && v.private !== true;
   }
 
   private see(v: unknown): void {

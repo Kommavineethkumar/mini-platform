@@ -13,6 +13,8 @@ export interface TeamReading {
   articles: readonly TeamArticle[] | null;
   mayWrite: boolean;
   unreachable: boolean;
+  /** There is no connection: what the person does here goes to the team later. */
+  offline: boolean;
   find: (id: string | null) => TeamArticle | undefined;
   mayTakeOff: (a: TeamArticle) => boolean;
   /** Each throws a sentence for the person when it did not get there. What the last two give back undoes them. */
@@ -38,7 +40,7 @@ export function useTeamReading(): TeamReading | undefined {
   };
   const at = (key: string) => room?.get(key);
   return {
-    place: placeName(team), articles, unreachable: unopened,
+    place: placeName(team), articles, unreachable: unopened, offline: rs.status === "offline",
     mayWrite: !!room && !rs.readOnly && rs.status !== "access-removed" && rs.status !== "closed",
     find: (id) => (id ? articles?.find((a) => a.id === id) : undefined),
     mayTakeOff: (a) => mayTakeOff(a, self.id, role),

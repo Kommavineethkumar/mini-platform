@@ -289,7 +289,8 @@ export function useEquipment(workspace: string | undefined, today: string, onLos
       const beside = [careKey(row.key), recallKey(row.key)].flatMap((id): Op[] => { const value = r.get(id)?.value; return value ? [{ op: "set", id, value }] : []; });
       await gone(r, row.key, seqOf(r, row));
       tookBack(row.key);
-      return () => run(async (q) => { await both(q, { op: "set", id: row.key, value: row.item, ifSeq: q.get(row.key)?.seq ?? 0 }, [...showing(q, row.key, row.picture ?? ""), ...beside]); did(row.key, row.item, UNDID); });
+      // Somebody may have shared it again since: theirs stays, and the person is told.
+      return () => run(async (q) => { await both(q, { op: "set", id: row.key, value: row.item, ifSeq: 0 }, [...showing(q, row.key, row.picture ?? ""), ...beside]); did(row.key, row.item, UNDID); });
     }),
     ask: (row, note) => run(async (r) => {
       const { id, value } = askOf(row, me, note);
@@ -313,7 +314,7 @@ export function useEquipment(workspace: string | undefined, today: string, onLos
     endCheck: () => run(async (r) => {
       const was = r.get(CHECK_KEY)?.value;
       if (was) await r.remove(CHECK_KEY);
-      return async () => { if (was) await run((q) => q.update(CHECK_KEY, was, { ifSeq: q.get(CHECK_KEY)?.seq ?? 0 })); };
+      return async () => { if (was) await run((q) => q.update(CHECK_KEY, was, { ifSeq: 0 })); };
     }),
     // That a thing is where it should be is no news, and thirty of them would hide what is.
     looked: (row, there) => run(async (r) => {

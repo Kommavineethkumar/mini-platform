@@ -6,7 +6,7 @@ import { addressParts, parseAddress, userAddress, workMoveAllowed, type BotAddre
 import { assigneeKind, bare, groupByColumn, isAssignedTo, isBotTask, moveLocal, standsAt } from "./core";
 import type { AssigneeIn, BlockedBy, Board, BoardData, Column, Comment, Ctx, FieldDef, FieldValues, Milestone, MyTask, Person, Risk, Task, TaskWork, WorkState } from "./core";
 import type { BoardApi, ListFilter, MilestoneIn, MilestonePatch, MoveArgs, NewTask, TaskPatch } from "./portal";
-import { boardIsFull, type Kept, layOut, partKey, readKept } from "./boardParts";
+import { boardIsFull, boardOrNothing, type Kept, layOut, partKey, readKept, withOdd } from "./boardParts";
 import { MAX_DEPENDENCIES } from "./plan";
 import { untouchedSample, type ProjectPlan } from "./projectPlan";
 import type { DecisionRecord, WorkDecision } from "./decisions";
@@ -139,12 +139,16 @@ export async function savedBoard(store: Pick<KvStore, "get">, workspace: string)
   return state && { ...state, tasks: upgradeTasks(state.tasks).tasks };
 }
 
-/** The workspace's board, seeded (and saved) the first time it is opened. */
+/**
+ * The workspace's board, seeded (and saved) the first time it is opened. Where something is stored that is not a board, the starting
+ * points are answered but never saved over it (`personalApi` says that it could not be read).
+ */
 export async function loadPersonal(store: KvStore, workspace: string, now = Date.now()): Promise<PersonalState> {
   const key = personalKey(workspace);
   const { raw: got, state } = await readKept(store, key);
   if (state) return { ...state, tasks: upgradeTasks(state.tasks).tasks };
   const seeded = seedState(workspace, now);
+  if (got !== undefined && got !== null) return seeded;
   const swapped = store.compareExchange ? await store.compareExchange(key, got ?? undefined, seeded).catch((e) => { if ((e as { code?: unknown })?.code === "unsupported") return null; throw e; }) : null;
   if (swapped === null) await store.set(key, seeded);
   else if (!swapped) {
@@ -482,19 +486,20 @@ export function personalBoard(store: KvStore, ctx: Pick<Ctx, "workspace">, clock
     try {
       if (atomic && store.swapMany) {
         const l = layOut(next, was, LAST_COLUMN, () => newDriver().slice(4));
-        if (l) return await store.swapMany(key, was.raw, { [key]: l.main, ...Object.fromEntries([...l.add].map(([id, part]) => [partKey(key, id), part])) }, l.drop.map((id) => partKey(key, id)));
+        if (l) return await store.swapMany(key, was.raw, { [key]: withOdd(l.main, was, l.drop), ...Object.fromEntries([...l.add].map(([id, part]) => [partKey(key, id), part])) }, l.drop.map((id) => partKey(key, id)));
       }
       if (split) throw boardIsFull();
-      if (atomic) return await swap(was.raw ?? undefined, next);
-      await store.set(key, next);
+      const whole = withOdd(next, was, []);
+      if (atomic) return await swap(was.raw ?? undefined, whole);
+      await store.set(key, whole);
       return true;
     } catch (e) { throw /larger than 1 MB|at most 4 MiB/i.test(e instanceof Error ? e.message : String(e)) ? boardIsFull() : e; }
   };
-  // The first read of an empty (or corrupt) key seeds it. Reads that overlap there (the view loads the board and its milestones
+  // The first read of an empty key seeds it; one that holds something that is not a board is left alone (`boardOrNothing`). Reads that overlap there (the view loads the board and its milestones
   // at once) share one seed: two seeds a millisecond apart get different task ids, and on a host without the atomic swap the
   // later one replaced the board the view already showed, so its first edit failed with "no longer on your personal board".
   let seeding: Promise<PersonalState> | undefined;
-  const seed = () => (seeding ??= loadPersonal(store, ws, clock()).finally(() => { seeding = undefined; }));
+  const seed = () => (seeding ??= readKept(store, personalKey(ws)).then((was) => { boardOrNothing(was); return loadPersonal(store, ws, clock()); }).finally(() => { seeding = undefined; }));
   const cloneJson = <V>(v: V): V => {
     if (v === null || typeof v !== "object") return v;
     if (Array.isArray(v)) {
