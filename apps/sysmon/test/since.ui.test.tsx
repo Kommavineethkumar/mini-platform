@@ -27,16 +27,16 @@ it("says what closing something gave back, and counts again from now when asked"
   await act(() => { render(<App mode="diagnostics" live={live} actions={{ copy: vi.fn(async () => true), openCacheFolder: vi.fn(async () => {}), clearCaches: vi.fn() }} appVersion="1" openDiagnostics={() => {}} />, host); });
   expect(line()?.textContent).toContain("then look here again to see how much memory it gave back.");
   await act(async () => { await f.fire(2000); await settle(); });
-  expect(line()?.textContent).toContain("120 MB less than at 12:00, mostly Web pages.");
+  expect(line()?.textContent).toContain("120 MB less than at 12:00 PM, mostly Web pages.");
   const press = count();
   press?.focus();
   await act(() => { press?.click(); });
-  expect(line()?.textContent).toContain("Counting since 12:01:00.");
+  expect(line()?.textContent).toContain("Counting since 12:01:00 PM.");
   expect(document.activeElement).toBe(count());
   await act(async () => { await f.fire(2000); await settle(); });
-  expect(line()?.textContent).toContain("Counting since 12:01:00.");
+  expect(line()?.textContent).toContain("Counting since 12:01:00 PM.");
   await act(async () => { await f.fire(2000); await settle(); });
-  expect(line()?.textContent).toContain("340 MB more than at 12:01, mostly Web pages.");
+  expect(line()?.textContent).toContain("340 MB more than at 12:01 PM, mostly Web pages.");
   // Nothing here is read out with every reading: only the press speaks.
   expect(line()?.querySelector("[role=status]")?.textContent).toBe("Counting from now.");
 });

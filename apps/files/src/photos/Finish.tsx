@@ -1,5 +1,5 @@
 // Go through photos (Labs): the end. What was chosen, and what should happen to it now. Nothing has been touched until the button here.
-import { useEffect, useMemo, useState } from "preact/hooks";
+import { useEffect, useId, useMemo, useState } from "preact/hooks";
 import { Banner, Button, Icon, Radio } from "@mini/kit";
 import { countUp, type Choice, type Choosing } from "./choose";
 import type { Photo } from "./photo";
@@ -26,14 +26,14 @@ export function Finish({ folder, photos, state, there, pictures, busy, onDo, onS
   const counts = countUp(state, photos);
   const ways: Way[] = [...(counts.keep ? ["copy", "move"] as const : []), ...(counts.leave ? ["trash"] as const : [])];
   const [chosen, setWay] = useState<Way>("copy"), way = ways.includes(chosen) ? chosen : ways[0], [refused, setRefused] = useState("");
-  const [name, setName] = useState(() => freeFolder(there.map((entry) => entry.name)));
+  const wrongId = useId(), [name, setName] = useState(() => freeFolder(there.map((entry) => entry.name)));
   const goal = folderFor(folder, name, there), wrong = way !== "trash" && "problem" in goal ? goal.problem : "";
   const final = useMemo(() => way && planFinal(way, state, photos, "to" in goal ? goal.to : undefined), [way, state, photos, name]);
   const kept = chosenAs(state, photos, "keep"), left = chosenAs(state, photos, "leave"), along = final ? final.files.length - final.photos.length : 0;
   const stay = [counts.unsure ? `${called(chosenAs(state, photos, "unsure"))} you were not sure of` : "", counts.todo ? `${plural(counts.todo, "photo")} you have not looked at` : ""].filter(Boolean).join(" and ");
   const field = <span class="ph-into">
-    <label><span>New folder in {placeOf(folder)}</span><input class="inp" value={name} aria-invalid={!!wrong} onInput={(e) => setName(e.currentTarget.value)} onFocus={(e) => e.currentTarget.select()} /></label>
-    {wrong ? <span class="ph-wrong" role="alert"><Icon name="warn" size={12} />{wrong}</span> : "exists" in goal && goal.exists && <span>This folder is there already. They join what is in it.</span>}
+    <label><span>New folder in {placeOf(folder)}</span><input class="inp" value={name} aria-invalid={!!wrong} aria-describedby={wrong ? wrongId : undefined} onInput={(e) => setName(e.currentTarget.value)} onFocus={(e) => e.currentTarget.select()} /></label>
+    {wrong ? <span id={wrongId} class="ph-wrong" role="alert"><Icon name="warn" size={12} />{wrong}</span> : "exists" in goal && goal.exists && <span>This folder is there already. They join what is in it.</span>}
   </span>;
   return <div class="ph-finish">
     <div class="ph-sum">

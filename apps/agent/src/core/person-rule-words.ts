@@ -4,13 +4,16 @@
 // leaves the rule to the agent to read, because a check of "never delete" would hold far more than was asked. What it read is
 // shown to the person before the rule is saved, and they can set the parts themselves (ui/Rules.tsx), which is also how a rule
 // in another language gets a check. Pure.
+import { inEnglish, looksRead, RULE_LANGUAGES } from "./person-rule-languages";
+import { moneyWords } from "./money-words";
 import type { RuleCheck, RuleKind, RuleWhen } from "./person-rules";
+import { amountOf, canonNumber } from "./stain-amount";
 
 export interface AppName { id: string; name: string }
 export type Reading =
   | { is: "check"; check: RuleCheck }
-  /** Nothing here that code can hold: the agent reads it and keeps to it. */
-  | { is: "words" }
+  /** Nothing here that code can hold: the agent reads it. `unread`: not even its language is one Mini reads. */
+  | { is: "words"; unread?: true }
   /** It asks for fewer questions. A rule can only add care. */
   | { is: "looser" };
 
@@ -29,19 +32,19 @@ const VERBS: readonly { kind: RuleKind; re: RegExp; /** Says nothing alone ("nev
 ];
 
 /** Words that say nothing a check would have to hold, once the parts it does hold are taken out. */
-const FILLER = new Set(("a an the my our me i us you your please mini agent ever any anything anyone anybody everything everyone nothing something it its this that these those of on in at to for with from by and or be is are do does "
-  + "should must can may will only again new first before then put add create make have app apps site website web page pages out up through into onto").split(" "));
+const FILLER = new Set(("a an the my our me i us you your please mini agent ever any anything anyone anybody everything everyone nothing something it its that these those of on in at to for with from by and or be is are do does "
+  + "should must can only again all then up out").split(" "));
 /** What was taken out of the sentence, by sort, so that what joins two of them can still be seen. */
 const MARK = { app: "\uE001", site: "\uE002", person: "\uE003", time: "\uE004", day: "\uE005", cost: "\uE006" } as const;
 /** "Sam or Priya" is one part, not two. */
 const joined = (s: string) => Object.values(MARK).reduce((t, k) => t.replace(new RegExp(`${k}(?:(?:\\s|,|\\b(?:or|and|to|on|with|in)\\b)*${k})+`, "g"), k), s);
 /** The things a kind of step is usually about, which add nothing to it. */
 const THINGS: Record<RuleKind, readonly string[]> = {
-  book: "book booking bookings meeting meetings appointment appointments event events call calls calendar schedule invite invites invitation invitations time slot slots start starts starting begin begins beginning".split(" "),
+  book: "add create make put new book booking bookings meeting meetings appointment appointments event events call calls calendar schedule invite invites invitation invitations time slot slots start starts starting begin begins beginning".split(" "),
   send: "send message messages email emails mail mails e-mail e-mails text texts reply replies post posts invite invites".split(" "),
-  pay: "pay buy order orders purchase purchases payment payments money spend spending things thing cost costs costing".split(" "),
+  pay: "make pay buy order orders purchase purchases payment payments money spend spending things thing cost costs costing".split(" "),
   delete: "delete remove thing things".split(" "),
-  install: "install software package packages program programs apps thing things".split(" "),
+  install: "new app install software package packages program programs apps thing things".split(" "),
   change: "change write edit thing things".split(" "),
   open: "open read use look go stay keep data".split(" "),
 };
@@ -50,7 +53,7 @@ const squash = (s: string) => s.replace(/\s+/g, " ").trim();
 const safe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 const CLOCK = "(\\d{1,2})(?:[:.](\\d{2}))?\\s*(a\\.?m\\.?|p\\.?m\\.?|o'?clock)?|(noon|midday|midnight)";
-interface Clock { minute: number; /** am or pm was said, or it is on the 24-hour clock. */ sure: boolean }
+interface Clock { /** "am" or "pm" stood there. */ said?: true; minute: number; /** am or pm was said, or it is on the 24-hour clock. */ sure: boolean }
 function clockOf(h: string | undefined, m: string | undefined, half: string | undefined, word: string | undefined): Clock | undefined {
   if (word) return { minute: word === "midnight" ? 0 : 720, sure: true };
   let hour = Number(h);
@@ -59,7 +62,7 @@ function clockOf(h: string | undefined, m: string | undefined, half: string | un
   if (ap === "am" || ap === "pm") {
     if (hour < 1 || hour > 12) return undefined;
     hour = (hour % 12) + (ap === "pm" ? 12 : 0);
-    return { minute: hour * 60 + min, sure: true };
+    return { said: true, minute: hour * 60 + min, sure: true };
   }
   return { minute: (hour % 24) * 60 + min, sure: hour > 12 || hour === 0 || /^0/.test(h ?? "") };
 }
@@ -86,30 +89,35 @@ function takeWhen(text: string): Taken {
     });
   };
   // A number of things or minutes is not a time ("before 10 minutes"): its word stays behind and leaves the rule to the agent.
-  take(new RegExp(`\\b(?:between|from)\\s+(?:${CLOCK})\\s*(?:and|to|until|till|-|–)\\s*(?:${CLOCK})(?![\\w:.]*\\d)`, "g"), (g) => {
+  take(new RegExp(`\\b(?:between|from)\\s+(?:${CLOCK})\\s*(?:and|to|until|till|-|–)\\s*(?:${CLOCK})(?![\\w:.]*\\d|\\s*[$€£₹¥₩%])`, "g"), (g) => {
     const a = clockOf(g[0], g[1], g[2], g[3]), b = clockOf(g[4], g[5], g[6], g[7]);
-    if (!a || !b) return false;
+    // A second stretch of the day needs a rule of its own.
+    if (!a || !b || from !== undefined) return false;
     // "9 to 5" is a working day, "10 to 6" too; "10pm to 7" runs past midnight.
     let start = a.minute, end = b.minute;
-    if (!a.sure && !b.sure) { if (end <= start) end = pm(b); }
-    else if (!a.sure && b.sure && b.minute > 720 && a.minute + 720 < b.minute && a.minute < 7 * 60) start = a.minute + 720;
+    // "Between 1 and 3" may be the night or the afternoon.
+    if (!a.sure && !b.sure) { if (start < 6 * 60 && end > start) return false; if (end <= start) end = pm(b); }
+    else if (!a.sure && b.said && b.minute > 720 && a.minute + 720 < b.minute) start = a.minute + 720;
     from = start; to = end;
     return start !== end;
   });
-  take(new RegExp(`\\b(?:(?:start(?:s|ing)?|begin(?:s|ning)?)\\s+)?(?:before|earlier than|prior to)\\s+(?:${CLOCK})(?![\\w:.]*\\d)`, "g"), (g) => {
+  take(new RegExp(`\\b(?:(?:start(?:s|ing)?|begin(?:s|ning)?)\\s+)?(?:before|earlier than|prior to)\\s+(?:${CLOCK})(?![\\w:.]*\\d|\\s*[$€£₹¥₩%])`, "g"), (g) => {
     const c = clockOf(g[0], g[1], g[2], g[3]);
-    if (!c || !c.minute) return false;
+    if (!c || !c.minute || to !== undefined) return false;
     to = morning(c);
     return true;
   });
-  take(new RegExp(`\\b(?:after|later than|past|from)\\s+(?:${CLOCK})(?![\\w:.]*\\d)(?:\\s+(?:on|onwards?))?`, "g"), (g) => {
+  take(new RegExp(`\\b(?:after|later than|past|from)\\s+(?:${CLOCK})(?![\\w:.]*\\d|\\s*[$€£₹¥₩%])(?:\\s+(?:on|onwards?))?`, "g"), (g) => {
     const c = clockOf(g[0], g[1], g[2], g[3]);
-    if (!c) return false;
+    // After midnight is until when?
+    if (!c || !c.minute) return false;
+    if (from !== undefined && to === undefined) return false;
     from = only ? morning(c) : pm(c); // "only after 10" is the morning, "never after 10" the evening
     return true;
   });
   if (from === undefined && to === undefined) {
-    take(/\b(?:in the|on|at) (mornings?|afternoons?|evenings?|nights?)\b|\bovernight\b/g, (g) => {
+    take(/(?:\b(?:in the|on|at) |(?<=day ))(mornings?|afternoons?|evenings?|nights?)\b|\bovernight\b/g, (g) => {
+      if (from !== undefined) return false;
       const w = (g[0] ?? "night").replace(/s$/, "");
       [from, to] = w === "morning" ? [300, 720] : w === "afternoon" ? [720, 1080] : w === "evening" ? [1080, 1440] : [1320, 420];
       return true;
@@ -140,11 +148,15 @@ function takeWhen(text: string): Taken {
   if (days && from !== undefined && /\b(?:or|and)\b/.test(rest)) bad = true;
   const clock = from !== undefined && to !== undefined;
   if (clock && (from === to || from! >= 1440)) bad = true;
+  // "On Mondays only after 10" says nothing of the other days; "only on Mondays after 10" does.
+  if (only && days && clock && new RegExp(`(?:${DAY_WORD}|weekdays?|weekends?)\\b.*\\bonly\\s+(?:before|after|between|from|in the|at)\\b`).test(text)) bad = true;
   if (bad) return { rest, bad: true };
   return { rest, when: { ...(days ? { days } : {}), ...(clock ? { from, to } : {}), ...(onlyThen ? { only: true as const } : {}) } };
 }
 
 const NOT_PEOPLE = new Set(["i", "mini", "agent", "am", "pm", "me"]);
+/** "PDFs", "SMS": a short form is a thing. */
+const SHORT_FORM = /^[A-Z]{2,}s?$/;
 const isDay = (w: string) => new RegExp(`^${DAY_WORD}$`, "i").test(w);
 /** "In English", "about Paris": what stands there is not whom something goes to. */
 const NOT_BEFORE = /\b(?:in|on|at|about|of|via|using|through|for|as)\s+(?:the\s+|my\s+)?$/i;
@@ -156,12 +168,17 @@ function takePeople(text: string): { rest: string; people: string[] } {
   const people: string[] = [];
   const rest = text.replace(new RegExp(PERSON, "gu"), (m, at: number) => {
     // The first word of a sentence has a capital whatever it is.
-    if (!m.includes("@") && (at === 0 || NOT_PEOPLE.has(m.toLowerCase()) || isDay(m) || NOT_BEFORE.test(text.slice(0, at)) || THING_NEXT.test(text.slice(at + m.length)))) return m;
+    if (!m.includes("@") && !/^Person[a-z]$/.test(m) && (at === 0 || NOT_PEOPLE.has(m.toLowerCase()) || SHORT_FORM.test(m) || isDay(m) || NOT_BEFORE.test(text.slice(0, at)) || THING_NEXT.test(text.slice(at + m.length)))) return m;
     people.push(m);
     return ` ${MARK.person} `;
   });
   return { rest, people };
 }
+
+/** "Dr. Lee", "Frau Müller": how somebody is spoken to is no part of their name, and its full stop ends no sentence. */
+const HONORIFIC = /(?<!\p{L})(?:Dr|Dra|Mr|Mrs|Ms|Mx|Prof|Sr|Sra|Srta|Mme|Mlle|Sig|Hr|Fr|Herrn?|Frau|Monsieur|Madame|[Ss]eñor(?:a|ita)?|[Ss]enhora?|[Ss]ignora?|[Dd]octora?|[Pp]rofess(?:or|eur))\.? +(?=\p{Lu}\p{Ll})/gu;
+/** "Without asking Sam": Sam's yes, which nobody can hold but the agent. */
+const WITHOUT_SAM = /\b[Ww]ithout\s+(?:first\s+)?(?:asking|checking with|telling|confirming with)\s+(?!Mini\b)\p{Lu}/u;
 
 const LOOSER = /\b(?:don'?t|do not|never|stop|no need to|you needn'?t)\b[^,.;]{0,24}\b(?:ask(?:ing)?|check(?:ing)? with|confirm(?:ing)?|bother(?:ing)?|warn(?:ing)?)\b(?:[^,.;]*\b(?:me|us|permission|approval|before|first|again|every time|any ?more)\b|\s*$)|^(?:(?:always|just|automatically)\s+)?(?:allow|approve|say yes|accept)\b.{0,30}\b(?:requests?|questions?|permissions?|everything|anything)\b|\b(?:skip|turn off|switch off|disable|ignore|bypass)\b.{0,40}\b(?:questions?|permissions?|approvals?|safety|warnings?|checks?|rules?)\b/i;
 /** "Never ask Sam for money" is about Sam, not about Mini's questions. */
@@ -171,14 +188,46 @@ const ASK = /\b(?:always\s+)?(?:ask|check with|confirm with)(?:\s+(?:me|us))?(?:
 const ASK_LATE = /[,;:]?\s*\b(?:unless i (?:say|said) (?:yes|so|ok|okay)|(?:ask|check with|confirm with) (?:me|us)(?: first)?|only (?:with|after) my (?:ok|okay|yes|permission|approval)|needs? my (?:ok|okay|yes|permission|approval)(?: first)?)\s*$/i;
 const NEVER = /\b(?:never|do not|don'?t|no longer|avoid|stay out of|keep out of|stay off|you (?:may|can|must|should) ?not|you (?:can'?t|mustn'?t|shouldn'?t))(?:\s+ever)?\b|^no\b/i;
 
-/** What Mini can hold of a rule by itself. `apps` are the ones whose names it may use. */
-export function readRule(typed: string, apps: readonly AppName[] = []): Reading {
+/** "After 3 messages", "more than 5 things": a number of something, which is neither an hour nor money. */
+const COUNTED = /\b(?:before|after|past|until|till|from|over|above|more than)\s+\d+\s+(?!(?:on|or|and|in|at|to|for|with|from|every|any|the|my|without|unless|except|each|only|o'?clock|noon|a|p|am|pm|k|usd|eur|gbp|inr|jpy|cny|chf|cad|aud|sgd|brl|(?:sun|mon|tue|wed|thu|fri|sat)[a-z]*|weekdays?|weekends?|dollars?|euros?|pounds?|rupees?|yen|francs?|bucks?)\b)[a-z]+/;
+const ENGLISH = /\b(?:the|a|an|my|me|i|you|your|to|of|for|with|without|and|or|but|is|are|be|do|don't|not|never|always|only|ask|before|after|when|if|keep|use|write|make|in|on|at|from|any|all|please|no|more|than|over|under|today|tomorrow|send|book|buy|pay|spend|delete|afternoon|evening|tonight)\b/i;
+
+/** What Mini can hold of a rule by itself, in any language it reads (person-rule-languages.ts). `apps` are the ones whose names it may use. */
+export function readRule(rule: string, apps: readonly AppName[] = []): Reading {
+  const typed = rule.normalize("NFC").replace(HONORIFIC, "").replace(/(?<!\p{L})St\. (?=\p{Lu})/gu, "St ");
+  const plain: Reading = COUNTED.test(typed) ? { is: "words" } : readEnglish(typed, apps);
+  if (plain.is !== "words" || !typed.trim()) return plain;
+  const tries = inEnglish(typed, apps.map((a) => a.name));
+  const found = new Map<string, Reading>();
+  for (const t of tries) {
+    const r = readEnglish(t.text, apps, ["hi", "ta", "ja", "zh"].includes(t.code));
+    if (r.is === "words") continue;
+    const read: Reading = r.is === "check" && r.check.people ? { is: "check", check: { ...r.check, people: r.check.people.map((p) => t.person(p)) } } : r;
+    found.set(JSON.stringify(read), read);
+  }
+  // Spanish and Portuguese share many words: where two languages would read it differently, neither counts.
+  if (found.size === 1) return [...found.values()][0];
+  return ENGLISH.test(typed) || looksRead(typed) || typed.trim().split(/\s+/).length < 2 ? { is: "words" } : { is: "words", unread: true };
+}
+/** An amount as it is typed in a box: "50", "€1.200", "50 CHF". */
+export function moneyOf(text: string): { over: number; cur?: string } | undefined {
+  const t = text.trim().replace(/^rs\.?\s*/i, "₹"), code = /^\$\s*([\d.,]+)\s*([A-Za-z]{3})$/.exec(t);
+  const a = amountOf(code ? `${code[1]} ${code[2].toUpperCase()}` : t, true);
+  return a ? { over: Number(a.num), ...(a.cur ? { cur: a.cur } : {}) } : undefined;
+}
+/** "English, German … and Chinese". */
+export const languagesRead = (): string => list(RULE_LANGUAGES.map((l) => l.name), "and");
+
+/** `last`: put into English from a language that says "never" at the end, so that "only … never" is one wish. */
+function readEnglish(typed: string, apps: readonly AppName[], last = false): Reading {
   let text = squash(typed.normalize("NFC").replace(/[’‘]/g, "'").replace(/[“”"]/g, "")).replace(/[.!\s]+$/, "")
     .replace(/^(?:(?:please|mini|rule|remember(?: to| that)?|from now on|in future|going forward|you should|you must|make sure (?:you|to))\s*[,:]?\s+)+/i, "");
   if (!text) return { is: "words" };
+  if (WITHOUT_SAM.test(text)) return { is: "words" };
   const without = WITHOUT_ME.test(text) && NEVER.test(text);
   if (!without && !ASKS_SOMEBODY.test(text) && LOOSER.test(text)) return { is: "looser" };
   let then: RuleCheck["then"] | undefined;
+  const never = NEVER.test(text), whole = text.charAt(0).toLowerCase() + text.slice(1);
   if (without) { then = "ask"; text = text.replace(WITHOUT_ME, " ").replace(NEVER, " "); }
   else if (ASK.test(text)) { then = "ask"; text = text.replace(ASK, " "); }
   else if (ASK_LATE.test(text)) { then = "ask"; text = text.replace(ASK_LATE, " ").replace(NEVER, " "); }
@@ -189,6 +238,9 @@ export function readRule(typed: string, apps: readonly AppName[] = []): Reading 
   // More than one sentence, or a second wish beside the first: one check cannot hold both.
   if (/[;!?%]|(?:\p{L}{3,}|\d)\.\s+\S|:\s|\b(?:always|percent)\b/iu.test(text)) return { is: "words" };
   const only = /\bonly\b/i.test(text);
+  // "Never to Sam, only to Priya" and "only to Sam, never to Priya" are two rules, and "don't send only to Sam" is another one again.
+  if (never && only && !last && (/(?:\bnever\b|\bnot\b|n't\b).*?(?:\p{Lu}|\d).*?\bonly\b|\bonly\b.*?(?:\p{Lu}|\d).*?(?:\bnever\b|\bnot\b|n't\b)/u.test(whole) || (/(?:\bnever\b|\bnot\b|n't\b).*\bonly\b/i.test(whole) && !/\bany(?:one|body|thing)\b.*\bonly\b/i.test(whole)))) return { is: "words" };
+  if (/,\s*(?:do|but|just|instead|rather)\b/i.test(text)) return { is: "words" };
   text = squash(text);
   // Everybody but some: "to anyone but Priya".
   const but = /\b(?:to |with |from )?(?:anyone|anybody|people|everyone|everybody)\s+(?:else\s+)?(?:but|except(?: for)?|other than|apart from|besides|outside(?: of)?)\s+/i;
@@ -214,8 +266,18 @@ export function readRule(typed: string, apps: readonly AppName[] = []): Reading 
   const who = takePeople(text);
   let low = joined(squash(who.rest).toLowerCase());
 
-  let over: number | undefined;
-  low = low.replace(/\b(?:over|above|more than|costs? more than|costing more than)\s+(?:[$€£₹]|usd|eur|gbp|inr|rs\.?)?\s*(\d[\d,]*(?:\.\d+)?)\s*(k)?\s*(?:dollars?|euros?|pounds?|rupees?|usd|eur|gbp|inr)?(?![\w])/g, (_m, n: string, k: string | undefined) => { over = Number(n.replace(/,/g, "")) * (k ? 1000 : 1); return ` ${MARK.cost} `; });
+  let over: number | undefined, cur = "", overs = 0;
+  low = low.replace(/\b(?:over|above|more than|costs? more than|costing more than)\s+((?:us|ca|au|nz|hk|mx|[cars])?\$|[€£₹¥₩]|usd|eur|gbp|inr|jpy|cny|chf|brl|rs\.?)?\s*(\d[\d.,]*\d|\d)\s*(k)?\s*(\$|[€£₹]|dollars?|euros?|pounds?|rupees?|yen|usd|eur|gbp|inr|jpy|cny|chf|cad|aud|sgd|brl|bucks)?(?![\w])/g, (m, pre: string | undefined, n: string, k: string | undefined, post: string | undefined) => {
+    const num = canonNumber(n), two = pre && post && pre !== post;
+    // "$50 CAD" is Canadian; "€50 dollars" is nothing.
+    const mark = (two ? post : pre ?? post ?? "").replace(/^rs\.?$/, "inr").replace("bucks", "dollars");
+    overs++;
+    if (num === undefined || (two && !(pre === "$" && /^(?:[a-z]{3}|dollars?)$/.test(post)))) return m;
+    over = Number(num) * (k ? 1000 : 1);
+    cur = mark ? (amountOf(/^[a-z]{3,}$/.test(mark) ? `1 ${mark}` : `${mark.toUpperCase()}1`)?.cur ?? "") : "";
+    return ` ${MARK.cost} `;
+  });
+  if (overs > 1 || (over !== undefined && !cur && /\b(?:order|buy|purchas)\w*\s+more than\s+\d/i.test(text))) return { is: "words" };
   const timed = takeWhen(low);
   if (timed.bad) return { is: "words" };
   low = squash(timed.rest);
@@ -227,9 +289,17 @@ export function readRule(typed: string, apps: readonly AppName[] = []): Reading 
   const kind = verb.kind;
   const things = new Set(THINGS[kind]);
   const left = low.replace(verb.re, " ").replace(/[^\p{L}\p{N}\s@'-]/gu, " ").replace(/[\uE001-\uE006]/g, " ").split(/\s+/).filter((w) => w && w !== "-" && !FILLER.has(w.replace(/'/g, "")) && !things.has(w));
-  if (left.length) return { is: "words" };
+  if (left.some((w) => !(place && /^(?:apps?|sites?|websites?|web|pages?)$/.test(w)))) return { is: "words" };
+  // "Never email Sam, email Priya": what follows the comma is another wish.
+  if (new RegExp(`${MARK.person}.*,.*(?:${verb.re.source}).*${MARK.person}`).test(low)) return { is: "words" };
+  // A reply or a forward is less than sending: with nobody named the check would hold far more than was said.
+  if (kind === "send" && then === "stop" && !who.people.length && /^(?:repl|forward)/.test(low.slice(verb.at))) return { is: "words" };
+  // "Messages from Sam" are not to Sam, and "everyone" is not "anyone".
+  if (kind === "send" && (new RegExp(`\\bfrom ${MARK.person}`).test(low) || (!othersOnly && /\b(?:everyone|everybody)\b/.test(low)))) return { is: "words" };
+  // A place where many read is no person: "never post to Twitter".
+  if (kind === "send" && who.people.some((p) => !p.includes("@")) && /^(?:post|publish)/.test(low.slice(verb.at))) return { is: "words" };
   // "Never email me" and "never reply all" are about whom, which "me" and "all" do not say to code.
-  if (kind === "send" && /\b(?:me|us)\b/.test(low)) return { is: "words" };
+  if (kind === "send" && /\b(?:me|us|all)\b/.test(low)) return { is: "words" };
   // "Email Sam or post to Slack" is two rules: "or" may join two verbs or two of one sort, never a person and an app.
   const said = low.replace(/,/g, " ").split(/\s+/).filter((w) => w && !(FILLER.has(w) && w !== "or" && w !== "and"));
   if (new Set(low.match(/[\uE001-\uE006]/g)).size > 1 && said.some((w, i) => (w === "or" || w === "and") && !(things.has(said[i - 1] ?? "") && things.has(said[i + 1] ?? "")))) return { is: "words" };
@@ -250,7 +320,7 @@ export function readRule(typed: string, apps: readonly AppName[] = []): Reading 
       kind, then,
       ...(used.length ? { apps: used } : {}), ...(sites.length ? { sites } : {}),
       ...(who.people.length ? { people: who.people, ...(othersOnly ? { othersOnly: true as const } : {}) } : {}),
-      ...(over !== undefined ? { over } : {}), ...(when ? { when } : {}),
+      ...(over !== undefined ? { over, ...(cur ? { cur } : {}) } : {}), ...(when ? { when } : {}),
     },
   };
 }
@@ -289,7 +359,7 @@ export function checkWords(c: RuleCheck, clock?: (minute: number) => string): st
   const parts = [
     c.apps?.length ? `in ${list(c.apps.map((a) => a.name))}` : "", c.sites?.length ? `on ${list(c.sites)}` : "",
     c.people?.length ? (c.othersOnly ? `${to} anyone but ${list(c.people, "and")}` : `${to} ${list(c.people)}`) : "",
-    c.over !== undefined ? `that costs more than ${c.over.toLocaleString("en-US")}` : "", c.when ? whenWords(c.when, clock, c.kind) : "",
+    c.over !== undefined ? `that costs more than ${moneyWords(c.over, c.cur)}` : "", c.when ? whenWords(c.when, clock, c.kind) : "",
   ].filter(Boolean).map((p) => ` ${p}`).join("");
   return c.then === "ask" ? `Mini asks you before the agent ${DOES[c.kind][1]}${parts}.` : `Mini stops the agent from ${DOES[c.kind][0]}${parts}.`;
 }

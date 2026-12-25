@@ -9,7 +9,7 @@ vi.mock("./pages", () => ({ takePage: vi.fn() }));
 vi.mock("./state", () => ({ dispatch: vi.fn(), instanceId: () => "i1", refreshTabs: vi.fn(), tabs: { value: { tabs: [] } } }));
 vi.mock("./tabActions", () => ({ activate: vi.fn() }));
 
-import { dropTab, startTabDrag } from "./tabDrag";
+import { dropTab, moveTabBeside, startTabDrag } from "./tabDrag";
 import type { Tab } from "./core/types";
 
 const drag = (priv: boolean) => {
@@ -89,5 +89,18 @@ describe("dropping a tab on a specific tab", () => {
     expect(dispatch).toHaveBeenCalledWith({ type: "moveTo", id: "source", groupId: null, order: 0 });
     expect(activate).toHaveBeenCalledWith("source");
     expect(takePage).toHaveBeenCalledWith("source");
+  });
+
+  it("moves a tab beside another from the keyboard, in the group it was in, and not when either is gone", async () => {
+    vi.clearAllMocks();
+    tabs.value.tabs = [tab("a"), tab("b"), tab("c")];
+    expect(await moveTabBeside("a", "b", true)).toBe(true);
+    expect(dispatch).toHaveBeenLastCalledWith({ type: "moveTo", id: "a", order: 1 });
+    expect(await moveTabBeside("c", "b", false)).toBe(true);
+    expect(dispatch).toHaveBeenLastCalledWith({ type: "moveTo", id: "c", order: 1 });
+    expect(await moveTabBeside("a", "gone", true)).toBe(false);
+    expect(await moveTabBeside("gone", "a", true)).toBe(false);
+    expect(dispatch).toHaveBeenCalledTimes(2);
+    expect(activate).not.toHaveBeenCalled();
   });
 });

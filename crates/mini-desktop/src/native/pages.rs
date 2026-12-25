@@ -458,7 +458,7 @@ impl Native {
 
         // The person's own Browser pages listen for the run keys they moved; the agent's pages never hand Mini a key.
         let keys = shared.page_keys(win);
-        let keys_event = (app_id == "dev.mini.browser" && store != Store::Agent).then(|| format!("mini-keys-{}", &crate::ipc::new_nonce()[..16]));
+        let keys_event = (app_id == mini_contract::app_ids::BROWSER && store != Store::Agent).then(|| format!("mini-keys-{}", &crate::ipc::new_nonce()[..16]));
         // While its window is occluded a new page starts hidden; it appears when the overlay closes.
         let perf_t0 = page_perf_enabled().then(Instant::now);
         let load_t0 = Arc::new(Mutex::new(Instant::now()));
@@ -569,7 +569,7 @@ impl Native {
         });
 
         #[cfg(target_os = "macos")]
-        let builder = if app_id == "dev.mini.browser" {
+        let builder = if app_id == mini_contract::app_ids::BROWSER {
             builder.with_user_agent(SAFARI_USER_AGENT).with_initialization_script_for_main_only(SAFARI_NAVIGATOR, false)
         } else {
             builder
@@ -659,11 +659,21 @@ impl Native {
             tracing::warn!(%error, "Could not observe presses in embedded frames");
         }
         #[cfg(target_os = "macos")]
-        if app_id == "dev.mini.browser" {
+        if app_id == mini_contract::app_ids::BROWSER {
             crate::macos::configure_browser_page(&view.webview(), SAFARI_USER_AGENT);
         }
         #[cfg(target_os = "macos")]
         container.fit(&view.webview());
+        // A page that did not open (no internet, no such address): the Browser says so in its own words, with Try again, over
+        // WebKit's own error text. Another app's page keeps WebKit's, since that app may not say anything itself.
+        #[cfg(target_os = "linux")]
+        if app_id == mini_contract::app_ids::BROWSER {
+            let (em, reg, id) = (em.clone(), reg.clone(), id.to_string());
+            crate::auto_gtk::on_not_opened(&view, move |url, error| {
+                reg.set_loading(&id, false);
+                em.emit("loadError", json!({ "url": url, "error": error }));
+            });
+        }
         // Prompts, permissions, logins, file choosers and the network log; then the cookie policy.
         #[allow(clippy::let_unit_value)]
         let auto = attach_automation(&view, &shared, id);

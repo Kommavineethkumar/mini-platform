@@ -1,6 +1,6 @@
 // The answer: how it went in words, then what came. Everything in it can be pressed and becomes a check, or a value the next
 // request uses.
-import { Button, Dialog, Field, Icon, IconButton, type JsonMark, type JsonPick, JsonView, MenuItem, MenuSep, parseJsonPath, Popover, Segmented } from "@mini/kit";
+import { Button, Dialog, Field, Icon, IconButton, type JsonMark, type JsonPick, JsonView, MenuItem, MenuSep, parseJsonPath, Popover, Segmented, useKeepFocus } from "@mini/kit";
 import type { ComponentChildren } from "preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { type CheckResult, gotLine, offersFor, sayMs, statusCheck, statusWords, subjectFor, textCheck, timeCheck } from "../core/checks";
@@ -51,7 +51,9 @@ export function marksFor(req: Req, results: ReadonlyMap<string, CheckResult>, a:
 /** The answer, its verdict across the top and `side` (the checks) beside or above what came. */
 export function AnswerView({ m, req, outcome, onMade, side }: { m: Tests; req: Req; outcome: Outcome & { answer: Answer }; onMade: (id: string) => void; side: ComponentChildren }) {
   const a = outcome.answer, look = useMemo(() => lookOf(a), [a]), [shown, setShown] = useState<Shown>("body"), [pick, setPick] = useState<{ spot: Spot; title: string; offers: { label: string; check: Check }[]; json?: Picked; copy?: string } | null>(null);
-  const [keeping, setKeeping] = useState<Picked | null>(null), pressed = useRef<Element | null>(null), came = useRef<HTMLDivElement>(null), place = useRef<unknown>(null);
+  const [keeping, setKeeping] = useState<Picked | null>(null), pressed = useRef<Element | null>(null), came = useRef<HTMLDivElement>(null), place = useRef<unknown>(null), verdict = useRef<HTMLElement>(null);
+  // "Check" turns itself off once its check is there.
+  useKeepFocus(verdict);
   const tone = a.status >= 400 ? "bad" : a.status >= 300 ? "skip" : "ok", good = outcome.checks, byId = new Map(good.map((r) => [r.id, r]));
   const make = (c: Check, edit = false) => { m.change(req.id, (r) => ({ ...r, checks: [...r.checks, c] })); if (edit) onMade(c.id); setPick(null); };
   const failed = (on: Check["on"], name?: string): CheckResult | undefined => req.checks.filter((c) => c.on === on && (name === undefined || c.name?.toLowerCase() === name)).map((c) => byId.get(c.id)).find((r) => r && !r.ok);
@@ -65,7 +67,7 @@ export function AnswerView({ m, req, outcome, onMade, side }: { m: Tests; req: R
   const copy = async () => { try { await m.host.copy(a.text ?? ""); m.say("Answer copied"); } catch (e) { m.say(explain(e), undefined, true); } };
   return (
     <section class="ts-sheet" aria-label="Answer">
-      <header class="ts-verdict">
+      <header ref={verdict} class="ts-verdict">
         <button type="button" class="ts-status" data-tone={tone} disabled={hasStatus} onClick={() => make(statusCheck(a.status))} title={hasStatus ? undefined : `Check that the status stays ${a.status}`}>
           <span class="num">{a.status}</span> {statusWords(a.status)}{!hasStatus && <span class="ts-plus"><Icon name="plus" size={12} />Check</span>}
         </button>

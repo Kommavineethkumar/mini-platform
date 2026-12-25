@@ -29,7 +29,7 @@ class Mini {
   }
   /** The app closed and opened again. */
   again(): TeamGroups {
-    this.groups = new TeamGroups({ cap: this.host.ctx.cap, invoke: this.host.ctx.invoke, collab: this.person.collab, changed: () => {}, tell: (t) => this.told.push(t), did: (id, words) => this.did.push(`${id} ${words}`), onActive: (cb) => { this.active = cb; cb(true); return () => {}; } });
+    this.groups = new TeamGroups({ cap: ((...a: Parameters<TestHost["ctx"]["cap"]>) => this.host.ctx.cap(...a)) as TestHost["ctx"]["cap"], invoke: this.host.ctx.invoke, collab: this.person.collab, changed: () => {}, tell: (t) => this.told.push(t), did: (id, words) => this.did.push(`${id} ${words}`), onActive: (cb) => { this.active = cb; cb(true); return () => {}; } });
     going.push(this.groups.start());
     return this.groups;
   }
@@ -499,6 +499,22 @@ describe("a group that goes", () => {
     await asha.run("sharedcosts.cost.add.v1", { group: flat, what: "Soap", amount: 3, paidBy: "me" });
     await asha.groups.share(flat);
     await until(async () => (await ben.whats(flat).catch(() => [])).length === 3);
+  });
+  it("takes along what a teammate writes while it is being saved", async () => {
+    // Ben changes the rent as the group leaves the list, and once more each time that Asha’s computer saves her copy.
+    const room = team.room(roomOf(flat)), { cap } = asha.host.ctx, amounts = [950, 975];
+    const writes = (what: string): void => { const [row, e] = [...room].find(([k]) => k.startsWith("e.")) ?? []; if (!row || !e) throw new Error("The rent went before Ben wrote it."); room.set(row, { ...e, seq: e.seq + 1000, value: { ...e.value, what } }); team.tell(roomOf(flat)); };
+    let ending = false;
+    team.before = (name, who) => { if (!ending && name === LIST_ROOM && who === "Asha") { ending = true; writes("Rent 900"); } };
+    asha.host.ctx.cap = (async (capability: string, op: string, args: Record<string, unknown>) => {
+      const amount = ending && op === "compareExchangeMany" ? amounts.shift() : undefined;
+      if (amount) writes(`Rent ${amount}`);
+      return cap(capability, op, args);
+    }) as typeof cap;
+    await asha.groups.stop(flat);
+    expect(amounts).toEqual([]);
+    expect(await asha.whats(flat)).toEqual(["Rent 975"]);
+    expect(room.size).toBe(0);
   });
   it("goes to an admin who stops it, and stays shared when the team did not hear of it", async () => {
     const boss = mini("u5", "Bo", "admin");

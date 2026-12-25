@@ -54,15 +54,17 @@ export function useTeamReading(): TeamReading | undefined {
       await send([...lostMarks(all), { op: "set", id: key, value: made.value, ifSeq: 0 }]);
       const mine = at(key)?.seq;
       mini.shared?.did?.("shared an article to read", { key, title: made.value.title });
-      return async () => { if (at(key)) await send([{ op: "del", id: key, ...(mine === undefined ? {} : { ifSeq: mine }) }]); };
+      return async () => { if (!at(key)) return; await send([{ op: "del", id: key, ...(mine === undefined ? {} : { ifSeq: mine }) }]); mini.shared?.gone?.(key); };
     },
     markRead: ({ id }, read) => send([read ? { op: "set", id: readKey(id, self.id), value: { name: self.name.trim() || "Someone" } } : { op: "del", id: readKey(id, self.id) }]),
     async takeOff({ id }) {
       const key = articleKey(id), was = at(key);
       if (!was) throw new Error("It is not on the list any more.");
       await send([{ op: "del", id: key, ifSeq: was.seq }]);
-      mini.shared?.did?.("took an article off", LIST);
-      return async () => { if (at(key)) throw new Error("Somebody shared it again since."); await send([{ op: "set", id: key, value: was.value, ifSeq: 0 }]); };
+      // Mini lets go of its title in the team's "What changed" with it, and says there that something is no longer shared.
+      mini.shared?.gone?.(key);
+      const title = "title" in was.value ? was.value.title : "";
+      return async () => { if (at(key)) throw new Error("Somebody shared it again since."); await send([{ op: "set", id: key, value: was.value, ifSeq: 0 }]); if (title) mini.shared?.did?.("put an article back", { key, title }); };
     },
   };
 }

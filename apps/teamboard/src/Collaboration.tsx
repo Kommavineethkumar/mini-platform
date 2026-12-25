@@ -184,7 +184,8 @@ function ScopedBoardCollaboration({ room, onOpen, offlineSaid }: { room: BoardRo
         onFocusOut={(e) => { if (!(e.relatedTarget instanceof Node && e.currentTarget.contains(e.relatedTarget))) e.currentTarget.open = false; }}>
         <summary title="Recent activity"><Icon name="history" size={13} /> <span>Recent activity</span></summary>
         {activity.length ? (
-          <ul class="tb-team-log" tabIndex={-1}>
+          // biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling block must take focus so the keyboard can scroll it.
+          <ul class="tb-team-log" aria-label="Recent activity" tabIndex={0}>
             {activity.map((text, i) => (
               <li key={i}>{text}</li>
             ))}

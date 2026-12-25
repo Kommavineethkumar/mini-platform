@@ -24,7 +24,7 @@ vi.mock("@mini/sdk", () => {
     get settings() { return shell.settings; }, updateSettings: async () => ({}), cap: (c: string, op: string, args: unknown) => shell.cap(c, op, args),
     on: (name: string, fn: Listener) => { const set = shell.listeners.get(name) ?? new Set(); shell.listeners.set(name, set.add(fn)); return () => set.delete(fn); },
     activeInterval: () => () => {}, get collab() { return shell.collab; },
-    shared: { did: (words: string, item?: { key: string; title: string }) => { shell.did.push(item ? `${item.title}: ${words}` : words); }, show: (s: unknown) => { shell.shown.push(s); }, onOpen: (fn: (key: string) => void) => { shell.open = fn; return () => {}; } },
+    shared: { did: (words: string, item?: { key: string; title: string }) => { shell.did.push(item ? `${item.title}: ${words}` : words); }, gone: (key: string) => { shell.did.push(`gone: ${key}`); }, show: (s: unknown) => { shell.shown.push(s); }, onOpen: (fn: (key: string) => void) => { shell.open = fn; return () => {}; } },
   } };
 });
 import { App } from "../src/App";
@@ -111,7 +111,7 @@ describe("putting one on the team's list", () => {
     expect(shell.shown.at(-1)).toBeNull();
     await press("Undo");
     expect(Object.keys(values())).toEqual([key]);
-    expect(shell.did).toEqual(["Figma: shared it", "Figma: took it off the list", "Figma: undid that"]);
+    expect(shell.did).toEqual(["Figma: shared it", `gone: ${key}`, "Figma: undid that"]);
   });
 });
 
@@ -226,6 +226,13 @@ describe("when it cannot be changed", () => {
     // A viewer without bills of their own can still be reminded.
     await press("More"); await press("Remind me in the morning");
     expect(text()).toContain("also for a team subscription you look after");
+  });
+  it("offers a viewer of an empty list a way to ask, and nothing they may not do", async () => {
+    await mount(team.scope("viewer"));
+    await press("Studio");
+    expect(text()).toContain("Nothing is listed yet.");
+    expect(text()).not.toContain("can ask for a new one");
+    expect(has("Ask for access…")).toBe(true);
   });
   it("shows the last list while offline", async () => {
     team.put("u1", "s:1", hosting);

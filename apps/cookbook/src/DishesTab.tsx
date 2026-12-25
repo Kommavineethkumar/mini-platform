@@ -116,7 +116,7 @@ export function ShareDishesDialog({ dishes, one, shared, rows, desk, onDone, onC
     <Dialog title={again ? `Share your newest ${one.name}` : one ? `Share ${one.name}` : "Share your dishes"} width={440} typed={[...chosen].sort()} onClose={onClose}
       footer={<><Button onClick={onClose}>Cancel</Button><BusyButton kind="primary" busy={busy} busyLabel="Sharing…" disabled={!shared.live} onClick={() => void go()}>{one || !chosen.size ? "Share" : `Share ${counted(chosen.size, "dish", "dishes")}`}</BusyButton></>}>
       <div class="fields">
-        <p>{`Everyone in ${shared.place} sees ${one ? "this dish as it is now, with its" : "the dishes you choose as they are now, with their"} ingredients and steps.${again ? " It takes the place of the one you shared before." : ""}`}</p>
+        <p data-tells>{`Everyone in ${shared.place} sees ${one ? "this dish as it is now, with its" : "the dishes you choose as they are now, with their"} ingredients and steps.${again ? " It takes the place of the one you shared before." : ""}`}</p>
         <p class="muted">Your notes and tags stay with you.</p>
         {!one && dishes.length >= SEARCH_FROM && <Field icon="search" type="search" ariaLabel="Search your dishes" placeholder="Search your dishes" value={query} onInput={setQuery} />}
         {!one && (

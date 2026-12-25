@@ -19,6 +19,7 @@ vi.mock("../api/client", async (orig) => {
 
 import { countOf, countWords, workOf } from "./handWork";
 import { canTakeBack, handWork, readLeft, readWork, undoHand } from "./handWorkDo";
+import { momentTaps } from "./sharedItems";
 import { gotOver, handed, lookHanded, resetHandForTests } from "./handWorkStore";
 import { activeTeamScope } from "./itemDiscussions";
 import { handItem, newClientId } from "./itemThread";
@@ -67,7 +68,12 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("one hands everything over, the other fi
     scope = await be(ben);
     await handItem({ ...poster, scope }, who(cal, "Cal"), newClientId());
     scope = await be(asha);
+    const heard: unknown[] = [], tap = (i: { key: string }, m: unknown) => { heard.push([i.key, m]); };
+    momentTaps.add(tap);
     const gave = await handWork(scope, who(asha, "Asha"), who(ben, "Ben"), pieces, "The plan is half done.\nAsk Cal about the demo.");
+    momentTaps.delete(tap);
+    // A team's rules hear of what was handed over one by one.
+    expect(heard).toEqual([["board-1", { m: "handed", to: { id: ben.id, name: "Ben" } }]]);
     expect(gave.stayed).toEqual([{ title: "Book the demo", why: "moved" }, { title: "Poster", why: "moved" }]);
     expect(gave).toMatchObject({ tasks: [{ id: plan }], topics: { titles: ["Billing"] }, told: { was: null } });
 

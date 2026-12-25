@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 // The view on the real worker and a stand-in host: what a person sees and does, from the first workout to a deleted exercise.
+import { homeOf } from "@mini/types/region";
 import { createTestHost, type TestHost } from "@mini/sdk/testing";
 import { render } from "preact";
 import { act } from "preact/test-utils";
@@ -23,6 +24,9 @@ vi.mock("@mini/sdk", async (orig) => {
   };
 });
 import { App } from "../src/App";
+
+/** Where the person is, for the first day of their week. */
+const livesIn = (country: string) => { Object.assign(globalThis, { miniHome: homeOf({ country }) }); };
 
 let host: TestHost, restore: () => void, root: HTMLElement;
 const settle = async (ms = 0): Promise<void> => { for (let i = 0; i < 6; i++) await act(async () => { await new Promise((r) => setTimeout(r, i ? 0 : ms)); }); };
@@ -54,6 +58,7 @@ const at = (): string => (document.activeElement ? nameOf(document.activeElement
 const value = (name: string): string => (control(name) as HTMLInputElement).value;
 
 beforeEach(() => {
+  livesIn("GB");
   host = createTestHost({ manifest, now: new Date(2026, 11, 23, 10), kv: { setup: { v: 1, weight: "kg", distance: "km", rest: 0 } } });
   restore = host.clock.install();
   shell.call = async (action, input) => { const out = await host.run(worker, action as keyof typeof worker, JSON.parse(JSON.stringify(input)) as never); host.clock.advance(5); return out; };
@@ -272,6 +277,14 @@ describe("looking back", () => {
     expect(all(".week h2").map((h) => h.textContent)).toEqual(["This week1 workout", "Last week1 workout", "30 November to 6 December1 workout"]);
     expect(rows()).toEqual(["Run", "Push", "Bench press"]);
   });
+  it("begins the week on Sunday where the person's weeks do, also in the widget", async () => {
+    livesIn("US");
+    await run("workouts.log.v1", { text: "yoga 45 min", date: "2026-12-20" });
+    await run("workouts.log.v1", { text: "swam 1 km", date: "2026-12-19" });
+    await open();
+    expect(all(".week h2").map((h) => h.textContent).slice(0, 2)).toEqual(["This week2 workouts", "Last week2 workouts"]);
+    expect(await run("workouts.widget.week.v1", {})).toMatchObject({ value: 2, subtitle: "this week" });
+  });
   it("deletes with the Delete key, keeps the keyboard in the list, and brings it back", async () => {
     await open();
     const first = document.querySelector<HTMLElement>(".rows .mini-lr-main");
@@ -388,6 +401,30 @@ describe("plans", () => {
     expect(all(".plans .mini-lr-sub").map((s) => s.textContent)).toEqual(["Run 2.5 km, Plank 3 × 1 min 15 s"]);
     await press("Undo");
     expect(page()).toContain("Plan what you do often");
+  });
+  it("says where an exercise of a workout went when it is moved", async () => {
+    await run("workouts.plan.save.v1", { name: "A", exercises: [{ name: "Plank" }, { name: "Run" }] });
+    await open();
+    await press("Plans", "[role=tab]");
+    await press("Start A");
+    await press("More for Run"); await press("Move up", "[role=menuitem]");
+    expect(all(".ex h2").map((h) => h.textContent)).toEqual(["Run", "Plank"]);
+    expect(document.querySelector("main p[role=status]")?.textContent).toBe("Run, now 1 of 2.");
+  });
+  it("says which exercise Enter adds, also after one was added", async () => {
+    await open();
+    await press("Plans", "[role=tab]");
+    await press("New plan");
+    await press("Add exercises");
+    const said = (): string => document.querySelector("#pick-now")?.textContent ?? "";
+    await type("Find or name an exercise", "plank");
+    expect(said()).toBe("Plank");
+    await key("Enter");
+    expect(said()).toBe("Plank added.");
+    await key("ArrowDown");
+    expect(said()).toBe(all(".pick-list [role=option]")[1]?.querySelector(".mini-lr-title")?.textContent);
+    await type("Find or name an exercise", "run");
+    expect(said()).toBe("Run");
   });
   it("puts back an exercise taken out of a plan, with its sets and where it stood", async () => {
     await run("workouts.plan.save.v1", { name: "A", exercises: [{ name: "Plank", sets: 3 }, { name: "Run" }] });
