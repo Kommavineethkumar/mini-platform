@@ -7,7 +7,7 @@ import { readChatWithRuns } from "../../core/recall";
 import { type Ask, ASKS_ROOM, asksOf, checkAsk, type TeamAsk, waitFor } from "../../core/team/asks";
 import { OFFLINE, ShareProblem } from "../../core/team/copy";
 import { type Asked, type DeviceKv, deviceFor } from "../../core/team/device";
-import { answerAsk, askTeam, closeAsk, type ListRoom, removeAsk, sweepAsks } from "../../core/team/jobs";
+import { answerAsk, askTeam, closeAsk, endAsk, type ListRoom, removeAsk, sweepAsks } from "../../core/team/jobs";
 import { mayRemove } from "../../core/team/prompts";
 import { type Person, whyNot } from "../../core/team/shared";
 import { calledIn, named } from "../../core/team/names";
@@ -28,12 +28,17 @@ export interface AskDesk {
   /** Who can be told. */
   mates: () => Promise<readonly Mate[]>;
   answer: (ask: TeamAsk, a: { picks?: readonly number[]; text?: string }) => Promise<void>;
-  /** The person who asked has these answers in front of them. */
+  /** The answers are in front of the person who asked, or how it ended in front of someone else. */
   seen: (ask: TeamAsk) => void;
-  close: (ask: TeamAsk) => Promise<void>;
+  /** `quiet`: what became of it is no question any more. */
+  close: (ask: TeamAsk, quiet?: boolean) => Promise<void>;
+  /** Note on this device which answer the person used, to have it ready when they say how it ended. */
+  using: (ask: TeamAsk, reply: string) => void;
+  /** Say how it ended, and tell those who answered. */
+  end: (ask: TeamAsk, e: { used?: readonly string[]; text?: string }) => Promise<void>;
   remove: (ask: TeamAsk) => Promise<void>;
-  /** This device needs its note about a question no more. */
-  forget: (ids: readonly string[]) => Promise<void>;
+  /** This device needs its note about a question no more. One that closed with answers keeps it, unless `all`, until its asker said how it ended or put that away. */
+  forget: (ids: readonly string[], all?: boolean) => Promise<void>;
 }
 
 export function useTeamAsks(c: Controller, scope: CollabScope): AskDesk {
@@ -46,17 +51,19 @@ export function useTeamAsks(c: Controller, scope: CollabScope): AskDesk {
   const visit = useRef(new AbortController());
   useEffect(() => { const mine = new AbortController(); visit.current = mine; return () => mine.abort(); }, [scope.key]);
   useEffect(() => { if (room && me && up && !readOnly) void sweepAsks(room as unknown as ListRoom, me); }, [room, up, readOnly]);
-  // How many answers to each question were on screen here.
+  // How many answers to each question were on screen here, or when what was on screen of its end was said.
   const [seen, setSeen] = useState<Readonly<Record<string, number>>>({});
   const unseen = asks.filter((a) => a.by.id === me?.id && a.closed === undefined && a.replies.length > (seen[a.id] ?? 0));
   useClearTold(c, scope, "questions", calledIn(live.entries, me?.id, names), unseen.map((a) => a.id), !!room && up && !readOnly);
-  // What was put to this person waits until they answered it or it is closed.
-  useClearTold(c, scope, "asks", calledIn(live.entries, me?.id, names), waitFor(asks, me?.id).map((a) => a.id), !!room && up && !readOnly);
+  // What was put to this person waits until they answered it or it is closed, and how it ended until they saw it.
+  const ended = asks.filter((a) => a.end && a.by.id !== me?.id && a.replies.some((r) => r.by.id === me?.id) && a.end.at > (seen[a.id] ?? 0));
+  useClearTold(c, scope, "asks", calledIn(live.entries, me?.id, names), [...waitFor(asks, me?.id), ...ended].map((a) => a.id), !!room && up && !readOnly);
   const need = () => {
     if (!room || !me) throw new ShareProblem(OFFLINE);
     return { room: room as unknown as ListRoom, me };
   };
-  const forget = (ids: readonly string[]) => device.change("asks", (all) => { for (const id of ids) delete all[id]; });
+  const forget = (ids: readonly string[], every = false) => device.change("asks", (all) => { for (const id of ids) if (every || all[id]?.over === undefined) delete all[id]; });
+  const note = (id: string, more: Partial<Asked>) => device.change("asks", (all) => { if (all[id]) all[id] = { ...all[id], ...more }; }).catch(() => {});
   return {
     asks, readOnly, me, forget, mates: () => matesFor(c.mini, scope),
     state: failed ? "failed" : !room || live.status === "loading" ? "loading" : live.status === "access-removed" || live.status === "closed" ? "removed" : live.status === "offline" ? "offline" : "live",
@@ -71,14 +78,26 @@ export function useTeamAsks(c: Controller, scope: CollabScope): AskDesk {
       if (tell.length) void tellPicked(c, scope, tell, "question", ask.id);
       return ask;
     },
-    seen: (a) => setSeen((now) => now[a.id] === a.replies.length ? now : { ...now, [a.id]: a.replies.length }),
+    seen: (a) => { const to = a.by.id === me?.id ? a.replies.length : a.end?.at ?? 0; setSeen((now) => now[a.id] === to ? now : { ...now, [a.id]: to }); },
     answer: async (a, said) => {
       const at = need();
       // An answer they were told about and that is changed since is still one thing to look at.
       if (await answerAsk(at.room, at.me, a.id, said, visit.current.signal)) tellLater(c, scope, a.by, "answered", a.id);
     },
-    close: async (a) => { const at = need(); await closeAsk(at.room, at.me, a.id, visit.current.signal); await forget([a.id]).catch(() => {}); },
-    remove: async (a) => { const at = need(); await removeAsk(at.room, at.me, scope.role, a.id, visit.current.signal); c.mini.shared?.gone?.(a.id); await forget([a.id]).catch(() => {}); },
+    close: async (a, quiet) => {
+      const at = need(), ends = !quiet && a.replies.length > 0;
+      // Noted first: a card that sees it closed clears its note.
+      if (ends) await note(a.id, { over: Date.now() });
+      try { await closeAsk(at.room, at.me, a.id, visit.current.signal); } catch (e) { if (ends) await note(a.id, { over: undefined }); throw e; }
+      if (!ends) await forget([a.id], true).catch(() => {});
+    },
+    using: (a, reply) => void note(a.id, { used: reply }),
+    end: async (a, e) => {
+      const at = need(), first = await endAsk(at.room, at.me, a.id, e, visit.current.signal);
+      await forget([a.id], true).catch(() => {});
+      if (first) void tellPicked(c, scope, a.replies.map((r) => r.by), "ended", a.id);
+    },
+    remove: async (a) => { const at = need(); await removeAsk(at.room, at.me, scope.role, a.id, visit.current.signal); c.mini.shared?.gone?.(a.id); await forget([a.id], true).catch(() => {}); },
   };
 }
 

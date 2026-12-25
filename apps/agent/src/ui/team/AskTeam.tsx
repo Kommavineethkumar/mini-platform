@@ -52,7 +52,7 @@ export function AskTeam({ c, door, from, parts, left, asked, asking, plan, fresh
         return <li key={r.id} class="tc-tip">
           <Avatar name={r.by.name} size={20} />
           <div><p class="tc-who"><strong>{r.by.name}</strong></p><p class="tc-plain">{replyWords(ask, r)}</p></div>
-          {fills && <Button size="sm" label={`Use the answer from ${r.by.name}`} title={plan ? "Puts their words in “What should change?”. You send it." : "Fills in this card. You send it."} onClick={() => onUse(part, r)}>Use</Button>}
+          {fills && <Button size="sm" label={`Use the answer from ${r.by.name}`} title={plan ? "Puts their words in “What should change?”. You send it." : "Fills in this card. You send it."} onClick={() => { onUse(part, r); desk.using(ask, r.id); }}>Use</Button>}
         </li>;
       })}</ul>}
       <div class="tc-acts">
@@ -63,7 +63,7 @@ export function AskTeam({ c, door, from, parts, left, asked, asking, plan, fresh
     {asking && left.length > 0 && <AskForm desk={desk} team={team} parts={left} from={from} plan={plan} onClose={() => onAsked()} onDone={(ask) => {
       onAsked(ask.id);
       // The plan reads differently now, so the question about how it read before is over.
-      if (plan) for (const { ask: before } of shown) void desk.close(before).catch(() => {});
+      if (plan) for (const { ask: before } of shown) void desk.close(before, true).catch(() => {});
       door.noted();
     }} />}
   </>;

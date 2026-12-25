@@ -4,7 +4,7 @@
 .tc-who { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: var(--sp-2); margin: 0; }
 .tc-who > strong { font-weight: var(--fw-semibold); overflow-wrap: anywhere; }
 .tc-who > small { color: var(--muted); font-size: var(--fs-meta); }
-.tc-who > .tc-mark { color: var(--progress-ink); }
+.tc-who > .tc-mark { color: var(--progress-ink); font-size: var(--fs-meta); }
 .tc-plain { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; line-height: var(--lh); }
 .tc-plain.cut { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 5; }
 .tc-plain.cut.few { -webkit-line-clamp: 3; }
@@ -37,6 +37,8 @@
 /* Where it stands: the checklist as it was. The words say each state; the box repeats it. */
 .tc-stood { display: flex; flex-direction: column; gap: var(--sp-2); padding-top: var(--sp-3); border-top: 1px solid var(--hair); }
 .tc-stood h3 { margin: 0; color: var(--muted); font-size: var(--fs-meta); font-weight: var(--fw-semibold); }
+.tc-ended { display: flex; flex-direction: column; gap: var(--sp-1); }
+.tc-ended h3 { margin: 0; color: var(--muted); font-size: var(--fs-meta); font-weight: var(--fw-semibold); }
 .tc-stands { display: flex; flex-direction: column; gap: var(--sp-15); width: 100%; margin: 0; padding: 0; list-style: none; }
 .tc-stands li { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--sp-05) var(--sp-2); min-width: 0; line-height: var(--lh); overflow-wrap: anywhere; }
 .tc-stands li > .tc-box + span { flex: 1; min-width: 0; }
