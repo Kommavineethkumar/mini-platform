@@ -52,6 +52,34 @@ describe("a stored dashboard that cannot be read", () => {
   });
 });
 
+describe("a tile this Dashboard does not know", () => {
+  const own = (id: string) => ({ id, ref: { t: "app", app: "a", widget: "w" }, size: "m" });
+  const newer = { id: "map", ref: { t: "canvas", board: "trip" }, size: "l", title: "My map" };
+  const chart = { id: "c1", ref: { t: "custom", id: "c_1" }, size: "m" }, recipe = { title: "Sales by week", source: { action: "x.v1" }, template: "gauge", dial: { max: 90 } };
+  const stored = { v: 1, items: [newer, own("one"), chart, own("two")], customs: { c_1: recipe }, edited: true, seeded: [] };
+  it("stays in what is stored when the others are moved, taken off, undone or begun again", async () => {
+    const kv = memoryKv({ [DOC_KEY]: stored }), s = new Store({ host: fakeHost({}, [decl("a", "w", "W")]), kv, saveDelayMs: 60_000, clock: manual() });
+    const there = () => kv.data.get(DOC_KEY) as { items: { id: string }[]; customs: Record<string, unknown> };
+    await s.load();
+    expect(s.doc.value?.items.map((i) => i.id)).toEqual(["one", "two"]);
+    s.remove("one"); await s.flush();
+    expect(there().items).toEqual([expect.objectContaining({ id: "two" }), newer, chart]);
+    expect(there().customs).toEqual({ c_1: recipe });
+    s.resetToDefault(); await s.flush();
+    expect(there().items.slice(-2)).toEqual([newer, chart]);
+    s.dispose();
+  });
+  it("stays also when another view added it while this one was open", async () => {
+    const kv = memoryKv({ [DOC_KEY]: { ...stored, items: [own("one"), own("two")], customs: {} } }), s = new Store({ host: fakeHost({}, [decl("a", "w", "W")]), kv, saveDelayMs: 60_000, clock: manual() });
+    await s.load();
+    kv.data.set(DOC_KEY, { ...stored, items: [own("one"), own("two"), newer], customs: {} });
+    await s.adopt();
+    s.remove("one"); await s.flush();
+    expect((kv.data.get(DOC_KEY) as { items: unknown[] }).items).toEqual([expect.objectContaining({ id: "two" }), newer]);
+    s.dispose();
+  });
+});
+
 describe("Store", () => {
   it("does not write an in-flight save into a newly active workspace", async () => {
     let workspace = "a", delay = false, release!: () => void;
