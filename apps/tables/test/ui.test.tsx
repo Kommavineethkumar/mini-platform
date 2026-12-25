@@ -149,6 +149,14 @@ describe("the start screen", () => {
     expect([cell("0:0")?.value, line()]).toEqual(["pear", ""]);
   });
 
+  it.each([["MacIntel", true], ["Win32", true], ["Linux x86_64", false]])("offers to drop a file only where a dropped file arrives: %s", async (platform, offered) => {
+    vi.spyOn(navigator, "platform", "get").mockReturnValue(platform);
+    vi.spyOn(navigator, "userAgent", "get").mockReturnValue("");
+    await mount();
+    expect(document.querySelector(".start-head p")?.textContent).toBe(`CSV and Excel files.${offered ? " You can also drop one here." : ""}`);
+    vi.restoreAllMocks();
+  });
+
   it("says how to open a file that the window hears of and is not given, as on Linux", async () => {
     const letGo = async (held: Partial<Record<string, string>>) => {
       const at = root.querySelector(".tables"), e = new Event("ondrop" in root ? "drop" : "Drop", { bubbles: true, cancelable: true });
