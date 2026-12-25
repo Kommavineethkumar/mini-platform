@@ -152,6 +152,6 @@ it("says in a narrow pane why a note in Trash was not restored or deleted, where
   await push(button("Delete permanently"));
   await push([...document.querySelectorAll("[role=dialog] button, [role=alertdialog] button")].find((b) => b.textContent === "Delete permanently" || b.textContent?.startsWith("Delete")));
   expect(host.querySelector(".editor")?.textContent).toContain("Storage is full.");
-  await push(button("Retry Trash"));
+  await push(button("Open Trash again"));
   expect(host.querySelector(".editor")?.textContent).not.toContain("Storage is full.");
 });
