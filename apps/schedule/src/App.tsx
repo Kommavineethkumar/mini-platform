@@ -74,6 +74,7 @@ import { eventsWord, weekWords, type Goes } from "./repeatWeek";
 import { homeDates } from "@mini/types/region";
 import { REMIND_ASK, useRemindOffer } from "./remindOffer";
 import { StartLine, readsEnglish } from "./StartLine";
+import { useTeammates, withTeam } from "./teammates";
 import { WeekBlocksPanel } from "./WeekBlocksPanel";
 import { blockEvents, firstChoice, ghostsOf, namesSaid, type BlocksChoice } from "./weekBlocks";
 import { CalendarImport, TAKE_BACK } from "./CalendarImport";
@@ -961,6 +962,9 @@ export function App() {
     for (const e of stored) for (const p of [e.value.host, ...e.value.attendees]) if (!people.has(p.id)) people.set(p.id, p);
     return [...people.values()];
   }, [rs.peers, stored]);
+  // While an event is written, the names on it may be anybody in the team, also somebody who has never opened the schedule.
+  const team = useTeammates(!!room && room.scope.kind !== "personal" && (open?.mode === "new" || open?.mode === "edit"));
+  const nameable = useMemo(() => withTeam(known, team), [known, team]);
 
   // Ask which time suits (whichTime.ts): what is offered and answered before there is an event, in a room beside the shared schedule.
   const which = useWhichTime({ room, read: rs.status !== "loading", stored, known, now, owns: ownsOverlayRoom });
@@ -2695,7 +2699,8 @@ export function App() {
     const toJoin = (o.value.link || o.value.live) && <JoinActions occ={o} joining={joining} onJoin={(x) => void join(x)} onJoinLink={joinLink} />;
     const focus = startFocus(o.value, o.private, o.value);
     const s = offersNotes(o) && stored.find((e) => e.private === o.private && e.id === o.eventId), use = s ? notesUse(s, o.day) : undefined;
-    return use ? <StripNotes key={use.meeting.key} own={!!s && ownPlan(s)} title={o.value.title} join={<>{toJoin}{focus}</>} {...use} /> : (toJoin || focus) && <span class="card-acts">{toJoin}{focus}</span>;
+    return use ? <StripNotes key={use.meeting.key} own={!!s && ownPlan(s)} title={o.value.title} me={me}
+      points={s && !s.private && scope.kind !== "personal" ? () => talk.points({ event: s.id, day: o.day }).filter((p) => !p.done).map((p) => p.text) : null} join={<>{toJoin}{focus}</>} {...use} /> : (toJoin || focus) && <span class="card-acts">{toJoin}{focus}</span>;
   };
   /** "Have things ready" (Labs, bring.ts) for the event that is open: this person's own list, whoever else is on the event. */
   const bringFor = (s: Stored, day: string): Fold[] => {
@@ -3311,7 +3316,7 @@ export function App() {
       {open?.mode === "new" && (
         <EventDialog
           key={open.id}
-          mode="new" initial={open.draft} blank={open.blank} host={me} known={known} audienceOf={audienceOf} chooseVisibility={chooseVisibility} readOnly={false} hour12={hour12}
+          mode="new" initial={open.draft} blank={open.blank} host={me} known={nameable} team={team} audienceOf={audienceOf} chooseVisibility={chooseVisibility} readOnly={false} hour12={hour12}
           titleReads={readsEnglish(homeDates()) ? weekStart : undefined}
           onSave={(value, visibility) => saveNew(open, value, visibility)}
           away={awayFor(open.id, false, me)}
@@ -3362,7 +3367,7 @@ export function App() {
       {open?.mode === "edit" && editing && (
         <EventDialog
           key={`${editing.private ? "me:" : ""}${editing.id}`}
-          mode="edit" initial={draftOf(withFrom(editing), editing.private ? "me" : "everyone")} host={editing.value.host} known={known}
+          mode="edit" initial={draftOf(withFrom(editing), editing.private ? "me" : "everyone")} host={editing.value.host} known={nameable} team={editing.private ? undefined : team}
           audienceOf={audienceOf} chooseVisibility={chooseVisibility} readOnly={editing.readOnly} hour12={hour12}
           base={editing.value} occurrence={occurrenceDay} savedTiming={savedTiming()} selectedOccurrence={selectedSeriesTime()}
           sharedEvent={!editing.private && scope.kind !== "personal"}

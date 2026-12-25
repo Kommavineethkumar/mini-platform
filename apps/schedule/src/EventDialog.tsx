@@ -23,6 +23,7 @@ import { OriginLine } from "./OriginLine";
 import type { AppHere, Origin } from "./origin";
 import { useParts } from "./partsMotion";
 import { TitleTime } from "./TitleTime";
+import { PeopleHere } from "./teammates";
 import { escapeIsDialogs } from "./TalkView";
 import { openLinksMessage, type OpenedLinks } from "./openLinks";
 import { KINDS, KIND_ICON, KIND_LABEL, DAY_MINUTES, LIMITS, MINUTE, REPEATS, REPEAT_LABEL, REPEAT_UNIT, addDays, atMinute, dayFromKey, dayKey, daysBetween, eventProblem, isJoinLink, minuteOfDay, startOfDay, type Person, type ScheduleEvent, type Span, type WeekStart } from "./model";
@@ -46,6 +47,8 @@ export interface EventDialogProps {
   host: Person;
   /** People a typed name may match: teammates here now and people on other events. */
   known: Person[];
+  /** The people of this place, to offer under People (teammates.tsx). */
+  team?: Person[] | undefined;
   /** Who will be able to see it for each choice, in words ("Everyone in Acme · Design" or "Only you, on this device"). */
   audienceOf: (v: Visibility) => string;
   /** Whether there is a choice to make. In a personal workspace everything is only yours already, so there is none. */
@@ -185,7 +188,7 @@ const linksSaid = (r: OpenedLinks, name: string): string | null =>
 
 const DAY_WORDS: Intl.DateTimeFormatOptions = { weekday: "short", month: "short", day: "numeric" };
 
-export function EventDialog({ mode, initial: stored, linksTogether, host, known, audienceOf, chooseVisibility, readOnly, hour12, titleReads, base: whole, occurrence, occurrenceAt, onSaveOne, onSaveLater, onDuplicate, savedTiming, selectedOccurrence, sharedEvent, preserveProjectClockDates, onSave, onDelete, onClose, openLinks, who, folds = [], away, onlyMeNote, finder, alongside, elsewhere, alsoThen, keptThen, manyAway, early, blank, meeting = null, onTasks, landed, onAskTimes, about, said, several, sent = false, apps = null, onOpenOrigin, onReadyThere, doing, onToProject, onSend, onToTask }: EventDialogProps) {
+export function EventDialog({ mode, initial: stored, linksTogether, host, known, team = [], audienceOf, chooseVisibility, readOnly, hour12, titleReads, base: whole, occurrence, occurrenceAt, onSaveOne, onSaveLater, onDuplicate, savedTiming, selectedOccurrence, sharedEvent, preserveProjectClockDates, onSave, onDelete, onClose, openLinks, who, folds = [], away, onlyMeNote, finder, alongside, elsewhere, alsoThen, keptThen, manyAway, early, blank, meeting = null, onTasks, landed, onAskTimes, about, said, several, sent = false, apps = null, onOpenOrigin, onReadyThere, doing, onToProject, onSend, onToTask }: EventDialogProps) {
   // A series can be changed whole, or only on the date that was opened: then the form is that of a single event on that date
   // (`initial` and `base` are its), kept where the series is. Or from that date on: then it is that of a series starting there.
   const [which, setWhich] = useState<Which>("all");
@@ -649,7 +652,7 @@ export function EventDialog({ mode, initial: stored, linksTogether, host, known,
           {/* No autofocus attribute: the kit's Dialog already focuses the first field, and browsers refuse the attribute
               inside an app's frame (it is cross-origin to the shell) with a console error. */}
           <Field label="Title" value={draft.title} onInput={(title) => patch({ title })} placeholder="What is it?" error={titleProblem} disabled={readOnly} name="schedule-title" />
-          {titleReads !== undefined && mode === "new" && !readOnly && <TitleTime draft={draft} weekStart={titleReads} hour12={hour12}
+          {titleReads !== undefined && mode === "new" && !readOnly && <TitleTime draft={draft} known={known.filter((p) => p.id !== host.id)} weekStart={titleReads} hour12={hour12}
             onUse={(fields) => { patch(fields); form.current?.querySelector("input")?.focus(); }} />}
           {/* After the title, so the title keeps the first focus. */}
           {draft.from && <OriginLine origin={draft.from} apps={apps} beside={draft.title} shared={!audience.startsWith("Only")} onOpen={(o) => onOpenOrigin?.(o)}
@@ -739,6 +742,8 @@ export function EventDialog({ mode, initial: stored, linksTogether, host, known,
             </p>}
             <Field label="People" name="schedule-people" value={draft.people} onInput={(people) => patch({ people })} placeholder="Names, separated by commas" hint={`Hosted by ${host.name}`} disabled={readOnly}
               trailing={!readOnly && <PickContact onPick={(name) => { patch({ people: addName(currentDraft.current.people, name) }); form.current?.querySelector<HTMLElement>('[name="schedule-people"]')?.focus(); }} />} />
+            {!readOnly && draft.visibility !== "me" && <PeopleHere typed={draft.people} team={team} host={host}
+              onPick={(people) => { patch({ people }); form.current?.querySelector<HTMLElement>('[name="schedule-people"]')?.focus(); }} />}
             {moreOpen && finding}
             <Field label="Join link" name="schedule-link" value={draft.link} onInput={(link) => patch({ link })} placeholder="https://" icon="link" error={linkProblem} disabled={readOnly} />
             <div class="live-row">

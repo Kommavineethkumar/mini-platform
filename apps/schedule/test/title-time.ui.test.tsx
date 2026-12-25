@@ -11,21 +11,21 @@ vi.mock("@mini/kit", async (load) => (await import("./labsHarness")).kitMock(awa
 import { App } from "../src/App";
 import { remindable, ASKED_KEY, REMIND_ASK } from "../src/remindOffer";
 import type { ScheduleEvent } from "../src/model";
-import { titleTime } from "../src/TitleTime";
+import { fromTitle } from "../src/TitleTime";
 import type { Draft } from "../src/form";
 
 // Monday 5 February 2024, 9:10 in the morning.
 const NOW = new Date(2024, 1, 5, 9, 10).getTime();
 const DRAFT = { title: "", kind: "meeting", date: "2024-02-05", start: "09:30", end: "10:00", repeat: "none", every: "1", until: "", count: "", people: "Asha", notes: "", link: "" } as unknown as Draft;
-const read = (title: string, over: Partial<Draft> = {}) => titleTime({ ...DRAFT, title, ...over }, NOW, 1, true);
+const read = (title: string, over: Partial<Draft> = {}) => fromTitle({ ...DRAFT, title, ...over }, [], NOW, 1, true);
 
 beforeEach(() => setUp(NOW));
 afterEach(tearDown);
 
 it("reads a day, a time, a length and a repeat out of a title, and leaves the rest of it", () => {
-  expect(read("Lunch with Asha tomorrow 12:30")).toEqual({ said: "Tue, Feb 6, 12:30 – 1 PM", fields: { title: "Lunch with Asha", date: "2024-02-06", start: "12:30", end: "13:00" } });
+  expect(read("Lunch with Asha tomorrow 12:30")).toEqual({ label: "Set to Tue, Feb 6, 12:30 – 1 PM", fields: { title: "Lunch with Asha", date: "2024-02-06", start: "12:30", end: "13:00" } });
   expect(read("Call Sam at 3pm for 45 min")?.fields).toEqual({ title: "Call Sam", date: "2024-02-05", start: "15:00", end: "15:45" });
-  expect(read("Standup every weekday 9:15")).toMatchObject({ said: "Mon, Feb 5, 9:15 – 9:45 AM, every weekday", fields: { title: "Standup", repeat: "weekdays" } });
+  expect(read("Standup every weekday 9:15")).toMatchObject({ label: "Set to Mon, Feb 5, 9:15 – 9:45 AM, every weekday", fields: { title: "Standup", repeat: "weekdays" } });
   expect(read("Friday plan")?.fields).toMatchObject({ title: "Plan", date: "2024-02-09" });
 });
 

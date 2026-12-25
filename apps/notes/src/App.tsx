@@ -1401,7 +1401,7 @@ export function App() {
   const teamMeeting = useTeamMeeting({
     team: () => (connecting.current || (notes === null && listError === null) ? null : teamRoom.current), personal: scope?.kind === "personal" && !connecting.current,
     status: `${rs.status} ${scope?.key ?? ""} ${own} ${notes !== null || listError !== null}`, flush, announce, setError,
-    open: async (id) => { shelf.leave(); lists.forget(); setViewScope("notes"); await openAtTodo(id, null); },
+    open: async (id, made) => { shelf.leave(); lists.forget(); setViewScope("notes"); await openAtTodo(id, null, false, undefined, false, made); },
   });
   hearMeeting.current = teamMeeting.hear;
   // The team note open here, for Mini's own discussion, faces and hand-over; and the one a teammate sent (ui/useSharedNote.ts).

@@ -7,13 +7,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import manifest from "../manifest.json";
 import worker from "../src/worker";
 
-const shell = vi.hoisted(() => ({ linkable: [] as unknown[], open: undefined as ((key: string) => void) | undefined, call: null as null | ((action: string, input: unknown) => Promise<unknown>), heard: new Map<string, Set<(v: unknown) => void>>(), params: {} as Record<string, unknown>, ask: null as null | ((p: Record<string, unknown>) => void), title: [] as unknown[] }));
+const shell = vi.hoisted(() => ({ linkable: [] as unknown[], open: undefined as ((key: string) => void) | undefined, call: null as null | ((action: string, input: unknown) => Promise<unknown>), heard: new Map<string, Set<(v: unknown) => void>>(), params: {} as Record<string, unknown>, ask: null as null | ((p: Record<string, unknown>) => void), title: [] as unknown[], place: { workspace: "local:dev" } as Record<string, string> }));
 vi.mock("@mini/sdk", async (orig) => {
   const call = (action: string, input: unknown): Promise<unknown> => shell.call?.(action, input) ?? Promise.reject(new Error("No host"));
   return {
     ...await orig<typeof import("@mini/sdk")>(),
     mini: {
-      app: { id: "dev.mini.invoices" }, context: { workspace: "local:dev" }, call, typed: () => ({ call }), ui: { setTitle: (...t: unknown[]) => { shell.title = t; } }, activeInterval: () => () => {},
+      app: { id: "dev.mini.invoices" }, get context() { return shell.place; }, call, typed: () => ({ call }), ui: { setTitle: (...t: unknown[]) => { shell.title = t; } }, activeInterval: () => () => {},
       shared: { linkable: (i: unknown) => { shell.linkable.push(i); }, onOpen: (f: (key: string) => void) => { shell.open = f; return () => {}; } },
       on: (name: string, f: (v: unknown) => void) => { const set = shell.heard.get(name) ?? new Set(); shell.heard.set(name, set.add(f)); return () => set.delete(f); },
       onViewParams: (f: (p: Record<string, unknown>) => void) => { shell.ask = f; f(shell.params); return () => {}; },
@@ -95,6 +95,18 @@ describe("the first invoice", () => {
     await press("All invoices"); await press("New invoice");
     expect(page()).toContain("From Rowan & Reed.");
     expect(page()).not.toContain("Your name or business");
+  });
+  it("says in a team's place that nobody else sees them, and not in a personal one", async () => {
+    const said = () => document.body.textContent?.includes("Only you see these invoices, on this device.");
+    await open(); expect(said()).toBe(false);
+    act(() => render(null, root));
+    shell.place = { account: "a", org: "o", workspace: "a/ws_1" };
+    try {
+      await open(); expect(said()).toBe(true);
+      await run("invoices.create.v1", { client: "Northwind", lines: [{ description: "Launch page", price: "1200" }] });
+      act(() => render(null, root)); await open();
+      expect(document.body.textContent).toContain("Northwind"); expect(said()).toBe(true);
+    } finally { shell.place = { workspace: "local:dev" }; }
   });
   it("counts an emptied quantity as one in the total, as it is saved", async () => {
     await open({ new: true });
