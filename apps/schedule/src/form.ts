@@ -132,16 +132,22 @@ export function startMoved(d: Pick<Draft, "start" | "end">, start: string, was =
 
 /**
  * The people a comma-separated list names. Someone already known (a teammate here now, a person on another event)
- * keeps their id; a new name gets an id made from the name, so the same name is the same person next time.
+ * keeps their id, also by a first name that only one of them has; a new name gets an id made from the name, so the same name is the
+ * same person next time.
  */
 export function parsePeople(text: string, known: Person[]): Person[] {
-  const byName = new Map(known.map((p) => [p.name.trim().toLowerCase(), p]));
+  const byName = new Map<string, Person>(), byFirst = new Map<string, Person | null>(), typed = (p: Person | undefined) => !p || p.id.startsWith("name:");
+  for (const p of known) {
+    const name = p.name.trim().toLowerCase(), first = name.split(/\s+/)[0] ?? "", had = byFirst.get(first);
+    if (typed(byName.get(name))) byName.set(name, p);
+    if (!typed(p)) byFirst.set(first, had === undefined || had?.id === p.id ? p : null);
+  }
   const out = new Map<string, Person>();
   for (const raw of text.split(",")) {
     const name = raw.trim().replace(/\s+/g, " ");
     if (!name) continue;
     const key = name.toLowerCase();
-    const person = byName.get(key) ?? { id: `name:${key}`, name };
+    const same = byName.get(key), person = (typed(same) ? byFirst.get(key) : null) ?? same ?? { id: `name:${key}`, name };
     if (!out.has(person.id)) out.set(person.id, person);
   }
   return [...out.values()];

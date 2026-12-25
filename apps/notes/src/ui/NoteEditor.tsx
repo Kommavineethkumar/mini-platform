@@ -427,12 +427,14 @@ export function NoteEditor({
           {(actionItems.length > 0 || ticked || going?.begun) && (
             <div class="collaboration" data-mini-region="editor/collaboration" data-mini-region-label="Hand-off bar">
               {actionItems.length > 0 && <><span>{actionItems.length} open {actionItems.length === 1 ? "to-do" : "to-dos"}</span><Button size="sm" onClick={handOff} disabled={workspace.current !== ctx?.workspace} title="Opens the Agent with these to-dos written in its box. Nothing is sent until you send it.">Give to the Agent</Button></>}
+              {boardSend.start && noteTasks.unsent > 0 && <Button size="sm" onClick={(e: MouseEvent) => boardSend.start?.(e.currentTarget as HTMLElement)} title="Choose which to-dos become tasks, for whom and by when">Add to Board…</Button>}
               {ticked && <TickedMenu key={ticked} noteId={ticked} text={draft} onChange={(id, before, after, said, words) => { const done = changeWithUndo(id, before, after, said, words); again.changed(id, before, after); return done; }} onGo={going?.begun ? undefined : going?.go} />}
               {going?.begun && !previewing && <Button size="sm" class="go-on" icon="play" onClick={going.go}>{going.label}</Button>}
             </div>
           )}
           {again.line}
-          {taskTitleCopy}
+          {/* Copying a title to paste on Board is for where Board cannot be added to from here. */}
+          {boardSend.here === false && taskTitleCopy}
           {sharedChanges}
           <MissedNotice missed={comments?.missed ?? null} />
           <MissedNotice missed={reads?.missed ?? null} />

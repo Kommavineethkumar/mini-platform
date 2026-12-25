@@ -28,7 +28,7 @@ afterEach(() => { act(() => render(null, root)); root.remove(); vi.clearAllMocks
 
 it("finds the line to write on: under Notes, after what is there, and the end of a note without one", () => {
   const text = meetingNote(FACTS), at = placeToWrite(text);
-  expect(`${text.slice(0, at)}|${text.slice(at)}`).toContain("## Notes\n\n|\n## Decisions");
+  expect(`${text.slice(0, at)}|${text.slice(at)}`).toContain("## Notes\n|\n\n## Decisions");
   const more = text.replace("## Notes\n\n", "## Notes\n\nSam likes it\n"), after = placeToWrite(more);
   expect(more.slice(0, after).endsWith("Sam likes it")).toBe(true);
   expect(placeToWrite("Plan\n\nwords")).toBe(11);
@@ -38,7 +38,7 @@ it("finds the line to write on: under Notes, after what is there, and the end of
 it("puts the keyboard there when the note was just made for taking notes, and only then", async () => {
   await open({ noteId: "n_1", write: true });
   await vi.waitFor(() => { expect(box()).not.toBeNull(); expect(document.activeElement).toBe(box()); });
-  expect(box()?.value.slice(0, box()?.selectionStart).endsWith("## Notes\n\n")).toBe(true);
+  expect(box()?.value.slice(0, box()?.selectionStart).endsWith("## Notes\n")).toBe(true);
   (document.activeElement as HTMLElement).blur();
   await open({ noteId: "n_2" });
   expect(box()?.value).toContain("first words");
