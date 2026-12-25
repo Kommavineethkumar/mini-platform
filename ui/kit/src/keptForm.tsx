@@ -9,7 +9,7 @@ import { Banner } from "./parts/banner";
 
 type Values = Record<string, unknown>;
 /** `form` says which one it is ("add", "edit:c12"), `name` what the person calls the thing it is about, `quiet`: they chose not now. */
-interface Kept { form: string; name: string; at: number; quiet?: true; /** Only the fields that were changed. */ values: Values }
+interface Kept { form: string; name: string; at: number; quiet?: true; /** Only the fields that were changed, and those that go `along`. */ values: Values }
 
 const PREFIX = "typed.form.";
 /** How long typing rests before it is kept. */
@@ -39,8 +39,10 @@ const changedIn = (now: Values, was: Values): Values => Object.fromEntries(Objec
  * Keeps the fields of an open form. `form`: which one, undefined for a form that is not kept. `put` writes fields into the form:
  * those that were kept, once they are read, and those it began with after "Start over". Nothing is put over what was typed meanwhile.
  * `base`: what an empty form holds, for one that was opened with something in it already.
+ * `along`: fields that were filled in for the person and depend on the day, like "Since: today". They are kept beside anything that was
+ * typed, so that a form that is opened again days later still means the day it was written on.
  */
-export function useKeptForm<T extends object>(host: FormHost, form: string | undefined, name: string, values: T, put: (values: T) => void, base?: Partial<T>): KeptForm {
+export function useKeptForm<T extends object>(host: FormHost, form: string | undefined, name: string, values: T, put: (values: T) => void, base?: Partial<T>, along: readonly (keyof T & string)[] = []): KeptForm {
   const began = useRef<T>({ ...values, ...base }), live = useRef({ values, put, name });
   live.current = { values, put, name };
   const [back, setBack] = useState(false), [read, setRead] = useState(false);
@@ -70,7 +72,8 @@ export function useKeptForm<T extends object>(host: FormHost, form: string | und
       if (stored.current !== "{}") { stored.current = "{}"; write(null); }
     };
   }, [form]);
-  const changed = changedIn(values as Values, began.current as Values), text = JSON.stringify(changed);
+  const typed = changedIn(values as Values, began.current as Values);
+  const changed: Values = Object.keys(typed).length ? { ...Object.fromEntries(along.map((k) => [k, values[k]])), ...typed } : typed, text = JSON.stringify(changed);
   useEffect(() => {
     if (!read) return;
     if (waiting.current) { clearTimeout(waiting.current.timer); waiting.current = null; }

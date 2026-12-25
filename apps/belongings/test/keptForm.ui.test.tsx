@@ -77,12 +77,14 @@ it("has back what was typed about a shared thing, in that list only", async () =
 });
 
 it("has back who a thing was being lent to, for that thing only", async () => {
-  const lend = (id: string) => draw(<LendDialog row={{ id, name: "Drill", canReturn: false, underWarranty: false, photos: 0 } satisfies ThingRow} today="2026-12-25" onSave={async () => {}} onClose={() => {}} />);
+  const onSave = vi.fn(async (_loan: { to: string; since: string }) => {});
+  const lend = (id: string, today = "2026-12-25") => draw(<LendDialog row={{ id, name: "Drill", canReturn: false, underWarranty: false, photos: 0 } satisfies ThingRow} today={today} onSave={onSave} onClose={() => {}} />);
   await lend("t1");
   await type("Who has it", "Ravi");
   await settle(KEEP_FORM_MS + 50);
   await lend("t2");
   expect(field("Who has it").value).toBe("");
-  await lend("t1");
-  expect(field("Who has it").value).toBe("Ravi");
+  await lend("t1", "2027-01-08"); // two weeks later it was still lent on the day it was written down
+  await press("Lend it");
+  expect(onSave.mock.calls[0]?.[0]).toMatchObject({ to: "Ravi", since: "2026-12-25" });
 });

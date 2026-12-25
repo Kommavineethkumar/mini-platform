@@ -43,6 +43,18 @@ describe("useKeptForm", () => {
     await show(null); await settle(KEEP_FORM_MS);
     expect(saved.size).toBe(0);
   });
+  it("keeps a day that was filled in beside the words, but never on its own", async () => {
+    const Dated = ({ today }: { today: string }) => {
+      const [name, setName] = useState(""), [since, setSince] = useState(today);
+      useKeptForm(host, "lend:1", name, { name, since }, (v) => { setName(v.name); setSince(v.since); }, {}, ["since"]);
+      return <form><input value={name} onInput={(e) => setName(e.currentTarget.value)} /><output>{since}</output></form>;
+    };
+    await show(<Dated today="2026-12-25" />); await settle(KEEP_FORM_MS);
+    expect(saved.size).toBe(0);
+    await type("Ravi"); await settle(KEEP_FORM_MS);
+    crash(); await show(<Dated today="2027-01-08" />);
+    expect([input().value, root.querySelector("output")?.textContent]).toEqual(["Ravi", "2026-12-25"]);
+  });
   it("leaves a form alone that was opened with other words in it", async () => {
     await show(<Form />); await type("Old words"); await settle(KEEP_FORM_MS);
     crash(); await show(<Form start="New words" />);

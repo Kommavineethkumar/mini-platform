@@ -21,7 +21,7 @@ export function LendDialog({ row, today, onSave, onClose }: { row: ThingRow; tod
   const [back, setBack] = useState(row.lent?.back ?? "");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(""), errorId = useFieldId("bl-error");
-  const kept = useKeptForm(mini, `lend:${row.id}`, row.name, { to, since, back }, (v) => { setTo(v.to); setSince(v.since); setBack(v.back); });
+  const kept = useKeptForm(mini, `lend:${row.id}`, row.name, { to, since, back }, (v) => { setTo(v.to); setSince(v.since); setBack(v.back); }, {}, row.lent ? [] : ["since"]);
   async function save() {
     if (busy) return;
     setBusy(true); setError("");

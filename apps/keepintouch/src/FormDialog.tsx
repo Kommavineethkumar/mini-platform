@@ -5,7 +5,7 @@ import { mini } from "@mini/sdk";
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { Gift, Note, Promised, Talk } from "./core";
-import { addDays } from "./days";
+import { addDays, dateText } from "./days";
 import { explain } from "./usePeople";
 
 /** A field that appears because the person asked for it takes the keyboard. */
@@ -48,7 +48,7 @@ interface Entry<T> { /** Which form it is, for what was typed in it when Mini cl
 export function TalkDialog({ form, name, talk, today, onSave, ...rest }: Entry<{ date: string; note: string }> & { talk?: Talk }) {
   const [date, setDate] = useState(talk?.date ?? addDays(today, -1));
   const [note, setNote] = useState(talk?.note ?? "");
-  const kept = useKeptForm(mini, form, "", { date, note }, (v) => { setDate(v.date); setNote(v.note); });
+  const kept = useKeptForm(mini, form, "", { date, note }, (v) => { setDate(v.date); setNote(v.note); }, {}, talk ? [] : ["date"]);
   return (
     <FormDialog kept={kept} title={talk ? "Change this talk" : "Talked on another day"} sub={name} save={talk ? "Save changes" : "Save talk"} typed={[date, note]} onSave={() => onSave({ date, note })} {...rest}>
       <DateField label="Day you talked" value={date} max={today} onInput={setDate} width={textPx(170)} />
@@ -58,10 +58,10 @@ export function TalkDialog({ form, name, talk, today, onSave, ...rest }: Entry<{
 }
 
 /** What was said in the talk that was noted a moment ago. */
-export function SaidDialog({ form, name, onSave, onClose }: Pick<Entry<string>, "form" | "name" | "onSave" | "onClose">) {
-  const [note, setNote] = useState("");
-  const kept = useKeptForm(mini, form, "", { note }, (v) => setNote(v.note));
-  return <FormDialog kept={kept} title="What was said" sub={name} save="Save" typed={[note]} onSave={() => onSave(note)} onClose={onClose}><Field ariaLabel="What was said" value={note} onInput={setNote} placeholder="The new job starts in March" autoFocus /></FormDialog>;
+export function SaidDialog({ form, name, today, onSave, onClose }: Pick<Entry<{ note: string; date: string }>, "form" | "name" | "today" | "onSave" | "onClose">) {
+  const [note, setNote] = useState(""), [date, setDate] = useState(today);
+  const kept = useKeptForm(mini, form, "", { note, date }, (v) => { setNote(v.note); setDate(v.date); }, {}, ["date"]);
+  return <FormDialog kept={kept} title="What was said" sub={date === today ? name : `${name}, ${dateText(date, today)}`} save="Save" typed={[note]} onSave={() => onSave({ note, date })} onClose={onClose}><Field ariaLabel="What was said" value={note} onInput={setNote} placeholder="The new job starts in March" autoFocus /></FormDialog>;
 }
 
 export function NoteDialog({ form, name, note, onSave, today: _today, ...rest }: Entry<string> & { note: Note }) {
