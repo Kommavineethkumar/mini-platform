@@ -569,3 +569,21 @@ describe("a freelancer's week", () => {
     }
   });
 });
+
+describe("a list that could not be read again", () => {
+  it("stays, says so and tries again at once", async () => {
+    await sent("Tern Films", "2026-12-10", 10);
+    await open();
+    const { call } = shell, changed = async () => { await act(async () => { for (const f of shell.heard.get("storage.changed") ?? []) f({ appId: "dev.mini.invoices", workspace: "local:dev", key: "month:2026-12" }); await new Promise((r) => setTimeout(r, 120)); }); };
+    shell.call = () => Promise.reject(new Error("Mini did not answer."));
+    await changed();
+    expect(page()).toContain("Mini did not answer.");
+    expect(page()).toContain("Tern Films");
+    shell.call = call;
+    await press("Try again");
+    await act(async () => { await new Promise((r) => setTimeout(r, 5)); });
+    expect(page()).not.toContain("Mini did not answer.");
+    expect(page()).toContain("Tern Films");
+    expect(document.activeElement).not.toBe(document.body);
+  });
+});

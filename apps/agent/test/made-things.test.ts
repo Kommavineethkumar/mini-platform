@@ -5,7 +5,7 @@ import type { Run, Step } from "../src/core/types";
 
 const APPS: Record<string, [string, string]> = {
   notes: ["dev.mini.notes", "Notes"], teamboard: ["dev.mini.teamboard", "Board"], schedule: ["dev.mini.schedule", "Schedule"], builder: ["dev.mini.builder", "Builder"],
-  recipes: ["dev.mini.recipes", "Recipes"], files: ["dev.mini.files", "Files"], editor: ["dev.mini.editor", "Editor"], flashcards: ["dev.mini.flashcards", "Flashcards"],
+  recipes: ["dev.mini.recipes", "Recipes"], files: ["dev.mini.files", "Files"], tables: ["dev.mini.tables", "Tables"], editor: ["dev.mini.editor", "Editor"], flashcards: ["dev.mini.flashcards", "Flashcards"],
   trips: ["dev.mini.trips", "Trips"], cookbook: ["dev.mini.cookbook", "Cookbook"], bills: ["dev.mini.bills", "Bills"], habits: ["dev.mini.habits", "Habits"], chores: ["dev.mini.chores", "Chores"],
   belongings: ["dev.mini.belongings", "Belongings"], spending: ["dev.mini.spending", "Spending"], people: ["dev.mini.people", "People"], keepintouch: ["dev.mini.keepintouch", "Keep in touch"],
 };
@@ -37,6 +37,7 @@ describe("each app's thing, and the params its view takes", () => {
     ["recipes.save.v1", {}, { recipe: { id: "weekly-notes", title: "Weekly notes" } }, "Weekly notes", { recipeId: "weekly-notes" }],
     ["recipes.routine.create.v1", {}, { routine: { id: "rt_1", label: "Every morning" } }, "Every morning", { tab: "routines", routineId: "rt_1" }],
     ["files.write.v1", { path: "docs/plan.md" }, { path: "docs/plan.md", bytes: 3 }, "plan.md", { path: "docs/plan.md" }],
+    ["tables.make.v1", { name: "Bills" }, { path: "Bills 2.csv", name: "Bills 2.csv", rows: 3 }, "Bills 2.csv", { path: "Bills 2.csv" }],
     ["files.create.v1", { path: "a.txt" }, { path: "a.txt", bytes: 0 }, "a.txt", { path: "a.txt" }],
     ["files.write.many.v1", {}, { path: "export", folder: "export", written: 3 }, "export", { folder: "export" }],
     ["files.write.many.v1", {}, { path: "export/a.md", folder: "export", written: 1 }, "a.md", { path: "export/a.md" }],
