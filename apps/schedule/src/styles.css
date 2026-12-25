@@ -446,6 +446,12 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 /* ---------------------------------------------------------------- dialog: repeat and live rows */
 /* Side by side while each has room for its words, at any text size; else one under the other. */
 .event-form .repeat-row { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, max(9em, 40%)), 1fr)); gap: var(--sp-2); align-items: start; }
+/* The weekdays of a weekly event: seven equal days, as in the kit's snooze picker. */
+.event-form .on-days { display: flex; flex-direction: column; gap: var(--sp-1); }
+.event-form .on-days > [role="group"] { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: var(--sp-05); }
+.event-form .on-days .btn { min-width: 0; padding: 0; }
+.event-form .on-days .btn[aria-pressed="true"] { font-weight: var(--fw-semibold); }
+.event-form .on-days .btn[aria-pressed="false"] { color: var(--muted); }
 .event-form .live-row { padding: var(--sp-05) 0; }
 .event-form .shared-agenda-notes {
   max-block-size: 10rem;

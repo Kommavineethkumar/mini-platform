@@ -24,13 +24,13 @@ export interface TypeEventProps {
 
 export function TypeEventLine({ base, names, now, weekStart, hour12, asOpened, onOpen, onClose }: TypeEventProps) {
   const [line, setLine] = useState("");
-  const typed = useMemo(() => readTyped(line, { now, weekStart, names, dayFirst: localeDayFirst() }), [line, now, weekStart, names]);
+  const typed = useMemo(() => readTyped(line, { now, weekStart, names, dayFirst: localeDayFirst(), several: true }), [line, now, weekStart, names]);
   const draft = asOpened(typedDraft(base(now), typed), typed.length !== null);
   const chips = chipsOf(typed, now, hour12);
   const open = () => {
     // The clock may have moved on since the line was last drawn: "in 20 min" counts from the press.
     const at = Date.now();
-    const t = readTyped(line, { now: at, weekStart, names, dayFirst: localeDayFirst() });
+    const t = readTyped(line, { now: at, weekStart, names, dayFirst: localeDayFirst(), several: true });
     const plain = base(at);
     onOpen(typedDraft(plain, t), t.length !== null, plain);
   };
