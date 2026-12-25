@@ -1163,6 +1163,9 @@ async fn vault_status_says_locked_and_how_many_and_nothing_about_an_item() {
     v.unlock(Some("correct horse")).unwrap();
     v.create(serde_json::from_value(json!({"name": "Shop", "kind": "login", "site": "shop.example", "username": "bob", "password": "bobs-password"})).unwrap()).unwrap();
     v.create(serde_json::from_value(json!({"kind": "api_key", "provider": "openai", "key": "sk-live"})).unwrap()).unwrap();
+    // What Mini keeps for itself: its own sign-in on this computer, and a server's sign-in token.
+    v.create(serde_json::from_value(json!({"name": "Mini personal portal", "kind": "login", "site": "http://127.0.0.1:1", "username": "owner@personal.mini", "password": "made"})).unwrap()).unwrap();
+    v.create(serde_json::from_value(json!({"name": "Mini personal portal", "kind": "portal_token", "portalUrl": "http://127.0.0.1:1", "token": "t"})).unwrap()).unwrap();
     assert_eq!(VaultCap.op_side_effect("status"), SideEffect::None);
 
     let r = call_cap(&env, &VaultCap, Some("dev.widget"), "w", "status", json!({}), cons()).await.unwrap();

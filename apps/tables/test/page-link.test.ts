@@ -75,6 +75,18 @@ describe("two people in one file", () => {
     expect(t.host.names()).toEqual(["Rates.csv"]);
   });
 
+  it("reads the file again when it is empty for the moment that another program's save takes", async () => {
+    const t = setup();
+    await t.start();
+    const all = t.text() ?? "";
+    t.host.put("Rates.csv", "");
+    let looks = 0;
+    // Many programs empty a file and then write it: the first look falls in between.
+    t.host.after = (op) => { if (op === "read" && ++looks === 1) t.host.put("Rates.csv", all.replace("0.8301", "0.8444")); };
+    expect(await t.update(rates((r) => { r[0][1] = "1.1002"; }))).toMatchObject({ changed: 1 });
+    expect(t.text()).toMatch(/USD,1\.1002,[^]*GBP,0\.8444,/);
+  });
+
   it("waits while there are unsaved changes or another program has it open, and goes on with what waited", async () => {
     const t = setup();
     await t.start();
