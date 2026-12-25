@@ -933,11 +933,11 @@ export function ConvList({ c, s, onTasks, tasksOpen, onNewBot, onPicked, onNewWo
     );
   return (
     <nav ref={panel} class="ag-list" aria-label="Chats" data-mini-region="chat-list" data-mini-region-label="Chat list">
-      <div style={{ display: "flex", alignItems: "center", padding: "var(--sp-25) var(--sp-2) var(--sp-15) var(--sp-35)" }}>
-        <span style={{ fontWeight: "var(--fw-semibold)", fontSize: "var(--fs-body)" }}>Chats</span>
+      <div class="ag-list-top">
+        <span style={{ fontWeight: "var(--fw-semibold)" }}>Chats</span>
         <span style={{ flex: 1 }} />
         {onTasks && <IconButton icon="list" label={running > 1 ? `Tasks (${running} running)` : "Tasks"} active={tasksOpen} pressed={!!tasksOpen} onClick={onTasks} />}
-        {onNewBot && <Button size="sm" icon="agent" haspopup="dialog" onClick={onNewBot}>New bot</Button>}
+        {onNewBot && <Button size="sm" icon="agent" label="New bot" title="New bot" haspopup="dialog" onClick={onNewBot}><span class="ag-list-word">New bot</span></Button>}
         {onNewWorktree && c.mini.git && <IconButton icon="branch" label="New chat with its own branch and folder" haspopup="dialog" onClick={onNewWorktree} />}
         <IconButton icon="plus" label="New chat" onClick={() => { c.newChat(); onPicked?.(); }} />
       </div>
@@ -1004,7 +1004,7 @@ export function ConvList({ c, s, onTasks, tasksOpen, onNewBot, onPicked, onNewWo
           )
         ) : (
           <>
-            {s.convs.length === 0 && filter !== "bots" && <EmptyPanel size="inline" icon={null} title="No chats yet." action={{ label: "Import chats", haspopup: "dialog", onClick: () => c.set({ importChats: true }) }} />}
+            {s.convs.length === 0 && filter !== "bots" && <EmptyPanel size="inline" icon={null} title="No chats yet" action={{ label: "Import chats", haspopup: "dialog", onClick: () => c.set({ importChats: true }) }} />}
             {filter !== "all" && active.length + archived.length === 0 && (s.convs.length > 0 || filter === "bots") && (
               <EmptyPanel size="compact" icon={null} announce
                 title={filter === "bots" ? "No bots yet." : filter === "running" ? "Nothing is running." : filter === "needs" ? "Nothing needs you." : "Nothing unread."}

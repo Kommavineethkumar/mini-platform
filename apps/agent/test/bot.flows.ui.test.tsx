@@ -1353,7 +1353,7 @@ describe("Bot · wakes-ui", () => {
       await act(async () => { render(<Studio c={c} />, env.root); });
       await act(() => { c.openBotStudio(id, "triggers"); });
       await settle();
-      expect(card()?.textContent).toContain("No wake-ups waiting.");
+      expect(card()?.textContent).toContain("No wake-ups waiting");
     });
   });
 

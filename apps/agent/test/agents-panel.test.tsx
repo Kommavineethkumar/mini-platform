@@ -123,7 +123,7 @@ describe("the Agents list", () => {
     const { c } = await setup({ empty: true });
     await panel(c);
     expect(all(".ag-agent-row")).toHaveLength(0);
-    expect(root.textContent).toContain("This run started no helpers.");
+    expect(root.textContent).toContain("This run started no helpers");
   });
 
   it("lists every sub-agent as a row: going ones first, each with a face, its state and its task, children under their parent", async () => {

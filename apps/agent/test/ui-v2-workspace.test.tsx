@@ -998,7 +998,7 @@ describe("6 · Inspector", () => {
     const { c } = await setup();
     await act(() => c.toggleInspector(true, "plan"));
     await act(() => render(<Inspector c={c} s={c.state} />, root));
-    expect(root.textContent).toContain("No plan in this chat.");
+    expect(root.textContent).toContain("No plan in this chat");
     await click(btn("Switch to Plan", root));
     expect(c.state.interactionMode).toBe("plan");
     await act(() => { c.toggleInspector(true, "files"); render(<Inspector c={c} s={c.state} />, root); });
@@ -1036,7 +1036,7 @@ describe("7 · Navigator: filters, branches and forks", () => {
     await show(c);
     const list = byLabel("Chats", root)!;
     expect(list.textContent).toContain("Could not read saved chats.");
-    expect(list.textContent).not.toContain("No chats yet.");
+    expect(list.textContent).not.toContain("No chats yet");
     expect(opened).not.toHaveBeenCalled();
 
     let finish!: (value: typeof listed) => void;
@@ -1048,9 +1048,9 @@ describe("7 · Navigator: filters, branches and forks", () => {
     await act(() => { retry.click(); retry.click(); });
     expect(read).toHaveBeenCalledTimes(count + 1);
     expect(list.textContent).toContain("Reading saved chats…");
-    expect(list.textContent).not.toContain("No chats yet.");
+    expect(list.textContent).not.toContain("No chats yet");
     await act(async () => { finish(listed); await held; });
-    expect(list.textContent).toContain(content === "saved chats" ? "Recovered fixture chat" : "No chats yet.");
+    expect(list.textContent).toContain(content === "saved chats" ? "Recovered fixture chat" : "No chats yet");
     expect(btn("Retry chat list", list)).toBeUndefined();
     expect(opened).not.toHaveBeenCalled();
     expect(stream).not.toHaveBeenCalled();
@@ -1078,9 +1078,9 @@ describe("7 · Navigator: filters, branches and forks", () => {
       mini.context = { workspace: "next-fixture-workspace" };
       for (const listener of listeners.get("context") ?? []) listener({ context: mini.context });
     });
-    await vi.waitFor(() => expect(list.textContent).toContain("No chats yet."));
+    await vi.waitFor(() => expect(list.textContent).toContain("No chats yet"));
     await act(async () => { finish(older); await held; });
-    expect(list.textContent).toContain("No chats yet.");
+    expect(list.textContent).toContain("No chats yet");
     expect(list.textContent).not.toContain("Previous workspace fixture");
   });
 

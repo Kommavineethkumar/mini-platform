@@ -496,7 +496,7 @@ describe("the panel's transcript, drawn", () => {
     await click(trigger);
     const list = one(".ag-switch-list");
     expect(list.querySelector('[role="alert"]')?.textContent).toBe("Could not read saved chats.");
-    expect(list.textContent).not.toContain("No chats yet.");
+    expect(list.textContent).not.toContain("No chats yet");
     expect(opened).not.toHaveBeenCalled();
 
     let finish!: (rows: typeof listed) => void;
@@ -516,16 +516,16 @@ describe("the panel's transcript, drawn", () => {
     trigger.focus();
     await act(() => { key("ArrowUp"); });
     expect(document.activeElement).toBe(menuRows.at(-1));
-    expect(list.textContent).not.toContain("No chats yet.");
+    expect(list.textContent).not.toContain("No chats yet");
     if (mode === "next workspace") {
       await act(() => {
         mini.context = { workspace: "new-fixture-workspace" };
         for (const listener of listeners.get("context") ?? []) listener({ context: mini.context });
       });
-      await vi.waitFor(() => expect(list.textContent).toContain("No chats yet."));
+      await vi.waitFor(() => expect(list.textContent).toContain("No chats yet"));
     }
     await act(async () => { finish(listed); await held; });
-    expect(list.textContent).toContain(mode === "saved chat" ? "Saved fixture chat" : "No chats yet.");
+    expect(list.textContent).toContain(mode === "saved chat" ? "Saved fixture chat" : "No chats yet");
     expect(list.querySelector('[role="menuitemradio"]')?.textContent?.includes("Saved fixture chat") ?? false).toBe(mode === "saved chat");
     expect(list.textContent).not.toContain("Retry chat list");
     expect(opened).not.toHaveBeenCalled();

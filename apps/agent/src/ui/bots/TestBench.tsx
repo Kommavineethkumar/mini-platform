@@ -323,7 +323,7 @@ export function TestBench({ c, s, conv, seed, onChanged }: { c: Controller; s: U
               </li>
             ))}
           </ul>
-        ) : <EmptyPanel size="compact" icon={null} title="No test cases yet." body={<>Run a test, then save it to check {conv.title} the same way after every change.</>} />}
+        ) : <EmptyPanel size="compact" icon={null} title="No test cases yet" body={<>Run a test, then save it to check {conv.title} the same way after every change.</>} />}
       </section>
       {asking && (
         <Confirm
