@@ -467,6 +467,8 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
     return e instanceof Error ? e : new Error(String(e));
   }
   const live = (r: CollabRoom<RecordValue, unknown>) => r.status === "live";
+  /** The revision of the record beside each change that was not kept, when this device heard so. */
+  const stoodAt = new Map<string, number>();
   /** The tables, and what is said about them. */
   const everyRoom = () => [...(rooms?.values() ?? []), ...(talk ? [talk] : [])];
   async function openRooms(): Promise<Map<string, CollabRoom<RecordValue, unknown>>> {
@@ -484,6 +486,7 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
       track(t, room, new Set([...had, ...room.entries().map((e) => e.id)]));
       room.subscribe("change", (e) => { track(t, room, [...e.entries.map((x) => x.id), ...e.removed]); if (using === "team") call(tableSubs.get(t) ?? []); look(); });
       room.subscribe("presence", look);
+      room.subscribe("unsent", (e) => { for (const w of e.writes) { const k = `${room.name}/${w.id}/${w.at}`; if (!stoodAt.has(k)) stoodAt.set(k, room.get(w.id)?.seq ?? 0); } });
       // The change on this device was not kept: what it said is not what the record was.
       room.subscribe("conflict", (e) => { const k = `${t}/${e.id}`, there = room.get(e.id); const w = was.get(k); if (!w?.gone || w.gone.by === team?.self?.id) was.delete(k); if (there) shown.set(k, there.value); notice = CHANGED_FIRST; call(stateSubs); });
       room.subscribe("unsent", (e) => { notice = e.writes.length ? e.message : undefined; call(stateSubs); });
@@ -1032,9 +1035,10 @@ export async function openTeamRecords(host: CollabHost, opts: TeamRecordsOptions
     resend: () => step(async () => {
       let newer = 0;
       for (const room of everyRoom()) for (const w of room.unsent()) {
-        const there = room.get(w.id);
-        // Someone changed that record later. What this change started from is not known any more, so theirs stays.
-        if (there && there.at > w.at && there.by !== me().id) { newer++; continue; }
+        const there = room.get(w.id), stood = stoodAt.get(`${room.name}/${w.id}/${w.at}`);
+        // Someone changed that record later. What this change started from is not known any more, so theirs stays. This device's clock may
+        // be ahead of the Portal's, so a revision that came after the change was not kept tells it too.
+        if (there && there.by !== me().id && (there.at > w.at || (stood !== undefined && there.seq !== stood))) { newer++; continue; }
         try {
           if (w.op === "set" && isRecord(w.value)) await room.update(w.id, w.value);
           else if (w.op === "del" && there) await room.remove(w.id);
