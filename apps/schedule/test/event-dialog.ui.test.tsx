@@ -124,6 +124,14 @@ it("does not repeat an occurrence delete or close a replacement dialog after a l
   expect(button("Create event")).toBeTruthy();
 });
 
+it("says a full disk once, without sending the person to look for an event that cannot be there", async () => {
+  await show({ onSave: vi.fn(async () => { throw new Error("Mini could not save because the disk is full. Free some space and try again."); }), onClose: vi.fn() });
+  await act(async () => { button("Create event").click(); });
+  expect(root.textContent).toContain("Free some space and try again.");
+  expect(root.textContent).not.toContain("Check the schedule");
+  expect(title().value).toBe("Fixture session");
+});
+
 it("keeps the original event and audience when its reply cannot be confirmed", async () => {
   const save = gate();
   const onSave = vi.fn(() => save.pending);

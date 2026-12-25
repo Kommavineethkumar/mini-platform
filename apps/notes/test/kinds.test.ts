@@ -196,7 +196,7 @@ describe("notes.update.v1 reclassifies a note", () => {
     const asRecipe = await w["notes.update.v1"]({ id, kind: "recipe" }, f.ctx);
     expect(asRecipe.note).toMatchObject({ kind: "recipe", text: "Soup\nonions", pinned: true });
     expect(asRecipe.note.updatedAt).toBeGreaterThanOrEqual(note.updatedAt);
-    expect(asRecipe).not.toHaveProperty("undo");
+    expect(asRecipe.undo).toMatchObject({ action: "notes.update.v1", input: { id, kind: "note" } });
     expect(stored(f, id).kind).toBe("recipe");
 
     expect((await w["notes.update.v1"]({ id, kind: "notebook", text: "Soup\nonions and leeks" }, f.ctx)).note).toMatchObject({ kind: "notebook", text: "Soup\nonions and leeks" });
