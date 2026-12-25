@@ -1,5 +1,5 @@
 // The choices a person made in Notes (tags kept apart, the note of a day, the note beside a page): what cannot be read of them stays.
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import { notebooksOver, withNotebook, notebooksOf, type Notebook } from "../src/beside/model";
 import { pairsOver } from "../src/tags/nearly";
 import { dayBook, dayBookOver } from "../src/today/model";
