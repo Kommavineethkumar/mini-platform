@@ -109,7 +109,7 @@ export const explain = (e: unknown): string => (e as { message?: string } | null
 
 /** "costs" only shows while Shared costs is here. */
 export type Tab = "plan" | "bookings" | "packing" | "costs";
-export interface Place { trip: string; tab: Tab }
+export interface Place { trip: string; tab: Tab; /** A booking to bring into sight there, once: a new object each time it is asked for. */ at?: { booking: string } }
 
 /** What a part of the view asks App for. */
 export interface Desk {
