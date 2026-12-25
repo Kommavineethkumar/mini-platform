@@ -1,6 +1,7 @@
 // The event form as text fields, and its way back to an event. Pure: the dialog only holds a Draft and shows what
 // these functions say. Dates and times are the viewer's local ones, the way the date and time inputs give them.
 import { DAY_MINUTES, LIMITS, MINUTE, REPEAT_UNIT, addDays, atMinute, dayFromKey, dayKey, daysBetween, minuteOfDay, startOfDay, type EventKind, type Person, type Repeat, type ScheduleEvent } from "./model";
+import { onMoved, onOf, daysIn, weekdayOf } from "./onDays";
 import { readOrigin, type Origin } from "./origin";
 import { isWholeDays, lastDayOf } from "./wholeDays";
 
@@ -22,6 +23,8 @@ export interface Draft {
   link: string;
   notes: string;
   repeat: Repeat;
+  /** The weekdays of a weekly event that is on several, as digits (onDays.ts); empty or left out when it is on the day of its date only. */
+  on?: string | undefined;
   /** Every how many days, weeks, months or years, as typed. Empty reads as 1. */
   every: string;
   /** `YYYY-MM-DD`, the last day of a series; empty for one that never ends. */
@@ -76,10 +79,30 @@ export function draftOf(e: ScheduleEvent, visibility: Visibility = "everyone"): 
 export const asWhole = (d: Draft, whole: boolean): Draft => (whole ? { ...d, lastDay: d.date }
   : { ...d, lastDay: undefined, ...(d.start === d.end ? { start: "09:00", end: "10:00" } : {}) });
 
-/** The draft on another date: its last day goes along. `from` is the date it had, when that is not what the draft says now. */
-export function onDate(d: Draft, date: string, from = d.date): Pick<Draft, "date" | "lastDay"> {
+/** Every weekday a draft is on, as digits: that of its date, and the others chosen for a weekly event. Empty for any other. */
+export function weekdaysOf(d: Pick<Draft, "repeat" | "date" | "on">): string {
+  const day = dayOfInput(d.date);
+  return d.repeat !== "weekly" || day === null ? "" : onOf([...daysIn(d.on ?? ""), weekdayOf(day)]);
+}
+
+/** The draft with one weekday more or less. Taking out the one its date is on puts the date on the next one chosen; the last one stays. */
+export function withWeekday(d: Pick<Draft, "repeat" | "date" | "on">, weekday: number): Pick<Draft, "date" | "on"> {
+  const day = dayOfInput(d.date), on = weekdaysOf(d);
+  if (day === null || on === String(weekday)) return { date: d.date, on: d.on };
+  if (!on.includes(String(weekday))) return { date: d.date, on: onOf([...daysIn(on), weekday]) };
+  const left = on.replace(String(weekday), "");
+  let first = day;
+  while (!left.includes(String(weekdayOf(first)))) first = addDays(first, 1);
+  return { date: dateInput(first), on: left.length < 2 ? "" : left };
+}
+
+/** The draft on another date: its last day goes along, and its weekday comes in place of the old one. `from` is the date it had, when that is not what the draft says now. */
+export function onDate(d: Draft, date: string, from = d.date): Pick<Draft, "date" | "lastDay" | "on"> {
   const [last, was, to] = [d.lastDay === undefined ? null : dayOfInput(d.lastDay), dayOfInput(from), dayOfInput(date)];
-  return { date, lastDay: last === null || was === null || to === null ? d.lastDay : dateInput(addDays(last, daysBetween(was, to))) };
+  return {
+    date, lastDay: last === null || was === null || to === null ? d.lastDay : dateInput(addDays(last, daysBetween(was, to))),
+    ...(d.on && was !== null && to !== null ? { on: onMoved(d.on, weekdayOf(was), weekdayOf(to)) } : {}),
+  };
 }
 
 /** Why the last of the whole days cannot be used, or undefined. */
