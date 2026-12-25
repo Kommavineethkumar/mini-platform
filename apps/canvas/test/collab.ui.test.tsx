@@ -1387,6 +1387,7 @@ describe("Canvas in a team workspace", () => {
     // Unconfirmed shapes are listed by name; the id stays only in the title.
     expect(report?.querySelector('details [title="asha1:1"]')?.textContent).toBe("Frame");
     expect(report?.querySelector("details")?.textContent).not.toContain("asha1:1");
+    expect(report?.querySelector<HTMLElement>('[aria-label="Unconfirmed shapes"]')?.tabIndex).toBe(0);
     net.refuseAfter(Infinity);
     const sent = net.log.length;
     await click(button("Undo"));
@@ -3700,6 +3701,12 @@ describe("Comments on frames", () => {
     await open("member");
     expect(field("Comment on Frame 1")?.value).toBe("Copy this unfinished review.");
     expect(notes.entries()).toEqual([]);
+    // Each of these buttons goes as it is pressed, and the keyboard moves to the one in its place.
+    button("Discard draft…")?.focus();
+    await click(button("Discard draft…"));
+    expect(document.activeElement).toBe(must(button("Keep draft")));
+    await click(button("Keep draft"));
+    expect(document.activeElement).toBe(must(button("Discard draft…")));
 
     await open("viewer");
     await click(button("Discard draft…"));
@@ -3726,6 +3733,14 @@ describe("Comments on frames", () => {
     expect(notes.entries()).toEqual([]);
     await open("member");
     expect(field("Comment on Frame 1")?.value).toBe("");
+    await fillFrame(1, "Not this after all.");
+    await tick();
+    await click(button("Discard draft…"));
+    button("Discard local copy")?.focus();
+    await click(button("Discard local copy"));
+    await tick();
+    expect(field("Comment on Frame 1")?.value).toBe("");
+    expect(document.activeElement).toBe(field("Comment on Frame 1"));
   });
 
   it("does not offer a second send after the panel is closed while a persisted submission is in flight", async () => {
@@ -6411,8 +6426,10 @@ describe("Comments on frames", () => {
       expect(reads).toBe(1);
 
       const retryAgain = must(button("Retry opening version history"), "reopened version history retry");
+      retryAgain.focus();
       await act(() => { retryAgain.click(); retryAgain.click(); });
       expect(reads).toBe(2);
+      expect(document.activeElement?.textContent).toBe("Next version");
       expect(button("Draft next version")?.disabled).toBe(true);
       expect(writes()).toEqual(before);
       await act(async () => { release(); await held; });
@@ -6455,8 +6472,10 @@ describe("Comments on frames", () => {
     expect(commentReads).toBe(1);
     const retry = button("Retry opening comments");
     expect(retry, "comments need a deliberate read-only recovery after the initial failure").toBeTruthy();
+    retry?.focus();
     await act(() => { retry?.click(); retry?.click(); });
     expect(commentReads).toBe(2);
+    expect(document.activeElement).toBe(host.querySelector(".feedback .chat-title"));
     expect(shownThreads()).toHaveLength(0);
     expect(host.querySelector(".feedback")?.textContent).not.toContain("Fixture comment room read failed");
 
@@ -6507,8 +6526,10 @@ describe("Comments on frames", () => {
 
       await click(await inspectButton());
       const current = must(retry(), "current comments retry");
+      current.focus();
       await act(() => { current.click(); current.click(); });
       expect(commentReads).toBe(2);
+      expect(document.activeElement?.textContent).toBe("Comments here");
       expect(inspect()?.textContent).toContain("Loading comments");
       await act(async () => { release(); await held; });
       await waitFor(() => expect(inspect()?.textContent).toContain("Keep this pinned review"));

@@ -165,6 +165,22 @@ describe("the shell's card", () => {
     expect(document.querySelector("[role=dialog]")).toBeNull();
   });
 
+  it("lets the keyboard scroll a long question, and is no stop for a short one", async () => {
+    on();
+    const agent = frame("dev.mini.agent");
+    root = document.createElement("div");
+    document.body.appendChild(root);
+    const stop = async (id: string, text: string) => {
+      agent.send({ type: "room.ask", id, room: BIRCH.id, text });
+      await act(() => render(h(m.Card, {}), root as HTMLElement));
+      const at = document.querySelector("[data-testid=room-ask-question]")?.getAttribute("tabindex");
+      await act(() => m.ask.roomAskCard.value?.settle(false));
+      return at;
+    };
+    expect(await stop("l1", Q)).toBeNull();
+    expect(await stop("l2", "Why? ".repeat(200))).toBe("0");
+  });
+
   it("Cancel changes nothing and answers declined", async () => {
     on();
     const agent = frame("dev.mini.agent");

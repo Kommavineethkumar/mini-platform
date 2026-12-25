@@ -594,13 +594,21 @@ export function ErrorSteps({ steps }: { steps?: readonly string[] }) {
 
 function PackRow({ p, act }: { p: SpeechPack; act: (op: "install" | "cancel" | "remove", id: string) => void }) {
   const n = p.state === "installing" ? percent(p) : null;
+  // Said once for each change of state: the megabytes count up every second, and were read out every time.
+  const [said, setSaid] = useState(""), was = useRef(p.state);
+  useEffect(() => {
+    if (was.current === p.state) return;
+    was.current = p.state;
+    setSaid(p.state === "installing" ? `Downloading ${p.name}.` : `${p.name}: ${packStatus(p)}`);
+  }, [p.state]);
   return (
     <li class="pack">
       <div class="pack-text">
         <strong>{p.role === "transcribe" ? "Speech to text" : "Voice"} · {p.name}</strong>
         <span class="muted">{p.detail}</span>
-        <span class="pack-status num" data-state={p.state} role="status">{p.state === "installed" ? <Icon name="check" size={14} /> : p.state === "failed" ? <Icon name="warn" size={14} /> : null}<span>{packStatus(p)}</span></span>
+        <span class="pack-status num" data-state={p.state}>{p.state === "installed" ? <Icon name="check" size={14} /> : p.state === "failed" ? <Icon name="warn" size={14} /> : null}<span>{packStatus(p)}</span></span>
         {p.state === "installing" && <div class="pack-bar" role="progressbar" aria-label={`Downloading ${p.name}`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={n ?? undefined}><i style={{ transform: `scaleX(${(n ?? 0) / 100})` }} /></div>}
+        <span class="sr-only" role="status">{said}</span>
         {p.notice && p.state !== "unsupported" && <span class="muted pack-notice">{p.notice}</span>}
       </div>
       {p.state === "installing" ? <Button size="sm" kind="ghost" onClick={() => act("cancel", p.id)}>Cancel</Button>

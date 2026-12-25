@@ -52,6 +52,15 @@ it("has the whole list before anything on it is made, and says what is still to 
   expect(root.querySelectorAll(".script-next")).toHaveLength(20);
 });
 
+it("goes on to the first line that came when Show all goes with its press", async () => {
+  await draw([lead({ status: "running", endedAt: undefined, summary: "0 of 20 done" }), read]);
+  await act(() => head().click());
+  all()!.focus();
+  all()!.click(); // drawn as in the app, not at the end of act()
+  await new Promise((r) => setTimeout(r, 20));
+  expect([document.activeElement?.className, document.activeElement?.textContent]).toEqual(["script-next", listed[8]]);
+});
+
 it("counts on one line while it works, and opens by itself at a change that waits for a yes", async () => {
   await draw([lead({ status: "running", endedAt: undefined, summary: "11 of 20 done" }), read, ...made(12, { status: "running", endedAt: undefined })]);
   expect(head().textContent).toContain("11 of 20 done");

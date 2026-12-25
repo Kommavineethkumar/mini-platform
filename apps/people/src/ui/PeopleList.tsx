@@ -27,6 +27,8 @@ export interface PeopleListProps {
   handle: RefObject<ListHandle | null>;
   /** What the rows are an answer to (a search, a tag): when it changes they are other rows, and none of them slides. */
   view: string;
+  /** Some people are left out: a search, a tag or a filter is on. */
+  narrowed: boolean;
   picks: RowPicks;
   /** What a typed letter looks for before the shown name: the last name, in that order. */
   typedFor?: (c: Contact) => string;
@@ -38,7 +40,7 @@ const HEADS = 40;
 const GUESS = { row: 52, head: 28, view: 720 };
 const OVER = 6;
 
-export function PeopleList({ groups, openId, onOpen, start, onScroll, handle, view, picks, typedFor }: PeopleListProps) {
+export function PeopleList({ groups, openId, onOpen, start, onScroll, handle, view, narrowed, picks, typedFor }: PeopleListProps) {
   const box = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState(GUESS);
   const [top, setTop] = useState(start);
@@ -78,14 +80,8 @@ export function PeopleList({ groups, openId, onOpen, start, onScroll, handle, vi
     return () => ro.disconnect();
   }, [groups.length > 0, view]);
   useLayoutEffect(() => { if (box.current && start) box.current.scrollTop = start; }, []);
-  // Other rows start at their own top.
-  const shownView = useRef(view);
-  useLayoutEffect(() => {
-    if (shownView.current === view) return;
-    shownView.current = view;
-    if (box.current) box.current.scrollTop = 0;
-    setTop(0);
-  }, [view]);
+  // Other rows start at their own top. Everyone, after a search or a filter, is where the list was left.
+  const shownView = useRef({ view, narrowed, openId });
 
   const reveal = (i: number) => {
     const el = box.current;
@@ -94,6 +90,16 @@ export function PeopleList({ groups, openId, onOpen, start, onScroll, handle, vi
     const to = y - size.head < at ? y - size.head : y + size.row > at + size.view ? y + size.row - size.view + size.row / 2 : at;
     if (to !== at) { el.scrollTop = Math.max(0, to); setTop(Math.max(0, to)); }
   };
+  useLayoutEffect(() => {
+    const was = shownView.current;
+    if (was.view === view) return;
+    shownView.current = { view, narrowed, openId: narrowed && was.narrowed ? was.openId : openId };
+    const back = was.narrowed && !narrowed, to = back ? start : 0;
+    if (box.current) box.current.scrollTop = to;
+    setTop(to);
+    // Somebody opened from what was found: their row is in sight among everyone too.
+    if (back && openId && openId !== was.openId) reveal(index.get(openId) ?? -1);
+  }, [view]);
   const focusRow = (i: number) => {
     const id = flat[i]?.id;
     if (!id) return;

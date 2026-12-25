@@ -1057,9 +1057,13 @@ describe("Replay · kept-before", () => {
       await openKept(c);
       await settleUntil(() => keptText().includes("freed"));
       expect(keptText()).toContain("Let go of 5 copies from before turn 3,");
+      btn("Undo")?.focus();
       await click(btn("Undo"));
       await settleUntil(() => keptText().includes("kept again"));
       expect(keptText()).toContain("The copies from before turn 3 are kept again.");
+      // Undo is gone: the keyboard is on the button beside it, not on the page.
+      await settleUntil(() => document.activeElement === btn("Show what this chat keeps"));
+      expect(document.activeElement).toBe(btn("Show what this chat keeps"));
       expect(snapsLeft(data)).toEqual(Object.keys(SNAPS).sort());
       expect(must(c.state.conv).checkpoints?.map((cp) => cp.files)).toEqual([cp1(), cp2(), cp3()]);
       expect(c.replayLetGoHeld(must(c.state.conv))).toBeUndefined();

@@ -292,3 +292,10 @@ it("a stop leaves nothing behind", async () => {
   expect(sheet()?.querySelector('[role="status"]')?.textContent).toBe("Stopped. Nothing was saved.");
   expect(words()).toBe("two three four");
 });
+
+it("says that the pages are there, and how the keyboard moves one", async () => {
+  await mount(FILES);
+  await openOne("Lease.pdf");
+  expect(sheet()?.querySelector('[role="status"]')?.textContent).toBe("4 pages ready");
+  expect(sheet()?.querySelector(".papers-hint")?.textContent).toContain("press Shift and an arrow key");
+});

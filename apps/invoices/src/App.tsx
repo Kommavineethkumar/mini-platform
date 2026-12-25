@@ -77,12 +77,15 @@ export function App() {
     page.current?.scrollTo?.(0, 0);
   }
   // Back in the list the keyboard is on the row of the invoice that was open, or on the button for a new one.
+  // After “Try again” too: that button is gone once the list is read.
   useEffect(() => {
     const id = cameFrom.current;
-    if (place.at !== "list" || id === null) return;
+    if (place.at !== "list" || id === null || !shown) return;
     cameFrom.current = null;
     ((id && page.current?.querySelector<HTMLElement>(`li[data-id="${CSS.escape(id)}"] button`)) || page.current?.querySelector<HTMLElement>(".btn.primary"))?.focus();
-  }, [place]);
+  }, [place, !shown]);
+  // The button goes away with what it says, so the keyboard goes back to the search.
+  const showAll = (): void => { setTyped(""); (page.current?.querySelector<HTMLElement>("input[type=search]") ?? page.current?.querySelector<HTMLElement>(".btn.primary"))?.focus(); };
   const toOne = (id: string): void => { setPlace({ at: "one", id }); page.current?.scrollTo?.(0, 0); };
   const toForm = (of?: InvoiceOut): void => { setPlace(of ? { at: "form", of } : { at: "form" }); page.current?.scrollTo?.(0, 0); };
 
@@ -130,7 +133,7 @@ export function App() {
   return (
     <main ref={page} class="page mini-root" data-page-scroll aria-busy={!shown && !error}>
       <h1 class="sr-only">{TITLE}</h1>
-      {!list || !setup ? <div class="column">{error ? <EmptyPanel kind="error" title="Your invoices could not be read" body={error} action={{ label: "Try again", onClick: () => void reload() }} /> : <><Skeleton height={34} /><Skeleton height={48} /><Skeleton height={48} /></>}</div>
+      {!list || !setup ? <div class="column">{error ? <EmptyPanel kind="error" title="Your invoices could not be read" body={error} action={{ label: "Try again", onClick: () => { cameFrom.current = ""; void reload(); } }} /> : <><Skeleton height={34} /><Skeleton height={48} /><Skeleton height={48} /></>}</div>
         : place.at === "form" ? <Editor key={place.of?.id ?? "new"} setup={setup} of={place.of} onDetails={() => setDialog({ kind: "details" })} onClose={() => (place.of ? toOne(place.of.id) : toList())}
             onSaved={(r) => { if (r.undo) desk.did({ ...r, undo: r.undo }); else desk.say(r.message); toOne(r.invoice.id); void reload(); }} />
         : place.at === "one" ? <InvoicePage id={place.id} version={shown.version} onGone={() => toList()} onBack={() => toList(place.id)} onPrint={(o, logo) => void print(o, logo)} onCopyText={(o) => void copy(o)} onRemind={(o) => void remind(o)} onSent={(o, sent) => void markSent(o, sent)}
@@ -150,9 +153,10 @@ export function App() {
                 {more}
               </header>
               {(setup.invoices >= FIND_FROM || typed) && <Field ariaLabel="Find by client or number" icon="search" type="search" placeholder="Find by client or number" value={typed} onInput={setTyped} />}
-              {typed && query && <p class="sr-only" role="status">{`${list.count} found`}</p>}
+              {/* Always here, or the first count would not be read out. */}
+              <p class="sr-only" role="status">{!typed || !query ? "" : list.invoices.length ? `${list.count} found` : "No invoice has those words"}</p>
               {list.invoices.length ? <InvoiceList rows={list.invoices} more={list.more} onOpen={toOne} onPaid={(of: RowOut) => setDialog({ kind: "pay", of })} onMore={() => setLimit((n) => n + STEP)} />
-                : <EmptyPanel size="compact" icon="search" title="No invoice has those words" body="Try the client's name or the number." secondary={{ label: "Show all", onClick: () => setTyped("") }} />}
+                : <EmptyPanel size="compact" icon="search" title="No invoice has those words" body="Try the client's name or the number." secondary={{ label: "Show all", onClick: showAll }} />}
             </>}
           </div>
         )}

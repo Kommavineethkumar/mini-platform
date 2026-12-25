@@ -1,6 +1,6 @@
 // Reminders: every reminder and timer Mini keeps, soonest first, with a field that takes a plain sentence. A row counts down in its
 // last hour. Taking one off or putting it off can be undone; changing one keeps its id, so its timer moves with it.
-import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useEffect, useId, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Empty, Field, Icon, IconButton, MenuItem, PageHead, Popover, Select } from "@mini/kit";
 import { formatRemaining } from "@mini/sdk/activities";
 import { dayKept, readDays, repeatSaid, wallAt } from "@mini/types/reminderDays";
@@ -261,18 +261,21 @@ function EditRow({ r, onDone }: { r: Reminder; onDone: (changed: boolean) => voi
   const [daily, setDaily] = useState(r.daily ?? "");
   const [days, setDays] = useState<readonly number[]>(r.days ?? DAY_ORDER);
   const [again, setAgain] = useState<Again>(r.repeats ?? "once");
-  const [wrong, setWrong] = useState("");
-  const first = useRef<HTMLInputElement>(null);
+  const [wrong, setWrong] = useState(""), [where, setWhere] = useState<"what" | "many" | "time" | "day" | "days">();
+  const first = useRef<HTMLInputElement>(null), why = useId();
+  /** What is wrong, said with the field that has it, and the keyboard goes there. */
+  const stop = (at: NonNullable<typeof where>, said: string) => { setWrong(said); setWhere(at); first.current?.form?.querySelector<HTMLElement>(`[data-edit="${at}"]`)?.focus(); };
+  const bad = (at: typeof where) => ({ "data-edit": at, ...(wrong && where === at ? { "aria-invalid": true, "aria-describedby": why } : {}) });
   useEffect(() => { first.current?.select(); first.current?.focus(); first.current?.form?.scrollIntoView?.({ block: "nearest" }); }, []);
   const put = async (next: Reminder) => {
-    try { await call(REMINDER_SET, setInput(next)!); onDone(true); } catch (e) { setWrong(explain(e)); }
+    try { await call(REMINDER_SET, setInput(next)!); onDone(true); } catch (e) { setWhere(undefined); setWrong(explain(e)); }
   };
   const save = async () => {
     if (r.every || r.daily) {
-      if (!text.trim()) { setWrong("Say what it is."); return; }
-      if (r.every && !EVERY.test(`${many}${of}`)) { setWrong("Say how often as a whole number."); return; }
-      if (r.daily && !daily) { setWrong("Choose a time."); return; }
-      if (r.daily && !days.length) { setWrong("Choose at least one day."); return; }
+      if (!text.trim()) { stop("what", "Say what it is."); return; }
+      if (r.every && !EVERY.test(`${many}${of}`)) { stop("many", "Say how often as a whole number."); return; }
+      if (r.daily && !daily) { stop("time", "Choose a time."); return; }
+      if (r.daily && !days.length) { stop("days", "Choose at least one day."); return; }
       // With the same times, one that is skipped stays skipped; other times start afresh.
       const same = r.every ? `${many}${of}` === r.every : daily === r.daily && String(readDays([...days])) === String(r.days);
       await put({ ...r, text: text.trim(), skipped: same && r.skipped, ...(r.every ? { every: `${many}${of}` } : { daily, days: readDays([...days]) }) });
@@ -282,37 +285,37 @@ function EditRow({ r, onDone }: { r: Reminder; onDone: (changed: boolean) => voi
     const same = r.at !== null && day === dateValue(r.at) && time === timeValue(r.at);
     const at = same ? r.at : parsePick(day, time);
     if (!text.trim()) { setWrong("Say what it is."); return; }
-    if (at === null) { setWrong(again === "day" ? "Choose a time." : "Choose a day and a time."); return; }
+    if (at === null) { stop(again === "day" || day ? "time" : "day", again === "day" ? "Choose a time." : "Choose a day and a time."); return; }
     if (again === "day" || again === "week") {
       await put({ id: r.id, text: text.trim(), about: r.about, repeat: "Daily", at: null, daily: time, ...(again === "week" ? { days: [new Date(at).getDay()] } : {}) });
       return;
     }
-    if (at <= Date.now()) { setWrong("That time has already passed. Pick a later one."); return; }
+    if (at <= Date.now()) { stop("time", "That time has already passed. Pick a later one."); return; }
     const zone = new Intl.DateTimeFormat().resolvedOptions().timeZone;
     await put({ id: r.id, text: text.trim(), about: r.about, at, repeat: again === "once" ? null : again, ...(again === "once" ? {} : { repeats: again, day: dayKept(wallAt(at, zone), r.day) }) });
   };
   return (
     <form class="rem-edit" onSubmit={(e) => { e.preventDefault(); void save(); }} onKeyDown={(e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); onDone(false); } }}>
-      <input ref={first} class="inp" type="text" aria-label="What" maxLength={300} value={text} onInput={(e) => setText(e.currentTarget.value)} />
+      <input ref={first} {...bad("what")} class="inp" type="text" aria-label="What" maxLength={300} value={text} onInput={(e) => setText(e.currentTarget.value)} />
       <div class="rem-edit-when">
         {r.every ? <>
           <span class="muted">Every</span>
-          <input class="inp rem-many" type="number" min={1} max={9999} aria-label="How many" value={many} onInput={(e) => setMany(e.currentTarget.value)} />
+          <input {...bad("many")} class="inp rem-many" type="number" min={1} max={9999} aria-label="How many" value={many} onInput={(e) => setMany(e.currentTarget.value)} />
           <Select width={120} ariaLabel="Unit" value={of} onChange={setOf} options={[{ value: "m", label: "minutes" }, { value: "h", label: "hours" }, { value: "d", label: "days" }]} />
         </> : r.daily ? <>
-          <div class="rem-days" role="group" aria-label="On these days">
-            {DAY_ORDER.map((d) => <button key={d} type="button" aria-pressed={days.includes(d)} aria-label={dayName(d, "long")} title={dayName(d, "long")} onClick={() => setDays(days.includes(d) ? days.filter((x) => x !== d) : [...days, d])}>{dayName(d, "narrow")}</button>)}
+          <div class="rem-days" role="group" aria-label="On these days" aria-describedby={wrong && where === "days" ? why : undefined}>
+            {DAY_ORDER.map((d, i) => <button key={d} data-edit={i ? undefined : "days"} type="button" aria-pressed={days.includes(d)} aria-label={dayName(d, "long")} title={dayName(d, "long")} onClick={() => setDays(days.includes(d) ? days.filter((x) => x !== d) : [...days, d])}>{dayName(d, "narrow")}</button>)}
           </div>
           <span class="muted">at</span>
-          <input class="inp" type="time" aria-label="Time" value={daily} onInput={(e) => setDaily(e.currentTarget.value)} />
+          <input {...bad("time")} class="inp" type="time" aria-label="Time" value={daily} onInput={(e) => setDaily(e.currentTarget.value)} />
         </> : <>
-          {again !== "day" && <input class="inp" type="date" aria-label="Day" value={day} onInput={(e) => setDay(e.currentTarget.value)} />}
-          <input class="inp" type="time" aria-label="Time" value={time} onInput={(e) => setTime(e.currentTarget.value)} />
+          {again !== "day" && <input {...bad("day")} class="inp" type="date" aria-label="Day" value={day} onInput={(e) => setDay(e.currentTarget.value)} />}
+          <input {...bad("time")} class="inp" type="time" aria-label="Time" value={time} onInput={(e) => setTime(e.currentTarget.value)} />
           <Select width={136} ariaLabel="Repeats" value={again} onChange={setAgain} options={AGAIN} />
         </>}
         <span class="rem-edit-acts"><Button size="sm" onClick={() => onDone(false)}>Cancel</Button><Button size="sm" kind="primary" type="submit">Save</Button></span>
       </div>
-      {wrong && <div class="rem-wrong" role="alert">{wrong}</div>}
+      {wrong && <div class="rem-wrong" id={why} role="alert">{wrong}</div>}
     </form>
   );
 }

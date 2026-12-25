@@ -117,6 +117,21 @@ describe("a Return that ends a word in an input method", () => {
   });
 });
 
+describe("a field of an action's form that is left empty", () => {
+  it("is said to be needed, and says what is wrong with it", async () => {
+    await mount(); await find("Rename the notebook");
+    const name = must(root.querySelector<HTMLInputElement>("#pf_name"), "the form's field");
+    expect(name.getAttribute("aria-required")).toBe("true");
+    expect(name.getAttribute("aria-describedby")).toBeNull();
+    name.focus();
+    await press("Enter");
+    const why = document.getElementById(name.getAttribute("aria-describedby") ?? "");
+    expect(why?.getAttribute("role")).toBe("alert");
+    expect(why?.textContent).not.toBe("");
+    expect(ran()).toEqual([]);
+  });
+});
+
 describe("a word being written in an input method", () => {
   it("keeps every key: Tab, Page Down and Enter choose the word, not a row", async () => {
     await mount(); await find("Rename the notebook");
