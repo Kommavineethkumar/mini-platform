@@ -528,3 +528,16 @@ describe("flashcards.linked.items.v1", () => {
   });
   it("refuses another app", async () => { await expect(ask({ query: "a" }, { kind: "app", appId: "dev.acme.spy" })).rejects.toMatchObject({ code: "forbidden" }); });
 });
+
+it("a day to know a deck by answers with a way back, and an agent cannot say where a card is from", async () => {
+  await add("Exam", 40);
+  const set = await run("flashcards.deck.day.v1", { deck: "exam", day: "2026-12-25" });
+  expect(set).toMatchObject({ day: "2026-12-25", perDay: 20, undo: { input: { day: "", expected: "2026-12-25" } } });
+  expect((await list()).decks[0]).toMatchObject({ ready: 20, own: { fresh: 40, begun: 0 } });
+  await run("flashcards.deck.day.v1", { deck: "exam", day: "2026-12-31" });
+  await expect(host.run(worker, "flashcards.deck.day.v1", set.undo?.input)).rejects.toThrow("changed since");
+  expect((await run("flashcards.deck.day.v1", { deck: "exam", day: "" })).perDay).toBe(10);
+  expect((await list()).decks[0]).not.toHaveProperty("own");
+  await run("flashcards.cards.add.v1", { deck: "Cells", front: "a", back: "b", source: { kind: "note", id: "n1" } }, { actor: { kind: "agent", appId: "dev.mini.agent" } } as never);
+  expect((await run("flashcards.deck.get.v1", { deck: "Cells" })).cards[0]).not.toHaveProperty("source");
+});

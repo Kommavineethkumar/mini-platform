@@ -185,6 +185,29 @@
                     "fresh",
                     "begun"
                   ]
+                },
+                "own": {
+                  "type": "object",
+                  "description": "For a deck of the person's own with a day to know it by.",
+                  "properties": {
+                    "by": {
+                      "type": "integer",
+                      "description": "The day, in days since 1 January 1970."
+                    },
+                    "fresh": {
+                      "type": "integer",
+                      "description": "Cards not begun yet."
+                    },
+                    "begun": {
+                      "type": "integer",
+                      "description": "New cards begun today."
+                    }
+                  },
+                  "required": [
+                    "by",
+                    "fresh",
+                    "begun"
+                  ]
                 }
               },
               "required": [
@@ -668,6 +691,10 @@
           "bothWays": {
             "type": "boolean",
             "description": "Also make each card the other way round, with its sides swapped."
+          },
+          "source": {
+            "type": "object",
+            "description": "Where the card is from. Flashcards fills it in when the person sends words here. To make cards from a source, use flashcards.cards.suggest.v1."
           }
         }
       },
@@ -1474,7 +1501,10 @@
         "type": "object",
         "properties": {
           "undo": {
-            "type": ["object", "null"],
+            "type": [
+              "object",
+              "null"
+            ],
             "description": "How to take this change back: one of Flashcards' own actions and its input. Null when it was so already.",
             "properties": {
               "action": {
@@ -2147,6 +2177,29 @@
                   "fresh",
                   "begun"
                 ]
+              },
+              "own": {
+                "type": "object",
+                "description": "For a deck of the person's own with a day to know it by.",
+                "properties": {
+                  "by": {
+                    "type": "integer",
+                    "description": "The day, in days since 1 January 1970."
+                  },
+                  "fresh": {
+                    "type": "integer",
+                    "description": "Cards not begun yet."
+                  },
+                  "begun": {
+                    "type": "integer",
+                    "description": "New cards begun today."
+                  }
+                },
+                "required": [
+                  "by",
+                  "fresh",
+                  "begun"
+                ]
               }
             },
             "required": [
@@ -2325,7 +2378,10 @@
         "type": "object",
         "properties": {
           "undo": {
-            "type": ["object", "null"],
+            "type": [
+              "object",
+              "null"
+            ],
             "description": "How to take this change back: one of Flashcards' own actions and its input. Null when it was so already.",
             "properties": {
               "action": {
@@ -2367,6 +2423,89 @@
       "preview": {
         "kind": "text",
         "template": "Renames the deck {deck} to {name}"
+      },
+      "handler": "worker"
+    },
+    {
+      "id": "flashcards.deck.day.v1",
+      "title": "Set a day to know a deck by",
+      "description": "Sets the day by which the person wants to have begun every card of a deck of their own, like the day before an exam, and gives them as many new cards a day as that takes. Use this when they have an exam or a test. An empty day takes it away. It adds nothing to Schedule.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "deck": {
+            "type": "string",
+            "description": "The deck, by its name or its id."
+          },
+          "day": {
+            "type": "string",
+            "description": "The day, YYYY-MM-DD, or empty for none."
+          },
+          "expected": {
+            "type": "string",
+            "description": "For an undo: changes the day only while it is still this one."
+          }
+        },
+        "required": [
+          "deck",
+          "day"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "deck": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "name"
+            ]
+          },
+          "day": {
+            "type": "string"
+          },
+          "perDay": {
+            "type": "integer",
+            "description": "The new cards they get each day now."
+          },
+          "undo": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "How to take this change back: one of Flashcards' own actions and its input. Null when it was so already.",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "required": [
+          "deck",
+          "day",
+          "perDay",
+          "undo"
+        ]
+      },
+      "sideEffect": "local",
+      "preview": {
+        "kind": "text",
+        "template": "Learn the deck {deck} by {day}"
       },
       "handler": "worker"
     },
@@ -3483,6 +3622,29 @@
                   "fresh",
                   "begun"
                 ]
+              },
+              "own": {
+                "type": "object",
+                "description": "For a deck of the person's own with a day to know it by.",
+                "properties": {
+                  "by": {
+                    "type": "integer",
+                    "description": "The day, in days since 1 January 1970."
+                  },
+                  "fresh": {
+                    "type": "integer",
+                    "description": "Cards not begun yet."
+                  },
+                  "begun": {
+                    "type": "integer",
+                    "description": "New cards begun today."
+                  }
+                },
+                "required": [
+                  "by",
+                  "fresh",
+                  "begun"
+                ]
               }
             },
             "required": [
@@ -4098,7 +4260,29 @@
           "text": "12 cards",
           "icon": "layers"
         },
-        "days": {"text": "38 more reviews in the next 6 days, most on Monday", "from": "2026-12-24", "bars": [12, 8, 3, 5, 14, 2, 6], "values": ["12 reviews", "8 reviews", "3 reviews", "5 reviews", "14 reviews", "2 reviews", "6 reviews"], "today": 0},
+        "days": {
+          "text": "38 more reviews in the next 6 days, most on Monday",
+          "from": "2026-12-24",
+          "bars": [
+            12,
+            8,
+            3,
+            5,
+            14,
+            2,
+            6
+          ],
+          "values": [
+            "12 reviews",
+            "8 reviews",
+            "3 reviews",
+            "5 reviews",
+            "14 reviews",
+            "2 reviews",
+            "6 reviews"
+          ],
+          "today": 0
+        },
         "items": [
           {
             "id": "1",
