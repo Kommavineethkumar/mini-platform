@@ -75,7 +75,7 @@ const sentTo = (r: ActivityRow): { from: string; to: string } => {
   const m = /^(.+?) sent \S+ to (.+?)(?: \([^()]*\))?$/.exec(r.summary);
   return { from: m?.[1] ?? (r.byApp ? appNameFromId(r.byApp) : "another app"), to: m?.[2] ?? (r.appId ? appNameFromId(r.appId) : "another app") };
 };
-const HOST = new Set(["heartbeat", "worker.log", "retention.sweep", "request.created", "capability.call"]);
+const HOST = new Set(["app.stopped", "heartbeat", "worker.log", "retention.sweep", "request.created", "capability.call"]);
 
 /**
  * Whether a row of the log is something the person did or had done for them: what they sent, what they changed, what an agent changed.
