@@ -214,7 +214,7 @@ describe("cooking", () => {
     expect(text()).toContain("Step 2 of 3"); expect(document.querySelector(".cook-text")?.textContent).toBe("Fry for 10 minutes.");
     await press("1 cup dal");
     expect(text()).toContain("1 of 2 ticked");
-    await key("Escape"); await press("Cook");
+    await key("Escape"); await press("Carry on cooking");
     expect(text()).toContain("Step 2 of 3"); expect(text()).toContain("1 of 2 ticked");
     await press("Next step"); await press("Finish");
     expect(h1()).toBe("Dal"); expect(has("Cook")).toBe(true);
