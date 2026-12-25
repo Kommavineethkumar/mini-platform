@@ -11,7 +11,7 @@ import { remindersWidget } from "./remindersWidget";
 import { timersWidget } from "./timersWidget";
 import { itemsFind, itemsLink, itemsLinked, itemsUnlink, type AskedItem, type Found, type Linked, type Made } from "./linkedItems";
 import { teamItem, type TeamItemAnswer } from "./teamItem";
-import { CLOCK_KEY, cityOf, clockBack, readCities, withCity, withoutCity, worldClock, type City } from "./worldClock";
+import { CLOCK_KEY, cityOf, clockBack, citiesOver, readCities, withCity, withoutCity, worldClock, type City } from "./worldClock";
 import { explainWord, teamKnows, type Explained, type TeamKnows } from "./teamKnows";
 import { teamPeople, type TeamPeople } from "./teamPeople";
 import { answerQuestion, askQuestion, closeQuestion, reopenQuestion, teamQuestions, type TeamQuestions } from "./teamQuestion";
@@ -147,7 +147,8 @@ const text = (v: unknown, what: string, max: number): string => {
   return v;
 };
 
-const citiesOf = async (ctx: WorkerCtx): Promise<City[]> => readCities((await ctx.cap<{ value: unknown }>("storage.kv", "get", { key: CLOCK_KEY })).value);
+const storedCities = async (ctx: WorkerCtx): Promise<unknown> => (await ctx.cap<{ value: unknown }>("storage.kv", "get", { key: CLOCK_KEY })).value;
+const citiesOf = async (ctx: WorkerCtx): Promise<City[]> => readCities(await storedCities(ctx));
 
 
 async function program(ctx: WorkerCtx, op: "runClosed" | "runOnline" | "run", input: ProgramInput): Promise<ProgramOutput> {
@@ -313,14 +314,14 @@ export default defineWorker<Actions>(notForOtherApps({
   async "platform.clock.add.v1"(input, ctx) {
     const city = cityOf(text(input.city, "The city", 80)), label = typeof input.label === "string" ? input.label.replace(/\s+/g, " ").trim().slice(0, 40) : "";
     const place = input.first === true ? 0 : Number.isSafeInteger(input.at) && Number(input.at) >= 0 ? input.at : undefined;
-    const had = await citiesOf(ctx), cities = withCity(had, label ? { ...city, label } : city, place, !!label);
-    await ctx.cap("storage.kv", "set", { key: CLOCK_KEY, value: cities });
+    const stored = await storedCities(ctx), had = readCities(stored), cities = withCity(had, label ? { ...city, label } : city, place, !!label);
+    await ctx.cap("storage.kv", "set", { key: CLOCK_KEY, value: citiesOver(stored, cities) });
     const undo = clockBack(had, cities);
     return { cities, ...(undo === undefined ? {} : { undo }) };
   },
   async "platform.clock.remove.v1"(input, ctx) {
-    const had = await citiesOf(ctx), cities = withoutCity(had, text(input.zone, "The time zone", 64), input.label);
-    await ctx.cap("storage.kv", "set", { key: CLOCK_KEY, value: cities });
+    const stored = await storedCities(ctx), had = readCities(stored), cities = withoutCity(had, text(input.zone, "The time zone", 64), input.label);
+    await ctx.cap("storage.kv", "set", { key: CLOCK_KEY, value: citiesOver(stored, cities) });
     const undo = clockBack(had, cities);
     return { cities, ...(undo === undefined ? {} : { undo }) };
   },
