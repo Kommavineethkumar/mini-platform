@@ -778,7 +778,7 @@ describe("4 · Images in the composer and in the thread", () => {
     expect(ev.defaultPrevented).toBe(true);
     expect(box.classList.contains("drag")).toBe(false);
     expect(c.state.attachments.map((x) => x.label)).toEqual(["shot.png"]);
-    await act(async () => { drag(box, "drop", [new File(["hello"], "notes.txt", { type: "text/plain" })]); });
+    await act(async () => { drag(box, "drop", [new File(["hello"], "song.mp3", { type: "audio/mpeg" })]); });
     expect(root.querySelector(".composer-inner")?.textContent).toContain(OFFICE_ATTACH.refused);
   });
 
@@ -853,12 +853,12 @@ describe("4 · Images in the composer and in the thread", () => {
     expect(c.state.attaching).toBeUndefined();
   });
 
-  it("dropping a .txt or .mp3 shows the refusal, starts no read and attaches nothing", async () => {
+  it("dropping a .mov or .mp3 shows the refusal, starts no read and attaches nothing", async () => {
     const { c } = await setup();
     await show(c);
     const box = need(root.querySelector<HTMLElement>(".composer"), ".composer");
     const started = [vi.spyOn(c, "attachImageFiles"), vi.spyOn(c, "attachDocumentFiles")];
-    await act(async () => { drag(box, "drop", [new File(["x"], "song.mp3", { type: "audio/mpeg" }), new File(["hi"], "notes.txt", { type: "text/plain" })]); });
+    await act(async () => { drag(box, "drop", [new File(["x"], "song.mp3", { type: "audio/mpeg" }), new File(["hi"], "clip.mov", { type: "video/quicktime" })]); });
     expect(root.querySelector(".composer-inner")?.textContent).toContain(OFFICE_ATTACH.refused);
     expect(started[0]).not.toHaveBeenCalled();
     expect(started[1]).not.toHaveBeenCalled();

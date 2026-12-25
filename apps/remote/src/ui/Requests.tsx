@@ -190,7 +190,7 @@ export function NeedsList({ ctl, empty = true }: { ctl: RemoteCtl; empty?: boole
   const sorted = inAskedOrder(shown).sort((a, b) => Number(b.appId === focused) - Number(a.appId === focused));
   // The cards take their keys by order, so the keys are those of the cards as drawn.
   useListMotion(list, sorted.map((r) => r.id), { selector: ":scope > article", view: active });
-  if (!reqs.length) return empty ? <EmptyPanel size="inline" icon="check" title="Nothing needs you right now." /> : null;
+  if (!reqs.length) return empty ? <EmptyPanel size="inline" icon="check" title="Nothing needs you right now" /> : null;
   return (
     <>
       {both && (

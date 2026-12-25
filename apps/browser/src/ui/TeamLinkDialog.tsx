@@ -39,7 +39,7 @@ function Ask({ offer, row }: NonNullable<typeof teamLinkAsk.value>) {
   const same = !!has && others.includes(has), able = !!name && !same && name !== row?.name;
   const save = () => { if (able) void run(() => saveTeamLink(offer, text, has, row)); };
   return (
-    <Dialog title={row ? "Edit short link" : "Short link for this page"} sub={`It opens the page for everyone in ${teamPlace.value.name}.`} width={400} onClose={close}
+    <Dialog title={row ? "Edit short link" : "Short link for this page"} sub={`It opens the page for everyone in ${teamPlace.value.name}.`} width={400} typed={[text]} onClose={close}
       footer={<>
         {row && <Button kind="danger" disabled={busy} onClick={() => void run(() => removeTeamLink(row.id))}>Remove</Button>}
         <span style={{ flex: 1 }} />
