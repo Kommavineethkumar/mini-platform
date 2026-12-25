@@ -5,6 +5,7 @@
 // a second time, and how a block's text splits into marked and unmarked runs for drawing. No DOM, no storage, no `mini`.
 // The store over `storage.kv` is ../highlights.ts; the view is ui/Highlights.tsx.
 
+import { oddRows, unread } from "./unread";
 import type { Block } from "./reader";
 import { hostOf } from "./url";
 
@@ -130,6 +131,28 @@ export function readStore(raw: unknown): HighlightStore {
     out[key] = { url: p.url, title: typeof p.title === "string" ? p.title.slice(0, 300) : "", items, updatedAt: typeof p.updatedAt === "number" ? p.updatedAt : 0, ...(from ? { from } : {}) };
   }
   return trim(out);
+}
+
+/**
+ * `next` with what of the stored value `readStore` leaves out for being unreadable: whole pages, and passages of a page. Throws when the
+ * value is no store at all, or when the page being changed cannot be read, so neither is written over.
+ */
+export function storeOver(raw: unknown, next: HighlightStore): HighlightStore {
+  if (raw === undefined || raw === null) return next;
+  if (typeof raw !== "object" || Array.isArray(raw)) throw unread("Your highlights");
+  const out: Record<string, unknown> = { ...next };
+  for (const [key, v] of Object.entries(raw as Record<string, unknown>)) {
+    if (v === null) continue;
+    const p = v as Record<string, unknown>;
+    if (typeof v !== "object" || typeof p.url !== "string" || pageKey(p.url) !== key || !Array.isArray(p.items)) {
+      if (next[key]) throw unread("The highlights on this page");
+      out[key] = v;
+      continue;
+    }
+    const odd = oddRows(p.items, (h) => !!readHighlight(h), "Your highlights");
+    if (odd.length) out[key] = next[key] ? { ...next[key], items: [...next[key].items, ...odd] } : { ...p, items: odd };
+  }
+  return out as HighlightStore;
 }
 
 /** Keep the store inside its limits, dropping the pages touched longest ago first. */

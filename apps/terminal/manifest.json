@@ -15,7 +15,7 @@
     {
       "id": "terminal.start.v1",
       "title": "Open a terminal session",
-      "description": "Starts a shell session and shows it in the Terminal view (open the view first), in a new tab or split beside the focused pane. Returns the session id.",
+      "description": "Starts a new shell session and shows it to the person in Terminal, in a new tab or split beside the one in front. It runs no command. Returns the session id for terminal.run.v1.",
       "input": { "type": "object", "properties": {
         "cwd": { "type": "string", "description": "Folder to start in. Defaults to the profile's folder, else the workspace folder." },
         "profile": { "type": "string", "description": "Id of a saved Terminal profile (program, arguments, environment, colours). Defaults to the login shell." },
@@ -90,7 +90,7 @@
     {
       "id": "terminal.show.v1",
       "title": "Show a terminal session",
-      "description": "Brings one running shell session to the front in Terminal. Get its id from terminal.sessions.v1. Types and runs nothing.",
+      "description": "Brings a running session to the front for the person, when Terminal is open. Get its id from terminal.sessions.v1. When Terminal may be closed, use terminal.session.open.v1. Types and runs nothing.",
       "input": { "type": "object", "properties": { "sessionId": { "type": "string", "minLength": 1, "maxLength": 200, "description": "Which session (an id from terminal.sessions.v1)." } }, "required": ["sessionId"], "additionalProperties": false },
       "output": { "type": "object", "properties": { "sessionId": { "type": "string" } }, "required": ["sessionId"] },
       "sideEffect": "local",
@@ -159,7 +159,7 @@
     {
       "id": "terminal.input.v1",
       "title": "Type into a terminal session",
-      "description": "Types the given text or keystrokes into the named shell session exactly as if the person typed them. With appendNewline it also presses Enter, so the shell runs what was typed. Get the session id from terminal.sessions.v1. Works without the Terminal view being open.",
+      "description": "Types text or keys into a terminal session, as the person would: “y” to a question, or Ctrl+C to stop. Use this only when a program in it waits for an answer. To run a command, use terminal.run.v1, which tells you how it ended. With appendNewline it also presses Enter. Get the session id from terminal.sessions.v1.",
       "input": {
         "type": "object",
         "properties": {
@@ -182,7 +182,7 @@
     {
       "id": "terminal.run.v1",
       "title": "Run a command in a terminal session",
-      "description": "Types one command into the named shell session, waits up to waitSeconds (default 30, at most 55) for the shell to report it finished, and returns its exit code and the last lines of output. If it is still running when the wait ends, finished is false and exitCode null; read more with terminal.output.v1. Needs shell integration to know when a command ends; without it the command is typed, finished stays false and a note says so. When the wait runs out the command is not cancelled and keeps running in the session. Refuses a session that already runs a command. Control characters other than tab are refused.",
+      "description": "Runs one command in a terminal session the person can see, and answers its exit code and the last lines it printed. Use this for a command they want in their own terminal; for one result on your own, use platform.command.run.v1, and for one that takes long, terminal.task.run.v1. It waits up to waitSeconds (default 30, at most 55) for the shell to report that it finished. If it is still running when the wait ends, finished is false and exitCode null; read more with terminal.output.v1. Needs shell integration to know when a command ends; without it the command is typed, finished stays false and a note says so. When the wait runs out the command is not cancelled and keeps running in the session. Refuses a session that already runs a command. Control characters other than tab are refused.",
       "input": {
         "type": "object",
         "properties": {
@@ -205,8 +205,8 @@
     },
     {
       "id": "terminal.task.run.v1",
-      "title": "Run a project command",
-      "description": "Runs one command, such as \"npm test\", in a terminal session of its own that is named after it, and returns at once. Follow it with terminal.task.follow.v1 and the mark returned here. Give the sessionId of an earlier run of the same command, or of another one named in earlier, to use that session again when nothing runs in it; otherwise a new one starts. Without shell integration (shellIntegration false) the command runs, but nobody can tell when it ends.",
+      "title": "Run a long project command",
+      "description": "Use this for a command that takes long or keeps running, like a build or a server. Runs one command, such as \"npm test\", in a terminal session of its own that is named after it, and returns at once. Follow it with terminal.task.follow.v1 and the mark returned here. Give the sessionId of an earlier run of the same command, or of another one named in earlier, to use that session again when nothing runs in it; otherwise a new one starts. Without shell integration (shellIntegration false) the command runs, but nobody can tell when it ends.",
       "input": {
         "type": "object",
         "properties": {
@@ -254,7 +254,7 @@
     {
       "id": "terminal.session.open.v1",
       "title": "Open Terminal at a session",
-      "description": "Opens Terminal at the given session. Nothing is typed or run.",
+      "description": "Opens Terminal for the person, at the given session. Use this also when Terminal is closed. Nothing is typed or run.",
       "input": { "type": "object", "properties": { "sessionId": { "type": "string", "minLength": 1, "maxLength": 200, "description": "Which session (an id from terminal.sessions.v1)." } }, "required": ["sessionId"], "additionalProperties": false },
       "output": { "type": "object", "properties": { "shown": { "type": "boolean" } }, "required": ["shown"] },
       "sideEffect": "local",

@@ -416,6 +416,19 @@ export function normalizePins(v: unknown): Pins {
   return out;
 }
 
+/**
+ * `next` with what of the stored pins cannot be read, so that a change never takes it away. Throws when that is all of them, or the pins
+ * of an app that is being changed.
+ */
+export function pinsOver(raw: unknown, next: Pins): Pins {
+  if (raw === undefined || raw === null) return next;
+  const unread = () => new Error("Your pinned actions could not be read. Nothing was changed, and what was kept is still there. An update of Mini may bring them back.");
+  if (!isObj(raw)) throw unread();
+  const odd = Object.entries(raw).filter(([, ids]) => ids !== null && !Array.isArray(ids));
+  if (odd.some(([app]) => next[app])) throw unread();
+  return { ...next, ...Object.fromEntries(odd) as Pins };
+}
+
 /** Pin (or unpin) one action. Returns a new map; the newest pin goes last. */
 export function togglePin(pins: Pins, appId: string, actionId: string, pinned?: boolean): Pins {
   const cur = pins[appId] ?? [];

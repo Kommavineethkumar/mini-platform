@@ -301,6 +301,7 @@ Each capability has an id, optional constraints, and ops. Apps call `POST /api/v
 | `host.desktop` | `apps` (required; 1 to 20 bundle ids, no wildcard; terminals, password managers, system sign-in and Mini itself are refused) | status, requestAccess, windows, snapshot, describe, press, setValue (§ 3.16). Another program's window, through accessibility | install review, then the Labs switch `labs.desktop`, then a request on each use; macOS only |
 | `skills.write` | — | check, save, update, reset, remove. First-party Agent app's own window only, on the computer itself (not a remote session); personal contexts only; `save` creates `<profile>/skills/<name>/SKILL.md` and never overwrites; `update` rewrites the person's own skill; `reset` removes their copy of a starter skill; `remove` deletes one they saved | install review |
 | `shell.launcher` | — | get, update, open (§ 3.17): the person's launcher, its aliases, pins, hidden rows and own commands | install review |
+| `shell.settings` | — | get, set (§ 3.18): a closed list of the person's everyday settings | first-party apps |
 
 **Touch ID on a login request (D90).** With `privacy.touchId` on, the host asks for Touch ID (or the account password it falls back to) before it accepts a yes for `vault/fill`, `vault/totpCode` or sending a saved key (`cap:vault.send`, § 3.0.4), whichever app or agent asked. The card is still the question and names who, what and where; Touch ID proves who answered. `list`, `create`, `saveLogin` and `delete` keep their card and add no fingerprint, because no secret leaves the vault. An Allow rule that would skip the card asks once, when it is made. See HOST_API, `data-protection/touch-id`.
 
@@ -1461,6 +1462,29 @@ Reads one window of a declared program as text and presses a control or sets a f
 - `copy`, and `open` without `params`, act at once. `ask`, `run`, `link`, `steps` and `open` with `params` (a view may act on them: the Agent sends a prompt it is opened with) first show in full what they do and ask, every time; the action's own confirmation and approval come after, as always.
 - "Keep in my launcher" shows the same and saves the row as a command of the person's own, without `madeBy`.
 - Nothing shows while Mini is locked.
+
+### 3.18 Everyday settings (`shell.settings`; implemented in `mini-host/src/everyday.rs`)
+
+A closed list of the person's settings that an agent may read and change when they ask: how Mini looks, where it opens, and Do Not Disturb. Security, privacy, spending and what an agent may do are not in it and must not be added; those take the person's own press in Settings. Only an app that came with Mini may call it (`forbidden` otherwise).
+
+| op | args | result | side effect |
+| --- | --- | --- | --- |
+| `get` | none | `{settings, startPages: [{value, title}], startPageLocked}` | none |
+| `set` | any of the settings below, at least one | `{before, settings}`. All of them are changed, or none | local |
+
+| Setting | Takes | Core setting |
+| --- | --- | --- |
+| `theme` | `system`, `light`, `dark` | `appearance` (its `theme` when it is an object) |
+| `accent` | `system`, `blue`, `violet`, `pink`, `red`, `orange`, `green`, `graphite` | `appearance.accent` |
+| `density` | `comfortable`, `compact` | `appearance.density` |
+| `motion` | `system`, `full`, `reduced`, `off` | `general.motion` |
+| `contrast` | `system`, `more` | `appearance.contrast` |
+| `transparency` | `system`, `reduced`, `full` | `appearance.transparency` |
+| `startPage` | a `value` of `startPages`; refused with `denied_by_rule` while the organization decides it | `general.startPage` |
+| `reopen` | `true`, `false` | `general.reopenWindowsAndTabs` |
+| `doNotDisturb` | `{on: false}`, `{on: true, until}` (ms, later than now and within a week) or `{on: true, noEnd: true}`. Read as `{on, until}` | `dnd.enabled`, `dnd.until` |
+
+A change that changes something emits `settings.changed` with the core keys, and open windows follow it at once.
 
 ## 4. Actors, invocation and requests
 

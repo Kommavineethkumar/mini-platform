@@ -11,7 +11,7 @@ import { remindersWidget } from "./remindersWidget";
 import { timersWidget } from "./timersWidget";
 import { itemsFind, itemsLink, itemsLinked, itemsUnlink, type AskedItem, type Found, type Linked, type Made } from "./linkedItems";
 import { teamItem, type TeamItemAnswer } from "./teamItem";
-import { CLOCK_KEY, cityOf, clockBack, readCities, withCity, withoutCity, worldClock, type City } from "./worldClock";
+import { CLOCK_KEY, cityOf, clockBack, citiesOver, readCities, withCity, withoutCity, worldClock, type City } from "./worldClock";
 import { explainWord, teamKnows, type Explained, type TeamKnows } from "./teamKnows";
 import { teamPeople, type TeamPeople } from "./teamPeople";
 import { answerQuestion, askQuestion, closeQuestion, reopenQuestion, teamQuestions, type TeamQuestions } from "./teamQuestion";
@@ -21,6 +21,7 @@ import { askAbout, teamWaiting, type Waiting } from "./teamWaiting";
 import { recap, type TeamRecap } from "./teamRecap";
 import { teamScreen } from "./teamScreen";
 import type { LauncherAnswer } from "@mini/types/launcher";
+import { readSettings, setSettings, type SettingsAsked, type SettingsRead, type SettingsSet } from "./settings";
 import { searchTeam, type TeamFound } from "./teamSearch";
 import { callOffMeeting, moveMeeting, type CalledOff, type Moved } from "./teamMeetingChange";
 import { answerMeeting, teamMeetings, type Answered, type Meetings } from "./teamMeetings";
@@ -72,6 +73,8 @@ export type Actions = {
   "platform.launcher.update.v1": { input: { changes: LauncherChange[] }; output: { settings: LauncherSettings } };
   "platform.launcher.open.v1": { input: { row?: string; query?: string }; output: { shown: boolean } };
   "platform.launcher.show.v1": { input: LauncherShownList; output: { shown: boolean } };
+  "platform.settings.get.v1": { input: Empty; output: SettingsRead };
+  "platform.settings.set.v1": { input: SettingsAsked; output: SettingsSet };
   "platform.reminder.set.v1": { input: SetInput; output: Answer<typeof changeReminder> };
   "platform.reminder.add.v1": { input: Parameters<typeof addReminder>[1]; output: Answer<typeof addReminder> };
   "platform.reminder.list.v1": { input: Empty; output: { reminders: Reminder[]; came?: Came[]; stopwatch?: Watch; later?: LaterTimes } };
@@ -147,7 +150,8 @@ const text = (v: unknown, what: string, max: number): string => {
   return v;
 };
 
-const citiesOf = async (ctx: WorkerCtx): Promise<City[]> => readCities((await ctx.cap<{ value: unknown }>("storage.kv", "get", { key: CLOCK_KEY })).value);
+const storedCities = async (ctx: WorkerCtx): Promise<unknown> => (await ctx.cap<{ value: unknown }>("storage.kv", "get", { key: CLOCK_KEY })).value;
+const citiesOf = async (ctx: WorkerCtx): Promise<City[]> => readCities(await storedCities(ctx));
 
 
 async function program(ctx: WorkerCtx, op: "runClosed" | "runOnline" | "run", input: ProgramInput): Promise<ProgramOutput> {
@@ -294,6 +298,13 @@ export default defineWorker<Actions>(notForOtherApps({
     return { shown: true };
   },
 
+  async "platform.settings.get.v1"(_input, ctx) {
+    return readSettings(ctx);
+  },
+  async "platform.settings.set.v1"(input, ctx) {
+    return setSettings(input, ctx);
+  },
+
   "platform.reminder.set.v1": (input, ctx) => changeReminder(ctx, input),
   "platform.reminder.add.v1": (input, ctx) => addReminder(ctx, input),
   async "platform.reminder.list.v1"(_input, ctx) {
@@ -313,14 +324,14 @@ export default defineWorker<Actions>(notForOtherApps({
   async "platform.clock.add.v1"(input, ctx) {
     const city = cityOf(text(input.city, "The city", 80)), label = typeof input.label === "string" ? input.label.replace(/\s+/g, " ").trim().slice(0, 40) : "";
     const place = input.first === true ? 0 : Number.isSafeInteger(input.at) && Number(input.at) >= 0 ? input.at : undefined;
-    const had = await citiesOf(ctx), cities = withCity(had, label ? { ...city, label } : city, place, !!label);
-    await ctx.cap("storage.kv", "set", { key: CLOCK_KEY, value: cities });
+    const stored = await storedCities(ctx), had = readCities(stored), cities = withCity(had, label ? { ...city, label } : city, place, !!label);
+    await ctx.cap("storage.kv", "set", { key: CLOCK_KEY, value: citiesOver(stored, cities) });
     const undo = clockBack(had, cities);
     return { cities, ...(undo === undefined ? {} : { undo }) };
   },
   async "platform.clock.remove.v1"(input, ctx) {
-    const had = await citiesOf(ctx), cities = withoutCity(had, text(input.zone, "The time zone", 64), input.label);
-    await ctx.cap("storage.kv", "set", { key: CLOCK_KEY, value: cities });
+    const stored = await storedCities(ctx), had = readCities(stored), cities = withoutCity(had, text(input.zone, "The time zone", 64), input.label);
+    await ctx.cap("storage.kv", "set", { key: CLOCK_KEY, value: citiesOver(stored, cities) });
     const undo = clockBack(had, cities);
     return { cities, ...(undo === undefined ? {} : { undo }) };
   },

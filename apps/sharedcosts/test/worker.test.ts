@@ -35,7 +35,7 @@ const whats = async (group?: string): Promise<string[]> => (await run("sharedcos
 const kept = (): object => Object.fromEntries([...host.kv].filter(([k]) => !k.startsWith("trash:")).map(([k, v]) => [k, { ...structuredClone(v as object), changed: 0 }]));
 
 it("declares exactly the actions it has, and none that looks may change something", () => {
-  expect(manifest.actions.map((a) => a.id).sort()).toEqual(Object.keys(worker).sort());
+  expect(manifest.actions.filter((a) => a.handler === "worker").map((a) => a.id).sort()).toEqual(Object.keys(worker).sort());
   for (const a of manifest.actions) expect("preview" in a, a.id).toBe(a.sideEffect !== "none");
 });
 
@@ -340,6 +340,24 @@ describe("people", () => {
     expect(await refusal("sharedcosts.person.remove.v1", { group, person: "Ana" })).toBe("A group needs at least one other person.");
     await takeBack(gone.undo);
     expect(await states()).toHaveLength(3);
+  });
+  it("are never the person again under their own name, and someone else called that is told apart", async () => {
+    await run("sharedcosts.myname.set.v1", { name: "Asha" });
+    const twice = "asha is your own name, and you are in the group already. Leave it out. For someone else called asha, add something to tell you apart, like asha B.";
+    expect(await refusal("sharedcosts.group.add.v1", { name: "Coorg", people: ["Rohan", "asha"] })).toBe(twice);
+    const group = await goa(["Rohan", "Asha Menon"]);
+    expect(await refusal("sharedcosts.person.save.v1", { group, name: "asha" })).toBe(twice);
+    // On the person's own word it is another Asha, and what was taken out comes back as it was.
+    const other = await run("sharedcosts.person.save.v1", { group, name: "Asha", other: true });
+    expect(other.group.people).toEqual(["Me", "Rohan", "Asha Menon", "Asha"]);
+    await takeBack((await run("sharedcosts.person.remove.v1", { group, person: "Asha" })).undo);
+    expect((await run("sharedcosts.groups.list.v1", {})).groups[0]?.people).toEqual(["Me", "Rohan", "Asha Menon", "Asha"]);
+  });
+  it("in a group from before stay as they are, also when the person's name is one of them", async () => {
+    const group = await goa(["Asha", "Ben"]);
+    await run("sharedcosts.myname.set.v1", { name: "Asha" });
+    expect((await run("sharedcosts.groups.list.v1", {})).groups[0]?.people).toEqual(["Me", "Asha", "Ben"]);
+    expect((await run("sharedcosts.person.save.v1", { group, person: "Asha", name: "Asha Rao" })).group.people).toEqual(["Me", "Asha Rao", "Ben"]);
   });
 });
 

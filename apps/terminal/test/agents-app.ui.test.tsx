@@ -402,6 +402,21 @@ it("does not offer an empty Terminal profile editor after saved profiles are unr
   expect(fixture.spawn).not.toHaveBeenCalled();
 });
 
+it("keeps a profile it cannot read beside the ones that are changed", async () => {
+  const initial = { id: "fixture", name: "Original profile", shell: "", args: [], cwd: "", env: {}, scheme: "" }, odd = { id: "newer", title: "Build box", ssh: { host: "build" } };
+  fixture.kv["profiles/v1"] = [odd, initial];
+  await start([shell("one")]);
+  await act(() => labelled("New tab from a profile").click());
+  await act(() => labelled("Terminal profiles…").click());
+  await vi.waitFor(() => expect(document.querySelector(".plist")?.textContent).toContain("Original profile"));
+  await act(() => labelled("Edit").click());
+  const name = must(document.querySelector<HTMLInputElement>('input[placeholder="Node REPL"]'), "profile name");
+  await act(() => { name.value = "Saved profile"; name.dispatchEvent(new Event("input", { bubbles: true })); labelled("Keep").click(); });
+  await act(() => labelled("Save").click());
+  await vi.waitFor(() => expect(document.querySelector(".plist")).toBeNull());
+  expect(fixture.profileWrite).toHaveBeenCalledExactlyOnceWith([{ ...initial, name: "Saved profile" }, odd]);
+});
+
 it("recovers a Terminal profile save when the reply was lost after the exact write", async () => {
   const initial = { id: "fixture", name: "Original profile", shell: "", args: ["fixture arg"], cwd: "", env: { FIXTURE: "value" }, scheme: "" };
   fixture.kv["profiles/v1"] = [initial];

@@ -186,7 +186,7 @@ import { sketchInStepPlan } from "./screenSketch";
 import { MadeMarks, useMadeMarks } from "./MadeMark";
 import { readSent, sentAppIcon, sentAppName, sentId, type SentBack, type SentIn } from "@mini/kit";
 import { viewForFocus } from "./pinReveal";
-import { pastedCaption, pictureCards, PICTURES_MAX, picturesWords } from "./pictures";
+import { missedWords, pastedCaption, pictureCards, PICTURES_MAX, picturesWords } from "./pictures";
 import { pictureBlob, pictureSource, readSentPicture, smallPicture, type SmallPicture } from "@mini/sdk/picture";
 import { readSentBoard, readSentPictureBoard, sentBoardOps, sentProblem, sentSentence, sentSize, sentSource, shareOf, type SentBoard } from "./sentBoard";
 import { StudyWays, studyLinksChanged, useStudyLinks } from "./StudyWays";
@@ -2424,13 +2424,13 @@ export function App() {
   const putPictures = useRef<(files: readonly File[], at: { x: number; y: number }) => Promise<void>>(async () => {});
   putPictures.current = async (files, at) => {
     if (files.length > PICTURES_MAX) { setToast(`Canvas takes ${PICTURES_MAX} pictures at a time. Add them in parts.`); return; }
-    const target = pasteTarget(), made: { picture: SmallPicture; caption: string }[] = [];
+    const target = pasteTarget(), made: { picture: SmallPicture; caption: string }[] = [], missed: string[] = [];
     // One after another: a photo opened whole takes a lot of memory.
-    for (const f of files) { const picture = await smallPicture(f); if (picture) made.push({ picture, caption: pastedCaption(f.name) }); }
+    for (const f of files) { const picture = await smallPicture(f); if (picture) made.push({ picture, caption: pastedCaption(f.name) }); else missed.push(f.name); }
     if (!target?.()) return;
-    if (!made.length) { setToast(files.length === 1 ? "This picture could not be opened." : "These pictures could not be opened."); return; }
+    if (!made.length) { setToast(missedWords(missed, files.length)); return; }
     putDown(pictureCards(made), at, picturesWords(made.length));
-    if (made.length < files.length) setToast(`${files.length - made.length} of ${files.length} pictures could not be opened.`);
+    if (missed.length) setToast(missedWords(missed, files.length));
   };
   /** Links pasted or dropped. One address pasted with one shape of words picked that came from nowhere becomes where that shape came from. */
   const putLinks = (links: readonly Link[], at: { x: number; y: number }, onto: boolean): boolean => {

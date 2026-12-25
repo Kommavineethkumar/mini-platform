@@ -6,6 +6,7 @@ import { useMemo, useRef, useState } from "preact/hooks";
 import { aboutRow } from "./answers";
 import { type Desk, words } from "./api";
 import { type DishRow, findDishes } from "./dish";
+import { type Look, useShownBefore } from "./look";
 import { useScrolledOn } from "./motion";
 import { Dots, More, type MoreItem, Words } from "./parts";
 import type { Side } from "./PlanDialog";
@@ -37,9 +38,11 @@ export function Wished({ row }: { row: TeamRow }) {
 
 const notice = (s: TeamDishes): string => (s.offline ? "You are offline. What you change is sent when you are back." : s.dishes && !s.mayWrite ? "You can look at these dishes but not change them." : "");
 
-export function DishesTab({ yours, shared, rows, side, onSide, own, acts, onShare }: {
+export function DishesTab({ yours, shared, rows, side, onSide, own, acts, onShare, look }: {
   /** The person's own dishes, drawn. */
   yours: ComponentChildren; shared?: TeamDishes; rows: readonly TeamRow[]; side: Side; onSide: (s: Side) => void; own: number; acts: TeamActs; onShare: () => void;
+  /** The shared list as it was left (look.ts). */
+  look?: Look;
 }) {
   const onShared = !!shared && side === "shared", ready = onShared && !!shared.dishes;
   // Mini draws who else has it open around the shared dishes. Nothing of one's own has a name for anyone else.
@@ -54,7 +57,7 @@ export function DishesTab({ yours, shared, rows, side, onSide, own, acts, onShar
           : <Waiting class="waiting" aria-busy="true"><Skeleton width="40%" height={24} /><Skeleton height={44} radius={8} /><Skeleton height={44} radius={8} /></Waiting>)
         : <>
           {note && <p class="muted" role="status">{note}</p>}
-          {rows.length > 0 ? <TeamList rows={rows} mayWrite={shared.mayWrite} acts={acts} onShare={own > 0 ? onShare : undefined} />
+          {rows.length > 0 ? <TeamList look={look} rows={rows} mayWrite={shared.mayWrite} acts={acts} onShare={own > 0 ? onShare : undefined} />
             : <EmptyPanel size="compact" icon="users" title="A cookbook for all of you" body={!shared.mayWrite ? "Nothing is in it yet." : own ? `Share the dishes you cook. Everyone in ${shared.place} can cook them, plan them and say which they would like.` : "Add a dish of your own first. Then you can share it here."}
               {...(shared.mayWrite ? { action: own ? { label: "Share your dishes", onClick: onShare } : { label: "Go to your dishes", onClick: () => onSide("yours") } } : {})} />}
         </>}
@@ -62,9 +65,10 @@ export function DishesTab({ yours, shared, rows, side, onSide, own, acts, onShar
   );
 }
 
-function TeamList({ rows, mayWrite, acts, onShare }: { rows: readonly TeamRow[]; mayWrite: boolean; acts: TeamActs; onShare?: () => void }) {
-  const [query, setQuery] = useState(""), list = useRef<HTMLUListElement>(null), search = useRef<HTMLDivElement>(null);
-  const found = useMemo(() => findDishes(rows, query) as TeamRow[], [rows, query]), chunk = useAutoChunk(found.length, { resetKey: query });
+function TeamList({ rows, mayWrite, acts, onShare, look }: { look?: Look; rows: readonly TeamRow[]; mayWrite: boolean; acts: TeamActs; onShare?: () => void }) {
+  const [query, setQuery] = useState(look?.query ?? ""), list = useRef<HTMLUListElement>(null), search = useRef<HTMLDivElement>(null);
+  const found = useMemo(() => findDishes(rows, query) as TeamRow[], [rows, query]), chunk = useAutoChunk(found.length, { resetKey: query, minShown: useShownBefore(look, query) });
+  if (look) Object.assign(look, { query, shown: chunk.shown });
   useListMotion(list, found.slice(0, chunk.shown).map((d) => d.id), { view: query ? "found" : "", still: useScrolledOn(found.length, chunk.shown) });
   return (
     <>

@@ -78,6 +78,8 @@ try {
     assert.match(await form.textContent() ?? "", /The Tide Ledger/);
     await snap(page, "visited-watch-form");
     await page.keyboard.press("Escape");
+    await form.waitFor({ state: "detached" });
+    await page.waitForTimeout(400); // the page comes back to the front
   });
   await check("off: the change goes, and nothing kept is left", async () => {
     await go("mini://watched");

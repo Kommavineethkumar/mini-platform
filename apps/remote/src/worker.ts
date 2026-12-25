@@ -1,7 +1,7 @@
 import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
 import { REMOTE_APP_ID } from "./protocol";
 import {
-  PINS_KEY, PREFS_KEY, SUMMARY_KEY, isObj, normalizePins, normalizePref, normalizeSummary, shortcutsWidget, statusLine, togglePin,
+  PINS_KEY, PREFS_KEY, SUMMARY_KEY, isObj, normalizePins, normalizePref, normalizeSummary, pinsOver, shortcutsWidget, statusLine, togglePin,
   type StatusLine,
 } from "./model";
 
@@ -25,8 +25,10 @@ export default defineWorker<Actions>({
     if (typeof i.actionId !== "string" || !ID.test(i.actionId)) throw new Error('"actionId" must be an action id such as notes.create.v1');
     if (i.pinned !== undefined && typeof i.pinned !== "boolean") throw new Error('"pinned" must be true or false');
     if (i.appId === REMOTE_APP_ID) throw new Error("Remote's own actions cannot be pinned.");
-    const pins = togglePin(normalizePins(await read(ctx, PINS_KEY)), i.appId, i.actionId, i.pinned ?? true);
-    await ctx.cap("storage.kv", "set", { key: PINS_KEY, value: pins });
+    // A read that failed stops here: taken as "no pins", it would cost the ones that are there.
+    const raw = (await ctx.cap<{ value?: unknown }>("storage.kv", "get", { key: PINS_KEY }))?.value;
+    const pins = togglePin(normalizePins(raw), i.appId, i.actionId, i.pinned ?? true);
+    await ctx.cap("storage.kv", "set", { key: PINS_KEY, value: pinsOver(raw, pins) });
     return { pinnedActions: pins[i.appId] ?? [] };
   },
 

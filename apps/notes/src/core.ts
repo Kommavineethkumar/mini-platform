@@ -166,6 +166,15 @@ export function undoText(revs: readonly Revision[], before: string, after: Pick<
   return { action: "notes.revisions.restore.v1", input: { id: after.id, revisionId: rev.id, expectedUpdatedAt: after.updatedAt, expectedMark: markOf(after.text) }, title: `Put back “${titleOf(before)}” as it was` };
 }
 
+/** The undo of a pin, or of another kind, alone: just that goes back, whatever was written since. */
+export function undoLook(before: Note, after: Note): UndoHint {
+  const pin = before.pinned !== after.pinned, name = `“${titleOf(after.text)}”`;
+  return {
+    action: "notes.update.v1", input: { id: after.id, ...(pin ? { pinned: before.pinned } : {}), ...(kindOf(before) === kindOf(after) ? {} : { kind: kindOf(before) }) },
+    title: !pin ? `Put the kind of ${name} back` : before.pinned ? `Pin ${name} again` : `Unpin ${name} again`,
+  };
+}
+
 /** Thrown when an undo finds the note changed since the change it would take back. */
 export const CHANGED_SINCE = "That note changed since, so it was left as it is.";
 /** Another try with the same input can't help: the caller reads that from the code. */

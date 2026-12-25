@@ -18,6 +18,7 @@ import { createReuseTracker, type ReuseTracker } from "./reuse";
 import { ExportCard, ImportCard, type ImportUndo } from "./Transfer";
 import { Tidy, tidyStart, type TidyPlace } from "./Tidy";
 import { nameList, tidyGroups, type TidyRow } from "./tidyCore";
+import { SAVED_KEY } from "./saved";
 import { LAST_IMPORT_KEY, readLastImport } from "./importUndo";
 import { focusFell, useFocusBack } from "./focus";
 import { heldDelete } from "./heldDelete";
@@ -488,6 +489,8 @@ export function App() {
       if (!active) return;
       stops = [
         // The bridge's own signal: the shell hides a view without the document ever seeing `visibilitychange`.
+        // A login saved in the Browser shows in the list at once. While Vault is hidden nothing is read: coming back does that.
+        mini.on("storage.changed", (e) => { if (e.key === SAVED_KEY && wasVisible) void refresh(); }),
         mini.on("visibility", (shown) => { bridgeVisible = !!shown; syncVisibility(); }),
         // One listener for every hand-off: a password to change (changeCore.ts), or the import to open.
         mini.on("params", params => { wantChange(params); arrive.current.startWith(params); }),

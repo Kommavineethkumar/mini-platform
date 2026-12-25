@@ -18,6 +18,8 @@ import { doneItems, firstSets, ITEMS_MAX, type Item, type Last, nameIn, newestFi
 /** One of this app's own actions that takes a change back, for the launcher's Undo (docs/CONTRACT.md, "Undo from the bar"). */
 export interface Undo { action: string; input: Record<string, unknown>; title: string }
 export interface Saved { workout: WorkoutOut; message: string; undo?: Undo }
+/** `already`: it was there, asked for again by an assistant, and nothing was added. */
+export type Added = Omit<Saved, "undo"> & { undo: Undo | null; already?: true };
 export interface Done { message: string; undo?: Undo }
 
 export interface ItemInput { id?: string; name?: string; kind?: Kind; sets: SetVals[] }
@@ -29,7 +31,7 @@ export interface LastOut extends Last { exercise: string }
 export interface CurrentOut { current: UnderWay | null; exercises: Exercise[]; last: LastOut[] }
 
 export type Actions = {
-  "workouts.log.v1": { input: { text?: string; date?: string; name?: string; note?: string; exercises?: ItemInput[] }; output: Saved };
+  "workouts.log.v1": { input: { text?: string; date?: string; name?: string; note?: string; exercises?: ItemInput[] }; output: Added };
   "workouts.recent.v1": { input: { limit?: number; before?: string }; output: { workouts: WorkoutOut[]; thisWeek: number; next?: string; text: string } };
   "workouts.get.v1": { input: { id: string }; output: { workout: WorkoutOut } };
   "workouts.update.v1": { input: { id: string; date?: string; name?: string; note?: string; exercises?: ItemInput[] }; output: Saved };
@@ -70,6 +72,10 @@ const RECENT = 20, RECENT_MAX = 200, HISTORY = 20, HISTORY_MAX = 2000;
 const GLANCE_MONTHS = 2;
 
 const today = (): string => dayOf(new Date());
+/** Asked by an assistant. The same asked for twice is there once then; a person who types it twice gets two. */
+const assists = (ctx: WorkerCtx): boolean => !!ctx.task || ctx.actor?.kind === "agent" || ctx.actor?.kind === "external";
+/** Everything a person would read on it. */
+const plain = (w: Workout): string => JSON.stringify([w.date, w.name, w.note, w.items.map((i) => [i.ex, i.sets.map((s) => Object.entries(s).sort(([a], [b]) => (a < b ? -1 : 1)))])]);
 const newId = (kind: string): string => `${kind}_${crypto.randomUUID().replaceAll("-", "").slice(0, 14)}`;
 const howMany = (v: unknown, usual: number, most: number): number => (typeof v === "number" && Number.isFinite(v) ? Math.min(most, Math.max(1, Math.floor(v))) : usual);
 const gone = (what: string): Error => refuse(`That ${what} is not here any more.`, "not_found");
@@ -229,16 +235,19 @@ export default defineWorker<Actions>({
   async "workouts.log.v1"(input, ctx) {
     const now = today();
     if (input?.text === undefined && input?.exercises === undefined) throw refuse("Give text like “ran 5 km in 28 min”, or exercises with their sets.");
+    if (typeof input.text === "string" && input.text.trim().length > LINE_MAX) throw refuse(`That is too long for one workout. Write down up to ${LINE_MAX} characters.`);
     const line = input.text === undefined ? null : textOf(input.text, "text", LINE_MAX, true);
     const kept = await read(ctx);
     const first = line === null ? null : readLine(line, kept.exercises, kept.setup.units, now);
     if (first && !first.ok) throw refuse(first.help);
     const date = input.date === undefined ? (first?.ok ? first.date : now) : dayGiven(input.date);
-    return change(ctx, [monthOf(date)], (d) => {
+    return change<Added>(ctx, [monthOf(date)], (d) => {
       const said = line === null ? null : readLine(line, d.exercises, d.setup.units, now);
       if (said && !said.ok) throw refuse(said.help);
       const items = [...(said?.items.map((i) => ({ ex: join(d, i.exercise).id, sets: i.sets })) ?? []), ...(input.exercises === undefined ? [] : itemsGiven(d, input.exercises))];
       const w: Workout = { id: newId("w"), date, at: Date.now(), name: input.name === undefined ? "" : textOf(input.name, "name", TITLE_MAX), note: input.note === undefined ? said?.note ?? "" : textOf(input.note, "note", NOTE_MAX, true), items };
+      const there = assists(ctx) ? d.months.get(monthOf(date))?.find((x) => plain(x) === plain(w)) : undefined;
+      if (there) return { workout: out(d, there), message: "That workout is written down already.", already: true, undo: null };
       d.put(w);
       const shown = d.setup.units;
       d.setup = typedUnits(d.setup, w);
