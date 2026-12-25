@@ -150,7 +150,6 @@ describe("changes not saved yet", () => {
     host.files.delete("a.csv"); host.put("new/b.csv", CSV);
     await desk.open("a.csv");
     expect(desk.front?.problem).toBe("a.csv is not in the workspace any more. Your 1 unsaved change to it is kept. If it was moved or renamed, open it where it is now and it comes back.");
-    desk = fresh();
     await desk.open("new/b.csv");
     expect([cell(0, 0), desk.front?.notice]).toEqual(["plum", { kind: "back", cells: 1 }]);
     await desk.save();

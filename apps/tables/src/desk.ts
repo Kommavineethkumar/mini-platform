@@ -319,7 +319,7 @@ export class Desk {
   /** A file that was moved or renamed with changes waiting: the very same file under another name gets them, once the old place is empty. */
   private async comeAlong(f: OpenFile): Promise<void> {
     for (const d of await this.d.keep.draftsOf(fingerprint(f.bytes)).catch(() => [])) {
-if (d.path === f.path || this.find(d.path) || await this.d.disk.stat(d.path).then((st) => st.exists, () => true)) continue;
+if (d.path === f.path || (this.find(d.path)?.status ?? "failed") !== "failed" || await this.d.disk.stat(d.path).then((st) => st.exists, () => true)) continue;
       if (f.edits.canUndo || !(await this.apply(f, d))) continue;
       f.notice = { kind: "back", cells: f.edits.count() };
       if (await this.store(f)) { await this.d.keep.dropDraft(d.path).catch(() => {}); await this.d.keep.forget(d.path).catch(() => {}); }
