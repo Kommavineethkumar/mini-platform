@@ -71,7 +71,7 @@ export function PageList({ pages, selectedId, query, onQuery, onSelect, onNew, s
           </section>
         </>
       )}
-      {view && <p class="sf-muted" role="status">{found === 0 ? "No matches." : found === 1 ? "1 match" : `${found} matches`}</p>}
+      {view && <p class="sf-muted" role="status">{found === 0 ? "No matches" : found === 1 ? "1 match" : `${found} matches`}</p>}
     </nav>
   );
 }

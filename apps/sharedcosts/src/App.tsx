@@ -5,7 +5,7 @@ import type { BroughtFile } from "@mini/bring/drop";
 import { mini } from "@mini/sdk";
 import { onBroughtFiles } from "@mini/sdk/broughtFile";
 import { mineId, mineKey } from "@mini/sdk/linked";
-import { asksFirstStep, EmptyPanel, ErrorNote, Skeleton, ToastStack, UNDO_WINDOW_MS, useKeepFocus } from "@mini/kit";
+import { asksFirstStep, Banner, Button, EmptyPanel, Skeleton, ToastStack, UNDO_WINDOW_MS, useKeepFocus } from "@mini/kit";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { CostForm } from "./CostForm";
 import { DeletedCosts } from "./DeletedCosts";
@@ -280,7 +280,7 @@ export function App() {
         {!openId && <h1 class="sr-only">{TITLE}</h1>}
         {!lists || (openId && !group) ? (error ? <EmptyPanel fill kind="error" title="Your groups could not be read" body={error} action={{ label: "Try again", onClick: () => void refresh() }} /> : <div class="waiting"><Skeleton width="40%" height={24} /><Skeleton height={48} radius={10} /><Skeleton height={48} radius={10} /></div>) : (
           <>
-            <ErrorNote error={error} />
+            {error && <Banner tone="danger" role="alert" action={<Button size="sm" onClick={() => void refresh()}>Try again</Button>}>{error}</Banner>}
             {group ? (
               <GroupPage key={group.id} desk={desk} group={group} sharing={sharing} onWho={(p) => iAm(group, p)} newest={newest} onBack={() => back()} onAsk={(a) => ask(group, a)} onEntry={(entry) => setDialog({ kind: "entry", entry })} onRemove={(e) => void remove(group, e)} onSpend={(e) => void toSpending(e)} onConfirm={(e, came) => void confirm(group, e, came)} onQuestion={(entry, on) => { if (on) setDialog({ kind: "question", entry }); else void unask(group, entry); }} onRight={(e) => void right(group, e)} onAgain={(e) => void again(group, e)} onExplain={(person) => setDialog({ kind: "explain", person })}
                 onPaid={(p) => void run(`paid ${p.from} ${p.to}`, async () => {

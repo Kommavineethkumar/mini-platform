@@ -30,6 +30,10 @@ describe("eventFromLine", () => {
     expect(refused("Lunch with Sam")).toMatch(/Add a time/);
     expect(refused("Lunch tomorrow")).toMatch(/Add a time/);
     expect(refused("Dentist 5/3 10:00")).toBe("Write the day with its month in words, like 5 March.");
+    // It would repeat for good, with the end only in its name.
+    expect(refused("Football every tue 6pm until march")).toBe("Say which day it ends, like until 31 March, or until the end of March.");
+    expect(value("Football every tue 6pm until the end of march")).toMatchObject({ title: "Football", until: "2024-03-31" });
+    expect(refused("Wait until Sam calls 3pm")).toBeNull();
     expect(refused("tomorrow 1pm")).toMatch(/Say what it is too/);
     expect(refused("Workshop Mon-Wed 9am")).toMatch(/one day at a time/);
     expect(refused("Breakfast today 8am")).toBe("That time has already passed.");

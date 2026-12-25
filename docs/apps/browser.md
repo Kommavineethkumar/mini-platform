@@ -62,7 +62,7 @@ Mini never does this for mail, banks, payments or health pages, in private tabs,
 
 Change the times in `Page updates`, in the menu, under `When Mini tells you`.
 
-What you haven't looked at also waits in Mini's sidebar, under `New for you` on the new tab page, and on the Dashboard if you add the `Page updates` card. Looking at it in one place clears it in all of them.
+What you haven't looked at also waits in Mini's sidebar, under `New for you` on the new tab page, and on the Dashboard if you add the `Page updates` card. Looking at it in one place clears it in all of them. To clear everything at once, choose `Mark all as seen` in a row's menu in the sidebar or on the Dashboard card. Both have Undo.
 
 Notices reach you outside Mini's window only when notifications are on. `Watched pages` says so when they are off.
 

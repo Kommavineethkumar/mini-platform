@@ -2,6 +2,7 @@
 // load.ts beside this and the words are words.ts; what a feed or a page lists comes from Articles' readers, so the two never disagree about what a post is. Pure.
 import { describePost, type ParsedPost } from "../../../../articles/src/core/feed";
 import { addressKey } from "../../../../articles/src/core/url";
+import { isTracking } from "../../core/neverList";
 import { clean, cut, watchUrl } from "../core/page";
 import { DAY, type KnownPost, type PostBrief, type PostsFound } from "../core/types";
 import { POSTS_TOLD } from "./words";
@@ -14,20 +15,33 @@ const OLD = 3 * DAY;
 /** Of a page whose list is another one all at once, at most this many posts without a date are taken for new. */
 const NEW_AT_MOST = 3;
 
+/** Often where a click came from, and now and then the post itself ("?ref=4711"): only with the same headline is it one post. */
+const PERHAPS_TRACKING = /^(?:ref|referrer|source|src|from|via|cmp|cmpid|campaign|medium|ocid|smid|at_\w+)$/i;
+/** The address by which a post is known again, without what only follows the reader. */
+function placeOf(url: string, also?: RegExp): string {
+  const key = addressKey(url), at = key.indexOf("?");
+  if (at < 0) return key;
+  const kept = key.slice(at + 1).split("&").filter((q) => { const name = q.split("=", 1)[0] ?? ""; return name && !isTracking(name) && !also?.test(name); });
+  return `${key.slice(0, at)}${kept.length ? `?${kept.join("&")}` : ""}`;
+}
+const byName = (url: string, title: string): string => `${placeOf(url, PERHAPS_TRACKING)}\n${title}`;
+
 const nameOf = (p: ParsedPost): string => cut(clean(p.title || describePost(p).title), NAME_MAX);
 export const knownOf = (posts: readonly ParsedPost[]): KnownPost[] => posts.slice(0, KNOWN_MAX).map((p) => ({ id: p.id, url: p.url, title: nameOf(p), ...(p.at !== undefined ? { at: p.at } : {}), on: true as const }));
 const brief = (p: ParsedPost): PostBrief => ({ title: nameOf(p), ...(p.url.length <= ADDRESS_MAX && watchUrl(p.url) ? { url: p.url } : {}) });
 
 /**
  * What of `listed` is new beside what is `known`, newest first, and what to know from now on. Not new: another headline on a post we know,
- * a post at another address (its old one is gone and the headline is the same), one that was away and came back, and an old one that only
+ * a post whose address differs only in what follows the reader ("?utm_source=rss"), a post at another address (its old one is gone and the headline is the same), one that was away and came back, and an old one that only
  * now shows. `page`: the list was found on a page, which has fewer dates and no ids to go by. `okAt`: the last good look.
  */
 export function newPosts(listed: readonly ParsedPost[], known: readonly KnownPost[], o: { page: boolean; okAt?: number }): { fresh: ParsedPost[]; known: KnownPost[] } {
-  const keys = listed.map((p) => addressKey(p.url)), own = new Set(keys).size === keys.length;
-  const ids = new Map(known.map((k) => [k.id, k])), places = new Map(known.map((k) => [addressKey(k.url), k]));
+  const keys = listed.map((p) => placeOf(p.url)), own = new Set(keys).size === keys.length;
+  const ids = new Map(known.map((k) => [k.id, k])), places = new Map(known.map((k) => [placeOf(k.url), k])), named = new Map(known.map((k) => [byName(k.url, k.title), k]));
+  // The same words at the same place on another day are another post: "Friday links", one a week.
+  const sameDay = (p: ParsedPost, k: KnownPost | undefined) => (k && (p.at === undefined || k.at === undefined || Math.abs(p.at - k.at) <= DAY) ? k : undefined);
   // A show may give every episode the address of its own page: then an address says nothing.
-  const had = (p: ParsedPost, i: number) => ids.get(p.id) ?? (own ? places.get(keys[i] ?? "") : undefined);
+  const had = (p: ParsedPost, i: number) => ids.get(p.id) ?? (own ? (places.get(keys[i] ?? "") ?? sameDay(p, named.get(byName(p.url, nameOf(p))))) : undefined);
   const here = new Set<KnownPost>(), unseen: { p: ParsedPost; i: number }[] = [];
   listed.forEach((p, i) => { const k = had(p, i); if (k) here.add(k); else unseen.push({ p, i }); });
 
