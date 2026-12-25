@@ -158,12 +158,14 @@ body { overflow: hidden; background: var(--ground); -webkit-font-smoothing: anti
 .pop > .lg-overlay { background: color-mix(in srgb, var(--lg-tint-strong) 10%, var(--page-bg)); }
 .pop { top: calc(54px + var(--bar-more) + env(safe-area-inset-top)); right: max(10px, calc(50% - 380px)); width: min(310px, calc(100% - 20px)); }
 .pop > .lg-body { flex-direction: column; align-items: stretch; gap: var(--sp-15); padding: var(--sp-25); }
-.pop.more { width: min(250px, calc(100% - 20px)); }
+/* As wide as its longest row at every text size; one that still has to wrap gets the height of its lines. */
+.pop.more { width: min(max(250px, calc(var(--fs-body) * 19.5)), calc(100% - 20px)); }
 /* The rest of the menu fades in where its More… row stood; nothing travels past the resting pointer. */
 .pop.more .fold { display: flex; flex-direction: column; align-items: stretch; gap: 1px; animation: mini-fade var(--dur-enter) var(--ease); }
 .stepper button, .segs button { height: max(24px, var(--seg-h)); min-width: max(28px, var(--seg-h)); padding: 0 var(--sp-2); border: 0; border-radius: var(--c-thumb-r, 5px); background: transparent; color: inherit; font: inherit; font-size: var(--fs-sm); font-weight: var(--fw-medium); cursor: pointer; }
-.pop.more button { display: flex; align-items: center; gap: var(--sp-2); height: max(32px, var(--menu-row)); padding: 0 9px; border: 0; border-radius: var(--c-row-r, 7px); background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.pop.more button { display: flex; align-items: center; gap: var(--sp-2); min-height: max(32px, var(--menu-row)); padding: 3px 9px; border: 0; border-radius: var(--c-row-r, 7px); background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
 .stepper button:hover:not(:disabled), .segs button:hover { background: var(--lg-active); }
+.pop.more button > svg { flex: none; }
 .pop.more button:hover:not(:disabled) { background: var(--lg-hover); }
 .stepper button:disabled { opacity: var(--op-disabled); }
 .pop.more button:disabled { opacity: var(--op-disabled); }
@@ -226,7 +228,7 @@ body { overflow: hidden; background: var(--ground); -webkit-font-smoothing: anti
 .side { position: absolute; z-index: 15; top: 0; bottom: 0; left: 0; width: min(280px, 86%); display: flex; flex-direction: column; background: var(--side); color: var(--ink); border-right: 1px solid var(--hair); padding-top: env(safe-area-inset-top); }
 .side-head { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-15); padding: var(--sp-15) var(--sp-2); border-bottom: 1px solid var(--hair); }
 .side-head [role="tablist"] { display: flex; gap: var(--sp-05); }
-.side-head [role="tab"] { height: max(26px, var(--hit-sm)); padding: 0 9px; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--muted); font: inherit; font-size: var(--fs-sm); font-weight: var(--fw-medium); cursor: pointer; }
+.side-head [role="tab"] { white-space: nowrap; height: max(26px, var(--hit-sm)); padding: 0 9px; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--muted); font: inherit; font-size: var(--fs-sm); font-weight: var(--fw-medium); cursor: pointer; }
 .side-head [role="tab"]:hover { color: var(--ink); }
 .side-head [role="tab"].on { background: var(--c-tab-sel-c, var(--fill2)); color: var(--ink); box-shadow: inset 0 0 0 1px var(--hair2); }
 /* The look's tab shape (mark tab-pill), as the kit's .mini-tabs: never under forced colours or more contrast. */
@@ -292,7 +294,7 @@ body { overflow: hidden; background: var(--ground); -webkit-font-smoothing: anti
 /* In a narrow pane a panel lies over the page, so it starts under the floating toolbar rather than behind it: its tabs, title
    and close button stay reachable. */
 @media (max-width: 760px) {
-  .side { top: calc(54px + var(--bar-more) + env(safe-area-inset-top)); padding-top: 0; background: linear-gradient(var(--side), var(--side)), var(--ground-solid); /* the pages under it read through it under Liquid Glass */ }
+  .side { top: calc(54px + var(--bar-more) + env(safe-area-inset-top)); width: min(max(280px, calc(var(--fs-body) * 21)), 86%); padding-top: 0; background: linear-gradient(var(--side), var(--side)), var(--ground-solid); /* the pages under it read through it under Liquid Glass */ }
   /* The find bar hangs under the toolbar, over the same corner: the panel starts below it, and lower still below its two switches. */
   .reader:has(> .findbar) > .side { top: calc(54px + var(--bar-more) + max(26px, var(--icon-hit)) + 18px + env(safe-area-inset-top)); }
   .reader:has(> .findbar .opts) > .side { top: calc(54px + var(--bar-more) + max(26px, var(--icon-hit)) + 50px + env(safe-area-inset-top)); }
