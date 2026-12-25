@@ -8,6 +8,7 @@
 
 use crate::window_state::Ground;
 use gtk::glib;
+use gtk::glib::translate::IntoGlib as _;
 use gtk::prelude::*;
 use std::cell::{Cell, RefCell};
 use tao::platform::unix::WindowExtUnix as _;
@@ -368,6 +369,26 @@ pub fn enable_spell_checking(view: &wry::WebView) {
     } else {
         tracing::debug!("no spelling dictionary for the desktop's language");
     }
+}
+
+/// Let the engine free `view` once it is closed. wry's message handler sits on the view's content manager and holds the view, which
+/// holds the manager, so without this a closed page stayed in memory for as long as Mini ran, and a private one with a thread and
+/// a whole session of its own. Call it on every new web view that has an IPC handler.
+pub fn free_when_closed(view: &wry::WebView) {
+    use webkit2gtk::{UserContentManagerExt as _, WebViewExt as _};
+    use wry::WebViewExtUnix as _;
+    // wry destroys the widget when the view is dropped.
+    view.webview().connect_destroy(|view| {
+        let Some(manager) = view.user_content_manager() else { return };
+        manager.unregister_script_message_handler("ipc");
+        let object: *mut glib::gobject_ffi::GObject = manager.upcast_ref::<glib::Object>().as_ptr();
+        // SAFETY: `object` is alive for the whole block (`manager` holds it), its class knows the signal, and this runs on the GTK main
+        // thread, as every use of a web view does. The view is going away, so no message is left to be heard.
+        unsafe {
+            let signal = glib::gobject_ffi::g_signal_lookup(c"script-message-received".as_ptr(), manager.type_().into_glib());
+            glib::gobject_ffi::g_signal_handlers_disconnect_matched(object, glib::gobject_ffi::G_SIGNAL_MATCH_ID, signal, 0, std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut());
+        }
+    });
 }
 
 #[cfg(test)]

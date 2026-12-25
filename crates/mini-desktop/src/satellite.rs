@@ -926,6 +926,7 @@ mod imp {
             let vbox = window.default_vbox().ok_or_else(|| anyhow::anyhow!("the window has no GTK container"))?;
             let view = builder.build_gtk(vbox)?;
             crate::gtk_compositing::guard(&view);
+            crate::gtk_window::free_when_closed(&view);
             crate::gtk_window::enable_spell_checking(&view);
             view
         };
