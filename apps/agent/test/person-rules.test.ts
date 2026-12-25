@@ -420,12 +420,14 @@ describe("what a second reading found", () => {
     ["mcp.outlook.create_calendar_event", { subject: "Review", attendees: [{ emailAddress: { address: "slee@x.com", name: "S" }, type: "required" }] }, SAMS, "stop"], ["mcp.calendar.update_event", { id: "e1", add_attendees: "slee@x.com" }, SAMS, "stop"],
     ["mcp.composio.execute", { tool_slug: "GOOGLECALENDAR_CREATE_EVENT", arguments: { ...at, attendees: ["slee@x.com"] } }, SAMS, "stop"], ["mcp.zoom.create_meeting", { topic: "Review", settings: { meeting_invitees: [{ email: "slee@x.com" }] } }, SAMS, "stop"],
     ["mcp.calendar.create_event", { ...at, attendees: ["Sam Lee"] }, SAM, "stop"], ["mcp.calendar.create_event", { ...at, guests: "bob@y.com, sam@x.com" }, SAM, "stop"], ["mcp.calcom.create_booking", { ...at, attendee: { name: "Sam", email: "slee@x.com" } }, SAMS, "stop"],
+    // Sam's own calendar, and an event that Sam leads, are no way around it.
+    ["mcp.calendar.create_event", { ...at, calendar_id: "slee@x.com", attendees: ["slee@x.com"] }, SAMS, "stop"], ["mcp.calendar.create_event", { ...at, attendees: [{ email: "slee@x.com", organizer: true }] }, SAMS, "stop"],
     // An address nobody can place, and an id, are asked about.
     ["mcp.calendar.create_event", { ...at, attendees: ["slee@x.com"] }, SAM, "ask"], ["mcp.calendar.create_event", { ...at, attendees: [{ id: "U0ABCDE123" }] }, SAMS, "ask"],
     ["mcp.calendar.create_event", { ...at, attendees: ["slee@x.com", "bob@y.com"] }, ONLY, "stop"],
   ] as [string, unknown, PersonRule, string][])("an invite mails its guests: %s %j", (action, input, r, then) => expect(real(r, action, input)).toBe(then));
   it.each([
-    ["mcp.calendar.create_event", { ...at, title: "Prepare for Sam", description: "Ask slee@x.com later" }], ["mcp.calendar.create_event", { ...at, attendees: ["Bob Ray <bob@y.com>"] }], ["mcp.calendar.create_event", { ...at, attendees: [] }], ["mcp.calendar.create_event", { ...at, user_email: "me@z.com", attendees: ["me@z.com"] }],
+    ["mcp.calendar.create_event", { ...at, title: "Prepare for Sam", description: "Ask slee@x.com later" }], ["mcp.calendar.create_event", { ...at, attendees: ["Bob Ray <bob@y.com>"] }], ["mcp.calendar.create_event", { ...at, attendees: [] }], ["mcp.calendar.create_event", { ...at, user_email: "me@z.com", attendees: ["me@z.com"] }], ["mcp.calendar.create_event", { ...at, attendees: [{ email: "me@z.com", self: true }] }],
     ["mcp.calendar.create_event", { ...at, guests_can_modify: true, max_attendees: 5, location: "Room 4", to: "5pm" }], ["mcp.calendar.list_events", { attendees: ["slee@x.com"] }], ["mcp.calendar.update_event", { id: "e1", title: "New name" }],
     ["mcp.opentable.create_reservation", { name: "Sam", guests: 4 }], ["mcp.hotel.create_booking", { guest_name: "Sam Lee" }], ["schedule.event.create.v1", { title: "Lunch with Sam", date: "2026-01-09", time: "13:00" }],
   ] as [string, unknown][])("an event that writes to nobody the rule names: %s %j", (action, input) => { for (const r of [SAM, SAMS]) expect(real(r, action, input)).toBeUndefined(); });

@@ -402,7 +402,7 @@ const ON_CALENDAR = new Set(["event", "events", "meeting", "meetings", "appointm
 /** The guests of an event, for a rule about whom the agent writes to: "Never email Sam" is about an invite to Sam too. */
 function invited(check: RuleCheck, c: Judged): Recipients | undefined {
   if (check.kind !== "send" || !check.people?.length || c.kinds.has("send") || !c.kinds.has("book")) return undefined;
-  const to = guestsOf(c.input, !wordsIn(c).some((w) => ON_CALENDAR.has(w)));
+  const to = guestsOf(c.input, !wordsIn(c).some((w) => ON_CALENDAR.has(w)), whoIs(check.people, {}).is);
   return to.told.length || to.stray.length || to.hidden ? to : undefined;
 }
 
