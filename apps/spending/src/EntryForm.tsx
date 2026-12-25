@@ -44,9 +44,13 @@ export function EntryForm({ desk, entry, onTyped, onClose }: { desk: Desk; entry
     setBusy(true);
     setProblem({});
     try {
-      const r = await spending.call("spending.update.v1", { id: entry.id, amount: toDecimal(read.minor, money.cash), what, category, date, moneyBack: back, note });
+      // Only what was changed here is sent: what an import, another window or the Agent changed meanwhile stays.
+      const r = await spending.call("spending.update.v1", {
+        id: entry.id, ...(amount === written ? {} : { amount: toDecimal(read.minor, money.cash) }), ...(what === entry.what ? {} : { what }), ...(category === entry.category ? {} : { category }),
+        ...(date === entry.date ? {} : { date }), ...(back === entry.moneyBack ? {} : { moneyBack: back }), ...(note === (entry.note ?? "") ? {} : { note }),
+      });
       onClose();
-      const more = r.entry.category !== entry.category && r.entry.what === entry.what ? await alike(entry).catch(() => []) : [];
+      const more = category !== entry.category && r.entry.what === entry.what ? await alike(entry).catch(() => []) : [];
       desk.tell(more.length ? `Entry saved. ${more.length === 1 ? "1 more like it is" : `${more.length} more like it are`} in ${entry.category}.` : "Entry saved.", r.undo ?? undefined,
         more.length ? { label: `Move ${more.length === 1 ? "it" : "them"} to ${r.entry.category}`, run: () => void move(more, r.entry.category) } : undefined);
       await desk.refresh();

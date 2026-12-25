@@ -8,7 +8,7 @@ import { type Desk, messageOf, minorOf, spending } from "./shared";
 import type { Actions } from "./worker";
 
 const WAIT_MS = 160;
-const MOST = 300;
+const MOST = 300, ALL = 2500;
 
 /** `version` changes when the entries did, so what was found is looked up again. `shown`: the month that was on screen, which stays until there is something to find. */
 export function SearchView({ desk, version, shown, onClose }: { desk: Desk; version: number; shown: readonly EntryOut[]; onClose: () => void }) {
@@ -17,15 +17,17 @@ export function SearchView({ desk, version, shown, onClose }: { desk: Desk; vers
   const [error, setError] = useState<string | null>(null);
   const field = useRef<HTMLDivElement>(null);
   const q = query.trim();
+  // The words all entries were asked for: other words start again from the newest.
+  const [wholeOf, setWholeOf] = useState(""), most = q && wholeOf === q ? ALL : MOST;
   useEffect(() => { field.current?.querySelector("input")?.focus(); }, []);
   useEffect(() => {
     if (!q) { setFound(null); return; }
     let on = true;
     const t = setTimeout(() => {
-      spending.call("spending.search.v1", { query: q, limit: MOST }).then((r) => { if (on) { setFound(r); setError(null); } }, (e) => { if (on) setError(messageOf(e)); });
+      spending.call("spending.search.v1", { query: q, limit: most }).then((r) => { if (on) { setFound(r); setError(null); } }, (e) => { if (on) setError(messageOf(e)); });
     }, WAIT_MS);
     return () => { on = false; clearTimeout(t); };
-  }, [q, version]);
+  }, [q, version, most]);
 
   const sum = found && desk.money.say(minorOf(found.total, desk.money));
   return (
@@ -38,7 +40,7 @@ export function SearchView({ desk, version, shown, onClose }: { desk: Desk; vers
       <p class="found-line muted" role="status">{error ?? (q && found ? (found.count ? `${entriesWord(found.count)}, ${sum} in all${found.more ? `. Showing the newest ${found.entries.length}` : ""}` : "") : q ? "" : "Type a word, a category or an exact amount.")}</p>
       {!found && !error && <EntryList desk={desk} entries={shown} />}
       {q && found && (found.count > 0
-        ? <EntryList desk={desk} entries={found.entries} />
+        ? <EntryList desk={desk} entries={found.entries} further={most === MOST ? found.more : 0} onFurther={() => setWholeOf(q)} />
         : <EmptyPanel size="compact" icon="search" title={`Nothing found for “${q}”`} body="Try fewer words, a category or an exact amount." announce />)}
     </search>
   );
