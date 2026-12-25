@@ -101,7 +101,7 @@ describe("Team Board custom field draft dismissal", () => {
     await dismiss(gesture);
     expect(option()).toBe(input);
     expect(input.value).toBe(edit);
-    expect(editor()?.textContent).toContain("Choose Done to keep these field edits or Cancel to discard them.");
+    expect(editor()?.querySelector('p[role="alert"]')?.textContent).toBe("Choose Done to keep these field edits or Cancel to discard them.");
     expect(close).not.toHaveBeenCalled();
     expect(put).not.toHaveBeenCalled();
 
@@ -583,3 +583,15 @@ it.each([
     expect(close).toHaveBeenCalledOnce();
   },
 );
+
+it("says where a column went after Move down, and what First and Second are of", async () => {
+  mount(data(board));
+  const said = [...root.querySelectorAll('.sr-only[role="status"]')].at(-1);
+  expect(said?.textContent).toBe("");
+  const more = must(root.querySelector<HTMLButtonElement>('button[aria-label="More for Review"]'), "column menu");
+  await act(() => { more.focus(); more.click(); });
+  await act(() => must([...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(m => m.textContent === "Move down"), "Move down").click());
+  expect(said?.textContent).toBe("Review is 2 of 2 now.");
+  const first = [...root.querySelectorAll("label")].find(l => l.textContent === "First");
+  expect(first?.closest('[role="group"]')?.getAttribute("aria-label")).toBe("Shown on cards");
+});

@@ -870,3 +870,20 @@ it.each([
     root.remove();
   }
 });
+
+it("Back puts the keyboard on the milestone that was looked at", async () => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const milestones: Milestone[] = ["one", "two", "three"].map(id => ({ id, title: `Milestone ${id}`, dueDate: null, status: "open" }));
+  const api = boardApi({ request: vi.fn() }, { account: "acct", workspace: "work", project: "proj" });
+  try {
+    await act(() => render(<MilestoneManager milestones={milestones} tasks={[]} doneColumn={undefined} api={api}
+      canWrite onClose={() => {}} onChanged={() => {}} onOpenTask={() => {}} />, root));
+    const second = must([...root.querySelectorAll<HTMLButtonElement>(".ms-row")].find(b => b.textContent?.includes("Milestone two")));
+    await act(() => { second.focus(); second.click(); });
+    await act(() => must([...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Back")).click());
+    await vi.waitFor(() => expect(document.activeElement?.textContent).toContain("Milestone two"));
+  } finally {
+    await act(() => render(null, root));
+    root.remove();
+  }
+});

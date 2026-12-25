@@ -16,6 +16,7 @@ import { activeTab } from "../state";
 import { copyAndToast } from "../tabActions";
 import { Popup, SiteTile, anchorBelow } from "./common";
 import { focusFell } from "./focusFell";
+import { useScrolls } from "./Scrolls";
 import { sentence, whenSaid } from "../watch/core/list";
 import "./Jobs.css";
 
@@ -43,17 +44,7 @@ function JobPages({ job, onOpen }: { job: Job; onOpen: OpenPage }) {
 
 /** The answer. In the card a long one scrolls in a box of its own, which has to be a stop for the keyboard: not every engine makes it one. */
 function Answer({ text, short, was }: { text: string; /** The one thing they asked for is what the eye finds first; a longer answer is text to read. */ short?: boolean; was?: string }) {
-  const el = useRef<HTMLParagraphElement>(null), [scrolls, setScrolls] = useState(false);
-  useLayoutEffect(() => {
-    const p = el.current;
-    if (!p) return;
-    const look = () => setScrolls(p.scrollHeight > p.clientHeight + 1);
-    look();
-    if (typeof ResizeObserver === "undefined") return;
-    const seen = new ResizeObserver(look);
-    seen.observe(p);
-    return () => seen.disconnect();
-  }, [text, was]);
+  const el = useRef<HTMLParagraphElement>(null), scrolls = useScrolls(el, `${text}\n${was ?? ""}`);
   return <p ref={el} class="job-answer" dir="auto" data-short={short ? "" : undefined} {...(scrolls ? { tabIndex: 0, role: "group", "aria-label": "Answer" } : {})}>{text}{was && <span class="job-was">{`Before ${was.replace(/\n/g, ", ")}`}</span>}</p>;
 }
 

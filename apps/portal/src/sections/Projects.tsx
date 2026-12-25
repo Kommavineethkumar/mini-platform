@@ -6,7 +6,7 @@ import { Button, Chip, ChipGroup, LinkButton, Pill, Segmented, SegBar, Stat } fr
 import * as api from "../portal";
 import { appsAt, mini, plainError } from "../host";
 import { ImportProjectDialog } from "./ProjectMove";
-import { EmptyState, LoadingRows, MoreMenu, Note, Page, QuietSelect, SearchBox, toast, useDebounced, useResource, PageHead } from "../kitx";
+import { EmptyState, LoadingRows, MoreMenu, Note, Page, QuietSelect, SaysFound, SearchBox, toast, useDebounced, useResource, PageHead } from "../kitx";
 import { useChoice } from "../choice";
 import { emptyBoardRow } from "../emptyBoard";
 import { Fold } from "../fold";
@@ -190,7 +190,8 @@ function ScopedProjects({ session: s }: { session: Session }) {
         {ordered && <QuietSelect label="Sort projects" value={sort} set={sort !== "attention"} words={(name) => (manyWorkspaces ? name.charAt(0).toLowerCase() + name.slice(1) : name)} options={SORTS} onChange={setSort} />}
         {filterSet && <LinkButton tone="muted" onClick={() => { setWs(""); if (ordered) setSort("attention"); }}>Clear</LinkButton>}
       </fieldset>}
-      {typed.trim() !== "" && all.length > 0 && <p class="muted" role="status" style={{ margin: "0 0 var(--sp-2)", fontSize: "var(--fs-sm)" }}><span class="num">{rows.filter((r) => r.kind === "project").length}</span> of {plural(all.filter((r) => r.kind === "project").length, "project")}</p>}
+      <SaysFound text={all.length > 0 && (typed.trim() || ws || scope !== "all") ? foundWords(rows) : ""} />
+      {typed.trim() !== "" && all.length > 0 && <p class="muted" style={{ margin: "0 0 var(--sp-2)", fontSize: "var(--fs-sm)" }}><span class="num">{rows.filter((r) => r.kind === "project").length}</span> of {plural(all.filter((r) => r.kind === "project").length, "project")}</p>}
 
       <Panel shows={view}>
       {!inCards && lost.length > 0 && (
@@ -222,6 +223,13 @@ function ScopedProjects({ session: s }: { session: Session }) {
     </Page>
   );
 }
+
+/** What a search or a filter left, for the ear: a board of a workspace is not a project. */
+const foundWords = (rows: readonly ProjectRow[]): string => {
+  const boards = rows.filter((r) => r.kind !== "project").length, projects = rows.length - boards;
+  const words = [projects && plural(projects, "project"), boards && plural(boards, "workspace board")].filter(Boolean).join(" and ");
+  return words ? `${words} found` : "No projects match";
+};
 
 /** What the page holds, with the number in words rather than a bare count beside the line. */
 export const projectsLine = (n: number) => `${n ? `${plural(n, "project")}. ` : ""}Progress, overdue work and what is yours, across every project you can see.`;

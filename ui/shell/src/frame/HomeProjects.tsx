@@ -7,7 +7,7 @@ import { elsewhere, PROJECTS_SHOWN, type ProjectNews } from "../state/homeProjec
 import { markProjectSeen } from "../state/homeProjectsNewsStore";
 import { enterProject } from "../state/projectsStore";
 import { now } from "../state/sidebar";
-import { HomeSection, menuSpot } from "./HomeSection";
+import { HomeSection, menuAt } from "./HomeSection";
 import { Layers, openProject, ProjectTile } from "./sidebar/Projects";
 import "./homeProjects.css";
 
@@ -21,8 +21,7 @@ export function YourProjects({ news }: { news: readonly ProjectNews[] }) {
       <ul class="home-list">
         {(all ? news : news.slice(0, PROJECTS_SHOWN)).map(({ project: p, words, at, apps, waits }) => (
           <li key={p.id}>
-            <button type="button" class="home-row home-news" data-project={p.id} data-waits={waits ? "" : undefined} title={`${p.name}\n${words}`} onClick={(ev) => openProject(p, ev.currentTarget)}
-              onContextMenu={(ev) => { ev.preventDefault(); setMenu({ id: p.id, ...menuSpot(ev) }); }}>
+            <button type="button" class="home-row home-news" data-project={p.id} data-waits={waits ? "" : undefined} title={`${p.name}\n${words}`} onClick={(ev) => openProject(p, ev.currentTarget)} {...menuAt((x, y) => setMenu({ id: p.id, x, y }))}>
               <ProjectTile p={p} size={20} />
               <span class="home-row-text">
                 <span class="home-row-title">{p.name}</span>

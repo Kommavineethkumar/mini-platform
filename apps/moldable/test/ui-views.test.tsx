@@ -19,6 +19,7 @@ const opt = (el: HTMLElement | undefined): HTMLElement => {
   if (!el) throw new Error("missing option");
   return el;
 };
+const need = <T,>(x: T | null | undefined): T => { if (x == null) throw new Error("missing"); return x; };
 const show = (spec: Parameters<typeof ViewHost>[0]["spec"], onInspect = vi.fn()) => { current = mount(<ViewHost spec={spec} onInspect={onInspect} />); return onInspect; };
 
 describe("list", () => {
@@ -77,6 +78,32 @@ describe("table", () => {
     expect(said()).toBe("1 of 8 rows");
     find("zz");
     expect(said()).toBe("No matches");
+  });
+
+  it("keeps the column names in sight in a pane: with the pane when the table fits, in a box of its own when it is wider", () => {
+    let wide = 300;
+    let again = () => {};
+    vi.stubGlobal("ResizeObserver", class { constructor(told: () => void) { again = told; } observe() {} disconnect() {} });
+    const sizes = [vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockImplementation(() => wide), vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(400), vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(700)];
+    try {
+      const spec = table(Array.from({ length: 1234 }, (_, n) => ({ n, half: n / 2 })));
+      current = mount(<div class="mo-pane"><ViewHost spec={spec} onInspect={() => {}} /></div>);
+      const box = need(ui().q(".mo-scroll"));
+      expect([box.dataset.table, box.style.getPropertyValue("--mo-sees")]).toEqual(["fits", "700px"]);
+      wide = 900; again();
+      expect(box.dataset.table).toBe("wide");
+      // A sort from the names, far down, shows its first row.
+      box.scrollTop = 500;
+      click(ui().byText("th button", "half"));
+      expect(box.scrollTop).toBe(0);
+      // The next rows come at the end of what scrolls, and a long count can be read.
+      expect(box.textContent).toContain("Show more");
+      expect(ui().q('[role="status"]')?.textContent).toBe("1,234 rows");
+      current.unmount();
+      // On a notebook page there is no pane to stay in.
+      current = mount(<ViewHost spec={spec} onInspect={() => {}} />);
+      expect(need(ui().q(".mo-scroll")).dataset.table).toBeUndefined();
+    } finally { for (const s of sizes) s.mockRestore(); vi.unstubAllGlobals(); }
   });
 
   it("sorts from a header button and says so with aria-sort", () => {

@@ -68,6 +68,29 @@ const rows = (): string[] => [...document.querySelectorAll("[data-dish]")].map((
 const items = (): string[] => [...document.querySelectorAll("[data-item]")].map((e) => `${e.hasAttribute("data-ticked") ? "x " : ""}${[...e.querySelectorAll(".item-text > *")].map((s) => s.textContent).join(", ")}`);
 
 describe("dishes", () => {
+  it("finds the list as it was left when Back is pressed: what was searched for, how far down, and the dish itself", async () => {
+    for (let i = 1; i <= 70; i++) await add(`Soup ${String(i).padStart(2, "0")}`);
+    await add("Paneer and peas");
+    // Coming near the end of the rows draws the next ones, as scrolling does.
+    vi.stubGlobal("IntersectionObserver", class { constructor(private readonly met: (e: { isIntersecting: boolean }[]) => void) {} observe() { this.met([{ isIntersecting: true }]); } disconnect() {} });
+    try {
+      await open();
+      await write("Search by name, ingredient or tag", "soup");
+      expect(rows()).toHaveLength(70);
+      const page = document.querySelector(".cookbook") as HTMLElement;
+      page.scrollTop = 3100;
+      await press(/^Soup 68/);
+      expect([h1(), page.scrollTop]).toEqual(["Soup 68", 0]);
+      vi.stubGlobal("IntersectionObserver", undefined); // Back must not wait for the rows to be scrolled to again
+      await press("All dishes");
+      expect([(find("Search by name, ingredient or tag") as HTMLInputElement).value, rows().length, page.scrollTop]).toEqual(["soup", 70, 3100]);
+      expect(focused()).toMatch(/^Soup 68/);
+      // Another tab is another start: the whole list, from its top.
+      await press("This week"); await press("Dishes");
+      expect([(find("Search by name, ingredient or tag") as HTMLInputElement).value, rows()[0]]).toEqual(["", "Paneer and peas"]);
+    } finally { vi.unstubAllGlobals(); }
+  });
+
   it("plans a first week with its shopping list from the dishes that are ticked, and takes it all back", async () => {
     await open();
     expect(h1()).toBe("What is for dinner this week?");

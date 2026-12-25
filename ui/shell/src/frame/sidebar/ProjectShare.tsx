@@ -110,7 +110,9 @@ function Sheet({ p, item }: { p: Project; item: Project["items"][number] }) {
         <div class="pj-give">
           <div class="pj-give-h"><Icon name={kind === "page" ? "globe" : "note"} size={15} /><span class="t">{title}</span></div>
           {url && <p class="pj-give-url">{url}</p>}
-          {note && <pre class="pj-give-text">{note.text}</pre>}
+          {/* biome-ignore lint/a11y/useSemanticElements: words to read, not a set of form fields */}
+          {/* biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling block must take focus so the keyboard can scroll it. */}
+          {note && <pre class="pj-give-text" role="group" tabIndex={0} aria-label="What is shared">{note.text}</pre>}
           {kind === "note" && !note && !problem && <p class="pj-give-url" role="status">Reading your note…</p>}
         </div>
         {!p.team && targets.length > 1 && <Select label="Project" value={target.project} options={targets.map((t) => ({ value: t.project, label: t.name }))} onChange={setTo} />}
@@ -138,7 +140,9 @@ function Read({ s }: { s: TeamShare }) {
   return (
     <Dialog class="pj-read-sheet" width={600} title={s.title} sub={`Shared by ${s.mine ? "you" : s.by} on ${day(s.at)}. A copy to read.`} onClose={close}
       footer={<><span class="grow" />{!s.mine && appById.value.get(NOTES_APP)?.enabled && <Button icon="note" disabled={saved} onClick={() => void keep()}>{saved ? "Saved" : "Save to my Notes"}</Button>}<Button kind="primary" onClick={close}>Done</Button></>}>
-      <pre class="pj-give-text pj-read">{text}</pre>
+      {/* biome-ignore lint/a11y/useSemanticElements: words to read, not a set of form fields */}
+      {/* biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling block must take focus so the keyboard can scroll it. */}
+      <pre class="pj-give-text pj-read" role="group" tabIndex={0} aria-label={s.title}>{text}</pre>
     </Dialog>
   );
 }

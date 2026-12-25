@@ -22,7 +22,7 @@ export function useList(text: string, today: string): ListRead | null {
 
 export function ListOffer({ found, text, today, onLook }: { found: ListRead; text: string; today: string; onLook: (list: ListRead) => void }) {
   return (
-    <div class="pp-here" role="status">
+    <div class="pp-here">
       <span class="pp-here-said">{listSaid(found)}</span>
       {/* Read once more on the press: the line may be a moment behind the text. */}
       {!found.read.problem && <Button size="sm" onClick={() => { const now = readList(text, today); if (now && !now.read.problem) onLook(now); }}>{listLook(found)}</Button>}

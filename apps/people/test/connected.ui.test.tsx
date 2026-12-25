@@ -162,3 +162,14 @@ it("shows the people without waiting for the connections, and nothing about them
   expect(maybe("Connect someone…")).toBeUndefined();
   expect(call).toHaveBeenCalledWith("people.links.v1", expect.anything());
 });
+
+it("says who the search found, before Enter takes the first of them", async () => {
+  await open(["Asha Rao", "Dev Rao", "Mira Berg"]);
+  await start();
+  const said = document.querySelector('.pp-linked-form [role="status"]');
+  expect(said?.textContent).toBe("");
+  await type(SEARCH, "dev");
+  expect(said?.textContent).toBe("1 person here. Enter chooses Dev Rao.");
+  await type(SEARCH, "nobody");
+  expect(said?.textContent).toBe("No one of that name here. You can connect only the name.");
+});

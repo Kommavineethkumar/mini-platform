@@ -285,14 +285,29 @@ function Sheet({ capture, ended, busy, handoff, setHeading }: {
   };
 
   saveRef.current = save;
+  // Cancel goes with its own press. Where the pane stays, the way back is the one thing left to press.
+  const cancelled = useRef(phase);
+  useEffect(() => {
+    if (phase === "cancelled" && cancelled.current !== phase) openRef.current?.querySelector<HTMLElement>("button")?.focus();
+    cancelled.current = phase;
+  }, [phase]);
+
+  const { offer } = handoff;
+  const wentTo = phase === "saved" && saved ? (saved.opens !== undefined ? "This is in your notes already" : saved.result.appended ? `Added to “${saved.result.title}”` : "Saved to Notes") : "";
+  const offered = !offer ? "" : line || inComposition.current
+    ? "A new preview is ready. Switching will discard your unsaved line."
+    : "A new preview is ready. Keep editing this capture or switch to the new preview.";
+  // First on every page of the sheet, so it is there before its words are: a line that comes with them is not read out.
+  const spoken = <span key="spoken" class="sr-only" role="status">{wentTo || (phase === "cancelled" ? "Nothing was saved" : offered || notice)}</span>;
 
   if (phase === "saved" && saved) {
     const r = saved.result;
     const canOpen = saved.opens ?? opensHere(saved.place), before = saved.opens !== undefined;
     return (
       <div class="capture mini-root">
-        <div class="capture-done" role="status" ref={openRef}>
-          <div class="capture-done-head"><Icon name="check" size={16} color="var(--ok)" /><span>{before ? "This is in your notes already" : r.appended ? `Added to “${r.title}”` : "Saved to Notes"}</span></div>
+        {spoken}
+        <div class="capture-done" ref={openRef}>
+          <div class="capture-done-head"><Icon name="check" size={16} color="var(--ok)" /><span>{wentTo}</span></div>
           {before ? capture.title && <div class="muted capture-sm">{capture.title}</div> : !r.appended && <div class="muted capture-sm">{r.title}</div>}
           {!canOpen && <div class="muted capture-sm">Kept in your own notes on this device. Notes shows the team's notes here, so it is not in that list.</div>}
           {error && <Problem text={error} />}
@@ -310,7 +325,8 @@ function Sheet({ capture, ended, busy, handoff, setHeading }: {
   if (phase === "cancelled") {
     return (
       <div class="capture mini-root">
-        <div class="capture-done" role="status">
+        {spoken}
+        <div class="capture-done" ref={openRef}>
           <div class="capture-done-head"><span>Nothing was saved</span></div>
           <div class="muted capture-sm">You can close this pane.</div>
           <div class="capture-actions"><Button onClick={() => { void setEnded(key, null); handoff.typed(line !== ""); setPhase("form"); }}>Back to the capture</Button></div>
@@ -320,9 +336,9 @@ function Sheet({ capture, ended, busy, handoff, setHeading }: {
   }
 
   const saving = phase === "saving";
-  const offer = handoff.offer;
   return (
     <div class="capture mini-root" ref={rootRef}>
+      {spoken}
       <header class="capture-head">
         <h1 ref={capture.title ? undefined : setHeading} tabIndex={capture.title ? undefined : -1}>Save to Notes</h1>
         {from && <div class="muted capture-sm capture-from">{back && capture.fromApp
@@ -330,11 +346,9 @@ function Sheet({ capture, ended, busy, handoff, setHeading }: {
         {capture.title && <h2 ref={setHeading} class="capture-title" dir="auto" tabIndex={-1}>{capture.title}</h2>}
       </header>
 
-      {notice && <div class="capture-notice" role="status">{notice}</div>}
+      {notice && <div class="capture-notice">{notice}</div>}
       {offer && <section key={offer.key} class="capture-group" aria-label="New capture waiting">
-        <p class="capture-notice capture-fine" role="status">{line || inComposition.current
-          ? "A new preview is ready. Switching will discard your unsaved line."
-          : "A new preview is ready. Keep editing this capture or switch to the new preview."}</p>
+        <p class="capture-notice capture-fine">{offered}</p>
         <div class="capture-actions">
           <Button kind="primary" disabled={saving} onClick={e => {
             const button = e.currentTarget;
@@ -467,6 +481,7 @@ export function NotePicker({ store, value, onPick, disabled }: { store: Pick<Cap
   return (
     <div class="capture-picker" ref={box}>
       <Field ariaLabel="Search notes" placeholder="Search notes" icon="search" value={query} onInput={setQuery} disabled={disabled} />
+      <span class="sr-only" role="status">{!query.trim() || !rows || failed ? "" : rows.length ? `${rows.length} ${rows.length === 1 ? "note" : "notes"} found` : "No note matches that."}</span>
       <fieldset class="capture-rows" ref={list} aria-label={query.trim() ? "Matching notes" : "Recent notes"}>
         {rows === null ? <div class="muted capture-sm capture-empty">Loading notes</div>
           : failed ? <><Problem text={failed} /><Button size="sm" icon="refresh" disabled={disabled} onClick={again}>Try again</Button></>
