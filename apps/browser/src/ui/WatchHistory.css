@@ -20,6 +20,9 @@ button.wh-line:hover { background: var(--hover); }
 .wh-meta { color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
 .wh-chev { position: absolute; inset-inline-end: var(--sp-2); inset-block-start: var(--sp-2); color: var(--muted); }
 .wh-line[aria-expanded="true"] .wh-chev { transform: scaleY(-1); }
+/* Beside the line, not on it: a press there opens the change. */
+.wh-step:not([data-base]) > .wh-line { width: calc(100% - var(--sp-8)); }
+.wh-copy { position: absolute; inset-block-start: var(--sp-05); inset-inline-end: 0; color: var(--muted); }
 .wh-more { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-2); padding: var(--sp-1) var(--sp-2) var(--sp-2); }
 .wh-more > .btn { margin-inline-start: calc(-1 * var(--sp-2)); }
 .wh-changes { display: flex; flex-direction: column; gap: var(--sp-15); width: 100%; margin: 0; padding: 0; list-style-type: ""; }

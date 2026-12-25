@@ -295,6 +295,15 @@ describe("what someone new types", () => {
     expect(at("breakfast and dinner at 8")[1]).toBe(480);
   });
 
+  it("reads an hour between the evening and what it is, and leaves a number of things alone", () => {
+    const at = (line: string) => { const t = read(line, LATE); return [t.title, t.start]; };
+    expect(at("tonight 9 movie")).toEqual(["movie", 1260]);
+    expect(at("friday night 8 dinner with Sam")).toEqual(["dinner with Sam", 1200]);
+    expect(at("tomorrow evening 7, call mom")).toEqual(["call mom", 1140]);
+    expect(at("tonight 9 boss call")).toEqual(["boss call", 1260]);
+    for (const line of ["friday night 9 guests", "friday night 6 people for dinner", "friday night 5 course dinner", "friday night 7 little kids", "friday night 5 km run", "friday night 5-a-side"]) expect(at(line), line).toEqual([line.slice(13), 1200]);
+  });
+
   it("ends a repeat with a month", () => {
     expect(read("football every tue 6pm until the end of march", LATE)).toMatchObject({ title: "football", until: "2027-03-31", start: 1080 });
     expect(read("football every tue 6pm till end of feb", LATE)).toMatchObject({ title: "football", until: "2027-02-28" });
