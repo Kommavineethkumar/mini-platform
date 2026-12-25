@@ -1,18 +1,19 @@
 // The actions of Workouts. The one place that writes: the view, the launcher and the Agent all come through here, so they
 // follow the same rules. The rules themselves are in the pure modules beside this file; storage is in store.ts.
+import { type LinkedItem, linkedItems, mineKey, parseLinkedAsk, whoAsksLinked } from "@mini/sdk/linked";
 import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
 import type { LauncherAnswer, WidgetData } from "@mini/types";
 import { type PlanOut, planOut, recentText, savedWords, startScreen, weekWidget, workoutOut, type WorkoutOut, cursorOf, thisWeek } from "./answers";
 import { bringBack, copyFile, type CopyOut, deleteCopy, listCopies } from "./copies";
 import { toCsv } from "./csv";
-import { dayOf, isDay, monthOf, onDay } from "./days";
+import { dayOf, dayTitle, isDay, monthOf, onDay } from "./days";
 import { type FileInput, type ImportedOut, type LastImport, lastImport, preview, type PreviewOut, run, takeBack as takeBackImport } from "./importActions";
 import { byName, COMMON, type Exercise, findExact, meantBy, NAME_MAX, nameKey, oneLine, STARTERS } from "./exercises";
 import { type Best, bests, type Entry } from "./history";
 import { LINE_MAX, readLine } from "./line";
 import { checkSet, counted, isBlank, isKind, isWhole, KIND_WORDS, type Kind, misfit, type SetVals, type Units } from "./sets";
 import { change, changeCurrent, type Draft, eachMonth, type Kept, lastDays, lastTimes, listMonths, lookFor, monthsWith, read, refuse, isWeekStart, REST_MAX, type Setup } from "./store";
-import { doneItems, firstSets, ITEMS_MAX, type Item, type Last, newestFirst, NOTE_MAX, type OpenItem, type Plan, type PlanItem, PLANS_MAX, SETS_MAX, type Target, titleOf, TITLE_MAX, type UnderWay, type Workout } from "./workout";
+import { doneItems, firstSets, ITEMS_MAX, type Item, type Last, nameIn, newestFirst, NOTE_MAX, type OpenItem, type Plan, type PlanItem, PLANS_MAX, SETS_MAX, type Target, titleOf, TITLE_MAX, type UnderWay, type Workout } from "./workout";
 
 /** One of this app's own actions that takes a change back, for the launcher's Undo (docs/CONTRACT.md, "Undo from the bar"). */
 export interface Undo { action: string; input: Record<string, unknown>; title: string }
@@ -51,6 +52,7 @@ export type Actions = {
   "workouts.setup.get.v1": { input: Record<string, never>; output: SetupOut };
   "workouts.setup.set.v1": { input: { weightUnit?: Units["weight"]; distanceUnit?: Units["distance"]; restSeconds?: number; guess?: boolean; weekStart?: number }; output: SetupOut };
   "workouts.export.v1": { input: Record<string, never>; output: { name: string; csv: string; rows: number; workouts: number } };
+  "workouts.linked.items.v1": { input: { keys?: string[]; query?: string; limit?: number }; output: { items: LinkedItem[] } };
   "workouts.copy.list.v1": { input: Record<string, never>; output: { copies: CopyOut[] } };
   "workouts.copy.restore.v1": { input: { id: string }; output: { added: number; message: string } };
   "workouts.copy.file.v1": { input: { id: string }; output: { name: string; text: string } };
@@ -516,6 +518,17 @@ export default defineWorker<Actions>({
     return { name: "workouts.csv", ...toCsv(all), workouts: all.length };
   },
 
+  // What was done says something of a person's health: only what it is called and its day.
+  async "workouts.linked.items.v1"(input, ctx) {
+    whoAsksLinked(ctx.actor, ctx.task);
+    const ask = parseLinkedAsk(input), most = "keys" in ask ? ask.keys.length : ask.limit, now = today(), { plans, exercises } = await read(ctx);
+    const found = linkedItems(input, plans.map((p) => ({ key: mineKey(p.id), title: p.name, kind: "Workout plan" }))).items;
+    if (found.length < most) await eachMonth(ctx, await listMonths(ctx), (_m, workouts) => {
+      found.push(...linkedItems(input, workouts.map((w): LinkedItem => ({ key: mineKey(w.id), title: titleOf(w.name, w.items.map((i) => nameIn(exercises, i.ex))), kind: "Workout", detail: dayTitle(w.date, now) }))).items);
+      return found.length >= most;
+    });
+    return { items: found.slice(0, most) };
+  },
   async "workouts.copy.list.v1"(_input, ctx) { return { copies: await listCopies(ctx) }; },
   async "workouts.copy.restore.v1"(input, ctx) { return bringBack(ctx, input?.id); },
   async "workouts.copy.file.v1"(input, ctx) { return copyFile(ctx, input?.id); },

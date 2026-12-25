@@ -487,3 +487,44 @@ describe("cards read from a note", () => {
     expect((await read("a - b", "spanish")).deck).toBe("spanish (mine)");
   });
 });
+
+describe("flashcards.linked.items.v1", () => {
+  const PERSON = { kind: "app", appId: "dev.mini.platform" } as const, AT = { account: "acc", org: "org", workspace: "w1" }, ROOM = "collab/v1/t/w:acc/org/w1/decks";
+  const ask = (input: Actions["flashcards.linked.items.v1"]["input"], actor: object = PERSON, context: object = host.ctx.context) => worker["flashcards.linked.items.v1"](input, { ...host.ctx, actor, task: undefined, context } as never);
+  const put = (id: string, value: unknown, more: object = {}) => { host.kv.set(`${ROOM}/meta`, { seq: 1 }); host.kv.set(`${ROOM}/e/${id}`, { value, seq: 1, by: "asha", at: 1, ...more }); };
+  const FOOD = { name: "Spanish: food", from: "asha", who: "Asha", cards: 12 }, ROW = { key: "asha0001", title: "Spanish: food", kind: "Deck", detail: "12 cards, shared with the team" };
+
+  it("names decks by their key or by words, and never what is on a card", async () => {
+    const { deck: { id } } = await add("Spanish", 2);
+    await add("Anatomy", 1);
+    const row = { key: `mine:${id}`, title: "Spanish", kind: "Deck", detail: "2 cards" };
+    expect(await ask({ keys: [`mine:${id}`, id, "mine:gone"] })).toEqual({ items: [row] });
+    expect(await ask({ query: "spanish" }, { kind: "agent" })).toEqual({ items: [row] });
+    expect(await ask({ query: "front" })).toEqual({ items: [] });
+    await run("flashcards.deck.delete.v1", { deck: id });
+    expect(await ask({ keys: [`mine:${id}`] })).toEqual({ items: [] });
+  });
+  it("names a deck that the team shares where it is asked, until the person's access is taken away", async () => {
+    put("d:asha0001", FOOD); put("d:asha0002", { ...FOOD, name: "Spanish, old" }, { tomb: true }); put("r:asha0001", { name: "Spanish: food", from: "asha", who: "Asha", at: 1 });
+    expect(await ask({ keys: ["asha0001", "asha0002", "mine:asha0001", "r:asha0001"] }, PERSON, AT)).toEqual({ items: [ROW] });
+    expect(await ask({ query: "spanish" }, PERSON, AT)).toEqual({ items: [ROW] });
+    for (const elsewhere of [{ workspace: "w1" }, { ...AT, workspace: "w2" }, { ...AT, project: "p1" }]) expect(await ask({ keys: ["asha0001"] }, PERSON, elsewhere)).toEqual({ items: [] });
+    host.kv.set(`${ROOM}/access-removed`, true);
+    expect(await ask({ keys: ["asha0001"] }, PERSON, AT)).toEqual({ items: [] });
+  });
+  it("tells an assistant of none that a team shares, by words or by its key", async () => {
+    const { deck: { id } } = await add("Spanish", 1);
+    put("d:asha0001", FOOD);
+    for (const [actor, more] of [[{ kind: "agent" }, {}], [{ kind: "external", agentId: "a", name: "x" }, {}], [{ kind: "agent" }, { unattended: true }], [PERSON, { unattended: true }]] as const) {
+      expect((await ask({ query: "spanish", ...more }, actor, AT)).items.map((i) => i.key)).toEqual([`mine:${id}`]);
+      expect(await ask({ keys: ["asha0001"], ...more }, actor, AT)).toEqual({ items: [] });
+    }
+  });
+  it("finds one that the person has too once, as theirs", async () => {
+    put("d:asha0001", FOOD);
+    const { deck } = await run("flashcards.team.link.v1", { name: "Spanish: food", place: "w:acc/org/w1", where: "Studio", id: "asha0001" });
+    expect((await ask({ query: "food" }, PERSON, AT)).items.map((i) => i.key)).toEqual([`mine:${deck.id}`]);
+    expect(await ask({ keys: ["asha0001"] }, PERSON, AT)).toEqual({ items: [ROW] });
+  });
+  it("refuses another app", async () => { await expect(ask({ query: "a" }, { kind: "app", appId: "dev.acme.spy" })).rejects.toMatchObject({ code: "forbidden" }); });
+});

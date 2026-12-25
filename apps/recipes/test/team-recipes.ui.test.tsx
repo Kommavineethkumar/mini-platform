@@ -370,18 +370,19 @@ it("while a recipe runs for a list, nothing on sharing leads away from it", asyn
 
 /** What Mini hears, in order, and a way to say what it answers and to open a teammate's link. */
 const shell = () => {
-  const said: (string | null)[] = [], openers = new Set<(key: string) => unknown>(), hears = new Set<(i: unknown) => void>();
+  const said: (string | null)[] = [], linkable: (string | null)[] = [], openers = new Set<(key: string) => unknown>(), hears = new Set<(i: unknown) => void>();
   let info = { available: false, comments: 0, unread: 0, resolved: false };
   const discuss = vi.fn(), did: string[] = [];
   define("shared", {
     show: (i: { key: string; title: string } | null) => { const now = i && `${i.key} ${i.title}`; if (said.at(-1) !== now) said.push(now); },
+    linkable: (i: { key: string; title: string } | null) => { linkable.push(i && `${i.key} ${i.title}`); },
     onOpen: (fn: (key: string) => unknown) => { openers.add(fn); return () => openers.delete(fn); },
     info: () => info, onInfo: (cb: (i: unknown) => void) => { hears.add(cb); cb(info); return () => hears.delete(cb); }, discuss,
     did: (words: string, i: { key: string; title: string }) => { did.push(`${words}: ${i.key} ${i.title}`); },
     gone: (key: string) => { did.push(`gone: ${key}`); },
   });
   return {
-    said, discuss, did,
+    said, linkable, discuss, did,
     answer: async (comments: number) => { info = { ...info, available: true, comments }; await act(() => { for (const h of hears) h(info); }); },
     link: async (key: string) => { await act(() => { for (const o of openers) o(key); }); await settle(); },
   };
@@ -474,6 +475,39 @@ it("a teammate’s link leaves unsaved work where it is, and says where to go fr
   await open(ownScope());
   await m.link(SAMS);
   expect(toasts.at(-1)?.[0]).toBe("! That recipe is shared with a team. Switch to that workspace, then open it again.");
+});
+
+// ---------------------------------------------------------------- "Linked items"
+
+it("a recipe or routine of the person's own can be linked, and opens from its link, in a personal workspace too", async () => {
+  const m = shell();
+  data.recipes = [make()];
+  data.routines = [{ id: "rt_1", recipeId: "digest", label: "Monday digest", inputs: {}, schedule: { kind: "daily", at: "09:00" }, notify: "never", allow: [], enabled: true, createdAt: 1, updatedAt: 1, history: [], nextRuns: [], describe: "" }];
+  await open(ownScope());
+  expect(m.linkable).toEqual([null]);
+  await m.link("mine:digest");
+  expect(words(sheet())).toContain("Digest");
+  expect(m.linkable.at(-1)).toBe("mine:digest Digest");
+  await m.link("mine:rt_1");
+  expect(sheet()).toBeNull();
+  expect(button("Hide history of Monday digest", root)).toBeTruthy();
+  expect(m.linkable.at(-1)).toBe("mine:rt_1 Monday digest");
+  expect(m.said.filter(Boolean)).toEqual([]);
+  await m.link("mine:gone");
+  expect(toasts.at(-1)?.[0]).toBe("! That recipe or routine is not there any more.");
+});
+
+it("a shared recipe is linked by the team's key, and the person's own by its own", async () => {
+  const m = shell();
+  await samShares();
+  data.recipes = [make({ title: "My digest" })];
+  await open(teamScope("usr_lee", "Lee", "viewer"));
+  await m.link(SAMS);
+  expect(m.linkable.at(-1)).toBe(`${SAMS} Digest`);
+  await m.link("mine:digest");
+  expect(m.linkable.at(-1)).toBe("mine:digest My digest");
+  await m.link(`mine:${SAMS}`);
+  expect(toasts.at(-1)?.[0]).toBe("! That recipe or routine is not there any more.");
 });
 
 // ---------------------------------------------------------------- suggesting changes

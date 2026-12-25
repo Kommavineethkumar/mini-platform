@@ -90,6 +90,7 @@ import { LineRoom } from "./LineRoom";
 import { KindMenu } from "./KindMenu";
 import { CameFrom } from "./CameFrom";
 import { FactsButton } from "../facts/FactsButton";
+import type { Place } from "../facts/footnotes";
 import { layOutRow, OnBoardsChip, useOnBoards } from "./OnBoards";
 import { RunBlock } from "../runs/RunBlock";
 import { useRecipeThis } from "../runs/recipeThis";
@@ -198,8 +199,16 @@ function useSaveWords(note: string, save: SaveState, err: string): string {
   return words;
 }
 
-/** The app a footnote names, opened as it stands. */
-const openApp = (app: string) => { try { mini.ui.openView({ app, view: "main" }); } catch { void mini.ui.toastError("That app could not be opened. Try again."); } };
+/** The app a fact is from, or the very thing in it. One that is in another workspace says so and opens nothing. */
+const openApp = ({ app, item }: Place) => {
+  if (item) {
+    const here = mini.context, bare = (id: string | undefined) => (id ?? "").slice((id ?? "").lastIndexOf("/") + 1);
+    if (item.workspace && bare(here?.workspace) !== item.workspace) { void mini.ui.toastError("That item is in another workspace. Switch to it, then open the link again."); return; }
+    const { project: _, ...place } = here ?? { workspace: "" };
+    if (mini.shared?.openItem({ app, key: item.key, ...(item.workspace ? { context: { ...place, ...(item.project ? { project: item.project } : {}) } } : {}) })) return;
+  }
+  try { mini.ui.openView({ app, view: "main" }); } catch { void mini.ui.toastError("That app could not be opened. Try again."); }
+};
 
 export function NoteEditor({
   refs,

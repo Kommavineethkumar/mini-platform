@@ -168,6 +168,10 @@ describe("linked to something in another app", () => {
     expect(h.linkable).toHaveBeenLastCalledWith(null);
     await link("dish:a1");
     expect(text()).toContain("Wash the lentils.");
+    const [shown] = h.show.mock.lastCall ?? [];
+    expect(shown).toMatchObject({ key: "dish:a1" });
+    expect(h.linkable).toHaveBeenLastCalledWith(shown);
+    await press("The shared dishes");
     expect(h.linkable).toHaveBeenLastCalledWith(null);
   });
   it("says so when it is gone, and never takes one of the team's for it", async () => {

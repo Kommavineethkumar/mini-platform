@@ -431,3 +431,21 @@ describe("the launcher", () => {
     expect((await get(id)).lastText).toBe("last talked yesterday");
   });
 });
+
+describe("keepintouch.linked.items.v1", () => {
+  const PERSON = { kind: "app", appId: "dev.mini.platform" };
+  const ask = (input: Actions["keepintouch.linked.items.v1"]["input"], actor: object = PERSON) => worker["keepintouch.linked.items.v1"](input, { ...host.ctx, actor, task: undefined } as never);
+  it("names people by their key or by name, with when they last talked and nothing else about them", async () => {
+    const { id } = await add("Priya Raman", { phone: "555 0100", email: "priya@example.com", address: "1 Hill Road", note: "Allergic to nuts", how: "From work", circles: ["Work"] });
+    await add("Tomas");
+    expect(await ask({ keys: [`mine:${id}`] })).toEqual({ items: [{ key: `mine:${id}`, title: "Priya Raman", kind: "Person" }] });
+    await run("keepintouch.talked.v1", { id, note: "Got the flat" });
+    const row = { key: `mine:${id}`, title: "Priya Raman", kind: "Person", detail: "Last talked today" };
+    expect(await ask({ keys: [`mine:${id}`, id, "mine:gone"] })).toEqual({ items: [row] });
+    expect(await ask({ query: "priya" }, { kind: "agent" })).toEqual({ items: [row] });
+    for (const query of ["555", "example.com", "hill", "nuts", "flat", "work"]) expect(await ask({ query }), query).toEqual({ items: [] });
+    await run("keepintouch.person.delete.v1", { id });
+    expect(await ask({ keys: [`mine:${id}`] })).toEqual({ items: [] });
+  });
+  it("refuses another app", async () => { await expect(ask({ query: "priya" }, { kind: "app", appId: "dev.acme.spy" })).rejects.toMatchObject({ code: "forbidden" }); });
+});
