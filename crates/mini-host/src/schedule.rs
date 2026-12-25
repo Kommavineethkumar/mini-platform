@@ -1212,7 +1212,8 @@ impl Scheduler {
             let mut seen = now_ms();
             me.realign_all(seen);
             let changes = changes_for(&me.state);
-            let first = me.tick_for_loop(&changes, seen);
+            let freed = Mutex::new(crate::give_back::GiveBack::default());
+            let first = me.tick_for_loop(&changes, seen, &freed);
             let events = me.state.events.subscribe();
             // Wake just after each minute boundary (never more than once a minute), and when a pause ends (Resume): what
             // durable schedules kept for it runs then, not at the next minute. With nothing scheduled, sleep until a `set`.
@@ -1224,7 +1225,7 @@ impl Scheduler {
                     me.realign_all(now);
                 }
                 seen = now;
-                me.tick_for_loop(&changes, now)
+                me.tick_for_loop(&changes, now, &freed)
             })
             .await;
         });
@@ -1264,10 +1265,13 @@ impl Scheduler {
 
     /// The minute loop's tick: `Some(n)` when nothing is scheduled any more, `n` being the [`Changes`] count seen before
     /// looking (the loop parks only if it has not moved since). An error never parks: the next minute tries again.
-    fn tick_for_loop(&self, changes: &Changes, now: i64) -> Option<u64> {
+    fn tick_for_loop(&self, changes: &Changes, now: i64, freed: &Mutex<crate::give_back::GiveBack>) -> Option<u64> {
         let seen = changes.n.load(Ordering::SeqCst);
         match self.tick_inner(now) {
-            Ok((_, idle)) => idle.then_some(seen),
+            Ok((runs, idle)) => {
+                crate::give_back::after_a_minute(freed, !runs.is_empty());
+                idle.then_some(seen)
+            }
             Err(e) => {
                 tracing::warn!(error = %e, "scheduler tick failed");
                 None

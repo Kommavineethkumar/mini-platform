@@ -1,5 +1,5 @@
 // Plans: a name and its exercises, in order. Sets and reps may stay open; then the last time counts.
-import { BusyButton, Button, Chip, EmptyPanel, ErrorNote, Field, Icon, IconButton, ListRow, useKeepFocus, useListMotion } from "@mini/kit";
+import { BusyButton, Button, Chip, EmptyPanel, ErrorNote, Field, Icon, IconButton, ListRow, useKeepFocus, useListMotion, useUnsaved } from "@mini/kit";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { PlanOut } from "./answers";
 import { call, type Desk, messageOf } from "./api";
@@ -73,6 +73,7 @@ export function PlanForm({ desk, plan, onSaved, onBack }: { desk: Desk; plan: Pl
   useListMotion(box, form.rows.map((r) => String(r.key)));
   const leave = (): void => { if (form !== first) setLeaving(true); else onBack(); };
   useEscape(leave);
+  useUnsaved(form !== first);
   useLinkable(plan.id, plan.name);
   useEffect(() => { desk.typing(form !== first); return () => desk.typing(false); }, [form !== first]);
   useEffect(() => { if (!plan.id) box.current?.querySelector("input")?.focus(); }, []);

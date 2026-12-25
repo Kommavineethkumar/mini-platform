@@ -51,7 +51,8 @@ export function useMeetingNotes(use: MeetingNotesUse | null): {
     return () => { live.current = false; watching.delete(ask); off(); };
   }, [key, series, start]);
 
-  const open = (noteId: string) => { if (here()) mini.ui.openView({ app: NOTES_APP, view: "main", params: { noteId } }); };
+  /** `write`: they came to take notes, so the keyboard goes to where those are written. */
+  const open = (noteId: string, write = false) => { if (here()) mini.ui.openView({ app: NOTES_APP, view: "main", params: { noteId, ...(write ? { write } : {}) } }); };
   const press = async () => {
     const f = use?.facts();
     if (working.current || !found || !here()) return;
@@ -63,7 +64,7 @@ export function useMeetingNotes(use: MeetingNotesUse | null): {
       if (!live.current || !here()) return;
       asks.current++;
       setFound({ note: { noteId: made.noteId, openTodos: made.moved }, ...(last ? { last: { ...last, openTodos: Math.max(0, last.openTodos - made.moved) } } : {}), ...(found.bring ? { bring: found.bring } : {}) });
-      open(made.noteId);
+      open(made.noteId, true);
     } catch (e) { if (live.current && here()) setFailure(refusedSaid(e)); }
     finally { working.current = false; if (live.current) setBusy(false); }
   };

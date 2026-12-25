@@ -788,6 +788,8 @@ impl Tracker {
     /// `damage::EVENT`: the copy that was kept, and where a backup is brought back.
     pub fn data_damaged(&self, ev: &Event) -> Option<Candidate> {
         let message = ev.payload.get("message").and_then(Value::as_str)?;
+        // The vault's own page says what to do about the vault.
+        let place = if ev.payload["section"] == "vault" { json!({ "section": "vault" }) } else { json!({ "section": "privacy", "row": "backup-restore" }) };
         Some(Candidate {
             source: Source::Damage,
             app_id: None,
@@ -796,7 +798,7 @@ impl Tracker {
             key: format!("damage:{}", ev.at),
             detail: Some(message.into()),
             absolute_count: None,
-            route: Route::App { app_id: "core".into(), view_id: Some("settings".into()), params: Some(json!({ "section": "privacy", "row": "backup-restore" })) },
+            route: Route::App { app_id: "core".into(), view_id: Some("settings".into()), params: Some(place) },
         })
     }
 

@@ -18,7 +18,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .wr-count { color: var(--muted); font-size: var(--fs-meta); font-weight: var(--fw-regular); }
 .mini-seg .wr-count { margin-inline-start: var(--sp-15); }
 .wr-filters { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
-.wr-filters > :has(> div > input) { flex: 1 1 110px; }
+.wr-filters > .mini-search { flex: 1 1 110px; }
 .wr-filters > :has(> select) { flex: 1 1 96px; min-width: 0; }
 @media (min-width: 560px) { .watchread:not([data-beside]) .wr-filters > :has(> select) { flex: none; } .watchread:not([data-beside]) .wr-filters select { max-width: 170px; } }
 .wr-filters > .mini-chips { flex-basis: 100%; }

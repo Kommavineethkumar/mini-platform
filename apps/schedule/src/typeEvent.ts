@@ -7,6 +7,7 @@
 // zero or 13 and up is a 24-hour time), and the line says in full what it would open.
 import { DAY_OPENS, LAST_START, minuteOfInput, nextHalfHour, timeInput, type Draft } from "./form";
 import { DAY_MINUTES, LIMITS, MINUTE, REPEAT_LABEL, REPEAT_UNIT, addDays, atMinute, clock, dayFromKey, dayKey, isWeekend, minuteOfDay, rangeLabel, startOfDay, startOfWeek, type Repeat, type WeekStart } from "./model";
+import { LEAD_MIN } from "./reminders";
 
 export interface Typed {
   title: string;
@@ -61,6 +62,12 @@ const ON = "(?:\\b(?:on|starting|beginning|from)\\s+)*";
 /** Not the start of a possessive or a longer word: "Friday's plan" is a title. */
 const WORD_END = "(?![\\w'’])";
 const HOUR = "h|hrs?|hours?", MIN = "mins?|minutes?";
+/** "Remind me 10 minutes before": no part of the title, and its minutes are not how long the event is. "Remind me to call Sam" stays. */
+const REMIND = `(?:[,;]\\s*)?(?:\\b(?:and|with)\\s+)?\\b(?:remind\\s+me|(?:a\\s+)?reminder)\\s+(?:about\\s+(?:it|this)\\s+)?(?:(?:\\d{1,3}|an?|half\\s+an)\\s*(?:${HOUR}|${MIN}|days?)\\s+)?(?:before(?:hand)?|earlier|ahead|in\\s+advance)\\s*(?=$|[,.;])`;
+/** Said wherever a line is read, so that a wish to be reminded is never dropped in silence. */
+const REMIND_NOTE = `Mini reminds you ${LEAD_MIN} minutes before an event, when “Remind me” is on in More.`;
+/** What to add about a wish to be reminded that a line had, or "". */
+export const remindNote = (line: string): string => (new RegExp(REMIND, "i").test(line) ? REMIND_NOTE : "");
 const UNITS = `(?!\\s*-?\\s*(?:${HOUR}|${MIN}|m|days?|weeks?|months?|people|guests?|pages?|items?)\\b)`;
 const TIME = "(?:(\\d{1,2})(?:([:.])(\\d{2}))?(?:\\s*([ap])\\.?m\\b\\.?)?|(noon|midday|midnight)\\b)(?![\\d:%]|[.,]\\d)";
 const BEFORE = "(?<![\\w:.,/$€£#+-])";
@@ -301,6 +308,8 @@ export function readLine(line: string, { now, weekStart, names, dayFirst }: Read
     return false;
   };
   const keep = (words: string): string => { kept.push(words); return String.fromCharCode(KEEP + kept.length - 1); };
+
+  if (cut(REMIND, () => CUT)) notes.push(REMIND_NOTE);
 
   // Several weekdays, or a stretch of them: the form has one day.
   const days = `(?:${WEEKDAY})s?`;
@@ -563,10 +572,12 @@ function lengthSaid(minutes: number): string {
 export const NOTHING_FOUND = "No day, time, length, person or repeat was recognised, so every word goes in the title. Only English words are read.";
 
 /** When the form would open, in full, so that a guess is never hidden: "Opens as Thu, Feb 8, 9:30 – 9:45 AM." */
-export function opensAs(d: Draft, now: number, hour12: boolean): string {
+export function opensAs(d: Draft, now: number, hour12: boolean): string { const when = whenOf(d, now, hour12); return when && `Opens as ${when}.`; }
+/** When a draft is, in words: "Thu, Feb 8, 9:30 – 9:45 AM". */
+export function whenOf(d: Draft, now: number, hour12: boolean): string {
   const day = dayFromKey(d.date), from = minuteOfInput(d.start), to = minuteOfInput(d.end), last = d.lastDay ? dayFromKey(d.lastDay) : null;
-  if (day !== null && last !== null) return `Opens as ${daySaid(day, now)}${last > day ? ` to ${daySaid(last, now)}` : ""}, all day.`;
+  if (day !== null && last !== null) return `${daySaid(day, now)}${last > day ? ` to ${daySaid(last, now)}` : ""}, all day`;
   if (day === null || from === null || to === null) return "";
   const start = atMinute(day, from), end = atMinute(to > from ? day : addDays(day, 1), to);
-  return `Opens as ${daySaid(day, now)}, ${rangeLabel(start, end, hour12)}${to > from ? "" : " the next day"}.`;
+  return `${daySaid(day, now)}, ${rangeLabel(start, end, hour12)}${to > from ? "" : " the next day"}`;
 }

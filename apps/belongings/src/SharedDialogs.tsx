@@ -1,5 +1,5 @@
 // The forms of a shared thing: what the team sees of it, the day it is back, and asking for it.
-import { BusyButton, Button, Checkbox, DateField, Dialog, ErrorNote, Field, IconButton, LinkButton, Radio, Select, TextArea } from "@mini/kit";
+import { BusyButton, Button, Checkbox, DateField, Dialog, ErrorNote, Field, SearchField, IconButton, LinkButton, Radio, Select, TextArea } from "@mini/kit";
 import type { ComponentChildren } from "preact";
 import { useState } from "preact/hooks";
 import { explain } from "./api";
@@ -170,7 +170,7 @@ export function GoesDialog({ row, rows, onSave, onClose }: { row: Row; rows: rea
     <Form title="What goes with it?" sub={`${row.item.name}. Whoever takes one of them can take, book and bring back all of them in one press.`} yes="Save" typed={[[...picks].sort()]} onSave={() => onSave([...picks])} onClose={onClose}
       check={() => (!picks.length && !row.goes ? "Pick at least one thing." : "")}>
       {() => <>
-        {all.length > 8 && <Field ariaLabel="Search what the team shares" type="search" icon="search" placeholder="Search" value={query} onInput={setQuery} />}
+        {all.length > 8 && <SearchField label="Search what the team shares" placeholder="Search" value={query} onInput={setQuery} />}
         <fieldset class="bl-field"><legend class="lbl">Things</legend>
           <div class="bl-picks">{shown.map((r) => <Checkbox key={r.key} checked={picks.includes(r.key)} disabled={full && !picks.includes(r.key)} onChange={(on) => setPicks(on ? [...picks, r.key] : picks.filter((k) => k !== r.key))} label={r.item.name} />)}</div>
           {shown.length === 0 && <p class="hint">{all.length ? "Nothing fits." : "Everything else goes with something already."}</p>}</fieldset>

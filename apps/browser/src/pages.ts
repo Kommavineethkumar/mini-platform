@@ -814,7 +814,9 @@ async function writeOwnersIf(expected: unknown, next: Owners): Promise<boolean> 
 }
 
 /** The person (or an agent action) wants this tab's page in this view: take it from the view that has it. */
-const ownerSummary = (id: string) => ({ transferring: undefined, epoch: recordGen.get(id), wvId: pages.value[id]?.wvId, engine: pages.value[id]?.engine, adapter: pages.value[id]?.adapter, loading: pages.value[id]?.loading ?? false, audible: audible.value.has(id), sharing: sharing.value.has(id), mute: muteStatus.value[id], asking: askingLines.value[id] });
+/** Why a page did not open, for the record. The engine's words name the site, so a private tab's are left out. */
+const failedNote = (id: string) => pages.value[id]?.failed && (tabs.value.tabs.find((t) => t.id === id)?.private ? "The page could not load." : pages.value[id]?.failed);
+const ownerSummary = (id: string) => ({ transferring: undefined, epoch: recordGen.get(id), wvId: pages.value[id]?.wvId, engine: pages.value[id]?.engine, adapter: pages.value[id]?.adapter, loading: pages.value[id]?.loading ?? false, failed: failedNote(id), audible: audible.value.has(id), sharing: sharing.value.has(id), mute: muteStatus.value[id], asking: askingLines.value[id] });
 async function publishOwner(tabId: string) {
   if (pendingCommits.has(tabId)) return;
   // Exchanged against what was read, like the heartbeat: a newer owner published meanwhile is never overwritten.
@@ -1147,7 +1149,7 @@ async function giveBack(tabId: string, prev: Owners[string] | undefined, epoch: 
 async function bindLivePage(t: Tab, id: string, owner: Owners[string] | undefined, adopted: Awaited<ReturnType<typeof wv.adopt>> | undefined, adapter: "native" | "offscreen" | undefined) {
   const tabId = t.id;
   wvToTab.set(id, tabId);
-  setPage(tabId, { wvId: id, engine: adopted?.engine ?? owner?.engine, adapter, loading: adopted?.loading ?? owner?.loading ?? false, elsewhere: false, failed: undefined });
+  setPage(tabId, { wvId: id, engine: adopted?.engine ?? owner?.engine, adapter, loading: adopted?.loading ?? owner?.loading ?? false, elsewhere: false, failed: owner?.failed });
   if (adapter === "offscreen") { openSurface(id, tabId); startFrames(); } else if (!externalBrowser() && mode.value !== "iframe") mode.value = "native";
   const muted = t.muted ?? adopted?.muted ?? false;
   await setTabMuted(tabId, muted);
@@ -2196,7 +2198,7 @@ export function startPageEffects() {
           if (!p.wvId) continue;
           liveIds.add(id);
           const m = mutes[id];
-          const sig = `${p.wvId}\0${p.engine ?? ""}\0${p.adapter ?? ""}\0${p.loading ? 1 : 0}\0${aud.has(id) ? 1 : 0}\0${shares.has(id) ? 1 : 0}\0${m ? `${m.state}:${m.muted ? 1 : 0}` : ""}\0${asks[id] ?? ""}`;
+          const sig = `${p.wvId}\0${p.engine ?? ""}\0${p.adapter ?? ""}\0${p.loading ? 1 : 0}\0${p.failed ? 1 : 0}\0${aud.has(id) ? 1 : 0}\0${shares.has(id) ? 1 : 0}\0${m ? `${m.state}:${m.muted ? 1 : 0}` : ""}\0${asks[id] ?? ""}`;
           if (lastPublished.get(id) !== sig) {
             lastPublished.set(id, sig);
             dirty.push(id);

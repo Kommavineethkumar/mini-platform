@@ -1,7 +1,7 @@
 // Tab state reducer. Pure; the UI persists the result to storage.kv (state.ts pushTabs) and reads it back through restoreTabs.
 // Optimized for 500–2,000+ tabs on 1 GB RAM devices: O(1) WeakMap id-index sharing across in-place updates,
 // O(1) settled/no-given fast-path tracking, zero-alloc single-pass neighbour() selection, and no-op bailouts.
-import { addPlace, dropStaleGiven, forgetPlace, forgetSpot, givePlace, isGivenPlace, isGonePlace, isMorePlaces, isSpot, keepSpot, markMoved, markPlaceMoved, matchesPrimarySpot, rehome, restorePlace, settleHome, settleHomes, takeBackPlace, type PrimarySpotReview, type Spot } from "./place";
+import { addPlace, dropStaleGiven, forgetPlace, forgetSpot, givePlace, isGivenPlace, isSpot, keepSpot, markMoved, markPlaceMoved, matchesPrimarySpot, rehome, restorePlace, settleHome, settleHomes, takeBackPlace, type PrimarySpotReview, type Spot } from "./place";
 import { momentOf, readRepeat, type SnoozeRepeat } from "@mini/types/snoozeRepeat";
 import { awake, returnsAt, sameSnoozeState, snoozeStateFor, snoozeStateOf, type SnoozeState } from "./snooze";
 import { isSnoozeBack, isSnoozeChange, type SnoozeBack } from "./snoozeChange";
@@ -13,7 +13,10 @@ import { readGroupFrom } from "./groupFrom";
 import { isWebUrl } from "./url";
 import { isFoundBy } from "./kinFound";
 import { isOpenedBy } from "./kinOpened";
+import { isTabHome, MAX_TAB_NAME, tabName } from "./tabName";
 import { missingTabs } from "./teamGroups";
+
+export { isTabHome, MAX_TAB_NAME, tabName };
 
 /** The item at a position the caller already knows is inside the list. A missing item is a broken assumption, so it throws instead of passing undefined along. */
 function nth<T>(list: readonly T[], i: number): T {
@@ -267,33 +270,6 @@ const numOrNull = (v: unknown): v is number | null => v === null || num(v);
 const bool = (v: unknown): v is boolean => typeof v === "boolean";
 const isRun = (v: unknown): v is NonNullable<Tab["run"]> => isObj(v) && str(v.id) && (v.name === undefined || str(v.name)) && (v.foundBy === undefined || isFoundBy(v.foundBy));
 const isControl = (v: unknown): v is "agent" | "person" => v === "agent" || v === "person";
-export const isTabHome = (v: unknown): v is NonNullable<Tab["home"]> =>
-  isObj(v) && str(v.url) && !!v.url && str(v.title) && (v.spot === undefined || isSpot(v.spot)) && (v.moved === undefined || v.moved === true)
-  && (v.more === undefined || isMorePlaces(v.more)) && (v.gone === undefined || isGonePlace(v.gone));
-
-/** The longest name a person can give a tab, in characters. */
-export const MAX_TAB_NAME = 60;
-
-/** Invisible format characters (zero-width space, bidi marks and overrides, soft hyphen, BOM...) are dropped; joiners and emoji tags stay because emoji need them. */
-const HIDDEN_FORMAT = /(?!\u200c|\u200d|[\u{e0000}-\u{e007f}])\p{Cf}/gu;
-/** Control characters, white space and the blank "filler" letters (Hangul fillers, Braille blank) all read as a space. */
-const SPACE_LIKE = /[\p{Cc}\s\u115f\u1160\u3164\uffa0\u2800]+/gu;
-/** Anything that can be seen: not a joiner or an emoji tag on its own. */
-const VISIBLE = /(?!\u200c|\u200d|[\u{e0000}-\u{e007f}])[\s\S]/u;
-
-/**
- * A name as it is kept: invisible format characters are removed, control characters, blank filler letters and runs of white
- * space become one space, the ends are trimmed, and it is cut to MAX_TAB_NAME whole characters (never half of an emoji).
- * Anything that is not text, or has nothing visible in it, gives "", which means no name.
- */
-export function tabName(v: unknown): string {
-  if (!str(v)) return "";
-  const clean = v.replace(HIDDEN_FORMAT, "").replace(SPACE_LIKE, " ").trim();
-  if (!VISIBLE.test(clean)) return "";
-  const chars = Array.from(clean);
-  return chars.length > MAX_TAB_NAME ? chars.slice(0, MAX_TAB_NAME).join("").trim() : clean;
-}
-
 /** Optional tab fields, each kept only when it has its declared type: a wrong one could break the tab strip or the page. */
 const OPTIONAL: { [K in keyof Tab]?: (v: unknown) => boolean } = {
   name: (v) => str(v) && v !== "" && tabName(v) === v,

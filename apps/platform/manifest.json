@@ -1890,7 +1890,7 @@
           },
           "startPageLocked": {
             "type": "boolean",
-            "description": "true when their organization decides the start page."
+            "description": "true when their organisation decides the start page."
           }
         },
         "required": [
@@ -3096,6 +3096,10 @@
               "object",
               "null"
             ]
+          },
+          "expected": {
+            "type": "object",
+            "description": "For Undo only: what the change left. If it was changed again since, nothing happens."
           }
         },
         "required": [

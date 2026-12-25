@@ -469,7 +469,8 @@ describe("platform worker", () => {
     ]) {
       const { c } = ctx({ "storage.kv/get": () => ({ value: was }), "schedule/remove": () => ({ removed: true }) });
       const { undo } = await run<{ undo: { action: string; input: Args } }>("platform.reminder.remove.v1", { id: "one" }, c);
-      expect((await run<{ undo: unknown }>("platform.reminder.set.v1", { id: "one", text: "Other", every: "1h" }, c)).undo).toEqual(undo);
+      // Of one that was changed it also says what the change left (here the stand-in keeps the old one).
+      expect((await run<{ undo: unknown }>("platform.reminder.set.v1", { id: "one", text: "Other", every: "1h" }, c)).undo).toEqual({ ...undo, input: { ...undo.input, expected: expect.objectContaining({ text: was.text }) } });
       expect(undo).toMatchObject({ action: "platform.reminder.restore.v1", title: `Bring back “${was.text}”` });
       const back = ctx();
       await run(undo.action, undo.input, back.c);

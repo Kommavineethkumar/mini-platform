@@ -71,7 +71,7 @@ export function ComingList({ coming, today, openId, onOpen }: { coming: readonly
           <li key={keys[i]} data-flip-key={keys[i]}>
             <ListRow size="lg" wrap selected={c.id === openId} data-col="open" onClick={() => onOpen(c.id)} aria-label={c.text}
               lead={<Leaf date={c.date} today={c.days === 0} />}
-              title={c.kind === "birthday" ? c.title : `${c.title} · ${c.name}`}
+              title={c.kind === "birthday" ? <><bdi>{c.name}</bdi>&#39;s birthday</> : <><bdi>{c.title}</bdi> · <bdi>{c.name}</bdi></>}
               sub={<Facts facts={[c.days === 0 ? "today" : c.days === 1 ? `tomorrow, ${weekday(c.date)}` : `${weekday(c.date)}, ${inDays(c.date, today)}`, c.years, c.hint]} />} />
           </li>
         ))}
@@ -88,7 +88,7 @@ export function PassedList({ passed, openId, onOpen }: { passed: readonly Passed
     <Group id="passed" title="Just passed">
       {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
       <ul role="list" ref={list} class="kt-card">
-        {shown.map((p) => <li key={p.id} data-flip-key={`passed ${p.id}`}><ListRow size="lg" wrap selected={p.id === openId} data-col="open" onClick={() => onOpen(p.id)} aria-label={[p.title, p.when, p.years].filter(Boolean).join(", ")} lead={<Leaf date={p.date} />} title={p.title} sub={<Facts facts={[p.when, p.years]} />} /></li>)}
+        {shown.map((p) => <li key={p.id} data-flip-key={`passed ${p.id}`}><ListRow size="lg" wrap selected={p.id === openId} data-col="open" onClick={() => onOpen(p.id)} aria-label={[p.title, p.when, p.years].filter(Boolean).join(", ")} lead={<Leaf date={p.date} />} title={<><bdi>{p.name}</bdi>&#39;s birthday</>} sub={<Facts facts={[p.when, p.years]} />} /></li>)}
       </ul>
       {more}
     </Group>

@@ -3,6 +3,7 @@
 //
 // Focus is opened with the task and only gets ready; nothing starts until the person presses there. Board asks it for one thing,
 // the time focused on this task (`focus.task.time.v1`, answered to Board and the person): a total, never the blocks.
+import { homeDates } from "@mini/types/region";
 import { dayString, daysUntil } from "./core";
 
 export const FOCUS_APP = "dev.mini.focus";
@@ -47,11 +48,11 @@ function lengthWords(minutes: number): string {
   return [h ? `${h} h` : "", m ? `${m} min` : ""].filter(Boolean).join(" ");
 }
 const dateWords = (at: number, now: number): string =>
-  new Date(at).toLocaleDateString("en-US", { month: "short", day: "numeric", ...(new Date(at).getFullYear() === new Date(now).getFullYear() ? {} : { year: "numeric" }) });
+  new Date(at).toLocaleDateString(homeDates() ?? "en-US", { month: "short", day: "numeric", ...(new Date(at).getFullYear() === new Date(now).getFullYear() ? {} : { year: "numeric" }) });
 
 /** "1 h 40 min focused, last on Tuesday". */
 export function focusedWords(f: Focused, now: number): string {
   const ago = -(daysUntil(dayString(new Date(f.last)), dayString(new Date(now))) ?? 0);
-  const day = ago <= 0 ? "today" : ago === 1 ? "yesterday" : `on ${ago < 7 ? new Date(f.last).toLocaleDateString("en-US", { weekday: "long" }) : dateWords(f.last, now)}`;
+  const day = ago <= 0 ? "today" : ago === 1 ? "yesterday" : `on ${ago < 7 ? new Date(f.last).toLocaleDateString(homeDates() ?? "en-US", { weekday: "long" }) : dateWords(f.last, now)}`;
   return `${lengthWords(f.minutes)} focused${f.since === undefined ? "" : ` since ${dateWords(f.since, now)}`}, last ${day}`;
 }

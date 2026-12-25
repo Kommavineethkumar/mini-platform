@@ -32,7 +32,8 @@ vi.mock("@mini/sdk", () => ({
       if (name === "context") sdk.contextListeners.add(listener);
       return () => { sdk.contextListeners.delete(listener); };
     }, handle: (id: string, fn: () => Promise<unknown>) => { sdk.handlers.set(id, fn); return () => {}; },
-    activeInterval: (fn: () => void) => { sdk.tick = fn; return () => { if (sdk.tick === fn) sdk.tick = undefined; }; },
+    // Each minute the rows say anew how long ago; the shorter one is the look for a folder.
+    activeInterval: (fn: () => void, ms: number) => { if (ms === 60_000) return () => {}; sdk.tick = fn; return () => { if (sdk.tick === fn) sdk.tick = undefined; }; },
     kv: {
       get: async (key: string, workspace?: string) => sdk.kv.get(`${workspace}:${key}`),
       set: async (key: string, value: unknown, workspace?: string) => { sdk.kv.set(`${workspace}:${key}`, value); },

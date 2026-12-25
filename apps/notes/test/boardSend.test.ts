@@ -30,6 +30,18 @@ describe("reading a line", () => {
     expect(readLine("Book it for 5 Jan", at())).toMatchObject({ named: "Book it for 5 Jan", due: "2027-01-05" });
     expect(readLine("Move the 12/01 call", at())).toMatchObject({ named: "Move the 12/01 call", due: null });
   });
+  it("counts a day said in words from the day the note was made, keeps the words, and leaves what is not certain", () => {
+    // 24 December 2026 is a Thursday.
+    const due = (text: string, made?: string) => readLine(text, at({ made })).due;
+    expect(readLine("Maya: book the photo room by Friday", at())).toMatchObject({ bare: "Book the photo room by Friday", who: "u1", due: "2026-12-25" });
+    expect([due("Print it, due Mon"), due("Pay by the end of tuesday"), due("Call Ben tomorrow"), due("Send it today.")]).toEqual(["2026-12-28", "2026-12-29", "2026-12-25", "2026-12-24"]);
+    expect(["Send Asha the brief tomorrow", "Pay the rent, today", "Send it by tomorrow to Ben", "Tomorrow"].map((t) => readLine(t, at()).named)).toEqual(["Send Asha the brief", "Pay the rent", "Send it to Ben", "Tomorrow"]);
+    expect(due("Send it by Saturday", "2026-12-21")).toBe("2026-12-26");
+    // A note of Monday means Tuesday the 22nd, which is over; its "tomorrow" may be any day's; a date in figures wins.
+    expect([due("Send it by Tuesday", "2026-12-21"), due("Call Ben tomorrow", "2026-12-23"), due("Send it by Thursday")]).toEqual([null, null, null]);
+    expect(due("Send Friday's list by 5 Jan")).toBe("2027-01-05");
+    for (const text of ["After Friday", "Send it by next Friday", "Write up Friday", "Tomorrow's slides", "By Monday-ish", "Ask by sunset", "Look at `by Friday`"]) expect(due(text), text).toBeNull();
+  });
   it("puts the name back when the person is taken off, and never over words that were typed", () => {
     const read = readLine("Theo: print the badges", at());
     expect(titleWith(read, "Theo: print the badges", null, "u2")).toBe("Print the badges");
