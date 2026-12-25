@@ -1919,6 +1919,10 @@
       "description": "It comes every month, like rent. Nothing is added by itself: the next one is added from it when the person says so. False says that it no longer does. A number is the day of the month it comes on.",
       "minimum": 1,
       "maximum": 31
+     },
+     "expected": {
+       "type": "object",
+       "description": "For Undo only: what the change left. If it was changed again since, nothing happens."
      }
     },
     "required": [
@@ -3872,6 +3876,10 @@
      "note": {
       "type": "string",
       "maxLength": 500
+     },
+     "expected": {
+       "type": "object",
+       "description": "For Undo only: what the change left. If it was changed again since, nothing happens."
      }
     },
     "required": [
@@ -4991,6 +4999,10 @@
       "description": "It comes every month, like rent. Nothing is added by itself: the next one is added from it when the person says so. False says that it no longer does. A number is the day of the month it comes on.",
       "minimum": 1,
       "maximum": 31
+     },
+     "expected": {
+       "type": "object",
+       "description": "For Undo only: what the change left. If it was changed again since, nothing happens."
      }
     },
     "required": [
@@ -6188,6 +6200,10 @@
        "number"
       ],
       "description": "What the group wants to spend in all, in its currency. 0 takes it away."
+     },
+     "expected": {
+       "type": "object",
+       "description": "For Undo only: what the change left. If it was changed again since, nothing happens."
      }
     },
     "required": [
@@ -6766,6 +6782,10 @@
      "other": {
       "type": "boolean",
       "description": "True only when the person said that this is someone else who has their own name."
+     },
+     "expected": {
+       "type": "object",
+       "description": "For Undo only: what the change left. If it was changed again since, nothing happens."
      }
     },
     "required": [
