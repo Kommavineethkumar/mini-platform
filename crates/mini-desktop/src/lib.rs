@@ -92,6 +92,9 @@ mod gtk_appearance;
 mod gtk_compositing;
 #[cfg(target_os = "linux")]
 mod gtk_window;
+#[cfg(target_os = "linux")]
+#[doc(hidden)] // for tests/closed_pages_x11.rs
+pub use gtk_window::free_when_closed;
 #[cfg(windows)]
 mod auto_win;
 #[cfg(windows)]

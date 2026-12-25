@@ -878,6 +878,7 @@ fn build_overlay_child(builder: WebViewBuilder<'_>, layer: &Layer, id: &str, bou
     let scratch = gtk::Box::new(gtk::Orientation::Vertical, 0);
     let view = builder.build_gtk(&scratch)?;
     crate::gtk_compositing::guard(&view);
+    crate::gtk_window::free_when_closed(&view);
     crate::gtk_window::enable_spell_checking(&view);
     let gw = view.webview();
     scratch.remove(&gw);
