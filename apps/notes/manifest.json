@@ -2507,6 +2507,10 @@
             "type": "integer",
             "minimum": 0,
             "description": "Leave the note alone if it changed after this time (an undo's guard)"
+          },
+          "expectedMark": {
+            "type": "string",
+            "description": "A mark of the note's words as the change left them (an undo's guard)"
           }
         },
         "required": [

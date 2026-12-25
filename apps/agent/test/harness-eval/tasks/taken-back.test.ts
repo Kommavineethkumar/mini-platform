@@ -55,6 +55,46 @@ const CHAINS: Record<string, Step[]> = {
   Workouts: [["workouts.log.v1", { name: "Morning", text: "Squat 3x5 60" }], ["workouts.update.v1", { id: ID, note: "Hard" }], ["workouts.update.v1", { id: ID, name: "Early" }], ["workouts.plan.save.v1", { name: "Legs", exercises: [{ name: "Squat", sets: 3, reps: 5 }] }], ["workouts.delete.v1", { id: ID }]],
 };
 
+/** The other kinds of change that these apps can take back. `$2.entry.id` is from the answer of the third step. */
+const OTHERS: Record<string, Step[]> = {
+  Belongings: [["belongings.add.v1", { name: "Lamp", price: 30 }], ["belongings.gone.v1", { name: "Lamp" }], ["belongings.gone.v1", { name: "Lamp", gone: false }], ["belongings.currency.set.v1", { currency: "EUR" }]],
+  Bills: [["bills.add.v1", { name: "Net", amount: 20, howOften: "monthly", next: "2026-03-20", payMyself: true }], ["bills.paid.v1", { name: "Net" }], ["bills.cancel.v1", { name: "Net" }], ["bills.resume.v1", { name: "Net" }]],
+  Chores: [["chores.addmany.v1", { chores: [{ name: "Sweep", rhythm: "every week" }, { name: "Mop", rhythm: "every 2 weeks" }] }], ["chores.done.v1", { name: "Sweep" }], ["chores.putoff.v1", { name: "Mop", to: "2026-04-01" }], ["chores.putoff.v1", { name: "Mop", to: "2026-04-03" }], ["chores.entry.remove.v1", { id: "$0.added.0.id", date: "2026-03-12" }]],
+  Cookbook: [
+    ["cookbook.dish.add.v1", { name: "Stew", serves: 2, ingredients: ["2 carrots"] }], ["cookbook.week.plan.v1", { dish: "Stew", date: "2026-03-14" }], ["cookbook.week.change.v1", { meal: "$1.meal.id", date: "2026-03-14", to: "2026-03-15" }], ["cookbook.week.change.v1", { meal: "$1.meal.id", date: "2026-03-15", servings: 4 }],
+    ["cookbook.week.remove.v1", { meal: "$1.meal.id", date: "2026-03-15" }], ["cookbook.shopping.add.v1", { text: "Milk" }], ["cookbook.shopping.tick.v1", { name: "Milk" }], ["cookbook.shopping.remove.v1", { ticked: true }], ["cookbook.week.fill.v1", { from: "2026-03-16", days: 1 }],
+  ],
+  Files: [["files.folder.create.v1", { path: "docs" }], ["files.create.v1", { path: "docs/a.md", content: "1" }], ["files.copy.v1", { path: "docs/a.md" }], ["files.folder.create.v1", { path: "old" }], ["files.move.v1", { path: "docs/a.md", to: "old" }], ["files.write.many.v1", { folder: "docs", files: [{ name: "b.md", content: "b" }] }]],
+  Flashcards: [["flashcards.cards.add.v1", { deck: "Verbs", cards: [{ front: "a", back: "b" }] }], ["flashcards.deck.delete.v1", { deck: "Verbs" }]],
+  Habits: [["habits.add.v1", { name: "Swim" }], ["habits.skip.v1", { name: "Swim" }], ["habits.skip.v1", { name: "Swim", skip: false }]],
+  Invoices: [
+    ["invoices.create.v1", { client: "Acorn", lines: [{ what: "Design", price: 50 }] }], ["invoices.sent.v1", { number: "Acorn" }], ["invoices.paid.v1", { number: "Acorn", amount: 20 }], ["invoices.payment.remove.v1", { number: "Acorn", payment: "$2.invoice.payments.0.id" }],
+    ["invoices.copy.v1", { number: "2026-001", corrected: true }], ["invoices.sent.v1", { number: "2026-002" }], ["invoices.cancel.v1", { number: "2026-002" }],
+  ],
+  "Keep in touch": [["keepintouch.person.add.v1", { name: "Mia" }], ["keepintouch.promise.add.v1", { name: "Mia", text: "Photo" }], ["keepintouch.promise.update.v1", { id: "$0.person.id", promise: "$1.promise", done: "today" }], ["keepintouch.promise.update.v1", { id: "$0.person.id", promise: "$1.promise", text: "The photo" }], ["keepintouch.entry.remove.v1", { id: "$0.person.id", entry: "$1.promise" }]],
+  Notes: [
+    ["notes.create.v1", { text: "One\n- [ ] Post" }], ["notes.todo.set.v1", { id: "$0.id", line: 1, text: "Post", done: true }], ["notes.update.v1", { id: "$0.id", pinned: true }], ["notes.update.v1", { id: "$0.id", text: "One\n- [x] Post\nMore" }], ["notes.update.v1", { id: "$0.id", text: "Two\n- [ ] Post" }],
+    ["notes.update.v1", { id: "$0.id", kind: "recipe" }], ["notes.update.v1", { id: "$0.id", text: "Three\n- [ ] Post" }], ["notes.update.v1", { id: "$0.id", pinned: false }], ["notes.todo.reword.v1", { id: "$0.id", line: 1, text: "Post", words: "Post it" }], ["notes.delete.v1", { id: "$0.id" }],
+  ],
+  "Shared costs": [
+    ["sharedcosts.group.add.v1", { name: "Flat", people: ["Asha"] }], ["sharedcosts.cost.add.v1", { group: "Flat", what: "Milk", amount: 4 }], ["sharedcosts.cost.update.v1", { id: "$1.entry.id", amount: 5 }], ["sharedcosts.payment.add.v1", { group: "Flat", from: "Asha", to: "me", amount: 2 }], ["sharedcosts.payment.update.v1", { id: "$3.entry.id", amount: 3 }],
+    ["sharedcosts.entry.delete.v1", { id: "$1.entry.id" }], ["sharedcosts.person.save.v1", { group: "Flat", name: "Ben" }], ["sharedcosts.person.save.v1", { group: "Flat", person: "Ben", name: "Benno" }], ["sharedcosts.person.remove.v1", { group: "Flat", person: "Benno" }],
+  ],
+  Trips: [
+    ["trips.add.v1", { name: "Oslo", from: "2026-05-01", to: "2026-05-04" }], ["trips.plan.add.v1", { trip: "Oslo", text: "Museum", day: "2026-05-02" }], ["trips.plan.update.v1", { trip: "Oslo", item: "$1.item.id", time: "10:00" }], ["trips.plan.update.v1", { trip: "Oslo", item: "$1.item.id", text: "Big museum" }],
+    ["trips.todo.add.v1", { trip: "Oslo", text: "Visa" }], ["trips.todo.update.v1", { trip: "Oslo", item: "$4.item.id", done: true }], ["trips.packing.add.v1", { trip: "Oslo", items: ["Coat"] }], ["trips.packing.tick.v1", { trip: "Oslo", item: "Coat" }], ["trips.remove.v1", { trip: "Oslo", items: ["$1.item.id"] }], ["trips.duplicate.v1", { trip: "Oslo", name: "Oslo again", from: "2026-06-01" }],
+  ],
+  Vehicles: [["vehicles.vehicle.v1", { name: "Swift", kind: "car" }], ["vehicles.work.v1", { what: "Tyres", cost: 100 }], ["vehicles.work.v1", { id: "$1.id", cost: 120 }], ["vehicles.work.v1", { id: "$1.id", note: "Garage" }], ["vehicles.delete.v1", { id: "$1.id" }]],
+  "Watch and read": [["watchread.add.v1", { name: "Dark", kind: "series" }], ["watchread.next.v1", { name: "Dark" }], ["watchread.next.v1", { name: "Dark" }], ["watchread.next.v1", { name: "Dark", season: true }]],
+  Workouts: [["workouts.plan.save.v1", { name: "Legs", exercises: [{ name: "Squat" }] }], ["workouts.plan.save.v1", { id: "$0.plan.id", name: "Legs day", exercises: [{ name: "Squat", sets: 4 }] }], ["workouts.plan.delete.v1", { name: "Legs day" }]],
+};
+/** An input with each `$2.entry.id` put in from the answers so far. */
+function filled(v: unknown, answers: readonly unknown[]): unknown {
+  if (typeof v === "string") return /^\$\d+\./.test(v) ? v.slice(1).split(".").reduce<unknown>((o, k) => (o as Record<string, unknown> | undefined)?.[k], answers) : v;
+  if (Array.isArray(v)) return v.map((x) => filled(x, answers));
+  return v && typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, filled(x, answers)])) : v;
+}
+
 /** The id in an answer, wherever the app has it, but for the one in its way back. */
 function idIn(v: unknown): string | undefined {
   if (!v || typeof v !== "object") return undefined;
@@ -63,14 +103,15 @@ function idIn(v: unknown): string | undefined {
 }
 
 describe("several changes to one thing are taken back one after the other", () => {
-  it.each(Object.entries(CHAINS))("in %s", async (_app, steps) => {
+  it.each([...Object.entries(CHAINS), ...Object.entries(OTHERS).map(([app, steps]): [string, Step[]] => [`${app}, other changes`, steps])])("in %s", async (_app, steps) => {
     const w = new WholeMini({}), close = await w.open();
     try {
       const was = [await lookOver(w)];
-      const ids: string[] = [];
+      const ids: string[] = [], answers: unknown[] = [];
       for (const [action, input] of steps) {
-        const r = await w.asAgent(action, JSON.parse(JSON.stringify(input).replaceAll(`"${ID}"`, JSON.stringify(ids[0])).replaceAll(`"${LAST}"`, JSON.stringify(ids[1]))));
+        const r = await w.asAgent(action, JSON.parse(JSON.stringify(filled(input, answers)).replaceAll(`"${ID}"`, JSON.stringify(ids[0])).replaceAll(`"${LAST}"`, JSON.stringify(ids[1]))));
         ids.push(idIn(r) ?? "");
+        answers.push(r);
         expect(r, `${action} says how to take it back`).toMatchObject({ undo: { action: expect.any(String) } });
         was.push(await lookOver(w));
       }

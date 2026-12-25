@@ -120,7 +120,7 @@ export type NotesActions = {
   "notes.todo.add.v1": { input: { text: string; id?: string; /** `YYYY-MM-DD`: when it is due, written into its words. */ day?: string; expectedWorkspace?: string }; output: { note: NoteView; undo?: UndoHint } };
   "notes.launcher.search.v1": { input: { query?: string } | undefined; output: LauncherAnswer };
   "notes.revisions.list.v1": { input: { id: string }; output: { revisions: RevisionView[] } };
-  "notes.revisions.restore.v1": { input: { id: string; revisionId: string; expectedWorkspace?: string; expectedUpdatedAt?: number }; output: { note: NoteView; restored: boolean; undo?: UndoHint } };
+  "notes.revisions.restore.v1": { input: { id: string; revisionId: string; expectedWorkspace?: string; expectedUpdatedAt?: number; expectedMark?: string }; output: { note: NoteView; restored: boolean; undo?: UndoHint } };
   "notes.about.v1": { input: import("./about/match").AboutInput | undefined; output: import("./about/match").AboutAnswer };
   "notes.linked.items.v1": { input: { keys?: string[]; query?: string; limit?: number }; output: { items: import("@mini/sdk/linked").LinkedItem[] } };
   "notes.page.links.v1": { input: Record<string, never> | undefined; output: import("@mini/sdk/page-links").PageLinks };
@@ -162,6 +162,15 @@ export function undoText(revs: readonly Revision[], before: string, after: Pick<
   const rev = [...revs].reverse().find((r) => r.text === before);
   if (!rev || before === after.text) return null;
   return { action: "notes.revisions.restore.v1", input: { id: after.id, revisionId: rev.id, expectedUpdatedAt: after.updatedAt }, title: `Put back “${titleOf(before)}” as it was` };
+}
+
+/** The undo of a pin, or of another kind, alone: just that goes back, whatever was written since. */
+export function undoLook(before: Note, after: Note): UndoHint {
+  const pin = before.pinned !== after.pinned, name = `“${titleOf(after.text)}”`;
+  return {
+    action: "notes.update.v1", input: { id: after.id, ...(pin ? { pinned: before.pinned } : {}), ...(kindOf(before) === kindOf(after) ? {} : { kind: kindOf(before) }) },
+    title: !pin ? `Put the kind of ${name} back` : before.pinned ? `Pin ${name} again` : `Unpin ${name} again`,
+  };
 }
 
 /** Thrown when an undo finds the note changed since the change it would take back. */
