@@ -65,7 +65,7 @@ export function useTeamLayouts(o: { collab: MiniCollab | undefined; /** Somebody
     /** Write a new entry, or nothing: one that waits for the connection is taken back. */
     const put = async (r: LayoutsRoom, id: string, value: LayoutEntry): Promise<boolean> => {
       const saved = await r.update(id, value, { ifSeq: 0 });
-      if (saved.pending) { await r.remove(id).catch(() => {}); now.current.tell(LAYOUTS_OFFLINE); return false; }
+      if (saved.pending) { await r.remove(id, { ifSeq: 0 }).catch(() => {}); now.current.tell(LAYOUTS_OFFLINE); return false; }
       return true;
     };
     return {
