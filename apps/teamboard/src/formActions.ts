@@ -2,6 +2,7 @@
 // for with them, and sending one. The same rooms as the board on screen (forms.ts), read and written as the signed-in person, so who
 // may see a form and who may send one is the portal's answer here too. The portal is reached by whoever calls (worker.ts).
 import type { LauncherAnswer } from "@mini/types";
+import { realDay } from "./comesRound";
 import { bare, boardDoneColumn, dayString, type BoardData } from "./core";
 import { FOLLOW_ROOM, followKey, followOf } from "./follows";
 import {
@@ -83,7 +84,7 @@ function given(a: FormAsk, v: unknown, day: (v: string) => string): string {
   }
   if (a.kind !== "date" && a.kind !== "due") return t;
   const d = day(t);
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(d) || Number.isNaN(Date.parse(d))) throw no("invalid_input", `“${a.label}” takes a day like 2026-12-24.`);
+  if (!realDay(d)) throw no("invalid_input", `“${a.label}” takes a day like 2026-12-24.`);
   return d;
 }
 /** Answers by a question's id or its words. */

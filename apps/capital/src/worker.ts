@@ -1,3 +1,4 @@
+import { isDay } from "@mini/sdk/days";
 import { definitionDigest } from "@mini/sdk/runs";
 import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
 import { categories, parseBackup, weeklyAnalytics, type Row } from "./core";
@@ -178,7 +179,7 @@ const withUndo = <T extends Input>(answer: T, undo: ReturnType<typeof undoMade>)
 function day(input: Input): string { return typeof input.date === "string" ? input.date : dayOf(new Date()); }
 async function stats(ctx: WorkerCtx, input: Input) { return weeklyAnalytics(await all(ctx, "hours"), day(input)); }
 function checkWhen(date: string, startTime: string) {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(startTime)) throw Object.assign(new Error("Give the day as YYYY-MM-DD and the start as HH:MM on a 24-hour clock, such as 2026-03-14 and 09:00."), { code: "invalid_input" });
+  if (!isDay(date) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(startTime)) throw Object.assign(new Error("Give the day as YYYY-MM-DD and the start as HH:MM on a 24-hour clock, such as 2026-03-14 and 09:00."), { code: "invalid_input" });
 }
 export default defineWorker<Actions>({
   async "capital.hour.plan.v1"(i, c) {
