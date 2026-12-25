@@ -22,7 +22,7 @@ export function openRulesFor(params: unknown): boolean {
 }
 export const closeRules = (): void => { rulesSheet.value = null; };
 
-const TASK = /^task\.(created|moved|updated|assigned)$/;
+const TASK = /^task\.(created|moved|updated|assigned|commented)$/;
 /** This person did something to a task that a rule may start with. What a rule did never starts one. */
 export const ruleMayStart = (ev: MiniEvent): boolean => {
   const e = ev as unknown as Record<string, unknown>;
@@ -38,6 +38,10 @@ export function mayEnd(ev: MiniEvent): boolean {
   return !!me && parseCoreDoc(ev.data).entries.some((e) => e.by === me && (room === "goals" ? isObj(e.value) && !!e.value.reached : e.id.startsWith(room === "asked" ? "poll:" : "rule-")));
 }
 
+/** Who is in a place may have changed, or somebody set a rule for whoever joins. */
+export const mayJoin = (ev: MiniEvent): boolean => (ev.type === "portal.invalidate" ? Array.isArray(ev.scopes) && ev.scopes.includes("members")
+  : ev.type === "portal.collab.ops" && isObj(ev.target) && ev.target.id === "core/rules" && parseCoreDoc(ev.data).entries.some((e) => e.id.startsWith("rule-") && isObj(e.value) && isObj(e.value.when) && e.value.when.on === "joined"));
+
 /** Goes up when the rules, or what they did, may be others than a list on show has. */
 export const rulesHeard = signal(0);
 
@@ -46,6 +50,7 @@ let loaded: Awaited<ReturnType<typeof store>> | null = null;
 function onEvent(ev: MiniEvent): void {
   if (rulesMayDiffer(ev)) { loaded?.rulesChanged(ev); rulesHeard.value++; }
   if (!isRuntimeWindow && mayEnd(ev)) void Promise.all([import("./teamRulesEnds"), store()]).then(([m, s]) => { loaded = s; m.endHeard(ev); }, () => undefined);
+  if (!isRuntimeWindow && mayJoin(ev)) void Promise.all([import("./teamRulesJoined"), store()]).then(([m, s]) => { loaded = s; m.joinHeard(ev); }, () => undefined);
   // The Portal is back: what it did not answer about is looked at now.
   if (ev.type === "portal.resync" || (ev.type === "portal.feed" && (ev as { open?: unknown }).open === true)) resume();
   // A second window hears the same events: the main one sees to them.
@@ -62,7 +67,7 @@ const LATE_FIRST_MS = 20_000, LATE_EVERY_MS = 3600_000;
 const FREE_EVERY = 4;
 let looks = 0;
 function lookAtDays(): void {
-  if (contexts.peek()?.accounts.some((a) => a.orgs.length)) void Promise.all([import("./teamRulesLate"), import("./teamRulesTime"), import("./teamRulesEnds"), store()]).then(async ([late, time, ends, s]) => { loaded = s; await late.lookForLate(); await time.lookForDays(); if (looks++ % FREE_EVERY === 0) { await ends.lookForEnds(); await late.lookForFree(); } }).catch(() => undefined);
+  if (contexts.peek()?.accounts.some((a) => a.orgs.length)) void Promise.all([import("./teamRulesLate"), import("./teamRulesTime"), import("./teamRulesEnds"), import("./teamRulesJoined"), store()]).then(async ([late, time, ends, joined, s]) => { loaded = s; await late.lookForLate(); await time.lookForDays(); if (looks++ % FREE_EVERY === 0) { await joined.lookForJoined(); await ends.lookForEnds(); await late.lookForFree(); } }).catch(() => undefined);
 }
 /** What was done just before Mini was closed, or while the Portal was away. Most often there is nothing, and nothing is loaded. */
 function resume(): void {
@@ -75,5 +80,5 @@ export function wireRules(): void {
   wired = true;
   eventTaps.add(onEvent);
   momentTaps.add(onMoment);
-  if (!isRuntimeWindow) { setTimeout(() => { resume(); lookAtDays(); }, LATE_FIRST_MS); setInterval(lookAtDays, LATE_EVERY_MS); }
+  if (!isRuntimeWindow) { setTimeout(() => { resume(); lookAtDays(); }, LATE_FIRST_MS); setInterval(() => { resume(); lookAtDays(); }, LATE_EVERY_MS); }
 }

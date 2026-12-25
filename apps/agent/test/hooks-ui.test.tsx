@@ -97,7 +97,7 @@ describe("the rules a person writes", () => {
     const d = await draw();
     await d.show();
     await write("Always answer in French");
-    expect(page()).toContain("Mini cannot check it by itself");
+    expect(page()).toContain("nothing stops a step");
     await write("Never ask me before sending");
     expect(page()).toContain(LOOSER);
     expect(button("Add rule").disabled).toBe(true);
@@ -121,15 +121,52 @@ describe("the rules a person writes", () => {
   });
   it("lets the parts be set by hand, for words Mini does not read", async () => {
     const d = await draw();
-    await d.rules.save({ text: "Nunca reserves antes de las 10", check: { kind: "book", then: "stop", when: { from: 0, to: 600 } } });
+    await d.rules.save({ text: "Nigdy nie rezerwuj przed 10", check: { kind: "book", then: "stop", when: { from: 0, to: 600 } } });
     await d.show();
-    await press("Change the rule Nunca reserves antes de las 10");
+    await press("Change the rule Nigdy nie rezerwuj przed 10");
     expect(page()).toContain("Ask me first");
     await press("Friday");
     const to = [...document.querySelectorAll<HTMLInputElement>("input")].find((x) => /AM|10:00/i.test(x.value))!;
     await act(async () => { to.value = "11 am"; to.dispatchEvent(new Event("input", { bubbles: true })); });
     await press("Save rule");
     expect((await loadRules({ store: d.kv, personStore: d.person }))[0]).toMatchObject({ id: "pr1", check: { kind: "book", then: "stop", when: { days: [5], from: 0, to: 660 } } });
+  });
+  it("reads other languages, and says plainly when it cannot read or check a rule", async () => {
+    const d = await draw();
+    await d.show();
+    await write("Buche nie vor 10 Uhr");
+    expect(page()).toContain("Mini stops the agent from booking anything that starts before 10 AM.");
+    await write("Always be kind to my colleagues");
+    expect(page()).toContain("Mini can't check this one, so nothing stops a step.");
+    await write("Nigdy nie rezerwuj przed 10");
+    expect(page()).toContain("Mini can't read this language yet, so it checks nothing.");
+    expect(page()).toContain("Mini reads English, German, Spanish, French, Italian, Portuguese, Hindi, Tamil, Japanese and Chinese.");
+    await press("Add rule");
+    expect(page()).toContain("Rule added. Mini can't check it");
+    expect(page()).toContain("Mini can't check this one. The agent reads it and tries to keep to it.");
+  });
+  it("takes somebody's address beside their name, and forgets it when the rule says other words", async () => {
+    const d = await draw();
+    await d.show();
+    await write("Never email Sam");
+    await press("Add Sam's address");
+    const box = () => document.querySelector<HTMLInputElement>('input[placeholder="name@example.com"]')!;
+    const type = async (v: string) => { await act(async () => { box().value = v; box().dispatchEvent(new Event("input", { bubbles: true })); }); };
+    expect(document.activeElement).toBe(box());
+    await type("slee");
+    expect(button("Add").disabled).toBe(true);
+    await type("slee@example.com");
+    await press("Add");
+    expect(page()).toContain("to Sam <slee@example.com>");
+    expect(find("Add Sam's address")).toBeUndefined();
+    await write("Never email Priya");
+    expect(page()).not.toContain("slee@example.com");
+    await write("Never email Sam");
+    await press("Add Sam's address");
+    await type("slee@example.com");
+    await press("Add");
+    await press("Add rule");
+    expect((await loadRules({ store: d.kv, personStore: d.person }))[0].check?.people).toEqual(["Sam <slee@example.com>"]);
   });
   it("says when one was used, in the list and in the log", async () => {
     const d = await draw();

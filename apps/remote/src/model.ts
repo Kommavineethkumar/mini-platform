@@ -832,6 +832,13 @@ export function friendlyError(e: unknown): string {
   return raw;
 }
 
+/** Why a command has nobody to do it: its app is not there, or is turned off. `here`: Remote inside Mini, not on a phone. */
+export function notHere(action: string, here: boolean): string {
+  const who = action === "agent.ask.v1" ? "The Agent" : "The app that does this";
+  return here ? `${who} is not in Mini, or it is turned off. Look for it in the Library, then try again.`
+    : `${who} is not in Mini on your computer, or it is turned off. Look for it in the Library there, then try again.`;
+}
+
 /** Whether a failure means the host could not be reached at all (as opposed to the host answering, even to refuse). */
 export function isUnreachable(e: unknown): boolean {
   const status = (e as { status?: number } | null)?.status;

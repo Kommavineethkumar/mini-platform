@@ -85,6 +85,14 @@ const enter = async (name: string) => {
   await settle();
 };
 
+it("keeps the end of a long name in sight, so two pictures from the same week can be told apart", async () => {
+  await mount({ "Screenshot 2026-12-02.png": "x", "Screenshot 2026-12-03 at 10.14.png": "x", "notes.md": "a" });
+  await vi.waitFor(() => expect(rows()).toContain("notes.md"));
+  // The name itself is whole; only its start gives way when the column is narrow.
+  expect(rows()).toEqual(expect.arrayContaining(["Screenshot 2026-12-02.png", "Screenshot 2026-12-03 at 10.14.png"]));
+  expect([...root.querySelectorAll(".file-row .file-name-end")].map((el) => el.textContent).sort()).toEqual([" 10.14.png", "-12-02.png"]);
+});
+
 it("moves a file to Trash from its More menu and puts it back from Trash", async () => {
   await mount({ "README.md": "# Hello", "notes/a.md": "a" });
   await opened("README.md");
