@@ -159,7 +159,7 @@ function dayPlanGuide(actions: readonly ActionInfo[]): string[] {
 function folderGuide(actions: readonly ActionInfo[], mode: Mode): string[] {
   const can = (id: string) => actions.some((a) => a.id === id && (mode !== "read" || a.sideEffect === "none"));
   if (!can("files.folder.read.v1")) return [];
-  const read = sanitizeToolName("files.folder.read.v1"), add = sanitizeToolName("notes.append.v1");
+  const read = sanitizeToolName("files.folder.read.v1"), add = sanitizeToolName("notes.append.v1"), table = sanitizeToolName("tables.make.v1");
   return [
     "",
     "Facts from a folder of files:",
@@ -167,6 +167,7 @@ function folderGuide(actions: readonly ActionInfo[], mode: Mode): string[] {
     "- Take only what a file says. Where it does not say something, say so; never guess it. Add numbers up from what you wrote down, not from memory.",
     "- When the first answer has `shares` and you can delegate, read `finishFirst` yourself and give each helper one share: its `next` and what to look for. A helper reads its share to the end and reports each fact with its file and page, and the files it could not read or read only in part.",
     ...(can("notes.create.v1") ? [`- For a note: one note that sums up. Under each fact stands a line of its own that leads to its file, in exactly this form: "> — Source: march.pdf · Bills/march.pdf, page 2 · via Files" (the page only for a PDF).${can("notes.append.v1") ? ` In a long folder make it after the first part and add the facts of each next part with ${add} before you read on.` : ""}`] : []),
+    ...(can("tables.make.v1") ? [`- For a table: call ${table} once, when everything is read, with all the rows, for none can be added later. The columns are the few things the person asked about. Give every row its \`file\`, and its \`page\` for a PDF, so that it opens the place it came from. Put the table beside the folder, not in it. Never change a table that is there, with this or any other tool.`] : []),
     "- Name the files that were not read or read only in part, with the reason, at the end of the note and in your answer.",
   ];
 }
