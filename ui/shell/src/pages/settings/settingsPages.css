@@ -68,6 +68,7 @@
 /* Setting it up and unlocking it: the form sits under its picture, with as much room under it as over. */
 .vault-open { padding: 0 0 var(--sp-8); }
 .vault-open > .mini-empty { padding-bottom: var(--sp-2); }
+.vault-ways { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--sp-2); }
 /* An item's name keeps room for its words: in a narrow pane Edit and Delete go under it. */
 .vault-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-3); }
 .vault-head > :nth-child(2) { flex: 1 1 160px; min-width: 0; }
