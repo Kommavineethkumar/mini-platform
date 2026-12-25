@@ -39,19 +39,21 @@ function SetupEditor({ c, s, edit, isNew }: { c: Controller; s: UiState; edit: S
   const composing = useRef(false);
   const [apps, setApps] = useState<string[]>(edit.apps ?? []);
   const [asking, setAsking] = useState(false);
-  const [refused, setRefused] = useState("");
+  /** A limit that cannot be read: the words, and the box they are about. */
+  const [refused, setRefused] = useState<{ box: "steps" | "cost"; text: string }>();
   const { saving, error } = s.setupsSheet;
   const limited = !!(edit.maxSteps || edit.costBudgetUsd || edit.apps?.length);
   useEffect(() => { name.current?.focus(); }, []);
   const save = () => {
     if (saving || composing.current) return;
     const most = readLimit("steps", steps.current?.value ?? ""), spend = readLimit("cost", cost.current?.value ?? "");
-    if (!most.ok) { setRefused(most.message); steps.current?.focus(); return; }
-    if (!spend.ok) { setRefused(spend.message); cost.current?.focus(); return; }
-    setRefused("");
+    if (!most.ok) { setRefused({ box: "steps", text: most.message }); steps.current?.focus(); return; }
+    if (!spend.ok) { setRefused({ box: "cost", text: spend.message }); cost.current?.focus(); return; }
+    setRefused(undefined);
     void c.setups.save({ name: name.current?.value ?? "", maxSteps: most.value, costBudgetUsd: spend.value, apps });
   };
   const small = { fontSize: "var(--fs-sm)" };
+  const wrong = (box: "steps" | "cost") => (refused?.box === box ? { "aria-invalid": true, "aria-describedby": `${id}-wrong` } : {});
   return (
     <form class="mini-settle-sm" aria-label={isNew ? "New setup" : `Change ${edit.name}`} style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)", minWidth: 0 }}
       onSubmit={(e) => { e.preventDefault(); save(); }}
@@ -71,18 +73,18 @@ function SetupEditor({ c, s, edit, isNew }: { c: Controller; s: UiState; edit: S
           <div style={{ display: "flex", alignItems: "flex-end", gap: "var(--sp-3)" }}>
             <div style={{ flex: 1, minWidth: 0 }}>
               <label class="lbl" for={`${id}-steps`}>Most steps in one task</label>
-              <input ref={steps} id={`${id}-steps`} class="inp" inputMode="numeric" defaultValue={edit.maxSteps ?? ""} disabled={saving} placeholder={String(c.maxSteps())} autocomplete="off" />
+              <input ref={steps} id={`${id}-steps`} class="inp" inputMode="numeric" {...wrong("steps")} defaultValue={edit.maxSteps ?? ""} disabled={saving} placeholder={String(c.maxSteps())} autocomplete="off" />
             </div>
             <div style={{ flex: 1, minWidth: 0 }}>
               <label class="lbl" for={`${id}-cost`}>Most to spend on one task (US$)</label>
-              <input ref={cost} id={`${id}-cost`} class="inp" inputMode="decimal" defaultValue={edit.costBudgetUsd ?? ""} disabled={saving} placeholder="As in Settings" autocomplete="off" />
+              <input ref={cost} id={`${id}-cost`} class="inp" inputMode="decimal" {...wrong("cost")} defaultValue={edit.costBudgetUsd ?? ""} disabled={saving} placeholder="As in Settings" autocomplete="off" />
             </div>
           </div>
           <ScopePicker actions={s.actions} scopes={apps} onChange={setApps} />
           <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>It can still read in every app you have allowed.</div>
         </div>
       </details>
-      {(refused || error) && <ErrorNote error={refused || error} />}
+      {(refused || error) && <ErrorNote id={`${id}-wrong`} error={refused?.text || error} />}
       <div style={{ display: "flex", gap: "var(--sp-2)", alignItems: "center" }}>
         {!isNew && (asking
           ? <><span style={small}>Delete {edit.name}?</span><Button size="sm" disabled={saving} onClick={() => setAsking(false)}>Keep it</Button><Button size="sm" kind="danger" disabled={saving} onClick={() => void c.setups.remove(edit.id)}>Delete</Button></>

@@ -124,6 +124,8 @@ body { overflow: hidden; background: var(--ground); }
 .wh-r { display: inline-flex; align-items: center; gap: var(--sp-05); opacity: 0; transition: opacity var(--dash-hover) ease; }
 .w:hover .wh-r, .w:focus-within .wh-r { opacity: 1; }
 .wh-when { font-size: var(--fs-meta); font-weight: var(--fw-regular); font-variant-numeric: tabular-nums; color: inherit; margin-right: var(--sp-05); }
+/* Beside a list the tools share the narrow head with the title, so the time steps aside. */
+.wg[data-wlay="side"] .wh-when { display: none; }
 .wg-tools .ib { width: 24px; height: 24px; border-radius: var(--r-pill); color: inherit; }
 .wg-tools .ib:hover:not(:disabled) { background: var(--hover); color: var(--ink); }
 .wh-spin { display: inline-flex; margin-right: var(--sp-1); }

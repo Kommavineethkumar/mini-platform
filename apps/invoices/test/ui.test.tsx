@@ -123,6 +123,16 @@ describe("the first invoice", () => {
     await press("Try again");
     expect(page()).toContain("Write an invoice in a minute");
   });
+  it("keeps the keyboard in the list when Try again went with the list that came", async () => {
+    await sent("Tern Films", "2026-12-10", 10);
+    const works = shell.call;
+    shell.call = () => Promise.reject(new Error("Mini is locked."));
+    await open();
+    shell.call = works;
+    await press("Try again");
+    expect(rows()).toHaveLength(1);
+    expect(at()).toBe("New invoice");
+  });
 });
 
 describe("the form", () => {
@@ -263,11 +273,15 @@ describe("the list", () => {
     expect(at()).toMatch(/^Client 1/);
     await key("End");
     expect(at()).toMatch(/^Client 6/);
+    const said = document.querySelector("p[role=status]");
+    expect(said?.textContent).toBe("");
     await type("Find by client or number", "tern"); await settle(220);
     expect(rows()).toHaveLength(1);
+    expect(said?.textContent).toBe("1 found");
     await type("Find by client or number", "zzz"); await settle(220);
-    expect(page()).toContain("No invoice has those words");
+    expect(said?.textContent).toBe("No invoice has those words");
     await press("Show all"); await settle(60);
+    expect(at()).toBe("Find by client or number");
     expect(rows()).toHaveLength(7);
   });
   it("follows what is changed elsewhere", async () => {

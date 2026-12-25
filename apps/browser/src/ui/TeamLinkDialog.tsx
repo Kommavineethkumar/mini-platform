@@ -8,6 +8,7 @@ import { useOcclusion } from "../tabActions";
 import { removeTeamLink, saveTeamLink, teamLinkAsk } from "../teamLinks";
 import { teamLinks, teamPlace } from "../teamPages";
 import { OfferNotes } from "./TeamPageDialog";
+import { PageAddress } from "./Scrolls";
 import "./TeamPages.css";
 
 export function TeamLinkDialog() {
@@ -46,7 +47,7 @@ function Ask({ offer, row }: NonNullable<typeof teamLinkAsk.value>) {
         <Button kind="primary" disabled={busy || !able} onClick={save}>{has && !same ? "Replace" : row ? "Save" : "Add"}</Button>
       </>}>
       <div ref={body} class="tp-ask">
-        <div class="tl-page"><b dir="auto">{teamPageName(offer)}</b><div class="tp-url muted" title={offer.url}><span class="sr-only">Address: </span>{offer.url}</div></div>
+        <div class="tl-page"><b dir="auto">{teamPageName(offer)}</b><PageAddress url={offer.url} /></div>
         {others.length > 0 && <p class="tl-has">{`${others.map((l) => linkWords(l.name)).join(" and ")} ${others.length > 1 ? "open" : "opens"} this page already.`}</p>}
         <Field label="Short name" value={text} onInput={(v) => { setText(v.slice(0, LINK_NAME_MAX * 2)); setError(""); }} onEnter={save} disabled={busy} placeholder="handbook"
           hint={name ? <>Type <b class="tl-go">{linkWords(name)}</b> in the address bar to open it.</> : "Letters and digits, with a dash between words."} />

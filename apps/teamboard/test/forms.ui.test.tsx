@@ -143,7 +143,10 @@ it("moves and removes questions without losing the keyboard, and leaves the firs
   await mount(); await keep(); await menu();
   await press(labelled("More for Design request")); await press(row("Change this form"));
   expect(labelled("Move question 2 up")?.hasAttribute("disabled")).toBe(true);
+  const placed = document.querySelector('.rf > .sr-only[role="status"]');
+  expect(placed?.textContent).toBe("");
   await press(labelled("Move question 3 up"));
+  expect(placed?.textContent).toMatch(/^“What is it for\?” is 2 of \d now\.$/);
   expect(field("Question 2").value).toBe("What is it for?");
   await press(labelled("Remove question 2"));
   expect([field("Question 2").value, document.activeElement === field("Question 2")]).toEqual(["How big?", true]);

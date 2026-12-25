@@ -1239,13 +1239,17 @@ export function Chat({ c }: { c: Controller }) {
   const { attach: attachScroll, el: scroll } = useStickToBottom(tick, conv?.id, conv?.items.reduce((n, it) => n + (it.kind === "user" ? 1 : 0), 0) ?? 0);
   // Preserve viewport scroll anchor when auto-prepending earlier messages so scrolling up never jumps.
   const earlierAnchor = useRef<{ h: number; top: number } | null>(null);
+  /** The message the keyboard goes on to when the button it is on ("Show earlier messages") leaves with the last of them. */
+  const readOn = useRef<string>();
+  const onEarlier = () => !!document.activeElement?.closest(".ag-earlier");
   const loadEarlier = useCallback(() => {
     if (!s.conv) return;
+    readOn.current = onEarlier() ? s.conv.items[mounted.first - 1]?.id : undefined;
     const convId = s.conv.id;
     const el = scroll.current;
     if (el) earlierAnchor.current = { h: el.scrollHeight, top: el.scrollTop };
     setEarlier((prev) => ({ id: convId, at: withEarlier(count, prev.id === convId ? prev.at : LATEST) }));
-  }, [s.conv, scroll]);
+  }, [s.conv, scroll, mountKey]);
   /** The messages between an earlier part and the latest, from the side the person comes to them: up from below keeps the view where it is. */
   const gapEl = useRef<HTMLDivElement>(null);
   const loadBetween = useCallback(() => {
@@ -1255,8 +1259,17 @@ export function Chat({ c }: { c: Controller }) {
     const view = el.getBoundingClientRect();
     const fromAbove = (gapEl.current?.getBoundingClientRect().top ?? view.bottom) > view.top + view.height / 2;
     if (!fromAbove) earlierAnchor.current = { h: el.scrollHeight, top: el.scrollTop };
+    readOn.current = mounted.gap && onEarlier() ? s.conv.items[fromAbove ? mounted.gap.from : mounted.gap.to - 1]?.id : undefined;
     setEarlier((prev) => (prev.id === convId ? { id: convId, at: withBetween(count, prev.at, fromAbove) } : prev));
-  }, [s.conv, scroll]);
+  }, [s.conv, scroll, mountKey]);
+  useLayoutEffect(() => {
+    const id = readOn.current, now = document.activeElement;
+    readOn.current = undefined;
+    const to = id && (!now || now === document.body) ? scroll.current?.querySelector<HTMLElement>(`[data-item="${CSS.escape(id)}"]`) : undefined;
+    if (!to) return;
+    to.tabIndex = -1;
+    to.focus({ preventScroll: true });
+  }, [mountKey, scroll]);
   useLayoutEffect(() => {
     const a = earlierAnchor.current;
     const el = scroll.current;

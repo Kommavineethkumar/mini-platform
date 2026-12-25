@@ -197,7 +197,9 @@ function StopStage({ view, from, dir, mine, stageRef }: {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   return (
-    <div ref={ref} class={`show-stop k-${view?.k ?? "gone"}`}>
+    // biome-ignore lint/a11y/useSemanticElements: a stop of the show, not a set of form fields
+    // biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling block must take focus so the keyboard can scroll it.
+    <div ref={ref} class={`show-stop k-${view?.k ?? "gone"}`} role="group" aria-label="This stop" tabIndex={0}>
       {view ? <StopCards view={view} mine={mine} /> : <p class="show-gone muted">{GONE_TEXT}</p>}
     </div>
   );

@@ -166,7 +166,8 @@ export function ScreenPeek({ session, kind, entries, onPart }: {
         {changes && (!open || !showSketch) && <LinkButton tone="muted" class="screen-peek-seen" label={`Seen: clear ${changes}`} onClick={clearSeen}>Seen</LinkButton>}
       </div>
       {open && (
-        <figure class="screen-peek-card" aria-label={figureName} aria-describedby={describedBy}>
+        // With no part to press in it, the sketch itself takes focus so the keyboard can scroll it.
+        <figure class="screen-peek-card" tabIndex={onPart ? undefined : 0} aria-label={figureName} aria-describedby={describedBy}>
           {both && (
             <div class="screen-peek-side">
               <Segmented<PeekSide> label="Show" items={(Object.keys(PEEK_SIDES) as PeekSide[]).map((v) => ({ value: v, label: PEEK_SIDES[v] }))} value={side} onChange={setSide} />

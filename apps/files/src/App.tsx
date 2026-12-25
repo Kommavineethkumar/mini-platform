@@ -2405,10 +2405,12 @@ export function App() {
     closedRestoreNotice.workspace === mini.context?.workspace && closedRestoreNotice.visit === workspaceVisit.current &&
     <Banner class="error-note" tone="danger" role="alert" dismissLabel="Dismiss restore message"
       onDismiss={() => setClosedRestoreNotice(undefined)}>{closedRestoreNotice.text}</Banner>;
+  const bookmarkWords = bookmarkRead.kind === "error" && bookmarkRead.unconfirmed ? "Bookmark change not confirmed. Check the saved list before changing it again." : "Saved folder bookmarks could not be loaded.";
+  const recentWords = "Saved recent files could not be loaded.";
   // One banner at a time, most urgent first; the rest wait behind a quiet "{n} more" that opens them in place.
   const banners = ([
-    { key: "taken", node: takenView && <Banner class="access-taken" tone="warn" role="status" icon="lock" title={`${takenView.title}.`} attrs={{ "data-access-taken": "folder" }} action={<Button size="sm" onClick={openLibrary}>Open in Library</Button>}>{takenView.body}</Banner> },
-    { key: "unreadable", node: unreadableFolder && <Banner class="error-note" tone="danger"
+    { key: "taken", said: takenView && `${takenView.title}. ${takenView.body}`, node: takenView && <Banner class="access-taken" tone="warn" role="status" icon="lock" title={`${takenView.title}.`} attrs={{ "data-access-taken": "folder" }} action={<Button size="sm" onClick={openLibrary}>Open in Library</Button>}>{takenView.body}</Banner> },
+    { key: "unreadable", said: unreadableFolder?.message, node: unreadableFolder && <Banner class="error-note" tone="danger"
           action={<Button size="sm" onClick={(event) => {
             if (!mounted.current || folderFailureNow.current !== unreadableFolder
                 || unreadableFolder.workspace !== mini.context?.workspace || folderListing.current) return;
@@ -2419,10 +2421,10 @@ export function App() {
             // Re-reading the folder already on screen does not leave the current editor.
             void loadFolder(unreadableFolder.folder, sameFolder);
           }}>Retry folder</Button>}>{unreadableFolder.message}</Banner> },
-    { key: "error", node: error && <Banner class="error-note" tone="danger" dismissLabel="Dismiss message" onDismiss={() => setError("")}>{error}</Banner> },
-    { key: "storage", node: storageLine && <Banner class="access-taken" tone="warn" role="status" icon="lock" attrs={{ "data-access-taken": "storage" }} action={<Button size="sm" onClick={openLibrary}>Open in Library</Button>}>{storageLine}</Banner> },
-    { key: "bookmarks", node: bookmarkRead.kind === "error" && bookmarkRead.workspace === mini.context?.workspace && <Banner tone="warn">
-          {bookmarkRead.unconfirmed ? "Bookmark change not confirmed. Check the saved list before changing it again." : "Saved folder bookmarks could not be loaded."} <Button size="sm" onClick={event => {
+    { key: "error", said: error, node: error && <Banner class="error-note" tone="danger" dismissLabel="Dismiss message" onDismiss={() => setError("")}>{error}</Banner> },
+    { key: "storage", said: storageLine, node: storageLine && <Banner class="access-taken" tone="warn" role="status" icon="lock" attrs={{ "data-access-taken": "storage" }} action={<Button size="sm" onClick={openLibrary}>Open in Library</Button>}>{storageLine}</Banner> },
+    { key: "bookmarks", said: bookmarkWords, node: bookmarkRead.kind === "error" && bookmarkRead.workspace === mini.context?.workspace && <Banner tone="warn">
+          {bookmarkWords} <Button size="sm" onClick={event => {
             const read = bookmarkReadNow.current;
             if (!mounted.current || read !== bookmarkRead || read.kind !== "error" || read.workspace !== mini.context?.workspace) return;
             const field = filterRef.current;
@@ -2430,8 +2432,8 @@ export function App() {
             void loadBookmarks();
           }}>Retry bookmarks</Button>
         </Banner> },
-    { key: "recent", node: showingRecent && recentUnavailable && <Banner tone="warn">
-          Saved recent files could not be loaded. <Button size="sm" onClick={(event) => {
+    { key: "recent", said: recentWords, node: showingRecent && recentUnavailable && <Banner tone="warn">
+          {recentWords} <Button size="sm" onClick={(event) => {
             const read = recentReadNow.current;
             if (!mounted.current || read !== recentRead || read.kind !== "error" || read.workspace !== mini.context?.workspace) return;
             const field = filterRef.current;
@@ -2440,7 +2442,7 @@ export function App() {
             void loadRecent();
           }}>Retry recent files</Button>
         </Banner> },
-  ] satisfies { key: string; node: ComponentChildren }[]).filter((b) => !!b.node);
+  ] satisfies { key: string; said: string | false | null | undefined; node: ComponentChildren }[]).filter((b) => !!b.node);
   bannerCount.current = banners.length;
   const rich = zips.view(selection, preview) ?? richPreview();
   // The rows are on the page: not while they load, nor while the pictures stand in for them.
@@ -2466,6 +2468,8 @@ export function App() {
         <div class="quick-filters" role="group" aria-label="Quick filters" data-mini-region="file-column/filters" data-mini-region-label="Quick filters">{(["all", "files", "folders", "changed", "pictures", "recent", "blocked"] as Filter[]).filter((f) => filter === f || (f === "changed" ? git.here.length > 0 : f === "pictures" ? hasPictures : f === "recent" ? recentCount > 0 || recentUnavailable : f === "blocked" ? blockedCount > 0 : true)).map((f) => <Chip key={f} pressed={filter === f} onClick={() => { setFilter(f); if (f !== "all" && f !== "files" && f !== "folders") setQuery(""); }}>{f === "all" ? "All" : f[0]!.toUpperCase() + f.slice(1)}{f === "changed" && git.here.length > 0 && <span class="git-count">{git.here.length.toLocaleString("en-US")}</span>}</Chip>)}</div>
         {!path && !searching && <ProjectTray workspace={mini.context?.workspace} home={folderConfirmed ? entries : undefined} selection={foreign ? null : selection} onOpen={openPaper} />}
         {(bannersOpen ? banners : banners.slice(0, 1)).map((b) => <Fragment key={b.key}>{b.node}</Fragment>)}
+        {/* What waits behind "{n} more" is not on the page, so nothing told a screen reader that it came. */}
+        <span class="sr-only" role="status">{bannersOpen ? "" : banners.slice(1).map((b) => b.said).join(" ")}</span>
         {banners.length > 1 && <button type="button" class="banner-more" aria-expanded={bannersOpen} onClick={() => setBannersOpen((v) => !v)}>{bannersOpen ? "Show fewer" : `${banners.length - 1} more`}</button>}
         {!listLoading && !searching && !inChanged && !picking.active && fresh.strip}
         {listLoading ? <div class="loading"><Spinner/> {searching ? "Loading folder…" : "Loading workspace"}</div> : !listDrawn ? <PicturesGrid entries={shown as FileEntry[]} selection={selection} listRef={listRef} onOpen={(entry) => { pointAtRow(); selectEntry(entry, narrow); }} /> : <div class={`file-list mini-scroll-fade${picking.active ? " picking" : ""}${tree.on ? " tree" : ""}`} id={`${listId}-list`} ref={listRef} onScroll={keepPlace} role="listbox" {...tree.box} aria-multiselectable={picking.on || undefined} aria-label="Files and folders" aria-activedescendant={selectedIndex < 0 ? undefined : rowId(selectedIndex)} data-mini-region="file-column/list" data-mini-region-label="File list" tabIndex={0} onContextMenu={rowMenu.onMenu} onKeyDown={(e) => { if (!rowMenu.onKey(e, listKeyRow(e))) onListKey(e); }}>

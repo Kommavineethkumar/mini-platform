@@ -8,6 +8,7 @@ import { explain } from "../../api/client";
 import { tellBuilderSent } from "../../state/builderHook";
 import { appById, openView } from "../../state/store";
 import { focusIsLost, useKeepPlaceInDialog } from "../common/keepPlace";
+import { SaidWhenSettled } from "../common/said";
 import { Loading } from "../common/ui";
 import { audience, canChoosePeople, fileName, fingerprint, keepsRecords, names, peopleIn, readShare, shareApp, sharePlaces, stopSharing, takeBack, type Member, type SharedPackage, type SharePlace, type ShareState } from "./shareModel";
 import "./share.css";
@@ -181,6 +182,7 @@ function InPlace({ pkg, tree, place, places, onPlace, stopping, show, onClose, t
           {(choose || some) && <Radio name="sha-who" checked={some} onChange={() => setSome(true)} label="Only people I choose" />}
           {some && <div class="sha-people">
             {people.length > SEARCH_FROM && <Field icon="search" value={query} onInput={setQuery} placeholder="Search people" ariaLabel="Search people" />}
+            {people.length > SEARCH_FROM && <SaidWhenSettled text={!query.trim() ? "" : listed.length ? `${listed.length} found` : "Nobody here matches that."} />}
             {/* biome-ignore lint/a11y/useSemanticElements: the group around it is the question; this names the list inside it */}
             <div class="sha-rows" role="group" aria-label="People">
               {listed.map((p) => <Checkbox key={p.id} checked={picked.has(p.id)} onChange={(on) => toggle(p.id, on)} label={<span class="sha-who"><Avatar name={p.name} size={16} />{p.name}</span>} />)}

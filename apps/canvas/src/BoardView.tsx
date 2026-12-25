@@ -393,6 +393,8 @@ export interface BoardViewProps {
   setLayoutPicker: (on: boolean) => void;
 }
 
+/** The notes and groups whose buttons leave with the press: the keyboard goes back to the board. */
+const PRESSED_AWAY = ".canvas-notes, .sel-group, .laser-pill, .follow-pill, .vote-pill, .timer-pill";
 /** How narrow the pane is before the toolbar folds its extra controls into More (and the tools show only their glyphs). With a finger the
  *  buttons are twice as wide, so the bar runs out of room sooner. */
 export const NARROW_BAR = "(max-width: 560px), (pointer: coarse) and (max-width: 760px)";
@@ -708,14 +710,16 @@ export function BoardView(p: BoardViewProps): JSX.Element {
   // button, a time-out, Escape, the "Close without keeping…" dialog inside it. Remember the focused element before the DOM
   // changes; if it went with them and focus fell to the page, hand it back to the panel's toolbar button (Comments, or
   // Chat while it shows), else to the board, never to nothing. Focus moving inside a panel that stays is the panel's own
-  // business: this only acts once the whole notice or panel is gone.
+  // business: this only acts once the whole notice or panel is gone. A button on a note under the toolbar or over the board
+  // ("Stop", "Dismiss") and one for the selection ("Delete") goes as it is pressed: that one hands it to the board.
   const lostFocus = useRef<{ from: Element; to: "board" | "comments" | "chat" } | null>(null);
   {
     const at = stageRef.current?.ownerDocument.activeElement;
     const app = stageRef.current?.closest(".canvas-app");
     const notice = at && app?.contains(at) ? at.closest(".mini-toast") : null;
     const panel = at && app?.contains(at) && !notice ? at.closest('.chat.feedback, .chat[data-mini-region="chat"]') : null;
-    lostFocus.current = notice ? { from: notice, to: "board" } : panel ? { from: panel, to: panel.classList.contains("feedback") ? "comments" : "chat" } : null;
+    lostFocus.current = notice ? { from: notice, to: "board" } : panel ? { from: panel, to: panel.classList.contains("feedback") ? "comments" : "chat" }
+      : at && app?.contains(at) && at.closest(PRESSED_AWAY) ? { from: at, to: "board" } : null;
   }
   useLayoutEffect(() => {
     const lost = lostFocus.current;
@@ -784,7 +788,9 @@ export function BoardView(p: BoardViewProps): JSX.Element {
       <Button size="sm" kind="ghost" onClick={() => setIncomplete(null)}>Dismiss</Button>
       <details class="set-disc">
         <summary>Unconfirmed shapes ({incomplete.missing.length})</summary>
-        <div style={{ maxHeight: "6rem", overflow: "auto" }}>
+        {/* biome-ignore lint/a11y/useSemanticElements: words to read, not a set of form fields */}
+        {/* biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling block must take focus so the keyboard can scroll it. */}
+        <div role="group" aria-label="Unconfirmed shapes" tabIndex={0} style={{ maxHeight: "6rem", overflow: "auto" }}>
           {incomplete.missing.map((id, i) => <Fragment key={id}>{i > 0 && ", "}<span title={id}>{shapeName(store.current.doc.get(id))}</span></Fragment>)}
         </div>
       </details>

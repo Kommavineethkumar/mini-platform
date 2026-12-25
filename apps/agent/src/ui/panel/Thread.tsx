@@ -9,7 +9,7 @@ import { useEffect, useId, useMemo, useReducer, useRef, useState } from "preact/
 import { withoutBlock } from "../../core/compare";
 import type { Conversation, Run, Step } from "../../core/types";
 import { OtherModel, WaitWords } from "../run/ModelDown";
-import { useScrollStop } from "../keyFocus";
+import { onToNew, useScrollStop } from "../keyFocus";
 import { runFailure } from "../runFailure";
 import { AfterChanges } from "../afterChanges";
 import { AppsUsed } from "../AppsUsed";
@@ -600,7 +600,7 @@ export function PanelThread({ c, s, run }: { c: Controller; s: UiState; run: Run
     <>
       {past.length > 0 && (
         <div class="pn-earlier">
-          {start > 0 && <Button size="sm" kind="ghost" onClick={() => setExtra(extra + PAST_WINDOW)}>Show earlier turns ({start})</Button>}
+          {start > 0 && <Button size="sm" kind="ghost" onClick={(e) => { onToNew(e, ".pn-earlier", ".pn-past-row", 0); setExtra(extra + PAST_WINDOW); }}>Show earlier turns ({start})</Button>}
           {/* biome-ignore lint/a11y/useSemanticElements: see PastTurn: a <ul> here would restyle the lists of an opened reply */}
           <div class="pn-past-list" role="list" aria-label="Earlier turns">
             {past.slice(start).map((t) => <PastTurn key={t.id} c={c} s={s} turn={t} conv={conv} loaded={loaded} />)}

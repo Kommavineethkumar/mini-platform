@@ -149,7 +149,7 @@ function Row({ c, s, it, ask }: { c: Controller; s: UiState; it: MemoryItem; ask
         {edit === undefined ? (
           <div class="mem-text">{it.text}</div>
         ) : (
-          <Field value={edit} onInput={changeEdit} autoFocus onEnter={() => void saveEdit()} error={editError}
+          <Field ariaLabel="Change this note" value={edit} onInput={changeEdit} autoFocus onEnter={() => void saveEdit()} error={editError}
             trailing={<><Button size="sm" kind="primary" onClick={() => void saveEdit()} disabled={saving}>{saving ? "Saving…" : "Save"}</Button><Button size="sm" onClick={cancelEdit} disabled={saving}>Cancel</Button></>} />
         )}
         {it.type === "episode" && it.detail && <div class="mem-sub">{it.detail.slice(0, 160)}</div>}
@@ -176,8 +176,8 @@ function Row({ c, s, it, ask }: { c: Controller; s: UiState; it: MemoryItem; ask
       <div class="mem-acts">
         {held ? (
           <>
-            <Button size="sm" onClick={() => setConfirmSave(true)}>Save</Button>
-            <Button size="sm" kind="primary" onClick={() => void c.declineMemory(it.id)}>No thanks</Button>
+            <Button size="sm" label={`Save: ${it.text}`} onClick={() => setConfirmSave(true)}>Save</Button>
+            <Button size="sm" kind="primary" label={`No thanks: ${it.text}`} onClick={() => void c.declineMemory(it.id)}>No thanks</Button>
             {confirmSave && (
               <Confirm title="Save this anyway?" confirmLabel="Save anyway"
                 body={<>A page the agent read while learning “{it.text}” tried to give it instructions. Once saved, the agent uses this in later tasks. {heldSource(it)}</>}
@@ -704,6 +704,7 @@ export function MemorySheet({ c, s }: { c: Controller; s: UiState }) {
             <Field value={find} onInput={setFind} icon="search" placeholder="Find a note" ariaLabel="Find a remembered item"
               trailing={find ? <IconButton icon="x" size={12} label="Clear" onClick={() => setFind("")} /> : <kbd class="ag-find-kbd" title="Press / to find">/</kbd>} />
           )}
+          <span class="visually-hidden" role="status">{find.trim() ? `${plural(shown.length, "note")} found` : ""}</span>
           {live.length > 0 && shown.length === 0 && find.trim()
             ? <div class="muted">Nothing here matches “{find.trim()}”. <button type="button" class="ag-look-reset" onClick={() => setFind("")}>Clear the search</button></div>
             : live.length > 0 && shown.length === 0

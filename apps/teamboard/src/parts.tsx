@@ -1,5 +1,5 @@
-import type { ComponentChildren } from "preact";
-import { Avatar, Button, EmptyPanel, Icon, Pill } from "@mini/kit";
+import type { ComponentChildren, JSX, RefObject } from "preact";
+import { Avatar, Button, EmptyPanel, Icon, Pill, useKeepFocus } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import { useEffect, useState } from "preact/hooks";
 import { assigneeKind, assigneeName, workLabel, workTone } from "./core";
@@ -159,4 +159,10 @@ export function MentionText({ text, people, mark }: { text: string; people: read
     const id = /^@\{(?:user:)?([^}]+)\}$/.exec(part)?.[1];
     return id ? <span key={i} class="tb-in-mention">@{people.find((p) => p.id === id)?.name ?? "someone"}</span> : mark ? mark(part) : part;
   })}</>;
+}
+
+/** A box that keeps the keyboard when the control it was on goes: on to the one beside it. Not around a dialog, which looks after its own. */
+export function KeepsFocus({ box, ...rest }: Omit<JSX.HTMLAttributes<HTMLDivElement>, "ref"> & { box: RefObject<HTMLDivElement> }) {
+  useKeepFocus(box);
+  return <div {...rest} ref={box} />;
 }

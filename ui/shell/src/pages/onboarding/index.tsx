@@ -753,6 +753,18 @@ export function ModelStep(c: Ctx) {
     (box.querySelector<HTMLElement>(`[data-detect="${CSS.escape(k)}"] button`) ?? box.querySelector<HTMLElement>("[data-detect] button.onb-act:not(:disabled)")
       ?? box.closest("[data-onb-page]")?.querySelector<HTMLElement>(".onb-foot .btn.primary"))?.focus({ preventScroll: true });
   }, [linking, linked]);
+  // The button that opens the form of a model goes, and the form goes with its own buttons: into its first field, back to the button
+  // that opened it, or on to Continue once it is connected.
+  const byHand = useRef<HTMLDivElement>(null);
+  const formOf = useRef<{ kind?: string; saved?: boolean }>({});
+  useLayoutEffect(() => {
+    const { kind, saved } = formOf.current, a = document.activeElement;
+    formOf.current = { kind: open?.kind };
+    if (a && a !== document.body) return;
+    if (open) byHand.current?.querySelector<HTMLElement>(`[data-kind="${CSS.escape(open.kind)}"] input`)?.focus();
+    else if (kind) ((saved ? byHand.current?.closest("[data-onb-page]")?.querySelector<HTMLElement>(".onb-foot .btn.primary") : undefined)
+      ?? byHand.current?.querySelector<HTMLElement>(`[data-kind="${CSS.escape(kind)}"] button`))?.focus({ preventScroll: true });
+  }, [open?.kind]);
   const connect = async (a: AutoConnect) => {
     const k = detectKey(a);
     if (foundBox.current?.contains(document.activeElement)) tried.current = k;
@@ -768,7 +780,7 @@ export function ModelStep(c: Ctx) {
     if (Object.keys(e).length) return;
     const ok = await act.run(() => api.addProvider(providerBody(open)));
     setOpen((o) => (o ? { ...o, apiKey: "" } : o));
-    if (ok !== undefined) { setOpen(undefined); c.toast("Connected. The key is in the vault."); void prov.reload(); }
+    if (ok !== undefined) { formOf.current.saved = true; setOpen(undefined); c.toast("Connected. The key is in the vault."); void prov.reload(); }
   };
   const finish = async () => { const ok = await act.run(() => saveSetting("agent.mode", mode)); if (ok !== undefined) c.next(); };
   const modeInfo = AGENT_MODES.find((m) => m.value === mode);
@@ -810,9 +822,9 @@ export function ModelStep(c: Ctx) {
         <summary>More options</summary>
         <div class="onb-more-body">
           <div class="onb-eyebrow">Or set one up yourself</div>
-          <div class="onb-list">
+          <div class="onb-list" ref={byHand}>
             {PROVIDER_KINDS.filter((p) => p.value !== "openai_compatible").map((p) => (
-              <div>
+              <div data-kind={p.value}>
                 <div class="onb-prov">
                   <LeadTile><Tile icon={p.value === "ollama" ? "cpu" : p.value === "anthropic" ? "key" : "globe"} size={30} radius={8} /></LeadTile>
                   <span style={{ flex: 1, minWidth: 0 }}><span style={{ display: "block", fontWeight: "var(--fw-semibold)", fontSize: "var(--fs-body)" }}>{p.label}</span><span class="muted" style={{ display: "block", fontSize: "var(--fs-sm)" }}>{p.value === "ollama" ? "Models on this computer" : "Paste an API key"}</span></span>
