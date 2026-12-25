@@ -56,10 +56,10 @@ it("asks while the starter apps are still going in: six goals in sight, the rest
   expect(document.activeElement).toBe(goalButton("week"));
   expect(root.querySelector("[data-onb-primary]")).toBe(goalButton("week"));
   await press(must(root.querySelector<HTMLButtonElement>("[data-goals-more]")));
-  // Without the small everyday apps in the catalogue: the four that are left, all from one group, so no heading.
-  expect(root.querySelectorAll("[data-goal]")).toHaveLength(9);
+  // Without the small everyday apps in the catalogue: the five that are left, all from one group, so no heading.
+  expect(root.querySelectorAll("[data-goal]")).toHaveLength(10);
   expect(root.querySelector("h3")).toBeNull();
-  expect(document.activeElement).toBe(goalButton("idea"));
+  expect(document.activeElement).toBe(root.querySelectorAll("[data-goal]")[6]);
 });
 
 it("puts a goal's apps first and opens them side by side before the rest are in", async () => {

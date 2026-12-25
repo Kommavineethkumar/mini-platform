@@ -43,6 +43,8 @@ export const START_GOALS: readonly StartGoal[] = [
     words: ["write", "writing", "note", "jot", "draft", "list"], open: [main("notes", "note")] },
   { id: "week", title: "Plan my week", sub: "Your week on one page, ready to fill in.", icon: "cal", at: "work",
     words: ["plan", "planning", "week", "weekly", "schedule", "agenda"], open: [main("schedule", "week")] },
+  { id: "ask", title: "Say what I need, in my own words", sub: "The Agent does it in your apps, and asks first.", icon: "agent", at: "work",
+    words: ["ask", "agent", "assistant", "ai"], open: [main("agent", "ideas")] },
   { id: "project", title: "Keep track of a project", sub: "A board for what is next, under way and done.", icon: "kanban", at: "work",
     words: ["project", "track", "tracking", "task", "todo", "board", "kanban"], open: [main("teamboard", "project")] },
   { id: "read", title: "Read a PDF and keep notes", sub: "A document to try, with your notes beside it.", icon: "reader", at: "work",
