@@ -216,7 +216,7 @@ export function VoiceSettings(props: PageProps) {
           control={<Toggle label="Send after I stop talking" on={prefs.autoSend} onChange={(autoSend) => save({ autoSend })} />} />
       </SettingGroup>
       <SettingGroup title="Speaking">
-        <Setting id="voice-speak" title="Speak replies" sub={canSpeak ? "Read confirmations and answers aloud." : "This window has no speech synthesis."}
+        <Setting id="voice-speak" title="Speak replies" sub={canSpeak ? "Read confirmations and answers aloud." : "This computer has no voice that Mini can use, so it can't read aloud."}
           control={<Toggle label="Speak replies" on={prefs.speakReplies} disabled={!canSpeak} onChange={(speakReplies) => save({ speakReplies })} />} />
         <Setting id="voice-voice" title="Voice" sub="The voice Mini speaks with."
           control={<Select ariaLabel="Voice" width={220} value={prefs.voice} options={voiceOptions} disabled={!canSpeak} onChange={(voice) => save({ voice })} />} />
