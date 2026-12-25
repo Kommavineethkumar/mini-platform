@@ -17,8 +17,8 @@
 import * as MINI from "@mini/types/appIds";
 
 const AGENT = MINI.agent;
-/** What `parseLaunch` reads, and `skills` (opens the Skills sheet). Everything else says where the view is, and stays. */
-const ONCE: ReadonlySet<string> = new Set(["prefill", "prompt", "text", "page", "attachments", "send", "source", "mode", "recipe", "crossing", "from", "fresh", "intent", "data", "skills"]);
+/** What `parseLaunch` reads, `skills` (opens the Skills sheet), and `ideas` and `idea` (what the Agent can do, or one thing of it). Everything else says where the view is, and stays. */
+const ONCE: ReadonlySet<string> = new Set(["prefill", "prompt", "text", "page", "attachments", "send", "source", "mode", "recipe", "crossing", "from", "fresh", "intent", "data", "skills", "ideas", "idea", "startWith"]);
 
 /**
  * A tab another app asked for in the Terminal, with a command at its prompt: once it is open, starting the pane again must not
