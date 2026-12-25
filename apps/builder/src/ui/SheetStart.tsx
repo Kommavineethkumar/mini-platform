@@ -1,7 +1,7 @@
 // Start › Or start from a spreadsheet (docs/design/builder-from-sheet.md): the ways in. A file is chosen, dropped anywhere on Start,
 // or its rows are pasted into the box. What was found is then confirmed in place (SheetStep.tsx), which loads with the first file:
 // Start's own first frame reads no spreadsheet code.
-import { Banner, Button, Icon } from "@mini/kit";
+import { Banner, Button, Icon, platformKind } from "@mini/kit";
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { SheetPlan, SheetRows } from "../core/fromSheet";
@@ -23,6 +23,8 @@ export interface SheetStartProps {
 interface Given { key: number; file: string; book: Book; first: Sheet; pasted?: string }
 
 const ACCEPT = ".xlsx,.xlsm,.csv,.tsv,.txt,text/csv,text/tab-separated-values,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+/** On Linux the window hears of a dropped file and is not given it: a list of addresses that reads as empty. A link's can be read. */
+const mayBeUngiven = (e: DragEvent) => { const types = [...(e.dataTransfer?.types ?? [])]; return !types.includes("Files") && types.includes("text/uri-list") && !types.includes("text/plain"); };
 const says = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 export function useSheetStart(p: SheetStartProps | undefined): { entry: ComponentChildren; step: ComponentChildren; over: ComponentChildren; onPaste: (e: ClipboardEvent) => void } {
@@ -70,6 +72,7 @@ export function useSheetStart(p: SheetStartProps | undefined): { entry: Componen
     let away: ReturnType<typeof setTimeout> | undefined;
     const files = (e: DragEvent) => e.dataTransfer?.types.includes("Files") === true;
     const drag = (e: DragEvent) => {
+      if (mayBeUngiven(e)) e.preventDefault();
       if (!files(e)) return;
       e.preventDefault();
       setOver(true);
@@ -78,6 +81,11 @@ export function useSheetStart(p: SheetStartProps | undefined): { entry: Componen
       away = setTimeout(() => setOver(false), 400);
     };
     const drop = (e: DragEvent) => {
+      if (mayBeUngiven(e) && !e.dataTransfer?.getData("text/uri-list")) {
+        e.preventDefault();
+        setProblem("Linux doesn't hand Builder a dropped file. Press the button to choose a spreadsheet.");
+        return;
+      }
       if (!files(e)) return;
       e.preventDefault();
       clearTimeout(away);
@@ -116,7 +124,7 @@ export function useSheetStart(p: SheetStartProps | undefined): { entry: Componen
       <>
         <div class="bd-sheet-in" data-prominent="">
           <Icon name="columns" size={20} />
-          <p><b>Start from a spreadsheet</b><span class="muted small">Your stock list, members or jobs become an app with your rows in it. Drop a file here, or paste its rows.</span></p>
+          <p><b>Start from a spreadsheet</b><span class="muted small">Your stock list, members or jobs become an app with your rows in it. {platformKind() === "linux" ? "Choose a file, or paste its rows here." : "Drop a file here, or paste its rows."}</span></p>
           {pick}
         </div>
         {wrong}
