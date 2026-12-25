@@ -59,6 +59,7 @@ export * from "./listMotion";
 export * from "./unfold";
 export * from "./menuGroup";
 export * from "./keepClear";
+export * from "./searchField";
 export * from "./firstKey";
 export * from "./stripRoom";
 export * from "./zoom";

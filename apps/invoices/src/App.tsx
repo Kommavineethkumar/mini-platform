@@ -2,7 +2,7 @@
 // what the worker answers is what is shown.
 import { mini } from "@mini/sdk";
 import { mineId } from "@mini/sdk/linked";
-import { asksFirstStep, Button, EmptyPanel, ErrorNote, Field, IconButton, LinkButton, MenuItem, Popover, Skeleton, type StackToast, ToastStack } from "@mini/kit";
+import { asksFirstStep, Button, EmptyPanel, ErrorNote, SearchField, IconButton, LinkButton, MenuItem, Popover, Skeleton, type StackToast, ToastStack } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { type InvoiceOut, minorOf, type RowOut, sheetIn } from "./answers";
 import { copyText } from "@mini/kit/src/copyText";
@@ -149,7 +149,7 @@ export function App() {
                 <Button kind="primary" icon="plus" onClick={() => toForm()}>New invoice</Button>
                 {more}
               </header>
-              {(setup.invoices >= FIND_FROM || typed) && <Field ariaLabel="Find by client or number" icon="search" type="search" placeholder="Find by client or number" value={typed} onInput={setTyped} />}
+              {(setup.invoices >= FIND_FROM || typed) && <SearchField label="Find by client or number" value={typed} onInput={setTyped} />}
               {typed && query && <p class="sr-only" role="status">{`${list.count} found`}</p>}
               {list.invoices.length ? <InvoiceList rows={list.invoices} more={list.more} onOpen={toOne} onPaid={(of: RowOut) => setDialog({ kind: "pay", of })} onMore={() => setLimit((n) => n + STEP)} />
                 : <EmptyPanel size="compact" icon="search" title="No invoice has those words" body="Try the client's name or the number." secondary={{ label: "Show all", onClick: () => setTyped("") }} />}

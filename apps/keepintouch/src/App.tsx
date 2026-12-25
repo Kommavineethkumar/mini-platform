@@ -4,7 +4,7 @@ import { mini } from "@mini/sdk";
 import { onBroughtFiles } from "@mini/sdk/broughtFile";
 import { mineId, mineKey } from "@mini/sdk/linked";
 import { onStartWith } from "@mini/sdk/startWith";
-import { Avatar, Button, Chip, ChipGroup, EmptyPanel, ErrorNote, Field, IconButton, MenuItem, MenuSep, Popover, SETTLE_SM, Sheet, Skeleton, ToastStack, useKeepFocus, useListMotion, useSettle, type StackToast } from "@mini/kit";
+import { Avatar, Button, Chip, ChipGroup, EmptyPanel, ErrorNote, SearchField, IconButton, MenuItem, MenuSep, Popover, SETTLE_SM, Sheet, Skeleton, ToastStack, useKeepFocus, useListMotion, useSettle, type StackToast } from "@mini/kit";
 import { useWide } from "@mini/kit/src/useWide";
 import type { ComponentChildren } from "preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
@@ -274,7 +274,7 @@ export function App() {
               <IconButton icon="more" label="More" haspopup="menu" onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMore({ x: r.right - 250, y: r.bottom + 4 }); }} />
             </header>
             {(people.length >= SEARCH_FROM || query || circles.length > 1) && <div class="kt-filters">
-              {(people.length >= SEARCH_FROM || query) && <Field ariaLabel="Search people and notes" type="search" icon="search" placeholder="Search people and notes" value={query} onInput={setQuery} />}
+              {(people.length >= SEARCH_FROM || query) && <SearchField label="Search people and notes" value={query} onInput={setQuery} />}
               {circles.length > 1 && <ChipGroup label="Show one group">
                 {chips.map((c) => <Chip key={c.name} pressed={c.name === here} onClick={() => setCircle(c.name === here ? "" : c.name)}>{c.name}</Chip>)}
                 {chips.length < circles.length && <Chip onClick={() => setAllCircles(true)}>{`${circles.length - chips.length} more`}</Chip>}

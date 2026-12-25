@@ -3,7 +3,7 @@ import type { BroughtFile } from "@mini/bring/drop";
 import { mini } from "@mini/sdk";
 import { onBroughtFiles } from "@mini/sdk/broughtFile";
 import { onStartWith } from "@mini/sdk/startWith";
-import { Button, Chip, ChipGroup, EmptyPanel, ErrorNote, Field, IconButton, MenuItem, Popover, Segmented, Select, SETTLE_SM, Sheet, Skeleton, type StackToast, ToastStack, useKeepFocus, useListMotion, useSettle } from "@mini/kit";
+import { Button, Chip, ChipGroup, EmptyPanel, ErrorNote, SearchField, IconButton, MenuItem, Popover, Segmented, Select, SETTLE_SM, Sheet, Skeleton, type StackToast, ToastStack, useKeepFocus, useListMotion, useSettle } from "@mini/kit";
 import { useWide } from "@mini/kit/src/useWide";
 import type { ComponentChildren } from "preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
@@ -202,7 +202,7 @@ export function App() {
             </header>
             {(finished || count("finished") > 0) && <Segmented label="Which titles" value={tab} onChange={setTab} items={([["open", "Your list"], ["finished", STATE_WORD.finished]] as const).map(([value, label]) => ({ value, label: <>{label}<span class="wr-count num">{count(value)}</span></> }))} />}
             {(searching || (choosing && (kinds.length > 1 || filters.length > 0))) && <div class="wr-filters">
-              {searching && <Field ariaLabel="Search your titles" type="search" icon="search" placeholder="Search" value={query} onInput={setQuery} />}
+              {searching && <SearchField label="Search your titles" placeholder="Search" value={query} onInput={setQuery} />}
               {choosing && filters}
               {choosing && kinds.length > 1 && <ChipGroup label="Show only">{kinds.map((k) => <Chip key={k.kind} pressed={kind === k.kind} count={k.count} onClick={() => setKind(kind === k.kind ? undefined : k.kind)}>{KIND_WORD[k.kind].many}</Chip>)}</ChipGroup>}
             </div>}
