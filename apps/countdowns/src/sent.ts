@@ -26,7 +26,8 @@ export function sentLine(params: unknown, today: string): string | null {
     const read = readLine(piece.replace(/[.!?]+$/, ""), today);
     if (!read?.date || read.up || (read.date < today && !read.yearly)) continue;
     const name = short(/\p{L}/u.test(read.name) && !(title && LABEL.test(read.name)) ? read.name : title || (pieces.find((p) => p !== piece) ?? ""));
-    return `${name} ${fullDate(read.date)}${read.time ? ` ${timeText(read.time)}` : ""}${read.yearly ? " every year" : ""}`.trim();
+    // Words picked from the middle of a sentence begin in lower case, and a name does not.
+    return `${name.replace(/^\p{Ll}(?=\p{Ll}|\s)/u, (c) => c.toUpperCase())} ${fullDate(read.date)}${read.time ? ` ${timeText(read.time)}` : ""}${read.yearly ? " every year" : ""}`.trim();
   }
   return short(title || pieces[0] || "");
 }

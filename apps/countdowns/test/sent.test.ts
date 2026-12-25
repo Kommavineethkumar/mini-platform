@@ -6,6 +6,7 @@ const line = (text: unknown, title = "Course guide") => sentLine({ intent: "shar
 it("finds the first day still to come, and what the words say of it", () => {
   expect(line("Published 3 May 2019. Applications close on 1 February.")).toBe("Applications close 1 February 2027");
   expect(line("- [ ] Hand in the **essay** by 5 Feb")).toBe("Hand in the essay 5 February 2027");
+  expect(line("final exam for this course is on 12 March 2027")).toBe("Final exam for this course 12 March 2027");
   expect(line("Mum's birthday 4 June every year")).toBe("Mum's birthday 4 June 2027 every year");
 });
 it("names a day that has no words of its own after the title", () => {
