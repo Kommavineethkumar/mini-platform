@@ -31,6 +31,10 @@ extend an action in the same change, and correct the row here.
    (`isStill` and `leftAs` in `sdk/js/src/undo.ts`). Keep its input under 8 KB and five levels deep, with no key named like a
    secret (`token`, `pass`…): the Agent and the bar leave out an undo that is not. Add the app to `changed-since.test.ts`,
    `taken-back.test.ts` and `undo-offered.test.ts` in the Agent's score.
+12. **Say what the answer holds.** The action's `output` in the manifest names its fields, ids and names first. A list of changes
+    puts one app's answer into the next app's input (`{{1.trip.id}}`), and is refused when the manifest names some fields and not
+    that one (`knownToLack` in `apps/agent/src/core/together.ts`). `test/harness-eval/tasks/taken-back.test.ts` holds each app's
+    chain of changes to it.
 
 ## Changing what a team shares
 

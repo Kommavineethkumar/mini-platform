@@ -46,8 +46,9 @@ const DOWN = /\b50[0234]\b|\b(down for|under|scheduled) maintenance\b|\btemporar
 
 /** A line that is only there until the page is: "Loading…", "Please wait". The whole line, whatever dots, bars or per cents stand around it. Two of the words mean something else without their dots (a shop, a download). */
 const LOADING = /^[\s\p{P}\p{S}\d]*(?:(?:still |now )?loading(?: (?:page|content|data|results|your \p{L}+))?|please wait|one moment(?: please)?|hang on|wird geladen|l[äa]dt|(?:einen )?moment bitte|bitte warten|chargement(?: en cours)?|veuillez patienter|cargando|(?:por favor,? )?espere(?: por favor)?|caricamento(?: in corso)?|attendere(?: prego)?|carregando|a carregar|(?:por favor,? )?aguarde|laden(?=\s*(?:…|\.\.))|(?:even geduld|een ogenblik)(?: a\.?u\.?b| alstublieft)?|लोड हो रहा है|(?:कृपया )?प्रतीक्षा करें|(?:कृपया )?रुकें|ஏற்றுகிறது|ஏற்றப்படுகிறது|(?:தயவுசெய்து )?காத்திருக்கவும்|లోడ్ అవుతోంది|লোড হচ্ছে|लोड होत आहे|読み込み中(?:です)?|ロード中|(?:正在)?加载中?|(?:正在)?載入中?|로딩 ?중|불러오는 중(?:입니다)?|(?:идёт |идет )загрузка|загрузка(?=\s*(?:…|\.\.))|подождите)[\s\p{P}\p{S}\d]*$/iu;
-/** Whether a line of the page says that something of it is still to come. */
-export const saysLoading = (lines: readonly string[]): boolean => lines.some((l) => l.length < 80 && LOADING.test(l.normalize("NFC")));
+/** Whether a page may have more to show in a moment: a line of it says so, or it holds next to nothing. Of a page watched for one part (`whole` false), little may be all there is. */
+export const mayFill = (r: Reading, url: string, whole: boolean): boolean => saysLoading(r.lines) || (whole ? wordsOn(r.lines, FEW) < FEW : readingProblem(r, url) === "empty");
+const saysLoading = (lines: readonly string[]): boolean => lines.some((l) => l.length < 80 && LOADING.test(l.normalize("NFC")));
 
 interface At { host: string; path: string; front: boolean }
 const at = (url: string): At | null => {

@@ -4,13 +4,18 @@ import { Button, Chip, ChipGroup, Disclosure, EmptyPanel, ErrorNote, Skeleton, T
 import { useEffect, useRef, useState } from "preact/hooks";
 import { summary, TONES, type Fields, type Row } from "./core";
 import { CountdownForm } from "./CountdownForm";
+import { localDay } from "./days";
+import { sentLine } from "./sent";
+import { toSchedule } from "./toSchedule";
 import { counts, explain, useCountdowns } from "./useCountdowns";
 import type { Undo } from "./worker";
 
 const TITLE = "Countdowns", TOAST_MS = 8000;
 const STARTERS = ["New Year 1 January every year", "Exam 14 March", "Stopped smoking 1 January"];
 const starterName = (s: string): string => s.replace(/ \d.*/, "");
-type Open = { row?: Row; line?: string };
+const BUSY = "Finish or close what is open in Countdowns first.";
+/** `turn`: goes up with every line another app hands over, so that the form starts again with it. */
+type Open = { row?: Row; line?: string; turn?: number };
 
 const asked = (params: unknown): string => { const id = (params as { countdown?: unknown } | null | undefined)?.countdown; return typeof id === "string" ? id : ""; };
 
@@ -28,12 +33,24 @@ function CountRow({ row, onOpen }: { row: Row; onOpen: (row: Row) => void }) {
 
 export function App() {
   const { rows, error, reload } = useCountdowns();
-  const [open, setOpen] = useState<Open | null>(null), [toasts, setToasts] = useState<StackToast[]>([]), [want, setWant] = useState(() => asked(mini.view?.params));
+  const [open, setOpen] = useState<Open | null>(null), [toasts, setToasts] = useState<StackToast[]>([]), [want, setWant] = useState("");
+  /** Words another app handed over, as a line for the form. They wait for the list, and for what is half written. */
+  const [sent, setSent] = useState<string | null>(null);
   const main = useRef<HTMLElement>(null), toastId = useRef(0);
   /** The key of one that is linked to something in another app, until the list is here. */
   const [linked, setLinked] = useState<string | null>(null), typed = useRef(false);
   useKeepFocus(main);
-  useEffect(() => mini.on("params", (p) => setWant(asked(p))), []);
+  useEffect(() => mini.onViewParams((params, handoff) => {
+    const line = sentLine(params, localDay(Date.now()));
+    if (line === null) setWant(asked(params));
+    // A view that was drawn again is told what it was opened with once more: those words have been here already.
+    else if (!handoff?.resume) setSent(line);
+  }), []);
+  useEffect(() => {
+    if (sent === null || !rows) return;
+    setSent(null);
+    if (typed.current) failed(new Error(BUSY)); else setOpen({ line: sent, turn: ++toastId.current });
+  }, [sent, rows]);
   useEffect(() => { if (!want || !rows) return; const row = rows.find((r) => r.id === want); setWant(""); if (row && !open) setOpen({ row }); }, [want, rows]);
   useEffect(() => mini.shared?.onOpen(setLinked), []);
   useEffect(() => {
@@ -41,7 +58,7 @@ export function App() {
     const row = rows.find((r) => mineKey(r.id) === linked);
     setLinked(null);
     if (!row) failed(new Error("That countdown is not there any more."));
-    else if (typed.current) failed(new Error("Finish or close what is open in Countdowns first."));
+    else if (typed.current) failed(new Error(BUSY));
     else setOpen({ row });
   }, [linked, rows]);
   useEffect(() => { mini.shared?.linkable?.(open?.row ? { key: mineKey(open.row.id), title: open.row.name } : null); }, [open?.row?.id, open?.row?.name]);
@@ -84,7 +101,7 @@ export function App() {
             {passed.length > 0 && <Disclosure title={`Passed (${passed.length})`}>{list(passed)}</Disclosure>}
           </>}
       </div>
-      {open && <CountdownForm key={open.row?.id} {...open} onTyped={(on) => { typed.current = on; }} onSave={(f) => save(f, open.row)} {...(open.row ? { onDelete: () => remove(open.row as Row) } : {})} onClose={() => setOpen(null)} />}
+      {open && <CountdownForm key={open.row?.id ?? open.turn} row={open.row} line={open.line} onTyped={(on) => { typed.current = on; }} onSave={(f) => save(f, open.row)} {...(open.row ? { onDelete: () => remove(open.row as Row), onSchedule: async (f: Fields) => { if (await toSchedule((open.row as Row).id, f)) { if (!typed.current) setOpen(null); } } } : {})} onClose={() => setOpen(null)} />}
       <ToastStack items={toasts} label="Messages" center pauseOnHover pauseWhenHidden onDismiss={drop} />
     </main>
   );
