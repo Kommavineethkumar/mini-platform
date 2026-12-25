@@ -2135,8 +2135,10 @@ export function Board({ ctx }: { ctx: Ctx }) {
   const notices: { key: string; node: ComponentChildren }[] = [];
   const leftIn = tasks.filter((t) => leftWords.ids.includes(t.id)).sort((a, b) => leftWords.ids.indexOf(a.id) - leftWords.ids.indexOf(b.id));
   if (data && leftIn[0] && !openId) { const t = leftIn[0]; notices.push({ key: "typed", node: (
-    <Banner key="typed" icon="history" title={`Words you typed in “${t.title.length > 60 ? `${t.title.slice(0, 59)}…` : t.title}” are not saved yet`}
-      onDismiss={() => leftWords.drop(t.id)} dismissLabel="Not now" action={<Button size="sm" onClick={() => setOpenId(t.id)}>Open the task</Button>} />
+    <div class="tb-pad" key="typed">
+      <Banner icon="history" title={`Words you typed in “${t.title.length > 60 ? `${t.title.slice(0, 59)}…` : t.title}” are not saved yet`}
+        onDismiss={() => leftWords.drop(t.id)} dismissLabel="Not now" action={<Button size="sm" onClick={() => setOpenId(t.id)}>Open the task</Button>} />
+    </div>
   ) }); }
   if (data && roomAsked && !personal && !labs.room) notices.push({ key: "room", node: (
     <Banner key="room" icon="users" title="Who has room is off" onDismiss={() => setRoomAsked(false)} dismissLabel="Not now"
