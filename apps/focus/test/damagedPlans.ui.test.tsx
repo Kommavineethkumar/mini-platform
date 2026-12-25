@@ -4,6 +4,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { host } from "./labHost";
+import { packPlan } from "../src/blockPlan";
 import { packKept } from "../src/waitingSites";
 
 vi.mock("@mini/sdk", async () => ({ mini: (await import("./labHost")).host.mini }));
@@ -46,6 +47,17 @@ it("today's plan: a block that cannot be read stays among the others", async () 
   await mount();
   await write(INTENT, "Budget"); await press("Add to plan");
   expect((host.store().get(PLAN) as { blocks: { title: string }[] }).blocks.map((b) => b.title)).toEqual(["Spec", "Mail", "Budget", "Long one"]);
+});
+
+it("today's plan that cannot be read is not written over, and tomorrow it is in nobody's way", async () => {
+  host.state.settings = { labsBlockPlan: true };
+  const newer = { v: 2, days: { "2026-06-03": [{ id: "n", title: "Long one" }] } };
+  host.store().set(PLAN, newer);
+  await mount();
+  await press("Plan a few blocks"); await write(INTENT, "Other"); await press("Add to plan");
+  expect(host.store().get(PLAN)).toEqual(newer);
+  expect(root.textContent).toContain("could not be read, so nothing was changed");
+  expect(packPlan({ day: "2026-06-04", blocks: [] }, newer, "2026-06-04")).toBeUndefined();
 });
 
 it("a plan of yesterday still makes room for today's", async () => {
