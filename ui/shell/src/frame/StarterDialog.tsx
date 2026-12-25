@@ -102,8 +102,8 @@ function Starter({ scope }: { scope: CollabScope }) {
         {ours.map(({ set: s, by }) => <Radio key={s.id} name="starter-set" checked={s.id === setId} onChange={() => choose(s.id, s.name)} label={s.name} sub={`${s.blurb}. Saved by ${by.id === scope.self?.id ? "you" : by.name}`} disabled={busy} />)}
         {canKeepSet.value && (own || starterOffer.value?.key !== scope.key) && (
           <div class="starter-own">
-            {own && <Button size="sm" kind="ghost" onClick={() => void takeOut(own)}>Take out this set</Button>}
-            {starterOffer.value?.key !== scope.key && <Button size="sm" kind="ghost" onClick={() => { closeStarters(); openShape(scope); }}>Save this {placeWord(scope)} as a set…</Button>}
+            {own && <Button class="flush" size="sm" kind="ghost" onClick={() => void takeOut(own)}>Take out this set</Button>}
+            {starterOffer.value?.key !== scope.key && <Button class={own ? undefined : "flush"} size="sm" kind="ghost" onClick={() => { closeStarters(); openShape(scope); }}>Save this {placeWord(scope)} as a set…</Button>}
           </div>
         )}
       </fieldset>

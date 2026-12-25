@@ -79,7 +79,7 @@ it("discards an old preview if the schedule is edited while it loads", async () 
   await act(async () => { render(<CheckPanel ctx={ctx} />, host); });
   await flush();
   await act(() => { button("Preview").click(); });
-  const time = host.querySelector('input[placeholder="09:00"]') as HTMLInputElement;
+  const time = [...host.querySelectorAll("input")].find((i) => [...(i.labels ?? [])].some((l) => l.textContent?.trim() === "Time")) as HTMLInputElement;
   await act(() => {
     time.value = "11:30";
     time.dispatchEvent(new Event("input", { bubbles: true }));

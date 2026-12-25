@@ -62,6 +62,32 @@ describe("a day that comes", () => {
   });
 });
 
+describe("a goal that is reached and a poll that closes", () => {
+  const does = [{ do: "task" as const, title: "Carry out", to: "who" as const }];
+  it("starts what goes with it, for whoever asked, and nothing about an item", () => {
+    expect([stepsFor("reached"), stepsFor("closed")]).toEqual([["look", "task", "ask", "note", "event"], ["task", "note", "event"]]);
+    expect(ruleWords({ when: { on: "closed" }, does })).toBe("When a poll closes, add a task “Carry out” for whoever asked");
+    expect(ruleWords({ when: { on: "reached" }, does: [{ do: "look" }] })).toBe("When a goal is reached, start a look back on it");
+    expect(cleanRule({ when: { on: "closed" }, does })).toEqual({ when: { on: "closed" }, does });
+    // Nobody is whoever did it when a team reaches a goal, and neither has a label or an app.
+    expect([{ when: { on: "reached" }, does }, { when: { on: "reached" }, does: [{ do: "shelf" }] }, { when: { on: "closed" }, does: [{ do: "say", text: "Hi" }] }, { when: { on: "closed", label: "x" }, does }, { when: { on: "closed", app: NOTES }, does }].map(cleanRule)).toEqual([null, null, null, null, null]);
+  });
+  it("is chosen in the form, and opens there as it was kept", () => {
+    const d = { ...newDraft(), app: NOTES.id, steps: [{ ...newStep(), title: "Carry out", for: "who" }] };
+    expect(ruleOf(withOn(d, "closed"), place)).toEqual({ when: { on: "closed" }, does });
+    expect(ruleOf(withOn(d, "reached"), place)).toEqual({ when: { on: "reached" }, does: [{ do: "task", title: "Carry out", to: "none" }] });
+    const r: RuleWords = { when: { on: "reached" }, does: [{ do: "look" }] };
+    expect(ruleOf(draftOf(r), place)).toEqual(r);
+  });
+  it("is kept with what the rule ran for, for as long as one that is over is seen to", () => {
+    const now = 1e12, run = (day: "reached" | "closed", days: number, i: number) => entry(`run-${i}`, runValue({ rule: "r", words: "w", item: { app: "core", key: "goal:g", title: "Launch" }, steps: [], state: "done", day, who: BEN, at: now - days * 864e5 }), "u_ben", now - days * 864e5);
+    expect(runsOf([run("reached", 0, 1), run("closed", 1, 2)]).map((r) => r.day)).toEqual(["reached", "closed"]);
+    const busy = Array.from({ length: 2 * RUNS_MAX }, (_, i) => entry(`run-t${i}`, runValue({ rule: "r", words: "w", item: { app: "a", key: "t", title: "T" }, steps: [], state: "done", who: BEN, at: now - 2 * 864e5 }), "u_ben", now - 2 * 864e5));
+    const goes = oldRuns([...busy, run("reached", 6, 1), run("closed", 12, 2)], now).map((e) => e.id);
+    expect([goes.includes("run-1"), goes.includes("run-2")]).toEqual([false, true]);
+  });
+});
+
 describe("in words", () => {
   it("says what starts a rule and each thing it does", () => {
     expect(ruleWords(rule())).toBe("When a task is finished, put it on the team shelf");

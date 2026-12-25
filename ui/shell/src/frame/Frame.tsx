@@ -515,7 +515,7 @@ export function Frame() {
     // Glance-safe (Labs): the window title shows outside the window (Mission Control, the Window menu, a shared window), so it
     // gets the short line the sidebar gives a row whenever the sidebar would.
     const shown = cur ? glanceWindowTitle(t, itemTitle(cur).app, glanceAudience.value) : t;
-    document.title = [shown, activeLabel.value.workspace, "Mini"].filter(Boolean).join(" · ");
+    document.title = [shown, activeLabel.value.project, activeLabel.value.workspace, "Mini"].filter(Boolean).join(" · ");
     // Linux shows the title in the title bar, the taskbar and the window switcher: the desktop makes it "Notes - Mini".
     if (onLinuxDesktop()) setNativeTitle(shown);
   }), []);
