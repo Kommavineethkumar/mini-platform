@@ -28,7 +28,9 @@ extend an action in the same change, and correct the row here.
    ([agent-ideas](../design/agent-ideas.md)). Without it only those who guess will ask.
 11. **An undo never writes over what came after it.** When `undo` puts old values back, it holds only the fields that the change
    touched, and `expected` with what the change left in them. The action answers a `conflict` when they are not so any more
-   (`isStill` in `sdk/js/src/undo.ts`). Add the app to `changed-since.test.ts` and `taken-back.test.ts` in the Agent's score.
+   (`isStill` and `leftAs` in `sdk/js/src/undo.ts`). Keep its input under 8 KB and five levels deep, with no key named like a
+   secret (`token`, `pass`…): the Agent and the bar leave out an undo that is not. Add the app to `changed-since.test.ts`,
+   `taken-back.test.ts` and `undo-offered.test.ts` in the Agent's score.
 
 ## Changing what a team shares
 
